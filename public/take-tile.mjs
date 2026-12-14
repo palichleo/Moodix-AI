@@ -1,9 +1,9 @@
 /**
  * (0.6.841, his words of 05/12: « il faut vraiment qu'on garde le même format partout ») The tile of a take, one piece
  * for the Archives (library.mjs) and for the Prises of the Studio (montage.mjs): its picture, its number at its top
- * left (cut by « … », whole in its bubble) with the pictogram of its kind before it, the star at its top right,
- * « J'aime » and « Je n'aime pas » at the right of its foot. Drawn by the same rules (moodix.css, `.library-tile`), in
- * the sheet of the Archives as in the column of the Prises.
+ * left (cut by « … », whole in its bubble) with the pictogram of its kind before it, (0.6.924) « J'aime », « Je
+ * n'aime pas » and the star in its bottom right corner. Drawn by the same rules (moodix.css, `.library-tile`), in the
+ * sheet of the Archives as in the column of the Prises.
  *
  * Its marks are kept by one route (POST /api/gallery/mark) and said to every place that shows the take (watchMarks):
  * a star given in the Studio is on the tile of the Archives and in the window of the take without a reading.
@@ -13,22 +13,12 @@ import { layoutCaption } from './layout-boxes.mjs';
 import { takeSeconds } from './take-length.mjs';
 
 /**
- * Under these sizes a tile draws its marks smaller (`is-narrow`); under the second ones, its number alone (`is-slim`).
- * A sound under SMALL px wide leaves its name and its length to its fiche and shows one bar of its wave in two
- * (`is-small`).
+ * Under SLIM px wide or FLAT px high, a tile shows its number alone (`is-slim`). A sound under SMALL px wide leaves its
+ * name and its length to its fiche and shows one bar of its wave in two (`is-small`).
  */
-export const NARROW = 96;
-export const SHORT = 96;
 export const SLIM = 50;
 export const FLAT = 60;
 export const SMALL = 140;
-/**
- * (0.6.843) Under this width the tile of an image has no room at the left of its foot for « En faire un personnage »
- * and « En faire un lieu » beside its opinions (four marks of 28 px, 4 px between the two pairs, 2 px at each edge;
- * marks of 22 px on a tile drawn `is-narrow`): `is-tight`, they stay on the image opened and in its menu.
- */
-export const TIGHT = 120;
-export const TIGHT_NARROW = 96;
 /**
  * (0.6.923, maquette « les boutons d'une prise ») Under this width what stands at the foot of a tile is laid in a
  * column (`is-column`): its buttons go up, its label (a sound, a bobine, a pile) is cut sooner. Its width, not its
@@ -92,28 +82,23 @@ export function castKind(kept, what, { icon }) {
   paintKind(kept, icon);
 }
 
-/** How a tile of `width` by `height` pixels draws what is written over it: 'slim', 'narrow' or ''. */
-export function tileLook(width, height) {
-  if (width < SLIM || height < FLAT) return 'slim';
-  return width < NARROW || height < SHORT ? 'narrow' : '';
-}
-/** The tile `kept` drawn for its size, when it changed. */
+/**
+ * The tile `kept` drawn for its size (`width` by `height` pixels), when it changed: its number alone on what is left
+ * of a row (`is-slim`), what stands at its foot in a column under COLUMN px wide (`is-column`). (0.6.924) The same
+ * marks on every tile: no smaller ones on a narrow tile any more (`is-narrow`), nor a tile too narrow for « En faire
+ * un personnage » (`is-tight`), which left the tile.
+ */
 export function sizeTile(kept, width, height) {
-  const look = tileLook(width, height),
-    tight = width < (look === 'narrow' ? TIGHT_NARROW : TIGHT),
+  const slim = width < SLIM || height < FLAT,
     column = width < COLUMN;
-  if (kept.tight !== tight) {
-    kept.tight = tight;
-    kept.card.classList.toggle('is-tight', tight);
+  if (kept.slim !== slim) {
+    kept.slim = slim;
+    kept.card.classList.toggle('is-slim', slim);
   }
   if (kept.column !== column) {
     kept.column = column;
     kept.card.classList.toggle('is-column', column);
   }
-  if (kept.look === look) return;
-  kept.look = look;
-  kept.card.classList.toggle('is-narrow', look === 'narrow');
-  kept.card.classList.toggle('is-slim', look === 'slim');
 }
 /** The name of a sound, the only words on a tile: the first line of its prompt (never laid out). */
 export const soundName = record =>
@@ -218,10 +203,12 @@ export function waveLevels(url) {
 /**
  * The pieces of a tile, empty: `card` (an article), `pick` (the button of its picture), `shade` (the soft shadows that
  * let what is written over the picture be read on a white one), `number` (a button where takes are chosen by it,
- * `chooses`, else a label) with the pictogram of its kind (`kind`, kindOf) and its words (`numberText`), `star` and
- * `foot`. A sound (`sound`: { name, length }) has no picture: its name and its wave between its number and its foot
- * (`middle`, `bars`), its pictogram and its length at the left of its foot. Who makes it fills its picture, sets what
- * its presses do, and adds them to `card` (tileParts). `named`: the classes of the place that shows it, after its own.
+ * `chooses`, else a label) with the pictogram of its kind (`kind`, kindOf) and its words (`numberText`), and
+ * `foot`, which holds at its right the group of its marks (`marks`): its `star` now, « J'aime » and « Je n'aime pas »
+ * before it once they can be seen (opinionsOf). A sound (`sound`: { name, length }) has no picture: its name and its
+ * wave between its number and its foot (`middle`, `bars`), its pictogram and its length at the left of its foot. Who
+ * makes it fills its picture, sets what its presses do, and adds them to `card` (tileParts). `named`: the classes of
+ * the place that shows it, after its own.
  */
 export function takeTile({ node, icon, media, sound = null, chooses = false, still = false, named = '' }) {
   const card = node('article', ['library-tile', sound ? 'is-sound' : '', named].filter(Boolean).join(' ')),
@@ -245,10 +232,16 @@ export function takeTile({ node, icon, media, sound = null, chooses = false, sti
   kept.kind.setAttribute('aria-hidden', 'true');
   paintKind(kept, icon);
   kept.number.append(kept.kind, kept.numberText);
+  kept.foot = node('div', 'library-foot');
+  // (0.6.924, maquette « les boutons d'une prise ») « J'aime », « Je n'aime pas », the star: in its bottom right corner,
+  // the star in the corner itself (moodix.css, `.library-marks`).
+  kept.marks = node('div', 'library-marks');
+  kept.marks.setAttribute('role', 'group');
+  kept.marks.setAttribute('aria-label', 'Votre avis');
   kept.star = node('button', 'library-star');
   kept.star.type = 'button';
   kept.star.append(icon('star'));
-  kept.foot = node('div', 'library-foot');
+  kept.marks.append(kept.star);
   if (sound) {
     const name = node('span', 'library-sound-name', sound.name ?? ''),
       wave = node('span', 'library-wave'),
@@ -265,6 +258,7 @@ export function takeTile({ node, icon, media, sound = null, chooses = false, sti
     label.append(icon('pl-son'), node('span', 'library-type-words', sound.length ?? ''));
     kept.foot.append(label);
   }
+  kept.foot.append(kept.marks);
   return kept;
 }
 /**
@@ -277,25 +271,21 @@ export function shadeOf(node) {
   shade.setAttribute('aria-hidden', 'true');
   return shade;
 }
-/** The pieces of `kept` in the order its tile holds them: between its star and its foot, the wave of a sound. */
-export const tileParts = kept =>
-  [kept.pick, kept.shade, kept.number, kept.star, kept.middle, kept.foot].filter(Boolean);
+/** The pieces of `kept` in the order its tile holds them: between its number and its foot, the wave of a sound. */
+export const tileParts = kept => [kept.pick, kept.shade, kept.number, kept.middle, kept.foot].filter(Boolean);
 
 /**
- * « J'aime » and « Je n'aime pas » of a tile, at the right of its foot: made the first time they can be seen (the
- * pointer or the keyboard on the tile, an opinion given), not with the tile: seven elements less on each of the takes
- * that scroll by. Until then the foot keeps their room (moodix.css): nothing moves when they come. `press(name)` at a
- * press on one; `given`, the opinion the take has.
+ * « J'aime » and « Je n'aime pas » of a tile, before its star: made the first time they can be seen (the pointer or
+ * the keyboard on the tile, an opinion given), not with the tile: four elements less on each of the takes that scroll
+ * by. (0.6.924) Folded until then, as they are at rest when not given: nothing moves when they come. `press(name)` at
+ * a press on one; `given`, the opinion the take has.
  */
 export function opinionsOf(kept, { node, icon, given = null, press }) {
-  if (kept.like || !kept.foot) return;
-  const opinions = node('div', 'library-opinions');
-  opinions.setAttribute('role', 'group');
-  opinions.setAttribute('aria-label', 'Votre avis');
-  for (const [name, words] of [
+  if (kept.like || !kept.marks) return;
+  const buttons = [
     ['like', 'J’aime'],
     ['dislike', 'Je n’aime pas'],
-  ]) {
+  ].map(([name, words]) => {
     const button = (kept[name] = node('button', 'library-' + name));
     button.type = 'button';
     button.append(icon(name));
@@ -303,46 +293,15 @@ export function opinionsOf(kept, { node, icon, given = null, press }) {
     button.dataset.tip = words;
     button.setAttribute('aria-pressed', String(given === name));
     button.onclick = event => press(name, event);
-    opinions.append(button);
-  }
-  kept.foot.append(opinions);
-  kept.foot.classList.add('has-opinions');
-}
-
-/** (0.6.843) What an image becomes in the Distribution of its project: its kind there, its words, its drawing. */
-export const CAST_MARKS = [
-  ['character', 'En faire un personnage', 'person'],
-  ['place', 'En faire un lieu', 'place'],
-];
-/**
- * (0.6.843, his words of 05/12: « Pas assez mis en valeur ») « En faire un personnage » and « En faire un lieu » of the
- * tile of an image, at the left of its foot, drawn as its opinions (under the pointer or the keyboard, nothing at
- * rest) and made with them. Out of sight on a tile too narrow to hold them beside its opinions (`is-tight`,
- * sizeTile) and on a pile (« ▣ 3 » is there): they are then on the image opened, and in its menu in the Studio.
- * `press(kind, event)` at a press on one. Made before its opinions (opinionsOf): the foot holds them in that order.
- */
-export function castOf(kept, { node, icon, press }) {
-  if (kept.castMarks || !kept.foot || kept.media !== 'image') return;
-  const cast = node('div', 'library-cast');
-  cast.setAttribute('role', 'group');
-  cast.setAttribute('aria-label', 'Distribution');
-  kept.castMarks = CAST_MARKS.map(([kind, words, drawing]) => {
-    const button = node('button', 'library-cast-mark');
-    button.type = 'button';
-    button.dataset.kind = kind;
-    button.append(icon(drawing));
-    button.setAttribute('aria-label', words);
-    button.dataset.tip = words;
-    button.onclick = event => press(kind, event);
-    cast.append(button);
     return button;
   });
-  kept.foot.append(cast);
+  kept.marks.prepend(...buttons);
 }
 
 /**
  * The marks of a tile as `output` says them: its star (it stays in sight on a favorite), its opinion once its buttons
  * are made (opinionsOf, by who calls: an opinion given is seen); `pale`, a take « Je n'aime pas » drawn paler.
+ * (0.6.924) A take with a mark given (`is-marked`) keeps the shadow of its foot at rest, under the marks it shows.
  */
 export function paintMarks(kept, output, { pale = true } = {}) {
   if (!kept.star) return;
@@ -356,6 +315,6 @@ export function paintMarks(kept, output, { pale = true } = {}) {
   kept.star.setAttribute('aria-pressed', String(favorite));
   kept.like?.setAttribute('aria-pressed', String(output?.opinion === 'like'));
   kept.dislike?.setAttribute('aria-pressed', String(output?.opinion === 'dislike'));
-  kept.card.classList.toggle('is-favorite', favorite);
+  kept.card.classList.toggle('is-marked', favorite || Boolean(output?.opinion));
   kept.card.classList.toggle('is-disliked', output?.opinion === 'dislike' && pale);
 }

@@ -23,8 +23,8 @@ import { FORMATS } from './formats.mjs';
 import { sizeLabel, sizeRefusal, sizeTag } from './formats.mjs';
 import { montageShapeOf, montageSizeChoices, montageSizeIn, sizeHeld } from './montage-model.mjs';
 import { thumbnailOf } from './thumbnails.mjs';
-import { NARROW, SHORT, SMALL, keepMark, marked, opinionsOf, paintMarks, paintWave, sameTake } from './take-tile.mjs';
-import { castKind, castOf as tileCast, put, rowsInPage, sizeTile, soundOf, takeTile, tileParts, watchMarks, waveLevels } from './take-tile.mjs';
+import { COLUMN, FLAT, SMALL, keepMark, marked, opinionsOf, paintMarks, paintWave, sameTake } from './take-tile.mjs';
+import { castKind, put, rowsInPage, sizeTile, soundOf, takeTile, tileParts, watchMarks, waveLevels } from './take-tile.mjs';
 import { layoutCaption } from './layout-boxes.mjs';
 import { engineOnly } from './missing-file.mjs';
 import { withArrangement } from './montage-arrange.mjs';
@@ -216,8 +216,6 @@ export function setupMontage({
   takeMenu = null,
   // (0.6.920) The menu of a character or of a place without an image, against its tile: `castMenu(member, tile)`.
   castMenu = null,
-  // (0.6.843) « En faire un personnage », « En faire un lieu » on the tile of an image: `castTake(record, kind)`.
-  castTake = null,
   // (0.6.868, maquette « lecteur V7 ») The actions of the take under the head, at the right of the media as under a take
   // looked at: `takeActs(record, planId)` gives their column (an element), or null when it has none.
   takeActs = null,
@@ -2270,13 +2268,14 @@ export function setupMontage({
     return tile;
   }
   /**
-   * (0.6.841) The tiles of the Prises drawn for their size (take-tile.mjs, sizeTile): their marks smaller on a narrow
-   * or a low one, as in the Archives. They all have the size of the first in the grid; in a list, each is a row.
+   * (0.6.841) The tiles of the Prises drawn for their size (take-tile.mjs, sizeTile), as in the Archives: (0.6.924)
+   * their marks in a column on a narrow one. They all have the size of the first in the grid; in a list, each is a row,
+   * its marks in a row.
    */
   function sizeTakes() {
     const box = layout === 'grid' ? live.room : null;
     for (const kept of live.tiles?.values() ?? []) {
-      if (layout !== 'grid') sizeTile(kept, NARROW, SHORT);
+      if (layout !== 'grid') sizeTile(kept, COLUMN, FLAT);
       else if (box?.width > 0 && box.height > 0) sizeTile(kept, box.width, box.height);
       if (kept.media === 'audio') kept.card.classList.toggle('is-small', layout !== 'grid' || box?.width < SMALL);
     }
@@ -2439,24 +2438,13 @@ export function setupMontage({
       void keepMark(api, record, index, change, notice);
     };
     kept.star.onclick = event => press(event, { favorite: marks().favorite !== true });
-    // (0.6.843) An image: « En faire un personnage », « En faire un lieu » at the left of its foot, before its
-    // opinions.
-    if (castTake)
-      tileCast(kept, {
-        node,
-        icon,
-        press: (kind, event) => {
-          event?.stopPropagation?.();
-          castTake(record, kind);
-        },
-      });
     opinionsOf(kept, {
       node,
       icon,
       given: marks().opinion,
       press: (opinion, event) => press(event, { opinion: marks().opinion === opinion ? null : opinion }),
     });
-    for (const button of [kept.star, kept.like, kept.dislike, ...(kept.castMarks ?? [])])
+    for (const button of [kept.star, kept.like, kept.dislike])
       button.ondblclick = event => event?.stopPropagation?.();
     paintMarks(kept, marks());
     tile.append(...tileParts(kept));

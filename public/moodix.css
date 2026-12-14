@@ -10305,29 +10305,20 @@ body:not([data-view='library']) #library-thread {
   opacity: 0;
   transition: opacity 0.2s ease;
 }
-:is(#library-view, #bobine-view) .library-tile:is(.is-sound, .is-bobine, .is-pile) .library-shade::after {
+/* At rest under a label (a sound, a bobine, a pile) or (0.6.924) a mark given; whole under the pointer or the
+   keyboard (below, with the marks). */
+:is(#library-view, #bobine-view) .library-tile:is(.is-sound, .is-bobine, .is-pile, .is-marked) .library-shade::after {
   opacity: 0.72;
 }
 :is(#library-view, #bobine-view) .library-number[hidden] {
   display: none;
 }
 /* (0.6.830, his remarks on 0.6.780) What is written over a take is laid out by its tile, three rows of a grid over its
-   picture: the room of its number and of its star (32 px), a middle, its foot. Nothing of one row can stand on
-   another; its number never goes under its star (cut by « … », whole in its bubble). A narrow or a low take
-   (`is-narrow`, library.mjs): its marks in 22 px, its number at the same height as on the others of its row. */
+   picture: the room of its number (32 px), a middle, its foot. Nothing of one row can stand on another; its number is
+   cut by « … », whole in its bubble. */
 :is(#library-view #library-grid, #bobine-view .montage-grid) .library-tile {
-  --mark: 28px;
-  --pane: 24px;
-  --pane-air: 3px;
-  --head: 32px;
   display: grid;
-  grid-template: var(--head) minmax(0, 1fr) auto / minmax(0, 1fr);
-}
-:is(#library-view #library-grid, #bobine-view .montage-grid) .library-tile.is-narrow {
-  --mark: 22px;
-  --pane: 20px;
-  --pane-air: 2px;
-  --head: 30px;
+  grid-template: 32px minmax(0, 1fr) auto / minmax(0, 1fr);
 }
 :is(#library-view #library-grid, #bobine-view .montage-grid) .library-tile > .library-pick {
   position: absolute;
@@ -10336,7 +10327,7 @@ body:not([data-view='library']) #library-thread {
   height: auto;
 }
 :is(#library-view #library-grid, #bobine-view .montage-grid) .library-number {
-  max-width: calc(100% - var(--mark) - 12px);
+  max-width: calc(100% - 12px);
 }
 :is(#library-view, #bobine-view) .library-number-text {
   min-width: 0;
@@ -10344,82 +10335,15 @@ body:not([data-view='library']) #library-thread {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-:is(#library-view, #bobine-view) .library-tile.is-narrow .library-star {
-  top: 5px;
-}
-/* (0.6.830, « le bouton favori en haut à droite, like et dislike en bas à droite, dans tous les médias ») The star
-   at its top right, « J'aime » and « Je n'aime pas » at the right of its foot, as in the window of a take: under
-   the pointer or the keyboard; each stays in sight once given, full (the star in lilac, as there). */
-:is(#library-view, #bobine-view) :is(.library-star, .library-like, .library-dislike, .library-cast-mark) {
-  flex: none;
-  width: var(--mark);
-  height: var(--mark);
-  min-height: 0;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  place-items: center;
-  border: 0;
-  background: none;
-  color: #eee8de;
-  opacity: 0;
-  transition: opacity 0.12s ease;
-}
-:is(#library-view, #bobine-view) .library-star {
-  position: absolute;
-  top: 2px;
-  right: 2px;
-  z-index: 2;
-}
-/* (0.6.871, « ils sont pas centrés, c'est pixelisé ») Each drawing on a small dark pane, the one the number of the take
-   has: read on a white picture as on a black one. The pane is the ground of the drawing itself, one box placed on
-   whole pixels: whatever the scale of the screen, the drawing is in its middle (a pane of its own was rounded apart from
-   it; 15 px in 28 stood on half pixels, blurred). Under the pointer it turns ivory. */
-:is(#library-view, #bobine-view) :is(.library-star, .library-like, .library-dislike, .library-cast-mark) svg {
-  box-sizing: border-box;
-  width: var(--pane);
-  height: var(--pane);
-  padding: var(--pane-air);
-  background: rgba(7, 6, 9, 0.74);
-  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.1);
-}
-/* (Under the keyboard, not after a click: a mark given with the mouse, the pointer gone, the two others go too.) */
-:is(#library-view, #bobine-view)
-  .library-tile:is(:hover, :has(:focus-visible))
-  :is(.library-star, .library-like, .library-dislike, .library-cast-mark),
-:is(#library-view, #bobine-view) :is(.library-star, .library-like, .library-dislike)[aria-pressed='true'] {
-  opacity: 1;
-}
-:is(#library-view, #bobine-view) :is(.library-star, .library-like, .library-dislike)[aria-pressed='true'] svg {
-  fill: currentColor;
-}
-:is(#library-view, #bobine-view) .library-star[aria-pressed='true'] {
-  color: #eee8de;
-}
-:is(#library-view, #bobine-view) :is(.library-star, .library-like, .library-dislike, .library-cast-mark):hover {
-  color: #10100f;
-}
-:is(#library-view, #bobine-view) :is(.library-star, .library-like, .library-dislike, .library-cast-mark):hover svg {
-  background: #e4ded5;
-}
-:is(#library-view, #bobine-view) :is(.library-star, .library-like, .library-dislike, .library-cast-mark):focus-visible {
-  outline: 2px solid #eee8de;
-  outline-offset: -2px;
-}
-@media (hover: none) {
-  :is(#library-view, #bobine-view) :is(.library-star, .library-like, .library-dislike, .library-cast-mark) {
-    opacity: 1;
-  }
-}
-/* Its foot: « ▣ 3 » of a pile and the kind of a sound at its left, « J'aime » and « Je n'aime pas » at its right; what
-   does not fit beside them takes a line above them. As high as the room of its number: its middle is its middle.
-   (0.6.923) What is at its left stands at 8 px from the edges of the tile, on whatever tile. */
+/* Its foot: « ▣ 3 » of a pile and the label of a sound at its left; what does not fit beside them takes a line above
+   them. As high as the room of its number: its middle is its middle. (0.6.923) What is at its left stands at 8 px from
+   the edges of the tile, on whatever tile. */
 :is(#library-view, #bobine-view) .library-foot {
   grid-row: 3;
   z-index: 2;
   box-sizing: border-box;
   min-width: 0;
-  min-height: var(--head);
+  min-height: 32px;
   padding: 2px 2px 2px 6px;
   display: flex;
   flex-wrap: wrap;
@@ -10427,33 +10351,75 @@ body:not([data-view='library']) #library-thread {
   gap: 2px 4px;
   pointer-events: none;
 }
-:is(#library-view, #bobine-view) .library-opinions {
-  flex: none;
-  margin-left: auto;
+/* (0.6.924, maquette « les boutons d'une prise », style « Trait ») « J'aime », « Je n'aime pas » and the star in its
+   bottom right corner, 3 px from its edges, the star in the corner itself; in a column, going up, on a tile under
+   200 px wide (`is-column`). No box: each drawing alone, ivory, with its shadow, over the shadow of the foot
+   (`.library-shade`); a zone of 26 × 26; full once given. */
+:is(#library-view, #bobine-view) .library-marks {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
   display: flex;
   pointer-events: auto;
 }
-/* (0.6.843, « Pas assez mis en valeur ») « En faire un personnage » and « En faire un lieu » of an image, at the left
-   of its foot (2 px from its edge, as its opinions at its right), drawn as them. A tile under 120 px wide (96 px when
-   its marks are small) has no room for them beside its opinions (`is-tight`, take-tile.mjs), nor a pile (« ▣ 3 » is
-   there): they are then on the image opened, and in its menu in the Studio. */
-:is(#library-view, #bobine-view) .library-cast {
-  flex: none;
-  margin-left: -4px;
-  display: flex;
-  pointer-events: auto;
+:is(#library-view, #bobine-view) .library-tile.is-column .library-marks {
+  flex-direction: column;
 }
-:is(#library-view, #bobine-view) .library-tile:is(.is-tight, .is-pile) .library-cast {
-  display: none;
-}
-/* « J'aime » and « Je n'aime pas » are made when they can be seen (library.mjs, opinionsOf): until then the foot keeps
-   their room, and nothing in the tile moves when they come. */
-:is(#library-view, #bobine-view) .library-foot:not(.has-opinions)::after {
-  content: '';
+:is(#library-view, #bobine-view) .library-marks > button {
+  --trait-x: 8px;
+  --trait-y: 3px;
+  position: relative;
   flex: none;
-  width: calc(2 * var(--mark));
-  height: var(--mark);
-  margin-left: auto;
+  width: 26px;
+  height: 26px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: none;
+  color: #eee8de;
+  transition:
+    width 0.24s cubic-bezier(0.16, 1, 0.3, 1),
+    height 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+}
+:is(#library-view, #bobine-view) .library-marks svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  stroke-width: 2;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.65));
+}
+:is(#library-view, #bobine-view) .library-marks [aria-pressed='true'] svg {
+  fill: currentColor;
+}
+:is(#library-view, #bobine-view) .library-marks > button:focus-visible {
+  outline: 2px solid #eee8de;
+  outline-offset: -2px;
+}
+/* At rest, only the marks given, close in the corner; under the pointer, or the keyboard in the tile (not after a click:
+   a mark given with the mouse, the pointer gone, the others fold), the others unfold: their width, their height in a
+   column, from 0 to 26 px. The star, in the corner, never moves. A screen without a pointer shows them all. */
+@media (hover: hover) {
+  :is(#library-view, #bobine-view)
+    .library-tile:not(:hover, :has(:focus-visible))
+    .library-marks
+    > button:not([aria-pressed='true']) {
+    width: 0;
+  }
+  :is(#library-view, #bobine-view)
+    .library-tile.is-column:not(:hover, :has(:focus-visible))
+    .library-marks
+    > button:not([aria-pressed='true']) {
+    width: 26px;
+    height: 0;
+  }
+}
+/* The shadow of its foot, whole under the pointer or the keyboard. */
+:is(#library-view, #bobine-view) .library-tile:is(:hover, :has(:focus-visible)) .library-shade::after {
+  opacity: 1;
 }
 /* A sound: a square dark tile, its wave in ivory between its name and its foot (its levels read by the server, flat
    until then), its name small and grey under its number; (0.6.830) the wave and its length at the left of its foot;
@@ -10537,7 +10503,7 @@ body:not([data-view='library']) #library-thread {
   display: none;
 }
 /* What is left of a row the sheet nearly never makes (`is-slim`, under 50 px wide or 60 px high): its number alone. */
-:is(#library-view, #bobine-view) .library-tile.is-slim :is(.library-star, .library-foot, .library-sound) {
+:is(#library-view, #bobine-view) .library-tile.is-slim :is(.library-foot, .library-sound) {
   display: none;
 }
 :is(#library-view, #bobine-view) .library-tile.is-slim .library-number {
@@ -10546,7 +10512,7 @@ body:not([data-view='library']) #library-thread {
 @media (prefers-reduced-motion: reduce) {
   :is(#library-view, #bobine-view) .library-tile::after,
   :is(#library-view, #bobine-view) .library-shade::after,
-  :is(#library-view, #bobine-view) :is(.library-star, .library-like, .library-dislike, .library-cast-mark) {
+  :is(#library-view, #bobine-view) .library-marks > button {
     transition: none;
   }
 }
@@ -10731,14 +10697,6 @@ body:not([data-view='library']) #library-thread {
 }
 #library-grid.is-choosing .library-box {
   display: grid;
-}
-/* (0.6.830) While takes are chosen, a narrow tile gives the room of its star to its box and its number (« 182 », not
-   « 1… »), unless it is a favorite: « Favoris » of the bar of the choice gives the star then. */
-#library-view #library-grid.is-choosing .library-tile.is-narrow:not(.is-favorite) .library-star {
-  display: none;
-}
-#library-view #library-grid.is-choosing .library-tile.is-narrow:not(.is-favorite) .library-number {
-  max-width: calc(100% - 12px);
 }
 /* (0.6.923) A take chosen: its box full, in ivory (its number keeps no label). */
 #library-view .library-tile.is-chosen .library-box {
@@ -11962,14 +11920,14 @@ body:not([data-view='library']) #library-thread {
   cursor: default;
 }
 /* Le trait sous le mot : tiré de gauche à droite (de droite à gauche pour Télécharger). (0.6.923) Le même trait court
-   ivoire, une seule règle, sous ce qui se presse sur une petite prise (la pile « ▣ 3 ») : chacun dit à quelle distance
+   ivoire, une seule règle, sous ce qui se presse sur une petite prise (la pile « ▣ 3 », ses avis) : chacun dit à quelle distance
    de ses bords le poser (--trait-x) et de son bas (--trait-y), et quand le tirer. */
 #original-dialog .media-word {
   position: relative;
   display: block;
   padding: 4px 0;
 }
-:is(#original-dialog .media-word, #library-view .library-pile)::after {
+:is(#original-dialog .media-word, #library-view .library-pile, :is(#library-view, #bobine-view) .library-marks > button)::after {
   content: '';
   position: absolute;
   right: var(--trait-x, 0px);
@@ -11983,7 +11941,8 @@ body:not([data-view='library']) #library-thread {
 }
 #original-dialog :is(.media-action, .media-edge):is(:hover, [aria-pressed='true']):not(.is-off) .media-word::after,
 #original-dialog .media-edge:focus-visible .media-word::after,
-#library-view .library-pile:is(:hover, :focus-visible)::after {
+#library-view .library-pile:is(:hover, :focus-visible)::after,
+:is(#library-view, #bobine-view) .library-marks > button:is(:hover, :focus-visible)::after {
   transform: scaleX(1);
 }
 #original-dialog .media-edge.is-end .media-word::after {
@@ -11991,7 +11950,7 @@ body:not([data-view='library']) #library-thread {
 }
 /* (0.6.923) Moins d'animations : il est là d'un coup, sans se tirer. */
 @media (prefers-reduced-motion: reduce) {
-  :is(#original-dialog .media-word, #library-view .library-pile)::after {
+  :is(#original-dialog .media-word, #library-view .library-pile, :is(#library-view, #bobine-view) .library-marks > button)::after {
     transition: none;
   }
 }
@@ -19361,11 +19320,10 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   gap: 2px;
 }
 #atelier #bobine-view .montage-grid[data-layout='list'] > .montage-take {
-  --mark: 26px;
   height: 60px;
   aspect-ratio: auto;
   padding: 0 6px;
-  grid-template: minmax(0, 1fr) / 80px minmax(0, 1fr) auto auto;
+  grid-template: minmax(0, 1fr) / 80px minmax(0, 1fr) auto;
   align-items: center;
   column-gap: 8px;
 }
@@ -19398,15 +19356,14 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   justify-self: start;
   max-width: 100%;
 }
-#atelier #bobine-view .montage-grid[data-layout='list'] > .montage-take > .library-star {
-  position: static;
-  grid-area: 1 / 3;
-}
 #atelier #bobine-view .montage-grid[data-layout='list'] > .montage-take > .library-foot {
-  grid-area: 1 / 4;
+  grid-area: 1 / 3;
   min-height: 0;
   padding: 0;
   flex-wrap: nowrap;
+}
+#atelier #bobine-view .montage-grid[data-layout='list'] .library-marks {
+  position: static;
 }
 /* (0.6.923) Son numéro, et le pictogramme de sa sorte devant lui, sont à côté de sa vignette : rien sur elle, ni ombre. */
 #atelier #bobine-view .montage-grid[data-layout='list'] > .montage-take > .library-shade {

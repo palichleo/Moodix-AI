@@ -26,6 +26,12 @@ class Fake {
     this.children = [];
     this.append(...items);
   }
+  prepend(...items) {
+    const after = this.children;
+    this.children = [];
+    this.append(...items);
+    this.children.push(...after);
+  }
   replaceChild(next, old) {
     const at = this.children.indexOf(old);
     assert.notEqual(at, -1, 'only a child is replaced');
@@ -116,7 +122,7 @@ const WORKFLOWS = { of: null };
 // `at`-th), and from which second of its file it is shown (a suite holds the video it goes on from).
 const placeOf = (f, at, from = 0) => ({ id: f.ui.state().montage.id, plan: f.ui.state().montage.plans[at].id, from });
 
-function setup({ castTake = null, stored = [], fail = {}, extra = [], busyWith = null, followed = null, create = null, estimate = null, write = null, thumbnail = () => {}, width = 1000, modelFor = null, longestFor = null, videoModels = null, enrich = null, downloads = null, arrange = null, dragImage = null, win = null, canvas = false, base = true, light = null, paint = null, takeFilm = null, relist = null, dictation = null, imports = null, importedSounds = [] } = {}) {
+function setup({ stored = [], fail = {}, extra = [], busyWith = null, followed = null, create = null, estimate = null, write = null, thumbnail = () => {}, width = 1000, modelFor = null, longestFor = null, videoModels = null, enrich = null, downloads = null, arrange = null, dragImage = null, win = null, canvas = false, base = true, light = null, paint = null, takeFilm = null, relist = null, dictation = null, imports = null, importedSounds = [] } = {}) {
   WIDTH = width;
   const calls = [],
     queue = [],
@@ -207,7 +213,6 @@ function setup({ castTake = null, stored = [], fail = {}, extra = [], busyWith =
     // (0.6.909) The empty places of an image clicked on the track, in turn.
     onPhoto: slot => slotsAsked.push(slot),
     ...(create ? { create } : {}),
-    ...(castTake ? { castTake } : {}),
     ...(busyWith ? { busyWith } : {}),
     ...(followed ? { followed } : {}),
     ...(estimate ? { estimate } : {}),
@@ -3217,11 +3222,19 @@ test('(0.6.841) a take of « Prises » has the marks of the Archives: kept by th
     part = (n, name) => find(tile(n), 'library-' + name)[0],
     pressed = n => ['star', 'like', 'dislike'].map(name => part(n, name).attributes['aria-pressed']),
     sent = () => f.calls.filter(call => call.route === 'gallery/mark').map(call => call.body);
-  // The pieces of the tile of the Archives, in its order: picture, its shadows, number, star, foot with the opinions.
+  // The pieces of the tile of the Archives, in its order: picture, its shadows, number, foot; (0.6.924) in its foot the
+  // group of its marks, « J'aime », « Je n'aime pas », the star in the corner. (« En faire un personnage » and « En
+  // faire un lieu » left the tile: they are in the window of the image and in the menu of the take.)
   assert.deepEqual(
     [tile(0).className, tile(0).children.map(child => child.className)],
-    ['library-tile montage-take', ['library-pick', 'library-shade', 'library-number', 'library-star', 'library-foot has-opinions']],
+    ['library-tile montage-take', ['library-pick', 'library-shade', 'library-number', 'library-foot']],
   );
+  const group = find(tile(0), 'library-marks')[0];
+  assert.deepEqual(
+    [group.children.map(child => child.className), group.attributes.role, group.attributes['aria-label']],
+    [['library-like', 'library-dislike', 'library-star'], 'group', 'Votre avis'],
+  );
+  assert.equal(find(tile(0), 'library-cast').length, 0);
   assert.deepEqual(
     [part(0, 'star').attributes['aria-label'], part(0, 'star').dataset.tip, part(0, 'like').dataset.tip],
     ['Mettre en favori', 'Mettre en favori', 'J’aime'],
@@ -3230,7 +3243,7 @@ test('(0.6.841) a take of « Prises » has the marks of the Archives: kept by th
   // The star: shown at once, sent to the route of the Archives; a press on it is not a press on the take.
   let stopped = 0;
   part(0, 'star').onclick({ stopPropagation: () => stopped++ });
-  assert.deepEqual([pressed(0), tile(0).className, stopped], [['true', 'false', 'false'], 'library-tile montage-take is-favorite', 1]);
+  assert.deepEqual([pressed(0), tile(0).className, stopped], [['true', 'false', 'false'], 'library-tile montage-take is-marked', 1]);
   await settle();
   assert.deepEqual(sent(), [{ conversationId: C, id: id(1), index: 0, favorite: true }]);
   assert.equal(f.runs[0].outputs[0].favorite, true);
@@ -3257,38 +3270,6 @@ test('(0.6.841) a take of « Prises » has the marks of the Archives: kept by th
   let kept = 0;
   part(2, 'star').ondblclick({ stopPropagation: () => kept++ });
   assert.deepEqual([kept, f.plans().length], [1, 0]);
-});
-
-test('(0.6.843) the tile of an image of « Prises »: « En faire un personnage » and « En faire un lieu » at the left of its foot', async () => {
-  // (His words of 05/12: « Pas assez mis en valeur ».) The marks of the tile of the Archives (take-tile.mjs, castOf),
-  // which hand the take to the Studio (`castTake`): the Distribution of the project, the sheet of the new one open.
-  const asked = [];
-  const f = await setup({ castTake: (record, kind) => asked.push([record.id, kind]) }).open();
-  const tiles = f.get('montage-take'),
-    image = tiles.find(tile => tile.dataset.kind === 'image'),
-    others = tiles.filter(tile => tile.dataset.kind !== 'image'),
-    marks = find(image, 'library-cast-mark');
-  assert.ok(image && others.length, 'an image and takes of other kinds in the Prises');
-  // Before its opinions, in its foot.
-  assert.deepEqual(find(image, 'library-foot')[0].children.map(child => child.className), ['library-cast', 'library-opinions']);
-  assert.deepEqual(
-    marks.map(mark => [mark.dataset.kind, mark.attributes['aria-label'], mark.dataset.tip]),
-    [
-      ['character', 'En faire un personnage', 'En faire un personnage'],
-      ['place', 'En faire un lieu', 'En faire un lieu'],
-    ],
-  );
-  // A press on one is not a press on the take; a double click on one lays nothing.
-  let stopped = 0;
-  marks[0].onclick({ stopPropagation: () => stopped++ });
-  marks[1].onclick({ stopPropagation: () => stopped++ });
-  marks[1].ondblclick({ stopPropagation: () => stopped++ });
-  assert.deepEqual([asked, stopped, f.plans().length], [[[image.dataset.id, 'character'], [image.dataset.id, 'place']], 3, 0]);
-  // A clip, a sound, an object: none.
-  for (const tile of others) assert.equal(find(tile, 'library-cast').length, 0, tile.dataset.kind);
-  // Without the gesture of the Studio (another page): none.
-  const bare = await setup().open();
-  for (const tile of bare.get('montage-take')) assert.equal(find(tile, 'library-cast').length, 0);
 });
 
 test('a take carried over the timeline is drawn where it would go, the takes it pushes making room; nothing changes until it is dropped (0.6.169)', async () => {
@@ -4733,14 +4714,14 @@ test('(0.6.458, Bobine Pro, B01) « Prises »: its loupe and « En grille ou en 
   // « J'aime » and « Je n'aime pas »; a sound, its name and its wave in place of a picture, its pictogram and its length
   // in its foot.
   const tiles = f.get('montage-take'),
-    clip = ['library-pick', 'library-shade', 'library-number', 'library-star', 'library-foot has-opinions'];
+    clip = ['library-pick', 'library-shade', 'library-number', 'library-foot'];
   assert.deepEqual(
     tiles.map(tile => [tile.children.map(child => child.className), tile.children[0].children.map(child => child.tagName + '.' + child.className)]),
     [
       [clip, ['IMG.']],
       [clip, ['IMG.']],
       [clip, ['IMG.']],
-      [['library-pick', 'library-shade', 'library-number', 'library-star', 'library-sound', 'library-foot has-opinions'], []],
+      [['library-pick', 'library-shade', 'library-number', 'library-sound', 'library-foot'], []],
     ],
   );
   // Its number alone, as there (« 1 », not « Prise 1 »): whole in its bubble when a narrow tile cuts it.
@@ -4764,7 +4745,7 @@ test('(0.6.458, Bobine Pro, B01) « Prises »: its loupe and « En grille ou en 
     find(tiles[3], 'library-foot')[0].children.map(child => [child.className, child.textContent]),
     [
       ['library-type', '30.00 S'],
-      ['library-opinions', ''],
+      ['library-marks', ''],
     ],
   );
   assert.deepEqual(f.get('montage-take-kind').length + f.get('montage-take-foot').length, 0);
@@ -4857,7 +4838,7 @@ test('(0.6.458, Bobine Pro, B01) « En liste »: a line per take, its picture, �
   // pieces of the tile of the Archives, in a list as in a grid (laid in a row by moodix.css).
   assert.deepEqual(
     f.get('montage-take').find(tile => tile.dataset.id === id(7)).children.map(child => child.className),
-    ['library-pick', 'library-shade', 'library-number', 'library-star', 'library-foot has-opinions'],
+    ['library-pick', 'library-shade', 'library-number', 'library-foot'],
   );
   assert.equal(f.get('montage-take-text').length, 0);
   assert.equal(f.get('montage-screen')[0], screen);

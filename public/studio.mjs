@@ -1203,10 +1203,6 @@ export function setupStudio({
     openTake: record => viewOutput(record, record.outputIndex ?? 0),
     takeMenu: (record, anchor, focus) => takeMenu(record, anchor, focus),
     castMenu: (member, anchor) => castMenu(member, anchor),
-    // (0.6.843) « En faire un personnage », « En faire un lieu » on the tile of an image of the Prises.
-    // (0.6.897, Léo le 13/12) The gesture of the page, the same from the Archives and the Chat: the window of the image
-    // opens, the sheet of the new one in its panel at the right (it was the Distribution beside the Prises, gone).
-    castTake: (record, kind) => castInWindow(record, record.outputIndex ?? 0, kind),
     // (0.6.820, his feedback of 05/12: « ça devrait nous ramener sur la bobine ») The time of the bobine aimed at (its
     // ruler, its marker, the void of a track, Origine, Fin, the space bar): the bobine back on the screen, at once.
     aimed: () => {

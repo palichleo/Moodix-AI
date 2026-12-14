@@ -43,7 +43,6 @@ import { FORMATS, nearestFormat } from './formats.mjs';
 import { closePopup, openPopup } from './glass-menu.mjs';
 import {
   castKind,
-  castOf as tileCast,
   keepMark,
   lengthText,
   marked,
@@ -139,8 +138,8 @@ export function rowOf(value) {
 /**
  * (0.6.830) What is written over a take needs room: no take is laid narrower than NARROWEST px at the height of its
  * row (a strip of 1:4 is cut by its tile), none lower than LOWEST px alone in its row (a panorama of 12:1). The
- * formats of Moodix, from 9:16 to 21:9, never are. Under NARROW px wide or SHORT px high, its marks are smaller
- * (`is-narrow`); under SLIM or FLAT, what is left of a row the sheet nearly never makes, only its number (`is-slim`).
+ * formats of Moodix, from 9:16 to 21:9, never are. Under COLUMN px wide, its marks are laid in a column
+ * (`is-column`); under SLIM or FLAT, what is left of a row the sheet nearly never makes, only its number (`is-slim`).
  * A sound under SMALL px wide leaves its name and its length to its fiche and shows one bar of its wave in two
  * (`is-small`). These are classes given with the place of a tile: nothing asks its size of the page as it scrolls.
  */
@@ -439,8 +438,6 @@ export function setupLibrary({
   // (0.6.623) `toBobine(records)`: takes chosen, at the end of the bobine of their project (« Mettre dans une
   // bobine »).
   toBobine = null,
-  // (0.6.843) « En faire un personnage », « En faire un lieu » on the tile of an image: `cast(record, kind)`.
-  cast = null,
   // (0.6.907) What an image is in the Distribution of its project: `castOf(record)` gives « character », « place »,
   // « sheet » or ''. Its tile wears it as in the Prises of the Studio; `castChanged()` paints the tiles again.
   castOf = null,
@@ -998,13 +995,11 @@ export function setupLibrary({
   // (A screen without a pointer shows the marks of every tile, moodix.css: they are made with it.)
   const ALWAYS_SEEN = globalThis.matchMedia?.('(hover: none)')?.matches === true;
   /**
-   * (0.6.830) « J'aime » and « Je n'aime pas » of a tile, at the right of its foot: made the first time they can be
-   * seen (the pointer or the keyboard on the tile, an opinion given), not with the tile: seven elements less on each
-   * of the takes that scroll by. Until then the foot keeps their room (moodix.css): nothing moves when they come.
+   * (0.6.830) « J'aime » and « Je n'aime pas » of a tile, before its star: made the first time they can be seen (the
+   * pointer or the keyboard on the tile, an opinion given), not with the tile. (0.6.924) « En faire un personnage » and
+   * « En faire un lieu » left the tile: they are in the window of the image.
    */
   function opinionsOf(kept) {
-    // (0.6.843) With them, on an image: « En faire un personnage », « En faire un lieu », at the left of its foot.
-    if (cast) tileCast(kept, { node, icon, press: kind => cast(kept.record, kind) });
     // (0.6.841) The same buttons as on a take of the Studio (take-tile.mjs).
     tileOpinions(kept, {
       node,

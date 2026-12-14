@@ -344,20 +344,21 @@ test('every project: each creation with its project and its conversation; a clic
   // Every project shown: no name on the line above the sheet.
   assert.equal(f.$('library-shown').hidden, true);
   const [image, clip, sound, before] = walk(grid).filter(item => item.className?.startsWith?.('library-tile'));
-  // (0.6.622) One tile for every kind: its picture (a click opens it), its number, its star; (0.6.830) then its foot,
-  // « J'aime » and « Je n'aime pas » at its right as in the window of a take, the same drawings and the same names;
-  // nothing else written on it, its prompt and where it was made in its fiche (below). (0.6.923) Its shadows over its
-  // picture, under its number.
+  // (0.6.622) One tile for every kind: its picture (a click opens it), its number; (0.6.830) then its foot, « J'aime »
+  // and « Je n'aime pas » as in the window of a take, the same drawings and the same names; nothing else written on
+  // it, its prompt and where it was made in its fiche (below). (0.6.923) Its shadows over its picture, under its
+  // number. (0.6.924) Its star in the group of its marks, at the right of its foot, after « J'aime » and « Je n'aime
+  // pas »: in the corner.
   assert.deepEqual(
     image.children.map(item => item.className),
-    ['library-pick', 'library-shade', 'library-number', 'library-star', 'library-foot'],
+    ['library-pick', 'library-shade', 'library-number', 'library-foot'],
   );
   const marksOf = item => {
-    const opinions = find(item, 'library-opinions');
+    const group = find(item, 'library-marks');
     return [
-      opinions.parent.className,
-      opinions.attributes.role,
-      ...opinions.children.map(button =>
+      group.parent.className,
+      group.attributes.role,
+      ...group.children.map(button =>
         [
           button.className,
           button.children[0].className,
@@ -368,25 +369,22 @@ test('every project: each creation with its project and its conversation; a clic
       ),
     ];
   };
-  // The two are made when they can be seen, not with the tile (seven elements less on each take that scrolls by):
-  // the pointer on it, or the keyboard; made once, the foot marked (its room was kept until then, moodix.css).
+  // « J'aime » and « Je n'aime pas » are made when they can be seen, not with the tile (four elements less on each
+  // take that scrolls by): the pointer on it, or the keyboard; made once, before the star.
+  const star = 'library-star | icon-star | Mettre en favori | Mettre en favori | false';
   for (const item of [image, clip, sound, before]) {
-    const foot = find(item, 'library-foot');
-    assert.deepEqual(
-      [find(item, 'library-opinions'), find(item, 'library-like'), foot.marks.has('has-opinions')],
-      [undefined, undefined, false],
-    );
+    assert.deepEqual([find(item, 'library-like'), marksOf(item)], [undefined, ['library-foot', 'group', star]]);
     item.listeners[item === clip ? 'focusin' : 'pointerenter']();
     assert.deepEqual(marksOf(item), [
       'library-foot',
       'group',
       'library-like | icon-like | J’aime | J’aime | false',
       'library-dislike | icon-dislike | Je n’aime pas | Je n’aime pas | false',
+      star,
     ]);
     item.listeners.pointerenter();
     item.listeners.pointerleave();
-    assert.equal(walk(item).filter(part => part.className === 'library-opinions').length, 1);
-    assert.equal(find(item, 'library-foot').marks.has('has-opinions'), true);
+    assert.equal(walk(item).filter(part => part.className === 'library-like').length, 1);
   }
   assert.deepEqual(
     [find(image, 'library-star').children[0].className, find(image, 'library-star').attributes['aria-label']],
@@ -406,7 +404,6 @@ test('every project: each creation with its project and its conversation; a clic
     'library-pick',
     'library-shade',
     'library-number',
-    'library-star',
     'library-foot',
   ]);
   const play = find(clip, 'library-kind');
@@ -424,12 +421,11 @@ test('every project: each creation with its project and its conversation; a clic
     'library-pick',
     'library-shade',
     'library-number',
-    'library-star',
     'library-sound',
     'library-foot',
   ]);
   const names = name => find(sound, name).children.map(part => part.className);
-  assert.deepEqual(names('library-foot'), ['library-type', 'library-opinions']);
+  assert.deepEqual(names('library-foot'), ['library-type', 'library-marks']);
   assert.deepEqual(names('library-type'), ['icon-pl-son', 'library-type-words']);
   assert.equal(find(sound, 'library-sound-name').textContent, 'Des vagues');
   assert.equal(find(sound, 'library-sound-name').parent.className, 'library-sound');
@@ -1028,9 +1024,10 @@ test('(0.6.622) the star and « Je n’aime pas » of a tile: kept with the take
     star = find(tile, 'library-star'),
     dislike = find(tile, 'library-dislike'),
     like = find(tile, 'library-like'),
-    state = () => [star.attributes['aria-pressed'], star.attributes['aria-label'], dislike.attributes['aria-pressed'], tile.marks.has('is-favorite')];
-  // (0.6.830) Its J'aime, given in the window of a take, is said on its tile too.
-  assert.deepEqual(state(), ['false', 'Mettre en favori', 'false', false]);
+    state = () => [star.attributes['aria-pressed'], star.attributes['aria-label'], dislike.attributes['aria-pressed'], tile.marks.has('is-marked')];
+  // (0.6.830) Its J'aime, given in the window of a take, is said on its tile too; (0.6.924) a mark given, the tile is
+  // marked (the shadow of its foot stays at rest).
+  assert.deepEqual(state(), ['false', 'Mettre en favori', 'false', true]);
   assert.equal(like.attributes['aria-pressed'], 'true');
   assert.deepEqual([dislike.attributes['aria-label'], dislike.dataset.tip, star.dataset.tip], ['Je n’aime pas', 'Je n’aime pas', 'Mettre en favori']);
   star.onclick();
@@ -1083,7 +1080,7 @@ test('(0.6.841) a mark given elsewhere (the Studio, the window of a take) is on 
     state = () => [
       find(tile, 'library-star').attributes['aria-pressed'],
       find(tile, 'library-like')?.attributes['aria-pressed'] ?? null,
-      tile.marks.has('is-favorite'),
+      tile.marks.has('is-marked'),
       number(f, 'opinions', 'favorite'),
     ];
   assert.deepEqual(state(), ['false', null, false, '0']);
@@ -1914,7 +1911,7 @@ test('(0.6.830) no take narrower than 64 px at the height of its row, none lower
   }
 });
 
-test('(0.6.830) what is written over a take follows its size: smaller marks on a narrow one, its length off a small sound', async () => {
+test('(0.6.830) what is written over a take follows its size: (0.6.924) its marks in a column on a narrow one, its length off a small sound', async () => {
   const run = (id, width, height, extra = {}) => ({
     id,
     conversationId: 'c1',
@@ -1934,33 +1931,34 @@ test('(0.6.830) what is written over a take follows its size: smaller marks on a
     ],
     f = fixture({ runs, sheet: { width: 1180, height: 700 } });
   await f.library.show();
-  const marks = id => ['is-narrow', 'is-slim', 'is-small'].filter(name => card(f, id).marks.has(name)),
+  const marks = id => ['is-column', 'is-slim', 'is-small'].filter(name => card(f, id).marks.has(name)),
     wide = id => parseFloat(card(f, id).style['--tile-w']);
-  // Under 96 px wide, smaller marks; a sound under 140 px wide is small. At 160 px: a strip of 1:8 (laid 64 px wide
-  // for 160) has them; a wide take, a square and a sound do not.
+  // Under 200 px wide, its marks in a column (by its width, not its format); a sound under 140 px wide is small. At
+  // 160 px: a strip of 1:8 (laid 64 px wide for 160), an upright take, a square and a sound have them in a column; a
+  // wide take does not.
   const wanted = id => [
-    ...(wide(id) < 96 ? ['is-narrow'] : []),
+    ...(wide(id) < 200 ? ['is-column'] : []),
     ...(id === 'sound' && wide(id) < 140 ? ['is-small'] : []),
   ];
   const all = ['wide', 'tall', 'thin', 'sound', 'm0'];
   assert.ok(wide('thin') < 96 && wide('wide') > 200 && wide('sound') >= 140, all.map(wide).join());
   assert.deepEqual(all.map(marks), all.map(wanted));
-  assert.deepEqual(['wide', 'thin', 'sound', 'm0'].map(marks), [[], ['is-narrow'], [], []]);
+  assert.deepEqual(['wide', 'thin', 'sound', 'm0'].map(marks), [[], ['is-column'], ['is-column'], ['is-column']]);
   // Its number whole in its bubble, whatever its tile shows of it.
   const number = find(card(f, 'thin'), 'library-number');
   assert.deepEqual(
     [find(number, 'library-number-text').textContent, number.dataset.tip, number.attributes['aria-label']],
     ['123456', 'Choisir la prise 123456', 'Choisir la prise 123456'],
   );
-  // At 120 px: a take in 9:16 is narrow, the sound, under 140 px wide, leaves its length to its fiche; at 320 px only
-  // the strip is narrow still.
+  // At 120 px: the sound, under 140 px wide, leaves its length to its fiche; at 320 px a square and a sound are laid
+  // wide enough for their marks in a row again, the strip and an upright take not.
   f.library.zoom(120);
   assert.ok(wide('sound') < 140 && wide('tall') < 96, all.map(wide).join());
   assert.deepEqual(all.map(marks), all.map(wanted));
-  assert.deepEqual(['wide', 'tall', 'sound'].map(marks), [[], ['is-narrow'], ['is-small']]);
+  assert.deepEqual(['wide', 'tall', 'sound'].map(marks), [[], ['is-column'], ['is-column', 'is-small']]);
   f.library.zoom(320);
   assert.deepEqual(all.map(marks), all.map(wanted));
-  assert.deepEqual(['wide', 'tall', 'thin', 'sound'].map(marks), [[], [], ['is-narrow'], []]);
+  assert.deepEqual(['wide', 'thin', 'sound', 'm0'].map(marks), [[], ['is-column'], [], []]);
 });
 
 test('(0.6.621) the month of the first row in sight follows the handle of the bar while the sheet scrolls, then fades', async t => {
@@ -2470,16 +2468,16 @@ test('(0.6.624) a pile: one tile, its favorite, where its newest is; « ▣ 3 »
   const pile = card(f, 't2'),
     button = find(pile, 'library-pile');
   assert.ok(pile.marks.has('is-pile'));
-  // Two edges of cards above it, its picture over them; (0.6.830) « ▣ 3 » at the left of its foot, before « J'aime »
-  // and « Je n'aime pas » at its right: in the order of the keyboard after its star.
+  // Two edges of cards above it, its picture over them; (0.6.830) « ▣ 3 » at the left of its foot, (0.6.924) before
+  // the group of its marks in its corner: in the order of the keyboard, after its number.
   assert.deepEqual(
     pile.children.map(item => item.className),
-    ['library-edge is-far', 'library-edge is-near', 'library-pick', 'library-shade', 'library-number', 'library-star', 'library-foot'],
+    ['library-edge is-far', 'library-edge is-near', 'library-pick', 'library-shade', 'library-number', 'library-foot'],
   );
   pile.listeners.focusin();
   assert.deepEqual(
     find(pile, 'library-foot').children.map(item => item.className),
-    ['library-pile', 'library-opinions'],
+    ['library-pile', 'library-marks'],
   );
   assert.ok(pile.children.slice(0, 2).every(edge => !edge.hidden && edge.attributes['aria-hidden'] === 'true'));
   assert.deepEqual(
@@ -2657,43 +2655,4 @@ test('(0.6.624) a pile unfolded over two rows: a line under each part, « Replie
   );
   folds()[1].children[1].onclick();
   assert.deepEqual([tiles(grid), folds().length], [['a', 't2', 'b', 'c'], 0]);
-});
-
-test('(0.6.843) the tile of an image of the Archives: « En faire un personnage » and « En faire un lieu », made with its opinions', async () => {
-  // (His words of 05/12: « Pas assez mis en valeur ».) The same marks as in the Prises (take-tile.mjs, castOf): they
-  // hand the take to the page (`cast`), which opens the Distribution of its project in the Studio.
-  const runs = [
-      { ...RUNS[0], id: 'r1', conversationId: 'c1', outputs: [output('c1', 'r1', { thumbUrl: '/media/thumbnail/r1', take: 7, opinion: 'like' })] },
-      { ...RUNS[0], id: 'r2', conversationId: 'c1', mediaType: 'video', outputs: [output('c1', 'r2', { thumbUrl: '/media/thumbnail/r2', take: 8, opinion: 'like' })] },
-    ],
-    asked = [],
-    f = fixture({ runs, cast: (record, kind) => asked.push([record.id, kind]) });
-  await f.library.show();
-  const marks = tile => walk(tile).filter(item => item.className === 'library-cast-mark'),
-    image = card(f, 'r1');
-  assert.deepEqual(
-    marks(image).map(mark => [mark.dataset.kind, mark.attributes['aria-label'], mark.dataset.tip]),
-    [
-      ['character', 'En faire un personnage', 'En faire un personnage'],
-      ['place', 'En faire un lieu', 'En faire un lieu'],
-    ],
-  );
-  // Before its opinions in its foot: at its left.
-  const foot = walk(image).find(item => String(item.className).split(' ').includes('library-foot'));
-  assert.deepEqual(
-    foot.children.map(child => child.className).filter(name => /cast|opinions/.test(name)),
-    ['library-cast', 'library-opinions'],
-  );
-  marks(image)[0].onclick();
-  marks(image)[1].onclick();
-  assert.deepEqual(asked, [
-    ['r1', 'character'],
-    ['r1', 'place'],
-  ]);
-  // A clip becomes no character.
-  assert.equal(marks(card(f, 'r2')).length, 0);
-  // Without the gesture of the page: none.
-  const bare = fixture({ runs });
-  await bare.library.show();
-  assert.equal(marks(card(bare, 'r1')).length, 0);
 });

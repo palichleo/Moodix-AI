@@ -1054,6 +1054,9 @@ test('another mode stops following the size of the frame it leaves', async () =>
     append(...nodes) {
       this.children.push(...nodes);
     }
+    prepend(...nodes) {
+      this.children.unshift(...nodes);
+    }
     replaceChildren(...nodes) {
       this.children = nodes;
     }
@@ -1427,6 +1430,10 @@ async function studioPage(tools, routes = {}, options = {}) {
     append(...nodes) {
       adopt(this, nodes);
       this.children.push(...nodes);
+    }
+    prepend(...nodes) {
+      adopt(this, nodes);
+      this.children.unshift(...nodes);
     }
     replaceChildren(...nodes) {
       adopt(this, nodes);

@@ -1,12 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  CAST_MARKS,
   COLUMN,
-  TIGHT,
-  TIGHT_NARROW,
   castKind,
-  castOf,
   kindOf,
   keepMark,
   lengthText,
@@ -20,7 +16,6 @@ import {
   sizeTile,
   soundOf,
   takeTile,
-  tileLook,
   tileParts,
   watchMarks,
 } from '../public/take-tile.mjs';
@@ -42,6 +37,9 @@ class Element {
   append(...items) {
     this.children.push(...items);
   }
+  prepend(...items) {
+    this.children.unshift(...items);
+  }
   replaceChildren(...items) {
     this.children = items;
   }
@@ -53,7 +51,7 @@ const node = (tag, className, text) => new Element(tag, className, text),
   icon = name => new Element('svg', 'icon-' + name),
   shape = element => [element.tag, element.className, element.children.map(child => child.className)];
 
-test('the pieces of a tile: its picture, its shadows, its number with the pictogram of its kind, its star, its foot', () => {
+test('the pieces of a tile: its picture, its shadows, its number with the pictogram of its kind, its foot with its star', () => {
   // A clip of the Archives: its number is a button with its box (takes are chosen by it), (0.6.923) the full pictogram
   // of a clip before it; nothing in its middle.
   const clip = takeTile({ node, icon, media: 'video', chooses: true });
@@ -65,9 +63,14 @@ test('the pieces of a tile: its picture, its shadows, its number with the pictog
       ['button', 'library-pick', []],
       ['span', 'library-shade', []],
       ['button', 'library-number', ['library-box', 'library-kind', 'library-number-text']],
-      ['button', 'library-star', ['icon-star']],
-      ['div', 'library-foot', []],
+      ['div', 'library-foot', ['library-marks']],
     ],
+  );
+  // (0.6.924) The star in the group of its marks, at the right of its foot: « J'aime » and « Je n'aime pas » come before
+  // it once they can be seen (opinionsOf).
+  assert.deepEqual(
+    [shape(clip.marks), clip.marks.attributes.role, clip.marks.attributes['aria-label']],
+    [['div', 'library-marks', ['library-star']], 'group', 'Votre avis'],
   );
   assert.deepEqual([clip.pick.type, clip.number.type, clip.star.type], ['button', 'button', 'button']);
   assert.deepEqual(
@@ -85,8 +88,7 @@ test('the pieces of a tile: its picture, its shadows, its number with the pictog
       ['button', 'library-pick', []],
       ['span', 'library-shade', []],
       ['span', 'library-number', ['library-kind', 'library-number-text']],
-      ['button', 'library-star', ['icon-star']],
-      ['div', 'library-foot', []],
+      ['div', 'library-foot', ['library-marks']],
     ],
   );
   assert.deepEqual(prise.kind.children.map(child => child.className), ['icon-pl-3d']);
@@ -96,7 +98,6 @@ test('the pieces of a tile: its picture, its shadows, its number with the pictog
     'library-pick',
     'library-shade',
     'library-number',
-    'library-star',
     'library-foot',
   ]);
   assert.deepEqual([image.kind.hidden, image.kind.children], [true, []]);
@@ -108,7 +109,6 @@ test('the pieces of a tile: its picture, its shadows, its number with the pictog
     'library-pick',
     'library-shade',
     'library-number',
-    'library-star',
     'library-sound',
     'library-foot',
   ]);
@@ -117,7 +117,10 @@ test('the pieces of a tile: its picture, its shadows, its number with the pictog
     [['span', 'library-sound', ['library-sound-name', 'library-wave']], 40, 'Vagues'],
   );
   // (0.6.923) Its pictogram is in its label, not before its number.
-  assert.deepEqual(sound.foot.children.map(shape), [['span', 'library-type', ['icon-pl-son', 'library-type-words']]]);
+  assert.deepEqual(sound.foot.children.map(shape), [
+    ['span', 'library-type', ['icon-pl-son', 'library-type-words']],
+    ['div', 'library-marks', ['library-star']],
+  ]);
   assert.equal(sound.kind.hidden, true);
   // (Its name, cut by « … » on a narrow tile, is whole in a bubble.)
   assert.equal(sound.middle.children[0].dataset.tip, 'Vagues');
@@ -167,79 +170,20 @@ test('what a tile writes of a sound: the first line of its prompt, its length as
 });
 
 test('what is written over a tile follows its size, by one rule for the two pages', () => {
-  assert.deepEqual(
-    [
-      [160, 160],
-      [129, 97],
-      [129, 96],
-      [115, 86],
-      [95, 160],
-      [160, 95],
-      [50, 60],
-      [49, 160],
-      [160, 59],
-    ].map(([width, height]) => tileLook(width, height)),
-    ['', '', '', 'narrow', 'narrow', 'narrow', 'narrow', 'slim', 'slim'],
-  );
   const kept = takeTile({ node, icon, media: 'image' });
-  // (0.6.843) Under 120 px wide, no room at the left of its foot for « En faire un personnage » and « En faire un lieu »
-  // beside its opinions: `is-tight`. Under 96 px on a tile drawn narrow (by its height: 115 × 86 in the Prises at
-  // 1158 px), whose marks are of 22 px.
-  // (0.6.923) Under 200 px wide, what stands at its foot is laid in a column (`is-column`): by its width, not its format.
+  // (0.6.923) Under 200 px wide, what stands at its foot is laid in a column (`is-column`): by its width, not its
+  // format. Under 50 px wide or 60 px high, its number alone (`is-slim`). (0.6.924) The same marks on every other tile.
   sizeTile(kept, 115, 86);
-  assert.equal(kept.card.className, 'library-tile is-column is-narrow');
-  sizeTile(kept, 95, 86);
-  assert.equal(kept.card.className, 'library-tile is-column is-narrow is-tight');
-  sizeTile(kept, 40, 40);
-  assert.equal(kept.card.className, 'library-tile is-column is-tight is-slim');
-  sizeTile(kept, 129, 97);
   assert.equal(kept.card.className, 'library-tile is-column');
-  sizeTile(kept, 119.5, 97);
-  assert.equal(kept.card.className, 'library-tile is-column is-tight');
+  sizeTile(kept, 40, 40);
+  assert.equal(kept.card.className, 'library-tile is-column is-slim');
+  sizeTile(kept, 160, 59);
+  assert.equal(kept.card.className, 'library-tile is-column is-slim');
   sizeTile(kept, 199.5, 160);
   assert.equal(kept.card.className, 'library-tile is-column');
   sizeTile(kept, 200, 160);
   assert.equal(kept.card.className, 'library-tile');
-  assert.deepEqual([TIGHT, TIGHT_NARROW, COLUMN], [120, 96, 200]);
-});
-
-test('(0.6.843) the tile of an image: « En faire un personnage » and « En faire un lieu » at the left of its foot', async () => {
-  const kept = takeTile({ node, icon, media: 'image' }),
-    pressed = [];
-  castOf(kept, { node, icon, press: (kind, event) => pressed.push([kind, event]) });
-  castOf(kept, { node, icon, press: () => assert.fail('made once') });
-  opinionsOf(kept, { node, icon, press() {} });
-  // Before its opinions in its foot: at its left, they at its right (moodix.css).
-  assert.deepEqual(shape(kept.foot), ['div', 'library-foot has-opinions', ['library-cast', 'library-opinions']]);
-  assert.deepEqual([kept.foot.children[0].attributes.role, kept.foot.children[0].attributes['aria-label']], ['group', 'Distribution']);
-  assert.deepEqual(
-    kept.castMarks.map(button => [
-      button.className,
-      button.type,
-      button.dataset.kind,
-      button.attributes['aria-label'],
-      button.dataset.tip,
-      button.children[0].className,
-    ]),
-    [
-      ['library-cast-mark', 'button', 'character', 'En faire un personnage', 'En faire un personnage', 'icon-person'],
-      ['library-cast-mark', 'button', 'place', 'En faire un lieu', 'En faire un lieu', 'icon-place'],
-    ],
-  );
-  assert.deepEqual(CAST_MARKS.map(([kind]) => kind), ['character', 'place']);
-  kept.castMarks[1].onclick('pressed');
-  kept.castMarks[0].onclick('again');
-  assert.deepEqual(pressed, [
-    ['place', 'pressed'],
-    ['character', 'again'],
-  ]);
-  // An image only: a clip, a sound, an object become no character.
-  for (const media of ['video', 'audio', 'object']) {
-    const other = takeTile({ node, icon, media, sound: media === 'audio' ? { name: 'Vagues', length: '' } : null });
-    castOf(other, { node, icon, press() {} });
-    assert.equal(other.castMarks, undefined, media);
-    assert.ok(!other.foot.children.some(child => child.className === 'library-cast'), media);
-  }
+  assert.equal(COLUMN, 200);
 });
 
 test('the marks of a tile: its star, « J’aime » and « Je n’aime pas » once they can be seen', () => {
@@ -251,10 +195,10 @@ test('the marks of a tile: its star, « J’aime » and « Je n’aime pas » on
     [said(), kept.star.attributes['aria-label'], kept.star.dataset.tip, kept.card.className],
     [['false', null, null], 'Mettre en favori', 'Mettre en favori', 'library-tile'],
   );
-  // Its opinions: made once, at the right of its foot, each with its name and its bubble.
+  // Its opinions: made once, before its star in the group of its marks, each with its name and its bubble.
   opinionsOf(kept, { node, icon, given: 'like', press: name => pressed.push(name) });
   opinionsOf(kept, { node, icon, press: () => assert.fail('made once') });
-  assert.deepEqual(shape(kept.foot), ['div', 'library-foot has-opinions', ['library-opinions']]);
+  assert.deepEqual(shape(kept.marks), ['div', 'library-marks', ['library-like', 'library-dislike', 'library-star']]);
   assert.deepEqual(
     [kept.like, kept.dislike].map(button => [button.attributes['aria-label'], button.dataset.tip, button.type]),
     [
@@ -266,14 +210,17 @@ test('the marks of a tile: its star, « J’aime » and « Je n’aime pas » on
   kept.like.onclick();
   kept.dislike.onclick();
   assert.deepEqual(pressed, ['like', 'dislike']);
-  // A favorite « Je n'aime pas »: the star lit and named again, the tile paler among the others (not when asked so).
+  // A favorite « Je n'aime pas »: the star lit and named again, the tile marked (the shadow of its foot stays at rest)
+  // and paler among the others (not when asked so).
   paintMarks(kept, { favorite: true, opinion: 'dislike' });
   assert.deepEqual(
     [said(), kept.star.attributes['aria-label'], kept.card.className],
-    [['true', 'false', 'true'], 'Retirer des favoris', 'library-tile is-favorite is-disliked'],
+    [['true', 'false', 'true'], 'Retirer des favoris', 'library-tile is-marked is-disliked'],
   );
   paintMarks(kept, { favorite: true, opinion: 'dislike' }, { pale: false });
-  assert.equal(kept.card.className, 'library-tile is-favorite');
+  assert.equal(kept.card.className, 'library-tile is-marked');
+  paintMarks(kept, {});
+  assert.equal(kept.card.className, 'library-tile');
 });
 
 test('a mark is kept by one route and said to every place that shows the take; refused, put back everywhere', async () => {

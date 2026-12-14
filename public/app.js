@@ -6432,8 +6432,6 @@ const libraryUI = setupLibrary({
   openBobine: ({ project, id }) => void openBobine(project, id),
   // (0.6.623) « Mettre dans une bobine »: the takes chosen at the end of the bobine of their project.
   toBobine: records => void bobineFromArchives(records),
-  // (0.6.843) « En faire un personnage », « En faire un lieu » on the tile of an image.
-  cast: (record, kind) => castInWindow(record, record.outputIndex ?? 0, kind),
   castOf: record => castOfTake(record),
 });
 /**
@@ -6555,7 +6553,7 @@ const CAST_KINDS = { person: 'character', place: 'place' };
 const indexed = (record, index) => (index > 0 && record.outputIndex !== index ? { ...record, outputIndex: index } : record);
 /**
  * (0.6.843, « Pas assez mis en valeur ») « En faire un personnage », « En faire un lieu » of an image, asked from its
- * tile of the Studio or of the Archives, or its card of the Chat. (0.6.897, Léo le 13/12) Its window opens, the sheet
+ * menu in the Studio or its card of the Chat (0.6.924: no more from its tile). (0.6.897, Léo le 13/12) Its window opens, the sheet
  * of the character or of the place in its panel at the right; it was the Studio, the Distribution beside the Prises.
  */
 function castInWindow(record, index, kind) {

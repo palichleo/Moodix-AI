@@ -1997,8 +1997,7 @@ try {
     await run('Studio : un objet 3D dans les Prises, son image et son pictogramme', () => click('#studio-open'), () =>
       js(small(sortie, '.library-number .library-kind use[href="#i-pl-3d"]')), { within: 5000 });
     // (0.6.843, Léo le 05/12 : « Pas assez mis en valeur ») A character, a place, the planche where they are looked
-    // for. On the tile of an image of the Prises, at the left of its foot: « En faire un personnage » and « En faire un
-    // lieu », beside its opinions, over nothing (out of sight on a tile too narrow for them; none on an object).
+    // for. (0.6.924) From the window of an image of the Prises: « Personnage » in its bar (it left the tile).
     // (0.6.897, Léo le 13/12) No tab « Distribution » any more, no card: pressed, the window of the image opens, the
     // sheet of the new one in its panel at the right, its name in hand, « Personnage » pressed in its bar, « Faire sa
     // planche » beside its images. Its tile of the Prises wears a veil and its picture. (0.6.916, the maquette) Pressed
@@ -2030,42 +2029,26 @@ try {
           Boolean(${CAST_TILE})`), 3000);
       };
     await run(
-      'Studio : « En faire un personnage » sur la vignette d’une image, sa fiche dans la fenêtre de l’image, « Faire sa planche » (0.6.897) ; pressé de nouveau, elle n’en est plus un (0.6.907)',
+      'Studio : « Personnage » dans la fenêtre d’une image des Prises, sa fiche, « Faire sa planche » (0.6.897) ; pressé de nouveau, elle n’en est plus un (0.6.907)',
       async () => {
         // (The Studio just opened: its Prises are measured once they are laid out.)
         await until(() => js(`${CAST_TILE}?.getBoundingClientRect().width > 0`), 4000);
+        // (0.6.924, maquette « les boutons d'une prise ») « En faire un personnage » left the tile of an image: its
+        // window opens, « Personnage » in its bar.
         const wrong = await js(`(() => {
-          const wrong = [], tile = ${CAST_TILE}, box = item => item.getBoundingClientRect();
+          const wrong = [], tile = ${CAST_TILE};
           if (!tile) return ['pas d’image dans les Prises'];
-          const cast = tile.querySelector('.library-cast'), marks = [...tile.querySelectorAll('.library-cast-mark')],
-            said = marks.map(mark => mark.getAttribute('aria-label') + ' | ' + mark.dataset.tip).join(' ; ');
-          if (said !== 'En faire un personnage | En faire un personnage ; En faire un lieu | En faire un lieu')
-            wrong.push('les marques de la vignette : ' + said);
-          if (!cast) return wrong;
-          const at = box(tile), narrow = tile.classList.contains('is-narrow'), shown = getComputedStyle(cast).display !== 'none';
-          if (shown !== (at.width >= (narrow ? 96 : 120)))
-            wrong.push('une vignette de ' + Math.round(at.width) + ' px ' + (shown ? 'montre' : 'cache') + ' ses marques');
-          if (shown) {
-            const mine = box(cast), touches = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5
-              && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
-            for (const name of ['library-opinions', 'library-number', 'library-star']) {
-              const other = tile.querySelector('.' + name);
-              if (other && touches(mine, box(other))) wrong.push('les marques sont sur ' + name);
-            }
-            if (mine.left < at.left || mine.right > at.right || mine.bottom > at.bottom + 0.5) wrong.push('les marques sortent');
-            if (marks.some(mark => getComputedStyle(mark).transform !== 'none')) wrong.push('une marque déplacée');
-          }
-          if (document.querySelector('#bobine-view .montage-take[data-kind="object"] .library-cast'))
-            wrong.push('un objet 3D a les marques d’une image');
           const lines = [...document.querySelectorAll('#studio-view .studio-add-menu > *')]
             .map(line => (line.classList.contains('glass-menu-rule') ? '—' : line.textContent.trim()));
           // (0.6.897) No « Nouveau personnage » nor « Nouveau lieu » in « + » any more: a character is made from an image.
           if (lines.some(line => /Nouveau (personnage|lieu)/.test(line))) wrong.push('« + » : ' + lines.join(' | '));
-          marks[0]?.click();
+          tile.querySelector('.library-pick').click();
           return wrong;
         })()`);
         for (const what of wrong) problems.push([step, 'état', what]);
-        return wrong.length === 0;
+        const person = `document.querySelector('#media-take-actions [data-action="person"]')`;
+        if (wrong.length || !(await until(() => js(`document.getElementById('original-dialog').open && Boolean(${person})`), 5000))) return false;
+        return js(`(() => { ${person}.click(); return true; })()`);
       },
       async () => {
         if (!(await until(() => js(`document.getElementById('original-dialog').open && Boolean(document.querySelector('${HOSTED} .cast-sheet-plate'))`), 5000))) return false;
@@ -2731,12 +2714,12 @@ try {
       { within: 1500 },
     );
     // (0.6.622) The star of a tile: kept with its take (POST /api/gallery/mark), there at rest on a favorite; pressed
-    // again, it goes.
+    // again, it goes. (0.6.924) Folded at rest when not given: no width in a row, no height in a column.
     const starOf = `document.querySelector('#library-grid .library-tile[data-media="image"]')`;
     const starred = `(() => {
-      const tile = ${starOf}, star = tile.querySelector('.library-star');
+      const tile = ${starOf}, star = tile.querySelector('.library-star'), box = star.getBoundingClientRect();
       return JSON.stringify({ id: tile.dataset.id, pressed: star.getAttribute('aria-pressed'), label: star.getAttribute('aria-label'),
-        opacity: Number(getComputedStyle(star).opacity) });
+        shown: box.width > 0.5 && box.height > 0.5 });
     })()`;
     const favoriteKept = async id => {
       const { token } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json(),
@@ -2748,7 +2731,7 @@ try {
       () => js(`(() => { const star = ${starOf}?.querySelector('.library-star'); star?.click(); return Boolean(star); })()`),
       async () => {
         const seen = JSON.parse(await js(starred));
-        return seen.pressed === 'true' && seen.label === 'Retirer des favoris' && seen.opacity === 1 && (await favoriteKept(seen.id));
+        return seen.pressed === 'true' && seen.label === 'Retirer des favoris' && seen.shown && (await favoriteKept(seen.id));
       },
       { within: 3000 },
     );
@@ -2757,7 +2740,7 @@ try {
       () => js(`(() => { ${starOf}.querySelector('.library-star').click(); return true; })()`),
       async () => {
         const seen = JSON.parse(await js(starred));
-        return seen.pressed === 'false' && seen.opacity === 0 && !(await favoriteKept(seen.id));
+        return seen.pressed === 'false' && !seen.shown && !(await favoriteKept(seen.id));
       },
       { within: 3000 },
     );
@@ -2784,12 +2767,11 @@ try {
         });
       return true;
     };
-    // (0.6.830, his remarks on 0.6.780: « bouton like et dislike en bas à droite, le bouton favori en haut à droite »,
-    // a number that went under the star) What is written over a take: its number at its top left, its star at its top
-    // right, « J'aime » and « Je n'aime pas » at its bottom right, « ▣ 3 » and the label of a sound at its bottom left
-    // (0.6.923: the pictogram of its kind is in its number). On every tile of the
-    // sheet, at every height of row: each inside its tile, none on another (seen or not: under the pointer all of them
-    // are); a number cut says itself whole in its bubble.
+    // (0.6.830, his remarks on 0.6.780, a number that went under the star) What is written over a take: its number at
+    // its top left (0.6.923: the pictogram of its kind in it), (0.6.924) « J'aime », « Je n'aime pas » and the star in
+    // its bottom right corner, « ▣ 3 » and the label of a sound at its bottom left. On every tile of the sheet, at every
+    // height of row: each inside its tile, none on another (those folded at rest have no room to be checked); a number
+    // cut says itself whole in its bubble.
     const marksSeen = `(() => {
       const parts = ['.library-number', '.library-star', '.library-like', '.library-dislike', '.library-pile',
         '.library-sound-name', '.library-wave', '.library-type'];
@@ -2798,7 +2780,7 @@ try {
         const box = tile.getBoundingClientRect(), seen = [];
         if (!box.width) continue;
         // (« J'aime » and « Je n'aime pas » are made when the pointer comes: it comes, and goes before the fiche.)
-        // Nothing of the tile moves when they come: their room was kept.
+        // Nothing else of the tile moves when they come.
         const places = () => ['.library-pile', '.library-type', '.library-wave']
           .map(selector => tile.querySelector(selector)?.getBoundingClientRect())
           .map(rect => (rect ? [rect.left, rect.top, rect.width, rect.height].map(Math.round).join() : ''))
@@ -2891,17 +2873,18 @@ try {
           part = name => {
             const button = tile.querySelector('.library-' + name);
             // (Not made yet: « J'aime » and « Je n'aime pas » come with the pointer, the keyboard or an opinion.)
-            if (!button) return { absent: true, opacity: 0, pressed: 'false' };
+            if (!button) return { absent: true, shown: false, pressed: 'false' };
             const rect = button.getBoundingClientRect();
+            // (0.6.924) Folded at rest when not given: no width (in a row) or no height (in a column).
             return { right: Math.round(box.right - rect.right), top: Math.round(rect.top - box.top),
               bottom: Math.round(box.bottom - rect.bottom), left: Math.round(rect.left - box.left),
-              size: Math.round(rect.width),
-              opacity: Number(getComputedStyle(button).opacity), pressed: button.getAttribute('aria-pressed'),
+              size: Math.round(rect.width), height: Math.round(rect.height), shown: rect.width > 0.5 && rect.height > 0.5,
+              pressed: button.getAttribute('aria-pressed'),
               tip: button.dataset.tip, label: button.getAttribute('aria-label'),
               icon: button.querySelector('use')?.getAttribute('href') };
           };
-        return JSON.stringify({ id: tile.dataset.id, wide: Math.round(box.width), star: part('star'),
-          like: part('like'), dislike: part('dislike'), number: part('number') });
+        return JSON.stringify({ id: tile.dataset.id, wide: Math.round(box.width), column: tile.classList.contains('is-column'),
+          star: part('star'), like: part('like'), dislike: part('dislike'), number: part('number') });
       })()`,
       opinionKept = async id => {
         const output = (await libraryRuns()).find(item => item.id === id)?.outputs?.[0];
@@ -2909,11 +2892,11 @@ try {
       };
     let uprightId = '';
     await run(
-      'Archives : sous le pointeur, l’étoile en haut à droite, « J’aime » et « Je n’aime pas » en bas à droite',
+      'Archives : sous le pointeur, « J’aime », « Je n’aime pas » et l’étoile dans le coin bas droit, en colonne sur une prise étroite',
       async () => {
         const rest = JSON.parse(await js(cornersSeen));
         uprightId = rest.id;
-        if (rest.star.opacity !== 0 || rest.like.opacity !== 0 || rest.dislike.opacity !== 0) return false;
+        if (rest.star.shown || rest.like.shown || rest.dislike.shown) return false;
         const at = JSON.parse(
           await js(`(() => { const box = ${upright}.getBoundingClientRect();
             return JSON.stringify({ x: Math.round(box.left + box.width / 2),
@@ -2924,23 +2907,22 @@ try {
       },
       async () => {
         const seen = JSON.parse(await js(cornersSeen)),
-          marks = [seen.star, seen.like, seen.dislike],
-          near = (value, most) => value >= 0 && value <= most,
+          marks = [seen.like, seen.dislike, seen.star],
           wanted = [];
-        if (marks.some(part => part.opacity < 0.99)) return false;
-        if (!near(seen.star.right, 6) || !near(seen.star.top, 8))
-          wanted.push('l’étoile : ' + JSON.stringify(seen.star));
-        if (!near(seen.dislike.right, 6) || !near(seen.dislike.bottom, 8))
-          wanted.push('« Je n’aime pas » : ' + JSON.stringify(seen.dislike));
-        if (seen.like.bottom !== seen.dislike.bottom || seen.like.left + seen.like.size !== seen.dislike.left)
-          wanted.push('« J’aime » à sa gauche : ' + JSON.stringify([seen.like, seen.dislike]));
-        if (seen.number.left + seen.number.size > seen.star.left) wanted.push('le numéro sous l’étoile');
-        if (marks.some(part => part.size < 22)) wanted.push('un bouton de moins de 22 px');
+        // (0.6.924, maquette « les boutons d'une prise ») Unfolded (0.24 s): each 26 × 26, the star in the corner, 3 px
+        // from its edges, « Je n'aime pas » above it, « J'aime » above that, on a tile under 200 px wide; the number
+        // never under them.
+        if (marks.some(part => part.size !== 26 || part.height !== 26)) return false;
+        if (!seen.column || seen.wide >= 200) wanted.push('pas en colonne : ' + seen.wide + ' px');
+        if (seen.star.right !== 3 || seen.star.bottom !== 3) wanted.push('l’étoile : ' + JSON.stringify(seen.star));
+        if (seen.dislike.right !== 3 || Math.abs(seen.dislike.bottom - 29) > 1 || seen.like.right !== 3 || Math.abs(seen.like.bottom - 55) > 1)
+          wanted.push('« J’aime » et « Je n’aime pas » au-dessus d’elle : ' + JSON.stringify([seen.like, seen.dislike]));
+        if (seen.number.top + seen.number.height > seen.like.top) wanted.push('le numéro sous « J’aime »');
         const names = marks.map(part => [part.icon, part.label, part.tip].join(' ')).join(' | ');
         if (
           names !==
-          '#i-star Mettre en favori Mettre en favori | #i-like J’aime J’aime | ' +
-            '#i-dislike Je n’aime pas Je n’aime pas'
+          '#i-like J’aime J’aime | #i-dislike Je n’aime pas Je n’aime pas | ' +
+            '#i-star Mettre en favori Mettre en favori'
         )
           wanted.push('leurs noms : ' + names);
         for (const what of wanted) problems.push([step, 'état', what]);
@@ -2949,22 +2931,33 @@ try {
       { within: 2000 },
     );
     const uprightTile = () => `#library-grid .library-tile[data-id="${uprightId}"]`;
+    // (0.6.924) A mark of the tile pressed as a person does: the pointer comes on the tile, its marks unfold (0.24 s),
+    // then the press (folded, it has no room to be pressed).
+    const markClick = async name => {
+      const at = JSON.parse(
+        await js(`(() => { const box = document.querySelector('${uprightTile()}').getBoundingClientRect();
+          return JSON.stringify({ x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 3) }); })()`),
+      );
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
+      await pause(400);
+      return clickAt(uprightTile() + ' .library-' + name);
+    };
     await run(
       'Archives : « J’aime » sur une tuile, gardé avec la prise, visible au repos',
-      () => clickAt(uprightTile() + ' .library-like'),
+      () => markClick('like'),
       async () => {
         if ((await opinionKept(uprightId)) !== 'false,like') return false;
         await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 4, y: 4 });
         await wait(300);
         const seen = JSON.parse(await js(cornersSeen)),
-          shown = [seen.star, seen.like, seen.dislike].map(part => part.opacity);
-        return seen.like.pressed === 'true' && shown.join() === '0,1,0';
+          shown = [seen.star, seen.like, seen.dislike].map(part => part.shown);
+        return seen.like.pressed === 'true' && shown.join() === 'false,true,false';
       },
       { within: 3000 },
     );
     await run(
       'Archives : « Je n’aime pas » prend la place de « J’aime »',
-      () => clickAt(uprightTile() + ' .library-dislike'),
+      () => markClick('dislike'),
       async () => {
         if ((await opinionKept(uprightId)) !== 'false,dislike') return false;
         const seen = JSON.parse(await js(cornersSeen));
@@ -2974,20 +2967,20 @@ try {
     );
     await run(
       'Archives : « Je n’aime pas » retiré, plus rien sur la tuile au repos',
-      () => clickAt(uprightTile() + ' .library-dislike'),
+      () => markClick('dislike'),
       async () => {
         if ((await opinionKept(uprightId)) !== 'false,') return false;
         await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 4, y: 4 });
         await wait(300);
         const seen = JSON.parse(await js(cornersSeen));
-        return [seen.star, seen.like, seen.dislike].every(part => part.pressed === 'false' && part.opacity === 0);
+        return [seen.star, seen.like, seen.dislike].every(part => part.pressed === 'false' && !part.shown);
       },
       { within: 3000 },
     );
     // Numbers in six digits, on the three upright takes at the foot of the sheet (one a favorite): written whole
-    // where they fit, cut by « … » otherwise, whole in their bubble; never under the star.
+    // where they fit, cut by « … » otherwise, whole in their bubble; never under the marks of the tile.
     await run(
-      'Archives : un numéro à six chiffres, jamais sous l’étoile, entier dans sa bulle',
+      'Archives : un numéro à six chiffres, jamais sous ses avis, entier dans sa bulle',
       () =>
         js(`(async () => { const box = ${sheet}; box.scrollTop = box.scrollHeight; await ${frames}; return true; })()`),
       async () => {
@@ -2996,12 +2989,12 @@ try {
             /Grand numéro/.test(tile.querySelector('.library-pick').getAttribute('aria-label'))).map(tile => {
               const box = tile.getBoundingClientRect(), number = tile.querySelector('.library-number'),
                 text = number.querySelector('.library-number-text'), own = number.getBoundingClientRect(),
-                star = tile.querySelector('.library-star'), mark = star.getBoundingClientRect();
+                star = tile.querySelector('.library-star'), marks = tile.querySelector('.library-marks').getBoundingClientRect();
               return { text: text.textContent, tip: number.dataset.tip,
                 cut: text.scrollWidth > text.clientWidth + 0.5, ellipsis: getComputedStyle(text).textOverflow,
                 inside: own.left >= box.left && own.right <= box.right,
-                clear: own.right <= mark.left + 0.5, pressed: star.getAttribute('aria-pressed'),
-                opacity: Number(getComputedStyle(star).opacity), wide: Math.round(box.width) };
+                clear: own.bottom <= marks.top + 0.5 || own.right <= marks.left + 0.5, pressed: star.getAttribute('aria-pressed'),
+                width: Math.round(star.getBoundingClientRect().width), wide: Math.round(box.width) };
             }))`),
           ),
           wanted = [];
@@ -3011,9 +3004,9 @@ try {
           if (!/^12345[678]$/.test(tile.text) || tile.tip !== 'Choisir la prise ' + tile.text)
             wanted.push('son numéro et sa bulle : ' + said);
           if (tile.ellipsis !== 'ellipsis') wanted.push('coupé sans « … » : ' + said);
-          if (!tile.inside || !tile.clear) wanted.push('le numéro sort de la tuile ou passe sous l’étoile : ' + said);
+          if (!tile.inside || !tile.clear) wanted.push('le numéro sort de la tuile ou passe sous ses avis : ' + said);
         }
-        if (!seen.some(tile => tile.pressed === 'true' && tile.opacity === 1))
+        if (!seen.some(tile => tile.pressed === 'true' && tile.width === 26))
           wanted.push('l’étoile du favori ne se voit pas au repos');
         for (const what of wanted) problems.push([step, 'état', what]);
         return wanted.length === 0;
@@ -3550,8 +3543,10 @@ try {
         off = (one, two) => Math.max(...mid(one).map((at, n) => Math.abs(at - mid(two)[n]))),
         at = tile.getBoundingClientRect();
       if (at.left % 1 || at.top % 1) wrong.push('la planche à ' + at.left + ', ' + at.top);
-      for (const mark of tile.querySelectorAll('.library-star, .library-like, .library-dislike, .library-cast-mark')) {
-        if (!mark.getClientRects().length) continue;
+      for (const mark of tile.querySelectorAll('.library-marks > button')) {
+        // (0.6.924) Folded, a mark has no case to be in the middle of: the pointer on the tile unfolds them (below).
+        const room = mark.getBoundingClientRect();
+        if (room.width < 1 || room.height < 1) wrong.push(mark.className + ' replié');
         const drawn = mark.querySelector('svg');
         if (off(mark.getBoundingClientRect(), drawn.getBoundingClientRect()) > 0.01) wrong.push(mark.className);
       }
@@ -3565,15 +3560,23 @@ try {
         for (const width of [1101, 1366, 1537, 1919]) {
           await send('Emulation.setDeviceMetricsOverride', { width, height: 720, deviceScaleFactor: 1, mobile: false });
           await wait(250);
+          // (0.6.924) The pointer on the tile, its marks unfolded (0.24 s), as they are seen.
+          const spot = JSON.parse(
+            await js(`(() => { const box = document.querySelector('#library-grid .library-tile:not(.is-bobine)').getBoundingClientRect();
+              return JSON.stringify({ x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 3) }); })()`),
+          );
+          await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: spot.x, y: spot.y });
+          await pause(400);
           const seen = await js(offMiddle);
           if (!seen.endsWith(' : ')) wrong.push(seen);
         }
         await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 4, y: 4 });
         await wait(250);
         for (const what of wrong) problems.push([step, 'état', what]);
         return wrong.length === 0;
       },
-      { within: 6000 },
+      { within: 8000 },
     );
     // (0.6.870) The conversations of a project chosen, all of them in their window; (0.6.894) under « Toutes les
     // conversations » in the bar. Whole in the page, under the bar; one chosen there narrows the sheet, the window stays;
