@@ -332,7 +332,7 @@ export function showTakeReady(doc = document) {
     links = [...head.querySelectorAll('link[rel~="icon"]')];
   if (!links.length || head.querySelector('link[data-take-ready]')) return;
   const accent =
-    doc.defaultView?.getComputedStyle(doc.documentElement).getPropertyValue('--accent').trim() || '#d0cadd';
+    doc.defaultView?.getComputedStyle(doc.documentElement).getPropertyValue('--accent').trim() || '#ece6dd';
   const ready = doc.createElement('link');
   ready.rel = 'icon';
   ready.type = 'image/svg+xml';

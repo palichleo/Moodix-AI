@@ -6358,8 +6358,10 @@ button.message-cited-item:focus-visible {
   --room-bg: #0c0b0e;
   --room-glass: 22, 20, 28;
   --room-menu: #121116;
-  --accent: #d0cadd;
-  --on-accent: #171320;
+  /* (0.6.927, Léo le 14/12 : « plus de violet nulle part ») L'accent de la salle par défaut est l'ivoire (le lilas
+     #d0cadd avant) ; les autres salles gardent le leur, choisi par qui les prend. */
+  --accent: #ece6dd;
+  --on-accent: #141413;
   --grey-1: #aaa7af;
   --grey-2: #8b8891;
   --grey-3: #615e67;
@@ -18633,24 +18635,6 @@ body[data-work-mini~='corner'] .library-view {
 .montage-status[data-problem='true'] {
   color: var(--warning);
 }
-.montage-export {
-  flex: none;
-  height: 34px;
-  padding: 0 16px;
-  border: 1px solid transparent;
-  background: #d8d2e2;
-  color: #161615;
-  font: 500 13px/1 var(--font-ui);
-  cursor: pointer;
-  white-space: nowrap;
-}
-.montage-export:disabled {
-  border-color: var(--line);
-  background: none;
-  color: var(--muted);
-  opacity: 0.55;
-  cursor: default;
-}
 .montage-ruler {
   position: relative;
   flex: none;
@@ -19093,29 +19077,6 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   max-width: 340px;
   font: 400 12.5px/1 var(--font-ui);
   color: var(--muted);
-}
-/* « Exporter », comme les boutons de verre du fil (capture 70) : contour fin, son icône. */
-#bobine-view .montage-export {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 36px;
-  padding: 0 14px;
-  border: 1px solid rgba(238, 232, 222, 0.14);
-  background: rgba(20, 20, 19, 0.6);
-  color: var(--ink);
-  font: 500 13.5px/1 var(--font-ui);
-}
-#bobine-view .montage-export svg {
-  width: 15px;
-  height: 15px;
-}
-#bobine-view .montage-export:hover:enabled {
-  border-color: rgba(238, 232, 222, 0.3);
-}
-#bobine-view .montage-export:disabled {
-  opacity: 0.5;
-  cursor: default;
 }
 /* La page : trois colonnes fixes, la timeline en dessous. */
 .bobine-body {
@@ -27617,9 +27578,10 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
 /* ------------------------------------------------------------------ format et résolution, en polaire (0.6.867) */
 /* (Maquette « Polar V2 » du 11/12) Un seul bouton sous l'écran : la silhouette du format, son rapport, ses pixels. Ni
    flèche, ni séparateur : un peu plus d'espace et un contraste à peine moindre séparent le format de la taille. */
-/* Le violet du point et de ce qui est choisi : l'accent de la salle, tiré vers le violet de la maquette. */
+/* Le point et ce qui est choisi : (0.6.927, Léo le 14/12 : le dernier violet) le blanc ivoire, comme partout ; le liseré
+   du focus au clavier seulement (`.polar-graph:focus-visible`). */
 :root {
-  --polar-accent: color-mix(in oklab, var(--accent) 58%, #8f78e8);
+  --polar-accent: #ece6dd;
 }
 .polar-shape {
   position: relative;
