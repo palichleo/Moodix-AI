@@ -72,6 +72,7 @@ import { mountViewer } from './object-viewer.mjs';
 import { createMaquette } from './maquette.mjs';
 import { setupDistribution } from './distribution.mjs';
 import { castSentence, sameTake } from './distribution-model.mjs';
+import { screenKind } from './take-tile.mjs';
 
 /**
  * The Studio: the creation tools of the conversation, beside the chat. Four blocks that never
@@ -5099,9 +5100,11 @@ export function setupStudio({
       });
       watching.observe(box);
     }
-    // (0.6.868) « PRISE 65 » is said at the top left of the player (render), as « BOBINE · PRISE 65 » is on the bobine.
-    const tag = numbered ? 'PRISE ' + take : coming ? 'PRISE ' + coming : '';
-    return { screen, box, frame, over, tag, coming: Boolean(coming) };
+    // (0.6.868) The number of the take is said at the top left of the player (render), as on the bobine. (0.6.926,
+    // maquette « les boutons d'une prise », étape 4) As in the window of a take: the pictogram of its kind, its number.
+    const said = numbered ? take : coming,
+      kind = numbered ? screenKind(mediaOf(last), castMark(last)?.kind) : coming ? screenKind(mode) : '';
+    return { screen, box, frame, over, said: Number.isInteger(said) ? said : null, kind, coming: Boolean(coming) };
   }
   /**
    * (0.6.255, lot 3) The take whose actions stand in a column at the right of the frame: the one on the screen (the
@@ -10656,10 +10659,11 @@ export function setupStudio({
     // (One row at the top of the screen: its tag, then what Moodix AI understood. (0.6.895) Nothing at its right any
     // more: « Voir la bobine » is gone, the bobine comes on the screen by a click on its track.)
     const top = node('div', 'studio-screen-top');
-    // (0.6.868, maquette « lecteur V7 ») « PRISE 65 » at the top left of the player, where the bobine says « BOBINE ·
-    // PRISE 65 »: no longer on the picture.
-    const tag = node('span', 'player-tag' + (staged.coming ? ' is-coming' : ''), staged.tag);
-    tag.hidden = !staged.tag;
+    // (0.6.868, maquette « lecteur V7 ») The number of its take at the top left of the player, as on the bobine: no
+    // longer on the picture. (0.6.926) « ▶ 65 »: the pictogram of its kind, its number, no word.
+    const tag = node('span', 'player-tag' + (staged.coming ? ' is-coming' : ''));
+    tag.hidden = staged.said === null;
+    if (!tag.hidden) tag.append(...(staged.kind ? [icon(staged.kind)] : []), node('span', '', String(staged.said)));
     top.append(tag, head);
     preview.append(top, screen);
     maquette.place(screen.querySelector('.studio-frame'));

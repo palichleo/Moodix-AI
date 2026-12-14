@@ -6397,6 +6397,9 @@ const assetsUI = setupAssets({
   // character or place in the panel of the window (studio.mjs, castSheet).
   cast: {
     mark: (record, index) => studioUI.castMark(indexed(record, index)),
+    // (0.6.926) What a take is in the Distribution of its own project, as its tile of the Archives says it: the
+    // pictogram before its number (the window reads the Distribution of the Studio's project for the rest).
+    word: (record, index) => castOfTake(indexed(record, index)),
     pair: (record, index) => studioUI.castPair(indexed(record, index)),
     open: (record, index, kind, hooks) => castSheet(indexed(record, index), kind, hooks),
     close: () => studioUI.castClose(),

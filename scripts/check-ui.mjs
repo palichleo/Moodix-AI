@@ -4345,8 +4345,8 @@ try {
     });
     await run('Fenêtre d’une prise : ← revient', () => press('ArrowLeft', 'ArrowLeft', 37), () =>
       js(`(document.querySelector('.take-card.is-here .take-card-number')?.textContent ?? '') === ${JSON.stringify(first.take)}`), { within: 2000 });
-    // (0.6.613) The star (lilac), then « J'aime » and « Je n'aime pas » (one at most), kept by the server with the
-    // take; taken back after.
+    // (0.6.613) The star, then « J'aime » and « Je n'aime pas » (one at most), kept by the server with the take; taken
+    // back after.
     const marks = `JSON.stringify(['media-favorite', 'media-like', 'media-dislike'].map(id =>
       document.getElementById(id).getAttribute('aria-pressed')).concat(
       getComputedStyle(document.getElementById('media-favorite')).color))`;
@@ -4366,9 +4366,9 @@ try {
       const read = JSON.parse((await js(marks)) || '[]'),
         server = await kept(),
         wanted = [];
-      // (0.6.894) The star lit in ivory: it was the lilac of before, whatever the room. (0.6.914) The ivory of the maquette
-      // for what is on (#ece6dd).
-      if (JSON.stringify(read) !== JSON.stringify(['true', 'false', 'true', 'rgb(236, 230, 221)']))
+      // (0.6.894) The star lit in ivory: it was the lilac of before, whatever the room. (0.6.926, maquette « les boutons
+      // d'une prise ») The ivory of the maquette for a mark given (#eee8de), full, the short line under it.
+      if (JSON.stringify(read) !== JSON.stringify(['true', 'false', 'true', 'rgb(238, 232, 222)']))
         wanted.push('étoile et avis à l’écran : ' + read.join(', '));
       if (JSON.stringify(server) !== JSON.stringify([true, 'dislike'])) wanted.push('gardés : ' + server.join(', '));
       for (const what of wanted) problems.push([step, 'état', what]);

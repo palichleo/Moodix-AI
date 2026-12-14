@@ -36,7 +36,7 @@ import { markdownToHtml } from './markdown.mjs';
 import { CARD_LIGHT, cardLightPixels, channelsOf, lightTint, paintLight } from './media-light.mjs';
 import { details, essentials, fileWord, hasPrompt, recordSeconds } from './media-details.mjs';
 import { remakeHeld } from './take-remake.mjs';
-import { keepMark, marked, put, sameTake, watchMarks } from './take-tile.mjs';
+import { keepMark, marked, put, sameTake, screenKind, watchMarks } from './take-tile.mjs';
 import { BOX, MINI, SHIFT, boxFit, setupScene, windowLayout } from './take-scene.mjs';
 import { prepareTakeLight, showTakeLight } from './room.mjs';
 
@@ -259,6 +259,8 @@ export function setupMediaWindow({
   // says whose image it is ({ kind, name, role }, null for none); `open(record, index, kind, hooks)` makes it a
   // character or a place (or finds the one it is) and draws its sheet in `hooks.host`, resolving with the member (null
   // when it could not); `close()` lets the sheet go. Without it, « Personnage » and « Lieu » do what `actions.act` does.
+  // (0.6.926) `word(record, index)`: what the take is in the Distribution of its own project (« character », « place »,
+  // « sheet », ''), for the pictogram before its number, as its tile says it.
   cast = null,
 }) {
   const $ = id => document.getElementById(id);
@@ -505,16 +507,17 @@ export function setupMediaWindow({
     idle(() => void cardLightOf(other).then(paint));
   }
   /**
-   * (0.6.913) The number of a take at the top left of its card, in a square pastille: « 149 », the sign of a character
-   * or of a place before it (« 👤 149 »). A take without a number has none.
+   * (0.6.913) The number of a take at the top left of its card: « 149 ». (0.6.926, maquette « les boutons d'une
+   * prise », étape 4) The full pictogram of its kind before it, as on its tile (« ▶ 149 », « 👤 149 », a sound's too); an
+   * image alone has none. A take without a number has none.
    */
   function numberOf(parts, entry) {
     const take = entry.record.outputs?.[entry.index]?.take,
-      kind = cast?.mark?.(entry.record, entry.index)?.kind;
+      kind = cast?.word?.(entry.record, entry.index) || cast?.mark?.(entry.record, entry.index)?.kind;
     parts.number.hidden = !Number.isInteger(take);
     if (parts.number.hidden) return void parts.number.replaceChildren();
-    const sign = kind === 'character' ? 'person' : kind === 'place' ? 'place' : '';
-    parts.number.replaceChildren(...(sign ? [icon(sign)] : []), node('span', '', String(take)));
+    const drawing = screenKind(mediaOf(entry.record), kind);
+    parts.number.replaceChildren(...(drawing ? [icon(drawing)] : []), node('span', '', String(take)));
   }
   /** (Sound, object) A little white behind it: the glow of the maquette, a picture made once (no gradient of CSS). */
   function glowOf(parts, media) {

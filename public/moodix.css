@@ -11217,10 +11217,14 @@ body:not([data-view='library']) #library-thread {
 .take-card.is-empty::after {
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.1);
 }
-/* Infos, en haut à droite de la carte du milieu : une icône seule (30 × 30), ivoire quand le panneau est ouvert ;
-   elle s'éteint en 0,12 s quand la prise part et revient 0,14 s après son arrivée. (0.6.913) À sa taille quelle que soit
-   l'échelle de la scène, comme le numéro en face. */
+/* Infos, en haut à droite de la carte du milieu : une icône seule (30 × 30) ; elle s'éteint en 0,12 s quand la prise
+   part et revient 0,14 s après son arrivée. (0.6.913) À sa taille quelle que soit l'échelle de la scène, comme le numéro
+   en face. (0.6.926, maquette « les boutons d'une prise », étape 4) Au style du numéro : sans fond, l'icône de 16 px
+   (trait de 1,7) en ivoire avec son ombre, sur l'ombre du coin haut droit (180 × 120) ; au survol et tant que le
+   panneau est ouvert, le trait court ivoire dessous (il remplace le fond ivoire « enfoncé »). */
 .take-card-infos {
+  --trait-x: 8px;
+  --trait-y: 1px;
   position: absolute;
   top: 12px;
   right: 12px;
@@ -11233,60 +11237,103 @@ body:not([data-view='library']) #library-thread {
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: 2px;
-  background: rgba(14, 14, 13, 0.72);
-  color: #ece6dd;
+  background: none;
+  color: #eee8de;
   cursor: pointer;
   opacity: 0;
   pointer-events: none;
   zoom: calc(1 / var(--scene-scale, 1));
   transition: opacity 0.12s ease;
 }
+.take-card-infos::before {
+  content: '';
+  position: absolute;
+  top: -12px;
+  right: -12px;
+  z-index: -1;
+  width: 180px;
+  height: 120px;
+  background: radial-gradient(
+      ellipse 100% 100% at 100% 0,
+      rgba(6, 6, 5, 0.58),
+      rgba(6, 6, 5, 0.36) 30%,
+      rgba(6, 6, 5, 0.14) 60%,
+      rgba(6, 6, 5, 0.03) 82%,
+      transparent
+    );
+  pointer-events: none;
+}
+.take-card-infos .take-card-glyph {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.7;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.65));
+}
 .take-card.is-here .take-card-infos {
   opacity: 1;
   pointer-events: auto;
   transition: opacity 0.22s ease 0.14s;
 }
-.take-card-infos:hover {
-  background: rgba(30, 30, 29, 0.9);
-}
-.take-card-infos[aria-pressed='true'] {
-  background: #ece6dd;
-  color: #141413;
-}
 .take-card-infos:focus-visible {
   outline: 2px solid #eee8de;
   outline-offset: 2px;
 }
-/* (0.6.913, étape 3) Son numéro en haut à gauche, sur une pastille sombre : « 149 », le signe d'un personnage ou d'un lieu
-   devant ; sous le voile chez les voisines. À sa taille quelle que soit l'échelle de la scène (les textes ne se
-   réduisent pas). */
+/* (0.6.913, étape 3) Son numéro en haut à gauche ; sous le voile chez les voisines. À sa taille quelle que soit
+   l'échelle de la scène (les textes ne se réduisent pas). (0.6.926, maquette « les boutons d'une prise », étape 4) Plus
+   de pastille : le pictogramme plein de sa sorte (14 px), puis son numéro en mono 14 px, ivoire, avec leur ombre, sur
+   l'ombre douce du coin (280 × 140) ; une image seule n'a que son numéro. L'écran du Studio et celui de la bobine disent
+   le leur ainsi (`.player-tag`, `.montage-frame-tag`). */
 .take-card-number {
   position: absolute;
   top: 12px;
   left: 12px;
   z-index: 2;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 8px;
-  border-radius: 2px;
-  background: rgba(14, 14, 13, 0.72);
-  color: #eee8de;
-  font: 600 14px/1 var(--font-ui);
   pointer-events: none;
   zoom: calc(1 / var(--scene-scale, 1));
 }
 .take-card-number[hidden] {
   display: none;
 }
-.take-card-number svg {
-  width: 15px;
-  height: 15px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
+.take-card-number,
+#atelier #studio-view .player-tag,
+#atelier #bobine-view .montage-frame-tag {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  color: #eee8de;
+  font: 500 14px/1 var(--font-mono);
+  letter-spacing: 0.05em;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
+  white-space: nowrap;
+}
+.take-card-number svg,
+#atelier #studio-view .player-tag svg,
+#atelier #bobine-view .montage-frame-tag svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.65));
+}
+.take-card-number::before,
+#atelier #studio-view .player-tag::before,
+#atelier #bobine-view .montage-frame-tag::before {
+  content: '';
+  position: absolute;
+  top: -12px;
+  left: -12px;
+  z-index: -1;
+  width: 280px;
+  height: 140px;
+  background: radial-gradient(
+      ellipse 100% 100% at 0 0,
+      rgba(6, 6, 5, 0.58),
+      rgba(6, 6, 5, 0.36) 30%,
+      rgba(6, 6, 5, 0.14) 60%,
+      rgba(6, 6, 5, 0.03) 82%,
+      transparent
+    );
+  pointer-events: none;
 }
 /* (0.6.917, « voir une prise », étape 7) L'autre image d'un personnage, en petit dans le coin bas droit de sa carte (sa
    planche sur sa photo, sa photo sur sa planche) : la boîte de cette prise à 20 % (236 × 144) à 16 px des bords, sa
@@ -11930,7 +11977,8 @@ body:not([data-view='library']) #library-thread {
   cursor: default;
 }
 /* Le trait sous le mot : tiré de gauche à droite (de droite à gauche pour Télécharger). (0.6.923) Le même trait court
-   ivoire, une seule règle, sous ce qui se presse sur une petite prise (la pile « ▣ 3 », ses avis, son numéro) : chacun dit à quelle distance
+   ivoire, une seule règle, sous ce qui se presse sur une petite prise (la pile « ▣ 3 », ses avis, son numéro) et sous
+   Infos et les avis d'une prise ouverte : chacun dit à quelle distance
    de ses bords le poser (--trait-x) et de son bas (--trait-y), et quand le tirer. */
 #original-dialog .media-word {
   position: relative;
@@ -11938,7 +11986,7 @@ body:not([data-view='library']) #library-thread {
   padding: 4px 0;
 }
 :is(
-    #original-dialog .media-word,
+    #original-dialog :is(.media-word, .media-mark, .take-card-infos),
     #library-view :is(.library-pile, .library-number),
     :is(#library-view, #bobine-view) .library-marks > button
   )::after {
@@ -11955,6 +12003,8 @@ body:not([data-view='library']) #library-thread {
 }
 #original-dialog :is(.media-action, .media-edge):is(:hover, [aria-pressed='true']):not(.is-off) .media-word::after,
 #original-dialog .media-edge:focus-visible .media-word::after,
+#original-dialog .media-mark:is(:hover, [aria-pressed='true'])::after,
+#original-dialog .take-card-infos:is(:hover, [aria-pressed='true'])::after,
 #library-view :is(.library-pile, .library-number):is(:hover, :focus-visible)::after,
 #library-view .library-tile.is-chosen .library-number::after,
 :is(#library-view, #bobine-view) .library-marks > button:is(:hover, :focus-visible)::after {
@@ -11966,7 +12016,7 @@ body:not([data-view='library']) #library-thread {
 /* (0.6.923) Moins d'animations : il est là d'un coup, sans se tirer. */
 @media (prefers-reduced-motion: reduce) {
   :is(
-      #original-dialog .media-word,
+      #original-dialog :is(.media-word, .media-mark, .take-card-infos),
       #library-view :is(.library-pile, .library-number),
       :is(#library-view, #bobine-view) .library-marks > button
     )::after,
@@ -12047,14 +12097,15 @@ body:not([data-view='library']) #library-thread {
   stroke: rgba(238, 232, 222, 0.2);
 }
 /* Dessous, au milieu de la boîte : l'étoile, « J'aime », « Je n'aime pas » ; 17 px gris dans 34 px, sans cadre ; mis,
-   ivoire et plein. Ils suivent la boîte comme la barre. */
+   ivoire et plein. Ils suivent la boîte comme la barre. (0.6.926, maquette « les boutons d'une prise », étape 4) 10 px
+   entre eux ; au survol et une fois mis, ivoire et le trait court dessous ; mis, l'icône pleine. */
 #original-dialog .media-avis {
   position: absolute;
   top: calc(var(--bar-top, 888px) + 52px);
   left: var(--box-left, 366px);
   display: flex;
   justify-content: center;
-  gap: 6px;
+  gap: 10px;
   width: var(--box-width, 1180px);
   height: 34px;
   translate: var(--box-shift, 0px) 0;
@@ -12062,6 +12113,9 @@ body:not([data-view='library']) #library-thread {
   pointer-events: none;
 }
 #original-dialog .media-mark {
+  --trait-x: 10px;
+  --trait-y: 1px;
+  position: relative;
   display: grid;
   flex: none;
   place-items: center;
@@ -12071,21 +12125,14 @@ body:not([data-view='library']) #library-thread {
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: 2px;
   background: none;
-  color: #86837e;
+  color: #8a8781;
   cursor: pointer;
   pointer-events: auto;
-  transition:
-    background-color 0.15s ease,
-    color 0.15s ease;
+  transition: color 0.15s ease;
 }
-#original-dialog .media-mark:hover {
-  background: rgba(238, 232, 222, 0.05);
-  color: #ece6dd;
-}
-#original-dialog .media-mark[aria-pressed='true'] {
-  color: #ece6dd;
+#original-dialog .media-mark:is(:hover, [aria-pressed='true']) {
+  color: #eee8de;
 }
 #original-dialog .media-mark svg {
   width: 17px;
@@ -12097,7 +12144,7 @@ body:not([data-view='library']) #library-thread {
   stroke-linejoin: round;
 }
 #original-dialog .media-mark[aria-pressed='true'] svg {
-  fill: rgba(236, 230, 221, 0.35);
+  fill: currentColor;
 }
 /* (0.6.915, « voir une prise », étape 5) Le panneau Infos (la maquette). Caché ; ouvert (Infos, la touche I,
    Personnage, Lieu), 440 px à 20 px de la boîte partie à gauche, de sa hauteur, arrivé en glissant de 36 px et en
@@ -24518,14 +24565,9 @@ body[data-view='studio'][data-chat='open'] #atelier {
 #atelier #bobine-view .montage-frame-tag {
   position: absolute;
   z-index: 4;
-  top: 10px;
+  top: 12px;
   left: 12px;
-  padding: 4px 6px;
-  background: rgba(12, 11, 14, 0.66);
-  font: 500 10.5px/1 var(--font-mono);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--ink);
+  pointer-events: none;
 }
 
 /* --- En bas, la bobine : la piste Images garde ses 40 px ; Vidéo et Audio se resserrent */
@@ -28041,26 +28083,17 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
 #atelier #studio-view .studio-block.is-preview .studio-screen {
   overflow: hidden;
 }
-/* En haut : l'étiquette à gauche, le retour à droite, à 10 px du haut et 12 px des bords, sous une prise comme sur la
-   bobine. */
+/* En haut : l'étiquette à gauche, le retour à droite, à 12 px des bords, sous une prise comme sur la bobine. */
 #atelier #studio-view .studio-screen-top {
-  top: 10px;
+  top: 12px;
   right: 12px;
   left: 12px;
   align-items: flex-start;
 }
-#atelier #studio-view .player-tag,
-#atelier #bobine-view .montage-screen .montage-frame-tag {
+#atelier #studio-view .player-tag {
+  position: relative;
+  z-index: 0;
   flex: none;
-  box-sizing: border-box;
-  height: 19px;
-  padding: 4px 6px;
-  background: rgba(12, 11, 14, 0.66);
-  color: var(--text-1);
-  font: 500 10.5px / 1 var(--font-mono);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  white-space: nowrap;
 }
 #atelier #studio-view .player-tag.is-coming {
   color: var(--accent);

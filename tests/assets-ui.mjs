@@ -254,7 +254,7 @@ test('no panel: a file is kept as a reference of the project it comes from', asy
 });
 
 // ------------------------------------------------------------------ (0.6.611) the window of a take
-test('(0.6.913) the number of a take on its card: the sign of a character or of a place before it; none without one', async t => {
+test('(0.6.913) the number of a take on its card: (0.6.926) the pictogram of its kind before it; none without one', async t => {
   const take = (id, number) => ({
     id,
     conversationId: 'c',
@@ -270,9 +270,9 @@ test('(0.6.913) the number of a take on its card: the sign of a character or of 
     }),
     png = () => new Blob(['x'], { type: 'image/png' });
   await ui.viewOutput(take('hero', 3), 0, png());
-  assert.equal(numberOf($), 'person 3');
+  assert.equal(numberOf($), 'pl-perso 3');
   await ui.viewOutput(take('town', 4), 0, png());
-  assert.equal(numberOf($), 'place 4');
+  assert.equal(numberOf($), 'pl-lieu 4');
   await ui.viewOutput(take('plain', 5), 0, png());
   assert.equal(numberOf($), '5');
   await ui.viewOutput(take('draft'), 0, png());
@@ -1178,7 +1178,7 @@ test('(0.6.611) an object in 3D: its lines, « Vient de » its image, its tools,
     };
   await ui.viewOutput(object, 0, undefined, { list: () => [object, image], at: () => 0 });
   await tick();
-  assert.equal(numberOf($), '4');
+  assert.equal(numberOf($), 'pl-3d 4');
   const rows = linesOf($('media-metadata'));
   assert.deepEqual(Object.keys(rows), ['Modèle', 'Finesse', 'Date']);
   assert.deepEqual([rows['Modèle'], rows['Finesse']], ['TRELLIS', 'Normale']);

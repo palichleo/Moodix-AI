@@ -1567,9 +1567,15 @@ export function setupMontage({
           : outputOf(at.plan.source)
             ? ''
             : 'Prise introuvable';
-    // (0.6.600) « BOBINE · PRISE 65 »: the take under the head, its number; « BOBINE » over a take to create or a hole.
-    const tagged = 'Bobine' + (at && !todo && takeLabel(at.plan.source) ? ' · ' + takeLabel(at.plan.source) : '');
-    if (media.tag && media.tag.textContent !== tagged) media.tag.textContent = tagged;
+    // (0.6.600) The bobine and the take under the head, its number; the bobine alone over a take to create or a hole.
+    // (0.6.926, maquette « les boutons d'une prise ») As the number of a take on the screen of the Studio: the pictogram
+    // of the bobine, the number, no word (« Bobine · Prise 65 » before).
+    const number = at && !todo ? outputOf(at.plan.source)?.take : null,
+      tagged = Number.isInteger(number) ? String(number) : '';
+    if (media.tag && media.tag.dataset.said !== tagged) {
+      media.tag.dataset.said = tagged;
+      media.tag.replaceChildren(icon('pl-bob'), ...(tagged ? [node('span', '', tagged)] : []));
+    }
     sayActs(at);
     live.line?.cuts(cutsOf(), total());
     const [word] = said.split(' · '),
@@ -2623,9 +2629,11 @@ export function setupMontage({
     glow.setAttribute?.('aria-hidden', 'true');
     // (The light last in the frame, drawn under the rest by the sheet: what the frame holds keeps its place.)
     frame.append(blank, picture, video, caption, words, end, spare, progress.element, glow);
-    // (0.6.600, PlanVideo) « BOBINE · PRISE 65 » on the picture at its top left. (0.6.895) Nothing at its top right any
-    // more (« Voir l’image 183 »): a type clicked at the left gives the screen of the page back (studio.mjs, leaveBobine).
-    const tag = node('span', 'montage-frame-tag', 'Bobine');
+    // (0.6.600, PlanVideo) The bobine and the number of the take under the head at its top left (0.6.926: its
+    // pictogram, the number). (0.6.895) Nothing at its top right any more (« Voir l’image 183 »): a type clicked at the
+    // left gives the screen of the page back (studio.mjs, leaveBobine).
+    const tag = node('span', 'montage-frame-tag');
+    tag.setAttribute('aria-hidden', 'true');
     // (0.6.868, maquette « lecteur V7 ») The same player as under a take looked at: the actions of the take under the
     // head at the right of the media (sayActs), and the fine line of progress at the joint of the screen and its bar,
     // a small mark where two plans meet.
