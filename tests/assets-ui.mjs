@@ -482,9 +482,11 @@ test('(0.6.611) an image: where it was made, (0.6.913) its number on its card, i
   ]);
   // « Plus de détails », folded: Seed (copied by its button), its time (its parts in its bubble), the settings of its
   // model in words, its file (« PNG · 1,4 Mo », its place in its bubble). Never its JSON, nor a denoise at 1.
-  assert.equal($('media-more-list').hidden, true);
-  $('media-more-toggle').onclick();
-  assert.deepEqual([$('media-more-list').hidden, $('media-more-toggle').attributes['aria-expanded']], [false, 'true']);
+  // (0.6.919) Folded and unrolled by its button alone (moodix.css), never hidden.
+  const toggle = $('media-more-toggle');
+  assert.deepEqual([toggle.marks.has('is-open'), toggle.attributes['aria-expanded'], $('media-more-list').hidden], [false, 'false', false]);
+  toggle.onclick();
+  assert.deepEqual([toggle.marks.has('is-open'), toggle.attributes['aria-expanded']], [true, 'true']);
   const more = linesOf($('media-more-list'));
   assert.deepEqual(Object.keys(more), ['Conversation', 'Seed', 'Temps de génération', 'Étapes', 'Guidage', 'Fichier']);
   assert.deepEqual(
@@ -498,7 +500,7 @@ test('(0.6.611) an image: where it was made, (0.6.913) its number on its card, i
   assert.equal(items[3].children[1].attributes['aria-label'], 'Copier la seed');
   // Another take: « Plus de détails » stays as it was left.
   await ui.viewOutput({ ...record, id: 'other' }, 0, new Blob(['y'], { type: 'image/png' }));
-  assert.equal($('media-more-list').hidden, false);
+  assert.equal(toggle.attributes['aria-expanded'], 'true');
   $('media-more-list').children[1].children[0].onclick();
   assert.deepEqual([$('original-dialog').open, opened], [false, ['other']]);
 });
@@ -606,6 +608,55 @@ test('(0.6.913) the fil of its conversation; (0.6.912) the scene: ← → and a 
   // A click beside the window closes it.
   for (const name of ['pointerdown', 'click'])
     dialog.listeners[name].forEach(fn => fn({ clientX: 10, clientY: 10, target: $('media-box'), detail: 1 }));
+  assert.equal(dialog.open, false);
+});
+
+test('(0.6.919) the wheel: a take a notch, at once, three notches three takes; a touchpad, a take each 100 px', async t => {
+  // One conversation, takes 8 (the newest, at the left) to 1.
+  const runs = Array.from({ length: 8 }, (_, at) => ({
+    id: 'w' + at,
+    conversationId: 'c',
+    workflowName: 'Krea 2',
+    prompt: 'Prise ' + (8 - at),
+    createdAt: new Date(Date.UTC(2026, 11, 5, 10, 8 - at)).toISOString(),
+    parameters: { width: 1024, height: 1024 },
+    outputs: [{ source: { filename: 'w' + at + '.png' }, take: 8 - at }],
+  }));
+  const { ui, $ } = await fixture(t, {
+    projects: { inbox: runs },
+    gallery: () => new Response(new Blob(['png'], { type: 'image/png' })),
+  });
+  const dialog = $('original-dialog'),
+    shown = () => $('original-name').textContent;
+  let time = 0;
+  const wheel = (deltaY, wheelDeltaY, pause = 16) =>
+    dialog.listeners.wheel.forEach(fn => fn({ target: dialog, deltaY, deltaMode: 0, wheelDeltaY, timeStamp: (time += pause), preventDefault() {} }));
+  await ui.viewOutput(runs[3], 0);
+  await tick();
+  assert.equal(shown(), 'Prise 5');
+  // A mouse (its wheelDelta in whole 120s): three notches up in a row, three takes to the right, at once.
+  for (let n = 0; n < 3; n++) wheel(-100, 120);
+  assert.equal(shown(), 'Prise 2');
+  // A notch back: a take back (what was turned before does not carry it on).
+  wheel(100, -120);
+  assert.equal(shown(), 'Prise 3');
+  // Three notches in one event, two takes left: as far as the thread goes.
+  wheel(-300, 360);
+  assert.equal(shown(), 'Prise 1');
+  // A touchpad (fine steps): a take each 100 px…
+  for (let n = 0; n < 3; n++) wheel(30, -36);
+  assert.equal(shown(), 'Prise 1');
+  wheel(30, -36);
+  assert.equal(shown(), 'Prise 2');
+  // …counted from naught when it turns back, or after a pause of 200 ms.
+  for (let n = 0; n < 3; n++) wheel(-30, 36);
+  assert.equal(shown(), 'Prise 2');
+  wheel(-30, 36, 300);
+  assert.equal(shown(), 'Prise 2');
+  for (let n = 0; n < 3; n++) wheel(-30, 36);
+  assert.equal(shown(), 'Prise 1');
+  await tick();
+  dialog.listeners.keydown.forEach(fn => fn({ key: 'Escape', target: dialog, preventDefault() {} }));
   assert.equal(dialog.open, false);
 });
 
@@ -885,12 +936,13 @@ test('(0.6.611) the prompt: (0.6.915) longer than 260 characters, folded; short,
   await ui.viewOutput(take('long', 'The clip starts on the supplied vertical view. '.repeat(6)), 0, blob());
   assert.deepEqual([more.hidden, row.marks.has('is-folded')], [false, true]);
   assert.deepEqual([more.attributes['aria-expanded'], more.title], ['false', 'Lire tout le prompt']);
+  // (0.6.919) Pressed, it unrolls at its height (is-moving); another take comes folded at once.
   more.onclick();
-  assert.deepEqual([row.marks.has('is-folded'), more.marks.has('is-open')], [false, true]);
+  assert.deepEqual([row.marks.has('is-folded'), more.marks.has('is-open'), row.marks.has('is-moving')], [false, true, true]);
   assert.deepEqual([more.attributes['aria-expanded'], more.title], ['true', 'Replier le prompt']);
   // Left open, another take comes folded.
   await ui.viewOutput(take('again', 'Another long one. '.repeat(30)), 0, blob());
-  assert.equal(more.attributes['aria-expanded'], 'false');
+  assert.deepEqual([more.attributes['aria-expanded'], row.marks.has('is-folded'), row.marks.has('is-moving')], ['false', true, false]);
   // 260 characters and less: whole, no button.
   await ui.viewOutput(take('short', 'A fox. '.repeat(37)), 0, blob());
   assert.deepEqual([more.hidden, row.marks.has('is-folded')], [true, false]);

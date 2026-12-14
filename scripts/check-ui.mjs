@@ -4256,10 +4256,19 @@ try {
       for (const what of wanted) problems.push([step, 'état', what]);
       return wanted.length === 0;
     });
-    // « Plus de détails », opened once: it stays open from one take to the next.
-    await run('Fenêtre d’une prise : « Plus de détails » s’ouvre', () => click('#media-more-toggle'), () =>
-      js(`!document.getElementById('media-more-list').hidden &&
-        document.getElementById('media-more-toggle').getAttribute('aria-expanded') === 'true'`), { soon: true });
+    // « Plus de détails », opened once: it stays open from one take to the next. (0.6.919) Unrolled at its height, and
+    // nothing of the panel narrower for it (its scrollbar has its room kept).
+    await run('Fenêtre d’une prise : « Plus de détails » s’ouvre', async () => {
+      await js(`window.__moodixRow = document.getElementById('media-prompt-row').getBoundingClientRect().width`);
+      return click('#media-more-toggle');
+    }, () =>
+      js(`(() => {
+        const list = document.getElementById('media-more-list');
+        return document.getElementById('media-more-toggle').getAttribute('aria-expanded') === 'true' &&
+          getComputedStyle(list).visibility === 'visible' && Math.abs(list.getBoundingClientRect().height - list.scrollHeight) < 1 &&
+          list.scrollHeight > 0 &&
+          document.getElementById('media-prompt-row').getBoundingClientRect().width === window.__moodixRow;
+      })()`), { within: 1500 });
     for (const [width, height] of [[1280, 720], [1168, 788], [1440, 900], [1912, 948]])
       await run(
         `Prise de sept pièces : rien ne dépasse du panneau, tout à sa place (${width} × ${height})`,
@@ -4671,7 +4680,8 @@ try {
       noDialog, { soon: true },
     );
     // (0.6.913) The fil: its newest take shown, the squares of 30 px from it, seven sharp; one blurred more after them
-    // when there are more. A conversation of one take: its square alone.
+    // when there are more. A conversation of one take: its square alone. (0.6.919) Its squares in the very middle of the
+    // window, whatever the names of the conversations at its ends.
     for (const [count, squares] of [[1, 1], [24, 8], [25, 8]]) {
       await run(`Fenêtre d’une prise : une conversation de ${count} prise${count > 1 ? 's' : ''}`, () =>
         openTile(counted[count].newest), async () => {
@@ -4679,8 +4689,11 @@ try {
           (await until(() => js(`(() => {
             const all = [...document.querySelectorAll('#media-fil-takes .media-fil-take')];
             if (all.length !== ${squares}) return false;
+            const takes = document.getElementById('media-fil-takes').getBoundingClientRect(),
+              room = document.getElementById('original-dialog').getBoundingClientRect();
             return JSON.stringify({ shown: all.findIndex(square => square.classList.contains('is-shown')),
               blurred: all.filter(square => square.classList.contains('is-blurred')).length,
+              off: Math.round((takes.left + takes.width / 2 - (room.left + room.width / 2)) * 10) / 10,
               widths: [...new Set(all.slice(1).map(square => Math.round(square.getBoundingClientRect().width * 10) / 10))] });
           })()`), 4000)) || 'null',
         );
@@ -4690,6 +4703,7 @@ try {
           if (read.shown !== 0) wanted.push('la prise montrée n’est pas la première : ' + read.shown);
           if (read.blurred !== (count > 7 ? 1 : 0)) wanted.push(read.blurred + ' carrés flous');
           if (read.widths.some(width => Math.abs(width - 30) > 0.6)) wanted.push(`des carrés de ${read.widths.join(', ')} px`);
+          if (Math.abs(read.off) > 1) wanted.push(`le fil n’est pas au milieu : ${read.off} px`);
         }
         for (const what of wanted) problems.push([step, 'état', what]);
         return wanted.length === 0;

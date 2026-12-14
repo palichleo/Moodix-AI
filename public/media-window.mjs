@@ -12,7 +12,7 @@
  *
  * (0.6.912, étape 2, claude_design/maquette-voir-une-prise) The scene (take-scene.mjs): the take in a box of 1180 × 720
  * whatever its format, lit by itself (media-light.mjs, cardLightPixels); the takes before and after it at an angle on
- * each side; a click on one of them, the wheel (one take a gesture) or ← → turn the scene to it, across the
+ * each side; a click on one of them, the wheel (a take a notch) or ← → turn the scene to it, across the
  * conversations of its project, the newest take at the left; at the end of the thread, an empty grey card, and the take
  * of the middle bumps. What is heavy (the original, a clip, an object) is on the card of the middle only; the takes
  * beside it are read ahead. The light of the room follows the take shown (room.mjs). Until the next steps, the bars of
@@ -856,29 +856,45 @@ export function setupMediaWindow({
     }
     return takes[at] ? { entry: takes[at], conversation } : null;
   }
-  /** A turn of the scene to the take `by` steps away (a card at the side, the wheel, ← →); at the end, the bump. */
+  /**
+   * A turn of the scene to the take `by` steps away (a card at the side, the wheel, ← →), or as far as the thread goes
+   * that way; at its end, the bump.
+   */
   function step(by) {
-    const target = entryAt(by);
-    if (target) show(target.entry, undefined, { by });
-    else scene.bump(by);
+    for (let k = by; k; k -= Math.sign(k)) {
+      const target = entryAt(k);
+      if (target) return void show(target.entry, undefined, { by: k });
+    }
+    scene.bump(Math.sign(by));
   }
-  // The wheel: up, the next take (at the right); down, the one before; one take a gesture (its turns added up to 40,
-  // then nothing for 260 ms). Not on the panel, nor on an image at 100 % (it moves it), nor on an object (it brings
-  // it nearer: their own wheel).
+  // The wheel: up, the next take (at the right); down, the one before. (0.6.919, son retour du 14/12) A take a notch,
+  // at once, as quick as ← → : three notches in a row, three takes (a gesture made one, then nothing for 260 ms, and
+  // what was turned meanwhile went on counting: turned back, it could still go on). A notch of a mouse: its wheelDelta
+  // in whole 120s. A touchpad or a free wheel (fine steps, then their momentum): a take each 100 px, counted from naught
+  // again after a pause of 200 ms or when it turns back. Not on the panel, nor on an image at 100 % (it moves it), nor
+  // on an object (it brings it nearer: their own wheel).
   let wheeled = 0,
-    wheelHeld = 0;
+    wheelAt = -Infinity;
   dialog.addEventListener?.(
     'wheel',
     event => {
       if (event.defaultPrevented || event.target?.closest?.('#media-panel, .object-viewer')) return;
       event.preventDefault?.();
-      const now = globalThis.performance?.now?.() ?? Date.now();
-      wheeled += event.deltaY || 0;
-      if (now < wheelHeld || Math.abs(wheeled) < 40) return;
-      const by = wheeled < 0 ? 1 : -1;
-      wheeled = 0;
-      wheelHeld = now + 260;
-      step(by);
+      const notches = (event.wheelDeltaY ?? 0) / 120;
+      if (Number.isInteger(notches) && notches) {
+        wheeled = 0;
+        return void step(notches);
+      }
+      const delta = (event.deltaY || 0) * (event.deltaMode === 1 ? 40 : event.deltaMode === 2 ? 800 : 1),
+        now = event.timeStamp ?? 0;
+      if (!delta) return;
+      if (now - wheelAt > 200 || Math.sign(delta) !== Math.sign(wheeled)) wheeled = 0;
+      wheelAt = now;
+      wheeled += delta;
+      const takes = Math.trunc(wheeled / 100);
+      if (!takes) return;
+      wheeled -= takes * 100;
+      step(-takes);
     },
     { passive: false },
   );
@@ -1054,10 +1070,13 @@ export function setupMediaWindow({
     more.setAttribute('aria-label', said);
     more.setAttribute('aria-expanded', String(promptOpen));
   }
+  // (0.6.919) Pressed, it unrolls or folds at its height (is-moving: moodix.css); folded, the panel goes back to its top.
   $('media-prompt-more').onclick = () => {
     promptOpen = !promptOpen;
+    $('media-prompt-row').classList?.add('is-moving');
     fitPrompt();
-    if (!promptOpen) $('media-panel-body').scrollTop = 0;
+    const body = $('media-panel-body');
+    if (!promptOpen) body.scrollTo ? body.scrollTo({ top: 0, behavior: calm() ? 'auto' : 'smooth' }) : (body.scrollTop = 0);
   };
   $('media-copy').onclick = () => {
     const text = $('media-prompt').textContent;
@@ -1067,8 +1086,8 @@ export function setupMediaWindow({
     detailsOpen = !detailsOpen;
     moreState();
   };
+  /** (0.6.919) Open or folded by its button alone, unrolled at its height (moodix.css): never hidden. */
   function moreState() {
-    $('media-more-list').hidden = !detailsOpen;
     $('media-more-toggle').setAttribute('aria-expanded', String(detailsOpen));
     $('media-more-toggle').classList?.toggle('is-open', detailsOpen);
   }
@@ -1343,6 +1362,8 @@ export function setupMediaWindow({
     const words = hasPrompt(record, media) ? layoutCaption(record.prompt) || '' : '';
     $('media-prompt').textContent = words;
     $('media-prompt-row').hidden = !words;
+    // (Another take: its prompt folded at once.)
+    $('media-prompt-row').classList?.remove('is-moving');
     promptOpen = false;
     $('media-panel-body').scrollTop = 0;
     const known = {
