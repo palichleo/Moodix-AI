@@ -278,11 +278,7 @@ export function takeFlux(frame, { node, fps = FPS, win = globalThis.window } = {
         [180, 30, 110, '#6f6c75', 0.3],
       ]) {
         const glow = x.createRadialGradient(cx, cy, 0, cx, cy, radius);
-        try {
-          glow.addColorStop(0, colour);
-        } catch {
-          glow.addColorStop(0, '#d0cadd');
-        }
+        glow.addColorStop(0, colour);
         glow.addColorStop(1, 'rgba(14, 13, 17, 0)');
         x.globalAlpha = alpha;
         x.fillStyle = glow;

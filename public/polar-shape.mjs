@@ -309,7 +309,9 @@ export function createShapePicker({ node, doc = globalThis.document, view = glob
     const cell = nearest(pointOf(event));
     if (!cell) return;
     event.preventDefault();
-    svg.focus?.({ preventScroll: true });
+    // (0.6.930) The graph takes the focus, for its keys after the click, but shows no ring for it: a press is no key
+    // (after the keyboard, the browser lit the ring of a focus given by a script).
+    svg.focus?.({ preventScroll: true, focusVisible: false });
     drag = { base: model.format, chosen: { format: model.format, size: model.size } };
     view.addEventListener?.('pointermove', follow);
     view.addEventListener?.('pointerup', release);
@@ -433,7 +435,9 @@ export function createShapePicker({ node, doc = globalThis.document, view = glob
     update(next) {
       model = next;
       const active = doc?.activeElement,
-        focused = active && wrap.contains?.(active) ? (active === face ? face : svg) : null;
+        focused = active && wrap.contains?.(active) ? (active === face ? face : svg) : null,
+      // (0.6.930) Given back with its ring as it was: given by a script, the focus of a click lit it after the keyboard.
+      ring = Boolean(focused?.matches?.(':focus-visible'));
       // The light of Moodix AI put on the button last time (lightUp), taken off: the host puts it again if it still is.
       delete face.dataset.aiLit;
       face.replaceChildren(mark, ratio, size);
@@ -445,7 +449,7 @@ export function createShapePicker({ node, doc = globalThis.document, view = glob
         restoring = false;
         if (!wrap.isConnected) return;
         if (open && !panel.matches?.(':popover-open')) show(false);
-        if (focused && doc.activeElement !== focused) focused.focus?.({ preventScroll: true });
+        if (focused && doc.activeElement !== focused) focused.focus?.({ preventScroll: true, focusVisible: ring });
       });
     },
   };

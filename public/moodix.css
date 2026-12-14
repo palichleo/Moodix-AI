@@ -20916,7 +20916,7 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   height: var(--bobine-take-height, 84px);
 }
 
-/* Un son sur une piste audio : une bande d'accent à 7 %, un liseré à 22 %, son onde en lilas, « PRISE 97 » et sa durée
+/* Un son sur une piste audio : une bande d'accent à 7 %, un liseré à 22 %, son onde à l'accent, « PRISE 97 » et sa durée
    sur une plaque sombre ; son texte dans sa bulle, son volume dans sa petite barre. */
 #bobine-view .montage-piece.is-sound,
 #bobine-view .montage-track:not([data-track='plans']) .bobine-drop {
@@ -27620,11 +27620,9 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
 /* ------------------------------------------------------------------ format et résolution, en polaire (0.6.867) */
 /* (Maquette « Polar V2 » du 11/12) Un seul bouton sous l'écran : la silhouette du format, son rapport, ses pixels. Ni
    flèche, ni séparateur : un peu plus d'espace et un contraste à peine moindre séparent le format de la taille. */
-/* Le point et ce qui est choisi : (0.6.927, Léo le 14/12 : le dernier violet) le blanc ivoire, comme partout ; le liseré
-   du focus au clavier seulement (`.polar-graph:focus-visible`). */
-:root {
-  --polar-accent: #ece6dd;
-}
+/* Le point et ce qui est choisi : (0.6.927, Léo le 14/12 : le dernier violet) le blanc ivoire #ece6dd, comme partout,
+   écrit tel quel (0.6.930 : plus de variable à lui) ; le liseré du focus au clavier seulement
+   (`.polar-graph:focus-visible`). Le bouton ouvert : après la couche, avec « plus de pastille » (Scope). */
 .polar-shape {
   position: relative;
   flex: none;
@@ -27651,13 +27649,6 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
   transition:
     border-color 160ms ease,
     background-color 160ms ease;
-}
-.polar-face:is(:hover, :focus-visible):enabled {
-  border-color: rgba(238, 232, 222, 0.24);
-}
-.polar-face.is-open {
-  border-color: color-mix(in srgb, var(--polar-accent) 42%, transparent);
-  background: color-mix(in srgb, var(--polar-accent) 10%, rgba(0, 0, 0, 0.22));
 }
 .polar-face:disabled {
   color: var(--text-3);
@@ -27753,7 +27744,7 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
   -webkit-user-select: none;
 }
 .polar-graph:focus-visible {
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--polar-accent) 55%, transparent);
+  box-shadow: 0 0 0 1px rgba(236, 230, 221, 0.5);
 }
 .polar-graph :is(.polar-base, .polar-arc, .polar-ray) {
   fill: none;
@@ -27769,11 +27760,11 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
   stroke-opacity: 0.05;
 }
 .polar-graph :is(.polar-arc, .polar-ray).is-on {
-  stroke: var(--polar-accent);
+  stroke: #ece6dd;
   stroke-opacity: 0.55;
 }
 .polar-graph .polar-sector {
-  fill: var(--polar-accent);
+  fill: #ece6dd;
   fill-opacity: 0.06;
   stroke: none;
 }
@@ -27813,9 +27804,9 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
   fill: var(--text-2);
 }
 .polar-graph .polar-mark.is-on .polar-mark-shape {
-  stroke: var(--polar-accent);
+  stroke: #ece6dd;
   stroke-opacity: 0.9;
-  fill: var(--polar-accent);
+  fill: #ece6dd;
   fill-opacity: 0.16;
 }
 .polar-graph :is(.polar-mark, .polar-level).is-on :is(.polar-mark-text, .polar-level-text) {
@@ -27832,18 +27823,18 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
   fill-opacity: 0.45;
 }
 .polar-graph .polar-tick {
-  stroke: var(--polar-accent);
+  stroke: #ece6dd;
   stroke-width: 1;
   stroke-opacity: 0.8;
 }
 .polar-graph .polar-halo {
   stroke: none;
-  fill: var(--polar-accent);
+  fill: #ece6dd;
   fill-opacity: 0.14;
   pointer-events: none;
 }
 .polar-graph .polar-point {
-  fill: var(--polar-accent);
+  fill: #ece6dd;
   stroke: var(--room-menu, #161615);
   stroke-width: 1.5;
   pointer-events: none;
@@ -29158,10 +29149,15 @@ body:not([data-view='studio']) #top .bobine-fil {
     radial-gradient(ellipse 62% 56% at 50% 50%, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.02) 45%, transparent 72%);
 }
 
-/* L'écran et sa barre : plus de pastille autour du format, la lecture sans trait. */
+/* L'écran et sa barre : plus de pastille autour du format, la lecture sans trait. (0.6.930, maquette « l'éventail
+   réparé ») Ouvert, le format a un liseré ivoire à 28 % et un fond ivoire à 6 %. */
 #atelier .polar-face {
   border-color: transparent;
   background: transparent;
+}
+#atelier .polar-face.is-open {
+  border-color: rgba(236, 230, 221, 0.28);
+  background: rgba(236, 230, 221, 0.06);
 }
 #atelier .studio-play {
   border-color: transparent;
