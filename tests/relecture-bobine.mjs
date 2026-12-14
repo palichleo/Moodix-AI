@@ -278,6 +278,37 @@ test('(0.6.907) in the window of its image, a member leaves the Distribution and
   assert.deepEqual([back.name, back.kind, (await read()).length], ['Mia', 'character', 2]);
 });
 
+test('(0.6.920) in the window of its image, that image taken from its images: it is the member no more; its last, the member undone and kept aside', async t => {
+  const picture = runId => ({ conversationId: C, runId, output: 0 }),
+    image = { id: id(42), conversationId: C, mediaType: 'image', outputs: [{}] },
+    { ui, document, read } = await castPage(t, { members: [{ name: 'Nora', kind: 'character', pictures: [picture(id(42)), picture(id(43))] }] }),
+    host = new Element(document, 'div', 'media-cast');
+  document.body.append(host);
+  let closed = 0;
+  const open = member => ui.openSheet(member.id, { host, shown: () => image, closed: () => closed++ });
+  const remove = at => host.querySelectorAll('.cast-sheet-thumb-remove')[at].click();
+  const settled = async test => {
+    for (let n = 0; n < 200 && !test(); n++) await new Promise(resolve => setTimeout(resolve, 15));
+  };
+  // Its own image taken away, another left: Nora stays without it, the image is nobody's, the window back on Infos.
+  open((await read())[0]);
+  remove(0);
+  await settled(() => closed === 1);
+  assert.deepEqual([ui.memberOfTake(image), ui.sheetOf(), (await read()).map(member => member.pictures.length)], [null, null, [1]]);
+  // Its last image: undone, nothing empty left (it stayed, and each new try made another, « Personnage 2 »)…
+  const made = await ui.fromTake(image, 'character');
+  open(made);
+  const name = host.querySelector('.cast-sheet-name');
+  name.value = 'Mia';
+  name.oninput();
+  remove(0);
+  await settled(() => closed === 2);
+  assert.deepEqual([ui.memberOfTake(image), ui.sheetOf(), (await read()).map(member => member.name)], [null, null, ['Nora']]);
+  // …and « Personnage » pressed again on it brings her back as she was.
+  const back = await ui.fromTake(image, 'character');
+  assert.deepEqual([back.name, back.pictures.length, (await read()).length], ['Mia', 1, 2]);
+});
+
 test('(relecture F4) the sheet stays inside the window when what it shows grows after it is placed', async t => {
   const { ui, anchor, document, observers, read } = await castPage(t, { members: [{ name: 'Mia' }] });
   ui.openSheet((await read())[0].id, { anchor });

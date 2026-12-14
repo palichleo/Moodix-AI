@@ -31,6 +31,8 @@ import { mountViewer } from './object-viewer.mjs';
 import { objectPicture } from './objects.mjs';
 import { tintOf } from './thumbnails.mjs';
 import { layoutCaption } from './layout-boxes.mjs';
+import { wholeWhenCut } from './help-tips.mjs';
+import { markdownToHtml } from './markdown.mjs';
 import { CARD_LIGHT, cardLightPixels, channelsOf, lightTint, paintLight } from './media-light.mjs';
 import { details, essentials, fileWord, hasPrompt, recordSeconds } from './media-details.mjs';
 import { remakeHeld } from './take-remake.mjs';
@@ -451,8 +453,8 @@ export function setupMediaWindow({
       still = stillOf(entry);
     parts.card.dataset.media = media;
     parts.card.setAttribute('aria-label', 'Aller à la ' + barName(entry).toLowerCase());
+    // (0.6.920) No bubble: its number is on it (« Prise 88 » under the pointer said nothing more).
     parts.hit.setAttribute('aria-label', 'Aller à la ' + barName(entry).toLowerCase());
-    parts.hit.title = barName(entry);
     layStill(parts.still, media, ratioOf(entry));
     parts.still.onload = () => {
       if (parts.key === entry.key && media !== 'object' && !ratioOf(entry) && parts.still.naturalWidth)
@@ -1023,19 +1025,33 @@ export function setupMediaWindow({
     $('media-download').disabled = !url;
   }
   // ------------------------------------------------------------------ the panel
-  /** A line of the panel (media-details.mjs): its name at the left, its value at the right on one line. */
+  /**
+   * A line of the panel (media-details.mjs): its name at the left, its value at the right on one line. (0.6.920) A value
+   * has a bubble when it says more than the line (`title`: the parts of a time, the place of a file), or when it is cut
+   * at its end, whole in it; never the same words again. The analysis of the model (`markdown`): read as written, in a
+   * box of its own that scrolls.
+   */
   function line(list, item) {
     const label = node('dt', '', item.label);
     let value;
     if (item.lines) {
       value = node('dd', 'media-lines');
-      value.append(...item.lines.map(text => Object.assign(node('span', '', text), { title: text })));
+      for (const text of item.lines) {
+        const one = node('span', '', text);
+        wholeWhenCut(one);
+        value.append(one);
+      }
+    } else if (item.markdown) {
+      value = node('dd', 'media-text media-analysis');
+      value.innerHTML = markdownToHtml(item.text);
+      label.classList?.add('media-text-label');
     } else if (item.text !== undefined) {
       value = node('dd', 'media-text', item.text);
       label.classList?.add('media-text-label');
     } else {
       value = node('dd', 'media-value' + (item.mono ? ' is-mono' : ''), item.value);
-      value.title = item.title || item.value;
+      if (item.title) value.title = item.title;
+      else if (!item.copy) wholeWhenCut(value);
     }
     if (item.key) value.dataset.line = item.key;
     if (item.copy) {
@@ -1047,6 +1063,7 @@ export function setupMediaWindow({
       copy.onclick = () =>
         void navigator.clipboard?.writeText(item.value).then(() => notice(item.label + ' copiée.'), () => {});
       const words = node('span', 'media-value is-mono', item.value);
+      if (!item.title) wholeWhenCut(value, words);
       value.replaceChildren(words, copy);
       value.classList?.add('has-copy');
     }
@@ -1082,11 +1099,16 @@ export function setupMediaWindow({
     const text = $('media-prompt').textContent;
     if (text) void navigator.clipboard?.writeText(text).then(() => notice('Prompt copié.'), () => {});
   };
+  // (0.6.919) Pressed, it unrolls or folds at its height (is-moving: moodix.css).
   $('media-more-toggle').onclick = () => {
     detailsOpen = !detailsOpen;
+    $('media-more-toggle').classList?.add('is-moving');
     moreState();
   };
-  /** (0.6.919) Open or folded by its button alone, unrolled at its height (moodix.css): never hidden. */
+  /**
+   * (0.6.919) Open or folded by its button alone, unrolled at its height (moodix.css): never hidden. (0.6.920, son retour
+   * du 14/12) Folded again for another take, at once: opened for one, it was open for all.
+   */
   function moreState() {
     $('media-more-toggle').setAttribute('aria-expanded', String(detailsOpen));
     $('media-more-toggle').classList?.toggle('is-open', detailsOpen);
@@ -1302,8 +1324,10 @@ export function setupMediaWindow({
       shape.style?.setProperty?.('height', (wide ? Math.round((16 * known.height) / known.width) : 16) + 'px');
       value.append(shape);
     }
-    value.append(node('span', '', item.value));
-    value.title = item.title || item.value;
+    const words = node('span', '', item.value);
+    value.append(words);
+    if (item.title) value.title = item.title;
+    else wholeWhenCut(value, words);
     element.append(node('dt', 'media-tile-name', item.label), value);
     return element;
   }
@@ -1315,7 +1339,7 @@ export function setupMediaWindow({
       link = node('button', 'media-line-link', name),
       value = node('dd', 'media-value');
     link.type = 'button';
-    link.title = name;
+    wholeWhenCut(link);
     link.setAttribute('aria-label', 'Ouvrir la conversation ' + where.title);
     link.onclick = () => {
       dialog.close();
@@ -1345,6 +1369,10 @@ export function setupMediaWindow({
       output = record.outputs?.[index] ?? {},
       parameters = record.parameters ?? {};
     viewController = new AbortController();
+    if (shown?.key !== entry.key) {
+      detailsOpen = false;
+      $('media-more-toggle').classList?.remove('is-moving');
+    }
     shown = { record, index, key: entry.key, media };
     onShown(record, index);
     const opening = !dialog.open;
@@ -1950,7 +1978,8 @@ export function setupMediaWindow({
     if (zoom) return unzoom();
     const box = frame.getBoundingClientRect?.();
     if (!box?.width) return;
-    const scale = box.width / (frame.offsetWidth || box.width),
+    // (0.6.920) The scale of the scene: its zoom (moodix.css, .media-rail), which the frame's own lengths are in.
+    const scale = frame.currentCSSZoom || box.width / (frame.offsetWidth || box.width),
       ratio = globalThis.devicePixelRatio || 1,
       width = image.naturalWidth / (scale * ratio),
       height = image.naturalHeight / (scale * ratio),

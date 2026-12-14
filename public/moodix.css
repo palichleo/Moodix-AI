@@ -2962,12 +2962,18 @@ dialog {
 }
 button:focus-visible,
 a:focus-visible,
-input:focus-visible,
-textarea:focus-visible,
-select:focus-visible,
 summary:focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 3px;
+}
+/* (0.6.920, son retour du 14/12) Un champ pris (on y écrit, une liste) : son bord s'allume à peine, un trait de 1 px de
+   l’encre à 35 % posé sur lui ; le gros contour de 2 px à 3 px de lui était celui de l'ancienne interface. Ceux qui ont le
+   leur le gardent. */
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: 1px solid color-mix(in srgb, var(--ink) 35%, transparent);
+  outline-offset: 0;
 }
 
 /* ------------------------------------------------------------------ workspace and top bar */
@@ -5846,8 +5852,6 @@ html[data-switch='open']::view-transition-old(chat) {
   display: flex;
   gap: 8px;
 }
-#studio-view .studio-confirm-no,
-#studio-view .studio-confirm-yes,
 #library-view .studio-confirm-no,
 #library-view .studio-confirm-yes {
   display: grid;
@@ -5858,22 +5862,18 @@ html[data-switch='open']::view-transition-old(chat) {
   padding: 0;
   border: 0;
 }
-#studio-view .studio-confirm-no,
 #library-view .studio-confirm-no {
   background: #1e1e1d;
   color: var(--text-1);
 }
-#studio-view .studio-confirm-no svg,
 #library-view .studio-confirm-no svg {
   width: 12px;
   height: 12px;
 }
-#studio-view .studio-confirm-yes,
 #library-view .studio-confirm-yes {
   background: #eceef2;
   color: #0c0c0b;
 }
-#studio-view .studio-confirm-yes svg,
 #library-view .studio-confirm-yes svg {
   width: 13px;
   height: 13px;
@@ -5895,42 +5895,6 @@ html[data-switch='open']::view-transition-old(chat) {
   font: 400 12px/1.35 var(--font-ui);
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-}
-/* A take of the Sortie of the Studio is 96 px wide: « Dans un montage » on one line, the question a little
-   closer, all of it within the take (two lines of words, the line, the two buttons). */
-#studio-view .studio-item-confirm:has(.studio-confirm-note) {
-  gap: 6px;
-  padding: 4px;
-}
-#studio-view .studio-confirm-note {
-  display: block;
-  margin-top: 0;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-/* (0.6.200, check of 21/11, overload, point G) On the picture only: the number under it is left to be read (the
-   question went over it, and out of a take of 120 px). Narrower than its words (a take of an image is 96 px wide,
-   one of a 16:9 clip 171 px), « Supprimer ? » alone (take-delete.mjs): the take and its number say which one.
-   (The question is a container of its own width.) */
-#studio-view .studio-item-confirm {
-  bottom: auto;
-  height: var(--strip-h);
-  container-type: inline-size;
-}
-#studio-view .studio-confirm-brief {
-  display: none;
-  color: var(--text-1);
-  font-size: var(--size-2);
-  font-weight: 700;
-  white-space: nowrap;
-}
-@container (max-width: 179px) {
-  #studio-view .studio-item-confirm .studio-confirm-text {
-    display: none;
-  }
-  #studio-view .studio-item-confirm .studio-confirm-brief {
-    display: block;
-  }
 }
 /* The creations, and the button that shows the whole project (on the line « SORTIE », at the
    right: captures 20 to 23). */
@@ -10179,6 +10143,24 @@ body:not([data-view='library']) #library-thread {
   color: #85818b;
   font: 400 12px/1 var(--font-ui);
 }
+/* (0.6.920) Les cinq dernières conversations, de tous les projets : le nom de son projet, gris, avant sa date ; la
+   fenêtre à leur hauteur (sans recherche). */
+.library-choice-place {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 40%;
+  overflow: hidden;
+  color: #85818b;
+  font: 400 12px/1 var(--font-ui);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.library-talks-window.is-recent {
+  width: min(340px, calc(100vw - 16px));
+}
+.library-talks-window.is-recent .library-talks-list {
+  margin-top: 0;
+}
 .library-talks-list .library-choice-count {
   min-width: 22px;
   text-align: right;
@@ -11051,7 +11033,7 @@ body:not([data-view='library']) #library-thread {
 #original-dialog:focus {
   outline: none;
 }
-#original-dialog :focus-visible {
+#original-dialog :focus-visible:not(input, textarea, select) {
   outline: 2px solid #eee8de;
   outline-offset: 2px;
 }
@@ -11059,7 +11041,12 @@ body:not([data-view='library']) #library-thread {
    une boîte de 1180 × 720 quel que soit son format, ses voisines de biais de chaque côté sous un voile ; perspective de
    1400 px depuis le milieu de la boîte. La boîte, le fil au-dessus et la barre dessous sont placés par media-window.mjs
    (--box-*, --fil-top, --bar-top) ; la scène est à l'échelle de la boîte (--scene-scale), les textes non. Le panneau
-   ouvert, la boîte et la barre vont de 230 px à gauche (--box-shift ; --rail-shift dans l'échelle de la scène). */
+   ouvert, la boîte et la barre vont de 230 px à gauche (--box-shift ; --rail-shift dans l'échelle de la scène).
+   (0.6.920, son retour du 14/12) Mise à l'échelle par `zoom` sur le rail, plus par `transform: scale` : hors du plein
+   écran (une échelle de 0,78 à 1490 × 860), le navigateur dessinait la carte à 1180 × 720 puis la réduisait, et son
+   numéro, Infos et l'image étaient flous. Le rail est à l'échelle dans la boîte posée au pixel ; ses cartes sont dessinées
+   à leur taille. La perspective suit l'échelle (1400 px de la scène). Ce qui reste à sa taille (le numéro, Infos, la
+   lecture) défait l'échelle par un `zoom` inverse. */
 #original-dialog .media-box {
   position: absolute;
   inset: 0;
@@ -11067,17 +11054,17 @@ body:not([data-view='library']) #library-thread {
 }
 #original-dialog .media-scene {
   position: absolute;
-  top: calc(var(--box-top, 152px) + var(--box-height, 720px) / 2 - 360px);
-  left: calc(50% - 590px);
-  width: 1180px;
-  height: 720px;
-  perspective: 1400px;
-  perspective-origin: 590px 360px;
-  transform: scale(var(--scene-scale, 1));
+  top: var(--box-top, 152px);
+  left: var(--box-left, 366px);
+  width: var(--box-width, 1180px);
+  height: var(--box-height, 720px);
+  perspective: calc(1400px * var(--scene-scale, 1));
+  perspective-origin: 50% 50%;
 }
 #original-dialog .media-rail {
   position: absolute;
   inset: 0;
+  zoom: var(--scene-scale, 1);
   transform: translateX(var(--rail-shift, 0px));
   transform-style: preserve-3d;
   transition: transform 0.42s cubic-bezier(0.16, 1, 0.3, 1);
@@ -11256,8 +11243,8 @@ body:not([data-view='library']) #library-thread {
    l'échelle de la scène, comme le numéro en face. */
 .take-card-infos {
   position: absolute;
-  top: calc(12px / var(--scene-scale, 1));
-  right: calc(12px / var(--scene-scale, 1));
+  top: 12px;
+  right: 12px;
   z-index: 6;
   display: grid;
   place-items: center;
@@ -11273,8 +11260,7 @@ body:not([data-view='library']) #library-thread {
   cursor: pointer;
   opacity: 0;
   pointer-events: none;
-  transform-origin: 100% 0;
-  scale: calc(1 / var(--scene-scale, 1));
+  zoom: calc(1 / var(--scene-scale, 1));
   transition: opacity 0.12s ease;
 }
 .take-card.is-here .take-card-infos {
@@ -11298,8 +11284,8 @@ body:not([data-view='library']) #library-thread {
    réduisent pas). */
 .take-card-number {
   position: absolute;
-  top: calc(12px / var(--scene-scale, 1));
-  left: calc(12px / var(--scene-scale, 1));
+  top: 12px;
+  left: 12px;
   z-index: 2;
   display: flex;
   align-items: center;
@@ -11311,8 +11297,7 @@ body:not([data-view='library']) #library-thread {
   color: #eee8de;
   font: 600 14px/1 var(--font-ui);
   pointer-events: none;
-  transform-origin: 0 0;
-  scale: calc(1 / var(--scene-scale, 1));
+  zoom: calc(1 / var(--scene-scale, 1));
 }
 .take-card-number[hidden] {
   display: none;
@@ -11701,7 +11686,7 @@ body:not([data-view='library']) #library-thread {
    carré de 8 px), le son, le plein écran (pas pour un son). À sa taille quelle que soit l'échelle de la scène. */
 #original-dialog .media-zone > .take-player {
   position: absolute;
-  inset: auto auto calc(12px / var(--scene-scale, 1)) calc(16px / var(--scene-scale, 1));
+  inset: auto auto 12px 16px;
   z-index: 7;
   display: block;
   width: calc(1180px * var(--scene-scale, 1) - 32px);
@@ -11710,8 +11695,7 @@ body:not([data-view='library']) #library-thread {
   container: none;
   opacity: 0;
   pointer-events: none;
-  transform-origin: 0 100%;
-  scale: calc(1 / var(--scene-scale, 1));
+  zoom: calc(1 / var(--scene-scale, 1));
   transition: opacity 0.2s ease;
 }
 #original-dialog .media-zone > .take-player[hidden] {
@@ -12217,7 +12201,7 @@ body:not([data-view='library']) #library-thread {
     transition: none;
   }
   #original-dialog :is(.media-prompt-row.is-moving .media-prompt, .media-prompt-more svg, .media-more-toggle svg),
-  #original-dialog :is(.media-more-toggle, .media-more-toggle.is-open) + .media-rows {
+  #original-dialog :is(.media-more-toggle.is-moving, .media-more-toggle.is-moving.is-open) + .media-rows {
     transition: none;
   }
 }
@@ -12677,15 +12661,20 @@ body:not([data-view='library']) #library-thread {
   overflow: hidden;
   visibility: hidden;
   padding-top: 0;
-  transition:
-    height 0.28s cubic-bezier(0.2, 0.7, 0.2, 1),
-    padding-top 0.28s cubic-bezier(0.2, 0.7, 0.2, 1),
-    visibility 0s linear 0.28s;
 }
 #original-dialog .media-more-toggle.is-open + .media-rows {
   height: auto;
   visibility: visible;
   padding-top: 4px;
+}
+/* (0.6.920) Pressed only (is-moving) : une autre prise le trouve replié tout de suite. */
+#original-dialog .media-more-toggle.is-moving + .media-rows {
+  transition:
+    height 0.28s cubic-bezier(0.2, 0.7, 0.2, 1),
+    padding-top 0.28s cubic-bezier(0.2, 0.7, 0.2, 1),
+    visibility 0s linear 0.28s;
+}
+#original-dialog .media-more-toggle.is-moving.is-open + .media-rows {
   transition:
     height 0.28s cubic-bezier(0.2, 0.7, 0.2, 1),
     padding-top 0.28s cubic-bezier(0.2, 0.7, 0.2, 1),
@@ -12787,6 +12776,59 @@ body:not([data-view='library']) #library-thread {
   text-align: left;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+/* (0.6.920, son retour du 14/12) L'analyse du modèle, lue comme il l'a écrite (markdown.mjs), dans une boîte à elle : le
+   creux du prompt, 240 px au plus, ce qui dépasse défile dedans (la même barre fine). */
+#original-dialog .media-rows > dd.media-analysis {
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 10px 12px;
+  border-radius: 2px;
+  background: rgba(8, 8, 7, 0.62);
+  box-shadow:
+    inset 0 0 0 1px rgba(238, 232, 222, 0.06),
+    inset 0 2px 8px rgba(0, 0, 0, 0.45);
+  white-space: normal;
+  scrollbar-color: rgba(238, 232, 222, 0.14) transparent;
+  scrollbar-width: thin;
+}
+#original-dialog .media-analysis > :first-child {
+  margin-top: 0;
+}
+#original-dialog .media-analysis > :last-child {
+  margin-bottom: 0;
+}
+#original-dialog .media-analysis :is(p, ul, ol, pre, blockquote, table) {
+  margin: 0 0 8px;
+}
+#original-dialog .media-analysis :is(h1, h2, h3, h4, h5, h6) {
+  margin: 12px 0 6px;
+  color: #eee8de;
+  font: 600 13px/1.4 var(--font-ui);
+}
+#original-dialog .media-analysis :is(ul, ol) {
+  padding-left: 18px;
+}
+#original-dialog .media-analysis li + li {
+  margin-top: 2px;
+}
+#original-dialog .media-analysis :is(strong, b) {
+  color: #eee8de;
+  font-weight: 600;
+}
+#original-dialog .media-analysis :is(code, pre) {
+  font: 400 12px/1.5 var(--font-mono);
+}
+#original-dialog .media-analysis pre {
+  overflow-x: auto;
+  white-space: pre;
+}
+#original-dialog .media-analysis table {
+  border-collapse: collapse;
+}
+#original-dialog .media-analysis :is(th, td) {
+  padding: 2px 8px 2px 0;
+  text-align: left;
 }
 #original-dialog .media-error {
   margin: 0;
@@ -24528,43 +24570,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
 }
 .studio-take-menu .glass-menu-item.is-danger {
   color: var(--danger, #e08a7a);
-}
-/* « Supprimer la prise 9 ? » dans le menu : dans son verre, ✕ pour la garder, la corbeille pour l'enlever (le menu
-   s'ouvre dans les Prises, hors de #studio-view). */
-/* (Sa phrase entière y tient : pas la forme courte des petites tuiles.) */
-.studio-take-menu .studio-confirm-brief {
-  display: none;
-}
-.studio-take-menu .studio-item-confirm {
-  position: static;
-  inset: auto;
-  padding: 10px 8px 8px;
-  background: none;
-}
-.studio-take-menu :is(.studio-confirm-no, .studio-confirm-yes) {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-}
-.studio-take-menu .studio-confirm-no {
-  background: #1e1e1d;
-  color: var(--text-1);
-}
-.studio-take-menu .studio-confirm-yes {
-  background: #eceef2;
-  color: #0c0c0b;
-}
-.studio-take-menu :is(.studio-confirm-no, .studio-confirm-yes) svg {
-  width: 12px;
-  height: 12px;
-}
-.studio-take-menu :is(.studio-confirm-no, .studio-confirm-yes):focus-visible {
-  outline: 2px solid #eee8de;
-  outline-offset: 2px;
 }
 
 /* --- L'écran de la bobine : « BOBINE · PRISE 65 » en haut à gauche, « Revenir à l'image 183 » en haut à droite */

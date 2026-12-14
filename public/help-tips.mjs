@@ -10,6 +10,19 @@
  * (0.6.189) `data-tip-side="right"` too, and a choice of a list of glass beside the list itself; into an
  * open popover too (a list, a small window), which lies above the page as a dialog.
  */
+/**
+ * (0.6.474, studio.mjs; 0.6.920, shared) A text cut at its end (`cut`, `element` itself or what it holds) is whole in the
+ * bubble of `element` as the pointer comes on it, and only then: a bubble saying again what is seen said nothing. Read
+ * as the pointer comes (this runs before the bubble looks): measured once drawn, it kept a bubble or lacked one as the
+ * window changed width.
+ */
+export function wholeWhenCut(element, cut = element) {
+  element.addEventListener?.('pointerover', () => {
+    if (cut.scrollWidth > cut.clientWidth + 1) element.dataset.tip = cut.textContent;
+    else delete element.dataset.tip;
+  });
+}
+
 export function setupHelpTips(root, { id = 'help-bubble', host = root, delay = 150 } = {}) {
   const page = root.ownerDocument ?? root,
     view = page.defaultView ?? globalThis;

@@ -132,7 +132,12 @@ const cardsOf = $ =>
   Object.fromEntries(
     $('media-rail')
       .children.filter(card => !card.hidden && card.dataset.place !== undefined)
-      .map(card => [card.dataset.place, card.marks.has('is-empty') ? 'vide' : partOf(card, 'take-card-hit').title]),
+      .map(card => [
+        card.dataset.place,
+        card.marks.has('is-empty')
+          ? 'vide'
+          : partOf(card, 'take-card-hit').attributes['aria-label'].replace(/^Aller à la (.)/, (_, first) => first.toUpperCase()),
+      ]),
   );
 const partOf = (card, name) =>
   card.children.flatMap(child => [child, ...child.children]).find(child => child.className === name);
@@ -498,9 +503,12 @@ test('(0.6.611) an image: where it was made, (0.6.913) its number on its card, i
   assert.equal(items[5].title, 'Préparation 2 s · Moteur 26 s');
   assert.equal(items.at(-1).title, 'image/result.png');
   assert.equal(items[3].children[1].attributes['aria-label'], 'Copier la seed');
-  // Another take: « Plus de détails » stays as it was left.
+  // (0.6.920) No bubble saying the value again (« 1 » over « 1 »): a bubble only when it says more.
+  assert.deepEqual([items[7].title, items[7].dataset.tip], [undefined, undefined]);
+  // (0.6.920) Another take: « Plus de détails » folded again, at once.
+  toggle.marks.add('is-moving');
   await ui.viewOutput({ ...record, id: 'other' }, 0, new Blob(['y'], { type: 'image/png' }));
-  assert.equal(toggle.attributes['aria-expanded'], 'true');
+  assert.deepEqual([toggle.attributes['aria-expanded'], toggle.marks.has('is-open'), toggle.marks.has('is-moving')], ['false', false, false]);
   $('media-more-list').children[1].children[0].onclick();
   assert.deepEqual([$('original-dialog').open, opened], [false, ['other']]);
 });
@@ -995,8 +1003,17 @@ test('(0.6.611) « Plus de détails » in words, model by model: never the JSON,
   ];
   await ui.viewOutput(take({ pipeline: 'krea2', styles }), 0, blob());
   assert.equal(more()['LoRA'], '70sSCiFiKrea2Raw · 0,8\nkrea2_detail_slider · 1');
-  const lora = $('media-more-list').children.find(item => item.className === 'media-lines');
-  assert.deepEqual(lora.children.map(line => line.title), ['70sSCiFiKrea2Raw · 0,8', 'krea2_detail_slider · 1']);
+  // (0.6.920) Whole in its bubble when it is cut only, as the pointer comes on it.
+  const lora = $('media-more-list').children.find(item => item.className === 'media-lines'),
+    [first, second] = lora.children;
+  Object.assign(first, { scrollWidth: 300, clientWidth: 120 });
+  Object.assign(second, { scrollWidth: 120, clientWidth: 120 });
+  for (const one of [first, second]) one.listeners.pointerover.forEach(fn => fn({ target: one }));
+  assert.deepEqual([first.title, first.dataset.tip, second.dataset.tip], [undefined, '70sSCiFiKrea2Raw · 0,8', undefined]);
+  // (0.6.920) The analysis of the model: its markdown read, in a box of its own.
+  await ui.viewOutput({ ...take({ pipeline: 'krea2' }), analysis: { text: 'Un **bon** cadrage.' } }, 0, blob());
+  const analysis = $('media-more-list').children.find(item => item.className === 'media-text media-analysis');
+  assert.equal(analysis.innerHTML, '<p>Un <strong>bon</strong> cadrage.</p>');
   // TRELLIS.2: its quality, its texture, its steps and its guidance; « Finesse » in the essential.
   const trellis = { pipeline: 'trellis2', quality: 512, texture: 2048, steps: 12, cfg: 7.5, detail: 'max' };
   await ui.viewOutput(take(trellis, 'object'), 0);

@@ -3578,10 +3578,11 @@ try {
       { within: 6000 },
     );
     // (0.6.870) The conversations of a project chosen, all of them in their window; (0.6.894) under « Toutes les
-    // conversations » in the bar, which waits for one project to be chosen. Whole in the page, under the bar; one chosen
-    // there narrows the sheet, the window stays; Échap closes it, the focus on what opened it.
+    // conversations » in the bar. Whole in the page, under the bar; one chosen there narrows the sheet, the window stays;
+    // Échap closes it, the focus on what opened it. (0.6.920) With no project chosen, the five newest of every project,
+    // each with its project (« Choisissez un seul projet » before).
     await run(
-      'Archives : les projets dans la barre, « Sans projet » en tête, hachuré ; les conversations attendent un projet',
+      'Archives : les projets dans la barre, « Sans projet » en tête, hachuré ; sans projet, les cinq dernières conversations',
       async () => {
         await click('#library-project');
         return until(() => js(projectsShown), 2000);
@@ -3598,17 +3599,27 @@ try {
               first: lines[0]?.dataset.value + ':' + lines[0]?.getAttribute('aria-checked'),
               none: none?.dataset.value,
               hatched: none ? getComputedStyle(none.querySelector('.library-cover')).backgroundImage : '',
-              names: [document.getElementById('library-project-name').textContent, document.getElementById('library-talk-name').textContent, talk.getAttribute('aria-disabled')].join('|'),
+              names: [document.getElementById('library-project-name').textContent, document.getElementById('library-talk-name').textContent].join('|'),
               panel: document.querySelectorAll('#library-sections [data-section="projects"]').length,
             });
           })()`),
         );
         if (!seen) return false;
         const fine = seen.under && seen.first === 'all:true' && seen.none === 'inbox' && /repeating-linear-gradient/.test(seen.hatched) &&
-          seen.names === 'Tous les projets|Toutes les conversations|true' && seen.panel === 0;
+          seen.names === 'Tous les projets|Toutes les conversations' && seen.panel === 0;
         if (!fine) problems.push([step, 'état', JSON.stringify(seen)]);
         await click('#library-project');
-        return fine;
+        await click('#library-talk');
+        const recent = await until(() => js(`(() => {
+          const box = document.querySelector('.library-talks-window.is-recent:popover-open');
+          if (!box || box.getAnimations().length) return false;
+          const lines = [...box.querySelectorAll('.library-choice')];
+          return JSON.stringify({ lines: lines.length, placed: lines.every(line => line.querySelector('.library-choice-place')?.textContent) });
+        })()`), 2000);
+        const listed = recent ? JSON.parse(recent) : null;
+        if (!listed || listed.lines < 1 || listed.lines > 5 || !listed.placed) problems.push([step, 'état', 'les dernières conversations : ' + recent]);
+        await click('#library-talk');
+        return fine && Boolean(listed) && listed.lines >= 1 && listed.lines <= 5 && listed.placed;
       },
       { within: 2000 },
     );
@@ -4126,6 +4137,8 @@ try {
         lines = new Set(subjects.map(chip => Math.round(chip.getBoundingClientRect().top))).size,
         named = panel.querySelector('#media-more-list dd.media-lines > span'),
         model = panel.querySelector('#media-metadata .media-tile-value > span');
+      // (0.6.920) Their bubble comes as the pointer comes on them, when they are cut (help-tips.mjs, wholeWhenCut).
+      for (const element of [named, model?.parentNode]) element?.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
       return JSON.stringify({
         sideways: body.scrollWidth - body.clientWidth,
         out: out.slice(0, 4),

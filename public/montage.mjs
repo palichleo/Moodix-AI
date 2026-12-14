@@ -214,6 +214,8 @@ export function setupMontage({
   // (0.6.600) The menu of a take of the Prises, against its tile: `takeMenu(record, tile, pick)` (the actions of the
   // Studio).
   takeMenu = null,
+  // (0.6.920) The menu of a character or of a place without an image, against its tile: `castMenu(member, tile)`.
+  castMenu = null,
   // (0.6.843) « En faire un personnage », « En faire un lieu » on the tile of an image: `castTake(record, kind)`.
   castTake = null,
   // (0.6.868, maquette « lecteur V7 ») The actions of the take under the head, at the right of the media as under a take
@@ -2003,6 +2005,12 @@ export function setupMontage({
     tile.dataset.cast = member.kind;
     tile.title = `${member.name} : ${place ? 'un lieu' : 'un personnage'} sans image dans ce projet. Sa fiche lui en donne une.`;
     tile.setAttribute('aria-haspopup', 'dialog');
+    // (0.6.920) A right click, the menu key: its menu (its sheet, « Supprimer »).
+    tile.oncontextmenu = event => {
+      if (!castMenu) return;
+      event.preventDefault?.();
+      castMenu(member, tile);
+    };
     return tile;
   }
   /** (0.6.690) La bobine dont les prises à créer suivent la Distribution (rien tant qu'elle n'est pas lue). */

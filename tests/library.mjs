@@ -500,7 +500,7 @@ test('(0.6.625) on a project: its takes, without its name; the search finds the 
   const f = fixture();
   await f.library.show({ project: 'p1' });
   assert.equal(f.$('library-total').textContent, '2 prises');
-  assert.deepEqual(f.library.filter(), { kinds: null, opinions: null, formats: null, projects: ['p1'], words: '' });
+  assert.deepEqual(f.library.filter(), { kinds: null, roles: null, opinions: null, formats: null, projects: ['p1'], words: '' });
   assert.deepEqual(f.filters.at(-1), { project: 'p1' });
   // Its creations only, the open conversation's among them, without the project in their line.
   assert.deepEqual(tiles(f.$('library-grid')), ['r1', 'r3']);
@@ -561,6 +561,7 @@ test('returning to Archives restores the filters; (0.6.625) a project gone leave
   await f.library.show();
   assert.deepEqual(f.library.filter(), {
     kinds: ['image'],
+    roles: null,
     opinions: null,
     formats: null,
     projects: ['p1'],
@@ -569,7 +570,7 @@ test('returning to Archives restores the filters; (0.6.625) a project gone leave
   assert.deepEqual(tiles(f.$('library-grid')), ['r1']);
   f.state.projects = f.state.projects.filter(project => project.id !== 'p1');
   await f.library.show();
-  assert.deepEqual(f.library.filter(), { kinds: ['image'], opinions: null, formats: null, projects: null, words: '' });
+  assert.deepEqual(f.library.filter(), { kinds: ['image'], roles: null, opinions: null, formats: null, projects: null, words: '' });
   assert.deepEqual(f.filters.at(-1), { project: 'all' });
 });
 
@@ -604,7 +605,7 @@ const ticked = (f, section) =>
     .filter(row => row.attributes['aria-checked'] === 'true')
     .map(row => row.dataset.value);
 
-test('(0.6.625) the panel of filters: TYPE, AVIS, FORMAT, « Tout » at the head of each; (0.6.894) the projects in the bar', async () => {
+test('(0.6.625) the panel of filters: TYPE, (0.6.920) DISTRIBUTION, AVIS, FORMAT, « Tout » at the head of each; (0.6.894) the projects in the bar', async () => {
   const f = fixture({ runs: PANEL });
   await f.library.show();
   const sections = f.$('library-sections'),
@@ -616,7 +617,7 @@ test('(0.6.625) the panel of filters: TYPE, AVIS, FORMAT, « Tout » at the head
         find(row, 'library-choice-name')?.textContent ?? row.textContent,
         find(row, 'library-choice-count')?.textContent ?? null,
       ]);
-  // Three groups, each named by its title; the projects are chosen in the bar of the top.
+  // Four groups, each named by its title; the projects are chosen in the bar of the top.
   assert.deepEqual(
     sections.children.map(item => [
       item.dataset.section,
@@ -626,6 +627,7 @@ test('(0.6.625) the panel of filters: TYPE, AVIS, FORMAT, « Tout » at the head
     ]),
     [
       ['kinds', 'group', 'Type', true],
+      ['roles', 'group', 'Distribution', true],
       ['opinions', 'group', 'Avis', true],
       ['formats', 'group', 'Format', true],
     ],
@@ -639,6 +641,11 @@ test('(0.6.625) the panel of filters: TYPE, AVIS, FORMAT, « Tout » at the head
     ['audio', 'checkbox', 'false', 'Sons', '1'],
     ['object', 'checkbox', 'false', '3D', '0'],
     ['bobine', 'checkbox', 'false', 'Bobines', '0'],
+  ]);
+  // (0.6.920) DISTRIBUTION: its two lines, no « Tout », none chosen at first (no image of a character here).
+  assert.deepEqual(said('roles'), [
+    ['character', 'checkbox', 'false', 'Personnages', '0'],
+    ['place', 'checkbox', 'false', 'Lieux', '0'],
   ]);
   // (0.6.830, « on retire Tout », « il y a favori, j'aime et je n'aime pas ») AVIS: its three lines, no « Tout »;
   // (0.6.896) none chosen at first.
@@ -688,6 +695,21 @@ test('(0.6.625) the panel of filters: TYPE, AVIS, FORMAT, « Tout » at the head
   assert.deepEqual(tiles(f.$('library-grid')), ['v1', 'v2', 'n1', 's1']);
   assert.equal(card(f, 'n1').marks.has('is-disliked'), true);
   assert.equal(walk(sections).some(item => /Écartées|Sans avis/.test(item.textContent ?? '')), false);
+});
+
+test('(0.6.920) DISTRIBUTION: the images of a character (its planche with it) or of a place, as their projects say', async () => {
+  // What the Distribution of their projects says of them, read later for one (castChanged).
+  const roles = { v1: 'character', v2: 'sheet' },
+    f = fixture({ runs: PANEL, castOf: record => roles[record.id] ?? '' });
+  await f.library.show();
+  assert.deepEqual([number(f, 'roles', 'character'), number(f, 'roles', 'place')], ['2', '0']);
+  choice(f, 'roles', 'character').onclick();
+  assert.deepEqual([tiles(f.$('library-grid')), f.library.filter().roles], [['v1', 'v2'], ['character']]);
+  roles.n1 = 'place';
+  f.library.castChanged();
+  assert.equal(number(f, 'roles', 'place'), '1');
+  choice(f, 'roles', 'place').onclick();
+  assert.deepEqual(tiles(f.$('library-grid')), ['v1', 'v2', 'n1']);
 });
 
 test('(0.6.625) a line alone, then others, « Tout » again; the number at the top; « Tout remettre »', async () => {
@@ -796,8 +818,7 @@ test('(0.6.870) the conversations of a project chosen, (0.6.894) in their window
     ],
     f = fixture({ runs, historyItems: [...talks, ...HISTORY] });
   await f.library.show();
-  // « Toutes les conversations » waits for one project to be chosen: greyed, why under the pointer and at its click.
-  const bar = () => [f.$('library-project-name').textContent, f.$('library-talk-name').textContent, f.$('library-talk').attributes['aria-disabled']],
+  const bar = () => [f.$('library-project-name').textContent, f.$('library-talk-name').textContent],
     box = () => walk(f.$('library-view')).find(item => item.className === 'library-talks-window'),
     said = () =>
       walk(box())
@@ -812,12 +833,25 @@ test('(0.6.870) the conversations of a project chosen, (0.6.894) in their window
     // (The window of the projects, opened to read or to click one, closes theirs.)
     open = () => void (box() || f.$('library-talk').onclick()),
     above = () => [f.$('library-shown').textContent, f.$('library-total').textContent];
-  assert.deepEqual(bar(), ['Tous les projets', 'Toutes les conversations', 'true']);
+  // (0.6.920, son retour du 14/12) No project chosen: « Toutes les conversations » gives the five newest of every project,
+  // each with its project and its date (« Choisissez un seul projet » before); one pressed is shown alone, its project
+  // chosen in the bar, the window closed.
+  assert.deepEqual(bar(), ['Tous les projets', 'Toutes les conversations']);
   f.$('library-talk').onclick();
-  assert.deepEqual([box(), f.$('library-talk').dataset.tip], [undefined, 'Choisissez un seul projet : ses conversations se choisissent ensuite.']);
+  const recent = () => walk(f.$('library-view')).find(item => item.className === 'library-talks-window is-recent'),
+    lineOf = row => [find(row, 'library-choice-name').textContent, find(row, 'library-choice-place').textContent];
+  assert.deepEqual(
+    [recent().attributes['aria-label'], walk(recent()).filter(item => item.className === 'library-choice is-talk is-recent').map(lineOf)],
+    ['Dernières conversations', [['Plage', 'Voyage'], ['Forêt brumeuse', 'Voyage'], ['Essai 3', 'Voyage'], ['Essai 4', 'Voyage'], ['Essai 5', 'Voyage']]],
+  );
+  walk(recent()).find(item => item.dataset.value === 't2').onclick();
+  assert.deepEqual([recent(), bar(), f.library.filter().projects, f.library.filter().conversations], [undefined, ['Voyage', 'Forêt brumeuse'], ['p1'], ['t2']]);
+  // « Tout » of the projects: everything again.
+  f.$('library-reset').onclick();
+  assert.deepEqual(bar(), ['Tous les projets', 'Toutes les conversations']);
   // One project chosen: its conversations can be. All of them in their window, the newest first, each its number.
   project(f, 'p1').onclick();
-  assert.deepEqual(bar(), ['Voyage', 'Toutes les conversations', 'false']);
+  assert.deepEqual(bar(), ['Voyage', 'Toutes les conversations']);
   open();
   assert.deepEqual(
     [names(), said()[1], box().attributes['aria-label'], f.$('library-talk').attributes['aria-expanded']],
@@ -846,7 +880,7 @@ test('(0.6.870) the conversations of a project chosen, (0.6.894) in their window
   choice(f, 'kinds', 'all').onclick();
   // Another whole project beside it: all its takes; with two projects, no conversation is chosen from the bar.
   project(f, 'inbox').onclick();
-  assert.deepEqual([tiles(f.$('library-grid')), above()[0], bar()], [['a2', 'b2', 'z1'], 'Sans projet, Voyage › Forêt brumeuse', ['2 projets', 'Forêt brumeuse', 'true']]);
+  assert.deepEqual([tiles(f.$('library-grid')), above()[0], bar()], [['a2', 'b2', 'z1'], 'Sans projet, Voyage › Forêt brumeuse', ['2 projets', 'Forêt brumeuse']]);
   project(f, 'inbox').onclick();
   // A second one, a third: the bar says how many.
   open();
@@ -864,7 +898,7 @@ test('(0.6.870) the conversations of a project chosen, (0.6.894) in their window
   assert.equal('conversations' in f.library.filter(), false);
   talk('t2').onclick();
   project(f, 'p1').onclick();
-  assert.deepEqual([above()[1], 'conversations' in f.library.filter(), bar()], ['13 prises', false, ['Tous les projets', 'Toutes les conversations', 'true']]);
+  assert.deepEqual([above()[1], 'conversations' in f.library.filter(), bar()], ['13 prises', false, ['Tous les projets', 'Toutes les conversations']]);
   // « Tout remettre » too; and a conversation whose takes are gone leaves the filter.
   project(f, 'p1').onclick();
   open();
@@ -1280,9 +1314,7 @@ test('GET /api/library: the creations of every project, each with its own, the o
 test('(0.6.147) the question of a take: its number, else what it is; the montages that use it', () => {
   // (0.6.198) « la prise 12 », as its badge says it (« #12 » before).
   assert.equal(deleteWords({ outputs: [{ take: 12 }] }, 'image'), 'Supprimer la prise 12\u00a0?');
-  // Without a number of take: the one it is shown with (the Studio, « #3 » on its badge), else what it is
-  // (« cette vidéo », as the filters say « Vidéos »; « ce clip » before 0.6.198).
-  assert.equal(deleteWords({ outputs: [{}] }, 'video', 3), 'Supprimer #3\u00a0?');
+  // Without a number of take: what it is (« cette vidéo », as the filters say « Vidéos »; « ce clip » before 0.6.198).
   assert.deepEqual(
     ['image', 'video', 'audio', undefined].map(media => deleteWords({ outputs: [{}] }, media)),
     ['Supprimer cette image\u00a0?', 'Supprimer cette vidéo\u00a0?', 'Supprimer ce son\u00a0?', 'Supprimer cette création\u00a0?'],
@@ -1291,12 +1323,8 @@ test('(0.6.147) the question of a take: its number, else what it is; the montage
   assert.equal(montageWords([]), '');
   assert.equal(montageWords(['Le pêcheur']), 'Elle sert dans la bobine « Le pêcheur »');
   assert.equal(montageWords(['Bis', 'Le pêcheur']), 'Elle sert dans 2 bobines : « Bis », « Le pêcheur »');
-  // On a take too small for their names (the Sortie of the Studio).
-  assert.deepEqual([montageWords(['Le pêcheur'], true), montageWords(['Bis', 'Le pêcheur'], true), montageWords([], true)], [
-    'Dans une bobine',
-    'Dans 2 bobines',
-    '',
-  ]);
+  // (0.6.623) Several takes asked at once (the choice of the Archives): where they serve, without « Elle sert ».
+  assert.equal(montageWords(['Le pêcheur'], true), 'Dans la bobine « Le pêcheur »');
 });
 
 

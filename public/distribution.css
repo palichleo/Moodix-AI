@@ -615,12 +615,13 @@
 .cast-voice-button:not(:disabled):hover {
   background: rgba(238, 232, 222, 0.12);
 }
+/* (0.6.920) À la hauteur d'« Écouter » à côté de lui (38 px), carré : plus petit, il attirait l'œil. */
 .cast-voice-download {
   display: grid;
   flex: none;
   place-items: center;
-  width: 30px;
-  height: 30px;
+  width: 38px;
+  height: 38px;
   min-height: 0;
   padding: 0;
   border: 0;
@@ -798,7 +799,8 @@
   gap: 6px;
   margin-top: 8px;
 }
-/* (0.6.916) Dans la fenêtre, au pied de la fiche : « Ne plus en faire un personnage », le seul geste qui le défait. */
+/* (0.6.916) Dans la fenêtre, au pied de la fiche : « Ne plus en faire un personnage », le seul geste qui le défait.
+   (0.6.920, son retour du 14/12) Une pointe de rouge (le rouge des suppressions, --danger, très bas) : il défait. */
 .cast-sheet-leave {
   display: flex;
   flex: none;
@@ -811,15 +813,15 @@
   margin: auto 0 0;
   padding: 0;
   border: 0;
-  background: rgba(238, 232, 222, 0.035);
-  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.12);
-  color: #a9a6a0;
+  background: rgba(240, 147, 141, 0.07);
+  box-shadow: inset 0 0 0 1px rgba(240, 147, 141, 0.2);
+  color: #c9aaa5;
   font: 400 13.5px/1 var(--font-ui);
   cursor: pointer;
 }
 .cast-sheet-leave:hover {
-  background: rgba(238, 232, 222, 0.07);
-  color: #eee8de;
+  background: rgba(240, 147, 141, 0.12);
+  color: #f2dcd8;
 }
 .cast-sheet-leave svg {
   width: 16px;

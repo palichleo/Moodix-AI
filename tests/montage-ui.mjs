@@ -230,7 +230,7 @@ function setup({ castTake = null, stored = [], fail = {}, extra = [], busyWith =
     // (0.6.519) The workflows of the Studio, their names and their sizes, when a test gives them (WORKFLOWS).
     ...(WORKFLOWS.of ? { workflowOf: WORKFLOWS.of } : {}),
     // (0.6.750) The Distribution of the project (public/distribution.mjs), as a test gives it: its members, its panel.
-    ...(arguments[0]?.castPanel ? { castPanel: arguments[0].castPanel, cast: arguments[0].cast } : {}),
+    ...(arguments[0]?.castPanel ? { castPanel: arguments[0].castPanel, cast: arguments[0].cast, castMenu: arguments[0].castMenu } : {}),
     // (0.6.820) What the Studio gives for its screen: told when the time of the bobine is aimed at, asked to read the
     // take its screen shows.
     ...(arguments[0]?.aimed ? { aimed: arguments[0].aimed } : {}),
@@ -5910,7 +5910,8 @@ test('the Distribution read leaves the Prises as they are (0.6.750): (0.6.897) t
       closeSheet: () => {},
       redraw: () => {},
     };
-  const f = await setup({ castPanel: panel, cast: () => members }).open();
+  const menus = [];
+  const f = await setup({ castPanel: panel, cast: () => members, castMenu: (member, tile) => menus.push([member.name, tile.textContent]) }).open();
   const before = f.get('montage-takes')[0],
     tiles = () => f.get('montage-take'),
     first = tiles()[0];
@@ -5930,6 +5931,10 @@ test('the Distribution read leaves the Prises as they are (0.6.750): (0.6.897) t
     [f.get('montage-cast-orphan').map(tile => [tile.textContent, tile.dataset.cast]), tiles().map(tile => tile.dataset.cast ?? '')],
     [[['Le phare', 'place']], ['character', '', '', '']],
   );
+  // (0.6.920) A right click on it: its menu (its sheet, « Supprimer »), the page's own menu kept away.
+  let prevented = 0;
+  f.get('montage-cast-orphan')[0].oncontextmenu({ preventDefault: () => prevented++ });
+  assert.deepEqual([menus, prevented], [[['Le phare', 'Le phare']], 1]);
   // No more a character: its mark goes.
   members = [phare];
   f.ui.castChanged();

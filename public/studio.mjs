@@ -1,6 +1,7 @@
 import { FORMATS, formatOf, formatsFor, nearestFormat, nearestSize, sizeFits, sizesFor } from './formats.mjs';
 import { RESOLUTIONS, nearestResolution, resolutionChoices, sizeLabel, sizeTag, sizesShown } from './formats.mjs';
 import { healThumbnail, thumbnailOf } from './thumbnails.mjs';
+import { wholeWhenCut } from './help-tips.mjs';
 import { livePreview } from './live-preview.mjs';
 import { fluxStart, takeFlux } from './take-flux.mjs';
 import { LIGHT_SIDE, channelsOf, lightPixels, paintLight } from './media-light.mjs';
@@ -9,7 +10,7 @@ import { closePopup, openPopup } from './glass-menu.mjs';
 import { createShapePicker } from './polar-shape.mjs';
 import { fileInfo } from './media-info.mjs';
 import { forgetCitedTakes } from './cited-takes.mjs';
-import { DELETE_TIP, deleteQuestion } from './take-delete.mjs';
+import { DELETE_TIP } from './take-delete.mjs';
 import { explanation, foldPrompt } from './studio-explain.mjs';
 import { playerLine, playerRoom, playerTime, screenProgress, watchIdle } from './take-player.mjs';
 import { elapsedClock } from './generation-time.mjs';
@@ -1201,6 +1202,7 @@ export function setupStudio({
     takeActs: (record, plan) => reelActs(record, plan),
     openTake: record => viewOutput(record, record.outputIndex ?? 0),
     takeMenu: (record, anchor, focus) => takeMenu(record, anchor, focus),
+    castMenu: (member, anchor) => castMenu(member, anchor),
     // (0.6.843) « En faire un personnage », « En faire un lieu » on the tile of an image of the Prises.
     // (0.6.897, Léo le 13/12) The gesture of the page, the same from the Archives and the Chat: the window of the image
     // opens, the sheet of the new one in its panel at the right (it was the Distribution beside the Prises, gone).
@@ -8336,16 +8338,11 @@ export function setupStudio({
     render();
     viewOutput(record, 0);
   }
-  function askDelete(record) {
-    menuFor = null;
-    render();
-    document.querySelector?.('#studio-view .studio-confirm-no')?.focus?.();
-  }
   /**
    * (0.6.600) The menu of a take of the Prises (a right click, the menu key, a long press): every action of the Sortie
-   * of before (Prolonger, Changer la caméra, Animer, Modifier, En objet 3D, Ouvrir, Supprimer), one of our lists of
-   * glass against its tile; « Supprimer » asks first, in the same place (take-delete.mjs). Échap or a press beside it
-   * closes it.
+   * of before (Prolonger, Changer d'angle, Animer, Modifier, En objet 3D, Ouvrir, Supprimer), one of our lists of glass
+   * against its tile. (0.6.920, son retour du 14/12) « Supprimer » puts it in the bin at once (Paramètres › Application ›
+   * Corbeille, 30 days): it asked first, one confirmation too many. Échap or a press beside it closes it.
    */
   let takePopup = null;
   /**
@@ -8375,87 +8372,76 @@ export function setupStudio({
     return found ? { kind: found.member.kind, name: found.member.name, role: found.role } : null;
   }
   function takeMenu(record, anchor, focus = anchor) {
-    closeTakeMenu();
+    const take = record.outputs?.[0]?.take,
+      entries = [];
+    // (0.6.690, maquette « Distribution », D4) Une image : « En faire un personnage », « En faire un lieu », en tête.
+    if (mediaOf(record) === 'image')
+      for (const [kind, label] of [
+        ['character', 'En faire un personnage'],
+        ['place', 'En faire un lieu'],
+      ])
+        entries.push({
+          label,
+          className: 'studio-take-cast',
+          title: 'Dans la distribution du projet : son nom, écrit dans le texte d’une prise à créer, y joint cette image',
+          run: () => castInWindow(record, record.outputIndex ?? 0, kind),
+        });
     // (0.6.841) Its tile is no button any more: the focus goes back to the button of its picture (`focus`).
-    const menu = node('div', 'glass-menu studio-take-menu'),
-      take = record.outputs?.[0]?.take,
-      name = Number.isInteger(take) ? 'Prise ' + take : 'Création';
+    glassMenu(anchor, focus, 'Actions · ' + (Number.isInteger(take) ? 'Prise ' + take : 'Création'), [...entries, ...actionsOf(record)]);
+  }
+  /**
+   * (0.6.920, son retour du 14/12) The menu of a character or of a place without an image in the project (its tile in the
+   * Prises, a right click): its sheet, and « Supprimer », which takes it out of the Distribution of the project.
+   */
+  function castMenu(member, anchor) {
+    glassMenu(anchor, anchor, 'Actions · ' + member.name, [
+      { label: 'Ouvrir sa fiche', title: 'Son nom, ce que Moodix ajoute, ses images', run: () => distribution.openSheet(member.id, { anchor }) },
+      { label: 'Supprimer', title: 'Le retirer de la distribution du projet', danger: true, run: () => distribution.remove(member) },
+    ]);
+  }
+  /**
+   * One of our lists of glass against `anchor`: its entries ({ label, title, off, danger, className, run }), each closing
+   * it as it runs; the arrows go through them, Échap or a press beside it closes it, the focus back on `focus`.
+   */
+  function glassMenu(anchor, focus, label, entries) {
+    closeTakeMenu();
+    const menu = node('div', 'glass-menu studio-take-menu');
     menu.setAttribute('role', 'menu');
-    menu.setAttribute('aria-label', 'Actions · ' + name);
+    menu.setAttribute('aria-label', label);
     const back = () => {
       closeTakeMenu();
       focus?.focus?.({ preventScroll: true });
     };
-    const list = () => {
-      const items = [];
-      // (0.6.690, maquette « Distribution », D4) Une image : « En faire un personnage », « En faire un lieu », en tête.
-      if (mediaOf(record) === 'image')
-        for (const [kind, label] of [
-          ['character', 'En faire un personnage'],
-          ['place', 'En faire un lieu'],
-        ]) {
-          const entry = button('glass-menu-item studio-take-cast', label, () => {
-            closeTakeMenu();
-            castInWindow(record, record.outputIndex ?? 0, kind);
-          });
-          entry.setAttribute('role', 'menuitem');
-          entry.dataset.tip = 'Dans la distribution du projet : son nom, écrit dans le texte d’une prise à créer, y joint cette image';
-          entry.dataset.tipSide = 'left';
-          items.push(entry);
-        }
-      for (const action of actionsOf(record)) {
-        const itemClass = 'glass-menu-item' + (action.off ? ' is-off' : '') + (action.danger ? ' is-danger' : '');
-        const entry = button(itemClass, action.label, () => {
-          if (action.off) return;
-          if (action.id === 'delete') return ask();
-          closeTakeMenu();
-          action.run();
-        });
-        entry.setAttribute('role', 'menuitem');
-        entry.dataset.tip = action.title;
-        entry.dataset.tipSide = 'left';
-        if (action.off) entry.setAttribute('aria-disabled', 'true');
-        items.push(entry);
-      }
-      menu.replaceChildren(...items);
-      items.find(item => !item.classList.contains('is-off'))?.focus?.();
-    };
-    const ask = () => {
-      menu.setAttribute('role', 'dialog');
-      menu.replaceChildren(
-        deleteQuestion({
-          node,
-          icon,
-          record,
-          media: mediaOf(record),
-          shown: numberOf(record),
-          name,
-          short: true,
-          onKeep: back,
-          onDelete: () => {
-            closeTakeMenu();
-            void remove(record);
-          },
-        }),
-      );
-      menu.querySelector?.('.studio-confirm-no, button')?.focus?.();
-    };
+    const items = entries.map(action => {
+      const itemClass =
+        'glass-menu-item' + (action.className ? ' ' + action.className : '') + (action.off ? ' is-off' : '') + (action.danger ? ' is-danger' : '');
+      const entry = button(itemClass, action.label, () => {
+        if (action.off) return;
+        closeTakeMenu();
+        action.run();
+      });
+      entry.setAttribute('role', 'menuitem');
+      entry.dataset.tip = action.title;
+      entry.dataset.tipSide = 'left';
+      if (action.off) entry.setAttribute('aria-disabled', 'true');
+      return entry;
+    });
+    menu.replaceChildren(...items);
     menu.onkeydown = event => {
-      const entries = [...(menu.querySelectorAll?.('button') ?? [])],
-        at = entries.indexOf(document.activeElement);
+      const at = items.indexOf(document.activeElement);
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation?.();
         back();
       } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault();
-        entries[(at + (event.key === 'ArrowDown' ? 1 : entries.length - 1)) % entries.length]?.focus?.();
+        items[(at + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus?.();
       } else if (event.key === 'Tab') closeTakeMenu();
     };
     (anchor?.closest?.('.studio-block, section') ?? globalThis.document?.body)?.append?.(menu);
     takePopup = menu;
     openPopup(menu, anchor, { align: 'start' });
-    list();
+    items.find(item => !item.classList.contains('is-off'))?.focus?.();
   }
   function closeTakeMenu() {
     if (!takePopup) return;
@@ -8614,7 +8600,7 @@ export function setupStudio({
       glyph: 'trash',
       title: DELETE_TIP,
       danger: true,
-      run: () => askDelete(record),
+      run: () => void remove(record),
     });
     return list;
   }
@@ -9186,16 +9172,11 @@ export function setupStudio({
   }
   /**
    * (0.6.474) A sentence of the line above the buttons, cut at its end (.studio-under): whole in its bubble when it is
-   * cut as the pointer comes on it (help-tips.mjs looks for the bubble after this). Measured once drawn, it kept a
-   * bubble or lacked one as the window changed width.
+   * cut (help-tips.mjs, wholeWhenCut). A sentence with a bubble of its own keeps it, which says more than the line: the
+   * account asked for (0.6.480).
    */
   function wholeInBubble(line) {
-    // (A sentence with a bubble of its own keeps it, which says more than the line: the account asked for, 0.6.480.)
-    if (line.title) return;
-    line.addEventListener('pointerover', () => {
-      if (line.scrollWidth > line.clientWidth + 1) line.dataset.tip = line.textContent;
-      else delete line.dataset.tip;
-    });
+    if (!line.title) wholeWhenCut(line);
   }
   /**
    * Image / Vidéo / Son, at the top left of the Studio: three tabs, their icons, their names for

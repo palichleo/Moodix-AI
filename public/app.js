@@ -6444,7 +6444,9 @@ const libraryUI = setupLibrary({
  * `state.castRead`, by project.
  */
 function castOfTake(record) {
-  const project = (state.historyItems || []).find(item => item.id === record.conversationId)?.projectId || 'inbox',
+  // (0.6.920) Its project as the Archives read it, without a search through the conversations: DISTRIBUTION of the
+  // Archives asks it of every take.
+  const project = record.projectId || (state.historyItems || []).find(item => item.id === record.conversationId)?.projectId || 'inbox',
     castRead = (state.castRead ??= new Map());
   let read = castRead.get(project);
   if (!read) {
@@ -8435,6 +8437,20 @@ if (typeof MutationObserver === 'function') {
   }).observe(mediaDialog, { attributes: true, attributeFilter: ['open'] });
   // (The Chat made the page, the small window folded by any way: back in the page.)
   new MutationObserver(hostChat).observe(document.body, { attributes: true, attributeFilter: ['data-chat'] });
+}
+// (0.6.920, son retour du 14/12) A take open: a press on the bar of Moodix closes it, as a press beside its window does
+// (settings-controls.mjs, dismissSettingsOnOutsideClick: pressed and released there, never the second click of a double
+// one), but on Moodix AI, which stays in reach over it, and on a notice.
+{
+  const kept = target => target?.closest?.('#top-agent, #notice, #first-launch');
+  let pressed = false;
+  $('top').addEventListener('pointerdown', event => {
+    pressed = mediaDialog.open && !kept(event.target);
+  });
+  $('top').addEventListener('click', event => {
+    if (pressed && mediaDialog.open && event.detail < 2 && !kept(event.target)) mediaDialog.close();
+    pressed = false;
+  });
 }
 /** (0.6.602) The small window opened (or folded): its head, its « + », its words, its failure seen. */
 function windowOpened(open) {

@@ -242,11 +242,18 @@ export function setupDistribution({
    */
   async function leaveTake(record) {
     const found = memberOfTake(record);
-    if (!found) return false;
-    const { id } = found.member;
+    return found ? leaveMember(found.member) : false;
+  }
+  /**
+   * Un membre défait : il quitte la Distribution, gardé de côté pour chacune de ses images (`pictures`, toutes par
+   * défaut), pour revenir tel quel si l'on y presse encore « Personnage » ou « Lieu » (fromTake). Vrai une fois défait.
+   */
+  async function leaveMember(member, pictures = null) {
+    const { id } = member;
     await flush(id);
-    const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...kept } = draftOf(id) ?? found.member;
-    await remove(found.member);
+    const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...kept } = draftOf(id) ?? member;
+    if (pictures) kept.pictures = pictures;
+    await remove(member);
     if ((members ?? []).some(item => item.id === id)) return false;
     for (const picture of kept.pictures) shelved.set(shelfKey(picture), kept);
     return true;
@@ -284,12 +291,26 @@ export function setupDistribution({
       return void notice(`${CAST_LIMITS.pictures} images au plus : retirez-en une d’abord.`);
     await pictured(member.id, [...member.pictures, picture]);
   }
-  /** Ses images changées (une de plus, une de moins, une autre en référence), gardées tout de suite. */
+  /**
+   * Ses images changées (une de plus, une de moins, une autre en référence), gardées tout de suite. (0.6.920, son retour
+   * du 14/12) Dans la fenêtre d'une image, celle-ci retirée de ses images : elle n'est plus ce membre, sa fiche se ferme
+   * (la fenêtre revient sur Infos, son onglet part). Sa dernière : le membre est défait comme par « Ne plus en faire un
+   * personnage », gardé de côté pour cette image (pressée de nouveau, « Personnage » le ramène tel quel) ; il restait
+   * vide, et chaque nouvel essai en faisait un autre (« Personnage 12 », puis 13).
+   */
   async function pictured(id, pictures) {
+    const seen = sheet?.id === id && sheet.host ? sheet.shown?.() : null,
+      gone = seen && isPicture(seen) && !pictures.some(picture => sameTake(picture, sourceOf(seen)));
+    if (gone && !pictures.length) {
+      const member = draftOf(id);
+      if (member) await leaveMember(member, [sourceOf(seen)]);
+      return null;
+    }
     if (!edit(id, { pictures })) return null;
     const kept = await flush(id);
     redraw();
-    if (sheet?.id === id) {
+    if (gone && sheet?.id === id) closeSheet();
+    else if (sheet?.id === id) {
       drawSheet(draftOf(id));
       // (0.6.917) Its planche made or taken away: the window shows it small on its photo, or no more.
       sheet.changed?.();
@@ -1008,6 +1029,8 @@ export function setupDistribution({
     redraw,
     fromTake,
     leaveTake,
+    /** (0.6.920) Un membre retiré de la Distribution (le menu de sa tuile, sans image). */
+    remove,
     openSheet,
     closeSheet,
     /** Le membre dont la fiche est ouverte (son id), ou null. */

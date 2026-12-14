@@ -71,6 +71,14 @@ export const KINDS = [
   { id: 'object', icon: 'cube', label: '3D' },
   { id: 'bobine', icon: 'reel', label: 'Bobines' },
 ];
+/**
+ * (0.6.920, son retour du 14/12) DISTRIBUTION: the images that are a character (its photos, its planche) or a place in
+ * the Distribution of their project (castOf), as AVIS: none chosen at first, one chosen shows its takes alone.
+ */
+export const ROLES = [
+  { id: 'character', icon: 'person', label: 'Personnages' },
+  { id: 'place', icon: 'place', label: 'Lieux' },
+];
 export const OPINIONS = [
   { id: 'favorite', icon: 'star', label: 'Favoris' },
   { id: 'like', icon: 'like', label: 'J’aime' },
@@ -89,6 +97,7 @@ export function opinionShown(chosen, marks) {
 }
 const SECTIONS = [
   { id: 'kinds', title: 'Type' },
+  { id: 'roles', title: 'Distribution' },
   { id: 'opinions', title: 'Avis' },
   { id: 'formats', title: 'Format' },
   { id: 'projects', title: 'Projets' },
@@ -203,6 +212,7 @@ export function facetsOf(record) {
 /** (0.6.625) A bobine kept in the Archives, as the panel reads it: no opinion, its format, its project. */
 const reelFacets = bobine => ({
   kinds: 'bobine',
+  roles: '',
   opinions: [],
   formats: bobine.format ?? '',
   projects: bobine.project || 'inbox',
@@ -459,6 +469,11 @@ export function setupLibrary({
   const filter = Object.fromEntries(SECTION_IDS.map(id => [id, null]));
   // (0.6.870) The conversations chosen (null: none), each in a project chosen too; the projects they narrow.
   filter.conversations = null;
+  /** (0.6.920) What an image is in the Distribution of its project, as DISTRIBUTION reads it (a planche: its character). */
+  const roleOf = record => {
+    const word = castOf?.(record) ?? '';
+    return word === 'sheet' ? 'character' : word;
+  };
   let narrowed = new Set();
   // (0.6.830) The height of the rows of the sheet, as the cursor left it.
   let row = rowOf(recall(ZOOM_KEY));
@@ -679,24 +694,27 @@ export function setupLibrary({
   /**
    * The window of all the conversations of a project, (0.6.894) under « Toutes les conversations » in the bar: a search,
    * then each with the date of its newest take and its number. A click chooses or lets go, the window stays; Échap or a
-   * click elsewhere closes it.
+   * click elsewhere closes it. (0.6.920, son retour du 14/12) With no project chosen, or several (`project` null): the
+   * five newest conversations of the Archives, whatever their project, each with it; one pressed is shown alone, its
+   * project chosen in the bar (« Tout » there shows everything again). It said « Choisissez un seul projet » before.
    */
   let talksOpen = null,
     seenCounts = null;
+  const RECENT = 5;
   function openTalks(project, opener) {
     closeTalks();
     closeProjects();
-    const box = node('div', 'library-talks-window'),
+    const box = node('div', 'library-talks-window' + (project ? '' : ' is-recent')),
       field = node('label', 'library-find'),
       words = node('input', 'library-find-words'),
       list = node('div', 'library-talks-list'),
       none = node('p', 'library-talks-none', 'Aucune conversation à ce nom.');
     box.setAttribute('role', 'dialog');
-    box.setAttribute('aria-label', 'Conversations de ' + projectName(project));
+    box.setAttribute('aria-label', project ? 'Conversations de ' + projectName(project) : 'Dernières conversations');
     Object.assign(words, { type: 'search', placeholder: 'Chercher une conversation…', autocomplete: 'off' });
     words.setAttribute('aria-label', 'Chercher une conversation de ' + projectName(project));
     field.append(icon('search'), words);
-    box.append(field, list, none);
+    box.append(...(project ? [field] : []), list, none);
     talksOpen = { project, opener, box, words, list, none, lines: new Map() };
     words.oninput = () => paintTalks();
     box.addEventListener?.('keydown', event => {
@@ -710,8 +728,8 @@ export function setupLibrary({
     paintTalks();
     openPopup(box, opener, { align: 'start' });
     // Its height stays while its search leaves fewer lines.
-    if (box.offsetHeight) box.style.height = box.offsetHeight + 'px';
-    words.focus?.();
+    if (project && box.offsetHeight) box.style.height = box.offsetHeight + 'px';
+    (project ? words : list.querySelector?.('button'))?.focus?.();
     globalThis.document?.addEventListener?.('pointerdown', besideTalks, true);
   }
   function besideTalks(event) {
@@ -731,6 +749,16 @@ export function setupLibrary({
   function paintTalks() {
     if (!talksOpen) return;
     const { project, words, list, none, lines } = talksOpen;
+    if (!project) {
+      const newest = [...talks.keys()].filter(id => !talks.get(id).record.legacy && !talks.get(id).record.unsaved).slice(0, RECENT);
+      put(
+        list,
+        newest.map(id => recentLine(lines, id)),
+      );
+      none.textContent = 'Aucune conversation.';
+      none.hidden = newest.length > 0;
+      return;
+    }
     if (!filter.projects?.has(project) || !talksIn.has(project)) return closeTalks();
     const asked = plain(words.value.trim()),
       found = talksShown(project, seenCounts).filter(id => !asked || plain(talkName(id)).includes(asked));
@@ -739,6 +767,29 @@ export function setupLibrary({
       found.map(id => talkLine(lines, id, seenCounts, true)),
     );
     none.hidden = found.length > 0;
+  }
+  /** (0.6.920) A conversation among the newest: its name, its project, the date of its newest take; pressed, shown alone. */
+  function recentLine(lines, id) {
+    let kept = lines.get(id);
+    if (!kept) {
+      const { project, record } = talks.get(id),
+        button = node('button', 'library-choice is-talk is-recent'),
+        name = node('span', 'library-choice-name', talkName(id));
+      button.type = 'button';
+      button.dataset.value = id;
+      button.append(name, node('span', 'library-choice-place', projectName(project)), node('span', 'library-choice-date', shortDate(record.createdAt)));
+      tipped(button, talkName(id));
+      button.onclick = () => {
+        closeTalks({ refocus: true });
+        filter.projects = new Set([talks.get(id).project]);
+        filter.conversations = new Set([id]);
+        narrow();
+        changed();
+      };
+      kept = { button };
+      lines.set(id, kept);
+    }
+    return kept.button;
   }
   // (0.6.894) ------------------------------------------------------------- the projects and the conversations, in the bar
   /**
@@ -780,18 +831,15 @@ export function setupLibrary({
     if (refocus) opener.focus?.();
   }
   const threadProject = $('library-project'),
-    threadTalk = $('library-talk'),
-    ONE_PROJECT = 'Choisissez un seul projet : ses conversations se choisissent ensuite.';
+    threadTalk = $('library-talk');
   /** The one project chosen, whose conversations can be chosen; null with none or several. */
   const oneProject = () => (filter.projects?.size === 1 ? [...filter.projects][0] : null);
   if (threadProject) threadProject.onclick = () => (projectsOpen ? closeProjects() : openProjects(threadProject));
   if (threadTalk)
     threadTalk.onclick = () => {
       const project = oneProject();
-      // (Greyed, it still answers: why.)
-      if (!project || !talksIn.has(project)) return notice(ONE_PROJECT);
       if (talksOpen) closeTalks();
-      else openTalks(project, threadTalk);
+      else openTalks(project && talksIn.has(project) ? project : null, threadTalk);
     };
   /** What the bar says of the filters: « Tous les projets », a project, « 3 projets »; the same for its conversations. */
   function paintThread(order) {
@@ -799,15 +847,11 @@ export function setupLibrary({
     const chosen = filter.projects ? order.filter(item => filter.projects.has(item.id)) : [],
       picked = [...(filter.conversations ?? [])],
       project = !chosen.length ? 'Tous les projets' : chosen.length === 1 ? projectName(chosen[0].id) : chosen.length + ' projets',
-      talk = !picked.length ? 'Toutes les conversations' : picked.length === 1 ? talkName(picked[0]) : picked.length + ' conversations',
-      held = chosen.length === 1 && talksIn.has(chosen[0].id) ? '' : ONE_PROJECT;
+      talk = !picked.length ? 'Toutes les conversations' : picked.length === 1 ? talkName(picked[0]) : picked.length + ' conversations';
     if ($('library-project-name').textContent !== project) $('library-project-name').textContent = project;
     if ($('library-talk-name').textContent !== talk) $('library-talk-name').textContent = talk;
     threadProject.setAttribute('aria-label', 'Projets des Archives : ' + project);
     threadTalk.setAttribute('aria-label', 'Conversations des Archives : ' + talk);
-    threadTalk.setAttribute('aria-disabled', String(Boolean(held)));
-    if (held) threadTalk.dataset.tip = held;
-    else delete threadTalk.dataset.tip;
   }
   /** Words without their accents nor their capitals: « foret » finds « Forêt brumeuse ». */
   const plain = text => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
@@ -834,6 +878,14 @@ export function setupLibrary({
       ),
     ]);
     // (0.6.830) AVIS: its three lines; (0.6.896) none chosen at first, one chosen shows its takes alone.
+    put(
+      lists.roles,
+      ROLES.map(item => {
+        const kept = choiceOf('roles', item.id, { glyph: item.icon, label: item.label });
+        markChoice(kept, filter.roles?.has(item.id) ?? false, counts.roles.get(item.id) ?? 0);
+        return kept.button;
+      }),
+    );
     put(
       lists.opinions,
       OPINIONS.map(item => {
@@ -2216,7 +2268,7 @@ export function setupLibrary({
         }
         return !missed;
       };
-    shown = runs.filter(record => found(record) && tally(facetsOf(record), true, record.conversationId));
+    shown = runs.filter(record => found(record) && tally({ ...facetsOf(record), roles: roleOf(record) }, true, record.conversationId));
     // (0.6.154) The bobines among the takes, at the date they were put in the Archives.
     const reels = bobines.filter(
         bobine => (!words || reelNameFound(bobine.name, words)) && tally(reelFacets(bobine), false),
@@ -2418,9 +2470,13 @@ export function setupLibrary({
     zoom: next => zoomTo(next),
     /** Leaving the Pellicule: the sound that plays stops. */
     hush,
-    /** (0.6.907) The Distribution of a project changed, or is read: the tiles in the page say whose image they are. */
+    /**
+     * (0.6.907) The Distribution of a project changed, or is read: the tiles in the page say whose image they are.
+     * (0.6.920) The sheet too, as DISTRIBUTION counts and filters them.
+     */
     castChanged() {
       if (castOf) for (const kept of inPage.values()) if (kept.record) castSign(kept, castOf(kept.record), { node, icon });
+      render();
     },
   };
 }

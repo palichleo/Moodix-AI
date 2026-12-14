@@ -278,7 +278,7 @@ export function details(record, media, { file = '', place = '' } = {}) {
   if (typeof parameters.cast_prompt === 'string' && parameters.cast_prompt.trim())
     lines.push({ key: 'cast-prompt', label: 'Ajouté au prompt (distribution)', text: parameters.cast_prompt });
   if (record?.analysis?.text)
-    lines.push({ key: 'analysis', label: 'Analyse du modèle', text: String(record.analysis.text) });
+    lines.push({ key: 'analysis', label: 'Analyse du modèle', text: String(record.analysis.text), markdown: true });
   if (file) lines.push({ key: 'file', label: 'Fichier', value: file, mono: true, ...(place ? { title: place } : {}) });
   return lines;
 }

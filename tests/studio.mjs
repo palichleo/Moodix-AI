@@ -1997,7 +1997,7 @@ test('the creations of the former Studio are no longer shown, nothing chooses th
 // (0.6.600) The Sortie is no longer drawn (its badges, its strip that the wheel scrolled, its kinds, the take shown
 // ringed, its bin): the takes are the Prises of the bobine, whose tile opens by a right click the menu of the actions
 // the Sortie had (studio.mjs takeMenu).
-test('the menu of a take of the Prises: the actions of the Sortie, « Supprimer » asked in its place', async () => {
+test('the menu of a take of the Prises: the actions of the Sortie; (0.6.920) « Supprimer » puts it in the bin at once', async () => {
   const image = {
       id: 'i',
       name: 'Image',
@@ -2056,20 +2056,7 @@ test('the menu of a take of the Prises: the actions of the Sortie, « Supprimer 
     assert.deepEqual(menu.words(), ['Prolonger', 'Ouvrir', 'Supprimer']);
     menu.entry('Ouvrir').onclick();
     assert.deepEqual(opened, ['c2']);
-    // « Supprimer » asks in the place of the menu before anything goes: (0.6.200) its short form, « Supprimer ? », the
-    // take named to a screen reader (check of 21/11, overload, point G).
-    menu = takeMenuOf(page, 'c2');
-    menu.entry('Supprimer').onclick();
-    const [ask] = menu.menu.find('studio-item-confirm');
-    assert.deepEqual([menu.menu.attributes.role, ask.attributes.role], ['dialog', 'alertdialog']);
-    const [brief] = ask.find('studio-confirm-brief');
-    assert.deepEqual([brief.textContent, brief.attributes['aria-hidden']], ['Supprimer ?', 'true']);
-    assert.equal(ask.find('studio-confirm-text')[0].textContent, 'Supprimer #3 ?');
-    // ✕ keeps it.
-    ask.find('studio-confirm-no')[0].onclick();
-    assert.equal(menu.menu.hidden, true);
-    assert.equal(asked.filter(([route]) => route === 'studio/delete').length, 0);
-    // A reply of the chat named a take meanwhile (cited-takes.mjs): the project was read for it, once.
+    // A reply of the chat named a take (cited-takes.mjs): the project was read for it, once.
     let reads = 0;
     const cited = setupCitedTakes({
         node: () => assert.fail('nothing to draw'),
@@ -2085,10 +2072,10 @@ test('the menu of a take of the Prises: the actions of the Sortie, « Supprimer 
     cited.show(reply, 'la prise 99.');
     await settle();
     assert.equal(reads, 1);
-    // « Supprimer », then the light bin: it goes.
+    // « Supprimer »: it goes, nothing asked (in the bin of Paramètres for 30 days); the menu closes.
     menu = takeMenuOf(page, 'c2');
     menu.entry('Supprimer').onclick();
-    menu.menu.find('studio-confirm-yes')[0].onclick();
+    assert.deepEqual([menu.menu.hidden, menu.menu.find('studio-item-confirm')], [true, []]);
     await settle();
     assert.equal(asked.find(([route]) => route === 'studio/delete')[1].id, 'c2');
     // What the replies read of the project is forgotten with it: the next one that names a take
@@ -2238,11 +2225,9 @@ test('(0.6.198) a take is said « Prise n », as its badge shows it; « Ouvrir �
     assert.deepEqual(entries.map(item => item.dataset.tipSide), ['left', 'left', 'left', 'left', 'left', 'left']);
     entry('Ouvrir').onclick();
     assert.deepEqual(opened, ['p1']);
-    // Its question: « Supprimer la prise 4 ? ».
+    // Its name: « Prise 4 ».
     const clip = takeMenuOf(page, 'c1');
     assert.equal(clip.menu.attributes['aria-label'], 'Actions · Prise 4');
-    clip.entry('Supprimer').onclick();
-    assert.equal(clip.menu.find('studio-confirm-text')[0].textContent, 'Supprimer la prise 4 ?');
   } finally {
     restore();
   }
@@ -2318,7 +2303,7 @@ test('(0.6.198) the Studio says « modèle » where it said « workflow »: a se
   }
 });
 
-test('(0.6.147) « Supprimer » asks with the number of the take and the montages that use it; a take of a conversation left goes, its Studio as left', async () => {
+test('(0.6.147) a take of a conversation left goes, its Studio as left', async () => {
   const krea = { id: 'k', name: 'Krea 2', seeded: true, roles: {}, limits: sizes, size: { width: 1024, height: 1024 }, settings: [] },
     made = (id, conversationId, prompt, take, more = {}) => ({
       id,
@@ -2339,33 +2324,7 @@ test('(0.6.147) « Supprimer » asks with the number of the take and the montage
   let conversation = 'c1';
   const page = await studioPage({ create_image: [krea] }, {}, { runs: all, conversation: () => conversation, project: () => 'p1' });
   const { studio, asked, restore } = page;
-  // (0.6.600) « Supprimer » of the menu of a take of the Prises (the bin of the Sortie before): its question in its
-  // place.
-  const ask = id => {
-    const { menu, entry } = takeMenuOf(page, id);
-    entry('Supprimer').onclick();
-    return menu.find('studio-item-confirm')[0];
-  };
   try {
-    let question = ask('a3');
-    // Its number, as the Pellicule asks it (« #2 » before: its place in the Sortie); the montage under it.
-    // (0.6.198) « la prise 7 », as its badge says it (« #7 » before).
-    assert.equal(question.find('studio-confirm-text')[0].textContent, 'Supprimer la prise 7 ?');
-    // Too small for the name of the montage: in short, whole under the pointer and to a screen reader.
-    assert.equal(question.find('studio-confirm-note')[0].textContent, 'Dans une bobine');
-    assert.equal(question.find('studio-confirm-note')[0].title, 'Elle sert dans la bobine « Le pêcheur »');
-    assert.equal(question.attributes['aria-label'], 'Supprimer la prise 7 ? Elle sert dans la bobine « Le pêcheur ».');
-    assert.equal(
-      question.find('studio-confirm-yes')[0].title,
-      'Supprimer (la prise va 30 jours dans la corbeille)',
-    );
-    question.find('studio-confirm-no')[0].onclick();
-    // In no montage: no line.
-    question = ask('a2');
-    assert.equal(question.find('studio-confirm-text')[0].textContent, 'Supprimer la prise 5 ?');
-    assert.deepEqual(question.find('studio-confirm-note'), []);
-    question.find('studio-confirm-no')[0].onclick();
-    assert.equal(asked.filter(([route]) => route === 'studio/delete').length, 0);
     // What the user writes in « c1 » stays there while « c2 » is shown.
     page.prompt().value = 'un phare sous la pluie';
     page.prompt().oninput();
@@ -6543,34 +6502,6 @@ test('(0.6.200) while a take is made the bubble of « Générer » says its step
   } finally {
     restore();
   }
-});
-
-test('(0.6.200) no word under 12 px where the check of 21/11 found one; « Supprimer ? » within a small take of the Sortie', async () => {
-  // The Pellicule asks on a card wide enough for its words: no short form there.
-  const { deleteQuestion } = await import('../public/take-delete.mjs'),
-    made = [],
-    node = (tag, className = '', text = '') => {
-      const element = {
-        tag,
-        className,
-        textContent: text,
-        children: [],
-        attributes: {},
-        append(...items) {
-          this.children.push(...items);
-        },
-        setAttribute(name, value) {
-          this.attributes[name] = String(value);
-        },
-      };
-      made.push(element);
-      return element;
-    },
-    asked = { node, icon: () => null, record: { outputs: [{ take: 12 }] }, media: 'image', onKeep() {}, onDelete() {} };
-  deleteQuestion(asked);
-  assert.deepEqual(made.filter(element => element.className === 'studio-confirm-brief'), []);
-  deleteQuestion({ ...asked, short: true });
-  assert.deepEqual(made.filter(element => element.className === 'studio-confirm-brief').map(element => element.textContent), ['Supprimer\u00a0?']);
 });
 
 test('a proposal left as it is goes as it is; declined, it is answered « deny »', async () => {
