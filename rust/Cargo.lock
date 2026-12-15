@@ -712,7 +712,6 @@ name = "moodix-store"
 version = "0.7.0-dev"
 dependencies = [
  "base64",
- "fs4",
  "hex",
  "moodix-core",
  "regex",

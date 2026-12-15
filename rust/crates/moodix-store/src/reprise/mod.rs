@@ -232,7 +232,7 @@ fn copier(copies: &[Copie], donnees: &Path, rapport: &mut Rapport) -> Result<(),
         besoin += info.len();
         a_copier.push((copie, info.len()));
     }
-    let libre = fs4::available_space(donnees).map_err(Probleme::interne)?;
+    let libre = moodix_core::disque::place(donnees).map_err(Probleme::interne)?.libre;
     if besoin + MARGE > libre {
         let mo = |octets: u64| octets.div_ceil(1024 * 1024);
         return Err(Probleme::new(Code::PlaceInsuffisante)

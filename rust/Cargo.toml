@@ -42,10 +42,9 @@ tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", features = ["fmt", "env-filter"] }
 uuid = { version = "1", features = ["v4"] }
 
-# Les fiches (étape 2) : les motifs des noms et des textes repris de l'ancien code, les images en data URL, la
-# place libre avant une reprise, les dates ISO 8601 comme `toISOString`.
+# Les fiches (étape 2) : les motifs des noms et des textes repris de l'ancien code, les images en data URL,
+# les dates ISO 8601 comme `toISOString`.
 base64 = "0.22"
-fs4 = { version = "0.13", default-features = false, features = ["sync"] }
 regex = "1"
 time = { version = "0.3", features = ["formatting", "parsing"] }
 
