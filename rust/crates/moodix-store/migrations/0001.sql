@@ -213,3 +213,19 @@ CREATE TABLE reprises (
     faite_le TEXT NOT NULL,
     rapport TEXT NOT NULL
 ) STRICT;
+
+-- Les créations envoyées au moteur et pas encore rangées (rust/ARCHITECTURE.md § 11) : la fiche de la prise à venir,
+-- sans ses sorties, et le nom du fichier que le moteur écrira. La prise rangée, la ligne part dans la même
+-- transaction ; une ligne qui reste au lancement est reprise (le fichier trouvé : la prise est rangée).
+CREATE TABLE creations_en_cours (
+    id TEXT PRIMARY KEY,
+    conversation TEXT NOT NULL,
+    appel TEXT,
+    -- Le nom du fichier que le moteur écrit (`outputName`), sans son extension.
+    nom_de_sortie TEXT NOT NULL,
+    media TEXT NOT NULL CHECK (media IN ('image', 'video', 'audio', 'object')),
+    -- Écrite dans la base (l'historique gardé), ou pour la session seulement.
+    ecrite INTEGER NOT NULL,
+    commencee_le TEXT NOT NULL,
+    fiche TEXT NOT NULL
+) STRICT;
