@@ -330,6 +330,16 @@ Ce que l'étape 6 a décidé en le codant (`moodix-boucle`, `routes/tours.rs`) :
   l'API sous `/openrouter/api/v1`, chat et créations), `/runware` (`/runware/v1`, le catalogue sous
   `/runware/docs/models`). Le juge et les essais visent ainsi leurs faux services ; un programme livré ne parle qu'aux
   vrais.
+- **La reprise à chaud, pour le contrôle d'interface** : `POST /api/essai/reprendre` `{dossier}` (`routes/essai.rs`,
+  compilée seulement sous `debug_assertions`, derrière la même protection que toute route). Les étapes de
+  `scripts/check-ui.mjs` posent des prises, un registre des dépenses, des clés en écrivant les fichiers de l'ancien
+  serveur ; sous `MOODIX_CHECK_SERVEUR`, elles les écrivent dans un ancien dossier à part, et cette route les prend
+  dans la base vivante (`moodix_store::reprise::ajout`, lui aussi de la mise au point seulement) : la reprise elle-même
+  dans une base neuve à part, puis ajoutée **sans jamais remplacer une fiche** (une conversation, une création, une
+  bobine, une Distribution déjà là gardent leurs lignes ; un compteur n'est que remonté ; un média ou une clé déjà là
+  restent). Les réglages du départ (`config.json`) passent, eux, par `moodix reprendre` avant `serve`, comme ceux d'un
+  utilisateur. Les clés du contrôle vont dans `cles.json` de son dossier (`MOODIX_COFFRE=fichier`), jamais dans le
+  coffre du système. `moodix-livrer` refuse un programme qui contient `/api/essai` ou `MOODIX_FOURNISSEURS`.
 - **Une création cloud** (`moodix_create::distant`) : l'accord de cette demande à ce prix, à chaque fois ; la ligne du
   registre écrite AVANT l'envoi, son issue après ; une coupure entre les deux laisse la ligne « sent » (comptée), dite
   perdue de vue au lancement suivant quand son travail est connu, et « Retrouver » la relit d'une seule demande de suivi :

@@ -65,6 +65,8 @@ pub struct Interieur {
     pub catalogue: crate::routes::catalogue::CatalogueServeur,
     /// Les mises à jour et le raccourci (moodix-setup).
     pub mises_a_jour: crate::routes::installation::Installation,
+    /// Le coffre des clés et des comptes.
+    pub coffre: Arc<dyn moodix_core::coffre::Coffre>,
     /// Les modèles de chat distants et les comptes de l'utilisateur (moodix-distants).
     pub distants: Arc<crate::routes::distants::Distants>,
     /// Les tours de l’agent conduits par le serveur (moodix-boucle), posés au premier besoin.

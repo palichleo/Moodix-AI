@@ -9,6 +9,9 @@ mod cloud;
 pub mod creation;
 pub mod distants;
 pub mod donnees;
+// Seulement pour le contrôle d'interface : absentes du programme livré.
+#[cfg(debug_assertions)]
+mod essai;
 pub mod exports;
 pub mod installation;
 pub mod llama;
@@ -31,7 +34,7 @@ use crate::inventaire::{RouteConnue, ailleurs};
 use crate::securite::garde;
 
 pub fn routeur(etat: Etat) -> Router {
-    Router::new()
+    let routes = Router::new()
         .merge(systeme::routes())
         .merge(donnees::routes())
         .merge(references::routes())
@@ -52,7 +55,10 @@ pub fn routeur(etat: Etat) -> Router {
         .merge(distants::routes())
         .merge(medias::routes())
         .merge(exports::routes())
-        .merge(installation::routes())
+        .merge(installation::routes());
+    #[cfg(debug_assertions)]
+    let routes = routes.merge(essai::routes());
+    routes
         .fallback(ailleurs)
         .layer(middleware::from_fn_with_state(etat.clone(), onglet_vu))
         .layer(middleware::from_fn_with_state(etat.clone(), garde))
