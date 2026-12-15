@@ -137,6 +137,7 @@ impl Moteur {
             ordres: ordres.downgrade(),
             instantane: envoi_instantane,
             bibliotheques: bibliotheques.clone(),
+            envois: Arc::default(),
             etat: EtatMoteur::Stopped,
             erreur: String::new(),
             capacites: Map::new(),
@@ -270,6 +271,16 @@ impl Moteur {
 
 type Reponse<T> = oneshot::Sender<Result<T, Probleme>>;
 
+/// Les réponses d'un ordre, envoyées une fois l'état montré : qui reçoit sa réponse lit un état à jour.
+type Envois = Arc<std::sync::Mutex<Vec<Box<dyn FnOnce() + Send>>>>;
+
+fn differer(envois: &Envois, envoi: impl FnOnce() + Send + 'static) {
+    envois
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .push(Box::new(envoi));
+}
+
 enum Ordre {
     Demarrer(Demarrage, Reponse<EtatMoteurCreation>),
     Demander {
@@ -320,6 +331,7 @@ struct Demande {
     progression: Option<mpsc::UnboundedSender<Value>>,
     reponse: Option<Reponse<Value>>,
     minuteur: Option<AbortHandle>,
+    envois: Envois,
 }
 
 impl Demande {
@@ -329,7 +341,9 @@ impl Demande {
         }
         if let Some(reponse) = self.reponse.take() {
             // Celui qui attendait est peut-être parti.
-            let _ = reponse.send(resultat);
+            differer(&self.envois, move || {
+                let _ = reponse.send(resultat);
+            });
         }
     }
 }
@@ -346,6 +360,7 @@ struct Pilote {
     ordres: mpsc::WeakUnboundedSender<Ordre>,
     instantane: watch::Sender<Instantane>,
     bibliotheques: broadcast::Sender<String>,
+    envois: Envois,
     etat: EtatMoteur,
     erreur: String,
     capacites: Map<String, Value>,
@@ -373,6 +388,10 @@ impl Pilote {
         while let Some(ordre) = reception.recv().await {
             self.traiter(ordre).await;
             self.montrer();
+            let envois = std::mem::take(&mut *self.envois.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+            for envoi in envois {
+                envoi();
+            }
         }
     }
 
@@ -471,7 +490,10 @@ impl Pilote {
             return;
         }
         if self.etat == EtatMoteur::Ready {
-            let _ = reponse.send(Ok(self.instantane_etat()));
+            let etat = self.instantane_etat();
+            differer(&self.envois, move || {
+                let _ = reponse.send(Ok(etat));
+            });
             return;
         }
         if let Some(en_cours) = &mut self.demarrage {
@@ -525,7 +547,10 @@ impl Pilote {
                 self.reprise = false;
                 if let Some(demarrage) = self.demarrage.take() {
                     for reponse in demarrage.attendent {
-                        let _ = reponse.send(Err(probleme.clone()));
+                        let probleme = probleme.clone();
+                        differer(&self.envois, move || {
+                            let _ = reponse.send(Err(probleme));
+                        });
                     }
                 }
                 return;
@@ -647,7 +672,10 @@ impl Pilote {
         let etat = self.instantane_etat();
         if let Some(demarrage) = self.demarrage.take() {
             for reponse in demarrage.attendent {
-                let _ = reponse.send(Ok(etat.clone()));
+                let etat = etat.clone();
+                differer(&self.envois, move || {
+                    let _ = reponse.send(Ok(etat));
+                });
             }
         }
         // Ce qui attendait derrière une demande arrêtée exprès est demandé au moteur neuf.
@@ -694,11 +722,15 @@ impl Pilote {
             } else {
                 Probleme::new(Code::PythonDit).avec("message", &self.erreur)
             };
-            let _ = reponse.send(Err(probleme));
+            differer(&self.envois, move || {
+                let _ = reponse.send(Err(probleme));
+            });
             return;
         }
         if methode == Methode::Generate && self.occupe() {
-            let _ = reponse.send(Err(Probleme::new(Code::PythonOccupe)));
+            differer(&self.envois, move || {
+                let _ = reponse.send(Err(Probleme::new(Code::PythonOccupe)));
+            });
             return;
         }
         self.demandes.insert(
@@ -710,6 +742,7 @@ impl Pilote {
                 progression,
                 reponse: Some(reponse),
                 minuteur: None,
+                envois: self.envois.clone(),
             },
         );
         self.attente.push_back(id);
@@ -908,7 +941,9 @@ impl Pilote {
         }
         self.reprise = false;
         for reponse in std::mem::take(&mut self.fermetures) {
-            let _ = reponse.send(());
+            differer(&self.envois, move || {
+                let _ = reponse.send(());
+            });
         }
     }
 }
@@ -968,6 +1003,10 @@ async fn suivre(
             ordre = &mut arret => arreter(&mut enfant, ordre.unwrap_or(Arret::Ferme(Duration::ZERO))).await,
         },
     };
+    // Tout ce qu'il a lancé fini aussi (le vrai Python derrière le lanceur du venv) : sa carte est alors rendue.
+    if !enfant.attendre_arbre(Duration::from_secs(10)).await {
+        tracing::warn!("le moteur Python {generation} laisse des processus après 10 s");
+    }
     let erreurs = match erreurs {
         Some(tache) => tokio::time::timeout(Duration::from_secs(2), tache)
             .await

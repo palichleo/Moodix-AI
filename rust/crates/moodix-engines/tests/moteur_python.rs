@@ -579,7 +579,8 @@ async fn arreter_le_moteur_arrete_ce_qu_il_a_lance() {
     assert!(processus::vivant(enfant), "le programme lancé par le moteur tourne");
     annulation.annuler();
     assert_eq!(tache.await.unwrap().unwrap_err().code, Code::GenerationArretee);
-    assert!(attendre_mort(enfant).await, "arrêté avec le moteur");
+    // Mort avant la réponse : la carte qu'il tiendrait est rendue quand la création suivante part.
+    assert!(!processus::vivant(enfant), "arrêté avec le moteur, avant la réponse");
     moteur.fermer().await;
 }
 

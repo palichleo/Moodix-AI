@@ -19,7 +19,8 @@ use windows_sys::Win32::System::Diagnostics::ToolHelp::{
 };
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION,
-    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+    JobObjectBasicAccountingInformation, JobObjectExtendedLimitInformation, QueryInformationJobObject,
     SetInformationJobObject, TerminateJobObject,
 };
 use windows_sys::Win32::System::Threading::{
@@ -96,6 +97,26 @@ impl Travail {
             return Err(io::Error::last_os_error());
         }
         Ok(())
+    }
+
+    /// Les processus du Job qui tournent encore (un processus tué n'en sort qu'une fois vraiment fini).
+    pub(super) fn actifs(&self) -> io::Result<u32> {
+        // SAFETY: la poignée du Job est valide tant que `self` vit ; la structure est écrite par le système, de sa
+        // taille exacte.
+        let mut compte: JOBOBJECT_BASIC_ACCOUNTING_INFORMATION = unsafe { mem::zeroed() };
+        let fait = unsafe {
+            QueryInformationJobObject(
+                self.0.0,
+                JobObjectBasicAccountingInformation,
+                (&raw mut compte).cast(),
+                mem::size_of::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>() as u32,
+                ptr::null_mut(),
+            )
+        };
+        if fait == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(compte.ActiveProcesses)
     }
 
     /// Tue tout ce qui est dans le Job (rien à faire si tout est déjà fini).

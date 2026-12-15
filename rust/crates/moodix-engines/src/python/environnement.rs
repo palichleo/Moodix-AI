@@ -203,6 +203,9 @@ pub fn interprete(dossier: &Path, os: Os) -> PathBuf {
 
 /// Ce sur quoi une vérification a passé : la vérification elle-même, les versions de Python et d'uv, le chemin du
 /// Python, et les bibliothèques demandées (runner/uv.lock, runner/pyproject.toml). Rien sans verrou à lire.
+///
+/// Les fins de ligne des deux fichiers sont lues en `\n` : un dépôt extrait sous Windows en `\r\n` demande les
+/// mêmes bibliothèques, et ne doit pas faire refaire la vérification.
 pub fn empreinte(projet: &Path, python: &Path) -> Option<String> {
     let mut empreinte = Sha256::new();
     empreinte.update(
@@ -211,7 +214,15 @@ pub fn empreinte(projet: &Path, python: &Path) -> Option<String> {
             .as_bytes(),
     );
     for nom in ["uv.lock", "pyproject.toml"] {
-        empreinte.update(std::fs::read(projet.join(nom)).ok()?);
+        let octets = std::fs::read(projet.join(nom)).ok()?;
+        let mut lus = Vec::with_capacity(octets.len());
+        let mut suite = octets.iter().copied().peekable();
+        while let Some(octet) = suite.next() {
+            if octet != b'\r' || suite.peek() != Some(&b'\n') {
+                lus.push(octet);
+            }
+        }
+        empreinte.update(&lus);
     }
     Some(hex::encode(empreinte.finalize()))
 }
@@ -963,6 +974,22 @@ mod essais {
             "Resolved 72 packages in 1ms\nAudited 52 packages in 2ms\n"
         ));
         assert!(!rien_installe("", ""));
+    }
+
+    #[test]
+    fn les_fins_de_ligne_du_depot_ne_changent_pas_l_empreinte() {
+        let projet = tempfile::tempdir().unwrap();
+        let python = PathBuf::from("venv").join("python");
+        let ecrire = |verrou: &str, projet_toml: &str| {
+            std::fs::write(projet.path().join("uv.lock"), verrou).unwrap();
+            std::fs::write(projet.path().join("pyproject.toml"), projet_toml).unwrap();
+            empreinte(projet.path(), &python).unwrap()
+        };
+        let unix = ecrire("version = 1\n[[package]]\n", "[project]\n");
+        assert_eq!(ecrire("version = 1\r\n[[package]]\r\n", "[project]\r\n"), unix);
+        assert_ne!(ecrire("version = 2\n[[package]]\n", "[project]\n"), unix);
+        // Un `\r` seul reste ce qu'il est.
+        assert_ne!(ecrire("version = 1\r[[package]]\n", "[project]\n"), unix);
     }
 
     #[test]
