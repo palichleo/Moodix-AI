@@ -18,6 +18,7 @@ pub mod catalogue;
 pub mod choix;
 pub mod citees;
 pub mod corps;
+pub mod creation;
 pub mod directeur;
 pub mod film;
 pub mod formulation;

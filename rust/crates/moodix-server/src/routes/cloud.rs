@@ -16,7 +16,6 @@ use serde_json::{Map, Value, json};
 
 use crate::corps;
 use crate::etat::Etat;
-use crate::inventaire::RouteConnue;
 use crate::reponse::{Resultat, json};
 
 pub fn routes() -> Router<Etat> {
@@ -34,11 +33,6 @@ pub fn routes() -> Router<Etat> {
         .route("/api/cloud/via", route_post(passer_par))
         .route("/api/cloud/spent", route_post(depenses))
 }
-
-/// Les routes de l'ancien serveur que ce domaine n'a pas encore portées : elles répondent 501.
-#[rustfmt::skip]
-pub const NON_PORTEES: &[RouteConnue] = &[
-];
 
 async fn objet(requete: Request) -> Result<Map<String, Value>, Probleme> {
     let (parties, corps) = requete.into_parts();

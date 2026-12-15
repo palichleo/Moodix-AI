@@ -1,9 +1,7 @@
 //! Les fiches (étape 2, `moodix-store`) : conversations, projets, prises, références, bobines, distribution,
 //! corbeille, et leurs fichiers servis.
 //!
-//! Porter une route : l'ajouter dans `routes()` et la retirer de `NON_PORTEES`, dans le même commit. Chaque route
-//! dont le chemin a un paramètre renvoie les autres méthodes à `ailleurs` : une route d'un autre domaine sur le même
-//! chemin (`POST /api/gallery/thumbnail`, `POST /api/history/title`) répond encore 501 tant qu'elle n'est pas portée.
+//! Chaque route dont le chemin a un paramètre renvoie les autres méthodes à `ailleurs`, comme l'ancien serveur.
 
 use std::collections::{HashMap, HashSet};
 
@@ -25,10 +23,10 @@ use moodix_store::vignettes;
 use moodix_store::{Sql, bobines, distribution, preferences, projets, references};
 use serde_json::{Map, Value, json};
 
+use crate::ailleurs::ailleurs;
 use crate::corps;
 use crate::etat::Etat;
 use crate::fichier_servi;
-use crate::inventaire::{RouteConnue, ailleurs};
 use crate::reponse::{Resultat, json};
 use crate::securite::{cle_media, cle_media_valide};
 
@@ -97,11 +95,6 @@ pub fn routes() -> Router<Etat> {
             lecture(image_d_objet),
         )
 }
-
-/// Les routes de l'ancien serveur que ce domaine n'a pas encore portées : elles répondent 501.
-#[rustfmt::skip]
-pub const NON_PORTEES: &[RouteConnue] = &[
-];
 
 // ——— Ce que les routes partagent ———
 

@@ -1,7 +1,5 @@
 //! llama.cpp et le LLM conseillé (étape 3, `moodix-models`) : les builds officiels installés par Moodix, la
 //! version la plus récente, et « Conseillé pour votre carte ».
-//!
-//! Porter une route : l'ajouter dans `routes()` et la retirer de `NON_PORTEES`, dans le même commit.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -26,7 +24,6 @@ use serde_json::{Map, Value, json};
 
 use crate::corps;
 use crate::etat::Etat;
-use crate::inventaire::RouteConnue;
 use crate::reponse::{Resultat, json};
 
 pub fn routes() -> Router<Etat> {
@@ -39,9 +36,6 @@ pub fn routes() -> Router<Etat> {
         .route("/api/llm/advice/download", route_post(conseil_telecharger))
         .route("/api/llm/advice/cancel", route_post(conseil_arreter))
 }
-
-/// Les routes de l'ancien serveur que ce domaine n'a pas encore portées : elles répondent 501.
-pub const NON_PORTEES: &[RouteConnue] = &[];
 
 /// Les builds de llama.cpp de ce serveur, et le téléchargement du LLM conseillé.
 pub struct Llama {

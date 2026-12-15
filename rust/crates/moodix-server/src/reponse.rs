@@ -37,7 +37,7 @@ impl From<Probleme> for Erreur {
 impl IntoResponse for Erreur {
     fn into_response(self) -> Response {
         let probleme = self.0;
-        if probleme.statut >= 500 && probleme.statut != 501 {
+        if probleme.statut >= 500 {
             tracing::error!("{probleme}");
         } else if let Some(cause) = probleme.cause_journal() {
             tracing::debug!("{} : {cause}", probleme.code.cle());

@@ -1,6 +1,4 @@
 //! La machine (étape 3, `moodix-machine`) : l'ordinateur en direct, les versions des composants, les fichiers, dossiers et liens ouverts par le système.
-//!
-//! Porter une route : l'ajouter dans `routes()` et la retirer de `NON_PORTEES`, dans le même commit.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -32,9 +30,6 @@ pub fn routes() -> Router<Etat> {
         .route("/api/files/open", route_post(ouvrir_dossier))
         .route("/api/files/choose", route_post(choisir_fichier))
 }
-
-/// Les routes de l'ancien serveur que ce domaine n'a pas encore portées : elles répondent 501.
-pub const NON_PORTEES: &[crate::inventaire::RouteConnue] = &[];
 
 /// Ce que la machine garde pour le serveur : l'ordinateur en direct.
 pub struct Machine {

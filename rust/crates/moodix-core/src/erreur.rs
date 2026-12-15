@@ -54,7 +54,6 @@ codes! {
     JsonInvalide => "json-invalide", 400;
     ObjetJsonAttendu => "objet-json-attendu", 400;
     // Ce que le nouveau serveur ne sait pas encore faire.
-    RouteNonPortee => "route-non-portee", 501;
     // L'application, son arrêt et son instance.
     ApplicationFermeture => "application-fermeture", 409;
     InstanceChangee => "instance-changee", 409;
@@ -590,6 +589,11 @@ codes! {
     BoucleIdentifiantDeSortie => "boucle-identifiant-de-sortie", 400;
     BoucleIndexDeSortie => "boucle-index-de-sortie", 400;
     BoucleCreationPasEncore => "boucle-creation-pas-encore", 503;
+    BoucleCreationRemplacee => "boucle-creation-remplacee", 500;
+    GalerieAnalyseInvalide => "galerie-analyse-invalide", 400;
+    CopiesAnalyseInvalides => "copies-analyse-invalides", 400;
+    ResolutionsSortieInvalides => "resolutions-sortie-invalides", 400;
+    ImagesVideoInvalides => "images-video-invalides", 400;
     BoucleModeleInterrompu => "boucle-modele-interrompu", 503;
     // Le catalogue des workflows (lib/native-workflows.mjs) : un réglage refusé, dit sous le nom que Paramètres › Modèles lui donne.
     ReglageTexteAttendu => "reglage-texte-attendu", 400;

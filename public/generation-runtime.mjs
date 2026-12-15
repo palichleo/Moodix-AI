@@ -217,7 +217,8 @@ export function setupGenerationRuntime({
     options = {},
   ) {
     // (0.6.181) `bobine`: where a take asked in the Bobine goes there, said to the server with its go.
-    const { confirmed = false, approve = null, studio = false, bobine = null } = options;
+    // (Rust server) `execute`, `decline`: a proposal of a turn the server leads is decided there (tours.mjs).
+    const { confirmed = false, approve = null, studio = false, bobine = null, execute: decided = null, decline = null } = options;
     const cancel = () => api('tools/cancel', { requestId: request.requestId }).catch(() => {});
     let decision;
     try {
@@ -247,12 +248,12 @@ export function setupGenerationRuntime({
       denied: true,
     });
     if (decision === 'deny' || decision === 'cancel') {
-      await cancel();
+      await (decline ? decline(decision).catch(() => {}) : cancel());
       return declined(decision);
     }
     signal.throwIfAborted();
     const execute = () =>
-      api('tools/execute', {
+      (decided ?? (body => api('tools/execute', body)))({
         requestId: request.requestId,
         permission: decision,
         // (0.6.538) Started by itself (« auto »), an image too goes with the token of its proposal.
@@ -278,7 +279,10 @@ export function setupGenerationRuntime({
           Object.assign(request, { autoAllow: false, askedAgain: true });
           decision = await approve(request, signal);
           signal.throwIfAborted();
-          if (decision === 'deny' || decision === 'cancel') throw Object.assign(error, { declined: decision });
+          if (decision === 'deny' || decision === 'cancel') {
+            if (decline) await decline(decision).catch(() => {});
+            throw Object.assign(error, { declined: decision });
+          }
         }
       const job = await response.json();
       if (signal.aborted) {
