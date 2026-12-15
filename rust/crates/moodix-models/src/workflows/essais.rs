@@ -977,3 +977,28 @@ fn les_fichiers_d_un_workflow_sont_verifies() {
             .starts_with("Fichier incompatible pour « Modèle » : Asset model")
     );
 }
+
+#[test]
+fn chaque_workflow_livre_est_dans_l_historique_et_nomme_ses_fichiers() {
+    // L'empreinte d'aujourd'hui de chaque workflow livré est dans runner/workflow-history.json : une copie d'une
+    // ancienne version laissée chez l'utilisateur est reconnue (adopter_livres). Deux workflows livrés n'ont jamais le
+    // même nom, et chaque composant fixé nomme son fichier (une autre installation le retrouve).
+    let familles = familles();
+    let historique: Value =
+        serde_json::from_slice(&fs::read(racine().join("runner/workflow-history.json")).unwrap()).unwrap();
+    let mut noms = Vec::new();
+    for (id, chemin) in fichiers_du_dossier(&racine().join("runner/workflows")).unwrap() {
+        let workflow = verifier(&serde_json::from_slice(&fs::read(&chemin).unwrap()).unwrap(), &familles).unwrap();
+        assert_eq!(workflow.id(), id);
+        let nom = workflow.nom().to_lowercase();
+        assert!(!noms.contains(&nom), "{nom} deux fois");
+        noms.push(nom);
+        for (role, politique) in workflow.composants() {
+            if politique["policy"] == "fixed" {
+                assert!(politique.get("file").is_some(), "{} : {role} sans son fichier", workflow.nom());
+            }
+        }
+        let connues = historique["workflows"][&id].as_array().unwrap();
+        assert!(connues.contains(&json!(empreinte(&workflow.en_valeur()))), "{id}");
+    }
+}
