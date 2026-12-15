@@ -133,6 +133,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         arret: Annulation::new(),
         machine: routes::machine::Machine::new(),
         llama: routes::llama::Llama::new(&dossiers.donnees),
+        catalogue: routes::catalogue::CatalogueServeur::new(&dossiers.page),
         session: std::sync::Arc::default(),
         dossiers,
         base,

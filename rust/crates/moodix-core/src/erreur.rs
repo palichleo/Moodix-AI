@@ -365,6 +365,7 @@ codes! {
     StylesInvalides => "styles-invalides", 400;
     StyleInvalide => "style-invalide", 400;
     RouteGenerationIntrouvable => "route-generation-introuvable", 404;
+    BobineExporte => "bobine-exporte", 409;
     // Ce que personne n'a prévu : le détail va dans le journal, jamais à la page.
     ErreurInattendue => "erreur-inattendue", 500;
 }

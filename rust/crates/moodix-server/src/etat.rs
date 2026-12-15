@@ -39,6 +39,8 @@ pub struct Interieur {
     pub machine: crate::routes::machine::Machine,
     /// Les builds de llama.cpp (moodix-models).
     pub llama: crate::routes::llama::Llama,
+    /// Le catalogue des workflows et le registre des fichiers des modèles (moodix-models), lus au premier besoin.
+    pub catalogue: crate::routes::catalogue::CatalogueServeur,
 }
 
 impl Etat {

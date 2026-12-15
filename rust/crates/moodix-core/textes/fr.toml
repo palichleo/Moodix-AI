@@ -334,5 +334,6 @@
 "styles-invalides" = "Styles invalides : trois LoRA au plus."
 "style-invalide" = "Style invalide : un LoRA de la liste et une force entre -4 et 4."
 "route-generation-introuvable" = "Route de génération introuvable."
+"bobine-exporte" = "La Bobine exporte un film. Attendez sa fin."
 
 "erreur-inattendue" = "Erreur locale inattendue. Consultez le terminal de l’application."

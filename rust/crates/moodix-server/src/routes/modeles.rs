@@ -15,9 +15,6 @@ pub fn routes() -> Router<Etat> {
 #[rustfmt::skip]
 pub const NON_PORTEES: &[RouteConnue] = &[
     get("/api/generation", Modeles, 3),
-    post("/api/generation/assets", Modeles, 3),
-    post("/api/generation/tokenizer", Modeles, 3),
-    post("/api/generation/workflows", Modeles, 3),
     post("/api/generation/models/version", Modeles, 3),
     post("/api/generation/reset", Modeles, 3),
     post("/api/generation/unhide", Modeles, 3),
