@@ -969,6 +969,7 @@ dependencies = [
  "hex",
  "indexmap",
  "moodix-core",
+ "rand",
  "regex",
  "serde",
  "serde_json",

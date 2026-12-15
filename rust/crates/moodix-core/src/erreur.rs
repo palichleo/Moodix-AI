@@ -168,6 +168,71 @@ codes! {
     // La bibliothèque des modèles : familles et workflows livrés ({raison} : la phrase d'origine, en anglais).
     FamilleInvalide => "famille-invalide", 500;
     WorkflowInvalide => "workflow-invalide", 400;
+    // Le catalogue des workflows (lib/native-workflows.mjs) : un réglage refusé, dit sous le nom que Paramètres › Modèles lui donne.
+    ReglageTexteAttendu => "reglage-texte-attendu", 400;
+    ReglageTexteVide => "reglage-texte-vide", 400;
+    ReglageTexteTropLong => "reglage-texte-trop-long", 400;
+    ReglageOuiOuNon => "reglage-oui-ou-non", 400;
+    ReglageNombreEntier => "reglage-nombre-entier", 400;
+    ReglageNombre => "reglage-nombre", 400;
+    ReglagePlusDeEtAuPlus => "reglage-plus-de-et-au-plus", 400;
+    ReglagePlusDe => "reglage-plus-de", 400;
+    ReglageEntre => "reglage-entre", 400;
+    ReglageAuMoins => "reglage-au-moins", 400;
+    ReglageAuPlus => "reglage-au-plus", 400;
+    ReglageMultiple => "reglage-multiple", 400;
+    ReglageUneDesValeurs => "reglage-une-des-valeurs", 400;
+    ReglageValeurAutorisee => "reglage-valeur-autorisee", 400;
+    ReglageTire => "reglage-tire", 400;
+    ReglageFixe => "reglage-fixe", 400;
+    ReglageSansValeur => "reglage-sans-valeur", 400;
+    PromptFixe => "prompt-fixe", 400;
+    LargeurEtHauteur => "largeur-et-hauteur", 400;
+    BrouillonBloque => "brouillon-bloque", 400;
+    WorkflowBrouillon => "workflow-brouillon", 400;
+    WorkflowNonPropose => "workflow-non-propose", 400;
+    AucunFichierPour => "aucun-fichier-pour", 400;
+    FichierIntrouvablePour => "fichier-introuvable-pour", 400;
+    FichierIncompatiblePour => "fichier-incompatible-pour", 400;
+    FichierFixe => "fichier-fixe", 400;
+    AucunFichierParDefaut => "aucun-fichier-par-defaut", 400;
+    FichierNonAutorise => "fichier-non-autorise", 400;
+    LoraNonActive => "lora-non-active", 400;
+    LoraNecessaire => "lora-necessaire", 400;
+    ContinuationTaille => "continuation-taille", 400;
+    ContinuationGardeTaille => "continuation-garde-taille", 400;
+    VideoPrendForme => "video-prend-forme", 400;
+    EntreeObligatoire => "entree-obligatoire", 400;
+    EtatWorkflowsIllisible => "etat-workflows-illisible", 400;
+    SeulModeleFourniRetabli => "seul-modele-fourni-retabli", 400;
+    BrouillonImporteAVerifier => "brouillon-importe-a-verifier", 400;
+    MoteurIndisponibleFamille => "moteur-indisponible-famille", 400;
+    // Le registre des fichiers des modèles (lib/generation-assets.mjs) ; {raison} : la phrase d'origine, en anglais.
+    FichierModeleInvalide => "fichier-modele-invalide", 400;
+    StructureInattendue => "structure-inattendue", 400;
+    TokenizerChoisir => "tokenizer-choisir", 400;
+    TokenizerSansConfig => "tokenizer-sans-config", 400;
+    TokenizerSansVocabulaire => "tokenizer-sans-vocabulaire", 400;
+    TokenizerVide => "tokenizer-vide", 400;
+    TokenizerIncompatible => "tokenizer-incompatible", 400;
+    TokenizerSepareInutile => "tokenizer-separe-inutile", 400;
+    ModeleChoisirDossier => "modele-choisir-dossier", 400;
+    ModeleIncomplet => "modele-incomplet", 400;
+    ModeleSansPipeline => "modele-sans-pipeline", 400;
+    ModeleAutrePipeline => "modele-autre-pipeline", 400;
+    DossierInattendu => "dossier-inattendu", 400;
+    // Les réglages gardés par le Studio pour chaque modèle (lib/studio-presets.mjs) et ses styles.
+    ReglagesInvalides => "reglages-invalides", 400;
+    DureeInvalide => "duree-invalide", 400;
+    FormatInvalide => "format-invalide", 400;
+    TailleInvalide => "taille-invalide", 400;
+    SeedInvalide => "seed-invalide", 400;
+    LorasInvalides => "loras-invalides", 400;
+    DebruitageInvalide => "debruitage-invalide", 400;
+    ModeleInvalide => "modele-invalide", 400;
+    StylesInvalides => "styles-invalides", 400;
+    StyleInvalide => "style-invalide", 400;
+    RouteGenerationIntrouvable => "route-generation-introuvable", 404;
     // Ce que personne n'a prévu : le détail va dans le journal, jamais à la page.
     ErreurInattendue => "erreur-inattendue", 500;
 }
