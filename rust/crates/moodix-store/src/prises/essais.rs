@@ -466,3 +466,44 @@ fn les_prises_d_avant_les_numeros_sont_numerotees_dans_leur_ordre_de_creation() 
     );
     assert_eq!(dernier, 7);
 }
+
+/// La purge des 30 jours, avec un fichier qu'un lecteur tient sans partage : il attend le passage suivant, sans faire
+/// attendre la base (son nombre de noms ne se lit pas : tenu, aussitôt), et les autres partent.
+#[cfg(windows)]
+#[test]
+fn un_fichier_tenu_attend_le_passage_suivant_sans_retenir_la_purge() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let lieu = lieu();
+    let ids: Vec<String> = (1..=4).map(|n| format!("cccccccc-0000-4000-8000-{n:012}")).collect();
+    for (rang, id) in ids.iter().enumerate() {
+        enregistrer_conversation(&lieu, id, None);
+        let nom = format!("{rang}.png");
+        fs::write(lieu.sorties().join("image").join(&nom), b"png").unwrap();
+        mettre_ecrite(
+            &lieu,
+            creation(&run(rang as u32 + 1), id, &[&nom], "2026-12-01T10:00:00.000Z"),
+        );
+        conversations::mettre_a_la_corbeille(&lieu.base.tenir(), id, conversations::Raison::Utilisateur, "").unwrap();
+    }
+    let tenu = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(lieu.sorties().join("image").join("0.png"))
+        .unwrap();
+    let (historique, sorties) = (lieu.historique(), lieu.sorties());
+    let dossiers = Dossiers {
+        historique: &historique,
+        sorties: &sorties,
+        donnees: lieu.dossier.path(),
+    };
+    let plus_tard = crate::instants::maintenant_ms() + conversations::CORBEILLE_MS + 60_000;
+    let debut = std::time::Instant::now();
+    let (purgees, _) = corbeille::purger(&mut lieu.base.tenir(), &lieu.session, &dossiers, plus_tard, false).unwrap();
+    let duree = debut.elapsed();
+    assert_eq!(purgees, 4);
+    assert!(duree < std::time::Duration::from_millis(2500), "{duree:?}");
+    drop(tenu);
+    for rang in 1..4 {
+        assert!(!lieu.sorties().join("image").join(format!("{rang}.png")).exists());
+    }
+}
