@@ -610,3 +610,46 @@ async fn une_vignette_est_servie_avec_sa_cle_et_gardee_par_le_navigateur() {
     );
     essai.arreter().await;
 }
+
+#[tokio::test]
+async fn une_bobine_mise_de_cote_depuis_plus_de_trente_jours_part_au_lancement() {
+    // Comme l'ancien serveur (`montages.purgeTrash()` au lancement, après la corbeille de l'historique).
+    let mut essai = Essai::nouveau().await;
+    let ancienne = "00000901-0000-4000-8000-000000000000";
+    let recente = "00000902-0000-4000-8000-000000000000";
+    for (id, nom) in [(ancienne, "La vieille"), (recente, "La neuve")] {
+        let bobine = json!({ "schemaVersion": 1, "id": id, "name": nom, "format": "16:9", "width": 1344, "height": 768, "fps": 24, "plans": [], "sounds": [] });
+        let gardee = essai
+            .post("/api/montages/save", json!({ "project": "inbox", "montage": bobine }))
+            .await;
+        assert_eq!(gardee.statut, 200);
+        let mise = essai
+            .post("/api/montages/remove", json!({ "project": "inbox", "id": id }))
+            .await;
+        assert_eq!(mise.statut, 200);
+    }
+    essai.arreter().await;
+    let base = moodix_store::Base::ouvrir(&essai.donnees.path().join("moodix.sqlite")).unwrap();
+    base.tenir()
+        .execute(
+            "UPDATE bobines SET corbeille_le = '2026-01-01T00:00:00.000Z' WHERE id = ?1",
+            [ancienne],
+        )
+        .unwrap();
+    drop(base);
+    essai.lancer().await;
+    let restaurer = |id: &str| json!({ "project": "inbox", "id": id });
+    assert_eq!(
+        essai
+            .post("/api/montages/restore", restaurer(ancienne))
+            .await
+            .erreur()
+            .0,
+        404
+    );
+    assert_eq!(
+        essai.post("/api/montages/restore", restaurer(recente)).await.json(),
+        json!({ "restored": recente })
+    );
+    essai.arreter().await;
+}
