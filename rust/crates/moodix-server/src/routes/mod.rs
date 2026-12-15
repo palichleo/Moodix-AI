@@ -9,7 +9,7 @@ mod installation;
 pub mod llama;
 pub mod machine;
 mod medias;
-mod modeles;
+pub mod modeles;
 pub mod moteur_python;
 mod moteurs;
 mod references;

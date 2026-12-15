@@ -872,6 +872,7 @@ impl Environnement {
             taille_max: Some(UV_MAX),
             sha256: Some(publication.sha256.into()),
             entetes,
+            ..moodix_net::Demande::default()
         };
         let refuse = |probleme: &Probleme| {
             matches!(

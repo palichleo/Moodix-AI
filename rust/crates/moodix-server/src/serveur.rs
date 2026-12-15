@@ -33,6 +33,16 @@ pub struct Options {
     /// 0 : un port libre, choisi par le système.
     pub port: u16,
     pub dossiers: Dossiers,
+    pub coffre: ChoixCoffre,
+}
+
+/// Où les clés sont gardées (moodix_core::coffre).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChoixCoffre {
+    /// Le coffre du système, ou cles.json sans lui.
+    Systeme,
+    /// Un coffre qui oublie tout à l'arrêt : les essais et le juge, jamais le coffre réel de l'utilisateur.
+    Memoire,
 }
 
 /// Un serveur lancé.
@@ -121,6 +131,20 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         }
     })?;
     let adresse = ecoute.local_addr().map_err(Probleme::interne)?;
+    let coffre: std::sync::Arc<dyn moodix_core::coffre::Coffre> = match options.coffre {
+        ChoixCoffre::Systeme => {
+            let donnees = dossiers.donnees.clone();
+            tokio::task::spawn_blocking(move || moodix_core::coffre::ouvrir(&donnees))
+                .await
+                .map_err(Probleme::interne)?
+        }
+        ChoixCoffre::Memoire => std::sync::Arc::new(moodix_core::coffre::CoffreEnMemoire::default()),
+    };
+    let modeles = std::sync::Arc::new(routes::modeles::Modeles::new(
+        &dossiers.page,
+        dossiers.modeles.clone(),
+        coffre,
+    ));
     let fil = Fil::new(GARDES);
     let file = File::new(Some(fil.clone()));
     let moteur_python = routes::moteur_python::construire(&dossiers, &base, file.clone()).await;
@@ -140,6 +164,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         dossiers,
         base,
         page,
+        modeles,
     });
     routes::donnees::au_lancement(&etat).await;
     let instance = etat.dossiers.donnees.join("moodix.instance");
@@ -197,6 +222,9 @@ async fn servir(ecoute: TcpListener, routeur: Router, etat: Etat, verrou: fs::Fi
 /// puis plus rien ne commence. Les moteurs et la base se ferment après (leurs étapes ajoutent leur fermeture ici).
 async fn arreter_le_travail(etat: &Etat) {
     etat.file.annuler_tout();
+    // Un téléchargement s'arrête : ce qui est arrivé reste pour la fois suivante.
+    etat.modeles.telechargements.arreter();
+    etat.modeles.telechargements.attendre().await;
     let arret = Demande::new(Genre::Arret, &[(Lieu::Application, Acces::Seul)], false);
     let place = tokio::time::timeout(FIN_DU_TRAVAIL, etat.file.prendre(arret, Politique::Attendre)).await;
     if place.is_err() {

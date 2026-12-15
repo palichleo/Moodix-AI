@@ -235,6 +235,20 @@ codes! {
     // Une création que la carte n'a pas pu faire, dite dans les mots de l'utilisateur (lib/generation-failure.mjs).
     CarteSansMemoire => "carte-sans-memoire", 503;
     CarteSansMemoireSuite => "carte-sans-memoire-suite", 503;
+    // Les téléchargements des modèles (lib/model-downloads.mjs, routes /api/downloads).
+    TelechargementEnCours => "telechargement-en-cours", 409;
+    TelechargementSeulementFournis => "telechargement-seulement-fournis", 400;
+    TelechargementRienAFaire => "telechargement-rien-a-faire", 400;
+    TelechargementSansSource => "telechargement-sans-source", 400;
+    TelechargementLicenceAConfirmer => "telechargement-licence-a-confirmer", 409;
+    TelechargementCompteHuggingFace => "telechargement-compte-hugging-face", 403;
+    TelechargementConversionIndisponible => "telechargement-conversion-indisponible", 409;
+    TelechargementFichierQuiNeConvientPas => "telechargement-fichier-qui-ne-convient-pas", 409;
+    TelechargementPlace => "telechargement-place", 507;
+    TelechargementDejaLa => "telechargement-deja-la", 409;
+    TelechargementSansDossier => "telechargement-sans-dossier", 400;
+    TelechargementModeleIntrouvable => "telechargement-modele-introuvable", 404;
+    JetonHuggingFaceInvalide => "jeton-hugging-face-invalide", 400;
     // Les builds officiels de llama.cpp (moodix-models::llama).
     LlamaGithubRepond => "llama-github-repond", 502;
     LlamaSansFichier => "llama-sans-fichier", 502;
@@ -334,6 +348,27 @@ codes! {
     VignetteTropLourde => "vignette-trop-lourde", 413;
     VignetteIntrouvable => "vignette-introuvable", 404;
     CouleursVignetteInvalides => "couleurs-vignette-invalides", 400;
+    // « Vos LLM » (lib/models.mjs) et la mémoire de chacun.
+    BibliothequeModelesInvalide => "bibliotheque-modeles-invalide", 400;
+    CheminModeleInvalide => "chemin-modele-invalide", 400;
+    CheminAbsoluGguf => "chemin-absolu-gguf", 400;
+    GgufAttendu => "gguf-attendu", 400;
+    GgufInvalide => "gguf-invalide", 400;
+    GgufIllisible => "gguf-illisible", 400;
+    MmprojPasPrincipal => "mmproj-pas-principal", 400;
+    ModeleProjecteurDifferents => "modele-projecteur-differents", 400;
+    NomLlmLongueur => "nom-llm-longueur", 400;
+    IdentifiantModeleInvalide => "identifiant-modele-invalide", 400;
+    ModeleEnregistreIntrouvable => "modele-enregistre-introuvable", 404;
+    CheminsAutreLlm => "chemins-autre-llm", 409;
+    BibliothequeLimitee => "bibliotheque-limitee", 400;
+    TropDeModelesRetires => "trop-de-modeles-retires", 400;
+    UnSeulGgufPrincipal => "un-seul-gguf-principal", 400;
+    TropDeLlm => "trop-de-llm", 400;
+    ReglagesLlmInvalides => "reglages-llm-invalides", 400;
+    LlmContexteHorsBornes => "llm-contexte-hors-bornes", 400;
+    LlmSortieHorsBornes => "llm-sortie-hors-bornes", 400;
+    LlmCouchesHorsBornes => "llm-couches-hors-bornes", 400;
     // La bibliothèque des modèles : familles et workflows livrés ({raison} : la phrase d'origine, en anglais).
     FamilleInvalide => "famille-invalide", 500;
     WorkflowInvalide => "workflow-invalide", 400;

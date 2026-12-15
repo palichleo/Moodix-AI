@@ -18,4 +18,4 @@ pub mod securite;
 mod serveur;
 
 pub use etat::Etat;
-pub use serveur::{Lance, Options, lancer};
+pub use serveur::{ChoixCoffre, Lance, Options, lancer};

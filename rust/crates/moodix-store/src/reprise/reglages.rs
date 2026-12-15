@@ -1,4 +1,5 @@
-//! La reprise des réglages (`data/config.json`, `preferences.json`, `generation.json`, `global-context.json`), des
+//! La reprise des réglages (`data/config.json`, `preferences.json`, `generation.json`, `global-context.json`,
+//! `models.json`), des
 //! projets (`data/projects.json`) et du journal des conversations (`data/history-journal.jsonl`).
 
 use std::fs;
@@ -23,8 +24,13 @@ pub(super) fn reprendre(
     rapport: &mut Rapport,
 ) -> Result<(), Probleme> {
     let data = dossier_data(ancien);
-    // Les réglages du modèle de chat et de la génération, tels qu'écrits : leurs domaines les vérifient en les lisant.
-    for (nom, cle) in [("config.json", Cle::Config), ("generation.json", Cle::Generation)] {
+    // Les réglages du modèle de chat et de la génération, et « Vos LLM », tels qu'écrits : leurs domaines les
+    // vérifient en les lisant (moodix-models::bibliotheque pour models.json, ses chemins retrouvés s'ils ont bougé).
+    for (nom, cle) in [
+        ("config.json", Cle::Config),
+        ("generation.json", Cle::Generation),
+        ("models.json", Cle::Modeles),
+    ] {
         match lire_json(&data.join(nom), 4 * 1024 * 1024) {
             Lu::Json(valeur @ Value::Object(_)) => {
                 ecrire_dans(connexion, cle, Some(&valeur))?;

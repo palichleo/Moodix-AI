@@ -8,7 +8,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use moodix_core::chemins::Dossiers;
-use moodix_server::{Lance, Options, lancer};
+use moodix_server::{ChoixCoffre, Lance, Options, lancer};
 use moodix_store::prises::{self, Session};
 use moodix_store::{Base, conversations};
 use serde_json::{Value, json};
@@ -88,7 +88,16 @@ async fn lancer_sur(donnees: &Path) -> (Lance, tempfile::TempDir) {
     let public = tempfile::tempdir().unwrap();
     std::fs::write(public.path().join("index.html"), "<!doctype html>").unwrap();
     let dossiers = Dossiers::depuis(donnees.to_path_buf(), None, public.path().to_path_buf());
-    (lancer(Options { port: 0, dossiers }).await.unwrap(), public)
+    (
+        lancer(Options {
+            port: 0,
+            dossiers,
+            coffre: ChoixCoffre::Memoire,
+        })
+        .await
+        .unwrap(),
+        public,
+    )
 }
 
 async fn arreter(lance: Lance) {

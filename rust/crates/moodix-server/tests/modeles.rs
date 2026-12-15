@@ -1,0 +1,252 @@
+//! Les routes des modèles (« Vos LLM », téléchargements, licences), sur un dossier de données vide et la page du
+//! dépôt (son `runner/` à côté : les vraies familles, les vrais workflows et les vraies sources). tests/models.mjs
+//! (les essais par HTTP), et tests/model-downloads.mjs pour ce que les routes disent.
+
+#![cfg(test)]
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use moodix_core::chemins::Dossiers;
+use moodix_server::{ChoixCoffre, Lance, Options, lancer};
+use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+
+fn depot() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
+}
+
+async fn demander(lance: &Lance, ligne: &str, corps: Option<Value>) -> (u16, Value) {
+    let corps = corps.map(|corps| corps.to_string()).unwrap_or_default();
+    let mut flux = TcpStream::connect(lance.adresse).await.unwrap();
+    let texte = format!(
+        "{ligne} HTTP/1.1\r\nConnection: close\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {}\r\n\
+         Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{corps}",
+        lance.adresse.port(),
+        lance.etat.jeton,
+        corps.len()
+    );
+    flux.write_all(texte.as_bytes()).await.unwrap();
+    let mut octets = Vec::new();
+    tokio::time::timeout(Duration::from_secs(20), flux.read_to_end(&mut octets))
+        .await
+        .unwrap()
+        .unwrap();
+    let texte = String::from_utf8(octets).unwrap();
+    let (tete, corps) = texte.split_once("\r\n\r\n").unwrap();
+    let statut = tete.split(' ').nth(1).unwrap().parse().unwrap();
+    (statut, serde_json::from_str(corps).unwrap_or(Value::Null))
+}
+
+async fn lancer_sur(donnees: &Path, modeles: &Path) -> Lance {
+    let dossiers = Dossiers::depuis(
+        donnees.to_path_buf(),
+        Some(modeles.to_path_buf()),
+        depot().join("public"),
+    );
+    lancer(Options {
+        port: 0,
+        dossiers,
+        coffre: ChoixCoffre::Memoire,
+    })
+    .await
+    .unwrap()
+}
+
+async fn arreter(lance: Lance) {
+    lance.etat.arret.annuler();
+    tokio::time::timeout(Duration::from_secs(10), lance.fini)
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+fn gguf(dossier: &Path, nom: &str) -> String {
+    std::fs::create_dir_all(dossier).unwrap();
+    let chemin = dossier.join(nom);
+    std::fs::write(&chemin, b"GGUF\x03\0\0\0").unwrap();
+    chemin.to_string_lossy().into_owned()
+}
+
+#[tokio::test]
+async fn choisir_un_llm_garde_les_reglages_du_moteur_et_survit_au_redemarrage() {
+    let dossier = tempfile::tempdir().unwrap();
+    let (donnees, modeles) = (dossier.path().join("data"), dossier.path().join("models"));
+    let lance = lancer_sur(&donnees, &modeles).await;
+    let modele = gguf(&modeles.join("Portable LLM"), "text.gguf");
+    let (statut, ajoute) = demander(
+        &lance,
+        "POST /api/models/add",
+        Some(json!({ "modelPath": modele, "projectorPath": "" })),
+    )
+    .await;
+    assert_eq!(statut, 200, "{ajoute}");
+    assert_eq!(ajoute["profile"]["name"], "Portable LLM");
+    let (_, avant) = demander(&lance, "GET /api/bootstrap", None).await;
+    let (statut, choisi) = demander(
+        &lance,
+        "POST /api/models/select",
+        Some(json!({ "id": ajoute["profile"]["id"] })),
+    )
+    .await;
+    assert_eq!(statut, 200, "{choisi}");
+    assert_eq!(choisi["config"]["modelPath"], json!(modele));
+    assert_eq!(choisi["config"]["enginePath"], avant["config"]["enginePath"]);
+    assert_eq!(choisi["config"]["contextSize"], avant["config"]["contextSize"]);
+    assert_eq!(choisi["status"]["state"], "stopped");
+    assert_eq!(choisi["modelName"], "Portable LLM");
+    let (statut, _) = demander(&lance, "POST /api/models/select", Some(json!({ "id": "../bad" }))).await;
+    assert_eq!(statut, 400);
+    let (_, vue) = demander(&lance, "GET /api/models", None).await;
+    assert_eq!(vue["active"], ajoute["profile"]["id"]);
+    assert_eq!(vue["models"].as_array().unwrap().len(), 1);
+    // Trouvé dans son dossier, il est dit aussi parmi les trouvés, comme avant ; ses réglages une fois.
+    assert_eq!(vue["detected"][0]["id"], ajoute["profile"]["id"]);
+    assert_eq!(
+        vue.as_object().unwrap().keys().collect::<Vec<_>>(),
+        ["models", "detected", "errors", "settings", "active", "facts", "folders"]
+    );
+    assert_eq!(
+        vue["settings"][ajoute["profile"]["id"].as_str().unwrap()]["contextSize"],
+        8192
+    );
+    assert_eq!(
+        vue["folders"]["searched"][0],
+        json!(modeles.join("LLMs").to_string_lossy())
+    );
+    arreter(lance).await;
+    let lance = lancer_sur(&donnees, &modeles).await;
+    let (_, apres) = demander(&lance, "GET /api/bootstrap", None).await;
+    assert_eq!(apres["models"].as_array().unwrap().len(), 1);
+    assert_eq!(apres["config"]["modelPath"], json!(modele));
+    assert_eq!(apres["modelName"], "Portable LLM");
+    arreter(lance).await;
+}
+
+#[tokio::test]
+async fn retirer_un_llm_laisse_l_autre_choix_et_vide_celui_qui_tourne() {
+    let dossier = tempfile::tempdir().unwrap();
+    let (donnees, modeles) = (dossier.path().join("data"), dossier.path().join("models"));
+    let lance = lancer_sur(&donnees, &modeles).await;
+    let a = gguf(&modeles.join("A"), "main.gguf");
+    let b = gguf(&modeles.join("B"), "main.gguf");
+    let (_, un) = demander(&lance, "POST /api/models/add", Some(json!({ "modelPath": a }))).await;
+    let (_, deux) = demander(&lance, "POST /api/models/add", Some(json!({ "modelPath": b }))).await;
+    demander(
+        &lance,
+        "POST /api/models/select",
+        Some(json!({ "id": un["profile"]["id"] })),
+    )
+    .await;
+    let (_, inactif) = demander(
+        &lance,
+        "POST /api/models/remove",
+        Some(json!({ "id": deux["profile"]["id"] })),
+    )
+    .await;
+    assert_eq!(inactif["config"]["modelPath"], json!(a));
+    let (_, actif) = demander(
+        &lance,
+        "POST /api/models/remove",
+        Some(json!({ "id": un["profile"]["id"] })),
+    )
+    .await;
+    assert_eq!(actif["config"]["modelPath"], "");
+    assert_eq!(actif["config"]["projectorPath"], "");
+    assert_eq!(actif["models"], json!([]));
+    assert_eq!(actif["detected"], json!([]));
+    let (statut, _) = demander(
+        &lance,
+        "POST /api/models/remove",
+        Some(json!({ "id": un["profile"]["id"] })),
+    )
+    .await;
+    assert_eq!(statut, 404);
+    let (statut, _) = demander(&lance, "POST /api/models/remove", Some(json!({ "id": "../bad" }))).await;
+    assert_eq!(statut, 400);
+    assert_eq!(std::fs::read(&a).unwrap(), b"GGUF\x03\0\0\0");
+    let (statut, localise) = demander(&lance, "POST /api/models/locate", Some(json!({ "path": b }))).await;
+    assert_eq!(statut, 200, "{localise}");
+    assert_eq!(
+        (localise["known"].clone(), localise["profile"]["name"].clone()),
+        (json!(false), json!("main"))
+    );
+    arreter(lance).await;
+}
+
+#[tokio::test]
+async fn les_telechargements_et_le_jeton_sans_jamais_rendre_le_jeton() {
+    let dossier = tempfile::tempdir().unwrap();
+    let lance = lancer_sur(&dossier.path().join("data"), &dossier.path().join("models")).await;
+    let (statut, vu) = demander(&lance, "GET /api/downloads", None).await;
+    assert_eq!(statut, 200);
+    assert_eq!(
+        vu,
+        json!({ "job": { "state": "idle", "received": 0, "total": 0, "current": "", "error": "" }, "hasToken": false })
+    );
+    let (statut, refus) = demander(&lance, "POST /api/downloads/token", Some(json!({ "token": "a b" }))).await;
+    assert_eq!(
+        (statut, refus["error"].clone()),
+        (400, json!("Jeton Hugging Face invalide."))
+    );
+    let (_, garde) = demander(
+        &lance,
+        "POST /api/downloads/token",
+        Some(json!({ "token": "hf_abcdefghijklmnop" })),
+    )
+    .await;
+    assert_eq!(garde, json!({ "hasToken": true }));
+    let (_, vu) = demander(&lance, "GET /api/downloads", None).await;
+    assert_eq!(vu["hasToken"], true);
+    assert!(!vu.to_string().contains("hf_abcdefghijklmnop"));
+    let (_, retire) = demander(&lance, "POST /api/downloads/token", Some(json!({ "token": "" }))).await;
+    assert_eq!(retire, json!({ "hasToken": false }));
+    let (statut, inconnu) = demander(&lance, "POST /api/downloads/start", Some(json!({ "id": "inconnu" }))).await;
+    assert_eq!((statut, inconnu["error"].clone()), (404, json!("Modèle introuvable.")));
+    let (statut, arrete) = demander(&lance, "POST /api/downloads/cancel", Some(json!({}))).await;
+    assert_eq!((statut, arrete["state"].clone()), (200, json!("idle")));
+    // Un modèle livré dont une licence est à conditions : rien ne part sans la confirmation.
+    let (_, licences) = demander(&lance, "GET /api/model-licenses", None).await;
+    let restreint = licences
+        .as_object()
+        .unwrap()
+        .iter()
+        .find(|(_, liste)| liste[0]["restricted"] == true)
+        .map(|(id, _)| id.clone())
+        .unwrap();
+    let (statut, refus) = demander(&lance, "POST /api/downloads/start", Some(json!({ "id": restreint }))).await;
+    assert_eq!(statut, 409, "{refus}");
+    assert!(refus["error"].as_str().unwrap().contains("à conditions"), "{refus}");
+    arreter(lance).await;
+}
+
+/// Les licences des workflows livrés, comparées à celles que l'ancien code calcule sur les mêmes fichiers
+/// (lib/model-license-list.mjs sur runner/workflows et runner/downloads.json, sans workflow de l'utilisateur).
+#[tokio::test]
+async fn les_licences_sont_celles_de_l_ancien_code() {
+    let dossier = tempfile::tempdir().unwrap();
+    let lance = lancer_sur(&dossier.path().join("data"), &dossier.path().join("models")).await;
+    let (statut, licences) = demander(&lance, "GET /api/model-licenses", None).await;
+    assert_eq!(statut, 200);
+    let attendu = std::process::Command::new("node")
+        .arg("--input-type=module")
+        .arg("-e")
+        .arg(
+            "import { readFileSync, readdirSync } from 'node:fs';\
+             import { licensesByWorkflow } from './lib/model-license-list.mjs';\
+             const w = readdirSync('runner/workflows').sort().map(f => JSON.parse(readFileSync('runner/workflows/' + f, 'utf8')));\
+             process.stdout.write(JSON.stringify(licensesByWorkflow(w, JSON.parse(readFileSync('runner/downloads.json', 'utf8')))));",
+        )
+        .current_dir(depot())
+        .output();
+    let Some(sortie) = attendu.ok().filter(|sortie| sortie.status.success()) else {
+        eprintln!("node absent : comparaison sautée");
+        arreter(lance).await;
+        return;
+    };
+    let attendu: Value = serde_json::from_slice(&sortie.stdout).unwrap();
+    assert_eq!(licences, attendu);
+    assert!(!licences.as_object().unwrap().is_empty());
+    arreter(lance).await;
+}

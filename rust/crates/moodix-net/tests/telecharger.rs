@@ -409,3 +409,56 @@ async fn http_hors_de_cette_machine_est_refuse() {
     .unwrap_err();
     assert_eq!(refus.code, Code::TelechargementAdresseRefusee);
 }
+
+/// Un `.partie` sans marque (un fichier partiel d'avant) : repris par `Range` seul quand l'empreinte attendue est
+/// connue et que la demande le permet ; jamais sinon.
+#[tokio::test]
+async fn un_partiel_sans_marque_se_reprend_seulement_avec_son_empreinte() {
+    let corps = contenu(9, 50_000);
+    let serveur = serveur({
+        let corps = corps.clone();
+        move |recue| {
+            let debut = recue
+                .entete("range")
+                .and_then(|plage| plage.strip_prefix("bytes="))
+                .and_then(|plage| plage.strip_suffix('-'))
+                .and_then(|debut| debut.parse::<usize>().ok());
+            match debut {
+                Some(debut) => Reponse {
+                    statut: 206,
+                    entetes: vec![(
+                        "Content-Range".into(),
+                        format!("bytes {debut}-{}/{}", corps.len() - 1, corps.len()),
+                    )],
+                    corps: corps[debut..].to_vec(),
+                    ..Reponse::default()
+                },
+                None => Reponse {
+                    statut: 200,
+                    corps: corps.clone(),
+                    ..Reponse::default()
+                },
+            }
+        }
+    })
+    .await;
+    let dossier = tempfile::tempdir().unwrap();
+    let vers = dossier.path().join("ancien.bin");
+    std::fs::write(chemin_partiel(&vers), &corps[..20_000]).unwrap();
+    let mut demande = demande(&serveur, &vers, &corps);
+    demande.reprendre_sans_marque = true;
+    essayer(&demande).await.unwrap();
+    assert_eq!(std::fs::read(&vers).unwrap(), corps);
+    let recues = serveur.recues.lock().unwrap().clone();
+    assert_eq!(recues[0].entete("range"), Some("bytes=20000-"));
+    assert_eq!(recues[0].entete("if-range"), None);
+    // Sans empreinte attendue, le même fichier partiel repart de zéro.
+    let autre = dossier.path().join("sans-empreinte.bin");
+    std::fs::write(chemin_partiel(&autre), &corps[..20_000]).unwrap();
+    let mut sans = demande.clone();
+    sans.vers = autre.clone();
+    sans.sha256 = None;
+    essayer(&sans).await.unwrap();
+    assert_eq!(serveur.recues.lock().unwrap()[1].entete("range"), None);
+    assert_eq!(std::fs::read(&autre).unwrap(), corps);
+}

@@ -167,6 +167,10 @@ fn ancien(racine: &Path) -> PathBuf {
         &data.join("history-journal.jsonl"),
         b"{\"date\":\"2026-12-01T00:00:00.000Z\",\"event\":\"corbeille\",\"id\":\"x\"}\npas du json\n",
     );
+    ecrire(
+        &data.join("models.json"),
+        br#"{"version":1,"models":[{"modelPath":"F:/modeles/x.gguf","projectorPath":"","name":"X"}],"excluded":[]}"#,
+    );
     // Ce qui ne se lit jamais : les clés et les comptes.
     ecrire(&data.join("remote-llm-keys.json"), b"{\"secret\":1}");
     ancien
@@ -268,6 +272,12 @@ fn un_ancien_dossier_est_repris_entier_sans_etre_touche() {
     assert_eq!(
         crate::reglages::lire_dans(&connexion, crate::reglages::Cle::Consignes).unwrap(),
         Some(json!("En noir et blanc."))
+    );
+    assert_eq!(
+        crate::reglages::lire_dans(&connexion, crate::reglages::Cle::Modeles)
+            .unwrap()
+            .unwrap()["models"][0]["name"],
+        "X"
     );
     assert_eq!(crate::projets::liste(&connexion).unwrap().len(), 2);
     // Les médias copiés, jamais déplacés.
