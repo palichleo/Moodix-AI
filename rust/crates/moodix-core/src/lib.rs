@@ -5,6 +5,7 @@
 
 pub mod annulation;
 pub mod chemins;
+pub mod disque;
 pub mod erreur;
 pub mod evenements;
 pub mod fichiers;
