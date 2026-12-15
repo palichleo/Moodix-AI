@@ -18,11 +18,14 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
-type Repondre = dyn Fn(&str) -> Option<(u16, Vec<(String, String)>, Vec<u8>)> + Send + Sync;
+/// Ce que le serveur répond : statut, en-têtes, corps.
+type Repondu = (u16, Vec<(String, String)>, Vec<u8>);
+
+type Repondre = dyn Fn(&str) -> Option<Repondu> + Send + Sync;
 
 /// Un serveur qui note le chemin et le corps de chaque demande ; `None` : aucune réponse.
 async fn serveur(
-    repondre: impl Fn(&str) -> Option<(u16, Vec<(String, String)>, Vec<u8>)> + Send + Sync + 'static,
+    repondre: impl Fn(&str) -> Option<Repondu> + Send + Sync + 'static,
 ) -> (String, Arc<Mutex<Vec<(String, String)>>>) {
     let ecoute = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let adresse = format!("http://{}", ecoute.local_addr().unwrap());
@@ -88,7 +91,7 @@ async fn serveur(
     (adresse, vues)
 }
 
-fn json_200(valeur: &Value) -> Option<(u16, Vec<(String, String)>, Vec<u8>)> {
+fn json_200(valeur: &Value) -> Option<Repondu> {
     Some((
         200,
         vec![("Content-Type".into(), "application/json".into())],
