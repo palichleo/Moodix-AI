@@ -1,0 +1,159 @@
+{
+  "create_image": {
+    "output": "image",
+    "summary": "Create a new image from a description, or modify an image.",
+    "guidance": "Use only when the user asks for an image to be produced or changed (not the character to put in a video: replace_character makes it); writing or improving a prompt alone does not mean generating. The image model only sees the images passed in source and reference: an image that is only described in the prompt is not used.",
+    "prompt": "The whole image, written for an image model that knows nothing of this conversation: three to six sentences in English. Say the subject with its concrete look (age, expression, pose, clothes, colours, materials), the place and what is behind, the framing (how close, from which angle, what is in the foreground), the light and the colours, and the kind of picture (photo with its lens and film look, illustration, painting, 3D render). Text to write in the image goes in quotes, in the language asked. Only concrete, visible things: a word like \"beautiful\" or \"high quality\" alone says nothing. Keep everything the user asked for.",
+    "roles": {
+      "source": { "media": ["image"], "description": "Image to modify. Omit to create a new image." },
+      "reference": {
+        "media": ["image"],
+        "many": true,
+        "description": "Images whose subject, character or style must be reused."
+      }
+    },
+    "arguments": {
+      "series": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 19,
+        "items": { "type": "string", "minLength": 1, "maxLength": 3000 },
+        "description": "Only when the user asks for several images at once (« fais 10 images de ce style »): the prompts of the other images, one per image, each complete and written like prompt, which is the first image. All are made one after another with the same source, references and settings, in one call. Leave it out for a single image."
+      }
+    }
+  },
+  "create_video": {
+    "output": "video",
+    "summary": "Create a video clip from a description, optionally starting or ending on given images or keeping a subject from reference images.",
+    "guidance": "Propose a video only when the user asks for one. To put the character of an image in place of someone in an existing video, the tool is replace_character, not this one. Every video is shown to the user, who can edit it before it runs. The video model only sees the images passed in start_image, end_image and reference: an image that is only described in the prompt is not used. When the request involves several images, pass every one of them, each in the role that fits. Before generating, agree on the video with the user in one short spoken message, without a tool: five lines at most, plain sentences, no headings, no lists, no bold. Say how you understand the clip, the length in seconds, what each image is for, then ask one to three questions only about what is still open or could be read two ways, and ask for their go. Do not write the full prompt there. Call this tool once they answered.",
+    "prompt": "The whole clip, written for a video model that knows nothing of this conversation: one paragraph of five to eight sentences in English, present tense, in the order things happen. Say what is seen (who or what, with their look: age, hair, clothes, colours, materials; the place, the time of day, the light), then what happens beat by beat with the gestures and their pace, then how the camera moves (from where to where, how fast, how it ends), the look of the picture (live action, animation, film grain, lens), and the sound, since the clip has sound: ambience, noises, and any spoken words in quotes, in the language they are spoken. With a start image, still describe in a sentence what that image shows, then put the detail on what moves, what changes and where the camera goes. Only concrete, visible or audible things: a word like \"cinematic\" or \"smooth\" alone says nothing. Keep everything the user asked for, in their order. Naming an image here does not show it to the video model.",
+    "roles": {
+      "start_image": {
+        "media": ["image"],
+        "description": "Image the video starts on, as its first frame: the choice to animate an image or to make a video from it."
+      },
+      "end_image": {
+        "media": ["image"],
+        "description": "Image the clip must end on exactly, as its last frame. Only when the user asks for that in so many words (an end image, a last frame, \"finit sur cette image\"). A place, an object or a person the camera goes to, reveals or discovers during the clip is not an end image: pass it in reference."
+      },
+      "reference": {
+        "media": ["image"],
+        "many": true,
+        "description": "Images of a person, a character, an object or a place that must appear in the clip, kept as they look: also what the camera goes to or reveals during the clip (the camera then turns to a door: the image of that door is a reference). They are not frames of the clip: to animate an image, use start_image. Between end_image and reference, choose reference unless the user asked for an exact last frame."
+      },
+      "dialogue": {
+        "media": ["audio"],
+        "hand": true,
+        "description": "A spoken line, as a sound, the clip says: its sound is kept and the picture is drawn to it, the clip as long as the sound. Given by the user in the Studio only."
+      }
+    }
+  },
+  "extend_video": {
+    "output": "video",
+    "summary": "Continue an existing video with a new shot that follows its last frames.",
+    "guidance": "Every video is shown to the user, who can edit it before it runs. Before generating, agree with the user in one short spoken message, without a tool (five lines at most, plain sentences, no lists), on what happens next and for how many seconds; call this tool once they answered.",
+    "prompt": "What happens next, written for a video model that only sees the last frames of the source: three to six sentences in English, present tense. Say who or what is on screen in a few words, then the new action beat by beat, how the camera moves and ends, and the sound (ambience, noises, spoken words in quotes, in the language they are spoken). Only concrete, visible or audible things.",
+    "roles": {
+      "source": { "media": ["video"], "required": true, "description": "Video to continue." },
+      "reference": {
+        "media": ["image"],
+        "many": true,
+        "description": "Images of a person, a character, an object or a place that must appear in the continuation, kept as they look: someone who enters the shot, or what the camera turns to. Not frames of the clip."
+      },
+      "end_image": {
+        "media": ["image"],
+        "hand": true,
+        "description": "Image the continuation must end on exactly, as its last frame. Asked by the user's own hand only (the Studio, the Bobine): never offered to the chat model."
+      }
+    }
+  },
+  "replace_character": {
+    "output": "video",
+    "summary": "Replace a person of an existing video with the character of an image: the new video keeps the motion, the framing, the scene and the sound of the source video.",
+    "guidance": "Use when the user gives a video and wants a character in it in place of someone (\"remplace le pingouin par un joueur de volley\", \"mets la femme de cette image à sa place\"). Call it at once, without asking the user anything first. If the user gave an image of the character, pass it in reference. If not, never make one with create_image: describe the character in character, and the application makes its image, shows it to the user to keep or redo, then runs the replacement. The character takes the place, the size and the moves of the one replaced: it cannot be drawn bigger, say so if asked. To change a replacement already made, call this tool again with the same source (the video followed, not the result) and the same reference, with the change in prompt; extend_video only continues a video in time. Not to create a video from a description (create_video). The new video lasts as long as its source, up to ten seconds, and keeps its format.",
+    "prompt": "One or two sentences in English: who replaces whom, and what the user asked beyond the replacement itself (a detail to keep, a change). The application writes the full prompt from the pictures.",
+    "arguments": {
+      "character": {
+        "type": "string",
+        "minLength": 3,
+        "maxLength": 600,
+        "description": "Only when there is no image of the character: who to draw, in English, as they look (kind, age, hair, clothes with their colours), e.g. a male volleyball player with short dark hair, a blue jersey and white shorts. The application makes the image, the user checks it."
+      }
+    },
+    "roles": {
+      "source": {
+        "media": ["video"],
+        "required": true,
+        "description": "Video whose motion, scene and sound are kept: the person to replace is in it."
+      },
+      "reference": {
+        "media": ["image"],
+        "description": "Image of the character who takes that person’s place, kept as they look. Leave it out and use character when the user has no image of them."
+      }
+    }
+  },
+  "create_audio": {
+    "output": "audio",
+    "summary": "Create music (a song with sung lyrics, or an instrumental piece) or sound effects from a description.",
+    "guidance": "Use only when the user asks for music or a sound to be produced; writing lyrics alone does not mean generating. Every sound is shown to the user, who can edit it before it runs. You cannot hear the result: to judge it, ask the user. For a song, write the lyrics in full yourself unless the user gave them, and pass them in lyrics.",
+    "prompt": "The sound, written for an audio model that knows nothing of this conversation, in English. For music: a comma-separated list of tags, then one sentence: genre and era, mood, tempo in BPM, key if it matters, the instruments, the voice (female or male, its tone, sung or rapped) or \"instrumental\", and the production (lo-fi, live room, polished studio). For a sound effect: one or two sentences saying what makes the sound, the material, the action and its rhythm, the place and its acoustics (small room, open field, street), how near it is, and what comes before or after. Only concrete, audible things: a word like \"epic\" or \"beautiful\" alone says little. Never put the lyrics here.",
+    "roles": {}
+  },
+  "upscale": {
+    "output": "source",
+    "summary": "Increase the resolution and sharpness of an existing image or video.",
+    "guidance": "Use when the user wants a larger or sharper version of an existing result.",
+    "roles": {
+      "source": { "media": ["image", "video"], "required": true, "description": "Image or video to upscale." }
+    }
+  },
+  "interpolate": {
+    "output": "video",
+    "summary": "Make an existing video smoother by adding intermediate frames.",
+    "guidance": "Use when the user wants a smoother or slow-motion version of an existing video.",
+    "roles": {
+      "source": { "media": ["video"], "required": true, "description": "Video to make smoother." }
+    }
+  },
+  "refilm_video": {
+    "output": "video",
+    "hand": true,
+    "summary": "Film an existing video again from another camera, placed by hand: the same scene, motion and sound, seen from another angle.",
+    "guidance": "Asked by the user's own hand only, in the Studio, where the camera is placed (lib/refilm.mjs): never offered to the chat model. No prompt and no length: the video says what is filmed, and keeps its length and its format. Its size is its own, or a smaller one chosen in the Studio (size); a larger one only takes longer.",
+    "arguments": {
+      "camera": {
+        "type": "object",
+        "description": "The camera held, or the one of the end when it moves: azimuth (degrees to the right of the camera of the video), elevation (degrees above it), distance (1: as far as it stood)."
+      },
+      "camera_start": {
+        "type": "object",
+        "description": "Only when the camera moves: the one of the start, as camera."
+      },
+      "pivot": {
+        "type": "object",
+        "description": "The point the camera turns around, x and y from 0 to 1 on the first frame. Without it: the middle of the frame."
+      },
+      "size": {
+        "type": "object",
+        "description": "The size the video is filmed again at, width and height in pixels: multiples of 32, at most its own, of its shape within 10 % (it is shrunk to cover it, then cut in its middle). Without it: its own, cut down to multiples of 32."
+      }
+    },
+    "roles": {
+      "source": { "media": ["video"], "required": true, "description": "Video whose camera is changed." }
+    }
+  },
+  "create_object": {
+    "output": "object",
+    "hand": true,
+    "summary": "Make an object in 3D, to turn around, from one image of it or several views of the same object.",
+    "guidance": "Asked by the user's own hand only, in the Studio, never by the chat model. No prompt.",
+    "roles": {
+      "source": {
+        "media": ["image"],
+        "required": true,
+        "many": true,
+        "description": "Images of the object: the first, then other views of the same object (side, back)."
+      }
+    }
+  }
+}

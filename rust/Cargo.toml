@@ -24,6 +24,10 @@ indexmap = { version = "2", features = ["serde"] }
 # Le coffre des clés (moodix-core::coffre) : Windows, Trousseau de Mac, Secret Service de Linux (zbus, sans C).
 keyring = "4"
 
+# Le texte envoyé au modèle de chat (étape 6) : les reconnaissances de phrases de l'ancien code, avec leurs regards
+# en arrière (lookbehind), que la bibliothèque regex n'a pas.
+fancy-regex = "0.21"
+
 # Les références, les bobines, la Distribution et les vignettes (étape 2).
 base64 = "0.22"
 tokio-util = { version = "0.7", features = ["io"] }
