@@ -117,6 +117,8 @@ pub struct Pose {
     pub cartes: Option<Vec<String>>,
     /// Le compte de Moodix a mis tout le modèle sur sa carte.
     pub entier: bool,
+    /// Les couches données à la carte (0 : le processeur seul).
+    pub couches_gpu: i64,
 }
 
 /// L'adresse du llama-server prêt, pour lui parler.
@@ -593,6 +595,7 @@ impl Moteur {
                 cartes,
                 // Dit par le compte de Moodix seulement.
                 entier: couches > 0 && placement.entier,
+                couches_gpu: couches,
             });
             interieur.avis = avis.clone();
             interieur.progression = None;

@@ -5,17 +5,20 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::Router;
 use axum::body::Body;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get as route_get, post as route_post};
-use moodix_core::file::{Demande, Genre, Politique, Refus};
+use moodix_core::file::{Acces, Demande, Genre, Lieu, Politique, Refus};
 use moodix_core::{Code, Probleme};
+use moodix_engines::etat::EtatModele;
+use moodix_engines::llama::Lancement;
+use moodix_engines::reglages::ConfigLlm;
 use moodix_models::conseil::{self, Machine};
-use moodix_models::llama::{Builds, Systeme, VERSIONS};
+use moodix_models::llama::{Builds, Installe, Systeme, VERSIONS};
 use moodix_store::reglages::{self, Cle};
 use serde_json::{Map, Value, json};
 
@@ -163,7 +166,7 @@ async fn installer(State(etat): State<Etat>) -> Resultat {
         let _place = place;
         // Le build en usage reste sur le disque quoi qu'il arrive : c'est celui où revenir.
         if let Ok(installe) = lui.llama.builds.installer(&en_usage).await
-            && let Err(probleme) = mettre_en_service(&lui, &installe.chemin).await
+            && let Err(probleme) = mettre_en_service(&lui, &installe).await
         {
             lui.llama.builds.poser(&[
                 ("state", json!("error")),
@@ -186,18 +189,147 @@ impl Drop for Liberer {
     }
 }
 
-/// Le build gardé devient le moteur du chat. Aucun modèle ne tourne encore dans ce serveur : son chemin est écrit
-/// dans les réglages. Le recharger sur le nouveau build et revenir à l'ancien s'il ne le lit pas : étape 4.
-async fn mettre_en_service(etat: &Etat, chemin: &std::path::Path) -> Result<(), Probleme> {
-    let mut config = match reglages::lire(&etat.base, Cle::Config).await? {
-        Some(Value::Object(config)) => config,
-        Some(_) | None => match serde_json::to_value(moodix_engines::reglages::ConfigLlm::default()) {
-            Ok(Value::Object(config)) => config,
-            Ok(_) | Err(_) => Map::new(),
-        },
-    };
-    config.insert("enginePath".into(), json!(chemin.to_string_lossy()));
-    reglages::ecrire(&etat.base, Cle::Config, &Value::Object(config)).await
+/// Le modèle de chat est-il libre pour changer de moteur ? Ni réponse, ni création, ni autre changement, ni
+/// chargement ou arrêt en cours.
+fn modele_libre(etat: &Etat) -> bool {
+    let tenu = etat.file.en_cours().iter().any(|(genre, _)| {
+        matches!(
+            genre,
+            Genre::Creation | Genre::ReponseChat | Genre::DemandeChat | Genre::ChargementModeleChat
+        )
+    });
+    !tenu
+        && !etat.moteurs.chat.occupe()
+        && !matches!(
+            etat.moteurs.chat.etat_seul(),
+            EtatModele::Loading | EtatModele::Stopping
+        )
+}
+
+/// Écrit le moteur du chat dans ses réglages (seulement lui : un réglage gardé entre-temps reste).
+async fn ecrire_le_moteur(etat: &Etat, chemin: &str) -> Result<ConfigLlm, Probleme> {
+    let mut config = crate::routes::moteurs::config(etat).await?;
+    config.engine_path = chemin.to_string();
+    reglages::ecrire(&etat.base, Cle::Config, &config.en_json()).await?;
+    Ok(config)
+}
+
+/// Le build gardé devient le moteur du chat (`useLlama`) : une fois le modèle libre, il est arrêté, le réglage
+/// changé, et le modèle redémarré sur le nouveau build. S'il n'y démarre pas, le build d'avant revient.
+async fn mettre_en_service(etat: &Etat, installe: &Installe) -> Result<(), Probleme> {
+    let builds = &etat.llama.builds;
+    builds.poser(&[
+        ("state", json!("switching")),
+        ("step", json!("Mise en service dès que le modèle est libre…")),
+    ]);
+    let limite = Instant::now() + Duration::from_secs(15 * 60);
+    loop {
+        // L'application qui se ferme : rien n'est mis en service, et surtout rien n'est écrit.
+        if etat.arret.est_annulee() {
+            return Err(Probleme::new(Code::LlamaApplicationFermee));
+        }
+        if modele_libre(etat) {
+            break;
+        }
+        if Instant::now() > limite {
+            return Err(Probleme::new(Code::LlamaResteOccupe));
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+    let _place = etat
+        .file
+        .prendre(
+            Demande::new(Genre::ChargementModeleChat, &[(Lieu::ModeleChat, Acces::Seul)], false),
+            Politique::Attendre,
+        )
+        .await
+        .map_err(|_| Probleme::new(Code::LlamaApplicationFermee))?;
+    let chat = &etat.moteurs.chat;
+    let ancien = crate::routes::moteurs::config(etat).await?.engine_path;
+    let relancer = chat.etat_seul() == EtatModele::Ready;
+    if relancer {
+        chat.arreter().await;
+    }
+    let config = ecrire_le_moteur(etat, &installe.chemin.to_string_lossy()).await?;
+    if relancer {
+        builds.poser(&[(
+            "step",
+            json!(format!("Chargement du modèle sur llama.cpp {}…", installe.tag)),
+        )]);
+        // `demarrer` rend la main le programme lancé : le modèle lui-même est attendu, chargé ou en échec (un build
+        // qui ne le lit pas, un argument qu'il ne connaît pas), avant d'être gardé.
+        let echec = match chat.demarrer(Lancement::depuis(&config)).await {
+            Err(probleme) => probleme.texte(),
+            Ok(()) => {
+                let fin = Instant::now() + Duration::from_secs(330);
+                while chat.etat_seul() == EtatModele::Loading && !etat.arret.est_annulee() && Instant::now() < fin {
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                }
+                // L'application qui se ferme pendant le chargement : arrêté exprès, rien n'est dit contre le build.
+                if etat.arret.est_annulee() && chat.etat_seul() == EtatModele::Loading {
+                    builds.poser(&[
+                        ("state", json!("error")),
+                        ("step", json!("")),
+                        (
+                            "error",
+                            json!(
+                                Probleme::new(Code::LlamaFermeePendantChargement)
+                                    .avec("tag", &installe.tag)
+                                    .texte()
+                            ),
+                        ),
+                    ]);
+                    return Ok(());
+                }
+                // Arrêté exprès entre-temps (le Studio a pris la carte) : rien n'est dit contre le build.
+                if matches!(chat.etat_seul(), EtatModele::Error | EtatModele::Loading) {
+                    let erreur = match chat.erreur() {
+                        erreur if erreur.is_empty() => Probleme::new(Code::LlamaModelePasCharge).texte(),
+                        erreur => erreur,
+                    };
+                    let dit = chat.journal().into_iter().rev().find(|ligne| {
+                        let ligne = ligne.to_ascii_lowercase();
+                        ["error", "failed", "unknown", "invalid"]
+                            .iter()
+                            .any(|mot| ligne.contains(mot))
+                    });
+                    match dit {
+                        Some(dit) => {
+                            let court: String = dit.chars().take(300).collect();
+                            format!("{erreur} ({court})")
+                        }
+                        None => erreur,
+                    }
+                } else {
+                    String::new()
+                }
+            }
+        };
+        if !echec.is_empty() {
+            chat.arreter().await;
+            let remise = ecrire_le_moteur(etat, &ancien).await?;
+            if !etat.arret.est_annulee() {
+                let _ = chat.demarrer(Lancement::depuis(&remise)).await;
+            }
+            builds.poser(&[
+                ("state", json!("error")),
+                ("step", json!("")),
+                (
+                    "error",
+                    json!(
+                        Probleme::new(Code::LlamaNeDemarrePasAvecModele)
+                            .avec("tag", &installe.tag)
+                            .avec("label", &installe.label)
+                            .avec("echec", echec)
+                            .texte()
+                    ),
+                ),
+            ]);
+            return Ok(());
+        }
+    }
+    builds.poser(&[("state", json!("done")), ("step", json!("")), ("used", json!(true))]);
+    Ok(())
 }
 
 /// « Conseillé pour votre carte » : rien (le bloc n'est pas montré), ou le modèle et sa version ici.

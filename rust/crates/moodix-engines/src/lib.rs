@@ -8,11 +8,17 @@
 //!
 //! Dépend de `moodix-core`, `moodix-machine`, `moodix-models` et `moodix-net`.
 
+pub mod builds;
 pub mod contexte;
+pub mod dictee;
 pub mod etat;
+mod formulaire;
 pub mod llama;
 pub mod reglages;
+pub mod son;
+pub mod telechargement;
 mod texte;
+pub mod voix;
 
 /// Le corps JSON d'une réponse d'un moteur.
 pub(crate) async fn lire_json(reponse: reqwest::Response) -> Result<serde_json::Value, moodix_core::Probleme> {

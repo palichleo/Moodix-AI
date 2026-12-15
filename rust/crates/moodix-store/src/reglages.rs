@@ -20,6 +20,10 @@ pub enum Cle {
     Consignes,
     /// Les fichiers des prises effacées que Windows tenait encore, réessayés (effacements.json).
     Effacements,
+    /// La dictée : sa langue, sa place, ses mots (dictation.json).
+    Dictee,
+    /// La voix : son modèle et le dossier de ses fichiers (voice.json).
+    Voix,
 }
 
 impl Cle {
@@ -30,6 +34,8 @@ impl Cle {
             Cle::Generation => "generation",
             Cle::Consignes => "consignes",
             Cle::Effacements => "effacements",
+            Cle::Dictee => "dictee",
+            Cle::Voix => "voix",
         }
     }
 }

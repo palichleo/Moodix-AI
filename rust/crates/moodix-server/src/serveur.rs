@@ -5,6 +5,7 @@ use std::fs::{self, OpenOptions, TryLockError};
 use std::io;
 use std::net::SocketAddr;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
@@ -122,23 +123,31 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
     })?;
     let adresse = ecoute.local_addr().map_err(Probleme::interne)?;
     let fil = Fil::new(GARDES);
+    let file = File::new(Some(fil.clone()));
+    let moteurs = Arc::new(routes::moteurs::Moteurs::new(&dossiers, file.clone()));
+    let qui = {
+        let (moteurs, file) = (moteurs.clone(), file.clone());
+        Box::new(move || moteurs.qui(&file).to_string())
+    };
     let etat = Etat::new(Interieur {
         installation: installation(&dossiers),
         revision: revision(&page),
         jeton: hex::encode(rand::random::<[u8; 32]>()),
         secret_medias,
         port: adresse.port(),
-        file: File::new(Some(fil.clone())),
+        file,
         fil,
         arret: Annulation::new(),
-        machine: routes::machine::Machine::new(),
+        machine: routes::machine::Machine::new(qui),
         llama: routes::llama::Llama::new(&dossiers.donnees),
+        moteurs,
         session: std::sync::Arc::default(),
         dossiers,
         base,
         page,
     });
     routes::donnees::au_lancement(&etat).await;
+    routes::moteurs::au_lancement(&etat).await;
     let instance = etat.dossiers.donnees.join("moodix.instance");
     let dit = json!({ "pid": std::process::id(), "port": adresse.port(), "version": moodix_core::VERSION });
     ecrire_entier(&instance, dit.to_string().as_bytes()).map_err(Probleme::interne)?;
@@ -199,6 +208,8 @@ async fn arreter_le_travail(etat: &Etat) {
         tracing::warn!("arrêt sans attendre la fin de : {:?}", etat.file.en_cours());
     }
     etat.file.fermer();
+    // Chaque moteur arrêté : la carte et la mémoire rendues avant que le serveur ne dise qu'il a fini.
+    etat.moteurs.fermer().await;
     if let Err(erreur) = etat
         .base
         .avec(|connexion| connexion.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);"))

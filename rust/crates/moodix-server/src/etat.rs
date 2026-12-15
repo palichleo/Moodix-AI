@@ -39,6 +39,8 @@ pub struct Interieur {
     pub machine: crate::routes::machine::Machine,
     /// Les builds de llama.cpp (moodix-models).
     pub llama: crate::routes::llama::Llama,
+    /// Les moteurs : le modèle de chat, la dictée, la voix (moodix-engines).
+    pub moteurs: Arc<crate::routes::moteurs::Moteurs>,
 }
 
 impl Etat {

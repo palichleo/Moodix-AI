@@ -10,7 +10,7 @@ pub mod llama;
 pub mod machine;
 mod medias;
 mod modeles;
-mod moteurs;
+pub mod moteurs;
 mod references;
 pub mod systeme;
 mod vignettes;
