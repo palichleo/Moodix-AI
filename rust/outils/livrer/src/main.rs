@@ -5,6 +5,8 @@
 //!   pour le nom de l'utilisateur, son dossier et le dépôt ;
 //! - les bibliothèques compilées dedans sont listées avec leur licence (`BIBLIOTHEQUES.txt`, livrée à côté du
 //!   programme, et gardée dans le dépôt pour Windows), et aucune n'est sous une licence GPL seule ;
+//! - rien de la mise au point n'y est : ni les routes du contrôle d'interface (`/api/essai`), ni le faux
+//!   fournisseur des essais (`MOODIX_FOURNISSEURS`), qu'une compilation `--release` laisse de côté ;
 //! - sa taille est dite.
 //!
 //! Le programme et sa liste vont dans `rust/target/livraison/moodix/` ; la compilation dans `rust/target/livraison/`
@@ -36,6 +38,17 @@ fn traces(octets: &[u8], mots: &[String]) -> Vec<String> {
         }
     }
     trouves
+}
+
+/// Ce que seule une compilation de mise au point contient (rust/ARCHITECTURE.md § 10).
+const MISE_AU_POINT: [&str; 2] = ["/api/essai", "MOODIX_FOURNISSEURS"];
+
+/// Ce que `octets` garde de la mise au point.
+fn mise_au_point(octets: &[u8]) -> Vec<&'static str> {
+    MISE_AU_POINT
+        .into_iter()
+        .filter(|mot| octets.windows(mot.len()).any(|fenetre| fenetre == mot.as_bytes()))
+        .collect()
 }
 
 /// Les bibliothèques liées au programme, comme `cargo tree --format "{p}|{l}"` les nomme, chacune une fois et
@@ -166,6 +179,10 @@ fn livrer() -> Result<String, String> {
             gardes.join(", ")
         ));
     }
+    let essais = mise_au_point(&octets);
+    if !essais.is_empty() {
+        return Err(format!("Le programme garde la mise au point : {}", essais.join(", ")));
+    }
     let arbre = Command::new(&cargo)
         .current_dir(&espace)
         .args([
@@ -250,6 +267,15 @@ mod essais {
         assert!(
             traces(b"abc", &["ab".to_string()]).is_empty(),
             "trop court pour compter"
+        );
+    }
+
+    #[test]
+    fn un_programme_qui_garde_la_mise_au_point_est_trouve() {
+        assert_eq!(mise_au_point(b"GET /api/status\0MOODIX_PORT"), Vec::<&str>::new());
+        assert_eq!(
+            mise_au_point(b"x/api/essai/reprendre\0MOODIX_FOURNISSEURS="),
+            ["/api/essai", "MOODIX_FOURNISSEURS"]
         );
     }
 

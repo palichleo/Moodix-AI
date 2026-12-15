@@ -884,10 +884,19 @@ function cubeGlb() {
 
 const data = await mkdtemp(join(tmpdir(), 'moodix-check-data-')),
   profile = await mkdtemp(join(tmpdir(), 'moodix-check-browser-'));
+// (Réécriture en Rust) `MOODIX_CHECK_SERVEUR=<programme>`: the check goes through the page as served by that program
+// (`<programme> serve`, rust/ARCHITECTURE.md), on the same empty data folder; never noted as passed for a commit.
+// Unset, the server of this folder, as always. That program keeps its records in its base, not in files: what the
+// check gives the server of this folder as files, it writes in a former folder of Moodix (`former`), and that program
+// takes it in as it takes a user's in (`reprendre`). Its keys in a file of its data folder, never in the keyring of
+// the system (`MOODIX_COFFRE`).
+const OTHER_SERVER = process.env.MOODIX_CHECK_SERVEUR || '',
+  otherEnv = { ...process.env, MOODIX_COFFRE: 'fichier' },
+  former = OTHER_SERVER ? await mkdtemp(join(tmpdir(), 'moodix-check-ancien-')) : '';
 // A LLM registered, so that the message box is there (without one, the card of the first launch
 // takes its place: tests/etats.mjs). Its files need not exist: nothing starts it here.
 await writeFile(
-  join(data, 'config.json'),
+  join(former || data, 'config.json'),
   JSON.stringify({
     enginePath: join(data, 'llama-server.exe'),
     modelPath: join(data, 'modele.gguf'),
@@ -900,15 +909,17 @@ await writeFile(
 // The server in a process of its own: its work in the background (status, folders) must not hold
 // up the messages of the browser here.
 const serverFile = pathToFileURL(fileURLToPath(new URL('../server.mjs', import.meta.url))).href;
-// (Réécriture en Rust) `MOODIX_CHECK_SERVEUR=<programme>`: the check goes through the page as served by that program
-// (`<programme> serve`, rust/ARCHITECTURE.md), on the same empty data folder; never noted as passed for a commit.
-// Unset, the server of this folder, as always.
-const OTHER_SERVER = process.env.MOODIX_CHECK_SERVEUR || '';
+if (OTHER_SERVER)
+  await new Promise((resolve, reject) => {
+    const taking = spawn(OTHER_SERVER, ['reprendre', former, '--data-dir', data], { stdio: ['ignore', 'ignore', 'inherit'], env: otherEnv });
+    taking.once('error', reject);
+    taking.once('exit', code => (code === 0 ? resolve() : reject(new Error('la reprise des réglages a échoué (' + code + ')'))));
+  });
 const server = OTHER_SERVER
   ? spawn(
       OTHER_SERVER,
       ['serve', '--port', '0', '--data-dir', data, '--public-dir', fileURLToPath(new URL('../public', import.meta.url))],
-      { stdio: ['ignore', 'pipe', 'pipe'] },
+      { stdio: ['ignore', 'pipe', 'pipe'], env: otherEnv },
     )
   : spawn(
       process.execPath,
@@ -936,6 +947,19 @@ const app = {
     setTimeout(() => reject(new Error('le serveur ne répond pas')), 20000);
   }),
   close: async () => server.kill(),
+};
+// (Réécriture en Rust) What a step has just written as files of the former server (`former`), taken in by the program
+// of MOODIX_CHECK_SERVEUR, added to what it has (its route of development, rust/ARCHITECTURE.md § 10). The server of
+// this folder reads those files itself: nothing to do.
+const takeIn = async () => {
+  if (!OTHER_SERVER) return;
+  const { token } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json(),
+    response = await fetch(app.url + '/api/essai/reprendre', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dossier: former }),
+    });
+  if (!response.ok) throw new Error(`essai/reprendre : ${response.status} ${await response.text()}`);
 };
 // (`--fluidity=window`) A real window, drawn by the graphics card and never held back for being
 // behind another, so that the waits between two frames are those a user would see.
@@ -975,6 +999,7 @@ async function finish(code) {
   await pause(600);
   await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
   await rm(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
+  if (former) await rm(former, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
   process.exit(code);
 }
 try {
@@ -1190,6 +1215,167 @@ try {
       // The page has moved on (a request cancelled): nothing to answer.
     }
   }
+  /**
+   * (Réécriture en Rust) The program of MOODIX_CHECK_SERVEUR leads a turn itself (`POST /api/tours`, rust/ARCHITECTURE.md
+   * § 7): the page never asks /api/chat, and the server shows the turn on its stream of events. While a step imitates
+   * the model (`simulated`), the turn is imitated in its place: each answer of `simulated.replies` is said on the
+   * stream as the turn of the server says it, read by the server in the very type its loop publishes (EvenementTour,
+   * `POST /api/essai/fil`: an event it cannot say fails the step), and the conversation is written as that turn writes
+   * it. These steps check what the page shows; the turn itself is checked by rust/juge/boucle.mjs.
+   */
+  const tours = new Map();
+  let toursMade = 0;
+  async function development(route, body) {
+    const { token } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json(),
+      response = await fetch(app.url + '/api/' + route, {
+        method: route.startsWith('essai/') || body !== undefined ? 'POST' : 'GET',
+        headers: { Authorization: 'Bearer ' + token, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      });
+    if (!response.ok && !(response.status === 404 && route.startsWith('history/')))
+      throw new Error(`${route} : ${response.status} ${await response.text()}`);
+    return response.ok ? response.json() : null;
+  }
+  /** What the page answers a turn (`POST /api/tours/{id}/reponse`), in the form that route takes. */
+  const answerOf = body =>
+    body && typeof body === 'object' && !Array.isArray(body) &&
+    (['execute', 'deny', 'cancel'].includes(body.decision)
+      ? typeof body.requestId === 'string' && body.requestId.length > 0
+      : body.decision === undefined && Boolean(body.said) && typeof body.said === 'object' && !Array.isArray(body.said));
+  async function imitateTour(id, asked) {
+    const tour = tours.get(id),
+      conversationId = asked.conversationId,
+      say = evenement => development('essai/fil', { tour: id, conversationId, evenement }),
+      view = (etat, more = {}) => ({ id, conversationId, etat, texte: '', raisonnement: '', note: '', attente: null, creation: null, fin: null, ...more }),
+      etat = (name, more) => say({ quoi: 'etat', etat: name, tour: view(name, more) }),
+      kept = await development('history/' + encodeURIComponent(conversationId)),
+      messages = [...(kept?.messages ?? []), asked.message];
+    // As the turn writes the conversation (moodix-boucle, `ecrire`): its project, its instructions, unfinished until its end.
+    const save = async incomplete => {
+      const now = await development('history/' + encodeURIComponent(conversationId));
+      await development('history/save', {
+        id: conversationId,
+        messages,
+        incomplete,
+        instructions: asked.instructions ?? '',
+        projectId: asked.project || 'inbox',
+        ...(Number.isInteger(now?.revision) ? { revision: now.revision } : {}),
+      });
+    };
+    const answered = () => new Promise(resolve => (tour.answer = resolve));
+    const done = { rendu: false, modeleAbsent: false, complet: true };
+    try {
+      await save(true);
+      await etat('recu');
+      await etat('contexte');
+      for (;;) {
+        await etat('modele');
+        const reply = simulated?.replies.shift() ?? simulated?.silence ?? 'data: [DONE]\n\n',
+          chunks = reply.split('\n\n').map(frame => frame.replace(/^data: /, '')).filter(frame => frame && frame !== '[DONE]').map(frame => JSON.parse(frame));
+        let words = '',
+          finish = 'stop',
+          request = null;
+        for (const chunk of chunks) {
+          if (chunk.local_tool_request) {
+            request = chunk.local_tool_request;
+            continue;
+          }
+          await say({ quoi: 'morceau', morceau: chunk });
+          words += chunk.choices?.[0]?.delta?.content ?? '';
+          finish = chunk.choices?.[0]?.finish_reason || finish;
+        }
+        if (!request) {
+          messages.push({ role: 'assistant', content: words });
+          await save(false);
+          await say({ quoi: 'fin-de-reponse', note: '', fin: finish });
+          await etat('fini', { fin: done });
+          return;
+        }
+        messages.push({ role: 'assistant', content: words, tool_calls: [request.call] });
+        await save(true);
+        await etat('outil');
+        // (Asked for before the call is said: the page may answer before the next event leaves.)
+        const answer = answered();
+        await say({ quoi: 'appel', demande: request });
+        const result = content => messages.push({ role: 'tool', tool_call_id: request.call.id, content });
+        if (request.kind === 'film') {
+          // notes::film_propose: the film waits in the conversation to be laid in the Bobine.
+          result(JSON.stringify({ status: 'film_proposed', request: request.request,
+            message: 'Ce film attend dans la conversation d’être posé dans la Bobine, la page de montage : rien n’est créé ici. N’écris rien de plus et n’appelle aucun outil pour ce film.' }));
+          await save(true);
+          await etat('outil');
+          await say({ quoi: 'film', demande: request, garde: messages.at(-1), mots: words });
+          await save(false);
+          await etat('fini', { fin: done });
+          return;
+        }
+        if (request.kind === 'remarks' || request.kind === 'choice') {
+          await etat('attente', { attente: request });
+          const said = await answer;
+          if (said.stop) throw said;
+          result(JSON.stringify(said.said));
+          await save(true);
+          await etat('outil');
+          await say({ quoi: 'suite', note: '' });
+          continue;
+        }
+        // A proposal: shown, then decided by the page (moodix-boucle, conduite/creation.rs).
+        await etat('effet');
+        await say({ quoi: 'proposition', demande: request });
+        await etat('attente', { attente: request });
+        const decided = await answer;
+        if (decided.stop) throw decided;
+        if (decided.decision === 'execute') {
+          problems.push([step, 'imitation', 'une proposition imitée acceptée : rien n’est prévu pour la créer']);
+          throw { stop: true };
+        }
+        // moodix_agent::creation::refusee, then its question (avec_question).
+        result(JSON.stringify({
+          status: 'denied',
+          ...(decided.decision === 'cancel' ? { cancelled: 'card' } : {}),
+          message: 'L’utilisateur a refusé cette génération. Ne réessaie pas sans nouvelle demande.',
+          ...(request.question ? { question: request.question } : {}),
+        }));
+        await save(true);
+        await etat('outil');
+        await say({ quoi: 'refusee', question: request.question ?? '' });
+        await save(false);
+        await etat('fini', { fin: done });
+        return;
+      }
+    } catch (error) {
+      if (error?.stop) {
+        await save(true).catch(() => {});
+        await etat('interrompu', { fin: { rendu: false, modeleAbsent: false, complet: false } }).catch(() => {});
+      } else problems.push([step, 'imitation', String(error?.message ?? error).slice(0, 300)]);
+    } finally {
+      tours.delete(id);
+    }
+  }
+  /** The requests of a turn (`/api/tours…`) while a step imitates the model; anything else goes to the server. */
+  async function pausedTour({ requestId, request }) {
+    const answer = (body, code) =>
+      send('Fetch.fulfillRequest', { requestId, responseCode: code, responseHeaders: [{ name: 'Content-Type', value: 'application/json; charset=utf-8' }], body: Buffer.from(body).toString('base64') });
+    const path = new URL(request.url).pathname,
+      body = request.postData ? JSON.parse(request.postData) : null;
+    if (request.method === 'POST' && path === '/api/tours') {
+      const id = 'tour-verif-' + ++toursMade;
+      tours.set(id, { answer: null });
+      await answer(JSON.stringify({ id, conversationId: body.conversationId, etat: 'recu', texte: '', raisonnement: '', note: '', attente: null, creation: null, fin: null }), 202);
+      void imitateTour(id, body);
+      return true;
+    }
+    const [, id, what] = path.match(/^\/api\/tours\/([^/]+)\/(reponse|arreter)$/) ?? [];
+    if (!id || !tours.has(id)) return false;
+    if (what === 'reponse' && !answerOf(body)) {
+      problems.push([step, 'imitation', 'réponse d’un tour hors de la forme que la route prend : ' + JSON.stringify(body).slice(0, 200)]);
+      await answer('{"error":"Demande invalide."}', 400);
+      return true;
+    }
+    tours.get(id).answer?.(what === 'arreter' ? { stop: true } : body);
+    await answer('{}', what === 'reponse' && body.decision ? 202 : 200);
+    return true;
+  }
   async function paused({ requestId, request, responseStatusCode, responseHeaders }) {
     const answer = (body, type = 'application/json; charset=utf-8') =>
       send('Fetch.fulfillRequest', {
@@ -1220,6 +1406,8 @@ try {
         );
       }
       if (!simulated) return await send('Fetch.continueRequest', { requestId });
+      if (OTHER_SERVER && responseStatusCode === undefined && /\/api\/tours(\/|\?|$)/.test(request.url))
+        return (await pausedTour({ requestId, request })) || (await send('Fetch.continueRequest', { requestId }));
       if (responseStatusCode !== undefined) {
         const { body, base64Encoded } = await send('Fetch.getResponseBody', { requestId });
         const status = JSON.parse(base64Encoded ? Buffer.from(body, 'base64').toString('utf8') : body);
@@ -1796,7 +1984,7 @@ try {
     const clip = name => Buffer.from(recorded[name], 'base64'),
       conversation = randomUUID(),
       takes = { wide: randomUUID(), tall: randomUUID() },
-      gallery = new Gallery({ historyDir: join(data, 'history') });
+      gallery = new Gallery({ historyDir: join(former || data, 'history') });
     await mkdir(join(data, 'output', 'video'), { recursive: true });
     for (const name of ['wide', 'tall']) await writeFile(join(data, 'output', 'video', `verification-${name}.webm`), clip(name));
     for (const [name, [width, height, take]] of Object.entries({ wide: [768, 432, 1], tall: [432, 768, 2] }))
@@ -1815,6 +2003,7 @@ try {
         },
         { persist: true },
       );
+    await takeIn();
     // The key of the page, as the launcher reads it (from memory: no work of the server).
     const { token } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json(),
       call = async (route, body, headers = {}) => {
@@ -1919,7 +2108,7 @@ try {
     const conversation = randomUUID(),
       image = randomUUID(),
       object = randomUUID(),
-      gallery = new Gallery({ historyDir: join(data, 'history') });
+      gallery = new Gallery({ historyDir: join(former || data, 'history') });
     await mkdir(join(data, 'output', 'objet'), { recursive: true });
     await mkdir(join(data, 'output', 'image'), { recursive: true });
     await writeFile(join(data, 'output', 'image', 'verification-depart.png'), Buffer.from(picture, 'base64'));
@@ -1960,6 +2149,7 @@ try {
       },
       { persist: true },
     );
+    await takeIn();
     // In the project the page shows (the steps before left it in another one than « Conversations »).
     const { token } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json(),
       named = await js(`document.getElementById('thread-project-name')?.textContent.trim() ?? ''`),
@@ -2429,7 +2619,7 @@ try {
     })()`).catch(() => null);
     if (!picture) return void console.log('Planche des Archives sautée : ce navigateur ne dessine pas d’image.');
     const conversation = randomUUID(),
-      gallery = new Gallery({ historyDir: join(data, 'history') }),
+      gallery = new Gallery({ historyDir: join(former || data, 'history') }),
       formats = [[1024, 1024], [1344, 768], [768, 1344], [1536, 640]],
       // (0.6.877) The 400 takes are the newest of the sheet, all of them: dated a minute apart from now, the takes the
       // steps before made in the last minutes stood among the first six of them, at a place that changed with the
@@ -2509,6 +2699,7 @@ try {
         },
         { persist: true },
       );
+    await takeIn();
     const { token } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json(),
       saved = await fetch(app.url + '/api/history/save', {
         method: 'POST',
@@ -4134,7 +4325,7 @@ try {
     })()`).catch(() => null);
     if (!picture) return void console.log('Pièces d’une prise sautées : ce navigateur ne dessine pas d’image.');
     const conversation = randomUUID(),
-      gallery = new Gallery({ historyDir: join(data, 'history') }),
+      gallery = new Gallery({ historyDir: join(former || data, 'history') }),
       pieces = Array.from({ length: 7 }, () => randomUUID()),
       shown = randomUUID(),
       clip = existsSync(join(data, 'output', 'video', 'verification-tall.webm')),
@@ -4188,6 +4379,7 @@ try {
       },
       { persist: true },
     );
+    await takeIn();
     const { token } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json(),
       saved = await fetch(app.url + '/api/history/save', {
         method: 'POST',
@@ -4508,7 +4700,7 @@ try {
     })()`).catch(() => null);
     if (!drawn) return void console.log('Sortes de prises sautées : ce navigateur ne dessine pas d’image.');
     const pictures = JSON.parse(drawn),
-      gallery = new Gallery({ historyDir: join(data, 'history') }),
+      gallery = new Gallery({ historyDir: join(former || data, 'history') }),
       // (Later than every take made before: at the head of the Archives.)
       at = Date.now() + 3600000,
       file = (filename, subfolder) => ({ filename, subfolder, type: 'output' }),
@@ -4615,6 +4807,7 @@ try {
           { persist: true },
         );
     }
+    await takeIn();
     const { token } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json();
     for (const [id, words] of [
       [conversation, 'Une prise de chaque sorte'],
@@ -4849,7 +5042,7 @@ try {
       return wide && tall ? { wide, tall } : null;
     })()`).catch(() => null);
     if (!drawn) return void console.log('Retours du Studio sautés : ce navigateur ne dessine pas d’image.');
-    const gallery = new Gallery({ historyDir: join(data, 'history') }),
+    const gallery = new Gallery({ historyDir: join(former || data, 'history') }),
       conversation = randomUUID(),
       file = (filename, subfolder) => ({ filename, subfolder, type: 'output' }),
       // (The clip of a second that `clips` recorded, when this browser records one.)
@@ -4890,6 +5083,7 @@ try {
         { persist: true },
       );
     }
+    await takeIn();
     const { token } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json(),
       call = async (route, body) => {
         const response = await fetch(app.url + '/api/' + route, {
@@ -5334,7 +5528,7 @@ try {
       return canvas.toDataURL('image/png').split(',')[1] || null;
     })()`).catch(() => null);
     if (!drawn) return void console.log('Cadres vides sautés : ce navigateur ne dessine pas d’image.');
-    const gallery = new Gallery({ historyDir: join(data, 'history') }),
+    const gallery = new Gallery({ historyDir: join(former || data, 'history') }),
       elsewhere = randomUUID(),
       { token } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json(),
       call = async (route, body) => {
@@ -5367,6 +5561,7 @@ try {
       },
       { persist: true },
     );
+    await takeIn();
     await call('history/save', {
       id: elsewhere,
       ...(here ? { projectId: here } : {}),
@@ -5564,7 +5759,7 @@ try {
     if (!drawn) return void console.log('Loupe sautée : ce navigateur ne dessine pas d’image.');
     const conversation = randomUUID(),
       takes = { small: randomUUID(), large: randomUUID() },
-      gallery = new Gallery({ historyDir: join(data, 'history') });
+      gallery = new Gallery({ historyDir: join(former || data, 'history') });
     // (0.6.261) What the actions of a take can do, said by this page (above): Agrandir, not Animer.
     await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/studio', requestStage: 'Request' }, { urlPattern: '*/api/tools/actions', requestStage: 'Request' }] });
     await mkdir(join(data, 'output', 'image'), { recursive: true });
@@ -5589,6 +5784,7 @@ try {
         },
         { persist: true },
       );
+    await takeIn();
     const { token } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json(),
       response = await fetch(app.url + '/api/history/save', {
         method: 'POST',
@@ -5625,6 +5821,7 @@ try {
       },
       { persist: true },
     );
+    await takeIn();
     const savedWide = await fetch(app.url + '/api/history/save', {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
@@ -8735,7 +8932,8 @@ try {
       }
       return true;
     }, () => js(`!/cloud/i.test([...document.querySelectorAll('#settings-tabs [role="tab"]:not(#settings-tab-cloud)')].map(tab => tab.textContent).join(' '))`));
-    await writeFile(join(data, 'cloud-keys.json'), JSON.stringify({ runware: 'demonstration-key' }));
+    await writeFile(join(former || data, 'cloud-keys.json'), JSON.stringify({ runware: 'demonstration-key' }));
+    await takeIn();
     const account = `document.getElementById('cloud-account')`,
       toggle = `${account}.querySelector('[role="switch"][aria-label="Créer des images, des vidéos et des sons"]')`,
       agree = `[...${account}.querySelectorAll('button')].find(button => button.textContent === 'Activer les créations cloud')`;
@@ -8771,7 +8969,7 @@ try {
         return still && ready && !${account}.querySelector('.cloud-accord') && ${toggle}.getAttribute('aria-checked') === 'false';
       })()`), { within: 2500 });
     await writeFile(
-      join(data, 'cloud-spending.json'),
+      join(former || data, 'cloud-spending.json'),
       JSON.stringify({
         version: 1,
         entries: [
@@ -8780,6 +8978,7 @@ try {
         ],
       }),
     );
+    await takeIn();
     await run('Cloud : le montant suit le registre des dépenses', async () => {
       await js(`document.querySelector('#cloud-account [data-settings-back]').click()`);
       await js(`document.getElementById('settings-tab-ai').click()`);
@@ -8810,7 +9009,8 @@ try {
       await js(`document.getElementById('settings-tab-cloud').click()`);
       return true;
     };
-    await writeFile(join(data, 'cloud-spending.json'), '{ "version": 1, "entries": [ { "id": "check", "esti');
+    await writeFile(join(former || data, 'cloud-spending.json'), '{ "version": 1, "entries": [ { "id": "check", "esti');
+    await takeIn();
     await run('Cloud : le registre mis de côté, sa ligne et « J’ai vu »', again, () =>
       js(`(${seenButton('set-aside')}) !== undefined &&
         /Registre des dépenses mis de côté/.test(${seenLine('set-aside')}.innerText) &&
@@ -8820,8 +9020,12 @@ try {
       js(`(async () => !${seenLine('set-aside')} && !(await ${serverCloud}).setAside)()`), { within: 3000 });
     // (0.6.746, D-2) A video CLOUD under way when Moodix stopped (a line of the register from before, with its work at
     // the service, no take): said in Cloud with « Retrouver » (never pressed here: it asks the service), « J'ai vu ».
+    // (Réécriture en Rust) Its spending counted in the month, over what was counted before it: the server of this folder
+    // reads the register in this file only (nothing before it, the former one set aside), the program of
+    // MOODIX_CHECK_SERVEUR adds its line to those it keeps (it never removes one).
+    const monthBefore = await js(`(async () => (await ${serverCloud}).month.usd)()`);
     await writeFile(
-      join(data, 'cloud-spending.json'),
+      join(former || data, 'cloud-spending.json'),
       JSON.stringify({
         version: 1,
         entries: [
@@ -8840,17 +9044,23 @@ try {
         ],
       }),
     );
+    await takeIn();
     await run('Cloud : une vidéo perdue de vue à l’arrêt, « Retrouver » et « J’ai vu »', again, () =>
       js(`(${seenButton('perdue')}) !== undefined && (${seenButton('perdue', 'Retrouver')}) !== undefined &&
         /Une vidéo CLOUD était en cours quand Moodix s’est arrêté : elle a pu être payée\\./
           .test(${seenLine('perdue')}.innerText) && ${inRoom(seenLine('perdue'))}`), { within: 3000 });
     await run('Cloud : « J’ai vu » retire la vidéo perdue, sa dépense reste comptée', press('perdue'), () =>
       js(`(async () => { const cloud = await ${serverCloud}; return !${seenLine('perdue')} && !cloud.lost &&
-        Math.abs(cloud.month.usd - 0.41) < 1e-9; })()`), { within: 3000 });
+        Math.abs(cloud.month.usd - (${monthBefore} + 0.41)) < 1e-9; })()`), { within: 3000 });
     for (const name of await readdir(data))
       if (/^cloud-spending\.(bad-.+|set-aside)\.json$/.test(name)) await rm(join(data, name), { force: true });
-    await rm(join(data, 'cloud-keys.json'), { force: true });
-    await rm(join(data, 'cloud-spending.json'), { force: true });
+    await rm(join(former || data, 'cloud-keys.json'), { force: true });
+    await rm(join(former || data, 'cloud-spending.json'), { force: true });
+    // (Réécriture en Rust) The key of the program of MOODIX_CHECK_SERVEUR is in its vault: taken off by its route, as
+    // « Retirer » does.
+    if (OTHER_SERVER) await js(`(async () => { const { token } = await (await fetch('/api/bootstrap?brief=1')).json();
+      await fetch('/api/cloud/key', { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ account: 'runware', key: '' }) }); })()`);
     await js(`document.getElementById('settings-tab-ai').click()`);
   }
   /**
@@ -9023,6 +9233,14 @@ try {
           document.getElementById('history-trash-count').textContent.length > 0;
       })()`), { within: 2500 });
     await applicationRetouches();
+    // (Réécriture en Rust) What the server says it runs on (/api/components): its version (a pre-release such as
+    // « 0.7.0-dev » for a program of development) and Node.js, which the program of MOODIX_CHECK_SERVEUR does not have
+    // (rust/PORTAGE.md, lib/components.mjs): the page says what the server says, no more.
+    const components = await (async () => {
+      const { token } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json();
+      return (await fetch(app.url + '/api/components', { headers: { Authorization: 'Bearer ' + token } })).json();
+    })(),
+      nodeSaid = components.components.find(row => row.id === 'node')?.version;
     await run('Ordinateur et moteurs : les quatre cases, les courbes en direct, ce qui fait tourner Moodix', () =>
       click('#settings-panel-application [data-settings-page=""] [data-settings-open="systeme"]'), () =>
       js(`(() => {
@@ -9030,7 +9248,8 @@ try {
         return values.length === 4 && values.every(value => value && value !== '—' || value === 'Aucune carte NVIDIA') &&
           Boolean(document.querySelector('#live-ramline svg polyline')) &&
           document.querySelectorAll('#settings-panel-application [data-settings-page="systeme"] .engine-line').length === 4 &&
-          /^\\d+\\.\\d+\\.\\d+$/.test(document.getElementById('moodix-versions').textContent) &&
+          /^\\d+\\.\\d+\\.\\d+(-[0-9A-Za-z.]+)?$/.test(document.getElementById('moodix-versions').textContent) &&
+          document.getElementById('moodix-versions').textContent === ${JSON.stringify(components.version)} &&
           !/b13010|\\bhier\\b/.test(document.getElementById('settings-panel-application').textContent);
       })()`), { within: 25000 });
     // (0.6.802) A line says its name, its version and its state in one word; the rest is in the bubble of its name
@@ -9055,7 +9274,7 @@ try {
           getComputedStyle(document.getElementById('engine-path')).display === 'none' &&
           // In the bubbles: the state of the LLM and where its engine is; Node.js; what the dictation and the engine say.
           /Moteur arrêté|Vérifier le moteur|Prêt à discuter|Chargement/.test(tips.llama) && tips.llama.split('\\n').length >= 2 &&
-          tips.moodix.includes('Node.js') && tips.dictation.length > 0 &&
+          ${nodeSaid ? `tips.moodix.includes(${JSON.stringify('Node.js ' + nodeSaid)})` : `!tips.moodix.includes('Node.js')`} && tips.dictation.length > 0 &&
           lines.every(line => line.querySelector('.engine-name').tabIndex === 0);
       })()`), { within: 6000 });
     await run('Ordinateur et moteurs : la bulle de la courbe dit qui tenait la carte', async () => {
@@ -9872,6 +10091,8 @@ try {
     patterns: [
       { urlPattern: '*/api/studio', requestStage: 'Request' },
       { urlPattern: '*/api/chat', requestStage: 'Request' },
+      // (Réécriture en Rust) The turn the program of MOODIX_CHECK_SERVEUR leads in its place (imitateTour).
+      ...(OTHER_SERVER ? [{ urlPattern: '*/api/tours*', requestStage: 'Request' }] : []),
       { urlPattern: '*/api/tools/*', requestStage: 'Request' },
       { urlPattern: '*/api/status*', requestStage: 'Response' },
     ],
@@ -10296,6 +10517,9 @@ try {
     js(`!document.querySelector('#studio-view .studio-decline') && document.getElementById('cancel').hidden`),
     { within: 3000 });
   simulated = null;
+  // (Réécriture en Rust) The model no longer imitated: the page served by MOODIX_CHECK_SERVEUR follows the status on the
+  // stream of events and never asks /api/status again by itself; the server says its own once more.
+  if (OTHER_SERVER) await development('essai/statut', {});
   await send('Fetch.disable');
   await run('nouvelle conversation depuis le Studio', () => newTalk(), view('studio'));
   await run('panneau du projet et de la conversation', () => click('#thread-pill'), panelOpen, { soon: true });
@@ -10384,6 +10608,8 @@ try {
   await send('Fetch.enable', {
     patterns: [
       { urlPattern: '*/api/chat', requestStage: 'Request' },
+      // (Réécriture en Rust) The turn the program of MOODIX_CHECK_SERVEUR leads in its place (imitateTour).
+      ...(OTHER_SERVER ? [{ urlPattern: '*/api/tours*', requestStage: 'Request' }] : []),
       { urlPattern: '*/api/montages/arrange', requestStage: 'Request' },
       { urlPattern: '*/api/status*', requestStage: 'Response' },
     ],
@@ -10493,6 +10719,9 @@ try {
     return click('#chat-open');
   }, view('chat'), { soon: true });
   simulated = null;
+  // (Réécriture en Rust) The model no longer imitated: the page served by MOODIX_CHECK_SERVEUR follows the status on the
+  // stream of events and never asks /api/status again by itself; the server says its own once more.
+  if (OTHER_SERVER) await development('essai/statut', {});
   await send('Fetch.disable');
   await run('film : nouvelle conversation après lui', () => newTalk(), () =>
     js(`document.body.dataset.view === 'chat' && !document.querySelector('#messages .film-receipt')`), { soon: true });
@@ -10539,6 +10768,8 @@ try {
   await send('Fetch.enable', {
     patterns: [
       { urlPattern: '*/api/chat', requestStage: 'Request' },
+      // (Réécriture en Rust) The turn the program of MOODIX_CHECK_SERVEUR leads in its place (imitateTour).
+      ...(OTHER_SERVER ? [{ urlPattern: '*/api/tours*', requestStage: 'Request' }] : []),
       { urlPattern: '*/api/status*', requestStage: 'Response' },
     ],
   });
@@ -10564,6 +10795,9 @@ try {
     js(`[...document.querySelectorAll('#messages .message-body')].some(body => body.textContent.trim() === 'C’est noté.') &&
       document.getElementById('cancel').hidden && document.getElementById('notice').hidden !== false`), { within: 8000 });
   simulated = null;
+  // (Réécriture en Rust) The model no longer imitated: the page served by MOODIX_CHECK_SERVEUR follows the status on the
+  // stream of events and never asks /api/status again by itself; the server says its own once more.
+  if (OTHER_SERVER) await development('essai/statut', {});
   await send('Fetch.disable');
   await run(
     'Compris : la conversation rouverte dit les remarques validées',

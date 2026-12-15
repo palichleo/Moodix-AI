@@ -341,6 +341,23 @@ Ce que l'étape 6 a décidé en le codant (`moodix-boucle`, `routes/tours.rs`) :
   l'API sous `/openrouter/api/v1`, chat et créations), `/runware` (`/runware/v1`, le catalogue sous
   `/runware/docs/models`). Le juge et les essais visent ainsi leurs faux services ; un programme livré ne parle qu'aux
   vrais.
+- **La reprise à chaud, pour le contrôle d'interface** : `POST /api/essai/reprendre` `{dossier}` (`routes/essai.rs`,
+  compilée seulement sous `debug_assertions`, derrière la même protection que toute route). Les étapes de
+  `scripts/check-ui.mjs` posent des prises, un registre des dépenses, des clés en écrivant les fichiers de l'ancien
+  serveur ; sous `MOODIX_CHECK_SERVEUR`, elles les écrivent dans un ancien dossier à part, et cette route les prend
+  dans la base vivante (`moodix_store::reprise::ajout`, lui aussi de la mise au point seulement) : la reprise elle-même
+  dans une base neuve à part, puis ajoutée **sans jamais remplacer une fiche** (une conversation, une création, une
+  bobine, une Distribution déjà là gardent leurs lignes ; un compteur n'est que remonté ; un média ou une clé déjà là
+  restent). Les réglages du départ (`config.json`) passent, eux, par `moodix reprendre` avant `serve`, comme ceux d'un
+  utilisateur. Les clés du contrôle vont dans `cles.json` de son dossier (`MOODIX_COFFRE=fichier`), jamais dans le
+  coffre du système. `moodix-livrer` refuse un programme qui contient `/api/essai` ou `MOODIX_FOURNISSEURS`.
+  Les étapes du chat imitent la réponse du modèle : sous `MOODIX_CHECK_SERVEUR`, le contrôle répond lui-même à
+  `POST /api/tours` et à ses réponses (`/reponse` vérifiée dans la forme que la route prend), et fait dire au fil ce que
+  le vrai tour dirait par `POST /api/essai/fil` `{tour, conversationId, evenement}` (même fichier, mêmes conditions),
+  lu dans `moodix_boucle::evenement::EvenementTour`, le type que la boucle publie : un événement qu'elle ne sait pas
+  dire est refusé (400). Ces étapes vérifient ce que la page montre ; le vrai tour, le juge (`rust/juge/boucle.mjs`).
+  Quand une étape cesse d'imiter un modèle prêt, `POST /api/essai/statut` fait redire au serveur son propre état sur le
+  fil : la page servie par Rust ne relit pas `/api/status` d'elle-même.
 - **Une création cloud** (`moodix_create::distant`) : l'accord de cette demande à ce prix, à chaque fois ; la ligne du
   registre écrite AVANT l'envoi, son issue après ; une coupure entre les deux laisse la ligne « sent » (comptée), dite
   perdue de vue au lancement suivant quand son travail est connu, et « Retrouver » la relit d'une seule demande de suivi :

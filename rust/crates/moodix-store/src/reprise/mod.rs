@@ -28,6 +28,10 @@
 //! transaction, dans l'ordre : réglages, projets, conversations, prises, puis références, bobines, distribution,
 //! vignettes, puis les créations cloud (comptes et registre des dépenses).
 
+// La reprise dans une base vivante, pour le contrôle d'interface : la route de mise au point qui l'appelle n'existe
+// pas dans le programme livré (rust/ARCHITECTURE.md § 10), ce module non plus.
+#[cfg(debug_assertions)]
+pub mod ajout;
 mod cloud;
 mod conversations;
 mod prises;
@@ -168,18 +172,9 @@ pub fn reprendre(ancien: &Path, cible: &Dossiers, coffre: &dyn Coffre) -> Result
     }
     fs::create_dir_all(&cible.donnees).map_err(Probleme::interne)?;
     let mut rapport = Rapport::default();
-    let mut copies = Vec::new();
-    copies.extend(conversations::medias(ancien, cible, &mut rapport)?);
-    copies.extend(prises::medias(ancien, cible, &mut rapport)?);
-    let data = dossier_data(ancien);
-    copies.extend(references::medias(&data, cible, &mut rapport)?);
-    copies.extend(bobines::medias(&data, cible, &mut rapport)?);
-    copies.extend(distribution::medias(&data, cible, &mut rapport)?);
-    copies.extend(vignettes::medias(&data, cible, &mut rapport)?);
-    copies.extend(reglages::workflows(ancien, cible, &mut rapport)?);
-    copies.extend(reglages::medias(&data, cible, &mut rapport)?);
+    let copies = medias(ancien, cible, &mut rapport)?;
     copier(&copies, &cible.donnees, &mut rapport)?;
-    cles::vers_le_coffre(&data, coffre, &mut rapport)?;
+    cles::vers_le_coffre(&dossier_data(ancien), coffre, &mut rapport)?;
     let en_cours = PathBuf::from(format!("{}.reprise", base.display()));
     retirer_base(&en_cours);
     let resultat = ecrire_la_base(ancien, cible, &en_cours, &mut rapport);
@@ -196,6 +191,21 @@ pub fn reprendre(ancien: &Path, cible: &Dossiers, coffre: &dyn Coffre) -> Result
             Err(probleme)
         }
     }
+}
+
+/// Les médias de l'ancien dossier à copier, de chaque partie.
+fn medias(ancien: &Path, cible: &Dossiers, rapport: &mut Rapport) -> Result<Vec<Copie>, Probleme> {
+    let mut copies = Vec::new();
+    copies.extend(conversations::medias(ancien, cible, rapport)?);
+    copies.extend(prises::medias(ancien, cible, rapport)?);
+    let data = dossier_data(ancien);
+    copies.extend(references::medias(&data, cible, rapport)?);
+    copies.extend(bobines::medias(&data, cible, rapport)?);
+    copies.extend(distribution::medias(&data, cible, rapport)?);
+    copies.extend(vignettes::medias(&data, cible, rapport)?);
+    copies.extend(reglages::workflows(ancien, cible, rapport)?);
+    copies.extend(reglages::medias(&data, cible, rapport)?);
+    Ok(copies)
 }
 
 fn retirer_base(chemin: &Path) {

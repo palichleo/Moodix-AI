@@ -234,6 +234,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         session,
         distant,
         distants,
+        coffre,
         boucle: std::sync::OnceLock::new(),
         lectures: std::sync::Mutex::default(),
         essais_de_nom: std::sync::Mutex::default(),
