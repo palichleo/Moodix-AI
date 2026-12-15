@@ -84,6 +84,10 @@ pub struct MoteurFaux {
     pub conduite: Mutex<Conduite>,
     pub relache: Notify,
     pub liberations: Mutex<u32>,
+    /// Le temps que le moteur met à se dire prêt (un moteur froid : une quinzaine de secondes).
+    pub demarrage: Mutex<std::time::Duration>,
+    /// Le temps que le moteur met à rendre la carte, et s'il échoue à la rendre.
+    pub liberation: Mutex<(std::time::Duration, bool)>,
 }
 
 impl MoteurFaux {
@@ -109,7 +113,11 @@ impl MoteurFaux {
 
 impl Moteur for MoteurFaux {
     fn pret<'a>(&'a self, _arret: &'a Annulation) -> Futur<'a, Result<bool, Probleme>> {
-        Box::pin(async { Ok(true) })
+        Box::pin(async {
+            let demarrage = *self.demarrage.lock().unwrap();
+            tokio::time::sleep(demarrage).await;
+            Ok(true)
+        })
     }
 
     fn verifier(&self, _travail: Value, _arret: Annulation) -> Futur<'_, Result<Value, Probleme>> {
@@ -150,6 +158,11 @@ impl Moteur for MoteurFaux {
     fn liberer(&self, _reserve: Option<u64>) -> Futur<'_, Result<Value, Probleme>> {
         Box::pin(async {
             *self.liberations.lock().unwrap() += 1;
+            let (duree, echoue) = *self.liberation.lock().unwrap();
+            tokio::time::sleep(duree).await;
+            if echoue {
+                return Err(Probleme::new(Code::PythonDit).avec("message", "la carte n'est pas rendue"));
+            }
             Ok(json!({ "released": true }))
         })
     }
@@ -250,6 +263,8 @@ pub fn banc_dans(dossier: &Path) -> Banc {
         conduite: Mutex::new(Conduite::Reussit),
         relache: Notify::new(),
         liberations: Mutex::new(0),
+        demarrage: Mutex::new(std::time::Duration::ZERO),
+        liberation: Mutex::new((std::time::Duration::ZERO, false)),
     });
     let racine = if cfg!(windows) {
         PathBuf::from("C:\\faux")

@@ -145,6 +145,66 @@ async fn deux_acceptations_de_la_meme_proposition_n_en_lancent_qu_une() {
     assert_eq!(encore.texte(), "Cet appel a expiré. Relancez la demande.");
 }
 
+/// La page lâche « Générer » pendant que le moteur se dit prêt (rechargée, fermée : le serveur HTTP abandonne alors la
+/// demande, et la future de l'acceptation avec elle). La création va au bout comme avant, la carte est rendue, et
+/// l'application peut encore s'arrêter.
+#[tokio::test]
+async fn une_acceptation_lachee_par_la_page_va_au_bout_et_rend_la_carte() {
+    let dossier = tempfile::tempdir().unwrap();
+    let banc = banc_dans(dossier.path());
+    *banc.moteur.demarrage.lock().unwrap() = Duration::from_millis(300);
+    let proposee = proposer_une_image(&banc, 11).await;
+    let lachee = tokio::time::timeout(
+        Duration::from_millis(50),
+        banc.createur.accepter(accepter(&proposee, "onglet-1")),
+    )
+    .await;
+    assert!(lachee.is_err(), "la demande est lâchée pendant la vérification");
+    let fini = attendre(&banc).await;
+    assert_eq!(fini["state"], "done", "{fini}");
+    assert_eq!(banc.moteur.recus().len(), 1);
+    assert!(!banc.createur.active(), "la carte est rendue");
+    assert!(banc.file.en_cours().is_empty(), "{:?}", banc.file.en_cours());
+    tokio::time::timeout(Duration::from_secs(5), banc.createur.fermer())
+        .await
+        .expect("l'application s'arrête");
+}
+
+/// La carte pas rendue après un échec, « Reprendre » est lâché par la page pendant que le moteur la rend : la carte est
+/// rendue quand même, la création n'est plus « releasing » pour toujours, et l'application peut s'arrêter.
+#[tokio::test]
+async fn reprendre_la_carte_lache_par_la_page_va_au_bout() {
+    let dossier = tempfile::tempdir().unwrap();
+    let banc = banc_dans(dossier.path());
+    *banc.moteur.conduite.lock().unwrap() = Conduite::Echoue;
+    *banc.moteur.liberation.lock().unwrap() = (Duration::ZERO, true);
+    let proposee = proposer_une_image(&banc, 12).await;
+    banc.createur.accepter(accepter(&proposee, "")).await.unwrap();
+    let fini = attendre(&banc).await;
+    assert_eq!(
+        (fini["state"].as_str(), fini["blocked"].as_bool()),
+        (Some("error"), Some(true)),
+        "{fini}"
+    );
+    assert!(banc.createur.active(), "la carte n'est pas rendue");
+    *banc.moteur.liberation.lock().unwrap() = (Duration::from_millis(200), false);
+    let mut reprise = Box::pin(banc.createur.reprendre_la_carte());
+    let premier = std::future::poll_fn(|cx| std::task::Poll::Ready(reprise.as_mut().poll(cx))).await;
+    assert!(premier.is_pending());
+    drop(reprise);
+    for _ in 0..200 {
+        if !banc.createur.active() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(!banc.createur.active(), "{:?}", banc.createur.etat_dit(false));
+    assert!(banc.file.en_cours().is_empty(), "{:?}", banc.file.en_cours());
+    tokio::time::timeout(Duration::from_secs(5), banc.createur.fermer())
+        .await
+        .expect("l'application s'arrête");
+}
+
 #[tokio::test]
 async fn une_creation_arretee_rend_la_carte_sans_fichier_ni_prise() {
     let dossier = tempfile::tempdir().unwrap();

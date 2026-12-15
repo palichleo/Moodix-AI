@@ -676,13 +676,19 @@ impl Distant {
             .map(|travail| travail.vue(maintenant))
     }
 
-    /// Arrête la création cloud en cours : une vidéo partie continue chez le service et sera payée.
-    pub fn arreter(&self) -> bool {
-        match tenir(&self.etat)
-            .travail
-            .as_ref()
-            .filter(|travail| !travail.etat.fini())
-        {
+    /// Une proposition cloud refusée (« Annuler », une carte laissée) : elle part. Faux si ce n'en est pas une.
+    pub fn refuser(&self, requete: &str) -> bool {
+        tenir(&self.etat).propositions.remove(requete).is_some()
+    }
+
+    /// Arrête la création cloud en cours, si elle est celle de `requete` et de `travail` (ceux donnés) : une vidéo
+    /// partie continue chez le service et sera payée. Un arrêt visant une autre carte ne la touche pas.
+    pub fn arreter(&self, requete: Option<&str>, travail: Option<&str>) -> bool {
+        match tenir(&self.etat).travail.as_ref().filter(|en_cours| {
+            !en_cours.etat.fini()
+                && requete.is_none_or(|id| id == en_cours.requete)
+                && travail.is_none_or(|id| id == en_cours.id)
+        }) {
             Some(travail) => {
                 travail.annulation.annuler();
                 true
@@ -699,7 +705,17 @@ impl Distant {
 
     /// « Générer » d'une proposition cloud : seulement au clic de l'utilisateur (`once`), avec le jeton de cette
     /// proposition et l'accord de cette demande à ce prix. Puis le plafond, le compte, le garde-fou.
+    ///
+    /// Dans une tâche à part : une demande que la page lâche (rechargée, fermée) est abandonnée par le serveur HTTP, et
+    /// sa future avec elle ; la création restait « Vérification du compte… », sans proposition ni travail.
     pub async fn generer(self: &Arc<Self>, demande: Generer) -> Result<Value, Probleme> {
+        let distant = self.clone();
+        tokio::spawn(async move { distant.generer_jusqu_au_bout(demande).await })
+            .await
+            .map_err(Probleme::interne)?
+    }
+
+    async fn generer_jusqu_au_bout(self: &Arc<Self>, demande: Generer) -> Result<Value, Probleme> {
         // La place d'abord (une création à la fois, cloud compris) : deux « Générer » simultanés avec le même accord,
         // ou deux créations, ne partent jamais tous les deux.
         let place = self

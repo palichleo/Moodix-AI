@@ -116,13 +116,21 @@ impl Distant {
     /// « Retrouver » : où en est cette création chez son service, par la demande de suivi, jamais un nouvel envoi :
     /// rien de payé de plus. Faite, son fichier est rangé comme une prise ordinaire, et sa ligne mise au coût réel (la
     /// même ligne : jamais comptée deux fois). Rend `{ state, said, take?, record?, over? }`.
+    ///
+    /// Dans une tâche à part : lâchée par la page (rechargée pendant le suivi), la recherche était abandonnée avec sa
+    /// demande, et la création restait « déjà cherchée » jusqu'au lancement suivant.
     pub async fn retrouver(self: &Arc<Self>, id: &str) -> Result<Value, Probleme> {
         if !tenir(&self.etat).cherchees.insert(id.to_owned()) {
             return Err(Probleme::new(Code::CloudDejaCherchee));
         }
-        let trouve = self.chercher(id).await;
-        tenir(&self.etat).cherchees.remove(id);
-        trouve
+        let (distant, cherchee) = (self.clone(), id.to_owned());
+        let trouve = tokio::spawn(async move {
+            let trouve = distant.chercher(&cherchee).await;
+            tenir(&distant.etat).cherchees.remove(&cherchee);
+            trouve
+        })
+        .await;
+        trouve.map_err(Probleme::interne)?
     }
 
     async fn chercher(self: &Arc<Self>, id: &str) -> Result<Value, Probleme> {

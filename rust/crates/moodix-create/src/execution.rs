@@ -97,7 +97,18 @@ impl Createur {
 
     /// Accepte une proposition (`execute`) : sa place prise dans la file, ses entrées copiées pour le moteur et
     /// vérifiées sans la carte, puis la création part en tâche de fond. Rend l'état de la création.
+    ///
+    /// Le tout dans une tâche à part : une demande que la page lâche (rechargée, fermée) est abandonnée par le serveur
+    /// HTTP, et sa future avec elle. Coupée pendant la vérification du moteur, la création restait « checking » en
+    /// tenant la carte pour toujours ; elle va au bout, comme avant.
     pub async fn accepter(&self, acceptation: Acceptation) -> Result<Value, Probleme> {
+        let createur = self.clone();
+        tokio::spawn(async move { createur.accepter_jusqu_au_bout(acceptation).await })
+            .await
+            .map_err(Probleme::interne)?
+    }
+
+    async fn accepter_jusqu_au_bout(&self, acceptation: Acceptation) -> Result<Value, Probleme> {
         self.ouvert()?;
         let carte = self.options().carte;
         let demande = Demande::new(
@@ -1221,8 +1232,17 @@ impl Createur {
         Ok(self.etat_dit(false))
     }
 
-    /// La carte rendue de nouveau après une libération ratée (`recover`).
+    /// La carte rendue de nouveau après une libération ratée (`recover`). Dans une tâche à part, comme `accepter` : lâché
+    /// par la page pendant que le moteur rend la carte, il laissait la création « releasing », la carte tenue pour
+    /// toujours.
     pub async fn reprendre_la_carte(&self) -> Result<Value, Probleme> {
+        let createur = self.clone();
+        tokio::spawn(async move { createur.reprendre_la_carte_jusqu_au_bout().await })
+            .await
+            .map_err(Probleme::interne)?
+    }
+
+    async fn reprendre_la_carte_jusqu_au_bout(&self) -> Result<Value, Probleme> {
         let possible = {
             let etat = self.etat();
             !self.ferme()

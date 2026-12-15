@@ -483,7 +483,7 @@ async fn une_video_arretee_moodix_cesse_de_la_suivre_dit_qu_elle_sera_payee_et_l
         monde.generer(&autre).await.unwrap_err().code,
         Code::CloudCreationEnCours
     );
-    assert!(monde.distant.arreter());
+    assert!(monde.distant.arreter(None, None));
     let travail = monde.fini().await;
     assert_eq!(travail["state"], json!("cancelled"));
     assert_eq!(
@@ -493,7 +493,7 @@ async fn une_video_arretee_moodix_cesse_de_la_suivre_dit_qu_elle_sera_payee_et_l
     assert_eq!(monde.resume().await["month"]["label"], json!("0,38 $"));
     // La place rendue : l'autre proposition part.
     monde.generer(&autre).await.unwrap();
-    assert!(monde.distant.arreter());
+    assert!(monde.distant.arreter(None, None));
     monde.fini().await;
 }
 
@@ -872,7 +872,7 @@ async fn une_attente_trop_longue_une_requete_sans_reponse_arretee_un_refus_du_se
     monde.generer(&image).await.unwrap();
     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     let debut = std::time::Instant::now();
-    assert!(monde.distant.arreter());
+    assert!(monde.distant.arreter(None, None));
     let travail = monde.fini().await;
     assert!(debut.elapsed() < std::time::Duration::from_secs(5));
     assert_eq!(travail["state"], json!("cancelled"));
@@ -965,4 +965,92 @@ async fn la_cle_retiree_ou_les_creations_coupees_apres_la_proposition_rien_ne_pa
     monde.distant.registre_vu().await.unwrap();
     assert!(monde.resume().await.get("setAside").is_none());
     assert!(monde.video(json!({})).await.is_ok());
+}
+
+/// La page lâche « Générer » (rechargée, fermée) pendant que le compte est vérifié : le serveur HTTP abandonne la
+/// demande et sa future. L'accord était donné : la création va au bout comme avant, au lieu de rester « Vérification du
+/// compte… » sans proposition ni travail.
+#[tokio::test]
+async fn un_generer_lache_par_la_page_va_au_bout() {
+    let faux = faux_cloud::openrouter(1).await;
+    let dossier = tempfile::tempdir().unwrap();
+    let monde = monde(dossier.path(), adresses(Some(&faux), None));
+    monde.cle_openrouter();
+    monde
+        .distant
+        .activer(Compte::OpenRouter, true, Some(&accord(json!(10))))
+        .await
+        .unwrap();
+    let proposition = monde.video(json!({})).await.unwrap();
+    // Une seule fois interrogée, puis lâchée : ce que fait le serveur HTTP d'une demande dont la page est partie.
+    let mut generer = Box::pin(monde.generer(&proposition));
+    let premier = std::future::poll_fn(|cx| std::task::Poll::Ready(generer.as_mut().poll(cx))).await;
+    assert!(premier.is_pending(), "la demande est lâchée avant l'envoi");
+    drop(generer);
+    let travail = monde.fini().await;
+    assert_eq!(travail["state"], json!("done"), "{travail}");
+    assert_eq!(faux.envois("/api/v1/videos"), 1);
+}
+
+/// « Retrouver » lâché par la page (rechargée pendant la demande de suivi) : la création se cherche de nouveau ensuite,
+/// au lieu de « déjà cherchée » jusqu'au prochain lancement.
+#[tokio::test]
+async fn retrouver_lache_par_la_page_se_redemande() {
+    let dossier = tempfile::tempdir().unwrap();
+    let monde = monde(dossier.path(), adresses(None, None));
+    let id = "aaaaaaaa-0000-4000-8000-000000000001";
+    let mut cherche = Box::pin(monde.distant.retrouver(id));
+    let premier = std::future::poll_fn(|cx| std::task::Poll::Ready(cherche.as_mut().poll(cx))).await;
+    assert!(premier.is_pending());
+    drop(cherche);
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    let encore = monde.distant.retrouver(id).await.unwrap_err();
+    assert_eq!(encore.code, Code::CloudPlusARetrouver, "{}", encore.texte());
+}
+
+/// « Arrêter » ou le refus d'une autre carte (une proposition laissée, celle d'une série, un autre « Annuler ») pendant
+/// qu'une vidéo cloud se fait : la vidéo payée continue d'être suivie ; seule la sienne l'arrête. Une proposition cloud
+/// refusée part.
+#[tokio::test]
+async fn un_arret_vise_une_seule_creation_cloud() {
+    let faux = faux_cloud::openrouter(200).await;
+    let dossier = tempfile::tempdir().unwrap();
+    let monde = monde(dossier.path(), adresses(Some(&faux), None));
+    monde.cle_openrouter();
+    monde
+        .distant
+        .activer(Compte::OpenRouter, true, Some(&accord(json!(10))))
+        .await
+        .unwrap();
+    let proposition = monde.video(json!({})).await.unwrap();
+    let autre = monde
+        .video(json!({ "prompt": "Un phare sous la pluie." }))
+        .await
+        .unwrap();
+    let lance = monde.generer(&proposition).await.unwrap();
+    let requete = proposition["requestId"].as_str().unwrap();
+    let travail = lance["id"].as_str().unwrap();
+    let ailleurs = "aaaaaaaa-0000-4000-8000-0000000000ff";
+    assert!(!monde.distant.arreter(Some(ailleurs), None));
+    assert!(!monde.distant.arreter(None, Some(ailleurs)));
+    assert!(!monde.distant.arreter(Some(autre["requestId"].as_str().unwrap()), None));
+    assert!(monde.distant.refuser(autre["requestId"].as_str().unwrap()));
+    assert!(
+        monde
+            .distant
+            .proposition(autre["requestId"].as_str().unwrap())
+            .is_none()
+    );
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert_ne!(
+        monde.distant.travail().unwrap()["state"],
+        json!("cancelled"),
+        "la vidéo continue"
+    );
+    assert!(
+        !monde.distant.arreter(Some(requete), Some(ailleurs)),
+        "les deux doivent la viser"
+    );
+    assert!(monde.distant.arreter(None, Some(travail)));
+    assert_eq!(monde.fini().await["state"], json!("cancelled"));
 }
