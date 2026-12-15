@@ -308,6 +308,7 @@ codes! {
     TelechargementSeulementFournis => "telechargement-seulement-fournis", 400;
     TelechargementRienAFaire => "telechargement-rien-a-faire", 400;
     TelechargementSansSource => "telechargement-sans-source", 400;
+    TelechargementMoteurPasPrepare => "telechargement-moteur-pas-prepare", 502;
     TelechargementLicenceAConfirmer => "telechargement-licence-a-confirmer", 409;
     TelechargementCompteHuggingFace => "telechargement-compte-hugging-face", 403;
     TelechargementConversionIndisponible => "telechargement-conversion-indisponible", 409;

@@ -187,6 +187,7 @@
 "telechargement-seulement-fournis" = "Seuls les modèles fournis avec Moodix se téléchargent."
 "telechargement-rien-a-faire" = "Rien à télécharger : tous les fichiers de ce modèle sont là."
 "telechargement-sans-source" = "Pas de source connue pour {fichiers} : placez-le dans son dossier."
+"telechargement-moteur-pas-prepare" = "Les fichiers sont là, mais le moteur de génération n’a pas pu être préparé : {raison}"
 "telechargement-licence-a-confirmer" = "{licences} à conditions ({noms}) : lisez-{pronom} et confirmez avant de télécharger."
 "telechargement-compte-hugging-face" = "Ces fichiers demandent un compte Hugging Face : acceptez la licence sur {page} avec ce compte, créez un jeton de lecture sur huggingface.co/settings/tokens, puis enregistrez votre jeton dans Paramètres › Cloud › Hugging Face."
 "telechargement-conversion-indisponible" = "Ces fichiers se convertissent après le téléchargement : le moteur de génération n’est pas disponible ici."

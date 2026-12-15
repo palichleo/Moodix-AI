@@ -78,7 +78,8 @@ impl Modeles {
             Arc::new(move || crate::routes::catalogue::apres_un_telechargement(&moteur));
         Modeles {
             telechargements: Telechargements::new(sources, catalogue.registre_des_fichiers(), dossier_de, coffre)
-                .avec_fin(fin),
+                .avec_fin(fin)
+                .avec_moteur(Arc::new(MoteurAPreparer(moteur_python.clone()))),
             familles: catalogue.familles.clone(),
             moteur: catalogue.moteur.clone(),
             dossiers: catalogue.dossiers.clone(),
@@ -506,4 +507,60 @@ async fn licences(State(etat): State<Etat>) -> Resultat {
     let workflows: Vec<&Workflow> = lues.iter().map(|(_, workflow)| workflow).collect();
     let licences = licences_par_workflow(&workflows, etat.modeles.telechargements.catalogue());
     Ok(json(StatusCode::OK, &licences))
+}
+
+/// Le moteur des créations d'une installation neuve, vu des téléchargements : préparé par le « Télécharger » du
+/// premier modèle (le choix de l'utilisateur du 27/11, « d'un seul clic »), à la suite de ses fichiers.
+struct MoteurAPreparer(moodix_engines::python::MoteurPython);
+
+impl moodix_models::telechargements::PreparationDuMoteur for MoteurAPreparer {
+    fn octets(&self) -> u64 {
+        moodix_engines::python::environnement::octets_a_telecharger(
+            moodix_engines::python::environnement::Systeme::courant().os,
+        )
+    }
+
+    fn place(&self) -> (std::path::PathBuf, u64) {
+        let os = moodix_engines::python::environnement::Systeme::courant().os;
+        (
+            self.0.environnement().dossier().to_path_buf(),
+            moodix_engines::python::environnement::place_prise(os),
+        )
+    }
+
+    fn a_preparer(&self) -> bool {
+        self.octets() > 0 && self.0.pas_encore_prepare()
+    }
+
+    fn preparer(
+        &self,
+        annulation: moodix_core::Annulation,
+    ) -> moodix_models::telechargements::Futur<Result<(), Probleme>> {
+        let moteur = self.0.clone();
+        Box::pin(async move {
+            let reglages = moteur.reglages_actuels();
+            let travail = async {
+                if reglages.active {
+                    moteur.demarrer().await.map(|_| ())
+                } else {
+                    moteur.environnement().assurer(reglages.prechauffage).await.map(|_| ())
+                }
+            };
+            tokio::select! {
+                fait = travail => fait,
+                () = annulation.annulee() => {
+                    moteur.environnement().annuler().await;
+                    Err(Probleme::new(Code::OperationAnnulee))
+                }
+            }
+        })
+    }
+
+    fn ce_qu_il_fait(&self) -> String {
+        if self.0.environnement().statut().state == moodix_engines::python::environnement::EtatPreparation::Installing {
+            "Préparation du moteur".into()
+        } else {
+            "Démarrage du moteur".into()
+        }
+    }
 }
