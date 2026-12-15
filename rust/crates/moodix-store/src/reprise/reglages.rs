@@ -1,4 +1,5 @@
-//! La reprise des réglages (`data/config.json`, `preferences.json`, `generation.json`, `global-context.json`), des
+//! La reprise des réglages (`data/config.json`, `preferences.json`, `generation.json`, `global-context.json`,
+//! `models.json`), des
 //! projets (`data/projects.json`) et du journal des conversations (`data/history-journal.jsonl`).
 
 use std::fs;
@@ -23,12 +24,13 @@ pub(super) fn reprendre(
     rapport: &mut Rapport,
 ) -> Result<(), Probleme> {
     let data = dossier_data(ancien);
-    // Les réglages du modèle de chat et de la génération, tels qu'écrits : leurs domaines les vérifient en les lisant.
-    // Le registre des fichiers des modèles, l'état des workflows, les réglages du Studio et les durées des créations
-    // aussi (moodix-models, moodix-create).
+    // Les réglages du modèle de chat et de la génération, « Vos LLM », le registre des fichiers des modèles, l'état des
+    // workflows, les réglages du Studio et les durées des créations, tels qu'écrits : leurs domaines les vérifient en
+    // les lisant (moodix-models::bibliotheque pour models.json, ses chemins retrouvés s'ils ont bougé).
     for (nom, cle) in [
         ("config.json", Cle::Config),
         ("generation.json", Cle::Generation),
+        ("models.json", Cle::Modeles),
         ("generation-assets.json", Cle::FichiersGeneration),
         ("workflow-natives.json", Cle::EtatWorkflows),
         ("studio-presets.json", Cle::PrereglagesStudio),

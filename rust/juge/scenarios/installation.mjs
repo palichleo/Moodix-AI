@@ -9,6 +9,8 @@ export default {
     { methode: 'POST', chemin: '/api/updates/session/clear', corps: {} },
     { methode: 'POST', chemin: '/api/updates/install', corps: {} },
     { chemin: '/api/shortcut', seulStatut: true },
+    // Le premier lancement : la place du disque et Python dépendent de la machine, seul le statut se compare.
+    { chemin: '/api/setup', seulStatut: true },
     { methode: 'POST', chemin: '/api/setup/folder', corps: { path: 'relatif' } },
   ],
 };

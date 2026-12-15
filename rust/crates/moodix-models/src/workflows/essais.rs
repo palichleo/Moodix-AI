@@ -995,7 +995,11 @@ fn chaque_workflow_livre_est_dans_l_historique_et_nomme_ses_fichiers() {
         noms.push(nom);
         for (role, politique) in workflow.composants() {
             if politique["policy"] == "fixed" {
-                assert!(politique.get("file").is_some(), "{} : {role} sans son fichier", workflow.nom());
+                assert!(
+                    politique.get("file").is_some(),
+                    "{} : {role} sans son fichier",
+                    workflow.nom()
+                );
             }
         }
         let connues = historique["workflows"][&id].as_array().unwrap();

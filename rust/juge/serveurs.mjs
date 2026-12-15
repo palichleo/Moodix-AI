@@ -128,7 +128,8 @@ export async function demarrer(sorte, dossiers, { depot, moodix }) {
     processus = spawn(
       moodix,
       ['serve', '--port', '0', '--data-dir', donnees, '--models-dir', dossiers.modeles, '--public-dir', join(depot, 'public')],
-      { cwd: depot, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, RUST_LOG: 'warn' } },
+      // Le coffre des clés en mémoire : jamais celui de l'utilisateur.
+      { cwd: depot, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, RUST_LOG: 'warn', MOODIX_COFFRE: 'memoire' } },
     );
   }
   const url = await adresseDans(processus, [processus.stdout, processus.stderr]);

@@ -18,6 +18,8 @@ pub enum Cle {
     Generation,
     /// Les consignes globales (global-context.json).
     Consignes,
+    /// « Vos LLM » (models.json) : les LLM enregistrés, ceux retirés, la mémoire de chacun.
+    Modeles,
     /// Les fichiers des prises effacées que Windows tenait encore, réessayés (effacements.json).
     Effacements,
     /// Le registre des fichiers des modèles d'une création (generation-assets.json).
@@ -37,6 +39,7 @@ impl Cle {
             Cle::Preferences => "preferences",
             Cle::Generation => "generation",
             Cle::Consignes => "consignes",
+            Cle::Modeles => "models",
             Cle::Effacements => "effacements",
             Cle::FichiersGeneration => "generation-assets",
             Cle::EtatWorkflows => "workflow-natives",

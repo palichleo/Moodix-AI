@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 
 use moodix_core::json::{longueur, sans_espaces_autour};
 use moodix_core::{Code, Probleme};
-use serde::{Serialize, Serializer};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value};
 
 use crate::familles::Familles;
@@ -49,6 +49,14 @@ pub const CALCULES: [&str; 9] = [
 #[derive(Debug, Clone, PartialEq)]
 pub struct Workflow(Map<String, Value>);
 
+/// Lu tel quel, sans vérification : pour ce qui ne lit que ses champs (les licences, les téléchargements, leurs
+/// essais). Un workflow à faire passe par `regles::verifier`.
+impl<'de> Deserialize<'de> for Workflow {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Map::deserialize(deserializer).map(Workflow)
+    }
+}
+
 impl Serialize for Workflow {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         self.0.serialize(serializer)
@@ -63,6 +71,12 @@ impl Workflow {
     /// Un workflow déjà vérifié (par `regles`).
     pub(crate) fn verifie(objet: Map<String, Value>) -> Self {
         Workflow(objet)
+    }
+
+    /// Le même workflow, un champ changé, sans le vérifier de nouveau (pour un essai, ou un champ que la page lit).
+    pub fn avec_champ(mut self, cle: &str, valeur: Value) -> Self {
+        self.0.insert(cle.to_string(), valeur);
+        self
     }
 
     pub fn objet(&self) -> &Map<String, Value> {

@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use moodix_core::chemins::Dossiers;
-use moodix_server::{Lance, Options, lancer};
+use moodix_server::{ChoixCoffre, Lance, Options, lancer};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -86,7 +86,13 @@ impl Essai {
         fs::create_dir_all(&public).unwrap();
         fs::write(public.join("index.html"), "<!doctype html><title>Moodix</title>").unwrap();
         let dossiers = Dossiers::depuis(racine.path().join("donnees"), None, public);
-        let lance = lancer(Options { port: 0, dossiers }).await.unwrap();
+        let lance = lancer(Options {
+            port: 0,
+            dossiers,
+            coffre: ChoixCoffre::Memoire,
+        })
+        .await
+        .unwrap();
         Essai { racine, lance }
     }
 

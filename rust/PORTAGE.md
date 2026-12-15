@@ -22,9 +22,9 @@ non écrit est une faute ; un abandon écrit est une décision. Les décisions g
 | `lib/engine.mjs` — `problem` | `moodix-core/src/erreur.rs` (`Probleme`) | le texte en dur : rangé dans `textes/fr.toml` |
 | `lib/engine.mjs` — `defaults`, `status()` | `moodix-engines` (`reglages::ConfigLlm`, `etat::EtatModeleChat`) | le lancement, `normalizeConfig` : étape 4 |
 | `lib/generation-service.mjs` — `defaults` | `moodix-create/src/reglages.rs` | `generationConfig` et le reste : étape 5 |
-| `lib/generation-worker.mjs` — `status()` | `moodix-create/src/etat.rs` | le protocole et le moteur : étape 4 |
+| `lib/generation-worker.mjs` — `status()` | `moodix-engines/src/python/etat.rs` (`EtatMoteurCreation`) | rien ; `progress` ajouté quand la préparation de l’environnement est dite (`generation-service.mjs` `status()`) |
 | `lib/app-sources.mjs` | `serveur.rs` (`installation`, `revision`) | le sens change : l'instance est celle du dossier des données, la révision celle du programme et de sa page |
-| `lib/models.mjs` — `modelFolderName` | `routes/systeme.rs` (`dossier_du_modele`) | le reste : étape 3 |
+| `lib/models.mjs` — `modelFolderName` | `moodix-models/src/bibliotheque.rs` (`nom_du_dossier`) | le reste : plus bas (étape 3) |
 | `lib/global-context.mjs` | `moodix-store/src/conversations.rs` (`consignes`) | rien ; `/api/settings` (étape 4) l'appellera pour les consignes globales |
 
 ## Lus pour les décisions, à porter par leur étape
@@ -172,6 +172,74 @@ Pas repris, et pourquoi :
 | `tests/llama-builds.mjs` | essais de `llama` | l'installation contre un faux GitHub local, avec de faux outils (décompression, essai) ; ceux qui mettent le build en service dans le moteur (`useLlama`) : étape 4 ; la reprise coupée en route est essayée par moodix-net |
 | `server.mjs` — `GET /api/system`, `/api/system/live`, `/api/components`, `POST /api/links/open`, `/api/files/open`, `/api/files/choose` | `moodix-server/src/routes/machine.rs` | qui tient la carte (`who`) et la carte mesurée parmi plusieurs : les moteurs le diront (étapes 4, 5), d'ici là personne et la carte que nvidia-smi écrit ; la fenêtre de choix est refusée pendant une création ou une réponse par la file de travail, pas par les anciens verrous |
 | `server.mjs` — `GET /api/llama`, `/api/llama/news`, `POST /api/llama/check`, `/api/llama/install`, `GET /api/llm/advice` | `moodix-server/src/routes/llama.rs` | `useLlama` : le build gardé est écrit dans les réglages (aucun modèle ne tourne encore ici) ; le recharger et revenir à l'ancien : étape 4 ; `POST /api/llm/advice/download`, `cancel` : avec les téléchargements des modèles (501 d'ici là) ; `job` du conseil : toujours « idle » d'ici là |
+
+## Le moteur Python des créations (étape 4, `moodix-engines::python`)
+
+| Ancien module | Où | Laissé de côté, et pourquoi |
+|---|---|---|
+| `lib/generation-worker.mjs` (tout) | `python/moteur.rs` (`Moteur`) : une seule tâche (le pilote) reçoit les ordres et ce que disent les processus, dans l'ordre | `spawnProcess` injecté : `Options::commande` ; `onLibrariesFailed` (une fonction rappelée) : un canal (`bibliotheques()`), qu'aucune erreur de l'appelant ne peut casser ; `endTree` : `moodix-machine::processus` (Windows : tué tout de suite avec son arbre, comme `taskkill /F` ; Linux et Mac : `SIGTERM` au groupe puis la force) ; des capacités données en tableau (acceptées par `typeof === 'object'`) sont refusées comme un protocole incompatible ; une ligne trop longue est comptée ligne par ligne (2 Mio) et non sur le tampon entier |
+| `runner/protocol.py`, `runner/__main__.py`, `runner/engine.py` (lus, rien changé) | `python/protocole.rs` (`Methode`, `ligne_demande`, `lire`, `LecteurLignes`) | la vérification des demandes reste au moteur ; ici la liste fermée des méthodes, l'amorce `runpy` et la forme des lignes au caractère près |
+| `lib/generation-progress.mjs` | `python/progression.rs` (`Horloge`, `Historique`, `jalon`, `cle`) | l'historique reste un fichier JSON (`generation-timing.json` des données) : une mesure de cet ordinateur, pas une fiche ; les états de `tool-runtime` lus par `fraction` deviennent `Phase` |
+| `lib/generation-failure.mjs` | `python/echec.rs` (`expliquer`) | l'expression régulière devient une recherche de mots (sans bibliothèque) ; le résultat est un `Probleme` (codes `carte-sans-memoire`, `carte-sans-memoire-suite`, ou les mots du moteur tels quels) |
+| `lib/generation-service.mjs` — `nativeProgress` | `python/progression.rs` (`lire_progression`) | le base64 est lu strictement (le moteur écrit du base64 standard, runner/preview.py) |
+| `lib/python-environment.mjs` | `python/environnement.rs` (`Environnement`, `executer`, `environnement_verifie`, `preparation`, `variables`) | `fetch` d'uv : `moodix-net::telecharger` (empreinte, 100 Mio au plus) ; le dossier temporaire vient de `tempfile` (sa vérification « Dossier temporaire Python invalide » n'a plus d'objet) ; un fichier d'uv lié sous un autre nom (`nlink`) n'est refusé que sous Linux et Mac (la bibliothèque standard ne le lit pas sous Windows) ; `run` et `fetchAsset` injectés : `OptionsEnvironnement::executeur` et `sources` ; nouveau : `environnement_verifie` prend tel quel, à sa place, l'environnement d'une ancienne version dont la vérification a passé pour les mêmes bibliothèques (même empreinte), sans y rien écrire |
+| `lib/update-files.mjs` — `plainFolder` | `python/environnement.rs` (`dossier_ordinaire`) | rien ; les mises à jour (étape 9) peuvent le reprendre |
+| `lib/generation-service.mjs` — `start`/`#start` (`runner-config.json`, l'environnement puis le moteur), `prepareEnvironment`, `prepareOnLaunch`, `#engineNeeded`, `#librariesFailed`, `status`, `client().run` et `free`, `unload`, `close`, `save` (sa part moteur) | `python/service.rs` (`MoteurPython` : `demarrer`, `preparer`, `au_lancement`, `pas_encore_prepare`, `etat`, `creer`, `annuler`, `verifier`, `liberer`, `decharger`, `regler`, `fermer`) | `creer` prend sa place dans la file (`Genre::Creation` : la carte et le moteur seuls) et la garde jusqu'à la réponse ; `ownJob`, `stage`, `upload`, `original`, `leftTemporaries`, `syncCapabilities`, `snapshot`, les réglages eux-mêmes : la création, étape 5 ; `videoFrames`, `assembleFilm`, `makeScene`, le guide, la conversion d'un modèle : étapes 5 et 7 (le moteur sait déjà `frames`, `assemble`, `make_scene`) ; `devices`, `applyCards`, `cardInUse` : la carte se donne par `Demarrage::carte` et ses variables, le choix est à l'étape 3 (cartes) ; `moveManifests` (les manifestes d'avant rangés à part) : la reprise des données copie l'ancien dossier ; nouveau : sur un Mac, sans carte NVIDIA ou sans processeur x64, l'état dit pourquoi (`python/materiel.rs`) et rien n'est préparé — l'ancien serveur préparait 3,9 Gio pour rien sur une carte AMD |
+| `lib/first-launch.mjs` — `pythonView`, `setupView` | `python/service.rs` (`vue_installation`, `vue_dossier`) | `available` est faux aussi sans carte NVIDIA (voir la ligne d'avant) ; la carte se lit par `moodix-machine::composants::version_nvidia` et `commande::executer` (`python/materiel.rs`) |
+| `server.mjs` — `GET /api/setup`, `POST /api/setup/python` | `moodix-server/src/routes/moteur_python.rs` | `POST /api/setup/folder` : il écrit les réglages de la génération (`generation.save`), étape 5 ; `POST /api/generation/test` : il répond `generation.snapshot()` (le catalogue des modèles), étape 5 |
+| `server.mjs` — `runner: generation.status()` de `/api/status`, `generation.close()` à l'arrêt, `prepareOnLaunch` au lancement | `routes/systeme.rs` (`statut`), `serveur.rs` (`arreter_le_travail`), `routes/moteur_python.rs` (`construire`, `suivre`) | l'état du moteur est dit sur le fil (`etat`) à chaque changement ; l'environnement d'une ancienne version reprise (`reprises.ancien_dossier` + `data/runtime`) sert tel quel s'il est le bon |
+| `lib/python-environment.mjs` — `#fingerprint` | `python/environnement.rs` (`empreinte`) | les fins de ligne de runner/uv.lock et pyproject.toml sont lues en `\n` : une copie du dépôt extraite en `\r\n` (Windows) demandait les mêmes bibliothèques mais refaisait la vérification ; pour un dépôt en `\n` (celui de l'utilisateur, essayé le 15/12) l'empreinte est celle de l'ancien serveur, au caractère près |
+
+### Les essais de ce domaine
+
+| Ancien essai | Repris dans | Pas repris, et pourquoi |
+|---|---|---|
+| `tests/generation-worker.mjs` (11) | `moodix-engines/tests/moteur_python.rs` (11, contre un faux moteur qui est le programme d'essais relancé) | rien ; celui des programmes lancés par le moteur (« Windows only ») tourne aussi sous Linux et Mac, et vérifie qu'ils sont morts avant la réponse |
+| `tests/python-environment.mjs` (12) | `moodix-engines/tests/environnement_python.rs` (13), `python/environnement.rs` (5) | le lien dur d'uv refusé : sous Linux et Mac seulement (voir plus haut) |
+| `tests/generation-progress.mjs` (6) | `python/progression.rs` | rien |
+| `tests/generation-failure.mjs` (3) | `python/echec.rs` | rien |
+| `tests/first-launch.mjs` — « the room of a disk », « Python as the first launch sees it » | `moodix-core/src/disque.rs`, `python/service.rs`, `moteur_python.rs` (`sans_carte_nvidia_ni_sur_un_mac_rien_ne_s_installe`), `moodix-server/tests/serveur.rs` | les douze autres essais lisent la page (`public/first-launch.mjs`, `public/app.js`) : la page ne change pas, ils restent ceux de Node |
+## Étape 3 — la bibliothèque des modèles, leurs licences et leurs téléchargements
+
+| Ancien module | Où | Laissé de côté, et pourquoi |
+|---|---|---|
+| `lib/families.mjs` — `families`, `check`, `family` | `moodix-models/src/familles.rs` (`lire`, `Familles`) | chaque manifeste est gardé tel qu'écrit (`manifestes`, pour `fichiers` et la page) et typé là où le serveur décide, un champ inconnu dans `autres`. Lu une fois au lancement, dans `<programme>/runner` (le dossier parent de la page) : `familyPrompt`, `familyCatalog`, `familyTemplate` servent le catalogue, la création et l'agent (étapes 5a, 5, 6) |
+| `lib/model-tree.mjs` | `moodix-models/src/arbre.rs` | rien |
+| `lib/native-workflows.mjs` — `workflowFiles`, `regularJson`, `#readAt`, `definitions`, une partie de `validateNativeWorkflow` | `moodix-models/src/workflows.rs` | l'en-tête du module dit ce que la validation ne couvre pas encore : c'est le catalogue (tâche 5a), avec l'état `hidden` des workflows que `definitions` ne filtre donc pas encore |
+| `lib/generation-service.mjs` — `modelsDir`, `#foldersNamed`, `foldersOf`, `folderOf` | `moodix-models/src/dossiers.rs` (`DossiersModeles`, `Racines`) | `searchFolders`, `folders`, `defaultFolders` : avec le catalogue (5a) |
+| `lib/model-license-list.mjs` ; `licenseOf` de lib/model-downloads.mjs ; la lecture de `runner/downloads.json` | `moodix-models/src/sources.rs` | une source qui ne se lit pas est écartée et dite au journal (l'ancien code la prenait telle quelle, et échouait plus loin) |
+| `lib/model-downloads.mjs` (le reste) | `moodix-models/src/telechargements.rs` (`Telechargements`, `RegistreFichiers`) | **pas encore** : la conversion d'un fichier (`convert`, Wan 2.2 Caméra : refusée en le disant, comme l'ancien serveur sans moteur) et la préparation du moteur d'une installation neuve (`engine`, `#prepareEngine`, `preparesEngine`) : le moteur Python, étape 4 ; `repairNested` et `raise` (les tokenizers d'avant 0.6.506 rangés un niveau trop bas) : appelés par le catalogue au lancement (5a), qui a les propriétaires des fichiers (`shippedFiles`). Changé : le jeton est dans le coffre (plus de `huggingface-token`) ; un `.part` d'avant est repris s'il a son empreinte, sinon laissé et dit (`kept`) ; un fichier nommé deux fois n'est pris qu'une fois (l'ancien code refusait le second dossier, « existe déjà ») ; le disque d'un dossier se reconnaît par `st_dev` sous Linux et Mac, par son lecteur sous Windows (au lieu du numéro de volume) ; « en attente que Windows libère le dossier » n'est plus dit pendant les réessais du renommage d'un dossier (moodix-core ne dit pas qu'il attend) ; « la source a répondu » se lit dans `Avancee::source_repondue` au lieu de `job.reached` |
+| `lib/models.mjs` (avec `modelFolderName`, plus haut) et `lib/relocate.mjs` | `moodix-models/src/bibliotheque.rs` | models.json devient une ligne `models` de `reglages` (le module ne touche pas la base : `lire`, `ecrire`) ; la file d'écritures (`pending`) : la place `ChargementModeleChat` que la route prend ; un dossier parent cherché qui ne se lit pas est sauté (l'ancien code faisait échouer toute la recherche) ; `memoryValues` vérifie les trois valeurs comme `normalizeConfig` (copié, jusqu'à ce que l'étape 4 le porte) ; `remember`, `llmSettings` : portés (`retenir`), leur route (`/api/settings`) est à l'étape 4 ; `localeCompare` refait à ses trois niveaux, comparé à Node |
+| `lib/model-versions.mjs` | — | **pas porté** : il demande le registre des fichiers (`resolve`, `register`) et la validation entière (`withVersion`, `withSettings`) du catalogue ; décidé avec le chef et l'agent du catalogue : il viendra avec 5a (trait `Versions { ajuste, applique }`, état dans une ligne `model-versions` de `reglages`) |
+| `lib/model-choices.mjs`, `lib/model-table.mjs`, `lib/model-guard.mjs`, `lib/model-routes.mjs` | — | **pas portés** : leurs entrées viennent du catalogue (`localEntries` lit `tool-catalog.mjs` : `verbSlots`, `serves`, `lengthsOf`, `TASKS`) et des comptes cloud (`model-director.mjs`) ; `/api/capabilities*` reste 501 (décision du chef) ; à porter avec 5a et l'étape 5 |
+| `server.mjs` — `GET /api/models` (`libraryView`), `POST /api/models/add`, `locate`, `select`, `remove`, `GET /api/downloads`, `POST /api/downloads/start`, `cancel`, `token`, `GET /api/model-licenses` ; `models` et `modelName` de `/api/bootstrap` | `moodix-server/src/routes/modeles.rs`, `routes/systeme.rs` | `select` et `remove` ne relancent ni n'arrêtent le modèle de chat (aucun moteur ne tourne : étape 4) ; `select` ne rend pas le chat au modèle local (`chat.use(null)`, étape 6) ; `/api/downloads/start` ne trouve pas encore une version d'un modèle seule (`versionWorkflow`, 5a) ; le registre des fichiers est provisoire (un fichier est là s'il est sous son nom dans un dossier de sa sorte, rien n'est enregistré) jusqu'au registre de 5a ; `/api/generation*` reste 501 (5a) |
+| `moodix-store/src/reprise/reglages.rs` | models.json repris dans la ligne `models` | `huggingface-token` n'est pas repris : il va au coffre (règle 6 de la reprise), ce que le cadre de la reprise doit faire avec le coffre du serveur ; aucun jeton existant n'a été lu ici |
+
+### Essais de ces domaines
+
+Repris en Rust : tests/models.mjs (la bibliothèque : 15 essais de `bibliotheque` ; par HTTP : `moodix-server/tests/modeles.rs` et le
+juge), tests/model-downloads.mjs (15 essais de `telechargements`, contre un serveur local : offres, dossiers des
+fichiers, reprise d'un partiel d'avant, dossier arrêté à moitié, empreinte fausse, jeton, licence à conditions,
+place, deux départs, coupures et pauses, sans réseau, source en erreur, arrêt, fichier partagé, adresse du Hub),
+tests/llm-settings.mjs (ce que lib/models.mjs garde : la mémoire de chaque LLM, `initial`, les refus), tests/relocation.mjs
+(le premier : `relocaliser`), et la ligne « Licence » de tests/models-table.mjs (comparée à l'ancien code sur les vrais
+fichiers).
+
+Pas repris, et pourquoi :
+- tests/models.mjs — « switching a running model reloads only that engine… » : un modèle de chat qui tourne (étape 4) ;
+  « concurrent additions… » et « …simultaneous mutations… » : les écritures passent par la place que la route prend
+  (deux demandes à la fois : la seconde est refusée, comme l'ancien serveur avec `savingSettings`).
+- tests/model-downloads.mjs — les essais du moteur (0.6.479, 0.6.503, 0.6.506 : sept) et de la conversion (0.6.223 :
+  quatre) : étape 4 ; « …that Windows holds a moment… » : le renommage réessayé est celui de moodix-core et de
+  moodix-net, essayé là ; les tokenizers rangés un niveau trop bas (0.6.506 : trois) : avec le catalogue (5a) ;
+  « a gated folder asks for the hash… » et la part protégée de « cut on the way » : l'API `paths-info` du Hub n'est pas
+  imitée par le serveur local (le code est porté, pas essayé) ; « a LoRA a shipped workflow names… » : la LoRA est lue
+  par `manquants` comme un composant, sans essai à elle.
+- tests/model-versions.mjs, tests/model-table.mjs, tests/models-table.mjs (sauf la licence), tests/chosen-default.mjs :
+  les versions et la table des usages, pas portées (voir plus haut) ; tests/model-folders.mjs, tests/relocation.mjs (sauf
+  le premier), tests/family-templates.mjs : le registre des fichiers, le catalogue et ses modèles (5a) ;
+  tests/layout-downloads.mjs : la maquette du plateau (étape 5) ; tests/llm-settings.mjs (le reste) : `/api/settings`
+  et le LLM conseillé (étape 4 et routes de llama.cpp).
 
 ## Étape 5a — le catalogue des workflows, le registre des fichiers des modèles
 
