@@ -763,15 +763,18 @@ async fn executer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> 
     let tab = onglet(&entetes);
     if etat.distant.proposition(&id).is_some() {
         let vue = etat
-            .distant
-            .generer(Generer {
-                requete: id,
-                permission,
-                jeton,
-                accord: demande.get("cloudAgreement").cloned(),
-                onglet: tab,
-                tour_plein: false,
-            })
+            .createur
+            .generer_dans_le_cloud(
+                &etat.distant,
+                Generer {
+                    requete: id,
+                    permission,
+                    jeton,
+                    accord: demande.get("cloudAgreement").cloned(),
+                    onglet: tab,
+                    tour_plein: false,
+                },
+            )
             .await?;
         return Ok(json(StatusCode::ACCEPTED, &vue));
     }
@@ -802,7 +805,23 @@ async fn arreter(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> R
     }
     let requete = lu("requestId").and_then(Value::as_str);
     let travail = lu("jobId").and_then(Value::as_str);
-    if etat.distant.travail().is_some() && !etat.createur.active() && etat.distant.arreter() {
+    // Une proposition cloud refusée part ; la création cloud ne s'arrête que visée elle-même (une vidéo partie est
+    // payée : un « Annuler » d'une autre carte ne la perd pas).
+    if let (Some(id), None) = (requete, travail)
+        && etat.distant.refuser(id)
+    {
+        let cloud = etat.distant.travail();
+        let en_cours = cloud
+            .as_ref()
+            .is_some_and(|t| !matches!(t["state"].as_str(), Some("done" | "error" | "cancelled")));
+        return ok(&if en_cours {
+            cloud
+        } else {
+            etat.createur.etat_dit(false).or(cloud)
+        }
+        .unwrap_or(Value::Null));
+    }
+    if etat.distant.arreter(requete, travail) {
         return ok(&etat.distant.travail().unwrap_or(Value::Null));
     }
     let vue = etat.createur.arreter(requete, travail)?;

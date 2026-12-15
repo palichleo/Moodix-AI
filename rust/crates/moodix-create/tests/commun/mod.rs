@@ -75,6 +75,10 @@ pub enum Conduite {
     EcritPuisSeTait,
     /// Il échoue, dans les mots du moteur.
     Echoue,
+    /// Il écrit l'image et sa fiche, puis échoue (un plantage en rendant la carte).
+    EcritPuisEchoue,
+    /// Il écrit la fiche, mais pas l'image entière (restée `.png.tmp`), puis échoue.
+    FicheSansFichier,
 }
 
 pub struct MoteurFaux {
@@ -84,6 +88,10 @@ pub struct MoteurFaux {
     pub conduite: Mutex<Conduite>,
     pub relache: Notify,
     pub liberations: Mutex<u32>,
+    /// Le temps que le moteur met à se dire prêt (un moteur froid : une quinzaine de secondes).
+    pub demarrage: Mutex<std::time::Duration>,
+    /// Le temps que le moteur met à rendre la carte, et s'il échoue à la rendre.
+    pub liberation: Mutex<(std::time::Duration, bool)>,
 }
 
 impl MoteurFaux {
@@ -109,7 +117,11 @@ impl MoteurFaux {
 
 impl Moteur for MoteurFaux {
     fn pret<'a>(&'a self, _arret: &'a Annulation) -> Futur<'a, Result<bool, Probleme>> {
-        Box::pin(async { Ok(true) })
+        Box::pin(async {
+            let demarrage = *self.demarrage.lock().unwrap();
+            tokio::time::sleep(demarrage).await;
+            Ok(true)
+        })
     }
 
     fn verifier(&self, _travail: Value, _arret: Annulation) -> Futur<'_, Result<Value, Probleme>> {
@@ -129,6 +141,17 @@ impl Moteur for MoteurFaux {
             match conduite {
                 Conduite::Reussit => Ok(self.ecrire(&travail)),
                 Conduite::Echoue => Err(Probleme::new(Code::PythonDit).avec("message", "le moteur a échoué")),
+                Conduite::EcritPuisEchoue => {
+                    self.ecrire(&travail);
+                    Err(Probleme::new(Code::PythonDit).avec("message", "le moteur s'est arrêté net"))
+                }
+                Conduite::FicheSansFichier => {
+                    self.ecrire(&travail);
+                    let nom = travail.get("outputName").and_then(Value::as_str).unwrap_or("sans-nom");
+                    let image = self.sorties.join("image");
+                    std::fs::rename(image.join(format!("{nom}.png")), image.join(format!("{nom}.png.tmp"))).unwrap();
+                    Err(Probleme::new(Code::PythonDit).avec("message", "le moteur s'est arrêté net"))
+                }
                 Conduite::EcritPuisSeTait => {
                     self.ecrire(&travail);
                     arret.annulee().await;
@@ -150,6 +173,11 @@ impl Moteur for MoteurFaux {
     fn liberer(&self, _reserve: Option<u64>) -> Futur<'_, Result<Value, Probleme>> {
         Box::pin(async {
             *self.liberations.lock().unwrap() += 1;
+            let (duree, echoue) = *self.liberation.lock().unwrap();
+            tokio::time::sleep(duree).await;
+            if echoue {
+                return Err(Probleme::new(Code::PythonDit).avec("message", "la carte n'est pas rendue"));
+            }
             Ok(json!({ "released": true }))
         })
     }
@@ -162,7 +190,9 @@ pub struct MondeFaux {
     pub fichiers: FauxFichiers,
     pub capacites: Map<String, Value>,
     pub moteur: Arc<MoteurFaux>,
-    pub chat: PasDeModeleLocal,
+    pub chat: Arc<dyn ModeleDeChat>,
+    /// Le temps que met la lecture d'un workflow (un disque lent).
+    pub lecture: Mutex<std::time::Duration>,
 }
 
 impl Monde for MondeFaux {
@@ -176,7 +206,11 @@ impl Monde for MondeFaux {
     }
 
     fn lire_workflow(&self, id: String) -> Futur<'_, Result<Workflow, Probleme>> {
-        Box::pin(async move { self.catalogue.lire(&id, &self.familles, &Etat::default(), None) })
+        Box::pin(async move {
+            let lecture = *self.lecture.lock().unwrap();
+            tokio::time::sleep(lecture).await;
+            self.catalogue.lire(&id, &self.familles, &Etat::default(), None)
+        })
     }
 
     fn preparer(&self, workflow: Workflow, arguments: Value, options: Options) -> Futur<'_, Result<Value, Probleme>> {
@@ -206,7 +240,7 @@ impl Monde for MondeFaux {
     }
 
     fn chat(&self) -> &dyn ModeleDeChat {
-        &self.chat
+        self.chat.as_ref()
     }
 
     fn image_de_video(&self, _chemin: PathBuf, _laquelle: Laquelle) -> Futur<'_, Result<ImageFixe, Probleme>> {
@@ -230,6 +264,11 @@ pub struct Banc {
 
 /// Un créateur sur ce dossier (un second lancement prend le même).
 pub fn banc_dans(dossier: &Path) -> Banc {
+    banc_avec_chat(dossier, Arc::new(PasDeModeleLocal))
+}
+
+/// Un créateur sur ce dossier, avec ce modèle de chat.
+pub fn banc_avec_chat(dossier: &Path, chat: Arc<dyn ModeleDeChat>) -> Banc {
     let donnees = dossier.join("donnees");
     let sorties = dossier.join("sorties");
     std::fs::create_dir_all(&donnees).unwrap();
@@ -250,6 +289,8 @@ pub fn banc_dans(dossier: &Path) -> Banc {
         conduite: Mutex::new(Conduite::Reussit),
         relache: Notify::new(),
         liberations: Mutex::new(0),
+        demarrage: Mutex::new(std::time::Duration::ZERO),
+        liberation: Mutex::new((std::time::Duration::ZERO, false)),
     });
     let racine = if cfg!(windows) {
         PathBuf::from("C:\\faux")
@@ -262,7 +303,8 @@ pub fn banc_dans(dossier: &Path) -> Banc {
         fichiers: FauxFichiers { racine },
         capacites,
         moteur: moteur.clone(),
-        chat: PasDeModeleLocal,
+        chat,
+        lecture: Mutex::new(std::time::Duration::ZERO),
     });
     let file = File::new(None);
     let createur = Createur::new(
@@ -305,4 +347,64 @@ pub fn workflow_de(famille: &str) -> String {
 /// Le monde factice d'un banc.
 pub fn monde_de(banc: &Banc) -> Arc<MondeFaux> {
     banc.monde.clone()
+}
+
+/// Un modèle de chat de cet ordinateur : il laisse la carte, et met `retour` à revenir ; ce qu'il fait est noté.
+pub struct ChatFaux {
+    pub arrete: std::sync::atomic::AtomicBool,
+    pub retour: std::time::Duration,
+    pub journal: Mutex<Vec<&'static str>>,
+}
+
+impl ChatFaux {
+    pub fn new(retour: std::time::Duration) -> Self {
+        ChatFaux {
+            arrete: std::sync::atomic::AtomicBool::new(false),
+            retour,
+            journal: Mutex::new(Vec::new()),
+        }
+    }
+
+    pub fn noter(&self, quoi: &'static str) {
+        self.journal.lock().unwrap().push(quoi);
+    }
+
+    pub fn journal(&self) -> Vec<&'static str> {
+        self.journal.lock().unwrap().clone()
+    }
+}
+
+impl ModeleDeChat for ChatFaux {
+    fn local(&self) -> bool {
+        true
+    }
+
+    fn arrete(&self) -> bool {
+        self.arrete.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn ceder(&self) -> Futur<'_, bool> {
+        Box::pin(async {
+            self.noter("cédé");
+            !self.arrete.swap(true, std::sync::atomic::Ordering::SeqCst)
+        })
+    }
+
+    fn reprendre(&self, etait: bool) -> Futur<'_, Result<(), Probleme>> {
+        Box::pin(async move {
+            // Comme `Moteurs::reprendre_la_carte` : rien s'il n'était pas là.
+            if !etait {
+                return Ok(());
+            }
+            self.noter("revient");
+            tokio::time::sleep(self.retour).await;
+            self.arrete.store(false, std::sync::atomic::Ordering::SeqCst);
+            self.noter("revenu");
+            Ok(())
+        })
+    }
+
+    fn octets(&self) -> u64 {
+        1
+    }
 }

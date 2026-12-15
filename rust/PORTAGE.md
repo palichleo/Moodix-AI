@@ -181,7 +181,10 @@ Pas repris, et pourquoi :
 
 **L'encodeur H.264.** libx264 à CRF 18, comme avant, sauf si l'encodeur d'une carte encode vraiment une image de
 256 × 256 (essai de quelques secondes, une fois par lancement, au premier film) : NVENC (Windows, Linux), AMF et QSV
-(Windows), QSV (Linux), VideoToolbox (Mac). Un film que l'encodeur de la carte refuse est refait par libx264.
+(Windows), QSV (Linux), VideoToolbox (Mac). Un film que l'encodeur de la carte refuse est refait par libx264. **Tant
+qu'une création tient une carte (la file le dit, `ffmpeg::encodeur::carte_prise`), libx264**, sans même essayer
+l'encodeur de la carte : sa mémoire est à la création (l'ancien serveur encodait toujours au processeur). Pas essayé sur
+la carte.
 
 **FFmpeg.** Celui que Moodix a téléchargé (`engines/ffmpeg/<version>/`), sinon celui du système s'il a la version 7 ou
 plus, libx264, aac, pcm_s16le, png, mjpeg, les filtres et les formats utilisés. Le téléchargement
@@ -647,7 +650,7 @@ modules (`camera`, `longueur`, `distribution`, `etapes`, `styles`, `entrees`, `e
 `comparer-creation.mjs` (100 cas) ; le scénario `creation` du juge (26 demandes, identiques à l'ancien serveur avec
 les faux programmes) ; l'essai de `uv sync` refusé (`environnement_python.rs`).
 
-Pas repris un à un, et pourquoi : tests/tool-runtime.mjs (36), tests/native-tool-runtime.mjs (16),
+Le détail, essai par essai (162), et ce qui reste sans essai Rust : `rust/juge/CREATION.md`. Pas repris un à un, et pourquoi : tests/tool-runtime.mjs (36), tests/native-tool-runtime.mjs (16),
 tests/tool-proposals.mjs (42), tests/generation-service.mjs (20), tests/image-series.mjs (9), tests/duration.mjs (12),
 tests/continuation-resolution.mjs (15), tests/camera.mjs (6), tests/proposal-start.mjs (6) : ils remplacent des pièces à
 l'intérieur de `ToolRuntime` (`gallery`, `catalog`, `clientFactory`) et regardent ses champs ; leur effet (le travail,
@@ -838,12 +841,33 @@ l'utilisateur en lecture seule, son Python : une image Krea 2, une série de deu
 image, une création arrêtée (« Génération arrêtée. », aucune prise, aucun fichier à moitié écrit), le serveur tué en
 pleine création puis relancé (la création retrouvée sans fichier, oubliée, ses restes effacés). La même image (même
 prompt, même graine) que l'ancien serveur, pixel pour pixel ; le moteur a reçu le même travail (son journal le dit).
-**Plus lent que l'ancien, pas résolu** : en passages alternés, image à chaud 19,6 et 19,3 s contre 9,7 et 14,8 s,
-à froid 45,8 et 50,6 s contre 32,9 et 35,9 s. L'écart est dans le moteur lui-même (le temps du premier pas et des
-poids remis sur la carte, mesurés par son journal), pas dans la création (copies, vérification, carte cédée : moins
-d'une seconde à chaud). À chercher dans le moteur et son lancement (étape 4) ; la machine était chargée par d'autres
-compilations pendant ces mesures, qui varient beaucoup d'un passage à l'autre (Rust à chaud de 15,3 à 24,1 s).
 
+**La vitesse est la même que l'ancien.** Un premier essai, sur deux passages, donnait Rust deux fois plus lent (image
+à chaud 19,6 et 19,3 s contre 9,7 et 14,8 s) : la machine était partagée. Remesuré le 15/12 au soir, serveurs lancés
+à tour de rôle, la charge du processeur et la carte notées à chaque image (`F:\Temp\moodix-rust\vitesse\`,
+`mesure.mjs`, `resultats.jsonl`), même image au pixel près :
+
+| Krea 2, 1024², 8 pas, carte libre | à chaud (médiane [étendue]) | à froid |
+| --- | --- | --- |
+| ancien (Node) | 9,74 s [9,68–10,54], n = 15 | 28,4 s [17,5–49,8], n = 6 |
+| Rust, version livrée | 9,97 s [9,42–13,79], n = 24 | 20,5 s [18,0–34,9], n = 8 |
+| Rust, version de mise au point | 9,75 s [9,69–10,30], n = 9 | 27,4 s [17,8–50,0], n = 3 |
+
+LTX 2.5, 3 s : à chaud 10,6 s [7,5–24,5] (ancien) contre 10,1 s [7,5–18,6] (Rust), n = 8 chacun ; à froid 24,6
+contre 21,4 s, n = 4. Après la fusion de la boucle de l'agent, trois tours de plus sur une machine plus chargée (chaque
+pas à 1,02 s au lieu de 0,87) : à chaud 11,24 s [10,95–11,72] (Rust, n = 9) contre 11,57 s [11,20–13,57] (ancien,
+n = 6). Les passages lents, des deux côtés, tombent quand la machine est prise : un processeur à 70-99 %
+(d'autres compilations), un autre programme sur la carte (l'ancien a fait 25,2 s à chaud avec 4 Go pris sur la carte
+par un autre), un VAE relu depuis le disque (1,75 s au lieu de 0,15). À froid, l'étendue vient de la vérification
+qui attend les bibliothèques encore importées en arrière-plan, pareille des deux côtés.
+
+Vérifié égal des deux côtés : le travail reçu par le moteur (24 fiches, une seule forme), l'ordre et le contenu des
+lignes du protocole (une copie du moteur sondée : `preflight`, `generate`, rien entre deux créations, `release` sans
+`keepAbove` puis `shutdown` à la fin), la part des poids verrouillée en mémoire vive (12,57 Gio sur 12,57, la même
+mémoire libre), les variables d'environnement (seuls les chemins du dossier de données changent), le dossier, la
+ligne de commande, la priorité (normale), l'affinité, la priorité d'E/S et de mémoire, le mode d'efficacité (EcoQoS
+jamais appliqué), les limites du jeu de travail ; le temps hors moteur (0,3 s des deux côtés) et le temps processeur
+du serveur pendant une image (Rust 0,1 s, l'ancien 0,3 s). Le Job Object et le lancement suspendu ne coûtent rien.
 ## Étape 9 — l'installeur et les mises à jour (`moodix-setup`, `routes/installation.rs`, `moodix-store::session_maj`)
 
 Ce qui change de sens : l'ancienne mise à jour remplaçait les sources dans le dossier même de l'application, par le

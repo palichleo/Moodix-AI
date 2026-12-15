@@ -4,7 +4,8 @@
 # Tout le dépôt est monté en lecture seule, et rust/, public/, runner/ et tests/fixtures/ (que des essais lisent) copiés :
 # la fenêtre (tauri-build) écrit dans le dossier de sa crate. Ce que Linux compile va dans
 # un volume Docker propre à ce dépôt (`moodix-cible-<empreinte de son chemin>`) : deux copies de travail ne se
-# partagent jamais leur compilation, et rien n'est écrit dans le dépôt. Le cache des bibliothèques est commun.
+# partagent jamais leur compilation, et rien n'est écrit dans le dépôt. Il est effacé à la fin (5 à 10 Gio, sur le
+# disque de Docker, qui ne les rend pas) ; MOODIX_LINUX_GARDER=1 le garde. Le cache des bibliothèques est commun.
 # MOODIX_LINUX_IMAGE : une autre image (par défaut rust:1, la dernière version stable).
 # Le serveur seul (`moodix serve`, sans le trait `fenetre`) est d'abord compilé sans aucune bibliothèque graphique ;
 # puis les paquets de la fenêtre sont installés (WebKitGTK 4.1, GTK 3, libsoup 3 par lui ; libxdo pour les menus ;
@@ -20,6 +21,7 @@ else
 fi
 empreinte=$(printf '%s' "$dossier" | sha256sum | cut -c1-12)
 image=${MOODIX_LINUX_IMAGE:-rust:1}
+[ "${MOODIX_LINUX_GARDER:-}" = 1 ] || trap 'docker volume rm -f "moodix-cible-$empreinte" >/dev/null 2>&1' EXIT
 docker run --rm \
   -v "$dossier:/depot:ro" \
   -v "moodix-cible-$empreinte:/cible" \

@@ -79,6 +79,19 @@ impl Encodeur {
     }
 }
 
+/// Une création tient une carte (la file le dit) : un film s'écrit alors par libx264, sans toucher à la carte ni à sa
+/// mémoire (l'ancien serveur encodait toujours au processeur, `CUDA_VISIBLE_DEVICES=-1`). Une création cloud ne tient
+/// aucune carte.
+pub fn carte_prise(file: &moodix_core::file::File) -> bool {
+    file.vue().iter().any(|vue| {
+        vue.genre == moodix_core::file::Genre::Creation
+            && vue
+                .lieux
+                .iter()
+                .any(|lieu| matches!(lieu, moodix_core::file::Lieu::Carte(_)))
+    })
+}
+
 /// Le temps laissé à l'essai d'un encodeur : quelques secondes de carte au plus.
 const ESSAI: Duration = Duration::from_secs(8);
 
@@ -131,4 +144,40 @@ pub(super) async fn choisir(ffmpeg: &Ffmpeg, travail: &Path, connus: &[String]) 
     }
     tracing::info!("films encodés par libx264 (aucun encodeur de carte ne marche)");
     Encodeur::Libx264
+}
+
+#[cfg(test)]
+mod essais {
+    use moodix_core::file::{Acces, Demande, File, Genre, Lieu, Politique};
+
+    use super::carte_prise;
+
+    #[tokio::test]
+    async fn une_creation_sur_la_carte_la_prend_pas_une_creation_cloud() {
+        let file = File::new(None);
+        assert!(!carte_prise(&file));
+        let cloud = file
+            .prendre(
+                Demande::new(Genre::Creation, &[(Lieu::MoteurCreation, Acces::Seul)], true),
+                Politique::SiLibre,
+            )
+            .await
+            .unwrap();
+        assert!(!carte_prise(&file), "une création cloud ne tient aucune carte");
+        drop(cloud);
+        let locale = file
+            .prendre(
+                Demande::new(
+                    Genre::Creation,
+                    &[(Lieu::Carte(0), Acces::Seul), (Lieu::MoteurCreation, Acces::Seul)],
+                    true,
+                ),
+                Politique::SiLibre,
+            )
+            .await
+            .unwrap();
+        assert!(carte_prise(&file));
+        drop(locale);
+        assert!(!carte_prise(&file));
+    }
 }
