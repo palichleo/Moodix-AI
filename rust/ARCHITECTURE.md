@@ -226,7 +226,10 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
 
 - `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`,
   `cargo deny check` (dans `rust/`).
-- Linux : `rust/outils/linux.sh` (Docker, image `rust` officielle).
+- Linux : `rust/outils/linux.sh` (Docker, image `rust` officielle) : fmt, clippy et les essais.
+- Mac, sans Mac : `cargo clippy --target aarch64-apple-darwin --all-targets -p <crate>` vérifie les crates sans code C
+  (toutes sauf `moodix-store` et ce qui en dépend : SQLite se compile en C et demande le SDK d'Apple). Rien n'est
+  lancé ni essayé sur Mac tant qu'aucun Mac (ou machine d'intégration Mac) n'est disponible.
 - Le juge (`rust/juge/`) pose les mêmes demandes à l'ancien et au nouveau serveur et compare les réponses.
 - La page servie par Rust : `moodix serve --port 0 --data-dir <vide> --public-dir public`, puis le contrôle
   d'interface (`MOODIX_CHECK_SERVEUR`, voir `scripts/check-ui.mjs`).
