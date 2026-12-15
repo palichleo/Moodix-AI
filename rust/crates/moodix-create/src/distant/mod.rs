@@ -46,6 +46,8 @@ use self::modele::{Compte, Demande, Estimation, Media, ModeleDistant, SourceDeCl
 use self::nombres::dollars;
 use self::table::{Entree, Route};
 
+/// Le dossier des fichiers téléchargés à mesure, dans celui des créations (le même disque : un renommage les range).
+pub const DOSSIER_DES_TELECHARGEMENTS: &str = ".cloud";
 /// Les plafonds qu'on peut choisir (`null` : aucun).
 pub const PLAFONDS: [Option<f64>; 4] = [Some(10.0), Some(25.0), Some(50.0), None];
 /// Un catalogue vide (service injoignable) est gardé une minute : on ne retente pas le réseau à chaque requête.
@@ -290,6 +292,8 @@ impl Distant {
         sorties: PathBuf,
         options: Options,
     ) -> Arc<Distant> {
+        // Ce qu'un lancement d'avant téléchargeait encore quand il s'est arrêté : « Retrouver » le relira.
+        let _ = std::fs::remove_dir_all(sorties.join(DOSSIER_DES_TELECHARGEMENTS));
         Arc::new(Distant {
             base,
             session,

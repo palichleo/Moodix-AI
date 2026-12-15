@@ -951,7 +951,7 @@ impl Distant {
 
     /// Un dossier pour les fichiers téléchargés à mesure, sur le disque des créations.
     fn dossier_des_telechargements(&self) -> PathBuf {
-        self.sorties.join(".cloud")
+        self.sorties.join(super::DOSSIER_DES_TELECHARGEMENTS)
     }
 
     async fn envoyer(

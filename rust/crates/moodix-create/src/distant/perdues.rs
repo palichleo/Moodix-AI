@@ -193,7 +193,7 @@ impl Distant {
             .unwrap_or(Media::Video);
         let travail = chaine(ligne.get("job"));
         let base = self.options.adresses.base(compte);
-        let dossier = self.sorties.join(".cloud");
+        let dossier = self.sorties.join(super::DOSSIER_DES_TELECHARGEMENTS);
         let _ = tokio::fs::create_dir_all(&dossier).await;
         let annulation = Annulation::new();
         let lu = tokio::time::timeout(CHERCHER, async {
