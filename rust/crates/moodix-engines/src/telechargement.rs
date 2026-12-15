@@ -163,25 +163,46 @@ impl Telechargements {
             .collect()
     }
 
-    /// Télécharge ce qui manque de `fichiers` dans `dossier`, jusqu'au bout ou à l'arrêt ; l'état le dit.
+    /// Télécharge ce qui manque de `fichiers` dans `dossier`, jusqu'au bout ou à l'arrêt ; l'état le dit. Refusé
+    /// quand un autre est en cours.
     pub async fn telecharger(&self, dossier: &Path, fichiers: &[String]) -> Result<(), Probleme> {
-        let annulation = Annulation::new();
-        *self.annulation.lock().unwrap_or_else(PoisonError::into_inner) = Some(annulation.clone());
-        let sources: Vec<(String, Option<Source>)> = fichiers
-            .iter()
-            .map(|fichier| (fichier.clone(), self.catalogue.source(fichier)))
-            .collect();
-        let total: u64 = sources
-            .iter()
-            .map(|(_, source)| source.as_ref().map_or(0, |s| s.taille))
-            .sum();
-        *self.travail() = Travail {
+        let annulation = self
+            .commencer(fichiers)
+            .ok_or_else(|| Probleme::new(Code::TelechargementEnCours))?;
+        self.poursuivre(dossier, fichiers, annulation).await
+    }
+
+    /// Dit le téléchargement de `fichiers` en cours, d'un coup : deux demandes ensemble (un double clic, deux
+    /// onglets) n'en commencent qu'un, et l'état le dit dès la réponse. Rien : un autre est déjà en cours.
+    pub fn commencer(&self, fichiers: &[String]) -> Option<Annulation> {
+        let total: u64 = fichiers.iter().map(|fichier| self.catalogue.taille(fichier)).sum();
+        let mut travail = self.travail();
+        if travail.etat == "running" {
+            return None;
+        }
+        *travail = Travail {
             etat: "running",
             recus: 0,
             total,
             courant: String::new(),
             erreur: String::new(),
         };
+        let annulation = Annulation::new();
+        *self.annulation.lock().unwrap_or_else(PoisonError::into_inner) = Some(annulation.clone());
+        Some(annulation)
+    }
+
+    /// Le téléchargement commencé par `commencer`, jusqu'au bout ou à l'arrêt.
+    pub async fn poursuivre(
+        &self,
+        dossier: &Path,
+        fichiers: &[String],
+        annulation: Annulation,
+    ) -> Result<(), Probleme> {
+        let sources: Vec<(String, Option<Source>)> = fichiers
+            .iter()
+            .map(|fichier| (fichier.clone(), self.catalogue.source(fichier)))
+            .collect();
         let mut avant = 0u64;
         let mut resultat = Ok(());
         for (fichier, source) in sources {

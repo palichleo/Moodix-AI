@@ -404,13 +404,17 @@ impl Voix {
         let manquants = self
             .telechargements
             .manquants(&self.dossier(), &[modele.modele, modele.projecteur]);
-        if manquants.is_empty() || self.telechargements.en_cours() {
+        if manquants.is_empty() {
             return self.etat();
         }
+        // Un autre déjà en cours : il continue seul.
+        let Some(annulation) = self.telechargements.commencer(&manquants) else {
+            return self.etat();
+        };
         let voix = self.clone();
         let dossier = self.dossier();
         tokio::spawn(async move {
-            let _ = voix.telechargements.telecharger(&dossier, &manquants).await;
+            let _ = voix.telechargements.poursuivre(&dossier, &manquants, annulation).await;
         });
         self.etat()
     }
@@ -972,6 +976,16 @@ mod essais {
         assert_eq!(lus.len(), 1);
         assert_eq!(lus[0]["name"], "Mamie \u{fffd}");
         assert_eq!(voix.son_enregistre(id).unwrap(), (b"RIFF".to_vec(), "audio/wav"));
+    }
+
+    /// Deux clics sur « Télécharger » (ou deux onglets) : un seul téléchargement, dit en cours dès la réponse.
+    #[tokio::test]
+    async fn un_seul_telechargement_a_la_fois() {
+        let donnees = tempfile::tempdir().unwrap();
+        let voix = voix_dans(donnees.path());
+        assert_eq!(voix.telecharger()["job"]["state"], "running");
+        assert_eq!(voix.telecharger()["job"]["state"], "running");
+        assert!(voix.telechargements.commencer(&["autre.gguf".into()]).is_none());
     }
 
     #[test]
