@@ -463,7 +463,9 @@ pub fn enregistrer(
     if taille > ENREGISTREMENT_MAX {
         return Err(Probleme::new(Code::ConversationTropLourde));
     }
-    if let Some(garde) = vivante {
+    // Une conversation de la corbeille garde aussi la version que cet enregistrement raccourcit : l'onglet qui la
+    // reprend ne l'avait peut-être pas relue.
+    if let Some(garde) = gardee.as_ref() {
         let precedents = messages_de(&transaction, &id)?;
         if retire_des_messages(&precedents, &normalises) {
             let avant = enregistrement(&id, garde, &precedents);

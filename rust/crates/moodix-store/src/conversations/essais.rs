@@ -352,3 +352,25 @@ fn les_pieces_jointes_d_une_conversation_jamais_enregistree_partent_apres_trente
     );
     assert!(!lieu.historique.join(AUTRE).exists());
 }
+
+#[test]
+fn un_onglet_reste_ouvert_qui_reenregistre_une_conversation_a_la_corbeille_n_efface_pas_ses_derniers_messages() {
+    // Mise à la corbeille dans un onglet, enregistrée de nouveau par un autre qui ne l'avait pas relue : elle sort de
+    // la corbeille avec les messages de cet onglet. Ceux qu'il n'avait pas restent dans une version gardée (avant :
+    // la copie de la corbeille restait 30 jours).
+    let lieu = lieu();
+    let complets: Vec<Value> = (0..3).map(|n| message(&format!("m{n}"))).collect();
+    enregistrer_simple(&lieu, json!({ "id": ID, "messages": complets })).unwrap();
+    assert!(mettre_a_la_corbeille(&lieu.base.tenir(), ID, Raison::Utilisateur, "a").unwrap());
+    enregistrer_simple(&lieu, json!({ "id": ID, "revision": 0, "messages": [message("m0")] })).unwrap();
+    let connexion = lieu.base.tenir();
+    assert!(corbeille(&connexion).unwrap().is_empty());
+    let gardee: String = connexion
+        .query_row(
+            "SELECT json FROM versions_conversation WHERE conversation = ?1",
+            [ID],
+            |ligne| ligne.get(0),
+        )
+        .unwrap();
+    assert!(gardee.contains("m2"), "les derniers messages sont gardés");
+}
