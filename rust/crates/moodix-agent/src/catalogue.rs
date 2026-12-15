@@ -21,7 +21,7 @@ use crate::valeur::{champ, contient, defini, entier, fini, liste, possede, texte
 pub const FORMATS: [&str; 8] = ["16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3", "21:9"];
 
 /// Les mots des réglages qu'une famille laisse au modèle sans dire ce qu'ils sont, pour un grand modèle.
-const REGLAGES_CAPABLES: [(&str, &str); 3] = [
+pub(crate) const REGLAGES_CAPABLES: [(&str, &str); 3] = [
     (
         "stage",
         "draft: a quick preview, smaller, to check the motion; final: full size and quality, several times slower. Leave it out for a draft; final only when the user asks for the final version.",
@@ -37,7 +37,7 @@ const REGLAGES_CAPABLES: [(&str, &str); 3] = [
 ];
 
 /// Ce que le serveur lit d'un appel et que les workflows ne lisent jamais.
-const RESERVES: [&str; 10] = [
+pub(crate) const RESERVES: [&str; 10] = [
     "workflow",
     "prompt",
     "intention",
@@ -333,11 +333,11 @@ pub struct Definitions {
 }
 
 impl Catalogue<'_> {
-    fn famille(&self, workflow: &Value) -> Option<&Value> {
+    pub(crate) fn famille(&self, workflow: &Value) -> Option<&Value> {
         famille(self.familles, workflow)
     }
 
-    fn pipeline(workflow: &Value) -> &str {
+    pub(crate) fn pipeline(workflow: &Value) -> &str {
         texte(Some(workflow), "pipeline").unwrap_or_default()
     }
 
@@ -411,18 +411,18 @@ impl Catalogue<'_> {
         })
     }
 
-    fn requiert(workflow: &Value) -> bool {
+    pub(crate) fn requiert(workflow: &Value) -> bool {
         liste(Some(workflow), "references")
             .iter()
             .any(|place| vrai(champ(Some(place), "required")))
     }
 
     /// `workflow.ready && workflow.enabled !== false`.
-    fn propose(workflow: &Value) -> bool {
+    pub(crate) fn propose(workflow: &Value) -> bool {
         vrai(champ(Some(workflow), "ready")) && champ(Some(workflow), "enabled") != Some(&Value::Bool(false))
     }
 
-    fn a_telecharger(&self, nom: &str) -> Vec<&Value> {
+    pub(crate) fn a_telecharger(&self, nom: &str) -> Vec<&Value> {
         self.workflows
             .iter()
             .filter(|workflow| {
@@ -434,7 +434,7 @@ impl Catalogue<'_> {
             .collect()
     }
 
-    fn choisi_pour(&self, workflow: &Value) -> bool {
+    pub(crate) fn choisi_pour(&self, workflow: &Value) -> bool {
         vrai(champ(self.famille(workflow), "chooseFor"))
     }
 
@@ -470,12 +470,12 @@ impl Catalogue<'_> {
         servants.into_iter().chain(voulus).collect()
     }
 
-    fn chronometre(workflow: &Value) -> bool {
+    pub(crate) fn chronometre(workflow: &Value) -> bool {
         vaut(Some(workflow), "mediaType", "video")
             && vaut(champ(champ(Some(workflow), "parameters"), "frames"), "policy", "model")
     }
 
-    fn tire_sa_graine(workflow: &Value) -> bool {
+    pub(crate) fn tire_sa_graine(workflow: &Value) -> bool {
         vaut(champ(champ(Some(workflow), "parameters"), "seed"), "policy", "random")
     }
 
@@ -489,7 +489,7 @@ impl Catalogue<'_> {
             })
     }
 
-    fn images_par_seconde(workflow: &Value) -> f64 {
+    pub(crate) fn images_par_seconde(workflow: &Value) -> f64 {
         let parametres = champ(Some(workflow), "parameters");
         defini(
             champ(champ(champ(Some(workflow), "profiles"), "draft"), "parameters"),
@@ -502,7 +502,7 @@ impl Catalogue<'_> {
     }
 
     /// `frameCounts` : les nombres d'images qu'un workflow permet.
-    fn nombres_d_images(&self, workflow: &Value) -> Vec<f64> {
+    pub(crate) fn nombres_d_images(&self, workflow: &Value) -> Vec<f64> {
         let politique = champ(champ(Some(workflow), "parameters"), "frames");
         let spec = champ(champ(self.famille(workflow), "parameters"), "frames")
             .cloned()
@@ -531,7 +531,7 @@ impl Catalogue<'_> {
     }
 
     /// Le plus long clip qu'un workflow fait d'un coup, au centième de seconde (`longestOf`).
-    fn le_plus_long(&self, workflow: &Value) -> Option<f64> {
+    pub(crate) fn le_plus_long(&self, workflow: &Value) -> Option<f64> {
         let nombres = self.nombres_d_images(workflow);
         if nombres.is_empty() {
             return None;
@@ -541,21 +541,21 @@ impl Catalogue<'_> {
     }
 
     /// `leadsChat`.
-    fn mene(&self, workflow: &Value, nom: &str) -> bool {
+    pub(crate) fn mene(&self, workflow: &Value, nom: &str) -> bool {
         mene_le_chat(self.familles, Self::pipeline(workflow), nom)
             && (champ(Some(workflow), "ready") != Some(&Value::Bool(false))
                 || vaut(Some(workflow), "unavailableKind", "engine")
                 || !Self::requiert(workflow))
     }
 
-    fn preference(&self, workflow: &Value) -> f64 {
+    pub(crate) fn preference(&self, workflow: &Value) -> f64 {
         defini(self.famille(workflow), "preference")
             .and_then(Value::as_f64)
             .unwrap_or(0.0)
     }
 
     /// `clipsOf`.
-    fn clips_de(&self, servants: &[&Value]) -> Option<Clips> {
+    pub(crate) fn clips_de(&self, servants: &[&Value]) -> Option<Clips> {
         let faiseurs: Vec<(&Value, f64)> = servants
             .iter()
             .filter(|workflow| Self::chronometre(workflow))
@@ -1131,7 +1131,7 @@ impl Catalogue<'_> {
     }
 
     /// Les rôles qu'un workflow prend pour ce verbe, ou « prompt only » (`accepted`).
-    fn acceptes(&self, workflow: &Value, nom: &str) -> String {
+    pub(crate) fn acceptes(&self, workflow: &Value, nom: &str) -> String {
         let roles: Vec<&String> = champ(taches().get(nom), "roles")
             .and_then(Value::as_object)
             .into_iter()
