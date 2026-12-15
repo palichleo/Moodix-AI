@@ -1,0 +1,69 @@
+{"said":"Bonjour, ça va ?","ok":true,"tool":null,"used":[],"workflow":"","text":"Ça va, merci ! Et vous, comment allez-vous ?","tokens":8683,"read":2290,"s":3.5}
+{"said":"Bonjour, ça va ?","ok":true,"tool":null,"used":[],"workflow":"","text":"Bonjour ! Ça va, merci. Et vous ?","tokens":8683,"read":60,"s":0.7}
+{"said":"Bonjour, ça va ?","ok":true,"tool":null,"used":[],"workflow":"","text":"Bonjour ! Ça va bien, merci. Et vous, comment allez-vous ?","tokens":8683,"read":57,"s":0.8}
+{"said":"C’est quoi un travelling ?","ok":true,"tool":null,"used":[],"workflow":"","text":"Un travelling (ou mouvement de caméra) est une technique cinématographique où la caméra se déplace pour suivre ou accompagner son sujet, ou pour révéler un déco","tokens":8684,"read":115,"s":6.1}
+{"said":"C’est quoi un travelling ?","ok":true,"tool":null,"used":[],"workflow":"","text":"Un **travelling** est un mouvement de caméra qui se déplace parallèlement à l'action ou avec les personnages, tout en les suivant. Contrairement au panoramique ","tokens":8684,"read":50,"s":9.6}
+{"said":"C’est quoi un travelling ?","ok":true,"tool":null,"used":[],"workflow":"","text":"Un **travelling** (ou *travelling* en français) est un mouvement de caméra qui consiste à faire glisser la caméra le long d'une voie ou d'un rail, tout en suiva","tokens":8684,"read":46,"s":6.1}
+{"said":"Merci, c’est parfait !","ok":true,"tool":null,"used":[],"workflow":"","text":"Je suis contente que cela vous convienne ! 😊\n\nN'hésitez pas si vous avez d'autres besoins ou questions.","tokens":8685,"read":78,"s":2.2}
+{"said":"Merci, c’est parfait !","ok":true,"tool":null,"used":[],"workflow":"","text":"Je suis heureux que cela vous plaise ! 😊\n\nY a-t-il autre chose que je peux faire pour vous ?","tokens":8685,"read":37,"s":1.3}
+{"said":"Merci, c’est parfait !","ok":true,"tool":null,"used":[],"workflow":"","text":"Je suis content ! 😊","tokens":8685,"read":38,"s":0.8}
+{"said":"Fais une image d’un renard dans la neige","ok":true,"tool":"create_image","used":[],"workflow":"","text":"","tokens":8689,"read":73,"s":3}
+{"said":"Fais une image d’un renard dans la neige","ok":true,"tool":"create_image","used":[],"workflow":"","text":"","tokens":8689,"read":38,"s":5.7}
+{"said":"Fais une image d’un renard dans la neige","ok":true,"tool":"create_image","used":[],"workflow":"","text":"","tokens":8689,"read":38,"s":5}
+{"said":"Fais trois variantes d’un logo de café","ok":true,"tool":"create_image","used":[],"workflow":"MOSS Image","text":"","tokens":8650,"read":1855,"s":8.8}
+{"said":"Fais trois variantes d’un logo de café","ok":true,"tool":"create_image","used":[],"workflow":"","text":"","tokens":8650,"read":39,"s":6.5}
+{"said":"Fais trois variantes d’un logo de café","ok":true,"tool":"create_image","used":[],"workflow":"","text":"Je vais créer trois variantes de logo pour un café. Voici mes propositions :","tokens":8650,"read":46,"s":8.2}
+{"said":"Modifie la prise 32 : mets-la de nuit","ok":true,"tool":"create_image","used":["p32"],"workflow":"","text":"","tokens":8690,"read":80,"s":2.7}
+{"said":"Modifie la prise 32 : mets-la de nuit","ok":true,"tool":"create_image","used":["p32"],"workflow":"","text":"","tokens":8690,"read":43,"s":2.6}
+{"said":"Modifie la prise 32 : mets-la de nuit","ok":true,"tool":"create_image","used":["p32"],"workflow":"","text":"","tokens":8690,"read":38,"s":4.9}
+{"said":"Refais la prise 12 en plus sombre","ok":true,"tool":"create_image","used":["p12"],"workflow":"","text":"","tokens":8692,"read":1900,"s":6.7}
+{"said":"Refais la prise 12 en plus sombre","ok":false,"tool":"local_read_output","used":[],"workflow":"","text":"Je vais d'abord regarder la prise 12 actuelle, puis la recréer avec un rendu plus sombre.","tokens":8692,"read":51,"s":2.2}
+{"said":"Refais la prise 12 en plus sombre","ok":true,"tool":"create_image","used":["p12"],"workflow":"","text":"","tokens":8692,"read":50,"s":2.7}
+{"said":"Mets #ref1 dans une rue de Tokyo","ok":false,"tool":"create_image","used":[],"workflow":"","text":"","tokens":8688,"read":1911,"s":6.3}
+{"said":"Mets #ref1 dans une rue de Tokyo","ok":false,"tool":"create_image","used":[],"workflow":"","text":"","tokens":8688,"read":48,"s":4.4}
+{"said":"Mets #ref1 dans une rue de Tokyo","ok":false,"tool":"create_image","used":[],"workflow":"Krea 2","text":"","tokens":8688,"read":43,"s":3.7}
+{"said":"Fais une vidéo de 5 secondes d’une vague","ok":true,"tool":"create_video","used":[],"workflow":"","text":"Je vais créer une vidéo de 5 secondes montrant une vague.","tokens":8689,"read":81,"s":5.3}
+{"said":"Fais une vidéo de 5 secondes d’une vague","ok":true,"tool":"create_video","used":[],"workflow":"","text":"","tokens":8689,"read":43,"s":5}
+{"said":"Fais une vidéo de 5 secondes d’une vague","ok":true,"tool":"create_video","used":[],"workflow":"","text":"","tokens":8689,"read":38,"s":6.2}
+{"said":"Une vidéo verticale d’un phare","ok":true,"tool":"create_video","used":[],"workflow":"","text":"Je vais créer une vidéo verticale d'un phare pour toi.","tokens":8685,"read":69,"s":5.6}
+{"said":"Une vidéo verticale d’un phare","ok":true,"tool":"create_video","used":[],"workflow":"","text":"","tokens":8685,"read":39,"s":6}
+{"said":"Une vidéo verticale d’un phare","ok":false,"tool":"create_video","used":[],"workflow":"","text":"Je vais créer une vidéo verticale d'un phare pour toi.","tokens":8685,"read":38,"s":6.6}
+{"said":"Anime la prise 32","ok":true,"tool":"create_video","used":["p32"],"workflow":"Wan 2.2","text":"Je vais animer la prise 32 en créant un clip vidéo court. Je vais utiliser le workflow Wan 2.2 qui anime une image en 2 à 5 secondes.","tokens":8684,"read":74,"s":7.5}
+{"said":"Anime la prise 32","ok":true,"tool":"create_video","used":["p32"],"workflow":"LTX 2.5","text":"","tokens":8684,"read":40,"s":7.1}
+{"said":"Anime la prise 32","ok":true,"tool":"create_video","used":["p32"],"workflow":"","text":"","tokens":8684,"read":47,"s":4.8}
+{"said":"Anime la prise 12","ok":false,"tool":"create_video","used":["r1"],"workflow":"","text":"Je vais animer la prise 12 en utilisant l'image de référence #ref1 (la femme rousse) comme point de départ.","tokens":8688,"read":1869,"s":7.2}
+{"said":"Anime la prise 12","ok":false,"tool":"create_video","used":["r2"],"workflow":"","text":"","tokens":8688,"read":37,"s":4.7}
+{"said":"Anime la prise 12","ok":false,"tool":"create_video","used":[],"workflow":"","text":"","tokens":8688,"read":50,"s":3.7}
+{"said":"Anime #ref2","ok":true,"tool":"create_video","used":["r2"],"workflow":"","text":"Je vais animer l'image #ref2 (l'escalier dans les nuages) en créant une courte vidéo.","tokens":8682,"read":2081,"s":9.3}
+{"said":"Anime #ref2","ok":true,"tool":"create_video","used":["r2"],"workflow":"Wan 2.2","text":"Je vais animer l'image de l'escalier dans les nuages en créant une courte vidéo de 2-5 secondes.","tokens":8682,"read":60,"s":6}
+{"said":"Anime #ref2","ok":true,"tool":"create_video","used":["r2"],"workflow":"","text":"","tokens":8682,"read":63,"s":6.7}
+{"said":"Fais une vidéo qui commence sur la prise 32 et finit sur la prise 34","ok":true,"tool":"create_video","used":["p32","p34"],"workflow":"","text":"Je vais créer une vidéo qui commence sur la prise 32 et finit sur la prise 34.","tokens":8699,"read":106,"s":7.4}
+{"said":"Fais une vidéo qui commence sur la prise 32 et finit sur la prise 34","ok":true,"tool":"create_video","used":["p32","p34"],"workflow":"","text":"Je vais créer une vidéo qui commence sur la prise 32 et se termine sur la prise 34.","tokens":8699,"read":45,"s":6.9}
+{"said":"Fais une vidéo qui commence sur la prise 32 et finit sur la prise 34","ok":false,"tool":"local_read_output","used":[],"workflow":"","text":"Je vais créer une vidéo qui commence sur la prise 32 et finit sur la prise 34. Laisse-moi d'abord consulter ces images pour comprendre ce que je vais animer.","tokens":8699,"read":52,"s":3.1}
+{"said":"Prolonge la prise 35 de 5 secondes","ok":true,"tool":"extend_video","used":["p35"],"workflow":"","text":"","tokens":8690,"read":96,"s":5.6}
+{"said":"Prolonge la prise 35 de 5 secondes","ok":true,"tool":"extend_video","used":["p35"],"workflow":"","text":"","tokens":8690,"read":55,"s":4}
+{"said":"Prolonge la prise 35 de 5 secondes","ok":false,"tool":"local_read_output","used":[],"workflow":"","text":"","tokens":8690,"read":41,"s":5.4}
+{"said":"Agrandis la prise 32","ok":true,"tool":"upscale","used":["p32"],"workflow":"Upscale SeedVR2","text":"","tokens":8686,"read":74,"s":3.2}
+{"said":"Agrandis la prise 32","ok":true,"tool":"upscale","used":["p32"],"workflow":"","text":"","tokens":8686,"read":47,"s":2}
+{"said":"Agrandis la prise 32","ok":true,"tool":"upscale","used":["p32"],"workflow":"","text":"","tokens":8686,"read":39,"s":1.5}
+{"said":"Rends la prise 35 plus fluide","ok":true,"tool":"interpolate","used":["p35"],"workflow":"","text":"","tokens":8688,"read":68,"s":4.7}
+{"said":"Rends la prise 35 plus fluide","ok":true,"tool":"interpolate","used":["p35"],"workflow":"","text":"","tokens":8688,"read":45,"s":3.2}
+{"said":"Rends la prise 35 plus fluide","ok":true,"tool":"interpolate","used":["p35"],"workflow":"","text":"","tokens":8688,"read":85,"s":3.8}
+{"said":"Remplace la personne de la prise 35 par un robot","ok":true,"tool":"replace_character","used":["p35"],"workflow":"","text":"Je vais remplacer la personne de la prise 35 par un robot.","tokens":8691,"read":85,"s":4.8}
+{"said":"Remplace la personne de la prise 35 par un robot","ok":true,"tool":"replace_character","used":["p35"],"workflow":"","text":"","tokens":8691,"read":42,"s":5.1}
+{"said":"Remplace la personne de la prise 35 par un robot","ok":true,"tool":"replace_character","used":["p35"],"workflow":"","text":"","tokens":8691,"read":38,"s":3.3}
+{"said":"Fais la version finale de la prise 35","ok":true,"tool":"create_video","used":[],"reuse":"p35","workflow":"","text":"Je vais rendre la prise 35 avec le profil final.","tokens":8689,"read":69,"s":3.6}
+{"said":"Fais la version finale de la prise 35","ok":false,"tool":"replace_character","used":["p35"],"workflow":"","text":"Je vais rendre la prise 35 en version finale :","tokens":8689,"read":40,"s":3.8}
+{"said":"Fais la version finale de la prise 35","ok":true,"tool":"create_video","used":[],"reuse":"p35","workflow":"","text":"","tokens":8689,"read":37,"s":5}
+{"said":"Fais une musique douce au piano de 30 secondes","ok":true,"tool":"create_audio","used":[],"workflow":"Musique (ACE-Step 1.5 XL)","text":"","tokens":8690,"read":70,"s":3.9}
+{"said":"Fais une musique douce au piano de 30 secondes","ok":true,"tool":"create_audio","used":[],"workflow":"Musique (ACE-Step 1.5 XL)","text":"","tokens":8690,"read":37,"s":3.8}
+{"said":"Fais une musique douce au piano de 30 secondes","ok":true,"tool":"create_audio","used":[],"workflow":"Musique (ACE-Step 1.5 XL)","text":"","tokens":8690,"read":38,"s":5}
+{"said":"Fais une vidéo d’un dragon avec MiniMax H3","ok":true,"tool":"create_video","used":[],"workflow":"MiniMax H3 Omni","text":"Je vais créer une vidéo d'un dragon avec MiniMax H3 Omni pour vous.","tokens":8690,"read":71,"s":7}
+{"said":"Fais une vidéo d’un dragon avec MiniMax H3","ok":true,"tool":"create_video","used":[],"workflow":"MiniMax H3 Omni","text":"Je vais créer une vidéo d'un dragon avec MiniMax H3 Omni. Voici ma proposition pour le clip :\n\n**MiniMax H3 Omni** avec un dragon majestueux dans un paysage fan","tokens":8690,"read":51,"s":7.4}
+{"said":"Fais une vidéo d’un dragon avec MiniMax H3","ok":true,"tool":"create_video","used":[],"workflow":"MiniMax H3 Omni","text":"Je vais créer une vidéo d'un dragon avec MiniMax H3. Voici ma proposition :","tokens":8690,"read":45,"s":7.6}
+{"said":"Regarde la prise 32 et dis-moi ce que tu vois","ok":true,"tool":"local_read_output","used":[],"workflow":"","text":"","tokens":8693,"read":103,"s":1.4}
+{"said":"Regarde la prise 32 et dis-moi ce que tu vois","ok":true,"tool":"local_read_output","used":[],"workflow":"","text":"","tokens":8693,"read":49,"s":1.3}
+{"said":"Regarde la prise 32 et dis-moi ce que tu vois","ok":true,"tool":"local_read_output","used":[],"workflow":"","text":"","tokens":8693,"read":46,"s":1.3}
+{"said":"Regarde #ref1","ok":true,"tool":"local_read_resource","used":["r1"],"workflow":"","text":"","tokens":8683,"read":86,"s":1.1}
+{"said":"Regarde #ref1","ok":true,"tool":"local_read_resource","used":["r1"],"workflow":"","text":"","tokens":8683,"read":50,"s":1.2}
+{"said":"Regarde #ref1","ok":true,"tool":"local_read_resource","used":["r1"],"workflow":"","text":"","tokens":8683,"read":46,"s":1.6}

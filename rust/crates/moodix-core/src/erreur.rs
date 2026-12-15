@@ -556,6 +556,36 @@ codes! {
     AgentNeFaitPasCela => "agent-ne-fait-pas-cela", 400;
     AgentModeleSansPrix => "agent-modele-sans-prix", 400;
     AgentPersonne => "agent-personne", 400;
+    // La boucle d'une demande au serveur (moodix-boucle : sendMessage de public/app.js, /api/chat de server.mjs).
+    BoucleDit => "boucle-dit", 502;
+    BoucleAppelInvalide => "boucle-appel-invalide", 502;
+    BoucleArgumentsTropLongs => "boucle-arguments-trop-longs", 502;
+    BoucleTrameTropLourde => "boucle-trame-trop-lourde", 502;
+    BoucleConnexionInterrompue => "boucle-connexion-interrompue", 502;
+    BoucleErreurDuMoteur => "boucle-erreur-du-moteur", 502;
+    BoucleMoteurPasPret => "boucle-moteur-pas-pret", 503;
+    BoucleReponseEnCours => "boucle-reponse-en-cours", 409;
+    BoucleGenerationGpu => "boucle-generation-gpu", 409;
+    BoucleMoteurIllisible => "boucle-moteur-illisible", 502;
+    BoucleAppelIncomplet => "boucle-appel-incomplet", 502;
+    BoucleConnexionCoupee => "boucle-connexion-coupee", 502;
+    BoucleErreurInattendue => "boucle-erreur-inattendue", 500;
+    BoucleLecturesAtteintes => "boucle-lectures-atteintes", 502;
+    BoucleParametresSortie => "boucle-parametres-sortie", 502;
+    BoucleParametresRessource => "boucle-parametres-ressource", 502;
+    BoucleLecturesRestantes => "boucle-lectures-restantes", 400;
+    BoucleConversationChangee => "boucle-conversation-changee", 409;
+    BoucleSauvegardeImpossible => "boucle-sauvegarde-impossible", 500;
+    BoucleModelePasDemarre => "boucle-modele-pas-demarre", 503;
+    BoucleTourEnCours => "boucle-tour-en-cours", 409;
+    BoucleTourIntrouvable => "boucle-tour-introuvable", 404;
+    BoucleTourSansAttente => "boucle-tour-sans-attente", 409;
+    BoucleDemandeInvalide => "boucle-demande-invalide", 400;
+    BoucleRienARegenerer => "boucle-rien-a-regenerer", 400;
+    BoucleIdentifiantDeSortie => "boucle-identifiant-de-sortie", 400;
+    BoucleIndexDeSortie => "boucle-index-de-sortie", 400;
+    BoucleCreationPasEncore => "boucle-creation-pas-encore", 503;
+    BoucleModeleInterrompu => "boucle-modele-interrompu", 503;
     // Le catalogue des workflows (lib/native-workflows.mjs) : un réglage refusé, dit sous le nom que Paramètres › Modèles lui donne.
     ReglageTexteAttendu => "reglage-texte-attendu", 400;
     ReglageTexteVide => "reglage-texte-vide", 400;

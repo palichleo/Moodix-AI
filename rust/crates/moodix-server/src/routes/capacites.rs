@@ -29,12 +29,12 @@ pub fn routes() -> Router<Etat> {
 }
 
 /// Les choix gardés (la ligne `model-choices` des réglages), tels qu'écrits.
-async fn choix_gardes(etat: &Etat) -> Result<Option<Value>, Probleme> {
+pub(crate) async fn choix_gardes(etat: &Etat) -> Result<Option<Value>, Probleme> {
     reglages::lire(&etat.base, Cle::ChoixModeles).await
 }
 
 /// L'état du directeur (`state()`) : les entrées de la table, mots de l'utilisateur appliqués, et les défauts.
-async fn etat_du_directeur(etat: &Etat) -> Result<EtatDirecteur, Probleme> {
+pub(crate) async fn etat_du_directeur(etat: &Etat) -> Result<EtatDirecteur, Probleme> {
     let workflows = crate::routes::catalogue::liste_actuelle(etat).await?;
     let choix = Choix::lire(choix_gardes(etat).await?.as_ref());
     let familles = etat.modeles.familles.clone();

@@ -1,0 +1,241 @@
+//! Le tour d'une demande : ses états fermés, l'effet commencé, ce qu'il attend de l'utilisateur, ses compteurs.
+//! Tout est écrit dans sa ligne (`moodix_store::tours`) avant chaque effet, pour le reprendre après un arrêt.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+/// Où en est un tour (ARCHITECTURE.md § 7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum EtatTour {
+    /// La demande est reçue, son message écrit.
+    Recu,
+    /// Le texte envoyé au modèle se construit ; le modèle peut être attendu (il se charge).
+    Contexte,
+    /// Le modèle répond ; ses mots sont relayés.
+    Modele,
+    /// Un appel du modèle est lu et vérifié.
+    Outil,
+    /// Un effet de l'appel est en cours (une lecture, un avis, une création).
+    Effet,
+    /// Le tour attend l'utilisateur : une question sur des prises, une proposition.
+    Attente,
+    Fini,
+    Interrompu,
+    Echec,
+}
+
+impl EtatTour {
+    pub fn nom(self) -> &'static str {
+        match self {
+            EtatTour::Recu => "recu",
+            EtatTour::Contexte => "contexte",
+            EtatTour::Modele => "modele",
+            EtatTour::Outil => "outil",
+            EtatTour::Effet => "effet",
+            EtatTour::Attente => "attente",
+            EtatTour::Fini => "fini",
+            EtatTour::Interrompu => "interrompu",
+            EtatTour::Echec => "echec",
+        }
+    }
+
+    pub fn depuis(nom: &str) -> Option<EtatTour> {
+        [
+            EtatTour::Recu,
+            EtatTour::Contexte,
+            EtatTour::Modele,
+            EtatTour::Outil,
+            EtatTour::Effet,
+            EtatTour::Attente,
+            EtatTour::Fini,
+            EtatTour::Interrompu,
+            EtatTour::Echec,
+        ]
+        .into_iter()
+        .find(|etat| etat.nom() == nom)
+    }
+
+    /// Le tour est fini : plus rien ne s'y fait.
+    pub fn fini(self) -> bool {
+        match self {
+            EtatTour::Fini | EtatTour::Interrompu | EtatTour::Echec => true,
+            EtatTour::Recu
+            | EtatTour::Contexte
+            | EtatTour::Modele
+            | EtatTour::Outil
+            | EtatTour::Effet
+            | EtatTour::Attente => false,
+        }
+    }
+}
+
+/// L'effet commencé, écrit avant qu'il ne parte (`tours.en_cours`) ; après un arrêt, sa trace est cherchée.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "genre", rename_all = "kebab-case")]
+pub enum Effet {
+    /// Une prise lue (ses copies jointes au tour) : rien à retrouver, son appel reçoit « interrompu ».
+    Lecture { appel: String },
+    /// Des références lues.
+    References { appel: String },
+    /// Un avis posé sur des prises : retrouvé si chaque prise l'a.
+    Avis {
+        appel: String,
+        /// Les prises visées : `{take, id, index, conversationId}`.
+        prises: Vec<Value>,
+        /// Ce que chaque prise doit avoir : `{favorite}` ou `{opinion}`.
+        changement: Value,
+        /// Le résultat à écrire s'il est retrouvé.
+        resultat: Value,
+    },
+}
+
+impl Effet {
+    pub fn appel(&self) -> &str {
+        match self {
+            Effet::Lecture { appel } | Effet::References { appel } | Effet::Avis { appel, .. } => appel,
+        }
+    }
+}
+
+/// Ce que le tour attend de l'utilisateur.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "genre", rename_all = "kebab-case")]
+pub enum Attente {
+    /// Des remarques sur des prises, ou une question entre deux (`remarks`, `choice`) : la réponse est le résultat de
+    /// l'appel, puis le modèle reprend.
+    SurPrises {
+        appel: String,
+        /// La demande telle que la page la montre (`local_tool_request`).
+        demande: Value,
+    },
+}
+
+impl Attente {
+    pub fn appel(&self) -> &str {
+        match self {
+            Attente::SurPrises { appel, .. } => appel,
+        }
+    }
+}
+
+/// Les compteurs et les drapeaux de la boucle (`allowTools`, `iterations`, `invalidCalls`, `resourceReads`…).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Compteurs {
+    /// Les outils encore offerts (`allowTools`).
+    pub outils: bool,
+    /// Les outils donnés dans ce tour (`iterations`).
+    pub iterations: i64,
+    /// Les appels refusés avant toute génération (`invalidCalls`) : au second, plus d'outil.
+    pub refus: i64,
+    /// Les lectures faites (`resourceReads`) : huit au plus.
+    pub lectures: i64,
+    /// Les lectures comptées par le serveur pour ce tour (`readsOf(turnId)`).
+    pub lectures_comptees: i64,
+    /// La demande redemandée sans réflexion, une fois par tour (`reasked`), et la suivante à faire ainsi.
+    pub redemande: bool,
+    pub sans_reflexion: bool,
+}
+
+impl Default for Compteurs {
+    fn default() -> Self {
+        Compteurs {
+            outils: true,
+            iterations: 0,
+            refus: 0,
+            lectures: 0,
+            lectures_comptees: 0,
+            redemande: false,
+            sans_reflexion: false,
+        }
+    }
+}
+
+/// La demande de la page, gardée pour tout le tour.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DemandeDuTour {
+    /// La prise à l'écran du Studio ou regardée en dernier (`screen`), et celle d'avant (`lookedBefore`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub screen: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub looked_before: Option<Value>,
+    /// Demandée depuis le Studio (`inStudio`).
+    #[serde(default)]
+    pub in_studio: bool,
+    /// L'interrupteur de la réflexion du modèle local (`state.thinking`).
+    #[serde(default = "vrai")]
+    pub thinking: bool,
+}
+
+fn vrai() -> bool {
+    true
+}
+
+/// Comment un tour a fini, pour la page qui revient.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Fin {
+    /// La phrase d'une erreur (rien : arrêté, ou fini).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub erreur: Option<String>,
+    /// Le message est revenu dans la boîte : rien n'a été reçu.
+    #[serde(default)]
+    pub rendu: bool,
+    /// Le modèle n'est jamais venu : son message reste, la ligne dit pourquoi.
+    #[serde(default)]
+    pub modele_absent: bool,
+    /// Le tour a fini sur une réponse (son nom peut être demandé).
+    #[serde(default)]
+    pub complet: bool,
+}
+
+/// Ce qu'une ligne de `tours` garde dans son JSON.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Donnees {
+    pub projet: String,
+    pub demande: DemandeDuTour,
+    pub compteurs: Compteurs,
+    /// Les mots du passage en cours, et sa réflexion (relus par une page qui revient).
+    #[serde(default)]
+    pub texte: String,
+    #[serde(default)]
+    pub raisonnement: String,
+    /// La ligne sous le message (« Limite de sortie atteinte. », « Moodix AI a revu sa demande. »…).
+    #[serde(default)]
+    pub note: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attente: Option<Attente>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fin: Option<Fin>,
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn les_etats_et_les_effets_s_ecrivent_et_se_relisent() {
+        for etat in [EtatTour::Recu, EtatTour::Attente, EtatTour::Echec] {
+            assert_eq!(EtatTour::depuis(etat.nom()), Some(etat));
+        }
+        assert!(EtatTour::Interrompu.fini() && !EtatTour::Attente.fini());
+        let effet = Effet::Avis {
+            appel: "call_1".into(),
+            prises: vec![json!({"take": 2})],
+            changement: json!({"favorite": true}),
+            resultat: json!({"status": "marked"}),
+        };
+        let ecrit = serde_json::to_value(&effet).expect("écrit");
+        assert_eq!(ecrit["genre"], "avis");
+        assert_eq!(serde_json::from_value::<Effet>(ecrit).expect("relu"), effet);
+        let donnees: Donnees = serde_json::from_value(json!({
+            "projet": "inbox", "demande": {}, "compteurs": Compteurs::default()
+        }))
+        .expect("relu");
+        assert!(donnees.demande.thinking && donnees.compteurs.outils);
+    }
+}

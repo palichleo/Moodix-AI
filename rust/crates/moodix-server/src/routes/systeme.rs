@@ -140,6 +140,8 @@ async fn bootstrap(State(etat): State<Etat>, Query(question): Query<HashMap<Stri
             "version": moodix_core::VERSION,
             "updateNonce": crate::routes::installation::jeton_de_relance(),
             "updating": crate::routes::installation::en_cours(&etat),
+            // La boucle de l’agent est conduite ici : la page prend le chemin des tours (ARCHITECTURE.md § 7).
+            "tours": true,
         }),
     ))
 }

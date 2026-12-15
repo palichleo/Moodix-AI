@@ -199,6 +199,11 @@ impl CatalogueServeur {
 }
 
 /// Les dossiers des réglages de la génération, tels qu'ils sont maintenant.
+/// Les réglages de la génération tels qu'ils valent maintenant (`generation.config`) : `enabled`, `maxIterations`…
+pub async fn reglages_de_la_generation(etat: &Etat) -> Result<Map<String, Value>, Probleme> {
+    Ok(config(rafraichir(etat).await?.as_ref()))
+}
+
 async fn rafraichir(etat: &Etat) -> Result<Option<Value>, Probleme> {
     let generation = reglages::lire(&etat.base, Cle::Generation).await?;
     etat.catalogue

@@ -17,6 +17,12 @@ pub enum Genre {
     Etat,
     /// La file de travail : ce qui tourne, ce qui attend.
     File,
+    /// Un tour de l'agent : son état, les mots du modèle à mesure, ce qu'il attend de l'utilisateur.
+    Tour,
+    /// Une conversation écrite par le serveur : sa révision, pour les pages qui la montrent.
+    Conversation,
+    /// Une prise changée par le serveur (un avis posé par l'agent).
+    Prise,
 }
 
 impl Genre {
@@ -25,6 +31,9 @@ impl Genre {
         match self {
             Genre::Etat => "etat",
             Genre::File => "file",
+            Genre::Tour => "tour",
+            Genre::Conversation => "conversation",
+            Genre::Prise => "prise",
         }
     }
 }

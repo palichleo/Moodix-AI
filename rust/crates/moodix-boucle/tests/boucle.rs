@@ -1,0 +1,486 @@
+//! La boucle d'un tour, contre un faux modèle dont les réponses sont écrites d'avance, sur une vraie base : le chat,
+//! l'arrêt, une question sur des prises et sa réponse, deux refus puis plus d'outil, un seul tour par conversation, et
+//! la reprise après un arrêt net (un tour laissé au milieu d'une réponse, un autre qui attendait l'utilisateur).
+
+// Les aides ci-dessous sont des essais elles aussi : leurs `unwrap` font échouer l’essai qui les appelle.
+#![cfg(test)]
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use futures_util::FutureExt;
+use futures_util::future::BoxFuture;
+use serde_json::{Map, Value, json};
+
+use moodix_agent::formulation::Formulation;
+use moodix_boucle::conduite::{Boucle, ModeleActuel, Modeles, Nouveau, Reponse as ReponseUtilisateur, Services};
+use moodix_boucle::contexte::{CatalogueDuChat, VueDuModele};
+use moodix_boucle::tour::DemandeDuTour;
+use moodix_core::evenements::Fil;
+use moodix_core::file::{Acces, File, Lieu};
+use moodix_core::{Annulation, Probleme};
+use moodix_distants::flux::dit;
+use moodix_distants::{Compte, Demande, Echec, Flux, Fournisseur, ModeleOffert, Morceau, Reponse};
+use moodix_store::Base;
+use moodix_store::prises::Session;
+
+const CONVERSATION: &str = "11111111-1111-4111-8111-111111111111";
+
+/// Une réponse écrite d'avance : ses morceaux, ou une réponse qui ne vient jamais (pour l'arrêt).
+#[derive(Clone)]
+enum Ecrite {
+    Morceaux(Vec<Value>),
+    Jamais,
+}
+
+#[derive(Default)]
+struct FauxModele {
+    reponses: Mutex<Vec<Ecrite>>,
+    recus: Mutex<Vec<Value>>,
+}
+
+impl Fournisseur for FauxModele {
+    fn modeles<'a>(&'a self, _: &'a Annulation) -> BoxFuture<'a, Result<Vec<ModeleOffert>, Echec>> {
+        async { Ok(Vec::new()) }.boxed()
+    }
+
+    fn repondre(&self, demande: Demande) -> BoxFuture<'_, Result<Reponse, Echec>> {
+        self.recus.lock().unwrap().push(demande.corps.clone());
+        let ecrite = {
+            let mut reponses = self.reponses.lock().unwrap();
+            if reponses.is_empty() {
+                Ecrite::Morceaux(vec![])
+            } else {
+                reponses.remove(0)
+            }
+        };
+        async move {
+            match ecrite {
+                Ecrite::Morceaux(morceaux) => {
+                    let flux: Flux = Box::pin(futures_util::stream::iter(
+                        morceaux.into_iter().map(|m| Ok(Morceau::Json(m))).collect::<Vec<_>>(),
+                    ));
+                    Ok(Reponse::Flux(flux))
+                }
+                Ecrite::Jamais => {
+                    let annulation = demande.annulation.clone();
+                    let flux: Flux = Box::pin(futures_util::stream::once(async move {
+                        annulation.annulee().await;
+                        Err(Echec::Arrete)
+                    }));
+                    Ok(Reponse::Flux(flux))
+                }
+            }
+        }
+        .boxed()
+    }
+
+    fn compter<'a>(&'a self, _: &'a Value) -> BoxFuture<'a, Result<Compte, Echec>> {
+        async { Err(Echec::Arrete) }.boxed()
+    }
+
+    fn voit_les_images(&self) -> bool {
+        false
+    }
+}
+
+struct FauxModeles(Arc<FauxModele>);
+
+impl Modeles for FauxModeles {
+    fn actuel(&self) -> BoxFuture<'_, Result<ModeleActuel, Probleme>> {
+        let modele: Arc<dyn Fournisseur> = self.0.clone();
+        async move {
+            Ok((
+                modele,
+                VueDuModele {
+                    formulation: Formulation::de(None),
+                    local: true,
+                    vision: false,
+                    max_sortie: json!(4096),
+                },
+            ))
+        }
+        .boxed()
+    }
+
+    fn attendre_pret<'a>(
+        &'a self,
+        _: &'a Annulation,
+        _: &'a (dyn Fn() + Send + Sync),
+    ) -> BoxFuture<'a, Result<(), Probleme>> {
+        async { Ok(()) }.boxed()
+    }
+
+    fn distant(&self) -> bool {
+        false
+    }
+
+    fn catalogue(&self) -> BoxFuture<'_, Result<CatalogueDuChat, Probleme>> {
+        async {
+            Ok(CatalogueDuChat {
+                workflows: Vec::new(),
+                familles: Arc::default(),
+                offertes: true,
+                tours_max: 10,
+                table: None,
+            })
+        }
+        .boxed()
+    }
+
+    fn lieux_d_une_reponse(&self) -> Vec<(Lieu, Acces)> {
+        vec![(Lieu::ModeleChat, Acces::Seul)]
+    }
+}
+
+struct Monde {
+    _dossier: tempfile::TempDir,
+    modele: Arc<FauxModele>,
+    boucle: Boucle,
+    services: Arc<Services>,
+}
+
+fn monde_sur(dossier: tempfile::TempDir, reponses: Vec<Ecrite>) -> Monde {
+    let base = Base::ouvrir(&dossier.path().join("moodix.sqlite")).unwrap();
+    let modele = Arc::new(FauxModele::default());
+    *modele.reponses.lock().unwrap() = reponses;
+    let fil = Fil::new(1024);
+    let services = Arc::new(Services {
+        base,
+        donnees: dossier.path().to_path_buf(),
+        historique_dossier: dossier.path().join("history"),
+        session: Arc::new(Session::default()),
+        file: File::new(Some(fil.clone())),
+        fil,
+        modeles: Arc::new(FauxModeles(modele.clone())),
+    });
+    Monde {
+        _dossier: dossier,
+        modele,
+        boucle: Boucle::new(services.clone()),
+        services,
+    }
+}
+
+fn monde(reponses: Vec<Ecrite>) -> Monde {
+    monde_sur(tempfile::tempdir().unwrap(), reponses)
+}
+
+fn texte(mots: &str) -> Value {
+    dit(json!({"content": mots})).json()
+}
+
+trait EnJson {
+    fn json(self) -> Value;
+}
+
+impl EnJson for Morceau {
+    fn json(self) -> Value {
+        match self {
+            Morceau::Json(valeur) => valeur,
+            Morceau::Illisible(texte) => Value::String(texte),
+        }
+    }
+}
+
+fn fin(raison: &str) -> Value {
+    json!({"choices": [{"index": 0, "delta": {}, "finish_reason": raison}]})
+}
+
+fn appel(nom: &str, arguments: &Value) -> Value {
+    json!({"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "id": format!("call_{nom}"), "function": {"name": nom, "arguments": arguments.to_string()}}]}}]})
+}
+
+fn nouveau(mots: &str) -> Nouveau {
+    Nouveau {
+        conversation: CONVERSATION.into(),
+        projet: "inbox".into(),
+        message: json!({"role": "user", "content": mots}),
+        copies: Map::new(),
+        demande: DemandeDuTour {
+            thinking: true,
+            ..DemandeDuTour::default()
+        },
+        consignes: None,
+        revision: None,
+        historique: true,
+        consignes_globales: String::new(),
+        regenerer: false,
+    }
+}
+
+async fn attendre_l_etat(boucle: &Boucle, id: &str, voulu: &str) -> Value {
+    for _ in 0..200 {
+        let vue = boucle.lire(id).await.unwrap();
+        if vue["etat"] == voulu {
+            return vue;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!(
+        "le tour n'est jamais arrivé à « {voulu} » : {}",
+        boucle.lire(id).await.unwrap()
+    );
+}
+
+async fn messages(monde: &Monde) -> (Vec<Value>, bool) {
+    let dossier = monde.services.historique_dossier.clone();
+    let lue = monde
+        .services
+        .base
+        .faire(move |connexion| moodix_store::conversations::lire(connexion, &dossier, CONVERSATION))
+        .await
+        .unwrap();
+    (
+        lue["messages"].as_array().cloned().unwrap_or_default(),
+        lue["incomplete"] == true,
+    )
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn une_question_simple_est_repondue_et_gardee() {
+    let monde = monde(vec![Ecrite::Morceaux(vec![
+        dit(json!({"reasoning_content": "Je réfléchis."})).json(),
+        texte("Bonjour, "),
+        texte("je suis Moodix."),
+        fin("stop"),
+    ])]);
+    let vue = monde.boucle.commencer(nouveau("Qui es-tu ?")).await.unwrap();
+    let id = vue["id"].as_str().unwrap().to_string();
+    let fini = attendre_l_etat(&monde.boucle, &id, "fini").await;
+    assert_eq!(fini["fin"]["complet"], true);
+    let (gardes, incomplete) = messages(&monde).await;
+    assert!(!incomplete);
+    assert_eq!(gardes.len(), 2);
+    assert_eq!(gardes[1]["content"], "Bonjour, je suis Moodix.");
+    assert_eq!(gardes[1]["reasoning_content"], "Je réfléchis.");
+    let recus = monde.modele.recus.lock().unwrap().clone();
+    assert_eq!(recus.len(), 1);
+    assert_eq!(recus[0]["messages"][0]["role"], "system");
+    assert_eq!(recus[0]["messages"][1]["content"], "Qui es-tu ?");
+    // Un second tour dans la même conversation : la conversation gardée est relue.
+    *monde.modele.reponses.lock().unwrap() = vec![Ecrite::Morceaux(vec![texte("Encore moi."), fin("stop")])];
+    let vue = monde.boucle.commencer(nouveau("Et maintenant ?")).await.unwrap();
+    attendre_l_etat(&monde.boucle, vue["id"].as_str().unwrap(), "fini").await;
+    assert_eq!(messages(&monde).await.0.len(), 4);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn un_seul_tour_par_conversation_et_l_arret_rend_le_message() {
+    let monde = monde(vec![Ecrite::Jamais]);
+    let vue = monde.boucle.commencer(nouveau("Réponds lentement.")).await.unwrap();
+    let id = vue["id"].as_str().unwrap().to_string();
+    attendre_l_etat(&monde.boucle, &id, "modele").await;
+    let refus = monde.boucle.commencer(nouveau("Encore ?")).await.unwrap_err();
+    assert_eq!(refus.code, moodix_core::Code::BoucleTourEnCours);
+    monde.boucle.arreter(&id).await.unwrap();
+    let fin = attendre_l_etat(&monde.boucle, &id, "interrompu").await;
+    // Rien reçu : le message revient dans la boîte de la page, et reste le dernier, pas parti.
+    assert_eq!(fin["fin"]["rendu"], true);
+    let (gardes, incomplete) = messages(&monde).await;
+    assert!(incomplete);
+    assert_eq!(gardes.last().unwrap()["content"], "Réponds lentement.");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn une_question_entre_deux_prises_attend_sa_reponse_puis_le_modele_reprend() {
+    let monde = monde(vec![
+        Ecrite::Morceaux(vec![
+            texte("Je te demande."),
+            appel(
+                "ask_between",
+                &json!({"question": "Laquelle garder ?", "takes": [2, 3]}),
+            ),
+            fin("tool_calls"),
+        ]),
+        Ecrite::Morceaux(vec![texte("Entendu, la 3."), fin("stop")]),
+    ]);
+    let vue = monde
+        .boucle
+        .commencer(nouveau("Entre [Prise 2] et [Prise 3], aide-moi."))
+        .await
+        .unwrap();
+    let id = vue["id"].as_str().unwrap().to_string();
+    let attente = attendre_l_etat(&monde.boucle, &id, "attente").await;
+    assert_eq!(attente["attente"]["kind"], "choice");
+    // L'appel est gardé avant la question : la page rechargée le retrouve.
+    let (gardes, _) = messages(&monde).await;
+    assert_eq!(gardes[1]["tool_calls"][0]["function"]["name"], "ask_between");
+    monde
+        .boucle
+        .repondre(
+            &id,
+            ReponseUtilisateur::SurPrises(json!({"status": "chosen", "take": 3})),
+        )
+        .await
+        .unwrap();
+    attendre_l_etat(&monde.boucle, &id, "fini").await;
+    let (gardes, _) = messages(&monde).await;
+    let roles: Vec<&str> = gardes.iter().map(|m| m["role"].as_str().unwrap()).collect();
+    assert_eq!(roles, ["user", "assistant", "tool", "assistant"]);
+    assert_eq!(gardes[2]["content"], r#"{"status":"chosen","take":3}"#);
+    assert_eq!(gardes[3]["content"], "Entendu, la 3.");
+    // Le second passage a lu le résultat.
+    let recus = monde.modele.recus.lock().unwrap().clone();
+    assert_eq!(recus.len(), 2);
+    assert!(recus[1]["messages"].to_string().contains("chosen"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn deux_refus_puis_plus_d_outil() {
+    let mauvais = || {
+        Ecrite::Morceaux(vec![
+            appel("mark_takes", &json!({"takes": [42], "mark": "favorite"})),
+            fin("tool_calls"),
+        ])
+    };
+    let monde = monde(vec![
+        mauvais(),
+        mauvais(),
+        Ecrite::Morceaux(vec![texte("Je n'ai pas trouvé cette prise."), fin("stop")]),
+    ]);
+    let vue = monde
+        .boucle
+        .commencer(nouveau("Mets la prise 42 dans mes favoris."))
+        .await
+        .unwrap();
+    attendre_l_etat(&monde.boucle, vue["id"].as_str().unwrap(), "fini").await;
+    let recus = monde.modele.recus.lock().unwrap().clone();
+    assert_eq!(recus.len(), 3);
+    assert!(recus[0].get("tools").is_some());
+    assert!(recus[2].get("tools").is_none(), "après deux refus, plus d'outil");
+    let (gardes, _) = messages(&monde).await;
+    let refus: Value = serde_json::from_str(gardes[2]["content"].as_str().unwrap()).unwrap();
+    assert_eq!(refus["status"], "error");
+    assert!(
+        refus["note"]
+            .as_str()
+            .unwrap()
+            .starts_with("Appel refusé avant toute génération.")
+    );
+}
+
+/// Ce qu'un serveur coupé net laisse : la conversation écrite jusque-là, et la ligne du tour dans son état.
+async fn laisse(monde: &Monde, messages: Value, etat: &str, json_du_tour: Value, en_cours: Option<Value>) -> String {
+    let id = "22222222-2222-4222-8222-222222222222".to_string();
+    let dossier = monde.services.historique_dossier.clone();
+    let ligne = moodix_store::tours::Ligne {
+        id: id.clone(),
+        conversation: CONVERSATION.into(),
+        etat: etat.into(),
+        cree_le: moodix_store::instants::maintenant(),
+        modifie_le: String::new(),
+        en_cours,
+        json: json_du_tour,
+    };
+    monde
+        .services
+        .base
+        .faire(move |connexion| {
+            let mut entree = Map::new();
+            entree.insert("id".into(), json!(CONVERSATION));
+            entree.insert("messages".into(), messages);
+            entree.insert("incomplete".into(), json!(true));
+            entree.insert("projectId".into(), json!("inbox"));
+            moodix_store::conversations::enregistrer(
+                connexion,
+                &dossier,
+                &entree,
+                &moodix_store::conversations::Options::default(),
+            )?;
+            moodix_store::tours::ecrire(connexion, &ligne)
+        })
+        .await
+        .unwrap();
+    id
+}
+
+fn donnees_du_tour(texte: &str, attente: Option<Value>) -> Value {
+    let mut donnees = json!({"projet": "inbox", "demande": {}, "compteurs": {"outils": true, "iterations": 1, "refus": 0,
+        "lectures": 0, "lecturesComptees": 0, "redemande": false, "sansReflexion": false}, "texte": texte, "raisonnement": ""});
+    if let Some(attente) = attente {
+        donnees["attente"] = attente;
+    }
+    donnees
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn un_tour_coupe_au_milieu_d_une_reponse_garde_ce_qui_etait_recu() {
+    let monde = monde(vec![]);
+    laisse(
+        &monde,
+        json!([{"role": "user", "content": "Raconte."}]),
+        "modele",
+        donnees_du_tour("Il était une fois", None),
+        None,
+    )
+    .await;
+    assert_eq!(monde.boucle.au_lancement().await.unwrap(), 1);
+    let (gardes, incomplete) = messages(&monde).await;
+    assert_eq!(gardes.last().unwrap()["content"], "Il était une fois");
+    assert!(!incomplete);
+    let ouverts = monde
+        .services
+        .base
+        .faire(|c| moodix_store::tours::ouverts(c))
+        .await
+        .unwrap();
+    assert!(ouverts.is_empty(), "rien ne reste ouvert");
+    // Rien n'est fait deux fois : le modèle n'est pas redemandé.
+    assert!(monde.modele.recus.lock().unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn un_avis_commence_sans_trace_est_dit_sans_suite_apres_l_arret() {
+    let monde = monde(vec![]);
+    let appel = json!({"id": "call_mark", "type": "function", "function": {"name": "mark_takes", "arguments": "{}"}});
+    laisse(
+        &monde,
+        json!([{"role": "user", "content": "Mets la prise 1 en favori."}, {"role": "assistant", "content": "", "tool_calls": [appel]}]),
+        "effet",
+        donnees_du_tour("", None),
+        Some(json!({"genre": "avis", "appel": "call_mark",
+            "prises": [{"take": 1, "id": "33333333-3333-4333-8333-333333333333", "index": 0, "conversationId": CONVERSATION}],
+            "changement": {"favorite": true}, "resultat": {"status": "marked", "takes": [1]}})),
+    )
+    .await;
+    monde.boucle.au_lancement().await.unwrap();
+    // La prise n'existe pas : l'avis n'a pas laissé de trace, son appel est dit sans suite.
+    let (gardes, _) = messages(&monde).await;
+    let resultat: Value = serde_json::from_str(gardes[2]["content"].as_str().unwrap()).unwrap();
+    assert_eq!(resultat["status"], "cancelled");
+    assert_eq!(resultat["unanswered"], true);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn une_question_qui_attendait_attend_encore_apres_l_arret() {
+    let monde = monde(vec![Ecrite::Morceaux(vec![texte("Gardons la 2."), fin("stop")])]);
+    let appel = json!({"id": "call_ask", "type": "function", "function": {"name": "ask_between",
+        "arguments": "{\"question\":\"Laquelle ?\",\"takes\":[2,3]}"}});
+    let id = laisse(
+        &monde,
+        // Gardée pendant l’attente, la conversation donnait à l’appel ouvert le résultat « resté sans suite ».
+        json!([{"role": "user", "content": "[Prise 2] ou [Prise 3] ?"}, {"role": "assistant", "content": "", "tool_calls": [appel]},
+            {"role": "tool", "tool_call_id": "call_ask", "content": "{\"status\":\"cancelled\",\"unanswered\":true,\"message\":\"…\"}"}]),
+        "attente",
+        donnees_du_tour("", Some(json!({"genre": "sur-prises", "appel": "call_ask", "demande": {"kind": "choice"}}))),
+        None,
+    )
+    .await;
+    monde.boucle.au_lancement().await.unwrap();
+    let vue = monde.boucle.lire(&id).await.unwrap();
+    assert_eq!(vue["etat"], "attente");
+    assert_eq!(vue["attente"]["kind"], "choice");
+    monde
+        .boucle
+        .repondre(
+            &id,
+            ReponseUtilisateur::SurPrises(json!({"status": "chosen", "take": 2})),
+        )
+        .await
+        .unwrap();
+    attendre_l_etat(&monde.boucle, &id, "fini").await;
+    let (gardes, _) = messages(&monde).await;
+    assert_eq!(gardes[2]["content"], r#"{"status":"chosen","take":2}"#);
+    assert_eq!(gardes[3]["content"], "Gardons la 2.");
+}

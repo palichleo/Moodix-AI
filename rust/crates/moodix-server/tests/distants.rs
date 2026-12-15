@@ -337,3 +337,59 @@ async fn les_connexions_par_le_serveur_et_la_cle_jamais_rendue() {
         .unwrap()
         .unwrap();
 }
+
+/// La clé de la connexion OpenRouter du chat changée puis retirée : les créations cloud de ce compte, qui se payaient
+/// avec elle, sont coupées (`suivre_les_cles` → `Distant::cle_changee`) ; l'utilisateur les rallume lui-même.
+#[tokio::test]
+async fn la_cle_openrouter_changee_coupe_les_creations_cloud() {
+    let donnees = tempfile::tempdir().unwrap();
+    let public = tempfile::tempdir().unwrap();
+    std::fs::write(public.path().join("index.html"), "<!doctype html>").unwrap();
+    let lance = lancer(Options {
+        port: 0,
+        dossiers: Dossiers::depuis(donnees.path().to_path_buf(), None, public.path().to_path_buf()),
+        coffre: ChoixCoffre::Memoire,
+        controle: Default::default(),
+    })
+    .await
+    .unwrap();
+    let connexion = |cle: &str| json!({ "preset": "openrouter", "name": "OpenRouter", "baseUrl": "https://openrouter.ai/api/v1", "model": "openai/gpt-4o", "key": cle });
+    let (statut, garde) = poster(&lance, "/api/remote/save", connexion(CLE)).await;
+    assert_eq!(statut, 200, "{garde}");
+    let id = garde["saved"]["id"].as_str().unwrap().to_string();
+    let allumer =
+        || json!({ "account": "openrouter", "on": true, "accord": { "adult": true, "understood": true, "cap": 10 } });
+    let compte = |vue: &Value| {
+        vue["accounts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|compte| compte["id"] == "openrouter")
+            .cloned()
+            .unwrap()
+    };
+    let (statut, allume) = poster(&lance, "/api/cloud/creations", allumer()).await;
+    assert_eq!(statut, 200, "{allume}");
+    assert_eq!(compte(&allume)["creations"], true);
+    let attendre_coupees = || async {
+        for _ in 0..100 {
+            if compte(&lire(&lance, "/api/cloud").await.1)["creations"] == false {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        false
+    };
+
+    // Une autre clé donnée à la même connexion : coupées.
+    let mut nouvelle = connexion("sk-une-autre-cle-0123456789");
+    nouvelle["id"] = json!(id);
+    assert_eq!(poster(&lance, "/api/remote/save", nouvelle).await.0, 200);
+    assert!(attendre_coupees().await, "une clé changée coupe les créations");
+
+    // Rallumées, puis la connexion retirée : coupées de nouveau.
+    assert_eq!(poster(&lance, "/api/cloud/creations", allumer()).await.0, 200);
+    assert_eq!(compte(&lire(&lance, "/api/cloud").await.1)["creations"], true);
+    assert_eq!(poster(&lance, "/api/remote/remove", json!({ "id": id })).await.0, 200);
+    assert!(attendre_coupees().await, "une clé retirée coupe les créations");
+}

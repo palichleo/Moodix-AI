@@ -1,0 +1,214 @@
+//! Le modèle local (llama.cpp) par le même trait que les modèles distants (`moodix_distants::Fournisseur`) : la part
+//! locale de `request` de lib/chat-model.mjs, `POST /v1/chat/completions` du llama-server prêt, la clé du lancement,
+//! le corps dans la forme que son profil demande (`localRequest`). Son flux se lit comme l'ancien serveur le lisait
+//! (`readSSE` de public/stream.mjs) : `[DONE]` la fin, une trame `{error}` l'erreur dite, un flux fini sans `[DONE]`
+//! interrompu.
+
+use std::sync::Arc;
+
+use futures_util::future::BoxFuture;
+use futures_util::{FutureExt, StreamExt};
+use serde_json::Value;
+
+use moodix_core::{Annulation, Code, Probleme};
+use moodix_distants::reseau::{LecteurSse, Lu, donnees};
+use moodix_distants::{Compte, Demande, Echec, Flux, Fournisseur, ModeleOffert, Morceau, Precision, Reponse};
+use moodix_engines::llama::Moteur;
+
+/// Ce qu'un refus du moteur dit de son détail, au plus (`.slice(0, 3000)`).
+const DETAIL_MAX: usize = 3000;
+/// Ce qu'une trame peut peser au plus (`LARGEST`).
+const TRAME_MAX: usize = 2 * 1024 * 1024;
+
+pub struct ModeleLocal {
+    pub moteur: Arc<Moteur>,
+    /// Le modèle lancé a un projecteur : il voit les images.
+    pub vision: bool,
+}
+
+fn dit(code: Code) -> Echec {
+    Echec::dit(Probleme::new(code))
+}
+
+impl Fournisseur for ModeleLocal {
+    fn modeles<'a>(&'a self, _annulation: &'a Annulation) -> BoxFuture<'a, Result<Vec<ModeleOffert>, Echec>> {
+        async { Ok(Vec::new()) }.boxed()
+    }
+
+    fn repondre(&self, demande: Demande) -> BoxFuture<'_, Result<Reponse, Echec>> {
+        async move {
+            let Some(adresse) = self.moteur.adresse() else {
+                return Err(dit(Code::BoucleMoteurPasPret));
+            };
+            let corps = moodix_agent::corps::corps_local(adresse.architecture, &demande.corps);
+            let en_flux = corps.get("stream") != Some(&Value::Bool(false));
+            let client = self.moteur.client()?;
+            let envoi = client
+                .post(format!("{}/v1/chat/completions", adresse.base))
+                .header("Content-Type", "application/json")
+                .bearer_auth(&adresse.cle)
+                .body(moodix_core::json::ecrire(&corps))
+                .send();
+            let reponse = tokio::select! {
+                reponse = envoi => reponse.map_err(|erreur| Echec::dit(Probleme::new(Code::BoucleConnexionCoupee).cause(erreur)))?,
+                () = demande.annulation.annulee() => return Err(Echec::Arrete),
+            };
+            let statut = reponse.status();
+            if !statut.is_success() {
+                let texte = reponse.text().await.unwrap_or_default();
+                return Err(Echec::dit(
+                    Probleme::new(Code::MoteurRefuseRequete)
+                        .avec("statut", statut.as_u16())
+                        .avec("texte", moodix_store::texte::debut(&texte, DETAIL_MAX)),
+                ));
+            }
+            if !en_flux {
+                let octets = reponse
+                    .bytes()
+                    .await
+                    .map_err(|erreur| Echec::dit(Probleme::new(Code::BoucleConnexionCoupee).cause(erreur)))?;
+                let valeur = moodix_core::json::lire(&octets)
+                    .map_err(|erreur| Echec::dit(Probleme::new(Code::BoucleErreurInattendue).cause(erreur)))?;
+                return Ok(Reponse::Entiere(valeur));
+            }
+            Ok(Reponse::Flux(lire_flux(
+                LecteurSse::new(reponse, Some(TRAME_MAX)),
+                demande.annulation,
+            )))
+        }
+        .boxed()
+    }
+
+    fn compter<'a>(&'a self, corps: &'a Value) -> BoxFuture<'a, Result<Compte, Echec>> {
+        async move {
+            let adresse = self.moteur.adresse().ok_or_else(|| dit(Code::BoucleMoteurPasPret))?;
+            let client = self.moteur.client()?;
+            let charge = moodix_agent::corps::corps_local(adresse.architecture, corps);
+            let compte = moodix_engines::contexte::compter(client, &adresse, &charge)
+                .await
+                .map_err(Echec::dit)?;
+            Ok(Compte {
+                used: compte.used,
+                precision: match compte.precision {
+                    moodix_engines::contexte::Precision::Exacte => Precision::Exact,
+                    moodix_engines::contexte::Precision::Estimee => Precision::Estimated,
+                    moodix_engines::contexte::Precision::TexteSeul => Precision::TextOnly,
+                },
+            })
+        }
+        .boxed()
+    }
+
+    fn voit_les_images(&self) -> bool {
+        self.vision
+    }
+}
+
+/// Ce qu'une trame dit : son JSON, l'erreur qu'elle porte, ou la fin.
+pub enum Trame {
+    Morceau(Morceau),
+    Fin,
+    Rien,
+}
+
+/// Une trame lue (`readSSE`) : ses lignes `data:` réunies ; `[DONE]` la fin ; `{error}` l'erreur, dite telle quelle.
+pub fn lire_trame(bloc: &str) -> Result<Trame, Echec> {
+    let lu = donnees(bloc);
+    if lu.is_empty() {
+        return Ok(Trame::Rien);
+    }
+    if lu == "[DONE]" {
+        return Ok(Trame::Fin);
+    }
+    let Ok(valeur) = moodix_core::json::lire(lu.as_bytes()) else {
+        return Ok(Trame::Morceau(Morceau::Illisible(lu)));
+    };
+    if let Some(erreur) = valeur.get("error").filter(|erreur| vrai_js(erreur)) {
+        let message = match erreur.as_str() {
+            Some(texte) => texte.to_string(),
+            None => erreur
+                .get("message")
+                .and_then(Value::as_str)
+                .filter(|texte| !texte.is_empty())
+                .map_or_else(|| Probleme::new(Code::BoucleErreurDuMoteur).texte(), str::to_string),
+        };
+        return Err(Echec::dit(Probleme::new(Code::BoucleDit).avec("message", message)));
+    }
+    Ok(Trame::Morceau(Morceau::Json(valeur)))
+}
+
+/// Ce que JavaScript tient pour vrai dans `if (event.error)`.
+fn vrai_js(valeur: &Value) -> bool {
+    match valeur {
+        Value::Null => false,
+        Value::Bool(vrai) => *vrai,
+        Value::Number(nombre) => nombre.as_f64().is_some_and(|n| n != 0.0 && !n.is_nan()),
+        Value::String(texte) => !texte.is_empty(),
+        Value::Array(_) | Value::Object(_) => true,
+    }
+}
+
+/// Le flux de llama-server, trame par trame, coupé net par l'arrêt.
+fn lire_flux(lecteur: LecteurSse, annulation: Annulation) -> Flux {
+    let suite = futures_util::stream::unfold(Some((lecteur, annulation)), |etat| async move {
+        let (mut lecteur, annulation) = etat?;
+        loop {
+            let lu = tokio::select! {
+                lu = lecteur.suivant() => lu,
+                () = annulation.annulee() => return Some((Err(Echec::Arrete), None)),
+            };
+            let bloc = match lu {
+                Lu::Bloc(bloc) => bloc,
+                // Fini sans `[DONE]` (ce qui restait ne fait pas une trame entière) : interrompu.
+                Lu::Fin(reste) => match lire_trame(&reste) {
+                    Ok(Trame::Fin) => return None,
+                    Ok(Trame::Morceau(_) | Trame::Rien) => {
+                        return Some((Err(dit(Code::BoucleConnexionInterrompue)), None));
+                    }
+                    Err(echec) => return Some((Err(echec), None)),
+                },
+                // Coupée en route (« terminated » de Node) : dite comme l'ancien serveur la disait.
+                Lu::Coupe(erreur) => {
+                    return Some((
+                        Err(Echec::dit(Probleme::new(Code::BoucleConnexionCoupee).cause(erreur))),
+                        None,
+                    ));
+                }
+                Lu::TropGrand => return Some((Err(dit(Code::BoucleTrameTropLourde)), None)),
+            };
+            match lire_trame(&bloc) {
+                Ok(Trame::Rien) => continue,
+                Ok(Trame::Fin) => return None,
+                Ok(Trame::Morceau(morceau)) => return Some((Ok(morceau), Some((lecteur, annulation)))),
+                Err(echec) => return Some((Err(echec), None)),
+            }
+        }
+    });
+    suite.boxed()
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn une_trame_se_lit_comme_readsse_la_lisait() {
+        let Ok(Trame::Morceau(Morceau::Json(valeur))) = lire_trame("data: {\"a\":1}") else {
+            panic!("un morceau");
+        };
+        assert_eq!(valeur, json!({"a": 1}));
+        assert!(matches!(lire_trame(": keepalive"), Ok(Trame::Rien)));
+        assert!(matches!(lire_trame("data: [DONE]"), Ok(Trame::Fin)));
+        let Err(Echec::Dit { probleme, .. }) =
+            lire_trame("data: {\"error\":{\"message\":\"Failed to parse input at pos 9\"}}")
+        else {
+            panic!("une erreur");
+        };
+        assert_eq!(probleme.texte(), "Failed to parse input at pos 9");
+        assert!(matches!(
+            lire_trame("data: {coupé"),
+            Ok(Trame::Morceau(Morceau::Illisible(_)))
+        ));
+    }
+}

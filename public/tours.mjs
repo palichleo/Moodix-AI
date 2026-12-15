@@ -1,0 +1,321 @@
+/**
+ * Un tour de Moodix AI conduit par le serveur Rust (rust/ARCHITECTURE.md § 7) : la page envoie la demande
+ * (`POST /api/tours`), suit le fil (`tour`) et montre ce qui arrive, comme sendMessage le montrait quand elle
+ * conduisait le tour elle-même. Fermée, rechargée ou ouverte deux fois, rien ne se perd : le tour continue au serveur,
+ * et la page qui revient le reprend (`reprendre`).
+ *
+ * Le dessin ne change pas : chaque bloc, chaque ligne, chaque note sont faits par les mêmes fonctions de app.js
+ * (`ui`). Ce module n'existe que tant que l'ancien serveur Node vit à côté : il partira avec lui, sendMessage étant
+ * alors ce chemin seul.
+ */
+import { CALL_WRITTEN, callAt, closedCalls } from './transcript.mjs';
+import { fillCopies } from './session-copies.mjs';
+import { saidMark } from './take-tile.mjs';
+
+const FINIS = ['fini', 'interrompu', 'echec'];
+
+/** Les copies réduites des images jointes de la conversation, par nom de fichier (`fillCopies`, faites ici). */
+async function copiesDe(history, { api, conversationId, signal }) {
+  await fillCopies(history, { api, conversationId, signal });
+  const copies = {};
+  for (const message of history)
+    for (const part of Array.isArray(message?.content) ? message.content : [])
+      if (part?.type === 'image_url' && part.file && part.image_url?.url) copies[part.file] = part.image_url.url;
+  return copies;
+}
+
+/**
+ * Le tour d'un message, de la demande à sa fin. `t` : ce que sendMessage tient (`view`, ses notes, le signal de
+ * l'arrêt…) ; `poser(changement)` change ses variables (`output`, `reasoning`, `complete`, `usedTool`, `view`,
+ * `waitingForModel`) avant que son `catch` et son `finally` ne les lisent. Rend la conversation telle que le serveur
+ * l'a gardée ; une erreur est levée comme l'ancienne boucle la levait.
+ */
+export async function tourParLeServeur(t) {
+  const { api, fil, ui, signal, talkId } = t;
+  let view = t.view,
+    output = '',
+    reasoning = '',
+    finishReason = '',
+    leaked = false,
+    lastRender = 0,
+    usedTool = false,
+    complete = false,
+    reasked = false,
+    id = null;
+  const vus = [];
+  const poser = () => t.poser({ output, reasoning, complete, usedTool, view });
+  function render() {
+    ui.markThinking(view, Boolean(view.waiting) && !output);
+    if (view.thought) view.thought.show(reasoning, Boolean(output));
+    else {
+      view.reasoning.hidden = !reasoning;
+      view.thoughts.textContent = reasoning;
+    }
+    if (output) ui.renderText(view.body, output);
+    else view.body.replaceChildren();
+    if (ui.shownHere(talkId)) ui.citedTakes.show(view, output);
+    ui.scrollToBottom();
+    lastRender = performance.now();
+    poser();
+  }
+  // Ce qui arrive avant que le tour ne soit connu (sa réponse) est gardé, puis lu dans l'ordre.
+  let fini;
+  const termine = new Promise(resolve => (fini = resolve));
+  let traiter = evenement => vus.push(evenement);
+  const arret = fil.ecouter('tour', evenement => {
+    if (evenement.conversationId !== talkId || (id && evenement.id !== id)) return;
+    traiter(evenement);
+  });
+  const stop = () => {
+    if (id) void api(`tours/${id}/arreter`, {}).catch(() => {});
+  };
+  signal.addEventListener('abort', stop, { once: true });
+  const nouvelleVue = () => {
+    view = ui.assistantMessage(view);
+    output = reasoning = finishReason = '';
+    leaked = false;
+    poser();
+  };
+  async function lire(evenement) {
+    switch (evenement.quoi) {
+      case 'attend-modele':
+        t.loading.show();
+        return;
+      case 'etat': {
+        const etat = evenement.etat;
+        if (['modele', 'outil', 'effet', 'attente'].includes(etat)) {
+          t.loading.stop();
+          t.poser({ waitingForModel: false });
+        }
+        if (etat === 'modele') {
+          view.body.replaceChildren();
+          view.waiting = true;
+          ui.markThinking(view, true);
+        }
+        if (FINIS.includes(etat)) fini(evenement.tour);
+        return;
+      }
+      case 'morceau': {
+        const chunk = evenement.morceau;
+        if (ui.shownHere(talkId)) ui.contextMeter.observe(chunk);
+        if (chunk.local_tool_request?.stills?.length) ui.referencesChanged();
+        const choice = chunk.choices?.[0],
+          delta = choice?.delta || {};
+        if (!leaked) output += delta.content || '';
+        if (!leaked) {
+          const cut = callAt(output, CALL_WRITTEN, { open: true });
+          if (cut >= 0) {
+            output = output.slice(0, cut).trimEnd();
+            leaked = true;
+          }
+        }
+        reasoning += delta.reasoning_content || '';
+        if (choice?.finish_reason) finishReason = choice.finish_reason;
+        if (performance.now() - lastRender > 55) render();
+        return;
+      }
+      case 'texte':
+        output = evenement.texte;
+        render();
+        return;
+      case 'note':
+        view.note.textContent = evenement.note;
+        return;
+      case 'references-retirees':
+        ui.notice(ui.removedNotice(evenement.references));
+        ui.referencesChanged();
+        return;
+      case 'redemande':
+        output = reasoning = finishReason = '';
+        reasked = true;
+        view.reasoning.hidden = true;
+        view.thought?.hide();
+        view.note.textContent = evenement.note;
+        return;
+      case 'silence':
+        output = reasoning = '';
+        view.silent = true;
+        view.body.replaceChildren();
+        view.reasoning.hidden = true;
+        view.thought?.hide();
+        complete = true;
+        ui.turnTime(view, t.started);
+        poser();
+        return;
+      case 'fin-de-reponse':
+        view.waiting = false;
+        ui.markThinking(view, false);
+        render();
+        complete = true;
+        if (evenement.fin === 'length') view.note.textContent = evenement.note;
+        else {
+          ui.turnTime(view, t.started);
+          if (reasked) view.note.textContent = evenement.note + view.note.textContent;
+        }
+        poser();
+        return;
+      case 'appel': {
+        view.waiting = false;
+        ui.markThinking(view, false);
+        render();
+        if (reasked && view.note.textContent.startsWith('Réflexion trop longue')) view.note.textContent = '';
+        usedTool = true;
+        view.thought?.end();
+        if (!output) view.body.replaceChildren();
+        output = reasoning = '';
+        const request = evenement.demande;
+        if (['remarks', 'choice', 'mark', 'film'].includes(request.kind)) view.generation = true;
+        if (request.kind === 'resource')
+          view.body.replaceChildren(ui.node('span', 'pending-message', 'Ressource · ' + request.workflowName));
+        poser();
+        if (request.kind === 'remarks' || request.kind === 'choice') {
+          const said = await ui.askTakes({ view, request, signal });
+          await api(`tours/${id}/reponse`, { said });
+        }
+        return;
+      }
+      case 'suite':
+        view.note.textContent = evenement.note;
+        nouvelleVue();
+        return;
+      case 'film': {
+        const kept = evenement.garde;
+        if (typeof evenement.mots === 'string' && evenement.mots) ui.renderText(view.body, evenement.mots);
+        complete = true;
+        poser();
+        await ui.film({ view, request: evenement.demande, kept, talkId });
+        return;
+      }
+      default:
+    }
+  }
+  let file = Promise.resolve();
+  const enchainer = evenement => {
+    file = file.then(() => lire(evenement)).catch(error => ui.notice(error.message));
+  };
+  try {
+    const copies = await copiesDe(t.history, { api, conversationId: talkId, signal });
+    const tour = await (
+      await api('tours', {
+        conversationId: talkId,
+        project: t.projectId || 'inbox',
+        message: { role: 'user', content: t.content },
+        copies,
+        ...(t.screen ? { screen: t.screen } : {}),
+        ...(t.lookedBefore ? { lookedBefore: t.lookedBefore } : {}),
+        ...(t.fromStudio ? { inStudio: true } : {}),
+        thinking: t.thinking !== false,
+        instructions: t.instructions ?? '',
+        ...(Number.isInteger(t.revision) ? { revision: t.revision } : {}),
+        ...(t.regenerer ? { regenerer: true } : {}),
+      })
+    ).json();
+    id = tour.id;
+    traiter = enchainer;
+    for (const evenement of vus.splice(0)) if (evenement.id === id) enchainer(evenement);
+    if (signal.aborted) stop();
+    const lu = await termine;
+    await file;
+    const fin = lu?.fin ?? {};
+    if (lu?.etat === 'interrompu') throw Object.assign(new Error('Opération interrompue à votre demande.'), { name: 'AbortError' });
+    if (lu?.etat === 'echec') {
+      if (!fin.modeleAbsent) t.poser({ waitingForModel: false });
+      throw new Error(fin.erreur || 'La connexion a été interrompue.');
+    }
+    // Une réponse sans mot, sans réflexion ni outil : une réponse quand même, vide.
+    if (complete && !output && !reasoning && !usedTool) {
+      render();
+      view.body.replaceChildren(ui.node('div', 'text-block', 'Aucune réponse finale reçue.'));
+    }
+    return tour;
+  } finally {
+    signal.removeEventListener('abort', stop);
+    arret();
+    poser();
+  }
+}
+
+/** La conversation telle que le serveur l'a gardée, chaque appel suivi de son résultat, et sa révision. */
+export async function conversationGardee(api, id) {
+  const record = await (await api(`history/${encodeURIComponent(id)}`)).json();
+  return { messages: closedCalls(record.messages ?? []), revision: record.revision, incomplete: record.incomplete };
+}
+
+/** Un avis posé par Moodix AI : montré partout où la prise est, comme sur une vignette. */
+export function suivreLesAvis(fil) {
+  return fil.ecouter('prise', ({ creation, index, change }) => {
+    if (creation && Number.isInteger(index) && change) saidMark(creation, index, change);
+  });
+}
+
+/**
+ * Une conversation ouverte (ou la page rechargée) pendant qu'un tour y tourne au serveur : sa réponse suivie sous un
+ * bloc de Moodix, comme si la page ne l'avait jamais quittée ; une question qui attend est posée de nouveau. À sa
+ * fin, `relire` montre la conversation telle que le serveur l'a gardée.
+ */
+export async function reprendreLeTour({ api, fil, ui, conversationId, relire, debut, fin }) {
+  const { tour } = await (await api(`tours?conversation=${encodeURIComponent(conversationId)}`)).json();
+  if (!tour || FINIS.includes(tour.etat)) return false;
+  const id = tour.id;
+  let view = ui.assistantMessage(),
+    output = tour.texte ?? '',
+    reasoning = tour.raisonnement ?? '';
+  debut(id);
+  const render = () => {
+    if (view.thought) view.thought.show(reasoning, Boolean(output));
+    if (output) ui.renderText(view.body, output);
+    ui.scrollToBottom();
+  };
+  if (tour.note) view.note.textContent = tour.note;
+  render();
+  const demander = async request => {
+    if (request?.kind !== 'remarks' && request?.kind !== 'choice') return;
+    view.generation = true;
+    const said = await ui.askTakes({ view, request, signal: new AbortController().signal });
+    await api(`tours/${id}/reponse`, { said }).catch(error => ui.notice(error.message));
+  };
+  let finir;
+  const termine = new Promise(resolve => (finir = resolve));
+  const arret = fil.ecouter('tour', evenement => {
+    if (evenement.id !== id) return;
+    switch (evenement.quoi) {
+      case 'morceau': {
+        const delta = evenement.morceau.choices?.[0]?.delta || {};
+        output += delta.content || '';
+        reasoning += delta.reasoning_content || '';
+        render();
+        return;
+      }
+      case 'texte':
+        output = evenement.texte;
+        render();
+        return;
+      case 'note':
+        view.note.textContent = evenement.note;
+        return;
+      case 'suite':
+        view.note.textContent = evenement.note;
+        view = ui.assistantMessage(view);
+        output = reasoning = '';
+        return;
+      case 'appel':
+        view.thought?.end();
+        output = reasoning = '';
+        void demander(evenement.demande);
+        return;
+      case 'etat':
+        if (FINIS.includes(evenement.etat)) finir();
+        return;
+      default:
+    }
+  });
+  if (tour.etat === 'attente') void demander(tour.attente);
+  try {
+    await termine;
+  } finally {
+    arret();
+    fin(id);
+  }
+  await relire(conversationId);
+  return true;
+}

@@ -1,0 +1,660 @@
+//! Un passage : une demande au modèle et la lecture de sa réponse (`/api/chat` de server.mjs), avec ce que la page
+//! faisait du flux (les mots et la réflexion accumulés, un appel écrit en texte coupé, la raison de la fin). Ce
+//! qu'un appel demande à la boucle (`local_tool_request`) est rendu dans `Demande`, sous la forme exacte que la
+//! page recevait.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use futures_util::StreamExt;
+use serde_json::{Map, Value, json};
+
+use crate::appels::{self, Appel};
+use crate::contexte::{self, CatalogueDuChat, VueDuModele};
+use crate::ecrit::{Recherche, appel_ecrit_a};
+use crate::lectures;
+use moodix_agent::appel::{Outil, Verbe};
+use moodix_agent::corps::LECTURES_PAR_TOUR;
+use moodix_agent::formulation::Formulation;
+use moodix_agent::{avis, film, references, remarques, sorties};
+use moodix_core::{Annulation, Code, Probleme};
+use moodix_distants::{Demande as DemandeAuModele, Echec, Fournisseur, Morceau, Reponse};
+use moodix_store::prises::Session;
+use moodix_store::{Base, messages};
+
+/// Une prise que le modèle demande à regarder.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PriseDemandee {
+    pub appel: Value,
+    pub run_id: Value,
+    pub index: Value,
+    /// Sa conversation, quand c.est une autre du projet.
+    pub conversation: Option<Value>,
+    pub workflow: Value,
+}
+
+/// Ce que l'appel du modèle demande à la boucle (`local_tool_request`), et son JSON pour la page.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Demande {
+    /// Refusé avant toute lecture ou création : le modèle apprend pourquoi.
+    Invalide { appel: Value, message: String },
+    /// Une prise à lire.
+    Sortie(Box<PriseDemandee>),
+    /// Plusieurs prises, montrées ensemble sur une planche.
+    Sorties {
+        appel: Value,
+        prises: Vec<Value>,
+        workflow: String,
+    },
+    /// Des références à regarder ; `note` : montrées avant une création que le modèle a demandée.
+    Ressources {
+        appel: Value,
+        ids: Vec<String>,
+        workflow: String,
+        note: Option<String>,
+    },
+    /// Des remarques sur des prises, ou une question entre deux : la page demande, la réponse est le résultat.
+    SurPrises { appel: Value, json: Value },
+    /// Un avis à poser sur des prises.
+    Avis { appel: Value, json: Value },
+    /// Un film confié à la Bobine.
+    Film { appel: Value, json: Value },
+}
+
+impl Demande {
+    pub fn appel(&self) -> &Value {
+        match self {
+            Demande::Invalide { appel, .. }
+            | Demande::Sorties { appel, .. }
+            | Demande::Ressources { appel, .. }
+            | Demande::SurPrises { appel, .. }
+            | Demande::Avis { appel, .. }
+            | Demande::Film { appel, .. } => appel,
+            Demande::Sortie(prise) => &prise.appel,
+        }
+    }
+
+    /// L'identifiant de l'appel.
+    pub fn id(&self) -> String {
+        self.appel()
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string()
+    }
+
+    /// Ce que la page recevait (`local_tool_request`).
+    pub fn json(&self) -> Value {
+        match self {
+            Demande::Invalide { appel, message } => json!({"kind": "invalid", "call": appel, "message": message}),
+            Demande::Sortie(prise) => {
+                let PriseDemandee {
+                    appel,
+                    run_id,
+                    index,
+                    conversation,
+                    workflow,
+                } = prise.as_ref();
+                let mut objet = Map::new();
+                objet.insert("kind".into(), json!("output"));
+                objet.insert("call".into(), appel.clone());
+                objet.insert("runId".into(), run_id.clone());
+                objet.insert("outputIndex".into(), index.clone());
+                if let Some(conversation) = conversation {
+                    objet.insert("conversationId".into(), conversation.clone());
+                }
+                objet.insert("workflowName".into(), workflow.clone());
+                Value::Object(objet)
+            }
+            Demande::Sorties {
+                appel,
+                prises,
+                workflow,
+            } => {
+                json!({"kind": "outputs", "call": appel, "takes": prises, "workflowName": workflow})
+            }
+            Demande::Ressources {
+                appel,
+                ids,
+                workflow,
+                note,
+            } => {
+                let mut objet = Map::new();
+                objet.insert("kind".into(), json!("resource"));
+                objet.insert("call".into(), appel.clone());
+                objet.insert("resourceId".into(), json!(ids.first()));
+                objet.insert("resourceIds".into(), json!(ids));
+                objet.insert("workflowName".into(), json!(workflow));
+                if let Some(note) = note {
+                    objet.insert("note".into(), json!(note));
+                }
+                Value::Object(objet)
+            }
+            Demande::SurPrises { json, .. } | Demande::Avis { json, .. } | Demande::Film { json, .. } => json.clone(),
+        }
+    }
+}
+
+/// Ce qu'un passage a reçu du modèle.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Sortie {
+    /// Les mots montrés (sans l'appel écrit en texte).
+    pub texte: String,
+    pub raisonnement: String,
+    /// `finish_reason` du dernier morceau qui en avait un.
+    pub fin: String,
+    /// Un appel écrit en texte a été coupé (`leaked`).
+    pub coupe: bool,
+    pub demande: Option<Demande>,
+    /// Les références retirées pour la liste du modèle.
+    pub retirees: Vec<Value>,
+}
+
+/// Ce qu'un passage reçoit de la boucle.
+pub struct Entree<'a> {
+    pub base: &'a Base,
+    pub donnees: &'a Path,
+    pub session: &'a Arc<Session>,
+    pub historique: bool,
+    /// La demande comme la page l'envoyait à `/api/chat` (`chatRequest` et ce qui l'accompagne).
+    pub demande: Value,
+    pub vue: &'a VueDuModele,
+    pub catalogue: &'a CatalogueDuChat,
+    pub fournisseur: &'a dyn Fournisseur,
+    /// Les outils déjà donnés dans ce tour (`runtime.turns`).
+    pub tours: i64,
+    /// Les lectures comptées pour ce tour (`readsOf(turnId)`), augmentées ici.
+    pub lectures: &'a mut i64,
+    pub annulation: Annulation,
+}
+
+/// Chaque morceau reçu du modèle, tel quel (le flux de `/api/chat`), et la demande de la boucle quand il y en a une.
+pub trait Relais: Send {
+    fn morceau(&mut self, valeur: &Value);
+}
+
+/// Rien à relayer (un essai).
+pub struct SansRelais;
+
+impl Relais for SansRelais {
+    fn morceau(&mut self, _valeur: &Value) {}
+}
+
+/// Une erreur du passage : la phrase, et si elle finit le tour sans rien montrer d'autre.
+pub fn echec_en_probleme(echec: Echec) -> Probleme {
+    echec.probleme()
+}
+
+fn messages_de(demande: &Value) -> Vec<Value> {
+    demande
+        .get("messages")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// Fait un passage entier.
+pub async fn passer(entree: Entree<'_>, relais: &mut dyn Relais) -> Result<Sortie, Probleme> {
+    let construit = contexte::construire(
+        entree.base,
+        entree.donnees,
+        entree.session,
+        entree.historique,
+        &entree.demande,
+        entree.vue,
+        entree.catalogue,
+        entree.tours,
+        *entree.lectures,
+        true,
+        false,
+    )
+    .await?;
+    let page = messages_de(&entree.demande);
+    let outils_permis = entree.demande.get("tools") != Some(&Value::Bool(false));
+    let recherche = if outils_permis {
+        Recherche::AppelSur
+    } else {
+        Recherche::TouteBalise
+    };
+    let mut sortie = Sortie {
+        retirees: construit.retirees.clone(),
+        ..Sortie::default()
+    };
+    let definitions = construit.definitions;
+    // La bobine du modèle local, confiée par l'application : ses mots sont tout ce que l'outil prend ; le modèle
+    // n'est demandé que pour les plans (/api/montages/arrange), pas pour cet appel.
+    if entree.vue.formulation != Formulation::Capable
+        && film::demande_de_bobine(&page)
+        && definitions.iter().any(|d| nom_de(d) == film::OUTIL_FILM)
+    {
+        let arguments = moodix_core::json::ecrire(
+            &json!({"request": moodix_store::texte::debut(&film::dernier_demande(&page), film::DEMANDE_MAX)}),
+        );
+        let appel = Appel {
+            id: appels::nouvel_id(),
+            nom: film::OUTIL_FILM.into(),
+            arguments: arguments.clone(),
+        }
+        .json();
+        let fin = json!({"choices": [{"delta": {}, "finish_reason": "tool_calls"}]});
+        relais.morceau(&fin);
+        sortie.fin = "tool_calls".into();
+        let demande = match film::demande_de_film(&arguments, &page, false) {
+            Ok(film) => Demande::Film {
+                json: film.json(&appel),
+                appel,
+            },
+            Err(probleme) => Demande::Invalide {
+                appel,
+                message: probleme.texte(),
+            },
+        };
+        relais.morceau(&json!({"local_tool_request": demande.json()}));
+        sortie.demande = Some(demande);
+        return Ok(sortie);
+    }
+    let reponse = entree
+        .fournisseur
+        .repondre(DemandeAuModele {
+            corps: construit.charge,
+            breve: false,
+            annulation: entree.annulation.clone(),
+        })
+        .await
+        .map_err(echec_en_probleme)?;
+    let Reponse::Flux(mut flux) = reponse else {
+        return Err(Probleme::new(Code::BoucleErreurInattendue));
+    };
+    let mut appels: Vec<Appel> = Vec::new();
+    let mut illisible: Option<String> = None;
+    while let Some(morceau) = flux.next().await {
+        let valeur = match morceau {
+            Ok(Morceau::Json(valeur)) => valeur,
+            // `JSON.parse` refusait la trame : une erreur que personne n'avait dite.
+            Ok(Morceau::Illisible(_)) => return Err(Probleme::new(Code::BoucleErreurInattendue)),
+            Err(Echec::Dit { probleme, .. }) if appels::reponse_illisible(&probleme.texte()) => {
+                illisible = Some(probleme.texte());
+                break;
+            }
+            Err(echec) => return Err(echec.probleme()),
+        };
+        let choix = valeur.pointer("/choices/0");
+        let delta = choix.and_then(|c| c.get("delta")).cloned().unwrap_or(Value::Null);
+        appels::recueillir(&mut appels, &delta)?;
+        if let Some(raison) = choix.and_then(|c| c.get("finish_reason")).and_then(Value::as_str) {
+            sortie.fin = raison.to_string();
+        }
+        relais.morceau(&valeur);
+        accumuler(&mut sortie, &delta, recherche);
+    }
+    // Écrite en entier : des accents graves restés ouverts sont du texte, comme Markdown les montre.
+    if !sortie.coupe
+        && let Some(coupe) = appel_ecrit_a(&sortie.texte, recherche, false)
+    {
+        sortie.texte = sortie.texte[..coupe].trim_end().to_string();
+        sortie.coupe = true;
+    }
+    if let Some(message) = illisible {
+        if appels::premier_entier(&appels).is_none() {
+            // Un appel entier et juste refusé par le moteur pour l'ordre de ses paramètres : lu dans ce qu'il dit.
+            let commence = appels.first().map(|a| a.nom.clone()).unwrap_or_default();
+            let lu = if appels.len() <= 1 {
+                moodix_agent::appel_refuse::appel_refuse(&message, &definitions, &commence)
+            } else {
+                None
+            };
+            let Some((nom, arguments)) = lu else {
+                tracing::error!("Réponse du modèle que le moteur n’a pas su lire.");
+                return Err(Probleme::new(Code::BoucleMoteurIllisible));
+            };
+            appels = vec![Appel {
+                id: appels::nouvel_id(),
+                nom,
+                arguments,
+            }];
+        }
+        sortie.fin = "tool_calls".into();
+    }
+    if appels.is_empty() {
+        return Ok(sortie);
+    }
+    if sortie.fin != "tool_calls" {
+        return Err(Probleme::new(Code::BoucleAppelIncomplet));
+    }
+    // Un outil par message : le premier, s'il est entier ; le modèle demandera les autres ensuite.
+    if appels.len() > 1 && appels::premier_entier(&appels).is_some() {
+        appels.truncate(1);
+    }
+    if appels.len() != 1 || !definitions.iter().any(|d| nom_de(d) == appels[0].nom) {
+        return Err(Probleme::new(Code::AgentOutilIndisponible));
+    }
+    let lu = Lecture {
+        base: entree.base,
+        session: entree.session,
+        historique: entree.historique,
+        demande: &entree.demande,
+        page: &page,
+        vue: entree.vue,
+        lectures: entree.lectures,
+    };
+    let demande = interpreter(lu, &appels[0]).await?;
+    if let Some(demande) = &demande {
+        relais.morceau(&json!({"local_tool_request": demande.json()}));
+    }
+    sortie.demande = demande;
+    Ok(sortie)
+}
+
+fn nom_de(definition: &Value) -> &str {
+    definition
+        .pointer("/function/name")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+}
+
+/// Ce que la page faisait d'un morceau : les mots (coupés à un appel écrit en texte), la réflexion.
+fn accumuler(sortie: &mut Sortie, delta: &Value, recherche: Recherche) {
+    if !sortie.coupe {
+        sortie
+            .texte
+            .push_str(delta.get("content").and_then(Value::as_str).unwrap_or_default());
+        if let Some(coupe) = appel_ecrit_a(&sortie.texte, recherche, true) {
+            sortie.texte = sortie.texte[..coupe].trim_end().to_string();
+            sortie.coupe = true;
+        }
+    }
+    sortie.raisonnement.push_str(
+        delta
+            .get("reasoning_content")
+            .and_then(Value::as_str)
+            .unwrap_or_default(),
+    );
+}
+
+/// Ce qu'il faut pour lire un appel.
+struct Lecture<'a> {
+    base: &'a Base,
+    session: &'a Arc<Session>,
+    historique: bool,
+    demande: &'a Value,
+    page: &'a [Value],
+    vue: &'a VueDuModele,
+    lectures: &'a mut i64,
+}
+
+/// L'appel tel que la conversation le garde (`nativeFields`).
+fn appel_natif(appel: &Appel) -> Result<Value, Probleme> {
+    let mut message = Map::new();
+    message.insert("role".into(), json!("assistant"));
+    message.insert("tool_calls".into(), json!([appel.json()]));
+    let champs = messages::champs_natifs(&message)?;
+    champs
+        .get("tool_calls")
+        .and_then(Value::as_array)
+        .and_then(|appels| appels.first())
+        .cloned()
+        .ok_or_else(|| Probleme::new(Code::BoucleAppelInvalide))
+}
+
+/// Un refus dit au modèle (`rejectCall`) : ses arguments étaient faux, il peut corriger. Une panne de fonctionnement
+/// (carte prise, application qui ferme, erreur imprévue) finit le tour.
+fn refuser(appel: Value, probleme: Probleme) -> Result<Option<Demande>, Probleme> {
+    match probleme.statut {
+        409 | 503 | 500 => Err(probleme),
+        _ => Ok(Some(Demande::Invalide {
+            appel,
+            message: probleme.texte(),
+        })),
+    }
+}
+
+fn conversation_de(demande: &Value) -> String {
+    demande
+        .get("conversationId")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// Ce que l'appel demande (`local_tool_request`), ou rien (une création : la boucle la fait).
+async fn interpreter(lu: Lecture<'_>, appel: &Appel) -> Result<Option<Demande>, Probleme> {
+    let conversation = conversation_de(lu.demande);
+    let projet = contexte::projet_de(lu.demande);
+    match Outil::depuis(&appel.nom) {
+        Some(Outil::LectureSortie) => {
+            let natif = appel_natif(appel)?;
+            let Some(arguments) = moodix_agent::json::lire(&texte_des_arguments(&natif)) else {
+                return Err(Probleme::new(Code::BoucleParametresSortie));
+            };
+            if *lu.lectures >= LECTURES_PAR_TOUR {
+                return Err(Probleme::new(Code::BoucleLecturesAtteintes));
+            }
+            let session = lu.session.clone();
+            let historique = lu.historique;
+            let lue = lu
+                .base
+                .faire(move |connexion| {
+                    lire_les_prises(connexion, &session, &conversation, &projet, &arguments, historique)
+                })
+                .await;
+            match lue {
+                Err(probleme) => refuser(natif, probleme),
+                Ok(Lues::Plusieurs(prises)) => {
+                    *lu.lectures += 1;
+                    let workflow = prises
+                        .iter()
+                        .map(|p| format!("PRISE {}", p["take"]))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    Ok(Some(Demande::Sorties {
+                        appel: natif,
+                        prises,
+                        workflow,
+                    }))
+                }
+                Ok(Lues::Une {
+                    metadonnees,
+                    conversation,
+                }) => {
+                    *lu.lectures += 1;
+                    Ok(Some(Demande::Sortie(Box::new(PriseDemandee {
+                        appel: natif,
+                        run_id: metadonnees["run_id"].clone(),
+                        index: metadonnees["output_index"].clone(),
+                        conversation,
+                        workflow: metadonnees.get("workflow").cloned().unwrap_or(Value::Null),
+                    }))))
+                }
+            }
+        }
+        Some(Outil::LectureReference) => {
+            let catalogue = references_vues(lu.base, &projet).await?;
+            let numerotes = references::numeros_en_ids(&appel.arguments, &catalogue);
+            let mut appel_lu = appel.clone();
+            if let Ok(arguments) = &numerotes {
+                appel_lu.arguments = arguments.clone();
+            }
+            let natif = appel_natif(&appel_lu)?;
+            let Some(arguments) = moodix_agent::json::lire(&texte_des_arguments(&natif)) else {
+                return Err(Probleme::new(Code::BoucleParametresRessource));
+            };
+            if let Err(probleme) = numerotes {
+                return refuser(natif, probleme);
+            }
+            let ids = match references::ids_a_lire(&arguments) {
+                Ok(ids) => ids,
+                Err(probleme) => return refuser(natif, probleme),
+            };
+            let reste = LECTURES_PAR_TOUR - *lu.lectures;
+            if ids.len() as i64 > reste {
+                let probleme = Probleme::new(Code::BoucleLecturesRestantes)
+                    .avec("n", reste)
+                    .avec("s", if reste > 1 { "s" } else { "" });
+                return refuser(natif, probleme);
+            }
+            let mut choisies = Vec::new();
+            for id in &ids {
+                match moodix_store::references::active(lu.base, id).await {
+                    Ok(fiche) => choisies.push(fiche),
+                    Err(probleme) => return refuser(natif, probleme),
+                }
+            }
+            *lu.lectures += ids.len() as i64;
+            let workflow = choisies
+                .iter()
+                .map(|f| {
+                    format!(
+                        "{} · {}",
+                        moodix_agent::valeur::dit(f.get("label")),
+                        moodix_agent::valeur::dit(f.get("name"))
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            Ok(Some(Demande::Ressources {
+                appel: natif,
+                ids,
+                workflow,
+                note: None,
+            }))
+        }
+        Some(Outil::Remarques | Outil::Choix) => {
+            let natif = appel_natif(appel)?;
+            let arguments = texte_des_arguments(&natif);
+            match remarques::demande_sur_prises(&appel.nom, Some(&arguments), lu.page) {
+                Some(Ok(demande)) => Ok(Some(Demande::SurPrises {
+                    json: demande.json(&natif),
+                    appel: natif,
+                })),
+                Some(Err(probleme)) => refuser(natif, probleme),
+                None => Err(Probleme::new(Code::AgentOutilIndisponible)),
+            }
+        }
+        Some(Outil::Avis) => {
+            let natif = appel_natif(appel)?;
+            let arguments = texte_des_arguments(&natif);
+            let session = lu.session.clone();
+            let historique = lu.historique;
+            let lu_projet = projet.clone();
+            let prises = lu
+                .base
+                .faire(move |connexion| {
+                    let prises = contexte::prises_du_projet(
+                        connexion,
+                        &session,
+                        Some(&conversation).filter(|c| !c.is_empty()).map(String::as_str),
+                        &lu_projet,
+                        historique,
+                    )?;
+                    let effacees = moodix_store::prises::numeros_effaces(connexion, &lu_projet)?;
+                    Ok((prises, effacees))
+                })
+                .await?;
+            match avis::demande_d_avis(&arguments, &prises.0, &prises.1) {
+                Ok(demande) => Ok(Some(Demande::Avis {
+                    json: demande.json(&natif),
+                    appel: natif,
+                })),
+                Err(probleme) => refuser(natif, probleme),
+            }
+        }
+        Some(Outil::Film) => {
+            let natif = appel_natif(appel)?;
+            let arguments = texte_des_arguments(&natif);
+            match film::demande_de_film(&arguments, lu.page, false) {
+                Ok(demande) => Ok(Some(Demande::Film {
+                    json: demande.json(&natif),
+                    appel: natif,
+                })),
+                Err(probleme) => refuser(natif, probleme),
+            }
+        }
+        Some(Outil::Creation(verbe)) => creation_pas_encore(verbe, lu.vue),
+        None => Err(Probleme::new(Code::AgentOutilIndisponible)),
+    }
+}
+
+/// Une création demandée par le modèle : la conduite des créations (`moodix-create::createur`) n'est pas encore
+/// réunie à la boucle ; la boucle ne les offre pas, et un appel qui en demande une finit le tour en le disant.
+fn creation_pas_encore(_verbe: Verbe, _vue: &VueDuModele) -> Result<Option<Demande>, Probleme> {
+    Err(Probleme::new(Code::BoucleCreationPasEncore))
+}
+
+fn texte_des_arguments(appel: &Value) -> String {
+    appel
+        .pointer("/function/arguments")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string()
+}
+
+async fn references_vues(base: &Base, projet: &str) -> Result<Vec<Value>, Probleme> {
+    Ok(moodix_store::references::catalogue(base, projet)
+        .await?
+        .iter()
+        .map(moodix_store::references::Article::entier)
+        .collect())
+}
+
+/// Ce qu'une lecture de prises a trouvé.
+enum Lues {
+    Une {
+        metadonnees: Value,
+        conversation: Option<Value>,
+    },
+    Plusieurs(Vec<Value>),
+}
+
+/// Les prises nommées par leur numéro (`takesToRead`) ou par leur création (`readOutput`, sans images).
+fn lire_les_prises(
+    connexion: &rusqlite::Connection,
+    session: &Session,
+    conversation: &str,
+    projet: &str,
+    arguments: &Value,
+    historique: bool,
+) -> Result<Lues, Probleme> {
+    let mut lus = arguments.clone();
+    let mut ailleurs: Option<Value> = None;
+    if arguments.get("takes").is_some() {
+        let creations: Vec<Value> = moodix_store::prises::liste(connexion, session, conversation, false, true)?
+            .into_iter()
+            .map(Value::Object)
+            .collect();
+        let effacees = moodix_store::prises::numeros_effaces(connexion, projet)?;
+        let prises = contexte::prises_du_projet(connexion, session, Some(conversation), projet, historique)?;
+        let nommees = sorties::prises_a_lire(arguments, &creations, &effacees, &prises)?;
+        if nommees.len() > 1 {
+            return Ok(Lues::Plusieurs(
+                nommees
+                    .iter()
+                    .map(|p| {
+                        let mut objet = Map::new();
+                        objet.insert("take".into(), json!(p.take));
+                        objet.insert("runId".into(), p.run_id.clone());
+                        objet.insert("outputIndex".into(), p.output_index.clone());
+                        if let Some(conversation) = p.conversation_id.as_ref().filter(|c| !c.is_null()) {
+                            objet.insert("conversationId".into(), conversation.clone());
+                        }
+                        Value::Object(objet)
+                    })
+                    .collect(),
+            ));
+        }
+        let Some(premiere) = nommees.first() else {
+            return Err(Probleme::new(Code::AgentNumerosDePriseInvalides));
+        };
+        lus = json!({"run_id": premiere.run_id, "output_index": premiere.output_index});
+        ailleurs = premiere.conversation_id.clone().filter(|c| !c.is_null());
+    }
+    let ici = ailleurs
+        .as_ref()
+        .and_then(Value::as_str)
+        .unwrap_or(conversation)
+        .to_string();
+    let lue = lectures::lire_sortie(connexion, session, &ici, &lus, false)?;
+    Ok(Lues::Une {
+        metadonnees: lue.metadonnees,
+        conversation: ailleurs,
+    })
+}
