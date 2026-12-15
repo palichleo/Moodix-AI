@@ -13,7 +13,9 @@ use serde_json::{Map, Value};
 
 use super::{Copie, Lu, Rapport, lire_json};
 use crate::conversations::{Raison, deriver};
-use crate::texte::{self, est_uuid, longueur, motifs};
+use crate::instants;
+use crate::js::{self, est_uuid, longueur};
+use crate::texte::motifs;
 use crate::{Sql, projets};
 
 const PARTIE: &str = "conversations";
@@ -31,14 +33,14 @@ fn valable(id: &str, valeur: Value) -> Option<Map<String, Value>> {
     let projet = match fiche.get("projectId") {
         None | Some(Value::Null) => projets::INBOX.to_string(),
         Some(Value::String(projet)) if projet.is_empty() => projets::INBOX.to_string(),
-        Some(Value::String(projet)) if projets::id_valide(projet) => projet.clone(),
+        Some(Value::String(projet)) if js::projet_valide(projet) => projet.clone(),
         Some(_) => return None,
     };
     let bon = chaine("id") == Some(id)
         && est_uuid(id)
         && longueur(titre) <= 120
-        && chaine("createdAt").and_then(texte::lire_date).is_some()
-        && chaine("updatedAt").and_then(texte::lire_date).is_some()
+        && chaine("createdAt").and_then(instants::ms).is_some()
+        && chaine("updatedAt").and_then(instants::ms).is_some()
         && fiche.get("incomplete").is_some_and(Value::is_boolean)
         && fiche.get("messages").is_some_and(Value::is_array)
         && projet.len() <= 80;
@@ -164,14 +166,16 @@ fn date_de_version(nom: &str) -> Option<String> {
         return None;
     };
     let date = format!("{jour}T{h}:{m}:{s}.{ms}Z");
-    texte::lire_date(&date).map(|_| date)
+    instants::ms(&date).map(|_| date)
 }
 
 fn date_de_fichier(chemin: &Path) -> String {
     fs::metadata(chemin)
         .and_then(|info| info.modified())
-        .map(|quand| texte::date_iso(time::OffsetDateTime::from(quand)))
-        .unwrap_or_else(|_| texte::maintenant())
+        .ok()
+        .and_then(|quand| quand.duration_since(std::time::UNIX_EPOCH).ok())
+        .and_then(|duree| i64::try_from(duree.as_millis()).ok())
+        .map_or_else(instants::maintenant, instants::iso)
 }
 
 pub(super) fn reprendre(
@@ -223,7 +227,7 @@ pub(super) fn reprendre(
             let le = note
                 .get("deletedAt")
                 .and_then(Value::as_str)
-                .filter(|date| texte::lire_date(date).is_some())
+                .filter(|date| instants::ms(date).is_some())
                 .map_or_else(|| date_de_fichier(&dossier), str::to_string);
             let raison = note
                 .get("reason")

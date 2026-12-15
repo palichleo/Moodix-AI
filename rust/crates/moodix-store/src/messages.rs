@@ -7,7 +7,8 @@ use std::collections::HashMap;
 use moodix_core::{Code, Probleme};
 use serde_json::{Map, Number, Value};
 
-use crate::texte::{longueur, motifs};
+use crate::js::longueur;
+use crate::texte::motifs;
 
 /// Les outils qu'une conversation enregistrée peut nommer : les verbes de création d'aujourd'hui (lib/tasks.json),
 /// les noms d'avant, les lectures, le film, les remarques, le choix et les avis. Un appel d'un autre est refusé.

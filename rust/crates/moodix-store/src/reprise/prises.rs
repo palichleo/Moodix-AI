@@ -12,10 +12,11 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Map, Value, json};
 
 use super::{Copie, Lu, Rapport, fichiers_sous, lire_json};
+use crate::Sql;
+use crate::instants;
+use crate::js::{self, est_uuid};
 use crate::prises::{self, STUDIO_ID, Session};
 use crate::projets::INBOX;
-use crate::texte::{self, est_uuid};
-use crate::{Sql, projets};
 
 const PARTIE: &str = "prises";
 const FICHE_MAX: u64 = 2 * 1024 * 1024;
@@ -157,7 +158,7 @@ fn entree_lue(lot: String, gardee: &Map<String, Value>, conversation: &str) -> O
     let le = gardee
         .get("deletedAt")
         .and_then(Value::as_str)
-        .filter(|le| texte::lire_date(le).is_some())?;
+        .filter(|le| instants::ms(le).is_some())?;
     let fiche = gardee.get("record").and_then(Value::as_object)?;
     let bonne = gardee.get("version") == Some(&json!(1))
         && gardee.get("id").and_then(Value::as_str) == Some(lot.as_str())
@@ -193,7 +194,7 @@ fn entree_lue(lot: String, gardee: &Map<String, Value>, conversation: &str) -> O
     let projet = gardee
         .get("project")
         .and_then(Value::as_str)
-        .filter(|projet| texte::longueur(projet) <= 80)
+        .filter(|projet| js::longueur(projet) <= 80)
         .unwrap_or(INBOX)
         .to_string();
     Some(Entree {
@@ -435,7 +436,7 @@ fn compteurs(connexion: &Connection, ancien: &Path, rapport: &mut Rapport) -> Re
         }
     }
     for (projet, dernier) in compteurs {
-        if !projets::id_valide(&projet) {
+        if !js::projet_valide(&projet) {
             rapport.ecarter(PARTIE, "compteur d'un projet invalide");
             continue;
         }

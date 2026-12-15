@@ -19,7 +19,8 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
 use super::{Copie, Rapport, entrees, lire_octets};
-use crate::aides::{fichier_sur, sql};
+use crate::Sql;
+use crate::aides::fichier_sur;
 use crate::{js, references};
 
 const PARTIE: &str = "references";
@@ -288,11 +289,11 @@ pub fn reprendre(
                 "INSERT INTO compteurs_references (projet, prochain) VALUES (?1, ?2)",
                 params![projet, prochain],
             )
-            .map_err(sql)?;
+            .sql()?;
     }
     let reprises: i64 = transaction
         .query_row("SELECT count(*) FROM references_projet", [], |rangee| rangee.get(0))
-        .map_err(sql)?;
+        .sql()?;
     rapport.compter(PARTIE, "reprises", reprises as u64);
     Ok(())
 }

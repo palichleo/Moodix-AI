@@ -10,8 +10,8 @@ use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 
 use super::{Lu, Rapport, dossier_data, lire_json};
+use crate::js::{self, espace, longueur};
 use crate::reglages::{Cle, ecrire_dans};
-use crate::texte::{blanc_js, longueur};
 use crate::{Sql, conversations, preferences, projets};
 
 const PARTIE: &str = "reglages";
@@ -82,8 +82,8 @@ fn projets_repris(connexion: &Connection, data: &Path, rapport: &mut Rapport) ->
             let nom = projet
                 .get("name")
                 .and_then(Value::as_str)
-                .map(|nom| nom.trim_matches(blanc_js));
-            projets::id_valide(id) && nom.is_some_and(|nom| !nom.is_empty() && longueur(nom) <= 80)
+                .map(|nom| nom.trim_matches(espace));
+            js::projet_valide(id) && nom.is_some_and(|nom| !nom.is_empty() && longueur(nom) <= 80)
         });
     if !valables {
         rapport.ecarter(PARTIE, "liste des projets invalide");
@@ -91,7 +91,7 @@ fn projets_repris(connexion: &Connection, data: &Path, rapport: &mut Rapport) ->
     }
     for (rang, projet) in liste.iter().enumerate() {
         let id = projet["id"].as_str().unwrap_or_default();
-        let nom = projet["name"].as_str().unwrap_or_default().trim_matches(blanc_js);
+        let nom = projet["name"].as_str().unwrap_or_default().trim_matches(espace);
         connexion
             .execute(
                 "INSERT INTO projets (id, nom, rang) VALUES (?1, ?2, ?3)

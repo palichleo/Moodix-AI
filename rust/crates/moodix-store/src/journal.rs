@@ -6,7 +6,7 @@
 use rusqlite::{Connection, params};
 use serde_json::{Map, Value};
 
-use crate::texte::maintenant;
+use crate::instants::maintenant;
 
 /// La place du journal, au plus : passée, la moitié la plus ancienne part (il ne grandit jamais sans fin).
 const LIMITE: i64 = 512 * 1024;

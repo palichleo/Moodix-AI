@@ -49,7 +49,7 @@ use rusqlite::params;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::{Base, Sql, texte};
+use crate::{Base, Sql, instants};
 
 /// Un média à copier de l'ancien dossier vers le nouveau.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -216,7 +216,7 @@ fn ecrire_la_base(ancien: &Path, cible: &Dossiers, chemin: &Path, rapport: &mut 
                 "INSERT INTO reprises (ancien_dossier, faite_le, rapport) VALUES (?1, ?2, ?3)",
                 params![
                     ancien.display().to_string(),
-                    texte::maintenant(),
+                    instants::maintenant(),
                     rapport.json().to_string()
                 ],
             )

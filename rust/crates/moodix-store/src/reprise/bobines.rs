@@ -15,7 +15,7 @@ use rusqlite::{Transaction, params};
 use serde_json::Value;
 
 use super::{Copie, Rapport, entrees, lire_octets};
-use crate::aides::sql;
+use crate::Sql;
 use crate::bobines::modele;
 use crate::{instants, js};
 
@@ -150,7 +150,7 @@ pub fn reprendre(
                     "INSERT INTO bobines (id, projet, modifie_le, texte) VALUES (?1, ?2, ?3, ?4)",
                     params![id, projet, modifiee_le(&texte, &date), texte],
                 )
-                .map_err(sql)?;
+                .sql()?;
             rapport.compter(PARTIE, "reprises", 1);
         }
         let corbeille = ici.join("corbeille");
@@ -181,7 +181,7 @@ pub fn reprendre(
                     "INSERT INTO bobines (id, projet, modifie_le, corbeille_le, texte) VALUES (?1, ?2, ?3, ?4, ?5)",
                     params![id, projet, modifiee_le(&texte, &date), instant, texte],
                 )
-                .map_err(sql)?;
+                .sql()?;
             rapport.compter(PARTIE, "reprises dans la corbeille", 1);
         }
     }

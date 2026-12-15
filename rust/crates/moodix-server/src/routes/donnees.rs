@@ -167,7 +167,7 @@ pub async fn au_lancement(etat: &Etat) {
     let elaguees = etat
         .base
         .faire(move |connexion| {
-            let maintenant = moodix_store::texte::maintenant_ms();
+            let maintenant = moodix_store::instants::maintenant_ms();
             conversations::elaguer_jamais_enregistrees(connexion, &historique, &[], maintenant)
         })
         .await;
@@ -196,7 +196,7 @@ async fn passer_les_corbeilles(etat: &Etat) {
     let fait = etat
         .base
         .faire(move |connexion| {
-            let maintenant = moodix_store::texte::maintenant_ms();
+            let maintenant = moodix_store::instants::maintenant_ms();
             let dossiers = corbeille::Dossiers {
                 historique: &historique,
                 sorties: &sorties,
@@ -1516,7 +1516,7 @@ async fn image_importee(State(etat): State<Etat>, requete: Request) -> Resultat 
     let decode =
         |texte: &str| moodix_store::js::decoder_uri(texte).ok_or_else(|| Probleme::new(Code::NomFichierInvalide));
     let nom = decode(entete_texte(&entetes, "x-cast-name"))?;
-    let nom = moodix_store::texte::debut(nom.trim_matches(moodix_store::texte::blanc_js), 120).to_string();
+    let nom = moodix_store::texte::debut(nom.trim_matches(moodix_store::js::espace), 120).to_string();
     let nom = if nom.is_empty() {
         "Image importée".to_string()
     } else {
@@ -1528,7 +1528,7 @@ async fn image_importee(State(etat): State<Etat>, requete: Request) -> Resultat 
     };
     let projet = projets::verifier_id(Some(&json!(projet)))?;
     let conversation = entete_texte(&entetes, "x-cast-conversation").to_string();
-    if !moodix_store::texte::est_uuid(&conversation) {
+    if !moodix_store::js::est_uuid(&conversation) {
         return Err(refus(Code::ConversationInvalide));
     }
     if projet != projets::INBOX {
@@ -1566,7 +1566,7 @@ async fn image_importee(State(etat): State<Etat>, requete: Request) -> Resultat 
         "workflowName": "Image importée",
         "prompt": nom,
         "parameters": { "width": largeur, "height": hauteur },
-        "createdAt": moodix_store::texte::maintenant(),
+        "createdAt": moodix_store::instants::maintenant(),
         "outputs": [{
             "source": { "filename": source.nom, "subfolder": source.dossier, "type": "output" },
             "width": largeur,

@@ -1,18 +1,14 @@
 //! Ce que les fiches lisent dans les textes, comme la page et l'ancien serveur le lisaient : les longueurs comptées
-//! en unités UTF-16 (`String.length`, `slice`), les identifiants, les noms des pièces jointes, le nom d'une
-//! conversation (public/transcript.mjs, public/chat-videos.mjs, public/layout-boxes.mjs), les dates.
+//! en unités UTF-16 (`slice`), les noms des pièces jointes, le nom d'une conversation (public/transcript.mjs,
+//! public/chat-videos.mjs, public/layout-boxes.mjs). Les longueurs, les blancs et les identifiants : `js` ; les
+//! dates : `instants`.
 
 use std::sync::OnceLock;
 
 use regex::Regex;
 use serde_json::{Map, Value};
-use time::OffsetDateTime;
-use time::format_description::well_known::Rfc3339;
 
-/// La longueur d'un texte comme JavaScript la compte (`length`) : en unités UTF-16.
-pub fn longueur(texte: &str) -> usize {
-    texte.chars().map(char::len_utf16).sum()
-}
+use crate::js::espace;
 
 /// Les `n` premières unités UTF-16 d'un texte (`slice(0, n)`). Une paire coupée en son milieu est laissée
 /// entière hors du texte : Rust ne garde pas une demi-paire, que JavaScript aurait gardée seule.
@@ -66,11 +62,6 @@ pub mod motifs {
     motif!(reference_label, r"^#ref[1-9][0-9]{0,5}$");
 }
 
-/// Un identifiant UUID en minuscules, comme l'ancien code les écrit.
-pub fn est_uuid(texte: &str) -> bool {
-    motifs::uuid().is_match(texte)
-}
-
 /// Le message d'un utilisateur et les vidéos qu'il joint (`splitVideos`) : ce qu'il a écrit, et le nom de la
 /// première vidéo s'il y en a.
 pub struct Dit {
@@ -83,20 +74,15 @@ pub fn separer_videos(texte: &str) -> Dit {
     let mut gardees = Vec::new();
     for ligne in texte.split('\n') {
         // `trim()` de JavaScript : les blancs Unicode et l'espace insécable de largeur nulle.
-        match motifs::ligne_video().captures(ligne.trim_matches(blanc_js)) {
+        match motifs::ligne_video().captures(ligne.trim_matches(espace)) {
             Some(trouve) => videos.push(trouve.get(2).map(|nom| nom.as_str().to_string()).unwrap_or_default()),
             None => gardees.push(ligne),
         }
     }
     Dit {
-        texte: gardees.join("\n").trim_matches(blanc_js).to_string(),
+        texte: gardees.join("\n").trim_matches(espace).to_string(),
         videos,
     }
-}
-
-/// Un blanc pour `trim()` de JavaScript.
-pub fn blanc_js(caractere: char) -> bool {
-    caractere.is_whitespace() || caractere == '\u{feff}'
 }
 
 /// La note ajoutée pour le modèle après la ligne du Studio et de la Bobine (public/transcript.mjs).
@@ -117,7 +103,7 @@ pub fn sans_note_studio(texte: &str) -> String {
         Some(ici) if note_commencee(&texte[ici + 2..]) => &texte[..ici],
         Some(_) | None => texte,
     };
-    coupe.trim_end_matches(blanc_js).to_string()
+    coupe.trim_end_matches(espace).to_string()
 }
 
 /// La légende d'un prompt de boîtes (`layoutCaption`) : celle de son résumé, ou le texte tel quel.
@@ -125,7 +111,7 @@ pub fn legende(texte: &str) -> String {
     if !texte.contains("\"bbox_format\"") {
         return texte.to_string();
     }
-    let corps = texte.trim_matches(blanc_js);
+    let corps = texte.trim_matches(espace);
     if !corps.starts_with('{') {
         return texte.to_string();
     }
@@ -163,7 +149,7 @@ pub fn titre_de_conversation(texte: &str) -> String {
         Some(ici) if note_commencee(&prompt[ici + 2..]) => &prompt[..ici],
         Some(_) | None => prompt.as_str(),
     };
-    titre_de_boites(coupe.trim_matches(blanc_js))
+    titre_de_boites(coupe.trim_matches(espace))
 }
 
 /// Le texte d'un message (son contenu en texte, ou sa première partie de texte).
@@ -230,45 +216,6 @@ pub fn titre_montre(titre: &str, donne: bool, messages: &[Value]) -> String {
     }
 }
 
-/// Maintenant, comme `new Date().toISOString()` : UTC, à la milliseconde.
-pub fn maintenant() -> String {
-    date_iso(OffsetDateTime::now_utc())
-}
-
-pub fn date_iso(date: OffsetDateTime) -> String {
-    let date = date.to_offset(time::UtcOffset::UTC);
-    format!(
-        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
-        date.year(),
-        u8::from(date.month()),
-        date.day(),
-        date.hour(),
-        date.minute(),
-        date.second(),
-        date.millisecond()
-    )
-}
-
-/// Une date que `Date.parse` lit ; l'ancien code n'écrivait que des dates ISO 8601.
-pub fn lire_date(texte: &str) -> Option<OffsetDateTime> {
-    OffsetDateTime::parse(texte, &Rfc3339).ok()
-}
-
-/// Les millisecondes depuis 1970 d'une date ISO 8601, ou rien.
-pub fn millisecondes(texte: &str) -> Option<i128> {
-    lire_date(texte).map(|date| date.unix_timestamp_nanos() / 1_000_000)
-}
-
-/// Maintenant, en millisecondes depuis 1970.
-pub fn maintenant_ms() -> i128 {
-    OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000
-}
-
-/// Le nom d'un instant pour un fichier : 2026-11-18T18-30-05-123Z.
-pub fn instant_de_fichier() -> String {
-    maintenant().replace([':', '.'], "-")
-}
-
 #[cfg(test)]
 mod essais {
     use super::*;
@@ -296,9 +243,7 @@ mod essais {
     }
 
     #[test]
-    fn les_longueurs_sont_celles_de_javascript() {
-        assert_eq!(longueur("été"), 3);
-        assert_eq!(longueur("🎬a"), 3);
+    fn un_debut_se_compte_comme_slice_de_javascript() {
         assert_eq!(debut("🎬abc", 1), "");
         assert_eq!(debut("🎬abc", 3), "🎬a");
         assert_eq!(debut("abc", 10), "abc");
@@ -355,13 +300,5 @@ mod essais {
             titre_montre("Studio · Image : un renard", true, &messages),
             "Studio · Image : un renard"
         );
-    }
-
-    #[test]
-    fn les_dates_s_ecrivent_comme_to_iso_string() {
-        let date = lire_date("2026-12-15T11:56:51.123Z").unwrap();
-        assert_eq!(date_iso(date), "2026-12-15T11:56:51.123Z");
-        assert_eq!(millisecondes("1970-01-01T00:00:01.000Z"), Some(1000));
-        assert!(lire_date("hier").is_none());
     }
 }

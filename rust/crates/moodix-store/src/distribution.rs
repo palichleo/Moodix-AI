@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 use unicode_normalization::UnicodeNormalization;
 
 use crate::Base;
-use crate::aides::{dans, sql};
+use crate::Sql;
 use crate::{instants, js};
 
 /// Les limites d'une Distribution (public/distribution-model.mjs `CAST_LIMITS`).
@@ -169,12 +169,12 @@ struct Lus {
 fn lire_tous(connexion: &rusqlite::Connection, projet: &str) -> Result<Lus, Probleme> {
     let mut requete = connexion
         .prepare("SELECT json FROM distribution WHERE projet = ?1 ORDER BY rang")
-        .map_err(sql)?;
+        .sql()?;
     let textes = requete
         .query_map(params![projet], |rangee| rangee.get::<_, String>(0))
-        .map_err(sql)?
+        .sql()?
         .collect::<rusqlite::Result<Vec<_>>>()
-        .map_err(sql)?;
+        .sql()?;
     let mut lus = Lus {
         membres: Vec::new(),
         illisibles: Vec::new(),
@@ -195,14 +195,14 @@ fn lire_tous(connexion: &rusqlite::Connection, projet: &str) -> Result<Lus, Prob
 fn ecrire_tous(transaction: &Transaction<'_>, projet: &str, membres: &[Value]) -> Result<(), Probleme> {
     transaction
         .execute("DELETE FROM distribution WHERE projet = ?1", params![projet])
-        .map_err(sql)?;
+        .sql()?;
     for (rang, membre) in membres.iter().enumerate() {
         transaction
             .execute(
                 "INSERT INTO distribution (projet, rang, json) VALUES (?1, ?2, ?3)",
                 params![projet, rang as i64, membre.to_string()],
             )
-            .map_err(sql)?;
+            .sql()?;
     }
     Ok(())
 }
@@ -210,7 +210,9 @@ fn ecrire_tous(transaction: &Transaction<'_>, projet: &str, membres: &[Value]) -
 /// Ce que la page lit : `{ members }`, ceux qui se lisent, dans leur ordre.
 pub async fn lire(base: &Base, projet_choisi: &str) -> Result<Value, Probleme> {
     let projet_choisi = projet(projet_choisi)?.to_string();
-    let lus = dans(base, move |connexion| lire_tous(connexion, &projet_choisi)).await?;
+    let lus = base
+        .faire(move |connexion| lire_tous(connexion, &projet_choisi))
+        .await?;
     Ok(json!({ "members": lus.membres }))
 }
 
@@ -219,8 +221,8 @@ pub async fn lire(base: &Base, projet_choisi: &str) -> Result<Value, Probleme> {
 pub async fn enregistrer(base: &Base, projet_choisi: &str, entree: &Value) -> Result<Value, Probleme> {
     let projet_choisi = projet(projet_choisi)?.to_string();
     let entree = entree.clone();
-    dans(base, move |connexion| {
-        let transaction = connexion.transaction().map_err(sql)?;
+    base.faire(move |connexion| {
+        let transaction = connexion.transaction().sql()?;
         let mut lus = lire_tous(&transaction, &projet_choisi)?;
         let donne = entree
             .get("id")
@@ -308,7 +310,7 @@ pub async fn enregistrer(base: &Base, projet_choisi: &str, entree: &Value) -> Re
             None => lus.membres.push(membre.clone()),
         }
         ecrire_tous(&transaction, &projet_choisi, &dans_l_ordre(&lus))?;
-        transaction.commit().map_err(sql)?;
+        transaction.commit().sql()?;
         Ok(Value::Object(membre))
     })
     .await
@@ -329,8 +331,8 @@ pub async fn retirer(base: &Base, projet_choisi: &str, id: &Value) -> Result<Val
         .filter(|id| js::est_uuid(id))
         .ok_or_else(|| Probleme::new(Code::DistributionIdentifiantInvalide))?
         .to_string();
-    dans(base, move |connexion| {
-        let transaction = connexion.transaction().map_err(sql)?;
+    base.faire(move |connexion| {
+        let transaction = connexion.transaction().sql()?;
         let mut lus = lire_tous(&transaction, &projet_choisi)?;
         let avant = lus.membres.len();
         lus.membres
@@ -339,7 +341,7 @@ pub async fn retirer(base: &Base, projet_choisi: &str, id: &Value) -> Result<Val
             return Err(Probleme::new(Code::DistributionMembreParti));
         }
         ecrire_tous(&transaction, &projet_choisi, &dans_l_ordre(&lus))?;
-        transaction.commit().map_err(sql)?;
+        transaction.commit().sql()?;
         Ok(json!({ "removed": id }))
     })
     .await
@@ -355,8 +357,8 @@ pub async fn deplacer_projet(base: &Base, de: &str, vers: &str) -> Result<(), Pr
     if de == vers {
         return Ok(());
     }
-    dans(base, move |connexion| {
-        let transaction = connexion.transaction().map_err(sql)?;
+    base.faire(move |connexion| {
+        let transaction = connexion.transaction().sql()?;
         let partants = lire_tous(&transaction, &de)?;
         if partants.membres.is_empty() && partants.illisibles.is_empty() {
             return Ok(());
@@ -428,8 +430,8 @@ pub async fn deplacer_projet(base: &Base, de: &str, vers: &str) -> Result<(), Pr
         ecrire_tous(&transaction, &vers, &tous)?;
         transaction
             .execute("DELETE FROM distribution WHERE projet = ?1", params![de])
-            .map_err(sql)?;
-        transaction.commit().map_err(sql)
+            .sql()?;
+        transaction.commit().sql()
     })
     .await
 }

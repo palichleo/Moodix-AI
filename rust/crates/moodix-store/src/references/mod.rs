@@ -26,7 +26,8 @@ use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
 
 use crate::Base;
-use crate::aides::{dans, dossier_simple, fichier_sur, retirer_dossier, sql};
+use crate::Sql;
+use crate::aides::{dossier_simple, fichier_sur, retirer_dossier};
 use crate::{instants, js};
 
 /// Les formats gardés, et l'extension de leur fichier.
@@ -182,7 +183,7 @@ fn une(connexion: &rusqlite::Connection, id: &str) -> Result<Ligne, Probleme> {
             ligne,
         )
         .optional()
-        .map_err(sql)?;
+        .sql()?;
     lue(trouvee.ok_or_else(|| Probleme::new(Code::RessourceIntrouvable))?)
 }
 
@@ -192,12 +193,12 @@ fn toutes(connexion: &rusqlite::Connection, projet: Option<&str>) -> Result<Vec<
         .prepare(&format!(
             "SELECT {COLONNES} FROM references_projet WHERE ?1 IS NULL OR projet = ?1 ORDER BY numero, cree_le DESC"
         ))
-        .map_err(sql)?;
+        .sql()?;
     let lignes = requete
         .query_map(params![projet], ligne)
-        .map_err(sql)?
+        .sql()?
         .collect::<rusqlite::Result<Vec<_>>>()
-        .map_err(sql)?;
+        .sql()?;
     lignes.into_iter().map(lue).collect()
 }
 
@@ -210,7 +211,7 @@ fn prendre_numero(transaction: &Transaction<'_>, projet: &str) -> Result<i64, Pr
             |rangee| rangee.get(0),
         )
         .optional()
-        .map_err(sql)?
+        .sql()?
         .unwrap_or(1);
     transaction
         .execute(
@@ -218,7 +219,7 @@ fn prendre_numero(transaction: &Transaction<'_>, projet: &str) -> Result<i64, Pr
              ON CONFLICT (projet) DO UPDATE SET prochain = excluded.prochain",
             params![projet, prochain + 1],
         )
-        .map_err(sql)?;
+        .sql()?;
     Ok(prochain)
 }
 
@@ -257,7 +258,7 @@ pub(crate) fn ecrire(
                 Value::Object(fiche.clone()).to_string(),
             ],
         )
-        .map_err(sql)?;
+        .sql()?;
     Ok(())
 }
 
@@ -266,7 +267,7 @@ pub async fn lister(base: &Base, projet_choisi: Option<String>) -> Result<Vec<Va
     if let Some(projet_choisi) = &projet_choisi {
         projet(projet_choisi)?;
     }
-    dans(base, move |connexion| {
+    base.faire(move |connexion| {
         Ok(toutes(connexion, projet_choisi.as_deref())?
             .into_iter()
             .map(Ligne::vue)
@@ -278,7 +279,7 @@ pub async fn lister(base: &Base, projet_choisi: Option<String>) -> Result<Vec<Va
 /// La fiche d'une référence.
 pub async fn fiche(base: &Base, id: &str) -> Result<Value, Probleme> {
     let id = identifiant(id)?.to_string();
-    dans(base, move |connexion| Ok(une(connexion, &id)?.vue())).await
+    base.faire(move |connexion| Ok(une(connexion, &id)?.vue())).await
 }
 
 /// Ce qu'un envoi annonce avant ses octets.
@@ -413,42 +414,43 @@ impl Envoi {
         fiche.insert("ready".into(), json!(false));
         fiche.insert("frames".into(), json!([]));
         let projet = self.annonce.projet.clone();
-        let resultat = dans(base, move |connexion| {
-            let transaction = connexion.transaction().map_err(sql)?;
-            // Le même fichier déjà gardé (et prêt) dans ce projet : cette référence, pas une seconde (déposée
-            // deux fois, une image était #ref1 et #ref3).
-            let jumelle = transaction
-                .query_row(
-                    &format!(
-                        "SELECT {COLONNES} FROM references_projet WHERE projet = ?1 AND sha256 = ?2 AND prete = 1 \
+        let resultat = base
+            .faire(move |connexion| {
+                let transaction = connexion.transaction().sql()?;
+                // Le même fichier déjà gardé (et prêt) dans ce projet : cette référence, pas une seconde (déposée
+                // deux fois, une image était #ref1 et #ref3).
+                let jumelle = transaction
+                    .query_row(
+                        &format!(
+                            "SELECT {COLONNES} FROM references_projet WHERE projet = ?1 AND sha256 = ?2 AND prete = 1 \
                          ORDER BY numero LIMIT 1"
-                    ),
-                    params![projet, empreinte],
-                    ligne,
-                )
-                .optional()
-                .map_err(sql)?;
-            if let Some(jumelle) = jumelle {
-                let mut vue = lue(jumelle)?.vue();
-                if let Value::Object(vue) = &mut vue {
-                    vue.insert("existing".into(), json!(true));
+                        ),
+                        params![projet, empreinte],
+                        ligne,
+                    )
+                    .optional()
+                    .sql()?;
+                if let Some(jumelle) = jumelle {
+                    let mut vue = lue(jumelle)?.vue();
+                    if let Value::Object(vue) = &mut vue {
+                        vue.insert("existing".into(), json!(true));
+                    }
+                    return Ok((vue, true));
                 }
-                return Ok((vue, true));
-            }
-            let numero = prendre_numero(&transaction, &projet)?;
-            ecrire(&transaction, &fiche, &projet, numero)?;
-            transaction.commit().map_err(sql)?;
-            Ok((
-                Ligne {
-                    json: fiche,
-                    projet,
-                    numero,
-                }
-                .vue(),
-                false,
-            ))
-        })
-        .await;
+                let numero = prendre_numero(&transaction, &projet)?;
+                ecrire(&transaction, &fiche, &projet, numero)?;
+                transaction.commit().sql()?;
+                Ok((
+                    Ligne {
+                        json: fiche,
+                        projet,
+                        numero,
+                    }
+                    .vue(),
+                    false,
+                ))
+            })
+            .await;
         let (vue, jumelle) = resultat?;
         if !jumelle {
             self.fini = true;
@@ -485,8 +487,8 @@ pub async fn modifier(base: &Base, donnees: &Path, id: &str, patch: &Value) -> R
         .ok_or_else(|| Probleme::new(Code::ModificationRessourceInvalide))?
         .clone();
     let dossier = dossier(donnees).join(&id);
-    dans(base, move |connexion| {
-        let transaction = connexion.transaction().map_err(sql)?;
+    base.faire(move |connexion| {
+        let transaction = connexion.transaction().sql()?;
         let mut ligne = une(&transaction, &id)?;
         if let Some(description) = patch.get("description") {
             let description = description
@@ -507,7 +509,7 @@ pub async fn modifier(base: &Base, donnees: &Path, id: &str, patch: &Value) -> R
             preparer(&mut ligne, preparee, &dossier)?;
         }
         ecrire(&transaction, &ligne.json, &ligne.projet, ligne.numero)?;
-        transaction.commit().map_err(sql)?;
+        transaction.commit().sql()?;
         Ok(ligne.vue())
     })
     .await
@@ -576,11 +578,11 @@ fn preparer(ligne: &mut Ligne, preparee: &Value, dossier: &Path) -> Result<(), P
 pub async fn retirer(base: &Base, donnees: &Path, id: &str) -> Result<(), Probleme> {
     let id = identifiant(id)?.to_string();
     let dossier = dossier(donnees).join(&id);
-    dans(base, move |connexion| {
+    base.faire(move |connexion| {
         // Déjà partie (« Supprimer » deux fois, ou dans deux onglets) : dite comme toute référence qui n'est plus.
         let retirees = connexion
             .execute("DELETE FROM references_projet WHERE id = ?1", params![id])
-            .map_err(sql)?;
+            .sql()?;
         if retirees == 0 {
             return Err(Probleme::new(Code::RessourceIntrouvable));
         }
@@ -605,8 +607,8 @@ pub async fn utiliser(base: &Base, ids: &[String]) -> Result<(), Probleme> {
     if uniques.is_empty() {
         return Ok(());
     }
-    dans(base, move |connexion| {
-        let transaction = connexion.transaction().map_err(sql)?;
+    base.faire(move |connexion| {
+        let transaction = connexion.transaction().sql()?;
         let maintenant = instants::maintenant();
         for id in &uniques {
             // Retirée entre-temps : rien à compter.
@@ -620,7 +622,7 @@ pub async fn utiliser(base: &Base, ids: &[String]) -> Result<(), Probleme> {
             ligne.json.insert("usedAt".into(), json!(maintenant));
             ecrire(&transaction, &ligne.json, &ligne.projet, ligne.numero)?;
         }
-        transaction.commit().map_err(sql)
+        transaction.commit().sql()
     })
     .await
 }
@@ -633,8 +635,8 @@ pub async fn deplacer_projet(base: &Base, de: &str, vers: &str) -> Result<(), Pr
     if de == vers {
         return Ok(());
     }
-    dans(base, move |connexion| {
-        let transaction = connexion.transaction().map_err(sql)?;
+    base.faire(move |connexion| {
+        let transaction = connexion.transaction().sql()?;
         for ligne in toutes(&transaction, Some(&de))? {
             let mut fiche = ligne.json;
             fiche.insert("project".into(), json!(vers));
@@ -643,8 +645,8 @@ pub async fn deplacer_projet(base: &Base, de: &str, vers: &str) -> Result<(), Pr
         }
         transaction
             .execute("DELETE FROM compteurs_references WHERE projet = ?1", params![de])
-            .map_err(sql)?;
-        transaction.commit().map_err(sql)
+            .sql()?;
+        transaction.commit().sql()
     })
     .await
 }
@@ -731,7 +733,7 @@ fn article(ligne: Ligne) -> Article {
 /// Les références actives et prêtes d'un projet, telles que le modèle les connaît, par numéro.
 pub async fn catalogue(base: &Base, projet_choisi: &str) -> Result<Vec<Article>, Probleme> {
     let projet_choisi = projet(projet_choisi)?.to_string();
-    dans(base, move |connexion| {
+    base.faire(move |connexion| {
         Ok(toutes(connexion, Some(&projet_choisi))?
             .into_iter()
             .filter(|ligne| ligne.vrai("enabled") && ligne.vrai("ready"))
@@ -848,7 +850,7 @@ pub async fn jointes(base: &Base, projet_choisi: &str, empreintes: &[String]) ->
     }
     let projet_choisi = projet(projet_choisi)?.to_string();
     let voulues: HashSet<String> = empreintes.iter().cloned().collect();
-    dans(base, move |connexion| {
+    base.faire(move |connexion| {
         Ok(toutes(connexion, Some(&projet_choisi))?
             .into_iter()
             .filter(|ligne| ligne.vrai("enabled") && ligne.vrai("ready") && voulues.contains(ligne.texte("sha256")))

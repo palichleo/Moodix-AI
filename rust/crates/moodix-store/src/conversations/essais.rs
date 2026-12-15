@@ -256,7 +256,7 @@ fn ce_qui_attend_plus_de_trente_jours_expire() {
     enregistrer_simple(&lieu, json!({ "id": ID, "messages": [message("a")] })).unwrap();
     let connexion = lieu.base.tenir();
     mettre_a_la_corbeille(&connexion, ID, Raison::Utilisateur, "").unwrap();
-    let maintenant = texte::maintenant_ms();
+    let maintenant = instants::maintenant_ms();
     assert!(expirees(&connexion, maintenant).unwrap().is_empty());
     assert_eq!(expirees(&connexion, maintenant + CORBEILLE_MS + 1000).unwrap(), [ID]);
 }
@@ -335,7 +335,7 @@ fn les_pieces_jointes_d_une_conversation_jamais_enregistree_partent_apres_trente
     let lieu = lieu();
     ajouter_original(&lieu.historique, AUTRE, &[255, 216, 255, 1]).unwrap();
     let connexion = lieu.base.tenir();
-    let maintenant = texte::maintenant_ms();
+    let maintenant = instants::maintenant_ms();
     assert_eq!(
         elaguer_jamais_enregistrees(&connexion, &lieu.historique, &[], maintenant).unwrap(),
         0
@@ -373,4 +373,21 @@ fn un_onglet_reste_ouvert_qui_reenregistre_une_conversation_a_la_corbeille_n_eff
         )
         .unwrap();
     assert!(gardee.contains("m2"), "les derniers messages sont gardés");
+}
+
+#[test]
+fn un_nom_garde_les_caracteres_que_javascript_ne_prend_pas_pour_des_blancs() {
+    // `trim()` et `\s` de JavaScript ne retirent pas U+0085 (à la ligne suivante), que Rust tient pour un blanc ;
+    // ils retirent U+FEFF, que Rust ne tient pas pour un blanc. Comme l'ancien serveur : ` \u0085Forêt﻿ `.
+    let lieu = lieu();
+    enregistrer_simple(&lieu, json!({ "id": ID, "messages": [message("Bonjour")] })).unwrap();
+    let mut connexion = lieu.base.tenir();
+    let renommee = renommer(
+        &mut connexion,
+        &json!(ID),
+        Some(&json!(" \u{85}Forêt\u{feff} de\t nuit ")),
+        false,
+    )
+    .unwrap();
+    assert_eq!(renommee["title"], "\u{85}Forêt de nuit");
 }

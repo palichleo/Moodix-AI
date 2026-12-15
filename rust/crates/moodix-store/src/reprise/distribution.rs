@@ -12,7 +12,7 @@ use rusqlite::{Transaction, params};
 use serde_json::Value;
 
 use super::{Copie, Rapport, entrees, lire_octets};
-use crate::aides::sql;
+use crate::Sql;
 use crate::distribution::verifier_membre;
 use crate::{instants, js};
 
@@ -61,7 +61,7 @@ pub fn reprendre(
                     "INSERT INTO distribution (projet, rang, json) VALUES (?1, ?2, ?3)",
                     params![projet, rang as i64, membre.to_string()],
                 )
-                .map_err(sql)?;
+                .sql()?;
             rapport.compter(PARTIE, "membres repris", 1);
         }
     }

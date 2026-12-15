@@ -19,7 +19,7 @@ use rusqlite::{OptionalExtension, Transaction, params};
 use serde_json::{Map, Value, json};
 
 use crate::Base;
-use crate::aides::{dans, sql};
+use crate::Sql;
 use crate::{instants, js};
 
 /// Les jours qu'une bobine passe dans la corbeille avant de partir pour de bon (`TRASH_DAYS`).
@@ -48,10 +48,8 @@ pub async fn projet_requis(base: &Base, projet_choisi: &str) -> Result<(), Probl
     if projet_choisi == "inbox" {
         return Ok(());
     }
-    dans(base, move |connexion| {
-        crate::projets::exiger(connexion, &projet_choisi).map(|_| ())
-    })
-    .await
+    base.faire(move |connexion| crate::projets::exiger(connexion, &projet_choisi).map(|_| ()))
+        .await
 }
 
 /// Le nom d'une bobine dont le texte ne se lit pas, aussi loin que ce texte le dit encore.
@@ -161,12 +159,12 @@ fn lignes(connexion: &rusqlite::Connection, projet: &str, dans_corbeille: bool) 
         .prepare(&format!(
             "SELECT {COLONNES} FROM bobines WHERE projet = ?1 AND (?2 OR corbeille_le IS NULL) ORDER BY rang"
         ))
-        .map_err(sql)?;
+        .sql()?;
     requete
         .query_map(params![projet, dans_corbeille], ligne)
-        .map_err(sql)?
+        .sql()?
         .collect::<rusqlite::Result<Vec<_>>>()
-        .map_err(sql)
+        .sql()
 }
 
 fn ouverte(connexion: &rusqlite::Connection, projet: &str, id: &str) -> Result<Option<Ligne>, Probleme> {
@@ -177,7 +175,7 @@ fn ouverte(connexion: &rusqlite::Connection, projet: &str, id: &str) -> Result<O
             ligne,
         )
         .optional()
-        .map_err(sql)
+        .sql()
 }
 
 /// Écrit une bobine vérifiée à sa place (ouverte), nouvelle ou changée.
@@ -190,14 +188,14 @@ fn ecrire(transaction: &Transaction<'_>, projet: &str, bobine: &Map<String, Valu
             "UPDATE bobines SET modifie_le = ?3, texte = ?4 WHERE projet = ?1 AND id = ?2 AND corbeille_le IS NULL",
             params![projet, id, modifie_le, texte],
         )
-        .map_err(sql)?;
+        .sql()?;
     if changees == 0 {
         transaction
             .execute(
                 "INSERT INTO bobines (id, projet, modifie_le, texte) VALUES (?1, ?2, ?3, ?4)",
                 params![id, projet, modifie_le, texte],
             )
-            .map_err(sql)?;
+            .sql()?;
     }
     Ok(())
 }
@@ -259,7 +257,8 @@ fn resume(bobine: &Map<String, Value>) -> Value {
 /// est dite telle, par son nom aussi loin que son texte le dit et la date de son dernier changement.
 pub async fn lister(base: &Base, projet_choisi: &str) -> Result<Vec<Value>, Probleme> {
     let projet_choisi = projet(projet_choisi)?.to_string();
-    let mut trouvees = dans(base, move |connexion| lignes(connexion, &projet_choisi, false))
+    let mut trouvees = base
+        .faire(move |connexion| lignes(connexion, &projet_choisi, false))
         .await?
         .into_iter()
         .map(|ligne| match lire_texte(&ligne.texte) {
@@ -287,7 +286,9 @@ pub async fn lister(base: &Base, projet_choisi: &str) -> Result<Vec<Value>, Prob
 pub async fn lire(base: &Base, projet_choisi: &str, id: &str) -> Result<Value, Probleme> {
     let projet_choisi = projet(projet_choisi)?.to_string();
     let id = identifiant(id)?.to_string();
-    let ligne = dans(base, move |connexion| ouverte(connexion, &projet_choisi, &id)).await?;
+    let ligne = base
+        .faire(move |connexion| ouverte(connexion, &projet_choisi, &id))
+        .await?;
     let ligne = ligne.ok_or_else(|| Probleme::new(Code::BobineNExistePlus))?;
     match lire_texte(&ligne.texte) {
         Lue::Bonne(bobine) => Ok(Value::Object(bobine)),
@@ -305,8 +306,8 @@ pub async fn enregistrer(base: &Base, projet_choisi: &str, entree: &Value, archi
     donnee.insert("updatedAt".into(), json!(maintenant));
     let mut bobine = modele::verifier(&Value::Object(donnee), &maintenant)?;
     bobine.remove("archived");
-    dans(base, move |connexion| {
-        let transaction = connexion.transaction().map_err(sql)?;
+    base.faire(move |connexion| {
+        let transaction = connexion.transaction().sql()?;
         let id = bobine.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
         let avant = match ouverte(&transaction, &projet_choisi, &id)? {
             None => None,
@@ -332,7 +333,7 @@ pub async fn enregistrer(base: &Base, projet_choisi: &str, entree: &Value, archi
             bobine.insert("archived".into(), archivee.clone());
         }
         ecrire(&transaction, &projet_choisi, &bobine)?;
-        transaction.commit().map_err(sql)?;
+        transaction.commit().sql()?;
         Ok(Value::Object(bobine))
     })
     .await
@@ -344,8 +345,8 @@ pub async fn renommer(base: &Base, projet_choisi: &str, id: &str, nom: &Value) -
     let projet_choisi = projet(projet_choisi)?.to_string();
     let id = identifiant(id)?.to_string();
     let nom = nom.clone();
-    dans(base, move |connexion| {
-        let transaction = connexion.transaction().map_err(sql)?;
+    base.faire(move |connexion| {
+        let transaction = connexion.transaction().sql()?;
         let ligne =
             ouverte(&transaction, &projet_choisi, &id)?.ok_or_else(|| Probleme::new(Code::BobineNExistePlus))?;
         let mut avant = match lire_texte(&ligne.texte) {
@@ -360,7 +361,7 @@ pub async fn renommer(base: &Base, projet_choisi: &str, id: &str, nom: &Value) -
         avant.insert("name".into(), nom);
         let bobine = modele::verifier(&Value::Object(avant), &changee_le)?;
         ecrire(&transaction, &projet_choisi, &bobine)?;
-        transaction.commit().map_err(sql)?;
+        transaction.commit().sql()?;
         Ok(Value::Object(bobine))
     })
     .await
@@ -371,13 +372,13 @@ pub async fn renommer(base: &Base, projet_choisi: &str, id: &str, nom: &Value) -
 pub async fn retirer(base: &Base, projet_choisi: &str, id: &str) -> Result<Value, Probleme> {
     let projet_choisi = projet(projet_choisi)?.to_string();
     let id = identifiant(id)?.to_string();
-    dans(base, move |connexion| {
+    base.faire(move |connexion| {
         let mises = connexion
             .execute(
                 "UPDATE bobines SET corbeille_le = ?3 WHERE projet = ?1 AND id = ?2 AND corbeille_le IS NULL",
                 params![projet_choisi, id, instants::maintenant()],
             )
-            .map_err(sql)?;
+            .sql()?;
         if mises == 0 {
             return Err(Probleme::new(Code::BobineNExistePlus));
         }
@@ -392,8 +393,8 @@ pub async fn retirer(base: &Base, projet_choisi: &str, id: &str) -> Result<Value
 pub async fn restaurer(base: &Base, projet_choisi: &str, id: &str) -> Result<Value, Probleme> {
     let projet_choisi = projet(projet_choisi)?.to_string();
     let id = identifiant(id)?.to_string();
-    dans(base, move |connexion| {
-        let transaction = connexion.transaction().map_err(sql)?;
+    base.faire(move |connexion| {
+        let transaction = connexion.transaction().sql()?;
         let derniere: Option<i64> = transaction
             .query_row(
                 "SELECT rang FROM bobines WHERE projet = ?1 AND id = ?2 AND corbeille_le IS NOT NULL \
@@ -402,7 +403,7 @@ pub async fn restaurer(base: &Base, projet_choisi: &str, id: &str) -> Result<Val
                 |rangee| rangee.get(0),
             )
             .optional()
-            .map_err(sql)?;
+            .sql()?;
         let derniere = derniere.ok_or_else(|| Probleme::new(Code::BobineHorsCorbeille))?;
         if ouverte(&transaction, &projet_choisi, &id)?.is_some() {
             return Err(Probleme::new(Code::BobineMemeIdentifiant));
@@ -412,8 +413,8 @@ pub async fn restaurer(base: &Base, projet_choisi: &str, id: &str) -> Result<Val
                 "UPDATE bobines SET corbeille_le = NULL WHERE rang = ?1",
                 params![derniere],
             )
-            .map_err(sql)?;
-        transaction.commit().map_err(sql)?;
+            .sql()?;
+        transaction.commit().sql()?;
         Ok(json!({ "restored": id }))
     })
     .await
@@ -422,21 +423,21 @@ pub async fn restaurer(base: &Base, projet_choisi: &str, id: &str) -> Result<Val
 /// Au lancement : les bobines mises de côté depuis plus de 30 jours partent pour de bon. Celles parties :
 /// `(projet, id)`.
 pub async fn vider_corbeille(base: &Base, maintenant_ms: i64) -> Result<Vec<(String, String)>, Probleme> {
-    dans(base, move |connexion| {
-        let transaction = connexion.transaction().map_err(sql)?;
+    base.faire(move |connexion| {
+        let transaction = connexion.transaction().sql()?;
         let mises: Vec<(i64, String, String, String)> = {
             let mut requete = transaction
                 .prepare(
                     "SELECT rang, projet, id, corbeille_le FROM bobines WHERE corbeille_le IS NOT NULL ORDER BY rang",
                 )
-                .map_err(sql)?;
+                .sql()?;
             requete
                 .query_map([], |rangee| {
                     Ok((rangee.get(0)?, rangee.get(1)?, rangee.get(2)?, rangee.get(3)?))
                 })
-                .map_err(sql)?
+                .sql()?
                 .collect::<rusqlite::Result<Vec<_>>>()
-                .map_err(sql)?
+                .sql()?
         };
         let mut parties = Vec::new();
         for (rang, projet, id, le) in mises {
@@ -446,11 +447,11 @@ pub async fn vider_corbeille(base: &Base, maintenant_ms: i64) -> Result<Vec<(Str
             if maintenant_ms - le > JOURS_CORBEILLE * 24 * 3600 * 1000 {
                 transaction
                     .execute("DELETE FROM bobines WHERE rang = ?1", params![rang])
-                    .map_err(sql)?;
+                    .sql()?;
                 parties.push((projet, id));
             }
         }
-        transaction.commit().map_err(sql)?;
+        transaction.commit().sql()?;
         Ok(parties)
     })
     .await
@@ -466,8 +467,8 @@ pub async fn deplacer_projet(base: &Base, de: &str, vers: &str) -> Result<Value,
     if de == vers {
         return Ok(json!({ "moved": 0 }));
     }
-    dans(base, move |connexion| {
-        let transaction = connexion.transaction().map_err(sql)?;
+    base.faire(move |connexion| {
+        let transaction = connexion.transaction().sql()?;
         let mut deplacees = 0;
         for ligne in lignes(&transaction, &de, false)? {
             if ouverte(&transaction, &vers, &ligne.id)?.is_some() {
@@ -484,14 +485,14 @@ pub async fn deplacer_projet(base: &Base, de: &str, vers: &str) -> Result<Value,
                         "UPDATE bobines SET id = ?2, texte = ?3 WHERE rang = ?1",
                         params![ligne.rang, id, texte],
                     )
-                    .map_err(sql)?;
+                    .sql()?;
             }
             transaction
                 .execute(
                     "UPDATE bobines SET projet = ?2 WHERE rang = ?1",
                     params![ligne.rang, vers],
                 )
-                .map_err(sql)?;
+                .sql()?;
             deplacees += 1;
         }
         transaction
@@ -499,8 +500,8 @@ pub async fn deplacer_projet(base: &Base, de: &str, vers: &str) -> Result<Value,
                 "UPDATE bobines SET projet = ?2 WHERE projet = ?1 AND corbeille_le IS NOT NULL",
                 params![de, vers],
             )
-            .map_err(sql)?;
-        transaction.commit().map_err(sql)?;
+            .sql()?;
+        transaction.commit().sql()?;
         Ok(json!({ "moved": deplacees }))
     })
     .await
@@ -515,7 +516,9 @@ pub async fn utilisations(
     par_sortie: bool,
 ) -> Result<Vec<(String, Vec<String>)>, Probleme> {
     let projet_choisi = projet(projet_choisi)?.to_string();
-    let lignes = dans(base, move |connexion| lignes(connexion, &projet_choisi, true)).await?;
+    let lignes = base
+        .faire(move |connexion| lignes(connexion, &projet_choisi, true))
+        .await?;
     let mut bobines: Vec<Map<String, Value>> = lignes
         .iter()
         .filter_map(|ligne| match lire_texte(&ligne.texte) {
@@ -589,7 +592,9 @@ pub async fn utilisations(
 /// qu'elle nomme, et rien du projet ne doit partir.
 pub async fn sons_importes(base: &Base, projet_choisi: &str) -> Result<Option<BTreeSet<String>>, Probleme> {
     let projet_choisi = projet(projet_choisi)?.to_string();
-    let lignes = dans(base, move |connexion| lignes(connexion, &projet_choisi, true)).await?;
+    let lignes = base
+        .faire(move |connexion| lignes(connexion, &projet_choisi, true))
+        .await?;
     let mut nommes = BTreeSet::new();
     for ligne in lignes {
         let Ok(bobine) = moodix_core::json::lire(ligne.texte.as_bytes()) else {

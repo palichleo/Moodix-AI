@@ -31,10 +31,10 @@ fn noms(lue: &Value) -> Vec<String> {
 /// Des membres posés tels quels (une version d'avant, une main) : ce que la reprise peut apporter.
 async fn poser(base: &Base, projet: &str, membres: Vec<Value>) {
     let projet = projet.to_string();
-    dans(base, move |connexion| {
-        let transaction = connexion.transaction().map_err(sql)?;
+    base.faire(move |connexion| {
+        let transaction = connexion.transaction().sql()?;
         ecrire_tous(&transaction, &projet, &membres)?;
-        transaction.commit().map_err(sql)
+        transaction.commit().sql()
     })
     .await
     .unwrap();
