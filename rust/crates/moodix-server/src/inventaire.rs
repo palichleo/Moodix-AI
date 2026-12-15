@@ -16,8 +16,6 @@ use crate::routes;
 /// À qui revient une route, et donc dans quel fichier de `routes/` et quelle partie elle sera portée.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Domaine {
-    /// Les fiches : conversations, prises, références, bobines, corbeille (`moodix-store`).
-    Donnees,
     /// La machine : cartes, mémoire, fichiers et dossiers du système (`moodix-machine`).
     Machine,
     /// Les modèles : bibliothèque, versions, téléchargements, llama.cpp (`moodix-models`).

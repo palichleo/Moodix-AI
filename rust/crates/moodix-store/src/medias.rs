@@ -237,6 +237,86 @@ impl Presence {
     }
 }
 
+/// Un modèle tel qu'un nom de fichier le tient (`modelSlug`) : « Krea 2 » → `krea-2` ; `moodix` quand rien ne reste.
+pub fn modele_en_nom(nom: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    use unicode_normalization::char::is_combining_mark;
+    let bas = nom
+        .to_lowercase()
+        .nfkd()
+        .filter(|c| !is_combining_mark(*c))
+        .collect::<String>();
+    let bas = bas.replace('œ', "oe").replace('æ', "ae").replace('ß', "ss");
+    let mut tiret = String::new();
+    for c in bas.chars() {
+        if c.is_ascii_lowercase() || c.is_ascii_digit() {
+            tiret.push(c);
+        } else if !tiret.ends_with('-') {
+            tiret.push('-');
+        }
+    }
+    let coupe: String = tiret.trim_start_matches('-').chars().take(32).collect();
+    let nom = coupe.trim_end_matches('-');
+    if nom.is_empty() { "moodix".into() } else { nom.into() }
+}
+
+/// Le nom d'une création commencée maintenant (heure locale) par `modele`, sans son extension (`creationName`) :
+/// `2026-11-17_14-32-05_krea-2_a3f9`.
+pub fn nom_de_creation(modele: &str) -> String {
+    let maintenant = time::OffsetDateTime::now_local().unwrap_or_else(|_| time::OffsetDateTime::now_utc());
+    let suffixe = hex::encode(&uuid::Uuid::new_v4().as_bytes()[..2]);
+    format!(
+        "{:04}-{:02}-{:02}_{:02}-{:02}-{:02}_{}_{suffixe}",
+        maintenant.year(),
+        u8::from(maintenant.month()),
+        maintenant.day(),
+        maintenant.hour(),
+        maintenant.minute(),
+        maintenant.second(),
+        modele_en_nom(modele)
+    )
+}
+
+/// Une image de l'ordinateur gardée comme une création (`keepPicture`, la fiche d'un membre de la Distribution) :
+/// PNG ou JPEG, 64 Mio au plus, mesurée, écrite dans `image/` du dossier des sorties sous un nom à elle.
+pub fn garder_image_importee(sorties: &Path, octets: &[u8], mime: &str) -> Result<(Source, u32, u32), Probleme> {
+    let extension = match mime {
+        "image/png" => ".png",
+        "image/jpeg" => ".jpg",
+        _autre => return Err(Probleme::new(Code::ImagePngOuJpeg)),
+    };
+    if octets.len() > 64 * 1024 * 1024 {
+        return Err(Probleme::new(Code::ImageImporteeTropLourde));
+    }
+    let bon = if mime == "image/png" {
+        octets.starts_with(&[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+    } else {
+        octets.starts_with(&[0xff, 0xd8])
+    };
+    let mesuree = crate::image_taille::taille_image(octets).filter(|taille| taille.largeur > 0 && taille.hauteur > 0);
+    let (true, Some(taille)) = (bon, mesuree) else {
+        return Err(Probleme::new(Code::ImageImporteeIllisible));
+    };
+    let dossier = sorties.join("image");
+    fs::create_dir_all(&dossier).map_err(Probleme::interne)?;
+    let nom = format!("{}{extension}", nom_de_creation("image importee"));
+    let mut fichier = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(dossier.join(&nom))
+        .map_err(Probleme::interne)?;
+    std::io::Write::write_all(&mut fichier, octets).map_err(Probleme::interne)?;
+    fichier.sync_all().map_err(Probleme::interne)?;
+    Ok((
+        Source {
+            dossier: "image".into(),
+            nom,
+        },
+        taille.largeur,
+        taille.hauteur,
+    ))
+}
+
 #[cfg(test)]
 mod essais {
     use super::*;
@@ -283,6 +363,29 @@ mod essais {
         );
         assert_eq!(source("objet", "x.GLB").image_d_objet(), Some(source("objet", "x.png")));
         assert_eq!(source("image", "x.png").image_d_objet(), None);
+    }
+
+    #[test]
+    fn un_modele_se_nomme_comme_dans_les_noms_des_creations() {
+        // Ce que `modelSlug` (lib/output-names.mjs) rend pour ces noms.
+        let noms: Vec<String> = ["Krea 2", "LTX 2.5", "Éclair œuvre", "", "---", "image importee"]
+            .into_iter()
+            .map(modele_en_nom)
+            .collect();
+        assert_eq!(
+            noms,
+            [
+                "krea-2",
+                "ltx-2-5",
+                "eclair-oeuvre",
+                "moodix",
+                "moodix",
+                "image-importee"
+            ]
+        );
+        let nom = nom_de_creation("Krea 2");
+        assert_eq!(nom.len(), "2026-11-17_14-32-05_krea-2_a3f9".len());
+        assert!(nom.contains("_krea-2_"));
     }
 
     #[test]

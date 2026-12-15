@@ -12,7 +12,17 @@ use crate::medias::{Source, media_genere};
 use crate::prises::{self, Session};
 use crate::vignettes;
 
-/// Les octets de la couverture et leur type ; rien quand la conversation n'a rien à montrer.
+/// Ce que montre la couverture : ses octets, leur type, la création qu'elle montre (rien pour une image jointe)
+/// et si c'est sa vignette.
+#[derive(Debug)]
+pub struct Couverture {
+    pub octets: Vec<u8>,
+    pub mime: &'static str,
+    pub creation: Option<String>,
+    pub vignette: bool,
+}
+
+/// La couverture d'une conversation ; rien quand elle n'a rien à montrer.
 pub fn couverture(
     connexion: &Connection,
     session: &Session,
@@ -20,7 +30,7 @@ pub fn couverture(
     sorties: &Path,
     donnees: &Path,
     id: &str,
-) -> Result<Option<(Vec<u8>, &'static str)>, Probleme> {
+) -> Result<Option<Couverture>, Probleme> {
     let id = conversations::verifier_id(Some(&json!(id)))?;
     if conversations::resume_de(connexion, &id)?.is_none() {
         return Err(Probleme::new(Code::ApercuIntrouvable));
@@ -32,7 +42,13 @@ pub fn couverture(
             if let Some(trouvee) =
                 conversations::couverture_jointe(historique, &id, source["name"].as_str().unwrap_or_default())?
             {
-                return Ok(Some(trouvee));
+                let (octets, mime) = trouvee;
+                return Ok(Some(Couverture {
+                    octets,
+                    mime,
+                    creation: None,
+                    vignette: false,
+                }));
             }
             continue;
         }
@@ -41,7 +57,12 @@ pub fn couverture(
         if connues.get(&cle).is_some_and(|connue| connue.version.is_some())
             && let Ok(octets) = std::fs::read(vignettes::chemin(donnees, &cle))
         {
-            return Ok(Some((octets, "image/jpeg")));
+            return Ok(Some(Couverture {
+                octets,
+                mime: "image/jpeg",
+                creation: Some(creation.to_string()),
+                vignette: true,
+            }));
         }
         let fiche = match prises::obtenir(connexion, session, &id, creation, false) {
             Ok(fiche) => fiche,
@@ -68,7 +89,14 @@ pub fn couverture(
             continue;
         };
         match media_genere(sorties, &montree) {
-            Ok((chemin, mime, _)) => return Ok(Some((std::fs::read(chemin).map_err(Probleme::interne)?, mime))),
+            Ok((chemin, mime, _)) => {
+                return Ok(Some(Couverture {
+                    octets: std::fs::read(chemin).map_err(Probleme::interne)?,
+                    mime,
+                    creation: Some(creation.to_string()),
+                    vignette: false,
+                }));
+            }
             Err(probleme) if probleme.statut == 404 => continue,
             Err(probleme) => return Err(probleme),
         }

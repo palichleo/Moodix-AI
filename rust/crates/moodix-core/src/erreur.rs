@@ -151,6 +151,10 @@ codes! {
     ImageIntrouvable => "image-introuvable", 404;
     OperationEnCoursCourte => "operation-en-cours-courte", 409;
     ConfirmerEffacementPrise => "confirmer-effacement-prise", 400;
+    ConversationInvalide => "conversation-invalide", 400;
+    ImagePngOuJpeg => "image-png-ou-jpeg", 400;
+    ImageImporteeTropLourde => "image-importee-trop-lourde", 413;
+    ImageImporteeIllisible => "image-importee-illisible", 400;
     // Les préférences (server.mjs, /api/preferences).
     PreferencesInvalides => "preferences-invalides", 400;
     CartesInvalides => "cartes-invalides", 400;

@@ -22,7 +22,7 @@ use moodix_store::medias::{Presence, Source, media_genere};
 use moodix_store::prises::{self, STUDIO_ID};
 use moodix_store::reglages::{self, Cle};
 use moodix_store::vignettes;
-use moodix_store::{Sql, preferences, projets};
+use moodix_store::{Sql, bobines, distribution, preferences, projets, references};
 use serde_json::{Map, Value, json};
 
 use crate::corps;
@@ -81,6 +81,9 @@ pub fn routes() -> Router<Etat> {
         .route("/api/gallery/{conversation}/{creation}/{sortie}", lecture(original_api))
         .route("/api/gallery/persist", ecriture(galerie_ecrire))
         .route("/api/gallery/mark", ecriture(marquer))
+        .route("/api/gallery/thumbnail", ecriture(vignette_recue))
+        .route("/api/gallery/thumbnail-colors", ecriture(couleurs_recues))
+        .route("/api/distribution/import", ecriture(image_importee))
         .route("/api/project-gallery/{projet}", lecture(galerie_projet))
         .route("/api/library", lecture(bibliotheque))
         .route("/api/takes/preview", lecture(apercu_numeros))
@@ -171,12 +174,15 @@ pub async fn au_lancement(etat: &Etat) {
                 sorties: &sorties,
                 donnees: &donnees,
             };
-            let purgees = corbeille::purger(connexion, &session, &dossiers, maintenant, false)?;
-            Ok((elaguees, purgees))
+            let (purgees, origines) = corbeille::purger(connexion, &session, &dossiers, maintenant, false)?;
+            Ok((elaguees, purgees, origines))
         })
         .await;
+    if let Ok((_, _, origines)) = &fait {
+        retirer_references(etat, origines).await;
+    }
     match fait {
-        Ok((elaguees, purgees)) if elaguees + purgees > 0 => {
+        Ok((elaguees, purgees, _)) if elaguees + purgees > 0 => {
             tracing::info!(
                 "au lancement : {elaguees} dossier(s) de pièces jointes, {purgees} fiche(s) de la corbeille effacés"
             );
@@ -357,6 +363,102 @@ fn questions(question: &HashMap<String, String>, nom: &str) -> Option<String> {
     question.get(nom).cloned()
 }
 
+// ——— Ce que les autres fiches disent des prises ———
+
+/// Les références tirées de prises effacées pour de bon, retirées avec elles (`eraseAround`) ; une erreur va au
+/// journal, jamais en travers de l'effacement fait.
+async fn retirer_references(etat: &Etat, origines: &[String]) {
+    if origines.is_empty() {
+        return;
+    }
+    if let Err(erreur) = references::retirer_par_origines(&etat.base, &etat.dossiers.donnees, origines).await {
+        tracing::warn!("références des prises effacées : {erreur}");
+    }
+}
+
+/// Les créations avec les noms des bobines de leur projet qui les emploient (`withMontages`) : la question
+/// « Supprimer la prise 12 ? » les dit avant qu'une prise parte. `par_sortie` : chaque sortie d'une création qui en a
+/// plusieurs. Un projet dont les bobines ne se lisent pas n'en dit aucune.
+async fn avec_bobines<F>(
+    etat: &Etat,
+    creations: Vec<Map<String, Value>>,
+    par_sortie: bool,
+    projet_de: F,
+) -> Vec<Map<String, Value>>
+where
+    F: Fn(&Map<String, Value>) -> String,
+{
+    let mut usages: HashMap<String, HashMap<String, Vec<String>>> = HashMap::new();
+    for creation in &creations {
+        let projet = projet_de(creation);
+        if let std::collections::hash_map::Entry::Vacant(place) = usages.entry(projet) {
+            let lus = bobines::utilisations(&etat.base, place.key(), par_sortie)
+                .await
+                .unwrap_or_default();
+            place.insert(lus.into_iter().collect());
+        }
+    }
+    let vide = HashMap::new();
+    creations
+        .into_iter()
+        .map(|mut creation| {
+            let index = usages.get(&projet_de(&creation)).unwrap_or(&vide);
+            let texte = |cle: &str| {
+                creation
+                    .get(cle)
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string()
+            };
+            let cle = format!("{}/{}", texte("conversationId"), texte("id"));
+            let nombre = creation.get("outputs").and_then(Value::as_array).map_or(0, Vec::len);
+            if par_sortie && nombre > 1 {
+                if let Some(Value::Array(sorties)) = creation.get_mut("outputs") {
+                    for (rang, sortie) in sorties.iter_mut().enumerate() {
+                        if let (Some(noms), Some(objet)) = (index.get(&format!("{cle}/{rang}")), sortie.as_object_mut())
+                        {
+                            objet.insert("montages".into(), json!(noms));
+                        }
+                    }
+                }
+            } else {
+                let cherchee = if par_sortie { format!("{cle}/0") } else { cle };
+                if let Some(noms) = index.get(&cherchee).filter(|noms| !noms.is_empty()) {
+                    creation.insert("montages".into(), json!(noms));
+                }
+            }
+            creation
+        })
+        .collect()
+}
+
+/// Les bobines que « Enregistrer » a mises aux Archives, de tous les projets, la dernière mise d'abord.
+async fn bobines_des_archives(etat: &Etat) -> Vec<Value> {
+    let mut projets_lus = vec![projets::INBOX.to_string()];
+    if let Ok(liste) = etat.base.faire(|connexion| projets::liste(connexion)).await {
+        projets_lus.extend(
+            liste
+                .iter()
+                .filter_map(|projet| projet["id"].as_str().map(str::to_string))
+                .filter(|id| id != projets::INBOX),
+        );
+    }
+    let mut archivees = Vec::new();
+    for projet in projets_lus {
+        for mut bobine in bobines::lister(&etat.base, &projet).await.unwrap_or_default() {
+            if bobine.get("archived").is_some()
+                && let Some(objet) = bobine.as_object_mut()
+            {
+                objet.insert("project".into(), json!(projet));
+                archivees.push(bobine);
+            }
+        }
+    }
+    let mise = |bobine: &Value| bobine["archived"]["at"].as_str().unwrap_or_default().to_string();
+    archivees.sort_by_key(|bobine| std::cmp::Reverse(mise(bobine)));
+    archivees
+}
+
 // ——— Les conversations ———
 
 async fn historique(State(etat): State<Etat>) -> Resultat {
@@ -522,7 +624,8 @@ async fn effacer(State(etat): State<Etat>, requete: Request) -> Resultat {
             corbeille::effacer_conversation(connexion, &session, &dossiers, &id, &pourquoi, occupe)
         })
         .await?;
-    ok(&json!({ "erased": efface }))
+    retirer_references(&etat, efface.as_deref().unwrap_or_default()).await;
+    ok(&json!({ "erased": efface.is_some() }))
 }
 
 async fn tout_supprimer(State(etat): State<Etat>, requete: Request) -> Resultat {
@@ -649,7 +752,7 @@ async fn couverture(
         })
         .await?;
     match trouvee {
-        Some((octets, mime)) => Ok(octets_servis(octets, mime)),
+        Some(trouvee) => Ok(octets_servis(trouvee.octets, trouvee.mime)),
         None => {
             // Rien à montrer (des vidéos sans vignette encore) : une réponse vide, que la page lit « pas de couverture ».
             let mut reponse = Response::new(Body::empty());
@@ -687,6 +790,17 @@ async fn projet_supprimer(State(etat): State<Etat>, requete: Request) -> Resulta
     if occupe(&etat, &[Genre::Creation, Genre::ReponseChat, Genre::DemandeChat]) {
         return Err(refus(Code::OperationEnCours));
     }
+    etat.base
+        .faire({
+            let id = id.clone();
+            move |connexion| projets::exiger(connexion, &id)
+        })
+        .await?;
+    // Les références, les bobines et la Distribution suivent d'abord : une suppression arrêtée après eux laisse le
+    // projet, ses conversations et leurs prises, et se refait entière.
+    references::deplacer_projet(&etat.base, &id, projets::INBOX).await?;
+    bobines::deplacer_projet(&etat.base, &id, projets::INBOX).await?;
+    distribution::deplacer_projet(&etat.base, &id, projets::INBOX).await?;
     let onglet = onglet(&entetes);
     let session = etat.session.clone();
     let cible = id.clone();
@@ -948,8 +1062,12 @@ async fn galerie_projet(
     prises::trier(&mut creations);
     let presence = presence(&etat).await;
     let connues = connues(&etat).await?;
-    // L'usage de chaque prise dans les bobines du projet (`montages`) vient avec la partie des bobines.
-    let vues: Vec<Value> = montrees(creations, &presence)
+    let projet_des_bobines = projet.clone();
+    let creations = avec_bobines(&etat, montrees(creations, &presence), false, move |_| {
+        projet_des_bobines.clone()
+    })
+    .await;
+    let vues: Vec<Value> = creations
         .into_iter()
         .map(|creation| vue_galerie(&etat, creation, &connues))
         .collect();
@@ -1016,13 +1134,19 @@ async fn bibliotheque(State(etat): State<Etat>, Query(question): Query<HashMap<S
     prises::trier(&mut creations);
     let presence = presence(&etat).await;
     let connues = connues(&etat).await?;
-    // Les bobines mises aux Archives (« Enregistrer ») viennent avec la partie des bobines, comme l'usage de chaque
-    // prise dans les bobines (`montages`).
-    let vues: Vec<Value> = montrees(creations, &presence)
+    let projet_de = |creation: &Map<String, Value>| {
+        creation
+            .get("projectId")
+            .and_then(Value::as_str)
+            .unwrap_or(projets::INBOX)
+            .to_string()
+    };
+    let creations = avec_bobines(&etat, montrees(creations, &presence), true, projet_de).await;
+    let vues: Vec<Value> = creations
         .into_iter()
         .map(|creation| vue_galerie(&etat, creation, &connues))
         .collect();
-    ok(&json!({ "runs": vues, "bobines": [] }))
+    ok(&json!({ "runs": vues, "bobines": bobines_des_archives(&etat).await }))
 }
 
 async fn apercu_numeros(State(etat): State<Etat>, Query(question): Query<HashMap<String, String>>) -> Resultat {
@@ -1154,7 +1278,8 @@ async fn prise_effacer(State(etat): State<Etat>, requete: Request) -> Resultat {
             )
         })
         .await?;
-    ok(&json!({ "erased": efface }))
+    retirer_references(&etat, efface.as_deref().unwrap_or_default()).await;
+    ok(&json!({ "erased": efface.is_some() }))
 }
 
 /// Une création quitte le Studio de sa conversation : à la corbeille des prises, 30 jours, sous son numéro ;
@@ -1199,4 +1324,210 @@ async fn studio_supprimer(State(etat): State<Etat>, requete: Request) -> Resulta
         })
         .await?;
     ok(&json!({ "removed": id, "binned": mise }))
+}
+
+// ——— Les routes qui attendaient les prises ———
+
+fn entete_texte<'a>(entetes: &'a HeaderMap, nom: &str) -> &'a str {
+    entetes
+        .get(nom)
+        .and_then(|valeur| valeur.to_str().ok())
+        .unwrap_or_default()
+}
+
+/// Le corps d'une demande en octets, `max` au plus ; au-delà, `trop` (une vignette, une image importée).
+async fn octets_du_corps(corps: Body, max: usize, trop: Code) -> Result<Vec<u8>, Probleme> {
+    let mut octets = Vec::new();
+    let mut corps = corps;
+    while let Some(morceau) = corps.frame().await {
+        let morceau = morceau.map_err(Probleme::interne)?;
+        if let Some(donnees) = morceau.data_ref() {
+            if octets.len() + donnees.len() > max {
+                return Err(Probleme::new(trop));
+            }
+            octets.extend_from_slice(donnees);
+        }
+    }
+    Ok(octets)
+}
+
+/// La sortie native d'une création, qui existe (« Sortie introuvable. » sinon).
+async fn sortie_native(etat: &Etat, conversation: &str, creation: &str, rang: Option<usize>) -> Result<(), Probleme> {
+    let session = etat.session.clone();
+    let (conversation, creation) = (conversation.to_string(), creation.to_string());
+    let fiche = etat
+        .base
+        .faire(move |connexion| prises::obtenir(connexion, &session, &conversation, &creation, false))
+        .await?;
+    let existe = rang
+        .and_then(|rang| fiche["outputs"].get(rang))
+        .is_some_and(|sortie| sortie.get("source").is_some());
+    if fiche.get("provider").and_then(Value::as_str) != Some("native") || !existe {
+        return Err(Probleme::new(Code::SortieIntrouvable));
+    }
+    Ok(())
+}
+
+/// La vignette qu'une page a faite d'une prise (`X-Run-Id`, `X-Output-Index`), ou de la couverture d'une
+/// conversation (`X-Preview: 1` : le serveur sait quelle création elle montre). `X-Replace` : refaite, celle gardée
+/// étant noire ; `X-Colors` : ses couleurs, gardées si elles se lisent.
+async fn vignette_recue(State(etat): State<Etat>, requete: Request) -> Resultat {
+    if etat.arret.est_annulee() {
+        return Err(refus(Code::ApplicationOccupee));
+    }
+    let (parties, corps) = requete.into_parts();
+    let entetes = parties.headers;
+    let conversation = entete_texte(&entetes, "x-conversation-id").to_string();
+    let octets = octets_du_corps(corps, vignettes::OCTETS_MAX, Code::VignetteTropLourde).await?;
+    let mut creation = entete_texte(&entetes, "x-run-id").to_string();
+    let mut rang = entete_texte(&entetes, "x-output-index").to_string();
+    if rang.is_empty() {
+        rang = "0".into();
+    }
+    let apercu = entete_texte(&entetes, "x-preview") == "1";
+    if apercu {
+        let session = etat.session.clone();
+        let (historique, sorties, donnees) = lieux(&etat);
+        let cible = conversation.clone();
+        let couverture = etat
+            .base
+            .faire(move |connexion| {
+                moodix_store::couverture::couverture(connexion, &session, &historique, &sorties, &donnees, &cible)
+            })
+            .await?;
+        match couverture.and_then(|couverture| couverture.creation.filter(|_| !couverture.vignette)) {
+            Some(montree) => {
+                creation = montree;
+                rang = "0".into();
+            }
+            None => return ok(&json!({})),
+        }
+    }
+    sortie_native(&etat, &conversation, &creation, rang.parse().ok()).await?;
+    let cle = vignettes::cle(&conversation, &creation, &rang)?;
+    let remplacer = entete_texte(&entetes, "x-replace") == "1" && !apercu;
+    vignettes::ecrire(&etat.base, &etat.dossiers.donnees, &cle, octets, remplacer).await?;
+    if let Some(couleurs) = entetes.get("x-colors").and_then(|valeur| valeur.to_str().ok())
+        && vignettes::couleurs_valides(&json!(couleurs)).is_some()
+    {
+        vignettes::peindre(&etat.base, &cle, &json!(couleurs)).await?;
+    }
+    let version = vignettes::version(&etat.base, &cle).await?;
+    let lieu = format!("{conversation}/{creation}/{}", rang.parse::<u64>().unwrap_or(0));
+    let adresse = format!(
+        "{}&v={}",
+        adresse(&etat, "thumbs", &lieu, "thumb"),
+        vignettes::version_dans_l_adresse(version)
+    );
+    Ok(json(StatusCode::CREATED, &json!({ "thumbUrl": adresse })))
+}
+
+/// Les couleurs d'une vignette déjà gardée, pour le dégradé montré pendant qu'une prise charge.
+async fn couleurs_recues(State(etat): State<Etat>, requete: Request) -> Resultat {
+    let (_, corps) = lire_corps(requete).await?;
+    if etat.arret.est_annulee() {
+        return Err(refus(Code::ApplicationOccupee));
+    }
+    let rang = corps
+        .get("index")
+        .and_then(Value::as_u64)
+        .filter(|_| corps.get("index").is_some_and(Value::is_u64))
+        .ok_or_else(|| Probleme::new(Code::IndexSortieInvalide))?;
+    let couleurs = corps.get("colors").cloned().unwrap_or(Value::Null);
+    if vignettes::couleurs_valides(&couleurs).is_none() {
+        return Err(refus(Code::CouleursVignetteInvalides));
+    }
+    let conversation = corps
+        .get("conversationId")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let creation = corps
+        .get("runId")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let rang = usize::try_from(rang).unwrap_or(usize::MAX);
+    sortie_native(&etat, &conversation, &creation, Some(rang)).await?;
+    let cle = vignettes::cle(&conversation, &creation, &rang.to_string())?;
+    vignettes::peindre(&etat.base, &cle, &couleurs).await?;
+    Ok(json(StatusCode::CREATED, &json!({})))
+}
+
+/// Une image de l'ordinateur donnée à la fiche d'un membre de la Distribution : gardée comme une prise de la
+/// conversation nommée, dans son projet (`X-Cast-Name`, `X-Cast-Project`, `X-Cast-Conversation`).
+async fn image_importee(State(etat): State<Etat>, requete: Request) -> Resultat {
+    if etat.arret.est_annulee() {
+        return Err(refus(Code::ApplicationOccupee));
+    }
+    let (parties, corps) = requete.into_parts();
+    let entetes = parties.headers;
+    let decode =
+        |texte: &str| moodix_store::js::decoder_uri(texte).ok_or_else(|| Probleme::new(Code::NomFichierInvalide));
+    let nom = decode(entete_texte(&entetes, "x-cast-name"))?;
+    let nom = moodix_store::texte::debut(nom.trim_matches(moodix_store::texte::blanc_js), 120).to_string();
+    let nom = if nom.is_empty() {
+        "Image importée".to_string()
+    } else {
+        nom
+    };
+    let projet = match entete_texte(&entetes, "x-cast-project") {
+        "" => projets::INBOX.to_string(),
+        donne => decode(donne)?,
+    };
+    let projet = projets::verifier_id(Some(&json!(projet)))?;
+    let conversation = entete_texte(&entetes, "x-cast-conversation").to_string();
+    if !moodix_store::texte::est_uuid(&conversation) {
+        return Err(refus(Code::ConversationInvalide));
+    }
+    if projet != projets::INBOX {
+        let cible = projet.clone();
+        etat.base
+            .faire(move |connexion| projets::exiger(connexion, &cible))
+            .await?;
+    }
+    etat.session.nommer_projet(&conversation, &projet);
+    let mime = entete_texte(&entetes, "content-type")
+        .split(';')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    if mime != "image/png" && mime != "image/jpeg" {
+        return Err(refus(Code::ImagePngOuJpeg));
+    }
+    let annoncee: u64 = entete_texte(&entetes, "content-length").parse().unwrap_or(0);
+    if annoncee > 64 * 1024 * 1024 {
+        return Err(refus(Code::ImageImporteeTropLourde));
+    }
+    let octets = octets_du_corps(corps, 64 * 1024 * 1024, Code::ImageImporteeTropLourde).await?;
+    let sorties = etat.dossiers.sorties.clone();
+    let (source, largeur, hauteur) =
+        tokio::task::spawn_blocking(move || moodix_store::medias::garder_image_importee(&sorties, &octets, &mime))
+            .await
+            .map_err(Probleme::interne)??;
+    let fiche = json!({
+        "id": uuid::Uuid::new_v4().to_string(),
+        "conversationId": conversation,
+        "provider": "native",
+        "mediaType": "image",
+        "workflowId": "image-importee",
+        "workflowName": "Image importée",
+        "prompt": nom,
+        "parameters": { "width": largeur, "height": hauteur },
+        "createdAt": moodix_store::texte::maintenant(),
+        "outputs": [{
+            "source": { "filename": source.nom, "subfolder": source.dossier, "type": "output" },
+            "width": largeur,
+            "height": hauteur,
+        }],
+    });
+    let ecrite = historique_garde(&etat).await?;
+    let session = etat.session.clone();
+    let creation = etat
+        .base
+        .faire(move |connexion| prises::mettre(connexion, &session, &fiche, ecrite))
+        .await?;
+    let connues = connues(&etat).await?;
+    Ok(json(StatusCode::CREATED, &vue_galerie(&etat, creation, &connues)))
 }

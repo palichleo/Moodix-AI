@@ -195,16 +195,94 @@ async fn une_conversation_ses_pieces_jointes_et_ses_prises_par_le_serveur() {
     let galerie = lire(&lance, &format!("/api/gallery/{CONV}/{RUN}/0")).await;
     assert_eq!(galerie.corps, PNG);
 
+    // La vignette que la page fait de la prise, puis ses couleurs : dites dans la bibliothèque.
+    let jpeg = [0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4];
+    let entetes = [
+        ("X-Conversation-Id", CONV),
+        ("X-Run-Id", RUN),
+        ("X-Output-Index", "0"),
+        ("X-Colors", "#112233,#445566"),
+    ];
+    let vignette = demander(&lance, "POST /api/gallery/thumbnail", &entetes, &jpeg).await;
+    assert_eq!(vignette.statut, 201, "{}", String::from_utf8_lossy(&vignette.corps));
+    let adresse = vignette.json()["thumbUrl"].as_str().unwrap().to_string();
+    assert!(adresse.contains("&v="));
+    let servie = lire(&lance, &adresse).await;
+    assert_eq!((servie.statut, servie.corps.as_slice()), (200, &jpeg[..]));
+    let couleurs = poster(
+        &lance,
+        "/api/gallery/thumbnail-colors",
+        json!({ "conversationId": CONV, "runId": RUN, "index": 0, "colors": ["#000000", "#ffffff"] }),
+    )
+    .await;
+    assert_eq!(couleurs.statut, 201);
+    let vue = lire(&lance, "/api/library?images=0").await.json()["runs"][0]["outputs"][0].clone();
+    assert_eq!(
+        (vue["thumbUrl"].as_str(), vue["colors"].clone()),
+        (Some(adresse.as_str()), json!(["#000000", "#ffffff"]))
+    );
+    let sans_prise = demander(
+        &lance,
+        "POST /api/gallery/thumbnail",
+        &[("X-Conversation-Id", CONV), ("X-Run-Id", RUN), ("X-Output-Index", "5")],
+        &jpeg,
+    )
+    .await;
+    assert_eq!(
+        (sans_prise.statut, sans_prise.json()["error"].clone()),
+        (404, json!("Sortie introuvable."))
+    );
+
+    // Une image de l'ordinateur donnée à la Distribution devient une prise de la conversation, numérotée.
+    let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+    png.extend([0, 0, 0, 2, 0, 0, 0, 3, 8, 2, 0, 0, 0, 0, 0, 0, 0]);
+    let importee = demander(
+        &lance,
+        "POST /api/distribution/import",
+        &[
+            ("Content-Type", "image/png"),
+            ("X-Cast-Name", "Marie%20%C3%A9t%C3%A9"),
+            ("X-Cast-Conversation", CONV),
+        ],
+        &png,
+    )
+    .await;
+    assert_eq!(importee.statut, 201, "{}", String::from_utf8_lossy(&importee.corps));
+    let fiche = importee.json();
+    assert_eq!(
+        (fiche["workflowId"].clone(), fiche["prompt"].clone()),
+        (json!("image-importee"), json!("Marie été"))
+    );
+    assert_eq!(
+        (
+            fiche["outputs"][0]["width"].clone(),
+            fiche["outputs"][0]["take"].clone()
+        ),
+        (json!(2), json!(2))
+    );
+    let fichier = fiche["outputs"][0]["source"]["filename"].as_str().unwrap();
+    assert!(fichier.contains("_image-importee_") && fichier.ends_with(".png"));
+    let refusee = demander(
+        &lance,
+        "POST /api/distribution/import",
+        &[("Content-Type", "image/gif"), ("X-Cast-Conversation", CONV)],
+        b"GIF",
+    )
+    .await;
+    assert_eq!(refusee.json()["error"], "Une image PNG ou JPEG.");
+
     // Le fichier effacé à la main : la prise n'est plus montrée, sa fiche gardée.
     std::fs::remove_file(donnees.path().join("output").join("image").join("a.png")).unwrap();
-    assert!(
-        lire(&lance, "/api/library?images=0").await.json()["runs"]
-            .as_array()
-            .unwrap()
-            .is_empty()
-    );
+    let restees = lire(&lance, "/api/library?images=0").await.json()["runs"].clone();
+    assert!(!restees.as_array().unwrap().iter().any(|creation| creation["id"] == RUN));
     let dans_le_chat = lire(&lance, &format!("/api/gallery/{CONV}")).await.json();
-    assert_eq!(dans_le_chat["runs"][0]["gone"], true);
+    let partie = dans_le_chat["runs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|creation| creation["id"] == RUN)
+        .unwrap();
+    assert_eq!(partie["gone"], true);
     std::fs::write(donnees.path().join("output").join("image").join("a.png"), PNG).unwrap();
 
     // À la corbeille des prises, rendue, puis de nouveau, effacée pour de bon avec son fichier.

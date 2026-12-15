@@ -15,20 +15,15 @@ use crate::effacement::{self, Bilan, Lieux};
 use crate::prises::{self, Partie, Session};
 use crate::{Sql, conversations, journal, projets, vignettes};
 
-/// Ce qu'un autre domaine fait quand des prises partent pour de bon (les références tirées de leurs images…),
-/// dans la même transaction : la conversation, ses sorties parties.
-pub type AutourDUnEffacement = fn(&Connection, &str, &[Partie]) -> Result<(), Probleme>;
-
-/// Les domaines qui suivent un effacement. Les références (« Première image · PRISE 12 ») s'y ajoutent avec leur
-/// partie ; la page et le modèle oublient ce qu'ils ont lu avec l'étape 6.
-pub const AUTOUR_D_UN_EFFACEMENT: &[AutourDUnEffacement] = &[];
-
-/// Ce qu'un autre domaine fait quand un projet est supprimé : ses fiches vont dans « Sans projet » (`de`, `vers`).
-pub type SuitLeProjet = fn(&Connection, &str, &str) -> Result<(), Probleme>;
-
-/// Les domaines dont les fiches suivent les conversations d'un projet supprimé : les références, les bobines et la
-/// Distribution s'y ajoutent avec leur partie.
-pub const SUIVENT_LE_PROJET: &[SuitLeProjet] = &[];
+/// Ce qui part avec des prises effacées pour de bon et vit dans un autre domaine : les références tirées de leurs
+/// images (« Première image · PRISE 12 »), dont l'origine commence par ces préfixes (`references::retirer_par_origines`,
+/// appelé par le serveur après la transaction, comme l'ancien `eraseAround`).
+pub fn origines(conversation: &str, parties: &[Partie]) -> Vec<String> {
+    parties
+        .iter()
+        .map(|partie| format!("take/{conversation}/{}/{}/", partie.creation, partie.rang))
+        .collect()
+}
 
 /// Où vivent les fichiers que les corbeilles touchent.
 pub struct Dossiers<'a> {
@@ -69,9 +64,6 @@ fn autour(
         );
         vignettes::oublier_dans(connexion, dossiers.donnees, &oubli)?;
     }
-    for suivant in AUTOUR_D_UN_EFFACEMENT {
-        suivant(connexion, conversation, parties)?;
-    }
     Ok(())
 }
 
@@ -83,7 +75,8 @@ pub struct Pourquoi<'a> {
     pub onglet: &'a str,
 }
 
-/// Une conversation de la corbeille effacée pour de bon, avec tout ce qui est à elle. `{erased}`.
+/// Une conversation de la corbeille effacée pour de bon, avec tout ce qui est à elle. Rien si elle n'y était plus ;
+/// sinon les origines des références à retirer avec ses prises (`origines`).
 pub fn effacer_conversation(
     connexion: &mut Connection,
     session: &Session,
@@ -91,11 +84,11 @@ pub fn effacer_conversation(
     id: &str,
     pourquoi: &Pourquoi<'_>,
     occupe: bool,
-) -> Result<bool, Probleme> {
+) -> Result<Option<Vec<String>>, Probleme> {
     let transaction = connexion.transaction().sql()?;
     let effacee = conversations::effacer(&transaction, id, pourquoi.raison, pourquoi.evenement, pourquoi.onglet)?;
     let Some(effacee) = effacee else {
-        return Ok(false);
+        return Ok(None);
     };
     let parties = prises::effacer_conversation(&transaction, id, &effacee.projet)?;
     effacement::retenir(&transaction, &fichiers(&parties))?;
@@ -109,10 +102,11 @@ pub fn effacer_conversation(
     session.oublier_conversation(id);
     conversations::effacer_dossier(dossiers.historique, id);
     vider(connexion, session, dossiers, occupe);
-    Ok(true)
+    Ok(Some(origines(id, &parties)))
 }
 
-/// Une prise de la corbeille des prises effacée pour de bon, avec son fichier. `{erased}`.
+/// Une prise de la corbeille des prises effacée pour de bon, avec son fichier. Rien si elle n'y était plus ;
+/// sinon les origines des références à retirer avec elle.
 pub fn effacer_prise(
     connexion: &mut Connection,
     session: &Session,
@@ -120,19 +114,19 @@ pub fn effacer_prise(
     conversation: Option<&Value>,
     lot: Option<&Value>,
     occupe: bool,
-) -> Result<bool, Probleme> {
+) -> Result<Option<Vec<String>>, Probleme> {
     let entree = prises::entree(connexion, conversation, lot)?;
     let conversation = entree["conversationId"].as_str().unwrap_or_default().to_string();
     let lot = entree["id"].as_str().unwrap_or_default().to_string();
     let transaction = connexion.transaction().sql()?;
     let Some((_, parties)) = prises::effacer_entree(&transaction, &conversation, &lot)? else {
-        return Ok(false);
+        return Ok(None);
     };
     effacement::retenir(&transaction, &fichiers(&parties))?;
     autour(&transaction, dossiers, &conversation, &parties)?;
     transaction.commit().sql()?;
     vider(connexion, session, dossiers, occupe);
-    Ok(true)
+    Ok(Some(origines(&conversation, &parties)))
 }
 
 /// La file des effacements vidée de ce qui peut partir ; une erreur va au journal, jamais en travers.
@@ -147,15 +141,16 @@ pub fn vider(connexion: &Connection, session: &Session, dossiers: &Dossiers<'_>,
 }
 
 /// Ce qui a attendu 30 jours dans les corbeilles (conversations et prises) effacé pour de bon ; puis ce que
-/// Windows tenait au passage d'avant.
+/// Windows tenait au passage d'avant. Combien, et les origines des références à retirer avec.
 pub fn purger(
     connexion: &mut Connection,
     session: &Session,
     dossiers: &Dossiers<'_>,
     maintenant_ms: i128,
     occupe: bool,
-) -> Result<usize, Probleme> {
+) -> Result<(usize, Vec<String>), Probleme> {
     let mut purgees = 0;
+    let mut a_retirer = Vec::new();
     for id in conversations::expirees(connexion, maintenant_ms)? {
         let pourquoi = Pourquoi {
             raison: "trente-jours",
@@ -163,8 +158,11 @@ pub fn purger(
             onglet: "",
         };
         match effacer_conversation(connexion, session, dossiers, &id, &pourquoi, occupe) {
-            Ok(true) => purgees += 1,
-            Ok(false) => {}
+            Ok(Some(origines)) => {
+                purgees += 1;
+                a_retirer.extend(origines);
+            }
+            Ok(None) => {}
             Err(erreur) => tracing::warn!("purge d'une conversation : {erreur}"),
         }
     }
@@ -179,19 +177,23 @@ pub fn purger(
                 entree.get("id"),
                 occupe,
             ) {
-                Ok(true) => purgees += 1,
-                Ok(false) => {}
+                Ok(Some(origines)) => {
+                    purgees += 1;
+                    a_retirer.extend(origines);
+                }
+                Ok(None) => {}
                 Err(erreur) => tracing::warn!("purge d'une prise : {erreur}"),
             }
         }
     }
     vider(connexion, session, dossiers, occupe);
-    Ok(purgees)
+    Ok((purgees, a_retirer))
 }
 
 /// Un projet supprimé : ses conversations vont dans « Sans projet », leurs prises y prennent les numéros qui
-/// suivent (d'abord, pour qu'une suppression arrêtée là se refasse entière), chacune dite au journal ; puis ce
-/// que les autres domaines tiennent de lui. Les résumés des conversations déplacées.
+/// suivent (d'abord, pour qu'une suppression arrêtée là se refasse entière), chacune dite au journal.
+/// Les références, les bobines et la Distribution ont déjà suivi : le serveur les déplace avant. Les résumés des
+/// conversations déplacées.
 pub fn supprimer_projet(
     connexion: &mut Connection,
     session: &Session,
@@ -216,9 +218,6 @@ pub fn supprimer_projet(
         )
         .sql()?;
         deplacees.push(resume);
-    }
-    for suivant in SUIVENT_LE_PROJET {
-        suivant(&transaction, id, projets::INBOX)?;
     }
     projets::retirer(&transaction, id)?;
     transaction.commit().sql()?;

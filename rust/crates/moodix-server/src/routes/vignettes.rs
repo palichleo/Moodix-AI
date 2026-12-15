@@ -1,9 +1,8 @@
 //! Les vignettes des créations (`moodix_store::vignettes`), servies à la page (`/media/thumbs/…?key=&v=`).
 //!
 //! Les recevoir (`/api/gallery/thumbnail`, `/api/gallery/thumbnail-colors`) demande de savoir que la sortie existe et
-//! quelle création couvre une conversation : elles attendent les prises (`routes/donnees.rs`), qui appelleront
-//! `vignettes::ecrire` et `vignettes::peindre`, et feront l'adresse d'une vignette (`thumbUrl` :
-//! `cle_media(secret, "<conversation>/<création>/<sortie>", "thumb")` et `&v=` + `vignettes::version_dans_l_adresse`).
+//! quelle création couvre une conversation : ces routes sont avec les prises (`routes/donnees.rs`), qui appellent
+//! `vignettes::ecrire` et `vignettes::peindre` et font l'adresse d'une vignette (`thumbUrl`).
 
 use axum::Router;
 use axum::body::Body;
@@ -16,7 +15,7 @@ use moodix_store::vignettes;
 
 use crate::etat::Etat;
 use crate::fichier_servi::cle_donnee;
-use crate::inventaire::{Domaine::Donnees, RouteConnue, post};
+use crate::inventaire::RouteConnue;
 use crate::reponse::Resultat;
 use crate::securite::cle_media_valide;
 
@@ -27,8 +26,6 @@ pub fn routes() -> Router<Etat> {
 /// Les routes de ce domaine pas encore portées : elles répondent 501.
 #[rustfmt::skip]
 pub const NON_PORTEES: &[RouteConnue] = &[
-    post("/api/gallery/thumbnail", Donnees, 2),
-    post("/api/gallery/thumbnail-colors", Donnees, 2),
 ];
 
 fn identifiant_d_adresse(texte: &str) -> bool {
