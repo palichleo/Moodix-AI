@@ -22,7 +22,11 @@ pub struct Monde {
     pub base: Base,
     pub coffre: Arc<CoffreEnMemoire>,
     pub sorties: std::path::PathBuf,
+    pub file: Arc<File>,
 }
+
+/// Le tour (le message) des propositions des essais.
+pub const TOUR: &str = "tour-essai";
 
 pub fn adresses(openrouter: Option<&super::faux_cloud::Faux>, runware: Option<&super::faux_cloud::Faux>) -> Adresses {
     Adresses {
@@ -42,11 +46,12 @@ pub fn monde_avec(dossier: &Path, adresses: Adresses, options: impl FnOnce(&mut 
         ..Options::default()
     };
     options(&mut reglees);
+    let file = File::new(None);
     let distant = Distant::new(
         base.clone(),
         Arc::new(Session::default()),
         coffre.clone(),
-        File::new(None),
+        file.clone(),
         sorties.clone(),
         reglees,
     );
@@ -55,6 +60,7 @@ pub fn monde_avec(dossier: &Path, adresses: Adresses, options: impl FnOnce(&mut 
         base,
         coffre,
         sorties,
+        file,
     }
 }
 
@@ -103,6 +109,7 @@ impl Monde {
                     appel: json!({ "id": format!("call_{}", uuid::Uuid::new_v4().simple()), "function": { "name": verbe, "arguments": "{}" } }),
                     arguments: tout.as_object().unwrap().clone(),
                     conversation: CONVERSATION.into(),
+                    tour: Some(TOUR.into()),
                     ..Proposer::default()
                 },
             )
