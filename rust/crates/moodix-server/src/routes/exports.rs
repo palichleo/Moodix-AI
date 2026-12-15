@@ -24,20 +24,19 @@ use moodix_store::reglages::{self, Cle};
 use moodix_store::{bobines, prises};
 use serde_json::{Map, Value, json};
 
+use super::bobines::lire_bobines;
 use crate::corps;
 use crate::etat::{Etat, Interieur};
 use crate::reponse::{Resultat, json};
 
 pub fn routes() -> Router<Etat> {
     Router::new()
-        .route("/api/montages/autoexport", route_get(etat_des_fichiers).post(demander))
-        .route(
-            "/api/montages/export",
-            route_post(exporter_le_film).get(super::bobines::lire_bobines),
-        )
+        .route("/api/montages/autoexport", route_get(etat_des_fichiers))
+        .route("/api/montages/autoexport", route_post(demander))
+        .route("/api/montages/export", route_post(exporter_le_film).get(lire_bobines))
         .route(
             "/api/montages/export-takes",
-            route_post(exporter_les_prises).get(super::bobines::lire_bobines),
+            route_post(exporter_les_prises).get(lire_bobines),
         )
 }
 

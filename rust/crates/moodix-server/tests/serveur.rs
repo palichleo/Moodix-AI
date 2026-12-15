@@ -293,9 +293,13 @@ async fn chaque_route_pas_encore_portee_repond_501_et_les_autres_comme_avant() {
         assert_eq!(reponse.json()["code"], "route-non-portee");
         vues += 1;
     }
-    // L'inventaire couvre toujours tout l'ancien serveur : les routes portées (`.route(`, une ligne par chemin) et
-    // celles qui ne le sont pas.
-    let portees = inventaire.matches(".route(\"").count();
+    // L'inventaire couvre toujours tout l'ancien serveur : les routes portées (`.route(` suivi de son chemin, sur sa
+    // ligne ou celle d'après quand rustfmt la coupe) et celles qui ne le sont pas.
+    let portees = inventaire
+        .split(".route(")
+        .skip(1)
+        .filter(|suite| suite.trim_start().starts_with('"'))
+        .count();
     assert!(
         vues + portees > 180,
         "{vues} routes pas portées et {portees} portées seulement"
