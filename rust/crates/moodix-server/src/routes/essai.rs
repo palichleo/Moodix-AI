@@ -10,6 +10,9 @@
 //! tour imité dit sur le fil ce qu'un vrai tour dirait, lu dans le type même que la boucle publie (`EvenementTour`) : un
 //! événement que la boucle ne sait pas dire, ou un champ de trop, est refusé (400) et l'étape échoue. Le vrai tour est
 //! vérifié par le juge (rust/juge/boucle.mjs).
+//!
+//! `POST /api/essai/statut` : le serveur redit son état sur le fil (`etat`, ce que `/api/status` répond), quand une étape
+//! cesse d'imiter un modèle prêt : la page servie par Rust ne relit pas `/api/status` d'elle-même, elle suit le fil.
 
 use std::path::PathBuf;
 
@@ -31,6 +34,7 @@ pub fn routes() -> Router<Etat> {
     Router::new()
         .route("/api/essai/reprendre", route_post(reprendre))
         .route("/api/essai/fil", route_post(dire))
+        .route("/api/essai/statut", route_post(redire_le_statut))
 }
 
 async fn reprendre(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
@@ -68,6 +72,11 @@ async fn dire(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resu
     let demande = corps::json(&entetes, corps, corps::LIMITE).await?;
     let (tour, conversation, evenement) = evenement_lu(&demande)?;
     publier(&etat.fil, &tour, &conversation, &evenement);
+    Ok(json(StatusCode::OK, &json!({})))
+}
+
+async fn redire_le_statut(State(etat): State<Etat>) -> Resultat {
+    super::systeme::dire_statut(&etat);
     Ok(json(StatusCode::OK, &json!({})))
 }
 

@@ -9,9 +9,10 @@
  * second one while it writes. A save asked twice before it runs is made once (the second finds nothing to save).
  *
  * A save that fails is said (`say`: the notice of the settings) and its part goes back to what is kept: what the page
- * shows is always what Moodix holds. Nothing is said of a save that went well.
+ * shows is always what Moodix holds. Nothing is said of a save that went well; `kept` is told it (what the status of the
+ * server still says, hidden by `started`, comes back then).
  */
-export function setupSettingsAutosave({ say = () => {}, started = () => {} } = {}) {
+export function setupSettingsAutosave({ say = () => {}, started = () => {}, kept = () => {} } = {}) {
   const parts = new Map();
   let chain = Promise.resolve(),
     waiting = 0;
@@ -29,6 +30,7 @@ export function setupSettingsAutosave({ say = () => {}, started = () => {} } = {
         if (!mine.dirty()) return true;
         started(name);
         await mine.save();
+        kept(name);
         return true;
       } catch (error) {
         try {

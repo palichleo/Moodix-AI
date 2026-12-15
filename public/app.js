@@ -6669,6 +6669,10 @@ const settingsAutosave = setupSettingsAutosave({
   started: () => {
     $('config-error').hidden = true;
   },
+  // (Réécriture en Rust) What the status of the server still says (a chat engine that did not start) is shown again
+  // once the save is made: the page served by Rust follows the status on its stream of events and no longer asks it
+  // every 1,2 s, which brought it back before.
+  kept: () => updateControls(),
 });
 // Fond, éclairage, grain (the Interface tab): applied at once, and kept at once.
 const interfaceUI = setupInterfaceSettings({ $, node, api, onChange: () => void settingsAutosave.schedule('room') });

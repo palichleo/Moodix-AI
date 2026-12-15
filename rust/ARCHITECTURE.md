@@ -356,6 +356,8 @@ Ce que l'étape 6 a décidé en le codant (`moodix-boucle`, `routes/tours.rs`) :
   le vrai tour dirait par `POST /api/essai/fil` `{tour, conversationId, evenement}` (même fichier, mêmes conditions),
   lu dans `moodix_boucle::evenement::EvenementTour`, le type que la boucle publie : un événement qu'elle ne sait pas
   dire est refusé (400). Ces étapes vérifient ce que la page montre ; le vrai tour, le juge (`rust/juge/boucle.mjs`).
+  Quand une étape cesse d'imiter un modèle prêt, `POST /api/essai/statut` fait redire au serveur son propre état sur le
+  fil : la page servie par Rust ne relit pas `/api/status` d'elle-même.
 - **Une création cloud** (`moodix_create::distant`) : l'accord de cette demande à ce prix, à chaque fois ; la ligne du
   registre écrite AVANT l'envoi, son issue après ; une coupure entre les deux laisse la ligne « sent » (comptée), dite
   perdue de vue au lancement suivant quand son travail est connu, et « Retrouver » la relit d'une seule demande de suivi :

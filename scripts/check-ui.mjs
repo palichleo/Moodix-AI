@@ -10517,6 +10517,9 @@ try {
     js(`!document.querySelector('#studio-view .studio-decline') && document.getElementById('cancel').hidden`),
     { within: 3000 });
   simulated = null;
+  // (Réécriture en Rust) The model no longer imitated: the page served by MOODIX_CHECK_SERVEUR follows the status on the
+  // stream of events and never asks /api/status again by itself; the server says its own once more.
+  if (OTHER_SERVER) await development('essai/statut', {});
   await send('Fetch.disable');
   await run('nouvelle conversation depuis le Studio', () => newTalk(), view('studio'));
   await run('panneau du projet et de la conversation', () => click('#thread-pill'), panelOpen, { soon: true });
@@ -10716,6 +10719,9 @@ try {
     return click('#chat-open');
   }, view('chat'), { soon: true });
   simulated = null;
+  // (Réécriture en Rust) The model no longer imitated: the page served by MOODIX_CHECK_SERVEUR follows the status on the
+  // stream of events and never asks /api/status again by itself; the server says its own once more.
+  if (OTHER_SERVER) await development('essai/statut', {});
   await send('Fetch.disable');
   await run('film : nouvelle conversation après lui', () => newTalk(), () =>
     js(`document.body.dataset.view === 'chat' && !document.querySelector('#messages .film-receipt')`), { soon: true });
@@ -10789,6 +10795,9 @@ try {
     js(`[...document.querySelectorAll('#messages .message-body')].some(body => body.textContent.trim() === 'C’est noté.') &&
       document.getElementById('cancel').hidden && document.getElementById('notice').hidden !== false`), { within: 8000 });
   simulated = null;
+  // (Réécriture en Rust) The model no longer imitated: the page served by MOODIX_CHECK_SERVEUR follows the status on the
+  // stream of events and never asks /api/status again by itself; the server says its own once more.
+  if (OTHER_SERVER) await development('essai/statut', {});
   await send('Fetch.disable');
   await run(
     'Compris : la conversation rouverte dit les remarques validées',

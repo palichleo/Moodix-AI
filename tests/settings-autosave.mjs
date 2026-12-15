@@ -69,10 +69,12 @@ test('one save at a time, in the order asked; a part asked twice before it runs 
 
 test('a save refused is said, and its part goes back to what is kept; the others are saved all the same', async () => {
   const said = [],
-    started = [];
+    started = [],
+    kept = [];
   const queue = setupSettingsAutosave({
     say: (error, name) => said.push([name, error.message]),
     started: name => started.push(name),
+    kept: name => kept.push(name),
   });
   const engine = part(queue, 'engine', { refuse: 'Un chemin absolu est requis.' }),
     room = part(queue, 'room');
@@ -85,8 +87,11 @@ test('a save refused is said, and its part goes back to what is kept; the others
   assert.equal(room.kept, 'lavande');
   // `started` (the notice of the last refusal leaves) only when something is really sent.
   assert.deepEqual(started, ['engine', 'room']);
+  // `kept` only for a save that went well.
+  assert.deepEqual(kept, ['room']);
   await queue.schedule('room');
   assert.deepEqual(started, ['engine', 'room']);
+  assert.deepEqual(kept, ['room']);
   // A part says its refusal where it is shown (the page of a LLM), and one that cannot draw itself again is said too.
   const own = [];
   queue.part('llm', {
