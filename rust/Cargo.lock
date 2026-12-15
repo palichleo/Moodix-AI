@@ -1099,6 +1099,7 @@ dependencies = [
  "moodix-core",
  "moodix-create",
  "moodix-engines",
+ "moodix-media",
  "moodix-store",
  "rand",
  "serde",

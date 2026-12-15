@@ -30,6 +30,8 @@ pub struct Interieur {
     pub revision: String,
     pub fil: Arc<Fil>,
     pub file: Arc<File>,
+    /// FFmpeg, trouvé la première fois qu'un média en a besoin (moodix-media).
+    pub ffmpeg: Arc<moodix_media::ffmpeg::Outil>,
     /// Donné pour arrêter le serveur proprement.
     pub arret: Annulation,
 }

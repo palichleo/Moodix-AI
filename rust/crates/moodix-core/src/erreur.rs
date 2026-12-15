@@ -96,6 +96,26 @@ codes! {
     MontageTropLong => "montage-trop-long", 422;
     PriseIllisible => "prise-illisible", 422;
     VideoIllisible => "video-illisible", 422;
+    SonFormat => "son-format", 415;
+    SonImporteRefuse => "son-importe-refuse", 422;
+    SonImporteInvalide => "son-importe-invalide", 400;
+    SonImporteAbsent => "son-importe-absent", 404;
+    SonImporteAbime => "son-importe-abime", 500;
+    FichierTropVolumineux => "fichier-trop-volumineux", 413;
+    FichierVide => "fichier-vide", 400;
+    BobineSansPrise => "bobine-sans-prise", 400;
+    BobinePriseACreer => "bobine-prise-a-creer", 400;
+    BobinePrisesACreer => "bobine-prises-a-creer", 400;
+    BobinePriseDisparue => "bobine-prise-disparue", 409;
+    BobinePriseAutreProjet => "bobine-prise-autre-projet", 409;
+    BobineObjet3d => "bobine-objet-3d", 409;
+    BobineSonImporteAbsent => "bobine-son-importe-absent", 409;
+    BobineTropDeNoms => "bobine-trop-de-noms", 409;
+    BobineTravailPlein => "bobine-travail-plein", 409;
+    BobineRienDeCree => "bobine-rien-de-cree", 400;
+    BobineAucunDossierPrises => "bobine-aucun-dossier-prises", 409;
+    BobineAucunDossier => "bobine-aucun-dossier", 409;
+    BobineFichiersNonEcrits => "bobine-fichiers-non-ecrits", 500;
     // Les références d'un projet (« #ref2 »), leurs fichiers et leurs envois.
     ProjetInvalide => "projet-invalide", 400;
     ProjetIntrouvable => "projet-introuvable", 404;

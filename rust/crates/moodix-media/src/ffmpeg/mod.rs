@@ -505,3 +505,42 @@ mod essais {
         assert!(!dit_disque_plein("Invalid data found when processing input"));
     }
 }
+
+/// Le FFmpeg de Moodix pour toute sa vie : cherché la première fois qu'on en a besoin, puis gardé ; cherché de
+/// nouveau tant qu'il manque (installé entre-temps).
+#[derive(Debug)]
+pub struct Outil {
+    /// Là où `installation` le met (`<données>/engines/ffmpeg`).
+    pub dossier: PathBuf,
+    trouve: tokio::sync::Mutex<Option<std::sync::Arc<Ffmpeg>>>,
+}
+
+impl Outil {
+    pub fn new(dossier: PathBuf) -> Outil {
+        Outil {
+            dossier,
+            trouve: tokio::sync::Mutex::new(None),
+        }
+    }
+
+    /// Le FFmpeg à prendre, ou le refus qui dit qu'il manque.
+    pub async fn obtenir(&self) -> Result<std::sync::Arc<Ffmpeg>, Probleme> {
+        let mut trouve = self.trouve.lock().await;
+        if let Some(ffmpeg) = trouve.as_ref() {
+            return Ok(ffmpeg.clone());
+        }
+        let ffmpeg = std::sync::Arc::new(
+            Ffmpeg::trouver(&self.dossier)
+                .await
+                .ok_or_else(|| Probleme::new(Code::FfmpegIntrouvable))?,
+        );
+        tracing::info!(
+            "FFmpeg {} ({:?}) : {}",
+            ffmpeg.version,
+            ffmpeg.origine,
+            ffmpeg.ffmpeg.display()
+        );
+        *trouve = Some(ffmpeg.clone());
+        Ok(ffmpeg)
+    }
+}

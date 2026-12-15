@@ -62,6 +62,28 @@
 # Le film d'une prise, l'image d'une vidéo : la raison est déjà une phrase, dans les mots de l'utilisateur.
 "prise-illisible" = "{raison}"
 "video-illisible" = "{raison}"
+# Les sons apportés de l'ordinateur pour une bobine (lib/montage-sounds.mjs).
+"son-format" = "Déposez un son (MP3, WAV, FLAC, OGG, M4A…) ou une vidéo dont le son sera gardé."
+"son-importe-refuse" = "{raison}"
+"son-importe-invalide" = "Son importé invalide."
+"son-importe-absent" = "Ce son importé n’est plus sur le disque."
+"son-importe-abime" = "Ce son importé est abîmé."
+"fichier-trop-volumineux" = "Fichier trop volumineux : {mo} Mo au plus."
+"fichier-vide" = "Ce fichier est vide."
+# Les films et les fichiers des bobines (lib/montages.mjs assemblyOf, lib/montage-export.mjs, lib/reel-export.mjs).
+"bobine-sans-prise" = "Cette bobine n’a encore aucune prise."
+"bobine-prise-a-creer" = "{nombre} prise est encore à créer : créez-la ou retirez-la avant d’exporter le film."
+"bobine-prises-a-creer" = "{nombre} prises sont encore à créer : créez-les ou retirez-les avant d’exporter le film."
+"bobine-prise-disparue" = "{etiquette} : cette prise n’existe plus."
+"bobine-prise-autre-projet" = "{etiquette} : cette prise est d’un autre projet."
+"bobine-objet-3d" = "{etiquette} : un objet 3D ne va pas sur la bobine."
+"bobine-son-importe-absent" = "{etiquette} : ce son importé n’est plus sur le disque."
+"bobine-trop-de-noms" = "Trop de fichiers de même nom dans le dossier de cette bobine."
+"bobine-travail-plein" = "Le dossier de travail des bobines est plein."
+"bobine-rien-de-cree" = "Aucune prise de cette bobine n’est encore créée."
+"bobine-aucun-dossier-prises" = "Aucun dossier libre pour les prises de cette bobine."
+"bobine-aucun-dossier" = "Aucun dossier libre pour les fichiers de cette bobine."
+"bobine-fichiers-non-ecrits" = "Les fichiers de cette bobine n’ont pas pu être écrits."
 
 # Les références d'un projet (« #ref2 »), leurs fichiers et leurs envois.
 "projet-invalide" = "Projet invalide."

@@ -131,6 +131,9 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         file: File::new(Some(fil.clone())),
         fil,
         arret: Annulation::new(),
+        ffmpeg: std::sync::Arc::new(moodix_media::ffmpeg::Outil::new(
+            dossiers.donnees.join("engines").join("ffmpeg"),
+        )),
         dossiers,
         base,
         page,
@@ -139,6 +142,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
     let dit = json!({ "pid": std::process::id(), "port": adresse.port(), "version": moodix_core::VERSION });
     ecrire_entier(&instance, dit.to_string().as_bytes()).map_err(Probleme::interne)?;
     routes::systeme::dire_statut(&etat);
+    routes::medias::au_lancement(&etat);
     let routeur = routes::routeur(etat.clone());
     let fini = tokio::spawn(servir(ecoute, routeur, etat.clone(), verrou));
     tracing::info!("Moodix — http://{adresse}");

@@ -7,7 +7,7 @@ mod creation;
 mod donnees;
 mod installation;
 mod machine;
-mod medias;
+pub mod medias;
 mod modeles;
 mod moteurs;
 mod references;
