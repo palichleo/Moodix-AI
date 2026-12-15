@@ -763,15 +763,18 @@ async fn executer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> 
     let tab = onglet(&entetes);
     if etat.distant.proposition(&id).is_some() {
         let vue = etat
-            .distant
-            .generer(Generer {
-                requete: id,
-                permission,
-                jeton,
-                accord: demande.get("cloudAgreement").cloned(),
-                onglet: tab,
-                tour_plein: false,
-            })
+            .createur
+            .generer_dans_le_cloud(
+                &etat.distant,
+                Generer {
+                    requete: id,
+                    permission,
+                    jeton,
+                    accord: demande.get("cloudAgreement").cloned(),
+                    onglet: tab,
+                    tour_plein: false,
+                },
+            )
             .await?;
         return Ok(json(StatusCode::ACCEPTED, &vue));
     }
