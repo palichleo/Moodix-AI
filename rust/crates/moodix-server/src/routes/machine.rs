@@ -99,13 +99,17 @@ async fn systeme_direct(State(etat): State<Etat>, Query(requete): Query<HashMap<
 async fn composants(State(etat): State<Etat>) -> Resultat {
     let moteur = reglage(&etat, Cle::Config, "enginePath").await?;
     let python = reglage(&etat, Cle::Generation, "pythonPath").await?;
+    let dossier_python = etat.moteur_python.environnement().dossier().to_path_buf();
     let entrees = Entrees {
         // L'environnement propre au moteur (`nativeEnvironment`) vient avec lui, étape 4.
         moteur: (!moteur.is_empty()).then(|| (PathBuf::from(moteur), Vec::new())),
         python: (!python.is_empty()).then(|| PathBuf::from(python)),
-        dossier_python: etat.dossiers.donnees.join("runtime"),
-        // Les variables de l'environnement privé (`environmentVariables`) viennent avec lui, étape 5.
-        variables_python: Vec::new(),
+        // L'environnement privé du moteur (celui d'une ancienne version s'il sert tel quel) et ses variables.
+        dossier_python: dossier_python.clone(),
+        variables_python: moodix_engines::python::environnement::variables(&dossier_python)
+            .into_iter()
+            .map(|(nom, valeur)| (nom, valeur.to_string_lossy().into_owned()))
+            .collect(),
     };
     let lignes = composants::versions(&entrees, &composants::Reel).await;
     Ok(json(

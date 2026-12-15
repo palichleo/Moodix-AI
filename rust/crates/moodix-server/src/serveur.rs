@@ -123,6 +123,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
     let adresse = ecoute.local_addr().map_err(Probleme::interne)?;
     let fil = Fil::new(GARDES);
     let file = File::new(Some(fil.clone()));
+    let moteur_python = routes::moteur_python::construire(&dossiers, &base, file.clone()).await;
     let etat = Etat::new(Interieur {
         installation: installation(&dossiers),
         revision: revision(&page),
@@ -135,6 +136,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         )),
         file,
         zips: moodix_media::zip::Archives::default(),
+        moteur_python,
         fil,
         arret: Annulation::new(),
         ffmpeg: std::sync::Arc::new(moodix_media::ffmpeg::Outil::new(
@@ -153,6 +155,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
     ecrire_entier(&instance, dit.to_string().as_bytes()).map_err(Probleme::interne)?;
     routes::systeme::dire_statut(&etat);
     routes::medias::au_lancement(&etat);
+    routes::moteur_python::suivre(&etat);
     let routeur = routes::routeur(etat.clone());
     let fini = tokio::spawn(servir(ecoute, routeur, etat.clone(), verrou));
     tracing::info!("Moodix — http://{adresse}");
@@ -209,6 +212,8 @@ async fn arreter_le_travail(etat: &Etat) {
         tracing::warn!("arrêt sans attendre la fin de : {:?}", etat.file.en_cours());
     }
     etat.file.fermer();
+    // Le moteur Python rend la carte : `shutdown` s'il ne fait rien, sinon arrêté avec ce qu'il a lancé.
+    etat.moteur_python.fermer().await;
     if let Err(erreur) = etat
         .base
         .avec(|connexion| connexion.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);"))

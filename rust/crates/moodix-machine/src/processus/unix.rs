@@ -33,6 +33,19 @@ pub(super) fn signaler_groupe(groupe: u32, signal: Signal) {
 }
 
 /// Le processus `pid` tourne-t-il ? Sous Linux, un processus fini pas encore relevé (« zombie ») ne tourne plus.
+/// Un processus du groupe `groupe` existe-t-il encore ?
+pub(super) fn groupe_vivant(groupe: u32) -> bool {
+    let Ok(groupe) = libc::pid_t::try_from(groupe) else {
+        return false;
+    };
+    if groupe <= 1 {
+        return false;
+    }
+    // SAFETY: le signal 0 ne fait que vérifier qu'un processus du groupe existe.
+    let fait = unsafe { libc::kill(-groupe, 0) };
+    fait == 0 || io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+}
+
 pub(super) fn vivant(pid: u32) -> bool {
     let Ok(numero) = libc::pid_t::try_from(pid) else {
         return false;

@@ -231,6 +231,31 @@ impl Enfant {
         self.attendre().await
     }
 
+    /// Attend que tout ce qu'il a lancé soit fini (au plus `delai`), lui compris : un programme tué rend la carte
+    /// graphique une fois vraiment fini, ses enfants aussi. Vrai si plus rien ne tourne.
+    pub async fn attendre_arbre(&mut self, delai: Duration) -> bool {
+        let fin = tokio::time::Instant::now() + delai;
+        loop {
+            let reste = {
+                #[cfg(windows)]
+                {
+                    self.travail.actifs().is_ok_and(|actifs| actifs > 0)
+                }
+                #[cfg(unix)]
+                {
+                    unix::groupe_vivant(self.pid)
+                }
+            };
+            if !reste {
+                return true;
+            }
+            if tokio::time::Instant::now() >= fin {
+                return false;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
     /// Le tue aussitôt, avec tout ce qu'il a lancé.
     pub async fn tuer(&mut self) -> io::Result<ExitStatus> {
         self.tuer_arbre();

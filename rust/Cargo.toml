@@ -88,6 +88,13 @@ unimplemented = "deny"
 unwrap_used = "deny"
 wildcard_enum_match_arm = "deny"
 
+# Les numéros de ligne suffisent : une compilation de travail prend plusieurs fois moins de place.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 lto = true
 codegen-units = 1
