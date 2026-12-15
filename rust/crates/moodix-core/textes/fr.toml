@@ -983,7 +983,7 @@
 "raison-dite" = "{raison}"
 "reference-du-modele-introuvable" = "La référence demandée par le modèle est introuvable."
 "reference-preparee-invalide" = "Référence préparée invalide."
-"refilm-pas-porte" = "« Changer d’angle » d’une vidéo n’est pas encore fait par ce serveur."
+"refilm-pas-ce-modele" = "{nom} ne change pas l’angle d’une vidéo."
 "reglage-change-attend-generer" = "Ce réglage a changé : la création attend « Générer »."
 "roles-des-entrees-invalides" = "Rôles des entrées invalides."
 "serie-images-seulement" = "Une série se demande seulement pour des images (create_image)."

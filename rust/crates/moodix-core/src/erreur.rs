@@ -813,7 +813,7 @@ codes! {
     RaisonDite => "raison-dite", 400;
     ReferenceDuModeleIntrouvable => "reference-du-modele-introuvable", 400;
     ReferencePrepareeInvalide => "reference-preparee-invalide", 400;
-    RefilmPasPorte => "refilm-pas-porte", 501;
+    RefilmPasCeModele => "refilm-pas-ce-modele", 400;
     ReglageChangeAttendGenerer => "reglage-change-attend-generer", 409;
     RolesDesEntreesInvalides => "roles-des-entrees-invalides", 400;
     SerieImagesSeulement => "serie-images-seulement", 400;

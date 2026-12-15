@@ -612,15 +612,16 @@ le format et les notes.
 
 `ToolRuntime` devient des types (ARCHITECTURE.md § 11). Comparé à l'ancien code au caractère près par
 `rust/outils/comparer-creation.mjs` (le travail que le moteur reçoit, la proposition montrée, la fiche de la prise
-rangée) : **99 cas sur 100 identiques** (94 travaux envoyés au moteur, 6 refus), sur chaque workflow livré et chacun de
-ses verbes, texte seul, image de départ, début et fin, sujets, suite d'une vidéo, formats, durées, graines, caméra,
-distribution, série, LoRA, taille, version et prompt changés sur la carte, et dix demandes de Moodix AI. L'écart :
-« Changer d'angle » (ci-dessous).
+rangée) : **112 cas sur 112 identiques** (98 travaux envoyés au moteur, 14 refus), sur chaque workflow livré et chacun
+de ses verbes, texte seul, image de départ, début et fin, sujets, suite d'une vidéo, formats, durées, graines, caméra,
+distribution, série, LoRA, taille, version et prompt changés sur la carte, dix demandes de Moodix AI, et « Changer
+d'angle » (caméra tenue, mouvement et pivot, taille choisie, caméra changée sur la carte ; huit refus : taille changée,
+trop grande, d'une autre forme, hors des bornes, trop près, sans caméra, une image, la distance).
 
 | Ancien module | Où | Laissé de côté, et pourquoi |
 |---|---|---|
-| `lib/tool-runtime.mjs` — `request`, `#stills`, `#still`, `#beginSeries`, `#inSeries`, `#cite`, `#missing`, `#asNewVideo`, `#draftToPromote`, `seriesOf`, `cameraFits`, `parseArguments`, `inventedLength` | `moodix-create/src/demande.rs`, `entrees.rs` (`images_fixes`), `moodix-agent/src/longueur.rs` | **refilm_video** (« Changer d'angle » d'un clip, `REFILM`, `refilmBounds`…) : pas porté, refusé en mots (`refilm-pas-porte`) ; les pièces sont dans `moodix-agent::passages::refilm`, à brancher. Une proposition cloud du directeur (`steer` → `cloud.propose`) : le trait `Directeur` est là, sa mise en œuvre au serveur n'est pas branchée (le Studio nomme un modèle cloud : `/api/tools/action` le passe à `Distant::proposer`) ; `readsInstruction`, `lackingFile` : appelés par la boucle de l'agent (étape 6) |
-| `lib/tool-runtime.mjs` — `revise`, `#rechoose`, `#addReference`, `#moveReferences`, `#removeInput`, `#placeInputs`, `#inputsOf`, `#heldOf` | `revision.rs`, `entrees.rs` (`tenues`) | la caméra d'un clip refilmé sur la carte (avec refilm) |
+| `lib/tool-runtime.mjs` — `request`, `#stills`, `#still`, `#beginSeries`, `#inSeries`, `#cite`, `#missing`, `#asNewVideo`, `#draftToPromote`, `seriesOf`, `cameraFits`, `parseArguments`, `inventedLength` | `moodix-create/src/demande.rs`, `entrees.rs` (`images_fixes`), `moodix-agent/src/longueur.rs` | `refilm_video` (« Changer d'angle ») : `Createur::refilm` (demande.rs) avec `moodix-agent::passages::refilm`, la caméra gardée dans `proposition::Refilm`, ses poses données au travail et à la fiche (`execution.rs`), « Refaire » par `refaire::refilm_de_nouveau`. Une proposition cloud du directeur (`steer` → `cloud.propose`) : le trait `Directeur` est là, sa mise en œuvre au serveur n'est pas branchée (le Studio nomme un modèle cloud : `/api/tools/action` le passe à `Distant::proposer`) ; `readsInstruction`, `lackingFile` : appelés par la boucle de l'agent (étape 6) |
+| `lib/tool-runtime.mjs` — `revise`, `#rechoose`, `#addReference`, `#moveReferences`, `#removeInput`, `#placeInputs`, `#inputsOf`, `#heldOf` | `revision.rs`, `entrees.rs` (`tenues`) | rien ; la caméra d'un clip refilmé change sur la carte, jamais son clip, sa taille ni sa longueur (`refilm-modifiee`) |
 | `lib/tool-runtime.mjs` — `#propose`, `#followView`, `alive`, `MAX_PENDING`, `hold`, `#startsAlone`, `runsByItself` | `proposition.rs` (`Proposition`, `Vie`, `Depart`, `vue`, `vue_suivie`), `execution.rs` (`part_seule`, `retenir`) | `auto`/`waits`/`follows` deviennent `Depart` (une liste fermée) |
 | `lib/tool-runtime.mjs` — `execute`, `run`, `#prepareJob`, `#stageReferences`, `#checkResources`, `#saveRecord`, `#handBackGpu`, `#chatBytes`, `yieldGpu`, `#keep`, `status`, `preview`, `cancel`, `recover`, `again`, `remake`, `sized`, `foreseen`, `guideWanted`, `attachGuide`, `close`, `clear`, `forgetConversation`, `writes`, `seen`, `left` | `execution.rs`, `createur.rs`, `travail.rs` (`Travail`, `EtatTravail`) | `active`, `gpuBlocked` : la place de la création dans la file (de l'accord à la carte rendue ; gardée tant que la carte ne l'est pas) ; `finished` : `attendre_la_fin` ; une prise n'est jamais perdue : `creations_en_cours` de la base (écrite avant le moteur, retirée avec la prise dans la même transaction, `prises::mettre_et_finir`) et `reprise.rs` au lancement, par la fiche que le moteur écrit (`output-manifests/<nom>.json`) ; une prise reprise n'a ni ses durées (`generation_time`) ni l'horloge de la barre |
 | `lib/tool-runtime.mjs` — `next`, `endSeries`, `#owe`, `#settle`, `#chatBack`, `#startChat` | `series.rs`, le modèle de chat par le trait `ModeleDeChat` (le serveur : `Moteurs::ceder_la_carte`, `reprendre_la_carte`) | `RESTART_TIMEOUT_MS` : l'attente du modèle qui revient est celle de `Moteurs` |
@@ -648,8 +649,8 @@ tests/tool-proposals.mjs (42), tests/generation-service.mjs (20), tests/image-se
 tests/continuation-resolution.mjs (15), tests/camera.mjs (6), tests/proposal-start.mjs (6) : ils remplacent des pièces à
 l'intérieur de `ToolRuntime` (`gallery`, `catalog`, `clientFactory`) et regardent ses champs ; leur effet (le travail,
 la proposition, la fiche) est comparé par la grille, et les cas de vie (accord, arrêt, reprise, séries) par
-`creation.rs`. tests/studio.mjs (15 633 lignes) : la page, avec le contrôle d'interface. tests/refilm.mjs : refilm pas
-porté. tests/chat-turn.mjs, tests/image-chat.mjs, tests/thin-prompt.mjs, tests/refused-call.mjs : la boucle de l'agent
+`creation.rs`. tests/studio.mjs (15 633 lignes) : la page, avec le contrôle d'interface. tests/refilm.mjs : ses demandes, refus et changements sur la carte sont dans la grille ; le reste (le Studio, ses temps, les téléchargements de ses fichiers) : la page et la bibliothèque des modèles ; « Refaire » d'un clip refilmé : pas essayé à part (même chemin que le Studio).
+tests/chat-turn.mjs, tests/image-chat.mjs, tests/thin-prompt.mjs, tests/refused-call.mjs : la boucle de l'agent
 (étape 6).
 ## Étape 6 — les modèles de chat distants (`moodix-distants`, `routes/distants.rs`)
 

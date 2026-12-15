@@ -57,6 +57,15 @@ pub enum Maquette {
     Guidee(String),
 }
 
+/// Un clip filmé de nouveau sous un autre angle (« Changer d'angle ») : la caméra choisie, le prompt de son clip (ce
+/// qu'il montre, que la prise garde) et ce qu'est le clip (sa taille, que le moteur compare à son fichier).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Refilm {
+    pub camera: moodix_agent::passages::refilm::CameraDemandee,
+    pub prompt: String,
+    pub clip: Value,
+}
+
 /// Sa place dans une série : l'identifiant de la série, l'image qu'elle est (depuis 1), combien.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlaceEnSerie {
@@ -103,7 +112,7 @@ pub struct Proposition {
     pub a_la_main: bool,
     pub camera: Option<Camera>,
     pub distribution: String,
-    pub refilm: Option<Value>,
+    pub refilm: Option<Refilm>,
     pub maquette: Option<Maquette>,
     pub modeles: Option<Vec<Value>>,
     pub avant: Vec<String>,
