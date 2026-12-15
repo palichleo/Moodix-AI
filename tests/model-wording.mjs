@@ -11,6 +11,7 @@ import { createApplication } from '../server.mjs';
 import { ToolCatalog } from '../lib/tool-catalog.mjs';
 import { refsToIds, resourceCatalogPrompt, resourceTool } from '../lib/resources.mjs';
 import { outputToolFor } from '../lib/output-tools.mjs';
+import { nativeFields } from '../lib/native-messages.mjs';
 import { cardBrief, studioBrief } from '../lib/video-brief.mjs';
 import { THIN_NOTE } from '../lib/thin-prompt.mjs';
 import { SUITE_NOTE } from '../lib/unasked-suite.mjs';
@@ -141,7 +142,7 @@ async function snapshot() {
  * Moodix with llama.cpp replaced by the scripted engine, which gives back the request it gets; with
  * `remote` (a preset), the same engine reached as that remote service instead, chosen and in use.
  */
-async function localMoodix(t, { remote = null } = {}) {
+async function localMoodix(t, { remote = null, video = false } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'moodix-rails-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const outputDir = join(root, 'output');
@@ -149,7 +150,13 @@ async function localMoodix(t, { remote = null } = {}) {
   const worker = {
     state: 'stopped',
     status() {
-      return { state: this.state, error: '', capabilities: { krea2: { ready: true, mediaType: 'image', reason: '' } } };
+      const ready = mediaType => ({ ready: true, mediaType, reason: '' });
+      // (`video`: the engine makes videos too; LTX 2.5 lacks only its files, its tools are offered.)
+      return {
+        state: this.state,
+        error: '',
+        capabilities: { krea2: ready('image'), ...(video ? { ltx25: ready('video') } : {}) },
+      };
     },
     async unload() {},
     async start() {
@@ -172,6 +179,7 @@ async function localMoodix(t, { remote = null } = {}) {
     dataDir: root,
     outputDir,
     generationWorker: worker,
+    ...(video ? { builtinWorkflowDir: fileURLToPath(new URL('../runner/workflows/', import.meta.url)) } : {}),
     openUrl: () => {},
     spawnProcess: (_command, args, options) => spawn(process.execPath, [fixture, ...args], options),
   });
@@ -558,6 +566,30 @@ test('(0.6.944) a capable model is told of them after the latest take, and looks
   const mark = await call('generate call mark_takes {"takes":[2],"mark":"favorite"}\n\n[What the user wrote: mets la 2 en favori]');
   assert.deepEqual([mark.kind, mark.change, mark.takes], ['mark', { favorite: true }, [{ take: 2, id: runs[1], index: 0, conversationId: A }]]);
   assert.ok(!plain.tools.some(tool => tool.function.name === 'mark_takes'));
+});
+
+test('(0.6.945) takes of the bobine asked with the local model are handed over by the application, word for word', { timeout: 30000 }, async t => {
+  const { api } = await localMoodix(t, { video: true });
+  const ask = async content =>
+    (
+      await (
+        await api('chat', {
+          messages: [{ role: 'system', content: LOCAL_LINE }, { role: 'user', content }],
+          conversationId: randomUUID(),
+          turnId: randomUUID(),
+          project: 'inbox',
+        })
+      ).text()
+    )
+      .split(/\r?\n\r?\n/)
+      .filter(frame => frame.startsWith('data: ') && frame !== 'data: [DONE]')
+      .map(frame => JSON.parse(frame.slice(6)));
+  const { kind, request, here, call } = (await ask('Fais la suite de ma bobine')).find(event => event.local_tool_request).local_tool_request;
+  assert.deepEqual([kind, request, here, call.function.name], ['film', 'Fais la suite de ma bobine', true, 'make_film']);
+  assert.equal(nativeFields({ role: 'assistant', tool_calls: [call] }).tool_calls[0].function.arguments, '{"request":"Fais la suite de ma bobine"}');
+  // Anything else is the model's, as before.
+  const other = await ask('inspect tool context de la bobine');
+  assert.ok(other.find(event => event.local_test_payload).local_test_payload.tools.some(tool => tool.function.name === 'make_film'));
 });
 
 test('the line of the local model is the one the page sends, and only ChatGPT, Claude and OpenRouter get the other wording', async () => {

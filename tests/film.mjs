@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FILM_TOOL, filmRequest, filmToolFor, lastAsked } from '../lib/film-tool.mjs';
+import { FILM_TOOL, asksForReel, filmRequest, filmToolFor, lastAsked } from '../lib/film-tool.mjs';
 import { nativeFields } from '../lib/native-messages.mjs';
 import { CAPABLE } from '../lib/model-wording.mjs';
 import { FILM_NOTE, ToolCatalog } from '../lib/tool-catalog.mjs';
@@ -30,7 +30,7 @@ test('the tool of a film: one argument, the request of the user; said longer tha
   assert.equal(rails.name, FILM_TOOL);
   assert.deepEqual([rails.parameters.required, Object.keys(rails.parameters.properties)], [['request'], ['request']]);
   // (0.6.943) Two seconds more than the model makes at once are still a clip, as the router has it (FILM_BEYOND).
-  assert.match(rails.description, /^A film longer than one clip \(more than 12 seconds in all\): call this, never create_video\./);
+  assert.match(rails.description, /^A film longer than one clip \(more than 12 seconds in all\), a scenario, or takes to lay on the Bobine .*: call this, never create_video\./);
   assert.match(capable.description, /in place of create_video.*longer than one clip \(more than 12 seconds in all\)/);
   // A model the user may name makes longer ones: said; one that makes shorter ones changes nothing here.
   const others = [{ name: 'pi H3', longest: 14.38 }, { name: 'Wan 2.2', longest: 5.06 }, { name: 'MiniMax H3', longest: 14.38 }];
@@ -44,6 +44,35 @@ test('the tool of a film: one argument, the request of the user; said longer tha
   // A conversation that keeps its call is read again (lib/native-messages.mjs).
   const kept = nativeFields({ role: 'assistant', tool_calls: [call(FILM_TOOL, { request: ASKED })] });
   assert.equal(kept.tool_calls[0].function.name, 'make_film');
+});
+
+test('(0.6.945) takes of the bobine asked for in words, told from a clip, an image, a sound or a question', () => {
+  const asks = text => asksForReel([{ role: 'user', content: text }]);
+  for (const text of [
+    'Prépare-moi quatre prises dans la bobine sur un astronaute',
+    'Fais la suite de ma bobine',
+    'Complète ma timeline avec deux plans de nuit',
+    'Invente un scénario en cinq plans avec un renard',
+    'Crée les prises d’une pub pour un parfum, sans les générer',
+    'Pose trois prises vides : un phare, une tempête, le calme',
+  ])
+    assert.equal(asks(text), true, text);
+  for (const text of [
+    'Une vidéo de 8 secondes en trois plans',
+    'Fais trois plans larges de la ville',
+    'Fais une image pour la bobine',
+    'Ajoute une musique sur la bobine',
+    'Enlève la dernière prise de la bobine',
+    'C’est quoi la bobine ?',
+    'Écris-moi un scénario, juste le texte',
+  ])
+    assert.equal(asks(text), false, text);
+  // Once answered (a call of the turn made), or written by the application: nothing is asked.
+  assert.equal(asksForReel([{ role: 'user', content: 'Fais la suite de ma bobine' }, { role: 'assistant', content: 'Oui.' }]), false);
+  assert.equal(asksForReel([{ role: 'user', internal: true, content: 'Fais la suite de ma bobine' }]), false);
+  // The bobine of the user, or a new one.
+  const here = text => filmRequest(call(FILM_TOOL, {}), [{ role: 'user', content: text }]).here;
+  assert.deepEqual(['Fais la suite de ma bobine', 'Pose trois prises sur la timeline', 'Invente un scénario en cinq plans'].map(here), [true, true, undefined]);
 });
 
 test('the request of a film: the argument of the model, else the last words of the user; never an internal message', () => {

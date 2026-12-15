@@ -26,7 +26,7 @@ import { pictureOf, planPrompt } from './lib/plan-prompt.mjs';
 import { arrangePlan } from './lib/arrange.mjs';
 import { passedImages, thinNote } from './lib/thin-prompt.mjs';
 import { capableOutputTool, outputToolFor, readOutput, takesToRead } from './lib/output-tools.mjs';
-import { FILM_TOOL, filmRequest, filmToolFor } from './lib/film-tool.mjs';
+import { FILM_REQUEST, FILM_TOOL, asksForReel, filmRequest, filmToolFor, lastAsked } from './lib/film-tool.mjs';
 import { CHOICE_TOOL, REMARKS_TOOL, takeToolRequest, takeToolsFor } from './lib/remarks-tool.mjs';
 import { FILM_NOTE } from './lib/tool-catalog.mjs';
 import { withChosenDefault, withoutUnnamedWorkflow } from './lib/unnamed-workflow.mjs';
@@ -4397,6 +4397,22 @@ export async function createApplication({
               encodeURIComponent(JSON.stringify(removed.map(({ label, name }) => ({ label, name })))),
             ),
         });
+        // (0.6.945) Takes of the bobine asked with the local model: handed over by the application, whose words are all
+        // the tool takes; the model is asked for the shots alone (/api/montages/arrange), not for this call.
+        if (
+          wordingOf(chat.connection) !== CAPABLE &&
+          asksForReel(body.messages) &&
+          definitions.some(item => item.function.name === FILM_TOOL)
+        ) {
+          const id = 'call_' + randomUUID().replaceAll('-', '').slice(0, 24),
+            args = JSON.stringify({ request: lastAsked(body.messages).slice(0, FILM_REQUEST) }),
+            call = { id, type: 'function', function: { name: FILM_TOOL, arguments: args } };
+          res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'X-Accel-Buffering': 'no' });
+          res.write(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'tool_calls' }] })}\n\n`);
+          res.write(`data: ${JSON.stringify({ local_tool_request: filmRequest(call, body.messages) })}\n\n`);
+          res.write('data: [DONE]\n\n');
+          return res.end();
+        }
         // The model that answers, here or remote (lib/chat-model.mjs): a remote refusal is thrown in
         // the user's words; the local engine's is said below.
         const upstream = await chat.request(payload, { signal: controller.signal });

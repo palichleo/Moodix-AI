@@ -39,8 +39,10 @@ export function filmOf(content) {
   }
   return null;
 }
-/** What Moodix says over the card when the model wrote nothing with its call. */
+/** What Moodix says over the card of a clip asked much longer than one, in place of the words of the model. */
 export const FILM_SAID = 'Un film de cette longueur se monte dans la Bobine, un plan par prise.';
+/** (0.6.945) And of takes asked for the bobine, when no word came with the call. */
+export const REEL_SAID = 'Je prépare ces prises dans la Bobine : rien n’est généré avant « Créer ».';
 
 const plural = (count, one, many = one + 's') => `${count} ${count > 1 ? many : one}`;
 /** « 30 s », « 1 min 05 s »: how long the bobine is, as the receipt says it. */

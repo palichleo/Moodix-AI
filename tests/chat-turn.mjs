@@ -357,6 +357,7 @@ function page({
       // A creation of the Studio, written in its conversation (0.6.81: wherever the user is meanwhile).
       cut('async function runInStudio(', 'const tokenControls = setupTokenControls'),
       cut('const seesImages = () =>', '/**'),
+      cut('async function toBobine(', '/**'),
       cut('async function newConversation(', "document.addEventListener('keydown'"),
       cut("$('cancel').onclick = () => {", '// The model and its reflection in the bar of the chat'),
     ].join('\n'),
@@ -3909,6 +3910,42 @@ test('(0.6.558) a film asked in a conversation of P1 is never laid in P2, opened
   assert.equal(films.length, 1, 'no bobine made in P2');
   const kept = moved.state.aside.messages.find(message => message.role === 'tool');
   assert.equal(JSON.parse(kept.content).status, 'film_proposed');
+});
+
+test('(0.6.945) takes asked in the Chat for the user’s bobine are laid on it, the Studio brought there; else in a new one', async () => {
+  const ask = async ({ here, open = true, typing = false }) => {
+    const films = [],
+      laid = [];
+    let shown = false;
+    const reel = {
+      filmWait: () => ({ kind: '' }),
+      state: () => ({ montage: shown && open ? { id: 'b9', name: 'La mienne' } : null }),
+      filmQueued: () => false,
+      film: async asked => (films.push(asked.request), { project: 'p1', id: 'b1', name: asked.name }),
+    };
+    const agent = page({
+      state: {
+        view: 'chat',
+        projectId: 'p1',
+        studio: { heldProject: () => '', bobine: () => reel },
+        corner: { sent: screen => ({ screen, before: null }), film: ({ request }) => laid.push(request) },
+      },
+      chat: () => called({ kind: 'film', call: functionCall('make_film', 'call_1', '{}'), request: 'La suite', ...(here ? { here } : {}) }),
+    });
+    Object.assign(agent.context, {
+      mayLead: () => !typing,
+      showBobine: () => {
+        shown = true;
+        if (open) agent.state.view = 'studio';
+      },
+    });
+    await agent.send('Fais la suite de ma bobine');
+    return [laid, films];
+  };
+  assert.deepEqual(await ask({ here: true }), [['La suite'], []]);
+  assert.deepEqual(await ask({}), [[], ['La suite']]);
+  // The user is writing elsewhere: nothing is taken from them, its film waits in a bobine of its own.
+  assert.deepEqual(await ask({ here: true, typing: true }), [[], ['La suite']]);
 });
 
 // (0.6.557, essai réel du 1/12) The local model reflects until the limit of its output: no word, no call.

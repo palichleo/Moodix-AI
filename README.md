@@ -73,6 +73,7 @@ Choosing a provider chooses it for the chat; **Distant** then shows beside its n
 - Enter sends, Shift+Enter inserts a new line. The local model starts with the application; a message sent meanwhile waits for it.
 - Attach PNG/JPEG images or MP4/WebM videos with the button, by drag and drop or by pasting; up to 64 images per message. An attached file is kept as a reference of the project and named in the message (« #ref3 »), so you can point the assistant to it.
 - Mark your takes with the star (**Favoris**), **J’aime** or **Je n’aime pas**, then speak of them: « anime mon favori », « une image dans le style de celles que j’aime », « un film avec mes favoris ». « mets la prise 2 dans mes favoris » sets the mark for you. The assistant learns which takes of the project you marked only when your message speaks of it. The **Bobine** leaves out the takes you do not like and uses your favourites first.
+- Ask for takes in your **Bobine**: « pose trois prises dans la bobine : un phare, une tempête, le calme », « la suite de ma bobine », « invente un scénario en cinq plans ». They are laid empty, each with its prompt and, when the project has some, its start and end images; nothing is generated until you press **Créer**.
 - A thin gauge under the message box shows the context already used by the conversation. It appears when you point at the box, and stays once the context is nearly full; hover it for details.
 
 When Moodix AI creates:

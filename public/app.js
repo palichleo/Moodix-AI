@@ -50,7 +50,7 @@ import { doneLine, setupChoice, setupCompris, setupRemarks } from './compris.mjs
 import { setupDictationSettings } from './dictation-settings.mjs';
 import { setupGraphicsCards } from './graphics-cards-ui.mjs';
 import { generationPlace, namedCards } from './graphics-cards.mjs';
-import { FILM_SAID, filmOf, filmProposed, filmReceipt, filmSent, filmUnplaced } from './film-card.mjs';
+import { FILM_SAID, REEL_SAID, filmOf, filmProposed, filmReceipt, filmSent, filmUnplaced } from './film-card.mjs';
 import { setupTokenControls, setupComputeControls, dismissSettingsOnOutsideClick } from './settings-controls.mjs';
 import { beforeSending, waitForModel } from './model-ready.mjs';
 import { setupRemoteModels } from './remote-llm-ui.mjs';
@@ -5226,8 +5226,8 @@ async function sendMessage(event) {
         const calling = history.at(-1);
         // (0.6.511) Nor its words for the clip it had asked in place of a film (`own`: handed over by the application).
         if (request.own || !spokenText(typeof calling.content === 'string' ? calling.content : '').trim()) {
-          calling.content = FILM_SAID;
-          renderText(view.body, FILM_SAID);
+          calling.content = request.own ? FILM_SAID : REEL_SAID;
+          renderText(view.body, calling.content);
         }
         const kept = {
           role: 'tool',
@@ -5236,8 +5236,9 @@ async function sendMessage(event) {
         };
         history.push(kept);
         // (0.6.710, Léo le 05/12) Asked in the small window of the Studio: laid on the bobine open, by the passage of
-        // the field the fil had until 0.6.643, in a block « Compris » (filmHere). The Chat keeps its new bobine.
-        if (fromStudio && state.view === 'studio' && state.corner?.film) {
+        // the field the fil had until 0.6.643, in a block « Compris » (filmHere). The Chat keeps its new bobine,
+        // (0.6.945) unless the user speaks of theirs (« la suite de ma bobine »): laid on it, the Studio brought there.
+        if (state.corner?.film && ((fromStudio && state.view === 'studio') || (request.here && (await toBobine(talkId))))) {
           try {
             state.corner.film({ view, request: request.request, kept, talkId });
           } catch (error) {
@@ -7659,6 +7660,19 @@ function showLibrary({ project } = {}) {
       updateControls();
     }
   });
+}
+/**
+ * (0.6.945) The bobine open brought on screen for takes asked in the Chat, when nothing is taken from the user
+ * (mayLead): true once it is there, read. Else its film goes to a bobine of its own, as any of the Chat.
+ */
+async function toBobine(talkId) {
+  if (!mayLead(talkId)) return false;
+  showBobine();
+  for (let waited = 0; waited < 6000; waited += 50) {
+    if (state.view === 'studio' && state.studio.bobine().state().montage) return true;
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  return false;
 }
 /**
  * (0.6.148) The Bobine (ex-Montage), at the level of the project (public/montage.mjs, held by the Studio, which creates
