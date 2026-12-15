@@ -83,7 +83,7 @@ When Moodix AI creates:
 
 Several images in one message (« fais 10 images de ce style », « trois variantes ») are one call: the assistant prepares every prompt at once (up to 20 images), and Moodix makes them one after another with the same inputs and settings. A series stops at an image that fails or that you refuse, and when you stop the message. A message makes at most 100 generations, a limit set by the server.
 
-After a creation the assistant receives its settings, not its pixels, unless you ask it to look; **Paramètres › Génération** can also have it look at every image or every video. Originals are written to `output/image/`, `output/video/` and `output/son/`, under names that sort by date (`2026-11-17_14-32-05_krea-2_a3f9.png`); creations made by earlier versions stay in `output/` itself. Deleting a conversation takes its creations out of the Pellicule but never deletes these files.
+After a creation the assistant receives its settings, not its pixels, unless you ask it to look; **Paramètres › Génération** can also have it look at every image or every video: it says what it sees and what it would change, and never makes another one by itself. Originals are written to `output/image/`, `output/video/` and `output/son/`, under names that sort by date (`2026-11-17_14-32-05_krea-2_a3f9.png`); creations made by earlier versions stay in `output/` itself. Deleting a conversation takes its creations out of the Pellicule but never deletes these files.
 
 ## Generation
 

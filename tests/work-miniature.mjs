@@ -163,6 +163,25 @@ test('the miniature shows the take in progress as the conversation does, and bri
   assert.equal(mini.work, null);
 });
 
+test('(0.6.943) an image just made, its thumbnail not there yet, shows itself in the miniature', () => {
+  const { mini, part } = miniature(),
+    request = { workflowName: 'Krea 2', autoAllow: true },
+    // As the server keeps it: the record of an image has no `mediaType`.
+    record = { outputs: [{ originalUrl: '/media/generated/a/b/0', take: 15 }] };
+  for (const events of [['image', 'done'], ['done']]) {
+    mini.begin(WORK);
+    mini.place('corner');
+    mini.take({ type: 'start', request });
+    for (const type of events) mini.take({ type, request, record, index: 0, failed: false });
+    assert.deepEqual([part('work-mini-still').src, part('work-mini-still').hidden], ['/media/generated/a/b/0', false]);
+  }
+  // Never the file of a video in the place of a picture.
+  mini.begin(WORK);
+  mini.take({ type: 'start', request: video });
+  mini.take({ type: 'done', request: video, record: { mediaType: 'video', outputs: [{ originalUrl: '/media/generated/a/c/0' }] } });
+  assert.equal(part('work-mini-still').hidden, true);
+});
+
 test('the miniature says how long the take has been in the making, as its card does, then how long it took (0.6.93)', () => {
   const { mini, part, said } = miniature();
   mini.begin(WORK);

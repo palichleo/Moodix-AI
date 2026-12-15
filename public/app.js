@@ -29,7 +29,7 @@ import { takeContent } from './generation-runtime.mjs';
 import { setupAssets } from './assets-ui.mjs';
 import { clipPlayer } from './take-player.mjs';
 import { setupCopy } from './copy.mjs';
-import { ANY_CALL_WRITTEN, BOBINE_NOTE, CALL_WRITTEN, STUDIO_LINE, STUDIO_NOTE, callAt, callNote, closedCalls, conversationTitle, lastExchange, refusedLine, settledNotes, spokenText } from './transcript.mjs';
+import { ANY_CALL_WRITTEN, BOBINE_NOTE, CALL_WRITTEN, STUDIO_LINE, STUDIO_NOTE, askedAboutTakes, callAt, callNote, closedCalls, conversationTitle, lastExchange, lookNote, refusedLine, settledNotes, shownResult, spokenText } from './transcript.mjs';
 // (0.6.477, his decision N11 of 21/11) A creation made with boxes is told to the chat model by its caption and how
 // many boxes, never by the JSON MOSS Image read (public/layout-boxes.mjs).
 import { layoutCall, layoutSaid } from './layout-boxes.mjs';
@@ -87,7 +87,7 @@ const state = {
   models: [],
   detectedModels: [],
   modelName: '',
-  status: { state: 'stopped', vision: false, busy: false, logs: [] },
+  status: { state: 'stopped', busy: false, logs: [] },
   connected: false,
   thinking: true,
   messages: [],
@@ -1045,8 +1045,11 @@ function renderTranscript(messages, incomplete = false, { waiting = null } = {})
           // (0.6.552) A question of Moodix AI answered by the next message: said in its message, as it was.
           if (data?.status === 'denied' && typeof data.question === 'string' && data.question && !text)
             view.body.textContent = data.question;
+          // (0.6.943) What Moodix AI asked about takes, and the answer, where its block was.
+          if (text && askedAboutTakes(call))
+            view.generations.append(node('p', 'proposal-cancelled', callNote(call, result)));
           // A card left without an answer (the page closed while it waited): said where it was.
-          if (data?.status === 'cancelled' && data.unanswered === true && text && !made)
+          else if (data?.status === 'cancelled' && data.unanswered === true && text && !made)
             view.generations.append(node('p', 'proposal-cancelled', 'Proposition restée sans réponse.'));
         } catch {}
       }
@@ -3373,8 +3376,7 @@ async function addFiles(files) {
       if (isVideo(file)) state.videos.push({ id: reference.id, label: reference.label, name: reference.name });
       else images.push({ file, reference });
     }
-    // Shown to the model when it sees: its projector of vision, or its connection (remote-llm-ui.mjs).
-    if (images.length && (state.status?.remote ? state.status.remote.vision === true : state.config.projectorPath)) {
+    if (images.length && seesImages()) {
       const before = state.images,
         refs = [...before.map(image => image.ref), ...images.map(item => item.reference.label)],
         ids = [...before.map(image => image.resource), ...images.map(item => item.reference.id)];
@@ -4704,8 +4706,7 @@ async function sendMessage(event) {
     lastRender = 0,
     lastArchive = 0,
     usedTool = false,
-    // After an output the assistant has not seen (an image, or a video without the automatic
-    // analysis), it may only chain another tool: any text is withheld.
+    // After an output the assistant has not seen, it may only chain another tool: any text is withheld.
     silent = false,
     // The proposal of a video whose words Moodix is writing, its card to come under them.
     planFor = null;
@@ -4812,6 +4813,17 @@ async function sendMessage(event) {
     if (view.article?.dataset) view.article.dataset.regenerate = 'no';
     turnTime(view, started);
   }
+  /** The turn over on its creation, without a word of Moodix: it did not see it, or said nothing of it. */
+  function silentEnd() {
+    output = '';
+    reasoning = '';
+    view.silent = true;
+    view.body.replaceChildren();
+    view.reasoning.hidden = true;
+    view.thought?.hide();
+    complete = true;
+    turnTime(view, started);
+  }
   const started = performance.now(),
     loading = modelLoading(view);
   try {
@@ -4852,7 +4864,13 @@ async function sendMessage(event) {
       invalidCalls = 0,
       resourceReads = 0,
       briefing = false,
-      reviewRecord = null,
+      // (0.6.943) What was made in this turn that the user has Moodix AI look at: { record, images, callId }. Shown to
+      // it together once it asks for nothing more (`looking`), without a tool. Shown one by one with its tools at hand,
+      // and told to adapt its prompt « si une correction est utile », an image led to another.
+      toLook = [],
+      looking = false,
+      // The creations its next words are the analysis of, kept with each (saveReview).
+      reviewed = [],
       // A creation was made in this turn: the chat model comes back from the card before its next words (0.6.99).
       afterCreation = false,
       // (0.6.557) A request asked again with its reflection cut (`reasked`, once a turn); the next one is
@@ -4959,36 +4977,56 @@ async function sendMessage(event) {
       // The stream ended: the Éclipse rests (a tool, or the answer written).
       view.waiting = false;
       markThinking(view, false);
-      // (While it writes its words over a card, nothing is said in their place: planWords has its own.)
-      if (leaked && !output && !planFor) {
+      // (While it writes its words over a card, nothing is said in their place: planWords has its own. Nor of what it
+      // was shown, where no creation was asked.)
+      if (leaked && !output && !planFor && !looking) {
         output = allowTools
           ? 'Je n’ai pas pu lancer cet outil : la génération est peut-être indisponible en ce moment (voir les réglages). Renvoyez votre demande pour que je réessaie.'
           : 'Je ne peux pas lancer d’autre génération dans ce message. Renvoyez votre demande pour que je réessaie.';
       }
       if (silent && !request) {
-        // Nothing true to say about an unseen image: the image itself ends the turn.
-        output = '';
-        reasoning = '';
-        view.silent = true;
-        view.body.replaceChildren();
-        view.reasoning.hidden = true;
-        view.thought?.hide();
-        complete = true;
-        turnTime(view, started);
-        break;
+        if (!toLook.length) {
+          silentEnd();
+          break;
+        }
+        // (0.6.943) Nothing more to make: what it made is shown to it now, with no tool left. (The last four: more
+        // copies are more than a local context holds, as those of a series.)
+        const shown = toLook.splice(0).slice(-4);
+        for (const { callId } of shown) {
+          const told = history.find(message => message.role === 'tool' && message.tool_call_id === callId);
+          if (told) told.content = shownResult(told.content);
+        }
+        history.push({
+          role: 'user',
+          internal: true,
+          content: [
+            { type: 'text', text: lookNote(shown.map(item => item.record)) },
+            ...shown.flatMap(item => item.images).map(url => ({ type: 'image_url', image_url: { url } })),
+          ],
+        });
+        reviewed = shown.map(item => item.record);
+        looking = true;
+        silent = false;
+        allowTools = false;
+        resourceReads = 8;
+        output = reasoning = finishReason = '';
+        talk().archiveSnapshot = { messages: [...archiveMessages(history)], incomplete: true };
+        await persistConversation(talkId);
+        continue;
       }
       silent = false;
       render();
       if (
-        reviewRecord &&
+        reviewed.length &&
         !['resource', 'output', 'outputs', 'invalid'].includes(request?.kind) &&
         output.trim() &&
         finishReason !== 'length'
       ) {
         try {
-          await workflowsUI.saveReview(reviewRecord, output, request ? 'correction_requested' : 'reviewed');
+          for (const record of reviewed)
+            await workflowsUI.saveReview(record, output, request ? 'correction_requested' : 'reviewed');
           // One analysis per take (0.6.337): the words after a call sent back (« retry ») wrote over it.
-          reviewRecord = null;
+          reviewed = [];
         } catch (error) {
           notice(`Analyse de galerie non enregistrée : ${error.message}`);
         }
@@ -5038,6 +5076,10 @@ async function sendMessage(event) {
         continue;
       }
       if (!request) {
+        if (looking && !output.trim()) {
+          silentEnd();
+          break;
+        }
         complete = true;
         if (finishReason === 'length') view.note.textContent = 'Limite de sortie atteinte.';
         else {
@@ -5136,10 +5178,7 @@ async function sendMessage(event) {
         // conversation (compris.mjs), whose answer is the result of the call; then Moodix AI goes on.
         iterations++;
         view.generation = true;
-        const said = (await state.corner?.askTakes({ view, request, signal })) ?? {
-          status: 'cancelled',
-          message: 'Pas de réponse de l’utilisateur.',
-        };
+        const said = await state.corner.askTakes({ view, request, signal });
         history.push({ role: 'tool', tool_call_id: request.call.id, content: JSON.stringify(said) });
         talk().archiveSnapshot = { messages: [...archiveMessages(history)], incomplete: true };
         await persistConversation(talkId);
@@ -5271,7 +5310,7 @@ async function sendMessage(event) {
           }
           history.push({ role: 'tool', tool_call_id: request.call.id, content: JSON.stringify(result.metadata) });
           if (result.images.length) {
-            reviewRecord = { id: request.runId, conversationId: talkId };
+            reviewed = [{ id: request.runId, conversationId: talkId }];
             const outputId = request.runId + '/' + request.outputIndex;
             if (!history.some(message => message.outputId === outputId))
               history.push({
@@ -5522,11 +5561,13 @@ async function sendMessage(event) {
       // went to the model in one message (up to twenty: more than a local context holds), and what
       // it wrote was kept as the analysis of the last one alone. It looks at one when asked to.
       const review = state.generation?.reviewVideos === true,
-        lookAtImage = !request.mediaType && state.generation?.reviewImages === true && !request.series;
+        lookAtImage = !request.mediaType && state.generation?.reviewImages === true && !request.series,
+        // (0.6.943) By the request: the record of an image has no `mediaType`, and no image was ever looked at.
+        wanted = request.mediaType === 'video' ? review : lookAtImage;
       // Made from the Studio, the generator keeps its models for the next creation, and the chat
-      // model comes back with the next message: unless it has a creation to look at.
+      // model comes back with the next message: unless it has a creation to look at (one that sees images).
       // (0.6.551) Asked in the Chat and set in the Studio: the chat model comes back after it, as in the Chat before.
-      const kept = fromStudio && viaStudio && !(review && request.mediaType === 'video') && !lookAtImage;
+      const kept = fromStudio && viaStudio && !(wanted && seesImages());
       let result,
         // The image in hand was made at once, the Studio of its conversation not on screen (0.6.88).
         away = false;
@@ -5700,35 +5741,17 @@ async function sendMessage(event) {
       }
       answer(result.content);
       if (result.record || result.failed) state.status = await (await api('status')).json();
+      const look = wanted && Boolean(result.record) && !result.failed,
+        // (0.6.943) Said here of a model that sees no image, where it was asked to say it in its own words.
+        blind = look && !seesImages() ? 'Pas regardée : ce modèle de chat ne voit pas les images.' : '';
       if (kept && !result.denied) {
         // The creation is on the Studio's screen; the chat model stays unloaded until the next message.
+        if (blind) view.note.textContent = blind;
         complete = true;
         break;
       }
-      const looked =
-        (review && result.record?.mediaType === 'video') || (lookAtImage && result.record?.mediaType === 'image');
-      const reviewImages = looked && state.status.state === 'ready' && state.status.vision ? result.images : [];
-      reviewRecord = reviewImages.length ? result.record : null;
-      if (looked) {
-        history.push({
-          role: 'user',
-          internal: true,
-          content: [
-            {
-              type: 'text',
-              text: reviewImages.length
-                ? (result.record.mediaType === 'video'
-                    ? 'Vidéo : les images suivantes sont seulement des échantillons compressés horodatés (voir frame_times du résultat), sans audio. Elles ne prouvent pas la fluidité, le raccord temporel ni la dernière image exacte. Ne prétends pas avoir visionné toute la vidéo. Toute nouvelle génération nécessite sa propre confirmation utilisateur. '
-                    : '') +
-                  'Voici les copies réduites des sorties du workflow, dans le même ordre. Les originaux affichés à l’utilisateur ne font pas partie de ce contexte. Vérifie les indications reference_count, reference_capacity et reference_mode du résultat : elles décrivent les références réellement transmises au moteur de génération. reference_count décrit les références réellement fournies par Atelier ; reference_defaults décrit les entrées conservées du workflow. Zéro référence fournie ne prouve pas que le workflow est textuel. Respecte analysis_outputs pour associer les copies aux sorties ; ne prétends pas avoir vu une sortie sans copie. Pour comparer aux ressources pertinentes, consulte leurs images avec local_read_resource si elles ne sont pas présentes dans ce tour ; les descriptions seules ne suffisent pas. Décris les écarts de sujet, de composition, de couleurs et de détails, ainsi que les limites observées. Ne conclus pas à la fidélité ou à une fusion sans comparaison visuelle. Si une correction est utile et possible avec les entrées configurées, adapte ton prompt.'
-                : state.status.vision
-                  ? 'La génération est terminée, mais les copies pour l’analyse sont indisponibles. Signale que tu ne peux pas vérifier visuellement le résultat.'
-                  : 'La génération est terminée. Tu ne disposes pas de la vision : indique que tu ne peux pas vérifier visuellement le résultat.',
-            },
-            ...reviewImages.map(url => ({ type: 'image_url', image_url: { url } })),
-          ],
-        });
-      }
+      if (look && !blind && result.images.length)
+        toLook.push({ record: result.record, images: result.images, callId: request.call.id });
       if (result.denied) {
         // Refused in the confirmation window: the turn ends there, without an analysis of the
         // refusal. The model keeps it in its context for what the user asks next.
@@ -5761,12 +5784,14 @@ async function sendMessage(event) {
           ? (request.notes ?? []).join(' ')
           : '';
       view.note.textContent =
-        result.failed && result.record && !madeHeld(result.error) ? result.error || 'Analyse indisponible.' : routed;
+        result.failed && result.record && !madeHeld(result.error)
+          ? result.error || 'Analyse indisponible.'
+          : [routed, blind].filter(Boolean).join(' ');
       if (result.denied || result.failed || result.stopped || iterations >= (state.generation?.maxIterations || 10)) allowTools = false;
       // After a refusal or a failure the model explains it: it does not go on inspecting outputs.
       if (result.denied || result.failed) resourceReads = 8;
-      // Not seen (no analysis chosen for it): its text would only repeat what the user sees.
-      silent = Boolean(result.record && !looked && !result.failed);
+      // Not seen (yet, when the user has it looked at): its text would only repeat what the user sees.
+      silent = Boolean(result.record && !result.failed);
       talk().archiveSnapshot = { messages: [...archiveMessages(history)], incomplete: true };
       await persistConversation(talkId);
       view = assistantMessage(view);
@@ -8647,6 +8672,8 @@ const firstWords = text => String(text ?? '').trim().split(/(?<=[.!?…])\s/)[0]
 /**
  * (0.6.603) A block « Compris » that asks (remarks about several takes, a doubt between two): drawn in the conversation
  * with the pictures of those takes; its answer, as the model reads it. The pill lights meanwhile.
+ * (0.6.943) Declined under a status of its own: « cancelled » is a creation stopped, whose words a large model is not
+ * given (lib/model-wording.mjs, ORDERED).
  */
 let askingTakes = null;
 async function askTakes({ view, request, signal }) {
@@ -8682,12 +8709,12 @@ async function askTakes({ view, request, signal }) {
       return answer.validated
         ? { status: 'validated', items: answer.items, message: 'L’utilisateur a validé : agis selon ces lignes.' }
         : {
-            status: 'cancelled',
+            status: 'not_validated',
             message: 'L’utilisateur a annulé : ne fais rien de ces remarques, demande-lui ce qu’il veut.',
           };
     return Number.isInteger(answer.take)
       ? { status: 'chosen', take: answer.take, message: `L’utilisateur a choisi la prise ${answer.take}.` }
-      : { status: 'cancelled', message: 'L’utilisateur n’a pas choisi.' };
+      : { status: 'not_chosen', message: 'L’utilisateur n’a pas choisi.' };
   } finally {
     askingTakes = null;
     sayPill();

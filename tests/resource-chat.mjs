@@ -30,7 +30,7 @@ test('grouped resource frames retain their separate labels and never enter saved
       messages: [],
       images: [],
       videos: [],
-      status: { state: 'ready', vision: true },
+      status: { state: 'ready' },
       thinking: false,
     },
     requests = [],

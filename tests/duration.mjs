@@ -2,7 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { ToolCatalog, framesFor } from '../lib/tool-catalog.mjs';
+import { readdir, readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { filmToolFor } from '../lib/film-tool.mjs';
+import { FILM_NOTE, ToolCatalog, framesFor } from '../lib/tool-catalog.mjs';
 import { resolveNativeWorkflow, validateNativeWorkflow } from '../lib/native-workflows.mjs';
 
 const MINIMAX_FRAMES = [124, 141, 158, 175, 192, 209, 226, 243, 260, 277, 294, 311, 328, 345];
@@ -95,13 +98,58 @@ test('(0.6.461) a film asked of one clip: the card says where a film is made, an
     media,
   );
   assert.equal(more.notes.includes(film), false);
-  // A capable model is told how long one clip is, and what a film of several shots is; the local one as before.
+  // A capable model is told how long one clip is, and where a longer film goes; the local one by the tool of the film.
   const told = async wording =>
     (await tools.definitions(undefined, wording ? { wording } : {})).find(tool => tool.function.name === 'create_video')
       .function.parameters.properties.duration.description;
-  assert.match(await told(CAPABLE), /One clip is 14\.38 seconds at most here\. A longer film, or several shots/);
-  assert.match(await told(CAPABLE), /propose its first shot only.*Bobine page/);
-  assert.doesNotMatch(await told(), /Bobine|at most here/);
+  assert.match(
+    await told(CAPABLE),
+    / One clip is 14\.38 seconds at most here; up to 2 seconds more are brought back to it\. A longer film does not fit in one clip: /,
+  );
+  assert.doesNotMatch(await told(), /make_film|at most here/);
+});
+
+test('(0.6.943) the length said of a clip is that of the model the video goes to, whatever is installed', async () => {
+  // The longest of every model was said: 14,38 s (MiniMax H3), where LTX 2.5, taken since the 27/11 when the user names
+  // none, makes 10,04 s. Asked for 14 s, the chat proposed a clip, and the router made a film of the Bobine of it.
+  const { CAPABLE, RAILS } = await import('../lib/model-wording.mjs');
+  const folder = fileURLToPath(new URL('../runner/workflows/', import.meta.url)),
+    shipped = [];
+  for (const file of (await readdir(folder)).filter(name => name.endsWith('.json')).sort()) {
+    const workflow = JSON.parse(await readFile(folder + file, 'utf8'));
+    if (workflow.mediaType === 'video') shipped.push({ ...workflow, ready: true, builtin: true });
+  }
+  const video = async (list, options) => {
+    const catalog = new ToolCatalog({ list: async () => list }),
+      tools = await catalog.definitions(undefined, options);
+    return { catalog, tools, create: tools.find(tool => tool.function.name === 'create_video')?.function };
+  };
+  const { create, tools } = await video(shipped, { wording: CAPABLE });
+  assert.match(
+    create.parameters.properties.duration.description,
+    / One clip is 10\.04 seconds at most here with LTX 2\.5, the model used when the user names none \(14\.38 with MiniMax H3 Omni or pi H3, 5\.06 with Wan 2\.2\); up to 2 seconds more/,
+  );
+  assert.match(filmToolFor({ clips: tools.clips }).function.description, /\(more than 12 seconds in all; 16 with MiniMax H3 Omni or pi H3 when/);
+  // Every choice of models that make a video, with one of them still to download too: what is said is what is made.
+  const makers = shipped.filter(workflow => workflow.enabled && ['MiniMax H3 Omni', 'LTX 2.5', 'pi H3', 'Wan 2.2'].includes(workflow.name));
+  assert.equal(makers.length, 4);
+  let compared = 0;
+  for (let mask = 1; mask < 16; mask++)
+    for (const lacking of [null, 'LTX 2.5']) {
+      const list = makers
+        .filter((_, at) => mask & (1 << at))
+        .map(workflow => (workflow.name === lacking ? { ...workflow, ready: false, unavailableKind: 'files' } : workflow));
+      const { catalog, tools, create } = await video(list, { wording: RAILS });
+      // (Nothing makes a video from words alone: Wan 2.2 by itself starts from an image.)
+      const ask = duration => catalog.route('create_video', { prompt: 'x', intention: 'y', duration }, media).catch(() => null),
+        usual = await ask(5);
+      if (!create || !usual) continue;
+      assert.equal(tools.clips.name, usual.workflow.name, list.map(item => item.name).join());
+      const film = Number(/more than (\d+) seconds/.exec(filmToolFor({ clips: tools.clips }).function.description)[1]);
+      for (let seconds = 1; seconds <= 30; seconds++, compared++)
+        assert.equal(seconds > film, (await ask(seconds)).notes.includes(FILM_NOTE), `${tools.clips.name} ${seconds} s`);
+    }
+  assert.ok(compared > 500, String(compared));
 });
 
 test('a locked clip length keeps the workflow’s value and tells the model', async () => {

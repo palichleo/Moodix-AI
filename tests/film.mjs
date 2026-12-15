@@ -23,13 +23,22 @@ import { callNote } from '../public/transcript.mjs';
 const call = (name, args) => ({ id: 'call_1', type: 'function', function: { name, arguments: JSON.stringify(args) } });
 const ASKED = 'Fais un film de 30 secondes en trois plans sur un astronaute.';
 
-test('the tool of a film: one argument, the request of the user; said longer than the longest clip here', () => {
-  const rails = filmToolFor({ longest: 15.04 }).function,
-    capable = filmToolFor({ capable: true, longest: 15.04 }).function;
+test('the tool of a film: one argument, the request of the user; said longer than a clip of the model in use', () => {
+  const clips = { name: 'LTX 2.5', longest: 10.04, others: [] },
+    rails = filmToolFor({ clips }).function,
+    capable = filmToolFor({ capable: true, clips }).function;
   assert.equal(rails.name, FILM_TOOL);
   assert.deepEqual([rails.parameters.required, Object.keys(rails.parameters.properties)], [['request'], ['request']]);
-  assert.match(rails.description, /^A film longer than one clip \(more than 15 seconds in all\): call this, never create_video\./);
-  assert.match(capable.description, /in place of create_video.*longer than one clip \(more than 15 seconds in all\)/);
+  // (0.6.943) Two seconds more than the model makes at once are still a clip, as the router has it (FILM_BEYOND).
+  assert.match(rails.description, /^A film longer than one clip \(more than 12 seconds in all\): call this, never create_video\./);
+  assert.match(capable.description, /in place of create_video.*longer than one clip \(more than 12 seconds in all\)/);
+  // A model the user may name makes longer ones: said; one that makes shorter ones changes nothing here.
+  const others = [{ name: 'pi H3', longest: 14.38 }, { name: 'Wan 2.2', longest: 5.06 }, { name: 'MiniMax H3', longest: 14.38 }];
+  for (const words of [false, true])
+    assert.match(
+      filmToolFor({ capable: words, clips: { ...clips, others } }).function.description,
+      /\(more than 12 seconds in all; 16 with pi H3 or MiniMax H3 when the user names it\)/,
+    );
   // Without a length known: no number is invented.
   assert.doesNotMatch(filmToolFor().function.description, /seconds in all/);
   // A conversation that keeps its call is read again (lib/native-messages.mjs).
@@ -94,17 +103,14 @@ const minimax = () =>
     references: [{ id: 'source', role: 'source_video', required: false, name: 'Vidéo à prolonger' }],
   });
 
-test('the catalog says the longest clip, and names the tool of the film to a capable model in the Chat only', async () => {
+test('the catalog says how long a clip is, and names the tool of the film to a capable model', async () => {
   const catalog = new ToolCatalog({ list: async () => [{ ...minimax(), ready: true }] }),
-    plain = await catalog.definitions(undefined, { wording: CAPABLE }),
-    chat = await catalog.definitions(undefined, { wording: CAPABLE, film: true }),
-    duration = list => list.find(tool => tool.function.name === 'create_video').function.parameters.properties.duration;
-  assert.equal(plain.longest, 14.38, 'the longest clip of a new video, in seconds');
-  assert.equal(chat.longest, plain.longest);
+    tools = await catalog.definitions(undefined, { wording: CAPABLE }),
+    { duration } = tools.find(tool => tool.function.name === 'create_video').function.parameters.properties;
+  assert.deepEqual(tools.clips, { name: 'MiniMax H3', longest: 14.38, others: [] }, 'the clips of a new video, in seconds');
   // Not a property a request to a model would carry.
-  assert.deepEqual(Object.keys(plain).includes('longest'), false);
-  assert.match(duration(chat).description, /call make_film for it, never this tool\.$/);
-  assert.match(duration(plain).description, /propose its first shot only.*Bobine page/);
+  assert.deepEqual(Object.keys(tools).includes('clips'), false);
+  assert.match(duration.description, /call make_film for it, never this tool\.$/);
   // The note the net reads on a proposal (server.mjs) is the one the catalog writes.
   assert.match(FILM_NOTE, /se monte dans la Bobine/);
 });

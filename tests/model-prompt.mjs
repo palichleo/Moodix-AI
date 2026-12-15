@@ -9,6 +9,7 @@ import { CAPABLE, RAILS } from '../lib/model-wording.mjs';
 import { ModelChoices } from '../lib/model-choices.mjs';
 import { ModelDirector } from '../lib/model-director.mjs';
 import { adaptTools } from '../lib/model-prompt.mjs';
+import { filmToolFor } from '../lib/film-tool.mjs';
 import { check } from '../lib/model-guard.mjs';
 import { cloudId, localEntries } from '../lib/model-table.mjs';
 
@@ -120,6 +121,43 @@ test('changer le modèle par défaut change ce que le modèle de chat reçoit', 
   // Rendu à Moodix : de nouveau au caractère près.
   await choices.setDefault('video', null);
   assert.equal(await video(CAPABLE), plain);
+});
+
+test('(0.6.943) la longueur d’un clip dite au modèle de chat est celle du modèle choisi par défaut, local ou CLOUD', async t => {
+  const workflows = await shippedWorkflows(),
+    catalog = new ToolCatalog({ list: async () => workflows }),
+    choices = new ModelChoices(await folder(t)),
+    director = new ModelDirector({ workflows: { list: async () => workflows }, choices, cloud: cloudOf([SEEDANCE]) }),
+    id = name => workflows.find(item => item.name === name).id,
+    told = async wording => {
+      const tools = await director.adapt(await catalog.definitions(undefined, { wording }), { capable: wording === CAPABLE });
+      return {
+        duration: tools.find(tool => tool.function.name === 'create_video').function.parameters.properties.duration.description,
+        film: /\((more than [^)]*)\)/.exec(filmToolFor({ clips: tools.clips }).function.description)[1],
+      };
+    };
+  await choices.setAdded(cloudId(SEEDANCE.name), true);
+  const own = await told(CAPABLE);
+  assert.match(own.duration, /One clip is 10\.04 seconds at most here with LTX 2\.5, the model used when the user names none \(14\.38 with/);
+  // pi H3 choisi : 14 s tiennent dans un clip, qui part avec lui (ModelDirector.steer).
+  await choices.setDefault('video', id('pi H3'));
+  const pi = await told(CAPABLE);
+  assert.match(
+    pi.duration,
+    /One clip is 14\.38 seconds at most here with pi H3, the model used when the user names none \(10\.04 with LTX 2\.5, 5\.06 with Wan 2\.2\); up to 2 seconds more/,
+  );
+  assert.doesNotMatch(pi.duration, /with LTX 2\.5, the model used/);
+  for (const wording of [RAILS, CAPABLE]) assert.equal((await told(wording)).film, 'more than 16 seconds in all');
+  // Le modèle local ne lit pas de longueur dans create_video : son texte ne change pas.
+  assert.doesNotMatch((await told(RAILS)).duration, /One clip/);
+  // Un modèle CLOUD par défaut : la sienne, d'après son catalogue.
+  await choices.setDefault('video', cloudId(SEEDANCE.name));
+  const cloud = await told(CAPABLE);
+  assert.match(cloud.duration, /One clip is 15 seconds at most here with Seedance 2\.0 Mini, the model used .* \(14\.38 with MiniMax H3 Omni or pi H3, 10\.04 with/);
+  assert.equal(cloud.film, 'more than 17 seconds in all');
+  // Rendu à Moodix : comme avant.
+  await choices.setDefault('video', null);
+  assert.deepEqual(await told(CAPABLE), own);
 });
 
 test('« Quand il le choisit » réécrit est ce que Moodix AI lit, à la place du texte d’origine', async t => {

@@ -394,3 +394,22 @@ test('the copies an analysis showed are said gone once their turn is over, never
   const studio = { role: 'user', internal: true, content: 'Studio · Image : un renard\n\n' + STUDIO_NOTE };
   assert.deepEqual(settledNotes([studio, next])[0], studio);
 });
+
+test('(0.6.943) what Moodix AI asked about takes is said by its answer, never as a creation stopped', () => {
+  const asked = (name, data) => {
+    const made = { id: 'c1', type: 'function', function: { name, arguments: '{}' } };
+    return callNote(made, data && { role: 'tool', tool_call_id: 'c1', content: JSON.stringify(data) });
+  };
+  const items = takes => takes.map(take => ({ take, understood: 'x' }));
+  assert.equal(asked('confirm_remarks', { status: 'validated', items: items([7]) }), 'Remarques validées : prise 7.');
+  assert.equal(asked('confirm_remarks', { status: 'validated', items: items([7, 9, 12]) }), 'Remarques validées : prises 7, 9 et 12.');
+  assert.equal(asked('ask_between', { status: 'chosen', take: 9 }), 'Prise 9 choisie.');
+  // Declined, left by a page that closed (closedCalls), or without any result.
+  for (const left of [{ status: 'not_validated' }, { status: 'cancelled', unanswered: true }, null])
+    assert.equal(asked('confirm_remarks', left), 'Remarques laissées sans suite.');
+  for (const left of [{ status: 'not_chosen' }, { status: 'cancelled', unanswered: true }, null])
+    assert.equal(asked('ask_between', left), 'Question laissée sans réponse.');
+  // Sent back to the model before the user saw anything: the line of any call sent back.
+  const refused = { status: 'error', message: 'items doit donner…', note: 'Appel refusé avant toute génération. Corrige…' };
+  assert.equal(asked('confirm_remarks', refused), 'Moodix AI a revu sa demande.');
+});

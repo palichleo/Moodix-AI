@@ -439,6 +439,12 @@ export function setupMiniature({
     words = text;
     if (phase === 'answer') paint();
   }
+  /** The picture of a take just made: its thumbnail, its copy for the model, else an image itself (no `mediaType`). */
+  function madePicture(record, index = 0) {
+    const output = record?.outputs?.[index] ?? {},
+      image = (record?.mediaType ?? 'image') === 'image';
+    return output.thumbUrl || output.analysisDataUrl || (image && output.originalUrl) || '';
+  }
   /** A card of the conversation says where its take is (generation-ui.mjs, `onLive`). */
   function take(event = {}) {
     if (!work || !running) return;
@@ -471,13 +477,13 @@ export function setupMiniature({
       if (phase !== 'making') return;
     } else if (event.type === 'image') {
       const output = event.record?.outputs?.[event.index ?? 0] ?? {};
-      picture = output.thumbUrl || output.analysisDataUrl || (event.record?.mediaType === 'image' ? output.originalUrl : '') || picture;
+      picture = madePicture(event.record, event.index) || picture;
       if (Number.isInteger(output.take)) work.take = output.take;
     } else if (event.type === 'done') {
       stopFlux();
       if (event.record || !event.failed) {
         const output = event.record?.outputs?.[0] ?? {};
-        picture ||= output.thumbUrl || output.analysisDataUrl || (event.record?.mediaType === 'image' ? output.originalUrl : '') || '';
+        picture ||= madePicture(event.record);
         const number = Number.isInteger(output.take) ? output.take : work.take;
         phase = 'done';
         fraction = 1;

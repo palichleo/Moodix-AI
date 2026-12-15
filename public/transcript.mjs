@@ -30,6 +30,20 @@ const LOOKED = {
   local_read_output: 'A regardé une création précédente.',
   local_read_resource: 'A regardé une ressource de la bibliothèque.',
 };
+// (0.6.943) What Moodix AI asked about takes in a block « Compris » (lib/remarks-tool.mjs), from its answer: no
+// creation was asked, and none is said interrupted.
+const ASKED = {
+  confirm_remarks: ({ status, items }) => {
+    const said = status === 'validated' && Array.isArray(items) ? items : [],
+      takes = said.map(item => item?.take).filter(Number.isInteger);
+    if (!takes.length) return 'Remarques laissées sans suite.';
+    const list = takes.length > 1 ? takes.slice(0, -1).join(', ') + ' et ' + takes.at(-1) : takes[0];
+    return `Remarques validées : prise${takes.length > 1 ? 's' : ''} ${list}.`;
+  },
+  ask_between: ({ take }) => (Number.isInteger(take) ? `Prise ${take} choisie.` : 'Question laissée sans réponse.'),
+};
+/** Whether `call` asked the user about takes: its line goes where its block was, under the words written with it. */
+export const askedAboutTakes = call => Object.hasOwn(ASKED, call?.function?.name ?? '');
 
 /**
  * What a creation that failed tells the model while its message is answered: no tool is left for
@@ -54,7 +68,34 @@ const inJSON = text => JSON.stringify(text).slice(1, -1);
 export const COPIES_SETTLED =
   'Les copies réduites de cette génération ont été regardées pour son analyse ; ' +
   'elles ne font plus partie de ce contexte.';
-const COPIES = 'Voici les copies réduites des sorties du workflow';
+const COPIES = 'Voici les copies réduites de';
+/**
+ * (0.6.943) What the model is told with the copies of what it made in its turn (`records`), when the user has it look
+ * at each image or video: what to say, and that a correction is the user's to ask (app.js: no tool is left to it then).
+ */
+export function lookNote(records) {
+  const takes = records.flatMap(record => record.outputs ?? []).map(output => output?.take).filter(Number.isInteger),
+    video = records.some(record => record.mediaType === 'video');
+  return (
+    `${COPIES} ce que tu viens de créer${takes.length ? ` (PRISE ${takes.join(', PRISE ')})` : ''}. ` +
+    (video
+      ? 'Une vidéo est une planche d’images numérotées, avec leur temps : ni son mouvement ni son son ne s’y voient. '
+      : '') +
+    'Dis à l’utilisateur, dans sa langue et en deux ou trois phrases, ce que tu y vois et ce qui s’écarte de sa ' +
+    'demande. Tu ne peux rien créer dans cette réponse : une correction utile, propose-la, il décidera.'
+  );
+}
+/**
+ * (0.6.943) The result of a creation (`content`) once the model was shown its copy: what its note says of one it has
+ * not seen (write nothing of it, end without a word) goes, how to change it later stays (generation-runtime.mjs,
+ * takeContent).
+ */
+const UNSEEN = / Tu ne l’as pas vue : .*?(?= Pour la changer ensuite|$)/s;
+export function shownResult(content) {
+  const result = JSON.parse(content);
+  if (typeof result.note === 'string') result.note = result.note.replace(UNSEEN, '');
+  return JSON.stringify(result);
+}
 // What a message says when it is words alone: one that still holds its copies says what is true, and stays.
 const wordsOf = content =>
   typeof content === 'string'
@@ -201,6 +242,7 @@ export function callNote(call, result) {
     if (result?.role === 'tool' && result.tool_call_id === call.id) data = JSON.parse(result.content);
   } catch {}
   if (name.startsWith('local_')) return data && /loaded$/.test(data.status ?? '') ? (LOOKED[name] ?? '') : '';
+  if (askedAboutTakes(call) && data?.status !== 'error') return ASKED[name](data ?? {});
   const made = MADE[name] ?? 'Génération';
   if (!data) return `${made} : génération interrompue.`;
   if (data.run_id) return '';

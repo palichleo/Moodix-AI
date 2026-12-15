@@ -210,8 +210,8 @@ export function setupGenerationRuntime({
     signal,
     onProgress,
     onImage = () => {},
-    // `review`: the storyboard of a generated video is handed to the model with the result;
-    // `reviewImages`: the copy of a generated image, when the user chose it in the settings.
+    // `review`, `reviewImages`: the user has the model look at each video, at each image: their copies are made for a
+    // creation of the Studio too (app.js shows them to it once nothing more is asked of it).
     // `conversationId`: the conversation of the work (0.6.81: the user may open another meanwhile;
     // its take is still its own), the one shown when it starts otherwise.
     options = {},
@@ -416,8 +416,6 @@ export function setupGenerationRuntime({
       let images = [],
         dimensions = record.outputs.map(() => null),
         frames = record.outputs.map(() => null),
-        storyboards = record.outputs.map(() => null),
-        analysisOutputs = [],
         error =
           job.state === 'done' ? '' : job.error || 'La génération a été interrompue après production de la sortie.';
       onProgress('Préparation des copies pour la vision…');
@@ -433,14 +431,8 @@ export function setupGenerationRuntime({
           const image = originals.prepared[index];
           if (!image) continue;
           // A video reaches the model as one storyboard image; an image as its compressed copy.
-          const copies = image.storyboard ? [image.storyboard.url] : [image.url];
-          analysisOutputs.push({
-            output_index: index,
-            image_indices: copies.map((_, offset) => images.length + offset),
-          });
           frames[index] = image.frames || null;
-          storyboards[index] = image.storyboard || null;
-          images.push(...copies);
+          images.push(image.storyboard ? image.storyboard.url : image.url);
           record.outputs[index].analysisDataUrl = image.url;
           const size = image.width && image.height ? { width: image.width, height: image.height } : null;
           dimensions[index] = size;
@@ -474,7 +466,7 @@ export function setupGenerationRuntime({
         }
       }
       return {
-        content: takeContent(record, { request, studio, review, reviewImages, images, analysisOutputs, storyboards, error }),
+        content: takeContent(record, { request, studio, error }),
         images,
         record,
         failed: !!error,
@@ -500,13 +492,11 @@ export function setupGenerationRuntime({
  * The result of a creation for the model, from its record (a take of the gallery): what requestTool
  * gives its call once the take is made, and what a page writes for a call whose take was made while
  * no page followed it (0.6.82, take-recovery.mjs: `request` is then its call alone, nothing attached).
- * `review`, `reviewImages`: whether the model looks at it (its copies in `images`, `analysisOutputs`,
- * the storyboards of a video); `error`: what went wrong after the take was made.
+ * `error`: what went wrong after the take was made.
+ * (0.6.943) Never that its copy is joined: when the user has the model look at what it makes, its copy comes after, and
+ * the note of this result is settled then (transcript.mjs, lookNote and shownResult).
  */
-export function takeContent(
-  record,
-  { request = null, studio = false, review = false, reviewImages = false, images = [], analysisOutputs = [], storyboards = [], error = '' } = {},
-) {
+export function takeContent(record, { request = null, studio = false, error = '' } = {}) {
   // A character put in a video: what to call again to change it (the video followed, not
   // the result; the same character), said with the result for the next request.
   const again = replacedAgain(request, record);
@@ -558,18 +548,6 @@ export function takeContent(
     reference_default_count: record.parameters.reference_default_count ?? 0,
     reference_defaults: record.parameters.reference_defaults || [],
     ...(record.mediaType === 'video' ? { stage: record.parameters.stage } : {}),
-    ...(record.mediaType === 'video' && review
-      ? {
-          analysis_outputs: analysisOutputs,
-          storyboards: storyboards.map((board, index) => ({
-            output: index,
-            layout: board ? `${board.columns}x${board.rows}` : null,
-            times: board?.times.map(time => Math.round(time * 100) / 100) || [],
-          })),
-          inspection_limit:
-            'Each attached image is a storyboard of one output: frames read left to right then top to bottom, each stamped with its order and time in seconds. It shows the progression of the clip, not continuous motion; no audio.',
-        }
-      : {}),
     ...(again ? { replace_again: again } : {}),
     reference_count: record.parameters?.reference_count ?? null,
     reference_capacity: record.parameters?.reference_capacity ?? null,
@@ -582,13 +560,9 @@ export function takeContent(
         'extend_video ne fait que la prolonger dans le temps. La taille et la place du personnage sont celles de ce qu’il remplace : un prompt ne les change pas, dis-le si on te le demande.'
       : record.mediaType === 'audio'
         ? 'Son généré et proposé à l’écoute de l’utilisateur. Tu ne peux pas l’entendre : n’écris ni commentaire ni description, ton texte ne serait pas affiché. Si la demande exige encore une génération, appelle l’outil ; chaque son demande la confirmation de l’utilisateur. Sinon termine sans texte.'
-        : !(record.mediaType === 'video' ? review : reviewImages)
-          ? record.mediaType === 'video'
-            ? 'Vidéo générée et affichée à l’utilisateur. Tu ne l’as pas vue : n’écris ni commentaire ni description, ton texte ne serait pas affiché. Si la demande exige encore une génération, appelle l’outil ; chaque vidéo demande la confirmation de l’utilisateur. Si l’utilisateur demande une vérification, consulte sa planche d’images avec local_read_output (run_id et output_index), sans demander son identifiant. Sinon termine sans texte.'
-            : 'Image générée et affichée à l’utilisateur. Tu ne l’as pas vue : n’écris ni commentaire ni description, ton texte ne serait pas affiché. Si la demande exige encore une génération, appelle l’outil. Si l’utilisateur a demandé une vérification, consulte la copie compressée avec local_read_output (run_id et output_index), sans demander son identifiant. Sinon termine sans texte.'
-          : images.length
-            ? 'Les images jointes sont les copies réduites des sorties identifiées par analysis_outputs (indices à partir de zéro). Les sorties sans copie ne sont pas vérifiables visuellement. Les entrées optionnelles absentes conservent leurs valeurs dans le workflow ; elles ne sont pas des références fournies par l’utilisateur. Les originaux sont dans la galerie.'
-            : 'Les originaux sont dans la galerie. Aucune copie visuelle n’est disponible pour vérifier le résultat.',
+        : record.mediaType === 'video'
+          ? 'Vidéo générée et affichée à l’utilisateur. Tu ne l’as pas vue : n’écris ni commentaire ni description, ton texte ne serait pas affiché. Si la demande exige encore une génération, appelle l’outil ; chaque vidéo demande la confirmation de l’utilisateur. Si l’utilisateur demande une vérification, consulte sa planche d’images avec local_read_output, par son numéro. Sinon termine sans texte.'
+          : 'Image générée et affichée à l’utilisateur. Tu ne l’as pas vue : n’écris ni commentaire ni description, ton texte ne serait pas affiché. Si la demande exige encore une génération, appelle l’outil. Si l’utilisateur a demandé une vérification, consulte la copie compressée avec local_read_output, par son numéro. Sinon termine sans texte.',
     // (0.6.528) An object in 3D, shown to the user: its own words, never those of an image.
     ...(record.mediaType === 'object'
       ? {

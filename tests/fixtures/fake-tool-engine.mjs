@@ -87,6 +87,18 @@ const server = http.createServer(async (req, res) => {
     send(res, { choices: [{ delta: { content: 'Ordinary chat, no generation.' }, finish_reason: 'stop' }] });
     return res.end('data: [DONE]\n\n');
   }
+  // (0.6.943) « generate call <tool> <its arguments in JSON> »: that very call, as a model offered that tool makes it
+  // (those of the takes a message names, lib/remarks-tool.mjs). What the server adds after the words is left aside.
+  const given = /^generate call (\w+) (\{.*?\})(?:\s+\[(?:References|Takes)\b|$)/s.exec(text);
+  if (given) {
+    const [, name, args] = given;
+    if (!body.tools?.some(tool => tool.function?.name === name)) send(res, { error: `${name} was not offered.` });
+    else {
+      const call = { index: 0, id: 'call_given', type: 'function', function: { name, arguments: args } };
+      send(res, { choices: [{ delta: { tool_calls: [call] }, finish_reason: 'tool_calls' }] });
+    }
+    return res.end('data: [DONE]\n\n');
+  }
   const video = text.startsWith('generate video'),
     toolName = video ? 'create_video' : 'create_image';
   if (!body.tools?.some(tool => tool.function?.name === toolName)) {

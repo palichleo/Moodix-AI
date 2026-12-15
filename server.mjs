@@ -1831,11 +1831,11 @@ export async function createApplication({
               draft:
                 run.mediaType === 'video' && run.parameters?.stage === 'draft' && Boolean(run.parameters?.replay_args),
             })),
-        }, { wording, film: true }), { available, capable: wording === CAPABLE })),
+        }, { wording }), { available, capable: wording === CAPABLE })),
       );
       // (Offered with the videos alone: where no model makes one, there is no film to lay.)
       if (made.some(item => item.function.name === 'create_video'))
-        definitions.push(filmToolFor({ capable: wording === CAPABLE, longest: made.longest }));
+        definitions.push(filmToolFor({ capable: wording === CAPABLE, clips: made.clips }));
       // (0.6.603, l'atelier, étape 3) A message that names takes (« [Prise 183] »): what Moodix AI understood of each,
       // or a question between two of them, answered in a block « Compris » of the page (lib/remarks-tool.mjs).
       definitions.push(...takeToolsFor(body.messages, { capable: wording === CAPABLE }));
@@ -4526,7 +4526,7 @@ export async function createApplication({
             // (0.6.603) Nothing is made: the page asks the user in a block « Compris », the answer is the result.
             const call = nativeFields({ role: 'assistant', tool_calls: calls }).tool_calls[0];
             try {
-              await emit({ local_tool_request: takeToolRequest(call) });
+              await emit({ local_tool_request: takeToolRequest(call, body.messages) });
             } catch (error) {
               await rejectCall(call, error);
             }
@@ -4586,7 +4586,9 @@ export async function createApplication({
                 : [];
             // (0.6.100) The other prompts of a series are looked at for a large model only: the local
             // one, sent back for them, wrote them in its answer and made no call (lib/thin-prompt.mjs).
-            const thin = fullPrompts ? thinNote(body.messages, call, { series: wordingOf(chat.connection) === CAPABLE }) : '';
+            let thin = fullPrompts ? thinNote(body.messages, call, { series: wordingOf(chat.connection) === CAPABLE }) : '';
+            // (0.6.943) Never an instruction to the model that edits the images given, short as its guide asks.
+            if (thin && (await runtime.readsInstruction(call, body.conversationId))) thin = '';
             if (unseen.length && readsOf(body.turnId) + unseen.length <= READS_PER_TURN) {
               countReads(body.turnId, unseen.length);
               // The model makes its call again once it has seen them: a video not talked over yet

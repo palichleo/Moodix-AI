@@ -63,7 +63,10 @@ function fakeEngine(outputDir, { onGenerate = () => {}, onRelease = () => {}, fl
       return {
         state: this.state,
         error: '',
-        capabilities: { krea2: { ready: true, mediaType: 'image', reason: '' } },
+        capabilities: {
+          krea2: { ready: true, mediaType: 'image', reason: '' },
+          qwen_image_edit: { ready: true, mediaType: 'image', reason: '' },
+        },
       };
     },
     async unload() {},
@@ -535,8 +538,9 @@ test(
  * (0.6.460) `source`: its workflow takes an image to modify, as Krea 2 does; `vision`: the local model
  * sees images (its projector). `upload` keeps an image as a reference of the project, `attach` joins
  * one to a message as the page stores it (its file in the conversation).
+ * (0.6.943) `edit`: Qwen-Image-Edit beside it, its files in the layouts its family checks.
  */
-async function boatsApp({ fullPrompts = false, remote = null, source = false, vision = false } = {}) {
+async function boatsApp({ fullPrompts = false, remote = null, source = false, vision = false, edit = false } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'native-series-'));
   let app;
   const outputDir = join(root, 'output');
@@ -609,6 +613,41 @@ async function boatsApp({ fullPrompts = false, remote = null, source = false, vi
       loras: [],
       references: source ? [{ id: 'source', role: 'img2img', name: 'Source image', required: false }] : [],
     });
+    if (edit) {
+      const family = 'qwen_image_edit',
+        files = {
+          model: { 'img_in.weight': [3072, 64], 'txt_in.weight': [3072, 3584] },
+          textEncoder: { 'model.embed_tokens.weight': [4, 3584], 'visual.merger.mlp.2.weight': [3584, 5120] },
+          vae: { 'encoder.conv1.weight': [96, 3, 3, 3, 3], 'decoder.conv1.weight': [384, 16, 3, 3, 3] },
+          stepLora: { 'transformer_blocks.0.attn.add_q_proj.lora_down.weight': [1, 3072] },
+        },
+        components = { tokenizer: { policy: 'fixed', asset: 'edit-tokenizer' } };
+      for (const [kind, tensors] of Object.entries(files)) {
+        const path = join(root, `edit-${kind}.safetensors`);
+        await checkpoint(path, tensors);
+        await api('generation/assets', { id: 'edit-' + kind, path, kind, family });
+        components[kind] = { policy: 'fixed', asset: 'edit-' + kind };
+      }
+      await api('generation/assets', { id: 'edit-tokenizer', path: join(root, 'tokenizer'), kind: 'tokenizer', family });
+      await api('generation/workflows', {
+        schemaVersion: 1,
+        id: 'integration-edit',
+        name: 'Retouche',
+        description: 'Change an image',
+        enabled: true,
+        pipeline: family,
+        mediaType: 'image',
+        components,
+        parameters: {
+          prompt: { policy: 'model', type: 'string' },
+          seed: { policy: 'fixed', value: 99 },
+          steps: { policy: 'fixed', value: 8 },
+          cfg: { policy: 'fixed', value: 1 },
+        },
+        loras: [],
+        references: [{ id: 'source', role: 'edit_image', name: 'Image to change', required: true }],
+      });
+    }
     const modelPath = join(root, 'llm.gguf'),
       projectorPath = vision ? join(root, 'vision.gguf') : '';
     await writeFile(modelPath, 'GGUF\x03\0\0\0');
@@ -774,6 +813,54 @@ test('a series whose prompts are one-liners is sent back once: the images to wri
     }
   }
 });
+
+test(
+  '(0.6.943) an instruction to the model that edits the image given, short as its guide asks, is never sent back as a thin prompt',
+  { timeout: 60000 },
+  async () => {
+    // Qwen-Image-Edit is told what to change in one to three sentences, « never describe the whole picture again »; under
+    // forty words, the call was sent back to be written again as the whole picture.
+    for (const remote of [null, 'openrouter']) {
+      const { api, ask, attach, upload, close } = await boatsApp({ fullPrompts: true, remote, source: true, edit: true });
+      try {
+        const { id } = await upload(png),
+          prompt = 'Paint the hull of the boat in Picture 1 deep red. Keep everything else as it is.';
+        const asked = async args => {
+          const said = `generate call create_image ${JSON.stringify({ prompt, ...args })}`;
+          if (!remote) return ask(said);
+          // (A large model has it under its eyes: joined to the message.)
+          const conversationId = randomUUID();
+          return ask([{ type: 'text', text: said }, await attach(png, conversationId)], conversationId);
+        };
+        const proposed = async args => {
+          const request = await asked(args);
+          assert.equal(request.kind, undefined, request.message);
+          await api('tools/cancel', { requestId: request.requestId });
+          return request.workflowName;
+        };
+        const source = { resource: id },
+          note = async args => {
+            const { kind, message, note } = await asked(args);
+            return [kind, message ?? note];
+          };
+        assert.equal(await proposed({ source }), 'Retouche');
+        // An image to reuse and none to modify: it is the one modified (0.6.476), by the same model.
+        assert.equal(await proposed({ reference: [source] }), 'Retouche');
+        // Each image of a series is an instruction too.
+        if (remote) assert.equal(await proposed({ source, series: ['Paint it blue.', 'Paint it green.'] }), 'Retouche');
+        // The model that draws the whole picture again over the image, named by the call or chosen by the user for this,
+        // and a picture made from words alone: sent back as before.
+        const thin = [remote ? 'resource' : 'retry', THIN_NOTE];
+        assert.deepEqual(await note({ source, workflow: remote ? 'Native image' : 'integration-boats' }), thin);
+        assert.deepEqual(await note({}), ['retry', THIN_NOTE]);
+        await api('capabilities/default', { usage: 'image_edit', model: 'integration-boats' });
+        assert.deepEqual(await note({ source }), thin);
+      } finally {
+        await close();
+      }
+    }
+  },
+);
 
 test('five images, the first prompt in full and the four others in a sentence: proposed with the local model, sent back to a large one (0.6.100)', { timeout: 30000 }, async () => {
   for (const remote of [null, 'openrouter']) {

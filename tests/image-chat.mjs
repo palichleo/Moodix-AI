@@ -71,13 +71,13 @@ async function exchange({
       return nodes.get(id);
     };
   $('prompt').value = 'Generate a cat';
-  const status = { state: ready ? 'ready' : 'error', vision, busy: false };
+  const status = { state: ready ? 'ready' : 'error', busy: false };
   const state = {
-    config: { enginePath: 'engine', modelPath: 'model' },
+    config: { enginePath: 'engine', modelPath: 'model', projectorPath: vision ? 'projector' : '' },
     messages: [],
     images: [],
     videos: [],
-    status: { state: 'ready', vision: true, busy: false },
+    status: { state: 'ready', busy: false },
     thinking: true,
     generation: { maxIterations: Math.max(5, generationCalls), reviewVideos, reviewImages },
     ...(inStudio || chatStudio
@@ -158,7 +158,11 @@ async function exchange({
         failed,
         denied,
         error: failed ? error : '',
-        ...(denied || !hasRecord ? {} : { record: { id: 'run', conversationId: state.conversationId, mediaType } }),
+        // (0.6.943) As the server keeps it: the record of an image has no `mediaType` (lib/tool-runtime.mjs). Said here to be
+        // one, the look at an image passed its tests from the 0.5.22 on, and no image was ever looked at.
+        ...(denied || !hasRecord
+          ? {}
+          : { record: { id: 'run', conversationId: state.conversationId, ...(mediaType !== 'image' ? { mediaType } : {}), outputs: [{ take: 12 }] } }),
       }),
       saveReview: async (...args) => reviews.push(args),
     },
@@ -195,6 +199,8 @@ async function exchange({
                 local_tool_request: {
                   call: { ...call, id: requests.length === 1 ? call.id : 'call_' + requests.length },
                   workflowName: 'Photo',
+                  // (As the server says it: nothing for an image.)
+                  ...(mediaType !== 'image' ? { mediaType } : {}),
                   ...(brief
                     ? { requestId: 'r1', approvalToken: 't1', mediaType: 'video', autoAllow: true, brief: true, cardBrief: 'WORDS OVER THE CARD', studioBrief: 'WORDS BEFORE THE STUDIO' }
                     : {}),
@@ -265,8 +271,10 @@ async function exchange({
   );
   const helpers = source.slice(source.indexOf('function userContent('), source.indexOf('async function sendMessage('));
   const assistant = source.slice(source.indexOf('function assistantMessage('), source.indexOf('function userContent('));
+  const sees = source.indexOf('const seesImages = () =>');
   runInNewContext(
-    assistant +
+    source.slice(sees, source.indexOf('/**', sees)) +
+      assistant +
       '\nconst createAssistantMessage=assistantMessage;assistantMessage=parent=>{const view=createAssistantMessage(parent);views.push(view);return view;};\n' +
       helpers +
       fn +
@@ -368,17 +376,73 @@ test('an output inspection with no copy cannot mark the output visually reviewed
 
 test('a video is analysed after its generation only when the user chose it in the settings', async () => {
   const result = await exchange({ mediaType: 'video', reviewVideos: true });
-  assert.equal(result.requests.length, 2);
+  assert.equal(result.requests.length, 3);
   assert.equal(result.reviews.length, 1);
-  assert.match(JSON.stringify(result.requests[1]), /base64/);
+  assert.match(JSON.stringify(result.requests[2]), /base64/);
   assert.equal(result.toolOptions[0].review, true);
+});
+
+test('(0.6.943) looked at once nothing more is asked of it, with no tool left: an image no longer leads to another', async () => {
+  for (const options of [{ reviewImages: true }, { mediaType: 'video', reviewVideos: true }]) {
+    const { requests, state, views, reviews } = await exchange(options),
+      [, next, look] = requests;
+    // First as without the setting: what else the request asks, its tools at hand, nothing shown, its words withheld.
+    assert.deepEqual([next.tools, next.thinking, /base64/.test(JSON.stringify(next))], [true, false, false]);
+    assert.equal(next.messages.at(-1).role, 'tool');
+    // Then its copy, and not a tool: what it writes is shown, once.
+    assert.deepEqual([look.tools, look.resources, requests.length], [false, false, 3]);
+    const { content, internal } = look.messages.at(-1);
+    assert.deepEqual([internal, content.length, content[1].image_url.url], [true, 2, png]);
+    assert.match(content[0].text, /^Voici les copies réduites de ce que tu viens de créer \(PRISE 12\)\. /);
+    assert.match(content[0].text, /Tu ne peux rien créer dans cette réponse : une correction utile, propose-la, il décidera\.$/);
+    assert.equal(/planche d’images/.test(content[0].text), options.mediaType === 'video');
+    // (« Si une correction est utile et possible […], adapte ton prompt » made another one, looked at in its turn.)
+    assert.doesNotMatch(JSON.stringify(look.messages), /adapte ton prompt|Les images jointes/);
+    assert.equal(state.messages.filter(message => message.content === 'Result explained').length, 1);
+    assert.deepEqual(Array.from(reviews, ([record, words, status]) => [record.id, words, status]), [['run', 'Result explained', 'reviewed']]);
+    assert.notEqual(views.at(-1).silent, true);
+  }
+});
+
+test('(0.6.943) several creations of one message are looked at together, at its end', async () => {
+  const { requests, reviews } = await exchange({ reviewImages: true, generationCalls: 2 });
+  assert.equal(requests.length, 4, 'two creations, nothing more to make, the look');
+  for (const before of requests.slice(0, 3)) assert.doesNotMatch(JSON.stringify(before), /base64/);
+  assert.equal(requests[3].messages.at(-1).content.filter(part => part.type === 'image_url').length, 2);
+  assert.equal(reviews.length, 2, 'what it says of them is kept with each');
+  // More of them than a local model holds: the last four.
+  const many = await exchange({ reviewImages: true, generationCalls: 6 });
+  assert.equal(many.requests.at(-1).messages.at(-1).content.filter(part => part.type === 'image_url').length, 4);
+});
+
+test('(0.6.943) nothing to say of what it was shown, or a call written in its place: the creation ends the turn', async () => {
+  for (const finalText of ['', '<tool_call>\n<function=create_image>\n<parameter=prompt>\nA cat\n</parameter>\n</function>\n</tool_call>']) {
+    const { requests, state, views, reviews } = await exchange({ reviewImages: true, finalText });
+    assert.deepEqual([requests.length, reviews.length, views.at(-1).silent], [3, 0, true]);
+    assert.notEqual(state.messages.at(-1).role, 'assistant');
+    assert.doesNotMatch(JSON.stringify(views.map(view => view.body.children)), /Aucune réponse|Renvoyez votre demande/);
+  }
+});
+
+test('(0.6.943) a chat model that sees no image: said in a line by the application, nothing asked of it', async () => {
+  const blind = await exchange({ vision: false, reviewImages: true });
+  assert.equal(blind.requests.length, 2);
+  const said = 'Pas regardée : ce modèle de chat ne voit pas les images.';
+  assert.ok(blind.views.some(view => view.note.textContent === said));
+  // In the Studio the chat model is not even brought back for it.
+  const studio = await exchange({ inStudio: true, vision: false, reviewImages: true });
+  assert.deepEqual([studio.requests.length, studio.toolOptions[0].studio, studio.views.at(-1).note.textContent], [1, true, said]);
+  const seeing = await exchange({ inStudio: true, reviewImages: true });
+  assert.deepEqual([seeing.requests.length, seeing.toolOptions[0].studio], [3, false]);
+  const plain = await exchange({ vision: false });
+  assert.ok(!plain.views.some(view => /Pas regardée/.test(view.note.textContent)));
 });
 
 test('an image is analysed after its generation only when the user chose it in the settings', async () => {
   const result = await exchange({ reviewImages: true });
   assert.equal(result.toolOptions[0].reviewImages, true);
   assert.equal(result.reviews.length, 1);
-  assert.match(JSON.stringify(result.requests[1]), /base64/);
+  assert.match(JSON.stringify(result.requests[2]), /base64/);
   // The choice for videos says nothing of images, and the other way round.
   const video = await exchange({ mediaType: 'video', reviewImages: true });
   assert.equal(video.toolOptions[0].review, false);
@@ -731,10 +795,10 @@ test('several takes looked at in one call come back as what each is and one pict
   // Nothing of it is kept in the conversation, and the answer is not the review of one take.
   assert.doesNotMatch(JSON.stringify(result.state.messages), /base64|outputId/);
   assert.equal(result.reviews.length, 0);
-  // Each image looked at after its creation (a setting): the words it writes with this call are not
-  // the analysis of the image just made; its answer is.
+  // Each image looked at after its creation (a setting): it looked at takes of its own, its answer is what it has to
+  // say of them, and no analysis of the image just made is kept from it.
   const reviewed = await exchange({ readTakes: true, reviewImages: true });
-  assert.deepEqual(Array.from(reviewed.reviews, review => review[1]), ['Result explained']);
+  assert.deepEqual([reviewed.requests.length, reviewed.reviews.length], [3, 0]);
   // Asked again in the same turn: the model answers from what it has.
   const again = await exchange({ readTakes: true, readTakesAgain: true });
   assert.equal(again.requests.length, 4);

@@ -203,11 +203,11 @@ function page({
   $('conversation-title').textContent = 'Nouvelle conversation';
   const state = {
     view: 'chat',
-    config: { enginePath: 'engine', modelPath: 'model' },
+    config: { enginePath: 'engine', modelPath: 'model', projectorPath: 'vision' },
     messages: [],
     images: [],
     videos: [],
-    status: { state: 'ready', vision: true, busy: false },
+    status: { state: 'ready', busy: false },
     thinking: true,
     saveHistory: true,
     historyItems: [],
@@ -354,6 +354,7 @@ function page({
       cut('async function runForTurn(', 'async function runInStudio('),
       // A creation of the Studio, written in its conversation (0.6.81: wherever the user is meanwhile).
       cut('async function runInStudio(', 'const tokenControls = setupTokenControls'),
+      cut('const seesImages = () =>', '/**'),
       cut('async function newConversation(', "document.addEventListener('keydown'"),
       cut("$('cancel').onclick = () => {", '// The model and its reflection in the bar of the chat'),
     ].join('\n'),
@@ -1019,7 +1020,7 @@ test('a series of images in the Chat is kept after each image, with one result f
         note: 'Image générée et affichée à l’utilisateur.',
       }),
       images: ['data:image/png;base64,AAA' + index],
-      record: { id: runOf(index), conversationId: ID, mediaType: 'image' },
+      record: { id: runOf(index), conversationId: ID },
     };
   };
   // The user chose that the model looks at each image made.
@@ -1095,7 +1096,7 @@ test('a series of images in the Chat is kept after each image, with one result f
   assert.equal(JSON.stringify(first.requests[1].messages).includes('image_url'), false);
   assert.equal(JSON.stringify(first.requests[1].messages).includes('copies réduites'), false);
 
-  // A single image keeps the look the user chose: its copy goes to the model with its result.
+  // A single image keeps the look the user chose: its copy goes to the model once nothing more is asked of it.
   const seen = [];
   const single = page({
     state: looking,
@@ -1104,7 +1105,10 @@ test('a series of images in the Chat is kept after each image, with one result f
   });
   await single.send('Une image de renard');
   assert.equal(seen[0].reviewImages, true);
-  assert.equal(JSON.stringify(single.requests[1].messages).includes('data:image/png;base64,AAA1'), true);
+  assert.deepEqual(
+    single.requests.map(request => JSON.stringify(request.messages).includes('data:image/png;base64,AAA1')),
+    [false, false, true],
+  );
 });
 
 test('a series stopped by the user keeps one result for its call: what was made, in place of what was kept', async t => {
@@ -3288,7 +3292,7 @@ test('an image joined after « Modifier » leaves those of the message as the hi
       ...more,
     }),
     joining = images => {
-      const shown = page({ state: { images, config: { enginePath: 'engine', modelPath: 'model', projectorPath: 'vision' } } });
+      const shown = page({ state: { images } });
       shown.context.assetsUI.importFiles = async ([file]) => [{ id: 'reference-' + file.name, label: '#ref4', name: file.name }];
       return shown;
     },
@@ -3619,37 +3623,40 @@ test('a step that waits for its conversation to be shown, stopped already, does 
 
 test('an image looked at keeps its analysis, after a call sent back too (0.6.337)', async () => {
   const runs = ['b2222222-2222-4222-8222-222222222222', 'b3333333-3333-4333-8333-333333333333'],
-    creation = (id, requestId) =>
-      called({ call: functionCall('create_image', id), workflowName: 'Krea 2', requestId, autoAllow: true }),
+    png = 'data:image/png;base64,AAA',
     analysed = 'Analyse : le renard est flou, je corrige.',
-    // The model looks at its image, and makes its call again: sent back before any generation (« retry »).
+    // Asked to look at a take, the model reads it, and makes its image again: sent back before any generation (« retry »).
+    read = { kind: 'output', runId: runs[0], outputIndex: 0, workflowName: 'Krea 2', call: functionCall('local_read_output', 'call_1', '{"takes":[4]}') },
     again = functionCall('create_image', 'call_2', '{"prompt":"chat"}'),
     sentBack = called({ kind: 'retry', call: again, message: 'Trop court.' }, analysed),
     turn = async after => {
-      let made = 0;
       const reviews = [],
         shown = page({
           state: { generation: { maxIterations: 6, reviewImages: true } },
-          requestTool: async () => {
-            const id = runs[made++],
-              record = { id, conversationId: ID, mediaType: 'image' },
-              content = JSON.stringify({ status: 'success', run_id: id });
-            return { content, images: ['data:image/png;base64,AAA'], record };
+          routes: {
+            'gallery/read': () =>
+              Response.json({ metadata: { status: 'loaded', run_id: runs[0], output_index: 0, note: 'Copy.' }, images: [png] }),
           },
-          chat: (body, n) => (n === 1 ? creation('call_1', 'r1') : n === 2 ? sentBack : after(n)),
+          requestTool: async () => ({
+            content: JSON.stringify({ status: 'success', run_id: runs[1] }),
+            images: [png],
+            record: { id: runs[1], conversationId: ID },
+          }),
+          chat: (body, n) => (n === 1 ? called(read) : n === 2 ? sentBack : after(n)),
         });
       // What the gallery keeps of each analysis (server.mjs: the last one written stays).
       shown.context.workflowsUI.saveReview = async (record, words, status) => {
         reviews.push([record.id, words, status]);
       };
-      await shown.send('Un renard dans la neige');
+      await shown.send('Regarde la prise 4, refais-la si elle est floue');
       return reviews;
     };
   // Then the image kept: « D’accord, je garde cette image. » took the place of its analysis.
   const kept = await turn(() => said('D’accord, je garde cette image.'));
   assert.deepEqual(kept, [[runs[0], analysed, 'correction_requested']]);
-  // Then made again: each image its own analysis, none lost.
-  assert.deepEqual(await turn(n => (n === 3 ? creation('call_3', 'r3') : said('La 2e image est nette.'))), [
+  // Then made again, and looked at as the user chose: each image its own analysis, none lost.
+  const creation = called({ call: functionCall('create_image', 'call_3'), workflowName: 'Krea 2', requestId: 'r3', autoAllow: true });
+  assert.deepEqual(await turn(n => (n === 3 ? creation : said('La 2e image est nette.'))), [
     [runs[0], analysed, 'correction_requested'],
     [runs[1], 'La 2e image est nette.', 'reviewed'],
   ]);
@@ -3708,7 +3715,7 @@ test('a streamed Markdown tool example keeps the rest of the answer across chunk
 test('the copy an image was looked at with is for its turn: not sent again at the next message (0.6.341)', async t => {
   const store = await historyStore(t),
     run = 'b2222222-2222-4222-8222-222222222222',
-    record = { id: run, conversationId: ID, mediaType: 'image' },
+    record = { id: run, conversationId: ID },
     content = JSON.stringify({ status: 'success', run_id: run }),
     made = { content, images: ['data:image/png;base64,AAA'], record },
     call = functionCall('create_image', 'call_1'),
@@ -3720,10 +3727,11 @@ test('the copy an image was looked at with is for its turn: not sent again at th
     store,
     state: { generation: { maxIterations: 5, reviewImages: true } },
     requestTool: async () => made,
-    chat: (body, n) => (n === 1 ? creation : said(n === 2 ? 'Le renard est net.' : 'En hiver, alors.')),
+    // (Nothing more to make, then the look: its words are those of the third.)
+    chat: (body, n) => (n === 1 ? creation : said(n <= 3 ? 'Le renard est net.' : 'En hiver, alors.')),
   });
   await shown.send('Un renard dans la neige');
-  assert.equal(pictures(shown.requests[1].messages), 1, 'looked at in its turn');
+  assert.equal(pictures(shown.requests[2].messages), 1, 'looked at in its turn');
   // Kept as the disk keeps it (lib/history.mjs): its words, without the copy.
   assert.deepEqual([pictures(shown.state.messages), pictures((await store.read(ID)).messages)], [0, 0]);
   await shown.send('Et maintenant en hiver ?');
@@ -3733,7 +3741,7 @@ test('the copy an image was looked at with is for its turn: not sent again at th
 test('the copies of an analysis are said gone at the next message, and once reopened (0.6.342)', async t => {
   const store = await historyStore(t),
     run = 'b3333333-3333-4333-8333-333333333333',
-    record = { id: run, conversationId: ID, mediaType: 'image' },
+    record = { id: run, conversationId: ID },
     content = JSON.stringify({ status: 'success', run_id: run }),
     made = { content, images: ['data:image/png;base64,AAA'], record },
     call = functionCall('create_image', 'call_1'),
@@ -3744,11 +3752,12 @@ test('the copies of an analysis are said gone at the next message, and once reop
     store,
     state: { generation: { maxIterations: 5, reviewImages: true } },
     requestTool: async () => made,
-    chat: (body, n) => (n === 1 ? creation : said(n === 2 ? 'Le renard est net.' : 'En hiver, alors.')),
+    // (Nothing more to make, then the look: its words are those of the third.)
+    chat: (body, n) => (n === 1 ? creation : said(n <= 3 ? 'Le renard est net.' : 'En hiver, alors.')),
   });
   await shown.send('Un renard dans la neige');
   // In its turn, the model is told what it is shown.
-  assert.deepEqual([announced(shown.requests[1].messages).length, settled(shown.requests[1].messages).length], [1, 0]);
+  assert.deepEqual([announced(shown.requests[2].messages).length, settled(shown.requests[2].messages).length], [1, 0]);
   await shown.send('Et maintenant en hiver ?');
   const next = shown.requests.at(-1).messages;
   assert.deepEqual([announced(next).length, settled(next).length], [0, 1]);
@@ -3965,7 +3974,7 @@ test('not asked again: an answer begun, a remote model, the reflection off', asy
     // A remote model: its own limit, its own effort (model-choice.mjs).
     {
       chat: () => reflectedOnly(''),
-      state: { status: { state: 'ready', vision: true, busy: false, remote: { name: 'Claude' } } },
+      state: { status: { state: 'ready', busy: false, remote: { name: 'Claude' } } },
     },
     // The reflection turned off by the user.
     { chat: () => reflectedOnly(''), state: { thinking: false } },
@@ -4007,4 +4016,41 @@ test('a conversation begun without words is named by what was joined, a video or
   const both = page({ state: { images: [image], videos: [video] } });
   await both.send('');
   assert.equal(both.$('conversation-title').textContent, 'Une image à explorer');
+});
+
+test('(0.6.943) remarks about several takes: validated in their block, Moodix AI goes on; read again, a line says them', async t => {
+  // The call is one the server takes, in what the page sends next and in what it saves (both refused it since 0.6.603).
+  const store = await historyStore(t),
+    items = [
+      { take: 183, understood: 'À garder telle quelle.' },
+      { take: 97, understood: 'Moins forte.' },
+    ],
+    remarks = { kind: 'remarks', call: functionCall('confirm_remarks', 'call_remarks', JSON.stringify({ items })), items },
+    between = { kind: 'choice', call: functionCall('ask_between', 'call_between', '{"question":"Laquelle ?","takes":[86,184]}'), question: 'Laquelle ?', takes: [86, 184] },
+    blocks = [],
+    answers = [
+      { status: 'validated', items, message: 'L’utilisateur a validé : agis selon ces lignes.' },
+      { status: 'chosen', take: 184, message: 'L’utilisateur a choisi la prise 184.' },
+    ];
+  const shown = page({
+    store,
+    state: { corner: { sent: screen => ({ screen, before: null }), askTakes: async ({ request }) => (blocks.push(request.kind), answers.shift()) } },
+    chat: (body, n) => {
+      accepted(body.messages);
+      return n === 1 ? called(remarks, 'Voici ce que j’ai compris.') : n === 2 ? called(between) : said('C’est noté : la 97 sera moins forte.');
+    },
+  });
+  await shown.send('[Dictée 0:12] [Prise 183] Celle-là, j’aime bien. [Prise 97] Trop forte.');
+  assert.deepEqual([blocks, shown.notices.filter(Boolean), shown.requests.length], [['remarks', 'choice'], [], 3]);
+  assert.deepEqual(roles(shown.state.messages), ['user', 'assistant', 'tool', 'assistant', 'tool', 'assistant']);
+  assert.equal(JSON.parse(shown.requests[1].messages.at(-1).content).status, 'validated');
+  // Another page reads the conversation from the disk: each block is a line, no creation is said interrupted.
+  const reopened = page({ store: await diskCopy(t, store) });
+  await reopened.context.loadConversation(ID);
+  const words = reopened.$('messages').words;
+  assert.match(words, /Voici ce que j’ai compris\./);
+  assert.match(words, /Remarques validées : prises 183 et 97\./);
+  assert.match(words, /Prise 184 choisie\./);
+  assert.match(words, /C’est noté : la 97 sera moins forte\./);
+  assert.doesNotMatch(words, /[Gg]énération/);
 });

@@ -10501,6 +10501,67 @@ try {
       document.querySelector('#bobine-view .bobine-side-name')?.textContent.includes('astronaute')`), { within: 5000 });
   await run('film : retour au Chat, nouvelle conversation', () => click('#chat-open').then(() => wait(700)).then(() => newTalk()), () =>
     js(`document.body.dataset.view === 'chat' && !document.querySelector('#messages .film-receipt')`), { soon: true });
+  // (0.6.943) Remarks about two takes: what Moodix AI understood of each, « Valider », its answer; then the conversation
+  // read again from the disk, which says what was validated. The model is simulated, the page and the server are the
+  // real ones: the blocks were only looked at drawn by hand, and the server kept no conversation that held such a call.
+  const remarks = [
+      { take: 1, understood: 'À garder.' },
+      { take: 2, understood: 'Plus sombre.' },
+    ],
+    remarksCall = {
+      id: 'call-remarks-1',
+      type: 'function',
+      function: { name: 'confirm_remarks', arguments: JSON.stringify({ items: remarks }) },
+    };
+  simulated = {
+    replies: [
+      stream([
+        { local_tool_request: { kind: 'remarks', call: remarksCall, items: remarks } },
+        { choices: [{ delta: {}, finish_reason: 'tool_calls' }] },
+      ]),
+      stream([{ choices: [{ delta: { content: 'C’est noté.' } }] }, { choices: [{ delta: {}, finish_reason: 'stop' }] }]),
+    ],
+    silence: stream([{ choices: [{ delta: {}, finish_reason: 'stop' }] }]),
+  };
+  await send('Fetch.enable', {
+    patterns: [
+      { urlPattern: '*/api/chat', requestStage: 'Request' },
+      { urlPattern: '*/api/status*', requestStage: 'Response' },
+    ],
+  });
+  const remarksBlock = '#messages .compris.is-remarks';
+  await run(
+    'Compris : des remarques sur deux prises, leur bloc à valider',
+    async () => {
+      await wait(600);
+      await js(`(() => { const p = document.getElementById('prompt'); p.value = 'Relecture : [Prise 1] j’aime bien. [Prise 2] trop claire.'; p.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      return click('#send');
+    },
+    () =>
+      js(`(() => {
+        const block = document.querySelector('${remarksBlock}'),
+          lines = [...(block?.querySelectorAll('.compris-take') ?? [])].map(take =>
+            take.querySelector('.compris-take-name').textContent + ' : ' + take.querySelector('textarea').value);
+        return block?.dataset.state === 'waiting' && lines.join(' | ') === 'Prise 1 : À garder. | Prise 2 : Plus sombre.' &&
+          block.querySelector('.compris-validate').checkVisibility() && block.getBoundingClientRect().right <= innerWidth;
+      })()`),
+    { within: 8000 },
+  );
+  await run('Compris : « Valider », Moodix AI répond', () => click(remarksBlock + ' .compris-validate'), () =>
+    js(`[...document.querySelectorAll('#messages .message-body')].some(body => body.textContent.trim() === 'C’est noté.') &&
+      document.getElementById('cancel').hidden && document.getElementById('notice').hidden !== false`), { within: 8000 });
+  simulated = null;
+  await send('Fetch.disable');
+  await run(
+    'Compris : la conversation rouverte dit les remarques validées',
+    () => newTalk().then(() => wait(700)).then(() => talkInPanel('Relecture')),
+    () =>
+      js(`[...document.querySelectorAll('#messages .message.assistant .message-body')].map(body => body.textContent.trim()).join(' | ') ===
+        'Remarques validées : prises 1 et 2. | C’est noté.'`),
+    { within: 5000 },
+  );
+  await run('Compris : nouvelle conversation après lui', () => newTalk(), () =>
+    js(`document.body.dataset.view === 'chat' && !document.querySelector('#messages > article')`), { soon: true });
   // Typed with a real key, as a person does: the page has had a gesture of its user, so that its
   // « Quitter la page ? » (a draft in the box) may show at the reload below (Ctrl+B gave it that
   // gesture until 0.6.1; Escape never does).

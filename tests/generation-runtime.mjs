@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { setupGenerationRuntime } from '../public/generation-runtime.mjs';
+import { setupGenerationRuntime, takeContent } from '../public/generation-runtime.mjs';
 
 class Element {
   constructor(tag = 'div', className = '', text) {
@@ -1031,3 +1031,33 @@ test('(0.6.528) an object in 3D: shown, its GLB never fetched as an image nor co
     assert.match(told.note, /^Objet 3D généré/);
     assert.match(told.note, /Ce n’est pas une image/);
   }));
+
+test('(0.6.943) the result of a creation never says its copy is joined: it is shown later, and its note is then settled', async () => {
+  const { shownResult } = await import('../public/transcript.mjs'),
+    record = more => ({ id: 'r1', workflowName: 'Krea 2', workflowId: 'w', prompt: 'A fox', parameters: {}, outputs: [{ source: {}, take: 4 }], ...more }),
+    noteOf = content => JSON.parse(content).note;
+  // Whatever the user has looked at: said « Les images jointes sont… » with none joined, an image was made again.
+  for (const [made, shown] of [
+    [record(), 'Image générée et affichée à l’utilisateur.'],
+    [record({ mediaType: 'video' }), 'Vidéo générée et affichée à l’utilisateur.'],
+  ]) {
+    const content = takeContent(made);
+    assert.match(noteOf(content), /Tu ne l’as pas vue : n’écris ni commentaire ni description.* Sinon termine sans texte\.$/);
+    // Looked at by its number, as its tool takes it (lib/output-tools.mjs), never by arguments it no longer has.
+    assert.match(noteOf(content), /local_read_output, par son numéro/);
+    assert.doesNotMatch(content, /jointes|analysis_outputs|storyboards|output_index/);
+    // Once its copy is shown: nothing of what is said of a creation not seen; the facts as they were.
+    const { note, ...facts } = JSON.parse(shownResult(content)),
+      { note: before, ...same } = JSON.parse(content);
+    assert.equal(note, shown);
+    assert.deepEqual(facts, same);
+  }
+  // A character put in a video: how to change it later stays.
+  const replaced = takeContent(
+    record({ mediaType: 'video', parameters: { references: [{ role: 'driving_video', output_id: 'v1' }, { role: 'reference_image', resource_id: 'c1' }] } }),
+    { request: { tool: 'replace_character' } },
+  );
+  assert.match(noteOf(shownResult(replaced)), /^Personnage remplacé dans la vidéo, affichée à l’utilisateur\. Pour la changer ensuite .*dis-le si on te le demande\.$/);
+  // A result without a note is as it was.
+  assert.equal(shownResult('{"status":"success"}'), '{"status":"success"}');
+});

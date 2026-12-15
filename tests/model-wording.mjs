@@ -508,14 +508,11 @@ test('a capable model reads the facts of a result: no order, no identifier it is
   assert.match(CAPABLE_STUDIO, /« Générer » and « Refuser »/);
   assert.doesNotMatch(CAPABLE_STUDIO, /card|Annuler/);
   assert.ok(Math.abs(CAPABLE_STUDIO.length - CAPABLE_CARD.length) < 40, 'as short as the note of a card');
-  // A result that is not JSON, and a looked-at result, keep what they say.
+  // A result that is not JSON stays as it is; one a conversation kept from before 0.6.943, whose copies were joined to it
+  // in its turn, no longer says they are.
   assert.equal(capableResult('texte libre'), 'texte libre');
-  const looked = JSON.parse(
-    capableResult(
-      JSON.stringify({ status: 'success', analysis_outputs: [], reference_count: 1, reference_mode: 'pixels' }),
-    ),
-  );
-  assert.deepEqual([looked.reference_count, looked.reference_mode], [1, 'pixels']);
+  const looked = { status: 'success', analysis_outputs: [], storyboards: [], inspection_limit: 'Each attached image…', reference_count: 1 };
+  assert.deepEqual(JSON.parse(capableResult(JSON.stringify(looked))), { status: 'success' });
 });
 
 test('a capable model gets the consigne of Moodix in place of the local line, the user’s context after it', () => {
@@ -614,6 +611,11 @@ test('a capable model is told the latest take and the one on the user’s screen
   assert.match(takesContext(runs, series), /PRISE 7 \(sound\)\.\]$/);
   // At the next message of the user, it is the latest.
   assert.match(takesContext(runs, [...turn, { role: 'user', content: 'Plus sombre.' }]), /PRISE 24 \(video\)\.\]$/);
+  // (0.6.943) One the user deleted waits in the bin (`trashed`), where it may still be named: never the latest.
+  const deleted = { ...runs[0], outputs: [{ take: 24, trashed: true }] };
+  assert.equal(takesContext([deleted, runs[1], runs[2]], asked), takesContext([runs[1], runs[2]], asked));
+  assert.equal(takesContext([deleted], asked), '');
+  assert.match(takesContext([{ id: O2, outputs: [{ take: 3 }, { take: 4, trashed: true }] }], asked), /PRISE 3 \(image\)/);
 });
 
 test('(0.6.811) the take looked at before, no longer on screen, is said as a fact after the two others; the consigne unchanged', () => {
@@ -831,6 +833,9 @@ test(
       (await sentBy(remote.api, { screen })).messages.at(-1).content,
       /^inspect tool context\n\n\[References of the project, added by Moodix .*"label":"#ref1".*\]\n\n\[Takes, added by Moodix\. Latest take of this conversation: PRISE 5 \(video\)\. On the user’s screen \(Studio output\): PRISE 4 \(image\)\.\]$/s,
     );
+    // (0.6.943) The latest one deleted by the user: « la dernière prise » is the one before.
+    await remote.api('studio/delete', { conversationId: CONVERSATION, id: O1, outputIndex: 0 });
+    assert.match((await sentBy(remote.api)).messages.at(-1).content, /Latest take of this conversation: PRISE 4 \(image\)\.\]$/);
     // The local model, with the same takes and the same screen: not a word of it.
     const local = await localMoodix(t);
     await local.take(CONVERSATION, O2, 4, 'image');
