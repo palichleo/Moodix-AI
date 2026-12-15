@@ -1,36 +1,81 @@
-//! Moodix, le programme. Un seul programme, deux processus : la fenêtre (à venir, `moodix`) lance le serveur
-//! (`moodix serve`), qui vit à part : la fenêtre peut planter sans arrêter une création.
+//! Moodix, le programme. Un seul programme, deux processus : la fenêtre (`moodix`, sans argument) lance le serveur
+//! (`moodix serve`), qui vit à part : la fenêtre peut planter sans arrêter une création. `moodix --navigateur` : sans
+//! fenêtre, dans le navigateur du système, conduit depuis le terminal.
+
+// Le programme livré sous Windows n'ouvre pas de console : c'est une fenêtre. Lancé depuis un terminal (`moodix
+// serve`), il prend celle du terminal (`attacher_la_console`).
+#![cfg_attr(
+    all(windows, feature = "fenetre", not(debug_assertions)),
+    windows_subsystem = "windows"
+)]
 
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use clap::{Parser, Subcommand};
+use clap::{Args, Parser, Subcommand};
+use moodix_app::lanceur::controle::Conduite;
+use moodix_app::lanceur::{self, Cible, Echec, Identite, Present};
 use moodix_core::chemins::{self, Dossiers};
 use moodix_core::{Code, Probleme};
-use moodix_server::{ChoixCoffre, Options};
+use moodix_server::{ChoixCoffre, Options, ReglesControle};
 use tracing_appender::non_blocking::WorkerGuard;
 use tracing_appender::rolling::{Builder, Rotation};
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::prelude::*;
 
+/// Le port de Moodix quand rien d'autre ne le dit.
+const PORT: u16 = 8787;
+
 #[derive(Parser)]
 #[command(
     name = "moodix",
     version,
-    about = "Moodix : créer des images et des vidéos sur cet ordinateur."
+    about = "Moodix : créer des images et des vidéos sur cet ordinateur.",
+    args_conflicts_with_subcommands = true
 )]
 struct Ligne {
     #[command(subcommand)]
-    commande: Commande,
+    commande: Option<Commande>,
+    #[command(flatten)]
+    ouverture: Ouverture,
+}
+
+/// Ce que la fenêtre et `--navigateur` reçoivent, et transmettent au serveur qu'ils lancent.
+#[derive(Args)]
+struct Ouverture {
+    /// Ouvrir Moodix dans le navigateur du système, sans sa fenêtre ; le terminal reste ouvert (Ctrl+C l'arrête).
+    #[arg(long)]
+    navigateur: bool,
+    #[command(flatten)]
+    lieux: Lieux,
+}
+
+/// Le port et les dossiers.
+#[derive(Args, Clone)]
+struct Lieux {
+    /// Le port (sinon celui du serveur de ce dossier s'il tourne, puis `MOODIX_PORT`, puis 8787).
+    #[arg(long)]
+    port: Option<u16>,
+    /// Le dossier des données (sinon `MOODIX_DONNEES`, le choix de l'installeur, ou celui du système).
+    #[arg(long = "data-dir")]
+    donnees: Option<PathBuf>,
+    /// Le dossier des modèles quand les réglages n'en nomment pas (sinon `models/` des données).
+    #[arg(long = "models-dir")]
+    modeles: Option<PathBuf>,
+    /// Le dossier de la page (sinon `public/` à côté du programme ou au-dessus de lui).
+    #[arg(long = "public-dir")]
+    page: Option<PathBuf>,
 }
 
 #[derive(Subcommand)]
 enum Commande {
-    /// Lance le serveur de Moodix (sur 127.0.0.1 seulement).
+    /// Lance le serveur de Moodix (sur 127.0.0.1 seulement), sans fenêtre.
     Serve {
         /// Le port d'écoute ; 0 : un port libre.
-        #[arg(long, default_value_t = 8787)]
+        #[arg(long, default_value_t = PORT)]
         port: u16,
         /// Le dossier des données (sinon `MOODIX_DONNEES`, le choix de l'installeur, ou celui du système).
         #[arg(long = "data-dir")]
@@ -41,6 +86,21 @@ enum Commande {
         /// Le dossier de la page (sinon `public/` à côté du programme ou au-dessus de lui).
         #[arg(long = "public-dir")]
         page: Option<PathBuf>,
+        /// Lancé pour une fenêtre : il s'arrête si aucune ne le conduit, et démarre le modèle de chat enregistré.
+        #[arg(long, hide = true)]
+        controle: bool,
+    },
+    /// Remplace le serveur de ce port quand il ne fait plus rien (lancé par le serveur lui-même : `/api/relaunch`).
+    #[command(hide = true)]
+    Relancer {
+        #[command(flatten)]
+        lieux: Lieux,
+        /// Même si les fichiers n'ont pas changé.
+        #[arg(long)]
+        redemarrer: bool,
+        /// Le suivant est lancé pour une fenêtre.
+        #[arg(long)]
+        controle: bool,
     },
     /// Reprend l'ancien dossier de Moodix (celui de `history/`, `output/`, `data/`) dans un dossier de données
     /// sans base : il est lu, jamais modifié. Dit le rapport, des nombres seulement.
@@ -59,6 +119,162 @@ enum Commande {
         #[arg(last = true, required = true)]
         commande: Vec<OsString>,
     },
+}
+
+fn main() -> ExitCode {
+    // Lancé avec des arguments, c'est depuis un terminal (ou un autre programme) : ce qu'il dit doit s'y lire, aide
+    // et version comprises. Sans argument, c'est la fenêtre.
+    if std::env::args_os().len() > 1 {
+        moodix_machine::processus::attacher_la_console();
+    }
+    let Ligne { commande, ouverture } = Ligne::parse();
+    match commande {
+        Some(Commande::Serve {
+            port,
+            donnees,
+            modeles,
+            page,
+            controle,
+        }) => serve(port, donnees, modeles, page, controle),
+        Some(Commande::Relancer {
+            lieux,
+            redemarrer,
+            controle,
+        }) => relancer(lieux, redemarrer, controle),
+        Some(Commande::Garde { pid, commande }) => garde(pid, &commande),
+        Some(Commande::Reprendre { ancien, donnees }) => reprendre(ancien, donnees),
+        None if ouverture.navigateur => navigateur(ouverture.lieux),
+        None => fenetre(ouverture.lieux),
+    }
+}
+
+/// Ce que le lanceur doit savoir : ce programme, le port et les dossiers. Le port : celui donné, sinon celui du
+/// serveur de ce dossier s'il tourne (`moodix.instance`), puis `MOODIX_PORT`, puis 8787.
+fn cible(lieux: Lieux) -> Result<Cible, Echec> {
+    let Some((donnees, modeles)) = chemins::resoudre(lieux.donnees, lieux.modeles) else {
+        return Err(Echec::Serveur(
+            "Aucun dossier des données par défaut sur ce système : donnez-le avec --data-dir.".into(),
+        ));
+    };
+    let programme = std::env::current_exe().map_err(Probleme::interne)?;
+    let port = lieux
+        .port
+        .or_else(|| lanceur::instance(&donnees).map(|instance| instance.port))
+        .or_else(|| std::env::var("MOODIX_PORT").ok().and_then(|port| port.parse().ok()))
+        .unwrap_or(PORT);
+    Ok(Cible {
+        programme,
+        port,
+        donnees,
+        modeles,
+        page: lieux.page,
+    })
+}
+
+/// Ce que serait un serveur de ce dossier lancé maintenant : la fenêtre reconnaît ainsi le sien, et celui dont la
+/// page a changé.
+fn identite(cible: &Cible) -> impl Fn() -> Result<Identite, Probleme> + Send + Sync + 'static {
+    let (donnees, modeles, page) = (cible.donnees.clone(), cible.modeles.clone(), cible.page.clone());
+    move || {
+        let page = chemins::dossier_page(page.clone())
+            .ok_or_else(|| Probleme::new(Code::DossierPageIntrouvable).avec("dossier", "public/"))?;
+        let dossiers = Dossiers::depuis(donnees.clone(), modeles.clone(), page);
+        let (installation, revision) = moodix_server::identite(&dossiers)?;
+        Ok(Identite {
+            installation,
+            revision,
+            version: moodix_core::VERSION.to_string(),
+        })
+    }
+}
+
+fn echec(echec: &Echec) -> ExitCode {
+    let texte = echec.texte();
+    tracing::error!("{texte}");
+    eprintln!("{texte}");
+    ExitCode::FAILURE
+}
+
+/// La fenêtre de Moodix.
+#[cfg(feature = "fenetre")]
+fn fenetre(lieux: Lieux) -> ExitCode {
+    let cible = match cible(lieux) {
+        Ok(cible) => cible,
+        Err(erreur) => return echec(&erreur),
+    };
+    let _garde = journal(&cible.donnees, false);
+    let identite = Arc::new(identite(&cible));
+    // La compilation d'essai seulement : le port de pilotage des vues.
+    #[cfg(feature = "pilotage")]
+    let pilotage = std::env::var("MOODIX_PILOTAGE_PORT")
+        .ok()
+        .and_then(|port| port.parse().ok());
+    #[cfg(not(feature = "pilotage"))]
+    let pilotage = None;
+    match moodix_app::fenetre::ouvrir(moodix_app::fenetre::Options {
+        cible,
+        identite,
+        pilotage,
+    }) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(erreur) => echec(&erreur),
+    }
+}
+
+/// Compilé sans la fenêtre : la dire absente.
+#[cfg(not(feature = "fenetre"))]
+fn fenetre(_lieux: Lieux) -> ExitCode {
+    eprintln!("{}", Probleme::new(Code::SansFenetre).texte());
+    ExitCode::FAILURE
+}
+
+/// `moodix --navigateur` : le serveur trouvé ou lancé, conduit depuis ce terminal, la page dans le navigateur.
+fn navigateur(lieux: Lieux) -> ExitCode {
+    let cible = match cible(lieux) {
+        Ok(cible) => cible,
+        Err(erreur) => return echec(&erreur),
+    };
+    let arret = Arc::new(AtomicBool::new(false));
+    // Ctrl+C (et l'arrêt demandé par le système) : l'arrêt est demandé au serveur, qui le dit sur le flux.
+    {
+        let (arret, port) = (arret.clone(), cible.port);
+        std::thread::spawn(move || {
+            let Ok(execution) = tokio::runtime::Builder::new_current_thread().enable_all().build() else {
+                return;
+            };
+            execution.block_on(signal_d_arret());
+            arret.store(true, Ordering::SeqCst);
+            if let Ok(Present::Moodix(bref)) = lanceur::present(port, std::time::Duration::from_secs(5)) {
+                lanceur::arreter(port, &bref.jeton);
+            }
+        });
+    }
+    let conduite = Conduite::default();
+    let ouvrir = |adresse: &str| moodix_machine::systeme::ouvrir_lien(adresse);
+    match lanceur::navigateur::mener(&cible, &identite(&cible), &ouvrir, &arret, &conduite) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(erreur) => echec(&erreur),
+    }
+}
+
+/// `moodix relancer` : sans console, ce qu'il dit va au journal des données.
+fn relancer(lieux: Lieux, redemarrer: bool, controle: bool) -> ExitCode {
+    let cible = match cible(lieux) {
+        Ok(cible) => cible,
+        Err(erreur) => return echec(&erreur),
+    };
+    let _garde = journal(&cible.donnees, false);
+    tracing::info!("relance du serveur du port {}", cible.port);
+    match lanceur::relance::relancer(
+        &cible,
+        &identite(&cible),
+        redemarrer,
+        controle,
+        lanceur::relance::ATTENTE_LIBRE,
+    ) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(erreur) => echec(&erreur),
+    }
 }
 
 /// La reprise d'un ancien dossier, hors du serveur.
@@ -82,17 +298,27 @@ fn reprendre(ancien: PathBuf, donnees: Option<PathBuf>) -> ExitCode {
     }
 }
 
-/// Le journal : à l'écran, et dans `journaux/` du dossier des données, un fichier par jour, les 14 derniers.
-/// `RUST_LOG` en règle le détail (par défaut, `info`). Jamais le contenu des conversations ni des prompts.
-fn journal(dossiers: &Dossiers) -> Option<WorkerGuard> {
+/// Le journal : à l'écran (`ecran`), et dans `journaux/` du dossier des données, un fichier par jour, les 14
+/// derniers. `RUST_LOG` en règle le détail (par défaut, `info`). Jamais le contenu des conversations ni des prompts.
+fn journal(donnees: &std::path::Path, ecran: bool) -> Option<WorkerGuard> {
+    let dossier = donnees.join("journaux");
+    if let Err(erreur) = std::fs::create_dir_all(&dossier) {
+        eprintln!("{} : {erreur}", dossier.display());
+    }
     let filtre = || EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
     let fichier = Builder::new()
         .rotation(Rotation::DAILY)
         .filename_prefix("moodix")
         .filename_suffix("log")
         .max_log_files(14)
-        .build(dossiers.journaux());
-    let ecran = tracing_subscriber::fmt::layer().with_writer(std::io::stderr);
+        .build(&dossier);
+    // Sans couleurs quand la sortie n'est pas un terminal : la fenêtre la garde dans un fichier.
+    let couleurs = std::io::IsTerminal::is_terminal(&std::io::stderr());
+    let ecran = ecran.then(|| {
+        tracing_subscriber::fmt::layer()
+            .with_ansi(couleurs)
+            .with_writer(std::io::stderr)
+    });
     match fichier {
         Ok(fichier) => {
             let (ecrivain, garde) = tracing_appender::non_blocking(fichier);
@@ -106,10 +332,7 @@ fn journal(dossiers: &Dossiers) -> Option<WorkerGuard> {
         }
         Err(erreur) => {
             tracing_subscriber::registry().with(filtre()).with(ecran).init();
-            tracing::warn!(
-                "journal sur le disque impossible ({}) : {erreur}",
-                dossiers.journaux().display()
-            );
+            tracing::warn!("journal sur le disque impossible ({}) : {erreur}", dossier.display());
             None
         }
     }
@@ -136,10 +359,20 @@ async fn signal_d_arret() {
     }
 }
 
-async fn servir(port: u16, dossiers: Dossiers) -> Result<(), Probleme> {
+async fn servir(port: u16, dossiers: Dossiers, controle: bool) -> Result<(), Probleme> {
     // `MOODIX_COFFRE` : `memoire` (oublie tout à l'arrêt) ou `fichier` (le juge), jamais celui du système.
     let coffre = ChoixCoffre::de_l_environnement();
-    let lance = moodix_server::lancer(Options { port, dossiers, coffre }).await?;
+    let controle = ReglesControle {
+        pour_une_fenetre: controle,
+        ..ReglesControle::default()
+    };
+    let lance = moodix_server::lancer(Options {
+        port,
+        dossiers,
+        coffre,
+        controle,
+    })
+    .await?;
     eprintln!(
         "\nMoodix — http://{}\nLes conversations restent sur cet ordinateur. Ctrl+C pour arrêter.\n",
         lance.adresse
@@ -149,20 +382,6 @@ async fn servir(port: u16, dossiers: Dossiers) -> Result<(), Probleme> {
         () = lance.etat.arret.annulee() => {},
     }
     lance.fini.await.map_err(Probleme::interne)
-}
-
-fn main() -> ExitCode {
-    let Ligne { commande } = Ligne::parse();
-    match commande {
-        Commande::Serve {
-            port,
-            donnees,
-            modeles,
-            page,
-        } => serve(port, donnees, modeles, page),
-        Commande::Garde { pid, commande } => garde(pid, &commande),
-        Commande::Reprendre { ancien, donnees } => reprendre(ancien, donnees),
-    }
 }
 
 /// `moodix garde <pid> -- programme …` (moodix_machine::processus::garde).
@@ -182,7 +401,13 @@ fn garde(pid: u32, commande: &[OsString]) -> ExitCode {
     }
 }
 
-fn serve(port: u16, donnees: Option<PathBuf>, modeles: Option<PathBuf>, page: Option<PathBuf>) -> ExitCode {
+fn serve(
+    port: u16,
+    donnees: Option<PathBuf>,
+    modeles: Option<PathBuf>,
+    page: Option<PathBuf>,
+    controle: bool,
+) -> ExitCode {
     // Sous Linux et Mac, chaque programme lancé passe par `moodix garde` : ce programme-ci.
     if let Ok(programme) = std::env::current_exe() {
         moodix_machine::processus::definir_gardien(programme, vec!["garde".into()]);
@@ -201,10 +426,13 @@ fn serve(port: u16, donnees: Option<PathBuf>, modeles: Option<PathBuf>, page: Op
         return ExitCode::FAILURE;
     };
     let dossiers = Dossiers::depuis(donnees, modeles, page);
-    if let Err(erreur) = std::fs::create_dir_all(dossiers.journaux()) {
-        eprintln!("{} : {erreur}", dossiers.journaux().display());
-    }
-    let _garde = journal(&dossiers);
+    let _garde = journal(&dossiers.donnees, true);
+    // Un plantage va au journal : la fenêtre en montre la fin (la sortie du serveur l'a aussi).
+    let avant = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |plantage| {
+        tracing::error!("plantage du serveur : {plantage}");
+        avant(plantage);
+    }));
     let execution = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
         Ok(execution) => execution,
         Err(erreur) => {
@@ -212,7 +440,7 @@ fn serve(port: u16, donnees: Option<PathBuf>, modeles: Option<PathBuf>, page: Op
             return ExitCode::FAILURE;
         }
     };
-    match execution.block_on(servir(port, dossiers)) {
+    match execution.block_on(servir(port, dossiers, controle)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(probleme) => {
             tracing::error!("{probleme}");

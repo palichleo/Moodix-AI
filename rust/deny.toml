@@ -42,3 +42,27 @@ allow-wildcard-paths = true
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+
+# La fenêtre (Tauri) tire cinq bibliothèques sous MPL-2.0, nommées une à une : jamais MPL-2.0 en général. La MPL
+# s'applique fichier par fichier : utilisées sans modification, elle demande seulement de dire où trouver leur code
+# (THIRD_PARTY_NOTICES.md). cssparser, selectors et dtoa-short (par tauri-utils), option-ext (par dirs) sont dans le
+# programme ; cssparser-macros n'écrit que du code pendant la compilation.
+[[licenses.exceptions]]
+crate = "cssparser"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "cssparser-macros"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "selectors"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "dtoa-short"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "option-ext"
+allow = ["MPL-2.0"]

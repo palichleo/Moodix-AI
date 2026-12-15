@@ -138,6 +138,7 @@ async fn les_connexions_par_le_serveur_et_la_cle_jamais_rendue() {
         port: 0,
         dossiers: Dossiers::depuis(donnees.path().to_path_buf(), None, public.path().to_path_buf()),
         coffre: ChoixCoffre::Memoire,
+        controle: Default::default(),
     })
     .await
     .unwrap();

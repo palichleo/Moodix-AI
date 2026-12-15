@@ -56,6 +56,11 @@ pub struct Llama {
 }
 
 impl Llama {
+    /// Une installation de llama.cpp est en cours : une relance, un arrêt « si libre » l'attendent.
+    pub fn installation_en_cours(&self) -> bool {
+        self.en_cours.load(Ordering::SeqCst)
+    }
+
     pub fn new(donnees: &std::path::Path, coffre: Arc<dyn Coffre>) -> Self {
         Llama {
             builds: Builds::new(
