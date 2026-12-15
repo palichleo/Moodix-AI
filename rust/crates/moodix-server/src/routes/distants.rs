@@ -1,5 +1,5 @@
 //! Les modèles de chat distants et les comptes de l'utilisateur (Paramètres › Moodix AI, la barre du chat) :
-//! `/api/remote/*` (étape 6, `moodix-agent::distants`). Les clés et les jetons restent au serveur : la page apprend
+//! `/api/remote/*` (étape 6, `moodix-distants`). Les clés et les jetons restent au serveur : la page apprend
 //! seulement qu'il y en a un.
 
 use std::collections::HashMap;
@@ -9,18 +9,18 @@ use axum::Router;
 use axum::extract::{Query, Request, State};
 use axum::http::StatusCode;
 use axum::routing::{get as route_get, post as route_post};
-use moodix_agent::distants::adresses::Adresses;
-use moodix_agent::distants::chatgpt::{self, CompteChatGpt};
-use moodix_agent::distants::claude::{self, AccesClaude};
-use moodix_agent::distants::compatible::{self, Allegement};
-use moodix_agent::distants::connexions::{self, Connexions, FOURNISSEURS, presets_json};
-use moodix_agent::distants::modele::{ModeleDistant, brouillon};
-use moodix_agent::distants::openrouter::ConnexionOpenRouter;
-use moodix_agent::distants::reseau::TRENTE_SECONDES;
-use moodix_agent::distants::{Echec, Reponse};
 use moodix_core::coffre::Coffre;
 use moodix_core::file::{Acces, Demande, Genre, Lieu, Place, Politique, Refus};
 use moodix_core::{Annulation, Code, Probleme};
+use moodix_distants::adresses::Adresses;
+use moodix_distants::chatgpt::{self, CompteChatGpt};
+use moodix_distants::claude::{self, AccesClaude};
+use moodix_distants::compatible::{self, Allegement};
+use moodix_distants::connexions::{self, Connexions, FOURNISSEURS, presets_json};
+use moodix_distants::modele::{ModeleDistant, brouillon};
+use moodix_distants::openrouter::ConnexionOpenRouter;
+use moodix_distants::reseau::TRENTE_SECONDES;
+use moodix_distants::{Echec, Reponse};
 use moodix_store::Base;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
@@ -230,7 +230,7 @@ async fn fournisseur(State(etat): State<Etat>, requete: Request) -> Resultat {
             let donnee = entree
                 .get("key")
                 .and_then(Value::as_str)
-                .filter(|cle| !moodix_agent::distants::js::sans_blancs(cle).is_empty());
+                .filter(|cle| !moodix_distants::js::sans_blancs(cle).is_empty());
             let cle = match donnee {
                 Some(cle) => connexions::cle_d_api(Some(&json!(cle)))?,
                 None => existante
@@ -417,7 +417,7 @@ async fn essayer(State(etat): State<Etat>, requete: Request) -> Resultat {
         let travail = async move { compte.repondre(&corps, &reglage, false, &annulation).await };
         tokio::time::timeout(TRENTE_SECONDES, travail)
             .await
-            .unwrap_or_else(|_| Err(Echec::dit(moodix_agent::distants::reseau::lent("api.openai.com"))))
+            .unwrap_or_else(|_| Err(Echec::dit(moodix_distants::reseau::lent("api.openai.com"))))
     } else {
         let allegement = Allegement {
             niveau: 0,

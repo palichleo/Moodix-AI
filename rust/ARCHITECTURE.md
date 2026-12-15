@@ -18,7 +18,8 @@ Ce qui a été porté, et ce qui a été laissé de côté exprès : `rust/PORTA
 | `moodix-engines` | llama.cpp du chat, moteur Python des créations, dictée, voix | core, machine, net, models | 4 |
 | `moodix-media` | vignettes, ondes, films des prises, export des bobines avec FFmpeg, ZIP | core, machine, net | 7 |
 | `moodix-create` | propositions, créations, séries, reprises, Studio, maquette, cloud | core, store, machine, models, engines, media | 5 |
-| `moodix-agent` | la boucle d'une demande, le texte envoyé aux modèles, les outils, les modèles distants | core, store, net, engines, create | 6 |
+| `moodix-agent` | le texte envoyé aux modèles et les outils, en fonctions pures (ni réseau ni base ouverte) | core, store, models | 6 |
+| `moodix-distants` | les modèles de chat distants (ChatGPT, Claude, OpenRouter, « Autre service ») : connexions, clés au coffre, demandes et flux, l'interface `Fournisseur` | core, net, store, agent | 6 |
 | `moodix-server` | HTTP, sécurité, page, événements, routes, assemblage | toutes | 1, puis chaque étape |
 | `moodix` | le programme : `moodix serve` ; plus tard la fenêtre (`moodix-app`) | server | 1, 8 |
 | `moodix-app`, `moodix-setup` | la fenêtre Tauri (aujourd'hui `desktop/`), l'installeur | à venir | 8, 9 |
@@ -70,7 +71,7 @@ Règles :
   de l'utilisateur. Les connexions du chat : une entrée pour Claude, une pour OpenRouter (un fournisseur de la liste
   n'a qu'une connexion), une par connexion d'un autre service (`NomDeCle::Connexion(id)`) ; le compte ChatGPT est un
   JSON dans l'entrée `chatgpt`.
-- **Fournisseurs distants pour les essais** (`moodix-agent::distants::adresses`) : les vraies adresses ; seule une
+- **Fournisseurs distants pour les essais** (`moodix_distants::adresses`) : les vraies adresses ; seule une
   compilation de mise au point lit `MOODIX_FOURNISSEURS=http://127.0.0.1:<port>` (rien d'autre n'est accepté), et
   vise alors un faux fournisseur sous ce port (`/anthropic`, `/chatgpt`, `/openrouter`) ; aucun navigateur ne
   s'ouvre. Un programme livré n'a pas ce code (`cfg(debug_assertions)`).

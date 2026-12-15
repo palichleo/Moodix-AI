@@ -1,0 +1,39 @@
+[package]
+name = "moodix-distants"
+description = "Moodix, les modèles de chat distants : ChatGPT, Claude, OpenRouter et « Autre service », leurs connexions et leurs clés."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+moodix-agent.workspace = true
+moodix-core.workspace = true
+moodix-net.workspace = true
+moodix-store.workspace = true
+
+base64.workspace = true
+bytes.workspace = true
+futures-util.workspace = true
+http-body-util.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+rand.workspace = true
+regex.workspace = true
+reqwest.workspace = true
+# La signature du jeton d'identité de ChatGPT (RS256, ES256) : ring, déjà le calcul de rustls.
+ring.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+time.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+url.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

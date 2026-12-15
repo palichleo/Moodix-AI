@@ -16,8 +16,8 @@ use sha2::{Digest, Sha256};
 
 use super::compatible::morceaux;
 use super::faux::{Envoi, Faux, Recue};
-use crate::distants::chatgpt::{self, CompteChatGpt, Reglage, refus_chatgpt, requete_allegee, requete_responses};
-use crate::distants::{Echec, Reponse};
+use crate::chatgpt::{self, CompteChatGpt, Reglage, refus_chatgpt, requete_allegee, requete_responses};
+use crate::{Echec, Reponse};
 
 const PNG: &str = "data:image/png;base64,AAAA";
 

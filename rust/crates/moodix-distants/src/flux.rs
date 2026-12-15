@@ -33,7 +33,7 @@ pub fn en_sse(flux: Flux) -> impl Stream<Item = Bytes> + Send {
             None
         } else {
             match morceau {
-                Ok(Morceau::Json(valeur)) => Some(Some(trame(&crate::json::ecrire(&valeur)))),
+                Ok(Morceau::Json(valeur)) => Some(Some(trame(&moodix_agent::json::ecrire(&valeur)))),
                 Ok(Morceau::Illisible(texte)) => Some(Some(trame(&texte))),
                 Err(Echec::Arrete) => {
                     *fini = true;
@@ -41,7 +41,9 @@ pub fn en_sse(flux: Flux) -> impl Stream<Item = Bytes> + Send {
                 }
                 Err(Echec::Dit { probleme, .. }) => {
                     *fini = true;
-                    Some(Some(trame(&crate::json::ecrire(&json!({ "error": probleme.texte() })))))
+                    Some(Some(trame(&moodix_agent::json::ecrire(
+                        &json!({ "error": probleme.texte() }),
+                    ))))
                 }
             }
         };

@@ -1320,7 +1320,7 @@ impl CompteChatGpt {
                     .post(&adresse)
                     .header("Content-Type", "application/json")
                     .bearer_auth(jeton)
-                    .body(crate::json::ecrire(requete)),
+                    .body(moodix_agent::json::ecrire(requete)),
                 &hote,
             )
         };

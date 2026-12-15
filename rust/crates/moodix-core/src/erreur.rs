@@ -613,7 +613,7 @@ codes! {
     VoixSonVide => "voix-son-vide", 400;
     VoixPersonnageParti => "voix-personnage-parti", 404;
     VoixPersonnageSansVoix => "voix-personnage-sans-voix", 400;
-    // Les modèles de chat distants (moodix-agent::distants : lib/remote-models.mjs, lib/chat-model.mjs, lib/chatgpt.mjs,
+    // Les modèles de chat distants (moodix-distants : lib/remote-models.mjs, lib/chat-model.mjs, lib/chatgpt.mjs,
     // lib/claude.mjs, lib/openrouter.mjs, les routes /api/remote/*). {detail} : « (ce que le service a dit) » ou rien.
     DistantChampInvalide => "distant-champ-invalide", 400;
     DistantAdresseIncomplete => "distant-adresse-incomplete", 400;

@@ -434,7 +434,7 @@ impl ConnexionOpenRouter {
         let requete = moodix_net::client()?
             .post(format!("{}/auth/keys", self.api))
             .header("Content-Type", "application/json")
-            .body(crate::json::ecrire(&corps));
+            .body(moodix_agent::json::ecrire(&corps));
         let lu = async {
             let reponse = reseau::envoyer(requete, &hote).await?;
             let statut = reponse.status();

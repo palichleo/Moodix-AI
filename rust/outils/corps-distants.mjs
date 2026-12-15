@@ -1,7 +1,7 @@
 // Ce que l'ancien serveur envoie aux fournisseurs distants, capturé sur 127.0.0.1 : le corps exact, l'adresse et les
 // en-têtes utiles de chaque requête, pour des demandes qui couvrent les outils, les images, la réflexion, les appels
 // passés, les réponses longues, les demandes brèves et les formes allégées. Le fichier écrit est relu par les essais
-// de moodix-agent (distants/essais_corps.rs), qui envoient les mêmes demandes par le code Rust et comparent au
+// de moodix-distants (essais/corps.rs), qui envoient les mêmes demandes par le code Rust et comparent au
 // caractère près. Aucun appel ne sort de cet ordinateur.
 //
 //   node rust/outils/corps-distants.mjs <dossier de @anthropic-ai/sdk> [fichier écrit]
@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const [sdk, sortie = resolve(import.meta.dirname, '..', 'crates', 'moodix-agent', 'src', 'distants', 'essais', 'corps-anciens.json')] =
+const [sdk, sortie = resolve(import.meta.dirname, '..', 'crates', 'moodix-distants', 'src', 'essais', 'corps-anciens.json')] =
   process.argv.slice(2);
 if (!sdk) {
   console.error('Donnez le dossier de @anthropic-ai/sdk.');

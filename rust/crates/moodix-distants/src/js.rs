@@ -1,10 +1,10 @@
 //! Ce que l'ancien serveur faisait par JavaScript et qu'un texte envoyé ou dit doit refaire à l'identique, pour les
-//! modèles distants : `short`, `slice`, ce qui est « vrai », `String(x)`, `textOf`. Le reste vient de `crate::json`,
-//! `crate::valeur` et `moodix_core::json`.
+//! modèles distants : `short`, `slice`, ce qui est « vrai », `String(x)`, `textOf`. Le reste vient de `moodix_agent::json`,
+//! `moodix_agent::valeur` et `moodix_core::json`.
 
 use serde_json::Value;
 
-pub use crate::valeur::entier_sur;
+pub use moodix_agent::valeur::entier_sur;
 pub use moodix_core::json::{espace as blanc, longueur, sans_espaces_autour as sans_blancs};
 
 /// Les `n` premières unités UTF-16 de `texte` (`slice(0, n)`), sans couper un caractère en deux.
@@ -39,7 +39,7 @@ pub fn court(texte: &str) -> String {
 
 /// `Boolean(valeur)`.
 pub fn vrai(valeur: &Value) -> bool {
-    crate::valeur::vrai(Some(valeur))
+    moodix_agent::valeur::vrai(Some(valeur))
 }
 
 /// `Boolean(objet?.cle)` : une clé absente est fausse.
@@ -88,11 +88,11 @@ pub fn texte_du_contenu(contenu: Option<&Value>) -> String {
 
 /// `JSON.stringify(a) === JSON.stringify(b)` : le même texte, clés dans le même ordre.
 pub fn meme_json(a: &Value, b: &Value) -> bool {
-    crate::json::ecrire(a) == crate::json::ecrire(b)
+    moodix_agent::json::ecrire(a) == moodix_agent::json::ecrire(b)
 }
 
-/// `JSON.parse(texte)` (l'ordre des clés de JavaScript est celui de l'écriture, `crate::json::ecrire`).
-pub use crate::json::lire as lire_json;
+/// `JSON.parse(texte)` (l'ordre des clés de JavaScript est celui de l'écriture, `moodix_agent::json::ecrire`).
+pub use moodix_agent::json::lire as lire_json;
 
 #[cfg(test)]
 mod essais {

@@ -11,11 +11,11 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::faux::{Envoi, Faux, Recue};
-use crate::distants::chatgpt::{self, CompteChatGpt};
-use crate::distants::claude::{self, AccesClaude};
-use crate::distants::compatible::{self, Allegement};
-use crate::distants::connexions::{AvecCle, Champs, Connexion};
-use crate::distants::{Reponse, flux};
+use crate::chatgpt::{self, CompteChatGpt};
+use crate::claude::{self, AccesClaude};
+use crate::compatible::{self, Allegement};
+use crate::connexions::{AvecCle, Champs, Connexion};
+use crate::{Reponse, flux};
 
 const ANCIENS: &str = include_str!("corps-anciens.json");
 

@@ -7,6 +7,9 @@
 //!
 //! Les clés et le compte ChatGPT sont dans le coffre du système (`moodix_core::coffre`) : jamais dans la base, un
 //! journal, une erreur ou une réponse à la page. Le texte envoyé est celui de l'ancien serveur, au caractère près.
+//!
+//! Dépend de `moodix-core`, `moodix-net`, `moodix-store`, et de `moodix-agent` pour son JSON (`json`, `valeur`) :
+//! `moodix-agent` reste sans réseau ni base ouverte.
 
 pub mod adresses;
 pub mod chatgpt;

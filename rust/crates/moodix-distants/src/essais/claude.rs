@@ -11,8 +11,8 @@ use serde_json::{Value, json};
 
 use super::compatible::morceaux;
 use super::faux::{Envoi, Faux, Recue};
-use crate::distants::claude::{AccesClaude, PAR_DEFAUT, Reglage, messages_claude, requete_claude};
-use crate::distants::{Echec, Reponse};
+use crate::claude::{AccesClaude, PAR_DEFAUT, Reglage, messages_claude, requete_claude};
+use crate::{Echec, Reponse};
 
 const CLE: &str = "sk-ant-essai-0123456789";
 

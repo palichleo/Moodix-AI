@@ -106,11 +106,11 @@ Les scénarios déjà écrits (`scenarios/*.mjs`) couvrent une petite part de ch
 | conversation-title.mjs | 369 | J+F | `localTitles` : la carte supposée |
 | remarks-tool.mjs | 152 | J+F | |
 | montages-arrange-route.mjs | 169 | J+F | |
-| remote-chat.mjs | 1216 | J+D | ✓ en Rust (`moodix-agent/src/distants/essais/`), routes : `moodix-server/tests/distants.rs` et `scenarios/agent.mjs` ; les tours du chat : avec la boucle |
-| remote-review.mjs | 414 | J+D | ✓ en Rust (`distants/essais/`) ; M4 (images dites en mots) : avec la boucle |
-| remote-second-review.mjs | 1346 | J+D | ✓ en Rust pour le serveur (`distants/essais/`) ; ceux de la page restent des essais de la page ; « Enrichir » : avec la boucle |
-| claude.mjs | 463 | J+D | ✓ en Rust (`distants/essais/claude.rs`, `corps.rs`) ; la bibliothèque n'existe plus (PORTAGE.md) |
-| openrouter.mjs | 481 | J+D | ✓ en Rust (`distants/essais/connexions.rs`), routes : `scenarios/agent.mjs` |
+| remote-chat.mjs | 1216 | J+D | ✓ en Rust (`moodix-distants/src/essais/`), routes : `moodix-server/tests/distants.rs` et `scenarios/agent.mjs` ; les tours du chat : avec la boucle |
+| remote-review.mjs | 414 | J+D | ✓ en Rust (`moodix-distants/src/essais/`) ; M4 (images dites en mots) : avec la boucle |
+| remote-second-review.mjs | 1346 | J+D | ✓ en Rust pour le serveur (`moodix-distants/src/essais/`) ; ceux de la page restent des essais de la page ; « Enrichir » : avec la boucle |
+| claude.mjs | 463 | J+D | ✓ en Rust (`moodix-distants/src/essais/claude.rs`, `corps.rs`) ; la bibliothèque n'existe plus (PORTAGE.md) |
+| openrouter.mjs | 481 | J+D | ✓ en Rust (`moodix-distants/src/essais/connexions.rs`), routes : `scenarios/agent.mjs` |
 
 ## Médias (étape 7, `scenarios/medias.mjs`)
 

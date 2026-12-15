@@ -14,14 +14,12 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::faux::{Envoi, Faux, Recue};
-use crate::distants::chatgpt::{self, CompteChatGpt};
-use crate::distants::claude::AccesClaude;
-use crate::distants::connexions::{
-    Connexions, adresse_du_service, cle_d_api, connexion_de, hote_proche, sur_cette_machine,
-};
-use crate::distants::modele::{ModeleDistant, brouillon};
-use crate::distants::openrouter::{ConnexionOpenRouter, ROUTEUR_GRATUIT, refus_de_l_echange};
-use crate::distants::{Demande, Fournisseur};
+use crate::chatgpt::{self, CompteChatGpt};
+use crate::claude::AccesClaude;
+use crate::connexions::{Connexions, adresse_du_service, cle_d_api, connexion_de, hote_proche, sur_cette_machine};
+use crate::modele::{ModeleDistant, brouillon};
+use crate::openrouter::{ConnexionOpenRouter, ROUTEUR_GRATUIT, refus_de_l_echange};
+use crate::{Demande, Fournisseur};
 
 struct Lieu {
     _dossier: tempfile::TempDir,
@@ -737,10 +735,7 @@ async fn un_refus_passager_ne_laisse_plus_la_force_de_cote_jusqu_a_la_fermeture(
     assert!(breve.is_ok());
     assert_eq!(demander().await, [Some("medium".to_string())]);
     // Le contexte d'un modèle distant : estimé.
-    assert_eq!(
-        chat.compter(&corps).await.unwrap().precision,
-        crate::distants::Precision::Rough
-    );
+    assert_eq!(chat.compter(&corps).await.unwrap().precision, crate::Precision::Rough);
     assert!(!chat.voit_les_images());
 }
 

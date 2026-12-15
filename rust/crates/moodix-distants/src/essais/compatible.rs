@@ -11,12 +11,12 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::faux::{Envoi, Faux, Piece};
-use crate::distants::compatible::{
+use crate::compatible::{
     self, Allegement, EtatDesAppels, corps_distant, corps_minimal, evenement_normalise, refus_du_service,
 };
-use crate::distants::connexions::{AvecCle, Champs, Connexion};
-use crate::distants::flux::Morceau;
-use crate::distants::{Echec, Precision, Reponse};
+use crate::connexions::{AvecCle, Champs, Connexion};
+use crate::flux::Morceau;
+use crate::{Echec, Precision, Reponse};
 
 pub fn connexion(preset: &str, adresse: &str, modele: &str, cle: &str, effort: &str) -> AvecCle {
     AvecCle {

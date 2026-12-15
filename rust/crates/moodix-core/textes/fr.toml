@@ -589,7 +589,7 @@
 "voix-son-vide" = "Ce son est vide."
 "voix-personnage-parti" = "Ce personnage n’est plus dans la distribution."
 "voix-personnage-sans-voix" = "{nom} n’a pas de voix : choisissez-la dans sa fiche."
-# Les modèles de chat distants (moodix-agent::distants). {detail} : « (ce que le service a dit) » ou rien.
+# Les modèles de chat distants (moodix-distants). {detail} : « (ce que le service a dit) » ou rien.
 "distant-champ-invalide" = "{champ} invalide."
 "distant-adresse-incomplete" = "Indiquez l’adresse complète du serveur, par exemple https://openrouter.ai/api/v1."
 "distant-adresse-protocole" = "L’adresse du serveur commence par https:// (ou http:// pour un serveur local)."
