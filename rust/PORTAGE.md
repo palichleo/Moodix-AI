@@ -18,7 +18,7 @@ non écrit est une faute ; un abandon écrit est une décision. Les décisions g
 | `server.mjs` — `closeApplication`, `stopApplication`, écoute, `requestTimeout`, `headersTimeout` | `serveur.rs` (`servir`, `arreter_le_travail`) | les fermetures des moteurs, de l'historique et des index : ajoutées par leurs étapes |
 | `server.mjs` — fin du fichier (`--port`, signaux, `EADDRINUSE`) | `crates/moodix/src/main.rs` | `--open` : `moodix --navigateur` (étape 8) ; `ATELIER_MANAGED_LAUNCH` : `moodix serve --controle` (étape 8) |
 | `server.mjs` — verrous (`busy`, `clearingHistory`…) | `moodix-core/src/file.rs` | voir ARCHITECTURE.md § 5 : ceux des fichiers deviennent des transactions |
-| `lib/update-files.mjs` — `atomicFile`, `renameWithRetry`, `atomicJson` | `moodix-core/src/fichiers.rs` | le refus de `nlink != 1` sous Windows (la bibliothèque standard ne le lit pas) ; le reste (sources des mises à jour) : étape 9 |
+| `lib/update-files.mjs` — `atomicFile`, `renameWithRetry`, `atomicJson` | `moodix-core/src/fichiers.rs` | le refus de `nlink != 1` sous Windows (la bibliothèque standard ne le lit pas) ; le reste : étape 9, plus bas |
 | `lib/engine.mjs` — `problem` | `moodix-core/src/erreur.rs` (`Probleme`) | le texte en dur : rangé dans `textes/fr.toml` |
 | `lib/engine.mjs` — `defaults`, `status()` | `moodix-engines` (`reglages::ConfigLlm`, `etat::EtatModeleChat`) | le lancement, `normalizeConfig` : étape 4 |
 | `lib/generation-service.mjs` — `defaults` | `moodix-create/src/reglages.rs` | `generationConfig` et le reste : étape 5 |
@@ -720,3 +720,38 @@ prompt, même graine) que l'ancien serveur, pixel pour pixel ; le moteur a reçu
 poids remis sur la carte, mesurés par son journal), pas dans la création (copies, vérification, carte cédée : moins
 d'une seconde à chaud). À chercher dans le moteur et son lancement (étape 4) ; la machine était chargée par d'autres
 compilations pendant ces mesures, qui varient beaucoup d'un passage à l'autre (Rust à chaud de 15,3 à 24,1 s).
+## Étape 9 — l'installeur et les mises à jour (`moodix-setup`, `routes/installation.rs`, `moodix-store::session_maj`)
+
+Ce qui change de sens : l'ancienne mise à jour remplaçait les sources dans le dossier même de l'application, par le
+code de la version installée, depuis `main` de GitHub ; la nouvelle installe chaque version dans son dossier à côté
+de celle en place (`versions/<v>`), bascule `actuelle.json` d'un seul renommage et revient en arrière si la nouvelle
+ne répond pas. Elle lit un manifeste de canal signé (Ed25519) chez GitHub Releases, plus le `package.json` de `main`.
+
+| Ancien module | Où | Laissé de côté, et pourquoi |
+|---|---|---|
+| `lib/updates.mjs` — `checkForUpdates`, `newerVersion`, `githubFetch` | `moodix-setup::{canal, version, mise_a_jour::chercher}` | le `package.json` de `main` et le nom `atelier-local` : remplacés par le manifeste signé ; les redirections : celles de moodix-net (la signature fait foi, plus l'hôte) ; « jamais en arrière » : en plus de la version, le `numero` du manifeste (un vieux manifeste resservi est refusé) ; une version qui n'a pas démarré n'est plus proposée (`version-refusee.json`) |
+| `lib/update-archive.mjs` — `readUpdateArchive`, `safePath`, `managedRoots` | `moodix-setup::{paquet, sur}` | le tar.gz de GitHub, `pax`, `managedRoots`, `Moodix.exe` seul compilé, 8 Mio par fichier : le paquet est un ZIP fait par nous, avec son manifeste (tailles, empreintes) ; rien hors du manifeste ; `safePath` repris tel quel (`sur::chemin_relatif`), plus : deux noms égaux sans la casse, un fichier qui serait aussi un dossier |
+| `lib/update-files.mjs` — `plainFolder`, `plainTree`, `replaceSources`, `restoreSources` | `sur::{sans_lien_depuis, dossier_ordinaire, effacer_dossier, est_un_lien}`, `installation` | le remplacement en place et son journal `backup` : sans objet (versions côte à côte) ; une jonction ou tout point d'analyse de Windows compte comme un lien ; « le même Moodix.exe reste » : le lanceur et l'installeur de la racine se remplacent par renommage (`.ancien`, retiré au lancement suivant) |
+| `lib/update-install.mjs` — `prepareUpdate`, `launchInstaller`, `pruneInstalls` | `mise_a_jour::{preparer, lancer_l_assistant}`, `installation::effacer_anciennes_versions` | le processus Node détaché et son canal IPC : le lanceur de la racine (`--appliquer-maj <plan>`), qui attend l'arrêt du serveur (port libre, plus de `moodix.instance`) ; les dossiers `data/updates/install-*` : on garde la version en place et la précédente |
+| `scripts/apply-update.mjs` | `mise_a_jour::appliquer` | `--update-port`, `ATELIER_UPDATE_NONCE` : `moodix serve --port`, `MOODIX_MAJ_JETON` (dit en `updateNonce`) ; ajouté : la base copiée avant la bascule (`sauvegardes/avant-<v>/`, les trois dernières), remise si la nouvelle version l'a changée puis n'a pas démarré ; le délai (60 s) : `MOODIX_MAJ_DELAI` pour les essais |
+| `scripts/rescue-update.mjs`, `Mettre-a-jour-Windows.cmd`, `mettre-a-jour-linux.sh` | — | pas portés : l'installeur les remplace (réparer revérifie chaque fichier et remet ce qui manque ; une version plus récente s'installe par-dessus) ; il ne dépend ni de la page ni du serveur installés |
+| `lib/update-session.mjs` | `moodix-store/src/session_maj.rs` | rien ; `nlink` lu par `moodix_core::fichiers::nombre_de_noms` |
+| `public/update-ui.mjs` — `compactSession` | `session_maj::compacter` | le reste : la page |
+| `server.mjs` — `/api/updates`, `/api/updates/install` (GET, POST), `/api/updates/session`, `/session/clear`, `sessionView`, `/api/shortcut` (GET, POST) | `moodix-server/src/routes/installation.rs` | `llamaFirst`, `installController` : un travail dans la file refuse (409, `busy`) ; `managed`/`controlledOnce` : `Plan::controle`, toujours faux tant que `controle.rs` (étape 8) n'est pas réuni ; un programme non installé dit `available: false` et refuse `install` (`mise-a-jour-non-installe`) |
+| `lib/first-launch.mjs` (lu) | `moodix-setup::machine` (la place des disques, Python) | `/api/setup`, `/api/setup/python`, `/api/setup/folder` restent ceux de `routes/moteur_python.rs` et `routes/catalogue.rs` : la page en a besoin ; l'installeur fait la même chose avant le premier lancement (moteur du chat, FFmpeg, Python « maintenant ») |
+| `lib/desktop-shortcut.mjs` (porté à l'étape 3) | `/api/shortcut` | vise le lanceur de la racine ; l'installeur pose lui-même menu Démarrer, Bureau et `.desktop` |
+| `desktop/release.mjs` (lu) | `rust/outils/fabriquer.mjs` | la limite de 7,5 Mio et la liste `CRATES.txt` : sans objet (plus d'archive de sources à 8 Mio par fichier) ; la vérification des licences : `cargo deny` |
+| `DISTRIBUTION.md` (lu) | `rust/outils/CLES.md`, l'installeur | Node n'est plus fourni à part ; FFmpeg et llama.cpp sont téléchargés par l'installeur (ou au premier lancement), jamais dans le paquet ; le texte de DISTRIBUTION.md est à refaire avec la publication (pas fait ici) |
+
+Ce qui est nouveau, sans ancien module : l'installeur (fenêtre et terminal), le lanceur, la réparation, la
+désinstallation, la reprise d'un ancien Moodix par l'installeur, `moodix-publier`, `fabriquer.mjs`,
+`installeur-github.yml` (modèle non activé), `linux-installeur.sh`.
+
+Les essais de l'ancien code (2 800 lignes) : `tests/update-session.mjs` → `session_maj` (normalisation, refus, archive
+compactée, copie mise de côté) et `tests/installation.rs` du serveur ; `tests/update-files.mjs`,
+`tests/update-archive.mjs` → `sur` et `paquet` (chemins sûrs, liens, empreintes, reprise) ;
+`tests/update-route.mjs`, `tests/update-e2e.mjs`, `tests/update-worker.mjs` → les essais réels (`installation`,
+`entretien`, et le cycle sous Windows : installer, ouvrir, mettre à jour, mise à jour ratée et retour, réparer,
+désinstaller). Pas repris : `tests/update-compat.mjs` et `scripts/check-update.mjs` (la compatibilité avec la
+vérification des copies 0.6.x : elles ne se mettent pas à jour vers Rust, elles réinstallent), `tests/rescue-update.mjs`,
+`tests/program.mjs` (Moodix.exe dans l'archive), `tests/update-ui.mjs` (la page).

@@ -24,8 +24,6 @@ pub enum Domaine {
     Agent,
     /// Les médias : vignettes, films, ondes, exports, archives (`moodix-media`).
     Medias,
-    /// L'installation et les mises à jour (`moodix-setup`).
-    Installation,
 }
 
 /// Une route connue : sa méthode (`GET` prend aussi `HEAD`), son chemin (`{nom}` : un segment), son domaine et

@@ -69,8 +69,17 @@ struct Choix {
     modeles: Option<PathBuf>,
 }
 
-/// Le dossier de configuration de Moodix sur ce système, où l'installeur écrit `dossiers.json`.
+/// Le dossier de configuration de Moodix, où l'installeur écrit `dossiers.json` : celui que dit
+/// `MOODIX_CONFIGURATION` (une installation d'essai, dont le lanceur le donne), sinon celui du système.
 pub fn dossier_configuration() -> Option<PathBuf> {
+    env::var_os("MOODIX_CONFIGURATION")
+        .map(PathBuf::from)
+        .filter(|dossier| dossier.is_absolute())
+        .or_else(dossier_configuration_du_systeme)
+}
+
+/// Le dossier de configuration de Moodix propre à ce système.
+pub fn dossier_configuration_du_systeme() -> Option<PathBuf> {
     #[cfg(windows)]
     {
         env::var_os("APPDATA").map(|dossier| PathBuf::from(dossier).join("Moodix"))

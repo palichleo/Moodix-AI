@@ -1,0 +1,125 @@
+use super::*;
+use crate::essais_communs::{Muet, choix, faux_paquet};
+use crate::installation::{Provenance, installer_le_programme};
+
+async fn installe(ici: &Path, racine: &Path, choix_modifie: impl FnOnce(&mut Choix)) -> (Disposition, Choix, PathBuf) {
+    let mut choix = choix(racine);
+    choix_modifie(&mut choix);
+    let paquet = faux_paquet(ici, "0.7.0");
+    let provenance = Provenance::Locale(SourcePaquet::Fichier(paquet.clone()));
+    let (disposition, _) = installer_le_programme(&choix, &provenance, &Muet::new()).await.unwrap();
+    (disposition, choix, paquet)
+}
+
+#[tokio::test]
+async fn reparer_remet_ce_qui_manque_et_rien_d_autre() {
+    let ici = tempfile::tempdir().unwrap();
+    let (disposition, choix, paquet) = installe(ici.path(), &ici.path().join("r"), |_| {}).await;
+    let version = disposition.version("0.7.0");
+    fs::write(version.join("public/index.html"), b"abime").unwrap();
+    fs::remove_file(disposition.lanceur()).unwrap();
+    fs::write(choix.emplacements.donnees.join("a-moi.txt"), b"x").unwrap();
+    // Sans paquet : refusé, avec la version nommée.
+    let sans = reparer(&disposition, None, |_, _| {}).unwrap_err();
+    assert_eq!(sans.code, Code::ReparationSansPaquet);
+    let fait = reparer(&disposition, Some(&SourcePaquet::Fichier(paquet)), |_, _| {}).unwrap();
+    assert_eq!(fait.remis, vec!["public/index.html".to_string()]);
+    assert_eq!(
+        fs::read(version.join("public/index.html")).unwrap(),
+        b"<!doctype html>0.7.0"
+    );
+    assert!(disposition.lanceur().is_file());
+    assert!(choix.emplacements.donnees.join("a-moi.txt").is_file());
+    desinstaller(&disposition, false, false).unwrap();
+}
+
+#[tokio::test]
+async fn desinstaller_garde_les_creations_sauf_case_cochee() {
+    let ici = tempfile::tempdir().unwrap();
+    let (disposition, choix, _) = installe(ici.path(), &ici.path().join("r"), |_| {}).await;
+    let e = &choix.emplacements;
+    fs::create_dir_all(e.donnees.join("output")).unwrap();
+    fs::write(e.donnees.join("output/image.png"), b"png").unwrap();
+    fs::write(e.modeles.join("modele.gguf"), b"gguf").unwrap();
+    let fait = desinstaller(&disposition, false, false).unwrap();
+    assert!(fait.restes.is_empty(), "{:?}", fait.restes);
+    assert!(!e.programme.exists());
+    assert!(!e.configuration.join("dossiers.json").exists());
+    if let Some(menu) = &e.menu {
+        assert!(fs::read_dir(menu).map(|mut d| d.next().is_none()).unwrap_or(true));
+    }
+    assert!(e.donnees.join("output/image.png").is_file());
+    assert!(e.modeles.join("modele.gguf").is_file());
+}
+
+#[tokio::test]
+async fn les_cases_cochees_retirent_les_donnees_mais_jamais_un_dossier_de_modeles_choisi() {
+    let ici = tempfile::tempdir().unwrap();
+    let a_lui = ici.path().join("ses-modeles");
+    fs::create_dir_all(&a_lui).unwrap();
+    fs::write(a_lui.join("modele.safetensors"), b"poids").unwrap();
+    let (disposition, choix, _) = installe(ici.path(), &ici.path().join("r"), |c| {
+        c.emplacements.modeles = a_lui.clone()
+    })
+    .await;
+    let e = &choix.emplacements;
+    fs::create_dir_all(e.donnees.join("history/abc")).unwrap();
+    fs::write(e.donnees.join("moodix.sqlite"), b"base").unwrap();
+    let avant = avant_desinstaller(&disposition).unwrap();
+    assert!(avant.modeles_a_vous);
+    let fait = desinstaller(&disposition, true, true).unwrap();
+    assert!(fait.restes.is_empty(), "{:?}", fait.restes);
+    assert!(
+        !e.donnees.exists(),
+        "le dossier des données créé par l'installeur, vidé, est retiré"
+    );
+    assert!(
+        a_lui.join("modele.safetensors").is_file(),
+        "un dossier de modèles choisi n'est jamais effacé"
+    );
+}
+
+#[tokio::test]
+async fn les_donnees_cochees_sans_les_modeles_gardent_les_modeles_dedans() {
+    let ici = tempfile::tempdir().unwrap();
+    let (disposition, choix, _) = installe(ici.path(), &ici.path().join("r"), |_| {}).await;
+    let e = &choix.emplacements;
+    assert!(e.modeles.starts_with(&e.donnees));
+    fs::write(e.modeles.join("modele.gguf"), b"gguf").unwrap();
+    fs::create_dir_all(e.donnees.join("output")).unwrap();
+    // Ce que l'utilisateur a posé lui-même dans le dossier des données reste.
+    fs::write(e.donnees.join("mes-notes.txt"), b"x").unwrap();
+    desinstaller(&disposition, true, false).unwrap();
+    assert!(e.modeles.join("modele.gguf").is_file());
+    assert!(!e.donnees.join("output").exists());
+    assert!(e.donnees.join("mes-notes.txt").is_file());
+}
+
+#[tokio::test]
+async fn moodix_ouvert_refuse_la_desinstallation() {
+    let ici = tempfile::tempdir().unwrap();
+    let (disposition, choix, _) = installe(ici.path(), &ici.path().join("r"), |_| {}).await;
+    let ecoute = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = ecoute.local_addr().unwrap().port();
+    let instance = choix.emplacements.donnees.join("moodix.instance");
+    fs::write(&instance, format!(r#"{{"pid":1,"port":{port},"version":"0.7.0"}}"#)).unwrap();
+    assert_eq!(
+        desinstaller(&disposition, false, false).unwrap_err().code,
+        Code::InstallationMoodixOuvert
+    );
+    assert!(disposition.actuelle().is_some(), "rien n'a été retiré");
+    drop(ecoute);
+    assert!(!moodix_ouvert(&choix.emplacements.donnees));
+    desinstaller(&disposition, false, false).unwrap();
+}
+
+#[tokio::test]
+async fn desinstaller_retire_aussi_ce_qu_une_mise_a_jour_a_mis_de_cote() {
+    let ici = tempfile::tempdir().unwrap();
+    let (disposition, choix, _) = installe(ici.path(), &ici.path().join("r"), |_| {}).await;
+    fs::write(paquet::avec_suffixe(&disposition.installeur(), ".ancien"), b"x").unwrap();
+    fs::write(paquet::avec_suffixe(&disposition.lanceur(), ".ancien"), b"x").unwrap();
+    let fait = desinstaller(&disposition, false, false).unwrap();
+    assert!(fait.restes.is_empty(), "{:?}", fait.restes);
+    assert!(!choix.emplacements.programme.exists());
+}

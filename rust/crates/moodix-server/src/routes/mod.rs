@@ -9,7 +9,7 @@ mod cloud;
 pub mod creation;
 pub mod distants;
 pub mod donnees;
-mod installation;
+pub mod installation;
 pub mod llama;
 pub mod machine;
 pub mod medias;

@@ -21,6 +21,7 @@ moodix-net = { path = "crates/moodix-net" }
 moodix-agent = { path = "crates/moodix-agent" }
 moodix-distants = { path = "crates/moodix-distants" }
 moodix-media = { path = "crates/moodix-media" }
+moodix-setup = { path = "crates/moodix-setup" }
 moodix-app = { path = "crates/moodix-app" }
 
 # La bibliothèque des modèles (étape 3) : les familles et les workflows typés, leurs clés dans leur ordre.
@@ -55,6 +56,12 @@ hmac = "0.12"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio", "server", "http1", "server-graceful", "service"] }
+# L'installeur et les mises à jour (moodix-setup) : la signature des manifestes des canaux (Ed25519), l'entrée
+# de « Applications installées » (Windows), la fenêtre de l'installeur (les versions de Tauri 2, pour n'en avoir qu'une).
+ed25519-dalek = "3"
+winreg = "0.55"
+tao = "0.38"
+wry = "0.58"
 # La machine (moodix-machine) : appels du système pour les processus liés à Moodix.
 libc = "0.2"
 # La machine (moodix-machine) : les liens ouverts dans le navigateur.
