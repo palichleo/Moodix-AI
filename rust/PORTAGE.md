@@ -283,11 +283,11 @@ travail) ; un film long ; AMF, QSV, VideoToolbox ; Linux et Mac.
 | `lib/native-workflows.mjs` — `workflowFiles`, `regularJson`, `#readAt`, `definitions`, une partie de `validateNativeWorkflow` | `moodix-models/src/workflows.rs` | l'en-tête du module dit ce que la validation ne couvre pas encore : c'est le catalogue (tâche 5a), avec l'état `hidden` des workflows que `definitions` ne filtre donc pas encore |
 | `lib/generation-service.mjs` — `modelsDir`, `#foldersNamed`, `foldersOf`, `folderOf` | `moodix-models/src/dossiers.rs` (`DossiersModeles`, `Racines`) | `searchFolders`, `folders`, `defaultFolders` : avec le catalogue (5a) |
 | `lib/model-license-list.mjs` ; `licenseOf` de lib/model-downloads.mjs ; la lecture de `runner/downloads.json` | `moodix-models/src/sources.rs` | une source qui ne se lit pas est écartée et dite au journal (l'ancien code la prenait telle quelle, et échouait plus loin) |
-| `lib/model-downloads.mjs` (le reste) | `moodix-models/src/telechargements.rs` (`Telechargements`, `RegistreFichiers`) | **pas encore** : la conversion d'un fichier (`convert`, Wan 2.2 Caméra : refusée en le disant, comme l'ancien serveur sans moteur) et la préparation du moteur d'une installation neuve (`engine`, `#prepareEngine`, `preparesEngine`) : le moteur Python, étape 4 ; `repairNested` et `raise` (les tokenizers d'avant 0.6.506 rangés un niveau trop bas) : appelés par le catalogue au lancement (5a), qui a les propriétaires des fichiers (`shippedFiles`). Changé : le jeton est dans le coffre (plus de `huggingface-token`) ; un `.part` d'avant est repris s'il a son empreinte, sinon laissé et dit (`kept`) ; un fichier nommé deux fois n'est pris qu'une fois (l'ancien code refusait le second dossier, « existe déjà ») ; le disque d'un dossier se reconnaît par `st_dev` sous Linux et Mac, par son lecteur sous Windows (au lieu du numéro de volume) ; « en attente que Windows libère le dossier » n'est plus dit pendant les réessais du renommage d'un dossier (moodix-core ne dit pas qu'il attend) ; « la source a répondu » se lit dans `Avancee::source_repondue` au lieu de `job.reached` |
+| `lib/model-downloads.mjs` (le reste) | `moodix-models/src/telechargements.rs` (`Telechargements`, `RegistreFichiers`) | **pas encore** : la conversion d'un fichier (`convert`, Wan 2.2 Caméra : refusée en le disant, comme l'ancien serveur sans moteur) et la préparation du moteur d'une installation neuve (`engine`, `#prepareEngine`, `preparesEngine`) : le moteur Python, étape 4 ; `repairNested` et `raise` : portés par le catalogue (5a), voir plus bas.  `onDone` aussi (`avec_fin`). Changé : le jeton est dans le coffre (plus de `huggingface-token`) ; un `.part` d'avant est repris s'il a son empreinte, sinon laissé et dit (`kept`) ; un fichier nommé deux fois n'est pris qu'une fois (l'ancien code refusait le second dossier, « existe déjà ») ; le disque d'un dossier se reconnaît par `st_dev` sous Linux et Mac, par son lecteur sous Windows (au lieu du numéro de volume) ; « en attente que Windows libère le dossier » n'est plus dit pendant les réessais du renommage d'un dossier (moodix-core ne dit pas qu'il attend) ; « la source a répondu » se lit dans `Avancee::source_repondue` au lieu de `job.reached` |
 | `lib/models.mjs` (avec `modelFolderName`, plus haut) et `lib/relocate.mjs` | `moodix-models/src/bibliotheque.rs` | models.json devient une ligne `models` de `reglages` (le module ne touche pas la base : `lire`, `ecrire`) ; la file d'écritures (`pending`) : la place `ChargementModeleChat` que la route prend ; un dossier parent cherché qui ne se lit pas est sauté (l'ancien code faisait échouer toute la recherche) ; `memoryValues` vérifie les trois valeurs comme `normalizeConfig` (copié, jusqu'à ce que l'étape 4 le porte) ; `remember`, `llmSettings` : portés (`retenir`), leur route (`/api/settings`) est à l'étape 4 ; `localeCompare` refait à ses trois niveaux, comparé à Node |
-| `lib/model-versions.mjs` | — | **pas porté** : il demande le registre des fichiers (`resolve`, `register`) et la validation entière (`withVersion`, `withSettings`) du catalogue ; décidé avec le chef et l'agent du catalogue : il viendra avec 5a (trait `Versions { ajuste, applique }`, état dans une ligne `model-versions` de `reglages`) |
+| `lib/model-versions.mjs` | — | porté avec le catalogue (5a) : voir plus bas |
 | `lib/model-choices.mjs`, `lib/model-table.mjs`, `lib/model-guard.mjs`, `lib/model-routes.mjs` | — | **pas portés** : leurs entrées viennent du catalogue (`localEntries` lit `tool-catalog.mjs` : `verbSlots`, `serves`, `lengthsOf`, `TASKS`) et des comptes cloud (`model-director.mjs`) ; `/api/capabilities*` reste 501 (décision du chef) ; à porter avec 5a et l'étape 5 |
-| `server.mjs` — `GET /api/models` (`libraryView`), `POST /api/models/add`, `locate`, `select`, `remove`, `GET /api/downloads`, `POST /api/downloads/start`, `cancel`, `token`, `GET /api/model-licenses` ; `models` et `modelName` de `/api/bootstrap` | `moodix-server/src/routes/modeles.rs`, `routes/systeme.rs` | `select` et `remove` ne relancent ni n'arrêtent le modèle de chat (aucun moteur ne tourne : étape 4) ; `select` ne rend pas le chat au modèle local (`chat.use(null)`, étape 6) ; `/api/downloads/start` ne trouve pas encore une version d'un modèle seule (`versionWorkflow`, 5a) ; le registre des fichiers est provisoire (un fichier est là s'il est sous son nom dans un dossier de sa sorte, rien n'est enregistré) jusqu'au registre de 5a ; `/api/generation*` reste 501 (5a) |
+| `server.mjs` — `GET /api/models` (`libraryView`), `POST /api/models/add`, `locate`, `select`, `remove`, `GET /api/downloads`, `POST /api/downloads/start`, `cancel`, `token`, `GET /api/model-licenses` ; `models` et `modelName` de `/api/bootstrap` | `moodix-server/src/routes/modeles.rs`, `routes/systeme.rs` | `select` et `remove` ne relancent ni n'arrêtent le modèle de chat (aucun moteur ne tourne : étape 4) ; `select` ne rend pas le chat au modèle local (`chat.use(null)`, étape 6) ; `/api/downloads/start`, la version seule et le registre des fichiers : 5a (plus bas) |
 | `moodix-store/src/reprise/reglages.rs` | models.json repris dans la ligne `models` | `huggingface-token` n'est pas repris : il va au coffre (règle 6 de la reprise), ce que le cadre de la reprise doit faire avec le coffre du serveur ; aucun jeton existant n'a été lu ici |
 
 ### Essais de ces domaines
@@ -310,11 +310,168 @@ Pas repris, et pourquoi :
   « a gated folder asks for the hash… » et la part protégée de « cut on the way » : l'API `paths-info` du Hub n'est pas
   imitée par le serveur local (le code est porté, pas essayé) ; « a LoRA a shipped workflow names… » : la LoRA est lue
   par `manquants` comme un composant, sans essai à elle.
-- tests/model-versions.mjs, tests/model-table.mjs, tests/models-table.mjs (sauf la licence), tests/chosen-default.mjs :
+- tests/model-versions.mjs : repris en partie par le catalogue (5a, plus bas) ; tests/model-table.mjs, tests/models-table.mjs (sauf la licence), tests/chosen-default.mjs :
   les versions et la table des usages, pas portées (voir plus haut) ; tests/model-folders.mjs, tests/relocation.mjs (sauf
   le premier), tests/family-templates.mjs : le registre des fichiers, le catalogue et ses modèles (5a) ;
   tests/layout-downloads.mjs : la maquette du plateau (étape 5) ; tests/llm-settings.mjs (le reste) : `/api/settings`
   et le LLM conseillé (étape 4 et routes de llama.cpp).
+
+## Étape 6, première partie — le texte envoyé au modèle de chat (`moodix-agent`)
+
+La preuve : `rust/outils/comparer-agent.mjs` (exemple `comparer` de moodix-agent) fait produire le même texte par
+l'ancien code et par moodix-agent, au caractère près ; `chatPayload`, `withoutImages`, `projectOf` et
+`includeTools` y sont lus dans server.mjs et évalués tels quels. 2 739 cas, 0 différence (15/12). Les workflows sont lus
+tels que le catalogue les liste, en JSON (`serde_json::Value`, ordre des clés gardé : le texte en dépend), les
+familles par `moodix_models::familles::Familles`. Le JSON est écrit par `json::ecrire` (nombres et ordre des
+clés de `JSON.stringify`), jamais par `serde_json::to_string`.
+
+| Ancien module | Où | Laissé de côté, et pourquoi |
+|---|---|---|
+| `lib/tasks.mjs`, `lib/tasks.json`, `lib/tasks-capable.json` | `moodix-agent/textes/` (copiés tels quels), `textes.rs` ; `appel::Verbe` (liste fermée, vérifiée contre tasks.json) | rien |
+| `lib/tool-catalog.mjs` — `definitions`, `#definition`, `#serving`, `#fetchable`, `#offeredFor`, `clipsOf`, `availableSourceSchema`, `availability`, `roleSchema`, `capableTask`, `imageRoles`, `serves`, `slotsFor`, `sized`, `widen`, `accepted`, `frameCounts`, `longestOf`, `leadsChat` | `catalogue.rs` | **pas portés** (le routeur, le Studio, les cartes : étape 5 et la boucle) : `route`, `#componentsFor`, `#lorasFor`, `studio`, `actions`, `animation`, `videoModels`, `choices`, `room`, `lengths`, `lacking`, `fitInputs`, `leftWhy`, `heldWarning`, `heldNote`, `apartInputs`, `openRoles`, `verbSlots`, `referenceOf`, `framesFor`, `lengthsOf`, `finishOf`, `cameraSettings`, `studioSetting`. Une famille inconnue : le workflow ne sert aucun verbe (l'ancien code levait « Unsupported pipeline » ; le catalogue ne liste jamais un tel workflow) |
+| `lib/native-workflows.mjs` — ce que les outils lisent (`effective`, `madePolicy`, `onlyRoles`, `policySchema`, les LoRA de `workflowSchema`) | `politiques.rs`, qui appelle `moodix_models::workflows` (`regles`, `travail`, portés une fois par le catalogue) | rien de recopié : la comparaison passe par ces fonctions-là |
+| `lib/families.mjs` — `familyPrompt`, `chatFirst`, `chooseFor`, `exclusive`, `preference` | `politiques.rs`, `catalogue.rs`, sur `moodix_models::familles::Familles::manifestes` | rien |
+| `lib/model-wording.mjs` | `formulation.rs` ; les consignes dans `textes/consignes.json` | rien |
+| `lib/video-brief.mjs` — `cardBrief`, `studioBrief` | `consignes.json` (`carte`, `studio`) | le reste (le plan d'une vidéo) : les passages dédiés |
+| `lib/output-tools.mjs` | `sorties.rs` (`outil_sortie`, `outil_sortie_capable`, `prises_a_lire`) | `readOutput` (la lecture dans la galerie et ses métadonnées) : la boucle |
+| `lib/listed-takes.mjs` | `listees.rs` | rien |
+| `public/cited-takes.mjs` — `citedIn` | `citees.rs` (motifs ancrés au lieu de « collants », voir l'en-tête) | `setupCitedTakes`, `forgetCitedTakes` : la page |
+| `lib/marked-takes.mjs` | `avis.rs` | rien |
+| `lib/images-asked.mjs` | `images.rs` | rien |
+| `lib/remarks-tool.mjs` | `remarques.rs` | rien |
+| `lib/film-tool.mjs` | `film.rs` | rien |
+| `lib/proposal-question.mjs` | `question.rs` | rien |
+| `lib/refused-call.mjs` | `appel_refuse.rs` | rien |
+| `lib/unasked-suite.mjs` | `suite.rs` | rien |
+| `lib/thin-prompt.mjs` | `prompt_mince.rs` | `passedImages` (un filtre du tool-runtime) : la boucle |
+| `lib/takes.mjs` — `takesToOutputs`, `callsByNumber` | `prises.rs` | le reste était à l'étape 2 |
+| `lib/resources.mjs` — `shownCatalog`, `resourceCatalogPrompt`, `capableResourceTool`, `localResourceTool`, `resourceReadIds`, `refsToIds` | `references.rs` | `shownCatalog` est refait ici sur les valeurs JSON (longueur mesurée avec `json::ecrire`) ; celui du store (`catalogue_montre`, pour `ranger`) mesure avec `serde_json` : les deux ne diffèrent que pour un nombre à virgule écrit autrement, à unifier quand la boucle range les références |
+| `lib/cited-resources.mjs` — `citedImages`, `citedSaid`, `citedAsked`, `citedUnused`, `citedMessage`, `citedNote` | `references.rs` | `citedNumbers` était au store (`cites::numeros_cites`) |
+| `lib/seen-resources.mjs` — `SEEN_NOTE` | `consignes.json` | le reste était au store |
+| `lib/model-table.mjs` — `USAGES`, `usageOf`, `ROLE_WORDS`, `ROLE_ENGLISH` | `table.rs` | **pas portés** : `modelTable`, `localEntries`, `cloudEntries`, `usagesOf`, `saidOf`, `cloudId`, `cloudName` ; `lib/model-director.mjs`, `lib/model-choices.mjs`, `lib/model-guard.mjs`, `lib/model-routes.mjs` non plus. Ils lisent le catalogue (5a) et les modèles cloud (étape 5) ; `adaptTools` (lib/model-prompt.mjs) est porté par l'agent des passages dédiés. `ModelDirector.adapt` rend les outils inchangés tant que l'utilisateur n'a rien choisi : c'est ce que la comparaison suppose |
+| `lib/chat-model.mjs` — `remoteBody`, `minimalBody`, `lighterBody` | `corps.rs` (`corps_distant`, `corps_allege`) | `ChatModel`, `request`, les flux (`normalizedEvent`, `normalizedStream`, `sseOf`), `remoteRequest`, `remoteFailure`, `testConnection`, `listModels`, `estimateContext` : les fournisseurs distants et la boucle |
+| `lib/llm-profiles.mjs` — `localRequest` | `corps::corps_local` (appelle `moodix_models::profils::requete_locale`) | rien |
+| `server.mjs` — `chatPayload`, `withoutImages`, `includeTools` | `corps.rs` (`charge`, `sans_images`, `avec_outils`, `Contexte`) | `includeTools` ne lit plus le serveur : prises, références (déjà rangées par `prune`), créations, nom du projet, avis des autres projets, workflows, réglages sont donnés par l'appelant. Le raccourci de la bobine du modèle local (`asksForReel`, `filmRequest`) : `film::demande_de_bobine`, `film::demande_de_film`, que la boucle appelle |
+| `public/app.js` — `chatRequest` | `transcription::messages_de_la_page` | la boucle `sendMessage` : tâche suivante |
+| `public/transcript.mjs` — `settledNotes`, `closedCalls`, `lookNote`, `shownResult`, `madeName`, `FAILED_NOTE`, `FAILED_SETTLED`, `COPIES_SETTLED`, `UNANSWERED` | `transcription.rs`, `consignes.json` | `callNote`, `refusedLine`, `ABOUT_TAKES`, `spokenText`, `callAt`, `lastExchange`, `conversationTitle` : ce que la page montre (le titre était au store) |
+| `public/image-series.mjs` — `MADE`, `MADE_TEXT`, `seriesContent`, `seriesNote`, `interrupted`, `INTERRUPTED`, `SERIES_MADE` | `serie.rs`, `consignes.json` | `runSeries` : la boucle. Un résultat d'image qui serait un tableau JSON est lu comme un objet vide (l'ancien code en recopiait les indices) |
+| `lib/native-messages.mjs` — la liste des outils | `appel::Outil` | le store garde sa liste (`OUTILS`, avec les noms des anciennes versions) : un essai vérifie qu'ils s'accordent |
+
+Ce qui diffère de JavaScript, connu et sans effet sur le texte d'aujourd'hui : un nombre au-delà de 1e308 dans un
+argument (`JSON.parse` lit Infinity, serde_json refuse) ; l'opérateur `in` de JavaScript, qui trouvait aussi
+`constructor` ou `toString` dans les propriétés d'un outil (refused-call). Les expressions régulières passent par
+`fancy-regex` (MIT), leurs `\s`, `\d`, `\w` et `.` traduits au sens de JavaScript (`motifs::traduire`).
+
+### Les essais de ce domaine
+
+Repris en Rust : tests/model-wording.mjs (les deux premiers : la référence rails-wording.json, définitions, notes et
+demande entière, `tests/rails.rs`), tests/refused-call.mjs (en entier), tests/images-asked.mjs (en entier)
+(`tests/fonctions.rs`).
+
+Couverts par la comparaison (`rust/outils/comparer-agent.mjs`) plutôt que réécrits un à un : chaque phrase de
+tests/marked-takes.mjs, images-asked.mjs, film.mjs, unasked-suite.mjs, cited-takes.mjs, cited-resources.mjs,
+remarks-tool.mjs, listed-takes.mjs, model-wording.mjs, thin-prompt.mjs et proposal-question.mjs passe par les
+mêmes reconnaissances dans les deux codes, et le corps entier sur la grille. Ce que leurs assertions vérifient du
+texte est donc vérifié contre l'ancien code lui-même, qui passe ses propres essais.
+
+Pas repris, et pourquoi :
+- tests/model-wording.mjs — les essais qui passent par `createApplication` (choix par défaut dans Modèles, favoris,
+  bobine, « trois variantes » de bout en bout) : la boucle au serveur (tâche suivante), puis le juge.
+- tests/tool-catalog.mjs, tests/native-catalog.mjs, tests/tool-proposals.mjs, tests/native-tool-runtime.mjs,
+  tests/tool-runtime.mjs : le routeur, le Studio et les cartes (pas portés, voir plus haut) ; les définitions sont
+  comparées par le script, `definitions` sur 8 ensembles de workflows × 4 contextes × 2 formulations.
+- tests/model-prompt.mjs, tests/model-table.mjs, tests/models-table.mjs : la table des modèles (pas portée).
+- tests/output-tools.mjs (lecture dans la galerie, planche), tests/image-series.mjs (la série jouée par la page),
+  tests/transcript.mjs (ce que la page montre), tests/film.mjs (le reçu de la Bobine), tests/cited-takes.mjs (le
+  dessin sous une réponse), tests/takes.mjs (les compteurs, étape 2), tests/remarks-tool.mjs (de bout en bout) : la
+  page, la boucle, ou une autre étape.
+## Étape 5a — le catalogue des workflows, le registre des fichiers des modèles
+
+Comparé à l'ancien code au caractère près par `rust/outils/comparer-catalogue.mjs` (le travail que le moteur reçoit,
+la vérification, le schéma de l'outil, les réglages modifiables et non lus, l'empreinte, les parties changées et la
+liste du catalogue, sur les 18 workflows livrés et leurs variantes) et sur un vrai dossier de modèles par
+`rust/outils/comparer-disponibilite.mjs` (en-têtes seulement).
+
+| Ancien module | Où | Laissé de côté, et pourquoi |
+|---|---|---|
+| `lib/native-workflows.mjs` — `validateNativeWorkflow`, `valueMatches`, `rangeText`, `effective`, `standIn`, `madePolicy`, `madeLora`, `componentStandIn`, `checkNarrowing`, `validatePolicy`, `componentPolicy`, `promptTemplate`, `expansionConfig`, `jsonValue`, `canonical`, `ownSettings`, `settledWorkflow`, `workflowFingerprint`, `changedParts` | `moodix-models/src/workflows/regles.rs` (`verifier`, `convient`, `bornes_dites`, `effectif`, `remplacant`, `politique_faite`, `lora_fait`, `reglages_propres`, `stabiliser`, `empreinte`, `parties_changees`) | un workflow vérifié est son JSON (`Workflow`), clés dans leur ordre ; ses nombres sont tenus comme JavaScript les tient (`moodix_core::json` : `1.0` est `1`, écrit `1`). Les refus en français ont leur code et leur phrase dans `fr.toml` ; ceux de l'éditeur, en anglais, passent par `workflow-invalide`. Un message d'une lecture JSON ratée n'est plus celui de Node (il va au journal). Les cycles de `jsonValue` : impossibles dans du JSON lu |
+| `lib/native-workflows.mjs` — `resolveNativeWorkflow`, `nativeWorkflowReferences`, `unreadParameters`, `onlyRoles`, `editableParameters`, `sizeInFormat`, `referenceLora`, `policySchema`, `workflowSchema`, `nativeWorkflowImageInputs` | `workflows/travail.rs` (`travail`, `entrees_demandees`, `reglages_non_lus`, `reglages_modifiables`, `taille_dans_le_format`, `lora_des_sujets`, `schema_du_reglage`, `schema`, `places_decrites`) | le registre est un trait (`Fichiers`), que `registre::Registre` implémente ; un chemin réel perd le préfixe `\\?\` de Windows, comme `fs.realpath`. Le travail s'écrit par `moodix_core::json::ecrire` (ce que `JSON.stringify` écrivait) : à l'étape 4, le moteur doit le recevoir ainsi |
+| `lib/native-workflows.mjs` — `NativeWorkflowCatalog`, `namedReason`, `nameLoras`, `regularJson`, `workflowFiles`, `checkAssets`, `absentAsset`, `unsetComponent` | `workflows/catalogue.rs` (`Catalogue`, `Etat`, `verifier_fichiers`, `raison_nommee`), `workflows/mod.rs` (`lire_json`, `fichiers_du_dossier`, `definitions`) | `workflow-natives.json` devient une ligne `workflow-natives` de la base (`Etat::lire` / `en_valeur`) : le catalogue la lit et rend la suivante, l'appelant l'écrit. **Changé exprès** : enregistrer par-dessus un fichier de l'utilisateur qui ne se lit pas le met d'abord à part (`<id>.illisible-<instant>.json`, que le catalogue ne lit pas) au lieu de l'écraser .  Enregistrer une copie identique à celle livrée, qui retire le fichier de l'utilisateur, met aussi d'abord à part un fichier illisible. `onWarning` et `warnings` : `liste` rend les workflows écartés, l'appelant les dit au journal. `capabilities` : données par l'appelant (le moteur, étape 4). `versions` (`fitted`, `applied`, lib/model-versions.mjs) : un trait `Versions`, que personne n'implémente encore (les versions des modèles ne sont pas portées). `prepare().outputNodes` (toujours vide, lu par personne) : retiré. `sameName` (`toLocaleLowerCase('fr')`) : `to_lowercase` |
+| `lib/generation-assets.mjs` | `moodix-models/src/registre.rs` (`Registre`, `est_un_lora`, `correspond`, `ecart_tokenizer`, `fichiers_livres`, `Lieux`) | `generation-assets.json` devient une ligne `generation-assets` de la base, lue à la création du registre, réécrite après chaque enregistrement (plus de relecture du fichier changé par un autre : il n'y en a plus) ; un registre entier illisible refuse chaque demande et n'est jamais réécrit, comme avant. Ce qui est gardé d'un fichier lu (`known`) l'est par sa taille et sa date (la bibliothèque standard ne donne pas l'inode sous Windows). `localeCompare(…, { numeric: true })` : `ordre_naturel` (chiffres par leur valeur, lettres sans casse). Les dossiers (`roots`, `folder`) sont un trait (`Lieux`) |
+| `lib/generation-service.mjs` — `snapshot`, `models`, `absentVersions`, `useVersion`, `resetWorkflow`, `versionWorkflow`, `#versionOf`, `#versionOffers`, `#repairFolders`, `#downloaded`, `syncCapabilities`, `save` et `generationConfig`, `folders`, `defaultFolders`, `searchFolders`, `roots` des fichiers, `suggestTokenizer`, `exactVersions` ; `familyCatalog` de lib/families.mjs | `moodix-server/src/routes/catalogue.rs` (`instantane`, `capacites`, `changer_de_version`, `retablir`, `version_a_telecharger`, `garder_les_reglages`, `apres_un_telechargement`, `LieuxDesReglages`), `moodix-models/src/versions.rs` (`lignes`, `versions_absentes`, `version_seule`), `moodix-models/src/dossiers.rs` (`dossiers_montres`, `dossiers_par_defaut`, `dossiers_de_recherche`, `racines_de_recherche`), `moodix-create/src/reglages.rs` (`verifier`), `registre::est_une_version_seule` | `syncCapabilities` ne garde plus les capacités dans le catalogue : elles sont calculées à chaque liste. Le moteur d'une installation neuve préparé avec le premier modèle téléchargé (`engine` des téléchargements, `#prepareEngine`, `preparesEngine`, `job.engine`) : **pas porté** (les capacités disent quand même « pas encore installé » et `engine: true`) ; `#migrateTokenizer` (le tokenizer d'avant 0.6.94 rangé dans les workflows) : pas porté, les réglages repris le gardent sans s'en servir ; le reste de generation-service (création, styles, `ownJob`, maquette) : 5b. `GET /api/generation` : le snapshot entier, que 5b complètera de l'état des créations |
+| `lib/model-versions.mjs` | `moodix-models/src/versions.rs` (`VersionsDesModeles` : `liste`, `utiliser`, `faite`, `ajuste`, `applique`, `garder`, `garde_de`, `proposer`, `proposees`, `oublier` ; `avec_version`, `avec_reglages`, `nom_de_version`) | `model-versions.json` devient une ligne `model-versions` ; `add` et `remove` (une version ajoutée d'ailleurs) : appelés par personne dans l'ancien serveur, retirés ; l'état `added` reste lu. Un motif de famille qui commence par un regard en avant (`^(?!…)`, les recettes de MiniMax H3) est lu à la main (`teste`) : la bibliothèque `regex` n'en a pas. Un chemin des réglages (`D:/…`) est écrit comme `path.join` l'écrit. Comparé sur les vrais fichiers : 18 listes de versions sur 18 identiques au caractère près |
+| `server.mjs` — `POST /api/generation/models/version`, `/reset`, `/unhide`, `/test`, `/api/setup/folder`, `GET /api/generation` ; `/api/downloads/start` (la version seule) | `routes/catalogue.rs`, `routes/modeles.rs` | `/api/generation/test` lance le moteur sans attendre (`void generation.start()`), comme avant |
+| `lib/unnamed-workflow.mjs` — `namesModel`, `withoutUnnamedWorkflow` | `moodix-create/src/modele_nomme.rs` (`nomme`, `sans_workflow_non_nomme`) | `withChosenDefault` : il lit le directeur des modèles (`usageFor`), la table des usages (`USAGES`) et `cloudCallName`, pas encore portés : étape 6, avec l'appel du chat qui s'en sert |
+| `lib/studio-presets.mjs`, `checkStyles` de `lib/tool-runtime.mjs` | `moodix-create/src/prereglages.rs` (`verifier`, `styles`, `tous`, `garder`) | `studio-presets.json` devient une ligne `studio-presets` ; `pending` : la route écrit en une fois. `all()` pour `GET /api/studio` : `tous`, appelé par la création (5b) |
+| `lib/generation-progress.mjs` | `moodix-create/src/durees.rs` (`etape`, `cle`, `Horloge`, `Durees`) | `generation-timing.json` devient une ligne `generation-timing` ; l'état du travail lu par `fraction` est une liste fermée (`Moment`) ; l'emploi pendant une création : 5b |
+| `public/formats.mjs` — `FORMATS`, `FAMILY_SIZES`, `formatOf`, `nearestFormat` (sans liste), `sizeFits`, `sizesFor`, `nearestSize` | `moodix-core/src/formats.rs` | les bobines (`moodix-store`) prennent ces tailles au lieu de leur copie, retirée. `formatsFor`, `RESOLUTIONS` et ce qui s'en sert (`resolutionIn`, `resolutionSize`, `sizeRefusal`, `resolutionChoices`, `nearestResolution`, `sizeLabel`, `sizeTag`, `sizesShown`) : seule la page les lit |
+| `public/setting-names.mjs` — `SETTING_NAMES`, `CHOICE_NAMES`, `ASKED`, `isSetting` | `moodix-models/src/noms.rs` | `VALUE_NAMES`, `SETTING_TIPS`, `SHORT_NAMES`, `settingName`, `SETTING_HELP` : seule la page les lit. La page garde sa copie tant qu'elle n'est pas générée d'ici |
+| `server.mjs` — `POST /api/generation/assets`, `/tokenizer`, `/workflows`, `/api/studio/preset` | `moodix-server/src/routes/catalogue.rs` | les refus « en cours » viennent de la file de travail (création, réponse ou demande au chat, fenêtre de choix ; un export de bobine) ; `savingGeneration` : plus de verrou, chaque route écrit en une fois. Les routes qui répondent par tout l'état de la génération : ligne suivante |
+| Reprise de `generation-assets.json`, `workflow-natives.json`, `studio-presets.json`, `generation-timing.json`, `workflow/` | `moodix-store/src/reprise/reglages.rs` | les quatre fichiers deviennent leurs lignes tels qu'écrits (leur domaine les vérifie en les lisant), un illisible est écarté et dit ; chaque fichier de `workflow/` est copié tel quel, même celui qui ne se lit pas. Un `workflow-natives.json` illisible bloquait les enregistrements de l'ancien serveur ; écarté, la base part d'un état vide |
+
+### Essais de ces domaines
+
+Repris en Rust : tests/native-workflows.mjs (tout ce qui ne passe pas par l'outil du chat), tests/native-catalog.mjs
+(livré listé et enregistré sans changement, mise à jour sans remplacer une copie modifiée, V2, cachés, rétablir,
+copies d'anciennes versions, fichier manquant dit en mots, historique et noms des fichiers livrés),
+tests/generation-assets.mjs (en entier), tests/workflow-tokenizer.mjs (sauf la migration), tests/unnamed-workflow.mjs
+(en entier), tests/generation-progress.mjs (en entier), les réglages du Studio, tests/formats.mjs (ce que le serveur lit).
+Scénario du juge : `scenarios/catalogue.mjs` (les refus et les réglages gardés, sans fichier de modèle). Le reste est
+couvert par les deux outils de comparaison.
+
+Pas repris, et pourquoi :
+- tests/native-workflows.mjs — « tools advertise only enabled ready workflows… », la partie `ToolCatalog` de « family
+  manifest limits… » : l'outil du chat (étapes 5b et 6) ; les licences de « definitions() » : la bibliothèque.
+- tests/native-catalog.mjs — « Krea 2 with its denoise left to the assistant reaches the installed copies » : une copie
+  dans le dossier de l'ancien serveur, couverte par `adopter_livres` et l'historique ; « every file… has its source »,
+  « a folder Moodix downloads lands… », « every source names its licence », « a LoRA of a shipped workflow… can be
+  downloaded » : les téléchargements et les licences (la bibliothèque des modèles).
+- tests/workflow-tokenizer.mjs — « the former application-wide tokenizer moves into existing workflows », « an unusable
+  former tokenizer is kept in the settings » : `#migrateTokenizer` de generation-service (5b).
+- tests/workflow-options.mjs, tests/workflow-policies.mjs : ils passent par l'outil du chat (`ToolCatalog`), le Studio
+  et `ToolRuntime` (étapes 5b et 6) ; leur effet sur le travail de chaque workflow livré est comparé par
+  `comparer-catalogue.mjs`.
+- tests/formats.mjs — les résolutions nommées (0.6.518) : la page.
+- tests/model-versions.mjs — repris : versions d'un modèle (version livrée, choisie, fichier parti, refus), recettes
+  et second fichier, `withVersion`, noms des versions, recette et étapes par le nom, réglages et « Proposé à Moodix AI »
+  par version, version seule (`moodix-models/src/versions/essais.rs`) ; le reste par `comparer-disponibilite.mjs` sur
+  les vrais fichiers. Pas repris : le refus d'un format que le modèle ne lit pas (W4A8) et d'un GGUF à convertir (il
+  faudrait fabriquer un GGUF et un safetensors W4A8 réels ; le message est le même code que l'ancien), « a file added
+  from elsewhere » (`add`, retiré), « the page « Modèles » is given one line a model… » et « concurrent version choices »
+  (passent par GenerationService : couverts par `/api/generation` et la file des écritures, une à la fois sous un verrou),
+  « what is found… is held for a second » (l'horloge n'est pas injectable ici ; la tenue d'une seconde est écrite telle
+  quelle).
+- Le juge ne compare pas `GET /api/generation` : l'ancien serveur lancé sur un dossier de données à part n'a pas de
+  workflows livrés (`builtinWorkflowDir` nul hors du dossier du programme), le nouveau les lit à côté de sa page ; la
+  liste est comparée par les deux outils, et `moodix-server/tests/catalogue.rs` essaie chaque route.
+
+## Les moteurs, deuxième partie : llama.cpp du chat, dictée, voix (étape 4, `moodix-engines`, `routes/moteurs.rs`)
+
+| Ancien module | Où | Laissé de côté, et pourquoi |
+|---|---|---|
+| `lib/engine.mjs` — `normalizeConfig` | `moodix-engines/src/reglages.rs` (`normaliser`, `relire`) | rien |
+| `lib/engine.mjs` — `checkFile`, `#checkEngine` | `llama/verifier.rs` | « exécutable » se lit par les droits du fichier (`mode & 0o111`) et non par `access(X_OK)` ; la vérification `--version` s'arrête avec un arrêt demandé au lieu d'aller à sa fin (15 s au plus) |
+| `lib/engine.mjs` — `nativeEnvironment` | `llama/environnement.rs` | seules les variables changées sont données (le reste est hérité) ; sous Windows le nom `Path` du serveur est gardé |
+| `lib/engine.mjs` — `placedKey`, les arguments de `#launch` | `llama/arguments.rs` | rien ; comparés sur une grille (`rust/outils/comparer-arguments.mjs`, example `grille`) : 1 536 cas, 1 536 identiques, relances comprises |
+| `lib/engine.mjs` — `Engine` (`start`, `#launch`, `#watch`, `waitForReady`, `stop`, `log`, `status`) | `llama/mod.rs` (`Moteur`) | `spawnProcess` : `moodix-machine::processus` (Job Object, gardien) ; l'arrêt attend aussi un démarrage qui n'a pas encore lancé le programme (rien ne part derrière lui) ; un port pris entre-temps fait relancer sur un autre (deux fois), avant : un échec ; les derniers mots du programme sont lus jusqu'à la fin de ses sorties (une seconde au plus) au lieu d'attendre 250 ms ; sous Windows le programme est tué aussitôt comme avant, sous Linux et Mac `SIGTERM` puis la force après 3 s comme avant |
+| `lib/llm-profiles.mjs` — `cardState`, `memoryState` | `llama/carte.rs` | rien |
+| `lib/context-count.mjs` | `moodix-engines/src/contexte.rs` (`compter`) | la route `/api/context` : l'agent (étape 6), qui construit le texte envoyé |
+| `lib/chat-model.mjs` — ce qui pilote le modèle local (`status`, `start`, `stop`, `busy`, `activeRequest`, `limits` pour le contexte, `request` local) | `Moteur::etat`, `demarrer`, `arreter`, `occuper` (`Occupation`), `contexte`, `adresse` | les modèles distants, `options`, `choose`, `use`, `changed`, `forget`, `request` distant, `remoteRequest`, `testConnection`, `listModels` : étape 6 |
+| `server.mjs` — `/api/config`, `/api/start`, `/api/stop`, `/api/memory/free` (`releaseMemory`, `memoryHeld`), `/api/studio/release`, `status()` | `moodix-server/src/routes/moteurs.rs`, `routes/systeme.rs` (`statut`) | les verrous deviennent la file : une création (`Creation`), un choix de fichier, un changement de modèle (`ChargementModeleChat`, pris par `/api/config` et la mise en service d'un build), une réponse (`Occupation` du moteur, `ReponseChat`, `DemandeChat`) ; `/api/start` ne prend pas la file (l'état du moteur refuse un second démarrage, comme avant) ; `generation.unload` (`freed.models`) : `moteur_python.decharger` ; `runtime.yieldGpu` (`freed.card`, ce qu'une création a laissé sur la carte, et avant `/api/start`) : avec la création (étape 5), toujours faux d'ici là ; `models.remember` de `/api/config` : avec `models.json` (la bibliothèque) ; `startsApart` (le modèle sur d'autres cartes pendant une création) : avec le bloc des cartes, refusé comme avant d'ici là |
+| `server.mjs` — `/api/settings` | — | reste à 501 : il écrit aussi les réglages de la génération et de chaque LLM (`models.json`), portés depuis (`catalogue.rs`, `bibliotheque::retenir`) mais pas encore réunis ici ; ses réglages du modèle de chat passent par `/api/config` |
+| `server.mjs` — `/api/generation/test` | `routes/catalogue.rs` (porté avec le catalogue) | — |
+| `server.mjs` — `useLlama` | `routes/llama.rs` (`mettre_en_service`) | l'attente du modèle libre lit la file au lieu des verrous ; le reste à l'identique |
+| `server.mjs` — `systemLive.who` | `Moteurs::qui`, `routes/machine.rs` | la carte mesurée parmi plusieurs : avec le bloc des cartes ; le chat « sur la carte » se lit des couches du dernier lancement et non des réglages |
+| `lib/tool-runtime.mjs` — `releaseCard`, `chatApart`, `#chatBack` (ce que les moteurs en font) | `Moteurs::ceder_la_carte`, `reprendre_la_carte` | qui les appelle et quand : la création (étape 5) ; `chatApart` : avec le bloc des cartes |
+| `lib/dictation.mjs` | `moodix-engines/src/dictee.rs`, `son.rs` (`secondes_dictee`), `builds.rs`, `telechargement.rs`, `formulaire.rs` | ses réglages vont dans la base (`dictee`) ; les noms des modèles et des LoRA (`names`) : avec la bibliothèque des modèles, ses mots seuls d'ici là ; `where`, `devices` (le bloc des cartes) : son « Où » seul d'ici là ; `legacyModelsDir` : la reprise ne déplace pas les modèles, il n'y a plus de dossier du programme ; le téléchargement du modèle : `moodix-engines::telechargement` sur `moodix-net` (`.partie`), le catalogue lu par `moodix-models::sources` ; sans le jeton de Hugging Face (dépôts publics), ni les pauses entre les essais, ni la place vérifiée de `moodix-models::telechargements` (il demande un workflow d'une famille, que la dictée et la voix n'ont pas : à réunir) ; « ne répond pas (ECONNREFUSED) » : le code de l'erreur du réseau n'est plus dit (reqwest ne donne pas ceux de Node) |
+| `lib/voice.mjs` | `moodix-engines/src/voix.rs`, `son.rs` (`son`, MP3 compris) | ses réglages vont dans la base (`voix`) ; les enregistrements restent des fichiers (`voices/<id>.wav` et leur fiche `voices/<id>.json`, le son et l'accord ensemble, comme des médias ; la reprise les copie) ; `#keep`, `importSound` (la prise) : dans la route (la base est au serveur) ; `stamp` (la fiche écrite dans le WAV) : avec les médias (étape 7) ; `readCard` par le bloc des cartes : la carte que nvidia-smi dit la plus grande d'ici là |
+| `lib/voice-routes.mjs` | `routes/moteurs.rs` | rien |
+| `tests/engine-identity.mjs` | `moodix-engines/tests/moteur.rs` (`pas_llama_server`, `arret_pendant_la_version`) | rien |
+| `tests/smoke.mjs`, `tests/memory-free.mjs`, `tests/ux.mjs` (ce qui touche le moteur) | `juge/scenarios/moteurs.mjs`, `moodix-server/tests/moteurs.rs` | `smoke.mjs` : le chat, la page et les outils : étape 6 ; `ux.mjs` : le compte du contexte (`/api/context`) va au scénario de l'agent (étape 6), le reste est la page |
+| `tests/dictation.mjs` | essais de `dictee.rs`, `moodix-server/tests/moteurs.rs`, `juge/scenarios/moteurs.mjs` | pas repris : le téléchargement (build puis fichiers, coupé, arrêté : il faudrait un faux GitHub et un faux Hugging Face ; `moodix-net` et `llama` ont les leurs), une création qui commence pendant que la dictée se place sur la carte, la fermeture pendant son chargement, un moteur qui ne répond pas à temps (180 s), « Retirer » pendant un clic sur le micro, le repos de cinq minutes (durées fixes) |
+| `tests/voice.mjs`, `tests/cast-voice.mjs` (côté serveur) | essais de `voix.rs`, `son.rs`, `moodix-server/tests/moteurs.rs`, `juge/scenarios/moteurs.mjs` | pas repris : la carte sans place (la carte est lue par nvidia-smi, pas remplaçable dans un essai du serveur), la carte qui refuse la voix, le repos d'une minute, la voix d'un personnage de la Distribution (portée, pas essayée), la fiche écrite dans le WAV (étape 7) ; `cast-voice.mjs` est la page |
+| `tests/llama-busy.mjs` | `moodix-server/tests/moteurs.rs` (`la_mise_en_service_d_un_build`) | une relance ou une mise à jour refusée pendant une installation : étapes 8 et 9 ; la fermeture pendant le chargement sur un build neuf : la mise en service lit l'arrêt du serveur, non essayé |
+| `tests/dictation-atelier.mjs`, `tests/dictation-page.mjs` | — | la page |
 
 ## Étape 6, troisième partie : les passages dédiés du modèle de chat (`moodix-agent::passages`)
 

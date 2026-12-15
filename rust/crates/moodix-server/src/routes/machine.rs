@@ -42,18 +42,12 @@ pub struct Machine {
 }
 
 impl Machine {
-    pub fn new() -> Self {
-        // Qui tient la carte et quelle carte mesurer : les moteurs le diront (étapes 4 et 5) ; d'ici là, personne,
-        // et la carte que nvidia-smi écrit.
+    /// `qui` : qui tient la carte (`creation`, `ai`, `dictation` ou rien), dit par les moteurs. La carte mesurée
+    /// est celle que nvidia-smi écrit tant que le bloc des cartes graphiques ne dit pas celle de la génération.
+    pub fn new(qui: Box<dyn Fn() -> String + Send + Sync>) -> Self {
         Machine {
-            direct: Direct::new(Sources::systeme(Box::new(String::new), Box::new(|| None))),
+            direct: Direct::new(Sources::systeme(qui, Box::new(|| None))),
         }
-    }
-}
-
-impl Default for Machine {
-    fn default() -> Self {
-        Machine::new()
     }
 }
 

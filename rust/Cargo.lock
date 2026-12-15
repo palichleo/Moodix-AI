@@ -1455,24 +1455,33 @@ dependencies = [
 name = "moodix-create"
 version = "0.7.0-dev"
 dependencies = [
+ "moodix-core",
  "serde",
  "serde_json",
+ "unicode-normalization",
 ]
 
 [[package]]
 name = "moodix-engines"
 version = "0.7.0-dev"
 dependencies = [
+ "axum",
  "base64 0.22.1",
+ "bytes",
  "futures-util",
  "hex",
  "moodix-core",
  "moodix-machine",
+ "moodix-models",
  "moodix-net",
+ "rand",
+ "regex",
+ "reqwest",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
+ "time",
  "tokio",
  "toml",
  "tracing",
@@ -1534,6 +1543,7 @@ dependencies = [
  "moodix-core",
  "moodix-machine",
  "moodix-net",
+ "rand",
  "regex",
  "serde",
  "serde_json",

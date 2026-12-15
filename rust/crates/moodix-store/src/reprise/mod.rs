@@ -173,6 +173,8 @@ pub fn reprendre(ancien: &Path, cible: &Dossiers) -> Result<Faite, Probleme> {
     copies.extend(bobines::medias(&data, cible, &mut rapport)?);
     copies.extend(distribution::medias(&data, cible, &mut rapport)?);
     copies.extend(vignettes::medias(&data, cible, &mut rapport)?);
+    copies.extend(reglages::workflows(ancien, cible, &mut rapport)?);
+    copies.extend(reglages::medias(&data, cible, &mut rapport)?);
     copier(&copies, &cible.donnees, &mut rapport)?;
     let en_cours = PathBuf::from(format!("{}.reprise", base.display()));
     retirer_base(&en_cours);

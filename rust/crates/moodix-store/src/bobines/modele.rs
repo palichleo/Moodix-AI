@@ -36,67 +36,11 @@ pub const PLUS_LOIN: f64 = PLANS_MAX as f64 * PLUS_LONG;
 /// Les réglages du Studio gardés avec une prise ou un son à créer, en caractères JSON.
 const REGLAGES_MAX: usize = 32_000;
 
-/// Une taille d'image.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Taille {
-    pub largeur: i64,
-    pub hauteur: i64,
-}
-
-const fn t(largeur: i64, hauteur: i64) -> Taille {
-    Taille { largeur, hauteur }
-}
-
-const PAYSAGE: [Taille; 6] = [
-    t(512, 288),
-    t(768, 448),
-    t(1024, 576),
-    t(1344, 768),
-    t(1600, 896),
-    t(1920, 1088),
-];
-const CLASSIQUE: [Taille; 7] = [
-    t(384, 288),
-    t(512, 384),
-    t(640, 480),
-    t(768, 576),
-    t(1024, 768),
-    t(1280, 960),
-    t(1536, 1152),
-];
-const PHOTO: [Taille; 7] = [
-    t(384, 256),
-    t(576, 384),
-    t(768, 512),
-    t(960, 640),
-    t(1152, 768),
-    t(1344, 896),
-    t(1536, 1024),
-];
-const CARRE: [Taille; 6] = [
-    t(384, 384),
-    t(512, 512),
-    t(768, 768),
-    t(1024, 1024),
-    t(1280, 1280),
-    t(1536, 1536),
-];
-const CINEMA: [Taille; 4] = [t(672, 288), t(896, 384), t(1344, 576), t(1792, 768)];
+pub use moodix_core::formats::Taille;
 
 /// Les tailles d'un format (public/formats.mjs `FORMATS`).
 fn tailles_du_format(format: &str) -> Option<Vec<Taille>> {
-    let tournees = |liste: &[Taille]| liste.iter().map(|taille| t(taille.hauteur, taille.largeur)).collect();
-    Some(match format {
-        "16:9" => PAYSAGE.to_vec(),
-        "9:16" => tournees(&PAYSAGE),
-        "1:1" => CARRE.to_vec(),
-        "4:3" => CLASSIQUE.to_vec(),
-        "3:4" => tournees(&CLASSIQUE),
-        "3:2" => PHOTO.to_vec(),
-        "2:3" => tournees(&PHOTO),
-        "21:9" => CINEMA.to_vec(),
-        _ => return None,
-    })
+    moodix_core::formats::format_nomme(format).map(moodix_core::formats::Format::tailles)
 }
 
 /// Les tailles qu'un film de ce format peut avoir : celles du format, à partir de 512 de large ou de haut.

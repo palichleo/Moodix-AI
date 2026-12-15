@@ -5,6 +5,7 @@ use std::fs::{self, OpenOptions, TryLockError};
 use std::io;
 use std::net::SocketAddr;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
@@ -140,14 +141,16 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         }
         ChoixCoffre::Memoire => std::sync::Arc::new(moodix_core::coffre::CoffreEnMemoire::default()),
     };
-    let modeles = std::sync::Arc::new(routes::modeles::Modeles::new(
-        &dossiers.page,
-        dossiers.modeles.clone(),
-        coffre,
-    ));
     let fil = Fil::new(GARDES);
     let file = File::new(Some(fil.clone()));
     let moteur_python = routes::moteur_python::construire(&dossiers, &base, file.clone()).await;
+    let catalogue = routes::catalogue::CatalogueServeur::construire(&dossiers, &base).await;
+    let modeles = std::sync::Arc::new(routes::modeles::Modeles::new(&catalogue, coffre, &moteur_python));
+    let moteurs = Arc::new(routes::moteurs::Moteurs::new(&dossiers, file.clone()));
+    let qui = {
+        let (moteurs, file) = (moteurs.clone(), file.clone());
+        Box::new(move || moteurs.qui(&file).to_string())
+    };
     let etat = Etat::new(Interieur {
         installation: installation(&dossiers),
         revision: revision(&page),
@@ -166,8 +169,10 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         ffmpeg: std::sync::Arc::new(moodix_media::ffmpeg::Outil::new(
             dossiers.donnees.join("engines").join("ffmpeg"),
         )),
-        machine: routes::machine::Machine::new(),
+        machine: routes::machine::Machine::new(qui),
         llama: routes::llama::Llama::new(&dossiers.donnees),
+        catalogue,
+        moteurs,
         session: std::sync::Arc::default(),
         dossiers,
         base,
@@ -175,6 +180,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         modeles,
     });
     routes::donnees::au_lancement(&etat).await;
+    routes::moteurs::au_lancement(&etat).await;
     tokio::spawn(routes::donnees::corbeilles_en_continu(etat.clone()));
     let instance = etat.dossiers.donnees.join("moodix.instance");
     let dit = json!({ "pid": std::process::id(), "port": adresse.port(), "version": moodix_core::VERSION });
@@ -182,6 +188,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
     routes::systeme::dire_statut(&etat);
     routes::medias::au_lancement(&etat);
     routes::moteur_python::suivre(&etat);
+    routes::catalogue::au_lancement(&etat);
     let routeur = routes::routeur(etat.clone());
     let fini = tokio::spawn(servir(ecoute, routeur, etat.clone(), verrou));
     tracing::info!("Moodix — http://{adresse}");
@@ -241,8 +248,9 @@ async fn arreter_le_travail(etat: &Etat) {
         tracing::warn!("arrêt sans attendre la fin de : {:?}", etat.file.en_cours());
     }
     etat.file.fermer();
-    // Le moteur Python rend la carte : `shutdown` s'il ne fait rien, sinon arrêté avec ce qu'il a lancé.
-    etat.moteur_python.fermer().await;
+    // Les moteurs rendent la carte et la mémoire avant que le serveur ne dise qu'il a fini : le moteur Python
+    // (`shutdown` s'il ne fait rien, sinon arrêté avec ce qu'il a lancé), le modèle de chat, la dictée et la voix.
+    tokio::join!(etat.moteur_python.fermer(), etat.moteurs.fermer());
     if let Err(erreur) = etat
         .base
         .avec(|connexion| connexion.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);"))
