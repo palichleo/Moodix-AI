@@ -217,5 +217,71 @@ export async function grille(module) {
   ];
   for (const fiche of fiches) for (const rang of [0, 1]) for (const format of [undefined, { width: 768, height: 448, fps: 48 }, { fps: null }]) ajouter('clipOf', refilm.clipOf, fiche, rang, format);
   for (const manifeste of [...manifestes, {}, { template: { parameters: { prompt: { value: null } } } }]) ajouter('refilmPrompt', refilm.refilmPrompt, manifeste);
+
+  // ------------------------------------------------------------------ « Refaire » une prise
+  const refaire = await module('lib/remake.mjs');
+  const fiches2 = [
+    {},
+    { provider: 'native', parameters: { replay_args: { workflow_id: 'w', prompt: 'Un renard 🦊', seed: 4, series: 3, reuse_output: 'x', loras: [{ name: 'a', strength: 0.5 }] }, user_overrides: { seed: 9, steps: 8 } } },
+    { provider: 'native', parameters: { replay_args: { workflow_id: 7 } } },
+    { provider: 'comfy', parameters: { replay_args: { workflow_id: 'w' } } },
+    { provider: 'native', parameters: { replay_args: { workflow_id: 'w' }, maquette: { frames: 3 } } },
+    { provider: 'native', parameters: { replay_args: 'abc', user_overrides: [1, 2] } },
+    { provider: 'native', parameters: { replay_args: null, user_overrides: null } },
+    {
+      parameters: {
+        width: 768,
+        height: 448,
+        refilm: { camera: { azimuth: 30, elevation: 10, distance: 1 }, camera_start: { azimuth: 0, elevation: 0 }, pivot: { x: 0.5, y: 0.5 } },
+        references: [{ role: 'start_image', output_id: 'z' }, { role: 'refilm_source', output_id: 'o', output_index: 2, output_conversation: 'c' }],
+      },
+    },
+    { parameters: { width: 768.5, height: 448, refilm: { camera: [1, 2] }, references: [{ role: 'refilm_source', output_id: 'o', output_index: 0 }] } },
+    { parameters: { refilm: { camera: 'abc' }, references: [{ role: 'refilm_source', output_id: '' }] } },
+    { parameters: { refilm: {}, references: [{ role: 'refilm_source', output_id: 'o' }] } },
+  ];
+  for (const fiche of fiches2) {
+    ajouter('remakeHeld', refaire.remakeHeld, fiche);
+    ajouter('refilmAgain', refaire.refilmAgain, fiche);
+    ajouter('remakeArgs', refaire.remakeArgs, fiche);
+    ajouter('remakeOverrides', refaire.remakeOverrides, fiche);
+  }
+  for (const nom of [...Object.keys(families()), 'nope', undefined])
+    for (const references of [[], [{ role: 'start_image' }], [{ role: 'source' }], [{ role: 'video' }], [{ role: 'clip' }], [null], [{}]])
+      ajouter('remakeVerb', refaire.remakeVerb, { parameters: { references } }, { pipeline: nom });
+
+  // ------------------------------------------------------------------ la maquette
+  const maquette = await module('lib/maquette.mjs');
+  const imagePng = (width, height, abime = '') => {
+    const bytes = Buffer.alloc(45);
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(bytes);
+    bytes.writeUInt32BE(13, 8);
+    bytes.write(abime || 'IHDR', 12, 'latin1');
+    bytes.writeUInt32BE(width, 16);
+    bytes.writeUInt32BE(height, 20);
+    return bytes;
+  };
+  const corps = (images, longueur = image => image.length) =>
+    Buffer.concat(images.flatMap(image => { const l = Buffer.alloc(4); l.writeUInt32BE(longueur(image)); return [l, image]; }));
+  const lots = [
+    corps([imagePng(960, 544), imagePng(960, 544), imagePng(960, 544)]),
+    corps([imagePng(960, 544)]),
+    corps([imagePng(960, 544), imagePng(960, 512)]),
+    corps([imagePng(64, 64), imagePng(64, 64)]),
+    corps([imagePng(63, 64), imagePng(63, 64)]),
+    corps([imagePng(32, 32), imagePng(32, 32)]),
+    Buffer.concat([corps([imagePng(960, 544), imagePng(960, 544)]), Buffer.from([0, 0])]),
+    Buffer.concat([corps([imagePng(960, 544), imagePng(960, 544)]), Buffer.from([0, 0, 0, 1])]),
+    corps([imagePng(960, 544), Buffer.from('not a picture at all, nor a header')]),
+    corps([imagePng(960, 544), imagePng(960, 544, 'IDAT')]),
+    corps([imagePng(960, 544), imagePng(960, 544)], image => image.length + 10),
+    corps([imagePng(960, 544), imagePng(960, 544).subarray(0, 32)]),
+    corps(Array.from({ length: 481 }, () => imagePng(64, 64))),
+    corps(Array.from({ length: 482 }, () => imagePng(64, 64))),
+    Buffer.alloc(0),
+  ];
+  for (const lot of lots) ajouter('readFrames', octets => { const lu = maquette.readFrames(Buffer.from(octets)); return { frames: lu.frames.length, width: lu.width, height: lu.height }; }, [...lot]);
+  for (const source of [{ resource: 'r' }, { resource: 3, output: 'o' }, { output: 'o', index: 1, conversation: 'c' }, { output: 'o', index: 1.5, conversation: 7 }, { output: 'o', index: 0 }, { attachment: 'a' }, {}, null])
+    ajouter('sourceRef', maquette.sourceRef, source);
   return cas;
 }

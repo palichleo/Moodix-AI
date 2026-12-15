@@ -442,6 +442,26 @@ codes! {
     RefilmDistanceIndisponible => "refilm-distance-indisponible", 400;
     OrbiteHors => "orbite-hors", 400;
     OrbitePres => "orbite-pres", 400;
+    // « Refaire » une prise (lib/remake.mjs, public/take-remake.mjs) ; une famille inconnue (lib/families.mjs).
+    RefaireAncienne => "refaire-ancienne", 400;
+    RefaireMaquette => "refaire-maquette", 400;
+    RefaireDisparue => "refaire-disparue", 404;
+    RefaireALaMain => "refaire-a-la-main", 400;
+    RefaireModele => "refaire-modele", 400;
+    PipelineNonPrisEnCharge => "pipeline-non-pris-en-charge", 400;
+    // La maquette d'une vidéo de LTX 2.5 (lib/maquette.mjs) : {dossier}, où poser le fichier qui manque.
+    MaquetteLora => "maquette-lora", 409;
+    MaquetteProfondeur => "maquette-profondeur", 400;
+    MaquetteMoteur => "maquette-moteur", 503;
+    MaquetteImages => "maquette-images", 400;
+    MaquetteScene => "maquette-scene", 502;
+    MaquetteTailleInvalide => "maquette-taille-invalide", 400;
+    MaquetteIntrouvable => "maquette-introuvable", 404;
+    MaquetteTropLourde => "maquette-trop-lourde", 413;
+    MaquettePartImage => "maquette-part-image", 400;
+    ImageDebutInvalide => "image-debut-invalide", 400;
+    IcloraRetenu => "iclora-retenu", 400;
+    IcloraRefuse => "iclora-refuse", 409;
     ErreurInattendue => "erreur-inattendue", 500;
 }
 

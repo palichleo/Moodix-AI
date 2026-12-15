@@ -10,7 +10,7 @@ use std::process::ExitCode;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-use moodix_agent::passages::{refilm, studio, titre};
+use moodix_agent::passages::{maquette, refaire, refilm, studio, titre};
 use moodix_core::Probleme;
 use serde_json::{Value, json};
 
@@ -121,6 +121,18 @@ fn appeler(cas: &Value) -> Value {
                 .map(|t| json!({ "width": t.largeur, "height": t.hauteur }))
         })),
         "refilmPrompt" => refilm::prompt(Some(a(0))),
+        "remakeHeld" => json!(refaire::retenue(a(0)).map(|probleme| probleme.texte()).unwrap_or_default()),
+        "remakeVerb" => rendu(refaire::verbe(a(0), a(1), &familles().manifestes)),
+        "refilmAgain" => refaire::refilm_de_nouveau(a(0)),
+        "remakeArgs" => refaire::arguments(a(0)),
+        "remakeOverrides" => refaire::changements(a(0)),
+        "readFrames" => {
+            let octets: Vec<u8> = liste(a(0)).iter().map(|o| o.as_u64().unwrap_or(0) as u8).collect();
+            rendu(maquette::lire_images(&octets).map(|lues| {
+                json!({ "frames": lues.images.len(), "width": lues.largeur, "height": lues.hauteur })
+            }))
+        }
+        "sourceRef" => rendu(maquette::reference_de_source(a(0))),
         autre => json!({ "error": format!("fonction inconnue : {autre}") }),
     }
 }
