@@ -9816,9 +9816,10 @@ body[data-view='library'] .library-view {
    (0.6.870, « on a l'impression que c'est tout collé, peut-être trop arrondi aussi ») No card any more: it stands on the
    page, a hairline between it and the sheet, its words under the logo. Its width follows that of the page (216 to
    288 px), its air that of its height. « FILTRES », « Tout remettre » and the search stay at its top; TYPE, AVIS, FORMAT
-   and PROJETS scroll under them. A line chosen is ivory; it has a ground only once its section filters (`is-filtered`):
-   at « Tout », nothing stands out. AVIS: three drawings side by side with their numbers; FORMAT: three columns, each
-   format with its shape; PROJETS: the newest take of each, its conversations under the one chosen. */
+   and PROJETS scroll under them. AVIS: three drawings side by side with their numbers; FORMAT: three columns, each
+   format with its shape; PROJETS: the newest take of each, its conversations under the one chosen. (0.6.936, Léo le
+   15/12 : « tout est sélectionné par défaut […] ça doit se voir ») A line chosen is ivory on a ground, « Tout »
+   included; one that is not is grey, without any. */
 .library-filters {
   --row: 32px;
   --air: 28px;
@@ -9956,10 +9957,10 @@ body[data-view='library'] .library-view {
 .library-choice:is([aria-checked='true'], [aria-checked='mixed']) {
   color: #eee8de;
 }
-:is(.library-section.is-filtered, .library-talks-window) .library-choice[aria-checked='true'] {
+.library-choice[aria-checked='true'] {
   background: rgba(238, 232, 222, 0.08);
 }
-:is(.library-section.is-filtered, .library-talks-window) .library-choice[aria-checked='true']:hover {
+.library-choice[aria-checked='true']:hover {
   background: rgba(238, 232, 222, 0.11);
 }
 :is(.library-choice, .library-chip, .library-reset):focus-visible {
@@ -9998,7 +9999,9 @@ body[data-view='library'] .library-view {
 .library-choice[aria-checked='true'] .library-choice-count {
   color: #aaa7af;
 }
-/* AVIS: three drawings side by side, lit or put out; their names under the pointer and for a screen reader. */
+/* AVIS: three drawings side by side, lit or put out; their names under the pointer and for a screen reader. (0.6.936,
+   Léo le 15/12 : « on a l'impression que favoris, like et dislike sont tout le temps sélectionnés ») No ground of their
+   own any more: as the other lines, grey without any, ivory on the ground of a line chosen, the drawing full. */
 .library-section[data-section='opinions'] .library-choices {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -10010,7 +10013,9 @@ body[data-view='library'] .library-view {
   padding: 0 4px;
   justify-content: center;
   gap: 7px;
-  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.08);
+}
+.library-section[data-section='opinions'] .library-choice[aria-checked='true'] svg {
+  fill: currentColor;
 }
 .library-section[data-section='opinions'] .library-choice-name {
   position: absolute;
@@ -10071,10 +10076,8 @@ body[data-view='library'] .library-view {
   color: #d6d1ca;
 }
 .library-chip[aria-checked='true'] {
-  color: #eee8de;
-}
-.library-section.is-filtered .library-chip[aria-checked='true'] {
   background: rgba(238, 232, 222, 0.08);
+  color: #eee8de;
 }
 .library-chip.is-empty {
   opacity: 0.45;
@@ -10198,8 +10201,12 @@ body:not([data-view='library']) #library-thread {
    corners of 8; nothing written on its picture but its number (top left, always there), its star and « Je n'aime pas »
    (top right, under the pointer; the star stays on a favorite) and its kind (bottom left, over a light dark gradient).
    Each take in its format: upright ones narrow, square ones square, wide ones wide. */
+/* (0.6.936) Each tile a stacking context of its own (z-index: 0): its number, its shadows, its foot and its marks are
+   laid over its picture inside it, and not among those of the hundreds of tiles of the sheet: drawn twice faster (200 →
+   110 ms for 3 s of the pointer over the sheet), its layers put together faster too. */
 :is(#library-view, #bobine-view) .library-tile {
   position: relative;
+  z-index: 0;
 }
 :is(#library-view, #bobine-view) .library-tile::after {
   content: '';
@@ -10256,25 +10263,24 @@ body:not([data-view='library']) #library-thread {
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
 }
 :is(#library-view, #bobine-view) .library-kind {
-  position: relative;
   flex: none;
   margin-right: 6px;
-  display: flex;
+  display: grid;
+  grid-template: 13px / 13px;
 }
 :is(#library-view, #bobine-view) .library-kind[hidden] {
   display: none;
 }
 :is(#library-view, #bobine-view) .library-kind svg {
-  position: relative;
+  grid-area: 1 / 1;
   width: 13px;
   height: 13px;
 }
 /* (0.6.929) Its shadow: the same pictogram under it, dark, 1 px lower. A drop-shadow (a filter on each of the hundreds of
-   tiles of the sheet) made it scroll less smoothly: 585 pictures in 4 s instead of 690, rows of 120 px. */
+   tiles of the sheet) made it scroll less smoothly: 585 pictures in 4 s instead of 690, rows of 120 px. (0.6.936) Both
+   in the same cell of a grid, the second over the first: nothing positioned, no layer of their own. */
 :is(#library-view, #bobine-view) .library-kind svg:first-child {
-  position: absolute;
-  top: 1px;
-  left: 0;
+  margin-top: 1px;
   color: rgba(0, 0, 0, 0.55);
 }
 /* (0.6.923) The shadows of a tile, over its picture and under what is written on it, without bands (several stops): in
@@ -10293,22 +10299,15 @@ body:not([data-view='library']) #library-thread {
   position: absolute;
   inset: 0;
   z-index: 1;
+  background: radial-gradient(ellipse 100% 100% at 0 0, var(--corner-shade)) 0 0 / 130px 78px no-repeat;
   pointer-events: none;
 }
-:is(#library-view, #bobine-view) .library-shade::before,
 :is(#library-view, #bobine-view) .library-shade::after {
   content: '';
   position: absolute;
   right: 0;
+  bottom: 0;
   left: 0;
-}
-:is(#library-view, #bobine-view) .library-shade::before {
-  top: 0;
-  bottom: 0;
-  background: radial-gradient(ellipse 100% 100% at 0 0, var(--corner-shade)) 0 0 / 130px 78px no-repeat;
-}
-:is(#library-view, #bobine-view) .library-shade::after {
-  bottom: 0;
   height: 62px;
   background: linear-gradient(
     to top,
@@ -10370,12 +10369,16 @@ body:not([data-view='library']) #library-thread {
 /* (0.6.924, maquette « les boutons d'une prise », style « Trait ») « J'aime », « Je n'aime pas » and the star in its
    bottom right corner, 3 px from its edges, the star in the corner itself; in a column, going up, on a tile under
    200 px wide (`is-column`). No box: each drawing alone, ivory, with its shadow, over the shadow of the foot
-   (`.library-shade`); a zone of 26 × 26; full once given. */
+   (`.library-shade`); a zone of 26 × 26; full once given. (0.6.936) Each keeps its place of 26 px, folded or not
+   (below): `--fold`, how many of the marks after it are folded at rest. */
+/* (0.6.936) Nothing of them out of their corner: a mark slid away at rest stays inside it, even while a tile goes from a
+   row to a column (it slid out of the tile, the grid of the Studio measured itself again and again). */
 :is(#library-view, #bobine-view) .library-marks {
   position: absolute;
   right: 3px;
   bottom: 3px;
   display: flex;
+  overflow: hidden;
   pointer-events: auto;
 }
 :is(#library-view, #bobine-view) .library-tile.is-column .library-marks {
@@ -10384,6 +10387,7 @@ body:not([data-view='library']) #library-thread {
 :is(#library-view, #bobine-view) .library-marks > button {
   --trait-x: 8px;
   --trait-y: 3px;
+  --fold: 0;
   position: relative;
   flex: none;
   width: 26px;
@@ -10391,15 +10395,22 @@ body:not([data-view='library']) #library-thread {
   min-height: 0;
   margin: 0;
   padding: 0;
-  overflow: hidden;
   display: grid;
   place-items: center;
   border: 0;
   background: none;
   color: #eee8de;
   transition:
-    width 0.24s cubic-bezier(0.16, 1, 0.3, 1),
-    height 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+    transform 0.24s cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+}
+:is(#library-view, #bobine-view) .library-marks > button:has(~ button:not([aria-pressed='true'])) {
+  --fold: 1;
+}
+:is(#library-view, #bobine-view)
+  .library-marks
+  > button:has(+ button:not([aria-pressed='true']) + button:not([aria-pressed='true'])) {
+  --fold: 2;
 }
 :is(#library-view, #bobine-view) .library-marks svg {
   flex: none;
@@ -10416,21 +10427,40 @@ body:not([data-view='library']) #library-thread {
   outline-offset: -2px;
 }
 /* At rest, only the marks given, close in the corner; under the pointer, or the keyboard in the tile (not after a click:
-   a mark given with the mouse, the pointer gone, the others fold), the others unfold: their width, their height in a
-   column, from 0 to 26 px. The star, in the corner, never moves. A screen without a pointer shows them all. */
+   a mark given with the mouse, the pointer gone, the others fold), the others unfold, in 0.24 s. The star, in the
+   corner, never moves. A screen without a pointer shows them all. (0.6.936) They unfold by sliding out of the corner
+   (`--fold` places of 26 px) and showing: their width growing from 0 laid the page out again at each picture of their
+   0.24 s, at each tile the pointer passed over (its work doubled: 2 100 ms instead of 1 200 for 3 s over the sheet).
+   Made the first time they can be seen, « J'aime » and « Je n'aime pas » come from where they are at rest
+   (@starting-style). */
 @media (hover: hover) {
+  /* (The star, in the corner, is never moved: no transform, no layer of its own on each tile.) */
   :is(#library-view, #bobine-view)
     .library-tile:not(:hover, :has(:focus-visible))
     .library-marks
-    > button:not([aria-pressed='true']) {
-    width: 0;
+    > button:not(:last-child) {
+    transform: translateX(calc(var(--fold) * 26px));
   }
   :is(#library-view, #bobine-view)
     .library-tile.is-column:not(:hover, :has(:focus-visible))
     .library-marks
+    > button:not(:last-child) {
+    transform: translateY(calc(var(--fold) * 26px));
+  }
+  :is(#library-view, #bobine-view)
+    .library-tile:not(:hover, :has(:focus-visible))
+    .library-marks
     > button:not([aria-pressed='true']) {
-    width: 26px;
-    height: 0;
+    opacity: 0;
+  }
+  @starting-style {
+    :is(#library-view, #bobine-view) .library-marks > button:not([aria-pressed='true']) {
+      opacity: 0;
+      transform: translateX(calc(var(--fold) * 26px));
+    }
+    :is(#library-view, #bobine-view) .library-tile.is-column .library-marks > button:not([aria-pressed='true']) {
+      transform: translateY(calc(var(--fold) * 26px));
+    }
   }
 }
 /* The shadow of its foot, whole under the pointer or the keyboard. */
@@ -10439,7 +10469,7 @@ body:not([data-view='library']) #library-thread {
 }
 /* A sound: a square dark tile, its wave in ivory between its name and its foot (its levels read by the server, flat
    until then), its name small and grey under its number; (0.6.830) the wave and its length at the left of its foot;
-   a small one (`is-small`, library.mjs) leaves its name and its length to its fiche. */
+   a small one of the Studio (`is-small`, montage.mjs) leaves its name and its length to its fiche. */
 :is(#library-view, #bobine-view) .library-sound {
   grid-row: 2;
   z-index: 1;
@@ -29285,12 +29315,6 @@ body:not([data-view='studio']) #top .bobine-fil {
 }
 .workspace #library-view .library-line {
   margin-top: 14px;
-}
-.workspace #library-filters .library-choice {
-  box-shadow: none;
-}
-.workspace #library-section-opinions + .library-choices .library-choice {
-  background: var(--scope-field);
 }
 .workspace #library-view .library-tile.is-sound .library-pick {
   background: var(--scope-deep);

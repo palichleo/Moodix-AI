@@ -55,7 +55,6 @@ import {
   sameTake,
   shadeOf,
   sizeTile,
-  SMALL,
   soundOf,
   takeTile,
   tileParts,
@@ -121,9 +120,10 @@ export const ROW = 160,
 /**
  * (0.6.830, « j'aimerais bien qu'on puisse zoomer dans les archives ») The height of a row as the cursor above the
  * sheet sets it, from many small takes to a few large ones, by steps of ROW_STEP; a notch of the wheel with Ctrl, two
- * steps. Kept by the browser (ZOOM_KEY). At ROW_MIN a take in 9:16 is still 57 px wide in a row 15 % lower.
+ * steps. Kept by the browser (ZOOM_KEY). (0.6.936, Léo le 15/12 : « la taille la plus petite, rehaussée ») From the
+ * height the sheet has at first: at ROW_MIN a take in 9:16 is 76 px wide in a row 15 % lower.
  */
-export const ROW_MIN = 120,
+export const ROW_MIN = 160,
   ROW_MAX = 320,
   ROW_STEP = 8;
 const ZOOM_KEY = 'moodix.archives.zoom',
@@ -141,8 +141,8 @@ export function rowOf(value) {
  * row (a strip of 1:4 is cut by its tile), none lower than LOWEST px alone in its row (a panorama of 12:1). The
  * formats of Moodix, from 9:16 to 21:9, never are. Under COLUMN px wide, its marks are laid in a column
  * (`is-column`); under SLIM or FLAT, what is left of a row the sheet nearly never makes, only its number (`is-slim`).
- * A sound under SMALL px wide leaves its name and its length to its fiche and shows one bar of its wave in two
- * (`is-small`). These are classes given with the place of a tile: nothing asks its size of the page as it scrolls.
+ * These are classes given with the place of a tile: nothing asks its size of the page as it scrolls. (0.6.936) A sound
+ * is never small here any more (`is-small`, in the Studio): its tile is square, 136 px at the least.
  */
 export const NARROWEST = 64,
   LOWEST = 96;
@@ -861,8 +861,6 @@ export function setupLibrary({
   /** The panel as the filters and the takes are now: what is chosen, the numbers, the projects and their pictures. */
   function paintPanel(counts, order) {
     seenCounts = counts;
-    // (0.6.870) A section at « Tout » is calm; once it filters, what is chosen in it stands out (moodix.css).
-    for (const { id } of PANEL) lists[id].parentElement?.classList.toggle('is-filtered', Boolean(filter[id]));
     const all = section => {
       const kept = choiceOf(section, 'all');
       markChoice(kept, !filter[section]);
@@ -1500,10 +1498,9 @@ export function setupLibrary({
       kept.at = at.join();
       TILE.forEach((name, n) => setVar(kept.card, name, at[n]));
       // (0.6.830) What is written over it follows its size: smaller on a narrow or a low one, its number alone on what
-      // is left of a row the sheet nearly never makes; a small sound leaves its length to its fiche.
+      // is left of a row the sheet nearly never makes.
       // (0.6.841) By the rule of the tile, the same in the Studio (take-tile.mjs).
       sizeTile(kept, cell.w, line.height);
-      if (kept.media === 'audio') kept.card.classList.toggle('is-small', cell.w < SMALL);
     }
     if (kept.position !== cell.item.position || kept.size !== sheet.size) {
       kept.position = cell.item.position;

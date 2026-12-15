@@ -1741,12 +1741,13 @@ test('(0.6.598) only the rows within two screens of the one shown are in the pag
   assert.equal(f.scroller.scrollTop, 3097 + 25);
 });
 
-test('(0.6.830) the cursor above the sheet: rows from 120 to 320 px, kept, the take at the top of the screen kept there', async () => {
-  // What is kept or asked: a step of 8 px between 120 and 320, 160 without one.
-  assert.deepEqual([ROW, ROW_MIN, ROW_MAX], [160, 120, 320]);
+test('(0.6.830) the cursor above the sheet: rows from 160 to 320 px, kept, the take at the top of the screen kept there', async () => {
+  // What is kept or asked: a step of 8 px between 160 and 320, 160 without one. (0.6.936, « la taille la plus petite,
+  // rehaussée ») The smallest is the height the sheet has at first.
+  assert.deepEqual([ROW, ROW_MIN, ROW_MAX], [160, 160, 320]);
   assert.deepEqual(
     [undefined, '', 'abc', -4, 50, 1000, 163, 165, '208'].map(rowOf),
-    [160, 160, 160, 160, 120, 320, 160, 168, 208],
+    [160, 160, 160, 160, 160, 320, 160, 168, 208],
   );
   const kept = new Map(),
     storage = {
@@ -1763,7 +1764,7 @@ test('(0.6.830) the cursor above the sheet: rows from 120 to 320 px, kept, the t
     said = () => [f.library.row(), zoom.value, zoom.attributes['aria-valuetext'], kept.get('moodix.archives.zoom')];
   await f.library.show();
   // The first time: 160 px, nothing kept; its ends and its step are those of the sheet.
-  assert.deepEqual([zoom.min, zoom.max, zoom.step], ['120', '320', '8']);
+  assert.deepEqual([zoom.min, zoom.max, zoom.step], ['160', '320', '8']);
   assert.deepEqual(said(), [160, '160', '100 %', undefined]);
   assert.equal(shown().length, 91);
   // Larger: fewer takes a row (four squares of 290 px in 1 180 px), fewer in the page; kept.
@@ -1774,16 +1775,14 @@ test('(0.6.830) the cursor above the sheet: rows from 120 to 320 px, kept, the t
   assert.equal(shown().length, 4 * 7);
   // (The last row is never stretched: at 280 px, in the middle.)
   assert.equal(parseFloat(grid.style['--sheet-height']), 74 * (291 + 12) + 280);
-  // Smaller: nine squares a row.
-  f.library.zoom(120);
-  assert.deepEqual(said(), [120, '120', '75 %', '120']);
-  assert.deepEqual([at('m0'), at('m9')], [[0, 126], [138, 126]]);
-  // Past its ends: its ends. Back at 160: nothing kept any more.
+  // Smaller: six squares a row.
+  f.library.zoom(200);
+  assert.deepEqual(said(), [200, '200', '125 %', '200']);
+  assert.deepEqual([at('m0'), at('m5'), at('m6')], [[0, 192], [0, 192], [204, 192]]);
+  // Past its ends: its ends; at the smallest, 160: nothing kept any more.
   f.library.zoom(9999);
   assert.equal(f.library.row(), 320);
   f.library.zoom(1);
-  assert.equal(f.library.row(), 120);
-  f.library.zoom(160);
   assert.deepEqual(said(), [160, '160', '100 %', undefined]);
   // Scrolled: the first take of the row at the top of the screen stays there, the same part of its height. At
   // 3 000 px the row of m119 (at 2 975 px, 163 px high) is 25 px in: 15 % of its height.
@@ -1813,8 +1812,8 @@ test('(0.6.830) the cursor above the sheet: rows from 120 to 320 px, kept, the t
   const waits = () => walk(slow.$('library-grid')).filter(item => item.className === 'library-tile is-waiting');
   const high = () => waits().map(item => parseFloat(item.style['--tile-h']));
   assert.ok(high().length > 0 && high().every(tall => tall >= 240 && tall <= 400), high().join());
-  slow.library.zoom(120);
-  assert.ok(high().length > 0 && high().every(tall => tall >= 90 && tall <= 150), high().join());
+  slow.library.zoom(160);
+  assert.ok(high().length > 0 && high().every(tall => tall >= 120 && tall <= 200), high().join());
   answer(Response.json({ runs: [] }));
   await coming;
 });
@@ -1840,18 +1839,20 @@ test('(0.6.830) Ctrl + the wheel in the Archives: two steps a notch, the page no
   turn({ deltaY: -1 });
   assert.equal(f.library.row(), 176);
   turn({ deltaY: 100 });
+  assert.equal(f.library.row(), 160);
   // A pad: its small moves add up to a step.
+  f.library.zoom(200);
   for (let n = 0; n < 4; n++) turn({ deltaY: 12 });
-  assert.equal(f.library.row(), 160);
+  assert.equal(f.library.row(), 200);
   turn({ deltaY: 2 });
-  assert.equal(f.library.row(), 152);
+  assert.equal(f.library.row(), 192);
   turn({ deltaY: -50 });
-  assert.equal(f.library.row(), 160);
+  assert.equal(f.library.row(), 200);
   // At an end it stays there, and the first notch back counts.
   for (let n = 0; n < 30; n++) turn({ deltaY: 100 });
-  assert.equal(f.library.row(), 120);
+  assert.equal(f.library.row(), 160);
   turn();
-  assert.equal(f.library.row(), 136);
+  assert.equal(f.library.row(), 176);
   f.library.zoom(160);
   // The pointer over the sheet, 300 px under the top of what scrolls it and 600 px from its left, the sheet at
   // 3 000 px: the take there (m136: the row at 3 150 px, its fourth square) keeps that part of its height there,
@@ -1911,7 +1912,7 @@ test('(0.6.830) no take narrower than 64 px at the height of its row, none lower
   }
 });
 
-test('(0.6.830) what is written over a take follows its size: (0.6.924) its marks in a column on a narrow one, its length off a small sound', async () => {
+test('(0.6.830) what is written over a take follows its size: (0.6.924) its marks in a column on a narrow one', async () => {
   const run = (id, width, height, extra = {}) => ({
     id,
     conversationId: 'c1',
@@ -1933,13 +1934,10 @@ test('(0.6.830) what is written over a take follows its size: (0.6.924) its mark
   await f.library.show();
   const marks = id => ['is-column', 'is-slim', 'is-small'].filter(name => card(f, id).marks.has(name)),
     wide = id => parseFloat(card(f, id).style['--tile-w']);
-  // Under 200 px wide, its marks in a column (by its width, not its format); a sound under 140 px wide is small. At
-  // 160 px: a strip of 1:8 (laid 64 px wide for 160), an upright take, a square and a sound have them in a column; a
-  // wide take does not.
-  const wanted = id => [
-    ...(wide(id) < 200 ? ['is-column'] : []),
-    ...(id === 'sound' && wide(id) < 140 ? ['is-small'] : []),
-  ];
+  // Under 200 px wide, its marks in a column (by its width, not its format). At 160 px: a strip of 1:8 (laid 64 px
+  // wide for 160), an upright take, a square and a sound have them in a column; a wide take does not. (0.6.936) A sound
+  // of the Archives is never small (`is-small`): rows of 160 px at the least.
+  const wanted = id => (wide(id) < 200 ? ['is-column'] : []);
   const all = ['wide', 'tall', 'thin', 'sound', 'm0'];
   assert.ok(wide('thin') < 96 && wide('wide') > 200 && wide('sound') >= 140, all.map(wide).join());
   assert.deepEqual(all.map(marks), all.map(wanted));
@@ -1950,12 +1948,7 @@ test('(0.6.830) what is written over a take follows its size: (0.6.924) its mark
     [find(number, 'library-number-text').textContent, number.dataset.tip, number.attributes['aria-label']],
     ['123456', 'Choisir la prise 123456', 'Choisir la prise 123456'],
   );
-  // At 120 px: the sound, under 140 px wide, leaves its length to its fiche; at 320 px a square and a sound are laid
-  // wide enough for their marks in a row again, the strip and an upright take not.
-  f.library.zoom(120);
-  assert.ok(wide('sound') < 140 && wide('tall') < 96, all.map(wide).join());
-  assert.deepEqual(all.map(marks), all.map(wanted));
-  assert.deepEqual(['wide', 'tall', 'sound'].map(marks), [[], ['is-column'], ['is-column', 'is-small']]);
+  // At 320 px a square and a sound are laid wide enough for their marks in a row again, the strip not.
   f.library.zoom(320);
   assert.deepEqual(all.map(marks), all.map(wanted));
   assert.deepEqual(['wide', 'thin', 'sound', 'm0'].map(marks), [[], ['is-column'], [], []]);

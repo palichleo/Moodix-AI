@@ -2747,12 +2747,12 @@ try {
       { within: 1500 },
     );
     // (0.6.622) The star of a tile: kept with its take (POST /api/gallery/mark), there at rest on a favorite; pressed
-    // again, it goes. (0.6.924) Folded at rest when not given: no width in a row, no height in a column.
+    // again, it goes. (0.6.924) Folded at rest when not given; (0.6.936) not seen (its opacity), its size kept.
     const starOf = `document.querySelector('#library-grid .library-tile[data-media="image"]')`;
     const starred = `(() => {
       const tile = ${starOf}, star = tile.querySelector('.library-star'), box = star.getBoundingClientRect();
       return JSON.stringify({ id: tile.dataset.id, pressed: star.getAttribute('aria-pressed'), label: star.getAttribute('aria-label'),
-        shown: box.width > 0.5 && box.height > 0.5 });
+        shown: box.width > 0.5 && box.height > 0.5 && getComputedStyle(star).opacity === '1' });
     })()`;
     const favoriteKept = async id => {
       const { token } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json(),
@@ -2832,7 +2832,7 @@ try {
     // (0.6.830, his remarks on 0.6.780, a number that went under the star) What is written over a take: its number at
     // its top left (0.6.923: the pictogram of its kind in it), (0.6.924) « J'aime », « Je n'aime pas » and the star in
     // its bottom right corner, « ▣ 3 » and the label of a sound at its bottom left. On every tile of the sheet, at every
-    // height of row: each inside its tile, none on another (those folded at rest have no room to be checked); a number
+    // height of row: each inside its tile, none on another (those folded at rest are not seen: not checked); a number
     // cut says itself whole in its bubble.
     const marksSeen = `(() => {
       const parts = ['.library-number', '.library-star', '.library-like', '.library-dislike', '.library-pile',
@@ -2858,7 +2858,8 @@ try {
           const part = tile.querySelector(selector);
           if (!part || part.hidden) continue;
           const look = getComputedStyle(part), rect = part.getBoundingClientRect();
-          if (look.display === 'none' || !rect.width || !rect.height) continue;
+          // (0.6.936) A mark folded at rest keeps its size, slid into the corner, not seen.
+          if (look.display === 'none' || look.opacity === '0' || !rect.width || !rect.height) continue;
           seen.push({ selector, rect });
           if (rect.left < box.left - 0.5 || rect.right > box.right + 0.5
             || rect.top < box.top - 0.5 || rect.bottom > box.bottom + 0.5)
@@ -2937,10 +2938,11 @@ try {
             // (Not made yet: « J'aime » and « Je n'aime pas » come with the pointer, the keyboard or an opinion.)
             if (!button) return { absent: true, shown: false, pressed: 'false' };
             const rect = button.getBoundingClientRect();
-            // (0.6.924) Folded at rest when not given: no width (in a row) or no height (in a column).
+            // (0.6.924) Folded at rest when not given: (0.6.936) not seen, slid into the corner, its size kept.
             return { right: Math.round(box.right - rect.right), top: Math.round(rect.top - box.top),
               bottom: Math.round(box.bottom - rect.bottom), left: Math.round(rect.left - box.left),
-              size: Math.round(rect.width), height: Math.round(rect.height), shown: rect.width > 0.5 && rect.height > 0.5,
+              size: Math.round(rect.width), height: Math.round(rect.height),
+              shown: rect.width > 0.5 && rect.height > 0.5 && getComputedStyle(button).opacity === '1',
               pressed: button.getAttribute('aria-pressed'),
               tip: button.dataset.tip, label: button.getAttribute('aria-label'),
               icon: button.querySelector('use')?.getAttribute('href') };
@@ -2974,7 +2976,8 @@ try {
         // (0.6.924, maquette « les boutons d'une prise ») Unfolded (0.24 s): each 26 × 26, the star in the corner, 3 px
         // from its edges, « Je n'aime pas » above it, « J'aime » above that, on a tile under 200 px wide; the number
         // never under them.
-        if (marks.some(part => part.size !== 26 || part.height !== 26)) return false;
+        // (0.6.936) Each 26 × 26 from the first: unfolded once each is seen whole, its slide over.
+        if (marks.some(part => part.size !== 26 || part.height !== 26 || !part.shown)) return false;
         if (!seen.column || seen.wide >= 200) wanted.push('pas en colonne : ' + seen.wide + ' px');
         if (seen.star.right !== 3 || seen.star.bottom !== 3) wanted.push('l’étoile : ' + JSON.stringify(seen.star));
         if (seen.dislike.right !== 3 || Math.abs(seen.dislike.bottom - 29) > 1 || seen.like.right !== 3 || Math.abs(seen.like.bottom - 55) > 1)
@@ -3170,11 +3173,12 @@ try {
       },
       async () => JSON.parse(await js(zoomSeen)).value === '192',
     );
-    for (const [end, keyName, code, value, least, most, narrow] of [
-      ['au plus petit', 'Home', 36, '120', 80, 150, 80],
+    // (0.6.936) The smallest is the height the sheet has at first (160 px): nothing kept there.
+    for (const [end, keyName, code, value, kept, least, most, narrow] of [
+      ['au plus petit', 'Home', 36, '160', null, 120, 215, 110],
       // (0.6.831) Up to 440 px: on a sheet 820 to 1 000 px wide, justify gives rows of 320 px up to 431 px with some
       // sets of takes (measured over 200 sheets a width); 400 px was passed by one pixel once the lots were merged.
-      ['au plus grand', 'End', 35, '320', 190, 440, 215],
+      ['au plus grand', 'End', 35, '320', '320', 190, 440, 215],
     ])
       await run(
         `Archives : ${end} (${value} px), au clavier, rien ne se touche sur les tuiles`,
@@ -3186,7 +3190,7 @@ try {
         },
         async () => {
           const seen = JSON.parse(await js(zoomSeen));
-          if (seen.value !== value || seen.kept !== value) return false;
+          if (seen.value !== value || seen.kept !== kept) return false;
           await js(`(async () => { ${sheet}.scrollTop = 600; await ${frames}; return true; })()`);
           const middle = JSON.parse(await js(zoomSeen));
           if (!(middle.low >= least && middle.high <= most)) {
@@ -3622,9 +3626,8 @@ try {
         at = tile.getBoundingClientRect();
       if (at.left % 1 || at.top % 1) wrong.push('la planche à ' + at.left + ', ' + at.top);
       for (const mark of tile.querySelectorAll('.library-marks > button')) {
-        // (0.6.924) Folded, a mark has no case to be in the middle of: the pointer on the tile unfolds them (below).
-        const room = mark.getBoundingClientRect();
-        if (room.width < 1 || room.height < 1) wrong.push(mark.className + ' replié');
+        // (0.6.924) Folded, a mark is not seen: the pointer on the tile unfolds them (below).
+        if (getComputedStyle(mark).opacity !== '1') wrong.push(mark.className + ' replié');
         const drawn = mark.querySelector('svg');
         if (off(mark.getBoundingClientRect(), drawn.getBoundingClientRect()) > 0.01) wrong.push(mark.className);
       }
