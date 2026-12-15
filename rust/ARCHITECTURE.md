@@ -12,10 +12,11 @@ Ce qui a été porté, et ce qui a été laissé de côté exprès : `rust/PORTA
 |---|---|---|---|
 | `moodix-core` | erreurs et textes, dossiers, écritures sûres, signal d'arrêt, fil d'événements, file de travail | — | 1 |
 | `moodix-store` | la base SQLite, ses migrations, la reprise de l'ancien dossier, les fiches | core | 1, 2 |
+| `moodix-net` | le client HTTP partagé (reqwest, rustls avec ring, racines du système ; https seulement, http vers 127.0.0.1 pour les essais), les téléchargements qui reprennent (`.partie`, `Range` + `If-Range`) et se vérifient (SHA-256) | core | 3, 4 |
 | `moodix-machine` | cartes, mémoire, disque, processus liés à Moodix, fichiers et dossiers du système | core | 3, 4 |
-| `moodix-models` | GGUF, safetensors, placement, bibliothèque, versions, téléchargements, builds llama.cpp | core, machine | 3 |
-| `moodix-engines` | llama.cpp du chat, moteur Python des créations, dictée, voix | core, machine, models | 4 |
-| `moodix-media` | vignettes, ondes, films des prises, export des bobines avec FFmpeg, ZIP | core, machine | 7 |
+| `moodix-models` | GGUF, safetensors, placement, bibliothèque, versions, téléchargements, builds llama.cpp | core, machine, net | 3 |
+| `moodix-engines` | llama.cpp du chat, moteur Python des créations, dictée, voix | core, machine, net, models | 4 |
+| `moodix-media` | vignettes, ondes, films des prises, export des bobines avec FFmpeg, ZIP | core, machine, net | 7 |
 | `moodix-create` | propositions, créations, séries, reprises, Studio, maquette, cloud | core, store, machine, models, engines, media | 5 |
 | `moodix-agent` | la boucle d'une demande, le texte envoyé aux modèles, les outils, les modèles distants | core, store, engines, create | 6 |
 | `moodix-server` | HTTP, sécurité, page, événements, routes, assemblage | toutes | 1, puis chaque étape |
