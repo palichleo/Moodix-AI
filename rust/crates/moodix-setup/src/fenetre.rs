@@ -256,6 +256,7 @@ fn depart(etat: &Arc<Etat>) {
         "systeme": std::env::consts::OS,
         "paquet": paquet.as_ref().map(|p| json!({ "version": p.version, "taille": taille_en_mots(p.taille()) })),
         "installee": installee,
+        "moteurs": !etat.options.sans_moteurs,
         "plusRecent": plus_recent,
         "desinstaller": avant.map(|a| json!({
             "programme": a.programme, "tailleProgramme": taille_en_mots(a.taille_programme),
@@ -271,7 +272,8 @@ fn depart(etat: &Arc<Etat>) {
         let vue = json!({
             "type": "machine",
             "systeme": bilan.systeme,
-            "memoire": taille_en_mots(bilan.memoire),
+            // La mémoire comme on la nomme : « 32 Go ».
+            "memoire": format!("{} Go", (bilan.memoire as f64 / f64::from(1u32 << 30)).round()),
             "cartes": bilan.cartes,
             "chat": bilan.chat,
             "creation": bilan.creation,

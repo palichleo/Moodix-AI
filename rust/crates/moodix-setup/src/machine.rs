@@ -148,7 +148,15 @@ pub async fn reconnaitre() -> Bilan {
                 .find(|c| c.fabricant == Fabricant::Nvidia);
             Possible {
                 oui: true,
-                detail: memoire.map_or_else(|| "Carte NVIDIA".into(), |c| format!("{} · {}", c.nom, c.detail)),
+                detail: memoire
+                    .and_then(|c| {
+                        c.detail
+                            .split(" · ")
+                            .next()
+                            .filter(|m| m.ends_with(" Go"))
+                            .map(str::to_string)
+                    })
+                    .map_or_else(|| "Carte NVIDIA".into(), |go| format!("Carte NVIDIA de {go}")),
             }
         }
         Materiel::Impossible(code) => Possible {

@@ -48,7 +48,7 @@
   /* Les étapes : Machine → Emplacements → Installation → Prêt. */
   .etapes { top: 46px; left: 0; right: 0; display: flex; justify-content: center; align-items: center; gap: 14px;
     margin: 0; padding: 0; list-style: none; }
-  .fenetre:is([data-ecran='accueil'], [data-ecran='entretien'], [data-ecran='erreur']) .etapes { visibility: hidden; }
+  .fenetre:is([data-ecran='accueil'], [data-ecran='entretien'], [data-ecran='erreur'], [data-ecran='fin']) .etapes { visibility: hidden; }
   .etape { display: flex; align-items: center; gap: 7px; color: var(--grey-3); font: 500 10.5px/1 var(--font-ui);
     letter-spacing: .18em; text-transform: uppercase; }
   .etape.est-la { color: var(--ivory); }
@@ -280,7 +280,7 @@ const plusTard = mot => `<span class="etat attend">${mot}</span>`;
 
 // ------------------------------------------------------------------ ce que la page sait
 const etat = {
-  ecran: 'accueil', mode: 'installer', systeme: '', paquet: null, installee: null, plusRecent: false,
+  ecran: 'accueil', mode: 'installer', systeme: '', paquet: null, installee: null, plusRecent: false, moteurs: true,
   machine: null, lieux: null, desinstaller: null,
   bureau: true, python: 'plus-tard', travaux: {}, faite: null, erreur: null,
   entretien: null, donnees: false, modeles: false, resultat: null,
@@ -409,7 +409,8 @@ function dessinerInstallation() {
   for (const [cle, ic, nom, p] of TRAVAUX) {
     if (cle === 'reprise' && !etat.lieux?.ancien) continue;
     const e = etat.travaux[cle];
-    poids += p; fait += p * part(e);
+    // Ce qui attend le premier lancement ne pèse rien dans la barre.
+    if (!['plus-tard', 'impossible'].includes(e?.etat)) { poids += p; fait += p * part(e); }
     let etatHtml = plusTard('En attente'), detail = '', classe = '';
     if (e?.etat === 'en-cours') {
       const pc = e.total ? Math.floor((e.fait / e.total) * 100) : null;
@@ -515,7 +516,12 @@ function dessiner() {
 }
 
 function lancerInstallation(genre = 'installer') {
-  etat.travaux = {}; etat.faite = null; etat.erreur = null;
+  etat.faite = null; etat.erreur = null;
+  // Ce qui ne se fera pas maintenant est dit dès le début.
+  etat.travaux = {};
+  if (!etat.moteurs) etat.travaux['moteur-chat'] = etat.travaux.ffmpeg = { etat: 'plus-tard', detail: 'Au premier lancement' };
+  if (!etat.machine?.creation.oui) etat.travaux.python = { etat: 'impossible' };
+  else if (etat.python === 'plus-tard') etat.travaux.python = { etat: 'plus-tard', detail: 'Au premier lancement' };
   envoyer({ type: genre, bureau: etat.bureau, python: etat.python });
   montrer('installation');
 }
@@ -525,7 +531,7 @@ window.installeur = {
   recevoir(m) {
     switch (m.type) {
       case 'depart':
-        Object.assign(etat, { mode: m.mode, systeme: m.systeme, paquet: m.paquet, installee: m.installee, plusRecent: m.plusRecent, desinstaller: m.desinstaller });
+        Object.assign(etat, { mode: m.mode, systeme: m.systeme, paquet: m.paquet, installee: m.installee, plusRecent: m.plusRecent, desinstaller: m.desinstaller, moteurs: m.moteurs });
         etat.bureau = m.systeme === 'windows';
         if (m.mode === 'desinstaller') { etat.entretien = 'desinstaller'; montrer('entretien'); }
         else if (m.mode !== 'installer') { etat.entretien = null; montrer('entretien'); }
