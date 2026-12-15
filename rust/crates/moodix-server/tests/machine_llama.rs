@@ -221,7 +221,9 @@ async fn llama_cpp_et_le_llm_conseille() {
         (404, json!("Aucun LLM conseillé pour cet ordinateur."))
     );
     assert_eq!(
-        demander(&lance, "POST /api/llm/advice/cancel", &entetes, "").await.json(),
+        demander(&lance, "POST /api/llm/advice/cancel", &entetes, "")
+            .await
+            .json(),
         json!({ "advice": null, "job": { "state": "idle", "received": 0, "total": 0, "current": "", "error": "" } })
     );
     // Une installation déjà en cours (son état le dit) : la seconde est refusée, sans rien demander à GitHub.
