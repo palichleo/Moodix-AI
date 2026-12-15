@@ -49,12 +49,15 @@ Règles :
   `moodix.instance` ; la fenêtre peut planter sans arrêter une création, le serveur n'est pas tué avec elle.
 - **Les médias restent des fichiers** (sorties, pièces jointes, références, vignettes, sons), avec leurs réglages
   dedans comme aujourd'hui ; la base dit où ils sont.
-- **Processus enfants liés à Moodix** (`moodix-machine::processus`, étape 4) : sous Windows, chaque programme lancé
-  (llama-server, Python, FFmpeg) entre dans un Job Object du serveur avec « tuer à la fermeture » : le serveur
-  mort, le système tue l'arbre entier (ffmpeg compris). Sous Linux : `prctl(PR_SET_PDEATHSIG, SIGKILL)` dans l'enfant
-  et un groupe de processus à lui, tué en entier à l'arrêt. Sous Mac (pas de PDEATHSIG) : l'enfant est lancé par
-  `moodix garde <pid> -- programme …`, un petit processus du même programme qui surveille le serveur (kqueue,
-  `NOTE_EXIT`) et tue le groupe s'il disparaît. L'arrêt propre arrête d'abord chaque moteur par son protocole.
+- **Processus enfants liés à Moodix** (`moodix-machine::processus`) : sous Windows, chaque programme lancé
+  (llama-server, Python, FFmpeg) entre dans un Job Object à lui avec « tuer à la fermeture » ; il est créé suspendu
+  et relâché une fois dans son Job : le serveur mort, le système tue l'arbre entier (ffmpeg compris). Sous Linux et
+  Mac : l'enfant est lancé par `moodix garde <pid> -- programme …`, un petit processus du même programme, chef d'un
+  groupe neuf, qui surveille le serveur (Linux : `pidfd_open` et `poll` ; Mac : kqueue, `NOTE_EXIT` ; à défaut, son
+  parent regardé) et tue le groupe entier s'il disparaît, petits-enfants compris. Pas de `PR_SET_PDEATHSIG` : il suit
+  la mort du fil qui a lancé, et laisse les petits-enfants. Partout, quand le programme (ou son gardien) finit, ce
+  qu'il a lancé et qui tourne encore est tué. L'arrêt propre arrête d'abord chaque moteur par son protocole, puis
+  `SIGTERM` au groupe (que le gardien laisse au programme), puis la force.
 - **Clés d'API** (OpenRouter, Claude, Runware, le jeton Hugging Face, le compte ChatGPT) : dans le coffre du système
   (Gestionnaire d'identification Windows, Trousseau Mac, Secret Service Linux), par la bibliothèque `keyring`, sous
   le service « Moodix ». Sans coffre (un Linux sans Secret Service) : un fichier `cles.json` du dossier des données,

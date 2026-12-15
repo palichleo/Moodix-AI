@@ -1,0 +1,175 @@
+//! Windows : un Job Object par programme lancé, « tuer à la fermeture ».
+//!
+//! Le programme est créé suspendu et sans fenêtre, mis dans son Job, puis relâché : ce qu'il lance ensuite naît
+//! dans le même Job. La poignée du Job n'est tenue que par le serveur (jamais héritée) : le serveur mort, même
+//! tué de force, le système la ferme et tue l'arbre entier.
+//!
+//! Les poignées des tuyaux ne fuient pas d'un enfant à l'autre : la bibliothèque standard les crée non
+//! héritables et ne rend héritables, sous son verrou de création, que celles de l'enfant qu'elle lance (un essai
+//! le vérifie). Moodix ne crée aucune poignée héritable.
+
+use std::ffi::c_void;
+use std::io;
+use std::mem;
+use std::ptr;
+
+use windows_sys::Win32::Foundation::{CloseHandle, ERROR_ACCESS_DENIED, HANDLE, INVALID_HANDLE_VALUE, WAIT_TIMEOUT};
+use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
+};
+use windows_sys::Win32::System::JobObjects::{
+    AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION,
+    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+    SetInformationJobObject, TerminateJobObject,
+};
+use windows_sys::Win32::System::Threading::{
+    CREATE_NO_WINDOW, CREATE_SUSPENDED, OpenProcess, OpenThread, PROCESS_QUERY_LIMITED_INFORMATION,
+    PROCESS_SYNCHRONIZE, ResumeThread, THREAD_SUSPEND_RESUME, WaitForSingleObject,
+};
+
+use super::{Commande, Enfant};
+
+/// Une poignée du système, fermée quand elle est lâchée.
+#[derive(Debug)]
+struct Poignee(HANDLE);
+
+impl Poignee {
+    /// `None` pour une poignée nulle ou invalide (l'échec des fonctions qui en rendent une).
+    fn de(poignee: HANDLE) -> Option<Poignee> {
+        if poignee.is_null() || poignee == INVALID_HANDLE_VALUE {
+            None
+        } else {
+            Some(Poignee(poignee))
+        }
+    }
+}
+
+impl Drop for Poignee {
+    fn drop(&mut self) {
+        // SAFETY: la poignée est valide (vérifiée par `de`) et n'appartient qu'à cette valeur.
+        unsafe {
+            CloseHandle(self.0);
+        }
+    }
+}
+
+// SAFETY: une poignée de Job ou de processus s'utilise depuis n'importe quel fil ; les appels faits ici sont sûrs
+// en même temps (le système les sérialise).
+unsafe impl Send for Poignee {}
+// SAFETY: idem.
+unsafe impl Sync for Poignee {}
+
+/// Le Job d'un programme lancé.
+#[derive(Debug)]
+pub(super) struct Travail(Poignee);
+
+impl Travail {
+    fn new() -> io::Result<Travail> {
+        // SAFETY: ni attributs de sécurité (donc jamais héritée) ni nom : un Job à nous seul.
+        let poignee =
+            Poignee::de(unsafe { CreateJobObjectW(ptr::null(), ptr::null()) }).ok_or_else(io::Error::last_os_error)?;
+        // SAFETY: une structure de nombres, valide toute à zéro.
+        let mut limites: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { mem::zeroed() };
+        // Tuer l'arbre quand la dernière poignée se ferme ; et un programme qui plante s'arrête au lieu d'attendre
+        // devant la fenêtre de rapport d'erreur de Windows, que personne ne voit.
+        limites.BasicLimitInformation.LimitFlags =
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION;
+        let taille = u32::try_from(mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>()).map_err(io::Error::other)?;
+        // SAFETY: la structure et sa taille correspondent à la classe demandée ; elle vit pendant l'appel.
+        let fait = unsafe {
+            SetInformationJobObject(
+                poignee.0,
+                JobObjectExtendedLimitInformation,
+                (&raw const limites).cast::<c_void>(),
+                taille,
+            )
+        };
+        if fait == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Travail(poignee))
+    }
+
+    fn prendre(&self, processus: HANDLE) -> io::Result<()> {
+        // SAFETY: deux poignées valides : celle du Job, et celle du processus que tokio tient.
+        if unsafe { AssignProcessToJobObject(self.0.0, processus) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    /// Tue tout ce qui est dans le Job (rien à faire si tout est déjà fini).
+    pub(super) fn terminer(&self) -> io::Result<()> {
+        // SAFETY: la poignée du Job est valide tant que `self` vit.
+        if unsafe { TerminateJobObject(self.0.0, 1) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+}
+
+/// Relâche le fil d'un processus créé suspendu (il n'en a qu'un).
+fn relacher(pid: u32) -> io::Result<()> {
+    // SAFETY: un instantané des fils du système, fermé par `Poignee`.
+    let instantane =
+        Poignee::de(unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) }).ok_or_else(io::Error::last_os_error)?;
+    // SAFETY: une structure de nombres, valide toute à zéro ; sa taille est donnée comme l'exige l'appel.
+    let mut fil: THREADENTRY32 = unsafe { mem::zeroed() };
+    fil.dwSize = u32::try_from(mem::size_of::<THREADENTRY32>()).map_err(io::Error::other)?;
+    let mut relaches = 0;
+    // SAFETY: l'instantané est valide et `fil` est une structure à nous, de la bonne taille.
+    let mut encore = unsafe { Thread32First(instantane.0, &raw mut fil) } != 0;
+    while encore {
+        if fil.th32OwnerProcessID == pid {
+            // SAFETY: ouvrir un fil par son numéro ; la poignée rendue est fermée par `Poignee`.
+            let poignee = Poignee::de(unsafe { OpenThread(THREAD_SUSPEND_RESUME, 0, fil.th32ThreadID) })
+                .ok_or_else(io::Error::last_os_error)?;
+            // SAFETY: une poignée de fil valide, ouverte avec le droit de le relâcher.
+            if unsafe { ResumeThread(poignee.0) } == u32::MAX {
+                return Err(io::Error::last_os_error());
+            }
+            relaches += 1;
+        }
+        // SAFETY: comme `Thread32First`.
+        encore = unsafe { Thread32Next(instantane.0, &raw mut fil) } != 0;
+    }
+    if relaches == 0 {
+        return Err(io::Error::other(format!("aucun fil trouvé pour le processus {pid}")));
+    }
+    Ok(())
+}
+
+pub(super) fn lancer(commande: &Commande) -> io::Result<Enfant> {
+    let travail = Travail::new()?;
+    let mut tokio = commande.pour_tokio(&commande.programme, &[]);
+    tokio.creation_flags(CREATE_NO_WINDOW | CREATE_SUSPENDED);
+    let mut enfant = tokio.spawn()?;
+    let pid = enfant.id().unwrap_or_default();
+    let lie = match enfant.raw_handle() {
+        Some(poignee) => travail.prendre(poignee).and_then(|()| relacher(pid)),
+        None => Err(io::Error::other("processus sans poignée")),
+    };
+    if let Err(erreur) = lie {
+        // Jamais relâché : il n'a rien pu lancer. `kill_on_drop` le tue s'il n'est pas déjà parti.
+        let _ = enfant.start_kill();
+        return Err(erreur);
+    }
+    Ok(Enfant {
+        enfant,
+        pid,
+        travail,
+        fin: None,
+    })
+}
+
+pub(super) fn vivant(pid: u32) -> bool {
+    // SAFETY: ouvrir un processus par son numéro, pour lire seulement ; fermé par `Poignee`.
+    let Some(processus) =
+        Poignee::de(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE, 0, pid) })
+    else {
+        // Refusé : il existe, sous un autre compte. Sinon, introuvable.
+        return io::Error::last_os_error().raw_os_error() == Some(ERROR_ACCESS_DENIED as i32);
+    };
+    // SAFETY: une poignée valide, ouverte avec SYNCHRONIZE ; attente nulle.
+    unsafe { WaitForSingleObject(processus.0, 0) == WAIT_TIMEOUT }
+}
