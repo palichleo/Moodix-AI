@@ -94,6 +94,8 @@ codes! {
     AssemblageEchoue => "assemblage-echoue", 422;
     SonNonEcrit => "son-non-ecrit", 422;
     MontageTropLong => "montage-trop-long", 422;
+    PriseIllisible => "prise-illisible", 422;
+    VideoIllisible => "video-illisible", 422;
     // Ce que personne n'a prévu : le détail va dans le journal, jamais à la page.
     ErreurInattendue => "erreur-inattendue", 500;
 }
