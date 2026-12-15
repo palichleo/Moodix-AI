@@ -900,25 +900,38 @@ await writeFile(
 // The server in a process of its own: its work in the background (status, folders) must not hold
 // up the messages of the browser here.
 const serverFile = pathToFileURL(fileURLToPath(new URL('../server.mjs', import.meta.url))).href;
-const server = spawn(
-  process.execPath,
-  [
-    '--input-type=module',
-    '-e',
-    `const { createApplication } = await import(${JSON.stringify(serverFile)});
+// (Réécriture en Rust) `MOODIX_CHECK_SERVEUR=<programme>`: the check goes through the page as served by that program
+// (`<programme> serve`, rust/ARCHITECTURE.md), on the same empty data folder; never noted as passed for a commit.
+// Unset, the server of this folder, as always.
+const OTHER_SERVER = process.env.MOODIX_CHECK_SERVEUR || '';
+const server = OTHER_SERVER
+  ? spawn(
+      OTHER_SERVER,
+      ['serve', '--port', '0', '--data-dir', data, '--public-dir', fileURLToPath(new URL('../public', import.meta.url))],
+      { stdio: ['ignore', 'pipe', 'pipe'] },
+    )
+  : spawn(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `const { createApplication } = await import(${JSON.stringify(serverFile)});
      const app = await createApplication({ port: 0, dataDir: ${JSON.stringify(data)}, builtinWorkflowDir: ${JSON.stringify(fileURLToPath(shippedFolder))} });
      console.log('URL ' + app.url);`,
-  ],
-  { stdio: ['ignore', 'pipe', 'inherit'] },
-);
+      ],
+      { stdio: ['ignore', 'pipe', 'inherit'] },
+    );
+if (OTHER_SERVER) server.stderr.on('data', chunk => process.stderr.write(chunk));
 const app = {
   url: await new Promise((resolve, reject) => {
     let said = '';
-    server.stdout.on('data', chunk => {
+    const read = chunk => {
       said += chunk;
-      const found = said.match(/URL (\S+)/);
-      if (found) resolve(found[1]);
-    });
+      const found = OTHER_SERVER ? said.match(/http:\/\/127\.0\.0\.1:\d+/) : said.match(/URL (\S+)/);
+      if (found) resolve(OTHER_SERVER ? found[0] : found[1]);
+    };
+    server.stdout.on('data', read);
+    if (OTHER_SERVER) server.stderr.on('data', read);
     server.once('exit', code => reject(new Error('le serveur s’est arrêté (' + code + ')')));
     setTimeout(() => reject(new Error('le serveur ne répond pas')), 20000);
   }),
@@ -11416,7 +11429,7 @@ try {
     for (const [where, kind, what] of problems) console.error(`  · ${where} [${kind}] ${what}`);
     await finish(1);
   }
-  if (!FLUIDITY && !STYLES && !RULES && CHECKED) await notePassed(CHECKED);
+  if (!FLUIDITY && !STYLES && !RULES && !OTHER_SERVER && CHECKED) await notePassed(CHECKED);
   await finish(0);
 } catch (error) {
   console.error('Vérification de l’interface impossible : ' + error.message);
