@@ -637,3 +637,103 @@ Pas repris, et pourquoi :
   (la connexion retirée d'abord, puis la déconnexion) est gardé par la route.
 - Les 10 minutes d'une connexion par le navigateur ne sont pas attendues dans un essai (la minuterie est portée telle
   quelle).
+
+
+## Étape 6, dernière partie : la boucle de l'agent au serveur (`moodix-boucle`, `routes/tours.rs`, `public/tours.mjs`)
+
+La liste de tout ce que faisaient `sendMessage` (public/app.js) et `/api/chat` (server.mjs), branche par branche, et où
+chacune va. Colonne « État » : **fait** (porté et essayé), **à faire** (pas encore), **création** (attend
+`moodix-create::createur`), **page** (reste à la page, inchangé), **décidé** (changé exprès, la raison dite).
+Tenue à jour à chaque commit de ce chantier.
+
+### L'entrée d'un message (sendMessage, avant la boucle)
+
+| # | Ancienne branche | Où | État |
+|---|---|---|---|
+| E1 | `answer` (réponse à la question du Studio, `answerQuestion`) | `POST /api/tours/{id}/reponse` quand le tour attend ; sinon un message comme un autre | à faire |
+| E2 | `unsent()` (la réponse remise dans la boîte ou dite) | page | page |
+| E3 | dictée en cours (`sendAfterDictation`) | page | page |
+| E4 | `state.work` d'une autre conversation : « un travail à la fois » | page (le même refus) ; au serveur, un tour par conversation, les tours de deux conversations prennent leur tour dans la file (`ReponseChat`, `ModeleChat` seul) | page / fait |
+| E5 | « Envoyer » grisé, création en cours ici (`queueReason`) | page | page |
+| E6 | `state.generating` : « vas-y », « oui » → « Générer » ; sinon la proposition refusée puis le message part | page pour « Générer » ; au serveur, un message sur une conversation dont le tour attend : la proposition est refusée (résultat écrit), le tour finit, le nouveau commence | création |
+| E7 | modèle pas choisi (`beforeSending`) | page ; le serveur refuse aussi (`agent-moteur-pas-pret`, 503) | page / fait |
+| E8 | `assetsUI.flush`, `mayBeginBeside`, `storeAttachments` (`/api/attachments`) | page | page |
+| E9 | `userContent`, `withVideos`, `conversationInstructions` (le premier message) | page fait le message ; le serveur l'écrit avec les consignes | fait |
+| E10 | `screen`, `lookedBefore`, `fromStudio` (`inStudio`) | dans la demande du tour, gardés pour tout le tour | fait |
+| E11 | le message enregistré avant tout (`persistConversation`, `incomplete`) | le tour est créé et le message écrit dans la même transaction (état `recu`) | fait |
+| E12 | refus « changée dans un autre onglet » (`staleIds`, révision) | la révision que la page tient, donnée avec la demande : 409 `stale` comme avant | fait |
+| E13 | `waitForModel` (le modèle se charge, « Le modèle se charge ») | état `contexte` : le tour attend le modèle prêt ; l'événement `tour` dit `attend-modele` | fait |
+| E14 | `takenElsewhere` (un autre onglet a repris la conversation pendant l'attente) | disparaît : un seul tour par conversation, au serveur | décidé |
+| E15 | « Modifier » (`takeBack(false)`) | page (la conversation raccourcie par `/api/history/save`, comme avant) | page |
+| E16 | « Régénérer » (`takeBack(true)`) | `POST /api/tours` avec `regenerer` : le serveur retire le dernier échange et renvoie le même message | fait |
+
+### La boucle (un passage par demande au modèle)
+
+| # | Ancienne branche | Où | État |
+|---|---|---|---|
+| B1 | `afterCreation` → `backAfterCreation` (5 min), `quietEnd` | boucle : attente du modèle après une création, fin discrète | création |
+| B2 | `fillCopies` (copies réduites des images jointes d'une conversation rouverte) | serveur : la copie faite à la jonction est donnée avec la demande ; après un redémarrage, refaite par le serveur | à faire |
+| B3 | `thinking` (interrupteur, `silent`, `briefing`, `cutReflection`) | boucle (`Passage::reflechit`) | fait |
+| B4 | `chatRequest` (consigne système, `settledNotes`, `tools`, `resources`, `project`) | `transcription::messages_de_la_page` + `moodix-boucle::contexte` | fait |
+| B5 | 503 après une création → `quietEnd` | boucle | création |
+| B6 | `X-References-Removed` (références élaguées) | événement `tour` (`references-retirees`) ; la page dit la même phrase | à faire |
+| B7 | `contextMeter.observe` (l'usage du flux) | événement `tour` (`usage`) | fait |
+| B8 | `stills` d'une proposition (références relues) | événement | création |
+| B9 | appel écrit en texte coupé (`callAt`, `CALL_WRITTEN`, `ANY_CALL_WRITTEN`) | `moodix-boucle::texte` (`appel_ecrit_a`) | fait |
+| B10 | coupé et vide : « Je n’ai pas pu lancer cet outil… » / « Je ne peux pas lancer d’autre génération… » | boucle | fait |
+| B11 | `silent` sans appel : `toLook` (regard, `lookNote`, `shownResult`) ou `silentEnd` | boucle | création |
+| B12 | `render` (texte, réflexion, prises citées) | page, depuis les événements | fait |
+| B13 | `saveReview` (l'analyse d'une prise regardée) | serveur (`/api/gallery/review` en interne) | à faire |
+| B14 | `planFor` (les mots d'une vidéo avant sa carte, `planWords`, `cardBrief`, `studioBrief`) | boucle | création |
+| B15 | réflexion coupée par la limite (`onlyReflected`, `reasked`) | boucle, une fois par tour | fait |
+| B16 | pas d'appel : fin ; « Limite de sortie atteinte. », « Répondu sans réflexion · » | boucle (la note) ; page (le temps) | fait |
+| B17 | l'appel écrit dans la conversation (`tool_calls`), réflexion finie | boucle, avant tout effet | fait |
+| B18 | `brief` (vidéo jamais montrée) | boucle | création |
+| B19 | `retry` (prompt trop mince, `thinNote`) | boucle | création |
+| B20 | `invalid` (deux refus puis plus d'outil ; `refusedLine`) | boucle | fait |
+| B21 | `remarks`, `choice` (bloc « Compris ») | tour en `attente` ; la réponse par `/reponse` | fait |
+| B22 | `mark` (`keepMark`, favoris, avis) | boucle → `moodix_store::prises::marquer` ; événement `prise` | fait |
+| B23 | `film` (Bobine : `corner.film`, `sendFilm`, `showFilm`, `REEL_SAID`, `FILM_SAID`) | boucle (le résultat, les mots) ; la page pose le film comme avant, sur l'événement | fait |
+| B24 | `character` (`replaceWithCharacter`) | boucle | création |
+| B25 | `output` (lecture d'une prise, copie refaite, `already_loaded`) | boucle → la galerie et les copies du serveur | à faire |
+| B26 | `outputs` (planche de prises, `contactSheet`) | boucle ; la planche dessinée au serveur | à faire |
+| B27 | `resource` (références lues, images de chacune) | boucle → `moodix_store::references` | à faire |
+| B28 | `missing` (un fichier manque : carte de téléchargement) | boucle ; la page montre la carte | création |
+| B29 | la création (`generationUI.mount`, `viaStudio`, `approve`, `compris`, `runSeries`, `settle`, `answer`, `withQuestion`, `studioResult`) | boucle → `Createur` | création |
+| B30 | `look`, `blind`, `toLook` (regarder ce qui est fait) | boucle | création |
+| B31 | `denied` (refusée), `question` | boucle | création |
+| B32 | `failed`/`late` et modèle pas revenu | boucle | création |
+| B33 | notes d'aiguillage (`routed`), `madeHeld` | événement | création |
+| B34 | `maxIterations`, `resourceReads` (8) | boucle (`Compteurs`) | fait |
+
+### La fin (catch, finally)
+
+| # | Ancienne branche | Où | État |
+|---|---|---|---|
+| F1 | modèle jamais venu (`unloaded`, « Le modèle n’a pas démarré. ») | tour `echec` avec sa phrase ; le message reste | fait |
+| F2 | arrêté (« Opération interrompue à votre demande. ») | tour `interrompu` ; `POST /api/tours/{id}/arreter` | fait |
+| F3 | rien reçu : le message revient dans la boîte (`unsentNote`) | tour `echec` sans rien écrit, `rendu: true` : la page remet le texte | fait |
+| F4 | `planFor` jamais montré (résultat « interrompu », `tools/cancel`) | boucle | création |
+| F5 | réponse vide : « Aucune réponse finale reçue. » | boucle (message vide écrit), page (la phrase) | fait |
+| F6 | `nameHere` (le titre du premier message) | store (`titre_depuis`) | fait |
+| F7 | `generationOver` (attendre la carte rendue) | file de travail | création |
+| F8 | `refreshStatus`, `modelChoice.refresh` (compte distant perdu) | fil (`etat`) ; événement `tour` (`compte-perdu`) | à faire |
+| F9 | `nameConversation` (`/api/history/title`, trois premiers messages) | serveur, après un tour fini | à faire |
+
+### `/api/chat` (server.mjs), ce qu'il faisait d'un appel
+
+| # | Ancienne branche | Où | État |
+|---|---|---|---|
+| C1 | refus : réglages, création en cours, historique effacé, moteur pas prêt, réponse en cours | file de travail et état du moteur | fait |
+| C2 | `chatPayload`, `withoutImages`, `includeTools` (élagage des références compris) | `moodix-agent::corps` (porté), données lues par `moodix-boucle::contexte` | fait (élagage : à faire) |
+| C3 | `asksForReel` : la bobine du modèle local, sans le modèle | boucle (`film::demande_de_bobine`) | fait |
+| C4 | flux du modèle, battement de 15 s | `Fournisseur` (local et distants) | fait |
+| C5 | réponse illisible par llama.cpp (`unreadAnswer`, `refusedCall`) | boucle | fait |
+| C6 | appel incomplet, plusieurs appels, outil indisponible | boucle | fait |
+| C7 | `rejectCall` (erreur 400 → `invalid`, 409/503 → fin du tour) | boucle | fait |
+| C8 | `local_read_output` (`takesToRead`, `readOutput`, huit lectures) | boucle | à faire |
+| C9 | `local_read_resource` (`refsToIds`, `resourceReadIds`, `activeRecord`) | boucle | à faire |
+| C10 | `confirm_remarks`, `ask_between` (`takeToolRequest`) | boucle (`remarques::demande_sur_prises`) | fait |
+| C11 | `mark_takes` (`markRequest`) | boucle (`avis::demande_d_avis`) | fait |
+| C12 | `make_film` (`filmRequest`) | boucle (`film::demande_de_film`) | fait |
+| C13 | création : `withoutExtraImages`, `withTakes`, `refsToIds`, `withoutUnnamedWorkflow`, `withChosenDefault`, `unseenResources`, `thinNote`, `citedUnused`, `replace_character`, `runtime.request`, `briefMissing`, `seenBefore`, `questionFor`, `FILM_NOTE` | boucle → `Createur::proposer` | création |

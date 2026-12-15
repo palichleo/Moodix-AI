@@ -1,0 +1,15 @@
+//! Moodix, la boucle d'une demande au serveur (`sendMessage` de public/app.js et `/api/chat` de server.mjs) : le
+//! tour, ses états fermés, enregistré avant chaque effet et repris après un arrêt ; le modèle qui répond (local ou
+//! distant, par `moodix_distants::Fournisseur`) ; ce qu'il lit et ce qu'il fait.
+//!
+//! Le texte envoyé au modèle se construit dans `moodix-agent` (fonctions pures) ; ici, ce qu'il faut lire pour lui
+//! (la base), l'appeler, lire sa réponse et en faire les effets.
+//!
+//! Dépend de `moodix-core`, `moodix-store`, `moodix-agent`, `moodix-distants`, `moodix-engines`.
+
+pub mod appels;
+pub mod contexte;
+pub mod ecrit;
+pub mod lectures;
+pub mod local;
+pub mod tour;

@@ -11,6 +11,7 @@
 //! - `references` (#ref2 d'un projet), `bobines`, `distribution`, `vignettes` : leurs fiches ; leurs fichiers restent
 //!   des fichiers. `instants` et `js` : les dates et les mesures de l'ancien serveur, refaites à l'identique.
 //! - `reprise` : la reprise de l'ancien dossier.
+//! - `tours` : les tours de l'agent conduits par le serveur (leur ligne ; leur sens est dans `moodix-boucle`).
 //!
 //! Dépend de `moodix-core`.
 
@@ -29,6 +30,7 @@ pub mod projets;
 pub mod reglages;
 pub mod reprise;
 pub mod texte;
+pub mod tours;
 pub mod vignettes;
 
 // Les références, les bobines, la Distribution et les vignettes (étape 2, deuxième partie).
