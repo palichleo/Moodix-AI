@@ -35,6 +35,16 @@ pub const VERIFICATION: &str = "import torch,torchvision,diffusers,transformers,
 const VERIFIEE: &str = "verified.json";
 /// Le temps donné à toute une préparation.
 pub const HEURE: Duration = Duration::from_secs(3600);
+/// `uv sync` refusé un instant par Windows (un antivirus, l'indexation qui tient un fichier de l'environnement) : redemandé
+/// deux fois, après une pause.
+pub const REFUS_REESSAYES: u32 = 2;
+pub const PAUSE_REFUS: Duration = Duration::from_secs(3);
+
+/// Un refus passager du système (« Access is denied », l'erreur 5 de Windows), dit par uv.
+fn refus_passager(probleme: &Probleme) -> bool {
+    let texte = probleme.texte();
+    texte.contains("Access is denied") || texte.contains("os error 5)")
+}
 /// La plus grande taille permise d'uv (archive ou programme).
 const UV_MAX: u64 = 100 * 1024 * 1024;
 const BINAIRE_MAX: u64 = 200 * 1024 * 1024;
@@ -489,6 +499,8 @@ pub struct OptionsEnvironnement {
     pub sources: SourcesUv,
     /// Le temps donné à toute une préparation.
     pub heure: Duration,
+    /// La pause avant de redemander `uv sync` refusé un instant par Windows (« Access is denied »).
+    pub pause_refus: Duration,
 }
 
 impl OptionsEnvironnement {
@@ -501,6 +513,7 @@ impl OptionsEnvironnement {
             executeur: Arc::new(|appel| Box::pin(executer(appel))),
             sources: SourcesUv::default(),
             heure: HEURE,
+            pause_refus: PAUSE_REFUS,
         }
     }
 }
@@ -704,23 +717,31 @@ impl Environnement {
         .await?;
         self.avancer("Vérification et mise à jour des bibliothèques de génération…");
         let projet = self.0.options.projet.to_string_lossy().into_owned();
-        let synchronise = self
-            .lancer(self.appel(
-                &uv,
-                &[
-                    "sync",
-                    "--project",
-                    &projet,
-                    "--locked",
-                    "--no-install-project",
-                    "--python",
-                    VERSION_PYTHON,
-                    "--managed-python",
-                    "--no-python-downloads",
-                ],
-                annulation,
-            ))
-            .await?;
+        let arguments = [
+            "sync",
+            "--project",
+            &projet,
+            "--locked",
+            "--no-install-project",
+            "--python",
+            VERSION_PYTHON,
+            "--managed-python",
+            "--no-python-downloads",
+        ];
+        let mut essais = 0;
+        let synchronise = loop {
+            match self.lancer(self.appel(&uv, &arguments, annulation)).await {
+                Err(probleme) if essais < REFUS_REESSAYES && refus_passager(&probleme) && !annulation.est_annulee() => {
+                    essais += 1;
+                    tracing::warn!("uv sync refusé par le système, nouvel essai ({essais}) : {probleme}");
+                    tokio::select! {
+                        () = tokio::time::sleep(self.0.options.pause_refus) => {}
+                        () = annulation.annulee() => return Err(Probleme::new(Code::OperationAnnulee)),
+                    }
+                }
+                fait => break fait?,
+            }
+        };
         let python = self.interprete();
         let tampon = dossier.join(VERIFIEE);
         let empreinte = empreinte(&self.0.options.projet, &python);

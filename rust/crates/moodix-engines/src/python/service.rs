@@ -457,10 +457,28 @@ impl MoteurPython {
             Refus::Annule | Refus::Occupe { .. } => Probleme::new(Code::GenerationArretee),
             Refus::Fermee => Probleme::new(Code::ApplicationFermeture),
         })?;
+        let resultat = self
+            .generer(travail, Some(place.annulation().clone()), annulation, progression)
+            .await;
+        drop(place);
+        resultat
+    }
+
+    /// `generate`, sous la place qu'un travail de la création tient déjà (sa carte et le moteur) : le moteur démarré
+    /// s'il ne l'est pas. Arrêtée (`arret` de la file ou `annulation` de l'appelant), la réponse ne vient qu'une fois le
+    /// moteur mort.
+    pub async fn generer(
+        &self,
+        travail: Value,
+        arret_de_la_file: Option<Annulation>,
+        annulation: Option<Annulation>,
+        progression: Option<mpsc::UnboundedSender<Value>>,
+    ) -> Result<Value, Probleme> {
         // L'arrêt vient de l'appelant ou de la file (l'arrêt de l'application) : un seul signal pour le moteur.
         let arret = Annulation::new();
         let relais = tokio::spawn({
-            let (arret, depuis_la_file, depuis_l_appelant) = (arret.clone(), place.annulation().clone(), annulation);
+            let (arret, depuis_la_file, depuis_l_appelant) =
+                (arret.clone(), arret_de_la_file.unwrap_or_default(), annulation);
             async move {
                 match depuis_l_appelant {
                     Some(appelant) => tokio::select! {
@@ -497,7 +515,6 @@ impl MoteurPython {
         }
         .await;
         relais.abort();
-        drop(place);
         resultat
     }
 

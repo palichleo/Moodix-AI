@@ -8,9 +8,11 @@ publish.workspace = true
 
 [dependencies]
 moodix-core.workspace = true
-# Le modèle par défaut choisi pour un usage (la table des modèles et le directeur).
+# Le catalogue des outils (le workflow d'un appel), la table des modèles et le directeur.
 moodix-agent.workspace = true
+moodix-engines.workspace = true
 moodix-media.workspace = true
+moodix-models.workspace = true
 moodix-net.workspace = true
 moodix-store.workspace = true
 
@@ -22,6 +24,7 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 time.workspace = true
+# La création : ses minuteurs, sa progression lue en route, l'identifiant de chaque proposition et de chaque prise.
 tokio.workspace = true
 tracing.workspace = true
 # Les noms de modèles comparés sans accents (le modèle nommé d'une vidéo, l'identifiant d'un modèle cloud).

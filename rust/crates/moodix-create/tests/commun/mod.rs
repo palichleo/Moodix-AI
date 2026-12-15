@@ -1,0 +1,308 @@
+//! Le monde factice des essais de la création et de l'outil de comparaison : les workflows livrés (runner/), un
+//! registre où chaque fichier est là (sous un chemin factice), un moteur qui garde chaque travail reçu et écrit une
+//! vraie petite image PNG avec sa fiche (comme runner/media.py), et pas de modèle de chat local.
+
+#![allow(
+    dead_code,
+    reason = "partagé par plusieurs essais et par l'outil de comparaison, chacun en prend une part"
+)]
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use moodix_core::file::File;
+use moodix_core::{Annulation, Code, Probleme};
+use moodix_create::monde::{Futur, ModeleDeChat, Monde, Moteur, PasDeModeleLocal};
+use moodix_create::{Createur, OptionsCreateur};
+use moodix_media::image_fixe::{ImageFixe, Laquelle};
+use moodix_models::familles::{self, Familles};
+use moodix_models::workflows::Workflow;
+use moodix_models::workflows::catalogue::{Catalogue, Etat};
+use moodix_models::workflows::travail::{DemandeFichier, EchecFichier, Fichiers, Options, Trouve};
+use moodix_store::Base;
+use serde_json::{Map, Value, json};
+use tokio::sync::{Notify, mpsc};
+
+/// Un PNG de 1 × 1 pixel.
+pub const PNG: [u8; 67] = [
+    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00,
+    0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0A, 0x49,
+    0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00,
+    0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+];
+
+/// Le dépôt (pour runner/).
+pub fn depot() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
+}
+
+/// Le registre factice : chaque fichier est là, sous `<racine>/<sorte>/<id>` ; un composant non fixé, celui du dossier.
+pub struct FauxFichiers {
+    pub racine: PathBuf,
+}
+
+impl Fichiers for FauxFichiers {
+    fn resoudre(&self, id: &str, demande: DemandeFichier<'_>) -> Result<Trouve, EchecFichier> {
+        Ok(Trouve {
+            chemin: self.racine.join(demande.sorte).join(id),
+            automatique: false,
+            vocabulaire: None,
+        })
+    }
+
+    fn choisir(&self, sorte: &str, _famille: &str, _encodeur: Option<&Path>) -> Option<Trouve> {
+        Some(Trouve {
+            chemin: self.racine.join("auto").join(sorte),
+            automatique: true,
+            vocabulaire: None,
+        })
+    }
+
+    fn vocabulaire_encodeur(&self, _chemin: &Path) -> Option<i64> {
+        None
+    }
+}
+
+/// Ce que le moteur factice fait d'une création.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Conduite {
+    /// Il écrit l'image et répond.
+    Reussit,
+    /// Il attend d'être arrêté (ou relâché), en laissant un fichier à moitié écrit.
+    Attend,
+    /// Il écrit l'image et sa fiche, puis ne répond jamais (le serveur tué juste après).
+    EcritPuisSeTait,
+    /// Il échoue, dans les mots du moteur.
+    Echoue,
+}
+
+pub struct MoteurFaux {
+    pub sorties: PathBuf,
+    pub fiches: PathBuf,
+    pub recus: Mutex<Vec<Value>>,
+    pub conduite: Mutex<Conduite>,
+    pub relache: Notify,
+    pub liberations: Mutex<u32>,
+}
+
+impl MoteurFaux {
+    pub fn recus(&self) -> Vec<Value> {
+        self.recus.lock().unwrap().clone()
+    }
+
+    fn ecrire(&self, travail: &Value) -> Value {
+        let nom = travail.get("outputName").and_then(Value::as_str).unwrap_or("sans-nom");
+        let dossier = self.sorties.join("image");
+        std::fs::create_dir_all(&dossier).unwrap();
+        std::fs::write(dossier.join(format!("{nom}.png")), PNG).unwrap();
+        let resultat = json!({
+            "jobId": travail.get("id"),
+            "outputs": [{ "filename": format!("{nom}.png"), "subfolder": "image", "type": "output", "width": 1, "height": 1 }],
+            "metadata": { "parameters": travail.get("parameters") },
+        });
+        std::fs::create_dir_all(&self.fiches).unwrap();
+        std::fs::write(self.fiches.join(format!("{nom}.json")), resultat.to_string()).unwrap();
+        resultat
+    }
+}
+
+impl Moteur for MoteurFaux {
+    fn pret<'a>(&'a self, _arret: &'a Annulation) -> Futur<'a, Result<bool, Probleme>> {
+        Box::pin(async { Ok(true) })
+    }
+
+    fn verifier(&self, _travail: Value, _arret: Annulation) -> Futur<'_, Result<Value, Probleme>> {
+        Box::pin(async { Ok(json!({ "ok": true })) })
+    }
+
+    fn generer(
+        &self,
+        travail: Value,
+        arret: Annulation,
+        progression: mpsc::UnboundedSender<Value>,
+    ) -> Futur<'_, Result<Value, Probleme>> {
+        Box::pin(async move {
+            self.recus.lock().unwrap().push(travail.clone());
+            let _ = progression.send(json!({ "step": 1, "total": 2 }));
+            let conduite = *self.conduite.lock().unwrap();
+            match conduite {
+                Conduite::Reussit => Ok(self.ecrire(&travail)),
+                Conduite::Echoue => Err(Probleme::new(Code::PythonDit).avec("message", "le moteur a échoué")),
+                Conduite::EcritPuisSeTait => {
+                    self.ecrire(&travail);
+                    arret.annulee().await;
+                    Err(Probleme::new(Code::GenerationArretee))
+                }
+                Conduite::Attend => {
+                    let nom = travail.get("outputName").and_then(Value::as_str).unwrap_or("sans-nom");
+                    std::fs::create_dir_all(&self.sorties).unwrap();
+                    std::fs::write(self.sorties.join(format!("{nom}.png.tmp")), b"moitie").unwrap();
+                    tokio::select! {
+                        () = arret.annulee() => Err(Probleme::new(Code::GenerationArretee)),
+                        () = self.relache.notified() => Ok(self.ecrire(&travail)),
+                    }
+                }
+            }
+        })
+    }
+
+    fn liberer(&self, _reserve: Option<u64>) -> Futur<'_, Result<Value, Probleme>> {
+        Box::pin(async {
+            *self.liberations.lock().unwrap() += 1;
+            Ok(json!({ "released": true }))
+        })
+    }
+}
+
+/// Le monde factice.
+pub struct MondeFaux {
+    pub familles: Arc<Familles>,
+    pub catalogue: Catalogue,
+    pub fichiers: FauxFichiers,
+    pub capacites: Map<String, Value>,
+    pub moteur: Arc<MoteurFaux>,
+    pub chat: PasDeModeleLocal,
+}
+
+impl Monde for MondeFaux {
+    fn workflows(&self) -> Futur<'_, Result<Vec<Value>, Probleme>> {
+        Box::pin(async move {
+            Ok(self
+                .catalogue
+                .liste(&self.familles, &Etat::default(), None, &self.fichiers, &self.capacites)?
+                .0)
+        })
+    }
+
+    fn lire_workflow(&self, id: String) -> Futur<'_, Result<Workflow, Probleme>> {
+        Box::pin(async move { self.catalogue.lire(&id, &self.familles, &Etat::default(), None) })
+    }
+
+    fn preparer(&self, workflow: Workflow, arguments: Value, options: Options) -> Futur<'_, Result<Value, Probleme>> {
+        Box::pin(async move {
+            Catalogue::preparer(workflow, &arguments, &self.fichiers, &options, &self.familles).map(|(_, t)| t)
+        })
+    }
+
+    fn familles(&self) -> Arc<Familles> {
+        self.familles.clone()
+    }
+
+    fn noms_des_loras(&self) -> HashMap<String, String> {
+        HashMap::new()
+    }
+
+    fn offre(&self, _workflow: Value) -> Futur<'_, Option<Value>> {
+        Box::pin(async { None })
+    }
+
+    fn dossiers_lora(&self) -> Vec<PathBuf> {
+        vec![self.fichiers.racine.join("loras")]
+    }
+
+    fn moteur(&self) -> &dyn Moteur {
+        self.moteur.as_ref()
+    }
+
+    fn chat(&self) -> &dyn ModeleDeChat {
+        &self.chat
+    }
+
+    fn image_de_video(&self, _chemin: PathBuf, _laquelle: Laquelle) -> Futur<'_, Result<ImageFixe, Probleme>> {
+        Box::pin(async { Err(Probleme::new(Code::ErreurInattendue)) })
+    }
+
+    fn apercu(&self, _reference: &Map<String, Value>, _conversation: &str, _media: &str) -> Option<String> {
+        None
+    }
+}
+
+/// Un banc : un dossier de données, une base, un créateur sur le monde factice.
+pub struct Banc {
+    pub monde: Arc<MondeFaux>,
+    pub dossier: PathBuf,
+    pub base: Base,
+    pub createur: Createur,
+    pub moteur: Arc<MoteurFaux>,
+    pub file: Arc<File>,
+}
+
+/// Un créateur sur ce dossier (un second lancement prend le même).
+pub fn banc_dans(dossier: &Path) -> Banc {
+    let donnees = dossier.join("donnees");
+    let sorties = dossier.join("sorties");
+    std::fs::create_dir_all(&donnees).unwrap();
+    let base = Base::ouvrir(&donnees.join("moodix.sqlite")).unwrap();
+    let familles = Arc::new(familles::lire(&depot().join("runner/families")).unwrap());
+    let capacites: Map<String, Value> = familles
+        .manifestes
+        .keys()
+        .map(|nom| (nom.clone(), json!({ "ready": true })))
+        .collect();
+    let utilisateur = dossier.join("workflows");
+    std::fs::create_dir_all(&utilisateur).unwrap();
+    let catalogue = Catalogue::new(&utilisateur, Some(&depot().join("runner/workflows")));
+    let moteur = Arc::new(MoteurFaux {
+        sorties: sorties.clone(),
+        fiches: donnees.join("output-manifests"),
+        recus: Mutex::new(Vec::new()),
+        conduite: Mutex::new(Conduite::Reussit),
+        relache: Notify::new(),
+        liberations: Mutex::new(0),
+    });
+    let racine = if cfg!(windows) {
+        PathBuf::from("C:\\faux")
+    } else {
+        PathBuf::from("/faux")
+    };
+    let monde = Arc::new(MondeFaux {
+        familles,
+        catalogue,
+        fichiers: FauxFichiers { racine },
+        capacites,
+        moteur: moteur.clone(),
+        chat: PasDeModeleLocal,
+    });
+    let file = File::new(None);
+    let createur = Createur::new(
+        OptionsCreateur {
+            base: base.clone(),
+            session: Arc::default(),
+            file: file.clone(),
+            donnees: donnees.clone(),
+            sorties,
+            historique: donnees.join("history"),
+            version: "essai".into(),
+            carte: 0,
+            garde: std::time::Duration::from_millis(50),
+            entre_deux_images: std::time::Duration::from_millis(50),
+        },
+        monde.clone(),
+    );
+    let monde_garde = monde;
+    Banc {
+        monde: monde_garde,
+        dossier: dossier.to_path_buf(),
+        base,
+        createur,
+        moteur,
+        file,
+    }
+}
+
+/// L'identifiant du workflow livré d'une famille.
+pub fn workflow_de(famille: &str) -> String {
+    for entree in std::fs::read_dir(depot().join("runner/workflows")).unwrap().flatten() {
+        let lu: Value = serde_json::from_slice(&std::fs::read(entree.path()).unwrap()).unwrap();
+        if lu.get("pipeline").and_then(Value::as_str) == Some(famille) {
+            return lu["id"].as_str().unwrap().to_string();
+        }
+    }
+    panic!("pas de workflow livré pour {famille}");
+}
+
+/// Le monde factice d'un banc.
+pub fn monde_de(banc: &Banc) -> Arc<MondeFaux> {
+    banc.monde.clone()
+}

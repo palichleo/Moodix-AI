@@ -1,37 +1,958 @@
-//! La création (étape 5, `moodix-create`) : propositions et créations, le Studio, la maquette d'une vidéo. Les créations
-//! cloud : `cloud.rs`.
+//! La création (étape 5, `moodix-create`) : propositions et créations, le Studio, la création en cours et son image.
+//! Les créations cloud : `cloud.rs` ; une proposition cloud passe ici par `Distant` (proposer, générer, réviser).
+//! `MondeServeur` donne à la création ce que le serveur tient : le catalogue, le moteur Python, le modèle de chat,
+//! FFmpeg, les adresses des médias.
 //!
 //! Porter une route : l'ajouter dans `routes()` et la retirer de `NON_PORTEES`, dans le même commit.
 
-use axum::Router;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{OnceLock, PoisonError, Weak};
 
-use crate::etat::Etat;
+use axum::Router;
+use axum::body::Body;
+use axum::extract::{Path as Chemin, Query, State};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::IntoResponse;
+use axum::routing::{get as route_get, post as route_post};
+use futures_util::future::BoxFuture;
+use moodix_agent::catalogue::{Catalogue, ContexteStudio};
+use moodix_core::file::Genre;
+use moodix_core::{Annulation, Code, Probleme};
+use moodix_create::distant::creation::{Generer, Proposer, SourceEntree, Sources};
+use moodix_create::execution::Acceptation;
+use moodix_create::monde::{Futur, ModeleDeChat, Monde, Moteur};
+use moodix_create::{Createur, OptionsCreateur};
+use moodix_engines::python::etat::EtatMoteur;
+use moodix_media::image_fixe::{ImageFixe, Laquelle};
+use moodix_models::familles::Familles;
+use moodix_models::workflows::Workflow;
+use moodix_models::workflows::travail::Options;
+use moodix_store::reglages::{self, Cle};
+use serde_json::{Map, Value, json};
+use tokio::sync::mpsc;
+
+use crate::corps;
+use crate::etat::{Etat, Interieur};
 use crate::inventaire::{Domaine::Creation, RouteConnue, get, post};
+use crate::reponse::{Resultat, json};
+use crate::securite::{cle_media, cle_media_valide};
 
 pub fn routes() -> Router<Etat> {
     Router::new()
+        .route("/media/job-preview/{travail}/{image}", route_get(image_en_cours))
+        .route("/api/studio", route_get(studio))
+        .route("/api/tools/actions", route_get(actions))
+        .route("/api/tools/job", route_get(creation_en_cours))
+        .route("/api/tools/action", route_post(action))
+        .route("/api/tools/execute", route_post(executer))
+        .route("/api/tools/cancel", route_post(arreter))
+        .route("/api/tools/revise", route_post(reviser))
+        .route("/api/tools/again", route_post(relancer))
+        .route("/api/tools/series", route_post(serie))
+        .route("/api/tools/remake", route_post(refaire))
+        .route("/api/tools/recover", route_post(reprendre_la_carte))
+        .route("/api/tools/leave", route_post(partir))
+        .route("/api/auto-launch", route_post(lancer_seules))
 }
 
 /// Les routes de l'ancien serveur que ce domaine n'a pas encore portées : elles répondent 501.
 #[rustfmt::skip]
 pub const NON_PORTEES: &[RouteConnue] = &[
-    get("/media/job-preview/{travail}/{image}", Creation, 5),
-    get("/api/studio", Creation, 5),
     get("/api/studio/maquette", Creation, 5),
     get("/api/studio/scene/{scene}", Creation, 5),
     post("/api/studio/scene", Creation, 5),
     post("/api/studio/guide", Creation, 5),
-    get("/api/tools/actions", Creation, 5),
-    get("/api/tools/job", Creation, 5),
-    post("/api/tools/action", Creation, 5),
-    post("/api/tools/execute", Creation, 5),
-    post("/api/tools/cancel", Creation, 5),
-    post("/api/tools/revise", Creation, 5),
-    post("/api/tools/again", Creation, 5),
-    post("/api/tools/series", Creation, 5),
-    post("/api/tools/remake", Creation, 5),
     post("/api/tools/animate", Creation, 5),
-    post("/api/tools/recover", Creation, 5),
-    post("/api/tools/leave", Creation, 5),
-    post("/api/auto-launch", Creation, 5),
 ];
+
+/// Le monde de la création, vu du serveur. Il garde l'état sans le tenir en vie : la création est dedans.
+#[derive(Default)]
+pub struct MondeServeur {
+    etat: OnceLock<Weak<Interieur>>,
+    chat: ChatDuServeur,
+    moteur: MoteurDuServeur,
+}
+
+impl MondeServeur {
+    /// Le serveur assemblé : la création peut le lire.
+    pub fn lier(&self, etat: &Etat) {
+        let _ = self.etat.set(etat.faible());
+        let _ = self.chat.etat.set(etat.faible());
+        let _ = self.moteur.etat.set(etat.faible());
+    }
+
+    fn etat(&self) -> Result<Etat, Probleme> {
+        self.etat
+            .get()
+            .and_then(Etat::depuis)
+            .ok_or_else(|| Probleme::new(Code::ApplicationFermeture))
+    }
+}
+
+fn familles_vides() -> std::sync::Arc<Familles> {
+    static VIDES: OnceLock<std::sync::Arc<Familles>> = OnceLock::new();
+    VIDES.get_or_init(std::sync::Arc::default).clone()
+}
+
+impl Monde for MondeServeur {
+    fn workflows(&self) -> Futur<'_, Result<Vec<Value>, Probleme>> {
+        Box::pin(async move { super::catalogue::liste_actuelle(&self.etat()?).await })
+    }
+
+    fn lire_workflow(&self, id: String) -> Futur<'_, Result<Workflow, Probleme>> {
+        Box::pin(async move {
+            let etat = self.etat()?;
+            let garde = reglages::lire(&etat.base, Cle::EtatWorkflows).await?;
+            tokio::task::spawn_blocking(move || etat.catalogue.lire_workflow(&id, garde.as_ref()))
+                .await
+                .map_err(Probleme::interne)?
+        })
+    }
+
+    fn preparer(&self, workflow: Workflow, arguments: Value, options: Options) -> Futur<'_, Result<Value, Probleme>> {
+        Box::pin(async move {
+            let etat = self.etat()?;
+            tokio::task::spawn_blocking(move || etat.catalogue.preparer(workflow, &arguments, &options))
+                .await
+                .map_err(Probleme::interne)?
+        })
+    }
+
+    fn familles(&self) -> std::sync::Arc<Familles> {
+        self.etat()
+            .map_or_else(|_| familles_vides(), |etat| etat.catalogue.familles.clone())
+    }
+
+    fn noms_des_loras(&self) -> HashMap<String, String> {
+        let Ok(etat) = self.etat() else {
+            return HashMap::new();
+        };
+        etat.catalogue
+            .registre
+            .liste()
+            .map(|fichiers| {
+                fichiers
+                    .iter()
+                    .map(|fichier| {
+                        let vue = fichier.en_valeur();
+                        let id = vue.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
+                        let nom = vue
+                            .get("name")
+                            .and_then(Value::as_str)
+                            .filter(|n| !n.is_empty())
+                            .map(str::to_string)
+                            .or_else(|| {
+                                vue.get("path")
+                                    .and_then(Value::as_str)
+                                    .and_then(|p| std::path::Path::new(p).file_name())
+                                    .map(|n| n.to_string_lossy().into_owned())
+                            })
+                            .unwrap_or_default();
+                        (id, nom)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    fn offre(&self, workflow: Value) -> Futur<'_, Option<Value>> {
+        Box::pin(async move {
+            let etat = self.etat().ok()?;
+            let id = workflow.get("id").and_then(Value::as_str)?.to_string();
+            let livre = workflow.get("builtin") == Some(&Value::Bool(true));
+            let pret = workflow.get("ready") == Some(&Value::Bool(true));
+            let lu: Workflow = serde_json::from_value(workflow).ok()?;
+            tokio::task::spawn_blocking(move || {
+                etat.modeles
+                    .telechargements
+                    .offres(&[(&lu, livre, pret)])
+                    .ok()
+                    .and_then(|offres| offres.get(&id).cloned())
+            })
+            .await
+            .ok()
+            .flatten()
+        })
+    }
+
+    fn dossiers_lora(&self) -> Vec<PathBuf> {
+        let Ok(etat) = self.etat() else {
+            return Vec::new();
+        };
+        let dossiers = etat
+            .catalogue
+            .dossiers
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        dossiers.dossiers_de(&etat.catalogue.familles, "", "lora")
+    }
+
+    fn moteur(&self) -> &dyn Moteur {
+        &self.moteur
+    }
+
+    fn chat(&self) -> &dyn ModeleDeChat {
+        &self.chat
+    }
+
+    fn image_de_video(&self, chemin: PathBuf, laquelle: Laquelle) -> Futur<'_, Result<ImageFixe, Probleme>> {
+        Box::pin(async move {
+            let etat = self.etat()?;
+            let ffmpeg = etat.ffmpeg.obtenir().await?;
+            let travail = etat.dossiers.donnees.join("tmp");
+            tokio::fs::create_dir_all(&travail).await.map_err(Probleme::interne)?;
+            moodix_media::image_fixe::image_de(&ffmpeg, &chemin, laquelle, &travail, &Annulation::new()).await
+        })
+    }
+
+    fn apercu(&self, reference: &Map<String, Value>, conversation: &str, media: &str) -> Option<String> {
+        let etat = self.etat().ok()?;
+        if let Some(piece) = reference.get("attachment").and_then(Value::as_str) {
+            let id = format!("{conversation}/{piece}");
+            return Some(format!(
+                "/media/attachments/{conversation}/{piece}?key={}",
+                cle_media(&etat.secret_medias, &id, "attachment")
+            ));
+        }
+        if let Some(ressource) = reference.get("resource_id").and_then(Value::as_str) {
+            return Some(super::references::adresse(
+                &etat,
+                ressource,
+                moodix_store::references::Partie::Apercu,
+            ));
+        }
+        let sortie = reference.get("output_id").and_then(Value::as_str)?;
+        let sienne = reference
+            .get("output_conversation")
+            .and_then(Value::as_str)
+            .unwrap_or(conversation);
+        let rang = reference.get("output_index").and_then(Value::as_u64).unwrap_or(0);
+        let lieu = format!("{sienne}/{sortie}/{rang}");
+        let nom = moodix_store::vignettes::nom(sienne, sortie, rang as usize);
+        let version = {
+            let connexion = etat.base.tenir();
+            moodix_store::vignettes::connues(&connexion)
+                .ok()
+                .and_then(|connues| connues.get(&nom).and_then(|c| c.version))
+        };
+        if let Some(version) = version {
+            return Some(format!(
+                "{}&v={}",
+                super::donnees::adresse(&etat, "thumbs", &lieu, "thumb"),
+                moodix_store::vignettes::version_dans_l_adresse(version)
+            ));
+        }
+        (media == "image").then(|| super::donnees::adresse(&etat, "generated", &lieu, "generated"))
+    }
+}
+
+/// Le moteur Python, vu de la création.
+#[derive(Default)]
+struct MoteurDuServeur {
+    etat: OnceLock<Weak<Interieur>>,
+}
+
+impl MoteurDuServeur {
+    fn etat(&self) -> Result<Etat, Probleme> {
+        self.etat
+            .get()
+            .and_then(Etat::depuis)
+            .ok_or_else(|| Probleme::new(Code::ApplicationFermeture))
+    }
+}
+
+impl Moteur for MoteurDuServeur {
+    fn pret<'a>(&'a self, arret: &'a Annulation) -> Futur<'a, Result<bool, Probleme>> {
+        Box::pin(async move {
+            let etat = self.etat()?;
+            if etat.moteur_python.etat().state != EtatMoteur::Ready {
+                tokio::select! {
+                    demarre = etat.moteur_python.demarrer() => { demarre?; }
+                    () = arret.annulee() => return Err(Probleme::new(Code::GenerationArretee)),
+                }
+            }
+            Ok(!etat.moteur_python.etat().busy)
+        })
+    }
+
+    fn verifier(&self, travail: Value, arret: Annulation) -> Futur<'_, Result<Value, Probleme>> {
+        Box::pin(async move { self.etat()?.moteur_python.verifier(travail, Some(arret)).await })
+    }
+
+    fn generer(
+        &self,
+        travail: Value,
+        arret: Annulation,
+        progression: mpsc::UnboundedSender<Value>,
+    ) -> Futur<'_, Result<Value, Probleme>> {
+        Box::pin(async move {
+            self.etat()?
+                .moteur_python
+                .generer(travail, None, Some(arret), Some(progression))
+                .await
+        })
+    }
+
+    fn liberer(&self, reserve: Option<u64>) -> Futur<'_, Result<Value, Probleme>> {
+        Box::pin(async move {
+            self.etat()?
+                .moteur_python
+                .liberer(reserve, Some(moodix_create::execution::DELAI_DE_LIBERATION))
+                .await
+        })
+    }
+}
+
+/// Le modèle de chat local, vu de la création : il cède la carte avec la dictée et la voix, puis revient.
+#[derive(Default)]
+struct ChatDuServeur {
+    etat: OnceLock<Weak<Interieur>>,
+}
+
+impl ChatDuServeur {
+    fn etat(&self) -> Option<Etat> {
+        self.etat.get().and_then(Etat::depuis)
+    }
+}
+
+impl ModeleDeChat for ChatDuServeur {
+    fn local(&self) -> bool {
+        true
+    }
+
+    fn arrete(&self) -> bool {
+        self.etat()
+            .is_none_or(|etat| etat.moteurs.chat.etat_seul() == moodix_engines::etat::EtatModele::Stopped)
+    }
+
+    fn ceder(&self) -> Futur<'_, bool> {
+        Box::pin(async move {
+            match self.etat() {
+                Some(etat) => etat.moteurs.ceder_la_carte().await,
+                None => false,
+            }
+        })
+    }
+
+    fn reprendre(&self, etait: bool) -> Futur<'_, Result<(), Probleme>> {
+        Box::pin(async move {
+            let Some(etat) = self.etat() else { return Ok(()) };
+            let config = super::moteurs::config(&etat).await?;
+            etat.moteurs.reprendre_la_carte(etait, &config).await
+        })
+    }
+
+    fn octets(&self) -> u64 {
+        let Some(etat) = self.etat() else { return 0 };
+        let config = {
+            let connexion = etat.base.tenir();
+            reglages::lire_dans(&connexion, Cle::Config).ok().flatten()
+        };
+        let config = moodix_engines::reglages::relire(config.as_ref());
+        [config.model_path, config.projector_path]
+            .iter()
+            .filter(|chemin| !chemin.is_empty())
+            .filter_map(|chemin| std::fs::metadata(chemin).ok())
+            .map(|m| m.len())
+            .sum()
+    }
+}
+
+/// Où les créations cloud lisent leurs entrées : les fichiers d'origine, comme une création sur cet ordinateur.
+struct SourcesDuCreateur(Createur);
+
+impl Sources for SourcesDuCreateur {
+    fn lire<'a>(
+        &'a self,
+        source: &'a SourceEntree,
+        conversation: &'a str,
+    ) -> BoxFuture<'a, Result<moodix_create::distant::modele::Fichier, Probleme>> {
+        Box::pin(async move {
+            let mut reference = Map::new();
+            match source {
+                SourceEntree::PieceJointe(piece) => {
+                    reference.insert("attachment".into(), json!(piece));
+                }
+                SourceEntree::Sortie {
+                    id,
+                    rang,
+                    conversation: sienne,
+                } => {
+                    reference.insert("output_id".into(), json!(id));
+                    reference.insert("output_index".into(), json!(rang));
+                    if let Some(sienne) = sienne {
+                        reference.insert("output_conversation".into(), json!(sienne));
+                    }
+                }
+                SourceEntree::Reference(id) => {
+                    reference.insert("resource_id".into(), json!(id));
+                }
+            }
+            let fichier = self.0.fichier_de(&reference, conversation).await?;
+            let octets = tokio::fs::read(&fichier.chemin).await.map_err(Probleme::interne)?;
+            Ok(moodix_create::distant::modele::Fichier {
+                octets,
+                mime: fichier.mime,
+            })
+        })
+    }
+}
+
+/// La création du serveur, avec son monde à lier une fois l'état assemblé.
+pub fn construire(
+    dossiers: &moodix_core::chemins::Dossiers,
+    base: &moodix_store::Base,
+    session: std::sync::Arc<moodix_store::prises::Session>,
+    file: std::sync::Arc<moodix_core::file::File>,
+) -> (Createur, std::sync::Arc<MondeServeur>) {
+    let monde = std::sync::Arc::new(MondeServeur::default());
+    let createur = Createur::new(
+        OptionsCreateur {
+            base: base.clone(),
+            session,
+            file,
+            donnees: dossiers.donnees.clone(),
+            sorties: dossiers.sorties.clone(),
+            historique: dossiers.donnees.join("history"),
+            version: moodix_core::VERSION.to_string(),
+            carte: 0,
+            garde: moodix_create::createur::GARDE,
+            entre_deux_images: moodix_create::createur::ENTRE_DEUX_IMAGES,
+        },
+        monde.clone(),
+    );
+    (createur, monde)
+}
+
+/// Au lancement : les sources des créations cloud, puis les prises que le dernier lancement n'a pas rangées.
+pub async fn au_lancement(etat: &Etat, monde: &MondeServeur) {
+    monde.lier(etat);
+    etat.distant
+        .donner_les_sources(std::sync::Arc::new(SourcesDuCreateur(etat.createur.clone())));
+    match etat.createur.reprendre_au_lancement().await {
+        Ok(reprise) => {
+            if !reprise.rangees.is_empty() || !reprise.oubliees.is_empty() {
+                tracing::info!(
+                    "créations reprises au lancement : {} rangées, {} sans fichier",
+                    reprise.rangees.len(),
+                    reprise.oubliees.len()
+                );
+            }
+        }
+        Err(probleme) => tracing::warn!("reprise des créations : {probleme}"),
+    }
+}
+
+/// L'onglet de la page qui parle (`X-Moodix-Tab`) : celui qui a lancé la création est là (`seen`).
+pub fn onglet(entetes: &HeaderMap) -> String {
+    entetes
+        .get("x-moodix-tab")
+        .and_then(|v| v.to_str().ok())
+        .map(|t| t.chars().take(64).collect())
+        .unwrap_or_default()
+}
+
+fn ok(valeur: &Value) -> Resultat {
+    Ok(json(StatusCode::OK, valeur))
+}
+
+fn est_uuid(valeur: &str) -> bool {
+    moodix_store::js::est_uuid(valeur)
+}
+
+/// Une réponse du modèle de chat est en cours : une demande de création attend sa fin.
+fn chat_occupe(etat: &Etat) -> bool {
+    etat.file
+        .en_cours()
+        .iter()
+        .any(|(genre, _)| matches!(genre, Genre::ReponseChat | Genre::DemandeChat))
+}
+
+/// Une fiche de prise comme la page la lit (`galleryView`).
+async fn vue_de_prise(etat: &Etat, fiche: &Value) -> Value {
+    let Some(objet) = fiche.as_object().cloned() else {
+        return fiche.clone();
+    };
+    match super::donnees::connues(etat).await {
+        Ok(connues) => super::donnees::vue_galerie(etat, objet, &connues),
+        Err(_) => Value::Object(objet),
+    }
+}
+
+/// `GET /media/job-preview/{travail}/{image}` : l'image de la création jusqu'ici, ou 204.
+async fn image_en_cours(
+    State(etat): State<Etat>,
+    Chemin((travail, image)): Chemin<(String, String)>,
+    Query(requete): Query<HashMap<String, String>>,
+) -> Resultat {
+    if !est_uuid(&travail) || image.is_empty() || image.len() > 6 || !image.bytes().all(|o| o.is_ascii_digit()) {
+        return Err(Probleme::new(Code::PageIntrouvable).into());
+    }
+    let cle = requete.get("key").map(String::as_str).unwrap_or_default();
+    cle_media_valide(&etat.secret_medias, cle, &travail, "job-preview")?;
+    match etat.createur.apercu(&travail) {
+        None => Ok(StatusCode::NO_CONTENT.into_response()),
+        Some((octets, mime)) => Ok((
+            StatusCode::OK,
+            [
+                (header::CONTENT_TYPE, mime),
+                (header::CACHE_CONTROL, "no-store".to_string()),
+            ],
+            octets,
+        )
+            .into_response()),
+    }
+}
+
+/// `GET /api/tools/actions` : les médias sur lesquels chaque bouton d'une prise agit.
+async fn actions(State(etat): State<Etat>) -> Resultat {
+    let workflows = super::catalogue::liste_actuelle(&etat).await?;
+    let catalogue = Catalogue {
+        workflows: &workflows,
+        familles: &etat.catalogue.familles,
+    };
+    ok(&catalogue.actions())
+}
+
+/// `GET /api/studio` : les outils du Studio, les LoRA des dossiers, les réglages gardés, les modèles de la Bobine, et
+/// les modèles cloud d'un compte qui crée.
+async fn studio(State(etat): State<Etat>) -> Resultat {
+    let generation = reglages::lire(&etat.base, Cle::Generation).await?;
+    let active = generation
+        .as_ref()
+        .and_then(|g| moodix_create::reglages::verifier(g).ok())
+        .is_none_or(|g| g.get("enabled") != Some(&Value::Bool(false)));
+    let workflows = super::catalogue::liste_actuelle(&etat).await?;
+    let a_telecharger: Vec<Value> = workflows
+        .iter()
+        .filter(|w| {
+            w.get("ready") != Some(&Value::Bool(true))
+                && w.get("builtin") == Some(&Value::Bool(true))
+                && matches!(
+                    w.get("unavailableKind").and_then(Value::as_str),
+                    Some("files" | "engine")
+                )
+        })
+        .cloned()
+        .collect();
+    let offres = {
+        let suivi = etat.clone();
+        tokio::task::spawn_blocking(move || {
+            let lus: Vec<(Workflow, bool, bool)> = a_telecharger
+                .iter()
+                .filter_map(|w| {
+                    serde_json::from_value::<Workflow>(w.clone())
+                        .ok()
+                        .map(|l| (l, true, false))
+                })
+                .collect();
+            let refs: Vec<(&Workflow, bool, bool)> = lus.iter().map(|(w, l, p)| (w, *l, *p)).collect();
+            suivi.modeles.telechargements.offres(&refs).unwrap_or_default()
+        })
+        .await
+        .unwrap_or_default()
+    };
+    let etat_workflows = reglages::lire(&etat.base, Cle::EtatWorkflows).await?;
+    let changements = etat_workflows
+        .as_ref()
+        .and_then(|e| e.get("changes"))
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    let capacites = etat.moteur_python.etat().capabilities;
+    let noms = etat.createur.noms_des_loras();
+    let outils = {
+        let catalogue = Catalogue {
+            workflows: &workflows,
+            familles: &etat.catalogue.familles,
+        };
+        catalogue.studio(ContexteStudio {
+            offres: Some(&offres),
+            changements: Some(&changements),
+            capacites: Some(&capacites),
+            noms_des_loras: Some(&noms),
+            ..ContexteStudio::default()
+        })
+    };
+    let choix_gardes = reglages::lire(&etat.base, Cle::ChoixModeles).await.ok().flatten();
+    let choix = moodix_agent::choix::Choix::lire(choix_gardes.as_ref());
+    let cloud = etat
+        .distant
+        .studio(&moodix_create::distant::studio::Choix {
+            ajoutes: choix.added.clone(),
+            proposes: choix.offered.clone(),
+            defauts: choix.defaults.clone(),
+        })
+        .await
+        .ok()
+        .flatten();
+    let outils =
+        moodix_create::distant::studio::avec_le_cloud(outils.as_object().cloned().unwrap_or_default(), cloud.as_ref());
+    let styles = etat.createur.styles_des_dossiers().await;
+    let retenus = etat.createur.styles_retenus(&styles).await;
+    let presets = moodix_create::prereglages::tous(reglages::lire(&etat.base, Cle::PrereglagesStudio).await?.as_ref());
+    let video = {
+        let catalogue = Catalogue {
+            workflows: &workflows,
+            familles: &etat.catalogue.familles,
+        };
+        catalogue.modeles_video(false)
+    };
+    let moteur = etat.moteur_python.etat();
+    let mut vue = Map::new();
+    vue.insert("enabled".into(), json!(active));
+    vue.insert("tools".into(), Value::Object(outils));
+    if cloud
+        .as_ref()
+        .is_some_and(|c| c.get("later") == Some(&Value::Bool(true)))
+    {
+        vue.insert("cloudLater".into(), json!(true));
+    }
+    vue.insert("styles".into(), json!(styles));
+    vue.insert("stylesHeld".into(), Value::Object(retenus));
+    vue.insert("presets".into(), Value::Object(presets));
+    vue.insert("video".into(), json!(video));
+    if moteur.state != EtatMoteur::Ready && !moteur.recovering {
+        let mut dit = Map::new();
+        dit.insert(
+            "state".into(),
+            serde_json::to_value(moteur.state).unwrap_or(Value::Null),
+        );
+        if !moteur.error.is_empty() {
+            dit.insert("error".into(), json!(moteur.error));
+        }
+        vue.insert("engine".into(), Value::Object(dit));
+    }
+    ok(&Value::Object(vue))
+}
+
+/// `GET /api/tools/job` : la création en cours ou la dernière, avec de quoi dessiner sa carte.
+async fn creation_en_cours(State(etat): State<Etat>, entetes: HeaderMap) -> Resultat {
+    etat.createur.vu(&onglet(&entetes));
+    let locale = etat.createur.etat_dit(true);
+    let active_ici = etat.createur.active();
+    let Some(mut vue) = locale.filter(|_| active_ici || etat.distant.travail().is_none()) else {
+        return ok(&etat.distant.travail().unwrap_or(Value::Null));
+    };
+    if let Some(fiche) = vue.get("record").cloned() {
+        let lue = vue_de_prise(&etat, &fiche).await;
+        vue["record"] = lue;
+    }
+    if let (Some(id), Some(numero)) = (
+        vue.get("id").and_then(Value::as_str).map(str::to_string),
+        vue.get("preview").and_then(Value::as_u64),
+    ) {
+        vue["previewUrl"] = json!(format!(
+            "/media/job-preview/{id}/{numero}?key={}",
+            cle_media(&etat.secret_medias, &id, "job-preview")
+        ));
+    }
+    ok(&vue)
+}
+
+/// `POST /api/tools/action` : la proposition qu'un appel de modèle ferait, sans le modèle (le Studio, les boutons
+/// d'une prise).
+async fn action(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
+    let demande = corps::objet(&entetes, corps, corps::LIMITE).await?;
+    if chat_occupe(&etat) {
+        return Err(Probleme::new(Code::ReponseEnCoursAttendre).into());
+    }
+    let conversation = demande
+        .get("conversationId")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let studio = demande.get("studio") == Some(&Value::Bool(true)) || conversation == moodix_store::prises::STUDIO_ID;
+    let estimation = studio && demande.get("estimate") == Some(&Value::Bool(true));
+    if !estimation
+        && !conversation.is_empty()
+        && let Some(projet) = demande.get("project")
+    {
+        let projet = projet
+            .as_str()
+            .filter(|p| moodix_store::js::projet_valide(p))
+            .unwrap_or(moodix_store::projets::INBOX);
+        etat.session.nommer_projet(&conversation, projet);
+    }
+    let nom = demande
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let permis = if studio {
+        moodix_agent::passages::studio::STUDIO_VERBES.contains(&nom.as_str())
+    } else {
+        nom == "upscale" || nom == "interpolate"
+    };
+    if !permis {
+        return Err(Probleme::new(Code::ActionInconnue).into());
+    }
+    if demande.contains_key("styles") && !studio {
+        return Err(Probleme::new(Code::ActionInvalide).into());
+    }
+    let Some(arguments) = demande.get("arguments").and_then(Value::as_object).cloned() else {
+        return Err(Probleme::new(Code::ActionInvalide).into());
+    };
+    let appel = json!({
+        "id": format!("action{}", &uuid::Uuid::new_v4().simple().to_string()[..24]),
+        "type": "function",
+        "function": { "name": nom, "arguments": moodix_core::json::ecrire(&Value::Object(arguments.clone())) },
+    });
+    if let Some(cloud) = proposition_cloud(&etat, &arguments, &appel, &conversation).await? {
+        return ok(&cloud);
+    }
+    let proposee = etat
+        .createur
+        .proposer(
+            &[appel],
+            moodix_create::demande::Contexte {
+                conversation,
+                tour: uuid::Uuid::new_v4().to_string(),
+                styles: demande.get("styles").cloned(),
+                a_la_main: true,
+                versions: demande
+                    .get("versions")
+                    .and_then(Value::as_str)
+                    .filter(|_| studio)
+                    .map(str::to_string),
+                ..moodix_create::demande::Contexte::default()
+            },
+        )
+        .await?;
+    let taillee = match demande.get("size") {
+        Some(taille) if studio => etat.createur.a_la_taille(proposee, taille).await,
+        Some(_) | None => proposee,
+    };
+    if estimation {
+        return ok(&etat.createur.prevue(&taillee).await);
+    }
+    ok(&taillee)
+}
+
+/// Un modèle cloud nommé de la main de l'utilisateur (le Studio) : sa proposition, avec son prix.
+async fn proposition_cloud(
+    etat: &Etat,
+    arguments: &Map<String, Value>,
+    appel: &Value,
+    conversation: &str,
+) -> Result<Option<Value>, Probleme> {
+    let Some(nomme) = arguments.get("workflow").and_then(Value::as_str) else {
+        return Ok(None);
+    };
+    if !nomme.starts_with("cloud:") && !nomme.ends_with("(CLOUD)") {
+        return Ok(None);
+    }
+    let choix_gardes = reglages::lire(&etat.base, Cle::ChoixModeles).await.ok().flatten();
+    let choix = moodix_agent::choix::Choix::lire(choix_gardes.as_ref());
+    let modeles = etat.distant.modeles(&choix.added, true).await?;
+    let entrees = moodix_create::distant::table::entrees(&modeles, Some(&choix.added), &choix.offered);
+    let Some(entree) = entrees.into_iter().find(|e| e.id == nomme) else {
+        return Ok(None);
+    };
+    let mut sans = arguments.clone();
+    sans.shift_remove("workflow");
+    let proposee = etat
+        .distant
+        .proposer(
+            &entree,
+            Proposer {
+                appel: appel.clone(),
+                arguments: sans,
+                notes: Vec::new(),
+                conversation: conversation.to_string(),
+                tour: None,
+                messages: json!([]),
+                citees: Vec::new(),
+            },
+        )
+        .await?;
+    Ok(Some(proposee))
+}
+
+/// `POST /api/tools/execute` : « Générer ».
+async fn executer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
+    let demande = corps::objet(&entetes, corps, corps::LIMITE).await?;
+    let id = demande
+        .get("requestId")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let permission = demande.get("permission").and_then(Value::as_str).map(str::to_string);
+    let jeton = demande.get("approvalToken").and_then(Value::as_str).map(str::to_string);
+    let tab = onglet(&entetes);
+    if etat.distant.proposition(&id).is_some() {
+        let vue = etat
+            .distant
+            .generer(Generer {
+                requete: id,
+                permission,
+                jeton,
+                accord: demande.get("cloudAgreement").cloned(),
+                onglet: tab,
+                tour_plein: false,
+            })
+            .await?;
+        return Ok(json(StatusCode::ACCEPTED, &vue));
+    }
+    let mut vue = etat
+        .createur
+        .accepter(Acceptation {
+            id,
+            permission,
+            jeton,
+            studio: demande.get("studio") == Some(&Value::Bool(true)),
+            onglet: tab,
+            bobine: demande.get("bobine").cloned(),
+        })
+        .await?;
+    if let Some(fiche) = vue.get("record").cloned() {
+        vue["record"] = vue_de_prise(&etat, &fiche).await;
+    }
+    Ok(json(StatusCode::ACCEPTED, &vue))
+}
+
+/// `POST /api/tools/cancel` : une proposition refusée, ou la création arrêtée.
+async fn arreter(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
+    let demande = corps::objet(&entetes, corps, corps::LIMITE).await?;
+    let lu = |cle: &str| demande.get(cle);
+    let invalide = |v: Option<&Value>| v.is_some_and(|v| !v.as_str().is_some_and(est_uuid));
+    if (lu("requestId").is_none() && lu("jobId").is_none()) || invalide(lu("requestId")) || invalide(lu("jobId")) {
+        return Err(Probleme::new(Code::IdentifiantGenerationRequis).into());
+    }
+    let requete = lu("requestId").and_then(Value::as_str);
+    let travail = lu("jobId").and_then(Value::as_str);
+    if etat.distant.travail().is_some() && !etat.createur.active() && etat.distant.arreter() {
+        return ok(&etat.distant.travail().unwrap_or(Value::Null));
+    }
+    let vue = etat.createur.arreter(requete, travail)?;
+    ok(&vue.unwrap_or(Value::Null))
+}
+
+/// `POST /api/tools/revise` : les changements de l'utilisateur sur une proposition.
+async fn reviser(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
+    let demande = corps::objet(&entetes, corps, corps::LIMITE).await?;
+    let id = demande.get("requestId").and_then(Value::as_str).unwrap_or_default();
+    let changements = demande
+        .get("edits")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    if let Some(revue) = etat.distant.reviser(id, &changements) {
+        return ok(&revue?);
+    }
+    ok(&etat.createur.reviser(&Value::Object(demande)).await?)
+}
+
+/// `POST /api/tools/again` : « Relancer » une création qui a échoué.
+async fn relancer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
+    let demande = corps::objet(&entetes, corps, corps::LIMITE).await?;
+    if chat_occupe(&etat) {
+        return Err(Probleme::new(Code::ReponseEnCoursAttendre).into());
+    }
+    let id = demande.get("requestId").and_then(Value::as_str).unwrap_or_default();
+    ok(&etat
+        .createur
+        .relancer(id, demande.get("edit") == Some(&Value::Bool(true)))
+        .await?)
+}
+
+/// `POST /api/tools/series` : l'image suivante d'une série, ou sa fin (`end`).
+async fn serie(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
+    let demande = corps::objet(&entetes, corps, corps::LIMITE).await?;
+    let id = demande
+        .get("series")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    if demande.get("end") == Some(&Value::Bool(true)) {
+        return ok(&etat.createur.finir_serie(&id).await);
+    }
+    if etat.createur.active() {
+        return Err(Probleme::new(Code::GenerationDejaEnCours).into());
+    }
+    ok(&etat.createur.suivante(&id).await?)
+}
+
+/// `POST /api/tools/remake` : « Refaire » d'une prise.
+async fn refaire(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
+    let demande = corps::objet(&entetes, corps, corps::LIMITE).await?;
+    if chat_occupe(&etat) {
+        return Err(Probleme::new(Code::MoodixRepondAttendre).into());
+    }
+    if etat.createur.active() {
+        return Err(Probleme::new(Code::AttendreFinGenerationEnCours).into());
+    }
+    let conversation = demande
+        .get("conversationId")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let id = demande
+        .get("id")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let rang = demande
+        .get("index")
+        .and_then(Value::as_u64)
+        .filter(|r| *r < 64)
+        .unwrap_or(0) as usize;
+    if !est_uuid(&conversation) || !est_uuid(&id) {
+        return Err(Probleme::new(Code::PriseInvalide).into());
+    }
+    if let Some(projet) = demande.get("project") {
+        let projet = projet
+            .as_str()
+            .filter(|p| moodix_store::js::projet_valide(p))
+            .unwrap_or(moodix_store::projets::INBOX);
+        etat.session.nommer_projet(&conversation, projet);
+    }
+    ok(&etat.createur.refaire(&conversation, &id, rang).await?)
+}
+
+/// `POST /api/tools/recover` : la carte rendue de nouveau après une libération ratée.
+async fn reprendre_la_carte(State(etat): State<Etat>) -> Resultat {
+    ok(&etat.createur.reprendre_la_carte().await?)
+}
+
+/// `POST /api/tools/leave` : l'onglet qui a lancé la création se ferme ou se recharge.
+async fn partir(State(etat): State<Etat>, entetes: HeaderMap) -> Resultat {
+    etat.createur.parti(&onglet(&entetes));
+    ok(&json!({ "left": true }))
+}
+
+/// `POST /api/auto-launch` : « Lancer directement » des images ou des vidéos.
+async fn lancer_seules(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
+    let demande = corps::objet(&entetes, corps, corps::LIMITE).await?;
+    let cle = match demande.get("media").and_then(Value::as_str) {
+        Some("image") => "autoAllow",
+        Some("video") => "autoAllowVideos",
+        Some(_) | None => return Err(Probleme::new(Code::ReglageInvalide).into()),
+    };
+    let Some(allume) = demande.get("on").and_then(Value::as_bool) else {
+        return Err(Probleme::new(Code::ReglageInvalide).into());
+    };
+    if etat
+        .file
+        .en_cours()
+        .iter()
+        .any(|(genre, _)| matches!(genre, Genre::ChoixFichier))
+    {
+        return Err(Probleme::new(Code::OperationEnCours).into());
+    }
+    let mut reglages_generation = etat.createur.reglages().await;
+    if cle == "autoAllow" {
+        reglages_generation.auto_allow = allume;
+    } else {
+        reglages_generation.auto_allow_videos = allume;
+    }
+    super::catalogue::garder_les_reglages(
+        &etat,
+        &serde_json::to_value(&reglages_generation).map_err(Probleme::interne)?,
+    )
+    .await?;
+    let lus = reglages::lire(&etat.base, Cle::Generation).await?;
+    ok(&json!({ "generation": super::catalogue::config(lus.as_ref()) }))
+}

@@ -20,6 +20,7 @@ pub mod conversations;
 pub mod corbeille;
 pub mod couverture;
 pub mod effacement;
+pub mod en_cours;
 pub mod journal;
 pub mod medias;
 pub mod messages;

@@ -195,6 +195,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         &moteur_python,
     ));
     let moteurs = Arc::new(routes::moteurs::Moteurs::new(&dossiers, file.clone()));
+    let (createur, monde) = routes::creation::construire(&dossiers, &base, session.clone(), file.clone());
     let qui = {
         let (moteurs, file) = (moteurs.clone(), file.clone());
         Box::new(move || moteurs.qui(&file).to_string())
@@ -224,6 +225,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         llama: routes::llama::Llama::new(&dossiers.donnees, coffre.clone()),
         catalogue,
         moteurs,
+        createur,
         session,
         distant,
         distants,
@@ -235,6 +237,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
     routes::distants::suivre_les_cles(&etat);
     routes::donnees::au_lancement(&etat).await;
     routes::moteurs::au_lancement(&etat).await;
+    routes::creation::au_lancement(&etat, &monde).await;
     tokio::spawn(routes::donnees::corbeilles_en_continu(etat.clone()));
     let instance = etat.dossiers.donnees.join("moodix.instance");
     // `controle` : lancé pour une fenêtre ; elle le reprend en se rouvrant, et l'arrête en se fermant.
@@ -317,6 +320,7 @@ async fn arreter_le_travail(etat: &Etat) {
     etat.file.fermer();
     // Les moteurs rendent la carte et la mémoire avant que le serveur ne dise qu'il a fini : le moteur Python
     // (`shutdown` s'il ne fait rien, sinon arrêté avec ce qu'il a lancé), le modèle de chat, la dictée et la voix.
+    etat.createur.fermer().await;
     tokio::join!(etat.moteur_python.fermer(), etat.moteurs.fermer());
     if let Err(erreur) = etat
         .base

@@ -1,0 +1,174 @@
+//! Une création acceptée (`job` de lib/tool-runtime.mjs) : ses états fermés, ce que la page en lit (`status`).
+//! Il tient sa place dans la file de l'accord à la carte rendue (ARCHITECTURE.md § 11).
+
+use std::time::Instant;
+
+use moodix_core::Annulation;
+use moodix_core::file::Place;
+use serde_json::{Map, Value, json};
+
+use crate::Media;
+use crate::durees::{Horloge, Moment};
+
+/// Le temps qu'un onglet qui a lancé une création peut se taire avant d'être tenu pour parti (`OWNER_AWAY_MS`).
+const ONGLET_PARTI: std::time::Duration = std::time::Duration::from_secs(75);
+
+/// Où en est une création.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EtatTravail {
+    Verification,
+    Liberation,
+    Generation,
+    Rendu,
+    Relance,
+    Faite,
+    Echouee,
+    Arretee,
+}
+
+impl EtatTravail {
+    /// Le mot que la page lit (`state`).
+    pub fn nom(self) -> &'static str {
+        match self {
+            EtatTravail::Verification => "checking",
+            EtatTravail::Liberation => "unloading",
+            EtatTravail::Generation => "generating",
+            EtatTravail::Rendu => "releasing",
+            EtatTravail::Relance => "restarting",
+            EtatTravail::Faite => "done",
+            EtatTravail::Echouee => "error",
+            EtatTravail::Arretee => "cancelled",
+        }
+    }
+
+    pub fn fini(self) -> bool {
+        matches!(self, EtatTravail::Faite | EtatTravail::Echouee | EtatTravail::Arretee)
+    }
+
+    fn moment(self) -> Moment {
+        match self {
+            EtatTravail::Verification => Moment::Verification,
+            EtatTravail::Liberation => Moment::Dechargement,
+            EtatTravail::Generation => Moment::Creation,
+            EtatTravail::Rendu => Moment::Liberation,
+            EtatTravail::Relance => Moment::Relance,
+            EtatTravail::Faite | EtatTravail::Echouee | EtatTravail::Arretee => Moment::Fini,
+        }
+    }
+}
+
+/// L'image que le moteur a jusqu'ici, et son numéro.
+#[derive(Debug, Clone)]
+pub struct Apercu {
+    pub octets: Vec<u8>,
+    pub mime: String,
+    pub numero: u64,
+}
+
+/// Une création acceptée.
+pub struct Travail {
+    pub id: String,
+    pub proposition: String,
+    pub etat: EtatTravail,
+    pub progression: String,
+    pub erreur: Option<String>,
+    /// L'erreur de la création elle-même, avant celle de la carte rendue (`executionError`).
+    pub erreur_de_creation: String,
+    pub fiche: Option<Map<String, Value>>,
+    pub avertissement: Option<String>,
+    pub horloge: Option<Horloge>,
+    pub cle_des_durees: Option<String>,
+    pub apercu: Option<Apercu>,
+    pub conversation: String,
+    pub media: Media,
+    pub nom_du_workflow: String,
+    pub id_d_appel: Option<String>,
+    pub studio: bool,
+    pub serie: Option<String>,
+    pub onglet: Option<String>,
+    pub onglet_vu: Option<Instant>,
+    pub debut: Instant,
+    pub fin: Option<Instant>,
+    pub vue: Option<Value>,
+    pub annulation: Annulation,
+    /// La place dans la file : rendue avec la carte ; gardée tant que la carte ne l'est pas (`gpuBlocked`).
+    pub place: Option<Place>,
+    pub bloque: bool,
+    /// Le modèle de chat reste où il est pendant cette création (sur d'autres cartes).
+    pub chat_reste: bool,
+}
+
+impl Travail {
+    /// Elle se fait encore.
+    pub fn en_cours(&self) -> bool {
+        !self.etat.fini()
+    }
+
+    /// Elle tient la carte (`active`) : elle se fait, ou sa carte n'a pas été rendue.
+    pub fn active(&self) -> bool {
+        self.bloque || self.en_cours()
+    }
+
+    /// Une étape atteinte, dite à l'horloge.
+    pub fn marquer(&mut self, nom: &str) {
+        if let Some(horloge) = self.horloge.as_mut() {
+            horloge.marquer(nom, None, None);
+        }
+    }
+
+    /// Ce que la page lit (`status`) ; `vue` : avec de quoi dessiner sa carte (`proposal`).
+    pub fn etat_dit(&mut self, avec_la_vue: bool) -> Value {
+        let mut dit = Map::new();
+        dit.insert("id".into(), json!(self.id));
+        dit.insert("state".into(), json!(self.etat.nom()));
+        dit.insert("progress".into(), json!(self.progression));
+        let part = self.horloge.as_mut().map(|h| h.part(self.etat.moment()));
+        dit.insert("fraction".into(), part.map_or(Value::Null, moodix_core::json::nombre));
+        if let Some(erreur) = &self.erreur {
+            dit.insert("error".into(), json!(erreur));
+        }
+        if let Some(fiche) = &self.fiche {
+            dit.insert("record".into(), Value::Object(fiche.clone()));
+        }
+        if let Some(avertissement) = &self.avertissement {
+            dit.insert("warning".into(), json!(avertissement));
+        }
+        dit.insert("blocked".into(), json!(self.bloque));
+        let fin = self.fin.unwrap_or_else(Instant::now);
+        dit.insert(
+            "elapsed".into(),
+            json!({
+                "ms": fin.saturating_duration_since(self.debut).as_millis() as u64,
+                "running": self.fin.is_none() && self.active(),
+            }),
+        );
+        if let Some(apercu) = &self.apercu {
+            dit.insert("preview".into(), json!(apercu.numero));
+        }
+        if !self.conversation.is_empty() {
+            dit.insert("conversationId".into(), json!(self.conversation));
+        }
+        dit.insert("media".into(), json!(self.media.nom()));
+        if !self.nom_du_workflow.is_empty() {
+            dit.insert("workflowName".into(), json!(self.nom_du_workflow));
+        }
+        if let Some(appel) = &self.id_d_appel {
+            dit.insert("callId".into(), json!(appel));
+        }
+        if self.studio {
+            dit.insert("studio".into(), json!(true));
+        }
+        if let Some(onglet) = &self.onglet {
+            dit.insert("owner".into(), json!(onglet));
+            dit.insert(
+                "ownerAway".into(),
+                json!(self.onglet_vu.is_none_or(|vu| vu.elapsed() > ONGLET_PARTI)),
+            );
+            dit.insert("ownerLeft".into(), json!(self.onglet_vu.is_none()));
+        }
+        if avec_la_vue && let Some(vue) = &self.vue {
+            dit.insert("proposal".into(), vue.clone());
+        }
+        Value::Object(dit)
+    }
+}
