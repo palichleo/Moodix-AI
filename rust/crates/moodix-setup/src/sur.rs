@@ -51,19 +51,15 @@ pub fn sous(racine: &Path, nom: &str) -> Option<PathBuf> {
 /// Un lien symbolique, une jonction ou tout autre point d'analyse de Windows (OneDrive, un montage) : jamais
 /// traversé.
 pub fn est_un_lien(info: &fs::Metadata) -> bool {
-    if info.file_type().is_symlink() {
-        return true;
-    }
     #[cfg(windows)]
-    {
+    let point_d_analyse = {
         use std::os::windows::fs::MetadataExt;
         const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
         info.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
-    }
+    };
     #[cfg(not(windows))]
-    {
-        false
-    }
+    let point_d_analyse = false;
+    info.file_type().is_symlink() || point_d_analyse
 }
 
 fn refus(chemin: &Path) -> io::Error {
