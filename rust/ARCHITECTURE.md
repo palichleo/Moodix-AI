@@ -351,6 +351,11 @@ Ce que l'étape 6 a décidé en le codant (`moodix-boucle`, `routes/tours.rs`) :
   restent). Les réglages du départ (`config.json`) passent, eux, par `moodix reprendre` avant `serve`, comme ceux d'un
   utilisateur. Les clés du contrôle vont dans `cles.json` de son dossier (`MOODIX_COFFRE=fichier`), jamais dans le
   coffre du système. `moodix-livrer` refuse un programme qui contient `/api/essai` ou `MOODIX_FOURNISSEURS`.
+  Les étapes du chat imitent la réponse du modèle : sous `MOODIX_CHECK_SERVEUR`, le contrôle répond lui-même à
+  `POST /api/tours` et à ses réponses (`/reponse` vérifiée dans la forme que la route prend), et fait dire au fil ce que
+  le vrai tour dirait par `POST /api/essai/fil` `{tour, conversationId, evenement}` (même fichier, mêmes conditions),
+  lu dans `moodix_boucle::evenement::EvenementTour`, le type que la boucle publie : un événement qu'elle ne sait pas
+  dire est refusé (400). Ces étapes vérifient ce que la page montre ; le vrai tour, le juge (`rust/juge/boucle.mjs`).
 - **Une création cloud** (`moodix_create::distant`) : l'accord de cette demande à ce prix, à chaque fois ; la ligne du
   registre écrite AVANT l'envoi, son issue après ; une coupure entre les deux laisse la ligne « sent » (comptée), dite
   perdue de vue au lancement suivant quand son travail est connu, et « Retrouver » la relit d'une seule demande de suivi :

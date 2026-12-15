@@ -1215,6 +1215,167 @@ try {
       // The page has moved on (a request cancelled): nothing to answer.
     }
   }
+  /**
+   * (Réécriture en Rust) The program of MOODIX_CHECK_SERVEUR leads a turn itself (`POST /api/tours`, rust/ARCHITECTURE.md
+   * § 7): the page never asks /api/chat, and the server shows the turn on its stream of events. While a step imitates
+   * the model (`simulated`), the turn is imitated in its place: each answer of `simulated.replies` is said on the
+   * stream as the turn of the server says it, read by the server in the very type its loop publishes (EvenementTour,
+   * `POST /api/essai/fil`: an event it cannot say fails the step), and the conversation is written as that turn writes
+   * it. These steps check what the page shows; the turn itself is checked by rust/juge/boucle.mjs.
+   */
+  const tours = new Map();
+  let toursMade = 0;
+  async function development(route, body) {
+    const { token } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json(),
+      response = await fetch(app.url + '/api/' + route, {
+        method: route.startsWith('essai/') || body !== undefined ? 'POST' : 'GET',
+        headers: { Authorization: 'Bearer ' + token, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      });
+    if (!response.ok && !(response.status === 404 && route.startsWith('history/')))
+      throw new Error(`${route} : ${response.status} ${await response.text()}`);
+    return response.ok ? response.json() : null;
+  }
+  /** What the page answers a turn (`POST /api/tours/{id}/reponse`), in the form that route takes. */
+  const answerOf = body =>
+    body && typeof body === 'object' && !Array.isArray(body) &&
+    (['execute', 'deny', 'cancel'].includes(body.decision)
+      ? typeof body.requestId === 'string' && body.requestId.length > 0
+      : body.decision === undefined && Boolean(body.said) && typeof body.said === 'object' && !Array.isArray(body.said));
+  async function imitateTour(id, asked) {
+    const tour = tours.get(id),
+      conversationId = asked.conversationId,
+      say = evenement => development('essai/fil', { tour: id, conversationId, evenement }),
+      view = (etat, more = {}) => ({ id, conversationId, etat, texte: '', raisonnement: '', note: '', attente: null, creation: null, fin: null, ...more }),
+      etat = (name, more) => say({ quoi: 'etat', etat: name, tour: view(name, more) }),
+      kept = await development('history/' + encodeURIComponent(conversationId)),
+      messages = [...(kept?.messages ?? []), asked.message];
+    // As the turn writes the conversation (moodix-boucle, `ecrire`): its project, its instructions, unfinished until its end.
+    const save = async incomplete => {
+      const now = await development('history/' + encodeURIComponent(conversationId));
+      await development('history/save', {
+        id: conversationId,
+        messages,
+        incomplete,
+        instructions: asked.instructions ?? '',
+        projectId: asked.project || 'inbox',
+        ...(Number.isInteger(now?.revision) ? { revision: now.revision } : {}),
+      });
+    };
+    const answered = () => new Promise(resolve => (tour.answer = resolve));
+    const done = { rendu: false, modeleAbsent: false, complet: true };
+    try {
+      await save(true);
+      await etat('recu');
+      await etat('contexte');
+      for (;;) {
+        await etat('modele');
+        const reply = simulated?.replies.shift() ?? simulated?.silence ?? 'data: [DONE]\n\n',
+          chunks = reply.split('\n\n').map(frame => frame.replace(/^data: /, '')).filter(frame => frame && frame !== '[DONE]').map(frame => JSON.parse(frame));
+        let words = '',
+          finish = 'stop',
+          request = null;
+        for (const chunk of chunks) {
+          if (chunk.local_tool_request) {
+            request = chunk.local_tool_request;
+            continue;
+          }
+          await say({ quoi: 'morceau', morceau: chunk });
+          words += chunk.choices?.[0]?.delta?.content ?? '';
+          finish = chunk.choices?.[0]?.finish_reason || finish;
+        }
+        if (!request) {
+          messages.push({ role: 'assistant', content: words });
+          await save(false);
+          await say({ quoi: 'fin-de-reponse', note: '', fin: finish });
+          await etat('fini', { fin: done });
+          return;
+        }
+        messages.push({ role: 'assistant', content: words, tool_calls: [request.call] });
+        await save(true);
+        await etat('outil');
+        // (Asked for before the call is said: the page may answer before the next event leaves.)
+        const answer = answered();
+        await say({ quoi: 'appel', demande: request });
+        const result = content => messages.push({ role: 'tool', tool_call_id: request.call.id, content });
+        if (request.kind === 'film') {
+          // notes::film_propose: the film waits in the conversation to be laid in the Bobine.
+          result(JSON.stringify({ status: 'film_proposed', request: request.request,
+            message: 'Ce film attend dans la conversation d’être posé dans la Bobine, la page de montage : rien n’est créé ici. N’écris rien de plus et n’appelle aucun outil pour ce film.' }));
+          await save(true);
+          await etat('outil');
+          await say({ quoi: 'film', demande: request, garde: messages.at(-1), mots: words });
+          await save(false);
+          await etat('fini', { fin: done });
+          return;
+        }
+        if (request.kind === 'remarks' || request.kind === 'choice') {
+          await etat('attente', { attente: request });
+          const said = await answer;
+          if (said.stop) throw said;
+          result(JSON.stringify(said.said));
+          await save(true);
+          await etat('outil');
+          await say({ quoi: 'suite', note: '' });
+          continue;
+        }
+        // A proposal: shown, then decided by the page (moodix-boucle, conduite/creation.rs).
+        await etat('effet');
+        await say({ quoi: 'proposition', demande: request });
+        await etat('attente', { attente: request });
+        const decided = await answer;
+        if (decided.stop) throw decided;
+        if (decided.decision === 'execute') {
+          problems.push([step, 'imitation', 'une proposition imitée acceptée : rien n’est prévu pour la créer']);
+          throw { stop: true };
+        }
+        // moodix_agent::creation::refusee, then its question (avec_question).
+        result(JSON.stringify({
+          status: 'denied',
+          ...(decided.decision === 'cancel' ? { cancelled: 'card' } : {}),
+          message: 'L’utilisateur a refusé cette génération. Ne réessaie pas sans nouvelle demande.',
+          ...(request.question ? { question: request.question } : {}),
+        }));
+        await save(true);
+        await etat('outil');
+        await say({ quoi: 'refusee', question: request.question ?? '' });
+        await save(false);
+        await etat('fini', { fin: done });
+        return;
+      }
+    } catch (error) {
+      if (error?.stop) {
+        await save(true).catch(() => {});
+        await etat('interrompu', { fin: { rendu: false, modeleAbsent: false, complet: false } }).catch(() => {});
+      } else problems.push([step, 'imitation', String(error?.message ?? error).slice(0, 300)]);
+    } finally {
+      tours.delete(id);
+    }
+  }
+  /** The requests of a turn (`/api/tours…`) while a step imitates the model; anything else goes to the server. */
+  async function pausedTour({ requestId, request }) {
+    const answer = (body, code) =>
+      send('Fetch.fulfillRequest', { requestId, responseCode: code, responseHeaders: [{ name: 'Content-Type', value: 'application/json; charset=utf-8' }], body: Buffer.from(body).toString('base64') });
+    const path = new URL(request.url).pathname,
+      body = request.postData ? JSON.parse(request.postData) : null;
+    if (request.method === 'POST' && path === '/api/tours') {
+      const id = 'tour-verif-' + ++toursMade;
+      tours.set(id, { answer: null });
+      await answer(JSON.stringify({ id, conversationId: body.conversationId, etat: 'recu', texte: '', raisonnement: '', note: '', attente: null, creation: null, fin: null }), 202);
+      void imitateTour(id, body);
+      return true;
+    }
+    const [, id, what] = path.match(/^\/api\/tours\/([^/]+)\/(reponse|arreter)$/) ?? [];
+    if (!id || !tours.has(id)) return false;
+    if (what === 'reponse' && !answerOf(body)) {
+      problems.push([step, 'imitation', 'réponse d’un tour hors de la forme que la route prend : ' + JSON.stringify(body).slice(0, 200)]);
+      await answer('{"error":"Demande invalide."}', 400);
+      return true;
+    }
+    tours.get(id).answer?.(what === 'arreter' ? { stop: true } : body);
+    await answer('{}', what === 'reponse' && body.decision ? 202 : 200);
+    return true;
+  }
   async function paused({ requestId, request, responseStatusCode, responseHeaders }) {
     const answer = (body, type = 'application/json; charset=utf-8') =>
       send('Fetch.fulfillRequest', {
@@ -1245,6 +1406,8 @@ try {
         );
       }
       if (!simulated) return await send('Fetch.continueRequest', { requestId });
+      if (OTHER_SERVER && responseStatusCode === undefined && /\/api\/tours(\/|\?|$)/.test(request.url))
+        return (await pausedTour({ requestId, request })) || (await send('Fetch.continueRequest', { requestId }));
       if (responseStatusCode !== undefined) {
         const { body, base64Encoded } = await send('Fetch.getResponseBody', { requestId });
         const status = JSON.parse(base64Encoded ? Buffer.from(body, 'base64').toString('utf8') : body);
@@ -9928,6 +10091,8 @@ try {
     patterns: [
       { urlPattern: '*/api/studio', requestStage: 'Request' },
       { urlPattern: '*/api/chat', requestStage: 'Request' },
+      // (Réécriture en Rust) The turn the program of MOODIX_CHECK_SERVEUR leads in its place (imitateTour).
+      ...(OTHER_SERVER ? [{ urlPattern: '*/api/tours*', requestStage: 'Request' }] : []),
       { urlPattern: '*/api/tools/*', requestStage: 'Request' },
       { urlPattern: '*/api/status*', requestStage: 'Response' },
     ],
@@ -10440,6 +10605,8 @@ try {
   await send('Fetch.enable', {
     patterns: [
       { urlPattern: '*/api/chat', requestStage: 'Request' },
+      // (Réécriture en Rust) The turn the program of MOODIX_CHECK_SERVEUR leads in its place (imitateTour).
+      ...(OTHER_SERVER ? [{ urlPattern: '*/api/tours*', requestStage: 'Request' }] : []),
       { urlPattern: '*/api/montages/arrange', requestStage: 'Request' },
       { urlPattern: '*/api/status*', requestStage: 'Response' },
     ],
@@ -10595,6 +10762,8 @@ try {
   await send('Fetch.enable', {
     patterns: [
       { urlPattern: '*/api/chat', requestStage: 'Request' },
+      // (Réécriture en Rust) The turn the program of MOODIX_CHECK_SERVEUR leads in its place (imitateTour).
+      ...(OTHER_SERVER ? [{ urlPattern: '*/api/tours*', requestStage: 'Request' }] : []),
       { urlPattern: '*/api/status*', requestStage: 'Response' },
     ],
   });

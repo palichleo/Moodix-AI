@@ -46,24 +46,29 @@ Le contrôle s'arrêtait en route sur une exception (« Compris : un réglage so
 | Ordinateur et moteurs : les quatre cases… ; une ligne dit un nom… | le serveur Rust n'a pas de ligne « Node.js » dans `/api/components` (rust/PORTAGE.md, lib/components.mjs : décidé) et sa version est `0.7.0-dev` ; l'étape exigeait « Node.js » dans la bulle et une version x.y.z | adapté sur ce que le serveur dit | l'étape lit `/api/components` : la version montrée est la sienne (x.y.z, ou x.y.z-pré), « Node.js <version> » dans la bulle s'il en dit une, sinon pas de « Node.js » |
 | Paramètres : le bloc de la mise à jour garde sa taille… (3 tailles) | la page (`newerThanInstalled`) ne lisait qu'une version x.y.z : installée en `0.7.0-dev`, aucune mise à jour n'était jamais « disponible » | défaut de la page | `public/app.js` : x.y.z-pré est avant x.y.z ; essai dans tests/update-ui.mjs |
 | Ordinateur et moteurs : « Libérer la mémoire »… | la ligne du LLM disait « Vérifier le moteur » avant, « Moteur arrêté » après : le serveur Rust avait essayé de démarrer le LLM (fichier absent) pour les messages du chat, que l'ancien serveur ne voyait jamais (réponses imitées) | suite des étapes du chat | rien à part : les mêmes demandes donnent les mêmes réponses aux deux serveurs (sondé : `/api/start`, `/api/status`, `/api/memory/free`) |
-| Génération : un interrupteur changé est gardé sans bouton | vu une fois sur trois passages, jamais depuis ; la ligne d'erreur des Paramètres (même cause que la précédente) | suite des étapes du chat | à revoir une fois le chat imité |
+| Génération : un interrupteur changé est gardé sans bouton | vu une fois sur trois passages, jamais depuis ; la ligne d'erreur des Paramètres (même cause que la précédente) | suite des étapes du chat | passée avec le chat imité ; voir plus bas |
 
-## Les étapes du chat (en attente de la boucle de l'agent)
+## Les étapes du chat : le tour imité par le fil
 
 Sur le serveur Rust, `/api/bootstrap` dit `tours: true` : la page conduit un message par `POST /api/tours` et suit le
-fil (`/api/events`). Les étapes qui imitent le modèle répondent à `/api/chat`, que cette page n'appelle plus : le
-serveur Rust conduit alors un vrai tour, essaie de démarrer le LLM (absent ici) et échoue. Ce sont :
+fil (`/api/events`). Les étapes qui imitent le modèle répondaient à `/api/chat`, que cette page n'appelle plus : le
+serveur Rust conduisait alors un vrai tour, essayait de démarrer le LLM (absent ici) et échouait (30 étapes : la
+proposition dans le Studio et son résumé, Compris, « Refuser », la question du Studio, le reçu du Chat, le film,
+les remarques sur deux prises ; deux autres en cascade, le LLM tenté laissant son erreur dans les Paramètres).
 
-- proposition de Moodix AI dans le Studio, résumé en tête de l'écran, Compris (dans la petite fenêtre ; un réglage
-  souligné), prompt déplié, lumière, « Refuser » à sa place (3 tailles), refuser la proposition, Créer grisé cliqué,
-  écran vide dans chaque format (1280 × 720, à la suite) ;
-- Chat : une vidéo demandée ouvre le Studio, le reçu d'une ligne, il ramène au Studio ; Studio : la question au-dessus
-  de « Générer », la réponse part comme un message, la nouvelle proposition refusée, nouvelle conversation depuis le
-  Studio ;
-- film (neuf étapes) ; Compris : des remarques sur deux prises, « Valider », la conversation rouverte.
+Sous `MOODIX_CHECK_SERVEUR`, pendant ces étapes (`simulated`), le contrôle imite le tour (`imitateTour`) :
+`POST /api/tours` reçoit l'id d'un tour imité ; chaque réponse de `simulated.replies` est dite sur le fil comme la
+boucle la dit (`etat` recu, contexte, modele ; un `morceau` par morceau du modèle ; à l'appel `outil`, `appel` ; une
+proposition : `effet`, `proposition`, `attente`, puis selon la page `refusee` ; un film : `film` ; des remarques :
+`attente`, la réponse de la page, `suite`, la réponse suivante ; enfin `fin-de-reponse` et `fini`), chaque événement
+lu par le serveur dans le type que sa boucle publie (`EvenementTour`, `POST /api/essai/fil` : un événement qu'elle ne
+sait pas dire est refusé et l'étape échoue). La réponse de la page (`/api/tours/{id}/reponse`) est vérifiée dans la
+forme que la route prend (`decision` execute, deny ou cancel avec son `requestId`, ou `said`). La conversation est
+écrite comme le tour l'écrit (le message, l'appel, son résultat : `moodix_agent::creation::refusee` et sa question,
+`notes::film_propose`, les remarques telles que la page les a dites), par `history/save`.
 
-Leur imitation passera par le fil quand la création sera branchée dans la boucle (`moodix-boucle`, `public/tours.mjs`) :
-ce que le serveur y dit d'une proposition, d'un film, d'une question n'est pas encore fixé.
+**Ces étapes vérifient ce que la page montre d'un tour ; le vrai tour (le modèle, ses appels, ce qu'il écrit) est
+vérifié par le juge, `rust/juge/boucle.mjs`.**
 
 ## Mesures
 
