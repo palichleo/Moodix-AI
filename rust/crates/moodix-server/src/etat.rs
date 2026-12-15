@@ -9,6 +9,7 @@ use moodix_core::chemins::Dossiers;
 use moodix_core::evenements::Fil;
 use moodix_core::file::File;
 use moodix_store::Base;
+use moodix_store::prises::Session;
 
 use crate::page::Page;
 
@@ -18,6 +19,8 @@ pub struct Etat(Arc<Interieur>);
 pub struct Interieur {
     pub dossiers: Dossiers,
     pub base: Base,
+    /// Ce que les fiches gardent pour la session : les prises jamais écrites, les copies pour le modèle.
+    pub session: Arc<Session>,
     pub page: Page,
     /// La clé de la page, tirée à chaque lancement : `Authorization: Bearer …` sur `/api/`.
     pub jeton: String,

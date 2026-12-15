@@ -3,7 +3,7 @@
 
 mod agent;
 mod creation;
-mod donnees;
+pub mod donnees;
 mod installation;
 mod machine;
 mod medias;

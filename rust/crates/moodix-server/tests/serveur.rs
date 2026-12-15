@@ -265,7 +265,12 @@ async fn chaque_route_pas_encore_portee_repond_501_et_les_autres_comme_avant() {
         assert_eq!(reponse.json()["code"], "route-non-portee");
         vues += 1;
     }
-    assert!(vues > 180, "{vues} routes seulement");
+    // L'inventaire couvre toujours tout l'ancien serveur : les routes portées (`.route(`) et celles qui ne le sont pas.
+    let portees = inventaire.matches(".route(\"").count();
+    assert!(
+        vues + portees > 180,
+        "{vues} routes pas portées et {portees} portées seulement"
+    );
     let inconnue = demander(&lance, "GET /api/inconnue", &entetes, "").await;
     assert_eq!(
         (inconnue.statut, inconnue.json()["error"].clone()),

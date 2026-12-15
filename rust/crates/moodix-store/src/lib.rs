@@ -16,6 +16,7 @@
 mod base;
 pub mod conversations;
 pub mod corbeille;
+pub mod couverture;
 pub mod effacement;
 pub mod journal;
 pub mod medias;

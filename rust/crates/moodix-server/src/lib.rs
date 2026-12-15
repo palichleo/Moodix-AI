@@ -10,6 +10,7 @@
 mod corps;
 mod etat;
 mod inventaire;
+mod medias_servis;
 mod page;
 mod reponse;
 mod routes;
