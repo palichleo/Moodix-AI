@@ -159,3 +159,101 @@ async fn la_maquette_dit_ce_qui_lui_manque_et_refuse_en_mots() {
     assert_eq!((statut, refus["error"].as_str()), (413, Some("Maquette trop lourde.")));
     arreter(lance).await;
 }
+
+/// Un dossier de données où le serveur a déjà tourné une fois : ses réglages relus au lancement suivant.
+async fn relancer(lance: Lance, dossier: &Path) -> Lance {
+    arreter(lance).await;
+    lancer_sur(dossier).await
+}
+
+#[tokio::test]
+async fn les_reglages_s_enregistrent_une_partie_a_la_fois() {
+    let dossier = tempfile::tempdir().unwrap();
+    let mut lance = lancer_sur(dossier.path()).await;
+    let modele = dossier.path().join("un.gguf").display().to_string();
+    let config = json!({ "enginePath": "", "modelPath": modele, "projectorPath": "", "contextSize": 16384,
+        "maxOutputTokens": 2048, "gpuLayers": 999 });
+
+    // Les consignes globales seules : gardées d'un lancement à l'autre ; trop longues, refusées sans rien écrire.
+    let (statut, reponse) = demander(
+        &lance,
+        "POST /api/settings",
+        Some(json!({ "instructions": "Utilise le contexte du projet." })),
+    )
+    .await;
+    assert_eq!(statut, 200);
+    assert_eq!(reponse["instructions"], "Utilise le contexte du projet.");
+    for cle in ["config", "generation", "runner", "workflows"] {
+        assert!(!reponse[cle].is_null(), "{cle}");
+    }
+    let (statut, _) = demander(
+        &lance,
+        "POST /api/settings",
+        Some(json!({ "instructions": "x".repeat(16_001) })),
+    )
+    .await;
+    assert_eq!(statut, 400);
+    lance = relancer(lance, dossier.path()).await;
+    let (_, depart) = demander(&lance, "GET /api/bootstrap", None).await;
+    assert_eq!(depart["instructions"], "Utilise le contexte du projet.");
+
+    // Le LLM en usage reçoit 64 K et le processeur de sa page : config.json les prend.
+    let id = |chemin: &str| moodix_models::bibliotheque::identifiant(chemin, "");
+    let (statut, reponse) = demander(
+        &lance,
+        "POST /api/settings",
+        Some(json!({ "config": config, "llms": { id(&modele): { "contextSize": 65536, "maxOutputTokens": 8192, "gpuLayers": 0 } } })),
+    )
+    .await;
+    assert_eq!(statut, 200, "{reponse}");
+    let suivante = &reponse["config"];
+    assert_eq!(
+        [
+            &suivante["contextSize"],
+            &suivante["maxOutputTokens"],
+            &suivante["gpuLayers"]
+        ],
+        [&json!(65536), &json!(8192), &json!(0)]
+    );
+    // Un autre LLM, pas en usage : config.json ne bouge pas, ses valeurs sont gardées à part.
+    let autre = dossier.path().join("deux.gguf").display().to_string();
+    let (_, reponse) = demander(
+        &lance,
+        "POST /api/settings",
+        Some(json!({ "llms": { id(&autre): { "contextSize": 4096, "maxOutputTokens": 1024, "gpuLayers": 20 } } })),
+    )
+    .await;
+    assert_eq!(&reponse["config"], suivante);
+    // Refusés : une valeur que config.json refuse, un identifiant qui n'en est pas un, une liste.
+    for llms in [
+        json!({ id(&autre): { "contextSize": 512, "maxOutputTokens": 128, "gpuLayers": 1 } }),
+        json!({ "../x": {} }),
+        json!([]),
+    ] {
+        let (statut, _) = demander(&lance, "POST /api/settings", Some(json!({ "llms": llms }))).await;
+        assert_eq!(statut, 400, "{llms}");
+    }
+    let (_, refus) = demander(&lance, "POST /api/settings", Some(json!({ "llms": [] }))).await;
+    assert_eq!(refus["error"], "Réglages des LLM invalides.");
+
+    // La génération envoyée seule (telle que la page la tient, changée) : gardée, le reste tel quel.
+    let (_, depart) = demander(&lance, "GET /api/bootstrap", None).await;
+    let mut generation = depart["generation"].clone();
+    generation["autoAllowVideos"] = json!(false);
+    generation["autoAllow"] = json!(true);
+    let (statut, reponse) = demander(&lance, "POST /api/settings", Some(json!({ "generation": generation }))).await;
+    assert_eq!(statut, 200, "{reponse}");
+    assert_eq!(
+        (
+            &reponse["generation"]["autoAllowVideos"],
+            &reponse["generation"]["autoAllow"]
+        ),
+        (&json!(false), &json!(true))
+    );
+    assert_eq!(&reponse["config"], suivante);
+
+    // « Libérer la mémoire » sans rien laissé par une création : la carte n'avait rien à rendre.
+    let (statut, rendu) = demander(&lance, "POST /api/memory/free", Some(json!({}))).await;
+    assert_eq!((statut, &rendu["freed"]["card"]), (200, &json!(false)));
+    arreter(lance).await;
+}

@@ -126,6 +126,17 @@ async fn ecrire_donnees(etat: &Etat, donnees: &Donnees) -> Result<(), Probleme> 
     reglages::ecrire(&etat.base, Cle::Modeles, &Bibliotheque::ecrire(donnees)).await
 }
 
+/// Les valeurs à eux des LLM donnés (`models.remember` de `/api/settings`), `config` étant config.json d'avant.
+pub(crate) async fn retenir_les_llm(etat: &Etat, entrees: &Value, config: &Value) -> Result<(), Probleme> {
+    let bibliotheque = la_bibliotheque(etat).await?;
+    let mut donnees = lire_donnees(etat, &bibliotheque).await?;
+    let (change, _) = Bibliotheque::retenir(&mut donnees, entrees, config)?;
+    if change {
+        ecrire_donnees(etat, &donnees).await?;
+    }
+    Ok(())
+}
+
 /// Ce que `/api/bootstrap` montre : les LLM enregistrés, et une phrase quand leur liste ne se lit pas.
 pub async fn llm_enregistres(etat: &Etat) -> (Vec<Llm>, String) {
     let lus = match la_bibliotheque(etat).await {

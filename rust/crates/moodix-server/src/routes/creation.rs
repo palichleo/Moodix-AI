@@ -343,6 +343,10 @@ impl ModeleDeChat for ChatDuServeur {
             .is_none_or(|etat| etat.moteurs.chat.etat_seul() == moodix_engines::etat::EtatModele::Stopped)
     }
 
+    fn a_part(&self) -> bool {
+        self.etat().is_some_and(|etat| super::moteurs::chat_a_part(&etat, None))
+    }
+
     fn ceder(&self) -> Futur<'_, bool> {
         Box::pin(async move {
             match self.etat() {

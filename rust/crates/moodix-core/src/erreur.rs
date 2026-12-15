@@ -434,6 +434,7 @@ codes! {
     UnSeulGgufPrincipal => "un-seul-gguf-principal", 400;
     TropDeLlm => "trop-de-llm", 400;
     ReglagesLlmInvalides => "reglages-llm-invalides", 400;
+    ReglagesDesLlmInvalides => "reglages-des-llm-invalides", 400;
     LlmContexteHorsBornes => "llm-contexte-hors-bornes", 400;
     LlmSortieHorsBornes => "llm-sortie-hors-bornes", 400;
     LlmCouchesHorsBornes => "llm-couches-hors-bornes", 400;
@@ -690,6 +691,7 @@ codes! {
     MoteurChangementModele => "moteur-changement-modele", 409;
     MoteurAnnulerGeneration => "moteur-annuler-generation", 409;
     MoteurArreterAvantConfig => "moteur-arreter-avant-config", 409;
+    MoteurArreterAvantReglages => "moteur-arreter-avant-reglages", 409;
     MemoireCreation => "memoire-creation", 409;
     MemoireReponse => "memoire-reponse", 409;
     MemoireBobine => "memoire-bobine", 409;
