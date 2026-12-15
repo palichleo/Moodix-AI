@@ -643,6 +643,7 @@ version = "0.7.0-dev"
 name = "moodix-core"
 version = "0.7.0-dev"
 dependencies = [
+ "fs4",
  "serde",
  "serde_json",
  "tempfile",
