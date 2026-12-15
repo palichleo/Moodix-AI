@@ -2905,43 +2905,6 @@ select:focus-visible {
   width: auto;
 }
 
-/* Image / Vidéo / Son, the modes of the Studio (moodix-design.md 7 bis 19): a dark track with
-   three equal tabs, 28 px high, the one in use white with a dark icon. */
-
-#studio-kinds.kind-tabs {
-  display: flex;
-  gap: 2px;
-  padding: 2px;
-  background: #10100f;
-}
-#studio-kinds .kind-tab {
-  display: flex;
-  flex: 1 1 0;
-  align-items: center;
-  justify-content: center;
-  height: 28px;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--text-2);
-  transition:
-    background-color 0.2s ease,
-    color 0.2s ease;
-}
-#studio-kinds .kind-tab svg {
-  width: 16px;
-  height: 16px;
-  stroke-width: 2;
-}
-#studio-kinds .kind-tab:hover:enabled {
-  background: #1e1e1d;
-  color: var(--text-1);
-}
-body[data-view='studio'] #studio-kinds .kind-tab[aria-selected='true'] {
-  background: #eceef2;
-  color: #0c0c0b;
-}
 
 /* Moodix AI: the « matrice d'attention » (moodix-design.md 1, Petit logo), four rows of four cells
    in the colours of the pipes, the diagonal lit; no ground. */
@@ -4829,10 +4792,6 @@ body[data-view='chat'] #messages .generation-grid > .generation-card.is-compact.
 .studio-block.is-settings .ai-lit {
   inset: 4px 8px;
   box-shadow: inset 0 0 22px var(--ai-lit-soft);
-}
-/* (The tabs in the head of the screen are set static: their light would frame the whole head.) */
-#studio-view .studio-screen-head > #studio-kinds.kind-tabs[data-ai-lit] {
-  position: relative;
 }
 /* The prompt is the top of its block, which cuts what goes beyond it: the light on its edges. */
 .studio-prompt-field > .ai-lit {
@@ -6746,14 +6705,6 @@ html[data-scene]:not([data-montre~='recentes']) .resume-item {
   color: var(--text-4);
   font-size: 15px;
 }
-/* Image · Vidéo · Son, en haut du Studio (en haut à gauche de l'écran en phase 3). */
-#studio-view > #studio-kinds.kind-tabs {
-  flex: none;
-  align-self: flex-start;
-  width: 132px;
-  margin: 0 0 10px;
-  background: rgba(var(--room-glass, 22, 20, 28), 0.5);
-}
 
 /* ------------------------------------------------------------------ derrière une fenêtre (1b, 0.6.911) */
 /* Derrière une fenêtre (les Paramètres, une question), la page et la barre s'éteignent : 28 %, sans flou ni recul (un
@@ -8628,52 +8579,6 @@ body:not([data-view='chat']) .resume {
 .studio-explain.is-sentence .studio-explain-who {
   color: var(--text-2);
 }
-/* Image · Vidéo · Son: a row of three in a dark ground; the one chosen, lighter, says its name. */
-#studio-view .studio-screen-head > #studio-kinds.kind-tabs {
-  position: static;
-  display: inline-flex;
-  flex-direction: row;
-  gap: 2px;
-  width: auto;
-  margin: 0;
-  padding: 3px;
-  border: 0;
-  background: rgba(0, 0, 0, 0.26);
-  box-shadow: none;
-}
-#studio-view .studio-screen-head .kind-tab {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  width: auto;
-  min-width: 36px;
-  height: 32px;
-  min-height: 0;
-  padding: 0 10px;
-  border: 0;
-  background: transparent;
-  color: var(--text-3);
-  font: 500 14px/1 var(--font-ui);
-}
-#studio-view .studio-screen-head .kind-tab svg {
-  width: 15px;
-  height: 15px;
-}
-#studio-view .studio-screen-head .kind-tab:hover:enabled {
-  color: var(--text-1);
-}
-#studio-view .studio-screen-head .kind-tab[aria-selected='true'] {
-  padding: 0 14px 0 12px;
-  background: rgba(238, 232, 222, 0.1);
-  color: var(--text-1);
-}
-.kind-tab-name {
-  display: none;
-}
-#studio-view .studio-screen-head .kind-tab[aria-selected='true'] .kind-tab-name {
-  display: inline;
-}
 /* (0.6.548) The maquette of LTX 2.5 (public/maquette.mjs): over the frame when it is the view, « MAQUETTE » in the place
    of « DÉBUT », a line at its foot. (0.6.893) Its cube is at the top right of the window of the camera's ball. */
 .maquette-vue-tab {
@@ -9015,14 +8920,6 @@ body:not([data-view='chat']) .resume {
   opacity: 1;
 }
 
-/* Corrections after the first captures. */
-body #studio-view .studio-screen-head .kind-tab {
-  flex: none;
-}
-body #studio-view .studio-screen-head .kind-tab[aria-selected='true'] {
-  background: rgba(238, 232, 222, 0.1);
-  color: var(--text-1);
-}
 #studio-view .studio-block.is-preview .studio-screen {
   padding: 0;
   background: none;
@@ -22776,10 +22673,6 @@ body[data-work-mini~='raised'] .messages {
   display: grid;
   grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
 }
-#studio-view .studio-screen-head:has(> .studio-progress:not([hidden])) > #studio-kinds {
-  grid-column: 1;
-  justify-self: start;
-}
 #studio-view .studio-screen-head:has(> .studio-progress:not([hidden])) > .studio-progress {
   position: static;
   grid-column: 2;
@@ -23097,42 +22990,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
   padding: 12px;
   overflow: hidden;
 }
-#atelier #studio-view .studio-block.is-input #studio-kinds {
-  flex: none;
-  display: flex;
-  gap: 2px;
-  margin: 0;
-  padding: 3px;
-  background: rgba(238, 232, 222, 0.04);
-}
-#atelier #studio-view #studio-kinds .kind-tab {
-  flex: 1 1 0;
-  min-width: 0;
-  height: 30px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 0 6px;
-  color: var(--text-2);
-}
-#atelier #studio-view #studio-kinds .kind-tab svg {
-  width: 14px;
-  height: 14px;
-  flex: none;
-}
-#atelier #studio-view #studio-kinds .kind-tab .kind-tab-name {
-  display: inline;
-  font: 400 13px/1 var(--font-ui);
-  white-space: nowrap;
-}
-#atelier #studio-view #studio-kinds .kind-tab[aria-selected='true'] {
-  background: rgba(238, 232, 222, 0.1);
-  color: var(--ink);
-}
-#atelier #studio-view #studio-kinds .kind-tab:hover:enabled {
-  color: var(--ink);
-}
 /* La ligne : [lien vers la bobine] [Réglages] … [modèle ⌄]. Rien n'y est coupé par « … ». */
 #atelier #studio-view .studio-create-line {
   flex: none;
@@ -23179,7 +23036,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent);
   color: var(--accent);
 }
-#atelier #studio-view .studio-create-line button.glass-select.studio-model-pick,
 #atelier #studio-view .studio-create-line .studio-model-name {
   flex: 0 1 auto;
   width: auto;
@@ -23199,10 +23055,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
   display: flex;
   align-items: center;
   padding-right: 8px;
-}
-#atelier #studio-view .studio-create-line button.glass-select.studio-model-pick:hover:enabled {
-  background: rgba(238, 232, 222, 0.07);
-  color: var(--ink);
 }
 #atelier #studio-view .studio-create-line :is(.studio-model-pick, .studio-model-name).is-absent {
   color: var(--amber, #d9a24a);
@@ -23846,14 +23698,7 @@ body[data-view='studio'][data-chat='open'] #atelier {
 #atelier #bobine-view .montage-sort {
   width: auto;
   gap: 4px;
-  padding: 0 6px 0 8px;
-  font: 400 12.5px/1 var(--font-ui);
-  color: var(--text-1);
   flex-direction: row-reverse;
-}
-#atelier #bobine-view .montage-sort svg {
-  width: 12px;
-  height: 12px;
 }
 #atelier #bobine-view .montage-sort.is-open svg {
   transform: rotate(180deg);
@@ -27863,12 +27708,6 @@ body *:not(.room, .room *) {
 #atelier .studio-screen {
   border-radius: 0 !important;
 }
-#atelier #studio-view #studio-kinds {
-  border-radius: 0 !important;
-}
-#atelier #studio-view #studio-kinds .kind-tab {
-  border-radius: 0 !important;
-}
 #atelier .studio-go:not(.is-blank):not([role='progressbar']):not([aria-disabled='true']) :is(.studio-go-label, svg) {
   color: #11110f !important;
 }
@@ -28025,43 +27864,6 @@ body:not([data-view='studio']) #top .bobine-fil {
   box-shadow: inset 0 1px 0 var(--scope-edge);
 }
 
-/* Vidéo · Image · Son · 3D : des étiquettes gravées, un trait sous celle qui est choisie. */
-#atelier #studio-view #studio-kinds {
-  container: kinds / inline-size;
-  height: 36px;
-  padding: 0;
-  gap: 0;
-  background: transparent;
-  box-shadow: inset 0 -1px 0 var(--scope-edge);
-}
-#atelier #studio-view #studio-kinds .kind-tab {
-  height: 36px;
-  gap: 7px;
-  background: transparent;
-}
-#atelier #studio-view #studio-kinds .kind-tab[aria-selected='true'] {
-  box-shadow: inset 0 -1.5px 0 var(--ivory);
-}
-/* (0.6.896) Son nom sur une ligne de sa propre hauteur (1,5 la posait entre deux pixels, plus bas que son
-   pictogramme) ; l'espace après sa dernière lettre ne le décentre pas. */
-#atelier #studio-view #studio-kinds .kind-tab .kind-tab-name {
-  margin-right: -0.18em;
-  font: 500 10.5px/12px var(--font-ui);
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-}
-/* (0.6.896, Léo le 13/12 : « ce n'est pas responsive ») Dans une colonne où les quatre noms se touchent, seul le
-   type choisi garde le sien ; les autres sont leur pictogramme, leur nom sous la souris. Dans une grande fenêtre, les
-   quatre noms reviennent. */
-@container kinds (width < 372px) {
-  #atelier #studio-view #studio-kinds .kind-tab:not([aria-selected='true']) .kind-tab-name {
-    display: none;
-  }
-  #atelier #studio-view #studio-kinds .kind-tab[aria-selected='true'] {
-    flex: 0 0 auto;
-    padding: 0 16px;
-  }
-}
 
 /* Le pied du prompt : sans boîte dans la boîte ; Créer, l'ivoire plein. */
 #atelier .studio-tries {
@@ -29225,4 +29027,104 @@ body:not([data-view='studio'], [data-view='library'], [data-take]) #top-agent {
   justify-content: flex-end;
   gap: 6px;
   margin-top: 8px;
+}
+
+/* ───────── (0.6.938) Vidéo · Image · Son · 3D : le même rail que Chat · Studio · Archives (maquette « la barre du
+   haut »). Quatre onglets de même largeur, leur pictogramme ; seul le média choisi dit son mot. Le fond clair est
+   sous lui (--kind) et glisse de l'un à l'autre (studio.mjs, kinds). ───────── */
+#atelier #studio-view .studio-block.is-input #studio-kinds {
+  position: relative;
+  flex: none;
+  display: flex;
+  box-sizing: border-box;
+  height: 38px;
+  /* (À 8 px du haut du panneau, qui en laisse 12 tout autour ; à 12 de ses bords.) */
+  margin: -4px 0 0;
+  padding: 3px;
+  gap: 0;
+  background: rgba(20, 20, 19, 0.6);
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.12);
+}
+#atelier #studio-view #studio-kinds::before {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: calc((100% - 6px) / 4);
+  height: 32px;
+  background: rgba(236, 230, 221, 0.11);
+  box-shadow: inset 0 0 0 1px rgba(236, 230, 221, 0.1);
+  transform: translateX(calc(var(--kind, 0) * 100%));
+  pointer-events: none;
+}
+#atelier #studio-view #studio-kinds .kind-tab {
+  position: relative;
+  z-index: 1;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #807d77;
+  font: 400 13.5px/1 var(--font-ui);
+  transition: color 0.2s ease;
+}
+#atelier #studio-view #studio-kinds .kind-tab svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+}
+#atelier #studio-view #studio-kinds .kind-tab:hover:enabled {
+  color: #cfcac2;
+}
+#atelier #studio-view #studio-kinds .kind-tab[aria-selected='true'] {
+  color: #eee8de;
+  font-weight: 500;
+}
+#atelier #studio-view #studio-kinds .kind-tab:focus-visible {
+  outline: 2px solid #eee8de;
+  outline-offset: -2px;
+}
+#atelier #studio-view #studio-kinds .kind-tab .kind-tab-name {
+  display: none;
+  white-space: nowrap;
+}
+#atelier #studio-view #studio-kinds .kind-tab[aria-selected='true'] .kind-tab-name {
+  display: inline;
+}
+/* Le modèle (« LTX 2.5 ⌄ ») et le filtre des prises (« Tout ⌄ ») : le dessin de la pastille de la barre. */
+#atelier #studio-view .studio-create-line button.glass-select.studio-model-pick,
+#atelier #bobine-view .bobine-panel-tool.montage-sort {
+  flex: 0 1 auto;
+  width: auto;
+  min-width: 0;
+  max-width: none;
+  height: 32px;
+  min-height: 0;
+  padding: 0 10px;
+  border: 0;
+  background: rgba(20, 20, 19, 0.6);
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.12);
+  color: #cfcac2;
+  font: 400 14px/1 var(--font-ui);
+  white-space: nowrap;
+}
+#atelier #studio-view .studio-create-line button.glass-select.studio-model-pick:hover:enabled,
+#atelier #bobine-view .bobine-panel-tool.montage-sort:hover:enabled {
+  background-image: linear-gradient(rgba(238, 232, 222, 0.05) 0 0);
+  color: #eee8de;
+}
+#atelier #studio-view .studio-create-line button.glass-select.studio-model-pick::after {
+  border-color: #8a8781;
+  opacity: 1;
+}
+#atelier #bobine-view .bobine-panel-tool.montage-sort svg {
+  width: 12px;
+  height: 12px;
+  color: #8a8781;
 }

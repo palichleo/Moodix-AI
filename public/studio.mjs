@@ -9192,9 +9192,9 @@ export function setupStudio({
     if (!line.title) wholeWhenCut(line);
   }
   /**
-   * Image / Vidéo / Son, at the top left of the Studio: three tabs, their icons, their names for
-   * screen readers and in their tooltips. Each chooses its mode (chooseMode); from elsewhere, the
-   * Studio opens in that mode.
+   * Vidéo · Image · Son · 3D, at the top of the panel of creation: (0.6.938) a rail of four tabs, their icons, the name of
+   * the one chosen beside its icon, every name in its tooltip and for screen readers. Each chooses its mode (chooseMode);
+   * from elsewhere, the Studio opens in that mode.
    */
   function kinds() {
     const bar = kindsBar();
@@ -9240,6 +9240,22 @@ export function setupStudio({
       // (0.6.466) Free while the Studio makes a take of its own: the next request may be of another kind.
       tab.disabled = locked();
     }
+    // (0.6.938, maquette « la barre du haut ») The rail: its light background under the tab chosen (moodix.css, --kind),
+    // which glides to another one in 0,42 s. Drawn again with the Studio, the bar is put back into its panel, and a
+    // transition does not run on what was out of the page: its glide is played once the Studio is drawn, before the
+    // next frame.
+    const index = Math.max(0, MODES.findIndex(item => item.id === mode)),
+      was = Number(bar.dataset.kind ?? index);
+    bar.style?.setProperty?.('--kind', String(index));
+    bar.dataset.kind = String(index);
+    if (was !== index && !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+      queueMicrotask(() =>
+        bar.isConnected && bar.animate?.([{ transform: `translateX(${was * 100}%)` }, { transform: `translateX(${index * 100}%)` }], {
+          duration: 420,
+          easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
+          pseudoElement: '::before',
+        }),
+      );
   }
   /**
    * Image · Vidéo · Son are drawn in the head of the screen (form); without a screen (nothing ready to
