@@ -26,4 +26,5 @@ pub mod moe;
 pub mod placement;
 pub mod profils;
 pub mod sources;
+pub mod telechargements;
 pub mod workflows;

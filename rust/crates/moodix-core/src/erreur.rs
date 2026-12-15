@@ -78,6 +78,20 @@ codes! {
     TelechargementTropGros => "telechargement-trop-gros", 502;
     TelechargementArrete => "telechargement-arrete", 409;
     DisquePlein => "disque-plein", 507;
+    // Les téléchargements des modèles (lib/model-downloads.mjs, routes /api/downloads).
+    TelechargementEnCours => "telechargement-en-cours", 409;
+    TelechargementSeulementFournis => "telechargement-seulement-fournis", 400;
+    TelechargementRienAFaire => "telechargement-rien-a-faire", 400;
+    TelechargementSansSource => "telechargement-sans-source", 400;
+    TelechargementLicenceAConfirmer => "telechargement-licence-a-confirmer", 409;
+    TelechargementCompteHuggingFace => "telechargement-compte-hugging-face", 403;
+    TelechargementConversionIndisponible => "telechargement-conversion-indisponible", 409;
+    TelechargementFichierQuiNeConvientPas => "telechargement-fichier-qui-ne-convient-pas", 409;
+    TelechargementPlace => "telechargement-place", 507;
+    TelechargementDejaLa => "telechargement-deja-la", 409;
+    TelechargementSansDossier => "telechargement-sans-dossier", 400;
+    TelechargementModeleIntrouvable => "telechargement-modele-introuvable", 404;
+    JetonHuggingFaceInvalide => "jeton-hugging-face-invalide", 400;
     // Les références d'un projet (« #ref2 »), leurs fichiers et leurs envois.
     ProjetInvalide => "projet-invalide", 400;
     ProjetIntrouvable => "projet-introuvable", 404;
