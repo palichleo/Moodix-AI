@@ -94,3 +94,21 @@ async fn les_donnees_cochees_sans_les_modeles_gardent_les_modeles_dedans() {
     assert!(!e.donnees.join("output").exists());
     assert!(e.donnees.join("mes-notes.txt").is_file());
 }
+
+#[tokio::test]
+async fn moodix_ouvert_refuse_la_desinstallation() {
+    let ici = tempfile::tempdir().unwrap();
+    let (disposition, choix, _) = installe(ici.path(), &ici.path().join("r"), |_| {}).await;
+    let ecoute = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = ecoute.local_addr().unwrap().port();
+    let instance = choix.emplacements.donnees.join("moodix.instance");
+    fs::write(&instance, format!(r#"{{"pid":1,"port":{port},"version":"0.7.0"}}"#)).unwrap();
+    assert_eq!(
+        desinstaller(&disposition, false, false).unwrap_err().code,
+        Code::InstallationMoodixOuvert
+    );
+    assert!(disposition.actuelle().is_some(), "rien n'a été retiré");
+    drop(ecoute);
+    assert!(!moodix_ouvert(&choix.emplacements.donnees));
+    desinstaller(&disposition, false, false).unwrap();
+}

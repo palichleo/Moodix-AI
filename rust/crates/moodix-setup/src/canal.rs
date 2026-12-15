@@ -122,7 +122,7 @@ pub fn verifier(octets: &[u8], signature: &str, cles: &[VerifyingKey], canal: &s
     for paquet in lu.paquets.iter().chain(&lu.installeurs) {
         let empreinte =
             paquet.sha256.len() == 64 && paquet.sha256.bytes().all(|o| matches!(o, b'0'..=b'9' | b'a'..=b'f'));
-        if !empreinte || !paquet.adresse.starts_with("https://") {
+        if !empreinte || !reqwest::Url::parse(&paquet.adresse).is_ok_and(|a| moodix_net::adresse_permise(&a)) {
             return Err(refus("paquet mal décrit"));
         }
     }

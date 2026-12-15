@@ -79,6 +79,13 @@ pub struct Options {
 impl Options {
     /// Les emplacements : redirigés, sinon ceux du système, chacun remplacé par l'option qui le donne.
     pub fn emplacements(&self) -> Result<Emplacements, Probleme> {
+        // L'installeur posé dans une installation la soigne, elle, où qu'elle soit (une racine d'essai comprise).
+        if self.racine_essai.is_none()
+            && self.programme.is_none()
+            && let Some(installation) = self.installation_de_l_installeur()
+        {
+            return Ok(crate::entretien::emplacements_de(&installation));
+        }
         let mut e = match &self.racine_essai {
             Some(racine) => Emplacements::rediriger(&absolu(racine)),
             None => Emplacements::du_systeme().ok_or_else(|| {
@@ -103,6 +110,19 @@ impl Options {
             e.modeles = siens;
         }
         Ok(e)
+    }
+
+    /// L'installeur lui-même : celui qui tourne, ou l'original dont il est la copie de passage.
+    pub fn installeur(&self) -> PathBuf {
+        self.depuis_copie
+            .clone()
+            .or_else(|| std::env::current_exe().ok())
+            .unwrap_or_default()
+    }
+
+    /// L'installation où cet installeur est posé, s'il l'est.
+    fn installation_de_l_installeur(&self) -> Option<crate::disposition::Installation> {
+        crate::disposition::Disposition::de_l_outil(&self.installeur())?.installation()
     }
 
     pub fn adresses(&self) -> (String, String) {
@@ -135,9 +155,7 @@ pub fn absolu(chemin: &Path) -> PathBuf {
 
 /// D'où vient le paquet : sans réseau si on peut, sinon le manifeste signé du canal.
 pub async fn provenance(options: &Options) -> Result<Provenance, Probleme> {
-    let programme = std::env::current_exe().map_err(Probleme::interne)?;
-    let copie = options.depuis_copie.as_deref().unwrap_or(&programme);
-    if let Some(locale) = source::locale(copie, options.paquet.as_deref()) {
+    if let Some(locale) = source::locale(&options.installeur(), options.paquet.as_deref()) {
         return Ok(Provenance::Locale(locale));
     }
     let (adresse, signature) = options.adresses();
@@ -152,6 +170,36 @@ pub async fn provenance(options: &Options) -> Result<Provenance, Probleme> {
             "systeme",
             format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
         )),
+    }
+}
+
+/// Le paquet de la version `version` pour la réparer : donné, porté, posé à côté ; sinon celui du canal, s'il est
+/// de cette version (téléchargé et vérifié dans le dossier temporaire).
+pub async fn source_pour_reparer(options: &Options, version: &str, temporaire: &Path) -> Option<source::SourcePaquet> {
+    if let Some(locale) = source::locale(&options.installeur(), options.paquet.as_deref())
+        && source::manifeste(&locale).is_ok_and(|m| m.version == version)
+    {
+        return Some(locale);
+    }
+    let (adresse, signature) = options.adresses();
+    let lu = source::lire_canal(&adresse, &signature, &options.canal).await.ok()?;
+    if lu.version != version {
+        return None;
+    }
+    let paquet = lu.paquet()?.clone();
+    let vers = temporaire.join(source::nom_du_paquet(version));
+    source::telecharger(&paquet, &vers, &moodix_core::Annulation::new(), |_, _| {})
+        .await
+        .ok()?;
+    Some(source::SourcePaquet::Fichier(vers))
+}
+
+/// Le paquet téléchargé pour une réparation, effacé une fois servi (un paquet donné ou porté reste).
+pub fn oublier_le_telechargement(source: Option<&source::SourcePaquet>, temporaire: &Path) {
+    if let Some(source::SourcePaquet::Fichier(chemin)) = source
+        && chemin.starts_with(temporaire)
+    {
+        let _ = std::fs::remove_file(chemin);
     }
 }
 

@@ -55,6 +55,10 @@ fn main() -> ExitCode {
         );
         return ExitCode::FAILURE;
     };
+    // Ce qu'une mise à jour ou une réparation a mis de côté en remplaçant un programme qui tournait.
+    for outil in [installation.lanceur(), installation.installeur()] {
+        let _ = std::fs::remove_file(moodix_setup::paquet::avec_suffixe(&outil, ".ancien"));
+    }
     let Some(programme) = programme(&installation) else {
         noter(
             Some(&installation.racine),
@@ -91,6 +95,10 @@ fn lancer(mut commande: Command, racine: &Path, programme: &Path) -> ExitCode {
 
 #[cfg(not(unix))]
 fn lancer(mut commande: Command, racine: &Path, programme: &Path) -> ExitCode {
+    // Sans fenêtre de console : le lanceur n'en a pas, Moodix ouvre la sienne.
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    commande.creation_flags(CREATE_NO_WINDOW);
     match commande.spawn() {
         Ok(_) => ExitCode::SUCCESS,
         Err(erreur) => {

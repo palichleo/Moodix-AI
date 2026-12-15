@@ -11,7 +11,7 @@ use moodix_core::Probleme;
 use moodix_setup::assistant::{self, Options};
 use moodix_setup::disposition::Disposition;
 use moodix_setup::installation::{self, EtatTravail, Suivi, Travail};
-use moodix_setup::{entretien, machine, source, taille_en_mots};
+use moodix_setup::{entretien, machine, taille_en_mots};
 
 fn main() -> ExitCode {
     let options = Options::parse();
@@ -19,7 +19,10 @@ fn main() -> ExitCode {
         .emplacements()
         .map(|e| e.temporaire)
         .unwrap_or_else(|_| std::env::temp_dir());
-    if (options.entretien || options.desinstaller || options.reparer)
+    // Désinstaller efface l'installeur posé dans l'installation : sous Windows, un programme qui tourne ne
+    // s'efface pas, la copie de passage le fait. La fenêtre peut y mener depuis « Réparer ou désinstaller ».
+    let fenetre = cfg!(feature = "fenetre") && !options.sans_fenetre;
+    if (options.desinstaller || (fenetre && options.entretien))
         && assistant::relancer_depuis_une_copie(&options, &temporaire)
     {
         return ExitCode::SUCCESS;
@@ -34,6 +37,7 @@ fn main() -> ExitCode {
 /// Le terminal : une ligne par changement d'un travail.
 struct Terminal {
     arret: AtomicBool,
+    dernier: std::sync::Mutex<Option<(Travail, Option<u64>, String)>>,
 }
 
 impl Suivi for Terminal {
@@ -47,14 +51,16 @@ impl Suivi for Terminal {
         };
         match etat {
             EtatTravail::EnCours { fait, total, detail } => {
-                if total > 0 && fait < total && fait % (64 << 20) > 8 << 20 {
+                // Une ligne tous les dix pour cent, ou à chaque étape sans total.
+                let part = (fait * 100).checked_div(total);
+                let mut dernier = self.dernier.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                let cle = (travail, part.map(|p| p / 10), detail.clone());
+                if dernier.as_ref() == Some(&cle) {
                     return;
                 }
-                let part = (fait * 100)
-                    .checked_div(total)
-                    .map(|p| format!("{p} %"))
-                    .unwrap_or_default();
-                eprintln!("  {nom} · {detail} {part}");
+                *dernier = Some(cle);
+                let texte = part.map(|p| format!(" {p} %")).unwrap_or_default();
+                eprintln!("  {nom} · {detail}{texte}");
             }
             EtatTravail::Pret { detail } => eprintln!("✓ {nom} {detail}"),
             EtatTravail::PlusTard { detail } => eprintln!("· {nom} : plus tard. {detail}"),
@@ -86,6 +92,7 @@ fn terminal(options: Options) -> ExitCode {
         let disposition = Disposition::depuis_dossier(&emplacements.programme);
         let suivi = Terminal {
             arret: AtomicBool::new(false),
+            dernier: std::sync::Mutex::new(None),
         };
         if options.machine {
             let bilan = machine::reconnaitre().await;
@@ -126,10 +133,11 @@ fn terminal(options: Options) -> ExitCode {
             };
         }
         if options.reparer {
-            let programme = std::env::current_exe().unwrap_or_default();
-            let copie = options.depuis_copie.clone().unwrap_or(programme);
-            let locale = source::locale(&copie, options.paquet.as_deref());
-            return match entretien::reparer(&disposition, locale.as_ref(), |_, _| {}) {
+            let version = disposition.actuelle().map(|a| a.version).unwrap_or_default();
+            let locale = assistant::source_pour_reparer(&options, &version, &emplacements.temporaire).await;
+            let fait = entretien::reparer(&disposition, locale.as_ref(), |_, _| {});
+            assistant::oublier_le_telechargement(locale.as_ref(), &emplacements.temporaire);
+            return match fait {
                 Ok(fait) => {
                     eprintln!("✓ {} fichiers vérifiés, {} remis", fait.verifies, fait.remis.len());
                     for remis in &fait.remis {
@@ -194,9 +202,6 @@ fn terminal(options: Options) -> ExitCode {
 /// L'installeur posé dans l'installation, une fois la copie de passage lancée : effacé avec le reste.
 fn effacer_l_original(options: &Options) {
     if let Some(original) = &options.depuis_copie {
-        let _ = std::fs::remove_file(original);
-        if let Some(dossier) = original.parent() {
-            let _ = std::fs::remove_dir(dossier);
-        }
+        moodix_setup::entretien::effacer_l_installeur(original);
     }
 }

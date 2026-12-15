@@ -24,7 +24,7 @@ use crate::disposition::Disposition;
 use crate::emplacements::Emplacements;
 use crate::installation::{self, EtatTravail, Suivi, Travail};
 use crate::machine::{self, Bilan};
-use crate::source::{self, SourcePaquet};
+use crate::source;
 use crate::{entretien, taille_en_mots};
 
 const PAGE: &str = include_str!("../interface/installeur.html");
@@ -227,9 +227,8 @@ fn recevoir(etat: &Arc<Etat>, fenetre: &Window, texte: &str, controle: &mut Cont
 fn depart(etat: &Arc<Etat>) {
     let emplacements = garde(&etat.emplacements).clone();
     let disposition = Disposition::depuis_dossier(&emplacements.programme);
-    let programme = std::env::current_exe().unwrap_or_default();
-    let copie = etat.options.depuis_copie.clone().unwrap_or(programme);
-    let paquet = source::locale(&copie, etat.options.paquet.as_deref()).and_then(|s| source::manifeste(&s).ok());
+    let paquet = source::locale(&etat.options.installeur(), etat.options.paquet.as_deref())
+        .and_then(|s| source::manifeste(&s).ok());
     let installee = disposition.actuelle().map(|a| a.version);
     let interrompue = installation::interrompue(&emplacements.programme).is_some();
     let mode = if interrompue {
@@ -418,12 +417,22 @@ fn installer(etat: &Arc<Etat>, message: &Value, deja: Option<installation::Choix
 
 fn reparer(etat: &Arc<Etat>) {
     let pour = etat.clone();
-    etat.execution.spawn_blocking(move || {
-        let disposition = Disposition::depuis_dossier(&garde(&pour.emplacements).programme);
-        let programme = std::env::current_exe().unwrap_or_default();
-        let copie = pour.options.depuis_copie.clone().unwrap_or(programme);
-        let locale: Option<SourcePaquet> = source::locale(&copie, pour.options.paquet.as_deref());
-        match entretien::reparer(&disposition, locale.as_ref(), |_, _| {}) {
+    etat.execution.spawn(async move {
+        let (disposition, temporaire) = {
+            let e = garde(&pour.emplacements);
+            (Disposition::depuis_dossier(&e.programme), e.temporaire.clone())
+        };
+        let version = disposition.actuelle().map(|a| a.version).unwrap_or_default();
+        let locale = assistant::source_pour_reparer(&pour.options, &version, &temporaire).await;
+        let fait = tokio::task::spawn_blocking(move || {
+            let fait = entretien::reparer(&disposition, locale.as_ref(), |_, _| {});
+            assistant::oublier_le_telechargement(locale.as_ref(), &temporaire);
+            fait
+        })
+        .await
+        .map_err(Probleme::interne)
+        .and_then(|r| r);
+        match fait {
             Ok(fait) => pour.envoyer(json!({ "type": "repare", "verifies": fait.verifies, "remis": fait.remis })),
             Err(probleme) => {
                 pour.envoyer(json!({ "type": "erreur", "sorte": sorte(&probleme), "texte": probleme.texte() }))
@@ -439,7 +448,7 @@ fn desinstaller(etat: &Arc<Etat>, donnees: bool, modeles: bool) {
         match entretien::desinstaller(&disposition, donnees, modeles) {
             Ok(fait) => {
                 if let Some(original) = &pour.options.depuis_copie {
-                    let _ = std::fs::remove_file(original);
+                    entretien::effacer_l_installeur(original);
                 }
                 pour.envoyer(json!({ "type": "desinstalle", "restes": fait.restes }));
             }

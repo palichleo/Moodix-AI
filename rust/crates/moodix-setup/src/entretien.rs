@@ -141,7 +141,27 @@ pub fn emplacements_de(installation: &Installation) -> crate::emplacements::Empl
             .and_then(Path::parent)
             .map(Path::to_path_buf),
         registre: integration.registre.clone(),
-        temporaire: std::env::temp_dir(),
+        // Une installation d'essai a ses fichiers de passage dans sa racine, comme le reste.
+        temporaire: installation
+            .configuration
+            .as_deref()
+            .and_then(Path::parent)
+            .map_or_else(std::env::temp_dir, |racine| racine.join("Temp")),
+    }
+}
+
+/// L'installeur posé dans l'installation, une fois sa copie de passage au travail : il vient de s'arrêter, Windows
+/// le rend dans l'instant (quelques secondes au plus). Puis le dossier du programme, s'il est vide.
+pub fn effacer_l_installeur(original: &Path) {
+    for _ in 0..50 {
+        match fs::remove_file(original) {
+            Ok(()) => break,
+            Err(erreur) if erreur.kind() == std::io::ErrorKind::NotFound => break,
+            Err(_) => std::thread::sleep(std::time::Duration::from_millis(100)),
+        }
+    }
+    if let Some(dossier) = original.parent() {
+        let _ = fs::remove_dir(dossier);
     }
 }
 
@@ -213,11 +233,29 @@ pub struct Desinstallation {
     pub restes: Vec<String>,
 }
 
+/// Moodix tourne sur ces données : `moodix.instance` dit son port, et le port répond.
+pub fn moodix_ouvert(donnees: &Path) -> bool {
+    let Some(instance) = disposition::lire_json::<serde_json::Value>(&donnees.join("moodix.instance")) else {
+        return false;
+    };
+    let Some(port) = instance["port"].as_u64().and_then(|p| u16::try_from(p).ok()) else {
+        return false;
+    };
+    std::net::TcpStream::connect_timeout(
+        &std::net::SocketAddr::from(([127, 0, 0, 1], port)),
+        std::time::Duration::from_millis(500),
+    )
+    .is_ok()
+}
+
 /// Désinstalle. `donnees`, `modeles` : les deux cases, décochées par défaut.
 pub fn desinstaller(disposition: &Disposition, donnees: bool, modeles: bool) -> Result<Desinstallation, Probleme> {
     let installation = disposition
         .installation()
         .ok_or_else(|| disposition::non_installe(&disposition.racine))?;
+    if moodix_ouvert(&installation.donnees) {
+        return Err(Probleme::new(Code::InstallationMoodixOuvert));
+    }
     let mut fait = Desinstallation {
         restes: integration::retirer(&installation.integration),
         ..Desinstallation::default()

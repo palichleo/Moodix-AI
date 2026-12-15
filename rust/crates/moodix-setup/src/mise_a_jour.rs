@@ -29,6 +29,8 @@ use crate::sur;
 use crate::version::Version;
 
 pub const STATUT: &str = "update-status.json";
+/// La dernière version qui n'a pas démarré : elle n'est plus proposée (une plus récente, si).
+const REFUSEE: &str = "version-refusee.json";
 const DOSSIER: &str = "mises-a-jour";
 
 pub fn dossier(donnees: &Path) -> PathBuf {
@@ -49,7 +51,13 @@ pub async fn chercher(
     let lu: Canal = source::lire_canal(adresses.0, adresses.1, nom).await?;
     let fichier_vu = dossier(donnees).join("canal-vu.json");
     let vu = canal::dernier_vu(&fichier_vu);
-    let offre = canal::offre(&lu, &installee, &vu)?;
+    let mut offre = canal::offre(&lu, &installee, &vu)?;
+    let refusee: Option<String> = disposition::lire_json(&dossier(donnees).join(REFUSEE));
+    if let Offre::Nouvelle { version, .. } = &offre
+        && refusee.as_deref() == Some(version.to_string().as_str())
+    {
+        offre = Offre::Rien;
+    }
     if vu.canal != lu.canal || lu.numero > vu.numero {
         disposition::ecrire_json(
             &fichier_vu,
@@ -417,6 +425,11 @@ fn revenir(plan: &Plan, disposition: &Disposition, sauvegarde: Option<&Path>, ra
             None,
         );
     }
+    // Cette version ne sera plus proposée : seule une plus récente le sera. Son dossier part.
+    if let Err(probleme) = disposition::ecrire_json(&dossier(&plan.donnees).join(REFUSEE), &plan.version) {
+        tracing::warn!("{probleme}");
+    }
+    let _ = sur::effacer_dossier(&disposition.version(&plan.version));
     match lancer_et_confirmer(plan, disposition, &plan.precedente) {
         Ok(enfant) => finir(
             "rolled-back",

@@ -85,9 +85,9 @@ impl fmt::Display for Version {
     }
 }
 
-/// La version de ce programme (celle du workspace).
+/// La version de ce programme (moodix_core::VERSION).
 pub fn courante() -> Option<Version> {
-    Version::lire(env!("CARGO_PKG_VERSION"))
+    Version::lire(moodix_core::VERSION)
 }
 
 #[cfg(test)]

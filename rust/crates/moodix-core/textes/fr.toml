@@ -684,6 +684,7 @@
 "installation-plus-recente" = "Une version plus récente de Moodix est déjà installée ({installee})."
 "installation-dossier-refuse" = "Ce dossier ne peut pas recevoir Moodix : {raison}"
 "installation-interrompue" = "Une installation a été interrompue dans {dossier} : reprenez-la ou annulez-la d’abord."
+"installation-moodix-ouvert" = "Moodix est ouvert : fermez-le avant de le désinstaller."
 "installation-creation-mac" = "Pas encore sur Mac"
 "installation-creation-sans-nvidia" = "Demande une carte NVIDIA"
 "installation-creation-processeur" = "Demande un processeur x64"
