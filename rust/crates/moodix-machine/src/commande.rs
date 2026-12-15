@@ -1,0 +1,168 @@
+//! Demander quelque chose à un programme du système (nvidia-smi, PowerShell, `--version` d'un moteur) et lire sa
+//! réponse, lié à Moodix et borné dans le temps.
+
+use std::ffi::OsStr;
+use std::sync::Arc;
+use std::time::Duration;
+
+use futures_util::future::BoxFuture;
+use tokio::io::AsyncReadExt;
+use tokio::sync::Mutex;
+
+use crate::processus::{self, Commande};
+
+/// Ce qu'un programme a répondu : son code de sortie (rien : tué par un signal) et ce qu'il a écrit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reponse {
+    pub code: Option<i32>,
+    pub sortie: String,
+}
+
+/// Ce qui est gardé de ce qu'un programme écrit (`runVersion`).
+const GARDE: usize = 8000;
+
+/// Lance `programme` et rend ce qu'il a écrit (sa sortie et ses erreurs, dans l'ordre d'arrivée) ; rien quand il
+/// ne démarre pas ou ne finit pas à temps (`runVersion`).
+pub async fn executer<S: AsRef<OsStr>>(
+    programme: impl AsRef<OsStr>,
+    arguments: &[S],
+    variables: &[(String, String)],
+    delai: Duration,
+) -> Option<Reponse> {
+    let mut commande = Commande::new(programme).arguments(arguments);
+    for (nom, valeur) in variables {
+        commande = commande.variable(nom, valeur);
+    }
+    let mut enfant = processus::lancer(commande).await.ok()?;
+    let ecrit = Arc::new(Mutex::new(Vec::<u8>::new()));
+    let lire = |flux: Option<Box<dyn tokio::io::AsyncRead + Unpin + Send>>| {
+        let ecrit = ecrit.clone();
+        async move {
+            let Some(mut flux) = flux else {
+                return;
+            };
+            let mut tampon = [0u8; 4096];
+            while let Ok(n) = flux.read(&mut tampon).await {
+                if n == 0 {
+                    break;
+                }
+                let mut ecrit = ecrit.lock().await;
+                if ecrit.len() < GARDE {
+                    ecrit.extend_from_slice(&tampon[..n]);
+                }
+            }
+        }
+    };
+    let sortie = enfant
+        .sortie()
+        .map(|s| Box::new(s) as Box<dyn tokio::io::AsyncRead + Unpin + Send>);
+    let erreurs = enfant
+        .erreurs()
+        .map(|s| Box::new(s) as Box<dyn tokio::io::AsyncRead + Unpin + Send>);
+    let travail = async {
+        tokio::join!(lire(sortie), lire(erreurs));
+        enfant.attendre().await
+    };
+    let fin = match tokio::time::timeout(delai, travail).await {
+        Ok(Ok(fin)) => fin,
+        Ok(Err(_)) | Err(_) => {
+            let _ = enfant.tuer().await;
+            return None;
+        }
+    };
+    let octets = ecrit.lock().await;
+    Some(Reponse {
+        code: fin.code(),
+        sortie: String::from_utf8_lossy(&octets).into_owned(),
+    })
+}
+
+/// Lit la sortie entière d'un programme, ou rien (absent, en échec, trop long) : `execFile` de l'ancien code.
+pub type Lire = Arc<dyn Fn(String, Vec<String>, Duration) -> BoxFuture<'static, String> + Send + Sync>;
+
+/// La lecture réelle : la sortie seule, vide si le programme échoue.
+pub fn lire_systeme() -> Lire {
+    Arc::new(|programme, arguments, delai| {
+        Box::pin(async move {
+            let commande = Commande::new(&programme).arguments(&arguments);
+            let Ok(mut enfant) = processus::lancer(commande).await else {
+                return String::new();
+            };
+            let mut sortie = enfant.sortie();
+            let travail = async {
+                let mut octets = Vec::new();
+                if let Some(sortie) = sortie.as_mut() {
+                    // Un mégaoctet au plus, comme execFile.
+                    let _ = sortie.take(1 << 20).read_to_end(&mut octets).await;
+                }
+                (octets, enfant.attendre().await)
+            };
+            match tokio::time::timeout(delai, travail).await {
+                Ok((octets, Ok(fin))) if fin.success() => String::from_utf8_lossy(&octets).into_owned(),
+                Ok(_) | Err(_) => String::new(),
+            }
+        })
+    })
+}
+
+/// `parseFloat` de JavaScript : le nombre au début du texte, ou rien.
+pub fn nombre_js(texte: &str) -> Option<f64> {
+    let texte = texte.trim_start();
+    let octets = texte.as_bytes();
+    let mut fin = 0;
+    if matches!(octets.first(), Some(b'+' | b'-')) {
+        fin = 1;
+    }
+    if texte[fin..].starts_with("Infinity") {
+        return texte[..fin + 8].parse::<f64>().ok().or(Some(f64::INFINITY));
+    }
+    let debut_chiffres = fin;
+    while octets.get(fin).is_some_and(u8::is_ascii_digit) {
+        fin += 1;
+    }
+    let mut chiffres = fin > debut_chiffres;
+    if octets.get(fin) == Some(&b'.') {
+        let point = fin;
+        fin += 1;
+        while octets.get(fin).is_some_and(u8::is_ascii_digit) {
+            fin += 1;
+        }
+        chiffres |= fin > point + 1;
+        if !chiffres {
+            return None;
+        }
+    }
+    if !chiffres {
+        return None;
+    }
+    if matches!(octets.get(fin), Some(b'e' | b'E')) {
+        let mut exposant = fin + 1;
+        if matches!(octets.get(exposant), Some(b'+' | b'-')) {
+            exposant += 1;
+        }
+        let debut = exposant;
+        while octets.get(exposant).is_some_and(u8::is_ascii_digit) {
+            exposant += 1;
+        }
+        if exposant > debut {
+            fin = exposant;
+        }
+    }
+    texte[..fin].parse::<f64>().ok().filter(|n| n.is_finite())
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+
+    #[test]
+    fn parse_float_comme_javascript() {
+        assert_eq!(nombre_js(" 38.12 W"), Some(38.12));
+        assert_eq!(nombre_js("12282"), Some(12282.0));
+        assert_eq!(nombre_js("[N/A]"), None);
+        assert_eq!(nombre_js(".5"), Some(0.5));
+        assert_eq!(nombre_js("8."), Some(8.0));
+        assert_eq!(nombre_js("-3e2x"), Some(-300.0));
+        assert_eq!(nombre_js(""), None);
+    }
+}

@@ -67,6 +67,27 @@ codes! {
     BaseIllisible => "base-illisible", 500;
     BaseTropRecente => "base-trop-recente", 500;
     SauvegardeBaseImpossible => "sauvegarde-base-impossible", 500;
+    // La machine (moodix-machine) : choisir un fichier, ouvrir un dossier ou un lien, le raccourci du Bureau.
+    TypeDeFichierInvalide => "type-de-fichier-invalide", 400;
+    CheminInitialInvalide => "chemin-initial-invalide", 400;
+    ReponseSelecteurTropLongue => "reponse-selecteur-trop-longue", 400;
+    SelecteurEchoue => "selecteur-echoue", 400;
+    AucunSelecteur => "aucun-selecteur", 503;
+    SelecteurIndisponible => "selecteur-indisponible", 503;
+    FichierSelectionneInvalide => "fichier-selectionne-invalide", 400;
+    SelectionnezGguf => "selectionnez-gguf", 400;
+    SelectionnezSafetensors => "selectionnez-safetensors", 400;
+    SelectionnezJson => "selectionnez-json", 400;
+    SelectionnezExe => "selectionnez-exe", 400;
+    ChoixFichierEnCours => "choix-fichier-en-cours", 409;
+    ArretezLeModele => "arretez-le-modele", 409;
+    AucunDossierAOuvrir => "aucun-dossier-a-ouvrir", 400;
+    DossierNonOuvrable => "dossier-non-ouvrable", 400;
+    DossierAbsent => "dossier-absent", 404;
+    LienNonOuvrable => "lien-non-ouvrable", 400;
+    RaccourciSansProgramme => "raccourci-sans-programme", 409;
+    RaccourciEchoue => "raccourci-echoue", 502;
+    RaccourciAbsent => "raccourci-absent", 502;
     // Ce que personne n'a prévu : le détail va dans le journal, jamais à la page.
     ErreurInattendue => "erreur-inattendue", 500;
 }
