@@ -32,6 +32,10 @@ pub struct Interieur {
     pub file: Arc<File>,
     /// Donné pour arrêter le serveur proprement.
     pub arret: Annulation,
+    /// La machine : l'ordinateur en direct (moodix-machine).
+    pub machine: crate::routes::machine::Machine,
+    /// Les builds de llama.cpp (moodix-models).
+    pub llama: crate::routes::llama::Llama,
 }
 
 impl Etat {

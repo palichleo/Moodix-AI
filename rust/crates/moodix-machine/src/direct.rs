@@ -89,8 +89,6 @@ pub struct Sources {
     pub qui: Box<dyn Fn() -> String + Send + Sync>,
     /// La carte mesurée quand il y en a plusieurs (celle de la génération) ; rien : celle que nvidia-smi écrit.
     pub carte: Box<dyn Fn() -> Option<String> + Send + Sync>,
-    /// Le dossier des modèles.
-    pub dossier_modeles: Box<dyn Fn() -> Option<PathBuf> + Send + Sync>,
     pub lire: Lire,
     pub mesures: Mesures,
     /// `win32`, `linux`, `darwin`.
@@ -108,12 +106,10 @@ impl Sources {
     pub fn systeme(
         qui: Box<dyn Fn() -> String + Send + Sync>,
         carte: Box<dyn Fn() -> Option<String> + Send + Sync>,
-        dossier_modeles: Box<dyn Fn() -> Option<PathBuf> + Send + Sync>,
     ) -> Self {
         Sources {
             qui,
             carte,
-            dossier_modeles,
             lire: crate::commande::lire_systeme(),
             mesures: mesures_systeme(),
             plateforme: crate::detection::systeme().into(),
@@ -287,16 +283,20 @@ impl Direct {
         self.cartes.get_or_init(|| lire_cartes(&self.sources.lire)).await
     }
 
-    /// Ce qu'est l'ordinateur : lu une fois, puis gardé ; le disque des modèles (`disque`) relu après une minute.
-    pub async fn infos(&self, disque: bool) -> Value {
+    /// Ce qu'est l'ordinateur : lu une fois, puis gardé ; le disque des modèles (`dossier`, rien : pas de disque
+    /// dit) relu après une minute.
+    pub async fn infos(&self, dossier: Option<PathBuf>) -> Value {
         let fixe = self.fixe.get_or_init(|| self.lire_infos()).await.clone();
         let mut infos = fixe.as_object().cloned().unwrap_or_default();
-        let place = if disque { self.disque().await } else { Value::Null };
+        let place = match dossier {
+            Some(dossier) => self.disque(dossier).await,
+            None => Value::Null,
+        };
         infos.insert("disk".into(), place);
         Value::Object(infos)
     }
 
-    async fn disque(&self) -> Value {
+    async fn disque(&self, dossier: PathBuf) -> Value {
         let mut garde = self.disque.lock().await;
         let maintenant = (self.sources.horloge)();
         if let Some((quand, valeur)) = garde.as_ref()
@@ -304,13 +304,9 @@ impl Direct {
         {
             return valeur.clone();
         }
-        let dossier = (self.sources.dossier_modeles)();
-        let valeur = match dossier {
-            None => Value::Null,
-            Some(dossier) => tokio::task::spawn_blocking(move || disque_des_modeles(&dossier))
-                .await
-                .unwrap_or(Value::Null),
-        };
+        let valeur = tokio::task::spawn_blocking(move || disque_des_modeles(&dossier))
+            .await
+            .unwrap_or(Value::Null);
         *garde = Some((maintenant, valeur.clone()));
         valeur
     }
@@ -499,3 +495,11 @@ fn peser(dossier: &Path, jusqu_a: Instant) -> Option<u64> {
 
 #[cfg(test)]
 mod essais;
+
+/// La mémoire vive de cet ordinateur, en octets : toute, et ce qui est libre (les fichiers que le système garde
+/// comptent comme libres).
+pub fn memoire_vive() -> (u64, u64) {
+    let mut systeme = System::new();
+    systeme.refresh_memory();
+    (systeme.total_memory(), systeme.available_memory())
+}

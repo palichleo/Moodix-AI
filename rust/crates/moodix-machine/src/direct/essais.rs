@@ -35,7 +35,6 @@ fn direct(inactif: Duration, lire: Lire) -> (Arc<Direct>, Faux) {
     let sources = Sources {
         qui: Box::new(move || q.lock().unwrap().clone()),
         carte: Box::new(|| None),
-        dossier_modeles: Box::new(|| None),
         lire,
         mesures: Arc::new(move |arguments| {
             let (envoi, reception) = mpsc::unbounded_channel();
@@ -143,7 +142,7 @@ async fn ce_qu_est_l_ordinateur_lu_une_fois() {
         }
     });
     let (direct, _faux) = direct(Duration::from_secs(15), lire);
-    let infos = direct.infos(true).await;
+    let infos = direct.infos(None).await;
     assert_eq!(
         infos["gpu"],
         json!({ "name": "RTX 4070 SUPER", "memory": 12282u64 << 20, "driver": "621.40" })
@@ -157,7 +156,7 @@ async fn ce_qu_est_l_ordinateur_lu_une_fois() {
         [&json!(14), &json!(3.5)]
     );
     assert_eq!(infos["disk"], Value::Null);
-    direct.infos(true).await;
+    direct.infos(None).await;
     let programmes: Vec<String> = demandes
         .lock()
         .unwrap()
@@ -177,7 +176,7 @@ async fn chaque_carte_dans_l_ordre_de_nvidia_smi_ou_par_sa_place_avec_un_pilote_
         "NVIDIA GeForce RTX 3090, 24576, 621.40, GPU-1a2b3c4d-0000-1111-2222-333344445555, 00000000:01:00.0, 8.6\r\nNVIDIA GeForce RTX 4070 SUPER, 12282, 621.40, GPU-9f8e7d6c-0000-1111-2222-333344445555, 00000000:02:00.0, 8.9\r\n".into()
     });
     let (direct, _faux) = direct(Duration::from_secs(15), lire);
-    let infos = direct.infos(false).await;
+    let infos = direct.infos(None).await;
     assert!(demandes.lock().unwrap()[0].contains("uuid,pci.bus_id,compute_cap"));
     assert_eq!(
         infos["gpu"],

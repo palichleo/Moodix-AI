@@ -1018,6 +1018,8 @@ dependencies = [
  "moodix-core",
  "moodix-create",
  "moodix-engines",
+ "moodix-machine",
+ "moodix-models",
  "moodix-store",
  "rand",
  "serde",

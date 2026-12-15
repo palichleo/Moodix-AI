@@ -245,6 +245,7 @@ async fn chaque_route_pas_encore_portee_repond_501_et_les_autres_comme_avant() {
     let entetes = [("Authorization", cle.as_str()), ("Content-Type", "application/json")];
     let inventaire = include_str!("../src/routes/donnees.rs").to_string()
         + include_str!("../src/routes/machine.rs")
+        + include_str!("../src/routes/llama.rs")
         + include_str!("../src/routes/modeles.rs")
         + include_str!("../src/routes/moteurs.rs")
         + include_str!("../src/routes/creation.rs")
@@ -268,8 +269,8 @@ async fn chaque_route_pas_encore_portee_repond_501_et_les_autres_comme_avant() {
         vues += 1;
     }
     // Portées à l'étape 2 (références, bobines, Distribution, vignettes) : 15 routes, essayées par
-    // tests/references_bobines.rs.
-    let portees = 15;
+    // tests/references_bobines.rs ; à l'étape 3, la machine (6) et llama.cpp (5), par tests/machine_llama.rs.
+    let portees = 15 + 6 + 5;
     assert!(vues + portees > 180, "{vues} routes seulement");
     let inconnue = demander(&lance, "GET /api/inconnue", &entetes, "").await;
     assert_eq!(

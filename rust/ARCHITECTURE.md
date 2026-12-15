@@ -78,7 +78,8 @@ du serveur appelle chacune et vérifie le 501 (une route portée et oubliée dan
 | systeme | server | 1 (8 pour `/api/lifecycle`, `/api/relaunch`) | 5 |
 | donnees | store | 2 | 47 |
 | machine | machine | 3 | 6 |
-| modeles | models | 3 | 27 |
+| modeles | models | 3 | 20 |
+| llama (llama.cpp, LLM conseillé) | models | 3 | 7 |
 | moteurs | engines | 4 | 22 |
 | creation | create | 5 | 33 |
 | agent | agent | 6 | 25 |
