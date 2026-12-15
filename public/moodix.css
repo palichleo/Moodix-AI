@@ -28116,6 +28116,12 @@ body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='ope
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+/* (0.6.939) Le contour du focus, 2 px ivoire (#eee8de) : la règle unique du focus (:focus-visible, plus haut) prend --focus,
+   que la barre, son panneau et sa petite fenêtre, le rail des médias, la bande de la bobine et son menu donnent en
+   ivoire ; ailleurs, l'accent de la salle. */
+:is(#top, .thread-panel, .thread-pop, .bobine-menu, #studio-kinds, #bobine-view .bobine-side, #bobine-view .bobine-zoom) {
+  --focus: #eee8de;
+}
 #top :focus-visible {
   outline: 2px solid #eee8de;
   outline-offset: 2px;

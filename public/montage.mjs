@@ -1870,16 +1870,20 @@ export function setupMontage({
     document?.addEventListener?.('pointerdown', besideMenu, true);
     (rows.querySelector?.('.is-open > .bobine-menu-pick') ?? rows.querySelector?.('.bobine-menu-pick'))?.focus?.();
   }
-  /** Over the bobine, its foot 7 px above it, 8 px from its left edge; shorter, never over it, in a low window. */
+  /**
+   * Over the bobine, its foot 7 px above it, 8 px from its left edge; never over it, nor over the bar of the top: shorter
+   * then, its list scrolling.
+   */
   function placeMenu() {
     if (!sideMenu) return;
     const block = live.timeline?.getBoundingClientRect?.();
     if (!block) return;
     const { box } = sideMenu,
-      above = block.top - 7;
+      above = block.top - 7,
+      floor = (page?.document?.getElementById?.('top')?.getBoundingClientRect?.()?.bottom ?? 0) + 8;
     box.style.left = Math.round(block.left + 8) + 'px';
-    box.style.maxHeight = Math.max(120, Math.round(above - 8)) + 'px';
-    box.style.top = Math.round(Math.max(8, above - (box.offsetHeight || 0))) + 'px';
+    box.style.maxHeight = Math.max(120, Math.round(above - floor)) + 'px';
+    box.style.top = Math.round(Math.max(floor, above - (box.offsetHeight || 0))) + 'px';
   }
   function besideMenu(event) {
     if (!sideMenu) return;

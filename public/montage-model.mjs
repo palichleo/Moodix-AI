@@ -1067,17 +1067,21 @@ export function folderName(name) {
  * (0.6.459, Bobine Pro, B01) The marks of the ruler of a timeline `seconds` long on `width` pixels: a short one at each
  * step, a longer one at each `long`, « 0:10 » at each `label` (a second, 5 s and 10 s in the maquette, at 24 px a
  * second). The steps keep the marks `gap` pixels apart at least, and the words `words`: zoomed out, a mark every 2 s,
- * 5 s… and a word every 20 s, 30 s, minute… Each mark: { at (seconds), tier: 'short' | 'long' | 'label' }.
+ * 5 s… and a word every 20 s, 30 s, minute… (0.6.939, maquette « la barre du haut ») Zoomed in far, a word every 5 s, then
+ * every second, once they are `NEAR_WORDS` pixels apart. Each mark: { at (seconds), tier: 'short' | 'long' | 'label' }.
  */
 export const RULER_GAP = 14,
   RULER_WORDS = 64;
 const TICKS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600],
-  WORDS = [10, 20, 30, 60, 120, 300, 600, 1200, 1800, 3600, 7200];
+  WORDS = [1, 5, 10, 20, 30, 60, 120, 300, 600, 1200, 1800, 3600, 7200],
+  NEAR_WORDS = 240;
 export function rulerMarks(seconds, width, { gap = RULER_GAP, words = RULER_WORDS, most = 2000 } = {}) {
   const perSecond = seconds > 0 && width > 0 ? width / seconds : 0;
   if (!perSecond) return [];
   const tick = TICKS.find(step => step * perSecond >= gap) ?? TICKS.at(-1),
-    label = WORDS.find(step => step % tick === 0 && step * perSecond >= words) ?? tick * Math.ceil(words / (tick * perSecond)),
+    label =
+      WORDS.find(step => step % tick === 0 && step * perSecond >= (step < 10 ? Math.max(words, NEAR_WORDS) : words)) ??
+      tick * Math.ceil(words / (tick * perSecond)),
     // (Half the step of the words when the marks fall on it: 5 s between the words of 10 s.)
     long = label / 2 > tick && (label / 2) % tick === 0 ? label / 2 : label,
     marks = [];

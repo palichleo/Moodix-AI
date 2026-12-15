@@ -449,6 +449,9 @@ test('the ruler of the Bobine: a mark a second, a longer one every 5 s, « 0:10 
   assert.deepEqual(steps(300, 1000), [5, 10, 20, 61]);
   assert.deepEqual(steps(600, 1000), [10, 30, 60, 61]);
   assert.deepEqual(steps(3600, 1200), [60, null, 300, 61]);
+  // (0.6.939) Zoomed in far, the words come closer, never under 240 px apart: every 5 s, then every second.
+  assert.deepEqual(steps(70, 70 * 120), [1, null, 5, 71]);
+  assert.deepEqual(steps(10, 4800), [1, null, 1, 11]);
   // Nothing measured, nothing laid.
   assert.deepEqual([rulerMarks(80, 0), rulerMarks(0, 1000)], [[], []]);
   assert.deepEqual([0, 10, 59.6, 600, 3599, 3600, 3725].map(rulerWord), ['0:00', '0:10', '1:00', '10:00', '59:59', '1:00:00', '1:02:05']);
