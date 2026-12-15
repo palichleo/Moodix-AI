@@ -275,14 +275,19 @@ fn un_serveur_lent_a_ecouter_est_attendu_le_temps_donne() {
     drop(ecoute);
     let donnees = tempfile::tempdir().unwrap();
     let cible = cible(port, donnees.path());
+    // Il n'écoute qu'une fois la première attente finie, puis encore un peu après : jamais d'avance sur elle, même
+    // quand la machine est chargée.
+    let (finie, premiere_attente) = std::sync::mpsc::channel::<()>();
     let lance = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(900));
+        let _ = premiere_attente.recv();
+        std::thread::sleep(Duration::from_millis(400));
         Faux::sur(TcpListener::bind(("127.0.0.1", port)).unwrap(), |_, flux| {
             json_ecrit(flux, 200, &bref(false))
         })
     });
     let echec = attendre(&cible, None, Duration::from_millis(300), None, &jamais).unwrap_err();
     assert_eq!(echec.texte(), "Le démarrage de l’application n’a pas pu être confirmé.");
+    finie.send(()).unwrap();
     let trouve = attendre(&cible, None, Duration::from_secs(10), None, &jamais).unwrap();
     assert_eq!(trouve.jeton, "jeton");
     drop(lance.join().unwrap());
