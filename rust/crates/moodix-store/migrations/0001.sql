@@ -123,7 +123,9 @@ CREATE TABLE prises_effacees (
     PRIMARY KEY (projet, prise)
 ) STRICT, WITHOUT ROWID;
 
--- Les références d'un projet (« #ref2 ») : leur fichier reste dans le dossier des références.
+-- Les références d'un projet (« #ref2 ») : leurs fichiers restent dans `resources/<id>/` (source, images).
+-- `json` : sa fiche entière, telle que la page la lit (lib/resources.mjs) ; les autres colonnes en sont des copies,
+-- écrites avec elle, pour chercher. Son numéro n'est jamais redonné, même après sa suppression.
 CREATE TABLE references_projet (
     id TEXT PRIMARY KEY,
     projet TEXT NOT NULL,
@@ -138,37 +140,45 @@ CREATE TABLE references_projet (
     utilisations INTEGER NOT NULL DEFAULT 0,
     dernier_usage TEXT,
     origine TEXT,
-    -- Le reste de sa fiche (description, images de la vidéo, dimensions…).
     json TEXT NOT NULL,
     UNIQUE (projet, numero)
 ) STRICT;
 CREATE INDEX references_projet_empreinte ON references_projet(projet, sha256);
 
--- Les bobines d'un projet, chacune dans sa forme JSON (lib/montages.mjs).
-CREATE TABLE bobines (
-    id TEXT PRIMARY KEY,
-    projet TEXT NOT NULL,
-    nom TEXT NOT NULL,
-    modifie_le TEXT NOT NULL,
-    archivee_le TEXT,
-    corbeille_le TEXT,
-    json TEXT NOT NULL
+-- Le prochain numéro de référence de chaque projet : il ne redescend jamais.
+CREATE TABLE compteurs_references (
+    projet TEXT PRIMARY KEY,
+    prochain INTEGER NOT NULL
 ) STRICT;
-CREATE INDEX bobines_projet ON bobines(projet);
 
--- La Distribution d'un projet : ses personnages et ses lieux (lib/distribution.mjs).
+-- Les bobines d'un projet (lib/montages.mjs), chacune dans son texte JSON exact, champs inconnus compris ; un texte
+-- illisible est gardé tel quel (la liste le dit illisible, rien ne l'écrase). `corbeille_le` : mise de côté depuis
+-- (30 jours), sinon NULL ; une bobine peut avoir plusieurs copies mises de côté, la dernière revient d'abord.
+-- `modifie_le` : son `updatedAt`, ou pour un texte illisible la date de son ancien fichier.
+CREATE TABLE bobines (
+    rang INTEGER PRIMARY KEY,
+    id TEXT NOT NULL,
+    projet TEXT NOT NULL,
+    modifie_le TEXT NOT NULL,
+    corbeille_le TEXT,
+    texte TEXT NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX bobines_ouvertes ON bobines(projet, id) WHERE corbeille_le IS NULL;
+
+-- La Distribution d'un projet (lib/distribution.mjs) : ses personnages et ses lieux dans leur ordre, chacun dans sa
+-- forme JSON ; un membre qui ne se lit plus est gardé tel quel, à sa place.
 CREATE TABLE distribution (
-    id TEXT PRIMARY KEY,
     projet TEXT NOT NULL,
     rang INTEGER NOT NULL,
-    json TEXT NOT NULL
-) STRICT;
-CREATE INDEX distribution_projet ON distribution(projet, rang);
+    json TEXT NOT NULL,
+    PRIMARY KEY (projet, rang)
+) STRICT, WITHOUT ROWID;
 
--- Les vignettes faites par la page : le fichier reste un fichier ; ici, sa version et ses couleurs.
+-- Les vignettes faites par la page : le fichier reste un fichier (`thumbnails/<clé>.jpg`) ; ici, sa version (l'instant
+-- où il a été écrit, en millisecondes, NULL sans fichier) et ses couleurs (2 à 4 « #rrggbb », en JSON).
 CREATE TABLE vignettes (
     cle TEXT PRIMARY KEY,
-    version INTEGER NOT NULL,
+    version INTEGER,
     couleurs TEXT
 ) STRICT;
 

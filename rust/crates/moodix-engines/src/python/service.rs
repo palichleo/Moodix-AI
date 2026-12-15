@@ -69,7 +69,13 @@ pub struct OptionsMoteurPython {
     pub moteur: Option<Options>,
     /// L'environnement (son exécuteur, ses sources) ; rien : le vrai, dans le dossier choisi.
     pub environnement: Option<OptionsEnvironnement>,
+    /// La carte donnée au moteur à son démarrage : ses variables (`CUDA_VISIBLE_DEVICES`…) et son nom
+    /// (`moodix_machine::affectation::Planificateur::generation`). Rien : il voit ce que CUDA lui montre.
+    pub cartes: Option<Cartes>,
 }
+
+/// Les variables et le nom de la carte du moteur, lus à chaque démarrage (le choix peut avoir changé).
+pub type Cartes = Arc<dyn Fn() -> (Vec<(String, String)>, Option<String>) + Send + Sync>;
 
 impl OptionsMoteurPython {
     pub fn new(racine: PathBuf, donnees: PathBuf, sorties: PathBuf) -> Self {
@@ -83,6 +89,7 @@ impl OptionsMoteurPython {
             interroger: Arc::new(|question| Box::pin(interroger(question))),
             moteur: None,
             environnement: None,
+            cartes: None,
         }
     }
 }
@@ -341,9 +348,17 @@ impl MoteurPython {
         if self.0.fermeture.load(Ordering::SeqCst) {
             return Err(Probleme::new(Code::MoteurGenerationFerme));
         }
+        let (de_la_carte, carte) = self
+            .0
+            .options
+            .cartes
+            .as_ref()
+            .map(|cartes| cartes())
+            .unwrap_or_default();
         let variables = variables(&dossier)
             .into_iter()
             .map(|(nom, valeur)| (nom.into(), valeur))
+            .chain(de_la_carte.into_iter().map(|(nom, valeur)| (nom.into(), valeur.into())))
             .collect();
         self.0
             .moteur
@@ -351,7 +366,7 @@ impl MoteurPython {
                 python: Some(python),
                 configuration,
                 variables,
-                carte: None,
+                carte,
             })
             .await
     }

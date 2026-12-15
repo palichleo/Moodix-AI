@@ -730,6 +730,8 @@ checksum = "79f7d9f3c5adb32b20c91a75e49ba642d67cf8a0c3df7432e685f2bfefa14b78"
 dependencies = [
  "equivalent",
  "hashbrown",
+ "serde",
+ "serde_core",
 ]
 
 [[package]]
@@ -961,6 +963,8 @@ name = "moodix-machine"
 version = "0.7.0-dev"
 dependencies = [
  "libc",
+ "serde",
+ "serde_json",
  "tokio",
  "tracing",
  "windows-sys 0.61.2",
@@ -973,6 +977,17 @@ version = "0.7.0-dev"
 [[package]]
 name = "moodix-models"
 version = "0.7.0-dev"
+dependencies = [
+ "hex",
+ "indexmap",
+ "moodix-core",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "uuid",
+]
 
 [[package]]
 name = "moodix-net"
@@ -994,6 +1009,7 @@ name = "moodix-server"
 version = "0.7.0-dev"
 dependencies = [
  "axum",
+ "base64 0.22.1",
  "bytes",
  "futures-util",
  "hex",
@@ -1011,6 +1027,7 @@ dependencies = [
  "sha2",
  "tempfile",
  "tokio",
+ "tokio-util",
  "tower",
  "tracing",
 ]
@@ -1019,12 +1036,17 @@ dependencies = [
 name = "moodix-store"
 version = "0.7.0-dev"
 dependencies = [
+ "base64 0.22.1",
+ "hex",
  "moodix-core",
  "rusqlite",
  "serde_json",
+ "sha2",
  "tempfile",
  "tokio",
  "tracing",
+ "unicode-normalization",
+ "uuid",
 ]
 
 [[package]]
@@ -1159,6 +1181,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "76afc826de14238e6e8c374ddcc1fa19e374fd8dd986b0d2af0d02377261d83c"
 dependencies = [
  "getrandom 0.3.4",
+]
+
+[[package]]
+name = "regex"
+version = "1.13.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9807af0e638c12e753aa1b4e601791bf2a8f71274023c8bbeec12fc149950857"
+dependencies = [
+ "aho-corasick",
+ "memchr",
+ "regex-automata",
+ "regex-syntax",
 ]
 
 [[package]]
@@ -1704,6 +1738,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "tinyvec"
+version = "1.13.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
+
+[[package]]
 name = "tokio"
 version = "1.54.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1919,6 +1959,15 @@ name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
+
+[[package]]
+name = "unicode-normalization"
+version = "0.1.26"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "75cd3fb03d5288b3ba9a1ee103ac7e9cbb59f0b03d64f8ddfcc04dd42758a85d"
+dependencies = [
+ "tinyvec",
+]
 
 [[package]]
 name = "untrusted"

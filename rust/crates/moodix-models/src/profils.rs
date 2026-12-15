@@ -1,0 +1,407 @@
+//! Ce qu'un modèle de chat local demande en plus de la façon ordinaire de le lancer, d'après l'architecture que
+//! son GGUF déclare (jamais d'après le nom de son fichier). Une architecture absente de la table ne change rien :
+//! les mêmes arguments pour llama-server, la même requête, à l'octet près.
+
+use std::path::Path;
+use std::sync::LazyLock;
+
+use regex::Regex;
+use serde_json::{Map, Value, json};
+
+use crate::gguf::{self, Disposition, Entete, LIMITE_DISPOSITION, LIMITE_ENTETE};
+use crate::moe;
+use crate::placement::{GIO, MIO, Materiel, Memoire, Placement};
+
+/// Le tirage que le chat demande à tout modèle local (`chatPayload`).
+pub const TIRAGE_CHAT: (f64, f64, i64) = (0.7, 0.95, 20);
+
+/// Les experts (les tenseurs `ffn_*_exps` d'un mélange d'experts) des couches listées gardés en mémoire vive, sur le
+/// processeur : ce qui ne tient pas sur la carte. Dits par leurs noms, comme `--override-tensor` les prend.
+pub fn experts_sur_processeur(couches: &[u32]) -> Vec<String> {
+    let liste: Vec<String> = couches.iter().map(u32::to_string).collect();
+    vec![
+        "--override-tensor".into(),
+        format!("blk\\.({})\\.ffn_.*_exps\\.=CPU", liste.join("|")),
+    ]
+}
+
+/// Les architectures que la table connaît.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Architecture {
+    /// Inkling 2 (`inkling2_loop`) : ses couches de `loop.start` à `loop.end` sont passées `loop.count` fois.
+    Inkling2,
+    /// Qwen4-35B-A3B et sa famille (`qwen4exp`) : un mélange d'experts avec une table de n-grammes lue sur le disque.
+    Qwen4,
+}
+
+impl Architecture {
+    pub fn depuis(nom: &str) -> Option<Self> {
+        match nom {
+            "inkling2_loop" => Some(Architecture::Inkling2),
+            "qwen4exp" => Some(Architecture::Qwen4),
+            _ => None,
+        }
+    }
+
+    pub fn cle(self) -> &'static str {
+        match self {
+            Architecture::Inkling2 => "inkling2_loop",
+            Architecture::Qwen4 => "qwen4exp",
+        }
+    }
+
+    pub fn nom(self) -> &'static str {
+        match self {
+            Architecture::Inkling2 => "Inkling 2",
+            Architecture::Qwen4 => "Qwen4",
+        }
+    }
+
+    /// La plus ancienne version de llama.cpp qui le lit. Qwen4 : mesuré avec la b12977 seule (la b12774 ne lit
+    /// pas son fichier, « unknown pre-tokenizer type: 'qwen4' »).
+    pub fn version_minimale(self) -> u32 {
+        match self {
+            Architecture::Inkling2 => 12611,
+            Architecture::Qwen4 => 12977,
+        }
+    }
+
+    /// Ce qui part avec une requête quand la réflexion est coupée. Le gabarit d'Inkling lit `reasoning_effort`,
+    /// jamais `enable_thinking` ; celui de Qwen4 lit `enable_thinking` tel que le chat l'envoie.
+    fn silence(self) -> Option<Value> {
+        match self {
+            Architecture::Inkling2 => Some(json!({ "reasoning_effort": "none" })),
+            Architecture::Qwen4 => None,
+        }
+    }
+
+    /// Le tirage que ses auteurs conseillent (écrit dans le modèle, `general.sampling.*`).
+    fn tirage(self) -> Value {
+        match self {
+            Architecture::Inkling2 => json!({ "temperature": 1, "top_p": 1, "top_k": 0, "min_p": 0 }),
+            Architecture::Qwen4 => json!({ "temperature": 1, "top_p": 0.95, "top_k": 20, "min_p": 0 }),
+        }
+    }
+
+    /// Son placement se compte d'après les tenseurs du fichier (moe.rs).
+    fn compte_les_tenseurs(self) -> bool {
+        match self {
+            Architecture::Inkling2 => false,
+            Architecture::Qwen4 => true,
+        }
+    }
+}
+
+/// Ce que la table dit d'une architecture, pour la page d'un LLM (`architectureFacts`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Faits {
+    pub nom: &'static str,
+    pub version_minimale: Option<u32>,
+    /// Moodix place ses poids lui-même.
+    pub automatique: bool,
+}
+
+pub fn faits_architecture(architecture: &str) -> Option<Faits> {
+    Architecture::depuis(architecture).map(|connue| Faits {
+        nom: connue.nom(),
+        version_minimale: Some(connue.version_minimale()),
+        automatique: true,
+    })
+}
+
+/// Le profil d'un modèle : son architecture connue, son en-tête, et (Qwen4) sa disposition (rien quand ses
+/// tenseurs ne se lisent pas).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Profil {
+    pub architecture: Architecture,
+    pub entete: Entete,
+    pub disposition: Option<Disposition>,
+}
+
+/// L'en-tête du modèle à `chemin` (`modelHeader`, ses 2 premiers Mio).
+pub fn entete(chemin: &Path) -> Option<Entete> {
+    gguf::entete(chemin, LIMITE_ENTETE)
+}
+
+/// Le profil du modèle à `chemin`, ou rien : une architecture que la table ne connaît pas (la plupart).
+pub fn profil(chemin: &Path) -> Option<Profil> {
+    let entete = entete(chemin)?;
+    let architecture = Architecture::depuis(&entete.architecture)?;
+    let disposition = if architecture.compte_les_tenseurs() {
+        gguf::disposition(chemin, LIMITE_DISPOSITION)
+    } else {
+        None
+    };
+    Some(Profil {
+        architecture,
+        entete,
+        disposition,
+    })
+}
+
+/// Ce que le lancement sait de la machine (`placementArgs`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Lancement {
+    /// La mémoire de la carte en octets ; rien : inconnue.
+    pub carte: Option<f64>,
+    /// Ce qui en est libre (rien : toute).
+    pub carte_libre: Option<f64>,
+    pub ram: Memoire,
+    pub contexte: u32,
+    pub projecteur: f64,
+    pub couches_gpu: i64,
+    pub essai: u32,
+    /// Le modèle voit plusieurs cartes : llama.cpp le répartit lui-même.
+    pub plusieurs: bool,
+}
+
+/// Les arguments de llama-server pour ce profil sur cette machine.
+pub fn placement(profil: Option<&Profil>, lancement: &Lancement) -> Placement {
+    let Some(profil) = profil else {
+        return Placement::vide();
+    };
+    if lancement.plusieurs && lancement.couches_gpu > 0 {
+        let reste = match profil.architecture.compte_les_tenseurs() {
+            true if profil.disposition.is_some() => placement(
+                Some(profil),
+                &Lancement {
+                    carte: None,
+                    carte_libre: None,
+                    plusieurs: false,
+                    ..*lancement
+                },
+            ),
+            true => Placement::vide(),
+            false => Placement {
+                ajuste: true,
+                ..Placement::vide()
+            },
+        };
+        return if reste.ajuste {
+            Placement {
+                dit: "placement laissé à llama.cpp (plusieurs cartes graphiques)".into(),
+                ..reste
+            }
+        } else {
+            reste
+        };
+    }
+    match profil.architecture {
+        Architecture::Inkling2 => inkling(&profil.entete, lancement),
+        Architecture::Qwen4 => match &profil.disposition {
+            // Un fichier dont les tenseurs ne se lisent pas : lancé comme un modèle sans profil.
+            None => Placement::vide(),
+            Some(disposition) => moe::placer(
+                disposition,
+                &Materiel {
+                    carte: lancement.carte.map(|totale| Memoire {
+                        totale,
+                        libre: lancement.carte_libre.unwrap_or(totale),
+                    }),
+                    ram: Some(lancement.ram),
+                    contexte: lancement.contexte,
+                    projecteur: lancement.projecteur,
+                    couches_gpu: lancement.couches_gpu,
+                    essai: lancement.essai,
+                },
+            ),
+        },
+    }
+}
+
+/// Inkling 2 : mesuré sur une RTX 4070 SUPER 12 Go avec Inkling 2 Mini UD-Q4_K_M, 16,6 Go
+/// (F:\Programmation\essai-inkling\RAPPORT.md) : les experts des couches passées une fois sur le processeur, ceux
+/// de la boucle sur la carte, 31 à 35 mots par seconde ; tous les experts sur le processeur, 11 à 15.
+fn inkling(entete: &Entete, lancement: &Lancement) -> Placement {
+    // Rien sur la carte : rien à placer.
+    if lancement.couches_gpu <= 0 {
+        return Placement::vide();
+    }
+    let entier = |cle: &str| {
+        entete
+            .metadonnees
+            .get(cle)
+            .filter(|valeur| valeur.is_u64() || valeur.is_i64())
+            .and_then(Value::as_i64)
+    };
+    let (blocs, debut, fin) = (
+        entier("inkling2_loop.block_count"),
+        entier("inkling2_loop.loop.start"),
+        entier("inkling2_loop.loop.end"),
+    );
+    // La façon qui tient le moins sur la carte : les experts sur le processeur, et llama.cpp qui ne les ramène pas
+    // sur la carte pour lire un prompt (6,9 Go là-bas) : --no-op-offload. Mesuré sur la carte de 12 Go seule.
+    let prudent = || Placement {
+        args: vec![
+            "--override-tensor".into(),
+            "\\.ffn_.*_exps\\.=CPU".into(),
+            "--no-op-offload".into(),
+        ],
+        dit: "tous les experts sur le processeur (réglage prudent, non mesuré sur une petite carte)".into(),
+        ..Placement::default()
+    };
+    let (Some(blocs), Some(debut), Some(fin)) = (blocs, debut, fin) else {
+        return prudent();
+    };
+    if debut < 1 || fin <= debut || fin > blocs || blocs > 512 {
+        return prudent();
+    }
+    // Une carte inconnue (pas de nvidia-smi, un autre fabricant) : la façon prudente.
+    let Some(carte) = lancement.carte.filter(|carte| *carte > 0.0) else {
+        return prudent();
+    };
+    let contexte = f64::from(lancement.contexte);
+    // Tout le modèle sur la carte quand elle le tient avec de la marge. Estimé, pas mesuré : le fichier, le
+    // contexte à 32 Kio par jeton (+ 240 Mio), le projecteur, et 2,5 Gio pour les tampons, CUDA et l'écran.
+    let place_contexte = contexte * 32.0 * 1024.0 + 240.0 * MIO;
+    if entete.taille as f64 + place_contexte + lancement.projecteur + 2.5 * GIO <= carte {
+        return Placement {
+            entier: true,
+            ..Placement::vide()
+        };
+    }
+    if carte < 11.5 * GIO {
+        return prudent();
+    }
+    let hors: Vec<u32> = (0..debut)
+        .chain(fin..blocs)
+        .filter_map(|couche| u32::try_from(couche).ok())
+        .collect();
+    // Mesuré : jusqu'à 32 K, la boucle sur la carte (pic de 11,0 à 11,5 Go ; 11,8 avec le projecteur).
+    if lancement.contexte <= 32768 {
+        return Placement {
+            args: experts_sur_processeur(&hors),
+            dit: format!("experts de {} couches sur le processeur", hors.len()),
+            ..Placement::default()
+        };
+    }
+    // Mesuré à 64 K avec le projecteur : la boucle gardée sur la carte, le contexte en 8 bits, pic de 11,65 à
+    // 11,80 Go, 27 à 39 mots par seconde.
+    if lancement.contexte <= 65536 {
+        let mut args = experts_sur_processeur(&hors);
+        args.extend(["--cache-type-k", "q8_0", "--cache-type-v", "q8_0"].map(String::from));
+        return Placement {
+            args,
+            dit: format!(
+                "experts de {} couches sur le processeur, contexte en 8 bits",
+                hors.len()
+            ),
+            ..Placement::default()
+        };
+    }
+    prudent()
+}
+
+/// llama.cpp dit-il que la mémoire de la carte ou de l'ordinateur manque ?
+pub fn manque_de_memoire(journal: &[String]) -> bool {
+    static MOTIF: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(
+            "(?i)out of memory|failed to allocate|unable to allocate|OutOfDeviceMemory|cudaMalloc failed|bad_alloc",
+        )
+        .ok()
+    });
+    MOTIF
+        .as_ref()
+        .is_some_and(|motif| journal.iter().any(|ligne| motif.is_match(ligne)))
+}
+
+/// La version de llama.cpp qu'un `--version` dit : « version: 6912 (a1b2c3d) », ou « version: 1.1.0-dev (build
+/// 12870, commit c2d2fc6a1) ». Rien quand il n'en dit pas : la copie d'Ollama (« version: 1 »), une version à soi.
+pub fn version_moteur(sortie: &str) -> Option<u64> {
+    static NOMMEE: LazyLock<Option<Regex>> =
+        LazyLock::new(|| Regex::new(r"(?i)\bversion:\s*\d+\.[\w.+-]*\s*\(\s*build\s+(\d+)").ok());
+    static SIMPLE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"(?i)\bversion:\s*(\d+)\b").ok());
+    let nommee = NOMMEE
+        .as_ref()
+        .and_then(|motif| motif.captures(sortie))
+        .and_then(|trouve| trouve.get(1));
+    let chiffres = match nommee {
+        Some(chiffres) => Some(chiffres.as_str()),
+        // « (?!\.) » : un nombre qui n'est pas le début d'une version à points.
+        None => SIMPLE.as_ref().and_then(|motif| {
+            motif
+                .captures_iter(sortie)
+                .filter_map(|trouve| trouve.get(1))
+                .find(|chiffres| !sortie[chiffres.end()..].starts_with('.'))
+                .map(|chiffres| chiffres.as_str())
+        }),
+    };
+    chiffres?.parse::<u64>().ok().filter(|version| *version > 1)
+}
+
+const INSTALLER: &str = "Paramètres › Application › Ordinateur et moteurs, « Installer » sur la ligne llama.cpp";
+
+/// Le refus dit avant de lancer une version trop ancienne pour ce profil, ou rien (une version sans numéro).
+pub fn moteur_trop_ancien(architecture: Option<Architecture>, sortie_version: &str) -> String {
+    let (Some(architecture), Some(version)) = (architecture, version_moteur(sortie_version)) else {
+        return String::new();
+    };
+    let minimale = architecture.version_minimale();
+    if version >= u64::from(minimale) {
+        return String::new();
+    }
+    format!(
+        "{} demande une version plus récente de llama.cpp (b{minimale} ou plus ; ce moteur est la b{version}). Installez-la : {INSTALLER}.",
+        architecture.nom()
+    )
+}
+
+/// Ce que llama.cpp dit quand il ne connaît pas l'architecture d'un modèle, dit à l'utilisateur : quoi faire.
+pub fn modele_illisible(journal: &[String]) -> String {
+    static ARCHITECTURE: LazyLock<Option<Regex>> =
+        LazyLock::new(|| Regex::new(r"(?i)unknown (?:model )?architecture:?\s*'?([A-Za-z0-9_.-]+)'?").ok());
+    static DECOUPAGE: LazyLock<Option<Regex>> =
+        LazyLock::new(|| Regex::new(r"(?i)unknown pre-tokenizer type:?\s*'?([A-Za-z0-9_.-]+)'?").ok());
+    let trouve = |motif: &LazyLock<Option<Regex>>, ligne: &str| {
+        motif
+            .as_ref()
+            .and_then(|motif| motif.captures(ligne))
+            .and_then(|trouve| trouve.get(1))
+            .map(|nom| nom.as_str().to_string())
+    };
+    for ligne in journal.iter().rev() {
+        if let Some(nom) = trouve(&ARCHITECTURE, ligne) {
+            return format!(
+                "Ce moteur llama.cpp ne sait pas lire ce modèle (architecture « {nom} »). Installez la version récente : {INSTALLER}."
+            );
+        }
+        if let Some(nom) = trouve(&DECOUPAGE, ligne) {
+            return format!(
+                "Ce moteur llama.cpp ne sait pas lire ce modèle (découpage du texte « {nom} »). Installez la version récente : {INSTALLER}."
+            );
+        }
+    }
+    String::new()
+}
+
+/// Une requête au modèle local telle que son profil la veut : `corps` tel quel, sans profil. Avec un : son mot
+/// pour une réflexion coupée, et son tirage à la place de celui du chat (une requête qui demande le sien, comme
+/// les prompts du Studio, le garde).
+pub fn requete_locale(architecture: Option<Architecture>, corps: &Value) -> Value {
+    let (Some(architecture), Value::Object(objet)) = (architecture, corps) else {
+        return corps.clone();
+    };
+    let mut resultat: Map<String, Value> = objet.clone();
+    if let (Some(silence), Some(Value::Object(options))) = (architecture.silence(), objet.get("chat_template_kwargs"))
+        && options.get("enable_thinking") == Some(&Value::Bool(false))
+    {
+        let mut options = options.clone();
+        if let Value::Object(silence) = silence {
+            options.extend(silence);
+        }
+        resultat.insert("chat_template_kwargs".into(), Value::Object(options));
+    }
+    let egal = |cle: &str, valeur: f64| objet.get(cle).and_then(Value::as_f64) == Some(valeur);
+    let (temperature, top_p, top_k) = TIRAGE_CHAT;
+    if egal("temperature", temperature)
+        && egal("top_p", top_p)
+        && egal("top_k", top_k as f64)
+        && let Value::Object(tirage) = architecture.tirage()
+    {
+        resultat.extend(tirage);
+    }
+    Value::Object(resultat)
+}
+
+#[cfg(test)]
+mod essais;

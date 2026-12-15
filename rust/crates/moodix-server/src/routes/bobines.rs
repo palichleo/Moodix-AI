@@ -1,0 +1,161 @@
+//! Les bobines d'un projet (`moodix_store::bobines`) et sa Distribution (`moodix_store::distribution`) : listées,
+//! relues, gardées, renommées, mises de côté, revenues ; les membres ajoutés, changés, retirés.
+//!
+//! Ce qui demande le moteur ou FFmpeg (les sons importés, les films, l'export) est porté à l'étape 7 ; ce qui
+//! garde une image comme prise (`/api/distribution/import`) attend les prises (`routes/donnees.rs`).
+
+use axum::Router;
+use axum::body::Body;
+use axum::extract::State;
+use axum::http::{HeaderMap, Method, StatusCode, Uri};
+use axum::routing::{get as route_get, post as route_post};
+use moodix_core::{Code, Probleme};
+use moodix_store::{bobines, distribution, js};
+use serde_json::{Map, Value, json};
+
+use crate::corps;
+use crate::etat::Etat;
+use crate::inventaire::{Domaine::Donnees, RouteConnue, ailleurs, non_portee, post, reponse_non_portee};
+use crate::reponse::{Resultat, json};
+
+// Un chemin à paramètre prend aussi ce qu'une autre méthode y demande (`POST /api/montages/export`, pas encore
+// portée) : ce qu'il ne sait pas faire va où le reste du serveur l'envoie (`ailleurs`), pas à un 405.
+// Et un GET sur un chemin écrit (`GET /api/montages/save`) est lu comme l'ancien serveur le lisait : un projet
+// « save », invalide.
+pub fn routes() -> Router<Etat> {
+    Router::new()
+        .route("/api/montages/{projet}", route_get(lire_bobines).fallback(ailleurs))
+        .route(
+            "/api/montages/{projet}/{bobine}",
+            route_get(lire_bobines).fallback(ailleurs),
+        )
+        .route(
+            "/api/montages/{projet}/{bobine}/{*reste}",
+            route_get(lire_bobines).fallback(ailleurs),
+        )
+        .route("/api/montages/save", route_post(enregistrer).get(lire_bobines))
+        .route("/api/montages/remove", route_post(retirer).get(lire_bobines))
+        .route("/api/montages/rename", route_post(renommer).get(lire_bobines))
+        .route("/api/montages/restore", route_post(restaurer).get(lire_bobines))
+        .route(
+            "/api/distribution/{projet}",
+            route_get(lire_distribution).fallback(ailleurs),
+        )
+        .route(
+            "/api/distribution/save",
+            route_post(enregistrer_membre).get(lire_distribution),
+        )
+        .route(
+            "/api/distribution/remove",
+            route_post(retirer_membre).get(lire_distribution),
+        )
+}
+
+/// Les routes de ce domaine pas encore portées : elles répondent 501.
+#[rustfmt::skip]
+pub const NON_PORTEES: &[RouteConnue] = &[
+    // Une image de l'ordinateur donnée à la fiche d'un membre devient une prise : elle attend les prises.
+    post("/api/distribution/import", Donnees, 2),
+];
+
+/// Les segments d'un chemin après `prefixe`, décodés comme `decodeURIComponent` ; un mauvais : « Adresse
+/// invalide. ».
+fn segments(uri: &Uri, prefixe: &str) -> Result<Vec<String>, Probleme> {
+    uri.path()
+        .strip_prefix(prefixe)
+        .unwrap_or_default()
+        .split('/')
+        .map(|segment| js::decoder_uri(segment).ok_or_else(|| Probleme::new(Code::AdresseInvalide)))
+        .collect()
+}
+
+/// Les bobines d'un projet, puis l'une d'elles par son identifiant.
+async fn lire_bobines(State(etat): State<Etat>, uri: Uri) -> Resultat {
+    // `GET /api/montages/autoexport` (étape 7) est plus précis que `{projet}`.
+    if let Some(route) = non_portee(&Method::GET, uri.path()) {
+        return Ok(reponse_non_portee(route));
+    }
+    let segments = segments(&uri, "/api/montages/")?;
+    match segments.as_slice() {
+        [projet] => {
+            let liste = bobines::lister(&etat.base, projet).await?;
+            Ok(json(StatusCode::OK, &json!({ "montages": liste })))
+        }
+        [projet, id] => Ok(json(StatusCode::OK, &bobines::lire(&etat.base, projet, id).await?)),
+        _ => Err(Probleme::new(Code::BobineIntrouvable).into()),
+    }
+}
+
+fn texte<'a>(corps: &'a Map<String, Value>, cle: &str) -> &'a str {
+    corps.get(cle).and_then(Value::as_str).unwrap_or_default()
+}
+
+async fn lire_corps(entetes: &HeaderMap, corps: Body) -> Result<Map<String, Value>, Probleme> {
+    corps::objet(entetes, corps, corps::LIMITE).await
+}
+
+/// Une bobine gardée ; `archive` : « Enregistrer » la met dans les Archives telle qu'elle est.
+async fn enregistrer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
+    let corps = lire_corps(&entetes, corps).await?;
+    let projet = texte(&corps, "project");
+    bobines::projet_requis(&etat.base, projet).await?;
+    let bobine = corps.get("montage").cloned().unwrap_or(Value::Null);
+    let archiver = corps.get("archive") == Some(&Value::Bool(true));
+    let gardee = bobines::enregistrer(&etat.base, projet, &bobine, archiver).await?;
+    Ok(json(StatusCode::OK, &gardee))
+}
+
+async fn retirer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
+    let corps = lire_corps(&entetes, corps).await?;
+    let retiree = bobines::retirer(&etat.base, texte(&corps, "project"), texte(&corps, "id")).await?;
+    Ok(json(StatusCode::OK, &retiree))
+}
+
+/// Une bobine renommée depuis son menu pendant qu'une autre est ouverte.
+async fn renommer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
+    let corps = lire_corps(&entetes, corps).await?;
+    let projet = texte(&corps, "project");
+    bobines::projet_requis(&etat.base, projet).await?;
+    let nom = corps.get("name").cloned().unwrap_or(Value::Null);
+    let renommee = bobines::renommer(&etat.base, projet, texte(&corps, "id"), &nom).await?;
+    Ok(json(
+        StatusCode::OK,
+        &json!({ "id": renommee["id"], "name": renommee["name"] }),
+    ))
+}
+
+/// Une bobine de la corbeille revenue là où elle a été mise de côté, dans un projet toujours là.
+async fn restaurer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
+    let corps = lire_corps(&entetes, corps).await?;
+    let projet = texte(&corps, "project");
+    bobines::projet_requis(&etat.base, projet).await?;
+    let revenue = bobines::restaurer(&etat.base, projet, texte(&corps, "id")).await?;
+    Ok(json(StatusCode::OK, &revenue))
+}
+
+async fn lire_distribution(State(etat): State<Etat>, uri: Uri) -> Resultat {
+    let segments = segments(&uri, "/api/distribution/")?;
+    let projet = segments.first().map(String::as_str).unwrap_or_default();
+    Ok(json(StatusCode::OK, &distribution::lire(&etat.base, projet).await?))
+}
+
+/// Un personnage ou un lieu ajouté ou changé dans la Distribution d'un projet.
+async fn enregistrer_membre(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
+    let corps = lire_corps(&entetes, corps).await?;
+    let projet = texte(&corps, "project");
+    bobines::projet_requis(&etat.base, projet).await?;
+    let membre = corps.get("member").cloned().unwrap_or(Value::Null);
+    Ok(json(
+        StatusCode::OK,
+        &distribution::enregistrer(&etat.base, projet, &membre).await?,
+    ))
+}
+
+async fn retirer_membre(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
+    let corps = lire_corps(&entetes, corps).await?;
+    let id = corps.get("id").cloned().unwrap_or(Value::Null);
+    Ok(json(
+        StatusCode::OK,
+        &distribution::retirer(&etat.base, texte(&corps, "project"), &id).await?,
+    ))
+}

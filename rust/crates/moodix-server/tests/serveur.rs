@@ -262,7 +262,9 @@ async fn chaque_route_pas_encore_portee_repond_501_et_les_autres_comme_avant() {
         + include_str!("../src/routes/agent.rs")
         + include_str!("../src/routes/medias.rs")
         + include_str!("../src/routes/installation.rs")
-        + include_str!("../src/routes/systeme.rs");
+        + include_str!("../src/routes/systeme.rs")
+        + include_str!("../src/routes/bobines.rs")
+        + include_str!("../src/routes/vignettes.rs");
     let mut vues = 0;
     for ligne in inventaire.lines().map(str::trim) {
         let (methode, reste) = match ligne.split_once("(\"") {
@@ -276,7 +278,10 @@ async fn chaque_route_pas_encore_portee_repond_501_et_les_autres_comme_avant() {
         assert_eq!(reponse.json()["code"], "route-non-portee");
         vues += 1;
     }
-    assert!(vues > 180, "{vues} routes seulement");
+    // Portées à l'étape 2 (références, bobines, Distribution, vignettes) : 15 routes, essayées par
+    // tests/references_bobines.rs.
+    let portees = 15;
+    assert!(vues + portees > 180, "{vues} routes seulement");
     let inconnue = demander(&lance, "GET /api/inconnue", &entetes, "").await;
     assert_eq!(
         (inconnue.statut, inconnue.json()["error"].clone()),

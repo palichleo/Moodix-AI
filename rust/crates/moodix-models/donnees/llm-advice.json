@@ -1,0 +1,26 @@
+{
+  "read": {
+    "date": "2026-12-05",
+    "rule": "Read on the official page of the publisher alone. A variant: a GGUF the publisher puts out itself.",
+    "sources": [
+      "https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Distill-Qwen-9B",
+      "https://huggingface.co/api/models/XiaomiMiMo/MiMo-V2.6-Distill-Qwen-9B",
+      "https://huggingface.co/api/models?author=XiaomiMiMo&limit=100"
+    ]
+  },
+  "models": [
+    {
+      "id": "mimo-v2.6-distill-qwen-9b",
+      "name": "MiMo V2.6",
+      "publisher": "Xiaomi MiMo",
+      "repo": "XiaomiMiMo/MiMo-V2.6-Distill-Qwen-9B",
+      "revision": "4ebd5043501b335f24e4968767f3995ab43e60a4",
+      "page": "https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Distill-Qwen-9B",
+      "license": { "name": "MIT", "url": "https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Distill-Qwen-9B" },
+      "params": "9 B",
+      "minBuild": null,
+      "folder": "MiMo-V2.6-9B",
+      "variants": []
+    }
+  ]
+}

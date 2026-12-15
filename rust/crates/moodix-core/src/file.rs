@@ -55,6 +55,8 @@ pub enum Genre {
     Voix,
     Telechargement,
     InstallationLlama,
+    /// Une référence envoyée par la page : l'arrêt attend qu'elle soit gardée en entier.
+    ImportReference,
     ChoixFichier,
     Arret,
     MiseAJour,
