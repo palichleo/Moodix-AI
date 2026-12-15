@@ -662,6 +662,20 @@ test('(0.6.946) the local model reads a result without what no tool takes; its p
   assert.deepEqual(localResults(plain), plain);
 });
 
+test('(0.6.947) « trois variantes »: the local model must write them all; a large one reads the same tools as ever', { timeout: 30000 }, async t => {
+  for (const remote of [null, 'openrouter']) {
+    const { api } = await localMoodix(t, { remote }),
+      series = async content => {
+        const sent = await sentBy(api, { messages: [{ role: 'system', content: LOCAL_LINE }, { role: 'user', content }], conversationId: randomUUID(), turnId: randomUUID() });
+        return sent.tools.find(tool => tool.function.name === 'create_image').function.parameters.properties.series;
+      },
+      usual = await series('inspect tool context : une image'),
+      three = await series('inspect tool context : trois variantes d’un logo');
+    if (remote) assert.deepEqual(three, usual);
+    else assert.deepEqual([usual.minItems, usual.maxItems, three.minItems, three.maxItems], [1, 19, 2, 2]);
+  }
+});
+
 test('a capable model gets the consigne of Moodix in place of the local line, the user’s context after it', () => {
   const [system, user] = capableMessages([
     { role: 'system', content: LOCAL_LINE + '\n\nContexte fourni : noir et blanc.' },

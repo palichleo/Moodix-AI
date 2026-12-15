@@ -27,6 +27,7 @@ import { arrangePlan } from './lib/arrange.mjs';
 import { passedImages, thinNote } from './lib/thin-prompt.mjs';
 import { capableOutputTool, outputToolFor, readOutput, takesToRead } from './lib/output-tools.mjs';
 import { FILM_REQUEST, FILM_TOOL, asksForReel, filmRequest, filmToolFor, lastAsked } from './lib/film-tool.mjs';
+import { imagesAsked, withImagesAsked, withoutExtraImages } from './lib/images-asked.mjs';
 import { CHOICE_TOOL, REMARKS_TOOL, takeToolRequest, takeToolsFor } from './lib/remarks-tool.mjs';
 import { FILM_NOTE } from './lib/tool-catalog.mjs';
 import { withChosenDefault, withoutUnnamedWorkflow } from './lib/unnamed-workflow.mjs';
@@ -1891,6 +1892,8 @@ export async function createApplication({
       // (0.6.944) « Mets la prise 2 dans mes favoris »: the mark set by the page, as on a tile (lib/marked-takes.mjs).
       const marking = markToolFor(body.messages, { capable: wording === CAPABLE });
       if (marking) definitions.push(marking);
+      // (0.6.947) « Trois variantes »: the local model, held to what its tools say, must write them all.
+      if (wording !== CAPABLE) withImagesAsked(definitions, imagesAsked(body.messages));
     }
     // A capable model reads by number, with the same two definitions at every request of every
     // conversation (the cache of its provider); the server answers a number or a run_id that is none.
@@ -4625,6 +4628,9 @@ export async function createApplication({
               await rejectCall(call, error);
             }
           } else {
+            // (0.6.947) As many images as the user asked for, never one more.
+            if (calls[0].function.name === 'create_image')
+              calls[0].function.arguments = withoutExtraImages(calls[0].function.arguments, imagesAsked(body.messages));
             // « Anime la prise 12 » : a take named by its number is found in the project, before anything.
             let takeError = null;
             try {
