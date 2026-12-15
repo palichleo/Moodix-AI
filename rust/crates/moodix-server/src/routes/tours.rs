@@ -1,0 +1,572 @@
+//! Les tours de l'agent conduits par le serveur (ARCHITECTURE.md § 7) : `POST /api/tours` (la demande),
+//! `GET /api/tours/{id}`, `GET /api/tours?conversation=…` (le tour qui tourne dans une conversation),
+//! `POST /api/tours/{id}/arreter`, `POST /api/tours/{id}/reponse`. Le reste arrive par le fil (`tour`,
+//! `conversation`, `prise`). Et ce que la boucle partage avec les routes de l'ancien serveur : `/api/chat` (un
+//! passage, pour l'ancienne page et le juge), `/api/context`, `/api/history/title`.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Weak};
+
+use axum::Router;
+use axum::body::Body;
+use axum::extract::{Path, Query, Request, State};
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::response::Response;
+use axum::routing::{get as route_get, post as route_post};
+use futures_util::future::BoxFuture;
+use futures_util::{FutureExt, StreamExt};
+use serde_json::{Map, Value, json};
+
+use moodix_agent::formulation::Formulation;
+use moodix_agent::passages::demande::{Demander, EtatModele as EtatDuPassage, Reponse as ReponseDuPassage};
+use moodix_boucle::conduite::{Boucle, ModeleActuel, Modeles, Nouveau, Reponse, Services};
+use moodix_boucle::contexte::{self, CatalogueDuChat, VueDuModele};
+use moodix_boucle::local::ModeleLocal;
+use moodix_boucle::passage::{self, Relais};
+use moodix_boucle::tour::DemandeDuTour;
+use moodix_core::file::{Acces, Genre, Lieu};
+use moodix_core::{Annulation, Code, Probleme};
+use moodix_distants::{Demande as DemandeAuModele, Fournisseur, Reponse as ReponseDuModele};
+use moodix_engines::etat::EtatModele;
+use moodix_engines::llama::Lancement;
+use moodix_store::reglages::{self, Cle};
+
+use crate::corps;
+use crate::etat::{Etat, Interieur};
+use crate::reponse::{Resultat, json};
+
+pub fn routes() -> Router<Etat> {
+    Router::new()
+        .route("/api/tours", route_post(commencer).get(de_la_conversation))
+        .route("/api/tours/{id}", route_get(lire))
+        .route("/api/tours/{id}/arreter", route_post(arreter))
+        .route("/api/tours/{id}/reponse", route_post(repondre))
+        .route("/api/chat", route_post(chat))
+        .route("/api/context", route_post(compter))
+        .route("/api/history/title", route_post(nommer))
+}
+
+/// La boucle du serveur, avec ce qu'elle partage avec lui.
+pub fn boucle(etat: &Etat) -> Boucle {
+    let modeles: Arc<dyn Modeles> = Arc::new(ModelesDuServeur { etat: etat.faible() });
+    Boucle::new(Arc::new(Services {
+        base: etat.base.clone(),
+        donnees: etat.dossiers.donnees.clone(),
+        historique_dossier: etat.dossiers.historique.clone(),
+        session: etat.session.clone(),
+        fil: etat.fil.clone(),
+        file: etat.file.clone(),
+        modeles,
+    }))
+}
+
+/// Au lancement : les tours laissés ouverts par un arrêt ou un plantage, repris.
+pub async fn au_lancement(etat: &Etat) {
+    match etat.boucle().au_lancement().await {
+        Ok(0) => {}
+        Ok(nombre) => tracing::info!("{nombre} tour(s) de l’agent repris après un arrêt."),
+        Err(probleme) => tracing::warn!("Tours de l’agent non repris : {probleme}"),
+    }
+}
+
+/// Le modèle de chat du serveur, tel que la boucle le voit.
+struct ModelesDuServeur {
+    etat: Weak<Interieur>,
+}
+
+impl ModelesDuServeur {
+    fn etat(&self) -> Result<Etat, Probleme> {
+        self.etat
+            .upgrade()
+            .map(Etat::depuis)
+            .ok_or_else(|| Probleme::new(Code::ApplicationFermeture))
+    }
+}
+
+/// La formulation d'un modèle distant (`wordingOf(connection)`) ; le modèle local lit les consignes simples.
+fn formulation(etat: &Etat) -> Formulation {
+    match etat.distants.modele.connexion() {
+        Some(connexion) => Formulation::de(Some(&connexion.connexion.champs.preset)),
+        None => Formulation::de(None),
+    }
+}
+
+/// Le modèle qui répondra maintenant, et ce que le texte en sait.
+async fn modele_actuel(etat: &Etat) -> Result<(Arc<dyn Fournisseur>, VueDuModele), Probleme> {
+    let config = crate::routes::moteurs::config(etat).await?;
+    let max_sortie = json!(config.max_output_tokens);
+    if let Some(connexion) = etat.distants.modele.connexion() {
+        let vision = connexion.connexion.champs.vision;
+        let fournisseur: Arc<dyn Fournisseur> = etat.distants.modele.clone();
+        return Ok((
+            fournisseur,
+            VueDuModele {
+                formulation: formulation(etat),
+                local: false,
+                vision,
+                max_sortie,
+            },
+        ));
+    }
+    let vision = etat.moteurs.chat.etat().vision;
+    Ok((
+        Arc::new(ModeleLocal {
+            moteur: etat.moteurs.chat.clone(),
+            vision,
+        }),
+        VueDuModele {
+            formulation: formulation(etat),
+            local: true,
+            vision,
+            max_sortie,
+        },
+    ))
+}
+
+impl Modeles for ModelesDuServeur {
+    fn actuel(&self) -> BoxFuture<'_, Result<ModeleActuel, Probleme>> {
+        async move { modele_actuel(&self.etat()?).await }.boxed()
+    }
+
+    fn attendre_pret<'a>(
+        &'a self,
+        annulation: &'a Annulation,
+        en_attente: &'a (dyn Fn() + Send + Sync),
+    ) -> BoxFuture<'a, Result<(), Probleme>> {
+        async move {
+            let etat = self.etat()?;
+            if etat.distants.modele.connexion().is_some() {
+                return Ok(());
+            }
+            let moteur = etat.moteurs.chat.clone();
+            // Un modèle qui s'en va (le Studio rend la carte) est attendu, puis redémarré.
+            while moteur.etat_seul() == EtatModele::Stopping {
+                tokio::select! {
+                    () = tokio::time::sleep(std::time::Duration::from_millis(500)) => {}
+                    () = annulation.annulee() => return Err(Probleme::new(Code::BoucleModelePasDemarre)),
+                }
+            }
+            if matches!(moteur.etat_seul(), EtatModele::Stopped | EtatModele::Error) {
+                let config = crate::routes::moteurs::config(&etat).await?;
+                if let Err(probleme) = moteur.demarrer(Lancement::depuis(&config)).await
+                    && !matches!(moteur.etat_seul(), EtatModele::Loading | EtatModele::Ready)
+                {
+                    return Err(probleme);
+                }
+            }
+            while moteur.etat_seul() == EtatModele::Loading {
+                en_attente();
+                tokio::select! {
+                    () = tokio::time::sleep(std::time::Duration::from_millis(500)) => {}
+                    () = annulation.annulee() => return Err(Probleme::new(Code::BoucleModelePasDemarre)),
+                }
+            }
+            if moteur.etat_seul() != EtatModele::Ready {
+                let erreur = moteur.erreur();
+                return Err(if erreur.is_empty() {
+                    Probleme::new(Code::BoucleModeleInterrompu)
+                } else {
+                    Probleme::new(Code::BoucleDit).avec("message", erreur)
+                });
+            }
+            Ok(())
+        }
+        .boxed()
+    }
+
+    fn distant(&self) -> bool {
+        self.etat().is_ok_and(|etat| etat.distants.modele.connexion().is_some())
+    }
+
+    fn catalogue(&self) -> BoxFuture<'_, Result<CatalogueDuChat, Probleme>> {
+        async move {
+            let etat = self.etat()?;
+            catalogue_du_chat(&etat).await
+        }
+        .boxed()
+    }
+
+    fn lieux_d_une_reponse(&self) -> Vec<(Lieu, Acces)> {
+        vec![(Lieu::ModeleChat, Acces::Seul)]
+    }
+}
+
+/// Ce que le catalogue des créations donne aux outils du chat : les workflows, les réglages de la génération, la
+/// table des modèles quand l'utilisateur a choisi quelque chose.
+async fn catalogue_du_chat(etat: &Etat) -> Result<CatalogueDuChat, Probleme> {
+    let generation = crate::routes::catalogue::reglages_de_la_generation(etat).await?;
+    let workflows = crate::routes::catalogue::liste_actuelle(etat).await?;
+    let choix = crate::routes::capacites::choix_gardes(etat).await?;
+    let quelque_chose = choix.as_ref().is_some_and(|choix| {
+        ["defaults", "words"]
+            .iter()
+            .any(|cle| choix.get(cle).and_then(Value::as_object).is_some_and(|o| !o.is_empty()))
+    });
+    let table = if quelque_chose {
+        Some(crate::routes::capacites::etat_du_directeur(etat).await?)
+    } else {
+        None
+    };
+    Ok(CatalogueDuChat {
+        workflows,
+        familles: etat.modeles.familles.clone(),
+        offertes: generation.get("enabled") != Some(&Value::Bool(false)),
+        tours_max: generation.get("maxIterations").and_then(Value::as_i64).unwrap_or(10),
+        table,
+    })
+}
+
+async fn objet(requete: Request) -> Result<Map<String, Value>, Probleme> {
+    let (parties, corps_) = requete.into_parts();
+    corps::objet(&parties.headers, corps_, corps::LIMITE).await
+}
+
+fn uuid_de(valeur: Option<&Value>) -> Result<String, Probleme> {
+    valeur
+        .and_then(Value::as_str)
+        .filter(|id| moodix_store::js::est_uuid(id))
+        .map(str::to_string)
+        .ok_or_else(|| Probleme::new(Code::BoucleDemandeInvalide))
+}
+
+async fn commencer(State(etat): State<Etat>, requete: Request) -> Resultat {
+    let entree = objet(requete).await?;
+    let conversation = uuid_de(entree.get("conversationId"))?;
+    let regenerer = entree.get("regenerer") == Some(&Value::Bool(true));
+    let message = entree.get("message").cloned().unwrap_or(Value::Null);
+    if !regenerer && message.get("role").and_then(Value::as_str) != Some("user") {
+        return Err(Probleme::new(Code::BoucleDemandeInvalide).into());
+    }
+    let preferences = reglages::lire(&etat.base, Cle::Preferences).await?;
+    let historique = preferences
+        .as_ref()
+        .and_then(|p| p.get("saveHistory"))
+        .is_none_or(|garde| garde != &Value::Bool(false));
+    let consignes_globales = reglages::lire(&etat.base, Cle::Consignes)
+        .await?
+        .and_then(|c| c.as_str().map(str::to_string))
+        .unwrap_or_default();
+    let nouveau = Nouveau {
+        conversation,
+        projet: contexte::projet_de(&json!({"project": entree.get("project")})),
+        message,
+        copies: entree
+            .get("copies")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default(),
+        demande: DemandeDuTour {
+            screen: entree.get("screen").filter(|v| !v.is_null()).cloned(),
+            looked_before: entree.get("lookedBefore").filter(|v| !v.is_null()).cloned(),
+            in_studio: entree.get("inStudio") == Some(&Value::Bool(true)),
+            thinking: entree.get("thinking") != Some(&Value::Bool(false)),
+        },
+        consignes: entree.get("instructions").and_then(Value::as_str).map(str::to_string),
+        revision: entree.get("revision").and_then(Value::as_i64),
+        historique,
+        consignes_globales,
+        regenerer,
+    };
+    // Le modèle pas choisi du tout : dit tout de suite, comme le moteur pas prêt.
+    let vue = etat.boucle().commencer(nouveau).await?;
+    Ok(json(StatusCode::ACCEPTED, &vue))
+}
+
+async fn de_la_conversation(State(etat): State<Etat>, Query(question): Query<HashMap<String, String>>) -> Resultat {
+    let conversation = uuid_de(question.get("conversation").map(|c| json!(c)).as_ref())?;
+    let tour = etat.boucle().de_la_conversation(&conversation).await;
+    Ok(json(StatusCode::OK, &json!({ "tour": tour })))
+}
+
+async fn lire(State(etat): State<Etat>, Path(id): Path<String>) -> Resultat {
+    Ok(json(StatusCode::OK, &etat.boucle().lire(&id).await?))
+}
+
+async fn arreter(State(etat): State<Etat>, Path(id): Path<String>) -> Resultat {
+    Ok(json(StatusCode::OK, &etat.boucle().arreter(&id).await?))
+}
+
+async fn repondre(State(etat): State<Etat>, Path(id): Path<String>, requete: Request) -> Resultat {
+    let entree = objet(requete).await?;
+    let dit = entree
+        .get("said")
+        .filter(|dit| dit.is_object())
+        .cloned()
+        .ok_or_else(|| Probleme::new(Code::BoucleDemandeInvalide))?;
+    Ok(json(
+        StatusCode::OK,
+        &etat.boucle().repondre(&id, Reponse::SurPrises(dit)).await?,
+    ))
+}
+
+/// Les morceaux d'un passage, écrits pour la page comme l'ancien `/api/chat` les écrivait.
+struct VersLaPage(tokio::sync::mpsc::UnboundedSender<String>);
+
+impl Relais for VersLaPage {
+    fn morceau(&mut self, valeur: &Value) {
+        let _ = self.0.send(format!("data: {}\n\n", moodix_core::json::ecrire(valeur)));
+    }
+}
+
+/// `/api/chat` : un passage (une demande au modèle, son flux, ce que son appel demande), tel que l'ancienne page le
+/// demandait. La page de ce serveur passe par `/api/tours` ; le juge compare ici le texte envoyé au modèle.
+async fn chat(State(etat): State<Etat>, requete: Request) -> Resultat {
+    let demande = Value::Object(objet(requete).await?);
+    let (fournisseur, vue) = modele_actuel(&etat).await?;
+    if etat.distants.modele.connexion().is_none() && etat.moteurs.chat.etat_seul() != EtatModele::Ready {
+        return Err(Probleme::new(Code::BoucleMoteurPasPret).into());
+    }
+    let catalogue = catalogue_du_chat(&etat).await?;
+    let place = etat
+        .file
+        .prendre(
+            moodix_core::file::Demande::new(Genre::ReponseChat, &[(Lieu::ModeleChat, Acces::Seul)], true),
+            moodix_core::file::Politique::SiLibre,
+        )
+        .await
+        .map_err(|_| Probleme::new(Code::BoucleReponseEnCours))?;
+    let (envoi, reception) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let suivi = etat.clone();
+    tokio::spawn(async move {
+        let _place = place;
+        let tour = demande
+            .get("turnId")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let mut lectures = suivi.lectures_du_tour(&tour);
+        let mut relais = VersLaPage(envoi.clone());
+        let historique = reglages::lire(&suivi.base, Cle::Preferences)
+            .await
+            .ok()
+            .flatten()
+            .and_then(|p| p.get("saveHistory").cloned())
+            != Some(Value::Bool(false));
+        let fait = passage::passer(
+            passage::Entree {
+                base: &suivi.base,
+                donnees: &suivi.dossiers.donnees,
+                session: &suivi.session,
+                historique,
+                demande: demande.clone(),
+                vue: &vue,
+                catalogue: &catalogue,
+                fournisseur: fournisseur.as_ref(),
+                tours: 0,
+                lectures: &mut lectures,
+                annulation: Annulation::new(),
+            },
+            &mut relais,
+        )
+        .await;
+        suivi.compter_les_lectures(&tour, lectures);
+        if let Err(probleme) = fait {
+            let _ = envoi.send(format!(
+                "data: {}\n\n",
+                moodix_core::json::ecrire(&json!({ "error": probleme.texte() }))
+            ));
+        }
+        let _ = envoi.send("data: [DONE]\n\n".into());
+    });
+    let flux = tokio_stream_de(reception).map(|texte| Ok::<_, std::convert::Infallible>(bytes::Bytes::from(texte)));
+    let mut reponse = Response::new(Body::from_stream(flux));
+    reponse.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/event-stream; charset=utf-8"),
+    );
+    reponse
+        .headers_mut()
+        .insert("X-Accel-Buffering", HeaderValue::from_static("no"));
+    Ok(reponse)
+}
+
+fn tokio_stream_de(
+    mut reception: tokio::sync::mpsc::UnboundedReceiver<String>,
+) -> impl futures_util::Stream<Item = String> + Send {
+    futures_util::stream::poll_fn(move |contexte| reception.poll_recv(contexte))
+}
+
+/// `/api/context` : ce que la conversation occupe du contexte du modèle (la jauge de la boîte du chat).
+async fn compter(State(etat): State<Etat>, requete: Request) -> Resultat {
+    let demande = Value::Object(objet(requete).await?);
+    let config = crate::routes::moteurs::config(&etat).await?;
+    let capacite = match etat.distants.modele.capacite() {
+        Some(capacite) => json!(capacite),
+        None => json!(etat.moteurs.chat.contexte().unwrap_or(config.context_size)),
+    };
+    let limites = json!({ "capacity": capacite, "reserved": config.max_output_tokens });
+    let indisponible = || {
+        let mut sortie = limites.as_object().cloned().unwrap_or_default();
+        sortie.insert("used".into(), Value::Null);
+        sortie.insert("precision".into(), json!("unavailable"));
+        Value::Object(sortie)
+    };
+    let distant = etat.distants.modele.connexion().is_some();
+    let occupe = etat
+        .file
+        .en_cours()
+        .iter()
+        .any(|(genre, _)| matches!(genre, Genre::ReponseChat | Genre::DemandeChat | Genre::Creation));
+    if (!distant && etat.moteurs.chat.etat_seul() != EtatModele::Ready) || occupe {
+        return Ok(json(StatusCode::OK, &indisponible()));
+    }
+    let (fournisseur, vue) = modele_actuel(&etat).await?;
+    let catalogue = catalogue_du_chat(&etat).await?;
+    let historique = reglages::lire(&etat.base, Cle::Preferences)
+        .await?
+        .and_then(|p| p.get("saveHistory").cloned())
+        != Some(Value::Bool(false));
+    let tour = demande.get("turnId").and_then(Value::as_str).unwrap_or_default();
+    let construit = contexte::construire(
+        &etat.base,
+        &etat.dossiers.donnees,
+        &etat.session,
+        historique,
+        &demande,
+        &vue,
+        &catalogue,
+        0,
+        etat.lectures_du_tour(tour),
+        false,
+        true,
+    )
+    .await;
+    let Ok(construit) = construit else {
+        return Ok(json(StatusCode::OK, &indisponible()));
+    };
+    let compte = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        fournisseur.compter(&construit.charge),
+    )
+    .await;
+    match compte {
+        Ok(Ok(compte)) => {
+            let mut sortie = limites.as_object().cloned().unwrap_or_default();
+            sortie.insert("used".into(), json!(compte.used));
+            sortie.insert(
+                "precision".into(),
+                serde_json::to_value(compte.precision).unwrap_or(Value::Null),
+            );
+            Ok(json(StatusCode::OK, &Value::Object(sortie)))
+        }
+        Ok(Err(_)) | Err(_) => Ok(json(StatusCode::OK, &indisponible())),
+    }
+}
+
+/// Le modèle de chat pour un passage dédié (le nom d'une conversation) : une réponse entière, sans flux.
+struct PourUnPassage {
+    fournisseur: Arc<dyn Fournisseur>,
+    etat: EtatDuPassage,
+}
+
+impl Demander for PourUnPassage {
+    fn etat(&self) -> EtatDuPassage {
+        self.etat
+    }
+
+    fn demander(
+        &self,
+        corps: Value,
+        bref: bool,
+    ) -> impl Future<Output = Result<ReponseDuPassage, moodix_agent::passages::demande::Echec>> + Send {
+        let fournisseur = self.fournisseur.clone();
+        async move {
+            let reponse = fournisseur
+                .repondre(DemandeAuModele {
+                    corps,
+                    breve: bref,
+                    annulation: Annulation::new(),
+                })
+                .await;
+            match reponse {
+                Ok(ReponseDuModele::Entiere(corps)) => Ok(ReponseDuPassage::Corps(corps)),
+                Ok(ReponseDuModele::Flux(flux)) => match moodix_distants::flux::entiere(flux).await {
+                    Ok(corps) => Ok(ReponseDuPassage::Corps(corps)),
+                    Err(echec) => Err(moodix_agent::passages::demande::Echec::Autre(echec.probleme().texte())),
+                },
+                Err(echec) => Err(moodix_agent::passages::demande::Echec::Autre(echec.probleme().texte())),
+            }
+        }
+    }
+}
+
+/// `/api/history/title` : le nom de la conversation en quatre mots au plus, demandé au modèle de chat.
+async fn nommer(State(etat): State<Etat>, requete: Request) -> Resultat {
+    let entree = objet(requete).await?;
+    let preferences = reglages::lire(&etat.base, Cle::Preferences).await?;
+    if preferences.as_ref().and_then(|p| p.get("saveHistory")) == Some(&Value::Bool(false)) {
+        return Err(Probleme::new(Code::HistoriqueDesactive).into());
+    }
+    let distant = etat.distants.modele.connexion().is_some();
+    let occupe = etat
+        .file
+        .en_cours()
+        .iter()
+        .any(|(genre, _)| matches!(genre, Genre::ReponseChat | Genre::DemandeChat | Genre::Creation));
+    if occupe || (!distant && etat.moteurs.chat.etat_seul() != EtatModele::Ready) {
+        return Ok(json(StatusCode::OK, &json!({ "later": true })));
+    }
+    let id = entree.get("id").cloned().unwrap_or(Value::Null);
+    let deja = {
+        let id = id.as_str().unwrap_or_default().to_string();
+        etat.base
+            .faire(move |connexion| moodix_store::conversations::nommee(connexion, &id))
+            .await
+            .unwrap_or(false)
+    };
+    if deja {
+        return Ok(json(StatusCode::OK, &json!({ "named": true })));
+    }
+    let config = crate::routes::moteurs::config(&etat).await?;
+    // Le modèle local est demandé quand il tourne sur la carte (`localTitles`) : au processeur seul, relire un prompt
+    // coûterait bien plus qu'un nom ne vaut.
+    if formulation(&etat) != Formulation::Capable && config.gpu_layers == 0 {
+        return Ok(json(StatusCode::OK, &json!({ "named": false })));
+    }
+    let (fournisseur, vue) = modele_actuel(&etat).await?;
+    let donnes: Vec<Value> = match entree.get("contents").and_then(Value::as_array) {
+        Some(contenus) => contenus.iter().take(3).cloned().collect(),
+        None => vec![entree.get("content").cloned().unwrap_or(Value::Null)],
+    };
+    let Some(demande) = donnes
+        .iter()
+        .find_map(|contenu| moodix_agent::passages::titre::demande(contenu, vue.vision))
+    else {
+        return Ok(json(StatusCode::OK, &json!({ "later": true })));
+    };
+    let cle = moodix_agent::valeur::dit(Some(&id));
+    let essais = etat.essais_de_nom(&cle);
+    if essais >= 2 {
+        return Ok(json(StatusCode::OK, &json!({ "named": false })));
+    }
+    let modele = PourUnPassage {
+        fournisseur,
+        etat: EtatDuPassage {
+            pret: true,
+            vision: vue.vision,
+            local: vue.local,
+        },
+    };
+    let nom = moodix_agent::passages::titre::nommer(&modele, demande).await;
+    if nom.is_empty() {
+        return Ok(json(
+            StatusCode::OK,
+            &if essais > 0 {
+                json!({ "named": false })
+            } else {
+                json!({ "later": true })
+            },
+        ));
+    }
+    if etat.arret.est_annulee() {
+        return Ok(json(StatusCode::OK, &json!({ "later": true })));
+    }
+    let renommee = etat
+        .base
+        .faire(move |connexion| moodix_store::conversations::renommer(connexion, &id, Some(&json!(nom)), true))
+        .await?;
+    Ok(json(
+        StatusCode::OK,
+        &json!({ "conversation": crate::routes::donnees::vue_historique(&etat, renommee) }),
+    ))
+}

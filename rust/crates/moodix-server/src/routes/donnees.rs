@@ -333,7 +333,7 @@ fn montrees(creations: Vec<Map<String, Value>>, presence: &Presence) -> Vec<Map<
 }
 
 /// Ce que la page lit d'une conversation (`historyView`) : l'adresse de sa couverture, et de chaque image jointe.
-fn vue_historique(etat: &Etat, mut fiche: Value) -> Value {
+pub(crate) fn vue_historique(etat: &Etat, mut fiche: Value) -> Value {
     let id = fiche.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
     let Some(objet) = fiche.as_object_mut() else {
         return fiche;

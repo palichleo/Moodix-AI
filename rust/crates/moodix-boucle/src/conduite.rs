@@ -1,0 +1,1544 @@
+//! La conduite d'un tour (`sendMessage` de public/app.js) : les passages au modèle les uns après les autres, chaque
+//! appel lu et fait, la conversation écrite avant chaque effet et après chaque résultat, ce que la page doit montrer
+//! dit sur le fil (`tour`). La page peut se fermer, se recharger ou s'ouvrir deux fois : le tour continue ici.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Instant;
+
+use futures_util::future::BoxFuture;
+use serde_json::{Map, Value, json};
+use tokio::sync::{Mutex as MutexAsync, mpsc};
+
+use crate::contexte::{CatalogueDuChat, VueDuModele};
+use crate::ecrit::texte_dit;
+use crate::lectures;
+use crate::notes;
+use crate::passage::{self, Demande, Relais};
+use crate::tour::{Attente, Compteurs, DemandeDuTour, Donnees, Effet, EtatTour, Fin};
+use moodix_agent::corps::LECTURES_PAR_TOUR;
+use moodix_agent::transcription;
+use moodix_core::evenements::{Fil, Genre as GenreEvenement};
+use moodix_core::file::{Acces, File, Lieu, Politique};
+use moodix_core::{Annulation, Code, Probleme};
+use moodix_distants::Fournisseur;
+use moodix_store::prises::Session;
+use moodix_store::{Base, conversations, tours};
+
+/// Le modèle qui répond maintenant, et ce que le texte en sait.
+pub type ModeleActuel = (Arc<dyn Fournisseur>, VueDuModele);
+
+/// Le modèle de chat et ce qui l'entoure, vus de la boucle : le serveur les donne.
+pub trait Modeles: Send + Sync {
+    /// Le modèle choisi, prêt ou non (local : son moteur ; distant : sa connexion).
+    fn actuel(&self) -> BoxFuture<'_, Result<ModeleActuel, Probleme>>;
+    /// Le modèle prêt à répondre, démarré s'il le faut (`waitForModel`) ; `en_attente` est appelé tant qu'il se
+    /// charge.
+    fn attendre_pret<'a>(
+        &'a self,
+        annulation: &'a Annulation,
+        en_attente: &'a (dyn Fn() + Send + Sync),
+    ) -> BoxFuture<'a, Result<(), Probleme>>;
+    /// Un modèle distant répond (la réflexion du modèle local ne le concerne pas).
+    fn distant(&self) -> bool;
+    /// Ce que le catalogue des créations donne aux outils.
+    fn catalogue(&self) -> BoxFuture<'_, Result<CatalogueDuChat, Probleme>>;
+    /// Les lieux qu'une réponse tient dans la file de travail.
+    fn lieux_d_une_reponse(&self) -> Vec<(Lieu, Acces)>;
+}
+
+/// Ce que la boucle partage avec le serveur.
+pub struct Services {
+    pub base: Base,
+    /// Le dossier des données (les références y sont).
+    pub donnees: PathBuf,
+    /// Le dossier des pièces jointes des conversations.
+    pub historique_dossier: PathBuf,
+    pub session: Arc<Session>,
+    pub fil: Arc<Fil>,
+    pub file: Arc<File>,
+    pub modeles: Arc<dyn Modeles>,
+}
+
+/// Une demande de la page pour un tour.
+#[derive(Debug, Clone)]
+pub struct Nouveau {
+    pub conversation: String,
+    pub projet: String,
+    /// Le message de l'utilisateur, tel que la page le fait (`userContent`) ; ses images jointes ont leur copie
+    /// réduite (`image_url`) et leur fichier (`file`).
+    pub message: Value,
+    /// Les copies réduites des images déjà jointes à la conversation, par nom de fichier (`fillCopies`).
+    pub copies: Map<String, Value>,
+    pub demande: DemandeDuTour,
+    /// Les consignes de l'utilisateur pour une conversation qui commence.
+    pub consignes: Option<String>,
+    /// La révision de la conversation que la page tient : une autre, et le message ne part pas.
+    pub revision: Option<i64>,
+    /// L'historique est gardé (`preferences.saveHistory`).
+    pub historique: bool,
+    /// Les consignes de tous (`globalInstructions`), pour une conversation sans message.
+    pub consignes_globales: String,
+    /// « Régénérer » : le dernier échange retiré, le même message renvoyé.
+    pub regenerer: bool,
+}
+
+/// Ce que l'utilisateur répond à ce que le tour attend.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Reponse {
+    /// Le résultat d'une question sur des prises (`askTakes`) : ce que la page écrivait tel quel.
+    SurPrises(Value),
+}
+
+/// Un tour qui tourne : ce que les routes en touchent.
+pub struct Vivant {
+    pub id: String,
+    pub conversation: String,
+    pub annulation: Annulation,
+    reponses: mpsc::Sender<Reponse>,
+    etat: std::sync::Mutex<(EtatTour, Donnees)>,
+}
+
+impl Vivant {
+    /// Où il en est, pour une page qui revient (`GET /api/tours/{id}`).
+    pub fn vue(&self) -> Value {
+        let (etat, donnees) = &*self.etat.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        vue_du_tour(&self.id, &self.conversation, *etat, donnees)
+    }
+
+    pub fn etat(&self) -> EtatTour {
+        self.etat.lock().unwrap_or_else(std::sync::PoisonError::into_inner).0
+    }
+
+    /// Donne la réponse de l'utilisateur ; faux si le tour n'attendait rien.
+    pub fn repondre(&self, reponse: Reponse) -> bool {
+        self.etat() == EtatTour::Attente && self.reponses.try_send(reponse).is_ok()
+    }
+}
+
+/// Ce que la page lit d'un tour.
+pub fn vue_du_tour(id: &str, conversation: &str, etat: EtatTour, donnees: &Donnees) -> Value {
+    json!({
+        "id": id,
+        "conversationId": conversation,
+        "etat": etat.nom(),
+        "texte": donnees.texte,
+        "raisonnement": donnees.raisonnement,
+        "note": donnees.note,
+        "attente": donnees.attente.as_ref().map(attente_json),
+        "fin": donnees.fin,
+    })
+}
+
+fn attente_json(attente: &Attente) -> Value {
+    match attente {
+        Attente::SurPrises { demande, .. } => demande.clone(),
+    }
+}
+
+/// Le tour à conduire : tout ce qui change pendant qu'il tourne.
+struct Conduite {
+    services: Arc<Services>,
+    vivant: Arc<Vivant>,
+    reponses: mpsc::Receiver<Reponse>,
+    historique: bool,
+    projet: String,
+    consignes: Option<String>,
+    /// La conversation telle que le modèle la lit, pixels compris (les copies de ce tour, jamais écrites).
+    messages: Vec<Value>,
+    revision: Option<i64>,
+    cree_le: String,
+    /// Ce que la réflexion du dernier passage a duré, en secondes (`reasoning_seconds`).
+    reflexion: Option<f64>,
+    /// Un outil a été donné dans ce tour (`usedTool`).
+    appele: bool,
+    /// Rien n.a été reçu : le message, revenu dans la boîte de la page, reste le dernier et pas parti.
+    rendu: bool,
+}
+
+/// Démarre un tour ; son identifiant. Le message est écrit avec le tour, dans une seule transaction.
+pub async fn commencer(
+    services: Arc<Services>,
+    nouveau: Nouveau,
+    vivants: Arc<MutexAsync<Vec<Arc<Vivant>>>>,
+) -> Result<Arc<Vivant>, Probleme> {
+    let mut gardes = vivants.lock().await;
+    gardes.retain(|vivant| !vivant.etat().fini());
+    if gardes.iter().any(|vivant| vivant.conversation == nouveau.conversation) {
+        return Err(Probleme::new(Code::BoucleTourEnCours));
+    }
+    let id = uuid::Uuid::new_v4().to_string();
+    let conversation = nouveau.conversation.clone();
+    let historique = nouveau.historique;
+    let dossier = services.historique_dossier.clone();
+    let lue = {
+        let conversation = conversation.clone();
+        services
+            .base
+            .faire(move |connexion| {
+                if !historique {
+                    return Ok(None);
+                }
+                match conversations::lire(connexion, &dossier, &conversation) {
+                    Ok(lue) => Ok(Some(lue)),
+                    Err(probleme) if probleme.code == Code::ConversationOuImageIntrouvable => Ok(None),
+                    Err(probleme) => Err(probleme),
+                }
+            })
+            .await?
+    };
+    let (mut messages, revision, consignes) = match &lue {
+        Some(lue) => {
+            if let (Some(tenue), Some(garde)) = (nouveau.revision, lue.get("revision").and_then(Value::as_i64))
+                && tenue != garde
+            {
+                return Err(
+                    Probleme::new(Code::BoucleConversationChangee).drapeaux(moodix_core::Drapeaux {
+                        perime: true,
+                        ..moodix_core::Drapeaux::default()
+                    }),
+                );
+            }
+            let mut messages = transcription::appels_fermes(
+                lue.get("messages")
+                    .and_then(Value::as_array)
+                    .map(Vec::as_slice)
+                    .unwrap_or_default(),
+            );
+            // Son dernier message jamais parti attend dans la boîte de la page : c'est lui qui repart.
+            if lue.get("incomplete") == Some(&Value::Bool(true))
+                && messages
+                    .last()
+                    .is_some_and(|m| m["role"] == "user" && m.get("internal") != Some(&Value::Bool(true)))
+            {
+                messages.pop();
+            }
+            (
+                messages,
+                lue.get("revision").and_then(Value::as_i64),
+                lue.get("instructions").and_then(Value::as_str).map(str::to_string),
+            )
+        }
+        None => (Vec::new(), None, None),
+    };
+    let message = if nouveau.regenerer {
+        let Some(rang) = messages
+            .iter()
+            .rposition(|m| m["role"] == "user" && m.get("internal") != Some(&Value::Bool(true)))
+        else {
+            return Err(Probleme::new(Code::BoucleRienARegenerer));
+        };
+        let message = messages[rang].clone();
+        messages.truncate(rang);
+        message
+    } else {
+        nouveau.message.clone()
+    };
+    let consignes = consignes.or_else(|| {
+        if messages.is_empty() {
+            Some(
+                nouveau
+                    .consignes
+                    .clone()
+                    .unwrap_or_else(|| nouveau.consignes_globales.clone()),
+            )
+        } else {
+            None
+        }
+    });
+    messages.push(message);
+    remettre_les_copies(&mut messages, &nouveau.copies);
+    let donnees = Donnees {
+        projet: nouveau.projet.clone(),
+        demande: nouveau.demande.clone(),
+        compteurs: Compteurs::default(),
+        texte: String::new(),
+        raisonnement: String::new(),
+        note: String::new(),
+        attente: None,
+        fin: None,
+    };
+    let (envoi, reception) = mpsc::channel(1);
+    let vivant = Arc::new(Vivant {
+        id: id.clone(),
+        conversation: conversation.clone(),
+        annulation: Annulation::new(),
+        reponses: envoi,
+        etat: std::sync::Mutex::new((EtatTour::Recu, donnees)),
+    });
+    let mut conduite = Conduite {
+        services: services.clone(),
+        vivant: vivant.clone(),
+        reponses: reception,
+        historique,
+        projet: nouveau.projet,
+        consignes,
+        messages,
+        revision,
+        cree_le: moodix_store::instants::maintenant(),
+        reflexion: None,
+        appele: false,
+        rendu: false,
+    };
+    // Le message et le tour écrits ensemble : le tour existe dès que le message est gardé.
+    conduite.ecrire(EtatTour::Recu, None, true).await?;
+    gardes.push(vivant.clone());
+    drop(gardes);
+    tokio::spawn(async move { conduite.conduire().await });
+    Ok(vivant)
+}
+
+/// Les copies réduites données par la page, posées sur les images qui n'en ont pas.
+fn remettre_les_copies(messages: &mut [Value], copies: &Map<String, Value>) {
+    for message in messages {
+        let Some(parties) = message.get_mut("content").and_then(Value::as_array_mut) else {
+            continue;
+        };
+        for partie in parties {
+            if partie.get("type").and_then(Value::as_str) != Some("image_url") || partie.get("image_url").is_some() {
+                continue;
+            }
+            let copie = partie
+                .get("file")
+                .and_then(Value::as_str)
+                .and_then(|fichier| copies.get(fichier))
+                .cloned();
+            if let (Some(copie), Some(objet)) = (copie, partie.as_object_mut()) {
+                objet.insert("image_url".into(), json!({"url": copie}));
+            }
+        }
+    }
+}
+
+/// Ce que la conversation garde (`archiveMessages` puis `withoutCopies`) : sans les images lues pour ce tour, chaque
+/// appel suivi de son résultat, une image jointe par son seul fichier.
+pub fn a_garder(messages: &[Value]) -> Vec<Value> {
+    let gardes: Vec<Value> = messages
+        .iter()
+        .filter(|m| m.get("resourceId").is_none() && m.get("outputId").is_none())
+        .map(|m| {
+            let copie = |partie: &Value| {
+                partie.get("type").and_then(Value::as_str) == Some("image_url") && partie.get("file").is_none()
+            };
+            let interne = m.get("internal") == Some(&Value::Bool(true));
+            match m.get("content").and_then(Value::as_array) {
+                Some(parties) if interne && parties.iter().any(copie) => {
+                    let mut nouveau = m.clone();
+                    nouveau["content"] = Value::Array(parties.iter().filter(|p| !copie(p)).cloned().collect());
+                    nouveau
+                }
+                _ => m.clone(),
+            }
+        })
+        .collect();
+    transcription::appels_fermes(&gardes)
+        .into_iter()
+        .map(|mut message| {
+            if let Some(parties) = message.get_mut("content").and_then(Value::as_array_mut) {
+                for partie in parties {
+                    if partie.get("type").and_then(Value::as_str) == Some("image_url")
+                        && let Some(fichier) = partie.get("file").cloned()
+                        && let Some(objet) = partie.as_object()
+                    {
+                        let mut garde = Map::new();
+                        garde.insert("type".into(), json!("image_url"));
+                        garde.insert("file".into(), fichier);
+                        garde.extend(moodix_store::messages::reference_d_image(objet));
+                        *partie = Value::Object(garde);
+                    }
+                }
+            }
+            message
+        })
+        .collect()
+}
+
+/// Ce qu'un passage relaie : chaque morceau du modèle, sur le fil, pour les pages qui suivent ce tour.
+struct RelaisDuFil {
+    fil: Arc<Fil>,
+    id: String,
+    conversation: String,
+    vivant: Arc<Vivant>,
+    reflexion: Option<Instant>,
+    reflexion_finie: Option<f64>,
+}
+
+impl Relais for RelaisDuFil {
+    fn morceau(&mut self, valeur: &Value) {
+        let delta = valeur.pointer("/choices/0/delta");
+        let raison = delta
+            .and_then(|d| d.get("reasoning_content"))
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let mots = delta
+            .and_then(|d| d.get("content"))
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        if !raison.is_empty() && self.reflexion.is_none() {
+            self.reflexion = Some(Instant::now());
+        }
+        if !mots.is_empty()
+            && let Some(depuis) = self.reflexion
+            && self.reflexion_finie.is_none()
+        {
+            self.reflexion_finie = Some(depuis.elapsed().as_secs_f64());
+        }
+        {
+            let mut etat = self
+                .vivant
+                .etat
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            etat.1.texte.push_str(mots);
+            etat.1.raisonnement.push_str(raison);
+        }
+        self.fil.publier(
+            GenreEvenement::Tour,
+            json!({"id": self.id, "conversationId": self.conversation, "quoi": "morceau", "morceau": valeur}),
+        );
+    }
+}
+
+impl Conduite {
+    fn publier(&self, quoi: &str, plus: Value) {
+        let mut evenement = json!({"id": self.vivant.id, "conversationId": self.vivant.conversation, "quoi": quoi});
+        if let (Some(objet), Value::Object(plus)) = (evenement.as_object_mut(), plus) {
+            objet.extend(plus);
+        }
+        self.services.fil.publier(GenreEvenement::Tour, evenement);
+    }
+
+    fn donnees(&self) -> Donnees {
+        self.vivant
+            .etat
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .1
+            .clone()
+    }
+
+    fn changer(&self, changement: impl FnOnce(&mut Donnees)) {
+        let mut etat = self
+            .vivant
+            .etat
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        changement(&mut etat.1);
+    }
+
+    /// Écrit le tour (son état, l'effet commencé) et, s'il le faut, la conversation : dans une transaction.
+    async fn ecrire(&mut self, etat: EtatTour, en_cours: Option<&Effet>, conversation: bool) -> Result<(), Probleme> {
+        let donnees = {
+            let mut garde = self
+                .vivant
+                .etat
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            garde.0 = etat;
+            garde.1.clone()
+        };
+        let ligne = tours::Ligne {
+            id: self.vivant.id.clone(),
+            conversation: self.vivant.conversation.clone(),
+            etat: etat.nom().into(),
+            cree_le: self.cree_le.clone(),
+            modifie_le: String::new(),
+            en_cours: en_cours
+                .map(serde_json::to_value)
+                .transpose()
+                .map_err(Probleme::interne)?,
+            json: serde_json::to_value(&donnees).map_err(Probleme::interne)?,
+        };
+        let a_ecrire = (conversation && self.historique).then(|| {
+            let mut entree = Map::new();
+            entree.insert("id".into(), json!(self.vivant.conversation));
+            entree.insert("messages".into(), Value::Array(a_garder(&self.messages)));
+            entree.insert("incomplete".into(), json!(!etat.fini() || self.rendu));
+            entree.insert("instructions".into(), json!(self.consignes.clone().unwrap_or_default()));
+            entree.insert("projectId".into(), json!(self.projet));
+            if let Some(revision) = self.revision {
+                entree.insert("revision".into(), json!(revision));
+            }
+            entree
+        });
+        let dossier = self.services.historique_dossier.clone();
+        let ecrite = self
+            .services
+            .base
+            .faire(move |connexion| {
+                let resume = match a_ecrire {
+                    Some(entree) => {
+                        let options = conversations::Options {
+                            onglet: "serveur".into(),
+                            exiger_projet: true,
+                            ..conversations::Options::default()
+                        };
+                        Some(conversations::enregistrer(connexion, &dossier, &entree, &options)?)
+                    }
+                    None => None,
+                };
+                tours::ecrire(connexion, &ligne)?;
+                Ok(resume)
+            })
+            .await?;
+        if let Some(resume) = ecrite {
+            self.revision = resume.get("revision").and_then(Value::as_i64);
+            self.services.fil.publier(
+                GenreEvenement::Conversation,
+                json!({"id": self.vivant.conversation, "revision": self.revision, "title": resume.get("title")}),
+            );
+        }
+        self.publier("etat", json!({"etat": etat.nom(), "tour": vue_du_tour(&self.vivant.id, &self.vivant.conversation, etat, &donnees)}));
+        Ok(())
+    }
+
+    /// Le tour entier ; ce qui ne s'est pas fait est dit sur le fil.
+    async fn conduire(mut self) {
+        let fin = self.boucle().await;
+        let (etat, fin) = match fin {
+            Ok(()) => (
+                EtatTour::Fini,
+                Fin {
+                    erreur: None,
+                    rendu: false,
+                    modele_absent: false,
+                    complet: true,
+                },
+            ),
+            Err(Arret::Arrete) => (
+                EtatTour::Interrompu,
+                Fin {
+                    erreur: None,
+                    rendu: false,
+                    modele_absent: false,
+                    complet: false,
+                },
+            ),
+            Err(Arret::Probleme {
+                probleme,
+                modele_absent,
+            }) => (
+                EtatTour::Echec,
+                Fin {
+                    erreur: Some(probleme.texte()),
+                    rendu: false,
+                    modele_absent,
+                    complet: false,
+                },
+            ),
+        };
+        self.finir(etat, fin).await;
+    }
+
+    /// La fin d'un tour (`finally` de sendMessage) : ce qui a été reçu est gardé, sinon le message revient à la page.
+    async fn finir(&mut self, etat: EtatTour, mut fin: Fin) {
+        let donnees = self.donnees();
+        let a_appele = self.appele;
+        let rien = fin.complet && donnees.texte.is_empty() && donnees.raisonnement.is_empty() && !a_appele;
+        if !donnees.texte.is_empty() || !donnees.raisonnement.is_empty() || rien {
+            let mut message = Map::new();
+            message.insert("role".into(), json!("assistant"));
+            message.insert("content".into(), json!(donnees.texte));
+            if !donnees.raisonnement.is_empty() {
+                message.insert("reasoning_content".into(), json!(donnees.raisonnement));
+                if let Some(secondes) = self.reflexion {
+                    message.insert("reasoning_seconds".into(), json!(secondes));
+                }
+            }
+            self.messages.push(Value::Object(message));
+        } else if !a_appele && etat != EtatTour::Fini && !fin.modele_absent {
+            // Rien reçu : le message revient dans la boîte de la page, et reste gardé comme le dernier, pas parti.
+            fin.rendu = true;
+            self.rendu = true;
+        }
+        self.changer(|donnees| {
+            donnees.fin = Some(fin.clone());
+            donnees.attente = None;
+        });
+        if let Err(probleme) = self.ecrire(etat, None, true).await {
+            tracing::warn!("Tour {} non écrit à sa fin : {probleme}", self.vivant.id);
+        }
+    }
+
+    /// La boucle de `sendMessage`, un passage au modèle à la fois.
+    async fn boucle(&mut self) -> Result<(), Arret> {
+        let annulation = self.vivant.annulation.clone();
+        self.ecrire(EtatTour::Contexte, None, false).await?;
+        let vivant = self.vivant.clone();
+        let fil = self.services.fil.clone();
+        let attend = move || {
+            fil.publier(
+                GenreEvenement::Tour,
+                json!({"id": vivant.id, "conversationId": vivant.conversation, "quoi": "attend-modele"}),
+            );
+        };
+        if let Err(probleme) = self.services.modeles.attendre_pret(&annulation, &attend).await {
+            if annulation.est_annulee() {
+                return Err(Arret::Arrete);
+            }
+            return Err(Arret::Probleme {
+                probleme,
+                modele_absent: true,
+            });
+        }
+        let mut silencieux = false;
+        let mut regarde = false;
+        loop {
+            if annulation.est_annulee() {
+                return Err(Arret::Arrete);
+            }
+            let compteurs = self.donnees().compteurs;
+            let (fournisseur, vue) = self.services.modeles.actuel().await?;
+            let distant = self.services.modeles.distant();
+            let sans_reflexion = compteurs.sans_reflexion;
+            let reflechit = !(silencieux || sans_reflexion) && !distant && self.donnees().demande.thinking;
+            self.changer(|d| {
+                d.compteurs.sans_reflexion = false;
+                d.texte.clear();
+                d.raisonnement.clear();
+            });
+            let demande = self.demande_au_modele(&compteurs, silencieux || sans_reflexion, distant);
+            let catalogue = self.services.modeles.catalogue().await?;
+            self.ecrire(EtatTour::Modele, None, false).await?;
+            let place = self
+                .services
+                .file
+                .prendre(
+                    moodix_core::file::Demande::new(
+                        moodix_core::file::Genre::ReponseChat,
+                        &self.services.modeles.lieux_d_une_reponse(),
+                        true,
+                    ),
+                    Politique::Attendre,
+                )
+                .await
+                .map_err(|_| Arret::Arrete)?;
+            let mut lectures = compteurs.lectures_comptees;
+            let mut relais = RelaisDuFil {
+                fil: self.services.fil.clone(),
+                id: self.vivant.id.clone(),
+                conversation: self.vivant.conversation.clone(),
+                vivant: self.vivant.clone(),
+                reflexion: None,
+                reflexion_finie: None,
+            };
+            let arret = annulation.clone();
+            let place_arret = place.annulation().clone();
+            let suivi = tokio::spawn(async move {
+                place_arret.annulee().await;
+                arret.annuler();
+            });
+            let resultat = passage::passer(
+                passage::Entree {
+                    base: &self.services.base,
+                    donnees: &self.services.donnees,
+                    session: &self.services.session,
+                    historique: self.historique,
+                    demande,
+                    vue: &vue,
+                    catalogue: &catalogue,
+                    fournisseur: fournisseur.as_ref(),
+                    tours: compteurs.iterations,
+                    lectures: &mut lectures,
+                    annulation: annulation.clone(),
+                },
+                &mut relais,
+            )
+            .await;
+            suivi.abort();
+            drop(place);
+            self.reflexion = relais.reflexion.map(|depuis| {
+                let secondes = relais.reflexion_finie.unwrap_or_else(|| depuis.elapsed().as_secs_f64());
+                (secondes * 10.0).round() / 10.0
+            });
+            let mut sortie = match resultat {
+                Ok(sortie) => sortie,
+                Err(_) if annulation.est_annulee() => return Err(Arret::Arrete),
+                Err(probleme) => {
+                    // Le texte reçu jusque-là reste (la page le gardait), la ligne dit l'erreur.
+                    return Err(Arret::Probleme {
+                        probleme,
+                        modele_absent: false,
+                    });
+                }
+            };
+            self.changer(|d| {
+                d.compteurs.lectures_comptees = lectures;
+                d.texte = sortie.texte.clone();
+                d.raisonnement = sortie.raisonnement.clone();
+            });
+            if !sortie.retirees.is_empty() {
+                self.publier("references-retirees", json!({"references": sortie.retirees}));
+            }
+            if sortie.coupe && sortie.texte.is_empty() && !regarde {
+                sortie.texte = if compteurs.outils {
+                    notes::OUTIL_PAS_LANCE.into()
+                } else {
+                    notes::PLUS_DE_GENERATION.into()
+                };
+                self.changer(|d| d.texte = sortie.texte.clone());
+                self.publier("texte", json!({"texte": sortie.texte}));
+            }
+            if silencieux && sortie.demande.is_none() {
+                self.changer(|d| {
+                    d.texte.clear();
+                    d.raisonnement.clear();
+                });
+                self.publier("silence", json!({}));
+                return Ok(());
+            }
+            silencieux = false;
+            let seulement_reflechi =
+                sortie.fin == "length" && sortie.texte.trim().is_empty() && !sortie.raisonnement.trim().is_empty();
+            if sortie.demande.is_none() && reflechit && !compteurs.redemande && !sortie.coupe && seulement_reflechi {
+                self.changer(|d| {
+                    d.compteurs.redemande = true;
+                    d.compteurs.sans_reflexion = true;
+                    d.texte.clear();
+                    d.raisonnement.clear();
+                    d.note = notes::REFLEXION_TROP_LONGUE.into();
+                });
+                self.publier("redemande", json!({"note": notes::REFLEXION_TROP_LONGUE}));
+                continue;
+            }
+            let Some(demande) = sortie.demande.take() else {
+                if regarde && sortie.texte.trim().is_empty() {
+                    self.changer(|d| {
+                        d.texte.clear();
+                        d.raisonnement.clear();
+                    });
+                    self.publier("silence", json!({}));
+                    return Ok(());
+                }
+                let redemande = self.donnees().compteurs.redemande;
+                let note = if sortie.fin == "length" {
+                    notes::LIMITE_DE_SORTIE.to_string()
+                } else if redemande {
+                    notes::SANS_REFLEXION.to_string()
+                } else {
+                    String::new()
+                };
+                self.changer(|d| d.note = note.clone());
+                self.publier("fin-de-reponse", json!({"note": note, "fin": sortie.fin}));
+                return Ok(());
+            };
+            if self.donnees().note.starts_with("Réflexion trop longue") {
+                self.changer(|d| d.note.clear());
+            }
+            // L'appel écrit dans la conversation, avant tout effet ; la réflexion est finie.
+            let mut appelant = Map::new();
+            appelant.insert("role".into(), json!("assistant"));
+            appelant.insert("content".into(), json!(sortie.texte));
+            if !sortie.raisonnement.is_empty() {
+                appelant.insert("reasoning_content".into(), json!(sortie.raisonnement));
+                if let Some(secondes) = self.reflexion {
+                    appelant.insert("reasoning_seconds".into(), json!(secondes));
+                }
+            }
+            appelant.insert("tool_calls".into(), json!([demande.appel()]));
+            self.messages.push(Value::Object(appelant));
+            self.reflexion = None;
+            self.appele = true;
+            self.changer(|d| {
+                d.texte.clear();
+                d.raisonnement.clear();
+            });
+            self.ecrire(EtatTour::Outil, None, true).await?;
+            self.publier("appel", json!({"demande": demande.json()}));
+            let id = demande.id();
+            match demande {
+                Demande::Invalide { message, .. } => {
+                    self.changer(|d| {
+                        d.compteurs.refus += 1;
+                        if d.compteurs.refus >= 2 {
+                            d.compteurs.outils = false;
+                            d.compteurs.lectures = LECTURES_PAR_TOUR;
+                        }
+                        d.note = notes::ligne_de_refus(&message);
+                    });
+                    self.resultat(
+                        &id,
+                        json!({"status": "error", "message": message, "note": notes::NOTE_REFUS}),
+                    );
+                    self.vue_suivante(EtatTour::Outil).await?;
+                }
+                Demande::SurPrises { json, .. } => {
+                    self.changer(|d| {
+                        d.compteurs.iterations += 1;
+                        d.attente = Some(Attente::SurPrises {
+                            appel: id.clone(),
+                            demande: json.clone(),
+                        });
+                    });
+                    self.ecrire(EtatTour::Attente, None, false).await?;
+                    let dit = tokio::select! {
+                        reponse = self.reponses.recv() => reponse,
+                        () = annulation.annulee() => None,
+                    };
+                    let Some(Reponse::SurPrises(dit)) = dit else {
+                        return Err(Arret::Arrete);
+                    };
+                    self.changer(|d| d.attente = None);
+                    self.resultat_texte(&id, moodix_core::json::ecrire(&dit));
+                    self.vue_suivante(EtatTour::Outil).await?;
+                }
+                Demande::Avis { json, .. } => {
+                    self.changer(|d| d.compteurs.iterations += 1);
+                    let resultat = self.poser_l_avis(&id, &json).await?;
+                    let note = notes::ligne_d_avis(&resultat);
+                    self.changer(|d| d.note = note);
+                    self.resultat(&id, resultat);
+                    self.vue_suivante(EtatTour::Outil).await?;
+                }
+                Demande::Film { json, .. } => {
+                    self.changer(|d| d.compteurs.iterations += 1);
+                    let propre = json.get("own") == Some(&Value::Bool(true));
+                    let demande_du_film = json
+                        .get("request")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string();
+                    let rang = self.messages.len() - 1;
+                    let dit = self.messages[rang]["content"].as_str().unwrap_or_default().to_string();
+                    if propre || texte_dit(&dit).is_empty() {
+                        self.messages[rang]["content"] =
+                            json!(if propre { notes::FILM_DIT } else { notes::BOBINE_DIT });
+                    }
+                    let garde = notes::film_propose(&demande_du_film);
+                    self.resultat(&id, garde.clone());
+                    self.ecrire(EtatTour::Outil, None, true).await?;
+                    self.publier(
+                        "film",
+                        json!({"demande": json, "garde": self.messages.last(), "mots": self.messages[rang]["content"]}),
+                    );
+                    return Ok(());
+                }
+                Demande::Sortie(prise) => {
+                    let crate::passage::PriseDemandee {
+                        run_id,
+                        index,
+                        conversation,
+                        ..
+                    } = *prise;
+                    self.changer(|d| d.compteurs.lectures += 1);
+                    regarde = false;
+                    self.lire_une_prise(&id, run_id, index, conversation).await?;
+                    self.vue_suivante(EtatTour::Outil).await?;
+                }
+                Demande::Sorties { prises, .. } => {
+                    self.changer(|d| d.compteurs.lectures += 1);
+                    self.lire_des_prises(&id, &prises).await?;
+                    self.vue_suivante(EtatTour::Outil).await?;
+                }
+                Demande::Ressources { ids, note, .. } => {
+                    self.changer(|d| d.compteurs.lectures += ids.len() as i64);
+                    self.lire_des_references(&id, &ids, note.as_deref()).await?;
+                    self.vue_suivante(EtatTour::Outil).await?;
+                }
+            }
+        }
+    }
+
+    /// La demande comme la page l'envoyait à `/api/chat` : `chatRequest` et ce qui l'accompagne.
+    fn demande_au_modele(&self, compteurs: &Compteurs, sans_reflexion: bool, distant: bool) -> Value {
+        let donnees = self.donnees();
+        let consignes = self.consignes.clone().unwrap_or_default();
+        let messages = transcription::messages_de_la_page(&self.messages, Some(&consignes), false, "");
+        let mut demande = Map::new();
+        demande.insert("messages".into(), Value::Array(messages));
+        demande.insert("thinking".into(), json!(distant || donnees.demande.thinking));
+        demande.insert("tools".into(), json!(compteurs.outils));
+        demande.insert("resources".into(), json!(compteurs.lectures < LECTURES_PAR_TOUR));
+        demande.insert("project".into(), json!(self.projet));
+        if sans_reflexion {
+            demande.insert("thinking".into(), json!(false));
+        }
+        if let Some(ecran) = &donnees.demande.screen {
+            demande.insert("screen".into(), ecran.clone());
+        }
+        if let Some(avant) = &donnees.demande.looked_before {
+            demande.insert("lookedBefore".into(), avant.clone());
+        }
+        if donnees.demande.in_studio {
+            demande.insert("inStudio".into(), json!(true));
+        }
+        demande.insert("conversationId".into(), json!(self.vivant.conversation));
+        demande.insert("turnId".into(), json!(self.vivant.id));
+        Value::Object(demande)
+    }
+
+    /// Le résultat d'un appel, après lui (`JSON.stringify`).
+    fn resultat(&mut self, appel: &str, resultat: Value) {
+        self.resultat_texte(appel, moodix_core::json::ecrire(&resultat));
+    }
+
+    fn resultat_texte(&mut self, appel: &str, contenu: String) {
+        self.messages
+            .push(json!({"role": "tool", "tool_call_id": appel, "content": contenu}));
+    }
+
+    /// Le résultat écrit, puis le passage suivant sous un nouveau bloc de la réponse (`assistantMessage(view)`).
+    async fn vue_suivante(&mut self, etat: EtatTour) -> Result<(), Probleme> {
+        self.ecrire(etat, None, true).await?;
+        let note = self.donnees().note;
+        self.publier("suite", json!({"note": note}));
+        self.changer(|d| d.note.clear());
+        Ok(())
+    }
+
+    /// Un avis posé sur des prises (`keepMark`, comme sur une vignette) ; écrit comme effet avant de partir.
+    async fn poser_l_avis(&mut self, appel: &str, demande: &Value) -> Result<Value, Probleme> {
+        let prises = demande
+            .get("takes")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let changement = demande.get("change").cloned().unwrap_or(Value::Null);
+        let reussi = |gardees: &[Value]| {
+            if gardees.is_empty() {
+                json!({"status": "error", "message": "L’avis n’a pas pu être gardé."})
+            } else {
+                let mut objet = Map::new();
+                objet.insert("status".into(), json!("marked"));
+                objet.insert("takes".into(), json!(gardees));
+                objet.insert("mark".into(), demande.get("mark").cloned().unwrap_or(Value::Null));
+                if demande.get("remove") == Some(&Value::Bool(true)) {
+                    objet.insert("removed".into(), json!(true));
+                }
+                objet.insert(
+                    "message".into(),
+                    json!("C’est fait : dis-le à l’utilisateur en une phrase."),
+                );
+                Value::Object(objet)
+            }
+        };
+        let toutes: Vec<Value> = prises.iter().filter_map(|p| p.get("take").cloned()).collect();
+        let effet = Effet::Avis {
+            appel: appel.to_string(),
+            prises: prises.clone(),
+            changement: changement.clone(),
+            resultat: reussi(&toutes),
+        };
+        self.ecrire(EtatTour::Effet, Some(&effet), false).await?;
+        let mut gardees = Vec::new();
+        for prise in &prises {
+            let mut entree = Map::new();
+            entree.insert(
+                "conversationId".into(),
+                prise.get("conversationId").cloned().unwrap_or(Value::Null),
+            );
+            entree.insert("id".into(), prise.get("id").cloned().unwrap_or(Value::Null));
+            entree.insert("index".into(), prise.get("index").cloned().unwrap_or(Value::Null));
+            if let Some(objet) = changement.as_object() {
+                entree.extend(objet.clone());
+            }
+            let session = self.services.session.clone();
+            let posee = self
+                .services
+                .base
+                .faire(move |connexion| moodix_store::prises::marquer(connexion, &session, &entree))
+                .await;
+            match posee {
+                Ok(creation) => {
+                    gardees.push(prise.get("take").cloned().unwrap_or(Value::Null));
+                    self.services.fil.publier(
+                        GenreEvenement::Prise,
+                        json!({"conversationId": prise.get("conversationId"), "id": prise.get("id"), "index": prise.get("index"), "change": changement, "creation": creation}),
+                    );
+                }
+                Err(probleme) => tracing::warn!("Avis non gardé : {probleme}"),
+            }
+        }
+        Ok(reussi(&gardees))
+    }
+
+    /// Une prise lue (`output`) : ses copies jointes au tour, ce qu'elle est dit au modèle.
+    async fn lire_une_prise(
+        &mut self,
+        appel: &str,
+        run_id: Value,
+        index: Value,
+        conversation: Option<Value>,
+    ) -> Result<(), Probleme> {
+        let id_sortie = format!(
+            "{}/{}",
+            moodix_agent::valeur::dit(Some(&run_id)),
+            moodix_agent::valeur::dit(Some(&index))
+        );
+        if self
+            .messages
+            .iter()
+            .any(|m| m.get("outputId").and_then(Value::as_str) == Some(&id_sortie))
+        {
+            self.resultat(
+                appel,
+                json!({"status": "already_loaded", "run_id": run_id, "output_index": index,
+                    "note": "Les images de cette sortie sont déjà jointes à ce tour. Réponds à l’utilisateur à partir d’elles, sans la relire."}),
+            );
+            self.changer(|d| d.compteurs.lectures = LECTURES_PAR_TOUR);
+            return Ok(());
+        }
+        self.publier("note", json!({"note": "Consultation de la sortie…"}));
+        let ici = conversation
+            .as_ref()
+            .and_then(Value::as_str)
+            .unwrap_or(&self.vivant.conversation)
+            .to_string();
+        let effet = Effet::Lecture { appel: appel.into() };
+        self.ecrire(EtatTour::Effet, Some(&effet), false).await?;
+        let session = self.services.session.clone();
+        let arguments = json!({"run_id": run_id, "output_index": index});
+        let lue = self
+            .services
+            .base
+            .faire(move |connexion| lectures::lire_sortie(connexion, &session, &ici, &arguments, true))
+            .await;
+        match lue {
+            Ok(lue) => {
+                self.resultat(appel, lue.metadonnees.clone());
+                if !lue.images.is_empty() {
+                    let note = lue.metadonnees.get("note").and_then(Value::as_str).unwrap_or_default();
+                    let mut parties = vec![
+                        json!({"type": "text", "text": format!("Copie compressée de la sortie {id_sortie}. {note} Pixels temporaires pour ce tour uniquement.")}),
+                    ];
+                    parties.extend(
+                        lue.images
+                            .iter()
+                            .map(|url| json!({"type": "image_url", "image_url": {"url": url}})),
+                    );
+                    self.messages
+                        .push(json!({"role": "user", "internal": true, "outputId": id_sortie, "content": parties}));
+                }
+                let note = if lue.images.is_empty() {
+                    "Copie visuelle indisponible."
+                } else {
+                    "Sortie consultée."
+                };
+                self.changer(|d| d.note = note.into());
+            }
+            Err(probleme) => {
+                self.resultat(appel, json!({"status": "error", "message": probleme.texte()}));
+                self.changer(|d| {
+                    d.compteurs.lectures = LECTURES_PAR_TOUR;
+                    d.note = probleme.texte();
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// Plusieurs prises lues ensemble (`outputs`) : ce que chacune est, et leurs images. La planche d'une seule image
+    /// (`contactSheet`) se dessinait dans la page ; ici, leurs images suivent une à une, comme la page le faisait
+    /// quand la planche ne se dessinait pas.
+    async fn lire_des_prises(&mut self, appel: &str, prises: &[Value]) -> Result<(), Probleme> {
+        let numeros: Vec<String> = prises
+            .iter()
+            .map(|p| moodix_agent::valeur::dit(p.get("take")))
+            .collect();
+        let id_sortie = format!("takes/{}", numeros.join(","));
+        if self
+            .messages
+            .iter()
+            .any(|m| m.get("outputId").and_then(Value::as_str) == Some(&id_sortie))
+        {
+            let numeros: Vec<Value> = prises.iter().filter_map(|p| p.get("take").cloned()).collect();
+            self.resultat(
+                appel,
+                json!({"status": "already_loaded", "takes": numeros,
+                    "note": "L’image de ces prises est déjà jointe à ce tour. Réponds à l’utilisateur à partir d’elle, sans les relire."}),
+            );
+            self.changer(|d| d.compteurs.lectures = LECTURES_PAR_TOUR);
+            return Ok(());
+        }
+        self.publier("note", json!({"note": "Consultation des prises…"}));
+        self.ecrire(EtatTour::Effet, Some(&Effet::Lecture { appel: appel.into() }), false)
+            .await?;
+        let mut regardees: Vec<(Value, lectures::Lue)> = Vec::new();
+        for prise in prises {
+            let ici = prise
+                .get("conversationId")
+                .and_then(Value::as_str)
+                .unwrap_or(&self.vivant.conversation)
+                .to_string();
+            let arguments = json!({"run_id": prise.get("runId"), "output_index": prise.get("outputIndex")});
+            let session = self.services.session.clone();
+            let lue = self
+                .services
+                .base
+                .faire(move |connexion| lectures::lire_sortie(connexion, &session, &ici, &arguments, true))
+                .await
+                .unwrap_or_else(|probleme| lectures::Lue {
+                    metadonnees: json!({"status": "error", "message": probleme.texte()}),
+                    images: Vec::new(),
+                });
+            regardees.push((prise.clone(), lue));
+        }
+        let vues: Vec<&(Value, lectures::Lue)> = regardees.iter().filter(|(_, lue)| !lue.images.is_empty()).collect();
+        let dites: Vec<Value> = regardees
+            .iter()
+            .map(|(prise, lue)| {
+                let mut objet = Map::new();
+                objet.insert("take".into(), prise.get("take").cloned().unwrap_or(Value::Null));
+                if let Some(faits) = lue.metadonnees.as_object() {
+                    for (cle, valeur) in faits {
+                        if !["status", "run_id", "output_index", "note"].contains(&cle.as_str()) {
+                            objet.insert(cle.clone(), valeur.clone());
+                        }
+                    }
+                }
+                if lue.images.is_empty() {
+                    objet.insert("picture".into(), json!("unavailable"));
+                }
+                Value::Object(objet)
+            })
+            .collect();
+        let note = if vues.is_empty() {
+            "No picture of these takes is available: only their settings are known."
+        } else {
+            "One picture follows: these takes side by side, each under its number (« PRISE n »). Compressed copies; a video is shown by its first sampled frame, without motion or audio. Do not infer what a take shows from its prompt alone."
+        };
+        self.resultat(
+            appel,
+            json!({"status": if vues.is_empty() { "unavailable" } else { "loaded" }, "takes": dites, "note": note}),
+        );
+        if !vues.is_empty() {
+            let numeros_vus: Vec<String> = vues
+                .iter()
+                .map(|(p, _)| moodix_agent::valeur::dit(p.get("take")))
+                .collect();
+            let mut parties = vec![
+                json!({"type": "text", "text": format!("Planche des prises {} : chaque image sous son numéro. Copies compressées, pixels temporaires pour ce tour uniquement.", numeros_vus.join(", "))}),
+            ];
+            parties.extend(
+                vues.iter()
+                    .map(|(_, lue)| json!({"type": "image_url", "image_url": {"url": lue.images[0]}})),
+            );
+            self.messages
+                .push(json!({"role": "user", "internal": true, "outputId": id_sortie, "content": parties}));
+        }
+        let note = if vues.is_empty() {
+            "Copies visuelles indisponibles.".to_string()
+        } else {
+            format!(
+                "Prises consultées · {}",
+                numeros
+                    .iter()
+                    .map(|n| format!("PRISE {n}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        };
+        self.changer(|d| d.note = note);
+        Ok(())
+    }
+
+    /// Des références regardées (`resource`) : ce que chacune est, puis ses images.
+    async fn lire_des_references(&mut self, appel: &str, ids: &[String], note: Option<&str>) -> Result<(), Probleme> {
+        self.publier("note", json!({"note": "Consultation des références…"}));
+        self.ecrire(EtatTour::Effet, Some(&Effet::References { appel: appel.into() }), false)
+            .await?;
+        let mut choisies = Vec::new();
+        for id in ids {
+            match moodix_store::references::lire_active(&self.services.base, &self.services.donnees, id).await {
+                Ok(fiche) => choisies.push(fiche),
+                Err(probleme) => {
+                    self.resultat(appel, json!({"status": "error", "message": probleme.texte()}));
+                    self.changer(|d| {
+                        d.compteurs.lectures = LECTURES_PAR_TOUR;
+                        d.note = probleme.texte();
+                    });
+                    return Ok(());
+                }
+            }
+        }
+        let fiches: Vec<Value> = choisies
+            .iter()
+            .map(|r| {
+                let mut objet = Map::new();
+                for (cle, nom) in [
+                    ("id", "id"),
+                    ("label", "label"),
+                    ("name", "name"),
+                    ("description", "description"),
+                    ("type", "mime"),
+                    ("width", "width"),
+                    ("height", "height"),
+                    ("duration", "duration"),
+                ] {
+                    if let Some(valeur) = r.get(nom) {
+                        objet.insert(cle.into(), valeur.clone());
+                    }
+                }
+                let temps: Vec<Value> = r
+                    .get("frames")
+                    .and_then(Value::as_array)
+                    .map(|f| {
+                        f.iter()
+                            .map(|f| f.get("time").cloned().unwrap_or(Value::Null))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                objet.insert("frameTimes".into(), Value::Array(temps));
+                Value::Object(objet)
+            })
+            .collect();
+        let mut resultat = Map::new();
+        match note {
+            Some(note) => {
+                resultat.insert("status".into(), json!("nothing_generated"));
+                resultat.insert("message".into(), json!(note));
+            }
+            None => {
+                resultat.insert("status".into(), json!("loaded"));
+            }
+        }
+        resultat.insert("resources".into(), json!(fiches));
+        resultat.insert(
+            "note".into(),
+            json!("Pixels disponibles uniquement dans ce tour. Relire les ressources pour une comparaison visuelle ultérieure."),
+        );
+        self.resultat(appel, Value::Object(resultat));
+        for (rang, reference) in choisies.iter().enumerate() {
+            let id = reference.get("id").cloned().unwrap_or(Value::Null);
+            if self.messages.iter().any(|m| m.get("resourceId") == Some(&id)) {
+                continue;
+            }
+            let mut parties = vec![
+                json!({"type": "text", "text": format!("Référence visuelle {}. Les images suivantes appartiennent uniquement à cette référence. Copies temporaires pour ce tour ; pour une vidéo, images représentatives sans audio.", moodix_core::json::ecrire(&fiches[rang]))}),
+            ];
+            parties.extend(
+                reference
+                    .get("frames")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .map(|f| json!({"type": "image_url", "image_url": {"url": f.get("url")}})),
+            );
+            self.messages
+                .push(json!({"role": "user", "internal": true, "resourceId": id, "content": parties}));
+        }
+        let noms: Vec<String> = choisies
+            .iter()
+            .map(|r| {
+                let etiquette = moodix_agent::valeur::dit(r.get("label"));
+                if etiquette.is_empty() {
+                    moodix_agent::valeur::dit(r.get("name"))
+                } else {
+                    etiquette
+                }
+            })
+            .collect();
+        self.changer(|d| d.note = format!("Références consultées · {}", noms.join(", ")));
+        Ok(())
+    }
+}
+
+/// Pourquoi un tour s'est arrêté avant sa fin.
+enum Arret {
+    Arrete,
+    Probleme { probleme: Probleme, modele_absent: bool },
+}
+
+impl From<Probleme> for Arret {
+    fn from(probleme: Probleme) -> Self {
+        Arret::Probleme {
+            probleme,
+            modele_absent: false,
+        }
+    }
+}
+
+/// Les tours vivants du serveur : un par conversation au plus.
+#[derive(Clone)]
+pub struct Boucle {
+    services: Arc<Services>,
+    vivants: Arc<MutexAsync<Vec<Arc<Vivant>>>>,
+}
+
+impl Boucle {
+    pub fn new(services: Arc<Services>) -> Self {
+        Boucle {
+            services,
+            vivants: Arc::default(),
+        }
+    }
+
+    pub fn services(&self) -> &Arc<Services> {
+        &self.services
+    }
+
+    /// Un tour neuf ; ce que la page en lit aussitôt.
+    pub async fn commencer(&self, nouveau: Nouveau) -> Result<Value, Probleme> {
+        let vivant = commencer(self.services.clone(), nouveau, self.vivants.clone()).await?;
+        Ok(vivant.vue())
+    }
+
+    async fn vivant(&self, id: &str) -> Option<Arc<Vivant>> {
+        self.vivants.lock().await.iter().find(|v| v.id == id).cloned()
+    }
+
+    /// Le tour qui tourne dans une conversation, s'il y en a un.
+    pub async fn de_la_conversation(&self, conversation: &str) -> Option<Value> {
+        let vivants = self.vivants.lock().await;
+        vivants
+            .iter()
+            .find(|v| v.conversation == conversation && !v.etat().fini())
+            .map(|v| v.vue())
+    }
+
+    /// Où en est un tour : vivant, ou relu dans la base.
+    pub async fn lire(&self, id: &str) -> Result<Value, Probleme> {
+        if let Some(vivant) = self.vivant(id).await {
+            return Ok(vivant.vue());
+        }
+        let id = id.to_string();
+        let ligne = self
+            .services
+            .base
+            .faire(move |connexion| tours::lire(connexion, &id))
+            .await?
+            .ok_or_else(|| Probleme::new(Code::BoucleTourIntrouvable))?;
+        let etat = EtatTour::depuis(&ligne.etat).ok_or_else(|| Probleme::interne("état de tour inconnu"))?;
+        let donnees: Donnees = serde_json::from_value(ligne.json).map_err(Probleme::interne)?;
+        Ok(vue_du_tour(&ligne.id, &ligne.conversation, etat, &donnees))
+    }
+
+    /// « Interrompre » : le tour s'arrête aussitôt (la réponse en cours coupée, l'attente levée).
+    pub async fn arreter(&self, id: &str) -> Result<Value, Probleme> {
+        let vivant = self
+            .vivant(id)
+            .await
+            .ok_or_else(|| Probleme::new(Code::BoucleTourIntrouvable))?;
+        vivant.annulation.annuler();
+        Ok(vivant.vue())
+    }
+
+    /// La réponse de l'utilisateur à ce que le tour attend.
+    pub async fn repondre(&self, id: &str, reponse: Reponse) -> Result<Value, Probleme> {
+        let vivant = self
+            .vivant(id)
+            .await
+            .ok_or_else(|| Probleme::new(Code::BoucleTourIntrouvable))?;
+        if !vivant.repondre(reponse) {
+            return Err(Probleme::new(Code::BoucleTourSansAttente));
+        }
+        Ok(vivant.vue())
+    }
+
+    /// L'arrêt du serveur : chaque tour arrêté, puis attendu (il écrit sa fin).
+    pub async fn fermer(&self) {
+        let vivants: Vec<Arc<Vivant>> = self.vivants.lock().await.clone();
+        for vivant in &vivants {
+            vivant.annulation.annuler();
+        }
+        for _ in 0..100 {
+            if vivants.iter().all(|v| v.etat().fini()) {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    }
+
+    /// Au lancement, chaque tour laissé ouvert par un arrêt ou un plantage : l'effet commencé retrouvé par sa trace
+    /// (sinon son appel reçoit « restée sans suite »), ce qui avait été reçu gardé, le tour dit interrompu. Une
+    /// question qui attendait l'utilisateur attend encore. Rend le nombre de tours repris.
+    pub async fn au_lancement(&self) -> Result<usize, Probleme> {
+        let lignes = self.services.base.faire(|connexion| tours::ouverts(connexion)).await?;
+        let nombre = lignes.len();
+        for ligne in lignes {
+            if let Err(probleme) = self.reprendre(ligne).await {
+                tracing::warn!("Tour non repris : {probleme}");
+            }
+        }
+        Ok(nombre)
+    }
+
+    async fn reprendre(&self, ligne: tours::Ligne) -> Result<(), Probleme> {
+        let donnees: Donnees = serde_json::from_value(ligne.json.clone()).map_err(Probleme::interne)?;
+        let etat = EtatTour::depuis(&ligne.etat).unwrap_or(EtatTour::Interrompu);
+        let dossier = self.services.historique_dossier.clone();
+        let conversation = ligne.conversation.clone();
+        let lue = self
+            .services
+            .base
+            .faire(
+                move |connexion| match conversations::lire(connexion, &dossier, &conversation) {
+                    Ok(lue) => Ok(Some(lue)),
+                    Err(probleme) if probleme.code == Code::ConversationOuImageIntrouvable => Ok(None),
+                    Err(probleme) => Err(probleme),
+                },
+            )
+            .await?;
+        let messages: Vec<Value> = lue
+            .as_ref()
+            .and_then(|lue| lue.get("messages"))
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let dernier = messages
+            .iter()
+            .rposition(|m| m["role"] == "user" && m.get("internal") != Some(&Value::Bool(true)));
+        let appele = dernier.is_some_and(|rang| messages[rang..].iter().any(|m| m.get("tool_calls").is_some()));
+        let (envoi, reception) = mpsc::channel(1);
+        let vivant = Arc::new(Vivant {
+            id: ligne.id.clone(),
+            conversation: ligne.conversation.clone(),
+            annulation: Annulation::new(),
+            reponses: envoi,
+            etat: std::sync::Mutex::new((etat, donnees.clone())),
+        });
+        let mut conduite = Conduite {
+            services: self.services.clone(),
+            vivant: vivant.clone(),
+            reponses: reception,
+            historique: lue.is_some(),
+            projet: donnees.projet.clone(),
+            consignes: lue
+                .as_ref()
+                .and_then(|lue| lue.get("instructions"))
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            messages,
+            revision: lue.as_ref().and_then(|lue| lue.get("revision")).and_then(Value::as_i64),
+            cree_le: ligne.cree_le.clone(),
+            reflexion: None,
+            appele,
+            rendu: false,
+        };
+        // Une question qui attendait l'utilisateur attend encore : le tour reprend à sa réponse.
+        if etat == EtatTour::Attente
+            && let Some(Attente::SurPrises { appel, .. }) = donnees.attente.clone()
+        {
+            self.vivants.lock().await.push(vivant);
+            tokio::spawn(async move {
+                let fin = conduite.reprendre_l_attente(&appel).await;
+                conduite.finir_par(fin).await;
+            });
+            return Ok(());
+        }
+        // L'effet commencé : retrouvé s'il a laissé sa trace.
+        if let Some(Effet::Avis {
+            appel,
+            prises,
+            changement,
+            resultat,
+        }) = ligne
+            .en_cours
+            .clone()
+            .and_then(|e| serde_json::from_value::<Effet>(e).ok())
+            && conduite.avis_retrouve(&prises, &changement).await
+            && conduite.messages.last().is_some_and(|m| {
+                m.get("tool_calls")
+                    .and_then(Value::as_array)
+                    .is_some_and(|appels| appels.iter().any(|a| a["id"] == appel.as_str()))
+            })
+        {
+            conduite.resultat(&appel, resultat);
+        }
+        conduite.changer(|d| d.attente = None);
+        conduite
+            .finir(
+                EtatTour::Interrompu,
+                Fin {
+                    erreur: None,
+                    rendu: false,
+                    modele_absent: false,
+                    complet: false,
+                },
+            )
+            .await;
+        Ok(())
+    }
+}
+
+impl Conduite {
+    /// La fin d'une conduite reprise.
+    async fn finir_par(mut self, fin: Result<(), Arret>) {
+        let (etat, fin) = match fin {
+            Ok(()) => (
+                EtatTour::Fini,
+                Fin {
+                    erreur: None,
+                    rendu: false,
+                    modele_absent: false,
+                    complet: true,
+                },
+            ),
+            Err(Arret::Arrete) => (
+                EtatTour::Interrompu,
+                Fin {
+                    erreur: None,
+                    rendu: false,
+                    modele_absent: false,
+                    complet: false,
+                },
+            ),
+            Err(Arret::Probleme {
+                probleme,
+                modele_absent,
+            }) => (
+                EtatTour::Echec,
+                Fin {
+                    erreur: Some(probleme.texte()),
+                    rendu: false,
+                    modele_absent,
+                    complet: false,
+                },
+            ),
+        };
+        self.finir(etat, fin).await;
+    }
+
+    /// Une question reprise après un redémarrage : sa réponse écrite, puis le modèle reprend.
+    async fn reprendre_l_attente(&mut self, appel: &str) -> Result<(), Arret> {
+        let annulation = self.vivant.annulation.clone();
+        let dit = tokio::select! {
+            reponse = self.reponses.recv() => reponse,
+            () = annulation.annulee() => None,
+        };
+        let Some(Reponse::SurPrises(dit)) = dit else {
+            return Err(Arret::Arrete);
+        };
+        self.changer(|d| d.attente = None);
+        self.resultat_texte(appel, moodix_core::json::ecrire(&dit));
+        self.vue_suivante(EtatTour::Outil).await?;
+        self.boucle().await
+    }
+
+    /// Chaque prise a-t-elle l'avis demandé ?
+    async fn avis_retrouve(&self, prises: &[Value], changement: &Value) -> bool {
+        let session = self.services.session.clone();
+        let prises = prises.to_vec();
+        let changement = changement.clone();
+        self.services
+            .base
+            .faire(move |connexion| {
+                Ok(prises.iter().all(|prise| {
+                    let fiche = moodix_store::prises::obtenir(
+                        connexion,
+                        &session,
+                        prise["conversationId"].as_str().unwrap_or_default(),
+                        prise["id"].as_str().unwrap_or_default(),
+                        false,
+                    );
+                    let rang = prise["index"].as_u64().unwrap_or(0) as usize;
+                    fiche
+                        .ok()
+                        .and_then(|f| f.get("outputs").and_then(|s| s.get(rang)).cloned())
+                        .is_some_and(|sortie| {
+                            changement.as_object().is_some_and(|voulu| {
+                                voulu.iter().all(|(cle, valeur)| match (cle.as_str(), valeur) {
+                                    ("favorite", Value::Bool(false)) => {
+                                        sortie.get("favorite") != Some(&Value::Bool(true))
+                                    }
+                                    (_, Value::Null) => sortie.get(cle).is_none_or(Value::is_null),
+                                    _ => sortie.get(cle) == Some(valeur),
+                                })
+                            })
+                        })
+                }))
+            })
+            .await
+            .unwrap_or(false)
+    }
+}

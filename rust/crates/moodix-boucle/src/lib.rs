@@ -8,8 +8,11 @@
 //! Dépend de `moodix-core`, `moodix-store`, `moodix-agent`, `moodix-distants`, `moodix-engines`.
 
 pub mod appels;
+pub mod conduite;
 pub mod contexte;
 pub mod ecrit;
 pub mod lectures;
 pub mod local;
+pub mod notes;
+pub mod passage;
 pub mod tour;

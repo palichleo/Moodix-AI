@@ -1652,6 +1652,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "moodix-agent",
+ "moodix-boucle",
  "moodix-core",
  "moodix-create",
  "moodix-distants",

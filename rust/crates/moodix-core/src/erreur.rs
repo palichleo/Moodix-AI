@@ -560,6 +560,8 @@ codes! {
     BoucleRienARegenerer => "boucle-rien-a-regenerer", 400;
     BoucleIdentifiantDeSortie => "boucle-identifiant-de-sortie", 400;
     BoucleIndexDeSortie => "boucle-index-de-sortie", 400;
+    BoucleCreationPasEncore => "boucle-creation-pas-encore", 503;
+    BoucleModeleInterrompu => "boucle-modele-interrompu", 503;
     // Le catalogue des workflows (lib/native-workflows.mjs) : un réglage refusé, dit sous le nom que Paramètres › Modèles lui donne.
     ReglageTexteAttendu => "reglage-texte-attendu", 400;
     ReglageTexteVide => "reglage-texte-vide", 400;

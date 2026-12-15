@@ -255,6 +255,11 @@ async fn demarrer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> 
     if occupe(&etat, &[Genre::ChoixFichier, Genre::ChargementModeleChat]) {
         return Err(Probleme::new(Code::MoteurChoixEnCours).into());
     }
+    // Un modèle distant choisi ne prend rien de cette machine : il est prêt, llama.cpp n'est pas lancé
+    // (`ChatModel.start` d'un modèle distant).
+    if let Some(distant) = etat.distants.modele.statut(reponse_en_cours(&etat)) {
+        return Ok(json(StatusCode::ACCEPTED, &distant));
+    }
     // Le moteur des créations rend d'abord ce qu'il garde sur la carte entre deux créations : branché avec lui.
     let config = config(&etat).await?;
     etat.moteurs.chat.demarrer(Lancement::depuis(&config)).await?;

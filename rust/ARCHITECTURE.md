@@ -230,6 +230,25 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
 - Une conversation n'a qu'un tour à la fois ; les tours prennent leur place dans la file (`ReponseChat`,
   `Creation`) comme tout travail.
 
+Ce que l'étape 6 a décidé en le codant (`moodix-boucle`, `routes/tours.rs`) :
+- `POST /api/tours` reçoit `{conversationId, project, message, copies, screen, lookedBefore, inStudio, thinking,
+  instructions, revision, regenerer}` ; `message` est celui que la page faisait (`userContent`), ses images avec leur
+  fichier ; `copies` : les copies réduites des images jointes de la conversation, par nom de fichier, faites par la
+  page comme avant (`fillCopies`, son canevas) : le modèle lit les mêmes octets qu'avant. `GET /api/tours?conversation=`
+  rend le tour qui tourne dans une conversation (une page qui l'ouvre le suit). `POST /api/tours/{id}/reponse`
+  `{said}` : la réponse d'un bloc « Compris ».
+- Le fil dit `tour` (`{id, conversationId, quoi, …}` : `etat` avec la vue du tour, `morceau` (chaque morceau du modèle,
+  tel que `/api/chat` le relayait), `attend-modele`, `texte`, `note`, `suite` (un nouveau bloc de la réponse),
+  `redemande`, `fin-de-reponse`, `silence`, `appel`, `film`, `references-retirees`), `conversation` (`{id, revision,
+  title}` après chaque écriture) et `prise` (un avis posé).
+- La conversation est écrite par le serveur seul pendant un tour, sa révision suivie ; une page qui écrit dessus
+  pendant ce temps est refusée (409 `stale`) comme avant.
+- `/api/chat` reste : un passage seul (une demande au modèle et ce que son appel demande), pour le juge et l'ancienne
+  page ; la page de ce serveur ne s'en sert plus.
+- Historique désactivé : le tour garde la conversation en mémoire le temps du tour ; rien n'est écrit, rien n'est
+  repris après un arrêt (comme avant : rien n'était gardé).
+- `/api/bootstrap` dit `tours: true` : la page prend le chemin des tours (`public/tours.mjs`).
+
 ## 8. Erreurs, journal, arrêt, instance
 
 - **Erreurs** : `moodix_core::Probleme` = un `Code` (liste fermée, `erreur.rs`), un statut, des valeurs. La phrase est

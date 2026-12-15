@@ -210,6 +210,9 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         session,
         distant,
         distants,
+        boucle: std::sync::OnceLock::new(),
+        lectures: std::sync::Mutex::default(),
+        essais_de_nom: std::sync::Mutex::default(),
         dossiers,
         base,
         page,
@@ -218,6 +221,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
     routes::distants::suivre_les_cles(&etat);
     routes::donnees::au_lancement(&etat).await;
     routes::moteurs::au_lancement(&etat).await;
+    routes::tours::au_lancement(&etat).await;
     tokio::spawn(routes::donnees::corbeilles_en_continu(etat.clone()));
     let instance = etat.dossiers.donnees.join("moodix.instance");
     let dit = json!({ "pid": std::process::id(), "port": adresse.port(), "version": moodix_core::VERSION });
