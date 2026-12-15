@@ -16,6 +16,10 @@ moodix-engines = { path = "crates/moodix-engines" }
 moodix-create = { path = "crates/moodix-create" }
 moodix-server = { path = "crates/moodix-server" }
 
+# Les références, les bobines, la Distribution et les vignettes (étape 2).
+base64 = "0.22"
+unicode-normalization = "0.1"
+
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
 bytes = "1"
 clap = { version = "4", features = ["derive"] }

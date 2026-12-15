@@ -7,12 +7,24 @@
 //!   `Base::avec` fait un travail sur la connexion hors du fil des demandes.
 //! - `reglages` : les réglages, un objet JSON par clé.
 //! - `reprise` : la reprise de l'ancien dossier (étape 2).
-//! - À venir (étape 2) : `projets`, `conversations`, `prises`, `references`, `bobines`, `corbeille`.
+//! - `references` (#ref2 d'un projet), `bobines`, `distribution`, `vignettes` : leurs fiches ; leurs fichiers restent
+//!   des fichiers. `instants` et `js` : les dates et les mesures de l'ancien serveur, refaites à l'identique.
+//! - À venir (étape 2) : `projets`, `conversations`, `prises`, `corbeille`.
 //!
 //! Dépend de `moodix-core`.
 
+mod aides;
 mod base;
 pub mod reglages;
 pub mod reprise;
+
+// Les références, les bobines, la Distribution et les vignettes (étape 2, deuxième partie).
+pub mod bobines;
+pub mod distribution;
+pub mod image_taille;
+pub mod instants;
+pub mod js;
+pub mod references;
+pub mod vignettes;
 
 pub use base::{Base, MIGRATIONS, Migration};
