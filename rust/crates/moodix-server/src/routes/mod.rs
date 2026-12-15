@@ -26,8 +26,8 @@ mod vignettes;
 use axum::Router;
 use axum::middleware;
 
+use crate::ailleurs::ailleurs;
 use crate::etat::Etat;
-use crate::inventaire::{RouteConnue, ailleurs};
 use crate::securite::garde;
 
 pub fn routeur(etat: Etat) -> Router {
@@ -57,28 +57,6 @@ pub fn routeur(etat: Etat) -> Router {
         .layer(middleware::from_fn_with_state(etat.clone(), onglet_vu))
         .layer(middleware::from_fn_with_state(etat.clone(), garde))
         .with_state(etat)
-}
-
-/// Toutes les routes de l'ancien serveur pas encore portées.
-pub fn non_portees() -> impl Iterator<Item = RouteConnue> {
-    [
-        systeme::NON_PORTEES,
-        donnees::NON_PORTEES,
-        bobines::NON_PORTEES,
-        vignettes::NON_PORTEES,
-        machine::NON_PORTEES,
-        llama::NON_PORTEES,
-        modeles::NON_PORTEES,
-        moteurs::NON_PORTEES,
-        creation::NON_PORTEES,
-        cloud::NON_PORTEES,
-        agent::NON_PORTEES,
-        medias::NON_PORTEES,
-        installation::NON_PORTEES,
-    ]
-    .into_iter()
-    .flatten()
-    .copied()
 }
 
 /// L'onglet qui a lancé la création parle (`X-Moodix-Tab`, à chaque demande de la page) : il est là, et aucun autre ne

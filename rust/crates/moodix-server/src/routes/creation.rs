@@ -2,8 +2,6 @@
 //! Les créations cloud : `cloud.rs` ; une proposition cloud passe ici par `Distant` (proposer, générer, réviser).
 //! `MondeServeur` donne à la création ce que le serveur tient : le catalogue, le moteur Python, le modèle de chat,
 //! FFmpeg, les adresses des médias.
-//!
-//! Porter une route : l'ajouter dans `routes()` et la retirer de `NON_PORTEES`, dans le même commit.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -34,7 +32,6 @@ use tokio::sync::mpsc;
 
 use crate::corps;
 use crate::etat::{Etat, Interieur};
-use crate::inventaire::{Domaine::Creation, RouteConnue, post};
 use crate::reponse::{Resultat, json};
 use crate::securite::{cle_media, cle_media_valide};
 
@@ -55,12 +52,6 @@ pub fn routes() -> Router<Etat> {
         .route("/api/tools/leave", route_post(partir))
         .route("/api/auto-launch", route_post(lancer_seules))
 }
-
-/// Les routes de l'ancien serveur que ce domaine n'a pas encore portées : elles répondent 501.
-#[rustfmt::skip]
-pub const NON_PORTEES: &[RouteConnue] = &[
-    post("/api/tools/animate", Creation, 5),
-];
 
 /// Le monde de la création, vu du serveur. Il garde l'état sans le tenir en vie : la création est dedans.
 #[derive(Default)]
@@ -446,8 +437,39 @@ pub fn construire(
     (createur, monde)
 }
 
+/// La création en cours dite sur le fil (`etat`, son `toolJob`) à chaque changement de son étape, de son avancée ou
+/// de la carte tenue : la page la suit sans demander l'état chaque seconde.
+fn suivre_la_creation(etat: &Etat) {
+    let faible = etat.faible();
+    tokio::spawn(async move {
+        let mut avant = Value::Null;
+        loop {
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            let Some(etat) = Etat::depuis(&faible) else { return };
+            let maintenant = crate::routes::systeme::statut(&etat)
+                .get("toolJob")
+                .map(|t| {
+                    json!([
+                        t.get("id"),
+                        t.get("state"),
+                        t.get("progress"),
+                        t.get("fraction"),
+                        t.get("blocked"),
+                        t.get("preview")
+                    ])
+                })
+                .unwrap_or(Value::Null);
+            if maintenant != avant {
+                avant = maintenant;
+                crate::routes::systeme::dire_statut(&etat);
+            }
+        }
+    });
+}
+
 /// Au lancement : les sources des créations cloud, puis les prises que le dernier lancement n'a pas rangées.
 pub async fn au_lancement(etat: &Etat, monde: &MondeServeur) {
+    suivre_la_creation(etat);
     monde.lier(etat);
     etat.distant
         .donner_les_sources(std::sync::Arc::new(SourcesDuCreateur(etat.createur.clone())));

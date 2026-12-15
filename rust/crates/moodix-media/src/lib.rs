@@ -14,6 +14,7 @@
 
 pub mod assemblage;
 pub mod bobine;
+pub mod copie;
 pub mod ffmpeg;
 pub mod fiche;
 pub mod film;

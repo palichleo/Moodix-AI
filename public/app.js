@@ -4854,6 +4854,8 @@ async function sendMessage(event) {
         thinking: state.thinking,
         instructions: state.conversationInstructions,
         revision: state.revisions?.get(talkId),
+        // The verbs its Studio takes now: a proposal of this turn is set there (setInStudio).
+        studio: CREATION_VERBS.filter(verb => state.studio?.accepts?.(verb)),
         started,
         loading,
         poser: changed => {
@@ -5984,11 +5986,157 @@ async function sendMessage(event) {
   }
 }
 
+/** (Rust server) The verbs of a creation (lib/tasks.json): those the Studio takes are said with a turn. */
+const CREATION_VERBS = [
+  'create_image',
+  'create_video',
+  'extend_video',
+  'replace_character',
+  'create_audio',
+  'upscale',
+  'interpolate',
+  'refilm_video',
+  'create_object',
+];
+/**
+ * (Rust server) A proposal of a turn the server leads, shown and decided as sendMessage did (its card, the Studio, the
+ * window of confirmation, its question), its creation followed to its end. The server writes its result in the
+ * conversation and goes on with the model: the page only shows. Resolves with what the line under the message says.
+ */
+async function creationOfTurn({ view, request, tourId, talkId, signal, fromStudio, words = '' }) {
+  view.generation = true;
+  const viaStudio = setInStudio(request, talkId);
+  const generation = generationUI.mount(view.generations, request, { compact: viaStudio });
+  const history = [{ role: 'assistant', content: words, tool_calls: [request.call] }];
+  const compris = viaStudio ? (state.corner?.compris({ view, request, words: saidFor(history, request.call) }) ?? null) : null;
+  const review = state.generation?.reviewVideos === true,
+    lookAtImage = !request.mediaType && state.generation?.reviewImages === true && !request.series,
+    wanted = request.mediaType === 'video' ? review : lookAtImage;
+  const kept = fromStudio && viaStudio && !(wanted && seesImages());
+  const decide = body => api(`tours/${tourId}/reponse`, body);
+  let result,
+    away = false;
+  const settle = outcome => {
+    if (viaStudio && (!away || (shownHere(talkId) && state.view === 'studio'))) void state.studio.settled(outcome);
+    else if (outcome.record) state.studio?.invalidate?.();
+  };
+  try {
+    result = await workflowsUI.requestTool(
+      request,
+      signal,
+      (progress, fraction, preview, time) => {
+        generation.progress(progress, fraction, preview, time);
+        compris?.progress(progress, fraction);
+        if (viaStudio && away && shownHere(talkId) && state.view === 'studio' && state.studio.followAgain?.(request))
+          away = false;
+        if (viaStudio && !away) state.studio.follow(progress, fraction, preview, time);
+        scrollToBottom();
+      },
+      image => generation.image(image),
+      {
+        review,
+        reviewImages: lookAtImage,
+        conversationId: talkId,
+        execute: body => decide({ decision: 'execute', ...body }),
+        decline: decision => decide({ decision, requestId: request.requestId }),
+        ...(viaStudio
+          ? {
+              approve: async (proposal, abort) => {
+                const lead = (shownHere(talkId) && state.view === 'studio') || mayLead(talkId);
+                away = !lead && !proposal.scene && proposal.autoAllow === true;
+                if (away) return 'auto';
+                generation.waiting?.(proposal.autoAllow !== true, proposal.question || request.question || '');
+                await backHere(talkId, abort);
+                const said = saidFor(history, request.call),
+                  answer = state.studio.propose(proposal, abort, { said, show: lead });
+                compris?.waiting(proposal);
+                updateControls();
+                try {
+                  const decision = await answer;
+                  if (decision === 'deny') compris?.finished({ denied: true });
+                  else compris?.running();
+                  return decision;
+                } finally {
+                  generation.waiting?.(false);
+                  updateControls();
+                }
+              },
+              studio: kept,
+            }
+          : request.mediaType
+            ? {}
+            : { confirmed: true }),
+      },
+    );
+  } catch (error) {
+    if (viaStudio && (!away || (shownHere(talkId) && state.view === 'studio')))
+      void state.studio.settled({ error: signal.aborted ? 'Génération arrêtée.' : error.message });
+    if (signal.aborted) generation.withdraw();
+    else generation.failed(error.message);
+    compris?.failed(signal.aborted ? '' : error.message);
+    return { failed: true, error: error.message, note: '' };
+  }
+  generation.finish(result);
+  compris?.finished(result);
+  settle(result);
+  if (result.denied && request.question && !view.body.textContent.trim()) view.body.textContent = request.question;
+  const look = wanted && Boolean(result.record) && !result.failed,
+    blind = look && !seesImages() ? 'Pas regardée : ce modèle de chat ne voit pas les images.' : '';
+  const routed =
+    result.record && !result.failed && !request.mediaType && (!viaStudio || away) ? (request.notes ?? []).join(' ') : '';
+  const note =
+    result.failed && result.record && !madeHeld(result.error)
+      ? result.error || 'Analyse indisponible.'
+      : [routed, blind].filter(Boolean).join(' ');
+  return { ...result, note };
+}
 /**
  * (Rust server) What a turn of the server needs of the page to show it as sendMessage showed it (tours.mjs): the
  * same blocks, lines and cards.
  */
 const toursUI = {
+  creation: args => creationOfTurn(args),
+  /** The creation of a turn made while this page was away (reloaded): its card, followed to its end, as take-recovery did. */
+  async suivre({ view, request, talkId }) {
+    view.generation = true;
+    const viaStudio = setInStudio(request, talkId);
+    const card = generationUI.mount(view.generations, request, { compact: viaStudio });
+    // Acceptée, elle peut mettre un moment à partir (le moteur démarre) : attendue.
+    let job = null;
+    for (let essai = 0; essai < 240 && !(job?.id && job.callId === request.call?.id); essai++) {
+      if (essai) await new Promise(resolve => setTimeout(resolve, 500));
+      job = await (await api('tools/job')).json().catch(() => null);
+    }
+    if (!job?.id || job.callId !== request.call?.id) return card.withdraw();
+    if (viaStudio && shownHere(talkId)) state.studio?.followAgain?.(request);
+    try {
+      const result = await workflowsUI.followTool(
+        job,
+        request,
+        new AbortController().signal,
+        (progress, fraction, preview, time) => {
+          card.progress(progress, fraction, preview, time);
+          if (viaStudio) state.studio?.follow?.(progress, fraction, preview, time);
+          scrollToBottom();
+        },
+        image => card.image(image),
+        { review: false, reviewImages: false, studio: viaStudio, conversationId: talkId },
+      );
+      card.finish(result);
+      if (viaStudio) void state.studio?.settled?.(result);
+      else if (result.record) state.studio?.invalidate?.();
+    } catch (error) {
+      card.failed(error.message);
+      if (viaStudio) void state.studio?.settled?.({ error: error.message });
+    }
+  },
+  modelLoading: (view, text) => modelLoading(view, text),
+  missingFile: (view, request, history, talkId) => missingFile(view, request, history, talkId),
+  quietEnd: view => {
+    view.silent = true;
+    view.body.replaceChildren(node('div', 'message-step', 'Moodix répondra à votre prochain message.'));
+    if (view.article?.dataset) view.article.dataset.regenerate = 'no';
+  },
   assistantMessage: parent => assistantMessage(parent),
   renderText: (target, text) => renderText(target, text),
   markThinking: (view, thinking) => markThinking(view, thinking),
@@ -7139,7 +7287,8 @@ state.recovery = setupTakeRecovery({
   state,
   holderOf,
   shownHere,
-  persistConversation,
+  // (Rust server) The server writes what the calls of its turns made: the page only shows them.
+  persistConversation: id => (state.tours ? Promise.resolve(true) : persistConversation(id)),
   generationUI,
   workflowsUI,
   beginWork,

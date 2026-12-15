@@ -19,8 +19,10 @@ use serde_json::{Map, Value, json};
 
 use moodix_agent::formulation::Formulation;
 use moodix_agent::passages::demande::{Demander, EtatModele as EtatDuPassage, Reponse as ReponseDuPassage};
+use moodix_boucle::conduite::creation::Decision;
 use moodix_boucle::conduite::{Boucle, ModeleActuel, Modeles, Nouveau, Reponse, Services};
 use moodix_boucle::contexte::{self, CatalogueDuChat, VueDuModele};
+use moodix_boucle::creations::{Accord, Contexte as ContexteDeCreation, Creations, Reglages};
 use moodix_boucle::local::ModeleLocal;
 use moodix_boucle::passage::{self, Relais};
 use moodix_boucle::tour::DemandeDuTour;
@@ -50,6 +52,7 @@ pub fn routes() -> Router<Etat> {
 /// La boucle du serveur, avec ce qu'elle partage avec lui.
 pub fn boucle(etat: &Etat) -> Boucle {
     let modeles: Arc<dyn Modeles> = Arc::new(ModelesDuServeur { etat: etat.faible() });
+    let creations: Arc<dyn Creations> = Arc::new(CreationsDuServeur { etat: etat.faible() });
     Boucle::new(Arc::new(Services {
         base: etat.base.clone(),
         donnees: etat.dossiers.donnees.clone(),
@@ -58,7 +61,224 @@ pub fn boucle(etat: &Etat) -> Boucle {
         fil: etat.fil.clone(),
         file: etat.file.clone(),
         modeles,
+        creations,
     }))
+}
+
+/// Les créations du serveur, vues de la boucle : le créateur, et les créations cloud quand c'en est une.
+struct CreationsDuServeur {
+    etat: Weak<Interieur>,
+}
+
+impl CreationsDuServeur {
+    fn etat(&self) -> Result<Etat, Probleme> {
+        Etat::depuis(&self.etat).ok_or_else(|| Probleme::new(Code::ApplicationFermeture))
+    }
+}
+
+/// Le temps que la page a pour faire les copies réduites d'une prise (`gallery/analysis`) avant que le serveur ne
+/// les fasse lui-même.
+const COPIES_DE_LA_PAGE: std::time::Duration = std::time::Duration::from_secs(20);
+
+impl Creations for CreationsDuServeur {
+    fn proposer(&self, appel: Value, contexte: ContexteDeCreation) -> BoxFuture<'_, Result<Value, Probleme>> {
+        async move {
+            let etat = self.etat()?;
+            etat.createur
+                .proposer(
+                    &[appel],
+                    moodix_create::demande::Contexte {
+                        conversation: contexte.conversation,
+                        tour: contexte.tour,
+                        messages: contexte.messages,
+                        citees: contexte.citees,
+                        gardes: contexte.gardes,
+                        ..moodix_create::demande::Contexte::default()
+                    },
+                )
+                .await
+        }
+        .boxed()
+    }
+
+    fn accepter(&self, accord: Accord) -> BoxFuture<'_, Result<Value, Probleme>> {
+        async move {
+            let etat = self.etat()?;
+            if etat.distant.proposition(&accord.proposition).is_some() {
+                return etat
+                    .distant
+                    .generer(moodix_create::distant::creation::Generer {
+                        requete: accord.proposition,
+                        permission: accord.permission,
+                        jeton: accord.jeton,
+                        accord: accord.accord_cloud,
+                        onglet: accord.onglet,
+                        tour_plein: false,
+                    })
+                    .await;
+            }
+            etat.createur
+                .accepter(moodix_create::execution::Acceptation {
+                    id: accord.proposition,
+                    permission: accord.permission,
+                    jeton: accord.jeton,
+                    studio: accord.studio,
+                    onglet: accord.onglet,
+                    bobine: accord.bobine,
+                })
+                .await
+        }
+        .boxed()
+    }
+
+    fn refuser(&self, proposition: &str) {
+        if let Ok(etat) = self.etat()
+            && !etat.distant.refuser(proposition)
+        {
+            let _ = etat.createur.arreter(Some(proposition), None);
+        }
+    }
+
+    fn retenir(&self, proposition: &str) {
+        if let Ok(etat) = self.etat() {
+            etat.createur.retenir(proposition);
+        }
+    }
+
+    fn arreter(&self, travail: &str) {
+        let Ok(etat) = self.etat() else { return };
+        if etat.distant.arreter(None, Some(travail)) {
+            return;
+        }
+        let _ = etat.createur.arreter(None, Some(travail));
+    }
+
+    fn travail(&self) -> Option<Value> {
+        let etat = self.etat().ok()?;
+        let locale = etat.createur.etat_dit(true);
+        match locale.filter(|_| etat.createur.active() || etat.distant.travail().is_none()) {
+            Some(vue) => Some(vue),
+            None => etat.distant.travail(),
+        }
+    }
+
+    fn suivante<'a>(&'a self, serie: &'a str) -> BoxFuture<'a, Result<Value, Probleme>> {
+        async move { self.etat()?.createur.suivante(serie).await }.boxed()
+    }
+
+    fn finir_serie<'a>(&'a self, serie: &'a str) -> BoxFuture<'a, ()> {
+        async move {
+            if let Ok(etat) = self.etat() {
+                etat.createur.finir_serie(serie).await;
+            }
+        }
+        .boxed()
+    }
+
+    fn tours(&self, tour: &str) -> i64 {
+        self.etat()
+            .map_or(0, |etat| i64::from(etat.createur.tours_du_tour(tour)))
+    }
+
+    fn reglages(&self) -> BoxFuture<'_, Reglages> {
+        async move {
+            let Ok(etat) = self.etat() else {
+                return Reglages::default();
+            };
+            let lus = etat.createur.reglages().await;
+            Reglages {
+                regarder_images: lus.review_images,
+                regarder_videos: lus.review_videos,
+                tours_max: i64::from(lus.max_iterations),
+            }
+        }
+        .boxed()
+    }
+
+    fn lit_une_consigne<'a>(&'a self, appel: &'a Value, conversation: &'a str) -> BoxFuture<'a, bool> {
+        async move {
+            match self.etat() {
+                Ok(etat) => etat.createur.lit_une_consigne(appel, conversation).await,
+                Err(_) => false,
+            }
+        }
+        .boxed()
+    }
+
+    fn modeles_video(&self) -> BoxFuture<'_, Value> {
+        async move {
+            let Ok(etat) = self.etat() else {
+                return Value::Array(Vec::new());
+            };
+            let workflows = crate::routes::catalogue::liste_actuelle(&etat)
+                .await
+                .unwrap_or_default();
+            let catalogue = moodix_agent::catalogue::Catalogue {
+                workflows: &workflows,
+                familles: &etat.catalogue.familles,
+            };
+            json!(catalogue.modeles_video(false))
+        }
+        .boxed()
+    }
+
+    fn prises_de_l_appel<'a>(&'a self, conversation: &'a str, appel: &'a str) -> BoxFuture<'a, Vec<Value>> {
+        async move {
+            match self.etat() {
+                Ok(etat) => etat
+                    .createur
+                    .prises_de_l_appel_rangees(conversation, appel)
+                    .await
+                    .into_iter()
+                    .map(Value::Object)
+                    .collect(),
+                Err(_) => Vec::new(),
+            }
+        }
+        .boxed()
+    }
+
+    fn ecrire_la_scene(
+        &self,
+        arguments: Value,
+        messages: Vec<Value>,
+        conversation: String,
+    ) -> BoxFuture<'_, Result<Value, String>> {
+        async move {
+            let etat = self.etat().map_err(|p| p.texte())?;
+            crate::routes::agent::ecrire_la_scene(&etat, &arguments, &messages, &conversation).await
+        }
+        .boxed()
+    }
+
+    fn refaire_les_copies<'a>(&'a self, conversation: &'a str, id: &'a str) -> BoxFuture<'a, ()> {
+        async move {
+            if let Ok(etat) = self.etat() {
+                crate::routes::agent::faire_les_copies(&etat, conversation, id).await;
+            }
+        }
+        .boxed()
+    }
+
+    fn copies<'a>(&'a self, conversation: &'a str, fiche: &'a Value) -> BoxFuture<'a, Vec<String>> {
+        async move {
+            let Ok(etat) = self.etat() else { return Vec::new() };
+            let id = fiche.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
+            let fin = std::time::Instant::now() + COPIES_DE_LA_PAGE;
+            loop {
+                let lues = crate::routes::agent::copies_gardees(&etat, conversation, &id).await;
+                if !lues.is_empty() {
+                    return lues;
+                }
+                if std::time::Instant::now() >= fin {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            }
+            crate::routes::agent::faire_les_copies(&etat, conversation, &id).await
+        }
+        .boxed()
+    }
 }
 
 /// Au lancement : les tours laissés ouverts par un arrêt ou un plantage, repris.
@@ -90,7 +310,7 @@ fn formulation(etat: &Etat) -> Formulation {
 }
 
 /// Le modèle qui répondra maintenant, et ce que le texte en sait.
-async fn modele_actuel(etat: &Etat) -> Result<(Arc<dyn Fournisseur>, VueDuModele), Probleme> {
+pub(crate) async fn modele_actuel(etat: &Etat) -> Result<(Arc<dyn Fournisseur>, VueDuModele), Probleme> {
     let config = crate::routes::moteurs::config(etat).await?;
     let max_sortie = json!(config.max_output_tokens);
     if let Some(connexion) = etat.distants.modele.connexion() {
@@ -176,6 +396,12 @@ impl Modeles for ModelesDuServeur {
         self.etat().is_ok_and(|etat| etat.distants.modele.connexion().is_some())
     }
 
+    fn pret(&self) -> bool {
+        self.etat().is_ok_and(|etat| {
+            etat.distants.modele.connexion().is_some() || etat.moteurs.chat.etat_seul() == EtatModele::Ready
+        })
+    }
+
     fn catalogue(&self) -> BoxFuture<'_, Result<CatalogueDuChat, Probleme>> {
         async move {
             let etat = self.etat()?;
@@ -258,6 +484,18 @@ async fn commencer(State(etat): State<Etat>, requete: Request) -> Resultat {
             looked_before: entree.get("lookedBefore").filter(|v| !v.is_null()).cloned(),
             in_studio: entree.get("inStudio") == Some(&Value::Bool(true)),
             thinking: entree.get("thinking") != Some(&Value::Bool(false)),
+            studio: entree
+                .get("studio")
+                .and_then(Value::as_array)
+                .map(|verbes| {
+                    verbes
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .take(32)
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default(),
         },
         consignes: entree.get("instructions").and_then(Value::as_str).map(str::to_string),
         revision: entree.get("revision").and_then(Value::as_i64),
@@ -285,7 +523,35 @@ async fn arreter(State(etat): State<Etat>, Path(id): Path<String>) -> Resultat {
 }
 
 async fn repondre(State(etat): State<Etat>, Path(id): Path<String>, requete: Request) -> Resultat {
+    let onglet = crate::routes::creation::onglet(requete.headers());
     let entree = objet(requete).await?;
+    // La décision sur une proposition : « Générer » (ce que `/api/tools/execute` recevait), « Refuser », « Annuler ».
+    if let Some(decision) = entree.get("decision").and_then(Value::as_str) {
+        let proposition = entree
+            .get("requestId")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let decision = match decision {
+            "deny" => Decision::Refuser { carte: false },
+            "cancel" => Decision::Refuser { carte: true },
+            "execute" => Decision::Executer(Box::new(Accord {
+                proposition: proposition.clone(),
+                permission: entree.get("permission").and_then(Value::as_str).map(str::to_string),
+                jeton: entree.get("approvalToken").and_then(Value::as_str).map(str::to_string),
+                studio: entree.get("studio") == Some(&Value::Bool(true)),
+                onglet,
+                bobine: entree.get("bobine").cloned(),
+                accord_cloud: entree.get("cloudAgreement").cloned(),
+            })),
+            _ => return Err(Probleme::new(Code::BoucleDemandeInvalide).into()),
+        };
+        let mut vue = etat.boucle().decider(&id, proposition, decision).await?;
+        if let Some(fiche) = vue.get("record").filter(|f| f.is_object()).cloned() {
+            vue["record"] = crate::routes::creation::vue_de_prise(&etat, &fiche).await;
+        }
+        return Ok(json(StatusCode::ACCEPTED, &vue));
+    }
     let dit = entree
         .get("said")
         .filter(|dit| dit.is_object())
@@ -350,7 +616,8 @@ async fn chat(State(etat): State<Etat>, requete: Request) -> Resultat {
                 vue: &vue,
                 catalogue: &catalogue,
                 fournisseur: fournisseur.as_ref(),
-                tours: 0,
+                creations: suivi.boucle().services().creations.as_ref(),
+                tours: i64::from(suivi.createur.tours_du_tour(&tour)),
                 lectures: &mut lectures,
                 annulation: Annulation::new(),
             },
@@ -452,9 +719,9 @@ async fn compter(State(etat): State<Etat>, requete: Request) -> Resultat {
 }
 
 /// Le modèle de chat pour un passage dédié (le nom d'une conversation) : une réponse entière, sans flux.
-struct PourUnPassage {
-    fournisseur: Arc<dyn Fournisseur>,
-    etat: EtatDuPassage,
+pub(crate) struct PourUnPassage {
+    pub(crate) fournisseur: Arc<dyn Fournisseur>,
+    pub(crate) etat: EtatDuPassage,
 }
 
 impl Demander for PourUnPassage {

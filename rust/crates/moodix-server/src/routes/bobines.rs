@@ -13,9 +13,9 @@ use moodix_core::{Code, Probleme};
 use moodix_store::{bobines, distribution, js};
 use serde_json::{Map, Value, json};
 
+use crate::ailleurs::ailleurs;
 use crate::corps;
 use crate::etat::Etat;
-use crate::inventaire::{RouteConnue, ailleurs};
 use crate::reponse::{Resultat, json};
 
 // Un chemin à paramètre prend aussi ce qu'une autre méthode y demande (`POST /api/montages/{projet}`) : ce qu'il ne
@@ -50,11 +50,6 @@ pub fn routes() -> Router<Etat> {
             route_post(retirer_membre).get(lire_distribution),
         )
 }
-
-/// Les routes de ce domaine pas encore portées : elles répondent 501.
-#[rustfmt::skip]
-pub const NON_PORTEES: &[RouteConnue] = &[
-];
 
 /// Les segments d'un chemin après `prefixe`, décodés comme `decodeURIComponent` ; un mauvais : « Adresse
 /// invalide. ».

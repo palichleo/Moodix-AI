@@ -242,7 +242,7 @@ async fn bootstrap_et_status_ont_la_forme_d_avant_sur_un_dossier_vide() {
     arreter(lance).await;
 }
 
-/// Un chemin concret pour un modèle d'inventaire : chaque `{nom}` devient un segment.
+/// Un chemin concret pour un modèle de route : chaque `{nom}` devient un segment.
 fn concret(modele: &str) -> String {
     modele
         .split('/')
@@ -257,56 +257,118 @@ fn concret(modele: &str) -> String {
         .join("/")
 }
 
+/// Les routes de l'ancien serveur qui agissent hors du dossier de données (une fenêtre de choix, le navigateur, un
+/// raccourci, une installation, un téléchargement, la relance) : leur route est vérifiée dans le code, sans les appeler.
+const HORS_DU_DOSSIER: [&str; 16] = [
+    "POST /api/shutdown",
+    "POST /api/relaunch",
+    "POST /api/files/choose",
+    "POST /api/files/open",
+    "POST /api/links/open",
+    "POST /api/shortcut",
+    "POST /api/setup/python",
+    "POST /api/setup/folder",
+    "POST /api/llama/install",
+    "POST /api/updates/install",
+    "POST /api/remote/openrouter/start",
+    "POST /api/remote/chatgpt/start",
+    "POST /api/downloads/start",
+    "POST /api/dictation/download",
+    "POST /api/voice/download",
+    "POST /api/llm/advice/download",
+];
+
+/// Le statut d'une réponse et ce qui est venu de son corps en quelques secondes (un flux ne finit pas).
+async fn statut_et_debut(lance: &Lance, ligne: &str, entetes: &[(&str, &str)], corps: &str) -> (u16, String) {
+    let mut flux = TcpStream::connect(lance.adresse).await.unwrap();
+    let mut texte = format!(
+        "{ligne} HTTP/1.1\r\nConnection: close\r\nHost: 127.0.0.1:{}\r\nContent-Length: {}\r\n",
+        lance.adresse.port(),
+        corps.len()
+    );
+    for (nom, valeur) in entetes {
+        texte.push_str(&format!("{nom}: {valeur}\r\n"));
+    }
+    texte.push_str("\r\n");
+    texte.push_str(corps);
+    flux.write_all(texte.as_bytes()).await.unwrap();
+    let mut octets = Vec::new();
+    let mut morceau = [0u8; 4096];
+    let fin = tokio::time::Instant::now() + Duration::from_secs(20);
+    loop {
+        let reste = fin.saturating_duration_since(tokio::time::Instant::now());
+        match tokio::time::timeout(reste.min(Duration::from_secs(3)), flux.read(&mut morceau)).await {
+            Ok(Ok(0)) | Ok(Err(_)) => break,
+            Ok(Ok(n)) => octets.extend_from_slice(&morceau[..n]),
+            Err(_) if octets.windows(4).any(|f| f == b"\r\n\r\n") => break,
+            Err(_) if reste.is_zero() => break,
+            Err(_) => {}
+        }
+    }
+    let texte = String::from_utf8_lossy(&octets).to_string();
+    let statut = texte
+        .lines()
+        .next()
+        .and_then(|l| l.split(' ').nth(1))
+        .and_then(|s| s.parse().ok())
+        .unwrap_or_else(|| panic!("{ligne} : pas de réponse"));
+    (statut, texte)
+}
+
 #[tokio::test]
-async fn chaque_route_pas_encore_portee_repond_501_et_les_autres_comme_avant() {
+async fn les_191_routes_de_l_ancien_serveur_repondent_autre_chose_que_404() {
     let (donnees, public) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     page(public.path());
     let lance = lancer_sur(donnees.path(), public.path()).await;
     let cle = cle(&lance);
     let entetes = [("Authorization", cle.as_str()), ("Content-Type", "application/json")];
-    let inventaire = include_str!("../src/routes/donnees.rs").to_string()
-        + include_str!("../src/routes/machine.rs")
-        + include_str!("../src/routes/llama.rs")
-        + include_str!("../src/routes/modeles.rs")
-        + include_str!("../src/routes/capacites.rs")
-        + include_str!("../src/routes/moteurs.rs")
-        + include_str!("../src/routes/catalogue.rs")
-        + include_str!("../src/routes/creation.rs")
-        + include_str!("../src/routes/maquette.rs")
-        + include_str!("../src/routes/cloud.rs")
-        + include_str!("../src/routes/agent.rs")
-        + include_str!("../src/routes/tours.rs")
-        + include_str!("../src/routes/distants.rs")
-        + include_str!("../src/routes/medias.rs")
-        + include_str!("../src/routes/exports.rs")
-        + include_str!("../src/routes/installation.rs")
-        + include_str!("../src/routes/systeme.rs")
-        + include_str!("../src/routes/bobines.rs")
-        + include_str!("../src/routes/vignettes.rs")
-        + include_str!("../src/routes/references.rs");
-    let mut vues = 0;
-    for ligne in inventaire.lines().map(str::trim) {
-        let (methode, reste) = match ligne.split_once("(\"") {
-            Some(("post", reste)) => ("POST", reste),
-            Some(_) | None => continue,
-        };
-        let modele = reste.split('"').next().unwrap();
-        let reponse = demander(&lance, &format!("{methode} {}", concret(modele)), &entetes, "{}").await;
-        assert_eq!(reponse.statut, 501, "{methode} {modele} : {}", reponse.corps);
-        assert_eq!(reponse.json()["code"], "route-non-portee");
-        vues += 1;
+    let anciennes: Vec<&str> = include_str!("anciennes-routes.txt")
+        .lines()
+        .filter(|l| !l.is_empty())
+        .collect();
+    assert_eq!(anciennes.len(), 191);
+    let code = [
+        include_str!("../src/routes/agent.rs"),
+        include_str!("../src/routes/bobines.rs"),
+        include_str!("../src/routes/capacites.rs"),
+        include_str!("../src/routes/catalogue.rs"),
+        include_str!("../src/routes/cloud.rs"),
+        include_str!("../src/routes/creation.rs"),
+        include_str!("../src/routes/distants.rs"),
+        include_str!("../src/routes/donnees.rs"),
+        include_str!("../src/routes/exports.rs"),
+        include_str!("../src/routes/installation.rs"),
+        include_str!("../src/routes/llama.rs"),
+        include_str!("../src/routes/machine.rs"),
+        include_str!("../src/routes/maquette.rs"),
+        include_str!("../src/routes/medias.rs"),
+        include_str!("../src/routes/mod.rs"),
+        include_str!("../src/routes/modeles.rs"),
+        include_str!("../src/routes/moteur_python.rs"),
+        include_str!("../src/routes/moteurs.rs"),
+        include_str!("../src/routes/references.rs"),
+        include_str!("../src/routes/systeme.rs"),
+        include_str!("../src/routes/tours.rs"),
+        include_str!("../src/routes/vignettes.rs"),
+    ]
+    .concat();
+    for ancienne in anciennes {
+        let (methode, modele) = ancienne.split_once(' ').unwrap();
+        // Un média : un fichier absent répond 404 « Page introuvable. » comme un chemin inconnu ; sa route est vérifiée
+        // dans le code.
+        if HORS_DU_DOSSIER.contains(&ancienne) || !modele.starts_with("/api/") {
+            assert!(code.contains(&format!("\"{modele}\"")), "{ancienne} : pas de route");
+            continue;
+        }
+        let corps = if methode == "POST" { "{}" } else { "" };
+        // Un numéro d'image où le chemin en attend un : la route le lit avant de dire autre chose.
+        let chemin = concret(&modele.replace("{image}", "1"));
+        let (statut, texte) = statut_et_debut(&lance, &format!("{methode} {chemin}"), &entetes, corps).await;
+        let inconnue = ["route-introuvable", "page-introuvable", "methode-non-prise-en-charge"]
+            .iter()
+            .any(|code| texte.contains(&format!("\"code\":\"{code}\"")));
+        assert!(!inconnue && statut != 501, "{ancienne} : {statut} {texte}");
     }
-    // L'inventaire couvre toujours tout l'ancien serveur : les routes portées (`.route(` suivi de son chemin, sur sa
-    // ligne ou celle d'après quand rustfmt la coupe) et celles qui ne le sont pas.
-    let portees = inventaire
-        .split(".route(")
-        .skip(1)
-        .filter(|suite| suite.trim_start().starts_with('"'))
-        .count();
-    assert!(
-        vues + portees > 180,
-        "{vues} routes pas portées et {portees} portées seulement"
-    );
     let inconnue = demander(&lance, "GET /api/inconnue", &entetes, "").await;
     assert_eq!(
         (inconnue.statut, inconnue.json()["error"].clone()),

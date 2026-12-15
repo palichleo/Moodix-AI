@@ -1,0 +1,960 @@
+//! La création demandée par le modèle, dans le tour (la fin de la boucle de `sendMessage`, avec `requestTool`,
+//! `runSeries` et `takeContent` de la page) : la proposition gardée dans le tour avec son jeton, l'accord de la page
+//! (« Générer », « Refuser », « Annuler ») ou le départ seul que les réglages permettent, la création suivie jusqu'à sa
+//! fin, son résultat écrit pour le modèle, les images suivantes d'une série, ce qu'il regarde ensuite.
+//!
+//! La page montre la carte et le Studio ; elle décide par `POST /api/tours/{id}/reponse` et suit la création par
+//! `/api/tools/job` comme avant. Fermée, rien ne change : la proposition attend, la création se fait, le résultat est
+//! écrit ici.
+
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use tokio::sync::oneshot;
+
+use super::{Arret, Conduite, Reponse};
+use crate::creations::{Accord, Contexte};
+use crate::evenement::EvenementTour;
+use crate::tour::{Attente, Effet, EtatTour};
+use moodix_agent::creation as mots;
+use moodix_agent::serie;
+use moodix_core::{Code, Probleme};
+
+/// Le temps qu'une proposition qui part seule attend la page avant que le serveur ne la lance lui-même : la page la
+/// pose d'abord dans le Studio quand il est à l'écran.
+const LA_PAGE_D_ABORD: Duration = Duration::from_secs(3);
+/// Le pas du suivi d'une création.
+const PAS: Duration = Duration::from_millis(250);
+/// Les secondes qu'une proposition reprise après une relance attend que les workflows soient prêts.
+const REFAIRE_MAX: u32 = 60;
+/// Le temps qu'une création arrêtée a pour rendre la carte avant que le tour ne finisse sans elle.
+const ARRET_MAX: Duration = Duration::from_secs(120);
+
+/// La vidéo dont Moodix écrit d'abord les mots, sa carte à venir sous eux (`planFor`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Plan {
+    pub demande: Value,
+    pub outils: bool,
+    pub lectures: i64,
+    /// Ce qu'il avait écrit avec son appel (`lead`).
+    pub avant: String,
+}
+
+/// Ce que la page décide d'une proposition.
+#[derive(Debug)]
+pub enum Decision {
+    /// « Générer » (ou parti seul) : ce que `/api/tools/execute` recevait.
+    Executer(Box<Accord>),
+    /// Refusée (`deny`), ou « Annuler » de sa carte (`cancel`).
+    Refuser { carte: bool },
+}
+
+/// Une décision de la page et sa réponse (l'état de la création qui part, comme `/api/tools/execute`).
+#[derive(Debug)]
+pub struct Decidee {
+    pub proposition: String,
+    pub decision: Decision,
+    pub retour: oneshot::Sender<Result<Value, Probleme>>,
+}
+
+/// Ce qu'une création a donné (le `result` de `requestTool`).
+#[derive(Debug, Clone, Default)]
+pub(super) struct Issue {
+    pub contenu: String,
+    pub fiche: Option<Value>,
+    pub images: Vec<String>,
+    pub refusee: bool,
+    pub echouee: bool,
+    pub erreur: String,
+    /// Une série arrêtée avant sa dernière image (`stopped`).
+    pub arretee: bool,
+    /// Ce qui a suivi la dernière image d'une série (`late`).
+    pub tard: String,
+}
+
+/// Une création regardée par le modèle ensuite (`toLook`).
+#[derive(Debug, Clone)]
+pub(super) struct ARegarder {
+    pub fiche: Value,
+    pub images: Vec<String>,
+    pub appel: String,
+}
+
+/// Pourquoi une création n'a pas donné d'issue.
+enum Rate {
+    Arretee,
+    Echec(Probleme),
+}
+
+/// Ce que la boucle fait après la création.
+pub(super) enum Apres {
+    /// Le modèle reprend.
+    Suite,
+    /// Le tour finit là, sans un mot de plus.
+    Fin,
+}
+
+fn texte(valeur: &Value, cle: &str) -> String {
+    valeur.get(cle).and_then(Value::as_str).unwrap_or_default().to_string()
+}
+
+/// Le verbe d'une proposition (`request.tool || request.call.function.name`).
+pub(super) fn verbe_de(demande: &Value) -> String {
+    let outil = texte(demande, "tool");
+    if outil.is_empty() {
+        demande
+            .pointer("/call/function/name")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string()
+    } else {
+        outil
+    }
+}
+
+fn id_d_appel(demande: &Value) -> String {
+    demande
+        .pointer("/call/id")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// Combien d'images l'appel demande : la première et sa série (`asked`).
+pub(super) fn demandees(appel: &Value) -> usize {
+    let arguments = appel
+        .pointer("/function/arguments")
+        .and_then(Value::as_str)
+        .and_then(moodix_agent::json::lire);
+    1 + arguments
+        .as_ref()
+        .and_then(|a| a.get("series"))
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len)
+}
+
+/// Le résultat d'un appel dont les prises ont été retrouvées (`recoveredContent`).
+pub(super) fn contenu_retrouve(demande: &Value, fiches: &[Value], studio: bool) -> String {
+    let appel = demande.get("call").unwrap_or(&Value::Null);
+    let verbe = appel.pointer("/function/name").and_then(Value::as_str);
+    // L'image suivante d'une série a perdu sa liste : son total est dans la proposition.
+    let demandees = demande
+        .pointer("/series/total")
+        .and_then(Value::as_u64)
+        .map_or_else(|| demandees(appel), |total| total as usize);
+    if demandees > 1 {
+        let contenus: Vec<String> = fiches
+            .iter()
+            .map(|f| mots::contenu_de_prise(f, verbe, false, ""))
+            .collect();
+        let arret = if fiches.len() < demandees {
+            serie::interrompue_dit(fiches.len(), demandees)
+        } else {
+            String::new()
+        };
+        return serie::contenu_de_serie(&contenus, demandees, &arret);
+    }
+    fiches
+        .last()
+        .map(|f| mots::contenu_de_prise(f, verbe, studio, ""))
+        .unwrap_or_default()
+}
+
+impl Conduite {
+    /// Posée dans le Studio (`setInStudio`) : ce que la page a dit, sinon ce que son Studio accepte.
+    fn dans_le_studio(&self, demande: &Value) -> bool {
+        if demande.get("cloud").is_some_and(|c| !c.is_null()) {
+            return false;
+        }
+        let verbe = verbe_de(demande);
+        self.donnees().demande.studio.contains(&verbe)
+    }
+
+    /// Le résultat de l'appel dans la conversation : un seul à la fois ; une série remplace le sien après chaque
+    /// image (`answer`).
+    pub(super) fn repondre_a(&mut self, appel: &str, contenu: String) {
+        let dernier = self.messages.last_mut();
+        if let Some(dernier) = dernier
+            && dernier["role"] == "tool"
+            && dernier["tool_call_id"] == appel
+        {
+            dernier["content"] = json!(contenu);
+            return;
+        }
+        self.resultat_texte(appel, contenu);
+    }
+
+    /// Une vidéo jamais montrée (`brief`) : Moodix dit d'abord ce qu'elle sera, la carte vient sous ses mots.
+    pub(super) async fn annoncer(&mut self, demande: Value) -> Result<bool, Arret> {
+        let brief = demande.get("brief") == Some(&Value::Bool(true))
+            && !texte(&demande, "requestId").is_empty()
+            && demande.get("missing").is_none_or(Value::is_null);
+        if !brief {
+            return Ok(false);
+        }
+        let note = if self.dans_le_studio(&demande) {
+            texte(&demande, "studioBrief")
+        } else {
+            texte(&demande, "cardBrief")
+        };
+        if note.is_empty() {
+            return Ok(false);
+        }
+        let appel = id_d_appel(&demande);
+        self.resultat_texte(&appel, mots::attend_l_utilisateur(&note));
+        let avant = self
+            .messages
+            .iter()
+            .rev()
+            .nth(1)
+            .and_then(|m| m.get("content"))
+            .and_then(Value::as_str)
+            .filter(|c| !c.trim().is_empty())
+            .map(|c| format!("{}\n\n", c.trim_end()))
+            .unwrap_or_default();
+        let compteurs = self.donnees().compteurs;
+        self.changer(|d| {
+            d.plan = Some(Plan {
+                demande,
+                outils: compteurs.outils,
+                lectures: compteurs.lectures,
+                avant: avant.clone(),
+            });
+            d.compteurs.outils = false;
+            d.compteurs.lectures = moodix_agent::corps::LECTURES_PAR_TOUR;
+        });
+        self.ecrire(EtatTour::Outil, None, true).await?;
+        self.publier(EvenementTour::Plan { avant });
+        Ok(true)
+    }
+
+    /// Les mots de Moodix au-dessus de la carte, écrits : ils rejoignent l'appel, la carte vient sous eux.
+    pub(super) async fn apres_le_plan(&mut self, plan: Plan, dit: &str) -> Result<Value, Arret> {
+        let appel = id_d_appel(&plan.demande);
+        self.changer(|d| {
+            d.compteurs.outils = plan.outils;
+            d.compteurs.lectures = plan.lectures;
+            d.texte.clear();
+            d.raisonnement.clear();
+        });
+        if self
+            .messages
+            .last()
+            .is_some_and(|m| m["role"] == "tool" && m["tool_call_id"] == appel.as_str())
+        {
+            self.messages.pop();
+        }
+        let studio = self.dans_le_studio(&plan.demande);
+        let mots = [plan.avant.trim().to_string(), mots::mots_du_plan(dit, studio)]
+            .into_iter()
+            .filter(|m| !m.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        if let Some(appelant) = self.messages.last_mut() {
+            appelant["content"] = json!(mots);
+            appelant["planned"] = json!(true);
+        }
+        self.publier(EvenementTour::Texte { texte: mots.clone() });
+        let mut demande = plan.demande;
+        demande["autoAllow"] = json!(false);
+        self.ecrire(EtatTour::Outil, None, true).await?;
+        Ok(demande)
+    }
+
+    /// Une proposition jamais montrée, la réponse arrêtée pendant les mots du modèle : son appel garde ce qui était
+    /// écrit, son résultat le dit, la proposition part.
+    pub(super) fn plan_jamais_montre(&mut self) {
+        let Some(plan) = self.donnees().plan else { return };
+        let appel = id_d_appel(&plan.demande);
+        if self
+            .messages
+            .last()
+            .is_some_and(|m| m["role"] == "tool" && m["tool_call_id"] == appel.as_str())
+        {
+            self.messages.pop();
+        }
+        // Ce qu'il avait écrit avec son appel, puis ses mots jusque-là (`output` de la page).
+        let dit = format!("{}{}", plan.avant, self.donnees().texte).trim().to_string();
+        if let Some(appelant) = self.messages.last_mut()
+            && appelant.get("tool_calls").is_some()
+        {
+            appelant["content"] = json!(dit);
+        }
+        self.resultat(&appel, json!({"status": "cancelled", "message": mots::JAMAIS_MONTREE}));
+        self.services.creations.refuser(&texte(&plan.demande, "requestId"));
+        self.changer(|d| {
+            d.plan = None;
+            d.texte.clear();
+            d.raisonnement.clear();
+        });
+    }
+
+    /// La création d'une proposition, puis ce que la boucle fait ensuite.
+    pub(super) async fn creer(&mut self, demande: Value) -> Result<Apres, Arret> {
+        self.changer(|d| d.compteurs.iterations += 1);
+        let appel = id_d_appel(&demande);
+        let studio = self.dans_le_studio(&demande);
+        let reglages = self.services.creations.reglages().await;
+        let media = demande
+            .get("mediaType")
+            .and_then(Value::as_str)
+            .filter(|m| !m.is_empty());
+        let serie = demande.get("series").filter(|s| s.is_object()).cloned();
+        let voulue = match media {
+            Some("video") => reglages.regarder_videos,
+            Some(_) => false,
+            None => reglages.regarder_images && serie.is_none(),
+        };
+        let (_, vue) = self.services.modeles.actuel().await?;
+        let du_studio = self.donnees().demande.in_studio;
+        let gardee = du_studio && studio && !(voulue && vue.vision);
+        let question = texte(&demande, "question");
+        // L'appel gardé avant que sa prise ne se fasse : la page rechargée ou fermée, la conversation le sait.
+        self.ecrire(EtatTour::Outil, None, true).await?;
+        let mettre = |contenu: String| {
+            let dans = if studio && !gardee {
+                mots::resultat_studio(&contenu)
+            } else {
+                contenu
+            };
+            mots::avec_question(&dans, &question)
+        };
+        let premiere = self.une_creation(&demande, gardee, voulue && vue.vision).await;
+        let mut issue = match premiere {
+            Ok(issue) => issue,
+            Err(rate) => {
+                if let Some(serie) = &serie {
+                    self.services
+                        .creations
+                        .finir_serie(serie.get("id").and_then(Value::as_str).unwrap_or_default())
+                        .await;
+                }
+                return Err(self.rate(&appel, rate));
+            }
+        };
+        if let Some(serie) = &serie {
+            if issue.fiche.is_some() && !issue.refusee && !issue.echouee {
+                issue = match self.suite_de_serie(&demande, serie, issue, gardee, &mettre).await {
+                    Ok(issue) => issue,
+                    Err((rate, contenu)) => {
+                        self.repondre_a(&appel, mettre(contenu));
+                        return Err(match rate {
+                            Rate::Arretee => Arret::Arrete,
+                            Rate::Echec(probleme) => Arret::Probleme {
+                                probleme,
+                                modele_absent: false,
+                            },
+                        });
+                    }
+                };
+            } else {
+                self.services
+                    .creations
+                    .finir_serie(serie.get("id").and_then(Value::as_str).unwrap_or_default())
+                    .await;
+            }
+        }
+        self.repondre_a(&appel, mettre(issue.contenu.clone()));
+        let regarde = voulue && issue.fiche.is_some() && !issue.echouee;
+        let aveugle = if regarde && !vue.vision { mots::PAS_REGARDEE } else { "" };
+        if gardee && !issue.refusee {
+            // La création est à l'écran du Studio ; le modèle de chat attend le message suivant.
+            self.changer(|d| d.note = aveugle.into());
+            self.ecrire(EtatTour::Outil, None, true).await?;
+            return Ok(Apres::Fin);
+        }
+        if regarde
+            && aveugle.is_empty()
+            && !issue.images.is_empty()
+            && let Some(fiche) = &issue.fiche
+        {
+            self.a_regarder.push(super::creation::ARegarder {
+                fiche: fiche.clone(),
+                images: issue.images.clone(),
+                appel: appel.clone(),
+            });
+        }
+        if issue.refusee {
+            self.ecrire(EtatTour::Outil, None, true).await?;
+            self.publier(EvenementTour::Refusee {
+                question: question.clone(),
+            });
+            return Ok(Apres::Fin);
+        }
+        // Le modèle de chat revient de la carte après une création ratée : pas revenu, le tour finit là.
+        if (issue.echouee || !issue.tard.is_empty()) && !self.modele_revenu().await? {
+            self.ecrire(EtatTour::Outil, None, true).await?;
+            if issue.fiche.is_none() {
+                return Ok(Apres::Fin);
+            }
+            self.fin_discrete(true);
+            return Ok(Apres::Fin);
+        }
+        let notes = demande
+            .get("notes")
+            .and_then(Value::as_array)
+            .map(|n| n.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" "))
+            .unwrap_or_default();
+        let dirigee = if issue.fiche.is_some() && !issue.echouee && media.is_none() && !studio {
+            notes
+        } else {
+            String::new()
+        };
+        let note = if issue.echouee && issue.fiche.is_some() && !fait_carte_tenue(&issue.erreur) {
+            if issue.erreur.is_empty() {
+                "Analyse indisponible.".to_string()
+            } else {
+                issue.erreur.clone()
+            }
+        } else {
+            [dirigee.as_str(), aveugle]
+                .into_iter()
+                .filter(|m| !m.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let tours_max = if reglages.tours_max > 0 { reglages.tours_max } else { 10 };
+        self.changer(|d| {
+            d.note = note;
+            if issue.refusee || issue.echouee || issue.arretee || d.compteurs.iterations >= tours_max {
+                d.compteurs.outils = false;
+            }
+            if issue.refusee || issue.echouee {
+                d.compteurs.lectures = moodix_agent::corps::LECTURES_PAR_TOUR;
+            }
+        });
+        self.silencieux = issue.fiche.is_some() && !issue.echouee;
+        self.apres_creation = true;
+        self.vue_suivante(EtatTour::Outil).await?;
+        Ok(Apres::Suite)
+    }
+
+    /// Le tour fini sans les mots de Moodix après sa création : ses prises restent, une ligne dit quand il répond
+    /// (`quietEnd`).
+    pub(super) fn fin_discrete(&mut self, nouvelle: bool) {
+        self.publier(EvenementTour::FinDiscrete {
+            texte: mots::REPONDRA.into(),
+            nouvelle,
+        });
+    }
+
+    /// Ce qu'une création ratée laisse : son résultat, et pourquoi le tour finit.
+    fn rate(&mut self, appel: &str, rate: Rate) -> Arret {
+        match rate {
+            Rate::Arretee => {
+                self.repondre_a(appel, mots::arretee());
+                Arret::Arrete
+            }
+            Rate::Echec(probleme) => {
+                self.repondre_a(appel, mots::erreur(&probleme.texte()));
+                Arret::Probleme {
+                    probleme,
+                    modele_absent: false,
+                }
+            }
+        }
+    }
+
+    /// Les images d'une série après la première, chacune proposée par le créateur et lancée comme elle, sans
+    /// demander au modèle (`runSeries`).
+    async fn suite_de_serie(
+        &mut self,
+        demande: &Value,
+        serie_dite: &Value,
+        premiere: Issue,
+        gardee: bool,
+        mettre: &(dyn Fn(String) -> String + Send + Sync),
+    ) -> Result<Issue, (Rate, String)> {
+        let appel = id_d_appel(demande);
+        let id = serie_dite
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let total = serie_dite.get("total").and_then(Value::as_u64).unwrap_or(1) as usize;
+        let depuis = serie_dite.get("index").and_then(Value::as_u64).unwrap_or(1) as usize;
+        let mut contenus = vec![premiere.contenu.clone()];
+        let mut images = premiere.images.clone();
+        let mut derniere = premiere;
+        let mut faites = 1;
+        let mut arret = String::new();
+        let mut tard = String::new();
+        for rang in depuis + 1..=total {
+            let en_route = serie::contenu_de_serie(&contenus, total, &serie::interrompue_dit(faites, total));
+            self.repondre_a(&appel, mettre(en_route));
+            if let Err(arret) = self.ecrire(EtatTour::Effet, None, true).await {
+                tracing::warn!("Série non gardée : {arret}");
+            }
+            let suivante = if self.vivant.annulation.est_annulee() {
+                Err(Rate::Arretee)
+            } else {
+                self.services.creations.suivante(&id).await.map_err(Rate::Echec)
+            };
+            let issue = match suivante {
+                Ok(proposee) => self.une_creation(&proposee, gardee, false).await,
+                Err(rate) => Err(rate),
+            };
+            let issue = match issue {
+                Ok(issue) => issue,
+                Err(rate) => {
+                    self.services.creations.finir_serie(&id).await;
+                    let dit = match &rate {
+                        Rate::Arretee => serie::arretee_dit(faites, total),
+                        Rate::Echec(probleme) => format!("Série arrêtée à l’image {rang} : {}", probleme.texte()),
+                    };
+                    return Err((rate, serie::contenu_de_serie(&contenus, total, &dit)));
+                }
+            };
+            contenus.push(issue.contenu.clone());
+            if issue.refusee {
+                arret = format!("L’image {rang} a été refusée : la série s’arrête là.");
+                break;
+            }
+            if issue.echouee && issue.fiche.is_some() {
+                // Faite quand même (ce qui a raté vient après elle) : une image de la série.
+                images.extend(issue.images.iter().cloned());
+                let erreur = issue.erreur.clone();
+                derniere = issue;
+                if rang == total {
+                    tard = if erreur.is_empty() {
+                        "Une erreur a suivi la dernière image.".into()
+                    } else {
+                        erreur
+                    };
+                    break;
+                }
+                arret = format!(
+                    "L’image {rang} est faite, mais une erreur a suivi{} : la série s’arrête là.",
+                    if erreur.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" ({})", erreur.strip_suffix('.').unwrap_or(&erreur))
+                    }
+                );
+                break;
+            }
+            if issue.echouee || issue.fiche.is_none() {
+                arret = format!("L’image {rang} a échoué : la série s’arrête là.");
+                break;
+            }
+            faites = rang + 1 - depuis;
+            images.extend(issue.images.iter().cloned());
+            derniere = issue;
+        }
+        if !arret.is_empty() {
+            self.services.creations.finir_serie(&id).await;
+        }
+        Ok(Issue {
+            contenu: serie::contenu_de_serie(&contenus, total, &arret),
+            images,
+            echouee: false,
+            refusee: false,
+            arretee: !arret.is_empty(),
+            tard,
+            ..derniere
+        })
+    }
+
+    /// Une proposition jusqu'à son issue : gardée dans le tour, décidée par la page (ou partie seule), créée, suivie.
+    async fn une_creation(&mut self, demande: &Value, gardee: bool, copies: bool) -> Result<Issue, Rate> {
+        let mut demande = demande.clone();
+        let appel = id_d_appel(&demande);
+        let verbe = verbe_de(&demande);
+        let seule = demande.get("autoAllow") == Some(&Value::Bool(true));
+        self.changer(|d| {
+            d.attente = Some(Attente::Creation {
+                appel: appel.clone(),
+                demande: demande.clone(),
+            })
+        });
+        self.ecrire(EtatTour::Attente, None, false).await.map_err(Rate::Echec)?;
+        self.publier(EvenementTour::Proposition {
+            demande: demande.clone(),
+        });
+        let annulation = self.vivant.annulation.clone();
+        let mut attendre_la_page = seule;
+        let travail = loop {
+            let delai = tokio::time::sleep(if attendre_la_page {
+                LA_PAGE_D_ABORD
+            } else {
+                Duration::from_secs(24 * 60 * 60)
+            });
+            let decidee = tokio::select! {
+                reponse = self.reponses.recv() => match reponse {
+                    Some(Reponse::Decision(decidee)) => Some(*decidee),
+                    Some(Reponse::SurPrises(_)) => continue,
+                    None => return Err(Rate::Arretee),
+                },
+                () = annulation.annulee() => {
+                    self.services.creations.refuser(&texte(&demande, "requestId"));
+                    self.changer(|d| d.attente = None);
+                    return Err(Rate::Arretee);
+                }
+                () = delai => None,
+            };
+            let (accord, retour) = match decidee {
+                None => {
+                    // Personne n'a décidé : partie seule, comme les réglages le permettent.
+                    attendre_la_page = false;
+                    (
+                        Accord {
+                            proposition: texte(&demande, "requestId"),
+                            permission: Some("auto".into()),
+                            jeton: Some(texte(&demande, "approvalToken")),
+                            ..Accord::default()
+                        },
+                        None,
+                    )
+                }
+                Some(Decidee {
+                    decision: Decision::Refuser { carte },
+                    proposition,
+                    retour,
+                    ..
+                }) => {
+                    self.services.creations.refuser(&proposition);
+                    let _ = retour.send(Ok(json!({"denied": true})));
+                    self.changer(|d| d.attente = None);
+                    return Ok(Issue {
+                        contenu: mots::refusee(carte),
+                        refusee: true,
+                        ..Issue::default()
+                    });
+                }
+                Some(Decidee {
+                    decision: Decision::Executer(accord),
+                    retour,
+                    ..
+                }) => {
+                    attendre_la_page = false;
+                    (*accord, Some(retour))
+                }
+            };
+            let effet = Effet::Creation {
+                appel: appel.clone(),
+                proposition: accord.proposition.clone(),
+                demande: demande.clone(),
+            };
+            // Acceptée : une page qui revient montre sa carte dès maintenant (le moteur peut mettre du temps à partir).
+            self.changer(|d| {
+                d.attente = None;
+                d.creation = Some(demande.clone());
+            });
+            self.ecrire(EtatTour::Effet, Some(&effet), false)
+                .await
+                .map_err(Rate::Echec)?;
+            let mut accepte = self.services.creations.accepter(accord.clone()).await;
+            if let Err(probleme) = &accepte
+                && probleme.code == Code::AppelExpire
+                && let Some(nouvelle) = self.reproposer(&demande).await
+            {
+                // Expirée pendant qu'elle attendait (la page fermée longtemps) : la même, proposée de nouveau.
+                demande = nouvelle;
+                let mut encore = accord.clone();
+                encore.proposition = texte(&demande, "requestId");
+                encore.jeton = Some(texte(&demande, "approvalToken"));
+                accepte = self.services.creations.accepter(encore).await;
+            }
+            match accepte {
+                Ok(vue) => {
+                    if let Some(retour) = retour {
+                        let _ = retour.send(Ok(vue.clone()));
+                    }
+                    break vue;
+                }
+                Err(probleme) => {
+                    self.changer(|d| d.creation = None);
+                    let retenue = probleme.drapeaux.retenue;
+                    if let Some(retour) = retour {
+                        let _ = retour.send(Err(probleme.clone()));
+                    }
+                    if retenue {
+                        // Un réglage changé depuis : elle attend « Générer », comme la page la redemande.
+                        demande["autoAllow"] = json!(false);
+                        self.changer(|d| {
+                            d.attente = Some(Attente::Creation {
+                                appel: appel.clone(),
+                                demande: demande.clone(),
+                            })
+                        });
+                        self.ecrire(EtatTour::Attente, None, false).await.map_err(Rate::Echec)?;
+                        continue;
+                    }
+                    return Err(Rate::Echec(probleme));
+                }
+            }
+        };
+        let id = texte(&travail, "id");
+        let fini = self.suivre(&id).await;
+        self.changer(|d| d.creation = None);
+        let fini = fini?;
+        let conversation = self.vivant.conversation.clone();
+        let Some(fiche) = fini.get("record").filter(|r| r.is_object()).cloned() else {
+            let erreur = texte(&fini, "error");
+            return Ok(Issue {
+                contenu: mots::echouee(&erreur),
+                echouee: true,
+                erreur,
+                ..Issue::default()
+            });
+        };
+        let erreur = if texte(&fini, "state") == "done" {
+            String::new()
+        } else {
+            let dite = texte(&fini, "error");
+            if dite.is_empty() {
+                mots::INTERROMPUE_APRES.into()
+            } else {
+                dite
+            }
+        };
+        let images = if copies {
+            self.services.creations.copies(&conversation, &fiche).await
+        } else {
+            Vec::new()
+        };
+        Ok(Issue {
+            contenu: mots::contenu_de_prise(&fiche, Some(&verbe), gardee, &erreur),
+            fiche: Some(fiche),
+            images,
+            echouee: !erreur.is_empty(),
+            erreur,
+            ..Issue::default()
+        })
+    }
+
+    /// La même proposition, faite de nouveau par le créateur (expirée, ou le serveur relancé).
+    pub(super) async fn reproposer(&mut self, demande: &Value) -> Option<Value> {
+        let appel = demande.get("call").cloned()?;
+        let rang = self
+            .messages
+            .iter()
+            .position(|m| {
+                m.get("tool_calls")
+                    .and_then(Value::as_array)
+                    .is_some_and(|a| a.iter().any(|c| c.get("id") == appel.get("id")))
+            })
+            .unwrap_or(self.messages.len());
+        let consignes = self.consignes.clone().unwrap_or_default();
+        let page =
+            moodix_agent::transcription::messages_de_la_page(&self.messages[..rang], Some(&consignes), false, "");
+        let contexte = Contexte {
+            conversation: self.vivant.conversation.clone(),
+            tour: self.vivant.id.clone(),
+            messages: page,
+            citees: Vec::new(),
+            gardes: !self.donnees().demande.in_studio,
+        };
+        // Le serveur relancé : le moteur des créations dit ses familles prêtes un moment après, et les workflows avec
+        // lui. La proposition est redemandée jusque-là (une minute au plus).
+        let mut essais = 0;
+        let mut nouvelle = loop {
+            match self.services.creations.proposer(appel.clone(), contexte.clone()).await {
+                Ok(nouvelle) => break nouvelle,
+                Err(probleme) if essais < REFAIRE_MAX && !self.vivant.annulation.est_annulee() => {
+                    tracing::debug!("Proposition pas encore refaite : {probleme}");
+                    essais += 1;
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                }
+                Err(probleme) => {
+                    tracing::warn!("Proposition non refaite : {probleme}");
+                    return None;
+                }
+            }
+        };
+        if let Some(objet) = nouvelle.as_object_mut() {
+            for cle in ["question", "brief", "cardBrief", "studioBrief"] {
+                if let Some(valeur) = demande.get(cle) {
+                    objet.insert(cle.into(), valeur.clone());
+                }
+            }
+            if demande.get("autoAllow") == Some(&Value::Bool(false)) {
+                objet.insert("autoAllow".into(), json!(false));
+                let id = objet
+                    .get("requestId")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                self.services.creations.retenir(&id);
+            }
+        }
+        Some(nouvelle)
+    }
+
+    /// Suit la création `id` jusqu'à sa fin ; arrêtée par le tour, elle s'arrête et rend la carte d'abord.
+    async fn suivre(&mut self, id: &str) -> Result<Value, Rate> {
+        let annulation = self.vivant.annulation.clone();
+        let mut arretee: Option<std::time::Instant> = None;
+        loop {
+            let vue = self.services.creations.travail();
+            match vue {
+                Some(vue) if texte(&vue, "id") == id => {
+                    if matches!(texte(&vue, "state").as_str(), "done" | "error" | "cancelled") {
+                        if arretee.is_some() {
+                            return Err(Rate::Arretee);
+                        }
+                        return Ok(vue);
+                    }
+                }
+                Some(_) | None => {
+                    return Err(Rate::Echec(Probleme::new(Code::BoucleCreationRemplacee)));
+                }
+            }
+            if arretee.is_none() && annulation.est_annulee() {
+                self.services.creations.arreter(id);
+                arretee = Some(std::time::Instant::now());
+            }
+            if arretee.is_some_and(|depuis| depuis.elapsed() > ARRET_MAX) {
+                return Err(Rate::Arretee);
+            }
+            tokio::time::sleep(PAS).await;
+        }
+    }
+}
+
+/// La création faite, la carte seule tenue après elle (`madeHeld`).
+fn fait_carte_tenue(erreur: &str) -> bool {
+    const LIBERATION: &str = "Libération du moteur de génération non confirmée";
+    match erreur.find(LIBERATION) {
+        Some(ici) => erreur[..ici].trim().is_empty(),
+        None => false,
+    }
+}
+
+/// Après une création, le modèle de chat a cinq minutes pour revenir sur la carte (`backAfterCreation`).
+const RETOUR_DU_MODELE: Duration = Duration::from_secs(5 * 60);
+
+impl Conduite {
+    /// Le modèle de chat revenu de la carte ; faux s'il ne l'est pas dans ses cinq minutes.
+    pub(super) async fn modele_revenu(&mut self) -> Result<bool, Arret> {
+        if self.services.modeles.pret() {
+            return Ok(true);
+        }
+        let annulation = self.vivant.annulation.clone();
+        let limite = moodix_core::Annulation::new();
+        let vivant = self.vivant.clone();
+        let fil = self.services.fil.clone();
+        let attend = move || {
+            crate::evenement::publier(
+                &fil,
+                &vivant.id,
+                &vivant.conversation,
+                &crate::evenement::EvenementTour::AttendModele { apres: true },
+            );
+        };
+        let modeles = self.services.modeles.clone();
+        let suivi = {
+            let limite = limite.clone();
+            let annulation = annulation.clone();
+            tokio::spawn(async move {
+                tokio::select! {
+                    () = tokio::time::sleep(RETOUR_DU_MODELE) => {}
+                    () = annulation.annulee() => {}
+                }
+                limite.annuler();
+            })
+        };
+        let revenu = modeles.attendre_pret(&limite, &attend).await;
+        suivi.abort();
+        if annulation.est_annulee() {
+            return Err(Arret::Arrete);
+        }
+        Ok(revenu.is_ok())
+    }
+
+    /// Ce qu'il vient de créer, montré au modèle quand il ne demande plus rien : ses copies (les quatre dernières
+    /// créations au plus), sans outil (`lookNote`).
+    pub(super) async fn montrer_ce_qui_est_fait(&mut self) -> Result<(), Arret> {
+        let tous: Vec<ARegarder> = std::mem::take(&mut self.a_regarder);
+        let montres = tous[tous.len().saturating_sub(4)..].to_vec();
+        for montre in &montres {
+            if let Some(dit) = self
+                .messages
+                .iter_mut()
+                .find(|m| m["role"] == "tool" && m["tool_call_id"] == montre.appel.as_str())
+                && let Some(nouveau) = dit["content"]
+                    .as_str()
+                    .and_then(moodix_agent::transcription::resultat_montre)
+            {
+                dit["content"] = json!(nouveau);
+            }
+        }
+        let fiches: Vec<Value> = montres.iter().map(|m| m.fiche.clone()).collect();
+        let mut parties = vec![json!({"type": "text", "text": moodix_agent::transcription::note_du_regard(&fiches)})];
+        parties.extend(
+            montres
+                .iter()
+                .flat_map(|m| m.images.iter())
+                .map(|url| json!({"type": "image_url", "image_url": {"url": url}})),
+        );
+        self.messages
+            .push(json!({"role": "user", "internal": true, "content": parties}));
+        self.regardees = fiches
+            .iter()
+            .map(|f| json!({"id": f.get("id"), "conversationId": f.get("conversationId")}))
+            .collect();
+        self.regard = true;
+        self.silencieux = false;
+        self.changer(|d| {
+            d.compteurs.outils = false;
+            d.compteurs.lectures = moodix_agent::corps::LECTURES_PAR_TOUR;
+            d.texte.clear();
+            d.raisonnement.clear();
+        });
+        self.ecrire(EtatTour::Outil, None, true).await?;
+        Ok(())
+    }
+
+    /// Les mots du modèle sur ce qu'il a regardé, gardés comme l'analyse de chaque prise (`saveReview`).
+    pub(super) async fn garder_les_analyses(&mut self, sortie: &crate::passage::Sortie) {
+        if self.regardees.is_empty() || sortie.texte.trim().is_empty() || sortie.fin == "length" {
+            return;
+        }
+        if matches!(
+            sortie.demande,
+            Some(
+                crate::passage::Demande::Ressources { .. }
+                    | crate::passage::Demande::Sortie(_)
+                    | crate::passage::Demande::Sorties { .. }
+                    | crate::passage::Demande::Invalide { .. }
+            )
+        ) {
+            return;
+        }
+        let statut = if sortie.demande.is_some() {
+            "correction_requested"
+        } else {
+            "reviewed"
+        };
+        for regardee in self.regardees.clone() {
+            let session = self.services.session.clone();
+            let historique = self.historique;
+            let analyse =
+                json!({"text": sortie.texte, "status": statut, "checkedAt": moodix_store::instants::maintenant()});
+            let gardee = self
+                .services
+                .base
+                .faire(move |connexion| {
+                    let mut fiche = moodix_store::prises::obtenir(
+                        connexion,
+                        &session,
+                        regardee["conversationId"].as_str().unwrap_or_default(),
+                        regardee["id"].as_str().unwrap_or_default(),
+                        false,
+                    )?;
+                    fiche.insert("analysis".into(), analyse);
+                    moodix_store::prises::mettre(connexion, &session, &Value::Object(fiche), historique)
+                })
+                .await;
+            if let Err(probleme) = gardee {
+                // La page le disait (« Analyse de galerie non enregistrée ») ; les autres prises restent à faire.
+                self.publier(EvenementTour::Avertir {
+                    message: format!("Analyse de galerie non enregistrée : {}", probleme.texte()),
+                });
+                return;
+            }
+        }
+        self.regardees.clear();
+    }
+}

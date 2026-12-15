@@ -2688,6 +2688,7 @@ dependencies = [
  "futures-util",
  "moodix-agent",
  "moodix-core",
+ "moodix-create",
  "moodix-distants",
  "moodix-engines",
  "moodix-models",

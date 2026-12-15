@@ -5,7 +5,7 @@
 import http from 'node:http';
 import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { surveillerParent } from './commun.mjs';
+import { script, surveillerParent } from './commun.mjs';
 
 const args = process.argv.slice(2);
 if (args[0] === '--version') {
@@ -74,26 +74,3 @@ const serveur = http.createServer(async (req, res) => {
 });
 serveur.listen(Number(arg('--port')), '127.0.0.1');
 
-/**
- * Ce que le faux modèle joue, lu dans les mots de l'utilisateur (la boucle de l'agent, rust/juge/boucle.mjs) :
- * `{{appel:nom:{json}}}` le fait appeler cet outil s'il lui est offert, `{{appelxN:…}}` N fois de suite (chaque refus
- * renvoyé appelle encore) ; après le résultat d'un outil, il dit l'avoir lu. Sans marque : sa réponse habituelle.
- */
-function script(corps) {
-  const messages = Array.isArray(corps.messages) ? corps.messages : [];
-  const mots = message =>
-    typeof message?.content === 'string'
-      ? message.content
-      : (message?.content ?? []).filter(part => part?.type === 'text').map(part => part.text).join('\n');
-  const rang = messages.findLastIndex(message => message?.role === 'user' && !/^(Copie|Planche|Référence)/.test(mots(message)));
-  const dit = rang >= 0 ? mots(messages[rang]) : '';
-  const marque = /\{\{appel(?:x(\d+))?:([a-z_]+):(\{.*?\})\}\}/s.exec(dit);
-  const resultats = messages.slice(rang + 1).filter(message => message?.role === 'tool').length;
-  const offerts = (corps.tools ?? []).map(outil => outil?.function?.name);
-  if (marque && offerts.includes(marque[2]) && resultats < Number(marque[1] ?? 1))
-    return { appel: { nom: marque[2], arguments: marque[3] } };
-  if (messages.at(-1)?.role === 'tool') return { texte: 'Résultat lu : ' + String(messages.at(-1).content).slice(0, 60) };
-  const lent = /\{\{lent:(\d+)\}\}/.exec(dit);
-  if (lent) return { lent: Number(lent[1]) };
-  return {};
-}
