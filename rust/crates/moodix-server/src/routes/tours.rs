@@ -194,16 +194,16 @@ impl Modeles for ModelesDuServeur {
 async fn catalogue_du_chat(etat: &Etat) -> Result<CatalogueDuChat, Probleme> {
     let generation = crate::routes::catalogue::reglages_de_la_generation(etat).await?;
     let workflows = crate::routes::catalogue::liste_actuelle(etat).await?;
-    let choix = crate::routes::capacites::choix_gardes(etat).await?;
-    let quelque_chose = choix.as_ref().is_some_and(|choix| {
-        ["defaults", "words"]
-            .iter()
-            .any(|cle| choix.get(cle).and_then(Value::as_object).is_some_and(|o| !o.is_empty()))
-    });
-    let table = if quelque_chose {
-        Some(crate::routes::capacites::etat_du_directeur(etat).await?)
-    } else {
+    // Rien de choisi et aucun compte cloud qui crée (`#idle`) : les outils restent ceux d'avant. Sinon la table telle
+    // que les catalogues la gardent, sans attendre le réseau (`state({ wait: false })`).
+    let table = if crate::routes::capacites::au_repos(etat).await {
         None
+    } else {
+        Some(
+            crate::routes::capacites::etat_du_directeur(etat, crate::routes::capacites::Lecture::Garde)
+                .await?
+                .0,
+        )
     };
     Ok(CatalogueDuChat {
         workflows,

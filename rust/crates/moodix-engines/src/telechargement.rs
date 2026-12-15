@@ -1,13 +1,17 @@
 //! Les fichiers fixes d'un modèle de la dictée ou de la voix, téléchargés de Hugging Face d'après
-//! `runner/downloads.json` (lu par moodix-models::sources ; ce que lib/model-downloads.mjs fait pour eux) : repris où ils en étaient, vérifiés par
+//! `runner/downloads.json`, par les téléchargements des modèles (`moodix_models::telechargements`, comme l'ancien serveur
+//! passait par `ModelDownloads`) : repris où ils en étaient, vérifiés par
 //! leur empreinte, un à la fois. L'état a la forme que la page lit (`ModelDownloads.status`).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use moodix_core::coffre::CoffreEnMemoire;
 use moodix_core::{Annulation, Code, Probleme};
 use moodix_models::sources;
-use moodix_net::{Avancee, Demande};
+use moodix_models::telechargements::{self as modeles, DossierDe, EtatTache, RegistreFichiers};
+use moodix_models::workflows::Workflow;
+
 use serde_json::{Value, json};
 
 const HUGGING_FACE: &str = "https://huggingface.co";
@@ -71,43 +75,38 @@ pub fn present(dossier: &Path, fichier: &str, taille: u64) -> bool {
         .is_ok_and(|infos| infos.is_file() && (taille == 0 || infos.len() == taille))
 }
 
-fn adresse(source: &Source) -> String {
-    let chemin: Vec<String> = source.chemin.split('/').map(encoder).collect();
-    format!(
-        "{HUGGING_FACE}/{}/resolve/{}/{}",
-        source.depot,
-        source.revision,
-        chemin.join("/")
-    )
+/// Ce que les téléchargements des modèles voient d'un modèle de la dictée ou de la voix : ses fichiers fixes,
+/// présents dans son dossier à la taille de leur source ; arrivés, rien à enregistrer (ils sont lus par leur nom).
+struct RegistreDuDossier {
+    dossier: PathBuf,
+    catalogue: Arc<Catalogue>,
 }
 
-/// `encodeURIComponent` : tout sauf les lettres, les chiffres et `-_.!~*'()`.
-fn encoder(morceau: &str) -> String {
-    let mut sortie = String::new();
-    for octet in morceau.bytes() {
-        if octet.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&octet) {
-            sortie.push(char::from(octet));
-        } else {
-            sortie.push_str(&format!("%{octet:02X}"));
-        }
+impl RegistreFichiers for RegistreDuDossier {
+    fn absent(&self, _famille: &str, _role: &str, _asset: &str, fichier: &str) -> bool {
+        !present(&self.dossier, fichier, self.catalogue.taille(fichier))
     }
-    sortie
+
+    fn enregistrer(&self, _id: &str, _chemin: &Path, _role: &str, _famille: &str) -> Result<(), Probleme> {
+        Ok(())
+    }
 }
 
-#[derive(Debug, Clone, PartialEq)]
-struct Travail {
-    etat: &'static str,
-    recus: u64,
-    total: u64,
-    courant: String,
-    erreur: String,
+#[derive(Default)]
+struct Interne {
+    /// Un départ demandé (`commencer`), pas encore remis aux téléchargements des modèles : son total, son arrêt.
+    reserve: Option<(u64, Annulation)>,
+    /// Le téléchargement remis aux téléchargements des modèles, le dernier.
+    modeles: Option<Arc<modeles::Telechargements>>,
+    /// Refusé avant de partir (la place, une source…), ou arrêté avant : ce que la page lit alors.
+    fin: Option<(&'static str, String)>,
 }
 
-/// Les téléchargements d'un modèle : un à la fois, arrêtables.
+/// Les téléchargements d'un modèle : un à la fois, arrêtables, par les téléchargements des modèles (repris où ils en
+/// étaient, vérifiés par leur empreinte, la place du disque comptée, une coupure réessayée).
 pub struct Telechargements {
     pub catalogue: Arc<Catalogue>,
-    travail: Mutex<Travail>,
-    annulation: Mutex<Option<Annulation>>,
+    interne: Mutex<Interne>,
     /// L'adresse de Hugging Face, remplacée dans les essais.
     pub base: String,
 }
@@ -116,37 +115,51 @@ impl Telechargements {
     pub fn new(catalogue: Arc<Catalogue>) -> Self {
         Telechargements {
             catalogue,
-            travail: Mutex::new(Travail {
-                etat: "idle",
-                recus: 0,
-                total: 0,
-                courant: String::new(),
-                erreur: String::new(),
-            }),
-            annulation: Mutex::new(None),
+            interne: Mutex::new(Interne::default()),
             base: HUGGING_FACE.into(),
         }
     }
 
-    fn travail(&self) -> std::sync::MutexGuard<'_, Travail> {
-        self.travail.lock().unwrap_or_else(PoisonError::into_inner)
+    fn interne(&self) -> std::sync::MutexGuard<'_, Interne> {
+        self.interne.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// `{ state, received, total, current, error }`.
+    /// `{ state, received, total, current, error }`, la forme que la page lit.
     pub fn etat(&self) -> Value {
-        let travail = self.travail();
-        json!({
-            "state": travail.etat,
-            "received": travail.recus,
-            "total": travail.total,
-            "current": travail.courant,
-            "error": travail.erreur,
-        })
+        let interne = self.interne();
+        let vue = |etat: &str, recus: u64, total: u64, courant: &str, erreur: &str| json!({ "state": etat, "received": recus, "total": total, "current": courant, "error": erreur });
+        if let Some((total, _)) = &interne.reserve {
+            return vue("running", 0, *total, "", "");
+        }
+        if let Some((etat, erreur)) = &interne.fin {
+            return vue(etat, 0, 0, "", erreur);
+        }
+        let Some(modeles) = &interne.modeles else {
+            return vue("idle", 0, 0, "", "");
+        };
+        let lu = modeles.etat();
+        let etat = match lu.state {
+            EtatTache::Idle => "idle",
+            EtatTache::Running => "running",
+            EtatTache::Done => "done",
+            EtatTache::Error => "error",
+            EtatTache::Cancelled => "cancelled",
+        };
+        let erreur = if lu.state == EtatTache::Cancelled {
+            Probleme::new(Code::TelechargementArrete).texte()
+        } else {
+            lu.error
+        };
+        vue(etat, lu.received, lu.total, &lu.current, &erreur)
     }
 
     pub fn annuler(&self) {
-        if let Some(annulation) = self.annulation.lock().unwrap_or_else(PoisonError::into_inner).as_ref() {
+        let interne = self.interne();
+        if let Some((_, annulation)) = &interne.reserve {
             annulation.annuler();
+        }
+        if let Some(modeles) = &interne.modeles {
+            modeles.arreter();
         }
     }
 
@@ -172,111 +185,172 @@ impl Telechargements {
     /// onglets) n'en commencent qu'un, et l'état le dit dès la réponse. Rien : un autre est déjà en cours.
     pub fn commencer(&self, fichiers: &[String]) -> Option<Annulation> {
         let total: u64 = fichiers.iter().map(|fichier| self.catalogue.taille(fichier)).sum();
-        let mut travail = self.travail();
-        if travail.etat == "running" {
+        let mut interne = self.interne();
+        let en_cours = interne
+            .modeles
+            .as_ref()
+            .is_some_and(|modeles| modeles.etat().state == EtatTache::Running);
+        if interne.reserve.is_some() || en_cours {
             return None;
         }
-        *travail = Travail {
-            etat: "running",
-            recus: 0,
-            total,
-            courant: String::new(),
-            erreur: String::new(),
-        };
         let annulation = Annulation::new();
-        *self.annulation.lock().unwrap_or_else(PoisonError::into_inner) = Some(annulation.clone());
+        interne.reserve = Some((total, annulation.clone()));
+        interne.fin = None;
         Some(annulation)
     }
 
-    /// Le téléchargement commencé par `commencer`, jusqu'au bout ou à l'arrêt.
+    /// Le téléchargement commencé par `commencer`, jusqu'au bout ou à l'arrêt : remis aux téléchargements des
+    /// modèles, sous un workflow fait de ces fichiers.
     pub async fn poursuivre(
         &self,
         dossier: &Path,
         fichiers: &[String],
         annulation: Annulation,
     ) -> Result<(), Probleme> {
-        let sources: Vec<(String, Option<Source>)> = fichiers
-            .iter()
-            .map(|fichier| (fichier.clone(), self.catalogue.source(fichier)))
-            .collect();
-        let mut avant = 0u64;
-        let mut resultat = Ok(());
-        for (fichier, source) in sources {
-            let Some(source) = source else {
-                resultat = Err(Probleme::new(Code::TelechargementSourceRepond)
-                    .avec("statut", 404)
-                    .avec("nom", &fichier));
-                break;
+        let finir = |etat: &'static str, probleme: Probleme| {
+            let mut interne = self.interne();
+            interne.reserve = None;
+            interne.fin = Some((etat, probleme.texte()));
+            Err(probleme)
+        };
+        if annulation.est_annulee() {
+            return finir("cancelled", Probleme::new(Code::TelechargementArrete));
+        }
+        let tout = self.catalogue.tout();
+        let mut sources = sources::Catalogue::new();
+        let mut composants = serde_json::Map::new();
+        for (rang, fichier) in fichiers.iter().enumerate() {
+            let Some(source) = tout.get(fichier) else {
+                return finir(
+                    "error",
+                    Probleme::new(Code::TelechargementSourceRepond)
+                        .avec("statut", 404)
+                        .avec("nom", fichier),
+                );
             };
-            self.travail().courant = fichier.clone();
-            let base = self.base.clone();
-            let demande = Demande {
-                adresse: adresse(&source).replacen(HUGGING_FACE, &base, 1),
-                vers: dossier.join(&fichier),
-                taille: Some(source.taille).filter(|taille| *taille > 0),
-                taille_max: None,
-                sha256: Some(source.sha256.clone()).filter(|sha| !sha.is_empty()),
-                entetes: Vec::new(),
-                // Un `.part` d'avant n'est jamais repris ici : la dictée et la voix ont leur fichier entier ou rien.
-                reprendre_sans_marque: false,
-            };
-            let fait = moodix_net::telecharger(
-                &demande,
-                |avancee: Avancee| self.travail().recus = avant + avancee.recus,
-                &annulation,
-            )
-            .await;
-            match fait {
-                Ok(fait) => avant += fait.octets,
-                Err(probleme) => {
-                    resultat = Err(probleme);
-                    break;
-                }
+            sources.insert(fichier.clone(), source.clone());
+            composants.insert(
+                format!("fichier-{rang}"),
+                json!({ "policy": "fixed", "file": fichier, "asset": fichier }),
+            );
+        }
+        let workflow: Workflow = match serde_json::from_value(json!({
+            "id": "moteur", "name": "Moteur", "builtin": true, "pipeline": "moteur", "components": composants,
+        })) {
+            Ok(workflow) => workflow,
+            Err(erreur) => return finir("error", Probleme::interne(erreur)),
+        };
+        let ici = dossier.to_path_buf();
+        let dossier_de: Arc<DossierDe> = Arc::new(move |_famille: &str, _role: &str| Some(ici.clone()));
+        let registre = Arc::new(RegistreDuDossier {
+            dossier: dossier.to_path_buf(),
+            catalogue: self.catalogue.clone(),
+        });
+        let mut modeles =
+            modeles::Telechargements::new(sources, registre, dossier_de, Arc::new(CoffreEnMemoire::default()));
+        modeles.hub = self.base.clone();
+        let modeles = Arc::new(modeles);
+        if let Err(probleme) = std::fs::create_dir_all(dossier) {
+            return finir("error", Probleme::interne(probleme));
+        }
+        if let Err(probleme) = modeles.commencer(&workflow, true, false).await {
+            return finir("error", probleme);
+        }
+        {
+            let mut interne = self.interne();
+            interne.reserve = None;
+            interne.modeles = Some(modeles.clone());
+        }
+        tokio::select! {
+            () = modeles.attendre() => {}
+            () = annulation.annulee() => {
+                modeles.arreter();
+                modeles.attendre().await;
             }
         }
-        *self.annulation.lock().unwrap_or_else(PoisonError::into_inner) = None;
-        let mut travail = self.travail();
-        match &resultat {
-            Ok(()) => {
-                travail.etat = "done";
-                travail.courant.clear();
-            }
-            Err(probleme) => {
-                travail.etat = if annulation.est_annulee() { "cancelled" } else { "error" };
-                travail.erreur = if annulation.est_annulee() {
-                    Probleme::new(Code::TelechargementArrete).texte()
-                } else {
-                    probleme.texte()
-                };
+        let lu = modeles.etat();
+        match lu.state {
+            EtatTache::Done => Ok(()),
+            EtatTache::Cancelled => Err(Probleme::new(Code::TelechargementArrete)),
+            EtatTache::Idle | EtatTache::Running | EtatTache::Error => {
+                Err(Probleme::new(Code::RaisonDite).avec("raison", lu.error))
             }
         }
-        resultat
     }
 }
 
 #[cfg(test)]
 mod essais {
+    use sha2::{Digest, Sha256};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
     use super::*;
 
     #[test]
-    fn l_adresse_et_la_presence() {
-        let source = Source {
-            depot: "ggml-org/Qwen3-ASR-1.7B-GGUF".into(),
-            revision: "3b2c".into(),
-            chemin: "sous dossier/Qwen3-ASR-1.7B-Q8_0.gguf".into(),
-            taille: 4,
-            sha256: String::new(),
-            licence: None,
-        };
-        assert_eq!(
-            adresse(&source),
-            "https://huggingface.co/ggml-org/Qwen3-ASR-1.7B-GGUF/resolve/3b2c/sous%20dossier/Qwen3-ASR-1.7B-Q8_0.gguf"
-        );
+    fn la_presence_d_un_fichier() {
         let dossier = tempfile::tempdir().unwrap();
         std::fs::write(dossier.path().join("a.gguf"), b"GGUF").unwrap();
         assert!(present(dossier.path(), "a.gguf", 4));
         assert!(present(dossier.path(), "a.gguf", 0));
         assert!(!present(dossier.path(), "a.gguf", 5));
         assert!(!present(dossier.path(), "b.gguf", 0));
+    }
+
+    /// Un Hub local qui sert le même fichier à toute adresse.
+    async fn hub(octets: &'static [u8]) -> String {
+        let ecoute = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let adresse = format!("http://{}", ecoute.local_addr().unwrap());
+        tokio::spawn(async move {
+            while let Ok((mut flux, _)) = ecoute.accept().await {
+                let mut tampon = [0u8; 4096];
+                let _ = flux.read(&mut tampon).await;
+                let tete = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    octets.len()
+                );
+                let _ = flux.write_all(tete.as_bytes()).await;
+                let _ = flux.write_all(octets).await;
+            }
+        });
+        adresse
+    }
+
+    #[tokio::test]
+    async fn un_fichier_passe_par_les_telechargements_des_modeles_et_l_etat_garde_sa_forme() {
+        const MODELE: &[u8] = b"GGUF du modele de la dictee";
+        let dossier = tempfile::tempdir().unwrap();
+        let catalogue = dossier.path().join("downloads.json");
+        let empreinte = hex::encode(Sha256::digest(MODELE));
+        std::fs::write(
+            &catalogue,
+            json!({ "dictee.gguf": { "repo": "Org/Dictee", "revision": "r", "path": "dictee.gguf", "size": MODELE.len(), "sha256": empreinte } })
+                .to_string(),
+        )
+        .unwrap();
+        let mut telechargements = Telechargements::new(Arc::new(Catalogue::new(catalogue)));
+        telechargements.base = hub(MODELE).await;
+        assert_eq!(
+            telechargements.etat(),
+            json!({ "state": "idle", "received": 0, "total": 0, "current": "", "error": "" })
+        );
+        let ici = dossier.path().join("dictation");
+        let manquants = telechargements.manquants(&ici, &["dictee.gguf"]);
+        assert_eq!(manquants, ["dictee.gguf"]);
+        let annulation = telechargements.commencer(&manquants).unwrap();
+        assert_eq!(telechargements.etat()["state"], "running");
+        assert!(telechargements.commencer(&manquants).is_none());
+        telechargements.poursuivre(&ici, &manquants, annulation).await.unwrap();
+        assert_eq!(std::fs::read(ici.join("dictee.gguf")).unwrap(), MODELE);
+        assert_eq!(
+            telechargements.etat(),
+            json!({ "state": "done", "received": MODELE.len(), "total": MODELE.len(), "current": "", "error": "" })
+        );
+        assert!(telechargements.manquants(&ici, &["dictee.gguf"]).is_empty());
+        // Arrêté avant de partir : dit arrêté, comme avant.
+        let annulation = telechargements.commencer(&manquants).unwrap();
+        telechargements.annuler();
+        assert!(telechargements.poursuivre(&ici, &manquants, annulation).await.is_err());
+        assert_eq!(telechargements.etat()["state"], "cancelled");
+        assert_eq!(telechargements.etat()["error"], "Téléchargement arrêté.");
     }
 }

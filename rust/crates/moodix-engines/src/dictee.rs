@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use futures_util::future::BoxFuture;
+use moodix_core::file::{Genre, Lieu};
 use moodix_core::{Annulation, Code, Probleme};
 use moodix_models::llama::Builds;
 use serde_json::{Value, json};
@@ -255,6 +256,8 @@ pub struct Options {
     pub ou: Arc<dyn Fn() -> Option<&'static str> + Send + Sync>,
     pub moteur: Arc<Moteur>,
     pub repos: Duration,
+    /// Sa place dans la file de travail (rien : hors du serveur, dans les essais du moteur seul).
+    pub file: Option<crate::place::DansLaFile>,
 }
 
 pub struct Dictee {
@@ -276,6 +279,8 @@ struct Interne {
     echec: String,
     note: String,
     carte_refusee: bool,
+    /// Chargée sur la carte pendant qu'une création l'attendait : elle la lui laisse ensuite.
+    chargee_sous_attente: bool,
     noms: Option<(Instant, Vec<String>)>,
 }
 
@@ -292,6 +297,7 @@ impl Dictee {
                 echec: String::new(),
                 note: String::new(),
                 carte_refusee: false,
+                chargee_sous_attente: false,
                 noms: None,
             }),
             file: tokio::sync::Mutex::new(()),
@@ -635,16 +641,34 @@ impl Dictee {
         if self.fermee.est_annulee() {
             return Err(Probleme::new(Code::DicteeFermeture));
         }
-        let place = self.place_maintenant();
-        let prete = self.options.moteur.etat_seul() == EtatModele::Ready
-            && self
-                .interne()
-                .en_marche
-                .as_ref()
-                .is_some_and(|marche| marche.place == place);
-        if prete {
+        let mut place = self.place_maintenant();
+        let prete = |place: &str| {
+            self.options.moteur.etat_seul() == EtatModele::Ready
+                && self
+                    .interne()
+                    .en_marche
+                    .as_ref()
+                    .is_some_and(|marche| marche.place == place)
+        };
+        if prete(place) {
             self.toucher();
             return Ok(());
+        }
+        // Se charger sur la carte la demande, sans attendre : prise (une création la tient ou l'attend), la dictée
+        // tourne sur le processeur, comme quand une création tenait la carte.
+        let mut carte = None;
+        if place == "gpu"
+            && let Some(file) = &self.options.file
+        {
+            carte = file.carte_pour_charger(Genre::Dictee).await;
+            if carte.is_none() {
+                self.interne().note = Probleme::new(Code::DicteeCarteOccupee).texte();
+                place = "cpu";
+                if prete(place) {
+                    self.toucher();
+                    return Ok(());
+                }
+            }
         }
         if self.options.moteur.etat_seul() != EtatModele::Stopped {
             self.options.moteur.arreter().await;
@@ -677,6 +701,17 @@ impl Dictee {
                 return Err(self.echouee(seconde));
             }
         }
+        // Une création arrivée pendant le chargement : la dictée la laissera partir de la carte (`ceder`).
+        if carte.is_some()
+            && self
+                .options
+                .file
+                .as_ref()
+                .is_some_and(crate::place::DansLaFile::creation_attend)
+        {
+            self.interne().chargee_sous_attente = true;
+        }
+        drop(carte);
         self.toucher();
         Ok(())
     }
@@ -802,6 +837,10 @@ impl Dictee {
             return Ok(json!({ "text": "", "seconds": secondes }));
         }
         let _ecrit = Ecrit::new(&self.ecrivant);
+        let _place = match &self.options.file {
+            Some(file) => Some(file.tour(Genre::Dictee, Lieu::Dictee, Code::DicteeFermeture).await?),
+            None => None,
+        };
         let _tour = self.file.lock().await;
         self.ecrire(wav, secondes).await
     }
@@ -870,6 +909,7 @@ impl Dictee {
         {
             let mut interne = self.interne();
             interne.en_marche = None;
+            interne.chargee_sous_attente = false;
             // Ce qui était dit de sa place part avec lui.
             interne.note.clear();
         }
@@ -883,7 +923,9 @@ impl Dictee {
         if self.place() != Some("gpu") && !choisie {
             return false;
         }
-        if self.place() == Some("gpu") && self.options.moteur.etat_seul() == EtatModele::Ready {
+        // Prête sur la carte, elle y reste ; chargée là pendant que la création attendait, elle part comme avant.
+        let sous_attente = self.interne().chargee_sous_attente;
+        if self.place() == Some("gpu") && self.options.moteur.etat_seul() == EtatModele::Ready && !sous_attente {
             return false;
         }
         let _tour = self.file.lock().await;

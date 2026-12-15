@@ -93,6 +93,21 @@ for (const w of livres) {
     }
     if (verbe === 'replace_character' || verbe === 'refilm_video') {
       ajouter('sans entrée (refus)', base);
+      if (verbe === 'refilm_video') {
+        const clip = { workflow: w.id, seed: 7, source: video };
+        ajouter('caméra tenue', { ...clip, camera: { azimuth: 30, elevation: 10 } });
+        ajouter('mouvement et pivot', { ...clip, camera: { azimuth: -40, elevation: 15, distance: 1 }, camera_start: { azimuth: 0, elevation: 0 }, pivot: { x: 0.4, y: 0.6 } });
+        ajouter('taille choisie', { ...clip, camera: { azimuth: 30, elevation: 10 }, size: { width: 512, height: 352 } });
+        ajouter('caméra changée sur la carte', { ...clip, camera: { azimuth: 30, elevation: 10 } }, { camera: { azimuth: -20, elevation: 5 }, camera_start: { azimuth: 10, elevation: 0 } });
+        ajouter('taille changée sur la carte (refus)', { ...clip, camera: { azimuth: 30, elevation: 10 } }, { width: 512 });
+        ajouter('taille trop grande (refus)', { ...clip, camera: { azimuth: 30, elevation: 10 }, size: { width: 1024, height: 704 } });
+        ajouter('autre forme (refus)', { ...clip, camera: { azimuth: 30, elevation: 10 }, size: { width: 512, height: 512 } });
+        ajouter('hors des bornes (refus)', { ...clip, camera: { azimuth: 120, elevation: 10 } });
+        ajouter('trop près (refus)', { ...clip, camera: { azimuth: 1, elevation: 1 } });
+        ajouter('sans caméra (refus)', clip);
+        ajouter('image (refus)', { ...clip, source: image, camera: { azimuth: 30, elevation: 10 } });
+        ajouter('distance (refus)', { ...clip, camera: { azimuth: 30, elevation: 10, distance: 1.5 } });
+      }
       continue;
     }
     ajouter('texte seul', base);

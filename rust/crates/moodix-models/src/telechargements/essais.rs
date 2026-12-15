@@ -1,5 +1,5 @@
 //! tests/model-downloads.mjs, contre un petit serveur HTTP local (le Hub et les sources), un registre et un coffre en
-//! mémoire. Les essais de la préparation du moteur et de la conversion viennent avec l'étape 4.
+//! mémoire, et un faux moteur à préparer. Ceux de la conversion attendent qu'elle soit portée.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex as Verrou;
@@ -166,6 +166,15 @@ async fn banc(catalogue: Value, libre: u64) -> Banc {
 }
 
 async fn banc_avec(catalogue: Value, libre: u64, coffre: Arc<dyn Coffre>) -> Banc {
+    banc_complet(catalogue, libre, coffre, None).await
+}
+
+async fn banc_complet(
+    catalogue: Value,
+    libre: u64,
+    coffre: Arc<dyn Coffre>,
+    moteur: Option<Arc<dyn PreparationDuMoteur>>,
+) -> Banc {
     let dossier = tempfile::tempdir().unwrap();
     let modeles = dossier.path().join("models");
     let (adresse, hub) = hub().await;
@@ -181,6 +190,9 @@ async fn banc_avec(catalogue: Value, libre: u64, coffre: Arc<dyn Coffre>) -> Ban
     });
     let mut telechargements = Telechargements::new(catalogue, registre.clone(), dossier_de, coffre)
         .avec_place(Arc::new(move |_: &Path| Ok(Place { libre, totale: libre })));
+    if let Some(moteur) = moteur {
+        telechargements = telechargements.avec_moteur(moteur);
+    }
     telechargements.hub = adresse;
     telechargements.pauses = vec![Duration::from_millis(5); 5];
     Banc {
@@ -743,4 +755,131 @@ fn l_adresse_du_hub_encode_chaque_segment() {
         telechargements.adresse_hub("Org/Krea", "abc", "dossier/un fichier+é.safetensors"),
         "https://huggingface.co/Org/Krea/resolve/abc/dossier/un%20fichier%2B%C3%A9.safetensors"
     );
+}
+
+/// Un moteur à préparer pour les essais : ce qu'il dit de lui, et s'il échoue.
+struct FauxMoteur {
+    a_preparer: Verrou<bool>,
+    echoue: bool,
+    preparations: Verrou<u32>,
+}
+
+impl FauxMoteur {
+    fn new(echoue: bool) -> Arc<Self> {
+        Arc::new(FauxMoteur {
+            a_preparer: Verrou::new(true),
+            echoue,
+            preparations: Verrou::new(0),
+        })
+    }
+}
+
+impl PreparationDuMoteur for FauxMoteur {
+    fn octets(&self) -> u64 {
+        1000
+    }
+
+    fn place(&self) -> (PathBuf, u64) {
+        (std::env::temp_dir().join("moodix-pas-la").join("runtime"), 5000)
+    }
+
+    fn a_preparer(&self) -> bool {
+        *self.a_preparer.lock().unwrap()
+    }
+
+    fn preparer(&self, _annulation: Annulation) -> Futur<Result<(), Probleme>> {
+        *self.preparations.lock().unwrap() += 1;
+        let resultat = if self.echoue {
+            Err(Probleme::new(Code::PythonDit).avec("message", "error: première ligne\n\n  détail\nfin de uv"))
+        } else {
+            *self.a_preparer.lock().unwrap() = false;
+            Ok(())
+        };
+        Box::pin(async move { resultat })
+    }
+
+    fn ce_qu_il_fait(&self) -> String {
+        "Préparation du moteur".into()
+    }
+}
+
+#[tokio::test]
+async fn le_premier_modele_prepare_aussi_le_moteur_compte_dans_la_barre_et_la_place() {
+    let moteur = FauxMoteur::new(false);
+    let banc = banc_complet(
+        catalogue_par_defaut(),
+        TOUT,
+        Arc::new(CoffreEnMemoire::default()),
+        Some(moteur.clone()),
+    )
+    .await;
+    let offres = banc.telechargements.offres(&[(&krea(), true, false)]).unwrap();
+    assert_eq!(offres["krea"]["engine"], json!({ "bytes": 1000 }));
+    assert_eq!(offres["krea"]["bytes"], (modele().len() + VOCAB.len()) as u64);
+    let parti = banc.telechargements.commencer(&krea(), true, false).await.unwrap();
+    assert_eq!(parti.engine, Some(EtapeMoteur::Waiting));
+    assert_eq!(parti.total, (modele().len() + VOCAB.len()) as u64 + 1000);
+    let fin = banc.fin().await;
+    assert_eq!(fin.state, EtatTache::Done, "{}", fin.error);
+    assert_eq!((fin.engine, fin.received), (Some(EtapeMoteur::Ready), fin.total));
+    assert_eq!(*moteur.preparations.lock().unwrap(), 1);
+    // Préparé : plus rien à offrir, ni pour ce modèle ni pour un autre.
+    assert!(
+        banc.telechargements
+            .offres(&[(&krea(), true, false)])
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn sans_place_pour_le_moteur_rien_ne_part_et_le_refus_le_dit() {
+    let banc = banc_complet(
+        catalogue_par_defaut(),
+        MARGE + (modele().len() + VOCAB.len()) as u64 + 10,
+        Arc::new(CoffreEnMemoire::default()),
+        Some(FauxMoteur::new(false)),
+    )
+    .await;
+    let refus = banc.telechargements.commencer(&krea(), true, false).await.unwrap_err();
+    assert_eq!(refus.code, Code::TelechargementPlace);
+    assert!(
+        refus.texte().contains(" à télécharger et ")
+            && refus.texte().contains("pour installer le moteur de génération"),
+        "{}",
+        refus.texte()
+    );
+    assert!(banc.recues().is_empty());
+}
+
+#[tokio::test]
+async fn un_moteur_qui_ne_se_prepare_pas_laisse_les_fichiers_et_dit_sa_raison() {
+    let moteur = FauxMoteur::new(true);
+    let banc = banc_complet(
+        catalogue_par_defaut(),
+        TOUT,
+        Arc::new(CoffreEnMemoire::default()),
+        Some(moteur.clone()),
+    )
+    .await;
+    banc.telechargements.commencer(&krea(), true, false).await.unwrap();
+    let fin = banc.fin().await;
+    assert_eq!(fin.state, EtatTache::Error);
+    assert!(
+        fin.error
+            .starts_with("Les fichiers sont là, mais le moteur de génération n’a pas pu être préparé : "),
+        "{}",
+        fin.error
+    );
+    assert!(fin.error.contains(" … fin de uv"), "{}", fin.error);
+    assert_eq!(std::fs::read(banc.fichier_du_modele()).unwrap(), modele());
+    // Les fichiers tous là : « Télécharger » offre le moteur seul, et le prépare.
+    let offres = banc.telechargements.offres(&[(&krea(), true, false)]).unwrap();
+    assert_eq!(
+        (offres["krea"]["bytes"].clone(), offres["krea"]["engine"].clone()),
+        (json!(0), json!({ "bytes": 1000 }))
+    );
+    banc.telechargements.commencer(&krea(), true, false).await.unwrap();
+    banc.fin().await;
+    assert_eq!(*moteur.preparations.lock().unwrap(), 2);
 }

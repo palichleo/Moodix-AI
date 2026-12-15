@@ -272,11 +272,13 @@ async fn chaque_route_pas_encore_portee_repond_501_et_les_autres_comme_avant() {
         + include_str!("../src/routes/moteurs.rs")
         + include_str!("../src/routes/catalogue.rs")
         + include_str!("../src/routes/creation.rs")
+        + include_str!("../src/routes/maquette.rs")
         + include_str!("../src/routes/cloud.rs")
         + include_str!("../src/routes/agent.rs")
         + include_str!("../src/routes/tours.rs")
         + include_str!("../src/routes/distants.rs")
         + include_str!("../src/routes/medias.rs")
+        + include_str!("../src/routes/exports.rs")
         + include_str!("../src/routes/installation.rs")
         + include_str!("../src/routes/systeme.rs")
         + include_str!("../src/routes/bobines.rs")
@@ -285,7 +287,6 @@ async fn chaque_route_pas_encore_portee_repond_501_et_les_autres_comme_avant() {
     let mut vues = 0;
     for ligne in inventaire.lines().map(str::trim) {
         let (methode, reste) = match ligne.split_once("(\"") {
-            Some(("get", reste)) => ("GET", reste),
             Some(("post", reste)) => ("POST", reste),
             Some(_) | None => continue,
         };
@@ -295,9 +296,13 @@ async fn chaque_route_pas_encore_portee_repond_501_et_les_autres_comme_avant() {
         assert_eq!(reponse.json()["code"], "route-non-portee");
         vues += 1;
     }
-    // L'inventaire couvre toujours tout l'ancien serveur : les routes portées (`.route(`, une ligne par chemin) et
-    // celles qui ne le sont pas.
-    let portees = inventaire.matches(".route(\"").count();
+    // L'inventaire couvre toujours tout l'ancien serveur : les routes portées (`.route(` suivi de son chemin, sur sa
+    // ligne ou celle d'après quand rustfmt la coupe) et celles qui ne le sont pas.
+    let portees = inventaire
+        .split(".route(")
+        .skip(1)
+        .filter(|suite| suite.trim_start().starts_with('"'))
+        .count();
     assert!(
         vues + portees > 180,
         "{vues} routes pas portées et {portees} portées seulement"

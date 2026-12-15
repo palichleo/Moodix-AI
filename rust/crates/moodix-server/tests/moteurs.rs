@@ -47,6 +47,9 @@ fn main() {
         ("la_dictee_refusee_par_la_carte", || {
             la_dictee_refusee_par_la_carte().boxed()
         }),
+        ("la_dictee_prete_sur_la_carte_ecrit_pendant_une_creation", || {
+            la_dictee_prete_sur_la_carte_ecrit_pendant_une_creation().boxed()
+        }),
         ("la_voix_dite_et_gardee", || la_voix_dite_et_gardee().boxed()),
         ("la_mise_en_service_d_un_build", || {
             la_mise_en_service_d_un_build().boxed()
@@ -551,6 +554,61 @@ async fn la_dictee_refusee_par_la_carte() {
     assert!(vivants(&processeur).is_empty() && vivants(&carte).is_empty());
 }
 
+async fn la_dictee_prete_sur_la_carte_ecrit_pendant_une_creation() {
+    let lieu = Lieu::new("dictee-creation");
+    let processeur = dictee_installee(&lieu, json!({ "texte": "Stop." }));
+    let carte = lieu.donnees.join("engines").join("llama.cpp").join("b13010-cuda-13.4");
+    lieu.faux(&carte, json!({ "texte": "Stop." }));
+    let lance = lieu.lancer().await;
+    demander(
+        &lance,
+        "POST",
+        "/api/dictation/settings",
+        &json!({ "place": "gpu" }).to_string(),
+    )
+    .await;
+    let son = wav(16000, 1.0);
+    let dire = || envoyer(&lance, "POST", "/api/dictation/transcribe", "audio/wav", &son);
+    assert_eq!(dire().await.statut, 200);
+    assert_eq!(
+        demander(&lance, "GET", "/api/dictation", "").await.json()["engine"]["place"],
+        "gpu"
+    );
+    // Une création prend la carte : la dictée prête y reste, et une phrase dite pendant elle s'écrit tout de suite.
+    let creation = lance
+        .etat
+        .file
+        .prendre(
+            Demande::new(Genre::Creation, &[(Place::Carte(0), Acces::Seul)], true),
+            Politique::SiLibre,
+        )
+        .await
+        .unwrap();
+    assert!(!lance.etat.moteurs.dictee.ceder().await);
+    let debut = std::time::Instant::now();
+    let ecrite = tokio::time::timeout(std::time::Duration::from_secs(10), dire())
+        .await
+        .unwrap();
+    assert_eq!((ecrite.statut, ecrite.json()["text"].clone()), (200, json!("Stop.")));
+    assert!(debut.elapsed() < std::time::Duration::from_secs(5));
+    assert_eq!(Lieu::lancements(&carte).len(), 1);
+    // Arrêtée, elle ne se recharge pas sur la carte tenue : le processeur, dit comme avant.
+    lance.etat.moteurs.dictee.decharger().await;
+    assert_eq!(dire().await.statut, 200);
+    let vue = demander(&lance, "GET", "/api/dictation", "").await.json();
+    assert_eq!(vue["engine"]["place"], "cpu");
+    assert_eq!(
+        vue["engine"]["note"],
+        "Une génération occupe la carte graphique : la dictée tourne sur le processeur jusqu’à sa fin."
+    );
+    assert_eq!(
+        (Lieu::lancements(&carte).len(), Lieu::lancements(&processeur).len()),
+        (1, 1)
+    );
+    drop(creation);
+    arreter(lance).await;
+}
+
 async fn la_voix_dite_et_gardee() {
     let lieu = Lieu::new("voix");
     let carte = lieu.donnees.join("engines").join("llama.cpp").join("b13010-cuda-13.4");
@@ -643,6 +701,13 @@ async fn la_voix_dite_et_gardee() {
         .join("son")
         .join(source["filename"].as_str().unwrap());
     assert!(fichier.exists(), "{}", fichier.display());
+    // Sa fiche écrite dans le WAV : une voix de synthèse, et par quoi, où que le fichier aille.
+    let dans_le_fichier = moodix_media::fiche::lire(&fichier).expect("la fiche du WAV");
+    assert!(
+        dans_le_fichier
+            .to_string()
+            .contains("Voix de synthèse faite par ZONOS3 Mini (Zyphra) avec Moodix.")
+    );
     // Un son importé du Studio.
     let importe = envoyer(
         &lance,

@@ -31,12 +31,13 @@ use tokio::sync::Notify;
 
 use crate::corps;
 use crate::etat::Etat;
-use crate::inventaire::{Domaine::Moteurs as DomaineMoteurs, RouteConnue, post};
+use crate::inventaire::RouteConnue;
 use crate::reponse::{Resultat, json};
 
 pub fn routes() -> Router<Etat> {
     Router::new()
         .route("/api/config", route_post(configurer))
+        .route("/api/settings", route_post(reglages_de_tout))
         .route("/api/start", route_post(demarrer))
         .route("/api/stop", route_post(arreter))
         .route("/api/memory/free", route_post(liberer))
@@ -61,9 +62,6 @@ pub fn routes() -> Router<Etat> {
 /// Les routes de l'ancien serveur que ce domaine n'a pas encore portées : elles répondent 501.
 #[rustfmt::skip]
 pub const NON_PORTEES: &[RouteConnue] = &[
-    // Elle écrit aussi les réglages de la génération (étape 5) et ceux de chaque LLM (`models.json`, la bibliothèque
-    // des modèles) : portée avec eux. Les réglages du modèle de chat seul passent par `/api/config`.
-    post("/api/settings", DomaineMoteurs, 4),
 ];
 
 /// Les moteurs du serveur : le modèle de chat, la dictée, la voix.
@@ -112,6 +110,11 @@ impl Moteurs {
         ));
         let builds_du_chat = dossiers.donnees.join("engines").join("llama.cpp");
         let builds_de_la_dictee = dossiers.donnees.join("engines").join("dictation");
+        // La carte des créations : la dictée et la voix ne la prennent que le temps de s'y charger.
+        let dans_la_file = moodix_engines::place::DansLaFile {
+            file: file.clone(),
+            carte: 0,
+        };
         let occupee = {
             let file = file.clone();
             Arc::new(move || creation_en_cours(&file)) as Arc<dyn Fn() -> bool + Send + Sync>
@@ -135,6 +138,7 @@ impl Moteurs {
             ou: Arc::new(|| None),
             moteur: moteur(Some(avertir.clone())),
             repos: dictee::REPOS,
+            file: Some(dans_la_file.clone()),
         });
         let voix = Voix::new(voix::Options {
             donnees: dossiers.donnees.clone(),
@@ -146,6 +150,7 @@ impl Moteurs {
             lire_carte: moodix_engines::llama::carte::carte_systeme(),
             moteur: moteur(Some(avertir.clone())),
             repos: voix::REPOS,
+            file: Some(dans_la_file),
         });
         Moteurs {
             chat: moteur(Some(avertir)),
@@ -247,9 +252,10 @@ fn refus_du_modele(refus: Refus, occupe: Code) -> Probleme {
 
 async fn demarrer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     corps::objet(&entetes, corps, corps::LIMITE).await?;
-    // Le modèle de chat démarré pendant une création : seulement sur d'autres cartes que la sienne, ce que le bloc
-    // des cartes graphiques dira ; d'ici là, refusé comme avant.
-    if occupe(&etat, &[Genre::Creation]) {
+    let config = config(&etat).await?;
+    // Le modèle de chat démarré pendant une création : seulement sur d'autres cartes que la sienne, tout entier.
+    let creation = occupe(&etat, &[Genre::Creation]);
+    if creation && !chat_a_part(&etat, Some(&config)) {
         return Err(Probleme::new(Code::MoteurGenerationGpu).into());
     }
     if occupe(&etat, &[Genre::ChoixFichier, Genre::ChargementModeleChat]) {
@@ -260,11 +266,52 @@ async fn demarrer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> 
     if let Some(distant) = etat.distants.modele.statut(reponse_en_cours(&etat)) {
         return Ok(json(StatusCode::ACCEPTED, &distant));
     }
-    // Le moteur des créations rend d'abord ce qu'il garde sur la carte entre deux créations : branché avec lui.
-    let config = config(&etat).await?;
+    // Il prend la carte : ce que le Studio a laissé dans le moteur des créations part d'abord. Pas sous une création
+    // (lancé sur d'autres cartes) : le moteur ne lâche jamais ses modèles pendant qu'il en fait une.
+    if !creation {
+        etat.createur.rendre_la_carte().await;
+    }
     etat.moteurs.chat.demarrer(Lancement::depuis(&config)).await?;
     // L'état du modèle de chat seul (`chat.status()`), sans la création ni le moteur des créations.
     Ok(json(StatusCode::ACCEPTED, &etat.moteurs.chat.etat()))
+}
+
+/// Le modèle de chat est celui de cet ordinateur (aucun modèle distant choisi).
+fn local(etat: &Etat) -> bool {
+    etat.distants.modele.statut(false).is_none()
+}
+
+/// Le modèle de chat local tient tout entier sur d'autres cartes que celle du moteur des créations (`chatApart`) ; avec
+/// `config`, lancé ainsi avec ces réglages (`startsApart`). Faux sur un ordinateur d'une carte, ou quand les moteurs ne
+/// reçoivent pas de cartes à eux.
+pub fn chat_a_part(etat: &Etat, config: Option<&ConfigLlm>) -> bool {
+    let generation = etat.moteur_python.moteur().instantane();
+    let Some(carte) = generation
+        .carte
+        .filter(|_| generation.etat.state == moodix_engines::python::etat::EtatMoteur::Ready)
+    else {
+        return false;
+    };
+    let Some(pose) = etat.moteurs.chat.pose() else {
+        return false;
+    };
+    let cartes = pose.cartes.clone().unwrap_or_default();
+    if !local(etat) || !pose.entier || !moodix_machine::affectation::a_part(&cartes, &[carte]) {
+        return false;
+    }
+    match config {
+        None => etat.moteurs.chat.etat_seul() == EtatModele::Ready,
+        Some(config) => {
+            pose.cle
+                == moodix_engines::llama::cle_placee(
+                    &config.model_path,
+                    &config.projector_path,
+                    config.context_size,
+                    i64::from(config.gpu_layers),
+                    pose.cartes.as_deref(),
+                )
+        }
+    }
 }
 
 /// Pourquoi la mémoire ne peut pas être rendue maintenant (rien : elle peut l'être) ; jamais sous un travail.
@@ -289,14 +336,15 @@ fn memoire_tenue(etat: &Etat) -> Option<Code> {
 
 /// Ce que Moodix tient en mémoire et sur la carte, rendu (« Arrêter », « Libérer la mémoire ») : le modèle de chat
 /// arrêté, les modèles que le moteur des créations garde entre deux créations, les moteurs de la dictée et de la
-/// voix. Le moteur des créations lui-même reste démarré. Dit ce qui est parti. Ce qu'une création a laissé sur la
-/// carte (`card`) : avec la création (étape 5), toujours faux d'ici là.
+/// voix. Le moteur des créations lui-même reste démarré. Dit ce qui est parti, dont ce qu'une création a laissé sur la
+/// carte (`card`).
 async fn rendre_la_memoire(etat: &Etat, arreter_le_chat: bool) -> Value {
     let mut chat = false;
     if arreter_le_chat {
         chat = matches!(etat.moteurs.chat.etat_seul(), EtatModele::Loading | EtatModele::Ready);
         etat.moteurs.chat.arreter().await;
     }
+    let carte = etat.createur.rendre_la_carte().await;
     let modeles = match etat.moteur_python.decharger().await {
         Ok(rendu) => {
             let plus = |cle: &str| {
@@ -313,7 +361,7 @@ async fn rendre_la_memoire(etat: &Etat, arreter_le_chat: bool) -> Value {
         }
     };
     tokio::join!(etat.moteurs.dictee.decharger(), etat.moteurs.voix.decharger());
-    json!({ "chat": chat, "card": false, "models": modeles, "dictation": true, "voice": true })
+    json!({ "chat": chat, "card": carte, "models": modeles, "dictation": true, "voice": true })
 }
 
 async fn arreter(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
@@ -512,7 +560,7 @@ fn projet_nomme(valeur: Option<&str>) -> String {
 }
 
 /// Garde un son comme une prise de la conversation (les Archives de son projet).
-async fn garder(etat: &Etat, fiche: Value) -> Result<Map<String, Value>, Probleme> {
+pub(crate) async fn garder(etat: &Etat, fiche: Value) -> Result<Map<String, Value>, Probleme> {
     let ecrite = moodix_store::preferences::garde_l_historique(&moodix_store::preferences::relire(
         reglages::lire(&etat.base, Cle::Preferences).await?.as_ref(),
     ));
@@ -724,7 +772,9 @@ async fn voix_dire(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) ->
         "createdAt": moodix_store::instants::maintenant(),
         "outputs": [{ "source": { "filename": nom, "subfolder": "son", "type": "output" } }],
     });
-    Ok(json(StatusCode::OK, &json!({ "record": garder(&etat, fiche).await? })))
+    let rangee = garder(&etat, fiche).await?;
+    estampiller(&etat, &rangee).await;
+    Ok(json(StatusCode::OK, &json!({ "record": rangee })))
 }
 
 /// Le texte coupé sans toucher ses espaces (`trim().slice(0, n)`).
@@ -790,4 +840,149 @@ pub async fn au_lancement(etat: &Etat) {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
     });
+}
+
+/// `POST /api/settings` : les réglages qui s'enregistrent d'eux-mêmes, une partie à la fois. Une partie que la page
+/// n'envoie pas reste comme elle est gardée : le modèle de chat (`config`), la génération (`generation` : son moteur
+/// arrêté ou démarré s'il le faut), les consignes globales (`instructions`), la mémoire et le calcul de chaque LLM
+/// (`llms` : id → valeurs ; celles du LLM en usage vont aussi dans `config`, que son moteur lit).
+async fn reglages_de_tout(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
+    let demande = corps::objet(&entetes, corps, corps::LIMITE).await?;
+    if occupe(
+        &etat,
+        &[Genre::ChoixFichier, Genre::Creation, Genre::ChargementModeleChat],
+    ) || reponse_en_cours(&etat)
+    {
+        return Err(Probleme::new(Code::OperationEnCours).into());
+    }
+    let avant = config(&etat).await?;
+    let mut suivante = match demande.get("config") {
+        None => avant.clone(),
+        Some(donnee) => reglages_llm::normaliser(donnee)?,
+    };
+    let generation = demande
+        .get("generation")
+        .map(moodix_create::reglages::verifier)
+        .transpose()?;
+    let consignes_avant = reglages::lire(&etat.base, Cle::Consignes)
+        .await?
+        .and_then(|v| v.as_str().map(str::to_string))
+        .unwrap_or_default();
+    let consignes = match demande.get("instructions") {
+        None => consignes_avant.clone(),
+        donnee => moodix_store::conversations::consignes(donnee)?,
+    };
+    let llms = valeurs_des_llm(demande.get("llms"))?;
+    let actif = if suivante.model_path.is_empty() {
+        String::new()
+    } else {
+        moodix_models::bibliotheque::identifiant(&suivante.model_path, &suivante.projector_path)
+    };
+    let mut llms = llms;
+    if let Some(Value::Object(siennes)) = llms.get(&actif) {
+        let mut fusion = match suivante.en_json() {
+            Value::Object(objet) => objet,
+            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Array(_) => Map::new(),
+        };
+        fusion.extend(siennes.clone());
+        suivante = reglages_llm::normaliser(&Value::Object(fusion))?;
+    }
+    if !actif.is_empty() {
+        llms.insert(actif, moodix_models::bibliotheque::memoire_de(&suivante.en_json()));
+    }
+    let change = suivante != avant;
+    let chat = &etat.moteurs.chat;
+    if change && (chat.tourne() || matches!(chat.etat_seul(), EtatModele::Loading | EtatModele::Stopping)) {
+        return Err(Probleme::new(Code::MoteurArreterAvantReglages).into());
+    }
+    if let Some(generation) = &generation
+        && occupe(&etat, &[Genre::ExportBobine])
+    {
+        let reglages_moteur = etat.moteur_python.reglages_actuels();
+        let python = generation
+            .get("pythonPath")
+            .and_then(Value::as_str)
+            .filter(|c| !c.is_empty())
+            .map(PathBuf::from);
+        let eteinte = generation.get("enabled") == Some(&Value::Bool(false));
+        if python != reglages_moteur.python || (reglages_moteur.active && eteinte) {
+            return Err(Probleme::new(Code::BobineExporte).into());
+        }
+    }
+    let _place = etat
+        .file
+        .prendre(
+            Demande::new(Genre::ChargementModeleChat, &[(Lieu::ModeleChat, Acces::Seul)], false),
+            Politique::SiLibre,
+        )
+        .await
+        .map_err(|refus| refus_du_modele(refus, Code::OperationEnCours))?;
+    if let Err(probleme) = super::modeles::retenir_les_llm(&etat, &Value::Object(llms), &avant.en_json()).await
+        && demande
+            .get("llms")
+            .and_then(Value::as_object)
+            .is_some_and(|donnees| !donnees.is_empty())
+    {
+        return Err(probleme.into());
+    }
+    if change {
+        reglages::ecrire(&etat.base, Cle::Config, &suivante.en_json()).await?;
+    }
+    if let Some(generation) = generation {
+        super::catalogue::garder_les_reglages(&etat, &Value::Object(generation)).await?;
+    }
+    if consignes != consignes_avant {
+        reglages::ecrire(&etat.base, Cle::Consignes, &json!(consignes)).await?;
+    }
+    let generation = super::catalogue::config(reglages::lire(&etat.base, Cle::Generation).await?.as_ref());
+    let workflows = super::catalogue::liste_actuelle(&etat).await?;
+    Ok(json(
+        StatusCode::OK,
+        &json!({
+            "config": suivante.en_json(),
+            "instructions": consignes,
+            "generation": generation,
+            "runner": serde_json::to_value(etat.moteur_python.etat()).unwrap_or(Value::Null),
+            "workflows": workflows,
+        }),
+    ))
+}
+
+/// Les valeurs données pour plusieurs LLM (`llmSettings`) : chacune vérifiée ; rien quand il n'y en a pas.
+fn valeurs_des_llm(donnees: Option<&Value>) -> Result<Map<String, Value>, Probleme> {
+    let donnees = match donnees {
+        None | Some(Value::Null) => return Ok(Map::new()),
+        Some(Value::Object(donnees)) if donnees.len() <= 1000 => donnees,
+        Some(_) => return Err(Probleme::new(Code::ReglagesDesLlmInvalides)),
+    };
+    let mut verifiees = Map::new();
+    for (id, valeurs) in donnees {
+        let valide = id.len() == 64 && id.bytes().all(|o| o.is_ascii_digit() || (b'a'..=b'f').contains(&o));
+        if !valide {
+            return Err(Probleme::new(Code::IdentifiantModeleInvalide));
+        }
+        let memoire = moodix_models::bibliotheque::valeurs_memoire(valeurs)?;
+        verifiees.insert(id.clone(), serde_json::to_value(memoire).map_err(Probleme::interne)?);
+    }
+    Ok(verifiees)
+}
+
+/// La fiche d'une réplique écrite dans son WAV (`stamp`) : ce que le fichier dit de lui où qu'il aille. Ratée, la
+/// prise reste, et le journal le dit.
+pub(crate) async fn estampiller(etat: &Etat, rangee: &Map<String, Value>) {
+    let sorties = etat.dossiers.sorties.clone();
+    let fiche = Value::Object(rangee.clone());
+    let _ = tokio::task::spawn_blocking(move || {
+        moodix_media::fiche::ecrire_creation(&fiche, moodix_core::VERSION, |rang| {
+            let source = fiche
+                .get("outputs")
+                .and_then(|s| s.get(rang))
+                .and_then(|s| s.get("source"))
+                .and_then(moodix_store::medias::Source::depuis)?;
+            moodix_store::medias::fichier_genere(&sorties, &source)
+                .ok()
+                .map(|(chemin, _)| chemin)
+        })
+    })
+    .await;
 }

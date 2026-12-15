@@ -511,7 +511,11 @@ async fn les_routes_des_bobines() {
         essai.get(&format!("/api/montages/inbox/{id}/plus")).await.erreur(),
         (404, "Bobine introuvable.".into())
     );
-    assert_eq!(essai.get("/api/montages/autoexport?id=x").await.statut, 501);
+    // Plus précise que `{projet}` : les fichiers de la bobine (`exports.rs`), qui refusent un identifiant invalide.
+    assert_eq!(
+        essai.get("/api/montages/autoexport?id=x").await.erreur(),
+        (400, "Bobine invalide.".into())
+    );
     let renommee = essai
         .post(
             "/api/montages/rename",

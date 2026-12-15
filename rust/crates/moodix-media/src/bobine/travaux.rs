@@ -73,7 +73,7 @@ pub enum EtatBobine {
 }
 
 impl EtatBobine {
-    fn nom(self) -> &'static str {
+    pub fn nom(self) -> &'static str {
         match self {
             EtatBobine::Repos => "idle",
             EtatBobine::Attente => "waiting",

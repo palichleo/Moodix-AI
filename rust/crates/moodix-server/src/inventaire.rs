@@ -16,17 +16,13 @@ use crate::routes;
 /// À qui revient une route, et donc dans quel fichier de `routes/` et quelle partie elle sera portée.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Domaine {
-    /// Les moteurs : chat local, dictée, voix, réglages des moteurs (`moodix-engines`).
-    Moteurs,
     /// La création : propositions, Studio, cloud (`moodix-create`).
     Creation,
     /// L'agent : chat, modèles distants, demandes au modèle (`moodix-agent`).
     Agent,
-    /// Les médias : vignettes, films, ondes, exports, archives (`moodix-media`).
-    Medias,
 }
 
-/// Une route connue : sa méthode (`GET` prend aussi `HEAD`), son chemin (`{nom}` : un segment), son domaine et
+/// Une route connue : sa méthode (il ne reste que des `POST`), son chemin (`{nom}` : un segment), son domaine et
 /// l'étape du plan qui la porte.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RouteConnue {
@@ -38,35 +34,24 @@ pub struct RouteConnue {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Methode {
-    Get,
     Post,
 }
 
 impl Methode {
     fn prend(self, methode: &Method) -> bool {
         match self {
-            Methode::Get => methode == Method::GET || methode == Method::HEAD,
             Methode::Post => methode == Method::POST,
         }
     }
 
     pub fn nom(self) -> &'static str {
         match self {
-            Methode::Get => "GET",
             Methode::Post => "POST",
         }
     }
 }
 
 /// Raccourcis pour écrire les listes des domaines.
-pub const fn get(chemin: &'static str, domaine: Domaine, etape: u8) -> RouteConnue {
-    RouteConnue {
-        methode: Methode::Get,
-        chemin,
-        domaine,
-        etape,
-    }
-}
 pub const fn post(chemin: &'static str, domaine: Domaine, etape: u8) -> RouteConnue {
     RouteConnue {
         methode: Methode::Post,
@@ -151,19 +136,12 @@ mod essais {
     use super::*;
 
     #[test]
-    fn le_modele_le_plus_precis_l_emporte() {
-        let autoexport = non_portee(&Method::GET, "/api/montages/autoexport").unwrap();
-        assert_eq!(autoexport.domaine, Domaine::Medias);
-        // Les bobines d'un projet sont portées : seule la route plus précise reste à porter.
+    fn une_route_portee_n_est_plus_dans_l_inventaire() {
+        // Les bobines d'un projet et leurs fichiers sont portés, l'adresse vide aussi.
+        assert!(non_portee(&Method::GET, "/api/montages/autoexport").is_none());
         assert!(non_portee(&Method::GET, "/api/montages/inbox").is_none());
         assert!(non_portee(&Method::GET, "/api/montages").is_none());
         assert!(non_portee(&Method::GET, "/api/gallery//x").is_none());
-    }
-
-    #[test]
-    fn get_prend_head_et_pas_post() {
-        assert!(non_portee(&Method::HEAD, "/api/studio/scene/a").is_some());
-        assert!(non_portee(&Method::POST, "/api/studio/scene/a").is_none());
     }
 
     #[test]

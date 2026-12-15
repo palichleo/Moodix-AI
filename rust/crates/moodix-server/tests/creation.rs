@@ -1,0 +1,259 @@
+//! Les routes de la création que la page appelle en dehors d'une création (la maquette du Studio, les réglages, les
+//! modèles cloud), par HTTP, sur un dossier de données vide : rien ne se lance sur la carte. Les créations elles-mêmes :
+//! `moodix-create/tests/creation.rs`, la grille de `rust/outils/comparer-creation.mjs` et le scénario `creation` du juge.
+
+#![cfg(test)]
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use moodix_core::chemins::Dossiers;
+use moodix_server::{ChoixCoffre, Lance, Options, lancer};
+use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+
+fn depot() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
+}
+
+/// Une demande écrite à la main : sa ligne, ses en-têtes en plus, son corps.
+async fn brute(lance: &Lance, ligne: &str, entetes: &str, corps: &[u8]) -> (u16, Vec<u8>, String) {
+    let mut flux = TcpStream::connect(lance.adresse).await.unwrap();
+    let tete = format!(
+        "{ligne} HTTP/1.1\r\nConnection: close\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {}\r\n{entetes}\r\n",
+        lance.adresse.port(),
+        lance.etat.jeton,
+    );
+    flux.write_all(tete.as_bytes()).await.unwrap();
+    flux.write_all(corps).await.unwrap();
+    let mut octets = Vec::new();
+    tokio::time::timeout(Duration::from_secs(30), flux.read_to_end(&mut octets))
+        .await
+        .unwrap()
+        .unwrap();
+    let fin = octets.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+    let tete = String::from_utf8_lossy(&octets[..fin]).into_owned();
+    let statut = tete.split(' ').nth(1).unwrap().parse().unwrap();
+    (statut, octets[fin + 4..].to_vec(), tete)
+}
+
+async fn demander(lance: &Lance, ligne: &str, corps: Option<Value>) -> (u16, Value) {
+    let corps = corps.map(|corps| corps.to_string()).unwrap_or_default();
+    let entetes = format!("Content-Type: application/json\r\nContent-Length: {}\r\n", corps.len());
+    let (statut, octets, _) = brute(lance, ligne, &entetes, corps.as_bytes()).await;
+    (statut, serde_json::from_slice(&octets).unwrap_or(Value::Null))
+}
+
+async fn lancer_sur(donnees: &Path) -> Lance {
+    let dossiers = Dossiers::depuis(donnees.to_path_buf(), None, depot().join("public"));
+    lancer(Options {
+        port: 0,
+        dossiers,
+        coffre: ChoixCoffre::Memoire,
+        controle: Default::default(),
+    })
+    .await
+    .unwrap()
+}
+
+async fn arreter(lance: Lance) {
+    lance.etat.arret.annuler();
+    tokio::time::timeout(Duration::from_secs(10), lance.fini)
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+#[tokio::test]
+async fn la_maquette_dit_ce_qui_lui_manque_et_refuse_en_mots() {
+    let dossier = tempfile::tempdir().unwrap();
+    let lance = lancer_sur(dossier.path()).await;
+    let modeles = dossier.path().join("models");
+
+    let (statut, manques) = demander(&lance, "GET /api/studio/maquette", None).await;
+    assert_eq!(statut, 200);
+    let lora = manques["lora"].as_str().unwrap();
+    assert!(
+        lora.starts_with("Il manque le LoRA « Layout to Render » de LTX 2.5"),
+        "{lora}"
+    );
+    assert!(lora.contains(&modeles.join("loras").display().to_string()), "{lora}");
+    let profondeur = manques["depth"].as_str().unwrap();
+    assert_eq!(
+        profondeur,
+        format!(
+            "Il manque le modèle de profondeur Depth Anything V2 Small : posez son dossier dans {}.",
+            modeles.join("3d").display()
+        )
+    );
+
+    // Une scène sans le modèle de profondeur : dit avant tout le reste (409), comme le cube.
+    let (statut, refus) = demander(
+        &lance,
+        "POST /api/studio/scene",
+        Some(json!({ "source": { "output": "x" }, "width": 768, "height": 512 })),
+    )
+    .await;
+    assert_eq!((statut, refus["error"].as_str()), (409, Some(profondeur)));
+
+    // Ses trois fichiers posés : il ne manque plus que le LoRA.
+    let profondeurs = modeles.join("3d").join("depth-anything-v2-small");
+    std::fs::create_dir_all(&profondeurs).unwrap();
+    for nom in ["config.json", "preprocessor_config.json", "model.safetensors"] {
+        std::fs::write(profondeurs.join(nom), b"{}").unwrap();
+    }
+    let (_, manques) = demander(&lance, "GET /api/studio/maquette", None).await;
+    assert_eq!(manques["depth"], json!(""));
+    assert!(!manques["lora"].as_str().unwrap().is_empty());
+
+    for (corps, attendu) in [
+        (
+            json!({ "source": { "output": "x" }, "width": 100, "height": 512 }),
+            "Taille de maquette invalide.",
+        ),
+        (
+            json!({ "source": {}, "width": 768, "height": 512 }),
+            "Image de début invalide.",
+        ),
+    ] {
+        let (statut, refus) = demander(&lance, "POST /api/studio/scene", Some(corps)).await;
+        assert_eq!((statut, refus["error"].as_str()), (400, Some(attendu)));
+    }
+
+    // Les profondeurs d'une scène jamais faite, une clé qui n'en est pas une.
+    let cle = "a".repeat(64);
+    for ligne in [
+        format!("GET /api/studio/scene/{cle}"),
+        "GET /api/studio/scene/abc".to_string(),
+    ] {
+        let (statut, refus) = demander(&lance, &ligne, None).await;
+        assert_eq!((statut, refus["error"].as_str()), (404, Some("Maquette introuvable.")));
+    }
+    // Faite : lue telle quelle.
+    let scene = dossier.path().join("generation-cache").join("scenes").join(&cle);
+    std::fs::create_dir_all(&scene).unwrap();
+    std::fs::write(scene.join("scene.f32"), [1u8, 2, 3, 4]).unwrap();
+    let (statut, octets, tete) = brute(&lance, &format!("GET /api/studio/scene/{cle}"), "", b"").await;
+    assert_eq!((statut, octets), (200, vec![1, 2, 3, 4]));
+    assert!(
+        tete.to_ascii_lowercase()
+            .contains("content-type: application/octet-stream"),
+        "{tete}"
+    );
+
+    // Un guide pour une proposition qui n'existe pas, un guide trop lourd.
+    let (statut, refus) = demander(&lance, "POST /api/studio/guide", Some(json!({}))).await;
+    assert_eq!(
+        (statut, refus["error"].as_str()),
+        (409, Some("Cet appel a expiré. Relancez la demande."))
+    );
+    let (statut, octets, _) = brute(
+        &lance,
+        "POST /api/studio/guide",
+        "X-Request-Id: r\r\nContent-Length: 2000000000\r\n",
+        b"",
+    )
+    .await;
+    let refus: Value = serde_json::from_slice(&octets).unwrap();
+    assert_eq!((statut, refus["error"].as_str()), (413, Some("Maquette trop lourde.")));
+    arreter(lance).await;
+}
+
+/// Un dossier de données où le serveur a déjà tourné une fois : ses réglages relus au lancement suivant.
+async fn relancer(lance: Lance, dossier: &Path) -> Lance {
+    arreter(lance).await;
+    lancer_sur(dossier).await
+}
+
+#[tokio::test]
+async fn les_reglages_s_enregistrent_une_partie_a_la_fois() {
+    let dossier = tempfile::tempdir().unwrap();
+    let mut lance = lancer_sur(dossier.path()).await;
+    let modele = dossier.path().join("un.gguf").display().to_string();
+    let config = json!({ "enginePath": "", "modelPath": modele, "projectorPath": "", "contextSize": 16384,
+        "maxOutputTokens": 2048, "gpuLayers": 999 });
+
+    // Les consignes globales seules : gardées d'un lancement à l'autre ; trop longues, refusées sans rien écrire.
+    let (statut, reponse) = demander(
+        &lance,
+        "POST /api/settings",
+        Some(json!({ "instructions": "Utilise le contexte du projet." })),
+    )
+    .await;
+    assert_eq!(statut, 200);
+    assert_eq!(reponse["instructions"], "Utilise le contexte du projet.");
+    for cle in ["config", "generation", "runner", "workflows"] {
+        assert!(!reponse[cle].is_null(), "{cle}");
+    }
+    let (statut, _) = demander(
+        &lance,
+        "POST /api/settings",
+        Some(json!({ "instructions": "x".repeat(16_001) })),
+    )
+    .await;
+    assert_eq!(statut, 400);
+    lance = relancer(lance, dossier.path()).await;
+    let (_, depart) = demander(&lance, "GET /api/bootstrap", None).await;
+    assert_eq!(depart["instructions"], "Utilise le contexte du projet.");
+
+    // Le LLM en usage reçoit 64 K et le processeur de sa page : config.json les prend.
+    let id = |chemin: &str| moodix_models::bibliotheque::identifiant(chemin, "");
+    let (statut, reponse) = demander(
+        &lance,
+        "POST /api/settings",
+        Some(json!({ "config": config, "llms": { id(&modele): { "contextSize": 65536, "maxOutputTokens": 8192, "gpuLayers": 0 } } })),
+    )
+    .await;
+    assert_eq!(statut, 200, "{reponse}");
+    let suivante = &reponse["config"];
+    assert_eq!(
+        [
+            &suivante["contextSize"],
+            &suivante["maxOutputTokens"],
+            &suivante["gpuLayers"]
+        ],
+        [&json!(65536), &json!(8192), &json!(0)]
+    );
+    // Un autre LLM, pas en usage : config.json ne bouge pas, ses valeurs sont gardées à part.
+    let autre = dossier.path().join("deux.gguf").display().to_string();
+    let (_, reponse) = demander(
+        &lance,
+        "POST /api/settings",
+        Some(json!({ "llms": { id(&autre): { "contextSize": 4096, "maxOutputTokens": 1024, "gpuLayers": 20 } } })),
+    )
+    .await;
+    assert_eq!(&reponse["config"], suivante);
+    // Refusés : une valeur que config.json refuse, un identifiant qui n'en est pas un, une liste.
+    for llms in [
+        json!({ id(&autre): { "contextSize": 512, "maxOutputTokens": 128, "gpuLayers": 1 } }),
+        json!({ "../x": {} }),
+        json!([]),
+    ] {
+        let (statut, _) = demander(&lance, "POST /api/settings", Some(json!({ "llms": llms }))).await;
+        assert_eq!(statut, 400, "{llms}");
+    }
+    let (_, refus) = demander(&lance, "POST /api/settings", Some(json!({ "llms": [] }))).await;
+    assert_eq!(refus["error"], "Réglages des LLM invalides.");
+
+    // La génération envoyée seule (telle que la page la tient, changée) : gardée, le reste tel quel.
+    let (_, depart) = demander(&lance, "GET /api/bootstrap", None).await;
+    let mut generation = depart["generation"].clone();
+    generation["autoAllowVideos"] = json!(false);
+    generation["autoAllow"] = json!(true);
+    let (statut, reponse) = demander(&lance, "POST /api/settings", Some(json!({ "generation": generation }))).await;
+    assert_eq!(statut, 200, "{reponse}");
+    assert_eq!(
+        (
+            &reponse["generation"]["autoAllowVideos"],
+            &reponse["generation"]["autoAllow"]
+        ),
+        (&json!(false), &json!(true))
+    );
+    assert_eq!(&reponse["config"], suivante);
+
+    // « Libérer la mémoire » sans rien laissé par une création : la carte n'avait rien à rendre.
+    let (statut, rendu) = demander(&lance, "POST /api/memory/free", Some(json!({}))).await;
+    assert_eq!((statut, &rendu["freed"]["card"]), (200, &json!(false)));
+    arreter(lance).await;
+}

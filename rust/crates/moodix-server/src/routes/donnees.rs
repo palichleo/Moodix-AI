@@ -855,6 +855,13 @@ async fn projet_supprimer(State(etat): State<Etat>, requete: Request) -> Resulta
     // projet, ses conversations et leurs prises, et se refait entière.
     references::deplacer_projet(&etat.base, &id, projets::INBOX).await?;
     bobines::deplacer_projet(&etat.base, &id, projets::INBOX).await?;
+    // Les sons apportés pour ses bobines les suivent : nommés par elles, ils sont lus là où elles vont.
+    let sons = moodix_media::sons::Sons::new(&etat.dossiers.donnees);
+    let parti = id.clone();
+    tokio::task::spawn_blocking(move || sons.deplacer_projet(&parti, projets::INBOX))
+        .await
+        .map_err(Probleme::interne)?
+        .map_err(Probleme::interne)?;
     distribution::deplacer_projet(&etat.base, &id, projets::INBOX).await?;
     let onglet = onglet(&entetes);
     let session = etat.session.clone();

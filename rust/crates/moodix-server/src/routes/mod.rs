@@ -3,15 +3,17 @@
 
 mod agent;
 mod bobines;
-mod capacites;
+pub mod capacites;
 pub mod catalogue;
 mod cloud;
 pub mod creation;
 pub mod distants;
 pub mod donnees;
+pub mod exports;
 pub mod installation;
 pub mod llama;
 pub mod machine;
+pub mod maquette;
 pub mod medias;
 pub mod modeles;
 pub mod moteur_python;
@@ -43,11 +45,13 @@ pub fn routeur(etat: Etat) -> Router {
         .merge(catalogue::routes())
         .merge(moteur_python::routes())
         .merge(creation::routes())
+        .merge(maquette::routes())
         .merge(cloud::routes())
         .merge(agent::routes())
         .merge(tours::routes())
         .merge(distants::routes())
         .merge(medias::routes())
+        .merge(exports::routes())
         .merge(installation::routes())
         .fallback(ailleurs)
         .layer(middleware::from_fn_with_state(etat.clone(), onglet_vu))
