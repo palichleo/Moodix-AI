@@ -834,3 +834,135 @@ async fn le_studio_dit_les_modeles_cloud_ajoutes_leurs_cases_et_leurs_prix() {
     assert_eq!(studio["later"], json!(false));
     let _ = CONVERSATION;
 }
+
+#[tokio::test]
+async fn une_attente_trop_longue_une_requete_sans_reponse_arretee_un_refus_du_service_dits_et_comptes() {
+    // Le suivi au-delà de sa limite (45 minutes, ici quelques millisecondes) : dit, compté, jamais renvoyé.
+    let faux = faux_cloud::openrouter(1_000_000).await;
+    let dossier = tempfile::tempdir().unwrap();
+    let monde = monde_avec(dossier.path(), adresses(Some(&faux), None), |options| {
+        options.limite_suivi = std::time::Duration::from_millis(60);
+    });
+    monde.cle_openrouter();
+    monde
+        .distant
+        .activer(Compte::OpenRouter, true, Some(&accord(json!(10))))
+        .await
+        .unwrap();
+    let proposition = monde.video(json!({})).await.unwrap();
+    monde.generer(&proposition).await.unwrap();
+    let travail = monde.fini().await;
+    assert_eq!(travail["state"], json!("error"));
+    assert_eq!(
+        travail["error"],
+        json!("OpenRouter n’a pas fini en 45 minutes : regardez vos créations chez lui.")
+    );
+    assert_eq!(monde.lignes().await[0]["state"], json!("unknown"));
+    assert_eq!(faux.envois("/api/v1/videos"), 1);
+    // Une image dont le service ne répond jamais : l'arrêt n'attend pas son délai.
+    let image = monde
+        .proposer(
+            &["cloud:seedream-5-5"],
+            "Seedream 5.5",
+            "create_image",
+            json!({ "prompt": "SLOW please" }),
+        )
+        .await
+        .unwrap();
+    monde.generer(&image).await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    let debut = std::time::Instant::now();
+    assert!(monde.distant.arreter());
+    let travail = monde.fini().await;
+    assert!(debut.elapsed() < std::time::Duration::from_secs(5));
+    assert_eq!(travail["state"], json!("cancelled"));
+    assert_eq!(
+        travail["error"],
+        json!("Création arrêtée : elle a pu partir chez OpenRouter et être facturée.")
+    );
+    assert_eq!(monde.lignes().await[0]["state"], json!("unknown"));
+    // Une vraie personne refusée : dite, rien de compté.
+    let personne = monde.video(json!({ "prompt": "PERSON here" })).await.unwrap();
+    monde.generer(&personne).await.unwrap();
+    let travail = monde.fini().await;
+    assert_eq!(
+        travail["error"],
+        json!("Seedance 2.0 Mini refuse les images qui peuvent montrer une vraie personne.")
+    );
+    assert_eq!(monde.lignes().await[0]["state"], json!("refused"));
+    // Le service en panne à l'envoi : la création a pu partir, comptée.
+    let panne = monde.video(json!({ "prompt": "BOOM" })).await.unwrap();
+    monde.generer(&panne).await.unwrap();
+    let travail = monde.fini().await;
+    assert_eq!(
+        travail["error"],
+        json!(
+            "OpenRouter est indisponible (502). La création a pu partir : regardez vos dépenses chez OpenRouter avant \
+             de la relancer."
+        )
+    );
+    assert_eq!(monde.lignes().await[0]["state"], json!("unknown"));
+    // La tâche ratée chez le fournisseur : dite, comptée pour rien.
+    let ratee = monde.video(json!({ "prompt": "FAIL" })).await.unwrap();
+    faux.etat.lock().unwrap().suivis = 0;
+    monde.generer(&ratee).await.unwrap();
+    let travail = monde.fini().await;
+    assert_eq!(
+        travail["error"],
+        json!("Le fournisseur a refusé ou raté la vidéo : Content blocked by provider moderation")
+    );
+    assert_eq!(monde.lignes().await[0]["state"], json!("failed"));
+}
+
+#[tokio::test]
+async fn la_cle_retiree_ou_les_creations_coupees_apres_la_proposition_rien_ne_part() {
+    let faux = faux_cloud::openrouter(1).await;
+    let dossier = tempfile::tempdir().unwrap();
+    let monde = monde(dossier.path(), adresses(Some(&faux), None));
+    monde.cle_openrouter();
+    monde
+        .distant
+        .activer(Compte::OpenRouter, true, Some(&accord(json!(10))))
+        .await
+        .unwrap();
+    let proposition = monde.video(json!({})).await.unwrap();
+    use moodix_core::coffre::{Coffre, NomDeCle};
+    monde.coffre.effacer(NomDeCle::OpenRouter).unwrap();
+    let refus = monde.generer(&proposition).await.unwrap_err();
+    assert_eq!(refus.texte(), "Le compte OpenRouter n’est plus connecté.");
+    monde.cle_openrouter();
+    monde.distant.activer(Compte::OpenRouter, false, None).await.unwrap();
+    let refus = monde.generer(&proposition).await.unwrap_err();
+    assert_eq!(refus.texte(), "Les créations sont coupées pour OpenRouter.");
+    // Rallumées par l'utilisateur, par le même interrupteur (l'accord donné vaut toujours) : la proposition part.
+    monde.distant.activer(Compte::OpenRouter, true, None).await.unwrap();
+    monde.generer(&proposition).await.unwrap();
+    assert_eq!(monde.fini().await["state"], json!("done"));
+    assert_eq!(faux.envois("/api/v1/videos"), 1);
+    // Le registre d'avant illisible, mis de côté par la reprise : les créations attendent « J'ai vu ».
+    moodix_store::reglages::ecrire(
+        &monde.base,
+        moodix_store::reglages::Cle::CloudRegistreDeCote,
+        &json!({ "file": "cloud-spending.json", "at": "2026-12-15T10:00:00.000Z" }),
+    )
+    .await
+    .unwrap();
+    let refus = monde.video(json!({})).await.unwrap_err();
+    assert_eq!(refus.statut, 409);
+    assert!(
+        refus
+            .texte()
+            .starts_with("Le registre des dépenses CLOUD ne se lisait plus")
+    );
+    let resume = monde.resume().await;
+    assert_eq!(resume["setAside"]["file"], json!("cloud-spending.json"));
+    assert!(
+        resume["setAside"]["said"]
+            .as_str()
+            .unwrap()
+            .contains("data/cloud-spending.json")
+    );
+    monde.distant.registre_vu().await.unwrap();
+    assert!(monde.resume().await.get("setAside").is_none());
+    assert!(monde.video(json!({})).await.is_ok());
+}
