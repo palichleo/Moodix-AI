@@ -66,4 +66,19 @@
 "telechargement-arrete" = "Téléchargement arrêté."
 "disque-plein" = "Le disque est plein : {nom} n’a pas pu être écrit en entier."
 
+# Les builds de llama.cpp (moodix-models).
+"llama-github-repond" = "GitHub répond {statut} pour les versions de llama.cpp."
+"llama-sans-fichier" = "La dernière version de llama.cpp ne donne aucun fichier à télécharger."
+"llama-nuit-illisible" = "Le nom de la version de nuit de llama.cpp est illisible."
+"llama-installation-en-cours" = "Une installation de llama.cpp est déjà en cours."
+"llama-aucune-publication" = "llama.cpp ne publie aucune version pour ce système ({systeme}, {arch})."
+"llama-arretee" = "{raison} L’installation de llama.cpp {tag} ({label}) s’est arrêtée là, sans passer à une autre version : relancez-la, ce qui est déjà téléchargé de cette version est gardé."
+"llama-aucune-ne-fonctionne" = "Aucune version de llama.cpp ne fonctionne ici : {essais}"
+"llama-annulee" = "Installation annulée."
+"llama-en-utilisation" = "Cette version de llama.cpp est en cours d’utilisation."
+"llama-archive-sans-programme" = "L’archive {archive} ne contient pas {programme}."
+"llama-ne-demarre-pas" = "le programme ne démarre pas sur cet ordinateur"
+"llama-ne-voit-pas-la-carte" = "il ne voit pas la carte graphique ({genre} absent)"
+"llama-decompression" = "Décompression impossible de {archive}."
+
 "erreur-inattendue" = "Erreur locale inattendue. Consultez le terminal de l’application."

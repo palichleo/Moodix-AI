@@ -7,7 +7,9 @@
 //! - `faits` : ce que « Vos LLM » dit d'un LLM (lib/llm-facts.mjs).
 //! - `conseil` : le LLM conseillé pour cette carte (lib/llm-advice.mjs).
 //!
-//! À venir : les builds de llama.cpp (lib/llama-builds.mjs) ; ensuite (un autre agent) la bibliothèque, les
+//! - `llama` : les builds officiels de llama.cpp, choisis, téléchargés, vérifiés, essayés (lib/llama-builds.mjs).
+//!
+//! Ensuite (un autre agent) : la bibliothèque, les
 //! versions, les téléchargements.
 //!
 //! Dépend de `moodix-core` et `moodix-machine`.
@@ -16,6 +18,7 @@ pub mod conseil;
 pub mod faits;
 pub mod fichiers;
 pub mod gguf;
+pub mod llama;
 pub mod moe;
 pub mod placement;
 pub mod profils;

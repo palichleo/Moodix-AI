@@ -99,6 +99,20 @@ codes! {
     TelechargementTropGros => "telechargement-trop-gros", 502;
     TelechargementArrete => "telechargement-arrete", 409;
     DisquePlein => "disque-plein", 507;
+    // Les builds officiels de llama.cpp (moodix-models::llama).
+    LlamaGithubRepond => "llama-github-repond", 502;
+    LlamaSansFichier => "llama-sans-fichier", 502;
+    LlamaNuitIllisible => "llama-nuit-illisible", 502;
+    LlamaInstallationEnCours => "llama-installation-en-cours", 409;
+    LlamaAucunePublication => "llama-aucune-publication", 400;
+    LlamaArretee => "llama-arretee", 502;
+    LlamaAucuneNeFonctionne => "llama-aucune-ne-fonctionne", 502;
+    LlamaAnnulee => "llama-annulee", 409;
+    LlamaEnUtilisation => "llama-en-utilisation", 409;
+    LlamaArchiveSansProgramme => "llama-archive-sans-programme", 502;
+    LlamaNeDemarrePas => "llama-ne-demarre-pas", 400;
+    LlamaNeVoitPasLaCarte => "llama-ne-voit-pas-la-carte", 400;
+    LlamaDecompression => "llama-decompression", 502;
     // Ce que personne n'a prévu : le détail va dans le journal, jamais à la page.
     ErreurInattendue => "erreur-inattendue", 500;
 }
