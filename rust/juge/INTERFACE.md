@@ -45,8 +45,9 @@ Le contrôle s'arrêtait en route sur une exception (« Compris : un réglage so
 | Cloud : « J'ai vu » retire la vidéo perdue, sa dépense reste comptée | l'étape attendait 0,41 $ dans le mois : l'ancien serveur lit le registre dans un fichier que l'étape remplace en entier ; le serveur Rust ajoute la ligne à celles qu'il garde (0,37 + 0,41) et n'en retire jamais | imitation adaptée | le montant attendu est celui d'avant la vidéo perdue plus 0,41 $ (sur l'ancien serveur : 0 + 0,41, comme avant) |
 | Ordinateur et moteurs : les quatre cases… ; une ligne dit un nom… | le serveur Rust n'a pas de ligne « Node.js » dans `/api/components` (rust/PORTAGE.md, lib/components.mjs : décidé) et sa version est `0.7.0-dev` ; l'étape exigeait « Node.js » dans la bulle et une version x.y.z | adapté sur ce que le serveur dit | l'étape lit `/api/components` : la version montrée est la sienne (x.y.z, ou x.y.z-pré), « Node.js <version> » dans la bulle s'il en dit une, sinon pas de « Node.js » |
 | Paramètres : le bloc de la mise à jour garde sa taille… (3 tailles) | la page (`newerThanInstalled`) ne lisait qu'une version x.y.z : installée en `0.7.0-dev`, aucune mise à jour n'était jamais « disponible » | défaut de la page | `public/app.js` : x.y.z-pré est avant x.y.z ; essai dans tests/update-ui.mjs |
-| Ordinateur et moteurs : « Libérer la mémoire »… | la ligne du LLM disait « Vérifier le moteur » avant, « Moteur arrêté » après : le serveur Rust avait essayé de démarrer le LLM (fichier absent) pour les messages du chat, que l'ancien serveur ne voyait jamais (réponses imitées) | suite des étapes du chat | rien à part : les mêmes demandes donnent les mêmes réponses aux deux serveurs (sondé : `/api/start`, `/api/status`, `/api/memory/free`) |
-| Génération : un interrupteur changé est gardé sans bouton | vu une fois sur trois passages, jamais depuis ; la ligne d'erreur des Paramètres (même cause que la précédente) | suite des étapes du chat | passée avec le chat imité ; voir plus bas |
+| Ordinateur et moteurs : « Libérer la mémoire »… | la ligne du LLM disait « Vérifier le moteur » avant, « Moteur arrêté » après : le serveur Rust avait essayé de démarrer le LLM (fichier absent) pour les messages du chat, que l'ancien serveur ne voyait jamais (réponses imitées) | suite des étapes du chat | passée avec le chat imité ; les mêmes demandes donnent les mêmes réponses aux deux serveurs (sondé : `/api/start`, `/api/status`, `/api/memory/free`) |
+| Moodix AI : la page d'un LLM, sa mémoire et son calcul | « Arrêter » visible : l'état « prêt » que les étapes du chat imitent (`/api/status` réécrit) restait affiché ; la page servie par Rust suit l'état sur le fil et ne relit plus `/api/status` toutes les 1,2 s | imitation adaptée | à la fin de chaque imitation, `POST /api/essai/statut` : le serveur redit son propre état sur le fil |
+| Génération : un interrupteur changé est gardé sans bouton | un enregistrement des Paramètres cache leur ligne d'erreur (« Moteur llama-server introuvable… », que l'état du serveur dit encore) ; l'ancienne page la remontrait à la relecture suivante de `/api/status`, qui n'existe plus avec le fil | défaut de la page | `settings-autosave.mjs` : `kept` après un enregistrement réussi, la page remontre ce que l'état dit (`updateControls`) ; essai dans tests/settings-autosave.mjs |
 
 ## Les étapes du chat : le tour imité par le fil
 
@@ -70,9 +71,39 @@ forme que la route prend (`decision` execute, deny ou cancel avec son `requestId
 **Ces étapes vérifient ce que la page montre d'un tour ; le vrai tour (le modèle, ses appels, ce qu'il écrit) est
 vérifié par le juge, `rust/juge/boucle.mjs`.**
 
+## Instabilité vue
+
+« Studio (retours du 05/12) : des prises de chaque sorte, une bobine de quatre prises » a échoué une fois sur
+l'ancien serveur (au crochet d'un commit), puis est passée aux trois passages suivants sur l'ancien et à tous sur
+Rust : sa condition attend 10 s, après un rechargement, que les tuiles des prises 951 et 954 soient dessinées.
+
+## Dernier passage
+
+Trois passages de suite sur le serveur Rust (mise au point) : **441/441, 441/441, 441/441** ; puis l'ancien serveur :
+**441/441**.
+
+## Le programme livré
+
+Un passage avec le programme de `cargo run -p moodix-livrer --release` (42,24 Mio ; `moodix-livrer` vérifie qu'il ne
+contient ni `/api/essai` ni `MOODIX_FOURNISSEURS`), dans une copie du contrôle qui va au bout et laisse passer
+l'absence des routes de mise au point (404, dites) : **282 étapes passées**. Les autres sont toutes de ce qui demande
+ces routes : les prises posées par les étapes (Archives, Studio, fenêtre d'une prise, objet 3D, clips, pièces,
+retours du Studio), le Cloud, les étapes du chat, et à leur suite celles des Paramètres qui voyaient encore l'état
+« prêt » imité (Moodix AI, Ajouter un LLM, Application, Ordinateur et moteurs). Aucune autre étape n'a échoué :
+l'optimisation ne change rien de ce que la page voit. Mémoire du serveur à la fin : 52,9 Mo (ensemble de travail),
+31 Mo privée.
+
 ## Mesures
+
+Sans carte graphique pour le navigateur, sur ce poste, les mêmes 441 étapes.
 
 | | Ancien serveur (Node) | Serveur Rust (mise au point) |
 |---|---|---|
-| Temps total du contrôle | 275,6 s (441/441) | — (pas encore jusqu'au bout sans exception) |
-| Mémoire du serveur à la fin | 116 Mo (ensemble de travail), 121 Mo privée | — |
+| Temps total du contrôle | 258,7 s (275,6 s plus tôt) | 262,4 s, 253,3 s, 263,0 s |
+| Mémoire du serveur à la fin (ensemble de travail / privée) | 115,8 Mo / 120,3 Mo | 78,2 / 40,9 Mo ; 77,6 / 39,3 Mo ; 77,8 / 40,2 Mo |
+
+Le temps est celui du navigateur et de ses attentes : le serveur n'y pèse presque pas. La mémoire est lue toutes les
+2 s jusqu'à l'arrêt du serveur (`Get-Process`).
+
+Note : pour les films des prises, le serveur Rust encode avec l'encodeur de la carte quand il marche (`h264_nvenc` ici,
+moodix-media) : le contrôle sans carte (`MOODIX_CHECK_NO_GPU=1`) ne le concerne que pour le navigateur.
