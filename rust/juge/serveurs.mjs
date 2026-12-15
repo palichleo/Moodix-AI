@@ -97,9 +97,11 @@ export function demander(url, { methode = 'GET', chemin = '/', entetes = {}, cor
 
 /**
  * Démarre un serveur : `sorte` 'ancien' (server.mjs du dépôt `depot`) ou 'nouveau' (le programme `moodix`).
- * { sorte, url, jeton, fermer }.
+ * `cloud` : les adresses des faux services de création cloud (`{ openrouter, runware, 'runware-catalogue' }`),
+ * données à l'ancien par `createApplication({ cloud })` et au nouveau par `MOODIX_FOURNISSEURS` (une compilation de
+ * mise au point, des adresses de 127.0.0.1 seulement). { sorte, url, jeton, fermer }.
  */
-export async function demarrer(sorte, dossiers, { depot, moodix }) {
+export async function demarrer(sorte, dossiers, { depot, moodix, cloud = null }) {
   let processus;
   if (sorte === 'ancien') {
     const serveur = pathToFileURL(join(depot, 'server.mjs')).href;
@@ -112,7 +114,7 @@ export async function demarrer(sorte, dossiers, { depot, moodix }) {
         '--input-type=module',
         '-e',
         `const { createApplication } = await import(${JSON.stringify(serveur)});
-         const app = await createApplication({ port: 0, dataDir: ${JSON.stringify(dossiers.donnees)}, modelsDir: ${JSON.stringify(dossiers.modeles)}, builtinWorkflowDir: ${JSON.stringify(integres)} });
+         const app = await createApplication({ port: 0, dataDir: ${JSON.stringify(dossiers.donnees)}, modelsDir: ${JSON.stringify(dossiers.modeles)}, builtinWorkflowDir: ${JSON.stringify(integres)}${cloud ? ', cloud: ' + JSON.stringify({ bases: { openrouter: cloud.openrouter, runware: cloud.runware }, catalogBases: { runware: cloud['runware-catalogue'] } }) : ''} });
          console.log('Adresse ' + app.url);`,
       ],
       { cwd: depot, stdio: ['ignore', 'pipe', 'pipe'] },
@@ -129,7 +131,13 @@ export async function demarrer(sorte, dossiers, { depot, moodix }) {
       moodix,
       ['serve', '--port', '0', '--data-dir', donnees, '--models-dir', dossiers.modeles, '--public-dir', join(depot, 'public')],
       // Le coffre des clés en mémoire : jamais celui de l'utilisateur.
-      { cwd: depot, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, RUST_LOG: 'warn', MOODIX_COFFRE: 'memoire' } },
+      { cwd: depot, stdio: ['ignore', 'pipe', 'pipe'], env: {
+          ...process.env,
+          RUST_LOG: 'warn',
+          MOODIX_COFFRE: 'memoire',
+          ...(cloud ? { MOODIX_FOURNISSEURS: JSON.stringify(cloud) } : {}),
+        },
+      },
     );
   }
   const url = await adresseDans(processus, [processus.stdout, processus.stderr]);

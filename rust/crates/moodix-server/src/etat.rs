@@ -50,6 +50,8 @@ pub struct Interieur {
     pub machine: crate::routes::machine::Machine,
     /// Les builds de llama.cpp (moodix-models).
     pub llama: crate::routes::llama::Llama,
+    /// Les créations cloud : comptes, prix, accord, registre des dépenses (moodix-create).
+    pub distant: Arc<moodix_create::distant::Distant>,
 }
 
 impl Etat {

@@ -566,7 +566,8 @@ pub fn adresses_reglees() -> Vec<(String, String)> {
         for (nom, adresse) in lues {
             let Some(adresse) = adresse.as_str() else { continue };
             if adresse_de_cette_machine(adresse) {
-                tracing::warn!("Service « {nom} » réglé vers {adresse} (mise au point)");
+                // (Sans l'adresse : le lanceur lit la première adresse de 127.0.0.1 que le serveur écrit.)
+                tracing::warn!("Service « {nom} » réglé vers un faux service de cette machine (mise au point)");
                 reglees.push((nom, adresse.to_owned()));
             } else {
                 tracing::warn!("Service « {nom} » : seule une adresse http://127.0.0.1 se règle");

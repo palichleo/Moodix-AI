@@ -143,10 +143,22 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
     let modeles = std::sync::Arc::new(routes::modeles::Modeles::new(
         &dossiers.page,
         dossiers.modeles.clone(),
-        coffre,
+        coffre.clone(),
     ));
     let fil = Fil::new(GARDES);
     let file = File::new(Some(fil.clone()));
+    let session: std::sync::Arc<moodix_store::prises::Session> = std::sync::Arc::default();
+    let distant = moodix_create::distant::Distant::new(
+        base.clone(),
+        session.clone(),
+        coffre,
+        file.clone(),
+        dossiers.sorties.clone(),
+        moodix_create::distant::Options {
+            adresses: moodix_create::distant::Adresses::reglees(),
+            ..moodix_create::distant::Options::default()
+        },
+    );
     let moteur_python = routes::moteur_python::construire(&dossiers, &base, file.clone()).await;
     let etat = Etat::new(Interieur {
         installation: installation(&dossiers),
@@ -168,7 +180,8 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         )),
         machine: routes::machine::Machine::new(),
         llama: routes::llama::Llama::new(&dossiers.donnees),
-        session: std::sync::Arc::default(),
+        session,
+        distant,
         dossiers,
         base,
         page,

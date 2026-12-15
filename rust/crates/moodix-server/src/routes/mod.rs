@@ -3,6 +3,7 @@
 
 mod agent;
 mod bobines;
+mod cloud;
 mod creation;
 pub mod donnees;
 mod installation;
@@ -36,6 +37,7 @@ pub fn routeur(etat: Etat) -> Router {
         .merge(moteurs::routes())
         .merge(moteur_python::routes())
         .merge(creation::routes())
+        .merge(cloud::routes())
         .merge(agent::routes())
         .merge(medias::routes())
         .merge(installation::routes())
@@ -56,6 +58,7 @@ pub fn non_portees() -> impl Iterator<Item = RouteConnue> {
         modeles::NON_PORTEES,
         moteurs::NON_PORTEES,
         creation::NON_PORTEES,
+        cloud::NON_PORTEES,
         agent::NON_PORTEES,
         medias::NON_PORTEES,
         installation::NON_PORTEES,
