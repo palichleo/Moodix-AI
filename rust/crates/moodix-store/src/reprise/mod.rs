@@ -1,0 +1,310 @@
+//! La reprise de l'ancien dossier de Moodix (étape 2). Les règles, fixées ici avant le code :
+//!
+//! 1. L'ancien dossier n'est jamais modifié : il est lu, rien n'y est écrit, déplacé ni effacé. On peut reprendre
+//!    deux fois le même dossier (dans une base neuve) et obtenir la même base.
+//! 2. La reprise se fait dans une base neuve, en une transaction : réussie, la base est là ; ratée, il n'y a pas de
+//!    base (le fichier en cours est retiré) et l'ancien dossier reste la seule source.
+//! 3. Les fiches passent dans la base (conversations, prises, références, bobines, distribution, réglages,
+//!    compteurs, corbeilles, journal) ; les médias (sorties, pièces jointes, références, vignettes, sons importés)
+//!    sont copiés dans le nouveau dossier des données, jamais déplacés ni liés (une réécriture sur place toucherait
+//!    l'ancien dossier). Un média déjà là, de même taille et même empreinte, n'est pas recopié.
+//! 4. Les messages sont repris dans leur forme JSON exacte : ce que l'ancien serveur relisait, le nouveau le
+//!    relit à l'identique (clés dans leur ordre, textes au caractère près).
+//! 5. Ce qui ne se lit pas (un fichier abîmé, une prise sans fichier) est écarté et compté, jamais deviné : le
+//!    rapport de la reprise (table `reprises`) dit combien de chaque chose a été lu, repris, écarté, et pourquoi.
+//!    La version précédente d'une conversation illisible (`conversation.json.prev`) est reprise comme
+//!    l'ancien serveur l'aurait fait.
+//! 6. Les clés d'API et les comptes (`*keys*`, `*account*`, `*token*`) vont dans le coffre du système, jamais
+//!    dans la base ; sans coffre, dans le repli décrit par rust/ARCHITECTURE.md (« Clés d'API »), et le rapport
+//!    le dit. Cette partie de la reprise est une autre étape : rien ici ne lit ces fichiers.
+//! 7. Les numéros des prises et les compteurs des projets sont gardés tels quels : « PRISE 32 » reste la prise 32.
+//!
+//! Le déroulé : chaque partie dit les médias qu'elle copie (`medias`), le cadre additionne leur taille, vérifie la
+//! place du disque cible, puis les copie, AVANT d'ouvrir la base : la transaction ne reste jamais ouverte pendant
+//! des dizaines de Gio. Une copie passe par un nom temporaire puis un renommage : une reprise interrompue se relance
+//! sans doublon ni fichier à moitié copié. Puis chaque partie écrit ses fiches (`reprendre`) dans une seule
+//! transaction, dans l'ordre : réglages, projets, conversations, prises, puis références, bobines, distribution.
+
+mod conversations;
+mod prises;
+mod reglages;
+// Écrites par la partie « références, bobines, distribution, vignettes » (même forme : `medias` et `reprendre`).
+// mod bobines;
+// mod distribution;
+// mod references;
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+
+use moodix_core::chemins::Dossiers;
+use moodix_core::{Code, Probleme};
+use rusqlite::params;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+
+use crate::{Base, Sql, texte};
+
+/// Un média à copier de l'ancien dossier vers le nouveau.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Copie {
+    pub de: PathBuf,
+    pub vers: PathBuf,
+}
+
+/// Ce que la reprise a lu, repris et écarté, partie par partie. Des nombres et des raisons, jamais de contenus.
+#[derive(Debug, Default)]
+pub struct Rapport {
+    comptes: BTreeMap<&'static str, BTreeMap<&'static str, u64>>,
+    ecartes: BTreeMap<&'static str, BTreeMap<String, u64>>,
+}
+
+impl Rapport {
+    /// Ajoute `n` à ce qui est compté sous `quoi` dans `partie`.
+    pub fn compter(&mut self, partie: &'static str, quoi: &'static str, n: u64) {
+        *self.comptes.entry(partie).or_default().entry(quoi).or_default() += n;
+    }
+
+    /// Une chose écartée de `partie`, et pourquoi (une raison, jamais un contenu).
+    pub fn ecarter(&mut self, partie: &'static str, raison: impl Into<String>) {
+        *self
+            .ecartes
+            .entry(partie)
+            .or_default()
+            .entry(raison.into())
+            .or_default() += 1;
+    }
+
+    pub fn compte(&self, partie: &str, quoi: &str) -> u64 {
+        self.comptes
+            .get(partie)
+            .and_then(|comptes| comptes.get(quoi))
+            .copied()
+            .unwrap_or(0)
+    }
+
+    pub fn ecartes(&self, partie: &str) -> u64 {
+        self.ecartes.get(partie).map_or(0, |raisons| raisons.values().sum())
+    }
+
+    pub fn json(&self) -> Value {
+        json!({ "comptes": self.comptes, "ecartes": self.ecartes })
+    }
+}
+
+/// Ce que la reprise a fait.
+#[derive(Debug)]
+pub struct Faite {
+    pub rapport: Rapport,
+    pub base: PathBuf,
+}
+
+/// Si `ancien` est un dossier de Moodix : il a `history/`, `output/` ou `data/`.
+fn est_un_ancien_dossier(ancien: &Path) -> bool {
+    ["history", "output", "data"]
+        .iter()
+        .any(|nom| fs::symlink_metadata(ancien.join(nom)).is_ok_and(|info| info.is_dir()))
+}
+
+/// Reprend l'ancien dossier `ancien` (celui de l'application d'avant, avec `history/`, `output/`, `data/`) dans
+/// le dossier de données `cible`, qui n'a pas encore de base.
+pub fn reprendre(ancien: &Path, cible: &Dossiers) -> Result<Faite, Probleme> {
+    if !est_un_ancien_dossier(ancien) {
+        return Err(Probleme::new(Code::RepriseSourceIntrouvable).avec("chemin", ancien.display()));
+    }
+    let base = cible.base();
+    if base.exists() {
+        return Err(Probleme::new(Code::RepriseBaseExistante).avec("chemin", base.display()));
+    }
+    fs::create_dir_all(&cible.donnees).map_err(Probleme::interne)?;
+    let mut rapport = Rapport::default();
+    let mut copies = Vec::new();
+    copies.extend(conversations::medias(ancien, cible, &mut rapport)?);
+    copies.extend(prises::medias(ancien, cible, &mut rapport)?);
+    // copies.extend(references::medias(ancien, cible, &mut rapport)?);
+    // copies.extend(bobines::medias(ancien, cible, &mut rapport)?);
+    // copies.extend(distribution::medias(ancien, cible, &mut rapport)?);
+    copier(&copies, &cible.donnees, &mut rapport)?;
+    let en_cours = PathBuf::from(format!("{}.reprise", base.display()));
+    retirer_base(&en_cours);
+    let resultat = ecrire_la_base(ancien, cible, &en_cours, &mut rapport);
+    match resultat {
+        Ok(()) => {
+            fs::rename(&en_cours, &base).map_err(|erreur| {
+                retirer_base(&en_cours);
+                Probleme::interne(erreur)
+            })?;
+            Ok(Faite { rapport, base })
+        }
+        Err(probleme) => {
+            retirer_base(&en_cours);
+            Err(probleme)
+        }
+    }
+}
+
+fn retirer_base(chemin: &Path) {
+    for fin in ["", "-wal", "-shm", "-journal"] {
+        let _ = fs::remove_file(format!("{}{fin}", chemin.display()));
+    }
+}
+
+fn ecrire_la_base(ancien: &Path, cible: &Dossiers, chemin: &Path, rapport: &mut Rapport) -> Result<(), Probleme> {
+    let base = Base::ouvrir(chemin)?;
+    {
+        let mut connexion = base.tenir();
+        let transaction = connexion.transaction().sql()?;
+        reglages::reprendre(&transaction, ancien, cible, rapport)?;
+        conversations::reprendre(&transaction, ancien, cible, rapport)?;
+        prises::reprendre(&transaction, ancien, cible, rapport)?;
+        // references::reprendre(&transaction, ancien, cible, rapport)?;
+        // bobines::reprendre(&transaction, ancien, cible, rapport)?;
+        // distribution::reprendre(&transaction, ancien, cible, rapport)?;
+        transaction
+            .execute(
+                "INSERT INTO reprises (ancien_dossier, faite_le, rapport) VALUES (?1, ?2, ?3)",
+                params![
+                    ancien.display().to_string(),
+                    texte::maintenant(),
+                    rapport.json().to_string()
+                ],
+            )
+            .sql()?;
+        transaction.commit().sql()?;
+        // Le journal de SQLite remis dans la base avant de la fermer : le fichier se renomme seul.
+        connexion
+            .execute_batch("PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode = DELETE;")
+            .sql()?;
+    }
+    drop(base);
+    Ok(())
+}
+
+/// Les octets d'un fichier, lus en morceaux, et leur empreinte.
+fn empreinte(chemin: &Path) -> io::Result<String> {
+    let mut fichier = fs::File::open(chemin)?;
+    let mut somme = Sha256::new();
+    let mut morceau = vec![0u8; 1 << 20];
+    loop {
+        let lu = fichier.read(&mut morceau)?;
+        if lu == 0 {
+            break;
+        }
+        somme.update(&morceau[..lu]);
+    }
+    Ok(hex::encode(somme.finalize()))
+}
+
+/// Si `vers` est déjà la copie de `de` : même taille, même empreinte.
+fn deja_la(de: &Path, vers: &Path, taille: u64) -> io::Result<bool> {
+    match fs::symlink_metadata(vers) {
+        Ok(info) if info.is_file() && info.len() == taille => Ok(empreinte(de)? == empreinte(vers)?),
+        Ok(_) => Ok(false),
+        Err(erreur) if erreur.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(erreur) => Err(erreur),
+    }
+}
+
+/// La place que la reprise laisse libre en plus de ses copies.
+const MARGE: u64 = 256 * 1024 * 1024;
+
+/// Copie les médias, après avoir vérifié la place libre : un nom temporaire, puis le renommage.
+fn copier(copies: &[Copie], donnees: &Path, rapport: &mut Rapport) -> Result<(), Probleme> {
+    let mut a_copier = Vec::new();
+    let mut besoin = 0u64;
+    for copie in copies {
+        let info = match fs::symlink_metadata(&copie.de) {
+            Ok(info) if info.is_file() && !info.file_type().is_symlink() => info,
+            Ok(_) => {
+                rapport.ecarter("medias", "pas un fichier ordinaire");
+                continue;
+            }
+            Err(_) => {
+                rapport.ecarter("medias", "illisible");
+                continue;
+            }
+        };
+        if deja_la(&copie.de, &copie.vers, info.len()).map_err(Probleme::interne)? {
+            rapport.compter("medias", "deja-la", 1);
+            continue;
+        }
+        besoin += info.len();
+        a_copier.push((copie, info.len()));
+    }
+    let libre = fs4::available_space(donnees).map_err(Probleme::interne)?;
+    if besoin + MARGE > libre {
+        let mo = |octets: u64| octets.div_ceil(1024 * 1024);
+        return Err(Probleme::new(Code::PlaceInsuffisante)
+            .avec("besoin", mo(besoin + MARGE))
+            .avec("libre", mo(libre)));
+    }
+    for (copie, taille) in a_copier {
+        if let Some(dossier) = copie.vers.parent() {
+            fs::create_dir_all(dossier).map_err(Probleme::interne)?;
+        }
+        let temporaire = PathBuf::from(format!("{}.reprise-tmp", copie.vers.display()));
+        let copie_faite = (|| -> io::Result<()> {
+            let mut source = fs::File::open(&copie.de)?;
+            let mut destination = fs::File::create(&temporaire)?;
+            io::copy(&mut source, &mut destination)?;
+            destination.flush()?;
+            destination.sync_all()?;
+            drop(destination);
+            moodix_core::fichiers::renommer_avec_reessai(&temporaire, &copie.vers, 12)
+        })();
+        if let Err(erreur) = copie_faite {
+            let _ = fs::remove_file(&temporaire);
+            return Err(Probleme::interne(format!("copie de {} : {erreur}", copie.de.display())));
+        }
+        rapport.compter("medias", "copies", 1);
+        rapport.compter("medias", "octets", taille);
+    }
+    Ok(())
+}
+
+/// Les fichiers ordinaires d'un dossier et de ses sous-dossiers, jamais à travers un lien.
+pub(crate) fn fichiers_sous(dossier: &Path) -> Vec<PathBuf> {
+    let mut trouves = Vec::new();
+    let mut a_lire = vec![dossier.to_path_buf()];
+    while let Some(ici) = a_lire.pop() {
+        let Ok(entrees) = fs::read_dir(&ici) else {
+            continue;
+        };
+        for entree in entrees.flatten() {
+            let Ok(genre) = entree.file_type() else {
+                continue;
+            };
+            if genre.is_dir() {
+                a_lire.push(entree.path());
+            } else if genre.is_file() {
+                trouves.push(entree.path());
+            }
+        }
+    }
+    trouves.sort();
+    trouves
+}
+
+/// Un fichier JSON de l'ancien dossier, lu s'il est là et se lit ; sinon, pourquoi.
+pub(crate) enum Lu {
+    Absent,
+    Illisible,
+    Json(Value),
+}
+
+pub(crate) fn lire_json(chemin: &Path, max: u64) -> Lu {
+    match fs::symlink_metadata(chemin) {
+        Ok(info) if info.is_file() && !info.file_type().is_symlink() && info.len() <= max => {}
+        Ok(_) => return Lu::Illisible,
+        Err(erreur) if erreur.kind() == io::ErrorKind::NotFound => return Lu::Absent,
+        Err(_) => return Lu::Illisible,
+    }
+    match fs::read(chemin).map(|octets| serde_json::from_slice::<Value>(&octets)) {
+        Ok(Ok(valeur)) => Lu::Json(valeur),
+        Ok(Err(_)) | Err(_) => Lu::Illisible,
+    }
+}
+
+#[cfg(test)]
+mod essais;

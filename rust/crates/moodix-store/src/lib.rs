@@ -4,15 +4,28 @@
 //!
 //! Frontière :
 //! - `Base` : ouverte une fois par le serveur, migrée à son ouverture (sauvegardée avant), partagée ;
-//!   `Base::avec` fait un travail sur la connexion hors du fil des demandes.
-//! - `reglages` : les réglages, un objet JSON par clé.
-//! - `reprise` : la reprise de l'ancien dossier (étape 2).
-//! - À venir (étape 2) : `projets`, `conversations`, `prises`, `references`, `bobines`, `corbeille`.
+//!   `Base::avec` et `Base::faire` font un travail sur la connexion hors du fil des demandes.
+//! - `reglages`, `preferences` : les réglages, un objet JSON par clé ; les préférences de la page.
+//! - `conversations`, `messages`, `journal`, `projets` : l'historique.
+//! - `prises`, `medias`, `vignettes`, `effacement`, `corbeille` : les prises, leurs fichiers, leurs corbeilles.
+//! - `reprise` : la reprise de l'ancien dossier.
+//! - À venir (étape 2, autre partie) : `references`, `bobines`, `distribution`.
 //!
 //! Dépend de `moodix-core`.
 
 mod base;
+pub mod conversations;
+pub mod corbeille;
+pub mod effacement;
+pub mod journal;
+pub mod medias;
+pub mod messages;
+pub mod preferences;
+pub mod prises;
+pub mod projets;
 pub mod reglages;
 pub mod reprise;
+pub mod texte;
+pub mod vignettes;
 
-pub use base::{Base, MIGRATIONS, Migration};
+pub use base::{Base, MIGRATIONS, Migration, Sql};

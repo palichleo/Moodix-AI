@@ -93,6 +93,38 @@ impl Base {
         .map_err(Probleme::interne)?
         .map_err(Probleme::interne)
     }
+
+    /// La connexion tenue sur ce fil : pour ce qui n'est pas une demande (la reprise, un essai).
+    pub fn tenir(&self) -> std::sync::MutexGuard<'_, Connection> {
+        self.connexion.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Comme `avec`, pour un travail qui dit lui-même ses refus (un `Probleme`) : une erreur de SQLite y devient
+    /// une erreur inattendue par `Sql::sql`.
+    pub async fn faire<T, F>(&self, travail: F) -> Result<T, Probleme>
+    where
+        T: Send + 'static,
+        F: FnOnce(&mut Connection) -> Result<T, Probleme> + Send + 'static,
+    {
+        let connexion = self.connexion.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut connexion = connexion.lock().unwrap_or_else(PoisonError::into_inner);
+            travail(&mut connexion)
+        })
+        .await
+        .map_err(Probleme::interne)?
+    }
+}
+
+/// Une erreur de SQLite dans un travail qui dit ses refus : une erreur inattendue, sa cause au journal.
+pub trait Sql<T> {
+    fn sql(self) -> Result<T, Probleme>;
+}
+
+impl<T> Sql<T> for rusqlite::Result<T> {
+    fn sql(self) -> Result<T, Probleme> {
+        self.map_err(Probleme::interne)
+    }
 }
 
 fn format_de(connexion: &Connection) -> rusqlite::Result<i64> {

@@ -18,6 +18,8 @@ pub enum Cle {
     Generation,
     /// Les consignes globales (global-context.json).
     Consignes,
+    /// Les fichiers des prises effacées que Windows tenait encore, réessayés (effacements.json).
+    Effacements,
 }
 
 impl Cle {
@@ -27,8 +29,37 @@ impl Cle {
             Cle::Preferences => "preferences",
             Cle::Generation => "generation",
             Cle::Consignes => "consignes",
+            Cle::Effacements => "effacements",
         }
     }
+}
+
+/// Le réglage `cle` lu dans une connexion déjà tenue (une transaction).
+pub fn lire_dans(connexion: &rusqlite::Connection, cle: Cle) -> Result<Option<Value>, Probleme> {
+    let texte: Option<String> = connexion
+        .query_row(
+            "SELECT json FROM reglages WHERE cle = ?1",
+            params![cle.nom()],
+            |ligne| ligne.get(0),
+        )
+        .optional()
+        .map_err(Probleme::interne)?;
+    texte
+        .map(|texte| serde_json::from_str(&texte).map_err(Probleme::interne))
+        .transpose()
+}
+
+/// Le réglage `cle` écrit dans une connexion déjà tenue (une transaction) ; rien l'efface.
+pub fn ecrire_dans(connexion: &rusqlite::Connection, cle: Cle, valeur: Option<&Value>) -> Result<(), Probleme> {
+    match valeur {
+        Some(valeur) => connexion.execute(
+            "INSERT INTO reglages (cle, json) VALUES (?1, ?2) ON CONFLICT (cle) DO UPDATE SET json = excluded.json",
+            params![cle.nom(), valeur.to_string()],
+        ),
+        None => connexion.execute("DELETE FROM reglages WHERE cle = ?1", params![cle.nom()]),
+    }
+    .map_err(Probleme::interne)?;
+    Ok(())
 }
 
 /// Le réglage `cle`, tel qu'il a été écrit ; rien s'il ne l'a jamais été. Un JSON illisible est une erreur

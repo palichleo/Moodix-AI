@@ -21,11 +21,16 @@ CREATE TABLE projets (
 ) STRICT;
 INSERT INTO projets (id, nom, rang) VALUES ('inbox', 'Conversations', 0);
 
--- Les conversations. `corbeille_le` : dans la corbeille depuis (30 jours), sinon NULL.
+-- Les conversations. `corbeille_le` : dans la corbeille depuis (30 jours), sinon NULL. Ses pièces jointes restent
+-- des fichiers (`history/<id>/`), ses prises restent les siennes : rien ne bouge quand elle va à la corbeille.
+-- `projet` n'est pas une clé étrangère : une conversation d'avant peut nommer un projet que la liste n'a plus, elle
+-- reste montrée dans « Sans projet » comme avant.
 CREATE TABLE conversations (
     id TEXT PRIMARY KEY,
-    projet TEXT NOT NULL REFERENCES projets(id),
+    projet TEXT NOT NULL,
+    -- Le nom enregistré, et celui montré (`shownTitle` : l'ancien nom fait d'une création du Studio est refait).
     titre TEXT NOT NULL,
+    titre_montre TEXT NOT NULL,
     -- 'utilisateur' (nommée au crayon), 'auto' (nommée par le modèle), NULL (nommée d'après son premier message).
     titre_donne TEXT CHECK (titre_donne IN ('utilisateur', 'auto')),
     cree_le TEXT NOT NULL,
@@ -34,7 +39,13 @@ CREATE TABLE conversations (
     -- Le nombre d'enregistrements de ses messages : une page enregistre sur celui qu'elle a lu.
     revision INTEGER NOT NULL DEFAULT 0,
     consignes TEXT,
+    -- Ce que la liste dit d'elle sans relire ses messages : son premier message (`firstPrompt`), la prise ou
+    -- l'image de sa couverture (`preview`, JSON), son nombre de messages.
+    premier TEXT NOT NULL DEFAULT '',
+    apercu TEXT,
+    nombre_messages INTEGER NOT NULL DEFAULT 0,
     corbeille_le TEXT,
+    -- 'user', 'user-all', 'prune', 'studio-empty', 'recovery-empty'.
     corbeille_raison TEXT,
     corbeille_onglet TEXT
 ) STRICT;
