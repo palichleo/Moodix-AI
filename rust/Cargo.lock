@@ -935,8 +935,20 @@ dependencies = [
 name = "moodix-engines"
 version = "0.7.0-dev"
 dependencies = [
+ "base64 0.22.1",
+ "futures-util",
+ "hex",
+ "moodix-core",
+ "moodix-machine",
+ "moodix-net",
  "serde",
  "serde_json",
+ "sha2",
+ "tempfile",
+ "tokio",
+ "toml",
+ "tracing",
+ "uuid",
 ]
 
 [[package]]

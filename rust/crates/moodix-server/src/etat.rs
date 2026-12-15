@@ -8,6 +8,7 @@ use moodix_core::Annulation;
 use moodix_core::chemins::Dossiers;
 use moodix_core::evenements::Fil;
 use moodix_core::file::File;
+use moodix_engines::python::MoteurPython;
 use moodix_store::Base;
 use moodix_store::prises::Session;
 
@@ -33,6 +34,8 @@ pub struct Interieur {
     pub revision: String,
     pub fil: Arc<Fil>,
     pub file: Arc<File>,
+    /// Le moteur Python des créations et son environnement.
+    pub moteur_python: MoteurPython,
     /// Donné pour arrêter le serveur proprement.
     pub arret: Annulation,
     /// La machine : l'ordinateur en direct (moodix-machine).

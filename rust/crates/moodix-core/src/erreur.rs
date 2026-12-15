@@ -198,6 +198,43 @@ codes! {
     TelechargementTropGros => "telechargement-trop-gros", 502;
     TelechargementArrete => "telechargement-arrete", 409;
     DisquePlein => "disque-plein", 507;
+    // Le moteur Python des créations (moodix-engines::python) ; les phrases de lib/generation-worker.mjs.
+    PythonNeRepondPas => "python-ne-repond-pas", 503;
+    PythonIndisponible => "python-indisponible", 503;
+    PythonIntrouvable => "python-introuvable", 503;
+    PythonFerme => "python-ferme", 503;
+    PythonReponseTropLongue => "python-reponse-trop-longue", 503;
+    PythonJsonInvalide => "python-json-invalide", 503;
+    PythonProtocoleIncompatible => "python-protocole-incompatible", 503;
+    PythonDemarrageNonConfirme => "python-demarrage-non-confirme", 503;
+    PythonDit => "python-dit", 503;
+    PythonReponseInvalide => "python-reponse-invalide", 503;
+    PythonArrete => "python-arrete", 503;
+    PythonMoteurIndisponible => "python-moteur-indisponible", 503;
+    PythonOccupe => "python-occupe", 503;
+    GenerationArretee => "generation-arretee", 503;
+    OperationAnnulee => "operation-annulee", 503;
+    PythonDelaiDepasse => "python-delai-depasse", 503;
+    LiberationNonConfirmee => "liberation-non-confirmee", 503;
+    DechargementNonConfirme => "dechargement-non-confirme", 503;
+    MoteurGenerationFerme => "moteur-generation-ferme", 503;
+    // Son environnement (lib/python-environment.mjs), et ce qui le rend impossible ici.
+    EnvironnementFerme => "environnement-ferme", 503;
+    EnvironnementHeureDepassee => "environnement-heure-depassee", 503;
+    GenerationNativePlateforme => "generation-native-plateforme", 503;
+    EnvironnementTelechargementRefuse => "environnement-telechargement-refuse", 502;
+    InstallateurPythonTropVolumineux => "installateur-python-trop-volumineux", 502;
+    InstallateurPythonEmpreinte => "installateur-python-empreinte", 502;
+    InstallateurPythonIncoherent => "installateur-python-incoherent", 500;
+    FichierEnvironnementNonSur => "fichier-environnement-non-sur", 500;
+    DossierNonSur => "dossier-non-sur", 500;
+    PreparationPythonInterrompue => "preparation-python-interrompue", 503;
+    CreationLocaleMac => "creation-locale-mac", 503;
+    CreationLocaleSansNvidia => "creation-locale-sans-nvidia", 503;
+    CreationLocaleProcesseur => "creation-locale-processeur", 503;
+    // Une création que la carte n'a pas pu faire, dite dans les mots de l'utilisateur (lib/generation-failure.mjs).
+    CarteSansMemoire => "carte-sans-memoire", 503;
+    CarteSansMemoireSuite => "carte-sans-memoire-suite", 503;
     // Les builds officiels de llama.cpp (moodix-models::llama).
     LlamaGithubRepond => "llama-github-repond", 502;
     LlamaSansFichier => "llama-sans-fichier", 502;
@@ -316,7 +353,7 @@ pub struct Drapeaux {
 }
 
 /// Une erreur à dire : son code, son statut, les valeurs de sa phrase (`{nom}`), et sa cause pour le journal.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Probleme {
     pub code: Code,
     pub statut: u16,
@@ -366,6 +403,14 @@ impl Probleme {
 
     pub fn cause_journal(&self) -> Option<&str> {
         self.cause.as_deref()
+    }
+
+    /// La valeur `nom` de sa phrase, si elle a été donnée (le statut HTTP d'un téléchargement refusé).
+    pub fn valeur(&self, nom: &str) -> Option<&str> {
+        self.valeurs
+            .iter()
+            .find(|(sien, _)| *sien == nom)
+            .map(|(_, valeur)| valeur.as_str())
     }
 
     /// La phrase dite à l'utilisateur.

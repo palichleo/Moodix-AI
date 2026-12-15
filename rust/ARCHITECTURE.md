@@ -231,6 +231,9 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   Dedans : `moodix.sqlite`, `history/` (pièces jointes), `output/` (créations), `output-manifests/` (les fiches
   du moteur), `thumbnails/` (vignettes, films des prises), `workflow/`, `journaux/`,
   `media-secret`, `moodix.verrou`, `moodix.instance`.
+- **Le moteur Python** (`runner/`) est à côté de la page (`public/`), dans le dossier du programme ; son environnement
+  dans `runtime/` des données. Celui d'une ancienne version reprise (`<ancien dossier>/data/runtime`) sert tel quel, à
+  sa place, s'il a été vérifié pour les mêmes bibliothèques (même empreinte) : jamais déplacé, lié ni recopié.
 - **Les modèles** : `--models-dir`, sinon `modeles` de `dossiers.json`, sinon `models/` des données ; le dossier choisi
   dans les réglages de la génération (`modelsDir`) passe avant, comme aujourd'hui.
 - Un dossier choisi par l'utilisateur est pris tel quel : jamais déplacé, jamais vidé par Moodix.
@@ -241,7 +244,8 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   `cargo deny check` (dans `rust/`).
 - Linux : `rust/outils/linux.sh` (Docker, image `rust` officielle) : fmt, clippy et les essais.
 - Mac, sans Mac : `cargo clippy --target aarch64-apple-darwin --all-targets -p <crate>` vérifie les crates sans code C
-  (toutes sauf `moodix-store` et ce qui en dépend : SQLite se compile en C et demande le SDK d'Apple). Rien n'est
+  (toutes sauf `moodix-store`, `moodix-net` et ce qui en dépend : SQLite et ring se compilent en C et demandent le
+  SDK d'Apple ; de Windows vers Linux, `rust/outils/linux.sh`). Rien n'est
   lancé ni essayé sur Mac tant qu'aucun Mac (ou machine d'intégration Mac) n'est disponible.
 - Le juge (`rust/juge/`) pose les mêmes demandes à l'ancien et au nouveau serveur et compare les réponses.
 - La page servie par Rust : `moodix serve --port 0 --data-dir <vide> --public-dir public`, puis le contrôle

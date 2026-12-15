@@ -8,8 +8,8 @@
 //! - `cloud` : les créations faites par un service distant, leur accord et leur registre (lib/cloud/).
 //! - `maquette` : la scène et le guide d'une vidéo (lib/maquette.mjs).
 //!
-//! Aujourd'hui : l'état du moteur des créations tel que `/api/status` le dit, et ses réglages par défaut.
+//! Aujourd'hui : les réglages par défaut de la génération. Le moteur Python lui-même (démarrer, créer, annuler,
+//! libérer, son état) est `moodix_engines::python::MoteurPython`.
 //! Dépend de `moodix-core`, `moodix-store`, `moodix-machine`, `moodix-models`, `moodix-engines` et `moodix-media`.
 
-pub mod etat;
 pub mod reglages;
