@@ -283,5 +283,75 @@ export async function grille(module) {
   for (const lot of lots) ajouter('readFrames', octets => { const lu = maquette.readFrames(Buffer.from(octets)); return { frames: lu.frames.length, width: lu.width, height: lu.height }; }, [...lot]);
   for (const source of [{ resource: 'r' }, { resource: 3, output: 'o' }, { output: 'o', index: 1, conversation: 'c' }, { output: 'o', index: 1.5, conversation: 7 }, { output: 'o', index: 0 }, { attachment: 'a' }, {}, null])
     ajouter('sourceRef', maquette.sourceRef, source);
+
+  // ------------------------------------------------------------------ la lecture d'un plan de la Bobine
+  const { readArrangement } = await module('public/montage-arrange.mjs');
+  for (const reponse of reponsesDePlan()) ajouter('readArrangement', readArrangement, reponse);
   return cas;
+}
+
+/** Des réponses de modèle à l'arrangeur : bonnes, coupées, bavardes, champs en trop, nombres en texte, boucles. */
+export function reponsesDePlan() {
+  const noms = ['prise 3', 'Prise 3', 'take 3', '#3', 3, 3.0, 'PRISE #3', ' prise n°3 ', 'prise3', 'image prise 3', 'vidéo prise 3', 'TA\u212aE 3', 'ref2', 'la fusée', 'surprise 3', 'prise 3 de la fusée', 3.5, -1, {}, [], true, null, '', 'none', 'Aucune', 'rien', 'prise ٣', 'prise ３', 'n° 12', 'No. 7', 'take n°4', 'prise 1234567890', '  #  8  '];
+  const secondes = [4, 4.5, '4', '4 s', '4,5', '4.5s', '5 secondes', ' 6 sec ', 90, -3, 0, '', 'environ 4 s', 'quatre', '4 min', true, [4], null, '4 ſ', '4 SECS', '4 Seconds', '٤', '1e3', '00012'];
+  const liens = ['suite', 'Suite', 'continuation', ' CONTINUE ', 'cut', 'coupe', null, true, 'SUİTE', 'suiTe\n'];
+  const blocs = [4, '4', 'bloc 4', 'block #4', '#4', 4.5, -2, 'quatre', null, true, 'BLOC 4', 'blo\u212a 4', '  4  ', '٤'];
+  const textes = ['Ce qui se passe.', '  La mer.  ', '...', '…', '. … .', '', 'a'.repeat(700), coupeDans(600), 'Un rond } {', 'Il dit "non".', 3, null, 'Été 🌞 à la plage'];
+  const plans = [];
+  for (const [rang, nom] of noms.entries()) {
+    plans.push({ add: [{ take: nom, seconds: secondes[rang % secondes.length] }] });
+    plans.push({ add: [{ text: textes[rang % textes.length], seconds: secondes[(rang + 3) % secondes.length], link: liens[rang % liens.length], start: nom, end: noms[(rang + 5) % noms.length] }] });
+  }
+  for (const [rang, s] of secondes.entries()) plans.push({ say: 'Ok.', add: [{ text: 'La mer.', seconds: s, link: liens[rang % liens.length] }] });
+  for (const [rang, b] of blocs.entries()) plans.push({ say: 'Voilà.', fill: [{ block: b, text: textes[rang % textes.length] }, 'bloc 3', null] });
+  plans.push(
+    { say: 'J’ai ajouté trois prises.', fill: [{ block: 4, text: 'Dans cette prise.' }], add: [{ text: 'Ce qui se passe.', seconds: 4, link: 'cut', start: 'prise 3', end: null }, { take: 'prise 9', seconds: 3 }] },
+    { say: '  ' + 'b'.repeat(500), mood: 'calme', add: [{ text: 'x', camera: 'drone' }], fill: [{ block: 1, text: 'y', color: 'rouge' }] },
+    { say: 'Ok', add: 'prise 3', fill: 4 },
+    { add: { text: 'La mer.' } },
+    { say: 4, add: 'prise 3' },
+    { say: coupeDans(400) },
+    { say: 'Trop.', add: Array.from({ length: 30 }, (_, rang) => ({ text: 'Plan ' + rang })) },
+    { plan: { say: 'Dedans.' } },
+    { note: 1 },
+  );
+  const reponses = [];
+  for (const plan of plans) {
+    const json = JSON.stringify(plan);
+    reponses.push(json, JSON.stringify(plan, null, 2), 'Voici le plan :\n```json\n' + json + '\n```\nBonne création !');
+  }
+  const json = JSON.stringify(plans.at(-9));
+  reponses.push(
+    'D’accord. ' + json + ' Voilà ce que je propose.',
+    'Je propose {trois plans} : ' + json,
+    '{"note": 1} puis ' + json,
+    json + '\n' + JSON.stringify({ say: 'Un autre.' }),
+    'Plan : {"say": "Il dessine {une étoile} et \\"}\\".", "add": [{"text": "Un rond } {", "seconds": 2}]} Fin.',
+    '{"say": "Ok", "add": [{"text": "La mer, au loin.", "seconds": 3,},],}',
+    '{"say": "Ok", "add": [{"text": "a , ]", "seconds": 3 ,\n }\t,\r\n] ,}',
+    '{"say": "Ok",}',
+    // Coupées en route (max_tokens), à chaque dixième de leur longueur.
+    ...[0.1, 0.3, 0.5, 0.7, 0.9, 0.99].map(part => json.slice(0, Math.floor(json.length * part))),
+    // Des boucles de répétition : un plan qui ne se ferme jamais, ou se ferme après.
+    '{"say": "Ok", "add": [' + '{"text": "La mer.", "seconds": 5}, '.repeat(200),
+    '{"say": "Ok", "add": [' + '{"text": "La mer.", "seconds": 5}, '.repeat(40) + '{"text": "Fin."}]}',
+    'La mer. '.repeat(300),
+    '{'.repeat(70) + json,
+    '{"a": '.repeat(70) + json,
+    '{"say": "\\ud83c\\udfac et \\ud83c"}',
+    '{"say": "x", "say": "y"}',
+    '{"1": {"say": "un"}, "say": "deux"}',
+    '{"say": 1e400}',
+    '<think>{"say": "réflexion"}</think>' + json,
+    '',
+    'Je ne peux pas faire ça.',
+    '```json\n```',
+    '[1, 2, 3]',
+    '{}',
+    '{ say: "non" }',
+    null,
+    42,
+    { say: 'Un objet, pas un texte.' },
+  );
+  return reponses;
 }

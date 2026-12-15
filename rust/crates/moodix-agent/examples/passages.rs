@@ -10,7 +10,7 @@ use std::process::ExitCode;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-use moodix_agent::passages::{maquette, refaire, refilm, studio, titre};
+use moodix_agent::passages::{arrangeur, maquette, refaire, refilm, studio, titre};
 use moodix_core::Probleme;
 use serde_json::{Value, json};
 
@@ -133,6 +133,9 @@ fn appeler(cas: &Value) -> Value {
             }))
         }
         "sourceRef" => rendu(maquette::reference_de_source(a(0))),
+        "readArrangement" => rendu(
+            arrangeur::lecture::lire(a(0)).map(|lu| json!({ "arrangement": lu.plan, "problems": lu.problemes })),
+        ),
         autre => json!({ "error": format!("fonction inconnue : {autre}") }),
     }
 }

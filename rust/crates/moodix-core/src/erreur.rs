@@ -462,6 +462,22 @@ codes! {
     ImageDebutInvalide => "image-debut-invalide", 400;
     IcloraRetenu => "iclora-retenu", 400;
     IcloraRefuse => "iclora-refuse", 409;
+    // L'arrangeur de la Bobine (lib/arrange.mjs, public/montage-arrange.mjs) et les passages qui demandent au modèle de chat ; {rang} : « 1er », « 2e ».
+    ArrangeIllisible => "arrange-illisible", 502;
+    ArrangePasDePlan => "arrange-pas-de-plan", 502;
+    ArrangeTexteNonBloc => "arrange-texte-non-bloc", 400;
+    ArrangeTexteSansBloc => "arrange-texte-sans-bloc", 400;
+    ArrangeTexteVide => "arrange-texte-vide", 400;
+    ArrangeAjoutInconnu => "arrange-ajout-inconnu", 400;
+    ArrangePriseIllisible => "arrange-prise-illisible", 400;
+    ArrangeAjoutVide => "arrange-ajout-vide", 400;
+    ArrangeImageIllisible => "arrange-image-illisible", 400;
+    ArrangeTextesPasListe => "arrange-textes-pas-liste", 400;
+    ArrangeAjoutsPasListe => "arrange-ajouts-pas-liste", 400;
+    ArrangeDemandeVide => "arrange-demande-vide", 400;
+    ModeleChatPasPret => "modele-chat-pas-pret", 502;
+    ModeleChatRefuse => "modele-chat-refuse", 502;
+    ModeleChatDelai => "modele-chat-delai", 504;
     ErreurInattendue => "erreur-inattendue", 500;
 }
 
