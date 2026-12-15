@@ -183,6 +183,14 @@ impl Probleme {
         self.cause.as_deref()
     }
 
+    /// La valeur `nom` de sa phrase, si elle a été donnée (le statut HTTP d'un téléchargement refusé).
+    pub fn valeur(&self, nom: &str) -> Option<&str> {
+        self.valeurs
+            .iter()
+            .find(|(sien, _)| *sien == nom)
+            .map(|(_, valeur)| valeur.as_str())
+    }
+
     /// La phrase dite à l'utilisateur.
     pub fn texte(&self) -> String {
         crate::textes::texte(self.code, &self.valeurs)

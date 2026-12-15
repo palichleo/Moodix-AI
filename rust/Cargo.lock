@@ -937,11 +937,13 @@ dependencies = [
  "hex",
  "moodix-core",
  "moodix-machine",
+ "moodix-net",
  "serde",
  "serde_json",
  "sha2",
  "tempfile",
  "tokio",
+ "toml",
  "tracing",
  "uuid",
 ]
