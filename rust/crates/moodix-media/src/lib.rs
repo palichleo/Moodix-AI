@@ -1,11 +1,18 @@
 //! Moodix, les médias : ce qui se lit et s'écrit des fichiers des prises (étape 7).
 //!
-//! Frontière prévue :
-//! - `vignettes` : les petites images faites par la page, gardées et servies (lib/thumbnails.mjs).
-//! - `ondes`, `films` : l'onde d'un son, la bande d'images d'une vidéo (lib/wave-levels.mjs, lib/take-film.mjs).
-//! - `export` : les bobines assemblées par FFmpeg, piloté d'ici (lib/montage-export.mjs, lib/reel-export.mjs,
-//!   lib/montage-sounds.mjs), sur le processeur (`Lieu::Processeur` de la file de travail).
-//! - `archives` : le ZIP de prises choisies (lib/takes-zip.mjs).
+//! - `fiche` : les réglages d'une création écrits dans son fichier (PNG, MP4, WAV, GLB), jamais un chemin local.
+//! - `ondes` : l'onde d'un son pour sa vignette.
+//! - `ffmpeg` : le programme FFmpeg, trouvé ou téléchargé, lancé lié à Moodix ; `sonde` : ce que dit un fichier.
+//! - `assemblage` : un film assemblé de prises (ce que faisait runner/video/montage.py).
 //!
-//! Les médias restent des fichiers ordinaires, avec leurs réglages dedans (lib/media-info.mjs).
-//! Dépend de `moodix-core` et `moodix-machine`.
+//! Les médias restent des fichiers ordinaires. Dépend de `moodix-core`, `moodix-machine` et `moodix-net` ; jamais
+//! du store : les bobines et les prises arrivent ici par des types à cette crate.
+
+pub mod assemblage;
+pub mod ffmpeg;
+pub mod fiche;
+pub mod ondes;
+pub mod sonde;
+
+#[cfg(test)]
+mod essais_communs;

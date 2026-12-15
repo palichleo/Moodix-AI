@@ -35,6 +35,10 @@ rand = "0.9"
 # Les téléchargements (moodix-net) : rustls avec ring (ni aws-lc ni cmake), les racines de confiance du système.
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "stream"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+# Les médias (moodix-media) : les archives de FFmpeg téléchargées (zip pour Windows et Mac, tar.xz pour Linux).
+lzma-rs = "0.3"
+tar = { version = "0.4", default-features = false }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 rusqlite = { version = "0.41", features = ["bundled", "backup"] }
 serde = { version = "1", features = ["derive"] }
 # L'ordre des clés est gardé : un texte lu par un modèle se recopie au caractère près.

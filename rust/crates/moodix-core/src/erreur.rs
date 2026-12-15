@@ -78,6 +78,22 @@ codes! {
     TelechargementTropGros => "telechargement-trop-gros", 502;
     TelechargementArrete => "telechargement-arrete", 409;
     DisquePlein => "disque-plein", 507;
+    // Les médias : FFmpeg, les films assemblés, les films des prises, les sons importés, les fichiers des bobines.
+    FfmpegIntrouvable => "ffmpeg-introuvable", 409;
+    FfmpegSansSource => "ffmpeg-sans-source", 409;
+    FfmpegArchiveIllisible => "ffmpeg-archive-illisible", 502;
+    TravailArrete => "travail-arrete", 409;
+    EcritureTropLongue => "ecriture-trop-longue", 504;
+    FilmInvalide => "film-invalide", 400;
+    FichierDisparu => "fichier-disparu", 409;
+    FichierDejaLa => "fichier-deja-la", 409;
+    FichierTenu => "fichier-tenu", 409;
+    FichierIllisible => "fichier-illisible", 422;
+    SonSansSon => "son-sans-son", 422;
+    FichierSansSon => "fichier-sans-son", 422;
+    AssemblageEchoue => "assemblage-echoue", 422;
+    SonNonEcrit => "son-non-ecrit", 422;
+    MontageTropLong => "montage-trop-long", 422;
     // Ce que personne n'a prévu : le détail va dans le journal, jamais à la page.
     ErreurInattendue => "erreur-inattendue", 500;
 }

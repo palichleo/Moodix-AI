@@ -423,3 +423,32 @@ fn un_enfant_survit_a_la_fin_du_fil_qui_l_a_demande() {
     execution.block_on(enfant.tuer()).unwrap();
     assert!(vivant, "l'enfant est mort avec le fil qui l'a demandé");
 }
+
+/// Un programme lancé à la plus basse priorité y est vraiment (Windows : la classe « Idle » ; Linux et Mac : `nice`
+/// à 19).
+#[tokio::test]
+async fn la_plus_basse_priorite_est_donnee() {
+    if est_un_role() {
+        return;
+    }
+    gardien();
+    #[cfg(windows)]
+    let commande = Commande::new("powershell")
+        .arguments(["-NoProfile", "-Command", "(Get-Process -Id $PID).PriorityClass"])
+        .priorite_basse();
+    #[cfg(unix)]
+    let commande = Commande::new("sh")
+        .arguments(["-c", "ps -o ni= -p $$"])
+        .priorite_basse();
+    let mut enfant = processus::lancer(commande).await.unwrap();
+    let mut lignes = Lignes::new(enfant.sortie().unwrap());
+    let mut dit = String::new();
+    while let Some(ligne) = lignes.suivante().await.unwrap() {
+        dit.push_str(ligne.trim());
+    }
+    assert!(enfant.attendre().await.unwrap().success());
+    #[cfg(windows)]
+    assert_eq!(dit, "Idle");
+    #[cfg(unix)]
+    assert_eq!(dit, "19");
+}

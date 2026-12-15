@@ -43,4 +43,21 @@
 "telechargement-arrete" = "Téléchargement arrêté."
 "disque-plein" = "Le disque est plein : {nom} n’a pas pu être écrit en entier."
 
+# Les médias. Sans ancienne phrase (FFmpeg, un fichier illisible) : écrites pour le portage.
+"ffmpeg-introuvable" = "FFmpeg est introuvable : les films et les sons des bobines viendront avec lui."
+"ffmpeg-sans-source" = "Moodix ne sait pas télécharger FFmpeg pour ce système : installez-le, il sera pris."
+"ffmpeg-archive-illisible" = "L’archive de FFmpeg téléchargée ne se lit pas."
+"travail-arrete" = "Arrêté."
+"ecriture-trop-longue" = "L’écriture du fichier a dépassé le délai."
+"film-invalide" = "Le film demandé est invalide ({raison})."
+"fichier-disparu" = "{etiquette} : ce fichier n’existe plus."
+"fichier-deja-la" = "Ce fichier existe déjà : rien n’est écrit par-dessus."
+"fichier-tenu" = "« {fichier} » est ouvert dans un autre programme : remplacé à la prochaine modification."
+"fichier-illisible" = "{etiquette} : ce fichier ne se lit pas."
+"son-sans-son" = "{etiquette} : ce fichier n’a pas de son."
+"fichier-sans-son" = "Ce fichier n’a pas de son."
+"assemblage-echoue" = "L’assemblage du film a échoué."
+"son-non-ecrit" = "Le son n’a pas pu être écrit."
+"montage-trop-long" = "Ce montage compte trop de plans pour un seul export."
+
 "erreur-inattendue" ="Erreur locale inattendue. Consultez le terminal de l’application."
