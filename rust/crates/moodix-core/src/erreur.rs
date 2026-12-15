@@ -529,6 +529,14 @@ codes! {
     AgentChoixDejaRepondu => "agent-choix-deja-repondu", 400;
     AgentFilmSansDemande => "agent-film-sans-demande", 400;
     AgentOutilIndisponible => "agent-outil-indisponible", 502;
+    // La table des modèles, les choix de l'utilisateur et le garde-fou (lib/model-*.mjs).
+    AgentUsageInconnu => "agent-usage-inconnu", 400;
+    AgentModeleInconnu => "agent-modele-inconnu", 404;
+    AgentMotsTropLongs => "agent-mots-trop-longs", 400;
+    AgentModeleCloudInconnu => "agent-modele-cloud-inconnu", 400;
+    AgentNeFaitPasCela => "agent-ne-fait-pas-cela", 400;
+    AgentModeleSansPrix => "agent-modele-sans-prix", 400;
+    AgentPersonne => "agent-personne", 400;
     // Le catalogue des workflows (lib/native-workflows.mjs) : un réglage refusé, dit sous le nom que Paramètres › Modèles lui donne.
     ReglageTexteAttendu => "reglage-texte-attendu", 400;
     ReglageTexteVide => "reglage-texte-vide", 400;
@@ -615,6 +623,27 @@ codes! {
     MoteurGenerationDemarre => "moteur-generation-demarre", 409;
     MoteurGenerationPasInstalle => "moteur-generation-pas-installe", 409;
     MoteurGenerationArrete => "moteur-generation-arrete", 409;
+    // Le workflow d'un appel de verbe (lib/tool-catalog.mjs, `route`) : les refus dits au modèle et à l'utilisateur.
+    OutilGenerationInconnu => "outil-generation-inconnu", 400;
+    VerbeALaMain => "verbe-a-la-main", 400;
+    RoleRequis => "role-requis", 400;
+    RoleListeOuSource => "role-liste-ou-source", 400;
+    SourceUneSeule => "source-une-seule", 400;
+    SourceConversation => "source-conversation", 400;
+    WorkflowNeFaitPas => "workflow-ne-fait-pas", 400;
+    ChoisirModeleProposition => "choisir-modele-proposition", 400;
+    AucuneImagePartDUneImage => "aucune-image-part-d-une-image", 400;
+    AucuneReferenceSeule => "aucune-reference-seule", 400;
+    SuitePartDUneVideo => "suite-part-d-une-video", 400;
+    AucunModeleVideoNePrend => "aucun-modele-video-ne-prend", 400;
+    ModeleVideoSansEntree => "modele-video-sans-entree", 400;
+    AucunModeleVideoEnsemble => "aucun-modele-video-ensemble", 400;
+    AucunWorkflowPourCesEntrees => "aucun-workflow-pour-ces-entrees", 400;
+    DureeDeLAppelInvalide => "duree-de-l-appel-invalide", 400;
+    FormatDeLAppelInvalide => "format-de-l-appel-invalide", 400;
+    GraineInvalide => "graine-invalide", 400;
+    ArgumentRefuse => "argument-refuse", 400;
+    WorkflowNeProlongePas => "workflow-ne-prolonge-pas", 400;
     // Le modèle de chat local et ses llama-server (moodix-engines::llama, lib/engine.mjs).
     MoteurConfigurationInvalide => "moteur-configuration-invalide", 400;
     MoteurCheminInvalide => "moteur-chemin-invalide", 400;
