@@ -648,7 +648,7 @@ Repris en Rust : `moodix-create/tests/creation.rs` (9 : une image rangée la pag
 une création arrêtée sans fichier ni prise fantôme, la conversation partie pendant la création, le serveur tué puis
 relancé, une création oubliée au lancement, un choix jamais changé en silence, une série, le Studio), les essais des
 modules (`camera`, `longueur`, `distribution`, `etapes`, `styles`, `entrees`, `en_cours`) ; la grille de
-`comparer-creation.mjs` (100 cas) ; le scénario `creation` du juge (26 demandes, identiques à l'ancien serveur avec
+`comparer-creation.mjs` (112 cas, et des suites de changements sur une même proposition : 94 écrites à la main, 520 tirées au hasard, comparées après chaque étape) ; le scénario `creation` du juge (26 demandes, identiques à l'ancien serveur avec
 les faux programmes) ; l'essai de `uv sync` refusé (`environnement_python.rs`).
 
 Le détail, essai par essai (162), et ce qui reste sans essai Rust : `rust/juge/CREATION.md`. Pas repris un à un, et pourquoi : tests/tool-runtime.mjs (36), tests/native-tool-runtime.mjs (16),
