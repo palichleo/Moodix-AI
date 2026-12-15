@@ -65,6 +65,41 @@ pub fn effacer_les_temporaires(sorties: &Path, nom: &str) {
     }
 }
 
+/// Les images jointes au Chat d'où une prise est partie, rendues à « Refaire » comme le message qui les portait : celles
+/// gardées en original (`attachment` de sa fiche) à leur rang (`image`), lues dans le dossier de sa conversation. Sans
+/// elles, ses arguments nommaient une image d'un message que « Refaire » n'a pas, et la prise ne se refaisait jamais
+/// (« La référence demandée par le modèle est introuvable. »). Une image dont seule la copie du modèle a servi n'est
+/// pas gardée : elle reste introuvable.
+fn images_jointes_de(fiche: &Map<String, Value>) -> Vec<Value> {
+    const AU_PLUS: usize = 64;
+    let vide = || json!({ "type": "image_url", "image_url": { "url": "" } });
+    let mut parties: Vec<Value> = Vec::new();
+    let references = fiche
+        .get("parameters")
+        .and_then(|p| p.get("references"))
+        .and_then(Value::as_array);
+    for reference in references.into_iter().flatten() {
+        let rang = moodix_agent::valeur::entier(reference.get("image"))
+            .and_then(|r| usize::try_from(r).ok())
+            .filter(|r| *r < AU_PLUS);
+        let piece = reference
+            .get("attachment")
+            .and_then(Value::as_str)
+            .filter(|p| crate::entrees::piece_d_origine(p));
+        let (Some(rang), Some(piece)) = (rang, piece) else {
+            continue;
+        };
+        if parties.len() <= rang {
+            parties.resize_with(rang + 1, vide);
+        }
+        parties[rang] = json!({ "type": "image_url", "image_url": { "url": "" }, "file": piece });
+    }
+    if parties.is_empty() {
+        return Vec::new();
+    }
+    vec![json!({ "role": "user", "content": parties })]
+}
+
 /// Ce que la page demande en acceptant une proposition (`execute`).
 #[derive(Debug, Clone, Default)]
 pub struct Acceptation {
@@ -1420,12 +1455,14 @@ impl Createur {
             "type": "function",
             "function": { "name": verbe, "arguments": moodix_core::json::ecrire(&arguments) },
         });
+        let messages = images_jointes_de(&fiche);
         self.proposer(
             &[appel],
             Contexte {
                 conversation: conversation.to_string(),
                 tour: uuid::Uuid::new_v4().to_string(),
                 a_la_main: true,
+                messages,
                 refaite: Some((fiche, rang)),
                 ..Contexte::default()
             },
