@@ -7,12 +7,14 @@
 //!   `Base::avec` et `Base::faire` font un travail sur la connexion hors du fil des demandes.
 //! - `reglages`, `preferences` : les réglages, un objet JSON par clé ; les préférences de la page.
 //! - `conversations`, `messages`, `journal`, `projets` : l'historique.
-//! - `prises`, `medias`, `vignettes`, `effacement`, `corbeille` : les prises, leurs fichiers, leurs corbeilles.
+//! - `prises`, `medias`, `effacement`, `corbeille`, `couverture` : les prises, leurs fichiers, leurs corbeilles.
+//! - `references` (#ref2 d'un projet), `bobines`, `distribution`, `vignettes` : leurs fiches ; leurs fichiers restent
+//!   des fichiers. `instants` et `js` : les dates et les mesures de l'ancien serveur, refaites à l'identique.
 //! - `reprise` : la reprise de l'ancien dossier.
-//! - À venir (étape 2, autre partie) : `references`, `bobines`, `distribution`.
 //!
 //! Dépend de `moodix-core`.
 
+mod aides;
 mod base;
 pub mod conversations;
 pub mod corbeille;
@@ -28,5 +30,13 @@ pub mod reglages;
 pub mod reprise;
 pub mod texte;
 pub mod vignettes;
+
+// Les références, les bobines, la Distribution et les vignettes (étape 2, deuxième partie).
+pub mod bobines;
+pub mod distribution;
+pub mod image_taille;
+pub mod instants;
+pub mod js;
+pub mod references;
 
 pub use base::{Base, MIGRATIONS, Migration, Sql};

@@ -62,13 +62,12 @@ fn autour(
     parties: &[Partie],
 ) -> Result<(), Probleme> {
     for partie in parties {
-        vignettes::oublier(
-            connexion,
-            dossiers.donnees,
-            conversation,
-            Some(&partie.creation),
-            Some(partie.rang),
-        )?;
+        let oubli = vignettes::Oubli::Sortie(
+            conversation.to_string(),
+            partie.creation.clone(),
+            u32::try_from(partie.rang).unwrap_or(u32::MAX),
+        );
+        vignettes::oublier_dans(connexion, dossiers.donnees, &oubli)?;
     }
     for suivant in AUTOUR_D_UN_EFFACEMENT {
         suivant(connexion, conversation, parties)?;
@@ -101,7 +100,11 @@ pub fn effacer_conversation(
     let parties = prises::effacer_conversation(&transaction, id, &effacee.projet)?;
     effacement::retenir(&transaction, &fichiers(&parties))?;
     autour(&transaction, dossiers, id, &parties)?;
-    vignettes::oublier(&transaction, dossiers.donnees, id, None, None)?;
+    vignettes::oublier_dans(
+        &transaction,
+        dossiers.donnees,
+        &vignettes::Oubli::Conversation(id.to_string()),
+    )?;
     transaction.commit().sql()?;
     session.oublier_conversation(id);
     conversations::effacer_dossier(dossiers.historique, id);

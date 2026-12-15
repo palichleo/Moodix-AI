@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 use axum::Router;
 use axum::body::Body;
 use axum::extract::{Path, Query, Request, State};
-use axum::http::{HeaderMap, Method, StatusCode};
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use axum::routing::{MethodRouter, get as route_get, post as route_post};
 use http_body_util::BodyExt;
@@ -21,14 +21,14 @@ use moodix_store::corbeille::{self, Pourquoi};
 use moodix_store::medias::{Presence, Source, media_genere};
 use moodix_store::prises::{self, STUDIO_ID};
 use moodix_store::reglages::{self, Cle};
-use moodix_store::vignettes::{self, Connue};
+use moodix_store::vignettes;
 use moodix_store::{Sql, preferences, projets};
 use serde_json::{Map, Value, json};
 
 use crate::corps;
 use crate::etat::Etat;
-use crate::inventaire::{Domaine::Donnees, RouteConnue, ailleurs, get, post};
-use crate::medias_servis;
+use crate::fichier_servi;
+use crate::inventaire::{RouteConnue, ailleurs};
 use crate::reponse::{Resultat, json};
 use crate::securite::{cle_media, cle_media_valide};
 
@@ -98,21 +98,6 @@ pub fn routes() -> Router<Etat> {
 /// Les routes de l'ancien serveur que ce domaine n'a pas encore portées : elles répondent 501.
 #[rustfmt::skip]
 pub const NON_PORTEES: &[RouteConnue] = &[
-    get("/media/resources/{reference}/{partie}", Donnees, 2),
-    get("/api/resources", Donnees, 2),
-    post("/api/resources/upload", Donnees, 2),
-    post("/api/resources/update", Donnees, 2),
-    post("/api/resources/delete", Donnees, 2),
-    post("/api/distribution/import", Donnees, 2),
-    get("/api/distribution/{projet}", Donnees, 2),
-    post("/api/distribution/save", Donnees, 2),
-    post("/api/distribution/remove", Donnees, 2),
-    get("/api/montages/{projet}", Donnees, 2),
-    get("/api/montages/{projet}/{bobine}", Donnees, 2),
-    post("/api/montages/save", Donnees, 2),
-    post("/api/montages/remove", Donnees, 2),
-    post("/api/montages/rename", Donnees, 2),
-    post("/api/montages/restore", Donnees, 2),
 ];
 
 // ——— Ce que les routes partagent ———
@@ -207,24 +192,9 @@ fn adresse(etat: &Etat, genre: &str, id: &str, partie: &str) -> String {
     format!("/media/{genre}/{id}?key={}", cle_media(&etat.secret_medias, id, partie))
 }
 
-/// Un nombre en base 36, comme `toString(36)`.
-fn base36(mut nombre: i64) -> String {
-    if nombre <= 0 {
-        return "0".into();
-    }
-    let chiffres = b"0123456789abcdefghijklmnopqrstuvwxyz";
-    let mut texte = Vec::new();
-    while nombre > 0 {
-        texte.push(chiffres[(nombre % 36) as usize]);
-        nombre /= 36;
-    }
-    texte.reverse();
-    String::from_utf8(texte).unwrap_or_default()
-}
-
 /// Ce que la page lit d'une création (`galleryView`) : l'adresse de chaque original, sa vignette, l'image d'un
 /// objet en 3D, le film et l'onde d'une vidéo ou d'un son, les couleurs de sa vignette.
-fn vue_galerie(etat: &Etat, mut vue: Map<String, Value>, connues: &HashMap<String, Connue>) -> Value {
+fn vue_galerie(etat: &Etat, mut vue: Map<String, Value>, connues: &HashMap<String, vignettes::Etat>) -> Value {
     let texte = |cle: &str| vue.get(cle).and_then(Value::as_str).unwrap_or_default().to_string();
     let (conversation, id) = (texte("conversationId"), texte("id"));
     let native = texte("provider") == "native";
@@ -238,23 +208,25 @@ fn vue_galerie(etat: &Etat, mut vue: Map<String, Value>, connues: &HashMap<Strin
                 continue;
             }
             let lieu = format!("{conversation}/{id}/{rang}");
-            let connue = connues.get(&vignettes::cle(&conversation, &id, rang));
+            let connue = connues.get(&vignettes::nom(&conversation, &id, rang));
+            // Une vignette qui a son fichier (une version) ; ses couleurs peuvent venir avant elle.
+            let version = connue.and_then(|connue| connue.version);
             objet.insert(
                 "originalUrl".into(),
                 json!(adresse(etat, "generated", &lieu, "generated")),
             );
-            if let Some(connue) = connue {
+            if let Some(version) = version {
                 let url = format!(
                     "{}&v={}",
                     adresse(etat, "thumbs", &lieu, "thumb"),
-                    base36(connue.version)
+                    vignettes::version_dans_l_adresse(version)
                 );
                 objet.insert("thumbUrl".into(), json!(url));
             }
             if media == "object" {
                 let image = adresse(etat, "pictures", &lieu, "picture");
                 objet.insert("pictureUrl".into(), json!(image));
-                if connue.is_none() {
+                if version.is_none() {
                     objet.insert("thumbUrl".into(), json!(image));
                 }
             }
@@ -265,7 +237,7 @@ fn vue_galerie(etat: &Etat, mut vue: Map<String, Value>, connues: &HashMap<Strin
                 objet.insert("waveUrl".into(), json!(adresse(etat, "waves", &lieu, "wave")));
             }
             if let Some(couleurs) = connue.and_then(|connue| connue.couleurs.clone()) {
-                objet.insert("colors".into(), couleurs);
+                objet.insert("colors".into(), json!(couleurs));
             }
         }
     }
@@ -336,7 +308,7 @@ fn vue_historique(etat: &Etat, mut fiche: Value) -> Value {
     fiche
 }
 
-async fn connues(etat: &Etat) -> Result<HashMap<String, Connue>, Probleme> {
+async fn connues(etat: &Etat) -> Result<HashMap<String, vignettes::Etat>, Probleme> {
     etat.base.faire(|connexion| vignettes::connues(connexion)).await
 }
 
@@ -345,6 +317,40 @@ async fn presence(etat: &Etat) -> Presence {
     tokio::task::spawn_blocking(move || Presence::lire(&sorties))
         .await
         .unwrap_or_else(|_| Presence::lire(std::path::Path::new("")))
+}
+
+/// Un fichier servi tel quel, entier ou par plages (`fichier_servi`). `immuable` : l'original d'une prise, que le
+/// navigateur garde pour de bon (une création n'est jamais réécrite sous la même adresse) ; pas dans la minute qui
+/// suit son écriture, sa fiche y entre juste après la création.
+async fn servir_fichier(entetes: &HeaderMap, chemin: &std::path::Path, mime: &str, immuable: bool) -> Resultat {
+    let mut reponse = fichier_servi::servir(chemin, mime, entetes).await?;
+    let pose = std::fs::metadata(chemin)
+        .and_then(|info| info.modified())
+        .ok()
+        .and_then(|quand| std::time::SystemTime::now().duration_since(quand).ok())
+        .is_some_and(|age| age > std::time::Duration::from_secs(60));
+    let servi = matches!(reponse.status(), StatusCode::OK | StatusCode::PARTIAL_CONTENT);
+    if immuable && pose && servi {
+        reponse.headers_mut().insert(
+            axum::http::header::CACHE_CONTROL,
+            axum::http::HeaderValue::from_static("private, max-age=31536000, immutable"),
+        );
+    }
+    Ok(reponse)
+}
+
+/// Des octets déjà lus, servis entiers (la couverture d'une conversation).
+fn octets_servis(contenu: Vec<u8>, mime: &str) -> Response {
+    let longueur = contenu.len();
+    let mut reponse = Response::new(Body::from(contenu));
+    if let Ok(valeur) = axum::http::HeaderValue::from_str(mime) {
+        reponse.headers_mut().insert(axum::http::header::CONTENT_TYPE, valeur);
+    }
+    reponse.headers_mut().insert(
+        axum::http::header::CONTENT_LENGTH,
+        axum::http::HeaderValue::from(longueur),
+    );
+    reponse
 }
 
 fn questions(question: &HashMap<String, String>, nom: &str) -> Option<String> {
@@ -590,22 +596,21 @@ async fn joindre(State(etat): State<Etat>, requete: Request) -> Resultat {
     Ok(json(StatusCode::CREATED, &reponse))
 }
 
-async fn servir_piece(etat: &Etat, methode: &Method, entetes: &HeaderMap, id: &str, fichier: &str) -> Resultat {
+async fn servir_piece(etat: &Etat, entetes: &HeaderMap, id: &str, fichier: &str) -> Resultat {
     let historique = etat.dossiers.historique.clone();
     let (id, fichier) = (id.to_string(), fichier.to_string());
     let (chemin, mime) = tokio::task::spawn_blocking(move || conversations::piece_jointe(&historique, &id, &fichier))
         .await
         .map_err(Probleme::interne)??;
-    Ok(medias_servis::servir(methode, entetes, &chemin, mime, false).await?)
+    servir_fichier(entetes, &chemin, mime, false).await
 }
 
 async fn piece_jointe(
     State(etat): State<Etat>,
-    methode: Method,
     entetes: HeaderMap,
     Path((id, fichier)): Path<(String, String)>,
 ) -> Resultat {
-    servir_piece(&etat, &methode, &entetes, &id, &fichier).await
+    servir_piece(&etat, &entetes, &id, &fichier).await
 }
 
 fn cle_donnee(question: &HashMap<String, String>) -> String {
@@ -614,7 +619,6 @@ fn cle_donnee(question: &HashMap<String, String>) -> String {
 
 async fn piece_jointe_signee(
     State(etat): State<Etat>,
-    methode: Method,
     entetes: HeaderMap,
     Path((id, fichier)): Path<(String, String)>,
     Query(question): Query<HashMap<String, String>>,
@@ -625,13 +629,12 @@ async fn piece_jointe_signee(
         &format!("{id}/{fichier}"),
         "attachment",
     )?;
-    servir_piece(&etat, &methode, &entetes, &id, &fichier).await
+    servir_piece(&etat, &entetes, &id, &fichier).await
 }
 
 /// Ce que montre la couverture d'une conversation : sa vignette quand il y en a une, sinon l'image elle-même.
 async fn couverture(
     State(etat): State<Etat>,
-    methode: Method,
     Path(id): Path<String>,
     Query(question): Query<HashMap<String, String>>,
 ) -> Resultat {
@@ -646,7 +649,7 @@ async fn couverture(
         })
         .await?;
     match trouvee {
-        Some((octets, mime)) => Ok(medias_servis::octets(&methode, octets, mime)),
+        Some((octets, mime)) => Ok(octets_servis(octets, mime)),
         None => {
             // Rien à montrer (des vidéos sans vignette encore) : une réponse vide, que la page lit « pas de couverture ».
             let mut reponse = Response::new(Body::empty());
@@ -796,27 +799,25 @@ async fn source_d_une_sortie(etat: &Etat, conversation: String, id: String, rang
     Ok(source)
 }
 
-async fn servir_original(etat: &Etat, methode: &Method, entetes: &HeaderMap, source: Source) -> Resultat {
+async fn servir_original(etat: &Etat, entetes: &HeaderMap, source: Source) -> Resultat {
     let sorties = etat.dossiers.sorties.clone();
     let (chemin, mime, _) = tokio::task::spawn_blocking(move || media_genere(&sorties, &source))
         .await
         .map_err(Probleme::interne)??;
-    Ok(medias_servis::servir(methode, entetes, &chemin, mime, true).await?)
+    servir_fichier(entetes, &chemin, mime, true).await
 }
 
 async fn original_api(
     State(etat): State<Etat>,
-    methode: Method,
     entetes: HeaderMap,
     Path((conversation, id, rang)): Path<(String, String, String)>,
 ) -> Resultat {
     let source = source_d_une_sortie(&etat, conversation, id, &rang).await?;
-    servir_original(&etat, &methode, &entetes, source).await
+    servir_original(&etat, &entetes, source).await
 }
 
 async fn original(
     State(etat): State<Etat>,
-    methode: Method,
     entetes: HeaderMap,
     Path((conversation, id, rang)): Path<(String, String, String)>,
     Query(question): Query<HashMap<String, String>>,
@@ -832,12 +833,11 @@ async fn original(
                 probleme
             }
         })?;
-    servir_original(&etat, &methode, &entetes, source).await
+    servir_original(&etat, &entetes, source).await
 }
 
 async fn image_d_objet(
     State(etat): State<Etat>,
-    methode: Method,
     entetes: HeaderMap,
     Path((conversation, id, rang)): Path<(String, String, String)>,
     Query(question): Query<HashMap<String, String>>,
@@ -866,7 +866,7 @@ async fn image_d_objet(
     let (chemin, mime, _) = tokio::task::spawn_blocking(move || media_genere(&sorties, &image))
         .await
         .map_err(Probleme::interne)??;
-    Ok(medias_servis::servir(&methode, &entetes, &chemin, mime, false).await?)
+    servir_fichier(&entetes, &chemin, mime, false).await
 }
 
 async fn galerie_ecrire(State(etat): State<Etat>, requete: Request) -> Resultat {
@@ -1185,35 +1185,18 @@ async fn studio_supprimer(State(etat): State<Etat>, requete: Request) -> Resulta
             if mise.is_none() {
                 prises::retirer_de_la_session(&session, &proprietaire, &cible, rang);
             }
-            vignettes::oublier(&transaction, &donnees, &proprietaire, Some(&cible), rang)?;
+            let oubli = match rang {
+                Some(rang) => vignettes::Oubli::Sortie(
+                    proprietaire.clone(),
+                    cible.clone(),
+                    u32::try_from(rang).unwrap_or(u32::MAX),
+                ),
+                None => vignettes::Oubli::Creation(proprietaire.clone(), cible.clone()),
+            };
+            vignettes::oublier_dans(&transaction, &donnees, &oubli)?;
             transaction.commit().sql()?;
             Ok(mise.is_some())
         })
         .await?;
     ok(&json!({ "removed": id, "binned": mise }))
-}
-
-#[cfg(test)]
-mod essais {
-    use super::*;
-
-    #[test]
-    fn la_version_d_une_vignette_s_ecrit_en_base_36() {
-        assert_eq!(base36(0), "0");
-        assert_eq!(base36(35), "z");
-        assert_eq!(base36(1_765_000_000_000), "mitvfg1s");
-    }
-
-    #[test]
-    fn la_liste_des_routes_ne_tient_plus_celles_portees() {
-        for route in NON_PORTEES {
-            assert!(
-                route.chemin.contains("resources")
-                    || route.chemin.contains("montages")
-                    || route.chemin.contains("distribution"),
-                "{} est portée ici",
-                route.chemin
-            );
-        }
-    }
 }

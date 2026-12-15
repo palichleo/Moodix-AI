@@ -13,10 +13,16 @@ publish = false
 moodix-core = { path = "crates/moodix-core" }
 moodix-store = { path = "crates/moodix-store" }
 moodix-machine = { path = "crates/moodix-machine" }
+moodix-models = { path = "crates/moodix-models" }
 moodix-engines = { path = "crates/moodix-engines" }
 moodix-create = { path = "crates/moodix-create" }
 moodix-server = { path = "crates/moodix-server" }
 moodix-net = { path = "crates/moodix-net" }
+
+# Les références, les bobines, la Distribution et les vignettes (étape 2).
+base64 = "0.22"
+tokio-util = { version = "0.7", features = ["io"] }
+unicode-normalization = "0.1"
 
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
 bytes = "1"
@@ -36,6 +42,8 @@ rand = "0.9"
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "stream"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rusqlite = { version = "0.41", features = ["bundled", "backup"] }
+# Les modèles (moodix-models) : les motifs qui reconnaissent les fichiers d'une famille.
+regex = "1"
 serde = { version = "1", features = ["derive"] }
 # L'ordre des clés est gardé : un texte lu par un modèle se recopie au caractère près.
 serde_json = { version = "1", features = ["preserve_order"] }
@@ -51,10 +59,7 @@ uuid = { version = "1", features = ["v4"] }
 # Idem sous Windows (Job Object, fils suspendus).
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Threading"] }
 
-# Les fiches (étape 2) : les motifs des noms et des textes repris de l'ancien code, les images en data URL,
-# les dates ISO 8601 comme `toISOString`.
-base64 = "0.22"
-regex = "1"
+# Les fiches (étape 2) : les dates ISO 8601 comme `toISOString`.
 time = { version = "0.3", features = ["formatting", "parsing"] }
 
 [workspace.lints.rust]

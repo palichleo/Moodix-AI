@@ -37,8 +37,8 @@ pub fn couverture(
             continue;
         }
         let creation = source["runId"].as_str().unwrap_or_default();
-        let cle = vignettes::cle(&id, creation, 0);
-        if connues.contains_key(&cle)
+        let cle = vignettes::nom(&id, creation, 0);
+        if connues.get(&cle).is_some_and(|connue| connue.version.is_some())
             && let Ok(octets) = std::fs::read(vignettes::chemin(donnees, &cle))
         {
             return Ok(Some((octets, "image/jpeg")));

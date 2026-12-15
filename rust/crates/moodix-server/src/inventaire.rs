@@ -118,6 +118,15 @@ pub fn non_portee(methode: &Method, chemin: &str) -> Option<RouteConnue> {
         .map(|(_, route)| route)
 }
 
+/// La réponse d'une route connue pas encore portée (501), aussi pour une route portée dont le chemin en prend une
+/// plus précise (`GET /api/montages/autoexport` sous `GET /api/montages/{projet}`).
+pub fn reponse_non_portee(route: RouteConnue) -> Response {
+    let probleme = Probleme::new(Code::RouteNonPortee)
+        .avec("route", format!("{} {}", route.methode.nom(), route.chemin))
+        .avec("etape", route.etape);
+    Erreur(probleme).into_response()
+}
+
 /// Ce qu'aucune route ne prend.
 pub async fn ailleurs(State(etat): State<Etat>, requete: Request) -> Response {
     let (parties, corps) = requete.into_parts();
@@ -132,10 +141,7 @@ pub async fn ailleurs(State(etat): State<Etat>, requete: Request) -> Response {
         return reponse;
     }
     if let Some(route) = non_portee(&parties.method, chemin) {
-        let probleme = Probleme::new(Code::RouteNonPortee)
-            .avec("route", format!("{} {}", route.methode.nom(), route.chemin))
-            .avec("etape", route.etape);
-        return Erreur(probleme).into_response();
+        return reponse_non_portee(route);
     }
     if !chemin.starts_with("/api/") {
         return Erreur(Probleme::new(Code::PageIntrouvable)).into_response();
@@ -158,16 +164,16 @@ mod essais {
     fn le_modele_le_plus_precis_l_emporte() {
         let autoexport = non_portee(&Method::GET, "/api/montages/autoexport").unwrap();
         assert_eq!(autoexport.domaine, Domaine::Medias);
-        let bobines = non_portee(&Method::GET, "/api/montages/inbox").unwrap();
-        assert_eq!(bobines.domaine, Domaine::Donnees);
+        // Les bobines d'un projet sont portées : seule la route plus précise reste à porter.
+        assert!(non_portee(&Method::GET, "/api/montages/inbox").is_none());
         assert!(non_portee(&Method::GET, "/api/montages").is_none());
         assert!(non_portee(&Method::GET, "/api/gallery//x").is_none());
     }
 
     #[test]
     fn get_prend_head_et_pas_post() {
-        assert!(non_portee(&Method::HEAD, "/media/thumbs/a/b/0").is_some());
-        assert!(non_portee(&Method::POST, "/media/thumbs/a/b/0").is_none());
+        assert!(non_portee(&Method::HEAD, "/media/films/a/b/0").is_some());
+        assert!(non_portee(&Method::POST, "/media/films/a/b/0").is_none());
     }
 
     #[test]

@@ -9,8 +9,8 @@
 
 mod corps;
 mod etat;
+mod fichier_servi;
 mod inventaire;
-mod medias_servis;
 mod page;
 mod reponse;
 mod routes;

@@ -23,15 +23,18 @@
 //! place du disque cible, puis les copie, AVANT d'ouvrir la base : la transaction ne reste jamais ouverte pendant
 //! des dizaines de Gio. Une copie passe par un nom temporaire puis un renommage : une reprise interrompue se relance
 //! sans doublon ni fichier à moitié copié. Puis chaque partie écrit ses fiches (`reprendre`) dans une seule
-//! transaction, dans l'ordre : réglages, projets, conversations, prises, puis références, bobines, distribution.
+//! transaction, dans l'ordre : réglages, projets, conversations, prises, puis références, bobines, distribution,
+//! vignettes.
 
 mod conversations;
 mod prises;
 mod reglages;
-// Écrites par la partie « références, bobines, distribution, vignettes » (même forme : `medias` et `reprendre`).
-// mod bobines;
-// mod distribution;
-// mod references;
+// Les fiches des références, des bobines, de la Distribution et des vignettes : elles lisent `data/` de l'ancien
+// dossier (le dossier des données de l'application d'avant).
+mod bobines;
+mod distribution;
+mod references;
+mod vignettes;
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -57,7 +60,8 @@ pub struct Copie {
 #[derive(Debug, Default)]
 pub struct Rapport {
     comptes: BTreeMap<&'static str, BTreeMap<&'static str, u64>>,
-    ecartes: BTreeMap<&'static str, BTreeMap<String, u64>>,
+    /// Chaque chose écartée, dans l'ordre : sa partie et pourquoi.
+    pub ecarts: Vec<(&'static str, String)>,
 }
 
 impl Rapport {
@@ -68,12 +72,7 @@ impl Rapport {
 
     /// Une chose écartée de `partie`, et pourquoi (une raison, jamais un contenu).
     pub fn ecarter(&mut self, partie: &'static str, raison: impl Into<String>) {
-        *self
-            .ecartes
-            .entry(partie)
-            .or_default()
-            .entry(raison.into())
-            .or_default() += 1;
+        self.ecarts.push((partie, raison.into()));
     }
 
     pub fn compte(&self, partie: &str, quoi: &str) -> u64 {
@@ -84,13 +83,36 @@ impl Rapport {
             .unwrap_or(0)
     }
 
+    /// Les choses écartées de `partie`.
     pub fn ecartes(&self, partie: &str) -> u64 {
-        self.ecartes.get(partie).map_or(0, |raisons| raisons.values().sum())
+        self.ecarts.iter().filter(|(sienne, _)| *sienne == partie).count() as u64
     }
 
+    /// Le rapport tel qu'il est gardé (table `reprises`) et dit : les comptes, et les écarts comptés par raison.
     pub fn json(&self) -> Value {
-        json!({ "comptes": self.comptes, "ecartes": self.ecartes })
+        let mut ecartes: BTreeMap<&str, BTreeMap<&str, u64>> = BTreeMap::new();
+        for (partie, raison) in &self.ecarts {
+            *ecartes.entry(partie).or_default().entry(raison.as_str()).or_default() += 1;
+        }
+        json!({ "comptes": self.comptes, "ecartes": ecartes })
     }
+}
+
+/// Les noms des entrées d'un dossier de l'ancien dossier (vide s'il n'existe pas), triés, avec leur type (un lien
+/// n'est jamais suivi).
+pub(crate) fn entrees(dossier: &Path) -> io::Result<Vec<(String, fs::FileType)>> {
+    let lues = match fs::read_dir(dossier) {
+        Ok(lues) => lues,
+        Err(erreur) if erreur.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(erreur) => return Err(erreur),
+    };
+    let mut trouvees = Vec::new();
+    for entree in lues {
+        let entree = entree?;
+        trouvees.push((entree.file_name().to_string_lossy().into_owned(), entree.file_type()?));
+    }
+    trouvees.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(trouvees)
 }
 
 /// Ce que la reprise a fait.
@@ -122,9 +144,11 @@ pub fn reprendre(ancien: &Path, cible: &Dossiers) -> Result<Faite, Probleme> {
     let mut copies = Vec::new();
     copies.extend(conversations::medias(ancien, cible, &mut rapport)?);
     copies.extend(prises::medias(ancien, cible, &mut rapport)?);
-    // copies.extend(references::medias(ancien, cible, &mut rapport)?);
-    // copies.extend(bobines::medias(ancien, cible, &mut rapport)?);
-    // copies.extend(distribution::medias(ancien, cible, &mut rapport)?);
+    let data = ancien.join("data");
+    copies.extend(references::medias(&data, cible, &mut rapport)?);
+    copies.extend(bobines::medias(&data, cible, &mut rapport)?);
+    copies.extend(distribution::medias(&data, cible, &mut rapport)?);
+    copies.extend(vignettes::medias(&data, cible, &mut rapport)?);
     copier(&copies, &cible.donnees, &mut rapport)?;
     let en_cours = PathBuf::from(format!("{}.reprise", base.display()));
     retirer_base(&en_cours);
@@ -158,9 +182,11 @@ fn ecrire_la_base(ancien: &Path, cible: &Dossiers, chemin: &Path, rapport: &mut 
         reglages::reprendre(&transaction, ancien, cible, rapport)?;
         conversations::reprendre(&transaction, ancien, cible, rapport)?;
         prises::reprendre(&transaction, ancien, cible, rapport)?;
-        // references::reprendre(&transaction, ancien, cible, rapport)?;
-        // bobines::reprendre(&transaction, ancien, cible, rapport)?;
-        // distribution::reprendre(&transaction, ancien, cible, rapport)?;
+        let data = ancien.join("data");
+        references::reprendre(&transaction, &data, cible, rapport)?;
+        bobines::reprendre(&transaction, &data, cible, rapport)?;
+        distribution::reprendre(&transaction, &data, cible, rapport)?;
+        vignettes::reprendre(&transaction, &data, cible, rapport)?;
         transaction
             .execute(
                 "INSERT INTO reprises (ancien_dossier, faite_le, rapport) VALUES (?1, ?2, ?3)",
@@ -308,3 +334,5 @@ pub(crate) fn lire_json(chemin: &Path, max: u64) -> Lu {
 
 #[cfg(test)]
 mod essais;
+#[cfg(test)]
+mod essais_des_parties;
