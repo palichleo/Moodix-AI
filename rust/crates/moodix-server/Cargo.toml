@@ -10,6 +10,8 @@ publish.workspace = true
 moodix-core.workspace = true
 moodix-create.workspace = true
 moodix-engines.workspace = true
+moodix-machine.workspace = true
+moodix-models.workspace = true
 moodix-store.workspace = true
 
 axum.workspace = true
@@ -29,6 +31,7 @@ tower.workspace = true
 # Les fichiers des références servis au fil de l'envoi.
 tokio-util.workspace = true
 tracing.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 base64.workspace = true

@@ -10,6 +10,7 @@ use moodix_core::evenements::Fil;
 use moodix_core::file::File;
 use moodix_engines::python::MoteurPython;
 use moodix_store::Base;
+use moodix_store::prises::Session;
 
 use crate::page::Page;
 
@@ -19,6 +20,8 @@ pub struct Etat(Arc<Interieur>);
 pub struct Interieur {
     pub dossiers: Dossiers,
     pub base: Base,
+    /// Ce que les fiches gardent pour la session : les prises jamais écrites, les copies pour le modèle.
+    pub session: Arc<Session>,
     pub page: Page,
     /// La clé de la page, tirée à chaque lancement : `Authorization: Bearer …` sur `/api/`.
     pub jeton: String,
@@ -35,6 +38,10 @@ pub struct Interieur {
     pub moteur_python: MoteurPython,
     /// Donné pour arrêter le serveur proprement.
     pub arret: Annulation,
+    /// La machine : l'ordinateur en direct (moodix-machine).
+    pub machine: crate::routes::machine::Machine,
+    /// Les builds de llama.cpp (moodix-models).
+    pub llama: crate::routes::llama::Llama,
 }
 
 impl Etat {

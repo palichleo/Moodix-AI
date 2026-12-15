@@ -3,10 +3,9 @@
 //! - `moteur` : le processus et son protocole (lib/generation-worker.mjs), `protocole` : les lignes échangées.
 //! - `environnement` : uv, son Python, les bibliothèques (lib/python-environment.mjs).
 //! - `service` : ce que le reste de Moodix en voit (`MoteurPython` : préparer, créer, annuler, libérer, état).
-//! - `materiel` : ce qui rend la création locale possible ici ou non ; `composants` : les versions pour les
-//!   Paramètres ; `progression`, `echec` : la barre et les échecs dits à l'utilisateur.
+//! - `materiel` : ce qui rend la création locale possible ici ou non ; `progression`, `echec` : la barre et les
+//!   échecs dits à l'utilisateur. Les versions pour les Paramètres : `moodix_machine::composants`.
 
-pub mod composants;
 pub mod echec;
 pub mod environnement;
 pub mod etat;

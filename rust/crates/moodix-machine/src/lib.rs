@@ -5,19 +5,27 @@
 //! - `cartes`, `affectation` : les cartes graphiques nommées, les choix de l'utilisateur, où chaque moteur tourne
 //!   et ce qu'il reçoit pour cela (public/graphics-cards.mjs, lib/gpu-devices.mjs).
 //!
-//! À venir dans cette étape :
+//! - `commande` : demander quelque chose à un programme du système, borné dans le temps.
+//! - `detection`, `composants` : la machine pour le choix de llama.cpp (`detectDevice`), les versions de ce sur
+//!   quoi Moodix tourne (lib/components.mjs).
 //! - `direct` : l'ordinateur en direct, sa carte, sa mémoire, son processeur, le disque des modèles (lib/system-live.mjs).
-//! - `systeme` : choisir un fichier (lib/file-picker.mjs), ouvrir un dossier ou un lien (lib/open-folder.mjs).
+//! - `systeme` : choisir un fichier, ouvrir un dossier ou un lien, le raccourci du Bureau (lib/file-picker.mjs,
+//!   lib/open-folder.mjs, lib/desktop-shortcut.mjs).
 //!
 //! Ne dépend que de `moodix-core`.
 
 pub mod affectation;
 pub mod cartes;
+pub mod commande;
+pub mod composants;
+pub mod detection;
+pub mod direct;
 #[allow(
     unsafe_code,
     reason = "appels du système (Job Object, prctl, kill, kqueue), chacun commenté"
 )]
 pub mod processus;
+pub mod systeme;
 
 use serde_json::{Value, json};
 

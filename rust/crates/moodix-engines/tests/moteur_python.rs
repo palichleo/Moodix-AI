@@ -26,12 +26,12 @@ use std::time::Duration;
 use futures_util::future::BoxFuture;
 use moodix_core::file::File;
 use moodix_core::{Annulation, Code};
-use moodix_engines::python::composants::Reponse;
 use moodix_engines::python::environnement::{OptionsEnvironnement, Os, Sortie, Systeme};
 use moodix_engines::python::etat::EtatMoteur;
 use moodix_engines::python::moteur::{Demarrage, Moteur, Options, OptionsDemande};
 use moodix_engines::python::protocole::Methode;
 use moodix_engines::python::{MoteurPython, OptionsMoteurPython};
+use moodix_machine::commande::Reponse;
 use moodix_machine::processus::{self, Commande};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -592,7 +592,7 @@ fn service(systeme: Systeme, nvidia: bool, donnees: &std::path::Path) -> (Moteur
     options.systeme = systeme;
     // Le Python de l'utilisateur : ce programme, en faux moteur.
     options.reglages.python = Some(std::env::current_exe().unwrap());
-    options.interroger = Arc::new(move |_| {
+    options.nvidia = Arc::new(move || {
         let sortie = nvidia.then(|| "NVIDIA GeForce RTX 4070 SUPER, 610.88, 12282\n".to_owned());
         Box::pin(async move { sortie.map(|sortie| Reponse { code: Some(0), sortie }) })
     });
@@ -689,7 +689,7 @@ async fn sans_carte_nvidia_ni_sur_un_mac_rien_ne_s_installe() {
             dossier.path().join("sorties"),
         );
         options.systeme = systeme;
-        options.interroger = Arc::new(move |_| {
+        options.nvidia = Arc::new(move || {
             let sortie = nvidia.then(|| "NVIDIA GeForce RTX 4070 SUPER, 610.88, 12282\n".to_owned());
             Box::pin(async move { sortie.map(|sortie| Reponse { code: Some(0), sortie }) })
         });

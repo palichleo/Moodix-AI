@@ -1,0 +1,305 @@
+//! Ce qu'une prise effacée pour de bon laisse sur le disque, parti avec elle (lib/erase-media.mjs) : son fichier
+//! dans le dossier des sorties, l'image à côté d'un objet en 3D, la fiche que le moteur a écrite d'elle
+//! (`output-manifests/<nom>.json`, son travail et son prompt), les lignes de ce travail dans le journal des
+//! générations, et les caches faits des prompts (vidés en entier : rien n'y dit à qui).
+//!
+//! Jamais autre chose, jamais dans le doute. Un fichier part seulement :
+//! - trouvé comme une prise le lit (`medias::fichier_genere`) : dans le dossier des sorties, aucun lien ;
+//! - s'il n'a qu'un nom (jamais un fichier lié d'ailleurs) ;
+//! - si aucune autre prise ne le nomme, vivante ou à la corbeille (`prises::sources_citees`).
+//!
+//! Ce que Windows tient un instant (un lecteur, l'indexation) est réessayé une seconde environ, puis gardé dans la
+//! base (`reglages`, clé `effacements` : leur dossier et leur nom, rien d'autre) et réessayé à chaque lancement et
+//! à chaque passage des corbeilles. La file est écrite dans la transaction qui retire les prises : un arrêt entre
+//! les deux laisse le fichier au passage suivant, jamais sur le disque pour toujours.
+
+use std::fs;
+use std::io;
+use std::path::Path;
+use std::time::Duration;
+
+use moodix_core::Probleme;
+use rusqlite::Connection;
+use serde_json::{Value, json};
+
+use crate::medias::{Source, fichier_genere, un_seul_nom};
+use crate::prises::{Session, sources_citees};
+use crate::reglages::{Cle, ecrire_dans, lire_dans};
+use crate::texte::motifs;
+
+/// Les caches faits des prompts (lib/maquette.mjs, runner/models/conditioning.py), sous le dossier des données.
+pub const CACHES_DES_PROMPTS: [[&str; 2]; 3] = [
+    ["generation-cache", "conditioning"],
+    ["generation-cache", "scenes"],
+    ["runner-input", "maquette"],
+];
+const ESSAIS: u32 = 12;
+
+#[derive(Debug, Default)]
+struct File {
+    fichiers: Vec<Source>,
+    travaux: Vec<String>,
+    caches: bool,
+}
+
+fn lire_file(connexion: &Connection) -> Result<File, Probleme> {
+    let Some(gardee) = lire_dans(connexion, Cle::Effacements)? else {
+        return Ok(File::default());
+    };
+    let fichiers = gardee
+        .get("files")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Source::depuis)
+        .collect();
+    let travaux = gardee
+        .get("jobs")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(|travail| motifs::uuid().is_match(&travail.to_ascii_lowercase()))
+        .map(str::to_string)
+        .collect();
+    Ok(File {
+        fichiers,
+        travaux,
+        caches: gardee.get("caches") == Some(&Value::Bool(true)),
+    })
+}
+
+fn ecrire_file(connexion: &Connection, file: &File) -> Result<(), Probleme> {
+    if file.fichiers.is_empty() && file.travaux.is_empty() && !file.caches {
+        return ecrire_dans(connexion, Cle::Effacements, None);
+    }
+    let fichiers: Vec<Value> = file
+        .fichiers
+        .iter()
+        .map(|source| json!({ "subfolder": source.dossier, "filename": source.nom }))
+        .collect();
+    ecrire_dans(
+        connexion,
+        Cle::Effacements,
+        Some(&json!({ "version": 1, "files": fichiers, "jobs": file.travaux, "caches": file.caches })),
+    )
+}
+
+/// Les fichiers de `sources` à effacer, gardés dans la file (dans la transaction qui retire leurs prises).
+pub fn retenir(connexion: &Connection, sources: &[Source]) -> Result<(), Probleme> {
+    let mut file = lire_file(connexion)?;
+    for source in sources {
+        if !file.fichiers.iter().any(|connu| connu.cle() == source.cle()) {
+            file.fichiers.push(source.clone());
+        }
+    }
+    file.caches = true;
+    ecrire_file(connexion, &file)
+}
+
+/// Ce que la file a effacé, et ce qui attend encore.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Bilan {
+    pub effaces: Vec<Source>,
+    pub en_attente: Vec<Source>,
+}
+
+/// Où vivent les fichiers que l'effacement touche.
+pub struct Lieux<'a> {
+    pub sorties: &'a Path,
+    pub donnees: &'a Path,
+}
+
+/// Ce qui attend dans la file, effacé s'il peut l'être maintenant. `occupe` : une création en cours (le journal
+/// des générations et les caches attendent sa fin).
+pub fn vider(connexion: &Connection, session: &Session, lieux: &Lieux<'_>, occupe: bool) -> Result<Bilan, Probleme> {
+    let mut file = lire_file(connexion)?;
+    let mut bilan = Bilan::default();
+    if !file.fichiers.is_empty() {
+        let citees = sources_citees(connexion, session)?;
+        for source in std::mem::take(&mut file.fichiers) {
+            if citees.contains(&source.cle()) {
+                tracing::info!(
+                    "fichier gardé, une autre prise le nomme : {}/{}",
+                    source.dossier,
+                    source.nom
+                );
+                continue;
+            }
+            match effacer(&source, lieux, &mut file.travaux) {
+                Effet::Tenu => bilan.en_attente.push(source),
+                Effet::Efface => bilan.effaces.push(source),
+                Effet::Garde => {}
+            }
+        }
+        file.fichiers = bilan.en_attente.clone();
+    }
+    if (!file.travaux.is_empty() || file.caches) && !occupe {
+        nettoyer_journal(lieux.donnees, &file.travaux);
+        file.travaux.clear();
+        if file.caches {
+            for parties in CACHES_DES_PROMPTS {
+                let chemin = lieux.donnees.join(parties[0]).join(parties[1]);
+                match fs::remove_dir_all(&chemin) {
+                    Ok(()) => {}
+                    Err(erreur) if erreur.kind() == io::ErrorKind::NotFound => {}
+                    Err(erreur) => tracing::warn!("cache non vidé : {erreur}"),
+                }
+            }
+            file.caches = false;
+        }
+    }
+    ecrire_file(connexion, &file)?;
+    Ok(bilan)
+}
+
+enum Effet {
+    Efface,
+    /// Windows le refuse : réessayé plus tard.
+    Tenu,
+    /// Jamais : son chemin n'est pas sûr, ou il a plusieurs noms.
+    Garde,
+}
+
+/// Un fichier qui peut partir : ordinaire, un seul nom.
+fn effacable(chemin: &Path) -> bool {
+    fs::symlink_metadata(chemin)
+        .is_ok_and(|info| info.is_file() && !info.file_type().is_symlink() && un_seul_nom(&info))
+}
+
+fn effacer(source: &Source, lieux: &Lieux<'_>, travaux: &mut Vec<String>) -> Effet {
+    let chemin = match fichier_genere(lieux.sorties, source) {
+        Ok((chemin, _)) => Some(chemin),
+        Err(probleme) if probleme.statut == 404 => None,
+        Err(_) => {
+            tracing::info!(
+                "fichier gardé, son chemin n'est pas sûr : {}/{}",
+                source.dossier,
+                source.nom
+            );
+            return Effet::Garde;
+        }
+    };
+    if let Some(chemin) = &chemin
+        && !effacable(chemin)
+    {
+        tracing::info!("fichier gardé, il a plusieurs noms : {}/{}", source.dossier, source.nom);
+        return Effet::Garde;
+    }
+    // L'image à côté d'un objet en 3D, vérifiée de même.
+    let image = source
+        .image_d_objet()
+        .and_then(|image| fichier_genere(lieux.sorties, &image).ok())
+        .map(|(chemin, _)| chemin)
+        .filter(|chemin| effacable(chemin));
+    // La fiche du moteur, nommée d'après la création, dans son dossier : son travail est lu avant qu'elle parte.
+    let nom = match source.nom.rsplit_once('.') {
+        Some((nom, _)) => nom,
+        None => source.nom.as_str(),
+    };
+    let nom_sur = !nom.is_empty()
+        && nom.len() <= 160
+        && nom.chars().next().is_some_and(|c| c.is_ascii_alphanumeric())
+        && nom.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+    let fiche = nom_sur
+        .then(|| lieux.donnees.join("output-manifests").join(format!("{nom}.json")))
+        .filter(|fiche| effacable(fiche));
+    let travail = fiche
+        .as_ref()
+        .and_then(|fiche| fs::read(fiche).ok())
+        .and_then(|octets| serde_json::from_slice::<Value>(&octets).ok())
+        .and_then(|lue| lue.get("jobId").and_then(Value::as_str).map(str::to_string))
+        .filter(|travail| motifs::uuid().is_match(&travail.to_ascii_lowercase()));
+    for cible in [chemin, image, fiche].into_iter().flatten() {
+        if !retirer(&cible) {
+            return Effet::Tenu;
+        }
+    }
+    if let Some(travail) = travail
+        && !travaux.contains(&travail)
+    {
+        travaux.push(travail);
+    }
+    Effet::Efface
+}
+
+/// Un fichier retiré, réessayé une seconde environ quand Windows le tient. Faux : toujours tenu.
+fn retirer(chemin: &Path) -> bool {
+    for essai in 0..=ESSAIS {
+        match fs::remove_file(chemin) {
+            Ok(()) => return true,
+            Err(erreur) if erreur.kind() == io::ErrorKind::NotFound => return true,
+            Err(erreur)
+                if moodix_core::fichiers::refus_passager(&erreur)
+                    || erreur.kind() == io::ErrorKind::PermissionDenied =>
+            {
+                if essai == ESSAIS {
+                    return false;
+                }
+                std::thread::sleep(Duration::from_millis(u64::from((25 * (essai + 1)).min(100))));
+            }
+            Err(erreur) => {
+                tracing::warn!("fichier d'une prise effacée gardé : {erreur}");
+                return false;
+            }
+        }
+    }
+    false
+}
+
+/// Les lignes du journal des générations (`generation-journal.jsonl`) des travaux `travaux` : de la ligne qui
+/// commence chacun (`event: start`) à la suivante, le moteur en faisant un à la fois.
+fn nettoyer_journal(donnees: &Path, travaux: &[String]) {
+    if travaux.is_empty() {
+        return;
+    }
+    let chemin = donnees.join("generation-journal.jsonl");
+    let Ok(texte) = fs::read_to_string(&chemin) else {
+        return;
+    };
+    let lignes: Vec<&str> = texte.split('\n').collect();
+    let mut gardees = Vec::with_capacity(lignes.len());
+    let mut a_retirer = false;
+    for ligne in &lignes {
+        let lue = (!ligne.is_empty())
+            .then(|| serde_json::from_str::<Value>(ligne).ok())
+            .flatten();
+        if let Some(lue) = &lue
+            && lue.get("event").and_then(Value::as_str) == Some("start")
+        {
+            a_retirer = lue
+                .get("job")
+                .and_then(Value::as_str)
+                .is_some_and(|travail| travaux.iter().any(|voulu| voulu == travail));
+        }
+        if !a_retirer {
+            gardees.push(*ligne);
+        }
+    }
+    if gardees.len() != lignes.len()
+        && let Err(erreur) = moodix_core::fichiers::ecrire_entier(&chemin, gardees.join("\n").as_bytes())
+    {
+        tracing::warn!("journal des générations non nettoyé : {erreur}");
+    }
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+
+    #[test]
+    fn seules_les_lignes_des_travaux_effaces_quittent_le_journal_des_generations() {
+        let dossier = tempfile::tempdir().unwrap();
+        let un = "11111111-1111-4111-8111-111111111111";
+        let deux = "22222222-2222-4222-8222-222222222222";
+        let texte = format!(
+            "{{\"event\":\"start\",\"job\":\"{un}\"}}\n{{\"event\":\"step\"}}\n{{\"event\":\"start\",\"job\":\"{deux}\"}}\npas du json\n"
+        );
+        fs::write(dossier.path().join("generation-journal.jsonl"), &texte).unwrap();
+        nettoyer_journal(dossier.path(), &[un.to_string()]);
+        assert_eq!(
+            fs::read_to_string(dossier.path().join("generation-journal.jsonl")).unwrap(),
+            format!("{{\"event\":\"start\",\"job\":\"{deux}\"}}\npas du json\n")
+        );
+    }
+}

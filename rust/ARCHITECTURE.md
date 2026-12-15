@@ -78,7 +78,8 @@ du serveur appelle chacune et vérifie le 501 (une route portée et oubliée dan
 | systeme | server | 1 (8 pour `/api/lifecycle`, `/api/relaunch`) | 5 |
 | donnees | store | 2 | 47 |
 | machine | machine | 3 | 6 |
-| modeles | models | 3 | 27 |
+| modeles | models | 3 | 20 |
+| llama (llama.cpp, LLM conseillé) | models | 3 | 7 |
 | moteurs | engines | 4 | 22 |
 | creation | create | 5 | 33 |
 | agent | agent | 6 | 25 |
@@ -132,9 +133,15 @@ Ce que les transactions remplacent : les écritures en file (`pending`, `history
 entier, les copies `.prev`, les fichiers abîmés réparés à la lecture. Une conversation se lit et s'écrit en une
 transaction ; la révision protège toujours contre l'onglet qui écrit sur une copie périmée (409 `stale`).
 
-**La reprise de l'ancien dossier** : règles dans `moodix-store/src/reprise.rs` (jamais modifié, base neuve en une
-transaction, médias copiés et non déplacés, messages au caractère près, rapport de ce qui est écarté, numéros des
-prises gardés, clés vers le coffre).
+**La reprise de l'ancien dossier** : règles dans `moodix-store/src/reprise/mod.rs` (jamais modifié, médias copiés et
+non déplacés ni liés, AVANT la base et hors de sa transaction, place du disque vérifiée, nom temporaire puis
+renommage ; puis les fiches en une transaction dans une base neuve ; messages au caractère près, rapport de ce qui est
+écarté, numéros des prises gardés, clés vers le coffre). Chaque partie a `medias(ancien, cible, rapport)` et
+`reprendre(transaction, ancien, cible, rapport)`. `moodix reprendre <ancien> --data-dir <données>` la lance.
+
+**Corbeilles** : une conversation à la corbeille garde ses pièces jointes à leur place (`history/<id>/`) et ses prises ;
+seule sa ligne change. Les pièces jointes d'une conversation jamais enregistrée sont effacées 30 jours après leur
+dernier fichier. Une prise de la corbeille des prises garde sa ligne de sortie, marquée de son lot (`corbeille_lot`).
 
 ## 5. La file de travail
 
@@ -221,7 +228,8 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
 - **Les données** : `--data-dir`, sinon `MOODIX_DONNEES`, sinon le choix de l'installeur (`dossiers.json` dans le
   dossier de configuration : `%APPDATA%\Moodix`, `~/Library/Application Support/Moodix`, `$XDG_CONFIG_HOME/moodix`),
   sinon `%LOCALAPPDATA%\Moodix`, `~/Library/Application Support/Moodix/donnees`, `$XDG_DATA_HOME/moodix`.
-  Dedans : `moodix.sqlite`, `history/` (pièces jointes), `output/` (créations), `workflow/`, `journaux/`,
+  Dedans : `moodix.sqlite`, `history/` (pièces jointes), `output/` (créations), `output-manifests/` (les fiches
+  du moteur), `thumbnails/` (vignettes, films des prises), `workflow/`, `journaux/`,
   `media-secret`, `moodix.verrou`, `moodix.instance`.
 - **Le moteur Python** (`runner/`) est à côté de la page (`public/`), dans le dossier du programme ; son environnement
   dans `runtime/` des données. Celui d'une ancienne version reprise (`<ancien dossier>/data/runtime`) sert tel quel, à

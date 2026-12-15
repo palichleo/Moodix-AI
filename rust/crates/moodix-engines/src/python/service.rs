@@ -16,13 +16,12 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::sync::{OnceCell, mpsc};
 
-use super::composants::{Interroger, interroger};
 use super::environnement::{
     Environnement, EtatPreparation, OptionsEnvironnement, Systeme, dossier_ordinaire, environnement_verifie,
     octets_a_telecharger, preparable, variables,
 };
 use super::etat::{EtatMoteur, EtatMoteurCreation};
-use super::materiel::{Materiel, materiel, selon_le_systeme};
+use super::materiel::{InterrogerNvidia, Materiel, materiel, nvidia_smi, selon_le_systeme};
 use super::moteur::{Demarrage, Moteur, Options, OptionsDemande};
 use super::protocole::Methode;
 
@@ -63,8 +62,8 @@ pub struct OptionsMoteurPython {
     pub anciens: Vec<PathBuf>,
     pub reglages: ReglagesMoteur,
     pub systeme: Systeme,
-    /// Comment interroger un programme (`nvidia-smi`) ; les essais en donnent un autre.
-    pub interroger: Interroger,
+    /// Comment interroger `nvidia-smi` ; les essais en donnent un autre.
+    pub nvidia: InterrogerNvidia,
     /// Le moteur lui-même (sa commande, ses délais) ; rien : le vrai.
     pub moteur: Option<Options>,
     /// L'environnement (son exécuteur, ses sources) ; rien : le vrai, dans le dossier choisi.
@@ -86,7 +85,7 @@ impl OptionsMoteurPython {
             anciens: Vec::new(),
             reglages: ReglagesMoteur::default(),
             systeme: Systeme::courant(),
-            interroger: Arc::new(|question| Box::pin(interroger(question))),
+            nvidia: nvidia_smi(),
             moteur: None,
             environnement: None,
             cartes: None,
@@ -241,7 +240,7 @@ impl MoteurPython {
         *self
             .0
             .materiel
-            .get_or_init(|| materiel(self.0.options.systeme, &self.0.options.interroger))
+            .get_or_init(|| materiel(self.0.options.systeme, &self.0.options.nvidia))
             .await
     }
 
