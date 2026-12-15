@@ -307,6 +307,10 @@ pub fn desinstaller(disposition: &Disposition, donnees: bool, modeles: bool) -> 
         racine.join(disposition::INSTALLATION),
         racine.join(disposition::JOURNAL),
         disposition.lanceur(),
+        // Ce qu'une mise à jour ou une réparation a mis de côté en remplaçant un programme qui tournait.
+        paquet::avec_suffixe(&disposition.lanceur(), ".ancien"),
+        paquet::avec_suffixe(&disposition.installeur(), ".ancien"),
+        racine.join("lanceur.log"),
     ] {
         if fs::symlink_metadata(&chemin).is_ok() {
             retirer(&chemin, &mut fait);

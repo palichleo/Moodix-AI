@@ -112,3 +112,14 @@ async fn moodix_ouvert_refuse_la_desinstallation() {
     assert!(!moodix_ouvert(&choix.emplacements.donnees));
     desinstaller(&disposition, false, false).unwrap();
 }
+
+#[tokio::test]
+async fn desinstaller_retire_aussi_ce_qu_une_mise_a_jour_a_mis_de_cote() {
+    let ici = tempfile::tempdir().unwrap();
+    let (disposition, choix, _) = installe(ici.path(), &ici.path().join("r"), |_| {}).await;
+    fs::write(paquet::avec_suffixe(&disposition.installeur(), ".ancien"), b"x").unwrap();
+    fs::write(paquet::avec_suffixe(&disposition.lanceur(), ".ancien"), b"x").unwrap();
+    let fait = desinstaller(&disposition, false, false).unwrap();
+    assert!(fait.restes.is_empty(), "{:?}", fait.restes);
+    assert!(!choix.emplacements.programme.exists());
+}
