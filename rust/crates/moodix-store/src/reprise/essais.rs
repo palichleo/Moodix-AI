@@ -339,3 +339,35 @@ fn sans_compteurs_les_prises_d_avant_sont_numerotees_une_fois() {
     );
     assert_eq!(prises::dernier_numero(&connexion, PROJET).unwrap(), 2);
 }
+
+#[test]
+fn un_dossier_de_donnees_donne_a_l_application_d_avant_se_reprend_aussi() {
+    // `createApplication({ dataDir })` : `history/` et `output/` dans le dossier des données, ses fichiers à côté.
+    let racine = tempfile::tempdir().unwrap();
+    let ancien = racine.path().join("donnees");
+    ecrire(&ancien.join("config.json"), br#"{"contextSize":8192}"#);
+    ecrire(
+        &ancien.join("history").join(SAINE).join("conversation.json"),
+        &fiche(
+            SAINE,
+            "Bonjour",
+            "inbox",
+            json!([{ "role": "user", "content": "Bonjour" }]),
+        ),
+    );
+    let cible = Dossiers::depuis(racine.path().join("nouveau"), None, PathBuf::new());
+    let faite = reprendre(&ancien, &cible).unwrap();
+    assert_eq!(faite.rapport.compte("reglages", "config"), 1);
+    assert_eq!(faite.rapport.compte("conversations", "reprises"), 1);
+    // Le dossier ne tient que des réglages : c'est un ancien dossier quand même.
+    let seul = racine.path().join("seul");
+    ecrire(&seul.join("generation.json"), br#"{"enabled":true}"#);
+    let autre = Dossiers::depuis(racine.path().join("autre"), None, PathBuf::new());
+    assert_eq!(
+        reprendre(&seul, &autre)
+            .unwrap()
+            .rapport
+            .compte("reglages", "generation"),
+        1
+    );
+}

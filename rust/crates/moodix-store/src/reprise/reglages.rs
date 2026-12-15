@@ -9,7 +9,7 @@ use moodix_core::chemins::Dossiers;
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 
-use super::{Lu, Rapport, lire_json};
+use super::{Lu, Rapport, dossier_data, lire_json};
 use crate::reglages::{Cle, ecrire_dans};
 use crate::texte::{blanc_js, longueur};
 use crate::{Sql, conversations, preferences, projets};
@@ -22,7 +22,7 @@ pub(super) fn reprendre(
     _cible: &Dossiers,
     rapport: &mut Rapport,
 ) -> Result<(), Probleme> {
-    let data = ancien.join("data");
+    let data = dossier_data(ancien);
     // Les réglages du modèle de chat et de la génération, tels qu'écrits : leurs domaines les vérifient en les lisant.
     for (nom, cle) in [("config.json", Cle::Config), ("generation.json", Cle::Generation)] {
         match lire_json(&data.join(nom), 4 * 1024 * 1024) {

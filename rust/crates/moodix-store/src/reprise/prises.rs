@@ -53,7 +53,7 @@ pub(super) fn medias(ancien: &Path, cible: &Dossiers, rapport: &mut Rapport) -> 
             vers: cible.sorties.join(relatif),
         });
     }
-    let fiches = ancien.join("data").join("output-manifests");
+    let fiches = super::dossier_data(ancien).join("output-manifests");
     for chemin in fichiers_sous(&fiches) {
         if let Ok(relatif) = chemin.strip_prefix(&fiches) {
             copies.push(Copie {
@@ -327,7 +327,7 @@ fn projet_de(connexion: &Connection, conversation: &str) -> Result<String, Probl
 /// remonté : un numéro n'est jamais redonné.
 fn compteurs(connexion: &Connection, ancien: &Path, rapport: &mut Rapport) -> Result<(), Probleme> {
     let mut compteurs: HashMap<String, i64> = HashMap::new();
-    let lu = lire_json(&ancien.join("data").join("takes.json"), 8 * 1024 * 1024);
+    let lu = lire_json(&super::dossier_data(ancien).join("takes.json"), 8 * 1024 * 1024);
     let connus = match &lu {
         Lu::Json(gardes)
             if gardes.get("version") == Some(&json!(1)) && gardes.get("projects").is_some_and(Value::is_object) =>

@@ -122,11 +122,33 @@ pub struct Faite {
     pub base: PathBuf,
 }
 
-/// Si `ancien` est un dossier de Moodix : il a `history/`, `output/` ou `data/`.
+/// Les fichiers de données qu'un ancien dossier peut tenir à sa racine (quand l'application d'avant recevait un
+/// `dataDir` : `history/` et `output/` dedans, ses fichiers à côté).
+const FICHIERS_DE_DONNEES: [&str; 6] = [
+    "projects.json",
+    "takes.json",
+    "preferences.json",
+    "config.json",
+    "generation.json",
+    "history-journal.jsonl",
+];
+
+/// Si `ancien` est un dossier de Moodix : il a `history/`, `output/` ou `data/`, ou ses fichiers de données.
 fn est_un_ancien_dossier(ancien: &Path) -> bool {
-    ["history", "output", "data"]
-        .iter()
-        .any(|nom| fs::symlink_metadata(ancien.join(nom)).is_ok_and(|info| info.is_dir()))
+    let dossier = |nom: &str| fs::symlink_metadata(ancien.join(nom)).is_ok_and(|info| info.is_dir());
+    let fichier = |nom: &str| fs::symlink_metadata(ancien.join(nom)).is_ok_and(|info| info.is_file());
+    ["history", "output", "data"].into_iter().any(dossier) || FICHIERS_DE_DONNEES.into_iter().any(fichier)
+}
+
+/// Le dossier des données de l'application d'avant : `data/` du dossier de l'application (l'installation
+/// ordinaire), ou l'ancien dossier lui-même quand elle recevait un `dataDir` (`history/` et `output/` y sont aussi).
+pub(crate) fn dossier_data(ancien: &Path) -> PathBuf {
+    let data = ancien.join("data");
+    if fs::symlink_metadata(&data).is_ok_and(|info| info.is_dir()) {
+        data
+    } else {
+        ancien.to_path_buf()
+    }
 }
 
 /// Reprend l'ancien dossier `ancien` (celui de l'application d'avant, avec `history/`, `output/`, `data/`) dans
@@ -144,7 +166,7 @@ pub fn reprendre(ancien: &Path, cible: &Dossiers) -> Result<Faite, Probleme> {
     let mut copies = Vec::new();
     copies.extend(conversations::medias(ancien, cible, &mut rapport)?);
     copies.extend(prises::medias(ancien, cible, &mut rapport)?);
-    let data = ancien.join("data");
+    let data = dossier_data(ancien);
     copies.extend(references::medias(&data, cible, &mut rapport)?);
     copies.extend(bobines::medias(&data, cible, &mut rapport)?);
     copies.extend(distribution::medias(&data, cible, &mut rapport)?);
@@ -182,7 +204,7 @@ fn ecrire_la_base(ancien: &Path, cible: &Dossiers, chemin: &Path, rapport: &mut 
         reglages::reprendre(&transaction, ancien, cible, rapport)?;
         conversations::reprendre(&transaction, ancien, cible, rapport)?;
         prises::reprendre(&transaction, ancien, cible, rapport)?;
-        let data = ancien.join("data");
+        let data = dossier_data(ancien);
         references::reprendre(&transaction, &data, cible, rapport)?;
         bobines::reprendre(&transaction, &data, cible, rapport)?;
         distribution::reprendre(&transaction, &data, cible, rapport)?;

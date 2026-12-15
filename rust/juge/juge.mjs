@@ -22,7 +22,7 @@ const ici = dirname(fileURLToPath(import.meta.url)),
   rust = join(ici, '..'),
   depot = join(rust, '..'),
   EXE = process.platform === 'win32' ? '.exe' : '';
-const SCENARIOS = ['systeme', 'donnees', 'machine', 'modeles', 'moteurs', 'creation', 'agent', 'medias', 'installation'];
+const SCENARIOS = ['systeme', 'donnees', 'reprise', 'machine', 'modeles', 'moteurs', 'creation', 'agent', 'medias', 'installation'];
 
 function options(args) {
   const valeur = nom => (args.includes(nom) ? args[args.indexOf(nom) + 1] : null);
@@ -72,6 +72,8 @@ const ENTETES_COMPARES = ['content-type', 'cache-control', 'content-security-pol
 /** Joue une étape sur un serveur : sa réponse normalisée. */
 async function jouer(serveur, etape, ctx, valeurs, environnement) {
   const decrite = typeof etape === 'function' ? etape(environnement) : etape;
+  // Ce que l'étape fait d'abord sur le disque du serveur joué (un fichier effacé à la main).
+  if (decrite.avant) await decrite.avant();
   if (decrite.pause) {
     await new Promise(ok => setTimeout(ok, decrite.pause));
     return null;
@@ -133,6 +135,8 @@ async function derouler(scenario, sorte, choix, racine, relais) {
   const serveur = await demarrer(sorte === 'nouveau' ? 'nouveau' : 'ancien', dossiers, { depot, moodix: choix.nouveau });
   const ctx = normaliser.contexte([
     [dossiers.donnees, '<donnees>'],
+    // La base du nouveau serveur, faite par sa reprise du dossier préparé : les mêmes données pour la page.
+    [dossiers.nouvelles, '<donnees>'],
     [dossiers.modeles, '<modeles>'],
     [dossiers.bin, '<bin>'],
     [dossiers.journal, '<journal>'],
