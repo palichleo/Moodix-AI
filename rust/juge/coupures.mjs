@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { demarrer, demander, navigateur, navigateurPresent, preparer } from './serveurs.mjs';
+import { lancerCloud } from './faux/cloud.mjs';
 
 const ici = dirname(fileURLToPath(import.meta.url)),
   rust = join(ici, '..'),
@@ -31,7 +32,7 @@ async function relancer(dossiers, port = 0) {
   const processus = spawn(
     moodix,
     ['serve', '--port', String(port), '--data-dir', dossiers.nouvelles, '--models-dir', dossiers.modeles, '--public-dir', join(depot, 'public')],
-    { cwd: depot, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, RUST_LOG: 'warn', MOODIX_COFFRE: 'fichier' } },
+    { cwd: depot, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, RUST_LOG: 'warn', MOODIX_COFFRE: 'fichier', MOODIX_FOURNISSEURS: cloud.base } },
   );
   const url = await new Promise((ok, non) => {
     let dit = '';
@@ -85,6 +86,7 @@ function client(serveur) {
 
 const recus = async dossiers => (await readdir(join(dossiers.journal, 'llama')).catch(() => [])).length;
 const uuid = n => `${String(n).repeat(8)}-${String(n).repeat(4)}-4${String(n).repeat(3)}-8${String(n).repeat(3)}-${String(n).repeat(12)}`;
+const numero = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
 const racine = await mkdtemp(join(process.env.MOODIX_JUGE_TEMP || tmpdir(), 'coupures-'));
 const dossiers = await preparer(join(racine, 'travail'), 'moteurs', { relais, faux: join(ici, 'faux') });
@@ -93,7 +95,9 @@ if (MODELES) {
   const reglages = join(dossiers.donnees, 'generation.json');
   await writeFile(reglages, JSON.stringify({ ...JSON.parse(await readFile(reglages, 'utf8')), modelsDir: MODELES }));
 }
-let serveur = await demarrer('nouveau', dossiers, { depot, moodix, fournisseurs: 'http://127.0.0.1:9' });
+// Le faux service des créations cloud (Runware) : une vidéo y reste « processing » trois suivis (de quoi l'arrêter).
+const cloud = await lancerCloud(dossiers.journal, { polls: 3 });
+let serveur = await demarrer('nouveau', dossiers, { depot, moodix, fournisseurs: cloud.base });
 let api = client(serveur);
 await api.lire('/api/start', {});
 
@@ -372,6 +376,70 @@ else {
     await api.attendre(tour.id, ['fini', 'echec', 'interrompu'], 90000);
     await seules(false);
   }
+  // 16-19. Une vidéo cloud demandée au chat (Runware, le faux service ; le modèle choisi pour les vidéos) : son prix et
+  // l'accord à chaque fois, envoyée une seule fois, une ligne au registre ; refusée, sans accord, partie seule, arrêtée.
+  {
+    await api.lire('/api/cloud/key', { account: 'runware', key: 'rw-test' });
+    await api.lire('/api/cloud/creations', { account: 'runware', on: true, accord: { adult: true, understood: true, cap: 10 } });
+    await api.lire('/api/cloud/models', { model: 'cloud:seedance-2-0-mini', added: true });
+    await api.lire('/api/capabilities/default', { usage: 'video', model: 'cloud:seedance-2-0-mini' });
+    const video = quoi =>
+      `Une vidéo. {{appel:create_video:${JSON.stringify({ prompt: `${quoi} runs through deep snow in a pine forest at dawn, snow falls gently, slow tracking shot, ${DETAILS}, the camera moves slowly and smoothly, ambient sound of wind, steady pace, no cuts`, duration: 5 })}}}`;
+    const envoyees = () => cloud.recues().filter(r => r.methode === 'POST' && JSON.stringify(r.corps ?? '').includes('videoInference')).length;
+    const registre = async () => ((await api.lire('/api/cloud/spending')).corps?.entries ?? []).map(ligne => ligne.state);
+    const accord = (attente, avec = true) => ({
+      decision: 'execute',
+      requestId: attente.requestId,
+      approvalToken: attente.approvalToken,
+      permission: 'once',
+      ...(avec ? { cloudAgreement: attente.cloud?.agreement } : {}),
+    });
+    {
+      const conversation = numero(1);
+      const { corps: tour } = await api.tour(conversation, video('A red fox'));
+      const { attente } = await api.attendre(tour.id, ['attente', 'fini', 'echec']);
+      verifier('une vidéo cloud demandée au chat : proposée avec son prix, elle attend l’accord', attente?.cloud?.priceLabel && attente.autoAllow === false, attente?.cloud?.priceLabel);
+      const parti = await api.lire(`/api/tours/${tour.id}/reponse`, accord(attente));
+      const fin = await api.attendre(tour.id, ['fini', 'echec', 'interrompu'], 120000);
+      const dit = await resultat(conversation);
+      verifier('… acceptée à ce prix : envoyée une fois, la prise rangée, une ligne au registre', parti.statut === 202 && fin.etat === 'fini' && dit.status === 'success' && envoyees() === 1 && (await registre()).join() === 'done', `${fin.etat} ${dit.status} ${envoyees()} ${await registre()}`);
+    }
+    {
+      const { corps: tour } = await api.tour(numero(2), video('A grey wolf'));
+      const { attente } = await api.attendre(tour.id, ['attente', 'fini', 'echec']);
+      await api.lire(`/api/tours/${tour.id}/reponse`, { decision: 'deny', requestId: attente.requestId });
+      const refusee = await api.attendre(tour.id, ['fini', 'echec', 'interrompu']);
+      const { corps: autre } = await api.tour(numero(3), video('A white hare'));
+      const deuxieme = (await api.attendre(autre.id, ['attente', 'fini', 'echec'])).attente;
+      const sans = await api.lire(`/api/tours/${autre.id}/reponse`, accord(deuxieme, false));
+      const sansFin = await api.attendre(autre.id, ['fini', 'echec', 'interrompu']);
+      verifier('… refusée, ou « Générer » sans l’accord de son prix : rien n’est envoyé', refusee.etat === 'fini' && sans.statut === 403 && sansFin.etat === 'echec' && envoyees() === 1 && (await registre()).length === 1, `${sans.statut} ${sansFin.etat} ${envoyees()}`);
+    }
+    {
+      await api.lire('/api/auto-launch', { media: 'video', on: true });
+      const { corps: tour } = await api.tour(numero(4), video('A brown bear'));
+      await api.attendre(tour.id, ['attente', 'fini', 'echec']);
+      await pause(6000);
+      const encore = (await api.lire(`/api/tours/${tour.id}`)).corps;
+      verifier('… « Lancer seules », la page fermée : elle ne part jamais sans son accord', encore.etat === 'attente' && envoyees() === 1, `${encore.etat} ${envoyees()}`);
+      await api.lire(`/api/tours/${tour.id}/reponse`, { decision: 'deny', requestId: encore.attente.requestId });
+      await api.attendre(tour.id, ['fini', 'echec', 'interrompu']);
+      await api.lire('/api/auto-launch', { media: 'video', on: false });
+    }
+    {
+      const conversation = numero(5);
+      const { corps: tour } = await api.tour(conversation, video('A black horse'));
+      const { attente } = await api.attendre(tour.id, ['attente', 'fini', 'echec']);
+      await api.lire(`/api/tours/${tour.id}/reponse`, accord(attente));
+      for (let essai = 0; essai < 100 && (await api.lire('/api/tools/job')).corps?.state !== 'generating'; essai++) await pause(200);
+      await pause(1500);
+      await api.lire(`/api/tours/${tour.id}/arreter`, {});
+      const fin = await api.attendre(tour.id, ['fini', 'echec', 'interrompu'], 60000);
+      const dit = await resultat(conversation);
+      // Partie, elle continue chez le service et sera payée : sa ligne reste comptée (« unknown », son estimation).
+      verifier('… arrêtée pendant qu’elle se fait : le tour s’arrête, envoyée une fois, sa ligne gardée', fin.etat === 'interrompu' && dit.status === 'cancelled' && envoyees() === 2 && (await registre()).sort().join() === 'done,unknown', `${fin.etat} ${dit.status} ${envoyees()} ${await registre()}`);
+    }
+  }
 }
 
 // 15. La vraie page ouverte pendant une réponse, le serveur tué net puis relancé sur le même port : la page reprend
@@ -411,6 +479,7 @@ else {
 }
 
 await serveur.tuer();
+await cloud.fermer();
 const bons = resultats.filter(r => r.vrai).length;
 console.log(`\n${bons}/${resultats.length} vérifications`);
 await rm(racine, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});

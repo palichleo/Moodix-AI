@@ -851,7 +851,12 @@ Décidé en le codant :
   réduite d'une image (le canevas du navigateur les change d'un lancement à l'autre : l'ancien contre lui-même aussi,
   `--stabilite`). Le faux modèle joue ce que les mots de l'utilisateur lui disent (`{{appel:…}}`, `{{lent:N}}`).
 - `rust/juge/coupures.mjs` : le serveur Rust seul, par HTTP : la page fermée pendant une réponse, deux onglets, le
-  serveur tué net pendant une réponse puis pendant une question, relancé sur le même dossier.
+  serveur tué net pendant une réponse puis pendant une question, relancé sur le même dossier ; une décision d'une
+  carte d'avant, le modèle démarré après la carte rendue, un message pendant une création ; une vidéo cloud demandée au
+  chat contre le faux Runware (son prix et l'accord, envoyée une fois et une ligne au registre ; refusée, sans accord,
+  « Lancer seules » la page fermée : rien d'envoyé ; arrêtée : sa ligne gardée, comptée) — le point « un accord
+  fabriqué par le modèle de chat » de cloud-review-2 ; et la vraie page (navigateur sans fenêtre) quand le serveur
+  est relancé pendant une réponse.
 - `moodix-boucle/tests/boucle.rs` : les tours contre un faux modèle écrit d'avance, sur une vraie base.
 - `rust/juge/banc/banc.mjs` : le banc des 23 demandes, leurs corps faits par moodix-agent (l'exemple `comparer`,
   `genre: corps` : `charge`, `avec_outils`, `corps_local`, ce que `/api/chat` et la boucle appellent) au lieu des modules
