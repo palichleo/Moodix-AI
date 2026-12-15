@@ -149,6 +149,7 @@ pub fn vue_du_tour(id: &str, conversation: &str, etat: EtatTour, donnees: &Donne
         "raisonnement": donnees.raisonnement,
         "note": donnees.note,
         "attente": donnees.attente.as_ref().map(attente_json),
+        "creation": donnees.creation,
         "fin": donnees.fin,
     })
 }
@@ -324,6 +325,7 @@ pub async fn commencer(
         note: String::new(),
         attente: None,
         fin: None,
+        creation: None,
         plan: None,
     };
     let (envoi, reception) = mpsc::channel(1);
@@ -1697,8 +1699,7 @@ impl Boucle {
                 .await;
             if !prises.is_empty() {
                 sans_suite(&mut conduite.messages, &appel);
-                let appele = demande.get("call").cloned().unwrap_or(Value::Null);
-                conduite.repondre_a(&appel, creation::contenu_retrouve(&appele, &prises, false));
+                conduite.repondre_a(&appel, creation::contenu_retrouve(&demande, &prises, false));
                 conduite.changer(|d| d.attente = None);
                 conduite
                     .finir(

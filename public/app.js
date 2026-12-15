@@ -6096,6 +6096,40 @@ async function creationOfTurn({ view, request, tourId, talkId, signal, fromStudi
  */
 const toursUI = {
   creation: args => creationOfTurn(args),
+  /** The creation of a turn made while this page was away (reloaded): its card, followed to its end, as take-recovery did. */
+  async suivre({ view, request, talkId }) {
+    view.generation = true;
+    const viaStudio = setInStudio(request, talkId);
+    const card = generationUI.mount(view.generations, request, { compact: viaStudio });
+    // Acceptée, elle peut mettre un moment à partir (le moteur démarre) : attendue.
+    let job = null;
+    for (let essai = 0; essai < 240 && !(job?.id && job.callId === request.call?.id); essai++) {
+      if (essai) await new Promise(resolve => setTimeout(resolve, 500));
+      job = await (await api('tools/job')).json().catch(() => null);
+    }
+    if (!job?.id || job.callId !== request.call?.id) return card.withdraw();
+    if (viaStudio && shownHere(talkId)) state.studio?.followAgain?.(request);
+    try {
+      const result = await workflowsUI.followTool(
+        job,
+        request,
+        new AbortController().signal,
+        (progress, fraction, preview, time) => {
+          card.progress(progress, fraction, preview, time);
+          if (viaStudio) state.studio?.follow?.(progress, fraction, preview, time);
+          scrollToBottom();
+        },
+        image => card.image(image),
+        { review: false, reviewImages: false, studio: viaStudio, conversationId: talkId },
+      );
+      card.finish(result);
+      if (viaStudio) void state.studio?.settled?.(result);
+      else if (result.record) state.studio?.invalidate?.();
+    } catch (error) {
+      card.failed(error.message);
+      if (viaStudio) void state.studio?.settled?.({ error: error.message });
+    }
+  },
   modelLoading: (view, text) => modelLoading(view, text),
   missingFile: (view, request, history, talkId) => missingFile(view, request, history, talkId),
   quietEnd: view => {

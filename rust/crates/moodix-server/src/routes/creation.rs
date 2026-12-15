@@ -437,8 +437,39 @@ pub fn construire(
     (createur, monde)
 }
 
+/// La création en cours dite sur le fil (`etat`, son `toolJob`) à chaque changement de son étape, de son avancée ou
+/// de la carte tenue : la page la suit sans demander l'état chaque seconde.
+fn suivre_la_creation(etat: &Etat) {
+    let faible = etat.faible();
+    tokio::spawn(async move {
+        let mut avant = Value::Null;
+        loop {
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            let Some(etat) = Etat::depuis(&faible) else { return };
+            let maintenant = crate::routes::systeme::statut(&etat)
+                .get("toolJob")
+                .map(|t| {
+                    json!([
+                        t.get("id"),
+                        t.get("state"),
+                        t.get("progress"),
+                        t.get("fraction"),
+                        t.get("blocked"),
+                        t.get("preview")
+                    ])
+                })
+                .unwrap_or(Value::Null);
+            if maintenant != avant {
+                avant = maintenant;
+                crate::routes::systeme::dire_statut(&etat);
+            }
+        }
+    });
+}
+
 /// Au lancement : les sources des créations cloud, puis les prises que le dernier lancement n'a pas rangées.
 pub async fn au_lancement(etat: &Etat, monde: &MondeServeur) {
+    suivre_la_creation(etat);
     monde.lier(etat);
     etat.distant
         .donner_les_sources(std::sync::Arc::new(SourcesDuCreateur(etat.createur.clone())));

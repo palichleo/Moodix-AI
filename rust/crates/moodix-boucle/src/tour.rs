@@ -225,6 +225,9 @@ pub struct Donnees {
     pub attente: Option<Attente>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fin: Option<Fin>,
+    /// La proposition dont la création se fait maintenant : une page qui revient montre sa carte et la suit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub creation: Option<Value>,
     /// La vidéo dont Moodix écrit les mots, sa carte à venir (`planFor`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan: Option<crate::conduite::creation::Plan>,

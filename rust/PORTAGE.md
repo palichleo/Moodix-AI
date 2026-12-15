@@ -851,6 +851,31 @@ Décidé en le codant :
   de l'ancien code ; la même scène, les mêmes critères, le même modèle. Il ne passe pas par le serveur HTTP : sa scène
   (40 prises, deux références) n'a pas de fichiers à mettre dans une base ; le texte est celui que le serveur envoie
   pour ces données (comparé au caractère près à l'ancien par `rust/outils/comparer-agent.mjs`).
+Les créations (15/12, la nuit) : `boucle.mjs` a 20 cas, **20 sur 20 identiques** (texte reçu par le modèle et conversation
+enregistrée) : les 8 d'avant, une prise d'une autre conversation lue (sa copie refaite), un favori sur une vraie prise
+(faite par l'ancien serveur, reprise par `moodix reprendre`), une création acceptée, refusée, révisée dans le Studio,
+échouée, arrêtée, lancée seule, une série de trois, une vidéo depuis une image (annoncée par Moodix d'abord), le regard
+sur l'image créée, un modèle distant qui crée en local. Les prompts y ont plus de 40 mots (sinon renvoyés « trop
+minces », un cas de plus). Le faux moteur Python fait une vraie petite vidéo (FFmpeg du système) et écrit sa fiche
+(`output-manifests`) comme runner/media.py ; il sait échouer (« ÉCHEC-JUGE »), durer (« LENT-JUGE ») et tarder après son
+fichier (« APRES-FICHIER-JUGE »). `coupures.mjs` : **30 sur 30**, dont la page fermée pendant une création, une série,
+une proposition ; le serveur tué avant l'accord (reproposée, acceptée, faite une fois), pendant la création (rien de
+rangé ni refait), juste après le fichier (la prise rangée au lancement, retrouvée par son appel, le tour fini), entre
+deux images d'une série (la première gardée, « 1 sur 3 » dit, rien refait). Les deux juges demandent
+`MOODIX_JUGE_MODELES` (un dossier de modèles lu seulement, où les workflows livrés trouvent leurs fichiers).
+
+Pas d'essai de la boucle en Rust pour la création (`tests/boucle.rs`) : le catalogue d'un essai n'a pas de workflow
+prêt ; la création y est prouvée par les deux juges et l'essai réel.
+
+### L'essai réel de la boucle sur la carte (15/12, la nuit)
+
+Le serveur Rust sur un dossier neuf, la vraie page dans Brave sans fenêtre, Qwen3.5 9B (Q6_K, sa vision) et Krea 2, les
+modèles de l'utilisateur lus seulement : « Crée une image d'un phare… » (proposée dans le Studio, « Créer », faite) ; la
+page rechargée pendant la création : la carte et le Studio la suivent jusqu'à sa fin (il fallait que `/api/status` dise
+`toolJob`, dit aussi sur le fil, et que le tour dise sa création dès l'accord) ; « trois variantes » : trois prises,
+la première proposée, les deux autres parties seules ; « Anime la prise 1 » : une vidéo LTX 2.5 de 5 s depuis la prise 1.
+Captures regardées à chaque moment. Défaut vu, pas de la boucle : le 9B a repris le prompt de l'image pour la vidéo.
+
 ### L'essai réel sur la carte (15/12, RTX 4070 SUPER)
 
 Le serveur Rust sur un dossier de données neuf (`F:\Temp\moodix-rust\creation\donnees-rust-final`), les modèles de

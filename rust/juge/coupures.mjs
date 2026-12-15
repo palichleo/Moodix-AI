@@ -42,6 +42,8 @@ async function relancer(dossiers) {
     };
     processus.stdout.on('data', lire);
     processus.stderr.on('data', lire);
+    // MOODIX_JUGE_BAVARD : ce que le serveur relancé dit, pour comprendre une vérification ratée.
+    if (process.env.MOODIX_JUGE_BAVARD) processus.stderr.on('data', morceau => process.stderr.write(morceau));
     processus.once('exit', code => non(new Error('arrêté : ' + code)));
   });
   const bref = JSON.parse((await demander(url, { chemin: '/api/bootstrap?brief=1' })).corps.toString('utf8'));
@@ -248,7 +250,7 @@ else {
     await api.lire('/api/start', {});
     await pret();
     let apres = null;
-    for (let essai = 0; essai < 50 && !apres?.attente?.requestId; essai++) {
+    for (let essai = 0; essai < 300 && (!apres?.attente?.requestId || apres.attente.requestId === avant.attente?.requestId); essai++) {
       apres = (await api.lire(`/api/tours/${tour.id}`)).corps;
       await pause(200);
     }
@@ -278,7 +280,7 @@ else {
   {
     await api.lire('/api/start', {});
     await pret();
-    const conversation = uuid(10);
+    const conversation = uuid('a');
     const { corps: tour } = await api.tour(conversation, 'Une image. ' + image('APRES-FICHIER-JUGE A mountain at sunrise'));
     for (let essai = 0; essai < 150 && (await api.lire('/api/tools/job')).corps?.state !== 'generating'; essai++) await pause(200);
     await pause(3000);
@@ -295,7 +297,7 @@ else {
   {
     await api.lire('/api/start', {});
     await pret();
-    const conversation = uuid(11);
+    const conversation = uuid('b');
     const { corps: tour } = await api.tour(
       conversation,
       'Trois variantes. ' + image('A river at dawn', ['LENT-JUGE A river at noon, ' + DETAILS, 'A river at night, ' + DETAILS]),

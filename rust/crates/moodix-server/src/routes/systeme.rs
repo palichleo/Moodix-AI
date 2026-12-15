@@ -47,8 +47,7 @@ fn plateforme() -> &'static str {
 
 /// L'état que `/api/status` donne : le modèle de chat, la création en cours, le moteur des créations.
 pub fn statut(etat: &Etat) -> Value {
-    // Un modèle distant choisi : prêt dès qu'il l'est, occupé pendant une réponse ; sinon le modèle local. La création
-    // en cours (étape 5) n'est pas encore portée : rien ne tourne pour elle.
+    // Un modèle distant choisi : prêt dès qu'il l'est, occupé pendant une réponse ; sinon le modèle local.
     let occupe = etat
         .file
         .en_cours()
@@ -62,7 +61,18 @@ pub fn statut(etat: &Etat) -> Value {
         Ok(Value::Object(objet)) => objet,
         Ok(_) | Err(_) => Map::new(),
     };
-    statut.insert("toolJob".into(), Value::Null);
+    // La création qui tient la carte (`runtime.active ? runtime.status() : null`), ou celle d'un service distant.
+    let creation = if etat.createur.active() {
+        etat.createur.etat_dit(false)
+    } else {
+        etat.distant.travail().filter(|t| {
+            !matches!(
+                t.get("state").and_then(Value::as_str),
+                Some("done" | "error" | "cancelled") | None
+            )
+        })
+    };
+    statut.insert("toolJob".into(), creation.unwrap_or(Value::Null));
     statut.insert(
         "runner".into(),
         serde_json::to_value(etat.moteur_python.etat()).unwrap_or(Value::Null),

@@ -368,6 +368,8 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, relire, de
     }
   });
   if (tour.etat === 'attente') void demander(tour.attente);
+  // Une création se fait : sa carte, suivie jusqu'à sa fin.
+  else if (tour.creation) void ui.suivre({ view, request: tour.creation, talkId: conversationId });
   try {
     await termine;
   } finally {

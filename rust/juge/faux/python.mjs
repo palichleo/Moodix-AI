@@ -71,25 +71,34 @@ async function generer(id, travail) {
     spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=gray:s=64x64:d=1:r=24', '-pix_fmt', 'yuv420p', join(dossier, nom)]);
     if (existsSync(join(dossier, nom))) {
       dire({ event: 'progress', id, data: { step: 1, total: 1 } });
-      return {
+      return manifeste(travail, {
         jobId: travail.id ?? id,
         outputs: [{ filename: nom, subfolder: 'video', type: 'output', width: 64, height: 64 }],
         metadata: { parameters: travail.parameters ?? {} },
-      };
+      });
     }
   }
   const nom = (travail.outputName || 'juge') + '.png',
     dossier = join(configuration.outputRoot ?? '.', 'image');
   mkdirSync(dossier, { recursive: true });
   writeFileSync(join(dossier, nom), PNG);
-  // « APRES-FICHIER-JUGE » : le fichier écrit, la réponse tarde (de quoi couper le serveur juste après lui).
-  if (prompt.includes('APRES-FICHIER-JUGE')) await new Promise(ok => setTimeout(ok, 10000));
-  dire({ event: 'progress', id, data: { step: 1, total: 1 } });
-  return {
+  const resultat = manifeste(travail, {
     jobId: travail.id ?? id,
     outputs: [{ filename: nom, subfolder: 'image', type: 'output', width: 2, height: 2 }],
     metadata: { parameters: travail.parameters ?? {} },
-  };
+  });
+  // « APRES-FICHIER-JUGE » : le fichier écrit, la réponse tarde (de quoi couper le serveur juste après lui).
+  if (prompt.includes('APRES-FICHIER-JUGE')) await new Promise(ok => setTimeout(ok, 10000));
+  dire({ event: 'progress', id, data: { step: 1, total: 1 } });
+  return resultat;
+}
+
+/** La fiche d'une création écrite à côté de son fichier, comme runner/media.py : le serveur relancé la range. */
+function manifeste(travail, resultat) {
+  const dossier = configuration.manifestRoot ?? configuration.outputRoot ?? '.';
+  mkdirSync(dossier, { recursive: true });
+  writeFileSync(join(dossier, (travail.outputName || 'juge') + '.json'), JSON.stringify(resultat, null, 2));
+  return resultat;
 }
 
 for await (const ligne of readline.createInterface({ input: process.stdin })) {

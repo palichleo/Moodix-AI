@@ -26,6 +26,8 @@ use moodix_core::{Code, Probleme};
 const LA_PAGE_D_ABORD: Duration = Duration::from_secs(3);
 /// Le pas du suivi d'une création.
 const PAS: Duration = Duration::from_millis(250);
+/// Les secondes qu'une proposition reprise après une relance attend que les workflows soient prêts.
+const REFAIRE_MAX: u32 = 60;
 /// Le temps qu'une création arrêtée a pour rendre la carte avant que le tour ne finisse sans elle.
 const ARRET_MAX: Duration = Duration::from_secs(120);
 
@@ -133,9 +135,14 @@ pub(super) fn demandees(appel: &Value) -> usize {
 }
 
 /// Le résultat d'un appel dont les prises ont été retrouvées (`recoveredContent`).
-pub(super) fn contenu_retrouve(appel: &Value, fiches: &[Value], studio: bool) -> String {
+pub(super) fn contenu_retrouve(demande: &Value, fiches: &[Value], studio: bool) -> String {
+    let appel = demande.get("call").unwrap_or(&Value::Null);
     let verbe = appel.pointer("/function/name").and_then(Value::as_str);
-    let demandees = demandees(appel);
+    // L'image suivante d'une série a perdu sa liste : son total est dans la proposition.
+    let demandees = demande
+        .pointer("/series/total")
+        .and_then(Value::as_u64)
+        .map_or_else(|| demandees(appel), |total| total as usize);
     if demandees > 1 {
         let contenus: Vec<String> = fiches
             .iter()
@@ -622,7 +629,11 @@ impl Conduite {
                 proposition: accord.proposition.clone(),
                 demande: demande.clone(),
             };
-            self.changer(|d| d.attente = None);
+            // Acceptée : une page qui revient montre sa carte dès maintenant (le moteur peut mettre du temps à partir).
+            self.changer(|d| {
+                d.attente = None;
+                d.creation = Some(demande.clone());
+            });
             self.ecrire(EtatTour::Effet, Some(&effet), false)
                 .await
                 .map_err(Rate::Echec)?;
@@ -646,6 +657,7 @@ impl Conduite {
                     break vue;
                 }
                 Err(probleme) => {
+                    self.changer(|d| d.creation = None);
                     let retenue = probleme.drapeaux.retenue;
                     if let Some(retour) = retour {
                         let _ = retour.send(Err(probleme.clone()));
@@ -667,7 +679,9 @@ impl Conduite {
             }
         };
         let id = texte(&travail, "id");
-        let fini = self.suivre(&id).await?;
+        let fini = self.suivre(&id).await;
+        self.changer(|d| d.creation = None);
+        let fini = fini?;
         let conversation = self.vivant.conversation.clone();
         let Some(fiche) = fini.get("record").filter(|r| r.is_object()).cloned() else {
             let erreur = texte(&fini, "error");
@@ -718,21 +732,30 @@ impl Conduite {
         let consignes = self.consignes.clone().unwrap_or_default();
         let page =
             moodix_agent::transcription::messages_de_la_page(&self.messages[..rang], Some(&consignes), false, "");
-        let mut nouvelle = self
-            .services
-            .creations
-            .proposer(
-                appel,
-                Contexte {
-                    conversation: self.vivant.conversation.clone(),
-                    tour: self.vivant.id.clone(),
-                    messages: page,
-                    citees: Vec::new(),
-                    gardes: !self.donnees().demande.in_studio,
-                },
-            )
-            .await
-            .ok()?;
+        let contexte = Contexte {
+            conversation: self.vivant.conversation.clone(),
+            tour: self.vivant.id.clone(),
+            messages: page,
+            citees: Vec::new(),
+            gardes: !self.donnees().demande.in_studio,
+        };
+        // Le serveur relancé : le moteur des créations dit ses familles prêtes un moment après, et les workflows avec
+        // lui. La proposition est redemandée jusque-là (une minute au plus).
+        let mut essais = 0;
+        let mut nouvelle = loop {
+            match self.services.creations.proposer(appel.clone(), contexte.clone()).await {
+                Ok(nouvelle) => break nouvelle,
+                Err(probleme) if essais < REFAIRE_MAX && !self.vivant.annulation.est_annulee() => {
+                    tracing::debug!("Proposition pas encore refaite : {probleme}");
+                    essais += 1;
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                }
+                Err(probleme) => {
+                    tracing::warn!("Proposition non refaite : {probleme}");
+                    return None;
+                }
+            }
+        };
         if let Some(objet) = nouvelle.as_object_mut() {
             for cle in ["question", "brief", "cardBrief", "studioBrief"] {
                 if let Some(valeur) = demande.get(cle) {
