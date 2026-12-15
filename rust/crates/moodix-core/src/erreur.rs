@@ -444,6 +444,14 @@ codes! {
     AgentChoixDejaRepondu => "agent-choix-deja-repondu", 400;
     AgentFilmSansDemande => "agent-film-sans-demande", 400;
     AgentOutilIndisponible => "agent-outil-indisponible", 502;
+    // La table des modèles, les choix de l'utilisateur et le garde-fou (lib/model-*.mjs).
+    AgentUsageInconnu => "agent-usage-inconnu", 400;
+    AgentModeleInconnu => "agent-modele-inconnu", 404;
+    AgentMotsTropLongs => "agent-mots-trop-longs", 400;
+    AgentModeleCloudInconnu => "agent-modele-cloud-inconnu", 400;
+    AgentNeFaitPasCela => "agent-ne-fait-pas-cela", 400;
+    AgentModeleSansPrix => "agent-modele-sans-prix", 400;
+    AgentPersonne => "agent-personne", 400;
     // Le catalogue des workflows (lib/native-workflows.mjs) : un réglage refusé, dit sous le nom que Paramètres › Modèles lui donne.
     ReglageTexteAttendu => "reglage-texte-attendu", 400;
     ReglageTexteVide => "reglage-texte-vide", 400;

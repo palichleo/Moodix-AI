@@ -41,6 +41,8 @@ const { unaskedSuite } = await module('lib/unasked-suite.mjs');
 const { citedIn } = await module('public/cited-takes.mjs');
 const { closedCalls, settledNotes, FAILED_NOTE, UNANSWERED } = await module('public/transcript.mjs');
 const { seriesContent, SERIES_MADE, interrupted } = await module('public/image-series.mjs');
+const { ModelDirector } = await module('lib/model-director.mjs');
+const { ModelChoices } = await module('lib/model-choices.mjs');
 
 // ——— Le vrai code de l'ancien serveur, lu dans ses fichiers ———
 const serveur = readFileSync(join(racine, 'server.mjs'), 'utf8').replace(/\r\n/g, '\n');
@@ -62,6 +64,27 @@ const projectOf = evaluer(['projectId'], source(serveur, 'const projectOf = valu
 const texteInclude = source(serveur, 'async function includeTools(', '\n  }\n');
 const profils = readFileSync(join(racine, 'lib', 'llm-profiles.mjs'), 'utf8').replace(/\r\n/g, '\n');
 const PROFILES = evaluer(['inklingPlacement', 'moePlacement'], source(profils, '{\n  inkling2_loop', '\n};\n'), [() => {}, () => {}]);
+
+let dossiers = 0;
+/** Le vrai ModelDirector, avec les choix du cas (dans un fichier, lu par ModelChoices) et un faux service cloud. */
+function directeur(cas) {
+  const dossier = join(travail, 'choix', String(++dossiers));
+  mkdirSync(dossier, { recursive: true });
+  if (cas.choices) writeFileSync(join(dossier, 'model-choices.json'), JSON.stringify(cas.choices));
+  const cloud = {
+    creating: async () => Boolean(cas.creating),
+    models: async () => structuredClone(cas.cloudModels ?? []),
+    // Le prix de chaque modèle : celui de son premier compte ; un catalogue qui ne se lit pas (pricesFail) n'en
+    // donne aucun.
+    priceAll: async entries => {
+      if (cas.pricesFail) throw new Error('catalogue illisible');
+      for (const entry of entries)
+        if (Number.isFinite(entry.routes?.[0]?.price)) Object.assign(entry, { priceFrom: entry.routes[0].price, priceLabel: 'dès ' + entry.routes[0].price });
+    },
+    readingCatalogs: () => false,
+  };
+  return new ModelDirector({ workflows: { list: async () => structuredClone(cas.workflows) }, choices: new ModelChoices(dossier), cloud });
+}
 
 /** `includeTools` du serveur, avec à la place de son état celui du cas. */
 function includeTools(cas) {
@@ -94,7 +117,7 @@ function includeTools(cas) {
       turns: new Map([[cas.body.turnId, cas.turns]]),
       tools: new ToolCatalog({ list: async () => structuredClone(cas.workflows) }),
     },
-    director: { adapt: async tools => tools },
+    director: directeur(cas),
     chatImageUrls,
     filmToolFor: film.filmToolFor,
     takeToolsFor,
@@ -409,6 +432,50 @@ for (const [contents, total, stopped] of [
 ])
   cas.push({ genre: 'serie', contents, total, stopped });
 
+// ——— Les choix faits : un modèle par usage, un compte qui crée, un modèle absent ———
+const usageVideo = (roles, extra = {}) => ({ roles, media: Object.fromEntries(Object.keys(roles).map(r => [r, ['image']])), apart: [], needs: [], fromComputer: { video: true, audio: true }, durations: { min: 5, max: 10 }, formats: ['16:9', '9:16'], ...extra });
+const NUAGES = [
+  { name: 'ByteDance: Seedance 1.0 Pro', account: 'runware', providerModel: 'bytedance:2@1', price: 0.14, maker: 'ByteDance', media: 'video', description: 'Vidéo nette, mouvements amples.', uses: { create_video: usageVideo({ start_image: 1 }) }, limits: ['no-nsfw'] },
+  { name: 'ByteDance: Seedance 1.0 Pro', account: 'fal', providerModel: 'fal-ai/seedance', price: 0.2, media: 'video', description: 'Vidéo nette.', uses: { create_video: usageVideo({ start_image: 1, end_image: 1 }, { durations: { min: 3, max: 12 } }) }, realPeople: false, limits: ['no-nsfw', 'eu'] },
+  { name: 'Black Forest Labs: FLUX.1 Kontext [pro]', account: 'runware', providerModel: 'bfl:3@1', price: 0.04, media: 'image', description: 'Retouche fidèle d’une image.', uses: { create_image: { roles: { source: 1, reference: 3 }, media: { source: ['image'], reference: ['image'] }, apart: [], needs: [], fromComputer: { video: false, audio: true }, durations: null, formats: null } } },
+  { name: 'Google: Veo 3.1', account: 'runware', providerModel: 'google:3@1', media: 'video', description: 'Vidéo avec son.', uses: { create_video: usageVideo({ start_image: 1, reference: 3 }, { apart: [['start_image'], ['reference']] }), extend_video: usageVideo({ source: 1 }, { fromComputer: { video: false, audio: true }, needs: ['source'] }) }, sound: true },
+  { name: 'ElevenLabs: Sound Effects', account: 'fal', providerModel: 'fal-ai/elevenlabs', price: 0.002, media: 'audio', description: 'sound effects, short clips, no music', uses: { create_audio: { roles: {}, media: {}, apart: [], needs: [], fromComputer: { video: true, audio: true }, durations: null, formats: null } } },
+];
+const SEEDANCE = 'cloud:seedance-1-0-pro', FLUX = 'cloud:flux-1-kontext-pro', VEO = 'cloud:veo-3-1', SFX = 'cloud:sound-effects';
+const CHOIX = {
+  rien: null,
+  image_moss: { defaults: { image: '3d6f1a8c-2b7e-4f59-9c41-8e0a5d2b7c36' } },
+  video_cloud: { defaults: { video: SEEDANCE, image_edit: FLUX }, added: [SEEDANCE, FLUX, VEO, SFX] },
+  mots: { words: { 'fefb88eb-8311-4409-b636-6efbb42e952c': '  Mon modèle préféré pour les portraits 📷.  ', [VEO]: 'Pour les plans avec dialogue.' }, added: [VEO] },
+  animer_implicite: { defaults: { animate: 'eaec4e2f-0649-4e56-9bd9-809dc9390452', video: 'e06b6ac9-0d3f-4538-b9ff-bf41cf3ef38f', sound: SFX }, added: [SFX] },
+  perdu: { defaults: { video: VEO, extend: 'inconnu-123', nope: 'x' }, added: [] },
+  hors_offre: { defaults: { video: SEEDANCE }, added: [SEEDANCE, VEO], offered: { [SEEDANCE]: false } },
+  edition: { defaults: { image_edit: 'a7601a5d-e43b-4f4e-8871-2d9dc7138bd9', upscale: '5e1b8c3a-9d2f-4a6e-b7c4-1f0d6e3a9b85' }, words: { ['a7601a5d-e43b-4f4e-8871-2d9dc7138bd9']: 'x'.repeat(2500) } },
+};
+const DEMANDES = [
+  { verb: 'create_image', args: { prompt: 'Un renard' } },
+  { verb: 'create_image', args: { prompt: 'Retouche', source: { take: 1 } } },
+  { verb: 'create_image', args: { prompt: 'Mélange', source: { take: 1 }, reference: [{ take: 2 }, { take: 3 }, { take: 4 }, { take: 5 }] } },
+  { verb: 'create_video', args: { prompt: 'Un plan', duration: 5, intention: 'x' } },
+  { verb: 'create_video', args: { prompt: 'Anime', start_image: { take: 1 }, intention: 'x' } },
+  { verb: 'create_video', args: { prompt: 'Deux', start_image: { take: 1 }, reference: [{ take: 2 }], intention: 'x' } },
+  { verb: 'create_video', args: { prompt: 'Nommé', workflow: 'Seedance 1.0 Pro', intention: 'x' } },
+  { verb: 'create_video', args: { prompt: 'Nommé local', workflow: 'LTX 2.5' } },
+  { verb: 'create_video', args: { prompt: 'Inconnu', workflow: 'Sora' } },
+  { verb: 'extend_video', args: { prompt: 'Suite', source: { take: 2, media: 'video' } } },
+  { verb: 'create_audio', args: { prompt: 'Un bruit de pluie' } },
+  { verb: 'upscale', args: { source: { take: 1 } } },
+  { verb: 'create_video', args: { prompt: 'Brouillon', reuse_output: 3 } },
+  { verb: 'create_image', args: { prompt: 'À la main', source: { take: 1 } }, byHand: true },
+  { verb: 'refilm_video', args: { source: { take: 2, media: 'video' } }, byHand: true },
+];
+for (const [nomChoix, choices] of Object.entries(CHOIX))
+  for (const ensemble of ['tous', 'krea', 'moteur', 'aucun', 'sans_video'])
+    for (const [creating, pricesFail] of [[false, false], [true, false], [true, true]]) {
+      if (!choices && !creating) continue;
+      cas.push({ genre: 'directeur', choixNom: nomChoix, choices, ensemble, workflows: ENSEMBLES[ensemble](), cloudModels: creating ? NUAGES : [], creating, pricesFail, demandes: DEMANDES, available: DISPONIBLES.riche, wording: un(['rails', 'capable']) });
+    }
+
 // Le corps entier, sur une grille.
 const PROJETS = { 0: projet(0), 1: projet(1), 40: projet(40), 300: projet(300, { ici: 30 }), anciens: projet(12, { sans_numero: 4 }), sans_avis: projet(40, { avis: false }) };
 const REFERENCES = { aucune: [], deux: references(2), trente: references(30), rangees: references(60, { longues: true }) };
@@ -474,6 +541,7 @@ for (const [nomProjet, p] of Object.entries(PROJETS))
           turns: n % 19 === 0 ? 5 : 1,
           reads: n % 23 === 0 ? 8 : n % 3,
           maxOutputTokens: 4096,
+          ...(n % 3 === 0 ? { choices: Object.values(CHOIX)[(n / 3) % 8], creating: n % 2 === 0, cloudModels: n % 2 === 0 ? NUAGES : [] } : {}),
         });
       }
 // La demande de rails-wording.json (0.6.39), telle que le serveur l'a envoyée : l'essai e2e de l'ancien code.
@@ -572,6 +640,23 @@ async function ancien(un) {
     }
     case 'serie':
       return seriesContent(un.contents, un.total, { stopped: un.stopped });
+    case 'directeur': {
+      const d = directeur(un),
+        table = await d.table(),
+        firsts = await d.firsts(),
+        steers = [];
+      for (const demande of un.demandes)
+        try {
+          steers.push(
+            await d.steer({ verb: demande.verb, args: structuredClone(demande.args), byHand: Boolean(demande.byHand), mediaOf: async source => source.media ?? 'image' }),
+          );
+        } catch (error) {
+          steers.push('ERREUR ' + error.message);
+        }
+      const tools = await new ToolCatalog({ list: async () => structuredClone(un.workflows) }).definitions(un.available, { wording: un.wording }),
+        adapted = await d.adapt(tools, { available: un.available, capable: un.wording === 'capable' });
+      return JSON.stringify({ table, firsts, steers, tools: adapted, clips: adapted.clips ?? null });
+    }
     case 'corps': {
       let payload;
       try {

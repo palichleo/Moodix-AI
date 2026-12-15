@@ -14,7 +14,10 @@ pub const MOTS_MAX: usize = 2000;
 /// Un identifiant de modèle : un workflow, ou `cloud:…` (`ID`).
 pub fn identifiant_valide(id: &str) -> bool {
     if let Some(reste) = id.strip_prefix("cloud:") {
-        return (1..=80).contains(&reste.len()) && reste.bytes().all(|o| o.is_ascii_lowercase() || o.is_ascii_digit() || o == b'-');
+        return (1..=80).contains(&reste.len())
+            && reste
+                .bytes()
+                .all(|o| o.is_ascii_lowercase() || o.is_ascii_digit() || o == b'-');
     }
     (1..=128).contains(&id.len()) && id.bytes().all(|o| o.is_ascii_alphanumeric() || o == b'_' || o == b'-')
 }
@@ -32,7 +35,13 @@ impl Choix {
     /// Ce que l'ancien fichier (ou la ligne des réglages) dit, gardé seulement ce qui se lit (`read`). Rien : aucun
     /// choix, Moodix choisit comme avant.
     pub fn lire(donnees: Option<&Value>) -> Choix {
-        let objet = |cle: &str| donnees.and_then(|d| d.get(cle)).and_then(Value::as_object).cloned().unwrap_or_default();
+        let objet = |cle: &str| {
+            donnees
+                .and_then(|d| d.get(cle))
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_default()
+        };
         let mut choix = Choix::default();
         for (usage, id) in objet("defaults") {
             if usage_de(&usage).is_some()
@@ -43,9 +52,13 @@ impl Choix {
         }
         for (id, texte) in objet("words") {
             if identifiant_valide(&id)
-                && let Some(texte) = texte.as_str().filter(|t| !moodix_store::js::sans_espaces_autour(t).is_empty())
+                && let Some(texte) = texte
+                    .as_str()
+                    .filter(|t| !moodix_store::js::sans_espaces_autour(t).is_empty())
             {
-                choix.words.insert(id, json!(moodix_store::texte::debut(texte, MOTS_MAX)));
+                choix
+                    .words
+                    .insert(id, json!(moodix_store::texte::debut(texte, MOTS_MAX)));
             }
         }
         choix.added = donnees
@@ -131,12 +144,20 @@ pub fn poser_les_mots(avant: Option<&Value>, id: &Value, texte: Option<&Value>) 
     };
     let texte = match texte {
         None | Some(Value::Null) => None,
-        Some(Value::String(t)) if moodix_store::js::longueur(t) <= MOTS_MAX && !t.contains(['\0', '\u{7}', '\u{1b}']) => Some(t.clone()),
+        Some(Value::String(t))
+            if moodix_store::js::longueur(t) <= MOTS_MAX && !t.contains(['\0', '\u{7}', '\u{1b}']) =>
+        {
+            Some(t.clone())
+        }
         Some(_) => return Err(Probleme::new(Code::AgentMotsTropLongs).avec("max", MOTS_MAX)),
     };
     Ok(ecrit(avant, |suivant| {
         let mut mots = objet_de(suivant, "words");
-        match texte.as_deref().map(moodix_store::js::sans_espaces_autour).filter(|t| !t.is_empty()) {
+        match texte
+            .as_deref()
+            .map(moodix_store::js::sans_espaces_autour)
+            .filter(|t| !t.is_empty())
+        {
             None => {
                 mots.shift_remove(id);
             }
@@ -172,9 +193,14 @@ pub fn poser_l_ajout(avant: Option<&Value>, id: &Value, ajoute: bool) -> Result<
         }
         suivant.insert("added".into(), Value::Array(liste));
         if !ajoute {
-            let defauts: Map<String, Value> =
-                objet_de(suivant, "defaults").into_iter().filter(|(_, valeur)| valeur.as_str() != Some(id.as_str())).collect();
-            let offerts: Map<String, Value> = objet_de(suivant, "offered").into_iter().filter(|(cle, _)| *cle != id).collect();
+            let defauts: Map<String, Value> = objet_de(suivant, "defaults")
+                .into_iter()
+                .filter(|(_, valeur)| valeur.as_str() != Some(id.as_str()))
+                .collect();
+            let offerts: Map<String, Value> = objet_de(suivant, "offered")
+                .into_iter()
+                .filter(|(cle, _)| *cle != id)
+                .collect();
             suivant.insert("defaults".into(), Value::Object(defauts));
             suivant.insert("offered".into(), Value::Object(offerts));
         }

@@ -151,6 +151,7 @@ fn une_demande_entiere_arrive_a_llama_cpp_comme_dans_la_reference() {
         tours: 0,
         tours_max: 5,
         lectures: 0,
+        table: None,
     };
     corps::avec_outils(&mut charge, &contexte);
     let envoye = corps::corps_local(None, &charge);

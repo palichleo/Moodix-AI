@@ -416,6 +416,13 @@
 "agent-choix-deja-repondu" = "L’utilisateur a déjà répondu pour ces deux prises : agis selon sa réponse."
 "agent-film-sans-demande" = "request doit dire le film demandé, dans les mots de l’utilisateur."
 "agent-outil-indisponible" = "Le moteur a demandé un outil indisponible."
+"agent-usage-inconnu" = "Usage inconnu."
+"agent-modele-inconnu" = "Modèle inconnu."
+"agent-mots-trop-longs" = "Le texte tient en {max} caractères."
+"agent-modele-cloud-inconnu" = "Modèle cloud inconnu."
+"agent-ne-fait-pas-cela" = "{nom} ne fait pas cela."
+"agent-modele-sans-prix" = "{nom} : {raison}."
+"agent-personne" = "{note}"
 # Le catalogue des workflows (lib/native-workflows.mjs) : un réglage refusé, dit sous le nom que Paramètres › Modèles lui donne.
 "reglage-texte-attendu" = "{nom} : un texte est attendu."
 "reglage-texte-vide" = "{nom} : à écrire, il ne peut pas rester vide."

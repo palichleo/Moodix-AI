@@ -57,9 +57,19 @@ fn une_video_est_mise_sous_les_yeux_avec_les_mots_de_moodix_sauf_la_meme_revenue
     assert!(manque(&asked, &call("create_video", &s)));
     assert!(manque(&asked, &call("extend_video", &s)));
     assert!(!manque(&asked, &call("replace_character", &s)));
-    let replaced = joint(&[&asked, &[calls("r", "replace_character", &s), result("r", "success", Value::Null), user("maintenant une vidéo du verger")]]);
+    let replaced = joint(&[
+        &asked,
+        &[
+            calls("r", "replace_character", &s),
+            result("r", "success", Value::Null),
+            user("maintenant une vidéo du verger"),
+        ],
+    ]);
     assert!(manque(&replaced, &call("create_video", &s)));
-    let shown = joint(&[&asked, &[planned("a", "create_video", &s), result("a", "denied", Value::Null)]]);
+    let shown = joint(&[
+        &asked,
+        &[planned("a", "create_video", &s), result("a", "denied", Value::Null)],
+    ]);
     assert!(manque(&shown, &call("create_video", &s)));
     let answered = joint(&[&shown, &[user("go")]]);
     assert!(!manque(&answered, &call("create_video", &s)));
@@ -77,16 +87,29 @@ fn une_video_est_mise_sous_les_yeux_avec_les_mots_de_moodix_sauf_la_meme_revenue
     }
     assert!(manque(&answered, &call("extend_video", &s)));
     let listed = json!({ "prompt": "p", "reference": [{ "output": "a" }, { "output": "b" }] });
-    let two = joint(&[&asked, &[planned("l", "create_video", &listed), result("l", "denied", Value::Null), user("go")]]);
+    let two = joint(&[
+        &asked,
+        &[
+            planned("l", "create_video", &listed),
+            result("l", "denied", Value::Null),
+            user("go"),
+        ],
+    ]);
     assert!(!manque(&two, &call("create_video", &listed)));
     let inverse = json!({ "prompt": "p", "reference": [{ "output": "b" }, { "output": "a" }] });
     assert!(manque(&two, &call("create_video", &inverse)));
-    assert!(manque(&answered, &json!({ "function": { "name": "create_video", "arguments": "{\"prompt\":" } })));
+    assert!(manque(
+        &answered,
+        &json!({ "function": { "name": "create_video", "arguments": "{\"prompt\":" } })
+    ));
     let mut illisible = planned("u", "create_video", &s);
     illisible["tool_calls"][0]["function"]["arguments"] = json!("pas du JSON");
     let unread = joint(&[&asked, &[illisible, result("u", "denied", Value::Null), user("go")]]);
     assert!(manque(&unread, &call("create_video", &s)));
-    assert!(manque(&joint(&[&asked, &[says("Plan : … Go ?"), user("oui, 8 secondes")]]), &call("create_video", &s)));
+    assert!(manque(
+        &joint(&[&asked, &[says("Plan : … Go ?"), user("oui, 8 secondes")]]),
+        &call("create_video", &s)
+    ));
 }
 
 #[test]
@@ -98,19 +121,39 @@ fn ce_qu_est_devenue_une_proposition_dit_si_l_utilisateur_l_a_vue() {
     let p = || planned("a", "create_video", &s);
     assert!(!after(&[c(), result("a", "denied", Value::Null)]));
     assert!(!after(&[c(), result("a", "denied", json!({ "cancelled": "card" }))]));
-    assert!(!after(&[c(), result("a", "cancelled", json!({ "unanswered": true, "message": "x" }))]));
+    assert!(!after(&[
+        c(),
+        result("a", "cancelled", json!({ "unanswered": true, "message": "x" }))
+    ]));
     assert!(!after(&[c()]), "un appel laissé sans résultat reçoit celui-là");
-    assert!(!after(&[c(), result("a", "waiting_for_user", Value::Null), says("Elle pointe à droite. Go ?")]));
+    assert!(!after(&[
+        c(),
+        result("a", "waiting_for_user", Value::Null),
+        says("Elle pointe à droite. Go ?")
+    ]));
     assert!(!after(&[p(), result("a", "cancelled", Value::Null)]));
-    assert!(!after(&[p(), result("a", "error", json!({ "message": "Mémoire vidéo insuffisante." }))]));
+    assert!(!after(&[
+        p(),
+        result("a", "error", json!({ "message": "Mémoire vidéo insuffisante." }))
+    ]));
     assert!(after(&[c(), result("a", "nothing_generated", Value::Null)]));
-    assert!(after(&[c(), result("a", "error", json!({ "message": "La prise 99 n’existe pas dans ce projet." }))]));
+    assert!(after(&[
+        c(),
+        result(
+            "a",
+            "error",
+            json!({ "message": "La prise 99 n’existe pas dans ce projet." })
+        )
+    ]));
     assert!(after(&[c(), result("a", "missing_file", Value::Null)]));
     let mut sans_plan = c();
     sans_plan["content"] = json!("Elle pointe");
     assert!(after(&[sans_plan, result("a", "cancelled", Value::Null)]));
     let interne = json!({ "role": "user", "internal": true, "content": "Copies." });
-    assert!(manque(&joint(&[&asked, &[p(), result("a", "denied", Value::Null), interne]]), &call("create_video", &s)));
+    assert!(manque(
+        &joint(&[&asked, &[p(), result("a", "denied", Value::Null), interne]]),
+        &call("create_video", &s)
+    ));
 }
 
 #[test]
@@ -132,10 +175,18 @@ fn une_video_finie_y_met_fin_la_suivante_est_remise_sous_les_yeux() {
         ],
     ]);
     assert!(manque(&made, &call("create_video", &s)));
-    assert!(manque(&joint(&[&made, &[user("la même, encore")]]), &call("create_video", &s)));
+    assert!(manque(
+        &joint(&[&made, &[user("la même, encore")]]),
+        &call("create_video", &s)
+    ));
     let next = joint(&[
         &made,
-        &[user("la même, encore"), planned("c", "create_video", &s), result("c", "denied", Value::Null), user("go")],
+        &[
+            user("la même, encore"),
+            planned("c", "create_video", &s),
+            result("c", "denied", Value::Null),
+            user("go"),
+        ],
     ]);
     assert!(!manque(&next, &call("create_video", &s)));
 }
@@ -147,16 +198,21 @@ fn images_boutons_et_brouillons_promus_ne_demandent_pas_d_accord() {
     assert!(!manque(&asked, &call("create_image", &s)));
     assert!(!manque(&asked, &call("upscale", &s)));
     assert!(!manque(&[], &call("create_video", &s)));
-    assert!(!manque(&asked, &call("create_video", &json!({ "reuse_output": "run", "stage": "final" }))));
+    assert!(!manque(
+        &asked,
+        &call("create_video", &json!({ "reuse_output": "run", "stage": "final" }))
+    ));
 }
 
 #[test]
 fn ce_qui_est_dit_a_moodix_pour_ses_mots_court() {
     let (carte, studio) = (&consignes().carte, &consignes().studio);
     assert!(carte.contains("Nothing is generated yet") && carte.contains("« Générer » and « Annuler »"));
-    assert!(studio.contains(
-        "The Studio now shows this proposal to the user (its length, its format, its prompt, its images)"
-    ));
+    assert!(
+        studio.contains(
+            "The Studio now shows this proposal to the user (its length, its format, its prompt, its images)"
+        )
+    );
     assert!(!studio.contains("card") && !studio.contains("Annuler"));
     for texte in [carte, studio] {
         assert!(texte.encode_utf16().count() < 600);
@@ -201,12 +257,29 @@ fn le_petit_modele_local_un_plan_en_mots_auquel_l_utilisateur_a_repondu_est_l_ac
     autre["id"] = json!("c2");
     assert!(annonce_manquante(&made, &autre, true));
     let bateau = json!({ "prompt": "A cat jumps over a fence.", "duration": 5 });
-    let hello = [user("bonjour"), says("Bonjour ! Que voulez-vous créer ?"), user("fais une vidéo d’un chat qui saute")];
+    let hello = [
+        user("bonjour"),
+        says("Bonjour ! Que voulez-vous créer ?"),
+        user("fais une vidéo d’un chat qui saute"),
+    ];
     assert!(!annonce_manquante(&hello, &call("create_video", &bateau), true));
     assert!(!vue_avant(&hello, &call("create_video", &bateau)));
-    let back = joint(&[&hello, &[calls("a", "create_video", &bateau), result("a", "denied", Value::Null), user("oui vas-y")]]);
+    let back = joint(&[
+        &hello,
+        &[
+            calls("a", "create_video", &bateau),
+            result("a", "denied", Value::Null),
+            user("oui vas-y"),
+        ],
+    ]);
     assert!(vue_avant(&back, &call("create_video", &bateau)));
-    assert!(!vue_avant(&back, &call("create_video", &json!({ "prompt": bateau["prompt"], "duration": 10 }))));
+    assert!(!vue_avant(
+        &back,
+        &call("create_video", &json!({ "prompt": bateau["prompt"], "duration": 10 }))
+    ));
     assert!(vue_avant(&hello, &call("create_image", &json!({ "prompt": "A cat." }))));
-    assert!(vue_avant(&hello, &call("create_video", &json!({ "prompt": "x", "reuse_output": "run-1" }))));
+    assert!(vue_avant(
+        &hello,
+        &call("create_video", &json!({ "prompt": "x", "reuse_output": "run-1" }))
+    ));
 }

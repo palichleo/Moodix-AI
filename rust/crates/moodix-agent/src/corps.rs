@@ -248,6 +248,9 @@ pub struct Contexte<'a> {
     pub tours_max: i64,
     /// Les images déjà lues dans ce tour (`readsOf`).
     pub lectures: i64,
+    /// La table des modèles quand l'utilisateur a choisi quelque chose ou qu'un compte crée (`director.adapt`) ;
+    /// rien : les outils restent tels quels.
+    pub table: Option<&'a crate::directeur::Etat>,
 }
 
 /// Ce que `includeTools` rend : les outils (vides : aucun), et les créations du dernier échange gardées.
@@ -422,7 +425,18 @@ pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
             "takes": contexte.prises.iter().map(|p| json!({"take": champ(Some(p), "take"), "mediaType": champ(Some(p), "mediaType")})).collect::<Vec<_>>(),
             "outputs": creations.iter().filter(|c| vaut(Some(c), "provider", "native")).map(entree_de_sortie).collect::<Vec<_>>(),
         });
-        let faites = contexte.catalogue.definitions(Some(&disponibles), contexte.formulation);
+        let mut faites = contexte.catalogue.definitions(Some(&disponibles), contexte.formulation);
+        if let Some(etat) = contexte.table {
+            crate::directeur::adapter(
+                &mut faites.outils,
+                &mut faites.clips,
+                &etat.entrees,
+                &etat.defauts,
+                &etat.choix.words,
+                Some(&disponibles),
+                capable,
+            );
+        }
         let video = faites
             .outils
             .iter()

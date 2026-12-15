@@ -116,7 +116,11 @@ crate::motif!(decimale, r"(\d)\.(\d)", "");
 pub fn nom_cloud(nom: &str) -> String {
     let sans = crate::motifs::remplacer_tout(fabricant(), nom, "");
     let net = moodix_store::js::sans_espaces_autour(&sans);
-    if net.is_empty() { nom.to_string() } else { net.to_string() }
+    if net.is_empty() {
+        nom.to_string()
+    } else {
+        net.to_string()
+    }
 }
 
 /// L'identifiant d'un modèle cloud, le même par tous les comptes (`cloudId`).
@@ -135,7 +139,11 @@ pub fn id_cloud(nom: &str) -> String {
         fin = tout.end;
     }
     avec_tirets.push_str(&simple[fin..]);
-    let bas: String = avec_tirets.to_lowercase().nfkd().filter(|c| !is_combining_mark(*c)).collect();
+    let bas: String = avec_tirets
+        .to_lowercase()
+        .nfkd()
+        .filter(|c| !is_combining_mark(*c))
+        .collect();
     let mut tirets = String::new();
     for c in bas.chars() {
         if c.is_ascii_lowercase() || c.is_ascii_digit() {
@@ -154,7 +162,9 @@ pub fn id_cloud(nom: &str) -> String {
 }
 
 fn dixieme(valeur: Option<f64>) -> Value {
-    valeur.filter(|v| v.is_finite()).map_or(Value::Null, |v| crate::json::nombre(moodix_store::js::arrondi(v * 10.0) / 10.0))
+    valeur.filter(|v| v.is_finite()).map_or(Value::Null, |v| {
+        crate::json::nombre(moodix_store::js::arrondi(v * 10.0) / 10.0)
+    })
 }
 
 /// Ce qu'un workflow local prend pour un verbe (`localUse`).
@@ -164,8 +174,13 @@ fn usage_local(catalogue: &Catalogue<'_>, workflow: &Value, verbe: &str) -> Resu
     let mut roles: Map<String, Value> = Map::new();
     let mut medias: Vec<(String, Vec<Value>)> = Vec::new();
     for place in catalogue.places_du_verbe(workflow, verbe) {
-        let role = champ(champ(manifeste, "roles"), texte(Some(place), "role").unwrap_or_default());
-        let Some(comme) = texte(role, "as").filter(|c| !c.is_empty()) else { continue };
+        let role = champ(
+            champ(manifeste, "roles"),
+            texte(Some(place), "role").unwrap_or_default(),
+        );
+        let Some(comme) = texte(role, "as").filter(|c| !c.is_empty()) else {
+            continue;
+        };
         if vrai(champ(champ(champ(tache, "roles"), comme), "hand")) {
             continue;
         }
@@ -185,8 +200,17 @@ fn usage_local(catalogue: &Catalogue<'_>, workflow: &Value, verbe: &str) -> Resu
         .filter(|(_, spec)| vrai(champ(Some(spec), "required")))
         .map(|(role, _)| role.clone())
         .collect();
-    for place in liste(Some(workflow), "references").iter().filter(|p| vrai(champ(Some(p), "required"))) {
-        if let Some(comme) = texte(champ(champ(manifeste, "roles"), texte(Some(place), "role").unwrap_or_default()), "as") {
+    for place in liste(Some(workflow), "references")
+        .iter()
+        .filter(|p| vrai(champ(Some(p), "required")))
+    {
+        if let Some(comme) = texte(
+            champ(
+                champ(manifeste, "roles"),
+                texte(Some(place), "role").unwrap_or_default(),
+            ),
+            "as",
+        ) {
             besoins.push(comme.to_string());
         }
     }
@@ -211,18 +235,26 @@ fn usage_local(catalogue: &Catalogue<'_>, workflow: &Value, verbe: &str) -> Resu
         })
         .filter(|groupe| groupe.as_array().is_some_and(|g| !g.is_empty()))
         .collect();
-    let longueurs = if vaut(Some(workflow), "mediaType", "video") { catalogue.longueurs(workflow, verbe)? } else { None };
-    let secondes = longueurs.as_ref().map(|l| l.seconds.clone()).unwrap_or_default();
+    let longueurs = if vaut(Some(workflow), "mediaType", "video") {
+        catalogue.longueurs(workflow, verbe)
+    } else {
+        None
+    };
+    let secondes = longueurs.as_ref().map(|(s, _)| s.clone()).unwrap_or_default();
     let durees = if secondes.is_empty() {
         Value::Null
     } else {
         json!({
             "min": dixieme(secondes.first().copied()),
             "max": dixieme(secondes.last().copied()),
-            "standard": dixieme(longueurs.as_ref().and_then(|l| l.standard)),
+            "standard": dixieme(longueurs.as_ref().and_then(|(_, standard)| *standard)),
         })
     };
-    let formats = if vaut(Some(workflow), "mediaType", "video") && Catalogue::dimensionne(workflow) { json!(FORMATS) } else { Value::Null };
+    let formats = if vaut(Some(workflow), "mediaType", "video") && Catalogue::dimensionne(workflow) {
+        json!(FORMATS)
+    } else {
+        Value::Null
+    };
     Ok(json!({
         "roles": roles,
         "media": medias.into_iter().map(|(r, s)| (r, Value::Array(s))).collect::<Map<String, Value>>(),
@@ -252,10 +284,21 @@ pub fn usages_de(entree: &Value) -> Vec<Value> {
             }
             if a_une_sorte(usage) {
                 let dit = crate::valeur::dit(defini(Some(entree), "kindText"));
-                let dit = if defini(Some(entree), "kindText").is_none() { String::new() } else { dit };
+                let dit = if defini(Some(entree), "kindText").is_none() {
+                    String::new()
+                } else {
+                    dit
+                };
                 let premier = dit.split([':', ',', '.']).next().unwrap_or_default();
-                let sortes: Vec<&Usage> = USAGES.iter().filter(|u| a_une_sorte(u) && u.verb == usage.verb && sorte_dite(u.id, premier)).collect();
-                return if sortes.is_empty() { vaut(Some(entree), "where", "cloud") } else { sortes.iter().any(|u| u.id == usage.id) };
+                let sortes: Vec<&Usage> = USAGES
+                    .iter()
+                    .filter(|u| a_une_sorte(u) && u.verb == usage.verb && sorte_dite(u.id, premier))
+                    .collect();
+                return if sortes.is_empty() {
+                    vaut(Some(entree), "where", "cloud")
+                } else {
+                    sortes.iter().any(|u| u.id == usage.id)
+                };
             }
             true
         })
@@ -267,7 +310,9 @@ pub fn usages_de(entree: &Value) -> Vec<Value> {
 pub fn entrees_locales(catalogue: &Catalogue<'_>) -> Result<Vec<Value>, Probleme> {
     let mut entrees = Vec::new();
     for workflow in catalogue.workflows {
-        let Some(manifeste) = crate::politiques::famille(catalogue.familles, workflow) else { continue };
+        let Some(manifeste) = crate::politiques::famille(catalogue.familles, workflow) else {
+            continue;
+        };
         if vrai(champ(Some(workflow), "importDraft")) {
             continue;
         }
@@ -289,7 +334,10 @@ pub fn entrees_locales(catalogue: &Catalogue<'_>) -> Result<Vec<Value>, Probleme
         let raison = if pret {
             json!("")
         } else {
-            champ(Some(workflow), "unavailableReason").filter(|r| vrai(Some(r))).cloned().unwrap_or(json!(""))
+            champ(Some(workflow), "unavailableReason")
+                .filter(|r| vrai(Some(r)))
+                .cloned()
+                .unwrap_or(json!(""))
         };
         let mut entree = json!({
             "id": champ(Some(workflow), "id"),
@@ -333,15 +381,26 @@ fn plus_etroit(a: &Value, b: &Value) -> Value {
         let (x, y) = (x.filter(|v| vrai(Some(v))), y.filter(|v| vrai(Some(v))));
         match (x, y) {
             (Some(x), Some(y)) => Value::Array(
-                x.as_array().into_iter().flatten().filter(|item| y.as_array().is_some_and(|l| l.contains(item))).cloned().collect(),
+                x.as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|item| y.as_array().is_some_and(|l| l.contains(item)))
+                    .cloned()
+                    .collect(),
             ),
-            _ => defini(x.map(|_| a).and(x).map(|_| a), "").cloned().or_else(|| x.or(y).cloned()).unwrap_or(Value::Null),
+            _ => defini(x.map(|_| a).and(x).map(|_| a), "")
+                .cloned()
+                .or_else(|| x.or(y).cloned())
+                .unwrap_or(Value::Null),
         }
     };
     let medias: Map<String, Value> = roles
         .keys()
         .map(|role| {
-            let mis = tous_deux(champ(champ(Some(a), "media"), role), champ(champ(Some(b), "media"), role));
+            let mis = tous_deux(
+                champ(champ(Some(a), "media"), role),
+                champ(champ(Some(b), "media"), role),
+            );
             (role.clone(), if mis.is_null() { json!([]) } else { mis })
         })
         .collect();
@@ -358,7 +417,10 @@ fn plus_etroit(a: &Value, b: &Value) -> Value {
             besoins.push(besoin.clone());
         }
     }
-    let (da, db) = (champ(Some(a), "durations").filter(|d| vrai(Some(d))), champ(Some(b), "durations").filter(|d| vrai(Some(d))));
+    let (da, db) = (
+        champ(Some(a), "durations").filter(|d| vrai(Some(d))),
+        champ(Some(b), "durations").filter(|d| vrai(Some(d))),
+    );
     let durees = match (da, db) {
         (Some(da), Some(db)) => {
             let n = |d: &Value, k: &str| champ(Some(d), k).and_then(Value::as_f64).unwrap_or(f64::NAN);
@@ -367,11 +429,17 @@ fn plus_etroit(a: &Value, b: &Value) -> Value {
                 && vrai(champ(Some(db), "list"))
                 && let Some(objet) = d.as_object_mut()
             {
-                objet.insert("list".into(), tous_deux(champ(Some(da), "list"), champ(Some(db), "list")));
+                objet.insert(
+                    "list".into(),
+                    tous_deux(champ(Some(da), "list"), champ(Some(db), "list")),
+                );
             }
             d
         }
-        _ => defini(Some(a), "durations").or_else(|| defini(Some(b), "durations")).cloned().unwrap_or(Value::Null),
+        _ => defini(Some(a), "durations")
+            .or_else(|| defini(Some(b), "durations"))
+            .cloned()
+            .unwrap_or(Value::Null),
     };
     let depuis = |sorte: &str| {
         vrai(champ(champ(Some(a), "fromComputer"), sorte)) && vrai(champ(champ(Some(b), "fromComputer"), sorte))
@@ -393,7 +461,11 @@ pub fn entrees_cloud(modeles: &[Value], ajoutes: Option<&[String]>, offerts: &Ma
     let mut entrees: Vec<Value> = Vec::new();
     for modele in modeles {
         let nom = crate::valeur::dit(champ(Some(modele), "name"));
-        let nom = if champ(Some(modele), "name").is_none_or(Value::is_null) { String::new() } else { nom };
+        let nom = if champ(Some(modele), "name").is_none_or(Value::is_null) {
+            String::new()
+        } else {
+            nom
+        };
         let id = id_cloud(&nom);
         if ajoutes.is_some_and(|liste| !liste.contains(&id)) {
             continue;
@@ -414,7 +486,11 @@ pub fn entrees_cloud(modeles: &[Value], ajoutes: Option<&[String]>, offerts: &Ma
             if let Some(Value::Array(routes)) = objet.get_mut("routes") {
                 routes.push(route);
             }
-            let usages = objet.get("uses").and_then(Value::as_object).cloned().unwrap_or_default();
+            let usages = objet
+                .get("uses")
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_default();
             let mut nouveaux = Map::new();
             for (verbe, sien) in usages {
                 if let Some(autre) = champ(champ(Some(modele), "uses"), &verbe).filter(|u| vrai(Some(u))) {
@@ -422,7 +498,11 @@ pub fn entrees_cloud(modeles: &[Value], ajoutes: Option<&[String]>, offerts: &Ma
                 }
             }
             objet.insert("uses".into(), Value::Object(nouveaux));
-            let mut toutes = objet.get("limits").and_then(Value::as_array).cloned().unwrap_or_default();
+            let mut toutes = objet
+                .get("limits")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
             for limite in limites {
                 if !toutes.contains(&limite) {
                     toutes.push(limite);
@@ -495,7 +575,9 @@ pub fn dit_de(entree: &Value, verbe: &str) -> Value {
         if vrai(champ(Some(spec), "hand")) {
             continue;
         }
-        let compte = champ(champ(Some(sien), "roles"), role).and_then(Value::as_f64).unwrap_or(0.0);
+        let compte = champ(champ(Some(sien), "roles"), role)
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0);
         if compte != 0.0 {
             prend.push(if vrai(champ(Some(spec), "many")) && compte > 1.0 {
                 format!("{} ({} au plus)", mot(role), crate::json::nombre_js(compte))
@@ -522,7 +604,15 @@ pub fn dit_de(entree: &Value, verbe: &str) -> Value {
         refuse.push(
             ensembles
                 .iter()
-                .map(|g| g.as_array().into_iter().flatten().filter_map(Value::as_str).map(mot).collect::<Vec<_>>().join(" ou "))
+                .map(|g| {
+                    g.as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(Value::as_str)
+                        .map(mot)
+                        .collect::<Vec<_>>()
+                        .join(" ou ")
+                })
                 .collect::<Vec<_>>()
                 .join(" avec "),
         );
@@ -545,7 +635,11 @@ pub fn defaut_implicite(usage: &str, entrees: &[Value]) -> Option<String> {
     let spec = usage_de(usage)?;
     let mut locales: Vec<&Value> = entrees
         .iter()
-        .filter(|e| vaut(Some(e), "where", "local") && contient(champ(Some(e), "usages"), usage) && vrai(champ(Some(e), "offered")))
+        .filter(|e| {
+            vaut(Some(e), "where", "local")
+                && contient(champ(Some(e), "usages"), usage)
+                && vrai(champ(Some(e), "offered"))
+        })
         .collect();
     let rang = |e: &Value| {
         [
@@ -559,19 +653,20 @@ pub fn defaut_implicite(usage: &str, entrees: &[Value]) -> Option<String> {
         let (x, y) = (rang(a), rang(b));
         match x.iter().zip(y.iter()).find(|(u, v)| u != v) {
             Some((u, v)) => v.partial_cmp(u).unwrap_or(std::cmp::Ordering::Equal),
-            None => moodix_models::bibliotheque::comparer_noms(texte(Some(a), "id").unwrap_or_default(), texte(Some(b), "id").unwrap_or_default()),
+            None => moodix_models::bibliotheque::comparer_noms(
+                texte(Some(a), "id").unwrap_or_default(),
+                texte(Some(b), "id").unwrap_or_default(),
+            ),
         }
     });
-    locales
-        .first()
-        .or_else(|| {
-            entrees
-                .iter()
-                .find(|e| vaut(Some(e), "where", "cloud") && vrai(champ(Some(e), "offered")) && contient(champ(Some(e), "usages"), usage))
-                .as_ref()
+    let premier = locales.first().copied().or_else(|| {
+        entrees.iter().find(|e| {
+            vaut(Some(e), "where", "cloud")
+                && vrai(champ(Some(e), "offered"))
+                && contient(champ(Some(e), "usages"), usage)
         })
-        .and_then(|e| texte(Some(e), "id"))
-        .map(str::to_string)
+    });
+    premier.and_then(|e| texte(Some(e), "id")).map(str::to_string)
 }
 
 /// Le modèle par défaut de chaque usage, `{usage: {id, explicit, lost?}}` (`defaultsOf`).
@@ -581,11 +676,14 @@ pub fn defauts(entrees: &[Value], choix: &crate::choix::Choix) -> Map<String, Va
         let demande = choix.defaults.get(usage.id).and_then(Value::as_str);
         let entree = demande.and_then(|id| entrees.iter().find(|e| texte(Some(e), "id") == Some(id)));
         let valide = entree.filter(|e| {
-            contient(champ(Some(e), "usages"), usage.id) && (vaut(Some(e), "where", "local") || vrai(champ(Some(e), "ready")))
+            contient(champ(Some(e), "usages"), usage.id)
+                && (vaut(Some(e), "where", "local") || vrai(champ(Some(e), "ready")))
         });
         let implicite = defaut_implicite(usage.id, entrees);
         let valeur = match valide {
-            Some(e) if texte(Some(e), "id") != implicite.as_deref() => json!({"id": champ(Some(e), "id"), "explicit": true}),
+            Some(e) if texte(Some(e), "id") != implicite.as_deref() => {
+                json!({"id": champ(Some(e), "id"), "explicit": true})
+            }
             _ => {
                 let mut objet = Map::new();
                 objet.insert("id".into(), implicite.map_or(Value::Null, Value::String));
