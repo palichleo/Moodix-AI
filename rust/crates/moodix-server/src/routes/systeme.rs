@@ -19,7 +19,6 @@ use moodix_core::evenements::{Genre, Recu};
 use moodix_core::{Code, Probleme};
 use moodix_create::reglages::ReglagesGeneration;
 use moodix_engines::etat::EtatModeleChat;
-use moodix_engines::python::etat::EtatMoteurCreation;
 use moodix_engines::reglages::ConfigLlm;
 use moodix_store::reglages::{self, Cle};
 use serde_json::{Map, Value, json};
@@ -55,8 +54,8 @@ fn plateforme() -> &'static str {
 }
 
 /// L'état que `/api/status` donne : le modèle de chat, la création en cours, le moteur des créations.
-pub fn statut(_etat: &Etat) -> Value {
-    // Rien n'est lancé tant que les moteurs (étape 4) et la création (étape 5) ne sont pas portés.
+pub fn statut(etat: &Etat) -> Value {
+    // Le modèle de chat (étape 4) et la création en cours (étape 5) ne sont pas encore portés.
     let mut statut = match serde_json::to_value(EtatModeleChat::arrete()) {
         Ok(Value::Object(objet)) => objet,
         Ok(_) | Err(_) => Map::new(),
@@ -64,7 +63,7 @@ pub fn statut(_etat: &Etat) -> Value {
     statut.insert("toolJob".into(), Value::Null);
     statut.insert(
         "runner".into(),
-        serde_json::to_value(EtatMoteurCreation::arrete()).unwrap_or(Value::Null),
+        serde_json::to_value(etat.moteur_python.etat()).unwrap_or(Value::Null),
     );
     Value::Object(statut)
 }
@@ -214,7 +213,7 @@ async fn evenements(
     Sse::new(flux).keep_alive(KeepAlive::new().interval(Duration::from_secs(15)).text("keepalive"))
 }
 
-/// Dit l'état sur le fil (au lancement ; ensuite à chaque changement, quand les moteurs seront portés).
+/// Dit l'état sur le fil : au lancement, puis à chaque changement du moteur Python (les autres moteurs suivront).
 pub fn dire_statut(etat: &Etat) {
     etat.fil.publier(Genre::Etat, statut(etat));
 }

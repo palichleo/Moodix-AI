@@ -8,6 +8,7 @@ mod installation;
 mod machine;
 mod medias;
 mod modeles;
+pub mod moteur_python;
 mod moteurs;
 pub mod systeme;
 
@@ -25,6 +26,7 @@ pub fn routeur(etat: Etat) -> Router {
         .merge(machine::routes())
         .merge(modeles::routes())
         .merge(moteurs::routes())
+        .merge(moteur_python::routes())
         .merge(creation::routes())
         .merge(agent::routes())
         .merge(medias::routes())

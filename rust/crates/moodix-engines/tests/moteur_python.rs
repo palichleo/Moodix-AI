@@ -24,10 +24,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
+use moodix_core::file::File;
 use moodix_core::{Annulation, Code};
+use moodix_engines::python::composants::Reponse;
+use moodix_engines::python::environnement::{OptionsEnvironnement, Os, Sortie, Systeme};
 use moodix_engines::python::etat::EtatMoteur;
 use moodix_engines::python::moteur::{Demarrage, Moteur, Options, OptionsDemande};
 use moodix_engines::python::protocole::Methode;
+use moodix_engines::python::{MoteurPython, OptionsMoteurPython};
 use moodix_machine::processus::{self, Commande};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -579,6 +583,142 @@ async fn arreter_le_moteur_arrete_ce_qu_il_a_lance() {
     moteur.fermer().await;
 }
 
+// ---- Le moteur vu par le reste de Moodix (`MoteurPython`) ----
+
+fn service(systeme: Systeme, nvidia: bool, donnees: &std::path::Path) -> (MoteurPython, Arc<File>) {
+    let file = File::new(None);
+    let mut options = OptionsMoteurPython::new(PathBuf::from("."), donnees.join("donnees"), donnees.join("sorties"));
+    options.systeme = systeme;
+    // Le Python de l'utilisateur : ce programme, en faux moteur.
+    options.reglages.python = Some(std::env::current_exe().unwrap());
+    options.interroger = Arc::new(move |_| {
+        let sortie = nvidia.then(|| "NVIDIA GeForce RTX 4070 SUPER, 610.88, 12282\n".to_owned());
+        Box::pin(async move { sortie.map(|sortie| Reponse { code: Some(0), sortie }) })
+    });
+    let mut moteur = Options::new(PathBuf::from("."));
+    moteur.arret = Duration::from_millis(500);
+    moteur.commande = Some(Arc::new(|_python, _demarrage| {
+        Commande::new(std::env::current_exe().unwrap())
+            .variable(MODE, "normal")
+            .avec_entree()
+    }));
+    options.moteur = Some(moteur);
+    (MoteurPython::new(options, file.clone()), file)
+}
+
+fn windows_ou_linux() -> Systeme {
+    Systeme {
+        os: if cfg!(windows) { Os::Windows } else { Os::Linux },
+        x64: true,
+    }
+}
+
+async fn la_creation_suivante_attend_que_la_carte_soit_rendue() {
+    let dossier = tempfile::tempdir().unwrap();
+    let (service, file) = service(windows_ou_linux(), true, dossier.path());
+    service.demarrer().await.unwrap();
+    let premier = pid(service.moteur()).await;
+    let config: Value = serde_json::from_str(
+        &std::fs::read_to_string(dossier.path().join("donnees").join("runner-config.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(config["warm"], json!(true));
+    assert!(config["outputRoot"].as_str().unwrap().ends_with("sorties"));
+    let annulation = Annulation::new();
+    let a = {
+        let (service, annulation) = (service.clone(), annulation.clone());
+        tokio::spawn(async move {
+            service
+                .creer(json!({ "essai": "pendre" }), 0, Some(annulation), None)
+                .await
+        })
+    };
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let b = {
+        let service = service.clone();
+        tokio::spawn(async move {
+            let reponse = service.creer(json!({ "seed": 7 }), 0, None, None).await;
+            (reponse, processus::vivant(premier))
+        })
+    };
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    // B attend sa place : la carte est à A.
+    let vue = file.vue();
+    assert_eq!(vue.len(), 2);
+    assert_eq!(serde_json::to_value(&vue[1]).unwrap()["etat"], json!("attente"));
+    annulation.annuler();
+    assert_eq!(a.await.unwrap().unwrap_err().code, Code::GenerationArretee);
+    let (reponse, premier_vivant) = tokio::time::timeout(Duration::from_secs(30), b).await.unwrap().unwrap();
+    assert_eq!(reponse.unwrap()["params"]["seed"], json!(7));
+    assert!(
+        !premier_vivant,
+        "B a eu sa réponse d'un moteur neuf, l'ancien mort, sa carte rendue"
+    );
+    assert_ne!(pid(service.moteur()).await, premier);
+    assert!(file.vue().is_empty(), "les places sont rendues");
+    service.fermer().await;
+    assert_eq!(service.etat().state, EtatMoteur::Stopped);
+}
+
+async fn sans_carte_nvidia_ni_sur_un_mac_rien_ne_s_installe() {
+    for (systeme, nvidia, code) in [
+        (
+            Systeme {
+                os: Os::Mac,
+                x64: false,
+            },
+            true,
+            Code::CreationLocaleMac,
+        ),
+        (windows_ou_linux(), false, Code::CreationLocaleSansNvidia),
+        (
+            Systeme {
+                os: Os::Linux,
+                x64: false,
+            },
+            true,
+            Code::CreationLocaleProcesseur,
+        ),
+    ] {
+        let dossier = tempfile::tempdir().unwrap();
+        let file = File::new(None);
+        let mut options = OptionsMoteurPython::new(
+            PathBuf::from("."),
+            dossier.path().join("donnees"),
+            dossier.path().join("sorties"),
+        );
+        options.systeme = systeme;
+        options.interroger = Arc::new(move |_| {
+            let sortie = nvidia.then(|| "NVIDIA GeForce RTX 4070 SUPER, 610.88, 12282\n".to_owned());
+            Box::pin(async move { sortie.map(|sortie| Reponse { code: Some(0), sortie }) })
+        });
+        let lances = Arc::new(std::sync::Mutex::new(0));
+        let mut environnement =
+            OptionsEnvironnement::new(PathBuf::from("."), dossier.path().join("donnees").join("runtime"));
+        environnement.systeme = systeme;
+        environnement.executeur = {
+            let lances = lances.clone();
+            Arc::new(move |_| {
+                *lances.lock().unwrap() += 1;
+                Box::pin(async { Ok(Sortie::default()) })
+            })
+        };
+        options.environnement = Some(environnement);
+        let service = MoteurPython::new(options, file);
+        let vue = service.vue_installation(dossier.path()).await;
+        assert!(!vue.python.available, "{code:?}");
+        let etat = service.etat();
+        assert_eq!(etat.state, EtatMoteur::Unavailable);
+        assert_eq!(etat.error, moodix_core::Probleme::new(code).texte());
+        service.preparer();
+        service.au_lancement().await;
+        assert_eq!(service.demarrer().await.unwrap_err().code, code);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(*lances.lock().unwrap(), 0, "rien n'est lancé ni installé");
+        assert!(!dossier.path().join("donnees").join("runtime").exists());
+    }
+}
+
 type Essai = fn() -> BoxFuture<'static, ()>;
 
 fn main() -> ExitCode {
@@ -603,7 +743,7 @@ fn main() -> ExitCode {
         let argument = argument.to_str()?;
         (!argument.starts_with('-')).then(|| argument.to_owned())
     });
-    let essais: [(&str, Essai); 11] = [
+    let essais: [(&str, Essai); 13] = [
         ("poignee_progression_liberation_et_fermeture", || {
             Box::pin(poignee_progression_liberation_et_fermeture())
         }),
@@ -632,6 +772,12 @@ fn main() -> ExitCode {
         ("la_fermeture_repond_a_tout", || Box::pin(la_fermeture_repond_a_tout())),
         ("arreter_le_moteur_arrete_ce_qu_il_a_lance", || {
             Box::pin(arreter_le_moteur_arrete_ce_qu_il_a_lance())
+        }),
+        ("la_creation_suivante_attend_que_la_carte_soit_rendue", || {
+            Box::pin(la_creation_suivante_attend_que_la_carte_soit_rendue())
+        }),
+        ("sans_carte_nvidia_ni_sur_un_mac_rien_ne_s_installe", || {
+            Box::pin(sans_carte_nvidia_ni_sur_un_mac_rien_ne_s_installe())
         }),
     ];
     let runtime = tokio::runtime::Builder::new_multi_thread()
