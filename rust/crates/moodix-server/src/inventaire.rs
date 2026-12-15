@@ -20,11 +20,9 @@ pub enum Domaine {
     Creation,
     /// L'agent : chat, modèles distants, demandes au modèle (`moodix-agent`).
     Agent,
-    /// L'installation et les mises à jour (`moodix-setup`).
-    Installation,
 }
 
-/// Une route connue : sa méthode (`GET` prend aussi `HEAD`), son chemin (`{nom}` : un segment), son domaine et
+/// Une route connue : sa méthode (il ne reste que des `POST`), son chemin (`{nom}` : un segment), son domaine et
 /// l'étape du plan qui la porte.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RouteConnue {
@@ -36,35 +34,24 @@ pub struct RouteConnue {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Methode {
-    Get,
     Post,
 }
 
 impl Methode {
     fn prend(self, methode: &Method) -> bool {
         match self {
-            Methode::Get => methode == Method::GET || methode == Method::HEAD,
             Methode::Post => methode == Method::POST,
         }
     }
 
     pub fn nom(self) -> &'static str {
         match self {
-            Methode::Get => "GET",
             Methode::Post => "POST",
         }
     }
 }
 
 /// Raccourcis pour écrire les listes des domaines.
-pub const fn get(chemin: &'static str, domaine: Domaine, etape: u8) -> RouteConnue {
-    RouteConnue {
-        methode: Methode::Get,
-        chemin,
-        domaine,
-        etape,
-    }
-}
 pub const fn post(chemin: &'static str, domaine: Domaine, etape: u8) -> RouteConnue {
     RouteConnue {
         methode: Methode::Post,
@@ -155,12 +142,6 @@ mod essais {
         assert!(non_portee(&Method::GET, "/api/montages/inbox").is_none());
         assert!(non_portee(&Method::GET, "/api/montages").is_none());
         assert!(non_portee(&Method::GET, "/api/gallery//x").is_none());
-    }
-
-    #[test]
-    fn get_prend_head_et_pas_post() {
-        assert!(non_portee(&Method::HEAD, "/api/updates").is_some());
-        assert!(non_portee(&Method::POST, "/api/updates").is_none());
     }
 
     #[test]

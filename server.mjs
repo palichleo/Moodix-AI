@@ -168,6 +168,9 @@ const staticFiles = new Map([
   ['/generation-time.mjs', ['generation-time.mjs', 'text/javascript; charset=utf-8']],
   ['/work-miniature.mjs', ['work-miniature.mjs', 'text/javascript; charset=utf-8']],
   ['/take-recovery.mjs', ['take-recovery.mjs', 'text/javascript; charset=utf-8']],
+  // (Réécriture en Rust) The turns led by the Rust server: served here too, the page imports them (unused here).
+  ['/fil.mjs', ['fil.mjs', 'text/javascript; charset=utf-8']],
+  ['/tours.mjs', ['tours.mjs', 'text/javascript; charset=utf-8']],
   // The takes no message of their conversation shows any more (0.6.99).
   ['/detached-takes.mjs', ['detached-takes.mjs', 'text/javascript; charset=utf-8']],
   ['/assets-ui.mjs', ['assets-ui.mjs', 'text/javascript; charset=utf-8']],

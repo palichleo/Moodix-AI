@@ -207,9 +207,12 @@ async fn bootstrap_et_status_ont_la_forme_d_avant_sur_un_dossier_vide() {
             "warning",
             "version",
             "updateNonce",
-            "updating"
+            "updating",
+            // La boucle de l’agent est conduite par ce serveur : la page prend le chemin des tours.
+            "tours"
         ]
     );
+    assert_eq!(complet["tours"], true);
     assert_eq!(complet["config"]["contextSize"], 8192);
     assert_eq!(complet["preferences"], json!({ "saveHistory": true }));
     assert_eq!(complet["generation"]["maxIterations"], 100);
@@ -272,6 +275,7 @@ async fn chaque_route_pas_encore_portee_repond_501_et_les_autres_comme_avant() {
         + include_str!("../src/routes/maquette.rs")
         + include_str!("../src/routes/cloud.rs")
         + include_str!("../src/routes/agent.rs")
+        + include_str!("../src/routes/tours.rs")
         + include_str!("../src/routes/distants.rs")
         + include_str!("../src/routes/medias.rs")
         + include_str!("../src/routes/exports.rs")
@@ -283,7 +287,6 @@ async fn chaque_route_pas_encore_portee_repond_501_et_les_autres_comme_avant() {
     let mut vues = 0;
     for ligne in inventaire.lines().map(str::trim) {
         let (methode, reste) = match ligne.split_once("(\"") {
-            Some(("get", reste)) => ("GET", reste),
             Some(("post", reste)) => ("POST", reste),
             Some(_) | None => continue,
         };

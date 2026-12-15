@@ -32,7 +32,7 @@ pub fn routes() -> Router<Etat> {
 }
 
 /// Les choix gardés (la ligne `model-choices` des réglages), tels qu'écrits.
-async fn choix_gardes(etat: &Etat) -> Result<Option<Value>, Probleme> {
+pub(crate) async fn choix_gardes(etat: &Etat) -> Result<Option<Value>, Probleme> {
     reglages::lire(&etat.base, Cle::ChoixModeles).await
 }
 

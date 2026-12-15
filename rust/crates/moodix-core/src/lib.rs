@@ -18,5 +18,9 @@ pub mod textes;
 pub use annulation::Annulation;
 pub use erreur::{Code, Drapeaux, Probleme};
 
-/// La version de Moodix, celle du programme.
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// La version de Moodix, celle du programme : celle du workspace, ou `MOODIX_VERSION` donnée à la compilation (la
+/// version publiée, fixée par rust/outils/fabriquer.mjs ; une seconde version pour essayer une mise à jour).
+pub const VERSION: &str = match option_env!("MOODIX_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};

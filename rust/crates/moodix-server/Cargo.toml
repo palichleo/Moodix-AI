@@ -11,11 +11,14 @@ moodix-core.workspace = true
 moodix-distants.workspace = true
 moodix-create.workspace = true
 moodix-agent.workspace = true
+moodix-boucle.workspace = true
 moodix-engines.workspace = true
 moodix-media.workspace = true
 moodix-machine.workspace = true
 moodix-models.workspace = true
 moodix-store.workspace = true
+# Les mises à jour et le raccourci (étape 9) : la logique, sans la fenêtre de l'installeur.
+moodix-setup = { workspace = true, default-features = false }
 
 axum.workspace = true
 bytes.workspace = true

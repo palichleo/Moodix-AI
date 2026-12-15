@@ -10,7 +10,7 @@ pub mod creation;
 pub mod distants;
 pub mod donnees;
 pub mod exports;
-mod installation;
+pub mod installation;
 pub mod llama;
 pub mod machine;
 pub mod maquette;
@@ -20,6 +20,7 @@ pub mod moteur_python;
 pub mod moteurs;
 mod references;
 pub mod systeme;
+pub mod tours;
 mod vignettes;
 
 use axum::Router;
@@ -47,6 +48,7 @@ pub fn routeur(etat: Etat) -> Router {
         .merge(maquette::routes())
         .merge(cloud::routes())
         .merge(agent::routes())
+        .merge(tours::routes())
         .merge(distants::routes())
         .merge(medias::routes())
         .merge(exports::routes())

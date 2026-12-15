@@ -166,6 +166,11 @@ export async function demarrer(sorte, dossiers, { depot, moodix, fournisseurs })
     sorte,
     url,
     jeton: bref.token,
+    // Coupé net, sans arrêt propre (les essais de coupure de la boucle de l’agent).
+    async tuer() {
+      processus.kill('SIGKILL');
+      await fini;
+    },
     async fermer() {
       // Comme la fenêtre le fait : un arrêt propre demandé, puis le processus tué s'il traîne.
       await demander(url, {

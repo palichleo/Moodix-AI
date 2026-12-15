@@ -18,7 +18,7 @@ non écrit est une faute ; un abandon écrit est une décision. Les décisions g
 | `server.mjs` — `closeApplication`, `stopApplication`, écoute, `requestTimeout`, `headersTimeout` | `serveur.rs` (`servir`, `arreter_le_travail`) | les fermetures des moteurs, de l'historique et des index : ajoutées par leurs étapes |
 | `server.mjs` — fin du fichier (`--port`, signaux, `EADDRINUSE`) | `crates/moodix/src/main.rs` | `--open` : `moodix --navigateur` (étape 8) ; `ATELIER_MANAGED_LAUNCH` : `moodix serve --controle` (étape 8) |
 | `server.mjs` — verrous (`busy`, `clearingHistory`…) | `moodix-core/src/file.rs` | voir ARCHITECTURE.md § 5 : ceux des fichiers deviennent des transactions |
-| `lib/update-files.mjs` — `atomicFile`, `renameWithRetry`, `atomicJson` | `moodix-core/src/fichiers.rs` | le refus de `nlink != 1` sous Windows (la bibliothèque standard ne le lit pas) ; le reste (sources des mises à jour) : étape 9 |
+| `lib/update-files.mjs` — `atomicFile`, `renameWithRetry`, `atomicJson` | `moodix-core/src/fichiers.rs` | le refus de `nlink != 1` sous Windows (la bibliothèque standard ne le lit pas) ; le reste : étape 9, plus bas |
 | `lib/engine.mjs` — `problem` | `moodix-core/src/erreur.rs` (`Probleme`) | le texte en dur : rangé dans `textes/fr.toml` |
 | `lib/engine.mjs` — `defaults`, `status()` | `moodix-engines` (`reglages::ConfigLlm`, `etat::EtatModeleChat`) | le lancement, `normalizeConfig` : étape 4 |
 | `lib/generation-service.mjs` — `defaults` | `moodix-create/src/reglages.rs` | `generationConfig` et le reste : étape 5 |
@@ -712,6 +712,125 @@ Pas repris, et pourquoi :
 - Les 10 minutes d'une connexion par le navigateur ne sont pas attendues dans un essai (la minuterie est portée telle
   quelle).
 
+
+## Étape 6, dernière partie : la boucle de l'agent au serveur (`moodix-boucle`, `routes/tours.rs`, `public/tours.mjs`)
+
+La liste de tout ce que faisaient `sendMessage` (public/app.js) et `/api/chat` (server.mjs), branche par branche, et où
+chacune va. Colonne « État » : **fait** (porté et essayé), **à faire** (pas encore), **création** (attend
+`moodix-create::createur`), **page** (reste à la page, inchangé), **décidé** (changé exprès, la raison dite).
+Tenue à jour à chaque commit de ce chantier. **État au 15/12 au soir** : `moodix-create::createur::Createur` est réuni dans
+moodix-rust (fusionné ici), mais pas encore branché à la boucle : toutes les lignes « création » restent à faire, et un
+appel de création du modèle finit le tour par `boucle-creation-pas-encore`. `/api/tools/animate`, `/api/studio/enrich`,
+`/api/montages/describe` : pas portés (501).
+
+### L'entrée d'un message (sendMessage, avant la boucle)
+
+| # | Ancienne branche | Où | État |
+|---|---|---|---|
+| E1 | `answer` (réponse à la question du Studio, `answerQuestion`) | `POST /api/tours/{id}/reponse` quand le tour attend ; sinon un message comme un autre | fait (bloc « Compris ») ; la réponse à une proposition du Studio : création |
+| E2 | `unsent()` (la réponse remise dans la boîte ou dite) | page | page |
+| E3 | dictée en cours (`sendAfterDictation`) | page | page |
+| E4 | `state.work` d'une autre conversation : « un travail à la fois » | page (le même refus) ; au serveur, un tour par conversation, les tours de deux conversations prennent leur tour dans la file (`ReponseChat`, `ModeleChat` seul) | page / fait |
+| E5 | « Envoyer » grisé, création en cours ici (`queueReason`) | page | page |
+| E6 | `state.generating` : « vas-y », « oui » → « Générer » ; sinon la proposition refusée puis le message part | page pour « Générer » ; au serveur, un message sur une conversation dont le tour attend : la proposition est refusée (résultat écrit), le tour finit, le nouveau commence | création |
+| E7 | modèle pas choisi (`beforeSending`) | page ; le serveur refuse aussi (`agent-moteur-pas-pret`, 503) | page / fait |
+| E8 | `assetsUI.flush`, `mayBeginBeside`, `storeAttachments` (`/api/attachments`) | page | page |
+| E9 | `userContent`, `withVideos`, `conversationInstructions` (le premier message) | page fait le message ; le serveur l'écrit avec les consignes | fait |
+| E10 | `screen`, `lookedBefore`, `fromStudio` (`inStudio`) | dans la demande du tour, gardés pour tout le tour | fait |
+| E11 | le message enregistré avant tout (`persistConversation`, `incomplete`) | le tour est créé et le message écrit dans la même transaction (état `recu`) | fait |
+| E12 | refus « changée dans un autre onglet » (`staleIds`, révision) | la révision que la page tient, donnée avec la demande : 409 `stale` comme avant | fait |
+| E13 | `waitForModel` (le modèle se charge, « Le modèle se charge ») | état `contexte` : le tour attend le modèle prêt ; l'événement `tour` dit `attend-modele` | fait |
+| E14 | `takenElsewhere` (un autre onglet a repris la conversation pendant l'attente) | disparaît : un seul tour par conversation, au serveur | décidé |
+| E15 | « Modifier » (`takeBack(false)`) | page (la conversation raccourcie par `/api/history/save`, comme avant) | page |
+| E16 | « Régénérer » (`takeBack(true)`) | page (`takeBack`, la conversation raccourcie par `/api/history/save`), puis un tour comme un autre ; `POST /api/tours` sait aussi `regenerer` (le serveur retire le dernier échange) | fait |
+
+### La boucle (un passage par demande au modèle)
+
+| # | Ancienne branche | Où | État |
+|---|---|---|---|
+| B1 | `afterCreation` → `backAfterCreation` (5 min), `quietEnd` | boucle : attente du modèle après une création, fin discrète | création |
+| B2 | `fillCopies` (copies réduites des images jointes d'une conversation rouverte) | décidé : la page fait les copies comme avant (`fillCopies`, son canevas) et les donne avec la demande (`copies`) ; le serveur ne les refait pas | fait |
+| B3 | `thinking` (interrupteur, `silent`, `briefing`, `cutReflection`) | boucle (`Passage::reflechit`) | fait |
+| B4 | `chatRequest` (consigne système, `settledNotes`, `tools`, `resources`, `project`) | `transcription::messages_de_la_page` + `moodix-boucle::contexte` | fait |
+| B5 | 503 après une création → `quietEnd` | boucle | création |
+| B6 | `X-References-Removed` (références élaguées) | événement `tour` (`references-retirees`) ; la page dit la même phrase | fait (essayé : non) |
+| B7 | `contextMeter.observe` (l'usage du flux) | événement `tour` (`usage`) | fait |
+| B8 | `stills` d'une proposition (références relues) | événement | création |
+| B9 | appel écrit en texte coupé (`callAt`, `CALL_WRITTEN`, `ANY_CALL_WRITTEN`) | `moodix-boucle::texte` (`appel_ecrit_a`) | fait |
+| B10 | coupé et vide : « Je n’ai pas pu lancer cet outil… » / « Je ne peux pas lancer d’autre génération… » | boucle | fait |
+| B11 | `silent` sans appel : `toLook` (regard, `lookNote`, `shownResult`) ou `silentEnd` | boucle | création |
+| B12 | `render` (texte, réflexion, prises citées) | page, depuis les événements | fait |
+| B13 | `saveReview` (l'analyse d'une prise regardée) | serveur (`/api/gallery/review` en interne) | à faire |
+| B14 | `planFor` (les mots d'une vidéo avant sa carte, `planWords`, `cardBrief`, `studioBrief`) | boucle | création |
+| B15 | réflexion coupée par la limite (`onlyReflected`, `reasked`) | boucle, une fois par tour | fait |
+| B16 | pas d'appel : fin ; « Limite de sortie atteinte. », « Répondu sans réflexion · » | boucle (la note) ; page (le temps) | fait |
+| B17 | l'appel écrit dans la conversation (`tool_calls`), réflexion finie | boucle, avant tout effet | fait |
+| B18 | `brief` (vidéo jamais montrée) | boucle | création |
+| B19 | `retry` (prompt trop mince, `thinNote`) | boucle | création |
+| B20 | `invalid` (deux refus puis plus d'outil ; `refusedLine`) | boucle | fait |
+| B21 | `remarks`, `choice` (bloc « Compris ») | tour en `attente` ; la réponse par `/reponse` | fait |
+| B22 | `mark` (`keepMark`, favoris, avis) | boucle → `moodix_store::prises::marquer` ; événement `prise` | fait |
+| B23 | `film` (Bobine : `corner.film`, `sendFilm`, `showFilm`, `REEL_SAID`, `FILM_SAID`) | boucle (le résultat, les mots) ; la page pose le film comme avant, sur l'événement | fait |
+| B24 | `character` (`replaceWithCharacter`) | boucle | création |
+| B25 | `output` (lecture d'une prise, copie refaite, `already_loaded`) | boucle → la galerie et les copies du serveur | fait avec les copies de la session ; une copie à refaire depuis l’original (`remakeOutputCopy`) : à faire (« Copie visuelle indisponible. ») |
+| B26 | `outputs` (planche de prises, `contactSheet`) | boucle ; la planche (une image) : pas dessinée au serveur, les images suivent une à une comme quand la page ne savait pas la dessiner | décidé, à revoir |
+| B27 | `resource` (références lues, images de chacune) | boucle → `moodix_store::references` | fait (essayé : non) |
+| B28 | `missing` (un fichier manque : carte de téléchargement) | boucle ; la page montre la carte | création |
+| B29 | la création (`generationUI.mount`, `viaStudio`, `approve`, `compris`, `runSeries`, `settle`, `answer`, `withQuestion`, `studioResult`) | boucle → `Createur` | création |
+| B30 | `look`, `blind`, `toLook` (regarder ce qui est fait) | boucle | création |
+| B31 | `denied` (refusée), `question` | boucle | création |
+| B32 | `failed`/`late` et modèle pas revenu | boucle | création |
+| B33 | notes d'aiguillage (`routed`), `madeHeld` | événement | création |
+| B34 | `maxIterations`, `resourceReads` (8) | boucle (`Compteurs`) | fait |
+
+### La fin (catch, finally)
+
+| # | Ancienne branche | Où | État |
+|---|---|---|---|
+| F1 | modèle jamais venu (`unloaded`, « Le modèle n’a pas démarré. ») | tour `echec` avec sa phrase ; le message reste | fait |
+| F2 | arrêté (« Opération interrompue à votre demande. ») | tour `interrompu` ; `POST /api/tours/{id}/arreter` | fait |
+| F3 | rien reçu : le message revient dans la boîte (`unsentNote`) | tour `echec` sans rien écrit, `rendu: true` : la page remet le texte | fait |
+| F4 | `planFor` jamais montré (résultat « interrompu », `tools/cancel`) | boucle | création |
+| F5 | réponse vide : « Aucune réponse finale reçue. » | boucle (message vide écrit), page (la phrase) | fait |
+| F6 | `nameHere` (le titre du premier message) | store (`titre_depuis`) | fait |
+| F7 | `generationOver` (attendre la carte rendue) | file de travail | création |
+| F8 | `refreshStatus`, `modelChoice.refresh` (compte distant perdu) | fil (`etat`) ; événement `tour` (`compte-perdu`) | `etat` du fil : fait ; le compte distant perdu (`modelChoice.refresh`) : à faire |
+| F9 | `nameConversation` (`/api/history/title`, trois premiers messages) | page, comme avant (`/api/history/title` porté) | fait |
+
+### `/api/chat` (server.mjs), ce qu'il faisait d'un appel
+
+| # | Ancienne branche | Où | État |
+|---|---|---|---|
+| C1 | refus : réglages, création en cours, historique effacé, moteur pas prêt, réponse en cours | file de travail et état du moteur | fait |
+| C2 | `chatPayload`, `withoutImages`, `includeTools` (élagage des références compris) | `moodix-agent::corps` (porté), données lues par `moodix-boucle::contexte` | fait (élagage compris) |
+| C3 | `asksForReel` : la bobine du modèle local, sans le modèle | boucle (`film::demande_de_bobine`) | fait |
+| C4 | flux du modèle, battement de 15 s | `Fournisseur` (local et distants) | fait |
+| C5 | réponse illisible par llama.cpp (`unreadAnswer`, `refusedCall`) | boucle | fait |
+| C6 | appel incomplet, plusieurs appels, outil indisponible | boucle | fait |
+| C7 | `rejectCall` (erreur 400 → `invalid`, 409/503 → fin du tour) | boucle | fait |
+| C8 | `local_read_output` (`takesToRead`, `readOutput`, huit lectures) | boucle | fait |
+| C9 | `local_read_resource` (`refsToIds`, `resourceReadIds`, `activeRecord`) | boucle | fait |
+| C10 | `confirm_remarks`, `ask_between` (`takeToolRequest`) | boucle (`remarques::demande_sur_prises`) | fait |
+| C11 | `mark_takes` (`markRequest`) | boucle (`avis::demande_d_avis`) | fait |
+| C12 | `make_film` (`filmRequest`) | boucle (`film::demande_de_film`) | fait |
+| C13 | création : `withoutExtraImages`, `withTakes`, `refsToIds`, `withoutUnnamedWorkflow`, `withChosenDefault`, `unseenResources`, `thinNote`, `citedUnused`, `replace_character`, `runtime.request`, `briefMissing`, `seenBefore`, `questionFor`, `FILM_NOTE` | boucle → `Createur::proposer` | création |
+
+### Les preuves de la boucle
+
+- `rust/juge/boucle.mjs` : les mêmes conversations écrites dans la vraie page par un navigateur sans fenêtre, conduites
+  par l'ancienne page (Node, `/api/chat`) puis par le serveur Rust (`/api/tours`) ; comparés : le texte reçu par le
+  faux llama-server (ou le faux fournisseur distant), demande par demande, et la conversation enregistrée. Mis de côté :
+  les identifiants tirés au hasard, les dates, la clé des médias, les secondes de réflexion, et les octets de la copie
+  réduite d'une image (le canevas du navigateur les change d'un lancement à l'autre : l'ancien contre lui-même aussi,
+  `--stabilite`). Le faux modèle joue ce que les mots de l'utilisateur lui disent (`{{appel:…}}`, `{{lent:N}}`).
+- `rust/juge/coupures.mjs` : le serveur Rust seul, par HTTP : la page fermée pendant une réponse, deux onglets, le
+  serveur tué net pendant une réponse puis pendant une question, relancé sur le même dossier.
+- `moodix-boucle/tests/boucle.rs` : les tours contre un faux modèle écrit d'avance, sur une vraie base.
+- `rust/juge/banc/banc.mjs` : le banc des 23 demandes, leurs corps faits par moodix-agent (l'exemple `comparer`,
+  `genre: corps` : `charge`, `avec_outils`, `corps_local`, ce que `/api/chat` et la boucle appellent) au lieu des modules
+  de l'ancien code ; la même scène, les mêmes critères, le même modèle. Il ne passe pas par le serveur HTTP : sa scène
+  (40 prises, deux références) n'a pas de fichiers à mettre dans une base ; le texte est celui que le serveur envoie
+  pour ces données (comparé au caractère près à l'ancien par `rust/outils/comparer-agent.mjs`).
 ### L'essai réel sur la carte (15/12, RTX 4070 SUPER)
 
 Le serveur Rust sur un dossier de données neuf (`F:\Temp\moodix-rust\creation\donnees-rust-final`), les modèles de
@@ -724,6 +843,42 @@ prompt, même graine) que l'ancien serveur, pixel pour pixel ; le moteur a reçu
 poids remis sur la carte, mesurés par son journal), pas dans la création (copies, vérification, carte cédée : moins
 d'une seconde à chaud). À chercher dans le moteur et son lancement (étape 4) ; la machine était chargée par d'autres
 compilations pendant ces mesures, qui varient beaucoup d'un passage à l'autre (Rust à chaud de 15,3 à 24,1 s).
+
+## Étape 9 — l'installeur et les mises à jour (`moodix-setup`, `routes/installation.rs`, `moodix-store::session_maj`)
+
+Ce qui change de sens : l'ancienne mise à jour remplaçait les sources dans le dossier même de l'application, par le
+code de la version installée, depuis `main` de GitHub ; la nouvelle installe chaque version dans son dossier à côté
+de celle en place (`versions/<v>`), bascule `actuelle.json` d'un seul renommage et revient en arrière si la nouvelle
+ne répond pas. Elle lit un manifeste de canal signé (Ed25519) chez GitHub Releases, plus le `package.json` de `main`.
+
+| Ancien module | Où | Laissé de côté, et pourquoi |
+|---|---|---|
+| `lib/updates.mjs` — `checkForUpdates`, `newerVersion`, `githubFetch` | `moodix-setup::{canal, version, mise_a_jour::chercher}` | le `package.json` de `main` et le nom `atelier-local` : remplacés par le manifeste signé ; les redirections : celles de moodix-net (la signature fait foi, plus l'hôte) ; « jamais en arrière » : en plus de la version, le `numero` du manifeste (un vieux manifeste resservi est refusé) ; une version qui n'a pas démarré n'est plus proposée (`version-refusee.json`) |
+| `lib/update-archive.mjs` — `readUpdateArchive`, `safePath`, `managedRoots` | `moodix-setup::{paquet, sur}` | le tar.gz de GitHub, `pax`, `managedRoots`, `Moodix.exe` seul compilé, 8 Mio par fichier : le paquet est un ZIP fait par nous, avec son manifeste (tailles, empreintes) ; rien hors du manifeste ; `safePath` repris tel quel (`sur::chemin_relatif`), plus : deux noms égaux sans la casse, un fichier qui serait aussi un dossier |
+| `lib/update-files.mjs` — `plainFolder`, `plainTree`, `replaceSources`, `restoreSources` | `sur::{sans_lien_depuis, dossier_ordinaire, effacer_dossier, est_un_lien}`, `installation` | le remplacement en place et son journal `backup` : sans objet (versions côte à côte) ; une jonction ou tout point d'analyse de Windows compte comme un lien ; « le même Moodix.exe reste » : le lanceur et l'installeur de la racine se remplacent par renommage (`.ancien`, retiré au lancement suivant) |
+| `lib/update-install.mjs` — `prepareUpdate`, `launchInstaller`, `pruneInstalls` | `mise_a_jour::{preparer, lancer_l_assistant}`, `installation::effacer_anciennes_versions` | le processus Node détaché et son canal IPC : le lanceur de la racine (`--appliquer-maj <plan>`), qui attend l'arrêt du serveur (port libre, plus de `moodix.instance`) ; les dossiers `data/updates/install-*` : on garde la version en place et la précédente |
+| `scripts/apply-update.mjs` | `mise_a_jour::appliquer` | `--update-port`, `ATELIER_UPDATE_NONCE` : `moodix serve --port`, `MOODIX_MAJ_JETON` (dit en `updateNonce`) ; ajouté : la base copiée avant la bascule (`sauvegardes/avant-<v>/`, les trois dernières), remise si la nouvelle version l'a changée puis n'a pas démarré ; le délai (60 s) : `MOODIX_MAJ_DELAI` pour les essais |
+| `scripts/rescue-update.mjs`, `Mettre-a-jour-Windows.cmd`, `mettre-a-jour-linux.sh` | — | pas portés : l'installeur les remplace (réparer revérifie chaque fichier et remet ce qui manque ; une version plus récente s'installe par-dessus) ; il ne dépend ni de la page ni du serveur installés |
+| `lib/update-session.mjs` | `moodix-store/src/session_maj.rs` | rien ; `nlink` lu par `moodix_core::fichiers::nombre_de_noms` |
+| `public/update-ui.mjs` — `compactSession` | `session_maj::compacter` | le reste : la page |
+| `server.mjs` — `/api/updates`, `/api/updates/install` (GET, POST), `/api/updates/session`, `/session/clear`, `sessionView`, `/api/shortcut` (GET, POST) | `moodix-server/src/routes/installation.rs` | `llamaFirst`, `installController` : un travail dans la file refuse (409, `busy`) ; `managed`/`controlledOnce` : `Plan::controle`, toujours faux tant que `controle.rs` (étape 8) n'est pas réuni ; un programme non installé dit `available: false` et refuse `install` (`mise-a-jour-non-installe`) |
+| `lib/first-launch.mjs` (lu) | `moodix-setup::machine` (la place des disques, Python) | `/api/setup`, `/api/setup/python`, `/api/setup/folder` restent ceux de `routes/moteur_python.rs` et `routes/catalogue.rs` : la page en a besoin ; l'installeur fait la même chose avant le premier lancement (moteur du chat, FFmpeg, Python « maintenant ») |
+| `lib/desktop-shortcut.mjs` (porté à l'étape 3) | `/api/shortcut` | vise le lanceur de la racine ; l'installeur pose lui-même menu Démarrer, Bureau et `.desktop` |
+| `desktop/release.mjs` (lu) | `rust/outils/fabriquer.mjs` | la limite de 7,5 Mio et la liste `CRATES.txt` : sans objet (plus d'archive de sources à 8 Mio par fichier) ; la vérification des licences : `cargo deny` |
+| `DISTRIBUTION.md` (lu) | `rust/outils/CLES.md`, l'installeur | Node n'est plus fourni à part ; FFmpeg et llama.cpp sont téléchargés par l'installeur (ou au premier lancement), jamais dans le paquet ; le texte de DISTRIBUTION.md est à refaire avec la publication (pas fait ici) |
+
+Ce qui est nouveau, sans ancien module : l'installeur (fenêtre et terminal), le lanceur, la réparation, la
+désinstallation, la reprise d'un ancien Moodix par l'installeur, `moodix-publier`, `fabriquer.mjs`,
+`installeur-github.yml` (modèle non activé), `linux-installeur.sh`.
+
+Les essais de l'ancien code (2 800 lignes) : `tests/update-session.mjs` → `session_maj` (normalisation, refus, archive
+compactée, copie mise de côté) et `tests/installation.rs` du serveur ; `tests/update-files.mjs`,
+`tests/update-archive.mjs` → `sur` et `paquet` (chemins sûrs, liens, empreintes, reprise) ;
+`tests/update-route.mjs`, `tests/update-e2e.mjs`, `tests/update-worker.mjs` → les essais réels (`installation`,
+`entretien`, et le cycle sous Windows : installer, ouvrir, mettre à jour, mise à jour ratée et retour, réparer,
+désinstaller). Pas repris : `tests/update-compat.mjs` et `scripts/check-update.mjs` (la compatibilité avec la
+vérification des copies 0.6.x : elles ne se mettent pas à jour vers Rust, elles réinstallent), `tests/rescue-update.mjs`,
+`tests/program.mjs` (Moodix.exe dans l'archive), `tests/update-ui.mjs` (la page).
 
 ## Abandonnés exprès (étape 5, fin)
 

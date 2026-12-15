@@ -261,9 +261,14 @@ async fn demarrer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> 
     if occupe(&etat, &[Genre::ChoixFichier, Genre::ChargementModeleChat]) {
         return Err(Probleme::new(Code::MoteurChoixEnCours).into());
     }
+    // Un modèle distant choisi ne prend rien de cette machine : il est prêt, llama.cpp n'est pas lancé
+    // (`ChatModel.start` d'un modèle distant).
+    if let Some(distant) = etat.distants.modele.statut(reponse_en_cours(&etat)) {
+        return Ok(json(StatusCode::ACCEPTED, &distant));
+    }
     // Il prend la carte : ce que le Studio a laissé dans le moteur des créations part d'abord. Pas sous une création
     // (lancé sur d'autres cartes) : le moteur ne lâche jamais ses modèles pendant qu'il en fait une.
-    if !creation && local(&etat) {
+    if !creation {
         etat.createur.rendre_la_carte().await;
     }
     etat.moteurs.chat.demarrer(Lancement::depuis(&config)).await?;

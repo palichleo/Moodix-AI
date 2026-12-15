@@ -99,8 +99,8 @@ async fn bootstrap(State(etat): State<Etat>, Query(question): Query<HashMap<Stri
                 "token": etat.jeton,
                 "status": statut,
                 "version": moodix_core::VERSION,
-                "updateNonce": "",
-                "updating": false,
+                "updateNonce": crate::routes::installation::jeton_de_relance(),
+                "updating": crate::routes::installation::en_cours(&etat),
                 "pid": std::process::id(),
             }),
         ));
@@ -138,8 +138,10 @@ async fn bootstrap(State(etat): State<Etat>, Query(question): Query<HashMap<Stri
             "platform": plateforme(),
             "warning": avertissement,
             "version": moodix_core::VERSION,
-            "updateNonce": "",
-            "updating": false,
+            "updateNonce": crate::routes::installation::jeton_de_relance(),
+            "updating": crate::routes::installation::en_cours(&etat),
+            // La boucle de l’agent est conduite ici : la page prend le chemin des tours (ARCHITECTURE.md § 7).
+            "tours": true,
         }),
     ))
 }
@@ -215,6 +217,15 @@ async fn relancer(State(etat): State<Etat>, requete: Request) -> Resultat {
         if crate::serveur::revision(&actuelle) == etat.revision {
             return Err(Probleme::new(Code::RienARecharger).into());
         }
+    }
+    // « Redémarrer » garde la conversation, son brouillon et ses images pour la page qui viendra, comme une mise à
+    // jour ; une session refusée ou trop lourde n'est pas gardée : la page repart de l'historique.
+    if toujours
+        && let Some(session) = demande.get("session")
+        && let Ok(session) = moodix_store::session_maj::normaliser(session)
+        && let Err(probleme) = crate::routes::installation::garder_la_session(&etat, session, true).await
+    {
+        tracing::info!("session de « Redémarrer » non gardée : {probleme}");
     }
     let relance = DemandeDeRelance {
         port: etat.port,

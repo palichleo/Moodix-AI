@@ -228,9 +228,13 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         catalogue,
         moteurs,
         createur,
+        mises_a_jour: routes::installation::Installation::new(),
         session,
         distant,
         distants,
+        boucle: std::sync::OnceLock::new(),
+        lectures: std::sync::Mutex::default(),
+        essais_de_nom: std::sync::Mutex::default(),
         dossiers,
         base,
         page,
@@ -240,6 +244,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
     routes::donnees::au_lancement(&etat).await;
     routes::moteurs::au_lancement(&etat).await;
     routes::creation::au_lancement(&etat, &monde).await;
+    routes::tours::au_lancement(&etat).await;
     tokio::spawn(routes::donnees::corbeilles_en_continu(etat.clone()));
     let instance = etat.dossiers.donnees.join("moodix.instance");
     // `controle` : lancé pour une fenêtre ; elle le reprend en se rouvrant, et l'arrête en se fermant.
@@ -255,6 +260,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
     routes::exports::au_lancement(&etat);
     routes::moteur_python::suivre(&etat);
     routes::catalogue::au_lancement(&etat);
+    routes::installation::au_lancement(&etat).await;
     routes::systeme::au_lancement(&etat);
     let routeur = routes::routeur(etat.clone());
     let fini = tokio::spawn(servir(ecoute, routeur, etat.clone(), verrou));

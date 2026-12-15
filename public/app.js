@@ -69,6 +69,9 @@ import { keepMark, put } from './take-tile.mjs';
 import { castWord, memberOfTake } from './distribution-model.mjs';
 import { setupExternalLinks } from './external-links.mjs';
 import { fillCopies, forgetCopies, needsCopies, rememberCopy, remakeOutputCopy, withoutCopies } from './session-copies.mjs';
+// The turns of Moodix AI led by the Rust server (`tours` of /api/bootstrap): its own modules, gone with Node.
+import { setupFil } from './fil.mjs';
+import { conversationGardee, reprendreLeTour, suivreLesAvis, tourParLeServeur } from './tours.mjs';
 
 const $ = id => document.getElementById(id);
 const state = {
@@ -960,6 +963,8 @@ async function loadConversation(id, { behind = false } = {}) {
     void state.recovery?.complete(id, views);
     // Takes of it that no message shows any more: said, and put back on a click (0.6.99).
     void offerDetached(id);
+    // (Rust server) A turn still going on in it at the server (the page reloaded, another tab): followed here.
+    if (state.tours && !state.generating) void followServerTurn(id);
   } catch (error) {
     // Not opened: the conversation set aside for it is the one on screen again, as it was.
     if (setNow && state.aside?.conversationId === state.conversationId) takeBackAside();
@@ -2249,7 +2254,7 @@ async function showDictationEngine() {
 }
 
 let statusRefreshing = false;
-async function refreshStatus() {
+async function refreshStatus(given = null) {
   if (statusRefreshing || state.updating || state.closingApp) return;
   statusRefreshing = true;
   try {
@@ -2260,7 +2265,8 @@ async function refreshStatus() {
     // The server was out of reach: back, it may be another one (restarted, a new key). The key is
     // asked for first, so that the question is not refused (0.5.128).
     if (!wasConnected && state.token) await serverRestarted();
-    state.status = await (await api('status', undefined, { signal: AbortSignal.timeout(5000) })).json();
+    // (Rust server) The state said by its fil, as it changes: nothing to ask.
+    state.status = given ?? (await (await api('status', undefined, { signal: AbortSignal.timeout(5000) })).json());
     workflowsUI.updateRunner?.(state.status.runner);
     // A generation has just ended: the room takes the light of the new take (room.mjs).
     if (jobBefore && state.status.toolJob?.id !== jobBefore) state.onTakeDone?.();
@@ -4830,6 +4836,33 @@ async function sendMessage(event) {
     // Moodix waits: its Éclipse breathes; the model loading, its line says so (etats-maquette.md, 51).
     view.body.replaceChildren();
     markThinking(view, true);
+    // (Rust server) The turn led by the server, shown here as it comes (tours.mjs); the end below as always.
+    if (state.tours) {
+      await tourParLeServeur({
+        api,
+        fil: state.fil,
+        ui: toursUI,
+        signal,
+        talkId,
+        view,
+        history,
+        content,
+        projectId: talk().projectId,
+        screen,
+        lookedBefore,
+        fromStudio,
+        thinking: state.thinking,
+        instructions: state.conversationInstructions,
+        revision: state.revisions?.get(talkId),
+        started,
+        loading,
+        poser: changed => {
+          if ('output' in changed) ({ output, reasoning, complete, usedTool, view } = changed);
+          if ('waitingForModel' in changed) state.waitingForModel = changed.waitingForModel;
+        },
+      });
+      return;
+    }
     if (!(await persistConversation(talkId)))
       throw Error(
         // (Refused because another tab wrote it since: it is read again once this turn is over, 0.6.103.)
@@ -5903,7 +5936,9 @@ async function sendMessage(event) {
     // conversation and from the disk, « Régénérer » under the empty bubble sent the message before it and
     // erased this one everywhere, and the conversation opened again put it back in the message box.
     const nothing = complete && !output && !reasoning && !usedTool;
-    if (output || reasoning || usedTool || nothing) {
+    // (Rust server) Kept by the server as it went: its copy is the conversation's now.
+    if (state.tours) await keptByServer(talkId, { output, reasoning, usedTool, nothing, complete, view, text, images, videos });
+    else if (output || reasoning || usedTool || nothing) {
       if (output || reasoning || nothing) {
         render();
         if (!output) view.body.replaceChildren(node('div', 'text-block', 'Aucune réponse finale reçue.'));
@@ -5927,7 +5962,7 @@ async function sendMessage(event) {
     markThinking(view, false);
     // A creation stopped: kept once the server has handed the card back (generationOver, 0.6.84).
     if (usedTool) await generationOver(talkId);
-    await persistConversation(talkId);
+    if (!state.tours) await persistConversation(talkId);
     // The conversation this turn was in: another may be opened before its name is asked.
     const answered = talkId;
     state.generating = false;
@@ -5937,7 +5972,7 @@ async function sendMessage(event) {
     endWork(work);
     turnActions();
     resizePrompt();
-    await refreshStatus();
+    if (!state.tours) await refreshStatus();
     // (0.6.842) A remote model refused for its account during this turn (its plan ended, its session expired): its
     // models are read again (the server keeps them ten minutes when all is well), and the pill greys with the reason.
     if (state.status?.remote) void state.modelChoice?.refresh();
@@ -5946,6 +5981,124 @@ async function sendMessage(event) {
     if (shownHere(talkId)) $('prompt').focus();
     // Answered: its name in a few words, asked beside it (the pictures still in their copies here).
     if (complete) void nameConversation(history, answered);
+  }
+}
+
+/**
+ * (Rust server) What a turn of the server needs of the page to show it as sendMessage showed it (tours.mjs): the
+ * same blocks, lines and cards.
+ */
+const toursUI = {
+  assistantMessage: parent => assistantMessage(parent),
+  renderText: (target, text) => renderText(target, text),
+  markThinking: (view, thinking) => markThinking(view, thinking),
+  scrollToBottom: () => scrollToBottom(),
+  shownHere: id => shownHere(id),
+  notice: message => notice(message),
+  turnTime: (view, started) => turnTime(view, started),
+  node: (...args) => node(...args),
+  removedNotice: removed => removedNotice(removed),
+  referencesChanged: () => void assetsUI.refresh().catch(() => {}),
+  askTakes: args => state.corner.askTakes(args),
+  get citedTakes() {
+    return citedTakes;
+  },
+  get contextMeter() {
+    return contextMeter;
+  },
+  /** A film handed over to the Bobine, as sendMessage laid it (its card, its bobine); its result kept afterwards. */
+  async film({ view, request, kept, talkId }) {
+    const fromStudio = state.view === 'studio';
+    if (state.corner?.film && ((fromStudio && state.view === 'studio') || (request.here && (await toBobine(talkId))))) {
+      try {
+        state.corner.film({ view, request: request.request, kept, talkId });
+      } catch (error) {
+        notice(error.message);
+      }
+      scrollToBottom();
+      state.filmGarde = { talkId, kept };
+      return;
+    }
+    try {
+      await sendFilm(kept, talkId, { show: mayLead(talkId) });
+    } catch (error) {
+      notice(error.message);
+    }
+    showFilm(view, kept, talkId);
+    scrollToBottom();
+    state.filmGarde = { talkId, kept };
+  },
+};
+/** (Rust server) A turn of conversation `id` the server leads without this page: followed, then read again. */
+async function followServerTurn(id) {
+  let work = null;
+  try {
+    await reprendreLeTour({
+      api,
+      fil: state.fil,
+      ui: toursUI,
+      conversationId: id,
+      debut: () => {
+        state.generating = true;
+        work = beginWork('turn', id);
+        turnActions();
+        updateControls();
+      },
+      fin: () => {
+        state.generating = false;
+        if (work) endWork(work);
+        updateControls();
+      },
+      relire: async conversationId => {
+        const kept = await conversationGardee(api, conversationId);
+        (state.revisions ??= new Map()).set(conversationId, kept.revision);
+        if (!shownHere(conversationId)) return;
+        // Opened while the turn went on, its message was put back in the box as one not sent: it was sent.
+        const sent = kept.messages.findLast(message => message.role === 'user' && !message.internal);
+        if (sent && $('prompt').value.trim() === savedUser(sent).text.trim()) {
+          $('prompt').value = '';
+          state.images = [];
+          state.videos = [];
+          renderAttachments();
+          resizePrompt();
+        }
+        state.messages = kept.messages;
+        state.archiveSnapshot = { messages: kept.messages, incomplete: kept.incomplete };
+        rerender(conversationId);
+      },
+    });
+  } catch (error) {
+    notice(error.message);
+  }
+}
+/**
+ * (Rust server) The end of a turn the server led: its copy of the conversation becomes the page's (the message put
+ * back in the box left out, as when it is opened), and a film laid meanwhile keeps its result.
+ */
+async function keptByServer(talkId, { output, reasoning, usedTool, nothing, complete, view, text, images, videos }) {
+  if (usedTool && !output && !reasoning && !nothing && !view.generation && !view.silent)
+    view.body.replaceChildren(node('div', 'text-block', complete ? 'Aucune réponse finale reçue.' : 'Opération interrompue.'));
+  if (!state.saveHistory) return;
+  let kept;
+  try {
+    kept = await conversationGardee(api, talkId);
+  } catch {
+    return;
+  }
+  const messages = kept.messages,
+    last = messages.at(-1),
+    waits = kept.incomplete && last?.role === 'user' && !last.internal;
+  (state.revisions ??= new Map()).set(talkId, kept.revision);
+  const film = state.filmGarde?.talkId === talkId ? state.filmGarde.kept : null;
+  state.filmGarde = null;
+  const sent = film && filmOf(film.content)?.status === 'film_sent';
+  if (sent) for (const message of messages) if (message.role === 'tool' && message.tool_call_id === film.tool_call_id) message.content = film.content;
+  holderOf(talkId).messages = waits ? messages.slice(0, -1) : messages;
+  holderOf(talkId).archiveSnapshot = { messages: [...messages], incomplete: kept.incomplete };
+  if (sent) await persistConversation(talkId);
+  if (output || reasoning || usedTool || nothing) {
+    const joined = videos.length && !images.length ? 'Une vidéo à explorer' : 'Une image à explorer';
+    nameHere(talkId, conversationTitle(text).slice(0, 120) || joined);
   }
 }
 
@@ -8802,6 +8955,18 @@ try {
     connected: true,
   });
   tokenKnown();
+  // (Rust server) Its turns led by it, its state said on its fil: followed instead of asked every second.
+  state.tours = initial.tours === true;
+  if (state.tours) {
+    state.fil = setupFil({ cle: () => state.token, onTrou: () => void refreshStatus() });
+    state.fil.ecouter('etat', status => void refreshStatus(status));
+    state.fil.ecouter('conversation', ({ id, revision }) => {
+      if (Number.isInteger(revision)) (state.revisions ??= new Map()).set(id, revision);
+      // Written by the server, not by this page: the list learns of it (a reload comes back to it, rememberTab).
+      if (!(state.historyItems ?? []).some(item => item.id === id)) void refreshHistory().catch(() => {});
+    });
+    suivreLesAvis(state.fil);
+  }
   // (0.6.591) The first launch under way at an earlier launch (« open »), and the room kept, which it shows.
   state.setup = initial.preferences?.setup ?? '';
   state.roomPreferences = { room: initial.preferences?.room, watermark: initial.preferences?.watermark };
@@ -9009,7 +9174,7 @@ setupReferencePeek({
 // An error nobody caught: said in a notice instead of a button that does nothing.
 setupUnexpectedErrors({ notice, quiet: () => state.updating || state.closingApp });
 setInterval(() => {
-  if (!document.hidden) refreshStatus();
+  if (!document.hidden && !state.tours) refreshStatus();
 }, 1200);
 document.addEventListener('visibilitychange', () => {
   document.documentElement.dataset.pageHidden = String(document.hidden);

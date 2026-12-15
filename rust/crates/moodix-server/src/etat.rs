@@ -1,8 +1,9 @@
 //! Ce que le serveur tient pour toute sa vie : ses dossiers, sa base, sa page, sa clé, son fil d'événements et
 //! sa file de travail. Partagé par toutes les routes.
 
+use std::collections::HashMap;
 use std::ops::Deref;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use moodix_core::Annulation;
 use moodix_core::chemins::Dossiers;
@@ -62,8 +63,16 @@ pub struct Interieur {
     pub createur: moodix_create::Createur,
     /// Le catalogue des workflows et le registre des fichiers des modèles (moodix-models), lus au premier besoin.
     pub catalogue: crate::routes::catalogue::CatalogueServeur,
+    /// Les mises à jour et le raccourci (moodix-setup).
+    pub mises_a_jour: crate::routes::installation::Installation,
     /// Les modèles de chat distants et les comptes de l'utilisateur (moodix-distants).
     pub distants: Arc<crate::routes::distants::Distants>,
+    /// Les tours de l’agent conduits par le serveur (moodix-boucle), posés au premier besoin.
+    pub boucle: OnceLock<moodix_boucle::conduite::Boucle>,
+    /// Les lectures d’images faites par tour de l’ancienne page (`readsOf(turnId)` de `/api/chat`).
+    pub lectures: Mutex<HashMap<String, i64>>,
+    /// Combien de fois le modèle a été demandé pour nommer chaque conversation (`titleTries`).
+    pub essais_de_nom: Mutex<HashMap<String, u32>>,
 }
 
 impl Etat {
@@ -71,13 +80,52 @@ impl Etat {
         Etat(Arc::new(interieur))
     }
 
-    /// L'état sans le tenir en vie (ce que la création garde de lui : elle est dedans).
-    pub fn faible(&self) -> std::sync::Weak<Interieur> {
+    /// L'état sans le tenir en vie (ce que la création et la boucle de l'agent gardent de lui : elles sont dedans).
+    pub fn faible(&self) -> Weak<Interieur> {
         Arc::downgrade(&self.0)
     }
 
-    pub fn depuis(faible: &std::sync::Weak<Interieur>) -> Option<Etat> {
+    pub fn depuis(faible: &Weak<Interieur>) -> Option<Etat> {
         faible.upgrade().map(Etat)
+    }
+
+    /// La boucle de l'agent, faite au premier besoin.
+    pub fn boucle(&self) -> moodix_boucle::conduite::Boucle {
+        self.boucle.get_or_init(|| crate::routes::tours::boucle(self)).clone()
+    }
+
+    /// Les lectures d'images faites dans un tour de l'ancienne page.
+    pub fn lectures_du_tour(&self, tour: &str) -> i64 {
+        self.lectures
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(tour)
+            .copied()
+            .unwrap_or(0)
+    }
+
+    pub fn compter_les_lectures(&self, tour: &str, lectures: i64) {
+        if tour.is_empty() {
+            return;
+        }
+        let mut toutes = self.lectures.lock().unwrap_or_else(PoisonError::into_inner);
+        if toutes.len() >= 256 && !toutes.contains_key(tour) {
+            toutes.clear();
+        }
+        toutes.insert(tour.to_string(), lectures);
+    }
+
+    /// Les demandes de nom déjà faites pour une conversation ; celle-ci comptée (deux au plus).
+    pub fn essais_de_nom(&self, id: &str) -> u32 {
+        let mut essais = self.essais_de_nom.lock().unwrap_or_else(PoisonError::into_inner);
+        let faits = essais.get(id).copied().unwrap_or(0);
+        if faits < 2 {
+            if essais.len() >= 256 && !essais.contains_key(id) {
+                essais.clear();
+            }
+            essais.insert(id.to_string(), faits + 1);
+        }
+        faits
     }
 }
 

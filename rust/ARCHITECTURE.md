@@ -24,7 +24,7 @@ Ce qui a été porté, et ce qui a été laissé de côté exprès : `rust/PORTA
 | `moodix-server` | HTTP, sécurité, page, événements, routes, assemblage | toutes | 1, puis chaque étape |
 | `moodix` | le programme : la fenêtre (sans argument), `moodix serve`, `moodix --navigateur`, `moodix relancer` | server, app | 1, 8 |
 | `moodix-app` | la fenêtre Tauri (trait `fenetre`, Rust 1.92 : GTK 0.19) et le lanceur (trouver, reprendre, remplacer, lancer le serveur ; le conduire) | core, machine | 8 |
-| `moodix-setup` | l'installeur | à venir | 9 |
+| `moodix-setup` | l'installeur (fenêtre wry ou terminal), le lanceur, les paquets, les manifestes signés, les mises à jour, réparer, désinstaller | core, machine, net, models, engines, media | 9 |
 
 Règles :
 - Une dépendance (vers une autre crate ou une bibliothèque) s'ajoute dans le commit qui l'utilise : Cargo signale
@@ -110,7 +110,7 @@ du serveur appelle chacune et vérifie le 501 (une route portée et oubliée dan
 | agent | agent | 6 | 10 |
 | distants (`/api/remote/*`) | agent | 6 | 15 |
 | medias | media | 7 | 16 |
-| installation | setup | 9 | 10 |
+| installation | setup | 9 | 7 |
 
 Portées à l'étape 1 : `GET /api/bootstrap` (et `?brief=1`), `GET /api/status`, `POST /api/shutdown`, la page.
 
@@ -125,6 +125,10 @@ Ce qui change, décidé :
 - `installationId` : l'empreinte du dossier des données (et non plus du dossier du programme) ; `sourceRevision` :
   celle de la version et des fichiers de la page. Le lanceur Node s'en sert encore jusqu'à l'étape 8.
 - `/api/bootstrap` sur une base neuve : les réglages par défaut d'aujourd'hui, `models: []`, `warning: ""`.
+- Les mises à jour (`/api/updates*`, mêmes formes) : un manifeste de canal signé (Ed25519, clé publique dans
+  `moodix-setup/cle-publique.txt`) lu chez GitHub Releases, plus `main` ; la version installée à côté puis basculée
+  par le lanceur, retour à la précédente si elle ne répond pas avec sa version et son jeton (`updateNonce`). Un
+  programme qui n'a pas été installé par l'installeur ne se met pas à jour (`available: false`).
 
 **La protection, portée telle quelle** (`moodix-server/src/securite.rs`, même ordre) : `Host` est
 `127.0.0.1:<port>` ou `localhost:<port>` (403 « Hôte refusé. ») ; une `Origin` donnée est l'une des deux adresses
@@ -247,6 +251,25 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
 - Une conversation n'a qu'un tour à la fois ; les tours prennent leur place dans la file (`ReponseChat`,
   `Creation`) comme tout travail.
 
+Ce que l'étape 6 a décidé en le codant (`moodix-boucle`, `routes/tours.rs`) :
+- `POST /api/tours` reçoit `{conversationId, project, message, copies, screen, lookedBefore, inStudio, thinking,
+  instructions, revision, regenerer}` ; `message` est celui que la page faisait (`userContent`), ses images avec leur
+  fichier ; `copies` : les copies réduites des images jointes de la conversation, par nom de fichier, faites par la
+  page comme avant (`fillCopies`, son canevas) : le modèle lit les mêmes octets qu'avant. `GET /api/tours?conversation=`
+  rend le tour qui tourne dans une conversation (une page qui l'ouvre le suit). `POST /api/tours/{id}/reponse`
+  `{said}` : la réponse d'un bloc « Compris ».
+- Le fil dit `tour` (`{id, conversationId, quoi, …}` : `etat` avec la vue du tour, `morceau` (chaque morceau du modèle,
+  tel que `/api/chat` le relayait), `attend-modele`, `texte`, `note`, `suite` (un nouveau bloc de la réponse),
+  `redemande`, `fin-de-reponse`, `silence`, `appel`, `film`, `references-retirees`), `conversation` (`{id, revision,
+  title}` après chaque écriture) et `prise` (un avis posé).
+- La conversation est écrite par le serveur seul pendant un tour, sa révision suivie ; une page qui écrit dessus
+  pendant ce temps est refusée (409 `stale`) comme avant.
+- `/api/chat` reste : un passage seul (une demande au modèle et ce que son appel demande), pour le juge et l'ancienne
+  page ; la page de ce serveur ne s'en sert plus.
+- Historique désactivé : le tour garde la conversation en mémoire le temps du tour ; rien n'est écrit, rien n'est
+  repris après un arrêt (comme avant : rien n'était gardé).
+- `/api/bootstrap` dit `tours: true` : la page prend le chemin des tours (`public/tours.mjs`).
+
 ## 8. Erreurs, journal, arrêt, instance
 
 - **Erreurs** : `moodix_core::Probleme` = un `Code` (liste fermée, `erreur.rs`), un statut, des valeurs. La phrase est
@@ -268,7 +291,12 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
 ## 9. Les données
 
 - **Le programme** : là où l'installeur le met (Windows `%LOCALAPPDATA%\Programs\Moodix`, Mac `/Applications`,
-  Linux `~/.local/opt/moodix`), sa page à côté (`public/`). `--public-dir` la donne ; sinon le premier `public/`
+  Linux `~/.local/opt/moodix`). Dedans (Mac : `Moodix.app/Contents/Resources`) : `versions/<version>/` (le programme
+  `moodix`, sa page `public/`, `runner/`, `outils/`, `manifeste.json`), `actuelle.json` (la version lancée et la
+  précédente : la réécrire d'un renommage est la bascule d'une mise à jour), le lanceur (`Moodix.exe`, `moodix`,
+  `Contents/MacOS/Moodix`, ce que visent les raccourcis), l'installeur (réparer, désinstaller) et `installation.json`
+  (données, modèles, ce que l'installeur a créé et posé dans le système). `MOODIX_CONFIGURATION` remplace le dossier
+  de configuration (une installation d'essai : le lanceur la donne). `--public-dir` la donne ; sinon le premier `public/`
   avec `index.html` à côté du programme ou au-dessus (le programme de travail trouve celle du dépôt).
 - **Les données** : `--data-dir`, sinon `MOODIX_DONNEES`, sinon le choix de l'installeur (`dossiers.json` dans le
   dossier de configuration : `%APPDATA%\Moodix`, `~/Library/Application Support/Moodix`, `$XDG_CONFIG_HOME/moodix`),
@@ -322,6 +350,8 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   (toutes sauf `moodix-store`, `moodix-net` et ce qui en dépend : SQLite et ring se compilent en C et demandent le
   SDK d'Apple ; de Windows vers Linux, `rust/outils/linux.sh`). Rien n'est
   lancé ni essayé sur Mac tant qu'aucun Mac (ou machine d'intégration Mac) n'est disponible.
+- L'installeur : `rust/outils/linux-installeur.sh` (Docker, sans fenêtre : fabriquer, installer, ouvrir,
+  désinstaller) ; sous Windows, `installer-moodix --racine-essai <dossier>` redirige tout, registre compris.
 - Le juge (`rust/juge/`) pose les mêmes demandes à l'ancien et au nouveau serveur et compare les réponses.
 - La page servie par Rust : `moodix serve --port 0 --data-dir <vide> --public-dir public`, puis le contrôle
   d'interface (`MOODIX_CHECK_SERVEUR`, voir `scripts/check-ui.mjs`).

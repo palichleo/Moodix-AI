@@ -561,6 +561,36 @@ codes! {
     AgentNeFaitPasCela => "agent-ne-fait-pas-cela", 400;
     AgentModeleSansPrix => "agent-modele-sans-prix", 400;
     AgentPersonne => "agent-personne", 400;
+    // La boucle d'une demande au serveur (moodix-boucle : sendMessage de public/app.js, /api/chat de server.mjs).
+    BoucleDit => "boucle-dit", 502;
+    BoucleAppelInvalide => "boucle-appel-invalide", 502;
+    BoucleArgumentsTropLongs => "boucle-arguments-trop-longs", 502;
+    BoucleTrameTropLourde => "boucle-trame-trop-lourde", 502;
+    BoucleConnexionInterrompue => "boucle-connexion-interrompue", 502;
+    BoucleErreurDuMoteur => "boucle-erreur-du-moteur", 502;
+    BoucleMoteurPasPret => "boucle-moteur-pas-pret", 503;
+    BoucleReponseEnCours => "boucle-reponse-en-cours", 409;
+    BoucleGenerationGpu => "boucle-generation-gpu", 409;
+    BoucleMoteurIllisible => "boucle-moteur-illisible", 502;
+    BoucleAppelIncomplet => "boucle-appel-incomplet", 502;
+    BoucleConnexionCoupee => "boucle-connexion-coupee", 502;
+    BoucleErreurInattendue => "boucle-erreur-inattendue", 500;
+    BoucleLecturesAtteintes => "boucle-lectures-atteintes", 502;
+    BoucleParametresSortie => "boucle-parametres-sortie", 502;
+    BoucleParametresRessource => "boucle-parametres-ressource", 502;
+    BoucleLecturesRestantes => "boucle-lectures-restantes", 400;
+    BoucleConversationChangee => "boucle-conversation-changee", 409;
+    BoucleSauvegardeImpossible => "boucle-sauvegarde-impossible", 500;
+    BoucleModelePasDemarre => "boucle-modele-pas-demarre", 503;
+    BoucleTourEnCours => "boucle-tour-en-cours", 409;
+    BoucleTourIntrouvable => "boucle-tour-introuvable", 404;
+    BoucleTourSansAttente => "boucle-tour-sans-attente", 409;
+    BoucleDemandeInvalide => "boucle-demande-invalide", 400;
+    BoucleRienARegenerer => "boucle-rien-a-regenerer", 400;
+    BoucleIdentifiantDeSortie => "boucle-identifiant-de-sortie", 400;
+    BoucleIndexDeSortie => "boucle-index-de-sortie", 400;
+    BoucleCreationPasEncore => "boucle-creation-pas-encore", 503;
+    BoucleModeleInterrompu => "boucle-modele-interrompu", 503;
     // Le catalogue des workflows (lib/native-workflows.mjs) : un réglage refusé, dit sous le nom que Paramètres › Modèles lui donne.
     ReglageTexteAttendu => "reglage-texte-attendu", 400;
     ReglageTexteVide => "reglage-texte-vide", 400;
@@ -1035,6 +1065,36 @@ codes! {
     PlanSansImage => "plan-sans-image", 400;
     AnimerSansModele => "animer-sans-modele", 400;
     AnimerImageSeulement => "animer-image-seulement", 400;
+    // L'installeur et les mises à jour (étape 9, moodix-setup) ; la session gardée pour la page (lib/update-session.mjs).
+    PaquetInvalide => "paquet-invalide", 400;
+    InstallationArretee => "installation-arretee", 409;
+    InstallationDisquePlein => "installation-disque-plein", 507;
+    InstallationPlaceManquante => "installation-place-manquante", 507;
+    InstallationEcriture => "installation-ecriture", 500;
+    InstallationAbsente => "installation-absente", 404;
+    InstallationSansPaquet => "installation-sans-paquet", 404;
+    InstallationAutreSysteme => "installation-autre-systeme", 400;
+    InstallationPlusRecente => "installation-plus-recente", 409;
+    InstallationDossierRefuse => "installation-dossier-refuse", 400;
+    InstallationInterrompue => "installation-interrompue", 409;
+    InstallationMoodixOuvert => "installation-moodix-ouvert", 409;
+    InstallationCreationMac => "installation-creation-mac", 200;
+    InstallationCreationSansNvidia => "installation-creation-sans-nvidia", 200;
+    InstallationCreationProcesseur => "installation-creation-processeur", 200;
+    RepriseEchouee => "reprise-echouee", 500;
+    ReparationSansPaquet => "reparation-sans-paquet", 404;
+    MiseAJourRefusee => "mise-a-jour-refusee", 409;
+    MiseAJourAucune => "mise-a-jour-aucune", 409;
+    MiseAJourOccupe => "mise-a-jour-occupe", 409;
+    MiseAJourNonInstalle => "mise-a-jour-non-installe", 409;
+    SessionMajInvalide => "session-maj-invalide", 400;
+    SessionMajImage => "session-maj-image", 400;
+    SessionMajEtat => "session-maj-etat", 400;
+    SessionMajMessage => "session-maj-message", 400;
+    SessionMajContenu => "session-maj-contenu", 400;
+    SessionMajTropDeMessages => "session-maj-trop-de-messages", 400;
+    SessionMajTropLourde => "session-maj-trop-lourde", 413;
+    SessionMajCopieInvalide => "session-maj-copie-invalide", 500;
     ErreurInattendue => "erreur-inattendue", 500;
 }
 
