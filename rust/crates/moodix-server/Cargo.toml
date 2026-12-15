@@ -26,9 +26,12 @@ serde_json.workspace = true
 sha2.workspace = true
 tokio.workspace = true
 tower.workspace = true
+# Les fichiers des références servis au fil de l'envoi.
+tokio-util.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+base64.workspace = true
 tempfile.workspace = true
 
 [lints]

@@ -9,6 +9,7 @@
 
 mod corps;
 mod etat;
+mod fichier_servi;
 mod inventaire;
 mod page;
 mod reponse;

@@ -2,6 +2,7 @@
 //! portées, les refus de l'ancien serveur), le tout derrière le garde de sécurité.
 
 mod agent;
+mod bobines;
 mod creation;
 mod donnees;
 mod installation;
@@ -9,7 +10,9 @@ mod machine;
 mod medias;
 mod modeles;
 mod moteurs;
+mod references;
 pub mod systeme;
+mod vignettes;
 
 use axum::Router;
 use axum::middleware;
@@ -22,6 +25,9 @@ pub fn routeur(etat: Etat) -> Router {
     Router::new()
         .merge(systeme::routes())
         .merge(donnees::routes())
+        .merge(references::routes())
+        .merge(bobines::routes())
+        .merge(vignettes::routes())
         .merge(machine::routes())
         .merge(modeles::routes())
         .merge(moteurs::routes())
@@ -39,6 +45,8 @@ pub fn non_portees() -> impl Iterator<Item = RouteConnue> {
     [
         systeme::NON_PORTEES,
         donnees::NON_PORTEES,
+        bobines::NON_PORTEES,
+        vignettes::NON_PORTEES,
         machine::NON_PORTEES,
         modeles::NON_PORTEES,
         moteurs::NON_PORTEES,
