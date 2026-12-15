@@ -652,6 +652,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "moodix-juge-relais"
+version = "0.7.0-dev"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "moodix-machine"
 version = "0.7.0-dev"
 
