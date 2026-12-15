@@ -17,8 +17,7 @@
 //!
 //! - `llama` : les builds officiels de llama.cpp, choisis, téléchargés, vérifiés, essayés (lib/llama-builds.mjs).
 //!
-//! Ensuite (un autre agent) : la bibliothèque, les
-//! versions, les téléchargements.
+//! - `versions` : les versions d'un modèle, celle qui sert, et le workflow fait avec elle (lib/model-versions.mjs).
 //!
 //! Dépend de `moodix-core` et `moodix-machine`.
 
