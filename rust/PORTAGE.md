@@ -375,3 +375,72 @@ Pas repris, et pourquoi :
 - Le juge ne compare pas `GET /api/generation` : l'ancien serveur lancé sur un dossier de données à part n'a pas de
   workflows livrés (`builtinWorkflowDir` nul hors du dossier du programme), le nouveau les lit à côté de sa page ; la
   liste est comparée par les deux outils, et `moodix-server/tests/catalogue.rs` essaie chaque route.
+## Étape 6, première partie — le texte envoyé au modèle de chat (`moodix-agent`)
+
+La preuve : `rust/outils/comparer-agent.mjs` (exemple `comparer` de moodix-agent) fait produire le même texte par
+l'ancien code et par moodix-agent, au caractère près ; `chatPayload`, `withoutImages`, `projectOf` et
+`includeTools` y sont lus dans server.mjs et évalués tels quels. 2 475 cas, 0 différence (15/12). Les workflows et
+les familles sont lus en JSON (`serde_json::Value`, ordre des clés gardé) : le texte dépend de l'ordre de leurs
+champs, et le catalogue (5a) n'est pas encore porté. Le JSON est écrit par `json::ecrire` (nombres et ordre des
+clés de `JSON.stringify`), jamais par `serde_json::to_string`.
+
+| Ancien module | Où | Laissé de côté, et pourquoi |
+|---|---|---|
+| `lib/tasks.mjs`, `lib/tasks.json`, `lib/tasks-capable.json` | `moodix-agent/textes/` (copiés tels quels), `textes.rs` ; `appel::Verbe` (liste fermée, vérifiée contre tasks.json) | rien |
+| `lib/tool-catalog.mjs` — `definitions`, `#definition`, `#serving`, `#fetchable`, `#offeredFor`, `clipsOf`, `availableSourceSchema`, `availability`, `roleSchema`, `capableTask`, `imageRoles`, `serves`, `slotsFor`, `sized`, `widen`, `accepted`, `frameCounts`, `longestOf`, `leadsChat` | `catalogue.rs` | **pas portés** (le routeur, le Studio, les cartes : étape 5 et la boucle) : `route`, `#componentsFor`, `#lorasFor`, `studio`, `actions`, `animation`, `videoModels`, `choices`, `room`, `lengths`, `lacking`, `fitInputs`, `leftWhy`, `heldWarning`, `heldNote`, `apartInputs`, `openRoles`, `verbSlots`, `referenceOf`, `framesFor`, `lengthsOf`, `finishOf`, `cameraSettings`, `studioSetting`. Une famille inconnue : le workflow ne sert aucun verbe (l'ancien code levait « Unsupported pipeline » ; le catalogue ne liste jamais un tel workflow) |
+| `lib/native-workflows.mjs` — `effective`, `standIn`, `madePolicy`, `madeLora`, `onlyRoles`, `referenceLora`, `policySchema`, les LoRA de `workflowSchema`, `componentStandIn` (non) | `politiques.rs` | à rejoindre le catalogue (5a) quand il sera porté. `fits` ne compare ses bornes qu'à un nombre (aucune famille ne borne un texte ni une case) |
+| `lib/families.mjs` — `familyPrompt`, `chatFirst`, `chooseFor`, `exclusive`, `preference` | `politiques.rs`, `catalogue.rs`, sur `moodix_models::familles::Familles::manifestes` | rien |
+| `lib/model-wording.mjs` | `formulation.rs` ; les consignes dans `textes/consignes.json` | rien |
+| `lib/video-brief.mjs` — `cardBrief`, `studioBrief` | `consignes.json` (`carte`, `studio`) | le reste (le plan d'une vidéo) : les passages dédiés |
+| `lib/output-tools.mjs` | `sorties.rs` (`outil_sortie`, `outil_sortie_capable`, `prises_a_lire`) | `readOutput` (la lecture dans la galerie et ses métadonnées) : la boucle |
+| `lib/listed-takes.mjs` | `listees.rs` | rien |
+| `public/cited-takes.mjs` — `citedIn` | `citees.rs` (motifs ancrés au lieu de « collants », voir l'en-tête) | `setupCitedTakes`, `forgetCitedTakes` : la page |
+| `lib/marked-takes.mjs` | `avis.rs` | rien |
+| `lib/images-asked.mjs` | `images.rs` | rien |
+| `lib/remarks-tool.mjs` | `remarques.rs` | rien |
+| `lib/film-tool.mjs` | `film.rs` | rien |
+| `lib/proposal-question.mjs` | `question.rs` | rien |
+| `lib/refused-call.mjs` | `appel_refuse.rs` | rien |
+| `lib/unasked-suite.mjs` | `suite.rs` | rien |
+| `lib/thin-prompt.mjs` | `prompt_mince.rs` | `passedImages` (un filtre du tool-runtime) : la boucle |
+| `lib/takes.mjs` — `takesToOutputs`, `callsByNumber` | `prises.rs` | le reste était à l'étape 2 |
+| `lib/resources.mjs` — `shownCatalog`, `resourceCatalogPrompt`, `capableResourceTool`, `localResourceTool`, `resourceReadIds`, `refsToIds` | `references.rs` | `shownCatalog` est refait ici sur les valeurs JSON (longueur mesurée avec `json::ecrire`) ; celui du store (`catalogue_montre`, pour `ranger`) mesure avec `serde_json` : les deux ne diffèrent que pour un nombre à virgule écrit autrement, à unifier quand la boucle range les références |
+| `lib/cited-resources.mjs` — `citedImages`, `citedSaid`, `citedAsked`, `citedUnused`, `citedMessage`, `citedNote` | `references.rs` | `citedNumbers` était au store (`cites::numeros_cites`) |
+| `lib/seen-resources.mjs` — `SEEN_NOTE` | `consignes.json` | le reste était au store |
+| `lib/model-table.mjs` — `USAGES`, `usageOf`, `ROLE_WORDS`, `ROLE_ENGLISH` | `table.rs` | **pas portés** : `modelTable`, `localEntries`, `cloudEntries`, `usagesOf`, `saidOf`, `cloudId`, `cloudName` ; `lib/model-director.mjs`, `lib/model-choices.mjs`, `lib/model-guard.mjs`, `lib/model-routes.mjs` non plus. Ils lisent le catalogue (5a) et les modèles cloud (étape 5) ; `adaptTools` (lib/model-prompt.mjs) est porté par l'agent des passages dédiés. `ModelDirector.adapt` rend les outils inchangés tant que l'utilisateur n'a rien choisi : c'est ce que la comparaison suppose |
+| `lib/chat-model.mjs` — `remoteBody`, `minimalBody`, `lighterBody` | `corps.rs` (`corps_distant`, `corps_allege`) | `ChatModel`, `request`, les flux (`normalizedEvent`, `normalizedStream`, `sseOf`), `remoteRequest`, `remoteFailure`, `testConnection`, `listModels`, `estimateContext` : les fournisseurs distants et la boucle |
+| `lib/llm-profiles.mjs` — `localRequest` | `corps::corps_local` (appelle `moodix_models::profils::requete_locale`) | rien |
+| `server.mjs` — `chatPayload`, `withoutImages`, `includeTools` | `corps.rs` (`charge`, `sans_images`, `avec_outils`, `Contexte`) | `includeTools` ne lit plus le serveur : prises, références (déjà rangées par `prune`), créations, nom du projet, avis des autres projets, workflows, réglages sont donnés par l'appelant. Le raccourci de la bobine du modèle local (`asksForReel`, `filmRequest`) : `film::demande_de_bobine`, `film::demande_de_film`, que la boucle appelle |
+| `public/app.js` — `chatRequest` | `transcription::messages_de_la_page` | la boucle `sendMessage` : tâche suivante |
+| `public/transcript.mjs` — `settledNotes`, `closedCalls`, `lookNote`, `shownResult`, `madeName`, `FAILED_NOTE`, `FAILED_SETTLED`, `COPIES_SETTLED`, `UNANSWERED` | `transcription.rs`, `consignes.json` | `callNote`, `refusedLine`, `ABOUT_TAKES`, `spokenText`, `callAt`, `lastExchange`, `conversationTitle` : ce que la page montre (le titre était au store) |
+| `public/image-series.mjs` — `MADE`, `MADE_TEXT`, `seriesContent`, `seriesNote`, `interrupted`, `INTERRUPTED`, `SERIES_MADE` | `serie.rs`, `consignes.json` | `runSeries` : la boucle. Un résultat d'image qui serait un tableau JSON est lu comme un objet vide (l'ancien code en recopiait les indices) |
+| `lib/native-messages.mjs` — la liste des outils | `appel::Outil` | le store garde sa liste (`OUTILS`, avec les noms des anciennes versions) : un essai vérifie qu'ils s'accordent |
+
+Ce qui diffère de JavaScript, connu et sans effet sur le texte d'aujourd'hui : un nombre au-delà de 1e308 dans un
+argument (`JSON.parse` lit Infinity, serde_json refuse) ; l'opérateur `in` de JavaScript, qui trouvait aussi
+`constructor` ou `toString` dans les propriétés d'un outil (refused-call). Les expressions régulières passent par
+`fancy-regex` (MIT), leurs `\s`, `\d`, `\w` et `.` traduits au sens de JavaScript (`motifs::traduire`).
+
+### Les essais de ce domaine
+
+Repris en Rust : tests/model-wording.mjs (les deux premiers : la référence rails-wording.json, définitions, notes et
+demande entière, `tests/rails.rs`), tests/refused-call.mjs (en entier), tests/images-asked.mjs (en entier)
+(`tests/fonctions.rs`).
+
+Couverts par la comparaison (`rust/outils/comparer-agent.mjs`) plutôt que réécrits un à un : chaque phrase de
+tests/marked-takes.mjs, images-asked.mjs, film.mjs, unasked-suite.mjs, cited-takes.mjs, cited-resources.mjs,
+remarks-tool.mjs, listed-takes.mjs, model-wording.mjs, thin-prompt.mjs et proposal-question.mjs passe par les
+mêmes reconnaissances dans les deux codes, et le corps entier sur la grille. Ce que leurs assertions vérifient du
+texte est donc vérifié contre l'ancien code lui-même, qui passe ses propres essais.
+
+Pas repris, et pourquoi :
+- tests/model-wording.mjs — les essais qui passent par `createApplication` (choix par défaut dans Modèles, favoris,
+  bobine, « trois variantes » de bout en bout) : la boucle au serveur (tâche suivante), puis le juge.
+- tests/tool-catalog.mjs, tests/native-catalog.mjs, tests/tool-proposals.mjs, tests/native-tool-runtime.mjs,
+  tests/tool-runtime.mjs : le routeur, le Studio et les cartes (pas portés, voir plus haut) ; les définitions sont
+  comparées par le script, `definitions` sur 8 ensembles de workflows × 4 contextes × 2 formulations.
+- tests/model-prompt.mjs, tests/model-table.mjs, tests/models-table.mjs : la table des modèles (pas portée).
+- tests/output-tools.mjs (lecture dans la galerie, planche), tests/image-series.mjs (la série jouée par la page),
+  tests/transcript.mjs (ce que la page montre), tests/film.mjs (le reçu de la Bobine), tests/cited-takes.mjs (le
+  dessin sous une réponse), tests/takes.mjs (les compteurs, étape 2), tests/remarks-tool.mjs (de bout en bout) : la
+  page, la boucle, ou une autre étape.

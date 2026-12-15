@@ -1,12 +1,11 @@
-//! Moodix, l'agent : la boucle d'une demande, conduite par le serveur et non plus par la page (étape 6).
+//! Moodix, l'agent : le texte envoyé au modèle de chat et ses outils, en fonctions pures (les données entrent, le texte
+//! sort ; ni réseau, ni moteur, ni base). Ce que le modèle lit se construit ici au caractère près comme l'ancien code
+//! le construisait (`chatPayload`, `includeTools` de server.mjs ; lib/tool-catalog.mjs et les modules de consignes),
+//! et chaque appel du modèle se lit ici dans un type vérifié, ses refus avec les mots d'origine.
 //!
-//! Frontière prévue (rust/ARCHITECTURE.md, « La boucle de l'agent ») :
-//! - `tour` : un tour de conversation, ses états, enregistré avant chaque effet, repris après une coupure ; la
-//!   boucle `sendMessage` de public/app.js passe ici.
-//! - le texte envoyé au modèle (ci-dessous), construit au caractère près comme `includeTools` et `chatPayload`
-//!   (server.mjs) le font.
-//! - `distants` : ChatGPT, Claude, OpenRouter et les adresses compatibles ; leurs clés dans le coffre du système.
-//! - `textes/` : les consignes lues par les modèles, des fichiers à part, recopiés mot pour mot.
+//! La boucle d'une demande (le tour, ses états, les effets) vit au-dessus, dans `moodix-boucle` ; `moodix-create`
+//! dépend de cette crate pour le catalogue des outils. `textes/` : les consignes lues par les modèles, des fichiers à
+//! part, recopiés mot pour mot.
 //!
 //! Dépend de `moodix-core`, `moodix-store` et `moodix-models`.
 
