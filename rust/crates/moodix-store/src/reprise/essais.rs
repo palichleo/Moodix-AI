@@ -371,3 +371,43 @@ fn un_dossier_de_donnees_donne_a_l_application_d_avant_se_reprend_aussi() {
         1
     );
 }
+
+#[test]
+fn le_catalogue_des_workflows_est_repris_et_ses_fichiers_copies_tels_quels() {
+    // Le registre des fichiers, l'état des workflows, les réglages du Studio et les durées deviennent des lignes ;
+    // les workflows de l'utilisateur (`workflow/`, à côté de `data/`) sont copiés, celui qui ne se lit pas aussi.
+    let racine = tempfile::tempdir().unwrap();
+    let ancien = racine.path().join("ancien");
+    let data = ancien.join("data");
+    ecrire(&data.join("config.json"), br#"{"contextSize":8192}"#);
+    ecrire(
+        &data.join("generation-assets.json"),
+        br#"{"schemaVersion":1,"assets":[]}"#,
+    );
+    ecrire(
+        &data.join("workflow-natives.json"),
+        br#"{"schemaVersion":1,"basedOn":{},"hidden":{"a":"b"}}"#,
+    );
+    ecrire(&data.join("studio-presets.json"), br#"{"schemaVersion":1,"models":{}}"#);
+    ecrire(&data.join("generation-timing.json"), b"{abime");
+    ecrire(&ancien.join("workflow").join("portrait.json"), br#"{"id":"portrait"}"#);
+    ecrire(&ancien.join("workflow").join("abime.json"), b"{oops");
+    let cible = Dossiers::depuis(racine.path().join("nouveau"), None, PathBuf::new());
+    let faite = reprendre(&ancien, &cible).unwrap();
+    for cle in ["generation-assets", "workflow-natives", "studio-presets"] {
+        assert_eq!(faite.rapport.compte("reglages", cle), 1, "{cle}");
+    }
+    assert_eq!(faite.rapport.compte("reglages", "generation-timing"), 0);
+    assert_eq!(faite.rapport.compte("reglages", "workflows"), 2);
+    assert_eq!(fs::read(cible.workflows.join("abime.json")).unwrap(), b"{oops");
+    let base = Base::ouvrir(&cible.base()).unwrap();
+    let etat = base
+        .tenir()
+        .query_row(
+            "SELECT json FROM reglages WHERE cle = 'workflow-natives'",
+            [],
+            |ligne| ligne.get::<_, String>(0),
+        )
+        .unwrap();
+    assert!(etat.contains(r#""hidden":{"a":"b"}"#));
+}

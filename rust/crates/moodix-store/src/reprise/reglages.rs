@@ -9,7 +9,7 @@ use moodix_core::chemins::Dossiers;
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 
-use super::{Lu, Rapport, dossier_data, lire_json};
+use super::{Copie, Lu, Rapport, dossier_data, lire_json};
 use crate::reglages::{Cle, ecrire_dans};
 use crate::texte::{blanc_js, longueur};
 use crate::{Sql, conversations, preferences, projets};
@@ -24,7 +24,16 @@ pub(super) fn reprendre(
 ) -> Result<(), Probleme> {
     let data = dossier_data(ancien);
     // Les réglages du modèle de chat et de la génération, tels qu'écrits : leurs domaines les vérifient en les lisant.
-    for (nom, cle) in [("config.json", Cle::Config), ("generation.json", Cle::Generation)] {
+    // Le registre des fichiers des modèles, l'état des workflows, les réglages du Studio et les durées des créations
+    // aussi (moodix-models, moodix-create).
+    for (nom, cle) in [
+        ("config.json", Cle::Config),
+        ("generation.json", Cle::Generation),
+        ("generation-assets.json", Cle::FichiersGeneration),
+        ("workflow-natives.json", Cle::EtatWorkflows),
+        ("studio-presets.json", Cle::PrereglagesStudio),
+        ("generation-timing.json", Cle::DureesGeneration),
+    ] {
         match lire_json(&data.join(nom), 4 * 1024 * 1024) {
             Lu::Json(valeur @ Value::Object(_)) => {
                 ecrire_dans(connexion, cle, Some(&valeur))?;
@@ -55,6 +64,24 @@ pub(super) fn reprendre(
     }
     projets_repris(connexion, &data, rapport)?;
     journal_repris(connexion, &data, rapport)
+}
+
+/// Les workflows de l'utilisateur (`workflow/`, à côté de `data/` ou dedans) : chaque fichier copié tel quel, même
+/// celui qui ne se lit pas (le catalogue le laisse de côté sans jamais l'écraser).
+pub(super) fn workflows(ancien: &Path, cible: &Dossiers, rapport: &mut Rapport) -> Result<Vec<Copie>, Probleme> {
+    let dossier = ancien.join("workflow");
+    let mut copies = Vec::new();
+    for (nom, genre) in super::entrees(&dossier).map_err(Probleme::interne)? {
+        if !genre.is_file() {
+            continue;
+        }
+        copies.push(Copie {
+            de: dossier.join(&nom),
+            vers: cible.workflows.join(&nom),
+        });
+        rapport.compter(PARTIE, "workflows", 1);
+    }
+    Ok(copies)
 }
 
 /// Les projets, dans l'ordre de la liste. Une liste que l'ancien serveur refusait (doublons, pas de
