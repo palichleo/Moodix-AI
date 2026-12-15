@@ -22,6 +22,12 @@ pub enum Cle {
     Modeles,
     /// Les fichiers des prises effacées que Windows tenait encore, réessayés (effacements.json).
     Effacements,
+    /// Les comptes cloud : créations, accord, plafond, « Vos données », le compte de chaque modèle
+    /// (cloud-settings.json).
+    Cloud,
+    /// Le registre des dépenses cloud d'avant, illisible, mis de côté et pas encore vu
+    /// (cloud-spending.set-aside.json).
+    CloudRegistreDeCote,
 }
 
 impl Cle {
@@ -33,6 +39,8 @@ impl Cle {
             Cle::Consignes => "consignes",
             Cle::Modeles => "models",
             Cle::Effacements => "effacements",
+            Cle::Cloud => "cloud-settings",
+            Cle::CloudRegistreDeCote => "cloud-spending-set-aside",
         }
     }
 }

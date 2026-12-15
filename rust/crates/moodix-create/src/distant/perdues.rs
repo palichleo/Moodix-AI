@@ -1,0 +1,350 @@
+//! Les créations parties chez un service et perdues de vue quand Moodix s'est arrêté : une ligne du registre « sent »
+//! (un arrêt brutal) ou « unknown », avec son travail chez le service, sans prise, écrite par un lancement d'avant et
+//! de moins de trois jours. Rien n'est repris de lui-même : elles sont dites dans Paramètres › Cloud, avec
+//! « Retrouver » (une lecture chez le service, jamais un nouvel envoi) et « J'ai vu ».
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use moodix_core::{Annulation, Code, Probleme};
+use moodix_store::js::nombre;
+use moodix_store::{instants, prises};
+use serde_json::{Map, Value, json};
+
+use super::creation::Rangement;
+use super::modele::{Compte, Media};
+use super::nombres::{dollars, nombre_lu, texte_js};
+use super::registre::{self, Ligne, depense};
+use super::service::{Panne, Suivi, chaine};
+use super::{Distant, depassement, tenir};
+
+/// Une création perdue de vue est dite trois jours.
+const JOURS: i64 = 3;
+/// « Retrouver » attend son service dix minutes au plus.
+const CHERCHER: Duration = Duration::from_secs(10 * 60);
+
+/// Ce qui est dit d'une création perdue de vue, selon sa sorte.
+pub fn phrase(media: Option<&str>) -> String {
+    let sorte = match media {
+        Some("video") => "Une vidéo",
+        Some("image") => "Une image",
+        Some("audio") => "Un son",
+        Some(_) | None => "Une création",
+    };
+    let payee = if media == Some("audio") {
+        "il a pu être payé"
+    } else {
+        "elle a pu être payée"
+    };
+    format!("{sorte} CLOUD était en cours quand Moodix s’est arrêté : {payee}.")
+}
+
+fn ouverte(ligne: &Ligne) -> bool {
+    matches!(ligne.get("state").and_then(Value::as_str), Some("sent" | "unknown"))
+        && ligne
+            .get("job")
+            .and_then(Value::as_str)
+            .is_some_and(|travail| !travail.is_empty())
+        && !super::vrai(ligne.get("take"))
+}
+
+impl Distant {
+    /// Les créations perdues de vue à dire ; `toutes` : vues ou non, sans limite d'âge (ce que la conversation dit de
+    /// leur appel).
+    pub async fn perdues(&self, toutes: bool) -> Result<Vec<Value>, Probleme> {
+        let depuis = self.maintenant() - JOURS * 24 * 60 * 60 * 1000;
+        let lignes = registre::lignes(&self.base).await?;
+        let miennes = tenir(&self.etat).miennes.clone();
+        Ok(lignes
+            .iter()
+            .filter(|ligne| {
+                let id = chaine(ligne.get("id"));
+                let recente = ligne
+                    .get("at")
+                    .and_then(Value::as_str)
+                    .and_then(instants::ms)
+                    .is_some_and(|le| le >= depuis);
+                ouverte(ligne) && !miennes.contains(&id) && (toutes || (!super::vrai(ligne.get("seen")) && recente))
+            })
+            .map(|ligne| {
+                let compte = ligne.get("account").cloned().unwrap_or(Value::Null);
+                let nom = compte
+                    .as_str()
+                    .and_then(Compte::depuis)
+                    .map_or_else(|| chaine(Some(&compte)), |compte| compte.nom().to_owned());
+                let media = ligne.get("media").and_then(Value::as_str);
+                let mut perdue = Map::new();
+                perdue.insert("id".into(), ligne.get("id").cloned().unwrap_or(Value::Null));
+                perdue.insert("at".into(), ligne.get("at").cloned().unwrap_or(Value::Null));
+                perdue.insert("account".into(), compte);
+                perdue.insert("accountName".into(), json!(nom));
+                perdue.insert(
+                    "model".into(),
+                    ligne
+                        .get("modelName")
+                        .filter(|nom| !nom.is_null())
+                        .cloned()
+                        .unwrap_or_else(|| json!("")),
+                );
+                perdue.insert(
+                    "media".into(),
+                    ligne
+                        .get("media")
+                        .filter(|media| !media.is_null())
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                );
+                perdue.insert("price".into(), json!(dollars(depense(ligne))));
+                if let Some(appel) = ligne.get("callId").filter(|appel| super::vrai(Some(appel))) {
+                    perdue.insert("callId".into(), appel.clone());
+                }
+                perdue.insert("said".into(), json!(phrase(media)));
+                Value::Object(perdue)
+            })
+            .collect())
+    }
+
+    /// « J'ai vu » : la ligne quitte la page ; le registre garde ce qu'elle compte.
+    pub async fn perdue_vue(&self, id: &str) -> Result<(), Probleme> {
+        if registre::ligne(&self.base, id).await?.is_none() {
+            return Err(Probleme::new(Code::CloudPlusAuRegistre));
+        }
+        registre::noter(&self.base, id, Map::from_iter([("seen".to_owned(), json!(true))])).await?;
+        Ok(())
+    }
+
+    /// « Retrouver » : où en est cette création chez son service, par la demande de suivi, jamais un nouvel envoi :
+    /// rien de payé de plus. Faite, son fichier est rangé comme une prise ordinaire, et sa ligne mise au coût réel (la
+    /// même ligne : jamais comptée deux fois). Rend `{ state, said, take?, record?, over? }`.
+    pub async fn retrouver(self: &Arc<Self>, id: &str) -> Result<Value, Probleme> {
+        if !tenir(&self.etat).cherchees.insert(id.to_owned()) {
+            return Err(Probleme::new(Code::CloudDejaCherchee));
+        }
+        let trouve = self.chercher(id).await;
+        tenir(&self.etat).cherchees.remove(id);
+        trouve
+    }
+
+    async fn chercher(self: &Arc<Self>, id: &str) -> Result<Value, Probleme> {
+        let ligne = registre::ligne(&self.base, id).await?;
+        let Some(ligne) = ligne.filter(ouverte) else {
+            return Err(Probleme::new(Code::CloudPlusARetrouver));
+        };
+        if tenir(&self.etat).miennes.contains(id) {
+            return Err(Probleme::new(Code::CloudPlusARetrouver));
+        }
+        let conversation = chaine(ligne.get("conversationId"));
+        let course = ligne.get("runId").and_then(Value::as_str).map(str::to_owned);
+        // Sa prise déjà rangée (le registre coupé avant son issue) : reprise, jamais rangée deux fois.
+        if let Some(course) = &course {
+            let session = self.session.clone();
+            let (conversation, course) = (conversation.clone(), course.clone());
+            let deja = self
+                .base
+                .faire(
+                    move |connexion| match prises::obtenir(connexion, &session, &conversation, &course, false) {
+                        Ok(trouvee) => Ok(Some(trouvee)),
+                        Err(probleme) if probleme.statut == 404 => Ok(None),
+                        Err(probleme) => Err(probleme),
+                    },
+                )
+                .await?;
+            if let Some(deja) = deja {
+                let prise = deja
+                    .get("outputs")
+                    .and_then(|sorties| sorties.pointer("/0/take"))
+                    .cloned();
+                let cout = deja
+                    .get("parameters")
+                    .and_then(|parametres| parametres.pointer("/cloud/cost"))
+                    .filter(|cout| !cout.is_null())
+                    .or_else(|| ligne.get("cost"))
+                    .cloned()
+                    .unwrap_or(Value::Null);
+                let change = Map::from_iter([
+                    ("state".to_owned(), json!("done")),
+                    ("cost".to_owned(), cout),
+                    ("take".to_owned(), prise.clone().unwrap_or(Value::Null)),
+                ]);
+                registre::regler(&self.base, id, change).await?;
+                let mut trouvee = Map::new();
+                trouvee.insert("state".into(), json!("done"));
+                trouvee.insert("said".into(), json!("Retrouvée, dans les Archives."));
+                if let Some(prise) = prise.filter(|prise| prise.is_u64()) {
+                    trouvee.insert("take".into(), prise);
+                }
+                trouvee.insert(
+                    "record".into(),
+                    json!({ "id": deja.get("id"), "conversationId": deja.get("conversationId") }),
+                );
+                return Ok(Value::Object(trouvee));
+            }
+        }
+        let compte = super::compte_de(ligne.get("account"))?;
+        let nom = compte.nom();
+        let cle = self.cle(compte).await?;
+        if cle.is_empty() {
+            return Err(Probleme::new(Code::CloudReconnecterPourRetrouver).avec("compte", nom));
+        }
+        let media = ligne
+            .get("media")
+            .and_then(Value::as_str)
+            .and_then(Media::depuis)
+            .unwrap_or(Media::Video);
+        let travail = chaine(ligne.get("job"));
+        let base = self.options.adresses.base(compte);
+        let dossier = self.sorties.join(".cloud");
+        let _ = tokio::fs::create_dir_all(&dossier).await;
+        let annulation = Annulation::new();
+        let lu = tokio::time::timeout(CHERCHER, async {
+            match compte {
+                Compte::OpenRouter => super::openrouter::suivre(&cle, &base, &travail, "", &dossier, &annulation).await,
+                Compte::Runware => super::runware::suivre(&cle, &base, &travail, media, &dossier, &annulation).await,
+            }
+        })
+        .await
+        .unwrap_or(Err(Panne::Service(moodix_net::service::ErreurService::Delai)));
+        let dit = |etat: &str, said: String| json!({ "state": etat, "said": said });
+        let fait = match lu {
+            Err(panne) if panne.produite() => {
+                // Faite, son fichier ne se récupère pas : toujours due, au coût dit quand il l'est.
+                let cout = panne
+                    .cout()
+                    .map(nombre)
+                    .unwrap_or_else(|| ligne.get("cost").cloned().unwrap_or(Value::Null));
+                registre::regler(
+                    &self.base,
+                    id,
+                    Map::from_iter([("state".to_owned(), json!("unknown")), ("cost".to_owned(), cout)]),
+                )
+                .await?;
+                return Ok(dit(
+                    "lost",
+                    format!(
+                        "{nom} l’a faite, mais son fichier ne se récupère pas : regardez vos créations chez {nom}."
+                    ),
+                ));
+            }
+            Err(panne) => {
+                return Ok(match panne.statut() {
+                    Some(404 | 410) => dit(
+                        "missing",
+                        format!(
+                            "{nom} ne la connaît pas (ou plus) avec cette clé : regardez vos créations chez {nom}."
+                        ),
+                    ),
+                    Some(401 | 403) => dit("error", Distant::echec_du_service(compte, &panne, nom).probleme.texte()),
+                    Some(_) | None => dit("error", format!("{nom} ne répond pas : réessayez plus tard.")),
+                });
+            }
+            Ok(Suivi::EnCours { progression }) => {
+                let pourcent = progression
+                    .map(|progression| format!(" ({} %)", texte_js(moodix_store::js::arrondi(progression))))
+                    .unwrap_or_default();
+                return Ok(dit(
+                    "running",
+                    format!("Encore en cours chez {nom}{pourcent} : réessayez plus tard."),
+                ));
+            }
+            Ok(Suivi::Rate(probleme)) => {
+                // Ratée chez le service, comme au suivi : comptée pour rien (en général non facturée).
+                registre::regler(&self.base, id, Map::from_iter([("state".to_owned(), json!("failed"))])).await?;
+                return Ok(dit("failed", probleme.texte()));
+            }
+            Ok(Suivi::Fait(fait)) => fait,
+        };
+        let estime = nombre_lu(ligne.get("estimate")).unwrap_or(f64::NAN);
+        let mut notes = vec![format!("Retrouvée chez {nom} après un arrêt de Moodix.")];
+        let depasse = depassement(estime, fait.cout, nom);
+        if let Some(depasse) = &depasse {
+            notes.push(depasse.clone());
+        }
+        let course = match course {
+            Some(course) => course,
+            None => {
+                let course = uuid::Uuid::new_v4().to_string();
+                registre::noter(&self.base, id, Map::from_iter([("runId".to_owned(), json!(course))])).await?;
+                course
+            }
+        };
+        let nom_du_modele = ligne
+            .get("modelName")
+            .and_then(Value::as_str)
+            .filter(|nom| !nom.is_empty())
+            .unwrap_or(nom)
+            .to_owned();
+        let cout = fait.cout;
+        let rangement = Rangement {
+            id: &course,
+            nom: &nom_du_modele,
+            media,
+            entree: ligne.get("model").and_then(Value::as_str).unwrap_or_default(),
+            compte,
+            modele: ligne.get("providerModel").and_then(Value::as_str).unwrap_or_default(),
+            prix: estime,
+            prix_max: ligne.get("priceMax") == Some(&Value::Bool(true)),
+            prompt: ligne.get("prompt").and_then(Value::as_str).unwrap_or_default(),
+            secondes: nombre_lu(ligne.get("seconds")),
+            format: ligne.get("format").and_then(Value::as_str),
+            roles: Vec::new(),
+            conversation: &conversation,
+            appel: ligne.get("callId").and_then(Value::as_str),
+            notes: &notes,
+            duree_ms: 0,
+        };
+        let fiche = match self.ranger(&rangement, fait).await {
+            Ok(fiche) => fiche,
+            Err(fin) => {
+                let said = match fin {
+                    super::creation::Fin::Dit(probleme) => probleme.texte(),
+                    super::creation::Fin::Echec(probleme) => Probleme::new(Code::CloudPriseNonRangee)
+                        .avec("raison", probleme.texte())
+                        .texte(),
+                    super::creation::Fin::Arret => Probleme::new(Code::CloudArretee).texte(),
+                };
+                return Ok(dit("error", said));
+            }
+        };
+        let prise = fiche.pointer("/outputs/0/take").cloned().filter(Value::is_u64);
+        let cout = cout
+            .map(nombre)
+            .unwrap_or_else(|| ligne.get("cost").cloned().unwrap_or(Value::Null));
+        registre::regler(
+            &self.base,
+            id,
+            Map::from_iter([
+                ("state".to_owned(), json!("done")),
+                ("cost".to_owned(), cout.clone()),
+                ("take".to_owned(), prise.clone().unwrap_or(Value::Null)),
+            ]),
+        )
+        .await?;
+        let mut said = match &prise {
+            Some(prise) => format!("Retrouvée : prise {prise}, dans les Archives"),
+            None => "Retrouvée, dans les Archives".into(),
+        };
+        // Facturée plus que l'accord : « 0,37 $ (accordé 0,30 $) », comme sa fiche ; la phrase entière à part.
+        match &depasse {
+            Some(_) => said.push_str(&format!(
+                " · {} (accordé {}).",
+                dollars(cout.as_f64().unwrap_or(f64::NAN)),
+                dollars(estime)
+            )),
+            None => said.push('.'),
+        }
+        let mut trouvee = Map::new();
+        trouvee.insert("state".into(), json!("done"));
+        trouvee.insert("said".into(), json!(said));
+        if let Some(depasse) = depasse {
+            trouvee.insert("over".into(), json!(depasse));
+        }
+        if let Some(prise) = prise {
+            trouvee.insert("take".into(), prise);
+        }
+        trouvee.insert(
+            "record".into(),
+            json!({ "id": fiche.get("id"), "conversationId": fiche.get("conversationId") }),
+        );
+        Ok(Value::Object(trouvee))
+    }
+}
