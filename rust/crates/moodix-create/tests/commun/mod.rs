@@ -220,6 +220,7 @@ impl Monde for MondeFaux {
 
 /// Un banc : un dossier de données, une base, un créateur sur le monde factice.
 pub struct Banc {
+    pub monde: Arc<MondeFaux>,
     pub dossier: PathBuf,
     pub base: Base,
     pub createur: Createur,
@@ -277,9 +278,11 @@ pub fn banc_dans(dossier: &Path) -> Banc {
             garde: std::time::Duration::from_millis(50),
             entre_deux_images: std::time::Duration::from_millis(50),
         },
-        monde,
+        monde.clone(),
     );
+    let monde_garde = monde;
     Banc {
+        monde: monde_garde,
         dossier: dossier.to_path_buf(),
         base,
         createur,
@@ -297,4 +300,9 @@ pub fn workflow_de(famille: &str) -> String {
         }
     }
     panic!("pas de workflow livré pour {famille}");
+}
+
+/// Le monde factice d'un banc.
+pub fn monde_de(banc: &Banc) -> Arc<MondeFaux> {
+    banc.monde.clone()
 }

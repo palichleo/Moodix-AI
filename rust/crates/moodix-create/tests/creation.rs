@@ -338,3 +338,27 @@ async fn une_serie_propose_ses_images_une_a_une() {
         "Cette série est terminée ou a expiré : redemandez les images qui manquent."
     );
 }
+
+#[tokio::test]
+async fn le_studio_liste_les_modeles_prets_de_chaque_verbe() {
+    use moodix_create::monde::Monde;
+    let dossier = tempfile::tempdir().unwrap();
+    let banc = banc_dans(dossier.path());
+    let monde = commun::monde_de(&banc);
+    let workflows = monde.workflows().await.unwrap();
+    let familles = monde.familles();
+    let catalogue = moodix_agent::catalogue::Catalogue {
+        workflows: &workflows,
+        familles: &familles,
+    };
+    let studio = catalogue.studio(moodix_agent::catalogue::ContexteStudio::default());
+    let images: Vec<&str> = studio["create_image"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    assert!(images.contains(&"Krea 2"), "{images:?}");
+    let actions = catalogue.actions();
+    assert_eq!(actions["upscale"], json!(["video", "image"]), "{actions}");
+}
