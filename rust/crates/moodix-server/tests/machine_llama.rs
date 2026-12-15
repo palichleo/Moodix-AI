@@ -82,6 +82,7 @@ async fn lancer_sur(donnees: &Path, page_dossier: &Path) -> Lance {
         port: 0,
         dossiers,
         coffre: ChoixCoffre::Memoire,
+        controle: Default::default(),
     })
     .await
     .unwrap()
@@ -212,6 +213,18 @@ async fn llama_cpp_et_le_llm_conseille() {
     // La table livrée ne conseille rien : pas de bloc.
     assert_eq!(
         demander(&lance, "GET /api/llm/advice", &entetes, "").await.json(),
+        json!({ "advice": null, "job": { "state": "idle", "received": 0, "total": 0, "current": "", "error": "" } })
+    );
+    // Rien à télécharger, ni à arrêter.
+    let refus = demander(&lance, "POST /api/llm/advice/download", &entetes, "").await;
+    assert_eq!(
+        (refus.statut, refus.json()["error"].clone()),
+        (404, json!("Aucun LLM conseillé pour cet ordinateur."))
+    );
+    assert_eq!(
+        demander(&lance, "POST /api/llm/advice/cancel", &entetes, "")
+            .await
+            .json(),
         json!({ "advice": null, "job": { "state": "idle", "received": 0, "total": 0, "current": "", "error": "" } })
     );
     // Une installation déjà en cours (son état le dit) : la seconde est refusée, sans rien demander à GitHub.

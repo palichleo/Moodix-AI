@@ -3,8 +3,11 @@
 
 mod agent;
 mod bobines;
+mod capacites;
 pub mod catalogue;
+mod cloud;
 mod creation;
+pub mod distants;
 pub mod donnees;
 pub mod installation;
 pub mod llama;
@@ -34,11 +37,14 @@ pub fn routeur(etat: Etat) -> Router {
         .merge(machine::routes())
         .merge(llama::routes())
         .merge(modeles::routes())
+        .merge(capacites::routes())
         .merge(moteurs::routes())
         .merge(catalogue::routes())
         .merge(moteur_python::routes())
         .merge(creation::routes())
+        .merge(cloud::routes())
         .merge(agent::routes())
+        .merge(distants::routes())
         .merge(medias::routes())
         .merge(installation::routes())
         .fallback(ailleurs)
@@ -58,6 +64,7 @@ pub fn non_portees() -> impl Iterator<Item = RouteConnue> {
         modeles::NON_PORTEES,
         moteurs::NON_PORTEES,
         creation::NON_PORTEES,
+        cloud::NON_PORTEES,
         agent::NON_PORTEES,
         medias::NON_PORTEES,
         installation::NON_PORTEES,

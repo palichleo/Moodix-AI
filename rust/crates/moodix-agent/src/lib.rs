@@ -7,17 +7,21 @@
 //! dépend de cette crate pour le catalogue des outils. `textes/` : les consignes lues par les modèles, des fichiers à
 //! part, recopiés mot pour mot.
 //!
-//! Dépend de `moodix-core`, `moodix-store` et `moodix-models`.
+//! Dépend de `moodix-core`, `moodix-store` et `moodix-models`. Les modèles distants : `moodix-distants`.
 
 // Le texte envoyé au modèle de chat et les outils qu'il reçoit (étape 6, première partie).
 pub mod appel;
 pub mod appel_refuse;
 pub mod avis;
+pub mod camera;
 pub mod catalogue;
+pub mod choix;
 pub mod citees;
 pub mod corps;
+pub mod directeur;
 pub mod film;
 pub mod formulation;
+pub mod garde;
 pub mod images;
 pub mod json;
 pub mod listees;

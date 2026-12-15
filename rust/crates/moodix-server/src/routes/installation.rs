@@ -283,22 +283,7 @@ async fn preparer_et_relancer(
     paquet: &Telechargeable,
     session: Value,
 ) -> Result<(), Probleme> {
-    // La session, avec les prises de ses conversations, pour la page qui viendra.
-    let mut session = session;
-    let mut galerie = Vec::new();
-    for id in [&session["conversationId"], &session["aside"]["conversationId"]] {
-        if let Some(id) = id.as_str() {
-            galerie.extend(crate::routes::donnees::vues_de_la_conversation(etat, id).await?);
-        }
-    }
-    if let Some(objet) = session.as_object_mut() {
-        objet.insert("gallery".into(), Value::Array(galerie));
-    }
-    let session = session_maj::compacter(session);
-    let donnees = etat.dossiers.donnees.clone();
-    tokio::task::spawn_blocking(move || session_maj::ecrire(&donnees, &session))
-        .await
-        .map_err(Probleme::interne)??;
+    garder_la_session(etat, session, false).await?;
     let annulation = Annulation::new();
     let arret = etat.arret.clone();
     let suivre = {
@@ -329,18 +314,44 @@ async fn preparer_et_relancer(
             port: etat.port,
             donnees: etat.dossiers.donnees.clone(),
             configuration,
-            controle: false,
+            // Un serveur lancé pour une fenêtre (même si elle a planté) reste conduit : la fenêtre reprend le suivant.
+            controle: etat.controle.regles().pour_une_fenetre || etat.controle.tenu(),
             delai: delai(),
         },
     )?;
     *garde(&etat.mises_a_jour.etat) = json!({ "state": "restarting", "error": "" });
-    // La réponse a le temps de partir ; puis l'arrêt propre, que l'assistant attend avant de basculer.
+    // La fenêtre attend le serveur suivant sur le même port (« restarting »), sans rien relancer elle-même. La réponse
+    // a le temps de partir ; puis l'arrêt propre, que l'assistant attend avant de basculer.
+    etat.controle.annoncer_relance();
     let arret = etat.arret.clone();
     tokio::spawn(async move {
         tokio::time::sleep(Duration::from_millis(200)).await;
         arret.annuler();
     });
     Ok(())
+}
+
+/// La session normalisée de la page, gardée pour celle qui viendra après une mise à jour ou « Redémarrer »
+/// (`redemarrage`) : avec les prises de ses conversations, l'archive compactée, 40 Mo au plus.
+pub async fn garder_la_session(etat: &Etat, session: Value, redemarrage: bool) -> Result<(), Probleme> {
+    let mut session = session;
+    let mut galerie = Vec::new();
+    for id in [&session["conversationId"], &session["aside"]["conversationId"]] {
+        if let Some(id) = id.as_str() {
+            galerie.extend(crate::routes::donnees::vues_de_la_conversation(etat, id).await?);
+        }
+    }
+    if let Some(objet) = session.as_object_mut() {
+        objet.insert("gallery".into(), Value::Array(galerie));
+    }
+    let mut session = session_maj::compacter(session);
+    if redemarrage && let Some(objet) = session.as_object_mut() {
+        objet.insert("restarted".into(), Value::Bool(true));
+    }
+    let donnees = etat.dossiers.donnees.clone();
+    tokio::task::spawn_blocking(move || session_maj::ecrire(&donnees, &session))
+        .await
+        .map_err(Probleme::interne)?
 }
 
 /// Le temps laissé à une version pour répondre : une minute (moins pour les essais : `MOODIX_MAJ_DELAI`).

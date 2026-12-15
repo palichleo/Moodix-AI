@@ -33,6 +33,8 @@ pub struct Interieur {
     /// Ce qui tourne (`sourceRevision`) : la version et l'empreinte de la page.
     pub revision: String,
     pub fil: Arc<Fil>,
+    /// Qui conduit le serveur (`/api/lifecycle`).
+    pub controle: Arc<crate::controle::Controle>,
     pub file: Arc<File>,
     /// FFmpeg, trouvé la première fois qu'un média en a besoin (moodix-media).
     pub ffmpeg: Arc<moodix_media::ffmpeg::Outil>,
@@ -50,12 +52,16 @@ pub struct Interieur {
     pub machine: crate::routes::machine::Machine,
     /// Les builds de llama.cpp (moodix-models).
     pub llama: crate::routes::llama::Llama,
+    /// Les créations cloud : comptes, prix, accord, registre des dépenses (moodix-create).
+    pub distant: Arc<moodix_create::distant::Distant>,
     /// Les moteurs : le modèle de chat, la dictée, la voix (moodix-engines).
     pub moteurs: Arc<crate::routes::moteurs::Moteurs>,
     /// Le catalogue des workflows et le registre des fichiers des modèles (moodix-models), lus au premier besoin.
     pub catalogue: crate::routes::catalogue::CatalogueServeur,
     /// Les mises à jour et le raccourci (moodix-setup).
     pub mises_a_jour: crate::routes::installation::Installation,
+    /// Les modèles de chat distants et les comptes de l'utilisateur (moodix-distants).
+    pub distants: Arc<crate::routes::distants::Distants>,
 }
 
 impl Etat {

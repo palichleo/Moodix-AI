@@ -8,7 +8,9 @@ publish.workspace = true
 
 [dependencies]
 moodix-core.workspace = true
+moodix-distants.workspace = true
 moodix-create.workspace = true
+moodix-agent.workspace = true
 moodix-engines.workspace = true
 moodix-media.workspace = true
 moodix-machine.workspace = true

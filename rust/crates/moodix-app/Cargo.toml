@@ -1,0 +1,36 @@
+[package]
+name = "moodix-app"
+description = "Moodix, la fenêtre : la barre, l'écran de démarrage, la page, l'icône près de l'horloge (Tauri) ; et le lanceur qui trouve ou lance le serveur."
+version.workspace = true
+edition.workspace = true
+# Tauri et GTK 0.19 (Linux) demandent Rust 1.92.
+rust-version = "1.92"
+publish.workspace = true
+
+[features]
+default = []
+# La fenêtre (Tauri, WebView2 / WebKitGTK / WKWebView). Sans elle, le lanceur seul : `moodix serve` et
+# `moodix --navigateur` se compilent sur un Linux sans bibliothèques graphiques.
+fenetre = ["dep:tauri", "dep:tauri-build", "dep:rusqlite"]
+# Le programme livré : les pages de `dist/` dans le programme, aucun chemin de ce dossier (comme « tauri build »).
+livraison = ["fenetre", "tauri/custom-protocol"]
+# La compilation d'essai : le port de pilotage de WebView2 (MOODIX_PILOTAGE_PORT), jamais dans le programme livré.
+pilotage = ["fenetre"]
+
+[dependencies]
+moodix-core.workspace = true
+moodix-machine.workspace = true
+rusqlite = { workspace = true, optional = true }
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+tauri = { workspace = true, optional = true }
+
+[build-dependencies]
+tauri-build = { workspace = true, optional = true }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

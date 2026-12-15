@@ -15,6 +15,7 @@
 //! Le seul code `unsafe` de Moodix vit ici et dans les fichiers de ce dossier : des appels du système, chacun
 //! commenté.
 
+mod detache;
 #[cfg(unix)]
 pub mod garde;
 mod lignes;
@@ -32,6 +33,7 @@ use std::time::Duration;
 
 use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout};
 
+pub use detache::{attacher_la_console, lancer_detache};
 pub use lignes::{LIGNE_MAX, Lignes};
 
 /// Ce qu'il faut pour lancer un programme.

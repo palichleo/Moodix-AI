@@ -149,11 +149,42 @@ pub fn nombre_js(valeur: f64) -> String {
     format!("{signe}{corps}")
 }
 
+/// Un nombre tel que JavaScript l'écrit après l'avoir lu : un entier au-delà de 2^53 est un flottant pour lui
+/// (`JSON.parse("12345678901234567890")` s'écrit `12345678901234567000`).
 fn ecrire_nombre(n: &Number, sortie: &mut String) {
+    let exact = n
+        .as_i64()
+        .map(i64::unsigned_abs)
+        .or_else(|| n.as_u64())
+        .is_some_and(|abs| abs <= 1 << 53);
     match n.as_f64() {
-        Some(flottant) if n.is_f64() => sortie.push_str(&nombre_js(flottant)),
-        Some(_) | None => sortie.push_str(&n.to_string()),
+        Some(_) if !n.is_f64() && exact => sortie.push_str(&n.to_string()),
+        Some(flottant) => sortie.push_str(&nombre_js(flottant)),
+        None => sortie.push_str(&n.to_string()),
     }
+}
+
+/// Les clés d'un objet dans l'ordre où JavaScript les parcourt : les indices de tableau d'abord (« 0 », « 12 »,
+/// sans zéro devant, sous 2^32 - 1), croissants, puis les autres dans l'ordre où elles sont entrées.
+pub fn cles_dans_l_ordre(objet: &Map<String, Value>) -> Vec<(&String, &Value)> {
+    let indice = |cle: &str| -> Option<u32> {
+        let chiffres = !cle.is_empty() && cle.len() <= 10 && cle.bytes().all(|octet| octet.is_ascii_digit());
+        if !chiffres || (cle.len() > 1 && cle.starts_with('0')) {
+            return None;
+        }
+        let valeur: u64 = cle.parse().ok()?;
+        u32::try_from(valeur).ok().filter(|v| *v < u32::MAX)
+    };
+    let mut indices: Vec<(u32, (&String, &Value))> = Vec::new();
+    let mut autres = Vec::new();
+    for paire in objet {
+        match indice(paire.0) {
+            Some(rang) => indices.push((rang, paire)),
+            None => autres.push(paire),
+        }
+    }
+    indices.sort_by_key(|(rang, _)| *rang);
+    indices.into_iter().map(|(_, paire)| paire).chain(autres).collect()
 }
 
 fn ecrire_texte(texte: &str, sortie: &mut String) {
@@ -189,7 +220,7 @@ fn ecrire_dans(valeur: &Value, retrait: Option<usize>, profondeur: usize, sortie
         }
         Value::Object(objet) => {
             sortie.push('{');
-            for (rang, (cle, element)) in objet.iter().enumerate() {
+            for (rang, (cle, element)) in cles_dans_l_ordre(objet).into_iter().enumerate() {
                 if rang > 0 {
                     sortie.push(',');
                 }
@@ -399,5 +430,31 @@ mod essais {
         assert!(lire(b"{").is_err());
         assert!(lire(br#""\ud83c"#).is_err());
         assert!(lire(br#"{"a":"\u12"}"#).is_err());
+    }
+}
+
+#[cfg(test)]
+mod essais_ordre {
+    use super::*;
+
+    #[test]
+    fn les_indices_viennent_d_abord_et_un_grand_entier_s_ecrit_arrondi() {
+        let valeur = lire(r#"{"b":1,"10":2,"2":3,"02":4,"4294967295":5,"a":"\u0001\"é\n😀"}"#.as_bytes()).unwrap();
+        assert_eq!(
+            ecrire(&valeur),
+            "{\"2\":3,\"10\":2,\"b\":1,\"02\":4,\"4294967295\":5,\"a\":\"\\u0001\\\"é\\n😀\"}"
+        );
+        assert_eq!(
+            ecrire(&lire(b"[5.0, 1e2, -0, 12345678901234567890, 9007199254740993, -9007199254740992]").unwrap()),
+            "[5,100,0,12345678901234567000,9007199254740992,-9007199254740992]"
+        );
+        for (x, attendu) in [
+            (1e21, "1e+21"),
+            (1e-7, "1e-7"),
+            (123456789012345680000.0, "123456789012345680000"),
+            (5e-324, "5e-324"),
+        ] {
+            assert_eq!(nombre_js(x), attendu);
+        }
     }
 }

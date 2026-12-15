@@ -80,7 +80,7 @@ pub fn decoder_uri(texte: &str) -> Option<String> {
 
 /// `JSON.stringify(valeur).length`.
 pub fn longueur_json(valeur: &Value) -> usize {
-    longueur(&valeur.to_string())
+    longueur(&moodix_core::json::ecrire(valeur))
 }
 
 #[cfg(test)]

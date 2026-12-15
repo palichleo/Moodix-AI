@@ -1,7 +1,7 @@
 # Moodix en Rust : le serveur, puis la fenêtre et l'installeur (rust/ARCHITECTURE.md).
 [workspace]
 resolver = "3"
-members = ["crates/*", "juge/relais"]
+members = ["crates/*", "juge/relais", "outils/livrer"]
 
 [workspace.package]
 version = "0.7.0-dev"
@@ -18,11 +18,21 @@ moodix-engines = { path = "crates/moodix-engines" }
 moodix-create = { path = "crates/moodix-create" }
 moodix-server = { path = "crates/moodix-server" }
 moodix-net = { path = "crates/moodix-net" }
+moodix-agent = { path = "crates/moodix-agent" }
+moodix-distants = { path = "crates/moodix-distants" }
 moodix-media = { path = "crates/moodix-media" }
 moodix-setup = { path = "crates/moodix-setup" }
+moodix-app = { path = "crates/moodix-app" }
 
 # La bibliothèque des modèles (étape 3) : les familles et les workflows typés, leurs clés dans leur ordre.
 indexmap = { version = "2", features = ["serde"] }
+# La fenêtre (moodix-app, étape 8) : Tauri, comme le Moodix.exe d'avant. « unstable » : plusieurs vues dans une
+# fenêtre (la barre, la page, l'écran de démarrage) ; « tray-icon » : l'icône près de l'horloge.
+tauri = { version = "2.13", features = ["unstable", "tray-icon"] }
+tauri-build = { version = "2.8", features = [] }
+# Les informations du programme sous Windows (icône, version, manifeste), comme tauri-build les écrit.
+tauri-winres = "0.3"
+
 # Le coffre des clés (moodix-core::coffre) : Windows, Trousseau de Mac, Secret Service de Linux (zbus, sans C).
 keyring = "4"
 
@@ -48,7 +58,7 @@ hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio", "server", "http1", "server-graceful", "service"] }
 # L'installeur et les mises à jour (moodix-setup) : la signature des manifestes des canaux (Ed25519), l'entrée
 # de « Applications installées » (Windows), la fenêtre de l'installeur (les versions de Tauri 2, pour n'en avoir qu'une).
-ed25519-dalek = "2"
+ed25519-dalek = "3"
 winreg = "0.55"
 tao = "0.38"
 wry = "0.58"
@@ -59,6 +69,8 @@ url = "2"
 rand = "0.9"
 # Les téléchargements (moodix-net) : rustls avec ring (ni aws-lc ni cmake), les racines de confiance du système.
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "stream"] }
+# La signature du jeton d'identité de ChatGPT (moodix-distants) : le calcul que rustls tire déjà.
+ring = "0.17"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 # Les médias (moodix-media) : les archives de FFmpeg téléchargées (zip pour Windows et Mac, tar.xz pour Linux).
 lzma-rs = "0.3"
@@ -85,7 +97,7 @@ sysinfo = { version = "0.37", default-features = false, features = ["system"] }
 # Le nombre de noms d'un fichier sous Windows (moodix-core), sans code « unsafe » chez nous.
 winapi-util = "0.1"
 # Les processus liés à Moodix sous Windows (moodix-machine : Job Object, fils suspendus).
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Threading"] }
 
 # Les fiches (étape 2) : les dates ISO 8601 comme `toISOString`, et l'heure locale du nom d'une création.
 time = { version = "0.3", features = ["formatting", "local-offset", "parsing"] }
@@ -113,3 +125,5 @@ debug = false
 [profile.release]
 lto = true
 codegen-units = 1
+# Le programme livré sans ses symboles (rust/outils/livrer vérifie qu'il ne garde aucun chemin de ce poste).
+strip = true

@@ -12,11 +12,11 @@ non écrit est une faute ; un abandon écrit est une décision. Les décisions g
 | `server.mjs` — `keptSecret` (`media-secret`) | `moodix-server/src/serveur.rs` (`secret_medias`) | rien ; écrit par `ecrire_entier` au lieu de `writeFile` |
 | `server.mjs` — `staticFiles`, `frontend` | `moodix-server/src/page.rs` | la liste fichier par fichier : remplacée par une règle (types connus, licences exclues) |
 | `server.mjs` — `jsonBody` | `moodix-server/src/corps.rs` | rien |
-| `server.mjs` — `GET /api/bootstrap`, `GET /api/status` | `routes/systeme.rs` | `models` vide et état « arrêté » tant que les étapes 3 à 5 ne sont pas portées ; `controlled` toujours faux (étape 8) |
-| `server.mjs` — `POST /api/shutdown` | `routes/systeme.rs` | `llamaFirst` (étape 3) ; « occupé » = un travail dans la file |
+| `server.mjs` — `GET /api/bootstrap`, `GET /api/status` | `routes/systeme.rs` | `models` vide et état « arrêté » tant que les étapes 3 à 5 ne sont pas portées ; `controlled` : une fenêtre conduit le serveur (étape 8, `controle.rs`) |
+| `server.mjs` — `POST /api/shutdown` | `routes/systeme.rs` | « occupé » = un travail dans la file, une réponse du modèle de chat, un modèle qui se charge ou s'arrête ; `llamaFirst` porté à l'étape 8 |
 | `server.mjs` — routage restant, 404/405 | `moodix-server/src/inventaire.rs`, `routes/*.rs` (`NON_PORTEES`) | chaque route pas portée répond 501 |
 | `server.mjs` — `closeApplication`, `stopApplication`, écoute, `requestTimeout`, `headersTimeout` | `serveur.rs` (`servir`, `arreter_le_travail`) | les fermetures des moteurs, de l'historique et des index : ajoutées par leurs étapes |
-| `server.mjs` — fin du fichier (`--port`, signaux, `EADDRINUSE`) | `crates/moodix/src/main.rs` | `--open` (le navigateur) : la fenêtre s'ouvre elle-même à l'étape 8 ; `ATELIER_MANAGED_LAUNCH` : idem |
+| `server.mjs` — fin du fichier (`--port`, signaux, `EADDRINUSE`) | `crates/moodix/src/main.rs` | `--open` : `moodix --navigateur` (étape 8) ; `ATELIER_MANAGED_LAUNCH` : `moodix serve --controle` (étape 8) |
 | `server.mjs` — verrous (`busy`, `clearingHistory`…) | `moodix-core/src/file.rs` | voir ARCHITECTURE.md § 5 : ceux des fichiers deviennent des transactions |
 | `lib/update-files.mjs` — `atomicFile`, `renameWithRetry`, `atomicJson` | `moodix-core/src/fichiers.rs` | le refus de `nlink != 1` sous Windows (la bibliothèque standard ne le lit pas) ; le reste : étape 9, plus bas |
 | `lib/engine.mjs` — `problem` | `moodix-core/src/erreur.rs` (`Probleme`) | le texte en dur : rangé dans `textes/fr.toml` |
@@ -35,8 +35,6 @@ non écrit est une faute ; un abandon écrit est une décision. Les décisions g
 | `lib/engine.mjs` | 4, engines | `--offline`, `LLAMA_ARG_FIT=off`, relance avec plus de modèle sur le processeur en cas de mémoire manquante |
 | `lib/tool-runtime.mjs` (survol) | 5, create | `active`, `gpuBlocked`, `writes`, `seen`/`left` (l'onglet propriétaire disparaît avec la boucle au serveur, étape 6), séries, `#keep`/`yieldGpu` |
 | `public/app.js` — `sendMessage`, `refreshStatus` | 6, agent | les dix genres de `local_tool_request`, l'attente du modèle après une création (`backAfterCreation`), les lectures (huit par tour) |
-| `scripts/launch.mjs` | 8, app | remplacé par le programme unique : la fenêtre trouve le serveur par `moodix.instance` |
-| `desktop/src/main.rs` | 8, app | une seule fenêtre (port − 1), titre de la page comme canal, fermeture pendant une création, écran de démarrage |
 | `tests/fixtures/fake-*.mjs` | juge | repris par `rust/juge/` |
 
 ## Étape 2, première partie : conversations, projets, prises, corbeilles, reprise
@@ -155,7 +153,7 @@ Pas repris, et pourquoi :
 | `lib/moe-placement.mjs` | `moodix-models/src/moe.rs`, `placement.rs` | rien |
 | `lib/model-files.mjs` | `moodix-models/src/fichiers.rs` | des positions `data_offsets` négatives ou qui ne sont pas des nombres sont refusées (l'ancien code les prenait) ; les familles sont données par l'appelant (`families()` : la bibliothèque, portée ensuite) |
 | `lib/llm-facts.mjs` | `moodix-models/src/faits.rs` | rien |
-| `lib/llm-advice.mjs` | `moodix-models/src/conseil.rs`, table dans `donnees/llm-advice.json` | `download`, `cancel` : avec les téléchargements des modèles (portés ensuite) |
+| `lib/llm-advice.mjs` | `moodix-models/src/conseil.rs`, table dans `donnees/llm-advice.json` | `download`, `cancel` : `conseil::telechargement`, par `telechargements::Telechargements` (un workflow `llm-<id>` de la famille `llm`, un registre qui regarde le dossier `LLMs/<dossier>`), comme l’ancien `ModelDownloads` à part ; le jeton Hugging Face du coffre est donné comme à tout modèle |
 | `tests/model-files.mjs`, `tests/qwen4exp.mjs` (fichier, parts, placement, profil), `tests/llm-profiles.mjs` (en-tête, Inkling, requête, version, mémoire) | essais de `fichiers`, `moe`, `profils`, `gguf`, `conseil`, `faits` | ceux qui lancent un faux llama-server ou passent par `ChatModel` (lancement, journaux, requête envoyée) : étape 4 ; `cardState` : moodix-machine |
 | `public/graphics-cards.mjs` (ce que le serveur compte) | `moodix-machine/src/cartes.rs` | `blockModel`, `sharedCards`, `shareTip`, `REASONS`, `AUTO_TIP` : le dessin du bloc, que la page garde (elle importe toujours ce module) ; le serveur n'en a besoin que de savoir si un choix peut être pris |
 | `lib/gpu-devices.mjs` | `moodix-machine/src/affectation.rs` (`Planificateur`) | les cartes, les choix, le LLM et la table des usages sont donnés à chaque compte par l'appelant au lieu de fonctions gardées ; le lancement des moteurs avec ces variables : étape 4 |
@@ -246,7 +244,7 @@ travail) ; un film long ; AMF, QSV, VideoToolbox ; Linux et Mac.
 | `lib/llama-builds.mjs` (le reste) | `moodix-models/src/llama.rs` (`Builds`, `candidats`, `fichier_de_version`, `derniere_version`) | le téléchargement passe par `moodix-net` (`.partie` au lieu de `.part`, ses phrases pour une source qui répond mal) ; les étapes du travail (`step`) restent écrites dans le code, ce sont des états et non des erreurs ; la mise en service avec le modèle chargé et le retour à l'ancien build (`useLlama` de server.mjs) : étape 4 |
 | `tests/llama-builds.mjs` | essais de `llama` | l'installation contre un faux GitHub local, avec de faux outils (décompression, essai) ; ceux qui mettent le build en service dans le moteur (`useLlama`) : étape 4 ; la reprise coupée en route est essayée par moodix-net |
 | `server.mjs` — `GET /api/system`, `/api/system/live`, `/api/components`, `POST /api/links/open`, `/api/files/open`, `/api/files/choose` | `moodix-server/src/routes/machine.rs` | qui tient la carte (`who`) et la carte mesurée parmi plusieurs : les moteurs le diront (étapes 4, 5), d'ici là personne et la carte que nvidia-smi écrit ; la fenêtre de choix est refusée pendant une création ou une réponse par la file de travail, pas par les anciens verrous |
-| `server.mjs` — `GET /api/llama`, `/api/llama/news`, `POST /api/llama/check`, `/api/llama/install`, `GET /api/llm/advice` | `moodix-server/src/routes/llama.rs` | `useLlama` : le build gardé est écrit dans les réglages (aucun modèle ne tourne encore ici) ; le recharger et revenir à l'ancien : étape 4 ; `POST /api/llm/advice/download`, `cancel` : avec les téléchargements des modèles (501 d'ici là) ; `job` du conseil : toujours « idle » d'ici là |
+| `server.mjs` — `GET /api/llama`, `/api/llama/news`, `POST /api/llama/check`, `/api/llama/install`, `GET /api/llm/advice` | `moodix-server/src/routes/llama.rs` | `useLlama` : le build gardé est écrit dans les réglages (aucun modèle ne tourne encore ici) ; le recharger et revenir à l'ancien : étape 4 ; `POST /api/llm/advice/download`, `cancel` : portés (`conseil_telecharger`, `conseil_arreter`) ; deux départs ensemble n’en font qu’un (le dernier téléchargement est tenu pendant qu’un départ se prépare) ; l’arrêt de l’application l’arrête et l’attend comme celui des modèles |
 
 ## Le moteur Python des créations (étape 4, `moodix-engines::python`)
 
@@ -286,10 +284,9 @@ travail) ; un film long ; AMF, QSV, VideoToolbox ; Linux et Mac.
 | `lib/model-downloads.mjs` (le reste) | `moodix-models/src/telechargements.rs` (`Telechargements`, `RegistreFichiers`) | **pas encore** : la conversion d'un fichier (`convert`, Wan 2.2 Caméra : refusée en le disant, comme l'ancien serveur sans moteur) et la préparation du moteur d'une installation neuve (`engine`, `#prepareEngine`, `preparesEngine`) : le moteur Python, étape 4 ; `repairNested` et `raise` : portés par le catalogue (5a), voir plus bas.  `onDone` aussi (`avec_fin`). Changé : le jeton est dans le coffre (plus de `huggingface-token`) ; un `.part` d'avant est repris s'il a son empreinte, sinon laissé et dit (`kept`) ; un fichier nommé deux fois n'est pris qu'une fois (l'ancien code refusait le second dossier, « existe déjà ») ; le disque d'un dossier se reconnaît par `st_dev` sous Linux et Mac, par son lecteur sous Windows (au lieu du numéro de volume) ; « en attente que Windows libère le dossier » n'est plus dit pendant les réessais du renommage d'un dossier (moodix-core ne dit pas qu'il attend) ; « la source a répondu » se lit dans `Avancee::source_repondue` au lieu de `job.reached` |
 | `lib/models.mjs` (avec `modelFolderName`, plus haut) et `lib/relocate.mjs` | `moodix-models/src/bibliotheque.rs` | models.json devient une ligne `models` de `reglages` (le module ne touche pas la base : `lire`, `ecrire`) ; la file d'écritures (`pending`) : la place `ChargementModeleChat` que la route prend ; un dossier parent cherché qui ne se lit pas est sauté (l'ancien code faisait échouer toute la recherche) ; `memoryValues` vérifie les trois valeurs comme `normalizeConfig` (copié, jusqu'à ce que l'étape 4 le porte) ; `remember`, `llmSettings` : portés (`retenir`), leur route (`/api/settings`) est à l'étape 4 ; `localeCompare` refait à ses trois niveaux, comparé à Node |
 | `lib/model-versions.mjs` | — | porté avec le catalogue (5a) : voir plus bas |
-| `lib/model-choices.mjs`, `lib/model-table.mjs`, `lib/model-guard.mjs`, `lib/model-routes.mjs` | — | **pas portés** : leurs entrées viennent du catalogue (`localEntries` lit `tool-catalog.mjs` : `verbSlots`, `serves`, `lengthsOf`, `TASKS`) et des comptes cloud (`model-director.mjs`) ; `/api/capabilities*` reste 501 (décision du chef) ; à porter avec 5a et l'étape 5 |
+| `lib/model-choices.mjs`, `lib/model-table.mjs`, `lib/model-guard.mjs`, `lib/model-routes.mjs` | `moodix-agent` (`table`, `choix`, `garde`, `directeur`), `routes/capacites.rs` | portés à l'étape 6 (plus bas) |
 | `server.mjs` — `GET /api/models` (`libraryView`), `POST /api/models/add`, `locate`, `select`, `remove`, `GET /api/downloads`, `POST /api/downloads/start`, `cancel`, `token`, `GET /api/model-licenses` ; `models` et `modelName` de `/api/bootstrap` | `moodix-server/src/routes/modeles.rs`, `routes/systeme.rs` | `select` et `remove` ne relancent ni n'arrêtent le modèle de chat (aucun moteur ne tourne : étape 4) ; `select` ne rend pas le chat au modèle local (`chat.use(null)`, étape 6) ; `/api/downloads/start`, la version seule et le registre des fichiers : 5a (plus bas) |
-| `moodix-store/src/reprise/reglages.rs` | models.json repris dans la ligne `models` | `huggingface-token` n'est pas repris : il va au coffre (règle 6 de la reprise), ce que le cadre de la reprise doit faire avec le coffre du serveur ; aucun jeton existant n'a été lu ici |
-
+| `moodix-store/src/reprise/reglages.rs` | models.json repris dans la ligne `models` | `huggingface-token` va au coffre par `reprise/cles.rs` (étape 6, avec les autres clés) |
 ### Essais de ces domaines
 
 Repris en Rust : tests/models.mjs (la bibliothèque : 15 essais de `bibliotheque` ; par HTTP : `moodix-server/tests/modeles.rs` et le
@@ -320,10 +317,11 @@ Pas repris, et pourquoi :
 
 La preuve : `rust/outils/comparer-agent.mjs` (exemple `comparer` de moodix-agent) fait produire le même texte par
 l'ancien code et par moodix-agent, au caractère près ; `chatPayload`, `withoutImages`, `projectOf` et
-`includeTools` y sont lus dans server.mjs et évalués tels quels. 2 739 cas, 0 différence (15/12). Les workflows sont lus
+`includeTools` y sont lus dans server.mjs et évalués tels quels. 2 854 cas, 0 différence (15/12), dont 115 du directeur et un corps sur trois avec des choix faits. Les workflows sont lus
 tels que le catalogue les liste, en JSON (`serde_json::Value`, ordre des clés gardé : le texte en dépend), les
-familles par `moodix_models::familles::Familles`. Le JSON est écrit par `json::ecrire` (nombres et ordre des
-clés de `JSON.stringify`), jamais par `serde_json::to_string`.
+familles par `moodix_models::familles::Familles`. Le JSON est écrit par `moodix_core::json::ecrire` (nombres et
+ordre des clés de `JSON.stringify` : les indices d'abord, un entier au-delà de 2^53 arrondi), jamais par
+`serde_json::to_string`.
 
 | Ancien module | Où | Laissé de côté, et pourquoi |
 |---|---|---|
@@ -345,10 +343,17 @@ clés de `JSON.stringify`), jamais par `serde_json::to_string`.
 | `lib/unasked-suite.mjs` | `suite.rs` | rien |
 | `lib/thin-prompt.mjs` | `prompt_mince.rs` | `passedImages` (un filtre du tool-runtime) : la boucle |
 | `lib/takes.mjs` — `takesToOutputs`, `callsByNumber` | `prises.rs` | le reste était à l'étape 2 |
-| `lib/resources.mjs` — `shownCatalog`, `resourceCatalogPrompt`, `capableResourceTool`, `localResourceTool`, `resourceReadIds`, `refsToIds` | `references.rs` | `shownCatalog` est refait ici sur les valeurs JSON (longueur mesurée avec `json::ecrire`) ; celui du store (`catalogue_montre`, pour `ranger`) mesure avec `serde_json` : les deux ne diffèrent que pour un nombre à virgule écrit autrement, à unifier quand la boucle range les références |
+| `lib/resources.mjs` — `shownCatalog`, `resourceCatalogPrompt`, `capableResourceTool`, `localResourceTool`, `resourceReadIds`, `refsToIds` | `references.rs` ; `shownCatalog` est celui du store (`catalogue_montre`), mesuré comme `JSON.stringify` (`js::longueur_json` passe par `moodix_core::json::ecrire`) | rien |
 | `lib/cited-resources.mjs` — `citedImages`, `citedSaid`, `citedAsked`, `citedUnused`, `citedMessage`, `citedNote` | `references.rs` | `citedNumbers` était au store (`cites::numeros_cites`) |
 | `lib/seen-resources.mjs` — `SEEN_NOTE` | `consignes.json` | le reste était au store |
-| `lib/model-table.mjs` — `USAGES`, `usageOf`, `ROLE_WORDS`, `ROLE_ENGLISH` | `table.rs` | **pas portés** : `modelTable`, `localEntries`, `cloudEntries`, `usagesOf`, `saidOf`, `cloudId`, `cloudName` ; `lib/model-director.mjs`, `lib/model-choices.mjs`, `lib/model-guard.mjs`, `lib/model-routes.mjs` non plus. Ils lisent le catalogue (5a) et les modèles cloud (étape 5) ; `adaptTools` (lib/model-prompt.mjs) est porté par l'agent des passages dédiés. `ModelDirector.adapt` rend les outils inchangés tant que l'utilisateur n'a rien choisi : c'est ce que la comparaison suppose |
+| `lib/model-table.mjs` | `table.rs` (`USAGES`, `entrees_locales`, `entrees_cloud`, `entrees_de_la_table`, `usages_de`, `dit_de`, `id_cloud`, `nom_cloud`) | `modelTable(...).usages` (les usages avec leurs modèles) : personne ne le lisait ; la page lit `table()`. Le `kind` de musique et de bruitages : une recherche de mots sans casse (ASCII, comme `/i` sans `u`) |
+| `lib/model-choices.mjs` — `implicitDefault`, `defaultsOf` | `table.rs` (`defaut_implicite`, `defauts`) | rien |
+| `lib/model-choices.mjs` — `ModelChoices` | `choix.rs` (`Choix::lire`, `poser_le_defaut`, `poser_les_mots`, `poser_l_ajout`, `poser_l_offre`) | data/model-choices.json devient la ligne `model-choices` des réglages (`Cle::ChoixModeles`, reprise par `reprise/reglages.rs`) ; chaque changement rend ce qu'il faut écrire, l'appelant l'écrit (plus de file `pending` : la base) |
+| `lib/model-guard.mjs` | `garde.rs` (`verifier`, `autres`, `note_detour`, `note_personne`) | `givenOf` : l'appelant résout les médias des sources (`Donnees`, le `Fournies` du catalogue) |
+| `lib/model-director.mjs` | `directeur.rs` (`usage_pour`, `diriger`, `premiers`, `table_de_la_page`, `Etat`, `appliquer_mots`) | `state()`, `#idle()` : l'appelant lit l'état (workflows, choix, catalogues et prix du cloud) et décide si rien n'est choisi ; `steer` devient `diriger(entrees, defauts, verbe, arguments, a_la_main, donnees)`, que le trait `Directeur` de moodix-create appelle |
+| `lib/model-prompt.mjs` — `adaptTools`, `canSay`, `cloudCallName`, `cloudLabel`, `clipsWith`, `namesOf`, `withoutOtherDefaults`, `buildTool`, `usd` | `directeur.rs` (`adapter`, `peut_dire`, `nom_d_appel_cloud`…) ; `corps::Contexte::table` l'applique dans `includeTools` | `toFixed` refait sur la valeur exacte (une moitié vers le haut, comme JavaScript) |
+| `lib/unnamed-workflow.mjs` — `withChosenDefault`, `calledBy`, `givenIn` | `directeur::defaut_choisi` (sans les mots de l'utilisateur), `moodix-create/src/defaut_choisi.rs` (`avec_defaut_choisi`, avec `modele_nomme::nomme`) | rien |
+| `lib/model-routes.mjs` — `/api/capabilities`, `/api/capabilities/default`, `/api/capabilities/words` | `moodix-server/src/routes/capacites.rs` | `/api/cloud/*` et les modèles CLOUD (catalogues, prix) : le service des créations cloud ; d'ici là la table n'a que les modèles locaux et `cloud` vaut `{on: false, reading: false}` |
 | `lib/chat-model.mjs` — `remoteBody`, `minimalBody`, `lighterBody` | `corps.rs` (`corps_distant`, `corps_allege`) | `ChatModel`, `request`, les flux (`normalizedEvent`, `normalizedStream`, `sseOf`), `remoteRequest`, `remoteFailure`, `testConnection`, `listModels`, `estimateContext` : les fournisseurs distants et la boucle |
 | `lib/llm-profiles.mjs` — `localRequest` | `corps::corps_local` (appelle `moodix_models::profils::requete_locale`) | rien |
 | `server.mjs` — `chatPayload`, `withoutImages`, `includeTools` | `corps.rs` (`charge`, `sans_images`, `avec_outils`, `Contexte`) | `includeTools` ne lit plus le serveur : prises, références (déjà rangées par `prune`), créations, nom du projet, avis des autres projets, workflows, réglages sont donnés par l'appelant. Le raccourci de la bobine du modèle local (`asksForReel`, `filmRequest`) : `film::demande_de_bobine`, `film::demande_de_film`, que la boucle appelle |
@@ -380,7 +385,10 @@ Pas repris, et pourquoi :
 - tests/tool-catalog.mjs, tests/native-catalog.mjs, tests/tool-proposals.mjs, tests/native-tool-runtime.mjs,
   tests/tool-runtime.mjs : le routeur, le Studio et les cartes (pas portés, voir plus haut) ; les définitions sont
   comparées par le script, `definitions` sur 8 ensembles de workflows × 4 contextes × 2 formulations.
-- tests/model-prompt.mjs, tests/model-table.mjs, tests/models-table.mjs : la table des modèles (pas portée).
+- tests/model-prompt.mjs, tests/model-table.mjs, tests/models-table.mjs, tests/chosen-default.mjs : la table, les choix, le
+  directeur et `adaptTools` sont comparés à l'ancien code lui-même (le vrai `ModelDirector`, 8 jeux de choix, un faux
+  service cloud) ; leurs routes par HTTP : `moodix-server/tests/capacites.rs` ; `withChosenDefault` :
+  `moodix-create/src/defaut_choisi.rs`. Ce qui touche aux comptes cloud eux-mêmes (`/api/cloud/*`) : le service cloud.
 - tests/output-tools.mjs (lecture dans la galerie, planche), tests/image-series.mjs (la série jouée par la page),
   tests/transcript.mjs (ce que la page montre), tests/film.mjs (le reçu de la Bobine), tests/cited-takes.mjs (le
   dessin sous une réponse), tests/takes.mjs (les compteurs, étape 2), tests/remarks-tool.mjs (de bout en bout) : la
@@ -473,6 +481,34 @@ Pas repris, et pourquoi :
 | `tests/llama-busy.mjs` | `moodix-server/tests/moteurs.rs` (`la_mise_en_service_d_un_build`) | une relance ou une mise à jour refusée pendant une installation : étapes 8 et 9 ; la fermeture pendant le chargement sur un build neuf : la mise en service lit l'arrêt du serveur, non essayé |
 | `tests/dictation-atelier.mjs`, `tests/dictation-page.mjs` | — | la page |
 
+## Étape 8, première partie — un seul programme : la fenêtre et le serveur (`moodix-app`, `moodix`)
+
+| Ancien module | Où | Laissé de côté, et pourquoi |
+|---|---|---|
+| `scripts/launch.mjs` | `moodix-app/src/lanceur/` : `mod.rs` (`present`, `trouver_ou_lancer`, `remplacer`, `attendre`, `arreter`, `liberer`), `controle.rs` (le flux), `navigateur.rs` (`--open`), `relance.rs` (`--wait-idle --restart`) ; `crates/moodix/src/main.rs` | « Node.js 22 requis » : sans objet. `appSources` du dossier du programme : l'identité (`installationId`, `sourceRevision`) vient de `moodix_server::identite` (dossier des données, version et page). La console de la relance (« Appuyez sur Entrée ») : le relanceur n'a pas de console, son échec va au journal et le serveur reste. Les phrases qui nommaient le lanceur ou « sa fenêtre de lancement » nomment Moodix (`fr.toml`). `START_TIMEOUT` (60 s) : `DEMARRAGE` ; la fenêtre en donne 90 comme avant |
+| `desktop/src/main.rs` | `moodix-app/src/fenetre/` (`mod.rs`, `salle.rs` ; `veille.js`, `cadre.js` : `WATCH` et `FRAMED` au caractère près) | `root()`, `MOODIX_ROOT`, `MISPLACED`, « Node.js absent » : le programme est le serveur. `data/preferences.json` → la base, lue sans écrire ; `data/demarrage.json` → `demarrage.json` des données ; la version de `package.json` → `moodix_core::VERSION`. La salle « salle » : `#0b0b0a`, le fond que la page prend aujourd'hui (l'ancienne table disait `#0c0b0e` : la fenêtre changeait de couleur à l'arrivée de la page). Le serveur n'est plus un lanceur Node mais `moodix serve --controle`, lancé à part et conduit ; en partant, il n'est jamais tué (avant : le lanceur l'était au bout de 10 s, son serveur restait). Ajouts : la vue de panne (`dist/panne.html`), le profil des vues dans `fenetre/` des données, le port de pilotage (trait `pilotage`). « Sourdine » et « téléchargements » : l'ancienne fenêtre n'avait rien à elle (WebView2 par défaut, son joué, téléchargements de WebView2) ; les liens qui sortent passent par `/api/links/open` (page), déjà porté |
+| `desktop/release.mjs` | `rust/outils/livrer` (`cargo run -p moodix-livrer --release`) | la limite de 7,5 Mio : le programme contient maintenant le serveur ; la taille de ce que les mises à jour acceptent se décide à l'étape 9. `Moodix.exe` copié à la racine du dépôt : jamais un `.exe` dans git, il va dans `rust/target/livraison/moodix/` |
+| `desktop/CRATES.txt` | `crates/moodix/BIBLIOTHEQUES.txt` (Windows x64), et `BIBLIOTHEQUES.txt` à côté du programme livré | écrite par `livrer` |
+| `desktop/build.rs`, `tauri.conf.json`, `capabilities/`, `dist/`, `icons/` | `moodix-app` (les mêmes) ; `crates/moodix/build.rs` (icône, version, manifeste du programme : tauri-build ne les met que dans les programmes de sa crate) | rien |
+| `server.mjs` — `/api/lifecycle`, `controlResponse`, `controlledOnce`, `controlTimer`, `managed`, `controlHeartbeatMs`, `controlReconnectMs`, `controlTimeoutMs` | `moodix-server/src/controle.rs`, `routes/systeme.rs` (`cycle_de_vie`, `au_lancement`) | voir ARCHITECTURE § 2 : un flux perdu n'arrête plus le serveur aussitôt ; « restarting » aussi pour une relance. Le démarrage automatique du modèle de chat : le modèle local enregistré seulement (un modèle distant attend l'étape 6) |
+| `server.mjs` — `/api/relaunch`, `startLauncher` | `routes/systeme.rs` (`relancer`), `controle.rs` (`Relanceur`, `DemandeDeRelance`), `lanceur/relance.rs` | la `session` de « Redémarrer » (`update-session.json`) : elle se relit par `/api/updates/session`, étape 9, pas encore portée : après un redémarrage, la page reprend la conversation enregistrée, sans son brouillon. `currentSources` : la page relue (`Page::lire`). La ligne de cmd.exe (`start "Moodix"`, les dossiers « R&D ») : plus de cmd.exe, le programme est lancé directement |
+| `server.mjs` — `openBrowser` | `moodix-machine::systeme::ouvrir_lien` (déjà), pour `--navigateur` | rien |
+
+Les essais de ce domaine :
+
+| Essai | Où | Pas repris, et pourquoi |
+|---|---|---|
+| `tests/lifecycle.mjs` | `moodix-server/tests/cycle.rs` (6), le bref de `/api/bootstrap` : `tests/serveur.rs` | « authenticated shutdown stops its own model » : le modèle arrêté à l'arrêt est celui de `tests/moteurs.rs` ; « never interrupts an active response » : l'occupation est essayée par la file (une création), la réponse du chat par le même `occupe` ; « a step of the closing that fails » : la fermeture Rust ne s'arrête pas sur une étape ratée (`tokio::join!`) ; « an update whose closing fails » : étape 9 |
+| `tests/launcher.mjs` | `moodix-app/src/lanceur/essais.rs` (12), `crates/moodix/tests/programme.rs` (le vrai programme : lancé, retrouvé, relancé, planté) | les lanceurs `Lancer-Windows.cmd` et `lancer-linux.sh` : remplacés par `moodix` ; la mise à jour traversée par le lanceur : étape 9 ; les empreintes de `appSources` : l'identité nouvelle est essayée par `cycle.rs` (une page changée) |
+| `tests/relaunch.mjs` | `cycle.rs` (`la_relance_seulement_si_les_fichiers_ont_change_ou_redemarrer`), `programme.rs` | la ligne de cmd.exe et le dossier « R&D ^été 100% » : plus de cmd.exe ; « Moodix, jamais Atelier » : les phrases sont dans `fr.toml` ; la conversation gardée : étape 9 |
+| `tests/llama-busy.mjs` | — | la relance et l'arrêt « si libre » refusés pendant une installation de llama.cpp (`llama-avant-relance`) : codés, pas essayés (l'installation ne se laisse pas tenir ouverte depuis un essai du serveur) ; les trois autres essais sont ceux de l'étape 3 |
+| `tests/desktop-window.mjs` | `moodix-app/src/fenetre/essais.rs` (8), `lanceur/une_fenetre.rs` (2) | les essais qui lisaient le texte de `main.rs` deviennent des essais de ses fonctions. Ceux du JavaScript des pages (`WATCH`, les icônes de la barre, l'écran de démarrage, le vol) restent en Node sur `desktop/` : les fichiers sont identiques (`veille.js`, `cadre.js`, `dist/`), à faire lire dans `moodix-app` quand `desktop/` partira |
+
+Essayé pour de vrai (Windows) : voir le compte rendu de l'étape 8. Linux : `rust/outils/linux.sh` compile `moodix` sans la
+fenêtre sans aucune bibliothèque graphique, puis tout le workspace avec WebKitGTK. Mac : rien n'a pu être compilé
+depuis Windows (`objc2-exception-helper` se compile en C) ; le code de la fenêtre est le même, le port de pilotage et le
+dossier des vues y sont absents.
+
 ## Étape 6, troisième partie : les passages dédiés du modèle de chat (`moodix-agent::passages`)
 
 Chaque passage : une demande (le corps envoyé, au caractère près) et la lecture de sa réponse. Le modèle est appelé par
@@ -532,6 +568,101 @@ Pas repris, et pourquoi :
 - tests/montage-arrange.mjs — `withArrangement` (le plan posé) : la page ; tests/montages-arrange-route.mjs : la route.
 - tests/scene-prompt.mjs — la part de `unaskedSuite` : l'autre partie de l'agent ; tests/model-prompt.mjs : avec
   `adaptTools`, l'autre partie. tests/take-scene.mjs : la page seule (la scène d'une prise à l'écran).
+
+## Étape 5, troisième partie : les créations cloud (`moodix-create::distant`, `routes/cloud.rs`)
+
+| Ancien module | Où | Laissé de côté, et pourquoi |
+|---|---|---|
+| `lib/cloud/http.mjs` | `moodix-net/src/service.rs` (`appeler`, `Appel`, `ErreurService`, `adresse_de_fichier`) | `CloudHttpError` devient `ErreurService::Http` ; `mayHaveLeft` : `a_pu_partir` (seule une connexion jamais établie dit le contraire, comme `ENOTFOUND`/`ECONNREFUSED`…) ; `injoignable : {raison}` dit le texte de reqwest et non « fetch failed » de Node. Un fichier se lit en mémoire (`Lecture::Octets`) ou s'écrit à mesure (`Lecture::Fichier`, son empreinte SHA-256) au lieu d'être gardé entier : une vidéo de 512 Mio ne passe plus par la mémoire. Une adresse permise par `moodix-net` (https, ou http vers cette machine) : l'ancien suivait aussi http ailleurs |
+| `lib/cloud/ledger.mjs` | `moodix-create/src/distant/registre.rs`, table `depenses_cloud` (0001.sql) | une ligne par création, dans sa forme JSON, écrite avant l'envoi et réglée après, chacune dans une transaction (plus de file d'écritures). Le registre illisible mis de côté (`#read`, `setAside`, la marque `cloud-spending.set-aside.json`) ne peut plus arriver avec la base : seule la reprise le fait, d'un ancien fichier illisible, et la ligne `cloud-spending-set-aside` des réglages attend « J'ai vu » comme avant. L'heure locale par `time` : sous Linux et Mac, un programme à plusieurs fils ne la lit pas (`time` refuse, faute de sûreté) et les périodes sont alors celles du temps universel |
+| `lib/cloud/keys.mjs` | le coffre (`moodix-core::coffre`, `NomDeCle::Runware`) ; la vérification d'une clé collée, `moodix_core::coffre::cle_d_api` (une seule, avec les modèles de chat distants) | le fichier `cloud-keys.json` et sa lecture stricte (« ne se lit pas : rien n'a été changé ») : plus de fichier. La vérification d'`apiKey` est celle des modèles de chat distants (codes `cle-invalide`, `cle-avec-espace`). La reprise de `cloud-keys.json` vers le coffre : `moodix-store/src/reprise/cles.rs`, Runware compris |
+| `lib/cloud/providers.mjs` | `distant/modele.rs` (`Compte`, une liste fermée) | la découverte des fichiers de `providers/` (`loadProviders`, `wellFormed`) : deux comptes, un `enum` ; un troisième s'ajoute dans le code |
+| `lib/cloud/providers/openrouter.mjs` | `distant/openrouter.rs` | `generationId` d'un son (rendu, jamais lu ailleurs) |
+| `lib/cloud/providers/runware.mjs` | `distant/runware.rs` | `request.durationKind` (lu du schéma, jamais utilisé) |
+| `lib/cloud/creations.mjs` — réglages, comptes, interrupteur, plafond, « Vos données », clé, `keyChanged`, `via`, catalogues, `models`, `priceAll`, `#routeOf`, `#modelOf`, `#request`, `summary`, `route` | `distant/mod.rs`, `distant/creation.rs` (`demande_de`) | `cloud-settings.json` devient la ligne `cloud-settings` des réglages (une transaction par changement). `models(choices)` reçoit la liste des modèles ajoutés (ModelChoices n'est pas porté). `keyChanged` : `Distant::cle_changee`, à appeler par les modèles de chat distants quand la clé d'OpenRouter change |
+| `lib/cloud/creations.mjs` — `propose`, `view`, `revise`, `execute`, `#run`, `#files`, `#save` | `distant/creation.rs` (`proposer`, `vue_de`, `reviser`, `generer`, `derouler`, `suivre`, `ranger`) | « une création à la fois, cloud compris » : la place `Genre::Creation` de la file de travail (`MoteurCreation` seul, que toute création locale tient aussi), prise avant tout le reste et gardée jusqu'à la fin ; l'arrêt passe par son `Annulation`. `runtime.pending`, `runtime.job`, `runtime.turns` : `Distant` garde ses propositions et sa création, la limite de générations d'un message est dite par l'appelant (`tour_plein`). `job.fraction` n'était jamais montré (`status()` ne lit que l'horloge) : pas gardé. Les fichiers d'une création sont tous vérifiés (leur genre) avant qu'aucun ne soit écrit, au lieu d'en laisser un écrit avant celui qui est refusé. `sourceMedia` et `chatImageParts` : le trait `Sources`, que la conduite des créations donne (`donner_les_sources`) ; d'ici là, une entrée à lire dit « Le fichier de cette entrée est indisponible. », comme l'ancien sans `sourceMedia`. `citedNote` : recopié pour le seul cas d'ici (`note_citees`). Une étape (`Etape`) peut couper le programme dans les essais (`Options::coupure`) |
+| `lib/cloud/creations.mjs` — `lost`, `seenLost`, `find` | `distant/perdues.rs` | rien ; les téléchargements laissés par un lancement coupé (`output/.cloud/`) sont retirés au lancement suivant |
+| `lib/model-table.mjs` — `cloudId`, `cloudName`, `cloudEntries`, `narrower`, `usagesOf` (sa part cloud), `ROLE_WORDS` ; `lib/model-guard.mjs` — `check`, `givenOf` (les entrées comptées comme des images) | `distant/table.rs`, `distant/modele.rs` (`Role::mots`) | `localEntries`, `modelTable`, `saidOf`, `alternatives`, `rerouteNote`, `nobodyNote`, les usages des modèles locaux : la table des modèles, avec le catalogue (5a) et ModelDirector ; `givenOf` avec un autre `mediaOf` (une vidéo, un son de l'ordinateur) : là aussi. `lib/tasks.json` : les places des trois verbes cloud recopiées dans `Verbe::roles` (une seconde copie, à tenir pareille tant que tasks.json reste) |
+| `lib/studio-cloud.mjs` | `distant/studio.rs` (`Distant::studio`, `avec_le_cloud`) | `choices.read()` : l'appelant donne `Choix` (ajoutés, proposés, défauts) ; la route `/api/studio` qui les réunit n'est pas portée |
+| `server.mjs` — `/api/cloud*` (par `lib/model-routes.mjs`) | `moodix-server/src/routes/cloud.rs` | `/api/cloud/models` reste 501 : il écrit les choix des modèles et rend la table (ModelChoices, ModelDirector) ; une adresse `/api/cloud/<inconnue>` dit « Route introuvable. » (404) ou 405 au lieu de « Adresse inconnue. » (404) |
+| `createApplication({ cloud: { bases, catalogBases, pollMs, pollLimitMs, catalogTtlMs } })` | `distant::Options` ; `MOODIX_FOURNISSEURS` (`moodix_net::service::faux_fournisseur`) | les adresses ne se règlent plus que vers `http://127.0.0.1:<port>`, dans une compilation de mise au point (la forme choisie avec les modèles de chat distants : OpenRouter sous `/openrouter/api/v1`, Runware sous `/runware`) |
+
+**Les prix et les montants.** Les mêmes doubles dans le même ordre d'opérations que l'ancien serveur, et ses écritures
+refaites (`toFixed`, qui monte une moitié exacte là où `format!` de Rust va au chiffre pair ; `String(nombre)` ;
+`Math.round`). Comparés par `rust/outils/comparer-prix-cloud.mjs` (l'exemple `prix_cloud`) sur les catalogues de
+`tests/fixtures/cloud-*.json` : 5 472 demandes (7 modèles OpenRouter, 5 Runware ; 18 durées dont `'6'`, `0`, `-3` ; 8
+formats dont `''` et un format inconnu ; 1 à 4 jeux d'entrées), 4 608 avec un prix, **4 608 identiques au bit près**,
+864 sans prix des deux côtés, 0 écart sur le détail, le libellé de la carte, le montant affiché, la durée, la résolution,
+le format et les notes.
+
+### Les essais de ce domaine
+
+| Ancien essai | Repris dans | Pas repris, et pourquoi |
+|---|---|---|
+| `tests/cloud-providers.mjs` (6) | `moodix-create/tests/distant_fournisseurs.rs` (8, contre `tests/faux_cloud`, les faux services de `fake-cloud.mjs` refaits en Rust avec les mêmes catalogues) | `loadProviders`/`wellFormed` : plus de fichiers à découvrir |
+| `tests/cloud-creations.mjs` (9) | `distant_creations.rs` (15), `moodix-server/tests/cloud.rs` (2), scénario `cloud` du juge | ce qui passe par `/api/capabilities`, `/api/cloud/models` et `/api/tools/action` (la table des modèles, ModelDirector, la conduite des créations) : la proposition est demandée à `Distant::proposer` avec l'entrée de la table, comme `steer` la donne ; la table elle-même (« le modèle cloud est le défaut de l'usage », « un compte retiré : ses modèles partent ») attend ModelDirector |
+| `tests/cloud-review.mjs` (14) | `distant_creations.rs`, `distant_fournisseurs.rs`, `moodix-net/tests/service.rs` | H2 (un modèle nommé passe avant le défaut), M3 (un défaut cloud sans prix refusé), M8 (le Studio ne lit jamais le catalogue, côté ModelDirector), B1-B3 par `/api/tools/action` : ModelDirector et la conduite des créations ; M5 : l'arrêt d'une requête sans réponse (l'arrêt de l'application donne l'`Annulation` de la place, essayé par `Distant::arreter`) ; M7 : le registre illisible pendant que Moodix tourne ne peut plus arriver (la base), sa reprise est essayée |
+| `tests/cloud-review-2.mjs` (15) | `distant_creations.rs`, `distant_fournisseurs.rs`, `moodix-net/tests/service.rs`, `registre.rs` | R2-3 (un registre illisible gardé de côté après un redémarrage) : par la reprise et la ligne des réglages ; R2-8 (un modèle retiré de Moodix AI) : ModelDirector ; « point 1 et 10 » (un accord fabriqué par le modèle de chat) : la boucle de l'agent (étape 6) ; « point 5 » (aucune clé dans une réponse, un journal, un fichier créé) : vérifié pour les réponses et les fiches (`distant_creations.rs`, `moodix-server/tests/cloud.rs`), le journal de `tracing` ne reçoit jamais de clé (en-tête marqué sensible) |
+| `tests/cloud-finitions.mjs` (13) | `distant_coupures.rs` (5 : le programme coupé net à chaque étape, puis relancé), `distant_creations.rs`, `registre.rs` | les deux premiers (le fichier du registre abîmé, un renommage refusé) : plus de fichier ; C-1 par `RemoteModels` : la clé de la connexion d'OpenRouter changée se dit par `Distant::cle_changee`, à brancher par les modèles de chat distants ; S5 : ModelDirector ; R2-10 (`cloudBilled`) : la page |
+| `tests/studio-cloud.mjs` (6) | `distant_creations.rs` (le Studio : cases, prix égal à celui de l'accord, défaut), `studio.rs` | ce qui passe par `/api/studio` et la page du Studio (`public/studio-cloud.mjs`) : la route du Studio n'est pas portée, la page ne change pas |
+| `tests/cloud-settings.mjs`, `tests/cloud-page.mjs` | — | la page (Paramètres › Cloud, la fenêtre du prix) : elle ne change pas, ses essais restent ceux de Node |
+| `tests/openrouter.mjs` | — | la connexion d'OpenRouter pour le chat : les modèles de chat distants |
+## Étape 6 — les modèles de chat distants (`moodix-distants`, `routes/distants.rs`)
+
+| Ancien module | Où | Laissé de côté, et pourquoi |
+|---|---|---|
+| `lib/remote-models.mjs` | `moodix-distants/src/connexions.rs` | `remote-llms.json` devient la ligne `remote-llms` de `reglages` (lue « stricte » avant une écriture : une liste abîmée n'est jamais réécrite, une connexion illisible garde sa place) ; `remote-llm-keys.json` devient le coffre : une clé par fournisseur de la liste (`NomDeCle::Claude`, `OpenRouter`), une par connexion d'un autre service (`NomDeCle::Connexion(id)`). Un fournisseur de la liste n'a donc qu'une connexion : une nouvelle connexion de ce preset modifie la sienne (la page n'en fait jamais une seconde). Une clé donnée pour une connexion ChatGPT n'est pas gardée (elle ne servait à rien). Le message « fichier des clés illisible » n'a plus lieu : une erreur du coffre est une erreur inattendue. `keyChanged` devient un canal (`cles_changees`), que le serveur relie à `Distant::cle_changee` des créations cloud (`routes/distants.rs`, `suivre_les_cles`) |
+| `lib/chat-model.mjs` — sa part distante | `moodix-distants/src/modele.rs` (`ModeleDistant`, et `Fournisseur` dans `moodix-distants/src/mod.rs`), `moodix-distants/src/compatible.rs` | la part locale (`engine`, `localRequest`, `/v1/chat/completions` de llama.cpp) : le moteur du chat local, étape 4, puis la boucle ; `busy`, `activeRequest` : la file (`ReponseChat`, `ChargementModeleChat`) ; `stop()` d'une demande distante : l'arrêt passe par l'`Annulation` de la demande. `listModels` trie comme `localeCompare` par une règle écrite (ponctuation, chiffres, lettres sans casse, minuscule d'abord), pas par ICU : un ordre identique pour des identifiants de modèles, pas pour toute langue |
+| `lib/chatgpt.mjs` | `moodix-distants/src/chatgpt.rs` | `chatgpt-account.json` devient l'entrée `chatgpt` du coffre (le même JSON). La signature du jeton d'identité est vérifiée par `ring` (RS256, ES256). Deux renouvellements demandés à la fois n'en font qu'un (le second relit le jeton neuf) ; un 401 renouvelle le jeton refusé seulement s'il n'a pas déjà été remplacé. Une erreur de découverte (OpenID) est dite comme une erreur du réseau, et plus « La connexion à ChatGPT a échoué : … » avec le message brut |
+| `lib/claude.mjs` | `moodix-distants/src/claude.rs` | **plus de bibliothèque** : `@anthropic-ai/sdk` 1.4.0 remplacée par les appels HTTP (`POST /v1/messages`, `GET /v1/models?limit=100&after_id=…`) ; mêmes corps (comparés), en-têtes utiles (`Authorization: Bearer`, `anthropic-version: 2026-10-21`, `anthropic-beta`, `Accept`) ; les `x-stainless-*` et l'agent de la bibliothèque ne sont pas envoyés. Réessais comme elle (2 ; 408, 409, 429, 5xx ; `x-should-retry` ; `retry-after-ms`, `retry-after`, sinon 0,5 s doublé, 8 s au plus) sauf : un délai demandé de plus d'une minute n'est pas attendu (la limite est dite), et une erreur réseau n'est réessayée que si la connexion n'a pas pu s'ouvrir (la demande n'est jamais partie). `install`, `status().library`, `npmCli`, le délai d'installation : sans objet, `library` est toujours `ready` |
+| `lib/openrouter.mjs` | `moodix-distants/src/openrouter.rs` | rien ; la page de retour écoute sur 127.0.0.1 et ::1 (`moodix-distants/src/retour.rs`, partagé avec ChatGPT) |
+| `lib/context-count.mjs` | `moodix-distants/src/comptage.rs` (`compter_llama`) | porté, pas encore appelé : `/api/context` est une route de la boucle (étape 6, suite) |
+| `server.mjs` — `remoteView`, `useProvider`, les routes `/api/remote/*` | `moodix-server/src/routes/distants.rs` | rien de plus : un modèle distant choisi arrête le modèle local (`moteurs.chat`) comme `chat.use` ; `/api/start` (moteurs.rs) démarre encore llama.cpp même quand un modèle distant répond, à réunir avec la boucle ; les refus « en cours » viennent de la file : une réponse ou une demande au chat en cours → « Une réponse est en cours. Attendez sa fin. », une création → la phrase de la route |
+| `server.mjs` — `status()` (part du chat) | `routes/systeme.rs` (`statut`) | un modèle distant choisi remplace l'état du modèle local (`remote`, `busy` d'après la file) |
+
+### Essais de ces domaines
+
+Repris en Rust (`moodix-distants/src/essais/`, 43 essais, et `moodix-server/tests/distants.rs`), contre un faux
+fournisseur sur 127.0.0.1 :
+- le corps envoyé, comparé au caractère près à celui de l'ancien code : `rust/outils/corps-distants.mjs` capture ce que
+  `remoteRequest`, `ChatGPTAccount.respond` et `ClaudeAccess.respond` (avec la vraie bibliothèque) envoient pour
+  34 demandes (outils, images, réflexion, appels passés et bizarres, réponses longues, demandes brèves, formes
+  allégées, refusées puis redemandées) ; `essais/corps.rs` les renvoie par le code Rust : 38 requêtes sur 38 identiques
+  (corps, chemin, méthode, en-têtes utiles) ;
+- tests/remote-chat.mjs : connexions et clés, demande pour un service, refus dits, champ refusé, demandes brèves, modèle
+  du chat (choix, état), connexion ChatGPT complète (jeton signé, renouvellement, déconnexion, refus), événements
+  Responses, refus passager (0.6.315) ;
+- tests/remote-review.mjs : M1 à M6, preset OpenAI, appels écrits autrement, déconnexion, double clic, force jamais
+  retirée en silence, page web, clé répétée, réseau de la maison, liste abîmée, connexions illisibles gardées ;
+- tests/remote-second-review.mjs : 8 (ChatGPT : force rapide, résumé refusé), 9, 10, 11 (choix, liste qui échoue), 12
+  (Claude : force rapide, repli, temps passé, crédit), 13, 14 (identifiant donné, 127.example.com, 100.x, retour lu
+  d'avance), résultat en échec pour Claude, usage du cache ;
+- tests/claude.mjs : conversation, demande, événements, modèles de la clé, réponse, refus, clé refusée = compte perdu ;
+- tests/openrouter.mjs : connexion PKCE, refus, code expiré, annulation, nouvelle connexion, refus de l'échange ;
+- en plus : un caractère accentué ou un émoji coupé entre deux paquets, une erreur au milieu du flux, un flux coupé,
+  un arrêt qui coupe la demande tout de suite (et l'attente d'un réessai), une limite avec son délai attendu, deux
+  renouvellements à la fois, un compte expiré puis reconnecté, une réponse commencée jamais redemandée.
+- `moodix-store/src/reprise/essais.rs` : la reprise des clés et des comptes (faux fichiers, coffre en mémoire).
+- Le juge, scénario « agent » : les 15 étapes des modèles distants et ce que reçoit le faux fournisseur, toutes identiques
+  (la seule différence du scénario : les demandes au modèle local de /api/chat et du nom, pas encore portées).
+
+Pas repris, et pourquoi :
+- tests/call-ids.mjs (seconde partie) : il lit `chatPayload` dans server.mjs, la boucle (suite de l'étape 6) ;
+  `messages_claude` et `requete_responses` recopient les identifiants tels quels (comparé par `corps.rs`).
+- les tours du chat (`/api/chat`) des essais remote-chat.mjs (« a turn of the chat… » : clé, ChatGPT, Claude, images dites
+  en mots M4, création lancée sans recharger) et openrouter.mjs (son dernier tour), claude.mjs (« a turn of the chat with
+  Claude »), « Enrichir le prompt » (13, `/api/studio/enrich`) : ils passent par la boucle de l'agent, la suite de
+  l'étape 6 ; le corps qu'ils envoient est celui de `corps.rs`.
+- « a generation with a remote chat model… » (remote-chat.mjs) : la création (étape 5).
+- les essais de la page (`public/remote-llm-ui.mjs`, `public/model-choice.mjs` : remote-second-review 1 à 7 et le
+  dernier, openrouter.mjs « the line of OpenRouter in the settings », claude.mjs « the pill of the bar ») : la page ne
+  change pas, ils restent des essais de la page.
+- « without its library, Claude says so… », « an install of the library… never ends », « package-lock.json says the
+  version » : la bibliothèque n'existe plus.
+- « signing out of ChatGPT with a file of keys that cannot be read » : il n'y a plus de fichier de clés ; l'ordre
+  (la connexion retirée d'abord, puis la déconnexion) est gardé par la route.
+- Les 10 minutes d'une connexion par le navigateur ne sont pas attendues dans un essai (la minuterie est portée telle
+  quelle).
 
 ## Étape 9 — l'installeur et les mises à jour (`moodix-setup`, `routes/installation.rs`, `moodix-store::session_maj`)
 

@@ -16,9 +16,9 @@
 //!    l'ancien serveur l'aurait fait.
 //!    Un fichier qu'un autre programme tient (le système refuse de le lire) n'est pas abîmé : relu un instant, puis la
 //!    reprise s'arrête en le nommant, sans base, et se relance une fois l'ancienne application fermée.
-//! 6. Les clés d'API et les comptes (`*keys*`, `*account*`, `*token*`) vont dans le coffre du système, jamais
-//!    dans la base ; sans coffre, dans le repli décrit par rust/ARCHITECTURE.md (« Clés d'API »), et le rapport
-//!    le dit. Cette partie de la reprise est une autre étape : rien ici ne lit ces fichiers.
+//! 6. Les clés d'API et les comptes (`remote-llm-keys.json`, `cloud-keys.json`, `huggingface-token`,
+//!    `chatgpt-account.json`) vont dans le coffre du système (`cles`), jamais dans la base ; sans coffre, dans
+//!    le repli décrit par rust/ARCHITECTURE.md (« Clés d'API »). Le rapport dit combien, jamais une valeur.
 //! 7. Les numéros des prises et les compteurs des projets sont gardés tels quels : « PRISE 32 » reste la prise 32.
 //!
 //! Le déroulé : chaque partie dit les médias qu'elle copie (`medias`), le cadre additionne leur taille, vérifie la
@@ -26,14 +26,16 @@
 //! des dizaines de Gio. Une copie passe par un nom temporaire puis un renommage : une reprise interrompue se relance
 //! sans doublon ni fichier à moitié copié. Puis chaque partie écrit ses fiches (`reprendre`) dans une seule
 //! transaction, dans l'ordre : réglages, projets, conversations, prises, puis références, bobines, distribution,
-//! vignettes.
+//! vignettes, puis les créations cloud (comptes et registre des dépenses).
 
+mod cloud;
 mod conversations;
 mod prises;
 mod reglages;
 // Les fiches des références, des bobines, de la Distribution et des vignettes : elles lisent `data/` de l'ancien
 // dossier (le dossier des données de l'application d'avant).
 mod bobines;
+mod cles;
 mod distribution;
 mod references;
 mod vignettes;
@@ -44,6 +46,7 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 use moodix_core::chemins::Dossiers;
+use moodix_core::coffre::Coffre;
 use moodix_core::{Code, Probleme};
 use rusqlite::params;
 use serde_json::{Value, json};
@@ -154,8 +157,8 @@ pub(crate) fn dossier_data(ancien: &Path) -> PathBuf {
 }
 
 /// Reprend l'ancien dossier `ancien` (celui de l'application d'avant, avec `history/`, `output/`, `data/`) dans
-/// le dossier de données `cible`, qui n'a pas encore de base.
-pub fn reprendre(ancien: &Path, cible: &Dossiers) -> Result<Faite, Probleme> {
+/// le dossier de données `cible`, qui n'a pas encore de base ; ses clés et ses comptes dans `coffre`.
+pub fn reprendre(ancien: &Path, cible: &Dossiers, coffre: &dyn Coffre) -> Result<Faite, Probleme> {
     if !est_un_ancien_dossier(ancien) {
         return Err(Probleme::new(Code::RepriseSourceIntrouvable).avec("chemin", ancien.display()));
     }
@@ -176,6 +179,7 @@ pub fn reprendre(ancien: &Path, cible: &Dossiers) -> Result<Faite, Probleme> {
     copies.extend(reglages::workflows(ancien, cible, &mut rapport)?);
     copies.extend(reglages::medias(&data, cible, &mut rapport)?);
     copier(&copies, &cible.donnees, &mut rapport)?;
+    cles::vers_le_coffre(&data, coffre, &mut rapport)?;
     let en_cours = PathBuf::from(format!("{}.reprise", base.display()));
     retirer_base(&en_cours);
     let resultat = ecrire_la_base(ancien, cible, &en_cours, &mut rapport);
@@ -206,6 +210,7 @@ fn ecrire_la_base(ancien: &Path, cible: &Dossiers, chemin: &Path, rapport: &mut 
         let mut connexion = base.tenir();
         let transaction = connexion.transaction().sql()?;
         reglages::reprendre(&transaction, ancien, cible, rapport)?;
+        cles::connexions_dans_la_base(&transaction, &dossier_data(ancien), rapport)?;
         conversations::reprendre(&transaction, ancien, cible, rapport)?;
         prises::reprendre(&transaction, ancien, cible, rapport)?;
         let data = dossier_data(ancien);
@@ -213,6 +218,7 @@ fn ecrire_la_base(ancien: &Path, cible: &Dossiers, chemin: &Path, rapport: &mut 
         bobines::reprendre(&transaction, &data, cible, rapport)?;
         distribution::reprendre(&transaction, &data, cible, rapport)?;
         vignettes::reprendre(&transaction, &data, cible, rapport)?;
+        cloud::reprendre(&transaction, ancien, cible, rapport)?;
         transaction
             .execute(
                 "INSERT INTO reprises (ancien_dossier, faite_le, rapport) VALUES (?1, ?2, ?3)",

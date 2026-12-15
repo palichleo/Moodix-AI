@@ -327,8 +327,8 @@ impl Voix {
                 {
                     return None;
                 }
-                // Un illisible laisse les autres.
-                serde_json::from_slice(&std::fs::read(entree.path()).ok()?).ok()
+                // Un illisible laisse les autres ; écrite par l'ancien serveur, elle se lit comme il la lisait.
+                moodix_core::json::lire(&std::fs::read(entree.path()).ok()?).ok()
             })
             .collect();
         trouves.sort_by(|a, b| {
@@ -404,13 +404,17 @@ impl Voix {
         let manquants = self
             .telechargements
             .manquants(&self.dossier(), &[modele.modele, modele.projecteur]);
-        if manquants.is_empty() || self.telechargements.en_cours() {
+        if manquants.is_empty() {
             return self.etat();
         }
+        // Un autre déjà en cours : il continue seul.
+        let Some(annulation) = self.telechargements.commencer(&manquants) else {
+            return self.etat();
+        };
         let voix = self.clone();
         let dossier = self.dossier();
         tokio::spawn(async move {
-            let _ = voix.telechargements.telecharger(&dossier, &manquants).await;
+            let _ = voix.telechargements.poursuivre(&dossier, &manquants, annulation).await;
         });
         self.etat()
     }
@@ -485,7 +489,7 @@ impl Voix {
         let dossier = self.dossier_des_enregistrements();
         let fiche: Value = std::fs::read(dossier.join(format!("{id}.json")))
             .ok()
-            .and_then(|octets| serde_json::from_slice(&octets).ok())
+            .and_then(|octets| moodix_core::json::lire(&octets).ok())
             .ok_or_else(|| Probleme::new(Code::VoixEnregistrementParti))?;
         // Gardé sans le mot de l'utilisateur (à la main, par une ancienne version) : jamais copié.
         if fiche.pointer("/consent/said").and_then(Value::as_str) != Some(ACCORD) {
@@ -937,6 +941,51 @@ mod essais {
             Reglages::depuis(&json!({ "folder": format!(" {absolu} ") })).dossier,
             absolu
         );
+    }
+
+    fn voix_dans(donnees: &Path) -> Arc<Voix> {
+        Voix::new(Options {
+            donnees: donnees.to_path_buf(),
+            modeles: Arc::new(PathBuf::new),
+            catalogue: Arc::new(Catalogue::new(donnees.join("downloads.json"))),
+            builds_du_chat: donnees.join("chat"),
+            builds_de_la_dictee: donnees.join("dictee"),
+            carte_occupee: Arc::new(|| false),
+            lire_carte: crate::llama::carte::carte_systeme(),
+            moteur: Moteur::new(crate::llama::Options::systeme(donnees.join("cache"))),
+            repos: REPOS,
+        })
+    }
+
+    /// L'ancien serveur coupait le nom à 80 unités UTF-16 (`slice`) : un émoji coupé s'écrit `\ud83c` dans la fiche.
+    #[test]
+    fn un_enregistrement_d_avant_au_nom_coupe_reste_la() {
+        let donnees = tempfile::tempdir().unwrap();
+        let dossier = donnees.path().join("voices");
+        std::fs::create_dir_all(&dossier).unwrap();
+        let id = "a1111111-1111-4111-8111-111111111111";
+        let fiche = format!(
+            "{{\n  \"id\": \"{id}\",\n  \"name\": \"Mamie \\ud83c\",\n  \"kind\": \"wav\",\n  \"seconds\": 6,\n  \
+             \"consent\": {{ \"said\": \"{ACCORD}\", \"at\": \"2026-12-01T10:00:00.000Z\" }},\n  \
+             \"createdAt\": \"2026-12-01T10:00:00.000Z\"\n}}"
+        );
+        std::fs::write(dossier.join(format!("{id}.json")), fiche).unwrap();
+        std::fs::write(dossier.join(format!("{id}.wav")), b"RIFF").unwrap();
+        let voix = voix_dans(donnees.path());
+        let lus = voix.enregistrements();
+        assert_eq!(lus.len(), 1);
+        assert_eq!(lus[0]["name"], "Mamie \u{fffd}");
+        assert_eq!(voix.son_enregistre(id).unwrap(), (b"RIFF".to_vec(), "audio/wav"));
+    }
+
+    /// Deux clics sur « Télécharger » (ou deux onglets) : un seul téléchargement, dit en cours dès la réponse.
+    #[tokio::test]
+    async fn un_seul_telechargement_a_la_fois() {
+        let donnees = tempfile::tempdir().unwrap();
+        let voix = voix_dans(donnees.path());
+        assert_eq!(voix.telecharger()["job"]["state"], "running");
+        assert_eq!(voix.telecharger()["job"]["state"], "running");
+        assert!(voix.telechargements.commencer(&["autre.gguf".into()]).is_none());
     }
 
     #[test]

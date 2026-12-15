@@ -2,8 +2,10 @@
 //
 //   node rust/outils/fabriquer.mjs [--version 0.7.1] [--travail] [--sans-fenetre]
 //
-// 1. compile `moodix`, `moodix-lanceur`, `installer-moodix` et `moodix-publier` (profil release ; `--travail` : le
-//    profil de travail, plus rapide à compiler, pour les essais) ; `--version` fixe la version dite par le programme
+// 1. compile le programme `moodix` par rust/outils/livrer (le programme livré : aucun chemin de ce poste, la liste
+//    de ses bibliothèques), puis `moodix-lanceur`, `installer-moodix` et `moodix-publier` avec les mêmes chemins
+//    renommés ; `--travail` : le profil de travail, plus rapide à compiler, pour les essais ; `--sans-fenetre` :
+//    sans bibliothèque graphique (un Linux sans écran) ; `--version` fixe la version dite par les programmes
 //    (MOODIX_VERSION), sinon celle du workspace ;
 // 2. pose la version telle qu'elle sera installée : `moodix`, la page `public/`, le moteur `runner/` (sans ses
 //    essais), `outils/` (le lanceur, l'installeur, l'icône du Mac) ;
@@ -26,7 +28,9 @@ const argument = nom => {
 };
 const travail = process.argv.includes('--travail');
 const sansFenetre = process.argv.includes('--sans-fenetre');
-const cible = process.env.CARGO_TARGET_DIR ? resolve(process.env.CARGO_TARGET_DIR) : join(rust, 'target');
+const cibleTravail = process.env.CARGO_TARGET_DIR ? resolve(process.env.CARGO_TARGET_DIR) : join(rust, 'target');
+// Le programme livré se compile à part (rust/outils/livrer) ; les outils de l'installeur avec lui.
+const cible = travail ? cibleTravail : join(cibleTravail, 'livraison');
 const profil = travail ? 'debug' : 'release';
 const exe = process.platform === 'win32' ? '.exe' : '';
 const systeme = { win32: 'windows', linux: 'linux', darwin: 'macos' }[process.platform];
@@ -44,18 +48,48 @@ function lancer(programme, args, env = {}) {
 }
 
 // 1. La compilation.
-const commun = ['build', '--locked', ...(travail ? [] : ['--release'])];
 const env = { MOODIX_VERSION: version };
-lancer('cargo', [...commun, '-p', 'moodix'], env);
-lancer('cargo', [...commun, '-p', 'moodix-setup', ...(sansFenetre ? ['--no-default-features'] : [])], env);
+let programme, bibliotheques;
+if (travail) {
+  lancer('cargo', ['build', '--locked', '-p', 'moodix', ...(sansFenetre ? ['--no-default-features'] : [])], env);
+  programme = join(cible, profil, 'moodix' + exe);
+} else {
+  if (sansFenetre) throw new Error('Le programme livré a toujours sa fenêtre : --sans-fenetre va avec --travail.');
+  lancer('cargo', ['run', '--locked', '--release', '-p', 'moodix-livrer'], env);
+  programme = join(cible, 'moodix', 'moodix' + exe);
+  bibliotheques = join(cible, 'moodix', 'BIBLIOTHEQUES.txt');
+}
+// Les outils : les chemins de ce poste renommés comme dans le programme livré.
+const maison = process.env.USERPROFILE ?? process.env.HOME ?? '';
+const renommer = travail
+  ? {}
+  : {
+      CARGO_ENCODED_RUSTFLAGS: [
+        [process.env.CARGO_HOME ?? join(maison, '.cargo'), 'cargo'],
+        [process.env.RUSTUP_HOME ?? join(maison, '.rustup'), 'rustup'],
+        [cible, 'target'],
+        [depot, 'moodix'],
+      ]
+        .map(([de, vers]) => `--remap-path-prefix=${de}=${vers}`)
+        .join('\u001f'),
+    };
+lancer(
+  'cargo',
+  [
+    'build', '--locked', ...(travail ? [] : ['--release', '--target-dir', cible]),
+    '-p', 'moodix-setup', ...(sansFenetre ? ['--no-default-features'] : []),
+  ],
+  { ...env, ...renommer },
+);
 const binaire = nom => join(cible, profil, nom + exe);
 
 // 2. La version telle qu'elle sera installée.
-const sortie = join(cible, 'paquet');
+const sortie = join(cibleTravail, 'paquet');
 const etage = join(sortie, `moodix-${version}`);
 rmSync(etage, { recursive: true, force: true });
 mkdirSync(join(etage, 'outils'), { recursive: true });
-copyFileSync(binaire('moodix'), join(etage, 'moodix' + exe));
+copyFileSync(programme, join(etage, 'moodix' + exe));
+if (bibliotheques) copyFileSync(bibliotheques, join(etage, 'BIBLIOTHEQUES.txt'));
 copyFileSync(binaire('moodix-lanceur'), join(etage, 'outils', 'moodix-lanceur' + exe));
 copyFileSync(binaire('installer-moodix'), join(etage, 'outils', 'installer-moodix' + exe));
 cpSync(join(depot, 'public'), join(etage, 'public'), { recursive: true });

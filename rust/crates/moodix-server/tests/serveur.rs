@@ -82,6 +82,7 @@ async fn lancer_sur(donnees: &Path, page_dossier: &Path) -> Lance {
         port: 0,
         dossiers,
         coffre: ChoixCoffre::Memoire,
+        controle: Default::default(),
     })
     .await
     .unwrap()
@@ -264,10 +265,13 @@ async fn chaque_route_pas_encore_portee_repond_501_et_les_autres_comme_avant() {
         + include_str!("../src/routes/machine.rs")
         + include_str!("../src/routes/llama.rs")
         + include_str!("../src/routes/modeles.rs")
+        + include_str!("../src/routes/capacites.rs")
         + include_str!("../src/routes/moteurs.rs")
         + include_str!("../src/routes/catalogue.rs")
         + include_str!("../src/routes/creation.rs")
+        + include_str!("../src/routes/cloud.rs")
         + include_str!("../src/routes/agent.rs")
+        + include_str!("../src/routes/distants.rs")
         + include_str!("../src/routes/medias.rs")
         + include_str!("../src/routes/installation.rs")
         + include_str!("../src/routes/systeme.rs")
@@ -328,6 +332,7 @@ async fn une_seule_instance_par_dossier_de_donnees() {
         port: 0,
         dossiers: dossiers.clone(),
         coffre: ChoixCoffre::Memoire,
+        controle: Default::default(),
     })
     .await;
     assert_eq!(
@@ -340,6 +345,7 @@ async fn une_seule_instance_par_dossier_de_donnees() {
         port: 0,
         dossiers,
         coffre: ChoixCoffre::Memoire,
+        controle: Default::default(),
     })
     .await
     .unwrap();
