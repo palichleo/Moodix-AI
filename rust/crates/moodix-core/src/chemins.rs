@@ -185,6 +185,46 @@ pub fn dossier_page(donne: Option<PathBuf>) -> Option<PathBuf> {
         .find(|page| page.join("index.html").is_file())
 }
 
+/// Les fichiers et dossiers que Moodix écrit dans son dossier des données (ARCHITECTURE.md § 9) : ce que la
+/// désinstallation efface quand l'utilisateur l'a coché, et rien d'autre. Un essai la compare au code : une entrée
+/// neuve s'ajoute ici. (`moodix.sqlite.format-<n>.sauvegarde` est reconnu à part, et `models/` a sa propre case.)
+pub const ENTREES_DES_DONNEES: &[&str] = &[
+    "moodix.sqlite",
+    "moodix.sqlite-wal",
+    "moodix.sqlite-shm",
+    "history",
+    "output",
+    "output-manifests",
+    "thumbnails",
+    "montages",
+    "engines",
+    "runtime",
+    "tmp",
+    "workflow",
+    "journaux",
+    "sauvegardes",
+    "mises-a-jour",
+    "media-secret",
+    "moodix.verrou",
+    "moodix.instance",
+    "cles.json",
+    "update-status.json",
+    "update-session.json",
+    "update-session.rejected.json",
+    "resources",
+    "voices",
+    "fenetre",
+    "demarrage.json",
+    "generation-cache",
+    "generation-journal.jsonl",
+    "generation-timing.json",
+    "runner-config.json",
+    "runner-input",
+    "runner-errors.log",
+    "model-cache",
+    "reel-exports.json",
+];
+
 #[cfg(test)]
 mod essais {
     use super::*;
@@ -224,5 +264,37 @@ mod essais {
         fs::write(configuration.path().join("dossiers.json"), "pas du json").unwrap();
         let resolu = resoudre_avec(None, None, None, Some(configuration.path().to_path_buf()));
         assert_eq!(resolu.map(|(donnees, _)| donnees), dossier_donnees_par_defaut());
+    }
+
+    /// Chaque `donnees.join("…")` du programme est dans `ENTREES_DES_DONNEES` : sinon la désinstallation le laisserait.
+    #[test]
+    fn tout_ce_que_moodix_ecrit_dans_ses_donnees_est_connu_de_la_desinstallation() {
+        fn sources(dossier: &Path, trouvees: &mut Vec<PathBuf>) {
+            for entree in fs::read_dir(dossier).unwrap().flatten() {
+                let (chemin, nom) = (entree.path(), entree.file_name().to_string_lossy().into_owned());
+                if chemin.is_dir() {
+                    if !["tests", "examples", "essais", "target"].contains(&nom.as_str()) {
+                        sources(&chemin, trouvees);
+                    }
+                } else if nom.ends_with(".rs") && !nom.starts_with("essais") {
+                    trouvees.push(chemin);
+                }
+            }
+        }
+        let mut fichiers = Vec::new();
+        sources(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/..")), &mut fichiers);
+        let mut inconnues = std::collections::BTreeSet::new();
+        for fichier in fichiers {
+            let texte = fs::read_to_string(&fichier).unwrap();
+            // Le code seul : les essais d'un fichier sont à sa fin.
+            let code = texte.split("#[cfg(test)]").next().unwrap_or_default();
+            for appel in code.split("donnees.join(\"").skip(1) {
+                let nom = appel.split(['"', '/']).next().unwrap_or_default();
+                if !ENTREES_DES_DONNEES.contains(&nom) && nom != "models" {
+                    inconnues.insert(format!("{nom} ({})", fichier.display()));
+                }
+            }
+        }
+        assert!(inconnues.is_empty(), "à ajouter à ENTREES_DES_DONNEES : {inconnues:#?}");
     }
 }
