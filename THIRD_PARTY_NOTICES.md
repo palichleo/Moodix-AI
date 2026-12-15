@@ -60,6 +60,20 @@ One compiled part comes from Microsoft: the WebView2 loader (`WebView2LoaderStat
 
 The page itself is shown by the WebView2 runtime of Microsoft Edge, which is part of Windows and is not included.
 
+### The program of Moodix in Rust (`rust/`, in progress)
+
+The new program, `moodix` (the window and the server in one program, `rust/crates/moodix` and `rust/crates/moodix-app`), is made by `rust/outils/livrer`, which writes beside it `BIBLIOTHEQUES.txt`: every Rust library compiled into it, with its version and the license it declares (the list for Windows x64 is kept in `rust/crates/moodix/BIBLIOTHEQUES.txt`). None is under a GPL license: the tool refuses to make the program otherwise, and `cargo deny` (`rust/deny.toml`) allows MPL-2.0 for these five libraries only, named one by one. They are used unmodified; under the Mozilla Public License 2.0 (https://www.mozilla.org/MPL/2.0/), their source code is available at:
+
+| Library | Version | License | Source |
+|---|---|---|---|
+| cssparser | 0.38.0 | MPL-2.0 | https://crates.io/crates/cssparser/0.38.0 (https://github.com/servo/rust-cssparser) |
+| cssparser-macros | 0.7.1 | MPL-2.0 | https://crates.io/crates/cssparser-macros/0.7.1 (only writes code while the program compiles) |
+| selectors | 0.41.0 | MPL-2.0 | https://crates.io/crates/selectors/0.41.0 (https://github.com/servo/stylo) |
+| dtoa-short | 0.3.5 | MPL-2.0 | https://crates.io/crates/dtoa-short/0.3.5 (https://github.com/upsuper/dtoa-short) |
+| option-ext | 0.2.0 | MPL-2.0 | https://crates.io/crates/option-ext/0.2.0 (https://github.com/soc/option-ext) |
+
+The window, the start screen and the small window of the closing use the same pages and fonts as `desktop/dist/` (copied in `rust/crates/moodix-app/dist/`, with the license texts of the fonts). On Linux the page is shown by WebKitGTK and on Mac by WKWebView, parts of the system that are not included.
+
 ## Components installed separately
 
 These are not distributed with the sources. Node.js is provided by the user. llama.cpp is provided by the user or downloaded by the application from the official releases of its project on GitHub (the build that fits the computer, with the CUDA runtime libraries published beside it for an NVIDIA card). The Python packages are downloaded by uv into `data/runtime/` when generation is enabled, at the versions locked in `runner/uv.lock`.

@@ -1,16 +1,28 @@
 [package]
 name = "moodix"
-description = "Moodix : le programme. `moodix serve` lance le serveur ; la fenêtre et l'installeur viendront ici."
+description = "Moodix : le programme. Sans argument, la fenêtre ; `moodix serve`, le serveur seul ; `moodix --navigateur`, dans le navigateur."
 version.workspace = true
 edition.workspace = true
-rust-version.workspace = true
+# La fenêtre (Tauri, GTK 0.19 sous Linux) demande Rust 1.92.
+rust-version = "1.92"
 publish.workspace = true
 
 [[bin]]
 name = "moodix"
 path = "src/main.rs"
 
+[features]
+default = ["fenetre"]
+# La fenêtre. Sans elle (`--no-default-features`), `moodix serve` et `moodix --navigateur` se compilent sans les
+# bibliothèques graphiques : un Linux sans écran, Docker.
+fenetre = ["moodix-app/fenetre"]
+# Le programme livré (rust/outils/livrer) : les pages de la fenêtre dedans, aucun chemin de ce poste.
+livraison = ["fenetre", "moodix-app/livraison"]
+# La compilation d'essai : le port de pilotage de WebView2 (MOODIX_PILOTAGE_PORT).
+pilotage = ["fenetre", "moodix-app/pilotage"]
+
 [dependencies]
+moodix-app.workspace = true
 moodix-core.workspace = true
 moodix-machine.workspace = true
 moodix-server.workspace = true
@@ -20,6 +32,15 @@ tokio.workspace = true
 tracing.workspace = true
 tracing-appender.workspace = true
 tracing-subscriber.workspace = true
+
+# Les informations du programme sous Windows : son icône, sa version, son manifeste (les contrôles communs v6 que
+# la fenêtre demande).
+[target.'cfg(windows)'.build-dependencies]
+tauri-winres.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tempfile.workspace = true
 
 [lints]
 workspace = true

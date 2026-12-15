@@ -99,6 +99,7 @@ async fn lancer_dans(donnees: &Path) -> Lance {
         port: 0,
         dossiers,
         coffre: moodix_server::ChoixCoffre::Memoire,
+        controle: Default::default(),
     })
     .await
     .unwrap()

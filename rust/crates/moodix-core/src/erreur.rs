@@ -63,6 +63,27 @@ codes! {
     InstanceDejaOuverte => "instance-deja-ouverte", 409;
     PortOccupe => "port-occupe", 409;
     DossierPageIntrouvable => "dossier-page-introuvable", 500;
+    // Le programme unique (étape 8) : la fenêtre qui conduit le serveur, la relance, le lanceur.
+    DejaControlee => "deja-controlee", 409;
+    RelanceOccupee => "relance-occupee", 409;
+    RienARecharger => "rien-a-recharger", 409;
+    LlamaAvantRelance => "llama-avant-relance", 409;
+    PortAutreService => "port-autre-service", 409;
+    PortSansReponse => "port-sans-reponse", 409;
+    MoodixAutreDossier => "moodix-autre-dossier", 409;
+    AncienneInstanceOuverte => "ancienne-instance-ouverte", 409;
+    TerminerAvantRelance => "terminer-avant-relance", 409;
+    InstanceChangeePendantRelance => "instance-changee-pendant-relance", 409;
+    AutreInstancePendantRelance => "autre-instance-pendant-relance", 409;
+    RelanceRefusee => "relance-refusee", 409;
+    AncienneInstanceSeFerme => "ancienne-instance-se-ferme", 409;
+    DemarrageNonConfirme => "demarrage-non-confirme", 500;
+    ServeurArreteAuLancement => "serveur-arrete-au-lancement", 500;
+    MoodixNeRepondPas => "moodix-ne-repond-pas", 500;
+    MoodixNaPasPuDemarrer => "moodix-n-a-pas-pu-demarrer", 500;
+    ServeurArrete => "serveur-arrete", 500;
+    ControlePerdu => "controle-perdu", 500;
+    SansFenetre => "sans-fenetre", 500;
     // La base des fiches.
     BaseIllisible => "base-illisible", 500;
     BaseTropRecente => "base-trop-recente", 500;

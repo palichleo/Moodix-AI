@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::extract::{Query, Request, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::Response;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::routing::{get as route_get, post as route_post};
@@ -18,13 +18,15 @@ use moodix_core::evenements::{Genre, Recu};
 use moodix_core::file::Genre as TravailFile;
 use moodix_core::{Code, Probleme};
 use moodix_create::reglages::ReglagesGeneration;
+use moodix_engines::etat::EtatModele;
 use moodix_engines::reglages::ConfigLlm;
 use moodix_store::reglages::{self, Cle};
 use serde_json::{Map, Value, json};
 
+use crate::controle::DemandeDeRelance;
 use crate::corps;
 use crate::etat::Etat;
-use crate::inventaire::{Domaine::Serveur, RouteConnue, get, post};
+use crate::inventaire::RouteConnue;
 use crate::reponse::{Resultat, json};
 
 pub fn routes() -> Router<Etat> {
@@ -32,16 +34,14 @@ pub fn routes() -> Router<Etat> {
         .route("/api/bootstrap", route_get(bootstrap))
         .route("/api/status", route_get(status))
         .route("/api/shutdown", route_post(shutdown))
+        .route("/api/lifecycle", route_get(cycle_de_vie))
+        .route("/api/relaunch", route_post(relancer))
         .route("/api/events", route_get(evenements))
 }
 
 /// Les routes de l'ancien serveur que ce domaine n'a pas encore portées : elles répondent 501.
 #[rustfmt::skip]
-pub const NON_PORTEES: &[RouteConnue] = &[
-    // Le lanceur et la fenêtre d'aujourd'hui ; le programme unique les remplace (étape 8).
-    get("/api/lifecycle", Serveur, 8),
-    post("/api/relaunch", Serveur, 8),
-];
+pub const NON_PORTEES: &[RouteConnue] = &[];
 
 /// Ce que l'ancien serveur disait de son système (`process.platform`), que la page lit.
 fn plateforme() -> &'static str {
@@ -95,7 +95,7 @@ async fn bootstrap(State(etat): State<Etat>, Query(question): Query<HashMap<Stri
                 "application": "atelier-local",
                 "installationId": etat.installation,
                 "sourceRevision": etat.revision,
-                "controlled": false,
+                "controlled": etat.controle.tenu(),
                 "token": etat.jeton,
                 "status": statut,
                 "version": moodix_core::VERSION,
@@ -125,7 +125,7 @@ async fn bootstrap(State(etat): State<Etat>, Query(question): Query<HashMap<Stri
             "application": "atelier-local",
             "installationId": etat.installation,
             "sourceRevision": etat.revision,
-            "controlled": false,
+            "controlled": etat.controle.tenu(),
             "token": etat.jeton,
             "config": config,
             "instructions": instructions,
@@ -155,9 +155,14 @@ async fn shutdown(State(etat): State<Etat>, requete: Request) -> Resultat {
         if !la_meme {
             return Err(Probleme::new(Code::InstanceChangee).into());
         }
-        if !etat.file.en_cours().is_empty() {
+        if etat.llama.installation_en_cours() {
+            return Err(Probleme::new(Code::LlamaAvantRelance).into());
+        }
+        if occupe(&etat) {
             return Err(Probleme::new(Code::OperationEnCoursRelance).into());
         }
+        // Celui qui le remplace le relance : la fenêtre attendra le serveur suivant au lieu de se fermer.
+        etat.controle.annoncer_relance();
     }
     let arret = etat.arret.clone();
     // La réponse part avant que le serveur ne s'arrête.
@@ -166,6 +171,87 @@ async fn shutdown(State(etat): State<Etat>, requete: Request) -> Resultat {
         arret.annuler();
     });
     Ok(json(StatusCode::ACCEPTED, &json!({ "stopping": true })))
+}
+
+/// Quelque chose tourne qu'une relance couperait : un travail de la file, une réponse du modèle de chat, un modèle
+/// qui se charge ou s'arrête.
+fn occupe(etat: &Etat) -> bool {
+    !etat.file.en_cours().is_empty()
+        || etat.moteurs.chat.occupe()
+        || matches!(
+            etat.moteurs.chat.etat_seul(),
+            EtatModele::Loading | EtatModele::Stopping
+        )
+}
+
+/// Le flux de qui conduit le serveur (la fenêtre) : voir `controle.rs`.
+async fn cycle_de_vie(State(etat): State<Etat>) -> Resultat {
+    let corps = etat.controle.prendre()?;
+    let mut reponse = Response::new(corps);
+    let entetes = reponse.headers_mut();
+    entetes.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/x-ndjson"));
+    entetes.insert("x-accel-buffering", HeaderValue::from_static("no"));
+    Ok(reponse)
+}
+
+/// Recharge les fichiers de ce dossier (`always` : « Redémarrer », même s'ils n'ont pas changé) : `moodix relancer`,
+/// lancé à part, attend que ce serveur ne fasse plus rien, l'arrête et lance le suivant ; s'il ne le peut pas, ce
+/// serveur reste. La page attend un nouveau jeton puis se recharge.
+async fn relancer(State(etat): State<Etat>, requete: Request) -> Resultat {
+    let (parties, corps) = requete.into_parts();
+    let demande = corps::objet(&parties.headers, corps, corps::LIMITE).await?;
+    if etat.llama.installation_en_cours() {
+        return Err(Probleme::new(Code::LlamaAvantRelance).into());
+    }
+    if etat.arret.est_annulee() || occupe(&etat) {
+        return Err(Probleme::new(Code::RelanceOccupee).into());
+    }
+    let toujours = demande.get("always") == Some(&Value::Bool(true));
+    if !toujours {
+        let page = etat.dossiers.page.clone();
+        let actuelle = tokio::task::spawn_blocking(move || crate::page::Page::lire(&page))
+            .await
+            .map_err(Probleme::interne)??;
+        if crate::serveur::revision(&actuelle) == etat.revision {
+            return Err(Probleme::new(Code::RienARecharger).into());
+        }
+    }
+    let relance = DemandeDeRelance {
+        port: etat.port,
+        dossiers: etat.dossiers.clone(),
+        redemarrer: toujours,
+        controle: etat.controle.regles().pour_une_fenetre || etat.controle.tenu(),
+    };
+    let relanceur = etat.controle.regles().relanceur.clone();
+    relanceur.lancer(&relance).map_err(Probleme::interne)?;
+    Ok(json(StatusCode::ACCEPTED, &json!({ "relaunching": true })))
+}
+
+/// Ce qui suit le lancement : un serveur lancé pour une fenêtre s'arrête si aucune ne le prend, et démarre le modèle
+/// de chat local enregistré (un modèle distant attend qu'on l'appelle).
+pub fn au_lancement(etat: &Etat) {
+    etat.controle.surveiller_le_debut();
+    if !etat.controle.regles().pour_une_fenetre {
+        return;
+    }
+    let lui = etat.clone();
+    tokio::spawn(async move {
+        let config = match crate::routes::moteurs::config(&lui).await {
+            Ok(config) => config,
+            Err(probleme) => return tracing::warn!("démarrage automatique du modèle : {probleme}"),
+        };
+        if config.engine_path.is_empty() || config.model_path.is_empty() {
+            return;
+        }
+        if let Err(probleme) = lui
+            .moteurs
+            .chat
+            .demarrer(moodix_engines::llama::Lancement::depuis(&config))
+            .await
+        {
+            tracing::warn!("démarrage automatique du modèle : {probleme}");
+        }
+    });
 }
 
 /// Le dernier événement vu par la page : `Last-Event-ID`, ou `?depuis=`.

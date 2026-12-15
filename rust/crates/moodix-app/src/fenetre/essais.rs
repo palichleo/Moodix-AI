@@ -1,0 +1,157 @@
+//! Ce que la fenêtre calcule (tests/desktop-window.mjs) : la couleur de chaque salle, celle enregistrée, la place des
+//! vues, le vol de l'Éclipse, les lancements notés, l'échec dit à l'écran de démarrage.
+
+use std::path::Path;
+
+use serde_json::json;
+use tauri::window::Color;
+
+use super::*;
+
+/// Le `--room-bg` que la page prend pour chaque salle : la dernière règle de la feuille (les plus récentes passent
+/// après les anciennes), sans le thème clair.
+fn salles_de_la_feuille() -> Vec<(String, String)> {
+    let feuille = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../public/moodix.css"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let mut salles: Vec<(String, String)> = Vec::new();
+    for (debut, _) in feuille.match_indices(":not([data-theme='light']) {") {
+        let avant = &feuille[..debut];
+        let selecteur = &avant[avant.rfind('\n').map_or(0, |ligne| ligne + 1)..];
+        let nom = if selecteur == ":root" {
+            "salle".to_string()
+        } else if let Some(nom) = selecteur
+            .strip_prefix(":root[data-room='")
+            .and_then(|reste| reste.strip_suffix("']"))
+        {
+            nom.to_string()
+        } else {
+            continue;
+        };
+        let regle = &feuille[debut..debut + feuille[debut..].find('}').unwrap()];
+        let Some(valeur) = regle.split("--room-bg: ").nth(1).map(|reste| reste[..7].to_string()) else {
+            continue;
+        };
+        salles.retain(|(deja, _)| *deja != nom);
+        salles.push((nom, valeur));
+    }
+    salles.sort();
+    salles
+}
+
+#[test]
+fn chaque_salle_a_le_fond_de_la_page() {
+    let mut table: Vec<(String, String)> = SALLES
+        .iter()
+        .map(|(nom, couleur)| (nom.to_string(), en_css(*couleur)))
+        .collect();
+    table.sort();
+    assert_eq!(table, salles_de_la_feuille());
+    assert_eq!(
+        SALLES.iter().map(|(nom, _)| *nom).collect::<Vec<_>>(),
+        ["salle", "ecran", "nuit", "velours", "tirage", "lavande"]
+    );
+}
+
+#[test]
+fn une_couleur_dite_par_la_page_est_lue_seulement_en_six_chiffres() {
+    assert_eq!(lire_css("#110f18"), Some(Color(0x11, 0x0f, 0x18, 255)));
+    assert_eq!(en_css(Color(0x11, 0x0f, 0x18, 255)), "#110f18");
+    for refusee in ["110f18", "#110f1", "#110f188", "#11zf18", "#ééé"] {
+        assert_eq!(lire_css(refusee), None, "{refusee}");
+    }
+}
+
+#[test]
+fn la_salle_enregistree_vient_de_la_base_et_sans_elle_c_est_la_salle() {
+    let donnees = tempfile::tempdir().unwrap();
+    assert_eq!(salle_enregistree(donnees.path()).0, "salle");
+    let base = rusqlite::Connection::open(donnees.path().join("moodix.sqlite")).unwrap();
+    base.execute_batch(
+        "PRAGMA journal_mode=WAL; CREATE TABLE reglages (cle TEXT PRIMARY KEY, json TEXT NOT NULL) STRICT;",
+    )
+    .unwrap();
+    base.execute(
+        "INSERT INTO reglages VALUES ('preferences', ?1)",
+        [json!({ "room": { "room": "lavande" } }).to_string()],
+    )
+    .unwrap();
+    // La base tenue ouverte par le serveur : lue quand même.
+    assert_eq!(salle_enregistree(donnees.path()), ("lavande", SALLES[5].1));
+    base.execute(
+        "UPDATE reglages SET json = ?1 WHERE cle = 'preferences'",
+        [json!({ "room": { "room": "inconnue" } }).to_string()],
+    )
+    .unwrap();
+    assert_eq!(salle_enregistree(donnees.path()).0, "salle");
+}
+
+#[test]
+fn les_vues_sont_dans_le_cadre_de_5_px_ou_jusqu_aux_bords_agrandie() {
+    let (position, taille) = dessous(LogicalSize::new(1498.0, 880.0), false);
+    assert_eq!((position.x, position.y), (5.0, 40.0));
+    assert_eq!((taille.width, taille.height), (1488.0, 835.0));
+    let (position, taille) = dessous(LogicalSize::new(1498.0, 880.0), true);
+    assert_eq!((position.x, position.y), (0.0, 40.0));
+    assert_eq!((taille.width, taille.height), (1498.0, 840.0));
+    let (_, minuscule) = dessous(LogicalSize::new(4.0, 20.0), false);
+    assert_eq!((minuscule.width, minuscule.height), (0.0, 0.0));
+}
+
+#[test]
+fn le_vol_dit_par_la_page_passe_a_la_barre_et_sinon_l_icone_revient() {
+    assert_eq!(
+        vol_dit("1764972000123.4 640 351 104 23 20 18"),
+        "window.moodixVol?.({ depart: 1764972000123.4, x0: 640, y0: 351, s0: 104, x1: 23, y1: 20, s1: 18 })"
+    );
+    for sans in ["place", "1 2 3", "1 2 3 4 5 6 NaN", ""] {
+        assert_eq!(vol_dit(sans), "window.moodixIcone?.()", "{sans}");
+    }
+}
+
+#[test]
+fn l_echec_est_dit_en_javascript_sur() {
+    assert_eq!(
+        echec_dit("Le port 8787 est « occupé » :\n\"x\""),
+        r#"window.moodixEchec?.("Le port 8787 est « occupé » :\n\"x\"")"#
+    );
+}
+
+#[test]
+fn chaque_lancement_est_note_les_quarante_derniers() {
+    let donnees = tempfile::tempdir().unwrap();
+    assert!(lancements(donnees.path()).is_empty());
+    std::fs::write(donnees.path().join(LANCEMENTS), "illisible").unwrap();
+    assert!(lancements(donnees.path()).is_empty());
+    for n in 0..45 {
+        noter_lancement(donnees.path(), json!({ "depart": n, "sorte": "froid" }));
+    }
+    let notes = lancements(donnees.path());
+    assert_eq!(notes.len(), 40);
+    assert_eq!(
+        (notes[0]["depart"].as_u64(), notes[39]["depart"].as_u64()),
+        (Some(5), Some(44))
+    );
+    // Écrit à côté puis renommé : rien ne reste.
+    assert_eq!(std::fs::read_dir(donnees.path()).unwrap().count(), 1);
+}
+
+#[test]
+fn la_page_dit_ses_mots_par_son_titre_ceux_que_la_scene_dit() {
+    let scene = SCENE;
+    assert!(scene.contains("dire('scene', 'scène');"));
+    assert!(scene.contains("dire('utilisable', 'utilisable');"));
+    assert!(scene.contains("'vol ' + [vol.depart, vol.x0, vol.y0, vol.s0, vol.x1, vol.y1, vol.s1]"));
+    assert_eq!(
+        (MONTREE, UTILISABLE, VOL, PRET, FERME),
+        ("scène", "utilisable", "vol ", "prêt", "Moodix · fermé")
+    );
+    assert!(VEILLE.contains("document.title = 'Moodix · fermé';"));
+    assert!(VEILLE.contains("words.pret = 'prêt'"));
+    // La cible du vol : l'Éclipse de la barre, à 3 px du bord dans un bouton de 40 px, son icône de 18 px.
+    let barre = include_str!("../../dist/bar.html");
+    assert!(barre.contains(".barre { display: flex; align-items: center; height: 40px; padding: 0 0 0 3px;"));
+    assert!(barre.contains(".barre-accueil svg { width: 18px; height: 18px; }"));
+    assert_eq!(ECLIPSE, (23.0, 20.0, 18.0));
+    assert_eq!((BARRE, BORD), (40.0, 5.0));
+}

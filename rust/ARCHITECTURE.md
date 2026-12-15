@@ -22,8 +22,9 @@ Ce qui a été porté, et ce qui a été laissé de côté exprès : `rust/PORTA
 | `moodix-create` | propositions, créations, séries, reprises, Studio, maquette, cloud (§ 11) | core, store, machine, models, engines, media, net, agent | 5 |
 | `moodix-boucle` | la boucle d'une demande au serveur (le tour, ses états, ses effets) | core, store, engines, net, agent, create | 6 |
 | `moodix-server` | HTTP, sécurité, page, événements, routes, assemblage | toutes | 1, puis chaque étape |
-| `moodix` | le programme : `moodix serve` ; plus tard la fenêtre (`moodix-app`) | server | 1, 8 |
-| `moodix-app`, `moodix-setup` | la fenêtre Tauri (aujourd'hui `desktop/`), l'installeur | à venir | 8, 9 |
+| `moodix` | le programme : la fenêtre (sans argument), `moodix serve`, `moodix --navigateur`, `moodix relancer` | server, app | 1, 8 |
+| `moodix-app` | la fenêtre Tauri (trait `fenetre`, Rust 1.92 : GTK 0.19) et le lanceur (trouver, reprendre, remplacer, lancer le serveur ; le conduire) | core, machine | 8 |
+| `moodix-setup` | l'installeur | à venir | 9 |
 
 Règles :
 - Une dépendance (vers une autre crate ou une bibliothèque) s'ajoute dans le commit qui l'utilise : Cargo signale
@@ -48,8 +49,17 @@ Règles :
 - **`serde_json` avec `preserve_order`** partout : un objet se relit et se réécrit avec ses clés dans leur ordre.
   Les textes envoyés aux modèles sont des fichiers à part (`moodix-agent/textes/`), recopiés au caractère près.
 - **127.0.0.1 seulement.** Jamais d'écoute sur le réseau.
-- **Un seul programme, deux processus** : `moodix` (la fenêtre) lance `moodix serve` à part et le retrouve par
-  `moodix.instance` ; la fenêtre peut planter sans arrêter une création, le serveur n'est pas tué avec elle.
+- **Un seul programme, deux processus** : `moodix` (la fenêtre) lance `moodix serve --controle` à part
+  (`lancer_detache` : hors de tout Job, son propre groupe, sans console ; sa sortie dans `journaux/serveur.log`) et le
+  retrouve par `moodix.instance` ; la fenêtre peut planter sans arrêter une création, le serveur n'est pas tué avec
+  elle. Elle le conduit par `/api/lifecycle` (`moodix-server/src/controle.rs`) : flux perdu, le serveur attend 2 s une
+  reconnexion, finit ce qui tourne dans la file, puis s'arrête après 60 s sans travail ni fenêtre ; lancé pour une
+  fenêtre (`--controle`), il s'arrête aussi si aucune ne le prend en 15 s, et démarre le modèle de chat local
+  enregistré. Dernière ligne du flux : `restarting` pour une relance ou une mise à jour (`Controle::annoncer_relance`,
+  la fenêtre attend alors 3 min le serveur suivant, même port), `stopped` sinon (la fenêtre se ferme). Flux coupé sans
+  dernière ligne et plus rien sur le port : panne, dite par la fenêtre avec la fin du journal et « Relancer ». Un
+  serveur lancé à la main (`moodix serve`) n'est pas conduit : la fenêtre le surveille et le laisse ouvert en partant.
+  Le programme livré sous Windows n'a pas de console ; lancé avec des arguments, il prend celle du terminal.
 - **Les médias restent des fichiers** (sorties, pièces jointes, références, vignettes, sons), avec leurs réglages
   dedans comme aujourd'hui ; la base dit où ils sont.
 - **Processus enfants liés à Moodix** (`moodix-machine::processus`) : sous Windows, chaque programme lancé
@@ -241,8 +251,12 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   qui peut s'arrêter ; attente du reste (30 s au plus) en prenant `Application` seul ; la file fermée ; puis la
   fermeture de chaque partie (moteurs, base : `wal_checkpoint`), les connexions (10 s), `moodix.instance` retiré.
 - **Une seule instance par dossier de données** : `moodix.verrou` tenu (verrou du système, rendu même si le serveur
-  plante) ; une seconde instance s'arrête sur `instance-deja-ouverte`. `moodix.instance` dit `{pid, port, version}`
+  plante) ; une seconde instance s'arrête sur `instance-deja-ouverte`. `moodix.instance` dit `{pid, port, version, controle}`
   à la fenêtre et au lanceur.
+- **Le port et une seule fenêtre** : `--port`, sinon celui que `moodix.instance` dit d'un serveur vivant de ce dossier,
+  puis `MOODIX_PORT`, puis 8787 (la page garde son stockage par port : il ne change pas d'un lancement à l'autre). Une
+  seule fenêtre de Moodix par port : elle tient le port du serveur moins un (`lanceur::une_fenetre`) ; relancée, elle
+  remet la première devant et s'arrête.
 
 ## 9. Les données
 
@@ -256,7 +270,9 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   bobines gardent d'elles-mêmes, comme avant), `output-manifests/` (les fiches du moteur), `thumbnails/` (vignettes,
   films des prises), `montages/<projet>/sons/` (les sons apportés pour les bobines, comme avant),
   `engines/ffmpeg/<version>/` (FFmpeg téléchargé, étape 7), `tmp/` (ce qui passe le temps d'un travail), `workflow/`, `journaux/`,
-  `media-secret`, `moodix.verrou`, `moodix.instance`.
+  `media-secret`, `moodix.verrou`, `moodix.instance`, `demarrage.json` (les temps des derniers lancements, pour la
+  scène du démarrage), `fenetre/` (le profil des vues de la fenêtre : WebView2 et WebKitGTK ; un par dossier de
+  données, deux dossiers ouverts à la fois ne se gênent pas ; Mac : celui du système, WKWebView n'en prend pas).
 - **Le moteur Python** (`runner/`) est à côté de la page (`public/`), dans le dossier du programme ; son environnement
   dans `runtime/` des données. Celui d'une ancienne version reprise (`<ancien dossier>/data/runtime`) sert tel quel, à
   sa place, s'il a été vérifié pour les mêmes bibliothèques (même empreinte) : jamais déplacé, lié ni recopié.
@@ -288,7 +304,13 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
 
 - `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`,
   `cargo deny check` (dans `rust/`).
-- Linux : `rust/outils/linux.sh` (Docker, image `rust` officielle) : fmt, clippy et les essais.
+- Linux : `rust/outils/linux.sh` (Docker, image `rust` officielle) : `moodix` sans la fenêtre compilé sans aucune
+  bibliothèque graphique, puis, avec `libwebkit2gtk-4.1-dev libxdo-dev libayatana-appindicator3-dev`, fmt, clippy et
+  les essais de tout le workspace.
+- Le programme livré : `cargo run -p moodix-livrer --release` (`rust/outils/livrer`) : aucun chemin de ce poste
+  dedans, sa taille, la liste de ses bibliothèques et licences (`BIBLIOTHEQUES.txt`, celle de Windows gardée dans
+  `crates/moodix/`), aucune GPL seule. La fenêtre sous Mac n'a pas pu être vérifiée depuis Windows
+  (objc2-exception-helper se compile en C).
 - Mac, sans Mac : `cargo clippy --target aarch64-apple-darwin --all-targets -p <crate>` vérifie les crates sans code C
   (toutes sauf `moodix-store`, `moodix-net` et ce qui en dépend : SQLite et ring se compilent en C et demandent le
   SDK d'Apple ; de Windows vers Linux, `rust/outils/linux.sh`). Rien n'est

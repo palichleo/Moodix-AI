@@ -1,7 +1,7 @@
 # Moodix en Rust : le serveur, puis la fenêtre et l'installeur (rust/ARCHITECTURE.md).
 [workspace]
 resolver = "3"
-members = ["crates/*", "juge/relais"]
+members = ["crates/*", "juge/relais", "outils/livrer"]
 
 [workspace.package]
 version = "0.7.0-dev"
@@ -21,9 +21,17 @@ moodix-net = { path = "crates/moodix-net" }
 moodix-agent = { path = "crates/moodix-agent" }
 moodix-distants = { path = "crates/moodix-distants" }
 moodix-media = { path = "crates/moodix-media" }
+moodix-app = { path = "crates/moodix-app" }
 
 # La bibliothèque des modèles (étape 3) : les familles et les workflows typés, leurs clés dans leur ordre.
 indexmap = { version = "2", features = ["serde"] }
+# La fenêtre (moodix-app, étape 8) : Tauri, comme le Moodix.exe d'avant. « unstable » : plusieurs vues dans une
+# fenêtre (la barre, la page, l'écran de démarrage) ; « tray-icon » : l'icône près de l'horloge.
+tauri = { version = "2.13", features = ["unstable", "tray-icon"] }
+tauri-build = { version = "2.8", features = [] }
+# Les informations du programme sous Windows (icône, version, manifeste), comme tauri-build les écrit.
+tauri-winres = "0.3"
+
 # Le coffre des clés (moodix-core::coffre) : Windows, Trousseau de Mac, Secret Service de Linux (zbus, sans C).
 keyring = "4"
 
@@ -82,7 +90,7 @@ sysinfo = { version = "0.37", default-features = false, features = ["system"] }
 # Le nombre de noms d'un fichier sous Windows (moodix-core), sans code « unsafe » chez nous.
 winapi-util = "0.1"
 # Les processus liés à Moodix sous Windows (moodix-machine : Job Object, fils suspendus).
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Threading"] }
 
 # Les fiches (étape 2) : les dates ISO 8601 comme `toISOString`, et l'heure locale du nom d'une création.
 time = { version = "0.3", features = ["formatting", "local-offset", "parsing"] }
@@ -110,3 +118,5 @@ debug = false
 [profile.release]
 lto = true
 codegen-units = 1
+# Le programme livré sans ses symboles (rust/outils/livrer vérifie qu'il ne garde aucun chemin de ce poste).
+strip = true

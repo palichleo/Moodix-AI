@@ -127,10 +127,10 @@ Les scénarios déjà écrits (`scenarios/*.mjs`) couvrent une petite part de ch
 | Essai | Lignes | Sorte | Remarque |
 |---|---|---|---|
 | frontend-startup.mjs | 70 | J | une page à part (`--public-dir`) |
-| lifecycle.mjs | 326 | 8 | |
-| launcher.mjs | 570 | 8 | |
-| relaunch.mjs | 200 | 8 | |
-| llama-busy.mjs | 223 | 8 | |
+| lifecycle.mjs | 326 | 8 | ✓ `moodix-server/tests/cycle.rs` ; ce qui reste : rust/PORTAGE.md (étape 8) |
+| launcher.mjs | 570 | 8 | ✓ `moodix-app/src/lanceur/essais.rs`, `crates/moodix/tests/programme.rs` |
+| relaunch.mjs | 200 | 8 | ✓ `cycle.rs`, `programme.rs` ; la conversation gardée : étape 9 |
+| llama-busy.mjs | 223 | 8 | pas repris (rust/PORTAGE.md, étape 8) ; ses trois autres essais : étape 3 |
 | updates.mjs | 286 | 9 | |
 | update-route.mjs | 303 | 9 | |
 | update-e2e.mjs | 180 | 9 | |

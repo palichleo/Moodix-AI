@@ -132,6 +132,7 @@ impl Essai {
                 port: 0,
                 dossiers,
                 coffre: ChoixCoffre::Memoire,
+                controle: Default::default(),
             })
             .await
             .unwrap(),
