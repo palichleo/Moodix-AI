@@ -1322,6 +1322,30 @@ dependencies = [
 [[package]]
 name = "moodix-agent"
 version = "0.7.0-dev"
+dependencies = [
+ "base64 0.22.1",
+ "bytes",
+ "futures-util",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "moodix-core",
+ "moodix-net",
+ "moodix-store",
+ "rand",
+ "regex",
+ "reqwest",
+ "ring",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "time",
+ "tokio",
+ "tracing",
+ "url",
+ "uuid",
+]
 
 [[package]]
 name = "moodix-core"

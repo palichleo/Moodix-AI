@@ -22,6 +22,8 @@ pub enum Cle {
     Modeles,
     /// Les fichiers des prises effacées que Windows tenait encore, réessayés (effacements.json).
     Effacements,
+    /// Les modèles de chat distants (remote-llms.json) : les connexions et celle du chat, jamais leurs clés.
+    Distants,
 }
 
 impl Cle {
@@ -33,6 +35,7 @@ impl Cle {
             Cle::Consignes => "consignes",
             Cle::Modeles => "models",
             Cle::Effacements => "effacements",
+            Cle::Distants => "remote-llms",
         }
     }
 }

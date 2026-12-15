@@ -12,3 +12,5 @@
 //! - `textes/` : les consignes lues par les modèles, des fichiers à part, recopiés mot pour mot.
 //!
 //! Dépend de `moodix-core`, `moodix-store`, `moodix-engines` et `moodix-create`.
+
+pub mod distants;

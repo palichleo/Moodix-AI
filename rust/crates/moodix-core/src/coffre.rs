@@ -1,5 +1,5 @@
-//! Le coffre des clés : le jeton Hugging Face, et demain les clés des fournisseurs distants (OpenRouter, Claude,
-//! Runware, le compte ChatGPT). Rangées dans le coffre du système (Gestionnaire d'identification sous Windows,
+//! Le coffre des clés : le jeton Hugging Face, les clés des fournisseurs distants (OpenRouter, Claude, Runware, un
+//! autre service « compatible OpenAI ») et le compte ChatGPT. Rangées dans le coffre du système (Gestionnaire d'identification sous Windows,
 //! Trousseau sous Mac, Secret Service sous Linux), sous le service « Moodix », une entrée par clé.
 //!
 //! Sans coffre du système (un Linux sans Secret Service) : `cles.json` du dossier des données, lisible par
@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{Map, Value};
+use uuid::Uuid;
 
 use crate::Probleme;
 use crate::fichiers::ecrire_entier;
@@ -27,22 +28,38 @@ pub const SERVICE: &str = "Moodix";
 pub enum NomDeCle {
     /// Le jeton de lecture Hugging Face (les modèles à licence acceptée sur un compte).
     HuggingFace,
+    /// La clé de la connexion OpenRouter du chat (celle que sa connexion a faite, ou collée).
     OpenRouter,
+    /// La clé de la Claude Console.
     Claude,
     Runware,
-    /// Le compte ChatGPT (ses jetons de connexion).
+    /// Le compte ChatGPT : ses jetons de connexion et son enregistrement, en un JSON.
     ChatGpt,
+    /// La clé d'une autre connexion du chat (« Autre service » : un serveur « compatible OpenAI »).
+    Connexion(Uuid),
 }
 
 impl NomDeCle {
     /// Le nom de l'entrée dans le coffre et dans `cles.json`.
-    pub fn nom(self) -> &'static str {
+    pub fn nom(self) -> String {
         match self {
-            NomDeCle::HuggingFace => "huggingface",
-            NomDeCle::OpenRouter => "openrouter",
-            NomDeCle::Claude => "claude",
-            NomDeCle::Runware => "runware",
-            NomDeCle::ChatGpt => "chatgpt",
+            NomDeCle::HuggingFace => "huggingface".into(),
+            NomDeCle::OpenRouter => "openrouter".into(),
+            NomDeCle::Claude => "claude".into(),
+            NomDeCle::Runware => "runware".into(),
+            NomDeCle::ChatGpt => "chatgpt".into(),
+            NomDeCle::Connexion(id) => format!("connexion-{id}"),
+        }
+    }
+
+    /// La clé d'une connexion du chat : celle de son fournisseur pour Claude et OpenRouter (une connexion chacun),
+    /// la sienne pour un autre service. ChatGPT n'a pas de clé (son compte est à part) : rien.
+    pub fn de_connexion(preset: &str, id: Uuid) -> Option<NomDeCle> {
+        match preset {
+            "claude" => Some(NomDeCle::Claude),
+            "openrouter" => Some(NomDeCle::OpenRouter),
+            "chatgpt" => None,
+            _ => Some(NomDeCle::Connexion(id)),
         }
     }
 }
@@ -83,7 +100,7 @@ pub struct CoffreSysteme;
 
 impl CoffreSysteme {
     fn entree(cle: NomDeCle) -> Result<keyring::Entry, Probleme> {
-        keyring::Entry::new(SERVICE, cle.nom()).map_err(Probleme::interne)
+        keyring::Entry::new(SERVICE, &cle.nom()).map_err(Probleme::interne)
     }
 }
 
@@ -173,20 +190,20 @@ impl Coffre for CoffreFichier {
         let _tenu = self.verrou.lock().unwrap_or_else(PoisonError::into_inner);
         Ok(self
             .lire_tout()?
-            .get(cle.nom())
+            .get(&cle.nom())
             .and_then(Value::as_str)
             .map(str::to_string))
     }
 
     fn ecrire(&self, cle: NomDeCle, valeur: &str) -> Result<(), Probleme> {
         self.changer(|cles| {
-            cles.insert(cle.nom().into(), Value::String(valeur.into()));
+            cles.insert(cle.nom(), Value::String(valeur.into()));
         })
     }
 
     fn effacer(&self, cle: NomDeCle) -> Result<(), Probleme> {
         self.changer(|cles| {
-            cles.remove(cle.nom());
+            cles.remove(&cle.nom());
         })
     }
 
@@ -279,11 +296,18 @@ mod essais {
             NomDeCle::Claude,
             NomDeCle::Runware,
             NomDeCle::ChatGpt,
+            NomDeCle::Connexion(Uuid::nil()),
+            NomDeCle::Connexion(Uuid::from_u128(1)),
         ]
         .map(NomDeCle::nom);
         let mut uniques = noms.to_vec();
         uniques.sort_unstable();
         uniques.dedup();
         assert_eq!(uniques.len(), noms.len());
+        let id = Uuid::from_u128(7);
+        assert_eq!(NomDeCle::de_connexion("claude", id), Some(NomDeCle::Claude));
+        assert_eq!(NomDeCle::de_connexion("openrouter", id), Some(NomDeCle::OpenRouter));
+        assert_eq!(NomDeCle::de_connexion("chatgpt", id), None);
+        assert_eq!(NomDeCle::de_connexion("mistral", id), Some(NomDeCle::Connexion(id)));
     }
 }
