@@ -120,7 +120,8 @@ fichier de réglages = une ligne), `projets` (avec `inbox`), `conversations` (ti
 corbeille), `messages` (**chaque message dans sa forme JSON exacte**, par rang), `versions_conversation` (les cinq
 dernières quand un enregistrement retire des messages), `journal` (history-journal), `creations` et `sorties` (un
 « run » et ses sorties à leur rang, jamais redonné ; numéro de prise, favori, avis, corbeille des prises),
-`compteurs_prises` et `prises_effacees`, `references_projet`, `bobines` et `distribution` (leur JSON tel quel),
+`compteurs_prises` et `prises_effacees`, `references_projet` et `compteurs_references` (un numéro n'est jamais redonné),
+`bobines` (leur texte JSON exact, une ligne par copie mise de côté) et `distribution` (un membre par ligne, à son rang),
 `vignettes` (version, couleurs), `tours` (§ 7), `reprises`. Dates : texte ISO 8601 UTC à la milliseconde.
 
 Ce que les transactions remplacent : les écritures en file (`pending`, `historySaves`), les fichiers réécrits en
