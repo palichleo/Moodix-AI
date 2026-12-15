@@ -650,7 +650,7 @@ modules (`camera`, `longueur`, `distribution`, `etapes`, `styles`, `entrees`, `e
 `comparer-creation.mjs` (100 cas) ; le scénario `creation` du juge (26 demandes, identiques à l'ancien serveur avec
 les faux programmes) ; l'essai de `uv sync` refusé (`environnement_python.rs`).
 
-Pas repris un à un, et pourquoi : tests/tool-runtime.mjs (36), tests/native-tool-runtime.mjs (16),
+Le détail, essai par essai (162), et ce qui reste sans essai Rust : `rust/juge/CREATION.md`. Pas repris un à un, et pourquoi : tests/tool-runtime.mjs (36), tests/native-tool-runtime.mjs (16),
 tests/tool-proposals.mjs (42), tests/generation-service.mjs (20), tests/image-series.mjs (9), tests/duration.mjs (12),
 tests/continuation-resolution.mjs (15), tests/camera.mjs (6), tests/proposal-start.mjs (6) : ils remplacent des pièces à
 l'intérieur de `ToolRuntime` (`gallery`, `catalog`, `clientFactory`) et regardent ses champs ; leur effet (le travail,
