@@ -1232,6 +1232,7 @@ function restoreSession(saved) {
     former = saved.projectId === 'inbox' || state.projects?.some(project => project.id === saved.projectId);
   state.projectId = restored?.projectId || (former ? saved.projectId : 'inbox');
   state.view = 'chat';
+  tabLine();
   renderAttachments();
   resizePrompt();
   renderHistory();
@@ -1383,6 +1384,7 @@ function firstLaunchPage() {
 function updateControls() {
   const s = state.status;
   projectUI.sync();
+  if (state.placeAsked) goAsked();
   // (0.6.602) The pill of the conversation says what goes on now.
   state.corner?.say();
   // (0.6.510) The cards of the films say what they wait for now.
@@ -7560,6 +7562,8 @@ function showLibrary({ project } = {}) {
   requestSettingsClose(async () => {
     if (blocked()) return;
     state.loadingHistory = true;
+    // (0.6.942) Its tab at once, the conversation being kept: back under the view when it could not be.
+    tabLine('library');
     updateControls();
     try {
       // Saved first, unless a generation runs and nothing new waits in it (saveBeforeLeaving, 0.6.82):
@@ -7587,6 +7591,7 @@ function showLibrary({ project } = {}) {
       notice(error.message);
     } finally {
       state.loadingHistory = false;
+      if (state.view !== 'library') tabLine();
       updateControls();
     }
   });
@@ -7632,9 +7637,10 @@ async function bobineFromArchives(records) {
   showBobine();
 }
 // (0.6.937) The light background of the rail under the tab of the view, which glides to the tab chosen (moodix.css,
-// top-line).
+// top-line). (0.6.942) The word of the tab lights with it, at the press: it waited for the page to change (120 ms).
 const TABS = { chat: 'chat-open', studio: 'studio-open', library: 'library-open' };
-function tabLine(kind = state.view) {
+function tabLine(kind = state.view || 'chat') {
+  for (const [view, id] of Object.entries(TABS)) $(id)?.setAttribute('aria-current', view === kind ? 'page' : 'false');
   const tab = $(TABS[kind]),
     line = $('top-line');
   if (!tab || !line || !tab.offsetWidth) return;
@@ -7877,8 +7883,29 @@ if (typeof MutationObserver === 'function') {
 }
 
 $('chat-scrim').onclick = () => void closeChat({ refocus: true });
-$('studio-open').onclick = () => clickStudio();
-$('library-open').onclick = () => showLibrary();
+/**
+ * (0.6.942) A place of the bar pressed: opened at once, or at the end of what holds the page for an instant (the
+ * conversation kept as the Archives open, a message leaving, a project being saved), the last one pressed. The light
+ * background goes under its tab at once. « Archives » then « Chat » within a tenth of a second stayed in the Archives.
+ */
+function goTo(kind, open) {
+  state.placeAsked = null;
+  if (!projectUI.held()) return open();
+  state.placeAsked = { kind, open };
+  tabLine(kind);
+}
+/** The place pressed meanwhile, once nothing holds the page (updateControls) and what held it is done. */
+function goAsked() {
+  const asked = state.placeAsked;
+  if (projectUI.held()) return;
+  state.placeAsked = null;
+  queueMicrotask(() => {
+    tabLine();
+    goTo(asked.kind, asked.open);
+  });
+}
+$('studio-open').onclick = () => goTo('studio', clickStudio);
+$('library-open').onclick = () => goTo('library', () => showLibrary());
 /**
  * The logo, from any view (16/11): the accueil, a new conversation in the project in hand (the one
  * the Pellicule shows, when it shows one), or in `chosen` (« + Nouvelle conversation » of the
@@ -7922,7 +7949,7 @@ globalThis.moodixCreations = () => {
       state.studio?.bobine?.()?.creating?.(),
   );
 };
-$('chat-open').onclick = () => showChat();
+$('chat-open').onclick = () => goTo('chat', showChat);
 async function newConversation(projectId = state.projectId || 'inbox') {
   // Begun while a work goes on too (0.6.81): the conversation it goes on in is set aside, alive.
   if (state.projectWorking || state.preparing || state.loadingHistory) return;

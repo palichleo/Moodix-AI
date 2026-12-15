@@ -529,16 +529,13 @@ test('in the Pellicule without the choice of the Archives, the pastille is their
   assert.deepEqual(calls, [['open', null]]);
 });
 
-test('the Pellicule is said current in the top bar, the conversation unchanged', t => {
+test('the Pellicule on screen: the pastille is theirs, the conversation unchanged', t => {
   const { ui, state, $ } = fixture(t),
     before = JSON.stringify(state.historyItems);
-  assert.equal($('library-open').attributes['aria-current'], 'false');
-  assert.equal($('chat-open').attributes['aria-current'], 'page');
-  assert.equal($('thread').hidden, false);
+  assert.deepEqual([$('thread').hidden, $('library-thread').hidden], [false, true]);
   state.view = 'library';
   ui.render();
-  assert.equal($('library-open').attributes['aria-current'], 'page');
-  assert.equal($('chat-open').attributes['aria-current'], 'false');
+  assert.deepEqual([$('thread').hidden, $('library-thread').hidden], [true, false]);
   assert.equal(JSON.stringify(state.historyItems), before);
   assert.equal(state.conversationId, 'current');
 });
@@ -961,6 +958,21 @@ test('any page opens while a work goes on (0.6.81): the places and the panel sta
   ui.sync();
   assert.ok(places.every(place => !place.disabled));
   assert.equal($('studio-open').dataset.tip, undefined);
+  // (0.6.942) What holds the page for an instant (a conversation kept as the Archives open, a message leaving) greys
+  // nothing: the bar went out and came back at each change of view. It is told to who asks (app.js, goTo).
+  for (const hold of ['loadingHistory', 'preparing']) {
+    state[hold] = true;
+    ui.sync();
+    assert.deepEqual([ui.held(), places.some(place => place.disabled)], [true, false], hold);
+    state[hold] = false;
+  }
+  assert.equal(ui.held(), false);
+  // The page ending (an update): greyed.
+  state.updating = true;
+  ui.sync();
+  assert.ok(places.every(place => place.disabled));
+  state.updating = false;
+  ui.sync();
   // The work over: the bin as before.
   Object.assign(state, { generating: false, status: {}, work: null });
   find(box, 'thread-pop-cancel').onclick();

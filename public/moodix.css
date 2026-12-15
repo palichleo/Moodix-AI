@@ -27885,7 +27885,7 @@ body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='ope
     color 0.2s ease,
     opacity 0.24s ease;
 }
-#top .top-place:hover:enabled {
+#top .top-place:hover:enabled:not([aria-current='page']) {
   color: #cfcac2;
 }
 #top .top-place[aria-current='page'] {
@@ -27919,9 +27919,15 @@ body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='ope
   display: flex;
   align-items: center;
   min-width: 0;
+  transition: opacity 0.2s ease;
 }
-body:not([data-view='studio'], [data-view='library'], [data-take]) #top-agent {
+/* (0.6.942) Elle vient et s'en va en fondu, avec la page. */
+body:not([data-view='studio'], [data-view='library'], [data-take]) #top #top-agent {
   visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity 0.12s linear,
+    visibility 0s linear 0.12s;
 }
 #top .top-settings {
   position: relative;
@@ -28591,7 +28597,7 @@ body:not([data-view='studio'], [data-view='library'], [data-take]) #top-agent {
   width: 17px;
   height: 17px;
 }
-#atelier #studio-view #studio-kinds .kind-tab:hover:enabled {
+#atelier #studio-view #studio-kinds .kind-tab:hover:enabled:not([aria-selected='true']) {
   color: #cfcac2;
 }
 #atelier #studio-view #studio-kinds .kind-tab[aria-selected='true'] {

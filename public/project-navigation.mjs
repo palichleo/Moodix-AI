@@ -525,9 +525,6 @@ export function setupProjectNavigation({
     renderResume();
     const name = projectLabel(currentProject());
     $('thread-project-name').textContent = name;
-    $('chat-open')?.setAttribute('aria-current', state.view === 'chat' ? 'page' : 'false');
-    $('studio-open').setAttribute('aria-current', state.view === 'studio' ? 'page' : 'false');
-    $('library-open')?.setAttribute('aria-current', state.view === 'library' ? 'page' : 'false');
     // (0.6.600) The Studio and the Bobine are one page, « Studio » (#atelier): the creation at the left, the screen,
     // the takes at the right, the bobine under them.
     $('atelier').hidden = state.view !== 'studio';
@@ -541,12 +538,17 @@ export function setupProjectNavigation({
     void readTakes();
     sync();
   }
+  /**
+   * The bar greyed: never by a work (0.6.81); for the 2 to 3 s Moodix AI sets the Studio, the reason said; as the page
+   * ends (an update, « Fermer »). (0.6.942) Never by what holds the page for an instant (the conversation kept as the
+   * Archives open or as another one does, a message leaving, a project being saved): its tabs and its pastille went
+   * out to 46 % and came back, at each of them. What is pressed in it meanwhile waits for its end (app.js, goTo).
+   */
   function sync() {
-    // Never held by a work (0.6.81); for the 2 to 3 s Moodix AI sets the Studio, the reason is said.
-    const held = moving(),
-      setting = Boolean(state.studio?.settingUp?.());
+    const setting = Boolean(state.studio?.settingUp?.()),
+      held = setting || Boolean(state.updating || state.closingApp);
     for (const control of document.querySelectorAll('#thread-pill,#chat-open,#studio-open,#library-open')) {
-      control.disabled = !!held;
+      control.disabled = held;
       if (!control.dataset) continue;
       if (setting) control.dataset.heldTip ??= control.dataset.tip ?? '';
       if (setting) control.dataset.tip = 'Moodix AI règle le Studio…';
@@ -566,6 +568,8 @@ export function setupProjectNavigation({
     render,
     refresh,
     sync,
+    /** (0.6.942) Whether something holds the page now, be it for an instant (app.js, goTo). */
+    held: () => Boolean(moving()),
     renderResume,
     /** (0.6.937) The Archives choose with the panel (library.mjs, threadChoice). */
     useArchives: choice => {

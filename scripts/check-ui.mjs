@@ -6296,6 +6296,14 @@ try {
           framed = await js(`document.documentElement.dataset.fenetre ?? ''`);
         // (The pointer away from the bar: under it, the pill is lighter.)
         await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 640, y: 400 });
+        // (0.6.942) From one view to another, the pastille and the tabs never go out, not even for an image: they were
+        // greyed (46 %) while the conversation was kept, each time the Archives opened.
+        await js(`(() => { const bar = window.__barre = { low: 1, on: true };
+          (function seen() {
+            if (!bar.on) return;
+            for (const part of document.querySelectorAll('#thread-pill, .top-place')) bar.low = Math.min(bar.low, Number(getComputedStyle(part).opacity));
+            requestAnimationFrame(seen);
+          })(); })()`);
         // In a browser, then in the window of Moodix (its logo hidden); at the sizes of the screens and of his window.
         for (const frame of ['', 'cadre'])
           for (const [width, height] of [[1280, 720], [1270, 675], [1158, 675], [1912, 1020]]) {
@@ -6323,9 +6331,15 @@ try {
         await js(`(() => { const root = document.documentElement;
           if (${JSON.stringify(framed)}) root.dataset.fenetre = ${JSON.stringify(framed)}; else delete root.dataset.fenetre; })()`);
         await viewport(1280, 720);
-        await click('#chat-open');
+        await tap('#chat-open');
         await arrived('chat');
         if (await js(`getComputedStyle(document.getElementById('top-agent')).visibility !== 'hidden'`)) wrong.push('la capsule se voit dans le Chat');
+        // (0.6.942) The tab chosen is ivory under the pointer too: it stayed dull until the pointer left.
+        if ((await until(() => js(`getComputedStyle(document.getElementById('chat-open')).color === 'rgb(238, 232, 222)'`), 1000)) === false)
+          wrong.push('l’onglet choisi est terne sous le pointeur');
+        const low = await js(`(() => { window.__barre.on = false; return window.__barre.low; })()`);
+        if (low < 1) wrong.push('la barre s’atténue en changeant d’onglet (' + Math.round(low * 100) + ' %)');
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 640, y: 400 });
         if (await js(`Math.abs(innerWidth - document.getElementById('settings-open').getBoundingClientRect().right - 20) > 0.5 ||
           Math.abs(document.getElementById('settings-open').getBoundingClientRect().left - document.getElementById('top-agent').getBoundingClientRect().right - 8) > 0.5`))
           wrong.push('la roue a bougé dans le Chat');

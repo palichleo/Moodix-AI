@@ -57,6 +57,65 @@ test('a page of its own: the conversation kept first, then the library on screen
   assert.equal(context.document.body.dataset.chat, 'open');
 });
 
+test('(0.6.942) a tab lights at the press, not once the page has changed; one pressed while the Archives open comes after them', async () => {
+  const source = await read('app.js'),
+    parts = {},
+    $ = id =>
+      (parts[id] ??= {
+        attributes: {},
+        style: {},
+        offsetWidth: 100,
+        setAttribute(name, value) {
+          this.attributes[name] = value;
+        },
+        focus() {},
+        scrollTo() {},
+      }),
+    current = () => ['chat', 'studio', 'library'].filter(view => $(view + '-open').attributes['aria-current'] === 'page'),
+    tick = () => new Promise(resolve => setTimeout(resolve, 0)),
+    state = { status: {}, view: 'studio', screensRead: true },
+    views = [];
+  let kept;
+  const context = {
+    ...sessionCopies,
+    state,
+    $,
+    document: { body: { dataset: {} }, documentElement: { dataset: {} }, visibilityState: 'hidden' },
+    libraryUI: { show() {} },
+    studioUI: {},
+    queueMicrotask,
+    updateControls: () => state.placeAsked && context.asked(),
+    notice() {},
+    sayInput() {},
+    refreshFilms() {},
+    assetsUI: { flush: async () => true },
+    persistConversation: () => new Promise(resolve => (kept = resolve)),
+    requestSettingsClose: action => action(),
+    projectUI: { render: () => views.push(state.view), held: () => Boolean(state.loadingHistory) },
+  };
+  runInNewContext(
+    source.slice(source.indexOf('function showLibrary('), source.indexOf('async function newConversation(')) + ';this.asked=goAsked;',
+    context,
+  );
+  // The Archives pressed, the conversation being kept: their tab already, the page still the Studio.
+  $('library-open').onclick();
+  await tick();
+  assert.deepEqual([current(), state.view], [['library'], 'studio']);
+  // The Chat pressed meanwhile: its tab; it opens once the Archives did (the press was lost).
+  $('chat-open').onclick();
+  assert.deepEqual([current(), state.view], [['chat'], 'studio']);
+  kept(true);
+  await tick();
+  assert.deepEqual([current(), state.view, views], [['chat'], 'chat', ['library', 'chat']]);
+  assert.equal(state.placeAsked, null);
+  // A conversation that cannot be kept: the page stays where it is, and the light goes back under its tab.
+  $('library-open').onclick();
+  await tick();
+  kept(false);
+  await tick();
+  assert.deepEqual([current(), state.view], [['chat'], 'chat']);
+});
+
 test('the Éclipse of the window opens the accueil, a new conversation in the project in hand, from any view (16/11)', async () => {
   const app = await read('app.js'),
     source = app.slice(app.indexOf('function goHome('), app.indexOf('globalThis.moodixAccueil'));
