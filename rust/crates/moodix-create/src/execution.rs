@@ -314,15 +314,23 @@ impl Createur {
                 t.horloge = Some(Self::horloge(reference));
             }
         }
+        let depart = Instant::now();
         self.verifier_les_references(proposition).await?;
-        if !self.monde().moteur().pret(&arret).await? {
+        let pret = self.monde().moteur().pret(&arret).await?;
+        tracing::debug!("création : moteur prêt en {} ms", depart.elapsed().as_millis());
+        if !pret {
             return Err(Probleme::new(Code::MoteurExecuteDeja));
         }
         if arret.est_annulee() {
             return Err(Probleme::new(Code::GenerationArretee));
         }
         let travail = self.travail_du_moteur(proposition, &arret).await?;
+        tracing::debug!("création : entrées copiées à {} ms", depart.elapsed().as_millis());
         self.monde().moteur().verifier(travail.clone(), arret.clone()).await?;
+        tracing::debug!(
+            "création : vérifiée par le moteur à {} ms",
+            depart.elapsed().as_millis()
+        );
         if arret.est_annulee() {
             return Err(Probleme::new(Code::GenerationArretee));
         }
@@ -531,7 +539,9 @@ impl Createur {
                 t.chat_reste = reste;
             }
             if local && !reste {
+                let depart = Instant::now();
                 etait = chat.ceder().await;
+                tracing::debug!("création : la carte cédée en {} ms", depart.elapsed().as_millis());
             }
             if arret.est_annulee() {
                 return Err(Probleme::new(Code::GenerationArretee));
