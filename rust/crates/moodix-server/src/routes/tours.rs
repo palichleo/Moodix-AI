@@ -132,7 +132,9 @@ impl Creations for CreationsDuServeur {
     }
 
     fn refuser(&self, proposition: &str) {
-        if let Ok(etat) = self.etat() {
+        if let Ok(etat) = self.etat()
+            && !etat.distant.refuser(proposition)
+        {
             let _ = etat.createur.arreter(Some(proposition), None);
         }
     }
@@ -145,7 +147,7 @@ impl Creations for CreationsDuServeur {
 
     fn arreter(&self, travail: &str) {
         let Ok(etat) = self.etat() else { return };
-        if etat.distant.travail().is_some() && !etat.createur.active() && etat.distant.arreter() {
+        if etat.distant.arreter(None, Some(travail)) {
             return;
         }
         let _ = etat.createur.arreter(None, Some(travail));
@@ -502,12 +504,7 @@ async fn commencer(State(etat): State<Etat>, requete: Request) -> Resultat {
         regenerer,
     };
     // Le modèle pas choisi du tout : dit tout de suite, comme le moteur pas prêt.
-    // Dans une tâche à part : la page qui part au milieu (hyper abandonne alors la demande) ne laisse pas un message
-    // écrit sans le tour qui le conduit.
-    let boucle = etat.boucle();
-    let vue = tokio::spawn(async move { boucle.commencer(nouveau).await })
-        .await
-        .map_err(Probleme::interne)??;
+    let vue = etat.boucle().commencer(nouveau).await?;
     Ok(json(StatusCode::ACCEPTED, &vue))
 }
 
