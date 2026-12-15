@@ -1,4 +1,6 @@
-//! L'état du moteur des créations tel que `/api/status` le donne (`runner`, lib/generation-worker.mjs `status()`).
+//! L'état du moteur des créations tel que `/api/status` le donne (`runner`) : celui du moteur (lib/generation-worker.mjs
+//! `status()`), ou celui de la préparation de son environnement pendant qu'elle tourne ou après son échec
+//! (lib/generation-service.mjs `status()`).
 
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -24,6 +26,9 @@ pub struct EtatMoteurCreation {
     pub busy: bool,
     /// Arrêté exprès (une création annulée) et en train de revenir.
     pub recovering: bool,
+    /// Pendant la préparation de l'environnement (ou après son échec) : où elle en est.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub progress: Option<String>,
 }
 
 impl EtatMoteurCreation {
@@ -35,6 +40,7 @@ impl EtatMoteurCreation {
             capabilities: Map::new(),
             busy: false,
             recovering: false,
+            progress: None,
         }
     }
 }
@@ -48,6 +54,19 @@ mod essais {
         assert_eq!(
             serde_json::to_string(&EtatMoteurCreation::arrete()).unwrap(),
             r#"{"state":"stopped","error":"","capabilities":{},"busy":false,"recovering":false}"#
+        );
+    }
+
+    #[test]
+    fn la_preparation_dit_ou_elle_en_est() {
+        let etat = EtatMoteurCreation {
+            state: EtatMoteur::Installing,
+            progress: Some("Préparation du Python privé de Moodix…".into()),
+            ..EtatMoteurCreation::arrete()
+        };
+        assert_eq!(
+            serde_json::to_string(&etat).unwrap(),
+            r#"{"state":"installing","error":"","capabilities":{},"busy":false,"recovering":false,"progress":"Préparation du Python privé de Moodix…"}"#
         );
     }
 }

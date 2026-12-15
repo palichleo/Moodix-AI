@@ -65,7 +65,7 @@ Les scénarios déjà écrits (`scenarios/*.mjs`) couvrent une petite part de ch
 
 | Essai | Lignes | Sorte | Remarque |
 |---|---|---|---|
-| models.mjs | 320 | J+F | |
+| models.mjs | 320 | J+F | ✔ converti : scénario `modeles` (préparation par fonction), essais de `bibliotheque` et `moodix-server/tests/modeles.rs` ; le modèle qui tourne : étape 4 |
 | llm-profiles.mjs | 421 | J+F | GGUF factices |
 | llm-settings.mjs | 369 | J+R, Rust | `llmAdvice` |
 | llm-add-ways.mjs | 849 | J+D, Rust | `filePicker` |

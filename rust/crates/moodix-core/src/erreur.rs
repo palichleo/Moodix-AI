@@ -198,6 +198,57 @@ codes! {
     TelechargementTropGros => "telechargement-trop-gros", 502;
     TelechargementArrete => "telechargement-arrete", 409;
     DisquePlein => "disque-plein", 507;
+    // Le moteur Python des créations (moodix-engines::python) ; les phrases de lib/generation-worker.mjs.
+    PythonNeRepondPas => "python-ne-repond-pas", 503;
+    PythonIndisponible => "python-indisponible", 503;
+    PythonIntrouvable => "python-introuvable", 503;
+    PythonFerme => "python-ferme", 503;
+    PythonReponseTropLongue => "python-reponse-trop-longue", 503;
+    PythonJsonInvalide => "python-json-invalide", 503;
+    PythonProtocoleIncompatible => "python-protocole-incompatible", 503;
+    PythonDemarrageNonConfirme => "python-demarrage-non-confirme", 503;
+    PythonDit => "python-dit", 503;
+    PythonReponseInvalide => "python-reponse-invalide", 503;
+    PythonArrete => "python-arrete", 503;
+    PythonMoteurIndisponible => "python-moteur-indisponible", 503;
+    PythonOccupe => "python-occupe", 503;
+    GenerationArretee => "generation-arretee", 503;
+    OperationAnnulee => "operation-annulee", 503;
+    PythonDelaiDepasse => "python-delai-depasse", 503;
+    LiberationNonConfirmee => "liberation-non-confirmee", 503;
+    DechargementNonConfirme => "dechargement-non-confirme", 503;
+    MoteurGenerationFerme => "moteur-generation-ferme", 503;
+    // Son environnement (lib/python-environment.mjs), et ce qui le rend impossible ici.
+    EnvironnementFerme => "environnement-ferme", 503;
+    EnvironnementHeureDepassee => "environnement-heure-depassee", 503;
+    GenerationNativePlateforme => "generation-native-plateforme", 503;
+    EnvironnementTelechargementRefuse => "environnement-telechargement-refuse", 502;
+    InstallateurPythonTropVolumineux => "installateur-python-trop-volumineux", 502;
+    InstallateurPythonEmpreinte => "installateur-python-empreinte", 502;
+    InstallateurPythonIncoherent => "installateur-python-incoherent", 500;
+    FichierEnvironnementNonSur => "fichier-environnement-non-sur", 500;
+    DossierNonSur => "dossier-non-sur", 500;
+    PreparationPythonInterrompue => "preparation-python-interrompue", 503;
+    CreationLocaleMac => "creation-locale-mac", 503;
+    CreationLocaleSansNvidia => "creation-locale-sans-nvidia", 503;
+    CreationLocaleProcesseur => "creation-locale-processeur", 503;
+    // Une création que la carte n'a pas pu faire, dite dans les mots de l'utilisateur (lib/generation-failure.mjs).
+    CarteSansMemoire => "carte-sans-memoire", 503;
+    CarteSansMemoireSuite => "carte-sans-memoire-suite", 503;
+    // Les téléchargements des modèles (lib/model-downloads.mjs, routes /api/downloads).
+    TelechargementEnCours => "telechargement-en-cours", 409;
+    TelechargementSeulementFournis => "telechargement-seulement-fournis", 400;
+    TelechargementRienAFaire => "telechargement-rien-a-faire", 400;
+    TelechargementSansSource => "telechargement-sans-source", 400;
+    TelechargementLicenceAConfirmer => "telechargement-licence-a-confirmer", 409;
+    TelechargementCompteHuggingFace => "telechargement-compte-hugging-face", 403;
+    TelechargementConversionIndisponible => "telechargement-conversion-indisponible", 409;
+    TelechargementFichierQuiNeConvientPas => "telechargement-fichier-qui-ne-convient-pas", 409;
+    TelechargementPlace => "telechargement-place", 507;
+    TelechargementDejaLa => "telechargement-deja-la", 409;
+    TelechargementSansDossier => "telechargement-sans-dossier", 400;
+    TelechargementModeleIntrouvable => "telechargement-modele-introuvable", 404;
+    JetonHuggingFaceInvalide => "jeton-hugging-face-invalide", 400;
     // Les builds officiels de llama.cpp (moodix-models::llama).
     LlamaGithubRepond => "llama-github-repond", 502;
     LlamaSansFichier => "llama-sans-fichier", 502;
@@ -297,6 +348,27 @@ codes! {
     VignetteTropLourde => "vignette-trop-lourde", 413;
     VignetteIntrouvable => "vignette-introuvable", 404;
     CouleursVignetteInvalides => "couleurs-vignette-invalides", 400;
+    // « Vos LLM » (lib/models.mjs) et la mémoire de chacun.
+    BibliothequeModelesInvalide => "bibliotheque-modeles-invalide", 400;
+    CheminModeleInvalide => "chemin-modele-invalide", 400;
+    CheminAbsoluGguf => "chemin-absolu-gguf", 400;
+    GgufAttendu => "gguf-attendu", 400;
+    GgufInvalide => "gguf-invalide", 400;
+    GgufIllisible => "gguf-illisible", 400;
+    MmprojPasPrincipal => "mmproj-pas-principal", 400;
+    ModeleProjecteurDifferents => "modele-projecteur-differents", 400;
+    NomLlmLongueur => "nom-llm-longueur", 400;
+    IdentifiantModeleInvalide => "identifiant-modele-invalide", 400;
+    ModeleEnregistreIntrouvable => "modele-enregistre-introuvable", 404;
+    CheminsAutreLlm => "chemins-autre-llm", 409;
+    BibliothequeLimitee => "bibliotheque-limitee", 400;
+    TropDeModelesRetires => "trop-de-modeles-retires", 400;
+    UnSeulGgufPrincipal => "un-seul-gguf-principal", 400;
+    TropDeLlm => "trop-de-llm", 400;
+    ReglagesLlmInvalides => "reglages-llm-invalides", 400;
+    LlmContexteHorsBornes => "llm-contexte-hors-bornes", 400;
+    LlmSortieHorsBornes => "llm-sortie-hors-bornes", 400;
+    LlmCouchesHorsBornes => "llm-couches-hors-bornes", 400;
     // La bibliothèque des modèles : familles et workflows livrés ({raison} : la phrase d'origine, en anglais).
     FamilleInvalide => "famille-invalide", 500;
     WorkflowInvalide => "workflow-invalide", 400;
@@ -316,7 +388,7 @@ pub struct Drapeaux {
 }
 
 /// Une erreur à dire : son code, son statut, les valeurs de sa phrase (`{nom}`), et sa cause pour le journal.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Probleme {
     pub code: Code,
     pub statut: u16,
@@ -366,6 +438,14 @@ impl Probleme {
 
     pub fn cause_journal(&self) -> Option<&str> {
         self.cause.as_deref()
+    }
+
+    /// La valeur `nom` de sa phrase, si elle a été donnée (le statut HTTP d'un téléchargement refusé).
+    pub fn valeur(&self, nom: &str) -> Option<&str> {
+        self.valeurs
+            .iter()
+            .find(|(sien, _)| *sien == nom)
+            .map(|(_, valeur)| valeur.as_str())
     }
 
     /// La phrase dite à l'utilisateur.

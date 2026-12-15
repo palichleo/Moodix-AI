@@ -8,6 +8,10 @@
 //! - `conseil` : le LLM conseillé pour cette carte (lib/llm-advice.mjs).
 //! - `arbre`, `familles`, `workflows` : les dossiers d'un dossier de modèles, les familles et les workflows livrés
 //!   (lib/model-tree.mjs, lib/families.mjs, la lecture de lib/native-workflows.mjs).
+//! - `dossiers` : où chaque sorte de fichier est rangée (foldersOf de lib/generation-service.mjs).
+//! - `sources` : runner/downloads.json et les licences (lib/model-license-list.mjs).
+//! - `telechargements` : les fichiers des modèles livrés (lib/model-downloads.mjs).
+//! - `bibliotheque` : « Vos LLM » (lib/models.mjs, lib/relocate.mjs).
 //!
 //! - `llama` : les builds officiels de llama.cpp, choisis, téléchargés, vérifiés, essayés (lib/llama-builds.mjs).
 //!
@@ -17,7 +21,9 @@
 //! Dépend de `moodix-core` et `moodix-machine`.
 
 pub mod arbre;
+pub mod bibliotheque;
 pub mod conseil;
+pub mod dossiers;
 pub mod faits;
 pub mod familles;
 pub mod fichiers;
@@ -26,4 +32,6 @@ pub mod llama;
 pub mod moe;
 pub mod placement;
 pub mod profils;
+pub mod sources;
+pub mod telechargements;
 pub mod workflows;

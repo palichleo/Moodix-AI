@@ -10,7 +10,7 @@ use std::time::Duration;
 use moodix_core::chemins::Dossiers;
 use moodix_core::file::{Acces, Demande, Genre, Lieu, Politique};
 use moodix_server::securite::cle_media;
-use moodix_server::{Lance, Options, lancer};
+use moodix_server::{ChoixCoffre, Lance, Options, lancer};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -127,7 +127,15 @@ impl Essai {
             None,
             self.public.path().to_path_buf(),
         );
-        self.lance = Some(lancer(Options { port: 0, dossiers }).await.unwrap());
+        self.lance = Some(
+            lancer(Options {
+                port: 0,
+                dossiers,
+                coffre: ChoixCoffre::Memoire,
+            })
+            .await
+            .unwrap(),
+        );
     }
 
     fn lance(&self) -> &Lance {

@@ -3,6 +3,8 @@
 //!
 //! `comparer fichiers <chemin>…` : une ligne JSON par fichier.
 //! `comparer placement <chemin> <grille.json>` : une ligne JSON par cas de la grille.
+//! `comparer bibliotheque <dossier des modèles> <runner/families> [<gguf>…]` : « Vos LLM » trouvés là (recherche et
+//! faits), et chaque GGUF donné ajouté comme « Ajouter un LLM » le fait (dans une liste en mémoire), en JSON.
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -65,6 +67,38 @@ fn memoire(valeur: &Value) -> Option<Memoire> {
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     match arguments.first().map(String::as_str) {
+        Some("bibliotheque") if arguments.len() >= 3 => {
+            let Ok(familles) = moodix_models::familles::lire(Path::new(&arguments[2])) else {
+                return ExitCode::FAILURE;
+            };
+            let bibliotheque = moodix_models::bibliotheque::Bibliotheque {
+                dossier: Path::new(&arguments[1]).to_path_buf(),
+                autres: Vec::new(),
+            };
+            let trouves = bibliotheque.chercher(&moodix_models::bibliotheque::Donnees::default(), &familles);
+            let montres: Vec<Value> = arguments[3..]
+                .iter()
+                .map(|chemin| {
+                    let mut donnees = moodix_models::bibliotheque::Donnees::default();
+                    match bibliotheque.localiser(&mut donnees, &json!(chemin), &familles) {
+                        Ok((llm, connu, _)) => {
+                            json!({ "profile": llm, "known": connu, "facts": faits::faits(Path::new(&llm.model_path)) })
+                        }
+                        Err(erreur) => json!({ "error": erreur.texte() }),
+                    }
+                })
+                .collect();
+            let lus: serde_json::Map<String, Value> = trouves
+                .detected
+                .iter()
+                .map(|llm| (llm.id.clone(), json!(faits::faits(Path::new(&llm.model_path)))))
+                .collect();
+            println!(
+                "{}",
+                json!({ "detected": trouves.detected, "errors": trouves.errors, "facts": lus, "located": montres })
+            );
+            ExitCode::SUCCESS
+        }
         Some("fichiers") => {
             for chemin in &arguments[1..] {
                 println!("{}", fichier(Path::new(chemin)));

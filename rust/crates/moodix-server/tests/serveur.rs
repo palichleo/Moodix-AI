@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use moodix_core::chemins::Dossiers;
 use moodix_core::file::{Acces, Demande, Genre, Lieu, Politique};
-use moodix_server::{Lance, Options, lancer};
+use moodix_server::{ChoixCoffre, Lance, Options, lancer};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -78,7 +78,13 @@ fn page(dossier: &Path) {
 
 async fn lancer_sur(donnees: &Path, page_dossier: &Path) -> Lance {
     let dossiers = Dossiers::depuis(donnees.to_path_buf(), None, page_dossier.to_path_buf());
-    lancer(Options { port: 0, dossiers }).await.unwrap()
+    lancer(Options {
+        port: 0,
+        dossiers,
+        coffre: ChoixCoffre::Memoire,
+    })
+    .await
+    .unwrap()
 }
 
 async fn arreter(lance: Lance) {
@@ -210,13 +216,24 @@ async fn bootstrap_et_status_ont_la_forme_d_avant_sur_un_dossier_vide() {
     assert_eq!(complet["models"], json!([]));
     let statut = demander(&lance, "GET /api/status", &[("Authorization", &cle(&lance))], "").await;
     assert_eq!(statut.statut, 200);
+    let mut corps = statut.json();
+    let moteur = corps.as_object_mut().unwrap().remove("runner").unwrap();
     assert_eq!(
-        statut.corps,
-        concat!(
-            r#"{"state":"stopped","vision":false,"busy":false,"logs":[],"error":"","progress":null,"notice":"","#,
-            r#""remote":null,"toolJob":null,"runner":{"state":"stopped","error":"","capabilities":{},"busy":false,"#,
-            r#""recovering":false}}"#
-        )
+        corps.to_string(),
+        r#"{"state":"stopped","vision":false,"busy":false,"logs":[],"error":"","progress":null,"notice":"","remote":null,"toolJob":null}"#
+    );
+    // Le moteur des créations : arrêté ; sur une machine qui ne peut pas créer (sans carte NVIDIA, un Mac), il le
+    // dit dès que le matériel est lu.
+    let attendu = |etat: &str, erreur: &str| json!({ "state": etat, "error": erreur, "capabilities": {}, "busy": false, "recovering": false });
+    let impossible = [
+        moodix_core::Code::CreationLocaleSansNvidia,
+        moodix_core::Code::CreationLocaleMac,
+        moodix_core::Code::CreationLocaleProcesseur,
+    ]
+    .map(|code| attendu("unavailable", &moodix_core::Probleme::new(code).texte()));
+    assert!(
+        moteur == attendu("stopped", "") || impossible.contains(&moteur),
+        "{moteur}"
     );
     arreter(lance).await;
 }
@@ -309,6 +326,7 @@ async fn une_seule_instance_par_dossier_de_donnees() {
     let seconde = lancer(Options {
         port: 0,
         dossiers: dossiers.clone(),
+        coffre: ChoixCoffre::Memoire,
     })
     .await;
     assert_eq!(
@@ -317,7 +335,13 @@ async fn une_seule_instance_par_dossier_de_donnees() {
     );
     arreter(lance).await;
     assert!(!donnees.path().join("moodix.instance").exists());
-    let reprise = lancer(Options { port: 0, dossiers }).await.unwrap();
+    let reprise = lancer(Options {
+        port: 0,
+        dossiers,
+        coffre: ChoixCoffre::Memoire,
+    })
+    .await
+    .unwrap();
     arreter(reprise).await;
 }
 
@@ -354,9 +378,13 @@ async fn le_fil_d_evenements_dit_bonjour_puis_la_file() {
     }
     assert!(lu.contains("text/event-stream"));
     assert!(lu.contains("event: bonjour"));
-    // L'état dit au lancement (numéro 1), puis la création prise (numéro 2).
-    assert!(lu.contains("id: 1\nevent: etat"));
-    assert!(lu.contains("id: 2\nevent: file"));
+    // L'état dit au lancement (numéro 1), puis la création prise. Entre les deux, sur une machine sans carte NVIDIA,
+    // l'état redit une fois le matériel lu (le moteur des créations y est indisponible).
+    let etat = lu.find("id: 1\nevent: etat").unwrap();
+    let file = lu.find("\nevent: file").unwrap();
+    assert!(etat < file);
+    let entre = &lu[etat + 1..file];
+    assert!(entre.matches("event: etat").count() <= 2, "{entre}");
     assert!(lu.contains(r#""genre":"creation""#));
     drop(place);
     drop(flux);
@@ -402,4 +430,30 @@ async fn shutdown_arrete_le_serveur_et_verifie_l_instance() {
         .unwrap()
         .unwrap();
     assert!(TcpStream::connect(lance.adresse).await.is_err());
+}
+
+#[tokio::test]
+async fn le_premier_lancement_dit_python_et_le_dossier_des_modeles() {
+    let (donnees, public) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    page(public.path());
+    let lance = lancer_sur(donnees.path(), public.path()).await;
+    let reponse = demander(&lance, "GET /api/setup", &[("Authorization", &cle(&lance))], "").await;
+    assert_eq!(reponse.statut, 200);
+    let vue = reponse.json();
+    let cles = |objet: &Value| objet.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+    assert_eq!(cles(&vue), ["python", "folder"]);
+    assert_eq!(
+        cles(&vue["python"]),
+        ["available", "state", "progress", "error", "bytes"]
+    );
+    assert_eq!(cles(&vue["folder"]), ["path", "free", "total", "disk"]);
+    // Rien n'est préparé dans un dossier neuf, et rien ne l'a été en le demandant.
+    assert_eq!(vue["python"]["state"], "idle");
+    assert!(!donnees.path().join("runtime").exists());
+    assert_eq!(
+        vue["folder"]["path"],
+        donnees.path().join("models").to_string_lossy().as_ref()
+    );
+    assert!(vue["folder"]["free"].as_u64().is_some());
+    arreter(lance).await;
 }

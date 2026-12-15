@@ -7,8 +7,10 @@
 //!   (lib/generation-worker.mjs, lib/python-environment.mjs, runner/protocol.py).
 //! - `dictee`, `voix` : leurs llama-server à eux (lib/dictation.mjs, lib/voice.mjs).
 //!
-//! Aujourd'hui : l'état du modèle de chat tel que `/api/status` le dit, et ses réglages (`config.json`).
-//! Dépend de `moodix-core`, `moodix-machine` et `moodix-models`.
+//! Aujourd'hui : l'état du modèle de chat tel que `/api/status` le dit, et ses réglages (`config.json`) ; le moteur
+//! Python (`python`).
+//! Dépend de `moodix-core`, `moodix-machine`, `moodix-net` et `moodix-models`.
 
 pub mod etat;
+pub mod python;
 pub mod reglages;

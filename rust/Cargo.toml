@@ -21,6 +21,8 @@ moodix-net = { path = "crates/moodix-net" }
 
 # La bibliothèque des modèles (étape 3) : les familles et les workflows typés, leurs clés dans leur ordre.
 indexmap = { version = "2", features = ["serde"] }
+# Le coffre des clés (moodix-core::coffre) : Windows, Trousseau de Mac, Secret Service de Linux (zbus, sans C).
+keyring = "4"
 
 # Les références, les bobines, la Distribution et les vignettes (étape 2).
 base64 = "0.22"
@@ -84,6 +86,13 @@ todo = "deny"
 unimplemented = "deny"
 unwrap_used = "deny"
 wildcard_enum_match_arm = "deny"
+
+# Les numéros de ligne suffisent : une compilation de travail prend plusieurs fois moins de place.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
 
 [profile.release]
 lto = true
