@@ -1328,3 +1328,6 @@ impl Fichiers for Registre {
         Registre::vocabulaire_encodeur(self, chemin).ok().flatten()
     }
 }
+
+#[cfg(test)]
+mod essais;
