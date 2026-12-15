@@ -459,7 +459,9 @@ async fn une_question_qui_attendait_attend_encore_apres_l_arret() {
         "arguments": "{\"question\":\"Laquelle ?\",\"takes\":[2,3]}"}});
     let id = laisse(
         &monde,
-        json!([{"role": "user", "content": "[Prise 2] ou [Prise 3] ?"}, {"role": "assistant", "content": "", "tool_calls": [appel]}]),
+        // Gardée pendant l’attente, la conversation donnait à l’appel ouvert le résultat « resté sans suite ».
+        json!([{"role": "user", "content": "[Prise 2] ou [Prise 3] ?"}, {"role": "assistant", "content": "", "tool_calls": [appel]},
+            {"role": "tool", "tool_call_id": "call_ask", "content": "{\"status\":\"cancelled\",\"unanswered\":true,\"message\":\"…\"}"}]),
         "attente",
         donnees_du_tour("", Some(json!({"genre": "sur-prises", "appel": "call_ask", "demande": {"kind": "choice"}}))),
         None,

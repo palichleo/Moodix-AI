@@ -44,6 +44,7 @@ pub fn routes() -> Router<Etat> {
         .route("/api/chat", route_post(chat))
         .route("/api/context", route_post(compter))
         .route("/api/history/title", route_post(nommer))
+        .route("/api/montages/arrange", route_post(arranger))
 }
 
 /// La boucle du serveur, avec ce qu'elle partage avec lui.
@@ -484,7 +485,17 @@ impl Demander for PourUnPassage {
                     Ok(corps) => Ok(ReponseDuPassage::Corps(corps)),
                     Err(echec) => Err(moodix_agent::passages::demande::Echec::Autre(echec.probleme().texte())),
                 },
-                Err(echec) => Err(moodix_agent::passages::demande::Echec::Autre(echec.probleme().texte())),
+                Err(echec) => {
+                    let probleme = echec.probleme();
+                    match (probleme.code, probleme.valeur("statut").and_then(|s| s.parse().ok())) {
+                        // Le moteur a répondu, et refusé : son statut, comme `response.ok` faux.
+                        (Code::MoteurRefuseRequete, Some(statut)) => Ok(ReponseDuPassage::Refusee {
+                            statut,
+                            texte: probleme.valeur("texte").unwrap_or_default().to_string(),
+                        }),
+                        _ => Err(moodix_agent::passages::demande::Echec::Autre(probleme.texte())),
+                    }
+                }
             }
         }
     }
@@ -569,4 +580,147 @@ async fn nommer(State(etat): State<Etat>, requete: Request) -> Resultat {
         StatusCode::OK,
         &json!({ "conversation": crate::routes::donnees::vue_historique(&etat, renommee) }),
     ))
+}
+
+/// Les créations du projet, la plus récente d'abord (`projectRuns`), celle de la conversation ouverte comprise.
+async fn creations_du_projet(etat: &Etat, projet: &str, ouverte: Option<String>) -> Result<Vec<Value>, Probleme> {
+    let historique = reglages::lire(&etat.base, Cle::Preferences)
+        .await?
+        .and_then(|p| p.get("saveHistory").cloned())
+        != Some(Value::Bool(false));
+    let session = etat.session.clone();
+    let projet = projet.to_string();
+    etat.base
+        .faire(move |connexion| {
+            let mut ids: Vec<String> = ouverte.into_iter().collect();
+            if historique {
+                for resume in moodix_store::conversations::liste(connexion)? {
+                    let son = resume
+                        .get("projectId")
+                        .and_then(Value::as_str)
+                        .filter(|p| !p.is_empty())
+                        .unwrap_or("inbox");
+                    let id = resume.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
+                    if son == projet && !ids.contains(&id) {
+                        ids.push(id);
+                    }
+                }
+            }
+            let mut creations = Vec::new();
+            for id in &ids {
+                if let Ok(liste) = moodix_store::prises::liste(connexion, &session, id, false, false) {
+                    creations.extend(liste);
+                }
+            }
+            creations.sort_by(|a, b| {
+                let date =
+                    |c: &Map<String, Value>| c.get("createdAt").and_then(Value::as_str).unwrap_or("").to_string();
+                date(b).cmp(&date(a))
+            });
+            Ok(creations.into_iter().map(Value::Object).collect())
+        })
+        .await
+}
+
+/// `/api/montages/arrange` : le plan d'une demande écrite dans la Bobine (« invente la suite »), demandé au modèle de
+/// chat à part ; rien n'est créé ni posé ici (la page pose le plan).
+async fn arranger(State(etat): State<Etat>, requete: Request) -> Resultat {
+    let entree = objet(requete).await?;
+    let projet = contexte::projet_de(&json!({"project": entree.get("project")}));
+    let dit = |valeur: Option<&Value>| match valeur {
+        Some(Value::String(texte)) => moodix_store::texte::debut(texte, 2000).to_string(),
+        Some(_) | None => String::new(),
+    };
+    let demande = dit(entree.get("request"));
+    let avant: Vec<Value> = entree
+        .get("previous")
+        .and_then(Value::as_array)
+        .map(|liste| {
+            liste
+                .iter()
+                .filter(|item| item.is_object() && !dit(item.get("request")).trim().is_empty())
+                .map(|item| json!({"request": dit(item.get("request")), "say": dit(item.get("say"))}))
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    let avant = avant[avant.len().saturating_sub(3)..].to_vec();
+    if demande.trim().is_empty() {
+        return Err(Probleme::new(Code::ArrangeDemandeVide).into());
+    }
+    let bobine = Value::Object(moodix_store::bobines::modele::verifier(
+        entree.get("montage").unwrap_or(&Value::Null),
+        &moodix_store::instants::maintenant(),
+    )?);
+    let ouverte = entree.get("conversationId").and_then(Value::as_str).map(str::to_string);
+    let prises = creations_du_projet(&etat, &projet, ouverte).await?;
+    let distribution = moodix_store::distribution::lire(&etat.base, &projet)
+        .await
+        .ok()
+        .and_then(|d| d.get("members").and_then(Value::as_array).cloned())
+        .unwrap_or_default();
+    let consignes = reglages::lire(&etat.base, Cle::Consignes)
+        .await?
+        .and_then(|c| c.as_str().map(str::to_string))
+        .unwrap_or_default();
+    let place = etat
+        .file
+        .prendre(
+            moodix_core::file::Demande::new(Genre::DemandeChat, &[(Lieu::ModeleChat, Acces::Seul)], true),
+            moodix_core::file::Politique::SiLibre,
+        )
+        .await
+        .map_err(|_| Probleme::new(Code::BoucleReponseEnCours))?;
+    let (fournisseur, vue) = modele_actuel(&etat).await?;
+    let pret = etat.distants.modele.connexion().is_some() || etat.moteurs.chat.etat_seul() == EtatModele::Ready;
+    let modele = PourUnPassage {
+        fournisseur,
+        etat: EtatDuPassage {
+            pret,
+            vision: vue.vision,
+            local: vue.local,
+        },
+    };
+    // La longueur d.une prise est lue par une fonction que le passage garde pendant sa demande (`Longueur`, sans
+    // `Sync`) : la demande est tenue sur ce fil, le temps d.attendre le modèle.
+    let longueur = |source: &Value| {
+        prises
+            .iter()
+            .find(|c| c.get("id") == source.get("runId") && c.get("conversationId") == source.get("conversationId"))
+            .and_then(|c| moodix_agent::passages::arrangeur::bobine::secondes_de_prise(Some(c)))
+    };
+    let demande_json = json!(demande);
+    let faite = moodix_agent::passages::arrangeur::demande::Demande {
+        bobine: &bobine,
+        prises: &prises,
+        longueur_de: Some(&longueur),
+        demande: &demande_json,
+        avant: &avant,
+        preferences: &consignes,
+        plus: 40.0,
+        simple: vue.local,
+        distribution: &distribution,
+    };
+    let delai = std::time::Duration::from_secs(90);
+    let fait = tokio::task::block_in_place(|| {
+        tokio::runtime::Handle::current().block_on(moodix_agent::passages::arrangeur::arranger(
+            &faite,
+            &modele,
+            delai,
+            Some(place.annulation()),
+        ))
+    });
+    drop(place);
+    match fait {
+        Ok(arrange) => Ok(json(
+            StatusCode::OK,
+            &json!({ "arrangement": arrange.lu.plan, "problems": arrange.lu.problemes }),
+        )),
+        Err(moodix_agent::passages::arrangeur::PasDePlan::Raison(raison)) => Err(raison.statut(502).into()),
+        Err(moodix_agent::passages::arrangeur::PasDePlan::Echec(moodix_agent::passages::demande::Echec::Delai)) => {
+            Err(Probleme::new(Code::ModeleChatDelai).avec("secondes", 90).into())
+        }
+        Err(moodix_agent::passages::arrangeur::PasDePlan::Echec(echec)) => {
+            Err(Probleme::interne(format!("{echec:?}")).into())
+        }
+    }
 }

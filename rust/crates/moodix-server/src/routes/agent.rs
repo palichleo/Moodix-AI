@@ -16,7 +16,6 @@ pub fn routes() -> Router<Etat> {
 pub const NON_PORTEES: &[RouteConnue] = &[
     post("/api/studio/enrich", Agent, 6),
     post("/api/montages/describe", Agent, 6),
-    post("/api/montages/arrange", Agent, 6),
     post("/api/gallery/analysis", Agent, 6),
     post("/api/gallery/review", Agent, 6),
     post("/api/gallery/read", Agent, 6),

@@ -353,6 +353,43 @@ pub fn a_garder(messages: &[Value]) -> Vec<Value> {
         .collect()
 }
 
+/// Pendant qu'un passage répond : la ligne du tour réécrite toutes les deux secondes avec ce qui est reçu.
+async fn garder_en_route(services: Arc<Services>, vivant: Arc<Vivant>, cree_le: String) {
+    let mut deja = (0, 0);
+    loop {
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        let (etat, donnees) = vivant
+            .etat
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let maintenant = (donnees.texte.len(), donnees.raisonnement.len());
+        if maintenant == deja {
+            continue;
+        }
+        deja = maintenant;
+        let Ok(json) = serde_json::to_value(&donnees) else {
+            continue;
+        };
+        let ligne = tours::Ligne {
+            id: vivant.id.clone(),
+            conversation: vivant.conversation.clone(),
+            etat: etat.nom().into(),
+            cree_le: cree_le.clone(),
+            modifie_le: String::new(),
+            en_cours: None,
+            json,
+        };
+        if let Err(probleme) = services
+            .base
+            .faire(move |connexion| tours::ecrire(connexion, &ligne))
+            .await
+        {
+            tracing::warn!("Réponse en cours non gardée : {probleme}");
+        }
+    }
+}
+
 /// Ce qu'un passage relaie : chaque morceau du modèle, sur le fil, pour les pages qui suivent ce tour.
 struct RelaisDuFil {
     fil: Arc<Fil>,
@@ -628,6 +665,13 @@ impl Conduite {
                 place_arret.annulee().await;
                 arret.annuler();
             });
+            // Ce que le modèle a écrit jusque-là est gardé toutes les deux secondes (la page le gardait ainsi) : le
+            // serveur coupé net, la reprise le retrouve dans la ligne du tour.
+            let garde = tokio::spawn(garder_en_route(
+                self.services.clone(),
+                self.vivant.clone(),
+                self.cree_le.clone(),
+            ));
             let resultat = passage::passer(
                 passage::Entree {
                     base: &self.services.base,
@@ -646,10 +690,12 @@ impl Conduite {
             )
             .await;
             suivi.abort();
+            garde.abort();
             drop(place);
             self.reflexion = relais.reflexion.map(|depuis| {
                 let secondes = relais.reflexion_finie.unwrap_or_else(|| depuis.elapsed().as_secs_f64());
-                (secondes * 10.0).round() / 10.0
+                // Comme la page la comptait (reflection.mjs) : en secondes entières, une au moins.
+                secondes.round().max(1.0)
             });
             let mut sortie = match resultat {
                 Ok(sortie) => sortie,
@@ -1409,6 +1455,15 @@ impl Boucle {
         if etat == EtatTour::Attente
             && let Some(Attente::SurPrises { appel, .. }) = donnees.attente.clone()
         {
+            // La conversation gardée pendant l'attente donnait à son appel ouvert le résultat « resté sans suite »
+            // (`closedCalls`) : il part, la réponse de l'utilisateur prend sa place.
+            conduite.messages.retain(|message| {
+                !(message["role"] == "tool"
+                    && message["tool_call_id"] == appel.as_str()
+                    && message["content"]
+                        .as_str()
+                        .is_some_and(|contenu| contenu.contains("\"unanswered\":true")))
+            });
             self.vivants.lock().await.push(vivant);
             tokio::spawn(async move {
                 let fin = conduite.reprendre_l_attente(&appel).await;
