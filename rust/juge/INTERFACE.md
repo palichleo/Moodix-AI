@@ -77,10 +77,19 @@ vérifié par le juge, `rust/juge/boucle.mjs`.**
 l'ancien serveur (au crochet d'un commit), puis est passée aux trois passages suivants sur l'ancien et à tous sur
 Rust : sa condition attend 10 s, après un rechargement, que les tuiles des prises 951 et 954 soient dessinées.
 
+Sur Rust, une fois chacune, puis passées aux passages suivants sans rien changer : « Archives : la tête reste en haut
+quand la planche défile (1280 × 380) » (la planche pas encore remplie quand elle est mesurée : « rien à mesurer ») ;
+« Compris : nouvelle conversation après lui » et « « # » dans la saisie », dans le même passage (le panneau des
+conversations pas encore ouvert). Le passage suivant, en copie détaillée, les a passées toutes.
+
 ## Dernier passage
 
 Trois passages de suite sur le serveur Rust (mise au point) : **441/441, 441/441, 441/441** ; puis l'ancien serveur :
-**441/441**.
+**441/441**. Après la dernière fusion de moodix-rust (c0ab683f, la relecture de la boucle) : un passage sur Rust,
+**441/441** (247,8 s, 77,7 Mo à la fin), et `rust/juge/coupures.mjs` : **46/46** (avec
+`MOODIX_JUGE_MODELES` sur le dossier de modèles que les réglages de l'utilisateur nomment ; sans lui, 15/15, les
+coupures des créations passées ; avec un dossier où le workflow ne trouve pas ses fichiers, le script s'arrête au cas
+7, ligne 249, au lieu de le passer).
 
 ## Le programme livré
 
@@ -91,7 +100,8 @@ ces routes : les prises posées par les étapes (Archives, Studio, fenêtre d'un
 retours du Studio), le Cloud, les étapes du chat, et à leur suite celles des Paramètres qui voyaient encore l'état
 « prêt » imité (Moodix AI, Ajouter un LLM, Application, Ordinateur et moteurs). Aucune autre étape n'a échoué :
 l'optimisation ne change rien de ce que la page voit. Mémoire du serveur à la fin : 52,9 Mo (ensemble de travail),
-31 Mo privée.
+31 Mo privée. Refait après la dernière fusion (42,41 Mio) : les mêmes 282 étapes passées, les mêmes 154 en échec, une
+à une ; 53,5 Mo à la fin.
 
 ## Mesures
 
