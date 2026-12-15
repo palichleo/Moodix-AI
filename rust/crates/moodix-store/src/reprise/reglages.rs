@@ -111,7 +111,7 @@ fn journal_repris(connexion: &Connection, data: &Path, rapport: &mut Rapport) ->
         return Ok(());
     };
     for ligne in texte.split('\n').filter(|ligne| !ligne.is_empty()) {
-        let Ok(lue) = serde_json::from_str::<Value>(ligne) else {
+        let Ok(lue) = moodix_core::json::lire(ligne.as_bytes()) else {
             rapport.ecarter(PARTIE, "ligne illisible");
             continue;
         };

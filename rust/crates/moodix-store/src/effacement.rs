@@ -207,7 +207,7 @@ fn effacer(source: &Source, lieux: &Lieux<'_>, travaux: &mut Vec<String>) -> Eff
     let travail = fiche
         .as_ref()
         .and_then(|fiche| fs::read(fiche).ok())
-        .and_then(|octets| serde_json::from_slice::<Value>(&octets).ok())
+        .and_then(|octets| moodix_core::json::lire(&octets).ok())
         .and_then(|lue| lue.get("jobId").and_then(Value::as_str).map(str::to_string))
         .filter(|travail| motifs::uuid().is_match(&travail.to_ascii_lowercase()));
     for cible in [chemin, image, fiche].into_iter().flatten() {
@@ -262,7 +262,7 @@ fn nettoyer_journal(donnees: &Path, travaux: &[String]) {
     let mut a_retirer = false;
     for ligne in &lignes {
         let lue = (!ligne.is_empty())
-            .then(|| serde_json::from_str::<Value>(ligne).ok())
+            .then(|| moodix_core::json::lire(ligne.as_bytes()).ok())
             .flatten();
         if let Some(lue) = &lue
             && lue.get("event").and_then(Value::as_str) == Some("start")

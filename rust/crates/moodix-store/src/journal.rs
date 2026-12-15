@@ -56,7 +56,7 @@ pub fn lignes(connexion: &Connection) -> rusqlite::Result<Vec<Value>> {
     let lignes = requete.query_map([], |ligne| ligne.get::<_, String>(0))?;
     let mut lues = Vec::new();
     for ligne in lignes {
-        lues.push(serde_json::from_str(&ligne?).unwrap_or(Value::Null));
+        lues.push(moodix_core::json::lire(ligne?.as_bytes()).unwrap_or(Value::Null));
     }
     Ok(lues)
 }

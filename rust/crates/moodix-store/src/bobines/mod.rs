@@ -109,7 +109,12 @@ fn nom_dans_le_texte(texte: &str) -> Option<String> {
             }
         }
         if let Some(fin) = fin {
-            return Some(serde_json::from_str::<String>(&format!("\"{}\"", &reste[..fin])).unwrap_or_default());
+            return Some(
+                moodix_core::json::lire(format!("\"{}\"", &reste[..fin]).as_bytes())
+                    .ok()
+                    .and_then(|nom| nom.as_str().map(str::to_string))
+                    .unwrap_or_default(),
+            );
         }
     }
     None
@@ -130,7 +135,7 @@ enum Lue {
 }
 
 fn lire_texte(texte: &str) -> Lue {
-    match serde_json::from_str::<Value>(texte) {
+    match moodix_core::json::lire(texte.as_bytes()) {
         Ok(valeur) => match modele::verifier(&valeur, &instants::maintenant()) {
             Ok(bobine) => Lue::Bonne(bobine),
             Err(probleme) => Lue::Illisible(probleme),
@@ -467,7 +472,7 @@ pub async fn deplacer_projet(base: &Base, de: &str, vers: &str) -> Result<Value,
         for ligne in lignes(&transaction, &de, false)? {
             if ouverte(&transaction, &vers, &ligne.id)?.is_some() {
                 let id = uuid::Uuid::new_v4().to_string();
-                let texte = match serde_json::from_str::<Value>(&ligne.texte) {
+                let texte = match moodix_core::json::lire(ligne.texte.as_bytes()) {
                     Ok(Value::Object(mut bobine)) => {
                         bobine.insert("id".into(), json!(id));
                         serde_json::to_string_pretty(&bobine).map_err(Probleme::interne)?
@@ -587,7 +592,7 @@ pub async fn sons_importes(base: &Base, projet_choisi: &str) -> Result<Option<BT
     let lignes = dans(base, move |connexion| lignes(connexion, &projet_choisi, true)).await?;
     let mut nommes = BTreeSet::new();
     for ligne in lignes {
-        let Ok(bobine) = serde_json::from_str::<Value>(&ligne.texte) else {
+        let Ok(bobine) = moodix_core::json::lire(ligne.texte.as_bytes()) else {
             return Ok(None);
         };
         let versions = [Some(&bobine), bobine.get("archived")];

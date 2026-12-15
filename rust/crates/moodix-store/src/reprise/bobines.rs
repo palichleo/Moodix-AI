@@ -91,7 +91,7 @@ fn lire_fichier(chemin: &Path) -> Result<(String, String), String> {
 
 /// Ce que la liste dira de sa date : son `updatedAt` s'il se lit, sinon la date de son ancien fichier.
 fn modifiee_le(texte: &str, date_du_fichier: &str) -> String {
-    serde_json::from_str::<Value>(texte)
+    moodix_core::json::lire(texte.as_bytes())
         .ok()
         .and_then(|valeur| modele::verifier(&valeur, date_du_fichier).ok())
         .and_then(|bobine| bobine.get("updatedAt").and_then(Value::as_str).map(str::to_string))
@@ -132,7 +132,7 @@ pub fn reprendre(
                     continue;
                 }
             };
-            if serde_json::from_str::<Value>(&texte)
+            if moodix_core::json::lire(texte.as_bytes())
                 .ok()
                 .and_then(|valeur| modele::verifier(&valeur, &date).ok())
                 .is_none()

@@ -103,7 +103,7 @@ fn etat_de(connexion: &rusqlite::Connection, cle: &str) -> Result<Etat, Probleme
         return Ok(Etat::default());
     };
     let couleurs = couleurs
-        .and_then(|texte| serde_json::from_str::<Value>(&texte).ok())
+        .and_then(|texte| moodix_core::json::lire(texte.as_bytes()).ok())
         .and_then(|valeur| couleurs_valides(&valeur));
     Ok(Etat { version, couleurs })
 }
@@ -335,7 +335,7 @@ pub fn connues(connexion: &rusqlite::Connection) -> Result<std::collections::Has
     for ligne in lignes {
         let (cle, version, couleurs) = ligne.map_err(sql)?;
         let couleurs = couleurs
-            .and_then(|texte| serde_json::from_str::<Value>(&texte).ok())
+            .and_then(|texte| moodix_core::json::lire(texte.as_bytes()).ok())
             .and_then(|valeur| couleurs_valides(&valeur));
         connues.insert(cle, Etat { version, couleurs });
     }

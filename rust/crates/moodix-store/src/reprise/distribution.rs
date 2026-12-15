@@ -43,7 +43,7 @@ pub fn reprendre(
         rapport.compter(PARTIE, "fichiers lus", 1);
         let membres = fs::read_to_string(racine.join(&nom))
             .ok()
-            .and_then(|texte| serde_json::from_str::<Value>(&texte).ok())
+            .and_then(|texte| moodix_core::json::lire(texte.as_bytes()).ok())
             .and_then(|valeur| valeur.get("members").and_then(Value::as_array).cloned());
         let Some(membres) = membres else {
             rapport.compter(PARTIE, "fichiers ecartes", 1);

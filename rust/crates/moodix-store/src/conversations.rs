@@ -141,7 +141,7 @@ const COLONNES_RESUME: &str = "id, titre_montre, cree_le, modifie_le, incomplete
 fn resume(ligne: &Row<'_>) -> rusqlite::Result<Value> {
     let apercu: Option<String> = ligne.get(7)?;
     let apercu = apercu
-        .and_then(|texte| serde_json::from_str::<Value>(&texte).ok())
+        .and_then(|texte| moodix_core::json::lire(texte.as_bytes()).ok())
         .unwrap_or(Value::Null);
     Ok(json!({
         "id": ligne.get::<_, String>(0)?,
@@ -186,7 +186,7 @@ pub fn sources_apercu(messages: &[Value]) -> Vec<Value> {
         let role = message.get("role").and_then(Value::as_str);
         if role == Some("tool")
             && let Some(Value::String(contenu)) = message.get("content")
-            && let Ok(resultat) = serde_json::from_str::<Value>(contenu)
+            && let Ok(resultat) = moodix_core::json::lire(contenu.as_bytes())
         {
             match resultat.get("run_id").and_then(Value::as_str).filter(|id| est_uuid(id)) {
                 Some(id) => sources.push(json!({ "kind": "generation", "runId": id })),
@@ -316,7 +316,7 @@ pub fn messages_de(connexion: &Connection, id: &str) -> Result<Vec<Value>, Probl
         .sql()?;
     let mut messages = Vec::new();
     for texte in lignes {
-        messages.push(serde_json::from_str(&texte.sql()?).map_err(Probleme::interne)?);
+        messages.push(moodix_core::json::lire(texte.sql()?.as_bytes()).map_err(Probleme::interne)?);
     }
     Ok(messages)
 }

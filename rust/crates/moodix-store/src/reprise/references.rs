@@ -43,7 +43,7 @@ struct Lu {
 fn json_sur(chemin: &Path, max: u64) -> Result<Value, String> {
     fichier_sur(chemin, max).map_err(|erreur| format!("fichier non sûr ({erreur})"))?;
     let texte = fs::read_to_string(chemin).map_err(|erreur| erreur.to_string())?;
-    serde_json::from_str(&texte).map_err(|_| "JSON illisible".to_string())
+    moodix_core::json::lire(texte.as_bytes()).map_err(|_| "JSON illisible".to_string())
 }
 
 /// La fiche telle que `Resources.record` l'acceptait.

@@ -106,7 +106,7 @@ pub fn champs_natifs(message: &Map<String, Value>) -> Result<Map<String, Value>,
             {
                 return Err(probleme(Code::AppelInvalide));
             }
-            if serde_json::from_str::<Value>(arguments).is_err() {
+            if moodix_core::json::lire(arguments.as_bytes()).is_err() {
                 return Err(probleme(Code::ParametresAppelInvalides));
             }
             let mut fonction = Map::new();
@@ -371,6 +371,15 @@ mod essais {
                 .code,
             Code::TexteHistoriqueInvalide
         );
+    }
+
+    #[test]
+    fn des_parametres_avec_un_demi_caractere_se_lisent_comme_en_javascript() {
+        // Un prompt coupé au milieu d'un émoji, écrit par `JSON.stringify` : `JSON.parse` le relisait.
+        let arguments = r#"{"prompt":"un renard \ud83c"}"#;
+        let entree = json!([{"role": "assistant", "content": "", "tool_calls": [{"id": "a", "type": "function", "function": {"name": "create_image", "arguments": arguments}}]}]);
+        let sortie = normaliser(Some(&entree), &mut *sans_image()).unwrap();
+        assert_eq!(sortie[0]["tool_calls"][0]["function"]["arguments"], arguments);
     }
 
     #[test]

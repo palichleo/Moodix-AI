@@ -539,7 +539,7 @@ fn lire_ligne(ligne: &Row<'_>, lues: &mut Vec<Lue>) -> rusqlite::Result<()> {
         let parametres: String = ligne.get(7)?;
         tete.insert(
             "parameters".into(),
-            serde_json::from_str(&parametres).unwrap_or_else(|_| json!({})),
+            moodix_core::json::lire(parametres.as_bytes()).unwrap_or_else(|_| json!({})),
         );
         if ligne.get::<_, String>(3)? == "native" {
             tete.insert("provider".into(), json!("native"));
@@ -553,7 +553,7 @@ fn lire_ligne(ligne: &Row<'_>, lues: &mut Vec<Lue>) -> rusqlite::Result<()> {
         let mut queue = Map::new();
         for (colonne, cle) in [(10, "analysis"), (12, "bobine")] {
             if let Some(texte) = ligne.get::<_, Option<String>>(colonne)?
-                && let Ok(valeur) = serde_json::from_str::<Value>(&texte)
+                && let Ok(valeur) = moodix_core::json::lire(texte.as_bytes())
             {
                 queue.insert(cle.into(), valeur);
             }

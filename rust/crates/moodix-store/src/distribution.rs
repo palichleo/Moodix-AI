@@ -180,7 +180,7 @@ fn lire_tous(connexion: &rusqlite::Connection, projet: &str) -> Result<Lus, Prob
         illisibles: Vec::new(),
     };
     for texte in textes {
-        let valeur: Value = serde_json::from_str(&texte).map_err(Probleme::interne)?;
+        let valeur: Value = moodix_core::json::lire(texte.as_bytes()).map_err(Probleme::interne)?;
         let maintenant = instants::maintenant();
         let quand = instants::date_gardee(valeur.get("updatedAt")).unwrap_or(maintenant);
         match verifier_membre(&valeur, &quand, None) {

@@ -63,8 +63,6 @@ pub mod motifs {
     motif!(dictee, r"^\[Dictée [0-9]+:[0-9][0-9]\]\s*");
     motif!(marque_prise, r"\[Prise ([0-9]+)\]");
     motif!(nombre_boites, " \\([0-9][0-9\u{202f}]* boîtes?\\)$");
-    motif!(titre_dans, r#""title"\s*:\s*"((?:[^"\\]|\\.){1,240})""#);
-    motif!(projet_dans, r#""projectId"\s*:\s*"([0-9a-z-]{1,80})""#);
     motif!(reference_label, r"^#ref[1-9][0-9]{0,5}$");
 }
 
@@ -131,7 +129,7 @@ pub fn legende(texte: &str) -> String {
     if !corps.starts_with('{') {
         return texte.to_string();
     }
-    let Ok(Value::Object(boites)) = serde_json::from_str::<Value>(corps) else {
+    let Ok(Value::Object(boites)) = moodix_core::json::lire(corps.as_bytes()) else {
         return texte.to_string();
     };
     let placees = boites.get("bbox_coord_space").and_then(Value::as_str) == Some("abs_centralized")
@@ -232,18 +230,6 @@ pub fn titre_montre(titre: &str, donne: bool, messages: &[Value]) -> String {
     }
 }
 
-/// Le nom d'une conversation dans un texte qui ne se lit plus (`nameIn`), 120 unités au plus.
-pub fn nom_dans(octets: &[u8]) -> String {
-    let texte = String::from_utf8_lossy(octets);
-    let Some(trouve) = motifs::titre_dans().captures(&texte).and_then(|trouve| trouve.get(1)) else {
-        return String::new();
-    };
-    match serde_json::from_str::<String>(&format!("\"{}\"", trouve.as_str())) {
-        Ok(nom) => debut(&nom, 120).to_string(),
-        Err(_) => String::new(),
-    }
-}
-
 /// Maintenant, comme `new Date().toISOString()` : UTC, à la milliseconde.
 pub fn maintenant() -> String {
     date_iso(OffsetDateTime::now_utc())
@@ -303,8 +289,6 @@ mod essais {
             motifs::dictee(),
             motifs::marque_prise(),
             motifs::nombre_boites(),
-            motifs::titre_dans(),
-            motifs::projet_dans(),
             motifs::reference_label(),
         ] {
             assert!(!source.as_str().is_empty());
@@ -371,12 +355,6 @@ mod essais {
             titre_montre("Studio · Image : un renard", true, &messages),
             "Studio · Image : un renard"
         );
-    }
-
-    #[test]
-    fn le_nom_d_un_fichier_illisible_se_lit_dans_son_texte() {
-        assert_eq!(nom_dans(br#"{"id":"x","title":"Le \"renard\"", "#), "Le \"renard\"");
-        assert_eq!(nom_dans(b"\0\0\0"), "");
     }
 
     #[test]

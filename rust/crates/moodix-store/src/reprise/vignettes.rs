@@ -66,7 +66,7 @@ pub fn reprendre(
     // Les couleurs : un fichier qui ne se lit pas n'en donne aucune, la page les refait.
     let couleurs = std::fs::read_to_string(racine.join("colors.json"))
         .ok()
-        .and_then(|texte| serde_json::from_str::<Value>(&texte).ok())
+        .and_then(|texte| moodix_core::json::lire(texte.as_bytes()).ok())
         .filter(|valeur| valeur.get("version").and_then(Value::as_i64) == Some(1))
         .and_then(|valeur| valeur.get("colors").and_then(Value::as_object).cloned());
     for (cle, valeur) in couleurs.into_iter().flatten() {

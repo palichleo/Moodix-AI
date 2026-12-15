@@ -166,7 +166,7 @@ fn ligne(rangee: &rusqlite::Row<'_>) -> rusqlite::Result<(String, String, i64)> 
 }
 
 fn lue((texte, projet, numero): (String, String, i64)) -> Result<Ligne, Probleme> {
-    match serde_json::from_str(&texte).map_err(Probleme::interne)? {
+    match moodix_core::json::lire(texte.as_bytes()).map_err(Probleme::interne)? {
         Value::Object(json) => Ok(Ligne { json, projet, numero }),
         Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Array(_) => {
             Err(Probleme::interne("fiche de référence qui n'est pas un objet"))

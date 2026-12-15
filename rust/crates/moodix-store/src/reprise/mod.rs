@@ -348,7 +348,7 @@ pub(crate) fn lire_json(chemin: &Path, max: u64) -> Lu {
         Err(erreur) if erreur.kind() == io::ErrorKind::NotFound => return Lu::Absent,
         Err(_) => return Lu::Illisible,
     }
-    match fs::read(chemin).map(|octets| serde_json::from_slice::<Value>(&octets)) {
+    match fs::read(chemin).map(|octets| moodix_core::json::lire(&octets)) {
         Ok(Ok(valeur)) => Lu::Json(valeur),
         Ok(Err(_)) | Err(_) => Lu::Illisible,
     }
