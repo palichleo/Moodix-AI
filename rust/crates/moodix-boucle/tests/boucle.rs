@@ -13,6 +13,7 @@ use futures_util::future::BoxFuture;
 use serde_json::{Map, Value, json};
 
 use moodix_agent::formulation::Formulation;
+use moodix_boucle::conduite::creation::Decision;
 use moodix_boucle::conduite::{Boucle, ModeleActuel, Modeles, Nouveau, Reponse as ReponseUtilisateur, Services};
 use moodix_boucle::contexte::{CatalogueDuChat, VueDuModele};
 use moodix_boucle::tour::DemandeDuTour;
@@ -287,6 +288,36 @@ async fn un_seul_tour_par_conversation_et_l_arret_rend_le_message() {
     assert_eq!(gardes.last().unwrap()["content"], "Réponds lentement.");
 }
 
+/// La base occupée par un autre travail quand le tour finit : il ne se dit fini qu'une fois la conversation écrite,
+/// sinon le message suivant repartirait sans elle.
+#[tokio::test(flavor = "multi_thread")]
+async fn un_tour_ne_se_dit_fini_qu_une_fois_ecrit() {
+    let monde = monde(vec![Ecrite::Jamais]);
+    let vue = monde.boucle.commencer(nouveau("Réponds lentement.")).await.unwrap();
+    let id = vue["id"].as_str().unwrap().to_string();
+    attendre_l_etat(&monde.boucle, &id, "modele").await;
+    // Le modèle a la demande : plus rien à écrire avant la fin du tour.
+    while monde.modele.recus.lock().unwrap().is_empty() {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let base = monde.services.base.clone();
+    let (tenue, est_tenue) = tokio::sync::oneshot::channel();
+    let (lacher, est_lachee) = std::sync::mpsc::channel::<()>();
+    let occupee = std::thread::spawn(move || {
+        let _connexion = base.tenir();
+        tenue.send(()).unwrap();
+        let _ = est_lachee.recv();
+    });
+    est_tenue.await.unwrap();
+    monde.boucle.arreter(&id).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(monde.boucle.lire(&id).await.unwrap()["etat"], "modele");
+    lacher.send(()).unwrap();
+    occupee.join().unwrap();
+    attendre_l_etat(&monde.boucle, &id, "interrompu").await;
+    assert!(messages(&monde).await.1);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn une_question_entre_deux_prises_attend_sa_reponse_puis_le_modele_reprend() {
     let monde = monde(vec![
@@ -329,6 +360,74 @@ async fn une_question_entre_deux_prises_attend_sa_reponse_puis_le_modele_reprend
     let recus = monde.modele.recus.lock().unwrap().clone();
     assert_eq!(recus.len(), 2);
     assert!(recus[1]["messages"].to_string().contains("chosen"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn une_decision_d_une_carte_d_avant_ne_coupe_pas_une_question() {
+    let monde = monde(vec![
+        Ecrite::Morceaux(vec![
+            appel(
+                "ask_between",
+                &json!({"question": "Laquelle garder ?", "takes": [2, 3]}),
+            ),
+            fin("tool_calls"),
+        ]),
+        Ecrite::Morceaux(vec![texte("Entendu, la 3."), fin("stop")]),
+    ]);
+    let vue = monde
+        .boucle
+        .commencer(nouveau("Entre [Prise 2] et [Prise 3], aide-moi."))
+        .await
+        .unwrap();
+    let id = vue["id"].as_str().unwrap().to_string();
+    attendre_l_etat(&monde.boucle, &id, "attente").await;
+    // « Refuser » d'une proposition restée dans un autre onglet : refusé à sa page, la question attend encore.
+    let refus = monde
+        .boucle
+        .decider(&id, "une-carte-d-avant".into(), Decision::Refuser { carte: false })
+        .await
+        .unwrap_err();
+    assert_eq!(refus.code, moodix_core::Code::BoucleTourSansAttente);
+    assert_eq!(monde.boucle.lire(&id).await.unwrap()["etat"], "attente");
+    monde
+        .boucle
+        .repondre(
+            &id,
+            ReponseUtilisateur::SurPrises(json!({"status": "chosen", "take": 3})),
+        )
+        .await
+        .unwrap();
+    attendre_l_etat(&monde.boucle, &id, "fini").await;
+    assert_eq!(messages(&monde).await.0[3]["content"], "Entendu, la 3.");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn arrete_pendant_qu_il_attend_sa_place_il_s_arrete_aussitot() {
+    let monde = monde(vec![Ecrite::Morceaux(vec![texte("Bonjour."), fin("stop")])]);
+    // La réponse d'une autre conversation tient le modèle de chat.
+    let tenue = monde
+        .services
+        .file
+        .prendre(
+            moodix_core::file::Demande::new(
+                moodix_core::file::Genre::ReponseChat,
+                &[(Lieu::ModeleChat, Acces::Seul)],
+                true,
+            ),
+            moodix_core::file::Politique::SiLibre,
+        )
+        .await
+        .unwrap();
+    let vue = monde.boucle.commencer(nouveau("Bonjour ?")).await.unwrap();
+    let id = vue["id"].as_str().unwrap().to_string();
+    attendre_l_etat(&monde.boucle, &id, "modele").await;
+    monde.boucle.arreter(&id).await.unwrap();
+    attendre_l_etat(&monde.boucle, &id, "interrompu").await;
+    assert!(
+        monde.modele.recus.lock().unwrap().is_empty(),
+        "le modèle n'est jamais demandé"
+    );
+    drop(tenue);
 }
 
 #[tokio::test(flavor = "multi_thread")]

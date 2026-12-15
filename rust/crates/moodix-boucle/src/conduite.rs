@@ -431,10 +431,15 @@ pub fn a_garder(messages: &[Value]) -> Vec<Value> {
 }
 
 /// Pendant qu'un passage répond : la ligne du tour réécrite toutes les deux secondes avec ce qui est reçu.
-async fn garder_en_route(services: Arc<Services>, vivant: Arc<Vivant>, cree_le: String) {
+/// `assez` l'arrête ENTRE deux écritures, jamais pendant : coupée, une écriture déjà partie passait après celle de la
+/// suite, et le tour fini redevenait « en cours » dans la base.
+async fn garder_en_route(services: Arc<Services>, vivant: Arc<Vivant>, cree_le: String, assez: Annulation) {
     let mut deja = (0, 0);
     loop {
-        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        tokio::select! {
+            () = tokio::time::sleep(std::time::Duration::from_secs(2)) => {}
+            () = assez.annulee() => return,
+        }
         let (etat, donnees) = vivant
             .etat
             .lock()
@@ -547,15 +552,7 @@ impl Conduite {
 
     /// Écrit le tour (son état, l'effet commencé) et, s'il le faut, la conversation : dans une transaction.
     async fn ecrire(&mut self, etat: EtatTour, en_cours: Option<&Effet>, conversation: bool) -> Result<(), Probleme> {
-        let donnees = {
-            let mut garde = self
-                .vivant
-                .etat
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            garde.0 = etat;
-            garde.1.clone()
-        };
+        let donnees = self.donnees();
         let ligne = tours::Ligne {
             id: self.vivant.id.clone(),
             conversation: self.vivant.conversation.clone(),
@@ -605,7 +602,17 @@ impl Conduite {
                 tours::ecrire(connexion, &ligne)?;
                 Ok(resume)
             })
-            .await?;
+            .await;
+        // L'état ne se dit qu'une fois écrit : « fini » annoncé avant, le message suivant repartait d'une conversation
+        // sans la dernière réponse. Un tour qui finit finit quand même si la base refuse.
+        if ecrite.is_ok() || etat.fini() {
+            self.vivant
+                .etat
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .0 = etat;
+        }
+        let ecrite = ecrite?;
         if let Some(resume) = ecrite {
             self.revision = resume.get("revision").and_then(Value::as_i64);
             self.services.fil.publier(
@@ -738,19 +745,18 @@ impl Conduite {
             let demande = self.demande_au_modele(&compteurs, muet, distant);
             let catalogue = self.services.modeles.catalogue().await?;
             self.ecrire(EtatTour::Modele, None, false).await?;
-            let place = self
-                .services
-                .file
-                .prendre(
+            // Sa place attendue derrière la réponse d'une autre conversation : « Arrêter » la quitte aussitôt.
+            let place = tokio::select! {
+                prise = self.services.file.prendre(
                     moodix_core::file::Demande::new(
                         moodix_core::file::Genre::ReponseChat,
                         &self.services.modeles.lieux_d_une_reponse(),
                         true,
                     ),
                     Politique::Attendre,
-                )
-                .await
-                .map_err(|_| Arret::Arrete)?;
+                ) => prise.map_err(|_| Arret::Arrete)?,
+                () = annulation.annulee() => return Err(Arret::Arrete),
+            };
             let mut lectures = compteurs.lectures_comptees;
             let mut relais = RelaisDuFil {
                 fil: self.services.fil.clone(),
@@ -768,10 +774,12 @@ impl Conduite {
             });
             // Ce que le modèle a écrit jusque-là est gardé toutes les deux secondes (la page le gardait ainsi) : le
             // serveur coupé net, la reprise le retrouve dans la ligne du tour.
+            let assez = Annulation::new();
             let garde = tokio::spawn(garder_en_route(
                 self.services.clone(),
                 self.vivant.clone(),
                 self.cree_le.clone(),
+                assez.clone(),
             ));
             let resultat = passage::passer(
                 passage::Entree {
@@ -792,7 +800,8 @@ impl Conduite {
             )
             .await;
             suivi.abort();
-            garde.abort();
+            assez.annuler();
+            let _ = garde.await;
             drop(place);
             self.reflexion = relais.reflexion.map(|depuis| {
                 let secondes = relais.reflexion_finie.unwrap_or_else(|| depuis.elapsed().as_secs_f64());
@@ -947,13 +956,7 @@ impl Conduite {
                         });
                     });
                     self.ecrire(EtatTour::Attente, None, false).await?;
-                    let dit = tokio::select! {
-                        reponse = self.reponses.recv() => reponse,
-                        () = annulation.annulee() => None,
-                    };
-                    let Some(Reponse::SurPrises(dit)) = dit else {
-                        return Err(Arret::Arrete);
-                    };
+                    let dit = self.reponse_sur_prises().await?;
                     self.changer(|d| d.attente = None);
                     self.resultat_texte(&id, moodix_core::json::ecrire(&dit));
                     self.vue_suivante(EtatTour::Outil).await?;
@@ -1251,9 +1254,9 @@ impl Conduite {
         lire(ici, arguments).await
     }
 
-    /// Plusieurs prises lues ensemble (`outputs`) : ce que chacune est, et leurs images. La planche d'une seule image
-    /// (`contactSheet`) se dessinait dans la page ; ici, leurs images suivent une à une, comme la page le faisait
-    /// quand la planche ne se dessinait pas.
+    /// Plusieurs prises lues ensemble (`outputs`) : ce que chacune est, et une image de toutes, chacune sous son numéro
+    /// (`contactSheet`, dessinée par le serveur) ; quand elle ne se dessine pas, leurs images suivent une à une, comme
+    /// la page le faisait.
     async fn lire_des_prises(&mut self, appel: &str, prises: &[Value]) -> Result<(), Probleme> {
         let numeros: Vec<String> = prises
             .iter()
@@ -1332,9 +1335,28 @@ impl Conduite {
             let mut parties = vec![
                 json!({"type": "text", "text": format!("Planche des prises {} : chaque image sous son numéro. Copies compressées, pixels temporaires pour ce tour uniquement.", numeros_vus.join(", "))}),
             ];
+            let planche = self
+                .services
+                .creations
+                .planche(
+                    vues.iter()
+                        .map(|(p, lue)| {
+                            (
+                                format!("PRISE {}", moodix_agent::valeur::dit(p.get("take"))),
+                                lue.images[0].clone(),
+                            )
+                        })
+                        .collect(),
+                )
+                .await;
+            let images: Vec<String> = match planche {
+                Some(planche) => vec![planche],
+                None => vues.iter().map(|(_, lue)| lue.images[0].clone()).collect(),
+            };
             parties.extend(
-                vues.iter()
-                    .map(|(_, lue)| json!({"type": "image_url", "image_url": {"url": lue.images[0]}})),
+                images
+                    .iter()
+                    .map(|url| json!({"type": "image_url", "image_url": {"url": url}})),
             );
             self.messages
                 .push(json!({"role": "user", "internal": true, "outputId": id_sortie, "content": parties}));
@@ -1838,18 +1860,30 @@ impl Conduite {
 
     /// Une question reprise après un redémarrage : sa réponse écrite, puis le modèle reprend.
     async fn reprendre_l_attente(&mut self, appel: &str) -> Result<(), Arret> {
-        let annulation = self.vivant.annulation.clone();
-        let dit = tokio::select! {
-            reponse = self.reponses.recv() => reponse,
-            () = annulation.annulee() => None,
-        };
-        let Some(Reponse::SurPrises(dit)) = dit else {
-            return Err(Arret::Arrete);
-        };
+        let dit = self.reponse_sur_prises().await?;
         self.changer(|d| d.attente = None);
         self.resultat_texte(appel, moodix_core::json::ecrire(&dit));
         self.vue_suivante(EtatTour::Outil).await?;
         self.boucle().await
+    }
+
+    /// La réponse de l'utilisateur à une question sur des prises. Une décision sur une proposition qui arrive là (une
+    /// carte d'avant restée dans un autre onglet) lui est refusée ; la question attend encore.
+    async fn reponse_sur_prises(&mut self) -> Result<Value, Arret> {
+        let annulation = self.vivant.annulation.clone();
+        loop {
+            let recue = tokio::select! {
+                reponse = self.reponses.recv() => reponse,
+                () = annulation.annulee() => None,
+            };
+            match recue {
+                Some(Reponse::SurPrises(dit)) => return Ok(dit),
+                Some(Reponse::Decision(decidee)) => {
+                    let _ = decidee.retour.send(Err(Probleme::new(Code::BoucleTourSansAttente)));
+                }
+                None => return Err(Arret::Arrete),
+            }
+        }
     }
 
     /// Chaque prise a-t-elle l'avis demandé ?

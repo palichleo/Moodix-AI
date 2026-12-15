@@ -4,6 +4,7 @@
 //! - `ondes` : l'onde d'un son pour sa vignette.
 //! - `ffmpeg` : le programme FFmpeg, trouvé ou téléchargé, lancé lié à Moodix ; `sonde` : ce que dit un fichier.
 //! - `film` : l'onde et la bande d'images d'une prise ; `image_fixe` : la première ou la dernière image d'une vidéo.
+//! - `copie`, `planche` : ce que le modèle de chat regarde (une copie réduite, plusieurs prises ou une vidéo en une image).
 //! - `sons` : les sons apportés de l'ordinateur pour les bobines.
 //! - `zip` : plusieurs prises téléchargées en une archive.
 //! - `assemblage` : un film assemblé de prises (ce que faisait runner/video/montage.py).
@@ -20,6 +21,7 @@ pub mod fiche;
 pub mod film;
 pub mod image_fixe;
 pub mod ondes;
+pub mod planche;
 pub mod sonde;
 pub mod sons;
 pub mod zip;

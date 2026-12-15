@@ -238,6 +238,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         boucle: std::sync::OnceLock::new(),
         lectures: std::sync::Mutex::default(),
         essais_de_nom: std::sync::Mutex::default(),
+        derniere_creation: std::sync::Mutex::default(),
         dossiers,
         base,
         page,

@@ -10,7 +10,8 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { demarrer, demander, preparer } from './serveurs.mjs';
+import { demarrer, demander, navigateur, navigateurPresent, preparer } from './serveurs.mjs';
+import { lancerCloud } from './faux/cloud.mjs';
 
 const ici = dirname(fileURLToPath(import.meta.url)),
   rust = join(ici, '..'),
@@ -27,11 +28,11 @@ const verifier = (nom, vrai, detail = '') => {
 };
 
 /** Le serveur Rust relancé sur un dossier déjà repris (sans nouvelle reprise). */
-async function relancer(dossiers) {
+async function relancer(dossiers, port = 0) {
   const processus = spawn(
     moodix,
-    ['serve', '--port', '0', '--data-dir', dossiers.nouvelles, '--models-dir', dossiers.modeles, '--public-dir', join(depot, 'public')],
-    { cwd: depot, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, RUST_LOG: 'warn', MOODIX_COFFRE: 'fichier' } },
+    ['serve', '--port', String(port), '--data-dir', dossiers.nouvelles, '--models-dir', dossiers.modeles, '--public-dir', join(depot, 'public')],
+    { cwd: depot, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, RUST_LOG: 'warn', MOODIX_COFFRE: 'fichier', MOODIX_FOURNISSEURS: cloud.base } },
   );
   const url = await new Promise((ok, non) => {
     let dit = '';
@@ -85,15 +86,26 @@ function client(serveur) {
 
 const recus = async dossiers => (await readdir(join(dossiers.journal, 'llama')).catch(() => [])).length;
 const uuid = n => `${String(n).repeat(8)}-${String(n).repeat(4)}-4${String(n).repeat(3)}-8${String(n).repeat(3)}-${String(n).repeat(12)}`;
+const numero = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
 const racine = await mkdtemp(join(process.env.MOODIX_JUGE_TEMP || tmpdir(), 'coupures-'));
 const dossiers = await preparer(join(racine, 'travail'), 'moteurs', { relais, faux: join(ici, 'faux') });
 const MODELES = process.env.MOODIX_JUGE_MODELES ?? '';
 if (MODELES) {
+  // Chaque vidéo faite est regardée par le modèle (sa planche, cas 21).
   const reglages = join(dossiers.donnees, 'generation.json');
-  await writeFile(reglages, JSON.stringify({ ...JSON.parse(await readFile(reglages, 'utf8')), modelsDir: MODELES }));
+  await writeFile(reglages, JSON.stringify({ ...JSON.parse(await readFile(reglages, 'utf8')), modelsDir: MODELES, reviewVideos: true }));
 }
-let serveur = await demarrer('nouveau', dossiers, { depot, moodix, fournisseurs: 'http://127.0.0.1:9' });
+// Un modèle qui voit : un projecteur (factice) à côté de lui.
+{
+  const config = join(dossiers.donnees, 'config.json'),
+    projecteur = join(dossiers.modeles, 'LLMs', 'Juge', 'mmproj-juge.gguf');
+  await writeFile(projecteur, Buffer.from('GGUF\x03\0\0\0'));
+  await writeFile(config, JSON.stringify({ ...JSON.parse(await readFile(config, 'utf8')), projectorPath: projecteur }));
+}
+// Le faux service des créations cloud (Runware) : une vidéo y reste « processing » trois suivis (de quoi l'arrêter).
+const cloud = await lancerCloud(dossiers.journal, { polls: 3 });
+let serveur = await demarrer('nouveau', dossiers, { depot, moodix, fournisseurs: cloud.base });
 let api = client(serveur);
 await api.lire('/api/start', {});
 
@@ -316,9 +328,226 @@ else {
     await pause(4000);
     verifier('… rien n’est refait après la relance', (await prises(conversation)) === faites, String(await prises(conversation)));
   }
+  // 12. « Générer » puis « Refuser » d'une carte d'avant (restée dans un autre onglet) : la proposition qui attend
+  // n'est ni lancée avec cet accord, ni refusée.
+  {
+    await api.lire('/api/start', {});
+    await pret();
+    await seules(false);
+    const conversation = uuid('c');
+    const { corps: tour } = await api.tour(conversation, 'Une image. ' + image('A small boat on a calm sea'));
+    await api.attendre(tour.id, ['attente', 'fini', 'echec']);
+    const genere = await api.lire(`/api/tours/${tour.id}/reponse`, { decision: 'execute', requestId: 'une-carte-d-avant', permission: 'once' });
+    await pause(3000);
+    const apres = (await api.lire(`/api/tours/${tour.id}`)).corps;
+    verifier('« Générer » d’une carte d’avant est refusé', genere.statut === 409 && genere.corps?.code === 'appel-expire', String(genere.statut));
+    verifier('… la proposition attend encore, rien n’est créé', apres?.etat === 'attente' && (await prises(conversation)) === 0, apres?.etat);
+    const refuse = await api.lire(`/api/tours/${tour.id}/reponse`, { decision: 'deny', requestId: 'une-carte-d-avant' });
+    const encore = (await api.lire(`/api/tours/${tour.id}`)).corps;
+    verifier('« Refuser » d’une carte d’avant ne refuse pas celle qui attend', refuse.statut === 409 && encore?.etat === 'attente', `${refuse.statut} ${encore?.etat}`);
+    await api.lire(`/api/tours/${tour.id}/reponse`, { decision: 'deny', requestId: encore.attente.requestId });
+    const fin = await api.attendre(tour.id, ['fini', 'echec', 'interrompu']);
+    verifier('… la sienne la refuse', fin.etat === 'fini' && (await prises(conversation)) === 0, fin.etat);
+  }
+  // 13. Le modèle de chat arrêté, une image faite dans le Studio (le moteur des créations garde ses modèles sur la
+  // carte) : le message suivant fait rendre la carte avant de démarrer le modèle, comme `/api/start` (`yieldGpu`).
+  {
+    const liberations = async () => {
+      let nombre = 0;
+      for (const nom of await readdir(join(dossiers.journal, 'python')).catch(() => []))
+        if (JSON.parse(await readFile(join(dossiers.journal, 'python', nom), 'utf8')).method === 'release') nombre++;
+      return nombre;
+    };
+    await api.lire('/api/stop', {});
+    await pause(1500);
+    const conversation = uuid('d');
+    const proposee = (
+      await api.lire('/api/tools/action', { name: 'create_image', conversationId: conversation, studio: true, arguments: { prompt: 'A red bicycle, ' + DETAILS, seed: 3 } })
+    ).corps;
+    await api.lire('/api/tools/execute', { requestId: proposee?.requestId, approvalToken: proposee?.approvalToken, permission: 'once', studio: true });
+    await finDeCreation();
+    const avant = await liberations();
+    const { corps: tour } = await api.tour(uuid('e'), 'Bonjour.');
+    const fin = await api.attendre(tour.id, ['fini', 'echec', 'interrompu'], 60000);
+    const apres = await liberations();
+    verifier('le modèle de chat démarré par un tour : la carte rendue d’abord', fin.etat === 'fini' && apres === avant + 1, `${fin.etat} ${avant} → ${apres}`);
+  }
+  // 14. Un message pendant une création : refusé comme `/api/chat` le refusait (« La génération utilise le GPU. »).
+  {
+    await api.lire('/api/start', {});
+    await pret();
+    await seules(true);
+    const { corps: tour } = await api.tour(uuid('f'), 'Une image lente. ' + image('LENT-JUGE A field of tulips'));
+    for (let essai = 0; essai < 100 && (await api.lire('/api/tools/job')).corps?.state !== 'generating'; essai++) await pause(200);
+    const refus = await api.tour(uuid('0'), 'Bonjour pendant la création.');
+    verifier('un message pendant une création est refusé', refus.statut === 409 && refus.corps?.code === 'boucle-generation-gpu', `${refus.statut} ${refus.corps?.code}`);
+    await api.attendre(tour.id, ['fini', 'echec', 'interrompu'], 90000);
+    await seules(false);
+  }
+  // 16-19. Une vidéo cloud demandée au chat (Runware, le faux service ; le modèle choisi pour les vidéos) : son prix et
+  // l'accord à chaque fois, envoyée une seule fois, une ligne au registre ; refusée, sans accord, partie seule, arrêtée.
+  {
+    await api.lire('/api/cloud/key', { account: 'runware', key: 'rw-test' });
+    await api.lire('/api/cloud/creations', { account: 'runware', on: true, accord: { adult: true, understood: true, cap: 10 } });
+    await api.lire('/api/cloud/models', { model: 'cloud:seedance-2-0-mini', added: true });
+    await api.lire('/api/capabilities/default', { usage: 'video', model: 'cloud:seedance-2-0-mini' });
+    const video = quoi =>
+      `Une vidéo. {{appel:create_video:${JSON.stringify({ prompt: `${quoi} runs through deep snow in a pine forest at dawn, snow falls gently, slow tracking shot, ${DETAILS}, the camera moves slowly and smoothly, ambient sound of wind, steady pace, no cuts`, duration: 5 })}}}`;
+    const envoyees = () => cloud.recues().filter(r => r.methode === 'POST' && JSON.stringify(r.corps ?? '').includes('videoInference')).length;
+    const registre = async () => ((await api.lire('/api/cloud/spending')).corps?.entries ?? []).map(ligne => ligne.state);
+    const accord = (attente, avec = true) => ({
+      decision: 'execute',
+      requestId: attente.requestId,
+      approvalToken: attente.approvalToken,
+      permission: 'once',
+      ...(avec ? { cloudAgreement: attente.cloud?.agreement } : {}),
+    });
+    {
+      const conversation = numero(1);
+      const { corps: tour } = await api.tour(conversation, video('A red fox'));
+      const { attente } = await api.attendre(tour.id, ['attente', 'fini', 'echec']);
+      verifier('une vidéo cloud demandée au chat : proposée avec son prix, elle attend l’accord', attente?.cloud?.priceLabel && attente.autoAllow === false, attente?.cloud?.priceLabel);
+      const parti = await api.lire(`/api/tours/${tour.id}/reponse`, accord(attente));
+      const fin = await api.attendre(tour.id, ['fini', 'echec', 'interrompu'], 120000);
+      const dit = await resultat(conversation);
+      verifier('… acceptée à ce prix : envoyée une fois, la prise rangée, une ligne au registre', parti.statut === 202 && fin.etat === 'fini' && dit.status === 'success' && envoyees() === 1 && (await registre()).join() === 'done', `${fin.etat} ${dit.status} ${envoyees()} ${await registre()}`);
+    }
+    {
+      const { corps: tour } = await api.tour(numero(2), video('A grey wolf'));
+      const { attente } = await api.attendre(tour.id, ['attente', 'fini', 'echec']);
+      await api.lire(`/api/tours/${tour.id}/reponse`, { decision: 'deny', requestId: attente.requestId });
+      const refusee = await api.attendre(tour.id, ['fini', 'echec', 'interrompu']);
+      const { corps: autre } = await api.tour(numero(3), video('A white hare'));
+      const deuxieme = (await api.attendre(autre.id, ['attente', 'fini', 'echec'])).attente;
+      const sans = await api.lire(`/api/tours/${autre.id}/reponse`, accord(deuxieme, false));
+      const sansFin = await api.attendre(autre.id, ['fini', 'echec', 'interrompu']);
+      verifier('… refusée, ou « Générer » sans l’accord de son prix : rien n’est envoyé', refusee.etat === 'fini' && sans.statut === 403 && sansFin.etat === 'echec' && envoyees() === 1 && (await registre()).length === 1, `${sans.statut} ${sansFin.etat} ${envoyees()}`);
+    }
+    {
+      await api.lire('/api/auto-launch', { media: 'video', on: true });
+      const { corps: tour } = await api.tour(numero(4), video('A brown bear'));
+      await api.attendre(tour.id, ['attente', 'fini', 'echec']);
+      await pause(6000);
+      const encore = (await api.lire(`/api/tours/${tour.id}`)).corps;
+      verifier('… « Lancer seules », la page fermée : elle ne part jamais sans son accord', encore.etat === 'attente' && envoyees() === 1, `${encore.etat} ${envoyees()}`);
+      await api.lire(`/api/tours/${tour.id}/reponse`, { decision: 'deny', requestId: encore.attente.requestId });
+      await api.attendre(tour.id, ['fini', 'echec', 'interrompu']);
+      await api.lire('/api/auto-launch', { media: 'video', on: false });
+    }
+    {
+      const conversation = numero(5);
+      const { corps: tour } = await api.tour(conversation, video('A black horse'));
+      const { attente } = await api.attendre(tour.id, ['attente', 'fini', 'echec']);
+      await api.lire(`/api/tours/${tour.id}/reponse`, accord(attente));
+      for (let essai = 0; essai < 100 && (await api.lire('/api/tools/job')).corps?.state !== 'generating'; essai++) await pause(200);
+      await pause(1500);
+      await api.lire(`/api/tours/${tour.id}/arreter`, {});
+      const fin = await api.attendre(tour.id, ['fini', 'echec', 'interrompu'], 60000);
+      const dit = await resultat(conversation);
+      // Partie, elle continue chez le service et sera payée : sa ligne reste comptée (« unknown », son estimation).
+      verifier('… arrêtée pendant qu’elle se fait : le tour s’arrête, envoyée une fois, sa ligne gardée', fin.etat === 'interrompu' && dit.status === 'cancelled' && envoyees() === 2 && (await registre()).sort().join() === 'done,unknown', `${fin.etat} ${dit.status} ${envoyees()} ${await registre()}`);
+    }
+    await api.lire('/api/capabilities/default', { usage: 'video', model: null });
+  }
+  // 22. Une image de cet ordinateur après une création cloud : suivie jusqu'à sa fin. La création cloud finie passait
+  // devant elle dès qu'elle était faite (`/api/tools/job`), et le tour la disait « remplacée par une autre tâche ».
+  {
+    await seules(true);
+    const conversation = numero(7);
+    const { corps: tour } = await api.tour(conversation, 'Une image. ' + image('A paper boat on a pond'));
+    const fin = await api.attendre(tour.id, ['fini', 'echec', 'interrompu'], 90000);
+    const dit = await resultat(conversation);
+    const job = (await api.lire('/api/tools/job')).corps;
+    verifier('une image après une création cloud : suivie jusqu’à sa fin, la dernière création dite', fin.etat === 'fini' && dit.status === 'success' && job?.cloud === undefined && job?.conversationId === conversation, `${fin.etat} ${fin.fin?.erreur ?? ''} ${dit.status}`);
+    await seules(false);
+  }
+  // 20-21. Ce que le modèle regarde, dessiné par le serveur (la page fermée) : deux prises lues ensemble, une seule
+  // image (`contactSheet`) ; une vidéo faite, sa planche (`prepareStoryboard`).
+  {
+    const accordLocal = attente => ({ decision: 'execute', requestId: attente.requestId, approvalToken: attente.approvalToken, permission: 'once' });
+    // Les images du dernier message interne que le faux modèle a reçu avec `marque`.
+    const vues = async marque => {
+      const noms = (await readdir(join(dossiers.journal, 'llama'))).sort().reverse();
+      for (const nom of noms) {
+        const { adresse, corps } = JSON.parse(await readFile(join(dossiers.journal, 'llama', nom), 'utf8'));
+        if (!adresse.endsWith('/completions')) continue;
+        const message = JSON.parse(corps).messages?.findLast(m => Array.isArray(m.content) && m.content.some(p => p.type === 'text' && p.text.includes(marque)));
+        if (message) return message.content.filter(p => p.type === 'image_url').map(p => p.image_url.url);
+      }
+      return [];
+    };
+    // Le côté d'une image `data:` (PNG ou JPEG), lu dans son en-tête.
+    const largeur = adresse => {
+      const octets = Buffer.from(adresse.split(',')[1] ?? '', 'base64');
+      if (octets[0] === 0x89) return octets.readUInt32BE(16);
+      const sof = octets.findIndex((o, i) => o === 0xff && [0xc0, 0xc2].includes(octets[i + 1]));
+      return sof >= 0 ? octets.readUInt16BE(sof + 7) : 0;
+    };
+    await seules(true);
+    const conversation = numero(6);
+    const { corps: serie } = await api.tour(conversation, 'Deux variantes. ' + image('A lighthouse at dusk', ['A lighthouse at night, ' + DETAILS]));
+    const finSerie = await api.attendre(serie.id, ['fini', 'echec', 'interrompu'], 120000);
+    const ditSerie = await resultat(conversation);
+    const lue = (await api.lire(`/api/gallery/${conversation}`)).corps;
+    const numeros = (lue?.runs ?? []).flatMap(run => run.outputs ?? []).map(sortie => sortie.take).filter(Number.isInteger);
+    const { corps: lecture } = await api.tour(conversation, `Regarde-les. {{appel:local_read_output:${JSON.stringify({ takes: numeros })}}}`);
+    await api.attendre(lecture.id, ['fini', 'echec', 'interrompu'], 60000);
+    const planche = await vues('Planche des prises');
+    verifier('deux prises lues ensemble : une seule image, dessinée par le serveur', numeros.length === 2 && planche.length === 1 && largeur(planche[0]) === 664, `${finSerie.etat} ${ditSerie.made}/${ditSerie.asked} ${ditSerie.status ?? ''} ${numeros} ${planche.length}`);
+    await api.lire('/api/auto-launch', { media: 'video', on: true });
+    const { corps: video } = await api.tour(
+      conversation,
+      `Anime la prise ${numeros[0]}. {{appel:create_video:${JSON.stringify({ prompt: 'The lighthouse beam turns slowly over the calm sea, ' + DETAILS + ', the camera moves slowly and smoothly, ambient sound of waves, steady pace, no cuts', start_image: { take: numeros[0] } })}}}`,
+    );
+    const attente = await api.attendre(video.id, ['attente', 'fini', 'echec']);
+    if (attente.etat === 'attente') await api.lire(`/api/tours/${video.id}/reponse`, accordLocal(attente.attente));
+    const fin = await api.attendre(video.id, ['fini', 'echec', 'interrompu'], 120000);
+    const regardees = await vues('ce que tu viens de créer');
+    // La vidéo du faux moteur (64 × 64, une seconde) : quatre instants en deux sur deux, une planche de 1024 de côté.
+    verifier('une vidéo faite, la page fermée : le modèle regarde sa planche', fin.etat === 'fini' && regardees.length === 1 && largeur(regardees[0]) === 1024, `${fin.etat} ${fin.fin?.erreur ?? ''} ${regardees.length} ${regardees[0] ? largeur(regardees[0]) : ''}`);
+    await seules(false);
+    await api.lire('/api/auto-launch', { media: 'video', on: false });
+  }
+}
+
+// 15. La vraie page ouverte pendant une réponse, le serveur tué net puis relancé sur le même port : la page reprend
+// sa clé et son fil, apprend que le tour a fini (repris « interrompu » au lancement) et rend la main, ce qui était
+// reçu gardé. Sans navigateur sans fenêtre, passé.
+if (!navigateurPresent()) console.log('aucun navigateur sans fenêtre : la page relancée est passée.');
+else {
+  await api.lire('/api/start', {});
+  const port = Number(new URL(serveur.url).port);
+  const page = await navigateur(join(racine, 'profil'));
+  const vrai = async (condition, delai) => {
+    for (const fin = Date.now() + delai; Date.now() < fin; await pause(200)) if (await page.evaluer(`Boolean(${condition})`)) return true;
+    return false;
+  };
+  try {
+    await page.envoyer('Page.navigate', { url: serveur.url });
+    await vrai(`document.querySelector('#prompt') && document.readyState === 'complete' && !document.querySelector('#welcome')?.hidden`, 30000);
+    await pause(800);
+    await page.evaluer(`(() => { const p = document.querySelector('#prompt'); p.value = 'Lentement. {{lent:60}}'; p.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+    await vrai(`!document.querySelector('#send').disabled`, 15000);
+    await page.evaluer(`document.querySelector('#chat-form').requestSubmit(); true`);
+    await vrai(`document.querySelector('#messages')?.textContent?.includes('mot2')`, 20000);
+    await pause(2000);
+    await serveur.tuer();
+    serveur = await relancer(dossiers, port);
+    api = client(serveur);
+    const libre = await vrai(
+      `document.querySelector('#cancel')?.hidden !== false && !document.querySelector('.message-avatar.is-thinking') && document.querySelector('.message-actions')`,
+      30000,
+    );
+    const dit = await page.evaluer(`document.querySelector('#messages')?.textContent ?? ''`);
+    verifier('la page ouverte, le serveur relancé pendant une réponse : la page rend la main', libre);
+    verifier('… avec ce qui était reçu, et la coupure dite', /mot0 mot1 /.test(dit) && dit.includes('La connexion a été interrompue.'), JSON.stringify(dit.slice(-80)));
+  } finally {
+    await page.fermer();
+  }
 }
 
 await serveur.tuer();
+await cloud.fermer();
 const bons = resultats.filter(r => r.vrai).length;
 console.log(`\n${bons}/${resultats.length} vérifications`);
 await rm(racine, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});

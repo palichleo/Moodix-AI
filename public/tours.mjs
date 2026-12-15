@@ -72,6 +72,31 @@ export async function tourParLeServeur(t) {
   const stop = () => {
     if (id) void api(`tours/${id}/arreter`, {}).catch(() => {});
   };
+  // Des événements perdus (le fil coupé trop longtemps, le serveur relancé) : le tour relu. Fini entre-temps, sa fin
+  // est prise ; sinon ses mots de maintenant, et le fil reprend.
+  const rattraper = async () => {
+    if (!id) return;
+    let vue;
+    try {
+      vue = await (await api(`tours/${id}`)).json();
+    } catch {
+      return;
+    }
+    if (FINIS.includes(vue?.etat)) {
+      fini(vue);
+      return;
+    }
+    if (typeof vue?.texte !== 'string') return;
+    output = vue.texte;
+    reasoning = vue.raisonnement ?? '';
+    const cut = callAt(output, CALL_WRITTEN, { open: true });
+    if (cut >= 0) {
+      output = output.slice(0, cut).trimEnd();
+      leaked = true;
+    }
+    render();
+  };
+  const arretTrou = fil.ecouter('trou', () => void rattraper());
   signal.addEventListener('abort', stop, { once: true });
   const nouvelleVue = () => {
     view = ui.assistantMessage(view);
@@ -267,6 +292,8 @@ export async function tourParLeServeur(t) {
     const lu = await termine;
     await file;
     const fin = lu?.fin ?? {};
+    // Interrompu sans « Arrêter » ici : le serveur arrêté ou relancé pendant le tour (ou l'arrêt d'un autre onglet).
+    if (lu?.etat === 'interrompu' && !signal.aborted) throw new Error('La connexion a été interrompue.');
     if (lu?.etat === 'interrompu') throw Object.assign(new Error('Opération interrompue à votre demande.'), { name: 'AbortError' });
     if (lu?.etat === 'echec') {
       if (!fin.modeleAbsent) t.poser({ waitingForModel: false });
@@ -281,6 +308,7 @@ export async function tourParLeServeur(t) {
   } finally {
     signal.removeEventListener('abort', stop);
     arret();
+    arretTrou();
     poser();
   }
 }
@@ -367,6 +395,15 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, relire, de
       default:
     }
   });
+  // Des événements perdus : fini entre-temps, le tour est relu à sa fin.
+  const arretTrou = fil.ecouter('trou', () => {
+    api(`tours/${id}`)
+      .then(reponse => reponse.json())
+      .then(vue => {
+        if (FINIS.includes(vue?.etat)) finir();
+      })
+      .catch(() => {});
+  });
   if (tour.etat === 'attente') void demander(tour.attente);
   // Une création se fait : sa carte, suivie jusqu'à sa fin.
   else if (tour.creation) void ui.suivre({ view, request: tour.creation, talkId: conversationId });
@@ -374,6 +411,7 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, relire, de
     await termine;
   } finally {
     arret();
+    arretTrou();
     fin(id);
   }
   await relire(conversationId);

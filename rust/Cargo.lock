@@ -2840,6 +2840,7 @@ dependencies = [
 name = "moodix-media"
 version = "0.7.0-dev"
 dependencies = [
+ "base64 0.22.1",
  "lzma-rs",
  "moodix-core",
  "moodix-machine",

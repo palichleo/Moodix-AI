@@ -75,6 +75,8 @@ pub struct Interieur {
     pub lectures: Mutex<HashMap<String, i64>>,
     /// Combien de fois le modèle a été demandé pour nommer chaque conversation (`titleTries`).
     pub essais_de_nom: Mutex<HashMap<String, u32>>,
+    /// Laquelle des deux créations, celle de cet ordinateur ou la cloud, est venue la dernière.
+    pub derniere_creation: Mutex<crate::routes::creation::DerniereCreation>,
 }
 
 impl Etat {

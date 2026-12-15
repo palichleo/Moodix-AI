@@ -9117,7 +9117,12 @@ try {
   // (Rust server) Its turns led by it, its state said on its fil: followed instead of asked every second.
   state.tours = initial.tours === true;
   if (state.tours) {
-    state.fil = setupFil({ cle: () => state.token, onTrou: () => void refreshStatus() });
+    // Refused with its key, the server started again: its new key taken (serverRestarted), the fil goes on.
+    state.fil = setupFil({
+      cle: () => state.token,
+      onTrou: () => void refreshStatus(),
+      onRefus: () => (state.updating || state.closingApp ? Promise.resolve(false) : serverRestarted()),
+    });
     state.fil.ecouter('etat', status => void refreshStatus(status));
     state.fil.ecouter('conversation', ({ id, revision }) => {
       if (Number.isInteger(revision)) (state.revisions ??= new Map()).set(id, revision);

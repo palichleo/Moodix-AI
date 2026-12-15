@@ -611,9 +611,18 @@ impl Conduite {
                     decision: Decision::Refuser { carte },
                     proposition,
                     retour,
-                    ..
                 }) => {
-                    self.services.creations.refuser(&proposition);
+                    // Une autre proposition que celle qui attend : sa révision (refusée avec elle), ou une carte
+                    // d'avant restée dans un autre onglet, qui ne refuse rien ici.
+                    let celle_ci = texte(&demande, "requestId");
+                    if proposition != celle_ci {
+                        if !self.services.creations.connue(&proposition) {
+                            let _ = retour.send(Err(Probleme::new(Code::BoucleTourSansAttente)));
+                            continue;
+                        }
+                        self.services.creations.refuser(&proposition);
+                    }
+                    self.services.creations.refuser(&celle_ci);
                     let _ = retour.send(Ok(json!({"denied": true})));
                     self.changer(|d| d.attente = None);
                     return Ok(Issue {
@@ -626,11 +635,19 @@ impl Conduite {
                     decision: Decision::Executer(accord),
                     retour,
                     ..
-                }) => {
-                    attendre_la_page = false;
-                    (*accord, Some(retour))
-                }
+                }) => (*accord, Some(retour)),
             };
+            // « Générer » d'une proposition que le créateur ne connaît plus et qui n'est pas celle qui attend (une
+            // carte d'avant, restée dans un autre onglet) : refusé à sa page, et celle qui attend attend encore. Jamais
+            // refaite à sa place : son accord ne vaut que pour elle.
+            let celle_ci = texte(&demande, "requestId");
+            if accord.proposition != celle_ci && !self.services.creations.connue(&accord.proposition) {
+                if let Some(retour) = retour {
+                    let _ = retour.send(Err(Probleme::new(Code::AppelExpire)));
+                }
+                continue;
+            }
+            attendre_la_page = false;
             let effet = Effet::Creation {
                 appel: appel.clone(),
                 proposition: accord.proposition.clone(),
@@ -647,6 +664,7 @@ impl Conduite {
             let mut accepte = self.services.creations.accepter(accord.clone()).await;
             if let Err(probleme) = &accepte
                 && probleme.code == Code::AppelExpire
+                && accord.proposition == celle_ci
                 && let Some(nouvelle) = self.reproposer(&demande).await
             {
                 // Expirée pendant qu'elle attendait (la page fermée longtemps) : la même, proposée de nouveau.

@@ -229,9 +229,10 @@ pub(crate) async fn copies_gardees(etat: &Etat, conversation: &str, id: &str) ->
         .unwrap_or_default()
 }
 
-/// Les copies réduites d'une prise image, faites ici d'après ses fichiers (aucune page ne les a faites), gardées
-/// pour la session comme celles de la page. Une vidéo, un son, un objet : rien (la planche d'une vidéo se dessine
-/// dans la page).
+/// Les copies réduites d'une prise, faites ici d'après ses fichiers, gardées pour la session comme celles de la page
+/// (`analysisDataUrl`, et pour une vidéo `analysisFrames` : son premier instant, celui du milieu, le dernier). Rend
+/// ce que le modèle regarde : la copie d'une image, la planche d'une vidéo (`prepareStoryboard`, que la page dessinait
+/// et ne gardait pas). Un son, un objet : rien.
 pub(crate) async fn faire_les_copies(etat: &Etat, conversation: &str, id: &str) -> Vec<String> {
     let session = etat.session.clone();
     let (lue_conversation, lu_id) = (conversation.to_string(), id.to_string());
@@ -242,13 +243,11 @@ pub(crate) async fn faire_les_copies(etat: &Etat, conversation: &str, id: &str) 
     else {
         return Vec::new();
     };
-    if fiche
-        .get("mediaType")
-        .and_then(Value::as_str)
-        .is_some_and(|m| m != "image")
-    {
-        return Vec::new();
-    }
+    let video = match fiche.get("mediaType").and_then(Value::as_str) {
+        None | Some("image") => false,
+        Some("video") => true,
+        Some(_) => return Vec::new(),
+    };
     let Ok(ffmpeg) = etat.ffmpeg.obtenir().await else {
         return Vec::new();
     };
@@ -260,31 +259,52 @@ pub(crate) async fn faire_les_copies(etat: &Etat, conversation: &str, id: &str) 
         .cloned()
         .unwrap_or_default();
     let nombre = sorties.len();
+    let fps = fiche
+        .get("parameters")
+        .and_then(|p| p.get("fps"))
+        .and_then(Value::as_f64)
+        .filter(|fps| *fps > 0.0)
+        .unwrap_or(24.0);
     let mut images = Vec::new();
-    let mut copies: Vec<Value> = Vec::new();
+    // Par sortie : sa copie, et les instants d'une vidéo.
+    let mut copies: Vec<Option<(String, Option<Value>)>> = Vec::new();
     for (rang, sortie) in sorties.iter().enumerate() {
         if sortie.get("removed") == Some(&Value::Bool(true)) {
-            copies.push(Value::Null);
+            copies.push(None);
             continue;
         }
         let mut reference = Map::new();
         reference.insert("output_id".into(), json!(id));
         reference.insert("output_index".into(), json!(rang));
-        let copie = match etat.createur.fichier_de(&reference, conversation).await {
-            Ok(fichier) => {
-                moodix_media::copie::copie_reduite(&ffmpeg, &fichier.chemin, nombre, &travail, &Annulation::new())
-                    .await
-                    .ok()
-            }
-            Err(_) => None,
+        let Ok(fichier) = etat.createur.fichier_de(&reference, conversation).await else {
+            copies.push(None);
+            continue;
         };
-        match copie {
-            Some(copie) => {
-                images.push(copie.clone());
-                copies.push(json!(copie));
-            }
-            None => copies.push(Value::Null),
-        }
+        let annulation = Annulation::new();
+        let faite = if video {
+            moodix_media::planche::planche_de_video(&ffmpeg, &fichier.chemin, fps, &travail, &annulation)
+                .await
+                .ok()
+                .and_then(|planche| {
+                    let instants: Vec<Value> = planche
+                        .images
+                        .iter()
+                        .map(|(temps, url)| json!({"time": temps, "url": url}))
+                        .collect();
+                    let premiere = planche.images.first()?.1.clone();
+                    images.push(planche.planche);
+                    Some((premiere, Some(Value::Array(instants))))
+                })
+        } else {
+            moodix_media::copie::copie_reduite(&ffmpeg, &fichier.chemin, nombre, &travail, &annulation)
+                .await
+                .ok()
+                .map(|copie| {
+                    images.push(copie.clone());
+                    (copie, None)
+                })
+        };
+        copies.push(faite);
     }
     if images.is_empty() {
         return Vec::new();
@@ -292,10 +312,11 @@ pub(crate) async fn faire_les_copies(etat: &Etat, conversation: &str, id: &str) 
     let mut gardee = fiche;
     if let Some(Value::Array(sorties)) = gardee.get_mut("outputs") {
         for (sortie, copie) in sorties.iter_mut().zip(&copies) {
-            if !copie.is_null()
-                && let Some(objet) = sortie.as_object_mut()
-            {
-                objet.insert("analysisDataUrl".into(), copie.clone());
+            if let (Some((copie, instants)), Some(objet)) = (copie, sortie.as_object_mut()) {
+                objet.insert("analysisDataUrl".into(), json!(copie));
+                if let Some(instants) = instants {
+                    objet.insert("analysisFrames".into(), instants.clone());
+                }
             }
         }
     }
