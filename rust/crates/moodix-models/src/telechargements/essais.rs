@@ -335,6 +335,35 @@ async fn un_partiel_d_avant_se_reprend_s_il_a_son_empreinte_sinon_il_est_laisse_
     assert_eq!(std::fs::read(sans.fichier_du_modele()).unwrap(), modele());
 }
 
+/// Le partiel d'avant pris pour être repris, puis pas de réseau : la fois suivante le reprend encore (il a toujours
+/// son empreinte pour le vérifier), au lieu de repartir de zéro.
+#[tokio::test]
+async fn un_partiel_d_avant_pris_puis_sans_reseau_se_reprend_la_fois_suivante() {
+    let banc = banc(catalogue_par_defaut(), TOUT).await;
+    let dossier = banc.modeles.join("diffusion_models");
+    std::fs::create_dir_all(&dossier).unwrap();
+    std::fs::write(dossier.join("krea2_turbo.safetensors.part"), &modele()[..1000]).unwrap();
+    banc.hub.gestes.lock().unwrap().push_back(Geste::Absent);
+    banc.telechargements
+        .commencer(&le_modele_seul(), true, false)
+        .await
+        .unwrap();
+    assert_eq!(banc.fin().await.state, EtatTache::Error);
+    let offre = &banc
+        .telechargements
+        .offres(&[(&le_modele_seul(), true, false)])
+        .unwrap()["krea"];
+    assert_eq!(offre["left"], (modele().len() - 1000) as u64);
+    banc.telechargements
+        .commencer(&le_modele_seul(), true, false)
+        .await
+        .unwrap();
+    let fin = banc.fin().await;
+    assert_eq!(fin.state, EtatTache::Done, "{}", fin.error);
+    assert_eq!(banc.recues()[1].plage.as_deref(), Some("bytes=1000-"));
+    assert_eq!(std::fs::read(banc.fichier_du_modele()).unwrap(), modele());
+}
+
 async fn banc_sans_empreinte() -> Banc {
     let mut catalogue = catalogue_par_defaut();
     catalogue["krea2Turbo.safetensors"]

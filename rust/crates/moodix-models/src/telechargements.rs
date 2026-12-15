@@ -904,11 +904,12 @@ impl Travail {
         }
         // Un partiel d'avant : repris s'il est sûr, sinon laissé et dit.
         let ancien = ancien_partiel(&fichier.chemin);
-        let mut reprendre_sans_marque = false;
+        // Avec son empreinte, un partiel sans marque se reprend : celui d'avant, aussi quand il a été pris une fois
+        // puis que la source n'a jamais répondu (il n'a pas encore de marque, et partait de zéro la fois suivante).
+        let reprendre_sans_marque = fichier.sha256.is_some();
         if ancien.is_file() && !partie.exists() {
             if fichier.sha256.is_some() {
                 std::fs::rename(&ancien, &partie).map_err(Probleme::interne)?;
-                reprendre_sans_marque = true;
             } else {
                 tracing::warn!(
                     "{} : fichier partiel d'avant laissé, sans empreinte pour le vérifier",
