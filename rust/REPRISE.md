@@ -142,5 +142,5 @@ cargo deny check                                                                
 - Indisponible = grisé avec sa raison, jamais caché. Maquette avant toute nouvelle interface.
 - Un choix de l'utilisateur (modèle, LoRA, taille, graine) n'est jamais changé en silence. Jamais de fondu à l'export.
 - Un changement retire ce qu'il remplace, dans le même commit. Aucune bibliothèque GPL dans le programme.
-- Il veut pouvoir vendre Moodix : vérifier la licence de tout ce qu'on ajoute (`THIRD_PARTY_NOTICES.md`). À savoir : MiniMax H3,
+- Vérifier la licence de tout ce qu'on ajoute (`THIRD_PARTY_NOTICES.md`). À savoir : MiniMax H3,
   LTX 2.5 et Krea 2 ont des limites commerciales.
