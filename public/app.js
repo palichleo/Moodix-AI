@@ -6053,6 +6053,15 @@ async function followServerTurn(id) {
         const kept = await conversationGardee(api, conversationId);
         (state.revisions ??= new Map()).set(conversationId, kept.revision);
         if (!shownHere(conversationId)) return;
+        // Opened while the turn went on, its message was put back in the box as one not sent: it was sent.
+        const sent = kept.messages.findLast(message => message.role === 'user' && !message.internal);
+        if (sent && $('prompt').value.trim() === savedUser(sent).text.trim()) {
+          $('prompt').value = '';
+          state.images = [];
+          state.videos = [];
+          renderAttachments();
+          resizePrompt();
+        }
         state.messages = kept.messages;
         state.archiveSnapshot = { messages: kept.messages, incomplete: kept.incomplete };
         rerender(conversationId);
@@ -8953,6 +8962,8 @@ try {
     state.fil.ecouter('etat', status => void refreshStatus(status));
     state.fil.ecouter('conversation', ({ id, revision }) => {
       if (Number.isInteger(revision)) (state.revisions ??= new Map()).set(id, revision);
+      // Written by the server, not by this page: the list learns of it (a reload comes back to it, rememberTab).
+      if (!(state.historyItems ?? []).some(item => item.id === id)) void refreshHistory().catch(() => {});
     });
     suivreLesAvis(state.fil);
   }
