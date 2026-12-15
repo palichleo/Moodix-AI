@@ -11,8 +11,8 @@ use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 
 use super::{Lu, Rapport, dossier_data, lire_json};
+use crate::js::{self, espace, longueur};
 use crate::reglages::{Cle, ecrire_dans};
-use crate::texte::{blanc_js, longueur};
 use crate::{Sql, conversations, preferences, projets};
 
 const PARTIE: &str = "reglages";
@@ -31,7 +31,7 @@ pub(super) fn reprendre(
         ("generation.json", Cle::Generation),
         ("models.json", Cle::Modeles),
     ] {
-        match lire_json(&data.join(nom), 4 * 1024 * 1024) {
+        match lire_json(&data.join(nom), 4 * 1024 * 1024)? {
             Lu::Json(valeur @ Value::Object(_)) => {
                 ecrire_dans(connexion, cle, Some(&valeur))?;
                 rapport.compter(PARTIE, cle.nom(), 1);
@@ -40,7 +40,7 @@ pub(super) fn reprendre(
             Lu::Absent => {}
         }
     }
-    match lire_json(&data.join("preferences.json"), 1024 * 1024) {
+    match lire_json(&data.join("preferences.json"), 1024 * 1024)? {
         Lu::Json(valeur) => {
             ecrire_dans(connexion, Cle::Preferences, Some(&preferences::relire(Some(&valeur))))?;
             rapport.compter(PARTIE, "preferences", 1);
@@ -48,7 +48,7 @@ pub(super) fn reprendre(
         Lu::Illisible => rapport.ecarter(PARTIE, "preferences.json illisible"),
         Lu::Absent => {}
     }
-    match lire_json(&data.join("global-context.json"), 100_000) {
+    match lire_json(&data.join("global-context.json"), 100_000)? {
         Lu::Json(valeur) => match conversations::consignes(valeur.get("instructions")) {
             Ok(consignes) => {
                 ecrire_dans(connexion, Cle::Consignes, Some(&json!(consignes)))?;
@@ -67,7 +67,7 @@ pub(super) fn reprendre(
 /// « Conversations », plus de 1 000) est écartée entière : il n'en lisait aucun.
 fn projets_repris(connexion: &Connection, data: &Path, rapport: &mut Rapport) -> Result<(), Probleme> {
     const PARTIE: &str = "projets";
-    let liste = match lire_json(&data.join("projects.json"), 512 * 1024) {
+    let liste = match lire_json(&data.join("projects.json"), 512 * 1024)? {
         Lu::Json(Value::Array(liste)) => liste,
         Lu::Absent => return Ok(()),
         Lu::Json(_) | Lu::Illisible => {
@@ -88,8 +88,8 @@ fn projets_repris(connexion: &Connection, data: &Path, rapport: &mut Rapport) ->
             let nom = projet
                 .get("name")
                 .and_then(Value::as_str)
-                .map(|nom| nom.trim_matches(blanc_js));
-            projets::id_valide(id) && nom.is_some_and(|nom| !nom.is_empty() && longueur(nom) <= 80)
+                .map(|nom| nom.trim_matches(espace));
+            js::projet_valide(id) && nom.is_some_and(|nom| !nom.is_empty() && longueur(nom) <= 80)
         });
     if !valables {
         rapport.ecarter(PARTIE, "liste des projets invalide");
@@ -97,7 +97,7 @@ fn projets_repris(connexion: &Connection, data: &Path, rapport: &mut Rapport) ->
     }
     for (rang, projet) in liste.iter().enumerate() {
         let id = projet["id"].as_str().unwrap_or_default();
-        let nom = projet["name"].as_str().unwrap_or_default().trim_matches(blanc_js);
+        let nom = projet["name"].as_str().unwrap_or_default().trim_matches(espace);
         connexion
             .execute(
                 "INSERT INTO projets (id, nom, rang) VALUES (?1, ?2, ?3)
@@ -117,7 +117,7 @@ fn journal_repris(connexion: &Connection, data: &Path, rapport: &mut Rapport) ->
         return Ok(());
     };
     for ligne in texte.split('\n').filter(|ligne| !ligne.is_empty()) {
-        let Ok(lue) = serde_json::from_str::<Value>(ligne) else {
+        let Ok(lue) = moodix_core::json::lire(ligne.as_bytes()) else {
             rapport.ecarter(PARTIE, "ligne illisible");
             continue;
         };

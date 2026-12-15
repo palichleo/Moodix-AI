@@ -395,3 +395,31 @@ async fn la_bibliotheque_d_avant_les_projets_devient_celle_de_conversations() {
     envoi.ajouter(&[137, 80, 78, 71, 13, 10, 26, 10, 9]).await.unwrap();
     assert_eq!(envoi.finir(&base).await.unwrap()["label"], "#ref40");
 }
+
+/// La fiche d'une référence qu'un autre programme tient n'est pas abîmée : la reprise s'arrête au lieu de l'écarter
+/// (avant : « resources/…/manifest.json : … », la référence et son original laissés de côté).
+#[cfg(windows)]
+#[test]
+fn une_fiche_tenue_par_un_autre_programme_arrete_la_reprise() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let dossier = tempfile::tempdir().unwrap();
+    let source = dossier.path().join("ancien");
+    let pluie = "2e23a230-2596-471f-a9b1-ecf9c53b39cc";
+    let depart = ancien().join("resources").join(pluie);
+    fs::create_dir_all(source.join("resources").join(pluie)).unwrap();
+    for nom in ["manifest.json", "source.png", "frame-0.png"] {
+        fs::copy(depart.join(nom), source.join("resources").join(pluie).join(nom)).unwrap();
+    }
+    let fiche = source.join("resources").join(pluie).join("manifest.json");
+    let tenue = fs::OpenOptions::new().read(true).share_mode(0).open(&fiche).unwrap();
+    let cible = Dossiers::depuis(dossier.path().join("nouveau"), None, PathBuf::new());
+    let erreur = references::medias(&source, &cible, &mut Rapport::default()).unwrap_err();
+    assert!(format!("{erreur:?}").contains("manifest.json"), "{erreur:?}");
+    drop(tenue);
+    assert_eq!(
+        references::medias(&source, &cible, &mut Rapport::default())
+            .unwrap()
+            .len(),
+        2
+    );
+}

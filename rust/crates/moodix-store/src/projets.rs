@@ -7,7 +7,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
 use crate::Sql;
-use crate::texte::{blanc_js, est_uuid, longueur};
+use crate::js::{espace, longueur, projet_valide};
 
 pub const INBOX: &str = "inbox";
 const MAX: i64 = 1000;
@@ -15,17 +15,13 @@ const MAX: i64 = 1000;
 /// Un identifiant de projet : `inbox` ou un UUID (`projectId`).
 pub fn verifier_id(valeur: Option<&Value>) -> Result<String, Probleme> {
     match valeur {
-        Some(Value::String(id)) if id == INBOX || est_uuid(id) => Ok(id.clone()),
+        Some(Value::String(id)) if projet_valide(id) => Ok(id.clone()),
         Some(_) | None => Err(Probleme::new(Code::ProjetInvalide)),
     }
 }
 
-pub fn id_valide(id: &str) -> bool {
-    id == INBOX || est_uuid(id)
-}
-
 fn nom(valeur: Option<&Value>) -> Result<String, Probleme> {
-    let nom = valeur.and_then(Value::as_str).map(|nom| nom.trim_matches(blanc_js));
+    let nom = valeur.and_then(Value::as_str).map(|nom| nom.trim_matches(espace));
     match nom {
         Some(nom) if !nom.is_empty() && longueur(nom) <= 80 => Ok(nom.to_string()),
         Some(_) | None => Err(Probleme::new(Code::NomProjetInvalide)),
@@ -47,7 +43,7 @@ pub fn liste(connexion: &Connection) -> Result<Vec<Value>, Probleme> {
 
 /// Le projet `id`, ou « Projet introuvable. ».
 pub fn exiger(connexion: &Connection, id: &str) -> Result<Value, Probleme> {
-    if !id_valide(id) {
+    if !projet_valide(id) {
         return Err(Probleme::new(Code::ProjetInvalide));
     }
     connexion
@@ -97,7 +93,7 @@ pub fn enregistrer(connexion: &Connection, entree: &serde_json::Map<String, Valu
 
 /// Retire un projet de la liste ; « Conversations » reste toujours.
 pub fn retirer(connexion: &Connection, id: &str) -> Result<(), Probleme> {
-    if !id_valide(id) {
+    if !projet_valide(id) {
         return Err(Probleme::new(Code::ProjetInvalide));
     }
     if id == INBOX {

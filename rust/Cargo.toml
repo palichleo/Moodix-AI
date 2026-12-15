@@ -71,6 +71,8 @@ uuid = { version = "1", features = ["v4"] }
 
 # La mémoire et le processeur de la machine (moodix-machine).
 sysinfo = { version = "0.37", default-features = false, features = ["system"] }
+# Le nombre de noms d'un fichier sous Windows (moodix-core), sans code « unsafe » chez nous.
+winapi-util = "0.1"
 # Les processus liés à Moodix sous Windows (moodix-machine : Job Object, fils suspendus).
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Threading"] }
 

@@ -175,6 +175,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         modeles,
     });
     routes::donnees::au_lancement(&etat).await;
+    tokio::spawn(routes::donnees::corbeilles_en_continu(etat.clone()));
     let instance = etat.dossiers.donnees.join("moodix.instance");
     let dit = json!({ "pid": std::process::id(), "port": adresse.port(), "version": moodix_core::VERSION });
     ecrire_entier(&instance, dit.to_string().as_bytes()).map_err(Probleme::interne)?;

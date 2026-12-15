@@ -5,7 +5,8 @@
 use moodix_core::{Code, Probleme};
 use serde_json::{Map, Number, Value, json};
 
-use crate::texte::{blanc_js, debut};
+use crate::js::espace;
+use crate::texte::debut;
 
 const SALLES: [&str; 6] = ["salle", "ecran", "nuit", "velours", "tirage", "lavande"];
 const ECLAIRAGES: [&str; 2] = ["prise", "irisee"];
@@ -36,7 +37,7 @@ fn nombre(valeur: Option<&Value>) -> f64 {
         Some(Value::Bool(vrai)) => f64::from(u8::from(*vrai)),
         Some(Value::Number(nombre)) => nombre.as_f64().unwrap_or(f64::NAN),
         Some(Value::String(texte)) => {
-            let texte = texte.trim_matches(blanc_js);
+            let texte = texte.trim_matches(espace);
             if texte.is_empty() {
                 0.0
             } else {
@@ -125,7 +126,7 @@ pub fn cartes(valeur: &Value) -> Value {
         let nom = carte
             .and_then(|carte| carte.get("name"))
             .and_then(Value::as_str)
-            .map(|nom| nom.trim_matches(blanc_js))
+            .map(|nom| nom.trim_matches(espace))
             .filter(|nom| !nom.is_empty())
             .map_or_else(|| "Carte graphique".to_string(), |nom| debut(nom, 80).to_string());
         let memoire = nombre(carte.and_then(|carte| carte.get("memory")));
