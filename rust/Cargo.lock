@@ -730,6 +730,8 @@ checksum = "79f7d9f3c5adb32b20c91a75e49ba642d67cf8a0c3df7432e685f2bfefa14b78"
 dependencies = [
  "equivalent",
  "hashbrown",
+ "serde",
+ "serde_core",
 ]
 
 [[package]]
@@ -966,6 +968,7 @@ name = "moodix-models"
 version = "0.7.0-dev"
 dependencies = [
  "hex",
+ "indexmap",
  "moodix-core",
  "regex",
  "serde",

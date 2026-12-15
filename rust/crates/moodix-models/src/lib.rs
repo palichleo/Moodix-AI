@@ -6,16 +6,20 @@
 //!   (lib/moe-placement.mjs, lib/llm-profiles.mjs).
 //! - `faits` : ce que « Vos LLM » dit d'un LLM (lib/llm-facts.mjs).
 //! - `conseil` : le LLM conseillé pour cette carte (lib/llm-advice.mjs).
+//! - `arbre`, `familles`, `workflows` : les dossiers d'un dossier de modèles, les familles et les workflows livrés
+//!   (lib/model-tree.mjs, lib/families.mjs, la lecture de lib/native-workflows.mjs).
 //!
-//! À venir : les builds de llama.cpp (lib/llama-builds.mjs) ; ensuite (un autre agent) la bibliothèque, les
-//! versions, les téléchargements.
+//! À venir : les builds de llama.cpp (lib/llama-builds.mjs).
 //!
 //! Dépend de `moodix-core` et `moodix-machine`.
 
+pub mod arbre;
 pub mod conseil;
 pub mod faits;
+pub mod familles;
 pub mod fichiers;
 pub mod gguf;
 pub mod moe;
 pub mod placement;
 pub mod profils;
+pub mod workflows;

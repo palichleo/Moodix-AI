@@ -261,6 +261,9 @@ codes! {
     VignetteTropLourde => "vignette-trop-lourde", 413;
     VignetteIntrouvable => "vignette-introuvable", 404;
     CouleursVignetteInvalides => "couleurs-vignette-invalides", 400;
+    // La bibliothèque des modèles : familles et workflows livrés ({raison} : la phrase d'origine, en anglais).
+    FamilleInvalide => "famille-invalide", 500;
+    WorkflowInvalide => "workflow-invalide", 400;
     // Ce que personne n'a prévu : le détail va dans le journal, jamais à la page.
     ErreurInattendue => "erreur-inattendue", 500;
 }
