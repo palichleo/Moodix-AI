@@ -1426,6 +1426,7 @@ dependencies = [
  "moodix-core",
  "moodix-create",
  "moodix-engines",
+ "moodix-models",
  "moodix-store",
  "rand",
  "serde",

@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use moodix_core::chemins::Dossiers;
 use moodix_core::file::{Acces, Demande, Genre, Lieu, Politique};
-use moodix_server::{Lance, Options, lancer};
+use moodix_server::{ChoixCoffre, Lance, Options, lancer};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -78,7 +78,13 @@ fn page(dossier: &Path) {
 
 async fn lancer_sur(donnees: &Path, page_dossier: &Path) -> Lance {
     let dossiers = Dossiers::depuis(donnees.to_path_buf(), None, page_dossier.to_path_buf());
-    lancer(Options { port: 0, dossiers }).await.unwrap()
+    lancer(Options {
+        port: 0,
+        dossiers,
+        coffre: ChoixCoffre::Memoire,
+    })
+    .await
+    .unwrap()
 }
 
 async fn arreter(lance: Lance) {
@@ -268,8 +274,9 @@ async fn chaque_route_pas_encore_portee_repond_501_et_les_autres_comme_avant() {
         vues += 1;
     }
     // Portées à l'étape 2 (références, bobines, Distribution, vignettes) : 15 routes, essayées par
-    // tests/references_bobines.rs.
-    let portees = 15;
+    // tests/references_bobines.rs ; à l'étape 3, les modèles (« Vos LLM », téléchargements, licences) : 10 routes,
+    // essayées par tests/modeles.rs.
+    let portees = 15 + 10;
     assert!(vues + portees > 180, "{vues} routes seulement");
     let inconnue = demander(&lance, "GET /api/inconnue", &entetes, "").await;
     assert_eq!(
@@ -304,6 +311,7 @@ async fn une_seule_instance_par_dossier_de_donnees() {
     let seconde = lancer(Options {
         port: 0,
         dossiers: dossiers.clone(),
+        coffre: ChoixCoffre::Memoire,
     })
     .await;
     assert_eq!(
@@ -312,7 +320,13 @@ async fn une_seule_instance_par_dossier_de_donnees() {
     );
     arreter(lance).await;
     assert!(!donnees.path().join("moodix.instance").exists());
-    let reprise = lancer(Options { port: 0, dossiers }).await.unwrap();
+    let reprise = lancer(Options {
+        port: 0,
+        dossiers,
+        coffre: ChoixCoffre::Memoire,
+    })
+    .await
+    .unwrap();
     arreter(reprise).await;
 }
 

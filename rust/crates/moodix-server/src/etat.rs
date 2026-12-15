@@ -32,6 +32,8 @@ pub struct Interieur {
     pub file: Arc<File>,
     /// Donné pour arrêter le serveur proprement.
     pub arret: Annulation,
+    /// Les modèles : familles, bibliothèque, téléchargements.
+    pub modeles: Arc<crate::routes::modeles::Modeles>,
 }
 
 impl Etat {

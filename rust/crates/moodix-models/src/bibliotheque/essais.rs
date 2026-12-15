@@ -514,3 +514,10 @@ fn l_ordre_des_noms_est_celui_de_locale_compare() {
     noms.sort_by(|un, autre| comparer_noms(un, autre));
     assert_eq!(noms, attendu);
 }
+
+#[test]
+fn le_nom_d_un_llm_sans_ligne_est_celui_de_son_dossier() {
+    assert_eq!(nom_du_dossier(""), "");
+    let chemin = Path::new("modeles").join("Qwen3.5-9B").join("modele.gguf");
+    assert_eq!(nom_du_dossier(&chemin.to_string_lossy()), "Qwen3.5-9B");
+}

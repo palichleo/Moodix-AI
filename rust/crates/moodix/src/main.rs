@@ -8,7 +8,7 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand};
 use moodix_core::chemins::{self, Dossiers};
 use moodix_core::{Code, Probleme};
-use moodix_server::Options;
+use moodix_server::{ChoixCoffre, Options};
 use tracing_appender::non_blocking::WorkerGuard;
 use tracing_appender::rolling::{Builder, Rotation};
 use tracing_subscriber::EnvFilter;
@@ -107,7 +107,12 @@ async fn signal_d_arret() {
 }
 
 async fn servir(port: u16, dossiers: Dossiers) -> Result<(), Probleme> {
-    let lance = moodix_server::lancer(Options { port, dossiers }).await?;
+    // `MOODIX_COFFRE=memoire` : un coffre des clés qui oublie tout à l'arrêt (le juge), jamais celui du système.
+    let coffre = match std::env::var("MOODIX_COFFRE").as_deref() {
+        Ok("memoire") => ChoixCoffre::Memoire,
+        Ok(_) | Err(_) => ChoixCoffre::Systeme,
+    };
+    let lance = moodix_server::lancer(Options { port, dossiers, coffre }).await?;
     eprintln!(
         "\nMoodix — http://{}\nLes conversations restent sur cet ordinateur. Ctrl+C pour arrêter.\n",
         lance.adresse

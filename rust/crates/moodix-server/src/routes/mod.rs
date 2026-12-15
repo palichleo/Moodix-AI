@@ -8,7 +8,7 @@ mod donnees;
 mod installation;
 mod machine;
 mod medias;
-mod modeles;
+pub mod modeles;
 mod moteurs;
 mod references;
 pub mod systeme;
