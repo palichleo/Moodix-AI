@@ -614,6 +614,86 @@ codes! {
     VoixPersonnageParti => "voix-personnage-parti", 404;
     VoixPersonnageSansVoix => "voix-personnage-sans-voix", 400;
     // Ce que personne n'a prévu : le détail va dans le journal, jamais à la page.
+    // Les passages dédiés du modèle de chat (moodix-agent::passages) : « Enrichir », la scène, les plans, la bobine.
+    ModeleRienEcrit => "modele-rien-ecrit", 502;
+    MoteurRefuseRequete => "moteur-refuse-requete", 502;
+    EnrichirDelaiLocal => "enrichir-delai-local", 504;
+    EnrichirDelaiDistant => "enrichir-delai-distant", 504;
+    // « Changer la caméra » d'une vidéo faite (lib/refilm.mjs, public/camera-orbit.mjs).
+    RefilmCameraInvalide => "refilm-camera-invalide", 400;
+    RefilmPivot => "refilm-pivot", 400;
+    RefilmTropPetite => "refilm-trop-petite", 400;
+    RefilmTropCourte => "refilm-trop-courte", 400;
+    RefilmInconnue => "refilm-inconnue", 400;
+    RefilmPrise => "refilm-prise", 400;
+    RefilmIntrouvable => "refilm-introuvable", 400;
+    RefilmALaMain => "refilm-a-la-main", 400;
+    RefilmModifiee => "refilm-modifiee", 400;
+    RefilmTaille => "refilm-taille", 400;
+    RefilmTailleMax => "refilm-taille-max", 400;
+    RefilmForme => "refilm-forme", 400;
+    RefilmTropLong => "refilm-trop-long", 400;
+    RefilmCadence => "refilm-cadence", 400;
+    RefilmCameraManque => "refilm-camera-manque", 400;
+    RefilmDistance => "refilm-distance", 400;
+    RefilmDistanceIndisponible => "refilm-distance-indisponible", 400;
+    OrbiteHors => "orbite-hors", 400;
+    OrbitePres => "orbite-pres", 400;
+    // « Refaire » une prise (lib/remake.mjs, public/take-remake.mjs) ; une famille inconnue (lib/families.mjs).
+    RefaireAncienne => "refaire-ancienne", 400;
+    RefaireMaquette => "refaire-maquette", 400;
+    RefaireDisparue => "refaire-disparue", 404;
+    RefaireALaMain => "refaire-a-la-main", 400;
+    RefaireModele => "refaire-modele", 400;
+    PipelineNonPrisEnCharge => "pipeline-non-pris-en-charge", 400;
+    // La maquette d'une vidéo de LTX 2.5 (lib/maquette.mjs) : {dossier}, où poser le fichier qui manque.
+    MaquetteLora => "maquette-lora", 409;
+    MaquetteProfondeur => "maquette-profondeur", 400;
+    MaquetteMoteur => "maquette-moteur", 503;
+    MaquetteImages => "maquette-images", 400;
+    MaquetteScene => "maquette-scene", 502;
+    MaquetteTailleInvalide => "maquette-taille-invalide", 400;
+    MaquetteIntrouvable => "maquette-introuvable", 404;
+    MaquetteTropLourde => "maquette-trop-lourde", 413;
+    MaquettePartImage => "maquette-part-image", 400;
+    ImageDebutInvalide => "image-debut-invalide", 400;
+    IcloraRetenu => "iclora-retenu", 400;
+    IcloraRefuse => "iclora-refuse", 409;
+    // L'arrangeur de la Bobine (lib/arrange.mjs, public/montage-arrange.mjs) et les passages qui demandent au modèle de chat ; {rang} : « 1er », « 2e ».
+    ArrangeIllisible => "arrange-illisible", 502;
+    ArrangePasDePlan => "arrange-pas-de-plan", 502;
+    ArrangeTexteNonBloc => "arrange-texte-non-bloc", 400;
+    ArrangeTexteSansBloc => "arrange-texte-sans-bloc", 400;
+    ArrangeTexteVide => "arrange-texte-vide", 400;
+    ArrangeAjoutInconnu => "arrange-ajout-inconnu", 400;
+    ArrangePriseIllisible => "arrange-prise-illisible", 400;
+    ArrangeAjoutVide => "arrange-ajout-vide", 400;
+    ArrangeImageIllisible => "arrange-image-illisible", 400;
+    ArrangeTextesPasListe => "arrange-textes-pas-liste", 400;
+    ArrangeAjoutsPasListe => "arrange-ajouts-pas-liste", 400;
+    ArrangeDemandeVide => "arrange-demande-vide", 400;
+    ModeleChatPasPret => "modele-chat-pas-pret", 502;
+    ModeleChatRefuse => "modele-chat-refuse", 502;
+    ModeleChatDelai => "modele-chat-delai", 504;
+    // Le prompt d'un personnage mis dans une vidéo (lib/scene-prompt.mjs) : pourquoi il n'est pas écrit, dit dans une phrase de qui l'a demandé.
+    SceneModelePasPret => "scene-modele-pas-pret", 400;
+    SceneSansVision => "scene-sans-vision", 400;
+    SceneImagesIntrouvables => "scene-images-introuvables", 400;
+    SceneRefusee => "scene-refusee", 400;
+    SceneTropCourt => "scene-trop-court", 400;
+    SceneSansReponse => "scene-sans-reponse", 400;
+    SceneErreur => "scene-erreur", 400;
+    EnrichirSansMots => "enrichir-sans-mots", 400;
+    EnrichirScenePasEcrit => "enrichir-scene-pas-ecrit", 502;
+    EnrichirSceneSansVision => "enrichir-scene-sans-vision", 502;
+    // Le texte d'une prise écrit d'après ses images (lib/plan-prompt.mjs), et « Animer » (server.mjs).
+    PlanSansVision => "plan-sans-vision", 502;
+    PlanImagesIntrouvables => "plan-images-introuvables", 502;
+    PlanTropCourt => "plan-trop-court", 502;
+    PlanDemandeInvalide => "plan-demande-invalide", 400;
+    PlanSansImage => "plan-sans-image", 400;
+    AnimerSansModele => "animer-sans-modele", 400;
+    AnimerImageSeulement => "animer-image-seulement", 400;
     ErreurInattendue => "erreur-inattendue", 500;
 }
 

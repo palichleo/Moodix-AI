@@ -35,3 +35,6 @@ pub mod table;
 pub mod textes;
 pub mod transcription;
 pub mod valeur;
+
+// Les passages dédiés du modèle de chat : des demandes à part, avec leur propre consigne.
+pub mod passages;
