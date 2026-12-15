@@ -21,8 +21,11 @@ use crate::evenements::{Fil, Genre as GenreEvenement};
 pub enum Lieu {
     /// Une carte graphique, par le numéro que le moteur lui donne.
     Carte(u32),
-    /// Les gros travaux du processeur (lire le film d'une prise, exporter une bobine) : un à la fois.
+    /// La lecture du film d'une prise par FFmpeg (son onde, sa bande d'images) : une à la fois, quelques secondes.
     Processeur,
+    /// L'écriture des fichiers d'une bobine par FFmpeg, à la plus basse priorité : une à la fois, parfois des minutes.
+    /// À part du processeur : une lecture de film n'attend jamais derrière un export (ARCHITECTURE.md § 5).
+    Encodage,
     /// Le modèle de chat : une réponse, ou une demande à part (la baguette, un plan), à la fois.
     ModeleChat,
     /// Le moteur Python des créations : une demande longue (création, montage) à la fois.
@@ -51,6 +54,8 @@ pub enum Genre {
     ChargementModeleChat,
     ExportBobine,
     LectureFilm,
+    /// Un son apporté de l'ordinateur, converti pour une bobine : l'arrêt l'attend.
+    ImportSon,
     Dictee,
     Voix,
     Telechargement,

@@ -63,7 +63,7 @@ pub fn lire_dans(connexion: &rusqlite::Connection, cle: Cle) -> Result<Option<Va
         .optional()
         .map_err(Probleme::interne)?;
     texte
-        .map(|texte| serde_json::from_str(&texte).map_err(Probleme::interne))
+        .map(|texte| moodix_core::json::lire(texte.as_bytes()).map_err(Probleme::interne))
         .transpose()
 }
 
@@ -95,7 +95,7 @@ pub async fn lire(base: &Base, cle: Cle) -> Result<Option<Value>, Probleme> {
         })
         .await?;
     texte
-        .map(|texte| serde_json::from_str(&texte).map_err(Probleme::interne))
+        .map(|texte| moodix_core::json::lire(texte.as_bytes()).map_err(Probleme::interne))
         .transpose()
 }
 

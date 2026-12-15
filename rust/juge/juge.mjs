@@ -78,11 +78,17 @@ async function jouer(serveur, etape, ctx, valeurs, environnement) {
     await new Promise(ok => setTimeout(ok, decrite.pause));
     return null;
   }
+  // Un corps en octets (une image jointe) part tel quel ; un autre, en JSON.
+  const brut = Buffer.isBuffer(decrite.corps);
   const corps =
-    decrite.corps === undefined ? null : remplir(typeof decrite.corps === 'string' ? decrite.corps : JSON.stringify(decrite.corps), valeurs);
+    decrite.corps === undefined
+      ? null
+      : brut
+        ? decrite.corps
+        : remplir(typeof decrite.corps === 'string' ? decrite.corps : JSON.stringify(decrite.corps), valeurs);
   const entetes = {
     ...(decrite.sansCle ? {} : { Authorization: 'Bearer ' + serveur.jeton }),
-    ...(corps !== null ? { 'Content-Type': 'application/json' } : {}),
+    ...(corps !== null && !brut ? { 'Content-Type': 'application/json' } : {}),
     ...decrite.entetes,
   };
   const chemin = remplir(decrite.chemin, valeurs);

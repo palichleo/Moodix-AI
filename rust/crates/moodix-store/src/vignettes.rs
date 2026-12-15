@@ -16,7 +16,7 @@ use rusqlite::{OptionalExtension, params};
 use serde_json::Value;
 
 use crate::Base;
-use crate::aides::{dans, sql};
+use crate::Sql;
 use crate::js;
 
 /// Une vignette pèse au plus 400 Ko.
@@ -98,12 +98,12 @@ fn etat_de(connexion: &rusqlite::Connection, cle: &str) -> Result<Etat, Probleme
             |rangee| Ok((rangee.get(0)?, rangee.get(1)?)),
         )
         .optional()
-        .map_err(sql)?;
+        .sql()?;
     let Some((version, couleurs)) = ligne else {
         return Ok(Etat::default());
     };
     let couleurs = couleurs
-        .and_then(|texte| serde_json::from_str::<Value>(&texte).ok())
+        .and_then(|texte| moodix_core::json::lire(texte.as_bytes()).ok())
         .and_then(|valeur| couleurs_valides(&valeur));
     Ok(Etat { version, couleurs })
 }
@@ -111,7 +111,7 @@ fn etat_de(connexion: &rusqlite::Connection, cle: &str) -> Result<Etat, Probleme
 /// L'état d'une vignette.
 pub async fn etat(base: &Base, cle: &str) -> Result<Etat, Probleme> {
     let cle = cle.to_string();
-    dans(base, move |connexion| etat_de(connexion, &cle)).await
+    base.faire(move |connexion| etat_de(connexion, &cle)).await
 }
 
 /// Le nombre qui change quand la vignette est réécrite (dans son adresse : refaite, elle est redemandée) ; 0 sans
@@ -181,14 +181,14 @@ pub async fn ecrire(
     let cle = cle.to_string();
     // Refaite : les couleurs de celle qu'elle remplace ne sont plus les siennes.
     let garde_couleurs = avant.version.is_none();
-    dans(base, move |connexion| {
+    base.faire(move |connexion| {
         connexion
             .execute(
                 "INSERT INTO vignettes (cle, version, couleurs) VALUES (?1, ?2, NULL) ON CONFLICT (cle) DO UPDATE \
                  SET version = excluded.version, couleurs = CASE WHEN ?3 THEN couleurs ELSE NULL END",
                 params![cle, version, garde_couleurs],
             )
-            .map_err(sql)?;
+            .sql()?;
         Ok(true)
     })
     .await
@@ -202,14 +202,14 @@ pub async fn peindre(base: &Base, cle: &str, couleurs: &Value) -> Result<(), Pro
     let couleurs = couleurs_valides(couleurs).ok_or_else(|| Probleme::new(Code::CouleursVignetteInvalides))?;
     let texte = serde_json::to_string(&couleurs).map_err(Probleme::interne)?;
     let cle = cle.to_string();
-    dans(base, move |connexion| {
+    base.faire(move |connexion| {
         connexion
             .execute(
                 "INSERT INTO vignettes (cle, version, couleurs) VALUES (?1, NULL, ?2) \
                  ON CONFLICT (cle) DO UPDATE SET couleurs = excluded.couleurs",
                 params![cle, texte],
             )
-            .map_err(sql)?;
+            .sql()?;
         Ok(())
     })
     .await
@@ -225,10 +225,10 @@ pub async fn lire(base: &Base, donnees: &Path, cle: &str) -> Result<Vec<u8>, Pro
         Ok(octets) => Ok(octets),
         Err(erreur) if erreur.kind() == io::ErrorKind::NotFound => {
             let cle = cle.to_string();
-            dans(base, move |connexion| {
+            base.faire(move |connexion| {
                 connexion
                     .execute("UPDATE vignettes SET version = NULL WHERE cle = ?1", params![cle])
-                    .map_err(sql)
+                    .sql()
             })
             .await?;
             Err(Probleme::new(Code::VignetteIntrouvable))
@@ -287,22 +287,22 @@ pub async fn oublier(base: &Base, donnees: &Path, oubli: Oubli) -> Result<(), Pr
     .await
     .map_err(Probleme::interne)?
     .map_err(Probleme::interne)?;
-    dans(base, move |connexion| {
-        let transaction = connexion.transaction().map_err(sql)?;
+    base.faire(move |connexion| {
+        let transaction = connexion.transaction().sql()?;
         let cles: Vec<String> = {
-            let mut requete = transaction.prepare("SELECT cle FROM vignettes").map_err(sql)?;
+            let mut requete = transaction.prepare("SELECT cle FROM vignettes").sql()?;
             requete
                 .query_map([], |rangee| rangee.get(0))
-                .map_err(sql)?
+                .sql()?
                 .collect::<rusqlite::Result<Vec<_>>>()
-                .map_err(sql)?
+                .sql()?
         };
         for cle in cles.iter().filter(|cle| oubli.prend(cle)) {
             transaction
                 .execute("DELETE FROM vignettes WHERE cle = ?1", params![cle])
-                .map_err(sql)?;
+                .sql()?;
         }
-        transaction.commit().map_err(sql)
+        transaction.commit().sql()
     })
     .await
 }
@@ -321,7 +321,7 @@ pub fn chemin(donnees: &Path, cle: &str) -> PathBuf {
 pub fn connues(connexion: &rusqlite::Connection) -> Result<std::collections::HashMap<String, Etat>, Probleme> {
     let mut requete = connexion
         .prepare_cached("SELECT cle, version, couleurs FROM vignettes")
-        .map_err(sql)?;
+        .sql()?;
     let lignes = requete
         .query_map([], |rangee| {
             Ok((
@@ -330,12 +330,12 @@ pub fn connues(connexion: &rusqlite::Connection) -> Result<std::collections::Has
                 rangee.get::<_, Option<String>>(2)?,
             ))
         })
-        .map_err(sql)?;
+        .sql()?;
     let mut connues = std::collections::HashMap::new();
     for ligne in lignes {
-        let (cle, version, couleurs) = ligne.map_err(sql)?;
+        let (cle, version, couleurs) = ligne.sql()?;
         let couleurs = couleurs
-            .and_then(|texte| serde_json::from_str::<Value>(&texte).ok())
+            .and_then(|texte| moodix_core::json::lire(texte.as_bytes()).ok())
             .and_then(|valeur| couleurs_valides(&valeur));
         connues.insert(cle, Etat { version, couleurs });
     }
@@ -346,17 +346,17 @@ pub fn connues(connexion: &rusqlite::Connection) -> Result<std::collections::Has
 /// lignes partent avec la transaction, les fichiers aussitôt (une vignette sans sa prise ne se montre jamais).
 pub fn oublier_dans(connexion: &rusqlite::Connection, donnees: &Path, oubli: &Oubli) -> Result<(), Probleme> {
     let cles: Vec<String> = {
-        let mut requete = connexion.prepare_cached("SELECT cle FROM vignettes").map_err(sql)?;
+        let mut requete = connexion.prepare_cached("SELECT cle FROM vignettes").sql()?;
         requete
             .query_map([], |rangee| rangee.get(0))
-            .map_err(sql)?
+            .sql()?
             .collect::<rusqlite::Result<Vec<_>>>()
-            .map_err(sql)?
+            .sql()?
     };
     for cle in cles.iter().filter(|cle| oubli.prend(cle)) {
         connexion
             .execute("DELETE FROM vignettes WHERE cle = ?1", params![cle])
-            .map_err(sql)?;
+            .sql()?;
     }
     let Ok(entrees) = fs::read_dir(dossier(donnees)) else {
         return Ok(());

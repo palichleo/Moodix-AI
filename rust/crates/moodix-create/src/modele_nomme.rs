@@ -93,7 +93,7 @@ pub fn sans_workflow_non_nomme(texte: &str, verbe: &str, messages: &Value, model
     if verbe != "create_video" && verbe != "extend_video" {
         return texte.to_string();
     }
-    let Ok(arguments) = serde_json::from_str::<Value>(texte).map(json::normaliser) else {
+    let Ok(arguments) = json::lire(texte.as_bytes()).map(json::normaliser) else {
         return texte.to_string();
     };
     let Some(objet) = arguments.as_object() else {

@@ -314,7 +314,7 @@ fn fichier_json(chemin: &Path) -> Result<Value, EchecFichier> {
         return Err(refuse(refus(format!("{nom} must be a JSON file below 64 MiB"))));
     }
     let texte = fs::read(chemin).map_err(du_systeme)?;
-    serde_json::from_str(&String::from_utf8_lossy(&texte))
+    json::lire(String::from_utf8_lossy(&texte).as_bytes())
         .map(json::normaliser)
         .map_err(|_| refuse(refus(format!("{nom} is not valid JSON"))))
 }
@@ -1253,7 +1253,7 @@ fn entete_brut(chemin: &Path) -> Result<Map<String, Value>, EchecFichier> {
     }
     let mut octets = vec![0_u8; longueur as usize];
     fichier.read_exact(&mut octets).map_err(du_systeme)?;
-    match serde_json::from_slice::<Value>(&octets).map(json::normaliser) {
+    match json::lire(&octets).map(json::normaliser) {
         Ok(Value::Object(objet)) => Ok(objet),
         Ok(_) | Err(_) => Err(refuse(refus("Invalid safetensors header JSON"))),
     }
@@ -1273,7 +1273,7 @@ fn entete_verifie(fichier: &mut fs::File, taille: u64) -> Result<Map<String, Val
     if octets.len() as u64 != longueur {
         return Err(refuse(refus("Incomplete safetensors header")));
     }
-    let entete = match serde_json::from_slice::<Value>(&octets).map(json::normaliser) {
+    let entete = match json::lire(&octets).map(json::normaliser) {
         Ok(Value::Object(objet)) => objet,
         Ok(_) => return Err(refuse(refus("Invalid safetensors header"))),
         Err(_) => return Err(refuse(refus("Invalid safetensors header JSON"))),

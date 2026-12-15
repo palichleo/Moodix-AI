@@ -31,7 +31,9 @@ export function contexte(chemins) {
 }
 
 export function texte(valeur, ctx) {
-  let resultat = valeur;
+  // Un demi-caractère seul (un émoji coupé), que Node garde et que Rust ne sait pas garder, devient « � » des deux
+  // côtés (moodix-core/src/json.rs).
+  let resultat = valeur.toWellFormed();
   for (const [chemin, nom] of ctx.remplacements) resultat = resultat.split(chemin).join(nom);
   resultat = resultat.replace(UUID, id => {
     const cle = id.toLowerCase();

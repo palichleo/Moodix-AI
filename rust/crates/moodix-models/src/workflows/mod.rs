@@ -310,7 +310,7 @@ pub fn lire_json(chemin: &Path) -> Result<Value, Illisible> {
         return Err(Illisible::Refuse(refus("Workflow exceeds the 2 MiB size limit")));
     }
     // `bytes.toString('utf8')` : une suite d'octets invalide devient U+FFFD, comme Node (qui refuse aussi un BOM).
-    serde_json::from_str::<Value>(&String::from_utf8_lossy(&octets))
+    moodix_core::json::lire(String::from_utf8_lossy(&octets).as_bytes())
         .map(moodix_core::json::normaliser)
         .map_err(|erreur| Illisible::Refuse(refus(erreur.to_string())))
 }

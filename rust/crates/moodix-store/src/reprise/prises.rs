@@ -12,10 +12,11 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Map, Value, json};
 
 use super::{Copie, Lu, Rapport, fichiers_sous, lire_json};
+use crate::Sql;
+use crate::instants;
+use crate::js::{self, est_uuid};
 use crate::prises::{self, STUDIO_ID, Session};
 use crate::projets::INBOX;
-use crate::texte::{self, est_uuid};
-use crate::{Sql, projets};
 
 const PARTIE: &str = "prises";
 const FICHE_MAX: u64 = 2 * 1024 * 1024;
@@ -87,21 +88,23 @@ fn dossiers(ancien: &Path) -> Vec<(String, PathBuf)> {
 }
 
 /// Une fiche de création lue comme `manifest()` la lisait, puis vérifiée comme `record()`.
-fn fiche(chemin: &Path, conversation: &str, creation: &str) -> Option<Map<String, Value>> {
-    let Lu::Json(Value::Object(gardee)) = lire_json(chemin, FICHE_MAX) else {
-        return None;
+fn fiche(chemin: &Path, conversation: &str, creation: &str) -> Result<Option<Map<String, Value>>, Probleme> {
+    let Lu::Json(Value::Object(gardee)) = lire_json(chemin, FICHE_MAX)? else {
+        return Ok(None);
     };
     let bonne = gardee.get("version") == Some(&json!(1))
         && gardee.get("id").and_then(Value::as_str) == Some(creation)
         && gardee.get("conversationId").and_then(Value::as_str) == Some(conversation);
-    let sorties = gardee.get("outputs").and_then(Value::as_array).filter(|_| bonne)?;
+    let Some(sorties) = gardee.get("outputs").and_then(Value::as_array).filter(|_| bonne) else {
+        return Ok(None);
+    };
     // Les copies d'analyse des versions d'avant ne sont plus lues : refaites des originaux dans la session.
     let sorties: Vec<Value> = sorties.iter().map(sortie_gardee).collect();
     let mut entree = gardee.clone();
     entree.insert("outputs".into(), Value::Array(sorties));
-    prises::verifier(&Value::Object(entree))
+    Ok(prises::verifier(&Value::Object(entree))
         .ok()
-        .map(|(creation, _)| creation)
+        .map(|(creation, _)| creation))
 }
 
 fn sortie_gardee(sortie: &Value) -> Value {
@@ -126,14 +129,21 @@ struct Entree {
     le: String,
 }
 
-fn entree(chemin: &Path, conversation: &str) -> Option<Entree> {
-    let lot = chemin.file_stem()?.to_string_lossy().into_owned();
+fn entree(chemin: &Path, conversation: &str) -> Result<Option<Entree>, Probleme> {
+    let lot = chemin
+        .file_stem()
+        .map(|nom| nom.to_string_lossy().into_owned())
+        .unwrap_or_default();
     if !est_uuid(&lot) {
-        return None;
+        return Ok(None);
     }
-    let Lu::Json(Value::Object(gardee)) = lire_json(chemin, FICHE_MAX) else {
-        return None;
+    let Lu::Json(Value::Object(gardee)) = lire_json(chemin, FICHE_MAX)? else {
+        return Ok(None);
     };
+    Ok(entree_lue(lot, &gardee, conversation))
+}
+
+fn entree_lue(lot: String, gardee: &Map<String, Value>, conversation: &str) -> Option<Entree> {
     let creation = gardee
         .get("runId")
         .and_then(Value::as_str)
@@ -148,7 +158,7 @@ fn entree(chemin: &Path, conversation: &str) -> Option<Entree> {
     let le = gardee
         .get("deletedAt")
         .and_then(Value::as_str)
-        .filter(|le| texte::lire_date(le).is_some())?;
+        .filter(|le| instants::ms(le).is_some())?;
     let fiche = gardee.get("record").and_then(Value::as_object)?;
     let bonne = gardee.get("version") == Some(&json!(1))
         && gardee.get("id").and_then(Value::as_str) == Some(lot.as_str())
@@ -184,7 +194,7 @@ fn entree(chemin: &Path, conversation: &str) -> Option<Entree> {
     let projet = gardee
         .get("project")
         .and_then(Value::as_str)
-        .filter(|projet| texte::longueur(projet) <= 80)
+        .filter(|projet| js::longueur(projet) <= 80)
         .unwrap_or(INBOX)
         .to_string();
     Some(Entree {
@@ -230,7 +240,7 @@ pub(super) fn reprendre(
                     &generees.join(&creation).join("manifest.json"),
                     &conversation,
                     &creation,
-                ) {
+                )? {
                     Some(fiche) => {
                         prises::ecrire(connexion, &fiche)?;
                         rapport.compter(PARTIE, "creations", 1);
@@ -252,7 +262,7 @@ pub(super) fn reprendre(
                 .collect();
             chemins.sort();
             for chemin in chemins {
-                match entree(&chemin, &conversation) {
+                match entree(&chemin, &conversation)? {
                     Some(entree) => entrees.push(entree),
                     None => rapport.ecarter(PARTIE, "prise de la corbeille illisible"),
                 }
@@ -327,7 +337,7 @@ fn projet_de(connexion: &Connection, conversation: &str) -> Result<String, Probl
 /// remonté : un numéro n'est jamais redonné.
 fn compteurs(connexion: &Connection, ancien: &Path, rapport: &mut Rapport) -> Result<(), Probleme> {
     let mut compteurs: HashMap<String, i64> = HashMap::new();
-    let lu = lire_json(&super::dossier_data(ancien).join("takes.json"), 8 * 1024 * 1024);
+    let lu = lire_json(&super::dossier_data(ancien).join("takes.json"), 8 * 1024 * 1024)?;
     let connus = match &lu {
         Lu::Json(gardes)
             if gardes.get("version") == Some(&json!(1)) && gardes.get("projects").is_some_and(Value::is_object) =>
@@ -426,7 +436,7 @@ fn compteurs(connexion: &Connection, ancien: &Path, rapport: &mut Rapport) -> Re
         }
     }
     for (projet, dernier) in compteurs {
-        if !projets::id_valide(&projet) {
+        if !js::projet_valide(&projet) {
             rapport.ecarter(PARTIE, "compteur d'un projet invalide");
             continue;
         }

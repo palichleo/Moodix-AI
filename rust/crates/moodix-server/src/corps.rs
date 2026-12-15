@@ -60,7 +60,7 @@ pub async fn json(entetes: &HeaderMap, corps: Body, limite: usize) -> Result<Val
     })
     .await
     .map_err(|_| Probleme::interne("corps de demande trop lent"))??;
-    serde_json::from_slice(&lu).map_err(|_| Probleme::new(Code::JsonInvalide))
+    moodix_core::json::lire(&lu).map_err(|_| Probleme::new(Code::JsonInvalide))
 }
 
 /// Le corps JSON d'une demande, qui doit être un objet.
@@ -133,5 +133,18 @@ mod essais {
             .await
             .unwrap();
         assert_eq!(bon.get("a"), Some(&Value::from(1)));
+    }
+
+    #[tokio::test]
+    async fn un_demi_caractere_envoye_par_la_page_est_lu() {
+        // `JSON.stringify` de la page écrit un demi-caractère seul (un émoji coupé) `\ud83c` : Node le prenait.
+        let lu = objet(
+            &entetes("application/json", None),
+            Body::from(r#"{"text":"coupé \ud83c"}"#),
+            LIMITE,
+        )
+        .await
+        .unwrap();
+        assert_eq!(lu.get("text"), Some(&Value::from("coupé \u{fffd}")));
     }
 }

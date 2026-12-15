@@ -518,7 +518,7 @@ async fn etat_de_la_generation(State(etat): State<Etat>) -> Resultat {
 /// Enregistre un workflow et écrit l'état qui a changé (`catalog.save`).
 async fn garder_workflow(etat: &Etat, entree: Value) -> Result<Workflow, Probleme> {
     let garde = reglages::lire(&etat.base, Cle::EtatWorkflows).await?;
-    let maintenant = moodix_store::texte::maintenant_ms() as i64;
+    let maintenant = moodix_store::instants::maintenant_ms();
     let suivi = etat.clone();
     let (workflow, etat_neuf) = hors_du_fil(move || {
         let catalogue = &suivi.catalogue;
@@ -752,7 +752,7 @@ async fn retablir(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> 
         .map(|id| id.as_str().map_or_else(|| id.to_string(), str::to_string))
         .unwrap_or_else(|| "undefined".into());
     let garde = reglages::lire(&etat.base, Cle::EtatWorkflows).await?;
-    let maintenant = moodix_store::texte::maintenant_ms() as i64;
+    let maintenant = moodix_store::instants::maintenant_ms();
     let suivi = etat.clone();
     let id_ici = id.clone();
     let etat_neuf = hors_du_fil(move || {
@@ -866,7 +866,7 @@ async fn prereglage(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -
         garde.as_ref(),
         workflow.as_str().unwrap_or_default(),
         demande.get("preset").unwrap_or(&Value::Null),
-        &moodix_store::texte::maintenant(),
+        &moodix_store::instants::maintenant(),
     )?;
     reglages::ecrire(&etat.base, Cle::PrereglagesStudio, &suivante).await?;
     let mut reponse = Map::new();
