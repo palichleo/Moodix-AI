@@ -14,6 +14,9 @@ const EXE = process.platform === 'win32' ? '.exe' : '';
  * - 'vide' : rien, comme un premier lancement ;
  * - 'moteurs' : les modèles livrés (runner/workflows) et l'ancien format d'un dossier où le chat local et le moteur des créations sont réglés sur les faux
  *   (config.json, generation.json), un modèle GGUF factice. Le nouveau serveur le lira par sa reprise (étape 2).
+ * - 'modeles' : des LLM factices dans le dossier des modèles (un seul, un avec son projecteur, un dossier ambigu),
+ *   et, pour l'ancien serveur seul, le dossier des modèles de la génération (generation.json) : il cherche sinon les
+ *   LLM dans `<dépôt>/models`, là où le nouveau prend `--models-dir`.
  */
 export async function preparer(dossier, preparation, { relais, faux }) {
   const dossiers = {
@@ -26,6 +29,23 @@ export async function preparer(dossier, preparation, { relais, faux }) {
   };
   for (const chemin of [dossiers.donnees, dossiers.modeles, dossiers.bin, dossiers.journal]) await mkdir(chemin, { recursive: true });
   if (preparation === 'vide') return dossiers;
+  if (preparation === 'modeles') {
+    const gguf = async (dossier, nom) => {
+      await mkdir(join(dossiers.modeles, ...dossier), { recursive: true });
+      await writeFile(join(dossiers.modeles, ...dossier, nom), Buffer.from('GGUF\x03\0\0\0'));
+    };
+    await gguf(['LLMs', 'Juge'], 'juge-Q4_K_M.gguf');
+    await gguf(['LLMs', 'Vision'], 'vision-Q8_0.gguf');
+    await gguf(['LLMs', 'Vision'], 'mmproj-vision-F16.gguf');
+    await gguf(['Ambigu'], 'a.gguf');
+    await gguf(['Ambigu'], 'b.gguf');
+    await gguf(['Ailleurs'], 'montre-Q6_K.gguf');
+    await writeFile(
+      join(dossiers.donnees, 'generation.json'),
+      JSON.stringify({ enabled: true, autoAllow: false, pythonPath: '', modelsDir: dossiers.modeles }),
+    );
+    return dossiers;
+  }
   const moteur = async (nom, script) => {
     const chemin = join(dossiers.bin, nom + EXE);
     await copyFile(relais, chemin);
@@ -112,7 +132,8 @@ export async function demarrer(sorte, dossiers, { depot, moodix }) {
     processus = spawn(
       moodix,
       ['serve', '--port', '0', '--data-dir', dossiers.donnees, '--models-dir', dossiers.modeles, '--public-dir', join(depot, 'public')],
-      { cwd: depot, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, RUST_LOG: 'warn' } },
+      // Le coffre des clés en mémoire : jamais celui de l'utilisateur.
+      { cwd: depot, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, RUST_LOG: 'warn', MOODIX_COFFRE: 'memoire' } },
     );
   }
   const url = await adresseDans(processus, [processus.stdout, processus.stderr]);
