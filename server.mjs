@@ -2701,6 +2701,13 @@ export async function createApplication({
       }
       if (path === '/api/distribution/remove') return send(200, await distribution.remove(body?.project, body?.id));
       if (path === '/api/montages/remove') return send(200, await montages.remove(body.project, body.id));
+      // (0.6.939) A bobine renamed from its menu while another is open (public/montage.mjs); its files follow its name.
+      if (path === '/api/montages/rename') {
+        if (projectId(body?.project) !== 'inbox') await projects.require(body.project);
+        const renamed = await montages.rename(body.project, body.id, body.name);
+        reels.schedule(projectId(body.project), renamed.id);
+        return send(200, { id: renamed.id, name: renamed.name });
+      }
       // (0.6.442) A bobine of the corbeille back where it was set aside, in a project that is still there.
       if (path === '/api/montages/restore') {
         if (projectId(body?.project) !== 'inbox') await projects.require(body.project);

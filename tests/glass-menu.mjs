@@ -351,7 +351,7 @@ test('a list is dressed wherever it is drawn, and the check of the interface loo
   assert.doesNotMatch(dressed.background, /buttonface|revert|initial/i);
   assert.match(dressed.border, /^1px solid /);
   // It weighs nothing (`:where`): the screens that dress their lists keep the last word.
-  for (const screen of ['#settings button.glass-select {', '#messages .proposal-card .proposal-field button.glass-select {', '.montage-pick.glass-select {'])
+  for (const screen of ['#settings button.glass-select {', '#messages .proposal-card .proposal-field button.glass-select {'])
     assert.ok(css.includes(screen), screen);
   // In the Studio a list is a field as the others (the Montage is one of its desks).
   assert.match(css, /\.studio-desk select,\n\.studio-desk button\.glass-select,\n/);

@@ -11384,8 +11384,8 @@ test('a request of the conversation (0.6.710; written in the bobine before): the
   const { asked } = studio;
   try {
     const desk = studio.studio.bobine().desk();
-    await until(() => desk.find('montage-pick').length === 1);
-    // (0.6.710) No field in the fil: asked from the small window of the conversation (app.js, filmHere).
+    await until(() => desk.find('bobine-side').length === 1);
+    // (0.6.710) No field on the bobine: asked from the small window of the conversation (app.js, filmHere).
     assert.equal(desk.find('bobine-ask-words').length, 0);
     const outcome = await studio.studio.bobine().arrange('Une prise qui part de la prise 3.');
     // The chat model first (it may have left the card for a creation), then the request, with the

@@ -117,6 +117,8 @@ const ZOOM_MAX = 16;
 const ZOOM_STEP = 1.5;
 // How near a cut of the film a sound dragged stops on it, in pixels of the timeline.
 const NEAR_PIXELS = 8;
+// (0.6.939) How long the takes of another bobine take to come in, in ms.
+const ENTER_MS = 380;
 // (0.6.459, Bobine Pro, B01) Two pixels between two takes of the timeline (four before); a picture of a take every 62,
 // as high (moodix.css); how wide the timeline is guessed before it was ever measured on the screen (paintFilms).
 const GAP = 2,
@@ -193,8 +195,6 @@ const sorted = value =>
       : value;
 /** (0.6.173) Two bobines with the same takes and the same sounds at the same places: nothing to draw again from one to the other. */
 const alike = (one, other) => JSON.stringify(sorted([one.plans, one.sounds])) === JSON.stringify(sorted([other.plans, other.sounds]));
-/** (0.6.154) What a bobine is made of, as one text: its version in the Archives is compared by it. */
-const contentKey = ({ name, format, width, height, fps, plans, sounds }) => JSON.stringify(sorted({ name, format, width, height, fps, plans, sounds }));
 
 export function setupMontage({
   api,
@@ -331,8 +331,6 @@ export function setupMontage({
   focusText = () => {},
 }) {
   let root = null,
-    filRoot = null,
-    ownFil = false,
     readFor = null,
     list = [],
     montage = null,
@@ -357,12 +355,12 @@ export function setupMontage({
     looping = false,
     quiet = false,
     status = '',
+    // (0.6.939) What the notice of the page was told of the bobine last (say).
+    saidStatus = '',
     saving = null,
     pending = false,
     retried = false, // (0.6.160) a save refused was already tried again on its own
     exporting = false,
-    // (0.6.148) What the fil asks before it is done: « Renommer », « Supprimer ».
-    asking = null,
     carried = null,
     media = null,
     // (0.6.439) The audio of the page, made when a player of the preview first goes beyond 100 % (null: there is
@@ -422,9 +420,7 @@ export function setupMontage({
     dragging = null,
     // (0.6.350) What lets go of the timeline pressed now (follow), for leave.
     letGo = null,
-    // (0.6.154) The bobine as « Enregistrer » put it in the Archives (contentKey), or null; « Enregistrer »
-    // being done; the menu of « Exporter » open; the bobine to open when those of the project are read.
-    archivedKey = null,
+    // (0.6.154) « Enregistrer » being done.
     archiving = false,
     // (0.6.210) The small list open on a piece of a line of « À créer », or on its « + »:
     // { id, kind: 'add' | 'start' | 'end', menu, anchor, beside }, or null.
@@ -447,8 +443,6 @@ export function setupMontage({
   // and where it goes on the screen, and since when. The timeline is drawn again at each change (a take
   // that follows the hand: at each move): a slide goes on from where it was, it does not begin again.
   const flights = new Map();
-  // (What contentKey said of the bobine shown, kept while it is the same.)
-  let keyed = { of: null, key: '' };
   // (0.6.154) Annuler, Rétablir (Ctrl+Z, Ctrl+Maj+Z): the bobine as it was before each change, and as it
   // was after each one undone. A text typed in a row, a drag, a volume slid, the texts Moodix AI writes
   // at once: one step each. A take created is one too: undone, it is a take to create again (the take
@@ -895,7 +889,6 @@ export function setupMontage({
     const mine = (reading = {});
     list = [];
     montage = fresh();
-    archivedKey = null;
     stored = false;
     chosen = null;
     head = 0;
@@ -967,11 +960,10 @@ export function setupMontage({
     if (project() !== place) return;
     stop();
     // (0.6.149) Each take at its instant (the server says them; a bobine of before, end to end).
-    // (0.6.154) Its version in the Archives is said by its key only: never sent back.
+    // (0.6.154) Its version in the Archives is never sent back.
     const { archived = null, ...opened } = found;
     montage = placed(opened);
     openedAs = { id: montage.id, at: montage.updatedAt };
-    archivedKey = archived ? contentKey(placed(archived)) : null;
     stored = true;
     forget();
     unkept();
@@ -1020,7 +1012,6 @@ export function setupMontage({
       if (readFor !== place) return;
       stored = true;
       retried = false;
-      if (shown) archivedKey = contentKey(sent);
       // (0.6.604) Its files made again by the server, in the background: each video or sound alone, and the whole
       // bobine from two takes on (lib/reel-export.mjs). Never waited for; never said unless it fails there.
       void api('montages/autoexport', { project: place, id: sent.id }).catch(() => {});
@@ -1060,21 +1051,11 @@ export function setupMontage({
       say();
     }, SAID);
   }
-  /** The bobine kept is the first of the menu of the fil; a new one, or a new name, is said there. */
+  /** The bobine kept is the first of the menu of the bobines; a new one, or a new name, is said there. */
   function listed(kept) {
     const known = list.some(item => item.id === kept.id && item.name === kept.name);
     list = [{ id: kept.id, name: kept.name, updatedAt: kept.updatedAt }, ...list.filter(item => item.id !== kept.id)];
-    if (!known) fil();
-  }
-  /**
-   * (0.6.154) Whether the bobine changed since « Enregistrer » put it in the Archives (its point says it).
-   * (0.6.475) Only one the Archives have: a bobine never put there said « elle a changé depuis » from its opening, its
-   * point lit before anything was done; its bubble says what the button does.
-   */
-  function unsaved() {
-    if (!archivedKey) return false;
-    if (keyed.of !== montage) keyed = { of: montage, key: contentKey(montage) };
-    return keyed.key !== archivedKey;
+    if (!known) side();
   }
   /**
    * (0.6.154, capture 90) « Enregistrer »: the bobine put in the Archives as it is now, « comme une bobine
@@ -1089,11 +1070,10 @@ export function setupMontage({
     const sent = montage,
       place = readFor ?? project();
     pending = false;
-    sayFil();
+    sayUndo();
     try {
       const kept = await (await api('montages/save', { project: place, montage: sent, archive: true })).json();
       stored = true;
-      archivedKey = contentKey(sent);
       if (montage === sent) montage = { ...sent, createdAt: kept.createdAt, updatedAt: kept.updatedAt };
       listed(kept);
       // (0.6.155) Nothing said: its point is gone.
@@ -1202,7 +1182,7 @@ export function setupMontage({
     if (saving) timers.clear(saving);
     saving = timers.set(() => void keep(), saveDelay);
     status = '';
-    if (renamed && !reshaped) fil();
+    if (renamed && !reshaped) side();
     // (0.6.868) Its screen stays in the page (draw, `reshaped`): the frame eases to its new shape, and the polar
     // picker open in its bar stays open (a screen made again had neither: a new frame, a panel taken off the page).
     if (reshaped) draw({ reshaped: true });
@@ -1305,7 +1285,7 @@ export function setupMontage({
     if (exporting || !montage.plans.length || todoPlans(montage).length || busy()) return;
     exporting = true;
     stop();
-    fil();
+    side();
     try {
       pending = pending || !stored;
       await keep();
@@ -1331,7 +1311,7 @@ export function setupMontage({
     if (exporting || busy() || !montage.plans.some(plan => !isTodo(plan))) return;
     exporting = true;
     stop();
-    fil();
+    side();
     try {
       pending = pending || !stored;
       await keep();
@@ -1349,7 +1329,6 @@ export function setupMontage({
     // (0.6.144) Not under a take being created: it would have no bobine to go to.
     if (writing) return void notice('Moodix AI écrit les prises : attendez la fin, ou arrêtez l’écriture.');
     if (making || inSeries()) return void notice('Une prise est en cours de création : attendez sa fin, ou arrêtez-la.');
-    asking = null;
     stop();
     try {
       if (stored) await api('montages/remove', { project: project(), id: montage.id });
@@ -1368,9 +1347,8 @@ export function setupMontage({
   async function discard(id) {
     const known = list.find(item => item.id === id),
       place = readFor ?? project();
-    asking = null;
     list = list.filter(item => item !== known);
-    fil();
+    side();
     if (!known) return;
     try {
       await api('montages/remove', { project: place, id });
@@ -1380,15 +1358,13 @@ export function setupMontage({
       if (readFor === place && !list.some(item => item.id === id)) list = [...list, known];
       status = 'Suppression impossible : ' + error.message;
     }
-    fil();
+    side();
   }
   async function choose(wanted) {
     await keep();
     stop();
-    asking = null;
     if (wanted === 'new') {
       montage = fresh();
-      archivedKey = null;
       forget();
       unkept();
       stored = false;
@@ -1401,9 +1377,6 @@ export function setupMontage({
         await open(wanted);
       } catch (error) {
         status = 'Bobine illisible : ' + error.message;
-        // (0.6.352) One the server lists as unreadable: what can be done with it, set it aside, is asked at once.
-        const item = list.find(known => known.id === wanted && known.unreadable);
-        if (item) asking = { kind: 'remove', id: item.id, name: item.name };
       }
     draw();
   }
@@ -1800,18 +1773,15 @@ export function setupMontage({
       live.play.dataset.playing = String(Boolean(playing));
       for (const step of live.steps ?? []) step.disabled = !montage.plans.length;
     }
-    if (live.status) {
-      live.status.textContent = status;
-      live.status.dataset.problem = String(/impossible|Non gardée|Non enregistrée|illisible/.test(status));
-    }
-    // (0.6.893) Its first take laid, or its last one taken away: its name comes into the fil, or leaves it.
-    if (filRoot && live.filNone !== undefined && live.filNone !== noBobine()) return fil();
-    sayFil();
+    // (0.6.939) What the bobine has to say (a film exported, a change not kept, a sound being imported) is said by the
+    // notice of the page: its line went with the fil of the bar of the top.
+    if (status && status !== saidStatus) notice(status);
+    saidStatus = status;
+    sayUndo();
     sayGo();
   }
 
-  // The fil ------------------------------------------------------------------------------------------
-  /** « / bobine ⌄ », what it asks (rename, take out), then what is said, Annuler, Rétablir, « Enregistrer », « Exporter ». */
+  // The band and its menu ----------------------------------------------------------------------------
   /** (0.6.600, PlanVideo) The name of a track, its small icon before it: Images, Vidéo, Audio. */
   function trackName(name, glyph) {
     const said = node('span', 'montage-track-name'),
@@ -1820,109 +1790,287 @@ export function setupMontage({
     said.append(...(mark ? [mark] : []), node('span', 'montage-track-word', name));
     return said;
   }
-  /** (0.6.893) No bobine yet: nothing laid, none kept in the project, nothing asked of it. */
-  const noBobine = () => !stored && !asking && !montage.plans.length && !montage.sounds.length && !list.some(item => item.id !== montage.id);
-  function fil() {
-    if (!filRoot) return;
-    // (0.6.893, Léo le 13/12 : « s'il n'y a pas de bobine, il n'y a rien ») After the project and the conversation, the
-    // bobine; none yet (nothing laid, none kept in the project): no name, only Annuler and Rétablir.
-    const none = noBobine(),
-      parts = none ? [] : [node('span', 'thread-slash bobine-slash', '/')];
-    live.filNone = none;
-    if (none) {
-      // (Its name comes with its first take.)
-    } else if (asking?.kind === 'rename') {
-      const name = node('input', 'bobine-name');
-      Object.assign(name, { type: 'text', value: montage.name, maxLength: MONTAGE_LIMITS.name });
-      name.setAttribute('aria-label', 'Nom de la bobine');
-      const done = keepIt => {
-        if (asking?.kind !== 'rename') return;
-        asking = null;
-        const wanted = name.value.trim();
-        if (keepIt && wanted && wanted !== montage.name) change({ ...montage, name: wanted });
-        fil();
-      };
-      name.onkeydown = event => {
-        if (event.key === 'Enter') done(true);
-        if (event.key === 'Escape') done(false);
-      };
-      name.onblur = () => done(true);
-      parts.push(name);
-      timers.set(() => name.focus?.(), 0);
-    } else {
-      const pick = node('select', 'montage-pick');
-      pick.setAttribute('aria-label', 'Bobine ouverte');
-      const named = [{ id: montage.id, name: montage.name }, ...list.filter(item => item.id !== montage.id)];
-      for (const item of named) pick.append(Object.assign(node('option', '', item.name), { value: item.id, selected: item.id === montage.id }));
-      pick.append(
-        Object.assign(node('option', '', '+ Nouvelle bobine'), { value: 'new' }),
-        Object.assign(node('option', '', 'Renommer la bobine'), { value: 'rename' }),
-        ...(stored ? [Object.assign(node('option', '', 'Supprimer la bobine'), { value: 'remove' })] : []),
-      );
-      pick.disabled = busy() || exporting;
-      pick.onchange = () => {
-        const wanted = pick.value;
-        if (wanted === 'rename' || wanted === 'remove') {
-          asking = { kind: wanted };
-          return fil();
-        }
-        if (wanted !== montage.id) void choose(wanted);
-      };
-      parts.push(pick);
+  /**
+   * (0.6.939, maquette « la barre du haut ») The name of the bobine on a band of 24 px at the left of the bobine, on all
+   * its height, read from the bottom up, its icon under it and a chevron over it: one button, « Changer de bobine »,
+   * that opens its menu. It left the bar of the top, where it followed the project and the conversation.
+   */
+  function sideBand() {
+    const band = node('button', 'bobine-side'),
+      name = node('span', 'bobine-side-name');
+    band.type = 'button';
+    band.title = 'Changer de bobine';
+    band.setAttribute('aria-haspopup', 'dialog');
+    band.append(icon('chevron'), name, icon('reel'));
+    band.onclick = () => (sideMenu ? closeMenu({ refocus: true }) : openMenu(band));
+    live.side = { band, name };
+    side();
+    return band;
+  }
+  /** What the band says of the bobine open, and its menu open with it. */
+  function side() {
+    const kept = live.side;
+    if (kept && montage) {
+      if (kept.name.textContent !== montage.name) kept.name.textContent = montage.name;
+      kept.band.setAttribute('aria-label', 'Changer de bobine : ' + montage.name);
+      kept.band.setAttribute('aria-expanded', String(Boolean(sideMenu)));
+      kept.band.disabled = busy() || exporting;
     }
-    if (asking?.kind === 'remove') {
-      // (0.6.352) Bound to the bobine it names: one whose file cannot be read (`id`, chosen in the menu), else the one
-      // open; a second press, once the question is gone, never takes out the other.
-      const { id: target = null, name = montage.name } = asking;
-      parts.push(
-        node('span', 'bobine-ask', `Supprimer « ${name} » ?`),
-        button('bobine-ask-go', 'Supprimer', () => void (target ? discard(target) : remove())),
-        button('bobine-ask-no', 'Garder', () => {
-          asking = null;
-          fil();
+    paintMenu();
+  }
+  /** « 00:27 »: the length of a bobine in its menu. */
+  const lengthWords = seconds => {
+    const whole = Math.max(0, Math.round(Number(seconds) || 0));
+    return `${String(Math.floor(whole / 60)).padStart(2, '0')}:${String(whole % 60).padStart(2, '0')}`;
+  };
+  /**
+   * The menu of the bobines of the project: over the bobine, at its left, never over its timeline; 440 px, a line of 46 px
+   * for each (a strip of four of its pictures, its name, its length), the one open lit; under the pointer or the
+   * keyboard a pencil and a bin in the place of its length. The pencil puts its name in a field, in its line; the bin
+   * asks in its line, « Garder · Supprimer ». « Nouvelle bobine » is held at its foot; a long list scrolls over it.
+   */
+  let sideMenu = null;
+  function openMenu(anchor) {
+    const box = node('div', 'bobine-menu'),
+      rows = node('div', 'bobine-menu-list'),
+      foot = node('div', 'bobine-menu-foot'),
+      add = node('button', 'bobine-menu-new'),
+      mark = node('span', 'bobine-menu-new-box');
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-label', 'Bobines du projet');
+    add.type = 'button';
+    mark.setAttribute('aria-hidden', 'true');
+    mark.append(icon('plus'));
+    add.append(mark, node('span', '', 'Nouvelle bobine'));
+    add.onclick = () => {
+      closeMenu();
+      void switchTo('new');
+    };
+    foot.append(add);
+    box.append(rows, foot);
+    sideMenu = { box, rows, anchor, editing: null, asking: null };
+    box.onkeydown = event => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!sideMenu.editing && !sideMenu.asking) return closeMenu({ refocus: true });
+      sideMenu.editing = sideMenu.asking = null;
+      paintMenu();
+    };
+    const document = page?.document;
+    document?.body?.append(box);
+    try {
+      box.setAttribute('popover', 'manual');
+      box.showPopover?.();
+    } catch {
+      // (Without « popover »: over the page by its z-index, moodix.css.)
+    }
+    side();
+    placeMenu();
+    document?.addEventListener?.('pointerdown', besideMenu, true);
+    (rows.querySelector?.('.is-open > .bobine-menu-pick') ?? rows.querySelector?.('.bobine-menu-pick'))?.focus?.();
+  }
+  /** Over the bobine, its foot 7 px above it, 8 px from its left edge; shorter, never over it, in a low window. */
+  function placeMenu() {
+    if (!sideMenu) return;
+    const block = live.timeline?.getBoundingClientRect?.();
+    if (!block) return;
+    const { box } = sideMenu,
+      above = block.top - 7;
+    box.style.left = Math.round(block.left + 8) + 'px';
+    box.style.maxHeight = Math.max(120, Math.round(above - 8)) + 'px';
+    box.style.top = Math.round(Math.max(8, above - (box.offsetHeight || 0))) + 'px';
+  }
+  function besideMenu(event) {
+    if (!sideMenu) return;
+    const target = event.target;
+    if (sideMenu.box.contains(target) || sideMenu.anchor.contains?.(target) || live.side?.band.contains?.(target)) return;
+    if (target?.closest?.('.help-bubble')) return;
+    closeMenu();
+  }
+  function closeMenu({ refocus = false } = {}) {
+    if (!sideMenu) return;
+    const { box } = sideMenu;
+    sideMenu = null;
+    try {
+      if (box.matches?.(':popover-open')) box.hidePopover();
+    } catch {
+      // (Out of the top layer already.)
+    }
+    box.remove();
+    page?.document?.removeEventListener?.('pointerdown', besideMenu, true);
+    side();
+    if (refocus) live.side?.band.focus?.();
+  }
+  /** The bobines of the menu: the one open first (as it is now), then those of the project as they were read. */
+  function menuItems() {
+    return [
+      {
+        id: montage.id,
+        name: montage.name,
+        seconds: total(),
+        pictures: montage.plans.filter(plan => plan.source).slice(0, 4).map(plan => plan.source),
+        open: true,
+      },
+      ...list.filter(item => item.id !== montage.id),
+    ];
+  }
+  function paintMenu() {
+    if (!sideMenu || !montage) return;
+    const { rows } = sideMenu,
+      focused = page?.document?.activeElement?.closest?.('.bobine-menu-row')?.dataset.id ?? null;
+    sideMenu.field = null;
+    rows.replaceChildren(...menuItems().map(menuRow));
+    if (sideMenu.field) return void sideMenu.field.focus?.();
+    if (!focused) return;
+    const row = [...(rows.querySelectorAll?.('.bobine-menu-row') ?? [])].find(item => item.dataset.id === focused);
+    (row?.querySelector('.bobine-ask-no') ?? row?.querySelector('.bobine-menu-pick'))?.focus?.();
+  }
+  /** A line of the menu: its strip, its name, its length; its pencil and its bin; or its question, or its field. */
+  function menuRow(item) {
+    const row = node('div', 'bobine-menu-row' + (item.open ? ' is-open' : ''));
+    row.dataset.id = item.id;
+    const strip = node('span', 'bobine-menu-strip');
+    strip.setAttribute('aria-hidden', 'true');
+    for (const source of item.pictures ?? []) {
+      const url = pictureOf(recordOf(source));
+      if (!url) continue;
+      const picture = node('img');
+      picture.alt = '';
+      picture.loading = 'lazy';
+      picture.onerror = () => picture.remove();
+      picture.src = url;
+      strip.append(picture);
+    }
+    if (sideMenu.asking === item.id) {
+      row.classList.add('is-asking');
+      const keep = button('bobine-ask-no', 'Garder', () => {
+          sideMenu.asking = null;
+          paintMenu();
         }),
-      );
+        go = button('bobine-ask-go', 'Supprimer', () => {
+          if (item.open) {
+            closeMenu();
+            entering = true;
+            void remove().finally(() => (entering = false));
+          } else {
+            // (Asked once: refused, it is back in the menu as it was, its question gone.)
+            sideMenu.asking = null;
+            void discard(item.id);
+          }
+        });
+      row.append(node('span', 'bobine-ask', `Supprimer « ${item.name} » ?`), keep, go);
+      return row;
     }
-    // (0.6.154) Annuler, Rétablir (the arrow of « Annuler » turned round), « Enregistrer », « Exporter ⌄ ».
-    // (0.6.604, l'atelier, étape 4) No « Enregistrer » nor « Exporter » any more, nor the point of a change not put in
-    // the Archives: the bobine is put there at each change, its files made again by themselves (keep).
-    const state = node('span', 'montage-status'),
-      undo = button('bobine-step', '', () => travel(true), 'undo', 'Annuler (Ctrl+Z)'),
-      redo = button('bobine-step is-again', '', () => travel(false), 'undo', 'Rétablir (Ctrl+Maj+Z)');
-    // (0.6.710, Léo 05/12, planche ConvPastille) No field « Demandez un film, une suite… » nor Éclipse in the fil any
-    // more (0.6.600 to 0.6.643): a film or a suite is asked in the conversation, its small window (ui.arrange).
-    parts.push(node('span', 'bobine-fil-gap'), state, undo, redo);
-    filRoot.replaceChildren(...parts);
-    Object.assign(live, { status: state, export: null, undo, redo, save: null });
-    say();
+    if (sideMenu.editing === item.id) {
+      const field = node('input', 'bobine-name');
+      Object.assign(field, { type: 'text', value: item.name, maxLength: MONTAGE_LIMITS.name });
+      field.setAttribute('aria-label', 'Nom de la bobine');
+      let done = false;
+      const finish = keepIt => {
+        if (done) return;
+        done = true;
+        sideMenu && (sideMenu.editing = sideMenu.field = null);
+        const wanted = field.value.trim();
+        if (keepIt && wanted && wanted !== item.name) void rename(item, wanted);
+        else paintMenu();
+      };
+      field.onkeydown = event => {
+        if (event.key === 'Enter') finish(true);
+        if (event.key === 'Escape') {
+          event.preventDefault?.();
+          event.stopPropagation?.();
+          finish(false);
+        }
+      };
+      field.onblur = () => finish(true);
+      row.classList.add('is-editing');
+      row.append(strip, field);
+      sideMenu.field = field;
+      return row;
+    }
+    // (0.6.352) One the server lists as unreadable opens nothing: pressed, it is asked whether it goes.
+    const pick = button('bobine-menu-pick', '', () => {
+      if (item.unreadable) {
+        sideMenu.asking = item.id;
+        return paintMenu();
+      }
+      closeMenu();
+      if (!item.open) void switchTo(item.id);
+    });
+    pick.append(strip, node('span', 'bobine-menu-name', item.name), node('span', 'bobine-menu-length', item.unreadable ? '' : lengthWords(item.seconds)));
+    if (item.open) pick.setAttribute('aria-current', 'true');
+    const tools = node('span', 'bobine-menu-tools');
+    if (!item.unreadable)
+      tools.append(
+        button('bobine-menu-tool', '', () => {
+          sideMenu.editing = item.id;
+          paintMenu();
+        }, 'edit', 'Renommer'),
+      );
+    tools.append(
+      button('bobine-menu-tool', '', () => {
+        sideMenu.asking = item.id;
+        paintMenu();
+      }, 'trash', 'Supprimer'),
+    );
+    row.append(pick, tools);
+    return row;
+  }
+  /** A bobine renamed in its line: the one open as any change of it (kept, its files following), another by the server. */
+  async function rename(item, name) {
+    if (item.open) {
+      change({ ...montage, name });
+      return paintMenu();
+    }
+    const place = readFor ?? project();
+    try {
+      await api('montages/rename', { project: place, id: item.id, name });
+      if (readFor === place) list = list.map(known => (known.id === item.id ? { ...known, name } : known));
+    } catch (error) {
+      notice('Renommage impossible : ' + error.message);
+    }
+    side();
   }
   /**
-   * What the buttons of the fil say of the bobine as it is now: they follow every change without the
-   * fil being drawn again (a name being written there would be lost).
+   * Another bobine, or a new one (or the next one, the one open deleted): the takes of the timeline come in from the
+   * right (28 px) as they appear, in 0,38 s; its corner, its band and its ruler do not move. From its first drawing
+   * (`entering`): the timeline drawn again meanwhile goes on with it where it was (glide).
    */
-  function sayFil() {
+  let entering = false,
+    enteredAt = -Infinity;
+  async function switchTo(id) {
+    entering = true;
+    try {
+      await choose(id);
+    } finally {
+      entering = false;
+    }
+  }
+  function glide(lanes) {
+    if (entering) {
+      entering = false;
+      enteredAt = performance.now();
+    }
+    if (performance.now() - enteredAt >= ENTER_MS || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    queueMicrotask(() => {
+      if (!lanes.isConnected) return;
+      const moving = lanes.animate?.([{ transform: 'translateX(28px)', opacity: 0 }, { transform: 'none', opacity: 1 }], {
+        duration: ENTER_MS,
+        easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
+      });
+      if (moving) moving.currentTime = Math.max(0, performance.now() - enteredAt);
+    });
+  }
+  /**
+   * What the corner of the bobine says of Annuler and Rétablir as the bobine is now: they follow every change without
+   * the bobine being drawn again.
+   */
+  function sayUndo() {
     if (!montage) return;
-    const { export: go, undo, redo, save } = live;
+    const { undo, redo } = live;
     if (undo) undo.disabled = !past.length || busy();
     if (redo) redo.disabled = !future.length || busy();
-    if (save) {
-      const empty = !montage.plans.length && !montage.sounds.length,
-        changed = !empty && unsaved();
-      save.disabled = archiving || exporting || empty;
-      // (Its point: what is in the Archives is not what is open here.)
-      save.dataset.unsaved = String(changed);
-      save.title = empty
-        ? 'Posez au moins une prise pour enregistrer la bobine'
-        : changed
-          ? 'Enregistrer la bobine dans les Archives : elle a changé depuis'
-          : 'Enregistrer la bobine dans les Archives';
-    }
-    // (0.6.154, capture 91) « Exporter » is greyed only for an empty bobine (and while takes are made):
-    // its menu says what cannot be done yet.
-    if (go) {
-      go.disabled = exporting || !montage.plans.length || busy();
-      go.title = montage.plans.length ? 'Exporter la bobine' : 'Posez au moins une prise pour exporter';
-    }
   }
 
   // The blocks -------------------------------------------------------------------------------------
@@ -4013,7 +4161,9 @@ export function setupMontage({
     const whole = span();
     ruler.replaceChildren(
       ...rulerMarks(whole, laneWidth || WIDE_GUESS * zoom).map(({ at, tier }) => {
-        const tick = node('span', 'montage-tick is-' + tier, tier === 'label' ? rulerWord(at) : '');
+        // (0.6.939, maquette « la barre du haut ») The time over the middle of its mark, but « 0:00 », at its right: the
+        // column of the tracks would cut it.
+        const tick = node('span', 'montage-tick is-' + tier + (at === 0 ? ' is-start' : ''), tier === 'label' ? rulerWord(at) : '');
         tick.style.left = percent(at);
         return tick;
       }),
@@ -4116,6 +4266,8 @@ export function setupMontage({
       starts = planStarts(montage),
       whole = span();
     section.setAttribute('aria-label', 'Timeline de la bobine');
+    live.timeline = section;
+    live.lanes = lanes;
     // (It takes the keys when it is pressed: the space bar reads the film.)
     section.tabIndex = -1;
     // (0.6.904) Drawn again under a gesture: it keeps its cursor (hold).
@@ -4695,6 +4847,14 @@ export function setupMontage({
       inner = node('div', 'bobine-reel-inner'),
       rule = node('div', 'bobine-rule-row'),
       zooms = node('div', 'bobine-zoom');
+    // (0.6.939, maquette « la barre du haut ») Annuler and Rétablir in the corner too, before the zoom, a line between
+    // them (the arrow of « Annuler » turned round); Ctrl+Z and Ctrl+Maj+Z as before.
+    const undo = button('bobine-zoom-button bobine-undo', '', () => travel(true), 'undo', 'Annuler (Ctrl+Z)'),
+      redo = button('bobine-zoom-button bobine-undo is-again', '', () => travel(false), 'undo', 'Rétablir (Ctrl+Maj+Z)'),
+      line = node('span', 'bobine-zoom-rule');
+    line.setAttribute('aria-hidden', 'true');
+    zooms.append(undo, redo, line);
+    Object.assign(live, { undo, redo });
     for (const [glyph, tip, wanted, off] of [
       ['minus', 'Zoom arrière', () => zoom / ZOOM_STEP, zoom <= 1],
       ['plus', 'Zoom avant (Ctrl + molette)', () => zoom * ZOOM_STEP, zoom >= ZOOM_MAX],
@@ -4722,7 +4882,8 @@ export function setupMontage({
     rule.append(zooms, ruler);
     inner.append(rule, lanes, over);
     reel.append(inner);
-    body.append(reel);
+    body.append(sideBand(), reel);
+    glide(lanes);
     Object.assign(live, { head: headLine, reel });
     return section;
   }
@@ -5031,11 +5192,12 @@ export function setupMontage({
       // (0.6.600, Studio et Bobine réunis) No « À créer » any more: a take to create is set in the panel of creation of
       // the page, at its left (the Studio). The Prises at the right, the screen in the middle, the bobine under them.
       parts = { takes: takes(), screen: screen(), timeline: timeline() };
-      root.replaceChildren(...(ownFil ? [filRoot] : []), parts.takes, parts.screen, parts.timeline);
+      root.replaceChildren(parts.takes, parts.screen, parts.timeline);
     }
     // (0.6.149) The timeline zoomed stays where it was scrolled: set once it is on the page.
     if (live.reel) live.reel.scrollLeft = scrolled;
-    fil();
+    side();
+    placeMenu();
     // (0.6.459) Its ruler and the pictures of its takes, for the width it has there.
     paintFilms();
     fitBar();
@@ -5487,13 +5649,8 @@ export function setupMontage({
   /** (0.6.600) How many takes « Créer » makes for every take to create of the bobine (their parts counted). */
   const toCreate = () => creatable().reduce((sum, item) => sum + item.parts, 0);
   return {
-    /**
-     * The page of the bobine, drawn for the project; `fil`: where « / bobine ⌄ … Exporter » goes (the
-     * head of the page, beside the project). Without one it is drawn at the top of the desk.
-     */
-    desk({ fil: given = null } = {}) {
-      ownFil = !given;
-      filRoot = given ?? node('div', 'bobine-fil');
+    /** The page of the bobine, drawn for the project. */
+    desk() {
       root = node('div', 'studio-desk bobine-desk');
       root.dataset.wand = String(wand);
       page?.removeEventListener?.('keydown', pageKeys);
@@ -5592,11 +5749,11 @@ export function setupMontage({
       for (let n = 2; taken.has(named); n++) named = `${base} ${n}`;
       const made = { ...fresh(), name: named },
         kept = await (await api('montages/save', { project: place, montage: made })).json();
-      // (In the menu of the fil, when the bobines of that project are those the page has read.)
+      // (In the menu of the bobines, when the bobines of that project are those the page has read.)
       if (readFor === place)
         list = [{ id: made.id, name: named, updatedAt: kept.updatedAt }, ...list.filter(item => item.id !== made.id)];
       filmAsked = { id: made.id, request: String(request ?? '').trim().slice(0, 2000), place };
-      if (root && montage) fil();
+      if (root && montage) side();
       startFilm();
       return { project: place, id: made.id, name: named };
     },
@@ -5847,7 +6004,7 @@ export function setupMontage({
       closePieces();
       enriched?.abort();
       enrichingId = null;
-      asking = null;
+      closeMenu();
       root = parts = null;
       held = ghost = null;
       return keep();

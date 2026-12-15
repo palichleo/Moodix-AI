@@ -1495,7 +1495,7 @@ try {
         lit: [...document.querySelectorAll('[data-ai-lit]')].map(host => host.dataset.aiLit).join(),
         link: document.querySelector('#studio-view .studio-reel-link')?.textContent ?? '',
         todo: document.querySelectorAll('#bobine-view .montage-piece.is-todo').length,
-        undo: document.querySelector('#bobine-fil .bobine-step')?.disabled,
+        undo: document.querySelector('#bobine-view .bobine-undo')?.disabled,
         prompt: Boolean(document.getElementById('studio-prompt')), folded: document.querySelector('#studio-view .studio-prompt-field')?.className ?? '',
         explain: Boolean(document.querySelector('#studio-view .studio-explain')), head: Math.round(document.querySelector('#studio-view .studio-screen-head')?.getBoundingClientRect().height ?? -1),
         notice: document.getElementById('notice')?.hidden === false ? document.getElementById('notice-text').textContent : '',
@@ -6273,8 +6273,8 @@ try {
         wrong = 'la roue n’est pas un carré de 36 px à 20 px du bord';
       else if (Math.abs(middle(k) - middle(places)) > 1 || Math.abs(middle(k) - middle(settings)) > 1)
         wrong = 'la capsule n’est pas dans la rangée du rail et de la roue';
-      else if (document.querySelector('#bobine-fil .bobine-ask, #bobine-fil .bobine-write'))
-        wrong = 'le champ de l’arrangeur est encore dans le fil';
+      else if (document.getElementById('bobine-fil') || document.querySelector('#top :is(.bobine-side, .bobine-undo, .bobine-write)'))
+        wrong = 'la bobine est encore dans la barre';
       else if (!pill.getAttribute('aria-label') || !mic.getAttribute('aria-label')) wrong = 'sans nom';
       else if (Math.abs(middle(icon) - middle(b)) > 0.5 || Math.abs(icon.left - b.left - 12) > 0.5)
         wrong = 'le micro n’est pas à sa place dans son bouton';
@@ -8237,7 +8237,7 @@ try {
     await run('Dictée : le micro de la conversation, à droite de sa pastille, grisé', () => click('#studio-open'), () =>
       js(`(() => {
         const mic = document.querySelector(${said(bobineMic)}), pill = document.getElementById('agent-open');
-        if (document.body.dataset.view !== 'studio' || !mic || !pill || document.querySelector('#bobine-fil .bobine-ask')) return false;
+        if (document.body.dataset.view !== 'studio' || !mic || !pill) return false;
         const a = pill.getBoundingClientRect(), b = mic.getBoundingClientRect();
         return ${beside('a', 'b')} && mic.getAttribute('aria-disabled') === 'true' && (mic.dataset.tip || mic.title) === ${said(UNAVAILABLE)};
       })()`), { within: 2500 });
@@ -9588,7 +9588,7 @@ try {
   // the screen of a take, its timeline across the page; no « À créer » any more (a take to create is set in the panel
   // of creation); nothing to export yet, in the fil beside the project; the page not scrolling.
   await run('Studio : la bobine sous le Studio', () => click('#studio-open'), () =>
-    js(`(() => { const desk = document.querySelector('#bobine-view .bobine-desk'); if (document.body.dataset.view !== 'studio' || !desk) return false; const blocks = [...desk.querySelectorAll(':scope > .studio-block')], line = desk.querySelector('.montage-timeline')?.getBoundingClientRect(), panel = document.querySelector('#studio-view .studio-block.is-input')?.getBoundingClientRect(); return blocks.length === 3 && Boolean(panel) && panel.bottom <= line.top + 1 && blocks.every(block => { const box = block.getBoundingClientRect(); return box.width > 100 && box.height > 100 && box.bottom <= innerHeight + 1 && box.right <= innerWidth + 1; }) && desk.querySelectorAll('.montage-track').length === 3 && desk.dataset.audio === '1' && desk.querySelector('.montage-track').dataset.track === 'photos' && desk.querySelector('.montage-track[data-track="plans"] > .montage-track-name')?.textContent === 'Vidéo' && [...desk.querySelectorAll('.montage-track')].every(track => track.getBoundingClientRect().bottom <= line.bottom + 1) && !desk.querySelector('.bobine-create') && !document.querySelector('#bobine-fil :is(.montage-export, .bobine-save)') && Boolean(document.querySelector('#top-fil #thread:not([hidden])')) && document.getElementById('studio-open').getAttribute('aria-current') === 'page' && !document.getElementById('bobine-open') && document.documentElement.scrollHeight <= innerHeight + 1; })()`), { within: 2500 });
+    js(`(() => { const desk = document.querySelector('#bobine-view .bobine-desk'); if (document.body.dataset.view !== 'studio' || !desk) return false; const blocks = [...desk.querySelectorAll(':scope > .studio-block')], line = desk.querySelector('.montage-timeline')?.getBoundingClientRect(), panel = document.querySelector('#studio-view .studio-block.is-input')?.getBoundingClientRect(); return blocks.length === 3 && Boolean(panel) && panel.bottom <= line.top + 1 && blocks.every(block => { const box = block.getBoundingClientRect(); return box.width > 100 && box.height > 100 && box.bottom <= innerHeight + 1 && box.right <= innerWidth + 1; }) && desk.querySelectorAll('.montage-track').length === 3 && desk.dataset.audio === '1' && desk.querySelector('.montage-track').dataset.track === 'photos' && desk.querySelector('.montage-track[data-track="plans"] > .montage-track-name')?.textContent === 'Vidéo' && [...desk.querySelectorAll('.montage-track')].every(track => track.getBoundingClientRect().bottom <= line.bottom + 1) && !desk.querySelector('.bobine-create') && !document.querySelector('#bobine-view :is(.montage-export, .bobine-save)') && Boolean(document.querySelector('#top-fil #thread:not([hidden])')) && document.getElementById('studio-open').getAttribute('aria-current') === 'page' && !document.getElementById('bobine-open') && document.documentElement.scrollHeight <= innerHeight + 1; })()`), { within: 2500 });
   // (0.6.517) A file of the computer dropped on the track « Audio »: a picture refused by a sentence; a file sent to
   // the server, said in the fil meanwhile, then refused by a sentence too (its 64 bytes are no sound, and this copy
   // may have no engine to read one); dropped on the track of the takes, nothing. No take, no sound laid.
@@ -9608,7 +9608,8 @@ try {
       drop(audio, 'photo.png', 'image/png');
       window.checkDropped = { picture: document.getElementById('notice-text').textContent };
       drop(audio, 'pluie.wav', 'audio/wav');
-      window.checkDropped.status = document.querySelector('#bobine-fil .montage-status')?.textContent;
+      // (0.6.939) What the bobine says is said by the notice of the page.
+      window.checkDropped.status = document.getElementById('notice-text').textContent;
       return true;
     })()`), () =>
     js(`(() => {
@@ -9617,7 +9618,6 @@ try {
       return said?.picture === 'Déposez un son (MP3, WAV, FLAC, OGG, M4A…) ou une vidéo dont le son sera gardé.' &&
         said.status === 'Import de « pluie.wav »…' && document.getElementById('notice').hidden === false &&
         told.startsWith('« pluie.wav » n’a pas pu être importé : ') &&
-        document.querySelector('#bobine-fil .montage-status')?.textContent === '' &&
         !desk.querySelector('.montage-piece');
     // (The refusal of the server is what the step asks for: not an error of the page.)
     })()`), { within: 8000, allowed: /\/api\/montages\/import-sound$/ });
@@ -9625,19 +9625,33 @@ try {
   // (0.6.162) What is asked to Moodix AI. (0.6.710, Léo le 05/12 : « ça n'a rien à faire dans le studio ») Asked in the
   // conversation, its small window: the fil is the project, the bobine, what is said, Annuler and Rétablir, no field nor
   // Éclipse; Annuler and Rétablir at the right end of the row, at the right edge of the blocks.
-  // (0.6.875, « Scope ») The fil is in the bar of the top: the bobine, « Annuler » and « Rétablir » after the project, in
-  // the row of the three places and never under them.
-  await run('Bobine : le fil dans la barre, sans champ de l’arrangeur ni Éclipse', async () => true, () =>
-    js(`(() => {
-      const fil = document.getElementById('bobine-fil'), steps = [...(fil?.querySelectorAll('.bobine-step') ?? [])],
-        bar = document.getElementById('top')?.getBoundingClientRect(),
-        places = document.querySelector('.top-places')?.getBoundingClientRect();
-      if (!fil || steps.length !== 2 || !bar || !places) return false;
-      const boxes = steps.map(step => step.getBoundingClientRect());
-      return !fil.querySelector('.bobine-ask-field, textarea, .bobine-write') && !document.querySelector('[placeholder^="Demandez un film"]') &&
-        boxes.every(box => box.top >= bar.top - 0.5 && box.bottom <= bar.bottom + 0.5 && box.right <= places.left) &&
-        boxes[0].right <= boxes[1].left + 0.5 && steps.every(step => step.getAttribute('aria-label'));
-    })()`));
+  // (0.6.939, maquette « la barre du haut ») Nothing of the bobine in the bar: its name on a band of 24 px at the left of
+  // the bobine, on all its height, that opens its menu (over the bobine, at its left, never over it; Échap closes it, the
+  // keys back on the band); Annuler and Rétablir in its corner, before the zoom, 22 px each, inside the column of its
+  // tracks.
+  await run('Bobine : son nom sur la bande, son menu au-dessus, Annuler et Rétablir dans son coin', () => click('#bobine-view .bobine-side'), async () => {
+    const seen = await js(`(() => {
+      const box = element => element?.getBoundingClientRect(), timeline = box(document.querySelector('#bobine-view .montage-timeline')),
+        band = box(document.querySelector('#bobine-view .bobine-side')), names = box(document.querySelector('#bobine-view .montage-track-name')),
+        corner = [...document.querySelectorAll('#bobine-view .bobine-zoom > *')], menu = box(document.querySelector('.bobine-menu'));
+      if (!timeline || !band || !names || !menu) return 'absent';
+      const wrong = [];
+      if (document.getElementById('bobine-fil') || document.querySelector('#top :is(.bobine-side, .bobine-undo)')) wrong.push('dans la barre');
+      if (Math.round(band.width) !== 24 || Math.abs(band.left - timeline.left) > 0.5 || Math.abs(band.height - timeline.height) > 1.5) wrong.push('la bande ' + [band.left, band.width, band.height].join(','));
+      if (Math.round(names.width) !== 126 || Math.abs(names.left - band.right) > 0.5) wrong.push('la colonne ' + [names.left, names.width].join(','));
+      const labels = corner.map(part => part.getAttribute('aria-label') || part.className);
+      if (labels.slice(0, 3).join('|') !== 'Annuler (Ctrl+Z)|Rétablir (Ctrl+Maj+Z)|bobine-zoom-rule' || corner.some(part => box(part).right > names.right + 0.5)) wrong.push('le coin ' + labels.join('|'));
+      if (Math.round(menu.width) !== 440 || Math.abs(menu.bottom - (timeline.top - 7)) > 1 || Math.abs(menu.left - (timeline.left + 8)) > 1) wrong.push('le menu ' + [menu.left, menu.bottom, menu.width].join(','));
+      if (!document.querySelector('.bobine-menu .bobine-menu-row.is-open') || !document.querySelector('.bobine-menu .bobine-menu-new')) wrong.push('ses lignes');
+      if (document.querySelector('#bobine-view .bobine-ask-field, #bobine-view .bobine-write') || document.querySelector('[placeholder^="Demandez un film"]')) wrong.push('le champ de l’arrangeur');
+      return wrong.join(' ; ');
+    })()`);
+    if (seen) problems.push([step, 'état', seen]);
+    await key('Escape', 'Escape', 27);
+    const shut = await js(`!document.querySelector('.bobine-menu') && document.activeElement?.classList.contains('bobine-side')`);
+    if (!shut) problems.push([step, 'état', 'Échap ne ferme pas le menu des bobines']);
+    return !seen && shut;
+  });
   // (0.6.210, LOTS.md, lot 13) A take to create, laid by a click in the void of the track « Vidéo ». (0.6.600, lot 4) Set
   // in the panel of creation at once, its link at the left of the line of the model (« ↳ Début de la bobine »), the bobine
   // on the screen; « + » opens its four choices whole in the window, over the pieces, « Vidéo d’entrée » greyed (LTX 2.5
@@ -9708,11 +9722,11 @@ try {
   await run(
     'Bobine : la prise retirée par « Annuler », le panneau libre',
     async () => {
-      const undone = await click('#bobine-fil .bobine-step[aria-label="Annuler (Ctrl+Z)"]');
+      const undone = await click('#bobine-view .bobine-undo[aria-label="Annuler (Ctrl+Z)"]');
       await size(1280);
       return undone;
     },
-    () => js(`!document.querySelector('#studio-view .studio-reel-link') && !document.querySelector('#bobine-view .montage-piece.is-todo') && !document.querySelector('#bobine-fil :is(.montage-export, .bobine-save)')`),
+    () => js(`!document.querySelector('#studio-view .studio-reel-link') && !document.querySelector('#bobine-view .montage-piece.is-todo') && !document.querySelector('#bobine-view :is(.montage-export, .bobine-save)')`),
     { within: 2500 },
   );
   // (0.6.555) And « Objet 3D » (TRELLIS).
@@ -10376,14 +10390,14 @@ try {
           // (0.6.710) No summary over a field of the fil: the conversation says it.
           lines = [...view.querySelectorAll('.montage-piece.is-todo:not(.is-sound-todo)')],
           lit = view.querySelectorAll('.montage-piece[data-ai-lit] .ai-lit-mark'),
-          pick = document.querySelector('#bobine-fil .montage-pick, #bobine-view .montage-pick'),
+          named = document.querySelector('#bobine-view .bobine-side-name'),
           page = document.documentElement;
         return document.body.dataset.view === 'studio' && document.getElementById('atelier').dataset.screen === 'reel' && !document.querySelector('.film-card') &&
           !$('.bobine-said') && !$('.bobine-ask-field') &&
           // (Each take with LTX 2.5 by name, his answer of 28/11; this copy has no model: its download in place
           // of « Créer ».)
           lines.length === 3 && lines.every(line => line.textContent.includes('LTX 2.5')) && lit.length === 3 &&
-          !!pick?.selectedOptions[0]?.textContent &&
+          !!named?.textContent &&
           page.scrollHeight <= innerHeight && page.scrollWidth <= innerWidth;
       })()`),
     { within: 8000 },
@@ -10433,7 +10447,6 @@ try {
       folded.textContent.includes('Trois plans de 10 s') && line.textContent.trim() === '3 prises créées' &&
       getComputedStyle(block.parentElement.querySelector('.film-receipt') ?? line).display === (block.parentElement.querySelector('.film-receipt') ? 'none' : 'flex') &&
       document.querySelectorAll('#bobine-view .montage-piece.is-todo:not(.is-sound-todo)').length === 3 &&
-      !document.querySelector('#bobine-fil .bobine-ask, #bobine-fil .bobine-write') &&
       box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight && at.width > 0 &&
       page.scrollHeight <= innerHeight && page.scrollWidth <= innerWidth;
   })()`;
@@ -10450,7 +10463,9 @@ try {
       await click('#studio-open');
       await wait(700);
       // (A new bobine: the one of the film of the Chat keeps its three takes for the steps after these.)
-      await js(`(() => { const pick = document.querySelector('#bobine-fil .montage-pick'); pick.value = 'new'; pick.dispatchEvent(new Event('change')); })()`);
+      await click('#bobine-view .bobine-side');
+      await wait(200);
+      await click('.bobine-menu .bobine-menu-new');
       await wait(500);
       if ((await js(`document.body.dataset.chat`)) !== 'open') await click('#agent-open');
       await wait(400);
@@ -10485,7 +10500,7 @@ try {
   );
   await run('film : « Ouvrir la bobine »', () => click('#messages .film-receipt .film-go'), () =>
     js(`document.body.dataset.view === 'studio' && document.querySelectorAll('#bobine-view .montage-piece.is-todo:not(.is-sound-todo)').length === 3 &&
-      document.querySelector('#bobine-fil .montage-pick, #bobine-view .montage-pick')?.selectedOptions[0]?.textContent.includes('astronaute')`), { within: 5000 });
+      document.querySelector('#bobine-view .bobine-side-name')?.textContent.includes('astronaute')`), { within: 5000 });
   await run('film : retour au Chat, nouvelle conversation', () => click('#chat-open').then(() => wait(700)).then(() => newTalk()), () =>
     js(`document.body.dataset.view === 'chat' && !document.querySelector('#messages .film-receipt')`), { soon: true });
   // Typed with a real key, as a person does: the page has had a gesture of its user, so that its

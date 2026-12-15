@@ -6698,13 +6698,6 @@ html[data-scene]:not([data-montre~='recentes']) .resume-item {
   }
 }
 
-/* ------------------------------------------------------------------ the fil (1b) */
-.thread-slash {
-  flex: none;
-  padding: 0 4px;
-  color: var(--text-4);
-  font-size: 15px;
-}
 
 /* ------------------------------------------------------------------ derrière une fenêtre (1b, 0.6.911) */
 /* Derrière une fenêtre (les Paramètres, une question), la page et la barre s'éteignent : 28 %, sans flou ni recul (un
@@ -17867,21 +17860,6 @@ body[data-work-mini~='corner'] .library-view {
   margin-left: -8px;
   color: var(--muted);
 }
-/* The name of the montage is its title: the list of the montages of the project opens from it. */
-.montage-status {
-  font: 400 12.5px/1 var(--font-ui);
-  color: var(--muted);
-  white-space: nowrap;
-}
-.montage-status {
-  margin-left: auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.montage-status[data-problem='true'] {
-  color: var(--warning);
-}
 .montage-ruler {
   position: relative;
   flex: none;
@@ -18267,63 +18245,6 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
    l'ambre dit un échec ou un modèle absent. */
 .bobine-view {
   display: none;
-}
-/* Le fil : le projet (le même bouton que dans le Chat, déplacé ici), puis « / bobine ⌄ ». */
-.bobine-fil {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.bobine-fil-gap {
-  flex: 1 1 auto;
-}
-#top .bobine-fil button.montage-pick.glass-select {
-  width: auto;
-  max-width: 360px;
-  height: 33px;
-  min-height: 0;
-  padding: 0 9px;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-  color: var(--text-1);
-  font: 500 15px/1 var(--font-ui);
-}
-#top .bobine-fil button.montage-pick.glass-select:hover:enabled {
-  background: rgba(238, 232, 222, 0.07);
-}
-#top .bobine-fil input.bobine-name {
-  width: 260px;
-  height: 33px;
-  min-height: 0;
-  padding: 0 10px;
-  font: 500 15px/1 var(--font-ui);
-}
-.bobine-ask {
-  font: 400 13px/1.2 var(--font-ui);
-  color: var(--text-1);
-  white-space: nowrap;
-}
-.bobine-ask-go,
-.bobine-ask-no {
-  height: 30px;
-  padding: 0 12px;
-  border: 1px solid var(--line);
-  background: none;
-  color: var(--ink);
-  font: 500 12.5px/1 var(--font-ui);
-  cursor: pointer;
-}
-.bobine-ask-go {
-  border-color: rgba(214, 160, 90, 0.5);
-  color: var(--warning);
-}
-#top .bobine-fil .montage-status {
-  max-width: 340px;
-  font: 400 12.5px/1 var(--font-ui);
-  color: var(--muted);
 }
 /* La page : trois colonnes fixes, la timeline en dessous. */
 .bobine-body {
@@ -19061,7 +18982,7 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   height: 24px;
 }
 .bobine-zoom-button {
-  width: 24px;
+  width: 22px;
   height: 22px;
   padding: 0;
   display: inline-flex;
@@ -19262,34 +19183,6 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
 }
 
 /* ------------------------------------------------------------------ La Bobine, lot 5 (0.6.154) */
-/* Le fil (capture 90) : Annuler et Rétablir, icônes seules ; « Enregistrer » et « Exporter ⌄ », boutons de
-   verre au contour fin. Un point sur « Enregistrer » : la bobine a changé depuis qu'elle est dans les Archives. */
-#top .bobine-step {
-  display: inline-grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--text-2);
-  cursor: pointer;
-}
-#top .bobine-step svg {
-  width: 17px;
-  height: 17px;
-}
-#top .bobine-step.is-again svg {
-  transform: scaleX(-1);
-}
-#top .bobine-step:hover:enabled {
-  background: rgba(238, 232, 222, 0.07);
-  color: var(--ink);
-}
-#top .bobine-step:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
 #bobine-view .montage-export > svg:last-child {
   width: 12px;
   height: 12px;
@@ -19646,17 +19539,26 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
 /* Sa maquette du 27/11. Une colonne de 136 px pour les noms des pistes, en petites capitales TX3, un filet à sa droite ;
    chaque piste est une bande, un filet rgba(238, 232, 222, 0,055) au-dessus, la bande Prises un peu plus claire (2,2 %).
    Hauteurs : la règle 30 px, Images 36, Prises 92, chaque piste audio 44 (226 px dans une fenêtre basse). Mesurées sur
-   B01, la colonne et la règle comptent le bord du panneau : 135 et 29 px dedans, la seconde 0 au pixel 160 comme là. */
+   B01, la colonne et la règle comptent le bord du panneau : 135 et 29 px dedans, la seconde 0 au pixel 160 comme là.
+   (0.6.939, maquette « la barre du haut ») La bande du nom de la bobine, 24 px, à gauche de tout cela ; la colonne des
+   pistes passe à 126 px. */
 #bobine-view .montage-timeline > .studio-block-body {
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
   padding: 0;
+}
+#bobine-view .montage-timeline > .studio-block-body > .bobine-reel {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 /* (Pas plus haute que ses pistes : la tête de lecture s'arrête au bas de la dernière, comme sur la maquette.) */
 #bobine-view .bobine-reel-inner {
   align-self: flex-start;
-  width: calc(141px + (100% - 141px) * var(--zoom, 1));
+  width: calc(132px + (100% - 132px) * var(--zoom, 1));
 }
 #bobine-view :is(.bobine-rule-row, .montage-track) {
-  grid-template-columns: 135px minmax(0, 1fr);
+  grid-template-columns: 126px minmax(0, 1fr);
   padding: 0 6px 0 0;
 }
 #bobine-view .bobine-rule-row {
@@ -19693,15 +19595,15 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
 }
 /* (En 10,5 px, la taille des étiquettes, là où la maquette en a 9,5 : une graisse plus légère garde leur gris.) */
 #bobine-view .montage-track-name {
-  padding-left: 16px;
+  padding-left: 10px;
   font-weight: 400;
   color: var(--text-3);
 }
 /* (Le zoom en haut de la colonne des pistes : −, +, voir toute la bobine ; leurs milieux aux pixels 46, 71 et 96.) */
 #bobine-view .bobine-zoom {
   height: auto;
-  gap: 1px;
-  padding-left: 9px;
+  gap: 0;
+  padding-left: 2px;
 }
 #bobine-view .bobine-zoom-button {
   color: var(--text-3);
@@ -19723,10 +19625,10 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   background: var(--scope-ground);
 }
 #bobine-view .bobine-reel[data-zoomed='true'] .montage-track-name {
-  padding-left: 16px;
+  padding-left: 10px;
 }
 #bobine-view .bobine-reel[data-zoomed='true'] .bobine-zoom {
-  padding-left: 9px;
+  padding-left: 2px;
 }
 #bobine-view .bobine-reel[data-zoomed='true'] .montage-track[data-track='plans'] > .montage-track-name {
   background: linear-gradient(rgba(238, 232, 222, 0.022), rgba(238, 232, 222, 0.022)), var(--scope-ground);
@@ -19752,36 +19654,45 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   border: 0;
   padding: 0;
 }
+/* (0.6.939, maquette « la barre du haut ») Des traits partant du bas de la règle, ivoire à 22 % : 3 px à chaque pas,
+   6 px au pas moyen, 10 px là où le temps est écrit (montage-model.mjs, rulerMarks : 1 s, 5 s et 10 s, moins serrés
+   quand la bobine est vue de loin). Le temps au-dessus du milieu de son trait ; « 0:00 » juste à sa droite. */
 #bobine-view .montage-tick::before {
   content: '';
   position: absolute;
   left: 0;
   bottom: 0;
   width: 1px;
-  height: 4px;
-  background: rgba(238, 232, 222, 0.11);
+  height: 3px;
+  background: rgba(238, 232, 222, 0.22);
 }
-#bobine-view .montage-tick:is(.is-long, .is-label)::before {
-  height: 8px;
-  background: rgba(238, 232, 222, 0.24);
+#bobine-view .montage-tick.is-long::before {
+  height: 6px;
 }
 #bobine-view .montage-tick.is-label::before {
-  background: rgba(238, 232, 222, 0.28);
+  height: 10px;
 }
 #bobine-view .montage-tick.is-label {
-  padding: 7px 0 0 5px;
-  font: 300 10.5px/1 var(--font-mono);
+  display: flex;
+  justify-content: center;
+  width: 0;
+  padding: 7px 0 0;
+  font: 400 10.5px/1 var(--font-mono);
   letter-spacing: 0.04em;
   text-transform: uppercase;
   font-variant-numeric: tabular-nums;
-  color: var(--text-3);
+  color: #8a8781;
   white-space: nowrap;
+}
+#bobine-view .montage-tick.is-label.is-start {
+  justify-content: flex-start;
+  padding-left: 4px;
 }
 
 /* La tête de lecture : une pointe ivoire de 13 × 16 dans la règle, à 11 px de son haut ; un trait de 1 px, ivoire à
    60 %, sur toutes les pistes. */
 #bobine-view .montage-over {
-  inset: 0 6px 0 135px;
+  inset: 0 6px 0 126px;
   z-index: 3;
 }
 #bobine-view .montage-playhead {
@@ -23894,13 +23805,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
   flex: 0 1 auto;
   flex-wrap: wrap;
 }
-/* (0.6.600) Le nom de la bobine prend la place qu'il lui faut. (0.6.885) Jusqu'à celle que la barre lui laisse :
-   au-delà il se coupe par « … » (entier, il passait par-dessus le projet et sous Chat · Studio · Archives). */
-#top .bobine-fil button.montage-pick.glass-select {
-  flex: 0 1 auto;
-  min-width: 44px;
-  max-width: none;
-}
 /* (0.6.600) Une prise à créer à 60 px de haut : son texte sur deux lignes, à gauche de son modèle. */
 #atelier #bobine-view .montage-piece.is-todo:not(.is-sound-todo) > .montage-piece-kind {
   top: 20px;
@@ -27782,38 +27686,6 @@ body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='ope
   background: color-mix(in srgb, var(--room-menu) 94%, transparent);
 }
 
-/* ───────── La barre : de la matière de la salle, comme la barre de titre de la fenêtre au-dessus d'elle ; un filet
-   dessous. Rien n'y tient par la marque : dans la fenêtre de Moodix, la marque est dans la barre de titre. ───────── */
-
-/* (0.6.896) Sur des pixels entiers, tout sur un même axe : mesuré dans une capture, les noms et les pictogrammes de la
-   barre (15 px dans 52, 33 px dans 52) tombaient entre deux pixels, à un demi-pixel les uns des autres. Les touches du
-   fil font 32 px, leurs mots une ligne de 16 px ; un pictogramme de hauteur impaire a un pixel de marge dessous, comme
-   dans le lecteur. */
-#top .bobine-step > svg {
-  margin-bottom: 1px;
-}
-/* Le Studio : le projet seul (la bobine a son nom à côté), puis la bobine, annuler et rétablir. (0.6.885) Quand la
-   place manque, c'est le nom de la bobine qui se coupe d'abord, bien avant celui du projet ; annuler et rétablir
-   restent entiers. */
-body:not([data-view='studio']) #top .bobine-fil {
-  display: none;
-}
-#top .top-fil .bobine-fil {
-  width: auto;
-  flex: 0 1 auto;
-  min-width: 0;
-  gap: 2px;
-}
-#top .top-fil .bobine-step {
-  flex: none;
-}
-#top .top-fil .bobine-step {
-  margin-left: 0;
-}
-#top .top-fil .bobine-step:first-of-type {
-  margin-left: 14px;
-}
-
 /* ───────── Ce dans quoi l'on écrit a partout le même fond. ───────── */
 /* (0.6.885) Sans trait au repos ; le champ du prompt s'allume quand « Créer », grisé, est cliqué (studio-called) :
    un `!important` éteignait ce signal. */
@@ -27933,7 +27805,7 @@ body:not([data-view='studio']) #top .bobine-fil {
 #atelier .bobine-desk[data-carrying='sound'] .montage-track:is([data-track='audio'], [data-track='audio-2'])::after {
   content: '';
   position: absolute;
-  inset: 2px 0 2px 135px;
+  inset: 2px 0 2px 126px;
   background: var(--scope-take);
   box-shadow:
     inset 0 1px 0 var(--scope-dash-lit),
@@ -28237,7 +28109,7 @@ body:not([data-view='studio']) #top .bobine-fil {
   box-shadow: inset 0 -1px 0 var(--scope-edge);
   color: var(--text-1);
 }
-:is(#top, .thread-panel, .thread-pop) svg {
+:is(#top, .thread-panel, .thread-pop, .bobine-menu) svg {
   fill: none;
   stroke: currentColor;
   stroke-width: 1.6;
@@ -28631,7 +28503,8 @@ body:not([data-view='studio'], [data-view='library'], [data-take]) #top-agent {
   background: rgba(8, 8, 7, 0.4);
 }
 .thread-panel,
-.thread-pop {
+.thread-pop,
+.bobine-menu {
   position: fixed;
   inset: auto;
   box-sizing: border-box;
@@ -28648,7 +28521,7 @@ body:not([data-view='studio'], [data-view='library'], [data-take]) #top-agent {
   color: #ece6dd;
   font: 400 14px/1 var(--font-ui);
 }
-:is(.thread-panel, .thread-pop) :focus-visible {
+:is(.thread-panel, .thread-pop, .bobine-menu) :focus-visible {
   outline: 2px solid #eee8de;
   outline-offset: -2px;
 }
@@ -28855,7 +28728,7 @@ body:not([data-view='studio'], [data-view='library'], [data-take]) #top-agent {
 .thread-row:is(:hover, :focus-within, .is-active) > .thread-row-pick > .thread-row-meta {
   visibility: hidden;
 }
-.thread-tool {
+:is(.thread-tool, .bobine-menu-tool) {
   display: grid;
   place-items: center;
   width: 28px;
@@ -28867,19 +28740,20 @@ body:not([data-view='studio'], [data-view='library'], [data-take]) #top-agent {
   color: #a9a6a0;
   cursor: pointer;
 }
-.thread-tool svg {
+:is(.thread-tool, .bobine-menu-tool) svg {
   width: 15px;
   height: 15px;
 }
-.thread-tool:is(:hover:enabled, :focus-visible) {
+:is(.thread-tool, .bobine-menu-tool):is(:hover:enabled, :focus-visible) {
   background: rgba(238, 232, 222, 0.1);
   color: #ece6dd;
 }
-.thread-tool:disabled {
+:is(.thread-tool, .bobine-menu-tool):disabled {
   opacity: 0.45;
   cursor: default;
 }
-.thread-field {
+.thread-field,
+.bobine-menu .bobine-name {
   flex: 1;
   min-width: 0;
   height: 30px;
@@ -28891,7 +28765,8 @@ body:not([data-view='studio'], [data-view='library'], [data-take]) #top-agent {
   color: #ece6dd;
   font: 400 14px/1 var(--font-ui);
 }
-:is(.thread-panel, .thread-pop) .thread-field:focus-visible {
+:is(.thread-panel, .thread-pop) .thread-field:focus-visible,
+.bobine-menu .bobine-name:focus-visible {
   outline: none;
 }
 .thread-field.is-large {
@@ -28900,7 +28775,8 @@ body:not([data-view='studio'], [data-view='library'], [data-take]) #top-agent {
   height: 38px;
 }
 /* La corbeille : la rangée remplacée par sa question. */
-.thread-row.is-asking {
+.thread-row.is-asking,
+.bobine-menu-row.is-asking {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -28910,14 +28786,15 @@ body:not([data-view='studio'], [data-view='library'], [data-take]) #top-agent {
   color: #d9d4cc;
   font: 400 13.5px/1 var(--font-ui);
 }
-.thread-ask-words {
+.thread-ask-words,
+.bobine-menu .bobine-ask {
   flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-:is(.thread-ask-keep, .thread-ask-go, .thread-pop-cancel, .thread-pop-save) {
+:is(.thread-ask-keep, .thread-ask-go, .thread-pop-cancel, .thread-pop-save, .bobine-ask-no, .bobine-ask-go) {
   flex: none;
   height: 28px;
   min-height: 0;
@@ -28926,18 +28803,18 @@ body:not([data-view='studio'], [data-view='library'], [data-take]) #top-agent {
   font: 400 13px/1 var(--font-ui);
   cursor: pointer;
 }
-:is(.thread-ask-keep, .thread-pop-cancel) {
+:is(.thread-ask-keep, .thread-pop-cancel, .bobine-ask-no) {
   background: none;
   color: #a9a6a0;
 }
-:is(.thread-ask-keep, .thread-pop-cancel):hover:enabled {
+:is(.thread-ask-keep, .thread-pop-cancel, .bobine-ask-no):hover:enabled {
   color: #ece6dd;
 }
-:is(.thread-ask-go, .thread-pop-save) {
+:is(.thread-ask-go, .thread-pop-save, .bobine-ask-go) {
   background: #ece6dd;
   color: #141413;
 }
-:is(.thread-ask-go, .thread-pop-save):hover:enabled {
+:is(.thread-ask-go, .thread-pop-save, .bobine-ask-go):hover:enabled {
   background: #fff;
 }
 :is(.thread-ask-go, .thread-pop-save):disabled {
@@ -28953,7 +28830,8 @@ body:not([data-view='studio'], [data-view='library'], [data-take]) #top-agent {
   padding: 0 8px;
   background: rgba(238, 232, 222, 0.04);
 }
-.thread-new {
+.thread-new,
+.bobine-menu-new {
   display: flex;
   align-items: center;
   gap: 11px;
@@ -28975,10 +28853,10 @@ body:not([data-view='studio'], [data-view='library'], [data-take]) #top-agent {
   flex: 1;
   margin-left: 8px;
 }
-.thread-new:hover:enabled {
+:is(.thread-new, .bobine-menu-new):hover:enabled {
   background: rgba(238, 232, 222, 0.05);
 }
-.thread-new-box {
+:is(.thread-new-box, .bobine-menu-new-box) {
   flex: none;
   display: grid;
   place-items: center;
@@ -28987,7 +28865,7 @@ body:not([data-view='studio'], [data-view='library'], [data-take]) #top-agent {
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.14);
   color: #a9a6a0;
 }
-.thread-new-box svg {
+:is(.thread-new-box, .bobine-menu-new-box) svg {
   width: 14px;
   height: 14px;
 }
@@ -29127,4 +29005,182 @@ body:not([data-view='studio'], [data-view='library'], [data-take]) #top-agent {
   width: 12px;
   height: 12px;
   color: #8a8781;
+}
+
+/* ───────── (0.6.939) La bobine : son nom sur une bande de 24 px à sa gauche, sur toute sa hauteur, lu de bas en haut,
+   qui ouvre son menu ; Annuler et Rétablir dans son coin, avant le zoom (montage.mjs, sideBand, openMenu). ───────── */
+#bobine-view .bobine-side {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 24px;
+  min-height: 0;
+  padding: 6px 0;
+  border: 0;
+  background: rgba(238, 232, 222, 0.025);
+  color: #a9a6a0;
+  cursor: pointer;
+}
+#bobine-view .bobine-side:hover:enabled,
+#bobine-view .bobine-side[aria-expanded='true'] {
+  background: rgba(238, 232, 222, 0.05);
+  color: #eee8de;
+}
+#bobine-view .bobine-side:focus-visible {
+  outline: 2px solid #eee8de;
+  outline-offset: -2px;
+}
+#bobine-view .bobine-side:disabled {
+  cursor: default;
+}
+#bobine-view .bobine-side svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* Le chevron, au-dessus du nom : le menu s'ouvre vers le haut. */
+#bobine-view .bobine-side svg:first-child {
+  width: 11px;
+  height: 11px;
+  transform: rotate(-90deg);
+}
+#bobine-view .bobine-side-name {
+  max-height: 120px;
+  overflow: hidden;
+  color: #d9d4cc;
+  font: 400 12px/1 var(--font-ui);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+}
+#bobine-view .bobine-side:is(:hover:enabled, [aria-expanded='true']) .bobine-side-name {
+  color: #eee8de;
+}
+/* Le coin : Annuler, Rétablir, un petit trait, puis −, + et voir toute la bobine, 22 px chacun. */
+#bobine-view .bobine-undo svg {
+  width: 16px;
+  height: 16px;
+}
+#bobine-view .bobine-undo.is-again svg {
+  transform: scaleX(-1);
+}
+#bobine-view .bobine-zoom-rule {
+  flex: none;
+  width: 1px;
+  height: 14px;
+  margin: 0 4px;
+  background: rgba(238, 232, 222, 0.13);
+}
+/* Le menu des bobines : au-dessus de la bobine, à sa gauche ; 440 px, une ligne de 46 px par bobine ; « Nouvelle
+   bobine » fixée en bas, sur la même bande claire que le panneau de la barre ; une longue liste défile au-dessus. */
+.bobine-menu {
+  width: 440px;
+  padding: 6px 6px 0;
+}
+.bobine-menu-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(238, 232, 222, 0.22) transparent;
+}
+.bobine-menu-row {
+  position: relative;
+  flex: none;
+}
+.bobine-menu-pick {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  height: 46px;
+  min-height: 0;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  color: #ece6dd;
+  font: 400 14px/1 var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+.bobine-menu-pick:hover:enabled {
+  background: rgba(238, 232, 222, 0.05);
+}
+.bobine-menu-row.is-open > .bobine-menu-pick {
+  background: rgba(238, 232, 222, 0.08);
+}
+.bobine-menu-strip {
+  flex: none;
+  display: flex;
+  gap: 2px;
+  width: 98px;
+}
+.bobine-menu-strip > img {
+  display: block;
+  width: 23px;
+  height: 32px;
+  object-fit: cover;
+}
+.bobine-menu-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bobine-menu-length {
+  flex: none;
+  min-width: 58px;
+  color: #a9a6a0;
+  font: 400 12px/1 var(--font-mono);
+  text-align: right;
+}
+.bobine-menu-tools {
+  position: absolute;
+  top: 9px;
+  right: 6px;
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+  pointer-events: none;
+}
+.bobine-menu-row:is(:hover, :focus-within) > .bobine-menu-tools {
+  opacity: 1;
+  pointer-events: auto;
+}
+.bobine-menu-row:is(:hover, :focus-within) > .bobine-menu-pick > .bobine-menu-length {
+  visibility: hidden;
+}
+.bobine-menu-row.is-asking {
+  height: 46px;
+}
+.bobine-menu-row.is-editing {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  height: 46px;
+  padding: 0 10px;
+  background: rgba(238, 232, 222, 0.08);
+}
+.bobine-menu-foot {
+  flex: none;
+  display: flex;
+  height: 50px;
+  margin: 6px -6px 0;
+  padding: 0 6px;
+  background: rgba(238, 232, 222, 0.04);
+}
+.bobine-menu-new {
+  flex: 1;
 }

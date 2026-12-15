@@ -7754,8 +7754,8 @@ function revealStudio() {
     // (0.6.841) The words of the small window, kept open from the Archives, are those of the Studio.
     if (coming) sayInput();
     if (!coming) return;
-    // (0.6.600) The bobine under the Studio, its desk drawn in the page, its fil beside the project.
-    $('bobine-body').replaceChildren(studioUI.bobine().desk({ fil: $('bobine-fil') }));
+    // (0.6.600) The bobine under the Studio, its desk drawn in the page.
+    $('bobine-body').replaceChildren(studioUI.bobine().desk());
     void studioUI.open().catch(error => notice(error.message));
   });
 }

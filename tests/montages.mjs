@@ -153,9 +153,14 @@ test('the montages of a project are files of it: kept, listed, read, and set asi
   assert.deepEqual(listed.map(item => item.id), [id(901), id(900)], 'the last changed first');
   assert.deepEqual(
     { ...listed[1], updatedAt: '' },
-    { id: id(900), name: 'Autre nom', format: '16:9', plans: 3, sounds: 1, seconds: 10, updatedAt: '' },
+    // (0.6.939) Four of its pictures at most, for its line in the menu of the bobines.
+    { id: id(900), name: 'Autre nom', format: '16:9', plans: 3, sounds: 1, seconds: 10, updatedAt: '', pictures: again.plans.filter(plan => plan.source).slice(0, 4).map(plan => plan.source) },
   );
   assert.deepEqual(await montages.read(project, id(900)), again);
+  // (0.6.939) Renamed from its menu while another is open: its name alone, its date of change as it was.
+  await montages.rename(project, id(900), 'Le phare');
+  assert.deepEqual(await montages.read(project, id(900)), { ...again, name: 'Le phare' });
+  await montages.rename(project, id(900), 'Autre nom');
   // A file that is no montage (left by a copy, a hand) hides nothing of the others.
   // (0.6.352) One of a bobine that cannot be read is said as such; a file of another name is no bobine.
   await writeFile(join(dir, project, id(902) + '.json'), '{ not json');

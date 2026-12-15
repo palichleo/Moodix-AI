@@ -644,7 +644,7 @@ test('Chat and Studio are two views of one conversation: switching is immediate,
           opened = state.loadingHistory;
           return tools;
         },
-        bobine: () => ({ desk: ({ fil }) => ({ desk: 'bobine', fil: fil?.id }) }),
+        bobine: () => ({ desk: () => ({ desk: 'bobine' }) }),
       },
     };
   runInNewContext(
@@ -659,8 +659,8 @@ test('Chat and Studio are two views of one conversation: switching is immediate,
     assert.equal(opened, undefined, 'the tools load without locking the page');
     assert.equal(synced, 1);
     assert.deepEqual(said, ['studio']);
-    // (0.6.600) The bobine under it, drawn at once, its fil in the head of the page.
-    assert.deepEqual(drawn, [['bobine-body', { desk: 'bobine', fil: 'bobine-fil' }]]);
+    // (0.6.600) The bobine under it, drawn at once; (0.6.939) its name on its band, nothing of it in the bar.
+    assert.deepEqual(drawn, [['bobine-body', { desk: 'bobine' }]]);
     context.chat();
     assert.equal(state.view, 'chat');
     assert.equal(synced, 2);

@@ -310,8 +310,23 @@ function setup({ removeAll = null, deleteHeld = null, stored = [], fail = {}, ex
     /** (0.6.173) Time goes by, nothing else: a slide going on. */
     tick: ms => void (clock += ms),
     root: null,
-    get: name => find(f.root, name),
-    said: name => find(f.root, name).map(item => item.textContent),
+    // (0.6.939) What the page shows of the bobine: its desk, and the menu of its band when it is open.
+    get: name => [...find(f.root, name), ...(f.menu() ? find(f.menu(), name) : [])],
+    said: name => f.get(name).map(item => item.textContent),
+    /** (0.6.939) The menu of the bobines, open from the band at the left of the bobine, or null. */
+    menu: () => created.filter(item => item.className === 'bobine-menu' && !item.removed).at(-1) ?? null,
+    /** Its lines, the menu opened for them: [name, id, open, its tools]. */
+    bobines: () => {
+      if (!f.menu()) f.get('bobine-side')[0].onclick();
+      return find(f.menu(), 'bobine-menu-row').map(row => [
+        find(row, 'bobine-menu-name')[0]?.textContent,
+        row.dataset.id,
+        row.className.includes('is-open'),
+        find(row, 'bobine-menu-tool').map(tool => tool.attributes['aria-label']),
+      ]);
+    },
+    /** The menu closed by its band, as a second press does. */
+    closeMenu: () => void (f.menu() && f.get('bobine-side')[0].onclick()),
     plans: () => find(f.root, 'montage-piece').filter(piece => !piece.className.includes('is-sound')),
     // What each take of the timeline says: its name (or its state), its length.
     names: () => f.plans().map(piece => piece.children[0].textContent),
@@ -319,7 +334,7 @@ function setup({ removeAll = null, deleteHeld = null, stored = [], fail = {}, ex
     slider: label => find(f.root, 'montage-range').find(input => input.attributes['aria-label'] === label),
     // A button by its words, or by the words of its icon (« Remplir » for « Remplir : plein cadre… »).
     button: label =>
-      under(f.root).find(item => {
+      [...under(f.root), ...(f.menu() ? under(f.menu()) : [])].find(item => {
         const tip = item.attributes?.['aria-label'] ?? '';
         return item.tagName === 'BUTTON' && (tip === label || tip.startsWith(label + ' :') || item.textContent === label);
       }),
@@ -342,7 +357,22 @@ function setup({ removeAll = null, deleteHeld = null, stored = [], fail = {}, ex
     // The takes to create the panel was told of (onElement), in turn.
     told,
     slotsAsked,
-    pick: value => Object.assign(f.get('montage-pick')[0], { value }).onchange(),
+    /**
+     * (0.6.939) The menu of the bobines (its band opens it): a bobine pressed by its id, « Nouvelle bobine » (`new`), or
+     * the pencil (`rename`) or the bin (`remove`) of the one open, or of the one `of`.
+     */
+    pick: (value, of = null) => {
+      if (!f.menu()) f.get('bobine-side')[0].onclick();
+      const menu = f.menu(),
+        rows = find(menu, 'bobine-menu-row');
+      if (value === 'new') return find(menu, 'bobine-menu-new')[0].onclick();
+      if (value === 'rename' || value === 'remove') {
+        const row = of ? rows.find(item => item.dataset.id === of) : rows[0],
+          tools = find(row, 'bobine-menu-tool');
+        return tools.find(tool => tool.attributes['aria-label'] === (value === 'rename' ? 'Renommer' : 'Supprimer')).onclick();
+      }
+      return find(rows.find(item => item.dataset.id === value), 'bobine-menu-pick')[0].onclick();
+    },
   };
   f.open = async () => {
     f.root = ui.desk();
@@ -360,11 +390,11 @@ test('the instants of the page are said in mono: seconds and hundredths, then mi
 
 test('a new bobine shows the takes of the project, its three tracks and « À créer »; nothing is kept yet (0.6.137, 0.6.148, 0.6.516)', async () => {
   const f = await setup().open();
-  // Its fil at the top of the page when the page gives none.
-  assert.deepEqual([f.root.className, f.root.children[0].className], ['studio-desk bobine-desk', 'bobine-fil']);
+  // (0.6.939) No fil any more: its name is on its band, at the left of its timeline.
+  assert.deepEqual([f.root.className, f.root.children[0].className, f.get('bobine-side').length], ['studio-desk bobine-desk', 'studio-block is-settings montage-takes', 1]);
   // (0.6.600) No « À créer » any more: a take to create is set in the panel of creation of the Studio, at the left of
   // the page; the Prises at the right, the screen in the middle, the bobine under them.
-  assert.deepEqual(f.root.children.slice(1).map(part => part.className), [
+  assert.deepEqual(f.root.children.map(part => part.className), [
     'studio-block is-settings montage-takes',
     'studio-block is-preview montage-screen',
     'studio-block is-output montage-timeline',
@@ -428,17 +458,14 @@ test('a new bobine shows the takes of the project, its three tracks and « À cr
   // The fil: the bobine, what it can do (no « Supprimer » for one not kept), « Exporter ».
   // (0.6.604, l'atelier, étape 4) No « Exporter » nor « Enregistrer » any more: the bobine is put in the Archives as it
   // is kept, its files made again by the server.
-  // (0.6.893, Léo le 13/12 : « s'il n'y a pas de bobine, il n'y a rien ») Nothing laid, none kept in the project: no
-  // name in the fil yet, Annuler and Rétablir alone. It comes with the first take (another page, below).
-  assert.deepEqual([f.get('montage-pick'), f.get('bobine-slash'), f.get('bobine-step').length], [[], [], 2]);
+  // (0.6.939, maquette « la barre du haut ») Its name on its band, its menu there: the bobines of the project, the one
+  // open first, each with its pencil and its bin, « Nouvelle bobine » at its foot; Annuler and Rétablir in its corner.
+  assert.deepEqual([f.said('bobine-side-name'), f.get('bobine-undo').length], [['Sans titre'], 2]);
   {
     const g = await setup().open();
     g.get('montage-take')[0].ondblclick();
-    assert.deepEqual(g.get('montage-pick')[0].children.map(option => [option.textContent, option.value, Boolean(option.selected)]), [
-      ['Sans titre', g.ui.state().montage.id, true],
-      ['+ Nouvelle bobine', 'new', false],
-      ['Renommer la bobine', 'rename', false],
-    ]);
+    assert.deepEqual(g.bobines(), [['Sans titre', g.ui.state().montage.id, true, ['Renommer', 'Supprimer']]]);
+    assert.deepEqual(g.said('bobine-menu-new'), ['Nouvelle bobine']);
   }
   assert.deepEqual([f.get('montage-export').length, f.get('bobine-save').length], [0, 0]);
   assert.equal(f.get('montage-play')[0].disabled, true);
@@ -498,18 +525,16 @@ test('takes laid by a double click or Enter go on their tracks, kept a moment la
   // (0.6.154) Kept on its own, it says nothing: « Enregistrer » is the Archives now. (0.6.604, l'atelier, étape 4) No
   // « Enregistrer » any more: kept, it is put in the Archives, and its files are asked of the server once, for this
   // bobine of this project; nothing said all the same.
-  assert.deepEqual(f.said('montage-status'), ['']);
+  assert.deepEqual([f.ui.state().status], ['']);
   assert.deepEqual(
     [f.saves()[0].body.archive, f.calls.filter(call => call.route === 'montages/autoexport').map(call => call.body)],
     [true, [{ project: 'inbox', id: montage.id }]],
   );
-  // Kept: the fil can take it out now, and « Exporter » makes its film. (0.6.604) No « Exporter » any more.
-  assert.deepEqual(f.get('montage-pick')[0].children.map(option => option.textContent), ['Sans titre', '+ Nouvelle bobine', 'Renommer la bobine', 'Supprimer la bobine']);
-  // It follows the bobine at once, the fil not drawn again: no take, no film. (0.6.604) No « Exporter » to follow it:
-  // the fil is not drawn again all the same.
-  const fil = f.get('montage-pick')[0];
+  // Kept: in the menu of its band.
+  assert.deepEqual(f.bobines().map(([name]) => name), ['Sans titre']);
+  f.closeMenu();
   for (const piece of f.plans()) piece.onkeydown({ key: 'Delete' });
-  assert.deepEqual([f.plans().length, f.get('montage-pick')[0]], [0, fil]);
+  assert.deepEqual([f.plans().length, f.said('bobine-side-name')], [0, ['Sans titre']]);
 });
 
 test('the small bar of a take chosen: its sound, its frame, opened, taken out; a second click or Échap closes it (0.6.148)', async () => {
@@ -906,12 +931,13 @@ test('« Exporter » keeps the bobine, asks for its film and says the take it be
     ['montages/save', 'montages/autoexport', 'montages/export'],
   );
   assert.deepEqual(f.calls.at(-1).body, { project: 'inbox', id: f.ui.state().montage.id, conversation: C });
-  assert.deepEqual([f.said('montage-status'), f.refreshed(), f.get('montage-status')[0].dataset.problem], [['Film exporté · Prise 18'], 1, 'false']);
-  // Refused by the server (a take that is gone): said in the fil, in its words, as a problem.
+  // (0.6.939) Said by the notice of the page (the fil of the bar is gone).
+  assert.deepEqual([f.ui.state().status, f.refreshed(), f.notices.at(-1)], ['Film exporté · Prise 18', 1, 'Film exporté · Prise 18']);
+  // Refused by the server (a take that is gone): said, in its words.
   const failing = await setup({ fail: { 'montages/export': 'Prise 1 : cette prise n’existe plus.' } }).open();
   failing.get('montage-take')[0].ondblclick();
   await failing.ui.exportFilm();
-  assert.deepEqual([failing.said('montage-status'), failing.get('montage-status')[0].dataset.problem, failing.refreshed()], [['Export impossible : Prise 1 : cette prise n’existe plus.'], 'true', 0]);
+  assert.deepEqual([failing.notices.at(-1), failing.refreshed()], ['Export impossible : Prise 1 : cette prise n’existe plus.', 0]);
   // (0.6.604) No « Exporter » any more: asked again, the film is asked again.
   await failing.ui.exportFilm();
   assert.equal(failing.calls.filter(call => call.route === 'montages/export').length, 2, 'it can be tried again');
@@ -919,11 +945,11 @@ test('« Exporter » keeps the bobine, asks for its film and says the take it be
   const unsaved = await setup({ fail: { 'montages/save': 'Disque plein.' } }).open();
   unsaved.get('montage-take')[0].ondblclick();
   await unsaved.ui.exportFilm();
-  assert.deepEqual(unsaved.said('montage-status'), ['Export impossible : Disque plein.']);
+  assert.deepEqual([unsaved.ui.state().status], ['Export impossible : Disque plein.']);
   assert.equal(unsaved.calls.some(call => call.route === 'montages/export'), false);
 });
 
-test('the bobine of the project is found again; renamed and taken out from the fil, another one, its format (0.6.137, 0.6.148)', async () => {
+test('the bobine of the project is found again; renamed and taken out from the menu of its band, another one, its format (0.6.137, 0.6.148)', async () => {
   const kept = {
     schemaVersion: 1, id: id(900), name: 'Le pêcheur à l’aube', format: '16:9', width: 1344, height: 768, fps: 24,
     plans: [
@@ -943,20 +969,16 @@ test('the bobine of the project is found again; renamed and taken out from the f
     [f.get('montage-blank')[0].hidden, f.get('montage-blank')[0].children.map(line => line.textContent), frame.children[3].textContent],
     [false, ['Prise introuvable', '16:9 · 1344 × 768'], ''],
   );
-  assert.deepEqual(f.get('montage-pick')[0].children.map(option => [option.textContent, option.value, Boolean(option.selected)]), [
-    ['Le pêcheur à l’aube', id(900), true],
-    ['+ Nouvelle bobine', 'new', false],
-    ['Renommer la bobine', 'rename', false],
-    ['Supprimer la bobine', 'remove', false],
-  ]);
-  // « Renommer la bobine »: its name in place of the list; Échap leaves it as it was, Entrée keeps it.
+  assert.deepEqual(f.bobines(), [['Le pêcheur à l’aube', id(900), true, ['Renommer', 'Supprimer']]]);
+  // Its pencil: its name in a field, in its line; Échap leaves it as it was, Entrée keeps it, its band says it.
   f.pick('rename');
-  assert.deepEqual([f.get('bobine-name')[0].value, f.get('bobine-name')[0].attributes['aria-label'], f.get('montage-pick').length], ['Le pêcheur à l’aube', 'Nom de la bobine', 0]);
+  assert.deepEqual([f.get('bobine-name')[0].value, f.get('bobine-name')[0].attributes['aria-label']], ['Le pêcheur à l’aube', 'Nom de la bobine']);
   Object.assign(f.get('bobine-name')[0], { value: 'Autre' }).onkeydown({ key: 'Escape' });
-  assert.deepEqual([f.ui.state().montage.name, f.get('bobine-name').length, f.get('montage-pick').length], ['Le pêcheur à l’aube', 0, 1]);
+  assert.deepEqual([f.ui.state().montage.name, f.get('bobine-name').length], ['Le pêcheur à l’aube', 0]);
   f.pick('rename');
   Object.assign(f.get('bobine-name')[0], { value: '  Aube  ' }).onkeydown({ key: 'Enter' });
-  assert.deepEqual([f.ui.state().montage.name, f.get('montage-pick')[0].children[0].textContent], ['Aube', 'Aube']);
+  assert.deepEqual([f.ui.state().montage.name, f.bobines()[0][0], f.said('bobine-side-name')], ['Aube', 'Aube', ['Aube']]);
+  f.closeMenu();
   // Its format, under the preview: every take to create will be made at its size. (0.6.519) Fixed by its videos: not
   // changed while they are there, its two lists greyed with why, their other lines too.
   Object.assign(f.get('montage-format')[0], { value: '9:16' }).onchange();
@@ -973,22 +995,18 @@ test('the bobine of the project is found again; renamed and taken out from the f
   f.pick('new');
   await settle();
   assert.deepEqual([f.ui.state().stored, f.ui.state().montage.plans.length], [false, 0]);
-  assert.deepEqual(f.get('montage-pick')[0].children.map(option => option.textContent), ['Sans titre', 'Aube', '+ Nouvelle bobine', 'Renommer la bobine']);
-  // Back to the first, then taken out: asked in the fil, « Garder » leaves it, « Supprimer » does it.
+  assert.deepEqual(f.bobines().map(([name, , open]) => [name, open]), [['Sans titre', true], ['Aube', false]]);
+  // Back to the first, then taken out: asked in its line, « Garder » leaves it, « Supprimer » does it.
   f.pick(id(900));
   await settle();
   assert.equal(f.ui.state().montage.name, 'Aube');
-  // (0.6.600) The question of the fil, a line of words: the request to Moodix AI is in the fil too (its box).
   const question = () => f.get('bobine-ask').filter(item => item.tagName === 'SPAN').map(item => item.textContent);
   f.pick('remove');
   assert.deepEqual(question(), ['Supprimer « Aube » ?']);
-  f.button('Garder').onclick();
-  assert.deepEqual(
-    [question().length, f.get('montage-pick').length, f.calls.some(call => call.route === 'montages/remove')],
-    [0, 1, false],
-  );
+  f.get('bobine-ask-no')[0].onclick();
+  assert.deepEqual([question().length, f.calls.some(call => call.route === 'montages/remove')], [0, false]);
   f.pick('remove');
-  f.button('Supprimer').onclick();
+  f.get('bobine-ask-go')[0].onclick();
   await settle();
   await settle();
   assert.deepEqual(f.calls.find(call => call.route === 'montages/remove').body, { project: 'inbox', id: id(900) });
@@ -1104,7 +1122,7 @@ test('a file of the computer dropped on the track « Audio » is sent, said whil
     'X-Sound-Name': encodeURIComponent('pluie d’été.mp3'),
     'X-Sound-Project': 'inbox',
   });
-  assert.deepEqual([f.said('montage-status'), sounds().length], [['Import de « pluie d’été.mp3 »…'], 0]);
+  assert.deepEqual([[f.ui.state().status], sounds().length], [['Import de « pluie d’été.mp3 »…'], 0]);
   // One at a time.
   f.lanes()[1].ondrop(fromComputer(0, { name: 'vent.wav', type: 'audio/wav' }));
   assert.equal(f.notices.at(-1), '« pluie d’été.mp3 » est en cours d’import : attendez sa fin.');
@@ -1116,7 +1134,7 @@ test('a file of the computer dropped on the track « Audio » is sent, said whil
   assert.deepEqual(sounds().map(laid), [
     { source: { file: id(700) + '.wav' }, track: 'music', at: 0, from: 0, to: 24.5, volume: 0.6 },
   ]);
-  assert.deepEqual(f.said('montage-status'), ['']);
+  assert.deepEqual([f.ui.state().status], ['']);
   const [piece] = soundPieces(f);
   assert.deepEqual(
     [piece.title, piece.dataset.missing, piece.textContent.includes('pluie d’été.mp3')],
@@ -1155,7 +1173,7 @@ test('a file dropped is refused by a sentence: no sound, several, the server, th
   drop({ name: 'clip.mp4', type: 'video/mp4' });
   await settle();
   await settle();
-  assert.deepEqual([f.notices.at(-1), f.said('montage-status'), f.ui.state().montage.sounds], [
+  assert.deepEqual([f.notices.at(-1), [f.ui.state().status], f.ui.state().montage.sounds], [
     '« clip.mp4 » n’a pas pu être importé : Ce fichier ne contient aucun son.',
     [''],
     [],
@@ -1316,7 +1334,7 @@ test('in the void, a ghost of 5 s follows the pointer; a click lays it (0.6.169)
 test('the timeline is zoomed by its buttons and Ctrl + the wheel, around the pointer; « Voir toute la bobine » shows it whole (0.6.149)', async () => {
   const f = await setup().open();
   f.get('montage-take')[0].ondblclick();
-  const zooms = () => f.get('bobine-zoom-button'),
+  const zooms = () => f.get('bobine-zoom-button').filter(control => !control.className.includes('bobine-undo')),
     reel = () => f.get('bobine-reel')[0];
   assert.deepEqual(zooms().map(control => [control.attributes['aria-label'], control.disabled]), [['Zoom arrière', true], ['Zoom avant (Ctrl + molette)', false], ['Voir toute la bobine', true]]);
   assert.deepEqual([f.get('bobine-reel-inner')[0].style['--zoom'], reel().dataset.zoomed], ['1', 'false']);
@@ -1512,7 +1530,7 @@ test('« Créer 1 prise » asks the Studio for the clip, shows it being made, an
   assert.deepEqual([words.hidden, words.textContent], [true, '']);
   // Nothing else is changed meanwhile: not exported, not another bobine, not another format, no text. (0.6.604,
   // l'atelier, étape 4) No « Exporter » any more.
-  assert.deepEqual([f.get('montage-pick')[0].disabled, f.get('montage-format')[0].disabled], [true, true]);
+  assert.deepEqual([f.get('bobine-side')[0].disabled, f.get('montage-format')[0].disabled], [true, true]);
   f.write(1, 'Il nage.');
   assert.deepEqual(
     [f.todos()[1].todo.prompt, f.notices.at(-1)],
@@ -2004,7 +2022,7 @@ test('« Créer 2 prises » makes them at once, one after the other, in the orde
   // Nothing else is offered meanwhile, not even the small bar of the take being made.
   assert.deepEqual([f.ui.state().chosen, f.get('montage-pop').length], [f.ui.state().montage.plans[0].id, 0]);
   // (0.6.604, l'atelier, étape 4) No « Exporter » any more.
-  assert.deepEqual([f.get('montage-pick')[0].disabled, f.get('montage-format')[0].disabled], [true, true]);
+  assert.deepEqual([f.get('bobine-side')[0].disabled, f.get('montage-format')[0].disabled], [true, true]);
   // Its progress: in the button, which fills (half of the first of two: a quarter). (0.6.200) « En cours » alone on
   // the take and in its line: the figure once. (0.6.600) The bar of its take fills.
   asked[0].hooks.onProgress('Étape 4 sur 8', 0.5);
@@ -2032,7 +2050,7 @@ test('« Créer 2 prises » makes them at once, one after the other, in the orde
   await settle();
   await settle();
   assert.deepEqual([f.ui.state().filling, f.ui.series(), f.todos().length, f.ui.toCreate()], [null, null, 0, 0]);
-  assert.deepEqual([f.get('montage-pick')[0].disabled, f.names()], [false, ['Prise 50', 'Prise 51']]);
+  assert.deepEqual([f.get('bobine-side')[0].disabled, f.names()], [false, ['Prise 50', 'Prise 51']]);
 });
 
 test('the creation is paused after the take being made, stopped at once, and ends on a refusal (0.6.144, 0.6.148)', async () => {
@@ -2094,7 +2112,7 @@ test('the creation is paused after the take being made, stopped at once, and end
   void f.make(0, { all: true });
   await settle();
   f.pick('remove');
-  f.button('Supprimer').onclick();
+  f.get('bobine-ask-go')[0].onclick();
   await settle();
   assert.deepEqual([f.notices.at(-1), f.calls.some(call => call.route === 'montages/remove')], ['Une prise est en cours de création : attendez sa fin, ou arrêtez-la.', false]);
   // Leaving the page ends a creation in pause.
@@ -2175,7 +2193,7 @@ test('(0.6.710: no button any more, askAgent) the Éclipse has Moodix AI write t
     [['Moodix AI écrit', '↳ Suite'], 'montage-piece is-todo is-writing', 'LTX 2.5', 'Moodix AI écrit'],
   );
   // At work: it says so; nothing else is offered meanwhile.
-  assert.equal(f.get('montage-pick')[0].disabled, true);
+  assert.equal(f.get('bobine-side')[0].disabled, true);
   f.plans()[1].onkeydown({ key: 'Delete' });
   assert.deepEqual([f.plans().length, f.notices.at(-1)], [2, 'Moodix AI écrit les prises : attendez la fin, ou arrêtez l’écriture.']);
   // Written: the second goes on from the photo the first arrives on, with what happens before it.
@@ -2218,14 +2236,14 @@ test('what Moodix AI cannot write is said; its writing is stopped at once, and e
   await settle();
   pens[0].reject(new Error('Ce modèle de chat ne voit pas les images : écrivez vous-même ce qui se passe dans cette prise.'));
   for (let turn = 0; turn < 3; turn++) await settle();
-  assert.deepEqual([f.said('montage-status'), pens.length, f.ui.state().writing], [['Prise de 00.00 à 05.00 non écrite : Ce modèle de chat ne voit pas les images : écrivez vous-même ce qui se passe dans cette prise.'], 1, null]);
+  assert.deepEqual([[f.ui.state().status], pens.length, f.ui.state().writing], [['Prise de 00.00 à 05.00 non écrite : Ce modèle de chat ne voit pas les images : écrivez vous-même ce qui se passe dans cette prise.'], 1, null]);
   assert.deepEqual(f.ui.state().montage.plans.map(plan => plan.todo.prompt), ['', '']);
   // An answer with nothing in it is no text.
   void f.ui.askAgent();
   await settle();
   pens[1].resolve({ prompt: '   ' });
   for (let turn = 0; turn < 3; turn++) await settle();
-  assert.deepEqual(f.said('montage-status'), ['Prise de 00.00 à 05.00 non écrite : Moodix AI n’a rien écrit.']);
+  assert.deepEqual([f.ui.state().status], ['Prise de 00.00 à 05.00 non écrite : Moodix AI n’a rien écrit.']);
   // « Arrêter » while the second is written: (0.6.600) set aside below, the page has none any more.
   // Leaving the page lets its request go; its answer, late, writes nothing.
   ({ pens, write } = pen());
@@ -2260,7 +2278,7 @@ test('what Moodix AI cannot write is said; its writing is stopped at once, and e
   assert.equal(f.ui.state().montage.plans[0].photos, undefined);
   void f.ui.askAgent();
   for (let turn = 0; turn < 4; turn++) await settle();
-  assert.deepEqual([pens.length, f.said('montage-status'), f.ui.state().writing], [0, ['Moodix AI n’a rien à regarder : posez une image de début ou de fin, ou écrivez vous-même.'], null]);
+  assert.deepEqual([pens.length, [f.ui.state().status], f.ui.state().writing], [0, ['Moodix AI n’a rien à regarder : posez une image de début ou de fin, ou écrivez vous-même.'], null]);
 });
 
 // (0.6.600) No « À créer » any more: its wand (« Enrichir » in mode, until Échap), the line of a take Moodix AI writes
@@ -2321,27 +2339,27 @@ test('(0.6.623) takes chosen in the Archives go at the end of the bobine, in one
 test('« Annuler » and « Rétablir » in the fil, Ctrl+Z and Ctrl+Maj+Z: each gesture is one step (0.6.154)', async () => {
   // (Maquette : « à droite Annuler, Rétablir (Ctrl+Z, Ctrl+Maj+Z) ».)
   const f = await setup({ width: 2000 }).open();
-  const [undo, redo] = f.get('bobine-step'),
+  const [undo, redo] = f.get('bobine-undo'),
     names = () => f.names(),
     step = () => [f.ui.state().past, f.ui.state().future];
-  assert.deepEqual([undo.attributes['aria-label'], redo.attributes['aria-label'], redo.className, undo.disabled, redo.disabled], ['Annuler (Ctrl+Z)', 'Rétablir (Ctrl+Maj+Z)', 'bobine-step is-again', true, true]);
+  assert.deepEqual([undo.attributes['aria-label'], redo.attributes['aria-label'], redo.className, undo.disabled, redo.disabled], ['Annuler (Ctrl+Z)', 'Rétablir (Ctrl+Maj+Z)', 'bobine-zoom-button bobine-undo is-again', true, true]);
   // Two takes laid: two steps.
   for (const at of [0, 1]) f.get('montage-take')[at].ondblclick();
-  assert.deepEqual([names(), step(), f.get('bobine-step')[0].disabled], [['Prise 1', 'Prise 2'], [2, 0], false]);
+  assert.deepEqual([names(), step(), f.get('bobine-undo')[0].disabled], [['Prise 1', 'Prise 2'], [2, 0], false]);
   // A drag, however many moves it makes: one step.
   f.press(f.plans()[0], 100);
   for (const x of [200, 400, 700]) f.pointer.move(x);
   f.pointer.up();
   assert.deepEqual([names(), step()], [['Prise 2', 'Prise 1'], [3, 0]]);
-  f.get('bobine-step')[0].onclick();
-  assert.deepEqual([names(), step(), f.get('bobine-step')[1].disabled], [['Prise 1', 'Prise 2'], [2, 1], false]);
+  f.get('bobine-undo')[0].onclick();
+  assert.deepEqual([names(), step(), f.get('bobine-undo')[1].disabled], [['Prise 1', 'Prise 2'], [2, 1], false]);
   // The keys, heard by the page; Ctrl+Y does again too.
   f.pageKey('z', { ctrlKey: true });
   assert.deepEqual([names(), step()], [['Prise 1'], [1, 2]]);
   f.pageKey('Z', { ctrlKey: true, shiftKey: true });
   assert.deepEqual([names(), step()], [['Prise 1', 'Prise 2'], [2, 1]]);
   f.pageKey('y', { ctrlKey: true });
-  assert.deepEqual([names(), step(), f.get('bobine-step')[1].disabled], [['Prise 2', 'Prise 1'], [3, 0], true]);
+  assert.deepEqual([names(), step(), f.get('bobine-undo')[1].disabled], [['Prise 2', 'Prise 1'], [3, 0], true]);
   // Kept a moment later, as any change.
   await f.later();
   assert.deepEqual(f.saves().at(-1).body.montage.plans.map(plan => plan.source.runId), [id(2), id(1)]);
@@ -2357,13 +2375,13 @@ test('« Annuler » and « Rétablir » in the fil, Ctrl+Z and Ctrl+Maj+Z: each 
   }
   assert.deepEqual(step(), [3, 0]);
   // Something new after a step undone: what was undone cannot come back.
-  f.get('bobine-step')[0].onclick();
+  f.get('bobine-undo')[0].onclick();
   f.get('montage-take')[2].ondblclick();
-  assert.deepEqual([step(), f.get('bobine-step')[1].disabled], [[3, 0], true]);
+  assert.deepEqual([step(), f.get('bobine-undo')[1].disabled], [[3, 0], true]);
   // Another bobine: nothing to undo there.
   f.pick('new');
   await settle();
-  assert.deepEqual([step(), f.get('bobine-step')[0].disabled], [[0, 0], true]);
+  assert.deepEqual([step(), f.get('bobine-undo')[0].disabled], [[0, 0], true]);
 });
 
 test('a text typed in a row is one step, a pause makes another; the volume slid is one (0.6.154)', async () => {
@@ -2400,7 +2418,7 @@ test('a take created is a step: undone it is to create again, the take made stay
   void f.make(0, { all: true });
   await settle();
   // While takes are made: greyed, and refused by the keys with the reason.
-  assert.deepEqual(f.get('bobine-step').map(control => control.disabled), [true, true]);
+  assert.deepEqual(f.get('bobine-undo').map(control => control.disabled), [true, true]);
   f.pageKey('z', { ctrlKey: true });
   assert.equal(f.notices.at(-1), 'Des prises sont en cours de création : attendez la fin, ou arrêtez.');
   for (const [at, n, frames] of [[0, 50, 121], [1, 51, 49]]) {
@@ -2409,7 +2427,7 @@ test('a take created is a step: undone it is to create again, the take made stay
     await settle();
     await settle();
   }
-  assert.deepEqual([f.names(), f.get('bobine-step')[0].disabled], [['Prise 50', 'Prise 51'], false]);
+  assert.deepEqual([f.names(), f.get('bobine-undo')[0].disabled], [['Prise 50', 'Prise 51'], false]);
   // Each take made, one step: the last one is to create again, then the first.
   f.ui.undo();
   assert.deepEqual([f.names()[0], f.ui.state().montage.plans[1].todo?.prompt], ['Prise 50', 'Il regarde la mer, au loin.']);
@@ -2434,7 +2452,7 @@ test('(0.6.154, 0.6.604) each change kept puts the same bobine in the Archives a
   const bobine = { project: 'inbox', id: f.ui.state().montage.id };
   // Its files asked once it is kept, never waited for: nothing said.
   assert.deepEqual(
-    [sent(), files(), f.calls.at(-1).route, f.said('montage-status')],
+    [sent(), files(), f.calls.at(-1).route, [f.ui.state().status]],
     [[[bobine.id, 1, true]], [bobine], 'montages/autoexport', ['']],
   );
   // Another change: the same bobine there again, its files asked again.
@@ -2453,10 +2471,7 @@ test('(0.6.154, 0.6.604) each change kept puts the same bobine in the Archives a
   const failing = await setup({ fail: { 'montages/save': 'Disque plein.' } }).open();
   failing.get('montage-take')[0].ondblclick();
   await failing.later();
-  assert.deepEqual(
-    [failing.said('montage-status'), failing.get('montage-status')[0].dataset.problem],
-    [['Non gardée : Disque plein.'], 'true'],
-  );
+  assert.deepEqual([failing.ui.state().status, failing.notices.at(-1)], ['Non gardée : Disque plein.', 'Non gardée : Disque plein.']);
   await failing.later();
   assert.deepEqual(
     [failing.saves().map(call => call.body.archive), failing.calls.some(call => call.route === 'montages/autoexport')],
@@ -2467,7 +2482,7 @@ test('(0.6.154, 0.6.604) each change kept puts the same bobine in the Archives a
   refused.get('montage-take')[0].ondblclick();
   await refused.later();
   assert.deepEqual(
-    [refused.saves().length, refused.ui.state().stored, refused.said('montage-status'), refused.notices],
+    [refused.saves().length, refused.ui.state().stored, [refused.ui.state().status], refused.notices],
     [1, true, [''], []],
   );
 });
@@ -2544,13 +2559,13 @@ test('the texts Moodix AI writes at once are one step of « Annuler » (0.6.154)
   assert.deepEqual(f.ui.state().montage.plans.map(plan => plan.todo.prompt), ['An old fisherman lifts his eyes.', 'He looks at the sea.']);
 });
 
-test('« Annuler » after « Renommer »: the fil says the name of before (0.6.154)', async () => {
+test('« Annuler » after « Renommer »: the band says the name of before (0.6.154)', async () => {
   // (Seen in the real page, 20/11: Ctrl+Z gave the name back, the fil still said the new one.)
   const f = await setup().open();
   f.get('montage-take')[0].ondblclick();
   f.pick('rename');
   Object.assign(f.get('bobine-name')[0], { value: 'Le renard en hiver' }).onkeydown({ key: 'Enter' });
-  const named = () => f.get('montage-pick')[0].children.find(option => option.selected).textContent;
+  const named = () => f.said('bobine-side-name')[0];
   assert.equal(named(), 'Le renard en hiver');
   f.pageKey('z', { ctrlKey: true });
   assert.deepEqual([f.ui.state().montage.name, named()], ['Sans titre', 'Sans titre']);
@@ -2892,7 +2907,7 @@ test('a save refused is still to keep: tried again once on its own, and when the
   const f = await setup({ fail }).open();
   f.get('montage-take')[0].ondblclick();
   await f.later();
-  assert.deepEqual([f.saves().length, f.said('montage-status')], [1, ['Non gardée : Disque plein.']]);
+  assert.deepEqual([f.saves().length, [f.ui.state().status]], [1, ['Non gardée : Disque plein.']]);
   // Once on its own, a moment later; not without end.
   await f.later();
   assert.equal(f.saves().length, 2);
@@ -2910,7 +2925,7 @@ test('a save refused is still to keep: tried again once on its own, and when the
   await g.later();
   delete passing['montages/save'];
   await g.later();
-  assert.deepEqual([g.saves().length, g.kept.size, g.said('montage-status')], [2, 1, ['']]);
+  assert.deepEqual([g.saves().length, g.kept.size, [g.ui.state().status]], [2, 1, ['']]);
   passing['montages/save'] = 'Disque plein.';
   g.get('montage-take')[1].ondblclick();
   await g.later();
@@ -2939,9 +2954,10 @@ test('what a bobine could not keep is not kept in the name of the one that takes
   g.get('montage-take')[0].ondblclick();
   await g.later();
   g.pick('remove');
-  g.button('Supprimer').onclick();
+  g.get('bobine-ask-go')[0].onclick();
   for (let turn = 0; turn < 4; turn++) await settle();
-  assert.deepEqual([g.notices, g.ui.state().montage.plans.length], [['Bobine mise de côté.'], 0]);
+  // (0.6.939) What it could not keep said first by the notice of the page, then its setting aside.
+  assert.deepEqual([g.notices, g.ui.state().montage.plans.length], [['Non gardée : Disque plein.', 'Bobine mise de côté.'], 0]);
   delete refused['montages/save'];
   await g.later();
   await g.ui.leave();
@@ -3048,16 +3064,15 @@ async function asking(more = {}) {
 }
 const SUITE = { say: 'Deux prises : il se lève, puis la mer.', fill: [], add: [{ text: 'Il se lève lentement.', seconds: 4, link: 'suite', start: null, end: 5 }, { text: 'La mer, au matin.', seconds: 5, link: 'cut', start: 6, end: null }] };
 
-test('(0.6.710) the fil: the bobine, what is said, Annuler, Rétablir; no field of the arrangeur nor Éclipse', async () => {
+test('(0.6.939) the band of the bobine and its corner: its name, Annuler, Rétablir, the zoom; no field of the arrangeur nor Éclipse', async () => {
   const { f } = await asking();
-  assert.deepEqual(f.root.children[0].children.map(child => child.className.split(' ')[0]), [
-    'thread-slash',
-    'montage-pick',
-    'bobine-fil-gap',
-    'montage-status',
-    'bobine-step',
-    'bobine-step',
-  ]);
+  assert.deepEqual(
+    [f.get('bobine-side')[0].children.map(child => child.className), f.get('bobine-zoom')[0].children.map(child => child.attributes['aria-label'] ?? child.className)],
+    [
+      ['icon-chevron', 'bobine-side-name', 'icon-reel'],
+      ['Annuler (Ctrl+Z)', 'Rétablir (Ctrl+Maj+Z)', 'bobine-zoom-rule', 'Zoom arrière', 'Zoom avant (Ctrl + molette)', 'Voir toute la bobine'],
+    ],
+  );
   assert.deepEqual([f.get('bobine-ask-words').length, f.get('bobine-write').length, f.get('bobine-ask').length], [0, 0, 0]);
 });
 
@@ -3068,7 +3083,7 @@ test('(0.6.710) a request of the conversation is laid in takes to create, one st
   await settle();
   // Asked with the bobine as it is; the bobine is held meanwhile.
   assert.deepEqual([asked.length, asked[0].request, asked[0].previous, asked[0].plans], [1, 'Invente la suite.', [], 1]);
-  assert.deepEqual([Boolean(f.ui.state().arranging), f.get('montage-pick')[0].disabled], [true, true]);
+  assert.deepEqual([Boolean(f.ui.state().arranging), f.get('bobine-side')[0].disabled], [true, true]);
   f.plans()[0].onkeydown({ key: 'Delete' });
   assert.deepEqual([f.plans().length, f.notices.at(-1)], [1, 'Moodix AI arrange la bobine : attendez la fin, ou arrêtez.']);
   // The chat model starting first is told to who asked.
@@ -4266,28 +4281,27 @@ test('an unreadable bobine is in the menu, never opened on its own, set aside if
   const kept = { schemaVersion: 1, id: id(900), name: 'Le pêcheur à l’aube', format: '16:9', plans: [], sounds: [] },
     broken = { id: id(901), name: 'Le phare (illisible)', unreadable: true },
     why = 'Son fichier est abîmé ; il est gardé tel quel.',
-    names = f => f.get('montage-pick')[0].children.map(option => option.textContent),
-    // (0.6.600) The question of the fil, a line of words: the request to Moodix AI is in the fil too (its box).
+    names = f => f.bobines().map(([name]) => name),
     question = f => f.get('bobine-ask').filter(item => item.tagName === 'SPAN').map(item => item.textContent);
   // The last changed, it comes first in the list of the project: the one opened is the other.
   const f = await setup({ stored: [broken, kept], fail: { ['montages/inbox/' + id(901)]: why } }).open();
   assert.deepEqual(f.calls.map(call => call.route), ['montages/inbox', 'montages/inbox/' + id(900)]);
   assert.deepEqual([f.ui.state().montage.id, f.ui.state().status], [id(900), '']);
   assert.deepEqual(names(f).slice(0, 2), ['Le pêcheur à l’aube', 'Le phare (illisible)']);
-  // Chosen: why it does not open, then what can be done with it; « Garder » leaves it.
+  // (0.6.939) Pressed in the menu: what can be done with it is asked at once, nothing read; « Garder » leaves it.
   f.pick(id(901));
   await settle();
   assert.deepEqual(
-    [f.ui.state().montage.id, f.ui.state().status, question(f)],
-    [id(900), 'Bobine illisible : ' + why, ['Supprimer « Le phare (illisible) » ?']],
+    [f.ui.state().montage.id, f.calls.some(call => call.route === 'montages/inbox/' + id(901)), question(f)],
+    [id(900), false, ['Supprimer « Le phare (illisible) » ?']],
   );
-  f.button('Garder').onclick();
+  f.get('bobine-ask-no')[0].onclick();
   assert.deepEqual([question(f).length, f.calls.some(call => call.route === 'montages/remove')], [0, false]);
   // « Supprimer »: its file alone goes; the bobine open stays, the list is not read again. Pressed twice, it
   // never takes out the bobine open.
   f.pick(id(901));
   await settle();
-  const go = f.button('Supprimer');
+  const go = f.get('bobine-ask-go')[0];
   go.onclick();
   go.onclick();
   await settle();
@@ -4299,12 +4313,7 @@ test('an unreadable bobine is in the menu, never opened on its own, set aside if
     [f.notices, f.ui.state().montage.id, f.ui.state().stored],
     [['Bobine mise de côté.'], id(900), true],
   );
-  assert.deepEqual(names(f), [
-    'Le pêcheur à l’aube',
-    '+ Nouvelle bobine',
-    'Renommer la bobine',
-    'Supprimer la bobine',
-  ]);
+  assert.deepEqual(names(f), ['Le pêcheur à l’aube']);
   assert.deepEqual([f.calls.filter(call => call.route === 'montages/inbox').length, f.ui.state().status], [1, '']);
   // The one open is taken out as before, by its own question.
   f.pick('remove');
@@ -4316,7 +4325,7 @@ test('an unreadable bobine is in the menu, never opened on its own, set aside if
   }).open();
   g.pick(id(901));
   await settle();
-  g.button('Supprimer').onclick();
+  g.get('bobine-ask-go')[0].onclick();
   await settle();
   assert.deepEqual(
     [g.ui.state().status, names(g).slice(0, 2)],
