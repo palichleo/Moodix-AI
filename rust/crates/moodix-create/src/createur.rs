@@ -44,8 +44,9 @@ pub struct OptionsCreateur {
     pub historique: PathBuf,
     /// La version du programme, écrite dans la fiche de chaque fichier.
     pub version: String,
-    /// La carte des créations, pour la file.
-    pub carte: u32,
+    /// La carte des créations, pour la file : son rang parmi les cartes (0 sur un ordinateur d'une carte), demandé à
+    /// chaque création, le bloc des cartes graphiques pouvant l'avoir changée.
+    pub carte: Arc<dyn Fn() -> u32 + Send + Sync>,
     pub garde: Duration,
     pub entre_deux_images: Duration,
 }

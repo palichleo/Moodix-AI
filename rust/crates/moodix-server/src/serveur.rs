@@ -189,15 +189,17 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
             ..moodix_create::distant::Options::default()
         },
     );
-    let moteur_python = routes::moteur_python::construire(&dossiers, &base, file.clone()).await;
+    let cartes = routes::cartes::Affectation::new();
+    let moteur_python = routes::moteur_python::construire(&dossiers, &base, file.clone(), cartes.clone()).await;
     let catalogue = routes::catalogue::CatalogueServeur::construire(&dossiers, &base).await;
     let modeles = std::sync::Arc::new(routes::modeles::Modeles::new(
         &catalogue,
         coffre.clone(),
         &moteur_python,
     ));
-    let moteurs = Arc::new(routes::moteurs::Moteurs::new(&dossiers, file.clone()));
-    let (createur, monde) = routes::creation::construire(&dossiers, &base, session.clone(), file.clone());
+    let moteurs = Arc::new(routes::moteurs::Moteurs::new(&dossiers, file.clone(), cartes.clone()));
+    let (createur, monde) =
+        routes::creation::construire(&dossiers, &base, session.clone(), file.clone(), cartes.clone());
     let qui = {
         let (moteurs, file) = (moteurs.clone(), file.clone());
         Box::new(move || moteurs.qui(&file).to_string())
@@ -225,7 +227,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         ffmpeg: std::sync::Arc::new(moodix_media::ffmpeg::Outil::new(
             dossiers.donnees.join("engines").join("ffmpeg"),
         )),
-        machine: routes::machine::Machine::new(qui),
+        machine: routes::machine::Machine::new(qui, cartes.clone()),
         llama: routes::llama::Llama::new(&dossiers.donnees, coffre.clone()),
         catalogue,
         moteurs,
@@ -246,6 +248,11 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
     });
     routes::distants::suivre_les_cles(&etat);
     routes::donnees::au_lancement(&etat).await;
+    cartes.lier(&etat);
+    // Le premier compte, pour ce qui le lit sans attendre (la carte d'une création dans la file).
+    tokio::spawn(async move {
+        let _ = cartes.plan().await;
+    });
     routes::moteurs::au_lancement(&etat).await;
     routes::creation::au_lancement(&etat, &monde).await;
     routes::tours::au_lancement(&etat).await;

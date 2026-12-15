@@ -11,6 +11,7 @@ mod commun;
 use std::time::Duration;
 
 use commun::{Banc, Conduite, banc_dans, workflow_de};
+use moodix_core::file::{Acces, Demande, Genre, Lieu, Politique};
 use moodix_create::demande::Contexte;
 use moodix_create::execution::Acceptation;
 use moodix_store::{en_cours, prises};
@@ -532,6 +533,51 @@ async fn l_image_suivante_d_une_serie_attend_le_modele_de_chat_qui_revient() {
     banc.createur.suivante(&serie).await.unwrap();
     chat.noter("suivante");
     assert_eq!(chat.journal(), vec!["cédé", "revient", "revenu", "suivante"]);
+}
+
+/// Deux cartes (le bloc des cartes graphiques) : la création tient la sienne dans la file, et le modèle de chat tout
+/// entier sur l'autre reste où il est ; rien ne revient après (« a creation leaves the local LLM where it is only when
+/// it is apart, all of it on its cards »).
+#[tokio::test]
+async fn sur_deux_cartes_la_creation_tient_la_sienne_et_le_chat_reste() {
+    let dossier = tempfile::tempdir().unwrap();
+    let chat = std::sync::Arc::new(commun::ChatFaux::new(Duration::ZERO));
+    let banc = commun::banc_avec_chat(dossier.path(), chat.clone());
+    // Partagé, ou dans le doute : comme avant.
+    let proposee = proposer_une_image(&banc, 51).await;
+    banc.createur.accepter(accepter(&proposee, "")).await.unwrap();
+    assert_eq!(attendre(&banc).await["state"], "done");
+    assert_eq!(chat.journal(), vec!["cédé"]);
+    // À part, sur la seconde carte : il reste, rien ne revient.
+    chat.journal.lock().unwrap().clear();
+    chat.arrete.store(false, std::sync::atomic::Ordering::SeqCst);
+    chat.a_part.store(true, std::sync::atomic::Ordering::SeqCst);
+    banc.carte.store(1, std::sync::atomic::Ordering::SeqCst);
+    *banc.moteur.demarrage.lock().unwrap() = Duration::from_millis(200);
+    let proposee = proposer_une_image(&banc, 52).await;
+    banc.createur.accepter(accepter(&proposee, "")).await.unwrap();
+    let tenues: Vec<Lieu> = banc
+        .file
+        .vue()
+        .into_iter()
+        .filter(|vue| vue.genre == Genre::Creation)
+        .flat_map(|vue| vue.lieux)
+        .collect();
+    assert!(tenues.contains(&Lieu::Carte(1)), "{tenues:?}");
+    assert!(!tenues.contains(&Lieu::Carte(0)), "{tenues:?}");
+    // La carte de l'autre moteur reste libre pendant la création.
+    let autre = banc
+        .file
+        .prendre(
+            Demande::new(Genre::Dictee, &[(Lieu::Carte(0), Acces::Seul)], false),
+            Politique::SiLibre,
+        )
+        .await;
+    assert!(autre.is_ok());
+    drop(autre);
+    let fini = attendre(&banc).await;
+    assert_eq!(fini["state"], "done", "{fini}");
+    assert!(chat.journal().is_empty(), "{:?}", chat.journal());
 }
 
 /// « Arrêter » juste après « Toujours » (la création acceptée, son réglage gardé, la carte pas encore prise) : le modèle

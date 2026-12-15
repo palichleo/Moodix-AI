@@ -897,6 +897,12 @@ async fn preferences_changer(State(etat): State<Etat>, requete: Request) -> Resu
         return Err(refus(Code::AttendreFinGeneration));
     }
     reglages::ecrire(&etat.base, Cle::Preferences, &suivantes).await?;
+    // Les cartes graphiques : chaque moteur prend le choix à son démarrage suivant ; celui des créations, sans rien
+    // à faire, aussitôt (le bloc n'est jamais tenu).
+    if corps.contains_key("gpus") {
+        let cartes = etat.moteurs.cartes.clone();
+        tokio::spawn(async move { cartes.appliquer().await });
+    }
     ok(&json!({ "preferences": suivantes }))
 }
 
