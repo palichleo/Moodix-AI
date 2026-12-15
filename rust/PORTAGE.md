@@ -828,7 +828,7 @@ Décidé en le codant :
 
 | # | Ancienne branche | Où | État |
 |---|---|---|---|
-| C1 | refus : réglages, création en cours, historique effacé, moteur pas prêt, réponse en cours | file de travail et état du moteur | fait |
+| C1 | refus : réglages, création en cours, historique effacé, moteur pas prêt, réponse en cours | file de travail et état du moteur ; une création en cours refuse `POST /api/tours` et `/api/chat` (`boucle-generation-gpu`, 409) : décidé de ne pas ouvrir le chat pendant une création (ARCHITECTURE § 5), modèle distant compris | fait |
 | C2 | `chatPayload`, `withoutImages`, `includeTools` (élagage des références compris) | `moodix-agent::corps` (porté), données lues par `moodix-boucle::contexte` | fait (élagage compris) |
 | C3 | `asksForReel` : la bobine du modèle local, sans le modèle | boucle (`film::demande_de_bobine`) | fait |
 | C4 | flux du modèle, battement de 15 s | `Fournisseur` (local et distants) | fait |

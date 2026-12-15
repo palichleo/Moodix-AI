@@ -510,9 +510,19 @@ async fn commencer(State(etat): State<Etat>, requete: Request) -> Resultat {
         consignes_globales,
         regenerer,
     };
-    // Le modèle pas choisi du tout : dit tout de suite, comme le moteur pas prêt.
+    // Aucune réponse pendant une création, comme `/api/chat` le refusait (le modèle local a rendu la carte, et ne la
+    // reprend pas sous elle).
+    refuser_pendant_une_creation(&etat)?;
     let vue = etat.boucle().commencer(nouveau).await?;
     Ok(json(StatusCode::ACCEPTED, &vue))
+}
+
+/// « La génération utilise le GPU. » quand une création tient la carte (`runtime.active`).
+fn refuser_pendant_une_creation(etat: &Etat) -> Result<(), Probleme> {
+    if etat.file.en_cours().iter().any(|(genre, _)| *genre == Genre::Creation) {
+        return Err(Probleme::new(Code::BoucleGenerationGpu));
+    }
+    Ok(())
 }
 
 async fn de_la_conversation(State(etat): State<Etat>, Query(question): Query<HashMap<String, String>>) -> Resultat {
@@ -583,6 +593,7 @@ impl Relais for VersLaPage {
 /// demandait. La page de ce serveur passe par `/api/tours` ; le juge compare ici le texte envoyé au modèle.
 async fn chat(State(etat): State<Etat>, requete: Request) -> Resultat {
     let demande = Value::Object(objet(requete).await?);
+    refuser_pendant_une_creation(&etat)?;
     let (fournisseur, vue) = modele_actuel(&etat).await?;
     if etat.distants.modele.connexion().is_none() && etat.moteurs.chat.etat_seul() != EtatModele::Ready {
         return Err(Probleme::new(Code::BoucleMoteurPasPret).into());

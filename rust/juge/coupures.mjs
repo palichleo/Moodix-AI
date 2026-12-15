@@ -360,6 +360,18 @@ else {
     const apres = await liberations();
     verifier('le modèle de chat démarré par un tour : la carte rendue d’abord', fin.etat === 'fini' && apres === avant + 1, `${fin.etat} ${avant} → ${apres}`);
   }
+  // 14. Un message pendant une création : refusé comme `/api/chat` le refusait (« La génération utilise le GPU. »).
+  {
+    await api.lire('/api/start', {});
+    await pret();
+    await seules(true);
+    const { corps: tour } = await api.tour(uuid('f'), 'Une image lente. ' + image('LENT-JUGE A field of tulips'));
+    for (let essai = 0; essai < 100 && (await api.lire('/api/tools/job')).corps?.state !== 'generating'; essai++) await pause(200);
+    const refus = await api.tour(uuid('0'), 'Bonjour pendant la création.');
+    verifier('un message pendant une création est refusé', refus.statut === 409 && refus.corps?.code === 'boucle-generation-gpu', `${refus.statut} ${refus.corps?.code}`);
+    await api.attendre(tour.id, ['fini', 'echec', 'interrompu'], 90000);
+    await seules(false);
+  }
 }
 
 await serveur.tuer();
