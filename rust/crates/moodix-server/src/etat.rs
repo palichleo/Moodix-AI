@@ -34,6 +34,8 @@ pub struct Interieur {
     /// Ce qui tourne (`sourceRevision`) : la version et l'empreinte de la page.
     pub revision: String,
     pub fil: Arc<Fil>,
+    /// Qui conduit le serveur (`/api/lifecycle`).
+    pub controle: Arc<crate::controle::Controle>,
     pub file: Arc<File>,
     /// FFmpeg, trouvé la première fois qu'un média en a besoin (moodix-media).
     pub ffmpeg: Arc<moodix_media::ffmpeg::Outil>,
@@ -55,8 +57,12 @@ pub struct Interieur {
     pub distant: Arc<moodix_create::distant::Distant>,
     /// Les moteurs : le modèle de chat, la dictée, la voix (moodix-engines).
     pub moteurs: Arc<crate::routes::moteurs::Moteurs>,
+    /// La création sur cet ordinateur : propositions, créations, séries, reprises (moodix-create).
+    pub createur: moodix_create::Createur,
     /// Le catalogue des workflows et le registre des fichiers des modèles (moodix-models), lus au premier besoin.
     pub catalogue: crate::routes::catalogue::CatalogueServeur,
+    /// Les mises à jour et le raccourci (moodix-setup).
+    pub mises_a_jour: crate::routes::installation::Installation,
     /// Les modèles de chat distants et les comptes de l'utilisateur (moodix-distants).
     pub distants: Arc<crate::routes::distants::Distants>,
     /// Les tours de l’agent conduits par le serveur (moodix-boucle), posés au premier besoin.
@@ -72,13 +78,13 @@ impl Etat {
         Etat(Arc::new(interieur))
     }
 
-    /// Ce que les parties qui le gardent en tiennent sans le retenir (la boucle de l'agent).
+    /// L'état sans le tenir en vie (ce que la création et la boucle de l'agent gardent de lui : elles sont dedans).
     pub fn faible(&self) -> Weak<Interieur> {
         Arc::downgrade(&self.0)
     }
 
-    pub fn depuis(interieur: Arc<Interieur>) -> Self {
-        Etat(interieur)
+    pub fn depuis(faible: &Weak<Interieur>) -> Option<Etat> {
+        faible.upgrade().map(Etat)
     }
 
     /// La boucle de l'agent, faite au premier besoin.

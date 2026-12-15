@@ -1,0 +1,64 @@
+[package]
+name = "moodix-setup"
+description = "Moodix, l'installeur et les mises à jour : paquets vérifiés, installation par utilisateur, réparation, désinstallation, manifestes signés."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# L'installeur : une fenêtre (la page `interface/installeur.html`), ou le terminal avec `--sans-fenetre`.
+[[bin]]
+name = "installer-moodix"
+path = "src/bin/installer.rs"
+
+# Le lanceur posé à la racine de l'installation : il lance la version en place, et applique une mise à jour.
+[[bin]]
+name = "moodix-lanceur"
+path = "src/bin/lanceur.rs"
+
+# L'outil de publication : la clé de signature, le paquet d'une version, le manifeste signé d'un canal.
+[[bin]]
+name = "moodix-publier"
+path = "src/bin/publier.rs"
+
+[features]
+default = ["fenetre"]
+# La fenêtre de l'installeur (wry : WebView2, WebKitGTK, WebKit). Sans elle : le terminal seulement (Linux sans
+# WebKitGTK, les essais dans Docker).
+fenetre = ["dep:wry", "dep:tao"]
+
+[dependencies]
+moodix-core.workspace = true
+moodix-engines.workspace = true
+moodix-machine.workspace = true
+moodix-media.workspace = true
+moodix-models.workspace = true
+moodix-net.workspace = true
+
+clap.workspace = true
+ed25519-dalek.workspace = true
+hex.workspace = true
+rand.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+sysinfo.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+zip.workspace = true
+tao = { workspace = true, optional = true }
+wry = { workspace = true, optional = true }
+
+[target.'cfg(windows)'.dependencies]
+winreg.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+tempfile.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

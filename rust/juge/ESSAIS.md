@@ -89,7 +89,7 @@ Les scénarios déjà écrits (`scenarios/*.mjs`) couvrent une petite part de ch
 |---|---|---|---|
 | generation-auto.mjs | 40 | J | |
 | generation-analysis.mjs | 119 | J | |
-| native-generation-integration.mjs | 954 | J+F | le faux Python écrit une vraie image |
+| native-generation-integration.mjs | 954 | J+F | en partie : `moodix-create/tests/creation.rs` (de la proposition à la prise rangée, contre un moteur factice qui écrit une vraie image) et la grille `rust/outils/comparer-creation.mjs` (100 cas) ; le juge ne peut pas aller jusqu’à l’image : ses workflows livrés n’ont pas de fichiers de modèle, il compare la demande et ce qu’il faut télécharger (`scenarios/creation.mjs`) |
 | watermark.mjs | 391 | J+F | |
 | output-tools.mjs | 427 | J+F | |
 | studio.mjs | 15633 | J+F, J+D | le plus gros de tous ; à découper par partie du Studio |
@@ -127,10 +127,10 @@ Les scénarios déjà écrits (`scenarios/*.mjs`) couvrent une petite part de ch
 | Essai | Lignes | Sorte | Remarque |
 |---|---|---|---|
 | frontend-startup.mjs | 70 | J | une page à part (`--public-dir`) |
-| lifecycle.mjs | 326 | 8 | |
-| launcher.mjs | 570 | 8 | |
-| relaunch.mjs | 200 | 8 | |
-| llama-busy.mjs | 223 | 8 | |
+| lifecycle.mjs | 326 | 8 | ✓ `moodix-server/tests/cycle.rs` ; ce qui reste : rust/PORTAGE.md (étape 8) |
+| launcher.mjs | 570 | 8 | ✓ `moodix-app/src/lanceur/essais.rs`, `crates/moodix/tests/programme.rs` |
+| relaunch.mjs | 200 | 8 | ✓ `cycle.rs`, `programme.rs` ; la conversation gardée : étape 9 |
+| llama-busy.mjs | 223 | 8 | pas repris (rust/PORTAGE.md, étape 8) ; ses trois autres essais : étape 3 |
 | updates.mjs | 286 | 9 | |
 | update-route.mjs | 303 | 9 | |
 | update-e2e.mjs | 180 | 9 | |

@@ -1,0 +1,485 @@
+//! Le lanceur face à de faux serveurs (tests/launcher.mjs) : un autre service, une instance muette, lente, ancienne,
+//! d'un autre dossier, occupée, qui se ferme lentement ; le flux du contrôle coupé puis repris.
+
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use serde_json::json;
+
+use super::controle::{Conduite, Fin};
+use super::*;
+
+/// Un faux serveur : `repondre(chemin, flux)` écrit la réponse (ou rien). Les chemins demandés sont notés.
+struct Faux {
+    port: u16,
+    demandes: Arc<Mutex<Vec<String>>>,
+    arret: Arc<AtomicBool>,
+}
+
+impl Faux {
+    fn new(repondre: impl Fn(&str, &mut TcpStream) + Send + Sync + 'static) -> Faux {
+        let ecoute = TcpListener::bind("127.0.0.1:0").unwrap();
+        Faux::sur(ecoute, repondre)
+    }
+
+    fn sur(ecoute: TcpListener, repondre: impl Fn(&str, &mut TcpStream) + Send + Sync + 'static) -> Faux {
+        let port = ecoute.local_addr().unwrap().port();
+        let demandes = Arc::new(Mutex::new(Vec::new()));
+        let arret = Arc::new(AtomicBool::new(false));
+        let repondre = Arc::new(repondre);
+        {
+            let (demandes, arret) = (demandes.clone(), arret.clone());
+            std::thread::spawn(move || {
+                for flux in ecoute.incoming() {
+                    if arret.load(Ordering::SeqCst) {
+                        return;
+                    }
+                    let Ok(mut flux) = flux else { continue };
+                    let (demandes, repondre) = (demandes.clone(), repondre.clone());
+                    std::thread::spawn(move || {
+                        let mut tete = Vec::new();
+                        let mut octet = [0u8; 1];
+                        while !tete.ends_with(b"\r\n\r\n") && flux.read(&mut octet).is_ok_and(|n| n == 1) {
+                            tete.push(octet[0]);
+                        }
+                        let tete = String::from_utf8_lossy(&tete).into_owned();
+                        let longueur = tete
+                            .lines()
+                            .find_map(|ligne| {
+                                ligne
+                                    .to_ascii_lowercase()
+                                    .strip_prefix("content-length:")
+                                    .map(str::to_string)
+                            })
+                            .and_then(|valeur| valeur.trim().parse::<usize>().ok())
+                            .unwrap_or(0);
+                        let mut corps = vec![0u8; longueur];
+                        let _ = flux.read_exact(&mut corps);
+                        let chemin = tete.split_whitespace().nth(1).unwrap_or_default().to_string();
+                        demandes.lock().unwrap().push(chemin.clone());
+                        repondre(&chemin, &mut flux);
+                    });
+                }
+            });
+        }
+        Faux { port, demandes, arret }
+    }
+
+    fn demandes(&self) -> Vec<String> {
+        self.demandes.lock().unwrap().clone()
+    }
+}
+
+impl Drop for Faux {
+    fn drop(&mut self) {
+        self.arret.store(true, Ordering::SeqCst);
+        let _ = TcpStream::connect(("127.0.0.1", self.port));
+    }
+}
+
+fn json_ecrit(flux: &mut TcpStream, statut: u16, corps: &serde_json::Value) {
+    let corps = corps.to_string();
+    let _ = write!(
+        flux,
+        "HTTP/1.1 {statut} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{corps}",
+        corps.len()
+    );
+}
+
+fn identite() -> Identite {
+    Identite {
+        installation: "dossier".into(),
+        revision: "page".into(),
+        version: moodix_core::VERSION.into(),
+    }
+}
+
+fn bref(controle: bool) -> serde_json::Value {
+    json!({
+        "application": "atelier-local",
+        "token": "jeton",
+        "installationId": "dossier",
+        "sourceRevision": "page",
+        "version": moodix_core::VERSION,
+        "controlled": controle,
+        "status": { "state": "stopped", "busy": false, "toolJob": null },
+        "updating": false,
+    })
+}
+
+fn cible(port: u16, donnees: &Path) -> Cible {
+    Cible {
+        // Jamais lancé dans ces essais, sauf là où c'est dit.
+        programme: PathBuf::from("introuvable-moodix"),
+        port,
+        donnees: donnees.to_path_buf(),
+        modeles: None,
+        page: None,
+    }
+}
+
+fn jamais() -> bool {
+    false
+}
+
+#[test]
+fn un_autre_service_sur_le_port_est_dit_et_rien_n_est_arrete() {
+    let faux = Faux::new(|_, flux| json_ecrit(flux, 200, &json!({ "application": "different-service" })));
+    let donnees = tempfile::tempdir().unwrap();
+    let echec = trouver_ou_lancer(&cible(faux.port, donnees.path()), &|| Ok(identite()), true, &jamais).unwrap_err();
+    assert!(echec.texte().contains("autre service"), "{}", echec.texte());
+    assert_eq!(faux.demandes(), ["/api/bootstrap?brief=1"]);
+}
+
+#[test]
+fn un_port_tenu_par_un_programme_muet_est_dit_et_rien_n_est_lance() {
+    let faux = Faux::new(|_, _| std::thread::sleep(Duration::from_secs(30)));
+    assert_eq!(present(faux.port, Duration::from_millis(300)).unwrap(), Present::Muet);
+    assert_eq!(faux.demandes().len(), 1);
+}
+
+#[test]
+fn une_instance_lente_a_dire_qui_elle_est_est_trouvee_sans_en_lancer_une_seconde() {
+    let faux = Faux::new(|_, flux| {
+        std::thread::sleep(Duration::from_millis(1300));
+        json_ecrit(flux, 200, &bref(true));
+    });
+    let donnees = tempfile::tempdir().unwrap();
+    let trouve = trouver_ou_lancer(&cible(faux.port, donnees.path()), &|| Ok(identite()), true, &jamais).unwrap();
+    assert!(matches!(trouve, Trouve::Ouvert(ref bref) if bref.controle && bref.jeton == "jeton"));
+    assert_eq!(faux.demandes(), ["/api/bootstrap?brief=1"]);
+}
+
+#[test]
+fn une_ancienne_instance_ou_un_autre_dossier_est_dit_sans_rien_arreter() {
+    let donnees = tempfile::tempdir().unwrap();
+    let ancienne = Faux::new(|_, flux| {
+        json_ecrit(
+            flux,
+            200,
+            &json!({ "application": "atelier-local", "token": "t", "version": "0.0.0", "controlled": true }),
+        )
+    });
+    let echec =
+        trouver_ou_lancer(&cible(ancienne.port, donnees.path()), &|| Ok(identite()), true, &jamais).unwrap_err();
+    assert!(
+        echec
+            .texte()
+            .starts_with("Une ancienne instance v0.0.0 est encore ouverte"),
+        "{}",
+        echec.texte()
+    );
+    assert_eq!(ancienne.demandes().len(), 1, "ni arrêt ni reprise");
+    let autre = Faux::new(|_, flux| json_ecrit(flux, 200, &bref(true)));
+    let ailleurs = || {
+        Ok(Identite {
+            installation: "ailleurs-encore".into(),
+            ..identite()
+        })
+    };
+    let echec = trouver_ou_lancer(&cible(autre.port, donnees.path()), &ailleurs, true, &jamais).unwrap_err();
+    assert_eq!(
+        echec.texte(),
+        "Le port est utilisé par Moodix dans un autre dossier. Aucun processus n’a été arrêté."
+    );
+    assert_eq!(autre.demandes().len(), 1);
+}
+
+#[test]
+fn une_instance_occupee_n_est_jamais_arretee() {
+    let arrets = Arc::new(AtomicUsize::new(0));
+    let faux = {
+        let arrets = arrets.clone();
+        Faux::new(move |chemin, flux| {
+            if chemin == "/api/shutdown" {
+                arrets.fetch_add(1, Ordering::SeqCst);
+                return json_ecrit(flux, 409, &json!({ "error": "Une génération est en cours." }));
+            }
+            let mut occupe = bref(true);
+            occupe["sourceRevision"] = json!("ancienne");
+            occupe["status"]["busy"] = json!(true);
+            json_ecrit(flux, 200, &occupe);
+        })
+    };
+    let donnees = tempfile::tempdir().unwrap();
+    let echec = trouver_ou_lancer(&cible(faux.port, donnees.path()), &|| Ok(identite()), true, &jamais).unwrap_err();
+    assert_eq!(
+        echec.texte(),
+        "Termine la génération ou l’opération en cours, puis relance pour charger les derniers fichiers."
+    );
+    assert_eq!(arrets.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn le_remplacant_part_une_fois_le_processus_de_l_ancienne_fini() {
+    // L'ancienne instance : un vrai processus qui dure deux secondes et demie après son arrêt demandé.
+    let mut processus = if cfg!(windows) {
+        std::process::Command::new("cmd.exe")
+            .args(["/d", "/c", "ping -n 4 127.0.0.1 >nul"])
+            .spawn()
+            .unwrap()
+    } else {
+        std::process::Command::new("sleep").arg("3").spawn().unwrap()
+    };
+    let pid = processus.id();
+    let ecoute = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = ecoute.local_addr().unwrap().port();
+    let fermee = Arc::new(AtomicBool::new(false));
+    let faux = {
+        let fermee = fermee.clone();
+        Faux::sur(ecoute, move |chemin, flux| {
+            if fermee.load(Ordering::SeqCst) {
+                // Son port fermé : plus personne ne répond (la connexion est coupée sans un mot).
+                return;
+            }
+            if chemin == "/api/shutdown" {
+                fermee.store(true, Ordering::SeqCst);
+                return json_ecrit(flux, 202, &json!({ "stopping": true }));
+            }
+            let mut dit = bref(false);
+            dit["pid"] = json!(pid);
+            json_ecrit(flux, 200, &dit);
+        })
+    };
+    let Present::Moodix(ancienne) = present(port, REPONSE).unwrap() else {
+        panic!("l'ancienne instance répond");
+    };
+    // Plus rien n'écoute une fois arrêtée : le faux serveur se ferme.
+    let attente = std::thread::spawn({
+        let fermee = fermee.clone();
+        move || {
+            while !fermee.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            drop(faux);
+        }
+    });
+    let debut = Instant::now();
+    remplacer(port, *ancienne, Duration::ZERO).unwrap();
+    attente.join().unwrap();
+    assert!(
+        !moodix_machine::processus::vivant(pid),
+        "remplacée avant la fin de son processus"
+    );
+    assert!(debut.elapsed() >= Duration::from_secs(1));
+    let _ = processus.wait();
+}
+
+#[test]
+fn un_serveur_lent_a_ecouter_est_attendu_le_temps_donne() {
+    let ecoute = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = ecoute.local_addr().unwrap().port();
+    drop(ecoute);
+    let donnees = tempfile::tempdir().unwrap();
+    let cible = cible(port, donnees.path());
+    let lance = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(900));
+        Faux::sur(TcpListener::bind(("127.0.0.1", port)).unwrap(), |_, flux| {
+            json_ecrit(flux, 200, &bref(false))
+        })
+    });
+    let echec = attendre(&cible, None, Duration::from_millis(300), None, &jamais).unwrap_err();
+    assert_eq!(echec.texte(), "Le démarrage de l’application n’a pas pu être confirmé.");
+    let trouve = attendre(&cible, None, Duration::from_secs(10), None, &jamais).unwrap();
+    assert_eq!(trouve.jeton, "jeton");
+    drop(lance.join().unwrap());
+}
+
+#[test]
+fn un_serveur_qui_s_arrete_au_lancement_dit_sa_derniere_ligne() {
+    let ecoute = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = ecoute.local_addr().unwrap().port();
+    drop(ecoute);
+    let donnees = tempfile::tempdir().unwrap();
+    let cible = cible(port, donnees.path());
+    std::fs::create_dir_all(donnees.path().join("journaux")).unwrap();
+    std::fs::write(
+        cible.sortie(),
+        "\nMoodix est déjà ouvert sur ce dossier de données (D:\\x).\n\n",
+    )
+    .unwrap();
+    let mut fini = if cfg!(windows) {
+        std::process::Command::new("cmd.exe")
+            .args(["/d", "/c", "exit 1"])
+            .spawn()
+            .unwrap()
+    } else {
+        std::process::Command::new("false").spawn().unwrap()
+    };
+    let _ = fini.wait();
+    let echec = attendre(&cible, None, Duration::from_secs(5), Some(&mut fini), &jamais).unwrap_err();
+    assert_eq!(
+        echec.texte(),
+        "Moodix est déjà ouvert sur ce dossier de données (D:\\x)."
+    );
+}
+
+/// Un faux flux du contrôle : le premier coupé sans un mot, le second fini par `derniere`.
+fn faux_controle(derniere: &'static str) -> (Faux, Arc<AtomicUsize>) {
+    let flux_ouverts = Arc::new(AtomicUsize::new(0));
+    let faux = {
+        let flux_ouverts = flux_ouverts.clone();
+        Faux::new(move |chemin, flux| {
+            if chemin != "/api/lifecycle" {
+                return json_ecrit(flux, 200, &bref(false));
+            }
+            let tour = flux_ouverts.fetch_add(1, Ordering::SeqCst);
+            let _ = flux.write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nTransfer-Encoding: chunked\r\n\r\n",
+            );
+            let morceau = |flux: &mut TcpStream, texte: &str| {
+                let _ = write!(flux, "{:x}\r\n{texte}\r\n", texte.len());
+            };
+            morceau(flux, "{\"state\":\"running\"}\n");
+            std::thread::sleep(Duration::from_millis(40));
+            if tour == 0 {
+                let _ = flux.shutdown(std::net::Shutdown::Both);
+                return;
+            }
+            // Une ligne coupée entre deux morceaux, puis la fin.
+            morceau(flux, "{\"state\":");
+            morceau(flux, &format!("\"{derniere}\"}}\n"));
+            let _ = flux.write_all(b"0\r\n\r\n");
+        })
+    };
+    (faux, flux_ouverts)
+}
+
+#[test]
+fn le_flux_du_controle_coupe_est_perdu_puis_repris_jusqu_a_sa_fin() {
+    for (derniere, attendue) in [("stopped", Fin::Arrete), ("restarting", Fin::Relance)] {
+        let (faux, flux_ouverts) = faux_controle(derniere);
+        let conduite = Conduite::default();
+        let mut ouverts = 0;
+        assert_eq!(conduite.conduire(faux.port, "jeton", &mut || ouverts += 1), Fin::Perdu);
+        assert_eq!(conduite.conduire(faux.port, "jeton", &mut || ouverts += 1), attendue);
+        assert_eq!((ouverts, flux_ouverts.load(Ordering::SeqCst)), (2, 2));
+    }
+    let tenu = Faux::new(|_, flux| {
+        json_ecrit(
+            flux,
+            409,
+            &json!({ "error": "Une fenêtre contrôle déjà cette application." }),
+        )
+    });
+    assert_eq!(
+        Conduite::default().conduire(tenu.port, "jeton", &mut || {}),
+        Fin::DejaTenu
+    );
+}
+
+#[test]
+fn navigateur_sur_une_instance_deja_conduite_ouvre_la_page_et_rend_la_main() {
+    let faux = Faux::new(|_, flux| json_ecrit(flux, 200, &bref(true)));
+    let donnees = tempfile::tempdir().unwrap();
+    let ouvertes = Mutex::new(Vec::new());
+    let ouvrir = |adresse: &str| ouvertes.lock().unwrap().push(adresse.to_string());
+    navigateur::mener(
+        &cible(faux.port, donnees.path()),
+        &|| Ok(identite()),
+        &ouvrir,
+        &Arc::new(AtomicBool::new(false)),
+        &Conduite::default(),
+    )
+    .unwrap();
+    assert_eq!(*ouvertes.lock().unwrap(), [format!("http://127.0.0.1:{}/", faux.port)]);
+}
+
+#[test]
+fn navigateur_conduit_le_serveur_et_finit_avec_lui() {
+    let (faux, _) = faux_controle("stopped");
+    let donnees = tempfile::tempdir().unwrap();
+    let ouvertes = AtomicUsize::new(0);
+    let ouvrir = |_: &str| {
+        ouvertes.fetch_add(1, Ordering::SeqCst);
+    };
+    // Le premier flux coupé : le serveur répond toujours (même jeton), le flux est redemandé, puis « stopped ».
+    navigateur::mener(
+        &cible(faux.port, donnees.path()),
+        &|| Ok(identite()),
+        &ouvrir,
+        &Arc::new(AtomicBool::new(false)),
+        &Conduite::default(),
+    )
+    .unwrap();
+    assert_eq!(ouvertes.load(Ordering::SeqCst), 1, "la page ouverte une fois");
+}
+
+#[test]
+fn moodix_instance_dit_le_serveur_vivant_et_la_fin_du_journal_ses_dernieres_lignes() {
+    let donnees = tempfile::tempdir().unwrap();
+    assert_eq!(instance(donnees.path()), None);
+    std::fs::write(
+        donnees.path().join("moodix.instance"),
+        json!({ "pid": std::process::id(), "port": 8797, "version": "x", "controle": true }).to_string(),
+    )
+    .unwrap();
+    assert_eq!(
+        instance(donnees.path()),
+        Some(Instance {
+            pid: std::process::id(),
+            port: 8797,
+            version: "x".into(),
+            controle: true
+        })
+    );
+    // Un serveur planté laisse son fichier : il n'est plus vivant, mais le fichier le dit.
+    let mut fini = if cfg!(windows) {
+        std::process::Command::new("cmd.exe")
+            .args(["/d", "/c", "exit 0"])
+            .spawn()
+            .unwrap()
+    } else {
+        std::process::Command::new("true").spawn().unwrap()
+    };
+    let mort = fini.id();
+    fini.wait().unwrap();
+    std::fs::write(
+        donnees.path().join("moodix.instance"),
+        json!({ "pid": mort, "port": 8797, "version": "x" }).to_string(),
+    )
+    .unwrap();
+    assert_eq!(instance(donnees.path()), None);
+    assert!(instance_laissee(donnees.path()));
+    let journaux = donnees.path().join("journaux");
+    std::fs::create_dir_all(&journaux).unwrap();
+    std::fs::write(journaux.join("moodix.log.2026-12-14"), "ancien\n").unwrap();
+    std::thread::sleep(Duration::from_millis(50));
+    let lignes: Vec<String> = (1..=60).map(|n| format!("ligne {n}")).collect();
+    std::fs::write(journaux.join(SORTIE_DU_SERVEUR), lignes.join("\n")).unwrap();
+    let fin = fin_du_journal(donnees.path(), 3);
+    assert_eq!(fin, "ligne 58\nligne 59\nligne 60");
+}
+
+#[test]
+fn le_serveur_se_lance_avec_les_dossiers_donnes_et_conduit_s_il_le_faut() {
+    let cible = Cible {
+        programme: PathBuf::from("moodix"),
+        port: 8797,
+        donnees: PathBuf::from("D:/données"),
+        modeles: Some(PathBuf::from("D:/modèles")),
+        page: None,
+    };
+    let arguments: Vec<String> = cible
+        .arguments(true)
+        .iter()
+        .map(|argument| argument.to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        arguments,
+        [
+            "serve",
+            "--port",
+            "8797",
+            "--data-dir",
+            "D:/données",
+            "--models-dir",
+            "D:/modèles",
+            "--controle"
+        ]
+    );
+    assert!(!cible.arguments(false).iter().any(|argument| argument == "--controle"));
+}

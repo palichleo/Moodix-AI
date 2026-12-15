@@ -16,8 +16,6 @@ use crate::routes;
 /// À qui revient une route, et donc dans quel fichier de `routes/` et quelle partie elle sera portée.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Domaine {
-    /// Les modèles : bibliothèque, versions, téléchargements, llama.cpp (`moodix-models`).
-    Modeles,
     /// Les moteurs : chat local, dictée, voix, réglages des moteurs (`moodix-engines`).
     Moteurs,
     /// La création : propositions, Studio, cloud (`moodix-create`).
@@ -26,10 +24,6 @@ pub enum Domaine {
     Agent,
     /// Les médias : vignettes, films, ondes, exports, archives (`moodix-media`).
     Medias,
-    /// L'installation et les mises à jour (`moodix-setup`).
-    Installation,
-    /// Le serveur lui-même : démarrage, état, arrêt, fenêtre (`moodix-server`, puis `moodix-app`).
-    Serveur,
 }
 
 /// Une route connue : sa méthode (`GET` prend aussi `HEAD`), son chemin (`{nom}` : un segment), son domaine et
@@ -168,8 +162,8 @@ mod essais {
 
     #[test]
     fn get_prend_head_et_pas_post() {
-        assert!(non_portee(&Method::HEAD, "/media/job-preview/a/b").is_some());
-        assert!(non_portee(&Method::POST, "/media/job-preview/a/b").is_none());
+        assert!(non_portee(&Method::HEAD, "/api/studio/scene/a").is_some());
+        assert!(non_portee(&Method::POST, "/api/studio/scene/a").is_none());
     }
 
     #[test]

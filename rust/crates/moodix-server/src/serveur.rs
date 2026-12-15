@@ -24,6 +24,7 @@ use sha2::{Digest, Sha256};
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 
+use crate::controle::{Controle, ReglesControle};
 use crate::etat::{Etat, Interieur};
 use crate::page::Page;
 use crate::routes;
@@ -35,6 +36,8 @@ pub struct Options {
     pub port: u16,
     pub dossiers: Dossiers,
     pub coffre: ChoixCoffre,
+    /// Qui conduit ce serveur (la fenêtre), et ce qui le relance.
+    pub controle: ReglesControle,
 }
 
 /// Où les clés sont gardées (moodix_core::coffre).
@@ -132,10 +135,17 @@ fn installation(dossiers: &Dossiers) -> String {
 }
 
 /// Ce qui tourne : la version du programme et l'empreinte de sa page.
-fn revision(page: &Page) -> String {
+pub(crate) fn revision(page: &Page) -> String {
     hex::encode(Sha256::digest(
         format!("{}\0{}", moodix_core::VERSION, page.empreinte).as_bytes(),
     ))
+}
+
+/// Ce que dirait un serveur de ces dossiers lancé maintenant (`installationId`, `sourceRevision`) : la fenêtre et le
+/// relanceur reconnaissent ainsi un serveur du même dossier, et un serveur dont la page a changé depuis son lancement.
+pub fn identite(dossiers: &Dossiers) -> Result<(String, String), Probleme> {
+    fs::create_dir_all(&dossiers.donnees).map_err(Probleme::interne)?;
+    Ok((installation(dossiers), revision(&Page::lire(&dossiers.page)?)))
 }
 
 /// Lance le serveur et rend la main une fois qu'il écoute.
@@ -179,12 +189,19 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
     );
     let moteur_python = routes::moteur_python::construire(&dossiers, &base, file.clone()).await;
     let catalogue = routes::catalogue::CatalogueServeur::construire(&dossiers, &base).await;
-    let modeles = std::sync::Arc::new(routes::modeles::Modeles::new(&catalogue, coffre, &moteur_python));
+    let modeles = std::sync::Arc::new(routes::modeles::Modeles::new(
+        &catalogue,
+        coffre.clone(),
+        &moteur_python,
+    ));
     let moteurs = Arc::new(routes::moteurs::Moteurs::new(&dossiers, file.clone()));
+    let (createur, monde) = routes::creation::construire(&dossiers, &base, session.clone(), file.clone());
     let qui = {
         let (moteurs, file) = (moteurs.clone(), file.clone());
         Box::new(move || moteurs.qui(&file).to_string())
     };
+    let arret = Annulation::new();
+    let controle = Controle::new(options.controle, arret.clone(), file.clone());
     let etat = Etat::new(Interieur {
         installation: installation(&dossiers),
         revision: revision(&page),
@@ -199,14 +216,17 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         zips: moodix_media::zip::Archives::default(),
         moteur_python,
         fil,
-        arret: Annulation::new(),
+        controle,
+        arret,
         ffmpeg: std::sync::Arc::new(moodix_media::ffmpeg::Outil::new(
             dossiers.donnees.join("engines").join("ffmpeg"),
         )),
         machine: routes::machine::Machine::new(qui),
-        llama: routes::llama::Llama::new(&dossiers.donnees),
+        llama: routes::llama::Llama::new(&dossiers.donnees, coffre.clone()),
         catalogue,
         moteurs,
+        createur,
+        mises_a_jour: routes::installation::Installation::new(),
         session,
         distant,
         distants,
@@ -221,15 +241,24 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
     routes::distants::suivre_les_cles(&etat);
     routes::donnees::au_lancement(&etat).await;
     routes::moteurs::au_lancement(&etat).await;
+    routes::creation::au_lancement(&etat, &monde).await;
     routes::tours::au_lancement(&etat).await;
     tokio::spawn(routes::donnees::corbeilles_en_continu(etat.clone()));
     let instance = etat.dossiers.donnees.join("moodix.instance");
-    let dit = json!({ "pid": std::process::id(), "port": adresse.port(), "version": moodix_core::VERSION });
+    // `controle` : lancé pour une fenêtre ; elle le reprend en se rouvrant, et l'arrête en se fermant.
+    let dit = json!({
+        "pid": std::process::id(),
+        "port": adresse.port(),
+        "version": moodix_core::VERSION,
+        "controle": etat.controle.regles().pour_une_fenetre,
+    });
     ecrire_entier(&instance, dit.to_string().as_bytes()).map_err(Probleme::interne)?;
     routes::systeme::dire_statut(&etat);
     routes::medias::au_lancement(&etat);
     routes::moteur_python::suivre(&etat);
     routes::catalogue::au_lancement(&etat);
+    routes::installation::au_lancement(&etat).await;
+    routes::systeme::au_lancement(&etat);
     let routeur = routes::routeur(etat.clone());
     let fini = tokio::spawn(servir(ecoute, routeur, etat.clone(), verrou));
     tracing::info!("Moodix — http://{adresse}");
@@ -263,6 +292,9 @@ async fn servir(ecoute: TcpListener, routeur: Router, etat: Etat, verrou: fs::Fi
     }
     drop(ecoute);
     arreter_le_travail(&etat).await;
+    // Tout est fermé : qui conduisait le serveur l'apprend (« stopped », ou « restarting » pour une relance), avant
+    // que les connexions ne se ferment.
+    etat.controle.finir();
     if tokio::time::timeout(FIN_DES_CONNEXIONS, gracieux.shutdown())
         .await
         .is_err()
@@ -285,6 +317,7 @@ async fn arreter_le_travail(etat: &Etat) {
     // Un téléchargement s'arrête : ce qui est arrivé reste pour la fois suivante.
     etat.modeles.telechargements.arreter();
     etat.modeles.telechargements.attendre().await;
+    etat.llama.fermer().await;
     let arret = Demande::new(Genre::Arret, &[(Lieu::Application, Acces::Seul)], false);
     let place = tokio::time::timeout(FIN_DU_TRAVAIL, etat.file.prendre(arret, Politique::Attendre)).await;
     if place.is_err() {
@@ -293,6 +326,7 @@ async fn arreter_le_travail(etat: &Etat) {
     etat.file.fermer();
     // Les moteurs rendent la carte et la mémoire avant que le serveur ne dise qu'il a fini : le moteur Python
     // (`shutdown` s'il ne fait rien, sinon arrêté avec ce qu'il a lancé), le modèle de chat, la dictée et la voix.
+    etat.createur.fermer().await;
     tokio::join!(etat.moteur_python.fermer(), etat.moteurs.fermer());
     if let Err(erreur) = etat
         .base

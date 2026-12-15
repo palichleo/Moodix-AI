@@ -1,0 +1,274 @@
+//! Le programme livré : `cargo run -p moodix-livrer --release` (dans `rust/`), sous Windows, Linux ou Mac, pour le
+//! système où il tourne. Ce qu'il garantit, et refuse d'écrire sinon (ce que faisait desktop/release.mjs) :
+//! - rien du poste qui l'a compilé ne reste dans le programme : les dossiers de cargo, de rustup, de la compilation
+//!   et du dépôt sont renommés dans ce que le compilateur écrit (`--remap-path-prefix`), et le résultat est relu
+//!   pour le nom de l'utilisateur, son dossier et le dépôt ;
+//! - les bibliothèques compilées dedans sont listées avec leur licence (`BIBLIOTHEQUES.txt`, livrée à côté du
+//!   programme, et gardée dans le dépôt pour Windows), et aucune n'est sous une licence GPL seule ;
+//! - sa taille est dite.
+//!
+//! Le programme et sa liste vont dans `rust/target/livraison/moodix/` ; la compilation dans `rust/target/livraison/`
+//! (à part de celle de travail : d'autres options du compilateur la referaient en entier à chaque fois).
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
+
+/// Ce que `bytes` garde de `mots` (chemins, noms), lu en UTF-8 et en UTF-16, en minuscules ou majuscules, avec
+/// l'une ou l'autre barre.
+fn traces(octets: &[u8], mots: &[String]) -> Vec<String> {
+    let mut trouves = Vec::new();
+    for mot in mots.iter().filter(|mot| mot.chars().count() > 2) {
+        let mut variantes = vec![mot.clone(), mot.replace('\\', "/"), mot.replace('/', "\\")];
+        variantes.extend(variantes.clone().iter().map(|variante| variante.to_lowercase()));
+        variantes.extend(variantes.clone().iter().map(|variante| variante.to_uppercase()));
+        let present = variantes.iter().any(|variante| {
+            let utf8 = variante.as_bytes().to_vec();
+            let utf16: Vec<u8> = variante.encode_utf16().flat_map(u16::to_le_bytes).collect();
+            [utf8, utf16].iter().any(|aiguille| {
+                octets
+                    .windows(aiguille.len())
+                    .any(|fenetre| fenetre == aiguille.as_slice())
+            })
+        });
+        if present && !trouves.contains(mot) {
+            trouves.push(mot.clone());
+        }
+    }
+    trouves
+}
+
+/// Les bibliothèques liées au programme, comme `cargo tree --format "{p}|{l}"` les nomme, chacune une fois et
+/// triées : « nom version — licence ». Laissés de côté : les parties de Moodix (nommées avec leur dossier) et les
+/// macros, qui n'écrivent que du code pendant la compilation.
+fn bibliotheques(arbre: &str) -> Vec<String> {
+    let mut lignes: Vec<String> = arbre
+        .lines()
+        .filter_map(|ligne| {
+            let ligne = ligne.replace(" (*)", "");
+            let (bibliotheque, licence) = ligne.trim().split_once('|')?;
+            let bibliotheque = bibliotheque.trim();
+            if bibliotheque.is_empty() || bibliotheque.contains("(proc-macro)") || bibliotheque.contains(['\\', '/']) {
+                return None;
+            }
+            let licence = licence.trim();
+            let licence = if licence.is_empty() {
+                "licence non déclarée"
+            } else {
+                licence
+            };
+            Some(format!("{bibliotheque} — {licence}"))
+        })
+        .collect();
+    lignes.sort_by_key(|ligne| ligne.to_lowercase());
+    lignes.dedup();
+    lignes
+}
+
+/// Celles de `liste` sous une licence GPL sans autre choix (GPL, AGPL, LGPL).
+fn copie_a_gauche(liste: &[String]) -> Vec<String> {
+    liste
+        .iter()
+        .filter(|ligne| {
+            let licence = ligne.split(" — ").nth(1).unwrap_or_default();
+            licence.to_uppercase().contains("GPL") && !licence.contains(" OR ") && !licence.contains('/')
+        })
+        .cloned()
+        .collect()
+}
+
+fn dossier(variable: &str, sinon: impl FnOnce() -> Option<PathBuf>) -> Option<PathBuf> {
+    std::env::var_os(variable).map(PathBuf::from).or_else(sinon)
+}
+
+fn maison() -> Option<PathBuf> {
+    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)
+}
+
+fn cible() -> &'static str {
+    if cfg!(all(windows, target_arch = "x86_64")) {
+        "x86_64-pc-windows-msvc"
+    } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        "aarch64-apple-darwin"
+    } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
+        "x86_64-apple-darwin"
+    } else if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
+        "aarch64-unknown-linux-gnu"
+    } else {
+        "x86_64-unknown-linux-gnu"
+    }
+}
+
+fn livrer() -> Result<String, String> {
+    let espace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    // Sans le préfixe `\\?\` que Windows donne aux chemins canoniques : l'éditeur de liens ne les lit pas tous.
+    let espace = espace
+        .canonicalize()
+        .map_err(|erreur| format!("{} : {erreur}", espace.display()))?;
+    let espace = PathBuf::from(espace.to_string_lossy().trim_start_matches(r"\\?\").to_string());
+    let depot = espace.parent().map(Path::to_path_buf).ok_or("dépôt introuvable")?;
+    let maison = maison().ok_or("dossier de l'utilisateur introuvable")?;
+    let cargo_maison = dossier("CARGO_HOME", || Some(maison.join(".cargo"))).ok_or("CARGO_HOME")?;
+    let rustup_maison = dossier("RUSTUP_HOME", || Some(maison.join(".rustup"))).ok_or("RUSTUP_HOME")?;
+    let compilation = espace.join("target").join("livraison");
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| OsString::from("cargo"));
+    // Renommés dans tout ce que le compilateur écrit : les dossiers de ce poste que le programme nommerait.
+    let renommer = [
+        (&cargo_maison, "cargo"),
+        (&rustup_maison, "rustup"),
+        (&compilation, "target"),
+        (&depot, "moodix"),
+    ]
+    .iter()
+    .map(|(de, vers)| format!("--remap-path-prefix={}={vers}", de.display()))
+    .collect::<Vec<_>>()
+    // Séparés par ce caractère, pas par des espaces : un dossier peut en avoir.
+    .join("\u{1f}");
+    let cible = cible();
+    let fait = Command::new(&cargo)
+        .current_dir(&espace)
+        .args([
+            "build",
+            "--release",
+            "--locked",
+            "-p",
+            "moodix",
+            "--features",
+            "livraison",
+            "--target",
+            cible,
+        ])
+        .arg("--target-dir")
+        .arg(&compilation)
+        .env("CARGO_ENCODED_RUSTFLAGS", renommer)
+        .status()
+        .map_err(|erreur| format!("cargo n'a pas pu être lancé ({erreur})."))?;
+    if !fait.success() {
+        return Err("la compilation a échoué.".into());
+    }
+    let nom = if cfg!(windows) { "moodix.exe" } else { "moodix" };
+    let programme = compilation.join(cible).join("release").join(nom);
+    let octets = std::fs::read(&programme).map_err(|erreur| format!("{} : {erreur}", programme.display()))?;
+    let utilisateur = maison
+        .file_name()
+        .map(|nom| nom.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let separateur = if cfg!(windows) { '\\' } else { '/' };
+    let mots: Vec<String> = [&maison, &cargo_maison, &rustup_maison, &depot, &compilation]
+        .iter()
+        .map(|chemin| chemin.to_string_lossy().trim_start_matches(r"\\?\").to_string())
+        .chain((utilisateur.chars().count() > 2).then(|| format!("{separateur}{utilisateur}{separateur}")))
+        .collect();
+    let gardes = traces(&octets, &mots);
+    if !gardes.is_empty() {
+        return Err(format!(
+            "Le programme garde des chemins de ce poste : {}",
+            gardes.join(", ")
+        ));
+    }
+    let arbre = Command::new(&cargo)
+        .current_dir(&espace)
+        .args([
+            "tree",
+            "--locked",
+            "-p",
+            "moodix",
+            "--features",
+            "livraison",
+            "--target",
+            cible,
+            "-e",
+            "normal",
+        ])
+        .args(["--prefix", "none", "--format", "{p}|{l}"])
+        .output()
+        .map_err(|erreur| format!("cargo tree : {erreur}"))?;
+    if !arbre.status.success() {
+        return Err(format!(
+            "Liste des bibliothèques illisible : {}",
+            String::from_utf8_lossy(&arbre.stderr).trim()
+        ));
+    }
+    let liste = bibliotheques(&String::from_utf8_lossy(&arbre.stdout));
+    let refusees = copie_a_gauche(&liste);
+    if !refusees.is_empty() {
+        return Err(format!(
+            "Bibliothèques sous licence GPL, à retirer : {}",
+            refusees.join(" ; ")
+        ));
+    }
+    let texte = format!(
+        "Libraries compiled into the program of Moodix ({cible}), with the licence each declares.\n\
+         Written by rust/outils/livrer each time the program is made; their sources are on https://crates.io.\n\
+         Those under MPL-2.0 are used unmodified: their sources are at https://crates.io/crates/<name>/<version>.\n\n{}\n",
+        liste.join("\n")
+    );
+    let sortie = compilation.join("moodix");
+    std::fs::create_dir_all(&sortie).map_err(|erreur| erreur.to_string())?;
+    std::fs::copy(&programme, sortie.join(nom)).map_err(|erreur| erreur.to_string())?;
+    std::fs::write(sortie.join("BIBLIOTHEQUES.txt"), &texte).map_err(|erreur| erreur.to_string())?;
+    if cible == "x86_64-pc-windows-msvc" {
+        let gardee = espace.join("crates").join("moodix").join("BIBLIOTHEQUES.txt");
+        std::fs::write(&gardee, &texte).map_err(|erreur| erreur.to_string())?;
+    }
+    Ok(format!(
+        "{} : {:.2} Mio ({} octets), aucun chemin de ce poste, {} bibliothèques listées.",
+        sortie.join(nom).display(),
+        octets.len() as f64 / 1_048_576.0,
+        octets.len(),
+        liste.len()
+    ))
+}
+
+fn main() -> ExitCode {
+    match livrer() {
+        Ok(dit) => {
+            println!("{dit}");
+            ExitCode::SUCCESS
+        }
+        Err(erreur) => {
+            eprintln!("{erreur}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+
+    #[test]
+    fn un_chemin_garde_est_trouve_en_utf8_comme_en_utf16_et_quelle_que_soit_la_casse() {
+        let mut octets = b"rien\0C:/Users/Leo/x".to_vec();
+        octets.extend("F:\\DEPOT\\a".encode_utf16().flat_map(u16::to_le_bytes));
+        let mots = vec![
+            r"C:\Users\Leo".to_string(),
+            r"F:\Depot".to_string(),
+            r"D:\ailleurs".to_string(),
+        ];
+        assert_eq!(traces(&octets, &mots), [r"C:\Users\Leo", r"F:\Depot"]);
+        assert!(
+            traces(b"abc", &["ab".to_string()]).is_empty(),
+            "trop court pour compter"
+        );
+    }
+
+    #[test]
+    fn la_liste_des_bibliotheques_sans_moodix_ni_macros_et_les_gpl_seules_refusees() {
+        let arbre = "moodix v0.7.0 (F:\\x)|\nserde v1.0.1|MIT OR Apache-2.0\nserde_derive v1.0.1 (proc-macro)|MIT\n\
+                     serde v1.0.1 (*)|MIT OR Apache-2.0\nmauvaise v1.0.0|GPL-3.0\nchoix v1.0.0|LGPL-2.1 OR MIT\n\
+                     vide v0.1.0|\ncssparser v0.38.0|MPL-2.0\n";
+        let liste = bibliotheques(arbre);
+        assert_eq!(
+            liste,
+            [
+                "choix v1.0.0 — LGPL-2.1 OR MIT",
+                "cssparser v0.38.0 — MPL-2.0",
+                "mauvaise v1.0.0 — GPL-3.0",
+                "serde v1.0.1 — MIT OR Apache-2.0",
+                "vide v0.1.0 — licence non déclarée",
+            ]
+        );
+        assert_eq!(copie_a_gauche(&liste), ["mauvaise v1.0.0 — GPL-3.0"]);
+    }
+}

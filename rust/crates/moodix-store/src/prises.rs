@@ -810,6 +810,18 @@ pub fn mettre(
     entree: &Value,
     ecrite: bool,
 ) -> Result<Map<String, Value>, Probleme> {
+    mettre_et_finir(connexion, session, entree, ecrite, None)
+}
+
+/// Comme `mettre`, et la création en cours `en_cours` retirée dans la même transaction (`creations_en_cours`) : la
+/// prise rangée, plus rien n'est à reprendre au lancement.
+pub fn mettre_et_finir(
+    connexion: &mut Connection,
+    session: &Session,
+    entree: &Value,
+    ecrite: bool,
+    en_cours: Option<&str>,
+) -> Result<Map<String, Value>, Probleme> {
     let (mut creation, copies_donnees) = verifier(entree)?;
     let conversation = creation["conversationId"].as_str().unwrap_or_default().to_string();
     let id = creation["id"].as_str().unwrap_or_default().to_string();
@@ -905,6 +917,11 @@ pub fn mettre(
         tenir(&session.creations).remove(&cle);
     } else {
         tenir(&session.creations).insert(cle, creation.clone());
+    }
+    if let Some(en_cours) = en_cours {
+        transaction
+            .execute("DELETE FROM creations_en_cours WHERE id = ?1", params![en_cours])
+            .sql()?;
     }
     transaction.commit().sql()?;
     Ok(session.avec_copies(&creation, true, None))

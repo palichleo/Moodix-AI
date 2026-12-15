@@ -22,8 +22,9 @@ Ce qui a été porté, et ce qui a été laissé de côté exprès : `rust/PORTA
 | `moodix-create` | propositions, créations, séries, reprises, Studio, maquette, cloud (§ 11) | core, store, machine, models, engines, media, net, agent | 5 |
 | `moodix-boucle` | la boucle d'une demande au serveur (le tour, ses états, ses effets) | core, store, engines, net, agent, create | 6 |
 | `moodix-server` | HTTP, sécurité, page, événements, routes, assemblage | toutes | 1, puis chaque étape |
-| `moodix` | le programme : `moodix serve` ; plus tard la fenêtre (`moodix-app`) | server | 1, 8 |
-| `moodix-app`, `moodix-setup` | la fenêtre Tauri (aujourd'hui `desktop/`), l'installeur | à venir | 8, 9 |
+| `moodix` | le programme : la fenêtre (sans argument), `moodix serve`, `moodix --navigateur`, `moodix relancer` | server, app | 1, 8 |
+| `moodix-app` | la fenêtre Tauri (trait `fenetre`, Rust 1.92 : GTK 0.19) et le lanceur (trouver, reprendre, remplacer, lancer le serveur ; le conduire) | core, machine | 8 |
+| `moodix-setup` | l'installeur (fenêtre wry ou terminal), le lanceur, les paquets, les manifestes signés, les mises à jour, réparer, désinstaller | core, machine, net, models, engines, media | 9 |
 
 Règles :
 - Une dépendance (vers une autre crate ou une bibliothèque) s'ajoute dans le commit qui l'utilise : Cargo signale
@@ -48,8 +49,17 @@ Règles :
 - **`serde_json` avec `preserve_order`** partout : un objet se relit et se réécrit avec ses clés dans leur ordre.
   Les textes envoyés aux modèles sont des fichiers à part (`moodix-agent/textes/`), recopiés au caractère près.
 - **127.0.0.1 seulement.** Jamais d'écoute sur le réseau.
-- **Un seul programme, deux processus** : `moodix` (la fenêtre) lance `moodix serve` à part et le retrouve par
-  `moodix.instance` ; la fenêtre peut planter sans arrêter une création, le serveur n'est pas tué avec elle.
+- **Un seul programme, deux processus** : `moodix` (la fenêtre) lance `moodix serve --controle` à part
+  (`lancer_detache` : hors de tout Job, son propre groupe, sans console ; sa sortie dans `journaux/serveur.log`) et le
+  retrouve par `moodix.instance` ; la fenêtre peut planter sans arrêter une création, le serveur n'est pas tué avec
+  elle. Elle le conduit par `/api/lifecycle` (`moodix-server/src/controle.rs`) : flux perdu, le serveur attend 2 s une
+  reconnexion, finit ce qui tourne dans la file, puis s'arrête après 60 s sans travail ni fenêtre ; lancé pour une
+  fenêtre (`--controle`), il s'arrête aussi si aucune ne le prend en 15 s, et démarre le modèle de chat local
+  enregistré. Dernière ligne du flux : `restarting` pour une relance ou une mise à jour (`Controle::annoncer_relance`,
+  la fenêtre attend alors 3 min le serveur suivant, même port), `stopped` sinon (la fenêtre se ferme). Flux coupé sans
+  dernière ligne et plus rien sur le port : panne, dite par la fenêtre avec la fin du journal et « Relancer ». Un
+  serveur lancé à la main (`moodix serve`) n'est pas conduit : la fenêtre le surveille et le laisse ouvert en partant.
+  Le programme livré sous Windows n'a pas de console ; lancé avec des arguments, il prend celle du terminal.
 - **Les médias restent des fichiers** (sorties, pièces jointes, références, vignettes, sons), avec leurs réglages
   dedans comme aujourd'hui ; la base dit où ils sont.
 - **Processus enfants liés à Moodix** (`moodix-machine::processus`) : sous Windows, chaque programme lancé
@@ -100,7 +110,7 @@ du serveur appelle chacune et vérifie le 501 (une route portée et oubliée dan
 | agent | agent | 6 | 10 |
 | distants (`/api/remote/*`) | agent | 6 | 15 |
 | medias | media | 7 | 16 |
-| installation | setup | 9 | 10 |
+| installation | setup | 9 | 7 |
 
 Portées à l'étape 1 : `GET /api/bootstrap` (et `?brief=1`), `GET /api/status`, `POST /api/shutdown`, la page.
 
@@ -115,6 +125,10 @@ Ce qui change, décidé :
 - `installationId` : l'empreinte du dossier des données (et non plus du dossier du programme) ; `sourceRevision` :
   celle de la version et des fichiers de la page. Le lanceur Node s'en sert encore jusqu'à l'étape 8.
 - `/api/bootstrap` sur une base neuve : les réglages par défaut d'aujourd'hui, `models: []`, `warning: ""`.
+- Les mises à jour (`/api/updates*`, mêmes formes) : un manifeste de canal signé (Ed25519, clé publique dans
+  `moodix-setup/cle-publique.txt`) lu chez GitHub Releases, plus `main` ; la version installée à côté puis basculée
+  par le lanceur, retour à la précédente si elle ne répond pas avec sa version et son jeton (`updateNonce`). Un
+  programme qui n'a pas été installé par l'installeur ne se met pas à jour (`available: false`).
 
 **La protection, portée telle quelle** (`moodix-server/src/securite.rs`, même ordre) : `Host` est
 `127.0.0.1:<port>` ou `localhost:<port>` (403 « Hôte refusé. ») ; une `Origin` donnée est l'une des deux adresses
@@ -260,13 +274,22 @@ Ce que l'étape 6 a décidé en le codant (`moodix-boucle`, `routes/tours.rs`) :
   qui peut s'arrêter ; attente du reste (30 s au plus) en prenant `Application` seul ; la file fermée ; puis la
   fermeture de chaque partie (moteurs, base : `wal_checkpoint`), les connexions (10 s), `moodix.instance` retiré.
 - **Une seule instance par dossier de données** : `moodix.verrou` tenu (verrou du système, rendu même si le serveur
-  plante) ; une seconde instance s'arrête sur `instance-deja-ouverte`. `moodix.instance` dit `{pid, port, version}`
+  plante) ; une seconde instance s'arrête sur `instance-deja-ouverte`. `moodix.instance` dit `{pid, port, version, controle}`
   à la fenêtre et au lanceur.
+- **Le port et une seule fenêtre** : `--port`, sinon celui que `moodix.instance` dit d'un serveur vivant de ce dossier,
+  puis `MOODIX_PORT`, puis 8787 (la page garde son stockage par port : il ne change pas d'un lancement à l'autre). Une
+  seule fenêtre de Moodix par port : elle tient le port du serveur moins un (`lanceur::une_fenetre`) ; relancée, elle
+  remet la première devant et s'arrête.
 
 ## 9. Les données
 
 - **Le programme** : là où l'installeur le met (Windows `%LOCALAPPDATA%\Programs\Moodix`, Mac `/Applications`,
-  Linux `~/.local/opt/moodix`), sa page à côté (`public/`). `--public-dir` la donne ; sinon le premier `public/`
+  Linux `~/.local/opt/moodix`). Dedans (Mac : `Moodix.app/Contents/Resources`) : `versions/<version>/` (le programme
+  `moodix`, sa page `public/`, `runner/`, `outils/`, `manifeste.json`), `actuelle.json` (la version lancée et la
+  précédente : la réécrire d'un renommage est la bascule d'une mise à jour), le lanceur (`Moodix.exe`, `moodix`,
+  `Contents/MacOS/Moodix`, ce que visent les raccourcis), l'installeur (réparer, désinstaller) et `installation.json`
+  (données, modèles, ce que l'installeur a créé et posé dans le système). `MOODIX_CONFIGURATION` remplace le dossier
+  de configuration (une installation d'essai : le lanceur la donne). `--public-dir` la donne ; sinon le premier `public/`
   avec `index.html` à côté du programme ou au-dessus (le programme de travail trouve celle du dépôt).
 - **Les données** : `--data-dir`, sinon `MOODIX_DONNEES`, sinon le choix de l'installeur (`dossiers.json` dans le
   dossier de configuration : `%APPDATA%\Moodix`, `~/Library/Application Support/Moodix`, `$XDG_CONFIG_HOME/moodix`),
@@ -275,7 +298,9 @@ Ce que l'étape 6 a décidé en le codant (`moodix-boucle`, `routes/tours.rs`) :
   bobines gardent d'elles-mêmes, comme avant), `output-manifests/` (les fiches du moteur), `thumbnails/` (vignettes,
   films des prises), `montages/<projet>/sons/` (les sons apportés pour les bobines, comme avant),
   `engines/ffmpeg/<version>/` (FFmpeg téléchargé, étape 7), `tmp/` (ce qui passe le temps d'un travail), `workflow/`, `journaux/`,
-  `media-secret`, `moodix.verrou`, `moodix.instance`.
+  `media-secret`, `moodix.verrou`, `moodix.instance`, `demarrage.json` (les temps des derniers lancements, pour la
+  scène du démarrage), `fenetre/` (le profil des vues de la fenêtre : WebView2 et WebKitGTK ; un par dossier de
+  données, deux dossiers ouverts à la fois ne se gênent pas ; Mac : celui du système, WKWebView n'en prend pas).
 - **Le moteur Python** (`runner/`) est à côté de la page (`public/`), dans le dossier du programme ; son environnement
   dans `runtime/` des données. Celui d'une ancienne version reprise (`<ancien dossier>/data/runtime`) sert tel quel, à
   sa place, s'il a été vérifié pour les mêmes bibliothèques (même empreinte) : jamais déplacé, lié ni recopié.
@@ -307,11 +332,19 @@ Ce que l'étape 6 a décidé en le codant (`moodix-boucle`, `routes/tours.rs`) :
 
 - `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`,
   `cargo deny check` (dans `rust/`).
-- Linux : `rust/outils/linux.sh` (Docker, image `rust` officielle) : fmt, clippy et les essais.
+- Linux : `rust/outils/linux.sh` (Docker, image `rust` officielle) : `moodix` sans la fenêtre compilé sans aucune
+  bibliothèque graphique, puis, avec `libwebkit2gtk-4.1-dev libxdo-dev libayatana-appindicator3-dev`, fmt, clippy et
+  les essais de tout le workspace.
+- Le programme livré : `cargo run -p moodix-livrer --release` (`rust/outils/livrer`) : aucun chemin de ce poste
+  dedans, sa taille, la liste de ses bibliothèques et licences (`BIBLIOTHEQUES.txt`, celle de Windows gardée dans
+  `crates/moodix/`), aucune GPL seule. La fenêtre sous Mac n'a pas pu être vérifiée depuis Windows
+  (objc2-exception-helper se compile en C).
 - Mac, sans Mac : `cargo clippy --target aarch64-apple-darwin --all-targets -p <crate>` vérifie les crates sans code C
   (toutes sauf `moodix-store`, `moodix-net` et ce qui en dépend : SQLite et ring se compilent en C et demandent le
   SDK d'Apple ; de Windows vers Linux, `rust/outils/linux.sh`). Rien n'est
   lancé ni essayé sur Mac tant qu'aucun Mac (ou machine d'intégration Mac) n'est disponible.
+- L'installeur : `rust/outils/linux-installeur.sh` (Docker, sans fenêtre : fabriquer, installer, ouvrir,
+  désinstaller) ; sous Windows, `installer-moodix --racine-essai <dossier>` redirige tout, registre compris.
 - Le juge (`rust/juge/`) pose les mêmes demandes à l'ancien et au nouveau serveur et compare les réponses.
 - La page servie par Rust : `moodix serve --port 0 --data-dir <vide> --public-dir public`, puis le contrôle
   d'interface (`MOODIX_CHECK_SERVEUR`, voir `scripts/check-ui.mjs`).

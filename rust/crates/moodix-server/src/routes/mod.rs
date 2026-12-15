@@ -6,10 +6,10 @@ mod bobines;
 mod capacites;
 pub mod catalogue;
 mod cloud;
-mod creation;
+pub mod creation;
 pub mod distants;
 pub mod donnees;
-mod installation;
+pub mod installation;
 pub mod llama;
 pub mod machine;
 pub mod medias;
@@ -50,6 +50,7 @@ pub fn routeur(etat: Etat) -> Router {
         .merge(medias::routes())
         .merge(installation::routes())
         .fallback(ailleurs)
+        .layer(middleware::from_fn_with_state(etat.clone(), onglet_vu))
         .layer(middleware::from_fn_with_state(etat.clone(), garde))
         .with_state(etat)
 }
@@ -74,4 +75,17 @@ pub fn non_portees() -> impl Iterator<Item = RouteConnue> {
     .into_iter()
     .flatten()
     .copied()
+}
+
+/// L'onglet qui a lancé la création parle (`X-Moodix-Tab`, à chaque demande de la page) : il est là, et aucun autre ne
+/// reprend la création (`runtime.seen`).
+async fn onglet_vu(
+    axum::extract::State(etat): axum::extract::State<Etat>,
+    requete: axum::extract::Request,
+    suite: middleware::Next,
+) -> axum::response::Response {
+    if requete.uri().path().starts_with("/api/") {
+        etat.createur.vu(&creation::onglet(requete.headers()));
+    }
+    suite.run(requete).await
 }

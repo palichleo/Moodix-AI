@@ -77,10 +77,7 @@ struct ModelesDuServeur {
 
 impl ModelesDuServeur {
     fn etat(&self) -> Result<Etat, Probleme> {
-        self.etat
-            .upgrade()
-            .map(Etat::depuis)
-            .ok_or_else(|| Probleme::new(Code::ApplicationFermeture))
+        Etat::depuis(&self.etat).ok_or_else(|| Probleme::new(Code::ApplicationFermeture))
     }
 }
 

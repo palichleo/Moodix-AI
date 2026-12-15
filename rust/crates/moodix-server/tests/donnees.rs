@@ -93,6 +93,7 @@ async fn lancer_sur(donnees: &Path) -> (Lance, tempfile::TempDir) {
             port: 0,
             dossiers,
             coffre: ChoixCoffre::Memoire,
+            controle: Default::default(),
         })
         .await
         .unwrap(),

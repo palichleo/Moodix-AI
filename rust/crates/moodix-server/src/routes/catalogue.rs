@@ -177,6 +177,22 @@ impl CatalogueServeur {
         Some(self.versions.as_ref())
     }
 
+    /// Le workflow `id` vérifié, ses versions appliquées (`catalog.read`).
+    pub fn lire_workflow(&self, id: &str, garde: Option<&Value>) -> Result<Workflow, Probleme> {
+        let etat = EtatWorkflows::lire(garde, false)?;
+        self.catalogue.lire(id, &self.familles, &etat, self.versions())
+    }
+
+    /// Le travail que le moteur recevra pour ce workflow et ces arguments (`catalog.prepare`).
+    pub fn preparer(
+        &self,
+        lu: Workflow,
+        arguments: &Value,
+        options: &moodix_models::workflows::travail::Options,
+    ) -> Result<Value, Probleme> {
+        Catalogue::preparer(lu, arguments, self.registre.as_ref(), options, &self.familles).map(|(_, travail)| travail)
+    }
+
     fn livre(&self, id: &str) -> Option<Workflow> {
         self.catalogue.livre(id, &self.familles).ok().flatten()
     }
@@ -199,7 +215,7 @@ async fn rafraichir(etat: &Etat) -> Result<Option<Value>, Probleme> {
 }
 
 /// Les réglages de la génération (`config`) : ceux gardés et vérifiés, sinon ceux par défaut.
-fn config(generation: Option<&Value>) -> Map<String, Value> {
+pub(crate) fn config(generation: Option<&Value>) -> Map<String, Value> {
     generation
         .and_then(|g| reglages_generation::verifier(g).ok())
         .unwrap_or_else(
@@ -787,7 +803,7 @@ async fn montrer_caches(State(etat): State<Etat>) -> Resultat {
 }
 
 /// Garde les réglages de la génération (`save`) : vérifiés, écrits, et le moteur arrêté ou démarré s'ils le demandent.
-async fn garder_les_reglages(etat: &Etat, valeur: &Value) -> Result<(), Probleme> {
+pub(crate) async fn garder_les_reglages(etat: &Etat, valeur: &Value) -> Result<(), Probleme> {
     let suivant = reglages_generation::verifier(valeur)?;
     let avant = etat.moteur_python.reglages_actuels();
     reglages::ecrire(&etat.base, Cle::Generation, &Value::Object(suivant.clone())).await?;

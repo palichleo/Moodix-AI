@@ -245,13 +245,17 @@ pub async fn corbeilles_en_continu(etat: Etat) {
 
 // ——— Les adresses des médias et ce que la page lit d'une prise ———
 
-fn adresse(etat: &Etat, genre: &str, id: &str, partie: &str) -> String {
+pub(crate) fn adresse(etat: &Etat, genre: &str, id: &str, partie: &str) -> String {
     format!("/media/{genre}/{id}?key={}", cle_media(&etat.secret_medias, id, partie))
 }
 
 /// Ce que la page lit d'une création (`galleryView`) : l'adresse de chaque original, sa vignette, l'image d'un
 /// objet en 3D, le film et l'onde d'une vidéo ou d'un son, les couleurs de sa vignette.
-fn vue_galerie(etat: &Etat, mut vue: Map<String, Value>, connues: &HashMap<String, vignettes::Etat>) -> Value {
+pub(crate) fn vue_galerie(
+    etat: &Etat,
+    mut vue: Map<String, Value>,
+    connues: &HashMap<String, vignettes::Etat>,
+) -> Value {
     let texte = |cle: &str| vue.get(cle).and_then(Value::as_str).unwrap_or_default().to_string();
     let (conversation, id) = (texte("conversationId"), texte("id"));
     let native = texte("provider") == "native";
@@ -365,7 +369,7 @@ pub(crate) fn vue_historique(etat: &Etat, mut fiche: Value) -> Value {
     fiche
 }
 
-async fn connues(etat: &Etat) -> Result<HashMap<String, vignettes::Etat>, Probleme> {
+pub(crate) async fn connues(etat: &Etat) -> Result<HashMap<String, vignettes::Etat>, Probleme> {
     etat.base.faire(|connexion| vignettes::connues(connexion)).await
 }
 
@@ -904,18 +908,27 @@ async fn galerie(
     Query(question): Query<HashMap<String, String>>,
 ) -> Resultat {
     let images = questions(&question, "images").as_deref() != Some("0");
+    let vues = vues_de_conversation(&etat, conversation, images).await?;
+    ok(&json!({ "runs": vues, "skipped": 0 }))
+}
+
+/// Les prises d'une conversation telles que la page les lit ; la session gardée par une mise à jour les emporte.
+pub(crate) async fn vues_de_la_conversation(etat: &Etat, conversation: &str) -> Result<Vec<Value>, Probleme> {
+    vues_de_conversation(etat, conversation.to_string(), true).await
+}
+
+async fn vues_de_conversation(etat: &Etat, conversation: String, images: bool) -> Result<Vec<Value>, Probleme> {
     let session = etat.session.clone();
     let liste = etat
         .base
         .faire(move |connexion| prises::liste(connexion, &session, &conversation, images, false))
         .await?;
-    let presence = presence(&etat).await;
-    let connues = connues(&etat).await?;
-    let vues: Vec<Value> = liste
+    let presence = presence(etat).await;
+    let connues = connues(etat).await?;
+    Ok(liste
         .into_iter()
-        .map(|creation| vue_galerie(&etat, marquee(creation, &presence), &connues))
-        .collect();
-    ok(&json!({ "runs": vues, "skipped": 0 }))
+        .map(|creation| vue_galerie(etat, marquee(creation, &presence), &connues))
+        .collect())
 }
 
 async fn creation(State(etat): State<Etat>, Path((conversation, id)): Path<(String, String)>) -> Resultat {
