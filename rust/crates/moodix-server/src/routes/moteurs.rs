@@ -245,9 +245,7 @@ fn refus_du_modele(refus: Refus, occupe: Code) -> Probleme {
 async fn demarrer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     corps::objet(&entetes, corps, corps::LIMITE).await?;
     let config = config(&etat).await?;
-    // Le modèle de chat démarré pendant une création : seulement sur d'autres cartes que la sienne, tout entier.
-    let creation = occupe(&etat, &[Genre::Creation]);
-    if creation && !chat_a_part(&etat, Some(&config)) {
+    if occupe(&etat, &[Genre::Creation]) && !chat_a_part(&etat, Some(&config)) {
         return Err(Probleme::new(Code::MoteurGenerationGpu).into());
     }
     if occupe(&etat, &[Genre::ChoixFichier, Genre::ChargementModeleChat]) {
@@ -258,14 +256,24 @@ async fn demarrer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> 
     if let Some(distant) = etat.distants.modele.statut(reponse_en_cours(&etat)) {
         return Ok(json(StatusCode::ACCEPTED, &distant));
     }
-    // Il prend la carte : ce que le Studio a laissé dans le moteur des créations part d'abord. Pas sous une création
-    // (lancé sur d'autres cartes) : le moteur ne lâche jamais ses modèles pendant qu'il en fait une.
+    demarrer_le_chat(&etat, &config).await?;
+    // L'état du modèle de chat seul (`chat.status()`), sans la création ni le moteur des créations.
+    Ok(json(StatusCode::ACCEPTED, &etat.moteurs.chat.etat()))
+}
+
+/// Le modèle de chat local démarré (par `/api/start` ou par un tour qui l'attend, comme `waitForModel` passait par
+/// `/api/start`). Pendant une création : seulement sur d'autres cartes que la sienne, tout entier. Sinon il prend la
+/// carte : ce que le Studio a laissé dans le moteur des créations part d'abord ; pas sous une création (lancé sur
+/// d'autres cartes) : le moteur ne lâche jamais ses modèles pendant qu'il en fait une.
+pub async fn demarrer_le_chat(etat: &Etat, config: &ConfigLlm) -> Result<(), Probleme> {
+    let creation = occupe(etat, &[Genre::Creation]);
+    if creation && !chat_a_part(etat, Some(config)) {
+        return Err(Probleme::new(Code::MoteurGenerationGpu));
+    }
     if !creation {
         etat.createur.rendre_la_carte().await;
     }
-    etat.moteurs.chat.demarrer(Lancement::depuis(&config)).await?;
-    // L'état du modèle de chat seul (`chat.status()`), sans la création ni le moteur des créations.
-    Ok(json(StatusCode::ACCEPTED, &etat.moteurs.chat.etat()))
+    etat.moteurs.chat.demarrer(Lancement::depuis(config)).await
 }
 
 /// Le modèle de chat est celui de cet ordinateur (aucun modèle distant choisi).

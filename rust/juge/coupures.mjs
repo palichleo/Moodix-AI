@@ -337,6 +337,29 @@ else {
     const fin = await api.attendre(tour.id, ['fini', 'echec', 'interrompu']);
     verifier('… la sienne la refuse', fin.etat === 'fini' && (await prises(conversation)) === 0, fin.etat);
   }
+  // 13. Le modèle de chat arrêté, une image faite dans le Studio (le moteur des créations garde ses modèles sur la
+  // carte) : le message suivant fait rendre la carte avant de démarrer le modèle, comme `/api/start` (`yieldGpu`).
+  {
+    const liberations = async () => {
+      let nombre = 0;
+      for (const nom of await readdir(join(dossiers.journal, 'python')).catch(() => []))
+        if (JSON.parse(await readFile(join(dossiers.journal, 'python', nom), 'utf8')).method === 'release') nombre++;
+      return nombre;
+    };
+    await api.lire('/api/stop', {});
+    await pause(1500);
+    const conversation = uuid('d');
+    const proposee = (
+      await api.lire('/api/tools/action', { name: 'create_image', conversationId: conversation, studio: true, arguments: { prompt: 'A red bicycle, ' + DETAILS, seed: 3 } })
+    ).corps;
+    await api.lire('/api/tools/execute', { requestId: proposee?.requestId, approvalToken: proposee?.approvalToken, permission: 'once', studio: true });
+    await finDeCreation();
+    const avant = await liberations();
+    const { corps: tour } = await api.tour(uuid('e'), 'Bonjour.');
+    const fin = await api.attendre(tour.id, ['fini', 'echec', 'interrompu'], 60000);
+    const apres = await liberations();
+    verifier('le modèle de chat démarré par un tour : la carte rendue d’abord', fin.etat === 'fini' && apres === avant + 1, `${fin.etat} ${avant} → ${apres}`);
+  }
 }
 
 await serveur.tuer();

@@ -30,7 +30,6 @@ use moodix_core::file::{Acces, Genre, Lieu};
 use moodix_core::{Annulation, Code, Probleme};
 use moodix_distants::{Demande as DemandeAuModele, Fournisseur, Reponse as ReponseDuModele};
 use moodix_engines::etat::EtatModele;
-use moodix_engines::llama::Lancement;
 use moodix_store::reglages::{self, Cle};
 
 use crate::corps;
@@ -374,7 +373,7 @@ impl Modeles for ModelesDuServeur {
             }
             if matches!(moteur.etat_seul(), EtatModele::Stopped | EtatModele::Error) {
                 let config = crate::routes::moteurs::config(&etat).await?;
-                if let Err(probleme) = moteur.demarrer(Lancement::depuis(&config)).await
+                if let Err(probleme) = crate::routes::moteurs::demarrer_le_chat(&etat, &config).await
                     && !matches!(moteur.etat_seul(), EtatModele::Loading | EtatModele::Ready)
                 {
                     return Err(probleme);
