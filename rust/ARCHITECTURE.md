@@ -17,8 +17,10 @@ Ce qui a été porté, et ce qui a été laissé de côté exprès : `rust/PORTA
 | `moodix-models` | GGUF, safetensors, placement, bibliothèque, versions, téléchargements, builds llama.cpp | core, machine, net | 3 |
 | `moodix-engines` | llama.cpp du chat, moteur Python des créations, dictée, voix | core, machine, net, models | 4 |
 | `moodix-media` | vignettes, ondes, films des prises, export des bobines avec FFmpeg, ZIP | core, machine, net | 7 |
-| `moodix-create` | propositions, créations, séries, reprises, Studio, maquette, cloud | core, store, machine, models, engines, media | 5 |
-| `moodix-agent` | la boucle d'une demande, le texte envoyé aux modèles, les outils, les modèles distants | core, store, engines, create | 6 |
+| `moodix-agent` | en fonctions pures (les données entrent, le texte sort) : le texte envoyé aux modèles, les outils et leur catalogue (le workflow d'un appel, le Studio), les passages dédiés | core, store, models | 5, 6 |
+| `moodix-distants` | les modèles de chat distants (ChatGPT, Claude, OpenRouter, « Autre service ») : connexions, clés au coffre, demandes et flux, l'interface `Fournisseur` | core, net, store, agent | 6 |
+| `moodix-create` | propositions, créations, séries, reprises, Studio, maquette, cloud (§ 11) | core, store, machine, models, engines, media, net, agent | 5 |
+| `moodix-boucle` | la boucle d'une demande au serveur (le tour, ses états, ses effets) | core, store, engines, net, agent, create | 6 |
 | `moodix-server` | HTTP, sécurité, page, événements, routes, assemblage | toutes | 1, puis chaque étape |
 | `moodix` | le programme : la fenêtre (sans argument), `moodix serve`, `moodix --navigateur`, `moodix relancer` | server, app | 1, 8 |
 | `moodix-app` | la fenêtre Tauri (trait `fenetre`, Rust 1.92 : GTK 0.19) et le lanceur (trouver, reprendre, remplacer, lancer le serveur ; le conduire) | core, machine | 8 |
@@ -29,7 +31,7 @@ Règles :
   celles qui ne servent pas. Le tableau dit les dépendances prévues ; aucune flèche ne remonte (core ne dépend de
   rien, store ne connaît pas les moteurs, etc.).
 - Les routes HTTP d'un domaine vivent dans `moodix-server/src/routes/<domaine>.rs` (`donnees`, `machine`, `modeles`,
-  `moteurs`, `creation`, `agent`, `medias`, `installation`, `systeme`) : deux agents ne touchent jamais le même
+  `moteurs`, `creation`, `agent`, `distants`, `medias`, `installation`, `systeme`) : deux agents ne touchent jamais le même
   fichier. Une route appelle sa crate ; elle ne contient pas la logique du domaine.
 - Les bibliothèques (`[workspace.dependencies]`) : connues, entretenues, MIT / Apache-2.0 / BSD / ISC / Zlib /
   domaine public. `cargo deny check` (fichier `rust/deny.toml`) le vérifie, jamais GPL.
@@ -74,8 +76,18 @@ Règles :
   le service « Moodix ». Sans coffre (un Linux sans Secret Service) : un fichier `cles.json` du dossier des données,
   lisible par l'utilisateur seul (0600), et Paramètres le dit en clair (« Coffre du système indisponible : vos clés
   sont dans un fichier de vos données »). La page n'apprend jamais une clé, seulement qu'il y en a une.
-  Le module : `moodix_core::coffre` (`Coffre`, une entrée par `NomDeCle`), choisi au lancement (`Options::coffre`) ;
-  les essais et le juge (`MOODIX_COFFRE=memoire`) prennent un coffre en mémoire, jamais celui de l'utilisateur.
+  Le module : `moodix_core::coffre` (`Coffre`, une entrée par `NomDeCle`), choisi au lancement (`Options::coffre`,
+  `MOODIX_COFFRE` pour `serve` et `reprendre`) ; les essais prennent un coffre en mémoire (`memoire`), le juge
+  `cles.json` de son dossier de travail (`fichier` : la reprise et le serveur sont deux processus), jamais celui
+  de l'utilisateur. Les connexions du chat : une entrée pour Claude, une pour OpenRouter (un fournisseur de la liste
+  n'a qu'une connexion), une par connexion d'un autre service (`NomDeCle::Connexion(id)`) ; le compte ChatGPT est un
+  JSON dans l'entrée `chatgpt`.
+- **Fournisseurs distants pour les essais** : le faux fournisseur de § 10 (`moodix_net::service::faux_fournisseur`),
+  le même pour le chat et les créations cloud : `moodix_distants::adresses` y met Claude sous `/anthropic`, ChatGPT sous
+  `/chatgpt`, OpenRouter sous `/openrouter` ; aucun navigateur ne s'ouvre alors.
+- **Claude sans sa bibliothèque** : `@anthropic-ai/sdk` est remplacée par les mêmes appels HTTP (mêmes corps, en-têtes
+  utiles, réessais) ; une demande qui a pu être comptée n'est jamais renvoyée (ni après une réponse commencée, ni
+  après une erreur du réseau une fois la connexion ouverte). `/api/remote/claude/install` répond 202 sans rien faire.
 
 ## 3. Les routes
 
@@ -93,8 +105,10 @@ du serveur appelle chacune et vérifie le 501 (une route portée et oubliée dan
 | modeles | models | 3 | 20 |
 | llama (llama.cpp, LLM conseillé) | models | 3 | 7 |
 | moteurs | engines | 4 | 22 |
-| creation | create | 5 | 33 |
-| agent | agent | 6 | 25 |
+| creation | create | 5 | 20 |
+| cloud (`routes/cloud.rs`, domaine creation) | create | 5 | 13 |
+| agent | agent | 6 | 10 |
+| distants (`/api/remote/*`) | agent | 6 | 15 |
 | medias | media | 7 | 16 |
 | installation | setup | 9 | 10 |
 
@@ -139,7 +153,8 @@ dernières quand un enregistrement retire des messages), `journal` (history-jour
 « run » et ses sorties à leur rang, jamais redonné ; numéro de prise, favori, avis, corbeille des prises),
 `compteurs_prises` et `prises_effacees`, `references_projet` et `compteurs_references` (un numéro n'est jamais redonné),
 `bobines` (leur texte JSON exact, une ligne par copie mise de côté) et `distribution` (un membre par ligne, à son rang),
-`vignettes` (version, couleurs), `tours` (§ 7), `reprises`. Dates : texte ISO 8601 UTC à la milliseconde.
+`vignettes` (version, couleurs), `tours` (§ 7), `reprises`, `depenses_cloud` (le registre des dépenses des créations cloud : une
+ligne JSON par création, écrite avant l'envoi, réglée après). Dates : texte ISO 8601 UTC à la milliseconde.
 
 Ce que les transactions remplacent : les écritures en file (`pending`, `historySaves`), les fichiers réécrits en
 entier, les copies `.prev`, les fichiers abîmés réparés à la lecture. Une conversation se lit et s'écrit en une
@@ -267,7 +282,25 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
 - **Le moteur Python** (`runner/` : familles, workflows livrés, `downloads.json`, lus et jamais écrits) : à côté de la
   page, `<dossier parent de public/>/runner`, comme dans le dépôt ; l'installeur (étape 9) les pose ensemble.
 
-## 10. Vérifier
+## 10. Les services distants
+
+- **Les demandes** passent par `moodix_net::service::appeler` : aucune redirection suivie d'elle-même (chez le même
+  service, la même demande ; ailleurs, seulement une lecture sans clé ni corps vers une adresse publique en https),
+  le délai de la demande entière, l'arrêt par une `Annulation`, un fichier écrit à mesure (512 Mio au plus). Une
+  erreur qui n'est pas une réponse du service, une fois la demande partie, dit qu'elle « a pu partir » : seule une
+  connexion jamais établie dit le contraire. La clé ne va jamais au journal (en-tête marqué sensible).
+- **Le faux fournisseur** : `MOODIX_FOURNISSEURS=http://127.0.0.1:<port>`, lu seulement par une compilation de mise
+  au point (`moodix_net::service::faux_fournisseur`, que `moodix_distants::adresses` lit aussi),
+  rien d'autre que cette forme. Chaque service sous son chemin : `/anthropic`, `/chatgpt`, `/openrouter` (le site, et
+  l'API sous `/openrouter/api/v1`, chat et créations), `/runware` (`/runware/v1`, le catalogue sous
+  `/runware/docs/models`). Le juge et les essais visent ainsi leurs faux services ; un programme livré ne parle qu'aux
+  vrais.
+- **Une création cloud** (`moodix_create::distant`) : l'accord de cette demande à ce prix, à chaque fois ; la ligne du
+  registre écrite AVANT l'envoi, son issue après ; une coupure entre les deux laisse la ligne « sent » (comptée), dite
+  perdue de vue au lancement suivant quand son travail est connu, et « Retrouver » la relit d'une seule demande de suivi :
+  jamais un second envoi automatique. Une création à la fois, cloud compris : `Genre::Creation`, `MoteurCreation` seul.
+
+## 11. Vérifier
 
 - `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`,
   `cargo deny check` (dans `rust/`).
@@ -285,3 +318,43 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
 - Le juge (`rust/juge/`) pose les mêmes demandes à l'ancien et au nouveau serveur et compare les réponses.
 - La page servie par Rust : `moodix serve --port 0 --data-dir <vide> --public-dir public`, puis le contrôle
   d'interface (`MOODIX_CHECK_SERVEUR`, voir `scripts/check-ui.mjs`).
+
+## 11. La création (étape 5, `moodix-create`)
+
+Aujourd'hui `ToolRuntime` (lib/tool-runtime.mjs) est une seule classe à états implicites : `pending`, `ran`, `series`,
+`turns`, `job`, `active`, `gpuBlocked`, `kept`, `owed`, posés et lus partout. Demain, des types ; le comportement, les
+routes et les phrases ne changent pas.
+
+- **`Proposition`** (`proposition.rs`) : ce qu'un appel demande (du modèle ou de la main de l'utilisateur), résolu une
+  fois : le workflow lu et son empreinte, les arguments et ceux de l'accord, le travail préparé pour le moteur, les
+  entrées résolues (`Entree` : sa place, son rôle, son nom, d'où elle vient), celles tenues et grisées, les notes, ce que
+  l'utilisateur a choisi (LoRA, caméra, distribution, maquette, caméra d'un clip refilmé), son départ (`Depart` : seule
+  si les réglages le disent, attend « Générer », suit sa série) et sa place dans une série. Elle vit dans
+  `Propositions` (32 au plus, la plus ancienne part d'abord sauf celle qui attend un téléchargement) ; ses états sont
+  fermés (`Vie` : proposée, attend un téléchargement) et elle en sort de quatre façons, chacune sous le verrou :
+  **acceptée** (retirée, elle devient un travail : deux acceptations n'en lancent qu'une), **refusée** (`cancel`),
+  **remplacée** (une révision rend une nouvelle proposition, nouvel identifiant et nouveau jeton) ou **expirée**
+  (15 min ; 24 h quand sa carte attend un téléchargement).
+- **`Travail`** (`travail.rs`) : une création acceptée, ses états fermés (`EtatTravail` : vérification, libération,
+  génération, rendu, relance, faite, échouée, arrêtée ; écrits `checking`… comme avant). Il prend sa place dans la file
+  (`Genre::Creation` : `Carte(c)` seul et `MoteurCreation` seul, annulable) à l'accord et la garde jusqu'à la carte
+  rendue : c'est `active`. La carte pas rendue (libération ratée), la place reste tenue jusqu'à « Reprendre »
+  (`recover`) : c'est `gpuBlocked`. Le moteur génère sous cette place (`MoteurPython::generer`), il n'en reprend pas
+  une seconde. Le dernier travail reste lisible (`/api/tools/job`) jusqu'au suivant.
+- **Une prise n'est jamais perdue** : avant que le moteur ne reçoive le travail, une ligne `creations_en_cours` de la
+  base garde la fiche de la prise à venir (sans ses sorties), le nom du fichier que le moteur écrira (`outputName`) et
+  son `callId`. La prise rangée (`prises::mettre`), la ligne part dans la même transaction. Au lancement, chaque ligne
+  restante est reprise : le fichier du moteur trouvé sous son nom, la prise est rangée (même identifiant : rangée deux
+  fois, c'est la même) ; sinon les fichiers à moitié écrits sont effacés et la ligne retirée. La page fermée ou la
+  conversation supprimée n'y changent rien : le serveur range, pas la page.
+- **Les séries** (`Series`) : les prompts qui restent, le contexte de l'appel, expirées en 6 h, 16 au plus. Le modèle
+  de chat local laissé hors de la carte entre deux images (« dû ») : un minuteur de la série, pas un verrou.
+- **Le modèle de chat**, vu de la création : le trait `ModeleDeChat` (local ou non, prêt, arrêter, démarrer, ce qu'il
+  pèse). Tant que le serveur Rust ne fait pas tourner llama.cpp, `PasDeModeleLocal` : après une création, les modèles
+  restent sur la carte cinq minutes, comme avec un modèle distant.
+- **Le catalogue des outils** (le workflow d'un appel, ses notes, le Studio, les modèles d'une carte) : des fonctions
+  pures de `moodix-agent::catalogue`, sur la liste des workflows que la création lui donne.
+- **`Createur`** (`createur.rs`) est ce que les routes et la boucle de l'agent (étape 6) appellent : `proposer`,
+  `reviser`, `accepter`, `refuser`, `arreter`, `etat` (suivre), `relancer`, `refaire`, `suivante`, `finir_serie`,
+  `reprendre_au_lancement`. Il ne dépend que de ses traits (`Monde` : la base, les fichiers, le moteur, la liste des
+  workflows), que le serveur implémente et que les essais remplacent.

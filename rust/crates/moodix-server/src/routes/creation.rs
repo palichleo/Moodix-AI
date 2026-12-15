@@ -1,4 +1,5 @@
-//! La création (étape 5, `moodix-create`) : propositions et créations, le Studio, la maquette d'une vidéo, les créations cloud.
+//! La création (étape 5, `moodix-create`) : propositions et créations, le Studio, la maquette d'une vidéo. Les créations
+//! cloud : `cloud.rs`.
 //!
 //! Porter une route : l'ajouter dans `routes()` et la retirer de `NON_PORTEES`, dans le même commit.
 
@@ -33,17 +34,4 @@ pub const NON_PORTEES: &[RouteConnue] = &[
     post("/api/tools/recover", Creation, 5),
     post("/api/tools/leave", Creation, 5),
     post("/api/auto-launch", Creation, 5),
-    get("/api/cloud", Creation, 5),
-    get("/api/cloud/spending", Creation, 5),
-    get("/api/cloud/catalog", Creation, 5),
-    post("/api/cloud/spending/seen", Creation, 5),
-    post("/api/cloud/lost/seen", Creation, 5),
-    post("/api/cloud/lost/find", Creation, 5),
-    post("/api/cloud/creations", Creation, 5),
-    post("/api/cloud/cap", Creation, 5),
-    post("/api/cloud/data", Creation, 5),
-    post("/api/cloud/key", Creation, 5),
-    post("/api/cloud/via", Creation, 5),
-    post("/api/cloud/spent", Creation, 5),
-    post("/api/cloud/models", Creation, 5),
 ];

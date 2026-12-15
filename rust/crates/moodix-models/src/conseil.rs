@@ -6,14 +6,20 @@
 //! Une version : `{ quant, card, ram, model, projector }`, `card` la mémoire de carte demandée en Gio (0 : le
 //! processeur), `ram` la mémoire vive en Gio, `model` et `projector` les sources de ses fichiers
 //! (`{ repo, revision, path, size, sha256 }`). Les fichiers vont dans `<dossier des modèles>/LLMs/<folder>/`, où la
-//! recherche des LLM les trouve. Leur téléchargement passe par celui des modèles (porté ensuite).
+//! recherche des LLM les trouve. Leur téléchargement passe par celui des modèles (`telechargement`).
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
+use moodix_core::Probleme;
+use moodix_core::coffre::Coffre;
 use serde_json::{Value, json};
 
 use crate::placement::GIO;
+use crate::sources::Catalogue;
+use crate::telechargements::{DossierDe, RegistreFichiers, Telechargements};
+use crate::workflows::Workflow;
 
 const TABLE: &str = include_str!("../donnees/llm-advice.json");
 
@@ -98,6 +104,69 @@ pub fn dossier(modeles: &Path, modele: &Value) -> PathBuf {
 
 fn nom_de_fichier(chemin: &str) -> &str {
     chemin.rsplit(['/', '\\']).next().unwrap_or(chemin)
+}
+
+/// Le registre d'un modèle conseillé : un fichier est là s'il est dans son dossier, à la taille de sa source ;
+/// arrivé, rien à enregistrer (la recherche des LLM le trouve dans `LLMs/`).
+struct RegistreConseil {
+    dossier: PathBuf,
+    sources: Catalogue,
+}
+
+impl RegistreFichiers for RegistreConseil {
+    fn absent(&self, _famille: &str, _role: &str, _asset: &str, fichier: &str) -> bool {
+        let taille = self.sources.get(fichier).map_or(0, |source| source.size);
+        !fs::metadata(self.dossier.join(fichier)).is_ok_and(|infos| infos.is_file() && infos.len() == taille)
+    }
+
+    fn enregistrer(&self, _id: &str, _chemin: &Path, _role: &str, _famille: &str) -> Result<(), Probleme> {
+        Ok(())
+    }
+}
+
+/// Le téléchargement de `version` de `modele` dans son dossier sous `modeles`, par celui des modèles (repris,
+/// vérifié par l'empreinte, la place comptée), et le workflow qu'il lit : `llm-<id>`, de la famille `llm`, un
+/// composant par fichier (`model`, `projector`) sous la licence du modèle.
+pub fn telechargement(
+    modele: &Value,
+    version: &Value,
+    modeles: &Path,
+    coffre: Arc<dyn Coffre>,
+) -> Result<(Telechargements, Workflow), Probleme> {
+    let id = modele.get("id").and_then(Value::as_str).unwrap_or_default();
+    let mut sources = Catalogue::new();
+    let mut composants = serde_json::Map::new();
+    for (role, source) in fichiers_de(version) {
+        let fichier = nom_de_fichier(source.get("path").and_then(Value::as_str).unwrap_or_default()).to_string();
+        let mut avec_licence = source.clone();
+        if let (Some(objet), Some(licence)) = (avec_licence.as_object_mut(), modele.get("license")) {
+            objet.insert("license".into(), licence.clone());
+        }
+        sources.insert(
+            fichier.clone(),
+            serde_json::from_value(avec_licence).map_err(Probleme::interne)?,
+        );
+        composants.insert(
+            role.into(),
+            json!({ "policy": "fixed", "file": fichier, "asset": format!("llm-{id}-{role}") }),
+        );
+    }
+    let workflow: Workflow = serde_json::from_value(json!({
+        "id": format!("llm-{id}"),
+        "name": modele.get("name"),
+        "builtin": true,
+        "pipeline": "llm",
+        "components": composants,
+    }))
+    .map_err(Probleme::interne)?;
+    let dossier = dossier(modeles, modele);
+    let ici = dossier.clone();
+    let dossier_de: Arc<DossierDe> = Arc::new(move |_famille: &str, _role: &str| Some(ici.clone()));
+    let registre = Arc::new(RegistreConseil {
+        dossier,
+        sources: sources.clone(),
+    });
+    Ok((Telechargements::new(sources, registre, dossier_de, coffre), workflow))
 }
 
 /// Le modèle conseillé ici et sa version.
@@ -260,6 +329,43 @@ mod essais {
         assert_eq!(
             dossier(Path::new("m"), &json!({ "folder": "a:b/c" })),
             Path::new("m").join("LLMs").join("a_b_c")
+        );
+    }
+
+    #[test]
+    fn le_telechargement_prend_les_fichiers_de_la_version_dans_son_dossier() {
+        let dossier_modeles = tempfile::tempdir().unwrap();
+        let modele = modele_essai();
+        let version = &modele["variants"][1];
+        let coffre = Arc::new(moodix_core::coffre::CoffreEnMemoire::default());
+        let (telechargements, workflow) =
+            telechargement(&modele, version, dossier_modeles.path(), coffre.clone()).unwrap();
+        assert_eq!((workflow.id(), workflow.pipeline()), ("llm-essai", "llm"));
+        let manquants = telechargements.manquants(&workflow);
+        assert_eq!(
+            manquants
+                .iter()
+                .map(|m| (m.role.as_str(), m.file.as_str(), m.asset.as_str()))
+                .collect::<Vec<_>>(),
+            [
+                ("model", "essai.Q6_K.gguf", "llm-essai-model"),
+                ("projector", "mmproj-essai.gguf", "llm-essai-projector")
+            ]
+        );
+        assert_eq!(manquants[0].license.as_ref().map(|l| l.name.as_str()), Some("MIT"));
+        // Un fichier à la bonne taille dans son dossier n'est plus à prendre ; à une autre taille, si.
+        let ici = dossier(dossier_modeles.path(), &modele);
+        fs::create_dir_all(&ici).unwrap();
+        fs::write(ici.join("essai.Q6_K.gguf"), [0u8; 7]).unwrap();
+        fs::write(ici.join("mmproj-essai.gguf"), [0u8; 2]).unwrap();
+        let (telechargements, workflow) = telechargement(&modele, version, dossier_modeles.path(), coffre).unwrap();
+        assert_eq!(
+            telechargements
+                .manquants(&workflow)
+                .iter()
+                .map(|m| m.role.as_str())
+                .collect::<Vec<_>>(),
+            ["projector"]
         );
     }
 }

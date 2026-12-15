@@ -7,6 +7,8 @@
 //!   était (`Range`), si le serveur le permet et que le fichier n'a pas changé entre-temps (`If-Range`) ; sinon il
 //!   repart de zéro. Ce qu'il faut pour reprendre est gardé à côté (`<nom>.partie.reprise`).
 //!
+//! Les demandes aux services distants (les créations cloud) : `service`.
+//!
 //! Dépend de `moodix-core` seulement.
 
 use std::io::{self, Read};
@@ -31,20 +33,26 @@ const REDIRECTIONS: usize = 10;
 /// Les réessais du renommage final : un antivirus lit parfois un fichier qui vient d'arriver (une minute).
 const RENOMMAGE: u32 = 600;
 
+pub mod service;
+
+/// Le calcul de rustls : ring. Déjà donné (par un autre appel du programme) : il reste.
+pub(crate) fn installer_ring() {
+    #[allow(
+        deprecated,
+        reason = "ring est choisi (ARCHITECTURE.md § 1) : aws-lc demande la licence OpenSSL et une \
+                  compilation en C ; ring n'a pas l'échange de clés post-quantique, sans enjeu pour des \
+                  fichiers publics vérifiés par leur empreinte"
+    )]
+    let fournisseur = rustls::crypto::ring::default_provider();
+    let _ = fournisseur.install_default();
+}
+
 /// Le client partagé : ses connexions servent à tous les téléchargements.
 pub fn client() -> Result<reqwest::Client, Probleme> {
     static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
     CLIENT
         .get_or_init(|| {
-            // Le calcul de rustls : ring. Déjà donné (par un autre appel du programme) : il reste.
-            #[allow(
-                deprecated,
-                reason = "ring est choisi (ARCHITECTURE.md § 1) : aws-lc demande la licence OpenSSL et une \
-                          compilation en C ; ring n'a pas l'échange de clés post-quantique, sans enjeu pour des \
-                          fichiers publics vérifiés par leur empreinte"
-            )]
-            let fournisseur = rustls::crypto::ring::default_provider();
-            let _ = fournisseur.install_default();
+            installer_ring();
             reqwest::Client::builder()
                 .user_agent(concat!("Moodix/", env!("CARGO_PKG_VERSION")))
                 .connect_timeout(CONNEXION)
@@ -110,8 +118,9 @@ pub struct Demande {
     pub sha256: Option<String>,
     /// Des en-têtes en plus (un jeton d'accès : jamais suivi vers un autre hôte).
     pub entetes: Vec<(String, String)>,
-    /// Reprendre un `.partie` sans de quoi savoir si la source a changé (un fichier partiel d'une version d'avant,
-    /// sans `.partie.reprise`) : seulement avec une empreinte attendue, qui le vérifie entier à la fin.
+    /// Reprendre un `.partie` sans de quoi savoir si la source a changé (sans `.partie.reprise` : un fichier partiel
+    /// d'une version d'avant, ou un départ coupé avant que la source ne réponde) : seulement avec une empreinte
+    /// attendue, qui le vérifie entier à la fin.
     pub reprendre_sans_marque: bool,
 }
 

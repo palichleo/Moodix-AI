@@ -12,6 +12,7 @@ use axum::body::Body;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get as route_get, post as route_post};
+use moodix_core::coffre::Coffre;
 use moodix_core::file::{Acces, Demande, Genre, Lieu, Politique, Refus};
 use moodix_core::{Code, Probleme};
 use moodix_engines::etat::EtatModele;
@@ -19,12 +20,13 @@ use moodix_engines::llama::Lancement;
 use moodix_engines::reglages::ConfigLlm;
 use moodix_models::conseil::{self, Machine};
 use moodix_models::llama::{Builds, Installe, Systeme, VERSIONS};
+use moodix_models::telechargements::{Etat as EtatTelechargement, EtatTache, Telechargements};
 use moodix_store::reglages::{self, Cle};
 use serde_json::{Map, Value, json};
 
 use crate::corps;
 use crate::etat::Etat;
-use crate::inventaire::{Domaine::Modeles, RouteConnue, post};
+use crate::inventaire::RouteConnue;
 use crate::reponse::{Resultat, json};
 
 pub fn routes() -> Router<Etat> {
@@ -34,21 +36,23 @@ pub fn routes() -> Router<Etat> {
         .route("/api/llama/check", route_post(verifier))
         .route("/api/llama/install", route_post(installer))
         .route("/api/llm/advice", route_get(conseil))
+        .route("/api/llm/advice/download", route_post(conseil_telecharger))
+        .route("/api/llm/advice/cancel", route_post(conseil_arreter))
 }
 
 /// Les routes de l'ancien serveur que ce domaine n'a pas encore portées : elles répondent 501.
-#[rustfmt::skip]
-pub const NON_PORTEES: &[RouteConnue] = &[
-    // Le téléchargement du LLM conseillé passe par celui des modèles (lib/model-downloads.mjs), porté ensuite.
-    post("/api/llm/advice/download", Modeles, 3),
-    post("/api/llm/advice/cancel", Modeles, 3),
-];
+pub const NON_PORTEES: &[RouteConnue] = &[];
 
-/// Les builds de llama.cpp de ce serveur.
+/// Les builds de llama.cpp de ce serveur, et le téléchargement du LLM conseillé.
 pub struct Llama {
     pub builds: Arc<Builds>,
     /// Une installation demandée et pas encore finie : une à la fois.
     en_cours: AtomicBool,
+    /// Le dernier téléchargement du LLM conseillé. Tenu pendant qu'un départ se prépare : deux demandes ensemble
+    /// n'en commencent qu'un.
+    conseil: tokio::sync::Mutex<Option<Arc<Telechargements>>>,
+    /// Le jeton Hugging Face, comme pour tout modèle.
+    coffre: Arc<dyn Coffre>,
 }
 
 impl Llama {
@@ -57,7 +61,7 @@ impl Llama {
         self.en_cours.load(Ordering::SeqCst)
     }
 
-    pub fn new(donnees: &std::path::Path) -> Self {
+    pub fn new(donnees: &std::path::Path, coffre: Arc<dyn Coffre>) -> Self {
         Llama {
             builds: Builds::new(
                 donnees.join("engines").join("llama.cpp"),
@@ -65,6 +69,17 @@ impl Llama {
                 Arc::new(Systeme),
             ),
             en_cours: AtomicBool::new(false),
+            conseil: tokio::sync::Mutex::new(None),
+            coffre,
+        }
+    }
+
+    /// L'arrêt de l'application : le téléchargement du LLM conseillé s'arrête, ce qui est arrivé reste.
+    pub async fn fermer(&self) {
+        let telechargements = self.conseil.lock().await.clone();
+        if let Some(telechargements) = telechargements {
+            telechargements.arreter();
+            telechargements.attendre().await;
         }
     }
 }
@@ -337,9 +352,81 @@ pub async fn mettre_en_service(etat: &Etat, installe: &Installe) -> Result<(), P
     Ok(())
 }
 
+/// Ce que le choix du LLM conseillé lit : la table, cette machine, le dossier des modèles, et la version du llama.cpp
+/// du chat quand le modèle conseillé en exige une.
+struct Conseil {
+    table: Vec<Value>,
+    machine: Machine,
+    modeles: std::path::PathBuf,
+    version: Option<u64>,
+}
+
+impl Conseil {
+    fn vue(&self) -> Value {
+        conseil::vue(&self.table, self.machine, &self.modeles, || self.version)
+    }
+}
+
+/// Où en est le téléchargement du LLM conseillé (au repos s'il n'y en a jamais eu).
+async fn travail_du_conseil(etat: &Etat) -> Value {
+    let telechargements = etat.llama.conseil.lock().await.clone();
+    serde_json::to_value(telechargements.map_or_else(EtatTelechargement::repos, |t| t.etat())).unwrap_or(Value::Null)
+}
+
 /// « Conseillé pour votre carte » : rien (le bloc n'est pas montré), ou le modèle et sa version ici.
 async fn conseil(State(etat): State<Etat>) -> Resultat {
-    let modeles = crate::routes::machine::dossier_des_modeles(&etat).await?;
+    let lu = lire_le_conseil(&etat).await?;
+    Ok(json(
+        StatusCode::OK,
+        &json!({ "advice": lu.vue(), "job": travail_du_conseil(&etat).await }),
+    ))
+}
+
+/// « Télécharger » : dans `LLMs/<dossier>` du dossier des modèles, où « Vos LLM » le trouve ; refusé tant que
+/// llama.cpp est trop ancien pour lui (« Mettre à jour llama.cpp » d'abord).
+async fn conseil_telecharger(State(etat): State<Etat>) -> Resultat {
+    let lu = lire_le_conseil(&etat).await?;
+    let Some((modele, version)) = conseil::choix(&lu.table, lu.machine) else {
+        return Err(Probleme::new(Code::ConseilAucun).into());
+    };
+    let vue = lu.vue();
+    if vue["needsLlama"] == Value::Bool(true) {
+        return Err(Probleme::new(Code::ConseilLlamaTropAncien)
+            .avec("nom", vue["name"].as_str().unwrap_or_default())
+            .avec("build", vue["minBuild"].as_u64().unwrap_or_default())
+            .into());
+    }
+    let mut garde = etat.llama.conseil.lock().await;
+    if let Some(en_cours) = garde.as_ref()
+        && en_cours.etat().state == EtatTache::Running
+    {
+        return Err(Probleme::new(Code::TelechargementEnCours).into());
+    }
+    let (telechargements, workflow) = conseil::telechargement(modele, version, &lu.modeles, etat.llama.coffre.clone())?;
+    let telechargements = Arc::new(telechargements);
+    *garde = Some(telechargements.clone());
+    let commence = telechargements.commencer(&workflow, true, false).await?;
+    drop(garde);
+    Ok(json(
+        StatusCode::ACCEPTED,
+        &serde_json::to_value(commence).map_err(Probleme::interne)?,
+    ))
+}
+
+/// « Arrêter » : ce qui est arrivé reste pour la fois suivante.
+async fn conseil_arreter(State(etat): State<Etat>) -> Resultat {
+    if let Some(telechargements) = etat.llama.conseil.lock().await.as_ref() {
+        telechargements.arreter();
+    }
+    let lu = lire_le_conseil(&etat).await?;
+    Ok(json(
+        StatusCode::OK,
+        &json!({ "advice": lu.vue(), "job": travail_du_conseil(&etat).await }),
+    ))
+}
+
+async fn lire_le_conseil(etat: &Etat) -> Result<Conseil, Probleme> {
+    let modeles = crate::routes::machine::dossier_des_modeles(etat).await?;
     let carte = etat
         .machine
         .direct
@@ -355,7 +442,7 @@ async fn conseil(State(etat): State<Etat>) -> Resultat {
         ram: moodix_machine::direct::memoire_vive().0 as f64,
     };
     let table = conseil::table();
-    let chemin = moteur(&etat).await?;
+    let chemin = moteur(etat).await?;
     // La version du moteur, demandée seulement si le modèle conseillé en exige une.
     let exigee = conseil::choix(&table, machine)
         .is_some_and(|(modele, _)| modele.get("minBuild").and_then(Value::as_u64).is_some());
@@ -366,8 +453,10 @@ async fn conseil(State(etat): State<Etat>) -> Resultat {
             .await
             .and_then(|reponse| moodix_models::profils::version_moteur(&reponse.sortie))
     };
-    let vue = conseil::vue(&table, machine, &modeles, || version);
-    // Le téléchargement du conseil passe par celui des modèles : rien en cours tant qu'il n'est pas porté.
-    let travail = json!({ "state": "idle", "received": 0, "total": 0, "current": "", "error": "" });
-    Ok(json(StatusCode::OK, &json!({ "advice": vue, "job": travail })))
+    Ok(Conseil {
+        table,
+        machine,
+        modeles,
+        version,
+    })
 }

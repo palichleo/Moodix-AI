@@ -2,7 +2,7 @@
 // nouveau (`moodix serve`), chacun sur un port libre et un dossier de données à lui.
 import { spawn, spawnSync } from 'node:child_process';
 import { copyFile, mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import http from 'node:http';
 
@@ -60,6 +60,13 @@ export async function preparer(dossier, preparation, { relais, faux }) {
   return dossiers;
 }
 
+/** La bibliothèque de Claude de l'ancien serveur (MOODIX_JUGE_SDK) : la racine que ClaudeAccess lit, son point d'entrée. */
+function bibliothequeClaude() {
+  const sdk = process.env.MOODIX_JUGE_SDK;
+  if (!sdk) return null;
+  return { racine: dirname(dirname(dirname(resolve(sdk)))), adresse: pathToFileURL(join(resolve(sdk), 'index.mjs')).href };
+}
+
 /** Attend dans `flux` une adresse http://127.0.0.1:<port>. */
 function adresseDans(processus, flux) {
   return new Promise((ok, non) => {
@@ -97,9 +104,14 @@ export function demander(url, { methode = 'GET', chemin = '/', entetes = {}, cor
 
 /**
  * Démarre un serveur : `sorte` 'ancien' (server.mjs du dépôt `depot`) ou 'nouveau' (le programme `moodix`).
- * { sorte, url, jeton, fermer }.
+ * `fournisseurs` : l'adresse du faux fournisseur, la même pour tous les services distants (Claude, ChatGPT, OpenRouter
+ * pour le chat ; OpenRouter et Runware pour les créations cloud, chacun sous son chemin) : donnée à l'ancien par les
+ * options de `createApplication` (`claude`, `openrouter`, `chatgpt`, `cloud`), au nouveau par `MOODIX_FOURNISSEURS`
+ * (une compilation de mise au point seulement). La bibliothèque de Claude de l'ancien serveur n'est pas dans le dépôt :
+ * MOODIX_JUGE_SDK donne le dossier d'une copie installée (lue seulement), sinon elle manque. Aucun navigateur ne
+ * s'ouvre. { sorte, url, jeton, fermer }.
  */
-export async function demarrer(sorte, dossiers, { depot, moodix }) {
+export async function demarrer(sorte, dossiers, { depot, moodix, fournisseurs }) {
   let processus;
   if (sorte === 'ancien') {
     const serveur = pathToFileURL(join(depot, 'server.mjs')).href;
@@ -112,7 +124,13 @@ export async function demarrer(sorte, dossiers, { depot, moodix }) {
         '--input-type=module',
         '-e',
         `const { createApplication } = await import(${JSON.stringify(serveur)});
-         const app = await createApplication({ port: 0, dataDir: ${JSON.stringify(dossiers.donnees)}, modelsDir: ${JSON.stringify(dossiers.modeles)}, builtinWorkflowDir: ${JSON.stringify(integres)} });
+         const { ChatGPTAccount } = await import(${JSON.stringify(pathToFileURL(join(depot, 'lib', 'chatgpt.mjs')).href)});
+         const base = ${JSON.stringify(fournisseurs)}, sdk = ${JSON.stringify(bibliothequeClaude())};
+         const claude = { baseURL: base + '/anthropic', ...(sdk ? { root: sdk.racine, load: () => import(sdk.adresse) } : {}) };
+         const cloud = { bases: { openrouter: base + '/openrouter/api/v1', runware: base + '/runware/v1' }, catalogBases: { runware: base + '/runware/docs/models' } };
+         const app = await createApplication({ port: 0, dataDir: ${JSON.stringify(dossiers.donnees)}, modelsDir: ${JSON.stringify(dossiers.modeles)}, builtinWorkflowDir: ${JSON.stringify(integres)},
+           openUrl: () => {}, claude, cloud, openrouter: { site: base + '/openrouter', api: base + '/openrouter/api/v1' },
+           chatgpt: new ChatGPTAccount({ dataDir: ${JSON.stringify(dossiers.donnees)}, issuer: base + '/chatgpt', api: base + '/chatgpt/v1', openUrl: () => {} }) });
          console.log('Adresse ' + app.url);`,
       ],
       { cwd: depot, stdio: ['ignore', 'pipe', 'pipe'] },
@@ -121,15 +139,24 @@ export async function demarrer(sorte, dossiers, { depot, moodix }) {
     // Un dossier préparé : le nouveau serveur part de sa reprise, comme au premier lancement chez l'utilisateur.
     let donnees = dossiers.donnees;
     if (dossiers.preparation !== 'vide') {
-      const repris = spawnSync(moodix, ['reprendre', dossiers.donnees, '--data-dir', dossiers.nouvelles], { encoding: 'utf8' });
+      // Les clés de l'ancien dossier vont dans le coffre de ce dossier de travail (cles.json), jamais celui du système.
+      const repris = spawnSync(moodix, ['reprendre', dossiers.donnees, '--data-dir', dossiers.nouvelles], {
+        encoding: 'utf8',
+        env: { ...process.env, MOODIX_COFFRE: 'fichier' },
+      });
       if (repris.status !== 0) throw new Error(`la reprise a échoué :\n${repris.stderr}`);
       donnees = dossiers.nouvelles;
     }
     processus = spawn(
       moodix,
       ['serve', '--port', '0', '--data-dir', donnees, '--models-dir', dossiers.modeles, '--public-dir', join(depot, 'public')],
-      // Le coffre des clés en mémoire : jamais celui de l'utilisateur.
-      { cwd: depot, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, RUST_LOG: 'warn', MOODIX_COFFRE: 'memoire' } },
+      // Le coffre des clés du dossier de travail (celui que la reprise a rempli) : jamais celui de l'utilisateur. Le
+      // faux fournisseur à la place des vrais services distants.
+      {
+        cwd: depot,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: { ...process.env, RUST_LOG: 'warn', MOODIX_COFFRE: 'fichier', MOODIX_FOURNISSEURS: fournisseurs },
+      },
     );
   }
   const url = await adresseDans(processus, [processus.stdout, processus.stderr]);
