@@ -13,6 +13,7 @@ publish = false
 moodix-core = { path = "crates/moodix-core" }
 moodix-store = { path = "crates/moodix-store" }
 moodix-machine = { path = "crates/moodix-machine" }
+moodix-models = { path = "crates/moodix-models" }
 moodix-engines = { path = "crates/moodix-engines" }
 moodix-create = { path = "crates/moodix-create" }
 moodix-server = { path = "crates/moodix-server" }
@@ -41,6 +42,8 @@ rand = "0.9"
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "stream"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rusqlite = { version = "0.41", features = ["bundled", "backup"] }
+# Les modèles (moodix-models) : les motifs qui reconnaissent les fichiers d'une famille.
+regex = "1"
 serde = { version = "1", features = ["derive"] }
 # L'ordre des clés est gardé : un texte lu par un modèle se recopie au caractère près.
 serde_json = { version = "1", features = ["preserve_order"] }

@@ -1,11 +1,21 @@
-//! Moodix, les modèles : ce qui est sur le disque, ce que chaque fichier est, où le mettre (étape 3).
+//! Moodix, les modèles : ce qui est sur le disque, ce que chaque fichier est, où le mettre.
 //!
-//! Frontière prévue :
-//! - `gguf`, `safetensors` : lecture des en-têtes (lib/gguf.mjs, lib/gguf-layout.mjs, lib/llm-facts.mjs).
-//! - `placement` : ce qu'un LLM prend sur la carte et en mémoire (lib/llm-profiles.mjs, lib/moe-placement.mjs).
-//! - `bibliotheque` : « Vos LLM » (lib/models.mjs) et les modèles de création, leurs versions, leurs familles
-//!   (lib/native-workflows.mjs, lib/model-versions.mjs, lib/families.mjs, lib/generation-assets.mjs).
-//! - `telechargements` : les fichiers des modèles, reprenables (lib/model-downloads.mjs), et les builds officiels
-//!   de llama.cpp (lib/llama-builds.mjs). Chacun prend sa place dans la file de travail (`Genre::Telechargement`).
+//! - `gguf` : les en-têtes des LLM (lib/gguf.mjs, lib/gguf-layout.mjs, l'en-tête de lib/llm-profiles.mjs).
+//! - `fichiers` : ce qu'un fichier de modèle est, et quelle famille il sert (lib/model-files.mjs).
+//! - `placement`, `moe`, `profils` : où vont les poids d'un LLM, ce que son architecture demande
+//!   (lib/moe-placement.mjs, lib/llm-profiles.mjs).
+//! - `faits` : ce que « Vos LLM » dit d'un LLM (lib/llm-facts.mjs).
+//! - `conseil` : le LLM conseillé pour cette carte (lib/llm-advice.mjs).
+//!
+//! À venir : les builds de llama.cpp (lib/llama-builds.mjs) ; ensuite (un autre agent) la bibliothèque, les
+//! versions, les téléchargements.
 //!
 //! Dépend de `moodix-core` et `moodix-machine`.
+
+pub mod conseil;
+pub mod faits;
+pub mod fichiers;
+pub mod gguf;
+pub mod moe;
+pub mod placement;
+pub mod profils;
