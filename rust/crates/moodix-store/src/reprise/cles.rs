@@ -9,7 +9,6 @@
 
 use std::collections::HashSet;
 use std::fs;
-use std::io::Read;
 use std::path::Path;
 
 use moodix_core::coffre::{Coffre, NomDeCle};
@@ -17,7 +16,7 @@ use rusqlite::Connection;
 use serde_json::Value;
 use uuid::Uuid;
 
-use super::{Lu, Rapport, lire_json};
+use super::{Lu, Rapport, lire_json, lire_octets};
 use crate::reglages::{Cle, ecrire_dans};
 use moodix_core::Probleme;
 
@@ -26,11 +25,11 @@ const PARTIE: &str = "cles";
 const MAX: u64 = 1024 * 1024;
 
 /// Les connexions gardées : l'identifiant et le service de chacune, dans leur ordre.
-fn connexions(data: &Path) -> Vec<(Uuid, String)> {
-    let Lu::Json(gardees) = lire_json(&data.join("remote-llms.json"), 4 * MAX) else {
-        return Vec::new();
+fn connexions(data: &Path) -> Result<Vec<(Uuid, String)>, Probleme> {
+    let Lu::Json(gardees) = lire_json(&data.join("remote-llms.json"), 4 * MAX)? else {
+        return Ok(Vec::new());
     };
-    gardees
+    Ok(gardees
         .get("connections")
         .and_then(Value::as_array)
         .into_iter()
@@ -40,7 +39,7 @@ fn connexions(data: &Path) -> Vec<(Uuid, String)> {
             let preset = connexion.get("preset").and_then(Value::as_str).unwrap_or("custom");
             Some((id, preset.to_string()))
         })
-        .collect()
+        .collect())
 }
 
 /// Range une valeur dans le coffre, sauf si elle y est déjà.
@@ -60,10 +59,11 @@ fn jeton_valide(jeton: &str) -> bool {
     (8..=200).contains(&jeton.len()) && jeton.bytes().all(|octet| (0x21..=0x7e).contains(&octet))
 }
 
-/// Les clés et les comptes de l'ancien dossier des données (`data`) vers le coffre.
-pub(super) fn vers_le_coffre(data: &Path, coffre: &dyn Coffre, rapport: &mut Rapport) {
-    let connues = connexions(data);
-    match lire_json(&data.join("remote-llm-keys.json"), MAX) {
+/// Les clés et les comptes de l'ancien dossier des données (`data`) vers le coffre. Un fichier tenu par un autre
+/// programme arrête la reprise (comme pour les fiches) : relancée, elle ne refait que ce qui manque.
+pub(super) fn vers_le_coffre(data: &Path, coffre: &dyn Coffre, rapport: &mut Rapport) -> Result<(), Probleme> {
+    let connues = connexions(data)?;
+    match lire_json(&data.join("remote-llm-keys.json"), MAX)? {
         Lu::Json(Value::Object(cles)) => {
             // Un fournisseur de la liste n'a qu'une place au coffre : sa première connexion la prend.
             let mut prises = HashSet::new();
@@ -90,7 +90,7 @@ pub(super) fn vers_le_coffre(data: &Path, coffre: &dyn Coffre, rapport: &mut Rap
         Lu::Json(_) | Lu::Illisible => rapport.ecarter(PARTIE, "remote-llm-keys.json illisible"),
         Lu::Absent => {}
     }
-    match lire_json(&data.join("cloud-keys.json"), MAX) {
+    match lire_json(&data.join("cloud-keys.json"), MAX)? {
         Lu::Json(Value::Object(cles)) => {
             for (fournisseur, cle) in &cles {
                 match (fournisseur.as_str(), cle.as_str().filter(|cle| !cle.is_empty())) {
@@ -106,23 +106,22 @@ pub(super) fn vers_le_coffre(data: &Path, coffre: &dyn Coffre, rapport: &mut Rap
     let chemin = data.join("huggingface-token");
     match fs::symlink_metadata(&chemin) {
         Ok(info) if info.is_file() && !info.file_type().is_symlink() && info.len() <= MAX => {
-            let mut texte = String::new();
-            let lu = fs::File::open(&chemin).and_then(|mut fichier| fichier.read_to_string(&mut texte));
-            let jeton = texte.trim();
-            if lu.is_ok() && jeton_valide(jeton) {
-                ranger(coffre, NomDeCle::HuggingFace, jeton, rapport);
-            } else {
-                rapport.ecarter(PARTIE, "huggingface-token illisible");
+            let texte = lire_octets(&chemin)?.map(|octets| String::from_utf8_lossy(&octets).into_owned());
+            match texte.as_deref().map(str::trim) {
+                Some(jeton) if jeton_valide(jeton) => ranger(coffre, NomDeCle::HuggingFace, jeton, rapport),
+                Some(_) => rapport.ecarter(PARTIE, "huggingface-token illisible"),
+                None => {}
             }
         }
-        Ok(_) | Err(_) if chemin.exists() => rapport.ecarter(PARTIE, "huggingface-token illisible"),
-        Ok(_) | Err(_) => {}
+        Ok(_) => rapport.ecarter(PARTIE, "huggingface-token illisible"),
+        Err(_) => {}
     }
-    match lire_json(&data.join("chatgpt-account.json"), MAX) {
+    match lire_json(&data.join("chatgpt-account.json"), MAX)? {
         Lu::Json(compte @ Value::Object(_)) => ranger(coffre, NomDeCle::ChatGpt, &compte.to_string(), rapport),
         Lu::Json(_) | Lu::Illisible => rapport.ecarter(PARTIE, "chatgpt-account.json illisible"),
         Lu::Absent => {}
     }
+    Ok(())
 }
 
 /// Les connexions (sans leurs clés) dans la base, telles qu'écrites : leur domaine les vérifie en les lisant.
@@ -131,7 +130,7 @@ pub(super) fn connexions_dans_la_base(
     data: &Path,
     rapport: &mut Rapport,
 ) -> Result<(), Probleme> {
-    match lire_json(&data.join("remote-llms.json"), 4 * MAX) {
+    match lire_json(&data.join("remote-llms.json"), 4 * MAX)? {
         Lu::Json(gardees @ Value::Object(_)) => {
             ecrire_dans(connexion, Cle::Distants, Some(&gardees))?;
             let nombre = gardees.get("connections").and_then(Value::as_array).map_or(0, Vec::len);

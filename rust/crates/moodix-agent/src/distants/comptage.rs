@@ -19,7 +19,7 @@ pub async fn compter_llama(base: &str, cle: &str, corps: &Value, annulation: &An
                 .post(format!("{base}{chemin}"))
                 .header("Content-Type", "application/json")
                 .bearer_auth(cle)
-                .body(charge.to_string()),
+                .body(crate::json::ecrire(charge)),
             base,
         )
     };

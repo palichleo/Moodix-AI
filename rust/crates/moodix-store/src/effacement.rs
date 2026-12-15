@@ -22,7 +22,7 @@ use moodix_core::Probleme;
 use rusqlite::Connection;
 use serde_json::{Value, json};
 
-use crate::medias::{Source, fichier_genere, un_seul_nom};
+use crate::medias::{Source, fichier_genere};
 use crate::prises::{Session, sources_citees};
 use crate::reglages::{Cle, ecrire_dans, lire_dans};
 use crate::texte::motifs;
@@ -161,10 +161,17 @@ enum Effet {
     Garde,
 }
 
-/// Un fichier qui peut partir : ordinaire, un seul nom.
-fn effacable(chemin: &Path) -> bool {
-    fs::symlink_metadata(chemin)
-        .is_ok_and(|info| info.is_file() && !info.file_type().is_symlink() && un_seul_nom(&info))
+/// Si un fichier peut partir : ordinaire, un seul nom. Rien quand un autre programme le tient (réessayé plus tard).
+fn effacable(chemin: &Path) -> Option<bool> {
+    match fs::symlink_metadata(chemin) {
+        Ok(info) if info.is_file() && !info.file_type().is_symlink() => {}
+        Ok(_) | Err(_) => return Some(false),
+    }
+    match moodix_core::fichiers::nombre_de_noms(chemin) {
+        Ok(noms) => Some(noms == 1),
+        Err(erreur) if moodix_core::fichiers::refus_passager(&erreur) => None,
+        Err(_) => Some(false),
+    }
 }
 
 fn effacer(source: &Source, lieux: &Lieux<'_>, travaux: &mut Vec<String>) -> Effet {
@@ -180,18 +187,26 @@ fn effacer(source: &Source, lieux: &Lieux<'_>, travaux: &mut Vec<String>) -> Eff
             return Effet::Garde;
         }
     };
-    if let Some(chemin) = &chemin
-        && !effacable(chemin)
-    {
-        tracing::info!("fichier gardé, il a plusieurs noms : {}/{}", source.dossier, source.nom);
-        return Effet::Garde;
+    if let Some(chemin) = &chemin {
+        match effacable(chemin) {
+            Some(true) => {}
+            Some(false) => {
+                tracing::info!("fichier gardé, il a plusieurs noms : {}/{}", source.dossier, source.nom);
+                return Effet::Garde;
+            }
+            None => return Effet::Tenu,
+        }
     }
-    // L'image à côté d'un objet en 3D, vérifiée de même.
+    // L'image à côté d'un objet en 3D, vérifiée de même ; tenue, tout attend le passage suivant.
     let image = source
         .image_d_objet()
         .and_then(|image| fichier_genere(lieux.sorties, &image).ok())
-        .map(|(chemin, _)| chemin)
-        .filter(|chemin| effacable(chemin));
+        .map(|(chemin, _)| chemin);
+    let image = match image.as_deref().map(effacable) {
+        Some(None) => return Effet::Tenu,
+        Some(Some(true)) => image,
+        Some(Some(false)) | None => None,
+    };
     // La fiche du moteur, nommée d'après la création, dans son dossier : son travail est lu avant qu'elle parte.
     let nom = match source.nom.rsplit_once('.') {
         Some((nom, _)) => nom,
@@ -201,13 +216,16 @@ fn effacer(source: &Source, lieux: &Lieux<'_>, travaux: &mut Vec<String>) -> Eff
         && nom.len() <= 160
         && nom.chars().next().is_some_and(|c| c.is_ascii_alphanumeric())
         && nom.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
-    let fiche = nom_sur
-        .then(|| lieux.donnees.join("output-manifests").join(format!("{nom}.json")))
-        .filter(|fiche| effacable(fiche));
+    let fiche = nom_sur.then(|| lieux.donnees.join("output-manifests").join(format!("{nom}.json")));
+    let fiche = match fiche.as_deref().map(effacable) {
+        Some(None) => return Effet::Tenu,
+        Some(Some(true)) => fiche,
+        Some(Some(false)) | None => None,
+    };
     let travail = fiche
         .as_ref()
         .and_then(|fiche| fs::read(fiche).ok())
-        .and_then(|octets| serde_json::from_slice::<Value>(&octets).ok())
+        .and_then(|octets| moodix_core::json::lire(&octets).ok())
         .and_then(|lue| lue.get("jobId").and_then(Value::as_str).map(str::to_string))
         .filter(|travail| motifs::uuid().is_match(&travail.to_ascii_lowercase()));
     for cible in [chemin, image, fiche].into_iter().flatten() {
@@ -262,7 +280,7 @@ fn nettoyer_journal(donnees: &Path, travaux: &[String]) {
     let mut a_retirer = false;
     for ligne in &lignes {
         let lue = (!ligne.is_empty())
-            .then(|| serde_json::from_str::<Value>(ligne).ok())
+            .then(|| moodix_core::json::lire(ligne.as_bytes()).ok())
             .flatten();
         if let Some(lue) = &lue
             && lue.get("event").and_then(Value::as_str) == Some("start")
@@ -286,6 +304,35 @@ fn nettoyer_journal(donnees: &Path, travaux: &[String]) {
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    #[test]
+    fn un_fichier_qui_a_un_autre_nom_ailleurs_n_est_jamais_efface() {
+        // Partout, comme Node le lisait (`nlink`), Windows compris : un fichier lié d'ailleurs reste.
+        let dossier = tempfile::tempdir().unwrap();
+        let sorties = dossier.path().join("output");
+        fs::create_dir_all(sorties.join("image")).unwrap();
+        fs::write(sorties.join("image").join("a.png"), b"a").unwrap();
+        fs::hard_link(sorties.join("image").join("a.png"), dossier.path().join("ailleurs.png")).unwrap();
+        fs::write(sorties.join("image").join("b.png"), b"b").unwrap();
+        let lieux = Lieux {
+            sorties: &sorties,
+            donnees: dossier.path(),
+        };
+        let source = |nom: &str| Source {
+            dossier: "image".into(),
+            nom: nom.into(),
+        };
+        assert!(matches!(
+            effacer(&source("a.png"), &lieux, &mut Vec::new()),
+            Effet::Garde
+        ));
+        assert!(sorties.join("image").join("a.png").exists());
+        assert!(matches!(
+            effacer(&source("b.png"), &lieux, &mut Vec::new()),
+            Effet::Efface
+        ));
+        assert!(!sorties.join("image").join("b.png").exists());
+    }
 
     #[test]
     fn seules_les_lignes_des_travaux_effaces_quittent_le_journal_des_generations() {

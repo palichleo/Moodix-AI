@@ -4,7 +4,6 @@
 //! dans le fichier sans le montrer). Un fichier qui ne se lit pas du tout est écarté et dit : l'ancien serveur ne
 //! pouvait plus rien en faire (« La distribution de ce projet ne se lit pas. »), il reste dans l'ancien dossier.
 
-use std::fs;
 use std::path::Path;
 
 use moodix_core::Probleme;
@@ -12,8 +11,8 @@ use moodix_core::chemins::Dossiers;
 use rusqlite::{Transaction, params};
 use serde_json::Value;
 
-use super::{Copie, Rapport, entrees};
-use crate::aides::sql;
+use super::{Copie, Rapport, entrees, lire_octets};
+use crate::Sql;
 use crate::distribution::verifier_membre;
 use crate::{instants, js};
 
@@ -41,9 +40,8 @@ pub fn reprendre(
             continue;
         };
         rapport.compter(PARTIE, "fichiers lus", 1);
-        let membres = fs::read_to_string(racine.join(&nom))
-            .ok()
-            .and_then(|texte| serde_json::from_str::<Value>(&texte).ok())
+        let membres = lire_octets(&racine.join(&nom))?
+            .and_then(|octets| moodix_core::json::lire(&octets).ok())
             .and_then(|valeur| valeur.get("members").and_then(Value::as_array).cloned());
         let Some(membres) = membres else {
             rapport.compter(PARTIE, "fichiers ecartes", 1);
@@ -63,7 +61,7 @@ pub fn reprendre(
                     "INSERT INTO distribution (projet, rang, json) VALUES (?1, ?2, ?3)",
                     params![projet, rang as i64, membre.to_string()],
                 )
-                .map_err(sql)?;
+                .sql()?;
             rapport.compter(PARTIE, "membres repris", 1);
         }
     }

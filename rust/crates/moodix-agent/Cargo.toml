@@ -8,8 +8,13 @@ publish.workspace = true
 
 [dependencies]
 moodix-core.workspace = true
+moodix-models.workspace = true
 moodix-net.workspace = true
 moodix-store.workspace = true
+fancy-regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+unicode-normalization.workspace = true
 
 # Les modèles distants (distants/) : leurs requêtes, leurs flux, leurs connexions par le navigateur.
 base64.workspace = true
@@ -23,8 +28,6 @@ regex.workspace = true
 reqwest.workspace = true
 # La signature du jeton d'identité de ChatGPT (RS256, ES256) : ring, déjà le calcul de rustls.
 ring.workspace = true
-serde.workspace = true
-serde_json.workspace = true
 sha2.workspace = true
 time.workspace = true
 tokio.workspace = true

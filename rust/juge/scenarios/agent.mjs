@@ -11,6 +11,8 @@ export default {
   etapes: [
     { methode: 'POST', chemin: '/api/start', corps: {} },
     { chemin: '/api/status', attendre: { jusqua: r => r?.state === 'ready', delai: 30000 } },
+    // Le compte du contexte : le texte envoyé au modèle (consignes, outils) se construit avec l'agent.
+    { methode: 'POST', chemin: '/api/context', corps: { messages: [{ role: 'user', content: 'Combien de jetons ?' }] } },
     {
       methode: 'POST',
       chemin: '/api/chat',

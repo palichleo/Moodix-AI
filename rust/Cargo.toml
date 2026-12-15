@@ -19,11 +19,16 @@ moodix-create = { path = "crates/moodix-create" }
 moodix-server = { path = "crates/moodix-server" }
 moodix-net = { path = "crates/moodix-net" }
 moodix-agent = { path = "crates/moodix-agent" }
+moodix-media = { path = "crates/moodix-media" }
 
 # La bibliothèque des modèles (étape 3) : les familles et les workflows typés, leurs clés dans leur ordre.
 indexmap = { version = "2", features = ["serde"] }
 # Le coffre des clés (moodix-core::coffre) : Windows, Trousseau de Mac, Secret Service de Linux (zbus, sans C).
 keyring = "4"
+
+# Le texte envoyé au modèle de chat (étape 6) : les reconnaissances de phrases de l'ancien code, avec leurs regards
+# en arrière (lookbehind), que la bibliothèque regex n'a pas.
+fancy-regex = "0.21"
 
 # Les références, les bobines, la Distribution et les vignettes (étape 2).
 base64 = "0.22"
@@ -51,6 +56,10 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls-no-p
 # La signature du jeton d'identité de ChatGPT (moodix-agent) : le calcul que rustls tire déjà.
 ring = "0.17"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+# Les médias (moodix-media) : les archives de FFmpeg téléchargées (zip pour Windows et Mac, tar.xz pour Linux).
+lzma-rs = "0.3"
+tar = { version = "0.4", default-features = false }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 rusqlite = { version = "0.41", features = ["bundled", "backup"] }
 # Les modèles (moodix-models) : les motifs qui reconnaissent les fichiers d'une famille.
 regex = "1"
@@ -69,6 +78,8 @@ uuid = { version = "1", features = ["v4"] }
 
 # La mémoire et le processeur de la machine (moodix-machine).
 sysinfo = { version = "0.37", default-features = false, features = ["system"] }
+# Le nombre de noms d'un fichier sous Windows (moodix-core), sans code « unsafe » chez nous.
+winapi-util = "0.1"
 # Les processus liés à Moodix sous Windows (moodix-machine : Job Object, fils suspendus).
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Threading"] }
 

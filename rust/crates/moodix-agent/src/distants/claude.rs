@@ -595,7 +595,7 @@ impl AccesClaude {
         if let Value::Object(objet) = &mut envoyee {
             objet.insert("stream".into(), json!(true));
         }
-        let texte = envoyee.to_string();
+        let texte = crate::json::ecrire(&envoyee);
         let client = moodix_net::client()?;
         let faire = || {
             let mut requete = self

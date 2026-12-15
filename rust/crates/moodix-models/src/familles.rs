@@ -153,8 +153,10 @@ pub fn lire(dossier: &Path) -> Result<Familles, Probleme> {
     let mut familles = Familles::default();
     for fichier in noms {
         let texte = fs::read_to_string(dossier.join(&fichier)).map_err(Probleme::interne)?;
-        let manifeste: Value =
-            serde_json::from_str(&texte).map_err(|erreur| invalide(format!("{fichier} : {erreur}")))?;
+        // Les nombres comme JavaScript les tient : un `1.0` écrit dans une famille est le `1` que le moteur reçoit.
+        let manifeste: Value = serde_json::from_str(&texte)
+            .map(moodix_core::json::normaliser)
+            .map_err(|erreur| invalide(format!("{fichier} : {erreur}")))?;
         if manifeste.get("hidden").is_some_and(vrai_js) {
             continue;
         }

@@ -1,0 +1,773 @@
+//! Les routes des moteurs, essayées par le vrai serveur avec un faux llama-server (celui de moodix-engines : ce
+//! programme d'essais se copie sous le nom `llama-server` et le joue). Repris de tests/smoke.mjs,
+//! tests/memory-free.mjs, tests/dictation.mjs, tests/dictation-atelier.mjs, tests/voice.mjs, tests/llama-busy.mjs
+//! et tests/llama-builds.mjs (la mise en service), pour ce que le juge ne peut pas préparer : les builds et les
+//! fichiers des modèles de la dictée et de la voix, un catalogue à leurs tailles, une création qui tient la carte.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "un programme d'essais (sans le harnais de Rust, cfg(test) n'y est pas posé)"
+)]
+
+#[path = "../../moodix-engines/tests/faux/mod.rs"]
+mod faux;
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use futures_util::FutureExt;
+use futures_util::future::BoxFuture;
+use moodix_core::chemins::Dossiers;
+use moodix_core::file::{Acces, Demande, Genre, Lieu as Place, Politique};
+use moodix_engines::etat::EtatModele;
+use moodix_server::{ChoixCoffre, Lance, Options, lancer};
+use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+
+/// Un essai : une fonction qui rend son futur.
+type Essai = fn() -> BoxFuture<'static, ()>;
+
+fn main() {
+    if faux::est_le_faux() {
+        faux::principal();
+        return;
+    }
+    let filtres: Vec<String> = std::env::args().skip(1).filter(|arg| !arg.starts_with('-')).collect();
+    let essais: Vec<(&str, Essai)> = vec![
+        ("le_modele_de_chat_ses_refus_et_la_memoire", || {
+            le_modele_de_chat_ses_refus_et_la_memoire().boxed()
+        }),
+        ("une_creation_tient_la_carte", || une_creation_tient_la_carte().boxed()),
+        ("la_dictee_ecrite_par_son_moteur", || {
+            la_dictee_ecrite_par_son_moteur().boxed()
+        }),
+        ("la_dictee_refusee_par_la_carte", || {
+            la_dictee_refusee_par_la_carte().boxed()
+        }),
+        ("la_voix_dite_et_gardee", || la_voix_dite_et_gardee().boxed()),
+        ("la_mise_en_service_d_un_build", || {
+            la_mise_en_service_d_un_build().boxed()
+        }),
+        ("l_arret_du_serveur_rend_tout", || {
+            l_arret_du_serveur_rend_tout().boxed()
+        }),
+    ];
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let mut echecs = Vec::new();
+    let mut joues = 0;
+    for (nom, essai) in essais {
+        if !filtres.is_empty() && !filtres.iter().any(|filtre| nom.contains(filtre.as_str())) {
+            continue;
+        }
+        joues += 1;
+        let resultat = std::panic::catch_unwind(|| runtime.block_on(essai()));
+        println!("essai {nom} ... {}", if resultat.is_ok() { "ok" } else { "ÉCHEC" });
+        if resultat.is_err() {
+            echecs.push(nom);
+        }
+    }
+    println!("{} essais, {} échecs", joues, echecs.len());
+    if !echecs.is_empty() {
+        eprintln!("échoués : {echecs:?}");
+        std::process::exit(1);
+    }
+}
+
+const PROGRAMME: &str = if cfg!(windows) {
+    "llama-server.exe"
+} else {
+    "llama-server"
+};
+
+/// Un dossier d'essai : les données, les modèles, la page (et `runner/downloads.json` à côté d'elle).
+struct Lieu {
+    racine: PathBuf,
+    donnees: PathBuf,
+    modeles: PathBuf,
+    page: PathBuf,
+}
+
+impl Lieu {
+    fn new(nom: &str) -> Lieu {
+        let base = Path::new(env!("CARGO_TARGET_TMPDIR")).join("moteurs");
+        std::fs::create_dir_all(&base).unwrap();
+        let racine = tempfile::Builder::new().prefix(nom).tempdir_in(&base).unwrap().keep();
+        let (donnees, modeles, page) = (racine.join("donnees"), racine.join("modeles"), racine.join("public"));
+        for dossier in [&donnees, &modeles, &page, &racine.join("runner")] {
+            std::fs::create_dir_all(dossier).unwrap();
+        }
+        std::fs::write(page.join("index.html"), "<!doctype html><title>Moodix</title>").unwrap();
+        // Le catalogue : les fichiers de la dictée et de la voix, à la taille des faux.
+        let source = |chemin: &str| json!({ "repo": "essai/essai", "revision": "0", "path": chemin, "size": 4, "sha256": "", "license": { "name": "Apache-2.0", "url": "https://spdx.org/licenses/Apache-2.0.html" } });
+        let catalogue = json!({
+            "Qwen3-ASR-1.7B-Q8_0.gguf": source("Qwen3-ASR-1.7B-Q8_0.gguf"),
+            "mmproj-Qwen3-ASR-1.7B-BF16.gguf": source("mmproj-Qwen3-ASR-1.7B-BF16.gguf"),
+            "ZONOS3-Mini-Q8_0.gguf": source("ZONOS3-Mini-Q8_0.gguf"),
+            "mmproj-ZONOS3-Mini-F32.gguf": source("mmproj-ZONOS3-Mini-F32.gguf"),
+        });
+        std::fs::write(racine.join("runner").join("downloads.json"), catalogue.to_string()).unwrap();
+        Lieu {
+            racine,
+            donnees,
+            modeles,
+            page,
+        }
+    }
+
+    /// Le faux llama-server dans `dossier`, réglé par `reglage` ; son chemin.
+    fn faux(&self, dossier: &Path, reglage: Value) -> PathBuf {
+        std::fs::create_dir_all(dossier).unwrap();
+        let moteur = dossier.join(PROGRAMME);
+        let ici = std::env::current_exe().unwrap();
+        if std::fs::hard_link(&ici, &moteur).is_err() {
+            std::fs::copy(&ici, &moteur).unwrap();
+        }
+        let mut reglage = reglage;
+        reglage["journal"] = json!(dossier.join("lancements.jsonl"));
+        std::fs::write(dossier.join("llama-server.json"), reglage.to_string()).unwrap();
+        moteur
+    }
+
+    fn lancements(dossier: &Path) -> Vec<Value> {
+        std::fs::read_to_string(dossier.join("lancements.jsonl"))
+            .unwrap_or_default()
+            .lines()
+            .map(|ligne| serde_json::from_str(ligne).unwrap())
+            .collect()
+    }
+
+    /// Les deux fichiers d'un modèle de la dictée ou de la voix, au dossier des modèles.
+    fn fichiers(&self, sous_dossier: &str, noms: [&str; 2]) {
+        let dossier = self.modeles.join(sous_dossier);
+        std::fs::create_dir_all(&dossier).unwrap();
+        for nom in noms {
+            std::fs::write(dossier.join(nom), b"GGUF").unwrap();
+        }
+    }
+
+    async fn lancer(&self) -> Lance {
+        let dossiers = Dossiers::depuis(self.donnees.clone(), Some(self.modeles.clone()), self.page.clone());
+        lancer(Options {
+            port: 0,
+            dossiers,
+            coffre: ChoixCoffre::Memoire,
+        })
+        .await
+        .unwrap()
+    }
+
+    /// Le modèle de chat réglé sur un faux.
+    async fn chat(&self, lance: &Lance, reglage: Value) -> PathBuf {
+        let dossier = self.racine.join("chat");
+        let moteur = self.faux(&dossier, reglage);
+        let modele = self.modeles.join("modele.gguf");
+        std::fs::write(&modele, b"GGUF\x03\0\0\0").unwrap();
+        let config = json!({ "enginePath": moteur, "modelPath": modele, "projectorPath": "", "contextSize": 8192, "gpuLayers": 0 });
+        let reponse = demander(lance, "POST", "/api/config", &config.to_string()).await;
+        assert_eq!(reponse.statut, 200, "{}", reponse.texte());
+        dossier
+    }
+}
+
+struct Reponse {
+    statut: u16,
+    entetes: Vec<(String, String)>,
+    corps: Vec<u8>,
+}
+
+impl Reponse {
+    fn texte(&self) -> String {
+        String::from_utf8_lossy(&self.corps).into_owned()
+    }
+
+    fn json(&self) -> Value {
+        serde_json::from_slice(&self.corps).unwrap_or_else(|_| panic!("JSON attendu : {}", self.texte()))
+    }
+
+    fn entete(&self, nom: &str) -> Option<&str> {
+        self.entetes
+            .iter()
+            .find(|(cle, _)| cle.eq_ignore_ascii_case(nom))
+            .map(|(_, valeur)| valeur.as_str())
+    }
+}
+
+/// Une demande HTTP/1.1 écrite à la main, sa réponse lue jusqu'à la fermeture.
+async fn envoyer(lance: &Lance, methode: &str, chemin: &str, genre: &str, corps: &[u8]) -> Reponse {
+    let mut flux = TcpStream::connect(lance.adresse).await.unwrap();
+    let tete = format!(
+        "{methode} {chemin} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\nAuthorization: Bearer {}\r\nContent-Type: {genre}\r\nContent-Length: {}\r\n\r\n",
+        lance.adresse.port(),
+        lance.etat.jeton,
+        corps.len()
+    );
+    flux.write_all(tete.as_bytes()).await.unwrap();
+    flux.write_all(corps).await.unwrap();
+    let mut octets = Vec::new();
+    tokio::time::timeout(Duration::from_secs(60), flux.read_to_end(&mut octets))
+        .await
+        .unwrap()
+        .unwrap();
+    let fin = octets.windows(4).position(|fenetre| fenetre == b"\r\n\r\n").unwrap();
+    let tete = String::from_utf8_lossy(&octets[..fin]).into_owned();
+    let mut lignes = tete.lines();
+    let statut = lignes.next().unwrap().split(' ').nth(1).unwrap().parse().unwrap();
+    let entetes: Vec<(String, String)> = lignes
+        .filter_map(|ligne| ligne.split_once(':'))
+        .map(|(nom, valeur)| (nom.trim().to_string(), valeur.trim().to_string()))
+        .collect();
+    let mut corps = octets[fin + 4..].to_vec();
+    if entetes
+        .iter()
+        .any(|(nom, valeur)| nom.eq_ignore_ascii_case("transfer-encoding") && valeur == "chunked")
+    {
+        corps = dechunker(&corps);
+    }
+    Reponse { statut, entetes, corps }
+}
+
+fn dechunker(octets: &[u8]) -> Vec<u8> {
+    let mut sortie = Vec::new();
+    let mut position = 0;
+    while let Some(fin) = octets[position..].windows(2).position(|f| f == b"\r\n") {
+        let taille =
+            usize::from_str_radix(String::from_utf8_lossy(&octets[position..position + fin]).trim(), 16).unwrap();
+        position += fin + 2;
+        if taille == 0 {
+            break;
+        }
+        sortie.extend_from_slice(&octets[position..position + taille]);
+        position += taille + 2;
+    }
+    sortie
+}
+
+async fn demander(lance: &Lance, methode: &str, chemin: &str, corps: &str) -> Reponse {
+    envoyer(lance, methode, chemin, "application/json", corps.as_bytes()).await
+}
+
+async fn etat(lance: &Lance) -> Value {
+    demander(lance, "GET", "/api/status", "").await.json()
+}
+
+async fn attendre(lance: &Lance, voulu: &str) -> Value {
+    let fin = Instant::now() + Duration::from_secs(20);
+    loop {
+        let lu = etat(lance).await;
+        if lu["state"] == voulu || Instant::now() > fin {
+            assert_eq!(lu["state"], voulu, "{lu}");
+            return lu;
+        }
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+}
+
+async fn arreter(lance: Lance) {
+    lance.etat.arret.annuler();
+    tokio::time::timeout(Duration::from_secs(30), lance.fini)
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+fn vivants(dossier: &Path) -> Vec<u32> {
+    Lieu::lancements(dossier)
+        .iter()
+        .map(|lancement| u32::try_from(lancement["pid"].as_u64().unwrap()).unwrap())
+        .filter(|pid| moodix_machine::processus::vivant(*pid))
+        .collect()
+}
+
+/// Un WAV PCM 16 bits mono.
+fn wav(debit: u32, secondes: f64) -> Vec<u8> {
+    moodix_engines::son::wav_de_silence(debit, secondes)
+}
+
+async fn le_modele_de_chat_ses_refus_et_la_memoire() {
+    let lieu = Lieu::new("chat");
+    let lance = lieu.lancer().await;
+    let dossier = lieu.chat(&lance, json!({ "chargement": 400 })).await;
+    let demarre = demander(&lance, "POST", "/api/start", "{}").await;
+    assert_eq!(demarre.statut, 202, "{}", demarre.texte());
+    // L'état du modèle seul, comme `chat.status()`.
+    assert_eq!(demarre.json()["state"], "loading");
+    assert!(demarre.json().get("runner").is_none());
+    let deux = demander(&lance, "POST", "/api/start", "{}").await;
+    assert_eq!(deux.statut, 409);
+    assert_eq!(
+        deux.json()["error"],
+        "Le moteur est déjà démarré. Arrêtez-le avant de changer de modèle."
+    );
+    let pret = attendre(&lance, "ready").await;
+    assert_eq!(pret["busy"], false);
+    assert_eq!(pret["logs"].as_array().unwrap().last().unwrap(), "Moteur prêt.");
+    // Ses réglages ne changent pas pendant qu'il tourne.
+    let reglage = demander(
+        &lance,
+        "POST",
+        "/api/config",
+        &json!({ "enginePath": "", "modelPath": "", "projectorPath": "", "contextSize": 4096, "gpuLayers": 0 })
+            .to_string(),
+    )
+    .await;
+    assert_eq!(reglage.statut, 409);
+    assert_eq!(
+        reglage.json()["error"],
+        "Arrêtez le moteur avant de modifier sa configuration."
+    );
+    // Une réponse en cours : la mémoire n'est pas rendue, rien n'est touché.
+    let occupation = lance.etat.moteurs.chat.occuper().unwrap();
+    assert_eq!(etat(&lance).await["busy"], true);
+    let tenue = demander(&lance, "POST", "/api/memory/free", "{}").await;
+    assert_eq!(
+        (tenue.statut, tenue.json()["error"].clone()),
+        (409, json!("Attendez la fin de la réponse en cours."))
+    );
+    let studio = demander(&lance, "POST", "/api/studio/release", "{}").await.json();
+    assert_eq!(studio["released"], false);
+    assert_eq!(etat(&lance).await["state"], "ready");
+    drop(occupation);
+    // Libérée : le modèle arrêté, la dictée et la voix rendues ; une seconde fois, rien de plus du chat.
+    let liberee = demander(&lance, "POST", "/api/memory/free", "{}").await;
+    assert_eq!(liberee.statut, 200, "{}", liberee.texte());
+    let liberee = liberee.json();
+    assert_eq!(liberee["state"], "stopped");
+    assert_eq!(
+        liberee["freed"],
+        json!({ "chat": true, "card": false, "models": false, "dictation": true, "voice": true })
+    );
+    assert!(
+        vivants(&dossier).is_empty(),
+        "la carte est rendue quand l'arrêt est dit fini"
+    );
+    let encore = demander(&lance, "POST", "/api/memory/free", "{}").await.json();
+    assert_eq!(encore["freed"]["chat"], false);
+    // Le Studio rend la carte, même pendant le chargement.
+    demander(&lance, "POST", "/api/start", "{}").await;
+    let rendu = demander(&lance, "POST", "/api/studio/release", "{}").await.json();
+    assert_eq!(rendu["released"], true);
+    assert_eq!(rendu["status"]["state"], "stopped");
+    assert!(vivants(&dossier).is_empty());
+    // « Arrêter » : la même chose, sans dire ce qui est parti.
+    demander(&lance, "POST", "/api/start", "{}").await;
+    attendre(&lance, "ready").await;
+    let arrete = demander(&lance, "POST", "/api/stop", "{}").await.json();
+    assert_eq!(arrete["state"], "stopped");
+    assert!(arrete.get("freed").is_none());
+    assert!(vivants(&dossier).is_empty());
+    arreter(lance).await;
+}
+
+async fn une_creation_tient_la_carte() {
+    let lieu = Lieu::new("creation");
+    let lance = lieu.lancer().await;
+    let dossier = lieu.chat(&lance, json!({})).await;
+    demander(&lance, "POST", "/api/start", "{}").await;
+    attendre(&lance, "ready").await;
+    let creation = lance
+        .etat
+        .file
+        .prendre(
+            Demande::new(Genre::Creation, &[(Place::Carte(0), Acces::Seul)], true),
+            Politique::SiLibre,
+        )
+        .await
+        .unwrap();
+    // Ce que les courbes disent de la carte.
+    assert_eq!(lance.etat.moteurs.qui(&lance.etat.file), "creation");
+    let etait = lance.etat.moteurs.ceder_la_carte().await;
+    assert!(etait);
+    assert_eq!(etat(&lance).await["state"], "stopped");
+    assert!(vivants(&dossier).is_empty());
+    let refus = |reponse: Reponse| (reponse.statut, reponse.json()["error"].clone());
+    assert_eq!(
+        refus(demander(&lance, "POST", "/api/start", "{}").await),
+        (409, json!("La génération utilise le GPU. Attendez sa fin."))
+    );
+    assert_eq!(
+        refus(demander(&lance, "POST", "/api/stop", "{}").await),
+        (409, json!("Annule la génération avec le bouton d’interruption."))
+    );
+    assert_eq!(
+        refus(demander(&lance, "POST", "/api/memory/free", "{}").await),
+        (409, json!("Attendez la fin de la création en cours."))
+    );
+    drop(creation);
+    let config = moodix_server_config(&lance).await;
+    lance.etat.moteurs.reprendre_la_carte(etait, &config).await.unwrap();
+    attendre(&lance, "ready").await;
+    assert_eq!(lance.etat.moteurs.qui(&lance.etat.file), "");
+    // Sans le modèle là avant, rien ne revient.
+    lance.etat.moteurs.chat.arreter().await;
+    lance.etat.moteurs.reprendre_la_carte(false, &config).await.unwrap();
+    assert_eq!(lance.etat.moteurs.chat.etat_seul(), EtatModele::Stopped);
+    arreter(lance).await;
+}
+
+async fn moodix_server_config(lance: &Lance) -> moodix_engines::reglages::ConfigLlm {
+    let config = demander(lance, "GET", "/api/bootstrap", "").await.json()["config"].clone();
+    moodix_engines::reglages::relire(Some(&config))
+}
+
+/// La dictée installée : son build au processeur, ses deux fichiers.
+fn dictee_installee(lieu: &Lieu, reglage: Value) -> PathBuf {
+    let dossier = lieu.donnees.join("engines").join("dictation").join("b13010-cpu");
+    lieu.faux(&dossier, reglage);
+    lieu.fichiers(
+        "dictation",
+        ["Qwen3-ASR-1.7B-Q8_0.gguf", "mmproj-Qwen3-ASR-1.7B-BF16.gguf"],
+    );
+    dossier
+}
+
+async fn la_dictee_ecrite_par_son_moteur() {
+    let lieu = Lieu::new("dictee");
+    let dossier = dictee_installee(&lieu, json!({ "texte": "嗯。 Un chat roux  sur un toit. " }));
+    let lance = lieu.lancer().await;
+    let vue = demander(&lance, "GET", "/api/dictation", "").await.json();
+    assert_eq!(vue["installed"], true, "{vue}");
+    assert_eq!(vue["model"]["left"], 0);
+    assert_eq!(vue["engine"]["build"], "b13010");
+    assert_eq!(vue["engine"]["state"], "stopped");
+    let reglee = demander(
+        &lance,
+        "POST",
+        "/api/dictation/settings",
+        &json!({ "words": "Moodix, Bobine" }).to_string(),
+    )
+    .await;
+    assert_eq!(reglee.json()["settings"]["words"], "Moodix, Bobine");
+    let ecrite = envoyer(
+        &lance,
+        "POST",
+        "/api/dictation/transcribe",
+        "audio/wav",
+        &wav(16000, 1.0),
+    )
+    .await;
+    assert_eq!(ecrite.statut, 200, "{}", ecrite.texte());
+    let ecrite = ecrite.json();
+    assert_eq!(ecrite["text"], "Un chat roux sur un toit.");
+    assert_eq!(ecrite["seconds"], 1.0);
+    assert!(ecrite["spent"].as_f64().unwrap() >= 0.0);
+    // Ce que son moteur a reçu : ses fils, son contexte, rien sur la carte, sans cache des prompts.
+    let lance_dictee = &Lieu::lancements(&dossier)[0];
+    let args: Vec<String> = serde_json::from_value(lance_dictee["args"].clone()).unwrap();
+    let suite = args.join(" ");
+    assert!(suite.contains("--ctx-size 4096 --n-gpu-layers 0"), "{suite}");
+    assert!(
+        suite.contains("--threads ") && suite.contains("--threads-batch "),
+        "{suite}"
+    );
+    assert!(
+        suite.contains("--mmproj ") && suite.contains("--no-mmproj-offload"),
+        "{suite}"
+    );
+    assert_eq!(lance_dictee["env"]["LLAMA_ARG_CACHE_RAM"], "0");
+    let journal = lance.etat.moteurs.dictee.moteur().journal();
+    let recu = journal.iter().find(|ligne| ligne.starts_with("Reçu : ")).unwrap();
+    let recu: Value = serde_json::from_str(&recu["Reçu : ".len()..]).unwrap();
+    assert_eq!(
+        recu,
+        json!({ "model": "dictation", "response_format": "json", "language": "fr", "prompt": "Moodix, Bobine", "bytes": 32044, "type": "audio/wav" })
+    );
+    // Une seconde dictée : le même moteur, déjà prêt.
+    envoyer(
+        &lance,
+        "POST",
+        "/api/dictation/transcribe",
+        "audio/wav",
+        &wav(16000, 0.5),
+    )
+    .await;
+    assert_eq!(Lieu::lancements(&dossier).len(), 1);
+    assert_eq!(
+        demander(&lance, "GET", "/api/dictation", "").await.json()["engine"]["place"],
+        "cpu"
+    );
+    // « Retirer » : le moteur arrêté, les fichiers et le build partis.
+    let retiree = demander(&lance, "POST", "/api/dictation/remove", "{}").await.json();
+    assert_eq!(retiree["installed"], false);
+    assert!(vivants(&dossier).is_empty());
+    assert!(!lieu.modeles.join("dictation").join("Qwen3-ASR-1.7B-Q8_0.gguf").exists());
+    let refusee = envoyer(
+        &lance,
+        "POST",
+        "/api/dictation/transcribe",
+        "audio/wav",
+        &wav(16000, 1.0),
+    )
+    .await;
+    assert_eq!(refusee.statut, 409);
+    assert_eq!(
+        refusee.json()["error"],
+        "Dictée indisponible : son modèle n’est pas installé. Installez-le dans Paramètres › Moodix AI › Dictée."
+    );
+    arreter(lance).await;
+}
+
+async fn la_dictee_refusee_par_la_carte() {
+    let lieu = Lieu::new("dictee-carte");
+    let processeur = dictee_installee(&lieu, json!({}));
+    let carte = lieu.donnees.join("engines").join("llama.cpp").join("b13010-cuda-13.4");
+    lieu.faux(&carte, json!({ "refuseCarte": true }));
+    let lance = lieu.lancer().await;
+    let vue = demander(&lance, "GET", "/api/dictation", "").await.json();
+    assert_eq!(vue["card"], json!({ "available": true, "label": "CUDA 13.4" }));
+    demander(
+        &lance,
+        "POST",
+        "/api/dictation/settings",
+        &json!({ "place": "gpu" }).to_string(),
+    )
+    .await;
+    let ecrite = envoyer(
+        &lance,
+        "POST",
+        "/api/dictation/transcribe",
+        "audio/wav",
+        &wav(16000, 1.0),
+    )
+    .await;
+    assert_eq!(ecrite.statut, 200, "{}", ecrite.texte());
+    let vue = demander(&lance, "GET", "/api/dictation", "").await.json();
+    assert_eq!(vue["engine"]["place"], "cpu");
+    assert_eq!(
+        vue["engine"]["note"],
+        "La carte graphique n’a pas pu prendre la dictée (error loading model: cudaMalloc failed: out of memory) : elle tourne sur le processeur."
+    );
+    assert_eq!(Lieu::lancements(&carte).len(), 1);
+    assert_eq!(Lieu::lancements(&processeur).len(), 1);
+    // Une création qui commence : la dictée au processeur reste ; sur la carte, elle aurait été arrêtée.
+    assert!(!lance.etat.moteurs.dictee.ceder().await);
+    arreter(lance).await;
+    assert!(vivants(&processeur).is_empty() && vivants(&carte).is_empty());
+}
+
+async fn la_voix_dite_et_gardee() {
+    let lieu = Lieu::new("voix");
+    let carte = lieu.donnees.join("engines").join("llama.cpp").join("b13010-cuda-13.4");
+    lieu.faux(&carte, json!({}));
+    lieu.fichiers("voice", ["ZONOS3-Mini-Q8_0.gguf", "mmproj-ZONOS3-Mini-F32.gguf"]);
+    let lance = lieu.lancer().await;
+    let vue = demander(&lance, "GET", "/api/voice", "").await.json();
+    assert_eq!(
+        (vue["installed"].clone(), vue["reason"].clone()),
+        (json!(true), json!(""))
+    );
+    assert_eq!(vue["voices"].as_array().unwrap().len(), 27);
+    assert_eq!(vue["samples"], json!([]));
+    // Un enregistrement donné comme voix, avec l'accord de l'utilisateur.
+    let gardee = envoyer(
+        &lance,
+        "POST",
+        "/api/voice/samples?name=Ma%20voix&consent=1",
+        "audio/wav",
+        &wav(16000, 6.0),
+    )
+    .await;
+    assert_eq!(gardee.statut, 201, "{}", gardee.texte());
+    let echantillon = gardee.json();
+    let id = echantillon["id"].as_str().unwrap().to_string();
+    let ecoute = demander(&lance, "GET", &format!("/api/voice/samples/{id}"), "").await;
+    assert_eq!(ecoute.entete("content-type"), Some("audio/wav"));
+    assert_eq!(ecoute.corps.len(), 44 + 192_000);
+    // Une réplique écoutée : le WAV seul, et sa durée.
+    let ecoutee = demander(
+        &lance,
+        "POST",
+        "/api/voice/speak",
+        &json!({ "text": "Bonjour", "keep": false, "voice": { "builtin": "Imogen_en-British_F_1" }, "seed": 7 })
+            .to_string(),
+    )
+    .await;
+    assert_eq!(ecoutee.statut, 200, "{}", ecoutee.texte());
+    assert_eq!(ecoutee.entete("x-voice-seconds"), Some("0.7"));
+    let journal = lance.etat.moteurs.voix.moteur().journal();
+    let recu: Value =
+        serde_json::from_str(&journal.iter().find(|l| l.starts_with("Reçu : ")).unwrap()["Reçu : ".len()..]).unwrap();
+    assert_eq!(
+        recu,
+        json!({ "model": "tts", "input": "Bonjour", "lang": "en", "seed": 7, "response_format": "wav", "voice": "Imogen_en-British_F_1" })
+    );
+    // Sur la carte, avec le build du chat (sans build au processeur, la carte est prise quelle que soit sa place).
+    assert!(
+        Lieu::lancements(&carte)[0]["args"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a == "999")
+    );
+    // Gardée : une prise de son de la conversation, dite par un enregistrement.
+    let conversation = "a1111111-1111-4111-8111-111111111111";
+    let dite = demander(
+        &lance,
+        "POST",
+        "/api/voice/speak",
+        &json!({ "text": "  Une   réplique ", "conversationId": conversation, "voice": { "sample": id }, "character": " Léa " }).to_string(),
+    )
+    .await;
+    assert_eq!(dite.statut, 200, "{}", dite.texte());
+    let fiche = dite.json()["record"].clone();
+    assert_eq!(fiche["mediaType"], "audio");
+    assert_eq!(fiche["workflowId"], "voice-zonos3-mini");
+    assert_eq!(fiche["workflowName"], "Voix · ZONOS3 Mini");
+    assert_eq!(fiche["prompt"], "Une réplique");
+    let parametres = &fiche["parameters"];
+    assert_eq!(
+        parametres["synthetic_voice"],
+        "Voix de synthèse faite par ZONOS3 Mini (Zyphra) avec Moodix."
+    );
+    assert_eq!(
+        parametres["voice"],
+        json!({ "recording": "Ma voix", "consent": "C’est ma voix, ou j’ai l’accord de la personne" })
+    );
+    assert_eq!(
+        (parametres["character"].clone(), parametres["language"].clone()),
+        (json!("Léa"), json!("fr"))
+    );
+    assert!(parametres.get("seed_given").is_none());
+    assert_eq!(parametres["seconds"], 1.2);
+    let source = &fiche["outputs"][0]["source"];
+    assert_eq!(source["subfolder"], "son");
+    let fichier = lieu
+        .donnees
+        .join("output")
+        .join("son")
+        .join(source["filename"].as_str().unwrap());
+    assert!(fichier.exists(), "{}", fichier.display());
+    // Un son importé du Studio.
+    let importe = envoyer(
+        &lance,
+        "POST",
+        &format!("/api/voice/import?conversationId={conversation}&name=prise.wav"),
+        "audio/wav",
+        &wav(44100, 2.0),
+    )
+    .await;
+    assert_eq!(importe.statut, 201, "{}", importe.texte());
+    let importe = importe.json()["record"].clone();
+    assert_eq!(
+        (importe["prompt"].clone(), importe["workflowId"].clone()),
+        (json!("prise"), json!("import-son"))
+    );
+    assert_eq!(importe["parameters"], json!({ "imported": true, "seconds": 2.0 }));
+    // Une création commence : la voix lui laisse la carte, et refuse de parler pendant ce temps.
+    let creation = lance
+        .etat
+        .file
+        .prendre(
+            Demande::new(Genre::Creation, &[(Place::Carte(0), Acces::Seul)], true),
+            Politique::SiLibre,
+        )
+        .await
+        .unwrap();
+    assert!(lance.etat.moteurs.voix.ceder().await);
+    assert!(vivants(&carte).is_empty());
+    let refusee = demander(
+        &lance,
+        "POST",
+        "/api/voice/speak",
+        &json!({ "text": "Bonjour", "keep": false }).to_string(),
+    )
+    .await;
+    assert_eq!(
+        (refusee.statut, refusee.json()["error"].clone()),
+        (
+            409,
+            json!("Une création occupe la carte graphique : la voix attend sa fin.")
+        )
+    );
+    drop(creation);
+    arreter(lance).await;
+}
+
+async fn la_mise_en_service_d_un_build() {
+    let lieu = Lieu::new("build");
+    let lance = lieu.lancer().await;
+    let ancien = lieu.chat(&lance, json!({})).await;
+    demander(&lance, "POST", "/api/start", "{}").await;
+    attendre(&lance, "ready").await;
+    let builds = lieu.donnees.join("engines").join("llama.cpp");
+    let installe = |dossier: &Path, tag: &str| moodix_models::llama::Installe {
+        chemin: dossier.join(PROGRAMME),
+        tag: tag.into(),
+        id: "cuda-13.4".into(),
+        label: "CUDA 13.4".into(),
+        appareils: Vec::new(),
+    };
+    // Un build qui ne lit pas le modèle : le moteur d'avant revient, et le modèle avec lui.
+    let mauvais = builds.join("b13010-cuda-13.4");
+    lieu.faux(
+        &mauvais,
+        json!({ "sortie": { "code": 1, "dit": "llama_model_load: error loading model: unknown model architecture: 'zorglub'" } }),
+    );
+    moodix_server::mettre_en_service(&lance.etat, &installe(&mauvais, "b13010"))
+        .await
+        .unwrap();
+    let travail = demander(&lance, "GET", "/api/llama", "").await.json();
+    assert_eq!(travail["state"], "error", "{travail}");
+    let erreur = travail["error"].as_str().unwrap();
+    assert!(
+        erreur.starts_with("llama.cpp b13010 (CUDA 13.4) ne démarre pas avec le modèle : Ce moteur llama.cpp ne sait pas lire ce modèle (architecture « zorglub »)."),
+        "{erreur}"
+    );
+    assert!(erreur.ends_with("Le moteur d’avant est remis."), "{erreur}");
+    assert_eq!(
+        moodix_server_config(&lance).await.engine_path,
+        ancien.join(PROGRAMME).to_string_lossy()
+    );
+    attendre(&lance, "ready").await;
+    // Un build qui le lit : gardé.
+    let bon = builds.join("b13020-cuda-13.4");
+    lieu.faux(&bon, json!({}));
+    moodix_server::mettre_en_service(&lance.etat, &installe(&bon, "b13020"))
+        .await
+        .unwrap();
+    let travail = demander(&lance, "GET", "/api/llama", "").await.json();
+    assert_eq!(
+        (travail["state"].clone(), travail["used"].clone()),
+        (json!("done"), json!(true)),
+        "{travail}"
+    );
+    assert_eq!(
+        moodix_server_config(&lance).await.engine_path,
+        bon.join(PROGRAMME).to_string_lossy()
+    );
+    attendre(&lance, "ready").await;
+    assert_eq!(Lieu::lancements(&bon).len(), 1);
+    assert!(vivants(&ancien).is_empty() && vivants(&mauvais).is_empty());
+    arreter(lance).await;
+    assert!(vivants(&bon).is_empty());
+}
+
+async fn l_arret_du_serveur_rend_tout() {
+    let lieu = Lieu::new("arret");
+    let dictee = dictee_installee(&lieu, json!({}));
+    let lance = lieu.lancer().await;
+    let chat = lieu.chat(&lance, json!({})).await;
+    demander(&lance, "POST", "/api/start", "{}").await;
+    attendre(&lance, "ready").await;
+    envoyer(
+        &lance,
+        "POST",
+        "/api/dictation/transcribe",
+        "audio/wav",
+        &wav(16000, 1.0),
+    )
+    .await;
+    assert_eq!(vivants(&chat).len(), 1);
+    assert_eq!(vivants(&dictee).len(), 1);
+    // Une réponse en cours : l'arrêt ne l'attend pas.
+    let _occupation = lance.etat.moteurs.chat.occuper().unwrap();
+    let debut = Instant::now();
+    arreter(lance).await;
+    assert!(debut.elapsed() < Duration::from_secs(15), "{:?}", debut.elapsed());
+    assert!(vivants(&chat).is_empty() && vivants(&dictee).is_empty());
+}

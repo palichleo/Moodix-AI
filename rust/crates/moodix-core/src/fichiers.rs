@@ -132,9 +132,39 @@ pub async fn ecrire_entier_async(chemin: PathBuf, octets: Vec<u8>) -> io::Result
         .map_err(io::Error::other)?
 }
 
+/// Le nombre de noms d'un fichier (ses liens physiques) : 1 pour un fichier ordinaire, plus quand un autre nom, ailleurs,
+/// désigne les mêmes octets. Ce que `nlink` de Node disait partout, Windows compris, où la bibliothèque standard ne le
+/// lit pas : le fichier y est ouvert (sans rien empêcher aux autres programmes) pour le demander au système.
+pub fn nombre_de_noms(chemin: &Path) -> io::Result<u64> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Ok(fs::symlink_metadata(chemin)?.nlink())
+    }
+    #[cfg(windows)]
+    {
+        let fichier = fs::File::open(chemin)?;
+        Ok(winapi_util::file::information(&fichier)?.number_of_links())
+    }
+}
+
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    #[test]
+    fn un_fichier_lie_d_ailleurs_a_deux_noms() {
+        let dossier = tempfile::tempdir().unwrap();
+        let un = dossier.path().join("un");
+        fs::write(&un, b"x").unwrap();
+        assert_eq!(nombre_de_noms(&un).unwrap(), 1);
+        fs::hard_link(&un, dossier.path().join("deux")).unwrap();
+        assert_eq!(nombre_de_noms(&un).unwrap(), 2);
+        assert_eq!(
+            nombre_de_noms(&dossier.path().join("absent")).unwrap_err().kind(),
+            io::ErrorKind::NotFound
+        );
+    }
 
     fn refus() -> io::Error {
         io::Error::from(io::ErrorKind::PermissionDenied)

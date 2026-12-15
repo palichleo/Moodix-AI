@@ -18,7 +18,6 @@ use moodix_core::evenements::{Genre, Recu};
 use moodix_core::file::Genre as TravailFile;
 use moodix_core::{Code, Probleme};
 use moodix_create::reglages::ReglagesGeneration;
-use moodix_engines::etat::EtatModeleChat;
 use moodix_engines::reglages::ConfigLlm;
 use moodix_store::reglages::{self, Cle};
 use serde_json::{Map, Value, json};
@@ -55,8 +54,8 @@ fn plateforme() -> &'static str {
 
 /// L'état que `/api/status` donne : le modèle de chat, la création en cours, le moteur des créations.
 pub fn statut(etat: &Etat) -> Value {
-    // Un modèle distant : prêt dès qu'il est choisi, occupé pendant une réponse. Le modèle local (étape 4) et la
-    // création en cours (étape 5) ne sont pas encore portés.
+    // Un modèle distant choisi : prêt dès qu'il l'est, occupé pendant une réponse ; sinon le modèle local. La création
+    // en cours (étape 5) n'est pas encore portée : rien ne tourne pour elle.
     let occupe = etat
         .file
         .en_cours()
@@ -65,7 +64,7 @@ pub fn statut(etat: &Etat) -> Value {
     let distant = etat.distants.modele.statut(occupe);
     let mut statut = match distant
         .map(Ok)
-        .unwrap_or_else(|| serde_json::to_value(EtatModeleChat::arrete()))
+        .unwrap_or_else(|| serde_json::to_value(etat.moteurs.chat.etat()))
     {
         Ok(Value::Object(objet)) => objet,
         Ok(_) | Err(_) => Map::new(),

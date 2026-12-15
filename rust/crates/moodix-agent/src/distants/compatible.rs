@@ -503,7 +503,7 @@ pub async fn demander(
         let mut requete = client
             .post(&adresse)
             .header("Content-Type", "application/json")
-            .body(charge.to_string());
+            .body(crate::json::ecrire(charge));
         if !connexion.cle.is_empty() {
             requete = requete.bearer_auth(&connexion.cle);
         }

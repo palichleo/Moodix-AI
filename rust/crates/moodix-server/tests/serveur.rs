@@ -265,6 +265,7 @@ async fn chaque_route_pas_encore_portee_repond_501_et_les_autres_comme_avant() {
         + include_str!("../src/routes/llama.rs")
         + include_str!("../src/routes/modeles.rs")
         + include_str!("../src/routes/moteurs.rs")
+        + include_str!("../src/routes/catalogue.rs")
         + include_str!("../src/routes/creation.rs")
         + include_str!("../src/routes/agent.rs")
         + include_str!("../src/routes/distants.rs")

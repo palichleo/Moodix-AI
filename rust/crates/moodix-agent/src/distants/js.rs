@@ -1,22 +1,11 @@
-//! Ce que l'ancien serveur faisait par JavaScript et qu'un texte envoyé ou dit doit refaire à l'identique : les
-//! blancs de `\s`, `short`, ce qui est « vrai », `String(x)`, l'ordre des clés d'un `JSON.parse`, les longueurs
-//! comptées en unités UTF-16.
+//! Ce que l'ancien serveur faisait par JavaScript et qu'un texte envoyé ou dit doit refaire à l'identique, pour les
+//! modèles distants : `short`, `slice`, ce qui est « vrai », `String(x)`, `textOf`. Le reste vient de `crate::json`,
+//! `crate::valeur` et `moodix_core::json`.
 
-use serde_json::{Map, Value};
+use serde_json::Value;
 
-/// Un blanc de `\s` et de `trim()` en JavaScript (sans U+0085, que Rust compte, avec U+FEFF, qu'il ne compte pas).
-pub fn blanc(c: char) -> bool {
-    matches!(
-        c,
-        '\t' | '\n' | '\u{0b}' | '\u{0c}' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'
-            ..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}'
-    )
-}
-
-/// `texte.trim()`.
-pub fn sans_blancs(texte: &str) -> &str {
-    texte.trim_matches(blanc)
-}
+pub use crate::valeur::entier_sur;
+pub use moodix_core::json::{espace as blanc, longueur, sans_espaces_autour as sans_blancs};
 
 /// Les `n` premières unités UTF-16 de `texte` (`slice(0, n)`), sans couper un caractère en deux.
 pub fn debut(texte: &str, n: usize) -> &str {
@@ -28,11 +17,6 @@ pub fn debut(texte: &str, n: usize) -> &str {
         }
     }
     texte
-}
-
-/// La longueur de `texte` en unités UTF-16 (`length`).
-pub fn longueur(texte: &str) -> usize {
-    texte.encode_utf16().count()
 }
 
 /// `short` : les blancs réduits à une espace, le tout sans blancs autour, 300 unités au plus.
@@ -55,13 +39,7 @@ pub fn court(texte: &str) -> String {
 
 /// `Boolean(valeur)`.
 pub fn vrai(valeur: &Value) -> bool {
-    match valeur {
-        Value::Null => false,
-        Value::Bool(oui) => *oui,
-        Value::Number(nombre) => nombre.as_f64().is_some_and(|n| n != 0.0 && !n.is_nan()),
-        Value::String(texte) => !texte.is_empty(),
-        Value::Array(_) | Value::Object(_) => true,
-    }
+    crate::valeur::vrai(Some(valeur))
 }
 
 /// `Boolean(objet?.cle)` : une clé absente est fausse.
@@ -90,17 +68,6 @@ pub fn chaine(valeur: &Value) -> String {
     }
 }
 
-/// `Number.isSafeInteger(valeur)` (et `Number.isInteger` pour ce qui se compte), sa valeur : un entier écrit `8192.0` compte.
-pub fn entier_sur(valeur: Option<&Value>) -> Option<i64> {
-    const SUR: f64 = 9_007_199_254_740_991.0;
-    let nombre = valeur?.as_number()?;
-    if let Some(entier) = nombre.as_i64() {
-        return (entier.unsigned_abs() <= SUR as u64).then_some(entier);
-    }
-    let reel = nombre.as_f64()?;
-    (reel.fract() == 0.0 && reel.abs() <= SUR).then_some(reel as i64)
-}
-
 /// Le texte d'un contenu de message (`textOf`) : un texte tel quel, les parties `text` d'une liste jointes par un
 /// saut de ligne, rien sinon.
 pub fn texte_du_contenu(contenu: Option<&Value>) -> String {
@@ -119,57 +86,13 @@ pub fn texte_du_contenu(contenu: Option<&Value>) -> String {
     }
 }
 
-/// Un nom de clé qu'un objet JavaScript range avant les autres (un indice de tableau : « 0 », « 12 »).
-fn indice(cle: &str) -> Option<u32> {
-    if cle == "0" {
-        return Some(0);
-    }
-    if cle.starts_with('0') || cle.is_empty() || !cle.bytes().all(|octet| octet.is_ascii_digit()) {
-        return None;
-    }
-    cle.parse::<u32>().ok().filter(|n| *n < u32::MAX)
-}
-
-/// Une valeur telle que `JSON.parse` la rend : dans chaque objet, les clés qui sont des indices d'abord, en ordre
-/// croissant, puis les autres dans leur ordre.
-pub fn ordre_js(valeur: Value) -> Value {
-    match valeur {
-        Value::Object(objet) => {
-            let mut indices: Vec<(u32, String, Value)> = Vec::new();
-            let mut autres = Map::new();
-            for (cle, element) in objet {
-                let element = ordre_js(element);
-                match indice(&cle) {
-                    Some(n) => indices.push((n, cle, element)),
-                    None => {
-                        autres.insert(cle, element);
-                    }
-                }
-            }
-            indices.sort_by_key(|(n, _, _)| *n);
-            let mut rangee = Map::new();
-            for (_, cle, element) in indices {
-                rangee.insert(cle, element);
-            }
-            for (cle, element) in autres {
-                rangee.insert(cle, element);
-            }
-            Value::Object(rangee)
-        }
-        Value::Array(liste) => Value::Array(liste.into_iter().map(ordre_js).collect()),
-        autre @ (Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_)) => autre,
-    }
-}
-
 /// `JSON.stringify(a) === JSON.stringify(b)` : le même texte, clés dans le même ordre.
 pub fn meme_json(a: &Value, b: &Value) -> bool {
-    serde_json::to_string(a).ok() == serde_json::to_string(b).ok()
+    crate::json::ecrire(a) == crate::json::ecrire(b)
 }
 
-/// `JSON.parse(texte)`, avec l'ordre des clés qu'il donne.
-pub fn lire_json(texte: &str) -> Option<Value> {
-    serde_json::from_str(texte).ok().map(ordre_js)
-}
+/// `JSON.parse(texte)` (l'ordre des clés de JavaScript est celui de l'écriture, `crate::json::ecrire`).
+pub use crate::json::lire as lire_json;
 
 #[cfg(test)]
 mod essais {
@@ -183,15 +106,6 @@ mod essais {
         // Un caractère de deux unités n'est jamais coupé en deux.
         assert_eq!(longueur(&court(&format!("{}🙂", "a".repeat(299)))), 299);
         assert_eq!(court("a\u{85}b"), "a\u{85}b", "U+0085 n'est pas un blanc de JavaScript");
-    }
-
-    #[test]
-    fn json_parse_range_les_indices_d_abord() {
-        let lu = lire_json(r#"{"b":1,"10":2,"a":{"2":0,"z":1,"1":2},"01":3,"0":4}"#).unwrap();
-        assert_eq!(
-            serde_json::to_string(&lu).unwrap(),
-            r#"{"0":4,"10":2,"b":1,"a":{"1":2,"2":0,"z":1},"01":3}"#
-        );
     }
 
     #[test]

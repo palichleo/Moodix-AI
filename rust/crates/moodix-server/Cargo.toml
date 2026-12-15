@@ -11,6 +11,7 @@ moodix-agent.workspace = true
 moodix-core.workspace = true
 moodix-create.workspace = true
 moodix-engines.workspace = true
+moodix-media.workspace = true
 moodix-machine.workspace = true
 moodix-models.workspace = true
 moodix-store.workspace = true
@@ -37,6 +38,11 @@ uuid.workspace = true
 [dev-dependencies]
 base64.workspace = true
 tempfile.workspace = true
+
+[[test]]
+name = "moteurs"
+# Ce programme d'essais joue aussi le faux llama-server (copié sous ce nom) : il a son propre `main`.
+harness = false
 
 [lints]
 workspace = true

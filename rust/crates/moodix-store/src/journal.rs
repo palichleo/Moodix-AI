@@ -6,7 +6,7 @@
 use rusqlite::{Connection, params};
 use serde_json::{Map, Value};
 
-use crate::texte::maintenant;
+use crate::instants::maintenant;
 
 /// La place du journal, au plus : passée, la moitié la plus ancienne part (il ne grandit jamais sans fin).
 const LIMITE: i64 = 512 * 1024;
@@ -56,7 +56,7 @@ pub fn lignes(connexion: &Connection) -> rusqlite::Result<Vec<Value>> {
     let lignes = requete.query_map([], |ligne| ligne.get::<_, String>(0))?;
     let mut lues = Vec::new();
     for ligne in lignes {
-        lues.push(serde_json::from_str(&ligne?).unwrap_or(Value::Null));
+        lues.push(moodix_core::json::lire(ligne?.as_bytes()).unwrap_or(Value::Null));
     }
     Ok(lues)
 }
