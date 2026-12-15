@@ -8,6 +8,8 @@
 //! - `conseil` : le LLM conseillé pour cette carte (lib/llm-advice.mjs).
 //! - `arbre`, `familles`, `workflows` : les dossiers d'un dossier de modèles, les familles et les workflows livrés
 //!   (lib/model-tree.mjs, lib/families.mjs, la lecture de lib/native-workflows.mjs).
+//! - `dossiers` : où chaque sorte de fichier est rangée (foldersOf de lib/generation-service.mjs).
+//! - `sources` : runner/downloads.json et les licences (lib/model-license-list.mjs).
 //!
 //! À venir : les builds de llama.cpp (lib/llama-builds.mjs).
 //!
@@ -15,6 +17,7 @@
 
 pub mod arbre;
 pub mod conseil;
+pub mod dossiers;
 pub mod faits;
 pub mod familles;
 pub mod fichiers;
@@ -22,4 +25,5 @@ pub mod gguf;
 pub mod moe;
 pub mod placement;
 pub mod profils;
+pub mod sources;
 pub mod workflows;
