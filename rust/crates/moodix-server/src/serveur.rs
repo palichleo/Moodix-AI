@@ -200,6 +200,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         let (moteurs, file) = (moteurs.clone(), file.clone());
         Box::new(move || moteurs.qui(&file).to_string())
     };
+    let bobines = routes::exports::construire(&dossiers, file.clone());
     let arret = Annulation::new();
     let controle = Controle::new(options.controle, arret.clone(), file.clone());
     let etat = Etat::new(Interieur {
@@ -214,6 +215,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         )),
         file,
         zips: moodix_media::zip::Archives::default(),
+        bobines,
         moteur_python,
         fil,
         controle,
@@ -250,6 +252,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
     ecrire_entier(&instance, dit.to_string().as_bytes()).map_err(Probleme::interne)?;
     routes::systeme::dire_statut(&etat);
     routes::medias::au_lancement(&etat);
+    routes::exports::au_lancement(&etat);
     routes::moteur_python::suivre(&etat);
     routes::catalogue::au_lancement(&etat);
     routes::systeme::au_lancement(&etat);
@@ -320,6 +323,7 @@ async fn arreter_le_travail(etat: &Etat) {
     etat.file.fermer();
     // Les moteurs rendent la carte et la mémoire avant que le serveur ne dise qu'il a fini : le moteur Python
     // (`shutdown` s'il ne fait rien, sinon arrêté avec ce qu'il a lancé), le modèle de chat, la dictée et la voix.
+    etat.bobines.fermer().await;
     etat.createur.fermer().await;
     tokio::join!(etat.moteur_python.fermer(), etat.moteurs.fermer());
     if let Err(erreur) = etat

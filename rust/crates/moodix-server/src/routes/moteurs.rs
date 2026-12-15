@@ -555,7 +555,7 @@ fn projet_nomme(valeur: Option<&str>) -> String {
 }
 
 /// Garde un son comme une prise de la conversation (les Archives de son projet).
-async fn garder(etat: &Etat, fiche: Value) -> Result<Map<String, Value>, Probleme> {
+pub(crate) async fn garder(etat: &Etat, fiche: Value) -> Result<Map<String, Value>, Probleme> {
     let ecrite = moodix_store::preferences::garde_l_historique(&moodix_store::preferences::relire(
         reglages::lire(&etat.base, Cle::Preferences).await?.as_ref(),
     ));
@@ -964,7 +964,7 @@ fn valeurs_des_llm(donnees: Option<&Value>) -> Result<Map<String, Value>, Proble
 
 /// La fiche d'une réplique écrite dans son WAV (`stamp`) : ce que le fichier dit de lui où qu'il aille. Ratée, la
 /// prise reste, et le journal le dit.
-async fn estampiller(etat: &Etat, rangee: &Map<String, Value>) {
+pub(crate) async fn estampiller(etat: &Etat, rangee: &Map<String, Value>) {
     let sorties = etat.dossiers.sorties.clone();
     let fiche = Value::Object(rangee.clone());
     let _ = tokio::task::spawn_blocking(move || {

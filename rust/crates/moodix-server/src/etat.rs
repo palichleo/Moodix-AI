@@ -42,6 +42,8 @@ pub struct Interieur {
     pub films: Arc<moodix_media::film::gardes::Gardes>,
     /// Les archives de prises demandées (POST /api/takes/zip), servies à leur adresse quelques minutes.
     pub zips: moodix_media::zip::Archives,
+    /// Les fichiers que chaque bobine garde d'elle-même (moodix-media).
+    pub bobines: std::sync::Arc<crate::routes::exports::FichiersDesBobines>,
     /// Le moteur Python des créations et son environnement.
     pub moteur_python: MoteurPython,
     /// Donné pour arrêter le serveur proprement.

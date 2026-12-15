@@ -409,3 +409,211 @@ async fn le_film_d_une_prise_et_l_onde_d_un_son_des_archives() {
     );
     arreter(lance).await;
 }
+
+async fn json_de(lance: &Lance, ligne: &str, corps: Value) -> Reponse {
+    demander(
+        lance,
+        ligne,
+        &[("Content-Type", "application/json")],
+        corps.to_string().as_bytes(),
+    )
+    .await
+}
+
+/// Les fichiers qu'une bobine garde d'elle-même, son film gardé comme prise, un fichier par prise ; au processeur,
+/// avec le FFmpeg de cette machine (sans lui, l'essai le dit et vérifie seulement les refus).
+#[tokio::test]
+async fn les_fichiers_d_une_bobine_et_ses_exports() {
+    let dossier = tempfile::tempdir().unwrap();
+    let lance = lancer_dans(dossier.path()).await;
+    let bobine_id = "00000900-0000-4000-8000-000000000000";
+    // Les refus d'abord : ils ne demandent pas FFmpeg.
+    let refus = json_de(
+        &lance,
+        "POST /api/montages/autoexport",
+        serde_json::json!({ "id": "x" }),
+    )
+    .await;
+    assert_eq!(
+        (refus.statut, refus.json()["error"].as_str()),
+        (400, Some("Bobine invalide."))
+    );
+    let refus = demander(&lance, "GET /api/montages/autoexport?project=inbox&id=x", &[], b"").await;
+    assert_eq!(refus.statut, 400);
+    let refus = json_de(
+        &lance,
+        "POST /api/montages/export",
+        serde_json::json!({ "project": "inbox", "id": bobine_id, "conversation": CONV }),
+    )
+    .await;
+    assert_eq!(
+        (refus.statut, refus.json()["error"].as_str()),
+        (404, Some("Cette bobine n’existe plus."))
+    );
+    let Some(ffmpeg) = moodix_media::ffmpeg::Ffmpeg::trouver(&dossier.path().join("nulle-part")).await else {
+        eprintln!("pas de FFmpeg sur cette machine : l'export d'une bobine n'est pas essayé");
+        arreter(lance).await;
+        return;
+    };
+    let donnees = lance.etat.dossiers.donnees.clone();
+    json_de(
+        &lance,
+        "POST /api/history/save",
+        serde_json::json!({ "id": CONV, "messages": [{ "role": "user", "content": "un renard" }] }),
+    )
+    .await;
+    std::fs::create_dir_all(donnees.join("output").join("video")).unwrap();
+    let video = donnees.join("output").join("video").join("clip.mp4");
+    let mut arguments = moodix_media::ffmpeg::debut();
+    arguments.extend(moodix_media::ffmpeg::args([
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=green:size=320x180:rate=24:duration=2",
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+    ]));
+    arguments.push(moodix_media::ffmpeg::fichier(&video));
+    moodix_media::ffmpeg::lancer(
+        &ffmpeg.ffmpeg,
+        &arguments,
+        Default::default(),
+        &moodix_core::Annulation::new(),
+        |_| {},
+    )
+    .await
+    .unwrap();
+    {
+        let base = moodix_store::Base::ouvrir(&donnees.join("moodix.sqlite")).unwrap();
+        let mut connexion = base.tenir();
+        let session = moodix_store::prises::Session::default();
+        let mut fiche = prise(VIDEO, "video", "video", "clip.mp4");
+        fiche["parameters"] = serde_json::json!({ "width": 320, "height": 180, "fps": 24, "frames": 48 });
+        moodix_store::prises::mettre(&mut connexion, &session, &fiche, true).unwrap();
+    }
+    let bobine = serde_json::json!({
+        "schemaVersion": 1, "id": bobine_id, "name": "Le phare", "format": "16:9", "width": 1344, "height": 768, "fps": 24,
+        "plans": [
+            { "id": "00000001-0000-4000-8000-000000000000", "source": { "conversationId": CONV, "runId": VIDEO }, "kind": "video", "from": 0, "to": 2 },
+            { "id": "00000002-0000-4000-8000-000000000000", "source": { "conversationId": CONV, "runId": VIDEO }, "kind": "video", "from": 0, "to": 1 },
+        ],
+        "sounds": [],
+    });
+    let gardee = json_de(
+        &lance,
+        "POST /api/montages/save",
+        serde_json::json!({ "project": "inbox", "montage": bobine }),
+    )
+    .await;
+    assert_eq!(gardee.statut, 200, "{}", String::from_utf8_lossy(&gardee.corps));
+    // Gardée : ses fichiers se font d'eux-mêmes, une fois les changements arrêtés.
+    let demandee = json_de(
+        &lance,
+        "POST /api/montages/autoexport",
+        serde_json::json!({ "project": "inbox", "id": bobine_id }),
+    )
+    .await;
+    assert_eq!(demandee.statut, 202);
+    let mut etat = Value::Null;
+    for _ in 0..600 {
+        etat = demander(
+            &lance,
+            &format!("GET /api/montages/autoexport?project=inbox&id={bobine_id}"),
+            &[],
+            b"",
+        )
+        .await
+        .json();
+        if etat["state"] == "idle" && !etat["assembly"].is_null() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let film = etat["assembly"]["file"]
+        .as_str()
+        .unwrap_or_else(|| panic!("l'assemblage de la bobine : {etat}"));
+    assert!(film.starts_with("bobines/Le phare/"), "{etat}");
+    assert!(donnees.join("output").join(film).is_file(), "{etat}");
+    // Le film exporté à la main, gardé comme prise de la conversation, sa fiche dans son fichier.
+    let refus = json_de(
+        &lance,
+        "POST /api/montages/export",
+        serde_json::json!({ "project": "inbox", "id": bobine_id, "conversation": "pas-une-conversation" }),
+    )
+    .await;
+    assert_eq!(
+        (refus.statut, refus.json()["error"].as_str()),
+        (400, Some("Conversation du film invalide."))
+    );
+    let exporte = json_de(
+        &lance,
+        "POST /api/montages/export",
+        serde_json::json!({ "project": "inbox", "id": bobine_id, "conversation": CONV }),
+    )
+    .await;
+    assert_eq!(exporte.statut, 200, "{}", String::from_utf8_lossy(&exporte.corps));
+    let fiche = exporte.json();
+    assert_eq!(
+        (
+            fiche["mediaType"].as_str(),
+            fiche["workflowName"].as_str(),
+            fiche["prompt"].as_str()
+        ),
+        (Some("video"), Some("Bobine"), Some("Le phare"))
+    );
+    assert_eq!(fiche["parameters"]["frames"], 72);
+    assert_eq!(fiche["parameters"]["watermark"], "eclipse");
+    let source = &fiche["outputs"][0]["source"];
+    let fichier = donnees
+        .join("output")
+        .join(source["subfolder"].as_str().unwrap())
+        .join(source["filename"].as_str().unwrap());
+    assert!(moodix_media::fiche::lire(&fichier).is_some(), "{}", fichier.display());
+    // Un fichier par prise, dans un dossier à lui ; le suivant dans le dossier libre suivant.
+    for attendu in ["bobines/Le phare 2", "bobines/Le phare 3"] {
+        let prises = json_de(
+            &lance,
+            "POST /api/montages/export-takes",
+            serde_json::json!({ "project": "inbox", "id": bobine_id }),
+        )
+        .await;
+        assert_eq!(prises.statut, 200, "{}", String::from_utf8_lossy(&prises.corps));
+        assert_eq!(
+            prises.json(),
+            serde_json::json!({ "folder": attendu, "files": ["01.mp4", "02.mp4"] })
+        );
+        assert!(donnees.join("output").join(attendu).join("01.mp4").is_file());
+    }
+    arreter(lance).await;
+}
+
+/// Un projet qui part : les sons apportés pour ses bobines les suivent dans « Sans projet ».
+#[tokio::test]
+async fn les_sons_d_un_projet_qui_part_suivent_ses_bobines() {
+    let dossier = tempfile::tempdir().unwrap();
+    let lance = lancer_dans(dossier.path()).await;
+    let cree = json_de(
+        &lance,
+        "POST /api/projects/save",
+        serde_json::json!({ "name": "Le port" }),
+    )
+    .await;
+    assert_eq!(cree.statut, 200, "{}", String::from_utf8_lossy(&cree.corps));
+    let projet = cree.json()["project"]["id"].as_str().unwrap().to_string();
+    let son = "aaaaaaaa-0000-4000-8000-0000000000aa.wav";
+    let sons = lance.etat.dossiers.donnees.join("montages");
+    std::fs::create_dir_all(sons.join(&projet).join("sons")).unwrap();
+    std::fs::write(sons.join(&projet).join("sons").join(son), wav()).unwrap();
+    let parti = json_de(
+        &lance,
+        "POST /api/projects/delete",
+        serde_json::json!({ "id": projet, "confirm": true }),
+    )
+    .await;
+    assert_eq!(parti.statut, 200, "{}", String::from_utf8_lossy(&parti.corps));
+    assert!(sons.join("inbox").join("sons").join(son).is_file());
+    assert!(!sons.join(&projet).exists());
+    arreter(lance).await;
+}

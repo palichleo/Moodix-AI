@@ -20,8 +20,6 @@ pub enum Domaine {
     Creation,
     /// L'agent : chat, modèles distants, demandes au modèle (`moodix-agent`).
     Agent,
-    /// Les médias : vignettes, films, ondes, exports, archives (`moodix-media`).
-    Medias,
     /// L'installation et les mises à jour (`moodix-setup`).
     Installation,
 }
@@ -151,10 +149,9 @@ mod essais {
     use super::*;
 
     #[test]
-    fn le_modele_le_plus_precis_l_emporte() {
-        let autoexport = non_portee(&Method::GET, "/api/montages/autoexport").unwrap();
-        assert_eq!(autoexport.domaine, Domaine::Medias);
-        // Les bobines d'un projet sont portées : seule la route plus précise reste à porter.
+    fn une_route_portee_n_est_plus_dans_l_inventaire() {
+        // Les bobines d'un projet et leurs fichiers sont portés, l'adresse vide aussi.
+        assert!(non_portee(&Method::GET, "/api/montages/autoexport").is_none());
         assert!(non_portee(&Method::GET, "/api/montages/inbox").is_none());
         assert!(non_portee(&Method::GET, "/api/montages").is_none());
         assert!(non_portee(&Method::GET, "/api/gallery//x").is_none());

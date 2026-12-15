@@ -9,6 +9,7 @@ mod cloud;
 pub mod creation;
 pub mod distants;
 pub mod donnees;
+pub mod exports;
 mod installation;
 pub mod llama;
 pub mod machine;
@@ -48,6 +49,7 @@ pub fn routeur(etat: Etat) -> Router {
         .merge(agent::routes())
         .merge(distants::routes())
         .merge(medias::routes())
+        .merge(exports::routes())
         .merge(installation::routes())
         .fallback(ailleurs)
         .layer(middleware::from_fn_with_state(etat.clone(), onglet_vu))

@@ -201,6 +201,7 @@
 # Les médias. Sans ancienne phrase (FFmpeg, un fichier illisible) : écrites pour le portage.
 "ffmpeg-introuvable" = "FFmpeg est introuvable : les films et les sons des bobines viendront avec lui."
 "ffmpeg-sans-source" = "Moodix ne sait pas télécharger FFmpeg pour ce système : installez-le, il sera pris."
+"ffmpeg-telechargement" = "FFmpeg manque pour écrire ce film : Moodix le télécharge ({mo} Mo). Recommencez une fois qu’il est là, dans quelques minutes."
 "ffmpeg-archive-illisible" = "L’archive de FFmpeg téléchargée ne se lit pas."
 "travail-arrete" = "Arrêté."
 "ecriture-trop-longue" = "L’écriture du fichier a dépassé le délai."
@@ -233,6 +234,8 @@
 "bobine-prise-autre-projet" = "{etiquette} : cette prise est d’un autre projet."
 "bobine-objet-3d" = "{etiquette} : un objet 3D ne va pas sur la bobine."
 "bobine-son-importe-absent" = "{etiquette} : ce son importé n’est plus sur le disque."
+"bobine-conversation-invalide" = "Conversation du film invalide."
+"bobine-conversation-autre-projet" = "Cette conversation est d’un autre projet que cette bobine."
 "bobine-trop-de-noms" = "Trop de fichiers de même nom dans le dossier de cette bobine."
 "bobine-travail-plein" = "Le dossier de travail des bobines est plein."
 "bobine-rien-de-cree" = "Aucune prise de cette bobine n’est encore créée."

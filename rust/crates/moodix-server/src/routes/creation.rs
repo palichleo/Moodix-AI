@@ -491,7 +491,7 @@ fn chat_occupe(etat: &Etat) -> bool {
 }
 
 /// Une fiche de prise comme la page la lit (`galleryView`).
-async fn vue_de_prise(etat: &Etat, fiche: &Value) -> Value {
+pub(crate) async fn vue_de_prise(etat: &Etat, fiche: &Value) -> Value {
     let Some(objet) = fiche.as_object().cloned() else {
         return fiche.clone();
     };

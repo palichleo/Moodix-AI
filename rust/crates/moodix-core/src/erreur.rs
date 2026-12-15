@@ -222,6 +222,7 @@ codes! {
     // Les médias : FFmpeg, les films assemblés, les films des prises, les sons importés, les fichiers des bobines.
     FfmpegIntrouvable => "ffmpeg-introuvable", 409;
     FfmpegSansSource => "ffmpeg-sans-source", 409;
+    FfmpegTelechargement => "ffmpeg-telechargement", 409;
     FfmpegArchiveIllisible => "ffmpeg-archive-illisible", 502;
     TravailArrete => "travail-arrete", 409;
     EcritureTropLongue => "ecriture-trop-longue", 504;
@@ -251,6 +252,8 @@ codes! {
     BobinePriseAutreProjet => "bobine-prise-autre-projet", 409;
     BobineObjet3d => "bobine-objet-3d", 409;
     BobineSonImporteAbsent => "bobine-son-importe-absent", 409;
+    BobineConversationInvalide => "bobine-conversation-invalide", 400;
+    BobineConversationAutreProjet => "bobine-conversation-autre-projet", 409;
     BobineTropDeNoms => "bobine-trop-de-noms", 409;
     BobineTravailPlein => "bobine-travail-plein", 409;
     BobineRienDeCree => "bobine-rien-de-cree", 400;

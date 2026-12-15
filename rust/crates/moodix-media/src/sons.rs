@@ -251,6 +251,41 @@ impl Sons {
         self.dossier.join(projet).join("sons")
     }
 
+    /// Un projet qui part : ses sons suivent ses bobines dans `vers` (`moveProject` de lib/montages.mjs), chacun
+    /// nommé par un identifiant à lui, jamais écrit par-dessus un autre ; son dossier part une fois vide.
+    pub fn deplacer_projet(&self, de: &str, vers: &str) -> io::Result<usize> {
+        let (source, cible) = (
+            self.dossier_de(projet(de).map_err(io::Error::other)?),
+            self.dossier_de(projet(vers).map_err(io::Error::other)?),
+        );
+        if source == cible {
+            return Ok(0);
+        }
+        let noms = match fs::read_dir(&source) {
+            Ok(lus) => lus
+                .filter_map(Result::ok)
+                .map(|entree| entree.file_name())
+                .collect::<Vec<_>>(),
+            Err(erreur) if erreur.kind() == io::ErrorKind::NotFound => return Ok(0),
+            Err(erreur) => return Err(erreur),
+        };
+        let mut deplaces = 0;
+        for nom in noms {
+            let place = cible.join(&nom);
+            if fs::symlink_metadata(&place).is_ok() {
+                continue;
+            }
+            fs::create_dir_all(&cible)?;
+            moodix_core::fichiers::renommer_avec_reessai(&source.join(&nom), &place, 50)?;
+            deplaces += 1;
+        }
+        let _ = fs::remove_dir(&source);
+        if let Some(parent) = source.parent() {
+            let _ = fs::remove_dir(parent);
+        }
+        Ok(deplaces)
+    }
+
     /// Le fichier `envoye` (reçu de la page, `nom` sur l'ordinateur), apporté aux bobines de `projet` : sa carte.
     /// `travail` : un dossier de l'application où il est converti. Ce qui a été envoyé part dans tous les cas.
     pub async fn ajouter(

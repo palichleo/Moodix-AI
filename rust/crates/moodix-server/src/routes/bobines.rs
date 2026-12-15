@@ -1,13 +1,13 @@
 //! Les bobines d'un projet (`moodix_store::bobines`) et sa Distribution (`moodix_store::distribution`) : listées,
 //! relues, gardées, renommées, mises de côté, revenues ; les membres ajoutés, changés, retirés.
 //!
-//! Ce qui demande le moteur ou FFmpeg (les sons importés, les films, l'export) est porté à l'étape 7 ; ce qui
+//! Les sons importés et les films : `medias.rs` ; les fichiers des bobines et leur export : `exports.rs` ; ce qui
 //! garde une image comme prise (`/api/distribution/import`) est avec les prises (`routes/donnees.rs`).
 
 use axum::Router;
 use axum::body::Body;
 use axum::extract::State;
-use axum::http::{HeaderMap, Method, StatusCode, Uri};
+use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::routing::{get as route_get, post as route_post};
 use moodix_core::{Code, Probleme};
 use moodix_store::{bobines, distribution, js};
@@ -15,11 +15,11 @@ use serde_json::{Map, Value, json};
 
 use crate::corps;
 use crate::etat::Etat;
-use crate::inventaire::{RouteConnue, ailleurs, non_portee, reponse_non_portee};
+use crate::inventaire::{RouteConnue, ailleurs};
 use crate::reponse::{Resultat, json};
 
-// Un chemin à paramètre prend aussi ce qu'une autre méthode y demande (`POST /api/montages/export`, pas encore
-// portée) : ce qu'il ne sait pas faire va où le reste du serveur l'envoie (`ailleurs`), pas à un 405.
+// Un chemin à paramètre prend aussi ce qu'une autre méthode y demande (`POST /api/montages/{projet}`) : ce qu'il ne
+// sait pas faire va où le reste du serveur l'envoie (`ailleurs`), pas à un 405.
 // Et un GET sur un chemin écrit (`GET /api/montages/save`) est lu comme l'ancien serveur le lisait : un projet
 // « save », invalide.
 pub fn routes() -> Router<Etat> {
@@ -68,11 +68,7 @@ fn segments(uri: &Uri, prefixe: &str) -> Result<Vec<String>, Probleme> {
 }
 
 /// Les bobines d'un projet, puis l'une d'elles par son identifiant.
-async fn lire_bobines(State(etat): State<Etat>, uri: Uri) -> Resultat {
-    // `GET /api/montages/autoexport` (étape 7) est plus précis que `{projet}`.
-    if let Some(route) = non_portee(&Method::GET, uri.path()) {
-        return Ok(reponse_non_portee(route));
-    }
+pub(crate) async fn lire_bobines(State(etat): State<Etat>, uri: Uri) -> Resultat {
     let segments = segments(&uri, "/api/montages/")?;
     match segments.as_slice() {
         [projet] => {
@@ -100,6 +96,16 @@ async fn enregistrer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) 
     let bobine = corps.get("montage").cloned().unwrap_or(Value::Null);
     let archiver = corps.get("archive") == Some(&Value::Bool(true));
     let gardee = bobines::enregistrer(&etat.base, projet, &bobine, archiver).await?;
+    // Les sons apportés qu'elle nomme, et ceux que son « Annuler » peut ramener (`held`) ; ses fichiers suivent.
+    let tenus: Vec<String> = corps
+        .get("held")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .take(256)
+        .filter_map(|son| son.as_str().map(str::to_string))
+        .collect();
+    super::exports::apres_un_changement(&etat, projet_de(projet), &gardee, &tenus);
     Ok(json(StatusCode::OK, &gardee))
 }
 
@@ -116,6 +122,7 @@ async fn renommer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> 
     bobines::projet_requis(&etat.base, projet).await?;
     let nom = corps.get("name").cloned().unwrap_or(Value::Null);
     let renommee = bobines::renommer(&etat.base, projet, texte(&corps, "id"), &nom).await?;
+    super::exports::apres_un_changement(&etat, projet_de(projet), &renommee, &[]);
     Ok(json(
         StatusCode::OK,
         &json!({ "id": renommee["id"], "name": renommee["name"] }),
@@ -156,4 +163,9 @@ async fn retirer_membre(State(etat): State<Etat>, entetes: HeaderMap, corps: Bod
         StatusCode::OK,
         &distribution::retirer(&etat.base, texte(&corps, "project"), &id).await?,
     ))
+}
+
+/// Le projet d'une demande comme les fichiers des bobines le nomment : « Sans projet » quand rien n'est dit.
+fn projet_de(projet: &str) -> &str {
+    if projet.is_empty() { "inbox" } else { projet }
 }
