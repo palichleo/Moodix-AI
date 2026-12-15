@@ -10,7 +10,7 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { demarrer, demander, preparer } from './serveurs.mjs';
+import { demarrer, demander, navigateur, navigateurPresent, preparer } from './serveurs.mjs';
 
 const ici = dirname(fileURLToPath(import.meta.url)),
   rust = join(ici, '..'),
@@ -27,10 +27,10 @@ const verifier = (nom, vrai, detail = '') => {
 };
 
 /** Le serveur Rust relancé sur un dossier déjà repris (sans nouvelle reprise). */
-async function relancer(dossiers) {
+async function relancer(dossiers, port = 0) {
   const processus = spawn(
     moodix,
-    ['serve', '--port', '0', '--data-dir', dossiers.nouvelles, '--models-dir', dossiers.modeles, '--public-dir', join(depot, 'public')],
+    ['serve', '--port', String(port), '--data-dir', dossiers.nouvelles, '--models-dir', dossiers.modeles, '--public-dir', join(depot, 'public')],
     { cwd: depot, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, RUST_LOG: 'warn', MOODIX_COFFRE: 'fichier' } },
   );
   const url = await new Promise((ok, non) => {
@@ -371,6 +371,42 @@ else {
     verifier('un message pendant une création est refusé', refus.statut === 409 && refus.corps?.code === 'boucle-generation-gpu', `${refus.statut} ${refus.corps?.code}`);
     await api.attendre(tour.id, ['fini', 'echec', 'interrompu'], 90000);
     await seules(false);
+  }
+}
+
+// 15. La vraie page ouverte pendant une réponse, le serveur tué net puis relancé sur le même port : la page reprend
+// sa clé et son fil, apprend que le tour a fini (repris « interrompu » au lancement) et rend la main, ce qui était
+// reçu gardé. Sans navigateur sans fenêtre, passé.
+if (!navigateurPresent()) console.log('aucun navigateur sans fenêtre : la page relancée est passée.');
+else {
+  await api.lire('/api/start', {});
+  const port = Number(new URL(serveur.url).port);
+  const page = await navigateur(join(racine, 'profil'));
+  const vrai = async (condition, delai) => {
+    for (const fin = Date.now() + delai; Date.now() < fin; await pause(200)) if (await page.evaluer(`Boolean(${condition})`)) return true;
+    return false;
+  };
+  try {
+    await page.envoyer('Page.navigate', { url: serveur.url });
+    await vrai(`document.querySelector('#prompt') && document.readyState === 'complete' && !document.querySelector('#welcome')?.hidden`, 30000);
+    await pause(800);
+    await page.evaluer(`(() => { const p = document.querySelector('#prompt'); p.value = 'Lentement. {{lent:60}}'; p.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+    await vrai(`!document.querySelector('#send').disabled`, 15000);
+    await page.evaluer(`document.querySelector('#chat-form').requestSubmit(); true`);
+    await vrai(`document.querySelector('#messages')?.textContent?.includes('mot2')`, 20000);
+    await pause(2000);
+    await serveur.tuer();
+    serveur = await relancer(dossiers, port);
+    api = client(serveur);
+    const libre = await vrai(
+      `document.querySelector('#cancel')?.hidden !== false && !document.querySelector('.message-avatar.is-thinking') && document.querySelector('.message-actions')`,
+      30000,
+    );
+    const dit = await page.evaluer(`document.querySelector('#messages')?.textContent ?? ''`);
+    verifier('la page ouverte, le serveur relancé pendant une réponse : la page rend la main', libre);
+    verifier('… avec ce qui était reçu, et la coupure dite', /mot0 mot1 /.test(dit) && dit.includes('La connexion a été interrompue.'), JSON.stringify(dit.slice(-80)));
+  } finally {
+    await page.fermer();
   }
 }
 
