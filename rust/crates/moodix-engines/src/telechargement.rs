@@ -144,10 +144,6 @@ impl Telechargements {
         })
     }
 
-    pub fn en_cours(&self) -> bool {
-        self.travail().etat == "running"
-    }
-
     pub fn annuler(&self) {
         if let Some(annulation) = self.annulation.lock().unwrap_or_else(PoisonError::into_inner).as_ref() {
             annulation.annuler();
