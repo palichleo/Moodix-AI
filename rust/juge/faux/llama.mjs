@@ -1,0 +1,60 @@
+// Faux llama-server du juge (d'après tests/fixtures/fake-engine.mjs) : lancé par le relais `llama-server(.exe)`,
+// avec les arguments que le serveur donne au vrai. Il ne charge aucun modèle. Il garde le corps exact de chaque
+// requête reçue (`MOODIX_FAUX_JOURNAL/llama/NNNN.json` : { adresse, corps }), pour comparer au caractère près le
+// texte que l'ancien et le nouveau serveur envoient au modèle.
+import http from 'node:http';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { surveillerParent } from './commun.mjs';
+
+const args = process.argv.slice(2);
+if (args[0] === '--version') {
+  // Comme llama-server le dit, sur sa sortie d'erreur.
+  console.error('version: 1 (juge)\nbuilt with node');
+  process.exit(0);
+}
+const arg = name => args[args.indexOf(name) + 1];
+if (!args.includes('--offline') || arg('--host') !== '127.0.0.1') process.exit(2);
+surveillerParent();
+const cle = arg('--api-key');
+const journal = process.env.MOODIX_FAUX_JOURNAL ? join(process.env.MOODIX_FAUX_JOURNAL, 'llama') : null;
+if (journal) mkdirSync(journal, { recursive: true });
+let recues = 0;
+console.log(`Modèle lancé : ${arg('-m')}`);
+
+const evenement = valeur => `data: ${JSON.stringify(valeur)}\n\n`;
+
+const serveur = http.createServer(async (req, res) => {
+  if (req.url === '/health') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end('{"status":"ok"}');
+  }
+  if (req.headers.authorization !== `Bearer ${cle}`) {
+    res.writeHead(401);
+    return res.end();
+  }
+  const morceaux = [];
+  for await (const morceau of req) morceaux.push(morceau);
+  const brut = Buffer.concat(morceaux).toString('utf8');
+  if (journal) {
+    recues += 1;
+    writeFileSync(join(journal, String(recues).padStart(4, '0') + '.json'), JSON.stringify({ adresse: req.url, corps: brut }));
+  }
+  const corps = JSON.parse(brut);
+  if (req.url === '/v1/chat/completions/input_tokens' || req.url === '/tokenize') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ input_tokens: 321 }));
+  }
+  const reponse = 'Bonjour, je suis le faux modèle du juge.';
+  if (corps.stream === false) {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ choices: [{ index: 0, message: { role: 'assistant', content: reponse }, finish_reason: 'stop' }] }));
+  }
+  res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+  res.write(evenement({ choices: [{ index: 0, delta: { reasoning_content: 'Je réfléchis. ' } }] }));
+  res.write(evenement({ choices: [{ index: 0, delta: { content: reponse } }] }));
+  res.write(evenement({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }));
+  res.write(evenement({ choices: [], usage: { prompt_tokens: 321, completion_tokens: 9, total_tokens: 330 } }));
+  res.end('data: [DONE]\n\n');
+});
+serveur.listen(Number(arg('--port')), '127.0.0.1');

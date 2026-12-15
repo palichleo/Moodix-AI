@@ -162,6 +162,17 @@ codes! {
     RepriseSourceIntrouvable => "reprise-source-introuvable", 400;
     RepriseBaseExistante => "reprise-base-existante", 409;
     PlaceInsuffisante => "place-insuffisante", 507;
+    // Les téléchargements (moodix-net) ; les phrases de lib/model-downloads.mjs.
+    TelechargementAdresseRefusee => "telechargement-adresse-refusee", 400;
+    TelechargementCoupe => "telechargement-coupe", 502;
+    TelechargementAccesRefuse => "telechargement-acces-refuse", 403;
+    TelechargementSourceRepond => "telechargement-source-repond", 502;
+    TelechargementSourceChangee => "telechargement-source-changee", 502;
+    TelechargementIncomplet => "telechargement-incomplet", 502;
+    TelechargementEmpreinte => "telechargement-empreinte", 502;
+    TelechargementTropGros => "telechargement-trop-gros", 502;
+    TelechargementArrete => "telechargement-arrete", 409;
+    DisquePlein => "disque-plein", 507;
     // Ce que personne n'a prévu : le détail va dans le journal, jamais à la page.
     ErreurInattendue => "erreur-inattendue", 500;
 }

@@ -1,6 +1,7 @@
 //! Moodix, le programme. Un seul programme, deux processus : la fenêtre (à venir, `moodix`) lance le serveur
 //! (`moodix serve`), qui vit à part : la fenêtre peut planter sans arrêter une création.
 
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -49,6 +50,14 @@ enum Commande {
         /// Le dossier des données (sinon `MOODIX_DONNEES`, le choix de l'installeur, ou celui du système).
         #[arg(long = "data-dir")]
         donnees: Option<PathBuf>,
+    },
+    /// Garde un programme lancé par le serveur (Mac) : le tue avec son groupe si le serveur `pid` disparaît.
+    #[command(hide = true)]
+    Garde {
+        pid: u32,
+        /// Le programme et ses arguments, après `--`.
+        #[arg(last = true, required = true)]
+        commande: Vec<OsString>,
     },
 }
 
@@ -140,15 +149,40 @@ async fn servir(port: u16, dossiers: Dossiers) -> Result<(), Probleme> {
 
 fn main() -> ExitCode {
     let Ligne { commande } = Ligne::parse();
-    let (port, donnees, modeles, page) = match commande {
+    match commande {
         Commande::Serve {
             port,
             donnees,
             modeles,
             page,
-        } => (port, donnees, modeles, page),
-        Commande::Reprendre { ancien, donnees } => return reprendre(ancien, donnees),
+        } => serve(port, donnees, modeles, page),
+        Commande::Garde { pid, commande } => garde(pid, &commande),
+        Commande::Reprendre { ancien, donnees } => reprendre(ancien, donnees),
+    }
+}
+
+/// `moodix garde <pid> -- programme …` (moodix_machine::processus::garde).
+fn garde(pid: u32, commande: &[OsString]) -> ExitCode {
+    let Some((programme, arguments)) = commande.split_first() else {
+        return ExitCode::FAILURE;
     };
+    #[cfg(unix)]
+    {
+        let code = moodix_machine::processus::garde::garder(pid, programme, arguments);
+        ExitCode::from(u8::try_from(code).unwrap_or(1))
+    }
+    #[cfg(not(unix))]
+    {
+        eprintln!("moodix garde ({pid}, {programme:?} {arguments:?}) ne sert que sous Mac.");
+        ExitCode::FAILURE
+    }
+}
+
+fn serve(port: u16, donnees: Option<PathBuf>, modeles: Option<PathBuf>, page: Option<PathBuf>) -> ExitCode {
+    // Sous Mac, chaque programme lancé passe par `moodix garde` : ce programme-ci.
+    if let Ok(programme) = std::env::current_exe() {
+        moodix_machine::processus::definir_gardien(programme, vec!["garde".into()]);
+    }
     let Some((donnees, modeles)) = chemins::resoudre(donnees, modeles) else {
         eprintln!("Aucun dossier des données par défaut sur ce système : donnez-le avec --data-dir.");
         return ExitCode::FAILURE;

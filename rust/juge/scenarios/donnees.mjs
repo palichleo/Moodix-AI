@@ -1,0 +1,47 @@
+// Les fiches (étape 2) : projets, une conversation enregistrée, renommée, déplacée, mise à la corbeille et rendue,
+// les listes des Archives, des références, des bobines, de la Distribution, les préférences.
+const conversation = '11111111-1111-4111-8111-111111111111';
+export default {
+  nom: 'donnees',
+  preparation: 'vide',
+  etapes: [
+    { chemin: '/api/projects' },
+    { methode: 'POST', chemin: '/api/projects/save', corps: { name: 'Projet du juge' }, garder: { projet: r => r.project.id } },
+    { methode: 'POST', chemin: '/api/projects/save', corps: { name: '' } },
+    { chemin: '/api/projects' },
+    {
+      methode: 'POST',
+      chemin: '/api/history/save',
+      corps: {
+        id: conversation,
+        projectId: 'inbox',
+        incomplete: false,
+        messages: [
+          { role: 'user', content: 'Une forêt la nuit, été comme hiver' },
+          { role: 'assistant', content: 'Voici une idée de forêt.' },
+        ],
+      },
+    },
+    { chemin: '/api/history' },
+    { chemin: `/api/history/${conversation}` },
+    { methode: 'POST', chemin: '/api/history/rename', corps: { id: conversation, title: 'Forêt du juge' } },
+    { methode: 'POST', chemin: '/api/projects/move', corps: { id: conversation, projectId: '{{projet}}' } },
+    { chemin: `/api/takes/preview?project={{projet}}&conversation=${conversation}` },
+    { chemin: `/api/gallery/${conversation}?images=0` },
+    { chemin: '/api/library?images=0' },
+    { chemin: '/api/takes/conversations' },
+    { chemin: '/api/project-gallery/{{projet}}?images=0' },
+    { chemin: '/api/resources' },
+    { chemin: '/api/montages/inbox' },
+    { chemin: '/api/distribution/inbox' },
+    { methode: 'POST', chemin: '/api/preferences', corps: { watermark: 'aucun' } },
+    { methode: 'POST', chemin: '/api/preferences', corps: { saveHistory: true } },
+    { methode: 'POST', chemin: '/api/history/delete', corps: { id: conversation } },
+    { methode: 'POST', chemin: '/api/history/delete', corps: { id: conversation, confirm: true } },
+    { chemin: '/api/history/trash' },
+    { methode: 'POST', chemin: '/api/history/restore', corps: { id: conversation } },
+    { chemin: '/api/history' },
+    { methode: 'POST', chemin: '/api/projects/delete', corps: { id: '{{projet}}', confirm: true } },
+    { chemin: '/api/projects' },
+  ],
+};

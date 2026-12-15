@@ -12,10 +12,11 @@ Ce qui a été porté, et ce qui a été laissé de côté exprès : `rust/PORTA
 |---|---|---|---|
 | `moodix-core` | erreurs et textes, dossiers, écritures sûres, signal d'arrêt, fil d'événements, file de travail | — | 1 |
 | `moodix-store` | la base SQLite, ses migrations, la reprise de l'ancien dossier, les fiches | core | 1, 2 |
+| `moodix-net` | le client HTTP partagé (reqwest, rustls avec ring, racines du système ; https seulement, http vers 127.0.0.1 pour les essais), les téléchargements qui reprennent (`.partie`, `Range` + `If-Range`) et se vérifient (SHA-256) | core | 3, 4 |
 | `moodix-machine` | cartes, mémoire, disque, processus liés à Moodix, fichiers et dossiers du système | core | 3, 4 |
-| `moodix-models` | GGUF, safetensors, placement, bibliothèque, versions, téléchargements, builds llama.cpp | core, machine | 3 |
-| `moodix-engines` | llama.cpp du chat, moteur Python des créations, dictée, voix | core, machine, models | 4 |
-| `moodix-media` | vignettes, ondes, films des prises, export des bobines avec FFmpeg, ZIP | core, machine | 7 |
+| `moodix-models` | GGUF, safetensors, placement, bibliothèque, versions, téléchargements, builds llama.cpp | core, machine, net | 3 |
+| `moodix-engines` | llama.cpp du chat, moteur Python des créations, dictée, voix | core, machine, net, models | 4 |
+| `moodix-media` | vignettes, ondes, films des prises, export des bobines avec FFmpeg, ZIP | core, machine, net | 7 |
 | `moodix-create` | propositions, créations, séries, reprises, Studio, maquette, cloud | core, store, machine, models, engines, media | 5 |
 | `moodix-agent` | la boucle d'une demande, le texte envoyé aux modèles, les outils, les modèles distants | core, store, engines, create | 6 |
 | `moodix-server` | HTTP, sécurité, page, événements, routes, assemblage | toutes | 1, puis chaque étape |
@@ -49,12 +50,15 @@ Règles :
   `moodix.instance` ; la fenêtre peut planter sans arrêter une création, le serveur n'est pas tué avec elle.
 - **Les médias restent des fichiers** (sorties, pièces jointes, références, vignettes, sons), avec leurs réglages
   dedans comme aujourd'hui ; la base dit où ils sont.
-- **Processus enfants liés à Moodix** (`moodix-machine::processus`, étape 4) : sous Windows, chaque programme lancé
-  (llama-server, Python, FFmpeg) entre dans un Job Object du serveur avec « tuer à la fermeture » : le serveur
-  mort, le système tue l'arbre entier (ffmpeg compris). Sous Linux : `prctl(PR_SET_PDEATHSIG, SIGKILL)` dans l'enfant
-  et un groupe de processus à lui, tué en entier à l'arrêt. Sous Mac (pas de PDEATHSIG) : l'enfant est lancé par
-  `moodix garde <pid> -- programme …`, un petit processus du même programme qui surveille le serveur (kqueue,
-  `NOTE_EXIT`) et tue le groupe s'il disparaît. L'arrêt propre arrête d'abord chaque moteur par son protocole.
+- **Processus enfants liés à Moodix** (`moodix-machine::processus`) : sous Windows, chaque programme lancé
+  (llama-server, Python, FFmpeg) entre dans un Job Object à lui avec « tuer à la fermeture » ; il est créé suspendu
+  et relâché une fois dans son Job : le serveur mort, le système tue l'arbre entier (ffmpeg compris). Sous Linux et
+  Mac : l'enfant est lancé par `moodix garde <pid> -- programme …`, un petit processus du même programme, chef d'un
+  groupe neuf, qui surveille le serveur (Linux : `pidfd_open` et `poll` ; Mac : kqueue, `NOTE_EXIT` ; à défaut, son
+  parent regardé) et tue le groupe entier s'il disparaît, petits-enfants compris. Pas de `PR_SET_PDEATHSIG` : il suit
+  la mort du fil qui a lancé, et laisse les petits-enfants. Partout, quand le programme (ou son gardien) finit, ce
+  qu'il a lancé et qui tourne encore est tué. L'arrêt propre arrête d'abord chaque moteur par son protocole, puis
+  `SIGTERM` au groupe (que le gardien laisse au programme), puis la force.
 - **Clés d'API** (OpenRouter, Claude, Runware, le jeton Hugging Face, le compte ChatGPT) : dans le coffre du système
   (Gestionnaire d'identification Windows, Trousseau Mac, Secret Service Linux), par la bibliothèque `keyring`, sous
   le service « Moodix ». Sans coffre (un Linux sans Secret Service) : un fichier `cles.json` du dossier des données,
@@ -233,7 +237,10 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
 
 - `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`,
   `cargo deny check` (dans `rust/`).
-- Linux : `rust/outils/linux.sh` (Docker, image `rust` officielle).
+- Linux : `rust/outils/linux.sh` (Docker, image `rust` officielle) : fmt, clippy et les essais.
+- Mac, sans Mac : `cargo clippy --target aarch64-apple-darwin --all-targets -p <crate>` vérifie les crates sans code C
+  (toutes sauf `moodix-store` et ce qui en dépend : SQLite se compile en C et demande le SDK d'Apple). Rien n'est
+  lancé ni essayé sur Mac tant qu'aucun Mac (ou machine d'intégration Mac) n'est disponible.
 - Le juge (`rust/juge/`) pose les mêmes demandes à l'ancien et au nouveau serveur et compare les réponses.
 - La page servie par Rust : `moodix serve --port 0 --data-dir <vide> --public-dir public`, puis le contrôle
   d'interface (`MOODIX_CHECK_SERVEUR`, voir `scripts/check-ui.mjs`).
