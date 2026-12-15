@@ -44,7 +44,7 @@ Les scénarios déjà écrits (`scenarios/*.mjs`) couvrent une petite part de ch
 | output-presence.mjs | 236 | J+R | ✓ `scenarios/reprise.mjs` (étape `avant` : un fichier effacé à la main), `medias.rs` |
 | erase-media.mjs | 390 | J+R, Rust | ✓ `scenarios/reprise.mjs`, `prises/essais.rs`, `effacement.rs` ; ce que le modèle lit d'une prise de la corbeille : étape 6 |
 | objects-3d.mjs | 314 | J+R | |
-| takes-zip.mjs | 140 | J+R | l'écriture : essais Rust (moodix-media `zip`) ; la route attend la galerie |
+| takes-zip.mjs | 140 | J+R | essais Rust (moodix-media `zip`, moodix-server `tests/medias.rs`) |
 | distribution.mjs | 334 | J+R, J+F | la voix (faux llama-server de la voix) |
 | resources.mjs | 703 | J+R, J+F | les références, lues par le modèle |
 
@@ -117,9 +117,9 @@ Les scénarios déjà écrits (`scenarios/*.mjs`) couvrent une petite part de ch
 | Essai | Lignes | Sorte | Remarque |
 |---|---|---|---|
 | thumbnails.mjs | 462 | J+R | |
-| take-film.mjs | 394 | J+F | converti en essais Rust (moodix-media `film`, `film::gardes`, avec le FFmpeg du système) ; les routes `/media/films` attendent la galerie |
+| take-film.mjs | 394 | J+F | converti en essais Rust (moodix-media `film`, `film::gardes`, avec le FFmpeg du système)  ; routes `/media/films`, `/media/strips`, `/media/waves` : moodix-server `tests/medias.rs` |
 | montage-sounds.mjs | 418 | J+F | converti en essais Rust (moodix-media `sons`, moodix-server `tests/medias.rs`, FFmpeg du système) |
-| reel-export.mjs | 952 | J+F | converti en essais Rust (moodix-media `bobine::travaux`, une fausse écriture) ; la route `autoexport` attend la galerie |
+| reel-export.mjs | 952 | J+F | converti en essais Rust (moodix-media `bobine::travaux`, une fausse écriture) ; la route `autoexport` reste à brancher (voir PORTAGE.md) |
 
 ## Serveur, fenêtre, mises à jour (`scenarios/systeme.mjs`, `scenarios/installation.mjs`)
 

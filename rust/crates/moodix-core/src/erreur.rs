@@ -239,6 +239,9 @@ codes! {
     ImagesIntrouvables => "images-introuvables", 404;
     PriseSansFilm => "prise-sans-film", 404;
     FilmNonGarde => "film-non-garde", 500;
+    AucunFichierATelecharger => "aucun-fichier-a-telecharger", 404;
+    ArchiveTropLourde => "archive-trop-lourde", 413;
+    ArchivePartie => "archive-partie", 404;
     // Les builds officiels de llama.cpp (moodix-models::llama).
     LlamaGithubRepond => "llama-github-repond", 502;
     LlamaSansFichier => "llama-sans-fichier", 502;

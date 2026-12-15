@@ -183,6 +183,39 @@ pub async fn ecrire<W: AsyncWrite + Unpin>(fichiers: &[FichierZip], sortie: &mut
     sortie.flush().await
 }
 
+/// Les archives demandées, gardées quelques minutes à une adresse à elles (`/media/zips/<id>`).
+#[derive(Debug, Default)]
+pub struct Archives {
+    gardees: std::sync::Mutex<std::collections::HashMap<String, (Vec<FichierZip>, std::time::Instant)>>,
+}
+
+/// Le temps qu'une archive demandée reste à son adresse.
+pub const GARDEE: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+
+impl Archives {
+    /// Garde `fichiers` sous un identifiant neuf (et oublie celles de plus de `GARDEE`).
+    pub fn garder(&self, fichiers: Vec<FichierZip>) -> String {
+        let id = uuid::Uuid::new_v4().to_string();
+        let mut gardees = self.gardees.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        gardees.retain(|_, (_, quand)| quand.elapsed() <= GARDEE);
+        gardees.insert(id.clone(), (fichiers, std::time::Instant::now()));
+        id
+    }
+
+    pub fn lire(&self, id: &str) -> Option<Vec<FichierZip>> {
+        let gardees = self.gardees.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        gardees
+            .get(id)
+            .filter(|(_, quand)| quand.elapsed() <= GARDEE)
+            .map(|(fichiers, _)| fichiers.clone())
+    }
+}
+
+/// Le nom de l'archive de `nombre` prises : « Moodix · 3 prises.zip ».
+pub fn nom_d_archive(nombre: usize) -> String {
+    format!("Moodix · {nombre} {}.zip", if nombre > 1 { "prises" } else { "prise" })
+}
+
 #[cfg(test)]
 mod essais {
     use super::*;

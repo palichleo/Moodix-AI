@@ -35,6 +35,10 @@ pub struct Interieur {
     pub file: Arc<File>,
     /// FFmpeg, trouvé la première fois qu'un média en a besoin (moodix-media).
     pub ffmpeg: Arc<moodix_media::ffmpeg::Outil>,
+    /// Les films des prises gardés avec leur vignette, lus une prise à la fois (moodix-media).
+    pub films: Arc<moodix_media::film::gardes::Gardes>,
+    /// Les archives de prises demandées (POST /api/takes/zip), servies à leur adresse quelques minutes.
+    pub zips: moodix_media::zip::Archives,
     /// Donné pour arrêter le serveur proprement.
     pub arret: Annulation,
     /// La machine : l'ordinateur en direct (moodix-machine).

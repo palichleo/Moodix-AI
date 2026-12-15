@@ -122,13 +122,19 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
     })?;
     let adresse = ecoute.local_addr().map_err(Probleme::interne)?;
     let fil = Fil::new(GARDES);
+    let file = File::new(Some(fil.clone()));
     let etat = Etat::new(Interieur {
         installation: installation(&dossiers),
         revision: revision(&page),
         jeton: hex::encode(rand::random::<[u8; 32]>()),
         secret_medias,
         port: adresse.port(),
-        file: File::new(Some(fil.clone())),
+        films: std::sync::Arc::new(moodix_media::film::gardes::Gardes::new(
+            moodix_store::vignettes::dossier(&dossiers.donnees),
+            file.clone(),
+        )),
+        file,
+        zips: moodix_media::zip::Archives::default(),
         fil,
         arret: Annulation::new(),
         ffmpeg: std::sync::Arc::new(moodix_media::ffmpeg::Outil::new(

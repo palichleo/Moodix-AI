@@ -207,6 +207,10 @@
 "images-introuvables" = "Images introuvables."
 "prise-sans-film" = "Cette prise n’a ni images ni son à montrer."
 "film-non-garde" = "Le film de cette prise n’a pas pu être gardé."
+# Le ZIP des prises choisies dans les Archives (server.mjs, lib/takes-zip.mjs).
+"aucun-fichier-a-telecharger" = "Aucun fichier à télécharger."
+"archive-trop-lourde" = "Trop lourd pour une seule archive : choisissez moins de prises."
+"archive-partie" = "Cette archive n’est plus là : choisissez de nouveau les prises."
 # Les builds de llama.cpp (moodix-models).
 "llama-github-repond" = "GitHub répond {statut} pour les versions de llama.cpp."
 "llama-sans-fichier" = "La dernière version de llama.cpp ne donne aucun fichier à télécharger."
