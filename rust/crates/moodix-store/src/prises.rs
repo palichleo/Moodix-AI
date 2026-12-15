@@ -1093,8 +1093,11 @@ pub fn listes(
         listes.entry((*id).to_string()).or_default();
     }
     for liste in listes.values_mut() {
-        for creation in liste.iter_mut() {
-            *creation = session.avec_copies(creation, images, None);
+        // Les copies de la session seulement quand on les demande et qu'il y en a : 10 000 fiches ne se recopient pas.
+        if images && !tenir(&session.copies).is_empty() {
+            for creation in liste.iter_mut() {
+                *creation = session.avec_copies(creation, images, None);
+            }
         }
         trier(liste);
     }

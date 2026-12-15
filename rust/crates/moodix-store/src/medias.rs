@@ -216,7 +216,7 @@ impl Presence {
     }
 
     /// Si la sortie `rang` d'une création n'est plus là : retirée, ou son fichier effacé à la main.
-    pub fn partie(&self, creation: &Value, rang: usize) -> bool {
+    pub fn partie(&self, creation: &serde_json::Map<String, Value>, rang: usize) -> bool {
         let sortie = creation.get("outputs").and_then(|sorties| sorties.get(rang));
         if sortie.and_then(|sortie| sortie.get("removed")) == Some(&Value::Bool(true)) {
             return true;
@@ -293,18 +293,22 @@ mod essais {
         fs::write(racine.join("image").join("la.png"), b"png").unwrap();
         let creation = |dossier: &str, nom: &str| json!({"provider": "native", "outputs": [{"source": {"filename": nom, "subfolder": dossier, "type": "output"}}]});
         let presence = Presence::lire(&racine);
-        assert!(!presence.partie(&creation("image", "la.png"), 0));
-        assert!(presence.partie(&creation("image", "partie.png"), 0));
+        assert!(!presence.partie(creation("image", "la.png").as_object().unwrap(), 0));
+        assert!(presence.partie(creation("image", "partie.png").as_object().unwrap(), 0));
         // Le dossier `objet` effacé lui-même : ses fichiers sont partis.
-        assert!(presence.partie(&creation("objet", "x.glb"), 0));
-        assert!(presence.partie(&json!({"outputs": [{"removed": true}]}), 0));
+        assert!(presence.partie(creation("objet", "x.glb").as_object().unwrap(), 0));
+        assert!(presence.partie(json!({"outputs": [{"removed": true}]}).as_object().unwrap(), 0));
         // Un ComfyUI d'avant n'est pas vérifiable ici.
-        assert!(!presence.partie(
-            &json!({"outputs": [{"source": {"filename": "x", "subfolder": "z"}}]}),
-            0
-        ));
+        assert!(
+            !presence.partie(
+                json!({"outputs": [{"source": {"filename": "x", "subfolder": "z"}}]})
+                    .as_object()
+                    .unwrap(),
+                0
+            )
+        );
         // Le dossier des sorties qui ne se lit pas : tout est montré.
         let ailleurs = Presence::lire(&dossier.path().join("absent"));
-        assert!(!ailleurs.partie(&creation("image", "partie.png"), 0));
+        assert!(!ailleurs.partie(creation("image", "partie.png").as_object().unwrap(), 0));
     }
 }

@@ -224,15 +224,11 @@ fn base36(mut nombre: i64) -> String {
 
 /// Ce que la page lit d'une création (`galleryView`) : l'adresse de chaque original, sa vignette, l'image d'un
 /// objet en 3D, le film et l'onde d'une vidéo ou d'un son, les couleurs de sa vignette.
-fn vue_galerie(etat: &Etat, creation: &Map<String, Value>, connues: &HashMap<String, Connue>) -> Value {
-    let mut vue = creation.clone();
-    let conversation = creation
-        .get("conversationId")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    let id = creation.get("id").and_then(Value::as_str).unwrap_or_default();
-    let native = creation.get("provider").and_then(Value::as_str) == Some("native");
-    let media = creation.get("mediaType").and_then(Value::as_str);
+fn vue_galerie(etat: &Etat, mut vue: Map<String, Value>, connues: &HashMap<String, Connue>) -> Value {
+    let texte = |cle: &str| vue.get(cle).and_then(Value::as_str).unwrap_or_default().to_string();
+    let (conversation, id) = (texte("conversationId"), texte("id"));
+    let native = texte("provider") == "native";
+    let media = texte("mediaType");
     if let Some(Value::Array(sorties)) = vue.get_mut("outputs") {
         for (rang, sortie) in sorties.iter_mut().enumerate() {
             let Some(objet) = sortie.as_object_mut() else {
@@ -242,7 +238,7 @@ fn vue_galerie(etat: &Etat, creation: &Map<String, Value>, connues: &HashMap<Str
                 continue;
             }
             let lieu = format!("{conversation}/{id}/{rang}");
-            let connue = connues.get(&vignettes::cle(conversation, id, rang));
+            let connue = connues.get(&vignettes::cle(&conversation, &id, rang));
             objet.insert(
                 "originalUrl".into(),
                 json!(adresse(etat, "generated", &lieu, "generated")),
@@ -255,17 +251,17 @@ fn vue_galerie(etat: &Etat, creation: &Map<String, Value>, connues: &HashMap<Str
                 );
                 objet.insert("thumbUrl".into(), json!(url));
             }
-            if media == Some("object") {
+            if media == "object" {
                 let image = adresse(etat, "pictures", &lieu, "picture");
                 objet.insert("pictureUrl".into(), json!(image));
                 if connue.is_none() {
                     objet.insert("thumbUrl".into(), json!(image));
                 }
             }
-            if matches!(media, Some("video" | "audio")) {
+            if media == "video" || media == "audio" {
                 objet.insert("filmUrl".into(), json!(adresse(etat, "films", &lieu, "film")));
             }
-            if media == Some("audio") {
+            if media == "audio" {
                 objet.insert("waveUrl".into(), json!(adresse(etat, "waves", &lieu, "wave")));
             }
             if let Some(couleurs) = connue.and_then(|connue| connue.couleurs.clone()) {
@@ -277,32 +273,26 @@ fn vue_galerie(etat: &Etat, creation: &Map<String, Value>, connues: &HashMap<Str
 }
 
 /// Une création avec ses sorties dont le fichier a été effacé à la main dites `gone` (`marked`).
-fn marquee(creation: &Map<String, Value>, presence: &Presence) -> Map<String, Value> {
-    let mut marquee = creation.clone();
-    let mut toutes = true;
-    let mut aucune = true;
-    if let Some(Value::Array(sorties)) = marquee.get_mut("outputs") {
-        for (rang, sortie) in sorties.iter_mut().enumerate() {
-            aucune = false;
-            if presence.partie(&Value::Object(creation.clone()), rang) {
-                if let Some(objet) = sortie.as_object_mut() {
-                    objet.insert("gone".into(), json!(true));
-                }
-            } else {
-                toutes = false;
+fn marquee(mut creation: Map<String, Value>, presence: &Presence) -> Map<String, Value> {
+    let nombre = creation.get("outputs").and_then(Value::as_array).map_or(0, Vec::len);
+    let parties: Vec<bool> = (0..nombre).map(|rang| presence.partie(&creation, rang)).collect();
+    if let Some(Value::Array(sorties)) = creation.get_mut("outputs") {
+        for (sortie, partie) in sorties.iter_mut().zip(&parties) {
+            if *partie && let Some(objet) = sortie.as_object_mut() {
+                objet.insert("gone".into(), json!(true));
             }
         }
     }
-    if !aucune && toutes {
-        marquee.insert("gone".into(), json!(true));
+    if !parties.is_empty() && parties.iter().all(|partie| *partie) {
+        creation.insert("gone".into(), json!(true));
     }
-    marquee
+    creation
 }
 
 /// Les créations sans celles dont plus aucun fichier n'est là (`shown`).
 fn montrees(creations: Vec<Map<String, Value>>, presence: &Presence) -> Vec<Map<String, Value>> {
     creations
-        .iter()
+        .into_iter()
         .map(|creation| marquee(creation, presence))
         .filter(|creation| {
             creation
@@ -754,8 +744,8 @@ async fn galerie(
     let presence = presence(&etat).await;
     let connues = connues(&etat).await?;
     let vues: Vec<Value> = liste
-        .iter()
-        .map(|creation| vue_galerie(&etat, &marquee(creation, &presence), &connues))
+        .into_iter()
+        .map(|creation| vue_galerie(&etat, marquee(creation, &presence), &connues))
         .collect();
     ok(&json!({ "runs": vues, "skipped": 0 }))
 }
@@ -780,7 +770,7 @@ async fn creation(State(etat): State<Etat>, Path((conversation, id)): Path<(Stri
         .await?;
     let presence = presence(&etat).await;
     let connues = connues(&etat).await?;
-    ok(&vue_galerie(&etat, &marquee(&fiche, &presence), &connues))
+    ok(&vue_galerie(&etat, marquee(fiche, &presence), &connues))
 }
 
 /// L'original d'une sortie, d'après sa fiche : son fichier dans le dossier des sorties.
@@ -908,7 +898,7 @@ async fn marquer(State(etat): State<Etat>, requete: Request) -> Resultat {
         .faire(move |connexion| prises::marquer(connexion, &session, &corps))
         .await?;
     let connues = connues(&etat).await?;
-    ok(&vue_galerie(&etat, &fiche, &connues))
+    ok(&vue_galerie(&etat, fiche, &connues))
 }
 
 /// Les conversations de l'historique et leur projet, quand il est gardé.
@@ -960,7 +950,7 @@ async fn galerie_projet(
     let connues = connues(&etat).await?;
     // L'usage de chaque prise dans les bobines du projet (`montages`) vient avec la partie des bobines.
     let vues: Vec<Value> = montrees(creations, &presence)
-        .iter()
+        .into_iter()
         .map(|creation| vue_galerie(&etat, creation, &connues))
         .collect();
     let premiere_partie = |vue: &Value| vue["outputs"].get(0).and_then(|sortie| sortie.get("gone")).is_some();
@@ -1009,9 +999,10 @@ async fn bibliotheque(State(etat): State<Etat>, Query(question): Query<HashMap<S
     places.retain(|(id, _)| id != STUDIO_ID);
     places.push((STUDIO_ID.into(), projets::INBOX.into()));
     let mut creations = Vec::new();
+    let mut listes = listes.listes;
     for (id, projet) in &places {
-        for creation in listes.listes.get(id).into_iter().flatten() {
-            let mut placee = creation.clone();
+        for creation in listes.remove(id).into_iter().flatten() {
+            let mut placee = creation;
             placee.insert("projectId".into(), json!(projet));
             if id == STUDIO_ID {
                 placee.insert("legacy".into(), json!(true));
@@ -1028,7 +1019,7 @@ async fn bibliotheque(State(etat): State<Etat>, Query(question): Query<HashMap<S
     // Les bobines mises aux Archives (« Enregistrer ») viennent avec la partie des bobines, comme l'usage de chaque
     // prise dans les bobines (`montages`).
     let vues: Vec<Value> = montrees(creations, &presence)
-        .iter()
+        .into_iter()
         .map(|creation| vue_galerie(&etat, creation, &connues))
         .collect();
     ok(&json!({ "runs": vues, "bobines": [] }))
@@ -1078,10 +1069,9 @@ async fn prises_par_conversation(State(etat): State<Etat>) -> Resultat {
         let mut derniere = String::new();
         let mut vignettes: Vec<Value> = Vec::new();
         for creation in listes.listes.get(id).into_iter().flatten() {
-            let fiche = Value::Object(creation.clone());
             let gardees = creation["outputs"].as_array().map_or(0, |sorties| {
                 (0..sorties.len())
-                    .filter(|rang| !presence.partie(&fiche, *rang))
+                    .filter(|rang| !presence.partie(creation, *rang))
                     .count()
             });
             if gardees == 0 {
@@ -1092,7 +1082,7 @@ async fn prises_par_conversation(State(etat): State<Etat>) -> Resultat {
                 derniere = creation["createdAt"].as_str().unwrap_or_default().to_string();
             }
             if vignettes.len() < 3 {
-                let vue = vue_galerie(&etat, &marquee(creation, &presence), &connues);
+                let vue = vue_galerie(&etat, marquee(creation.clone(), &presence), &connues);
                 for sortie in vue["outputs"].as_array().into_iter().flatten() {
                     let image = sortie.get("thumbUrl").or_else(|| sortie.get("pictureUrl"));
                     if sortie.get("gone").is_none()
@@ -1135,7 +1125,7 @@ async fn prise_rendre(State(etat): State<Etat>, requete: Request) -> Resultat {
         })
         .await?;
     let connues = connues(&etat).await?;
-    ok(&json!({ "restored": lot, "record": vue_galerie(&etat, &fiche, &connues) }))
+    ok(&json!({ "restored": lot, "record": vue_galerie(&etat, fiche, &connues) }))
 }
 
 async fn prise_effacer(State(etat): State<Etat>, requete: Request) -> Resultat {
