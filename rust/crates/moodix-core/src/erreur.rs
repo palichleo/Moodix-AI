@@ -422,6 +422,26 @@ codes! {
     MoteurRefuseRequete => "moteur-refuse-requete", 502;
     EnrichirDelaiLocal => "enrichir-delai-local", 504;
     EnrichirDelaiDistant => "enrichir-delai-distant", 504;
+    // « Changer la caméra » d'une vidéo faite (lib/refilm.mjs, public/camera-orbit.mjs).
+    RefilmCameraInvalide => "refilm-camera-invalide", 400;
+    RefilmPivot => "refilm-pivot", 400;
+    RefilmTropPetite => "refilm-trop-petite", 400;
+    RefilmTropCourte => "refilm-trop-courte", 400;
+    RefilmInconnue => "refilm-inconnue", 400;
+    RefilmPrise => "refilm-prise", 400;
+    RefilmIntrouvable => "refilm-introuvable", 400;
+    RefilmALaMain => "refilm-a-la-main", 400;
+    RefilmModifiee => "refilm-modifiee", 400;
+    RefilmTaille => "refilm-taille", 400;
+    RefilmTailleMax => "refilm-taille-max", 400;
+    RefilmForme => "refilm-forme", 400;
+    RefilmTropLong => "refilm-trop-long", 400;
+    RefilmCadence => "refilm-cadence", 400;
+    RefilmCameraManque => "refilm-camera-manque", 400;
+    RefilmDistance => "refilm-distance", 400;
+    RefilmDistanceIndisponible => "refilm-distance-indisponible", 400;
+    OrbiteHors => "orbite-hors", 400;
+    OrbitePres => "orbite-pres", 400;
     ErreurInattendue => "erreur-inattendue", 500;
 }
 

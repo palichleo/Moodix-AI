@@ -10,7 +10,8 @@ use std::process::ExitCode;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-use moodix_agent::passages::{studio, titre};
+use moodix_agent::passages::{refilm, studio, titre};
+use moodix_core::Probleme;
 use serde_json::{Value, json};
 
 fn main() -> ExitCode {
@@ -75,6 +76,16 @@ fn liste(valeur: &Value) -> &[Value] {
     valeur.as_array().map(Vec::as_slice).unwrap_or_default()
 }
 
+/// Ce qu'un appel rend, ou sa phrase d'erreur comme l'ancien code la levait.
+fn rendu(fait: Result<Value, Probleme>) -> Value {
+    fait.unwrap_or_else(|probleme| json!({ "error": probleme.texte() }))
+}
+
+/// Les bornes d'un manifeste, ou l'erreur que l'ancien code levait en les lisant sans elles.
+fn bornes_refilm(manifeste: &Value) -> Result<refilm::Bornes, Probleme> {
+    refilm::bornes(Some(manifeste)).ok_or_else(|| Probleme::interne("Cannot read properties of null"))
+}
+
 /// Une fonction de l'ancien code, par son nom, appelée avec les arguments du cas.
 fn appeler(cas: &Value) -> Value {
     let a = |rang| arg(cas, rang);
@@ -93,6 +104,23 @@ fn appeler(cas: &Value) -> Value {
             studio::messages(&demande, taches(), &familles().manifestes)
         }
         "enrichedPrompt" => json!(studio::prompt_enrichi(a(0))),
+        "refilmBounds" => refilm::bornes(Some(a(0))).map_or(Value::Null, |bornes| bornes.json()),
+        "refilmCamera" => rendu(bornes_refilm(a(1)).and_then(|bornes| refilm::camera(a(0), &bornes)).map(|camera| camera.fiche())),
+        "refilmParameters" => rendu(
+            bornes_refilm(a(1))
+                .and_then(|bornes| refilm::camera(a(0), &bornes))
+                .map(|camera| refilm::parametres(&camera, a(0).get("clip"))),
+        ),
+        "clipOf" => refilm::clip(a(0), a(1).as_u64().unwrap_or(0) as usize, a(2).as_object().map(|_| a(2))),
+        "refilmFormat" => rendu(bornes_refilm(a(1)).and_then(|bornes| refilm::format(a(0), &bornes)).map(|fait| {
+            json!({ "width": fait.taille.largeur, "height": fait.taille.hauteur, "frames": fait.images })
+        })),
+        "refilmSize" => rendu(bornes_refilm(a(2)).and_then(|bornes| {
+            let fait = refilm::format(a(1), &bornes)?;
+            refilm::taille(Some(a(0)), fait.taille, a(1), &bornes)
+                .map(|t| json!({ "width": t.largeur, "height": t.hauteur }))
+        })),
+        "refilmPrompt" => refilm::prompt(Some(a(0))),
         autre => json!({ "error": format!("fonction inconnue : {autre}") }),
     }
 }

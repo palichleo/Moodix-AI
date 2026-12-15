@@ -150,5 +150,72 @@ export async function grille(module) {
           ajouter('enrichMessages', enrichMessages, prompt, { verb, family, pictures, preferences: souhaits[rang % souhaits.length] });
   for (const texte of [...PIEGES, ...PIEGES.map(texte => `"${texte}"`), ...PIEGES.map(texte => `<think>a</think>\n'${texte}'\n`), 'x'.repeat(5000), coupeDans(4000), null, 3, ['a', null, 'b'], { a: 1 }])
     ajouter('enrichedPrompt', enrichedPrompt, texte);
+
+  // ------------------------------------------------------------------ « Changer la caméra »
+  const refilm = await module('lib/refilm.mjs');
+  const { families } = await module('lib/families.mjs');
+  const manifestes = Object.values(families()),
+    camera = manifestes.find(manifest => manifest.refilm),
+    autres = [
+      camera,
+      { ...camera, refilm: { ...camera.refilm, distance: { min: 0.5, max: 2 }, near: 0, shape: 0.25, sourceFps: { min: 24, max: 30 } } },
+      { ...camera, refilm: { zones: { safe: { azimuth: 30, up: 20, down: 20 } }, sourceFps: { min: 0, max: 30 }, shape: -1 }, parameters: { frames: { choices: [97, 121.5] } } },
+      { ...camera, refilm: { azimuth: { min: -60, max: 60 }, made: [{ pixels: 1, frames: 2, seconds: 3 }, null] }, parameters: { frames: { choices: [] } } },
+    ];
+  for (const manifeste of [...manifestes, ...autres, { refilm: [] }, { refilm: 'x' }, {}]) ajouter('refilmBounds', refilm.refilmBounds, manifeste);
+  const poses = [
+    { azimuth: 30, elevation: 10 },
+    { azimuth: 30, elevation: 10, distance: 1 },
+    { azimuth: 30, elevation: 10, distance: null },
+    { azimuth: 30, elevation: 10, distance: 1.5 },
+    { azimuth: 30, elevation: 10, distance: 0.4 },
+    { azimuth: 91, elevation: 0 },
+    { azimuth: 80, elevation: 40 },
+    { azimuth: 3, elevation: 2 },
+    { azimuth: 4, elevation: 3 },
+    { azimuth: 45, elevation: 30 },
+    { azimuth: -45, elevation: -20.5 },
+    { azimuth: '30', elevation: 10 },
+    { azimuth: 30, elevation: 10, roll: 5 },
+    { azimuth: 30 },
+    [30, 10],
+    'x',
+    null,
+  ];
+  const pivots = [undefined, null, { x: 0.25, y: 0.5 }, { x: 1.5, y: 0.5 }, { x: 0, y: 1 }, { x: '0.5', y: 0.5 }, { x: 0.5 }, { x: 0.5, y: 0.5, z: 1 }, [0.5, 0.5]];
+  for (const manifeste of autres)
+    for (const fin of poses)
+      for (const debut of [undefined, null, { azimuth: 0, elevation: 0 }, { azimuth: 2, elevation: 1 }, { azimuth: 95, elevation: 0 }])
+        for (const pivot of pivots.slice(0, debut === undefined ? pivots.length : 3)) {
+          const demande = { camera: fin, camera_start: debut, pivot };
+          ajouter('refilmCamera', refilm.refilmCamera, demande, refilm.refilmBounds(manifeste));
+          cas.at(-1).a[1] = manifeste;
+          if (!cas.at(-1).attendu.error) {
+            ajouter('refilmParameters', demande => refilm.refilmParameters({ ...refilm.refilmCamera(demande, refilm.refilmBounds(manifeste)), clip: demande.clip }), { ...demande, clip: { width: 1600, height: 896 } }, manifeste);
+          }
+        }
+  const clips = [];
+  for (const width of [60, 64, 95, 768, 790, 1080, 1600, 4096, 0, 768.5, null])
+    for (const height of [448, 435, 1920, 64])
+      for (const [frames, fps] of [[121, 24], [100, 24], [81, 16], [150, 30000 / 1001], [8, 24], [9, 24], [488, 24], [489, 24], [2400, 120], [2401, 48], [121, 7.5], [41, 8], [121, null], [121, 0], [17, 12]])
+        clips.push({ width, height, frames, fps });
+  for (const manifeste of autres.slice(0, 3)) for (const clip of clips) ajouter('refilmFormat', refilm.refilmFormat, clip, refilm.refilmBounds(manifeste)), (cas.at(-1).a[1] = manifeste);
+  const tailles = [undefined, null, { width: 1600, height: 896 }, { width: 1280, height: 704 }, { width: 1600, height: 864 }, { width: 1632, height: 896 }, { width: 896, height: 896 }, { width: 576, height: 1024 }, { width: 1056, height: 1920 }, { width: 1088, height: 1920 }, { width: 64, height: 64 }, { width: 96, height: 64 }, { width: 352, height: 320 }, { width: 1000, height: 576 }, { width: 32, height: 64 }, { width: 1024.5, height: 576 }, { width: '1024', height: 576 }, {}, 'big', { width: 640, height: 352, depth: 1 }];
+  for (const manifeste of autres.slice(0, 2))
+    for (const [width, height] of [[1600, 896], [790, 435], [1080, 1920], [95, 64], [160, 96], [1000, 1000]])
+      for (const size of tailles) {
+        const clip = { width, height, frames: 121, fps: 24 };
+        ajouter('refilmSize', (size, clip, manifeste) => { const bounds = refilm.refilmBounds(manifeste); return refilm.refilmSize(size, refilm.refilmFormat(clip, bounds), clip, bounds); }, size, clip, manifeste);
+      }
+  const fiches = [
+    { outputs: [{ width: 1536, height: 896 }], parameters: { width: 768, height: 448, frames: 121, fps: 24 } },
+    { outputs: [{ width: 1536, height: 896 }], parameters: { frames: 241 } },
+    { outputs: [{}], parameters: { frames: 241, fps: 24, continuation: { overlapFrames: 9, sourceFrames: 241, newFrames: 232 } } },
+    { parameters: { frames: 81, fps: 16, continuation: { overlapFrames: 9 } } },
+    { outputs: [null, { width: 10, height: null }], parameters: { width: 5, fps: 'x' } },
+    {},
+  ];
+  for (const fiche of fiches) for (const rang of [0, 1]) for (const format of [undefined, { width: 768, height: 448, fps: 48 }, { fps: null }]) ajouter('clipOf', refilm.clipOf, fiche, rang, format);
+  for (const manifeste of [...manifestes, {}, { template: { parameters: { prompt: { value: null } } } }]) ajouter('refilmPrompt', refilm.refilmPrompt, manifeste);
   return cas;
 }

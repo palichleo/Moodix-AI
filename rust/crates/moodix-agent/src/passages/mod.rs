@@ -6,10 +6,10 @@
 // pub mod arrangeur;
 pub mod demande;
 // pub mod maquette;
-// pub mod orbite;
+pub mod orbite;
 // pub mod plan;
 // pub mod refaire;
-// pub mod refilm;
+pub mod refilm;
 // pub mod scene;
 pub mod studio;
 pub mod texte;
