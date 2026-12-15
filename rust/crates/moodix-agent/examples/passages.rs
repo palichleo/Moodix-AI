@@ -10,7 +10,7 @@ use std::process::ExitCode;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-use moodix_agent::passages::{arrangeur, maquette, refaire, refilm, scene, studio, titre, video};
+use moodix_agent::passages::{arrangeur, maquette, plan, refaire, refilm, scene, studio, titre, video};
 use moodix_core::Probleme;
 use serde_json::{Value, json};
 
@@ -135,6 +135,31 @@ fn appeler(cas: &Value) -> Value {
         "characterOf" => json!(scene::personnage_de(a(0))),
         "lastReplacement" => scene::dernier_remplacement(liste(a(0)), a(1)).unwrap_or(Value::Null),
         "askedSince" => json!(scene::demande_depuis(liste(a(0)))),
+        "planMessages" => {
+            let o = a(0);
+            let durees = |o: &Value| {
+                let n = |cle: &str| o[cle].as_f64().unwrap_or(f64::NAN);
+                o.is_object().then(|| plan::Durees { min: n("min"), max: n("max"), habituelle: n("standard") })
+            };
+            let demande = plan::Plan {
+                debut: o["start"].as_str().unwrap_or_default(),
+                fin: o["end"].as_str().unwrap_or_default(),
+                secondes: o["seconds"].as_f64().unwrap_or(f64::NAN),
+                suite: o["verb"] == "extend_video",
+                avant: o["previous"].as_str().unwrap_or_default(),
+                preferences: o["preferences"].as_str().unwrap_or_default(),
+                different: vrai(&o["different"]),
+                durees: durees(&o["lengths"]),
+            };
+            plan::messages(&demande, moodix_agent::textes::taches())
+        }
+        "lengthOf" => {
+            let n = |cle: &str| a(1)[cle].as_f64().unwrap_or(f64::NAN);
+            let durees = plan::Durees { min: n("min"), max: n("max"), habituelle: n("standard") };
+            let (prompt, secondes) = plan::duree_de(a(0).as_str().unwrap_or_default(), &durees);
+            json!({ "prompt": prompt, "seconds": secondes })
+        }
+        "sameWords" => json!(plan::memes_mots(a(0), a(1))),
         autre => json!({ "error": format!("fonction inconnue : {autre}") }),
     }
 }

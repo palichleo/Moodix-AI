@@ -221,10 +221,15 @@ fn sans_guillemets(texte: &str) -> String {
     }
 }
 
+/// Le texte sans ses réflexions (`<think>…</think>`, chacune devenue une espace).
+pub fn sans_reflexion(texte: &str) -> String {
+    reflexion().replace_all(texte, " ").into_owned()
+}
+
 /// La réponse du modèle faite prompt seul (`enrichedPrompt`) : sans réflexion, étiquette ni guillemets autour ;
 /// 4 000 caractères au plus.
 pub fn prompt_enrichi(reponse: &Value) -> String {
-    let texte = reflexion().replace_all(&chaine_js(reponse), " ").into_owned();
+    let texte = sans_reflexion(&chaine_js(reponse));
     let lignes: Vec<&str> = texte.split('\n').map(trim).filter(|ligne| !ligne.is_empty()).collect();
     let lignes = lignes.join("\n");
     let sans = sans_guillemets(&lignes);

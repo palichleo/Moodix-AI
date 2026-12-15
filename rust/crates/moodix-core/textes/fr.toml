@@ -489,5 +489,13 @@
 "enrichir-sans-mots" = "Écrivez d’abord quelques mots à enrichir."
 "enrichir-scene-pas-ecrit" = "Le prompt n’a pas pu être écrit d’après la vidéo et l’image. Réessayez."
 "enrichir-scene-sans-vision" = "Ce modèle de chat ne voit pas les images : écrivez le prompt vous-même, en décrivant ce que la vidéo montre."
+# Le texte d'une prise écrit d'après ses images (lib/plan-prompt.mjs), et « Animer » (server.mjs).
+"plan-sans-vision" = "Ce modèle de chat ne voit pas les images : écrivez vous-même ce qui se passe dans cette prise."
+"plan-images-introuvables" = "Les images de cette prise sont introuvables."
+"plan-trop-court" = "Le modèle de chat a répondu trop court. Réessayez."
+"plan-demande-invalide" = "Demande invalide."
+"plan-sans-image" = "Ce plan n’a aucune image à regarder."
+"animer-sans-modele" = "Aucun modèle vidéo ne part d’une image."
+"animer-image-seulement" = "Seule une image de cette conversation s’anime ici."
 
 "erreur-inattendue" = "Erreur locale inattendue. Consultez le terminal de l’application."

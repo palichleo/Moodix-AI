@@ -517,6 +517,14 @@ codes! {
     EnrichirSansMots => "enrichir-sans-mots", 400;
     EnrichirScenePasEcrit => "enrichir-scene-pas-ecrit", 502;
     EnrichirSceneSansVision => "enrichir-scene-sans-vision", 502;
+    // Le texte d'une prise écrit d'après ses images (lib/plan-prompt.mjs), et « Animer » (server.mjs).
+    PlanSansVision => "plan-sans-vision", 502;
+    PlanImagesIntrouvables => "plan-images-introuvables", 502;
+    PlanTropCourt => "plan-trop-court", 502;
+    PlanDemandeInvalide => "plan-demande-invalide", 400;
+    PlanSansImage => "plan-sans-image", 400;
+    AnimerSansModele => "animer-sans-modele", 400;
+    AnimerImageSeulement => "animer-image-seulement", 400;
     ErreurInattendue => "erreur-inattendue", 500;
 }
 

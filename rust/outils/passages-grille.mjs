@@ -326,6 +326,24 @@ export async function grille(module) {
     ajouter('lastReplacement', scene.lastReplacement, messages, source);
     ajouter('askedSince', scene.askedSince, messages);
   }
+
+  // ------------------------------------------------------------------ le texte d'une prise d'après ses images
+  const plan = await module('lib/plan-prompt.mjs');
+  const bornes = [null, { min: 2, max: 20, standard: 5 }, { min: 1.04, max: 9.96, standard: 5.55 }];
+  const avants = ['', 'An old fisherman mends his net.', coupeDans(1200), coupeDans(2000), ' \ufeff '];
+  for (const start of ['', 'data:image/jpeg;base64,AAAA'])
+    for (const end of ['', 'data:image/jpeg;base64,BBBB'])
+      for (const verb of ['create_video', 'extend_video'])
+        for (const seconds of [5, 2.04, 0.05, 120, 4.45])
+          for (const [rang, lengths] of bornes.entries())
+            ajouter('planMessages', plan.planMessages, { start, end, seconds, verb, previous: avants[(rang + seconds * 10) % avants.length | 0] ?? '', preferences: PIEGES[(seconds * 7) | 0] ?? '', different: seconds > 4, lengths });
+  const LONG = 'An old fisherman sits on a wooden pier at dawn, mending a net.';
+  for (const fin of ['', '\nSeconds: 7', ' Seconds: 45', '\n(Durée : 6,5 s)', '\nDURÉE: 3.', '\nlength=12 sec', '\nſeconds: 7', '\nSeconds: 7 and more', 'Duration: 4.5 seconds)', '\nSecondes : 0', '\nseconds: ١', '(Seconds: 6) (Seconds: 7)', '\nSeconds: 7\n\n']) {
+    ajouter('lengthOf', plan.lengthOf, LONG + fin, { min: 2, max: 20, standard: 5 });
+    ajouter('lengthOf', plan.lengthOf, fin, { min: 1, max: 10, standard: 5 });
+  }
+  const phrases = [LONG, LONG.toUpperCase(), 'He stands up slowly and watches the boat leave, one hand raised.', LONG + ' The camera stays still.', '', null, 'two words', 'ΣΊΣΥΦΟΣ ΣΟΦΟΣ ΤΡΙΑ ΛΟΓΙΑ', 'Été 🌞 à la plage, été à la plage', 'İstanbul gece İstanbul gece İstanbul'];
+  for (const a of phrases) for (const b of phrases) ajouter('sameWords', plan.sameWords, a, b);
   return cas;
 }
 
