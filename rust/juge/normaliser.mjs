@@ -6,6 +6,8 @@ const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 const DATE = /\d{4}-\d{2}-\d{2}T\d{2}[:-]\d{2}[:-]\d{2}(?:[.-]\d{1,6})?Z/g;
 const HEX64 = /\b[0-9a-f]{64}\b/g;
 const PORT = /(127\.0\.0\.1|localhost):\d{2,5}/g;
+// L'identifiant d'un appel fait par l'application (une action du Studio, un appel refait) : 24 chiffres tirés au hasard.
+const APPEL = /\b(action|call_)[0-9a-f]{24}\b/g;
 // Les clés dont la valeur change à chaque lancement ou à chaque mesure, quelle qu'elle soit.
 const CLES_VARIABLES = new Set([
   'pid',
@@ -40,7 +42,7 @@ export function texte(valeur, ctx) {
     if (!ctx.ids.has(cle)) ctx.ids.set(cle, `<id-${ctx.ids.size + 1}>`);
     return ctx.ids.get(cle);
   });
-  return resultat.replace(DATE, '<date>').replace(HEX64, '<hex64>').replace(PORT, '$1:<port>');
+  return resultat.replace(APPEL, '<appel>').replace(DATE, '<date>').replace(HEX64, '<hex64>').replace(PORT, '$1:<port>');
 }
 
 /** `valeur` (déjà lue en JSON) normalisée. `erreur` : le corps d'une erreur, dont la clé `code` (ajoutée par le
