@@ -61,6 +61,7 @@ impl MondeDesBobines {
         let _ = self.ecriture.set(EcritureFfmpeg {
             outil: etat.ffmpeg.clone(),
             travail: etat.dossiers.donnees.join("tmp").join("bobines"),
+            file: Some(etat.file.clone()),
         });
     }
 
@@ -202,6 +203,7 @@ impl Monde for MondeDesBobines {
         self.ecriture.get_or_init(|| EcritureFfmpeg {
             outil: Arc::new(moodix_media::ffmpeg::Outil::new(PathBuf::new())),
             travail: PathBuf::new(),
+            file: None,
         })
     }
 
@@ -422,6 +424,7 @@ async fn exporter_le_film(State(etat): State<Etat>, entetes: HeaderMap, corps: B
             annulation: &annulation,
             priorite_basse: false,
             delai: None,
+            processeur_seul: moodix_media::ffmpeg::encodeur::carte_prise(&etat.file),
         },
         |_, _| {},
     )
@@ -491,6 +494,7 @@ async fn exporter_les_prises(State(etat): State<Etat>, entetes: HeaderMap, corps
     let ecriture = EcritureFfmpeg {
         outil: etat.ffmpeg.clone(),
         travail: etat.dossiers.donnees.join("tmp").join("bobines"),
+        file: Some(etat.file.clone()),
     };
     std::fs::create_dir_all(&ecriture.travail).map_err(Probleme::interne)?;
     let (dossier, fichiers) = moodix_media::bobine::export::exporter_prises(

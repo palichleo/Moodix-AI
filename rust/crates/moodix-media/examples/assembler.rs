@@ -93,6 +93,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             annulation: &annulation,
             priorite_basse: false,
             delai: Some(Duration::from_secs(3600)),
+            processeur_seul: false,
         },
         |_, _| {},
     )
