@@ -716,3 +716,41 @@ fn un_environnement_d_avant_sert_tel_quel_s_il_est_le_bon() {
     std::fs::write(runner.join("uv.lock"), "version = 2\n").unwrap();
     assert_eq!(environnement_verifie(&candidats, &runner, ici().os), None);
 }
+
+/// `uv sync` refusé un instant par Windows (« Access is denied ») : redemandé deux fois après une pause ; un troisième
+/// refus est dit tel quel, comme toute autre erreur (celle d'un verrou, plus haut, n'est jamais redemandée).
+#[tokio::test]
+async fn un_refus_passager_de_windows_est_redemande_deux_fois() {
+    for (refus, reussit) in [(1, true), (2, true), (3, false)] {
+        let banc = Banc::new();
+        let restants = Arc::new(Mutex::new(refus));
+        let mut options = banc.options(
+            ici(),
+            Arc::new(move |appel| {
+                let mut restants = restants.lock().unwrap();
+                if etape(appel) == "sync" && *restants > 0 {
+                    *restants -= 1;
+                    return Err(Probleme::new(Code::PythonDit).avec(
+                        "message",
+                        "error: failed to remove file `venv\\Lib\\site-packages\\torch\\lib\\c10.dll`: Access is denied. (os error 5)",
+                    ));
+                }
+                Ok(Sortie::default())
+            }),
+        );
+        options.pause_refus = Duration::from_millis(20);
+        let environnement = Environnement::new(options);
+        uv_en_cache(&environnement);
+        let debut = Instant::now();
+        let fait = environnement.assurer(false).await;
+        let synchronisations = banc.appels().iter().filter(|appel| etape(appel) == "sync").count();
+        assert_eq!(synchronisations, refus.min(2) + 1);
+        if reussit {
+            fait.unwrap();
+            assert!(debut.elapsed() >= Duration::from_millis(20) * refus as u32);
+        } else {
+            assert!(fait.unwrap_err().texte().contains("Access is denied"));
+            assert_eq!(environnement.statut().state, EtatPreparation::Error);
+        }
+    }
+}
