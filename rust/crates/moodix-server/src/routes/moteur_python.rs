@@ -21,7 +21,7 @@ use serde_json::Value;
 use crate::corps;
 use crate::etat::Etat;
 use crate::reponse::{Resultat, json};
-use crate::routes::systeme::dire_statut;
+use crate::routes::systeme::{dire_statut, statut};
 
 pub fn routes() -> Router<Etat> {
     Router::new()
@@ -107,8 +107,11 @@ pub fn suivre(etat: &Etat) {
     // si son environnement est là.
     let (moteur, suivi) = (etat.moteur_python.clone(), etat.clone());
     tokio::spawn(async move {
+        let avant = statut(&suivi);
         moteur.materiel().await;
-        dire_statut(&suivi);
+        if statut(&suivi) != avant {
+            dire_statut(&suivi);
+        }
         moteur.au_lancement().await;
     });
 }

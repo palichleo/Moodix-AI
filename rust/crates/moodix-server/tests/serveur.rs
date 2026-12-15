@@ -365,9 +365,13 @@ async fn le_fil_d_evenements_dit_bonjour_puis_la_file() {
     }
     assert!(lu.contains("text/event-stream"));
     assert!(lu.contains("event: bonjour"));
-    // L'état dit au lancement (numéro 1), puis la création prise (numéro 2).
-    assert!(lu.contains("id: 1\nevent: etat"));
-    assert!(lu.contains("id: 2\nevent: file"));
+    // L'état dit au lancement (numéro 1), puis la création prise. Entre les deux, sur une machine sans carte NVIDIA,
+    // l'état redit une fois le matériel lu (le moteur des créations y est indisponible).
+    let etat = lu.find("id: 1\nevent: etat").unwrap();
+    let file = lu.find("\nevent: file").unwrap();
+    assert!(etat < file);
+    let entre = &lu[etat + 1..file];
+    assert!(entre.matches("event: etat").count() <= 2, "{entre}");
     assert!(lu.contains(r#""genre":"creation""#));
     drop(place);
     drop(flux);
