@@ -95,16 +95,26 @@ pub fn messages(plan: &Plan<'_>, taches: &Map<String, Value>) -> Value {
     let montre = match (!debut.is_empty(), !fin.is_empty()) {
         (true, true) => format!(
             "{}, then the picture it ends on",
-            if suite { "the last picture of the shot before it" } else { "the picture the shot starts on" }
+            if suite {
+                "the last picture of the shot before it"
+            } else {
+                "the picture the shot starts on"
+            }
         ),
         (true, false) if suite => "the last picture of the shot before it: this shot goes on from there".into(),
         (true, false) => "the picture the shot starts on".into(),
         (false, true | false) => "the picture the shot ends on".into(),
     };
     let demande = match (!debut.is_empty(), !fin.is_empty()) {
-        (true, true) => "Say what the first picture shows, then what happens to go from it to the last picture, in the order things happen: who or what moves and how, how the camera moves, and how the shot ends, as the last picture shows it. ",
-        (true, false) => "Say what the picture shows, then what happens next, in the order things happen: who or what moves and how, how the camera moves, how the shot ends. The same people, the same place and the same light as in the picture. ",
-        (false, true | false) => "Say what happens in a shot that ends exactly as the picture shows it: the place, who or what is there, what they do to come to that last picture, how the camera moves. ",
+        (true, true) => {
+            "Say what the first picture shows, then what happens to go from it to the last picture, in the order things happen: who or what moves and how, how the camera moves, and how the shot ends, as the last picture shows it. "
+        }
+        (true, false) => {
+            "Say what the picture shows, then what happens next, in the order things happen: who or what moves and how, how the camera moves, how the shot ends. The same people, the same place and the same light as in the picture. "
+        }
+        (false, true | false) => {
+            "Say what happens in a shot that ends exactly as the picture shows it: the place, who or what is there, what they do to come to that last picture, how the camera moves. "
+        }
     };
     let guide = super::studio::guide_du_verbe(taches, if suite { "extend_video" } else { "create_video" });
     let mut consigne = format!(
@@ -119,11 +129,17 @@ pub fn messages(plan: &Plan<'_>, taches: &Map<String, Value>) -> Value {
         ));
     }
     if !souhaits.is_empty() {
-        consigne.push_str(&format!("\nThe user's standing instructions, which come first where they differ: {souhaits}"));
+        consigne.push_str(&format!(
+            "\nThe user's standing instructions, which come first where they differ: {souhaits}"
+        ));
     }
     let mut contenu = Vec::new();
     if !debut.is_empty() {
-        let dit = if suite { "The last picture of the shot before:" } else { "The picture the shot starts on:" };
+        let dit = if suite {
+            "The last picture of the shot before:"
+        } else {
+            "The picture the shot starts on:"
+        };
         contenu.push(json!({ "type": "text", "text": dit }));
         contenu.push(image(&json!(debut)));
     }
@@ -132,7 +148,11 @@ pub fn messages(plan: &Plan<'_>, taches: &Map<String, Value>) -> Value {
         contenu.push(image(&json!(fin)));
     }
     let mut texte = match &plan.durees {
-        Some(d) => format!("The shot lasts between {} and {} seconds: choose.\n", chiffre(d.min), chiffre(d.max)),
+        Some(d) => format!(
+            "The shot lasts between {} and {} seconds: choose.\n",
+            chiffre(d.min),
+            chiffre(d.max)
+        ),
         None => format!("The shot lasts {} seconds.\n", chiffre(plan.secondes)),
     };
     let avant = mots(&json!(plan.avant), 2000);
@@ -158,7 +178,9 @@ pub fn memes_mots(a: &Value, b: &Value) -> f64 {
     let suites = |texte: &Value| -> HashSet<String> {
         let bas = chaine_js(texte).to_lowercase();
         let mots: Vec<&str> = separateurs().split(&bas).filter(|mot| !mot.is_empty()).collect();
-        (0..mots.len().saturating_sub(2)).map(|rang| format!("{} {} {}", mots[rang], mots[rang + 1], mots[rang + 2])).collect()
+        (0..mots.len().saturating_sub(2))
+            .map(|rang| format!("{} {} {}", mots[rang], mots[rang + 1], mots[rang + 2]))
+            .collect()
     };
     let (x, y) = (suites(a), suites(b));
     let (un, autre) = if y.len() < x.len() { (y, x) } else { (x, y) };
@@ -177,7 +199,11 @@ pub async fn image_de<S: Sources>(source: &Value, lieux: &Lieux<'_, S>) -> Strin
     let Ok(lues) = images_de(source, lieux).await else {
         return String::new();
     };
-    let adresse = if lues.video == Some(true) { lues.adresses.last() } else { lues.adresses.first() };
+    let adresse = if lues.video == Some(true) {
+        lues.adresses.last()
+    } else {
+        lues.adresses.first()
+    };
     if let Some(adresse) = adresse {
         return chaine_js(adresse);
     }
@@ -192,7 +218,11 @@ pub async fn image_de<S: Sources>(source: &Value, lieux: &Lieux<'_, S>) -> Strin
         None | Some(Value::Null) => lieux.conversation.map(str::to_string),
         Some(autre) => Some(chaine_js(autre)),
     };
-    lieux.sources.original(conversation.as_deref(), sortie, nombre_js(source.get("index"))).await.unwrap_or_default()
+    lieux
+        .sources
+        .original(conversation.as_deref(), sortie, nombre_js(source.get("index")))
+        .await
+        .unwrap_or_default()
 }
 
 /// Ce que la page demande d'une prise à écrire.
@@ -256,7 +286,9 @@ pub async fn ecrire<M: Demander, S: Sources>(
         let corps = demande::corps(messages(&plan, taches), 600, temperature);
         async move {
             match demande::demander(modele, corps, false, delai, arret).await {
-                Ok(Reponse::Refusee { statut, .. }) => Err(PasEcrit::Raison(Probleme::new(Code::ModeleChatRefuse).avec("statut", statut))),
+                Ok(Reponse::Refusee { statut, .. }) => Err(PasEcrit::Raison(
+                    Probleme::new(Code::ModeleChatRefuse).avec("statut", statut),
+                )),
                 Ok(Reponse::Corps(corps)) => {
                     let dit = chaine_js(demande::contenu(&corps).unwrap_or(&Value::Null));
                     let dit = super::studio::sans_reflexion(&dit);

@@ -344,7 +344,116 @@ export async function grille(module) {
   }
   const phrases = [LONG, LONG.toUpperCase(), 'He stands up slowly and watches the boat leave, one hand raised.', LONG + ' The camera stays still.', '', null, 'two words', 'ΣΊΣΥΦΟΣ ΣΟΦΟΣ ΤΡΙΑ ΛΟΓΙΑ', 'Été 🌞 à la plage, été à la plage', 'İstanbul gece İstanbul gece İstanbul'];
   for (const a of phrases) for (const b of phrases) ajouter('sameWords', plan.sameWords, a, b);
+
+  // ------------------------------------------------------------------ les messages de l'arrangeur de la Bobine
+  const { arrangeMessages, castText, retryMessage } = await module('lib/arrange-prompt.mjs');
+  const { newMontage, validateMontage } = await module('lib/montages.mjs');
+  const aleatoire3 = graine(42);
+  for (let essai = 0; essai < 1200; essai++) {
+    const donne = arrangementAuHasard(aleatoire3, { newMontage, validateMontage });
+    const { lengths, ...options } = donne;
+    const lengthOf = lengths ? source => lengths[source?.runId] ?? null : undefined;
+    ajouter('arrangeMessages', o => arrangeMessages({ ...o, lengthOf }), { ...options, ...(lengths ? { lengths } : {}) });
+  }
+  const membres = [
+    { name: 'Mia', kind: 'character', aliases: ['la fille', ' ', 'Mia B.'], always: 'A girl of ten with a red coat.' },
+    { name: 'Le phare', kind: 'place', always: '' },
+    { name: '   ', kind: 'place' },
+    { name: 'Zoé 🌸 ' + 'x'.repeat(60), kind: 'monstre', aliases: 'non' },
+    null,
+    'texte',
+    { name: '11111111-1111-4111-8111-111111111111', always: coupeDans(400) },
+  ];
+  for (let n = 0; n <= membres.length; n++) ajouter('castText', castText, membres.slice(0, n));
+  ajouter('castText', castText, Array.from({ length: 70 }, (_, rang) => ({ name: 'M' + rang })));
+  for (const raison of [...PIEGES, coupeDans(300), 'Moodix AI n’a pas rendu de plan lisible.', 'Pas fini…', 'Fini !', null])
+    for (const simple of [false, true]) ajouter('retryMessage', retryMessage, raison, { simple });
   return cas;
+}
+
+/** Une demande à l'arrangeur tirée au hasard : une bobine valide, les prises d'un projet, une demande. */
+function arrangementAuHasard(aleatoire, { newMontage, validateMontage }) {
+  const choisir = liste => liste[Math.floor(aleatoire() * liste.length)];
+  const C = '11111111-1111-4111-8111-111111111111';
+  const id = n => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`;
+  const prompts = [
+    'A small red-and-white rocket stands on a launch pad in the desert at sunrise.',
+    'The Earth seen from orbit at night, "lights" of the cities.',
+    'Un phare 🌊 sous la pluie, 11111111-2222-4333-8444-555555555555 au loin.',
+    '{"summary":{"caption":"Une affiche (3 boîtes)"},"items":[],"bbox_coord_space":"abs_centralized","bbox_format":"yxyx"}',
+    '',
+    'x'.repeat(400),
+    coupeDans(160),
+    null,
+  ];
+  const nombre = Math.floor(aleatoire() * 45);
+  const takes = [];
+  for (let n = 1; n <= nombre; n++) {
+    const media = choisir(['image', 'image', 'video', 'video', 'audio', 'object', undefined]);
+    const parameters =
+      media === 'video'
+        ? choisir([{ frames: 121, fps: 24 }, { frames: 241, fps: 24, continuation: { sourceFrames: 121, newFrames: 120 } }, {}, { seconds: '6' }])
+        : media === 'audio'
+          ? { seconds: choisir([5, 30]) }
+          : {};
+    const marque = choisir([{}, {}, { favorite: true }, { opinion: 'like' }, { opinion: 'dislike' }, { favorite: true, opinion: 'like' }]);
+    takes.push({
+      id: id(n),
+      conversationId: choisir([C, C, undefined]),
+      ...(media ? { mediaType: media } : {}),
+      prompt: choisir(prompts),
+      parameters,
+      workflowName: choisir(['LTX 2.5', 'ACE-Step', 'Song maker', undefined]),
+      outputs: [{ take: choisir([n, n, n, 0, null]), ...marque }],
+      createdAt: choisir([new Date(Date.UTC(2026, 10, 20, 8) + choisir([n, nombre - n, 3]) * 60000).toISOString(), undefined]),
+    });
+  }
+  const source = n => ({ conversationId: C, runId: id(n), output: choisir([0, 0, 1]) });
+  const plans = [];
+  let at = 0;
+  for (let rang = 0; rang < Math.floor(aleatoire() * 8); rang++) {
+    at += choisir([0, 0, 0, 0.04, 0.05, 2]);
+    const genre = choisir(['image', 'video', 'todo', 'todo']);
+    const n = 1 + Math.floor(aleatoire() * Math.max(1, nombre + 2));
+    const seconds = choisir([3, 4, 5, 5.04, 10]);
+    if (genre === 'image') plans.push({ id: id(100 + rang), at, kind: 'image', source: source(n), from: 0, to: seconds, frame: 'fit' });
+    else if (genre === 'video') {
+      const from = choisir([0, 0, 0.05, 1]);
+      plans.push({ id: id(100 + rang), at, kind: 'video', source: source(n), from, to: from + seconds, frame: 'fit', volume: 1 });
+    } else {
+      const photos = choisir([undefined, { start: source(n) }, { end: source(n) }, { start: source(n), end: source(n + 1) }]);
+      plans.push({ id: id(100 + rang), at, kind: 'video', todo: { prompt: choisir(['', 'La fusée traverse les nuages.', '  ', coupeDans(240)]), ...(aleatoire() < 0.5 ? { suite: true } : {}) }, from: 0, to: seconds, frame: 'fit', volume: 1, ...(photos ? { photos } : {}) });
+    }
+    at += seconds;
+  }
+  let montage;
+  try {
+    montage = validateMontage({ ...newMontage({ id: id(900), now: '2026-11-20T10:00:00.000Z' }), name: choisir(['Sans titre', 'Premier voyage', 'Le "renard" en hiver 🦊', 'y'.repeat(80)]), plans }, { now: '2026-11-20T10:00:00.000Z' });
+  } catch {
+    montage = newMontage({ id: id(900), now: '2026-11-20T10:00:00.000Z' });
+  }
+  const lengths = aleatoire() < 0.5 ? Object.fromEntries(takes.map(take => [take.id, choisir([5, 5.04, 10, null, 0])])) : undefined;
+  return {
+    montage: choisir([montage, montage, montage, null, { plans: 'x' }]),
+    takes: choisir([takes, takes, takes, [...takes, null, 'x']]),
+    request: choisir([
+      'invente la suite avec un vaisseau qui part de la prise 2, puis la prise 3, et la prise 99',
+      'utilise mes favoris',
+      'sans celles que je n’aime pas, avec celles que j’aime',
+      'montre les prises que je n’aime pas',
+      '',
+      'pose la prise 5 et la prise 1',
+      coupeDans(2000),
+      '  plusieurs\n lignes\t ici  ',
+      null,
+    ]),
+    previous: choisir([[], [{ request: 'fais un essai', say: 'Rien posé.' }, { request: 'crée une vidéo', say: 'J’ai posé quatre prises.' }, { request: '  ', say: 'x' }, { request: 'ajoute une image', say: '' }, { request: 'une prise à créer', say: coupeDans(300) }, null]]),
+    preferences: choisir(['', 'Des plans courts, en noir et blanc.', coupeDans(2000)]),
+    most: choisir([40, 3, 1, 0, 2.5, -4, null]),
+    simple: aleatoire() < 0.5,
+    cast: choisir([[], [{ name: 'Mia', kind: 'character', aliases: ['la fille'], always: 'A girl of ten.' }, { name: 'Le phare', kind: 'place' }]]),
+    ...(lengths ? { lengths } : {}),
+  };
 }
 
 /** Une conversation de remplacements de personnage tirée au hasard, et la vidéo dont on parle. */

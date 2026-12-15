@@ -160,6 +160,28 @@ fn appeler(cas: &Value) -> Value {
             json!({ "prompt": prompt, "seconds": secondes })
         }
         "sameWords" => json!(plan::memes_mots(a(0), a(1))),
+        "arrangeMessages" => {
+            let o = a(0);
+            let longueurs = o["lengths"].clone();
+            let longueur_de = move |source: &Value| -> Option<f64> {
+                let cle = source.get("runId").and_then(Value::as_str).unwrap_or("undefined");
+                longueurs.get(cle).and_then(Value::as_f64)
+            };
+            let demande = arrangeur::demande::Demande {
+                bobine: &o["montage"],
+                prises: liste(&o["takes"]),
+                longueur_de: if o["lengths"].is_object() { Some(&longueur_de) } else { None },
+                demande: &o["request"],
+                avant: liste(&o["previous"]),
+                preferences: o["preferences"].as_str().unwrap_or_default(),
+                plus: o["most"].as_f64().unwrap_or(f64::NAN),
+                simple: vrai(&o["simple"]),
+                distribution: liste(&o["cast"]),
+            };
+            arrangeur::demande::messages(&demande)
+        }
+        "castText" => json!(arrangeur::demande::texte_de_distribution(liste(a(0)))),
+        "retryMessage" => arrangeur::demande::message_de_reprise(a(0).as_str().unwrap_or_default(), vrai(&a(1)["simple"])),
         autre => json!({ "error": format!("fonction inconnue : {autre}") }),
     }
 }
