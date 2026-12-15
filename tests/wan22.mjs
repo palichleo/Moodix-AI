@@ -108,7 +108,7 @@ test('a video that starts on an image still goes to LTX 2.5; Wan 2.2 makes it wh
 
 test('a chat model reads Wan 2.2 after the models that make a video from words, and none of its settings (0.6.134)', async () => {
   const tool = (await catalog.definitions()).find(item => item.function.name === 'create_video').function;
-  const at = name => tool.description.indexOf(`: ${name}. `);
+  const at = name => tool.description.indexOf(`- ${name}. `);
   assert.ok(at('Wan 2.2') > at('LTX 2.5') && at('LTX 2.5') > 0 && at('Wan 2.2') > at('MiniMax H3 Omni'));
   assert.match(tool.description, /Wan 2\.2\. Animer une image : .* \(accepts: start_image\)/);
   for (const setting of ['steps', 'cfg', 'shift', 'negative_prompt', 'fps', 'width', 'height'])

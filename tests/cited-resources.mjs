@@ -37,7 +37,7 @@ test('only the last request counts, only images, only generations, and only once
   assert.deepEqual(citedUnused([user('upscale la ref6')], catalog, call({ source: { output: 'x' } }, 'upscale')), []);
 
   const message = citedMessage([stairs], null, { verb: 'create_video' });
-  assert.match(message, /Ref 6 \(\{"resource": "a34fed7a-57f5-49cc-a0bd-7955eb05d5d2"\}\)/);
+  assert.match(message, /Ref 6 \(\{"ref": 6\}\)/);
   assert.match(message, /\(image de départ : start_image, image de fin : end_image ou référence : reference\)\./);
   // The refusal is in the conversation as the tool's answer: the model's next call stands.
   const told = [
@@ -188,7 +188,7 @@ test('the refusal names the roles of the verb called, and for a video how to kee
       verb,
     );
   assert.match(
-    citedMessage([girl, stairs], ['reference'], { verb: 'create_video', byNumber: true }),
+    citedMessage([girl, stairs], ['reference'], { verb: 'create_video' }),
     /^L’utilisateur cite Ref 5 \(\{"ref": 5\}\), Ref 6 .* pas de ces images dans la vidéo, refais le même appel\.$/,
   );
   assert.doesNotMatch(citedMessage([stairs], ['source'], { verb: 'create_image' }), /Si l’utilisateur/);

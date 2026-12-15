@@ -89,7 +89,7 @@ test('a call sent back to the model before anything ran: a sentence of the user�
   const ref9 = { id: '3c037171-3a50-48bc-9705-9bcbfb223f6a', label: '#ref9', reference: 9 },
     ref2 = { id: 'a34fed7a-57f5-49cc-a0bd-7955eb05d5d2', label: '#ref2', reference: 2 };
   const left = 'Moodix AI a revu sa demande : #ref9 n’y était pas.';
-  assert.equal(refusedLine(citedMessage([ref9], null, { byNumber: true })), left);
+  assert.equal(refusedLine(citedMessage([ref9])), left);
   assert.equal(
     refusedLine(citedMessage([ref2, ref9], ['reference'], { verb: 'create_video' })),
     'Moodix AI a revu sa demande : #ref2 et #ref9 n’y étaient pas.',

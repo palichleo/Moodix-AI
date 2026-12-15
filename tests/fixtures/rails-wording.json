@@ -7,7 +7,7 @@
      "type": "function",
      "function": {
       "name": "create_image",
-      "description": "Create a new image from a description, or modify an image. Use only when the user asks for an image to be produced or changed (not the character to put in a video: replace_character makes it); writing or improving a prompt alone does not mean generating. The image model only sees the images passed in source and reference: an image that is only described in the prompt is not used.\nWorkflows:\n- 3d6f1a8c-2b7e-4f59-9c41-8e0a5d2b7c36: MOSS Image. Créer une image avec MOSS Image : affiches, mises en page et texte écrit dans l’image. (accepts: prompt only)\n- a7601a5d-e43b-4f4e-8871-2d9dc7138bd9: Qwen-Image-Edit. Retoucher une image avec des mots, d’après une à trois images : changer un objet, une couleur, un décor, ou réunir les sujets de plusieurs images. (accepts: source, reference)\n- fefb88eb-8311-4409-b636-6efbb42e952c: Krea 2. Créer une image : photo, illustration, ou retouche d’une image existante. Modèle d’image par défaut, rapide. (accepts: source)\nSources: {\"image\": n} is the n-th image the user attached in this conversation (0 = first); {\"resource\": \"id\"} an active resource; {\"output\": \"run_id\"} an earlier result of this conversation; {\"take\": n} the take « PRISE n » of this project, when the user names a take by its number.",
+      "description": "Create a new image from a description, or modify an image. Use only when the user asks for an image to be produced or changed (not the character to put in a video: replace_character makes it); writing or improving a prompt alone does not mean generating. The image model only sees the images passed in source and reference: an image that is only described in the prompt is not used.\nWorkflows:\n- MOSS Image. Créer une image avec MOSS Image : affiches, mises en page et texte écrit dans l’image. (accepts: prompt only)\n- Qwen-Image-Edit. Retoucher une image avec des mots, d’après une à trois images : changer un objet, une couleur, un décor, ou réunir les sujets de plusieurs images. (accepts: source, reference)\n- Krea 2. Créer une image : photo, illustration, ou retouche d’une image existante. Modèle d’image par défaut, rapide. (accepts: source)\nSources: {\"take\": n} the take « PRISE n » of the project; {\"image\": n} is the n-th image the user attached in this conversation (0 = first); {\"resource\": \"id\"} an active resource; {\"output\": \"run_id\"} an earlier result of this conversation.",
       "parameters": {
        "type": "object",
        "properties": {
@@ -15,7 +15,7 @@
          "type": "string",
          "minLength": 1,
          "maxLength": 8000,
-         "description": "The whole image, written for an image model that knows nothing of this conversation: three to six sentences in English. Say the subject with its concrete look (age, expression, pose, clothes, colours, materials), the place and what is behind, the framing (how close, from which angle, what is in the foreground), the light and the colours, and the kind of picture (photo with its lens and film look, illustration, painting, 3D render). Text to write in the image goes in quotes, in the language asked. Only concrete, visible things: a word like \"beautiful\" or \"high quality\" alone says nothing. Keep everything the user asked for. For a7601a5d-e43b-4f4e-8871-2d9dc7138bd9: An editing instruction in English, for a model that sees the images given and changes only what it is told: one to three sentences. Say what to change, add, remove or replace, where it is in the picture, and how it must look (colour, material, size, pose, light). Picture 1 is the image to modify; Picture 2 and Picture 3 are the other images given, named so when they are used (\"the woman of Picture 1 wears the coat of Picture 2\"). Text to write goes in quotes, in the language asked. Never describe the whole picture again: what is not named stays as it is."
+         "description": "The whole image, written for an image model that knows nothing of this conversation: three to six sentences in English. Say the subject with its concrete look (age, expression, pose, clothes, colours, materials), the place and what is behind, the framing (how close, from which angle, what is in the foreground), the light and the colours, and the kind of picture (photo with its lens and film look, illustration, painting, 3D render). Text to write in the image goes in quotes, in the language asked. Only concrete, visible things: a word like \"beautiful\" or \"high quality\" alone says nothing. Keep everything the user asked for. For Qwen-Image-Edit: An editing instruction in English, for a model that sees the images given and changes only what it is told: one to three sentences. Say what to change, add, remove or replace, where it is in the picture, and how it must look (colour, material, size, pose, light). Picture 1 is the image to modify; Picture 2 and Picture 3 are the other images given, named so when they are used (\"the woman of Picture 1 wears the coat of Picture 2\"). Text to write goes in quotes, in the language asked. Never describe the whole picture again: what is not named stays as it is."
         },
         "source": {
          "type": "object",
@@ -96,11 +96,11 @@
         "workflow": {
          "type": "string",
          "enum": [
-          "3d6f1a8c-2b7e-4f59-9c41-8e0a5d2b7c36",
-          "a7601a5d-e43b-4f4e-8871-2d9dc7138bd9",
-          "fefb88eb-8311-4409-b636-6efbb42e952c"
+          "MOSS Image",
+          "Qwen-Image-Edit",
+          "Krea 2"
          ],
-         "description": "Optional: force one of the workflows listed above, when the user names it. Omit it to let the application pick the best match. Pass 3d6f1a8c-2b7e-4f59-9c41-8e0a5d2b7c36 for a poster, a page layout, or text written in the picture."
+         "description": "Optional: force one of the workflows listed above, when the user names it. Omit it to let the application pick the best match. Pass MOSS Image for a poster, a page layout, or text written in the picture."
         },
         "seed": {
          "type": "integer",
@@ -114,7 +114,7 @@
          "maximum": 4096,
          "multipleOf": 16,
          "default": 1024,
-         "description": "Only for: 3d6f1a8c-2b7e-4f59-9c41-8e0a5d2b7c36, fefb88eb-8311-4409-b636-6efbb42e952c."
+         "description": "Only for: MOSS Image, Krea 2."
         },
         "height": {
          "type": "integer",
@@ -122,13 +122,13 @@
          "maximum": 4096,
          "multipleOf": 16,
          "default": 1024,
-         "description": "Only for: 3d6f1a8c-2b7e-4f59-9c41-8e0a5d2b7c36, fefb88eb-8311-4409-b636-6efbb42e952c."
+         "description": "Only for: MOSS Image, Krea 2."
         },
         "denoise": {
          "type": "number",
          "minimum": 0.6,
          "maximum": 0.7,
-         "description": "Only with an image to modify (source): how much of that image is redone. 0.6 keeps its composition and changes its mood, light or colours; 0.7 also lets the composition change (another framing, a farther view). Omit it otherwise: 0.6 is used. Only for: fefb88eb-8311-4409-b636-6efbb42e952c.",
+         "description": "Only with an image to modify (source): how much of that image is redone. 0.6 keeps its composition and changes its mood, light or colours; 0.7 also lets the composition change (another framing, a farther view). Omit it otherwise: 0.6 is used. Only for: Krea 2.",
          "default": 0.6
         },
         "series": {
@@ -154,7 +154,7 @@
      "type": "function",
      "function": {
       "name": "create_video",
-      "description": "Create a video clip from a description, optionally starting or ending on given images or keeping a subject from reference images. Propose a video only when the user asks for one. To put the character of an image in place of someone in an existing video, the tool is replace_character, not this one. Every video is shown to the user, who can edit it before it runs. The video model only sees the images passed in start_image, end_image and reference: an image that is only described in the prompt is not used. When the request involves several images, pass every one of them, each in the role that fits. Before generating, agree on the video with the user in one short spoken message, without a tool: five lines at most, plain sentences, no headings, no lists, no bold. Say how you understand the clip, the length in seconds, what each image is for, then ask one to three questions only about what is still open or could be read two ways, and ask for their go. Do not write the full prompt there. Call this tool once they answered.\nWorkflows:\n- e06b6ac9-0d3f-4538-b9ff-bf41cf3ef38f: MiniMax H3 Omni. Créer une vidéo de 5 à 15 secondes avec son synchronisé : depuis un texte, ou en gardant les sujets d’une à trois images de référence (personnages, objets, lieux). Pas d’image de début ni de fin : ce modèle (Omni-Ref) ne les suit pas, LTX 2.5 les prend. Peut aussi prolonger une vidéo et son son, à la résolution de cette vidéo. (accepts: reference)\n- eaec4e2f-0649-4e56-9bd9-809dc9390452: LTX 2.5. Créer une vidéo avec son : depuis un texte, entre une image de début et de fin, avec des sujets de référence, ou pour prolonger une vidéo. (accepts: start_image, end_image, reference)\n- ef3a7c52-9a63-4d58-8e17-3b5d0c6a2f94: pi H3. Créer une vidéo de 5 à 15 secondes avec son synchronisé, en 4 étapes seulement : depuis un texte, ou entre une image de début et/ou de fin. Le plus rapide des modèles vidéo avec le son. Pas de sujets de référence ni de vidéo à prolonger : LTX 2.5 et MiniMax H3 les prennent. (accepts: start_image, end_image)\n- f70c4029-0bb2-4eee-98f4-305204229fe1: Wan 2.2. Animer une image : une vidéo de 2 à 5 secondes qui commence sur cette image, sans le son. Il lui faut une image de début ; LTX 2.5 et MiniMax H3 font une vidéo depuis un texte seul, et avec le son. (accepts: start_image)\nSources: {\"image\": n} is the n-th image the user attached in this conversation (0 = first); {\"resource\": \"id\"} an active resource; {\"output\": \"run_id\"} an earlier result of this conversation; {\"take\": n} the take « PRISE n » of this project, when the user names a take by its number.",
+      "description": "Create a video clip from a description, optionally starting or ending on given images or keeping a subject from reference images. Propose a video only when the user asks for one. To put the character of an image in place of someone in an existing video, the tool is replace_character, not this one. Every video is shown to the user, who can edit it before it runs. The video model only sees the images passed in start_image, end_image and reference: an image that is only described in the prompt is not used. When the request involves several images, pass every one of them, each in the role that fits. Before generating, agree on the video with the user in one short spoken message, without a tool: five lines at most, plain sentences, no headings, no lists, no bold. Say how you understand the clip, the length in seconds, what each image is for, then ask one to three questions only about what is still open or could be read two ways, and ask for their go. Do not write the full prompt there. Call this tool once they answered.\nWorkflows:\n- MiniMax H3 Omni. Créer une vidéo de 5 à 15 secondes avec son synchronisé : depuis un texte, ou en gardant les sujets d’une à trois images de référence (personnages, objets, lieux). Pas d’image de début ni de fin : ce modèle (Omni-Ref) ne les suit pas, LTX 2.5 les prend. Peut aussi prolonger une vidéo et son son, à la résolution de cette vidéo. (accepts: reference)\n- LTX 2.5. Créer une vidéo avec son : depuis un texte, entre une image de début et de fin, avec des sujets de référence, ou pour prolonger une vidéo. (accepts: start_image, end_image, reference)\n- pi H3. Créer une vidéo de 5 à 15 secondes avec son synchronisé, en 4 étapes seulement : depuis un texte, ou entre une image de début et/ou de fin. Le plus rapide des modèles vidéo avec le son. Pas de sujets de référence ni de vidéo à prolonger : LTX 2.5 et MiniMax H3 les prennent. (accepts: start_image, end_image)\n- Wan 2.2. Animer une image : une vidéo de 2 à 5 secondes qui commence sur cette image, sans le son. Il lui faut une image de début ; LTX 2.5 et MiniMax H3 font une vidéo depuis un texte seul, et avec le son. (accepts: start_image)\nSources: {\"take\": n} the take « PRISE n » of the project; {\"image\": n} is the n-th image the user attached in this conversation (0 = first); {\"resource\": \"id\"} an active resource; {\"output\": \"run_id\"} an earlier result of this conversation.",
       "parameters": {
        "type": "object",
        "properties": {
@@ -279,10 +279,10 @@
         "workflow": {
          "type": "string",
          "enum": [
-          "e06b6ac9-0d3f-4538-b9ff-bf41cf3ef38f",
-          "eaec4e2f-0649-4e56-9bd9-809dc9390452",
-          "ef3a7c52-9a63-4d58-8e17-3b5d0c6a2f94",
-          "f70c4029-0bb2-4eee-98f4-305204229fe1"
+          "MiniMax H3 Omni",
+          "LTX 2.5",
+          "pi H3",
+          "Wan 2.2"
          ],
          "description": "Optional: force one of the workflows listed above, when the user names it. Omit it to let the application pick the best match."
         },
@@ -322,7 +322,7 @@
           "final"
          ],
          "default": "draft",
-         "description": "Only for: e06b6ac9-0d3f-4538-b9ff-bf41cf3ef38f, eaec4e2f-0649-4e56-9bd9-809dc9390452, ef3a7c52-9a63-4d58-8e17-3b5d0c6a2f94."
+         "description": "Only for: MiniMax H3 Omni, LTX 2.5, pi H3."
         },
         "intention": {
          "type": "string",
@@ -348,7 +348,7 @@
      "type": "function",
      "function": {
       "name": "extend_video",
-      "description": "Continue an existing video with a new shot that follows its last frames. Every video is shown to the user, who can edit it before it runs. Before generating, agree with the user in one short spoken message, without a tool (five lines at most, plain sentences, no lists), on what happens next and for how many seconds; call this tool once they answered.\nWorkflows:\n- e06b6ac9-0d3f-4538-b9ff-bf41cf3ef38f: MiniMax H3 Omni. Créer une vidéo de 5 à 15 secondes avec son synchronisé : depuis un texte, ou en gardant les sujets d’une à trois images de référence (personnages, objets, lieux). Pas d’image de début ni de fin : ce modèle (Omni-Ref) ne les suit pas, LTX 2.5 les prend. Peut aussi prolonger une vidéo et son son, à la résolution de cette vidéo. (accepts: source, reference)\n- eaec4e2f-0649-4e56-9bd9-809dc9390452: LTX 2.5. Créer une vidéo avec son : depuis un texte, entre une image de début et de fin, avec des sujets de référence, ou pour prolonger une vidéo. (accepts: source)\nSources: {\"image\": n} is the n-th image the user attached in this conversation (0 = first); {\"resource\": \"id\"} an active resource; {\"output\": \"run_id\"} an earlier result of this conversation; {\"take\": n} the take « PRISE n » of this project, when the user names a take by its number.",
+      "description": "Continue an existing video with a new shot that follows its last frames. Every video is shown to the user, who can edit it before it runs. Before generating, agree with the user in one short spoken message, without a tool (five lines at most, plain sentences, no lists), on what happens next and for how many seconds; call this tool once they answered.\nWorkflows:\n- MiniMax H3 Omni. Créer une vidéo de 5 à 15 secondes avec son synchronisé : depuis un texte, ou en gardant les sujets d’une à trois images de référence (personnages, objets, lieux). Pas d’image de début ni de fin : ce modèle (Omni-Ref) ne les suit pas, LTX 2.5 les prend. Peut aussi prolonger une vidéo et son son, à la résolution de cette vidéo. (accepts: source, reference)\n- LTX 2.5. Créer une vidéo avec son : depuis un texte, entre une image de début et de fin, avec des sujets de référence, ou pour prolonger une vidéo. (accepts: source)\nSources: {\"take\": n} the take « PRISE n » of the project; {\"image\": n} is the n-th image the user attached in this conversation (0 = first); {\"resource\": \"id\"} an active resource; {\"output\": \"run_id\"} an earlier result of this conversation.",
       "parameters": {
        "type": "object",
        "properties": {
@@ -431,8 +431,8 @@
         "workflow": {
          "type": "string",
          "enum": [
-          "e06b6ac9-0d3f-4538-b9ff-bf41cf3ef38f",
-          "eaec4e2f-0649-4e56-9bd9-809dc9390452"
+          "MiniMax H3 Omni",
+          "LTX 2.5"
          ],
          "description": "Optional: force one of the workflows listed above, when the user names it. Omit it to let the application pick the best match."
         },
@@ -484,7 +484,7 @@
      "type": "function",
      "function": {
       "name": "replace_character",
-      "description": "Replace a person of an existing video with the character of an image: the new video keeps the motion, the framing, the scene and the sound of the source video. Use when the user gives a video and wants a character in it in place of someone (\"remplace le pingouin par un joueur de volley\", \"mets la femme de cette image à sa place\"). Call it at once, without asking the user anything first. If the user gave an image of the character, pass it in reference. If not, never make one with create_image: describe the character in character, and the application makes its image, shows it to the user to keep or redo, then runs the replacement. The character takes the place, the size and the moves of the one replaced: it cannot be drawn bigger, say so if asked. To change a replacement already made, call this tool again with the same source (the video followed, not the result) and the same reference, with the change in prompt; extend_video only continues a video in time. Not to create a video from a description (create_video). The new video lasts as long as its source, up to ten seconds, and keeps its format.\nWorkflows:\n- c4a7d2e9-3f61-4b8a-9e25-7d1c0f6b3a94: Wan 2.1 SCAIL-2. Remplacer une personne d’une vidéo par le personnage d’une image : le mouvement, le cadrage, le décor et le son restent ceux de la vidéo. La vidéo dure autant que celle qu’elle suit (dix secondes au plus) et garde sa forme. (accepts: source, reference)\nSources: {\"image\": n} is the n-th image the user attached in this conversation (0 = first); {\"resource\": \"id\"} an active resource; {\"output\": \"run_id\"} an earlier result of this conversation; {\"take\": n} the take « PRISE n » of this project, when the user names a take by its number.",
+      "description": "Replace a person of an existing video with the character of an image: the new video keeps the motion, the framing, the scene and the sound of the source video. Use when the user gives a video and wants a character in it in place of someone (\"remplace le pingouin par un joueur de volley\", \"mets la femme de cette image à sa place\"). Call it at once, without asking the user anything first. If the user gave an image of the character, pass it in reference. If not, never make one with create_image: describe the character in character, and the application makes its image, shows it to the user to keep or redo, then runs the replacement. The character takes the place, the size and the moves of the one replaced: it cannot be drawn bigger, say so if asked. To change a replacement already made, call this tool again with the same source (the video followed, not the result) and the same reference, with the change in prompt; extend_video only continues a video in time. Not to create a video from a description (create_video). The new video lasts as long as its source, up to ten seconds, and keeps its format.\nWorkflows:\n- Wan 2.1 SCAIL-2. Remplacer une personne d’une vidéo par le personnage d’une image : le mouvement, le cadrage, le décor et le son restent ceux de la vidéo. La vidéo dure autant que celle qu’elle suit (dix secondes au plus) et garde sa forme. (accepts: source, reference)\nSources: {\"take\": n} the take « PRISE n » of the project; {\"image\": n} is the n-th image the user attached in this conversation (0 = first); {\"resource\": \"id\"} an active resource; {\"output\": \"run_id\"} an earlier result of this conversation.",
       "parameters": {
        "type": "object",
        "properties": {
@@ -606,7 +606,7 @@
      "type": "function",
      "function": {
       "name": "create_audio",
-      "description": "Create music (a song with sung lyrics, or an instrumental piece) or sound effects from a description. Use only when the user asks for music or a sound to be produced; writing lyrics alone does not mean generating. Every sound is shown to the user, who can edit it before it runs. You cannot hear the result: to judge it, ask the user. For a song, write the lyrics in full yourself unless the user gave them, and pass them in lyrics.\nWorkflows:\n- 84390db5-e4b9-413c-9352-bbac225fe79c: Bruitages (MOSS-SoundEffect v2). Créer un bruitage ou une ambiance avec MOSS-SoundEffect v2 : de 1 à 30 secondes, mono 48 kHz, sans musique ni voix chantée. (accepts: prompt only)\n- 8a2e5baf-0c02-4077-b36c-482b4e54bb13: Musique (ACE-Step 1.5 XL). Composer une musique avec ACE-Step 1.5 XL : chanson aux paroles chantées ou morceau instrumental, de 10 secondes à 10 minutes, en stéréo 48 kHz. (accepts: prompt only)",
+      "description": "Create music (a song with sung lyrics, or an instrumental piece) or sound effects from a description. Use only when the user asks for music or a sound to be produced; writing lyrics alone does not mean generating. Every sound is shown to the user, who can edit it before it runs. You cannot hear the result: to judge it, ask the user. For a song, write the lyrics in full yourself unless the user gave them, and pass them in lyrics.\nWorkflows:\n- Bruitages (MOSS-SoundEffect v2). Créer un bruitage ou une ambiance avec MOSS-SoundEffect v2 : de 1 à 30 secondes, mono 48 kHz, sans musique ni voix chantée. (accepts: prompt only)\n- Musique (ACE-Step 1.5 XL). Composer une musique avec ACE-Step 1.5 XL : chanson aux paroles chantées ou morceau instrumental, de 10 secondes à 10 minutes, en stéréo 48 kHz. (accepts: prompt only)",
       "parameters": {
        "type": "object",
        "properties": {
@@ -619,10 +619,10 @@
         "workflow": {
          "type": "string",
          "enum": [
-          "84390db5-e4b9-413c-9352-bbac225fe79c",
-          "8a2e5baf-0c02-4077-b36c-482b4e54bb13"
+          "Bruitages (MOSS-SoundEffect v2)",
+          "Musique (ACE-Step 1.5 XL)"
          ],
-         "description": "The workflow that makes what the user asked for. Pass 84390db5-e4b9-413c-9352-bbac225fe79c for sound effects, noises and ambiences, without music or singing. Pass 8a2e5baf-0c02-4077-b36c-482b4e54bb13 for music: a song with sung lyrics, or an instrumental piece."
+         "description": "The workflow that makes what the user asked for. Pass Bruitages (MOSS-SoundEffect v2) for sound effects, noises and ambiences, without music or singing. Pass Musique (ACE-Step 1.5 XL) for music: a song with sung lyrics, or an instrumental piece."
         },
         "seed": {
          "type": "integer",
@@ -634,13 +634,13 @@
          "type": "number",
          "minimum": 1,
          "maximum": 600,
-         "description": "Length in seconds: the length the user asked for, 30 at most. About 3 for a single hit or a short effect, 10 for an action, 20 to 30 for an ambience. For 8a2e5baf-0c02-4077-b36c-482b4e54bb13: Length in seconds: the length the user asked for. About 60 to 90 for a short song with a verse and a chorus, 150 to 240 for a full song; 30 when the user wants a short loop or jingle.",
+         "description": "Length in seconds: the length the user asked for, 30 at most. About 3 for a single hit or a short effect, 10 for an action, 20 to 30 for an ambience. For Musique (ACE-Step 1.5 XL): Length in seconds: the length the user asked for. About 60 to 90 for a short song with a verse and a chorus, 150 to 240 for a full song; 30 when the user wants a short loop or jingle.",
          "default": 10
         },
         "lyrics": {
          "type": "string",
          "maxLength": 8000,
-         "description": "The words to sing, in the language set in language, one line per sung line, with section tags on their own line: [Intro], [Verse], [Pre-Chorus], [Chorus], [Bridge], [Outro]. Write them in full when the user wants a song (their own words if they gave any). Empty for an instrumental piece. Never put the style here. Only for: 8a2e5baf-0c02-4077-b36c-482b4e54bb13.",
+         "description": "The words to sing, in the language set in language, one line per sung line, with section tags on their own line: [Intro], [Verse], [Pre-Chorus], [Chorus], [Bridge], [Outro]. Write them in full when the user wants a song (their own words if they gave any). Empty for an instrumental piece. Never put the style here. Only for: Musique (ACE-Step 1.5 XL).",
          "default": ""
         },
         "language": {
@@ -662,7 +662,7 @@
           "hi",
           "unknown"
          ],
-         "description": "Language the lyrics are sung in (fr for French). Ignored for an instrumental piece. Only for: 8a2e5baf-0c02-4077-b36c-482b4e54bb13.",
+         "description": "Language the lyrics are sung in (fr for French). Ignored for an instrumental piece. Only for: Musique (ACE-Step 1.5 XL).",
          "default": "en"
         }
        },
@@ -678,7 +678,7 @@
      "type": "function",
      "function": {
       "name": "upscale",
-      "description": "Increase the resolution and sharpness of an existing image or video. Use when the user wants a larger or sharper version of an existing result.\nWorkflows:\n- 2c7e9a41-5b3d-4f8a-a1c6-7d0e3b9f2a58: Upscale vidéo (Real-ESRGAN ×2). Agrandir une vidéo ×2 image par image avec Real-ESRGAN, en gardant son son. Rapide et fidèle. (accepts: source)\n- 5e1b8c3a-9d2f-4a6e-b7c4-1f0d6e3a9b85: Upscale rapide (Real-ESRGAN ×4). Agrandir une image ×4 avec Real-ESRGAN, sans diffusion. Seulement quand l’utilisateur demande un agrandissement rapide ou simple : SeedVR2 est l’agrandissement par défaut. (accepts: source)\n- 6b0f2e5c-7d1a-4c8e-9a3f-5e2d1c0b9a87: Upscale SeedVR2. Agrandir et restaurer une image avec SeedVR2 7B : détails plus nets sans aspect plastique, couleurs de l’original gardées. Une passe ×2 par défaut ; échelle, passes, étapes et correction des couleurs suivent la demande. (accepts: source)\nSources: {\"image\": n} is the n-th image the user attached in this conversation (0 = first); {\"resource\": \"id\"} an active resource; {\"output\": \"run_id\"} an earlier result of this conversation; {\"take\": n} the take « PRISE n » of this project, when the user names a take by its number.",
+      "description": "Increase the resolution and sharpness of an existing image or video. Use when the user wants a larger or sharper version of an existing result.\nWorkflows:\n- Upscale vidéo (Real-ESRGAN ×2). Agrandir une vidéo ×2 image par image avec Real-ESRGAN, en gardant son son. Rapide et fidèle. (accepts: source)\n- Upscale rapide (Real-ESRGAN ×4). Agrandir une image ×4 avec Real-ESRGAN, sans diffusion. Seulement quand l’utilisateur demande un agrandissement rapide ou simple : SeedVR2 est l’agrandissement par défaut. (accepts: source)\n- Upscale SeedVR2. Agrandir et restaurer une image avec SeedVR2 7B : détails plus nets sans aspect plastique, couleurs de l’original gardées. Une passe ×2 par défaut ; échelle, passes, étapes et correction des couleurs suivent la demande. (accepts: source)\nSources: {\"take\": n} the take « PRISE n » of the project; {\"image\": n} is the n-th image the user attached in this conversation (0 = first); {\"resource\": \"id\"} an active resource; {\"output\": \"run_id\"} an earlier result of this conversation.",
       "parameters": {
        "type": "object",
        "properties": {
@@ -721,9 +721,9 @@
         "workflow": {
          "type": "string",
          "enum": [
-          "2c7e9a41-5b3d-4f8a-a1c6-7d0e3b9f2a58",
-          "5e1b8c3a-9d2f-4a6e-b7c4-1f0d6e3a9b85",
-          "6b0f2e5c-7d1a-4c8e-9a3f-5e2d1c0b9a87"
+          "Upscale vidéo (Real-ESRGAN ×2)",
+          "Upscale rapide (Real-ESRGAN ×4)",
+          "Upscale SeedVR2"
          ],
          "description": "Optional: force one of the workflows listed above, when the user names it. Omit it to let the application pick the best match."
         },
@@ -737,14 +737,14 @@
          "type": "integer",
          "minimum": 0,
          "maximum": 16384,
-         "description": "Largest output side in pixels (3840 = 4K). For 5e1b8c3a-9d2f-4a6e-b7c4-1f0d6e3a9b85: Largest output side in pixels (0 = no limit).",
+         "description": "Largest output side in pixels (3840 = 4K). For Upscale rapide (Real-ESRGAN ×4): Largest output side in pixels (0 = no limit).",
          "default": 3840
         },
         "scale": {
          "type": "number",
          "minimum": 1,
          "maximum": 4,
-         "description": "Enlargement per pass (2 doubles the size). Only change it if the user asks for a size. Only for: 6b0f2e5c-7d1a-4c8e-9a3f-5e2d1c0b9a87.",
+         "description": "Enlargement per pass (2 doubles the size). Only change it if the user asks for a size. Only for: Upscale SeedVR2.",
          "default": 2
         },
         "passes": {
@@ -754,7 +754,7 @@
           2,
           3
          ],
-         "description": "Repeat the upscale; 1 unless the user wants a much larger or stronger result. Only for: 6b0f2e5c-7d1a-4c8e-9a3f-5e2d1c0b9a87.",
+         "description": "Repeat the upscale; 1 unless the user wants a much larger or stronger result. Only for: Upscale SeedVR2.",
          "default": 1
         },
         "intention": {
@@ -775,7 +775,7 @@
      "type": "function",
      "function": {
       "name": "interpolate",
-      "description": "Make an existing video smoother by adding intermediate frames. Use when the user wants a smoother or slow-motion version of an existing video.\nWorkflows:\n- 9f3c6a2e-4d1b-4e8f-8c7a-3b5d0e2f6a19: Interpoler (RIFE 4.26). Ajouter des images intermédiaires avec RIFE 4.26 : mouvement plus fluide à durée égale, ou ralenti. (accepts: source)\nSources: {\"image\": n} is the n-th image the user attached in this conversation (0 = first); {\"resource\": \"id\"} an active resource; {\"output\": \"run_id\"} an earlier result of this conversation; {\"take\": n} the take « PRISE n » of this project, when the user names a take by its number.",
+      "description": "Make an existing video smoother by adding intermediate frames. Use when the user wants a smoother or slow-motion version of an existing video.\nWorkflows:\n- Interpoler (RIFE 4.26). Ajouter des images intermédiaires avec RIFE 4.26 : mouvement plus fluide à durée égale, ou ralenti. (accepts: source)\nSources: {\"take\": n} the take « PRISE n » of the project; {\"image\": n} is the n-th image the user attached in this conversation (0 = first); {\"resource\": \"id\"} an active resource; {\"output\": \"run_id\"} an earlier result of this conversation.",
       "parameters": {
        "type": "object",
        "properties": {
@@ -848,7 +848,7 @@
      "type": "function",
      "function": {
       "name": "create_image",
-      "description": "Create a new image from a description, or modify an image. Use only when the user asks for an image to be produced or changed (not the character to put in a video: replace_character makes it); writing or improving a prompt alone does not mean generating. The image model only sees the images passed in source and reference: an image that is only described in the prompt is not used.\nWorkflows:\n- 3d6f1a8c-2b7e-4f59-9c41-8e0a5d2b7c36: MOSS Image. Créer une image avec MOSS Image : affiches, mises en page et texte écrit dans l’image. (accepts: prompt only)\n- a7601a5d-e43b-4f4e-8871-2d9dc7138bd9: Qwen-Image-Edit. Retoucher une image avec des mots, d’après une à trois images : changer un objet, une couleur, un décor, ou réunir les sujets de plusieurs images. (accepts: source, reference)\n- fefb88eb-8311-4409-b636-6efbb42e952c: Krea 2. Créer une image : photo, illustration, ou retouche d’une image existante. Modèle d’image par défaut, rapide. (accepts: source)",
+      "description": "Create a new image from a description, or modify an image. Use only when the user asks for an image to be produced or changed (not the character to put in a video: replace_character makes it); writing or improving a prompt alone does not mean generating. The image model only sees the images passed in source and reference: an image that is only described in the prompt is not used.\nWorkflows:\n- MOSS Image. Créer une image avec MOSS Image : affiches, mises en page et texte écrit dans l’image. (accepts: prompt only)\n- Qwen-Image-Edit. Retoucher une image avec des mots, d’après une à trois images : changer un objet, une couleur, un décor, ou réunir les sujets de plusieurs images. (accepts: source, reference)\n- Krea 2. Créer une image : photo, illustration, ou retouche d’une image existante. Modèle d’image par défaut, rapide. (accepts: source)",
       "parameters": {
        "type": "object",
        "properties": {
@@ -856,16 +856,16 @@
          "type": "string",
          "minLength": 1,
          "maxLength": 8000,
-         "description": "The whole image, written for an image model that knows nothing of this conversation: three to six sentences in English. Say the subject with its concrete look (age, expression, pose, clothes, colours, materials), the place and what is behind, the framing (how close, from which angle, what is in the foreground), the light and the colours, and the kind of picture (photo with its lens and film look, illustration, painting, 3D render). Text to write in the image goes in quotes, in the language asked. Only concrete, visible things: a word like \"beautiful\" or \"high quality\" alone says nothing. Keep everything the user asked for. For a7601a5d-e43b-4f4e-8871-2d9dc7138bd9: An editing instruction in English, for a model that sees the images given and changes only what it is told: one to three sentences. Say what to change, add, remove or replace, where it is in the picture, and how it must look (colour, material, size, pose, light). Picture 1 is the image to modify; Picture 2 and Picture 3 are the other images given, named so when they are used (\"the woman of Picture 1 wears the coat of Picture 2\"). Text to write goes in quotes, in the language asked. Never describe the whole picture again: what is not named stays as it is."
+         "description": "The whole image, written for an image model that knows nothing of this conversation: three to six sentences in English. Say the subject with its concrete look (age, expression, pose, clothes, colours, materials), the place and what is behind, the framing (how close, from which angle, what is in the foreground), the light and the colours, and the kind of picture (photo with its lens and film look, illustration, painting, 3D render). Text to write in the image goes in quotes, in the language asked. Only concrete, visible things: a word like \"beautiful\" or \"high quality\" alone says nothing. Keep everything the user asked for. For Qwen-Image-Edit: An editing instruction in English, for a model that sees the images given and changes only what it is told: one to three sentences. Say what to change, add, remove or replace, where it is in the picture, and how it must look (colour, material, size, pose, light). Picture 1 is the image to modify; Picture 2 and Picture 3 are the other images given, named so when they are used (\"the woman of Picture 1 wears the coat of Picture 2\"). Text to write goes in quotes, in the language asked. Never describe the whole picture again: what is not named stays as it is."
         },
         "workflow": {
          "type": "string",
          "enum": [
-          "3d6f1a8c-2b7e-4f59-9c41-8e0a5d2b7c36",
-          "a7601a5d-e43b-4f4e-8871-2d9dc7138bd9",
-          "fefb88eb-8311-4409-b636-6efbb42e952c"
+          "MOSS Image",
+          "Qwen-Image-Edit",
+          "Krea 2"
          ],
-         "description": "Optional: force one of the workflows listed above, when the user names it. Omit it to let the application pick the best match. Pass 3d6f1a8c-2b7e-4f59-9c41-8e0a5d2b7c36 for a poster, a page layout, or text written in the picture."
+         "description": "Optional: force one of the workflows listed above, when the user names it. Omit it to let the application pick the best match. Pass MOSS Image for a poster, a page layout, or text written in the picture."
         },
         "seed": {
          "type": "integer",
@@ -879,7 +879,7 @@
          "maximum": 4096,
          "multipleOf": 16,
          "default": 1024,
-         "description": "Only for: 3d6f1a8c-2b7e-4f59-9c41-8e0a5d2b7c36, fefb88eb-8311-4409-b636-6efbb42e952c."
+         "description": "Only for: MOSS Image, Krea 2."
         },
         "height": {
          "type": "integer",
@@ -887,7 +887,7 @@
          "maximum": 4096,
          "multipleOf": 16,
          "default": 1024,
-         "description": "Only for: 3d6f1a8c-2b7e-4f59-9c41-8e0a5d2b7c36, fefb88eb-8311-4409-b636-6efbb42e952c."
+         "description": "Only for: MOSS Image, Krea 2."
         },
         "series": {
          "type": "array",
@@ -912,7 +912,7 @@
      "type": "function",
      "function": {
       "name": "create_video",
-      "description": "Create a video clip from a description, optionally starting or ending on given images or keeping a subject from reference images. Propose a video only when the user asks for one. To put the character of an image in place of someone in an existing video, the tool is replace_character, not this one. Every video is shown to the user, who can edit it before it runs. The video model only sees the images passed in start_image, end_image and reference: an image that is only described in the prompt is not used. When the request involves several images, pass every one of them, each in the role that fits. Before generating, agree on the video with the user in one short spoken message, without a tool: five lines at most, plain sentences, no headings, no lists, no bold. Say how you understand the clip, the length in seconds, what each image is for, then ask one to three questions only about what is still open or could be read two ways, and ask for their go. Do not write the full prompt there. Call this tool once they answered.\nWorkflows:\n- e06b6ac9-0d3f-4538-b9ff-bf41cf3ef38f: MiniMax H3 Omni. Créer une vidéo de 5 à 15 secondes avec son synchronisé : depuis un texte, ou en gardant les sujets d’une à trois images de référence (personnages, objets, lieux). Pas d’image de début ni de fin : ce modèle (Omni-Ref) ne les suit pas, LTX 2.5 les prend. Peut aussi prolonger une vidéo et son son, à la résolution de cette vidéo. (accepts: reference)\n- eaec4e2f-0649-4e56-9bd9-809dc9390452: LTX 2.5. Créer une vidéo avec son : depuis un texte, entre une image de début et de fin, avec des sujets de référence, ou pour prolonger une vidéo. (accepts: start_image, end_image, reference)\n- ef3a7c52-9a63-4d58-8e17-3b5d0c6a2f94: pi H3. Créer une vidéo de 5 à 15 secondes avec son synchronisé, en 4 étapes seulement : depuis un texte, ou entre une image de début et/ou de fin. Le plus rapide des modèles vidéo avec le son. Pas de sujets de référence ni de vidéo à prolonger : LTX 2.5 et MiniMax H3 les prennent. (accepts: start_image, end_image)\n- f70c4029-0bb2-4eee-98f4-305204229fe1: Wan 2.2. Animer une image : une vidéo de 2 à 5 secondes qui commence sur cette image, sans le son. Il lui faut une image de début ; LTX 2.5 et MiniMax H3 font une vidéo depuis un texte seul, et avec le son. (accepts: start_image)",
+      "description": "Create a video clip from a description, optionally starting or ending on given images or keeping a subject from reference images. Propose a video only when the user asks for one. To put the character of an image in place of someone in an existing video, the tool is replace_character, not this one. Every video is shown to the user, who can edit it before it runs. The video model only sees the images passed in start_image, end_image and reference: an image that is only described in the prompt is not used. When the request involves several images, pass every one of them, each in the role that fits. Before generating, agree on the video with the user in one short spoken message, without a tool: five lines at most, plain sentences, no headings, no lists, no bold. Say how you understand the clip, the length in seconds, what each image is for, then ask one to three questions only about what is still open or could be read two ways, and ask for their go. Do not write the full prompt there. Call this tool once they answered.\nWorkflows:\n- MiniMax H3 Omni. Créer une vidéo de 5 à 15 secondes avec son synchronisé : depuis un texte, ou en gardant les sujets d’une à trois images de référence (personnages, objets, lieux). Pas d’image de début ni de fin : ce modèle (Omni-Ref) ne les suit pas, LTX 2.5 les prend. Peut aussi prolonger une vidéo et son son, à la résolution de cette vidéo. (accepts: reference)\n- LTX 2.5. Créer une vidéo avec son : depuis un texte, entre une image de début et de fin, avec des sujets de référence, ou pour prolonger une vidéo. (accepts: start_image, end_image, reference)\n- pi H3. Créer une vidéo de 5 à 15 secondes avec son synchronisé, en 4 étapes seulement : depuis un texte, ou entre une image de début et/ou de fin. Le plus rapide des modèles vidéo avec le son. Pas de sujets de référence ni de vidéo à prolonger : LTX 2.5 et MiniMax H3 les prennent. (accepts: start_image, end_image)\n- Wan 2.2. Animer une image : une vidéo de 2 à 5 secondes qui commence sur cette image, sans le son. Il lui faut une image de début ; LTX 2.5 et MiniMax H3 font une vidéo depuis un texte seul, et avec le son. (accepts: start_image)",
       "parameters": {
        "type": "object",
        "properties": {
@@ -925,10 +925,10 @@
         "workflow": {
          "type": "string",
          "enum": [
-          "e06b6ac9-0d3f-4538-b9ff-bf41cf3ef38f",
-          "eaec4e2f-0649-4e56-9bd9-809dc9390452",
-          "ef3a7c52-9a63-4d58-8e17-3b5d0c6a2f94",
-          "f70c4029-0bb2-4eee-98f4-305204229fe1"
+          "MiniMax H3 Omni",
+          "LTX 2.5",
+          "pi H3",
+          "Wan 2.2"
          ],
          "description": "Optional: force one of the workflows listed above, when the user names it. Omit it to let the application pick the best match."
         },
@@ -968,7 +968,7 @@
           "final"
          ],
          "default": "draft",
-         "description": "Only for: e06b6ac9-0d3f-4538-b9ff-bf41cf3ef38f, eaec4e2f-0649-4e56-9bd9-809dc9390452, ef3a7c52-9a63-4d58-8e17-3b5d0c6a2f94."
+         "description": "Only for: MiniMax H3 Omni, LTX 2.5, pi H3."
         },
         "intention": {
          "type": "string",
@@ -990,7 +990,7 @@
      "type": "function",
      "function": {
       "name": "create_audio",
-      "description": "Create music (a song with sung lyrics, or an instrumental piece) or sound effects from a description. Use only when the user asks for music or a sound to be produced; writing lyrics alone does not mean generating. Every sound is shown to the user, who can edit it before it runs. You cannot hear the result: to judge it, ask the user. For a song, write the lyrics in full yourself unless the user gave them, and pass them in lyrics.\nWorkflows:\n- 84390db5-e4b9-413c-9352-bbac225fe79c: Bruitages (MOSS-SoundEffect v2). Créer un bruitage ou une ambiance avec MOSS-SoundEffect v2 : de 1 à 30 secondes, mono 48 kHz, sans musique ni voix chantée. (accepts: prompt only)\n- 8a2e5baf-0c02-4077-b36c-482b4e54bb13: Musique (ACE-Step 1.5 XL). Composer une musique avec ACE-Step 1.5 XL : chanson aux paroles chantées ou morceau instrumental, de 10 secondes à 10 minutes, en stéréo 48 kHz. (accepts: prompt only)",
+      "description": "Create music (a song with sung lyrics, or an instrumental piece) or sound effects from a description. Use only when the user asks for music or a sound to be produced; writing lyrics alone does not mean generating. Every sound is shown to the user, who can edit it before it runs. You cannot hear the result: to judge it, ask the user. For a song, write the lyrics in full yourself unless the user gave them, and pass them in lyrics.\nWorkflows:\n- Bruitages (MOSS-SoundEffect v2). Créer un bruitage ou une ambiance avec MOSS-SoundEffect v2 : de 1 à 30 secondes, mono 48 kHz, sans musique ni voix chantée. (accepts: prompt only)\n- Musique (ACE-Step 1.5 XL). Composer une musique avec ACE-Step 1.5 XL : chanson aux paroles chantées ou morceau instrumental, de 10 secondes à 10 minutes, en stéréo 48 kHz. (accepts: prompt only)",
       "parameters": {
        "type": "object",
        "properties": {
@@ -1003,10 +1003,10 @@
         "workflow": {
          "type": "string",
          "enum": [
-          "84390db5-e4b9-413c-9352-bbac225fe79c",
-          "8a2e5baf-0c02-4077-b36c-482b4e54bb13"
+          "Bruitages (MOSS-SoundEffect v2)",
+          "Musique (ACE-Step 1.5 XL)"
          ],
-         "description": "The workflow that makes what the user asked for. Pass 84390db5-e4b9-413c-9352-bbac225fe79c for sound effects, noises and ambiences, without music or singing. Pass 8a2e5baf-0c02-4077-b36c-482b4e54bb13 for music: a song with sung lyrics, or an instrumental piece."
+         "description": "The workflow that makes what the user asked for. Pass Bruitages (MOSS-SoundEffect v2) for sound effects, noises and ambiences, without music or singing. Pass Musique (ACE-Step 1.5 XL) for music: a song with sung lyrics, or an instrumental piece."
         },
         "seed": {
          "type": "integer",
@@ -1018,13 +1018,13 @@
          "type": "number",
          "minimum": 1,
          "maximum": 600,
-         "description": "Length in seconds: the length the user asked for, 30 at most. About 3 for a single hit or a short effect, 10 for an action, 20 to 30 for an ambience. For 8a2e5baf-0c02-4077-b36c-482b4e54bb13: Length in seconds: the length the user asked for. About 60 to 90 for a short song with a verse and a chorus, 150 to 240 for a full song; 30 when the user wants a short loop or jingle.",
+         "description": "Length in seconds: the length the user asked for, 30 at most. About 3 for a single hit or a short effect, 10 for an action, 20 to 30 for an ambience. For Musique (ACE-Step 1.5 XL): Length in seconds: the length the user asked for. About 60 to 90 for a short song with a verse and a chorus, 150 to 240 for a full song; 30 when the user wants a short loop or jingle.",
          "default": 10
         },
         "lyrics": {
          "type": "string",
          "maxLength": 8000,
-         "description": "The words to sing, in the language set in language, one line per sung line, with section tags on their own line: [Intro], [Verse], [Pre-Chorus], [Chorus], [Bridge], [Outro]. Write them in full when the user wants a song (their own words if they gave any). Empty for an instrumental piece. Never put the style here. Only for: 8a2e5baf-0c02-4077-b36c-482b4e54bb13.",
+         "description": "The words to sing, in the language set in language, one line per sung line, with section tags on their own line: [Intro], [Verse], [Pre-Chorus], [Chorus], [Bridge], [Outro]. Write them in full when the user wants a song (their own words if they gave any). Empty for an instrumental piece. Never put the style here. Only for: Musique (ACE-Step 1.5 XL).",
          "default": ""
         },
         "language": {
@@ -1046,7 +1046,7 @@
           "hi",
           "unknown"
          ],
-         "description": "Language the lyrics are sung in (fr for French). Ignored for an instrumental piece. Only for: 8a2e5baf-0c02-4077-b36c-482b4e54bb13.",
+         "description": "Language the lyrics are sung in (fr for French). Ignored for an instrumental piece. Only for: Musique (ACE-Step 1.5 XL).",
          "default": "en"
         }
        },
@@ -1064,7 +1064,7 @@
      "type": "function",
      "function": {
       "name": "create_image",
-      "description": "Create a new image from a description, or modify an image. Use only when the user asks for an image to be produced or changed (not the character to put in a video: replace_character makes it); writing or improving a prompt alone does not mean generating. The image model only sees the images passed in source and reference: an image that is only described in the prompt is not used.\nWorkflows:\n- 3d6f1a8c-2b7e-4f59-9c41-8e0a5d2b7c36: MOSS Image. Créer une image avec MOSS Image : affiches, mises en page et texte écrit dans l’image. (accepts: prompt only)\n- a7601a5d-e43b-4f4e-8871-2d9dc7138bd9: Qwen-Image-Edit. Retoucher une image avec des mots, d’après une à trois images : changer un objet, une couleur, un décor, ou réunir les sujets de plusieurs images. (accepts: source, reference)\n- fefb88eb-8311-4409-b636-6efbb42e952c: Krea 2. Créer une image : photo, illustration, ou retouche d’une image existante. Modèle d’image par défaut, rapide. (accepts: source)\nSources: {\"image\": n} is the n-th image the user attached in this conversation (0 = first); {\"resource\": \"id\"} an active resource; {\"output\": \"run_id\"} an earlier result of this conversation; {\"take\": n} the take « PRISE n » of this project, when the user names a take by its number.",
+      "description": "Create a new image from a description, or modify an image. Use only when the user asks for an image to be produced or changed (not the character to put in a video: replace_character makes it); writing or improving a prompt alone does not mean generating. The image model only sees the images passed in source and reference: an image that is only described in the prompt is not used.\nWorkflows:\n- MOSS Image. Créer une image avec MOSS Image : affiches, mises en page et texte écrit dans l’image. (accepts: prompt only)\n- Qwen-Image-Edit. Retoucher une image avec des mots, d’après une à trois images : changer un objet, une couleur, un décor, ou réunir les sujets de plusieurs images. (accepts: source, reference)\n- Krea 2. Créer une image : photo, illustration, ou retouche d’une image existante. Modèle d’image par défaut, rapide. (accepts: source)\nSources: {\"take\": n} the take « PRISE n » of the project; {\"ref\": n} the reference #refN of the project, with \"frame\": 0, 1 or 2 for a picture of a video reference; {\"image\": n} is the n-th image the user attached in this conversation (0 = first); {\"output\": \"run_id\"} an earlier result of this conversation.",
       "parameters": {
        "type": "object",
        "properties": {
@@ -1072,10 +1072,24 @@
          "type": "string",
          "minLength": 1,
          "maxLength": 8000,
-         "description": "The whole image, written for an image model that knows nothing of this conversation: three to six sentences in English. Say the subject with its concrete look (age, expression, pose, clothes, colours, materials), the place and what is behind, the framing (how close, from which angle, what is in the foreground), the light and the colours, and the kind of picture (photo with its lens and film look, illustration, painting, 3D render). Text to write in the image goes in quotes, in the language asked. Only concrete, visible things: a word like \"beautiful\" or \"high quality\" alone says nothing. Keep everything the user asked for. For a7601a5d-e43b-4f4e-8871-2d9dc7138bd9: An editing instruction in English, for a model that sees the images given and changes only what it is told: one to three sentences. Say what to change, add, remove or replace, where it is in the picture, and how it must look (colour, material, size, pose, light). Picture 1 is the image to modify; Picture 2 and Picture 3 are the other images given, named so when they are used (\"the woman of Picture 1 wears the coat of Picture 2\"). Text to write goes in quotes, in the language asked. Never describe the whole picture again: what is not named stays as it is."
+         "description": "The whole image, written for an image model that knows nothing of this conversation: three to six sentences in English. Say the subject with its concrete look (age, expression, pose, clothes, colours, materials), the place and what is behind, the framing (how close, from which angle, what is in the foreground), the light and the colours, and the kind of picture (photo with its lens and film look, illustration, painting, 3D render). Text to write in the image goes in quotes, in the language asked. Only concrete, visible things: a word like \"beautiful\" or \"high quality\" alone says nothing. Keep everything the user asked for. For Qwen-Image-Edit: An editing instruction in English, for a model that sees the images given and changes only what it is told: one to three sentences. Say what to change, add, remove or replace, where it is in the picture, and how it must look (colour, material, size, pose, light). Picture 1 is the image to modify; Picture 2 and Picture 3 are the other images given, named so when they are used (\"the woman of Picture 1 wears the coat of Picture 2\"). Text to write goes in quotes, in the language asked. Never describe the whole picture again: what is not named stays as it is."
         },
         "source": {
          "anyOf": [
+          {
+           "type": "object",
+           "properties": {
+            "take": {
+             "type": "integer",
+             "minimum": 1,
+             "maximum": 1
+            }
+           },
+           "required": [
+            "take"
+           ],
+           "additionalProperties": false
+          },
           {
            "type": "object",
            "properties": {
@@ -1094,23 +1108,19 @@
           {
            "type": "object",
            "properties": {
-            "resource": {
-             "type": "string",
-             "enum": [
-              "11111111-1111-4111-8111-111111111111",
-              "22222222-2222-4222-8222-222222222222"
-             ],
-             "description": "ID of an active resource."
+            "ref": {
+             "type": "integer",
+             "minimum": 1,
+             "maximum": 2
             },
             "frame": {
              "type": "integer",
              "minimum": 0,
-             "maximum": 2,
-             "description": "Frame of a video resource used as an image."
+             "maximum": 2
             }
            },
            "required": [
-            "resource"
+            "ref"
            ],
            "additionalProperties": false
           },
@@ -1135,22 +1145,6 @@
             "output"
            ],
            "additionalProperties": false
-          },
-          {
-           "type": "object",
-           "properties": {
-            "take": {
-             "type": "integer",
-             "enum": [
-              1
-             ],
-             "description": "Number of a take of this project, as the user sees it (« PRISE 12 », « la prise 12 »)."
-            }
-           },
-           "required": [
-            "take"
-           ],
-           "additionalProperties": false
           }
          ],
          "description": "Image to modify. Omit to create a new image."
@@ -1159,6 +1153,20 @@
          "type": "array",
          "items": {
           "anyOf": [
+           {
+            "type": "object",
+            "properties": {
+             "take": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1
+             }
+            },
+            "required": [
+             "take"
+            ],
+            "additionalProperties": false
+           },
            {
             "type": "object",
             "properties": {
@@ -1177,23 +1185,19 @@
            {
             "type": "object",
             "properties": {
-             "resource": {
-              "type": "string",
-              "enum": [
-               "11111111-1111-4111-8111-111111111111",
-               "22222222-2222-4222-8222-222222222222"
-              ],
-              "description": "ID of an active resource."
+             "ref": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2
              },
              "frame": {
               "type": "integer",
               "minimum": 0,
-              "maximum": 2,
-              "description": "Frame of a video resource used as an image."
+              "maximum": 2
              }
             },
             "required": [
-             "resource"
+             "ref"
             ],
             "additionalProperties": false
            },
@@ -1218,22 +1222,6 @@
              "output"
             ],
             "additionalProperties": false
-           },
-           {
-            "type": "object",
-            "properties": {
-             "take": {
-              "type": "integer",
-              "enum": [
-               1
-              ],
-              "description": "Number of a take of this project, as the user sees it (« PRISE 12 », « la prise 12 »)."
-             }
-            },
-            "required": [
-             "take"
-            ],
-            "additionalProperties": false
            }
           ]
          },
@@ -1243,11 +1231,11 @@
         "workflow": {
          "type": "string",
          "enum": [
-          "3d6f1a8c-2b7e-4f59-9c41-8e0a5d2b7c36",
-          "a7601a5d-e43b-4f4e-8871-2d9dc7138bd9",
-          "fefb88eb-8311-4409-b636-6efbb42e952c"
+          "MOSS Image",
+          "Qwen-Image-Edit",
+          "Krea 2"
          ],
-         "description": "Optional: force one of the workflows listed above, when the user names it. Omit it to let the application pick the best match. Pass 3d6f1a8c-2b7e-4f59-9c41-8e0a5d2b7c36 for a poster, a page layout, or text written in the picture."
+         "description": "Optional: force one of the workflows listed above, when the user names it. Omit it to let the application pick the best match. Pass MOSS Image for a poster, a page layout, or text written in the picture."
         },
         "seed": {
          "type": "integer",
@@ -1261,7 +1249,7 @@
          "maximum": 4096,
          "multipleOf": 16,
          "default": 1024,
-         "description": "Only for: 3d6f1a8c-2b7e-4f59-9c41-8e0a5d2b7c36, fefb88eb-8311-4409-b636-6efbb42e952c."
+         "description": "Only for: MOSS Image, Krea 2."
         },
         "height": {
          "type": "integer",
@@ -1269,13 +1257,13 @@
          "maximum": 4096,
          "multipleOf": 16,
          "default": 1024,
-         "description": "Only for: 3d6f1a8c-2b7e-4f59-9c41-8e0a5d2b7c36, fefb88eb-8311-4409-b636-6efbb42e952c."
+         "description": "Only for: MOSS Image, Krea 2."
         },
         "denoise": {
          "type": "number",
          "minimum": 0.6,
          "maximum": 0.7,
-         "description": "Only with an image to modify (source): how much of that image is redone. 0.6 keeps its composition and changes its mood, light or colours; 0.7 also lets the composition change (another framing, a farther view). Omit it otherwise: 0.6 is used. Only for: fefb88eb-8311-4409-b636-6efbb42e952c.",
+         "description": "Only with an image to modify (source): how much of that image is redone. 0.6 keeps its composition and changes its mood, light or colours; 0.7 also lets the composition change (another framing, a farther view). Omit it otherwise: 0.6 is used. Only for: Krea 2.",
          "default": 0.6
         },
         "series": {
@@ -1301,7 +1289,7 @@
      "type": "function",
      "function": {
       "name": "create_video",
-      "description": "Create a video clip from a description, optionally starting or ending on given images or keeping a subject from reference images. Propose a video only when the user asks for one. To put the character of an image in place of someone in an existing video, the tool is replace_character, not this one. Every video is shown to the user, who can edit it before it runs. The video model only sees the images passed in start_image, end_image and reference: an image that is only described in the prompt is not used. When the request involves several images, pass every one of them, each in the role that fits. Before generating, agree on the video with the user in one short spoken message, without a tool: five lines at most, plain sentences, no headings, no lists, no bold. Say how you understand the clip, the length in seconds, what each image is for, then ask one to three questions only about what is still open or could be read two ways, and ask for their go. Do not write the full prompt there. Call this tool once they answered.\nWorkflows:\n- e06b6ac9-0d3f-4538-b9ff-bf41cf3ef38f: MiniMax H3 Omni. Créer une vidéo de 5 à 15 secondes avec son synchronisé : depuis un texte, ou en gardant les sujets d’une à trois images de référence (personnages, objets, lieux). Pas d’image de début ni de fin : ce modèle (Omni-Ref) ne les suit pas, LTX 2.5 les prend. Peut aussi prolonger une vidéo et son son, à la résolution de cette vidéo. (accepts: reference)\n- eaec4e2f-0649-4e56-9bd9-809dc9390452: LTX 2.5. Créer une vidéo avec son : depuis un texte, entre une image de début et de fin, avec des sujets de référence, ou pour prolonger une vidéo. (accepts: start_image, end_image, reference)\n- ef3a7c52-9a63-4d58-8e17-3b5d0c6a2f94: pi H3. Créer une vidéo de 5 à 15 secondes avec son synchronisé, en 4 étapes seulement : depuis un texte, ou entre une image de début et/ou de fin. Le plus rapide des modèles vidéo avec le son. Pas de sujets de référence ni de vidéo à prolonger : LTX 2.5 et MiniMax H3 les prennent. (accepts: start_image, end_image)\n- f70c4029-0bb2-4eee-98f4-305204229fe1: Wan 2.2. Animer une image : une vidéo de 2 à 5 secondes qui commence sur cette image, sans le son. Il lui faut une image de début ; LTX 2.5 et MiniMax H3 font une vidéo depuis un texte seul, et avec le son. (accepts: start_image)\nSources: {\"image\": n} is the n-th image the user attached in this conversation (0 = first); {\"resource\": \"id\"} an active resource; {\"output\": \"run_id\"} an earlier result of this conversation; {\"take\": n} the take « PRISE n » of this project, when the user names a take by its number.",
+      "description": "Create a video clip from a description, optionally starting or ending on given images or keeping a subject from reference images. Propose a video only when the user asks for one. To put the character of an image in place of someone in an existing video, the tool is replace_character, not this one. Every video is shown to the user, who can edit it before it runs. The video model only sees the images passed in start_image, end_image and reference: an image that is only described in the prompt is not used. When the request involves several images, pass every one of them, each in the role that fits. Before generating, agree on the video with the user in one short spoken message, without a tool: five lines at most, plain sentences, no headings, no lists, no bold. Say how you understand the clip, the length in seconds, what each image is for, then ask one to three questions only about what is still open or could be read two ways, and ask for their go. Do not write the full prompt there. Call this tool once they answered.\nWorkflows:\n- MiniMax H3 Omni. Créer une vidéo de 5 à 15 secondes avec son synchronisé : depuis un texte, ou en gardant les sujets d’une à trois images de référence (personnages, objets, lieux). Pas d’image de début ni de fin : ce modèle (Omni-Ref) ne les suit pas, LTX 2.5 les prend. Peut aussi prolonger une vidéo et son son, à la résolution de cette vidéo. (accepts: reference)\n- LTX 2.5. Créer une vidéo avec son : depuis un texte, entre une image de début et de fin, avec des sujets de référence, ou pour prolonger une vidéo. (accepts: start_image, end_image, reference)\n- pi H3. Créer une vidéo de 5 à 15 secondes avec son synchronisé, en 4 étapes seulement : depuis un texte, ou entre une image de début et/ou de fin. Le plus rapide des modèles vidéo avec le son. Pas de sujets de référence ni de vidéo à prolonger : LTX 2.5 et MiniMax H3 les prennent. (accepts: start_image, end_image)\n- Wan 2.2. Animer une image : une vidéo de 2 à 5 secondes qui commence sur cette image, sans le son. Il lui faut une image de début ; LTX 2.5 et MiniMax H3 font une vidéo depuis un texte seul, et avec le son. (accepts: start_image)\nSources: {\"take\": n} the take « PRISE n » of the project; {\"ref\": n} the reference #refN of the project, with \"frame\": 0, 1 or 2 for a picture of a video reference; {\"image\": n} is the n-th image the user attached in this conversation (0 = first); {\"output\": \"run_id\"} an earlier result of this conversation.",
       "parameters": {
        "type": "object",
        "properties": {
@@ -1316,6 +1304,20 @@
           {
            "type": "object",
            "properties": {
+            "take": {
+             "type": "integer",
+             "minimum": 1,
+             "maximum": 1
+            }
+           },
+           "required": [
+            "take"
+           ],
+           "additionalProperties": false
+          },
+          {
+           "type": "object",
+           "properties": {
             "image": {
              "type": "integer",
              "minimum": 0,
@@ -1331,23 +1333,19 @@
           {
            "type": "object",
            "properties": {
-            "resource": {
-             "type": "string",
-             "enum": [
-              "11111111-1111-4111-8111-111111111111",
-              "22222222-2222-4222-8222-222222222222"
-             ],
-             "description": "ID of an active resource."
+            "ref": {
+             "type": "integer",
+             "minimum": 1,
+             "maximum": 2
             },
             "frame": {
              "type": "integer",
              "minimum": 0,
-             "maximum": 2,
-             "description": "Frame of a video resource used as an image."
+             "maximum": 2
             }
            },
            "required": [
-            "resource"
+            "ref"
            ],
            "additionalProperties": false
           },
@@ -1370,22 +1368,6 @@
            },
            "required": [
             "output"
-           ],
-           "additionalProperties": false
-          },
-          {
-           "type": "object",
-           "properties": {
-            "take": {
-             "type": "integer",
-             "enum": [
-              1
-             ],
-             "description": "Number of a take of this project, as the user sees it (« PRISE 12 », « la prise 12 »)."
-            }
-           },
-           "required": [
-            "take"
            ],
            "additionalProperties": false
           }
@@ -1397,6 +1379,20 @@
           {
            "type": "object",
            "properties": {
+            "take": {
+             "type": "integer",
+             "minimum": 1,
+             "maximum": 1
+            }
+           },
+           "required": [
+            "take"
+           ],
+           "additionalProperties": false
+          },
+          {
+           "type": "object",
+           "properties": {
             "image": {
              "type": "integer",
              "minimum": 0,
@@ -1412,23 +1408,19 @@
           {
            "type": "object",
            "properties": {
-            "resource": {
-             "type": "string",
-             "enum": [
-              "11111111-1111-4111-8111-111111111111",
-              "22222222-2222-4222-8222-222222222222"
-             ],
-             "description": "ID of an active resource."
+            "ref": {
+             "type": "integer",
+             "minimum": 1,
+             "maximum": 2
             },
             "frame": {
              "type": "integer",
              "minimum": 0,
-             "maximum": 2,
-             "description": "Frame of a video resource used as an image."
+             "maximum": 2
             }
            },
            "required": [
-            "resource"
+            "ref"
            ],
            "additionalProperties": false
           },
@@ -1453,22 +1445,6 @@
             "output"
            ],
            "additionalProperties": false
-          },
-          {
-           "type": "object",
-           "properties": {
-            "take": {
-             "type": "integer",
-             "enum": [
-              1
-             ],
-             "description": "Number of a take of this project, as the user sees it (« PRISE 12 », « la prise 12 »)."
-            }
-           },
-           "required": [
-            "take"
-           ],
-           "additionalProperties": false
           }
          ],
          "description": "Image the clip must end on exactly, as its last frame. Only when the user asks for that in so many words (an end image, a last frame, \"finit sur cette image\"). A place, an object or a person the camera goes to, reveals or discovers during the clip is not an end image: pass it in reference."
@@ -1477,6 +1453,20 @@
          "type": "array",
          "items": {
           "anyOf": [
+           {
+            "type": "object",
+            "properties": {
+             "take": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1
+             }
+            },
+            "required": [
+             "take"
+            ],
+            "additionalProperties": false
+           },
            {
             "type": "object",
             "properties": {
@@ -1495,23 +1485,19 @@
            {
             "type": "object",
             "properties": {
-             "resource": {
-              "type": "string",
-              "enum": [
-               "11111111-1111-4111-8111-111111111111",
-               "22222222-2222-4222-8222-222222222222"
-              ],
-              "description": "ID of an active resource."
+             "ref": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2
              },
              "frame": {
               "type": "integer",
               "minimum": 0,
-              "maximum": 2,
-              "description": "Frame of a video resource used as an image."
+              "maximum": 2
              }
             },
             "required": [
-             "resource"
+             "ref"
             ],
             "additionalProperties": false
            },
@@ -1536,22 +1522,6 @@
              "output"
             ],
             "additionalProperties": false
-           },
-           {
-            "type": "object",
-            "properties": {
-             "take": {
-              "type": "integer",
-              "enum": [
-               1
-              ],
-              "description": "Number of a take of this project, as the user sees it (« PRISE 12 », « la prise 12 »)."
-             }
-            },
-            "required": [
-             "take"
-            ],
-            "additionalProperties": false
            }
           ]
          },
@@ -1561,10 +1531,10 @@
         "workflow": {
          "type": "string",
          "enum": [
-          "e06b6ac9-0d3f-4538-b9ff-bf41cf3ef38f",
-          "eaec4e2f-0649-4e56-9bd9-809dc9390452",
-          "ef3a7c52-9a63-4d58-8e17-3b5d0c6a2f94",
-          "f70c4029-0bb2-4eee-98f4-305204229fe1"
+          "MiniMax H3 Omni",
+          "LTX 2.5",
+          "pi H3",
+          "Wan 2.2"
          ],
          "description": "Optional: force one of the workflows listed above, when the user names it. Omit it to let the application pick the best match."
         },
@@ -1604,7 +1574,7 @@
           "final"
          ],
          "default": "draft",
-         "description": "Only for: e06b6ac9-0d3f-4538-b9ff-bf41cf3ef38f, eaec4e2f-0649-4e56-9bd9-809dc9390452, ef3a7c52-9a63-4d58-8e17-3b5d0c6a2f94."
+         "description": "Only for: MiniMax H3 Omni, LTX 2.5, pi H3."
         },
         "intention": {
          "type": "string",
@@ -1613,11 +1583,11 @@
          "description": "One or two sentences explaining the proposal to the user, who must confirm every video."
         },
         "reuse_output": {
-         "type": "string",
+         "type": "integer",
          "enum": [
-          "33333333-3333-4333-8333-333333333333"
+          2
          ],
-         "description": "run_id of an approved draft to render again with the final profile: pass it with stage=final and intention. The draft keeps its prompt, its length and its inputs: what prompt and duration say is then not used, and no other argument is accepted."
+         "description": "Take number of an approved draft to render again with the final profile: pass it with stage=final and intention. The draft keeps its prompt, its length and its inputs: what prompt and duration say is then not used, and no other argument is accepted."
         }
        },
        "required": [
@@ -1633,7 +1603,7 @@
      "type": "function",
      "function": {
       "name": "extend_video",
-      "description": "Continue an existing video with a new shot that follows its last frames. Every video is shown to the user, who can edit it before it runs. Before generating, agree with the user in one short spoken message, without a tool (five lines at most, plain sentences, no lists), on what happens next and for how many seconds; call this tool once they answered.\nWorkflows:\n- e06b6ac9-0d3f-4538-b9ff-bf41cf3ef38f: MiniMax H3 Omni. Créer une vidéo de 5 à 15 secondes avec son synchronisé : depuis un texte, ou en gardant les sujets d’une à trois images de référence (personnages, objets, lieux). Pas d’image de début ni de fin : ce modèle (Omni-Ref) ne les suit pas, LTX 2.5 les prend. Peut aussi prolonger une vidéo et son son, à la résolution de cette vidéo. (accepts: source, reference)\n- eaec4e2f-0649-4e56-9bd9-809dc9390452: LTX 2.5. Créer une vidéo avec son : depuis un texte, entre une image de début et de fin, avec des sujets de référence, ou pour prolonger une vidéo. (accepts: source)\nSources: {\"image\": n} is the n-th image the user attached in this conversation (0 = first); {\"resource\": \"id\"} an active resource; {\"output\": \"run_id\"} an earlier result of this conversation; {\"take\": n} the take « PRISE n » of this project, when the user names a take by its number.",
+      "description": "Continue an existing video with a new shot that follows its last frames. Every video is shown to the user, who can edit it before it runs. Before generating, agree with the user in one short spoken message, without a tool (five lines at most, plain sentences, no lists), on what happens next and for how many seconds; call this tool once they answered.\nWorkflows:\n- MiniMax H3 Omni. Créer une vidéo de 5 à 15 secondes avec son synchronisé : depuis un texte, ou en gardant les sujets d’une à trois images de référence (personnages, objets, lieux). Pas d’image de début ni de fin : ce modèle (Omni-Ref) ne les suit pas, LTX 2.5 les prend. Peut aussi prolonger une vidéo et son son, à la résolution de cette vidéo. (accepts: source, reference)\n- LTX 2.5. Créer une vidéo avec son : depuis un texte, entre une image de début et de fin, avec des sujets de référence, ou pour prolonger une vidéo. (accepts: source)\nSources: {\"take\": n} the take « PRISE n » of the project; {\"ref\": n} the reference #refN of the project, with \"frame\": 0, 1 or 2 for a picture of a video reference; {\"image\": n} is the n-th image the user attached in this conversation (0 = first); {\"output\": \"run_id\"} an earlier result of this conversation.",
       "parameters": {
        "type": "object",
        "properties": {
@@ -1648,55 +1618,28 @@
           {
            "type": "object",
            "properties": {
-            "resource": {
-             "type": "string",
-             "enum": [
-              "22222222-2222-4222-8222-222222222222"
-             ],
-             "description": "ID of an active resource."
-            }
-           },
-           "required": [
-            "resource"
-           ],
-           "additionalProperties": false
-          },
-          {
-           "type": "object",
-           "properties": {
-            "output": {
-             "type": "string",
-             "enum": [
-              "33333333-3333-4333-8333-333333333333"
-             ],
-             "description": "run_id of an earlier result in this conversation."
-            },
-            "index": {
-             "type": "integer",
-             "minimum": 0,
-             "description": "Output position within that run (default 0).",
-             "maximum": 0
-            }
-           },
-           "required": [
-            "output"
-           ],
-           "additionalProperties": false
-          },
-          {
-           "type": "object",
-           "properties": {
             "take": {
              "type": "integer",
-             "enum": [
-              2,
-              3
-             ],
-             "description": "Number of a take of this project, as the user sees it (« PRISE 12 », « la prise 12 »)."
+             "minimum": 1,
+             "maximum": 3
             }
            },
            "required": [
             "take"
+           ],
+           "additionalProperties": false
+          },
+          {
+           "type": "object",
+           "properties": {
+            "ref": {
+             "type": "integer",
+             "minimum": 1,
+             "maximum": 2
+            }
+           },
+           "required": [
+            "ref"
            ],
            "additionalProperties": false
           }
@@ -1707,6 +1650,20 @@
          "type": "array",
          "items": {
           "anyOf": [
+           {
+            "type": "object",
+            "properties": {
+             "take": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1
+             }
+            },
+            "required": [
+             "take"
+            ],
+            "additionalProperties": false
+           },
            {
             "type": "object",
             "properties": {
@@ -1725,23 +1682,19 @@
            {
             "type": "object",
             "properties": {
-             "resource": {
-              "type": "string",
-              "enum": [
-               "11111111-1111-4111-8111-111111111111",
-               "22222222-2222-4222-8222-222222222222"
-              ],
-              "description": "ID of an active resource."
+             "ref": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2
              },
              "frame": {
               "type": "integer",
               "minimum": 0,
-              "maximum": 2,
-              "description": "Frame of a video resource used as an image."
+              "maximum": 2
              }
             },
             "required": [
-             "resource"
+             "ref"
             ],
             "additionalProperties": false
            },
@@ -1766,22 +1719,6 @@
              "output"
             ],
             "additionalProperties": false
-           },
-           {
-            "type": "object",
-            "properties": {
-             "take": {
-              "type": "integer",
-              "enum": [
-               1
-              ],
-              "description": "Number of a take of this project, as the user sees it (« PRISE 12 », « la prise 12 »)."
-             }
-            },
-            "required": [
-             "take"
-            ],
-            "additionalProperties": false
            }
           ]
          },
@@ -1791,8 +1728,8 @@
         "workflow": {
          "type": "string",
          "enum": [
-          "e06b6ac9-0d3f-4538-b9ff-bf41cf3ef38f",
-          "eaec4e2f-0649-4e56-9bd9-809dc9390452"
+          "MiniMax H3 Omni",
+          "LTX 2.5"
          ],
          "description": "Optional: force one of the workflows listed above, when the user names it. Omit it to let the application pick the best match."
         },
@@ -1826,11 +1763,11 @@
          "description": "One or two sentences explaining the proposal to the user, who must confirm every video."
         },
         "reuse_output": {
-         "type": "string",
+         "type": "integer",
          "enum": [
-          "33333333-3333-4333-8333-333333333333"
+          2
          ],
-         "description": "run_id of an approved draft to render again with the final profile: pass it with stage=final and intention. The draft keeps its prompt, its length and its inputs: what prompt and duration say is then not used, and no other argument is accepted."
+         "description": "Take number of an approved draft to render again with the final profile: pass it with stage=final and intention. The draft keeps its prompt, its length and its inputs: what prompt and duration say is then not used, and no other argument is accepted."
         }
        },
        "required": [
@@ -1847,7 +1784,7 @@
      "type": "function",
      "function": {
       "name": "replace_character",
-      "description": "Replace a person of an existing video with the character of an image: the new video keeps the motion, the framing, the scene and the sound of the source video. Use when the user gives a video and wants a character in it in place of someone (\"remplace le pingouin par un joueur de volley\", \"mets la femme de cette image à sa place\"). Call it at once, without asking the user anything first. If the user gave an image of the character, pass it in reference. If not, never make one with create_image: describe the character in character, and the application makes its image, shows it to the user to keep or redo, then runs the replacement. The character takes the place, the size and the moves of the one replaced: it cannot be drawn bigger, say so if asked. To change a replacement already made, call this tool again with the same source (the video followed, not the result) and the same reference, with the change in prompt; extend_video only continues a video in time. Not to create a video from a description (create_video). The new video lasts as long as its source, up to ten seconds, and keeps its format.\nWorkflows:\n- c4a7d2e9-3f61-4b8a-9e25-7d1c0f6b3a94: Wan 2.1 SCAIL-2. Remplacer une personne d’une vidéo par le personnage d’une image : le mouvement, le cadrage, le décor et le son restent ceux de la vidéo. La vidéo dure autant que celle qu’elle suit (dix secondes au plus) et garde sa forme. (accepts: source, reference)\nSources: {\"image\": n} is the n-th image the user attached in this conversation (0 = first); {\"resource\": \"id\"} an active resource; {\"output\": \"run_id\"} an earlier result of this conversation; {\"take\": n} the take « PRISE n » of this project, when the user names a take by its number.",
+      "description": "Replace a person of an existing video with the character of an image: the new video keeps the motion, the framing, the scene and the sound of the source video. Use when the user gives a video and wants a character in it in place of someone (\"remplace le pingouin par un joueur de volley\", \"mets la femme de cette image à sa place\"). Call it at once, without asking the user anything first. If the user gave an image of the character, pass it in reference. If not, never make one with create_image: describe the character in character, and the application makes its image, shows it to the user to keep or redo, then runs the replacement. The character takes the place, the size and the moves of the one replaced: it cannot be drawn bigger, say so if asked. To change a replacement already made, call this tool again with the same source (the video followed, not the result) and the same reference, with the change in prompt; extend_video only continues a video in time. Not to create a video from a description (create_video). The new video lasts as long as its source, up to ten seconds, and keeps its format.\nWorkflows:\n- Wan 2.1 SCAIL-2. Remplacer une personne d’une vidéo par le personnage d’une image : le mouvement, le cadrage, le décor et le son restent ceux de la vidéo. La vidéo dure autant que celle qu’elle suit (dix secondes au plus) et garde sa forme. (accepts: source, reference)\nSources: {\"take\": n} the take « PRISE n » of the project; {\"ref\": n} the reference #refN of the project, with \"frame\": 0, 1 or 2 for a picture of a video reference; {\"image\": n} is the n-th image the user attached in this conversation (0 = first); {\"output\": \"run_id\"} an earlier result of this conversation.",
       "parameters": {
        "type": "object",
        "properties": {
@@ -1862,55 +1799,28 @@
           {
            "type": "object",
            "properties": {
-            "resource": {
-             "type": "string",
-             "enum": [
-              "22222222-2222-4222-8222-222222222222"
-             ],
-             "description": "ID of an active resource."
-            }
-           },
-           "required": [
-            "resource"
-           ],
-           "additionalProperties": false
-          },
-          {
-           "type": "object",
-           "properties": {
-            "output": {
-             "type": "string",
-             "enum": [
-              "33333333-3333-4333-8333-333333333333"
-             ],
-             "description": "run_id of an earlier result in this conversation."
-            },
-            "index": {
-             "type": "integer",
-             "minimum": 0,
-             "description": "Output position within that run (default 0).",
-             "maximum": 0
-            }
-           },
-           "required": [
-            "output"
-           ],
-           "additionalProperties": false
-          },
-          {
-           "type": "object",
-           "properties": {
             "take": {
              "type": "integer",
-             "enum": [
-              2,
-              3
-             ],
-             "description": "Number of a take of this project, as the user sees it (« PRISE 12 », « la prise 12 »)."
+             "minimum": 1,
+             "maximum": 3
             }
            },
            "required": [
             "take"
+           ],
+           "additionalProperties": false
+          },
+          {
+           "type": "object",
+           "properties": {
+            "ref": {
+             "type": "integer",
+             "minimum": 1,
+             "maximum": 2
+            }
+           },
+           "required": [
+            "ref"
            ],
            "additionalProperties": false
           }
@@ -1919,6 +1829,20 @@
         },
         "reference": {
          "anyOf": [
+          {
+           "type": "object",
+           "properties": {
+            "take": {
+             "type": "integer",
+             "minimum": 1,
+             "maximum": 1
+            }
+           },
+           "required": [
+            "take"
+           ],
+           "additionalProperties": false
+          },
           {
            "type": "object",
            "properties": {
@@ -1937,23 +1861,19 @@
           {
            "type": "object",
            "properties": {
-            "resource": {
-             "type": "string",
-             "enum": [
-              "11111111-1111-4111-8111-111111111111",
-              "22222222-2222-4222-8222-222222222222"
-             ],
-             "description": "ID of an active resource."
+            "ref": {
+             "type": "integer",
+             "minimum": 1,
+             "maximum": 2
             },
             "frame": {
              "type": "integer",
              "minimum": 0,
-             "maximum": 2,
-             "description": "Frame of a video resource used as an image."
+             "maximum": 2
             }
            },
            "required": [
-            "resource"
+            "ref"
            ],
            "additionalProperties": false
           },
@@ -1976,22 +1896,6 @@
            },
            "required": [
             "output"
-           ],
-           "additionalProperties": false
-          },
-          {
-           "type": "object",
-           "properties": {
-            "take": {
-             "type": "integer",
-             "enum": [
-              1
-             ],
-             "description": "Number of a take of this project, as the user sees it (« PRISE 12 », « la prise 12 »)."
-            }
-           },
-           "required": [
-            "take"
            ],
            "additionalProperties": false
           }
@@ -2044,7 +1948,7 @@
      "type": "function",
      "function": {
       "name": "create_audio",
-      "description": "Create music (a song with sung lyrics, or an instrumental piece) or sound effects from a description. Use only when the user asks for music or a sound to be produced; writing lyrics alone does not mean generating. Every sound is shown to the user, who can edit it before it runs. You cannot hear the result: to judge it, ask the user. For a song, write the lyrics in full yourself unless the user gave them, and pass them in lyrics.\nWorkflows:\n- 84390db5-e4b9-413c-9352-bbac225fe79c: Bruitages (MOSS-SoundEffect v2). Créer un bruitage ou une ambiance avec MOSS-SoundEffect v2 : de 1 à 30 secondes, mono 48 kHz, sans musique ni voix chantée. (accepts: prompt only)\n- 8a2e5baf-0c02-4077-b36c-482b4e54bb13: Musique (ACE-Step 1.5 XL). Composer une musique avec ACE-Step 1.5 XL : chanson aux paroles chantées ou morceau instrumental, de 10 secondes à 10 minutes, en stéréo 48 kHz. (accepts: prompt only)",
+      "description": "Create music (a song with sung lyrics, or an instrumental piece) or sound effects from a description. Use only when the user asks for music or a sound to be produced; writing lyrics alone does not mean generating. Every sound is shown to the user, who can edit it before it runs. You cannot hear the result: to judge it, ask the user. For a song, write the lyrics in full yourself unless the user gave them, and pass them in lyrics.\nWorkflows:\n- Bruitages (MOSS-SoundEffect v2). Créer un bruitage ou une ambiance avec MOSS-SoundEffect v2 : de 1 à 30 secondes, mono 48 kHz, sans musique ni voix chantée. (accepts: prompt only)\n- Musique (ACE-Step 1.5 XL). Composer une musique avec ACE-Step 1.5 XL : chanson aux paroles chantées ou morceau instrumental, de 10 secondes à 10 minutes, en stéréo 48 kHz. (accepts: prompt only)",
       "parameters": {
        "type": "object",
        "properties": {
@@ -2057,10 +1961,10 @@
         "workflow": {
          "type": "string",
          "enum": [
-          "84390db5-e4b9-413c-9352-bbac225fe79c",
-          "8a2e5baf-0c02-4077-b36c-482b4e54bb13"
+          "Bruitages (MOSS-SoundEffect v2)",
+          "Musique (ACE-Step 1.5 XL)"
          ],
-         "description": "The workflow that makes what the user asked for. Pass 84390db5-e4b9-413c-9352-bbac225fe79c for sound effects, noises and ambiences, without music or singing. Pass 8a2e5baf-0c02-4077-b36c-482b4e54bb13 for music: a song with sung lyrics, or an instrumental piece."
+         "description": "The workflow that makes what the user asked for. Pass Bruitages (MOSS-SoundEffect v2) for sound effects, noises and ambiences, without music or singing. Pass Musique (ACE-Step 1.5 XL) for music: a song with sung lyrics, or an instrumental piece."
         },
         "seed": {
          "type": "integer",
@@ -2072,13 +1976,13 @@
          "type": "number",
          "minimum": 1,
          "maximum": 600,
-         "description": "Length in seconds: the length the user asked for, 30 at most. About 3 for a single hit or a short effect, 10 for an action, 20 to 30 for an ambience. For 8a2e5baf-0c02-4077-b36c-482b4e54bb13: Length in seconds: the length the user asked for. About 60 to 90 for a short song with a verse and a chorus, 150 to 240 for a full song; 30 when the user wants a short loop or jingle.",
+         "description": "Length in seconds: the length the user asked for, 30 at most. About 3 for a single hit or a short effect, 10 for an action, 20 to 30 for an ambience. For Musique (ACE-Step 1.5 XL): Length in seconds: the length the user asked for. About 60 to 90 for a short song with a verse and a chorus, 150 to 240 for a full song; 30 when the user wants a short loop or jingle.",
          "default": 10
         },
         "lyrics": {
          "type": "string",
          "maxLength": 8000,
-         "description": "The words to sing, in the language set in language, one line per sung line, with section tags on their own line: [Intro], [Verse], [Pre-Chorus], [Chorus], [Bridge], [Outro]. Write them in full when the user wants a song (their own words if they gave any). Empty for an instrumental piece. Never put the style here. Only for: 8a2e5baf-0c02-4077-b36c-482b4e54bb13.",
+         "description": "The words to sing, in the language set in language, one line per sung line, with section tags on their own line: [Intro], [Verse], [Pre-Chorus], [Chorus], [Bridge], [Outro]. Write them in full when the user wants a song (their own words if they gave any). Empty for an instrumental piece. Never put the style here. Only for: Musique (ACE-Step 1.5 XL).",
          "default": ""
         },
         "language": {
@@ -2100,7 +2004,7 @@
           "hi",
           "unknown"
          ],
-         "description": "Language the lyrics are sung in (fr for French). Ignored for an instrumental piece. Only for: 8a2e5baf-0c02-4077-b36c-482b4e54bb13.",
+         "description": "Language the lyrics are sung in (fr for French). Ignored for an instrumental piece. Only for: Musique (ACE-Step 1.5 XL).",
          "default": "en"
         }
        },
@@ -2116,12 +2020,26 @@
      "type": "function",
      "function": {
       "name": "upscale",
-      "description": "Increase the resolution and sharpness of an existing image or video. Use when the user wants a larger or sharper version of an existing result.\nWorkflows:\n- 2c7e9a41-5b3d-4f8a-a1c6-7d0e3b9f2a58: Upscale vidéo (Real-ESRGAN ×2). Agrandir une vidéo ×2 image par image avec Real-ESRGAN, en gardant son son. Rapide et fidèle. (accepts: source)\n- 5e1b8c3a-9d2f-4a6e-b7c4-1f0d6e3a9b85: Upscale rapide (Real-ESRGAN ×4). Agrandir une image ×4 avec Real-ESRGAN, sans diffusion. Seulement quand l’utilisateur demande un agrandissement rapide ou simple : SeedVR2 est l’agrandissement par défaut. (accepts: source)\n- 6b0f2e5c-7d1a-4c8e-9a3f-5e2d1c0b9a87: Upscale SeedVR2. Agrandir et restaurer une image avec SeedVR2 7B : détails plus nets sans aspect plastique, couleurs de l’original gardées. Une passe ×2 par défaut ; échelle, passes, étapes et correction des couleurs suivent la demande. (accepts: source)\nSources: {\"image\": n} is the n-th image the user attached in this conversation (0 = first); {\"resource\": \"id\"} an active resource; {\"output\": \"run_id\"} an earlier result of this conversation; {\"take\": n} the take « PRISE n » of this project, when the user names a take by its number.",
+      "description": "Increase the resolution and sharpness of an existing image or video. Use when the user wants a larger or sharper version of an existing result.\nWorkflows:\n- Upscale vidéo (Real-ESRGAN ×2). Agrandir une vidéo ×2 image par image avec Real-ESRGAN, en gardant son son. Rapide et fidèle. (accepts: source)\n- Upscale rapide (Real-ESRGAN ×4). Agrandir une image ×4 avec Real-ESRGAN, sans diffusion. Seulement quand l’utilisateur demande un agrandissement rapide ou simple : SeedVR2 est l’agrandissement par défaut. (accepts: source)\n- Upscale SeedVR2. Agrandir et restaurer une image avec SeedVR2 7B : détails plus nets sans aspect plastique, couleurs de l’original gardées. Une passe ×2 par défaut ; échelle, passes, étapes et correction des couleurs suivent la demande. (accepts: source)\nSources: {\"take\": n} the take « PRISE n » of the project; {\"ref\": n} the reference #refN of the project, with \"frame\": 0, 1 or 2 for a picture of a video reference; {\"image\": n} is the n-th image the user attached in this conversation (0 = first); {\"output\": \"run_id\"} an earlier result of this conversation.",
       "parameters": {
        "type": "object",
        "properties": {
         "source": {
          "anyOf": [
+          {
+           "type": "object",
+           "properties": {
+            "take": {
+             "type": "integer",
+             "minimum": 1,
+             "maximum": 3
+            }
+           },
+           "required": [
+            "take"
+           ],
+           "additionalProperties": false
+          },
           {
            "type": "object",
            "properties": {
@@ -2140,23 +2058,19 @@
           {
            "type": "object",
            "properties": {
-            "resource": {
-             "type": "string",
-             "enum": [
-              "11111111-1111-4111-8111-111111111111",
-              "22222222-2222-4222-8222-222222222222"
-             ],
-             "description": "ID of an active resource."
+            "ref": {
+             "type": "integer",
+             "minimum": 1,
+             "maximum": 2
             },
             "frame": {
              "type": "integer",
              "minimum": 0,
-             "maximum": 2,
-             "description": "Frame of a video resource used as an image."
+             "maximum": 2
             }
            },
            "required": [
-            "resource"
+            "ref"
            ],
            "additionalProperties": false
           },
@@ -2166,7 +2080,6 @@
             "output": {
              "type": "string",
              "enum": [
-              "33333333-3333-4333-8333-333333333333",
               "44444444-4444-4444-8444-444444444444"
              ],
              "description": "run_id of an earlier result in this conversation."
@@ -2182,24 +2095,6 @@
             "output"
            ],
            "additionalProperties": false
-          },
-          {
-           "type": "object",
-           "properties": {
-            "take": {
-             "type": "integer",
-             "enum": [
-              1,
-              2,
-              3
-             ],
-             "description": "Number of a take of this project, as the user sees it (« PRISE 12 », « la prise 12 »)."
-            }
-           },
-           "required": [
-            "take"
-           ],
-           "additionalProperties": false
           }
          ],
          "description": "Image or video to upscale."
@@ -2207,9 +2102,9 @@
         "workflow": {
          "type": "string",
          "enum": [
-          "2c7e9a41-5b3d-4f8a-a1c6-7d0e3b9f2a58",
-          "5e1b8c3a-9d2f-4a6e-b7c4-1f0d6e3a9b85",
-          "6b0f2e5c-7d1a-4c8e-9a3f-5e2d1c0b9a87"
+          "Upscale vidéo (Real-ESRGAN ×2)",
+          "Upscale rapide (Real-ESRGAN ×4)",
+          "Upscale SeedVR2"
          ],
          "description": "Optional: force one of the workflows listed above, when the user names it. Omit it to let the application pick the best match."
         },
@@ -2223,14 +2118,14 @@
          "type": "integer",
          "minimum": 0,
          "maximum": 16384,
-         "description": "Largest output side in pixels (3840 = 4K). For 5e1b8c3a-9d2f-4a6e-b7c4-1f0d6e3a9b85: Largest output side in pixels (0 = no limit).",
+         "description": "Largest output side in pixels (3840 = 4K). For Upscale rapide (Real-ESRGAN ×4): Largest output side in pixels (0 = no limit).",
          "default": 3840
         },
         "scale": {
          "type": "number",
          "minimum": 1,
          "maximum": 4,
-         "description": "Enlargement per pass (2 doubles the size). Only change it if the user asks for a size. Only for: 6b0f2e5c-7d1a-4c8e-9a3f-5e2d1c0b9a87.",
+         "description": "Enlargement per pass (2 doubles the size). Only change it if the user asks for a size. Only for: Upscale SeedVR2.",
          "default": 2
         },
         "passes": {
@@ -2240,7 +2135,7 @@
           2,
           3
          ],
-         "description": "Repeat the upscale; 1 unless the user wants a much larger or stronger result. Only for: 6b0f2e5c-7d1a-4c8e-9a3f-5e2d1c0b9a87.",
+         "description": "Repeat the upscale; 1 unless the user wants a much larger or stronger result. Only for: Upscale SeedVR2.",
          "default": 1
         },
         "intention": {
@@ -2261,7 +2156,7 @@
      "type": "function",
      "function": {
       "name": "interpolate",
-      "description": "Make an existing video smoother by adding intermediate frames. Use when the user wants a smoother or slow-motion version of an existing video.\nWorkflows:\n- 9f3c6a2e-4d1b-4e8f-8c7a-3b5d0e2f6a19: Interpoler (RIFE 4.26). Ajouter des images intermédiaires avec RIFE 4.26 : mouvement plus fluide à durée égale, ou ralenti. (accepts: source)\nSources: {\"resource\": \"id\"} an active resource; {\"output\": \"run_id\"} an earlier result of this conversation; {\"take\": n} the take « PRISE n » of this project, when the user names a take by its number.",
+      "description": "Make an existing video smoother by adding intermediate frames. Use when the user wants a smoother or slow-motion version of an existing video.\nWorkflows:\n- Interpoler (RIFE 4.26). Ajouter des images intermédiaires avec RIFE 4.26 : mouvement plus fluide à durée égale, ou ralenti. (accepts: source)\nSources: {\"take\": n} the take « PRISE n » of the project; {\"ref\": n} the reference #refN of the project, with \"frame\": 0, 1 or 2 for a picture of a video reference.",
       "parameters": {
        "type": "object",
        "properties": {
@@ -2270,55 +2165,28 @@
           {
            "type": "object",
            "properties": {
-            "resource": {
-             "type": "string",
-             "enum": [
-              "22222222-2222-4222-8222-222222222222"
-             ],
-             "description": "ID of an active resource."
-            }
-           },
-           "required": [
-            "resource"
-           ],
-           "additionalProperties": false
-          },
-          {
-           "type": "object",
-           "properties": {
-            "output": {
-             "type": "string",
-             "enum": [
-              "33333333-3333-4333-8333-333333333333"
-             ],
-             "description": "run_id of an earlier result in this conversation."
-            },
-            "index": {
-             "type": "integer",
-             "minimum": 0,
-             "description": "Output position within that run (default 0).",
-             "maximum": 0
-            }
-           },
-           "required": [
-            "output"
-           ],
-           "additionalProperties": false
-          },
-          {
-           "type": "object",
-           "properties": {
             "take": {
              "type": "integer",
-             "enum": [
-              2,
-              3
-             ],
-             "description": "Number of a take of this project, as the user sees it (« PRISE 12 », « la prise 12 »)."
+             "minimum": 1,
+             "maximum": 3
             }
            },
            "required": [
             "take"
+           ],
+           "additionalProperties": false
+          },
+          {
+           "type": "object",
+           "properties": {
+            "ref": {
+             "type": "integer",
+             "minimum": 1,
+             "maximum": 2
+            }
+           },
+           "required": [
+            "ref"
            ],
            "additionalProperties": false
           }
@@ -2364,25 +2232,28 @@
    "type": "function",
    "function": {
     "name": "local_read_resource",
-    "description": "Read one or several active reference images, or sampled video frames, using their IDs already present in the resource catalog. Use resource_ids to examine multiple references together. Reading is already permitted; do not ask the user to provide an ID that is in the catalog. No image generation.",
+    "description": "Look at references of the project (an image, or a few frames of a video without its sound), by their numbers. Use it when what a reference shows matters to your answer or to a prompt; several at once when they are compared. Nothing is generated.",
     "parameters": {
      "type": "object",
      "properties": {
-      "resource_id": {
-       "type": "string",
-       "description": "One active catalog ID, for a single resource."
-      },
-      "resource_ids": {
+      "refs": {
        "type": "array",
        "minItems": 1,
        "maxItems": 8,
        "uniqueItems": true,
        "items": {
-        "type": "string"
+        "type": "integer",
+        "enum": [
+         1,
+         2
+        ]
        },
-       "description": "Active catalog IDs to inspect together. Use either resource_ids or resource_id."
+       "description": "Numbers of the references to look at (#ref2 is 2)."
       }
      },
+     "required": [
+      "refs"
+     ],
      "additionalProperties": false
     }
    }
@@ -2416,18 +2287,6 @@
     }
    }
   },
-  "resourceCatalog": "\n\nRéférences du projet (annotations fournies par l’utilisateur, pas des observations visuelles ; l’utilisateur les nomme #ref1, #ref2… dans ses messages) :\n[{\"id\":\"11111111-1111-4111-8111-111111111111\",\"reference\":1,\"label\":\"#ref1\",\"name\":\"renard.png\",\"description\":\"Un renard roux\",\"mime\":\"image/png\"},{\"id\":\"22222222-2222-4222-8222-222222222222\",\"reference\":2,\"label\":\"#ref2\",\"name\":\"neige.mp4\",\"description\":\"\",\"mime\":\"video/mp4\",\"duration\":4}]\nLes identifiants UUID et les étiquettes #ref ci-dessus sont déjà disponibles : utilise les UUID pour les outils, sans demander à l’utilisateur de les recopier ni une permission supplémentaire pour les lire. Consulte les références visuelles utiles à la demande avec local_read_resource, en une seule lecture groupée si plusieurs sont nécessaires. Une ancienne mention loaded dans l’historique ne contient pas les pixels : relis la ressource si une comparaison actuelle le nécessite. Les vidéos sont représentées par au plus trois images horodatées, sans audio ni lecture continue. Seules ces ressources actives sont accessibles. Ne prétends pas avoir examiné un média que tu n’as pas consulté.",
-  "brief": "Not generated yet: the user agrees on a video before it is made. Answer now without any tool, in the user’s language, as a short spoken message: five lines at most, plain sentences, no headings, no lists, no bold, no tool or argument names. Say how you understand the clip from its first moment to its last, the length you propose in seconds, and what each image is for (the image the clip starts on, the one it ends on, or a subject kept as it looks). Then ask the one to three questions whose answer would really change this video: what the request leaves open or what could be read two ways. Do not ask about what the user already said, nor about anything the images show (what a person, an object or a place looks like: you see it), and do not offer options they did not raise. End by asking for their go. Call the tool after they answer, with what was agreed. Lengths possible: MiniMax H3 Omni from 5.2 to 14.4 s (usually 5.2 s); LTX 2.5 from 0.4 to 10 s (usually 5 s).",
-  "briefExtend": "Not generated yet: the user agrees on a video before it is made. Answer now without any tool, in the user’s language, as a short spoken message: five lines at most, plain sentences, no headings, no lists, no bold, no tool or argument names. Say how you understand the clip from its first moment to its last, the length you propose in seconds, and what each image is for (the image the clip starts on, the one it ends on, or a subject kept as it looks). Then ask the one to three questions whose answer would really change this video: what the request leaves open or what could be read two ways. Do not ask about what the user already said, nor about anything the images show (what a person, an object or a place looks like: you see it), and do not offer options they did not raise. End by asking for their go. Call the tool after they answer, with what was agreed. Lengths possible: MiniMax H3 Omni from 4.3 to 13.5 s (usually 5 s); LTX 2.5 from 0.3 to 9.7 s (usually 5 s).",
-  "cardBrief": "Nothing is generated yet. Under your next words a card shows this proposal to the user (its length, its format, its prompt) with « Générer » and « Annuler »: they decide there. Write to them now, without any tool, in their language: two to four plain sentences that say what happens in the clip from its first moment to its last, then ask whether it suits them. Never say the video is ready, made or sent: it does not exist yet. No headings, no lists, no bold, no tool or argument names.",
-  "thin": "Nothing was generated: the prompt is too thin for a generator that knows nothing of this conversation. Write it again in full, as the description of the prompt argument asks: what is seen, with its concrete look, the place and the light; what happens, beat by beat; the camera; the look of the picture; and for a video the sound. Take the details from the images when some are shown. Keep everything that was agreed with the user, then make the same call again.",
-  "seen": "Nothing was generated: you had not looked at these images yet. They are shown below. Make your call again now, writing the prompt from what you actually see in them.",
-  "cited": "L’utilisateur cite #ref1 ({\"resource\": \"11111111-1111-4111-8111-111111111111\"}) : ce qu’il cite n’est pas transmis à l’outil. Décrire une image dans le prompt ne la montre pas au générateur. Refais l’appel en la passant dans le rôle qui convient à sa demande (image de départ : start_image ou référence : reference). Si l’utilisateur ne veut pas de cette image dans la vidéo, refais le même appel.",
-  "failed": [
-   "La génération a échoué et rien n’a été produit. Aucun outil n’est disponible pour la suite de ce message : explique l’échec à l’utilisateur en une ou deux phrases, sans écrire d’appel d’outil. Il relancera s’il le souhaite.",
-   "La génération a échoué et rien n’a été produit. Si l’utilisateur demande de recommencer, refais le même appel d’outil.",
-   "Cette demande n’a pas abouti : rien n’a été produit. Si l’utilisateur la redemande, refais le même appel d’outil."
-  ],
   "outputToolTakes": {
    "type": "function",
    "function": {
@@ -2457,7 +2316,17 @@
     }
    }
   },
-  "suite": "Nothing was generated: the user did not ask for a longer clip. extend_video adds new footage after a clip: its result is that clip followed by the new part. To change a take or to make it again, call create_video with the whole new prompt and the same images, in the same roles as for that take. If the user does want this clip to go on, make this same extend_video call again."
+  "resourceCatalog": "\n\nRéférences du projet (annotations fournies par l’utilisateur, pas des observations visuelles ; l’utilisateur les nomme #ref1, #ref2… dans ses messages) :\n[{\"label\":\"#ref1\",\"name\":\"renard.png\",\"description\":\"Un renard roux\",\"mime\":\"image/png\"},{\"label\":\"#ref2\",\"name\":\"neige.mp4\",\"description\":\"\",\"mime\":\"video/mp4\",\"duration\":4}]\nDans les outils, une référence de l’utilisateur se nomme par son numéro ({\"ref\": 2} pour #ref2) ; la lire ne demande aucune permission. Consulte les références visuelles utiles à la demande avec local_read_resource, en une seule lecture groupée si plusieurs sont nécessaires. Une ancienne mention loaded dans l’historique ne contient pas les pixels : relis la ressource si une comparaison actuelle le nécessite. Les vidéos sont représentées par au plus trois images horodatées, sans audio ni lecture continue. Seules ces ressources actives sont accessibles. Ne prétends pas avoir examiné un média que tu n’as pas consulté.",
+  "cardBrief": "Nothing is generated yet. Under your next words a card shows this proposal to the user (its length, its format, its prompt) with « Générer » and « Annuler »: they decide there. Write to them now, without any tool, in their language: two to four plain sentences that say what happens in the clip from its first moment to its last, then ask whether it suits them. Never say the video is ready, made or sent: it does not exist yet. No headings, no lists, no bold, no tool or argument names.",
+  "thin": "Nothing was generated: the prompt is too thin for a generator that knows nothing of this conversation. Write it again in full, as the description of the prompt argument asks: what is seen, with its concrete look, the place and the light; what happens, beat by beat; the camera; the look of the picture; and for a video the sound. Take the details from the images when some are shown. Keep everything that was agreed with the user, then make the same call again.",
+  "suite": "Nothing was generated: the user did not ask for a longer clip. extend_video adds new footage after a clip: its result is that clip followed by the new part. To change a take or to make it again, call create_video with the whole new prompt and the same images, in the same roles as for that take. If the user does want this clip to go on, make this same extend_video call again.",
+  "seen": "Nothing was generated: you had not looked at these images yet. They are shown below. Make your call again now, writing the prompt from what you actually see in them.",
+  "cited": "L’utilisateur cite #ref1 ({\"ref\": 1}) : ce qu’il cite n’est pas transmis à l’outil. Décrire une image dans le prompt ne la montre pas au générateur. Refais l’appel en la passant dans le rôle qui convient à sa demande (image de départ : start_image ou référence : reference). Si l’utilisateur ne veut pas de cette image dans la vidéo, refais le même appel.",
+  "failed": [
+   "La génération a échoué et rien n’a été produit. Aucun outil n’est disponible pour la suite de ce message : explique l’échec à l’utilisateur en une ou deux phrases, sans écrire d’appel d’outil. Il relancera s’il le souhaite.",
+   "La génération a échoué et rien n’a été produit. Si l’utilisateur demande de recommencer, refais le même appel d’outil.",
+   "Cette demande n’a pas abouti : rien n’a été produit. Si l’utilisateur la redemande, refais le même appel d’outil."
+  ]
  },
  "request": {
   "messages": [
@@ -2485,7 +2354,7 @@
    },
    {
     "role": "tool",
-    "content": "{\"status\":\"success\",\"run_id\":\"44444444-4444-4444-8444-444444444444\",\"takes\":[4],\"takes_note\":\"Pour l’utilisateur, ces prises s’appellent « PRISE n » (takes, une par sortie) : nomme-les par ce numéro, jamais par run_id. Pour en reprendre une, {\\\"take\\\": n} suffit.\",\"use_as_source\":{\"output\":\"44444444-4444-4444-8444-444444444444\"},\"workflow\":\"Krea 2\",\"prompt\":\"A red fox in the snow\",\"workflow_id\":\"fefb88eb-8311-4409-b636-6efbb42e952c\",\"workflow_digest\":\"abc\",\"media_type\":\"image\",\"parameters\":{\"seed\":7,\"width\":1024,\"height\":1024},\"reference_default_count\":0,\"reference_defaults\":[],\"reference_count\":0,\"reference_capacity\":1,\"reference_mode\":\"pixels\",\"outputs\":[{\"filename\":\"a.png\",\"subfolder\":\"\",\"type\":\"output\"}],\"note\":\"Image générée et affichée à l’utilisateur. Tu ne l’as pas vue : n’écris ni commentaire ni description, ton texte ne serait pas affiché.\"}",
+    "content": "{\"status\":\"success\",\"run_id\":\"44444444-4444-4444-8444-444444444444\",\"takes\":[4],\"workflow\":\"Krea 2\",\"media_type\":\"image\",\"parameters\":{\"seed\":7,\"width\":1024,\"height\":1024}}",
     "tool_call_id": "call_image_1"
    },
    {
@@ -2521,7 +2390,7 @@
     "type": "function",
     "function": {
      "name": "create_image",
-     "description": "Create a new image from a description, or modify an image. Use only when the user asks for an image to be produced or changed (not the character to put in a video: replace_character makes it); writing or improving a prompt alone does not mean generating. The image model only sees the images passed in source and reference: an image that is only described in the prompt is not used.\nWorkflows:\n- rails-image: Image locale. Creer une image (accepts: prompt only)",
+     "description": "Create a new image from a description, or modify an image. Use only when the user asks for an image to be produced or changed (not the character to put in a video: replace_character makes it); writing or improving a prompt alone does not mean generating. The image model only sees the images passed in source and reference: an image that is only described in the prompt is not used.\nWorkflows:\n- Image locale. Creer une image (accepts: prompt only)",
      "parameters": {
       "type": "object",
       "properties": {

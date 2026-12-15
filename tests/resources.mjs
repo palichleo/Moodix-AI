@@ -260,7 +260,7 @@ test('native resource lookup receives the current active catalog without handing
   assert.match(body.messages[0].content, /Blue light reference/);
   assert.doesNotMatch(body.messages[0].content, /Hidden annotation/);
   assert.equal(body.tools[0].function.name, 'local_read_resource');
-  assert.deepEqual(body.tools[0].function.parameters.properties.resource_id.enum, [active.id]);
+  assert.deepEqual(body.tools[0].function.parameters.properties.refs.items.enum, [active.reference]);
   const another = await f.upload(),
     batch = [];
   await readSSE(
@@ -418,7 +418,7 @@ test('the final image review can still read references when further generations 
     body.tools.map(tool => tool.function.name),
     ['local_read_resource', 'local_read_output'],
   );
-  assert.deepEqual(body.tools[0].function.parameters.properties.resource_id.enum, [active.id]);
+  assert.deepEqual(body.tools[0].function.parameters.properties.refs.items.enum, [active.reference]);
   assert.deepEqual(body.tools[1].function.parameters.properties.run_id.enum, [runId]);
 });
 

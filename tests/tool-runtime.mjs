@@ -613,8 +613,7 @@ test('(0.6.208) an image named and left out keeps its number: a capable model is
   );
   // Its id, its label and its number: nothing else of the catalogue of the project (its file name).
   assert.deepEqual(left.cited, { left: [{ id: stairs.id, label: '#ref2', reference: 2 }], roles: ['source'] });
-  assert.match(citedMessage(left.cited.left, left.cited.roles, { byNumber: true }), /#ref2 \(\{"ref": 2\}\)/);
-  assert.match(citedMessage(left.cited.left, left.cited.roles), /#ref2 \(\{"resource": "c3333333-3333-4333-8333-333333333333"\}\)/);
+  assert.match(citedMessage(left.cited.left, left.cited.roles), /#ref2 \(\{"ref": 2\}\)/);
   // Revised by the user, the proposal still knows it.
   const revised = await rt.revise({ requestId: left.requestId, approvalToken: left.approvalToken, edits: { prompt: 'un autre portrait' } });
   assert.deepEqual(revised.cited, left.cited);

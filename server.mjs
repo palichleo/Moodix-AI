@@ -9,14 +9,14 @@ import {
   capableResourceTool,
   refsToIds,
   resourceCatalogPrompt,
-  resourceTool,
+  localResourceTool,
   resourceReadIds,
 } from './lib/resources.mjs';
 import { citedAsked, citedImages, citedMessage, citedSaid, citedUnused, citedNumbers } from './lib/cited-resources.mjs';
 import { briefMissing, cardBrief, seenBefore, studioBrief } from './lib/video-brief.mjs';
 import { questionFor } from './lib/proposal-question.mjs';
 import { shortTitle, titleRequest } from './lib/conversation-title.mjs';
-import { CAPABLE, CAPABLE_CARD, CAPABLE_STUDIO, capableMessages, screenOf, takesContext, wordingOf } from './lib/model-wording.mjs';
+import { CAPABLE, CAPABLE_CARD, CAPABLE_STUDIO, capableMessages, localResults, screenOf, takesContext, wordingOf } from './lib/model-wording.mjs';
 import { LISTED, listedSources } from './lib/listed-takes.mjs';
 import { MARK_TOOL, hasMark, markRequest, markToolFor, markedTakes, markedText, marksAsked } from './lib/marked-takes.mjs';
 import { stampRecord } from './lib/media-info.mjs';
@@ -90,7 +90,7 @@ import { Dictation, MAX_BYTES as DICTATION_BYTES } from './lib/dictation.mjs';
 import { Voice } from './lib/voice.mjs';
 import { voiceAction, voiceRequest } from './lib/voice-routes.mjs';
 import { DesktopShortcut } from './lib/desktop-shortcut.mjs';
-import { Takes, numbered, takesToOutputs } from './lib/takes.mjs';
+import { Takes, callsByNumber, numbered, takesToOutputs } from './lib/takes.mjs';
 // (0.6.671, cloud-moteur) La table des modèles, leurs défauts, Moodix AI adaptatif, les créations CLOUD.
 import { ModelChoices } from './lib/model-choices.mjs';
 import { ModelDirector } from './lib/model-director.mjs';
@@ -1770,6 +1770,7 @@ export async function createApplication({
       wording = wordingOf(chat.connection);
     // A large model gets its own consigne and the facts of the results (the page's history unchanged).
     if (wording === CAPABLE) payload.messages = capableMessages(payload.messages, { vision: chat.vision });
+    else payload.messages = localResults(payload.messages);
     // What the user wrote last, where the facts of their takes are added below.
     const isWritten = message => message?.role === 'user' && !message.internal,
       written = payload.messages[(body.messages ?? []).findLastIndex(isWritten)];
@@ -1817,6 +1818,7 @@ export async function createApplication({
             elsewhere: await markedElsewhere(missing, project),
           })
         : '';
+    if (wording !== CAPABLE) payload.messages = callsByNumber(payload.messages, numbered, active);
     // A capable model: at the end of the user's last message, after the consigne, the tools and
     // the history its provider keeps in cache. In the consigne, each project changed the start
     // of every request (0.6.44: nothing read again from the cache on going to another project).
@@ -1840,7 +1842,7 @@ export async function createApplication({
     // conversation began. A large model is given no list: its tools are the same at every request.
     const shown =
       wording === CAPABLE
-        ? { runs, takes: numbered }
+        ? { runs }
         : listedSources({
             runs,
             takes: numbered,
@@ -1863,8 +1865,8 @@ export async function createApplication({
         // (0.6.672, cloud-moteur) Adaptées à la table des modèles : inchangées pour qui n'a rien choisi.
         ...(made = await director.adapt(await runtime.tools.definitions(available = {
           images: chatImageUrls(body.messages).length,
-          resources: active.map(({ id, type }) => ({ id, type })),
-          takes: shown.takes.map(({ take, mediaType }) => ({ take, mediaType })),
+          resources: active.map(({ id, type, reference }) => ({ id, type, reference })),
+          takes: numbered.map(({ take, mediaType }) => ({ take, mediaType })),
           // Only native results can be passed to a workflow as an original file.
           outputs: shown.runs
             .filter(run => run.provider === 'native')
@@ -1873,6 +1875,8 @@ export async function createApplication({
               mediaType: run.mediaType || 'image',
               count: run.outputs.length,
               workflowId: run.workflowId,
+              take: run.outputs[0]?.take,
+              numbered: run.outputs.every(output => output.removed || Number.isInteger(output.take)),
               draft:
                 run.mediaType === 'video' && run.parameters?.stage === 'draft' && Boolean(run.parameters?.replay_args),
             })),
@@ -1894,12 +1898,7 @@ export async function createApplication({
       if (chat.vision && body.resources !== false && readsOf(body.turnId) < READS_PER_TURN)
         definitions.push(capableResourceTool, capableOutputTool);
     } else if (active.length && chat.vision && body.resources !== false && readsOf(body.turnId) < READS_PER_TURN) {
-      const definition = structuredClone(resourceTool),
-        ids = active.map(item => item.id);
-      definition.function.parameters.properties.resource_id.enum = ids;
-      definition.function.parameters.properties.resource_ids.items.enum = ids;
-      definition.function.parameters.properties.resource_ids.maxItems = READS_PER_TURN - readsOf(body.turnId);
-      definitions.push(definition);
+      definitions.push(localResourceTool(active, READS_PER_TURN - readsOf(body.turnId)));
     }
     const outputDefinition = wording === CAPABLE ? null : outputToolFor(shown.runs, shown.read);
     if (chat.vision && outputDefinition && body.resources !== false && readsOf(body.turnId) < READS_PER_TURN)
@@ -4722,7 +4721,7 @@ export async function createApplication({
                 const wording = wordingOf(chat.connection),
                   active = await resources.catalog(projectOf(body.project)),
                   unused = citedUnused(body.messages, active, call, { wording }),
-                  told = { byNumber: wording === CAPABLE, verb: call.function.name };
+                  told = { verb: call.function.name };
                 if (unused.length) throw problem(citedMessage(unused, null, told), 400);
                 // A character put in a video: its prompt is written here from the frames of the
                 // video and the character, which the model no longer has under its eyes.

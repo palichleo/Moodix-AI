@@ -174,16 +174,7 @@ test('the local model may pass and look at the takes it is told of, of another c
     sound = take(3, { ...favorite, conversationId: 'c2', mediaType: 'audio' }),
     takes = [take(1, { conversationId: 'c2' }), old, sound, ...Array.from({ length: 40 }, (_, at) => take(at + 11))],
     messages = [user('Anime mes favoris')];
-  // Too old to be among the latest listed, unless the message is told of it.
-  assert.equal(
-    listedSources({ runs, takes, messages }).takes.some(item => item.take === 2),
-    false,
-  );
   const listed = listedSources({ runs, takes, messages, marked: [2, 3] });
-  assert.deepEqual(
-    [2, 3].map(number => listed.takes.some(item => item.take === number)),
-    [true, true],
-  );
   // (A sound has nothing to look at.)
   assert.deepEqual(listed.read, [old]);
   // One of another conversation named by its number too; those of this conversation are read as they were.

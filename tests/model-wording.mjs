@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { createServer as netServer } from 'node:net';
 import { createApplication } from '../server.mjs';
 import { ToolCatalog } from '../lib/tool-catalog.mjs';
-import { refsToIds, resourceCatalogPrompt, resourceTool } from '../lib/resources.mjs';
+import { localResourceTool, refsToIds, resourceCatalogPrompt } from '../lib/resources.mjs';
 import { outputToolFor } from '../lib/output-tools.mjs';
 import { nativeFields } from '../lib/native-messages.mjs';
 import { cardBrief, studioBrief } from '../lib/video-brief.mjs';
@@ -28,6 +28,7 @@ import {
   RAILS,
   capableMessages,
   capableResult,
+  localResults,
   screenOf,
   takesContext,
   wordingOf,
@@ -66,8 +67,8 @@ const CONTEXTS = {
   rich: {
     images: 1,
     resources: [
-      { id: R1, type: 'image' },
-      { id: R2, type: 'video' },
+      { id: R1, type: 'image', reference: 1 },
+      { id: R2, type: 'video', reference: 2 },
     ],
     takes: [
       { take: 1, mediaType: 'image' },
@@ -75,7 +76,8 @@ const CONTEXTS = {
       { take: 3, mediaType: 'video' },
     ],
     outputs: [
-      { id: O1, mediaType: 'video', count: 1, workflowId: 'e06b6ac9-0d3f-4538-b9ff-bf41cf3ef38f', draft: true },
+      { id: O1, mediaType: 'video', count: 1, workflowId: 'e06b6ac9-0d3f-4538-b9ff-bf41cf3ef38f', draft: true, take: 2, numbered: true },
+      // (Made before the numbers: still passed by its run_id.)
       { id: O2, mediaType: 'image', count: 2, workflowId: 'fefb88eb-8311-4409-b636-6efbb42e952c', draft: false },
     ],
   },
@@ -100,7 +102,7 @@ async function railsWording(definitionsOf = (catalog, available) => catalog.defi
   ];
   return {
     definitions,
-    resourceTool,
+    resourceTool: localResourceTool([{ reference: 1 }, { reference: 2 }], 8),
     outputTool: outputToolFor([{ id: O1, outputs: [{}] }]),
     outputToolTakes: outputToolFor([{ id: O2, outputs: [{ take: 4 }, { take: 5 }] }]),
     resourceCatalog: resourceCatalogPrompt(catalogEntries, { cited: [1] }),
@@ -108,7 +110,7 @@ async function railsWording(definitionsOf = (catalog, available) => catalog.defi
     thin: THIN_NOTE,
     suite: SUITE_NOTE,
     seen: SEEN_NOTE,
-    cited: citedMessage([{ label: '#ref1', id: R1 }], ['start_image', 'reference'], { verb: 'create_video' }),
+    cited: citedMessage([{ label: '#ref1', id: R1, reference: 1 }], ['start_image', 'reference'], { verb: 'create_video' }),
     failed: [FAILED_NOTE, FAILED_SETTLED, UNANSWERED],
   };
 }
@@ -643,6 +645,23 @@ test('a capable model reads the facts of a result: no order, no identifier it is
   assert.deepEqual(JSON.parse(capableResult(JSON.stringify(looked))), { status: 'success' });
 });
 
+test('(0.6.946) the local model reads a result without what no tool takes; its prompt once, when the user has written again', () => {
+  const result = {
+      status: 'success', run_id: O1, takes: [4], takes_note: 'x', use_as_source: { output: O1 }, workflow: 'Krea 2', prompt: 'A fox',
+      workflow_id: 'w', workflow_digest: 'd', media_type: 'image', parameters: { width: 1024 }, reference_count: 0, outputs: [{}], note: 'Tu ne l’as pas vue',
+    },
+    tool = value => ({ role: 'tool', tool_call_id: 'c', content: JSON.stringify(value) }),
+    read = (value, later) => JSON.parse(localResults([{ role: 'user', content: 'a' }, tool(value), ...(later ? [{ role: 'user', content: 'b' }] : [])])[1].content);
+  const now = read(result, false);
+  assert.deepEqual([now.prompt, now.note, now.use_as_source, now.outputs, now.workflow_id], ['A fox', 'Tu ne l’as pas vue', undefined, undefined, undefined]);
+  assert.deepEqual(read(result, true), { status: 'success', run_id: O1, takes: [4], workflow: 'Krea 2', media_type: 'image', parameters: { width: 1024 } });
+  // A result whose takes have no number, a replacement to change again, a refusal, what is no JSON: whole.
+  for (const kept of [{ ...result, takes: undefined }, { ...result, takes: [null] }, { ...result, replace_again: {} }, { status: 'denied', message: 'x' }])
+    assert.deepEqual(read(kept, true), JSON.parse(JSON.stringify(kept)));
+  const plain = [{ role: 'tool', content: 'pas du JSON' }, { role: 'user', content: 'b' }];
+  assert.deepEqual(localResults(plain), plain);
+});
+
 test('a capable model gets the consigne of Moodix in place of the local line, the user’s context after it', () => {
   const [system, user] = capableMessages([
     { role: 'system', content: LOCAL_LINE + '\n\nContexte fourni : noir et blanc.' },
@@ -881,15 +900,7 @@ test('a reference named by its number is made the reference of the project, a nu
   assert.equal(refsToIds('pas du JSON', catalog), 'pas du JSON');
   assert.throws(() => refsToIds('{"refs":[9]}', catalog), /La référence #ref9 n’existe pas dans ce projet\./);
   assert.throws(() => refsToIds('{"source":{"ref":9}}', catalog), /#ref9/);
-  // Told to a capable model by its number, to the local one by its id.
-  assert.match(
-    citedMessage([{ label: '#ref2', id: R2, reference: 2 }], null, { byNumber: true }),
-    /#ref2 \(\{"ref": 2\}\)/,
-  );
-  assert.match(
-    citedMessage([{ label: '#ref2', id: R2, reference: 2 }]),
-    new RegExp(`#ref2 \\(\\{"resource": "${R2}"\\}\\)`),
-  );
+  assert.match(citedMessage([{ label: '#ref2', id: R2, reference: 2 }]), /#ref2 \(\{"ref": 2\}\)/);
 });
 
 test(
@@ -1025,14 +1036,10 @@ test(
         .map(frame => JSON.parse(frame.slice(6)))
         .find(event => event.local_test_payload).local_test_payload.tools;
     };
-    /** What the image to modify may be: the run_ids and the take numbers offered. */
-    const sources = list => {
-      const schema = list.find(tool => tool.function.name === 'create_image').function.parameters.properties.source,
-        variants = schema.anyOf ?? [schema];
-      return {
-        outputs: variants.find(variant => variant.properties.output)?.properties.output.enum ?? [],
-        takes: variants.find(variant => variant.properties.take)?.properties.take.enum ?? [],
-      };
+    /** What the image to modify may be. */
+    const source = list => {
+      const { description, ...schema } = list.find(tool => tool.function.name === 'create_image').function.parameters.properties.source;
+      return schema;
     };
     const sizes = {};
     for (const count of [10, 50, 200]) {
@@ -1040,13 +1047,14 @@ test(
       for (let n = 1; n <= count; n++) await take(conversation, run(n), n, 'image');
       const offered = await tools(conversation, 'une autre image, plus lumineuse');
       sizes[count] = JSON.stringify(offered).length;
-      // By their run_id the eight latest, the newest first (as the gallery lists them); by their number,
-      // which costs a few characters, the 32 latest, in their order.
-      const latest = size => Array.from({ length: Math.min(count, size) }, (_, i) => count - i);
-      assert.deepEqual(sources(offered), { outputs: latest(8).map(run), takes: latest(32).reverse() });
-      // An older one the user names by its number can be passed: by its take, or by its run_id.
-      const named = sources(await tools(conversation, 'modifie la prise 3'));
-      assert.ok(named.takes.includes(3) && named.outputs.includes(run(3)), JSON.stringify(named));
+      // (0.6.946) Any take of the project by its number, up to the last: no list, no identifier.
+      assert.deepEqual(source(offered), {
+        type: 'object',
+        properties: { take: { type: 'integer', minimum: 1, maximum: count } },
+        required: ['take'],
+        additionalProperties: false,
+      });
+      assert.doesNotMatch(JSON.stringify(offered), /-0000-4000-8000-/);
     }
     // About the same length at 10, 50 and 200 creations (the digits of the take numbers aside).
     assert.ok(Math.abs(sizes[200] - sizes[50]) < 200 && Math.abs(sizes[50] - sizes[10]) < 200, JSON.stringify(sizes));

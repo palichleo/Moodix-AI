@@ -394,13 +394,9 @@ test(
       const edited = await createImage();
       // Its result is the only one the model may name: by its run_id, or by its number in the
       // project as the user sees it (« PRISE 1 », 0.6.4).
-      const variants = edited.parameters.properties.source.anyOf;
-      assert.deepEqual(
-        variants.map(variant => variant.required),
-        [['output'], ['take']],
-      );
-      assert.deepEqual(variants[0].properties.output.enum, [job.record.id]);
-      assert.deepEqual(variants[1].properties.take.enum, [job.record.outputs[0].take]);
+      // (0.6.946) By its number, up to the last take there is.
+      const { description: _said, ...source } = edited.parameters.properties.source;
+      assert.deepEqual([source.required, source.properties], [['take'], { take: { type: 'integer', minimum: 1, maximum: 1 } }]);
       assert.equal(job.record.outputs[0].take, 1);
       const edit = (await chat('generate from ' + job.record.id)).find(e => e.local_tool_request).local_tool_request;
       assert.equal(edit.call.function.name, 'create_image');
@@ -442,7 +438,7 @@ test(
       assert.equal(told.kind, 'invalid');
       assert.match(
         told.message,
-        new RegExp(`#ref1 \\(\\{"resource": "${stairs.id}"\\}\\) : ce qu’il cite n’est pas transmis à l’outil\\.`),
+        new RegExp(`#ref1 \\(\\{"ref": 1\\}\\) : ce qu’il cite n’est pas transmis à l’outil\\.`),
       );
       // (0.6.460) The roles of an image: « image de fin, référence ou image de départ » was told for one too.
       assert.match(told.message, /\(image à modifier : source ou référence : reference\)\.$/);

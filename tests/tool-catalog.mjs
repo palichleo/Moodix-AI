@@ -152,7 +152,7 @@ test('Moodix AI is told to write an instruction for Qwen-Image-Edit only, when i
   // Offered beside another model: the whole picture, then its own words, for it alone.
   const offered = qwen;
   const both = await prompt([image('krea'), offered]);
-  assert.ok(both.startsWith(whole + ' For a7601a5d-e43b-4f4e-8871-2d9dc7138bd9: An editing instruction in English'), both);
+  assert.ok(both.startsWith(whole + ' For Qwen-Image-Edit: An editing instruction in English'), both);
   assert.match(both, /Picture 1 is the image to modify/);
   // Twice (a copy of it): said once, for both.
   assert.match(await prompt([image('krea'), offered, { ...offered, id: 'copy' }]), /For a7601a5d-[^:]+, copy: An editing/);
@@ -759,9 +759,9 @@ test('a video of Moodix AI no model here makes is refused in French with what to
     told = async list =>
       (await catalogOf(list).definitions()).find(tool => tool.function.name === 'create_video').function.parameters
         .properties.workflow.enum;
-  assert.ok((await told(lacking)).includes(LTX_ID));
+  assert.ok((await told(lacking)).includes('LTX 2.5'));
   for (const list of [otherwise(all, ['ltx25'], { enabled: false }), otherwise(all, ['ltx25'], NOT_HERE)])
-    assert.equal((await told(list)).includes(LTX_ID), false);
+    assert.equal((await told(list)).includes('LTX 2.5'), false);
   // To a capable model: given without source, the first reference is the image changed, Picture 1 for
   // Qwen-Image-Edit; told « Picture 2 and Picture 3 » alone, it named the wrong image (relecture, S1).
   const words = (await catalogOf(all).definitions(undefined, { wording: CAPABLE })).find(
@@ -929,7 +929,7 @@ test('music and sound effects: the model names the workflow, and each keeps its 
   assert.equal(properties.seconds.minimum, 1);
   assert.equal(properties.seconds.maximum, 600);
   assert.match(properties.seconds.description, /30 at most/);
-  assert.match(properties.lyrics.description, /Only for: 8a2e5baf/);
+  assert.match(properties.lyrics.description, /Only for: Musique \(ACE-Step/);
   const routed = await catalog.route(
     'create_audio',
     { workflow: effects.id, prompt: 'Rain on a tin roof', seconds: 60, lyrics: '' },
@@ -1257,9 +1257,9 @@ test('Krea 2: the denoise is the assistant’s with an image to modify, from 0.6
   assert.deepEqual(schema, { type: 'number', minimum: 0.6, maximum: 0.7, default: 0.6 });
   assert.equal(
     description,
-    'Only with an image to modify (source): how much of that image is redone. 0.6 keeps its composition and changes its mood, light or colours; 0.7 also lets the composition change (another framing, a farther view). Omit it otherwise: 0.6 is used. Only for: fefb88eb-8311-4409-b636-6efbb42e952c.',
+    'Only with an image to modify (source): how much of that image is redone. 0.6 keeps its composition and changes its mood, light or colours; 0.7 also lets the composition change (another framing, a farther view). Omit it otherwise: 0.6 is used. Only for: Krea 2.',
   );
-  assert.equal(description, `${krea.parameters.denoise.description} Only for: ${krea.id}.`);
+  assert.equal(description, `${krea.parameters.denoise.description} Only for: ${krea.name}.`);
   for (const file of ['../lib/model-wording.mjs', '../lib/tasks.json', '../lib/tasks-capable.json'])
     assert.doesNotMatch(readFileSync(new URL(file, import.meta.url), 'utf8'), /denoise/i, file);
   // A conversation that holds nothing to modify: no source to pass, and not a word of the denoise.
@@ -1280,7 +1280,7 @@ test('Krea 2: the denoise is the assistant’s with an image to modify, from 0.6
   // Nor does one that takes no image to modify, whatever it says of its denoise.
   const slotless = { ...structuredClone(krea), id: 'krea-sans-image', name: 'Krea sans image', references: [] };
   assert.equal((await toolOf(catalogOf([moss, slotless]))).properties.denoise, undefined);
-  assert.ok((await toolOf(catalogOf([slotless, krea]))).properties.denoise.description.endsWith(`Only for: ${krea.id}.`));
+  assert.ok((await toolOf(catalogOf([slotless, krea]))).properties.denoise.description.endsWith(`Only for: ${krea.name}.`));
 
   // Routed: kept within the bounds, brought back to the nearest one beyond them, and said.
   // (The router writes the media of a source on it: a new one for each call.)

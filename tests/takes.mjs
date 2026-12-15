@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { Gallery } from '../lib/gallery.mjs';
 import { History } from '../lib/history.mjs';
-import { Takes, numbered } from '../lib/takes.mjs';
+import { Takes, callsByNumber, numbered, takesToOutputs } from '../lib/takes.mjs';
 import { createApplication } from '../server.mjs';
 
 // The numbers of the takes, « PRISE n » (reference-maquettes.md): one counter per project, in
@@ -269,4 +269,33 @@ test('(0.6.596) a save never moves a conversation kept: a page holding an older 
   } finally {
     await app?.close();
   }
+});
+
+test('(0.6.946) the calls kept with identifiers are read again by their numbers, and a draft is made in full by its own', async () => {
+  const takes = [
+      { take: 4, id: 'run-a', index: 0, conversationId: 'c1' },
+      { take: 5, id: 'run-a', index: 1, conversationId: 'c1' },
+      { take: 9, id: 'run-b', index: 0, conversationId: 'c2' },
+    ],
+    refs = [{ id: 'ref-a', reference: 2 }],
+    told = args => {
+      const call = { id: 'x', type: 'function', function: { name: 'create_video', arguments: JSON.stringify(args) } };
+      return JSON.parse(callsByNumber([{ role: 'assistant', content: '', tool_calls: [call] }], takes, refs)[0].tool_calls[0].function.arguments);
+    };
+  assert.deepEqual(
+    told({ prompt: 'p', start_image: { output: 'run-a', index: 1 }, end_image: { output: 'run-b', conversation: 'c2' }, reference: [{ resource: 'ref-a', frame: 1 }] }),
+    { prompt: 'p', start_image: { take: 5 }, end_image: { take: 9 }, reference: [{ ref: 2, frame: 1 }] },
+  );
+  assert.deepEqual(told({ source: { output: 'run-a', frame: 'last' } }), { source: { take: 4, frame: 'last' } });
+  assert.deepEqual(told({ resource_ids: ['ref-a'] }), { refs: [2] });
+  assert.deepEqual(told({ resource_id: 'ref-a' }), { refs: [2] });
+  assert.deepEqual(told({ reuse_output: 'run-a', stage: 'final' }), { reuse_output: 4, stage: 'final' });
+  // Of nothing known by a number: as it was.
+  for (const args of [{ prompt: 'p' }, { source: { output: 'gone' } }, { resource_id: 'gone' }, { source: { image: 0 } }, { series: ['a', 'b'] }])
+    assert.deepEqual(told(args), args);
+  const others = [{ role: 'user', content: 'x' }, { role: 'assistant', content: 'y' }];
+  assert.deepEqual(callsByNumber(others, takes, refs), others);
+  const back = await takesToOutputs('{"prompt":"p","reuse_output":4,"stage":"final"}', async () => takes, 'c1');
+  assert.deepEqual(JSON.parse(back), { prompt: 'p', reuse_output: 'run-a', stage: 'final' });
+  await assert.rejects(takesToOutputs('{"reuse_output":7}', async () => takes, 'c1'), /La prise 7 n’existe pas/);
 });
