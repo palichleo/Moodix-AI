@@ -694,6 +694,35 @@ codes! {
     PlanSansImage => "plan-sans-image", 400;
     AnimerSansModele => "animer-sans-modele", 400;
     AnimerImageSeulement => "animer-image-seulement", 400;
+    // L'installeur et les mises à jour (étape 9, moodix-setup) ; la session gardée pour la page (lib/update-session.mjs).
+    PaquetInvalide => "paquet-invalide", 400;
+    InstallationArretee => "installation-arretee", 409;
+    InstallationDisquePlein => "installation-disque-plein", 507;
+    InstallationPlaceManquante => "installation-place-manquante", 507;
+    InstallationEcriture => "installation-ecriture", 500;
+    InstallationAbsente => "installation-absente", 404;
+    InstallationSansPaquet => "installation-sans-paquet", 404;
+    InstallationAutreSysteme => "installation-autre-systeme", 400;
+    InstallationPlusRecente => "installation-plus-recente", 409;
+    InstallationDossierRefuse => "installation-dossier-refuse", 400;
+    InstallationInterrompue => "installation-interrompue", 409;
+    InstallationCreationMac => "installation-creation-mac", 200;
+    InstallationCreationSansNvidia => "installation-creation-sans-nvidia", 200;
+    InstallationCreationProcesseur => "installation-creation-processeur", 200;
+    RepriseEchouee => "reprise-echouee", 500;
+    ReparationSansPaquet => "reparation-sans-paquet", 404;
+    MiseAJourRefusee => "mise-a-jour-refusee", 409;
+    MiseAJourAucune => "mise-a-jour-aucune", 409;
+    MiseAJourOccupe => "mise-a-jour-occupe", 409;
+    MiseAJourNonInstalle => "mise-a-jour-non-installe", 409;
+    SessionMajInvalide => "session-maj-invalide", 400;
+    SessionMajImage => "session-maj-image", 400;
+    SessionMajEtat => "session-maj-etat", 400;
+    SessionMajMessage => "session-maj-message", 400;
+    SessionMajContenu => "session-maj-contenu", 400;
+    SessionMajTropDeMessages => "session-maj-trop-de-messages", 400;
+    SessionMajTropLourde => "session-maj-trop-lourde", 413;
+    SessionMajCopieInvalide => "session-maj-copie-invalide", 500;
     ErreurInattendue => "erreur-inattendue", 500;
 }
 

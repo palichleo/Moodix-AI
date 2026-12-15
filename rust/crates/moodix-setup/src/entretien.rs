@@ -1,0 +1,305 @@
+//! Réparer et désinstaller.
+//!
+//! Réparer : chaque fichier de la version en place comparé au manifeste (taille, empreinte) ; ce qui manque ou a
+//! changé est remis depuis le paquet de la même version ; le lanceur, l'installeur et le système sont reposés. Les
+//! données ne sont pas touchées.
+//!
+//! Désinstaller : le programme et ce que l'installeur a posé dans le système. Les créations, les conversations et
+//! les modèles seulement si une case est cochée exprès, et alors : un dossier que l'installeur a créé part en
+//! entier ; un dossier choisi par l'utilisateur, jamais (seuls les fichiers de Moodix en sont retirés, pour les
+//! données ; rien, pour les modèles). Jamais à travers un lien symbolique ou une jonction.
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use moodix_core::{Code, Probleme};
+use serde::Serialize;
+
+use crate::disposition::{self, Disposition, Installation};
+use crate::installation::{self, Choix, QuandPython};
+use crate::integration;
+use crate::paquet::{self, Manifeste};
+use crate::source::SourcePaquet;
+use crate::sur;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Reparation {
+    pub verifies: usize,
+    /// Les fichiers remis.
+    pub remis: Vec<String>,
+}
+
+/// Les fichiers abîmés de la version en place (rien à télécharger pour le savoir).
+pub fn verifier(
+    disposition: &Disposition,
+    avancee: impl FnMut(u64, u64),
+) -> Result<(String, Manifeste, BTreeSet<String>), Probleme> {
+    let actuelle = disposition
+        .actuelle()
+        .ok_or_else(|| disposition::non_installe(&disposition.racine))?;
+    let dossier = disposition.version(&actuelle.version);
+    let manifeste: Manifeste = disposition::lire_json(&dossier.join(paquet::MANIFESTE))
+        .ok_or_else(|| Probleme::new(Code::ReparationSansPaquet).avec("version", &actuelle.version))?;
+    let abimes = paquet::fichiers_abimes(&dossier, &manifeste, avancee);
+    Ok((actuelle.version, manifeste, abimes))
+}
+
+/// Répare avec `source`, le paquet de la même version (sinon refusé). Le manifeste du paquet fait foi (celui de la
+/// version installée pourrait lui-même avoir été changé).
+pub fn reparer(
+    disposition: &Disposition,
+    source: Option<&SourcePaquet>,
+    mut avancee: impl FnMut(u64, u64),
+) -> Result<Reparation, Probleme> {
+    let (version, local, mut abimes) = verifier(disposition, &mut avancee)?;
+    let dossier = disposition.version(&version);
+    let mut paquet = match source.map(SourcePaquet::ouvrir).transpose()? {
+        Some(paquet) if paquet.manifeste.version == version => Some(paquet),
+        Some(_) | None => None,
+    };
+    if let Some(paquet) = &paquet
+        && paquet.manifeste != local
+    {
+        abimes.extend(paquet::fichiers_abimes(&dossier, &paquet.manifeste, |_, _| {}));
+    }
+    let installation = disposition
+        .installation()
+        .ok_or_else(|| disposition::non_installe(&disposition.racine))?;
+    if !abimes.is_empty() {
+        let paquet = paquet
+            .as_mut()
+            .ok_or_else(|| Probleme::new(Code::ReparationSansPaquet).avec("version", &version))?;
+        paquet.extraire(&dossier, &abimes, avancee, &|| false)?;
+    }
+    installation::poser_outil(&dossier.join(disposition::outil_lanceur()), &disposition.lanceur())?;
+    if dossier.join(disposition::outil_installeur()).is_file() {
+        installation::poser_outil(
+            &dossier.join(disposition::outil_installeur()),
+            &disposition.installeur(),
+        )?;
+    }
+    reposer_le_systeme(disposition, &installation, &version)?;
+    Ok(Reparation {
+        verifies: local.fichiers.len(),
+        remis: abimes.into_iter().collect(),
+    })
+}
+
+/// Les raccourcis, l'entrée du système, `dossiers.json` : reposés comme à l'installation (le Bureau s'il y était).
+fn reposer_le_systeme(disposition: &Disposition, installation: &Installation, version: &str) -> Result<(), Probleme> {
+    let emplacements = emplacements_de(installation);
+    let mut integration = installation.integration.clone();
+    integration::poser(
+        &integration::APoser {
+            emplacements: &emplacements,
+            disposition,
+            version,
+            bureau: installation.integration.bureau.is_some(),
+            taille: sur::taille(&installation.programme),
+        },
+        &mut integration,
+    )?;
+    disposition.ecrire_installation(&Installation {
+        integration,
+        ..installation.clone()
+    })
+}
+
+/// Les emplacements qu'une installation a pris : ceux qu'elle a notés, le reste du système (ou de la racine d'essai,
+/// si sa configuration est à part).
+pub fn emplacements_de(installation: &Installation) -> crate::emplacements::Emplacements {
+    let integration = &installation.integration;
+    let systeme = crate::emplacements::Emplacements::du_systeme();
+    crate::emplacements::Emplacements {
+        programme: installation.programme.clone(),
+        donnees: installation.donnees.clone(),
+        modeles: installation.modeles.clone(),
+        configuration: integration
+            .dossiers
+            .as_deref()
+            .and_then(Path::parent)
+            .map(Path::to_path_buf)
+            .or_else(|| installation.configuration.clone())
+            .or_else(|| systeme.as_ref().map(|s| s.configuration.clone()))
+            .unwrap_or_default(),
+        configuration_redirigee: installation.configuration.is_some(),
+        menu: integration
+            .menu
+            .as_deref()
+            .and_then(Path::parent)
+            .map(Path::to_path_buf),
+        bureau: integration
+            .bureau
+            .as_deref()
+            .and_then(Path::parent)
+            .map(Path::to_path_buf)
+            .or_else(|| systeme.as_ref().and_then(|s| s.bureau.clone())),
+        icones: integration
+            .icone
+            .as_deref()
+            .and_then(Path::parent)
+            .map(Path::to_path_buf),
+        registre: integration.registre.clone(),
+        temporaire: std::env::temp_dir(),
+    }
+}
+
+/// Ce que l'écran de désinstallation montre : les tailles, et si chaque dossier peut être retiré.
+#[derive(Debug, Clone, Serialize)]
+pub struct AvantDesinstaller {
+    pub version: String,
+    pub programme: PathBuf,
+    pub taille_programme: u64,
+    pub donnees: PathBuf,
+    pub taille_donnees: u64,
+    pub modeles: PathBuf,
+    pub taille_modeles: u64,
+    /// Les modèles sont dans un dossier choisi par l'utilisateur : jamais effacé.
+    pub modeles_a_vous: bool,
+}
+
+pub fn avant_desinstaller(disposition: &Disposition) -> Result<AvantDesinstaller, Probleme> {
+    let installation = disposition
+        .installation()
+        .ok_or_else(|| disposition::non_installe(&disposition.racine))?;
+    let version = disposition.actuelle().map(|a| a.version).unwrap_or_default();
+    let modeles_dedans = installation.modeles.starts_with(&installation.donnees);
+    let taille_modeles = sur::taille(&installation.modeles);
+    let taille_donnees =
+        sur::taille(&installation.donnees).saturating_sub(if modeles_dedans { taille_modeles } else { 0 });
+    Ok(AvantDesinstaller {
+        version,
+        taille_programme: sur::taille(&installation.programme),
+        programme: installation.programme,
+        donnees: installation.donnees,
+        taille_donnees,
+        modeles: installation.modeles,
+        taille_modeles,
+        modeles_a_vous: !installation.modeles_crees,
+    })
+}
+
+/// Les fichiers et dossiers que Moodix écrit dans son dossier des données (ARCHITECTURE.md § 9).
+const ENTREES_DES_DONNEES: &[&str] = &[
+    "moodix.sqlite",
+    "moodix.sqlite-wal",
+    "moodix.sqlite-shm",
+    "history",
+    "output",
+    "output-manifests",
+    "thumbnails",
+    "montages",
+    "engines",
+    "runtime",
+    "tmp",
+    "workflow",
+    "journaux",
+    "sauvegardes",
+    "mises-a-jour",
+    "media-secret",
+    "moodix.verrou",
+    "moodix.instance",
+    "cles.json",
+    "update-status.json",
+    "update-session.json",
+    "update-session.rejected.json",
+];
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Desinstallation {
+    pub retires: Vec<PathBuf>,
+    /// Ce qui n'a pas pu l'être, une phrase par chose.
+    pub restes: Vec<String>,
+}
+
+/// Désinstalle. `donnees`, `modeles` : les deux cases, décochées par défaut.
+pub fn desinstaller(disposition: &Disposition, donnees: bool, modeles: bool) -> Result<Desinstallation, Probleme> {
+    let installation = disposition
+        .installation()
+        .ok_or_else(|| disposition::non_installe(&disposition.racine))?;
+    let mut fait = Desinstallation {
+        restes: integration::retirer(&installation.integration),
+        ..Desinstallation::default()
+    };
+    let retirer = |chemin: &Path, fait: &mut Desinstallation| match sur::effacer_dossier(chemin).and_then(|_| {
+        if chemin.is_file() {
+            sur::retirer_fichier(chemin)
+        } else {
+            Ok(())
+        }
+    }) {
+        Ok(()) => fait.retires.push(chemin.to_path_buf()),
+        Err(erreur) => fait.restes.push(format!("{} : {erreur}", chemin.display())),
+    };
+    // Les modèles d'abord (ils peuvent être dans les données) : seulement cochés, et créés par l'installeur.
+    if modeles && installation.modeles_crees {
+        retirer(&installation.modeles, &mut fait);
+    }
+    if donnees {
+        let garder_modeles = installation.modeles.starts_with(&installation.donnees) && installation.modeles.exists();
+        for nom in ENTREES_DES_DONNEES {
+            let chemin = installation.donnees.join(nom);
+            if garder_modeles && installation.modeles.starts_with(&chemin) {
+                continue;
+            }
+            if fs::symlink_metadata(&chemin).is_ok() {
+                retirer(&chemin, &mut fait);
+            }
+        }
+        // Les sauvegardes de la base avant une migration.
+        if let Ok(entrees) = fs::read_dir(&installation.donnees) {
+            for entree in entrees.flatten() {
+                let nom = entree.file_name().to_string_lossy().into_owned();
+                if nom.starts_with("moodix.sqlite.format-") && nom.ends_with(".sauvegarde") {
+                    retirer(&entree.path(), &mut fait);
+                }
+            }
+        }
+        // Un dossier créé par l'installeur, s'il ne reste rien d'autre (ce que l'utilisateur y a mis reste).
+        if installation.donnees_creees {
+            let _ = fs::remove_dir(&installation.donnees);
+        }
+    }
+    // Le programme : la racine si l'installeur l'a créée (toujours un dossier « Moodix » à lui), sinon ce qu'il y a mis.
+    let racine = &disposition.racine;
+    for chemin in [
+        disposition.versions(),
+        racine.join(disposition::ACTUELLE),
+        racine.join(disposition::INSTALLATION),
+        racine.join(disposition::JOURNAL),
+        disposition.lanceur(),
+    ] {
+        if fs::symlink_metadata(&chemin).is_ok() {
+            retirer(&chemin, &mut fait);
+        }
+    }
+    // L'installeur qui tourne ne s'efface pas lui-même sous Windows : il est effacé par sa copie (voir le programme).
+    if fs::symlink_metadata(disposition.installeur()).is_ok() {
+        retirer(&disposition.installeur(), &mut fait);
+    }
+    let dossier_vu = &installation.programme;
+    if cfg!(target_os = "macos") {
+        retirer(dossier_vu, &mut fait);
+    } else if fs::remove_dir(racine).is_ok() {
+        fait.retires.push(racine.clone());
+    }
+    Ok(fait)
+}
+
+/// Une réinstallation : les choix d'une installation existante, pour la refaire par-dessus (réparer avec un
+/// paquet plus récent).
+pub fn choix_de(installation: &Installation) -> Choix {
+    Choix {
+        emplacements: emplacements_de(installation),
+        bureau: installation.integration.bureau.is_some(),
+        python: QuandPython::PlusTard,
+        creation_possible: false,
+        moteurs: false,
+        ancien: None,
+        canal: installation.canal.clone(),
+    }
+}
+
+#[cfg(test)]
+mod essais;
