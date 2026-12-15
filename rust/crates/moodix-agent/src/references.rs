@@ -10,52 +10,20 @@ use crate::motifs::trouve;
 use crate::textes::consignes;
 use crate::valeur::{champ, ecrit_par_l_utilisateur, entier, role_est, texte};
 use moodix_core::{Code, Probleme};
+use moodix_store::references::{Article, BUDGET};
 
-/// Ce que le catalogue garde au plus pour le modèle, en caractères (`budget` de `shownCatalog`).
-pub const BUDGET: usize = 120_000;
-
-/// `shownCatalog` : la liste lue par le modèle. `catalogue` : les références actives `{id, reference, label, name,
-/// description, type, width?, height?, duration?, frameTimes?, uses, usedAt}` ; `citees` : leurs numéros cités.
-pub fn catalogue_montre(catalogue: &[Value], citees: &[i64], budget: usize) -> Vec<Value> {
-    let montrer = |items: &[&Value]| -> Vec<Value> {
-        items
-            .iter()
-            .map(|item| {
-                let mut objet = item.as_object().cloned().unwrap_or_default();
-                objet.shift_remove("uses");
-                objet.shift_remove("usedAt");
-                Value::Object(objet)
-            })
-            .collect()
-    };
-    let mut gardes: Vec<&Value> = catalogue.iter().collect();
-    let mut partants: Vec<&Value> = catalogue
+/// Ce que le modèle lit de chaque référence active (`id`, `reference`, `label`, `name`, `description`, `type`…).
+pub fn montres(articles: &[Article]) -> Vec<Value> {
+    articles
         .iter()
-        .filter(|item| !entier(champ(Some(item), "reference")).is_some_and(|n| citees.contains(&n)))
-        .collect();
-    let usages = |item: &Value| {
-        crate::valeur::fini(champ(Some(item), "uses"))
-            .filter(|n| *n != 0.0)
-            .unwrap_or(0.0)
-    };
-    let date = |item: &Value| texte(Some(item), "usedAt").unwrap_or_default().to_string();
-    partants.sort_by(|a, b| {
-        usages(a)
-            .partial_cmp(&usages(b))
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| date(a).cmp(&date(b)))
-    });
-    let mut partants = partants.into_iter();
-    while moodix_store::js::longueur(&crate::json::ecrire(&Value::Array(montrer(&gardes)))) > budget {
-        let Some(partant) = partants.next() else { break };
-        gardes.retain(|item| !std::ptr::eq(*item, partant));
-    }
-    montrer(&gardes)
+        .map(|article| Value::Object(article.montre.clone()))
+        .collect()
 }
 
-/// `resourceCatalogPrompt` : la liste des références dite au modèle, ou ''.
-pub fn texte_du_catalogue(catalogue: &[Value], citees: &[i64], formulation: Formulation) -> String {
-    let montre = catalogue_montre(catalogue, citees, BUDGET);
+/// `resourceCatalogPrompt` : la liste des références dite au modèle, ou '' ; rangée par le store
+/// (`catalogue_montre`, `shownCatalog`) quand elle dépasse ce que le modèle lit.
+pub fn texte_du_catalogue(catalogue: &[Article], citees: &[i64], formulation: Formulation) -> String {
+    let montre = montres(&moodix_store::references::catalogue_montre(catalogue, citees, BUDGET));
     if montre.is_empty() {
         return String::new();
     }
@@ -410,14 +378,9 @@ pub fn note_non_vues() -> &'static str {
     &consignes().references_non_vues
 }
 
-/// Les références du catalogue du store, sous la forme que le modèle lit (avec `uses` et `usedAt` pour le rangement).
-pub fn depuis_le_store(articles: &[moodix_store::references::Article]) -> Vec<Value> {
-    articles.iter().map(moodix_store::references::Article::entier).collect()
-}
-
 /// `{id, reference}` de chaque référence active, pour les appels relus par leurs numéros.
-pub fn ids_et_numeros(catalogue: &[Value]) -> Vec<Value> {
-    catalogue
+pub fn ids_et_numeros(catalogue: &[Article]) -> Vec<Value> {
+    montres(catalogue)
         .iter()
         .map(|item| {
             let mut objet = Map::new();

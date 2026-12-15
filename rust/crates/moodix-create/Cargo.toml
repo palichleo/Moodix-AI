@@ -8,6 +8,8 @@ publish.workspace = true
 
 [dependencies]
 moodix-core.workspace = true
+# Le modèle par défaut choisi pour un usage (la table des modèles et le directeur).
+moodix-agent.workspace = true
 moodix-media.workspace = true
 moodix-net.workspace = true
 moodix-store.workspace = true
