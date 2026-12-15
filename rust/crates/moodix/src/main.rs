@@ -42,7 +42,7 @@ enum Commande {
         #[arg(long = "public-dir")]
         page: Option<PathBuf>,
     },
-    /// Garde un programme lancé par le serveur (Mac) : le tue avec son groupe si le serveur `pid` disparaît.
+    /// Garde un programme lancé par le serveur (Linux, Mac) : le tue avec son groupe si le serveur `pid` disparaît.
     #[command(hide = true)]
     Garde {
         pid: u32,
@@ -144,13 +144,13 @@ fn garde(pid: u32, commande: &[OsString]) -> ExitCode {
     }
     #[cfg(not(unix))]
     {
-        eprintln!("moodix garde ({pid}, {programme:?} {arguments:?}) ne sert que sous Mac.");
+        eprintln!("moodix garde ({pid}, {programme:?} {arguments:?}) ne sert que sous Linux et Mac.");
         ExitCode::FAILURE
     }
 }
 
 fn serve(port: u16, donnees: Option<PathBuf>, modeles: Option<PathBuf>, page: Option<PathBuf>) -> ExitCode {
-    // Sous Mac, chaque programme lancé passe par `moodix garde` : ce programme-ci.
+    // Sous Linux et Mac, chaque programme lancé passe par `moodix garde` : ce programme-ci.
     if let Ok(programme) = std::env::current_exe() {
         moodix_machine::processus::definir_gardien(programme, vec!["garde".into()]);
     }

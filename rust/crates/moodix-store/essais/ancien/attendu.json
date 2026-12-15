@@ -1,0 +1,311 @@
+{
+  "references": [
+    {
+      "id": "9e654853-0e68-42a4-9a88-3f33461e853e",
+      "project": "33333333-3333-4333-8333-333333333333",
+      "reference": 1,
+      "label": "#ref1",
+      "name": "clip.mp4",
+      "enabled": true,
+      "ready": true,
+      "uses": null,
+      "sha256": "08f01fd68ac64901039015f65ba904a32c219edebcb00e9b07d11b807b167aac"
+    },
+    {
+      "id": "a78bcc68-6dcf-4f70-a823-5c1e88cdd8ef",
+      "project": "22222222-2222-4222-8222-222222222222",
+      "reference": 1,
+      "label": "#ref1",
+      "name": "phare.png",
+      "enabled": true,
+      "ready": true,
+      "uses": null,
+      "sha256": "ffcbb449d48c687588adcd055df07204e8bd8c93444ad1394b0defb7cf7dd610"
+    },
+    {
+      "id": "2e23a230-2596-471f-a9b1-ecf9c53b39cc",
+      "project": "inbox",
+      "reference": 1,
+      "label": "#ref1",
+      "name": "pluie.png",
+      "enabled": false,
+      "ready": true,
+      "uses": 1,
+      "sha256": "649dba7b211ffe054eb8a21608c6afa901506e859374e1a06a716e8916092c0d"
+    },
+    {
+      "id": "e610a03f-642e-48df-a505-0e67f14c6176",
+      "project": "33333333-3333-4333-8333-333333333333",
+      "reference": 2,
+      "label": "#ref2",
+      "name": "brouillon.png",
+      "enabled": true,
+      "ready": false,
+      "uses": null,
+      "sha256": "60f53af38028d812776d995e37b23a9352aea548f1c52e58be3db08a49e11e11"
+    },
+    {
+      "id": "1b860077-717e-4113-9a0e-36a2eebbc889",
+      "project": "22222222-2222-4222-8222-222222222222",
+      "reference": 2,
+      "label": "#ref2",
+      "name": "port.png",
+      "enabled": true,
+      "ready": true,
+      "uses": 1,
+      "sha256": null
+    },
+    {
+      "id": "69cca9ea-f55f-4811-a7af-68f5811bf173",
+      "project": "inbox",
+      "reference": 3,
+      "label": "#ref3",
+      "name": "brume.png",
+      "enabled": true,
+      "ready": true,
+      "uses": null,
+      "sha256": "f5a1a1ea768b2d3c8ad3383787106f43468036913b74b36facab56514682b7b8"
+    },
+    {
+      "id": "c125f9e1-1c81-44f9-8383-fe443dd86248",
+      "project": "inbox",
+      "reference": 4,
+      "label": "#ref4",
+      "name": "perdue.png",
+      "enabled": true,
+      "ready": true,
+      "uses": null,
+      "sha256": "5a6ef5b3c31d0ff4013c5300c2a47041c9c0dd040995bbf6109be49043f9c4cd"
+    }
+  ],
+  "references_brisees": 1,
+  "catalogues": {
+    "inbox": [
+      {
+        "id": "69cca9ea-f55f-4811-a7af-68f5811bf173",
+        "reference": 3,
+        "label": "#ref3",
+        "name": "brume.png",
+        "description": "Note de brume.png",
+        "type": "image",
+        "width": 1,
+        "height": 1
+      },
+      {
+        "id": "c125f9e1-1c81-44f9-8383-fe443dd86248",
+        "reference": 4,
+        "label": "#ref4",
+        "name": "perdue.png",
+        "description": "Note de perdue.png",
+        "type": "image",
+        "width": 1,
+        "height": 1
+      }
+    ],
+    "22222222-2222-4222-8222-222222222222": [
+      {
+        "id": "a78bcc68-6dcf-4f70-a823-5c1e88cdd8ef",
+        "reference": 1,
+        "label": "#ref1",
+        "name": "phare.png",
+        "description": "Note de phare.png",
+        "type": "image",
+        "width": 1,
+        "height": 1
+      },
+      {
+        "id": "1b860077-717e-4113-9a0e-36a2eebbc889",
+        "reference": 2,
+        "label": "#ref2",
+        "name": "port.png",
+        "description": "Note de port.png",
+        "type": "image",
+        "width": 1,
+        "height": 1
+      }
+    ],
+    "33333333-3333-4333-8333-333333333333": [
+      {
+        "id": "9e654853-0e68-42a4-9a88-3f33461e853e",
+        "reference": 1,
+        "label": "#ref1",
+        "name": "clip.mp4",
+        "description": "",
+        "type": "video",
+        "width": 100,
+        "height": 50,
+        "duration": 10.5,
+        "frameTimes": [
+          1,
+          5.25,
+          9
+        ]
+      }
+    ]
+  },
+  "bobines": {
+    "inbox": [
+      {
+        "id": "00000900-0000-4000-8000-000000000000",
+        "name": "Le pêcheur, changé",
+        "format": "16:9",
+        "plans": 1,
+        "sounds": 0,
+        "seconds": 5,
+        "pictures": [
+          {
+            "conversationId": "11111111-1111-4111-8111-111111111111",
+            "runId": "00000012-0000-4000-8000-000000000000",
+            "output": 0
+          }
+        ],
+        "archived": {
+          "at": "2026-12-15T12:57:50.593Z",
+          "seconds": 5,
+          "plans": 1,
+          "pictures": [
+            {
+              "conversationId": "11111111-1111-4111-8111-111111111111",
+              "runId": "00000012-0000-4000-8000-000000000000",
+              "output": 0
+            }
+          ]
+        }
+      }
+    ],
+    "22222222-2222-4222-8222-222222222222": [
+      {
+        "id": "00000903-0000-4000-8000-000000000000",
+        "name": "L’aube (illisible)",
+        "unreadable": true
+      },
+      {
+        "id": "00000904-0000-4000-8000-000000000000",
+        "name": "Ancienne règle (illisible)",
+        "unreadable": true
+      },
+      {
+        "id": "00000901-0000-4000-8000-000000000000",
+        "name": "Avec un son",
+        "format": "16:9",
+        "plans": 0,
+        "sounds": 1,
+        "seconds": 0,
+        "pictures": []
+      }
+    ],
+    "33333333-3333-4333-8333-333333333333": [
+      {
+        "id": "00000905-0000-4000-8000-000000000000",
+        "name": "Ancienne",
+        "format": "16:9",
+        "plans": 2,
+        "sounds": 0,
+        "seconds": 7,
+        "pictures": [
+          {
+            "conversationId": "11111111-1111-4111-8111-111111111111",
+            "runId": "00000001-0000-4000-8000-000000000000",
+            "output": 0
+          }
+        ]
+      }
+    ]
+  },
+  "bobine_ancienne": {
+    "schemaVersion": 1,
+    "id": "00000905-0000-4000-8000-000000000000",
+    "name": "Ancienne",
+    "format": "16:9",
+    "width": 1344,
+    "height": 768,
+    "fps": 24,
+    "plans": [
+      {
+        "id": "00000004-0000-4000-8000-000000000000",
+        "source": {
+          "conversationId": "11111111-1111-4111-8111-111111111111",
+          "runId": "00000001-0000-4000-8000-000000000000",
+          "output": 0
+        },
+        "kind": "video",
+        "from": 0,
+        "to": 5,
+        "frame": "fit",
+        "volume": 1,
+        "at": 0
+      },
+      {
+        "id": "00000005-0000-4000-8000-000000000000",
+        "kind": "video",
+        "todo": {
+          "prompt": "Il se lève.",
+          "suite": true
+        },
+        "from": 0,
+        "to": 2,
+        "frame": "fit",
+        "volume": 1,
+        "at": 5
+      }
+    ],
+    "sounds": [],
+    "createdAt": "2026-12-15T12:57:50.616Z",
+    "updatedAt": "2026-12-15T12:57:50.616Z"
+  },
+  "distribution": {
+    "inbox": [
+      {
+        "id": "4507eb04-ce38-42a4-b1ef-3544c9989d73",
+        "kind": "character",
+        "name": "Mia",
+        "aliases": [
+          "the keeper"
+        ],
+        "always": "red raincoat",
+        "pictures": [
+          {
+            "conversationId": "11111111-1111-4111-8111-111111111111",
+            "runId": "00000007-0000-4000-8000-000000000000",
+            "output": 0
+          }
+        ],
+        "voice": null,
+        "createdAt": "2026-12-15T12:57:50.617Z"
+      },
+      {
+        "id": "a4e9ad84-9b38-48f1-80bc-0cee29d79701",
+        "kind": "place",
+        "name": "Phare",
+        "aliases": [],
+        "always": "",
+        "pictures": [],
+        "voice": null,
+        "createdAt": "2026-12-15T12:57:50.623Z"
+      }
+    ],
+    "22222222-2222-4222-8222-222222222222": [
+      {
+        "id": "5f2d59ce-a97a-489e-9f5e-de1add7b9b53",
+        "kind": "character",
+        "name": "Léon",
+        "aliases": [],
+        "always": "",
+        "pictures": [],
+        "voice": null,
+        "createdAt": "2026-12-15T12:57:50.627Z"
+      }
+    ]
+  },
+  "vignettes": [
+    true,
+    true,
+    true,
+    false
+  ],
+  "couleurs": [
+    "#111111",
+    "#222222",
+    "#333333"
+  ]
+}

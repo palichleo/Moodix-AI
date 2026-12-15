@@ -1,0 +1,147 @@
+//! Où mettre les poids d'un LLM : sur la carte, en mémoire vive, ou laissés au choix de llama.cpp. La forme de la
+//! réponse est celle que l'ancien code donnait (`{ args, said, notice, expected, contextSize, gpuLayers, whole,
+//! fit }`), lue par le lancement du moteur (étape 4) et par la page.
+
+use serde_json::{Map, Value, json};
+
+pub const MIO: f64 = 1024.0 * 1024.0;
+pub const GIO: f64 = 1024.0 * 1024.0 * 1024.0;
+
+/// La mémoire d'une carte ou de l'ordinateur, en octets : toute, et ce qui est libre.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Memoire {
+    pub totale: f64,
+    pub libre: f64,
+}
+
+/// Ce que le placement sait de la machine et de la demande.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Materiel {
+    /// La carte que le modèle prend ; rien quand elle n'est pas connue.
+    pub carte: Option<Memoire>,
+    /// La mémoire vive ; rien : sans limite connue.
+    pub ram: Option<Memoire>,
+    pub contexte: u32,
+    /// Les octets du projecteur de vision (0 : aucun).
+    pub projecteur: f64,
+    /// Les couches demandées sur la carte (0 : le processeur seul).
+    pub couches_gpu: i64,
+    /// 0, puis 1 et 2 après un lancement qui a manqué de mémoire.
+    pub essai: u32,
+}
+
+/// Le placement d'un modèle.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Placement {
+    /// Les arguments de llama-server.
+    pub args: Vec<String>,
+    /// Ce qui est dit dans le journal du moteur.
+    pub dit: String,
+    /// Ce que l'utilisateur apprend quand le modèle sera lent ici.
+    pub avis: Option<String>,
+    /// Les octets qu'il devrait prendre sur la carte (la progression du chargement).
+    pub attendu: Option<f64>,
+    /// Un contexte réduit pour tenir sur la carte.
+    pub contexte: Option<u32>,
+    /// Plus aucune couche sur la carte.
+    pub couches_gpu: Option<i64>,
+    /// Tout le modèle sur la carte.
+    pub entier: bool,
+    /// Laissé au placement de llama.cpp lui-même (une carte que personne n'a mesurée).
+    pub ajuste: bool,
+}
+
+/// Un nombre comme JavaScript l'écrit en JSON : un entier sans « .0 ».
+pub fn nombre(valeur: f64) -> Value {
+    if valeur.fract() == 0.0 && valeur.abs() < 9_007_199_254_740_992.0 {
+        json!(valeur as i64)
+    } else {
+        json!(valeur)
+    }
+}
+
+impl Placement {
+    pub fn vide() -> Self {
+        Placement::default()
+    }
+
+    /// La forme JSON de l'ancien code, ses clés dans le même ordre.
+    pub fn en_json(&self) -> Value {
+        let mut objet = Map::new();
+        objet.insert("args".into(), json!(self.args));
+        objet.insert("said".into(), json!(self.dit));
+        if let Some(avis) = &self.avis {
+            objet.insert("notice".into(), json!(avis));
+        }
+        if let Some(attendu) = self.attendu {
+            objet.insert("expected".into(), nombre(attendu));
+        }
+        if let Some(contexte) = self.contexte {
+            objet.insert("contextSize".into(), json!(contexte));
+        }
+        if let Some(couches) = self.couches_gpu {
+            objet.insert("gpuLayers".into(), json!(couches));
+        }
+        if self.entier {
+            objet.insert("whole".into(), json!(true));
+        }
+        if self.ajuste {
+            objet.insert("fit".into(), json!(true));
+        }
+        Value::Object(objet)
+    }
+}
+
+/// Un entier écrit à la française, ses milliers séparés par une espace fine insécable (`toLocaleString('fr-FR')`).
+pub fn milliers(valeur: f64) -> String {
+    let entier = valeur.round();
+    let signe = if entier < 0.0 { "-" } else { "" };
+    let chiffres = format!("{:.0}", entier.abs());
+    let mut groupes = Vec::new();
+    let mut reste = chiffres.as_str();
+    while reste.len() > 3 {
+        let (debut, fin) = reste.split_at(reste.len() - 3);
+        groupes.push(fin);
+        reste = debut;
+    }
+    groupes.push(reste);
+    groupes.reverse();
+    format!("{signe}{}", groupes.join("\u{202F}"))
+}
+
+/// `Math.round` de JavaScript : la moitié va vers le haut.
+pub fn arrondi(valeur: f64) -> f64 {
+    (valeur + 0.5).floor()
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+
+    #[test]
+    fn les_nombres_s_ecrivent_comme_en_javascript() {
+        assert_eq!(milliers(5000.0), "5\u{202F}000");
+        assert_eq!(milliers(32768.0), "32\u{202F}768");
+        assert_eq!(milliers(999.0), "999");
+        assert_eq!(nombre(3.0).to_string(), "3");
+        assert_eq!(nombre(0.5).to_string(), "0.5");
+        assert_eq!(arrondi(2.5), 3.0);
+    }
+
+    #[test]
+    fn la_forme_json_garde_l_ordre_des_cles() {
+        let placement = Placement {
+            args: vec!["--lazy-mode".into(), "on".into()],
+            dit: "x".into(),
+            avis: Some(String::new()),
+            attendu: Some(12.0),
+            contexte: Some(8192),
+            entier: true,
+            ..Placement::default()
+        };
+        assert_eq!(
+            placement.en_json().to_string(),
+            r#"{"args":["--lazy-mode","on"],"said":"x","notice":"","expected":12,"contextSize":8192,"whole":true}"#
+        );
+    }
+}
