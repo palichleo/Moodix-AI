@@ -159,6 +159,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
     let catalogue = routes::catalogue::CatalogueServeur::construire(&dossiers, &base).await;
     let modeles = std::sync::Arc::new(routes::modeles::Modeles::new(&catalogue, coffre, &moteur_python));
     let moteurs = Arc::new(routes::moteurs::Moteurs::new(&dossiers, file.clone()));
+    let (createur, monde) = routes::creation::construire(&dossiers, &base, session.clone(), file.clone());
     let qui = {
         let (moteurs, file) = (moteurs.clone(), file.clone());
         Box::new(move || moteurs.qui(&file).to_string())
@@ -185,6 +186,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         llama: routes::llama::Llama::new(&dossiers.donnees),
         catalogue,
         moteurs,
+        createur,
         session,
         distant,
         dossiers,
@@ -194,6 +196,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
     });
     routes::donnees::au_lancement(&etat).await;
     routes::moteurs::au_lancement(&etat).await;
+    routes::creation::au_lancement(&etat, &monde).await;
     tokio::spawn(routes::donnees::corbeilles_en_continu(etat.clone()));
     let instance = etat.dossiers.donnees.join("moodix.instance");
     let dit = json!({ "pid": std::process::id(), "port": adresse.port(), "version": moodix_core::VERSION });
@@ -263,6 +266,7 @@ async fn arreter_le_travail(etat: &Etat) {
     etat.file.fermer();
     // Les moteurs rendent la carte et la mémoire avant que le serveur ne dise qu'il a fini : le moteur Python
     // (`shutdown` s'il ne fait rien, sinon arrêté avec ce qu'il a lancé), le modèle de chat, la dictée et la voix.
+    etat.createur.fermer().await;
     tokio::join!(etat.moteur_python.fermer(), etat.moteurs.fermer());
     if let Err(erreur) = etat
         .base

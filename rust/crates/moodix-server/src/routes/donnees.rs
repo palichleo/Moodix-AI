@@ -245,13 +245,17 @@ pub async fn corbeilles_en_continu(etat: Etat) {
 
 // ——— Les adresses des médias et ce que la page lit d'une prise ———
 
-fn adresse(etat: &Etat, genre: &str, id: &str, partie: &str) -> String {
+pub(crate) fn adresse(etat: &Etat, genre: &str, id: &str, partie: &str) -> String {
     format!("/media/{genre}/{id}?key={}", cle_media(&etat.secret_medias, id, partie))
 }
 
 /// Ce que la page lit d'une création (`galleryView`) : l'adresse de chaque original, sa vignette, l'image d'un
 /// objet en 3D, le film et l'onde d'une vidéo ou d'un son, les couleurs de sa vignette.
-fn vue_galerie(etat: &Etat, mut vue: Map<String, Value>, connues: &HashMap<String, vignettes::Etat>) -> Value {
+pub(crate) fn vue_galerie(
+    etat: &Etat,
+    mut vue: Map<String, Value>,
+    connues: &HashMap<String, vignettes::Etat>,
+) -> Value {
     let texte = |cle: &str| vue.get(cle).and_then(Value::as_str).unwrap_or_default().to_string();
     let (conversation, id) = (texte("conversationId"), texte("id"));
     let native = texte("provider") == "native";
@@ -365,7 +369,7 @@ fn vue_historique(etat: &Etat, mut fiche: Value) -> Value {
     fiche
 }
 
-async fn connues(etat: &Etat) -> Result<HashMap<String, vignettes::Etat>, Probleme> {
+pub(crate) async fn connues(etat: &Etat) -> Result<HashMap<String, vignettes::Etat>, Probleme> {
     etat.base.faire(|connexion| vignettes::connues(connexion)).await
 }
 

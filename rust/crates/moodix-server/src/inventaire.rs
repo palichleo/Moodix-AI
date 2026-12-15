@@ -168,8 +168,8 @@ mod essais {
 
     #[test]
     fn get_prend_head_et_pas_post() {
-        assert!(non_portee(&Method::HEAD, "/media/job-preview/a/b").is_some());
-        assert!(non_portee(&Method::POST, "/media/job-preview/a/b").is_none());
+        assert!(non_portee(&Method::HEAD, "/api/studio/scene/a").is_some());
+        assert!(non_portee(&Method::POST, "/api/studio/scene/a").is_none());
     }
 
     #[test]

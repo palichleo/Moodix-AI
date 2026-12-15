@@ -807,6 +807,14 @@ codes! {
     WorkflowNeSeFaitPasSans => "workflow-ne-se-fait-pas-sans", 400;
     WorkflowPasPret => "workflow-pas-pret", 409;
     WorkflowSansProfilFinal => "workflow-sans-profil-final", 400;
+    ReponseEnCoursAttendre => "reponse-en-cours-attendre", 409;
+    ActionInconnue => "action-inconnue", 400;
+    ActionInvalide => "action-invalide", 400;
+    IdentifiantGenerationRequis => "identifiant-generation-requis", 400;
+    GenerationDejaEnCours => "generation-deja-en-cours", 409;
+    MoodixRepondAttendre => "moodix-repond-attendre", 409;
+    AttendreFinGenerationEnCours => "attendre-fin-generation-en-cours", 409;
+    ReglageInvalide => "reglage-auto-invalide", 400;
     // Ce que personne n'a prévu : le détail va dans le journal, jamais à la page.
     // Les passages dédiés du modèle de chat (moodix-agent::passages) : « Enrichir », la scène, les plans, la bobine.
     ModeleRienEcrit => "modele-rien-ecrit", 502;

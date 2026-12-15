@@ -171,6 +171,64 @@ pub fn travail_du_moteur(
     Ok(travail)
 }
 
+impl crate::Createur {
+    /// Les LoRA des dossiers (`generation.styles()`).
+    pub async fn styles_des_dossiers(&self) -> Vec<String> {
+        let dossiers = self.monde().dossiers_lora();
+        tokio::task::spawn_blocking(move || lister(&dossiers))
+            .await
+            .unwrap_or_default()
+    }
+
+    /// Ceux qui ne sont pas des styles (`heldStyles`) : un IC-LoRA que LTX 2.5 connaît par sa taille (« Layout to
+    /// Render », que la maquette prend seule), grisé dans la liste du Studio, pourquoi dans sa bulle.
+    pub async fn styles_retenus(&self, noms: &[String]) -> serde_json::Map<String, Value> {
+        let familles = self.monde().familles();
+        let fiches: Vec<Value> = familles
+            .manifestes
+            .get("ltx25")
+            .and_then(|m| m.get("icLoras"))
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let dossiers = self.monde().dossiers_lora();
+        let noms = noms.to_vec();
+        tokio::task::spawn_blocking(move || {
+            let mut retenus = serde_json::Map::new();
+            for nom in &noms {
+                let Some(chemin) = trouver(&dossiers, nom) else {
+                    continue;
+                };
+                let taille = std::fs::metadata(&chemin).map(|m| m.len()).unwrap_or(0);
+                if let Some(fiche) = moodix_agent::passages::maquette::fiche_ic_de_taille(taille, &fiches) {
+                    let nom_fiche = fiche.get("name").and_then(Value::as_str).unwrap_or_default();
+                    retenus.insert(
+                        nom.clone(),
+                        json!(Probleme::new(Code::IcloraRetenu).avec("nom", nom_fiche).texte()),
+                    );
+                }
+            }
+            retenus
+        })
+        .await
+        .unwrap_or_default()
+    }
+
+    /// Le fichier de chaque LoRA des workflows, par son identifiant dans le registre.
+    pub fn noms_des_loras(&self) -> std::collections::HashMap<String, String> {
+        self.monde().noms_des_loras()
+    }
+
+    /// Le fichier d'une entrée (une pièce jointe, une prise, une référence), pour une création cloud.
+    pub async fn fichier_de(
+        &self,
+        reference: &serde_json::Map<String, Value>,
+        conversation: &str,
+    ) -> Result<crate::entrees::Fichier, Probleme> {
+        self.fichier(reference, conversation).await
+    }
+}
+
 #[cfg(test)]
 mod essais {
     use super::*;
