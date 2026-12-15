@@ -676,13 +676,19 @@ impl Distant {
             .map(|travail| travail.vue(maintenant))
     }
 
-    /// Arrête la création cloud en cours : une vidéo partie continue chez le service et sera payée.
-    pub fn arreter(&self) -> bool {
-        match tenir(&self.etat)
-            .travail
-            .as_ref()
-            .filter(|travail| !travail.etat.fini())
-        {
+    /// Une proposition cloud refusée (« Annuler », une carte laissée) : elle part. Faux si ce n'en est pas une.
+    pub fn refuser(&self, requete: &str) -> bool {
+        tenir(&self.etat).propositions.remove(requete).is_some()
+    }
+
+    /// Arrête la création cloud en cours, si elle est celle de `requete` et de `travail` (ceux donnés) : une vidéo
+    /// partie continue chez le service et sera payée. Un arrêt visant une autre carte ne la touche pas.
+    pub fn arreter(&self, requete: Option<&str>, travail: Option<&str>) -> bool {
+        match tenir(&self.etat).travail.as_ref().filter(|en_cours| {
+            !en_cours.etat.fini()
+                && requete.is_none_or(|id| id == en_cours.requete)
+                && travail.is_none_or(|id| id == en_cours.id)
+        }) {
             Some(travail) => {
                 travail.annulation.annuler();
                 true

@@ -483,7 +483,7 @@ async fn une_video_arretee_moodix_cesse_de_la_suivre_dit_qu_elle_sera_payee_et_l
         monde.generer(&autre).await.unwrap_err().code,
         Code::CloudCreationEnCours
     );
-    assert!(monde.distant.arreter());
+    assert!(monde.distant.arreter(None, None));
     let travail = monde.fini().await;
     assert_eq!(travail["state"], json!("cancelled"));
     assert_eq!(
@@ -493,7 +493,7 @@ async fn une_video_arretee_moodix_cesse_de_la_suivre_dit_qu_elle_sera_payee_et_l
     assert_eq!(monde.resume().await["month"]["label"], json!("0,38 $"));
     // La place rendue : l'autre proposition part.
     monde.generer(&autre).await.unwrap();
-    assert!(monde.distant.arreter());
+    assert!(monde.distant.arreter(None, None));
     monde.fini().await;
 }
 
@@ -872,7 +872,7 @@ async fn une_attente_trop_longue_une_requete_sans_reponse_arretee_un_refus_du_se
     monde.generer(&image).await.unwrap();
     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     let debut = std::time::Instant::now();
-    assert!(monde.distant.arreter());
+    assert!(monde.distant.arreter(None, None));
     let travail = monde.fini().await;
     assert!(debut.elapsed() < std::time::Duration::from_secs(5));
     assert_eq!(travail["state"], json!("cancelled"));
@@ -1006,4 +1006,51 @@ async fn retrouver_lache_par_la_page_se_redemande() {
     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     let encore = monde.distant.retrouver(id).await.unwrap_err();
     assert_eq!(encore.code, Code::CloudPlusARetrouver, "{}", encore.texte());
+}
+
+/// « Arrêter » ou le refus d'une autre carte (une proposition laissée, celle d'une série, un autre « Annuler ») pendant
+/// qu'une vidéo cloud se fait : la vidéo payée continue d'être suivie ; seule la sienne l'arrête. Une proposition cloud
+/// refusée part.
+#[tokio::test]
+async fn un_arret_vise_une_seule_creation_cloud() {
+    let faux = faux_cloud::openrouter(200).await;
+    let dossier = tempfile::tempdir().unwrap();
+    let monde = monde(dossier.path(), adresses(Some(&faux), None));
+    monde.cle_openrouter();
+    monde
+        .distant
+        .activer(Compte::OpenRouter, true, Some(&accord(json!(10))))
+        .await
+        .unwrap();
+    let proposition = monde.video(json!({})).await.unwrap();
+    let autre = monde
+        .video(json!({ "prompt": "Un phare sous la pluie." }))
+        .await
+        .unwrap();
+    let lance = monde.generer(&proposition).await.unwrap();
+    let requete = proposition["requestId"].as_str().unwrap();
+    let travail = lance["id"].as_str().unwrap();
+    let ailleurs = "aaaaaaaa-0000-4000-8000-0000000000ff";
+    assert!(!monde.distant.arreter(Some(ailleurs), None));
+    assert!(!monde.distant.arreter(None, Some(ailleurs)));
+    assert!(!monde.distant.arreter(Some(autre["requestId"].as_str().unwrap()), None));
+    assert!(monde.distant.refuser(autre["requestId"].as_str().unwrap()));
+    assert!(
+        monde
+            .distant
+            .proposition(autre["requestId"].as_str().unwrap())
+            .is_none()
+    );
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert_ne!(
+        monde.distant.travail().unwrap()["state"],
+        json!("cancelled"),
+        "la vidéo continue"
+    );
+    assert!(
+        !monde.distant.arreter(Some(requete), Some(ailleurs)),
+        "les deux doivent la viser"
+    );
+    assert!(monde.distant.arreter(None, Some(travail)));
+    assert_eq!(monde.fini().await["state"], json!("cancelled"));
 }
