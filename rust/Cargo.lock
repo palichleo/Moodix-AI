@@ -1454,10 +1454,20 @@ dependencies = [
 name = "moodix-create"
 version = "0.7.0-dev"
 dependencies = [
+ "base64 0.22.1",
+ "moodix-agent",
  "moodix-core",
+ "moodix-engines",
+ "moodix-media",
+ "moodix-models",
+ "moodix-store",
  "serde",
  "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
  "unicode-normalization",
+ "uuid",
 ]
 
 [[package]]
