@@ -471,6 +471,66 @@ Pas repris, et pourquoi :
 | `tests/voice.mjs`, `tests/cast-voice.mjs` (côté serveur) | essais de `voix.rs`, `son.rs`, `moodix-server/tests/moteurs.rs`, `juge/scenarios/moteurs.mjs` | pas repris : la carte sans place (la carte est lue par nvidia-smi, pas remplaçable dans un essai du serveur), la carte qui refuse la voix, le repos d'une minute, la voix d'un personnage de la Distribution (portée, pas essayée), la fiche écrite dans le WAV (étape 7) ; `cast-voice.mjs` est la page |
 | `tests/llama-busy.mjs` | `moodix-server/tests/moteurs.rs` (`la_mise_en_service_d_un_build`) | une relance ou une mise à jour refusée pendant une installation : étapes 8 et 9 ; la fermeture pendant le chargement sur un build neuf : la mise en service lit l'arrêt du serveur, non essayé |
 | `tests/dictation-atelier.mjs`, `tests/dictation-page.mjs` | — | la page |
+
+## Étape 6, troisième partie : les passages dédiés du modèle de chat (`moodix-agent::passages`)
+
+Chaque passage : une demande (le corps envoyé, au caractère près) et la lecture de sa réponse. Le modèle est appelé par
+le trait `passages::Demander` (état du modèle, une demande entière, sans flux) ; le passage tient lui-même son délai et
+l'arrêt de qui l'a demandé (`demande::demander`). Les images des prises passent par `scene::Sources`, le moteur de la
+maquette par `maquette::Moteur` : la boucle, la création et les routes les implémenteront. Preuve au caractère près :
+`rust/outils/comparer-passages.mjs` (grille dans `passages-grille.mjs`, exemple `passages` de moodix-agent).
+
+| Ancien module | Où | Laissé de côté, et pourquoi |
+|---|---|---|
+| `lib/conversation-title.mjs` | `passages/titre.rs` (`demande`, `titre_court`, `nommer`) | les essais `tries` et `later` de la route : `/api/history/title` |
+| `lib/studio.mjs` | `passages/studio.rs` (`STUDIO_ID`, `STUDIO_VERBES`, `messages`, `prompt_enrichi`, `enrichir`) | `MADE['constructor']` et les autres clés héritées d'`Object` : un verbe inconnu est une image |
+| `lib/video-brief.mjs` | `passages/video.rs` (`annonce_manquante`, `vue_avant`) ; `cardBrief`, `studioBrief` : `textes::consignes().carte`, `.studio` (l'autre partie) | `tool_calls` qui n'est pas une liste : lu comme aucune (l'ancien code levait une erreur) |
+| `lib/scene-prompt.mjs` | `passages/scene.rs` (`messages`, `prompt_du_personnage`, `personnage_de`, `images_de`, `images_de_la_scene`, `avec_prompt`, `dernier_remplacement`, `demande_depuis`) | `onSkip` : la raison est rendue (`Ecrit::Garde`) ; les trois sources (`resources`, `thumbnails`, `outputFrames`) : un trait |
+| `lib/plan-prompt.mjs` | `passages/plan.rs` (`messages`, `duree_de`, `memes_mots`, `image_de`, `ecrire`) | rien |
+| `lib/arrange-prompt.mjs`, `lib/arrange.mjs` | `passages/arrangeur/demande.rs` (`texte_de_bobine`, `texte_de_distribution`, `messages`, `message_de_reprise`), `arrangeur/mod.rs` (`arranger`) | le tri des prises récentes : `localeCompare` de leur date devient l'ordre des caractères (le même pour les dates ISO que Moodix écrit) |
+| `public/montage-arrange.mjs` — `readArrangement` | `passages/arrangeur/lecture.rs` (`lire`) | `withArrangement` (le plan posé sur la bobine) : la page, qui le fait |
+| `public/montage-model.mjs` — `trackOf`, `linkOf`, `isTodo`, `TODO_LIMITS`, `STILL_SECONDS` ; `public/take-length.mjs` — `takeSeconds`, `clipSeconds` | `passages/arrangeur/bobine.rs` (`piste`, `lien`, `a_creer`, `secondes_de_prise`) ; `placed`, `montageSeconds` : `moodix_store::bobines::modele` | le reste de ces modules sert la page |
+| `lib/refilm.mjs` | `passages/refilm.rs` (`bornes`, `camera`, `clip`, `format`, `taille`, `parametres`, `CameraDemandee::fiche`, `prompt`, `decimal`, `trop_long`) | une fiche dont les nombres sont des textes (`"241"`) : JavaScript les additionnait en texte, ici ils ne comptent pas |
+| `public/camera-orbit.mjs` — `orbitBounds`, `orbitZone`, `orbitWorst`, `orbitRefusal`, `ORBIT_WARNS` | `passages/orbite.rs` | le dessin, le brouillon, les tailles proposées (`refilmSizes`) : la page |
+| `lib/remake.mjs`, `public/take-remake.mjs` | `passages/refaire.rs` (`retenue`, `verbe`, `refilm_de_nouveau`, `arguments`, `changements`) | `family()` qui lève « Unsupported pipeline » : gardé (code `pipeline-non-pris-en-charge`) |
+| `lib/maquette.mjs` | `passages/maquette.rs` (`Maquette`, `lire_images`, `reference_de_source`, `par_taille`, `profondeur`, `fiche_layout`, `fiche_ic_de_taille`) | `generation.makeScene`, `encodeGuide`, `foldersOf`, `original` : le trait `Moteur` ; `GUIDE_MOST_BYTES` sert la route |
+| `lib/model-prompt.mjs` (`adaptTools`, `canSay`, `cloudCallName`…) | — | **porté par l'autre partie de l'agent** (`table.rs`, `directeur.rs`), avec model-table et model-director : il ne se sépare pas d'eux |
+
+Décidé pour tout le module :
+- Un texte coupé au milieu d'un émoji (`slice`) : JavaScript gardait une demi-paire, que `JSON.stringify` écrivait
+  `\ud83c` ; Rust écrit « � » (`texte::couper`), ce que le modèle lisait déjà. La comparaison les tient pour égaux.
+- Les motifs de JavaScript sont réécrits pour `regex` (`passages/texte.rs` dit comment) : `\s` par sa liste, `\d` et
+  `\w` ASCII, `\b` ASCII (`(?-u:\b)`), `/i` sans `u` avec s et k en classes (« ſ » et le signe Kelvin n'y entrent
+  pas, ce que `(?i)` de Rust ferait), les regards écrits à la main (`desole_seul`, l'apostrophe entre deux lettres, la
+  première phrase).
+- Les phrases dites à l'utilisateur ont leur code dans `erreur.rs` (`arrange-*`, `scene-*`, `plan-*`, `refilm-*`,
+  `orbite-*`, `refaire-*`, `maquette-*`, `iclora-*`…), y compris celles des routes de ces passages (« Écrivez d'abord
+  quelques mots à enrichir. », « Demande invalide. »…), pour qui les portera.
+- Les routes restent dans `NON_PORTEES` : `POST /api/history/title`, `/api/studio/enrich`, `/api/montages/describe`,
+  `/api/montages/arrange` (agent.rs) ; `GET /api/studio/maquette`, `GET /api/studio/scene/{scene}`,
+  `POST /api/studio/scene`, `/api/studio/guide`, `/api/tools/remake`, `/api/tools/animate` (creation.rs).
+
+### Essais de ces modules
+
+Repris en Rust : tests/conversation-title.mjs (le nom et la demande), tests/studio.mjs (les six essais de
+lib/studio.mjs), tests/video-brief.mjs (tous), tests/scene-prompt.mjs (tous sauf la part de lib/unasked-suite.mjs),
+tests/plan-prompt.mjs (tous), tests/arrange.mjs (tous), tests/montage-arrange.mjs (ceux de `readArrangement`),
+tests/refilm.mjs (« the camera, the format and the sheet », et les refus de « what is not made is said in words »),
+tests/camera-orbit.mjs (les bornes, les zones, les refus), tests/maquette.mjs (ceux de lib/maquette.mjs).
+tests/arrange-prompt.mjs : quelques-uns en Rust ; tous ses cas sont couverts par la grille, qui compare le texte entier
+à l'ancien code sur 1 200 bobines tirées au hasard (blocs, trous noirs, suites, favoris, « Je n'aime pas », sons, objets
+3D, prises absentes, Distribution, demandes d'avant).
+
+Pas repris, et pourquoi :
+- tests/conversation-title.mjs — le nom gardé par l'historique (`history.rename`, moodix-store) et les trois essais par
+  l'application : la route `/api/history/title`.
+- tests/studio.mjs — le reste (15 000 lignes) essaie la page du Studio ; les essais de `/api/studio/enrich` : sa route.
+- tests/refilm.mjs — le catalogue, le moteur des outils, les téléchargements de ses fichiers, le temps mesuré : la
+  création (étape 5) ; tests/camera-orbit.mjs — la sphère, le guide, le brouillon, les tailles : la page.
+- tests/maquette.mjs — le chemin de la caméra, le cube grisé, l'aperçu, les avertissements : la page (public/maquette.mjs).
+- tests/montage-arrange.mjs — `withArrangement` (le plan posé) : la page ; tests/montages-arrange-route.mjs : la route.
+- tests/scene-prompt.mjs — la part de `unaskedSuite` : l'autre partie de l'agent ; tests/model-prompt.mjs : avec
+  `adaptTools`, l'autre partie. tests/take-scene.mjs : la page seule (la scène d'une prise à l'écran).
 ## Étape 6 — les modèles de chat distants (`moodix-agent::distants`, `routes/distants.rs`)
 
 | Ancien module | Où | Laissé de côté, et pourquoi |

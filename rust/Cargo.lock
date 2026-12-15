@@ -1423,6 +1423,7 @@ dependencies = [
  "bytes",
  "fancy-regex",
  "futures-util",
+ "hex",
  "http-body-util",
  "hyper",
  "hyper-util",

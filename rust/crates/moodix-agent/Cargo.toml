@@ -15,25 +15,26 @@ fancy-regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 unicode-normalization.workspace = true
-
-# Les modèles distants (distants/) : leurs requêtes, leurs flux, leurs connexions par le navigateur.
+# Les passages dédiés (passages/) : la maquette de LTX 2.5 range ses copies d'images par leur empreinte.
 base64.workspace = true
+hex.workspace = true
+regex.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+uuid.workspace = true
+# Les modèles distants (distants/) : leurs requêtes, leurs flux, leurs connexions par le navigateur.
 bytes.workspace = true
 futures-util.workspace = true
 http-body-util.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
 rand.workspace = true
-regex.workspace = true
 reqwest.workspace = true
 # La signature du jeton d'identité de ChatGPT (RS256, ES256) : ring, déjà le calcul de rustls.
 ring.workspace = true
-sha2.workspace = true
 time.workspace = true
-tokio.workspace = true
 tracing.workspace = true
 url.workspace = true
-uuid.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
