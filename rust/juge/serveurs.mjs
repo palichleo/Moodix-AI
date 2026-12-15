@@ -1,7 +1,8 @@
 // Les dossiers préparés et les serveurs du juge : l'ancien (server.mjs, par createApplication, comme check-ui) ou le
 // nouveau (`moodix serve`), chacun sur un port libre et un dossier de données à lui.
 import { spawn, spawnSync } from 'node:child_process';
-import { copyFile, mkdir, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import http from 'node:http';
@@ -188,3 +189,74 @@ export async function demarrer(sorte, dossiers, { depot, moodix, fournisseurs })
     },
   };
 }
+
+const NAVIGATEURS = [
+  process.env.MOODIX_BROWSER,
+  'C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe',
+  'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+  'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+  'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+  'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+  '/usr/bin/google-chrome',
+  '/usr/bin/chromium',
+].filter(Boolean);
+const pause = ms => new Promise(ok => setTimeout(ok, ms));
+
+/** Un navigateur sans fenêtre est-il là ? (sans lui, les essais de la page sont passés). */
+export const navigateurPresent = () => NAVIGATEURS.some(existsSync);
+
+/** Le navigateur sans fenêtre et sa page, pilotés par CDP. */
+export async function navigateur(profil) {
+  const chemin = NAVIGATEURS.find(existsSync);
+  if (!chemin) throw new Error('aucun navigateur trouvé');
+  const processus = spawn(
+    chemin,
+    ['--headless=new', '--disable-gpu', '--mute-audio', '--remote-debugging-port=0', `--user-data-dir=${profil}`, '--no-first-run', 'about:blank'],
+    { stdio: 'ignore' },
+  );
+  let port;
+  for (let essai = 0; essai < 80 && !port; essai++) {
+    await pause(150);
+    port = (await readFile(join(profil, 'DevToolsActivePort'), 'utf8').catch(() => '')).split('\n')[0].trim();
+  }
+  let cible;
+  for (let essai = 0; essai < 40 && !cible; essai++) {
+    cible = (await fetch(`http://127.0.0.1:${port}/json/list`).then(r => r.json()).catch(() => [])).find(t => t.type === 'page');
+    if (!cible) await pause(150);
+  }
+  const prise = new WebSocket(cible.webSocketDebuggerUrl);
+  await new Promise((ok, non) => {
+    prise.onopen = ok;
+    prise.onerror = non;
+  });
+  let id = 0;
+  const attendus = new Map();
+  prise.onmessage = evenement => {
+    const message = JSON.parse(evenement.data);
+    if (message.id && attendus.has(message.id)) {
+      attendus.get(message.id)(message);
+      attendus.delete(message.id);
+    }
+  };
+  const envoyer = (method, params = {}) =>
+    new Promise(ok => {
+      const numero = ++id;
+      attendus.set(numero, ok);
+      prise.send(JSON.stringify({ id: numero, method, params }));
+    });
+  const evaluer = async expression => (await envoyer('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })).result?.result?.value;
+  await envoyer('Page.enable');
+  // Une fenêtre de bureau : le Studio montre « Générer » sans défiler.
+  await envoyer('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  await envoyer('DOM.enable');
+  return {
+    envoyer,
+    evaluer,
+    async fermer() {
+      prise.close();
+      processus.kill();
+      await pause(500);
+    },
+  };
+}
+

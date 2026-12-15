@@ -52,6 +52,8 @@ pub trait Creations: Send + Sync {
     fn accepter(&self, accord: Accord) -> BoxFuture<'_, Result<Value, Probleme>>;
     /// Une proposition refusée (`cancel` par son identifiant).
     fn refuser(&self, proposition: &str);
+    /// Une proposition qui attend encore sa décision (locale ou cloud), sans y toucher.
+    fn connue(&self, proposition: &str) -> bool;
     /// Une proposition gardée pour « Générer » quoi que disent les réglages (`hold`).
     fn retenir(&self, proposition: &str);
     /// La création en cours arrêtée pour de bon.
@@ -83,6 +85,9 @@ pub trait Creations: Send + Sync {
     fn refaire_les_copies<'a>(&'a self, conversation: &'a str, id: &'a str) -> BoxFuture<'a, ()>;
     /// Les copies réduites d'une prise pour le modèle (faites par la page, sinon ici) : rien quand il n'y en a pas.
     fn copies<'a>(&'a self, conversation: &'a str, fiche: &'a Value) -> BoxFuture<'a, Vec<String>>;
+    /// Plusieurs prises sur une image, chacune sous son numéro (`contactSheet`) : `(« PRISE n », sa copie)`. Rien
+    /// quand elle ne se dessine pas.
+    fn planche(&self, prises: Vec<(String, String)>) -> BoxFuture<'_, Option<String>>;
 }
 
 /// Sans créations (les essais qui n'en font pas) : chaque demande est refusée comme la création désactivée.
@@ -98,6 +103,10 @@ impl Creations for SansCreations {
     }
 
     fn refuser(&self, _proposition: &str) {}
+
+    fn connue(&self, _proposition: &str) -> bool {
+        false
+    }
 
     fn retenir(&self, _proposition: &str) {}
 
@@ -156,5 +165,9 @@ impl Creations for SansCreations {
 
     fn copies<'a>(&'a self, _conversation: &'a str, _fiche: &'a Value) -> BoxFuture<'a, Vec<String>> {
         async { Vec::new() }.boxed()
+    }
+
+    fn planche(&self, _prises: Vec<(String, String)>) -> BoxFuture<'_, Option<String>> {
+        async { None }.boxed()
     }
 }

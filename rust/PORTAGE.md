@@ -171,6 +171,7 @@ Pas repris, et pourquoi :
 | `lib/montage-sounds.mjs`, `runner/video/import_sound.py` | `moodix-media/src/sons.rs`, routes dans `routes/medias.rs` | `lender` (un second nom dans le dossier des sorties le temps d'un export) disparaît : le moteur Python ne lisait que ce dossier ; FFmpeg lit le fichier où il est. `move` (un projet qui part) : `Sons::deplacer_projet`, appelé par `/api/projects/delete`. `MontageSounds.media` : `fichier_servi::servir` |
 | `runner/video/montage.py` | `moodix-media/src/assemblage.rs` | la règle « seulement un fichier du dossier des sorties » : les chemins viennent du serveur, plus d'une requête d'un autre programme ; un chemin doit être absolu, d'une extension connue et un fichier. Le manifeste et le dossier `video/` d'une création (`publish`, `output_place`) : à l'appelant (la galerie). `-filter_complex_script` devient `-/filter_complex` (FFmpeg 7 et plus). Un film trop long pour la ligne de commande se lit depuis le dossier commun de ses fichiers (et non plus le seul dossier des sorties) |
 | `runner/video/watermark/*.png` | `moodix-media/filigranes/` (dans le programme, `include_bytes!`) | une copie : le moteur Python garde les siennes tant que l'ancien serveur vit |
+| `public/contact-sheet.mjs` (`sheetLayout`, `contactSheet`), `public/resource-preparation.mjs` (`storyboardCount`, `prepareStoryboard`, pour une prise) | `moodix-media/src/planche.rs` | dessinées au serveur pour le modèle de chat (étape 6) : la même disposition, les mêmes tailles et le même JPEG ; les lettres d'une police à pixels, pas celles du canevas. La page garde les siennes pour les références (`prepareResource`) et la boîte du chat |
 | `lib/montage-export.mjs` — `takeFiles`, `exportTakes` | `bobine::Fichiers` (trait, l'appelant le fait avec la galerie), `bobine/export.rs` (`exporter_prises`) | `exportMontage` : `routes/exports.rs` (`exporter_le_film` : `assemblage_de` + `assembler` à la priorité normale, la prise gardée, sa fiche écrite dans le fichier, ce que l'ancien moteur ne faisait pas) ; `takeFiles` : `FichiersDuServeur` (la galerie, les sons apportés lus là où ils sont) |
 | `lib/montages.mjs` — `assemblyOf`, `planName` ; `public/montage-model.mjs` — `placed`, `montageSeconds`, `planStarts`, `mono`, `folderName` | `moodix-media/src/bobine/mod.rs` | lu du JSON gardé, sans dépendre de `moodix-store` (qui a ses propres `debuts`, `secondes_du_film`) ; le reste de `montage-model.mjs` est le dessin de la page |
 | `lib/reel-export.mjs` — `exportReel`, `reelTakes`, `reelFilmOf`, `reelManifest`, `reelFolder`, `reelFilm` | `moodix-media/src/bobine/export.rs` | les empreintes : le même JSON (nombres écrits comme JavaScript), donc les manifestes `.bobine.json` d'avant restent valables ; le nom du fichier provisoire d'un film (`creationName('bobine-auto')`, `LEFT_FILM`) : FFmpeg écrit `.<nom>.<uuid>.tmp.mp4` à côté de `.en-cours/NNN.mp4`, que le balayage retire |
@@ -739,11 +740,24 @@ Décidé en le codant :
   après une relance (ce serait une série neuve) : le tour finit sur les prises faites.
 - Un message envoyé sur une conversation dont la proposition attend : la proposition est refusée et son tour fini
   d'abord (`commencer`), comme « Refuser » du Studio le faisait.
+- Une décision de la page pour une autre proposition que celle qui attend (une carte d'avant restée dans un autre
+  onglet) : refusée à sa page (`appel-expire` pour « Générer », `boucle-tour-sans-attente` pour « Refuser » ou pendant
+  une question sur des prises), et ce qui attend attend encore ; son accord n'est jamais repris pour une proposition
+  refaite. Une proposition que le créateur connaît encore (sa révision dans le Studio) est prise pour celle qui attend.
 - « Posée dans le Studio » (`setInStudio`) : la page dit, avec la demande du tour, les verbes que son Studio prend
   (`studio`) ; le serveur en déduit les mots d'une vidéo jamais montrée et `studioResult`.
 - Les copies réduites d'une prise : celles de la page (`/api/gallery/analysis`), attendues 20 s ; sans page, faites ici
-  par FFmpeg (`moodix-media::copie`, la règle de taille de `imageBudget`, PNG ou JPEG, le plus léger). Une vidéo n'en a
-  pas au serveur (sa planche se dessine dans la page) : sans page, elle n'est pas regardée.
+  par FFmpeg (`moodix-media::copie`, la règle de taille de `imageBudget`, PNG ou JPEG, le plus léger). Une vidéo : sa
+  planche toujours faite ici (`moodix-media::planche::planche_de_video`, la disposition de `prepareStoryboard` : ses
+  instants, sa grille, ses marques « 1 · 0.12 s », JPEG puis la copie d'une seule image), page ou non : la page la
+  dessinait sans la garder (`/api/gallery/analysis` ne reçoit que le premier instant), le modèle recevait donc ce
+  premier instant au lieu de la planche. Ses trois instants gardés pour la session comme la page les gardait
+  (`analysisFrames`). Les lettres des planches : une police à pixels (FFmpeg n'écrit pas sans fichier de police).
+- La page qui suit un tour et perd des événements (un trou du fil, le serveur relancé) relit le tour
+  (`GET /api/tours/{id}`) : fini, sa fin est prise ; le fil refusé par la clé d'un serveur relancé la reprend
+  (`serverRestarted`). Interrompu sans « Arrêter » de cette page : « La connexion a été interrompue. ».
+- La dernière création (`/api/tools/job`, le suivi du tour) : celle qui tourne, sinon la dernière apparue, de cet
+  ordinateur ou cloud (`creation::derniere_creation`) ; l'ancien serveur n'en avait qu'une (`runtime.job`).
 - « Incomplète » : comme la page, un tour qui n'a pas fini sa réponse (arrêté, en échec) laisse la conversation
   incomplète, sauf le modèle jamais venu ; un tour repris après un arrêt du serveur n'attend plus rien.
 
@@ -797,7 +811,7 @@ Décidé en le codant :
 | B23 | `film` (Bobine : `corner.film`, `sendFilm`, `showFilm`, `REEL_SAID`, `FILM_SAID`) | boucle (le résultat, les mots) ; la page pose le film comme avant, sur l'événement | fait |
 | B24 | `character` (`replaceWithCharacter`) | un personnage sans son image : **pas fait**, refusé en mots (`boucle-creation-pas-encore`) ; avec son image, le prompt écrit d'après la vidéo et elle (`ecrire_la_scene`) | à faire (sans image) |
 | B25 | `output` (lecture d'une prise, copie refaite, `already_loaded`) | boucle → la galerie et les copies du serveur | fait (la copie d'une session d'avant refaite par FFmpeg, `lire_avec_copie`) |
-| B26 | `outputs` (planche de prises, `contactSheet`) | boucle ; la planche (une image) : pas dessinée au serveur, les images suivent une à une comme quand la page ne savait pas la dessiner | décidé, à revoir |
+| B26 | `outputs` (planche de prises, `contactSheet`) | boucle ; la planche dessinée au serveur (`moodix-media::planche::planche_des_prises`, la disposition de `sheetLayout`) ; elle ne se dessine pas : les images une à une, comme la page | fait |
 | B27 | `resource` (références lues, images de chacune) | boucle → `moodix_store::references` | fait (essayé : non) |
 | B28 | `missing` (un fichier manque : carte de téléchargement) | boucle ; la page montre la carte | fait |
 | B29 | la création (`generationUI.mount`, `viaStudio`, `approve`, `compris`, `runSeries`, `settle`, `answer`, `withQuestion`, `studioResult`) | boucle (`creer`, `une_creation`, `suite_de_serie`) → `Createur` ; la page : `creationOfTurn` | fait |
@@ -825,7 +839,7 @@ Décidé en le codant :
 
 | # | Ancienne branche | Où | État |
 |---|---|---|---|
-| C1 | refus : réglages, création en cours, historique effacé, moteur pas prêt, réponse en cours | file de travail et état du moteur | fait |
+| C1 | refus : réglages, création en cours, historique effacé, moteur pas prêt, réponse en cours | file de travail et état du moteur ; une création en cours refuse `POST /api/tours` et `/api/chat` (`boucle-generation-gpu`, 409) : décidé de ne pas ouvrir le chat pendant une création (ARCHITECTURE § 5), modèle distant compris | fait |
 | C2 | `chatPayload`, `withoutImages`, `includeTools` (élagage des références compris) | `moodix-agent::corps` (porté), données lues par `moodix-boucle::contexte` | fait (élagage compris) |
 | C3 | `asksForReel` : la bobine du modèle local, sans le modèle | boucle (`film::demande_de_bobine`) | fait |
 | C4 | flux du modèle, battement de 15 s | `Fournisseur` (local et distants) | fait |
@@ -848,7 +862,12 @@ Décidé en le codant :
   réduite d'une image (le canevas du navigateur les change d'un lancement à l'autre : l'ancien contre lui-même aussi,
   `--stabilite`). Le faux modèle joue ce que les mots de l'utilisateur lui disent (`{{appel:…}}`, `{{lent:N}}`).
 - `rust/juge/coupures.mjs` : le serveur Rust seul, par HTTP : la page fermée pendant une réponse, deux onglets, le
-  serveur tué net pendant une réponse puis pendant une question, relancé sur le même dossier.
+  serveur tué net pendant une réponse puis pendant une question, relancé sur le même dossier ; une décision d'une
+  carte d'avant, le modèle démarré après la carte rendue, un message pendant une création ; une vidéo cloud demandée au
+  chat contre le faux Runware (son prix et l'accord, envoyée une fois et une ligne au registre ; refusée, sans accord,
+  « Lancer seules » la page fermée : rien d'envoyé ; arrêtée : sa ligne gardée, comptée) — le point « un accord
+  fabriqué par le modèle de chat » de cloud-review-2 ; et la vraie page (navigateur sans fenêtre) quand le serveur
+  est relancé pendant une réponse.
 - `moodix-boucle/tests/boucle.rs` : les tours contre un faux modèle écrit d'avance, sur une vraie base.
 - `rust/juge/banc/banc.mjs` : le banc des 23 demandes, leurs corps faits par moodix-agent (l'exemple `comparer`,
   `genre: corps` : `charge`, `avec_outils`, `corps_local`, ce que `/api/chat` et la boucle appellent) au lieu des modules

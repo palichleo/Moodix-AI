@@ -2,11 +2,18 @@
  * Le fil d'événements du serveur Rust (`GET /api/events`, rust/ARCHITECTURE.md § 6), suivi par la page quand le
  * serveur conduit les tours de Moodix AI (`tours` de `/api/bootstrap`). Lu par `fetch` (la clé de la page va dans
  * l'en-tête), repris là où il en était après une coupure (`?depuis=`) ; un trou (des événements perdus, un autre
- * lancement) : `onTrou`, la page relit ce qu'elle montre.
+ * lancement) : `onTrou`, la page relit ce qu'elle montre, et chaque `ecouter('trou', …)` l'apprend. Refusé avec la
+ * clé de la page (le serveur relancé en a tiré une autre) : `onRefus` la reprend (vrai quand elle a changé), et le
+ * fil reprend aussitôt.
  *
  * `ecouter(genre, rappel)` : chaque événement de ce genre, `rappel(donnees, numero)`.
  */
-export function setupFil({ cle, onTrou = () => {}, attente = ms => new Promise(ok => setTimeout(ok, ms)) }) {
+export function setupFil({
+  cle,
+  onTrou = () => {},
+  onRefus = async () => false,
+  attente = ms => new Promise(ok => setTimeout(ok, ms)),
+}) {
   const rappels = new Map();
   let dernier = null,
     lancement = null,
@@ -20,6 +27,12 @@ export function setupFil({ cle, onTrou = () => {}, attente = ms => new Promise(o
         console.error(error);
       }
     }
+  };
+
+  /** Des événements perdus : la page relit, et ce qui suit un tour le relit aussi. */
+  const trou = () => {
+    onTrou();
+    dire('trou', {}, null);
   };
 
   /** Une trame : `event:`, `id:`, `data:`. */
@@ -41,16 +54,17 @@ export function setupFil({ cle, onTrou = () => {}, attente = ms => new Promise(o
       return;
     }
     if (genre === 'bonjour') {
-      if (lancement && valeur.lancement !== lancement) {
-        dernier = valeur.dernier;
-        onTrou();
-      }
+      const autre = lancement && valeur.lancement !== lancement;
       lancement = valeur.lancement;
+      if (autre) {
+        dernier = valeur.dernier;
+        trou();
+      }
       if (dernier === null) dernier = valeur.dernier;
       return;
     }
     if (genre === 'trou') {
-      onTrou();
+      trou();
       return;
     }
     if (Number.isInteger(numero)) dernier = numero;
@@ -62,6 +76,8 @@ export function setupFil({ cle, onTrou = () => {}, attente = ms => new Promise(o
       try {
         const adresse = '/api/events' + (dernier !== null ? `?depuis=${dernier}` : '');
         const reponse = await fetch(adresse, { headers: { Authorization: `Bearer ${cle()}` }, cache: 'no-store' });
+        // Le serveur relancé a une autre clé : sans elle, le fil ne reprendrait jamais.
+        if (reponse.status === 401 && (await onRefus())) continue;
         if (!reponse.ok || !reponse.body) throw new Error(String(reponse.status));
         const lecteur = reponse.body.getReader(),
           decodeur = new TextDecoder();

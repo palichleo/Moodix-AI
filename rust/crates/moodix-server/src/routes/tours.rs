@@ -30,7 +30,6 @@ use moodix_core::file::{Acces, Genre, Lieu};
 use moodix_core::{Annulation, Code, Probleme};
 use moodix_distants::{Demande as DemandeAuModele, Fournisseur, Reponse as ReponseDuModele};
 use moodix_engines::etat::EtatModele;
-use moodix_engines::llama::Lancement;
 use moodix_store::reglages::{self, Cle};
 
 use crate::corps;
@@ -139,6 +138,14 @@ impl Creations for CreationsDuServeur {
         }
     }
 
+    fn connue(&self, proposition: &str) -> bool {
+        let Ok(etat) = self.etat() else { return false };
+        // Le créateur ne dit d'une proposition, sans y toucher, que ce qu'en lit le guide d'une maquette : vivante, elle
+        // répond autre chose qu'« expirée ».
+        etat.distant.proposition(proposition).is_some()
+            || !matches!(etat.createur.guide_voulu(proposition), Err(probleme) if probleme.code == Code::AppelExpire)
+    }
+
     fn retenir(&self, proposition: &str) {
         if let Ok(etat) = self.etat() {
             etat.createur.retenir(proposition);
@@ -155,10 +162,10 @@ impl Creations for CreationsDuServeur {
 
     fn travail(&self) -> Option<Value> {
         let etat = self.etat().ok()?;
-        let locale = etat.createur.etat_dit(true);
-        match locale.filter(|_| etat.createur.active() || etat.distant.travail().is_none()) {
-            Some(vue) => Some(vue),
-            None => etat.distant.travail(),
+        match crate::routes::creation::derniere_creation(&etat, true)? {
+            crate::routes::creation::Derniere::Locale(vue) | crate::routes::creation::Derniere::Distante(vue) => {
+                Some(vue)
+            }
         }
     }
 
@@ -264,6 +271,10 @@ impl Creations for CreationsDuServeur {
         async move {
             let Ok(etat) = self.etat() else { return Vec::new() };
             let id = fiche.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
+            // Une vidéo : le modèle regarde sa planche, que la page dessinait sans la garder ; faite ici, page ou non.
+            if fiche.get("mediaType").and_then(Value::as_str) == Some("video") {
+                return crate::routes::agent::faire_les_copies(&etat, conversation, &id).await;
+            }
             let fin = std::time::Instant::now() + COPIES_DE_LA_PAGE;
             loop {
                 let lues = crate::routes::agent::copies_gardees(&etat, conversation, &id).await;
@@ -276,6 +287,20 @@ impl Creations for CreationsDuServeur {
                 tokio::time::sleep(std::time::Duration::from_millis(300)).await;
             }
             crate::routes::agent::faire_les_copies(&etat, conversation, &id).await
+        }
+        .boxed()
+    }
+
+    fn planche(&self, prises: Vec<(String, String)>) -> BoxFuture<'_, Option<String>> {
+        async move {
+            let etat = self.etat().ok()?;
+            let ffmpeg = etat.ffmpeg.obtenir().await.ok()?;
+            let travail = etat.dossiers.donnees.join("tmp");
+            tokio::fs::create_dir_all(&travail).await.ok()?;
+            moodix_media::planche::planche_des_prises(&ffmpeg, &prises, &travail, &Annulation::new())
+                .await
+                .inspect_err(|probleme| tracing::info!("planche des prises non dessinée : {probleme}"))
+                .ok()
         }
         .boxed()
     }
@@ -366,7 +391,7 @@ impl Modeles for ModelesDuServeur {
             }
             if matches!(moteur.etat_seul(), EtatModele::Stopped | EtatModele::Error) {
                 let config = crate::routes::moteurs::config(&etat).await?;
-                if let Err(probleme) = moteur.demarrer(Lancement::depuis(&config)).await
+                if let Err(probleme) = crate::routes::moteurs::demarrer_le_chat(&etat, &config).await
                     && !matches!(moteur.etat_seul(), EtatModele::Loading | EtatModele::Ready)
                 {
                     return Err(probleme);
@@ -503,9 +528,19 @@ async fn commencer(State(etat): State<Etat>, requete: Request) -> Resultat {
         consignes_globales,
         regenerer,
     };
-    // Le modèle pas choisi du tout : dit tout de suite, comme le moteur pas prêt.
+    // Aucune réponse pendant une création, comme `/api/chat` le refusait (le modèle local a rendu la carte, et ne la
+    // reprend pas sous elle).
+    refuser_pendant_une_creation(&etat)?;
     let vue = etat.boucle().commencer(nouveau).await?;
     Ok(json(StatusCode::ACCEPTED, &vue))
+}
+
+/// « La génération utilise le GPU. » quand une création tient la carte (`runtime.active`).
+fn refuser_pendant_une_creation(etat: &Etat) -> Result<(), Probleme> {
+    if etat.file.en_cours().iter().any(|(genre, _)| *genre == Genre::Creation) {
+        return Err(Probleme::new(Code::BoucleGenerationGpu));
+    }
+    Ok(())
 }
 
 async fn de_la_conversation(State(etat): State<Etat>, Query(question): Query<HashMap<String, String>>) -> Resultat {
@@ -576,6 +611,7 @@ impl Relais for VersLaPage {
 /// demandait. La page de ce serveur passe par `/api/tours` ; le juge compare ici le texte envoyé au modèle.
 async fn chat(State(etat): State<Etat>, requete: Request) -> Resultat {
     let demande = Value::Object(objet(requete).await?);
+    refuser_pendant_une_creation(&etat)?;
     let (fournisseur, vue) = modele_actuel(&etat).await?;
     if etat.distants.modele.connexion().is_none() && etat.moteurs.chat.etat_seul() != EtatModele::Ready {
         return Err(Probleme::new(Code::BoucleMoteurPasPret).into());
