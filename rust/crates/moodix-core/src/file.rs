@@ -30,6 +30,10 @@ pub enum Lieu {
     ModeleChat,
     /// Le moteur Python des créations : une demande longue (création, montage) à la fois.
     MoteurCreation,
+    /// La dictée : une à la fois.
+    Dictee,
+    /// La voix : une réplique à la fois.
+    Voix,
     /// La fenêtre de choix de fichier du système : une à la fois.
     ChoixFichier,
     /// L'application : tout travail la tient en partage, l'arrêt et la mise à jour seuls.

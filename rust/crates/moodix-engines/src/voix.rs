@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
+use moodix_core::file::{Genre as Travail, Lieu};
 use moodix_core::{Annulation, Code, Probleme};
 use serde_json::{Map, Value, json};
 
@@ -220,6 +221,8 @@ pub struct Options {
     pub lire_carte: LireCarte,
     pub moteur: Arc<Moteur>,
     pub repos: Duration,
+    /// Sa place dans la file de travail (rien : dans les essais du moteur seul).
+    pub file: Option<crate::place::DansLaFile>,
 }
 
 struct Interne {
@@ -587,6 +590,10 @@ impl Voix {
         }
         let (nom_de_voix, enregistrement, fiche) = self.voix_de(voix)?;
         let _parle = Compte::new(&self.parlant);
+        let _place = match &self.options.file {
+            Some(file) => Some(file.tour(Travail::Voix, Lieu::Voix, Code::VoixFermeture).await?),
+            None => None,
+        };
         let _tour = self.file.lock().await;
         // Une création commencée pendant qu'elle attendait son tour : elle a la carte.
         if (self.options.carte_occupee)() {
@@ -706,6 +713,15 @@ impl Voix {
             interne.echec.clear();
         }
         let (place, build) = self.place_maintenant().await?;
+        // Se charger sur la carte la demande, sans attendre : prise par une création (tenue ou attendue), refusé.
+        let _carte = match (&self.options.file, place) {
+            (Some(file), "gpu") => Some(
+                file.carte_pour_charger(Travail::Voix)
+                    .await
+                    .ok_or_else(|| Probleme::new(Code::VoixCarteOccupee))?,
+            ),
+            (Some(_) | None, _) => None,
+        };
         if let Err(probleme) = self.demarrer(place, &build).await {
             if self.fermee.est_annulee() {
                 return Err(Probleme::new(Code::VoixFermeture));
@@ -954,6 +970,7 @@ mod essais {
             lire_carte: crate::llama::carte::carte_systeme(),
             moteur: Moteur::new(crate::llama::Options::systeme(donnees.join("cache"))),
             repos: REPOS,
+            file: None,
         })
     }
 

@@ -2,8 +2,6 @@
 //! Les créations cloud : `cloud.rs` ; une proposition cloud passe ici par `Distant` (proposer, générer, réviser).
 //! `MondeServeur` donne à la création ce que le serveur tient : le catalogue, le moteur Python, le modèle de chat,
 //! FFmpeg, les adresses des médias.
-//!
-//! Porter une route : l'ajouter dans `routes()` et la retirer de `NON_PORTEES`, dans le même commit.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -19,7 +17,7 @@ use futures_util::future::BoxFuture;
 use moodix_agent::catalogue::{Catalogue, ContexteStudio};
 use moodix_core::file::Genre;
 use moodix_core::{Annulation, Code, Probleme};
-use moodix_create::distant::creation::{Generer, Proposer, SourceEntree, Sources};
+use moodix_create::distant::creation::{Generer, SourceEntree, Sources};
 use moodix_create::execution::Acceptation;
 use moodix_create::monde::{Futur, ModeleDeChat, Monde, Moteur};
 use moodix_create::{Createur, OptionsCreateur};
@@ -34,7 +32,6 @@ use tokio::sync::mpsc;
 
 use crate::corps;
 use crate::etat::{Etat, Interieur};
-use crate::inventaire::{Domaine::Creation, RouteConnue, get, post};
 use crate::reponse::{Resultat, json};
 use crate::securite::{cle_media, cle_media_valide};
 
@@ -56,21 +53,13 @@ pub fn routes() -> Router<Etat> {
         .route("/api/auto-launch", route_post(lancer_seules))
 }
 
-/// Les routes de l'ancien serveur que ce domaine n'a pas encore portées : elles répondent 501.
-#[rustfmt::skip]
-pub const NON_PORTEES: &[RouteConnue] = &[
-    get("/api/studio/maquette", Creation, 5),
-    get("/api/studio/scene/{scene}", Creation, 5),
-    post("/api/studio/scene", Creation, 5),
-    post("/api/studio/guide", Creation, 5),
-];
-
 /// Le monde de la création, vu du serveur. Il garde l'état sans le tenir en vie : la création est dedans.
 #[derive(Default)]
 pub struct MondeServeur {
     etat: OnceLock<Weak<Interieur>>,
     chat: ChatDuServeur,
     moteur: MoteurDuServeur,
+    directeur: super::capacites::DirecteurDuServeur,
 }
 
 impl MondeServeur {
@@ -79,6 +68,7 @@ impl MondeServeur {
         let _ = self.etat.set(etat.faible());
         let _ = self.chat.etat.set(etat.faible());
         let _ = self.moteur.etat.set(etat.faible());
+        self.directeur.lier(etat);
     }
 
     fn etat(&self) -> Result<Etat, Probleme> {
@@ -192,6 +182,10 @@ impl Monde for MondeServeur {
         &self.moteur
     }
 
+    fn directeur(&self) -> Option<&dyn moodix_create::monde::Directeur> {
+        Some(&self.directeur)
+    }
+
     fn chat(&self) -> &dyn ModeleDeChat {
         &self.chat
     }
@@ -204,6 +198,20 @@ impl Monde for MondeServeur {
             tokio::fs::create_dir_all(&travail).await.map_err(Probleme::interne)?;
             moodix_media::image_fixe::image_de(&ffmpeg, &chemin, laquelle, &travail, &Annulation::new()).await
         })
+    }
+
+    fn lora_de_la_maquette(&self) -> Futur<'_, Result<PathBuf, Probleme>> {
+        Box::pin(async move {
+            let etat = self.etat()?;
+            super::maquette::de(&etat)
+                .lora_layout()
+                .await?
+                .ok_or_else(|| Probleme::new(Code::MaquetteIndisponible))
+        })
+    }
+
+    fn etat_de_la_maquette(&self) -> Futur<'_, Option<Map<String, Value>>> {
+        Box::pin(async move { super::maquette::manques_de(&self.etat().ok()?).await.ok() })
     }
 
     fn apercu(&self, reference: &Map<String, Value>, conversation: &str, media: &str) -> Option<String> {
@@ -324,6 +332,10 @@ impl ModeleDeChat for ChatDuServeur {
     fn arrete(&self) -> bool {
         self.etat()
             .is_none_or(|etat| etat.moteurs.chat.etat_seul() == moodix_engines::etat::EtatModele::Stopped)
+    }
+
+    fn a_part(&self) -> bool {
+        self.etat().is_some_and(|etat| super::moteurs::chat_a_part(&etat, None))
     }
 
     fn ceder(&self) -> Futur<'_, bool> {
@@ -562,6 +574,7 @@ async fn studio(State(etat): State<Etat>) -> Resultat {
         .unwrap_or_default();
     let capacites = etat.moteur_python.etat().capabilities;
     let noms = etat.createur.noms_des_loras();
+    let premiers = super::capacites::premiers(&etat).await;
     let outils = {
         let catalogue = Catalogue {
             workflows: &workflows,
@@ -572,6 +585,7 @@ async fn studio(State(etat): State<Etat>) -> Resultat {
             changements: Some(&changements),
             capacites: Some(&capacites),
             noms_des_loras: Some(&noms),
+            premiers: Some(&premiers),
             ..ContexteStudio::default()
         })
     };
@@ -699,9 +713,6 @@ async fn action(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Re
         "type": "function",
         "function": { "name": nom, "arguments": moodix_core::json::ecrire(&Value::Object(arguments.clone())) },
     });
-    if let Some(cloud) = proposition_cloud(&etat, &arguments, &appel, &conversation).await? {
-        return ok(&cloud);
-    }
     let proposee = etat
         .createur
         .proposer(
@@ -728,46 +739,6 @@ async fn action(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Re
         return ok(&etat.createur.prevue(&taillee).await);
     }
     ok(&taillee)
-}
-
-/// Un modèle cloud nommé de la main de l'utilisateur (le Studio) : sa proposition, avec son prix.
-async fn proposition_cloud(
-    etat: &Etat,
-    arguments: &Map<String, Value>,
-    appel: &Value,
-    conversation: &str,
-) -> Result<Option<Value>, Probleme> {
-    let Some(nomme) = arguments.get("workflow").and_then(Value::as_str) else {
-        return Ok(None);
-    };
-    if !nomme.starts_with("cloud:") && !nomme.ends_with("(CLOUD)") {
-        return Ok(None);
-    }
-    let choix_gardes = reglages::lire(&etat.base, Cle::ChoixModeles).await.ok().flatten();
-    let choix = moodix_agent::choix::Choix::lire(choix_gardes.as_ref());
-    let modeles = etat.distant.modeles(&choix.added, true).await?;
-    let entrees = moodix_create::distant::table::entrees(&modeles, Some(&choix.added), &choix.offered);
-    let Some(entree) = entrees.into_iter().find(|e| e.id == nomme) else {
-        return Ok(None);
-    };
-    let mut sans = arguments.clone();
-    sans.shift_remove("workflow");
-    let proposee = etat
-        .distant
-        .proposer(
-            &entree,
-            Proposer {
-                appel: appel.clone(),
-                arguments: sans,
-                notes: Vec::new(),
-                conversation: conversation.to_string(),
-                tour: None,
-                messages: json!([]),
-                citees: Vec::new(),
-            },
-        )
-        .await?;
-    Ok(Some(proposee))
 }
 
 /// `POST /api/tools/execute` : « Générer ».

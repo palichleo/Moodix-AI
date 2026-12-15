@@ -62,6 +62,17 @@ export default {
     { chemin: '/api/status', attendre: { jusqua: r => r?.state === 'ready', delai: 30000 } },
     { methode: 'POST', chemin: '/api/stop', corps: {} },
     { chemin: '/api/status' },
+    // Les réglages qui s'enregistrent d'eux-mêmes (/api/settings) : les consignes, la mémoire d'un LLM, des refus.
+    { methode: 'POST', chemin: '/api/settings', corps: { instructions: 'Réponds en français.' } },
+    { methode: 'POST', chemin: '/api/settings', corps: { instructions: 'x'.repeat(16001) } },
+    { methode: 'POST', chemin: '/api/settings', corps: { llms: [] } },
+    { methode: 'POST', chemin: '/api/settings', corps: { llms: { '../x': {} } } },
+    {
+      methode: 'POST',
+      chemin: '/api/settings',
+      corps: { llms: { ['a'.repeat(64)]: { contextSize: 4096, maxOutputTokens: 1024, gpuLayers: 20 } } },
+    },
+    { methode: 'POST', chemin: '/api/settings', corps: { config: { enginePath: '', modelPath: '', projectorPath: '', contextSize: 512 } } },
     // La dictée, sans son modèle.
     { chemin: '/api/dictation' },
     { methode: 'POST', chemin: '/api/dictation/settings', corps: { language: 'en', place: 'gpu', words: 'Moodix, Bobine' } },

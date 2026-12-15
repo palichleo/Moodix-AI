@@ -54,7 +54,6 @@ codes! {
     JsonInvalide => "json-invalide", 400;
     ObjetJsonAttendu => "objet-json-attendu", 400;
     // Ce que le nouveau serveur ne sait pas encore faire.
-    RouteNonPortee => "route-non-portee", 501;
     // L'application, son arrêt et son instance.
     ApplicationFermeture => "application-fermeture", 409;
     InstanceChangee => "instance-changee", 409;
@@ -222,6 +221,7 @@ codes! {
     // Les médias : FFmpeg, les films assemblés, les films des prises, les sons importés, les fichiers des bobines.
     FfmpegIntrouvable => "ffmpeg-introuvable", 409;
     FfmpegSansSource => "ffmpeg-sans-source", 409;
+    FfmpegTelechargement => "ffmpeg-telechargement", 409;
     FfmpegArchiveIllisible => "ffmpeg-archive-illisible", 502;
     TravailArrete => "travail-arrete", 409;
     EcritureTropLongue => "ecriture-trop-longue", 504;
@@ -251,6 +251,8 @@ codes! {
     BobinePriseAutreProjet => "bobine-prise-autre-projet", 409;
     BobineObjet3d => "bobine-objet-3d", 409;
     BobineSonImporteAbsent => "bobine-son-importe-absent", 409;
+    BobineConversationInvalide => "bobine-conversation-invalide", 400;
+    BobineConversationAutreProjet => "bobine-conversation-autre-projet", 409;
     BobineTropDeNoms => "bobine-trop-de-noms", 409;
     BobineTravailPlein => "bobine-travail-plein", 409;
     BobineRienDeCree => "bobine-rien-de-cree", 400;
@@ -305,6 +307,7 @@ codes! {
     TelechargementSeulementFournis => "telechargement-seulement-fournis", 400;
     TelechargementRienAFaire => "telechargement-rien-a-faire", 400;
     TelechargementSansSource => "telechargement-sans-source", 400;
+    TelechargementMoteurPasPrepare => "telechargement-moteur-pas-prepare", 502;
     TelechargementLicenceAConfirmer => "telechargement-licence-a-confirmer", 409;
     TelechargementCompteHuggingFace => "telechargement-compte-hugging-face", 403;
     TelechargementConversionIndisponible => "telechargement-conversion-indisponible", 409;
@@ -434,6 +437,7 @@ codes! {
     UnSeulGgufPrincipal => "un-seul-gguf-principal", 400;
     TropDeLlm => "trop-de-llm", 400;
     ReglagesLlmInvalides => "reglages-llm-invalides", 400;
+    ReglagesDesLlmInvalides => "reglages-des-llm-invalides", 400;
     LlmContexteHorsBornes => "llm-contexte-hors-bornes", 400;
     LlmSortieHorsBornes => "llm-sortie-hors-bornes", 400;
     LlmCouchesHorsBornes => "llm-couches-hors-bornes", 400;
@@ -725,6 +729,7 @@ codes! {
     MoteurChangementModele => "moteur-changement-modele", 409;
     MoteurAnnulerGeneration => "moteur-annuler-generation", 409;
     MoteurArreterAvantConfig => "moteur-arreter-avant-config", 409;
+    MoteurArreterAvantReglages => "moteur-arreter-avant-reglages", 409;
     MemoireCreation => "memoire-creation", 409;
     MemoireReponse => "memoire-reponse", 409;
     MemoireBobine => "memoire-bobine", 409;
@@ -794,7 +799,6 @@ codes! {
     CameraVitesseInconnue => "camera-vitesse-inconnue", 400;
     ComposantsDuBrouillonChanges => "composants-du-brouillon-changes", 400;
     ConfirmationExplicite => "confirmation-explicite", 403;
-    CreationCloudIci => "creation-cloud-ici", 400;
     DistributionAEcrire => "distribution-a-ecrire", 400;
     DistributionInvalide => "distribution-invalide", 400;
     DistributionTropLong => "distribution-trop-long", 400;
@@ -848,7 +852,7 @@ codes! {
     RaisonDite => "raison-dite", 400;
     ReferenceDuModeleIntrouvable => "reference-du-modele-introuvable", 400;
     ReferencePrepareeInvalide => "reference-preparee-invalide", 400;
-    RefilmPasPorte => "refilm-pas-porte", 501;
+    RefilmPasCeModele => "refilm-pas-ce-modele", 400;
     ReglageChangeAttendGenerer => "reglage-change-attend-generer", 409;
     RolesDesEntreesInvalides => "roles-des-entrees-invalides", 400;
     SerieImagesSeulement => "serie-images-seulement", 400;
@@ -1020,6 +1024,7 @@ codes! {
     MaquetteLora => "maquette-lora", 409;
     MaquetteProfondeur => "maquette-profondeur", 400;
     MaquetteMoteur => "maquette-moteur", 503;
+    MaquetteSansMoteur => "maquette-sans-moteur", 409;
     MaquetteImages => "maquette-images", 400;
     MaquetteScene => "maquette-scene", 502;
     MaquetteTailleInvalide => "maquette-taille-invalide", 400;

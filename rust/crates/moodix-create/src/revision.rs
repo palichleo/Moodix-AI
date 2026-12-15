@@ -181,6 +181,48 @@ impl Createur {
         let styles = autres.shift_remove("styles");
         let modele = autres.shift_remove("workflow");
         let retrait = autres.shift_remove("remove");
+        // Un clip filmé de nouveau : sa caméra peut changer sur la proposition, vérifiée comme à la demande ; jamais son
+        // clip, sa longueur ni sa taille. `camera_start: null` : la caméra est tenue.
+        let mut refilm = proposition.refilm.clone();
+        if let Some(avant) = &refilm {
+            let camera = autres.shift_remove("camera");
+            let debut = autres.shift_remove("camera_start");
+            let pivot = autres.shift_remove("pivot");
+            if roles_changes.is_some()
+                || ajout.is_some()
+                || modele.is_some()
+                || retrait.is_some()
+                || ["width", "height", "frames", "size"]
+                    .iter()
+                    .any(|cle| autres.contains_key(*cle))
+            {
+                return Err(Probleme::new(Code::RefilmModifiee));
+            }
+            if camera.is_some() || debut.is_some() || pivot.is_some() {
+                let fiche = avant.camera.fiche();
+                let mut demandee = Map::new();
+                demandee.insert(
+                    "camera".into(),
+                    camera
+                        .filter(|c| !c.is_null())
+                        .or_else(|| fiche.get("camera").cloned())
+                        .unwrap_or(Value::Null),
+                );
+                for (cle, donnee) in [("camera_start", debut), ("pivot", pivot)] {
+                    match donnee {
+                        Some(valeur) => demandee.insert(cle.into(), valeur),
+                        None => demandee.insert(cle.into(), fiche.get(cle).cloned().unwrap_or(Value::Null)),
+                    };
+                }
+                let bornes = moodix_agent::passages::refilm::bornes(familles.manifestes.get(workflow.pipeline()))
+                    .ok_or_else(|| Probleme::new(Code::RefilmPasCeModele).avec("nom", workflow.nom()))?;
+                refilm = Some(crate::proposition::Refilm {
+                    camera: moodix_agent::passages::refilm::camera(&Value::Object(demandee), &bornes)?,
+                    prompt: avant.prompt.clone(),
+                    clip: avant.clip.clone(),
+                });
+            }
+        }
         let choisis = match &styles {
             None => proposition.styles.clone(),
             Some(styles) if crate::styles::prend_les_styles(&familles, workflow.pipeline()) => {
@@ -508,6 +550,7 @@ impl Createur {
             },
             styles: choisis,
             cite,
+            refilm,
             maquette: proposition.maquette.as_ref().map(|_| proposition::Maquette::Demandee),
             ..proposition.clone()
         };

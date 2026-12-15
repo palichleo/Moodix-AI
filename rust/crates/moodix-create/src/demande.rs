@@ -263,8 +263,31 @@ impl Createur {
         {
             arguments.insert("duration".into(), Value::Null);
         }
+        // « Changer d'angle » d'un clip : la caméra placée à la main dans le Studio, gardée à côté des arguments, ses
+        // poses données au travail par `travail_du_moteur`. Jamais pour Moodix AI, et sur une prise seulement : sa fiche
+        // dit ce qu'est le clip.
+        let mut refilm_demande: Option<(Value, Option<Value>)> = None;
         if nom == moodix_agent::passages::refilm::REFILM {
-            return Err(Probleme::new(Code::RefilmPasPorte));
+            if !contexte.a_la_main {
+                return Err(Probleme::new(Code::RefilmALaMain));
+            }
+            let mut demandee = Map::new();
+            for cle in ["camera", "camera_start", "pivot"] {
+                if let Some(valeur) = arguments.shift_remove(cle) {
+                    demandee.insert(cle.into(), valeur);
+                }
+            }
+            let taille = arguments.shift_remove("size");
+            let source = arguments.get("source");
+            if !source
+                .and_then(|s| s.get("output"))
+                .and_then(Value::as_str)
+                .is_some_and(est_uuid)
+                || source.is_some_and(|s| s.get("frame").is_some())
+            {
+                return Err(Probleme::new(Code::RefilmPrise));
+            }
+            refilm_demande = Some((Value::Object(demandee), taille));
         }
         let mut camera_choisie: Option<Camera> = None;
         if contexte.a_la_main && (arguments.contains_key("camera") || arguments.contains_key("camera_speed")) {
@@ -379,10 +402,10 @@ impl Createur {
                 .unwrap_or_default();
         } else {
             let route = self
-                .router(&nom, &mut arguments, &contexte, &mut notes, &mut avant)
+                .router(&nom, &appel, &mut arguments, &contexte, &mut notes, &mut avant)
                 .await?;
             match route {
-                Routee::Cloud(probleme) => return Err(probleme),
+                Routee::Cloud(proposee) => return Ok(proposee),
                 Routee::Manque(workflow) => return self.manquant(&workflow, &appel).await,
                 Routee::Faite(route) => {
                     args = route.arguments;
@@ -397,6 +420,20 @@ impl Createur {
         let workflow_id = moodix_agent::valeur::dit(args.get("workflow_id"));
         let workflow = self.monde().lire_workflow(workflow_id.clone()).await?;
         let workflow_valeur = workflow.clone().en_valeur();
+        let refilm = match refilm_demande {
+            Some((demandee, taille)) => Some(
+                self.refilm(
+                    &workflow,
+                    &mut args,
+                    &arguments,
+                    &demandee,
+                    taille.as_ref(),
+                    &contexte.conversation,
+                )
+                .await?,
+            ),
+            None => None,
+        };
         if prolonge
             && !args.contains_key("stage")
             && workflow
@@ -475,7 +512,7 @@ impl Createur {
             if workflow.pipeline() != "ltx25" {
                 return Err(Probleme::new(Code::MaquetteLtxSeulement).avec("nom", workflow.nom()));
             }
-            if reprise.is_some() || prolonge {
+            if reprise.is_some() || refilm.is_some() || prolonge {
                 return Err(Probleme::new(Code::MaquetteNouvelleVideo));
             }
             let Some(manque) = self.monde().etat_de_la_maquette().await else {
@@ -780,7 +817,7 @@ impl Createur {
             a_la_main: contexte.a_la_main,
             camera: camera_choisie,
             distribution,
-            refilm: None,
+            refilm,
             maquette,
             secondes_demandees: modeles.as_ref().and(secondes_demandees),
             avant: if modeles.is_some() { avant } else { Vec::new() },
@@ -862,6 +899,7 @@ impl Createur {
     pub(crate) async fn router(
         &self,
         nom: &str,
+        appel: &Value,
         arguments: &mut Map<String, Value>,
         contexte: &Contexte,
         notes: &mut Vec<String>,
@@ -885,8 +923,37 @@ impl Createur {
                 })
                 .await?;
             match dirige {
-                Some(Dirige::Cloud { .. }) => {
-                    return Ok(Routee::Cloud(Probleme::new(Code::CreationCloudIci)));
+                Some(Dirige::Cloud {
+                    entree, notes: dites, ..
+                }) => {
+                    // La demande telle que l'appel la passe, sans son modèle : le service lit ses propres entrées.
+                    let mut sans = arguments.clone();
+                    sans.shift_remove("workflow");
+                    let citees = contexte
+                        .citees
+                        .iter()
+                        .map(|c| {
+                            (
+                                moodix_agent::valeur::dit(c.get("id")),
+                                moodix_agent::valeur::dit(c.get("label")),
+                            )
+                        })
+                        .collect();
+                    let proposee = directeur
+                        .proposer_cloud(
+                            entree,
+                            crate::distant::creation::Proposer {
+                                appel: appel.clone(),
+                                arguments: sans,
+                                notes: notes.iter().cloned().chain(dites).collect(),
+                                conversation: contexte.conversation.clone(),
+                                tour: Some(contexte.tour.clone()),
+                                messages: Value::Array(contexte.messages.clone()),
+                                citees,
+                            },
+                        )
+                        .await?;
+                    return Ok(Routee::Cloud(proposee));
                 }
                 Some(Dirige::Local {
                     arguments: diriges,
@@ -1187,6 +1254,72 @@ impl Createur {
         (gardes, partis)
     }
 
+    /// Le clip filmé de nouveau (« Changer d'angle ») : sa caméra dans ce que son modèle a appris, sa longueur la
+    /// sienne (ramenée à ce que le modèle prend), sa taille la sienne ou une plus petite choisie dans le Studio,
+    /// refusés en mots avant toute proposition. Son prompt est le mot de l'auteur du LoRA ; la prise garde le prompt
+    /// du clip, qui dit ce qu'il montre.
+    async fn refilm(
+        &self,
+        workflow: &moodix_models::workflows::Workflow,
+        args: &mut Map<String, Value>,
+        arguments: &Map<String, Value>,
+        demandee: &Value,
+        taille: Option<&Value>,
+        conversation: &str,
+    ) -> Result<proposition::Refilm, Probleme> {
+        use moodix_agent::passages::refilm;
+        let familles = self.monde().familles();
+        let manifeste = familles.manifestes.get(workflow.pipeline());
+        let Some(bornes) = refilm::bornes(manifeste) else {
+            return Err(Probleme::new(Code::RefilmPasCeModele).avec("nom", workflow.nom()));
+        };
+        let camera = refilm::camera(demandee, &bornes)?;
+        let source = arguments
+            .get("source")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        let fiche = self.fiche_native(&source, conversation).await;
+        let Some(fiche) = fiche.filter(|f| f.get("mediaType").and_then(Value::as_str) == Some("video")) else {
+            return Err(Probleme::new(Code::RefilmIntrouvable));
+        };
+        let format = self.format_video(&source, conversation).await.map(|(l, h, fps)| {
+            json!({
+                "width": l.unwrap_or(Value::Null),
+                "height": h.unwrap_or(Value::Null),
+                "fps": fps.map_or(Value::Null, moodix_store::js::nombre),
+            })
+        });
+        let rang = moodix_agent::valeur::entier(source.get("index")).unwrap_or(0).max(0) as usize;
+        let fiche = Value::Object(fiche);
+        let clip = refilm::clip(&fiche, rang, format.as_ref());
+        let fait = refilm::format(&clip, &bornes)?;
+        let choisie = refilm::taille(taille, fait.taille, &clip, &bornes)?;
+        args.insert("width".into(), json!(fait.taille.largeur));
+        args.insert("height".into(), json!(fait.taille.hauteur));
+        args.insert("frames".into(), json!(fait.images));
+        args.insert("width".into(), json!(choisie.largeur));
+        args.insert("height".into(), json!(choisie.hauteur));
+        if workflow
+            .parametres()
+            .get("prompt")
+            .and_then(|p| p.get("policy"))
+            .and_then(Value::as_str)
+            == Some("model")
+        {
+            args.insert("prompt".into(), refilm::prompt(manifeste));
+        }
+        Ok(proposition::Refilm {
+            camera,
+            prompt: fiche
+                .get("prompt")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+            clip,
+        })
+    }
+
     /// L'aperçu des places d'un workflow (pour les essais et les routes).
     pub fn places(workflow: &moodix_models::workflows::Workflow) -> Vec<Value> {
         places_decrites(workflow)
@@ -1198,6 +1331,6 @@ pub(crate) enum Routee {
     Faite(Box<moodix_agent::catalogue::Route>),
     /// Son workflow manque d'un fichier : ce qu'il faut télécharger est dit à la page.
     Manque(Value),
-    /// Une création cloud, qui ne se propose pas ici.
-    Cloud(Probleme),
+    /// Une création cloud : sa proposition, faite par le directeur.
+    Cloud(Value),
 }

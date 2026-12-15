@@ -32,7 +32,6 @@ use crate::reponse::{Resultat, json};
 use crate::securite::cle_media;
 
 pub fn routes() -> Router<Etat> {
-    // Une ligne par méthode et par chemin : l'inventaire des routes les compte ainsi.
     Router::new()
         .route("/api/shortcut", route_get(raccourci_etat))
         .route("/api/shortcut", route_post(raccourci_faire))
@@ -42,9 +41,6 @@ pub fn routes() -> Router<Etat> {
         .route("/api/updates/session", route_get(session))
         .route("/api/updates/session/clear", route_post(session_effacer))
 }
-
-/// Les routes de l'ancien serveur que ce domaine n'a pas encore portées : elles répondent 501.
-pub const NON_PORTEES: &[crate::inventaire::RouteConnue] = &[];
 
 /// Le corps de `POST /api/updates/install` : la session de la page (40 Mo, comme avant).
 const LIMITE_INSTALLATION: usize = 40 * 1024 * 1024;

@@ -1,8 +1,6 @@
 //! Les modèles (étape 3, `moodix-models`) : « Vos LLM », les téléchargements des modèles et leurs licences ; la page
 //! Modèles ; la table des usages : `capacites.rs`. llama.cpp et le LLM conseillé : `llama.rs`.
 //!
-//! Porter une route : l'ajouter dans `routes()` et la retirer de `NON_PORTEES`, dans le même commit.
-//!
 //! Ce que ces routes ne font pas encore : relancer le modèle de chat après un choix ou un retrait (les moteurs,
 //! étape 4 : aucun ne tourne encore) et rendre le chat au modèle local après un choix (`chat.use(null)`, étape 6).
 
@@ -28,7 +26,6 @@ use serde_json::{Map, Value, json};
 
 use crate::corps;
 use crate::etat::Etat;
-use crate::inventaire::RouteConnue;
 use crate::reponse::{Resultat, json};
 
 pub fn routes() -> Router<Etat> {
@@ -44,10 +41,6 @@ pub fn routes() -> Router<Etat> {
         .route("/api/downloads/token", route_post(jeton))
         .route("/api/model-licenses", route_get(licences))
 }
-
-/// Les routes de l'ancien serveur que ce domaine n'a pas encore portées : elles répondent 501.
-#[rustfmt::skip]
-pub const NON_PORTEES: &[RouteConnue] = &[];
 
 /// Ce que le domaine des modèles tient pour toute la vie du serveur.
 pub struct Modeles {
@@ -78,7 +71,8 @@ impl Modeles {
             Arc::new(move || crate::routes::catalogue::apres_un_telechargement(&moteur));
         Modeles {
             telechargements: Telechargements::new(sources, catalogue.registre_des_fichiers(), dossier_de, coffre)
-                .avec_fin(fin),
+                .avec_fin(fin)
+                .avec_moteur(Arc::new(MoteurAPreparer(moteur_python.clone()))),
             familles: catalogue.familles.clone(),
             moteur: catalogue.moteur.clone(),
             dossiers: catalogue.dossiers.clone(),
@@ -124,6 +118,17 @@ async fn lire_donnees(etat: &Etat, bibliotheque: &Bibliotheque) -> Result<Donnee
 
 async fn ecrire_donnees(etat: &Etat, donnees: &Donnees) -> Result<(), Probleme> {
     reglages::ecrire(&etat.base, Cle::Modeles, &Bibliotheque::ecrire(donnees)).await
+}
+
+/// Les valeurs à eux des LLM donnés (`models.remember` de `/api/settings`), `config` étant config.json d'avant.
+pub(crate) async fn retenir_les_llm(etat: &Etat, entrees: &Value, config: &Value) -> Result<(), Probleme> {
+    let bibliotheque = la_bibliotheque(etat).await?;
+    let mut donnees = lire_donnees(etat, &bibliotheque).await?;
+    let (change, _) = Bibliotheque::retenir(&mut donnees, entrees, config)?;
+    if change {
+        ecrire_donnees(etat, &donnees).await?;
+    }
+    Ok(())
 }
 
 /// Ce que `/api/bootstrap` montre : les LLM enregistrés, et une phrase quand leur liste ne se lit pas.
@@ -495,4 +500,60 @@ async fn licences(State(etat): State<Etat>) -> Resultat {
     let workflows: Vec<&Workflow> = lues.iter().map(|(_, workflow)| workflow).collect();
     let licences = licences_par_workflow(&workflows, etat.modeles.telechargements.catalogue());
     Ok(json(StatusCode::OK, &licences))
+}
+
+/// Le moteur des créations d'une installation neuve, vu des téléchargements : préparé par le « Télécharger » du
+/// premier modèle (le choix de l'utilisateur du 27/11, « d'un seul clic »), à la suite de ses fichiers.
+struct MoteurAPreparer(moodix_engines::python::MoteurPython);
+
+impl moodix_models::telechargements::PreparationDuMoteur for MoteurAPreparer {
+    fn octets(&self) -> u64 {
+        moodix_engines::python::environnement::octets_a_telecharger(
+            moodix_engines::python::environnement::Systeme::courant().os,
+        )
+    }
+
+    fn place(&self) -> (std::path::PathBuf, u64) {
+        let os = moodix_engines::python::environnement::Systeme::courant().os;
+        (
+            self.0.environnement().dossier().to_path_buf(),
+            moodix_engines::python::environnement::place_prise(os),
+        )
+    }
+
+    fn a_preparer(&self) -> bool {
+        self.octets() > 0 && self.0.pas_encore_prepare()
+    }
+
+    fn preparer(
+        &self,
+        annulation: moodix_core::Annulation,
+    ) -> moodix_models::telechargements::Futur<Result<(), Probleme>> {
+        let moteur = self.0.clone();
+        Box::pin(async move {
+            let reglages = moteur.reglages_actuels();
+            let travail = async {
+                if reglages.active {
+                    moteur.demarrer().await.map(|_| ())
+                } else {
+                    moteur.environnement().assurer(reglages.prechauffage).await.map(|_| ())
+                }
+            };
+            tokio::select! {
+                fait = travail => fait,
+                () = annulation.annulee() => {
+                    moteur.environnement().annuler().await;
+                    Err(Probleme::new(Code::OperationAnnulee))
+                }
+            }
+        })
+    }
+
+    fn ce_qu_il_fait(&self) -> String {
+        if self.0.environnement().statut().state == moodix_engines::python::environnement::EtatPreparation::Installing {
+            "Préparation du moteur".into()
+        } else {
+            "Démarrage du moteur".into()
+        }
+    }
 }

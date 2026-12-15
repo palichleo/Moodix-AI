@@ -15,9 +15,9 @@
 //!   jamais écrit sur un fichier de l'utilisateur.
 //! - Le jeton Hugging Face est dans le coffre du système (`moodix_core::coffre`), jamais dans un fichier lisible.
 //!
-//! Pas encore ici (étape 4, le moteur Python) : la conversion d'un fichier que le moteur ne lit pas tel quel
-//! (`convert`, refusée en le disant, comme l'ancien serveur sans moteur) et la préparation du moteur d'une
-//! installation neuve avec le premier modèle (`engine`).
+//! Le moteur d'une installation neuve est préparé avec le premier modèle téléchargé (`PreparationDuMoteur`, `engine`),
+//! compté dans la barre et dans la place du disque. Pas encore ici : la conversion d'un fichier que le moteur ne lit pas
+//! tel quel (`convert`, refusée en le disant, comme l'ancien serveur sans moteur).
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -56,6 +56,33 @@ pub trait RegistreFichiers: Send + Sync {
 pub type DossierDe = dyn Fn(&str, &str) -> Option<PathBuf> + Send + Sync;
 /// La place d'un disque (moodix_core::disque::place ; les essais donnent la leur).
 pub type PlaceDe = dyn Fn(&Path) -> io::Result<Place> + Send + Sync;
+
+/// Un futur gardé dans une boîte, pour un trait tenu derrière `dyn`.
+pub type Futur<T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send>>;
+
+/// Le moteur des créations d'une installation neuve, préparé par le « Télécharger » du premier modèle (`engine`) :
+/// à la suite de ses fichiers, compté dans la barre et dans la place du disque.
+pub trait PreparationDuMoteur: Send + Sync {
+    /// Ce qu'il télécharge, à peu près (sa part de la barre).
+    fn octets(&self) -> u64;
+    /// Ce qu'il prend sur le disque une fois préparé, et où.
+    fn place(&self) -> (PathBuf, u64);
+    /// Il est à préparer : aucun Python de l'utilisateur, aucune préparation en cours ni menée à son terme ici.
+    fn a_preparer(&self) -> bool;
+    /// Préparé puis démarré ; l'annulation l'arrête (ce qu'uv a pris en entier reste dans son cache).
+    fn preparer(&self, annulation: Annulation) -> Futur<Result<(), Probleme>>;
+    /// Ce qu'il fait, à la place du nom d'un fichier.
+    fn ce_qu_il_fait(&self) -> String;
+}
+
+/// Où en est le moteur que prépare un téléchargement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EtapeMoteur {
+    Waiting,
+    Preparing,
+    Ready,
+}
 
 /// Un fichier d'un workflow qui n'est pas là.
 #[derive(Debug, Clone)]
@@ -112,6 +139,9 @@ pub struct Etat {
     pub total: u64,
     pub current: String,
     pub error: String,
+    /// Le moteur d'une installation neuve qu'il prépare à la suite de ses fichiers.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub engine: Option<EtapeMoteur>,
     /// Des fichiers partiels d'avant laissés tels quels (sans empreinte pour les vérifier).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub kept: Vec<String>,
@@ -128,6 +158,7 @@ impl Etat {
             total: 0,
             current: String::new(),
             error: String::new(),
+            engine: None,
             kept: Vec::new(),
         }
     }
@@ -155,6 +186,8 @@ pub struct Telechargements {
     /// Dit une fois chaque fichier d'un téléchargement arrivé et enregistré (`onDone`) : un modèle dont les fichiers
     /// viennent d'arriver est à servir, son moteur démarre pour lui.
     fin: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// Le moteur d'une installation neuve, préparé avec le premier modèle (rien : jamais à préparer ici).
+    moteur: Option<Arc<dyn PreparationDuMoteur>>,
 }
 
 /// `formatBytes` : « 43,7 Go », « 64 Mo », comme `toLocaleString('fr-FR')`.
@@ -290,6 +323,7 @@ impl Telechargements {
                 fin: None,
             })),
             fin: None,
+            moteur: None,
         }
     }
 
@@ -343,6 +377,29 @@ impl Telechargements {
         self
     }
 
+    /// Le moteur d'une installation neuve que le « Télécharger » d'un modèle prépare aussi.
+    pub fn avec_moteur(mut self, moteur: Arc<dyn PreparationDuMoteur>) -> Self {
+        self.moteur = Some(moteur);
+        self
+    }
+
+    /// Le moteur qu'un téléchargement prépare aussi, ou rien : préparé déjà, ou rien à demander. Préparé par le
+    /// téléchargement en cours, il reste à venir jusqu'à son démarrage.
+    fn moteur_a_preparer(&self) -> Option<Arc<dyn PreparationDuMoteur>> {
+        let moteur = self.moteur.clone()?;
+        let en_cours = {
+            let tache = self.tache();
+            tache.etat.state == EtatTache::Running && tache.etat.engine == Some(EtapeMoteur::Preparing)
+        };
+        (en_cours || moteur.a_preparer()).then_some(moteur)
+    }
+
+    /// Le téléchargement en cours prépare le moteur maintenant (« Préparation du moteur », `preparesEngine`).
+    pub fn prepare_le_moteur(&self) -> bool {
+        let tache = self.tache();
+        tache.etat.state == EtatTache::Running && tache.etat.engine == Some(EtapeMoteur::Preparing)
+    }
+
     pub fn catalogue(&self) -> &Catalogue {
         &self.catalogue
     }
@@ -353,7 +410,15 @@ impl Telechargements {
 
     /// L'état du téléchargement, pour `GET /api/downloads`.
     pub fn etat(&self) -> Etat {
-        self.tache().etat.clone()
+        let mut etat = self.tache().etat.clone();
+        // Le moteur d'une installation neuve qui se prépare : ce qu'il fait, à la place du nom d'un fichier.
+        if etat.state == EtatTache::Running && etat.engine == Some(EtapeMoteur::Preparing) {
+            etat.current = self
+                .moteur
+                .as_ref()
+                .map_or_else(|| "Préparation du moteur".into(), |moteur| moteur.ce_qu_il_fait());
+        }
+        etat
     }
 
     /// Le jeton gardé, ou rien. Un coffre du système qui ne répond pas (un trousseau verrouillé, une invite refusée)
@@ -528,12 +593,13 @@ impl Telechargements {
     pub fn offres(&self, workflows: &[(&Workflow, bool, bool)]) -> Result<serde_json::Map<String, Value>, Probleme> {
         let jeton = self.a_un_jeton()?;
         let mut offres = serde_json::Map::new();
+        let moteur = self.moteur_a_preparer();
         for (workflow, livre, pret) in workflows {
             if !livre || workflow.import_draft().is_some() || *pret {
                 continue;
             }
             let manquants = self.manquants(workflow);
-            if manquants.is_empty() {
+            if manquants.is_empty() && moteur.is_none() {
                 continue;
             }
             let connus: Vec<&Manquant> = manquants.iter().filter(|manquant| manquant.source.is_some()).collect();
@@ -587,6 +653,13 @@ impl Telechargements {
                     "page": page,
                 }),
             );
+            // Sur une installation neuve, le moteur que son clic prépare aussi (`bytes` et `left` restent ceux des
+            // fichiers ; tous là, l'offre est celle du moteur seul).
+            if let Some(moteur) = &moteur
+                && let Some(Value::Object(offre)) = offres.get_mut(workflow.id())
+            {
+                offre.insert("engine".into(), json!({ "bytes": moteur.octets() }));
+            }
         }
         Ok(offres)
     }
@@ -613,7 +686,8 @@ impl Telechargements {
             return Err(Probleme::new(Code::TelechargementSeulementFournis));
         }
         let manquants = self.manquants(workflow);
-        if manquants.is_empty() {
+        let moteur = self.moteur_a_preparer();
+        if manquants.is_empty() && moteur.is_none() {
             return Err(Probleme::new(Code::TelechargementRienAFaire));
         }
         let inconnus: Vec<&str> = manquants
@@ -687,25 +761,48 @@ impl Telechargements {
                 }
             }
         }
-        let mut disques: Vec<(String, PathBuf, u64)> = Vec::new();
-        for (dossier, octets) in besoins {
+        // (disque, dossier, octets des fichiers, octets du moteur)
+        let mut disques: Vec<(String, PathBuf, u64, u64)> = Vec::new();
+        let mut compter = |dossier: PathBuf, octets: u64, du_moteur: u64| {
             let disque = appareil(&dossier).unwrap_or_else(|| dossier.display().to_string());
-            match disques.iter_mut().find(|(sien, _, _)| *sien == disque) {
-                Some((_, _, total)) => *total += octets,
-                None => disques.push((disque, dossier, octets)),
+            match disques.iter_mut().find(|(sien, _, _, _)| *sien == disque) {
+                Some((_, _, total, moteur)) => {
+                    *total += octets;
+                    *moteur += du_moteur;
+                }
+                None => disques.push((disque, dossier, octets, du_moteur)),
             }
+        };
+        for (dossier, octets) in besoins {
+            compter(dossier, octets, 0);
         }
-        for (_, dossier, octets) in &disques {
+        // Le moteur et son cache comptent avec les modèles quand ils sont sur le même disque.
+        if let Some((dossier, place)) = moteur
+            .as_ref()
+            .map(|moteur| moteur.place())
+            .filter(|(_, place)| *place > 0)
+        {
+            compter(existant(&dossier), 0, place);
+        }
+        for (_, dossier, octets, du_moteur) in &disques {
             let libre = (self.place)(dossier).map_err(Probleme::interne)?.libre;
-            if octets + MARGE > libre {
+            if octets + du_moteur + MARGE > libre {
+                let fichiers = format!("{} à télécharger", octets_lisibles(*octets));
+                let installe = format!("{} pour installer le moteur de génération", octets_lisibles(*du_moteur));
+                let demande = match (*du_moteur, *octets) {
+                    (0, _) => fichiers,
+                    (_, 0) => installe,
+                    _ => format!("{fichiers} et {installe}"),
+                };
                 return Err(Probleme::new(Code::TelechargementPlace)
                     .avec("dossier", dossier.display())
-                    .avec("demande", format!("{} à télécharger", octets_lisibles(*octets)))
+                    .avec("demande", demande)
                     .avec("libre", octets_lisibles(libre)));
             }
         }
         let fichiers: Vec<&AFaire> = plan.iter().flat_map(|etape| &etape.fichiers).collect();
-        let total: u64 = fichiers.iter().map(|fichier| fichier.taille).sum();
+        let total: u64 = fichiers.iter().map(|fichier| fichier.taille).sum::<u64>()
+            + moteur.as_ref().map_or(0, |moteur| moteur.octets());
         let recus: u64 = fichiers.iter().map(|fichier| deja_la(fichier)).sum();
         let annulation = Annulation::new();
         let etat = {
@@ -718,6 +815,7 @@ impl Telechargements {
                 total,
                 current: String::new(),
                 error: String::new(),
+                engine: moteur.as_ref().map(|_| EtapeMoteur::Waiting),
                 kept: Vec::new(),
             };
             tache.annulation = Some(annulation.clone());
@@ -731,10 +829,14 @@ impl Telechargements {
             jeton,
             annulation,
             famille: workflow.pipeline().to_string(),
+            moteur,
         };
         let quand_fini = self.fin.clone();
         let fin = tokio::spawn(async move {
-            let resultat = travail.executer(plan).await;
+            let mut resultat = travail.executer(plan).await;
+            if resultat.is_ok() {
+                resultat = travail.preparer_le_moteur().await;
+            }
             if resultat.is_ok()
                 && let Some(quand_fini) = &quand_fini
             {
@@ -850,9 +952,42 @@ struct Travail {
     jeton: String,
     annulation: Annulation,
     famille: String,
+    moteur: Option<Arc<dyn PreparationDuMoteur>>,
 }
 
 impl Travail {
+    /// Le moteur d'une installation neuve, une fois les fichiers là : préparé puis démarré. Raté, les fichiers restent,
+    /// enregistrés, et sa raison est dite ; « Télécharger » propose alors le moteur seul.
+    async fn preparer_le_moteur(&self) -> Result<(), Probleme> {
+        let Some(moteur) = &self.moteur else { return Ok(()) };
+        if self.annulation.est_annulee() {
+            return Err(Probleme::new(Code::OperationAnnulee));
+        }
+        self.dire(|etat| etat.engine = Some(EtapeMoteur::Preparing));
+        if let Err(probleme) = moteur.preparer(self.annulation.clone()).await {
+            if self.annulation.est_annulee() {
+                return Err(probleme);
+            }
+            // (Ce qu'uv dit peut faire des pages : sa première ligne et sa dernière.)
+            let texte = probleme.texte();
+            let lignes: Vec<&str> = texte.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+            let raison = match lignes.as_slice() {
+                [] => "raison inconnue".to_string(),
+                [une] => (*une).to_string(),
+                [premiere, .., derniere] => format!("{premiere} … {derniere}"),
+            };
+            return Err(Probleme::new(Code::TelechargementMoteurPasPrepare)
+                .avec("raison", raison.chars().take(400).collect::<String>())
+                .statut(502));
+        }
+        let octets = moteur.octets();
+        self.dire(|etat| {
+            etat.engine = Some(EtapeMoteur::Ready);
+            etat.received = etat.total.min(etat.received + octets);
+        });
+        Ok(())
+    }
+
     fn dire(&self, changer: impl FnOnce(&mut Etat)) {
         changer(&mut self.tache.lock().unwrap_or_else(PoisonError::into_inner).etat);
     }
@@ -1013,3 +1148,15 @@ impl Travail {
 
 #[cfg(test)]
 mod essais;
+
+/// Le plus proche dossier qui existe de `chemin` (`nearest`) : celui d'un moteur pas encore préparé n'existe pas.
+fn existant(chemin: &Path) -> PathBuf {
+    let mut dossier = chemin.to_path_buf();
+    while !dossier.exists() {
+        match dossier.parent() {
+            Some(parent) if parent != dossier => dossier = parent.to_path_buf(),
+            Some(_) | None => break,
+        }
+    }
+    dossier
+}

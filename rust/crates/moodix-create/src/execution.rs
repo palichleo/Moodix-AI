@@ -159,10 +159,24 @@ impl Createur {
         if proposition.maquette == Some(Maquette::Demandee) {
             return Err(Probleme::new(Code::MaquettePasPrete));
         }
+        // La dictée ou la voix qui se charge sur la carte : la création attend la fin de ce chargement (quelques
+        // secondes), puis les fait partir comme avant (`ceder`). Tout autre travail sur la carte la refuse.
+        let carte = moodix_core::file::Lieu::Carte(self.options().carte);
+        let chargement = self.options().file.vue().iter().any(|vue| {
+            matches!(
+                vue.genre,
+                moodix_core::file::Genre::Dictee | moodix_core::file::Genre::Voix
+            ) && vue.lieux.contains(&carte)
+        });
+        let politique = if chargement {
+            Politique::Attendre
+        } else {
+            Politique::SiLibre
+        };
         let place = self
             .options()
             .file
-            .prendre(demande, Politique::SiLibre)
+            .prendre(demande, politique)
             .await
             .map_err(|refus| match refus {
                 Refus::Fermee => Probleme::new(Code::ApplicationFermeture),
@@ -446,6 +460,13 @@ impl Createur {
                     "prompt".into(),
                     json!(moodix_agent::camera::avec_camera(&prompt, camera)),
                 );
+            }
+            // La caméra d'un clip filmé de nouveau : ses poses et le point autour duquel elle tourne, lus par le moteur.
+            if let Some(refilm) = &proposition.refilm
+                && let Value::Object(poses) =
+                    moodix_agent::passages::refilm::parametres(&refilm.camera, Some(&refilm.clip))
+            {
+                parametres.extend(poses);
             }
         }
         let nom_de_sortie = moodix_store::medias::nom_de_creation(proposition.workflow.nom());
@@ -731,6 +752,13 @@ impl Createur {
     /// La fiche de la prise à venir, sans ce que le moteur dira (`#saveRecord`, ce qui se sait avant).
     fn fiche_sans_sorties(&self, proposition: &Proposition, travail: &Value, id: &str) -> Map<String, Value> {
         let mut parametres = proposition.parametres();
+        // Filmé de nouveau : les poses données au moteur restent ; la taille de son clip, qu'il comparait au fichier,
+        // non (sa taille est celle à laquelle il a été filmé).
+        if let Some(refilm) = &proposition.refilm
+            && let Value::Object(poses) = moodix_agent::passages::refilm::parametres(&refilm.camera, None)
+        {
+            parametres.extend(poses);
+        }
         let places = moodix_models::workflows::travail::places_decrites(&proposition.workflow).len();
         let n = proposition.entrees.len();
         parametres.insert("reference_count".into(), json!(n));
@@ -810,11 +838,17 @@ impl Createur {
         if !proposition.distribution.is_empty() {
             parametres.insert("cast_prompt".into(), json!(proposition.distribution));
         }
+        if let Some(refilm) = &proposition.refilm {
+            parametres.insert("refilm".into(), refilm.camera.fiche());
+        }
         if matches!(proposition.maquette, Some(Maquette::Guidee(_))) {
             parametres.insert("maquette".into(), json!(true));
         }
         parametres.shift_remove("prompt");
-        let prompt = if proposition.camera.is_some() || !proposition.distribution.is_empty() {
+        // Un clip filmé sous un autre angle est la même scène : son prompt est celui de son clip.
+        let prompt = if let Some(refilm) = &proposition.refilm {
+            Some(refilm.prompt.clone())
+        } else if proposition.camera.is_some() || !proposition.distribution.is_empty() {
             proposition
                 .parametres()
                 .get("prompt")
@@ -860,7 +894,8 @@ impl Createur {
     }
 
     /// La prise rangée (`#saveRecord`) d'après ce que le moteur rend, sa fiche écrite dans son fichier ; la création
-    /// en cours retirée dans la même transaction. `durees` : rien pour une prise reprise au lancement.
+    /// en cours retirée dans la même transaction. `durees` : celles comptées ; d'une prise reprise au lancement, le
+    /// temps du moteur seul quand il se lit.
     pub(crate) async fn ranger(
         &self,
         en_cours: &EnCours,
@@ -1320,23 +1355,30 @@ impl Createur {
         else {
             return Err(Probleme::new(Code::RefaireAncienne));
         };
-        if verbe == moodix_agent::passages::refilm::REFILM {
-            return Err(Probleme::new(Code::RefilmPasPorte));
-        }
-        let mut arguments = Map::new();
-        if let Some(prompt) = fiche.get("prompt").and_then(Value::as_str).filter(|p| !p.is_empty()) {
-            arguments.insert("prompt".into(), json!(prompt.chars().take(4000).collect::<String>()));
-        }
-        let mut remake = Map::new();
-        remake.insert("output".into(), json!(id));
-        if rang != 0 {
-            remake.insert("index".into(), json!(rang));
-        }
-        arguments.insert("remake".into(), Value::Object(remake));
+        // Un clip filmé de nouveau : demandé comme le Studio le demande, le même clip et la même caméra.
+        let arguments = if verbe == moodix_agent::passages::refilm::REFILM {
+            let filme = moodix_agent::passages::refaire::refilm_de_nouveau(&valeur);
+            if filme.is_null() {
+                return Err(Probleme::new(Code::RefaireAncienne));
+            }
+            filme
+        } else {
+            let mut arguments = Map::new();
+            if let Some(prompt) = fiche.get("prompt").and_then(Value::as_str).filter(|p| !p.is_empty()) {
+                arguments.insert("prompt".into(), json!(prompt.chars().take(4000).collect::<String>()));
+            }
+            let mut remake = Map::new();
+            remake.insert("output".into(), json!(id));
+            if rang != 0 {
+                remake.insert("index".into(), json!(rang));
+            }
+            arguments.insert("remake".into(), Value::Object(remake));
+            Value::Object(arguments)
+        };
         let appel = json!({
             "id": appel_neuf(),
             "type": "function",
-            "function": { "name": verbe, "arguments": moodix_core::json::ecrire(&Value::Object(arguments)) },
+            "function": { "name": verbe, "arguments": moodix_core::json::ecrire(&arguments) },
         });
         self.proposer(
             &[appel],
@@ -1554,7 +1596,10 @@ fn ordonner(
             let moteur = durees.get("engine_ms").cloned().unwrap_or(Value::Null);
             rangee.insert("generation_duration_ms".into(), moteur.clone());
             rangee.insert("runner_duration_ms".into(), moteur);
-            rangee.insert("generation_time".into(), durees.clone());
+            // Le temps entier, seulement quand il a été compté (une prise reprise au lancement n'a que celui du moteur).
+            if durees.get("total_ms").is_some() {
+                rangee.insert("generation_time".into(), durees.clone());
+            }
         }
     }
     if let Some(s) = suite {

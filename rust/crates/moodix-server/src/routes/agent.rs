@@ -2,8 +2,6 @@
 //!
 //! Les copies réduites d'une prise pour le modèle : faites par la page (`/api/gallery/analysis`), ou ici, par FFmpeg,
 //! quand aucune page ne les a faites (la page fermée pendant la création).
-//!
-//! Porter une route : l'ajouter dans `routes()` et la retirer de `NON_PORTEES`, dans le même commit.
 
 use axum::Router;
 use axum::body::Body;
@@ -18,7 +16,6 @@ use moodix_store::reglages::{self, Cle};
 
 use crate::corps;
 use crate::etat::Etat;
-use crate::inventaire::RouteConnue;
 use crate::reponse::{Resultat, json};
 
 pub fn routes() -> Router<Etat> {
@@ -31,10 +28,6 @@ pub fn routes() -> Router<Etat> {
         .route("/api/montages/describe", route_post(decrire))
         .route("/api/tools/animate", route_post(animer))
 }
-
-/// Les routes de l'ancien serveur que ce domaine n'a pas encore portées : elles répondent 501.
-#[rustfmt::skip]
-pub const NON_PORTEES: &[RouteConnue] = &[];
 
 /// L'historique est gardé : une prise s'écrit dans la base (sinon pour la session seulement).
 async fn historique(etat: &Etat) -> bool {

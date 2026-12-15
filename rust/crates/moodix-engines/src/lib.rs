@@ -14,6 +14,7 @@ pub mod dictee;
 pub mod etat;
 mod formulaire;
 pub mod llama;
+pub mod place;
 pub mod python;
 pub mod reglages;
 pub mod son;

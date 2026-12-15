@@ -93,9 +93,11 @@ Règles :
 
 **Toutes les routes d'aujourd'hui gardent leur chemin, leur méthode et la forme de leur JSON** : la page n'en sait
 rien. L'inventaire complet (191 routes de `server.mjs`, `lib/voice-routes.mjs`, `lib/model-routes.mjs`,
-`lib/cloud/creations.mjs`) est le code lui-même : `NON_PORTEES` de chaque fichier de `routes/`, avec méthode,
-chemin, domaine et étape. Une route pas encore portée répond **501** avec `"code": "route-non-portee"` ; un essai
-du serveur appelle chacune et vérifie le 501 (une route portée et oubliée dans la liste le fait échouer).
+`lib/cloud/creations.mjs`) est porté en entier (le 15/12) ; leur liste, méthode et chemin, est gardée dans
+`moodix-server/tests/anciennes-routes.txt`, et un essai du serveur vérifie que chacune répond autre chose que 404 (celles
+qui agissent hors du dossier de données, une fenêtre, le navigateur, un téléchargement, la relance, et les médias,
+dont un fichier absent répond 404 comme un chemin inconnu : leur route est cherchée dans le code). Ce qu'aucune route
+ne prend : `ailleurs.rs` (un fichier de la page, ou ce que l'ancien serveur répondait).
 
 | Domaine (fichier) | Crate | Étape | Routes |
 |---|---|---|---|
@@ -195,7 +197,7 @@ Les verrous de server.mjs et ce qu'ils deviennent :
 | `engine.state` loading/stopping, `modelOperation` | un modèle de chat qui change | `ChargementModeleChat` : `ModeleChat` seul |
 | `exporting` | un film assemblé par le moteur | `ExportBobine` : `Encodage` seul, annulable. FFmpeg écrit en fond, à la plus basse priorité ; les fichiers des bobines attendent la fin d'une création et s'arrêtent quand une commence (comme `ReelExports`) |
 | `filmTurn` | un film de prise lu à la fois | `LectureFilm` : `Processeur` seul. **Décidé à l'étape 7 : une lecture n'attend jamais derrière un export.** Elle dure quelques secondes et la piste de la Bobine l'attend pour se dessiner ; un export peut durer des minutes. Aujourd'hui déjà, `filmTurn` et le Python des exports (`cpuEncoder`) tournaient ensemble. D'où deux lieux : `Processeur` (les lectures) et `Encodage` (les exports) |
-| `dictation.busy`, `voice.busy` | une dictée, une voix ; la carte pendant une création | `Dictee`, `Voix` : leur lieu à elles, et `Carte(c)` seul quand elles y tournent |
+| `dictation.busy`, `voice.busy` | une dictée, une voix ; la carte pendant une création | `Dictee`, `Voix` : `Lieu::Dictee` ou `Lieu::Voix` seul (une à la fois, en attendant son tour), et `Carte(c)` seul **le temps de se charger sur la carte seulement**, demandé en `SiLibre` (voir plus bas) |
 | `pickingFile` | une fenêtre de choix à la fois | `ChoixFichier` : `ChoixFichier` seul |
 | `llamaInstalling`, `resources.busy` | une installation, une référence importée, que la relance ne coupe pas | leur genre, `Application` en partage (l'arrêt les attend) |
 | `savingSettings`, `saving`, `savingGeneration`, `savingPreferences` | un fichier de réglages écrit par une demande à la fois | transactions ; plus de 409. Reste : changer les réglages du modèle pendant qu'il charge → `ModeleChat` |
@@ -205,9 +207,16 @@ Les verrous de server.mjs et ce qu'ils deviennent :
 Ce que l'étape 4 en a fait (moteurs) : `ChargementModeleChat` est un *changement* de modèle (`/api/config`, la mise en
 service d'un build) ; un démarrage (`/api/start`) ne prend pas la file, l'état du moteur refuse un second démarrage
 comme avant, et un arrêt ou une création peut le couper. Le moteur tient lui-même sa réponse en cours
-(`Moteur::occuper`, le `busy` de `/api/status`). La dictée et la voix ne prennent pas de place : une création
-(`Creation`, `Carte(c)` seul) appelle `Moteurs::ceder_la_carte` (le modèle de chat, la dictée et la voix qui y
-tournent s'arrêtent) puis `reprendre_la_carte` ; la voix refuse de parler tant qu'une création tient la carte.
+(`Moteur::occuper`, le `busy` de `/api/status`). Une création (`Creation`, `Carte(c)` seul) appelle
+`Moteurs::ceder_la_carte` (le modèle de chat, la dictée et la voix qui y tournent s'arrêtent, dans les cas d'avant)
+puis `reprendre_la_carte` ; la voix refuse de parler tant qu'une création tient la carte.
+
+La dictée et la voix (étape 5, `moodix-engines::place`) : une dictée ou une réplique prend son tour (`Lieu::Dictee`,
+`Lieu::Voix` seuls, en attendant) ; se charger sur la carte demande `Carte(c)` seul en `SiLibre`, jamais en attente :
+prise, la dictée tourne au processeur (« Une génération occupe la carte… ») et la voix refuse avec sa phrase. **Une
+dictée déjà prête sur la carte écrit pendant une création sans rien demander : elle n'attend jamais sa fin** (0.6.561,
+mesuré sur sa carte : une phrase en 0,2 s). Une création qui arrive pendant un tel chargement l'attend (seul cas où elle
+prend sa place en `Attendre`), puis la dictée chargée sous son attente part, comme l'ancien serveur la faisait partir.
 
 ## 6. Le fil d'événements
 

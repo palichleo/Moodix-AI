@@ -3,15 +3,17 @@
 
 mod agent;
 mod bobines;
-mod capacites;
+pub mod capacites;
 pub mod catalogue;
 mod cloud;
 pub mod creation;
 pub mod distants;
 pub mod donnees;
+pub mod exports;
 pub mod installation;
 pub mod llama;
 pub mod machine;
+pub mod maquette;
 pub mod medias;
 pub mod modeles;
 pub mod moteur_python;
@@ -24,8 +26,8 @@ mod vignettes;
 use axum::Router;
 use axum::middleware;
 
+use crate::ailleurs::ailleurs;
 use crate::etat::Etat;
-use crate::inventaire::{RouteConnue, ailleurs};
 use crate::securite::garde;
 
 pub fn routeur(etat: Etat) -> Router {
@@ -43,38 +45,18 @@ pub fn routeur(etat: Etat) -> Router {
         .merge(catalogue::routes())
         .merge(moteur_python::routes())
         .merge(creation::routes())
+        .merge(maquette::routes())
         .merge(cloud::routes())
         .merge(agent::routes())
         .merge(tours::routes())
         .merge(distants::routes())
         .merge(medias::routes())
+        .merge(exports::routes())
         .merge(installation::routes())
         .fallback(ailleurs)
         .layer(middleware::from_fn_with_state(etat.clone(), onglet_vu))
         .layer(middleware::from_fn_with_state(etat.clone(), garde))
         .with_state(etat)
-}
-
-/// Toutes les routes de l'ancien serveur pas encore portées.
-pub fn non_portees() -> impl Iterator<Item = RouteConnue> {
-    [
-        systeme::NON_PORTEES,
-        donnees::NON_PORTEES,
-        bobines::NON_PORTEES,
-        vignettes::NON_PORTEES,
-        machine::NON_PORTEES,
-        llama::NON_PORTEES,
-        modeles::NON_PORTEES,
-        moteurs::NON_PORTEES,
-        creation::NON_PORTEES,
-        cloud::NON_PORTEES,
-        agent::NON_PORTEES,
-        medias::NON_PORTEES,
-        installation::NON_PORTEES,
-    ]
-    .into_iter()
-    .flatten()
-    .copied()
 }
 
 /// L'onglet qui a lancé la création parle (`X-Moodix-Tab`, à chaque demande de la page) : il est là, et aucun autre ne

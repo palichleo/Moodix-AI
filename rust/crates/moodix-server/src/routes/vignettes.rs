@@ -15,18 +15,12 @@ use moodix_store::vignettes;
 
 use crate::etat::Etat;
 use crate::fichier_servi::cle_donnee;
-use crate::inventaire::RouteConnue;
 use crate::reponse::Resultat;
 use crate::securite::cle_media_valide;
 
 pub fn routes() -> Router<Etat> {
     Router::new().route("/media/thumbs/{conversation}/{creation}/{sortie}", route_get(servir))
 }
-
-/// Les routes de ce domaine pas encore portées : elles répondent 501.
-#[rustfmt::skip]
-pub const NON_PORTEES: &[RouteConnue] = &[
-];
 
 fn identifiant_d_adresse(texte: &str) -> bool {
     texte.len() == 36

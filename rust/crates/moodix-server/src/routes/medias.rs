@@ -1,10 +1,8 @@
 //! Les médias (étape 7, `moodix-media`) : films et ondes des prises, sons importés, exports des bobines, archives ZIP.
 //!
-//! Porter une route : l'ajouter dans `routes()` et la retirer de `NON_PORTEES`, dans le même commit.
-//!
 //! Portées : les sons apportés de l'ordinateur pour les bobines (leur liste, leur fichier, leur onde, l'import), le
-//! film d'une prise (son onde et sa bande d'images), l'onde d'un son des Archives et le ZIP des prises choisies. Les autres ont leurs pièces prêtes
-//! dans `moodix-media` (voir `NON_PORTEES`).
+//! film d'une prise (son onde et sa bande d'images), l'onde d'un son des Archives et le ZIP des prises choisies. Les fichiers
+//! des bobines : `exports.rs`.
 
 use std::io::Write as _;
 use std::time::SystemTime;
@@ -22,7 +20,6 @@ use serde_json::{Value, json};
 
 use crate::etat::Etat;
 use crate::fichier_servi;
-use crate::inventaire::{Domaine::Medias, RouteConnue, get, post};
 use crate::reponse::{Resultat, json as repondre};
 use crate::securite::{cle_media, cle_media_valide};
 
@@ -47,19 +44,6 @@ pub fn routes() -> Router<Etat> {
         .route("/api/takes/zip", route_post(archive_demandee))
         .route("/media/zips/{archive}", route_get(archive_servie))
 }
-
-/// Les routes de l'ancien serveur que ce domaine n'a pas encore portées : elles répondent 501. Leurs pièces sont prêtes,
-/// reste à les brancher avec la galerie (arrivée à la fin de l'étape 7) :
-/// - les fichiers des bobines (`autoexport`) : `moodix_media::bobine::travaux::Bobines`, son `Monde` à écrire avec la
-///   galerie ; `export-takes` : `bobine::export::exporter_prises` ; `export` (un film gardé comme prise) :
-///   `bobine::assemblage_de`, `assemblage::assembler`, puis la fiche dans le fichier (`fiche::ecrire_creation`) ;
-#[rustfmt::skip]
-pub const NON_PORTEES: &[RouteConnue] = &[
-    get("/api/montages/autoexport", Medias, 7),
-    post("/api/montages/autoexport", Medias, 7),
-    post("/api/montages/export", Medias, 7),
-    post("/api/montages/export-takes", Medias, 7),
-];
 
 /// Une sortie d'une prise telle qu'une adresse la dit, vérifiée comme l'ancien serveur : sinon « Page introuvable. ».
 /// Sa clé (`?key=` sur `conversation/création/sortie` et `partie`) contrôlée ; rend la clé de sa vignette.
