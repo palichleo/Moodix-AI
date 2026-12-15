@@ -2,7 +2,7 @@
 //! relues, gardées, renommées, mises de côté, revenues ; les membres ajoutés, changés, retirés.
 //!
 //! Ce qui demande le moteur ou FFmpeg (les sons importés, les films, l'export) est porté à l'étape 7 ; ce qui
-//! garde une image comme prise (`/api/distribution/import`) attend les prises (`routes/donnees.rs`).
+//! garde une image comme prise (`/api/distribution/import`) est avec les prises (`routes/donnees.rs`).
 
 use axum::Router;
 use axum::body::Body;
@@ -15,7 +15,7 @@ use serde_json::{Map, Value, json};
 
 use crate::corps;
 use crate::etat::Etat;
-use crate::inventaire::{Domaine::Donnees, RouteConnue, ailleurs, non_portee, post, reponse_non_portee};
+use crate::inventaire::{RouteConnue, ailleurs, non_portee, reponse_non_portee};
 use crate::reponse::{Resultat, json};
 
 // Un chemin à paramètre prend aussi ce qu'une autre méthode y demande (`POST /api/montages/export`, pas encore
@@ -54,8 +54,6 @@ pub fn routes() -> Router<Etat> {
 /// Les routes de ce domaine pas encore portées : elles répondent 501.
 #[rustfmt::skip]
 pub const NON_PORTEES: &[RouteConnue] = &[
-    // Une image de l'ordinateur donnée à la fiche d'un membre devient une prise : elle attend les prises.
-    post("/api/distribution/import", Donnees, 2),
 ];
 
 /// Les segments d'un chemin après `prefixe`, décodés comme `decodeURIComponent` ; un mauvais : « Adresse

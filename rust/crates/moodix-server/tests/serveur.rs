@@ -254,7 +254,8 @@ async fn chaque_route_pas_encore_portee_repond_501_et_les_autres_comme_avant() {
         + include_str!("../src/routes/installation.rs")
         + include_str!("../src/routes/systeme.rs")
         + include_str!("../src/routes/bobines.rs")
-        + include_str!("../src/routes/vignettes.rs");
+        + include_str!("../src/routes/vignettes.rs")
+        + include_str!("../src/routes/references.rs");
     let mut vues = 0;
     for ligne in inventaire.lines().map(str::trim) {
         let (methode, reste) = match ligne.split_once("(\"") {
@@ -268,10 +269,13 @@ async fn chaque_route_pas_encore_portee_repond_501_et_les_autres_comme_avant() {
         assert_eq!(reponse.json()["code"], "route-non-portee");
         vues += 1;
     }
-    // Portées à l'étape 2 (références, bobines, Distribution, vignettes) : 15 routes, essayées par
-    // tests/references_bobines.rs ; à l'étape 3, la machine (6) et llama.cpp (5), par tests/machine_llama.rs.
-    let portees = 15 + 6 + 5;
-    assert!(vues + portees > 180, "{vues} routes seulement");
+    // L'inventaire couvre toujours tout l'ancien serveur : les routes portées (`.route(`, une ligne par chemin) et
+    // celles qui ne le sont pas.
+    let portees = inventaire.matches(".route(\"").count();
+    assert!(
+        vues + portees > 180,
+        "{vues} routes pas portées et {portees} portées seulement"
+    );
     let inconnue = demander(&lance, "GET /api/inconnue", &entetes, "").await;
     assert_eq!(
         (inconnue.statut, inconnue.json()["error"].clone()),

@@ -4,7 +4,7 @@
 mod agent;
 mod bobines;
 mod creation;
-mod donnees;
+pub mod donnees;
 mod installation;
 pub mod llama;
 pub mod machine;

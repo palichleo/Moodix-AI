@@ -48,18 +48,10 @@ pub async fn projet_requis(base: &Base, projet_choisi: &str) -> Result<(), Probl
     if projet_choisi == "inbox" {
         return Ok(());
     }
-    let existe = dans(base, move |connexion| {
-        connexion
-            .query_row(
-                "SELECT 1 FROM projets WHERE id = ?1",
-                params![projet_choisi],
-                |_| Ok(()),
-            )
-            .optional()
-            .map_err(sql)
+    dans(base, move |connexion| {
+        crate::projets::exiger(connexion, &projet_choisi).map(|_| ())
     })
-    .await?;
-    existe.ok_or_else(|| Probleme::new(Code::ProjetIntrouvable))
+    .await
 }
 
 /// Le nom d'une bobine dont le texte ne se lit pas, aussi loin que ce texte le dit encore.

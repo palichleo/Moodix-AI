@@ -1,0 +1,354 @@
+//! Les essais des conversations, repris de tests/history.mjs, tests/history-guards.mjs, tests/history-delete.mjs,
+//! tests/history-clear.mjs et tests/global-context.mjs (ce qui est encore vrai avec la base).
+
+use std::fs;
+
+use serde_json::json;
+
+use super::*;
+use crate::Base;
+
+const ID: &str = "11111111-2222-4333-8444-555555555555";
+const AUTRE: &str = "22222222-2222-4333-8444-555555555555";
+
+struct Lieu {
+    _dossier: tempfile::TempDir,
+    historique: PathBuf,
+    base: Base,
+}
+
+fn lieu() -> Lieu {
+    let dossier = tempfile::tempdir().unwrap();
+    let historique = dossier.path().join("history");
+    let base = Base::ouvrir(&dossier.path().join("moodix.sqlite")).unwrap();
+    Lieu {
+        _dossier: dossier,
+        historique,
+        base,
+    }
+}
+
+fn enregistrer_simple(lieu: &Lieu, entree: Value) -> Result<Value, Probleme> {
+    let mut connexion = lieu.base.tenir();
+    enregistrer(
+        &mut connexion,
+        &lieu.historique,
+        entree.as_object().unwrap(),
+        &Options {
+            exiger_projet: true,
+            ..Options::default()
+        },
+    )
+}
+
+fn message(texte: &str) -> Value {
+    json!({ "role": "user", "content": texte })
+}
+
+#[test]
+fn un_message_relu_par_le_modele_garde_sa_forme_json_exacte() {
+    // La forme que l'ancien serveur écrit et relit pour ces messages (Node, lib/history.mjs `save` puis `read`).
+    let lieu = lieu();
+    let messages = json!([
+        {"content": "Bonjour « été » 🎬", "role": "user", "extra": 1},
+        {"role": "assistant", "content": "", "reasoning_content": "pensé", "reasoning_seconds": 2.5, "planned": true,
+         "tool_calls": [{"function": {"arguments": "{\"prompt\":\"a\",\"n\":2}", "name": "create_image"}, "type": "function", "id": "call_1"}]},
+        {"tool_call_id": "call_1", "role": "tool", "content": "{\"run_id\":\"x\"}", "internal": true}
+    ]);
+    let resume = enregistrer_simple(&lieu, json!({ "id": ID, "messages": messages })).unwrap();
+    assert_eq!(resume["title"], "Bonjour « été » 🎬");
+    assert_eq!(resume["revision"], 1);
+    let lue = lire(&lieu.base.tenir(), &lieu.historique, ID).unwrap();
+    assert_eq!(
+        serde_json::to_string(&lue["messages"]).unwrap(),
+        r#"[{"role":"user","content":"Bonjour « été » 🎬"},{"role":"assistant","content":"","tool_calls":[{"id":"call_1","type":"function","function":{"name":"create_image","arguments":"{\"prompt\":\"a\",\"n\":2}"}}],"planned":true,"reasoning_seconds":3,"reasoning_content":"pensé"},{"role":"tool","content":"{\"run_id\":\"x\"}","tool_call_id":"call_1","internal":true}]"#
+    );
+    // Relu puis enregistré de nouveau tel quel : rien ne bouge, au caractère près.
+    let mut entree = lue.as_object().unwrap().clone();
+    entree.insert("revision".into(), json!(1));
+    enregistrer_simple(&lieu, Value::Object(entree)).unwrap();
+    let relue = lire(&lieu.base.tenir(), &lieu.historique, ID).unwrap();
+    assert_eq!(relue["messages"].to_string(), lue["messages"].to_string());
+}
+
+#[test]
+fn l_ordre_est_celui_de_la_creation_meme_apres_un_nouvel_enregistrement() {
+    let lieu = lieu();
+    enregistrer_simple(&lieu, json!({ "id": ID, "messages": [message("premier")] })).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    enregistrer_simple(&lieu, json!({ "id": AUTRE, "messages": [message("second")] })).unwrap();
+    enregistrer_simple(
+        &lieu,
+        json!({ "id": ID, "messages": [message("premier"), message("encore")] }),
+    )
+    .unwrap();
+    let liste = liste(&lieu.base.tenir()).unwrap();
+    let ids: Vec<&str> = liste.iter().map(|resume| resume["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, [AUTRE, ID]);
+    assert_eq!(liste[1]["firstPrompt"], "premier");
+}
+
+#[test]
+fn une_page_qui_ecrit_sur_une_copie_perimee_est_refusee() {
+    let lieu = lieu();
+    enregistrer_simple(&lieu, json!({ "id": ID, "messages": [message("a")] })).unwrap();
+    enregistrer_simple(
+        &lieu,
+        json!({ "id": ID, "revision": 1, "messages": [message("a"), message("b")] }),
+    )
+    .unwrap();
+    let perimee =
+        enregistrer_simple(&lieu, json!({ "id": ID, "revision": 1, "messages": [message("c")] })).unwrap_err();
+    assert_eq!((perimee.code, perimee.statut), (Code::ConversationPerimee, 409));
+    assert_eq!(perimee.corps()["stale"], true);
+    // Rien n'a été écrit par-dessus.
+    let lue = lire(&lieu.base.tenir(), &lieu.historique, ID).unwrap();
+    assert_eq!(lue["messages"].as_array().unwrap().len(), 2);
+    // Un enregistrement qui ne nomme aucune révision (une session d'avant) est pris tel quel.
+    let resume = enregistrer_simple(
+        &lieu,
+        json!({ "id": ID, "messages": [message("a"), message("b"), message("d")] }),
+    )
+    .unwrap();
+    assert_eq!(resume["revision"], 3);
+}
+
+#[test]
+fn un_enregistrement_qui_retire_des_messages_garde_la_version_d_avant_les_cinq_dernieres() {
+    let lieu = lieu();
+    let longue: Vec<Value> = (0..4).map(|n| message(&format!("m{n}"))).collect();
+    enregistrer_simple(&lieu, json!({ "id": ID, "messages": longue })).unwrap();
+    for tour in 0..7 {
+        let suivants: Vec<Value> = (0..3).map(|n| message(&format!("t{tour}-{n}"))).collect();
+        enregistrer_simple(&lieu, json!({ "id": ID, "messages": suivants })).unwrap();
+    }
+    let connexion = lieu.base.tenir();
+    let gardees: i64 = connexion
+        .query_row(
+            "SELECT COUNT(*) FROM versions_conversation WHERE conversation = ?1",
+            [ID],
+            |ligne| ligne.get(0),
+        )
+        .unwrap();
+    assert_eq!(gardees, 5);
+    let lignes = crate::journal::lignes(&connexion).unwrap();
+    let dites = lignes.iter().filter(|ligne| ligne["event"] == "version gardée").count();
+    assert_eq!(dites, 7);
+    // Son nom (son premier message), jamais ce qu'elle disait ensuite.
+    assert!(!lignes.iter().any(|ligne| ligne.to_string().contains("t1-2")));
+}
+
+#[test]
+fn une_conversation_renommee_garde_son_nom_et_le_modele_ne_le_remplace_jamais() {
+    let lieu = lieu();
+    enregistrer_simple(&lieu, json!({ "id": ID, "messages": [message("un renard")] })).unwrap();
+    let mut connexion = lieu.base.tenir();
+    let auto = renommer(&mut connexion, &json!(ID), Some(&json!("Le renard")), true).unwrap();
+    assert_eq!(auto["title"], "Le renard");
+    let crayon = renommer(&mut connexion, &json!(ID), Some(&json!("  Mon   renard ")), false).unwrap();
+    assert_eq!(crayon["title"], "Mon renard");
+    let encore = renommer(&mut connexion, &json!(ID), Some(&json!("Autre")), true).unwrap();
+    assert_eq!(encore["title"], "Mon renard");
+    assert!(nommee(&connexion, ID).unwrap());
+    drop(connexion);
+    let suite = enregistrer_simple(
+        &lieu,
+        json!({ "id": ID, "revision": 1, "messages": [message("un renard"), message("et un loup")] }),
+    )
+    .unwrap();
+    assert_eq!(suite["title"], "Mon renard");
+    let mut connexion = lieu.base.tenir();
+    assert_eq!(
+        renommer(&mut connexion, &json!(ID), Some(&json!("x".repeat(121))), false)
+            .unwrap_err()
+            .code,
+        Code::NomConversationInvalide
+    );
+    assert_eq!(
+        renommer(&mut connexion, &json!(AUTRE), Some(&json!("x")), false)
+            .unwrap_err()
+            .code,
+        Code::ConversationIntrouvable
+    );
+}
+
+#[test]
+fn l_original_joint_est_garde_les_copies_du_modele_jamais() {
+    let lieu = lieu();
+    let png = [&[137u8, 80, 78, 71, 13, 10, 26, 10][..], b"pixels"].concat();
+    let gardee = ajouter_original(&lieu.historique, ID, &png).unwrap();
+    let fichier = gardee["file"].as_str().unwrap().to_string();
+    assert!(fichier.starts_with("original-") && fichier.ends_with(".png"));
+    assert_eq!(
+        ajouter_original(&lieu.historique, ID, b"texte").unwrap_err().code,
+        Code::ImageJointeType
+    );
+    let messages = json!([
+        {"role": "user", "content": [{"type": "text", "text": "voici"}, {"type": "image_url", "file": fichier, "ref": "#ref1",
+         "image_url": {"url": "data:image/png;base64,AAAA"}}]},
+        {"role": "user", "internal": true, "content": [{"type": "text", "text": "copie"}, {"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}}]}
+    ]);
+    enregistrer_simple(&lieu, json!({ "id": ID, "messages": messages })).unwrap();
+    let lue = lire(&lieu.base.tenir(), &lieu.historique, ID).unwrap();
+    assert_eq!(
+        lue["messages"][0]["content"][1],
+        json!({"type": "image_url", "file": fichier, "ref": "#ref1"})
+    );
+    assert_eq!(lue["messages"][1]["content"].as_array().unwrap().len(), 1);
+    assert_eq!(lue["preview"], json!({"kind": "attachment", "name": fichier}));
+    let (chemin, mime) = piece_jointe(&lieu.historique, ID, &fichier).unwrap();
+    assert_eq!((fs::read(chemin).unwrap(), mime), (png, "image/png"));
+    // Une image qui n'a pas son original sur le disque est refusée, en mots.
+    let absente = json!([{"role": "user", "content": [{"type": "image_url", "file": format!("original-{}.png", "0".repeat(64))}]}]);
+    assert_eq!(
+        enregistrer_simple(&lieu, json!({ "id": AUTRE, "messages": absente }))
+            .unwrap_err()
+            .code,
+        Code::OriginalJointManquant
+    );
+    let sans_nom = json!([{"role": "user", "content": [{"type": "image_url", "image_url": {"url": "data:x"}}]}]);
+    assert_eq!(
+        enregistrer_simple(&lieu, json!({ "id": AUTRE, "messages": sans_nom }))
+            .unwrap_err()
+            .code,
+        Code::OriginalJointIntrouvable
+    );
+    assert_eq!(
+        piece_jointe(&lieu.historique, ID, "../moodix.sqlite").unwrap_err().code,
+        Code::ImageJointeInvalide
+    );
+}
+
+#[test]
+fn la_corbeille_garde_rend_puis_efface_et_le_journal_ne_garde_que_l_effacement() {
+    let lieu = lieu();
+    enregistrer_simple(&lieu, json!({ "id": ID, "messages": [message("secret")] })).unwrap();
+    let mut connexion = lieu.base.tenir();
+    assert!(mettre_a_la_corbeille(&connexion, ID, Raison::Utilisateur, "onglet").unwrap());
+    assert!(!mettre_a_la_corbeille(&connexion, ID, Raison::Utilisateur, "onglet").unwrap());
+    assert!(liste(&connexion).unwrap().is_empty());
+    let dedans = corbeille(&connexion).unwrap();
+    assert_eq!(dedans.len(), 1);
+    assert_eq!(dedans[0]["reason"], "user");
+    assert_eq!(dedans[0]["messages"], 1);
+    assert_eq!(
+        lire(&connexion, &lieu.historique, ID).unwrap_err().code,
+        Code::ConversationOuImageIntrouvable
+    );
+    let rendue = rendre(&mut connexion, Some(&json!(ID)), "").unwrap();
+    assert_eq!(rendue["id"], ID);
+    assert_eq!(
+        rendre(&mut connexion, Some(&json!(ID)), "").unwrap_err().code,
+        Code::PlusDansLaCorbeille
+    );
+    mettre_a_la_corbeille(&connexion, ID, Raison::Utilisateur, "").unwrap();
+    assert!(effacer(&connexion, ID, "user", "effacée", "").unwrap().is_some());
+    assert!(effacer(&connexion, ID, "user", "effacée", "").unwrap().is_none());
+    let lignes = crate::journal::lignes(&connexion).unwrap();
+    assert_eq!(lignes.len(), 1);
+    assert_eq!(lignes[0]["event"], "effacée");
+    assert!(lignes[0].get("title").is_none());
+}
+
+#[test]
+fn ce_qui_attend_plus_de_trente_jours_expire() {
+    let lieu = lieu();
+    enregistrer_simple(&lieu, json!({ "id": ID, "messages": [message("a")] })).unwrap();
+    let connexion = lieu.base.tenir();
+    mettre_a_la_corbeille(&connexion, ID, Raison::Utilisateur, "").unwrap();
+    let maintenant = texte::maintenant_ms();
+    assert!(expirees(&connexion, maintenant).unwrap().is_empty());
+    assert_eq!(expirees(&connexion, maintenant + CORBEILLE_MS + 1000).unwrap(), [ID]);
+}
+
+#[test]
+fn une_suppression_que_la_page_demande_seule_voit_ce_que_la_conversation_a_d_elle() {
+    let lieu = lieu();
+    let studio = format!("Studio · Image : un renard\n\n{}", texte::NOTE_STUDIO);
+    enregistrer_simple(
+        &lieu,
+        json!({ "id": ID, "messages": [{"role": "user", "internal": true, "content": studio}, {"role": "assistant", "content": "  "}] }),
+    )
+    .unwrap();
+    enregistrer_simple(&lieu, json!({ "id": AUTRE, "messages": [message("à moi")] })).unwrap();
+    let connexion = lieu.base.tenir();
+    assert!(!contenu(&connexion, &lieu.historique, ID).unwrap().a_elle);
+    assert!(contenu(&connexion, &lieu.historique, AUTRE).unwrap().a_elle);
+}
+
+#[test]
+fn ce_qui_ne_se_lit_pas_est_refuse_avant_d_ecrire() {
+    let lieu = lieu();
+    let cas = [
+        (
+            json!({ "id": "x", "messages": [message("a")] }),
+            Code::ConversationIdInvalide,
+        ),
+        (
+            json!({ "id": ID, "messages": [message("a")], "instructions": "x".repeat(16_001) }),
+            Code::ConsignesTropLongues,
+        ),
+        (
+            json!({ "id": ID, "messages": [message("a")], "projectId": "../x" }),
+            Code::ProjetInvalide,
+        ),
+        (
+            json!({ "id": ID, "messages": [message("a")], "projectId": AUTRE }),
+            Code::ProjetIntrouvable,
+        ),
+        (
+            json!({ "id": ID, "messages": [message("a")], "incomplete": "oui" }),
+            Code::EtatConversationInvalide,
+        ),
+        (json!({ "id": ID, "messages": [] }), Code::HistoriqueInvalide),
+    ];
+    for (entree, code) in cas {
+        assert_eq!(enregistrer_simple(&lieu, entree).unwrap_err().code, code);
+    }
+    assert!(liste(&lieu.base.tenir()).unwrap().is_empty());
+}
+
+#[test]
+fn les_consignes_d_une_conversation_se_relisent() {
+    let lieu = lieu();
+    enregistrer_simple(
+        &lieu,
+        json!({ "id": ID, "messages": [message("a")], "instructions": "Toujours en noir et blanc." }),
+    )
+    .unwrap();
+    enregistrer_simple(&lieu, json!({ "id": AUTRE, "messages": [message("b")] })).unwrap();
+    let connexion = lieu.base.tenir();
+    assert_eq!(
+        lire(&connexion, &lieu.historique, ID).unwrap()["instructions"],
+        "Toujours en noir et blanc."
+    );
+    assert!(
+        lire(&connexion, &lieu.historique, AUTRE)
+            .unwrap()
+            .get("instructions")
+            .is_none()
+    );
+}
+
+#[test]
+fn les_pieces_jointes_d_une_conversation_jamais_enregistree_partent_apres_trente_jours() {
+    let lieu = lieu();
+    ajouter_original(&lieu.historique, AUTRE, &[255, 216, 255, 1]).unwrap();
+    let connexion = lieu.base.tenir();
+    let maintenant = texte::maintenant_ms();
+    assert_eq!(
+        elaguer_jamais_enregistrees(&connexion, &lieu.historique, &[], maintenant).unwrap(),
+        0
+    );
+    assert!(lieu.historique.join(AUTRE).exists());
+    let plus_tard = maintenant + CORBEILLE_MS + 60_000;
+    assert_eq!(
+        elaguer_jamais_enregistrees(&connexion, &lieu.historique, &[AUTRE.to_string()], plus_tard).unwrap(),
+        0
+    );
+    assert_eq!(
+        elaguer_jamais_enregistrees(&connexion, &lieu.historique, &[], plus_tard).unwrap(),
+        1
+    );
+    assert!(!lieu.historique.join(AUTRE).exists());
+}

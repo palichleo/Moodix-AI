@@ -307,6 +307,77 @@ pub async fn oublier(base: &Base, donnees: &Path, oubli: Oubli) -> Result<(), Pr
     .await
 }
 
+/// Le nom de la vignette d'une sortie, pour une sortie déjà vérifiée par sa fiche (sans erreur à dire).
+pub fn nom(conversation: &str, creation: &str, rang: usize) -> String {
+    format!("{conversation}.{creation}.{rang}")
+}
+
+/// Le fichier d'une vignette.
+pub fn chemin(donnees: &Path, cle: &str) -> PathBuf {
+    dossier(donnees).join(format!("{cle}.jpg"))
+}
+
+/// Toutes les vignettes connues, par leur nom : ce qu'une liste de prises dit de chacune (`thumbUrl`, `colors`).
+pub fn connues(connexion: &rusqlite::Connection) -> Result<std::collections::HashMap<String, Etat>, Probleme> {
+    let mut requete = connexion
+        .prepare_cached("SELECT cle, version, couleurs FROM vignettes")
+        .map_err(sql)?;
+    let lignes = requete
+        .query_map([], |rangee| {
+            Ok((
+                rangee.get::<_, String>(0)?,
+                rangee.get::<_, Option<i64>>(1)?,
+                rangee.get::<_, Option<String>>(2)?,
+            ))
+        })
+        .map_err(sql)?;
+    let mut connues = std::collections::HashMap::new();
+    for ligne in lignes {
+        let (cle, version, couleurs) = ligne.map_err(sql)?;
+        let couleurs = couleurs
+            .and_then(|texte| serde_json::from_str::<Value>(&texte).ok())
+            .and_then(|valeur| couleurs_valides(&valeur));
+        connues.insert(cle, Etat { version, couleurs });
+    }
+    Ok(connues)
+}
+
+/// Comme `oublier`, dans une transaction déjà ouverte (une prise ou une conversation effacée pour de bon) : les
+/// lignes partent avec la transaction, les fichiers aussitôt (une vignette sans sa prise ne se montre jamais).
+pub fn oublier_dans(connexion: &rusqlite::Connection, donnees: &Path, oubli: &Oubli) -> Result<(), Probleme> {
+    let cles: Vec<String> = {
+        let mut requete = connexion.prepare_cached("SELECT cle FROM vignettes").map_err(sql)?;
+        requete
+            .query_map([], |rangee| rangee.get(0))
+            .map_err(sql)?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(sql)?
+    };
+    for cle in cles.iter().filter(|cle| oubli.prend(cle)) {
+        connexion
+            .execute("DELETE FROM vignettes WHERE cle = ?1", params![cle])
+            .map_err(sql)?;
+    }
+    let Ok(entrees) = fs::read_dir(dossier(donnees)) else {
+        return Ok(());
+    };
+    for entree in entrees.flatten() {
+        let nom = entree.file_name().to_string_lossy().into_owned();
+        let cle = [".jpg", ONDE, BANDE]
+            .iter()
+            .filter_map(|fin| nom.strip_suffix(fin))
+            .find(|cle| cle_valide(cle));
+        if cle.is_some_and(|cle| oubli.prend(cle)) {
+            match fs::remove_file(entree.path()) {
+                Ok(()) => {}
+                Err(erreur) if erreur.kind() == io::ErrorKind::NotFound => {}
+                Err(erreur) => tracing::warn!("vignette gardée : {erreur}"),
+            }
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod essais {
     //! tests/thumbnails.mjs, ce qui ne demande ni la page ni les prises.

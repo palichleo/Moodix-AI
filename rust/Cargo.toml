@@ -67,6 +67,9 @@ sysinfo = { version = "0.37", default-features = false, features = ["system"] }
 # Les processus liés à Moodix sous Windows (moodix-machine : Job Object, fils suspendus).
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Threading"] }
 
+# Les fiches (étape 2) : les dates ISO 8601 comme `toISOString`, et l'heure locale du nom d'une création.
+time = { version = "0.3", features = ["formatting", "local-offset", "parsing"] }
+
 [workspace.lints.rust]
 unsafe_code = "deny"
 unused_must_use = "deny"
