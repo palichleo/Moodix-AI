@@ -107,3 +107,71 @@ Pas repris, et pourquoi :
 | `public/graphics-cards.mjs` (ce que le serveur compte) | `moodix-machine/src/cartes.rs` | `blockModel`, `sharedCards`, `shareTip`, `REASONS`, `AUTO_TIP` : le dessin du bloc, que la page garde (elle importe toujours ce module) ; le serveur n'en a besoin que de savoir si un choix peut être pris |
 | `lib/gpu-devices.mjs` | `moodix-machine/src/affectation.rs` (`Planificateur`) | les cartes, les choix, le LLM et la table des usages sont donnés à chaque compte par l'appelant au lieu de fonctions gardées ; le lancement des moteurs avec ces variables : étape 4 |
 | `tests/graphics-cards.mjs`, `tests/gpu-devices.mjs` | essais de `cartes`, `affectation` | les essais du bloc dessiné (page) restent à la page ; ceux qui lancent un moteur (llama-server, dictée, voix, génération) : étape 4 |
+
+## Les médias (étape 7, `moodix-media`, `routes/medias.rs`)
+
+| Ancien module | Où | Laissé de côté, et pourquoi |
+|---|---|---|
+| `lib/media-info.mjs`, `public/media-info.mjs` (lecture, `stamp`, `describe`, `stampRecord`) | `moodix-media/src/fiche.rs` | `public/media-info.mjs` reste à la page (elle lit les fiches des fichiers déposés) ; le serveur a la même lecture en Rust. `stampRecord` reçoit le chemin de chaque sortie de l'appelant (la galerie) au lieu de `generatedFile` |
+| `lib/wave-levels.mjs` | `moodix-media/src/ondes.rs` | rien |
+| `lib/take-film.mjs`, `runner/video/film.py` | `moodix-media/src/film.rs` (`lire_film`, `onde_de`, `choisies`) | FFmpeg au lieu de PyAV, NumPy et Pillow : le son lu en mono à 12 kHz par FFmpeg (même rééchantillonneur, swr), la bande coupée par `scale … lanczos, crop` au lieu de `ImageOps.fit`, encodée par mjpeg (`-q:v 3`) au lieu de Pillow (qualité 82) : les mêmes images choisies, pas les mêmes octets. Une vidéo sans durée déclarée prend la fin de ses paquets (lus sans décoder) |
+| `server.mjs` — `filmOf`, `filmTurn`, `forgetReadings` ; `lib/thumbnails.mjs` — `film`, `keepFilm`, `strip` | `moodix-media/src/film/gardes.rs` (`Gardes`) | la galerie (le chemin d'une prise, son genre) est donnée par l'appelant : les routes `/media/films`, `/media/strips` attendent la galerie du store (`NON_PORTEES`) |
+| `lib/video-still.mjs`, `runner/video/still.py` | `moodix-media/src/image_fixe.rs` | FFmpeg : `-sseof` 2, 8 puis 32 s avant la fin et `-update 1` (la dernière image décodée), puis depuis le début ; la copie JPEG par FFmpeg (`-q:v 2`) au lieu de Pillow (qualité 88). Son emploi (une référence faite d'une image de vidéo) : étape 5 (moodix-create) |
+| `lib/montage-sounds.mjs`, `runner/video/import_sound.py` | `moodix-media/src/sons.rs`, routes dans `routes/medias.rs` | `lender` (un second nom dans le dossier des sorties le temps d'un export) disparaît : le moteur Python ne lisait que ce dossier ; FFmpeg lit le fichier où il est. `move` (un projet qui part) : les sons restent dans `montages/<projet>/sons/` et le store les y retrouve (étape 2). `MontageSounds.media` : `fichier_servi::servir` |
+| `runner/video/montage.py` | `moodix-media/src/assemblage.rs` | la règle « seulement un fichier du dossier des sorties » : les chemins viennent du serveur, plus d'une requête d'un autre programme ; un chemin doit être absolu, d'une extension connue et un fichier. Le manifeste et le dossier `video/` d'une création (`publish`, `output_place`) : à l'appelant (la galerie). `-filter_complex_script` devient `-/filter_complex` (FFmpeg 7 et plus). Un film trop long pour la ligne de commande se lit depuis le dossier commun de ses fichiers (et non plus le seul dossier des sorties) |
+| `runner/video/watermark/*.png` | `moodix-media/filigranes/` (dans le programme, `include_bytes!`) | une copie : le moteur Python garde les siennes tant que l'ancien serveur vit |
+| `lib/montage-export.mjs` — `takeFiles`, `exportTakes` | `bobine::Fichiers` (trait, l'appelant le fait avec la galerie), `bobine/export.rs` (`exporter_prises`) | `exportMontage` (le film gardé comme une prise d'une conversation) : `assemblage_de` + `assembler` + la fiche, à brancher avec la galerie (`NON_PORTEES`) |
+| `lib/montages.mjs` — `assemblyOf`, `planName` ; `public/montage-model.mjs` — `placed`, `montageSeconds`, `planStarts`, `mono`, `folderName` | `moodix-media/src/bobine/mod.rs` | lu du JSON gardé, sans dépendre de `moodix-store` (qui a ses propres `debuts`, `secondes_du_film`) ; le reste de `montage-model.mjs` est le dessin de la page |
+| `lib/reel-export.mjs` — `exportReel`, `reelTakes`, `reelFilmOf`, `reelManifest`, `reelFolder`, `reelFilm` | `moodix-media/src/bobine/export.rs` | les empreintes : le même JSON (nombres écrits comme JavaScript), donc les manifestes `.bobine.json` d'avant restent valables ; le nom du fichier provisoire d'un film (`creationName('bobine-auto')`, `LEFT_FILM`) : FFmpeg écrit `.<nom>.<uuid>.tmp.mp4` à côté de `.en-cours/NNN.mp4`, que le balayage retire |
+| `lib/reel-export.mjs` — `ReelExports` | `moodix-media/src/bobine/travaux.rs` (`Bobines`, trait `Monde`) | l'horloge injectée (`clock`) : les délais sont donnés (`Delais`) et les essais en prennent de courts ; chaque export prend sa place dans la file de travail (`ExportBobine`, `Lieu::Encodage`) ; le `Monde` avec la galerie et les réglages : à écrire au branchement des routes `autoexport` |
+| `lib/reel-export.mjs` — `cpuEncoder`, `runProcess`, `enginePython`, `SCRIPT`, `reasonOf`, `endTree` | `bobine/export.rs` (`EcritureFfmpeg`), `ffmpeg/mod.rs` (`lancer`), `moodix-machine` (`Commande::priorite_basse`) | plus de Python ni de script écrit à chaque fichier : FFmpeg directement, à la plus basse priorité ; `CUDA_VISIBLE_DEVICES=-1` n'a plus d'objet (l'encodeur de la carte est choisi exprès, voir plus bas) ; l'arrêt de l'arbre : le Job Object / le gardien |
+| `lib/takes-zip.mjs` | `moodix-media/src/zip.rs` | chaque fichier lu deux fois (son CRC, puis ses octets) au lieu d'être gardé entier en mémoire ; la date en temps universel (Node écrivait l'heure locale). Les routes : avec la galerie |
+| `runner/media.py`, `runner/video/export.py` | — | ce que le moteur écrit de ses propres créations : il les écrit toujours (le moteur Python reste) |
+
+**L'encodeur H.264.** libx264 à CRF 18, comme avant, sauf si l'encodeur d'une carte encode vraiment une image de
+256 × 256 (essai de quelques secondes, une fois par lancement, au premier film) : NVENC (Windows, Linux), AMF et QSV
+(Windows), QSV (Linux), VideoToolbox (Mac). Un film que l'encodeur de la carte refuse est refait par libx264.
+
+**FFmpeg.** Celui que Moodix a téléchargé (`engines/ffmpeg/<version>/`), sinon celui du système s'il a la version 7 ou
+plus, libx264, aac, pcm_s16le, png, mjpeg, les filtres et les formats utilisés. Le téléchargement
+(`ffmpeg::installation::installer`, versions et empreintes dans `SOURCES`) passe par `moodix-net` ; l'installation est
+essayée sur un faux serveur local (archive, empreinte, extraction, version d'avant retirée). **Aucune route ni la page
+ne le déclenche encore** : à décider avec l'installeur (étape 9) ou Paramètres.
+
+### La comparaison des films (le 15/12)
+
+Quatre bobines fabriquées (`F:\Temp\moodix-rust\medias\comparer\`) : A (1280 × 720 : un clip de Wan à 16 i/s rempli, un
+clip de LTX avec son, ajusté, volume 0,8, une image de 3 s, un trou de 1,5 s puis Wan de nouveau, une musique à 1 s,
+volume 0,4) ; B (576 × 1024, 9:16, filigrane « eclipse-nom », un clip MiniMax vertical avec son à volume 1,2, un plan
+qui porte déjà un filigrane, une image remplie, de la pluie) ; C (1920 × 1088, filigrane « eclipse », six prises de
+1,063 s alternées, la dérive de 0.6.196, deux sons) ; D (512 × 512, un plan très détaillé, volume 1,5). L'ancien export :
+`runner/video/montage.py` avec le FFmpeg 7.1 d'imageio, au processeur. Le nouveau : `assembler` (exemple
+`cargo run -p moodix-media --example assembler`).
+
+| Bobine | Images (ancien = nouveau) | Durée | Avec le FFmpeg 7.1 de l'ancien | Avec FFmpeg 7.0.2 (système) | NVENC (RTX 4070 SUPER), SSIM par plan | PSNR NVENC par plan |
+|---|---|---|---|---|---|---|
+| A | 384 | 16,000 s | images et son identiques au bit (fichier de même taille) | images identiques au bit ; son : écart ≤ 0,0495 (AAC), niveaux à 0,03 dB | 0,9977 / 0,9974 / 0,9993 / 0,9978 | 49,3 / 48,6 / 57,3 / 49,5 dB |
+| B | 216 | 9,000 s | identiques au bit | images identiques ; son à 0,03 dB | 0,9975 / 0,9989 / 0,9997 | 47,8 / 51,9 / 57,6 dB |
+| C | 153 | 6,375 s | identiques au bit | images identiques ; son à 0,02 dB | 0,9981 à 0,9984 | 50,8 à 51,5 dB |
+| D | 65 | 2,708 s | identiques au bit | images identiques ; son à 0,01 dB | 0,9909 | 41,5 dB |
+
+Niveau du son par plan (dBFS, ancien / nouveau) identique au centième avec le FFmpeg 7.1 ; écart de 0,01 à 0,08 dB
+avec 7.0.2 (l'encodeur AAC de cette version). Même taille, même cadence (24 i/s), mêmes coupes, même filigrane aux
+mêmes images. NVENC : fichiers 1,7 fois plus lourds (sauf D), qualité un peu en dessous de CRF 18 (PSNR 41,5 dB sur
+le plan très détaillé). Temps (petits films) : 0,3 à 1,8 s pour l'ancien, 0,3 à 1,5 s pour le nouveau, NVENC pas plus
+rapide sur des films si courts. **Pas essayé** : le FFmpeg 8.1 téléchargé (aucune archive téléchargée pendant ce
+travail) ; un film long ; AMF, QSV, VideoToolbox ; Linux et Mac.
+
+### Les essais
+
+| Ancien essai | Repris | Ce qui n'est pas repris, et pourquoi |
+|---|---|---|
+| `tests/media-info.mjs` | `fiche/essais.rs` (8) | la lecture dans la page (`fileInfo`, `bytesInfo`) : module de la page, inchangé |
+| `tests/wave-levels.mjs` | `ondes.rs` | rien |
+| `runner/tests/test_montage.py` | `assemblage/essais.rs` (18, dont 7 avec FFmpeg) | le protocole du moteur (`test_the_worker_assembles…`, `…takes_the_request…`) et l'arrêt d'un tuyau fermé : le moteur ne fait plus de film ; les chemins hors des sorties : la règle n'existe plus ; `exportTo` et son nom de fichier provisoire : l'appelant donne le chemin ; la ligne trop longue : la règle du dossier commun, sans film de 200 plans |
+| `runner/tests/test_film.py`, `tests/take-film.mjs` | `film/essais.rs`, `film/gardes.rs` | « la commande tourne à part du moteur » : plus de moteur ; les routes `/media/films` et la reprise au lancement suivant : avec la galerie |
+| `runner/tests/test_still.py`, `tests/video-still.mjs` | `image_fixe.rs` | les outils du chat (`{"take": 25, "frame": "last"}`), la référence faite d'une image : étapes 5 et 6 |
+| `runner/tests/test_import_sound.py`, `tests/montage-sounds.mjs` | `sons/essais.rs`, `moodix-server/tests/medias.rs` | un MP3 (aucun encodeur MP3 garanti pour le fabriquer), un son de plus de deux heures (trop long à fabriquer ; la règle est dans `convertir`) ; ce qui passe par les bobines et la galerie (« pas une prise », la corbeille, un projet qui part) : store et galerie |
+| `tests/reel-export.mjs` | `bobine/travaux/essais.rs` (11) | « jamais un instant sans l'assemblage » (le renommage observé) : `renommer_avec_reessai` de moodix-core en répond ; la priorité basse et l'arbre arrêté : `moodix-machine/tests/processus.rs` ; le script Python : supprimé ; `galleryTakes` et la route `autoexport` : avec la galerie |
+| `tests/takes-zip.mjs` | `zip.rs` | la route `/api/takes/zip` et la réponse coupée : avec la galerie |
+| `tests/watermark.mjs` | `assemblage/essais.rs` (place et pose) | les réglages de la page (choix, Paramètres) : la page et les préférences (store) |

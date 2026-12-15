@@ -139,7 +139,7 @@ prises gardés, clés vers le coffre).
 ## 5. La file de travail
 
 `moodix_core::file` : une seule pièce sait ce qui tourne et ce qui attend. Un travail (`Genre`) demande des lieux
-(`Lieu` : `Carte(n)`, `Processeur`, `ModeleChat`, `MoteurCreation`, `ChoixFichier`, `Application`), chacun en
+(`Lieu` : `Carte(n)`, `Processeur`, `Encodage`, `ModeleChat`, `MoteurCreation`, `ChoixFichier`, `Application`), chacun en
 partage ou seul. Deux travaux qui se gênent ne tournent pas ensemble ; l'ordre d'arrivée est tenu (un travail qui
 attend n'est jamais doublé). `Politique::SiLibre` refuse aussitôt en nommant qui tient la place (les « en cours,
 attendez » d'aujourd'hui, avec leur phrase d'origine choisie par la route) ; `Politique::Attendre` prend son tour.
@@ -155,8 +155,8 @@ Les verrous de server.mjs et ce qu'ils deviennent :
 | `runtime.active`, `gpuBlocked` | la carte pendant une création (et rendue après) | `Creation` : `Carte(c)` seul + `MoteurCreation` seul, annulable ; la place est gardée jusqu'à la carte rendue |
 | `chat.busy`, `activeRequest`, `holdChat` | une réponse à la fois du modèle de chat (et la baguette, un plan, une bobine) | `ReponseChat`, `DemandeChat` : `ModeleChat` seul, et `Carte(c)` seul. Même un modèle distant tient la carte de la génération : aujourd'hui aucune réponse pendant une création ; l'ouvrir est une décision de l'étape 6 |
 | `engine.state` loading/stopping, `modelOperation` | un modèle de chat qui change | `ChargementModeleChat` : `ModeleChat` seul |
-| `exporting` | un film assemblé par le moteur | `ExportBobine` : `MoteurCreation` seul ; avec FFmpeg (étape 7), `Processeur` seul |
-| `filmTurn` | un film de prise lu à la fois | `LectureFilm` : `Processeur` seul |
+| `exporting` | un film assemblé par le moteur | `ExportBobine` : `Encodage` seul, annulable. FFmpeg écrit en fond, à la plus basse priorité ; les fichiers des bobines attendent la fin d'une création et s'arrêtent quand une commence (comme `ReelExports`) |
+| `filmTurn` | un film de prise lu à la fois | `LectureFilm` : `Processeur` seul. **Décidé à l'étape 7 : une lecture n'attend jamais derrière un export.** Elle dure quelques secondes et la piste de la Bobine l'attend pour se dessiner ; un export peut durer des minutes. Aujourd'hui déjà, `filmTurn` et le Python des exports (`cpuEncoder`) tournaient ensemble. D'où deux lieux : `Processeur` (les lectures) et `Encodage` (les exports) |
 | `dictation.busy`, `voice.busy` | une dictée, une voix ; la carte pendant une création | `Dictee`, `Voix` : leur lieu à elles, et `Carte(c)` seul quand elles y tournent |
 | `pickingFile` | une fenêtre de choix à la fois | `ChoixFichier` : `ChoixFichier` seul |
 | `llamaInstalling`, `resources.busy` | une installation, une référence importée, que la relance ne coupe pas | leur genre, `Application` en partage (l'arrêt les attend) |
@@ -221,7 +221,9 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
 - **Les données** : `--data-dir`, sinon `MOODIX_DONNEES`, sinon le choix de l'installeur (`dossiers.json` dans le
   dossier de configuration : `%APPDATA%\Moodix`, `~/Library/Application Support/Moodix`, `$XDG_CONFIG_HOME/moodix`),
   sinon `%LOCALAPPDATA%\Moodix`, `~/Library/Application Support/Moodix/donnees`, `$XDG_DATA_HOME/moodix`.
-  Dedans : `moodix.sqlite`, `history/` (pièces jointes), `output/` (créations), `workflow/`, `journaux/`,
+  Dedans : `moodix.sqlite`, `history/` (pièces jointes), `output/` (créations, et `output/bobines/` : les fichiers que les
+  bobines gardent d'elles-mêmes, comme avant), `montages/<projet>/sons/` (les sons apportés pour les bobines, comme avant),
+  `engines/ffmpeg/<version>/` (FFmpeg téléchargé, étape 7), `tmp/` (ce qui passe le temps d'un travail), `workflow/`, `journaux/`,
   `media-secret`, `moodix.verrou`, `moodix.instance`.
 - **Les modèles** : `--models-dir`, sinon `modeles` de `dossiers.json`, sinon `models/` des données ; le dossier choisi
   dans les réglages de la génération (`modelsDir`) passe avant, comme aujourd'hui.

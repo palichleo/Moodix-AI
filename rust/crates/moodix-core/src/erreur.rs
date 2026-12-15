@@ -116,6 +116,9 @@ codes! {
     BobineAucunDossierPrises => "bobine-aucun-dossier-prises", 409;
     BobineAucunDossier => "bobine-aucun-dossier", 409;
     BobineFichiersNonEcrits => "bobine-fichiers-non-ecrits", 500;
+    ImagesIntrouvables => "images-introuvables", 404;
+    PriseSansFilm => "prise-sans-film", 404;
+    FilmNonGarde => "film-non-garde", 500;
     // Les références d'un projet (« #ref2 »), leurs fichiers et leurs envois.
     ProjetInvalide => "projet-invalide", 400;
     ProjetIntrouvable => "projet-introuvable", 404;

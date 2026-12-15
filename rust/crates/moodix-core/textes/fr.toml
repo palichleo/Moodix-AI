@@ -84,6 +84,10 @@
 "bobine-aucun-dossier-prises" = "Aucun dossier libre pour les prises de cette bobine."
 "bobine-aucun-dossier" = "Aucun dossier libre pour les fichiers de cette bobine."
 "bobine-fichiers-non-ecrits" = "Les fichiers de cette bobine n’ont pas pu être écrits."
+# Le film d'une prise gardé avec sa vignette (server.mjs filmOf, lib/thumbnails.mjs).
+"images-introuvables" = "Images introuvables."
+"prise-sans-film" = "Cette prise n’a ni images ni son à montrer."
+"film-non-garde" = "Le film de cette prise n’a pas pu être gardé."
 
 # Les références d'un projet (« #ref2 »), leurs fichiers et leurs envois.
 "projet-invalide" = "Projet invalide."

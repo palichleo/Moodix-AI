@@ -10,6 +10,8 @@
 //!
 //! Lu une fois pour chaque prise, sur le processeur, sans modèle (le serveur le garde avec sa vignette).
 
+pub mod gardes;
+
 use std::fs;
 use std::path::Path;
 use std::time::Duration;

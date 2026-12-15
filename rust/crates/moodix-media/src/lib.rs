@@ -5,6 +5,7 @@
 //! - `ffmpeg` : le programme FFmpeg, trouvé ou téléchargé, lancé lié à Moodix ; `sonde` : ce que dit un fichier.
 //! - `film` : l'onde et la bande d'images d'une prise ; `image_fixe` : la première ou la dernière image d'une vidéo.
 //! - `sons` : les sons apportés de l'ordinateur pour les bobines.
+//! - `zip` : plusieurs prises téléchargées en une archive.
 //! - `assemblage` : un film assemblé de prises (ce que faisait runner/video/montage.py).
 //! - `bobine` : une bobine lue, son assemblage, ses fichiers gardés d'eux-mêmes et « Un fichier par prise ».
 //!
@@ -20,6 +21,7 @@ pub mod image_fixe;
 pub mod ondes;
 pub mod sonde;
 pub mod sons;
+pub mod zip;
 
 #[cfg(test)]
 mod essais_communs;

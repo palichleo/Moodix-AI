@@ -160,7 +160,12 @@ pub fn source() -> Option<SourceFfmpeg> {
 
 /// `ffmpeg` et `ffprobe` installés dans `dossier` pour la source de ce système, s'ils y sont.
 pub fn installe(dossier: &Path) -> Option<(PathBuf, PathBuf)> {
-    let ici = dossier.join(source()?.version);
+    installe_de(source()?, dossier)
+}
+
+/// `ffmpeg` et `ffprobe` de `source` installés dans `dossier`, s'ils y sont.
+pub fn installe_de(source: SourceFfmpeg, dossier: &Path) -> Option<(PathBuf, PathBuf)> {
+    let ici = dossier.join(source.version);
     let ffmpeg = ici.join(nom_programme("ffmpeg"));
     let ffprobe = ici.join(nom_programme("ffprobe"));
     (ffmpeg.is_file() && ffprobe.is_file()).then_some((ffmpeg, ffprobe))
@@ -171,10 +176,20 @@ pub fn installe(dossier: &Path) -> Option<(PathBuf, PathBuf)> {
 pub async fn installer(
     dossier: &Path,
     annulation: &Annulation,
-    mut avancee: impl FnMut(u64, u64),
+    avancee: impl FnMut(u64, u64),
 ) -> Result<(PathBuf, PathBuf), Probleme> {
     let source = source().ok_or_else(|| Probleme::new(Code::FfmpegSansSource))?;
-    if let Some(deja) = installe(dossier) {
+    installer_source(source, dossier, annulation, avancee).await
+}
+
+/// Installe `source` dans `dossier` (`installer` : celle de ce système).
+pub async fn installer_source(
+    source: SourceFfmpeg,
+    dossier: &Path,
+    annulation: &Annulation,
+    mut avancee: impl FnMut(u64, u64),
+) -> Result<(PathBuf, PathBuf), Probleme> {
+    if let Some(deja) = installe_de(source, dossier) {
         return Ok(deja);
     }
     let total: u64 = source.archives.iter().map(|archive| archive.taille).sum();
@@ -229,7 +244,7 @@ pub async fn installer(
             }
         }
     }
-    installe(dossier).ok_or_else(|| Probleme::new(Code::FfmpegArchiveIllisible))
+    installe_de(source, dossier).ok_or_else(|| Probleme::new(Code::FfmpegArchiveIllisible))
 }
 
 fn nom_archive(archive: &Archive) -> &str {
@@ -257,7 +272,7 @@ pub fn extraire(archive: &Path, quoi: Archive, dossier: &Path) -> io::Result<()>
     };
     match quoi.genre {
         GenreArchive::Zip => {
-            let mut zip = zip::ZipArchive::new(File::open(archive)?).map_err(io::Error::other)?;
+            let mut zip = ::zip::ZipArchive::new(File::open(archive)?).map_err(io::Error::other)?;
             for rang in 0..zip.len() {
                 let mut entree = zip.by_index(rang).map_err(io::Error::other)?;
                 let nom = entree.name().map_err(io::Error::other)?.into_owned();
@@ -347,8 +362,8 @@ mod essais {
         let dossier = tempfile::tempdir().unwrap();
         let archive = dossier.path().join("a.zip");
         {
-            let mut zip = zip::ZipWriter::new(File::create(&archive).unwrap());
-            let options = zip::write::SimpleFileOptions::default();
+            let mut zip = ::zip::ZipWriter::new(File::create(&archive).unwrap());
+            let options = ::zip::write::SimpleFileOptions::default();
             for (nom, contenu) in [
                 ("x/bin/ffmpeg.exe", "m"),
                 ("x/bin/ffprobe.exe", "p"),
@@ -377,5 +392,100 @@ mod essais {
             ..quoi
         };
         assert!(extraire(&archive, manque, &installe).is_err());
+    }
+
+    /// Un serveur d'une archive, sur cette machine : il répond la même chose à chaque demande.
+    async fn servir(octets: Vec<u8>) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let ecoute = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let adresse = ecoute.local_addr().unwrap();
+        tokio::spawn(async move {
+            while let Ok((mut flux, _)) = ecoute.accept().await {
+                let octets = octets.clone();
+                tokio::spawn(async move {
+                    let mut demande = [0u8; 4096];
+                    let _ = flux.read(&mut demande).await;
+                    let tete = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        octets.len()
+                    );
+                    let _ = flux.write_all(tete.as_bytes()).await;
+                    let _ = flux.write_all(&octets).await;
+                });
+            }
+        });
+        format!("http://{adresse}/ffmpeg.zip")
+    }
+
+    #[tokio::test]
+    async fn une_archive_telechargee_verifiee_et_installee_d_un_seul_coup() {
+        use sha2::Digest;
+        let mut octets = Vec::new();
+        {
+            let mut zip = ::zip::ZipWriter::new(std::io::Cursor::new(&mut octets));
+            let options = ::zip::write::SimpleFileOptions::default();
+            for (nom, contenu) in [
+                ("d/bin/ffmpeg.exe", "m"),
+                ("d/bin/ffprobe.exe", "p"),
+                ("d/LICENSE.txt", "GPL"),
+            ] {
+                zip.start_file(nom, options).unwrap();
+                std::io::Write::write_all(&mut zip, contenu.as_bytes()).unwrap();
+            }
+            zip.finish().unwrap();
+        }
+        let empreinte: String = sha2::Sha256::digest(&octets)
+            .iter()
+            .map(|octet| format!("{octet:02x}"))
+            .collect();
+        let adresse: &'static str = Box::leak(servir(octets.clone()).await.into_boxed_str());
+        let archive = Archive {
+            adresse,
+            sha256: Box::leak(empreinte.into_boxed_str()),
+            taille: octets.len() as u64,
+            genre: GenreArchive::Zip,
+            fichiers: &[
+                ("d/bin/ffmpeg.exe", "ffmpeg.exe"),
+                ("d/bin/ffprobe.exe", "ffprobe.exe"),
+                ("d/LICENSE.txt", "LICENSE.txt"),
+            ],
+        };
+        let archives: &'static [Archive] = Box::leak(vec![archive].into_boxed_slice());
+        let source = SourceFfmpeg {
+            version: "essai-1",
+            archives,
+        };
+        let dossier = tempfile::tempdir().unwrap();
+        let ici = dossier.path().join("engines").join("ffmpeg");
+        // Une version d'avant : elle part une fois la nouvelle en place.
+        fs::create_dir_all(ici.join("essai-0")).unwrap();
+        let mut vu = 0;
+        let (ffmpeg, ffprobe) = installer_source(source, &ici, &Annulation::new(), |recus, _| vu = recus)
+            .await
+            .unwrap();
+        assert_eq!(vu, octets.len() as u64);
+        assert_eq!(fs::read_to_string(&ffmpeg).unwrap(), "m");
+        assert_eq!(fs::read_to_string(&ffprobe).unwrap(), "p");
+        let mut restes: Vec<String> = fs::read_dir(&ici)
+            .unwrap()
+            .flatten()
+            .map(|entree| entree.file_name().to_string_lossy().into_owned())
+            .collect();
+        restes.sort();
+        assert_eq!(restes, ["essai-1"], "ni l'archive ni la version d'avant");
+        // Une empreinte qui ne correspond pas : rien d'installé.
+        let fausse = Archive {
+            sha256: Box::leak("0".repeat(64).into_boxed_str()),
+            ..archive
+        };
+        let source = SourceFfmpeg {
+            version: "essai-2",
+            archives: Box::leak(vec![fausse].into_boxed_slice()),
+        };
+        let refus = installer_source(source, &ici, &Annulation::new(), |_, _| {})
+            .await
+            .unwrap_err();
+        assert_eq!(refus.code, Code::TelechargementEmpreinte);
+        assert!(!ici.join("essai-2").exists());
     }
 }

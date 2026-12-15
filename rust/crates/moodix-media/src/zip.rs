@@ -1,0 +1,237 @@
+//! Plusieurs prises choisies dans les Archives téléchargées d'un coup (lib/takes-zip.mjs) : un ZIP de leurs fichiers
+//! tels qu'ils sont, sans compression (images, clips et sons le sont déjà), écrit au fil de l'envoi. Un en-tête local
+//! et les octets de chaque fichier, puis le répertoire central et sa fin. Pas de ZIP64 : une archive plus grande que
+//! `LIMITE` est refusée avant d'être commencée.
+//!
+//! Chaque fichier est lu deux fois (son CRC d'abord, puis ses octets) plutôt que gardé entier en mémoire.
+
+use std::path::PathBuf;
+use std::time::SystemTime;
+
+use tokio::io::{AsyncReadExt, AsyncWrite, AsyncWriteExt};
+
+use crate::fiche::crc32_suite;
+
+/// La plus grande archive écrite : sous 4 Gio, de la place gardée pour ses en-têtes.
+pub const LIMITE: u64 = 0xffff_ffff - 16 * 1024 * 1024;
+/// Le plus de prises dans une archive (un ZIP sans ZIP64 tient 65 535 fichiers).
+pub const FICHIERS: usize = 5000;
+const MORCEAU: usize = 1024 * 1024;
+
+/// Un fichier de l'archive : son nom dedans, son chemin, sa taille mesurée, sa date.
+#[derive(Debug, Clone)]
+pub struct FichierZip {
+    pub nom: String,
+    pub chemin: PathBuf,
+    pub taille: u64,
+    pub date: Option<SystemTime>,
+}
+
+/// La longueur de l'archive, connue avant de l'écrire (son `Content-Length`).
+pub fn longueur(fichiers: &[FichierZip]) -> u64 {
+    fichiers
+        .iter()
+        .map(|fichier| 30 + 46 + 2 * fichier.nom.len() as u64 + fichier.taille)
+        .sum::<u64>()
+        + 22
+}
+
+/// Les noms des fichiers dans l'archive, dans leur ordre : chacun le sien ; un second « nuit.png » devient
+/// « nuit (2).png » (sans tenir compte des majuscules).
+pub fn noms(noms: &[String]) -> Vec<String> {
+    let mut pris = std::collections::HashSet::new();
+    noms.iter()
+        .map(|nom| {
+            let (tige, extension) = match nom.rfind('.') {
+                Some(point) if point > 0 => (&nom[..point], &nom[point..]),
+                _ => (nom.as_str(), ""),
+            };
+            let mut donne = nom.clone();
+            let mut compte = 1;
+            while pris.contains(&donne.to_lowercase()) {
+                compte += 1;
+                donne = format!("{tige} ({compte}){extension}");
+            }
+            pris.insert(donne.to_lowercase());
+            donne
+        })
+        .collect()
+}
+
+/// L'heure et le jour d'une date comme un ZIP les écrit (depuis 1980), en temps universel.
+fn dos(date: Option<SystemTime>) -> (u16, u16) {
+    let secondes = date
+        .and_then(|date| date.duration_since(SystemTime::UNIX_EPOCH).ok())
+        .map_or(0, |duree| duree.as_secs() as i64);
+    let iso = crate::iso(secondes * 1000);
+    let nombre = |de: usize, a: usize| iso.get(de..a).and_then(|texte| texte.parse::<u16>().ok()).unwrap_or(0);
+    let annee = nombre(0, 4);
+    if annee < 1980 {
+        return (0, (1 << 5) | 1);
+    }
+    let heure = (nombre(11, 13) << 11) | (nombre(14, 16) << 5) | (nombre(17, 19) / 2);
+    let jour = ((annee - 1980) << 9) | (nombre(5, 7) << 5) | nombre(8, 10);
+    (heure, jour)
+}
+
+/// Écrit l'archive de `fichiers` dans `sortie`. Un fichier dont la taille a changé depuis sa mesure l'arrête.
+pub async fn ecrire<W: AsyncWrite + Unpin>(fichiers: &[FichierZip], sortie: &mut W) -> std::io::Result<()> {
+    struct Entree {
+        nom: Vec<u8>,
+        crc: u32,
+        taille: u32,
+        heure: u16,
+        jour: u16,
+        decalage: u32,
+    }
+    let change = || std::io::Error::other("Un fichier a changé pendant la préparation de l’archive.");
+    let trop = || std::io::Error::other("archive trop grande");
+    let mut entrees = Vec::new();
+    let mut decalage: u64 = 0;
+    let mut tampon = vec![0u8; MORCEAU];
+    for fichier in fichiers {
+        // Son CRC d'abord.
+        let mut lu = tokio::fs::File::open(&fichier.chemin).await?;
+        let mut crc = 0;
+        let mut taille: u64 = 0;
+        loop {
+            let n = lu.read(&mut tampon).await?;
+            if n == 0 {
+                break;
+            }
+            crc = crc32_suite(crc, &tampon[..n]);
+            taille += n as u64;
+        }
+        if taille != fichier.taille {
+            return Err(change());
+        }
+        let nom = fichier.nom.as_bytes().to_vec();
+        let (heure, jour) = dos(fichier.date);
+        let taille32 = u32::try_from(taille).map_err(|_| trop())?;
+        let mut tete = Vec::with_capacity(30 + nom.len());
+        tete.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
+        tete.extend_from_slice(&20u16.to_le_bytes());
+        // Son nom en UTF-8 (bit 11), gardé tel quel (méthode 0).
+        tete.extend_from_slice(&0x0800u16.to_le_bytes());
+        tete.extend_from_slice(&0u16.to_le_bytes());
+        tete.extend_from_slice(&heure.to_le_bytes());
+        tete.extend_from_slice(&jour.to_le_bytes());
+        tete.extend_from_slice(&crc.to_le_bytes());
+        tete.extend_from_slice(&taille32.to_le_bytes());
+        tete.extend_from_slice(&taille32.to_le_bytes());
+        tete.extend_from_slice(&u16::try_from(nom.len()).map_err(|_| trop())?.to_le_bytes());
+        tete.extend_from_slice(&0u16.to_le_bytes());
+        tete.extend_from_slice(&nom);
+        sortie.write_all(&tete).await?;
+        // Puis ses octets, au fil de l'envoi.
+        let mut lu = tokio::fs::File::open(&fichier.chemin).await?;
+        let mut envoye: u64 = 0;
+        let mut verifie = 0;
+        loop {
+            let n = lu.read(&mut tampon).await?;
+            if n == 0 {
+                break;
+            }
+            verifie = crc32_suite(verifie, &tampon[..n]);
+            envoye += n as u64;
+            if envoye > taille {
+                return Err(change());
+            }
+            sortie.write_all(&tampon[..n]).await?;
+        }
+        if envoye != taille || verifie != crc {
+            return Err(change());
+        }
+        entrees.push(Entree {
+            crc,
+            taille: taille32,
+            heure,
+            jour,
+            decalage: u32::try_from(decalage).map_err(|_| trop())?,
+            nom: nom.clone(),
+        });
+        decalage += 30 + nom.len() as u64 + taille;
+    }
+    let mut repertoire = Vec::new();
+    for entree in &entrees {
+        repertoire.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
+        repertoire.extend_from_slice(&20u16.to_le_bytes());
+        repertoire.extend_from_slice(&20u16.to_le_bytes());
+        repertoire.extend_from_slice(&0x0800u16.to_le_bytes());
+        repertoire.extend_from_slice(&0u16.to_le_bytes());
+        repertoire.extend_from_slice(&entree.heure.to_le_bytes());
+        repertoire.extend_from_slice(&entree.jour.to_le_bytes());
+        repertoire.extend_from_slice(&entree.crc.to_le_bytes());
+        repertoire.extend_from_slice(&entree.taille.to_le_bytes());
+        repertoire.extend_from_slice(&entree.taille.to_le_bytes());
+        repertoire.extend_from_slice(&(entree.nom.len() as u16).to_le_bytes());
+        repertoire.extend_from_slice(&[0; 12]);
+        repertoire.extend_from_slice(&entree.decalage.to_le_bytes());
+        repertoire.extend_from_slice(&entree.nom);
+    }
+    let nombre = u16::try_from(entrees.len()).map_err(|_| trop())?;
+    let mut fin = Vec::with_capacity(22);
+    fin.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
+    fin.extend_from_slice(&[0; 4]);
+    fin.extend_from_slice(&nombre.to_le_bytes());
+    fin.extend_from_slice(&nombre.to_le_bytes());
+    fin.extend_from_slice(&u32::try_from(repertoire.len()).map_err(|_| trop())?.to_le_bytes());
+    fin.extend_from_slice(&u32::try_from(decalage).map_err(|_| trop())?.to_le_bytes());
+    fin.extend_from_slice(&[0; 2]);
+    sortie.write_all(&repertoire).await?;
+    sortie.write_all(&fin).await?;
+    sortie.flush().await
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+    use std::io::Read;
+
+    #[test]
+    fn chaque_nom_le_sien() {
+        let donnes: Vec<String> = ["nuit.png", "Nuit.png", "nuit.png", "clip", ".cache"]
+            .iter()
+            .map(|nom| (*nom).to_owned())
+            .collect();
+        assert_eq!(
+            noms(&donnes),
+            ["nuit.png", "Nuit (2).png", "nuit (3).png", "clip", ".cache"]
+        );
+    }
+
+    #[tokio::test]
+    async fn l_archive_de_plusieurs_prises_leurs_fichiers_tels_quels_sa_longueur_connue() {
+        let dossier = tempfile::tempdir().unwrap();
+        let mut fichiers = Vec::new();
+        for (nom, contenu) in [
+            ("été.png", &b"image"[..]),
+            ("clip.mp4", &[7u8; 3000][..]),
+            ("vide.wav", &b""[..]),
+        ] {
+            let chemin = dossier.path().join(nom);
+            std::fs::write(&chemin, contenu).unwrap();
+            fichiers.push(FichierZip {
+                nom: nom.to_owned(),
+                chemin,
+                taille: contenu.len() as u64,
+                date: Some(SystemTime::now()),
+            });
+        }
+        let mut archive = Vec::new();
+        ecrire(&fichiers, &mut archive).await.unwrap();
+        assert_eq!(archive.len() as u64, longueur(&fichiers));
+        // Relue par une autre bibliothèque : les mêmes fichiers, les mêmes octets.
+        let mut lu = ::zip::ZipArchive::new(std::io::Cursor::new(archive)).unwrap();
+        assert_eq!(lu.len(), 3);
+        let mut contenu = Vec::new();
+        lu.by_name("clip.mp4").unwrap().read_to_end(&mut contenu).unwrap();
+        assert_eq!(contenu, vec![7u8; 3000]);
+        let mut image = String::new();
+        lu.by_name("été.png").unwrap().read_to_string(&mut image).unwrap();
+        assert_eq!(image, "image");
+        // Un fichier qui a changé depuis sa mesure arrête l'archive.
+        fichiers[1].taille = 10;
+        assert!(ecrire(&fichiers, &mut Vec::new()).await.is_err());
+    }
+}
