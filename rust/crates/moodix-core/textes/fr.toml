@@ -478,5 +478,16 @@
 "modele-chat-pas-pret" = "Le modèle de chat n’est pas prêt."
 "modele-chat-refuse" = "Le modèle de chat a refusé la demande ({statut})."
 "modele-chat-delai" = "Le modèle de chat n’a pas répondu en {secondes} secondes. Réessayez dans un moment."
+# Le prompt d'un personnage mis dans une vidéo (lib/scene-prompt.mjs) : pourquoi il n'est pas écrit, dit dans une phrase de qui l'a demandé.
+"scene-modele-pas-pret" = "le modèle de chat n’est pas prêt"
+"scene-sans-vision" = "le modèle de chat ne voit pas les images"
+"scene-images-introuvables" = "les images de la vidéo ou du personnage sont introuvables"
+"scene-refusee" = "le modèle de chat a refusé la demande ({statut})"
+"scene-trop-court" = "le modèle de chat a répondu trop court"
+"scene-sans-reponse" = "pas de réponse en {secondes} s"
+"scene-erreur" = "erreur de la demande"
+"enrichir-sans-mots" = "Écrivez d’abord quelques mots à enrichir."
+"enrichir-scene-pas-ecrit" = "Le prompt n’a pas pu être écrit d’après la vidéo et l’image. Réessayez."
+"enrichir-scene-sans-vision" = "Ce modèle de chat ne voit pas les images : écrivez le prompt vous-même, en décrivant ce que la vidéo montre."
 
 "erreur-inattendue" = "Erreur locale inattendue. Consultez le terminal de l’application."

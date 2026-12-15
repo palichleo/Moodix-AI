@@ -10,7 +10,7 @@ use std::process::ExitCode;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-use moodix_agent::passages::{arrangeur, maquette, refaire, refilm, studio, titre, video};
+use moodix_agent::passages::{arrangeur, maquette, refaire, refilm, scene, studio, titre, video};
 use moodix_core::Probleme;
 use serde_json::{Value, json};
 
@@ -127,6 +127,14 @@ fn appeler(cas: &Value) -> Value {
         ),
         "briefMissing" => json!(video::annonce_manquante(liste(a(0)), a(1), vrai(&a(2)["talked"]))),
         "seenBefore" => json!(video::vue_avant(liste(a(0)), a(1))),
+        "sceneMessages" => {
+            let o = a(0);
+            scene::messages(liste(&o["frames"]), &o["character"], &o["asked"], &o["draft"])
+        }
+        "characterPrompt" => json!(scene::prompt_du_personnage(a(0))),
+        "characterOf" => json!(scene::personnage_de(a(0))),
+        "lastReplacement" => scene::dernier_remplacement(liste(a(0)), a(1)).unwrap_or(Value::Null),
+        "askedSince" => json!(scene::demande_depuis(liste(a(0)))),
         autre => json!({ "error": format!("fonction inconnue : {autre}") }),
     }
 }

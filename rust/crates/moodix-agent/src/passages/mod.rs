@@ -10,7 +10,7 @@ pub mod orbite;
 // pub mod plan;
 pub mod refaire;
 pub mod refilm;
-// pub mod scene;
+pub mod scene;
 pub mod studio;
 pub mod texte;
 pub mod titre;

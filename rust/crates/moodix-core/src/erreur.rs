@@ -506,6 +506,17 @@ codes! {
     ModeleChatPasPret => "modele-chat-pas-pret", 502;
     ModeleChatRefuse => "modele-chat-refuse", 502;
     ModeleChatDelai => "modele-chat-delai", 504;
+    // Le prompt d'un personnage mis dans une vidéo (lib/scene-prompt.mjs) : pourquoi il n'est pas écrit, dit dans une phrase de qui l'a demandé.
+    SceneModelePasPret => "scene-modele-pas-pret", 400;
+    SceneSansVision => "scene-sans-vision", 400;
+    SceneImagesIntrouvables => "scene-images-introuvables", 400;
+    SceneRefusee => "scene-refusee", 400;
+    SceneTropCourt => "scene-trop-court", 400;
+    SceneSansReponse => "scene-sans-reponse", 400;
+    SceneErreur => "scene-erreur", 400;
+    EnrichirSansMots => "enrichir-sans-mots", 400;
+    EnrichirScenePasEcrit => "enrichir-scene-pas-ecrit", 502;
+    EnrichirSceneSansVision => "enrichir-scene-sans-vision", 502;
     ErreurInattendue => "erreur-inattendue", 500;
 }
 

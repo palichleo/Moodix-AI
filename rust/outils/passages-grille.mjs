@@ -296,7 +296,60 @@ export async function grille(module) {
     ajouter('briefMissing', briefMissing, messages, appel, { talked: aleatoire() < 0.5 });
     if (essai % 3 === 0) ajouter('seenBefore', seenBefore, messages, appel);
   }
+
+  // ------------------------------------------------------------------ le prompt d'un personnage mis dans une vidéo
+  const scene = await module('lib/scene-prompt.mjs');
+  for (const [rang, texte] of [...PIEGES, coupeDans(2000), coupeDans(600), null, 3].entries()) {
+    ajouter('sceneMessages', scene.sceneMessages, { frames: ['a', 'b', 'c'].slice(0, rang % 4), character: 'p', asked: texte, draft: PIEGES[(rang + 7) % PIEGES.length] });
+    ajouter('characterPrompt', scene.characterPrompt, texte);
+    ajouter('characterOf', scene.characterOf, texte);
+  }
+  for (const texte of [
+    'a male volleyball player with short dark hair, a blue jersey and white shorts.',
+    'A male volleyball player with short hair, a blue jersey and white shorts replaces the girl.',
+    'An old robot, who takes the place of the man',
+    'The cat , REPLACING the dog. It rains.',
+    'A cat replaceſ the dog',
+    'An ant TAKING THE PLACE OF a bee',
+    'A dog takes the place ofthe cat',
+    'Amélie, who replaces Zoé! Then rain.',
+    'A man… replaces? the girl',
+    'The end?Next. Sentence\u00a0two',
+    'Theodore is here.',
+  ]) {
+    ajouter('characterPrompt', scene.characterPrompt, texte);
+    ajouter('characterOf', scene.characterOf, texte);
+  }
+  const aleatoire2 = graine(7);
+  for (let essai = 0; essai < 1500; essai++) {
+    const { messages, source } = remplacementsAuHasard(aleatoire2);
+    ajouter('lastReplacement', scene.lastReplacement, messages, source);
+    ajouter('askedSince', scene.askedSince, messages);
+  }
   return cas;
+}
+
+/** Une conversation de remplacements de personnage tirée au hasard, et la vidéo dont on parle. */
+function remplacementsAuHasard(aleatoire) {
+  const choisir = liste => liste[Math.floor(aleatoire() * liste.length)];
+  const sources = [{ resource: 'd276' }, { resource: 'other' }, { output: 'video-1' }, { output: 'video-1', index: 0 }, { output: 'video-1', index: '1' }, { output: 'video-2', index: 1 }, null, 'x', {}];
+  const ids = ['a', 'b', undefined];
+  const morceaux = [
+    () => ({ role: 'user', content: choisir(['remplace la fille', 'il devrait pleuvoir', '  ', 'Décris les images.']) }),
+    () => ({ role: 'user', content: [{ type: 'text', text: choisir([' mets-la en robe rouge ', 'Décris les images.']) }, { type: 'image_url' }, null] }),
+    () => ({ role: 'user', internal: true, content: 'Copies.' }),
+    () => {
+      const id = choisir(ids);
+      return { role: 'assistant', content: '', tool_calls: [{ ...(id === undefined ? {} : { id }), function: { name: choisir(['replace_character', 'create_video']), arguments: '{}' } }] };
+    },
+    () => {
+      const id = choisir(ids);
+      const resultat = { status: choisir(['success', 'generated', 'error', 'denied']), ...(aleatoire() < 0.8 ? { run_id: choisir(['video-1', 'video-2', null]) } : {}), replace_again: choisir([{ source: choisir(sources), reference: { output: 'image-1' } }, { source: { resource: 'd276' } }, null]) };
+      return { role: 'tool', ...(id === undefined ? {} : { tool_call_id: id }), content: aleatoire() < 0.1 ? '{"replace_again": pas du JSON' : JSON.stringify(resultat) };
+    },
+  ];
+  const messages = Array.from({ length: Math.floor(aleatoire() * 9) }, () => choisir(morceaux)());
+  return { messages, source: choisir(sources) };
 }
 
 /** Un tirage au hasard répétable (mulberry32). */
