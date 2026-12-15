@@ -402,10 +402,10 @@ impl Createur {
                 .unwrap_or_default();
         } else {
             let route = self
-                .router(&nom, &mut arguments, &contexte, &mut notes, &mut avant)
+                .router(&nom, &appel, &mut arguments, &contexte, &mut notes, &mut avant)
                 .await?;
             match route {
-                Routee::Cloud(probleme) => return Err(probleme),
+                Routee::Cloud(proposee) => return Ok(proposee),
                 Routee::Manque(workflow) => return self.manquant(&workflow, &appel).await,
                 Routee::Faite(route) => {
                     args = route.arguments;
@@ -899,6 +899,7 @@ impl Createur {
     async fn router(
         &self,
         nom: &str,
+        appel: &Value,
         arguments: &mut Map<String, Value>,
         contexte: &Contexte,
         notes: &mut Vec<String>,
@@ -922,8 +923,37 @@ impl Createur {
                 })
                 .await?;
             match dirige {
-                Some(Dirige::Cloud { .. }) => {
-                    return Ok(Routee::Cloud(Probleme::new(Code::CreationCloudIci)));
+                Some(Dirige::Cloud {
+                    entree, notes: dites, ..
+                }) => {
+                    // La demande telle que l'appel la passe, sans son modèle : le service lit ses propres entrées.
+                    let mut sans = arguments.clone();
+                    sans.shift_remove("workflow");
+                    let citees = contexte
+                        .citees
+                        .iter()
+                        .map(|c| {
+                            (
+                                moodix_agent::valeur::dit(c.get("id")),
+                                moodix_agent::valeur::dit(c.get("label")),
+                            )
+                        })
+                        .collect();
+                    let proposee = directeur
+                        .proposer_cloud(
+                            entree,
+                            crate::distant::creation::Proposer {
+                                appel: appel.clone(),
+                                arguments: sans,
+                                notes: notes.iter().cloned().chain(dites).collect(),
+                                conversation: contexte.conversation.clone(),
+                                tour: Some(contexte.tour.clone()),
+                                messages: Value::Array(contexte.messages.clone()),
+                                citees,
+                            },
+                        )
+                        .await?;
+                    return Ok(Routee::Cloud(proposee));
                 }
                 Some(Dirige::Local {
                     arguments: diriges,
@@ -1301,6 +1331,6 @@ enum Routee {
     Faite(Box<moodix_agent::catalogue::Route>),
     /// Son workflow manque d'un fichier : ce qu'il faut télécharger est dit à la page.
     Manque(Value),
-    /// Une création cloud, qui ne se propose pas ici.
-    Cloud(Probleme),
+    /// Une création cloud : sa proposition, faite par le directeur.
+    Cloud(Value),
 }

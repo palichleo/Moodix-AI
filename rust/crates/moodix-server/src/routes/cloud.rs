@@ -16,7 +16,7 @@ use serde_json::{Map, Value, json};
 
 use crate::corps;
 use crate::etat::Etat;
-use crate::inventaire::{Domaine::Creation, RouteConnue, post};
+use crate::inventaire::RouteConnue;
 use crate::reponse::{Resultat, json};
 
 pub fn routes() -> Router<Etat> {
@@ -38,9 +38,6 @@ pub fn routes() -> Router<Etat> {
 /// Les routes de l'ancien serveur que ce domaine n'a pas encore portées : elles répondent 501.
 #[rustfmt::skip]
 pub const NON_PORTEES: &[RouteConnue] = &[
-    // Un modèle cloud ajouté à la liste de Paramètres › Modèles : la table des modèles et leurs choix
-    // (lib/model-choices.mjs, lib/model-director.mjs), portés avec le catalogue.
-    post("/api/cloud/models", Creation, 5),
 ];
 
 async fn objet(requete: Request) -> Result<Map<String, Value>, Probleme> {

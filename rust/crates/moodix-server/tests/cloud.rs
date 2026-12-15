@@ -219,14 +219,15 @@ async fn la_page_cloud_sans_compte_puis_runware_connecte_et_ses_reglages() {
     assert_eq!(statut, 200);
     let (_, resume) = demander(&lance, "GET /api/cloud", None).await;
     assert_eq!(resume["creating"], json!(false));
-    // La table des modèles et leurs choix : pas encore portés.
-    let (statut, _) = demander(
+    // Un modèle CLOUD qui n'en est pas un : refusé en mots (la table elle-même : le scénario `cloud` du juge).
+    let (statut, refus) = demander(
         &lance,
         "POST /api/cloud/models",
         Some(json!({ "model": "x", "added": true })),
     )
     .await;
-    assert_eq!(statut, 501);
+    assert_eq!(statut, 400);
+    assert_eq!(refus["code"], "agent-modele-cloud-inconnu");
     arreter(lance).await;
 }
 

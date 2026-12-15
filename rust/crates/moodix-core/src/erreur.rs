@@ -759,7 +759,6 @@ codes! {
     CameraVitesseInconnue => "camera-vitesse-inconnue", 400;
     ComposantsDuBrouillonChanges => "composants-du-brouillon-changes", 400;
     ConfirmationExplicite => "confirmation-explicite", 403;
-    CreationCloudIci => "creation-cloud-ici", 400;
     DistributionAEcrire => "distribution-a-ecrire", 400;
     DistributionInvalide => "distribution-invalide", 400;
     DistributionTropLong => "distribution-trop-long", 400;

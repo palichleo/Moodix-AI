@@ -147,4 +147,11 @@ pub struct Dirigee<'a> {
 /// (`Ok(None)`) quand l'utilisateur n'a rien choisi et qu'aucun compte ne crée : rien ne change.
 pub trait Directeur: Send + Sync {
     fn diriger<'a>(&'a self, demande: Dirigee<'a>) -> Futur<'a, Result<Option<Dirige>, Probleme>>;
+    /// La proposition d'une création cloud que `diriger` a choisie (`cloud.propose`) : son entrée de la table, la
+    /// demande telle que l'appel la passe.
+    fn proposer_cloud(
+        &self,
+        entree: Value,
+        demande: crate::distant::creation::Proposer,
+    ) -> Futur<'_, Result<Value, Probleme>>;
 }

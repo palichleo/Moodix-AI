@@ -930,7 +930,6 @@
 "camera-vitesse-inconnue" = "Caméra : vitesse inconnue."
 "composants-du-brouillon-changes" = "Les composants du brouillon ont changé. Créez une nouvelle proposition."
 "confirmation-explicite" = "Chaque {quoi} nécessite une confirmation explicite de cette proposition."
-"creation-cloud-ici" = "Une création CLOUD ne se propose pas encore ici."
 "distribution-a-ecrire" = "{etiquette} : à écrire."
 "distribution-invalide" = "{etiquette} invalide."
 "distribution-trop-long" = "{etiquette} : {max} caractères au plus."

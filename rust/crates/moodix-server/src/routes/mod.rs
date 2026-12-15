@@ -3,7 +3,7 @@
 
 mod agent;
 mod bobines;
-mod capacites;
+pub mod capacites;
 pub mod catalogue;
 mod cloud;
 pub mod creation;
