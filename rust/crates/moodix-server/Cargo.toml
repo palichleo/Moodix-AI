@@ -10,6 +10,8 @@ publish.workspace = true
 moodix-core.workspace = true
 moodix-create.workspace = true
 moodix-engines.workspace = true
+moodix-machine.workspace = true
+moodix-models.workspace = true
 moodix-store.workspace = true
 
 axum.workspace = true

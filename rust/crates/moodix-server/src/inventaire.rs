@@ -18,8 +18,6 @@ use crate::routes;
 pub enum Domaine {
     /// Les fiches : conversations, prises, références, bobines, corbeille (`moodix-store`).
     Donnees,
-    /// La machine : cartes, mémoire, fichiers et dossiers du système (`moodix-machine`).
-    Machine,
     /// Les modèles : bibliothèque, versions, téléchargements, llama.cpp (`moodix-models`).
     Modeles,
     /// Les moteurs : chat local, dictée, voix, réglages des moteurs (`moodix-engines`).

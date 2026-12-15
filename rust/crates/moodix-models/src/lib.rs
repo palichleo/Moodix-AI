@@ -9,7 +9,10 @@
 //! - `arbre`, `familles`, `workflows` : les dossiers d'un dossier de modèles, les familles et les workflows livrés
 //!   (lib/model-tree.mjs, lib/families.mjs, la lecture de lib/native-workflows.mjs).
 //!
-//! À venir : les builds de llama.cpp (lib/llama-builds.mjs).
+//! - `llama` : les builds officiels de llama.cpp, choisis, téléchargés, vérifiés, essayés (lib/llama-builds.mjs).
+//!
+//! Ensuite (un autre agent) : la bibliothèque, les
+//! versions, les téléchargements.
 //!
 //! Dépend de `moodix-core` et `moodix-machine`.
 
@@ -19,6 +22,7 @@ pub mod faits;
 pub mod familles;
 pub mod fichiers;
 pub mod gguf;
+pub mod llama;
 pub mod moe;
 pub mod placement;
 pub mod profils;

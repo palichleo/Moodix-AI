@@ -32,6 +32,29 @@
 "base-trop-recente" = "Cette base a été écrite par une version plus récente de Moodix (format {trouve} ; celle-ci lit jusqu’au format {connu}). Elle est laissée telle quelle."
 "sauvegarde-base-impossible" = "La base n’a pas pu être sauvegardée avant sa mise à niveau : rien n’a été changé."
 
+# La machine (moodix-machine).
+"type-de-fichier-invalide" = "Type de fichier invalide."
+"chemin-initial-invalide" = "Chemin initial invalide."
+"reponse-selecteur-trop-longue" = "Réponse du sélecteur trop longue."
+"selecteur-echoue" = "Le sélecteur de fichiers a échoué. {erreurs}"
+"aucun-selecteur" = "Aucun sélecteur disponible (zenity ou kdialog). Vous pouvez saisir le chemin directement."
+"selecteur-indisponible" = "Le sélecteur est disponible sous Windows et Linux."
+"fichier-selectionne-invalide" = "Le fichier sélectionné est invalide."
+"selectionnez-gguf" = "Sélectionnez un fichier .gguf."
+"selectionnez-safetensors" = "Sélectionnez un fichier .safetensors."
+"selectionnez-json" = "Sélectionnez un fichier JSON."
+"selectionnez-exe" = "Sélectionnez un moteur .exe."
+"choix-fichier-en-cours" = "Un choix de fichier ou un enregistrement est déjà en cours."
+"arretez-le-modele" = "Arrêtez le modèle avant de choisir un fichier."
+"aucun-dossier-a-ouvrir" = "Aucun dossier à ouvrir."
+"dossier-non-ouvrable" = "Seuls les dossiers des modèles s’ouvrent d’ici."
+"dossier-absent" = "Ce dossier n’existe pas encore sur cet ordinateur."
+"lien-non-ouvrable" = "Ce lien ne s’ouvre pas dans le navigateur."
+"raccourci-sans-programme" = "Le raccourci demande le programme de Moodix (Moodix.exe) dans son dossier, sous Windows."
+"raccourci-echoue" = "Le raccourci n’a pas pu être créé sur le Bureau ({raison})."
+"raccourci-absent" = "Le raccourci n’a pas pu être créé sur le Bureau."
+
+# Les téléchargements (moodix-net).
 "telechargement-adresse-refusee" = "Adresse de téléchargement refusée : {adresse}."
 "telechargement-coupe" = "La connexion a été coupée pendant le téléchargement de {nom} : relancez-le, il reprendra où il en était."
 "telechargement-acces-refuse" = "Accès refusé par la source de {nom} : vérifiez le jeton et la licence acceptée."
@@ -43,7 +66,21 @@
 "telechargement-arrete" = "Téléchargement arrêté."
 "disque-plein" = "Le disque est plein : {nom} n’a pas pu être écrit en entier."
 
-"erreur-inattendue" ="Erreur locale inattendue. Consultez le terminal de l’application."
+# Les builds de llama.cpp (moodix-models).
+"llama-github-repond" = "GitHub répond {statut} pour les versions de llama.cpp."
+"llama-sans-fichier" = "La dernière version de llama.cpp ne donne aucun fichier à télécharger."
+"llama-nuit-illisible" = "Le nom de la version de nuit de llama.cpp est illisible."
+"llama-installation-en-cours" = "Une installation de llama.cpp est déjà en cours."
+"llama-aucune-publication" = "llama.cpp ne publie aucune version pour ce système ({systeme}, {arch})."
+"llama-arretee" = "{raison} L’installation de llama.cpp {tag} ({label}) s’est arrêtée là, sans passer à une autre version : relancez-la, ce qui est déjà téléchargé de cette version est gardé."
+"llama-aucune-ne-fonctionne" = "Aucune version de llama.cpp ne fonctionne ici : {essais}"
+"llama-annulee" = "Installation annulée."
+"llama-en-utilisation" = "Cette version de llama.cpp est en cours d’utilisation."
+"llama-archive-sans-programme" = "L’archive {archive} ne contient pas {programme}."
+"llama-ne-demarre-pas" = "le programme ne démarre pas sur cet ordinateur"
+"llama-ne-voit-pas-la-carte" = "il ne voit pas la carte graphique ({genre} absent)"
+"llama-decompression" = "Décompression impossible de {archive}."
+
 # Les références d'un projet (« #ref2 »), leurs fichiers et leurs envois.
 "projet-invalide" = "Projet invalide."
 "projet-introuvable" = "Projet introuvable."
@@ -139,3 +176,5 @@
 # La bibliothèque des modèles (lib/families.mjs, lib/native-workflows.mjs) : la phrase d'origine est donnée telle quelle.
 "famille-invalide" = "{raison}"
 "workflow-invalide" = "{raison}"
+
+"erreur-inattendue" = "Erreur locale inattendue. Consultez le terminal de l’application."

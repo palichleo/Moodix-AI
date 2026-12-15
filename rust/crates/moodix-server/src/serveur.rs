@@ -131,6 +131,8 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         file: File::new(Some(fil.clone())),
         fil,
         arret: Annulation::new(),
+        machine: routes::machine::Machine::new(),
+        llama: routes::llama::Llama::new(&dossiers.donnees),
         dossiers,
         base,
         page,

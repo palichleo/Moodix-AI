@@ -1,0 +1,502 @@
+//! Repris de tests/llama-builds.mjs : les fichiers d'une version, les builds offerts à chaque ordinateur, et
+//! l'installation contre un faux GitHub local (le téléchargement repris lui-même est essayé par moodix-net).
+
+use std::collections::HashMap;
+use std::sync::Mutex as Verrou;
+
+use moodix_machine::detection::{CarteVue, Fabricant};
+use sha2::{Digest, Sha256};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
+
+use super::*;
+
+const NOMS: &[&str] = &[
+    "llama-b12110-bin-win-cpu-x64.zip",
+    "llama-b12110-bin-win-cpu-arm64.zip",
+    "llama-b12110-bin-win-cuda-12.4-x64.zip",
+    "llama-b12110-bin-win-cuda-13.4-x64.zip",
+    "llama-b12110-bin-win-cuda-13.4-arm64.zip",
+    "cudart-llama-bin-win-cuda-12.4-x64.zip",
+    "cudart-llama-bin-win-cuda-13.4-x64.zip",
+    "cudart-llama-bin-win-cuda-13.4-arm64.zip",
+    "llama-b12110-bin-win-vulkan-x64.zip",
+    "llama-b12110-bin-win-vulkan-arm64.zip",
+    "llama-b12110-bin-win-rocm-10.0-x64.zip",
+    "llama-b12110-bin-win-sycl-x64.zip",
+    "llama-b12110-bin-win-openvino-2026.4.1-x64.zip",
+    "llama-b12110-bin-win-opencl-adreno-arm64.zip",
+    "llama-b12110-bin-ubuntu-x64.tar.gz",
+    "llama-b12110-bin-ubuntu-arm64.tar.gz",
+    "llama-b12110-bin-ubuntu-s390x.tar.gz",
+    "llama-b12110-bin-ubuntu-26.04-s390x.tar.gz",
+    "llama-b12110-bin-ubuntu-zdnn-s390x.tar.gz",
+    "llama-b12110-bin-ubuntu-vulkan-x64.tar.gz",
+    "llama-b12110-bin-ubuntu-vulkan-arm64.tar.gz",
+    "llama-b12110-bin-ubuntu-cuda-12.8-x64.tar.gz",
+    "llama-b12110-bin-ubuntu-cuda-13.4-x64.tar.gz",
+    "llama-b12110-bin-ubuntu-cuda-13.4-arm64.tar.gz",
+    "cudart-llama-b12110-bin-ubuntu-cuda-12.8-x64.tar.gz",
+    "cudart-llama-b12110-bin-ubuntu-cuda-13.4-x64.tar.gz",
+    "cudart-llama-b12110-bin-ubuntu-cuda-13.4-arm64.tar.gz",
+    "llama-b12110-bin-ubuntu-rocm-10.0-x64.tar.gz",
+    "llama-b12110-bin-ubuntu-sycl-fp32-x64.tar.gz",
+    "llama-b12110-bin-ubuntu-sycl-fp16-x64.tar.gz",
+    "llama-b12110-bin-ubuntu-openvino-2026.4.1-x64.tar.gz",
+    "llama-b12110-bin-linux-arm64-snapdragon.tar.gz",
+    "llama-b12110-bin-macos-arm64.tar.gz",
+    "llama-b12110-bin-macos-x64.tar.gz",
+    "llama-b12110-xcframework.zip",
+    "llama-b12110-bin-android-arm64.tar.gz",
+    "llama-b12110-ui.tar.gz",
+];
+
+fn fichiers() -> Vec<Fichier> {
+    NOMS.iter()
+        .map(|nom| Fichier {
+            nom: (*nom).into(),
+            taille: 100,
+            adresse: format!("https://files/{nom}"),
+            sha256: String::new(),
+        })
+        .collect()
+}
+
+fn nvidia(capacite: f64, cuda: [u32; 2]) -> CarteVue {
+    CarteVue {
+        vendor: Fabricant::Nvidia,
+        name: "card".into(),
+        compute_cap: Some(Some(capacite)),
+        cuda: Some(Some(cuda)),
+    }
+}
+
+fn autre(fabricant: Fabricant) -> CarteVue {
+    CarteVue {
+        vendor: fabricant,
+        name: "card0".into(),
+        compute_cap: None,
+        cuda: None,
+    }
+}
+
+fn appareil(systeme: &str, arch: &str, cartes: Vec<CarteVue>) -> Appareil {
+    Appareil {
+        platform: systeme.into(),
+        arch: arch.into(),
+        gpus: cartes,
+    }
+}
+
+fn ids(appareil: &Appareil) -> Vec<String> {
+    candidats(appareil, &fichiers()).into_iter().map(|c| c.id).collect()
+}
+
+#[test]
+fn les_fichiers_d_une_version_se_lisent_par_leur_forme() {
+    assert_eq!(
+        fichier_de_version("llama-b12110-bin-win-cuda-13.4-x64.zip"),
+        Some(Forme {
+            genre: "llama",
+            build: "b12110".into(),
+            systeme: "win32",
+            moteur: "cuda",
+            version: "13.4".into(),
+            variante: String::new(),
+            arch: "x64".into(),
+        })
+    );
+    assert_eq!(
+        fichier_de_version("llama-b12110-bin-ubuntu-x64.tar.gz").unwrap().moteur,
+        "cpu"
+    );
+    assert_eq!(
+        fichier_de_version("llama-b12110-bin-win-cpu-arm64.zip").unwrap().arch,
+        "arm64"
+    );
+    assert_eq!(
+        fichier_de_version("llama-b12110-bin-macos-arm64.tar.gz")
+            .unwrap()
+            .systeme,
+        "darwin"
+    );
+    assert_eq!(
+        fichier_de_version("llama-b12110-bin-ubuntu-sycl-fp16-x64.tar.gz")
+            .unwrap()
+            .variante,
+        "fp16"
+    );
+    let bibliotheque = fichier_de_version("cudart-llama-bin-win-cuda-12.4-x64.zip").unwrap();
+    assert_eq!(
+        (
+            bibliotheque.genre,
+            bibliotheque.systeme,
+            bibliotheque.version.as_str(),
+            bibliotheque.arch.as_str()
+        ),
+        ("cudart", "win32", "12.4", "x64")
+    );
+    assert_eq!(
+        fichier_de_version("cudart-llama-b12110-bin-ubuntu-cuda-12.8-x64.tar.gz")
+            .unwrap()
+            .systeme,
+        "linux"
+    );
+    for nom in [
+        "llama-b12110-bin-ubuntu-s390x.tar.gz",
+        "llama-b12110-bin-ubuntu-26.04-s390x.tar.gz",
+        "llama-b12110-bin-linux-arm64-snapdragon.tar.gz",
+        "llama-b12110-bin-android-arm64.tar.gz",
+        "llama-b12110-xcframework.zip",
+        "llama-b12110-ui.tar.gz",
+        "llama-b12110-bin-win-openvino-2026.4.1-x64.zip",
+        "llama-b12110-bin-win-opencl-adreno-arm64.zip",
+        "nightly-tag.txt",
+    ] {
+        assert_eq!(fichier_de_version(nom), None, "{nom}");
+    }
+}
+
+#[test]
+fn chaque_ordinateur_recoit_ses_builds_le_meilleur_d_abord() {
+    let ici = candidats(&appareil("win32", "x64", vec![nvidia(8.9, [13, 3])]), &fichiers());
+    assert_eq!(
+        ici.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(),
+        ["cuda-13.4", "cuda-12.4", "vulkan", "cpu"]
+    );
+    assert_eq!(
+        ici[0].fichiers.iter().map(|f| f.nom.as_str()).collect::<Vec<_>>(),
+        [
+            "llama-b12110-bin-win-cuda-13.4-x64.zip",
+            "cudart-llama-bin-win-cuda-13.4-x64.zip"
+        ]
+    );
+    assert_eq!(ici[0].attendu, Some("CUDA"));
+    assert_eq!(ici.last().unwrap().attendu, None);
+    assert_eq!(
+        ids(&appareil("win32", "x64", vec![nvidia(6.1, [13, 0])])),
+        ["cuda-12.4", "vulkan", "cpu"]
+    );
+    assert_eq!(
+        ids(&appareil("win32", "x64", vec![nvidia(8.6, [12, 8])])),
+        ["cuda-12.4", "vulkan", "cpu"]
+    );
+    assert_eq!(
+        ids(&appareil("win32", "x64", vec![nvidia(12.0, [13, 4])])),
+        ["cuda-13.4", "cuda-12.4", "vulkan", "cpu"]
+    );
+    assert_eq!(
+        ids(&appareil(
+            "win32",
+            "x64",
+            vec![nvidia(8.9, [13, 3]), nvidia(6.1, [13, 3])]
+        )),
+        ["cuda-12.4", "vulkan", "cpu"]
+    );
+    assert_eq!(
+        ids(&appareil("win32", "x64", vec![autre(Fabricant::Amd)])),
+        ["vulkan", "cpu"]
+    );
+    assert_eq!(ids(&appareil("win32", "x64", vec![])), ["cpu"]);
+    assert_eq!(ids(&appareil("win32", "arm64", vec![])), ["cpu"]);
+    let linux = candidats(&appareil("linux", "x64", vec![nvidia(8.6, [13, 0])]), &fichiers());
+    assert_eq!(
+        linux.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(),
+        ["cuda-13.4", "cuda-12.8", "vulkan", "cpu"]
+    );
+    assert_eq!(
+        linux[1].fichiers[1].nom,
+        "cudart-llama-b12110-bin-ubuntu-cuda-12.8-x64.tar.gz"
+    );
+    assert_eq!(ids(&appareil("linux", "arm64", vec![])), ["cpu"]);
+    assert_eq!(
+        ids(&appareil("linux", "x64", vec![autre(Fabricant::Intel)])),
+        ["vulkan", "cpu"]
+    );
+    let mac = candidats(&appareil("darwin", "arm64", vec![autre(Fabricant::Apple)]), &fichiers());
+    assert_eq!(
+        (
+            mac.len(),
+            mac[0].id.as_str(),
+            mac[0].attendu,
+            mac[0].fichiers[0].nom.as_str()
+        ),
+        (1, "metal", Some("Metal"), "llama-b12110-bin-macos-arm64.tar.gz")
+    );
+    assert_eq!(ids(&appareil("darwin", "x64", vec![])), ["cpu"]);
+    // Une carte NVIDIA vue sans nvidia-smi : chaque build CUDA est offert, son essai décide.
+    let sans_smi = CarteVue {
+        vendor: Fabricant::Nvidia,
+        name: "RTX".into(),
+        compute_cap: Some(None),
+        cuda: Some(None),
+    };
+    assert_eq!(
+        ids(&appareil("win32", "x64", vec![sans_smi])),
+        ["cuda-13.4", "cuda-12.4", "vulkan", "cpu"]
+    );
+}
+
+#[test]
+fn il_voit_nomme_les_appareils_listes_pas_les_lignes_du_journal() {
+    let sortie = "ggml_cuda_init: found 1 CUDA devices:\nload_backend: loaded CUDA backend from x\nAvailable devices:\n  CUDA0: NVIDIA GeForce RTX 4070 SUPER (12281 MiB, 11000 MiB free)\nload_backend: loaded CPU backend\n  Vulkan0: NVIDIA GeForce RTX 4070 SUPER (12281 MiB)\n";
+    assert_eq!(
+        appareils(sortie),
+        [
+            "CUDA0: NVIDIA GeForce RTX 4070 SUPER (12281 MiB, 11000 MiB free)",
+            "Vulkan0: NVIDIA GeForce RTX 4070 SUPER (12281 MiB)"
+        ]
+    );
+    assert!(voit(sortie, "CUDA") && voit(sortie, "Vulkan") && !voit(sortie, "Metal"));
+    assert!(voit("  Metal: Apple M2", "Metal") && voit("MTL0: Apple M3", "Metal"));
+    assert!(appareils("rien").is_empty());
+}
+
+/// Un faux GitHub local : la version stable, son pointeur, puis celle de nuit et ses fichiers.
+async fn github(contenus: HashMap<String, Vec<u8>>, empreintes_fausses: bool) -> (String, Arc<Verrou<Vec<String>>>) {
+    let ecoute = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let adresse = format!("http://{}", ecoute.local_addr().unwrap());
+    let demandes: Arc<Verrou<Vec<String>>> = Arc::default();
+    let (base, vues) = (adresse.clone(), demandes.clone());
+    tokio::spawn(async move {
+        while let Ok((mut flux, _)) = ecoute.accept().await {
+            let (base, vues, contenus) = (base.clone(), vues.clone(), contenus.clone());
+            tokio::spawn(async move {
+                let mut lu = Vec::new();
+                let mut tampon = [0u8; 4096];
+                while !lu.windows(4).any(|f| f == b"\r\n\r\n") {
+                    let Ok(n) = flux.read(&mut tampon).await else { return };
+                    if n == 0 {
+                        return;
+                    }
+                    lu.extend_from_slice(&tampon[..n]);
+                }
+                let texte = String::from_utf8_lossy(&lu).into_owned();
+                let chemin = texte.split_whitespace().nth(1).unwrap_or_default().to_string();
+                vues.lock().unwrap().push(chemin.clone());
+                let (statut, corps): (u16, Vec<u8>) = if chemin == "/releases/latest" {
+                    (200, json!({ "tag_name": "v0.9.0", "assets": [{ "name": "nightly-tag.txt", "browser_download_url": format!("{base}/files/nightly-tag.txt") }] }).to_string().into_bytes())
+                } else if chemin == "/files/nightly-tag.txt" {
+                    (200, b"b12110\n".to_vec())
+                } else if chemin == "/releases/tags/b12110" {
+                    let fichiers: Vec<Value> = contenus
+                        .iter()
+                        .map(|(nom, octets)| {
+                            let empreinte = if empreintes_fausses { "0".repeat(64) } else { hex::encode(Sha256::digest(octets)) };
+                            json!({ "name": nom, "size": octets.len(), "browser_download_url": format!("{base}/files/{nom}"), "digest": format!("sha256:{empreinte}") })
+                        })
+                        .collect();
+                    (
+                        200,
+                        json!({ "tag_name": "b12110", "assets": fichiers })
+                            .to_string()
+                            .into_bytes(),
+                    )
+                } else if let Some(octets) = chemin.strip_prefix("/files/").and_then(|nom| contenus.get(nom)) {
+                    (200, octets.clone())
+                } else {
+                    (404, Vec::new())
+                };
+                let entete = format!(
+                    "HTTP/1.1 {statut} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    corps.len()
+                );
+                let _ = flux.write_all(entete.as_bytes()).await;
+                let _ = flux.write_all(&corps).await;
+            });
+        }
+    });
+    (format!("{adresse}/releases"), demandes)
+}
+
+/// De faux outils : une « décompression » qui pose le programme, un essai qui ne voit la carte que pour Vulkan.
+struct Faux {
+    appareil: Appareil,
+    essais: Verrou<Vec<String>>,
+}
+
+impl Outils for Faux {
+    fn essayer(
+        &self,
+        serveur: &Path,
+        _v: Vec<(String, String)>,
+    ) -> futures_util::future::BoxFuture<'static, Option<(Option<i32>, String)>> {
+        let chemin = serveur.to_string_lossy().into_owned();
+        self.essais.lock().unwrap().push(chemin.clone());
+        Box::pin(async move {
+            if chemin.contains("vulkan") {
+                Some((
+                    Some(0),
+                    "Available devices:\n  Vulkan0: NVIDIA GeForce RTX 4070 SUPER (12281 MiB)\n".into(),
+                ))
+            } else {
+                Some((Some(0), "Available devices:\n".into()))
+            }
+        })
+    }
+
+    fn decompresser(
+        &self,
+        archive: &Path,
+        vers: &Path,
+    ) -> futures_util::future::BoxFuture<'static, Result<(), Probleme>> {
+        let (archive, vers) = (archive.to_path_buf(), vers.to_path_buf());
+        Box::pin(async move {
+            let nom = archive.file_name().unwrap().to_string_lossy().into_owned();
+            if nom.starts_with("cudart") {
+                std::fs::write(vers.join("cudart64_13.dll"), b"bibliotheque").unwrap();
+            } else {
+                std::fs::create_dir_all(vers.join("build").join("bin")).unwrap();
+                std::fs::write(vers.join("build").join("bin").join(PROGRAMME), b"programme").unwrap();
+            }
+            Ok(())
+        })
+    }
+
+    fn appareil(&self) -> futures_util::future::BoxFuture<'static, Appareil> {
+        let appareil = self.appareil.clone();
+        Box::pin(async move { appareil })
+    }
+}
+
+fn contenus() -> HashMap<String, Vec<u8>> {
+    [
+        "llama-b12110-bin-win-cuda-13.4-x64.zip",
+        "cudart-llama-bin-win-cuda-13.4-x64.zip",
+        "llama-b12110-bin-win-vulkan-x64.zip",
+        "llama-b12110-bin-win-cpu-x64.zip",
+    ]
+    .into_iter()
+    .map(|nom| (nom.to_string(), format!("contenu de {nom}").into_bytes()))
+    .collect()
+}
+
+#[tokio::test]
+async fn un_build_qui_ne_voit_pas_la_carte_laisse_la_place_au_suivant() {
+    let racine = tempfile::tempdir().unwrap();
+    let (base, demandes) = github(contenus(), false).await;
+    let outils = Arc::new(Faux {
+        appareil: appareil("win32", "x64", vec![nvidia(8.9, [13, 3])]),
+        essais: Verrou::new(Vec::new()),
+    });
+    // Un build d'avant, en usage : il reste.
+    let ancien = racine.path().join("b100-cpu");
+    std::fs::create_dir_all(&ancien).unwrap();
+    std::fs::write(ancien.join(PROGRAMME), b"ancien").unwrap();
+    let builds = Builds::new(racine.path().to_path_buf(), base, outils.clone());
+    let en_usage = ancien.join(PROGRAMME).to_string_lossy().into_owned();
+    let installe = builds.installer(&en_usage).await.unwrap();
+    assert_eq!((installe.id.as_str(), installe.tag.as_str()), ("vulkan", "b12110"));
+    assert_eq!(
+        installe.appareils,
+        ["Vulkan0: NVIDIA GeForce RTX 4070 SUPER (12281 MiB)"]
+    );
+    assert!(installe.chemin.starts_with(racine.path().join("b12110-vulkan")));
+    let etat = builds.etat();
+    assert_eq!(etat["state"], "done");
+    assert_eq!(
+        etat["tried"],
+        json!([{ "label": "CUDA 13.4", "reason": "il ne voit pas la carte graphique (CUDA absent)" }])
+    );
+    assert_eq!(etat["result"]["id"], "vulkan");
+    // Les bibliothèques CUDA allaient à côté du programme ; le build qui a échoué ne prend plus de place.
+    assert!(!racine.path().join("b12110-cuda-13.4").exists());
+    assert!(ancien.exists(), "le build en usage reste");
+    assert!(
+        std::fs::read_dir(racine.path().join("downloads"))
+            .unwrap()
+            .next()
+            .is_none()
+    );
+    assert!(builds.possede(&installe.chemin.to_string_lossy()));
+    assert!(!builds.possede("C:\\ailleurs\\llama-server.exe"));
+    assert!(
+        demandes
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|d| d == "/files/llama-b12110-bin-win-vulkan-x64.zip")
+    );
+    // Vérifié de nouveau sans redemander GitHub dans l'heure.
+    let avant = demandes.lock().unwrap().len();
+    let verifie = builds.verifier(false).await.unwrap();
+    assert_eq!(demandes.lock().unwrap().len(), avant);
+    assert_eq!(verifie["tag"], "b12110");
+    assert_eq!(verifie["candidates"][0]["id"], "cuda-13.4");
+}
+
+#[tokio::test]
+async fn un_fichier_qui_ne_correspond_pas_a_son_empreinte_arrete_l_installation() {
+    let racine = tempfile::tempdir().unwrap();
+    let (base, _) = github(contenus(), true).await;
+    let outils = Arc::new(Faux {
+        appareil: appareil("win32", "x64", vec![nvidia(8.9, [13, 3])]),
+        essais: Verrou::new(Vec::new()),
+    });
+    let builds = Builds::new(racine.path().to_path_buf(), base, outils.clone());
+    let probleme = builds.installer("").await.unwrap_err();
+    assert_eq!(probleme.code, Code::LlamaArretee);
+    let texte = probleme.texte();
+    assert!(texte.contains("ne correspond pas à l’original"), "{texte}");
+    assert!(
+        texte.contains("L’installation de llama.cpp b12110 (CUDA 13.4) s’est arrêtée là"),
+        "{texte}"
+    );
+    // Aucun autre build essayé.
+    assert!(outils.essais.lock().unwrap().is_empty());
+    assert_eq!(builds.etat()["state"], "error");
+    assert_eq!(builds.etat()["error"], json!(texte));
+}
+
+#[tokio::test]
+async fn aucun_build_pour_ce_systeme() {
+    let racine = tempfile::tempdir().unwrap();
+    let (base, _) = github(contenus(), false).await;
+    let outils = Arc::new(Faux {
+        appareil: appareil("freebsd", "x64", vec![]),
+        essais: Verrou::new(Vec::new()),
+    });
+    let builds = Builds::new(racine.path().to_path_buf(), base, outils);
+    assert_eq!(
+        builds.installer("").await.unwrap_err().code,
+        Code::LlamaAucunePublication
+    );
+}
+
+/// Ce qui vient d'être décompressé, tenu un instant par Windows (un antivirus qui le lit) : mis à sa place une fois
+/// rendu, et l'attente dite pendant ce temps.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn un_fichier_tenu_un_instant_prend_sa_place_une_fois_rendu() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let racine = tempfile::tempdir().unwrap();
+    let de = racine.path().join("cudart64_13.dll");
+    std::fs::write(&de, b"bibliotheque").unwrap();
+    let tenu = std::fs::OpenOptions::new().read(true).share_mode(0).open(&de).unwrap();
+    let outils = Arc::new(Faux {
+        appareil: appareil("win32", "x64", vec![]),
+        essais: Verrou::new(Vec::new()),
+    });
+    let builds = Builds::new(racine.path().to_path_buf(), "http://127.0.0.1:9".into(), outils);
+    builds.poser(&[("step", json!("Décompression (CUDA 13.4)…"))]);
+    let rendu = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(400));
+        drop(tenu);
+    });
+    let attente = {
+        let builds = builds.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            builds.etat()["step"].clone()
+        })
+    };
+    let vers = racine.path().join("place.dll");
+    builds.deplacer(&de, &vers, &Annulation::new()).await.unwrap();
+    rendu.join().unwrap();
+    assert_eq!(
+        attente.await.unwrap(),
+        json!("Installation de llama.cpp : en attente que Windows libère ses fichiers…")
+    );
+    assert_eq!(builds.etat()["step"], json!("Décompression (CUDA 13.4)…"));
+    assert_eq!(std::fs::read(&vers).unwrap(), b"bibliotheque");
+}

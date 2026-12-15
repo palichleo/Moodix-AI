@@ -67,6 +67,27 @@ codes! {
     BaseIllisible => "base-illisible", 500;
     BaseTropRecente => "base-trop-recente", 500;
     SauvegardeBaseImpossible => "sauvegarde-base-impossible", 500;
+    // La machine (moodix-machine) : choisir un fichier, ouvrir un dossier ou un lien, le raccourci du Bureau.
+    TypeDeFichierInvalide => "type-de-fichier-invalide", 400;
+    CheminInitialInvalide => "chemin-initial-invalide", 400;
+    ReponseSelecteurTropLongue => "reponse-selecteur-trop-longue", 400;
+    SelecteurEchoue => "selecteur-echoue", 400;
+    AucunSelecteur => "aucun-selecteur", 503;
+    SelecteurIndisponible => "selecteur-indisponible", 503;
+    FichierSelectionneInvalide => "fichier-selectionne-invalide", 400;
+    SelectionnezGguf => "selectionnez-gguf", 400;
+    SelectionnezSafetensors => "selectionnez-safetensors", 400;
+    SelectionnezJson => "selectionnez-json", 400;
+    SelectionnezExe => "selectionnez-exe", 400;
+    ChoixFichierEnCours => "choix-fichier-en-cours", 409;
+    ArretezLeModele => "arretez-le-modele", 409;
+    AucunDossierAOuvrir => "aucun-dossier-a-ouvrir", 400;
+    DossierNonOuvrable => "dossier-non-ouvrable", 400;
+    DossierAbsent => "dossier-absent", 404;
+    LienNonOuvrable => "lien-non-ouvrable", 400;
+    RaccourciSansProgramme => "raccourci-sans-programme", 409;
+    RaccourciEchoue => "raccourci-echoue", 502;
+    RaccourciAbsent => "raccourci-absent", 502;
     // Les téléchargements (moodix-net) ; les phrases de lib/model-downloads.mjs.
     TelechargementAdresseRefusee => "telechargement-adresse-refusee", 400;
     TelechargementCoupe => "telechargement-coupe", 502;
@@ -78,6 +99,20 @@ codes! {
     TelechargementTropGros => "telechargement-trop-gros", 502;
     TelechargementArrete => "telechargement-arrete", 409;
     DisquePlein => "disque-plein", 507;
+    // Les builds officiels de llama.cpp (moodix-models::llama).
+    LlamaGithubRepond => "llama-github-repond", 502;
+    LlamaSansFichier => "llama-sans-fichier", 502;
+    LlamaNuitIllisible => "llama-nuit-illisible", 502;
+    LlamaInstallationEnCours => "llama-installation-en-cours", 409;
+    LlamaAucunePublication => "llama-aucune-publication", 400;
+    LlamaArretee => "llama-arretee", 502;
+    LlamaAucuneNeFonctionne => "llama-aucune-ne-fonctionne", 502;
+    LlamaAnnulee => "llama-annulee", 409;
+    LlamaEnUtilisation => "llama-en-utilisation", 409;
+    LlamaArchiveSansProgramme => "llama-archive-sans-programme", 502;
+    LlamaNeDemarrePas => "llama-ne-demarre-pas", 400;
+    LlamaNeVoitPasLaCarte => "llama-ne-voit-pas-la-carte", 400;
+    LlamaDecompression => "llama-decompression", 502;
     // Les références d'un projet (« #ref2 »), leurs fichiers et leurs envois.
     ProjetInvalide => "projet-invalide", 400;
     ProjetIntrouvable => "projet-introuvable", 404;
