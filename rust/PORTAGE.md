@@ -838,11 +838,6 @@ l'utilisateur en lecture seule, son Python : une image Krea 2, une série de deu
 image, une création arrêtée (« Génération arrêtée. », aucune prise, aucun fichier à moitié écrit), le serveur tué en
 pleine création puis relancé (la création retrouvée sans fichier, oubliée, ses restes effacés). La même image (même
 prompt, même graine) que l'ancien serveur, pixel pour pixel ; le moteur a reçu le même travail (son journal le dit).
-**Plus lent que l'ancien, pas résolu** : en passages alternés, image à chaud 19,6 et 19,3 s contre 9,7 et 14,8 s,
-à froid 45,8 et 50,6 s contre 32,9 et 35,9 s. L'écart est dans le moteur lui-même (le temps du premier pas et des
-poids remis sur la carte, mesurés par son journal), pas dans la création (copies, vérification, carte cédée : moins
-d'une seconde à chaud). À chercher dans le moteur et son lancement (étape 4) ; la machine était chargée par d'autres
-compilations pendant ces mesures, qui varient beaucoup d'un passage à l'autre (Rust à chaud de 15,3 à 24,1 s).
 
 **La vitesse est la même que l'ancien.** Un premier essai, sur deux passages, donnait Rust deux fois plus lent (image
 à chaud 19,6 et 19,3 s contre 9,7 et 14,8 s) : la machine était partagée. Remesuré le 15/12 au soir, serveurs lancés
