@@ -71,6 +71,8 @@ pub fn mesures_systeme() -> Mesures {
             let Some(sortie) = enfant.sortie() else {
                 return;
             };
+            // Il mesure tant que la page regarde : ce qu'il dit de ses erreurs ne doit jamais remplir son tuyau.
+            tokio::spawn(crate::commande::jeter(enfant.erreurs()));
             let mut lignes = Lignes::new(sortie);
             while let Ok(Some(ligne)) = lignes.suivante().await {
                 if envoi.send(ligne).is_err() {
