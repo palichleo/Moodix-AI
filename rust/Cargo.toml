@@ -22,6 +22,8 @@ axum = { version = "0.8", default-features = false, features = ["http1", "json",
 bytes = "1"
 clap = { version = "4", features = ["derive"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
+# La place libre et totale d'un disque (moodix-core::disque), sur les trois systèmes.
+fs4 = { version = "0.13", default-features = false, features = ["sync"] }
 hex = "0.4"
 hmac = "0.12"
 http-body-util = "0.1"
