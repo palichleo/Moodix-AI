@@ -15,10 +15,10 @@ use tokio::sync::oneshot;
 
 use super::{Arret, Conduite, Reponse};
 use crate::creations::{Accord, Contexte};
+use crate::evenement::EvenementTour;
 use crate::tour::{Attente, Effet, EtatTour};
 use moodix_agent::creation as mots;
 use moodix_agent::serie;
-use moodix_core::evenements::Genre as GenreEvenement;
 use moodix_core::{Code, Probleme};
 
 /// Le temps qu'une proposition qui part seule attend la page avant que le serveur ne la lance lui-même : la page la
@@ -225,7 +225,7 @@ impl Conduite {
             d.compteurs.lectures = moodix_agent::corps::LECTURES_PAR_TOUR;
         });
         self.ecrire(EtatTour::Outil, None, true).await?;
-        self.publier("plan", json!({"avant": avant}));
+        self.publier(EvenementTour::Plan { avant });
         Ok(true)
     }
 
@@ -255,7 +255,7 @@ impl Conduite {
             appelant["content"] = json!(mots);
             appelant["planned"] = json!(true);
         }
-        self.publier("texte", json!({"texte": mots}));
+        self.publier(EvenementTour::Texte { texte: mots.clone() });
         let mut demande = plan.demande;
         demande["autoAllow"] = json!(false);
         self.ecrire(EtatTour::Outil, None, true).await?;
@@ -377,7 +377,9 @@ impl Conduite {
         }
         if issue.refusee {
             self.ecrire(EtatTour::Outil, None, true).await?;
-            self.publier("refusee", json!({"question": question}));
+            self.publier(EvenementTour::Refusee {
+                question: question.clone(),
+            });
             return Ok(Apres::Fin);
         }
         // Le modèle de chat revient de la carte après une création ratée : pas revenu, le tour finit là.
@@ -431,7 +433,10 @@ impl Conduite {
     /// Le tour fini sans les mots de Moodix après sa création : ses prises restent, une ligne dit quand il répond
     /// (`quietEnd`).
     pub(super) fn fin_discrete(&mut self, nouvelle: bool) {
-        self.publier("fin-discrete", json!({"texte": mots::REPONDRA, "nouvelle": nouvelle}));
+        self.publier(EvenementTour::FinDiscrete {
+            texte: mots::REPONDRA.into(),
+            nouvelle,
+        });
     }
 
     /// Ce qu'une création ratée laisse : son résultat, et pourquoi le tour finit.
@@ -564,7 +569,9 @@ impl Conduite {
             })
         });
         self.ecrire(EtatTour::Attente, None, false).await.map_err(Rate::Echec)?;
-        self.publier("proposition", json!({"demande": demande}));
+        self.publier(EvenementTour::Proposition {
+            demande: demande.clone(),
+        });
         let annulation = self.vivant.annulation.clone();
         let mut attendre_la_page = seule;
         let travail = loop {
@@ -829,9 +836,11 @@ impl Conduite {
         let vivant = self.vivant.clone();
         let fil = self.services.fil.clone();
         let attend = move || {
-            fil.publier(
-                GenreEvenement::Tour,
-                json!({"id": vivant.id, "conversationId": vivant.conversation, "quoi": "attend-modele", "apres": true}),
+            crate::evenement::publier(
+                &fil,
+                &vivant.id,
+                &vivant.conversation,
+                &crate::evenement::EvenementTour::AttendModele { apres: true },
             );
         };
         let modeles = self.services.modeles.clone();
@@ -940,10 +949,9 @@ impl Conduite {
                 .await;
             if let Err(probleme) = gardee {
                 // La page le disait (« Analyse de galerie non enregistrée ») ; les autres prises restent à faire.
-                self.publier(
-                    "avertir",
-                    json!({"message": format!("Analyse de galerie non enregistrée : {}", probleme.texte())}),
-                );
+                self.publier(EvenementTour::Avertir {
+                    message: format!("Analyse de galerie non enregistrée : {}", probleme.texte()),
+                });
                 return;
             }
         }

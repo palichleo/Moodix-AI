@@ -15,6 +15,7 @@ use tokio::sync::{Mutex as MutexAsync, mpsc};
 use crate::contexte::{CatalogueDuChat, VueDuModele};
 use crate::creations::Creations;
 use crate::ecrit::texte_dit;
+use crate::evenement::EvenementTour;
 use crate::lectures;
 use crate::notes;
 use crate::passage::{self, Demande, Relais};
@@ -505,20 +506,25 @@ impl Relais for RelaisDuFil {
             etat.1.texte.push_str(mots);
             etat.1.raisonnement.push_str(raison);
         }
-        self.fil.publier(
-            GenreEvenement::Tour,
-            json!({"id": self.id, "conversationId": self.conversation, "quoi": "morceau", "morceau": valeur}),
+        crate::evenement::publier(
+            &self.fil,
+            &self.id,
+            &self.conversation,
+            &EvenementTour::Morceau {
+                morceau: valeur.clone(),
+            },
         );
     }
 }
 
 impl Conduite {
-    fn publier(&self, quoi: &str, plus: Value) {
-        let mut evenement = json!({"id": self.vivant.id, "conversationId": self.vivant.conversation, "quoi": quoi});
-        if let (Some(objet), Value::Object(plus)) = (evenement.as_object_mut(), plus) {
-            objet.extend(plus);
-        }
-        self.services.fil.publier(GenreEvenement::Tour, evenement);
+    fn publier(&self, evenement: EvenementTour) {
+        crate::evenement::publier(
+            &self.services.fil,
+            &self.vivant.id,
+            &self.vivant.conversation,
+            &evenement,
+        );
     }
 
     fn donnees(&self) -> Donnees {
@@ -607,7 +613,10 @@ impl Conduite {
                 json!({"id": self.vivant.conversation, "revision": self.revision, "title": resume.get("title")}),
             );
         }
-        self.publier("etat", json!({"etat": etat.nom(), "tour": vue_du_tour(&self.vivant.id, &self.vivant.conversation, etat, &donnees)}));
+        self.publier(EvenementTour::Etat {
+            etat,
+            tour: vue_du_tour(&self.vivant.id, &self.vivant.conversation, etat, &donnees),
+        });
         Ok(())
     }
 
@@ -688,9 +697,11 @@ impl Conduite {
         let vivant = self.vivant.clone();
         let fil = self.services.fil.clone();
         let attend = move || {
-            fil.publier(
-                GenreEvenement::Tour,
-                json!({"id": vivant.id, "conversationId": vivant.conversation, "quoi": "attend-modele"}),
+            crate::evenement::publier(
+                &fil,
+                &vivant.id,
+                &vivant.conversation,
+                &EvenementTour::AttendModele { apres: false },
             );
         };
         if let Err(probleme) = self.services.modeles.attendre_pret(&annulation, &attend).await {
@@ -805,7 +816,9 @@ impl Conduite {
                 d.raisonnement = sortie.raisonnement.clone();
             });
             if !sortie.retirees.is_empty() {
-                self.publier("references-retirees", json!({"references": sortie.retirees}));
+                self.publier(EvenementTour::ReferencesRetirees {
+                    references: sortie.retirees.clone(),
+                });
             }
             if sortie.coupe && sortie.texte.is_empty() && !self.regard && !briefing {
                 sortie.texte = if compteurs.outils {
@@ -814,7 +827,9 @@ impl Conduite {
                     notes::PLUS_DE_GENERATION.into()
                 };
                 self.changer(|d| d.texte = sortie.texte.clone());
-                self.publier("texte", json!({"texte": sortie.texte}));
+                self.publier(EvenementTour::Texte {
+                    texte: sortie.texte.clone(),
+                });
             }
             if self.silencieux && sortie.demande.is_none() {
                 self.changer(|d| {
@@ -822,7 +837,7 @@ impl Conduite {
                     d.raisonnement.clear();
                 });
                 if self.a_regarder.is_empty() {
-                    self.publier("silence", json!({}));
+                    self.publier(EvenementTour::Silence {});
                     return Ok(());
                 }
                 // Plus rien à créer : ce qu'il a créé lui est montré, sans outil.
@@ -852,7 +867,9 @@ impl Conduite {
                     d.raisonnement.clear();
                     d.note = notes::REFLEXION_TROP_LONGUE.into();
                 });
-                self.publier("redemande", json!({"note": notes::REFLEXION_TROP_LONGUE}));
+                self.publier(EvenementTour::Redemande {
+                    note: notes::REFLEXION_TROP_LONGUE.into(),
+                });
                 continue;
             }
             let Some(demande) = sortie.demande.take() else {
@@ -861,7 +878,7 @@ impl Conduite {
                         d.texte.clear();
                         d.raisonnement.clear();
                     });
-                    self.publier("silence", json!({}));
+                    self.publier(EvenementTour::Silence {});
                     return Ok(());
                 }
                 let redemande = self.donnees().compteurs.redemande;
@@ -873,7 +890,10 @@ impl Conduite {
                     String::new()
                 };
                 self.changer(|d| d.note = note.clone());
-                self.publier("fin-de-reponse", json!({"note": note, "fin": sortie.fin}));
+                self.publier(EvenementTour::FinDeReponse {
+                    note,
+                    fin: sortie.fin.clone(),
+                });
                 return Ok(());
             };
             if self.donnees().note.starts_with("Réflexion trop longue") {
@@ -898,7 +918,9 @@ impl Conduite {
                 d.raisonnement.clear();
             });
             self.ecrire(EtatTour::Outil, None, true).await?;
-            self.publier("appel", json!({"demande": demande.json()}));
+            self.publier(EvenementTour::Appel {
+                demande: demande.json(),
+            });
             let id = demande.id();
             match demande {
                 Demande::Invalide { message, .. } => {
@@ -961,10 +983,11 @@ impl Conduite {
                     let garde = notes::film_propose(&demande_du_film);
                     self.resultat(&id, garde.clone());
                     self.ecrire(EtatTour::Outil, None, true).await?;
-                    self.publier(
-                        "film",
-                        json!({"demande": json, "garde": self.messages.last(), "mots": self.messages[rang]["content"]}),
-                    );
+                    self.publier(EvenementTour::Film {
+                        demande: json,
+                        garde: self.messages.last().cloned().unwrap_or(Value::Null),
+                        mots: self.messages[rang]["content"].clone(),
+                    });
                     return Ok(());
                 }
                 Demande::Sortie(prise) => {
@@ -1055,7 +1078,7 @@ impl Conduite {
     async fn vue_suivante(&mut self, etat: EtatTour) -> Result<(), Probleme> {
         self.ecrire(etat, None, true).await?;
         let note = self.donnees().note;
-        self.publier("suite", json!({"note": note}));
+        self.publier(EvenementTour::Suite { note });
         self.changer(|d| d.note.clear());
         Ok(())
     }
@@ -1152,7 +1175,9 @@ impl Conduite {
             self.changer(|d| d.compteurs.lectures = LECTURES_PAR_TOUR);
             return Ok(());
         }
-        self.publier("note", json!({"note": "Consultation de la sortie…"}));
+        self.publier(EvenementTour::Note {
+            note: "Consultation de la sortie…".into(),
+        });
         let ici = conversation
             .as_ref()
             .and_then(Value::as_str)
@@ -1213,10 +1238,9 @@ impl Conduite {
             return Ok(lue);
         }
         if dire {
-            self.publier(
-                "note",
-                json!({"note": "Préparation d’une copie compressée de la sortie…"}),
-            );
+            self.publier(EvenementTour::Note {
+                note: "Préparation d’une copie compressée de la sortie…".into(),
+            });
         }
         let id = arguments
             .get("run_id")
@@ -1250,7 +1274,9 @@ impl Conduite {
             self.changer(|d| d.compteurs.lectures = LECTURES_PAR_TOUR);
             return Ok(());
         }
-        self.publier("note", json!({"note": "Consultation des prises…"}));
+        self.publier(EvenementTour::Note {
+            note: "Consultation des prises…".into(),
+        });
         self.ecrire(EtatTour::Effet, Some(&Effet::Lecture { appel: appel.into() }), false)
             .await?;
         let mut regardees: Vec<(Value, lectures::Lue)> = Vec::new();
@@ -1331,7 +1357,9 @@ impl Conduite {
 
     /// Des références regardées (`resource`) : ce que chacune est, puis ses images.
     async fn lire_des_references(&mut self, appel: &str, ids: &[String], note: Option<&str>) -> Result<(), Probleme> {
-        self.publier("note", json!({"note": "Consultation des références…"}));
+        self.publier(EvenementTour::Note {
+            note: "Consultation des références…".into(),
+        });
         self.ecrire(EtatTour::Effet, Some(&Effet::References { appel: appel.into() }), false)
             .await?;
         let mut choisies = Vec::new();
