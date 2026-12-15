@@ -356,17 +356,22 @@ impl Telechargements {
         self.tache().etat.clone()
     }
 
-    fn jeton_lu(&self) -> Result<String, Probleme> {
-        Ok(self
-            .coffre
-            .lire(NomDeCle::HuggingFace)?
-            .filter(|jeton| jeton_valide(jeton))
-            .unwrap_or_default())
+    /// Le jeton gardé, ou rien. Un coffre du système qui ne répond pas (un trousseau verrouillé, une invite refusée)
+    /// compte comme sans jeton, comme l'ancien fichier illisible : la page Modèles et les téléchargements qui n'en
+    /// demandent pas restent possibles.
+    fn jeton_lu(&self) -> String {
+        match self.coffre.lire(NomDeCle::HuggingFace) {
+            Ok(jeton) => jeton.filter(|jeton| jeton_valide(jeton)).unwrap_or_default(),
+            Err(probleme) => {
+                tracing::warn!("coffre des clés : le jeton Hugging Face ne se lit pas ({probleme})");
+                String::new()
+            }
+        }
     }
 
     /// Un jeton Hugging Face est gardé (jamais le jeton lui-même).
     pub fn a_un_jeton(&self) -> Result<bool, Probleme> {
-        Ok(!self.jeton_lu()?.is_empty())
+        Ok(!self.jeton_lu().is_empty())
     }
 
     /// Garde le jeton Hugging Face dans le coffre ; vide, il est retiré. Rend s'il y en a un.
@@ -635,7 +640,7 @@ impl Telechargements {
                 .avec("noms", restreintes.join(", "))
                 .avec("pronom", if plusieurs { "les" } else { "la" }));
         }
-        let jeton = self.jeton_lu()?;
+        let jeton = self.jeton_lu();
         let page = manquants
             .iter()
             .filter_map(|manquant| manquant.source.as_ref()?.page.clone())

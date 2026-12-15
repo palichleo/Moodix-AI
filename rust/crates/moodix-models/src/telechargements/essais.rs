@@ -162,6 +162,10 @@ fn catalogue_par_defaut() -> Value {
 }
 
 async fn banc(catalogue: Value, libre: u64) -> Banc {
+    banc_avec(catalogue, libre, Arc::new(CoffreEnMemoire::default())).await
+}
+
+async fn banc_avec(catalogue: Value, libre: u64, coffre: Arc<dyn Coffre>) -> Banc {
     let dossier = tempfile::tempdir().unwrap();
     let modeles = dossier.path().join("models");
     let (adresse, hub) = hub().await;
@@ -175,13 +179,8 @@ async fn banc(catalogue: Value, libre: u64) -> Banc {
             "text_encoders"
         }))
     });
-    let mut telechargements = Telechargements::new(
-        catalogue,
-        registre.clone(),
-        dossier_de,
-        Arc::new(CoffreEnMemoire::default()),
-    )
-    .avec_place(Arc::new(move |_: &Path| Ok(Place { libre, totale: libre })));
+    let mut telechargements = Telechargements::new(catalogue, registre.clone(), dossier_de, coffre)
+        .avec_place(Arc::new(move |_: &Path| Ok(Place { libre, totale: libre })));
     telechargements.hub = adresse;
     telechargements.pauses = vec![Duration::from_millis(5); 5];
     Banc {
@@ -472,6 +471,45 @@ async fn une_source_protegee_demande_le_jeton_envoye_au_hub_seulement() {
     assert_eq!(banc.recues()[0].jeton.as_deref(), Some("Bearer hf_abcdefghijklmnop"));
     assert!(!banc.telechargements.garder_jeton(&json!("")).unwrap());
     assert!(!banc.telechargements.a_un_jeton().unwrap());
+}
+
+/// Un coffre du système qui ne répond pas (un trousseau verrouillé sous Linux, une invite refusée, le service
+/// arrêté).
+struct CoffreEnPanne;
+
+impl Coffre for CoffreEnPanne {
+    fn lire(&self, _cle: NomDeCle) -> Result<Option<String>, Probleme> {
+        Err(Probleme::interne("trousseau verrouillé"))
+    }
+
+    fn ecrire(&self, _cle: NomDeCle, _valeur: &str) -> Result<(), Probleme> {
+        Err(Probleme::interne("trousseau verrouillé"))
+    }
+
+    fn effacer(&self, _cle: NomDeCle) -> Result<(), Probleme> {
+        Err(Probleme::interne("trousseau verrouillé"))
+    }
+
+    fn lieu(&self) -> moodix_core::coffre::Lieu {
+        moodix_core::coffre::Lieu::Systeme
+    }
+}
+
+/// Comme l'ancien serveur avec un fichier du jeton illisible : sans jeton lu, ce qui manque se dit et ce qui n'en
+/// demande pas se télécharge ; seul garder un jeton dit l'erreur.
+#[tokio::test]
+async fn un_coffre_qui_ne_repond_pas_ne_compte_que_comme_un_jeton_absent() {
+    let banc = banc_avec(catalogue_par_defaut(), TOUT, Arc::new(CoffreEnPanne)).await;
+    assert!(!banc.telechargements.a_un_jeton().unwrap());
+    let offres = banc.telechargements.offres(&[(&krea(), true, false)]).unwrap();
+    assert_eq!(offres["krea"]["needsToken"], false);
+    banc.telechargements.commencer(&krea(), true, false).await.unwrap();
+    assert_eq!(banc.fin().await.state, EtatTache::Done);
+    assert!(
+        banc.telechargements
+            .garder_jeton(&json!("hf_abcdefghijklmnop"))
+            .is_err()
+    );
 }
 
 #[tokio::test]
