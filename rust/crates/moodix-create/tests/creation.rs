@@ -1,0 +1,340 @@
+//! La création de la demande à la prise rangée (d'après tests/native-generation-integration.mjs et les essais de
+//! ToolRuntime), contre le moteur factice de `commun` : une image faite et rangée, deux acceptations qui n'en lancent
+//! qu'une, une création arrêtée qui ne laisse rien, une prise rangée quand la conversation est partie ou la page
+//! fermée, et retrouvée au lancement quand le serveur a été tué juste après le fichier ; un choix de l'utilisateur
+//! jamais changé en silence.
+
+#![cfg(test)]
+
+mod commun;
+
+use std::time::Duration;
+
+use commun::{Banc, Conduite, banc_dans, workflow_de};
+use moodix_create::demande::Contexte;
+use moodix_create::execution::Acceptation;
+use moodix_store::{en_cours, prises};
+use serde_json::{Value, json};
+
+const CONVERSATION: &str = "11111111-1111-4111-8111-111111111111";
+
+fn appel(nom: &str, arguments: Value) -> Value {
+    json!({
+        "id": "call_essai000000000000000001",
+        "type": "function",
+        "function": { "name": nom, "arguments": arguments.to_string() },
+    })
+}
+
+fn a_la_main() -> Contexte {
+    Contexte {
+        conversation: CONVERSATION.into(),
+        tour: uuid::Uuid::new_v4().to_string(),
+        a_la_main: true,
+        ..Contexte::default()
+    }
+}
+
+async fn proposer_une_image(banc: &Banc, graine: u64) -> Value {
+    banc.createur
+        .proposer(
+            &[appel(
+                "create_image",
+                json!({ "prompt": "Un renard dans la neige", "workflow": workflow_de("krea2"), "seed": graine }),
+            )],
+            a_la_main(),
+        )
+        .await
+        .unwrap()
+}
+
+fn accepter(proposee: &Value, onglet: &str) -> Acceptation {
+    Acceptation {
+        id: proposee["requestId"].as_str().unwrap().into(),
+        permission: Some("once".into()),
+        jeton: proposee["approvalToken"].as_str().map(str::to_string),
+        studio: true,
+        onglet: onglet.into(),
+        bobine: None,
+    }
+}
+
+async fn attendre(banc: &Banc) -> Value {
+    for _ in 0..400 {
+        if let Some(etat) = banc.createur.etat_dit(false)
+            && matches!(etat["state"].as_str(), Some("done" | "error" | "cancelled"))
+        {
+            return etat;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("la création ne finit pas : {:?}", banc.createur.etat_dit(false));
+}
+
+async fn en_cours(banc: &Banc) -> Vec<en_cours::EnCours> {
+    banc.base.faire(|c| en_cours::toutes(c)).await.unwrap()
+}
+
+#[tokio::test]
+async fn une_image_faite_est_rangee_meme_la_page_fermee() {
+    let dossier = tempfile::tempdir().unwrap();
+    let banc = banc_dans(dossier.path());
+    let proposee = proposer_une_image(&banc, 42).await;
+    assert_eq!(proposee["tool"], "create_image");
+    assert_eq!(proposee["plan"]["parameters"]["seed"], 42);
+    banc.createur.accepter(accepter(&proposee, "onglet-1")).await.unwrap();
+    // La page se ferme : la création va au bout, et la prise est rangée par le serveur.
+    banc.createur.parti("onglet-1");
+    let fini = attendre(&banc).await;
+    assert_eq!(fini["state"], "done", "{fini}");
+    assert_eq!(fini["ownerLeft"], true);
+    let fiche = fini["record"].clone();
+    assert_eq!(fiche["callId"], "call_essai000000000000000001");
+    assert_eq!(fiche["parameters"]["seed"], 42);
+    assert_eq!(fiche["parameters"]["seed_given"], true);
+    let source = &fiche["outputs"][0]["source"];
+    assert_eq!(source["subfolder"], "image");
+    let session = std::sync::Arc::default();
+    let id = fiche["id"].as_str().unwrap().to_string();
+    let lue = banc
+        .base
+        .faire(move |c| prises::obtenir(c, &session, CONVERSATION, &id, false))
+        .await
+        .unwrap();
+    assert_eq!(lue["outputs"][0]["take"], 1);
+    assert!(en_cours(&banc).await.is_empty(), "plus rien à reprendre");
+    // Le moteur a reçu un travail, la graine de l'utilisateur, le nom du fichier à venir.
+    let recus = banc.moteur.recus();
+    assert_eq!(recus.len(), 1);
+    assert_eq!(recus[0]["parameters"]["seed"], 42);
+    assert_eq!(recus[0]["parameters"]["prompt"], "Un renard dans la neige");
+    assert!(recus[0]["outputName"].as_str().unwrap().contains("krea-2"));
+}
+
+#[tokio::test]
+async fn deux_acceptations_de_la_meme_proposition_n_en_lancent_qu_une() {
+    let dossier = tempfile::tempdir().unwrap();
+    let banc = banc_dans(dossier.path());
+    *banc.moteur.conduite.lock().unwrap() = Conduite::Attend;
+    let proposee = proposer_une_image(&banc, 7).await;
+    let (un, deux) = tokio::join!(
+        banc.createur.accepter(accepter(&proposee, "")),
+        banc.createur.accepter(accepter(&proposee, ""))
+    );
+    assert!(un.is_ok() != deux.is_ok(), "{un:?} / {deux:?}");
+    let refus = un.err().or(deux.err()).unwrap();
+    assert!(
+        matches!(
+            refus.texte().as_str(),
+            "Une opération GPU est déjà en cours." | "Cet appel a expiré. Relancez la demande."
+        ),
+        "{}",
+        refus.texte()
+    );
+    banc.moteur.relache.notify_one();
+    let fini = attendre(&banc).await;
+    assert_eq!(fini["state"], "done");
+    assert_eq!(banc.moteur.recus().len(), 1);
+    // Acceptée, la proposition n'est plus : une troisième acceptation le dit.
+    let encore = banc.createur.accepter(accepter(&proposee, "")).await.unwrap_err();
+    assert_eq!(encore.texte(), "Cet appel a expiré. Relancez la demande.");
+}
+
+#[tokio::test]
+async fn une_creation_arretee_rend_la_carte_sans_fichier_ni_prise() {
+    let dossier = tempfile::tempdir().unwrap();
+    let banc = banc_dans(dossier.path());
+    *banc.moteur.conduite.lock().unwrap() = Conduite::Attend;
+    let proposee = proposer_une_image(&banc, 3).await;
+    let partie = banc.createur.accepter(accepter(&proposee, "")).await.unwrap();
+    let travail = partie["id"].as_str().unwrap().to_string();
+    while banc.moteur.recus().is_empty() {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert!(banc.createur.active());
+    assert_eq!(en_cours(&banc).await.len(), 1, "gardée avant le moteur");
+    banc.createur.arreter(None, Some(&travail)).unwrap();
+    let fini = attendre(&banc).await;
+    assert_eq!(fini["state"], "cancelled");
+    assert_eq!(fini["error"], "Génération arrêtée.");
+    assert!(fini.get("record").is_none());
+    assert!(!banc.createur.active(), "la carte est rendue");
+    assert!(en_cours(&banc).await.is_empty());
+    let nom = banc.moteur.recus()[0]["outputName"].as_str().unwrap().to_string();
+    let sorties = dossier.path().join("sorties");
+    assert!(
+        !sorties.join(format!("{nom}.png.tmp")).exists(),
+        "rien d'écrit à moitié"
+    );
+    assert!(!sorties.join("image").join(format!("{nom}.png")).exists());
+    let session = std::sync::Arc::default();
+    let prises = banc
+        .base
+        .faire(move |c| prises::liste(c, &session, CONVERSATION, false, false))
+        .await
+        .unwrap();
+    assert!(prises.is_empty(), "aucune prise fantôme");
+    // Une autre création peut partir.
+    *banc.moteur.conduite.lock().unwrap() = Conduite::Reussit;
+    let seconde = proposer_une_image(&banc, 4).await;
+    banc.createur.accepter(accepter(&seconde, "")).await.unwrap();
+    assert_eq!(attendre(&banc).await["state"], "done");
+}
+
+#[tokio::test]
+async fn la_prise_est_rangee_meme_si_sa_conversation_est_partie() {
+    let dossier = tempfile::tempdir().unwrap();
+    let banc = banc_dans(dossier.path());
+    *banc.moteur.conduite.lock().unwrap() = Conduite::Attend;
+    let proposee = proposer_une_image(&banc, 5).await;
+    banc.createur.accepter(accepter(&proposee, "")).await.unwrap();
+    while banc.moteur.recus().is_empty() {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    // La conversation est supprimée pendant la création (ce que le serveur dit à la création).
+    banc.createur.oublier_conversation(CONVERSATION);
+    banc.moteur.relache.notify_one();
+    let fini = attendre(&banc).await;
+    assert_eq!(fini["state"], "done", "{fini}");
+    let id = fini["record"]["id"].as_str().unwrap().to_string();
+    let nombre: i64 = banc
+        .base
+        .avec(move |c| c.query_row("SELECT COUNT(*) FROM creations WHERE id = ?1", [id], |l| l.get(0)))
+        .await
+        .unwrap();
+    assert_eq!(nombre, 1, "le fichier créé est rangé");
+}
+
+#[tokio::test]
+async fn une_prise_faite_quand_le_serveur_est_tue_est_retrouvee_au_lancement() {
+    let dossier = tempfile::tempdir().unwrap();
+    let id_de_la_prise;
+    {
+        let banc = banc_dans(dossier.path());
+        *banc.moteur.conduite.lock().unwrap() = Conduite::EcritPuisSeTait;
+        let proposee = proposer_une_image(&banc, 9).await;
+        let partie = banc.createur.accepter(accepter(&proposee, "")).await.unwrap();
+        id_de_la_prise = partie["id"].as_str().unwrap().to_string();
+        while banc.moteur.recus().is_empty() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        // Le serveur est tué : rien d'autre ne se fait (ni rangement, ni arrêt).
+        assert_eq!(en_cours(&banc).await.len(), 1);
+        std::mem::forget(banc);
+    }
+    let relance = banc_dans(dossier.path());
+    let reprise = relance.createur.reprendre_au_lancement().await.unwrap();
+    assert_eq!(reprise.rangees, vec![id_de_la_prise.clone()]);
+    assert!(en_cours(&relance).await.is_empty());
+    let session = std::sync::Arc::default();
+    let id = id_de_la_prise.clone();
+    let lue = relance
+        .base
+        .faire(move |c| prises::obtenir(c, &session, CONVERSATION, &id, false))
+        .await
+        .unwrap();
+    assert_eq!(lue["callId"], "call_essai000000000000000001");
+    assert_eq!(lue["parameters"]["seed"], 9);
+    assert_eq!(lue["outputs"][0]["take"], 1);
+    // Reprise deux fois : c'est la même prise.
+    let encore = relance.createur.reprendre_au_lancement().await.unwrap();
+    assert!(encore.rangees.is_empty());
+}
+
+#[tokio::test]
+async fn une_creation_que_le_moteur_n_a_pas_faite_est_oubliee_au_lancement() {
+    let dossier = tempfile::tempdir().unwrap();
+    {
+        let banc = banc_dans(dossier.path());
+        *banc.moteur.conduite.lock().unwrap() = Conduite::Attend;
+        let proposee = proposer_une_image(&banc, 10).await;
+        banc.createur.accepter(accepter(&proposee, "")).await.unwrap();
+        while banc.moteur.recus().is_empty() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        std::mem::forget(banc);
+    }
+    let relance = banc_dans(dossier.path());
+    let reprise = relance.createur.reprendre_au_lancement().await.unwrap();
+    assert!(reprise.rangees.is_empty());
+    assert_eq!(reprise.oubliees.len(), 1);
+    assert!(en_cours(&relance).await.is_empty());
+    let restes: Vec<_> = std::fs::read_dir(dossier.path().join("sorties"))
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+        .collect();
+    assert!(restes.is_empty(), "le fichier à moitié écrit est effacé");
+}
+
+#[tokio::test]
+async fn un_choix_de_l_utilisateur_n_est_jamais_change_en_silence() {
+    let dossier = tempfile::tempdir().unwrap();
+    let banc = banc_dans(dossier.path());
+    let proposee = proposer_une_image(&banc, 1234).await;
+    // La taille changée sur la carte : la création la garde, la graine aussi.
+    let revue = banc
+        .createur
+        .reviser(&json!({
+            "requestId": proposee["requestId"],
+            "approvalToken": proposee["approvalToken"],
+            "edits": { "width": 1344, "height": 768 },
+        }))
+        .await
+        .unwrap();
+    assert_eq!(revue["plan"]["parameters"]["width"], 1344);
+    assert_eq!(revue["plan"]["parameters"]["seed"], 1234);
+    assert_ne!(revue["requestId"], proposee["requestId"], "une nouvelle proposition");
+    banc.createur.accepter(accepter(&revue, "")).await.unwrap();
+    let fini = attendre(&banc).await;
+    assert_eq!(fini["state"], "done", "{fini}");
+    let recu = &banc.moteur.recus()[0];
+    assert_eq!(recu["parameters"]["width"], 1344);
+    assert_eq!(recu["parameters"]["height"], 768);
+    assert_eq!(recu["parameters"]["seed"], 1234);
+    assert_eq!(fini["record"]["parameters"]["user_overrides"]["width"], 1344);
+    // Un modèle nommé qui ne fait pas ce verbe est refusé en mots, jamais remplacé par un autre.
+    let refus = banc
+        .createur
+        .proposer(
+            &[appel(
+                "create_image",
+                json!({ "prompt": "x", "workflow": workflow_de("ltx25") }),
+            )],
+            a_la_main(),
+        )
+        .await
+        .unwrap_err();
+    assert!(refus.texte().starts_with("Le workflow "), "{}", refus.texte());
+}
+
+#[tokio::test]
+async fn une_serie_propose_ses_images_une_a_une() {
+    let dossier = tempfile::tempdir().unwrap();
+    let banc = banc_dans(dossier.path());
+    let premiere = banc
+        .createur
+        .proposer(
+            &[appel(
+                "create_image",
+                json!({ "prompt": "Un chat", "series": ["Un chien"], "workflow": workflow_de("krea2") }),
+            )],
+            a_la_main(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(premiere["series"]["total"], 2);
+    let serie = premiere["series"]["id"].as_str().unwrap().to_string();
+    banc.createur.accepter(accepter(&premiere, "")).await.unwrap();
+    assert_eq!(attendre(&banc).await["state"], "done");
+    let seconde = banc.createur.suivante(&serie).await.unwrap();
+    assert_eq!(seconde["series"]["index"], 2);
+    assert_eq!(seconde["autoAllow"], true, "elle suit la première");
+    assert_eq!(seconde["plan"]["prompt"], "Un chien");
+    let fin = banc.createur.suivante(&serie).await.unwrap_err();
+    assert_eq!(
+        fin.texte(),
+        "Cette série est terminée ou a expiré : redemandez les images qui manquent."
+    );
+}
