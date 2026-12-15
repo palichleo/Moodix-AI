@@ -144,7 +144,7 @@ async function derouler(scenario, sorte, choix, racine, relais) {
   const serveur = await demarrer(sorte === 'nouveau' ? 'nouveau' : 'ancien', dossiers, {
     depot,
     moodix: choix.nouveau,
-    cloud: cloud?.adresses ?? null,
+    cloud: cloud?.base ?? null,
   });
   const ctx = normaliser.contexte([
     [dossiers.donnees, '<donnees>'],

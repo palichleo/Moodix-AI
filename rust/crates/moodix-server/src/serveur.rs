@@ -155,7 +155,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         file.clone(),
         dossiers.sorties.clone(),
         moodix_create::distant::Options {
-            adresses: moodix_create::distant::Adresses::reglees(),
+            adresses: moodix_create::distant::Adresses::du_lancement(),
             ..moodix_create::distant::Options::default()
         },
     );

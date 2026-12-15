@@ -549,42 +549,44 @@ async fn vers_le_fichier(reponse: reqwest::Response, chemin: &Path) -> Result<(u
     ecrit
 }
 
-/// Les adresses des services réglées pour le développement : `MOODIX_FOURNISSEURS`, un objet JSON `{ "<nom>":
-/// "http://127.0.0.1:<port>/…" }`, lu seulement dans une compilation de mise au point, et seulement vers cette
-/// machine. Une compilation livrée ne parle qu'aux vrais services.
-pub fn adresses_reglees() -> Vec<(String, String)> {
+/// La variable de développement qui fait viser un faux fournisseur, le même pour tous les services distants (les
+/// modèles de chat distants la lisent aussi, sous la même forme).
+pub const VARIABLE_FAUX_FOURNISSEUR: &str = "MOODIX_FOURNISSEURS";
+
+/// Le faux fournisseur de la mise au point : `MOODIX_FOURNISSEURS=http://127.0.0.1:<port>`, chaque service sous son
+/// chemin (`/openrouter/api/v1`, `/runware/v1`…). Lu seulement dans une compilation de mise au point, et seulement
+/// cette forme ; une compilation livrée ne parle qu'aux vrais services.
+pub fn faux_fournisseur() -> Option<String> {
     #[cfg(debug_assertions)]
     {
-        let Ok(texte) = std::env::var("MOODIX_FOURNISSEURS") else {
-            return Vec::new();
-        };
-        let Ok(Value::Object(lues)) = serde_json::from_str::<Value>(&texte) else {
-            tracing::warn!("MOODIX_FOURNISSEURS ne se lit pas : aucune adresse réglée");
-            return Vec::new();
-        };
-        let mut reglees = Vec::new();
-        for (nom, adresse) in lues {
-            let Some(adresse) = adresse.as_str() else { continue };
-            if adresse_de_cette_machine(adresse) {
-                // (Sans l'adresse : le lanceur lit la première adresse de 127.0.0.1 que le serveur écrit.)
-                tracing::warn!("Service « {nom} » réglé vers un faux service de cette machine (mise au point)");
-                reglees.push((nom, adresse.to_owned()));
-            } else {
-                tracing::warn!("Service « {nom} » : seule une adresse http://127.0.0.1 se règle");
-            }
+        let base = std::env::var(VARIABLE_FAUX_FOURNISSEUR).ok()?;
+        if !base_du_faux(&base) {
+            tracing::warn!(
+                "{VARIABLE_FAUX_FOURNISSEUR} ignorée : seule une adresse http://127.0.0.1:<port> est acceptée"
+            );
+            return None;
         }
-        reglees
+        // (Sans « http:// » : le lanceur lit la première adresse de 127.0.0.1 que le serveur écrit.)
+        let ou = base.trim_start_matches("http://").trim_end_matches('/');
+        tracing::warn!("Services distants : le faux fournisseur, sur {ou} ({VARIABLE_FAUX_FOURNISSEUR})");
+        Some(base.trim_end_matches('/').to_owned())
     }
     #[cfg(not(debug_assertions))]
     {
-        Vec::new()
+        None
     }
 }
 
-/// `http://127.0.0.1:<port>…` seulement.
-pub fn adresse_de_cette_machine(adresse: &str) -> bool {
-    Url::parse(adresse).is_ok_and(|lue| {
-        lue.scheme() == "http" && matches!(lue.host(), Some(url::Host::Ipv4(ip)) if ip == Ipv4Addr::LOCALHOST)
+/// `http://127.0.0.1:<port>`, sans chemin, paramètres ni nom d'utilisateur : rien d'autre.
+pub fn base_du_faux(base: &str) -> bool {
+    Url::parse(base).is_ok_and(|adresse| {
+        adresse.scheme() == "http"
+            && adresse.host_str() == Some("127.0.0.1")
+            && adresse.port().is_some()
+            && adresse.path() == "/"
+            && adresse.query().is_none()
+            && adresse.username().is_empty()
+            && adresse.password().is_none()
     })
 }
 
@@ -639,11 +641,21 @@ mod essais {
     }
 
     #[test]
-    fn seule_cette_machine_se_regle() {
-        assert!(adresse_de_cette_machine("http://127.0.0.1:4000/api/v1"));
-        assert!(!adresse_de_cette_machine("https://127.0.0.1:4000/api/v1"));
-        assert!(!adresse_de_cette_machine("http://localhost:4000/"));
-        assert!(!adresse_de_cette_machine("http://openrouter.ai/api/v1"));
+    fn seul_le_faux_sur_cette_machine_se_regle() {
+        assert!(base_du_faux("http://127.0.0.1:4567"));
+        assert!(base_du_faux("http://127.0.0.1:4567/"));
+        for refusee in [
+            "https://127.0.0.1:4567",
+            "http://localhost:4567",
+            "http://127.0.0.2:4567",
+            "http://example.com:80",
+            "http://127.0.0.1",
+            "http://127.0.0.1:4567/ailleurs",
+            "http://127.0.0.1:4567/?a=b",
+            "http://a:b@127.0.0.1:4567",
+        ] {
+            assert!(!base_du_faux(refusee), "{refusee}");
+        }
     }
 
     #[test]

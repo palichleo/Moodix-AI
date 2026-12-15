@@ -75,18 +75,21 @@ pub struct Adresses {
 }
 
 impl Adresses {
-    /// Celles de `MOODIX_FOURNISSEURS` (mise au point seulement) : « openrouter », « runware », « runware-catalogue ».
-    pub fn reglees() -> Adresses {
-        let mut adresses = Adresses::default();
-        for (nom, adresse) in moodix_net::service::adresses_reglees() {
-            match nom.as_str() {
-                "openrouter" => adresses.openrouter = Some(adresse),
-                "runware" => adresses.runware = Some(adresse),
-                "runware-catalogue" => adresses.runware_catalogue = Some(adresse),
-                _ => {}
-            }
+    /// Celles du lancement : les vraies, ou le faux fournisseur de la mise au point (`MOODIX_FOURNISSEURS`), chaque
+    /// service sous son chemin : OpenRouter comme pour le chat (`/openrouter/api/v1`), Runware sous `/runware`.
+    pub fn du_lancement() -> Adresses {
+        moodix_net::service::faux_fournisseur()
+            .map(|base| Adresses::du_faux(&base))
+            .unwrap_or_default()
+    }
+
+    /// Le faux fournisseur à `base` (`http://127.0.0.1:<port>`).
+    pub fn du_faux(base: &str) -> Adresses {
+        Adresses {
+            openrouter: Some(format!("{base}/openrouter/api/v1")),
+            runware: Some(format!("{base}/runware/v1")),
+            runware_catalogue: Some(format!("{base}/runware/docs/models")),
         }
-        adresses
     }
 
     pub fn base(&self, compte: Compte) -> String {

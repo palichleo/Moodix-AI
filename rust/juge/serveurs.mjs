@@ -97,9 +97,9 @@ export function demander(url, { methode = 'GET', chemin = '/', entetes = {}, cor
 
 /**
  * Démarre un serveur : `sorte` 'ancien' (server.mjs du dépôt `depot`) ou 'nouveau' (le programme `moodix`).
- * `cloud` : les adresses des faux services de création cloud (`{ openrouter, runware, 'runware-catalogue' }`),
- * données à l'ancien par `createApplication({ cloud })` et au nouveau par `MOODIX_FOURNISSEURS` (une compilation de
- * mise au point, des adresses de 127.0.0.1 seulement). { sorte, url, jeton, fermer }.
+ * `cloud` : l'adresse des faux services de création cloud (`http://127.0.0.1:<port>`, OpenRouter sous `/openrouter`,
+ * Runware sous `/runware`), donnée à l'ancien par `createApplication({ cloud })` et au nouveau par
+ * `MOODIX_FOURNISSEURS` (une compilation de mise au point seulement). { sorte, url, jeton, fermer }.
  */
 export async function demarrer(sorte, dossiers, { depot, moodix, cloud = null }) {
   let processus;
@@ -114,7 +114,7 @@ export async function demarrer(sorte, dossiers, { depot, moodix, cloud = null })
         '--input-type=module',
         '-e',
         `const { createApplication } = await import(${JSON.stringify(serveur)});
-         const app = await createApplication({ port: 0, dataDir: ${JSON.stringify(dossiers.donnees)}, modelsDir: ${JSON.stringify(dossiers.modeles)}, builtinWorkflowDir: ${JSON.stringify(integres)}${cloud ? ', cloud: ' + JSON.stringify({ bases: { openrouter: cloud.openrouter, runware: cloud.runware }, catalogBases: { runware: cloud['runware-catalogue'] } }) : ''} });
+         const app = await createApplication({ port: 0, dataDir: ${JSON.stringify(dossiers.donnees)}, modelsDir: ${JSON.stringify(dossiers.modeles)}, builtinWorkflowDir: ${JSON.stringify(integres)}${cloud ? ', cloud: ' + JSON.stringify({ bases: { openrouter: cloud + '/openrouter/api/v1', runware: cloud + '/runware/v1' }, catalogBases: { runware: cloud + '/runware/docs/models' } }) : ''} });
          console.log('Adresse ' + app.url);`,
       ],
       { cwd: depot, stdio: ['ignore', 'pipe', 'pipe'] },
@@ -135,7 +135,7 @@ export async function demarrer(sorte, dossiers, { depot, moodix, cloud = null })
           ...process.env,
           RUST_LOG: 'warn',
           MOODIX_COFFRE: 'memoire',
-          ...(cloud ? { MOODIX_FOURNISSEURS: JSON.stringify(cloud) } : {}),
+          ...(cloud ? { MOODIX_FOURNISSEURS: cloud } : {}),
         },
       },
     );
