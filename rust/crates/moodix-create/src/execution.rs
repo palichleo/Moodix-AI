@@ -159,10 +159,24 @@ impl Createur {
         if proposition.maquette == Some(Maquette::Demandee) {
             return Err(Probleme::new(Code::MaquettePasPrete));
         }
+        // La dictée ou la voix qui se charge sur la carte : la création attend la fin de ce chargement (quelques
+        // secondes), puis les fait partir comme avant (`ceder`). Tout autre travail sur la carte la refuse.
+        let carte = moodix_core::file::Lieu::Carte(self.options().carte);
+        let chargement = self.options().file.vue().iter().any(|vue| {
+            matches!(
+                vue.genre,
+                moodix_core::file::Genre::Dictee | moodix_core::file::Genre::Voix
+            ) && vue.lieux.contains(&carte)
+        });
+        let politique = if chargement {
+            Politique::Attendre
+        } else {
+            Politique::SiLibre
+        };
         let place = self
             .options()
             .file
-            .prendre(demande, Politique::SiLibre)
+            .prendre(demande, politique)
             .await
             .map_err(|refus| match refus {
                 Refus::Fermee => Probleme::new(Code::ApplicationFermeture),

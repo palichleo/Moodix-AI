@@ -110,6 +110,11 @@ impl Moteurs {
         ));
         let builds_du_chat = dossiers.donnees.join("engines").join("llama.cpp");
         let builds_de_la_dictee = dossiers.donnees.join("engines").join("dictation");
+        // La carte des créations : la dictée et la voix ne la prennent que le temps de s'y charger.
+        let dans_la_file = moodix_engines::place::DansLaFile {
+            file: file.clone(),
+            carte: 0,
+        };
         let occupee = {
             let file = file.clone();
             Arc::new(move || creation_en_cours(&file)) as Arc<dyn Fn() -> bool + Send + Sync>
@@ -133,6 +138,7 @@ impl Moteurs {
             ou: Arc::new(|| None),
             moteur: moteur(Some(avertir.clone())),
             repos: dictee::REPOS,
+            file: Some(dans_la_file.clone()),
         });
         let voix = Voix::new(voix::Options {
             donnees: dossiers.donnees.clone(),
@@ -144,6 +150,7 @@ impl Moteurs {
             lire_carte: moodix_engines::llama::carte::carte_systeme(),
             moteur: moteur(Some(avertir.clone())),
             repos: voix::REPOS,
+            file: Some(dans_la_file),
         });
         Moteurs {
             chat: moteur(Some(avertir)),
@@ -760,7 +767,9 @@ async fn voix_dire(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) ->
         "createdAt": moodix_store::instants::maintenant(),
         "outputs": [{ "source": { "filename": nom, "subfolder": "son", "type": "output" } }],
     });
-    Ok(json(StatusCode::OK, &json!({ "record": garder(&etat, fiche).await? })))
+    let rangee = garder(&etat, fiche).await?;
+    estampiller(&etat, &rangee).await;
+    Ok(json(StatusCode::OK, &json!({ "record": rangee })))
 }
 
 /// Le texte coupé sans toucher ses espaces (`trim().slice(0, n)`).
@@ -951,4 +960,24 @@ fn valeurs_des_llm(donnees: Option<&Value>) -> Result<Map<String, Value>, Proble
         verifiees.insert(id.clone(), serde_json::to_value(memoire).map_err(Probleme::interne)?);
     }
     Ok(verifiees)
+}
+
+/// La fiche d'une réplique écrite dans son WAV (`stamp`) : ce que le fichier dit de lui où qu'il aille. Ratée, la
+/// prise reste, et le journal le dit.
+async fn estampiller(etat: &Etat, rangee: &Map<String, Value>) {
+    let sorties = etat.dossiers.sorties.clone();
+    let fiche = Value::Object(rangee.clone());
+    let _ = tokio::task::spawn_blocking(move || {
+        moodix_media::fiche::ecrire_creation(&fiche, moodix_core::VERSION, |rang| {
+            let source = fiche
+                .get("outputs")
+                .and_then(|s| s.get(rang))
+                .and_then(|s| s.get("source"))
+                .and_then(moodix_store::medias::Source::depuis)?;
+            moodix_store::medias::fichier_genere(&sorties, &source)
+                .ok()
+                .map(|(chemin, _)| chemin)
+        })
+    })
+    .await;
 }
