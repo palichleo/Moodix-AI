@@ -1,6 +1,6 @@
 //! La reprise des créations cloud : les comptes (`data/cloud-settings.json`), le registre des dépenses
 //! (`data/cloud-spending.json`) et sa marque de registre mis de côté (`data/cloud-spending.set-aside.json`). Les
-//! clés (`cloud-keys.json`) vont au coffre avec les autres (règle 6) : rien ici ne les lit.
+//! clés (`cloud-keys.json`) vont au coffre avec les autres (règle 6, `cles.rs`) : rien ici ne les lit.
 //!
 //! Un registre qui ne se lit pas n'est jamais remis à zéro en silence : comme l'ancien serveur, il est dit mis de côté
 //! et les créations cloud attendent que l'utilisateur l'ait vu. Il reste dans l'ancien dossier, sous son nom.
@@ -129,6 +129,13 @@ mod essais {
     use crate::{Base, reglages};
 
     fn reprendre_ces(fichiers: &[(&str, &str)]) -> (Base, super::super::Rapport, tempfile::TempDir) {
+        reprendre_dans(fichiers, &moodix_core::coffre::CoffreEnMemoire::default())
+    }
+
+    fn reprendre_dans(
+        fichiers: &[(&str, &str)],
+        coffre: &dyn moodix_core::coffre::Coffre,
+    ) -> (Base, super::super::Rapport, tempfile::TempDir) {
         let dossier = tempfile::tempdir().unwrap();
         let data = dossier.path().join("ancien").join("data");
         std::fs::create_dir_all(&data).unwrap();
@@ -136,7 +143,7 @@ mod essais {
             std::fs::write(data.join(nom), texte).unwrap();
         }
         let cible = Dossiers::depuis(dossier.path().join("nouveau"), None, PathBuf::new());
-        let faite = super::super::reprendre(&dossier.path().join("ancien"), &cible).unwrap();
+        let faite = super::super::reprendre(&dossier.path().join("ancien"), &cible, coffre).unwrap();
         (Base::ouvrir(&faite.base).unwrap(), faite.rapport, dossier)
     }
 
@@ -161,11 +168,15 @@ mod essais {
             { "id": "a", "state": "failed" }
         ] });
         let reglages_cloud = json!({ "version": 1, "accounts": { "runware": { "creations": true, "cap": 25, "accord": { "at": "2026-12-01T00:00:00.000Z", "cap": 10 } } }, "via": { "cloud:x": "runware" } });
-        let (base, rapport, _dossier) = reprendre_ces(&[
-            ("cloud-spending.json", &registre.to_string()),
-            ("cloud-settings.json", &reglages_cloud.to_string()),
-            ("cloud-keys.json", r#"{ "runware": "rw-secret" }"#),
-        ]);
+        let coffre = moodix_core::coffre::CoffreEnMemoire::default();
+        let (base, rapport, _dossier) = reprendre_dans(
+            &[
+                ("cloud-spending.json", &registre.to_string()),
+                ("cloud-settings.json", &reglages_cloud.to_string()),
+                ("cloud-keys.json", r#"{ "runware": "rw-secret" }"#),
+            ],
+            &coffre,
+        );
         let lues = lignes(&base);
         assert_eq!(lues.len(), 2);
         // Chaque ligne au caractère près, dans son ordre ; la seconde du même identifiant, jamais lue avant, écartée.
@@ -183,6 +194,11 @@ mod essais {
             .query_row("SELECT group_concat(json) FROM reglages", [], |ligne| ligne.get(0))
             .unwrap();
         assert!(!tout.contains("rw-secret"));
+        use moodix_core::coffre::Coffre as _;
+        assert_eq!(
+            coffre.lire(moodix_core::coffre::NomDeCle::Runware).unwrap().as_deref(),
+            Some("rw-secret")
+        );
     }
 
     #[test]

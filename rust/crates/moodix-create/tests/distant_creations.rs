@@ -408,7 +408,7 @@ async fn runware_une_cle_collee_pour_creer_rangee_au_coffre_jamais_renvoyee() {
             .await
             .unwrap_err()
             .code,
-        Code::CloudCleAvecEspace
+        Code::CleAvecEspace
     );
     monde
         .distant

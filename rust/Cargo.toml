@@ -19,6 +19,7 @@ moodix-create = { path = "crates/moodix-create" }
 moodix-server = { path = "crates/moodix-server" }
 moodix-net = { path = "crates/moodix-net" }
 moodix-agent = { path = "crates/moodix-agent" }
+moodix-distants = { path = "crates/moodix-distants" }
 moodix-media = { path = "crates/moodix-media" }
 
 # La bibliothèque des modèles (étape 3) : les familles et les workflows typés, leurs clés dans leur ordre.
@@ -53,6 +54,8 @@ url = "2"
 rand = "0.9"
 # Les téléchargements (moodix-net) : rustls avec ring (ni aws-lc ni cmake), les racines de confiance du système.
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "stream"] }
+# La signature du jeton d'identité de ChatGPT (moodix-distants) : le calcul que rustls tire déjà.
+ring = "0.17"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 # Les médias (moodix-media) : les archives de FFmpeg téléchargées (zip pour Windows et Mac, tar.xz pour Linux).
 lzma-rs = "0.3"

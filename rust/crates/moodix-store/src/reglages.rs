@@ -45,6 +45,8 @@ pub enum Cle {
     Dictee,
     /// La voix : son modèle et le dossier de ses fichiers (voice.json).
     Voix,
+    /// Les modèles de chat distants (remote-llms.json) : les connexions et celle du chat, jamais leurs clés.
+    Distants,
 }
 
 impl Cle {
@@ -66,6 +68,7 @@ impl Cle {
             Cle::ChoixModeles => "model-choices",
             Cle::Dictee => "dictee",
             Cle::Voix => "voix",
+            Cle::Distants => "remote-llms",
         }
     }
 }

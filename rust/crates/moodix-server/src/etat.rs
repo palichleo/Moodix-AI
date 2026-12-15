@@ -56,6 +56,8 @@ pub struct Interieur {
     pub moteurs: Arc<crate::routes::moteurs::Moteurs>,
     /// Le catalogue des workflows et le registre des fichiers des modèles (moodix-models), lus au premier besoin.
     pub catalogue: crate::routes::catalogue::CatalogueServeur,
+    /// Les modèles de chat distants et les comptes de l'utilisateur (moodix-distants).
+    pub distants: Arc<crate::routes::distants::Distants>,
 }
 
 impl Etat {

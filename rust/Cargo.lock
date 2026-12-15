@@ -1477,6 +1477,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "moodix-distants"
+version = "0.7.0-dev"
+dependencies = [
+ "base64 0.22.1",
+ "bytes",
+ "futures-util",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "moodix-agent",
+ "moodix-core",
+ "moodix-net",
+ "moodix-store",
+ "rand",
+ "regex",
+ "reqwest",
+ "ring",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "time",
+ "tokio",
+ "tracing",
+ "url",
+ "uuid",
+]
+
+[[package]]
 name = "moodix-engines"
 version = "0.7.0-dev"
 dependencies = [
@@ -1602,6 +1631,7 @@ dependencies = [
  "moodix-agent",
  "moodix-core",
  "moodix-create",
+ "moodix-distants",
  "moodix-engines",
  "moodix-machine",
  "moodix-media",

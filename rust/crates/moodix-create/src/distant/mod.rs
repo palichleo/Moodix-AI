@@ -268,24 +268,6 @@ pub fn compte_de(id: Option<&Value>) -> Result<Compte, Probleme> {
         .ok_or_else(|| Probleme::new(Code::CloudCompteInconnu))
 }
 
-/// La clé d'API telle que collée (`apiKey`) : un texte sans caractère de contrôle, sans « Bearer », sans espace.
-fn cle_d_api(valeur: &str) -> Result<String, Probleme> {
-    if valeur.encode_utf16().count() > 4096 || valeur.chars().any(|c| c <= '\u{1f}' || c == '\u{7f}') {
-        return Err(Probleme::new(Code::CloudCleInvalide));
-    }
-    let net = moodix_store::js::sans_espaces_autour(valeur);
-    let net = match net.get(..6) {
-        Some(debut) if debut.eq_ignore_ascii_case("bearer") && net[6..].starts_with(char::is_whitespace) => {
-            net[6..].trim_start()
-        }
-        Some(_) | None => net,
-    };
-    if net.chars().any(char::is_whitespace) {
-        return Err(Probleme::new(Code::CloudCleAvecEspace));
-    }
-    Ok(net.to_owned())
-}
-
 impl Distant {
     pub fn new(
         base: Base,
@@ -554,7 +536,7 @@ impl Distant {
         let cle = if texte.is_empty() {
             String::new()
         } else {
-            cle_d_api(texte)?
+            moodix_core::coffre::cle_d_api(texte)?
         };
         let coffre = self.coffre.clone();
         tokio::task::spawn_blocking(move || {
@@ -1019,16 +1001,6 @@ mod essais {
         assert!(plafond_de(&json!(7)).is_err());
         assert!(plafond_de(&json!(true)).is_err());
         assert!(plafond_de(&json!({})).is_err());
-    }
-
-    #[test]
-    fn la_cle_collee() {
-        assert_eq!(cle_d_api("  rw-test ").unwrap(), "rw-test");
-        assert_eq!(cle_d_api("Bearer rw-test").unwrap(), "rw-test");
-        assert_eq!(cle_d_api("bearer   rw-test").unwrap(), "rw-test");
-        assert_eq!(cle_d_api("rw test").unwrap_err().code, Code::CloudCleAvecEspace);
-        assert_eq!(cle_d_api("rw\ttest").unwrap_err().code, Code::CloudCleInvalide);
-        assert_eq!(cle_d_api("Bearertest").unwrap(), "Bearertest");
     }
 
     #[test]
