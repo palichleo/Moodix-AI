@@ -21,6 +21,8 @@ regex.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
 time.workspace = true
 tokio.workspace = true
 tracing.workspace = true
@@ -28,7 +30,7 @@ uuid.workspace = true
 
 [dev-dependencies]
 axum.workspace = true
-tempfile.workspace = true
+toml.workspace = true
 
 [[test]]
 name = "moteur"
@@ -37,3 +39,8 @@ harness = false
 
 [lints]
 workspace = true
+
+# Le faux moteur Python est ce programme d'essais relancé : sa sortie doit être le protocole seul.
+[[test]]
+name = "moteur_python"
+harness = false

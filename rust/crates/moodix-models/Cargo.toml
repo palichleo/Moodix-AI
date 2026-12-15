@@ -8,16 +8,18 @@ publish.workspace = true
 
 [dependencies]
 moodix-core.workspace = true
-moodix-machine.workspace = true
 moodix-net.workspace = true
+moodix-machine.workspace = true
 futures-util.workspace = true
 hex.workspace = true
 indexmap.workspace = true
+rand.workspace = true
 regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 tokio.workspace = true
+tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]

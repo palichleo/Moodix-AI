@@ -22,7 +22,7 @@ use futures_util::future::BoxFuture;
 use moodix_core::chemins::Dossiers;
 use moodix_core::file::{Acces, Demande, Genre, Lieu as Place, Politique};
 use moodix_engines::etat::EtatModele;
-use moodix_server::{Lance, Options, lancer};
+use moodix_server::{ChoixCoffre, Lance, Options, lancer};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -153,7 +153,13 @@ impl Lieu {
 
     async fn lancer(&self) -> Lance {
         let dossiers = Dossiers::depuis(self.donnees.clone(), Some(self.modeles.clone()), self.page.clone());
-        lancer(Options { port: 0, dossiers }).await.unwrap()
+        lancer(Options {
+            port: 0,
+            dossiers,
+            coffre: ChoixCoffre::Memoire,
+        })
+        .await
+        .unwrap()
     }
 
     /// Le modèle de chat réglé sur un faux.

@@ -4,7 +4,7 @@
 //!   chat, et ceux de la dictée et de la voix.
 //! - `contexte` : ce qu'une conversation prend du contexte du modèle local (lib/context-count.mjs).
 //! - `dictee`, `voix` : leurs llama-server à eux (lib/dictation.mjs, lib/voice.mjs).
-//! - `python` : le moteur des créations (porté à part).
+//! - `python` : le moteur des créations, son environnement et son protocole (lib/generation-worker.mjs).
 //!
 //! Dépend de `moodix-core`, `moodix-machine`, `moodix-models` et `moodix-net`.
 
@@ -14,6 +14,7 @@ pub mod dictee;
 pub mod etat;
 mod formulaire;
 pub mod llama;
+pub mod python;
 pub mod reglages;
 pub mod son;
 pub mod telechargement;

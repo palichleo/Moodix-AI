@@ -160,35 +160,86 @@ fn lieux(etat: &Etat) -> (std::path::PathBuf, std::path::PathBuf, std::path::Pat
 }
 
 /// Ce que le serveur fait des fiches à son lancement : les pièces jointes de conversations jamais enregistrées
-/// (30 jours après), ce qui a attendu 30 jours dans les corbeilles, et ce que Windows tenait au passage d'avant.
+/// (30 jours après), ce qui a attendu 30 jours dans les corbeilles, et ce que Windows tenait au passage d'avant ;
+/// puis les bobines mises de côté depuis aussi longtemps.
 pub async fn au_lancement(etat: &Etat) {
+    let historique = etat.dossiers.historique.clone();
+    let elaguees = etat
+        .base
+        .faire(move |connexion| {
+            let maintenant = moodix_store::instants::maintenant_ms();
+            conversations::elaguer_jamais_enregistrees(connexion, &historique, &[], maintenant)
+        })
+        .await;
+    match elaguees {
+        Ok(0) => {}
+        Ok(elaguees) => tracing::info!("au lancement : {elaguees} dossier(s) de pièces jointes effacés"),
+        Err(erreur) => tracing::warn!("pièces jointes jamais enregistrées : {erreur}"),
+    }
+    passer_les_corbeilles(etat).await;
+    let maintenant = moodix_store::instants::maintenant_ms();
+    match bobines::vider_corbeille(&etat.base, maintenant).await {
+        Ok(parties) if !parties.is_empty() => {
+            tracing::info!("au lancement : {} bobine(s) de la corbeille effacée(s)", parties.len());
+        }
+        Ok(_) => {}
+        Err(erreur) => tracing::warn!("corbeille des bobines : {erreur}"),
+    }
+}
+
+/// Ce qui a attendu 30 jours dans les corbeilles des conversations et des prises, effacé pour de bon, et ce que
+/// Windows tenait au passage d'avant.
+async fn passer_les_corbeilles(etat: &Etat) {
     let session = etat.session.clone();
     let (historique, sorties, donnees) = lieux(etat);
+    let occupe = creation_en_cours(etat);
     let fait = etat
         .base
         .faire(move |connexion| {
-            let maintenant = moodix_store::texte::maintenant_ms();
-            let elaguees = conversations::elaguer_jamais_enregistrees(connexion, &historique, &[], maintenant)?;
+            let maintenant = moodix_store::instants::maintenant_ms();
             let dossiers = corbeille::Dossiers {
                 historique: &historique,
                 sorties: &sorties,
                 donnees: &donnees,
             };
-            let (purgees, origines) = corbeille::purger(connexion, &session, &dossiers, maintenant, false)?;
-            Ok((elaguees, purgees, origines))
+            corbeille::purger(connexion, &session, &dossiers, maintenant, occupe)
         })
         .await;
-    if let Ok((_, _, origines)) = &fait {
-        retirer_references(etat, origines).await;
-    }
     match fait {
-        Ok((elaguees, purgees, _)) if elaguees + purgees > 0 => {
-            tracing::info!(
-                "au lancement : {elaguees} dossier(s) de pièces jointes, {purgees} fiche(s) de la corbeille effacés"
-            );
+        Ok((purgees, origines)) => {
+            retirer_references(etat, &origines).await;
+            if purgees > 0 {
+                tracing::info!("corbeilles : {purgees} fiche(s) effacée(s) après 30 jours");
+            }
         }
-        Ok(_) => {}
-        Err(erreur) => tracing::warn!("corbeilles au lancement : {erreur}"),
+        Err(erreur) => tracing::warn!("corbeilles : {erreur}"),
+    }
+}
+
+/// Les corbeilles regardées toutes les six heures tant que Moodix reste ouvert, pas seulement à son lancement ;
+/// jamais sous une création, une réponse ou un modèle qui change : dix minutes plus tard alors. Finit à l'arrêt.
+pub async fn corbeilles_en_continu(etat: Etat) {
+    const TOUTES_LES: std::time::Duration = std::time::Duration::from_secs(6 * 3600);
+    const REMIS_DE: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+    let mut attente = TOUTES_LES;
+    loop {
+        tokio::select! {
+            () = tokio::time::sleep(attente) => {}
+            () = etat.arret.annulee() => return,
+        }
+        let pris = &[
+            Genre::Creation,
+            Genre::ExportBobine,
+            Genre::ReponseChat,
+            Genre::DemandeChat,
+            Genre::ChargementModeleChat,
+        ];
+        if occupe(&etat, pris) {
+            attente = REMIS_DE;
+            continue;
+        }
+        passer_les_corbeilles(&etat).await;
+        attente = TOUTES_LES;
     }
 }
 
@@ -1465,7 +1516,7 @@ async fn image_importee(State(etat): State<Etat>, requete: Request) -> Resultat 
     let decode =
         |texte: &str| moodix_store::js::decoder_uri(texte).ok_or_else(|| Probleme::new(Code::NomFichierInvalide));
     let nom = decode(entete_texte(&entetes, "x-cast-name"))?;
-    let nom = moodix_store::texte::debut(nom.trim_matches(moodix_store::texte::blanc_js), 120).to_string();
+    let nom = moodix_store::texte::debut(nom.trim_matches(moodix_store::js::espace), 120).to_string();
     let nom = if nom.is_empty() {
         "Image importée".to_string()
     } else {
@@ -1477,7 +1528,7 @@ async fn image_importee(State(etat): State<Etat>, requete: Request) -> Resultat 
     };
     let projet = projets::verifier_id(Some(&json!(projet)))?;
     let conversation = entete_texte(&entetes, "x-cast-conversation").to_string();
-    if !moodix_store::texte::est_uuid(&conversation) {
+    if !moodix_store::js::est_uuid(&conversation) {
         return Err(refus(Code::ConversationInvalide));
     }
     if projet != projets::INBOX {
@@ -1515,7 +1566,7 @@ async fn image_importee(State(etat): State<Etat>, requete: Request) -> Resultat 
         "workflowName": "Image importée",
         "prompt": nom,
         "parameters": { "width": largeur, "height": hauteur },
-        "createdAt": moodix_store::texte::maintenant(),
+        "createdAt": moodix_store::instants::maintenant(),
         "outputs": [{
             "source": { "filename": source.nom, "subfolder": source.dossier, "type": "output" },
             "width": largeur,

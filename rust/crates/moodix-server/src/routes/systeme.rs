@@ -5,7 +5,6 @@
 
 use std::collections::HashMap;
 use std::convert::Infallible;
-use std::path::Path;
 use std::time::Duration;
 
 use axum::Router;
@@ -17,7 +16,6 @@ use axum::routing::{get as route_get, post as route_post};
 use futures_util::stream;
 use moodix_core::evenements::{Genre, Recu};
 use moodix_core::{Code, Probleme};
-use moodix_create::etat::EtatMoteurCreation;
 use moodix_create::reglages::ReglagesGeneration;
 use moodix_engines::reglages::ConfigLlm;
 use moodix_store::reglages::{self, Cle};
@@ -55,7 +53,7 @@ fn plateforme() -> &'static str {
 
 /// L'état que `/api/status` donne : le modèle de chat, la création en cours, le moteur des créations.
 pub fn statut(etat: &Etat) -> Value {
-    // La création (étape 5) et le moteur des créations ne sont pas encore portés : rien ne tourne pour eux.
+    // La création en cours (étape 5) n'est pas encore portée : rien ne tourne pour elle.
     let mut statut = match serde_json::to_value(etat.moteurs.chat.etat()) {
         Ok(Value::Object(objet)) => objet,
         Ok(_) | Err(_) => Map::new(),
@@ -63,25 +61,13 @@ pub fn statut(etat: &Etat) -> Value {
     statut.insert("toolJob".into(), Value::Null);
     statut.insert(
         "runner".into(),
-        serde_json::to_value(EtatMoteurCreation::arrete()).unwrap_or(Value::Null),
+        serde_json::to_value(etat.moteur_python.etat()).unwrap_or(Value::Null),
     );
     Value::Object(statut)
 }
 
 async fn status(State(etat): State<Etat>) -> Response {
     json(StatusCode::OK, &statut(&etat))
-}
-
-/// Le nom du dossier d'un modèle (`modelFolderName`) : ce que la page montre d'un modèle qu'aucune ligne ne nomme.
-fn dossier_du_modele(chemin: &str) -> String {
-    if chemin.is_empty() {
-        return String::new();
-    }
-    Path::new(chemin)
-        .parent()
-        .and_then(Path::file_name)
-        .map(|nom| nom.to_string_lossy().into_owned())
-        .unwrap_or_default()
 }
 
 async fn reglage_ou(etat: &Etat, cle: Cle, defaut: impl FnOnce() -> Value) -> Result<Value, Probleme> {
@@ -118,8 +104,9 @@ async fn bootstrap(State(etat): State<Etat>, Query(question): Query<HashMap<Stri
         serde_json::to_value(ReglagesGeneration::default()).unwrap_or_default()
     })
     .await?;
-    // « Vos LLM » viennent avec l'étape 3 : aucun n'est encore enregistré dans cette base.
-    let nom_du_modele = dossier_du_modele(config.get("modelPath").and_then(Value::as_str).unwrap_or_default());
+    // Une liste de LLM illisible n'en montre aucun, et le dit : la page s'ouvre quand même.
+    let (llm, avertissement) = crate::routes::modeles::llm_enregistres(&etat).await;
+    let nom_du_modele = crate::routes::modeles::nom_du_llm(&llm, &config);
     let moteur = statut.get("runner").cloned().unwrap_or(Value::Null);
     Ok(json(
         StatusCode::OK,
@@ -131,14 +118,14 @@ async fn bootstrap(State(etat): State<Etat>, Query(question): Query<HashMap<Stri
             "token": etat.jeton,
             "config": config,
             "instructions": instructions,
-            "models": [],
+            "models": llm,
             "modelName": nom_du_modele,
             "preferences": preferences,
             "status": statut,
             "generation": generation,
             "runner": moteur,
             "platform": plateforme(),
-            "warning": "",
+            "warning": avertissement,
             "version": moodix_core::VERSION,
             "updateNonce": "",
             "updating": false,
@@ -213,19 +200,7 @@ async fn evenements(
     Sse::new(flux).keep_alive(KeepAlive::new().interval(Duration::from_secs(15)).text("keepalive"))
 }
 
-/// Dit l'état sur le fil (au lancement ; ensuite à chaque changement, quand les moteurs seront portés).
+/// Dit l'état sur le fil : au lancement, puis à chaque changement du moteur Python (les autres moteurs suivront).
 pub fn dire_statut(etat: &Etat) {
     etat.fil.publier(Genre::Etat, statut(etat));
-}
-
-#[cfg(test)]
-mod essais {
-    use super::*;
-
-    #[test]
-    fn le_dossier_du_modele_est_celui_de_son_fichier() {
-        assert_eq!(dossier_du_modele(""), "");
-        let chemin = Path::new("modeles").join("Qwen3.5-9B").join("modele.gguf");
-        assert_eq!(dossier_du_modele(&chemin.to_string_lossy()), "Qwen3.5-9B");
-    }
 }

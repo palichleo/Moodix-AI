@@ -64,8 +64,6 @@ pub const NON_PORTEES: &[RouteConnue] = &[
     // Elle écrit aussi les réglages de la génération (étape 5) et ceux de chaque LLM (`models.json`, la bibliothèque
     // des modèles) : portée avec eux. Les réglages du modèle de chat seul passent par `/api/config`.
     post("/api/settings", DomaineMoteurs, 4),
-    // Le moteur des créations (`routes/moteur_python.rs`, porté à part).
-    post("/api/generation/test", DomaineMoteurs, 4),
 ];
 
 /// Les moteurs du serveur : le modèle de chat, la dictée, la voix.
@@ -285,16 +283,32 @@ fn memoire_tenue(etat: &Etat) -> Option<Code> {
 }
 
 /// Ce que Moodix tient en mémoire et sur la carte, rendu (« Arrêter », « Libérer la mémoire ») : le modèle de chat
-/// arrêté, les moteurs de la dictée et de la voix. Le moteur des créations rendra ses modèles gardés quand il sera
-/// branché ici (`card`, `models`). Dit ce qui est parti.
+/// arrêté, les modèles que le moteur des créations garde entre deux créations, les moteurs de la dictée et de la
+/// voix. Le moteur des créations lui-même reste démarré. Dit ce qui est parti. Ce qu'une création a laissé sur la
+/// carte (`card`) : avec la création (étape 5), toujours faux d'ici là.
 async fn rendre_la_memoire(etat: &Etat, arreter_le_chat: bool) -> Value {
     let mut chat = false;
     if arreter_le_chat {
         chat = matches!(etat.moteurs.chat.etat_seul(), EtatModele::Loading | EtatModele::Ready);
         etat.moteurs.chat.arreter().await;
     }
+    let modeles = match etat.moteur_python.decharger().await {
+        Ok(rendu) => {
+            let plus = |cle: &str| {
+                rendu
+                    .get(cle)
+                    .and_then(Value::as_f64)
+                    .is_some_and(|valeur| valeur > 0.0)
+            };
+            plus("freedRamGiB") || plus("allocatedGiB")
+        }
+        Err(probleme) => {
+            tracing::warn!("déchargement des modèles : {probleme}");
+            false
+        }
+    };
     tokio::join!(etat.moteurs.dictee.decharger(), etat.moteurs.voix.decharger());
-    json!({ "chat": chat, "card": false, "models": false, "dictation": true, "voice": true })
+    json!({ "chat": chat, "card": false, "models": modeles, "dictation": true, "voice": true })
 }
 
 async fn arreter(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
@@ -584,7 +598,7 @@ async fn voix_importer(
         "workflowName": "Son importé",
         "prompt": if donne.is_empty() { "Son importé".to_string() } else { donne },
         "parameters": { "imported": true, "seconds": (secondes * 100.0).round() / 100.0 },
-        "createdAt": moodix_store::texte::maintenant(),
+        "createdAt": moodix_store::instants::maintenant(),
         "outputs": [{ "source": { "filename": nom, "subfolder": "son", "type": "output" } }],
     });
     Ok(json(
@@ -702,7 +716,7 @@ async fn voix_dire(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) ->
         "workflowName": format!("Voix · {}", modele.nom),
         "prompt": dit,
         "parameters": parametres,
-        "createdAt": moodix_store::texte::maintenant(),
+        "createdAt": moodix_store::instants::maintenant(),
         "outputs": [{ "source": { "filename": nom, "subfolder": "son", "type": "output" } }],
     });
     Ok(json(StatusCode::OK, &json!({ "record": garder(&etat, fiche).await? })))
@@ -739,6 +753,14 @@ async fn voix_reglages(State(etat): State<Etat>, entetes: HeaderMap, corps: Body
     Ok(json(StatusCode::OK, &etat.moteurs.voix.appliquer(suivants).await))
 }
 
+/// Le dossier des modèles relu (celui des réglages de la génération), pour la dictée et la voix.
+pub async fn relire_le_dossier_des_modeles(etat: &Etat) {
+    match crate::routes::machine::dossier_des_modeles(etat).await {
+        Ok(dossier) => *etat.moteurs.modeles.write().unwrap_or_else(PoisonError::into_inner) = dossier,
+        Err(probleme) => tracing::warn!("dossier des modèles : {probleme}"),
+    }
+}
+
 /// Au lancement : les réglages de la dictée et de la voix relus, le dossier des modèles lu, et l'état redit sur
 /// le fil à chaque changement d'un moteur.
 pub async fn au_lancement(etat: &Etat) {
@@ -750,10 +772,7 @@ pub async fn au_lancement(etat: &Etat) {
         Ok(lus) => etat.moteurs.voix.charger(lus.as_ref()),
         Err(probleme) => tracing::warn!("réglages de la voix : {probleme}"),
     }
-    match crate::routes::machine::dossier_des_modeles(etat).await {
-        Ok(dossier) => *etat.moteurs.modeles.write().unwrap_or_else(PoisonError::into_inner) = dossier,
-        Err(probleme) => tracing::warn!("dossier des modèles : {probleme}"),
-    }
+    relire_le_dossier_des_modeles(etat).await;
     let lui = etat.clone();
     tokio::spawn(async move {
         loop {

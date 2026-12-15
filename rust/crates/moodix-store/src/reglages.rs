@@ -18,8 +18,20 @@ pub enum Cle {
     Generation,
     /// Les consignes globales (global-context.json).
     Consignes,
+    /// « Vos LLM » (models.json) : les LLM enregistrés, ceux retirés, la mémoire de chacun.
+    Modeles,
     /// Les fichiers des prises effacées que Windows tenait encore, réessayés (effacements.json).
     Effacements,
+    /// Le registre des fichiers des modèles d'une création (generation-assets.json).
+    FichiersGeneration,
+    /// L'état des workflows : modifications, cachés, parties changées (workflow-natives.json).
+    EtatWorkflows,
+    /// Les réglages gardés par le Studio pour chaque modèle (studio-presets.json).
+    PrereglagesStudio,
+    /// La dernière durée de chaque création, par workflow et par taille (generation-timing.json).
+    DureesGeneration,
+    /// Les versions des modèles choisies, leurs réglages et « Proposé à Moodix AI » (model-versions.json).
+    VersionsModeles,
     /// La dictée : sa langue, sa place, ses mots (dictation.json).
     Dictee,
     /// La voix : son modèle et le dossier de ses fichiers (voice.json).
@@ -33,7 +45,13 @@ impl Cle {
             Cle::Preferences => "preferences",
             Cle::Generation => "generation",
             Cle::Consignes => "consignes",
+            Cle::Modeles => "models",
             Cle::Effacements => "effacements",
+            Cle::FichiersGeneration => "generation-assets",
+            Cle::EtatWorkflows => "workflow-natives",
+            Cle::PrereglagesStudio => "studio-presets",
+            Cle::DureesGeneration => "generation-timing",
+            Cle::VersionsModeles => "model-versions",
             Cle::Dictee => "dictee",
             Cle::Voix => "voix",
         }
@@ -51,7 +69,7 @@ pub fn lire_dans(connexion: &rusqlite::Connection, cle: Cle) -> Result<Option<Va
         .optional()
         .map_err(Probleme::interne)?;
     texte
-        .map(|texte| serde_json::from_str(&texte).map_err(Probleme::interne))
+        .map(|texte| moodix_core::json::lire(texte.as_bytes()).map_err(Probleme::interne))
         .transpose()
 }
 
@@ -83,7 +101,7 @@ pub async fn lire(base: &Base, cle: Cle) -> Result<Option<Value>, Probleme> {
         })
         .await?;
     texte
-        .map(|texte| serde_json::from_str(&texte).map_err(Probleme::interne))
+        .map(|texte| moodix_core::json::lire(texte.as_bytes()).map_err(Probleme::interne))
         .transpose()
 }
 

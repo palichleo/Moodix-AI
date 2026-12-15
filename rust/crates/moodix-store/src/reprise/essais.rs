@@ -167,6 +167,10 @@ fn ancien(racine: &Path) -> PathBuf {
         &data.join("history-journal.jsonl"),
         b"{\"date\":\"2026-12-01T00:00:00.000Z\",\"event\":\"corbeille\",\"id\":\"x\"}\npas du json\n",
     );
+    ecrire(
+        &data.join("models.json"),
+        br#"{"version":1,"models":[{"modelPath":"F:/modeles/x.gguf","projectorPath":"","name":"X"}],"excluded":[]}"#,
+    );
     // Ce qui ne se lit jamais : les clés et les comptes.
     ecrire(&data.join("remote-llm-keys.json"), b"{\"secret\":1}");
     ancien
@@ -268,6 +272,12 @@ fn un_ancien_dossier_est_repris_entier_sans_etre_touche() {
     assert_eq!(
         crate::reglages::lire_dans(&connexion, crate::reglages::Cle::Consignes).unwrap(),
         Some(json!("En noir et blanc."))
+    );
+    assert_eq!(
+        crate::reglages::lire_dans(&connexion, crate::reglages::Cle::Modeles)
+            .unwrap()
+            .unwrap()["models"][0]["name"],
+        "X"
     );
     assert_eq!(crate::projets::liste(&connexion).unwrap().len(), 2);
     // Les médias copiés, jamais déplacés.
@@ -403,4 +413,90 @@ fn les_reglages_de_la_dictee_et_de_la_voix_et_ses_enregistrements_se_reprennent(
         b"RIFF"
     );
     assert!(cible.donnees.join("voices").join(format!("{id}.json")).exists());
+}
+
+#[test]
+fn le_catalogue_des_workflows_est_repris_et_ses_fichiers_copies_tels_quels() {
+    // Le registre des fichiers, l'état des workflows, les réglages du Studio et les durées deviennent des lignes ;
+    // les workflows de l'utilisateur (`workflow/`, à côté de `data/`) sont copiés, celui qui ne se lit pas aussi.
+    let racine = tempfile::tempdir().unwrap();
+    let ancien = racine.path().join("ancien");
+    let data = ancien.join("data");
+    ecrire(&data.join("config.json"), br#"{"contextSize":8192}"#);
+    ecrire(
+        &data.join("generation-assets.json"),
+        br#"{"schemaVersion":1,"assets":[]}"#,
+    );
+    ecrire(
+        &data.join("workflow-natives.json"),
+        br#"{"schemaVersion":1,"basedOn":{},"hidden":{"a":"b"}}"#,
+    );
+    ecrire(&data.join("studio-presets.json"), br#"{"schemaVersion":1,"models":{}}"#);
+    ecrire(&data.join("generation-timing.json"), b"{abime");
+    ecrire(&ancien.join("workflow").join("portrait.json"), br#"{"id":"portrait"}"#);
+    ecrire(&ancien.join("workflow").join("abime.json"), b"{oops");
+    let cible = Dossiers::depuis(racine.path().join("nouveau"), None, PathBuf::new());
+    let faite = reprendre(&ancien, &cible).unwrap();
+    for cle in ["generation-assets", "workflow-natives", "studio-presets"] {
+        assert_eq!(faite.rapport.compte("reglages", cle), 1, "{cle}");
+    }
+    assert_eq!(faite.rapport.compte("reglages", "generation-timing"), 0);
+    assert_eq!(faite.rapport.compte("reglages", "workflows"), 2);
+    assert_eq!(fs::read(cible.workflows.join("abime.json")).unwrap(), b"{oops");
+    let base = Base::ouvrir(&cible.base()).unwrap();
+    let etat = base
+        .tenir()
+        .query_row(
+            "SELECT json FROM reglages WHERE cle = 'workflow-natives'",
+            [],
+            |ligne| ligne.get::<_, String>(0),
+        )
+        .unwrap();
+    assert!(etat.contains(r#""hidden":{"a":"b"}"#));
+}
+
+#[test]
+fn un_demi_caractere_ecrit_par_javascript_ne_fait_pas_ecarter_la_conversation() {
+    // L'ancien nom d'une conversation était coupé à 120 unités (`slice(0, 120)`) : un émoji à cheval laissait sa
+    // première moitié seule, que `JSON.stringify` écrit `\ud83c`. Le fichier se lisait, la conversation était listée.
+    let racine = tempfile::tempdir().unwrap();
+    let ancien = racine.path().join("donnees");
+    let titre = format!("{}\\ud83c", "a".repeat(119));
+    let texte = format!(
+        r#"{{"version":1,"id":"{SAINE}","title":"{titre}","projectId":"inbox","createdAt":"2026-11-01T10:00:00.000Z","updatedAt":"2026-11-02T10:00:00.000Z","incomplete":false,"revision":2,"messages":[{{"role":"user","content":"{titre}🎬 fin"}},{{"role":"assistant","content":"seul \udc00 ici, paire 🎬"}}]}}"#
+    );
+    ecrire(
+        &ancien.join("history").join(SAINE).join("conversation.json"),
+        texte.as_bytes(),
+    );
+    let cible = Dossiers::depuis(racine.path().join("nouveau"), None, PathBuf::new());
+    let faite = reprendre(&ancien, &cible).unwrap();
+    assert_eq!(faite.rapport.compte("conversations", "reprises"), 1);
+    assert_eq!(faite.rapport.ecartes("conversations"), 0);
+    let base = Base::ouvrir(&faite.base).unwrap();
+    let connexion = base.tenir();
+    let lue = conversations::lire(&connexion, &cible.historique, SAINE).unwrap();
+    // Le demi-caractère, que Rust ne sait pas garder, devient « � » ; le reste est intact.
+    assert_eq!(lue["title"], format!("{}\u{fffd}", "a".repeat(119)));
+    assert_eq!(lue["messages"][1]["content"], "seul \u{fffd} ici, paire 🎬");
+    assert_eq!(lue["revision"], 2);
+}
+
+/// Un fichier que l'ancienne application (ou un antivirus) tient sans partage : sa lecture échoue, il n'est pas abîmé.
+/// Avant, la liste des projets ainsi tenue était écartée « illisible » : chaque conversation perdait son projet.
+#[cfg(windows)]
+#[test]
+fn un_fichier_tenu_par_un_autre_programme_arrete_la_reprise_au_lieu_d_etre_ecarte() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let racine = tempfile::tempdir().unwrap();
+    let ancien = ancien(racine.path());
+    let projets = ancien.join("data").join("projects.json");
+    let tenu = fs::OpenOptions::new().read(true).share_mode(0).open(&projets).unwrap();
+    let cible = Dossiers::depuis(racine.path().join("nouveau"), None, PathBuf::new());
+    let erreur = reprendre(&ancien, &cible).unwrap_err();
+    assert!(!cible.base().exists(), "aucune base : la reprise se relance");
+    assert!(format!("{erreur:?}").contains("projects.json"), "{erreur:?}");
+    drop(tenu);
+    let faite = reprendre(&ancien, &cible).unwrap();
+    assert_eq!(faite.rapport.compte("projets", "repris"), 2);
 }

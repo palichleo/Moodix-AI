@@ -1,0 +1,440 @@
+//! Les essais des versions d'un modèle (tests/model-versions.mjs) : de vrais fichiers, leur en-tête seul (le corps
+//! est creux), et le vrai registre.
+
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use serde_json::{Map, Value, json};
+
+use super::*;
+use crate::registre::Lieux;
+use crate::workflows::fichiers_du_dossier;
+
+fn racine() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
+}
+
+fn familles() -> Arc<Familles> {
+    Arc::new(crate::familles::lire(&racine().join("runner/families")).unwrap())
+}
+
+fn livre(pipeline: &str) -> Workflow {
+    let familles = familles();
+    fichiers_du_dossier(&racine().join("runner/workflows"))
+        .unwrap()
+        .into_iter()
+        .map(|(_, chemin)| verifier(&serde_json::from_slice(&fs::read(chemin).unwrap()).unwrap(), &familles).unwrap())
+        .find(|w| w.pipeline() == pipeline)
+        .unwrap()
+}
+
+const PROVIDED: &str = "ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors";
+const OWN: &str = "ltx25_uncensored_v1.1-int8-convrot.safetensors";
+const OMNI: &str = "fasth3_omniref_8step_pruned_int8_convrot.safetensors";
+const FAST: &str = "fastvideo_fasth3_8step_v2_pruned_int8_convrot.safetensors";
+const FL2VA: &str = "minimax_h3_fl2va_pruned_int8_convrot.safetensors";
+const REF2VA: &str = "MiniMax_H3_Ref2VA_pruned_int8_convrot.safetensors";
+
+fn ltx() -> Vec<(&'static str, Vec<u64>)> {
+    vec![
+        ("adaln_single.linear.weight", vec![36864, 4096]),
+        ("transformer_blocks.47.attn1.to_q.weight", vec![4096, 4096]),
+        ("audio_patchify_proj.weight", vec![2048, 128]),
+    ]
+}
+
+fn minimax(porte: bool) -> Vec<(&'static str, Vec<u64>)> {
+    let mut tenseurs = vec![
+        ("adaln_t_table", vec![1025, 8]),
+        ("blocks.49.attn.qkv_proj.weight", vec![21504, 5376]),
+        ("audio_patch_proj.weight", vec![5376, 32]),
+        ("final_layer.video_out.weight", vec![96, 5376]),
+    ];
+    if porte {
+        tenseurs.push(("blocks.0.attn.to_gate_compress.weight", vec![1, 5376]));
+    }
+    tenseurs
+}
+
+/// Un safetensors en-tête seul, de ce type de poids, son corps creux ; `titre` : `modelspec.title`.
+fn poids(chemin: &Path, tenseurs: &[(&str, Vec<u64>)], genre: &str, titre: Option<&str>) {
+    let largeur = if genre == "I8" || genre == "F8_E4M3" { 1 } else { 2 };
+    let mut entete = Map::new();
+    if let Some(titre) = titre {
+        entete.insert("__metadata__".into(), json!({ "modelspec.title": titre }));
+    }
+    let mut place = 0;
+    for (cle, forme) in tenseurs {
+        let taille: u64 = forme.iter().product::<u64>() * largeur;
+        entete.insert(
+            (*cle).into(),
+            json!({ "dtype": genre, "shape": forme, "data_offsets": [place, place + taille] }),
+        );
+        place += taille;
+    }
+    let texte = Value::Object(entete).to_string().into_bytes();
+    let mut octets = (texte.len() as u64).to_le_bytes().to_vec();
+    octets.extend(texte);
+    let fichier = fs::File::create(chemin).unwrap();
+    (&fichier).write_all(&octets).unwrap();
+    fichier.set_len(octets.len() as u64 + place).unwrap();
+}
+
+struct DossierSeul(PathBuf);
+
+impl Lieux for DossierSeul {
+    fn racines(&self) -> Vec<PathBuf> {
+        vec![self.0.clone()]
+    }
+
+    fn dossiers(&self, _famille: &str, sorte: &str) -> Vec<PathBuf> {
+        if sorte == "model" || sorte == "referenceModel" {
+            vec![self.0.clone()]
+        } else {
+            Vec::new()
+        }
+    }
+}
+
+struct Monde {
+    _dossier: tempfile::TempDir,
+    modeles: PathBuf,
+    versions: VersionsDesModeles,
+    garde: Arc<Mutex<Option<Value>>>,
+}
+
+fn monde() -> Monde {
+    let dossier = tempfile::tempdir().unwrap();
+    let modeles = dossier.path().join("diffusion_models");
+    fs::create_dir_all(&modeles).unwrap();
+    let familles = familles();
+    let registre = Arc::new(Registre::new(
+        familles.clone(),
+        Box::new(DossierSeul(modeles.clone())),
+        Box::new(|| None),
+        None,
+        Box::new(|_| Ok(())),
+    ));
+    let garde = Arc::new(Mutex::new(None));
+    let copie = garde.clone();
+    let versions = VersionsDesModeles::new(
+        familles,
+        registre,
+        None,
+        Box::new(move |valeur: &Value| {
+            *copie.lock().unwrap() = Some(valeur.clone());
+            Ok(())
+        }),
+    );
+    Monde {
+        _dossier: dossier,
+        modeles,
+        versions,
+        garde,
+    }
+}
+
+fn bref(liste: &Value) -> Vec<(String, String, String, bool)> {
+    liste["versions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| {
+            (
+                v["file"].as_str().unwrap().to_string(),
+                v["source"].as_str().unwrap().to_string(),
+                v["how"].as_str().unwrap().to_string(),
+                v["used"] == true,
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn la_version_livree_sert_une_version_choisie_est_gardee_et_son_fichier_parti_rend_la_livree() {
+    let m = monde();
+    let ltx25 = livre("ltx25");
+    poids(&m.modeles.join(PROVIDED), &ltx(), "I8", None);
+    poids(&m.modeles.join(OWN), &ltx(), "I8", None);
+    // Rien de choisi : le workflow tel que livré.
+    assert_eq!(m.versions.applique(&ltx25), ltx25);
+    let liste = m.versions.liste(&ltx25, None).unwrap();
+    assert_eq!(
+        bref(&liste)[0],
+        (PROVIDED.into(), "provided".into(), "direct".into(), true)
+    );
+    let siens = m.modeles.join(OWN);
+    let choisie = m.versions.utiliser(&ltx25, &siens).unwrap().unwrap();
+    assert_eq!(bref(&choisie)[0], (OWN.into(), "found".into(), "direct".into(), true));
+    let garde = m.garde.lock().unwrap().clone().unwrap();
+    assert_eq!(garde["used"]["ltx25"]["path"], json!(siens.to_string_lossy()));
+    assert_eq!(garde["schemaVersion"], 1);
+    assert!(garde.get("settings").is_none());
+    let fait = m.versions.applique(&ltx25);
+    assert_eq!(fait.composant("model").unwrap()["file"], OWN);
+    assert_ne!(fait.empreinte(), ltx25.empreinte());
+    // Son fichier parti : la livrée de nouveau ; revenu, il sert de nouveau.
+    fs::rename(&siens, m.modeles.join("ailleurs.bin")).unwrap();
+    assert_eq!(m.versions.applique(&ltx25), ltx25);
+    fs::rename(m.modeles.join("ailleurs.bin"), &siens).unwrap();
+    assert_eq!(m.versions.applique(&ltx25).composant("model").unwrap()["file"], OWN);
+    // La livrée choisie de nouveau : plus rien de gardé.
+    m.versions.utiliser(&ltx25, &m.modeles.join(PROVIDED)).unwrap();
+    assert_eq!(m.garde.lock().unwrap().clone().unwrap()["used"], json!({}));
+    // Ce qui ne peut pas servir est dit dans les mots de l'utilisateur.
+    let refus = m
+        .versions
+        .utiliser(&ltx25, &m.modeles.join("absent.safetensors"))
+        .unwrap_err();
+    assert_eq!(
+        (refus.statut, refus.texte()),
+        (404, "Cette version n’est plus sur cet ordinateur.".to_string())
+    );
+    let musique = livre("acestep15");
+    assert_eq!(
+        m.versions.utiliser(&musique, &siens).unwrap_err().texte(),
+        "Musique (ACE-Step 1.5 XL) n’a pas de version à choisir."
+    );
+}
+
+#[test]
+fn un_modele_calcule_de_deux_facons_le_dit_par_son_fichier_avec_son_second_fichier() {
+    let m = monde();
+    let h3 = livre("minimax_h3");
+    poids(&m.modeles.join(OMNI), &minimax(true), "I8", None);
+    poids(&m.modeles.join(FAST), &minimax(true), "I8", None);
+    poids(
+        &m.modeles.join(FL2VA),
+        &minimax(false),
+        "I8",
+        Some("minimax_h3_fl2va_pruned_int8_convrot"),
+    );
+    poids(
+        &m.modeles.join(REF2VA),
+        &minimax(false),
+        "I8",
+        Some("MiniMax_H3_Ref2VA_pruned_int8_convrot"),
+    );
+    let liste = m.versions.liste(&h3, None).unwrap();
+    let vues: Vec<(String, Value, Value)> = liste["versions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| {
+            (
+                v["file"].as_str().unwrap().to_string(),
+                v["recipe"].clone(),
+                v["parameters"]["steps"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        vues,
+        vec![
+            (OMNI.to_string(), json!("fast"), json!(8)),
+            (FAST.to_string(), json!("fast"), json!(8)),
+            (FL2VA.to_string(), json!("full"), json!(20)),
+        ]
+    );
+    assert_eq!(liste["versions"][2]["companion"]["file"], REF2VA);
+    m.versions.utiliser(&h3, &m.modeles.join(FL2VA)).unwrap();
+    let fait = m.versions.applique(&h3);
+    assert_eq!(fait.composant("model").unwrap()["file"], FL2VA);
+    assert_eq!(fait.composant("referenceModel").unwrap()["file"], REF2VA);
+    assert_eq!(fait.parametres()["steps"], json!({ "policy": "fixed", "value": 20 }));
+    for profil in fait.profils().unwrap().values() {
+        assert_eq!(profil["parameters"]["steps"], 20);
+    }
+    // Son second fichier parti : la version sans lui.
+    fs::remove_file(m.modeles.join(REF2VA)).unwrap();
+    assert!(m.versions.applique(&h3).composant("referenceModel").is_none());
+}
+
+#[test]
+fn une_version_d_un_workflow_son_fichier_ce_que_sa_recette_regle_les_seconds_vides() {
+    let familles = familles();
+    let h3 = livre("minimax_h3");
+    let mut tenu = h3.objet().clone();
+    tenu["components"]["referenceModel"] = json!({ "policy": "fixed", "asset": "old", "file": "old.safetensors" });
+    tenu["parameters"]["steps"] = json!({ "policy": "model", "default": 8 });
+    let tenu = verifier(&Value::Object(tenu), &familles).unwrap().en_valeur();
+    let choix = Choix {
+        role: "model".into(),
+        asset: "a".into(),
+        file: "a.safetensors".into(),
+        parameters: json!({ "steps": 20, "unknown": 3 }).as_object().cloned().unwrap(),
+        companions: vec!["referenceModel".into()],
+        companion: None,
+    };
+    let fait = avec_version(&tenu, &choix, &familles).unwrap();
+    assert_eq!(
+        fait.composant("model").map(|c| Value::Object(c.clone())),
+        Some(json!({ "policy": "fixed", "asset": "a", "file": "a.safetensors" }))
+    );
+    assert!(fait.composant("referenceModel").is_none());
+    assert_eq!(fait.parametres()["steps"], json!({ "policy": "model", "default": 20 }));
+    assert!(!fait.parametres().contains_key("unknown"));
+    let zero = Choix {
+        parameters: json!({ "steps": 0 }).as_object().cloned().unwrap(),
+        companions: Vec::new(),
+        ..choix.clone()
+    };
+    assert!(avec_version(&h3.clone().en_valeur(), &zero, &familles).is_err());
+    let douze = Choix {
+        parameters: json!({ "steps": 12 }).as_object().cloned().unwrap(),
+        companions: Vec::new(),
+        ..choix
+    };
+    assert_eq!(
+        avec_version(&h3.en_valeur(), &douze, &familles).unwrap().parametres()["steps"]["value"],
+        12
+    );
+}
+
+#[test]
+fn une_version_se_nomme_sans_son_modele_son_format_ni_sa_fabrication() {
+    let familles = familles();
+    let nom = |famille: &str, fichier: &str| nom_de_version(fichier, familles.manifestes.get(famille));
+    for (famille, fichier, attendu) in [
+        ("ltx25", PROVIDED, "Distillé"),
+        ("ltx25", OWN, "Uncensored v1.1"),
+        (
+            "ltx25",
+            "ltx25_uncensored_v1.1-fp8_scaled.safetensors",
+            "Uncensored v1.1",
+        ),
+        ("minimax_h3", OMNI, "Omni"),
+        ("minimax_h3", FAST, "Fastvideo fasth3 v2"),
+        ("minimax_h3", FL2VA, "De base"),
+        ("seedvr2", "seedvr2_7b_sharp_fp8_e4m3fn.safetensors", "7B Sharp"),
+        ("seedvr2", "seedvr2_ema_7b_fp16.safetensors", "7B EMA"),
+        ("krea2", "krea2TurboOfficialComfy_krea2TurboInt8.safetensors", "Turbo"),
+        ("wan22", "wan2.2_i2v_high_int8_convrot.safetensors", "Image vers vidéo"),
+        (
+            "ltx25",
+            "D:/modeles/LTX-2.5_mon-essai_8steps_pruned.safetensors",
+            "Mon essai",
+        ),
+        ("ltx25", "mon-modele.Q8_0.gguf", "Mon modele"),
+        ("ltx25", "cinema-Q4_K_M.gguf", "Cinema"),
+        ("krea2", "krea2_portraits_v3_bf16.safetensors", "Portraits v3"),
+        ("ltx25", "ltx25-int8.safetensors", "ltx25-int8"),
+        (
+            "minimax_h3",
+            "minimax_h3_hybrid_fl2va_ref2va_b25-49-int8.safetensors",
+            "Hybrid fl2va ref2va b25 49",
+        ),
+    ] {
+        assert_eq!(nom(famille, fichier), attendu, "{fichier}");
+    }
+    assert_eq!(nom_de_version("portraits_int8.safetensors", None), "Portraits");
+}
+
+#[test]
+fn une_recette_se_dit_aussi_par_le_nom_et_un_nom_dit_ses_etapes() {
+    let familles = familles();
+    let manifeste = familles.manifestes.get("minimax_h3").unwrap();
+    let (_, spec) = composant_des_versions(manifeste).unwrap();
+    let decrit = json!({ "shapes": { "final_layer.video_out.weight": [96, 5376] } });
+    let dit = |nom: &str| {
+        let recette = recette(spec, &decrit, nom).and_then(|r| r.get("id")).cloned();
+        let mut etapes = recette
+            .as_ref()
+            .and_then(|_| recette_parametres(spec, &decrit, nom))
+            .unwrap_or_default();
+        etapes.extend(dit_par_le_nom(spec, nom));
+        (recette, etapes.get("steps").cloned())
+    };
+    assert_eq!(dit(FL2VA), (Some(json!("full")), Some(json!(20))));
+    assert_eq!(dit(REF2VA), (Some(json!("full")), Some(json!(20))));
+    for nom in [
+        "FastVideo-H3.safetensors",
+        "h3_turbo.safetensors",
+        "h3-distilled.safetensors",
+    ] {
+        assert_eq!(dit(nom), (Some(json!("fast")), Some(json!(8))), "{nom}");
+    }
+    assert_eq!(dit("h3_4step.safetensors"), (Some(json!("fast")), Some(json!(4))));
+    assert_eq!(dit("h3_6-steps.safetensors"), (Some(json!("fast")), Some(json!(6))));
+    assert_eq!(dit("h3 12 Steps.safetensors"), (Some(json!("fast")), Some(json!(12))));
+    assert_eq!(dit("h3_8steps_v2.gguf"), (Some(json!("fast")), Some(json!(8))));
+    for nom in [
+        "h3_v2_768p.safetensors",
+        "h3_0step.safetensors",
+        "h3_2footsteps.safetensors",
+        "h3_3stepsister.safetensors",
+    ] {
+        assert!(dit_par_le_nom(spec, nom).is_empty(), "{nom}");
+    }
+    let (_, spec_ltx) = composant_des_versions(familles.manifestes.get("ltx25").unwrap()).unwrap();
+    assert!(dit_par_le_nom(spec_ltx, "ltx_8step.safetensors").is_empty());
+    // Le second fichier d'une recette, par son titre ou son nom, jamais par son dossier.
+    let complete = liste_de(spec.get("recipes")).first();
+    let titre = |t: &str| json!({ "metadata": { "modelspec.title": t } });
+    assert!(est_second(
+        complete,
+        &titre("MiniMax_H3_Ref2VA"),
+        Path::new("x.safetensors")
+    ));
+    assert!(est_second(complete, &json!({}), Path::new("mon_REF2VA.safetensors")));
+    assert!(!est_second(
+        complete,
+        &titre("minimax_h3_fl2va"),
+        Path::new("fl2va.safetensors")
+    ));
+    assert!(!est_second(
+        complete,
+        &json!({}),
+        &Path::new("ref2va").join("fl2va.safetensors")
+    ));
+    assert!(!est_second(
+        complete,
+        &json!({}),
+        Path::new("minimax_h3_hybrid_fl2va_ref2va_b25-49-int8.safetensors")
+    ));
+}
+
+/// Les réglages d'une recette, comme `fait` les prend.
+fn recette_parametres(spec: &Value, decrit: &Value, nom: &str) -> Option<Map<String, Value>> {
+    recette(spec, decrit, nom).map(|r| objet_de(r.get("parameters")).clone())
+}
+
+#[test]
+fn chaque_version_garde_ses_reglages_et_ce_qui_est_dit_d_elle() {
+    let m = monde();
+    let familles = familles();
+    let h3 = livre("minimax_h3");
+    let mut sien = h3.objet().clone();
+    sien["parameters"]["steps"] = json!({ "policy": "fixed", "value": 6 });
+    m.versions.garder("h3", OMNI, &Value::Object(sien)).unwrap();
+    let garde = m.versions.garde_de("h3", &OMNI.to_uppercase()).unwrap();
+    assert_eq!(garde["parameters"]["steps"]["value"], 6);
+    assert_eq!(
+        avec_reglages(&h3, Some(&garde), &familles).parametres()["steps"]["value"],
+        6
+    );
+    assert_eq!(avec_reglages(&h3, None, &familles), h3);
+    m.versions.proposer("h3", OMNI, false).unwrap();
+    assert_eq!(m.versions.proposees("h3")[&OMNI.to_lowercase()], false);
+    m.versions.oublier("h3").unwrap();
+    assert!(m.versions.garde_de("h3", OMNI).is_none());
+    assert!(m.versions.proposees("h3").is_empty());
+    // Une version seule à télécharger : son identifiant à elle, son nom, livrée et pas prête.
+    let seule = m
+        .versions
+        .version_seule(
+            &h3,
+            &json!({ "file": FL2VA, "name": "De base", "download": "h3_v0123456789abcdef" }),
+        )
+        .unwrap();
+    assert_eq!(seule.id(), "h3_v0123456789abcdef");
+    assert_eq!(seule.nom(), "MiniMax H3 · De base");
+    assert!(
+        seule.composant("model").unwrap()["asset"]
+            .as_str()
+            .unwrap()
+            .starts_with("version-")
+    );
+}

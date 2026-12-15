@@ -14,6 +14,8 @@
 //!    rapport de la reprise (table `reprises`) dit combien de chaque chose a été lu, repris, écarté, et pourquoi.
 //!    La version précédente d'une conversation illisible (`conversation.json.prev`) est reprise comme
 //!    l'ancien serveur l'aurait fait.
+//!    Un fichier qu'un autre programme tient (le système refuse de le lire) n'est pas abîmé : relu un instant, puis la
+//!    reprise s'arrête en le nommant, sans base, et se relance une fois l'ancienne application fermée.
 //! 6. Les clés d'API et les comptes (`*keys*`, `*account*`, `*token*`) vont dans le coffre du système, jamais
 //!    dans la base ; sans coffre, dans le repli décrit par rust/ARCHITECTURE.md (« Clés d'API »), et le rapport
 //!    le dit. Cette partie de la reprise est une autre étape : rien ici ne lit ces fichiers.
@@ -47,7 +49,7 @@ use rusqlite::params;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::{Base, Sql, texte};
+use crate::{Base, Sql, instants};
 
 /// Un média à copier de l'ancien dossier vers le nouveau.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -171,6 +173,7 @@ pub fn reprendre(ancien: &Path, cible: &Dossiers) -> Result<Faite, Probleme> {
     copies.extend(bobines::medias(&data, cible, &mut rapport)?);
     copies.extend(distribution::medias(&data, cible, &mut rapport)?);
     copies.extend(vignettes::medias(&data, cible, &mut rapport)?);
+    copies.extend(reglages::workflows(ancien, cible, &mut rapport)?);
     copies.extend(reglages::medias(&data, cible, &mut rapport)?);
     copier(&copies, &cible.donnees, &mut rapport)?;
     let en_cours = PathBuf::from(format!("{}.reprise", base.display()));
@@ -215,7 +218,7 @@ fn ecrire_la_base(ancien: &Path, cible: &Dossiers, chemin: &Path, rapport: &mut 
                 "INSERT INTO reprises (ancien_dossier, faite_le, rapport) VALUES (?1, ?2, ?3)",
                 params![
                     ancien.display().to_string(),
-                    texte::maintenant(),
+                    instants::maintenant(),
                     rapport.json().to_string()
                 ],
             )
@@ -342,16 +345,44 @@ pub(crate) enum Lu {
     Json(Value),
 }
 
-pub(crate) fn lire_json(chemin: &Path, max: u64) -> Lu {
+/// Un fichier de l'ancien dossier qui ne se lit pas, sans être abîmé (tenu par un programme, refusé) : la reprise
+/// s'arrête et se relance, plutôt que d'écarter ce qu'il tient.
+fn lecture_impossible(chemin: &Path, erreur: io::Error) -> Probleme {
+    Probleme::interne(format!("lecture de {} : {erreur}", chemin.display()))
+}
+
+/// Ce qu'un fichier de l'ancien dossier dit : absent, illisible (pas un fichier ordinaire, trop gros, pas du JSON),
+/// ou son JSON. Un fichier qu'un autre programme tient un instant est relu ; tenu plus longtemps : une erreur.
+pub(crate) fn lire_json(chemin: &Path, max: u64) -> Result<Lu, Probleme> {
     match fs::symlink_metadata(chemin) {
         Ok(info) if info.is_file() && !info.file_type().is_symlink() && info.len() <= max => {}
-        Ok(_) => return Lu::Illisible,
-        Err(erreur) if erreur.kind() == io::ErrorKind::NotFound => return Lu::Absent,
-        Err(_) => return Lu::Illisible,
+        Ok(_) => return Ok(Lu::Illisible),
+        Err(erreur) if erreur.kind() == io::ErrorKind::NotFound => return Ok(Lu::Absent),
+        Err(erreur) => return Err(lecture_impossible(chemin, erreur)),
     }
-    match fs::read(chemin).map(|octets| serde_json::from_slice::<Value>(&octets)) {
-        Ok(Ok(valeur)) => Lu::Json(valeur),
-        Ok(Err(_)) | Err(_) => Lu::Illisible,
+    let Some(octets) = lire_octets(chemin)? else {
+        return Ok(Lu::Absent);
+    };
+    Ok(match moodix_core::json::lire(&octets) {
+        Ok(valeur) => Lu::Json(valeur),
+        Err(_) => Lu::Illisible,
+    })
+}
+
+/// Les octets d'un fichier de l'ancien dossier, rien s'il est absent ; tenu un instant par un autre programme, relu ;
+/// plus longtemps, une erreur qui arrête la reprise.
+pub(crate) fn lire_octets(chemin: &Path) -> Result<Option<Vec<u8>>, Probleme> {
+    let mut essai = 0u64;
+    loop {
+        match fs::read(chemin) {
+            Ok(octets) => return Ok(Some(octets)),
+            Err(erreur) if erreur.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(erreur) if essai < 12 && moodix_core::fichiers::refus_passager(&erreur) => {
+                essai += 1;
+                std::thread::sleep(std::time::Duration::from_millis(25 * essai.min(4)));
+            }
+            Err(erreur) => return Err(lecture_impossible(chemin, erreur)),
+        }
     }
 }
 

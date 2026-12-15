@@ -18,7 +18,7 @@ pub mod securite;
 mod serveur;
 
 pub use etat::Etat;
-pub use serveur::{Lance, Options, lancer};
+pub use serveur::{ChoixCoffre, Lance, Options, lancer};
 
 /// La mise en service d'un build de llama.cpp installé, appelée par l'installation ; donnée aux essais, qui n'ont
 /// pas de GitHub à qui demander un build.

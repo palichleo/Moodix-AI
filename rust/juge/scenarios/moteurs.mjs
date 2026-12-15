@@ -2,11 +2,6 @@
 // libérée, arrêté ; ses réglages refusés puis écrits ; la dictée et la voix sans leurs modèles (leurs réglages, un
 // son refusé, un enregistrement gardé avec l'accord de l'utilisateur, une réplique refusée faute de modèle).
 // Repris de tests/smoke.mjs, tests/memory-free.mjs, tests/dictation.mjs, tests/voice.mjs (ce qui passe par HTTP).
-//
-// Le moteur des créations (`runner`, le faux Python) et la création en cours (`toolJob`) sont portés à part : leurs
-// clés sont écartées des réponses (`sans`) jusqu'à ce qu'ils le soient.
-const SANS = ['runner', 'toolJob'];
-const DANS = ['status.runner', 'status.toolJob'];
 
 /** Un WAV PCM 16 bits mono de `secondes` de silence, à `debit` échantillons par seconde. */
 function wav(debit, secondes) {
@@ -33,7 +28,7 @@ export default {
   preparation: 'moteurs',
   journaux: ['llama'],
   etapes: [
-    { chemin: '/api/status', sans: SANS },
+    { chemin: '/api/status' },
     // Les réglages du modèle de chat : refusés, puis écrits tels qu'ils étaient.
     { methode: 'POST', chemin: '/api/config', corps: {} },
     { methode: 'POST', chemin: '/api/config', corps: { enginePath: '', modelPath: '', projectorPath: '', contextSize: 512, gpuLayers: 0 } },
@@ -52,21 +47,21 @@ export default {
     { methode: 'POST', chemin: '/api/start', corps: {} },
     // Deux démarrages : le second est refusé tant que le premier charge ou tourne.
     { methode: 'POST', chemin: '/api/start', corps: {} },
-    { chemin: '/api/status', attendre: { jusqua: r => r?.state === 'ready', delai: 30000 }, sans: SANS },
+    { chemin: '/api/status', attendre: { jusqua: r => r?.state === 'ready', delai: 30000 } },
     // Un réglage changé pendant que le modèle tourne : refusé.
     { methode: 'POST', chemin: '/api/config', corps: { enginePath: '', modelPath: '', projectorPath: '', contextSize: 4096, gpuLayers: 0 } },
     // Un mode du Studio s'ouvre : le modèle quitte la carte.
-    { methode: 'POST', chemin: '/api/studio/release', corps: {}, sans: DANS },
-    { methode: 'POST', chemin: '/api/studio/release', corps: {}, sans: DANS },
+    { methode: 'POST', chemin: '/api/studio/release', corps: {} },
+    { methode: 'POST', chemin: '/api/studio/release', corps: {} },
     { methode: 'POST', chemin: '/api/start', corps: {} },
-    { chemin: '/api/status', attendre: { jusqua: r => r?.state === 'ready', delai: 30000 }, sans: SANS },
+    { chemin: '/api/status', attendre: { jusqua: r => r?.state === 'ready', delai: 30000 } },
     // « Libérer la mémoire » : le modèle arrêté, la dictée et la voix rendues ; une seconde fois, rien de plus.
-    { methode: 'POST', chemin: '/api/memory/free', corps: {}, sans: SANS },
-    { methode: 'POST', chemin: '/api/memory/free', corps: {}, sans: SANS },
+    { methode: 'POST', chemin: '/api/memory/free', corps: {} },
+    { methode: 'POST', chemin: '/api/memory/free', corps: {} },
     { methode: 'POST', chemin: '/api/start', corps: {} },
-    { chemin: '/api/status', attendre: { jusqua: r => r?.state === 'ready', delai: 30000 }, sans: SANS },
-    { methode: 'POST', chemin: '/api/stop', corps: {}, sans: SANS },
-    { chemin: '/api/status', sans: SANS },
+    { chemin: '/api/status', attendre: { jusqua: r => r?.state === 'ready', delai: 30000 } },
+    { methode: 'POST', chemin: '/api/stop', corps: {} },
+    { chemin: '/api/status' },
     // La dictée, sans son modèle.
     { chemin: '/api/dictation' },
     { methode: 'POST', chemin: '/api/dictation/settings', corps: { language: 'en', place: 'gpu', words: 'Moodix, Bobine' } },

@@ -43,6 +43,7 @@ pub struct Commande {
     variables: Vec<(OsString, Option<OsString>)>,
     entree: bool,
     sorties: bool,
+    priorite_basse: bool,
 }
 
 impl Commande {
@@ -55,6 +56,7 @@ impl Commande {
             variables: Vec::new(),
             entree: false,
             sorties: true,
+            priorite_basse: false,
         }
     }
 
@@ -102,6 +104,14 @@ impl Commande {
     /// Ses sorties ne sont pas lues (un programme qui écrirait sans fin dans un tuyau plein s'arrêterait).
     pub fn sans_sorties(mut self) -> Self {
         self.sorties = false;
+        self
+    }
+
+    /// Il tourne à la plus basse priorité du processeur, ce qu'il lance aussi : il prend le temps qu'aucun autre
+    /// programme ne veut (l'écriture des fichiers d'une bobine pendant que l'utilisateur travaille). Windows :
+    /// `IDLE_PRIORITY_CLASS`, héritée par ses enfants ; Linux et Mac : lancé par `nice -n 19`.
+    pub fn priorite_basse(mut self) -> Self {
+        self.priorite_basse = true;
         self
     }
 
@@ -157,7 +167,7 @@ pub async fn lancer(commande: Commande) -> io::Result<Enfant> {
     #[cfg(windows)]
     let enfant = windows::lancer(&commande);
     #[cfg(unix)]
-    let enfant = unix::lancer_garde(&commande, GARDIEN.get());
+    let enfant = unix::lancer_garde(&unix::avec_priorite(commande.clone()), GARDIEN.get());
     match &enfant {
         Ok(enfant) => tracing::debug!("lancé : {:?} ({})", commande.programme, enfant.pid),
         Err(erreur) => tracing::debug!("pas lancé : {:?} ({erreur})", commande.programme),
@@ -219,6 +229,31 @@ impl Enfant {
         }
         self.tuer_arbre();
         self.attendre().await
+    }
+
+    /// Attend que tout ce qu'il a lancé soit fini (au plus `delai`), lui compris : un programme tué rend la carte
+    /// graphique une fois vraiment fini, ses enfants aussi. Vrai si plus rien ne tourne.
+    pub async fn attendre_arbre(&mut self, delai: Duration) -> bool {
+        let fin = tokio::time::Instant::now() + delai;
+        loop {
+            let reste = {
+                #[cfg(windows)]
+                {
+                    self.travail.actifs().is_ok_and(|actifs| actifs > 0)
+                }
+                #[cfg(unix)]
+                {
+                    unix::groupe_vivant(self.pid)
+                }
+            };
+            if !reste {
+                return true;
+            }
+            if tokio::time::Instant::now() >= fin {
+                return false;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
     }
 
     /// Le tue aussitôt, avec tout ce qu'il a lancé.

@@ -198,6 +198,101 @@ codes! {
     TelechargementTropGros => "telechargement-trop-gros", 502;
     TelechargementArrete => "telechargement-arrete", 409;
     DisquePlein => "disque-plein", 507;
+    // Les médias : FFmpeg, les films assemblés, les films des prises, les sons importés, les fichiers des bobines.
+    FfmpegIntrouvable => "ffmpeg-introuvable", 409;
+    FfmpegSansSource => "ffmpeg-sans-source", 409;
+    FfmpegArchiveIllisible => "ffmpeg-archive-illisible", 502;
+    TravailArrete => "travail-arrete", 409;
+    EcritureTropLongue => "ecriture-trop-longue", 504;
+    FilmInvalide => "film-invalide", 400;
+    FichierDisparu => "fichier-disparu", 409;
+    FichierDejaLa => "fichier-deja-la", 409;
+    FichierTenu => "fichier-tenu", 409;
+    FichierIllisible => "fichier-illisible", 422;
+    SonSansSon => "son-sans-son", 422;
+    FichierSansSon => "fichier-sans-son", 422;
+    AssemblageEchoue => "assemblage-echoue", 422;
+    SonNonEcrit => "son-non-ecrit", 422;
+    MontageTropLong => "montage-trop-long", 422;
+    PriseIllisible => "prise-illisible", 422;
+    VideoIllisible => "video-illisible", 422;
+    SonFormat => "son-format", 415;
+    SonImporteRefuse => "son-importe-refuse", 422;
+    SonImporteInvalide => "son-importe-invalide", 400;
+    SonImporteAbsent => "son-importe-absent", 404;
+    SonImporteAbime => "son-importe-abime", 500;
+    FichierTropVolumineux => "fichier-trop-volumineux", 413;
+    FichierVide => "fichier-vide", 400;
+    BobineSansPrise => "bobine-sans-prise", 400;
+    BobinePriseACreer => "bobine-prise-a-creer", 400;
+    BobinePrisesACreer => "bobine-prises-a-creer", 400;
+    BobinePriseDisparue => "bobine-prise-disparue", 409;
+    BobinePriseAutreProjet => "bobine-prise-autre-projet", 409;
+    BobineObjet3d => "bobine-objet-3d", 409;
+    BobineSonImporteAbsent => "bobine-son-importe-absent", 409;
+    BobineTropDeNoms => "bobine-trop-de-noms", 409;
+    BobineTravailPlein => "bobine-travail-plein", 409;
+    BobineRienDeCree => "bobine-rien-de-cree", 400;
+    BobineAucunDossierPrises => "bobine-aucun-dossier-prises", 409;
+    BobineAucunDossier => "bobine-aucun-dossier", 409;
+    BobineFichiersNonEcrits => "bobine-fichiers-non-ecrits", 500;
+    ImagesIntrouvables => "images-introuvables", 404;
+    PriseSansFilm => "prise-sans-film", 404;
+    FilmNonGarde => "film-non-garde", 500;
+    AucunFichierATelecharger => "aucun-fichier-a-telecharger", 404;
+    ArchiveTropLourde => "archive-trop-lourde", 413;
+    ArchivePartie => "archive-partie", 404;
+    // Le moteur Python des créations (moodix-engines::python) ; les phrases de lib/generation-worker.mjs.
+    PythonNeRepondPas => "python-ne-repond-pas", 503;
+    PythonIndisponible => "python-indisponible", 503;
+    PythonIntrouvable => "python-introuvable", 503;
+    PythonFerme => "python-ferme", 503;
+    PythonReponseTropLongue => "python-reponse-trop-longue", 503;
+    PythonJsonInvalide => "python-json-invalide", 503;
+    PythonProtocoleIncompatible => "python-protocole-incompatible", 503;
+    PythonDemarrageNonConfirme => "python-demarrage-non-confirme", 503;
+    PythonDit => "python-dit", 503;
+    PythonReponseInvalide => "python-reponse-invalide", 503;
+    PythonArrete => "python-arrete", 503;
+    PythonMoteurIndisponible => "python-moteur-indisponible", 503;
+    PythonOccupe => "python-occupe", 503;
+    GenerationArretee => "generation-arretee", 503;
+    OperationAnnulee => "operation-annulee", 503;
+    PythonDelaiDepasse => "python-delai-depasse", 503;
+    LiberationNonConfirmee => "liberation-non-confirmee", 503;
+    DechargementNonConfirme => "dechargement-non-confirme", 503;
+    MoteurGenerationFerme => "moteur-generation-ferme", 503;
+    // Son environnement (lib/python-environment.mjs), et ce qui le rend impossible ici.
+    EnvironnementFerme => "environnement-ferme", 503;
+    EnvironnementHeureDepassee => "environnement-heure-depassee", 503;
+    GenerationNativePlateforme => "generation-native-plateforme", 503;
+    EnvironnementTelechargementRefuse => "environnement-telechargement-refuse", 502;
+    InstallateurPythonTropVolumineux => "installateur-python-trop-volumineux", 502;
+    InstallateurPythonEmpreinte => "installateur-python-empreinte", 502;
+    InstallateurPythonIncoherent => "installateur-python-incoherent", 500;
+    FichierEnvironnementNonSur => "fichier-environnement-non-sur", 500;
+    DossierNonSur => "dossier-non-sur", 500;
+    PreparationPythonInterrompue => "preparation-python-interrompue", 503;
+    CreationLocaleMac => "creation-locale-mac", 503;
+    CreationLocaleSansNvidia => "creation-locale-sans-nvidia", 503;
+    CreationLocaleProcesseur => "creation-locale-processeur", 503;
+    // Une création que la carte n'a pas pu faire, dite dans les mots de l'utilisateur (lib/generation-failure.mjs).
+    CarteSansMemoire => "carte-sans-memoire", 503;
+    CarteSansMemoireSuite => "carte-sans-memoire-suite", 503;
+    // Les téléchargements des modèles (lib/model-downloads.mjs, routes /api/downloads).
+    TelechargementEnCours => "telechargement-en-cours", 409;
+    TelechargementSeulementFournis => "telechargement-seulement-fournis", 400;
+    TelechargementRienAFaire => "telechargement-rien-a-faire", 400;
+    TelechargementSansSource => "telechargement-sans-source", 400;
+    TelechargementLicenceAConfirmer => "telechargement-licence-a-confirmer", 409;
+    TelechargementCompteHuggingFace => "telechargement-compte-hugging-face", 403;
+    TelechargementConversionIndisponible => "telechargement-conversion-indisponible", 409;
+    TelechargementFichierQuiNeConvientPas => "telechargement-fichier-qui-ne-convient-pas", 409;
+    TelechargementPlace => "telechargement-place", 507;
+    TelechargementDejaLa => "telechargement-deja-la", 409;
+    TelechargementSansDossier => "telechargement-sans-dossier", 400;
+    TelechargementModeleIntrouvable => "telechargement-modele-introuvable", 404;
+    JetonHuggingFaceInvalide => "jeton-hugging-face-invalide", 400;
     // Les builds officiels de llama.cpp (moodix-models::llama).
     LlamaGithubRepond => "llama-github-repond", 502;
     LlamaSansFichier => "llama-sans-fichier", 502;
@@ -297,9 +392,116 @@ codes! {
     VignetteTropLourde => "vignette-trop-lourde", 413;
     VignetteIntrouvable => "vignette-introuvable", 404;
     CouleursVignetteInvalides => "couleurs-vignette-invalides", 400;
+    // « Vos LLM » (lib/models.mjs) et la mémoire de chacun.
+    BibliothequeModelesInvalide => "bibliotheque-modeles-invalide", 400;
+    CheminModeleInvalide => "chemin-modele-invalide", 400;
+    CheminAbsoluGguf => "chemin-absolu-gguf", 400;
+    GgufAttendu => "gguf-attendu", 400;
+    GgufInvalide => "gguf-invalide", 400;
+    GgufIllisible => "gguf-illisible", 400;
+    MmprojPasPrincipal => "mmproj-pas-principal", 400;
+    ModeleProjecteurDifferents => "modele-projecteur-differents", 400;
+    NomLlmLongueur => "nom-llm-longueur", 400;
+    IdentifiantModeleInvalide => "identifiant-modele-invalide", 400;
+    ModeleEnregistreIntrouvable => "modele-enregistre-introuvable", 404;
+    CheminsAutreLlm => "chemins-autre-llm", 409;
+    BibliothequeLimitee => "bibliotheque-limitee", 400;
+    TropDeModelesRetires => "trop-de-modeles-retires", 400;
+    UnSeulGgufPrincipal => "un-seul-gguf-principal", 400;
+    TropDeLlm => "trop-de-llm", 400;
+    ReglagesLlmInvalides => "reglages-llm-invalides", 400;
+    LlmContexteHorsBornes => "llm-contexte-hors-bornes", 400;
+    LlmSortieHorsBornes => "llm-sortie-hors-bornes", 400;
+    LlmCouchesHorsBornes => "llm-couches-hors-bornes", 400;
     // La bibliothèque des modèles : familles et workflows livrés ({raison} : la phrase d'origine, en anglais).
     FamilleInvalide => "famille-invalide", 500;
     WorkflowInvalide => "workflow-invalide", 400;
+    // Le catalogue des workflows (lib/native-workflows.mjs) : un réglage refusé, dit sous le nom que Paramètres › Modèles lui donne.
+    ReglageTexteAttendu => "reglage-texte-attendu", 400;
+    ReglageTexteVide => "reglage-texte-vide", 400;
+    ReglageTexteTropLong => "reglage-texte-trop-long", 400;
+    ReglageOuiOuNon => "reglage-oui-ou-non", 400;
+    ReglageNombreEntier => "reglage-nombre-entier", 400;
+    ReglageNombre => "reglage-nombre", 400;
+    ReglagePlusDeEtAuPlus => "reglage-plus-de-et-au-plus", 400;
+    ReglagePlusDe => "reglage-plus-de", 400;
+    ReglageEntre => "reglage-entre", 400;
+    ReglageAuMoins => "reglage-au-moins", 400;
+    ReglageAuPlus => "reglage-au-plus", 400;
+    ReglageMultiple => "reglage-multiple", 400;
+    ReglageUneDesValeurs => "reglage-une-des-valeurs", 400;
+    ReglageValeurAutorisee => "reglage-valeur-autorisee", 400;
+    ReglageTire => "reglage-tire", 400;
+    ReglageFixe => "reglage-fixe", 400;
+    ReglageSansValeur => "reglage-sans-valeur", 400;
+    PromptFixe => "prompt-fixe", 400;
+    LargeurEtHauteur => "largeur-et-hauteur", 400;
+    BrouillonBloque => "brouillon-bloque", 400;
+    WorkflowBrouillon => "workflow-brouillon", 400;
+    WorkflowNonPropose => "workflow-non-propose", 400;
+    AucunFichierPour => "aucun-fichier-pour", 400;
+    FichierIntrouvablePour => "fichier-introuvable-pour", 400;
+    FichierIncompatiblePour => "fichier-incompatible-pour", 400;
+    FichierFixe => "fichier-fixe", 400;
+    AucunFichierParDefaut => "aucun-fichier-par-defaut", 400;
+    FichierNonAutorise => "fichier-non-autorise", 400;
+    LoraNonActive => "lora-non-active", 400;
+    LoraNecessaire => "lora-necessaire", 400;
+    ContinuationTaille => "continuation-taille", 400;
+    ContinuationGardeTaille => "continuation-garde-taille", 400;
+    VideoPrendForme => "video-prend-forme", 400;
+    EntreeObligatoire => "entree-obligatoire", 400;
+    EtatWorkflowsIllisible => "etat-workflows-illisible", 400;
+    SeulModeleFourniRetabli => "seul-modele-fourni-retabli", 400;
+    BrouillonImporteAVerifier => "brouillon-importe-a-verifier", 400;
+    MoteurIndisponibleFamille => "moteur-indisponible-famille", 400;
+    // Le registre des fichiers des modèles (lib/generation-assets.mjs) ; {raison} : la phrase d'origine, en anglais.
+    FichierModeleInvalide => "fichier-modele-invalide", 400;
+    StructureInattendue => "structure-inattendue", 400;
+    TokenizerChoisir => "tokenizer-choisir", 400;
+    TokenizerSansConfig => "tokenizer-sans-config", 400;
+    TokenizerSansVocabulaire => "tokenizer-sans-vocabulaire", 400;
+    TokenizerVide => "tokenizer-vide", 400;
+    TokenizerIncompatible => "tokenizer-incompatible", 400;
+    TokenizerSepareInutile => "tokenizer-separe-inutile", 400;
+    ModeleChoisirDossier => "modele-choisir-dossier", 400;
+    ModeleIncomplet => "modele-incomplet", 400;
+    ModeleSansPipeline => "modele-sans-pipeline", 400;
+    ModeleAutrePipeline => "modele-autre-pipeline", 400;
+    DossierInattendu => "dossier-inattendu", 400;
+    // Les réglages gardés par le Studio pour chaque modèle (lib/studio-presets.mjs) et ses styles.
+    ReglagesInvalides => "reglages-invalides", 400;
+    DureeInvalide => "duree-invalide", 400;
+    FormatInvalide => "format-invalide", 400;
+    TailleInvalide => "taille-invalide", 400;
+    SeedInvalide => "seed-invalide", 400;
+    LorasInvalides => "loras-invalides", 400;
+    DebruitageInvalide => "debruitage-invalide", 400;
+    ModeleInvalide => "modele-invalide", 400;
+    StylesInvalides => "styles-invalides", 400;
+    StyleInvalide => "style-invalide", 400;
+    RouteGenerationIntrouvable => "route-generation-introuvable", 404;
+    BobineExporte => "bobine-exporte", 409;
+    // Les versions d'un modèle (lib/model-versions.mjs) et les réglages de la génération (lib/generation-service.mjs).
+    VersionAucune => "version-aucune", 400;
+    VersionAbsente => "version-absente", 404;
+    VersionGguf => "version-gguf", 409;
+    VersionIllisible => "version-illisible", 400;
+    VersionInvalide => "version-invalide", 400;
+    ModeleNonFourni => "modele-non-fourni", 404;
+    DossierModelesInvalide => "dossier-modeles-invalide", 400;
+    ParametresGenerationInvalides => "parametres-generation-invalides", 400;
+    CheminGenerationInvalide => "chemin-generation-invalide", 400;
+    CheminAbsoluRequis => "chemin-absolu-requis", 400;
+    FichierApparu => "fichier-apparu", 409;
+    ConfigurationGenerationIllisible => "configuration-generation-illisible", 500;
+    WorkflowsLivresNonVerifies => "workflows-livres-non-verifies", 500;
+    MoteurPythonIndisponible => "moteur-python-indisponible", 503;
+    GenerationLocaleCoupee => "generation-locale-coupee", 409;
+    MoteurGenerationInstalle => "moteur-generation-installe", 409;
+    MoteurGenerationDemarre => "moteur-generation-demarre", 409;
+    MoteurGenerationPasInstalle => "moteur-generation-pas-installe", 409;
+    MoteurGenerationArrete => "moteur-generation-arrete", 409;
     // Le modèle de chat local et ses llama-server (moodix-engines::llama, lib/engine.mjs).
     MoteurConfigurationInvalide => "moteur-configuration-invalide", 400;
     MoteurCheminInvalide => "moteur-chemin-invalide", 400;
@@ -399,7 +601,7 @@ pub struct Drapeaux {
 }
 
 /// Une erreur à dire : son code, son statut, les valeurs de sa phrase (`{nom}`), et sa cause pour le journal.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Probleme {
     pub code: Code,
     pub statut: u16,
@@ -449,6 +651,14 @@ impl Probleme {
 
     pub fn cause_journal(&self) -> Option<&str> {
         self.cause.as_deref()
+    }
+
+    /// La valeur `nom` de sa phrase, si elle a été donnée (le statut HTTP d'un téléchargement refusé).
+    pub fn valeur(&self, nom: &str) -> Option<&str> {
+        self.valeurs
+            .iter()
+            .find(|(sien, _)| *sien == nom)
+            .map(|(_, valeur)| valeur.as_str())
     }
 
     /// La phrase dite à l'utilisateur.

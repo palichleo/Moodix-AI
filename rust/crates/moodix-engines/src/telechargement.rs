@@ -1,13 +1,14 @@
 //! Les fichiers fixes d'un modèle de la dictée ou de la voix, téléchargés de Hugging Face d'après
-//! `runner/downloads.json` (ce que lib/model-downloads.mjs fait pour eux) : repris où ils en étaient, vérifiés par
+//! `runner/downloads.json` (lu par moodix-models::sources ; ce que lib/model-downloads.mjs fait pour eux) : repris où ils en étaient, vérifiés par
 //! leur empreinte, un à la fois. L'état a la forme que la page lit (`ModelDownloads.status`).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use moodix_core::{Annulation, Code, Probleme};
+use moodix_models::sources;
 use moodix_net::{Avancee, Demande};
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 const HUGGING_FACE: &str = "https://huggingface.co";
 
@@ -25,7 +26,7 @@ pub struct Source {
 /// Le catalogue (`runner/downloads.json`), lu une fois.
 pub struct Catalogue {
     chemin: PathBuf,
-    lu: Mutex<Option<Map<String, Value>>>,
+    lu: Mutex<Option<Arc<sources::Catalogue>>>,
 }
 
 impl Catalogue {
@@ -36,43 +37,25 @@ impl Catalogue {
         }
     }
 
-    /// Un catalogue donné tel quel (les essais).
-    pub fn donne(valeur: Map<String, Value>) -> Self {
-        Catalogue {
-            chemin: PathBuf::new(),
-            lu: Mutex::new(Some(valeur)),
-        }
-    }
-
-    fn tout(&self) -> Map<String, Value> {
+    fn tout(&self) -> Arc<sources::Catalogue> {
         let mut lu = self.lu.lock().unwrap_or_else(PoisonError::into_inner);
-        lu.get_or_insert_with(|| {
-            std::fs::read(&self.chemin)
-                .ok()
-                .and_then(|octets| serde_json::from_slice::<Map<String, Value>>(&octets).ok())
-                .unwrap_or_default()
-        })
-        .clone()
+        lu.get_or_insert_with(|| Arc::new(sources::lire_catalogue(&self.chemin)))
+            .clone()
     }
 
     pub fn source(&self, fichier: &str) -> Option<Source> {
         let tout = self.tout();
         let source = tout.get(fichier)?;
-        let texte = |cle: &str| source.get(cle).and_then(Value::as_str).unwrap_or_default().to_string();
-        let licence = source.get("license").and_then(|licence| {
-            let nom = licence.get("name").and_then(Value::as_str)?;
-            Some((
-                nom.to_string(),
-                licence.get("url").and_then(Value::as_str).unwrap_or("").to_string(),
-            ))
-        });
         Some(Source {
-            depot: texte("repo"),
-            revision: texte("revision"),
-            chemin: texte("path"),
-            taille: source.get("size").and_then(Value::as_u64).unwrap_or(0),
-            sha256: texte("sha256"),
-            licence,
+            depot: source.repo.clone().unwrap_or_default(),
+            revision: source.revision.clone().unwrap_or_default(),
+            chemin: source.path.clone().unwrap_or_default(),
+            taille: source.size,
+            sha256: source.sha256.clone().unwrap_or_default(),
+            licence: source
+                .license
+                .as_ref()
+                .map(|licence| (licence.name.clone(), licence.url.clone().unwrap_or_default())),
         })
     }
 
@@ -217,6 +200,8 @@ impl Telechargements {
                 taille_max: None,
                 sha256: Some(source.sha256.clone()).filter(|sha| !sha.is_empty()),
                 entetes: Vec::new(),
+                // Un `.part` d'avant n'est jamais repris ici : la dictée et la voix ont leur fichier entier ou rien.
+                reprendre_sans_marque: false,
             };
             let fait = moodix_net::telecharger(
                 &demande,

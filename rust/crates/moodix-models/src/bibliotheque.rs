@@ -1,0 +1,766 @@
+//! « Vos LLM » (lib/models.mjs) : les LLM enregistrés (leurs deux chemins et leur nom), ceux trouvés dans les
+//! dossiers cherchés, ceux retirés de la liste, et la mémoire et le calcul de chacun.
+//!
+//! Ce que l'ancien serveur gardait dans `models.json` est une valeur JSON de même forme (`ecrire`, `lire`), que le
+//! serveur range dans la base (une ligne de `reglages`) : ce module ne touche jamais la base, seulement les GGUF.
+//!
+//! L'identifiant d'un LLM est l'empreinte de ses deux chemins, sans casse sous Windows : deux écritures d'un même
+//! fichier sont un seul LLM. Un chemin gardé par une installation déplacée est cherché sous ses `models/` ou `data/`
+//! d'aujourd'hui (`relocate`).
+
+use std::fs;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+use indexmap::IndexMap;
+use moodix_core::{Code, Probleme};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
+
+use crate::arbre;
+use crate::familles::Familles;
+
+/// Les trois réglages de mémoire et de calcul d'un LLM (ceux de config.json que le moteur lit).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Memoire {
+    pub context_size: u64,
+    pub max_output_tokens: u64,
+    pub gpu_layers: u64,
+}
+
+/// Un LLM de la liste : `{ id, name, modelPath, projectorPath }`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Llm {
+    pub id: String,
+    pub name: String,
+    pub model_path: String,
+    pub projector_path: String,
+}
+
+/// Ce que `models.json` tient.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Donnees {
+    pub models: Vec<Llm>,
+    pub excluded: Vec<String>,
+    pub settings: IndexMap<String, Memoire>,
+    pub initial: Option<Memoire>,
+}
+
+/// Un dossier cherché qui ne s'est pas lu, et pourquoi.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Erreur {
+    pub name: String,
+    pub error: String,
+}
+
+/// Ce que la recherche trouve : les LLM (hors ceux retirés) et les dossiers qui ne se lisent pas.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Trouves {
+    pub detected: Vec<Llm>,
+    pub errors: Vec<Erreur>,
+}
+
+fn identifiant_valide(id: &str) -> bool {
+    id.len() == 64
+        && id
+            .bytes()
+            .all(|octet| octet.is_ascii_digit() || (b'a'..=b'f').contains(&octet))
+}
+
+fn sans_casse(texte: &str) -> String {
+    if cfg!(windows) {
+        texte.to_lowercase()
+    } else {
+        texte.to_string()
+    }
+}
+
+/// L'identifiant d'un LLM : ses deux chemins, quelle que soit leur casse sous Windows (`modelId`).
+pub fn identifiant(modele: &str, projecteur: &str) -> String {
+    let paire = [sans_casse(modele), sans_casse(projecteur)];
+    let texte = serde_json::to_string(&paire).unwrap_or_default();
+    hex::encode(Sha256::digest(texte.as_bytes()))
+}
+
+/// Le nom du dossier d'un chemin (`modelFolderName`).
+pub fn nom_du_dossier(chemin: &str) -> String {
+    if chemin.is_empty() {
+        return String::new();
+    }
+    Path::new(chemin)
+        .parent()
+        .and_then(Path::file_name)
+        .map(|nom| nom.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// Un nombre entier d'un JSON (`Number.isInteger`), dans ses bornes.
+fn entier(valeur: Option<&Value>, min: u64, max: u64) -> Option<u64> {
+    let nombre = valeur?.as_f64()?;
+    (nombre.fract() == 0.0 && nombre >= min as f64 && nombre <= max as f64).then_some(nombre as u64)
+}
+
+/// Les trois valeurs vérifiées comme config.json les vérifie (`memoryValues`) ; un refus dit pourquoi.
+pub fn valeurs_memoire(entree: &Value) -> Result<Memoire, Probleme> {
+    let Value::Object(entree) = entree else {
+        return Err(Probleme::new(Code::ReglagesLlmInvalides));
+    };
+    let contexte =
+        entier(entree.get("contextSize"), 1024, 262_144).ok_or_else(|| Probleme::new(Code::LlmContexteHorsBornes))?;
+    let sortie = match entree.get("maxOutputTokens") {
+        None | Some(Value::Null) => Some(4096.min(contexte)),
+        donnee => entier(donnee, 128, 32_768.min(contexte)),
+    }
+    .ok_or_else(|| Probleme::new(Code::LlmSortieHorsBornes))?;
+    let couches = entier(entree.get("gpuLayers"), 0, 999).ok_or_else(|| Probleme::new(Code::LlmCouchesHorsBornes))?;
+    Ok(Memoire {
+        context_size: contexte,
+        max_output_tokens: sortie,
+        gpu_layers: couches,
+    })
+}
+
+/// Les trois valeurs de config.json, telles qu'elles sont (`memoryOf`).
+pub fn memoire_de(config: &Value) -> Value {
+    json!({
+        "contextSize": config.get("contextSize").cloned().unwrap_or(Value::Null),
+        "maxOutputTokens": config.get("maxOutputTokens").cloned().unwrap_or(Value::Null),
+        "gpuLayers": config.get("gpuLayers").cloned().unwrap_or(Value::Null),
+    })
+}
+
+/// Un chemin écrit avec des guillemets autour (copié depuis l'Explorateur) : sans eux.
+fn nettoye(chemin: &str) -> String {
+    let chemin = chemin.trim();
+    match chemin.strip_prefix('"').and_then(|reste| reste.strip_suffix('"')) {
+        Some(dedans) => dedans.to_string(),
+        None => chemin.to_string(),
+    }
+}
+
+/// Un chemin absolu sous Linux ou Mac, ou sous Windows (`posix.isAbsolute || win32.isAbsolute`).
+fn absolu_partout(chemin: &str) -> bool {
+    let octets = chemin.as_bytes();
+    chemin.starts_with('/')
+        || chemin.starts_with('\\')
+        || (octets.len() >= 3
+            && octets[0].is_ascii_alphabetic()
+            && octets[1] == b':'
+            && matches!(octets[2], b'\\' | b'/'))
+}
+
+/// Les deux chemins d'un LLM, vérifiés (`paths`). `gardes` : lus dans models.json, pris tels quels (absolus pour un
+/// système ou l'autre) ; sinon absolus ici, et rendus complets.
+fn chemins(modele: Option<&Value>, projecteur: Option<&Value>, gardes: bool) -> Result<(String, String), Probleme> {
+    let mut lus = Vec::new();
+    for (rang, valeur) in [modele, projecteur].into_iter().enumerate() {
+        let texte = match valeur {
+            None | Some(Value::Null) => "",
+            Some(Value::String(texte)) => texte.as_str(),
+            Some(_) => return Err(Probleme::new(Code::CheminModeleInvalide)),
+        };
+        if texte.encode_utf16().count() > 4096 || texte.contains(['\0', '\r', '\n']) {
+            return Err(Probleme::new(Code::CheminModeleInvalide));
+        }
+        let chemin = nettoye(texte);
+        let absolu = if gardes {
+            absolu_partout(&chemin)
+        } else {
+            Path::new(&chemin).is_absolute()
+        };
+        if (rang == 0 || !chemin.is_empty()) && !absolu {
+            return Err(Probleme::new(Code::CheminAbsoluGguf));
+        }
+        lus.push(if chemin.is_empty() || gardes {
+            chemin
+        } else {
+            std::path::absolute(&chemin)
+                .map(|complet| complet.to_string_lossy().into_owned())
+                .unwrap_or(chemin)
+        });
+    }
+    let projecteur = lus.pop().unwrap_or_default();
+    let modele = lus.pop().unwrap_or_default();
+    Ok((modele, projecteur))
+}
+
+/// Un fichier GGUF lisible : `GGUF` puis la version 2 ou 3.
+fn gguf(chemin: &str) -> Result<(), Probleme> {
+    if !chemin.to_lowercase().ends_with(".gguf") {
+        return Err(Probleme::new(Code::GgufAttendu));
+    }
+    let lisible = (|| {
+        if !fs::symlink_metadata(chemin).ok()?.is_file() {
+            return None;
+        }
+        let mut entete = [0u8; 8];
+        fs::File::open(chemin).ok()?.read_exact(&mut entete).ok()?;
+        let version = u32::from_le_bytes([entete[4], entete[5], entete[6], entete[7]]);
+        (&entete[..4] == b"GGUF" && matches!(version, 2 | 3)).then_some(())
+    })();
+    lisible.ok_or_else(|| Probleme::new(Code::GgufInvalide).avec("chemin", chemin))
+}
+
+/// `validate` : les deux chemins, puis leurs fichiers.
+fn verifier(modele: Option<&Value>, projecteur: Option<&Value>) -> Result<(String, String), Probleme> {
+    let (modele, projecteur) = chemins(modele, projecteur, false)?;
+    let nom = Path::new(&modele)
+        .file_name()
+        .map(|nom| nom.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    if nom.contains("mmproj") {
+        return Err(Probleme::new(Code::MmprojPasPrincipal));
+    }
+    if projecteur == modele {
+        return Err(Probleme::new(Code::ModeleProjecteurDifferents));
+    }
+    gguf(&modele)?;
+    if !projecteur.is_empty() {
+        gguf(&projecteur)?;
+    }
+    Ok((modele, projecteur))
+}
+
+/// Le nom d'un LLM (`modelName`) : celui donné, de 1 à 120 caractères, sinon celui de son dossier.
+fn nom(valeur: Option<&Value>, sinon: String) -> Result<String, Probleme> {
+    match valeur {
+        None => Ok(sinon),
+        Some(Value::String(texte))
+            if !texte.trim().is_empty()
+                && texte.trim().encode_utf16().count() <= 120
+                && !texte.chars().any(|lettre| lettre.is_ascii_control()) =>
+        {
+            Ok(texte.trim().to_string())
+        }
+        Some(_) => Err(Probleme::new(Code::NomLlmLongueur)),
+    }
+}
+
+fn profil(modele: String, projecteur: String, donne: Option<&Value>) -> Result<Llm, Probleme> {
+    Ok(Llm {
+        id: identifiant(&modele, &projecteur),
+        name: nom(donne, nom_du_dossier(&modele))?,
+        model_path: modele,
+        projector_path: projecteur,
+    })
+}
+
+/// `relocate` : un chemin gardé par cette installation quand elle vivait ailleurs ; s'il n'existe plus, le même
+/// fichier sous les `models/` ou `data/` d'aujourd'hui, s'il y est.
+pub fn relocaliser(chemin: &str, racine: &Path) -> String {
+    if chemin.is_empty() || Path::new(chemin).exists() {
+        return chemin.to_string();
+    }
+    let parts: Vec<&str> = chemin.split(['\\', '/']).filter(|part| !part.is_empty()).collect();
+    for ancre in ["models", "data"] {
+        let Some(rang) = parts.iter().rposition(|part| part.to_lowercase() == ancre) else {
+            continue;
+        };
+        if rang == parts.len() - 1 {
+            continue;
+        }
+        let candidat = parts[rang + 1..]
+            .iter()
+            .fold(racine.join(ancre), |dossier, part| dossier.join(part));
+        if candidat.exists() {
+            return candidat.to_string_lossy().into_owned();
+        }
+    }
+    chemin.to_string()
+}
+
+fn invalide() -> Probleme {
+    Probleme::new(Code::BibliothequeModelesInvalide)
+}
+
+/// Les réglages lisibles de chaque LLM ; les autres laissés de côté (le LLM prend `initial`).
+fn reglages_gardes(valeur: Option<&Value>) -> IndexMap<String, Memoire> {
+    let Some(Value::Object(lus)) = valeur else {
+        return IndexMap::new();
+    };
+    lus.iter()
+        .take(10_000)
+        .filter(|(id, _)| identifiant_valide(id))
+        .filter_map(|(id, valeurs)| Some((id.clone(), valeurs_memoire(valeurs).ok()?)))
+        .collect()
+}
+
+/// La bibliothèque : le dossier des modèles de Moodix, et les autres dossiers cherchés (`extra`).
+#[derive(Debug, Clone)]
+pub struct Bibliotheque {
+    pub dossier: PathBuf,
+    pub autres: Vec<PathBuf>,
+}
+
+impl Bibliotheque {
+    /// Les dossiers cherchés : `<modèles>/LLMs`, `<modèles>`, puis les autres, chacun une fois.
+    pub fn dossiers(&self) -> Vec<PathBuf> {
+        let cle = |chemin: &Path| sans_casse(&std::path::absolute(chemin).unwrap_or_default().to_string_lossy());
+        let mut trouves = vec![self.dossier.join("LLMs"), self.dossier.clone()];
+        for autre in &self.autres {
+            if autre.is_absolute() && !trouves.iter().any(|deja| cle(deja) == cle(autre)) {
+                trouves.push(std::path::absolute(autre).unwrap_or_else(|_| autre.clone()));
+            }
+        }
+        trouves
+    }
+
+    /// Lit ce que `models.json` tenait (rien : une liste vide).
+    pub fn lire(&self, valeur: Option<&Value>) -> Result<Donnees, Probleme> {
+        let Some(valeur) = valeur else {
+            return Ok(Donnees::default());
+        };
+        let settings = reglages_gardes(valeur.get("settings"));
+        let initial = valeur.get("initial").and_then(|initial| valeurs_memoire(initial).ok());
+        let modeles = match (valeur.get("version").and_then(Value::as_f64), valeur.get("models")) {
+            (Some(version), Some(Value::Array(modeles))) if version == 1.0 && modeles.len() <= 1000 => modeles,
+            _ => return Err(invalide()),
+        };
+        let excluded = match valeur.get("excluded") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(Value::Array(ids)) if ids.len() <= 10_000 => ids
+                .iter()
+                .map(|id| id.as_str().filter(|id| identifiant_valide(id)).map(str::to_string))
+                .collect::<Option<Vec<String>>>()
+                .ok_or_else(invalide)?,
+            Some(_) => return Err(invalide()),
+        };
+        let racine = self.dossier.parent().unwrap_or(&self.dossier);
+        let mut models = Vec::new();
+        for item in modeles {
+            let relu = |cle: &str| {
+                item.get(cle)
+                    .and_then(Value::as_str)
+                    .map(|chemin| Value::String(relocaliser(chemin, racine)))
+                    .or_else(|| item.get(cle).cloned())
+            };
+            let (modele, projecteur) = chemins(relu("modelPath").as_ref(), relu("projectorPath").as_ref(), true)?;
+            models.push(profil(modele, projecteur, item.get("name"))?);
+        }
+        Ok(Donnees {
+            models,
+            excluded,
+            settings,
+            initial,
+        })
+    }
+
+    /// La forme de `models.json` : ses LLM (chemins et noms), ceux retirés, les valeurs de chacun.
+    pub fn ecrire(donnees: &Donnees) -> Value {
+        let mut valeur = Map::new();
+        valeur.insert("version".into(), json!(1));
+        valeur.insert(
+            "models".into(),
+            Value::Array(
+                donnees
+                    .models
+                    .iter()
+                    .map(|llm| json!({ "modelPath": llm.model_path, "projectorPath": llm.projector_path, "name": llm.name }))
+                    .collect(),
+            ),
+        );
+        valeur.insert("excluded".into(), json!(donnees.excluded));
+        if !donnees.settings.is_empty() {
+            valeur.insert("settings".into(), json!(donnees.settings));
+        }
+        if let Some(initial) = donnees.initial {
+            valeur.insert("initial".into(), json!(initial));
+        }
+        Value::Object(valeur)
+    }
+
+    /// Les valeurs du LLM `id`, `config` étant config.json tel qu'il est.
+    pub fn memoire(donnees: &Donnees, id: &str, config: &Value) -> Value {
+        match donnees.settings.get(id).or(donnees.initial.as_ref()) {
+            Some(memoire) => json!(memoire),
+            None => memoire_de(config),
+        }
+    }
+
+    /// Garde des valeurs à eux pour les LLM donnés (id → valeurs), `config` étant config.json avant le changement.
+    /// Des valeurs que le LLM a déjà ne changent rien ; le premier LLM qui a les siennes fige `initial`. Rend si
+    /// quelque chose a changé (à écrire), et les valeurs des LLM donnés.
+    pub fn retenir(
+        donnees: &mut Donnees,
+        entrees: &Value,
+        config: &Value,
+    ) -> Result<(bool, Map<String, Value>), Probleme> {
+        let donnees_entrees = match entrees {
+            Value::Object(entrees) => entrees.clone(),
+            Value::Null => Map::new(),
+            Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Array(_) => {
+                return Err(Probleme::new(Code::ReglagesLlmInvalides));
+            }
+        };
+        if donnees_entrees.len() > 1000 {
+            return Err(Probleme::new(Code::TropDeLlm));
+        }
+        let mut verifiees = Vec::new();
+        for (id, valeurs) in &donnees_entrees {
+            if !identifiant_valide(id) {
+                return Err(Probleme::new(Code::IdentifiantModeleInvalide));
+            }
+            verifiees.push((id.clone(), valeurs_memoire(valeurs)?));
+        }
+        let mut change = false;
+        for (id, valeurs) in &verifiees {
+            if Self::memoire(donnees, id, config) == json!(valeurs) {
+                continue;
+            }
+            if donnees.initial.is_none() {
+                donnees.initial = Some(valeurs_memoire(&memoire_de(config))?);
+            }
+            donnees.settings.insert(id.clone(), *valeurs);
+            change = true;
+        }
+        let rendues = verifiees
+            .iter()
+            .map(|(id, _)| (id.clone(), Self::memoire(donnees, id, config)))
+            .collect();
+        Ok((change, rendues))
+    }
+
+    /// Ajoute (ou renomme) un LLM. Rend le LLM, et si la liste a changé.
+    pub fn ajouter(&self, donnees: &mut Donnees, entree: &Map<String, Value>) -> Result<(Llm, bool), Probleme> {
+        let (modele, projecteur) = verifier(entree.get("modelPath"), entree.get("projectorPath"))?;
+        let item = profil(modele, projecteur, entree.get("name"))?;
+        let id_donne = match entree.get("id") {
+            None => None,
+            Some(Value::String(id)) if identifiant_valide(id) => Some(id.clone()),
+            Some(_) => return Err(Probleme::new(Code::IdentifiantModeleInvalide)),
+        };
+        let existant = donnees.models.iter().find(|llm| llm.id == item.id).cloned();
+        if let Some(id) = &id_donne {
+            if !donnees.models.iter().any(|llm| &llm.id == id) {
+                return Err(Probleme::new(Code::ModeleEnregistreIntrouvable));
+            }
+            if existant.as_ref().is_some_and(|existant| &existant.id != id) {
+                return Err(Probleme::new(Code::CheminsAutreLlm));
+            }
+        }
+        if let Some(existant) = existant.filter(|_| !entree.contains_key("name")) {
+            return Ok((existant, false));
+        }
+        let remplace = id_donne.unwrap_or_else(|| item.id.clone());
+        donnees.models.retain(|llm| llm.id != remplace);
+        if donnees.models.len() >= 1000 {
+            return Err(Probleme::new(Code::BibliothequeLimitee));
+        }
+        donnees.models.push(item.clone());
+        donnees.excluded.retain(|id| *id != item.id);
+        Ok((item, true))
+    }
+
+    /// Un fichier .gguf montré par l'utilisateur (« Ajouter un LLM »), ajouté tout de suite : `(llm, connu)`. Un LLM
+    /// déjà fait de ce fichier est rendu tel quel. Sinon il est gardé avec le seul projecteur mmproj de son dossier
+    /// quand il y en a un, et nommé d'après son fichier.
+    pub fn localiser(
+        &self,
+        donnees: &mut Donnees,
+        chemin: &Value,
+        familles: &Familles,
+    ) -> Result<(Llm, bool, bool), Probleme> {
+        let (modele, _) = verifier(Some(chemin), None).map_err(|erreur| {
+            if erreur.code == Code::GgufInvalide {
+                let nom = Path::new(&chemin.as_str().map_or_else(|| chemin.to_string(), str::to_string))
+                    .file_name()
+                    .map(|nom| nom.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                Probleme::new(Code::GgufIllisible).avec("nom", nom)
+            } else {
+                erreur
+            }
+        })?;
+        let trouves = self.chercher(donnees, familles);
+        let connu = donnees
+            .models
+            .iter()
+            .chain(&trouves.detected)
+            .find(|llm| sans_casse(&llm.model_path) == sans_casse(&modele));
+        if let Some(connu) = connu {
+            return Ok((connu.clone(), true, false));
+        }
+        let fichier = Path::new(&modele)
+            .file_name()
+            .map(|nom| nom.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let sans_extension = if fichier.to_lowercase().ends_with(".gguf") {
+            fichier[..fichier.len() - 5].to_string()
+        } else {
+            fichier
+        };
+        let nom: String = String::from_utf16_lossy(&sans_extension.encode_utf16().take(120).collect::<Vec<u16>>());
+        let dossier = Path::new(&modele).parent().map(Path::to_path_buf).unwrap_or_default();
+        let visions: Vec<String> = fs::read_dir(&dossier)
+            .map(|entrees| {
+                entrees
+                    .filter_map(Result::ok)
+                    .filter(|entree| entree.file_type().is_ok_and(|genre| genre.is_file()))
+                    .map(|entree| entree.file_name().to_string_lossy().into_owned())
+                    .filter(|nom| {
+                        let bas = nom.to_lowercase();
+                        bas.contains("mmproj") && bas.ends_with(".gguf")
+                    })
+                    .map(|nom| dossier.join(nom).to_string_lossy().into_owned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let entree = |projecteur: &str| {
+            let mut entree = Map::new();
+            entree.insert("modelPath".into(), json!(modele));
+            entree.insert("projectorPath".into(), json!(projecteur));
+            entree.insert("name".into(), json!(nom));
+            entree
+        };
+        if let [projecteur] = visions.as_slice() {
+            match self.ajouter(donnees, &entree(projecteur)) {
+                Ok((llm, change)) => return Ok((llm, false, change)),
+                // Un projecteur qui n'en est pas un (son en-tête) : le LLM seul ; tout autre refus est dit.
+                Err(erreur) if erreur.code == Code::GgufInvalide => {}
+                Err(erreur) => return Err(erreur),
+            }
+        }
+        let (llm, change) = self.ajouter(donnees, &entree(""))?;
+        Ok((llm, false, change))
+    }
+
+    /// Retire un LLM de la liste (enregistré ou trouvé) : il ne revient pas par la recherche. Le fichier reste.
+    pub fn retirer(&self, donnees: &mut Donnees, id: &Value, familles: &Familles) -> Result<Llm, Probleme> {
+        let id = id
+            .as_str()
+            .filter(|id| identifiant_valide(id))
+            .ok_or_else(|| Probleme::new(Code::IdentifiantModeleInvalide))?;
+        let item = match donnees.models.iter().find(|llm| llm.id == id) {
+            Some(llm) => llm.clone(),
+            None => self
+                .chercher(donnees, familles)
+                .detected
+                .into_iter()
+                .find(|llm| llm.id == id)
+                .ok_or_else(|| Probleme::new(Code::ModeleEnregistreIntrouvable))?,
+        };
+        if !donnees.excluded.iter().any(|retire| retire == id) {
+            donnees.excluded.push(id.to_string());
+        }
+        if donnees.excluded.len() > 10_000 {
+            return Err(Probleme::new(Code::TropDeModelesRetires));
+        }
+        donnees.models.retain(|llm| llm.id != id);
+        Ok(item)
+    }
+
+    /// Le LLM `id` de la liste, ses fichiers vérifiés.
+    pub fn obtenir(donnees: &Donnees, id: &Value) -> Result<Llm, Probleme> {
+        let id = id
+            .as_str()
+            .filter(|id| identifiant_valide(id))
+            .ok_or_else(|| Probleme::new(Code::IdentifiantModeleInvalide))?;
+        let item = donnees
+            .models
+            .iter()
+            .find(|llm| llm.id == id)
+            .cloned()
+            .ok_or_else(|| Probleme::new(Code::ModeleEnregistreIntrouvable))?;
+        verifier(Some(&json!(item.model_path)), Some(&json!(item.projector_path)))?;
+        Ok(item)
+    }
+
+    /// Les dossiers du dossier des modèles qui tiennent des fichiers de génération, pas des LLM.
+    fn dossiers_de_generation(familles: &Familles) -> Vec<String> {
+        let mut noms: Vec<String> = ["llms", "vision", "lora", "controlnet", "audio_encoders", "dictation"]
+            .map(str::to_string)
+            .to_vec();
+        noms.extend(arbre::tous_les_noms().into_iter().map(str::to_lowercase));
+        for famille in familles.familles.values() {
+            noms.extend(famille.components.values().map(|spec| spec.folder.to_lowercase()));
+        }
+        noms
+    }
+
+    /// Cherche les LLM (`scan`) : un dossier par LLM, dans `<modèles>/LLMs`, `<modèles>` et les autres dossiers
+    /// cherchés qui existent. Le dossier des modèles et son `LLMs` sont faits s'ils manquent.
+    pub fn chercher(&self, donnees: &Donnees, familles: &Familles) -> Trouves {
+        let llms = self.dossier.join("LLMs");
+        let _ = fs::create_dir_all(&llms);
+        let generation = Self::dossiers_de_generation(familles);
+        let mut parents = vec![llms, self.dossier.clone()];
+        parents.extend(
+            self.dossiers()
+                .into_iter()
+                .skip(2)
+                .filter(|dossier| dossier_ordinaire(dossier)),
+        );
+        let mut vus: Vec<String> = Vec::new();
+        let mut dossiers: Vec<(String, PathBuf)> = Vec::new();
+        for parent in &parents {
+            let Ok(entrees) = fs::read_dir(parent) else { continue };
+            let mut entrees: Vec<fs::DirEntry> = entrees.filter_map(Result::ok).collect();
+            entrees.sort_by_key(fs::DirEntry::file_name);
+            for entree in entrees {
+                let chemin = parent.join(entree.file_name());
+                let cle = sans_casse(&chemin.to_string_lossy());
+                if vus.contains(&cle) {
+                    continue;
+                }
+                vus.push(cle);
+                let nom = entree.file_name().to_string_lossy().into_owned();
+                let dossier = entree
+                    .file_type()
+                    .is_ok_and(|genre| genre.is_dir() && !genre.is_symlink());
+                if !dossier || (parent == &self.dossier && generation.contains(&nom.to_lowercase())) {
+                    continue;
+                }
+                dossiers.push((nom, chemin));
+            }
+        }
+        dossiers.sort_by(|(un, _), (autre, _)| comparer_noms(un, autre));
+        let mut trouves = Trouves::default();
+        for (nom, dossier) in dossiers {
+            match self.lire_dossier(&dossier, &nom) {
+                Ok(None) => {}
+                Ok(Some(llm)) => {
+                    if !donnees.excluded.contains(&llm.id) {
+                        trouves.detected.push(llm);
+                    }
+                }
+                Err(erreur) => trouves.errors.push(Erreur {
+                    name: nom,
+                    error: erreur.texte(),
+                }),
+            }
+        }
+        trouves
+    }
+
+    /// Le LLM d'un dossier : un GGUF principal et au plus un projecteur (à côté, ou dans `<modèles>/vision/<nom>`).
+    fn lire_dossier(&self, dossier: &Path, nom: &str) -> Result<Option<Llm>, Probleme> {
+        if !dossier_ordinaire(dossier) {
+            return Err(Probleme::new(Code::DossierNonSur));
+        }
+        let fichiers = fichiers_de(dossier).map_err(Probleme::interne)?;
+        let principaux: Vec<&String> = fichiers
+            .iter()
+            .filter(|nom| {
+                let bas = nom.to_lowercase();
+                bas.ends_with(".gguf") && !bas.contains("mmproj")
+            })
+            .collect();
+        // Un téléchargement en cours n'est pas un projecteur ; un fichier entier d'un autre genre l'est encore (dit).
+        let projecteur = |nom: &&String| {
+            let bas = nom.to_lowercase();
+            bas.contains("mmproj") && !bas.ends_with(".part")
+        };
+        let mut visions: Vec<String> = fichiers
+            .iter()
+            .filter(projecteur)
+            .map(|nom| dossier.join(nom).to_string_lossy().into_owned())
+            .collect();
+        if visions.is_empty() {
+            let apparie = self.dossier.join("vision").join(nom);
+            if apparie.exists() {
+                if !dossier_ordinaire(&apparie) {
+                    return Err(Probleme::new(Code::DossierNonSur));
+                }
+                visions = fichiers_de(&apparie)
+                    .map_err(Probleme::interne)?
+                    .iter()
+                    .filter(projecteur)
+                    .map(|nom| apparie.join(nom).to_string_lossy().into_owned())
+                    .collect();
+            }
+        }
+        if principaux.is_empty()
+            && visions.is_empty()
+            && fichiers.iter().all(|nom| !nom.to_lowercase().ends_with(".gguf"))
+        {
+            return Ok(None);
+        }
+        if principaux.len() != 1 || visions.len() > 1 {
+            return Err(Probleme::new(Code::UnSeulGgufPrincipal));
+        }
+        let modele = dossier.join(principaux[0]).to_string_lossy().into_owned();
+        let projecteur = visions.pop().unwrap_or_default();
+        let (modele, projecteur) = verifier(Some(&json!(modele)), Some(&json!(projecteur)))?;
+        profil(modele, projecteur, None).map(Some)
+    }
+}
+
+/// Les fichiers ordinaires d'un dossier, par nom.
+fn fichiers_de(dossier: &Path) -> std::io::Result<Vec<String>> {
+    let mut noms: Vec<String> = fs::read_dir(dossier)?
+        .filter_map(Result::ok)
+        .filter(|entree| entree.file_type().is_ok_and(|genre| genre.is_file()))
+        .map(|entree| entree.file_name().to_string_lossy().into_owned())
+        .collect();
+    noms.sort();
+    Ok(noms)
+}
+
+/// `plainFolder` : chaque élément du chemin est un dossier, et aucun n'est un lien.
+fn dossier_ordinaire(chemin: &Path) -> bool {
+    let complet = std::path::absolute(chemin).unwrap_or_else(|_| chemin.to_path_buf());
+    let mut courant = PathBuf::new();
+    for morceau in complet.components() {
+        courant.push(morceau);
+        if matches!(morceau, std::path::Component::Normal(_)) {
+            match fs::symlink_metadata(&courant) {
+                Ok(infos) if infos.is_dir() && !infos.file_type().is_symlink() => {}
+                Ok(_) | Err(_) => return false,
+            }
+        }
+    }
+    true
+}
+
+/// Les signes dans l'ordre d'ICU (`localeCompare`), avant les chiffres puis les lettres.
+const SIGNES: &str = " _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$";
+
+/// Une lettre sans son accent.
+fn sans_accent(lettre: char) -> char {
+    match lettre {
+        'à' | 'â' | 'ä' | 'á' | 'ã' | 'å' => 'a',
+        'é' | 'è' | 'ê' | 'ë' => 'e',
+        'î' | 'ï' | 'í' | 'ì' => 'i',
+        'ô' | 'ö' | 'ó' | 'ò' | 'õ' => 'o',
+        'ù' | 'û' | 'ü' | 'ú' => 'u',
+        'ç' => 'c',
+        'ñ' => 'n',
+        'ÿ' => 'y',
+        autre => autre,
+    }
+}
+
+/// L'ordre de `localeCompare` pour des noms de dossiers, à ses trois niveaux : les lettres (sans casse ni accent ;
+/// les signes, puis les chiffres, puis les lettres), puis les accents, puis la casse (minuscule d'abord).
+pub fn comparer_noms(un: &str, autre: &str) -> std::cmp::Ordering {
+    let base = |texte: &str| -> Vec<(u8, usize, char)> {
+        texte
+            .chars()
+            .flat_map(char::to_lowercase)
+            .map(sans_accent)
+            .map(|lettre| match SIGNES.find(lettre) {
+                Some(rang) => (0, rang, lettre),
+                None if lettre.is_numeric() => (1, 0, lettre),
+                None => (2, 0, lettre),
+            })
+            .collect()
+    };
+    let accents = |texte: &str| -> Vec<bool> {
+        texte
+            .chars()
+            .flat_map(char::to_lowercase)
+            .map(|lettre| sans_accent(lettre) != lettre)
+            .collect()
+    };
+    let casse = |texte: &str| -> Vec<bool> { texte.chars().map(char::is_uppercase).collect() };
+    base(un)
+        .cmp(&base(autre))
+        .then_with(|| accents(un).cmp(&accents(autre)))
+        .then_with(|| casse(un).cmp(&casse(autre)))
+}
+
+#[cfg(test)]
+mod essais;

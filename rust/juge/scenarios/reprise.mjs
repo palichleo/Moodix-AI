@@ -11,6 +11,7 @@ import { join } from 'node:path';
 const C1 = '11111111-1111-4111-8111-111111111111',
   C2 = '22222222-2222-4222-8222-222222222222',
   C3 = '33333333-3333-4333-8333-333333333333',
+  C4 = '66666666-6666-4666-8666-666666666666',
   P = '44444444-4444-4444-8444-444444444444',
   R1 = 'aaaaaaaa-0000-4000-8000-000000000001',
   R2 = 'aaaaaaaa-0000-4000-8000-000000000002',
@@ -129,6 +130,21 @@ async function preparer(dossiers) {
     reason: 'user',
     deletedAt: new Date().toISOString(),
   });
+  // C4 : son nom coupé à 120 unités au milieu d'un émoji (`slice`), que `JSON.stringify` écrit `\\ud83c` ; et un prompt
+  // coupé de même dans les paramètres d'un appel. Node relit ce fichier ; la reprise le gardait pour abîmé.
+  const coupe = ('a'.repeat(119) + '🎬').slice(0, 120);
+  await ecrire(
+    join(history, C4, 'conversation.json'),
+    fiche(C4, coupe, 'inbox', [
+      { role: 'user', content: coupe + '🎬 et la suite' },
+      {
+        role: 'assistant',
+        content: '',
+        tool_calls: [{ id: 'appel_4', type: 'function', function: { name: 'create_image', arguments: JSON.stringify({ prompt: 'un renard ' + '🦊'.slice(0, 1) }) } }],
+      },
+      { role: 'tool', tool_call_id: 'appel_4', content: JSON.stringify({ error: 'arrêtée' }) },
+    ], { createdAt: '2026-12-01T08:00:00.000Z' }),
+  );
   for (const nom of ['a.png', 'b.png', 'c.png']) await ecrire(join(output, 'image', nom), png(nom));
   await ecrire(join(output, 'video', 'd.mp4'), Buffer.from('\0\0\0\x18ftypmp42vidéo'));
 }
@@ -153,6 +169,7 @@ export default {
     { chemin: '/api/history', garder: { apercu: r => r.conversations.find(c => c.id === C1).previewUrl } },
     { chemin: `/api/history/${C1}`, garder: { vue: r => r.messages[0].content[1].view } },
     { chemin: `/api/history/${C2}` },
+    { nom: 'le nom coupé au milieu d’un émoji', chemin: `/api/history/${C4}` },
     { chemin: '/api/history/trash' },
     { chemin: '{{apercu}}' },
     { chemin: '{{vue}}' },

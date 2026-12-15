@@ -6,24 +6,36 @@
 //!   (lib/moe-placement.mjs, lib/llm-profiles.mjs).
 //! - `faits` : ce que « Vos LLM » dit d'un LLM (lib/llm-facts.mjs).
 //! - `conseil` : le LLM conseillé pour cette carte (lib/llm-advice.mjs).
-//! - `arbre`, `familles`, `workflows` : les dossiers d'un dossier de modèles, les familles et les workflows livrés
-//!   (lib/model-tree.mjs, lib/families.mjs, la lecture de lib/native-workflows.mjs).
+//! - `arbre`, `familles` : les dossiers d'un dossier de modèles, les familles (lib/model-tree.mjs, lib/families.mjs).
+//! - `workflows` : les modes de création, leur vérification, leur travail et leur catalogue (lib/native-workflows.mjs).
+//! - `registre` : les fichiers des modèles d'une création, vérifiés par leur en-tête (lib/generation-assets.mjs).
+//! - `noms` : le nom de chaque réglage tel que la page le montre (public/setting-names.mjs).
+//! - `dossiers` : où chaque sorte de fichier est rangée (foldersOf de lib/generation-service.mjs).
+//! - `sources` : runner/downloads.json et les licences (lib/model-license-list.mjs).
+//! - `telechargements` : les fichiers des modèles livrés (lib/model-downloads.mjs).
+//! - `bibliotheque` : « Vos LLM » (lib/models.mjs, lib/relocate.mjs).
 //!
 //! - `llama` : les builds officiels de llama.cpp, choisis, téléchargés, vérifiés, essayés (lib/llama-builds.mjs).
 //!
-//! Ensuite (un autre agent) : la bibliothèque, les
-//! versions, les téléchargements.
+//! - `versions` : les versions d'un modèle, celle qui sert, et le workflow fait avec elle (lib/model-versions.mjs).
 //!
 //! Dépend de `moodix-core` et `moodix-machine`.
 
 pub mod arbre;
+pub mod bibliotheque;
 pub mod conseil;
+pub mod dossiers;
 pub mod faits;
 pub mod familles;
 pub mod fichiers;
 pub mod gguf;
 pub mod llama;
 pub mod moe;
+pub mod noms;
 pub mod placement;
 pub mod profils;
+pub mod registre;
+pub mod sources;
+pub mod telechargements;
+pub mod versions;
 pub mod workflows;

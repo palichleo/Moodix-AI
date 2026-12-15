@@ -110,6 +110,9 @@ pub struct Demande {
     pub sha256: Option<String>,
     /// Des en-têtes en plus (un jeton d'accès : jamais suivi vers un autre hôte).
     pub entetes: Vec<(String, String)>,
+    /// Reprendre un `.partie` sans de quoi savoir si la source a changé (un fichier partiel d'une version d'avant,
+    /// sans `.partie.reprise`) : seulement avec une empreinte attendue, qui le vérifie entier à la fin.
+    pub reprendre_sans_marque: bool,
 }
 
 /// Où en est un téléchargement : ce qui est sur le disque, et ce qu'il doit faire en tout s'il est connu.
@@ -117,6 +120,8 @@ pub struct Demande {
 pub struct Avancee {
     pub recus: u64,
     pub total: Option<u64>,
+    /// La source a répondu à cette demande (ses en-têtes sont arrivés) : une coupure ensuite n'est pas un réseau absent.
+    pub source_repondue: bool,
 }
 
 /// Un fichier arrivé : sa taille et son empreinte.
@@ -170,13 +175,15 @@ pub async fn telecharger(
             .ok()
             .filter(|marque| !marque.is_empty());
         // Sans de quoi vérifier que le fichier n'a pas changé, ou plus grand que permis : de zéro.
-        if deja > 0 && (marque.is_none() || max.is_some_and(|max| deja > max)) {
+        let sans_marque = marque.is_none() && !(demande.reprendre_sans_marque && demande.sha256.is_some());
+        if deja > 0 && (sans_marque || max.is_some_and(|max| deja > max)) {
             effacer(&[&partie, &reprise]).await;
             deja = 0;
         }
         progression(Avancee {
             recus: deja,
             total: demande.taille,
+            source_repondue: false,
         });
         let fini = demande.taille.is_some_and(|taille| taille > 0 && deja == taille);
         let empreinte = if fini {
@@ -245,10 +252,12 @@ async fn recevoir(
 ) -> Result<Recu, Probleme> {
     let coupe = || Probleme::new(Code::TelechargementCoupe).avec("nom", nom);
     let mut requete = client()?.get(adresse.clone()).headers(entetes.clone());
-    if let (true, Some(marque)) = (deja > 0, marque) {
-        requete = requete
-            .header(header::RANGE, format!("bytes={deja}-"))
-            .header(header::IF_RANGE, marque);
+    if deja > 0 {
+        requete = requete.header(header::RANGE, format!("bytes={deja}-"));
+        // Sans marque, ce `.partie` n'a été gardé que pour une source à l'empreinte connue (voir `telecharger`).
+        if let Some(marque) = marque {
+            requete = requete.header(header::IF_RANGE, marque);
+        }
     }
     let reponse = tokio::select! {
         biased;
@@ -314,7 +323,11 @@ async fn recevoir(
     .map_err(|erreur| disque(erreur, nom))?;
     let mut flux = reponse.bytes_stream();
     let mut recus = deja;
-    progression(Avancee { recus, total });
+    progression(Avancee {
+        recus,
+        total,
+        source_repondue: true,
+    });
     loop {
         let morceau = tokio::select! {
             biased;
@@ -344,7 +357,11 @@ async fn recevoir(
             .await
             .map_err(|erreur| disque(erreur, nom))?;
         empreinte.update(&morceau);
-        progression(Avancee { recus, total });
+        progression(Avancee {
+            recus,
+            total,
+            source_repondue: true,
+        });
     }
     fichier.flush().await.map_err(|erreur| disque(erreur, nom))?;
     fichier.sync_all().await.map_err(|erreur| disque(erreur, nom))?;

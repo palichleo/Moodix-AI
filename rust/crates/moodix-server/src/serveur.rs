@@ -34,6 +34,16 @@ pub struct Options {
     /// 0 : un port libre, choisi par le système.
     pub port: u16,
     pub dossiers: Dossiers,
+    pub coffre: ChoixCoffre,
+}
+
+/// Où les clés sont gardées (moodix_core::coffre).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChoixCoffre {
+    /// Le coffre du système, ou cles.json sans lui.
+    Systeme,
+    /// Un coffre qui oublie tout à l'arrêt : les essais et le juge, jamais le coffre réel de l'utilisateur.
+    Memoire,
 }
 
 /// Un serveur lancé.
@@ -122,8 +132,20 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         }
     })?;
     let adresse = ecoute.local_addr().map_err(Probleme::interne)?;
+    let coffre: std::sync::Arc<dyn moodix_core::coffre::Coffre> = match options.coffre {
+        ChoixCoffre::Systeme => {
+            let donnees = dossiers.donnees.clone();
+            tokio::task::spawn_blocking(move || moodix_core::coffre::ouvrir(&donnees))
+                .await
+                .map_err(Probleme::interne)?
+        }
+        ChoixCoffre::Memoire => std::sync::Arc::new(moodix_core::coffre::CoffreEnMemoire::default()),
+    };
     let fil = Fil::new(GARDES);
     let file = File::new(Some(fil.clone()));
+    let moteur_python = routes::moteur_python::construire(&dossiers, &base, file.clone()).await;
+    let catalogue = routes::catalogue::CatalogueServeur::construire(&dossiers, &base).await;
+    let modeles = std::sync::Arc::new(routes::modeles::Modeles::new(&catalogue, coffre, &moteur_python));
     let moteurs = Arc::new(routes::moteurs::Moteurs::new(&dossiers, file.clone()));
     let qui = {
         let (moteurs, file) = (moteurs.clone(), file.clone());
@@ -135,23 +157,38 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         jeton: hex::encode(rand::random::<[u8; 32]>()),
         secret_medias,
         port: adresse.port(),
+        films: std::sync::Arc::new(moodix_media::film::gardes::Gardes::new(
+            moodix_store::vignettes::dossier(&dossiers.donnees),
+            file.clone(),
+        )),
         file,
+        zips: moodix_media::zip::Archives::default(),
+        moteur_python,
         fil,
         arret: Annulation::new(),
+        ffmpeg: std::sync::Arc::new(moodix_media::ffmpeg::Outil::new(
+            dossiers.donnees.join("engines").join("ffmpeg"),
+        )),
         machine: routes::machine::Machine::new(qui),
         llama: routes::llama::Llama::new(&dossiers.donnees),
+        catalogue,
         moteurs,
         session: std::sync::Arc::default(),
         dossiers,
         base,
         page,
+        modeles,
     });
     routes::donnees::au_lancement(&etat).await;
     routes::moteurs::au_lancement(&etat).await;
+    tokio::spawn(routes::donnees::corbeilles_en_continu(etat.clone()));
     let instance = etat.dossiers.donnees.join("moodix.instance");
     let dit = json!({ "pid": std::process::id(), "port": adresse.port(), "version": moodix_core::VERSION });
     ecrire_entier(&instance, dit.to_string().as_bytes()).map_err(Probleme::interne)?;
     routes::systeme::dire_statut(&etat);
+    routes::medias::au_lancement(&etat);
+    routes::moteur_python::suivre(&etat);
+    routes::catalogue::au_lancement(&etat);
     let routeur = routes::routeur(etat.clone());
     let fini = tokio::spawn(servir(ecoute, routeur, etat.clone(), verrou));
     tracing::info!("Moodix — http://{adresse}");
@@ -202,14 +239,18 @@ async fn servir(ecoute: TcpListener, routeur: Router, etat: Etat, verrou: fs::Fi
 /// puis plus rien ne commence. Les moteurs et la base se ferment après (leurs étapes ajoutent leur fermeture ici).
 async fn arreter_le_travail(etat: &Etat) {
     etat.file.annuler_tout();
+    // Un téléchargement s'arrête : ce qui est arrivé reste pour la fois suivante.
+    etat.modeles.telechargements.arreter();
+    etat.modeles.telechargements.attendre().await;
     let arret = Demande::new(Genre::Arret, &[(Lieu::Application, Acces::Seul)], false);
     let place = tokio::time::timeout(FIN_DU_TRAVAIL, etat.file.prendre(arret, Politique::Attendre)).await;
     if place.is_err() {
         tracing::warn!("arrêt sans attendre la fin de : {:?}", etat.file.en_cours());
     }
     etat.file.fermer();
-    // Chaque moteur arrêté : la carte et la mémoire rendues avant que le serveur ne dise qu'il a fini.
-    etat.moteurs.fermer().await;
+    // Les moteurs rendent la carte et la mémoire avant que le serveur ne dise qu'il a fini : le moteur Python
+    // (`shutdown` s'il ne fait rien, sinon arrêté avec ce qu'il a lancé), le modèle de chat, la dictée et la voix.
+    tokio::join!(etat.moteur_python.fermer(), etat.moteurs.fermer());
     if let Err(erreur) = etat
         .base
         .avec(|connexion| connexion.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);"))

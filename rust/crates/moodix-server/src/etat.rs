@@ -8,6 +8,7 @@ use moodix_core::Annulation;
 use moodix_core::chemins::Dossiers;
 use moodix_core::evenements::Fil;
 use moodix_core::file::File;
+use moodix_engines::python::MoteurPython;
 use moodix_store::Base;
 use moodix_store::prises::Session;
 
@@ -33,14 +34,26 @@ pub struct Interieur {
     pub revision: String,
     pub fil: Arc<Fil>,
     pub file: Arc<File>,
+    /// FFmpeg, trouvé la première fois qu'un média en a besoin (moodix-media).
+    pub ffmpeg: Arc<moodix_media::ffmpeg::Outil>,
+    /// Les films des prises gardés avec leur vignette, lus une prise à la fois (moodix-media).
+    pub films: Arc<moodix_media::film::gardes::Gardes>,
+    /// Les archives de prises demandées (POST /api/takes/zip), servies à leur adresse quelques minutes.
+    pub zips: moodix_media::zip::Archives,
+    /// Le moteur Python des créations et son environnement.
+    pub moteur_python: MoteurPython,
     /// Donné pour arrêter le serveur proprement.
     pub arret: Annulation,
+    /// Les modèles : familles, bibliothèque, téléchargements.
+    pub modeles: Arc<crate::routes::modeles::Modeles>,
     /// La machine : l'ordinateur en direct (moodix-machine).
     pub machine: crate::routes::machine::Machine,
     /// Les builds de llama.cpp (moodix-models).
     pub llama: crate::routes::llama::Llama,
     /// Les moteurs : le modèle de chat, la dictée, la voix (moodix-engines).
     pub moteurs: Arc<crate::routes::moteurs::Moteurs>,
+    /// Le catalogue des workflows et le registre des fichiers des modèles (moodix-models), lus au premier besoin.
+    pub catalogue: crate::routes::catalogue::CatalogueServeur,
 }
 
 impl Etat {

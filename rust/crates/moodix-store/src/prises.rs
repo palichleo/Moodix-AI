@@ -18,9 +18,11 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::{Map, Value, json};
 
 use crate::Sql;
+use crate::instants;
+use crate::js::{self, est_uuid, longueur};
 use crate::medias::{Source, dossier_de_sortie};
 use crate::projets::INBOX;
-use crate::texte::{self, est_uuid, longueur, motifs};
+use crate::texte::{self, motifs};
 
 /// La conversation du Studio d'avant les conversations : ses prises sont « Sans projet ».
 pub const STUDIO_ID: &str = "57ad1000-0000-4000-8000-000000000001";
@@ -52,7 +54,7 @@ pub fn verifier_rang(valeur: Option<&Value>) -> Result<usize, Probleme> {
 fn texte_galerie(valeur: Option<&Value>, max: usize, requis: bool) -> Result<String, Probleme> {
     match valeur {
         Some(Value::String(texte))
-            if longueur(texte) <= max && (!requis || !texte.trim_matches(texte::blanc_js).is_empty()) =>
+            if longueur(texte) <= max && (!requis || !texte.trim_matches(js::espace).is_empty()) =>
         {
             Ok(texte.clone())
         }
@@ -232,7 +234,7 @@ pub fn verifier(entree: &Value) -> Result<(Map<String, Value>, Copies), Probleme
     let cree_le = entree
         .get("createdAt")
         .and_then(Value::as_str)
-        .filter(|date| longueur(date) <= 40 && texte::lire_date(date).is_some())
+        .filter(|date| longueur(date) <= 40 && instants::ms(date).is_some())
         .ok_or_else(|| refus(Code::DateGalerieInvalide))?;
     let sorties = entree
         .get("outputs")
@@ -539,7 +541,7 @@ fn lire_ligne(ligne: &Row<'_>, lues: &mut Vec<Lue>) -> rusqlite::Result<()> {
         let parametres: String = ligne.get(7)?;
         tete.insert(
             "parameters".into(),
-            serde_json::from_str(&parametres).unwrap_or_else(|_| json!({})),
+            moodix_core::json::lire(parametres.as_bytes()).unwrap_or_else(|_| json!({})),
         );
         if ligne.get::<_, String>(3)? == "native" {
             tete.insert("provider".into(), json!("native"));
@@ -553,7 +555,7 @@ fn lire_ligne(ligne: &Row<'_>, lues: &mut Vec<Lue>) -> rusqlite::Result<()> {
         let mut queue = Map::new();
         for (colonne, cle) in [(10, "analysis"), (12, "bobine")] {
             if let Some(texte) = ligne.get::<_, Option<String>>(colonne)?
-                && let Ok(valeur) = serde_json::from_str::<Value>(&texte)
+                && let Ok(valeur) = moodix_core::json::lire(texte.as_bytes())
             {
                 queue.insert(cle.into(), valeur);
             }
@@ -1396,7 +1398,7 @@ pub fn mettre_a_la_corbeille(
         return Ok(None);
     }
     let lot = uuid::Uuid::new_v4().to_string();
-    let le = texte::maintenant();
+    let le = instants::maintenant();
     let projet: String = texte::debut(projet, 80).to_string();
     for rang in &rangs {
         connexion
