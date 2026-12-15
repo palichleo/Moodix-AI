@@ -122,6 +122,116 @@ impl DossiersModeles {
     }
 }
 
+impl DossiersModeles {
+    /// Chaque dossier où un fichier de génération peut être (`searchFolders`) : ceux des LoRA, puis ceux de chaque
+    /// composant de chaque famille, chacun une fois.
+    pub fn dossiers_de_recherche(&self, familles: &Familles) -> Vec<PathBuf> {
+        let mut dossiers = self.dossiers_de(familles, "", "lora");
+        for (famille, manifeste) in &familles.familles {
+            for role in manifeste.components.keys() {
+                for dossier in self.dossiers_de(familles, famille, role) {
+                    if !dossiers.contains(&dossier) {
+                        dossiers.push(dossier);
+                    }
+                }
+            }
+        }
+        dossiers
+    }
+
+    /// Le dossier de chaque sorte de fichier, comme les réglages le montrent (`folders`) : le dossier des modèles, les
+    /// dossiers à part ou ceux du dossier des modèles, puis le premier dossier de chaque rôle des familles.
+    pub fn dossiers_montres(&self, familles: &Familles) -> serde_json::Map<String, Value> {
+        let modeles = self.dossier_des_modeles();
+        let r = &self.racines;
+        let ou = |a_part: &str, nom: &str| {
+            if a_part.is_empty() {
+                modeles.join(nom)
+            } else {
+                PathBuf::from(a_part)
+            }
+        };
+        let tokenizer = if r.tokenizer_root.is_empty() {
+            &r.text_encoder_root
+        } else {
+            &r.tokenizer_root
+        };
+        let mut dossiers = serde_json::Map::new();
+        for (cle, chemin) in [
+            ("models", modeles.clone()),
+            ("model", ou(&r.model_root, "diffusion_models")),
+            ("lora", ou(&r.lora_root, "loras")),
+            ("textEncoder", ou(&r.text_encoder_root, "text_encoders")),
+            ("tokenizer", ou(tokenizer, "text_encoders")),
+            ("upscaler", ou(&r.upscale_root, "upscale_models")),
+            ("latentUpscaler", ou(&r.latent_upscale_root, "latent_upscale_models")),
+        ] {
+            dossiers.insert(cle.into(), Value::String(chemin.to_string_lossy().into_owned()));
+        }
+        for (famille, manifeste) in &familles.familles {
+            for role in manifeste.components.keys() {
+                if !dossiers.contains_key(role) {
+                    let dossier = self.dossier_de(familles, famille, role);
+                    dossiers.insert(
+                        role.clone(),
+                        dossier.map_or(Value::Null, |d| Value::String(d.to_string_lossy().into_owned())),
+                    );
+                }
+            }
+        }
+        dossiers
+    }
+
+    /// Le dossier de chaque sorte quand l'utilisateur n'en met aucun à part (`defaultFolders`) : chacun comme si son
+    /// seul réglage était vide.
+    pub fn dossiers_par_defaut(&self, familles: &Familles) -> serde_json::Map<String, Value> {
+        let mut par_defaut = serde_json::Map::new();
+        type Vider = fn(&mut Racines);
+        let vider: [(&str, Vider); 7] = [
+            ("model", |r| r.model_root.clear()),
+            ("vae", |r| r.vae_root.clear()),
+            ("lora", |r| r.lora_root.clear()),
+            ("textEncoder", |r| r.text_encoder_root.clear()),
+            ("tokenizer", |r| r.tokenizer_root.clear()),
+            ("upscaler", |r| r.upscale_root.clear()),
+            ("latentUpscaler", |r| r.latent_upscale_root.clear()),
+        ];
+        for (role, vide) in vider {
+            let mut seul = self.clone();
+            vide(&mut seul.racines);
+            let montres = seul.dossiers_montres(familles);
+            par_defaut.insert(role.into(), montres.get(role).cloned().unwrap_or(Value::Null));
+        }
+        par_defaut
+    }
+
+    /// Où chercher le fichier d'un workflow partagé par son nom (`roots` du registre) : les dossiers de recherche, le
+    /// dossier des modèles, celui de Moodix, et ce qui est à côté d'un dossier mis à part.
+    pub fn racines_de_recherche(&self, familles: &Familles) -> Vec<PathBuf> {
+        let mut racines = self.dossiers_de_recherche(familles);
+        racines.push(self.dossier_des_modeles());
+        racines.push(self.propre.clone());
+        let r = &self.racines;
+        for a_part in [
+            &r.model_root,
+            &r.vae_root,
+            &r.lora_root,
+            &r.text_encoder_root,
+            &r.tokenizer_root,
+            &r.upscale_root,
+            &r.latent_upscale_root,
+        ] {
+            if let Some(parent) = Some(a_part)
+                .filter(|c| !c.is_empty())
+                .and_then(|c| Path::new(c).parent())
+            {
+                racines.push(parent.to_path_buf());
+            }
+        }
+        racines
+    }
+}
+
 /// Deux chemins du même fichier : sous Windows, sans tenir compte de la casse.
 pub fn meme_chemin(a: &Path, b: &Path) -> bool {
     if cfg!(windows) {

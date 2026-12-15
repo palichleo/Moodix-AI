@@ -52,6 +52,10 @@ pub struct Interieur {
     pub llama: crate::routes::llama::Llama,
     /// Les créations cloud : comptes, prix, accord, registre des dépenses (moodix-create).
     pub distant: Arc<moodix_create::distant::Distant>,
+    /// Les moteurs : le modèle de chat, la dictée, la voix (moodix-engines).
+    pub moteurs: Arc<crate::routes::moteurs::Moteurs>,
+    /// Le catalogue des workflows et le registre des fichiers des modèles (moodix-models), lus au premier besoin.
+    pub catalogue: crate::routes::catalogue::CatalogueServeur,
 }
 
 impl Etat {

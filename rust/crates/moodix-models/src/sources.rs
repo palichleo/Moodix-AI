@@ -136,7 +136,7 @@ pub fn licence_de(source: Option<&Source>) -> Option<Licence> {
 pub fn licences_par_workflow(workflows: &[&Workflow], catalogue: &Catalogue) -> IndexMap<String, Vec<Licence>> {
     let mut resultat = IndexMap::new();
     for workflow in workflows {
-        if workflow.id.is_empty() || workflow.import_draft.is_some() {
+        if workflow.id().is_empty() || workflow.import_draft().is_some() {
             continue;
         }
         let mut tenues: IndexMap<String, Licence> = IndexMap::new();
@@ -151,7 +151,7 @@ pub fn licences_par_workflow(workflows: &[&Workflow], catalogue: &Catalogue) -> 
         if !tenues.is_empty() {
             let mut licences: Vec<Licence> = tenues.into_values().collect();
             licences.sort_by_key(|licence| !licence.restricted);
-            resultat.insert(workflow.id.clone(), licences);
+            resultat.insert(workflow.id().to_string(), licences);
         }
     }
     resultat
@@ -225,8 +225,8 @@ mod essais {
         .unwrap();
         let un = workflow("un", &["a.safetensors", "b.safetensors"], Some("c.safetensors"));
         let deux = workflow("deux", &["d.safetensors", "absent.safetensors"], None);
-        let mut brouillon = workflow("trois", &["a.safetensors"], None);
-        brouillon.import_draft = Some(serde_json::json!({}));
+        let brouillon = workflow("trois", &["a.safetensors"], None);
+        let brouillon = brouillon.avec_champ("importDraft", serde_json::json!({}));
         let licences = licences_par_workflow(&[&un, &deux, &brouillon], &catalogue);
         assert_eq!(
             serde_json::to_value(&licences).unwrap(),

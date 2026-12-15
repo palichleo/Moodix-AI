@@ -22,6 +22,7 @@ sha2.workspace = true
 time.workspace = true
 tokio.workspace = true
 tracing.workspace = true
+# Les noms de modèles comparés sans accents (le modèle nommé d'une vidéo, l'identifiant d'un modèle cloud).
 unicode-normalization.workspace = true
 url.workspace = true
 uuid.workspace = true

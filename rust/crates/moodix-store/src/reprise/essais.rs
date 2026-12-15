@@ -383,6 +383,79 @@ fn un_dossier_de_donnees_donne_a_l_application_d_avant_se_reprend_aussi() {
 }
 
 #[test]
+fn les_reglages_de_la_dictee_et_de_la_voix_et_ses_enregistrements_se_reprennent() {
+    let racine = tempfile::tempdir().unwrap();
+    let ancien = racine.path().join("donnees");
+    ecrire(&ancien.join("config.json"), br#"{"contextSize":8192}"#);
+    ecrire(
+        &ancien.join("dictation.json"),
+        br#"{"language":"en","place":"gpu","words":"Moodix"}"#,
+    );
+    ecrire(&ancien.join("voice.json"), br#"{"model":"zonos3-mini","folder":""}"#);
+    let id = "a1111111-1111-4111-8111-111111111111";
+    ecrire(&ancien.join("voices").join(format!("{id}.wav")), b"RIFF");
+    ecrire(
+        &ancien.join("voices").join(format!("{id}.json")),
+        br#"{"id":"a1111111-1111-4111-8111-111111111111"}"#,
+    );
+    let cible = Dossiers::depuis(racine.path().join("nouveau"), None, PathBuf::new());
+    let faite = reprendre(&ancien, &cible).unwrap();
+    assert_eq!(faite.rapport.compte("reglages", "dictee"), 1);
+    assert_eq!(faite.rapport.compte("reglages", "voix"), 1);
+    let base = Base::ouvrir(&faite.base).unwrap();
+    let connexion = base.tenir();
+    assert_eq!(
+        crate::reglages::lire_dans(&connexion, crate::reglages::Cle::Dictee).unwrap(),
+        Some(json!({ "language": "en", "place": "gpu", "words": "Moodix" }))
+    );
+    assert_eq!(
+        std::fs::read(cible.donnees.join("voices").join(format!("{id}.wav"))).unwrap(),
+        b"RIFF"
+    );
+    assert!(cible.donnees.join("voices").join(format!("{id}.json")).exists());
+}
+
+#[test]
+fn le_catalogue_des_workflows_est_repris_et_ses_fichiers_copies_tels_quels() {
+    // Le registre des fichiers, l'état des workflows, les réglages du Studio et les durées deviennent des lignes ;
+    // les workflows de l'utilisateur (`workflow/`, à côté de `data/`) sont copiés, celui qui ne se lit pas aussi.
+    let racine = tempfile::tempdir().unwrap();
+    let ancien = racine.path().join("ancien");
+    let data = ancien.join("data");
+    ecrire(&data.join("config.json"), br#"{"contextSize":8192}"#);
+    ecrire(
+        &data.join("generation-assets.json"),
+        br#"{"schemaVersion":1,"assets":[]}"#,
+    );
+    ecrire(
+        &data.join("workflow-natives.json"),
+        br#"{"schemaVersion":1,"basedOn":{},"hidden":{"a":"b"}}"#,
+    );
+    ecrire(&data.join("studio-presets.json"), br#"{"schemaVersion":1,"models":{}}"#);
+    ecrire(&data.join("generation-timing.json"), b"{abime");
+    ecrire(&ancien.join("workflow").join("portrait.json"), br#"{"id":"portrait"}"#);
+    ecrire(&ancien.join("workflow").join("abime.json"), b"{oops");
+    let cible = Dossiers::depuis(racine.path().join("nouveau"), None, PathBuf::new());
+    let faite = reprendre(&ancien, &cible).unwrap();
+    for cle in ["generation-assets", "workflow-natives", "studio-presets"] {
+        assert_eq!(faite.rapport.compte("reglages", cle), 1, "{cle}");
+    }
+    assert_eq!(faite.rapport.compte("reglages", "generation-timing"), 0);
+    assert_eq!(faite.rapport.compte("reglages", "workflows"), 2);
+    assert_eq!(fs::read(cible.workflows.join("abime.json")).unwrap(), b"{oops");
+    let base = Base::ouvrir(&cible.base()).unwrap();
+    let etat = base
+        .tenir()
+        .query_row(
+            "SELECT json FROM reglages WHERE cle = 'workflow-natives'",
+            [],
+            |ligne| ligne.get::<_, String>(0),
+        )
+        .unwrap();
+    assert!(etat.contains(r#""hidden":{"a":"b"}"#));
+}
+
+#[test]
 fn un_demi_caractere_ecrit_par_javascript_ne_fait_pas_ecarter_la_conversation() {
     // L'ancien nom d'une conversation était coupé à 120 unités (`slice(0, 120)`) : un émoji à cheval laissait sa
     // première moitié seule, que `JSON.stringify` écrit `\ud83c`. Le fichier se lisait, la conversation était listée.

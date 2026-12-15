@@ -3,7 +3,7 @@
 //
 //   node rust/outils/comparer-modeles.mjs <programme comparer> <dossier des modèles> <dossier de travail>
 //
-// <programme comparer> : rust/target/…/examples/comparer(.exe) (cargo build -p moodix-models --example comparer).
+// <programme comparer> : rust/target/…/examples/comparer_modeles(.exe) (cargo build -p moodix-models --example comparer_modeles).
 // Dit, champ par champ, combien de fichiers donnent la même chose ; puis le placement de chaque modèle qwen4exp
 // sur une grille de cartes, de mémoires vives, de contextes, de projecteurs et d'essais.
 

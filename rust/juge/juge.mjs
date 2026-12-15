@@ -23,7 +23,7 @@ const ici = dirname(fileURLToPath(import.meta.url)),
   rust = join(ici, '..'),
   depot = join(rust, '..'),
   EXE = process.platform === 'win32' ? '.exe' : '';
-const SCENARIOS = ['systeme', 'donnees', 'reprise', 'machine', 'modeles', 'moteurs', 'creation', 'cloud', 'agent', 'medias', 'installation'];
+const SCENARIOS = ['systeme', 'donnees', 'reprise', 'machine', 'modeles', 'moteurs', 'creation', 'catalogue', 'cloud', 'agent', 'medias', 'installation'];
 
 function options(args) {
   const valeur = nom => (args.includes(nom) ? args[args.indexOf(nom) + 1] : null);

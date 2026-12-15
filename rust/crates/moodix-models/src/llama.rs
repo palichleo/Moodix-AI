@@ -513,6 +513,11 @@ impl Builds {
         Value::Object(self.travail().clone())
     }
 
+    /// Le dossier des builds (un par build : `b12110-cuda-13.4`).
+    pub fn racine(&self) -> &std::path::Path {
+        &self.racine
+    }
+
     /// Un état posé par le serveur (la mise en service, `switching`).
     pub fn poser(&self, champs: &[(&str, Value)]) {
         self.dire(champs);

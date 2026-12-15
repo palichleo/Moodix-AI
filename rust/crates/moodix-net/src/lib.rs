@@ -75,6 +75,26 @@ pub fn client() -> Result<reqwest::Client, Probleme> {
         .map_err(Probleme::interne)
 }
 
+/// Le client des moteurs que Moodix lance sur cette machine (llama-server) : sans proxy, sans redirection, sans
+/// limite d'inactivité (une réponse longue d'un modèle peut se taire longtemps : son appelant décide).
+pub fn client_local() -> Result<reqwest::Client, Probleme> {
+    static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            // Le fournisseur de rustls, installé par le client partagé, même si aucun https n'est demandé ici.
+            client().map_err(|probleme| probleme.texte())?;
+            reqwest::Client::builder()
+                .user_agent(concat!("Moodix/", env!("CARGO_PKG_VERSION")))
+                .no_proxy()
+                .connect_timeout(Duration::from_secs(5))
+                .redirect(reqwest::redirect::Policy::none())
+                .build()
+                .map_err(|erreur| erreur.to_string())
+        })
+        .clone()
+        .map_err(Probleme::interne)
+}
+
 /// https partout ; http seulement vers cette machine.
 pub fn adresse_permise(adresse: &Url) -> bool {
     match adresse.scheme() {
