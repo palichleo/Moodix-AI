@@ -530,6 +530,27 @@ codes! {
     MoteurGenerationDemarre => "moteur-generation-demarre", 409;
     MoteurGenerationPasInstalle => "moteur-generation-pas-installe", 409;
     MoteurGenerationArrete => "moteur-generation-arrete", 409;
+    // Le workflow d'un appel de verbe (lib/tool-catalog.mjs, `route`) : les refus dits au modèle et à l'utilisateur.
+    OutilGenerationInconnu => "outil-generation-inconnu", 400;
+    VerbeALaMain => "verbe-a-la-main", 400;
+    RoleRequis => "role-requis", 400;
+    RoleListeOuSource => "role-liste-ou-source", 400;
+    SourceUneSeule => "source-une-seule", 400;
+    SourceConversation => "source-conversation", 400;
+    WorkflowNeFaitPas => "workflow-ne-fait-pas", 400;
+    ChoisirModeleProposition => "choisir-modele-proposition", 400;
+    AucuneImagePartDUneImage => "aucune-image-part-d-une-image", 400;
+    AucuneReferenceSeule => "aucune-reference-seule", 400;
+    SuitePartDUneVideo => "suite-part-d-une-video", 400;
+    AucunModeleVideoNePrend => "aucun-modele-video-ne-prend", 400;
+    ModeleVideoSansEntree => "modele-video-sans-entree", 400;
+    AucunModeleVideoEnsemble => "aucun-modele-video-ensemble", 400;
+    AucunWorkflowPourCesEntrees => "aucun-workflow-pour-ces-entrees", 400;
+    DureeDeLAppelInvalide => "duree-de-l-appel-invalide", 400;
+    FormatDeLAppelInvalide => "format-de-l-appel-invalide", 400;
+    GraineInvalide => "graine-invalide", 400;
+    ArgumentRefuse => "argument-refuse", 400;
+    WorkflowNeProlongePas => "workflow-ne-prolonge-pas", 400;
     // Ce que personne n'a prévu : le détail va dans le journal, jamais à la page.
     // Les passages dédiés du modèle de chat (moodix-agent::passages) : « Enrichir », la scène, les plans, la bobine.
     ModeleRienEcrit => "modele-rien-ecrit", 502;

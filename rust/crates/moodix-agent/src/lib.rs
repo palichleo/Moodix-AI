@@ -13,6 +13,7 @@
 pub mod appel;
 pub mod appel_refuse;
 pub mod avis;
+pub mod camera;
 pub mod catalogue;
 pub mod citees;
 pub mod corps;
