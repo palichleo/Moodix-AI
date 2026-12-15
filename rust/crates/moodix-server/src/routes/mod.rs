@@ -13,7 +13,7 @@ pub mod machine;
 pub mod medias;
 pub mod modeles;
 pub mod moteur_python;
-mod moteurs;
+pub mod moteurs;
 mod references;
 pub mod systeme;
 mod vignettes;

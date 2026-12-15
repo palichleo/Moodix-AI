@@ -4,7 +4,7 @@
 //
 //   node rust/outils/comparer-bibliotheque.mjs <programme comparer> <dossier des modèles> <dossier de travail>
 //
-// <programme comparer> : rust/target/…/examples/comparer(.exe) (cargo build -p moodix-models --example comparer).
+// <programme comparer> : rust/target/…/examples/comparer_modeles(.exe) (cargo build -p moodix-models --example comparer_modeles).
 import { execFileSync } from 'node:child_process';
 import { readdirSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';

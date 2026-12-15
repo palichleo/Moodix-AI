@@ -455,3 +455,91 @@ Pas repris, et pourquoi :
 - Le juge ne compare pas `GET /api/generation` : l'ancien serveur lancé sur un dossier de données à part n'a pas de
   workflows livrés (`builtinWorkflowDir` nul hors du dossier du programme), le nouveau les lit à côté de sa page ; la
   liste est comparée par les deux outils, et `moodix-server/tests/catalogue.rs` essaie chaque route.
+
+## Les moteurs, deuxième partie : llama.cpp du chat, dictée, voix (étape 4, `moodix-engines`, `routes/moteurs.rs`)
+
+| Ancien module | Où | Laissé de côté, et pourquoi |
+|---|---|---|
+| `lib/engine.mjs` — `normalizeConfig` | `moodix-engines/src/reglages.rs` (`normaliser`, `relire`) | rien |
+| `lib/engine.mjs` — `checkFile`, `#checkEngine` | `llama/verifier.rs` | « exécutable » se lit par les droits du fichier (`mode & 0o111`) et non par `access(X_OK)` ; la vérification `--version` s'arrête avec un arrêt demandé au lieu d'aller à sa fin (15 s au plus) |
+| `lib/engine.mjs` — `nativeEnvironment` | `llama/environnement.rs` | seules les variables changées sont données (le reste est hérité) ; sous Windows le nom `Path` du serveur est gardé |
+| `lib/engine.mjs` — `placedKey`, les arguments de `#launch` | `llama/arguments.rs` | rien ; comparés sur une grille (`rust/outils/comparer-arguments.mjs`, example `grille`) : 1 536 cas, 1 536 identiques, relances comprises |
+| `lib/engine.mjs` — `Engine` (`start`, `#launch`, `#watch`, `waitForReady`, `stop`, `log`, `status`) | `llama/mod.rs` (`Moteur`) | `spawnProcess` : `moodix-machine::processus` (Job Object, gardien) ; l'arrêt attend aussi un démarrage qui n'a pas encore lancé le programme (rien ne part derrière lui) ; un port pris entre-temps fait relancer sur un autre (deux fois), avant : un échec ; les derniers mots du programme sont lus jusqu'à la fin de ses sorties (une seconde au plus) au lieu d'attendre 250 ms ; sous Windows le programme est tué aussitôt comme avant, sous Linux et Mac `SIGTERM` puis la force après 3 s comme avant |
+| `lib/llm-profiles.mjs` — `cardState`, `memoryState` | `llama/carte.rs` | rien |
+| `lib/context-count.mjs` | `moodix-engines/src/contexte.rs` (`compter`) | la route `/api/context` : l'agent (étape 6), qui construit le texte envoyé |
+| `lib/chat-model.mjs` — ce qui pilote le modèle local (`status`, `start`, `stop`, `busy`, `activeRequest`, `limits` pour le contexte, `request` local) | `Moteur::etat`, `demarrer`, `arreter`, `occuper` (`Occupation`), `contexte`, `adresse` | les modèles distants, `options`, `choose`, `use`, `changed`, `forget`, `request` distant, `remoteRequest`, `testConnection`, `listModels` : étape 6 |
+| `server.mjs` — `/api/config`, `/api/start`, `/api/stop`, `/api/memory/free` (`releaseMemory`, `memoryHeld`), `/api/studio/release`, `status()` | `moodix-server/src/routes/moteurs.rs`, `routes/systeme.rs` (`statut`) | les verrous deviennent la file : une création (`Creation`), un choix de fichier, un changement de modèle (`ChargementModeleChat`, pris par `/api/config` et la mise en service d'un build), une réponse (`Occupation` du moteur, `ReponseChat`, `DemandeChat`) ; `/api/start` ne prend pas la file (l'état du moteur refuse un second démarrage, comme avant) ; `generation.unload` (`freed.models`) : `moteur_python.decharger` ; `runtime.yieldGpu` (`freed.card`, ce qu'une création a laissé sur la carte, et avant `/api/start`) : avec la création (étape 5), toujours faux d'ici là ; `models.remember` de `/api/config` : avec `models.json` (la bibliothèque) ; `startsApart` (le modèle sur d'autres cartes pendant une création) : avec le bloc des cartes, refusé comme avant d'ici là |
+| `server.mjs` — `/api/settings` | — | reste à 501 : il écrit aussi les réglages de la génération et de chaque LLM (`models.json`), portés depuis (`catalogue.rs`, `bibliotheque::retenir`) mais pas encore réunis ici ; ses réglages du modèle de chat passent par `/api/config` |
+| `server.mjs` — `/api/generation/test` | `routes/catalogue.rs` (porté avec le catalogue) | — |
+| `server.mjs` — `useLlama` | `routes/llama.rs` (`mettre_en_service`) | l'attente du modèle libre lit la file au lieu des verrous ; le reste à l'identique |
+| `server.mjs` — `systemLive.who` | `Moteurs::qui`, `routes/machine.rs` | la carte mesurée parmi plusieurs : avec le bloc des cartes ; le chat « sur la carte » se lit des couches du dernier lancement et non des réglages |
+| `lib/tool-runtime.mjs` — `releaseCard`, `chatApart`, `#chatBack` (ce que les moteurs en font) | `Moteurs::ceder_la_carte`, `reprendre_la_carte` | qui les appelle et quand : la création (étape 5) ; `chatApart` : avec le bloc des cartes |
+| `lib/dictation.mjs` | `moodix-engines/src/dictee.rs`, `son.rs` (`secondes_dictee`), `builds.rs`, `telechargement.rs`, `formulaire.rs` | ses réglages vont dans la base (`dictee`) ; les noms des modèles et des LoRA (`names`) : avec la bibliothèque des modèles, ses mots seuls d'ici là ; `where`, `devices` (le bloc des cartes) : son « Où » seul d'ici là ; `legacyModelsDir` : la reprise ne déplace pas les modèles, il n'y a plus de dossier du programme ; le téléchargement du modèle : `moodix-engines::telechargement` sur `moodix-net` (`.partie`), le catalogue lu par `moodix-models::sources` ; sans le jeton de Hugging Face (dépôts publics), ni les pauses entre les essais, ni la place vérifiée de `moodix-models::telechargements` (il demande un workflow d'une famille, que la dictée et la voix n'ont pas : à réunir) ; « ne répond pas (ECONNREFUSED) » : le code de l'erreur du réseau n'est plus dit (reqwest ne donne pas ceux de Node) |
+| `lib/voice.mjs` | `moodix-engines/src/voix.rs`, `son.rs` (`son`, MP3 compris) | ses réglages vont dans la base (`voix`) ; les enregistrements restent des fichiers (`voices/<id>.wav` et leur fiche `voices/<id>.json`, le son et l'accord ensemble, comme des médias ; la reprise les copie) ; `#keep`, `importSound` (la prise) : dans la route (la base est au serveur) ; `stamp` (la fiche écrite dans le WAV) : avec les médias (étape 7) ; `readCard` par le bloc des cartes : la carte que nvidia-smi dit la plus grande d'ici là |
+| `lib/voice-routes.mjs` | `routes/moteurs.rs` | rien |
+| `tests/engine-identity.mjs` | `moodix-engines/tests/moteur.rs` (`pas_llama_server`, `arret_pendant_la_version`) | rien |
+| `tests/smoke.mjs`, `tests/memory-free.mjs`, `tests/ux.mjs` (ce qui touche le moteur) | `juge/scenarios/moteurs.mjs`, `moodix-server/tests/moteurs.rs` | `smoke.mjs` : le chat, la page et les outils : étape 6 ; `ux.mjs` : le compte du contexte (`/api/context`) va au scénario de l'agent (étape 6), le reste est la page |
+| `tests/dictation.mjs` | essais de `dictee.rs`, `moodix-server/tests/moteurs.rs`, `juge/scenarios/moteurs.mjs` | pas repris : le téléchargement (build puis fichiers, coupé, arrêté : il faudrait un faux GitHub et un faux Hugging Face ; `moodix-net` et `llama` ont les leurs), une création qui commence pendant que la dictée se place sur la carte, la fermeture pendant son chargement, un moteur qui ne répond pas à temps (180 s), « Retirer » pendant un clic sur le micro, le repos de cinq minutes (durées fixes) |
+| `tests/voice.mjs`, `tests/cast-voice.mjs` (côté serveur) | essais de `voix.rs`, `son.rs`, `moodix-server/tests/moteurs.rs`, `juge/scenarios/moteurs.mjs` | pas repris : la carte sans place (la carte est lue par nvidia-smi, pas remplaçable dans un essai du serveur), la carte qui refuse la voix, le repos d'une minute, la voix d'un personnage de la Distribution (portée, pas essayée), la fiche écrite dans le WAV (étape 7) ; `cast-voice.mjs` est la page |
+| `tests/llama-busy.mjs` | `moodix-server/tests/moteurs.rs` (`la_mise_en_service_d_un_build`) | une relance ou une mise à jour refusée pendant une installation : étapes 8 et 9 ; la fermeture pendant le chargement sur un build neuf : la mise en service lit l'arrêt du serveur, non essayé |
+| `tests/dictation-atelier.mjs`, `tests/dictation-page.mjs` | — | la page |
+
+## Étape 6, troisième partie : les passages dédiés du modèle de chat (`moodix-agent::passages`)
+
+Chaque passage : une demande (le corps envoyé, au caractère près) et la lecture de sa réponse. Le modèle est appelé par
+le trait `passages::Demander` (état du modèle, une demande entière, sans flux) ; le passage tient lui-même son délai et
+l'arrêt de qui l'a demandé (`demande::demander`). Les images des prises passent par `scene::Sources`, le moteur de la
+maquette par `maquette::Moteur` : la boucle, la création et les routes les implémenteront. Preuve au caractère près :
+`rust/outils/comparer-passages.mjs` (grille dans `passages-grille.mjs`, exemple `passages` de moodix-agent).
+
+| Ancien module | Où | Laissé de côté, et pourquoi |
+|---|---|---|
+| `lib/conversation-title.mjs` | `passages/titre.rs` (`demande`, `titre_court`, `nommer`) | les essais `tries` et `later` de la route : `/api/history/title` |
+| `lib/studio.mjs` | `passages/studio.rs` (`STUDIO_ID`, `STUDIO_VERBES`, `messages`, `prompt_enrichi`, `enrichir`) | `MADE['constructor']` et les autres clés héritées d'`Object` : un verbe inconnu est une image |
+| `lib/video-brief.mjs` | `passages/video.rs` (`annonce_manquante`, `vue_avant`) ; `cardBrief`, `studioBrief` : `textes::consignes().carte`, `.studio` (l'autre partie) | `tool_calls` qui n'est pas une liste : lu comme aucune (l'ancien code levait une erreur) |
+| `lib/scene-prompt.mjs` | `passages/scene.rs` (`messages`, `prompt_du_personnage`, `personnage_de`, `images_de`, `images_de_la_scene`, `avec_prompt`, `dernier_remplacement`, `demande_depuis`) | `onSkip` : la raison est rendue (`Ecrit::Garde`) ; les trois sources (`resources`, `thumbnails`, `outputFrames`) : un trait |
+| `lib/plan-prompt.mjs` | `passages/plan.rs` (`messages`, `duree_de`, `memes_mots`, `image_de`, `ecrire`) | rien |
+| `lib/arrange-prompt.mjs`, `lib/arrange.mjs` | `passages/arrangeur/demande.rs` (`texte_de_bobine`, `texte_de_distribution`, `messages`, `message_de_reprise`), `arrangeur/mod.rs` (`arranger`) | le tri des prises récentes : `localeCompare` de leur date devient l'ordre des caractères (le même pour les dates ISO que Moodix écrit) |
+| `public/montage-arrange.mjs` — `readArrangement` | `passages/arrangeur/lecture.rs` (`lire`) | `withArrangement` (le plan posé sur la bobine) : la page, qui le fait |
+| `public/montage-model.mjs` — `trackOf`, `linkOf`, `isTodo`, `TODO_LIMITS`, `STILL_SECONDS` ; `public/take-length.mjs` — `takeSeconds`, `clipSeconds` | `passages/arrangeur/bobine.rs` (`piste`, `lien`, `a_creer`, `secondes_de_prise`) ; `placed`, `montageSeconds` : `moodix_store::bobines::modele` | le reste de ces modules sert la page |
+| `lib/refilm.mjs` | `passages/refilm.rs` (`bornes`, `camera`, `clip`, `format`, `taille`, `parametres`, `CameraDemandee::fiche`, `prompt`, `decimal`, `trop_long`) | une fiche dont les nombres sont des textes (`"241"`) : JavaScript les additionnait en texte, ici ils ne comptent pas |
+| `public/camera-orbit.mjs` — `orbitBounds`, `orbitZone`, `orbitWorst`, `orbitRefusal`, `ORBIT_WARNS` | `passages/orbite.rs` | le dessin, le brouillon, les tailles proposées (`refilmSizes`) : la page |
+| `lib/remake.mjs`, `public/take-remake.mjs` | `passages/refaire.rs` (`retenue`, `verbe`, `refilm_de_nouveau`, `arguments`, `changements`) | `family()` qui lève « Unsupported pipeline » : gardé (code `pipeline-non-pris-en-charge`) |
+| `lib/maquette.mjs` | `passages/maquette.rs` (`Maquette`, `lire_images`, `reference_de_source`, `par_taille`, `profondeur`, `fiche_layout`, `fiche_ic_de_taille`) | `generation.makeScene`, `encodeGuide`, `foldersOf`, `original` : le trait `Moteur` ; `GUIDE_MOST_BYTES` sert la route |
+| `lib/model-prompt.mjs` (`adaptTools`, `canSay`, `cloudCallName`…) | — | **porté par l'autre partie de l'agent** (`table.rs`, `directeur.rs`), avec model-table et model-director : il ne se sépare pas d'eux |
+
+Décidé pour tout le module :
+- Un texte coupé au milieu d'un émoji (`slice`) : JavaScript gardait une demi-paire, que `JSON.stringify` écrivait
+  `\ud83c` ; Rust écrit « � » (`texte::couper`), ce que le modèle lisait déjà. La comparaison les tient pour égaux.
+- Les motifs de JavaScript sont réécrits pour `regex` (`passages/texte.rs` dit comment) : `\s` par sa liste, `\d` et
+  `\w` ASCII, `\b` ASCII (`(?-u:\b)`), `/i` sans `u` avec s et k en classes (« ſ » et le signe Kelvin n'y entrent
+  pas, ce que `(?i)` de Rust ferait), les regards écrits à la main (`desole_seul`, l'apostrophe entre deux lettres, la
+  première phrase).
+- Les phrases dites à l'utilisateur ont leur code dans `erreur.rs` (`arrange-*`, `scene-*`, `plan-*`, `refilm-*`,
+  `orbite-*`, `refaire-*`, `maquette-*`, `iclora-*`…), y compris celles des routes de ces passages (« Écrivez d'abord
+  quelques mots à enrichir. », « Demande invalide. »…), pour qui les portera.
+- Les routes restent dans `NON_PORTEES` : `POST /api/history/title`, `/api/studio/enrich`, `/api/montages/describe`,
+  `/api/montages/arrange` (agent.rs) ; `GET /api/studio/maquette`, `GET /api/studio/scene/{scene}`,
+  `POST /api/studio/scene`, `/api/studio/guide`, `/api/tools/remake`, `/api/tools/animate` (creation.rs).
+
+### Essais de ces modules
+
+Repris en Rust : tests/conversation-title.mjs (le nom et la demande), tests/studio.mjs (les six essais de
+lib/studio.mjs), tests/video-brief.mjs (tous), tests/scene-prompt.mjs (tous sauf la part de lib/unasked-suite.mjs),
+tests/plan-prompt.mjs (tous), tests/arrange.mjs (tous), tests/montage-arrange.mjs (ceux de `readArrangement`),
+tests/refilm.mjs (« the camera, the format and the sheet », et les refus de « what is not made is said in words »),
+tests/camera-orbit.mjs (les bornes, les zones, les refus), tests/maquette.mjs (ceux de lib/maquette.mjs).
+tests/arrange-prompt.mjs : quelques-uns en Rust ; tous ses cas sont couverts par la grille, qui compare le texte entier
+à l'ancien code sur 1 200 bobines tirées au hasard (blocs, trous noirs, suites, favoris, « Je n'aime pas », sons, objets
+3D, prises absentes, Distribution, demandes d'avant).
+
+Pas repris, et pourquoi :
+- tests/conversation-title.mjs — le nom gardé par l'historique (`history.rename`, moodix-store) et les trois essais par
+  l'application : la route `/api/history/title`.
+- tests/studio.mjs — le reste (15 000 lignes) essaie la page du Studio ; les essais de `/api/studio/enrich` : sa route.
+- tests/refilm.mjs — le catalogue, le moteur des outils, les téléchargements de ses fichiers, le temps mesuré : la
+  création (étape 5) ; tests/camera-orbit.mjs — la sphère, le guide, le brouillon, les tailles : la page.
+- tests/maquette.mjs — le chemin de la caméra, le cube grisé, l'aperçu, les avertissements : la page (public/maquette.mjs).
+- tests/montage-arrange.mjs — `withArrangement` (le plan posé) : la page ; tests/montages-arrange-route.mjs : la route.
+- tests/scene-prompt.mjs — la part de `unaskedSuite` : l'autre partie de l'agent ; tests/model-prompt.mjs : avec
+  `adaptTools`, l'autre partie. tests/take-scene.mjs : la page seule (la scène d'une prise à l'écran).

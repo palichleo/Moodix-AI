@@ -296,7 +296,242 @@ export async function grille(module) {
     ajouter('briefMissing', briefMissing, messages, appel, { talked: aleatoire() < 0.5 });
     if (essai % 3 === 0) ajouter('seenBefore', seenBefore, messages, appel);
   }
+
+  // ------------------------------------------------------------------ le prompt d'un personnage mis dans une vidéo
+  const scene = await module('lib/scene-prompt.mjs');
+  for (const [rang, texte] of [...PIEGES, coupeDans(2000), coupeDans(600), null, 3].entries()) {
+    ajouter('sceneMessages', scene.sceneMessages, { frames: ['a', 'b', 'c'].slice(0, rang % 4), character: 'p', asked: texte, draft: PIEGES[(rang + 7) % PIEGES.length] });
+    ajouter('characterPrompt', scene.characterPrompt, texte);
+    ajouter('characterOf', scene.characterOf, texte);
+  }
+  for (const texte of [
+    'a male volleyball player with short dark hair, a blue jersey and white shorts.',
+    'A male volleyball player with short hair, a blue jersey and white shorts replaces the girl.',
+    'An old robot, who takes the place of the man',
+    'The cat , REPLACING the dog. It rains.',
+    'A cat replaceſ the dog',
+    'An ant TAKING THE PLACE OF a bee',
+    'A dog takes the place ofthe cat',
+    'Amélie, who replaces Zoé! Then rain.',
+    'A man… replaces? the girl',
+    'The end?Next. Sentence\u00a0two',
+    'Theodore is here.',
+  ]) {
+    ajouter('characterPrompt', scene.characterPrompt, texte);
+    ajouter('characterOf', scene.characterOf, texte);
+  }
+  const aleatoire2 = graine(7);
+  for (let essai = 0; essai < 1500; essai++) {
+    const { messages, source } = remplacementsAuHasard(aleatoire2);
+    ajouter('lastReplacement', scene.lastReplacement, messages, source);
+    ajouter('askedSince', scene.askedSince, messages);
+  }
+
+  // ------------------------------------------------------------------ le texte d'une prise d'après ses images
+  const plan = await module('lib/plan-prompt.mjs');
+  const bornes = [null, { min: 2, max: 20, standard: 5 }, { min: 1.04, max: 9.96, standard: 5.55 }];
+  const avants = ['', 'An old fisherman mends his net.', coupeDans(1200), coupeDans(2000), ' \ufeff '];
+  for (const start of ['', 'data:image/jpeg;base64,AAAA'])
+    for (const end of ['', 'data:image/jpeg;base64,BBBB'])
+      for (const verb of ['create_video', 'extend_video'])
+        for (const seconds of [5, 2.04, 0.05, 120, 4.45])
+          for (const [rang, lengths] of bornes.entries())
+            ajouter('planMessages', plan.planMessages, { start, end, seconds, verb, previous: avants[(rang + seconds * 10) % avants.length | 0] ?? '', preferences: PIEGES[(seconds * 7) | 0] ?? '', different: seconds > 4, lengths });
+  const LONG = 'An old fisherman sits on a wooden pier at dawn, mending a net.';
+  for (const fin of ['', '\nSeconds: 7', ' Seconds: 45', '\n(Durée : 6,5 s)', '\nDURÉE: 3.', '\nlength=12 sec', '\nſeconds: 7', '\nSeconds: 7 and more', 'Duration: 4.5 seconds)', '\nSecondes : 0', '\nseconds: ١', '(Seconds: 6) (Seconds: 7)', '\nSeconds: 7\n\n']) {
+    ajouter('lengthOf', plan.lengthOf, LONG + fin, { min: 2, max: 20, standard: 5 });
+    ajouter('lengthOf', plan.lengthOf, fin, { min: 1, max: 10, standard: 5 });
+  }
+  const phrases = [LONG, LONG.toUpperCase(), 'He stands up slowly and watches the boat leave, one hand raised.', LONG + ' The camera stays still.', '', null, 'two words', 'ΣΊΣΥΦΟΣ ΣΟΦΟΣ ΤΡΙΑ ΛΟΓΙΑ', 'Été 🌞 à la plage, été à la plage', 'İstanbul gece İstanbul gece İstanbul'];
+  for (const a of phrases) for (const b of phrases) ajouter('sameWords', plan.sameWords, a, b);
+
+  // ------------------------------------------------------------------ les messages de l'arrangeur de la Bobine
+  const { arrangeMessages, castText, retryMessage } = await module('lib/arrange-prompt.mjs');
+  const { newMontage, validateMontage } = await module('lib/montages.mjs');
+  const aleatoire3 = graine(42);
+  for (let essai = 0; essai < 1200; essai++) {
+    const donne = arrangementAuHasard(aleatoire3, { newMontage, validateMontage });
+    const { lengths, ...options } = donne;
+    const lengthOf = lengths ? source => lengths[source?.runId] ?? null : undefined;
+    ajouter('arrangeMessages', o => arrangeMessages({ ...o, lengthOf }), { ...options, ...(lengths ? { lengths } : {}) });
+  }
+  const membres = [
+    { name: 'Mia', kind: 'character', aliases: ['la fille', ' ', 'Mia B.'], always: 'A girl of ten with a red coat.' },
+    { name: 'Le phare', kind: 'place', always: '' },
+    { name: '   ', kind: 'place' },
+    { name: 'Zoé 🌸 ' + 'x'.repeat(60), kind: 'monstre', aliases: 'non' },
+    null,
+    'texte',
+    { name: '11111111-1111-4111-8111-111111111111', always: coupeDans(400) },
+  ];
+  for (let n = 0; n <= membres.length; n++) ajouter('castText', castText, membres.slice(0, n));
+  ajouter('castText', castText, Array.from({ length: 70 }, (_, rang) => ({ name: 'M' + rang })));
+  for (const raison of [...PIEGES, coupeDans(300), 'Moodix AI n’a pas rendu de plan lisible.', 'Pas fini…', 'Fini !', null])
+    for (const simple of [false, true]) ajouter('retryMessage', retryMessage, raison, { simple });
+
+  // ------------------------------------------------------------------ les motifs, un à un, contre ceux de JavaScript
+  for (const [nom, motif] of Object.entries(MOTIFS_JS))
+    for (const phrase of [...PIEGES, ...PHRASES_MOTIFS])
+      ajouter('motif', (_nom, texte) => {
+        const trouve = new RegExp(motif.source, motif.flags.replace('g', '')).exec(texte);
+        return trouve ? [trouve.index, ...trouve] : null;
+      }, nom, phrase);
   return cas;
+}
+
+/** Les motifs de l'ancien code, recopiés de lib/ et public/, sous le nom de celui qui les remplace en Rust. */
+export const MOTIFS_JS = {
+  'titre.image': /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/,
+  'titre.reflexion': /<think>[\s\S]*?<\/think>/,
+  'titre.annonce': /^[^:]{0,60}\b(?:titre|title|nom|name|voici|here)\b[^:]{0,40}:\s*/i,
+  'titre.etiquette': /^(?:\*\*)?(?:titre|title|nom)\s*:\s*/i,
+  'titre.autour_large': /^[\s"'«“*#-]+|[\s"'»”*]+$/,
+  'titre.ponctuation_finale': /[.!?;:,…]+$/,
+  'titre.autour': /^[\s"'«“*]+|[\s"'»”*]+$/,
+  'titre.refus': /^(?:je\s+(?:suis\s+)?d[ée]sol[ée]|je\s+ne\s+peux|i(?:'|’| a)m\s+sorry|sorry\b|i\s+can(?:'|’)?(?:no)?t\b|as an ai)/i,
+  'studio.reflexion': /<think>[\s\S]*?<\/think>/,
+  'studio.etiquette_prompt': /^(?:enriched |rewritten |final )?prompt\s*:\s*/i,
+  'lecture.gabarit': /^[\s.…]*$/,
+  'lecture.secondes_dites': /^\s*(\d+(?:[.,]\d+)?)\s*(?:s|sec|secs|secondes?|seconds?)?\s*$/i,
+  'lecture.nu': /^(?:n[°o]\.?\s*)?#?\s*(\d{1,9})$/,
+  'lecture.nomme': /(?:^|[^\p{L}\p{N}])(?:prise|take)\s*(?:n[°o]\.?)?\s*#?\s*(\d{1,9})$/u,
+  'lecture.bloc_dit': /^\s*(?:bloc|block)?\s*#?\s*(\d{1,9})\s*$/i,
+  'video.vue': /"status"\s*:\s*"(?:denied|waiting_for_user)"|"unanswered"\s*:\s*true/,
+  'video.reprise_d_un_brouillon': /"reuse_output"\s*:/,
+  'scene.remplace': /[\s,;]+(?:who\s+)?(?:replaces|replacing|takes the place of|taking the place of)\b[\s\S]*$/i,
+  'scene.fin_de_phrase': /[.\s]+$/,
+  'scene.article': /^(A|An|The)\b/,
+  'plan.choisie': new RegExp('\\s*\\(?\\s*(?:seconds?|secondes?|duration|durée|length)\\s*[:=]\\s*(\\d+(?:[.,]\\d+)?)' + '\\s*(?:s|sec|seconds?|secondes?)?\\s*\\)?\\.?\\s*$', 'i'),
+  'plan.separateurs': /[^\p{L}\p{N}]+/u,
+  'demande.uuid': /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/i,
+  'demande.dernier_mot': /\s+\S*$/,
+  'demande.fin_ponctuee': /[\s,;:.]+$/,
+  'demande.fin_de_phrase': /[.!?…]$/,
+  'bobine.musique': /musi|ace-?step|song/i,
+};
+
+/** Des phrases qui piègent les motifs un à un (en plus de PIEGES). */
+const PHRASES_MOTIFS = [
+  'data:image/png;base64,AAAA==', 'data:image/jpeg;base64,AA AA', 'data:image/png;base64,AAAA==\n', 'DATA:image/png;base64,AA',
+  '<think>a\nb</think>c', '<THINK>a</THINK>', 'Voici un titre : Renard', 'Sure! Here is a title: Fox', 'nominé: x', 'Le nom: Mia', 'Thèse: titre',
+  '**Titre** : x', 'titre  :  x', '"«Chat»"', '*# Chat #*', '- Chat -', '…!?', 'Chat,;:', 'je suis  désolée', 'JE NE PEUX', 'i am sorry', 'I’m sorry', 'sorryſ', 'I can’t', 'i cannot', 'i cant.', 'as an ai model',
+  'Enriched prompt: x', 'REWRITTEN PROMPT :x', 'final prompt:', 'prompt : x', 'ſinal prompt: x',
+  ' . … ', '..x', '4 s', '4,5 secondes', '12 SECS', '4 ſ', '4 \u212a', '٤ s', '  7  ', 'n°12', 'no. 7', '#  8', 'prise 3', 'Take 4', 'surprise 3', 'image prise 12', 'TA\u212aE 3', 'prise ٣',
+  'bloc 4', 'BLOCK #4', 'blo\u212a 4', ' 4 ',
+  '{"status" : "denied"}', '{"status":"waiting_for_user"}', '"unanswered":\ttrue', '"reuse_output" :', '"reuse_output"\u00a0:',
+  'A man, who replaces the girl. Rain.', 'A man REPLACING the girl', 'A cat takes the place ofthe dog', 'A cat replaceſ the dog', 'An ant TAKING THE PLACE OF a bee', 'x ;who takes the place of y',
+  'End... ', 'End.\u00a0', 'A cat', 'An apple', 'Another', 'The end', 'Theodore', 'A-ha',
+  'Seconds: 6', '(Durée : 6,5 s).', 'DURÉE: 3', 'length = 12 sec)', 'durée: 4 seconds and', 'Seconds: 7\nSeconds: 8',
+  'ΣΊΣΥΦΟΣ, σοφός!', 'Été—hiver', '11111111-2222-4333-8444-555555555555', 'ABCDEF01-2222-4333-8444-555555555555x', 'deux  mots \t', 'fin, ; .', 'fin…',
+  'MUSIC', 'ace step', 'Ace-Step 1.5', 'Song', 'muſic', 'Musique',
+];
+
+/** Une demande à l'arrangeur tirée au hasard : une bobine valide, les prises d'un projet, une demande. */
+function arrangementAuHasard(aleatoire, { newMontage, validateMontage }) {
+  const choisir = liste => liste[Math.floor(aleatoire() * liste.length)];
+  const C = '11111111-1111-4111-8111-111111111111';
+  const id = n => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`;
+  const prompts = [
+    'A small red-and-white rocket stands on a launch pad in the desert at sunrise.',
+    'The Earth seen from orbit at night, "lights" of the cities.',
+    'Un phare 🌊 sous la pluie, 11111111-2222-4333-8444-555555555555 au loin.',
+    '{"summary":{"caption":"Une affiche (3 boîtes)"},"items":[],"bbox_coord_space":"abs_centralized","bbox_format":"yxyx"}',
+    '',
+    'x'.repeat(400),
+    coupeDans(160),
+    null,
+  ];
+  const nombre = Math.floor(aleatoire() * 45);
+  const takes = [];
+  for (let n = 1; n <= nombre; n++) {
+    const media = choisir(['image', 'image', 'video', 'video', 'audio', 'object', undefined]);
+    const parameters =
+      media === 'video'
+        ? choisir([{ frames: 121, fps: 24 }, { frames: 241, fps: 24, continuation: { sourceFrames: 121, newFrames: 120 } }, {}, { seconds: '6' }])
+        : media === 'audio'
+          ? { seconds: choisir([5, 30]) }
+          : {};
+    const marque = choisir([{}, {}, { favorite: true }, { opinion: 'like' }, { opinion: 'dislike' }, { favorite: true, opinion: 'like' }]);
+    takes.push({
+      id: id(n),
+      conversationId: choisir([C, C, undefined]),
+      ...(media ? { mediaType: media } : {}),
+      prompt: choisir(prompts),
+      parameters,
+      workflowName: choisir(['LTX 2.5', 'ACE-Step', 'Song maker', undefined]),
+      outputs: [{ take: choisir([n, n, n, 0, null]), ...marque }],
+      createdAt: choisir([new Date(Date.UTC(2026, 10, 20, 8) + choisir([n, nombre - n, 3]) * 60000).toISOString(), undefined]),
+    });
+  }
+  const source = n => ({ conversationId: C, runId: id(n), output: choisir([0, 0, 1]) });
+  const plans = [];
+  let at = 0;
+  for (let rang = 0; rang < Math.floor(aleatoire() * 8); rang++) {
+    at += choisir([0, 0, 0, 0.04, 0.05, 2]);
+    const genre = choisir(['image', 'video', 'todo', 'todo']);
+    const n = 1 + Math.floor(aleatoire() * Math.max(1, nombre + 2));
+    const seconds = choisir([3, 4, 5, 5.04, 10]);
+    if (genre === 'image') plans.push({ id: id(100 + rang), at, kind: 'image', source: source(n), from: 0, to: seconds, frame: 'fit' });
+    else if (genre === 'video') {
+      const from = choisir([0, 0, 0.05, 1]);
+      plans.push({ id: id(100 + rang), at, kind: 'video', source: source(n), from, to: from + seconds, frame: 'fit', volume: 1 });
+    } else {
+      const photos = choisir([undefined, { start: source(n) }, { end: source(n) }, { start: source(n), end: source(n + 1) }]);
+      plans.push({ id: id(100 + rang), at, kind: 'video', todo: { prompt: choisir(['', 'La fusée traverse les nuages.', '  ', coupeDans(240)]), ...(aleatoire() < 0.5 ? { suite: true } : {}) }, from: 0, to: seconds, frame: 'fit', volume: 1, ...(photos ? { photos } : {}) });
+    }
+    at += seconds;
+  }
+  let montage;
+  try {
+    montage = validateMontage({ ...newMontage({ id: id(900), now: '2026-11-20T10:00:00.000Z' }), name: choisir(['Sans titre', 'Premier voyage', 'Le "renard" en hiver 🦊', 'y'.repeat(80)]), plans }, { now: '2026-11-20T10:00:00.000Z' });
+  } catch {
+    montage = newMontage({ id: id(900), now: '2026-11-20T10:00:00.000Z' });
+  }
+  const lengths = aleatoire() < 0.5 ? Object.fromEntries(takes.map(take => [take.id, choisir([5, 5.04, 10, null, 0])])) : undefined;
+  return {
+    montage: choisir([montage, montage, montage, null, { plans: 'x' }]),
+    takes: choisir([takes, takes, takes, [...takes, null, 'x']]),
+    request: choisir([
+      'invente la suite avec un vaisseau qui part de la prise 2, puis la prise 3, et la prise 99',
+      'utilise mes favoris',
+      'sans celles que je n’aime pas, avec celles que j’aime',
+      'montre les prises que je n’aime pas',
+      '',
+      'pose la prise 5 et la prise 1',
+      coupeDans(2000),
+      '  plusieurs\n lignes\t ici  ',
+      null,
+    ]),
+    previous: choisir([[], [{ request: 'fais un essai', say: 'Rien posé.' }, { request: 'crée une vidéo', say: 'J’ai posé quatre prises.' }, { request: '  ', say: 'x' }, { request: 'ajoute une image', say: '' }, { request: 'une prise à créer', say: coupeDans(300) }, null]]),
+    preferences: choisir(['', 'Des plans courts, en noir et blanc.', coupeDans(2000)]),
+    most: choisir([40, 3, 1, 0, 2.5, -4, null]),
+    simple: aleatoire() < 0.5,
+    cast: choisir([[], [{ name: 'Mia', kind: 'character', aliases: ['la fille'], always: 'A girl of ten.' }, { name: 'Le phare', kind: 'place' }]]),
+    ...(lengths ? { lengths } : {}),
+  };
+}
+
+/** Une conversation de remplacements de personnage tirée au hasard, et la vidéo dont on parle. */
+function remplacementsAuHasard(aleatoire) {
+  const choisir = liste => liste[Math.floor(aleatoire() * liste.length)];
+  const sources = [{ resource: 'd276' }, { resource: 'other' }, { output: 'video-1' }, { output: 'video-1', index: 0 }, { output: 'video-1', index: '1' }, { output: 'video-2', index: 1 }, null, 'x', {}];
+  const ids = ['a', 'b', undefined];
+  const morceaux = [
+    () => ({ role: 'user', content: choisir(['remplace la fille', 'il devrait pleuvoir', '  ', 'Décris les images.']) }),
+    () => ({ role: 'user', content: [{ type: 'text', text: choisir([' mets-la en robe rouge ', 'Décris les images.']) }, { type: 'image_url' }, null] }),
+    () => ({ role: 'user', internal: true, content: 'Copies.' }),
+    () => {
+      const id = choisir(ids);
+      return { role: 'assistant', content: '', tool_calls: [{ ...(id === undefined ? {} : { id }), function: { name: choisir(['replace_character', 'create_video']), arguments: '{}' } }] };
+    },
+    () => {
+      const id = choisir(ids);
+      const resultat = { status: choisir(['success', 'generated', 'error', 'denied']), ...(aleatoire() < 0.8 ? { run_id: choisir(['video-1', 'video-2', null]) } : {}), replace_again: choisir([{ source: choisir(sources), reference: { output: 'image-1' } }, { source: { resource: 'd276' } }, null]) };
+      return { role: 'tool', ...(id === undefined ? {} : { tool_call_id: id }), content: aleatoire() < 0.1 ? '{"replace_again": pas du JSON' : JSON.stringify(resultat) };
+    },
+  ];
+  const messages = Array.from({ length: Math.floor(aleatoire() * 9) }, () => choisir(morceaux)());
+  return { messages, source: choisir(sources) };
 }
 
 /** Un tirage au hasard répétable (mulberry32). */

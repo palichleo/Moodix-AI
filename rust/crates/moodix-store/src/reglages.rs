@@ -35,6 +35,10 @@ pub enum Cle {
     /// Les choix de l'utilisateur sur ses modèles : défauts par usage, mots réécrits, modèles CLOUD ajoutés et
     /// proposés (model-choices.json).
     ChoixModeles,
+    /// La dictée : sa langue, sa place, ses mots (dictation.json).
+    Dictee,
+    /// La voix : son modèle et le dossier de ses fichiers (voice.json).
+    Voix,
 }
 
 impl Cle {
@@ -52,6 +56,8 @@ impl Cle {
             Cle::DureesGeneration => "generation-timing",
             Cle::VersionsModeles => "model-versions",
             Cle::ChoixModeles => "model-choices",
+            Cle::Dictee => "dictee",
+            Cle::Voix => "voix",
         }
     }
 }

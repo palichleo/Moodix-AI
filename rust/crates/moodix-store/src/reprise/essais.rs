@@ -383,6 +383,39 @@ fn un_dossier_de_donnees_donne_a_l_application_d_avant_se_reprend_aussi() {
 }
 
 #[test]
+fn les_reglages_de_la_dictee_et_de_la_voix_et_ses_enregistrements_se_reprennent() {
+    let racine = tempfile::tempdir().unwrap();
+    let ancien = racine.path().join("donnees");
+    ecrire(&ancien.join("config.json"), br#"{"contextSize":8192}"#);
+    ecrire(
+        &ancien.join("dictation.json"),
+        br#"{"language":"en","place":"gpu","words":"Moodix"}"#,
+    );
+    ecrire(&ancien.join("voice.json"), br#"{"model":"zonos3-mini","folder":""}"#);
+    let id = "a1111111-1111-4111-8111-111111111111";
+    ecrire(&ancien.join("voices").join(format!("{id}.wav")), b"RIFF");
+    ecrire(
+        &ancien.join("voices").join(format!("{id}.json")),
+        br#"{"id":"a1111111-1111-4111-8111-111111111111"}"#,
+    );
+    let cible = Dossiers::depuis(racine.path().join("nouveau"), None, PathBuf::new());
+    let faite = reprendre(&ancien, &cible).unwrap();
+    assert_eq!(faite.rapport.compte("reglages", "dictee"), 1);
+    assert_eq!(faite.rapport.compte("reglages", "voix"), 1);
+    let base = Base::ouvrir(&faite.base).unwrap();
+    let connexion = base.tenir();
+    assert_eq!(
+        crate::reglages::lire_dans(&connexion, crate::reglages::Cle::Dictee).unwrap(),
+        Some(json!({ "language": "en", "place": "gpu", "words": "Moodix" }))
+    );
+    assert_eq!(
+        std::fs::read(cible.donnees.join("voices").join(format!("{id}.wav"))).unwrap(),
+        b"RIFF"
+    );
+    assert!(cible.donnees.join("voices").join(format!("{id}.json")).exists());
+}
+
+#[test]
 fn le_catalogue_des_workflows_est_repris_et_ses_fichiers_copies_tels_quels() {
     // Le registre des fichiers, l'état des workflows, les réglages du Studio et les durées deviennent des lignes ;
     // les workflows de l'utilisateur (`workflow/`, à côté de `data/`) sont copiés, celui qui ne se lit pas aussi.
