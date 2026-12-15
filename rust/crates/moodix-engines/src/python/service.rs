@@ -93,7 +93,7 @@ impl OptionsMoteurPython {
     }
 }
 
-/// Python et ses bibliothèques, comme le premier lancement les montre (`GET /api/setup`, `python`).
+/// Python et ses bibliothèques, tels qu'un écran d'installation les montre (`vue_installation`, `python`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct VuePython {
     pub available: bool,
@@ -370,7 +370,7 @@ impl MoteurPython {
             .await
     }
 
-    /// « Installation » du premier lancement : l'environnement préparé maintenant, puis le moteur démarré si la
+    /// L'environnement préparé maintenant, pour tous les modèles, puis le moteur démarré si la
     /// génération est allumée. Rien avec un Python de l'utilisateur, pendant une préparation, s'il est déjà prêt,
     /// ou sur une machine qui ne peut pas créer.
     pub fn preparer(&self) {
@@ -599,7 +599,7 @@ impl MoteurPython {
         .map(|_| ())
     }
 
-    /// Ce que le premier lancement montre : Python et ses bibliothèques, le dossier des modèles et son disque.
+    /// Ce qu'un écran d'installation montre : Python et ses bibliothèques, le dossier des modèles et son disque.
     pub async fn vue_installation(&self, modeles: &Path) -> VueInstallation {
         let reglages = self.reglages().clone();
         let propre = reglages.python.is_some();

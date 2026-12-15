@@ -47,7 +47,7 @@ import { atomicFile, atomicJson } from './lib/update-files.mjs';
 import { updateSession, keptUpdateSession } from './lib/update-session.mjs';
 import { randomBytes, randomUUID, createHmac, timingSafeEqual } from 'node:crypto';
 import { mkdir, readFile, writeFile, rm, stat } from 'node:fs/promises';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
 import { AUTOMATIC_REASONS, History, MAX_CONVERSATION_MESSAGES, TRASH_DAYS, TRASH_DAYS_MS } from './lib/history.mjs';
@@ -71,7 +71,6 @@ import { OpenRouterSignIn, openRouterModels } from './lib/openrouter.mjs';
 import { CLAUDE_DEFAULT, ClaudeAccess } from './lib/claude.mjs';
 import { relocate } from './lib/relocate.mjs';
 import { GenerationService, generationConfig } from './lib/generation-service.mjs';
-import { setupView } from './lib/first-launch.mjs';
 import { SystemLive } from './lib/system-live.mjs';
 import { generatedMedia } from './lib/generated-media.mjs';
 import { waveLevels } from './lib/wave-levels.mjs';
@@ -90,7 +89,6 @@ import { LlamaBuilds } from './lib/llama-builds.mjs';
 import { Dictation, MAX_BYTES as DICTATION_BYTES } from './lib/dictation.mjs';
 import { Voice } from './lib/voice.mjs';
 import { voiceAction, voiceRequest } from './lib/voice-routes.mjs';
-import { DesktopShortcut } from './lib/desktop-shortcut.mjs';
 import { Takes, callsByNumber, numbered, takesToOutputs } from './lib/takes.mjs';
 // (0.6.671, cloud-moteur) La table des modèles, leurs défauts, Moodix AI adaptatif, les créations CLOUD.
 import { ModelChoices } from './lib/model-choices.mjs';
@@ -192,7 +190,6 @@ const staticFiles = new Map([
   ['/interface-settings.mjs', ['interface-settings.mjs', 'text/javascript; charset=utf-8']],
   ['/take-flux.mjs', ['take-flux.mjs', 'text/javascript; charset=utf-8']],
   ['/take-player.mjs', ['take-player.mjs', 'text/javascript; charset=utf-8']],
-  ['/first-launch.mjs', ['first-launch.mjs', 'text/javascript; charset=utf-8']],
   ['/missing-file.mjs', ['missing-file.mjs', 'text/javascript; charset=utf-8']],
   ['/model-licenses.mjs', ['model-licenses.mjs', 'text/javascript; charset=utf-8']],
   ['/models-page.mjs', ['models-page.mjs', 'text/javascript; charset=utf-8']],
@@ -448,8 +445,6 @@ export async function createApplication({
   // (« Exporter tout seul ») What writes the files a bobine keeps by itself (lib/reel-export.mjs, cpuEncoder); tests
   // pass their own.
   reelEncode: givenReelEncode = null,
-  // (0.6.570) The shortcut of Moodix on the Desktop (lib/desktop-shortcut.mjs); tests pass their own.
-  desktopShortcut: givenDesktopShortcut = null,
   // (Cartes graphiques) The NVIDIA cards of this computer (lib/system-live.mjs, readCards); tests pass their own.
   readGpus = null,
   // A generation call with a two-line prompt is sent back once (lib/thin-prompt.mjs).
@@ -522,7 +517,6 @@ export async function createApplication({
     if (error.code !== 'ENOENT') configWarning = 'Les consignes globales enregistrées sont illisibles.';
   }
   const preferencesPath = join(dataDir, 'preferences.json');
-  const SETUP_STATES = ['open', 'done'];
   // (0.6.434) No « Jour » mode any more: the `theme` a version before saved is not read, nothing is said
   // of it, and the next preference saved writes the file without it.
   let preferences = { saveHistory: true };
@@ -534,8 +528,6 @@ export async function createApplication({
     if (saved?.room && typeof saved.room === 'object' && !Array.isArray(saved.room)) preferences.room = roomSettings(saved.room);
     // (0.6.187) The watermark of the exports (Paramètres › Interface); not chosen, L'Éclipse (watermarkSetting).
     if (WATERMARKS.includes(saved?.watermark)) preferences.watermark = saved.watermark;
-    // (0.6.591) The first launch: under way (« open », its page shown until « Commencer »), or ended (« done »).
-    if (SETUP_STATES.includes(saved?.setup)) preferences.setup = saved.setup;
     // (Cartes graphiques) Where each engine runs, chosen in Paramètres › Application: read back as it is kept (the
     // engines read it at their start, lib/gpu-devices.mjs).
     if (saved?.gpus !== undefined) preferences.gpus = gpuChoices(saved.gpus);
@@ -1531,7 +1523,6 @@ export async function createApplication({
       devices: () => voiceDevices(),
       spawnProcess,
     }).load());
-  const desktopShortcut = givenDesktopShortcut ?? new DesktopShortcut({ root, spawnProcess });
   /**
    * (0.6.656) « Vos LLM » (Paramètres › Moodix AI): the LLMs saved and found, with what each holds of its own (its
    * memory and its computing, lib/models.mjs) and what its file says (its size, its quantification, whether Moodix
@@ -2267,10 +2258,6 @@ export async function createApplication({
         return send(200, systemLive.live(Number(requestURL.searchParams.get('since')) || 0));
       // (0.6.451) La dictée: whether its model is here, its download, its engine and its settings.
       if (path === '/api/dictation' && req.method === 'GET') return send(200, await dictation.status());
-      // (0.6.570) The shortcut on the Desktop: whether it can be offered here, whether it is there already.
-      if (path === '/api/shortcut' && req.method === 'GET') return send(200, await desktopShortcut.status());
-      // (0.6.591) The first launch: Python and its libraries, the folder of the models and the room of its disk.
-      if (path === '/api/setup' && req.method === 'GET') return send(200, await setupView(generation));
       if (path === '/api/components' && req.method === 'GET') {
         // The Update tab asks once when it opens and again on its button: two at once share one answer.
         componentsCheck ||= (async () =>
@@ -3175,20 +3162,6 @@ export async function createApplication({
                 candidate.modelPath === config.modelPath &&
                 candidate.projectorPath === (config.projectorPath || '');
             if (active) {
-              // (0.6.601) An installation of before the first launch (0.6.591) never went through it, its model
-              // configured by hand: once its model is removed, it is not shown the first launch for that.
-              // Kept in its preferences, as « Commencer » does (the page decides it once, as it starts).
-              if (!preferences.setup && config.enginePath) {
-                if (savingPreferences) throw problem('Préférences en cours d’enregistrement.', 409);
-                savingPreferences = true;
-                try {
-                  const nextPreferences = { ...preferences, setup: 'done' };
-                  await atomicFile(preferencesPath, JSON.stringify(nextPreferences, null, 2));
-                  preferences = nextPreferences;
-                } finally {
-                  savingPreferences = false;
-                }
-              }
               await engine.stop();
               const next = { ...config, modelPath: '', projectorPath: '' };
               await atomicJson(configPath, next);
@@ -3325,28 +3298,6 @@ export async function createApplication({
           }
         })();
         return send(202, { state: 'preparing' });
-      }
-      // (0.6.570) « Raccourci sur le Bureau », accepted at the first launch: made by Windows itself.
-      if (path === '/api/shortcut') return send(200, await desktopShortcut.make());
-      // (0.6.591) « Installation » of the first launch: Python and its libraries, prepared now (for every model).
-      if (path === '/api/setup/python') {
-        generation.prepareEnvironment();
-        return send(202, await setupView(generation));
-      }
-      // (0.6.591) « Où ranger les modèles ? »: the folder of the models (Paramètres › Modèles › Fichiers), chosen
-      // there.
-      if (path === '/api/setup/folder') {
-        if (typeof body?.path !== 'string' || !body.path.trim() || !isAbsolute(body.path.trim()))
-          throw problem('Dossier des modèles invalide.');
-        if (runtime.active || chat.busy || savingSettings || savingGeneration || pickingFile)
-          throw problem('Attendez la fin de l’opération en cours.', 409);
-        savingGeneration = true;
-        try {
-          await generation.save({ ...generation.config, modelsDir: body.path.trim() });
-        } finally {
-          savingGeneration = false;
-        }
-        return send(200, await setupView(generation));
       }
       if (path === '/api/files/choose') {
         if (!isFileKind(body?.kind)) throw problem('Type de fichier invalide.');
@@ -3993,7 +3944,7 @@ export async function createApplication({
           typeof body !== 'object' ||
           Array.isArray(body) ||
           !Object.keys(body).length ||
-          Object.keys(body).some(key => !['saveHistory', 'room', 'watermark', 'setup', 'gpus'].includes(key))
+          Object.keys(body).some(key => !['saveHistory', 'room', 'watermark', 'gpus'].includes(key))
         )
           throw problem('Préférences invalides.');
         // (Cartes graphiques) What is valid of the choices, the rest in Automatique. Kept during a creation too: the
@@ -4011,7 +3962,6 @@ export async function createApplication({
           body.room = roomSettings(body.room);
         }
         if ('watermark' in body && !WATERMARKS.includes(body.watermark)) throw problem('Watermark invalide.');
-        if ('setup' in body && !SETUP_STATES.includes(body.setup)) throw problem('État du premier lancement invalide.');
         if ((runtime.active || persistingGallery || clearingHistory) && 'saveHistory' in body)
           throw problem('Attendez la fin de la génération.', 409);
         if (savingPreferences) throw problem('Préférences en cours d’enregistrement.', 409);

@@ -196,7 +196,8 @@ test('the LLMs are searched in the folder LLMs of the folder of the models as we
     chosen = join(root, 'Mes modèles');
   await mkdir(chosen);
   const { request } = await application(t, { dataDir, modelsDir: models });
-  await request('setup/folder', { path: chosen });
+  // The folder of the models chosen in Paramètres › Modèles (the settings save the generation with it).
+  await request('settings', { generation: { ...(await request('generation')).config, modelsDir: chosen } });
   let library = await request('models');
   assert.equal(library.folders.home, join(chosen, 'LLMs'));
   assert.deepEqual(library.folders.searched, [join(models, 'LLMs'), models, join(chosen, 'LLMs')]);

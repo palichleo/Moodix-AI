@@ -39,7 +39,7 @@ class Element {
   }
 }
 
-function settings(t, { watermarks = 'segments' } = {}) {
+function settings(t) {
   const previous = globalThis.document,
     nodes = new Map(),
     $ = id => {
@@ -59,7 +59,6 @@ function settings(t, { watermarks = 'segments' } = {}) {
       node: (...args) => new Element(...args),
       api: async (route, body) => (sent.push([route, body]), Response.json({ preferences: body ?? {} })),
       root: { dataset: {}, style: { setProperty() {} } },
-      watermarks,
     });
   const choices = () => $('watermark-choices').children,
     chosen = () => choices().filter(item => item.attributes['aria-checked'] === 'true').map(item => item.dataset.watermark);
@@ -123,26 +122,6 @@ test('(0.6.801) under the line of the Watermark, its three examples: each shows 
   assert.equal(globalThis.document.activeElement, examples()[1]);
 });
 
-test('the first launch keeps them on their pictures, each its name under it; L’Éclipse chosen when none is kept', t => {
-  const { ui, choices, chosen } = settings(t, { watermarks: 'pictures' });
-  ui.load({});
-  assert.deepEqual(chosen(), ['eclipse']);
-  assert.deepEqual(
-    choices().map(item => [item.dataset.watermark, item.attributes.role, item.children.at(-1).textContent]),
-    [
-      ['aucun', 'radio', 'Aucun'],
-      ['eclipse', 'radio', 'L’Éclipse'],
-      ['eclipse-nom', 'radio', 'L’Éclipse et le nom'],
-    ],
-  );
-  // The picture of each, with its watermark laid on it (none on « Aucun »).
-  assert.deepEqual(
-    choices().map(item => item.children[0].children.map(laid => laid.src)),
-    [[], ['/assets/watermark-eclipse.svg'], ['/assets/watermark-eclipse-nom.svg']],
-  );
-  assert.equal(ui.dirty(), false);
-});
-
 test('(0.6.800) the watermark chosen is told at once and kept alone if the room is as it was; refused, the one kept comes back', async t => {
   const { ui, sent, told, choices, chosen } = settings(t);
   ui.load({ room: 'velours' }, 'eclipse-nom');
@@ -167,16 +146,6 @@ test('« Rétablir les réglages par défaut » of Interface puts the room back,
   $('room-reset').onclick();
   assert.deepEqual(chosen(), ['aucun']);
   assert.equal(ui.dirty(), true, 'the room changed');
-});
-
-test('a choice made on the keyboard keeps the focus on the picture drawn in its place', t => {
-  const { ui, choices } = settings(t, { watermarks: 'pictures' });
-  ui.load({});
-  const last = choices()[2];
-  last.focus();
-  last.onclick();
-  assert.notEqual(choices()[2], last, 'drawn again');
-  assert.equal(globalThis.document.activeElement, choices()[2]);
 });
 
 /** Moodix with an engine that only says what it was asked to assemble; a take and a bobine made of it. */

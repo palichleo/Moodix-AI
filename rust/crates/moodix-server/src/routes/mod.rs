@@ -46,7 +46,6 @@ pub fn routeur(etat: Etat) -> Router {
         .merge(capacites::routes())
         .merge(moteurs::routes())
         .merge(catalogue::routes())
-        .merge(moteur_python::routes())
         .merge(creation::routes())
         .merge(maquette::routes())
         .merge(cloud::routes())

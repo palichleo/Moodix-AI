@@ -140,7 +140,8 @@ test('the window of the system opens on the folder of the LLMs that the page sho
     modelsDir: models,
     filePicker: async (kind, { initialPath }) => (opened.push([kind, initialPath]), ''),
   });
-  await request('setup/folder', { path: chosen });
+  // The folder of the models chosen in Paramètres › Modèles (the settings save the generation with it).
+  await request('settings', { generation: { ...(await request('generation')).config, modelsDir: chosen } });
   // Not there yet: the folder of Moodix, as before.
   await request('files/choose', { kind: 'model', initialPath: '' });
   await mkdir(join(chosen, 'LLMs'));

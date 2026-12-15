@@ -7,7 +7,7 @@ import { preparationBytes } from '../lib/python-environment.mjs';
 // (0.6.506) The engine of a new installation as the server says it on Windows (measured on 27/11): « 2,1 Go ».
 const ENGINE = preparationBytes('win32');
 
-// The states of etats-maquette.md (16/11): a missing file (53). (0.6.591) The first launch: tests/first-launch.mjs.
+// The states of etats-maquette.md (16/11): a missing file (53).
 class Element {
   constructor(tag = '', className = '', text = '') {
     Object.assign(this, { tag, className, textContent: text, children: [], parent: null, attributes: {}, style: {} });
