@@ -1458,6 +1458,7 @@ dependencies = [
  "base64 0.22.1",
  "futures-util",
  "hex",
+ "moodix-agent",
  "moodix-core",
  "moodix-media",
  "moodix-net",

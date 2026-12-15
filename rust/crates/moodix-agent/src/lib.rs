@@ -13,11 +13,15 @@
 pub mod appel;
 pub mod appel_refuse;
 pub mod avis;
+pub mod camera;
 pub mod catalogue;
+pub mod choix;
 pub mod citees;
 pub mod corps;
+pub mod directeur;
 pub mod film;
 pub mod formulation;
+pub mod garde;
 pub mod images;
 pub mod json;
 pub mod listees;

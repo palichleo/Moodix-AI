@@ -7,12 +7,13 @@ use std::io::Read;
 
 use moodix_agent::avis::{Avis, avis_demandes, outil_avis};
 use moodix_agent::catalogue::Catalogue;
+use moodix_agent::choix::Choix;
 use moodix_agent::corps::{self, Connexion, Contexte};
 use moodix_agent::formulation::Formulation;
 use moodix_agent::json::{ecrire, lire, nombre_js};
 use moodix_agent::valeur::{champ, entier, texte};
-use moodix_agent::{citees, film, images, remarques, suite, transcription};
-use serde_json::{Value, json};
+use moodix_agent::{citees, directeur, film, images, remarques, suite, table, transcription};
+use serde_json::{Map, Value, json};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let familles = std::env::args().nth(1).ok_or("dossier des familles attendu")?;
@@ -72,6 +73,7 @@ fn un_cas(cas: &Value, familles: &moodix_models::familles::Familles) -> String {
             transcription_serie(&contenus, cas)
         }
         "corps" => corps_entier(cas, familles),
+        "directeur" => directeur_du_cas(cas, familles),
         autre => format!("genre inconnu : {autre}"),
     }
 }
@@ -126,7 +128,12 @@ fn corps_entier(cas: &Value, familles: &moodix_models::familles::Familles) -> St
         Err(probleme) => return format!("ERREUR {}", probleme.texte()),
     };
     let workflows = cas["workflows"].as_array().cloned().unwrap_or_default();
-    let references = cas["references"].as_array().cloned().unwrap_or_default();
+    let references: Vec<_> = cas["references"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(article_de)
+        .collect();
     let creations = cas["runs"].as_array().cloned().unwrap_or_default();
     let prises = cas["takes"].as_array().cloned().unwrap_or_default();
     let ailleurs_donnes = cas["elsewhere"].clone();
@@ -148,6 +155,13 @@ fn corps_entier(cas: &Value, familles: &moodix_models::familles::Familles) -> St
             })
             .collect()
     };
+    let etat = etat_du_cas(
+        cas,
+        &Catalogue {
+            workflows: &workflows,
+            familles,
+        },
+    );
     let contexte = Contexte {
         formulation: wording,
         vision,
@@ -165,6 +179,7 @@ fn corps_entier(cas: &Value, familles: &moodix_models::familles::Familles) -> St
         tours: entier(champ(Some(cas), "turns")).unwrap_or(0),
         tours_max: entier(champ(Some(cas), "maxIterations")).unwrap_or(0),
         lectures: entier(champ(Some(cas), "reads")).unwrap_or(0),
+        table: etat.as_ref(),
     };
     let outils = corps::avec_outils(&mut charge, &contexte);
     let messages = demande["messages"].as_array().cloned().unwrap_or_default();
@@ -202,4 +217,173 @@ fn corps_entier(cas: &Value, familles: &moodix_models::familles::Familles) -> St
         }
     };
     ecrire(&json!({"sent": ecrire(&envoye), "film": film_demande}))
+}
+
+/// Une référence du cas, comme le store la donne (`uses`, `usedAt` à part).
+fn article_de(item: &Value) -> moodix_store::references::Article {
+    let mut montre = item.as_object().cloned().unwrap_or_default();
+    let usages = montre.shift_remove("uses").and_then(|u| u.as_i64()).unwrap_or(0);
+    let date = montre
+        .shift_remove("usedAt")
+        .and_then(|d| d.as_str().map(str::to_string))
+        .unwrap_or_default();
+    moodix_store::references::Article {
+        montre,
+        utilisations: usages,
+        dernier_usage: date,
+    }
+}
+
+/// L'état du directeur pour un cas (`state()`), ou rien quand rien n'est choisi et qu'aucun compte ne crée (`#idle`).
+fn etat_du_cas(cas: &Value, catalogue: &Catalogue<'_>) -> Option<directeur::Etat> {
+    let choix = Choix::lire(champ(Some(cas), "choices"));
+    let cree = cas["creating"] == true;
+    if choix.vides() && !cree {
+        return None;
+    }
+    let nuages = cas["cloudModels"].as_array().cloned().unwrap_or_default();
+    let mut entrees = table::entrees_de_la_table(catalogue, &nuages, Some(&choix.added), &choix.offered).ok()?;
+    directeur::appliquer_mots(&mut entrees, &choix);
+    // Les prix du faux service cloud du script : celui du premier compte, aucun quand son catalogue ne se lit pas.
+    let illisible = cas["pricesFail"] == true;
+    for entree in entrees.iter_mut().filter(|e| e["where"] == "cloud") {
+        let prix = entree["routes"][0]["price"].as_f64().filter(|p| p.is_finite());
+        let Some(objet) = entree.as_object_mut() else { continue };
+        match (illisible, prix) {
+            (false, Some(p)) => {
+                objet.insert("priceFrom".into(), json!(p));
+                objet.insert("priceLabel".into(), json!(format!("dès {}", nombre_js(p))));
+            }
+            (false, None) => {}
+            (true, _) => {
+                let sans = "Prix inconnu avant la création : jamais proposé";
+                objet.insert("ready".into(), json!(false));
+                objet.insert("reason".into(), json!(sans));
+                objet.insert("priceFrom".into(), Value::Null);
+                objet.insert("priceLabel".into(), json!(sans));
+            }
+        }
+    }
+    Some(directeur::Etat::nouveau(entrees, choix))
+}
+
+fn directeur_du_cas(cas: &Value, familles: &moodix_models::familles::Familles) -> String {
+    let workflows = cas["workflows"].as_array().cloned().unwrap_or_default();
+    let catalogue = Catalogue {
+        workflows: &workflows,
+        familles,
+    };
+    let choix = Choix::lire(champ(Some(cas), "choices"));
+    let cree = cas["creating"] == true;
+    let inactif = choix.vides() && !cree;
+    let etat = etat_du_cas(cas, &catalogue);
+    let tout = {
+        // La table de la page se lit toujours, même sans choix.
+        let mut entrees = table::entrees_de_la_table(
+            &catalogue,
+            &cas["cloudModels"].as_array().cloned().unwrap_or_default(),
+            Some(&choix.added),
+            &choix.offered,
+        )
+        .unwrap_or_default();
+        directeur::appliquer_mots(&mut entrees, &choix);
+        etat.clone()
+            .unwrap_or_else(|| directeur::Etat::nouveau(entrees, choix.clone()))
+    };
+    let page = directeur::table_de_la_page(&tout.entrees, &tout.choix, &tout.defauts, cree, false);
+    let premiers = if inactif {
+        Map::new()
+    } else {
+        let locales = table::entrees_locales(&catalogue).unwrap_or_default();
+        let defauts = table::defauts(&locales, &choix);
+        directeur::premiers(&locales, &defauts)
+    };
+    let mut diriges = Vec::new();
+    for demande in cas["demandes"].as_array().into_iter().flatten() {
+        let verbe = demande["verb"].as_str().unwrap_or_default();
+        let arguments = demande["args"].as_object().cloned().unwrap_or_default();
+        let Some(etat) = etat.as_ref() else {
+            diriges.push(Value::Null);
+            continue;
+        };
+        let donnees = donnees_de(verbe, &arguments);
+        diriges.push(
+            match directeur::diriger(
+                &etat.entrees,
+                &etat.defauts,
+                verbe,
+                &arguments,
+                demande["byHand"] == true,
+                &donnees,
+            ) {
+                Ok(None) => Value::Null,
+                Ok(Some(directeur::Dirige::Local { arguments, notes })) => json!({"args": arguments, "notes": notes}),
+                Ok(Some(directeur::Dirige::Cloud {
+                    entree,
+                    arguments,
+                    notes,
+                })) => json!({"cloud": entree, "args": arguments, "notes": notes}),
+                Err(probleme) => json!(format!("ERREUR {}", probleme.texte())),
+            },
+        );
+    }
+    let formulation = if cas["wording"] == "capable" {
+        Formulation::Capable
+    } else {
+        Formulation::Rails
+    };
+    let mut faites = catalogue.definitions(champ(Some(cas), "available"), formulation);
+    if let Some(etat) = etat.as_ref() {
+        directeur::adapter(
+            &mut faites.outils,
+            &mut faites.clips,
+            &etat.entrees,
+            &etat.defauts,
+            &etat.choix.words,
+            champ(Some(cas), "available"),
+            formulation == Formulation::Capable,
+        );
+    }
+    let clips = faites.clips.map_or(Value::Null, |c| {
+        json!({"name": c.name, "longest": c.longest, "others": c.others.iter().map(|(n, l)| json!({"name": n, "longest": l})).collect::<Vec<_>>()})
+    });
+    ecrire(&json!({"table": page, "firsts": premiers, "steers": diriges, "tools": faites.outils, "clips": clips}))
+}
+
+/// `givenOf(verb, args, mediaOf)`, le `mediaOf` du script : le `media` de la source, sinon une image.
+fn donnees_de(verbe: &str, arguments: &Map<String, Value>) -> Vec<(String, Vec<Map<String, Value>>)> {
+    let mut donnees = Vec::new();
+    for (role, _) in moodix_agent::textes::taches()[verbe]["roles"]
+        .as_object()
+        .into_iter()
+        .flatten()
+    {
+        let Some(valeur) = arguments.get(role).filter(|v| !v.is_null()) else {
+            continue;
+        };
+        let liste: Vec<&Value> = match valeur {
+            Value::Array(l) => l.iter().collect(),
+            autre @ (Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Object(_)) => {
+                vec![autre]
+            }
+        };
+        let sources: Vec<Map<String, Value>> = liste
+            .into_iter()
+            .filter(|s| s.is_object() || s.is_array())
+            .map(|s| {
+                let media = s
+                    .get("media")
+                    .filter(|m| !m.is_null())
+                    .cloned()
+                    .unwrap_or(json!("image"));
+                let mut source = Map::new();
+                source.insert("media".into(), media);
+                source
+            })
+            .collect();
+        if !sources.is_empty() {
+            donnees.push((role.clone(), sources));
+        }
+    }
+    donnees
 }

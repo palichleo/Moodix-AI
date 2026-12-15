@@ -286,7 +286,7 @@ travail) ; un film long ; AMF, QSV, VideoToolbox ; Linux et Mac.
 | `lib/model-downloads.mjs` (le reste) | `moodix-models/src/telechargements.rs` (`Telechargements`, `RegistreFichiers`) | **pas encore** : la conversion d'un fichier (`convert`, Wan 2.2 Caméra : refusée en le disant, comme l'ancien serveur sans moteur) et la préparation du moteur d'une installation neuve (`engine`, `#prepareEngine`, `preparesEngine`) : le moteur Python, étape 4 ; `repairNested` et `raise` : portés par le catalogue (5a), voir plus bas.  `onDone` aussi (`avec_fin`). Changé : le jeton est dans le coffre (plus de `huggingface-token`) ; un `.part` d'avant est repris s'il a son empreinte, sinon laissé et dit (`kept`) ; un fichier nommé deux fois n'est pris qu'une fois (l'ancien code refusait le second dossier, « existe déjà ») ; le disque d'un dossier se reconnaît par `st_dev` sous Linux et Mac, par son lecteur sous Windows (au lieu du numéro de volume) ; « en attente que Windows libère le dossier » n'est plus dit pendant les réessais du renommage d'un dossier (moodix-core ne dit pas qu'il attend) ; « la source a répondu » se lit dans `Avancee::source_repondue` au lieu de `job.reached` |
 | `lib/models.mjs` (avec `modelFolderName`, plus haut) et `lib/relocate.mjs` | `moodix-models/src/bibliotheque.rs` | models.json devient une ligne `models` de `reglages` (le module ne touche pas la base : `lire`, `ecrire`) ; la file d'écritures (`pending`) : la place `ChargementModeleChat` que la route prend ; un dossier parent cherché qui ne se lit pas est sauté (l'ancien code faisait échouer toute la recherche) ; `memoryValues` vérifie les trois valeurs comme `normalizeConfig` (copié, jusqu'à ce que l'étape 4 le porte) ; `remember`, `llmSettings` : portés (`retenir`), leur route (`/api/settings`) est à l'étape 4 ; `localeCompare` refait à ses trois niveaux, comparé à Node |
 | `lib/model-versions.mjs` | — | porté avec le catalogue (5a) : voir plus bas |
-| `lib/model-choices.mjs`, `lib/model-table.mjs`, `lib/model-guard.mjs`, `lib/model-routes.mjs` | — | **pas portés** : leurs entrées viennent du catalogue (`localEntries` lit `tool-catalog.mjs` : `verbSlots`, `serves`, `lengthsOf`, `TASKS`) et des comptes cloud (`model-director.mjs`) ; `/api/capabilities*` reste 501 (décision du chef) ; à porter avec 5a et l'étape 5 |
+| `lib/model-choices.mjs`, `lib/model-table.mjs`, `lib/model-guard.mjs`, `lib/model-routes.mjs` | `moodix-agent` (`table`, `choix`, `garde`, `directeur`), `routes/capacites.rs` | portés à l'étape 6 (plus bas) |
 | `server.mjs` — `GET /api/models` (`libraryView`), `POST /api/models/add`, `locate`, `select`, `remove`, `GET /api/downloads`, `POST /api/downloads/start`, `cancel`, `token`, `GET /api/model-licenses` ; `models` et `modelName` de `/api/bootstrap` | `moodix-server/src/routes/modeles.rs`, `routes/systeme.rs` | `select` et `remove` ne relancent ni n'arrêtent le modèle de chat (aucun moteur ne tourne : étape 4) ; `select` ne rend pas le chat au modèle local (`chat.use(null)`, étape 6) ; `/api/downloads/start`, la version seule et le registre des fichiers : 5a (plus bas) |
 | `moodix-store/src/reprise/reglages.rs` | models.json repris dans la ligne `models` | `huggingface-token` va au coffre par `reprise/cles.rs` (étape 6, avec les autres clés) |
 ### Essais de ces domaines
@@ -319,10 +319,11 @@ Pas repris, et pourquoi :
 
 La preuve : `rust/outils/comparer-agent.mjs` (exemple `comparer` de moodix-agent) fait produire le même texte par
 l'ancien code et par moodix-agent, au caractère près ; `chatPayload`, `withoutImages`, `projectOf` et
-`includeTools` y sont lus dans server.mjs et évalués tels quels. 2 739 cas, 0 différence (15/12). Les workflows sont lus
+`includeTools` y sont lus dans server.mjs et évalués tels quels. 2 854 cas, 0 différence (15/12), dont 115 du directeur et un corps sur trois avec des choix faits. Les workflows sont lus
 tels que le catalogue les liste, en JSON (`serde_json::Value`, ordre des clés gardé : le texte en dépend), les
-familles par `moodix_models::familles::Familles`. Le JSON est écrit par `json::ecrire` (nombres et ordre des
-clés de `JSON.stringify`), jamais par `serde_json::to_string`.
+familles par `moodix_models::familles::Familles`. Le JSON est écrit par `moodix_core::json::ecrire` (nombres et
+ordre des clés de `JSON.stringify` : les indices d'abord, un entier au-delà de 2^53 arrondi), jamais par
+`serde_json::to_string`.
 
 | Ancien module | Où | Laissé de côté, et pourquoi |
 |---|---|---|
@@ -344,10 +345,17 @@ clés de `JSON.stringify`), jamais par `serde_json::to_string`.
 | `lib/unasked-suite.mjs` | `suite.rs` | rien |
 | `lib/thin-prompt.mjs` | `prompt_mince.rs` | `passedImages` (un filtre du tool-runtime) : la boucle |
 | `lib/takes.mjs` — `takesToOutputs`, `callsByNumber` | `prises.rs` | le reste était à l'étape 2 |
-| `lib/resources.mjs` — `shownCatalog`, `resourceCatalogPrompt`, `capableResourceTool`, `localResourceTool`, `resourceReadIds`, `refsToIds` | `references.rs` | `shownCatalog` est refait ici sur les valeurs JSON (longueur mesurée avec `json::ecrire`) ; celui du store (`catalogue_montre`, pour `ranger`) mesure avec `serde_json` : les deux ne diffèrent que pour un nombre à virgule écrit autrement, à unifier quand la boucle range les références |
+| `lib/resources.mjs` — `shownCatalog`, `resourceCatalogPrompt`, `capableResourceTool`, `localResourceTool`, `resourceReadIds`, `refsToIds` | `references.rs` ; `shownCatalog` est celui du store (`catalogue_montre`), mesuré comme `JSON.stringify` (`js::longueur_json` passe par `moodix_core::json::ecrire`) | rien |
 | `lib/cited-resources.mjs` — `citedImages`, `citedSaid`, `citedAsked`, `citedUnused`, `citedMessage`, `citedNote` | `references.rs` | `citedNumbers` était au store (`cites::numeros_cites`) |
 | `lib/seen-resources.mjs` — `SEEN_NOTE` | `consignes.json` | le reste était au store |
-| `lib/model-table.mjs` — `USAGES`, `usageOf`, `ROLE_WORDS`, `ROLE_ENGLISH` | `table.rs` | **pas portés** : `modelTable`, `localEntries`, `cloudEntries`, `usagesOf`, `saidOf`, `cloudId`, `cloudName` ; `lib/model-director.mjs`, `lib/model-choices.mjs`, `lib/model-guard.mjs`, `lib/model-routes.mjs` non plus. Ils lisent le catalogue (5a) et les modèles cloud (étape 5) ; `adaptTools` (lib/model-prompt.mjs) est porté par l'agent des passages dédiés. `ModelDirector.adapt` rend les outils inchangés tant que l'utilisateur n'a rien choisi : c'est ce que la comparaison suppose |
+| `lib/model-table.mjs` | `table.rs` (`USAGES`, `entrees_locales`, `entrees_cloud`, `entrees_de_la_table`, `usages_de`, `dit_de`, `id_cloud`, `nom_cloud`) | `modelTable(...).usages` (les usages avec leurs modèles) : personne ne le lisait ; la page lit `table()`. Le `kind` de musique et de bruitages : une recherche de mots sans casse (ASCII, comme `/i` sans `u`) |
+| `lib/model-choices.mjs` — `implicitDefault`, `defaultsOf` | `table.rs` (`defaut_implicite`, `defauts`) | rien |
+| `lib/model-choices.mjs` — `ModelChoices` | `choix.rs` (`Choix::lire`, `poser_le_defaut`, `poser_les_mots`, `poser_l_ajout`, `poser_l_offre`) | data/model-choices.json devient la ligne `model-choices` des réglages (`Cle::ChoixModeles`, reprise par `reprise/reglages.rs`) ; chaque changement rend ce qu'il faut écrire, l'appelant l'écrit (plus de file `pending` : la base) |
+| `lib/model-guard.mjs` | `garde.rs` (`verifier`, `autres`, `note_detour`, `note_personne`) | `givenOf` : l'appelant résout les médias des sources (`Donnees`, le `Fournies` du catalogue) |
+| `lib/model-director.mjs` | `directeur.rs` (`usage_pour`, `diriger`, `premiers`, `table_de_la_page`, `Etat`, `appliquer_mots`) | `state()`, `#idle()` : l'appelant lit l'état (workflows, choix, catalogues et prix du cloud) et décide si rien n'est choisi ; `steer` devient `diriger(entrees, defauts, verbe, arguments, a_la_main, donnees)`, que le trait `Directeur` de moodix-create appelle |
+| `lib/model-prompt.mjs` — `adaptTools`, `canSay`, `cloudCallName`, `cloudLabel`, `clipsWith`, `namesOf`, `withoutOtherDefaults`, `buildTool`, `usd` | `directeur.rs` (`adapter`, `peut_dire`, `nom_d_appel_cloud`…) ; `corps::Contexte::table` l'applique dans `includeTools` | `toFixed` refait sur la valeur exacte (une moitié vers le haut, comme JavaScript) |
+| `lib/unnamed-workflow.mjs` — `withChosenDefault`, `calledBy`, `givenIn` | `directeur::defaut_choisi` (sans les mots de l'utilisateur), `moodix-create/src/defaut_choisi.rs` (`avec_defaut_choisi`, avec `modele_nomme::nomme`) | rien |
+| `lib/model-routes.mjs` — `/api/capabilities`, `/api/capabilities/default`, `/api/capabilities/words` | `moodix-server/src/routes/capacites.rs` | `/api/cloud/*` et les modèles CLOUD (catalogues, prix) : le service des créations cloud ; d'ici là la table n'a que les modèles locaux et `cloud` vaut `{on: false, reading: false}` |
 | `lib/chat-model.mjs` — `remoteBody`, `minimalBody`, `lighterBody` | `corps.rs` (`corps_distant`, `corps_allege`) | `ChatModel`, `request`, les flux (`normalizedEvent`, `normalizedStream`, `sseOf`), `remoteRequest`, `remoteFailure`, `testConnection`, `listModels`, `estimateContext` : les fournisseurs distants et la boucle |
 | `lib/llm-profiles.mjs` — `localRequest` | `corps::corps_local` (appelle `moodix_models::profils::requete_locale`) | rien |
 | `server.mjs` — `chatPayload`, `withoutImages`, `includeTools` | `corps.rs` (`charge`, `sans_images`, `avec_outils`, `Contexte`) | `includeTools` ne lit plus le serveur : prises, références (déjà rangées par `prune`), créations, nom du projet, avis des autres projets, workflows, réglages sont donnés par l'appelant. Le raccourci de la bobine du modèle local (`asksForReel`, `filmRequest`) : `film::demande_de_bobine`, `film::demande_de_film`, que la boucle appelle |
@@ -379,7 +387,10 @@ Pas repris, et pourquoi :
 - tests/tool-catalog.mjs, tests/native-catalog.mjs, tests/tool-proposals.mjs, tests/native-tool-runtime.mjs,
   tests/tool-runtime.mjs : le routeur, le Studio et les cartes (pas portés, voir plus haut) ; les définitions sont
   comparées par le script, `definitions` sur 8 ensembles de workflows × 4 contextes × 2 formulations.
-- tests/model-prompt.mjs, tests/model-table.mjs, tests/models-table.mjs : la table des modèles (pas portée).
+- tests/model-prompt.mjs, tests/model-table.mjs, tests/models-table.mjs, tests/chosen-default.mjs : la table, les choix, le
+  directeur et `adaptTools` sont comparés à l'ancien code lui-même (le vrai `ModelDirector`, 8 jeux de choix, un faux
+  service cloud) ; leurs routes par HTTP : `moodix-server/tests/capacites.rs` ; `withChosenDefault` :
+  `moodix-create/src/defaut_choisi.rs`. Ce qui touche aux comptes cloud eux-mêmes (`/api/cloud/*`) : le service cloud.
 - tests/output-tools.mjs (lecture dans la galerie, planche), tests/image-series.mjs (la série jouée par la page),
   tests/transcript.mjs (ce que la page montre), tests/film.mjs (le reçu de la Bobine), tests/cited-takes.mjs (le
   dessin sous une réponse), tests/takes.mjs (les compteurs, étape 2), tests/remarks-tool.mjs (de bout en bout) : la

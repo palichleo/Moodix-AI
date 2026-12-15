@@ -3,6 +3,7 @@
 
 mod agent;
 mod bobines;
+mod capacites;
 pub mod catalogue;
 mod cloud;
 mod creation;
@@ -36,6 +37,7 @@ pub fn routeur(etat: Etat) -> Router {
         .merge(machine::routes())
         .merge(llama::routes())
         .merge(modeles::routes())
+        .merge(capacites::routes())
         .merge(moteurs::routes())
         .merge(catalogue::routes())
         .merge(moteur_python::routes())
