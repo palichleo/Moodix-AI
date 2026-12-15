@@ -25,7 +25,7 @@ pub(super) fn reprendre(
     let data = dossier_data(ancien);
     // Les réglages du modèle de chat et de la génération, tels qu'écrits : leurs domaines les vérifient en les lisant.
     for (nom, cle) in [("config.json", Cle::Config), ("generation.json", Cle::Generation)] {
-        match lire_json(&data.join(nom), 4 * 1024 * 1024) {
+        match lire_json(&data.join(nom), 4 * 1024 * 1024)? {
             Lu::Json(valeur @ Value::Object(_)) => {
                 ecrire_dans(connexion, cle, Some(&valeur))?;
                 rapport.compter(PARTIE, cle.nom(), 1);
@@ -34,7 +34,7 @@ pub(super) fn reprendre(
             Lu::Absent => {}
         }
     }
-    match lire_json(&data.join("preferences.json"), 1024 * 1024) {
+    match lire_json(&data.join("preferences.json"), 1024 * 1024)? {
         Lu::Json(valeur) => {
             ecrire_dans(connexion, Cle::Preferences, Some(&preferences::relire(Some(&valeur))))?;
             rapport.compter(PARTIE, "preferences", 1);
@@ -42,7 +42,7 @@ pub(super) fn reprendre(
         Lu::Illisible => rapport.ecarter(PARTIE, "preferences.json illisible"),
         Lu::Absent => {}
     }
-    match lire_json(&data.join("global-context.json"), 100_000) {
+    match lire_json(&data.join("global-context.json"), 100_000)? {
         Lu::Json(valeur) => match conversations::consignes(valeur.get("instructions")) {
             Ok(consignes) => {
                 ecrire_dans(connexion, Cle::Consignes, Some(&json!(consignes)))?;
@@ -61,7 +61,7 @@ pub(super) fn reprendre(
 /// « Conversations », plus de 1 000) est écartée entière : il n'en lisait aucun.
 fn projets_repris(connexion: &Connection, data: &Path, rapport: &mut Rapport) -> Result<(), Probleme> {
     const PARTIE: &str = "projets";
-    let liste = match lire_json(&data.join("projects.json"), 512 * 1024) {
+    let liste = match lire_json(&data.join("projects.json"), 512 * 1024)? {
         Lu::Json(Value::Array(liste)) => liste,
         Lu::Absent => return Ok(()),
         Lu::Json(_) | Lu::Illisible => {

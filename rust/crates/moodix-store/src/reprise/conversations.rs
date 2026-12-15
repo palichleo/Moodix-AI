@@ -57,26 +57,30 @@ enum Etat {
     Illisible,
 }
 
-fn lire(dossier: &Path, id: &str) -> Etat {
-    match lire_json(&dossier.join("conversation.json"), ENREGISTREMENT_MAX) {
+fn lire(dossier: &Path, id: &str) -> Result<Etat, Probleme> {
+    match lire_json(&dossier.join("conversation.json"), ENREGISTREMENT_MAX)? {
         Lu::Json(valeur) => {
             if let Some(fiche) = valable(id, valeur) {
-                return Etat::Lue(fiche);
+                return Ok(Etat::Lue(fiche));
             }
         }
         Lu::Illisible => {}
-        Lu::Absent => return retrouvee(dossier, id).map_or(Etat::Aucune, Etat::Retrouvee),
+        Lu::Absent => return Ok(retrouvee(dossier, id)?.map_or(Etat::Aucune, Etat::Retrouvee)),
     }
-    match lire_json(&dossier.join("conversation.json.prev"), ENREGISTREMENT_MAX) {
-        Lu::Json(valeur) => valable(id, valeur).map_or(Etat::Illisible, Etat::Precedente),
-        Lu::Absent | Lu::Illisible => Etat::Illisible,
-    }
+    Ok(
+        match lire_json(&dossier.join("conversation.json.prev"), ENREGISTREMENT_MAX)? {
+            Lu::Json(valeur) => valable(id, valeur).map_or(Etat::Illisible, Etat::Precedente),
+            Lu::Absent | Lu::Illisible => Etat::Illisible,
+        },
+    )
 }
 
 /// La plus récente copie `conversation.json.<uuid>.tmp` qui se lit entière, avec des messages (`#found`).
-fn retrouvee(dossier: &Path, id: &str) -> Option<Map<String, Value>> {
-    let mut copies: Vec<(std::time::SystemTime, PathBuf)> = fs::read_dir(dossier)
-        .ok()?
+fn retrouvee(dossier: &Path, id: &str) -> Result<Option<Map<String, Value>>, Probleme> {
+    let Ok(entrees) = fs::read_dir(dossier) else {
+        return Ok(None);
+    };
+    let mut copies: Vec<(std::time::SystemTime, PathBuf)> = entrees
         .flatten()
         .filter(|entree| {
             let nom = entree.file_name().to_string_lossy().into_owned();
@@ -87,17 +91,19 @@ fn retrouvee(dossier: &Path, id: &str) -> Option<Map<String, Value>> {
         .filter_map(|entree| Some((entree.metadata().ok()?.modified().ok()?, entree.path())))
         .collect();
     copies.sort_by_key(|copie| std::cmp::Reverse(copie.0));
-    copies
-        .into_iter()
-        .find_map(|(_, chemin)| match lire_json(&chemin, ENREGISTREMENT_MAX) {
-            Lu::Json(valeur) => valable(id, valeur).filter(|fiche| {
+    for (_, chemin) in copies {
+        if let Lu::Json(valeur) = lire_json(&chemin, ENREGISTREMENT_MAX)?
+            && let Some(fiche) = valable(id, valeur).filter(|fiche| {
                 fiche
                     .get("messages")
                     .and_then(Value::as_array)
                     .is_some_and(|liste| !liste.is_empty())
-            }),
-            Lu::Absent | Lu::Illisible => None,
-        })
+            })
+        {
+            return Ok(Some(fiche));
+        }
+    }
+    Ok(None)
 }
 
 /// Les dossiers des conversations : ceux de l'historique, puis ceux de la corbeille.
@@ -139,7 +145,7 @@ pub(super) fn medias(ancien: &Path, cible: &Dossiers, rapport: &mut Rapport) -> 
                 });
             }
         }
-        if matches!(lire(&dossier, &id), Etat::Illisible | Etat::Precedente(_)) {
+        if matches!(lire(&dossier, &id)?, Etat::Illisible | Etat::Precedente(_)) {
             copies.push(Copie {
                 de: dossier.join("conversation.json"),
                 vers: vers.join("conversation.illisible.json"),
@@ -176,7 +182,7 @@ pub(super) fn reprendre(
 ) -> Result<(), Probleme> {
     let mut reprises: std::collections::HashSet<String> = std::collections::HashSet::new();
     for (id, dossier, a_la_corbeille) in dossiers(ancien) {
-        let fiche = match lire(&dossier, &id) {
+        let fiche = match lire(&dossier, &id)? {
             Etat::Aucune => {
                 rapport.compter(PARTIE, "jamais-enregistrees", 1);
                 continue;
@@ -206,7 +212,7 @@ pub(super) fn reprendre(
             continue;
         }
         let corbeille = if a_la_corbeille {
-            let note = match lire_json(&dossier.join("corbeille.json"), 64 * 1024) {
+            let note = match lire_json(&dossier.join("corbeille.json"), 64 * 1024)? {
                 Lu::Json(note) => note,
                 Lu::Absent | Lu::Illisible => Value::Null,
             };
@@ -307,7 +313,7 @@ fn versions(connexion: &Connection, id: &str, dossier: &Path, rapport: &mut Rapp
     noms.sort();
     let debut = noms.len().saturating_sub(5);
     for (nom, chemin) in &noms[debut..] {
-        match (lire_json(chemin, ENREGISTREMENT_MAX), date_de_version(nom)) {
+        match (lire_json(chemin, ENREGISTREMENT_MAX)?, date_de_version(nom)) {
             (Lu::Json(version), Some(le)) => {
                 connexion
                     .execute(

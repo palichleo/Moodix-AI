@@ -87,21 +87,23 @@ fn dossiers(ancien: &Path) -> Vec<(String, PathBuf)> {
 }
 
 /// Une fiche de création lue comme `manifest()` la lisait, puis vérifiée comme `record()`.
-fn fiche(chemin: &Path, conversation: &str, creation: &str) -> Option<Map<String, Value>> {
-    let Lu::Json(Value::Object(gardee)) = lire_json(chemin, FICHE_MAX) else {
-        return None;
+fn fiche(chemin: &Path, conversation: &str, creation: &str) -> Result<Option<Map<String, Value>>, Probleme> {
+    let Lu::Json(Value::Object(gardee)) = lire_json(chemin, FICHE_MAX)? else {
+        return Ok(None);
     };
     let bonne = gardee.get("version") == Some(&json!(1))
         && gardee.get("id").and_then(Value::as_str) == Some(creation)
         && gardee.get("conversationId").and_then(Value::as_str) == Some(conversation);
-    let sorties = gardee.get("outputs").and_then(Value::as_array).filter(|_| bonne)?;
+    let Some(sorties) = gardee.get("outputs").and_then(Value::as_array).filter(|_| bonne) else {
+        return Ok(None);
+    };
     // Les copies d'analyse des versions d'avant ne sont plus lues : refaites des originaux dans la session.
     let sorties: Vec<Value> = sorties.iter().map(sortie_gardee).collect();
     let mut entree = gardee.clone();
     entree.insert("outputs".into(), Value::Array(sorties));
-    prises::verifier(&Value::Object(entree))
+    Ok(prises::verifier(&Value::Object(entree))
         .ok()
-        .map(|(creation, _)| creation)
+        .map(|(creation, _)| creation))
 }
 
 fn sortie_gardee(sortie: &Value) -> Value {
@@ -126,14 +128,21 @@ struct Entree {
     le: String,
 }
 
-fn entree(chemin: &Path, conversation: &str) -> Option<Entree> {
-    let lot = chemin.file_stem()?.to_string_lossy().into_owned();
+fn entree(chemin: &Path, conversation: &str) -> Result<Option<Entree>, Probleme> {
+    let lot = chemin
+        .file_stem()
+        .map(|nom| nom.to_string_lossy().into_owned())
+        .unwrap_or_default();
     if !est_uuid(&lot) {
-        return None;
+        return Ok(None);
     }
-    let Lu::Json(Value::Object(gardee)) = lire_json(chemin, FICHE_MAX) else {
-        return None;
+    let Lu::Json(Value::Object(gardee)) = lire_json(chemin, FICHE_MAX)? else {
+        return Ok(None);
     };
+    Ok(entree_lue(lot, &gardee, conversation))
+}
+
+fn entree_lue(lot: String, gardee: &Map<String, Value>, conversation: &str) -> Option<Entree> {
     let creation = gardee
         .get("runId")
         .and_then(Value::as_str)
@@ -230,7 +239,7 @@ pub(super) fn reprendre(
                     &generees.join(&creation).join("manifest.json"),
                     &conversation,
                     &creation,
-                ) {
+                )? {
                     Some(fiche) => {
                         prises::ecrire(connexion, &fiche)?;
                         rapport.compter(PARTIE, "creations", 1);
@@ -252,7 +261,7 @@ pub(super) fn reprendre(
                 .collect();
             chemins.sort();
             for chemin in chemins {
-                match entree(&chemin, &conversation) {
+                match entree(&chemin, &conversation)? {
                     Some(entree) => entrees.push(entree),
                     None => rapport.ecarter(PARTIE, "prise de la corbeille illisible"),
                 }
@@ -327,7 +336,7 @@ fn projet_de(connexion: &Connection, conversation: &str) -> Result<String, Probl
 /// remonté : un numéro n'est jamais redonné.
 fn compteurs(connexion: &Connection, ancien: &Path, rapport: &mut Rapport) -> Result<(), Probleme> {
     let mut compteurs: HashMap<String, i64> = HashMap::new();
-    let lu = lire_json(&super::dossier_data(ancien).join("takes.json"), 8 * 1024 * 1024);
+    let lu = lire_json(&super::dossier_data(ancien).join("takes.json"), 8 * 1024 * 1024)?;
     let connus = match &lu {
         Lu::Json(gardes)
             if gardes.get("version") == Some(&json!(1)) && gardes.get("projects").is_some_and(Value::is_object) =>

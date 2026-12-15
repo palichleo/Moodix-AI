@@ -14,6 +14,8 @@
 //!    rapport de la reprise (table `reprises`) dit combien de chaque chose a été lu, repris, écarté, et pourquoi.
 //!    La version précédente d'une conversation illisible (`conversation.json.prev`) est reprise comme
 //!    l'ancien serveur l'aurait fait.
+//!    Un fichier qu'un autre programme tient (le système refuse de le lire) n'est pas abîmé : relu un instant, puis la
+//!    reprise s'arrête en le nommant, sans base, et se relance une fois l'ancienne application fermée.
 //! 6. Les clés d'API et les comptes (`*keys*`, `*account*`, `*token*`) vont dans le coffre du système, jamais
 //!    dans la base ; sans coffre, dans le repli décrit par rust/ARCHITECTURE.md (« Clés d'API »), et le rapport
 //!    le dit. Cette partie de la reprise est une autre étape : rien ici ne lit ces fichiers.
@@ -341,17 +343,37 @@ pub(crate) enum Lu {
     Json(Value),
 }
 
-pub(crate) fn lire_json(chemin: &Path, max: u64) -> Lu {
+/// Un fichier de l'ancien dossier qui ne se lit pas, sans être abîmé (tenu par un programme, refusé) : la reprise
+/// s'arrête et se relance, plutôt que d'écarter ce qu'il tient.
+fn lecture_impossible(chemin: &Path, erreur: io::Error) -> Probleme {
+    Probleme::interne(format!("lecture de {} : {erreur}", chemin.display()))
+}
+
+/// Ce qu'un fichier de l'ancien dossier dit : absent, illisible (pas un fichier ordinaire, trop gros, pas du JSON),
+/// ou son JSON. Un fichier qu'un autre programme tient un instant est relu ; tenu plus longtemps : une erreur.
+pub(crate) fn lire_json(chemin: &Path, max: u64) -> Result<Lu, Probleme> {
     match fs::symlink_metadata(chemin) {
         Ok(info) if info.is_file() && !info.file_type().is_symlink() && info.len() <= max => {}
-        Ok(_) => return Lu::Illisible,
-        Err(erreur) if erreur.kind() == io::ErrorKind::NotFound => return Lu::Absent,
-        Err(_) => return Lu::Illisible,
+        Ok(_) => return Ok(Lu::Illisible),
+        Err(erreur) if erreur.kind() == io::ErrorKind::NotFound => return Ok(Lu::Absent),
+        Err(erreur) => return Err(lecture_impossible(chemin, erreur)),
     }
-    match fs::read(chemin).map(|octets| moodix_core::json::lire(&octets)) {
-        Ok(Ok(valeur)) => Lu::Json(valeur),
-        Ok(Err(_)) | Err(_) => Lu::Illisible,
-    }
+    let mut essai = 0u64;
+    let octets = loop {
+        match fs::read(chemin) {
+            Ok(octets) => break octets,
+            Err(erreur) if erreur.kind() == io::ErrorKind::NotFound => return Ok(Lu::Absent),
+            Err(erreur) if essai < 12 && moodix_core::fichiers::refus_passager(&erreur) => {
+                essai += 1;
+                std::thread::sleep(std::time::Duration::from_millis(25 * essai.min(4)));
+            }
+            Err(erreur) => return Err(lecture_impossible(chemin, erreur)),
+        }
+    };
+    Ok(match moodix_core::json::lire(&octets) {
+        Ok(valeur) => Lu::Json(valeur),
+        Err(_) => Lu::Illisible,
+    })
 }
 
 #[cfg(test)]

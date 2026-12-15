@@ -398,3 +398,22 @@ fn un_demi_caractere_ecrit_par_javascript_ne_fait_pas_ecarter_la_conversation() 
     assert_eq!(lue["messages"][1]["content"], "seul \u{fffd} ici, paire 🎬");
     assert_eq!(lue["revision"], 2);
 }
+
+/// Un fichier que l'ancienne application (ou un antivirus) tient sans partage : sa lecture échoue, il n'est pas abîmé.
+/// Avant, la liste des projets ainsi tenue était écartée « illisible » : chaque conversation perdait son projet.
+#[cfg(windows)]
+#[test]
+fn un_fichier_tenu_par_un_autre_programme_arrete_la_reprise_au_lieu_d_etre_ecarte() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let racine = tempfile::tempdir().unwrap();
+    let ancien = ancien(racine.path());
+    let projets = ancien.join("data").join("projects.json");
+    let tenu = fs::OpenOptions::new().read(true).share_mode(0).open(&projets).unwrap();
+    let cible = Dossiers::depuis(racine.path().join("nouveau"), None, PathBuf::new());
+    let erreur = reprendre(&ancien, &cible).unwrap_err();
+    assert!(!cible.base().exists(), "aucune base : la reprise se relance");
+    assert!(format!("{erreur:?}").contains("projects.json"), "{erreur:?}");
+    drop(tenu);
+    let faite = reprendre(&ancien, &cible).unwrap();
+    assert_eq!(faite.rapport.compte("projets", "repris"), 2);
+}
