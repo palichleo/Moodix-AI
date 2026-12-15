@@ -29,7 +29,7 @@ import { takeContent } from './generation-runtime.mjs';
 import { setupAssets } from './assets-ui.mjs';
 import { clipPlayer } from './take-player.mjs';
 import { setupCopy } from './copy.mjs';
-import { ANY_CALL_WRITTEN, BOBINE_NOTE, CALL_WRITTEN, STUDIO_LINE, STUDIO_NOTE, askedAboutTakes, callAt, callNote, closedCalls, conversationTitle, lastExchange, lookNote, refusedLine, settledNotes, shownResult, spokenText } from './transcript.mjs';
+import { ANY_CALL_WRITTEN, BOBINE_NOTE, CALL_WRITTEN, STUDIO_LINE, STUDIO_NOTE, aboutTakes, callAt, callNote, closedCalls, conversationTitle, lastExchange, lookNote, refusedLine, settledNotes, shownResult, spokenText } from './transcript.mjs';
 // (0.6.477, his decision N11 of 21/11) A creation made with boxes is told to the chat model by its caption and how
 // many boxes, never by the JSON MOSS Image read (public/layout-boxes.mjs).
 import { layoutCall, layoutSaid } from './layout-boxes.mjs';
@@ -65,7 +65,7 @@ import { setupGlassSelects } from './glass-menu.mjs';
 import { reflection, thoughtTime } from './reflection.mjs';
 import { filmSummary, saysGo, saysYes } from './studio-explain.mjs';
 import { outputActions } from './output-actions.mjs';
-import { put } from './take-tile.mjs';
+import { keepMark, put } from './take-tile.mjs';
 import { castWord, memberOfTake } from './distribution-model.mjs';
 import { setupExternalLinks } from './external-links.mjs';
 import { fillCopies, forgetCopies, needsCopies, rememberCopy, remakeOutputCopy, withoutCopies } from './session-copies.mjs';
@@ -1046,7 +1046,7 @@ function renderTranscript(messages, incomplete = false, { waiting = null } = {})
           if (data?.status === 'denied' && typeof data.question === 'string' && data.question && !text)
             view.body.textContent = data.question;
           // (0.6.943) What Moodix AI asked about takes, and the answer, where its block was.
-          if (text && askedAboutTakes(call))
+          if (text && aboutTakes(call))
             view.generations.append(node('p', 'proposal-cancelled', callNote(call, result)));
           // A card left without an answer (the page closed while it waited): said where it was.
           else if (data?.status === 'cancelled' && data.unanswered === true && text && !made)
@@ -5186,6 +5186,37 @@ async function sendMessage(event) {
         finishReason = '';
         continue;
       }
+      if (request.kind === 'mark') {
+        // (0.6.944) A mark the user asked for: set as on a tile, shown at once wherever the take is (take-tile.mjs).
+        iterations++;
+        view.generation = true;
+        const kept = [];
+        for (const { take, id, index, conversationId, ...marks } of request.takes)
+          if (await keepMark(api, { id, conversationId, outputs: { [index]: marks } }, index, request.change, notice))
+            kept.push(take);
+        const result = {
+          role: 'tool',
+          tool_call_id: request.call.id,
+          content: JSON.stringify(
+            kept.length
+              ? {
+                  status: 'marked',
+                  takes: kept,
+                  mark: request.mark,
+                  ...(request.remove ? { removed: true } : {}),
+                  message: 'C’est fait : dis-le à l’utilisateur en une phrase.',
+                }
+              : { status: 'error', message: 'L’avis n’a pas pu être gardé.' },
+          ),
+        };
+        history.push(result);
+        view.note.textContent = callNote(request.call, result);
+        talk().archiveSnapshot = { messages: [...archiveMessages(history)], incomplete: true };
+        await persistConversation(talkId);
+        view = assistantMessage(view);
+        finishReason = '';
+        continue;
+      }
       if (request.kind === 'film') {
         // (0.6.510) A film longer than one clip: nothing is made here. Its card proposes to put it together in the
         // Bobine and waits without holding the turn, which ends there; what the conversation keeps of it draws the
@@ -5282,12 +5313,14 @@ async function sendMessage(event) {
           continue;
         }
         view.note.textContent = 'Consultation de la sortie…';
+        // (0.6.944) Its conversation, when it is another one of the project (« mes favoris », « la prise 12 »).
+        const conversationId = request.conversationId ?? talkId;
         try {
           const read = async () =>
             (
               await api(
                 'gallery/read',
-                { conversationId: talkId, runId: request.runId, outputIndex: request.outputIndex },
+                { conversationId, runId: request.runId, outputIndex: request.outputIndex },
                 { signal },
               )
             ).json();
@@ -5298,7 +5331,7 @@ async function sendMessage(event) {
             try {
               await remakeOutputCopy({
                 api,
-                conversationId: talkId,
+                conversationId,
                 runId: request.runId,
                 index: request.outputIndex ?? 0,
                 signal,
@@ -5310,7 +5343,7 @@ async function sendMessage(event) {
           }
           history.push({ role: 'tool', tool_call_id: request.call.id, content: JSON.stringify(result.metadata) });
           if (result.images.length) {
-            reviewed = [{ id: request.runId, conversationId: talkId }];
+            reviewed = [{ id: request.runId, conversationId }];
             const outputId = request.runId + '/' + request.outputIndex;
             if (!history.some(message => message.outputId === outputId))
               history.push({
@@ -5377,7 +5410,7 @@ async function sendMessage(event) {
             (
               await api(
                 'gallery/read',
-                { conversationId: talkId, runId: item.runId, outputIndex: item.outputIndex },
+                { conversationId: item.conversationId ?? talkId, runId: item.runId, outputIndex: item.outputIndex },
                 { signal },
               )
             ).json();
@@ -5395,7 +5428,13 @@ async function sendMessage(event) {
             // Its copy dates from an earlier session: made again from the original file.
             if (!result.images.length && result.metadata.status === 'unavailable')
               try {
-                await remakeOutputCopy({ api, conversationId: talkId, runId: item.runId, index: item.outputIndex ?? 0, signal });
+                await remakeOutputCopy({
+                  api,
+                  conversationId: item.conversationId ?? talkId,
+                  runId: item.runId,
+                  index: item.outputIndex ?? 0,
+                  signal,
+                });
                 result = await read(item);
               } catch (error) {
                 if (signal.aborted) throw error;

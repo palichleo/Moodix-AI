@@ -409,7 +409,14 @@ test('(0.6.943) what Moodix AI asked about takes is said by its answer, never as
     assert.equal(asked('confirm_remarks', left), 'Remarques laissées sans suite.');
   for (const left of [{ status: 'not_chosen' }, { status: 'cancelled', unanswered: true }, null])
     assert.equal(asked('ask_between', left), 'Question laissée sans réponse.');
+  // (0.6.944) A mark it set, or took off.
+  const marked = (takes, mark, more) => asked('mark_takes', { status: 'marked', takes, mark, ...more });
+  assert.equal(marked([2], 'favorite'), 'Prise 2 ajoutée aux favoris.');
+  assert.equal(marked([2, 5], 'favorite', { removed: true }), 'Prises 2 et 5 retirées des favoris.');
+  assert.equal(marked([2], 'like'), '« J’aime » posé sur la prise 2.');
+  assert.equal(marked([2, 5, 7], 'dislike', { removed: true }), '« Je n’aime pas » retiré des prises 2, 5 et 7.');
+  assert.equal(asked('mark_takes', null), 'Avis laissé comme il était.');
   // Sent back to the model before the user saw anything: the line of any call sent back.
   const refused = { status: 'error', message: 'items doit donner…', note: 'Appel refusé avant toute génération. Corrige…' };
-  assert.equal(asked('confirm_remarks', refused), 'Moodix AI a revu sa demande.');
+  for (const name of ['confirm_remarks', 'mark_takes']) assert.equal(asked(name, refused), 'Moodix AI a revu sa demande.');
 });

@@ -17,6 +17,7 @@ import * as detached from '../public/detached-takes.mjs';
 import * as filmCards from '../public/film-card.mjs';
 import { saysGo, saysYes } from '../public/studio-explain.mjs';
 import { takeContent } from '../public/generation-runtime.mjs';
+import { keepMark, watchMarks } from '../public/take-tile.mjs';
 // (0.6.477) What app.js reads of a prompt of boxes (runInStudio): its caption and how many, never their JSON.
 import * as layoutBoxes from '../public/layout-boxes.mjs';
 import { dataBlob, prepareImages } from '../public/images.mjs';
@@ -225,6 +226,7 @@ function page({
     imageReference,
     ...chatVideos,
     ...transcript,
+    keepMark,
     ...detached,
     // (0.6.510) The films handed over to the Bobine.
     ...filmCards,
@@ -4016,6 +4018,57 @@ test('a conversation begun without words is named by what was joined, a video or
   const both = page({ state: { images: [image], videos: [video] } });
   await both.send('');
   assert.equal(both.$('conversation-title').textContent, 'Une image à explorer');
+});
+
+test('(0.6.944) a mark the user asks for is set as on a tile, wherever the take is; what could not be kept is said', async t => {
+  const store = await historyStore(t),
+    call = functionCall('mark_takes', 'call_mark', '{"takes":[2,3],"mark":"favorite"}'),
+    takes = [
+      { take: 2, id: 'r2', index: 0, conversationId: 'elsewhere' },
+      { take: 3, id: 'r3', index: 1, conversationId: ID, opinion: 'like' },
+    ],
+    request = { kind: 'mark', call, mark: 'favorite', remove: false, change: { favorite: true }, takes },
+    asking = more =>
+      page({
+        chat: (body, n) => {
+          accepted(body.messages);
+          return n === 1 ? called(request) : said('C’est fait.');
+        },
+        ...more,
+      });
+  const marks = [],
+    told = [],
+    stop = watchMarks(mark => told.push([mark.conversationId, mark.id, mark.index, { ...mark.change }, mark.output.opinion]));
+  t.after(stop);
+  const shown = asking({ store, routes: { 'gallery/mark': body => (marks.push(plain(body)), Response.json({})) } });
+  await shown.send('Mets les prises 2 et 3 dans mes favoris');
+  assert.deepEqual(marks, [
+    { conversationId: 'elsewhere', id: 'r2', index: 0, favorite: true },
+    { conversationId: ID, id: 'r3', index: 1, favorite: true },
+  ]);
+  // Every tile of the page is told (take-tile.mjs, watchMarks); the opinion it had stays.
+  assert.deepEqual(told, [
+    ['elsewhere', 'r2', 0, { favorite: true }, undefined],
+    [ID, 'r3', 1, { favorite: true }, 'like'],
+  ]);
+  const { status, takes: kept, mark } = JSON.parse(shown.requests[1].messages.at(-1).content);
+  assert.deepEqual([status, kept, mark], ['marked', [2, 3], 'favorite']);
+  assert.ok(shown.views.some(view => view.note.textContent === 'Prises 2 et 3 ajoutées aux favoris.'));
+  assert.deepEqual(shown.notices.filter(Boolean), []);
+  const reopened = page({ store: await diskCopy(t, store) });
+  await reopened.context.loadConversation(ID);
+  assert.match(reopened.$('messages').words, /Prises 2 et 3 ajoutées aux favoris\..*C’est fait\./s);
+  // Refused by the server: the user reads why, the model is told it is not done.
+  const held = asking({
+    routes: {
+      'gallery/mark': () => {
+        throw new Error('Attendez la fin de l’opération en cours.');
+      },
+    },
+  });
+  await held.send('Mets les prises 2 et 3 dans mes favoris');
+  assert.deepEqual(plain(JSON.parse(held.requests[1].messages.at(-1).content)), { status: 'error', message: 'L’avis n’a pas pu être gardé.' });
+  assert.ok(held.notices.includes('Attendez la fin de l’opération en cours.'));
 });
 
 test('(0.6.943) remarks about several takes: validated in their block, Moodix AI goes on; read again, a line says them', async t => {

@@ -288,7 +288,7 @@ async function localMoodix(t, { remote = null } = {}) {
     });
   };
   // A take of a conversation, as the gallery keeps one on the disk (lib/gallery.mjs).
-  const take = async (conversationId, id, number, mediaType) => {
+  const take = async (conversationId, id, number, mediaType, prompt = 'A red fox in the snow') => {
     const directory = join(root, 'history', conversationId, 'generated', id);
     await mkdir(directory, { recursive: true });
     await writeFile(
@@ -299,7 +299,7 @@ async function localMoodix(t, { remote = null } = {}) {
         conversationId,
         workflowId: 'rails-image',
         workflowName: 'Image locale',
-        prompt: 'A red fox in the snow',
+        prompt,
         parameters: {},
         provider: 'native',
         ...(mediaType === 'image' ? {} : { mediaType }),
@@ -462,6 +462,102 @@ test('(0.6.730) adaptive, end to end: a default chosen in Modèles is what Moodi
   await api('capabilities/default', { usage: 'image', model: 'rails-second' });
   await api('capabilities/default', { usage: 'image', model: null });
   assert.deepEqual(await tool(), before);
+});
+
+/** Takes of two conversations of a project, marked as the page marks them, and one of another project. */
+async function markedProject({ api, take }) {
+  const project = async name => (await (await api('projects/save', { name })).json()).project.id,
+    voyage = await project('Voyage'),
+    phare = await project('Phare'),
+    A = 'aaaaaaaa-0000-4000-8000-000000000001',
+    B = 'bbbbbbbb-0000-4000-8000-000000000002',
+    runs = [1, 2, 3, 4].map(n => `${String(n).repeat(8)}-0000-4000-8000-000000000000`);
+  await take(A, runs[0], 1, 'image', 'A rocket at sunrise');
+  await take(A, runs[1], 2, 'image', 'A grey Moon');
+  await take(A, runs[2], 3, 'image', 'A noisy control room');
+  await take(B, runs[3], 1, 'image', 'A lighthouse');
+  const said = [{ role: 'user', content: 'Une fusée.' }, { role: 'assistant', content: 'Voici.' }];
+  await api('history/save', { id: A, messages: said, projectId: voyage });
+  await api('history/save', { id: B, messages: said, projectId: phare });
+  await api('gallery/mark', { conversationId: A, id: runs[0], index: 0, favorite: true });
+  await api('gallery/mark', { conversationId: A, id: runs[2], index: 0, opinion: 'dislike' });
+  await api('gallery/mark', { conversationId: B, id: runs[3], index: 0, opinion: 'like' });
+  /** What the model receives for `content`, said in a new conversation of `project`. */
+  const sent = async (content, project = voyage) =>
+    sentBy(api, {
+      messages: [{ role: 'system', content: LOCAL_LINE }, { role: 'user', content }],
+      conversationId: randomUUID(),
+      turnId: randomUUID(),
+      project,
+    });
+  return { A, runs, voyage, phare, sent };
+}
+
+test('(0.6.944) the local model is told of the favourites when the user speaks of them, and never otherwise', { timeout: 30000 }, async t => {
+  const moodix = await localMoodix(t),
+    { voyage, phare, sent } = await markedProject(moodix);
+  const said = async (...asked) => (await sent(...asked)).messages.at(-1).content;
+  assert.equal(
+    await said('inspect tool context : anime mon favori'),
+    'inspect tool context : anime mon favori\n\n[Avis de l’utilisateur sur ses prises du projet « Voyage », ajoutés par Moodix : les ' +
+      'plus récentes d’abord, avec le prompt qui a fait chacune. Favoris : PRISE 1 (image) « A rocket at sunrise ». ' +
+      'Nomme une prise par son numéro.]',
+  );
+  assert.match(await said('inspect tool context sans celles que je n’aime pas'), /Je n’aime pas : PRISE 3 \(image\) « A noisy control room »\./);
+  // None in this project: where there are some. (The other project has no star, but a « J'aime ».)
+  assert.match(await said('inspect tool context mes favoris', phare), /Favoris : aucune prise \(1 dans « Voyage » ; .*J’aime : PRISE 1 \(image\) « A lighthouse »/);
+  assert.match(await said('inspect tool context mes favoris', 'inbox'), /de « Sans projet », .* Favoris : aucune prise \(1 dans « Voyage » ;/);
+  // Nothing of it in an ordinary message, nor in the rest of any request.
+  const plain = await sent('inspect tool context');
+  assert.equal(plain.messages.at(-1).content, 'inspect tool context');
+  assert.doesNotMatch(JSON.stringify(plain), /favori|J’aime|opinion|dislike/i);
+  assert.equal((await sent('inspect tool context mes favoris')).messages[0].content, plain.messages[0].content);
+  // A message in parts (a picture joined) keeps them.
+  const parts = await said([{ type: 'text', text: 'inspect tool context mes favoris' }], voyage);
+  assert.deepEqual([parts.length, parts[0].text], [2, 'inspect tool context mes favoris']);
+  assert.match(parts[1].text, /^\[Avis de l’utilisateur /);
+});
+
+test('(0.6.944) a capable model is told of them after the latest take, and looks at one of another conversation', { timeout: 30000 }, async t => {
+  const moodix = await localMoodix(t, { remote: 'openrouter' }),
+    { A, runs, voyage, sent } = await markedProject(moodix);
+  const { messages, tools } = await sent('inspect tool context : what are my favorites?');
+  assert.match(messages.at(-1).content, /\n\n\[What the user thinks of the takes of the project « Voyage », .* Favourites: PRISE 1 \(image\) "A rocket at sunrise"\.\]$/);
+  // What marks are is said in its consigne, the same at every request; its tools do not change either.
+  assert.match(messages[0].content, /The user can mark a take in Moodix: a star \(« favori »\), « J’aime », « Je n’aime pas »\./);
+  const plain = await sent('inspect tool context');
+  assert.deepEqual([plain.messages[0], plain.tools], [messages[0], tools]);
+  assert.equal(plain.messages.at(-1).content, 'inspect tool context');
+  const call = async content => {
+    const streamed = await (
+      await moodix.api('chat', {
+        messages: [{ role: 'system', content: LOCAL_LINE }, { role: 'user', content }],
+        conversationId: 'cccccccc-0000-4000-8000-000000000003',
+        turnId: randomUUID(),
+        project: voyage,
+      })
+    ).text();
+    return streamed
+      .split(/\r?\n\r?\n/)
+      .filter(frame => frame.startsWith('data: ') && frame !== 'data: [DONE]')
+      .map(frame => JSON.parse(frame.slice(6)))
+      .find(event => event.local_tool_request).local_tool_request;
+  };
+  const one = await call('generate call local_read_output {"takes":[1]}');
+  assert.deepEqual([one.kind, one.conversationId, one.runId, one.outputIndex], ['output', A, runs[0], 0]);
+  const several = await call('generate call local_read_output {"takes":[2,1]}');
+  assert.deepEqual(several.takes, [
+    { take: 2, runId: runs[1], outputIndex: 0, conversationId: A },
+    { take: 1, runId: runs[0], outputIndex: 0, conversationId: A },
+  ]);
+  // The page reads it there (a run of a conversation it is not of is found by nobody).
+  const { metadata } = await (await moodix.api('gallery/read', { conversationId: one.conversationId, runId: one.runId, outputIndex: 0 })).json();
+  assert.equal(metadata.prompt, 'A rocket at sunrise');
+  assert.equal((await call('generate call local_read_output {"takes":[9]}')).message, 'La prise 9 n’existe pas dans ce projet.');
+  // A mark asked for: its tool is there, its takes are found; not offered to a message that asks for none.
+  const mark = await call('generate call mark_takes {"takes":[2],"mark":"favorite"}\n\n[What the user wrote: mets la 2 en favori]');
+  assert.deepEqual([mark.kind, mark.change, mark.takes], ['mark', { favorite: true }, [{ take: 2, id: runs[1], index: 0, conversationId: A }]]);
+  assert.ok(!plain.tools.some(tool => tool.function.name === 'mark_takes'));
 });
 
 test('the line of the local model is the one the page sends, and only ChatGPT, Claude and OpenRouter get the other wording', async () => {

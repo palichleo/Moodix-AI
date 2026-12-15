@@ -204,9 +204,27 @@ test('HTTP output tool remains available after generation is disabled, enforces 
   ]);
   assert.equal(three.workflowName, 'PRISE 3, PRISE 1, PRISE 2');
   assert.doesNotMatch(JSON.stringify(three), /base64/);
+  // (0.6.944) One of another conversation of the project, with where it is.
+  const elsewhere = run({ outputs: [{ ...record.outputs[0], take: 4 }] });
+  await gallery.put(elsewhere, { persist: true });
+  await request('history/save', { id: elsewhere.conversationId, messages: [{ role: 'user', content: 'Ailleurs' }, { role: 'assistant', content: 'Oui.' }] });
+  const far = await asked([4]);
+  assert.deepEqual([far.kind, far.conversationId, far.runId], ['output', elsewhere.conversationId, elsewhere.id]);
+  assert.deepEqual((await asked([4, 1])).takes, [
+    { take: 4, runId: elsewhere.id, outputIndex: 0, conversationId: elsewhere.conversationId },
+    { take: 1, runId: record.id, outputIndex: 0 },
+  ]);
+  // Offered to the local model when its message is told of it (« mes favoris »), never otherwise.
+  await request('gallery/mark', { conversationId: elsewhere.conversationId, id: elsewhere.id, index: 0, favorite: true });
+  const offered = async text => {
+    const { tools, messages } = (await chat(text, { turnId: randomUUID() })).find(event => event.local_test_payload).local_test_payload;
+    return [tools[0].function.parameters.properties.takes.items.enum, /PRISE 4 \(image\)/.test(messages.at(-1).content)];
+  };
+  assert.deepEqual(await offered('inspect resources, regarde mes favoris'), [[1, 2, 3, 4], true]);
+  assert.deepEqual(await offered('inspect resources'), [[1, 2, 3], false]);
   const none = await asked([1, 9]);
   assert.equal(none.kind, 'invalid');
-  assert.equal(none.message, 'La prise 9 n’est pas une prise de cette conversation.');
+  assert.equal(none.message, 'La prise 9 n’existe pas dans ce projet.');
   // A wrong run_id is answered to the model as a refused call instead of ending the turn.
   const refused = (await chat('inspect output ' + JSON.stringify({ run_id: 'run_id' }))).find(
     event => event.local_tool_request,
@@ -347,7 +365,7 @@ test('the takes of a conversation are looked at by their numbers, several in one
     { take: 5, runId: B, outputIndex: 0, mediaType: 'image', workflowName: 'Krea 2' },
   ]);
   assert.deepEqual(takesToRead({ takes: [6] }, runs)[0], { take: 6, runId: B, outputIndex: 1, mediaType: 'image', workflowName: 'Krea 2' });
-  assert.throws(() => takesToRead({ takes: [5, 9] }, runs), /La prise 9 n’est pas une prise de cette conversation/);
+  assert.throws(() => takesToRead({ takes: [5, 9] }, runs), /La prise 9 n’existe pas dans ce projet/);
   for (const refused of [{}, { takes: [] }, { takes: [0] }, { takes: ['5'] }, { takes: 5 }, { takes: [5], run_id: A }, { takes: Array.from({ length: 13 }, (_, at) => at + 1) }])
     assert.throws(() => takesToRead(refused, runs), /Numéros de prise invalides/, JSON.stringify(refused));
   // A result without a number is still read by its run_id, with the words the tool always had.

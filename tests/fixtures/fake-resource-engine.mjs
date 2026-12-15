@@ -37,7 +37,8 @@ const server = http.createServer(async (req, res) => {
     emit({ choices: [{ delta: { content: 'Begun' } }] });
     return setTimeout(() => res.socket.destroy(), 30);
   }
-  if (last === 'inspect resources') emit({ local_test_payload: body });
+  // (Its start: the takes the message speaks of may be told after it.)
+  if (typeof last === 'string' && last.startsWith('inspect resources')) emit({ local_test_payload: body });
   else if (typeof last === 'string' && last.startsWith('inspect output '))
     emit({
       choices: [

@@ -17,7 +17,8 @@ import { briefMissing, cardBrief, seenBefore, studioBrief } from './lib/video-br
 import { questionFor } from './lib/proposal-question.mjs';
 import { shortTitle, titleRequest } from './lib/conversation-title.mjs';
 import { CAPABLE, CAPABLE_CARD, CAPABLE_STUDIO, capableMessages, screenOf, takesContext, wordingOf } from './lib/model-wording.mjs';
-import { listedSources } from './lib/listed-takes.mjs';
+import { LISTED, listedSources } from './lib/listed-takes.mjs';
+import { MARK_TOOL, hasMark, markRequest, markToolFor, markedTakes, markedText, marksAsked } from './lib/marked-takes.mjs';
 import { stampRecord } from './lib/media-info.mjs';
 import { SEEN_NOTE, joinedDigests, unseenResources } from './lib/seen-resources.mjs';
 import { askedSince, characterOf, characterPrompt, lastReplacement, withScenePrompt } from './lib/scene-prompt.mjs';
@@ -51,7 +52,7 @@ import { spawn } from 'node:child_process';
 import { AUTOMATIC_REASONS, History, MAX_CONVERSATION_MESSAGES, TRASH_DAYS, TRASH_DAYS_MS } from './lib/history.mjs';
 import { HistoryJournal } from './lib/history-journal.mjs';
 import { chooseLocalFile, isFileKind } from './lib/file-picker.mjs';
-import { ERASED_SAID, Gallery } from './lib/gallery.mjs';
+import { ERASED_SAID, Gallery, marksOf } from './lib/gallery.mjs';
 import { MediaEraser } from './lib/erase-media.mjs';
 import { Thumbnails, thumbnailColors } from './lib/thumbnails.mjs';
 import { ToolRuntime, chatImageUrls, collectToolCalls, firstWholeCall, unreadAnswer } from './lib/tool-runtime.mjs';
@@ -758,7 +759,8 @@ export async function createApplication({
   }
   /**
    * The takes of a project by their number, for the model: those of the conversation open, and of
-   * the others of its project (native results only: they are passed as their files).
+   * the others of its project (native results only: they are passed as their files). (0.6.944) With what the user
+   * thinks of each, and the prompt that made it (lib/marked-takes.mjs).
    */
   async function projectTakes(conversationId, project) {
     const ids = new Set(conversationId ? [conversationId] : []);
@@ -774,19 +776,49 @@ export async function createApplication({
         if (run.provider === 'native')
           run.outputs.forEach((output, index) => {
             if (!Number.isInteger(output.take)) return;
-            const mediaType = run.mediaType || 'image';
-            found.push({ take: output.take, id: run.id, index, conversationId: id, mediaType });
+            const mediaType = run.mediaType || 'image',
+              about = { prompt: run.prompt, ...marksOf(output) };
+            found.push({ take: output.take, id: run.id, index, conversationId: id, mediaType, ...about });
           });
     // (0.6.871) And those of their bins: named by the model, they are still made from (their file is there).
     for (const entry of await gallery.trashedTakes([...ids]).catch(() => []))
       if (entry.record.provider === 'native')
         for (const index of entry.indices) {
           const take = entry.record.outputs[index]?.take;
-          if (Number.isInteger(take) && !found.some(item => item.take === take))
-            found.push({ take, id: entry.runId, index, conversationId: entry.conversationId, mediaType: entry.record.mediaType || 'image' });
+          if (Number.isInteger(take) && !found.some(item => item.take === take)) {
+            const { runId: id, conversationId, record } = entry,
+              mediaType = record.mediaType || 'image';
+            found.push({ take, id, index, conversationId, mediaType, trashed: true });
+          }
         }
     return found.sort((a, b) => a.take - b.take);
   }
+  /**
+   * (0.6.944) The other projects that hold takes with these `marks`: { favorite: [{ name, count }] }. Asked for a mark
+   * no take of this project has: « aucun favori » would be said of them all.
+   */
+  async function markedElsewhere(marks, project) {
+    if (!marks.length || !preferences.saveHistory) return {};
+    const places = new Map();
+    for (const item of (await history.summaries().catch(() => ({ conversations: [] }))).conversations)
+      if ((item.projectId || 'inbox') !== project) places.set(item.id, item.projectId || 'inbox');
+    const read = gallery.lists([...places.keys()], { includeImages: false }),
+      { lists } = await read.catch(() => ({ lists: new Map() })),
+      found = {};
+    for (const mark of marks) {
+      const counts = new Map();
+      for (const [id, runs] of lists) {
+        const count = runs.flatMap(run => run.outputs).filter(output => hasMark(output, mark)).length;
+        if (count) counts.set(places.get(id), (counts.get(places.get(id)) ?? 0) + count);
+      }
+      for (const [id, count] of counts)
+        (found[mark] ??= []).push({ name: (await projectName(id)) || 'Sans projet', count });
+    }
+    return found;
+  }
+  /** The name of a project as the user reads it; '' for « Sans projet ». */
+  const projectName = async id =>
+    id === 'inbox' ? '' : ((await projects.list().catch(() => [])).find(item => item.id === id)?.name ?? '');
   /** The sources of a call named by their number, `{ take: 12 }`, made the take they stand for. */
   async function withTakes(text, conversationId, project) {
     // (lib/takes.mjs: what else a source says stays, the `frame` of a video take among it.)
@@ -1738,6 +1770,9 @@ export async function createApplication({
       wording = wordingOf(chat.connection);
     // A large model gets its own consigne and the facts of the results (the page's history unchanged).
     if (wording === CAPABLE) payload.messages = capableMessages(payload.messages, { vision: chat.vision });
+    // What the user wrote last, where the facts of their takes are added below.
+    const isWritten = message => message?.role === 'user' && !message.internal,
+      written = payload.messages[(body.messages ?? []).findLastIndex(isWritten)];
     // A message answered (not a count of the context): too many references for the model's
     // list, the least used are removed from the disk (copies, never the user's originals), and
     // `prune` is told which.
@@ -1769,39 +1804,51 @@ export async function createApplication({
     // Not saved yet, the conversation is in the project the page names (its takes are numbered there).
     if (conversationId) namedProjects.set(conversationId, project);
     const runs = conversationId ? (await gallery.list(conversationId, { includeImages: false, trashed: true })).runs : [];
-    if (wording === CAPABLE) {
-      // A capable model: at the end of the user's last message, after the consigne, the tools and
-      // the history its provider keeps in cache. In the consigne, each project changed the start
-      // of every request (0.6.44: nothing read again from the cache on going to another project).
-      // After the references, the latest take of the conversation and the one on the user's screen
-      // (`screen`, from the page): told nowhere, « la dernière prise » was read as the one before,
-      // and a remark on a video just made was answered with an image (17/11).
-      // (0.6.811) And the one looked at before, no longer on screen (`lookedBefore`): a fact, in a line.
-      const told = context + takesContext(runs, body.messages, body.screen, body.lookedBefore),
-        last = (body.messages ?? []).findLastIndex(message => message?.role === 'user' && !message.internal),
-        said = payload.messages[last];
-      if (told && said)
-        payload.messages[last] = {
-          ...said,
-          content:
-            typeof said.content === 'string'
-              ? said.content + told
-              : [...said.content, { type: 'text', text: told.trimStart() }],
-        };
-    }
+    // The takes of the project by their number (« PRISE n »), this conversation's and the others'. (0.6.944) Those the
+    // user speaks of by their marks (« mes favoris », « celles que je n'aime pas »), told with their message.
+    const numbered = await projectTakes(conversationId, project),
+      asked = marksAsked(body.messages),
+      marked = markedTakes(numbered, asked, wording === CAPABLE ? {} : { per: LISTED }),
+      missing = marked.filter(section => !section.total && asked.includes(section.mark)).map(section => section.mark),
+      opinions = marked.length
+        ? markedText(marked, {
+            wording,
+            place: await projectName(project),
+            elsewhere: await markedElsewhere(missing, project),
+          })
+        : '';
+    // A capable model: at the end of the user's last message, after the consigne, the tools and
+    // the history its provider keeps in cache. In the consigne, each project changed the start
+    // of every request (0.6.44: nothing read again from the cache on going to another project).
+    // After the references, the latest take of the conversation and the one on the user's screen
+    // (`screen`, from the page): told nowhere, « la dernière prise » was read as the one before,
+    // and a remark on a video just made was answered with an image (17/11).
+    // (0.6.811) And the one looked at before, no longer on screen (`lookedBefore`): a fact, in a line.
+    // (0.6.944) The local model too, of the takes spoken of by their marks: after what both read once and keep.
+    const told = wording === CAPABLE ? context + takesContext(runs, body.messages, body.screen, body.lookedBefore) : '',
+      at = payload.messages.indexOf(written);
+    if ((told || opinions) && at >= 0)
+      payload.messages[at] = {
+        ...written,
+        content:
+          typeof written.content === 'string'
+            ? written.content + told + opinions
+            : [...written.content, { type: 'text', text: (told + opinions).trimStart() }],
+      };
     // (0.6.100) The earlier creations the tools of the local model list: the latest, and those the last
     // exchange or the user's message name (lib/listed-takes.mjs), no longer every one made since the
     // conversation began. A large model is given no list: its tools are the same at every request.
-    const listed = (takes = []) =>
+    const shown =
       wording === CAPABLE
-        ? { runs, takes }
+        ? { runs, takes: numbered }
         : listedSources({
             runs,
-            takes,
+            takes: numbered,
             messages: body.messages,
             screen: screenOf(body.screen),
             // (0.6.811) The take looked at before, no longer on screen: listed as it was when it was sent as `screen`.
             before: screenOf(body.lookedBefore),
+            marked: marked.flatMap(section => section.takes.map(item => item.take)),
           });
     if (
       toolConfig.enabled &&
@@ -1811,14 +1858,12 @@ export async function createApplication({
       // (0.6.510) A film longer than one clip is handed over to the Bobine (lib/film-tool.mjs). (0.6.710) In the Studio
       // too, since its field « Demandez un film, une suite… » went (Léo, 05/12): the small window lays it on the bobine
       // open (public/app.js, filmHere), the Chat in a new one.
-      const shown = listed(await projectTakes(conversationId, project));
       let made, available;
       definitions.push(
         // (0.6.672, cloud-moteur) Adaptées à la table des modèles : inchangées pour qui n'a rien choisi.
         ...(made = await director.adapt(await runtime.tools.definitions(available = {
           images: chatImageUrls(body.messages).length,
           resources: active.map(({ id, type }) => ({ id, type })),
-          // The takes of the project by their number (« PRISE n »), this conversation's and the others'.
           takes: shown.takes.map(({ take, mediaType }) => ({ take, mediaType })),
           // Only native results can be passed to a workflow as an original file.
           outputs: shown.runs
@@ -1839,6 +1884,9 @@ export async function createApplication({
       // (0.6.603, l'atelier, étape 3) A message that names takes (« [Prise 183] »): what Moodix AI understood of each,
       // or a question between two of them, answered in a block « Compris » of the page (lib/remarks-tool.mjs).
       definitions.push(...takeToolsFor(body.messages, { capable: wording === CAPABLE }));
+      // (0.6.944) « Mets la prise 2 dans mes favoris »: the mark set by the page, as on a tile (lib/marked-takes.mjs).
+      const marking = markToolFor(body.messages, { capable: wording === CAPABLE });
+      if (marking) definitions.push(marking);
     }
     // A capable model reads by number, with the same two definitions at every request of every
     // conversation (the cache of its provider); the server answers a number or a run_id that is none.
@@ -1853,7 +1901,7 @@ export async function createApplication({
       definition.function.parameters.properties.resource_ids.maxItems = READS_PER_TURN - readsOf(body.turnId);
       definitions.push(definition);
     }
-    const outputDefinition = wording === CAPABLE ? null : outputToolFor(listed().runs);
+    const outputDefinition = wording === CAPABLE ? null : outputToolFor(shown.runs, shown.read);
     if (chat.vision && outputDefinition && body.resources !== false && readsOf(body.turnId) < READS_PER_TURN)
       definitions.push(outputDefinition);
     if (definitions.length) {
@@ -3806,7 +3854,7 @@ export async function createApplication({
         }
       }
       // (0.6.613) The star and the opinion of a take (the foot of its window, public/media-window.mjs): kept with it,
-      // never told to a model, never written in its file. Not while the history is being cleared or saved.
+      // never written in its file. Not while the history is being cleared or saved.
       if (path === '/api/gallery/mark') {
         if (clearingHistory || disablingHistory || persistingGallery)
           throw problem('Attendez la fin de l’opération en cours.', 409);
@@ -4436,18 +4484,25 @@ export async function createApplication({
             // always was; several are read by the page together, and shown to the model on one
             // picture (`outputs`). One read of the turn either way.
             let metadata,
-              several = null;
+              several = null,
+              // (0.6.944) The conversation of a take of the project that is not of this one.
+              from;
             try {
               if (args?.takes !== undefined) {
-                const named = takesToRead(
-                  args,
-                  (await gallery.list(body.conversationId, { includeImages: false, trashed: true })).runs,
-                  await takes.erased(await projectFor(body.conversationId)),
-                );
+                const project = await projectFor(body.conversationId),
+                  named = takesToRead(
+                    args,
+                    (await gallery.list(body.conversationId, { includeImages: false, trashed: true })).runs,
+                    { erased: await takes.erased(project), takes: await projectTakes(body.conversationId, project) },
+                  );
                 if (named.length > 1) several = named;
-                else args = { run_id: named[0].runId, output_index: named[0].outputIndex };
+                else {
+                  args = { run_id: named[0].runId, output_index: named[0].outputIndex };
+                  from = named[0].conversationId;
+                }
               }
-              if (!several) ({ metadata } = await readOutput(gallery, body.conversationId, args, { includeImages: false }));
+              if (!several)
+                ({ metadata } = await readOutput(gallery, from ?? body.conversationId, args, { includeImages: false }));
             } catch (error) {
               await rejectCall(call, error);
             }
@@ -4458,7 +4513,12 @@ export async function createApplication({
                   ? {
                       kind: 'outputs',
                       call,
-                      takes: several.map(({ take, runId, outputIndex }) => ({ take, runId, outputIndex })),
+                      takes: several.map(({ take, runId, outputIndex, conversationId }) => ({
+                        take,
+                        runId,
+                        outputIndex,
+                        ...(conversationId ? { conversationId } : {}),
+                      })),
                       workflowName: several.map(item => 'PRISE ' + item.take).join(', '),
                     }
                   : {
@@ -4466,6 +4526,7 @@ export async function createApplication({
                       call,
                       runId: metadata.run_id,
                       outputIndex: metadata.output_index,
+                      ...(from ? { conversationId: from } : {}),
                       workflowName: metadata.workflow,
                     },
               });
@@ -4527,6 +4588,16 @@ export async function createApplication({
             const call = nativeFields({ role: 'assistant', tool_calls: calls }).tool_calls[0];
             try {
               await emit({ local_tool_request: takeToolRequest(call, body.messages) });
+            } catch (error) {
+              await rejectCall(call, error);
+            }
+          } else if (calls[0].function.name === MARK_TOOL) {
+            // (0.6.944) Its takes found in the project, the page sets their mark and the result is the answer.
+            const call = nativeFields({ role: 'assistant', tool_calls: calls }).tool_calls[0],
+              project = projectOf(body.project);
+            try {
+              const request = markRequest(call, await projectTakes(body.conversationId, project), await takes.erased(project));
+              await emit({ local_tool_request: request });
             } catch (error) {
               await rejectCall(call, error);
             }

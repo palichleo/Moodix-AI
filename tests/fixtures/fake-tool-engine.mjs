@@ -47,7 +47,8 @@ const server = http.createServer(async (req, res) => {
     );
   }
   // (Its start: a remote model may find the references of the project added after it.)
-  if (String(body.messages.at(-1).content).startsWith('inspect tool context')) {
+  const written = body.messages.at(-1).content;
+  if (String(Array.isArray(written) ? written[0].text : written).startsWith('inspect tool context')) {
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
     send(res, { local_test_payload: body });
     return res.end('data: [DONE]\n\n');
@@ -89,7 +90,7 @@ const server = http.createServer(async (req, res) => {
   }
   // (0.6.943) « generate call <tool> <its arguments in JSON> »: that very call, as a model offered that tool makes it
   // (those of the takes a message names, lib/remarks-tool.mjs). What the server adds after the words is left aside.
-  const given = /^generate call (\w+) (\{.*?\})(?:\s+\[(?:References|Takes)\b|$)/s.exec(text);
+  const given = /^generate call (\w+) (\{.*?\})(?:\s+\[(?:References|Takes|What|Avis)\b|$)/s.exec(text);
   if (given) {
     const [, name, args] = given;
     if (!body.tools?.some(tool => tool.function?.name === name)) send(res, { error: `${name} was not offered.` });

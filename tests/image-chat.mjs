@@ -27,6 +27,8 @@ async function exchange({
   // (0.6.112) Two takes asked to be looked at in one call, after the generation.
   readTakes = false,
   readTakesAgain = false,
+  // (0.6.944) The conversation of a take asked to be looked at, when it is another of the project.
+  elsewhere = '',
   sheetFails = false,
   mediaType = 'image',
   finalText = 'Result explained',
@@ -93,6 +95,7 @@ async function exchange({
     proposals = [],
     reviews = [],
     sheets = [],
+    readings = [],
     views = [],
     generationContainers = [];
   const context = {
@@ -169,7 +172,7 @@ async function exchange({
     api: async (route, body) => {
       if (route === 'status') return Response.json(status);
       if (route === 'gallery/read')
-        return Response.json({
+        return readings.push(body.conversationId) && Response.json({
           metadata: {
             status: images.length ? 'loaded' : 'unavailable',
             run_id: body.runId,
@@ -217,6 +220,7 @@ async function exchange({
                     kind: 'output',
                     runId: 'run',
                     outputIndex: 0,
+                    ...(elsewhere ? { conversationId: elsewhere } : {}),
                     workflowName: 'Photo',
                     call: {
                       id: 'read_output',
@@ -234,7 +238,7 @@ async function exchange({
                       kind: 'outputs',
                       takes: [
                         { take: 47, runId: 'run', outputIndex: 0 },
-                        { take: 49, runId: 'other', outputIndex: 1 },
+                        { take: 49, runId: 'other', outputIndex: 1, ...(elsewhere ? { conversationId: elsewhere } : {}) },
                       ],
                       workflowName: 'PRISE 47, PRISE 49',
                       call: {
@@ -282,7 +286,7 @@ async function exchange({
     context,
   );
   await context.sendMessage({ preventDefault() {} });
-  return { state, requests, toolOptions, proposals, reviews, sheets, views, generationContainers, messages: $('messages') };
+  return { state, requests, toolOptions, proposals, reviews, sheets, readings, views, generationContainers, messages: $('messages') };
 }
 
 test('without vision, generated outputs are explained without marking them visually reviewed', async () => {
@@ -763,6 +767,17 @@ test('(0.6.551) in the Chat a proposal is set in the Studio', async () => {
   assert.equal(context.planWords(plan), plan);
   for (const wrong of ['', '  ', 'Voici la vidéo de l’éléphant dansant.', 'Here is your video!', 'La vidéo est prête, regardez-la.'])
     assert.match(context.planWords(wrong, true), /^Voici ce que je propose : le Studio montre/);
+});
+
+test('(0.6.944) a take of another conversation is read where it is, and its analysis kept there', async () => {
+  const one = await exchange({ readOutputAfterGeneration: true, elsewhere: 'there' });
+  assert.deepEqual(one.readings, ['there']);
+  assert.deepEqual({ ...one.reviews.at(-1)[0] }, { id: 'run', conversationId: 'there' });
+  const several = await exchange({ readTakes: true, elsewhere: 'there' });
+  assert.deepEqual(several.readings, [several.state.conversationId, 'there']);
+  // One of this conversation, as before.
+  const own = await exchange({ readOutputAfterGeneration: true });
+  assert.deepEqual([own.readings, own.reviews.at(-1)[0].conversationId], [[own.state.conversationId], own.state.conversationId]);
 });
 
 test('several takes looked at in one call come back as what each is and one picture of them all (0.6.112)', async () => {

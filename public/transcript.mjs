@@ -30,20 +30,31 @@ const LOOKED = {
   local_read_output: 'A regardé une création précédente.',
   local_read_resource: 'A regardé une ressource de la bibliothèque.',
 };
+/** « prise 2 », « prises 2, 3 et 5 ». */
+const takesSaid = takes =>
+  `prise${takes.length > 1 ? 's' : ''} ` +
+  (takes.length > 1 ? takes.slice(0, -1).join(', ') + ' et ' + takes.at(-1) : takes[0]);
 // (0.6.943) What Moodix AI asked about takes in a block « Compris » (lib/remarks-tool.mjs), from its answer: no
-// creation was asked, and none is said interrupted.
-const ASKED = {
+// creation was asked, and none is said interrupted. (0.6.944) And the mark it set on takes (lib/marked-takes.mjs).
+const ABOUT_TAKES = {
   confirm_remarks: ({ status, items }) => {
     const said = status === 'validated' && Array.isArray(items) ? items : [],
       takes = said.map(item => item?.take).filter(Number.isInteger);
-    if (!takes.length) return 'Remarques laissées sans suite.';
-    const list = takes.length > 1 ? takes.slice(0, -1).join(', ') + ' et ' + takes.at(-1) : takes[0];
-    return `Remarques validées : prise${takes.length > 1 ? 's' : ''} ${list}.`;
+    return takes.length ? `Remarques validées : ${takesSaid(takes)}.` : 'Remarques laissées sans suite.';
   },
   ask_between: ({ take }) => (Number.isInteger(take) ? `Prise ${take} choisie.` : 'Question laissée sans réponse.'),
+  mark_takes: ({ takes = [], mark, removed }) => {
+    if (!takes.length) return 'Avis laissé comme il était.';
+    const said = takesSaid(takes),
+      s = takes.length > 1 ? 's' : '';
+    if (mark === 'favorite') return `P${said.slice(1)} ${removed ? `retirée${s} des` : `ajoutée${s} aux`} favoris.`;
+    const from = s ? 'des' : 'de la',
+      on = s ? 'sur les' : 'sur la';
+    return `« ${mark === 'like' ? 'J’aime' : 'Je n’aime pas'} » ${removed ? `retiré ${from}` : `posé ${on}`} ${said}.`;
+  },
 };
-/** Whether `call` asked the user about takes: its line goes where its block was, under the words written with it. */
-export const askedAboutTakes = call => Object.hasOwn(ASKED, call?.function?.name ?? '');
+/** Whether `call` was about takes, not a creation: its line goes under the words written with it. */
+export const aboutTakes = call => Object.hasOwn(ABOUT_TAKES, call?.function?.name ?? '');
 
 /**
  * What a creation that failed tells the model while its message is answered: no tool is left for
@@ -242,7 +253,7 @@ export function callNote(call, result) {
     if (result?.role === 'tool' && result.tool_call_id === call.id) data = JSON.parse(result.content);
   } catch {}
   if (name.startsWith('local_')) return data && /loaded$/.test(data.status ?? '') ? (LOOKED[name] ?? '') : '';
-  if (askedAboutTakes(call) && data?.status !== 'error') return ASKED[name](data ?? {});
+  if (aboutTakes(call) && data?.status !== 'error') return ABOUT_TAKES[name](data ?? {});
   const made = MADE[name] ?? 'Génération';
   if (!data) return `${made} : génération interrompue.`;
   if (data.run_id) return '';

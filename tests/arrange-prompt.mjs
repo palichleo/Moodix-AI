@@ -275,6 +275,34 @@ test('at most `most` takes: those the bobine and the request name first, then th
   assert.ok(listed(userOf(arrangeMessages({ montage: empty(), takes: many, request: 'pose la prise 1', most: 1 }))).includes(1));
 });
 
+test('(0.6.944) the takes the user does not like are left out, their favourites and those they like said so and kept', () => {
+  const mark = (record, marks) => ({ ...record, outputs: [{ ...record.outputs[0], ...marks }] }),
+    takes = [mark(photo(1, 'Une.'), { favorite: true }), clip(2, 5, 'Deux.'), mark(photo(3, 'Trois.'), { opinion: 'dislike' }), mark(clip(4, 6, 'Quatre.'), { opinion: 'like' })],
+    of = text => lines(text).filter(line => /^prise \d+,/.test(line)),
+    BEST = 'favourite, liked: the takes the user marked as their best. When several would do, use one of these.';
+  for (const simple of [false, true]) {
+    const text = bobineText(empty(), takes, { simple });
+    assert.deepEqual(of(text).sort(), ['prise 1, image, favourite: "Une."', 'prise 2, video of 5 s: "Deux."', 'prise 4, video of 6 s, liked: "Quatre."']);
+    assert.ok(text.endsWith(BEST + '\n(Takes the user does not like, left out: 1.)'), text);
+  }
+  // Named by the request, laid on the bobine, or asked for: there.
+  assert.match(bobineText(empty(), takes, { request: 'reprends la prise 3' }), /\nprise 3, image: "Trois\."/);
+  assert.match(bobineText(bobine([still(61, 3, 0)]), takes), /\nprise 3, image, laid as block 1\n/);
+  assert.match(bobineText(empty(), takes, { request: 'un film avec celles que je n’aime pas' }), /\nprise 3, image: "Trois\."/);
+  // All of them disliked: nothing to lay, and never « no image yet ».
+  assert.match(bobineText(empty(), [takes[2]]), /\nNo take of the project may be used: start and end stay null.*\n\(Takes the user does not like, left out: 1\.\)$/);
+  // Asked for favourites there are none of: said, for the model to say it.
+  assert.match(bobineText(empty(), [takes[1]], { request: 'un film avec mes favoris' }), /\nNo take of the project is marked favourite: say so\.$/);
+  // Older than the newest: the marked ones first, in half of the room; all of it when they are asked for.
+  const many = Array.from({ length: 30 }, (_, at) => mark(photo(at + 1, 'Image.'), at < 8 ? { favorite: true } : {})),
+    listed = text => of(text).map(line => Number(/^prise (\d+)/.exec(line)[1]));
+  assert.deepEqual(listed(bobineText(empty(), many, { most: 6 })), [6, 7, 8, 28, 29, 30]);
+  assert.deepEqual(listed(bobineText(empty(), many, { most: 6, request: 'un film avec mes favoris' })), [3, 4, 5, 6, 7, 8]);
+  // Nothing marked: the list, word for word, that the models were measured on.
+  const plain = takes.map(item => ({ ...item, outputs: [{ take: item.outputs[0].take }] }));
+  assert.doesNotMatch(bobineText(empty(), plain), /favourite|liked|like/);
+});
+
 test('the earlier requests and the standing instructions are in the message, the request last (0.6.161)', () => {
   const [system, user] = arrangeMessages({ montage: FILM(), takes: TAKES, request: `  ${REQUEST}  `, previous: PREVIOUS, preferences: '  Des plans courts,\nen noir et blanc.  ' }).map(
     message => message.content,

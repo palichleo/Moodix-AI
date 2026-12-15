@@ -352,7 +352,7 @@ test('the model still reads and makes from a take of the bin; erased for good, i
   await gallery.dropTake(id, entry.id);
   await assert.rejects(gallery.get(id, take.record.id, { includeImages: false, trashed: true }), { message: ERASED_SAID });
   await assert.rejects(readOutput(gallery, id, { run_id: take.record.id }), { message: ERASED_SAID });
-  assert.throws(() => takesToRead({ takes: [12] }, [], new Set([12])), { message: 'La prise 12 a été supprimée définitivement.' });
+  assert.throws(() => takesToRead({ takes: [12] }, [], { erased: new Set([12]) }), { message: 'La prise 12 a été supprimée définitivement.' });
   await assert.rejects(
     takesToOutputs(JSON.stringify({ start_image: { take: 12 } }), async () => [], id, async () => new Set([12])),
     { message: 'La prise 12 a été supprimée définitivement.' },
