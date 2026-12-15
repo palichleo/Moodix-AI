@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 moodix-core.workspace = true
+moodix-machine.workspace = true
 moodix-server.workspace = true
 clap.workspace = true
 tokio.workspace = true

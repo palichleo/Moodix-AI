@@ -49,12 +49,15 @@ Règles :
   `moodix.instance` ; la fenêtre peut planter sans arrêter une création, le serveur n'est pas tué avec elle.
 - **Les médias restent des fichiers** (sorties, pièces jointes, références, vignettes, sons), avec leurs réglages
   dedans comme aujourd'hui ; la base dit où ils sont.
-- **Processus enfants liés à Moodix** (`moodix-machine::processus`, étape 4) : sous Windows, chaque programme lancé
+- **Processus enfants liés à Moodix** (`moodix-machine::processus`) : sous Windows, chaque programme lancé
   (llama-server, Python, FFmpeg) entre dans un Job Object du serveur avec « tuer à la fermeture » : le serveur
   mort, le système tue l'arbre entier (ffmpeg compris). Sous Linux : `prctl(PR_SET_PDEATHSIG, SIGKILL)` dans l'enfant
   et un groupe de processus à lui, tué en entier à l'arrêt. Sous Mac (pas de PDEATHSIG) : l'enfant est lancé par
   `moodix garde <pid> -- programme …`, un petit processus du même programme qui surveille le serveur (kqueue,
   `NOTE_EXIT`) et tue le groupe s'il disparaît. L'arrêt propre arrête d'abord chaque moteur par son protocole.
+  Fait à l'étape 3. Sous Windows, l'enfant est créé suspendu et relâché une fois dans son Job. Sous Linux, tout
+  lancement part d'un fil qui vit autant que le programme (le signal suit la mort du fil qui a lancé) ; limite :
+  ce que l'enfant lance lui-même survit à un plantage du serveur (pas à l'arrêt ordinaire, qui tue le groupe).
 - **Clés d'API** (OpenRouter, Claude, Runware, le jeton Hugging Face, le compte ChatGPT) : dans le coffre du système
   (Gestionnaire d'identification Windows, Trousseau Mac, Secret Service Linux), par la bibliothèque `keyring`, sous
   le service « Moodix ». Sans coffre (un Linux sans Secret Service) : un fichier `cles.json` du dossier des données,

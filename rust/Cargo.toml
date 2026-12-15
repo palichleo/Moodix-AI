@@ -12,6 +12,7 @@ publish = false
 [workspace.dependencies]
 moodix-core = { path = "crates/moodix-core" }
 moodix-store = { path = "crates/moodix-store" }
+moodix-machine = { path = "crates/moodix-machine" }
 moodix-engines = { path = "crates/moodix-engines" }
 moodix-create = { path = "crates/moodix-create" }
 moodix-server = { path = "crates/moodix-server" }
@@ -25,6 +26,8 @@ hmac = "0.12"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio", "server", "http1", "server-graceful", "service"] }
+# La machine (moodix-machine) : appels du système pour les processus liés à Moodix.
+libc = "0.2"
 rand = "0.9"
 rusqlite = { version = "0.37", features = ["bundled", "backup"] }
 serde = { version = "1", features = ["derive"] }
@@ -32,13 +35,15 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
 tempfile = "3"
-tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "process", "signal", "sync", "time"] }
 toml = { version = "0.9", default-features = false, features = ["parse", "serde"] }
 tower = { version = "0.5", features = ["util"] }
 tracing = "0.1"
 tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", features = ["fmt", "env-filter"] }
 uuid = { version = "1", features = ["v4"] }
+# Idem sous Windows (Job Object, fils suspendus).
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Threading"] }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

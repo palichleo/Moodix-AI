@@ -611,6 +611,7 @@ version = "0.7.0-dev"
 dependencies = [
  "clap",
  "moodix-core",
+ "moodix-machine",
  "moodix-server",
  "tokio",
  "tracing",
@@ -654,6 +655,12 @@ dependencies = [
 [[package]]
 name = "moodix-machine"
 version = "0.7.0-dev"
+dependencies = [
+ "libc",
+ "tokio",
+ "tracing",
+ "windows-sys 0.61.2",
+]
 
 [[package]]
 name = "moodix-media"
