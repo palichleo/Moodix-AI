@@ -54,4 +54,16 @@
 "raccourci-echoue" = "Le raccourci n’a pas pu être créé sur le Bureau ({raison})."
 "raccourci-absent" = "Le raccourci n’a pas pu être créé sur le Bureau."
 
+# Les téléchargements (moodix-net).
+"telechargement-adresse-refusee" = "Adresse de téléchargement refusée : {adresse}."
+"telechargement-coupe" = "La connexion a été coupée pendant le téléchargement de {nom} : relancez-le, il reprendra où il en était."
+"telechargement-acces-refuse" = "Accès refusé par la source de {nom} : vérifiez le jeton et la licence acceptée."
+"telechargement-source-repond" = "La source de {nom} répond {statut}."
+"telechargement-source-changee" = "La source de {nom} ne correspond plus au fichier attendu."
+"telechargement-incomplet" = "{nom} est incomplet ({recus} octets sur {attendus})."
+"telechargement-empreinte" = "{nom} ne correspond pas à l’original (empreinte différente) : il a été effacé."
+"telechargement-trop-gros" = "{nom} dépasse la taille attendue ({octets} octets) : il a été effacé."
+"telechargement-arrete" = "Téléchargement arrêté."
+"disque-plein" = "Le disque est plein : {nom} n’a pas pu être écrit en entier."
+
 "erreur-inattendue" = "Erreur locale inattendue. Consultez le terminal de l’application."

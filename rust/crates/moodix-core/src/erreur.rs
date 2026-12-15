@@ -88,6 +88,17 @@ codes! {
     RaccourciSansProgramme => "raccourci-sans-programme", 409;
     RaccourciEchoue => "raccourci-echoue", 502;
     RaccourciAbsent => "raccourci-absent", 502;
+    // Les téléchargements (moodix-net) ; les phrases de lib/model-downloads.mjs.
+    TelechargementAdresseRefusee => "telechargement-adresse-refusee", 400;
+    TelechargementCoupe => "telechargement-coupe", 502;
+    TelechargementAccesRefuse => "telechargement-acces-refuse", 403;
+    TelechargementSourceRepond => "telechargement-source-repond", 502;
+    TelechargementSourceChangee => "telechargement-source-changee", 502;
+    TelechargementIncomplet => "telechargement-incomplet", 502;
+    TelechargementEmpreinte => "telechargement-empreinte", 502;
+    TelechargementTropGros => "telechargement-trop-gros", 502;
+    TelechargementArrete => "telechargement-arrete", 409;
+    DisquePlein => "disque-plein", 507;
     // Ce que personne n'a prévu : le détail va dans le journal, jamais à la page.
     ErreurInattendue => "erreur-inattendue", 500;
 }
