@@ -39,7 +39,11 @@ fn role(message: &Value, role: &str) -> bool {
 }
 
 fn appels(message: &Value) -> &[Value] {
-    message.get("tool_calls").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default()
+    message
+        .get("tool_calls")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default()
 }
 
 fn nom(appel: &Value) -> Option<&str> {
@@ -57,7 +61,12 @@ fn meme_identifiant(a: Option<&Value>, b: Option<&Value>) -> bool {
 
 /// Les arguments d'un appel comme valeurs ; rien quand ils ne se lisent pas.
 fn arguments(appel: &Value) -> Option<Value> {
-    let texte = super::studio::chaine_js(appel.get("function").and_then(|f| f.get("arguments")).unwrap_or(&Value::Null));
+    let texte = super::studio::chaine_js(
+        appel
+            .get("function")
+            .and_then(|f| f.get("arguments"))
+            .unwrap_or(&Value::Null),
+    );
     moodix_core::json::lire(texte.as_bytes()).ok()
 }
 
@@ -66,12 +75,12 @@ fn memes(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::Array(a), Value::Array(b)) => a.len() == b.len() && a.iter().zip(b).all(|(x, y)| memes(x, y)),
         (Value::Object(a), Value::Object(b)) => {
-            a.len() == b.len() && a.iter().all(|(cle, valeur)| b.get(cle).is_some_and(|autre| memes(valeur, autre)))
+            a.len() == b.len()
+                && a.iter()
+                    .all(|(cle, valeur)| b.get(cle).is_some_and(|autre| memes(valeur, autre)))
         }
         (Value::Array(_) | Value::Object(_), _) | (_, Value::Array(_) | Value::Object(_)) => false,
-        (Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_), _) => {
-            crate::valeur::identiques(a, b)
-        }
+        (Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_), _) => crate::valeur::identiques(a, b),
     }
 }
 
@@ -115,7 +124,12 @@ pub fn annonce_manquante(messages: &[Value], appel: &Value, parle: bool) -> bool
         return false;
     };
     // Un bouton sur une sortie demande sans conversation ; un brouillon promu en sa version finale était accordé.
-    let donnes = super::studio::chaine_js(appel.get("function").and_then(|f| f.get("arguments")).unwrap_or(&Value::Null));
+    let donnes = super::studio::chaine_js(
+        appel
+            .get("function")
+            .and_then(|f| f.get("arguments"))
+            .unwrap_or(&Value::Null),
+    );
     if !messages.iter().any(ecrit_par_l_utilisateur) || reprise_d_un_brouillon().is_match(&donnes) {
         return false;
     }
@@ -128,14 +142,21 @@ pub fn annonce_manquante(messages: &[Value], appel: &Value, parle: bool) -> bool
         .collect();
     let faite = messages.iter().rposition(|message| {
         role(message, "tool")
-            && videos.iter().any(|id| meme_identifiant(*id, message.get("tool_call_id")))
+            && videos
+                .iter()
+                .any(|id| meme_identifiant(*id, message.get("tool_call_id")))
             && texte_fait(&texte_de(message))
     });
     // Ce qui suit une vidéo finie jusqu'au message suivant de l'utilisateur, c'est le modèle qui la regarde.
     let depuis = match faite {
         None => 0,
         Some(faite) => {
-            faite + 1 + messages[faite + 1..].iter().position(ecrit_par_l_utilisateur).unwrap_or(0)
+            faite
+                + 1
+                + messages[faite + 1..]
+                    .iter()
+                    .position(ecrit_par_l_utilisateur)
+                    .unwrap_or(0)
         }
     };
     if parle {

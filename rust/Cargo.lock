@@ -1419,6 +1419,7 @@ dependencies = [
 name = "moodix-agent"
 version = "0.7.0-dev"
 dependencies = [
+ "base64 0.22.1",
  "fancy-regex",
  "hex",
  "moodix-core",
@@ -1455,18 +1456,25 @@ name = "moodix-create"
 version = "0.7.0-dev"
 dependencies = [
  "base64 0.22.1",
+ "futures-util",
+ "hex",
  "moodix-agent",
  "moodix-core",
  "moodix-engines",
  "moodix-media",
  "moodix-models",
+ "moodix-net",
  "moodix-store",
+ "rusqlite",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
+ "time",
  "tokio",
  "tracing",
  "unicode-normalization",
+ "url",
  "uuid",
 ]
 
@@ -1572,10 +1580,12 @@ dependencies = [
  "moodix-core",
  "reqwest",
  "rustls",
+ "serde_json",
  "sha2 0.10.9",
  "tempfile",
  "tokio",
  "tracing",
+ "url",
 ]
 
 [[package]]
@@ -1591,6 +1601,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "moodix-agent",
  "moodix-core",
  "moodix-create",
  "moodix-engines",

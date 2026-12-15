@@ -10,7 +10,7 @@ use std::process::ExitCode;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-use moodix_agent::passages::{arrangeur, maquette, refaire, refilm, studio, titre, video};
+use moodix_agent::passages::{arrangeur, maquette, plan, refaire, refilm, scene, studio, titre, video};
 use moodix_core::Probleme;
 use serde_json::{Value, json};
 
@@ -127,6 +127,75 @@ fn appeler(cas: &Value) -> Value {
         ),
         "briefMissing" => json!(video::annonce_manquante(liste(a(0)), a(1), vrai(&a(2)["talked"]))),
         "seenBefore" => json!(video::vue_avant(liste(a(0)), a(1))),
+        "sceneMessages" => {
+            let o = a(0);
+            scene::messages(liste(&o["frames"]), &o["character"], &o["asked"], &o["draft"])
+        }
+        "characterPrompt" => json!(scene::prompt_du_personnage(a(0))),
+        "characterOf" => json!(scene::personnage_de(a(0))),
+        "lastReplacement" => scene::dernier_remplacement(liste(a(0)), a(1)).unwrap_or(Value::Null),
+        "askedSince" => json!(scene::demande_depuis(liste(a(0)))),
+        "planMessages" => {
+            let o = a(0);
+            let durees = |o: &Value| {
+                let n = |cle: &str| o[cle].as_f64().unwrap_or(f64::NAN);
+                o.is_object().then(|| plan::Durees { min: n("min"), max: n("max"), habituelle: n("standard") })
+            };
+            let demande = plan::Plan {
+                debut: o["start"].as_str().unwrap_or_default(),
+                fin: o["end"].as_str().unwrap_or_default(),
+                secondes: o["seconds"].as_f64().unwrap_or(f64::NAN),
+                suite: o["verb"] == "extend_video",
+                avant: o["previous"].as_str().unwrap_or_default(),
+                preferences: o["preferences"].as_str().unwrap_or_default(),
+                different: vrai(&o["different"]),
+                durees: durees(&o["lengths"]),
+            };
+            plan::messages(&demande, moodix_agent::textes::taches())
+        }
+        "lengthOf" => {
+            let n = |cle: &str| a(1)[cle].as_f64().unwrap_or(f64::NAN);
+            let durees = plan::Durees { min: n("min"), max: n("max"), habituelle: n("standard") };
+            let (prompt, secondes) = plan::duree_de(a(0).as_str().unwrap_or_default(), &durees);
+            json!({ "prompt": prompt, "seconds": secondes })
+        }
+        "sameWords" => json!(plan::memes_mots(a(0), a(1))),
+        "arrangeMessages" => {
+            let o = a(0);
+            let longueurs = o["lengths"].clone();
+            let longueur_de = move |source: &Value| -> Option<f64> {
+                let cle = source.get("runId").and_then(Value::as_str).unwrap_or("undefined");
+                longueurs.get(cle).and_then(Value::as_f64)
+            };
+            let demande = arrangeur::demande::Demande {
+                bobine: &o["montage"],
+                prises: liste(&o["takes"]),
+                longueur_de: if o["lengths"].is_object() { Some(&longueur_de) } else { None },
+                demande: &o["request"],
+                avant: liste(&o["previous"]),
+                preferences: o["preferences"].as_str().unwrap_or_default(),
+                plus: o["most"].as_f64().unwrap_or(f64::NAN),
+                simple: vrai(&o["simple"]),
+                distribution: liste(&o["cast"]),
+            };
+            arrangeur::demande::messages(&demande)
+        }
+        "castText" => json!(arrangeur::demande::texte_de_distribution(liste(a(0)))),
+        "retryMessage" => arrangeur::demande::message_de_reprise(a(0).as_str().unwrap_or_default(), vrai(&a(1)["simple"])),
+        // Le premier endroit où un motif trouve, en unités UTF-16 comme `exec` : [début, texte, groupes…], ou null.
+        "motif" => {
+            let nom = a(0).as_str().unwrap_or_default();
+            let texte = a(1).as_str().unwrap_or_default();
+            let Some((_, motif)) = moodix_agent::passages::motifs().into_iter().find(|(n, _)| *n == nom) else {
+                return json!({ "error": format!("motif inconnu : {nom}") });
+            };
+            motif.captures(texte).map_or(Value::Null, |trouve| {
+                let debut = texte[..trouve.get(0).map_or(0, |m| m.start())].encode_utf16().count();
+                let mut sortie = vec![json!(debut)];
+                sortie.extend(trouve.iter().map(|g| g.map_or(Value::Null, |g| json!(g.as_str()))));
+                Value::Array(sortie)
+            })
+        }
         autre => json!({ "error": format!("fonction inconnue : {autre}") }),
     }
 }

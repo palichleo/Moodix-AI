@@ -18,8 +18,8 @@ moodix-engines = { path = "crates/moodix-engines" }
 moodix-create = { path = "crates/moodix-create" }
 moodix-server = { path = "crates/moodix-server" }
 moodix-net = { path = "crates/moodix-net" }
-moodix-media = { path = "crates/moodix-media" }
 moodix-agent = { path = "crates/moodix-agent" }
+moodix-media = { path = "crates/moodix-media" }
 
 # La bibliothèque des modèles (étape 3) : les familles et les workflows typés, leurs clés dans leur ordre.
 indexmap = { version = "2", features = ["serde"] }

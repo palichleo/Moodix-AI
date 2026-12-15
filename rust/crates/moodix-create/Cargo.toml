@@ -7,22 +7,30 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-moodix-agent.workspace = true
 moodix-core.workspace = true
+# Le catalogue des outils (le workflow d'un appel), la table des modèles et le directeur.
+moodix-agent.workspace = true
 moodix-engines.workspace = true
 moodix-media.workspace = true
 moodix-models.workspace = true
+moodix-net.workspace = true
 moodix-store.workspace = true
-serde.workspace = true
-# Une image donnée par le modèle en adresse `data:`, copiée pour le moteur.
+
 base64.workspace = true
-tracing.workspace = true
+futures-util.workspace = true
+hex.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
+time.workspace = true
 # La création : ses minuteurs, sa progression lue en route, l'identifiant de chaque proposition et de chaque prise.
 tokio.workspace = true
-uuid.workspace = true
-# Les noms de modèles comparés sans accents (le modèle nommé d'une vidéo).
+tracing.workspace = true
+# Les noms de modèles comparés sans accents (le modèle nommé d'une vidéo, l'identifiant d'un modèle cloud).
 unicode-normalization.workspace = true
+url.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

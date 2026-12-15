@@ -206,6 +206,15 @@ CREATE TABLE tours (
 ) STRICT;
 CREATE INDEX tours_ouverts ON tours(etat) WHERE etat NOT IN ('fini', 'interrompu', 'echec');
 
+-- Le registre des dépenses des créations cloud (lib/cloud/ledger.mjs) : une ligne par création envoyée, notée AVANT
+-- l'envoi puis réglée après (son état, son coût réel quand le service le dit, sa prise), dans sa forme JSON ; les
+-- 5 000 dernières. `rang` : l'ordre d'écriture.
+CREATE TABLE depenses_cloud (
+    rang INTEGER PRIMARY KEY,
+    id TEXT NOT NULL UNIQUE,
+    json TEXT NOT NULL
+) STRICT;
+
 -- La reprise de l'ancien dossier : faite une fois, son rapport (comptes lus, écartés et pourquoi).
 CREATE TABLE reprises (
     id INTEGER PRIMARY KEY,

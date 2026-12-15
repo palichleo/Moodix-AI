@@ -91,7 +91,11 @@ fn le_modele_local_recoit_les_definitions_et_les_notes_de_la_reference() {
         json!({"id": R2, "reference": 2, "label": "#ref2", "name": "neige.mp4", "description": "", "mime": "video/mp4", "duration": 4}),
     ];
     assert_eq!(
-        json!(texte_du_catalogue(&entrees, &[1], Formulation::Rails)),
+        json!(texte_du_catalogue(
+            &entrees.iter().map(article_de).collect::<Vec<_>>(),
+            &[1],
+            Formulation::Rails
+        )),
         attendu["resourceCatalog"]
     );
     assert_eq!(json!(consignes().carte), attendu["cardBrief"]);
@@ -147,6 +151,7 @@ fn une_demande_entiere_arrive_a_llama_cpp_comme_dans_la_reference() {
         tours: 0,
         tours_max: 5,
         lectures: 0,
+        table: None,
     };
     corps::avec_outils(&mut charge, &contexte);
     let envoye = corps::corps_local(None, &charge);
@@ -155,4 +160,19 @@ fn une_demande_entiere_arrive_a_llama_cpp_comme_dans_la_reference() {
         moodix_agent::json::ecrire(&recu),
         moodix_agent::json::ecrire(&reference["request"])
     );
+}
+
+/// Une référence du cas, comme le store la donne (`uses`, `usedAt` à part).
+fn article_de(item: &Value) -> moodix_store::references::Article {
+    let mut montre = item.as_object().cloned().unwrap_or_default();
+    let usages = montre.shift_remove("uses").and_then(|u| u.as_i64()).unwrap_or(0);
+    let date = montre
+        .shift_remove("usedAt")
+        .and_then(|d| d.as_str().map(str::to_string))
+        .unwrap_or_default();
+    moodix_store::references::Article {
+        montre,
+        utilisations: usages,
+        dernier_usage: date,
+    }
 }

@@ -54,6 +54,7 @@ pub(super) fn reprendre(
         ("studio-presets.json", Cle::PrereglagesStudio),
         ("generation-timing.json", Cle::DureesGeneration),
         ("model-versions.json", Cle::VersionsModeles),
+        ("model-choices.json", Cle::ChoixModeles),
         ("dictation.json", Cle::Dictee),
         ("voice.json", Cle::Voix),
     ] {

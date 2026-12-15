@@ -231,7 +231,7 @@ pub struct Contexte<'a> {
     /// La demande de la page (`body`).
     pub demande: &'a Value,
     /// Les références actives du projet, rangées (`resources.catalog`, après `prune`), avec `uses` et `usedAt`.
-    pub references: &'a [Value],
+    pub references: &'a [moodix_store::references::Article],
     /// Les créations de la conversation, la corbeille comprise (`gallery.list`), les plus récentes d'abord.
     pub creations: &'a [Value],
     /// Les prises du projet par leur numéro (`projectTakes`).
@@ -248,6 +248,9 @@ pub struct Contexte<'a> {
     pub tours_max: i64,
     /// Les images déjà lues dans ce tour (`readsOf`).
     pub lectures: i64,
+    /// La table des modèles quand l'utilisateur a choisi quelque chose ou qu'un compte crée (`director.adapt`) ;
+    /// rien : les outils restent tels quels.
+    pub table: Option<&'a crate::directeur::Etat>,
 }
 
 /// Ce que `includeTools` rend : les outils (vides : aucun), et les créations du dernier échange gardées.
@@ -412,7 +415,7 @@ pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
     if contexte.creations_offertes && outils_permis && contexte.tours < contexte.tours_max {
         let disponibles = json!({
             "images": images_jointes(messages_page),
-            "resources": contexte.references.iter().map(|item| {
+            "resources": crate::references::montres(contexte.references).iter().map(|item| {
                 let mut objet = Map::new();
                 for cle in ["id", "type", "reference"] {
                     if let Some(v) = champ(Some(item), cle) { objet.insert(cle.into(), v.clone()); }
@@ -422,7 +425,18 @@ pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
             "takes": contexte.prises.iter().map(|p| json!({"take": champ(Some(p), "take"), "mediaType": champ(Some(p), "mediaType")})).collect::<Vec<_>>(),
             "outputs": creations.iter().filter(|c| vaut(Some(c), "provider", "native")).map(entree_de_sortie).collect::<Vec<_>>(),
         });
-        let faites = contexte.catalogue.definitions(Some(&disponibles), contexte.formulation);
+        let mut faites = contexte.catalogue.definitions(Some(&disponibles), contexte.formulation);
+        if let Some(etat) = contexte.table {
+            crate::directeur::adapter(
+                &mut faites.outils,
+                &mut faites.clips,
+                &etat.entrees,
+                &etat.defauts,
+                &etat.choix.words,
+                Some(&disponibles),
+                capable,
+            );
+        }
         let video = faites
             .outils
             .iter()
@@ -448,7 +462,7 @@ pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
         }
     } else if !contexte.references.is_empty() && contexte.vision && lectures_permises {
         definitions.push(outil_references_local(
-            contexte.references,
+            &crate::references::montres(contexte.references),
             LECTURES_PAR_TOUR - contexte.lectures,
         ));
     }
