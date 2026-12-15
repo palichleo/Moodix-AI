@@ -1,0 +1,557 @@
+//! Le corps envoyé au modèle de chat : la demande de la page vérifiée (`chatPayload`, `withoutImages` de
+//! server.mjs), les outils et ce que le serveur ajoute aux messages (`includeTools`), puis la forme du service qui
+//! répond (`localRequest` de lib/llm-profiles.mjs ; `remoteBody`, `lighterBody` de lib/chat-model.mjs).
+//!
+//! Tout se calcule des données reçues : la conversation, les prises et les références du projet, les workflows.
+//! Rien ici ne lit le disque ni le réseau : l'appelant (la boucle de l'agent) les lit et les donne.
+
+use serde_json::{Map, Value, json};
+
+use crate::avis::{Avis, avis_demandes, outil_avis, prises_marquees, texte_des_avis};
+use crate::catalogue::Catalogue;
+use crate::formulation::{Formulation, contexte_des_prises, ecran, messages_capables, resultats_locaux};
+use crate::images::{avec_images_demandees, images_demandees};
+use crate::listees::{LISTEES, sources_listees};
+use crate::references::{ids_et_numeros, outil_references_capable, outil_references_local, texte_du_catalogue};
+use crate::sorties::{outil_sortie, outil_sortie_capable};
+use crate::valeur::{champ, ecrit_par_l_utilisateur, entier, liste, role_est, texte, vaut, vrai};
+use moodix_core::{Code, Probleme};
+
+/// Les lectures d'images qu'un tour peut faire (`READS_PER_TURN`).
+pub const LECTURES_PAR_TOUR: i64 = 8;
+/// Un texte d'un message, au plus, en unités UTF-16.
+const TEXTE_MAX: usize = 200_000;
+
+/// `withoutImages` : pour un modèle distant qui ne voit pas les images, celles de la conversation dites en mots.
+pub fn sans_images(entree: &Value) -> Value {
+    let Some(messages) = champ(Some(entree), "messages").and_then(Value::as_array) else {
+        return entree.clone();
+    };
+    let dite = json!({"type": "text", "text": "[Image jointe non montrée : ce modèle ne voit pas les images.]"});
+    let image = |partie: &Value| vaut(Some(partie), "type", "image_url");
+    let messages: Vec<Value> = messages
+        .iter()
+        .map(|message| match champ(Some(message), "content") {
+            Some(Value::Array(parties)) if parties.iter().any(image) => {
+                let mut nouveau = message.as_object().cloned().unwrap_or_default();
+                let parties: Vec<Value> = parties
+                    .iter()
+                    .map(|p| if image(p) { dite.clone() } else { p.clone() })
+                    .collect();
+                nouveau.insert("content".into(), Value::Array(parties));
+                Value::Object(nouveau)
+            }
+            _ => message.clone(),
+        })
+        .collect();
+    let mut sortie = entree.as_object().cloned().unwrap_or_default();
+    sortie.insert("messages".into(), Value::Array(messages));
+    Value::Object(sortie)
+}
+
+/// Les premiers octets d'un texte base64 (assez pour une signature).
+fn debut_base64(texte: &str) -> Vec<u8> {
+    let valeur = |c: u8| -> Option<u32> {
+        match c {
+            b'A'..=b'Z' => Some(u32::from(c - b'A')),
+            b'a'..=b'z' => Some(u32::from(c - b'a') + 26),
+            b'0'..=b'9' => Some(u32::from(c - b'0') + 52),
+            b'+' => Some(62),
+            b'/' => Some(63),
+            _ => None,
+        }
+    };
+    let mut octets = Vec::new();
+    let (mut tampon, mut bits) = (0u32, 0u32);
+    for c in texte.bytes().take(16) {
+        let Some(v) = valeur(c) else { break };
+        tampon = (tampon << 6) | v;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            octets.push(((tampon >> bits) & 0xFF) as u8);
+        }
+    }
+    octets
+}
+
+/// Une image jointe vérifiée (`image_url` d'un message de l'utilisateur).
+fn image_verifiee(partie: &Value) -> Result<Value, Probleme> {
+    let adresse = texte(champ(Some(partie), "image_url"), "url");
+    let Some(adresse) = adresse.filter(|a| image_locale(a)) else {
+        return Err(Probleme::new(Code::AgentImagesLocalesSeulement));
+    };
+    let virgule = adresse.find(',').map_or(0, |v| v + 1);
+    let donnees = &adresse[virgule..];
+    let utiles = donnees.trim_end_matches('=').len();
+    if utiles * 3 / 4 > 5 * 1024 * 1024 {
+        return Err(Probleme::new(Code::AgentImageTropLourde));
+    }
+    let octets = debut_base64(donnees);
+    let png = octets.len() >= 8 && octets[..8] == [137, 80, 78, 71, 13, 10, 26, 10];
+    let jpeg = octets.len() >= 3 && octets[..3] == [255, 216, 255];
+    if (!png && !jpeg)
+        || (adresse.starts_with("data:image/png") && !png)
+        || (adresse.starts_with("data:image/jpeg") && !jpeg)
+    {
+        return Err(Probleme::new(Code::AgentImageInvalide));
+    }
+    Ok(json!({"type": "image_url", "image_url": {"url": adresse}}))
+}
+
+/// `^data:image/(png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$`.
+fn image_locale(adresse: &str) -> bool {
+    let reste = adresse
+        .strip_prefix("data:image/png;base64,")
+        .or_else(|| adresse.strip_prefix("data:image/jpeg;base64,"));
+    let Some(reste) = reste else { return false };
+    let sans = reste.trim_end_matches('=');
+    let egaux = reste.len() - sans.len();
+    !sans.is_empty()
+        && egaux <= 2
+        && sans
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'+' || c == b'/')
+}
+
+/// `chatPayload(input, vision, maxOutputTokens, countOnly)` : la demande de la page vérifiée, sous la forme que
+/// llama.cpp lit. `max_sortie` : la plus longue réponse demandée (les réglages du modèle).
+pub fn charge(entree: &Value, vision: bool, max_sortie: &Value, pour_compter: bool) -> Result<Value, Probleme> {
+    let messages = champ(Some(entree), "messages").and_then(Value::as_array);
+    let Some(messages) = messages.filter(|m| !m.is_empty() && m.len() <= moodix_store::messages::MESSAGES_MAX) else {
+        return Err(Probleme::new(Code::AgentConversationTaille));
+    };
+    let mut verifies = Vec::with_capacity(messages.len());
+    for (rang, message) in messages.iter().enumerate() {
+        let role = texte(Some(message), "role");
+        let role_valide =
+            matches!(role, Some("system" | "user" | "assistant" | "tool")) && !(role == Some("system") && rang != 0);
+        let Some(objet) = message.as_object().filter(|_| role_valide) else {
+            return Err(Probleme::new(Code::AgentRoleInvalide));
+        };
+        let contenu = match objet.get("content") {
+            Some(Value::String(t)) => {
+                if moodix_store::js::longueur(t) > TEXTE_MAX {
+                    return Err(Probleme::new(Code::AgentMessageTropLong));
+                }
+                Value::String(t.clone())
+            }
+            Some(Value::Array(parties)) if !parties.is_empty() && parties.len() <= 65 && role == Some("user") => {
+                let mut images = 0;
+                let mut gardees = Vec::with_capacity(parties.len());
+                for partie in parties {
+                    if vaut(Some(partie), "type", "text")
+                        && let Some(t) =
+                            texte(Some(partie), "text").filter(|t| moodix_store::js::longueur(t) <= TEXTE_MAX)
+                    {
+                        gardees.push(json!({"type": "text", "text": t}));
+                        continue;
+                    }
+                    if !vaut(Some(partie), "type", "image_url") || !vision {
+                        return Err(Probleme::new(Code::AgentImageSansVision));
+                    }
+                    images += 1;
+                    if images > 64 {
+                        return Err(Probleme::new(Code::AgentTropDImages));
+                    }
+                    gardees.push(image_verifiee(partie)?);
+                }
+                Value::Array(gardees)
+            }
+            _ => return Err(Probleme::new(Code::AgentContenuInvalide)),
+        };
+        let mut resultat = Map::new();
+        resultat.insert("role".into(), json!(role));
+        resultat.insert("content".into(), contenu);
+        resultat.extend(moodix_store::messages::champs_natifs(objet)?);
+        if role == Some("assistant")
+            && let Some(raison) = objet.get("reasoning_content").and_then(Value::as_str)
+        {
+            if moodix_store::js::longueur(raison) > TEXTE_MAX {
+                return Err(Probleme::new(Code::AgentRaisonnementTropLong));
+            }
+            resultat.insert("reasoning_content".into(), json!(raison));
+        }
+        verifies.push(Value::Object(resultat));
+    }
+    let mut ouverts: Vec<Value> = Vec::new();
+    for message in &verifies {
+        if let Some(appels) = message.get("tool_calls").and_then(Value::as_array) {
+            if !ouverts.is_empty() {
+                return Err(Probleme::new(Code::AgentResultatManquant));
+            }
+            ouverts.extend(
+                appels
+                    .iter()
+                    .map(|appel| appel.get("id").cloned().unwrap_or(Value::Null)),
+            );
+        } else if role_est(message, "tool") {
+            let id = message.get("tool_call_id").cloned().unwrap_or(Value::Null);
+            let Some(rang) = ouverts.iter().position(|ouvert| *ouvert == id) else {
+                return Err(Probleme::new(Code::AgentResultatSansAppel));
+            };
+            ouverts.remove(rang);
+        } else if !ouverts.is_empty() {
+            return Err(Probleme::new(Code::AgentResultatManquant));
+        }
+    }
+    if !ouverts.is_empty() {
+        return Err(Probleme::new(Code::AgentResultatManquant));
+    }
+    let dernier = verifies.last();
+    let vide = dernier
+        .and_then(|d| d.get("content"))
+        .and_then(Value::as_str)
+        .is_some_and(|t| moodix_store::js::sans_espaces_autour(t).is_empty());
+    if !pour_compter && (!dernier.is_some_and(|d| role_est(d, "user") || role_est(d, "tool")) || vide) {
+        return Err(Probleme::new(Code::AgentEcrireUnMessage));
+    }
+    Ok(json!({
+        "model": "local",
+        "messages": moodix_store::messages::appels_uniques(&verifies),
+        "stream": true,
+        "stream_options": {"include_usage": true},
+        "temperature": 0.7,
+        "top_p": 0.95,
+        "top_k": 20,
+        "max_tokens": max_sortie,
+        "reasoning_format": "deepseek",
+        "chat_template_kwargs": {"enable_thinking": champ(Some(entree), "thinking") != Some(&Value::Bool(false))},
+    }))
+}
+
+/// Ce que `includeTools` lit du serveur, donné ici par l'appelant.
+/// Les autres projets qui ont des prises de ces avis, par avis : `(nom, nombre)`.
+pub type Ailleurs = Vec<(Avis, Vec<(String, usize)>)>;
+
+pub struct Contexte<'a> {
+    pub formulation: Formulation,
+    /// Le modèle voit les images (`chat.vision`).
+    pub vision: bool,
+    /// La demande de la page (`body`).
+    pub demande: &'a Value,
+    /// Les références actives du projet, rangées (`resources.catalog`, après `prune`), avec `uses` et `usedAt`.
+    pub references: &'a [Value],
+    /// Les créations de la conversation, la corbeille comprise (`gallery.list`), les plus récentes d'abord.
+    pub creations: &'a [Value],
+    /// Les prises du projet par leur numéro (`projectTakes`).
+    pub prises: &'a [Value],
+    /// Le nom du projet ('' : « Sans projet »).
+    pub nom_du_projet: &'a str,
+    /// Les autres projets qui ont des prises de ces avis (`markedElsewhere`).
+    pub ailleurs: &'a dyn Fn(&[Avis]) -> Ailleurs,
+    pub catalogue: Catalogue<'a>,
+    /// Les créations offertes au modèle (`generation.config.enabled`).
+    pub creations_offertes: bool,
+    /// Les outils déjà donnés dans ce tour, et le plus permis (`runtime.turns`, `maxIterations`).
+    pub tours: i64,
+    pub tours_max: i64,
+    /// Les images déjà lues dans ce tour (`readsOf`).
+    pub lectures: i64,
+}
+
+/// Ce que `includeTools` rend : les outils (vides : aucun), et les créations du dernier échange gardées.
+pub struct Outils {
+    pub definitions: Vec<Value>,
+}
+
+/// Les images que l'utilisateur a jointes, dans l'ordre où `{"image": n}` les désigne (`chatImageUrls`).
+pub fn images_jointes(messages: &[Value]) -> usize {
+    messages
+        .iter()
+        .filter(|m| ecrit_par_l_utilisateur(m))
+        .flat_map(|m| {
+            champ(Some(m), "content")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+        })
+        .filter(|partie| vaut(Some(partie), "type", "image_url"))
+        .count()
+}
+
+fn entree_de_sortie(creation: &Value) -> Value {
+    let sorties = liste(Some(creation), "outputs");
+    let media = texte(Some(creation), "mediaType")
+        .filter(|m| !m.is_empty())
+        .unwrap_or("image");
+    let parametres = champ(Some(creation), "parameters");
+    let mut objet = Map::new();
+    objet.insert("id".into(), champ(Some(creation), "id").cloned().unwrap_or(Value::Null));
+    objet.insert("mediaType".into(), json!(media));
+    objet.insert("count".into(), json!(sorties.len()));
+    if let Some(workflow) = champ(Some(creation), "workflowId") {
+        objet.insert("workflowId".into(), workflow.clone());
+    }
+    if let Some(prise) = sorties.first().and_then(|s| champ(Some(s), "take")) {
+        objet.insert("take".into(), prise.clone());
+    }
+    objet.insert(
+        "numbered".into(),
+        json!(
+            sorties
+                .iter()
+                .all(|s| vrai(champ(Some(s), "removed")) || entier(champ(Some(s), "take")).is_some())
+        ),
+    );
+    objet.insert(
+        "draft".into(),
+        json!(
+            texte(Some(creation), "mediaType") == Some("video")
+                && vaut(parametres, "stage", "draft")
+                && vrai(champ(parametres, "replay_args"))
+        ),
+    );
+    Value::Object(objet)
+}
+
+/// `includeTools(payload, body)` : les messages tels que le modèle les lit et les outils offerts, écrits dans
+/// `charge` (`messages`, `tools`, `tool_choice`, `parallel_tool_calls`).
+pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
+    let capable = contexte.formulation == Formulation::Capable;
+    let demande = contexte.demande;
+    let messages_page = liste(Some(demande), "messages");
+    let citees = moodix_store::references::cites::numeros_cites(messages_page);
+    let mut messages: Vec<Value> = liste(Some(charge), "messages").to_vec();
+    messages = if capable {
+        messages_capables(&messages, contexte.vision)
+    } else {
+        resultats_locaux(&messages)
+    };
+    let mut ecrit = messages_page.iter().rposition(ecrit_par_l_utilisateur);
+    let catalogue = texte_du_catalogue(contexte.references, &citees, contexte.formulation);
+    if !catalogue.is_empty() && !capable {
+        let systeme = messages.first().filter(|m| role_est(m, "system")).cloned();
+        match systeme {
+            Some(systeme) => {
+                let mut nouveau = systeme.as_object().cloned().unwrap_or_default();
+                let avant = crate::valeur::dit(champ(Some(&systeme), "content"));
+                nouveau.insert("content".into(), json!(format!("{avant}{catalogue}")));
+                messages[0] = Value::Object(nouveau);
+            }
+            None => {
+                messages.insert(0, json!({"role": "system", "content": catalogue}));
+                ecrit = ecrit.map(|rang| rang + 1);
+            }
+        }
+    }
+    let demandes = avis_demandes(messages_page);
+    let marquees = prises_marquees(contexte.prises, &demandes, if capable { 12 } else { LISTEES });
+    let manquants: Vec<Avis> = marquees
+        .iter()
+        .filter(|section| section.total == 0 && demandes.contains(&section.avis))
+        .map(|section| section.avis)
+        .collect();
+    let avis = if marquees.is_empty() {
+        String::new()
+    } else {
+        texte_des_avis(
+            &marquees,
+            contexte.formulation,
+            contexte.nom_du_projet,
+            &(contexte.ailleurs)(&manquants),
+        )
+    };
+    if !capable {
+        messages = crate::prises::appels_par_numeros(&messages, contexte.prises, &ids_et_numeros(contexte.references));
+    }
+    let dit = if capable {
+        format!(
+            "{catalogue}{}",
+            contexte_des_prises(
+                contexte.creations,
+                messages_page,
+                champ(Some(demande), "screen"),
+                champ(Some(demande), "lookedBefore")
+            )
+        )
+    } else {
+        String::new()
+    };
+    let ajout = format!("{dit}{avis}");
+    if !ajout.is_empty()
+        && let Some(rang) = ecrit.filter(|rang| *rang < messages.len())
+    {
+        let message = &messages[rang];
+        let mut nouveau = message.as_object().cloned().unwrap_or_default();
+        match champ(Some(message), "content") {
+            Some(Value::String(t)) => {
+                nouveau.insert("content".into(), json!(format!("{t}{ajout}")));
+            }
+            Some(Value::Array(parties)) => {
+                let mut parties = parties.clone();
+                parties.push(json!({"type": "text", "text": ajout.trim_start_matches(moodix_store::js::espace)}));
+                nouveau.insert("content".into(), Value::Array(parties));
+            }
+            _ => {}
+        }
+        messages[rang] = Value::Object(nouveau);
+    }
+    let ecran_ = ecran(champ(Some(demande), "screen"));
+    let avant = ecran(champ(Some(demande), "lookedBefore"));
+    let numeros_marques: Vec<i64> = marquees
+        .iter()
+        .flat_map(|section| section.prises.iter().filter_map(|p| entier(champ(Some(p), "take"))))
+        .collect();
+    let (creations, lues) = if capable {
+        (contexte.creations.to_vec(), Vec::new())
+    } else {
+        let listees = sources_listees(
+            contexte.creations,
+            contexte.prises,
+            messages_page,
+            ecran_.as_ref(),
+            avant.as_ref(),
+            &numeros_marques,
+            LISTEES,
+        );
+        (listees.creations, listees.lues)
+    };
+    let mut definitions: Vec<Value> = Vec::new();
+    let outils_permis = champ(Some(demande), "tools") != Some(&Value::Bool(false));
+    if contexte.creations_offertes && outils_permis && contexte.tours < contexte.tours_max {
+        let disponibles = json!({
+            "images": images_jointes(messages_page),
+            "resources": contexte.references.iter().map(|item| {
+                let mut objet = Map::new();
+                for cle in ["id", "type", "reference"] {
+                    if let Some(v) = champ(Some(item), cle) { objet.insert(cle.into(), v.clone()); }
+                }
+                Value::Object(objet)
+            }).collect::<Vec<_>>(),
+            "takes": contexte.prises.iter().map(|p| json!({"take": champ(Some(p), "take"), "mediaType": champ(Some(p), "mediaType")})).collect::<Vec<_>>(),
+            "outputs": creations.iter().filter(|c| vaut(Some(c), "provider", "native")).map(entree_de_sortie).collect::<Vec<_>>(),
+        });
+        let faites = contexte.catalogue.definitions(Some(&disponibles), contexte.formulation);
+        let video = faites
+            .outils
+            .iter()
+            .any(|outil| outil["function"]["name"] == "create_video");
+        definitions.extend(faites.outils);
+        if video {
+            definitions.push(crate::film::outil_film(capable, faites.clips.as_ref()));
+        }
+        definitions.extend(crate::remarques::outils_des_prises(messages_page, capable));
+        if let Some(outil) = outil_avis(messages_page, capable) {
+            definitions.push(outil);
+        }
+        if !capable {
+            avec_images_demandees(&mut definitions, images_demandees(messages_page));
+        }
+    }
+    let lectures_permises =
+        champ(Some(demande), "resources") != Some(&Value::Bool(false)) && contexte.lectures < LECTURES_PAR_TOUR;
+    if capable {
+        if contexte.vision && lectures_permises {
+            definitions.push(outil_references_capable());
+            definitions.push(outil_sortie_capable());
+        }
+    } else if !contexte.references.is_empty() && contexte.vision && lectures_permises {
+        definitions.push(outil_references_local(
+            contexte.references,
+            LECTURES_PAR_TOUR - contexte.lectures,
+        ));
+    }
+    if !capable
+        && contexte.vision
+        && lectures_permises
+        && let Some(outil) = outil_sortie(&creations, &lues)
+    {
+        definitions.push(outil);
+    }
+    if let Some(objet) = charge.as_object_mut() {
+        objet.insert("messages".into(), Value::Array(messages));
+        if !definitions.is_empty() {
+            objet.insert("tools".into(), Value::Array(definitions.clone()));
+            objet.insert("tool_choice".into(), json!("auto"));
+            objet.insert("parallel_tool_calls".into(), json!(false));
+        }
+    }
+    Outils { definitions }
+}
+
+/// Une connexion distante « compatible OpenAI », telle que le corps la lit.
+pub struct Connexion<'a> {
+    pub preset: &'a str,
+    pub model: &'a str,
+    pub effort: &'a str,
+}
+
+/// `remoteBody(body, connection, { brief })`.
+pub fn corps_distant(corps: &Value, connexion: &Connexion<'_>, bref: bool) -> Value {
+    let mut reste = corps.as_object().cloned().unwrap_or_default();
+    let modeles = reste.shift_remove("chat_template_kwargs");
+    for cle in ["reasoning_format", "top_k", "model", "thinking"] {
+        reste.shift_remove(cle);
+    }
+    let messages: Vec<Value> = liste(Some(corps), "messages")
+        .iter()
+        .map(|message| {
+            let mut sans = message.as_object().cloned().unwrap_or_default();
+            sans.shift_remove("reasoning_content");
+            Value::Object(sans)
+        })
+        .collect();
+    let mut resultat = reste;
+    resultat.insert("model".into(), json!(connexion.model));
+    resultat.insert("messages".into(), Value::Array(messages));
+    resultat.shift_remove("max_tokens");
+    if bref {
+        let cle = if connexion.preset == "openai" {
+            "max_completion_tokens"
+        } else {
+            "max_tokens"
+        };
+        resultat.insert(cle.into(), json!(400));
+    }
+    if connexion.preset == "openai" {
+        resultat.shift_remove("temperature");
+        resultat.shift_remove("top_p");
+    }
+    if connexion.preset == "mistral" {
+        resultat.shift_remove("stream_options");
+    }
+    let sans_reflexion = champ(modeles.as_ref(), "enable_thinking") == Some(&Value::Bool(false));
+    let effort = if bref && !connexion.effort.is_empty() {
+        "none"
+    } else if sans_reflexion && !connexion.effort.is_empty() {
+        "low"
+    } else {
+        connexion.effort
+    };
+    if !effort.is_empty() && connexion.preset == "openrouter" {
+        resultat.insert("reasoning".into(), json!({"effort": effort}));
+    }
+    Value::Object(resultat)
+}
+
+/// `lighterBody(body, level)` : 0 entier ; 1 sans les champs qu'un service peut ne pas connaître ; 2 le plus léger.
+pub fn corps_allege(corps: &Value, niveau: u8) -> Value {
+    let Some(objet) = corps.as_object() else {
+        return corps.clone();
+    };
+    match niveau {
+        0 => corps.clone(),
+        1 => {
+            let mut reste = objet.clone();
+            for cle in ["temperature", "top_p", "stream_options"] {
+                reste.shift_remove(cle);
+            }
+            Value::Object(reste)
+        }
+        _ => {
+            let mut leger = Map::new();
+            for cle in ["model", "messages", "stream", "tools", "tool_choice"] {
+                if let Some(valeur) = objet.get(cle) {
+                    leger.insert(cle.into(), valeur.clone());
+                }
+            }
+            Value::Object(leger)
+        }
+    }
+}
+
+/// Le corps tel que le modèle local le reçoit (`localRequest` du profil de son architecture, lib/llm-profiles.mjs).
+pub fn corps_local(architecture: Option<moodix_models::profils::Architecture>, charge: &Value) -> Value {
+    moodix_models::profils::requete_locale(architecture, charge)
+}
