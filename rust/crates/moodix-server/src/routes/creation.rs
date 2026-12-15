@@ -16,7 +16,6 @@ pub fn routes() -> Router<Etat> {
 pub const NON_PORTEES: &[RouteConnue] = &[
     get("/media/job-preview/{travail}/{image}", Creation, 5),
     get("/api/studio", Creation, 5),
-    post("/api/studio/preset", Creation, 5),
     get("/api/studio/maquette", Creation, 5),
     get("/api/studio/scene/{scene}", Creation, 5),
     post("/api/studio/scene", Creation, 5),

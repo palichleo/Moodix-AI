@@ -11,6 +11,7 @@ pub mod erreur;
 pub mod evenements;
 pub mod fichiers;
 pub mod file;
+pub mod formats;
 pub mod json;
 pub mod textes;
 

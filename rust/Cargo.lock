@@ -1413,8 +1413,10 @@ dependencies = [
 name = "moodix-create"
 version = "0.7.0-dev"
 dependencies = [
+ "moodix-core",
  "serde",
  "serde_json",
+ "unicode-normalization",
 ]
 
 [[package]]
@@ -1492,6 +1494,7 @@ dependencies = [
  "moodix-core",
  "moodix-machine",
  "moodix-net",
+ "rand",
  "regex",
  "serde",
  "serde_json",

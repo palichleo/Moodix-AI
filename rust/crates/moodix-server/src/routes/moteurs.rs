@@ -20,7 +20,6 @@ pub const NON_PORTEES: &[RouteConnue] = &[
     post("/api/stop", Moteurs, 4),
     post("/api/memory/free", Moteurs, 4),
     post("/api/studio/release", Moteurs, 4),
-    post("/api/generation/test", Moteurs, 4),
     get("/api/dictation", Moteurs, 4),
     post("/api/dictation/transcribe", Moteurs, 4),
     post("/api/dictation/download", Moteurs, 4),

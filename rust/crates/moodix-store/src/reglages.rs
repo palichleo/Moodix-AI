@@ -22,6 +22,16 @@ pub enum Cle {
     Modeles,
     /// Les fichiers des prises effacées que Windows tenait encore, réessayés (effacements.json).
     Effacements,
+    /// Le registre des fichiers des modèles d'une création (generation-assets.json).
+    FichiersGeneration,
+    /// L'état des workflows : modifications, cachés, parties changées (workflow-natives.json).
+    EtatWorkflows,
+    /// Les réglages gardés par le Studio pour chaque modèle (studio-presets.json).
+    PrereglagesStudio,
+    /// La dernière durée de chaque création, par workflow et par taille (generation-timing.json).
+    DureesGeneration,
+    /// Les versions des modèles choisies, leurs réglages et « Proposé à Moodix AI » (model-versions.json).
+    VersionsModeles,
 }
 
 impl Cle {
@@ -33,6 +43,11 @@ impl Cle {
             Cle::Consignes => "consignes",
             Cle::Modeles => "models",
             Cle::Effacements => "effacements",
+            Cle::FichiersGeneration => "generation-assets",
+            Cle::EtatWorkflows => "workflow-natives",
+            Cle::PrereglagesStudio => "studio-presets",
+            Cle::DureesGeneration => "generation-timing",
+            Cle::VersionsModeles => "model-versions",
         }
     }
 }
