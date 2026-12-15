@@ -489,3 +489,47 @@ async fn arreter_apres_le_fichier_entier_range_la_prise_sinon_rien() {
     assert_eq!(prises_de(&banc).await.len(), 1, "aucune prise d'un fichier pas entier");
     assert!(en_cours(&banc).await.is_empty());
 }
+
+/// Entre deux images d'une série du Chat, la page tarde : le modèle de chat revient. L'image suivante demandée pendant
+/// ce retour l'attend (`await this.returning`), au lieu de lui reprendre la carte pendant qu'il se charge.
+#[tokio::test]
+async fn l_image_suivante_d_une_serie_attend_le_modele_de_chat_qui_revient() {
+    let dossier = tempfile::tempdir().unwrap();
+    let chat = std::sync::Arc::new(commun::ChatFaux::new(Duration::from_millis(300)));
+    let banc = commun::banc_avec_chat(dossier.path(), chat.clone());
+    let premiere = banc
+        .createur
+        .proposer(
+            &[appel(
+                "create_image",
+                json!({ "prompt": "Un chat", "series": ["Un chien"], "workflow": workflow_de("krea2") }),
+            )],
+            Contexte {
+                conversation: CONVERSATION.into(),
+                tour: uuid::Uuid::new_v4().to_string(),
+                ..Contexte::default()
+            },
+        )
+        .await
+        .unwrap();
+    let serie = premiere["series"]["id"].as_str().unwrap().to_string();
+    banc.createur
+        .accepter(Acceptation {
+            studio: false,
+            ..accepter(&premiere, "")
+        })
+        .await
+        .unwrap();
+    assert_eq!(attendre(&banc).await["state"], "done");
+    assert_eq!(
+        chat.journal(),
+        vec!["cédé"],
+        "il reste hors de la carte entre deux images"
+    );
+    // Plus de 50 ms sans image suivante : il revient (300 ms).
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert_eq!(chat.journal(), vec!["cédé", "revient"]);
+    banc.createur.suivante(&serie).await.unwrap();
+    chat.noter("suivante");
+    assert_eq!(chat.journal(), vec!["cédé", "revient", "revenu", "suivante"]);
+}

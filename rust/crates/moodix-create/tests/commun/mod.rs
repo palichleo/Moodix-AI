@@ -190,7 +190,7 @@ pub struct MondeFaux {
     pub fichiers: FauxFichiers,
     pub capacites: Map<String, Value>,
     pub moteur: Arc<MoteurFaux>,
-    pub chat: PasDeModeleLocal,
+    pub chat: Arc<dyn ModeleDeChat>,
 }
 
 impl Monde for MondeFaux {
@@ -234,7 +234,7 @@ impl Monde for MondeFaux {
     }
 
     fn chat(&self) -> &dyn ModeleDeChat {
-        &self.chat
+        self.chat.as_ref()
     }
 
     fn image_de_video(&self, _chemin: PathBuf, _laquelle: Laquelle) -> Futur<'_, Result<ImageFixe, Probleme>> {
@@ -258,6 +258,11 @@ pub struct Banc {
 
 /// Un créateur sur ce dossier (un second lancement prend le même).
 pub fn banc_dans(dossier: &Path) -> Banc {
+    banc_avec_chat(dossier, Arc::new(PasDeModeleLocal))
+}
+
+/// Un créateur sur ce dossier, avec ce modèle de chat.
+pub fn banc_avec_chat(dossier: &Path, chat: Arc<dyn ModeleDeChat>) -> Banc {
     let donnees = dossier.join("donnees");
     let sorties = dossier.join("sorties");
     std::fs::create_dir_all(&donnees).unwrap();
@@ -292,7 +297,7 @@ pub fn banc_dans(dossier: &Path) -> Banc {
         fichiers: FauxFichiers { racine },
         capacites,
         moteur: moteur.clone(),
-        chat: PasDeModeleLocal,
+        chat,
     });
     let file = File::new(None);
     let createur = Createur::new(
@@ -335,4 +340,60 @@ pub fn workflow_de(famille: &str) -> String {
 /// Le monde factice d'un banc.
 pub fn monde_de(banc: &Banc) -> Arc<MondeFaux> {
     banc.monde.clone()
+}
+
+/// Un modèle de chat de cet ordinateur : il laisse la carte, et met `retour` à revenir ; ce qu'il fait est noté.
+pub struct ChatFaux {
+    pub arrete: std::sync::atomic::AtomicBool,
+    pub retour: std::time::Duration,
+    pub journal: Mutex<Vec<&'static str>>,
+}
+
+impl ChatFaux {
+    pub fn new(retour: std::time::Duration) -> Self {
+        ChatFaux {
+            arrete: std::sync::atomic::AtomicBool::new(false),
+            retour,
+            journal: Mutex::new(Vec::new()),
+        }
+    }
+
+    pub fn noter(&self, quoi: &'static str) {
+        self.journal.lock().unwrap().push(quoi);
+    }
+
+    pub fn journal(&self) -> Vec<&'static str> {
+        self.journal.lock().unwrap().clone()
+    }
+}
+
+impl ModeleDeChat for ChatFaux {
+    fn local(&self) -> bool {
+        true
+    }
+
+    fn arrete(&self) -> bool {
+        self.arrete.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn ceder(&self) -> Futur<'_, bool> {
+        Box::pin(async {
+            self.noter("cédé");
+            !self.arrete.swap(true, std::sync::atomic::Ordering::SeqCst)
+        })
+    }
+
+    fn reprendre(&self, _etait: bool) -> Futur<'_, Result<(), Probleme>> {
+        Box::pin(async {
+            self.noter("revient");
+            tokio::time::sleep(self.retour).await;
+            self.arrete.store(false, std::sync::atomic::Ordering::SeqCst);
+            self.noter("revenu");
+            Ok(())
+        })
+    }
+
+    fn octets(&self) -> u64 {
+        1
+    }
 }

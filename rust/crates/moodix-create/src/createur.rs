@@ -146,6 +146,8 @@ pub(crate) struct Interieur {
     pub monde: Arc<dyn Monde>,
     pub etat: Mutex<Etat>,
     pub fermeture: AtomicBool,
+    /// Tenu le temps que le modèle de chat revient après une série arrêtée (`returning`) : l'image suivante l'attend.
+    pub retour: tokio::sync::Mutex<()>,
 }
 
 /// Le créateur. Se clone : toutes les copies parlent du même.
@@ -159,6 +161,7 @@ impl Createur {
             monde,
             etat: Mutex::new(Etat::default()),
             fermeture: AtomicBool::new(false),
+            retour: tokio::sync::Mutex::new(()),
         }))
     }
 
