@@ -1,8 +1,6 @@
 //! Le moteur Python des créations (étape 4, `moodix_engines::python`) : le premier lancement (`/api/setup` :
 //! Python et ses bibliothèques, le dossier des modèles et son disque) et la préparation de l'environnement
 //! (`/api/setup/python`). Ici aussi : le moteur assemblé au lancement du serveur, et son état dit sur le fil.
-//!
-//! Porter une route : l'ajouter dans `routes()` et la retirer de `NON_PORTEES` de son domaine, dans le même commit.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

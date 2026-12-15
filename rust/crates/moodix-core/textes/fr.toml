@@ -18,7 +18,6 @@
 "json-invalide" = "Le JSON reçu est invalide."
 "objet-json-attendu" = "Un objet JSON est attendu."
 
-"route-non-portee" = "Le nouveau serveur ne sait pas encore faire cela ({route}, étape {etape} du portage)."
 
 "application-fermeture" = "L’application est en cours de fermeture."
 "instance-changee" = "L’instance à relancer a changé."
@@ -482,6 +481,11 @@
 "boucle-rien-a-regenerer" = "Aucun message à renvoyer dans cette conversation."
 "boucle-identifiant-de-sortie" = "Identifiant de sortie invalide."
 "boucle-index-de-sortie" = "Index de sortie invalide."
+"galerie-analyse-invalide" = "Analyse de galerie invalide."
+"copies-analyse-invalides" = "Copies d’analyse invalides."
+"resolutions-sortie-invalides" = "Résolutions de sortie invalides."
+"images-video-invalides" = "Images vidéo invalides."
+"boucle-creation-remplacee" = "La génération suivie a été remplacée par une autre tâche."
 "boucle-creation-pas-encore" = "Les créations demandées depuis le chat ne sont pas encore prises en charge par ce serveur."
 "boucle-modele-interrompu" = "Le démarrage du modèle a été interrompu. Votre message a été conservé."
 # Le catalogue des workflows (lib/native-workflows.mjs) : un réglage refusé, dit sous le nom que Paramètres › Modèles lui donne.

@@ -33,6 +33,7 @@ pub mod reprise;
 pub mod revision;
 pub mod series;
 pub mod styles;
+pub mod suivi;
 pub mod travail;
 
 pub use createur::{Createur, OptionsCreateur};

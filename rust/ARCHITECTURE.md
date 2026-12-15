@@ -93,9 +93,11 @@ Règles :
 
 **Toutes les routes d'aujourd'hui gardent leur chemin, leur méthode et la forme de leur JSON** : la page n'en sait
 rien. L'inventaire complet (191 routes de `server.mjs`, `lib/voice-routes.mjs`, `lib/model-routes.mjs`,
-`lib/cloud/creations.mjs`) est le code lui-même : `NON_PORTEES` de chaque fichier de `routes/`, avec méthode,
-chemin, domaine et étape. Une route pas encore portée répond **501** avec `"code": "route-non-portee"` ; un essai
-du serveur appelle chacune et vérifie le 501 (une route portée et oubliée dans la liste le fait échouer).
+`lib/cloud/creations.mjs`) est porté en entier (le 15/12) ; leur liste, méthode et chemin, est gardée dans
+`moodix-server/tests/anciennes-routes.txt`, et un essai du serveur vérifie que chacune répond autre chose que 404 (celles
+qui agissent hors du dossier de données, une fenêtre, le navigateur, un téléchargement, la relance, et les médias,
+dont un fichier absent répond 404 comme un chemin inconnu : leur route est cherchée dans le code). Ce qu'aucune route
+ne prend : `ailleurs.rs` (un fichier de la page, ou ce que l'ancien serveur répondait).
 
 | Domaine (fichier) | Crate | Étape | Routes |
 |---|---|---|---|

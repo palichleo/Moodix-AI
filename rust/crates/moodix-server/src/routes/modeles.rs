@@ -1,8 +1,6 @@
 //! Les modèles (étape 3, `moodix-models`) : « Vos LLM », les téléchargements des modèles et leurs licences ; la page
 //! Modèles ; la table des usages : `capacites.rs`. llama.cpp et le LLM conseillé : `llama.rs`.
 //!
-//! Porter une route : l'ajouter dans `routes()` et la retirer de `NON_PORTEES`, dans le même commit.
-//!
 //! Ce que ces routes ne font pas encore : relancer le modèle de chat après un choix ou un retrait (les moteurs,
 //! étape 4 : aucun ne tourne encore) et rendre le chat au modèle local après un choix (`chat.use(null)`, étape 6).
 
@@ -28,7 +26,6 @@ use serde_json::{Map, Value, json};
 
 use crate::corps;
 use crate::etat::Etat;
-use crate::inventaire::RouteConnue;
 use crate::reponse::{Resultat, json};
 
 pub fn routes() -> Router<Etat> {
@@ -44,10 +41,6 @@ pub fn routes() -> Router<Etat> {
         .route("/api/downloads/token", route_post(jeton))
         .route("/api/model-licenses", route_get(licences))
 }
-
-/// Les routes de l'ancien serveur que ce domaine n'a pas encore portées : elles répondent 501.
-#[rustfmt::skip]
-pub const NON_PORTEES: &[RouteConnue] = &[];
 
 /// Ce que le domaine des modèles tient pour toute la vie du serveur.
 pub struct Modeles {

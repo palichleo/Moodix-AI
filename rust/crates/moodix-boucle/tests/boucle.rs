@@ -115,6 +115,10 @@ impl Modeles for FauxModeles {
         false
     }
 
+    fn pret(&self) -> bool {
+        true
+    }
+
     fn catalogue(&self) -> BoxFuture<'_, Result<CatalogueDuChat, Probleme>> {
         async {
             Ok(CatalogueDuChat {
@@ -153,6 +157,7 @@ fn monde_sur(dossier: tempfile::TempDir, reponses: Vec<Ecrite>) -> Monde {
         file: File::new(Some(fil.clone())),
         fil,
         modeles: Arc::new(FauxModeles(modele.clone())),
+        creations: Arc::new(moodix_boucle::creations::SansCreations),
     });
     Monde {
         _dossier: dossier,

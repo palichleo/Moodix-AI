@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 moodix-agent.workspace = true
 moodix-core.workspace = true
+moodix-create.workspace = true
 moodix-distants.workspace = true
 moodix-engines.workspace = true
 moodix-models.workspace = true

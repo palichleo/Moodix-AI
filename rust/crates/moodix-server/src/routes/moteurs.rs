@@ -1,7 +1,5 @@
 //! Les moteurs (étape 4, `moodix-engines`) : le chat local (démarrer, arrêter, ses réglages), la mémoire rendue, la
 //! dictée et la voix ; et ce qu'une création demande d'eux quand elle prend la carte.
-//!
-//! Porter une route : l'ajouter dans `routes()` et la retirer de `NON_PORTEES`, dans le même commit.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError, RwLock};
@@ -31,7 +29,6 @@ use tokio::sync::Notify;
 
 use crate::corps;
 use crate::etat::Etat;
-use crate::inventaire::RouteConnue;
 use crate::reponse::{Resultat, json};
 
 pub fn routes() -> Router<Etat> {
@@ -58,11 +55,6 @@ pub fn routes() -> Router<Etat> {
         .route("/api/voice/cancel", route_post(voix_annuler))
         .route("/api/voice/settings", route_post(voix_reglages))
 }
-
-/// Les routes de l'ancien serveur que ce domaine n'a pas encore portées : elles répondent 501.
-#[rustfmt::skip]
-pub const NON_PORTEES: &[RouteConnue] = &[
-];
 
 /// Les moteurs du serveur : le modèle de chat, la dictée, la voix.
 pub struct Moteurs {
