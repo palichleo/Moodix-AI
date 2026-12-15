@@ -439,6 +439,19 @@ else {
       // Partie, elle continue chez le service et sera payée : sa ligne reste comptée (« unknown », son estimation).
       verifier('… arrêtée pendant qu’elle se fait : le tour s’arrête, envoyée une fois, sa ligne gardée', fin.etat === 'interrompu' && dit.status === 'cancelled' && envoyees() === 2 && (await registre()).sort().join() === 'done,unknown', `${fin.etat} ${dit.status} ${envoyees()} ${await registre()}`);
     }
+    await api.lire('/api/capabilities/default', { usage: 'video', model: null });
+  }
+  // 22. Une image de cet ordinateur après une création cloud : suivie jusqu'à sa fin. La création cloud finie passait
+  // devant elle dès qu'elle était faite (`/api/tools/job`), et le tour la disait « remplacée par une autre tâche ».
+  {
+    await seules(true);
+    const conversation = numero(7);
+    const { corps: tour } = await api.tour(conversation, 'Une image. ' + image('A paper boat on a pond'));
+    const fin = await api.attendre(tour.id, ['fini', 'echec', 'interrompu'], 90000);
+    const dit = await resultat(conversation);
+    const job = (await api.lire('/api/tools/job')).corps;
+    verifier('une image après une création cloud : suivie jusqu’à sa fin, la dernière création dite', fin.etat === 'fini' && dit.status === 'success' && job?.cloud === undefined && job?.conversationId === conversation, `${fin.etat} ${fin.fin?.erreur ?? ''} ${dit.status}`);
+    await seules(false);
   }
 }
 

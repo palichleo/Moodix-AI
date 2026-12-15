@@ -162,10 +162,10 @@ impl Creations for CreationsDuServeur {
 
     fn travail(&self) -> Option<Value> {
         let etat = self.etat().ok()?;
-        let locale = etat.createur.etat_dit(true);
-        match locale.filter(|_| etat.createur.active() || etat.distant.travail().is_none()) {
-            Some(vue) => Some(vue),
-            None => etat.distant.travail(),
+        match crate::routes::creation::derniere_creation(&etat, true)? {
+            crate::routes::creation::Derniere::Locale(vue) | crate::routes::creation::Derniere::Distante(vue) => {
+                Some(vue)
+            }
         }
     }
 

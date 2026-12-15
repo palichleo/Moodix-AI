@@ -672,13 +672,68 @@ async fn studio(State(etat): State<Etat>) -> Resultat {
     ok(&Value::Object(vue))
 }
 
+/// Ce que les vues des créations ont vu en dernier : l'identifiant de chacune, et laquelle est venue après l'autre.
+#[derive(Debug, Default)]
+pub struct DerniereCreation {
+    locale: Option<String>,
+    distante: Option<String>,
+    cloud: bool,
+}
+
+/// La création en cours ou la dernière, de cet ordinateur ou cloud (l'ancien serveur n'en avait qu'une, `runtime.job`).
+pub enum Derniere {
+    Locale(Value),
+    Distante(Value),
+}
+
+/// La dernière création : celle qui tourne ; sinon celle qui est apparue la dernière. Une création cloud finie ne
+/// passe plus devant une création de cet ordinateur faite après elle : la page et le tour qui la suivaient la disaient
+/// « remplacée par une autre tâche ».
+pub(crate) fn derniere_creation(etat: &Etat, avec_la_vue: bool) -> Option<Derniere> {
+    let locale = etat.createur.etat_dit(avec_la_vue);
+    let distante = etat.distant.travail();
+    let id = |vue: &Option<Value>| {
+        vue.as_ref()
+            .and_then(|vue| vue.get("id"))
+            .and_then(Value::as_str)
+            .map(str::to_string)
+    };
+    let (id_locale, id_distante) = (id(&locale), id(&distante));
+    let distante_en_cours = distante.as_ref().is_some_and(|t| {
+        !matches!(
+            t.get("state").and_then(Value::as_str),
+            Some("done" | "error" | "cancelled")
+        )
+    });
+    let cloud = {
+        let mut vue = etat.derniere_creation.lock().unwrap_or_else(PoisonError::into_inner);
+        if etat.createur.active() {
+            vue.cloud = false;
+        } else if distante_en_cours {
+            vue.cloud = true;
+        } else if id_locale.is_some() && id_locale != vue.locale {
+            vue.cloud = false;
+        } else if id_distante.is_some() && id_distante != vue.distante {
+            vue.cloud = true;
+        }
+        vue.locale = id_locale;
+        vue.distante = id_distante;
+        vue.cloud
+    };
+    match (cloud, locale, distante) {
+        (true, _, Some(distante)) | (false, None, Some(distante)) => Some(Derniere::Distante(distante)),
+        (_, Some(locale), _) => Some(Derniere::Locale(locale)),
+        (_, None, None) => None,
+    }
+}
+
 /// `GET /api/tools/job` : la création en cours ou la dernière, avec de quoi dessiner sa carte.
 async fn creation_en_cours(State(etat): State<Etat>, entetes: HeaderMap) -> Resultat {
     etat.createur.vu(&onglet(&entetes));
-    let locale = etat.createur.etat_dit(true);
-    let active_ici = etat.createur.active();
-    let Some(mut vue) = locale.filter(|_| active_ici || etat.distant.travail().is_none()) else {
-        return ok(&etat.distant.travail().unwrap_or(Value::Null));
+    let mut vue = match derniere_creation(&etat, true) {
+        None => return ok(&Value::Null),
+        Some(Derniere::Distante(vue)) => return ok(&vue),
+        Some(Derniere::Locale(vue)) => vue,
     };
     if let Some(fiche) = vue.get("record").cloned() {
         let lue = vue_de_prise(&etat, &fiche).await;
