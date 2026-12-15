@@ -58,19 +58,24 @@ pub fn noms(noms: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// L'heure et le jour d'une date comme un ZIP les écrit (depuis 1980), en temps universel.
+/// L'heure et le jour d'une date comme un ZIP les écrit (depuis 1980), à l'heure de cet ordinateur comme le font les
+/// outils d'archive (`dosTime`) ; avant 1980 ou illisible : le 1er janvier 1980.
 fn dos(date: Option<SystemTime>) -> (u16, u16) {
-    let secondes = date
-        .and_then(|date| date.duration_since(SystemTime::UNIX_EPOCH).ok())
-        .map_or(0, |duree| duree.as_secs() as i64);
-    let iso = crate::iso(secondes * 1000);
-    let nombre = |de: usize, a: usize| iso.get(de..a).and_then(|texte| texte.parse::<u16>().ok()).unwrap_or(0);
-    let annee = nombre(0, 4);
-    if annee < 1980 {
+    dos_dans(date, &jiff::tz::TimeZone::system())
+}
+
+fn dos_dans(date: Option<SystemTime>, zone: &jiff::tz::TimeZone) -> (u16, u16) {
+    let locale = date
+        .and_then(|date| jiff::Timestamp::try_from(date).ok())
+        .map(|instant| instant.to_zoned_datetime(zone.clone()))
+        .filter(|locale| locale.year() >= 1980);
+    let Some(locale) = locale else {
         return (0, (1 << 5) | 1);
-    }
-    let heure = (nombre(11, 13) << 11) | (nombre(14, 16) << 5) | (nombre(17, 19) / 2);
-    let jour = ((annee - 1980) << 9) | (nombre(5, 7) << 5) | nombre(8, 10);
+    };
+    let nombre = |valeur: i8| u16::try_from(valeur).unwrap_or(0);
+    let heure = (nombre(locale.hour()) << 11) | (nombre(locale.minute()) << 5) | (nombre(locale.second()) / 2);
+    let annee = u16::try_from(locale.year() - 1980).unwrap_or(0);
+    let jour = (annee << 9) | (nombre(locale.month()) << 5) | nombre(locale.day());
     (heure, jour)
 }
 
@@ -231,6 +236,25 @@ mod essais {
             noms(&donnes),
             ["nuit.png", "Nuit (2).png", "nuit (3).png", "clip", ".cache"]
         );
+    }
+
+    /// La date de chaque fichier à l'heure locale, comme l'ancien serveur l'écrivait (`getHours`, `getDate`).
+    #[test]
+    fn la_date_d_un_fichier_a_l_heure_locale() {
+        let paris = jiff::tz::TimeZone::get("Europe/Paris").unwrap();
+        let date = |texte: &str| Some(SystemTime::try_from(texte.parse::<jiff::Timestamp>().unwrap()).unwrap());
+        // 14 h 30 min 06 s le 14/07/2026 à Paris (heure d'été), 12 h 30 en temps universel.
+        assert_eq!(
+            dos_dans(date("2026-07-14T12:30:06Z"), &paris),
+            ((14 << 11) | (30 << 5) | 3, (46 << 9) | (7 << 5) | 14)
+        );
+        // Le 31/12 à 23 h 30 en temps universel est le 1er janvier à Paris.
+        assert_eq!(
+            dos_dans(date("2026-12-31T23:30:00Z"), &paris),
+            (30 << 5, (47 << 9) | (1 << 5) | 1)
+        );
+        assert_eq!(dos_dans(date("1979-06-01T12:00:00Z"), &paris), (0, (1 << 5) | 1));
+        assert_eq!(dos_dans(None, &paris), (0, (1 << 5) | 1));
     }
 
     #[tokio::test]

@@ -100,8 +100,10 @@ winapi-util = "0.1"
 # Les processus liés à Moodix sous Windows (moodix-machine : Job Object, fils suspendus).
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Threading"] }
 
-# Les fiches (étape 2) : les dates ISO 8601 comme `toISOString`, et l'heure locale du nom d'une création.
-time = { version = "0.3", features = ["formatting", "local-offset", "parsing"] }
+# Les dates ISO 8601 comme `toISOString` (en temps universel), et celles que lisent les services distants.
+time = { version = "0.3", features = ["formatting", "parsing"] }
+# Les dates à l'heure de cet ordinateur (son fuseau, changements d'heure compris), sur les trois systèmes.
+jiff = "1.1"
 
 [workspace.lints.rust]
 unsafe_code = "deny"

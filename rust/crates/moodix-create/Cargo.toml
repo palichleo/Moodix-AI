@@ -19,11 +19,11 @@ moodix-store.workspace = true
 base64.workspace = true
 futures-util.workspace = true
 hex.workspace = true
+jiff.workspace = true
 rusqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-time.workspace = true
 # La création : ses minuteurs, sa progression lue en route, l'identifiant de chaque proposition et de chaque prise.
 tokio.workspace = true
 tracing.workspace = true
