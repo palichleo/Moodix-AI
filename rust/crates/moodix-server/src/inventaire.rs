@@ -16,8 +16,6 @@ use crate::routes;
 /// À qui revient une route, et donc dans quel fichier de `routes/` et quelle partie elle sera portée.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Domaine {
-    /// Les modèles : bibliothèque, versions, téléchargements, llama.cpp (`moodix-models`).
-    Modeles,
     /// Les moteurs : chat local, dictée, voix, réglages des moteurs (`moodix-engines`).
     Moteurs,
     /// La création : propositions, Studio, cloud (`moodix-create`).

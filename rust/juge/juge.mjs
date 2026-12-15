@@ -138,13 +138,14 @@ async function journaux(dossiers, noms, ctx) {
 async function derouler(scenario, sorte, choix, racine, relais) {
   const dossier = await mkdtemp(join(racine, `${scenario.nom}-${sorte}-`));
   const dossiers = await preparer(dossier, scenario.preparation ?? 'vide', { relais, faux: join(ici, 'faux') });
-  const distant = await lancerDistant(dossiers.journal);
-  // Les faux services de création cloud (OpenRouter, Runware), pour les scénarios qui les demandent.
+  // Les faux services de création cloud (OpenRouter, Runware), pour les scénarios qui les demandent, derrière le faux
+  // fournisseur : une seule adresse pour tous les services distants.
   const cloud = scenario.cloud ? await lancerCloud(dossiers.journal) : null;
+  const distant = await lancerDistant(dossiers.journal, { cloud: cloud?.base ?? null });
   const serveur = await demarrer(sorte === 'nouveau' ? 'nouveau' : 'ancien', dossiers, {
     depot,
     moodix: choix.nouveau,
-    cloud: cloud?.base ?? null,
+    fournisseurs: distant.base,
   });
   const ctx = normaliser.contexte([
     [dossiers.donnees, '<donnees>'],

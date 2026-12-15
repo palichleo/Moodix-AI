@@ -11,10 +11,11 @@ Sortes :
 - **J+F** : scénario avec les faux programmes du juge (`faux/`, lancés par le relais) au lieu des fonctions injectées
   (`spawnProcess`, `generationWorker`, `dictation`, `voice`, `takeFilm`, `importSound`, `reelEncode`, `readGpus` →
   un faux `nvidia-smi`).
-- **J+D** : avec un faux fournisseur distant (`faux/distant.mjs` ; pour les créations cloud, `faux/cloud.mjs`, avec
-  `cloud: true` dans le scénario). L'ancien serveur le vise par les options de `createApplication` (`cloud`, `claude`,
-  `openrouter`, `chatgpt`), le nouveau par `MOODIX_FOURNISSEURS=http://127.0.0.1:<port>`, chaque service sous son
-  chemin, lu par une compilation de mise au point seulement (rust/ARCHITECTURE.md § 10).
+- **J+D** : avec un faux fournisseur distant (`faux/distant.mjs`, une seule adresse pour tous les services : le chat
+  compatible OpenAI sous `/v1`, Claude sous `/anthropic` ; les créations cloud, `faux/cloud.mjs`, sous `/openrouter` et
+  `/runware` quand le scénario dit `cloud: true`). L'ancien serveur le vise par les options de `createApplication`
+  (`cloud`, `claude`, `openrouter`, `chatgpt`), le nouveau par `MOODIX_FOURNISSEURS=http://127.0.0.1:<port>`, chaque
+  service sous son chemin, lu par une compilation de mise au point seulement (rust/ARCHITECTURE.md § 10).
 - **Rust** : réécrit en essais Rust de sa crate : l'essai lit les fichiers que l'ancien serveur écrit (le nouveau
   écrit SQLite), ou remplace une pièce qu'aucun programme ne remplace (le choix de fichier du système, le navigateur
   ouvert, l'horloge).
@@ -106,11 +107,11 @@ Les scénarios déjà écrits (`scenarios/*.mjs`) couvrent une petite part de ch
 | conversation-title.mjs | 369 | J+F | `localTitles` : la carte supposée |
 | remarks-tool.mjs | 152 | J+F | |
 | montages-arrange-route.mjs | 169 | J+F | |
-| remote-chat.mjs | 1216 | J+D | |
-| remote-review.mjs | 414 | J+D | |
-| remote-second-review.mjs | 1346 | J+D | |
-| claude.mjs | 463 | J+D | |
-| openrouter.mjs | 481 | J+D | |
+| remote-chat.mjs | 1216 | J+D | ✓ en Rust (`moodix-distants/src/essais/`), routes : `moodix-server/tests/distants.rs` et `scenarios/agent.mjs` ; les tours du chat : avec la boucle |
+| remote-review.mjs | 414 | J+D | ✓ en Rust (`moodix-distants/src/essais/`) ; M4 (images dites en mots) : avec la boucle |
+| remote-second-review.mjs | 1346 | J+D | ✓ en Rust pour le serveur (`moodix-distants/src/essais/`) ; ceux de la page restent des essais de la page ; « Enrichir » : avec la boucle |
+| claude.mjs | 463 | J+D | ✓ en Rust (`moodix-distants/src/essais/claude.rs`, `corps.rs`) ; la bibliothèque n'existe plus (PORTAGE.md) |
+| openrouter.mjs | 481 | J+D | ✓ en Rust (`moodix-distants/src/essais/connexions.rs`), routes : `scenarios/agent.mjs` |
 
 ## Médias (étape 7, `scenarios/medias.mjs`)
 

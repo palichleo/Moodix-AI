@@ -18,8 +18,9 @@ Ce qui a été porté, et ce qui a été laissé de côté exprès : `rust/PORTA
 | `moodix-engines` | llama.cpp du chat, moteur Python des créations, dictée, voix | core, machine, net, models | 4 |
 | `moodix-media` | vignettes, ondes, films des prises, export des bobines avec FFmpeg, ZIP | core, machine, net | 7 |
 | `moodix-agent` | en fonctions pures (les données entrent, le texte sort) : le texte envoyé aux modèles, les outils et leur catalogue (le workflow d'un appel, le Studio), les passages dédiés | core, store, models | 5, 6 |
+| `moodix-distants` | les modèles de chat distants (ChatGPT, Claude, OpenRouter, « Autre service ») : connexions, clés au coffre, demandes et flux, l'interface `Fournisseur` | core, net, store, agent | 6 |
 | `moodix-create` | propositions, créations, séries, reprises, Studio, maquette, cloud (§ 11) | core, store, machine, models, engines, media, net, agent | 5 |
-| `moodix-boucle` | la boucle d'une demande au serveur (le tour, ses états, ses effets), les modèles distants | core, store, engines, net, agent, create | 6 |
+| `moodix-boucle` | la boucle d'une demande au serveur (le tour, ses états, ses effets) | core, store, engines, net, agent, create | 6 |
 | `moodix-server` | HTTP, sécurité, page, événements, routes, assemblage | toutes | 1, puis chaque étape |
 | `moodix` | le programme : `moodix serve` ; plus tard la fenêtre (`moodix-app`) | server | 1, 8 |
 | `moodix-app`, `moodix-setup` | la fenêtre Tauri (aujourd'hui `desktop/`), l'installeur | à venir | 8, 9 |
@@ -29,7 +30,7 @@ Règles :
   celles qui ne servent pas. Le tableau dit les dépendances prévues ; aucune flèche ne remonte (core ne dépend de
   rien, store ne connaît pas les moteurs, etc.).
 - Les routes HTTP d'un domaine vivent dans `moodix-server/src/routes/<domaine>.rs` (`donnees`, `machine`, `modeles`,
-  `moteurs`, `creation`, `agent`, `medias`, `installation`, `systeme`) : deux agents ne touchent jamais le même
+  `moteurs`, `creation`, `agent`, `distants`, `medias`, `installation`, `systeme`) : deux agents ne touchent jamais le même
   fichier. Une route appelle sa crate ; elle ne contient pas la logique du domaine.
 - Les bibliothèques (`[workspace.dependencies]`) : connues, entretenues, MIT / Apache-2.0 / BSD / ISC / Zlib /
   domaine public. `cargo deny check` (fichier `rust/deny.toml`) le vérifie, jamais GPL.
@@ -65,8 +66,18 @@ Règles :
   le service « Moodix ». Sans coffre (un Linux sans Secret Service) : un fichier `cles.json` du dossier des données,
   lisible par l'utilisateur seul (0600), et Paramètres le dit en clair (« Coffre du système indisponible : vos clés
   sont dans un fichier de vos données »). La page n'apprend jamais une clé, seulement qu'il y en a une.
-  Le module : `moodix_core::coffre` (`Coffre`, une entrée par `NomDeCle`), choisi au lancement (`Options::coffre`) ;
-  les essais et le juge (`MOODIX_COFFRE=memoire`) prennent un coffre en mémoire, jamais celui de l'utilisateur.
+  Le module : `moodix_core::coffre` (`Coffre`, une entrée par `NomDeCle`), choisi au lancement (`Options::coffre`,
+  `MOODIX_COFFRE` pour `serve` et `reprendre`) ; les essais prennent un coffre en mémoire (`memoire`), le juge
+  `cles.json` de son dossier de travail (`fichier` : la reprise et le serveur sont deux processus), jamais celui
+  de l'utilisateur. Les connexions du chat : une entrée pour Claude, une pour OpenRouter (un fournisseur de la liste
+  n'a qu'une connexion), une par connexion d'un autre service (`NomDeCle::Connexion(id)`) ; le compte ChatGPT est un
+  JSON dans l'entrée `chatgpt`.
+- **Fournisseurs distants pour les essais** : le faux fournisseur de § 10 (`moodix_net::service::faux_fournisseur`),
+  le même pour le chat et les créations cloud : `moodix_distants::adresses` y met Claude sous `/anthropic`, ChatGPT sous
+  `/chatgpt`, OpenRouter sous `/openrouter` ; aucun navigateur ne s'ouvre alors.
+- **Claude sans sa bibliothèque** : `@anthropic-ai/sdk` est remplacée par les mêmes appels HTTP (mêmes corps, en-têtes
+  utiles, réessais) ; une demande qui a pu être comptée n'est jamais renvoyée (ni après une réponse commencée, ni
+  après une erreur du réseau une fois la connexion ouverte). `/api/remote/claude/install` répond 202 sans rien faire.
 
 ## 3. Les routes
 
@@ -86,7 +97,8 @@ du serveur appelle chacune et vérifie le 501 (une route portée et oubliée dan
 | moteurs | engines | 4 | 22 |
 | creation | create | 5 | 20 |
 | cloud (`routes/cloud.rs`, domaine creation) | create | 5 | 13 |
-| agent | agent | 6 | 25 |
+| agent | agent | 6 | 10 |
+| distants (`/api/remote/*`) | agent | 6 | 15 |
 | medias | media | 7 | 16 |
 | installation | setup | 9 | 10 |
 
@@ -262,7 +274,7 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   erreur qui n'est pas une réponse du service, une fois la demande partie, dit qu'elle « a pu partir » : seule une
   connexion jamais établie dit le contraire. La clé ne va jamais au journal (en-tête marqué sensible).
 - **Le faux fournisseur** : `MOODIX_FOURNISSEURS=http://127.0.0.1:<port>`, lu seulement par une compilation de mise
-  au point (`moodix_net::service::faux_fournisseur`, et la même règle dans `moodix-agent` pour les modèles de chat),
+  au point (`moodix_net::service::faux_fournisseur`, que `moodix_distants::adresses` lit aussi),
   rien d'autre que cette forme. Chaque service sous son chemin : `/anthropic`, `/chatgpt`, `/openrouter` (le site, et
   l'API sous `/openrouter/api/v1`, chat et créations), `/runware` (`/runware/v1`, le catalogue sous
   `/runware/docs/models`). Le juge et les essais visent ainsi leurs faux services ; un programme livré ne parle qu'aux

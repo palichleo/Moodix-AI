@@ -68,7 +68,9 @@ fn reprendre(ancien: PathBuf, donnees: Option<PathBuf>) -> ExitCode {
         return ExitCode::FAILURE;
     };
     let dossiers = Dossiers::depuis(donnees, modeles, PathBuf::new());
-    match moodix_store::reprise::reprendre(&ancien, &dossiers) {
+    // Les clés et les comptes de l'ancien dossier vont dans le coffre (`MOODIX_COFFRE`, comme `serve`).
+    let coffre = ChoixCoffre::de_l_environnement().ouvrir(&dossiers.donnees);
+    match moodix_store::reprise::reprendre(&ancien, &dossiers, coffre.as_ref()) {
         Ok(faite) => {
             println!("{}", faite.rapport.json());
             ExitCode::SUCCESS
@@ -135,11 +137,8 @@ async fn signal_d_arret() {
 }
 
 async fn servir(port: u16, dossiers: Dossiers) -> Result<(), Probleme> {
-    // `MOODIX_COFFRE=memoire` : un coffre des clés qui oublie tout à l'arrêt (le juge), jamais celui du système.
-    let coffre = match std::env::var("MOODIX_COFFRE").as_deref() {
-        Ok("memoire") => ChoixCoffre::Memoire,
-        Ok(_) | Err(_) => ChoixCoffre::Systeme,
-    };
+    // `MOODIX_COFFRE` : `memoire` (oublie tout à l'arrêt) ou `fichier` (le juge), jamais celui du système.
+    let coffre = ChoixCoffre::de_l_environnement();
     let lance = moodix_server::lancer(Options { port, dossiers, coffre }).await?;
     eprintln!(
         "\nMoodix — http://{}\nLes conversations restent sur cet ordinateur. Ctrl+C pour arrêter.\n",

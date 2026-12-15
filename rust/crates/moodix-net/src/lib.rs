@@ -118,8 +118,9 @@ pub struct Demande {
     pub sha256: Option<String>,
     /// Des en-têtes en plus (un jeton d'accès : jamais suivi vers un autre hôte).
     pub entetes: Vec<(String, String)>,
-    /// Reprendre un `.partie` sans de quoi savoir si la source a changé (un fichier partiel d'une version d'avant,
-    /// sans `.partie.reprise`) : seulement avec une empreinte attendue, qui le vérifie entier à la fin.
+    /// Reprendre un `.partie` sans de quoi savoir si la source a changé (sans `.partie.reprise` : un fichier partiel
+    /// d'une version d'avant, ou un départ coupé avant que la source ne réponde) : seulement avec une empreinte
+    /// attendue, qui le vérifie entier à la fin.
     pub reprendre_sans_marque: bool,
 }
 

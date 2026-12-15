@@ -89,12 +89,16 @@ pub fn lire_systeme() -> Lire {
                 return String::new();
             };
             let mut sortie = enfant.sortie();
+            let erreurs = enfant.erreurs();
             let travail = async {
                 let mut octets = Vec::new();
-                if let Some(sortie) = sortie.as_mut() {
-                    // Un mégaoctet au plus, comme execFile.
-                    let _ = sortie.take(1 << 20).read_to_end(&mut octets).await;
-                }
+                let lire_sortie = async {
+                    if let Some(sortie) = sortie.as_mut() {
+                        // Un mégaoctet au plus, comme execFile.
+                        let _ = sortie.take(1 << 20).read_to_end(&mut octets).await;
+                    }
+                };
+                tokio::join!(lire_sortie, jeter(erreurs));
                 (octets, enfant.attendre().await)
             };
             match tokio::time::timeout(delai, travail).await {
@@ -103,6 +107,14 @@ pub fn lire_systeme() -> Lire {
             }
         })
     })
+}
+
+/// Lit et jette ce qu'un programme écrit, jusqu'à sa fin : un tuyau que personne ne lit se remplit, et le programme
+/// s'arrête au milieu d'une écriture.
+pub async fn jeter(flux: Option<impl tokio::io::AsyncRead + Unpin>) {
+    if let Some(mut flux) = flux {
+        let _ = tokio::io::copy(&mut flux, &mut tokio::io::sink()).await;
+    }
 }
 
 /// `parseFloat` de JavaScript : le nombre au début du texte, ou rien.
@@ -154,6 +166,32 @@ pub fn nombre_js(texte: &str) -> Option<f64> {
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    /// Un programme qui écrit beaucoup sur ses erreurs (PowerShell quand WMI répond mal, un pilote qui se plaint)
+    /// avant de répondre : ses erreurs sont lues et jetées, sinon le tuyau plein l'arrête jusqu'au délai.
+    #[tokio::test]
+    async fn des_erreurs_abondantes_ne_bloquent_pas_la_reponse() {
+        let (programme, arguments) = if cfg!(windows) {
+            (
+                "powershell.exe",
+                vec![
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-Command",
+                    "[Console]::Error.Write('x' * 4000000); [Console]::Out.Write('ok')",
+                ],
+            )
+        } else {
+            ("sh", vec!["-c", "head -c 4000000 /dev/zero >&2; printf ok"])
+        };
+        let lu = lire_systeme()(
+            programme.into(),
+            arguments.into_iter().map(String::from).collect(),
+            Duration::from_secs(30),
+        )
+        .await;
+        assert_eq!(lu, "ok");
+    }
 
     #[test]
     fn parse_float_comme_javascript() {
