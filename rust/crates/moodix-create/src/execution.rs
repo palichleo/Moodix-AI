@@ -894,7 +894,8 @@ impl Createur {
     }
 
     /// La prise rangée (`#saveRecord`) d'après ce que le moteur rend, sa fiche écrite dans son fichier ; la création
-    /// en cours retirée dans la même transaction. `durees` : rien pour une prise reprise au lancement.
+    /// en cours retirée dans la même transaction. `durees` : celles comptées ; d'une prise reprise au lancement, le
+    /// temps du moteur seul quand il se lit.
     pub(crate) async fn ranger(
         &self,
         en_cours: &EnCours,
@@ -1595,7 +1596,10 @@ fn ordonner(
             let moteur = durees.get("engine_ms").cloned().unwrap_or(Value::Null);
             rangee.insert("generation_duration_ms".into(), moteur.clone());
             rangee.insert("runner_duration_ms".into(), moteur);
-            rangee.insert("generation_time".into(), durees.clone());
+            // Le temps entier, seulement quand il a été compté (une prise reprise au lancement n'a que celui du moteur).
+            if durees.get("total_ms").is_some() {
+                rangee.insert("generation_time".into(), durees.clone());
+            }
         }
     }
     if let Some(s) = suite {

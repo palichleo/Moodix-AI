@@ -1,7 +1,8 @@
 //! Au lancement : les créations envoyées au moteur et pas rangées (le serveur arrêté entre-temps) sont reprises
 //! (ARCHITECTURE.md § 11). Le moteur écrit, avec le fichier d'une création, sa fiche (`output-manifests/<nom>.json`,
 //! runner/media.py) : ce qu'il aurait répondu. Trouvée, la prise est rangée sous son identifiant (rangée deux fois,
-//! c'est la même) ; sinon les fichiers à moitié écrits sont effacés et la création oubliée.
+//! c'est la même), avec le temps de son moteur quand il se lit ; sinon les fichiers à moitié écrits sont effacés et la
+//! création oubliée.
 
 use moodix_core::Probleme;
 use moodix_store::en_cours;
@@ -54,7 +55,10 @@ impl Createur {
                 None
             };
             match lue {
-                Some(reponse) => match self.ranger(&creation, &reponse, None).await {
+                Some(reponse) => match self
+                    .ranger(&creation, &reponse, temps_du_moteur(&creation, &fiche).as_ref())
+                    .await
+                {
                     Ok(_) => {
                         tracing::info!("prise reprise au lancement : {}", creation.id);
                         reprise.rangees.push(creation.id.clone());
@@ -78,4 +82,15 @@ impl Createur {
         }
         Ok(reprise)
     }
+}
+
+/// Le temps du moteur d'une création reprise, quand il se lit : de sa ligne gardée (écrite quand le moteur reçoit le
+/// travail) à sa fiche écrite par le moteur (avec son fichier). Le temps d'avant le moteur, et donc le temps entier,
+/// ne se savent pas : la prise dit celui du moteur seul (`generation_duration_ms`), comme les prises d'avant la 0.6.93.
+fn temps_du_moteur(creation: &en_cours::EnCours, fiche: &std::path::Path) -> Option<Value> {
+    let debut = moodix_store::instants::ms(&creation.commencee_le)?;
+    let ecrite = std::fs::metadata(fiche).ok()?.modified().ok()?;
+    let fin = i64::try_from(ecrite.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis()).ok()?;
+    let moteur = u64::try_from(fin - debut).ok()?;
+    Some(serde_json::json!({ "engine_ms": moteur }))
 }

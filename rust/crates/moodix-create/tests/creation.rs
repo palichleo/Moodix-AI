@@ -102,6 +102,8 @@ async fn une_image_faite_est_rangee_meme_la_page_fermee() {
         .await
         .unwrap();
     assert_eq!(lue["outputs"][0]["take"], 1);
+    // Faite ici : son temps entier compté, le moteur à part.
+    assert!(lue["parameters"]["generation_time"]["total_ms"].as_u64().is_some(), "{lue:?}");
     assert!(en_cours(&banc).await.is_empty(), "plus rien à reprendre");
     // Le moteur a reçu un travail, la graine de l'utilisateur, le nom du fichier à venir.
     let recus = banc.moteur.recus();
@@ -237,6 +239,10 @@ async fn une_prise_faite_quand_le_serveur_est_tue_est_retrouvee_au_lancement() {
     assert_eq!(lue["callId"], "call_essai000000000000000001");
     assert_eq!(lue["parameters"]["seed"], 9);
     assert_eq!(lue["outputs"][0]["take"], 1);
+    // Le temps de son moteur se lit (de sa ligne gardée à la fiche du moteur) ; le temps entier, non.
+    assert!(lue["parameters"]["generation_duration_ms"].as_u64().is_some(), "{lue:?}");
+    assert_eq!(lue["parameters"]["runner_duration_ms"], lue["parameters"]["generation_duration_ms"]);
+    assert!(lue["parameters"].get("generation_time").is_none());
     // Reprise deux fois : c'est la même prise.
     let encore = relance.createur.reprendre_au_lancement().await.unwrap();
     assert!(encore.rangees.is_empty());
