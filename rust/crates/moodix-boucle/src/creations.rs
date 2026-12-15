@@ -52,6 +52,8 @@ pub trait Creations: Send + Sync {
     fn accepter(&self, accord: Accord) -> BoxFuture<'_, Result<Value, Probleme>>;
     /// Une proposition refusée (`cancel` par son identifiant).
     fn refuser(&self, proposition: &str);
+    /// Une proposition qui attend encore sa décision (locale ou cloud), sans y toucher.
+    fn connue(&self, proposition: &str) -> bool;
     /// Une proposition gardée pour « Générer » quoi que disent les réglages (`hold`).
     fn retenir(&self, proposition: &str);
     /// La création en cours arrêtée pour de bon.
@@ -98,6 +100,10 @@ impl Creations for SansCreations {
     }
 
     fn refuser(&self, _proposition: &str) {}
+
+    fn connue(&self, _proposition: &str) -> bool {
+        false
+    }
 
     fn retenir(&self, _proposition: &str) {}
 

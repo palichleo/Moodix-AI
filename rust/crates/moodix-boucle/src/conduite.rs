@@ -946,13 +946,7 @@ impl Conduite {
                         });
                     });
                     self.ecrire(EtatTour::Attente, None, false).await?;
-                    let dit = tokio::select! {
-                        reponse = self.reponses.recv() => reponse,
-                        () = annulation.annulee() => None,
-                    };
-                    let Some(Reponse::SurPrises(dit)) = dit else {
-                        return Err(Arret::Arrete);
-                    };
+                    let dit = self.reponse_sur_prises().await?;
                     self.changer(|d| d.attente = None);
                     self.resultat_texte(&id, moodix_core::json::ecrire(&dit));
                     self.vue_suivante(EtatTour::Outil).await?;
@@ -1837,18 +1831,30 @@ impl Conduite {
 
     /// Une question reprise après un redémarrage : sa réponse écrite, puis le modèle reprend.
     async fn reprendre_l_attente(&mut self, appel: &str) -> Result<(), Arret> {
-        let annulation = self.vivant.annulation.clone();
-        let dit = tokio::select! {
-            reponse = self.reponses.recv() => reponse,
-            () = annulation.annulee() => None,
-        };
-        let Some(Reponse::SurPrises(dit)) = dit else {
-            return Err(Arret::Arrete);
-        };
+        let dit = self.reponse_sur_prises().await?;
         self.changer(|d| d.attente = None);
         self.resultat_texte(appel, moodix_core::json::ecrire(&dit));
         self.vue_suivante(EtatTour::Outil).await?;
         self.boucle().await
+    }
+
+    /// La réponse de l'utilisateur à une question sur des prises. Une décision sur une proposition qui arrive là (une
+    /// carte d'avant restée dans un autre onglet) lui est refusée ; la question attend encore.
+    async fn reponse_sur_prises(&mut self) -> Result<Value, Arret> {
+        let annulation = self.vivant.annulation.clone();
+        loop {
+            let recue = tokio::select! {
+                reponse = self.reponses.recv() => reponse,
+                () = annulation.annulee() => None,
+            };
+            match recue {
+                Some(Reponse::SurPrises(dit)) => return Ok(dit),
+                Some(Reponse::Decision(decidee)) => {
+                    let _ = decidee.retour.send(Err(Probleme::new(Code::BoucleTourSansAttente)));
+                }
+                None => return Err(Arret::Arrete),
+            }
+        }
     }
 
     /// Chaque prise a-t-elle l'avis demandé ?

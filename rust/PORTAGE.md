@@ -738,6 +738,10 @@ Décidé en le codant :
   après une relance (ce serait une série neuve) : le tour finit sur les prises faites.
 - Un message envoyé sur une conversation dont la proposition attend : la proposition est refusée et son tour fini
   d'abord (`commencer`), comme « Refuser » du Studio le faisait.
+- Une décision de la page pour une autre proposition que celle qui attend (une carte d'avant restée dans un autre
+  onglet) : refusée à sa page (`appel-expire` pour « Générer », `boucle-tour-sans-attente` pour « Refuser » ou pendant
+  une question sur des prises), et ce qui attend attend encore ; son accord n'est jamais repris pour une proposition
+  refaite. Une proposition que le créateur connaît encore (sa révision dans le Studio) est prise pour celle qui attend.
 - « Posée dans le Studio » (`setInStudio`) : la page dit, avec la demande du tour, les verbes que son Studio prend
   (`studio`) ; le serveur en déduit les mots d'une vidéo jamais montrée et `studioResult`.
 - Les copies réduites d'une prise : celles de la page (`/api/gallery/analysis`), attendues 20 s ; sans page, faites ici

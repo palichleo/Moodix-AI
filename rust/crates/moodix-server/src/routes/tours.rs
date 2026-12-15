@@ -139,6 +139,14 @@ impl Creations for CreationsDuServeur {
         }
     }
 
+    fn connue(&self, proposition: &str) -> bool {
+        let Ok(etat) = self.etat() else { return false };
+        // Le créateur ne dit d'une proposition, sans y toucher, que ce qu'en lit le guide d'une maquette : vivante, elle
+        // répond autre chose qu'« expirée ».
+        etat.distant.proposition(proposition).is_some()
+            || !matches!(etat.createur.guide_voulu(proposition), Err(probleme) if probleme.code == Code::AppelExpire)
+    }
+
     fn retenir(&self, proposition: &str) {
         if let Ok(etat) = self.etat() {
             etat.createur.retenir(proposition);

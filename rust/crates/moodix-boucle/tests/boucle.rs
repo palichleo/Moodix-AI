@@ -13,6 +13,7 @@ use futures_util::future::BoxFuture;
 use serde_json::{Map, Value, json};
 
 use moodix_agent::formulation::Formulation;
+use moodix_boucle::conduite::creation::Decision;
 use moodix_boucle::conduite::{Boucle, ModeleActuel, Modeles, Nouveau, Reponse as ReponseUtilisateur, Services};
 use moodix_boucle::contexte::{CatalogueDuChat, VueDuModele};
 use moodix_boucle::tour::DemandeDuTour;
@@ -329,6 +330,45 @@ async fn une_question_entre_deux_prises_attend_sa_reponse_puis_le_modele_reprend
     let recus = monde.modele.recus.lock().unwrap().clone();
     assert_eq!(recus.len(), 2);
     assert!(recus[1]["messages"].to_string().contains("chosen"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn une_decision_d_une_carte_d_avant_ne_coupe_pas_une_question() {
+    let monde = monde(vec![
+        Ecrite::Morceaux(vec![
+            appel(
+                "ask_between",
+                &json!({"question": "Laquelle garder ?", "takes": [2, 3]}),
+            ),
+            fin("tool_calls"),
+        ]),
+        Ecrite::Morceaux(vec![texte("Entendu, la 3."), fin("stop")]),
+    ]);
+    let vue = monde
+        .boucle
+        .commencer(nouveau("Entre [Prise 2] et [Prise 3], aide-moi."))
+        .await
+        .unwrap();
+    let id = vue["id"].as_str().unwrap().to_string();
+    attendre_l_etat(&monde.boucle, &id, "attente").await;
+    // « Refuser » d'une proposition restée dans un autre onglet : refusé à sa page, la question attend encore.
+    let refus = monde
+        .boucle
+        .decider(&id, "une-carte-d-avant".into(), Decision::Refuser { carte: false })
+        .await
+        .unwrap_err();
+    assert_eq!(refus.code, moodix_core::Code::BoucleTourSansAttente);
+    assert_eq!(monde.boucle.lire(&id).await.unwrap()["etat"], "attente");
+    monde
+        .boucle
+        .repondre(
+            &id,
+            ReponseUtilisateur::SurPrises(json!({"status": "chosen", "take": 3})),
+        )
+        .await
+        .unwrap();
+    attendre_l_etat(&monde.boucle, &id, "fini").await;
+    assert_eq!(messages(&monde).await.0[3]["content"], "Entendu, la 3.");
 }
 
 #[tokio::test(flavor = "multi_thread")]

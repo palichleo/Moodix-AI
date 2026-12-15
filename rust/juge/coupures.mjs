@@ -316,6 +316,27 @@ else {
     await pause(4000);
     verifier('… rien n’est refait après la relance', (await prises(conversation)) === faites, String(await prises(conversation)));
   }
+  // 12. « Générer » puis « Refuser » d'une carte d'avant (restée dans un autre onglet) : la proposition qui attend
+  // n'est ni lancée avec cet accord, ni refusée.
+  {
+    await api.lire('/api/start', {});
+    await pret();
+    await seules(false);
+    const conversation = uuid('c');
+    const { corps: tour } = await api.tour(conversation, 'Une image. ' + image('A small boat on a calm sea'));
+    await api.attendre(tour.id, ['attente', 'fini', 'echec']);
+    const genere = await api.lire(`/api/tours/${tour.id}/reponse`, { decision: 'execute', requestId: 'une-carte-d-avant', permission: 'once' });
+    await pause(3000);
+    const apres = (await api.lire(`/api/tours/${tour.id}`)).corps;
+    verifier('« Générer » d’une carte d’avant est refusé', genere.statut === 409 && genere.corps?.code === 'appel-expire', String(genere.statut));
+    verifier('… la proposition attend encore, rien n’est créé', apres?.etat === 'attente' && (await prises(conversation)) === 0, apres?.etat);
+    const refuse = await api.lire(`/api/tours/${tour.id}/reponse`, { decision: 'deny', requestId: 'une-carte-d-avant' });
+    const encore = (await api.lire(`/api/tours/${tour.id}`)).corps;
+    verifier('« Refuser » d’une carte d’avant ne refuse pas celle qui attend', refuse.statut === 409 && encore?.etat === 'attente', `${refuse.statut} ${encore?.etat}`);
+    await api.lire(`/api/tours/${tour.id}/reponse`, { decision: 'deny', requestId: encore.attente.requestId });
+    const fin = await api.attendre(tour.id, ['fini', 'echec', 'interrompu']);
+    verifier('… la sienne la refuse', fin.etat === 'fini' && (await prises(conversation)) === 0, fin.etat);
+  }
 }
 
 await serveur.tuer();
