@@ -260,7 +260,8 @@ async fn demarrer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> 
     // Le moteur des créations rend d'abord ce qu'il garde sur la carte entre deux créations : branché avec lui.
     let config = config(&etat).await?;
     etat.moteurs.chat.demarrer(Lancement::depuis(&config)).await?;
-    Ok(json(StatusCode::ACCEPTED, &statut(&etat)))
+    // L'état du modèle de chat seul (`chat.status()`), sans la création ni le moteur des créations.
+    Ok(json(StatusCode::ACCEPTED, &etat.moteurs.chat.etat()))
 }
 
 /// Pourquoi la mémoire ne peut pas être rendue maintenant (rien : elle peut l'être) ; jamais sous un travail.

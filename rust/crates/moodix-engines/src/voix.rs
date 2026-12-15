@@ -343,6 +343,8 @@ impl Voix {
         let fichiers = self.fichiers();
         let (carte, processeur) = (self.sur_la_carte(), self.au_processeur());
         let modele = self.modele();
+        // Lu avant de tenir l'état intérieur, que le dossier lit aussi.
+        let dossier = self.dossier();
         let licence = self
             .options
             .catalogue
@@ -370,7 +372,7 @@ impl Voix {
                 "files": fichiers.iter().map(|(fichier, taille, la)| json!({ "file": fichier, "size": taille, "present": la })).collect::<Vec<_>>(),
                 "license": licence.map_or(Value::Null, |(nom, adresse)| json!({ "name": nom, "url": adresse })),
             },
-            "folder": self.dossier().to_string_lossy(),
+            "folder": dossier.to_string_lossy(),
             "languages": modele.langues,
             "voices": modele.voix.iter().map(|id| voix_integree(id)).collect::<Vec<_>>(),
             "defaultVoice": modele.voix_par_defaut,

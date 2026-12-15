@@ -216,7 +216,7 @@ async fn ecrire_le_moteur(etat: &Etat, chemin: &str) -> Result<ConfigLlm, Proble
 
 /// Le build gardé devient le moteur du chat (`useLlama`) : une fois le modèle libre, il est arrêté, le réglage
 /// changé, et le modèle redémarré sur le nouveau build. S'il n'y démarre pas, le build d'avant revient.
-async fn mettre_en_service(etat: &Etat, installe: &Installe) -> Result<(), Probleme> {
+pub async fn mettre_en_service(etat: &Etat, installe: &Installe) -> Result<(), Probleme> {
     let builds = &etat.llama.builds;
     builds.poser(&[
         ("state", json!("switching")),

@@ -3,6 +3,7 @@
 //   node rust/juge/juge.mjs                   ancien (server.mjs) contre nouveau (rust/target/debug/moodix)
 //   node rust/juge/juge.mjs --stabilite       ancien contre ancien : prouve que la normalisation suffit
 //   options : --nouveau <programme>  --scenario systeme,donnees  --rapport <fichier.json>  --garder
+//   Une étape peut écarter ce qu'une partie pas encore portée dit dans sa réponse : `sans: ['runner']`.
 //   MOODIX_JUGE_TEMP : où mettre les dossiers de travail (sinon le dossier temporaire du système).
 //
 // Les moteurs sont de faux programmes (faux/), lancés par les deux serveurs comme les vrais, par le relais
@@ -78,8 +79,13 @@ async function jouer(serveur, etape, ctx, valeurs, environnement) {
     await new Promise(ok => setTimeout(ok, decrite.pause));
     return null;
   }
+  // Un corps d'octets (un son) part tel quel.
   const corps =
-    decrite.corps === undefined ? null : remplir(typeof decrite.corps === 'string' ? decrite.corps : JSON.stringify(decrite.corps), valeurs);
+    decrite.corps === undefined
+      ? null
+      : Buffer.isBuffer(decrite.corps)
+        ? decrite.corps
+        : remplir(typeof decrite.corps === 'string' ? decrite.corps : JSON.stringify(decrite.corps), valeurs);
   const entetes = {
     ...(decrite.sansCle ? {} : { Authorization: 'Bearer ' + serveur.jeton }),
     ...(corps !== null ? { 'Content-Type': 'application/json' } : {}),
@@ -101,12 +107,20 @@ async function jouer(serveur, etape, ctx, valeurs, environnement) {
       // Rien à garder (une route pas portée) : les étapes qui en dépendent le diront.
     }
   const nonPortee = reponse.statut === 501 && lu.type === 'json' && lu.donnee?.code === 'route-non-portee';
+  const vu = lu.type === 'json' ? normaliser.valeur(lu.donnee, ctx) : normaliser.texte(lu.donnee, ctx);
+  // Ce qu'une autre partie dit dans la même réponse et qui n'est pas encore portée (`sans: ['runner', 'status.runner']`).
+  for (const chemin of decrite.sans ?? []) {
+    const cles = chemin.split('.'),
+      derniere = cles.pop(),
+      parent = cles.reduce((objet, cle) => (objet && typeof objet === 'object' ? objet[cle] : undefined), vu);
+    if (parent && typeof parent === 'object') delete parent[derniere];
+  }
   return {
     nom: decrite.nom ?? `${decrite.methode ?? 'GET'} ${decrite.chemin}`,
     statut: reponse.statut,
     entetes: Object.fromEntries(ENTETES_COMPARES.map(nom => [nom, reponse.entetes[nom] ?? null])),
     type: lu.type,
-    corps: lu.type === 'json' ? normaliser.valeur(lu.donnee, ctx) : normaliser.texte(lu.donnee, ctx),
+    corps: vu,
     nonPortee,
     seulStatut: decrite.seulStatut === true,
   };

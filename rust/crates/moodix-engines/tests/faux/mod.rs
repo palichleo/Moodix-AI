@@ -7,10 +7,15 @@
 //!   s'arrêtent ; `sortie` : `{ code, dit }`, ce qu'il dit avant de s'arrêter à chaque lancement ;
 //! - `journal` : où il écrit chaque lancement (`{ args, env, pid }`, une ligne JSON).
 //!
+//! - `refuseCarte` : avec des couches sur la carte, il dit que la mémoire de la carte manque et s'arrête ;
+//! - `texte` : ce que la dictée écrit (« Un chat roux  sur un toit. » sinon), `delai` : après combien de ms.
+//!
 //! À une réponse demandée, il répond en flux ; « lent » ne finit jamais, « plante » s'arrête au milieu (code 3).
+//! Il écrit sur sa sortie ce qu'il reçoit de la dictée et de la voix (`Reçu : {…}`), lu dans le journal du moteur.
 
 use std::io::Write;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
@@ -87,6 +92,13 @@ pub fn principal() {
         eprintln!("llama_model_load: error loading model: unable to allocate CUDA0 buffer");
         std::process::exit(1);
     }
+    let couches: i64 = valeur("--n-gpu-layers")
+        .and_then(|couches| couches.parse().ok())
+        .unwrap_or(0);
+    if reglage["refuseCarte"] == true && couches > 0 {
+        eprintln!("0.01.002.003 E llama_model_load: error loading model: cudaMalloc failed: out of memory");
+        std::process::exit(1);
+    }
     if let Some(sortie) = reglage.get("sortie").filter(|sortie| sortie.is_object()) {
         eprintln!("{}", sortie["dit"].as_str().unwrap_or(""));
         std::process::exit(i32::try_from(sortie["code"].as_i64().unwrap_or(1)).unwrap());
@@ -94,6 +106,14 @@ pub fn principal() {
     println!("Faux llama-server prêt à charger {}", valeur("-m").unwrap_or_default());
     let cle = valeur("--api-key").unwrap_or_default();
     let chargement = reglage["chargement"].as_u64().unwrap_or(0);
+    let dictee = Dictee {
+        cle: cle.clone(),
+        texte: reglage["texte"]
+            .as_str()
+            .unwrap_or("Un chat roux  sur un toit. ")
+            .to_string(),
+        delai: reglage["delai"].as_u64().unwrap_or(0),
+    };
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -108,6 +128,11 @@ pub fn principal() {
             .route("/v1/chat/completions", post(completion))
             .route("/v1/chat/completions/input_tokens", post(jetons))
             .with_state(cle);
+        let sons = Router::new()
+            .route("/v1/audio/transcriptions", post(transcription))
+            .route("/v1/audio/speech", post(parole))
+            .with_state(Arc::new(dictee));
+        let routes = routes.merge(sons);
         let ecoute = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.unwrap();
         axum::serve(ecoute, routes).await.unwrap();
     });
@@ -174,4 +199,97 @@ async fn completion(State(cle): State<String>, entetes: HeaderMap, corps: Bytes)
         reception.recv().await.map(|morceau| (morceau, reception))
     });
     ([(header::CONTENT_TYPE, "text/event-stream")], Body::from_stream(flux)).into_response()
+}
+
+struct Dictee {
+    cle: String,
+    texte: String,
+    delai: u64,
+}
+
+/// Les champs d'un formulaire `multipart/form-data` : le texte de chacun, et la taille et le type du fichier.
+fn champs(type_du_corps: &str, corps: &[u8]) -> serde_json::Map<String, Value> {
+    let mut lus = serde_json::Map::new();
+    let Some(frontiere) = type_du_corps.split("boundary=").nth(1) else {
+        return lus;
+    };
+    let separateur = format!("--{frontiere}").into_bytes();
+    // Les parties, coupées sur les octets (le son n'est pas du texte).
+    let mut parties: Vec<&[u8]> = Vec::new();
+    let mut reste = corps;
+    while let Some(position) = reste
+        .windows(separateur.len())
+        .position(|fenetre| fenetre == separateur)
+    {
+        parties.push(&reste[..position]);
+        reste = &reste[position + separateur.len()..];
+    }
+    for partie in parties.into_iter().skip(1) {
+        let Some(fin) = partie.windows(4).position(|fenetre| fenetre == b"\r\n\r\n") else {
+            continue;
+        };
+        let tete = String::from_utf8_lossy(&partie[..fin]).into_owned();
+        let octets = &partie[fin + 4..];
+        let octets = octets.strip_suffix(b"\r\n").unwrap_or(octets);
+        let contenu = String::from_utf8_lossy(octets).into_owned();
+        let Some(nom) = tete.split("name=\"").nth(1).and_then(|reste| reste.split('"').next()) else {
+            continue;
+        };
+        if tete.contains("filename=") {
+            let genre = tete.split("Content-Type: ").nth(1).unwrap_or("").trim().to_string();
+            lus.insert("bytes".into(), json!(octets.len()));
+            lus.insert("type".into(), json!(genre));
+        } else {
+            lus.insert(nom.to_string(), json!(contenu));
+        }
+    }
+    lus
+}
+
+async fn transcription(State(dictee): State<Arc<Dictee>>, entetes: HeaderMap, corps: Bytes) -> Response {
+    if !autorise(&dictee.cle, &entetes) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let genre = entetes
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    println!("Reçu : {}", Value::Object(champs(genre, &corps)));
+    tokio::time::sleep(Duration::from_millis(dictee.delai)).await;
+    let texte = format!(" language French<asr_text>{}", dictee.texte);
+    (
+        [(header::CONTENT_TYPE, "application/json")],
+        json!({ "type": "transcript.text.done", "text": texte }).to_string(),
+    )
+        .into_response()
+}
+
+/// Un WAV de 44,1 kHz, mono, 16 bits : un dixième de seconde par caractère dit.
+async fn parole(State(dictee): State<Arc<Dictee>>, entetes: HeaderMap, corps: Bytes) -> Response {
+    if !autorise(&dictee.cle, &entetes) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let mut demande: Value = serde_json::from_slice(&corps).unwrap_or(json!({}));
+    let caracteres = demande["input"].as_str().map_or(0, |texte| texte.chars().count());
+    if let Some(reference) = demande.get_mut("speaker_ref_b64") {
+        *reference = json!(reference.as_str().map_or(0, str::len));
+    }
+    println!("Reçu : {demande}");
+    let echantillons = (caracteres as u32) * 4410;
+    let donnees = echantillons * 2;
+    let mut wav = Vec::new();
+    wav.extend_from_slice(b"RIFF");
+    wav.extend((36 + donnees).to_le_bytes());
+    wav.extend_from_slice(b"WAVEfmt ");
+    wav.extend(16u32.to_le_bytes());
+    wav.extend(1u16.to_le_bytes());
+    wav.extend(1u16.to_le_bytes());
+    wav.extend(44100u32.to_le_bytes());
+    wav.extend((44100u32 * 2).to_le_bytes());
+    wav.extend(2u16.to_le_bytes());
+    wav.extend(16u16.to_le_bytes());
+    wav.extend_from_slice(b"data");
+    wav.extend(donnees.to_le_bytes());
+    wav.resize(44 + donnees as usize, 0);
+    ([(header::CONTENT_TYPE, "audio/wav")], wav).into_response()
 }
