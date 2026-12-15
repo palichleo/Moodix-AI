@@ -628,6 +628,7 @@ dependencies = [
  "clap",
  "moodix-core",
  "moodix-server",
+ "moodix-store",
  "tokio",
  "tracing",
  "tracing-appender",

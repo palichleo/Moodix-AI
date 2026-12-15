@@ -41,6 +41,34 @@ enum Commande {
         #[arg(long = "public-dir")]
         page: Option<PathBuf>,
     },
+    /// Reprend l'ancien dossier de Moodix (celui de `history/`, `output/`, `data/`) dans un dossier de données
+    /// sans base : il est lu, jamais modifié. Dit le rapport, des nombres seulement.
+    Reprendre {
+        /// L'ancien dossier.
+        ancien: PathBuf,
+        /// Le dossier des données (sinon `MOODIX_DONNEES`, le choix de l'installeur, ou celui du système).
+        #[arg(long = "data-dir")]
+        donnees: Option<PathBuf>,
+    },
+}
+
+/// La reprise d'un ancien dossier, hors du serveur.
+fn reprendre(ancien: PathBuf, donnees: Option<PathBuf>) -> ExitCode {
+    let Some((donnees, modeles)) = chemins::resoudre(donnees, None) else {
+        eprintln!("Aucun dossier des données par défaut sur ce système : donnez-le avec --data-dir.");
+        return ExitCode::FAILURE;
+    };
+    let dossiers = Dossiers::depuis(donnees, modeles, PathBuf::new());
+    match moodix_store::reprise::reprendre(&ancien, &dossiers) {
+        Ok(faite) => {
+            println!("{}", faite.rapport.json());
+            ExitCode::SUCCESS
+        }
+        Err(probleme) => {
+            eprintln!("{probleme}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 /// Le journal : à l'écran, et dans `journaux/` du dossier des données, un fichier par jour, les 14 derniers.
@@ -112,12 +140,15 @@ async fn servir(port: u16, dossiers: Dossiers) -> Result<(), Probleme> {
 
 fn main() -> ExitCode {
     let Ligne { commande } = Ligne::parse();
-    let Commande::Serve {
-        port,
-        donnees,
-        modeles,
-        page,
-    } = commande;
+    let (port, donnees, modeles, page) = match commande {
+        Commande::Serve {
+            port,
+            donnees,
+            modeles,
+            page,
+        } => (port, donnees, modeles, page),
+        Commande::Reprendre { ancien, donnees } => return reprendre(ancien, donnees),
+    };
     let Some((donnees, modeles)) = chemins::resoudre(donnees, modeles) else {
         eprintln!("Aucun dossier des données par défaut sur ce système : donnez-le avec --data-dir.");
         return ExitCode::FAILURE;
