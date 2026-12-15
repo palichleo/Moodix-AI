@@ -135,3 +135,7 @@
 "vignette-introuvable" = "Vignette introuvable."
 "couleurs-vignette-invalides" = "Couleurs de vignette invalides."
 
+
+# La bibliothèque des modèles (lib/families.mjs, lib/native-workflows.mjs) : la phrase d'origine est donnée telle quelle.
+"famille-invalide" = "{raison}"
+"workflow-invalide" = "{raison}"
