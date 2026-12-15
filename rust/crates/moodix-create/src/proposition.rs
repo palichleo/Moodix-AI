@@ -427,10 +427,7 @@ pub fn vue(proposition: &mut Proposition, monde: &dyn Monde, familles: &Familles
             json!({ "left": laissees, "roles": cite.get("here").cloned().unwrap_or(json!([])) }),
         );
     }
-    vue.insert(
-        "resolution".into(),
-        json!({ "width": parametres.get("width"), "height": parametres.get("height") }),
-    );
+    vue.insert("resolution".into(), resolution(&parametres));
     vue.insert(
         "referenceCapacity".into(),
         json!(places_decrites(&proposition.workflow).len()),
@@ -617,10 +614,7 @@ pub fn vue_suivie(proposition: &Proposition, monde: &dyn Monde, familles: &Famil
         vue.insert("mediaType".into(), json!(proposition.media.nom()));
     }
     vue.insert("args".into(), Value::Object(proposition.arguments_accord.clone()));
-    vue.insert(
-        "resolution".into(),
-        json!({ "width": parametres.get("width"), "height": parametres.get("height") }),
-    );
+    vue.insert("resolution".into(), resolution(&parametres));
     let mut plan = Map::new();
     mettre(&mut plan, "stage", parametres.get("stage").cloned());
     mettre(&mut plan, "prompt", parametres.get("prompt").cloned());
@@ -671,4 +665,12 @@ pub fn vue_suivie(proposition: &Proposition, monde: &dyn Monde, familles: &Famil
         );
     }
     Value::Object(vue)
+}
+
+/// `{ width, height }` d'un travail, sans ce qu'il ne dit pas (`undefined` est omis).
+fn resolution(parametres: &Map<String, Value>) -> Value {
+    let mut taille = Map::new();
+    mettre(&mut taille, "width", parametres.get("width").cloned());
+    mettre(&mut taille, "height", parametres.get("height").cloned());
+    Value::Object(taille)
 }
