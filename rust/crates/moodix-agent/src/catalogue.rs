@@ -16,6 +16,7 @@ use crate::politiques::{
 };
 use crate::textes::{taches, taches_capables};
 use crate::valeur::{champ, contient, defini, entier, fini, liste, possede, texte, vaut, vrai};
+use moodix_core::{Code, Probleme};
 use moodix_models::familles::Familles;
 
 /// Les formats d'image qu'une vidéo prend (public/formats.mjs, `FORMATS`).
@@ -1180,3 +1181,4 @@ fn elargir(actuel: &Map<String, Value>, schema: &Map<String, Value>, id: &str) -
     }
     fusion
 }
+
