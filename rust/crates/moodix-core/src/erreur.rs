@@ -419,6 +419,88 @@ codes! {
     // La bibliothèque des modèles : familles et workflows livrés ({raison} : la phrase d'origine, en anglais).
     FamilleInvalide => "famille-invalide", 500;
     WorkflowInvalide => "workflow-invalide", 400;
+    // Les créations cloud (moodix-create::distant ; lib/cloud/) : comptes, accord, prix, plafond, envoi, suivi.
+    CloudCompteInconnu => "cloud-compte-inconnu", 404;
+    CloudConnecterDAbord => "cloud-connecter-d-abord", 409;
+    CloudAccordNecessaire => "cloud-accord-necessaire", 400;
+    CloudChoisirPlafond => "cloud-choisir-plafond", 400;
+    CloudPlafondInvalide => "cloud-plafond-invalide", 400;
+    CloudCleDeLaConnexion => "cloud-cle-de-la-connexion", 409;
+    CloudCleInvalide => "cloud-cle-invalide", 400;
+    CloudCleAvecEspace => "cloud-cle-avec-espace", 400;
+    CloudPlusAuCatalogue => "cloud-plus-au-catalogue", 409;
+    CloudAucunCompte => "cloud-aucun-compte", 409;
+    CloudActiverDAbord => "cloud-activer-d-abord", 409;
+    CloudImageDeVideo => "cloud-image-de-video", 400;
+    CloudAucunCompteNeDonne => "cloud-aucun-compte-ne-donne", 409;
+    CloudIlFautUnPrompt => "cloud-il-faut-un-prompt", 400;
+    CloudRienPropose => "cloud-rien-propose", 400;
+    CloudPrixNonPublie => "cloud-prix-non-publie", 400;
+    CloudRegistreDeCote => "cloud-registre-de-cote", 409;
+    CloudPlafondAtteintProposition => "cloud-plafond-atteint-proposition", 403;
+    CloudSeChangeParSonPrompt => "cloud-se-change-par-son-prompt", 400;
+    CloudPromptInvalide => "cloud-prompt-invalide", 400;
+    CloudCreationEnCours => "cloud-creation-en-cours", 409;
+    CloudAppelExpire => "cloud-appel-expire", 409;
+    CloudAccordAChaqueFois => "cloud-accord-a-chaque-fois", 403;
+    CloudAccordNeCorrespondPas => "cloud-accord-ne-correspond-pas", 403;
+    CloudCreationChangee => "cloud-creation-changee", 409;
+    CloudLimiteGenerations => "cloud-limite-generations", 400;
+    CloudCreationsCoupees => "cloud-creations-coupees", 409;
+    CloudCompteDeconnecte => "cloud-compte-deconnecte", 409;
+    CloudPlafondAtteint => "cloud-plafond-atteint", 403;
+    CloudPrixChange => "cloud-prix-change", 409;
+    CloudPrixPlusLu => "cloud-prix-plus-lu", 409;
+    CloudPlusFait => "cloud-plus-fait", 409;
+    CloudPlusFaitResolution => "cloud-plus-fait-resolution", 409;
+    CloudPlusFaitSansResolution => "cloud-plus-fait-sans-resolution", 409;
+    CloudRienEnvoye => "cloud-rien-envoye", 400;
+    CloudArreteeAvantEnvoi => "cloud-arretee-avant-envoi", 409;
+    CloudImageIntrouvable => "cloud-image-introuvable", 400;
+    CloudImageDUneVideo => "cloud-image-d-une-video", 400;
+    CloudQueDesImages => "cloud-que-des-images", 400;
+    CloudEntreeIndisponible => "cloud-entree-indisponible", 400;
+    CloudFichierPerdu => "cloud-fichier-perdu", 502;
+    CloudCleRefuseeSuivi => "cloud-cle-refusee-suivi", 502;
+    CloudNeRepondPlus => "cloud-ne-repond-plus", 504;
+    CloudPasFini => "cloud-pas-fini", 504;
+    CloudVideoPlusSuivie => "cloud-video-plus-suivie", 409;
+    CloudArreteeApresEnvoi => "cloud-arretee-apres-envoi", 409;
+    CloudArretee => "cloud-arretee", 409;
+    CloudEchec => "cloud-echec", 502;
+    CloudGenreInattendu => "cloud-genre-inattendu", 502;
+    CloudAucunFichier => "cloud-aucun-fichier", 502;
+    CloudPlusAuRegistre => "cloud-plus-au-registre", 404;
+    CloudDejaCherchee => "cloud-deja-cherchee", 409;
+    CloudPlusARetrouver => "cloud-plus-a-retrouver", 409;
+    CloudReconnecterPourRetrouver => "cloud-reconnecter-pour-retrouver", 409;
+    CloudPasConnecte => "cloud-pas-connecte", 409;
+    CloudPriseNonRangee => "cloud-prise-non-rangee", 500;
+    CloudFichierAdresseRefusee => "cloud-fichier-adresse-refusee", 502;
+    CloudPasDeTravail => "cloud-pas-de-travail", 502;
+    CloudAucuneImage => "cloud-aucune-image", 502;
+    // Ce que dit chaque service, en français : {service} est « OpenRouter » ou « Runware », {modele} le modèle,
+    // {dit} ce que le service a répondu.
+    CloudServicePeutEtreParti => "cloud-service-peut-etre-parti", 502;
+    CloudServiceInjoignable => "cloud-service-injoignable", 502;
+    CloudServiceRefuseReglage => "cloud-service-refuse-reglage", 400;
+    CloudServiceVraiePersonne => "cloud-service-vraie-personne", 400;
+    CloudServiceCleRefusee => "cloud-service-cle-refusee", 401;
+    CloudRunwareCleRefusee => "cloud-runware-cle-refusee", 401;
+    CloudServiceCredit => "cloud-service-credit", 402;
+    CloudRunwareSolde => "cloud-runware-solde", 402;
+    CloudServiceRefuseModeration => "cloud-service-refuse-moderation", 403;
+    CloudRunwareRefuse => "cloud-runware-refuse", 403;
+    CloudServiceTravailIntrouvable => "cloud-service-travail-introuvable", 404;
+    CloudServiceRefuse => "cloud-service-refuse", 409;
+    CloudServiceFichierEfface => "cloud-service-fichier-efface", 410;
+    CloudServiceImageTropLourde => "cloud-service-image-trop-lourde", 413;
+    CloudServiceTropDeDemandes => "cloud-service-trop-de-demandes", 429;
+    CloudServiceIndisponible => "cloud-service-indisponible", 502;
+    CloudVideoTempsMaximal => "cloud-video-temps-maximal", 502;
+    CloudFournisseurVraiePersonne => "cloud-fournisseur-vraie-personne", 502;
+    CloudFournisseurARate => "cloud-fournisseur-a-rate", 502;
+    CloudRunwareARate => "cloud-runware-a-rate", 502;
     // Le texte envoyé au modèle de chat et les appels de ses outils (étape 6, moodix-agent) : les refus dits au modèle.
     AgentConversationTaille => "agent-conversation-taille", 400;
     AgentRoleInvalide => "agent-role-invalide", 400;
@@ -617,6 +699,86 @@ codes! {
     VoixPersonnageParti => "voix-personnage-parti", 404;
     VoixPersonnageSansVoix => "voix-personnage-sans-voix", 400;
     // Ce que personne n'a prévu : le détail va dans le journal, jamais à la page.
+    // Les passages dédiés du modèle de chat (moodix-agent::passages) : « Enrichir », la scène, les plans, la bobine.
+    ModeleRienEcrit => "modele-rien-ecrit", 502;
+    MoteurRefuseRequete => "moteur-refuse-requete", 502;
+    EnrichirDelaiLocal => "enrichir-delai-local", 504;
+    EnrichirDelaiDistant => "enrichir-delai-distant", 504;
+    // « Changer la caméra » d'une vidéo faite (lib/refilm.mjs, public/camera-orbit.mjs).
+    RefilmCameraInvalide => "refilm-camera-invalide", 400;
+    RefilmPivot => "refilm-pivot", 400;
+    RefilmTropPetite => "refilm-trop-petite", 400;
+    RefilmTropCourte => "refilm-trop-courte", 400;
+    RefilmInconnue => "refilm-inconnue", 400;
+    RefilmPrise => "refilm-prise", 400;
+    RefilmIntrouvable => "refilm-introuvable", 400;
+    RefilmALaMain => "refilm-a-la-main", 400;
+    RefilmModifiee => "refilm-modifiee", 400;
+    RefilmTaille => "refilm-taille", 400;
+    RefilmTailleMax => "refilm-taille-max", 400;
+    RefilmForme => "refilm-forme", 400;
+    RefilmTropLong => "refilm-trop-long", 400;
+    RefilmCadence => "refilm-cadence", 400;
+    RefilmCameraManque => "refilm-camera-manque", 400;
+    RefilmDistance => "refilm-distance", 400;
+    RefilmDistanceIndisponible => "refilm-distance-indisponible", 400;
+    OrbiteHors => "orbite-hors", 400;
+    OrbitePres => "orbite-pres", 400;
+    // « Refaire » une prise (lib/remake.mjs, public/take-remake.mjs) ; une famille inconnue (lib/families.mjs).
+    RefaireAncienne => "refaire-ancienne", 400;
+    RefaireMaquette => "refaire-maquette", 400;
+    RefaireDisparue => "refaire-disparue", 404;
+    RefaireALaMain => "refaire-a-la-main", 400;
+    RefaireModele => "refaire-modele", 400;
+    PipelineNonPrisEnCharge => "pipeline-non-pris-en-charge", 400;
+    // La maquette d'une vidéo de LTX 2.5 (lib/maquette.mjs) : {dossier}, où poser le fichier qui manque.
+    MaquetteLora => "maquette-lora", 409;
+    MaquetteProfondeur => "maquette-profondeur", 400;
+    MaquetteMoteur => "maquette-moteur", 503;
+    MaquetteImages => "maquette-images", 400;
+    MaquetteScene => "maquette-scene", 502;
+    MaquetteTailleInvalide => "maquette-taille-invalide", 400;
+    MaquetteIntrouvable => "maquette-introuvable", 404;
+    MaquetteTropLourde => "maquette-trop-lourde", 413;
+    MaquettePartImage => "maquette-part-image", 400;
+    ImageDebutInvalide => "image-debut-invalide", 400;
+    IcloraRetenu => "iclora-retenu", 400;
+    IcloraRefuse => "iclora-refuse", 409;
+    // L'arrangeur de la Bobine (lib/arrange.mjs, public/montage-arrange.mjs) et les passages qui demandent au modèle de chat ; {rang} : « 1er », « 2e ».
+    ArrangeIllisible => "arrange-illisible", 502;
+    ArrangePasDePlan => "arrange-pas-de-plan", 502;
+    ArrangeTexteNonBloc => "arrange-texte-non-bloc", 400;
+    ArrangeTexteSansBloc => "arrange-texte-sans-bloc", 400;
+    ArrangeTexteVide => "arrange-texte-vide", 400;
+    ArrangeAjoutInconnu => "arrange-ajout-inconnu", 400;
+    ArrangePriseIllisible => "arrange-prise-illisible", 400;
+    ArrangeAjoutVide => "arrange-ajout-vide", 400;
+    ArrangeImageIllisible => "arrange-image-illisible", 400;
+    ArrangeTextesPasListe => "arrange-textes-pas-liste", 400;
+    ArrangeAjoutsPasListe => "arrange-ajouts-pas-liste", 400;
+    ArrangeDemandeVide => "arrange-demande-vide", 400;
+    ModeleChatPasPret => "modele-chat-pas-pret", 502;
+    ModeleChatRefuse => "modele-chat-refuse", 502;
+    ModeleChatDelai => "modele-chat-delai", 504;
+    // Le prompt d'un personnage mis dans une vidéo (lib/scene-prompt.mjs) : pourquoi il n'est pas écrit, dit dans une phrase de qui l'a demandé.
+    SceneModelePasPret => "scene-modele-pas-pret", 400;
+    SceneSansVision => "scene-sans-vision", 400;
+    SceneImagesIntrouvables => "scene-images-introuvables", 400;
+    SceneRefusee => "scene-refusee", 400;
+    SceneTropCourt => "scene-trop-court", 400;
+    SceneSansReponse => "scene-sans-reponse", 400;
+    SceneErreur => "scene-erreur", 400;
+    EnrichirSansMots => "enrichir-sans-mots", 400;
+    EnrichirScenePasEcrit => "enrichir-scene-pas-ecrit", 502;
+    EnrichirSceneSansVision => "enrichir-scene-sans-vision", 502;
+    // Le texte d'une prise écrit d'après ses images (lib/plan-prompt.mjs), et « Animer » (server.mjs).
+    PlanSansVision => "plan-sans-vision", 502;
+    PlanImagesIntrouvables => "plan-images-introuvables", 502;
+    PlanTropCourt => "plan-trop-court", 502;
+    PlanDemandeInvalide => "plan-demande-invalide", 400;
+    PlanSansImage => "plan-sans-image", 400;
+    AnimerSansModele => "animer-sans-modele", 400;
+    AnimerImageSeulement => "animer-image-seulement", 400;
     ErreurInattendue => "erreur-inattendue", 500;
 }
 

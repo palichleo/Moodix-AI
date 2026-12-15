@@ -11,10 +11,10 @@ Sortes :
 - **J+F** : scénario avec les faux programmes du juge (`faux/`, lancés par le relais) au lieu des fonctions injectées
   (`spawnProcess`, `generationWorker`, `dictation`, `voice`, `takeFilm`, `importSound`, `reelEncode`, `readGpus` →
   un faux `nvidia-smi`).
-- **J+D** : avec un faux fournisseur distant (`faux/distant.mjs`). Il faut d'abord que les deux serveurs sachent
-  viser une adresse de fournisseur donnée pour le développement (aujourd'hui des options `cloud`, `claude`,
-  `openrouter`, `chatgpt` de `createApplication`) : **décision à prendre** (étapes 5 et 6), par exemple une variable
-  `MOODIX_FOURNISSEURS` lue par le lanceur Node du juge et par `moodix serve`.
+- **J+D** : avec un faux fournisseur distant (`faux/distant.mjs` ; pour les créations cloud, `faux/cloud.mjs`, avec
+  `cloud: true` dans le scénario). L'ancien serveur le vise par les options de `createApplication` (`cloud`, `claude`,
+  `openrouter`, `chatgpt`), le nouveau par `MOODIX_FOURNISSEURS=http://127.0.0.1:<port>`, chaque service sous son
+  chemin, lu par une compilation de mise au point seulement (rust/ARCHITECTURE.md § 10).
 - **Rust** : réécrit en essais Rust de sa crate : l'essai lit les fichiers que l'ancien serveur écrit (le nouveau
   écrit SQLite), ou remplace une pièce qu'aucun programme ne remplace (le choix de fichier du système, le navigateur
   ouvert, l'horloge).
@@ -92,11 +92,11 @@ Les scénarios déjà écrits (`scenarios/*.mjs`) couvrent une petite part de ch
 | watermark.mjs | 391 | J+F | |
 | output-tools.mjs | 427 | J+F | |
 | studio.mjs | 15633 | J+F, J+D | le plus gros de tous ; à découper par partie du Studio |
-| studio-cloud.mjs | 476 | J+D | |
-| cloud-creations.mjs | 428 | J+D | |
-| cloud-finitions.mjs | 423 | J+D | |
-| cloud-review.mjs | 420 | J+D | |
-| cloud-review-2.mjs | 465 | J+D | |
+| studio-cloud.mjs | 476 | J+D | ✓ en Rust (`moodix-create/tests/distant_creations.rs`) ; par `/api/studio` : avec la route du Studio |
+| cloud-creations.mjs | 428 | J+D | ✓ `scenarios/cloud.mjs` (les routes `/api/cloud`), en Rust contre de faux services (`distant_*.rs`) ; par `/api/tools/action` : avec la conduite des créations |
+| cloud-finitions.mjs | 423 | J+D | ✓ en Rust (`distant_coupures.rs`, `distant_creations.rs`), rust/PORTAGE.md |
+| cloud-review.mjs | 420 | J+D | ✓ en Rust (`distant_*.rs`, `moodix-net/tests/service.rs`), rust/PORTAGE.md |
+| cloud-review-2.mjs | 465 | J+D | ✓ en Rust (`distant_*.rs`, `moodix-net/tests/service.rs`), rust/PORTAGE.md |
 
 ## Agent (étape 6, `scenarios/agent.mjs`)
 

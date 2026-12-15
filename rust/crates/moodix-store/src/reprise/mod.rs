@@ -26,8 +26,9 @@
 //! des dizaines de Gio. Une copie passe par un nom temporaire puis un renommage : une reprise interrompue se relance
 //! sans doublon ni fichier à moitié copié. Puis chaque partie écrit ses fiches (`reprendre`) dans une seule
 //! transaction, dans l'ordre : réglages, projets, conversations, prises, puis références, bobines, distribution,
-//! vignettes.
+//! vignettes, puis les créations cloud (comptes et registre des dépenses).
 
+mod cloud;
 mod conversations;
 mod prises;
 mod reglages;
@@ -213,6 +214,7 @@ fn ecrire_la_base(ancien: &Path, cible: &Dossiers, chemin: &Path, rapport: &mut 
         bobines::reprendre(&transaction, &data, cible, rapport)?;
         distribution::reprendre(&transaction, &data, cible, rapport)?;
         vignettes::reprendre(&transaction, &data, cible, rapport)?;
+        cloud::reprendre(&transaction, ancien, cible, rapport)?;
         transaction
             .execute(
                 "INSERT INTO reprises (ancien_dossier, faite_le, rapport) VALUES (?1, ?2, ?3)",

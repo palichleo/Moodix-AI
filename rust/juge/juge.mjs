@@ -16,13 +16,14 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { demarrer, demander, preparer } from './serveurs.mjs';
 import { lancerDistant } from './faux/distant.mjs';
+import { lancerCloud } from './faux/cloud.mjs';
 import * as normaliser from './normaliser.mjs';
 
 const ici = dirname(fileURLToPath(import.meta.url)),
   rust = join(ici, '..'),
   depot = join(rust, '..'),
   EXE = process.platform === 'win32' ? '.exe' : '';
-const SCENARIOS = ['systeme', 'donnees', 'reprise', 'machine', 'modeles', 'moteurs', 'creation', 'catalogue', 'agent', 'medias', 'installation'];
+const SCENARIOS = ['systeme', 'donnees', 'reprise', 'machine', 'modeles', 'moteurs', 'creation', 'catalogue', 'cloud', 'agent', 'medias', 'installation'];
 
 function options(args) {
   const valeur = nom => (args.includes(nom) ? args[args.indexOf(nom) + 1] : null);
@@ -138,7 +139,13 @@ async function derouler(scenario, sorte, choix, racine, relais) {
   const dossier = await mkdtemp(join(racine, `${scenario.nom}-${sorte}-`));
   const dossiers = await preparer(dossier, scenario.preparation ?? 'vide', { relais, faux: join(ici, 'faux') });
   const distant = await lancerDistant(dossiers.journal);
-  const serveur = await demarrer(sorte === 'nouveau' ? 'nouveau' : 'ancien', dossiers, { depot, moodix: choix.nouveau });
+  // Les faux services de création cloud (OpenRouter, Runware), pour les scénarios qui les demandent.
+  const cloud = scenario.cloud ? await lancerCloud(dossiers.journal) : null;
+  const serveur = await demarrer(sorte === 'nouveau' ? 'nouveau' : 'ancien', dossiers, {
+    depot,
+    moodix: choix.nouveau,
+    cloud: cloud?.base ?? null,
+  });
   const ctx = normaliser.contexte([
     [dossiers.donnees, '<donnees>'],
     // La base du nouveau serveur, faite par sa reprise du dossier préparé : les mêmes données pour la page.
@@ -165,6 +172,7 @@ async function derouler(scenario, sorte, choix, racine, relais) {
   } finally {
     await serveur.fermer();
     await distant.fermer();
+    await cloud?.fermer();
   }
   const recus = await journaux(dossiers, scenario.journaux ?? [], ctx);
   if (!choix.garder) await rm(dossier, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
