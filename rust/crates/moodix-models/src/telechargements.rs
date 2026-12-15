@@ -33,7 +33,7 @@ use serde_json::{Value, json};
 
 use crate::dossiers::meme_chemin;
 use crate::sources::{Catalogue, Licence, Source, licence_de};
-use crate::workflows::{PolitiqueComposant, Workflow};
+use crate::workflows::Workflow;
 
 /// La source des modèles.
 pub const HUGGING_FACE: &str = "https://huggingface.co";
@@ -151,6 +151,9 @@ pub struct Telechargements {
     pub hub: String,
     pub pauses: Vec<Duration>,
     tache: Arc<Mutex<Tache>>,
+    /// Dit une fois chaque fichier d'un téléchargement arrivé et enregistré (`onDone`) : un modèle dont les fichiers
+    /// viennent d'arriver est à servir, son moteur démarre pour lui.
+    fin: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 /// `formatBytes` : « 43,7 Go », « 64 Mo », comme `toLocaleString('fr-FR')`.
@@ -285,7 +288,52 @@ impl Telechargements {
                 annulation: None,
                 fin: None,
             })),
+            fin: None,
         }
+    }
+
+    /// Ce qui est fait une fois les fichiers d'un téléchargement arrivés (`onDone`).
+    pub fn avec_fin(mut self, fin: Arc<dyn Fn() + Send + Sync>) -> Self {
+        self.fin = Some(fin);
+        self
+    }
+
+    /// Les dossiers qu'un téléchargement d'avant a mis un niveau trop bas (`repairNested`), remis où leur composant
+    /// les lit : le tokenizer de MOSS Image arrivait dans `qwen35_tokenizer/tokenizer/`, le registre le refusait et
+    /// rien ne le proposait de nouveau. `proprietaires` : pour quoi les workflows livrés prennent chaque fichier (son
+    /// nom en minuscules, « famille|rôle »). Rend ceux remis, et ceux qui ne l'ont pas pu être avec la raison.
+    pub fn reparer_les_dossiers(
+        &self,
+        proprietaires: &std::collections::HashMap<String, std::collections::HashSet<String>>,
+    ) -> (Vec<PathBuf>, Vec<(PathBuf, String)>) {
+        let (mut remis, mut rates, mut vus) = (Vec::new(), Vec::new(), Vec::new());
+        for (nom, source) in &self.catalogue {
+            let Some(sous) = source
+                .subfolder
+                .as_deref()
+                .filter(|_| source.folder && !source.files.is_empty())
+            else {
+                continue;
+            };
+            let mut pour: Vec<&String> = proprietaires.get(&nom.to_lowercase()).into_iter().flatten().collect();
+            pour.sort();
+            for proprietaire in pour {
+                let (famille, role) = proprietaire.split_once('|').unwrap_or((proprietaire, ""));
+                let Some(racine) = (self.dossier_de)(famille, role).map(|dossier| dossier.join(nom)) else {
+                    continue;
+                };
+                if vus.contains(&racine) {
+                    continue;
+                }
+                vus.push(racine.clone());
+                match remonter(&racine, sous, source) {
+                    Ok(true) => remis.push(racine),
+                    Ok(false) => {}
+                    Err(erreur) => rates.push((racine, erreur.texte())),
+                }
+            }
+        }
+        (remis, rates)
     }
 
     /// La place des disques telle que les essais la donnent.
@@ -339,7 +387,7 @@ impl Telechargements {
     pub fn manquants(&self, workflow: &Workflow) -> Vec<Manquant> {
         let mut manquants = Vec::new();
         let mut voir = |role: &str, asset: &str, fichier: &str| {
-            if self.registre.absent(&workflow.pipeline, role, asset, fichier) {
+            if self.registre.absent(workflow.pipeline(), role, asset, fichier) {
                 let source = self.catalogue.get(fichier).cloned();
                 manquants.push(Manquant {
                     role: role.into(),
@@ -350,20 +398,18 @@ impl Telechargements {
                 });
             }
         };
-        for (role, composant) in &workflow.components {
-            if let (PolitiqueComposant::Fixed, Some(fichier), Some(asset)) =
-                (composant.policy, composant.file.as_deref(), composant.asset.as_deref())
-                && !fichier.is_empty()
-                && !asset.is_empty()
-            {
-                voir(role, asset, fichier);
+        let texte = |objet: &Value, cle: &str| objet.get(cle).and_then(Value::as_str).unwrap_or_default().to_string();
+        for (role, composant) in workflow.composants() {
+            let (fichier, asset) = (texte(composant, "file"), texte(composant, "asset"));
+            let fixe = composant.get("policy").and_then(Value::as_str) == Some("fixed");
+            if fixe && !fichier.is_empty() && !asset.is_empty() {
+                voir(role, &asset, &fichier);
             }
         }
-        for lora in &workflow.loras {
-            if let Some(fichier) = lora.file.as_deref().filter(|fichier| !fichier.is_empty())
-                && !lora.asset.is_empty()
-            {
-                voir("lora", &lora.asset, fichier);
+        for lora in workflow.loras() {
+            let (fichier, asset) = (texte(lora, "file"), texte(lora, "asset"));
+            if !fichier.is_empty() && !asset.is_empty() {
+                voir("lora", &asset, &fichier);
             }
         }
         manquants
@@ -374,7 +420,7 @@ impl Telechargements {
         let mut etapes: Vec<Etape> = Vec::new();
         for manquant in manquants {
             let Some(source) = &manquant.source else { continue };
-            let dossier = (self.dossier_de)(&workflow.pipeline, &manquant.role)
+            let dossier = (self.dossier_de)(workflow.pipeline(), &manquant.role)
                 .ok_or_else(|| Probleme::new(Code::TelechargementSansDossier).avec("role", &manquant.role))?;
             let protege = source.gated;
             let etape = if source.folder {
@@ -477,7 +523,7 @@ impl Telechargements {
         let jeton = self.a_un_jeton()?;
         let mut offres = serde_json::Map::new();
         for (workflow, livre, pret) in workflows {
-            if !livre || workflow.import_draft.is_some() || *pret {
+            if !livre || workflow.import_draft().is_some() || *pret {
                 continue;
             }
             let manquants = self.manquants(workflow);
@@ -521,7 +567,7 @@ impl Telechargements {
                 .find_map(|source| source.page.filter(|page| !page.is_empty()))
                 .unwrap_or_default();
             offres.insert(
-                workflow.id.clone(),
+                workflow.id().to_string(),
                 json!({
                     "files": fichiers,
                     "bytes": octets,
@@ -626,7 +672,7 @@ impl Telechargements {
         let mut besoins: Vec<(PathBuf, u64)> = Vec::new();
         for etape in &plan {
             for fichier in &etape.fichiers {
-                let dossier = (self.dossier_de)(&workflow.pipeline, &etape.manquant.role).unwrap_or_default();
+                let dossier = (self.dossier_de)(workflow.pipeline(), &etape.manquant.role).unwrap_or_default();
                 std::fs::create_dir_all(&dossier).map_err(Probleme::interne)?;
                 let reste = fichier.taille - deja_la(fichier);
                 match besoins.iter_mut().find(|(sien, _)| *sien == dossier) {
@@ -660,8 +706,8 @@ impl Telechargements {
             let mut tache = self.tache();
             tache.etat = Etat {
                 state: EtatTache::Running,
-                workflow_id: Some(workflow.id.clone()),
-                name: Some(workflow.name.clone()),
+                workflow_id: Some(workflow.id().to_string()),
+                name: Some(workflow.nom().to_string()),
                 received: recus,
                 total,
                 current: String::new(),
@@ -678,10 +724,16 @@ impl Telechargements {
             pauses: self.pauses.clone(),
             jeton,
             annulation,
-            famille: workflow.pipeline.clone(),
+            famille: workflow.pipeline().to_string(),
         };
+        let quand_fini = self.fin.clone();
         let fin = tokio::spawn(async move {
             let resultat = travail.executer(plan).await;
+            if resultat.is_ok()
+                && let Some(quand_fini) = &quand_fini
+            {
+                quand_fini();
+            }
             let mut tache = travail.tache.lock().unwrap_or_else(PoisonError::into_inner);
             tache.etat.current = String::new();
             match resultat {
@@ -711,6 +763,66 @@ impl Telechargements {
             let _ = fin.await;
         }
     }
+}
+
+/// Remonte d'un niveau les fichiers d'un dossier téléchargé dans `sous` (`raise`) : seulement si le dossier ne tient
+/// que ce sous-dossier, et lui exactement les fichiers de la source, à leur taille. Rien de l'utilisateur n'est jamais
+/// écrit par-dessus : un fichier apparu entre-temps arrête tout, et ce qui a bougé revient.
+fn remonter(racine: &Path, sous: &str, source: &Source) -> Result<bool, Probleme> {
+    let tailles: Vec<(&str, u64)> = source.files.iter().map(|f| (f.path.as_str(), f.size)).collect();
+    let simple = |nom: &str| !nom.is_empty() && !nom.contains(['/', '\\']);
+    if tailles.iter().any(|(nom, _)| !simple(nom) || *nom == sous) || !simple(sous) {
+        return Ok(false);
+    }
+    let niveau = racine.join(sous);
+    let ordinaire = |chemin: &Path, dossier: bool| {
+        std::fs::symlink_metadata(chemin)
+            .ok()
+            .filter(|i| !i.file_type().is_symlink() && if dossier { i.is_dir() } else { i.is_file() })
+    };
+    if ordinaire(racine, true).is_none() || ordinaire(&niveau, true).is_none() {
+        return Ok(false);
+    }
+    let noms = |dossier: &Path| -> Vec<String> {
+        std::fs::read_dir(dossier)
+            .map(|e| {
+                e.filter_map(Result::ok)
+                    .map(|e| e.file_name().to_string_lossy().into_owned())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let (haut, dedans) = (noms(racine), noms(&niveau));
+    if haut.len() != 1 || haut[0] != sous || dedans.len() != tailles.len() {
+        return Ok(false);
+    }
+    for nom in &dedans {
+        let taille = tailles.iter().find(|(sien, _)| sien == nom).map(|(_, t)| *t);
+        let info = taille.and(ordinaire(&niveau.join(nom), false));
+        if info.is_none_or(|i| Some(i.len()) != taille) {
+            return Ok(false);
+        }
+    }
+    let mut bouges: Vec<&String> = Vec::new();
+    for nom in &dedans {
+        let resultat = if racine.join(nom).exists() {
+            Err(Probleme::new(Code::FichierApparu)
+                .avec("nom", nom)
+                .avec("dossier", racine.display()))
+        } else {
+            moodix_core::fichiers::renommer_avec_reessai(&niveau.join(nom), &racine.join(nom), RENOMMAGE)
+                .map_err(Probleme::interne)
+        };
+        if let Err(probleme) = resultat {
+            for nom in bouges.iter().rev() {
+                let _ = moodix_core::fichiers::renommer_avec_reessai(&racine.join(nom), &niveau.join(nom), RENOMMAGE);
+            }
+            return Err(probleme);
+        }
+        bouges.push(nom);
+    }
+    let _ = std::fs::remove_dir(&niveau);
+    Ok(true)
 }
 
 fn jeton_valide(jeton: &str) -> bool {

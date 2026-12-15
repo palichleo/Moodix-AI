@@ -18,8 +18,9 @@ use rusqlite::{Transaction, params};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
-use super::{Copie, Rapport, entrees};
-use crate::aides::{fichier_sur, sql};
+use super::{Copie, Rapport, entrees, lire_octets};
+use crate::Sql;
+use crate::aides::fichier_sur;
 use crate::{js, references};
 
 const PARTIE: &str = "references";
@@ -40,10 +41,31 @@ struct Lu {
     ecarts: Vec<String>,
 }
 
-fn json_sur(chemin: &Path, max: u64) -> Result<Value, String> {
-    fichier_sur(chemin, max).map_err(|erreur| format!("fichier non sûr ({erreur})"))?;
-    let texte = fs::read_to_string(chemin).map_err(|erreur| erreur.to_string())?;
-    serde_json::from_str(&texte).map_err(|_| "JSON illisible".to_string())
+/// Si un fichier est ordinaire, ou pourquoi il est écarté ; un fichier qu'un autre programme tient (son nombre de noms
+/// ne se lit pas) est relu un instant, puis arrête la reprise.
+fn sur(chemin: &Path, max: u64) -> Result<Result<(), String>, Probleme> {
+    match fichier_sur(chemin, max) {
+        Ok(_) => return Ok(Ok(())),
+        Err(erreur) if !moodix_core::fichiers::refus_passager(&erreur) => {
+            return Ok(Err(format!("fichier non sûr ({erreur})")));
+        }
+        Err(_) => {}
+    }
+    lire_octets(chemin)?;
+    Ok(fichier_sur(chemin, max)
+        .map(|_| ())
+        .map_err(|erreur| format!("fichier non sûr ({erreur})")))
+}
+
+/// Le JSON d'un fichier ordinaire, ou pourquoi il est écarté ; un fichier qu'un autre programme tient arrête la reprise.
+fn json_sur(chemin: &Path, max: u64) -> Result<Result<Value, String>, Probleme> {
+    if let Err(raison) = sur(chemin, max)? {
+        return Ok(Err(raison));
+    }
+    Ok(match lire_octets(chemin)? {
+        Some(octets) => moodix_core::json::lire(&octets).map_err(|_| "JSON illisible".to_string()),
+        None => Err("fichier absent".to_string()),
+    })
 }
 
 /// La fiche telle que `Resources.record` l'acceptait.
@@ -102,7 +124,7 @@ fn lire(source: &Path) -> Result<Lu, Probleme> {
     };
     let index = racine.join("references.json");
     if index.exists() {
-        match json_sur(&index, 2 * 1024 * 1024) {
+        match json_sur(&index, 2 * 1024 * 1024)? {
             Ok(index) => {
                 let projets = match index.get("version").and_then(Value::as_i64) {
                     // La bibliothèque d'avant les projets : celle de Conversations, ses numéros gardés.
@@ -138,7 +160,7 @@ fn lire(source: &Path) -> Result<Lu, Probleme> {
             continue;
         }
         let dossier = racine.join(&nom);
-        let fiche = match json_sur(&dossier.join("manifest.json"), 32_768) {
+        let fiche = match json_sur(&dossier.join("manifest.json"), 32_768)? {
             Ok(Value::Object(fiche)) if fiche_valide(&fiche, &nom) => fiche,
             Ok(_) => {
                 lu.ecarts
@@ -152,7 +174,7 @@ fn lire(source: &Path) -> Result<Lu, Probleme> {
         };
         let mime = fiche.get("mime").and_then(Value::as_str).unwrap_or_default();
         let original = dossier.join(format!("source.{}", references::extension(mime).unwrap_or_default()));
-        if fichier_sur(&original, u64::MAX).is_err() {
+        if sur(&original, u64::MAX)?.is_err() {
             lu.ecarts.push(format!("resources/{nom} : original absent ou non sûr"));
             continue;
         }
@@ -283,11 +305,11 @@ pub fn reprendre(
                 "INSERT INTO compteurs_references (projet, prochain) VALUES (?1, ?2)",
                 params![projet, prochain],
             )
-            .map_err(sql)?;
+            .sql()?;
     }
     let reprises: i64 = transaction
         .query_row("SELECT count(*) FROM references_projet", [], |rangee| rangee.get(0))
-        .map_err(sql)?;
+        .sql()?;
     rapport.compter(PARTIE, "reprises", reprises as u64);
     Ok(())
 }

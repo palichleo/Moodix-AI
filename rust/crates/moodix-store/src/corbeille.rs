@@ -146,7 +146,7 @@ pub fn purger(
     connexion: &mut Connection,
     session: &Session,
     dossiers: &Dossiers<'_>,
-    maintenant_ms: i128,
+    maintenant_ms: i64,
     occupe: bool,
 ) -> Result<(usize, Vec<String>), Probleme> {
     let mut purgees = 0;
@@ -167,7 +167,7 @@ pub fn purger(
         }
     }
     for entree in prises::corbeille(connexion, None)? {
-        let depuis = entree["deletedAt"].as_str().and_then(crate::texte::millisecondes);
+        let depuis = entree["deletedAt"].as_str().and_then(crate::instants::ms);
         if depuis.is_some_and(|depuis| maintenant_ms - depuis > conversations::CORBEILLE_MS) {
             match effacer_prise(
                 connexion,

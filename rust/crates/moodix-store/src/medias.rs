@@ -145,25 +145,14 @@ pub fn fichier_genere(racine: &Path, source: &Source) -> Result<(PathBuf, &'stat
 pub fn media_genere(racine: &Path, source: &Source) -> Result<(PathBuf, &'static str, fs::Metadata), Probleme> {
     let (chemin, mime) = fichier_genere(racine, source)?;
     let info = fs::metadata(&chemin).map_err(Probleme::interne)?;
-    if !info.is_file() || info.len() == 0 || !un_seul_nom(&info) {
+    if !info.is_file() || info.len() == 0 {
+        return Err(mauvais());
+    }
+    // Jamais un fichier lié d'ailleurs (un second nom sur les mêmes octets).
+    if moodix_core::fichiers::nombre_de_noms(&chemin).map_err(Probleme::interne)? != 1 {
         return Err(mauvais());
     }
     Ok((chemin, mime, info))
-}
-
-/// Un fichier qui n'a qu'un nom : jamais un fichier lié d'ailleurs. Windows ne le dit pas à la bibliothèque
-/// standard : il est pris pour vrai là-bas (comme `atomicFile` dans le portage, rust/PORTAGE.md).
-pub fn un_seul_nom(info: &fs::Metadata) -> bool {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        info.nlink() == 1
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = info;
-        true
-    }
 }
 
 /// Ce qu'une lecture du dossier des sorties dit des fichiers des prises (`outputPresence`). Une lecture de chaque

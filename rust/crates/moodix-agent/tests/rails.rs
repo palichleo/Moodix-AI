@@ -13,7 +13,7 @@ use moodix_agent::formulation::Formulation;
 use moodix_agent::references::{message_des_citees, outil_references_local, texte_du_catalogue};
 use moodix_agent::sorties::outil_sortie;
 use moodix_agent::textes::consignes;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 fn racine() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
@@ -24,10 +24,8 @@ fn reference() -> Value {
     serde_json::from_str(&texte).unwrap()
 }
 
-fn familles() -> Map<String, Value> {
-    moodix_models::familles::lire(&racine().join("runner/families"))
-        .unwrap()
-        .manifestes
+fn familles() -> moodix_models::familles::Familles {
+    moodix_models::familles::lire(&racine().join("runner/families")).unwrap()
 }
 
 /// Les workflows livrés, tous prêts, comme sur un ordinateur qui a tous leurs fichiers.

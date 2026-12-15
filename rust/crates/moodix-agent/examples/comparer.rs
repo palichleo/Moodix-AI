@@ -12,7 +12,7 @@ use moodix_agent::formulation::Formulation;
 use moodix_agent::json::{ecrire, lire, nombre_js};
 use moodix_agent::valeur::{champ, entier, texte};
 use moodix_agent::{citees, film, images, remarques, suite, transcription};
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let familles = std::env::args().nth(1).ok_or("dossier des familles attendu")?;
@@ -20,16 +20,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut entree = String::new();
     std::io::stdin().read_to_string(&mut entree)?;
     let cas: Vec<Value> = serde_json::from_str(&entree)?;
-    let sorties: Vec<Value> = cas
-        .iter()
-        .map(|un| Value::String(un_cas(un, &familles.manifestes)))
-        .collect();
+    let sorties: Vec<Value> = cas.iter().map(|un| Value::String(un_cas(un, &familles))).collect();
     // Écrit avec le même écrivain que le texte envoyé : le script relit ces textes tels quels.
     println!("{}", ecrire(&Value::Array(sorties)));
     Ok(())
 }
 
-fn un_cas(cas: &Value, familles: &Map<String, Value>) -> String {
+fn un_cas(cas: &Value, familles: &moodix_models::familles::Familles) -> String {
     let genre = texte(Some(cas), "genre").unwrap_or_default();
     match genre {
         "nombre" => nombre_js(cas["x"].as_f64().unwrap_or(f64::NAN)),
@@ -110,7 +107,7 @@ fn phrase(cas: &Value) -> String {
     }))
 }
 
-fn corps_entier(cas: &Value, familles: &Map<String, Value>) -> String {
+fn corps_entier(cas: &Value, familles: &moodix_models::familles::Familles) -> String {
     let demande = &cas["body"];
     let local = cas["local"] == true;
     let vision = cas["vision"] == true;

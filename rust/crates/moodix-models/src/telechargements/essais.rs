@@ -241,10 +241,7 @@ impl Banc {
 #[tokio::test]
 async fn un_workflow_livre_offre_ce_qui_lui_manque_et_les_fichiers_arrivent_enregistres() {
     let banc = banc(catalogue_par_defaut(), TOUT).await;
-    let mien = Workflow {
-        id: "mien".into(),
-        ..krea()
-    };
+    let mien = krea().avec_champ("id", json!("mien"));
     let offres = banc
         .telechargements
         .offres(&[(&krea(), true, false), (&mien, false, false)])
@@ -657,10 +654,7 @@ async fn un_fichier_partage_par_deux_composants_ou_deux_modeles_n_est_pris_qu_un
     assert_eq!(banc.fin().await.state, EtatTache::Done);
     assert_eq!(banc.recues().len(), 2);
     // Un autre modèle qui nomme le même fichier : enregistré, il n'a rien à prendre.
-    let autre = Workflow {
-        id: "autre".into(),
-        ..le_modele_seul()
-    };
+    let autre = le_modele_seul().avec_champ("id", json!("autre"));
     assert!(
         banc.telechargements
             .offres(&[(&autre, true, false)])

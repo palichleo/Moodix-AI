@@ -7,10 +7,11 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+moodix-core.workspace = true
 serde.workspace = true
-
-[dev-dependencies]
 serde_json.workspace = true
+# Les noms de modèles comparés sans accents (le modèle nommé d'une vidéo).
+unicode-normalization.workspace = true
 
 [lints]
 workspace = true

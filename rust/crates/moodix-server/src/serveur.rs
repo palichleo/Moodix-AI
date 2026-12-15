@@ -140,26 +140,32 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         }
         ChoixCoffre::Memoire => std::sync::Arc::new(moodix_core::coffre::CoffreEnMemoire::default()),
     };
-    let modeles = std::sync::Arc::new(routes::modeles::Modeles::new(
-        &dossiers.page,
-        dossiers.modeles.clone(),
-        coffre,
-    ));
     let fil = Fil::new(GARDES);
     let file = File::new(Some(fil.clone()));
     let moteur_python = routes::moteur_python::construire(&dossiers, &base, file.clone()).await;
+    let catalogue = routes::catalogue::CatalogueServeur::construire(&dossiers, &base).await;
+    let modeles = std::sync::Arc::new(routes::modeles::Modeles::new(&catalogue, coffre, &moteur_python));
     let etat = Etat::new(Interieur {
         installation: installation(&dossiers),
         revision: revision(&page),
         jeton: hex::encode(rand::random::<[u8; 32]>()),
         secret_medias,
         port: adresse.port(),
+        films: std::sync::Arc::new(moodix_media::film::gardes::Gardes::new(
+            moodix_store::vignettes::dossier(&dossiers.donnees),
+            file.clone(),
+        )),
         file,
+        zips: moodix_media::zip::Archives::default(),
         moteur_python,
         fil,
         arret: Annulation::new(),
+        ffmpeg: std::sync::Arc::new(moodix_media::ffmpeg::Outil::new(
+            dossiers.donnees.join("engines").join("ffmpeg"),
+        )),
         machine: routes::machine::Machine::new(),
         llama: routes::llama::Llama::new(&dossiers.donnees),
+        catalogue,
         session: std::sync::Arc::default(),
         dossiers,
         base,
@@ -167,11 +173,14 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         modeles,
     });
     routes::donnees::au_lancement(&etat).await;
+    tokio::spawn(routes::donnees::corbeilles_en_continu(etat.clone()));
     let instance = etat.dossiers.donnees.join("moodix.instance");
     let dit = json!({ "pid": std::process::id(), "port": adresse.port(), "version": moodix_core::VERSION });
     ecrire_entier(&instance, dit.to_string().as_bytes()).map_err(Probleme::interne)?;
     routes::systeme::dire_statut(&etat);
+    routes::medias::au_lancement(&etat);
     routes::moteur_python::suivre(&etat);
+    routes::catalogue::au_lancement(&etat);
     let routeur = routes::routeur(etat.clone());
     let fini = tokio::spawn(servir(ecoute, routeur, etat.clone(), verrou));
     tracing::info!("Moodix — http://{adresse}");

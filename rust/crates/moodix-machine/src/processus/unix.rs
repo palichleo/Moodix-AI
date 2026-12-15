@@ -77,6 +77,21 @@ fn zombie(pid: u32) -> bool {
         .is_some_and(|lettre| matches!(lettre, 'Z' | 'X'))
 }
 
+/// La commande telle qu'elle se lance : à la plus basse priorité, par `nice -n 19` (POSIX, sur tout Linux et Mac).
+pub(super) fn avec_priorite(commande: Commande) -> Commande {
+    if !commande.priorite_basse {
+        return commande;
+    }
+    let mut arguments = vec![OsString::from("-n"), OsString::from("19"), commande.programme.clone()];
+    arguments.extend(commande.arguments.iter().cloned());
+    Commande {
+        programme: OsString::from("nice"),
+        arguments,
+        priorite_basse: false,
+        ..commande
+    }
+}
+
 /// Lancé par le gardien (`garde`), chef de son groupe. Sans gardien donné, lancé seul dans son groupe : il
 /// survivrait à un plantage du serveur (l'arrêt ordinaire le tue toujours).
 pub(super) fn lancer_garde(commande: &Commande, gardien: Option<&(PathBuf, Vec<OsString>)>) -> io::Result<Enfant> {

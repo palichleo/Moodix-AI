@@ -2,6 +2,7 @@
 //! la longueur d'un texte (en unités UTF-16), ses espaces, l'arrondi au millième, les nombres écrits en JSON.
 //! Refaits ici pour que la même donnée soit acceptée ou refusée comme avant.
 
+pub use moodix_core::json::{entier, espace, fini, longueur, nombre, sans_espaces_autour, vrai};
 use serde_json::Value;
 
 /// Un identifiant de Moodix : un UUID en minuscules (`/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/`).
@@ -17,25 +18,6 @@ pub fn est_uuid(texte: &str) -> bool {
 /// Un projet : « inbox » (Conversations) ou l'identifiant d'un projet (`projectId` de lib/projects.mjs).
 pub fn projet_valide(texte: &str) -> bool {
     texte == "inbox" || est_uuid(texte)
-}
-
-/// La longueur d'un texte comme JavaScript la compte (`text.length`).
-pub fn longueur(texte: &str) -> usize {
-    texte.encode_utf16().count()
-}
-
-/// Un espace pour JavaScript (`\s`, et ce que `trim()` retire).
-pub fn espace(c: char) -> bool {
-    matches!(
-        c,
-        '\t' | '\n' | '\u{0B}' | '\u{0C}' | '\r' | ' ' | '\u{A0}' | '\u{1680}' | '\u{2000}'
-            ..='\u{200A}' | '\u{2028}' | '\u{2029}' | '\u{202F}' | '\u{205F}' | '\u{3000}' | '\u{FEFF}'
-    )
-}
-
-/// `text.trim()`.
-pub fn sans_espaces_autour(texte: &str) -> &str {
-    texte.trim_matches(espace)
 }
 
 /// `text.replace(/\s+/g, ' ').trim()`.
@@ -72,30 +54,9 @@ pub fn au_centieme(valeur: f64) -> f64 {
     arrondi(valeur * 100.0) / 100.0
 }
 
-/// Un nombre écrit en JSON comme JavaScript l'écrit : `5` et non `5.0`.
-pub fn nombre(valeur: f64) -> Value {
-    if valeur.fract() == 0.0 && valeur.abs() < 9_007_199_254_740_992.0 {
-        // Entier exact sous 2^53 : la conversion ne perd rien.
-        Value::from(valeur as i64)
-    } else {
-        serde_json::Number::from_f64(valeur).map_or(Value::Null, Value::Number)
-    }
-}
-
 /// Un nombre dit dans une phrase comme JavaScript l'écrit (`0.1`, `600`).
 pub fn nombre_dit(valeur: f64) -> String {
     nombre(valeur).to_string()
-}
-
-/// Un nombre JSON fini (`typeof value === 'number' && Number.isFinite(value)`).
-pub fn fini(valeur: Option<&Value>) -> Option<f64> {
-    valeur.and_then(Value::as_f64).filter(|nombre| nombre.is_finite())
-}
-
-/// Un entier JSON (`Number.isInteger`), y compris écrit `5.0`.
-pub fn entier(valeur: Option<&Value>) -> Option<i64> {
-    let nombre = fini(valeur)?;
-    (nombre.fract() == 0.0 && nombre.abs() < 9_007_199_254_740_992.0).then_some(nombre as i64)
 }
 
 /// `decodeURIComponent`, ou rien là où il lèverait une erreur.
@@ -115,17 +76,6 @@ pub fn decoder_uri(texte: &str) -> Option<String> {
         }
     }
     String::from_utf8(sortie).ok()
-}
-
-/// Une valeur vraie pour JavaScript (`!!valeur`).
-pub fn vrai(valeur: Option<&Value>) -> bool {
-    match valeur {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(oui)) => *oui,
-        Some(Value::Number(nombre)) => nombre.as_f64().is_some_and(|n| n != 0.0 && !n.is_nan()),
-        Some(Value::String(texte)) => !texte.is_empty(),
-        Some(Value::Array(_) | Value::Object(_)) => true,
-    }
 }
 
 /// `JSON.stringify(valeur).length`.

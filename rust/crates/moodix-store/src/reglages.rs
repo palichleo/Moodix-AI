@@ -22,6 +22,16 @@ pub enum Cle {
     Modeles,
     /// Les fichiers des prises effacées que Windows tenait encore, réessayés (effacements.json).
     Effacements,
+    /// Le registre des fichiers des modèles d'une création (generation-assets.json).
+    FichiersGeneration,
+    /// L'état des workflows : modifications, cachés, parties changées (workflow-natives.json).
+    EtatWorkflows,
+    /// Les réglages gardés par le Studio pour chaque modèle (studio-presets.json).
+    PrereglagesStudio,
+    /// La dernière durée de chaque création, par workflow et par taille (generation-timing.json).
+    DureesGeneration,
+    /// Les versions des modèles choisies, leurs réglages et « Proposé à Moodix AI » (model-versions.json).
+    VersionsModeles,
 }
 
 impl Cle {
@@ -33,6 +43,11 @@ impl Cle {
             Cle::Consignes => "consignes",
             Cle::Modeles => "models",
             Cle::Effacements => "effacements",
+            Cle::FichiersGeneration => "generation-assets",
+            Cle::EtatWorkflows => "workflow-natives",
+            Cle::PrereglagesStudio => "studio-presets",
+            Cle::DureesGeneration => "generation-timing",
+            Cle::VersionsModeles => "model-versions",
         }
     }
 }
@@ -48,7 +63,7 @@ pub fn lire_dans(connexion: &rusqlite::Connection, cle: Cle) -> Result<Option<Va
         .optional()
         .map_err(Probleme::interne)?;
     texte
-        .map(|texte| serde_json::from_str(&texte).map_err(Probleme::interne))
+        .map(|texte| moodix_core::json::lire(texte.as_bytes()).map_err(Probleme::interne))
         .transpose()
 }
 
@@ -80,7 +95,7 @@ pub async fn lire(base: &Base, cle: Cle) -> Result<Option<Value>, Probleme> {
         })
         .await?;
     texte
-        .map(|texte| serde_json::from_str(&texte).map_err(Probleme::interne))
+        .map(|texte| moodix_core::json::lire(texte.as_bytes()).map_err(Probleme::interne))
         .transpose()
 }
 

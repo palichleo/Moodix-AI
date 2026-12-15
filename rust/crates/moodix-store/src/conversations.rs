@@ -20,9 +20,10 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::journal::noter;
+use crate::js::{est_uuid, longueur};
 use crate::messages::normaliser;
-use crate::texte::{self, debut, est_uuid, longueur, motifs, separer_videos};
-use crate::{Sql, entree, projets};
+use crate::texte::{self, debut, motifs, separer_videos};
+use crate::{Sql, entree, instants, js, projets};
 
 /// Une pièce jointe telle que l'utilisateur l'a donnée, au plus.
 pub const ORIGINAL_MAX: usize = 64 * 1024 * 1024;
@@ -30,7 +31,7 @@ pub const ORIGINAL_MAX: usize = 64 * 1024 * 1024;
 const ENREGISTREMENT_MAX: usize = 32 * 1024 * 1024;
 /// Les jours qu'une conversation attend dans la corbeille.
 pub const JOURS_CORBEILLE: i64 = 30;
-pub const CORBEILLE_MS: i128 = 30 * 24 * 60 * 60 * 1000;
+pub const CORBEILLE_MS: i64 = 30 * 24 * 60 * 60 * 1000;
 /// Les versions gardées quand un enregistrement retire des messages.
 const VERSIONS_GARDEES: i64 = 5;
 
@@ -141,7 +142,7 @@ const COLONNES_RESUME: &str = "id, titre_montre, cree_le, modifie_le, incomplete
 fn resume(ligne: &Row<'_>) -> rusqlite::Result<Value> {
     let apercu: Option<String> = ligne.get(7)?;
     let apercu = apercu
-        .and_then(|texte| serde_json::from_str::<Value>(&texte).ok())
+        .and_then(|texte| moodix_core::json::lire(texte.as_bytes()).ok())
         .unwrap_or(Value::Null);
     Ok(json!({
         "id": ligne.get::<_, String>(0)?,
@@ -186,7 +187,7 @@ pub fn sources_apercu(messages: &[Value]) -> Vec<Value> {
         let role = message.get("role").and_then(Value::as_str);
         if role == Some("tool")
             && let Some(Value::String(contenu)) = message.get("content")
-            && let Ok(resultat) = serde_json::from_str::<Value>(contenu)
+            && let Ok(resultat) = moodix_core::json::lire(contenu.as_bytes())
         {
             match resultat.get("run_id").and_then(Value::as_str).filter(|id| est_uuid(id)) {
                 Some(id) => sources.push(json!({ "kind": "generation", "runId": id })),
@@ -316,7 +317,7 @@ pub fn messages_de(connexion: &Connection, id: &str) -> Result<Vec<Value>, Probl
         .sql()?;
     let mut messages = Vec::new();
     for texte in lignes {
-        messages.push(serde_json::from_str(&texte.sql()?).map_err(Probleme::interne)?);
+        messages.push(moodix_core::json::lire(texte.sql()?.as_bytes()).map_err(Probleme::interne)?);
     }
     Ok(messages)
 }
@@ -403,7 +404,7 @@ pub fn enregistrer(
     // Une conversation à la corbeille et enregistrée de nouveau (un onglet qui l'avait encore) en sort : comme
     // l'ancien serveur, l'enregistrement est pris tel quel, sans révision à comparer.
     let vivante = gardee.as_ref().filter(|garde| !garde.corbeille);
-    let mut cree_le = texte::maintenant();
+    let mut cree_le = instants::maintenant();
     let mut projet_avant = projets::INBOX.to_string();
     if let Some(garde) = vivante {
         if let Some(revision) = entree.get("revision").and_then(Value::as_i64)
@@ -448,7 +449,7 @@ pub fn enregistrer(
         donne: donne.clone(),
         projet: projet.clone(),
         cree_le: cree_le.clone(),
-        modifie_le: texte::maintenant(),
+        modifie_le: instants::maintenant(),
         incomplete: entree.get("incomplete") == Some(&Value::Bool(true)),
         revision: if options.garder_revision {
             revision_avant
@@ -463,14 +464,16 @@ pub fn enregistrer(
     if taille > ENREGISTREMENT_MAX {
         return Err(Probleme::new(Code::ConversationTropLourde));
     }
-    if let Some(garde) = vivante {
+    // Une conversation de la corbeille garde aussi la version que cet enregistrement raccourcit : l'onglet qui la
+    // reprend ne l'avait peut-être pas relue.
+    if let Some(garde) = gardee.as_ref() {
         let precedents = messages_de(&transaction, &id)?;
         if retire_des_messages(&precedents, &normalises) {
             let avant = enregistrement(&id, garde, &precedents);
             transaction
                 .execute(
                     "INSERT INTO versions_conversation (conversation, garde_le, json) VALUES (?1, ?2, ?3)",
-                    params![id, texte::maintenant(), avant.to_string()],
+                    params![id, instants::maintenant(), avant.to_string()],
                 )
                 .sql()?;
             transaction
@@ -617,7 +620,7 @@ pub fn renommer(connexion: &mut Connection, id: &Value, nom: Option<&Value>, aut
     let titre = nom
         .and_then(Value::as_str)
         .map(|nom| {
-            nom.split(texte::blanc_js)
+            nom.split(js::espace)
                 .filter(|mot| !mot.is_empty())
                 .collect::<Vec<_>>()
                 .join(" ")
@@ -683,7 +686,7 @@ pub fn contenu(connexion: &Connection, historique: &Path, id: &str) -> Result<Co
         .any(|message| match message.get("role").and_then(Value::as_str) {
             Some("tool") => false,
             Some("assistant") => match message.get("content") {
-                Some(Value::String(texte)) => !texte.trim_matches(texte::blanc_js).is_empty(),
+                Some(Value::String(texte)) => !texte.trim_matches(js::espace).is_empty(),
                 Some(_) | None => true,
             },
             Some(_) | None => {
@@ -717,7 +720,7 @@ pub fn mettre_a_la_corbeille(connexion: &Connection, id: &str, raison: Raison, o
     connexion
         .execute(
             "UPDATE conversations SET corbeille_le = ?1, corbeille_raison = ?2, corbeille_onglet = ?3 WHERE id = ?4",
-            params![texte::maintenant(), raison.nom(), onglet, id],
+            params![instants::maintenant(), raison.nom(), onglet, id],
         )
         .sql()?;
     let prises = nombre_de_prises(connexion, id)?;
@@ -823,7 +826,7 @@ pub fn rendre(connexion: &mut Connection, id: Option<&Value>, onglet: &str) -> R
 }
 
 /// Les conversations qui ont attendu plus de 30 jours dans la corbeille.
-pub fn expirees(connexion: &Connection, maintenant_ms: i128) -> Result<Vec<String>, Probleme> {
+pub fn expirees(connexion: &Connection, maintenant_ms: i64) -> Result<Vec<String>, Probleme> {
     let mut requete = connexion
         .prepare("SELECT id, corbeille_le FROM conversations WHERE corbeille_le IS NOT NULL ORDER BY corbeille_le")
         .sql()?;
@@ -833,7 +836,7 @@ pub fn expirees(connexion: &Connection, maintenant_ms: i128) -> Result<Vec<Strin
     let mut ids = Vec::new();
     for ligne in lignes {
         let (id, le) = ligne.sql()?;
-        if texte::millisecondes(&le).is_some_and(|le| maintenant_ms - le > CORBEILLE_MS) {
+        if instants::ms(&le).is_some_and(|le| maintenant_ms - le > CORBEILLE_MS) {
             ids.push(id);
         }
     }
@@ -988,7 +991,7 @@ pub fn elaguer_jamais_enregistrees(
     connexion: &Connection,
     historique: &Path,
     garder: &[String],
-    maintenant_ms: i128,
+    maintenant_ms: i64,
 ) -> Result<usize, Probleme> {
     let Ok(entrees) = fs::read_dir(historique) else {
         return Ok(0);
@@ -1014,7 +1017,7 @@ pub fn elaguer_jamais_enregistrees(
             continue;
         };
         let mut seulement_des_originaux = true;
-        let mut dernier = 0i128;
+        let mut dernier = 0i64;
         let mut aucun = true;
         for fichier in fichiers.flatten() {
             aucun = false;
@@ -1027,7 +1030,7 @@ pub fn elaguer_jamais_enregistrees(
             if let Some(modifie) = info.and_then(|info| info.modified().ok()) {
                 let ms = modifie
                     .duration_since(std::time::UNIX_EPOCH)
-                    .map_or(0, |duree| duree.as_millis() as i128);
+                    .map_or(0, |duree| i64::try_from(duree.as_millis()).unwrap_or(i64::MAX));
                 dernier = dernier.max(ms);
             }
         }
@@ -1054,7 +1057,7 @@ pub fn changer_de_projet(connexion: &Connection, id: &str, projet: &str) -> Resu
     connexion
         .execute(
             "UPDATE conversations SET projet = ?1, modifie_le = ?2 WHERE id = ?3",
-            params![projet, texte::maintenant(), id],
+            params![projet, instants::maintenant(), id],
         )
         .sql()?;
     Ok(())
