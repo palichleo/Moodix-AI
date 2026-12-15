@@ -2,13 +2,13 @@
  * (0.6.452) The dictation (claude_design/maquettes-dictee, his answer of 26/11 « D'accord pour tout »): a microphone
  * in the bar of the chat, at the left of the arrow; in the corner of the Studio's prompt, at the left of the wand,
  * which it never replaces (his words, the same day: « dictée ne remplace pas la baguette magique »), alone there only
- * in Son, which has no wand; in the field of the Arrangeur of the Bobine. A click listens, another ends, Échap
+ * in Son, which has no wand; in the answer to a question of the Studio. A click listens, another ends, Échap
  * cancels, Ctrl+M is the click of the place where one writes. The words arrive in the box at its cursor, to be read
  * before they are sent: nothing leaves by itself, and nothing is sent while the dictation listens or writes.
  * The sound is taken here as it is heard (public/dictation-worklet.mjs), at 16 kHz where the browser brings the
  * microphone to it (Chromium), else at its own rate and brought there at the end; mono, 16 bits, it is posted to the
  * server (lib/dictation.mjs), which hands it to Qwen3-ASR on this computer and keeps none of it.
- * (0.6.514) The arrow of the chat and of the Bobine (Entrée too) is no longer greyed while it listens or writes: one
+ * (0.6.514) The arrow of the chat (Entrée too) is no longer greyed while it listens or writes: one
  * press there ends the listening as a second click on the microphone does, and the message leaves once its words are
  * written (sendAfter), where the user had to click the microphone, then the arrow (his words: « Il appuierait une seule
  * fois au lieu de 2 »). Nothing else leaves by itself.
@@ -28,9 +28,9 @@ export const UNAVAILABLE =
 export const BLOCKED =
   'Le micro est bloqué pour cette page. Autorisez-le dans le navigateur (le cadenas à gauche de l’adresse), puis réessayez.';
 export const NO_MIC = 'Aucun micro trouvé sur cet ordinateur.';
-/** What « Générer » says while the dictation listens or writes; « Envoyer » and the arrow of the Bobine when held. */
+/** What « Générer » says while the dictation listens or writes; « Envoyer » when held. */
 export const DICTATING = 'La dictée n’a pas encore écrit son texte.';
-/** (0.6.514) What the arrow of the chat and of the Bobine says while the dictation listens, writes, or will send. */
+/** (0.6.514) What the arrow of the chat says while the dictation listens, writes, or will send. */
 export const SEND_NOW = 'Transcrire et envoyer';
 export const SEND_LATER = 'Envoyer à la fin de la transcription';
 export const SEND_ARMED = 'Envoi prévu à la fin de la transcription';
@@ -81,13 +81,6 @@ const PLACES = {
     bars: 16,
     high: 16,
   },
-  bobine: {
-    field: '.bobine-ask-field .bobine-ask-words',
-    host: field => field.closest?.('.bobine-ask-field') ?? null,
-    tip: 'Dicter la demande',
-    bars: 22,
-    high: 16,
-  },
   // (0.6.552) The answer to the question of Moodix AI, over « Générer » in the Studio (studio.mjs, askBox).
   ask: {
     field: '#studio-ask-words',
@@ -97,9 +90,9 @@ const PLACES = {
     high: 16,
   },
 };
-// Ctrl+M out of a box: the place on screen, the Studio and the Bobine before the chat they open over. (0.6.552) The
+// Ctrl+M out of a box: the place on screen, the Studio before the chat it opens over. (0.6.552) The
 // answer to a question first: it is what the Studio waits for.
-const ORDER = ['ask', 'studio', 'bobine', 'chat'];
+const ORDER = ['ask', 'studio', 'chat'];
 // (0.6.602) The dictation of the atelier: no place of PLACES (no box, no strip), its words handed back (atelier).
 const ATELIER = 'atelier';
 // Its last levels heard, for the wave of its button (atelier.levels).
@@ -964,7 +957,7 @@ export function setupDictation({ api, icon, notice = () => {}, page = globalThis
     if (mine.time) mine.time.textContent = clock(mine.samples / mine.rate);
   }
   /** The strip where the dictation is: the bar of the chat (in the place of its choices), the corner of the
-   * prompt of the Studio, the field of the Bobine (in the place of its words). Drawn again, it is put back. */
+   * prompt of the Studio, the answer to a question (in the place of its words). Drawn again, it is put back. */
   function place() {
     const mine = session;
     if (!mine?.strip) return;
@@ -976,8 +969,8 @@ export function setupDictation({ api, icon, notice = () => {}, page = globalThis
       field.placeholder = LISTEN_PLACEHOLDER;
     }
     host.classList.add('is-dictating');
-    // (0.6.552) The answer to a question as the Bobine: in the place of its words, at the left of its microphone.
-    if (mine.where === 'bobine' || mine.where === 'ask') {
+    // (0.6.552) The answer to a question: in the place of its words, at the left of its microphone.
+    if (mine.where === 'ask') {
       const button = host.querySelector('.dictation-mic');
       if (mine.strip.parentNode !== host || mine.strip.nextSibling !== button) host.insertBefore(mine.strip, button);
     } else if (mine.strip.parentNode !== host) host.append(mine.strip);

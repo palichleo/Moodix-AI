@@ -22,30 +22,10 @@ import { generationTime, takeTime } from './generation-time.mjs';
  * under the take, what waits, in its order (`queue`, from studio.mjs: per conversation, a line per request and its
  * cross; paused, why, and at its foot « Reprendre · 3 » and « Vider la file »; those that failed, in red). Folded, the
  * pill says « 3 en attente » beside the percentage. In the Chat of that conversation the list alone (`alone`); in its
- * Studio, the list alone lies under the settings, at their width (`dock`); in a Chat of 1168 px, where it covered the
- * end of the input, its pill rises over it (`raise`). A queue paused keeps the window, with no ×, until « Reprendre »
- * or « Vider la file ».
+ * Studio, as its pill (0.6.600); in a Chat of 1168 px, where it covered the end of the input, its pill rises over it
+ * (`raise`). A queue paused keeps the window, with no ×, until « Reprendre » or « Vider la file ».
  */
 export const FOLDED_KEY = 'moodix.miniature';
-/** (0.6.478) The room a list needs under the settings of the Studio: its title, a line, the air around them. */
-const ROOM = 30 + 46 + 26;
-/** (0.6.501) The height of its pill (moodix.css), and how far it lies from the settings above it and the Sortie. */
-const PILL = 44,
-  APART = 4;
-/**
- * (0.6.505) What a list says there beyond ROOM, above its first line or at its foot, stuck at the bottom of the window
- * over its lines (moodix.css): the name of another conversation (28 px), why it is paused (25 px a line), « Reprendre
- * · 3 » and « Vider la file » (45 px). ROOM alone, at 1168 × 788 the first line of the queue of another conversation
- * lay whole under its foot (46 px of 46).
- */
-const NAME = 28,
-  WHY = 25,
-  FOOT = 45;
-/**
- * (0.6.505) How many lines why it is paused takes at the width of the settings (268 px): measured, 24,9 px for « La
- * carte graphique est restée prise. » (36 characters), 41,8 px for each « Page rechargée : … » (50 and more).
- */
-const whyLines = text => (String(text).length > 40 ? 2 : 1);
 const KINDS = { image: 'Image', video: 'Vidéo', audio: 'Son' };
 // (0.6.555) An object in 3D, made in the Studio.
 KINDS.object = 'Objet 3D';
@@ -166,48 +146,17 @@ export function setupMiniature({
     openedHere = false;
   // (0.6.478) The queue (`queue`): its parts, and the key of the list last drawn (drawn again only when it changes:
   // its scroll, the line under the pointer and the focus stay). `alone`: the list without the take, which the page
-  // shows; `home`: the conversation whose Chat or Studio is on screen (its name is not said there); `docked`: where it
-  // lies in the Studio ({ left, width, bottom, room, over }); `raised`: how high over the input of the chat its pill
-  // goes. Folded or opened there alone (`localMode`, `closedHere`), nothing kept. `footed`: in the foot of the
-  // Paramètres, where it is its pill.
+  // shows; `home`: the conversation whose Chat or Studio is on screen (its name is not said there); `raised`: how high
+  // over the input of the chat its pill goes. Opened there alone (`localMode`), nothing kept. `footed`: in the foot of
+  // the Paramètres, where it is its pill.
   let parts = [],
     listKey = '',
     alone = false,
     home = null,
-    docked = null,
     raised = 0,
     localMode = '',
-    closedHere = false,
     footed = false;
-  // (0.6.478) Lying in the Studio where a line has no room (1280 × 720): its title alone, until its chevron opens it
-  // over the settings.
-  // (0.6.505) Its room counted from what its first list says: the queue of another conversation, its name, why it is
-  // paused and its foot (1168 × 788: 135 px under the settings, 188 needed), is its title alone too.
-  const tight = () => Boolean(docked) && docked.room < roomOf(parts[0]);
-  /** (0.6.505) The room a list needs under the settings for its first line whole: ROOM, and what it says beyond. */
-  function roomOf(part) {
-    if (!part) return ROOM;
-    const why = part.why ? WHY * whyLines(part.why) : 0;
-    return ROOM + (part.conversation !== home ? NAME : 0) + why + (part.foot ? FOOT : 0);
-  }
-  const foldedNow = () =>
-    pillHere || tight() ? !openedHere : docked ? closedHere : folded;
-  /**
-   * (0.6.501) Where its foot lies in the Studio, from that of the page: on the foot of the screen; as its line, with
-   * less room under the settings than its height, lower, APART under them, never nearer the Sortie than APART. At
-   * 1280 × 720 the settings of a model not on this computer are 45 px taller: it covered 6 px of them.
-   */
-  function dockBottom() {
-    if (!tight() || !Number.isFinite(docked.under)) return docked.bottom;
-    const lowered = Math.min(docked.bottom, docked.under - APART - PILL);
-    return Number.isFinite(docked.floor) ? Math.max(docked.floor + APART, lowered) : lowered;
-  }
-  /**
-   * (0.6.501) Its line in the Studio says « Reprendre · 3 » when the button of the Studio does not (a model not on this
-   * computer: « Télécharger »; a take followed after a reload): it was behind the chevron, at 1280 × 720 and 1168 ×
-   * 788. For the queue of the conversation shown only, the first one: the line has no room for the name of another.
-   */
-  const pillFoot = () => tight() && foldedNow() && Boolean(parts[0]?.foot) && parts[0].conversation === home;
+  const foldedNow = () => (pillHere ? !openedHere : folded);
 
   /** The Flux of the take in progress, in the frame, from the picture so far (as the card's). */
   function startFlux(asked) {
@@ -262,23 +211,8 @@ export function setupMiniature({
     root.classList.toggle('has-now', now);
     root.classList.toggle('has-queue', parts.length > 0);
     root.classList.toggle('has-count', Boolean(count));
-    root.classList.toggle('is-docked', Boolean(docked));
-    root.classList.toggle('is-over', tight() && openedHere);
     root.classList.toggle('is-raised', raised > 0);
-    root.classList.toggle('has-pill-foot', pillFoot());
-    // (0.6.501) What lies in the Studio is given to its style by name (`under`, `floor`: dockBottom only).
-    const spots = docked
-      ? {
-          left: docked.left,
-          width: docked.width,
-          bottom: dockBottom(),
-          room: Math.max(PILL, docked.room),
-          over: docked.over,
-        }
-      : raised
-        ? { raise: raised }
-        : {};
-    for (const [name, value] of Object.entries(spots)) root.style?.setProperty?.(`--work-mini-${name}`, `${value}px`);
+    if (raised) root.style?.setProperty?.('--work-mini-raise', `${raised}px`);
     drawList(now);
     bar.hidden = !(phase === 'making' || phase === 'done');
     bar.classList.toggle('is-determinate', Number.isFinite(fraction));
@@ -439,13 +373,8 @@ export function setupMiniature({
   back.onclick = () => open(work);
   fold.onclick = () => {
     // (0.6.200) Where it comes as its pill: opened, or folded again, there alone; nothing kept.
-    // (0.6.478) Lying in the Studio with no room for a line: opened over the settings, or folded again, there alone.
-    if (pillHere || tight()) {
+    if (pillHere) {
       openedHere = !openedHere;
-      return paint();
-    }
-    if (docked) {
-      closedHere = !closedHere;
       return paint();
     }
     folded = !folded;
@@ -462,11 +391,11 @@ export function setupMiniature({
     forget();
     onClosed(was);
   };
-  // (0.6.478) Opened over the settings of the Studio, where it had no room: a click beside it, or Échap, folds it.
+  // (0.6.600) Its pill opened by its chevron in the Studio or over the input of the Chat: a click beside it, or Échap,
+  // folds it.
   const page = root.ownerDocument;
-  // (0.6.600) Its pill opened by its chevron in the Studio or over the input of the Chat, the same.
   const foldBack = () => {
-    if (!(tight() || pillHere) || !openedHere) return;
+    if (!pillHere || !openedHere) return;
     openedHere = false;
     paint();
   };
@@ -591,21 +520,20 @@ export function setupMiniature({
    * of the Paramètres) where it goes as the pill. The Flux draws only while it is in sight. (0.6.200)
    * `pill`: as its pill whatever the user keeps (the page of the Bobine), until its chevron opens it there.
    * (0.6.478) `alone`: the list without the take (its Chat or its Studio on screen); `home`: the conversation of that
-   * Chat or Studio; `dock`: where it lies in the Studio, under the settings; `raise`: its pill over the input of the
-   * chat, so high from the foot of the page. It shows while it has a take to show, or a queue.
+   * Chat or Studio; `raise`: its pill over the input of the chat, so high from the foot of the page. It shows while it
+   * has a take to show, or a queue.
    */
-  function place(where, { pill = false, alone: only = false, home: shownHome = null, dock = null, raise = 0 } = {}) {
+  function place(where, { pill = false, alone: only = false, home: shownHome = null, raise = 0 } = {}) {
     // (0.6.600) The pill over the input of the Chat is not that of the Studio: opened in one, folded in the other.
     const raisedPill = where === 'corner' && raise > 0,
-      local = pill ? (raisedPill ? 'pill-raised' : 'pill') : dock && where === 'corner' ? 'dock' : '';
+      local = pill ? (raisedPill ? 'pill-raised' : 'pill') : '';
     if (local !== localMode) {
       localMode = local;
-      openedHere = closedHere = false;
+      openedHere = false;
     }
     pillHere = pill;
     alone = Boolean(only);
     home = shownHome;
-    docked = local === 'dock' ? dock : null;
     raised = where === 'corner' && raise > 0 ? raise : 0;
     footed = Boolean(where) && where !== 'corner';
     const visible = Boolean(where) && (Boolean(work && !alone) || parts.length > 0);

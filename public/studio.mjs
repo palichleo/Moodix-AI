@@ -1,6 +1,5 @@
 import { FORMATS, formatOf, formatsFor, nearestFormat, nearestSize, sizeFits, sizesFor } from './formats.mjs';
 import { RESOLUTIONS, nearestResolution, resolutionChoices, sizeLabel, sizeTag, sizesShown } from './formats.mjs';
-import { healThumbnail, thumbnailOf } from './thumbnails.mjs';
 import { wholeWhenCut } from './help-tips.mjs';
 import { livePreview } from './live-preview.mjs';
 import { fluxStart, takeFlux } from './take-flux.mjs';
@@ -5845,11 +5844,11 @@ export function setupStudio({
   /**
    * (0.6.478, variante A) The queue for the window at the bottom right (work-miniature.mjs), per conversation that has
    * requests: its name, what waits, what is paused and why, what failed, the queue full, and its foot (« Reprendre ·
-   * 3 » lit or greyed with why, « Libérer le GPU » while the card is held, « Vider la file »). `docked`: it lies under
-   * the settings of the Studio on screen, whose button says « Reprendre · 3 » or « Libérer le GPU » already for the
-   * queue of its conversation: no foot then (never two « Reprendre » on one screen).
+   * 3 » lit or greyed with why, « Libérer le GPU » while the card is held, « Vider la file »). `inStudio`: it shows over
+   * the Studio on screen, whose button says « Reprendre · 3 » or « Libérer le GPU » already for the queue of its
+   * conversation: no foot then (never two « Reprendre » on one screen).
    */
-  function queueView({ docked = false } = {}) {
+  function queueView({ inStudio = false } = {}) {
     const card = gpuBlocked(),
       held = card ? '' : resumeHeld(),
       later = Boolean(working?.external && !working.chat && !working.place),
@@ -5857,7 +5856,7 @@ export function setupStudio({
     return queueParts(queue.entries()).map(({ conversation: id, waiting, paused, failed }) => {
       const count = paused.length,
         them = theRequests(count),
-        said = docked && id === shown && (card ? !working : resumable().length > 0),
+        said = inStudio && id === shown && (card ? !working : resumable().length > 0),
         reloaded = paused.some(row => row.reason === 'reload'),
         stopped = !card && !reloaded && paused.some(row => row.reason === 'stopped'),
         inOrder = count > 1 ? ', dans l’ordre' : '',
@@ -5927,31 +5926,6 @@ export function setupStudio({
     chaining = true;
     onWork(next.conversation, next.label?.prompt ?? '');
     void proceed({ entry: next, follows: true });
-  }
-  /**
-   * (0.6.478, variante A) Where the window at the bottom right lies in the Studio: under the settings, at their width,
-   * its foot on the foot of the screen; `room`, the height left there; `over`, the height from the top of the settings
-   * (opened over them where there is no room). null while the Studio is not on screen, or its blocks are not side by
-   * side (a narrow window: it stays in its corner).
-   */
-  function queueDock() {
-    const box = selector => document.querySelector?.(`#studio-view ${selector}`)?.getBoundingClientRect?.(),
-      settings = box('.studio-block.is-settings'),
-      screen = box('.studio-block.is-preview'),
-      output = box('.studio-block.is-output'),
-      tall = document.documentElement?.clientHeight ?? 0;
-    if (!settings?.width || !screen?.width || !tall || settings.left < screen.right) return null;
-    return {
-      left: Math.round(settings.left),
-      width: Math.round(settings.width),
-      bottom: Math.round(tall - screen.bottom),
-      room: Math.floor(screen.bottom - settings.bottom - 16),
-      over: Math.floor(screen.bottom - settings.top),
-      // (0.6.501) Where the settings end and where the Sortie begins, from the foot of the page: its pill keeps off
-      // both when it has less room under the settings than its height (work-miniature.mjs).
-      under: Math.floor(tall - settings.bottom),
-      ...(output?.width ? { floor: Math.ceil(tall - output.top) } : {}),
-    };
   }
   /**
    * What the line under the screen says of the requests paused here, after what stopped them: « Arrêter » (its
@@ -6442,7 +6416,6 @@ export function setupStudio({
     finishing = { verb, record, workflow: null, factor: null };
     kept[kind] = record;
     failure = '';
-    menuFor = null;
     pieceOpen = null;
     render();
     $('studio-view')?.scrollTo?.({ top: 0, behavior: 'smooth' });
@@ -6856,7 +6829,6 @@ export function setupStudio({
       }
       onChange();
       render();
-      scrollStrip();
       // The page's work is over; left meanwhile, the Studio goes to the conversation shown. (0.6.466) Unless what
       // follows it goes now: they are one work for the page, the chat held from one to the other.
       if (!chaining) {
@@ -7105,9 +7077,6 @@ export function setupStudio({
         live = { frame, preview: livePreview(node, frame, { onLoad: picture => flux?.flux.source(picture) }) };
       live.preview.show(working.preview);
     }
-    // The creation under way at the left of the Sortie says how far it is.
-    const making = document.querySelector?.('#studio-view .studio-item.is-making .studio-item-meta');
-    if (making) making.textContent = known ? percent + ' %' : '';
   }
 
   // ------------------------------------------------------------------ Moodix AI sets the Studio
@@ -7956,7 +7925,6 @@ export function setupStudio({
       if (modelsOf(mediaOf(record)).length) mode = mediaOf(record);
     }
     render();
-    scrollStrip();
   }
   /**
    * A work of the page began or ended (0.6.86): the Studio is drawn again when what greys « Générer »
@@ -8019,7 +7987,6 @@ export function setupStudio({
       settling = false;
     }
     render();
-    scrollStrip();
     // Left meanwhile (0.6.81): the Studio goes to the conversation shown.
     letGo();
     // (0.6.478, Q3) Requests resumed while it was made (the window's « Reprendre » after a reload): theirs now.
@@ -8158,8 +8125,6 @@ export function setupStudio({
   // focus, all of them and « Ouvrir » under a right click or a long press; a click shows it whole
   // with its details; a deletion is asked on the picture itself.
   const KIND = { video: 'Clip', image: 'Image', audio: 'Son' };
-  let sortOpen = false; // its button unfolded
-  let menuFor = null; // the creation whose menu is open
   // The size of each image shown, read from the picture itself: a record does not keep it.
   const measured = new Map();
   /**
@@ -8336,7 +8301,6 @@ export function setupStudio({
   }
   /** « Ouvrir » a creation (« Détails » before 0.6.198): shown whole, its details beside it (what a click on it does). */
   function showDetails(record) {
-    menuFor = null;
     render();
     viewOutput(record, 0);
   }
@@ -8473,15 +8437,6 @@ export function setupStudio({
     true,
   );
   /**
-   * (0.6.194, audit of 21/11, A6) The menu of a creation closed where it is, the Studio not drawn again:
-   * what was pressed beside it, or given the focus, keeps it (drawn again under the pointer, the click of
-   * a press beside it went to nothing). The next drawing leaves it out.
-   */
-  function dropMenu(menu = document.querySelector?.('#studio-view .studio-item-menu')) {
-    menuFor = null;
-    menu?.remove?.();
-  }
-  /**
    * Why a clip cannot be continued now, or '' when it can: a proposal of Moodix AI waits (the Studio
    * shows what it will make, as for « Animer »), or no workflow continues a video here. Then
    * « Prolonger » is greyed with that reason, as on the bar of the screen (output-actions.mjs): set
@@ -8519,7 +8474,6 @@ export function setupStudio({
           // moment ago) is an ordinary clip again.
           refilmId = null;
           failure = '';
-          menuFor = null;
           render();
           $('studio-view')?.scrollTo?.({ top: 0, behavior: 'smooth' });
         },
@@ -8545,7 +8499,6 @@ export function setupStudio({
           finishing = null;
           refilmId = record.id;
           failure = '';
-          menuFor = null;
           // Its tool open at once: it is what the action is for.
           pieceOpen = { role: 'orbit', index: 0 };
           pieceFocus = true;
@@ -8723,11 +8676,6 @@ export function setupStudio({
     transfer.setDragImage(canvas, full[0] / 2, full[1] / 2);
     // Its picture is taken as the drag starts: the canvas can go.
     setTimeout(() => canvas.remove(), 0);
-  }
-  /** A new creation goes at the left of the strip: the strip shows it. */
-  function scrollStrip() {
-    const strip = document.querySelector?.('#studio-view .studio-strip');
-    if (strip) strip.scrollLeft = 0;
   }
 
   // ------------------------------------------------------------------ a model not on this computer (0.6.480)
@@ -11149,11 +11097,8 @@ export function setupStudio({
       }
       return keepKinds(body);
     }
-    // Where the Sortie was scrolled to: drawn again, it stays there (a click on a creation, a
-    // change of model), not back at its start.
-    const along = document.querySelector?.('#studio-view .studio-strip')?.scrollLeft ?? 0;
-    // (0.6.102) The same for the blocks that scroll in themselves, Réglages and Entrée: a LoRA
-    // switched, « Plus de réglages » opened, a case filled sent them back to their top.
+    // (0.6.102) Where the blocks that scroll in themselves were, Réglages and Entrée: drawn again, they stay there (a
+    // LoRA switched, « Plus de réglages » opened, a case filled sent them back to their top).
     const tops = SCROLLED.map(selector => document.querySelector?.(selector)?.scrollTop ?? 0);
     const desk = form();
     if (sketched) desk.classList.add('is-arriving');
@@ -11187,10 +11132,6 @@ export function setupStudio({
         promptWatch = new ResizeObserver(() => measure());
         promptWatch.observe(box);
       }
-    }
-    if (along) {
-      const strip = document.querySelector?.('#studio-view .studio-strip');
-      if (strip) strip.scrollLeft = along;
     }
     SCROLLED.forEach((selector, at) => {
       const block = tops[at] ? document.querySelector?.(selector) : null;
@@ -12190,20 +12131,6 @@ export function setupStudio({
     },
     true,
   );
-  // (0.6.194, audit of 21/11, A6) A press beside the menu of a creation closes it, as « ··· » and the
-  // lists: its focus may be gone (drawn again meanwhile) or elsewhere, and nothing else heard the press.
-  document.addEventListener?.(
-    'pointerdown',
-    event => {
-      if (menuFor && !event.target?.closest?.('.studio-item-menu')) dropMenu();
-      // (0.6.559) The kinds of the Sortie unfolded: a press beside them folds them.
-      if (sortOpen && !event.target?.closest?.('.studio-sort')) {
-        sortOpen = false;
-        render();
-      }
-    },
-    true,
-  );
   // The modes of the Studio are there from the start.
   kinds();
   return {
@@ -12324,7 +12251,6 @@ export function setupStudio({
     // (0.6.478, variante A) The queue in the window at the bottom right (work-miniature.mjs, app.js syncMiniature):
     // what it says, where it lies in the Studio, and its gestures, from any page.
     queueView,
-    queueDock,
     queueRemove: id => {
       if (queue.remove(id)) render();
     },

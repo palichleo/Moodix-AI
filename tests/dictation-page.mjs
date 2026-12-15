@@ -258,7 +258,7 @@ function fakePage({ devices = [{ kind: 'audioinput', deviceId: 'micro-1', label:
   return { page, document, keys, contexts, nodes, renders, tracks, plugged, devices };
 }
 
-/** The three places, as the page draws them: the bar of the chat, the prompt of the Studio, the field of the Bobine. */
+/** The three places, as the page draws them: the bar of the chat, the prompt of the Studio, the answer to a question. */
 function places(document) {
   const make = (tag, options) => new Element(document, tag, options),
     form = make('form', { id: 'chat-form' }),
@@ -267,8 +267,8 @@ function places(document) {
     chatMic = make('button', { id: 'dictate' }),
     studioField = make('div', { className: 'studio-prompt-field' }),
     studioPrompt = new Field(document, { id: 'studio-prompt' }),
-    ask = make('div', { className: 'bobine-ask-field' }),
-    words = new Field(document, { className: 'bobine-ask-words' });
+    ask = make('div', { className: 'studio-ask-field' }),
+    words = new Field(document, { id: 'studio-ask-words' });
   prompt.placeholder = 'Une image, un plan, un son… quelques mots suffisent.';
   options.append(make('button', { id: 'attach' }));
   form.append(prompt, options, chatMic);
@@ -535,21 +535,21 @@ test('two minutes at most: the dictation ends by itself, and writes what was sai
 test('Ctrl+M dictates where one writes, or in the place on screen; Échap lets it go; one place at a time', async () => {
   const fake = dictationOn(),
     studioMic = fake.dictation.mic('studio'),
-    bobineMic = fake.dictation.mic('bobine', { held: () => (fake.ask.dataset.working ? 'La Bobine travaille.' : '') });
+    askMic = fake.dictation.mic('ask', { held: () => (fake.ask.dataset.working ? 'Le Studio travaille.' : '') });
   fake.studioField.append(studioMic);
-  fake.ask.append(bobineMic);
+  fake.ask.append(askMic);
   await fake.dictation.refresh();
   assert.equal(studioMic.title, 'Dicter le prompt (Ctrl+M)');
-  assert.equal(bobineMic.title, 'Dicter la demande (Ctrl+M)');
+  assert.equal(askMic.title, 'Répondre à voix haute (Ctrl+M)');
   // In the box of the Studio.
   assert.equal(press(fake, 'm', fake.studioPrompt, { ctrlKey: true }), true);
   await settled(() => fake.studioField.classList.contains('is-dictating'));
   assert.equal(fake.dictation.busy('studio'), true);
   assert.ok(fake.studioField.querySelector('.dictation-strip'));
-  // The Bobine meanwhile: one dictation at a time.
-  assert.equal(bobineMic.getAttribute('aria-disabled'), 'true');
-  assert.equal(bobineMic.title, 'Une dictée est déjà en cours.');
-  await fake.dictation.toggle('bobine');
+  // The answer meanwhile: one dictation at a time.
+  assert.equal(askMic.getAttribute('aria-disabled'), 'true');
+  assert.equal(askMic.title, 'Une dictée est déjà en cours.');
+  await fake.dictation.toggle('ask');
   assert.equal(fake.notices.at(-1), 'Une dictée est déjà en cours.');
   // Échap: nothing written, nothing asked, the box as it was.
   assert.equal(press(fake, 'Escape', fake.studioPrompt), true);
@@ -557,19 +557,19 @@ test('Ctrl+M dictates where one writes, or in the place on screen; Échap lets i
   assert.equal(fake.asked('dictation/transcribe').length, 0);
   assert.ok(!fake.studioField.classList.contains('is-dictating') && !fake.studioField.querySelector('.dictation-strip'));
   assert.equal(fake.studioPrompt.placeholder, '');
-  assert.equal(bobineMic.getAttribute('aria-disabled'), null);
-  // Out of any box: the place on screen, the Studio first; hidden, the Bobine. Its strip at the left of its microphone.
+  assert.equal(askMic.getAttribute('aria-disabled'), null);
+  // Out of any box: the place on screen, the answer to a question first. Its strip at the left of its microphone.
   fake.studioField.hidden = true;
   press(fake, 'm', fake.document.body, { ctrlKey: true });
   // (Its strip once the microphone is open.)
   await settled(() => Boolean(fake.ask.querySelector('.dictation-strip')));
-  assert.equal(fake.dictation.busy('bobine'), true);
-  assert.equal(fake.ask.querySelector('.dictation-strip').nextSibling, bobineMic);
+  assert.equal(fake.dictation.busy('ask'), true);
+  assert.equal(fake.ask.querySelector('.dictation-strip').nextSibling, askMic);
   press(fake, 'Escape', fake.document.body);
-  // Held by its place (the Bobine at work): greyed with its reason.
+  // Held by its place (the Studio at work): greyed with its reason.
   fake.ask.dataset.working = 'true';
   fake.dictation.repaint();
-  assert.equal(bobineMic.title, 'La Bobine travaille.');
+  assert.equal(askMic.title, 'Le Studio travaille.');
   // Ctrl+Maj+M, Alt+Ctrl+M, a key held down: not the dictation's.
   for (const more of [{ shiftKey: true }, { altKey: true }, { repeat: true }])
     assert.equal(press(fake, 'm', fake.prompt, { ctrlKey: true, ...more }), false);
@@ -612,12 +612,12 @@ test('(0.6.455) Ctrl+M with the chat open over the Studio dictates in the chat; 
   assert.equal(fake.dictation.busy('chat'), true);
   press(fake, 'Escape', fake.document.body);
   assert.equal(fake.dictation.busy(), false);
-  // The Studio set by Moodix AI (inert): out of a box, the Bobine; a click on its microphone says why.
+  // The Studio set by Moodix AI (inert): out of a box, the answer; a click on its microphone says why.
   delete fake.document.body.dataset.chat;
   fake.studioField.setAttribute('inert', '');
   press(fake, 'm', fake.document.body, { ctrlKey: true });
   await settled(() => Boolean(fake.ask.querySelector('.dictation-strip')));
-  assert.equal(fake.dictation.busy('bobine'), true);
+  assert.equal(fake.dictation.busy('ask'), true);
   press(fake, 'Escape', fake.document.body);
   await fake.dictation.toggle('studio');
   assert.equal(fake.notices.at(-1), 'Cette case est fermée pour le moment : la dictée ne peut pas y écrire.');
@@ -706,8 +706,8 @@ test('(0.6.514) « Envoyer » while it listens ends it as a second click, then t
   await fake.dictation.toggle('chat');
   assert.equal(fake.dictation.sendTip('chat'), SEND_NOW);
   // Not the arrow of another place.
-  assert.equal(fake.dictation.sendTip('bobine'), '');
-  assert.equal(fake.dictation.sendAfter('bobine', then), false);
+  assert.equal(fake.dictation.sendTip('ask'), '');
+  assert.equal(fake.dictation.sendAfter('ask', then), false);
   hear(fake, 1);
   assert.equal(fake.dictation.sendAfter('chat', then), true);
   // « Transcription… », as after a second click on the microphone; the arrow says that the message will leave.
@@ -905,13 +905,13 @@ test('(0.6.514) a click of the mouse gives the focus back to the box; the keys a
   await listening();
   assert.equal(fake.document.activeElement, other);
   press(fake, 'Escape', fake.document.body);
-  // Not in the Bobine, whose strip takes the place of its words.
-  const bobineMic = fake.dictation.mic('bobine');
-  fake.ask.append(bobineMic);
-  bobineMic.focus();
-  bobineMic.onclick({ preventDefault() {}, pointerType: 'mouse', detail: 1 });
+  // Not in the answer to a question, whose strip takes the place of its words.
+  const askMic = fake.dictation.mic('ask');
+  fake.ask.append(askMic);
+  askMic.focus();
+  askMic.onclick({ preventDefault() {}, pointerType: 'mouse', detail: 1 });
   await settled(() => Boolean(fake.ask.querySelector('.dictation-strip')));
-  assert.equal(fake.document.activeElement, bobineMic);
+  assert.equal(fake.document.activeElement, askMic);
   press(fake, 'Escape', fake.document.body);
   assert.equal(fake.dictation.busy(), false);
 });

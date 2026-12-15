@@ -205,10 +205,6 @@ test('private setup progress refreshes without overwriting unsaved settings or b
   f.ui.updateRunner({ state: 'ready' });
   assert.match(f.$('generation-status').textContent, /Prêt/);
   assert.equal(f.$('generation-review').checked, true);
-  // No Python of one's own nor limit of generations a message in the settings any more.
-  assert.equal(f.$('generation-python'), null);
-  assert.equal(f.$('generation-iterations'), null);
-  assert.equal(f.$('generation-tokenizer'), null, 'the tokenizer is chosen per workflow, not in settings');
 });
 
 test('invalid server save preserves editor and last valid workflow', async t => {
@@ -2092,9 +2088,6 @@ test('(0.6.784) each change is saved as it is made: no « Enregistrer », nothin
   assert.equal(f.$('workflow-editor').hidden, true);
   assert.equal(f.document.activeElement.focused, true);
   assert.equal(f.workflows[0].description, 'Portraits de studio');
-  // Neither the button nor the question of before.
-  assert.equal(f.$('native-workflow-unsaved'), null);
-  assert.equal(f.$('native-workflow-save'), null);
 });
 
 test('(0.6.784) what cannot be saved is said without taking the cursor; leaving says it once, then gives it up', async t => {

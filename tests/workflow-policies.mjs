@@ -586,7 +586,6 @@ test('a file left to « Assistant » without a default: the first allowed stands
     editor = await editorPage([listed]);
   try {
     assert.equal(await editor.ui.edit(listed), true);
-    assert.equal(editor.$('native-component-vae-policy'), null);
     assert.equal(editor.$('native-component-vae').value, vae);
     assert.equal(await editor.ui.saveEditor(), true);
     assert.deepEqual(editor.saves[0].components.vae, { policy: 'fixed', asset: vae });

@@ -1735,8 +1735,7 @@ test('the end of a video pulled beyond its take shows its suite to create, joine
     ['montage-piece', 'Prise 3', '03.00 s', '45%', 'calc(15% - 2px)'],
   ]);
   assert.equal(f.plans()[1].dataset.joined, 'true');
-  // (0.6.155) Nothing said over the ruler: « 04.00 s » on the take says it. The video stays the one in hand.
-  assert.equal(f.get('montage-tip').length, 0);
+  // The video stays the one in hand.
   assert.equal(f.ui.state().chosen, plans()[0].id);
   // Pulled back within the take: gone, as if nothing had been asked.
   f.pointer.move(450);
@@ -4832,9 +4831,7 @@ test('(0.6.458, Bobine Pro, B01) « Prises »: its loupe and « En grille ou en 
       ['library-marks', ''],
     ],
   );
-  assert.deepEqual(f.get('montage-take-kind').length + f.get('montage-take-foot').length, 0);
-  // Its text is for the list alone. (0.6.600) Nor there.
-  assert.deepEqual([f.get('montage-grid')[0].dataset.layout, f.get('montage-take-text').length], ['grid', 0]);
+  assert.equal(f.get('montage-grid')[0].dataset.layout, 'grid');
 });
 
 test('(0.6.458) the search of « Prises » finds every word: a number by its start, the words of its text or of its model without accents nor capitals', async () => {
@@ -4924,7 +4921,6 @@ test('(0.6.458, Bobine Pro, B01) « En liste »: a line per take, its picture, �
     f.get('montage-take').find(tile => tile.dataset.id === id(7)).children.map(child => child.className),
     ['library-pick', 'library-shade', 'library-number', 'library-foot'],
   );
-  assert.equal(f.get('montage-take-text').length, 0);
   assert.equal(f.get('montage-screen')[0], screen);
   f.button('En grille').onclick();
   assert.deepEqual([f.get('montage-grid')[0].dataset.layout, f.get('montage-take-text').length, f.focused(), f.get('montage-screen')[0]], ['grid', 0, f.button('En liste'), screen]);

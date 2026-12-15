@@ -2055,7 +2055,6 @@ test('the menu of a take of the Prises: the actions of the Sortie; (0.6.920) « 
   );
   const { body, restore, mode, asked } = page;
   try {
-    assert.deepEqual(body.find('studio-item'), []);
     // A clip: « Prolonger », « Ouvrir » (the same view, « Détails » before 0.6.198), « Supprimer ».
     let menu = takeMenuOf(page, 'c2');
     assert.deepEqual([menu.menu.attributes.role, menu.menu.attributes['aria-label']], ['menu', 'Actions · Création']);
@@ -4806,7 +4805,6 @@ test('Ctrl + Entrée generates from anywhere in the Studio, and the button says 
         ['studio-go-bar', ''],
       ],
     );
-    assert.equal(body.find('studio-go-key').length, 0);
     // Nothing typed, it is greyed and says why (55); a prompt typed, the keys are in its tooltip.
     assert.deepEqual([go.disabled, go.title], [true, 'Décrivez d’abord votre image.']);
     studio.prompt().value = 'un phare';
@@ -4884,13 +4882,6 @@ test('« Moodix AI » (« Agent » before), at the top left of the page, opens t
     assert.deepEqual([body.find('moodix-rule').length, body.find('is-output').length], [0, 0]);
   } finally {
     restore();
-  }
-  // Nothing ready to make: no button of its own either.
-  const empty = await studioPage({ create_image: [] });
-  try {
-    assert.equal(empty.body.find('studio-agent').length, 0);
-  } finally {
-    empty.restore();
   }
 });
 
@@ -6241,7 +6232,6 @@ test('(0.6.539) a recorded proposal replayed: set at once, what its call named l
     assert.equal(duration.attributes['aria-valuetext'], '06.04 S');
     // It waits, « Refuser » beside « Générer »; nothing starts by itself.
     assert.equal(body.find('studio-decline').length, 1);
-    assert.equal(body.find('studio-shelf').length, 0);
     assert.equal(asked.filter(([route]) => route.startsWith('tools/')).length, 0);
     studio.studio.decline();
     assert.equal(await answer, 'deny');
@@ -6739,8 +6729,6 @@ test('the LoRAs of the workflow show in the Studio: those of the assistant are s
     const rows = body.find('studio-lora-row');
     assert.equal(rows.length, 2);
     assert.match(rows[0].className, /is-off/, 'off by default, as the workflow says');
-    // (0.6.92) No mark of Moodix AI beside its name: its switch says that it may be switched.
-    assert.equal(rows[0].find('ai-mark').length, 0);
     assert.equal(rows[1].find('studio-lora-lock').length, 1);
     // A switch only for the one left to the assistant; « Activé » in Workflows is always applied,
     // its strength fixed there: its bar greyed.
@@ -7508,7 +7496,6 @@ test('a click on an empty case opens the files of the computer, on a piece given
     slot().find('studio-slot-pick')[0].onclick();
     assert.equal(picker.clicks, 1, 'the files of the computer, at once');
     assert.equal(picker.accept, 'image/png,image/jpeg,image/webp');
-    assert.equal(body.find('studio-shelf').length, 0);
     assert.equal(body.find('studio-input-block').length, 1, 'nothing opens under the inputs');
     // (0.6.201, capture 99) The image to modify alone on the plateau, its word under it; its row named whole.
     assert.deepEqual(body.find('studio-piece-word').map(word => word.textContent), ['À modifier']);
@@ -8106,9 +8093,6 @@ test('(0.6.540) the summary of Moodix AI heads the screen with « ‹ Chat », u
     assert.equal(back.find('studio-explain-back-word')[0].textContent, 'Chat');
     back.onclick();
     assert.equal(chats, 1);
-    assert.equal(body.find('studio-explain-more').length, 0);
-    // In the place of « Moodix AI règle le Studio »: the step of a generation is said there too.
-    assert.equal(body.find('studio-ai-line').length, 0);
     assert.equal(body.find('studio-progress')[0].hidden, true);
     // Refused: it goes with the proposal.
     studio.decline();
@@ -11385,8 +11369,7 @@ test('a request of the conversation (0.6.710; written in the bobine before): the
   try {
     const desk = studio.studio.bobine().desk();
     await until(() => desk.find('bobine-side').length === 1);
-    // (0.6.710) No field on the bobine: asked from the small window of the conversation (app.js, filmHere).
-    assert.equal(desk.find('bobine-ask-words').length, 0);
+    // (0.6.710) Asked from the small window of the conversation (app.js, filmHere).
     const outcome = await studio.studio.bobine().arrange('Une prise qui part de la prise 3.');
     // The chat model first (it may have left the card for a creation), then the request, with the
     // project, the conversation open (its takes are of the project even before it is kept) and the bobine.
@@ -11438,7 +11421,6 @@ test('the Éclipse of the bobine (0.6.710: no button any more, askAgent): the ch
     const desk = studio.studio.bobine().desk(),
       bobine = studio.studio.bobine();
     await until(() => bobine.element('a') !== null && bobine.element('a') !== undefined);
-    assert.equal(desk.find('bobine-write').length, 0);
     void bobine.askAgent();
     await until(() => bobine.element('a')?.prompt === 'An old fisherman lifts his eyes towards the sea.');
     // The chat model first (it may have left the card for a creation), then the request, in the
@@ -11635,9 +11617,6 @@ test('(0.6.257, 0.6.521) the camera before a video: its block under the images, 
       'camera-block-pane',
     ]);
     assert.deepEqual(stage.children.map(part => part.className), ['camera-gauge', 'camera-block-globe', 'camera-block-effects']);
-    // Nothing of the menu of 0.6.257: no speed, no sentence, no degree.
-    for (const gone of ['camera-menu', 'camera-ball', 'camera-block-speeds', 'camera-menu-added'])
-      assert.equal(body.find(gone).length, 0, gone);
     // At the start, « Au choix du modèle »: the switch off, the ball dimmed.
     assert.deepEqual(
       [toggle.attributes.role, toggle.attributes['aria-checked'], toggle.attributes['aria-label'], toggle.title],
@@ -14031,7 +14010,7 @@ test('(0.6.466) « Arrêter »: what waits is paused, « Reprendre · n » makes
       [part.title, part.why, part.stopped, part.groups.map(group => group.word), part.foot.label, part.foot.icon],
       ['Nouvelle conversation', 'Génération arrêtée.', true, ['En pause'], 'Reprendre · 2', 'go'],
     );
-    const [lying] = page.studio.queueView({ docked: true });
+    const [lying] = page.studio.queueView({ inStudio: true });
     assert.deepEqual(
       [part.foot.tip, part.foot.clear, lying.foot, lying.why, lying.groups.map(group => group.word)],
       [
@@ -14173,7 +14152,7 @@ test('(0.6.466, D4) the card held by the take that failed: what waits is paused,
       [part.why, part.card, part.foot.label, part.foot.recover, part.groups.map(group => [group.word, group.state])],
       ['La carte graphique est restée prise.', true, 'Libérer le GPU', true, [['En pause', 'paused'], ['', 'failed']]],
     );
-    assert.deepEqual(['foot', 'why'].map(key => page.studio.queueView({ docked: true })[0][key]), [null, '']);
+    assert.deepEqual(['foot', 'why'].map(key => page.studio.queueView({ inStudio: true })[0][key]), [null, '']);
     // Freed (what its button asks the server, recoverGPU; its drawing again 4 s later is left out here).
     held = false;
     page.studio.render();
@@ -14340,7 +14319,7 @@ test('(0.6.478) the page reloaded during a take: « Reprendre » of the window, 
       ],
     );
     // Under the settings, its foot and why: the line under the screen says the take meanwhile.
-    const [lying] = page.studio.queueView({ docked: true });
+    const [lying] = page.studio.queueView({ inStudio: true });
     assert.deepEqual([lying.foot.label, lying.why], ['Reprendre · 2', part.why]);
     // Pressed: they wait for their turn, nothing goes before the end of the take; the Chat waits for them.
     page.studio.queueResume('c1');
@@ -14371,7 +14350,7 @@ test('(0.6.478) the page reloaded during a take: « Reprendre » of the window, 
       [stopped.takes.length, stopped.tiles(), part.why, part.stopped, part.foot.label, stopped.label()],
       [0, [['En pause 1', 'B']], 'Génération arrêtée.', true, 'Reprendre · 1', 'Reprendre · 1'],
     );
-    assert.equal(stopped.studio.queueView({ docked: true })[0].foot, null);
+    assert.equal(stopped.studio.queueView({ inStudio: true })[0].foot, null);
     stopped.studio.queueClear('c1');
     assert.deepEqual([stopped.tiles(), stopped.studio.queueView(), stopped.label()], [[], [], 'Créer']);
   } finally {
@@ -14690,7 +14669,7 @@ test('(0.6.480, queue) a model not on this computer in hand: no « Générer ens
       ['Télécharger · 17,7 Go', 0, [['studio-absent-line', 'MiniMax H3 Omni n’est pas sur cet ordinateur.']]],
     );
     // Under the settings, the window says why and offers « Reprendre · 1 » (« Génération arrêtée. » said once).
-    const [lying] = page.studio.queueView({ docked: true });
+    const [lying] = page.studio.queueView({ inStudio: true });
     assert.deepEqual(
       [lying.why, lying.foot?.label, lying.foot?.held, lying.groups.map(group => group.word)],
       ['Génération arrêtée.', 'Reprendre · 1', false, ['En pause']],
@@ -14798,7 +14777,7 @@ test('(0.6.480, queue) the engine that starts: « Reprendre » of the window gre
   try {
     const { body, takes, notices } = page;
     assert.deepEqual([body.find('studio-engine-go').length, body.find('studio-go').length], [1, 0]);
-    const [lying] = page.studio.queueView({ docked: true });
+    const [lying] = page.studio.queueView({ inStudio: true });
     assert.deepEqual(
       [lying.why, lying.held, lying.foot?.label, lying.foot?.held, lying.foot?.tip],
       ['Page rechargée : la demande attend « Reprendre ».', ENGINE, 'Reprendre · 1', true, ENGINE],
@@ -14816,7 +14795,7 @@ test('(0.6.480, queue) the engine that starts: « Reprendre » of the window gre
     ready(true);
     page.studio.invalidate({ tools: true });
     await page.studio.prefetch();
-    assert.deepEqual([page.label(), page.studio.queueView({ docked: true })[0].foot], ['Reprendre · 1', null]);
+    assert.deepEqual([page.label(), page.studio.queueView({ inStudio: true })[0].foot], ['Reprendre · 1', null]);
     page.press();
     await until(() => takes.length === 1);
     assert.deepEqual(page.asks(), ['B']);
@@ -14873,32 +14852,6 @@ test('(0.6.501, queue) emptied under « Télécharger »: what the model lacks i
     await settle();
     page.studio.queueClear('c1');
     assert.deepEqual([page.tiles(), page.label(), under()], [[], 'Créer', [['studio-error', 'Génération arrêtée.']]]);
-  } finally {
-    page.restore();
-  }
-});
-
-// (0.6.501, queue) Where the window at the bottom right lies in the Studio (queueDock), with where the settings end
-// and where the Sortie begins, from the foot of the page: its pill keeps off both (work-miniature.mjs). Measured at
-// 1280 × 720, a model not on this computer in hand: 22 px under the settings, and the pill covered 6 px of them.
-test('(0.6.501, queue) the window in the Studio: where its settings end and where its Sortie begins', async () => {
-  const rects = {
-      '.studio-block.is-settings': { left: 988, top: 120, width: 268, height: 369.5, bottom: 489.5 },
-      '.studio-block.is-preview': { left: 342, top: 120, width: 628, height: 407.5, right: 970, bottom: 527.5 },
-      '.studio-block.is-output': { left: 24, top: 541.5, width: 1232, height: 160.5, bottom: 702 },
-    },
-    querySelector = selector => {
-      const rect = rects[selector.replace('#studio-view ', '')];
-      return rect ? { getBoundingClientRect: () => rect } : null;
-    };
-  const page = await studioPage(lookModels(), {}, { querySelector });
-  try {
-    globalThis.document.documentElement = { clientHeight: 720 };
-    const dock = { left: 988, width: 268, bottom: 193, room: 22, over: 407, under: 230 };
-    assert.deepEqual(page.studio.queueDock(), { ...dock, floor: 179 });
-    // Its Sortie not drawn: where the settings end, alone.
-    delete rects['.studio-block.is-output'];
-    assert.deepEqual(page.studio.queueDock(), dock);
   } finally {
     page.restore();
   }
@@ -15121,7 +15074,7 @@ test('(0.6.501, queue) MOSS Image absent, its boxes posed, a queue paused: nothi
         0,
       ],
     );
-    const [lying] = page.studio.queueView({ docked: true });
+    const [lying] = page.studio.queueView({ inStudio: true });
     assert.deepEqual([lying.foot?.label, lying.foot?.held], ['Reprendre · 1', false]);
     page.keys();
     await settle();
@@ -15161,7 +15114,7 @@ test('(0.6.503, queue) the engine being installed: « Reprendre » of the window
       { state: 'installing' },
     );
   try {
-    const [lying] = page.studio.queueView({ docked: true });
+    const [lying] = page.studio.queueView({ inStudio: true });
     assert.deepEqual([lying.held, lying.foot?.held, lying.foot?.tip], [INSTALLING, true, INSTALLING]);
     page.keys();
     page.studio.queueResume(lying.conversation);
@@ -15188,7 +15141,7 @@ test('(0.6.503, queue) a request whose model lacks only the engine: its tile say
       { state: 'stopped' },
     );
   try {
-    const [lying] = page.studio.queueView({ docked: true });
+    const [lying] = page.studio.queueView({ inStudio: true });
     assert.deepEqual([lying.foot?.label, lying.foot?.held], ['Reprendre · 1', false]);
     page.studio.queueResume(lying.conversation);
     await settle();

@@ -695,83 +695,6 @@ test('(0.6.478) a queue paused stays, no ×: why, « Reprendre · 2 », « Vider
   assert.equal(mini.element.hidden, true);
 });
 
-test('(0.6.478) in its Studio the list lies under the settings; no room: its title until its chevron opens it', () => {
-  const kept = new Map(),
-    storage = { getItem: key => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value) },
-    { mini, part } = miniature({ storage }),
-    classes = () => ['is-docked', 'is-folded', 'is-over'].filter(name => mini.element.classList.contains(name));
-  mini.queue([queuePart()]);
-  const dock = { left: 1148, width: 268, bottom: 200, room: 240, over: 380 };
-  mini.place('corner', { alone: true, home: WORK.conversationId, dock });
-  assert.deepEqual(classes(), ['is-docked']);
-  assert.deepEqual(mini.element.style.values, {
-    '--work-mini-left': '1148px',
-    '--work-mini-width': '268px',
-    '--work-mini-bottom': '200px',
-    '--work-mini-room': '240px',
-    '--work-mini-over': '380px',
-  });
-  // Its chevron folds it there alone: nothing kept for the other pages.
-  part('work-mini-fold').onclick();
-  assert.deepEqual([classes(), kept.size], [['is-docked', 'is-folded'], 0]);
-  mini.place('corner', { alone: true });
-  assert.deepEqual(classes(), []);
-  // 1280 × 720: 60 px under the settings, its title alone; its chevron opens it over them, a new drawing keeps it.
-  mini.place('corner', { alone: true, dock: { ...dock, room: 60 } });
-  assert.deepEqual(classes(), ['is-docked', 'is-folded']);
-  part('work-mini-fold').onclick();
-  mini.place('corner', { alone: true, dock: { ...dock, room: 60 } });
-  assert.deepEqual(classes(), ['is-docked', 'is-over']);
-  // In a Chat of 1168 px, its pill rises over the input; the user's choice for the other pages is left as it was.
-  mini.place('corner', { alone: true, pill: true, raise: 213 });
-  assert.deepEqual(
-    [mini.element.classList.contains('is-raised'), mini.folded, mini.element.style.values['--work-mini-raise']],
-    [true, true, '213px'],
-  );
-  mini.place('corner', { alone: true });
-  assert.deepEqual([mini.element.classList.contains('is-raised'), mini.folded, kept.size], [false, false, 0]);
-});
-
-// (0.6.501) Its line in the Studio, when the button of the Studio does not say « Reprendre » (a model not on this
-// computer: « Télécharger »): « Reprendre · 2 » in it, not behind its chevron (1280 × 720, 1168 × 788). With less room
-// under the settings than its height (1280 × 720, the settings of a model not on this computer 45 px taller), it lies
-// lower, 4 px under them, never nearer the Sortie than 4 px: it covered 6 px of them.
-test('(0.6.501) its line in the Studio: « Reprendre » in it, never over the settings nor on the Sortie', async () => {
-  const { mini, part } = miniature(),
-    has = name => mini.element.classList.contains(name),
-    bottom = () => mini.element.style.values['--work-mini-bottom'],
-    groups = [{ word: 'En pause', state: 'paused', rows: [row('q1', 'un bateau')] }],
-    paused = queuePart({ groups, foot: RESUME }),
-    // 1280 × 720, a model not on this computer: the foot of the settings 230 px from that of the page, the screen's
-    // 193, the top of the Sortie 179 (studio.mjs, queueDock): 22 px under the settings.
-    dock = { left: 988, width: 268, bottom: 193, room: 22, over: 407, under: 230, floor: 179 };
-  mini.queue([paused]);
-  mini.place('corner', { alone: true, home: WORK.conversationId, dock });
-  assert.deepEqual([mini.folded, has('has-pill-foot'), bottom()], [true, true, '183px']);
-  assert.equal(textOf(part('work-mini-resume')), 'Reprendre · 2');
-  // Opened by its chevron: over the settings, its foot at its bottom; the same foot of the window, nothing jumps.
-  part('work-mini-fold').onclick();
-  assert.deepEqual([has('is-over'), has('has-pill-foot'), bottom()], [true, false, '183px']);
-  part('work-mini-fold').onclick();
-  // 1168 × 788: room enough for its line, on the foot of the screen; « Reprendre » in it too.
-  mini.place('corner', { alone: true, home: WORK.conversationId, dock: { ...dock, room: 90, under: 299 } });
-  assert.deepEqual([mini.folded, has('has-pill-foot'), bottom()], [true, true, '193px']);
-  // Its list (1440 × 900): on the foot of the screen, as it was.
-  mini.place('corner', { alone: true, home: WORK.conversationId, dock: { ...dock, room: 200, under: 409 } });
-  assert.deepEqual([mini.folded, has('has-pill-foot'), bottom()], [false, false, '193px']);
-  // The button of the Studio says « Reprendre » (no foot), or the queue is another conversation's: its title alone.
-  const elsewhere = { ...paused, conversation: 'b2222222-2222-4222-8222-222222222222' };
-  for (const given of [{ ...paused, foot: null }, elsewhere]) {
-    mini.queue([given]);
-    mini.place('corner', { alone: true, home: WORK.conversationId, dock });
-    assert.deepEqual([mini.folded, has('has-pill-foot')], [true, false]);
-  }
-  // A dock measured without the settings nor the Sortie (as before): on the foot of the screen.
-  const unmeasured = { ...dock, under: undefined, floor: undefined };
-  mini.place('corner', { alone: true, home: WORK.conversationId, dock: unmeasured });
-  assert.equal(bottom(), '193px');
-});
-
 test('(0.6.478, 0.6.600) the page puts the queue as its pill in its Studio, over the input of a narrow Chat', () => {
   // (0.6.600) The settings it lay under are gone (the Studio and the Bobine are one page): its pill there, in its
   // corner.
@@ -780,13 +703,13 @@ test('(0.6.478, 0.6.600) the page puts the queue as its pill in its Studio, over
     told = [];
   let parts = [queuePart()];
   const { mini, part, state, sync } = shownPage({
-    studio: { queueView: options => (told.push(options.docked), parts) },
+    studio: { queueView: options => (told.push(options.inStudio), parts) },
     elements: { 'chat-form': form },
     page: { body: { dataset: {} }, documentElement: screen },
   });
   const where = () => [
     mini.element.hidden,
-    ...['has-now', 'is-docked', 'is-raised', 'is-folded'].filter(name => mini.element.classList.contains(name)),
+    ...['has-now', 'is-raised', 'is-folded'].filter(name => mini.element.classList.contains(name)),
   ];
   // Its Studio: the list alone, as its pill (and told so: « Reprendre » is its button's there).
   state.view = 'studio';
@@ -823,53 +746,6 @@ test('(0.6.478, 0.6.600) the page puts the queue as its pill in its Studio, over
 });
 
 // ---- (0.6.505) Petits défauts du 27/11
-// The queue of another conversation lying in the Studio, 1168 × 788: 135 px under the settings, more than ROOM (102),
-// but its name, why it is paused and its foot stuck at its bottom (« Reprendre · 3 », « Vider la file ») left no room
-// for its first line, whole under that foot (46 px of 46). Its title alone then, as at 1280 × 720, opened over the
-// settings by its chevron.
-test('(0.6.505) in the Studio, a queue of another conversation counts its name, why, its foot: its title alone', () => {
-  const { mini, part } = miniature(),
-    has = name => mini.element.classList.contains(name),
-    shown = 'b2222222-2222-4222-8222-222222222222',
-    groups = [{ word: 'En pause', state: 'paused', rows: [row('q1', 'un bateau'), row('q2', 'une île')] }],
-    stopped = queuePart({ groups, why: 'Génération arrêtée.', stopped: true, foot: RESUME }),
-    // 1168 × 788, Krea 2 here (studio.mjs, queueDock).
-    dock = { left: 876, width: 268, bottom: 193, room: 135, over: 475, under: 343, floor: 179 },
-    at = (given, room) => {
-      mini.queue([given]);
-      mini.place('corner', { alone: true, home: shown, dock: { ...dock, room } });
-      return [mini.folded, has('is-docked'), has('has-pill-foot')];
-    };
-  // Its name, « Génération arrêtée. », its foot: 102 + 28 + 25 + 45 = 200 px needed. Its title alone, on the foot of
-  // the screen; « Reprendre » behind its chevron (its line has no room for the name of another conversation).
-  assert.deepEqual(at(stopped, 135), [true, true, false]);
-  assert.equal(mini.element.style.values['--work-mini-bottom'], '193px');
-  part('work-mini-fold').onclick();
-  assert.deepEqual([mini.folded, has('is-over')], [false, true]);
-  part('work-mini-fold').onclick();
-  // 1440 × 900 (247 px), and with a model not on this computer (202): its list, as it was.
-  assert.deepEqual(at(stopped, 247), [false, true, false]);
-  assert.deepEqual(at(stopped, 202), [false, true, false]);
-  // « Page rechargée : … » takes two lines (41,8 px): with a model not on this computer at 1440 × 900, its title alone
-  // (it covered 2 px of the first line); at 1912 × 948 (250 px), its list.
-  const reloaded = { ...stopped, why: 'Page rechargée : les 2 demandes attendent « Reprendre ».', stopped: false };
-  assert.deepEqual(at(reloaded, 202), [true, true, false]);
-  assert.deepEqual(at(reloaded, 250), [false, true, false]);
-  // Only waiting (no why, no foot): its name alone, 130 px, room enough at 1168 × 788.
-  assert.deepEqual(at(queuePart(), 135), [false, true, false]);
-  // The queue of the conversation shown, its button saying « Reprendre »: no name, no why, no foot, as before.
-  mini.queue([{ ...stopped, why: '', foot: null }]);
-  mini.place('corner', { alone: true, home: WORK.conversationId, dock });
-  assert.deepEqual([mini.folded, has('has-pill-foot')], [false, false]);
-  // Its button saying « Télécharger » (a model not on this computer, the settings 45 px taller at 1440 × 900): why and
-  // its foot, room enough; at 1168 × 788 its line with « Reprendre · 2 » (0.6.501).
-  mini.queue([stopped]);
-  mini.place('corner', { alone: true, home: WORK.conversationId, dock: { ...dock, room: 202 } });
-  assert.deepEqual([mini.folded, has('has-pill-foot')], [false, false]);
-  mini.place('corner', { alone: true, home: WORK.conversationId, dock: { ...dock, room: 90 } });
-  assert.deepEqual([mini.folded, has('has-pill-foot')], [true, true]);
-});
-
 // In the Chat of a new conversation at 1168 × 788, the pill rose 12 px over the input, at the end of « Racontez-moi
 // votre idée. »: opened by its chevron, it covered the end of that title (16 × 79 px). It rises over the welcome too;
 // opened, never above the foot of the top bar, its foot in sight.
@@ -878,7 +754,7 @@ test('(0.6.505) a new conversation: its pill rises over the welcome, opened on n
     welcome = { hidden: false, getBoundingClientRect: () => ({ top: 284.8, bottom: 404.1, height: 119.3 }) },
     screen = { clientWidth: 1168, clientHeight: 788 };
   const { mini, state, sync } = shownPage({
-    studio: { queueView: () => [queuePart({ why: 'Génération arrêtée.', foot: RESUME })], queueDock: () => null },
+    studio: { queueView: () => [queuePart({ why: 'Génération arrêtée.', foot: RESUME })] },
     elements: { 'chat-form': form, welcome },
     page: { body: { dataset: {} }, documentElement: screen },
   });

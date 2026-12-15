@@ -32,7 +32,6 @@ import { engineOnly } from './missing-file.mjs';
 import { withArrangement } from './montage-arrange.mjs';
 import { closePopup, openPopup } from './glass-menu.mjs';
 import { createShapePicker } from './polar-shape.mjs';
-import { PIECES, PIECE_WORDS } from './pieces.mjs';
 import { fluxStart, takeFlux } from './take-flux.mjs';
 import { LIGHT_SIDE, channelsOf, lightPixels, paintLight } from './media-light.mjs';
 import { OBJECT_REFUSED, objectPicture } from './objects.mjs';
@@ -1868,22 +1867,25 @@ export function setupMontage({
     side();
     placeMenu();
     document?.addEventListener?.('pointerdown', besideMenu, true);
+    page?.addEventListener?.('resize', placeMenu);
     (rows.querySelector?.('.is-open > .bobine-menu-pick') ?? rows.querySelector?.('.bobine-menu-pick'))?.focus?.();
   }
   /**
    * Over the bobine, its foot 7 px above it, 8 px from its left edge; never over it, nor over the bar of the top: shorter
-   * then, its list scrolling.
+   * then, its list scrolling. Held by its foot: a line more or less (a bobine deleted, the list read) moves its top only.
    */
   function placeMenu() {
     if (!sideMenu) return;
     const block = live.timeline?.getBoundingClientRect?.();
     if (!block) return;
     const { box } = sideMenu,
+      document = page?.document,
       above = block.top - 7,
-      floor = (page?.document?.getElementById?.('top')?.getBoundingClientRect?.()?.bottom ?? 0) + 8;
+      floor = (document?.getElementById?.('top')?.getBoundingClientRect?.()?.bottom ?? 0) + 8,
+      high = document?.documentElement?.clientHeight || page?.innerHeight || 0;
     box.style.left = Math.round(block.left + 8) + 'px';
     box.style.maxHeight = Math.max(120, Math.round(above - floor)) + 'px';
-    box.style.top = Math.round(Math.max(floor, above - (box.offsetHeight || 0))) + 'px';
+    box.style.bottom = Math.round(high - above) + 'px';
   }
   function besideMenu(event) {
     if (!sideMenu) return;
@@ -1903,6 +1905,7 @@ export function setupMontage({
     }
     box.remove();
     page?.document?.removeEventListener?.('pointerdown', besideMenu, true);
+    page?.removeEventListener?.('resize', placeMenu);
     side();
     if (refocus) live.side?.band.focus?.();
   }

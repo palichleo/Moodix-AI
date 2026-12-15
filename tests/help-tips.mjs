@@ -56,7 +56,6 @@ class Element {
     if (selector === ':focus-visible') return true;
     // (0.6.189) A list of glass, and a popover shown (above the page, as an open dialog).
     if (selector === '.glass-menu') return this.className.split(' ').includes('glass-menu');
-    if (selector === '.studio-item-menu') return this.className.split(' ').includes('studio-item-menu');
     if (selector === ':popover-open') return this.popoverOpen === true;
     if (selector.includes(', ')) return selector.split(', ').some(part => this.is(part));
     return false;
@@ -313,11 +312,11 @@ test('(0.6.189) data-tip-side="left" on a choice of a list (« Exporter », 0.6.
   assert.deepEqual([bubble.style.left, bubble.style.top], ['368px', '143px']);
 });
 
-test('(0.6.198) the menu of a take of the Studio: the bubble of a line beside the menu, never over the line before', () => {
-  // (« Ouvrir : l’original, ses paramètres, Télécharger », above its line, covered « Modifier ».)
+test('(0.6.198) a list of glass: the bubble of a line beside the list, never over the line before', () => {
+  // (Above its line, the bubble of a line covered the line before.)
   const { body } = page();
-  const menu = new Element('div', { className: 'studio-item-menu', box: { left: 1058, top: 580, right: 1178, bottom: 700 } }),
-    first = new Element('div', { className: 'studio-item-menu', box: { left: 30, top: 580, right: 150, bottom: 700 } });
+  const menu = new Element('div', { className: 'glass-menu', box: { left: 1058, top: 580, right: 1178, bottom: 700 } }),
+    first = new Element('div', { className: 'glass-menu', box: { left: 30, top: 580, right: 150, bottom: 700 } });
   const open = new Element('button', { className: 'studio-menu-item', attributes: { 'data-tip': 'Ouvrir', 'data-tip-side': 'left' }, box: { left: 1062, top: 644, right: 1174, bottom: 672 } }),
     near = new Element('button', { className: 'studio-menu-item', attributes: { 'data-tip': 'Animer', 'data-tip-side': 'left' }, box: { left: 34, top: 584, right: 146, bottom: 612 } });
   menu.append(open);

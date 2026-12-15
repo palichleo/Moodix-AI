@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { setupProjectNavigation, projectGroups, projectLabel, shortDate, titleFound } from '../public/project-navigation.mjs';
+import { setupProjectNavigation, projectGroups, projectLabel, shortDate } from '../public/project-navigation.mjs';
 import * as sessionCopies from '../public/session-copies.mjs';
 class Element {
   constructor(tag = '', className = '', textContent = '') {
@@ -428,14 +428,15 @@ test('the search of the panel finds a project or a conversation by its words, ca
     [rows(panel, 'is-projects').map(row => row.name), rows(panel, 'is-talks').map(row => row.name)],
     [['Tous les projets'], ['Été à la plage']],
   );
+  field.value = ' PLAGE ';
+  field.oninput();
+  assert.deepEqual(rows(panel, 'is-talks').map(row => row.name), ['Été à la plage']);
   field.value = 'project';
   field.oninput();
   assert.deepEqual(rows(panel, 'is-projects').map(row => row.name), ['Tous les projets', 'A project']);
   field.value = 'chat';
   field.oninput();
   assert.equal(find(panel, 'thread-empty').hidden, false);
-  assert.equal(titleFound('Été à la PLAGE', ' plage '), true);
-  assert.equal(titleFound('Renard', 'neige'), false);
 });
 
 test('the date of a conversation in the panel: minutes, hours, « hier », then the day', () => {

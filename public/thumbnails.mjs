@@ -89,10 +89,6 @@ async function shrunk(media, { black = false } = {}) {
   const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.82));
   return blob ? { blob, colors } : null;
 }
-/** A JPEG of at most 512 px a side, of an image or of the frame a video shows; null when empty or black. */
-export async function shrink(media) {
-  return (await shrunk(media))?.blob ?? null;
-}
 
 /** Sends a JPEG to the server; its address there, or null. `replace`: in place of the one kept. */
 async function upload(api, where, blob, replace, colors = []) {

@@ -2589,21 +2589,27 @@ export async function createApplication({
       // when the newest was made, the pictures of the three newest that have one. From the same index as the Archives.
       if (req.method === 'GET' && path === '/api/takes/conversations') {
         if (!preferences.saveHistory) return send(200, { conversations: [] });
+        // The files of the takes read once for all of them; a list already the newest first (gallery.lists).
         const ids = (await history.summaries()).conversations.map(item => item.id),
-          { lists } = await gallery.lists(ids, { includeImages: false, all: true }),
+          { lists } = await gallery.lists(ids, { includeImages: false }),
+          read = await presence(),
           conversations = [];
         for (const id of ids) {
-          const runs = (await shown(lists.get(id) ?? [])).map(galleryView).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-          let count = 0;
+          let count = 0,
+            last = '';
           const thumbs = [];
-          for (const run of runs)
-            for (const output of run.outputs) {
-              if (output.gone || output.removed) continue;
-              count++;
-              const picture = output.thumbUrl || output.pictureUrl;
-              if (picture && thumbs.length < 3) thumbs.push(picture);
-            }
-          if (count) conversations.push({ id, count, last: runs[0].createdAt, thumbs });
+          for (const run of lists.get(id) ?? []) {
+            const kept = run.outputs.filter((output, index) => !read.gone(run, index)).length;
+            if (!kept) continue;
+            count += kept;
+            last ||= run.createdAt;
+            if (thumbs.length < 3)
+              for (const output of galleryView(marked(run, read)).outputs) {
+                const picture = !output.gone && (output.thumbUrl || output.pictureUrl);
+                if (picture && thumbs.length < 3) thumbs.push(picture);
+              }
+          }
+          if (count) conversations.push({ id, count, last, thumbs });
         }
         return send(200, { conversations });
       }

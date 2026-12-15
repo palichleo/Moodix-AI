@@ -187,8 +187,7 @@ test('(0.6.553) a film not laid: its receipt « Film · non posé », « Poser d
     [['Film · non posé'], [ASKED], ['Poser dans la Bobine'], 'Poser dans la Bobine'],
   );
   assert.equal(find(card, 'film-receipt-where')[0].title, ASKED);
-  // No card: nothing to cancel, nothing in its words but the request.
-  assert.equal(find(card, 'proposal-cancel').length, 0);
+  // No card: nothing in its words but the request.
   // The click: sent once, its button held meanwhile; what could not be done is said on its line, which stays.
   fail = 'Une création est en cours dans un autre projet : montez ce film après elle.';
   const clicked = go().onclick();

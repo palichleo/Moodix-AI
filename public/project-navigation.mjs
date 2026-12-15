@@ -42,14 +42,6 @@ export function shortDate(iso, now = new Date()) {
     .replace(/\s+/g, ' ');
 }
 
-const plain = text =>
-  String(text ?? '')
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .toLowerCase();
-/** A title the search finds: its words, case and accents aside. */
-export const titleFound = (title, query) => plain(title).includes(plain(query).trim());
-
 /** (0.6.937) What the takes of a project give its line, from those of its conversations (`/api/takes/conversations`). */
 export function projectTakes(conversations, takes) {
   let count = 0,
@@ -158,16 +150,23 @@ export function setupProjectNavigation({
    * (the picture of the project in the pastille).
    */
   let takes = new Map(),
+    takesRead = '',
     takesAt = 0,
     takesAsked = null;
   async function readTakes({ now = false } = {}) {
     if (takesAsked) return takesAsked;
     if (!now && Date.now() - takesAt < 4000) return;
+    let changed = false;
     takesAsked = (async () => {
       try {
-        const { conversations = [] } = await (await api('takes/conversations')).json();
-        takes = new Map(conversations.map(item => [item.id, item]));
+        const read = await (await api('takes/conversations')).text();
         takesAt = Date.now();
+        // The same as before (the panel opened again, nothing made meanwhile): nothing drawn again.
+        if (read === takesRead) return;
+        const { conversations = [] } = JSON.parse(read);
+        takes = new Map(conversations.map(item => [item.id, item]));
+        takesRead = read;
+        changed = true;
       } catch {
         // Without them, the panel shows no picture nor number; the pastille the cover of the conversation.
       } finally {
@@ -175,6 +174,7 @@ export function setupProjectNavigation({
       }
     })();
     await takesAsked;
+    if (!changed) return;
     paintPill();
     panel.repaint();
   }

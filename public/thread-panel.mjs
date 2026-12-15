@@ -52,16 +52,37 @@ export function setupThreadPanel({ node, icon, host, view = globalThis }) {
     const box = node('span', cls + (kind === 'none' ? ' is-none' : kind === 'all' ? ' is-all' : ''));
     box.setAttribute('aria-hidden', 'true');
     if (kind === 'all') box.append(icon('grid'));
-    else if (url) {
-      const image = node('img');
-      image.alt = '';
-      image.loading = 'lazy';
-      image.decoding = 'async';
-      image.onerror = () => image.remove();
-      image.src = url;
-      box.append(image);
-    }
+    else if (url && !broken.has(url)) box.append(imageOf(url));
     return box;
+  }
+  /**
+   * Les images des listes, gardées tant que le panneau est ouvert et reprises à chaque dessin (une lettre de la
+   * recherche, un projet choisi) : ni rechargées ni décodées de nouveau, aucune ne clignote. `taken` : combien de
+   * chacune le dessin en cours a déjà prises (une même prise peut être deux fois à l'écran). Hors d'un dessin des listes
+   * (la petite fenêtre), une neuve. Une image illisible n'est plus remise, jusqu'à la fermeture.
+   */
+  let images = new Map(),
+    taken = null,
+    broken = new Set();
+  function imageOf(url) {
+    const at = taken?.get(url) ?? 0,
+      kept = taken ? images.get(url)?.[at] : null;
+    if (taken) taken.set(url, at + 1);
+    if (kept) return kept;
+    const image = node('img');
+    image.alt = '';
+    image.loading = 'lazy';
+    image.decoding = 'async';
+    image.onerror = () => {
+      broken.add(url);
+      image.remove();
+    };
+    image.src = url;
+    if (taken) {
+      if (!images.has(url)) images.set(url, []);
+      images.get(url).push(image);
+    }
+    return image;
   }
   const said = text => String(text ?? '');
   const plain = text =>
@@ -244,6 +265,7 @@ export function setupThreadPanel({ node, icon, host, view = globalThis }) {
       held = focus ?? page()?.activeElement?.closest?.('.thread-row')?.dataset.key ?? null,
       tops = [lists.projects.scrollTop, lists.talks.scrollTop];
     shown.field = null;
+    taken = new Map();
     const projects = host.projects();
     if (!projects.some(project => project.id === shown.browsed)) shown.browsed = host.browsedAtFirst();
     const rows = projects.filter(project => project.kind === 'all' || found(project.label, query)).map(projectRow);
@@ -259,6 +281,7 @@ export function setupThreadPanel({ node, icon, host, view = globalThis }) {
       talks = host.conversations(shown.browsed).filter(talk => found(talk.title, query));
     title.textContent = all ? 'Toutes les conversations' : 'Conversations de ' + (projects.find(project => project.id === shown.browsed)?.label ?? '');
     lists.talks.replaceChildren(...talks.map(talk => talkRow(talk, all)));
+    taken = null;
     shown.empty.hidden = talks.length > 0;
     [lists.projects.scrollTop, lists.talks.scrollTop] = tops;
     shown.foot.newProject.disabled = host.locked();
@@ -558,6 +581,8 @@ export function setupThreadPanel({ node, icon, host, view = globalThis }) {
     if (!shown) return;
     const { box, veil, anchor, pop } = shown;
     shown = null;
+    images = new Map();
+    broken = new Set();
     for (const element of [pop?.box, box, veil]) {
       if (!element) continue;
       hide(element);

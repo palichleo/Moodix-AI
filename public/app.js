@@ -1709,7 +1709,7 @@ function syncMiniature() {
     open = Boolean(settings?.open),
     // (0.6.478, variante A) What waits in the queue of the Studio: in its window, under the take; in the Studio, the
     // list alone, under its settings (studio.mjs, queueView: no « Reprendre » there, its button says it).
-    parts = state.studio?.queueView?.({ docked: state.view === 'studio' && !open }) ?? [];
+    parts = state.studio?.queueView?.({ inStudio: state.view === 'studio' && !open }) ?? [];
   mini.queue?.(parts);
   const work = mini.work;
   // (0.6.478) Whether its take is seen by the page (or there is none): the list alone, when a queue waits.
@@ -1750,13 +1750,11 @@ function syncMiniature() {
   // (0.6.478) In the Chat, where its window would cover the end of the input (1168 px), its pill rises over it. The
   // name of the conversation on screen is not said in its list. (0.6.600) In the Studio, a pill too, as on the page of
   // the Bobine before: open in its corner, it covered the end of the bobine (the settings it lay under are gone).
-  const dock = null,
-    raise = state.view === 'chat' ? raisedOver($('chat-form')) : 0;
+  const raise = state.view === 'chat' ? raisedOver($('chat-form')) : 0;
   mini.place('corner', {
     pill: (state.view === 'studio' && !open) || raise > 0,
     alone: seen,
     home: state.view === 'chat' || state.view === 'studio' ? state.conversationId : null,
-    dock,
     raise,
   });
 }

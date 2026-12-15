@@ -2574,10 +2574,6 @@ p.video-intention {
   padding-right: 30px;
 }
 
-#settings #hf-token-status {
-  margin: 8px 0 0;
-}
-
 /* The workflow editor fills the window of the settings: its head and its foot stay, its body
    scrolls (17/11). The window itself never scrolls since « Salle obscure » (overflow: hidden), and
    the editor, taller than it, could be neither scrolled nor saved. One column of a readable width
@@ -2677,13 +2673,6 @@ dialog,
   background-size: auto;
 }
 
-.project-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* The bottom bar is one block, framed like « Nouvelle conversation ». */
 
 .workspace > .notice {
@@ -2695,44 +2684,10 @@ dialog,
   box-shadow: 0 6px 26px var(--shadow);
 }
 
-/* With room for both, the panel takes its place beside the page, which narrows: nothing of the
-   page is left under it (the Studio's « Retour » was). On a narrower window it stays a sheet
-   over the page. */
-
 .asset-empty {
   font-size: var(--size-1);
   line-height: 1.8;
   color: var(--muted);
-}
-
-#project-form,
-#conversation-form {
-  display: flex;
-  flex-direction: column;
-  gap: 22px;
-  min-width: 0;
-}
-#project-error,
-#conversation-error {
-  margin: 0;
-}
-#project-name,
-#conversation-name,
-#conversation-project-button {
-  min-height: 42px;
-  font-size: var(--size-1);
-}
-#project-name:focus-visible,
-#conversation-name:focus-visible,
-#conversation-project-button:focus-visible {
-  outline: 2px solid var(--line-strong);
-  outline-offset: 2px;
-}
-@media (max-width: 480px) {
-  #project-form,
-  #conversation-form {
-    gap: 20px;
-  }
 }
 
 @media (max-width: 720px) {
@@ -4421,20 +4376,6 @@ body[data-view='studio'][data-chat='open'] .workspace :where(#chat-panel):not(:h
 }
 
 /* The output: a row of results, newest last for a timeline. */
-.studio-strip {
-  display: flex;
-  gap: 12px;
-  overflow-x: auto;
-  padding-bottom: 4px;
-  scrollbar-width: thin;
-}
-.studio-item {
-  flex: 0 0 200px;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
 .studio-thumb-wave {
   position: absolute;
   left: 12px;
@@ -4445,19 +4386,6 @@ body[data-view='studio'][data-chat='open'] .workspace :where(#chat-panel):not(:h
   background: repeating-linear-gradient(90deg, var(--fn-output) 0 3px, transparent 3px 7px);
 }
 
-.studio-item-meta {
-  margin: 0;
-  font-family: var(--font-mono);
-  font-size: var(--size-1);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.studio-item .output-action {
-  font-size: var(--size-1);
-  gap: 5px;
-}
 .studio-empty {
   margin: 0;
   font-size: var(--size-2);
@@ -5128,26 +5056,6 @@ body[data-view='chat'] #messages .generation-grid > .generation-card.is-compact.
   text-align: center;
 }
 
-.studio-item .output-action {
-  width: 30px;
-  height: 30px;
-  min-height: 30px;
-  padding: 0;
-  display: grid;
-  place-items: center;
-  border: 0;
-  background: rgba(12, 12, 11, 0.82);
-  color: var(--text-1);
-}
-.studio-item .output-action:hover:enabled {
-  background: rgba(12, 12, 11, 0.95);
-  color: #ffffff;
-}
-.studio-item .output-action svg {
-  width: 14px;
-  height: 14px;
-}
-
 /* One column: a prompt of a few lines, the page scrolls for the rest. */
 @container studio (max-width: 639px) {
   .studio-desk .studio-prompt-field textarea {
@@ -5257,7 +5165,6 @@ html[data-switch='open']::view-transition-old(chat) {
 #studio-view:hover,
 #prompt:hover,
 .studio-block.is-settings > .studio-block-body:hover,
-.studio-strip:hover,
 .studio-desk textarea:hover,
 .settings-body:hover {
   scrollbar-color: var(--scroll-thumb-hover) transparent;
@@ -5291,7 +5198,6 @@ html[data-switch='open']::view-transition-old(chat) {
   #studio-view:hover::-webkit-scrollbar-thumb,
   #prompt:hover::-webkit-scrollbar-thumb,
   .studio-block.is-settings > .studio-block-body:hover::-webkit-scrollbar-thumb,
-  .studio-strip:hover::-webkit-scrollbar-thumb,
   .studio-desk textarea:hover::-webkit-scrollbar-thumb,
   .settings-body:hover::-webkit-scrollbar-thumb,
   ::-webkit-scrollbar-thumb:hover {
@@ -5673,44 +5579,6 @@ html[data-switch='open']::view-transition-old(chat) {
   height: 16px;
 }
 
-/* ------------------------------------------------------------------ Sortie: timeline and gallery */
-/* moodix-design.md 15, 15 bis, 22, 24: nothing written; pictures of 208 × 117 px, 6 px corners,
-   14 px apart, 18 px from the edges of the band (4 of them in the strip, room for the white ring
-   of the one shown); the newest at the left, its number at its bottom left; one round button at
-   its bottom right (Prolonger, Animer); the bin and « Détails » on hover, on focus, and always on
-   a screen without hover; a menu (right click, long press) and the question of a deletion on the
-   picture itself. */
-#studio-view .studio-strip {
-  display: flex;
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-x: auto;
-  overflow-y: hidden;
-}
-#studio-view .studio-item {
-  outline: 2px solid transparent;
-  outline-offset: 2px;
-  transition: outline-color 0.15s;
-}
-#studio-view .studio-item.is-shown,
-#studio-view .studio-item.is-selected,
-#studio-view .studio-item:has(.studio-item-pick:focus-visible) {
-  outline-color: #eceef2;
-}
-
-/* The menu of a right click or a long press, at the top right of the picture. */
-.studio-item-menu {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  z-index: 5;
-  display: flex;
-  flex-direction: column;
-  min-width: 120px;
-  padding: 4px;
-  border: 1px solid #282827;
-  background: rgba(12, 12, 11, 0.95);
-}
 /* « Supprimer #3 ? », on the picture: ✕ to keep it, the light bin to take it away. */
 .studio-item-confirm {
   position: absolute;
@@ -5776,32 +5644,6 @@ html[data-switch='open']::view-transition-old(chat) {
   font: 400 12px/1.35 var(--font-ui);
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-}
-/* The creations, and the button that shows the whole project (on the line « SORTIE », at the
-   right: captures 20 to 23). */
-#studio-view .studio-block.is-output {
-  position: relative;
-}
-.studio-sort {
-  position: absolute;
-  top: 4px;
-  right: 0;
-  display: flex;
-}
-#studio-view .studio-sort button {
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--text-3);
-}
-#studio-view .studio-sort button:hover,
-#studio-view .studio-sort button:focus-visible {
-  color: var(--text-1);
 }
 
 /* ------------------------------------------------------------------ « Enregistrer » */
@@ -8854,64 +8696,6 @@ body:not([data-view='chat']) .resume {
   color: var(--text-2);
 }
 
-/* The Sortie: a fine line above it, « SORTIE », the creations the newest at the left; under each
-   « PRISE n » and its length in mono; a clip as wide as it is long, its picture along it. */
-#studio-view .studio-block.is-output {
-  --out-h: auto;
-  height: auto;
-  padding: 12px 0 0;
-  overflow: visible;
-  border: 0;
-  border-top: 1px solid rgba(238, 232, 222, 0.08);
-  background: none;
-  --block-pad: 0;
-}
-#studio-view .studio-block.is-output > .studio-block-body::before {
-  content: 'Sortie';
-  color: var(--text-3);
-  font: 500 var(--size-label)/1 var(--font-ui);
-  letter-spacing: 0.3em;
-  text-transform: uppercase;
-}
-#studio-view .studio-block.is-output > .studio-block-body {
-  gap: 12px;
-}
-#studio-view .studio-strip {
-  --strip-h: 96px;
-  --strip-gap: 14px;
-  gap: var(--strip-gap);
-  align-items: flex-start;
-  padding: 2px 2px 6px;
-}
-/* (0.6.474) The Sortie as tall full as empty (his rule « Sortie fixe »): its row keeps the height of an empty Sortie
-   (125 px: its line of 117 and its margins), which the Studio is laid out for. A sound alone made it 104 px,
-   « EN COURS » coming beside it 124, more takes than its width 132: « Générer » moved by up to 28 px from one project
-   to the next, and when a creation began; full, the room above it was 7 px short (« Plus de réglages » scrolled at
-   1280 × 720, the column Entrée with the Caméra at 1440 × 900). The bar that scrolls the takes, when they are more than
-   its width, goes 7 px past the row, over the room under the Sortie (18 px). */
-#studio-view .studio-item {
-  position: relative;
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: auto;
-  height: auto;
-}
-#studio-view .studio-item.is-suite {
-  margin-right: calc(-1 * var(--strip-gap) + 2px);
-}
-.studio-item-meta {
-  color: var(--text-4, var(--text-3));
-}
-/* Its two round buttons (Prolonger or Animer, the bin) under the pointer or the keyboard only. */
-#studio-view .studio-item :is(.studio-item-main, .studio-item-del) {
-  opacity: 0;
-  transition: opacity 0.15s ease;
-}
-#studio-view .studio-item:is(:hover, :focus-within) :is(.studio-item-main, .studio-item-del) {
-  opacity: 1;
-}
 
 #studio-view .studio-block.is-preview .studio-screen {
   padding: 0;
@@ -8933,15 +8717,6 @@ body:not([data-view='chat']) .resume {
 #studio-view .studio-more-pill > span:first-child {
   color: var(--text-3);
   letter-spacing: 0.2em;
-}
-#studio-view .studio-item.is-shown,
-#studio-view .studio-item:focus-within {
-  border: 0;
-  outline: 0;
-  box-shadow: none;
-}
-#studio-view .studio-item-meta {
-  min-width: 0;
 }
 
 /* The chat of the Agent over the Studio (capture 26): the Studio in « mise au point » (blurred 8 px,
@@ -9403,11 +9178,6 @@ body[data-view='library'] .library-view {
 }
 .library-chip.is-empty {
   opacity: 0.45;
-}
-/* (0.6.870) The window of all the conversations of a project, (0.6.894) under their name in the bar: a search, then each
-   with the date of its newest take and its number; it scrolls by itself. (0.6.871, « trop brusque », « trop gros »)
-   Small, it slides in from the dots. */
-@starting-style {
 }
 /* A low window: the same panel, closer. */
 @media (max-height: 820px) {
@@ -13748,11 +13518,6 @@ body[data-work-mini~='corner'] #library-view > .library-creations {
     overflow-x: auto;
   }
 }
-/* The Sortie: « PRISE 4 » at the left and its length at the right, whole. */
-#studio-view .studio-item-meta {
-  overflow: visible;
-  text-overflow: clip;
-}
 /* « EN COURS · 46 % » is the word of the button, not a small label: 13 px in mono (capture 24). */
 #studio-view .studio-go-group .studio-go[role='progressbar'] .studio-go-label {
   font: 500 13px/1 var(--font-mono);
@@ -13769,18 +13534,6 @@ body[data-work-mini~='corner'] #library-view > .library-creations {
 /* The Studio (16/11). While a take is made, the number it will have, in the accent. */
 #studio-view .studio-frame-label.is-coming {
   color: var(--accent);
-}
-/* A sound: a card (capture 23), « PRISE 29 · 30.00 S » and its kind at the top, its stripes, its
-   name at the foot; nothing under it. */
-#studio-view .studio-item.is-sound .studio-thumb-wave {
-  position: static;
-  display: block;
-  width: auto;
-  height: 16px;
-  margin: 0;
-  background: repeating-linear-gradient(90deg, rgba(238, 232, 222, 0.42) 0 2px, transparent 2px 5px);
-  -webkit-mask: linear-gradient(to bottom, transparent, #000 25% 75%, transparent);
-  mask: linear-gradient(to bottom, transparent, #000 25% 75%, transparent);
 }
 
 /* The Paramètres (16/11). « Vos LLM » (capture 40): one LLM a line, the chosen one lit; a round
@@ -16198,12 +15951,6 @@ button.glass-select::after {
   }
 }
 
-/* The button of the Sortie: its picto on whole pixels, in the middle (15 px in 26 fell on halves). */
-#studio-view .studio-sort svg {
-  display: block;
-  width: 14px;
-  height: 14px;
-}
 /* The whole box of the chat is where one writes: the pointer says so outside its buttons. */
 #chat-form {
   cursor: text;
@@ -20706,60 +20453,6 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
 .studio-camera-block.is-off .camera-block-title {
   color: var(--text-3);
 }
-/* The movement in a loop of 2.8 s: still at its start a moment, drawn to its end, held there; the camera goes
-   along with it. Under the pointer for a small ball of the menu; never for who asks for less motion (the drawing
-   is then whole, the camera at its start). (0.6.263) Nor under the motion « Figé », and the ball of the block not
-   while a generation runs, as the grain of the room (part 4): it is then drawn as when it does not play. Its loop
-   cost some 165 ms of the page every 3 s and 150 layouts a second (the camera of the SVG moved at each image). */
-@keyframes camera-ball-draw {
-  0%,
-  20% {
-    stroke-dashoffset: 1;
-    animation-timing-function: cubic-bezier(0.45, 0, 0.25, 1);
-  }
-  80%,
-  100% {
-    stroke-dashoffset: 0;
-  }
-}
-@keyframes camera-ball-head {
-  0%,
-  74% {
-    opacity: 0;
-  }
-  80%,
-  100% {
-    opacity: 1;
-  }
-}
-@keyframes camera-ball-go {
-  0%,
-  20% {
-    transform: translate(0, 0);
-    animation-timing-function: cubic-bezier(0.45, 0, 0.25, 1);
-  }
-  80%,
-  100% {
-    transform: translate(var(--dx), var(--dy));
-  }
-}
-@keyframes camera-ball-shake {
-  0% {
-    transform: translate(0, 0);
-  }
-  20% {
-    transform: translate(-2px, 1.5px);
-  }
-  40% {
-    transform: translate(1px, 0.5px);
-  }
-  60% {
-    transform: translate(-1px, -1px);
-  }
-  80% {
-    transform: translate(1px, 1px);
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   #studio-view .camera-block-switch,
   .camera-block-knob {
@@ -22484,71 +22177,6 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
 .work-mini:is(.is-folded, .is-foot):not(.has-now) .work-mini-queue:not(:first-child),
 .work-mini:is(.is-folded, .is-foot):not(.has-now) .work-mini-queue > :not(.work-mini-queue-head),
 .work-mini:is(.is-folded, .is-foot):not(.has-now) .work-mini-queue-head ~ .work-mini-queue-head {
-  display: none;
-}
-/* In the Studio (variante A): the list alone lies under the settings, at their width, its foot on that of the screen
-   (studio.mjs, queueDock): it covers neither « Générer », nor the Sortie, nor the settings. With no room for a line
-   (1280 × 720), its title alone, which its chevron opens over the settings while it is looked at. */
-.work-mini.is-docked {
-  right: auto;
-  bottom: var(--work-mini-bottom);
-  left: var(--work-mini-left);
-  width: var(--work-mini-width);
-  max-height: var(--work-mini-room);
-}
-/* Lying there, its lines scroll with its words (.work-mini-file). */
-.work-mini.is-docked .work-mini-rows {
-  max-height: none;
-  overflow: visible;
-}
-.work-mini.is-docked:not(.is-folded) .work-mini-queue {
-  padding-top: 10px;
-  padding-bottom: 8px;
-}
-/* Its foot there (« Reprendre · 3 » while the button of the Studio follows a take after a reload) stays in sight at
-   the bottom of the window, its lines scrolling under it: at 1440 × 900 it was below the room, out of sight. */
-.work-mini.is-docked .work-mini-foot {
-  position: sticky;
-  bottom: 0;
-  z-index: 1;
-  margin: 0 -6px -8px;
-  padding: 8px 6px;
-  border-top: 1px solid rgba(238, 232, 222, 0.08);
-  background: var(--surface);
-}
-.work-mini.is-docked.is-over {
-  max-height: var(--work-mini-over);
-  box-shadow:
-    inset 0 0 0 1px rgba(238, 232, 222, 0.1),
-    0 18px 48px rgba(0, 0, 0, 0.55);
-}
-/* (0.6.501) Its line there with « Reprendre · 3 », when the button of the Studio says something else (a model not on
-   this computer: « Télécharger »): after « EN PAUSE », the count said by the button, before the chevron; « Vider la
-   file » once the list is opened. It was behind the chevron at 1280 × 720 and 1168 × 788. */
-.work-mini.is-docked.has-pill-foot .work-mini-queue:first-child {
-  flex-direction: row;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 38px 4px 6px;
-}
-.work-mini.is-docked.has-pill-foot .work-mini-queue:first-child > .work-mini-queue-head {
-  flex: none;
-  margin-right: 0;
-}
-.work-mini.is-docked.has-pill-foot .work-mini-queue:first-child .work-mini-queue-count {
-  display: none;
-}
-.work-mini.is-docked.has-pill-foot .work-mini-queue:first-child > .work-mini-foot {
-  position: static;
-  display: flex;
-  flex: 0 1 auto;
-  min-width: 0;
-  margin: 0 0 0 auto;
-  padding: 0;
-  border: 0;
-  background: none;
-}
-.work-mini.is-docked.has-pill-foot .work-mini-foot > .work-mini-clear {
   display: none;
 }
 /* In a Chat of 1168 px, its pill over the input, 12 px above it: in its corner, it covered the end of the input and

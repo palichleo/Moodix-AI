@@ -541,11 +541,24 @@ export function setupLibrary({
     lists[id] = list;
     $('library-sections').append(box);
   }
-  /** (0.6.937) The pictures of the three newest takes of a conversation that have one. */
+  /**
+   * (0.6.937) The pictures of the three newest takes of a conversation that have one. The takes of each conversation,
+   * grouped once for each list read (`runs`), not looked for among all of them for each line of the panel.
+   */
+  let ofTalk = new Map(),
+    takesFrom = null;
   const picturesOf = id => {
+    if (takesFrom !== runs) {
+      takesFrom = runs;
+      ofTalk = new Map();
+      for (const record of runs) {
+        const own = ofTalk.get(record.conversationId);
+        if (own) own.push(record);
+        else ofTalk.set(record.conversationId, [record]);
+      }
+    }
     const found = [];
-    for (const record of runs) {
-      if (record.conversationId !== id) continue;
+    for (const record of ofTalk.get(id) ?? []) {
       const url = pictureOf(record, mediaOf(record));
       if (url) found.push(url);
       if (found.length === 3) break;
