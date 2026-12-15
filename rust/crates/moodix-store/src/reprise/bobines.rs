@@ -14,7 +14,7 @@ use moodix_core::chemins::Dossiers;
 use rusqlite::{Transaction, params};
 use serde_json::Value;
 
-use super::{Copie, Rapport, entrees};
+use super::{Copie, Rapport, entrees, lire_octets};
 use crate::aides::sql;
 use crate::bobines::modele;
 use crate::{instants, js};
@@ -76,17 +76,23 @@ pub fn medias(source: &Path, cible: &Dossiers, _rapport: &mut Rapport) -> Result
     Ok(copies)
 }
 
-/// Le texte d'un fichier de bobine, et l'instant de son dernier changement.
-fn lire_fichier(chemin: &Path) -> Result<(String, String), String> {
-    let octets = fs::read(chemin).map_err(|erreur| erreur.to_string())?;
-    let texte = String::from_utf8(octets).map_err(|_| "texte qui n'est pas de l'UTF-8".to_string())?;
-    let change = fs::metadata(chemin)
-        .and_then(|infos| infos.modified())
-        .map_err(|erreur| erreur.to_string())?;
+/// Le texte d'un fichier de bobine et l'instant de son dernier changement, ou pourquoi il est écarté ; un fichier
+/// qu'un autre programme tient arrête la reprise.
+fn lire_fichier(chemin: &Path) -> Result<Result<(String, String), String>, Probleme> {
+    let Some(octets) = lire_octets(chemin)? else {
+        return Ok(Err("fichier absent".to_string()));
+    };
+    let Ok(texte) = String::from_utf8(octets) else {
+        return Ok(Err("texte qui n'est pas de l'UTF-8".to_string()));
+    };
+    let change = match fs::metadata(chemin).and_then(|infos| infos.modified()) {
+        Ok(change) => change,
+        Err(erreur) => return Ok(Err(erreur.to_string())),
+    };
     let ms = change
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |duree| i64::try_from(duree.as_millis()).unwrap_or(0));
-    Ok((texte, instants::iso(ms)))
+    Ok(Ok((texte, instants::iso(ms))))
 }
 
 /// Ce que la liste dira de sa date : son `updatedAt` s'il se lit, sinon la date de son ancien fichier.
@@ -124,7 +130,7 @@ pub fn reprendre(
                 continue;
             };
             rapport.compter(PARTIE, "lues", 1);
-            let (texte, date) = match lire_fichier(&ici.join(&nom)) {
+            let (texte, date) = match lire_fichier(&ici.join(&nom))? {
                 Ok(lu) => lu,
                 Err(raison) => {
                     rapport.compter(PARTIE, "ecartees", 1);
@@ -162,7 +168,7 @@ pub fn reprendre(
         mises.sort();
         for (instant, _, id, nom) in mises {
             rapport.compter(PARTIE, "lues dans la corbeille", 1);
-            let (texte, date) = match lire_fichier(&corbeille.join(&nom)) {
+            let (texte, date) = match lire_fichier(&corbeille.join(&nom))? {
                 Ok(lu) => lu,
                 Err(raison) => {
                     rapport.compter(PARTIE, "ecartees", 1);

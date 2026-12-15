@@ -358,22 +358,30 @@ pub(crate) fn lire_json(chemin: &Path, max: u64) -> Result<Lu, Probleme> {
         Err(erreur) if erreur.kind() == io::ErrorKind::NotFound => return Ok(Lu::Absent),
         Err(erreur) => return Err(lecture_impossible(chemin, erreur)),
     }
+    let Some(octets) = lire_octets(chemin)? else {
+        return Ok(Lu::Absent);
+    };
+    Ok(match moodix_core::json::lire(&octets) {
+        Ok(valeur) => Lu::Json(valeur),
+        Err(_) => Lu::Illisible,
+    })
+}
+
+/// Les octets d'un fichier de l'ancien dossier, rien s'il est absent ; tenu un instant par un autre programme, relu ;
+/// plus longtemps, une erreur qui arrête la reprise.
+pub(crate) fn lire_octets(chemin: &Path) -> Result<Option<Vec<u8>>, Probleme> {
     let mut essai = 0u64;
-    let octets = loop {
+    loop {
         match fs::read(chemin) {
-            Ok(octets) => break octets,
-            Err(erreur) if erreur.kind() == io::ErrorKind::NotFound => return Ok(Lu::Absent),
+            Ok(octets) => return Ok(Some(octets)),
+            Err(erreur) if erreur.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(erreur) if essai < 12 && moodix_core::fichiers::refus_passager(&erreur) => {
                 essai += 1;
                 std::thread::sleep(std::time::Duration::from_millis(25 * essai.min(4)));
             }
             Err(erreur) => return Err(lecture_impossible(chemin, erreur)),
         }
-    };
-    Ok(match moodix_core::json::lire(&octets) {
-        Ok(valeur) => Lu::Json(valeur),
-        Err(_) => Lu::Illisible,
-    })
+    }
 }
 
 #[cfg(test)]

@@ -18,7 +18,7 @@ use rusqlite::{Transaction, params};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
-use super::{Copie, Rapport, entrees};
+use super::{Copie, Rapport, entrees, lire_octets};
 use crate::aides::{fichier_sur, sql};
 use crate::{js, references};
 
@@ -40,10 +40,15 @@ struct Lu {
     ecarts: Vec<String>,
 }
 
-fn json_sur(chemin: &Path, max: u64) -> Result<Value, String> {
-    fichier_sur(chemin, max).map_err(|erreur| format!("fichier non sûr ({erreur})"))?;
-    let texte = fs::read_to_string(chemin).map_err(|erreur| erreur.to_string())?;
-    moodix_core::json::lire(texte.as_bytes()).map_err(|_| "JSON illisible".to_string())
+/// Le JSON d'un fichier ordinaire, ou pourquoi il est écarté ; un fichier qu'un autre programme tient arrête la reprise.
+fn json_sur(chemin: &Path, max: u64) -> Result<Result<Value, String>, Probleme> {
+    if let Err(erreur) = fichier_sur(chemin, max) {
+        return Ok(Err(format!("fichier non sûr ({erreur})")));
+    }
+    Ok(match lire_octets(chemin)? {
+        Some(octets) => moodix_core::json::lire(&octets).map_err(|_| "JSON illisible".to_string()),
+        None => Err("fichier absent".to_string()),
+    })
 }
 
 /// La fiche telle que `Resources.record` l'acceptait.
@@ -102,7 +107,7 @@ fn lire(source: &Path) -> Result<Lu, Probleme> {
     };
     let index = racine.join("references.json");
     if index.exists() {
-        match json_sur(&index, 2 * 1024 * 1024) {
+        match json_sur(&index, 2 * 1024 * 1024)? {
             Ok(index) => {
                 let projets = match index.get("version").and_then(Value::as_i64) {
                     // La bibliothèque d'avant les projets : celle de Conversations, ses numéros gardés.
@@ -138,7 +143,7 @@ fn lire(source: &Path) -> Result<Lu, Probleme> {
             continue;
         }
         let dossier = racine.join(&nom);
-        let fiche = match json_sur(&dossier.join("manifest.json"), 32_768) {
+        let fiche = match json_sur(&dossier.join("manifest.json"), 32_768)? {
             Ok(Value::Object(fiche)) if fiche_valide(&fiche, &nom) => fiche,
             Ok(_) => {
                 lu.ecarts
