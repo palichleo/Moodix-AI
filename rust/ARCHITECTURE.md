@@ -124,7 +124,8 @@ fichier de réglages = une ligne), `projets` (avec `inbox`), `conversations` (ti
 corbeille), `messages` (**chaque message dans sa forme JSON exacte**, par rang), `versions_conversation` (les cinq
 dernières quand un enregistrement retire des messages), `journal` (history-journal), `creations` et `sorties` (un
 « run » et ses sorties à leur rang, jamais redonné ; numéro de prise, favori, avis, corbeille des prises),
-`compteurs_prises` et `prises_effacees`, `references_projet`, `bobines` et `distribution` (leur JSON tel quel),
+`compteurs_prises` et `prises_effacees`, `references_projet` et `compteurs_references` (un numéro n'est jamais redonné),
+`bobines` (leur texte JSON exact, une ligne par copie mise de côté) et `distribution` (un membre par ligne, à son rang),
 `vignettes` (version, couleurs), `tours` (§ 7), `reprises`. Dates : texte ISO 8601 UTC à la milliseconde.
 
 Ce que les transactions remplacent : les écritures en file (`pending`, `historySaves`), les fichiers réécrits en
@@ -230,7 +231,10 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
 
 - `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`,
   `cargo deny check` (dans `rust/`).
-- Linux : `rust/outils/linux.sh` (Docker, image `rust` officielle).
+- Linux : `rust/outils/linux.sh` (Docker, image `rust` officielle) : fmt, clippy et les essais.
+- Mac, sans Mac : `cargo clippy --target aarch64-apple-darwin --all-targets -p <crate>` vérifie les crates sans code C
+  (toutes sauf `moodix-store` et ce qui en dépend : SQLite se compile en C et demande le SDK d'Apple). Rien n'est
+  lancé ni essayé sur Mac tant qu'aucun Mac (ou machine d'intégration Mac) n'est disponible.
 - Le juge (`rust/juge/`) pose les mêmes demandes à l'ancien et au nouveau serveur et compare les réponses.
 - La page servie par Rust : `moodix serve --port 0 --data-dir <vide> --public-dir public`, puis le contrôle
   d'interface (`MOODIX_CHECK_SERVEUR`, voir `scripts/check-ui.mjs`).

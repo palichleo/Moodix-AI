@@ -1,0 +1,137 @@
+# Les 72 essais qui passent par `createApplication`, et ce qu'ils deviennent
+
+Tri fait le 15/12 en lisant ce que chaque fichier de `tests/` donne à `createApplication` (les pièces qu'il
+remplace) et s'il écrit ou lit lui-même dans le dossier des données. À affiner par l'agent qui convertit : un fichier
+peut mêler plusieurs sortes. Ce qui est converti se coche ici, dans le commit de la conversion.
+
+Sortes :
+- **J** : scénario du juge tel quel (HTTP seulement, dossier vide).
+- **J+R** : scénario du juge quand la reprise existera (étape 2) : l'essai prépare l'ancien dossier (fichiers JSON,
+  manifestes) avant de lancer le serveur ; le juge préparera ce dossier, le nouveau serveur le reprendra.
+- **J+F** : scénario avec les faux programmes du juge (`faux/`, lancés par le relais) au lieu des fonctions injectées
+  (`spawnProcess`, `generationWorker`, `dictation`, `voice`, `takeFilm`, `importSound`, `reelEncode`, `readGpus` →
+  un faux `nvidia-smi`).
+- **J+D** : avec un faux fournisseur distant (`faux/distant.mjs`). Il faut d'abord que les deux serveurs sachent
+  viser une adresse de fournisseur donnée pour le développement (aujourd'hui des options `cloud`, `claude`,
+  `openrouter`, `chatgpt` de `createApplication`) : **décision à prendre** (étapes 5 et 6), par exemple une variable
+  `MOODIX_FOURNISSEURS` lue par le lanceur Node du juge et par `moodix serve`.
+- **Rust** : réécrit en essais Rust de sa crate : l'essai lit les fichiers que l'ancien serveur écrit (le nouveau
+  écrit SQLite), ou remplace une pièce qu'aucun programme ne remplace (le choix de fichier du système, le navigateur
+  ouvert, l'horloge).
+- **8**, **9** : le lanceur, la fenêtre, les mises à jour : réécrits avec leur étape.
+
+Les scénarios déjà écrits (`scenarios/*.mjs`) couvrent une petite part de chaque domaine : ils servent de modèle.
+
+## Données (étape 2, `scenarios/donnees.mjs`)
+
+| Essai | Lignes | Sorte | Remarque |
+|---|---|---|---|
+| defaults.mjs | 65 | J | bootstrap, préférences, `/api/settings` (étape 4) |
+| interface-settings.mjs | 209 | J | préférences de la salle |
+| preferences.mjs | 150 | J+R, Rust | prépare et relit `preferences.json` |
+| global-context.mjs | 78 | J, Rust | relit `global-context.json` |
+| data-writes.mjs | 126 | Rust | vérifie les fichiers écrits |
+| history.mjs | 515 | J+R | `historyDir` donné |
+| history-clear.mjs | 115 | J+R | |
+| history-delete.mjs | 179 | J+R, Rust | liens et dossiers hors des données |
+| history-guards.mjs | 473 | J+R, Rust | fichiers abîmés, révisions |
+| projects.mjs | 329 | J+R | numéros des prises au déplacement |
+| takes.mjs | 301 | J+R | |
+| library.mjs | 2649 | J+R | le plus gros du domaine ; à découper |
+| library-index.mjs | 477 | J+R | |
+| image-transfer.mjs | 48 | J | |
+| output-folders.mjs | 424 | J+R | |
+| output-presence.mjs | 236 | J+R | efface des sorties à la main : une étape « fichier » à ajouter au juge |
+| erase-media.mjs | 390 | J+R, Rust | vérifie les fichiers effacés |
+| objects-3d.mjs | 314 | J+R | |
+| takes-zip.mjs | 140 | J+R | |
+| distribution.mjs | 334 | J+R, J+F | la voix (faux llama-server de la voix) |
+| resources.mjs | 703 | J+R, J+F | les références, lues par le modèle |
+
+## Machine (étape 3, `scenarios/machine.mjs`)
+
+| Essai | Lignes | Sorte | Remarque |
+|---|---|---|---|
+| gpu-devices.mjs | 439 | J+F | `readGpus` → faux `nvidia-smi` |
+| graphics-cards.mjs | 447 | J+F | |
+| external-links.mjs | 148 | Rust | `openUrl` : le navigateur du système |
+| settings-picker.mjs | 109 | Rust | `filePicker` |
+| settings-validation.mjs | 167 | J | |
+| settings.mjs | 105 | J+F | |
+| portability.mjs | 150 | J+F | chemins avec espaces et accents |
+| limits.mjs | 90 | J+F | tailles des corps |
+
+## Modèles (étape 3, `scenarios/modeles.mjs`)
+
+| Essai | Lignes | Sorte | Remarque |
+|---|---|---|---|
+| models.mjs | 320 | J+F | |
+| llm-profiles.mjs | 421 | J+F | GGUF factices |
+| llm-settings.mjs | 369 | J+R, Rust | `llmAdvice` |
+| llm-add-ways.mjs | 849 | J+D, Rust | `filePicker` |
+| llama-builds.mjs | 906 | Rust, J+D | un faux GitHub |
+| model-table.mjs | 228 | J+D | |
+| generation-service.mjs | 992 | J+F, Rust | `filePicker` |
+
+## Moteurs (étape 4, `scenarios/moteurs.mjs`)
+
+| Essai | Lignes | Sorte | Remarque |
+|---|---|---|---|
+| smoke.mjs | 348 | J+F | le premier à convertir |
+| memory-free.mjs | 135 | J+F | dictée et voix : leurs faux llama-server |
+| dictation.mjs | 539 | J+F | |
+| ux.mjs | 526 | J+F | |
+
+## Création (étape 5, `scenarios/creation.mjs`)
+
+| Essai | Lignes | Sorte | Remarque |
+|---|---|---|---|
+| generation-auto.mjs | 40 | J | |
+| generation-analysis.mjs | 119 | J | |
+| native-generation-integration.mjs | 954 | J+F | le faux Python écrit une vraie image |
+| watermark.mjs | 391 | J+F | |
+| output-tools.mjs | 427 | J+F | |
+| studio.mjs | 15633 | J+F, J+D | le plus gros de tous ; à découper par partie du Studio |
+| studio-cloud.mjs | 476 | J+D | |
+| cloud-creations.mjs | 428 | J+D | |
+| cloud-finitions.mjs | 423 | J+D | |
+| cloud-review.mjs | 420 | J+D | |
+| cloud-review-2.mjs | 465 | J+D | |
+
+## Agent (étape 6, `scenarios/agent.mjs`)
+
+| Essai | Lignes | Sorte | Remarque |
+|---|---|---|---|
+| model-wording.mjs | 1076 | J+F | le texte envoyé au modèle, comparé au caractère près par le faux llama-server |
+| conversation-title.mjs | 369 | J+F | `localTitles` : la carte supposée |
+| remarks-tool.mjs | 152 | J+F | |
+| montages-arrange-route.mjs | 169 | J+F | |
+| remote-chat.mjs | 1216 | J+D | |
+| remote-review.mjs | 414 | J+D | |
+| remote-second-review.mjs | 1346 | J+D | |
+| claude.mjs | 463 | J+D | |
+| openrouter.mjs | 481 | J+D | |
+
+## Médias (étape 7, `scenarios/medias.mjs`)
+
+| Essai | Lignes | Sorte | Remarque |
+|---|---|---|---|
+| thumbnails.mjs | 462 | J+R | |
+| take-film.mjs | 394 | J+F | `takeFilm` → le faux Python ; FFmpeg à l'étape 7 |
+| montage-sounds.mjs | 418 | J+F | `importSound` |
+| reel-export.mjs | 952 | J+F | `reelEncode` → un faux FFmpeg |
+
+## Serveur, fenêtre, mises à jour (`scenarios/systeme.mjs`, `scenarios/installation.mjs`)
+
+| Essai | Lignes | Sorte | Remarque |
+|---|---|---|---|
+| frontend-startup.mjs | 70 | J | une page à part (`--public-dir`) |
+| lifecycle.mjs | 326 | 8 | |
+| launcher.mjs | 570 | 8 | |
+| relaunch.mjs | 200 | 8 | |
+| llama-busy.mjs | 223 | 8 | |
+| updates.mjs | 286 | 9 | |
+| update-route.mjs | 303 | 9 | |
+| update-e2e.mjs | 180 | 9 | |
+
+Compte, par la première sorte de chaque ligne : J 8, J+R 18, J+F 23, J+D 12, Rust 4, étape 8 : 4, étape 9 : 3 (72).
