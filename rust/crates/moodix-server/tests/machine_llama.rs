@@ -82,6 +82,7 @@ async fn lancer_sur(donnees: &Path, page_dossier: &Path) -> Lance {
         port: 0,
         dossiers,
         coffre: ChoixCoffre::Memoire,
+        controle: Default::default(),
     })
     .await
     .unwrap()

@@ -82,6 +82,7 @@ async fn lancer_sur(donnees: &Path, page_dossier: &Path) -> Lance {
         port: 0,
         dossiers,
         coffre: ChoixCoffre::Memoire,
+        controle: Default::default(),
     })
     .await
     .unwrap()
@@ -328,6 +329,7 @@ async fn une_seule_instance_par_dossier_de_donnees() {
         port: 0,
         dossiers: dossiers.clone(),
         coffre: ChoixCoffre::Memoire,
+        controle: Default::default(),
     })
     .await;
     assert_eq!(
@@ -340,6 +342,7 @@ async fn une_seule_instance_par_dossier_de_donnees() {
         port: 0,
         dossiers,
         coffre: ChoixCoffre::Memoire,
+        controle: Default::default(),
     })
     .await
     .unwrap();

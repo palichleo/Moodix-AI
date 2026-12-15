@@ -28,8 +28,6 @@ pub enum Domaine {
     Medias,
     /// L'installation et les mises à jour (`moodix-setup`).
     Installation,
-    /// Le serveur lui-même : démarrage, état, arrêt, fenêtre (`moodix-server`, puis `moodix-app`).
-    Serveur,
 }
 
 /// Une route connue : sa méthode (`GET` prend aussi `HEAD`), son chemin (`{nom}` : un segment), son domaine et
