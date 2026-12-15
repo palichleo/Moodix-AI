@@ -1,6 +1,6 @@
 // Les dossiers préparés et les serveurs du juge : l'ancien (server.mjs, par createApplication, comme check-ui) ou le
 // nouveau (`moodix serve`), chacun sur un port libre et un dossier de données à lui.
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -13,7 +13,11 @@ const EXE = process.platform === 'win32' ? '.exe' : '';
  * moteurs), `journal` (ce que les faux moteurs reçoivent). `preparation` :
  * - 'vide' : rien, comme un premier lancement ;
  * - 'moteurs' : les modèles livrés (runner/workflows) et l'ancien format d'un dossier où le chat local et le moteur des créations sont réglés sur les faux
- *   (config.json, generation.json), un modèle GGUF factice. Le nouveau serveur le lira par sa reprise (étape 2).
+ *   (config.json, generation.json), un modèle GGUF factice ;
+ * - une fonction : ce qu'un scénario écrit lui-même dans l'ancien dossier (conversations, prises, réglages), comme
+ *   les essais de tests/ le préparaient pour createApplication.
+ * L'ancien serveur lit `donnees` ; le nouveau part d'une base neuve, `nouvelles`, faite par sa reprise
+ * (`moodix reprendre`) de ce même dossier, qui n'est jamais modifié.
  */
 export async function preparer(dossier, preparation, { relais, faux }) {
   const dossiers = {
@@ -22,10 +26,15 @@ export async function preparer(dossier, preparation, { relais, faux }) {
     modeles: join(dossier, 'modeles'),
     bin: join(dossier, 'bin'),
     journal: join(dossier, 'journal'),
+    nouvelles: join(dossier, 'nouvelles'),
     preparation,
   };
   for (const chemin of [dossiers.donnees, dossiers.modeles, dossiers.bin, dossiers.journal]) await mkdir(chemin, { recursive: true });
   if (preparation === 'vide') return dossiers;
+  if (typeof preparation === 'function') {
+    await preparation(dossiers);
+    return dossiers;
+  }
   const moteur = async (nom, script) => {
     const chemin = join(dossiers.bin, nom + EXE);
     await copyFile(relais, chemin);
@@ -109,9 +118,16 @@ export async function demarrer(sorte, dossiers, { depot, moodix }) {
       { cwd: depot, stdio: ['ignore', 'pipe', 'pipe'] },
     );
   } else {
+    // Un dossier préparé : le nouveau serveur part de sa reprise, comme au premier lancement chez l'utilisateur.
+    let donnees = dossiers.donnees;
+    if (dossiers.preparation !== 'vide') {
+      const repris = spawnSync(moodix, ['reprendre', dossiers.donnees, '--data-dir', dossiers.nouvelles], { encoding: 'utf8' });
+      if (repris.status !== 0) throw new Error(`la reprise a échoué :\n${repris.stderr}`);
+      donnees = dossiers.nouvelles;
+    }
     processus = spawn(
       moodix,
-      ['serve', '--port', '0', '--data-dir', dossiers.donnees, '--models-dir', dossiers.modeles, '--public-dir', join(depot, 'public')],
+      ['serve', '--port', '0', '--data-dir', donnees, '--models-dir', dossiers.modeles, '--public-dir', join(depot, 'public')],
       { cwd: depot, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, RUST_LOG: 'warn' } },
     );
   }

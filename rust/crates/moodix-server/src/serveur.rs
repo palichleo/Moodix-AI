@@ -134,10 +134,14 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         ffmpeg: std::sync::Arc::new(moodix_media::ffmpeg::Outil::new(
             dossiers.donnees.join("engines").join("ffmpeg"),
         )),
+        machine: routes::machine::Machine::new(),
+        llama: routes::llama::Llama::new(&dossiers.donnees),
+        session: std::sync::Arc::default(),
         dossiers,
         base,
         page,
     });
+    routes::donnees::au_lancement(&etat).await;
     let instance = etat.dossiers.donnees.join("moodix.instance");
     let dit = json!({ "pid": std::process::id(), "port": adresse.port(), "version": moodix_core::VERSION });
     ecrire_entier(&instance, dit.to_string().as_bytes()).map_err(Probleme::interne)?;

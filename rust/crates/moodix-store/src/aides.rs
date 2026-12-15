@@ -15,13 +15,13 @@ pub(crate) fn sql(erreur: rusqlite::Error) -> Probleme {
     Probleme::interne(erreur)
 }
 
-/// `travail` sur la connexion, hors du fil des demandes, qui peut refuser en mots (`Probleme`).
+/// `travail` sur la connexion, hors du fil des demandes, qui peut refuser en mots (`Probleme`) : `Base::faire`.
 pub(crate) async fn dans<T, F>(base: &Base, travail: F) -> Result<T, Probleme>
 where
     T: Send + 'static,
     F: FnOnce(&mut Connection) -> Result<T, Probleme> + Send + 'static,
 {
-    base.avec(move |connexion| Ok(travail(connexion))).await?
+    base.faire(travail).await
 }
 
 /// Un dossier ordinaire : ni un lien ni un point de jonction, créé s'il manque et que `creer` le demande.
