@@ -437,3 +437,55 @@ async fn le_studio_liste_les_modeles_prets_de_chaque_verbe() {
     let actions = catalogue.actions();
     assert_eq!(actions["upscale"], json!(["video", "image"]), "{actions}");
 }
+
+async fn prises_de(banc: &Banc) -> Vec<serde_json::Map<String, Value>> {
+    let session = std::sync::Arc::default();
+    banc.base
+        .faire(move |c| prises::liste(c, &session, CONVERSATION, false, false))
+        .await
+        .unwrap()
+}
+
+/// Le moteur répond une erreur après avoir écrit son fichier entier et sa fiche (un plantage en rendant la carte) :
+/// la prise est rangée, comme elle le serait au lancement suivant.
+#[tokio::test]
+async fn une_prise_ecrite_avant_un_echec_du_moteur_est_rangee() {
+    let dossier = tempfile::tempdir().unwrap();
+    let banc = banc_dans(dossier.path());
+    *banc.moteur.conduite.lock().unwrap() = Conduite::EcritPuisEchoue;
+    let proposee = proposer_une_image(&banc, 21).await;
+    banc.createur.accepter(accepter(&proposee, "")).await.unwrap();
+    let fini = attendre(&banc).await;
+    assert_eq!(fini["state"], "done", "{fini}");
+    assert_eq!(fini["record"]["parameters"]["seed"], 21);
+    assert_eq!(prises_de(&banc).await.len(), 1);
+    assert!(en_cours(&banc).await.is_empty());
+}
+
+/// « Arrêter » quand le moteur a déjà écrit le fichier entier et sa fiche : la prise est rangée. Sans fichier entier,
+/// rien : ni prise, ni reste.
+#[tokio::test]
+async fn arreter_apres_le_fichier_entier_range_la_prise_sinon_rien() {
+    let dossier = tempfile::tempdir().unwrap();
+    let banc = banc_dans(dossier.path());
+    *banc.moteur.conduite.lock().unwrap() = Conduite::EcritPuisSeTait;
+    let proposee = proposer_une_image(&banc, 22).await;
+    let partie = banc.createur.accepter(accepter(&proposee, "")).await.unwrap();
+    while banc.moteur.recus().is_empty() {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    banc.createur.arreter(None, partie["id"].as_str()).unwrap();
+    let fini = attendre(&banc).await;
+    assert_eq!(fini["state"], "done", "{fini}");
+    assert_eq!(prises_de(&banc).await.len(), 1);
+    assert!(en_cours(&banc).await.is_empty());
+
+    *banc.moteur.conduite.lock().unwrap() = Conduite::FicheSansFichier;
+    let seconde = proposer_une_image(&banc, 23).await;
+    banc.createur.accepter(accepter(&seconde, "")).await.unwrap();
+    let fini = attendre(&banc).await;
+    assert_eq!(fini["state"], "error", "{fini}");
+    assert_eq!(prises_de(&banc).await.len(), 1, "aucune prise d'un fichier pas entier");
+    assert!(en_cours(&banc).await.is_empty());
+}

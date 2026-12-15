@@ -75,6 +75,10 @@ pub enum Conduite {
     EcritPuisSeTait,
     /// Il échoue, dans les mots du moteur.
     Echoue,
+    /// Il écrit l'image et sa fiche, puis échoue (un plantage en rendant la carte).
+    EcritPuisEchoue,
+    /// Il écrit la fiche, mais pas l'image entière (restée `.png.tmp`), puis échoue.
+    FicheSansFichier,
 }
 
 pub struct MoteurFaux {
@@ -137,6 +141,17 @@ impl Moteur for MoteurFaux {
             match conduite {
                 Conduite::Reussit => Ok(self.ecrire(&travail)),
                 Conduite::Echoue => Err(Probleme::new(Code::PythonDit).avec("message", "le moteur a échoué")),
+                Conduite::EcritPuisEchoue => {
+                    self.ecrire(&travail);
+                    Err(Probleme::new(Code::PythonDit).avec("message", "le moteur s'est arrêté net"))
+                }
+                Conduite::FicheSansFichier => {
+                    self.ecrire(&travail);
+                    let nom = travail.get("outputName").and_then(Value::as_str).unwrap_or("sans-nom");
+                    let image = self.sorties.join("image");
+                    std::fs::rename(image.join(format!("{nom}.png")), image.join(format!("{nom}.png.tmp"))).unwrap();
+                    Err(Probleme::new(Code::PythonDit).avec("message", "le moteur s'est arrêté net"))
+                }
                 Conduite::EcritPuisSeTait => {
                     self.ecrire(&travail);
                     arret.annulee().await;

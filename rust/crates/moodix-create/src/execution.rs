@@ -605,6 +605,18 @@ impl Createur {
                 .generer(travail.clone(), arret.clone(), envoi)
                 .await;
             suivi.abort();
+            // Une erreur (ou « Arrêter ») après le fichier entier et sa fiche écrits : la prise est là, rangée comme au
+            // lancement suivant.
+            let reponse = match reponse {
+                Ok(reponse) => Ok(reponse),
+                Err(probleme) => match self.reponse_ecrite(&en_cours).await {
+                    Some(ecrite) => {
+                        tracing::warn!("prise rangée malgré l'erreur du moteur : {probleme}");
+                        Ok(ecrite)
+                    }
+                    None => Err(probleme),
+                },
+            };
             let reponse = match reponse {
                 Ok(reponse) => reponse,
                 Err(probleme) => {

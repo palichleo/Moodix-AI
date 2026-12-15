@@ -391,7 +391,9 @@ routes et les phrases ne changent pas.
   base garde la fiche de la prise à venir (sans ses sorties), le nom du fichier que le moteur écrira (`outputName`) et
   son `callId`. La prise rangée (`prises::mettre`), la ligne part dans la même transaction. Au lancement, chaque ligne
   restante est reprise : le fichier du moteur trouvé sous son nom, la prise est rangée (même identifiant : rangée deux
-  fois, c'est la même) ; sinon les fichiers à moitié écrits sont effacés et la ligne retirée. La page fermée ou la
+  fois, c'est la même) ; sinon les fichiers à moitié écrits sont effacés et la ligne retirée. De même quand le moteur
+  répond une erreur, ou que « Arrêter » arrive, après avoir écrit le fichier ENTIER et sa fiche : la prise est rangée
+  (`reponse_ecrite` : chaque fichier à sa place et non vide) ; sinon rien. La page fermée ou la
   conversation supprimée n'y changent rien : le serveur range, pas la page.
 - **Les séries** (`Series`) : les prompts qui restent, le contexte de l'appel, expirées en 6 h, 16 au plus. Le modèle
   de chat local laissé hors de la carte entre deux images (« dû ») : un minuteur de la série, pas un verrou.
