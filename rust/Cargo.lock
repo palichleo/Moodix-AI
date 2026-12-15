@@ -668,6 +668,8 @@ name = "moodix-machine"
 version = "0.7.0-dev"
 dependencies = [
  "libc",
+ "serde",
+ "serde_json",
  "tokio",
  "tracing",
  "windows-sys 0.61.2",
