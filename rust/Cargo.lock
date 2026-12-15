@@ -2680,6 +2680,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "moodix-livrer"
+version = "0.7.0-dev"
+dependencies = [
+ "tempfile",
+]
+
+[[package]]
 name = "moodix-machine"
 version = "0.7.0-dev"
 dependencies = [

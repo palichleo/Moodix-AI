@@ -1,7 +1,7 @@
 # Moodix en Rust : le serveur, puis la fenêtre et l'installeur (rust/ARCHITECTURE.md).
 [workspace]
 resolver = "3"
-members = ["crates/*", "juge/relais"]
+members = ["crates/*", "juge/relais", "outils/livrer"]
 
 [workspace.package]
 version = "0.7.0-dev"
@@ -114,3 +114,5 @@ debug = false
 [profile.release]
 lto = true
 codegen-units = 1
+# Le programme livré sans ses symboles (rust/outils/livrer vérifie qu'il ne garde aucun chemin de ce poste).
+strip = true

@@ -12,11 +12,11 @@ non écrit est une faute ; un abandon écrit est une décision. Les décisions g
 | `server.mjs` — `keptSecret` (`media-secret`) | `moodix-server/src/serveur.rs` (`secret_medias`) | rien ; écrit par `ecrire_entier` au lieu de `writeFile` |
 | `server.mjs` — `staticFiles`, `frontend` | `moodix-server/src/page.rs` | la liste fichier par fichier : remplacée par une règle (types connus, licences exclues) |
 | `server.mjs` — `jsonBody` | `moodix-server/src/corps.rs` | rien |
-| `server.mjs` — `GET /api/bootstrap`, `GET /api/status` | `routes/systeme.rs` | `models` vide et état « arrêté » tant que les étapes 3 à 5 ne sont pas portées ; `controlled` toujours faux (étape 8) |
-| `server.mjs` — `POST /api/shutdown` | `routes/systeme.rs` | `llamaFirst` (étape 3) ; « occupé » = un travail dans la file |
+| `server.mjs` — `GET /api/bootstrap`, `GET /api/status` | `routes/systeme.rs` | `models` vide et état « arrêté » tant que les étapes 3 à 5 ne sont pas portées ; `controlled` : une fenêtre conduit le serveur (étape 8, `controle.rs`) |
+| `server.mjs` — `POST /api/shutdown` | `routes/systeme.rs` | « occupé » = un travail dans la file, une réponse du modèle de chat, un modèle qui se charge ou s'arrête ; `llamaFirst` porté à l'étape 8 |
 | `server.mjs` — routage restant, 404/405 | `moodix-server/src/inventaire.rs`, `routes/*.rs` (`NON_PORTEES`) | chaque route pas portée répond 501 |
 | `server.mjs` — `closeApplication`, `stopApplication`, écoute, `requestTimeout`, `headersTimeout` | `serveur.rs` (`servir`, `arreter_le_travail`) | les fermetures des moteurs, de l'historique et des index : ajoutées par leurs étapes |
-| `server.mjs` — fin du fichier (`--port`, signaux, `EADDRINUSE`) | `crates/moodix/src/main.rs` | `--open` (le navigateur) : la fenêtre s'ouvre elle-même à l'étape 8 ; `ATELIER_MANAGED_LAUNCH` : idem |
+| `server.mjs` — fin du fichier (`--port`, signaux, `EADDRINUSE`) | `crates/moodix/src/main.rs` | `--open` : `moodix --navigateur` (étape 8) ; `ATELIER_MANAGED_LAUNCH` : `moodix serve --controle` (étape 8) |
 | `server.mjs` — verrous (`busy`, `clearingHistory`…) | `moodix-core/src/file.rs` | voir ARCHITECTURE.md § 5 : ceux des fichiers deviennent des transactions |
 | `lib/update-files.mjs` — `atomicFile`, `renameWithRetry`, `atomicJson` | `moodix-core/src/fichiers.rs` | le refus de `nlink != 1` sous Windows (la bibliothèque standard ne le lit pas) ; le reste (sources des mises à jour) : étape 9 |
 | `lib/engine.mjs` — `problem` | `moodix-core/src/erreur.rs` (`Probleme`) | le texte en dur : rangé dans `textes/fr.toml` |
@@ -35,8 +35,6 @@ non écrit est une faute ; un abandon écrit est une décision. Les décisions g
 | `lib/engine.mjs` | 4, engines | `--offline`, `LLAMA_ARG_FIT=off`, relance avec plus de modèle sur le processeur en cas de mémoire manquante |
 | `lib/tool-runtime.mjs` (survol) | 5, create | `active`, `gpuBlocked`, `writes`, `seen`/`left` (l'onglet propriétaire disparaît avec la boucle au serveur, étape 6), séries, `#keep`/`yieldGpu` |
 | `public/app.js` — `sendMessage`, `refreshStatus` | 6, agent | les dix genres de `local_tool_request`, l'attente du modèle après une création (`backAfterCreation`), les lectures (huit par tour) |
-| `scripts/launch.mjs` | 8, app | remplacé par le programme unique : la fenêtre trouve le serveur par `moodix.instance` |
-| `desktop/src/main.rs` | 8, app | une seule fenêtre (port − 1), titre de la page comme canal, fermeture pendant une création, écran de démarrage |
 | `tests/fixtures/fake-*.mjs` | juge | repris par `rust/juge/` |
 
 ## Étape 2, première partie : conversations, projets, prises, corbeilles, reprise
@@ -472,3 +470,31 @@ Pas repris, et pourquoi :
 | `tests/voice.mjs`, `tests/cast-voice.mjs` (côté serveur) | essais de `voix.rs`, `son.rs`, `moodix-server/tests/moteurs.rs`, `juge/scenarios/moteurs.mjs` | pas repris : la carte sans place (la carte est lue par nvidia-smi, pas remplaçable dans un essai du serveur), la carte qui refuse la voix, le repos d'une minute, la voix d'un personnage de la Distribution (portée, pas essayée), la fiche écrite dans le WAV (étape 7) ; `cast-voice.mjs` est la page |
 | `tests/llama-busy.mjs` | `moodix-server/tests/moteurs.rs` (`la_mise_en_service_d_un_build`) | une relance ou une mise à jour refusée pendant une installation : étapes 8 et 9 ; la fermeture pendant le chargement sur un build neuf : la mise en service lit l'arrêt du serveur, non essayé |
 | `tests/dictation-atelier.mjs`, `tests/dictation-page.mjs` | — | la page |
+
+## Étape 8, première partie — un seul programme : la fenêtre et le serveur (`moodix-app`, `moodix`)
+
+| Ancien module | Où | Laissé de côté, et pourquoi |
+|---|---|---|
+| `scripts/launch.mjs` | `moodix-app/src/lanceur/` : `mod.rs` (`present`, `trouver_ou_lancer`, `remplacer`, `attendre`, `arreter`, `liberer`), `controle.rs` (le flux), `navigateur.rs` (`--open`), `relance.rs` (`--wait-idle --restart`) ; `crates/moodix/src/main.rs` | « Node.js 22 requis » : sans objet. `appSources` du dossier du programme : l'identité (`installationId`, `sourceRevision`) vient de `moodix_server::identite` (dossier des données, version et page). La console de la relance (« Appuyez sur Entrée ») : le relanceur n'a pas de console, son échec va au journal et le serveur reste. Les phrases qui nommaient le lanceur ou « sa fenêtre de lancement » nomment Moodix (`fr.toml`). `START_TIMEOUT` (60 s) : `DEMARRAGE` ; la fenêtre en donne 90 comme avant |
+| `desktop/src/main.rs` | `moodix-app/src/fenetre/` (`mod.rs`, `salle.rs` ; `veille.js`, `cadre.js` : `WATCH` et `FRAMED` au caractère près) | `root()`, `MOODIX_ROOT`, `MISPLACED`, « Node.js absent » : le programme est le serveur. `data/preferences.json` → la base, lue sans écrire ; `data/demarrage.json` → `demarrage.json` des données ; la version de `package.json` → `moodix_core::VERSION`. La salle « salle » : `#0b0b0a`, le fond que la page prend aujourd'hui (l'ancienne table disait `#0c0b0e` : la fenêtre changeait de couleur à l'arrivée de la page). Le serveur n'est plus un lanceur Node mais `moodix serve --controle`, lancé à part et conduit ; en partant, il n'est jamais tué (avant : le lanceur l'était au bout de 10 s, son serveur restait). Ajouts : la vue de panne (`dist/panne.html`), le profil des vues dans `fenetre/` des données, le port de pilotage (trait `pilotage`). « Sourdine » et « téléchargements » : l'ancienne fenêtre n'avait rien à elle (WebView2 par défaut, son joué, téléchargements de WebView2) ; les liens qui sortent passent par `/api/links/open` (page), déjà porté |
+| `desktop/release.mjs` | `rust/outils/livrer` (`cargo run -p moodix-livrer --release`) | la limite de 7,5 Mio : le programme contient maintenant le serveur ; la taille de ce que les mises à jour acceptent se décide à l'étape 9. `Moodix.exe` copié à la racine du dépôt : jamais un `.exe` dans git, il va dans `rust/target/livraison/moodix/` |
+| `desktop/CRATES.txt` | `crates/moodix/BIBLIOTHEQUES.txt` (Windows x64), et `BIBLIOTHEQUES.txt` à côté du programme livré | écrite par `livrer` |
+| `desktop/build.rs`, `tauri.conf.json`, `capabilities/`, `dist/`, `icons/` | `moodix-app` (les mêmes) ; `crates/moodix/build.rs` (icône, version, manifeste du programme : tauri-build ne les met que dans les programmes de sa crate) | rien |
+| `server.mjs` — `/api/lifecycle`, `controlResponse`, `controlledOnce`, `controlTimer`, `managed`, `controlHeartbeatMs`, `controlReconnectMs`, `controlTimeoutMs` | `moodix-server/src/controle.rs`, `routes/systeme.rs` (`cycle_de_vie`, `au_lancement`) | voir ARCHITECTURE § 2 : un flux perdu n'arrête plus le serveur aussitôt ; « restarting » aussi pour une relance. Le démarrage automatique du modèle de chat : le modèle local enregistré seulement (un modèle distant attend l'étape 6) |
+| `server.mjs` — `/api/relaunch`, `startLauncher` | `routes/systeme.rs` (`relancer`), `controle.rs` (`Relanceur`, `DemandeDeRelance`), `lanceur/relance.rs` | la `session` de « Redémarrer » (`update-session.json`) : elle se relit par `/api/updates/session`, étape 9, pas encore portée : après un redémarrage, la page reprend la conversation enregistrée, sans son brouillon. `currentSources` : la page relue (`Page::lire`). La ligne de cmd.exe (`start "Moodix"`, les dossiers « R&D ») : plus de cmd.exe, le programme est lancé directement |
+| `server.mjs` — `openBrowser` | `moodix-machine::systeme::ouvrir_lien` (déjà), pour `--navigateur` | rien |
+
+Les essais de ce domaine :
+
+| Essai | Où | Pas repris, et pourquoi |
+|---|---|---|
+| `tests/lifecycle.mjs` | `moodix-server/tests/cycle.rs` (6), le bref de `/api/bootstrap` : `tests/serveur.rs` | « authenticated shutdown stops its own model » : le modèle arrêté à l'arrêt est celui de `tests/moteurs.rs` ; « never interrupts an active response » : l'occupation est essayée par la file (une création), la réponse du chat par le même `occupe` ; « a step of the closing that fails » : la fermeture Rust ne s'arrête pas sur une étape ratée (`tokio::join!`) ; « an update whose closing fails » : étape 9 |
+| `tests/launcher.mjs` | `moodix-app/src/lanceur/essais.rs` (12), `crates/moodix/tests/programme.rs` (le vrai programme : lancé, retrouvé, relancé, planté) | les lanceurs `Lancer-Windows.cmd` et `lancer-linux.sh` : remplacés par `moodix` ; la mise à jour traversée par le lanceur : étape 9 ; les empreintes de `appSources` : l'identité nouvelle est essayée par `cycle.rs` (une page changée) |
+| `tests/relaunch.mjs` | `cycle.rs` (`la_relance_seulement_si_les_fichiers_ont_change_ou_redemarrer`), `programme.rs` | la ligne de cmd.exe et le dossier « R&D ^été 100% » : plus de cmd.exe ; « Moodix, jamais Atelier » : les phrases sont dans `fr.toml` ; la conversation gardée : étape 9 |
+| `tests/llama-busy.mjs` | — | la relance et l'arrêt « si libre » refusés pendant une installation de llama.cpp (`llama-avant-relance`) : codés, pas essayés (l'installation ne se laisse pas tenir ouverte depuis un essai du serveur) ; les trois autres essais sont ceux de l'étape 3 |
+| `tests/desktop-window.mjs` | `moodix-app/src/fenetre/essais.rs` (8), `lanceur/une_fenetre.rs` (2) | les essais qui lisaient le texte de `main.rs` deviennent des essais de ses fonctions. Ceux du JavaScript des pages (`WATCH`, les icônes de la barre, l'écran de démarrage, le vol) restent en Node sur `desktop/` : les fichiers sont identiques (`veille.js`, `cadre.js`, `dist/`), à faire lire dans `moodix-app` quand `desktop/` partira |
+
+Essayé pour de vrai (Windows) : voir le compte rendu de l'étape 8. Linux : `rust/outils/linux.sh` compile `moodix` sans la
+fenêtre sans aucune bibliothèque graphique, puis tout le workspace avec WebKitGTK. Mac : rien n'a pu être compilé
+depuis Windows (`objc2-exception-helper` se compile en C) ; le code de la fenêtre est le même, le port de pilotage et le
+dossier des vues y sont absents.
