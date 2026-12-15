@@ -124,7 +124,7 @@ fn migrer(connexion: &mut Connection, chemin: &Path, format: i64, migrations: &[
     if format > 0 {
         let sauvegarde = sauvegarde_de(chemin, format);
         connexion
-            .backup(rusqlite::MAIN_DB, &sauvegarde, None)
+            .backup(rusqlite::MAIN_DB, &sauvegarde, None::<fn(rusqlite::backup::Progress)>)
             .map_err(|erreur| Probleme::new(Code::SauvegardeBaseImpossible).cause(erreur))?;
         tracing::info!("base sauvegardée avant migration : {}", sauvegarde.display());
     }

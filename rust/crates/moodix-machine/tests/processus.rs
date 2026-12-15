@@ -1,0 +1,425 @@
+//! Les processus liés à Moodix, essayés pour de vrai : ce programme d'essais se relance lui-même dans un rôle
+//! (`role_…`, nommé en premier argument, actif seulement avec `MOODIX_ESSAI_ROLE`) pour jouer le serveur, le
+//! gardien, l'enfant qu'il lance et le petit-enfant que l'enfant lance à son tour.
+
+#![cfg(test)]
+
+use std::env;
+use std::io::{BufRead, BufReader, Write};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+use moodix_machine::processus::{self, Commande, Lignes};
+
+const ROLE: &str = "MOODIX_ESSAI_ROLE";
+/// Un rôle qui attend ne vit jamais plus longtemps : un essai raté ne laisse rien tourner après lui.
+const VIE_MAX: Duration = Duration::from_secs(60);
+/// Ce qui suit le nom d'un rôle : le programme d'essais ne lance que l'essai de ce nom, sans rien écrire d'autre.
+const OPTIONS: [&str; 3] = ["--exact", "--nocapture", "-q"];
+
+/// Ce programme joue-t-il un rôle (et non la suite des essais) ?
+fn est_un_role() -> bool {
+    env::var_os(ROLE).is_some()
+}
+
+/// Ce programme joue-t-il le rôle `nom` ? Le gardien lance l'enfant avec des arguments que le programme d'essais
+/// prend pour des noms d'essais : seul le premier argument dit le rôle.
+fn role(nom: &str) -> bool {
+    est_un_role() && env::args().nth(1).as_deref() == Some(nom)
+}
+
+fn dire(ligne: &str) {
+    let mut sortie = std::io::stdout().lock();
+    writeln!(sortie, "MOODIX {ligne}").unwrap();
+    sortie.flush().unwrap();
+}
+
+fn arguments_role(role: &str) -> Vec<String> {
+    std::iter::once(role).chain(OPTIONS).map(String::from).collect()
+}
+
+/// Sous Linux et Mac, ce programme d'essais joue aussi le gardien (`moodix garde` dans Moodix).
+fn gardien() {
+    let avant = arguments_role("role_gardien").into_iter().map(Into::into).collect();
+    processus::definir_gardien(env::current_exe().unwrap(), avant);
+}
+
+fn commande_role(role: &str) -> Commande {
+    gardien();
+    Commande::new(env::current_exe().unwrap())
+        .arguments(arguments_role(role))
+        .variable(ROLE, "1")
+}
+
+fn std_role(role: &str) -> Command {
+    let mut commande = Command::new(env::current_exe().unwrap());
+    commande.args(arguments_role(role)).env(ROLE, "1");
+    commande
+}
+
+/// Ce qu'un rôle dit (après `MOODIX `) : le programme d'essais du gardien écrit dans la même sortie, parfois
+/// sans aller à la ligne (un point par essai fini).
+fn message(ligne: &str) -> Option<&str> {
+    ligne.find("MOODIX ").map(|debut| &ligne[debut + 7..])
+}
+
+/// Lit `MOODIX nom valeur` dans les lignes d'un rôle (les autres viennent du programme d'essais).
+fn lire_pid(lignes: &mut impl Iterator<Item = String>, nom: &str) -> u32 {
+    for ligne in lignes.by_ref() {
+        if let Some(reste) = message(&ligne).and_then(|dit| dit.strip_prefix(&format!("{nom} "))) {
+            return reste.trim().parse().unwrap();
+        }
+    }
+    panic!("{nom} jamais dit");
+}
+
+/// La même chose dans la sortie d'un enfant lancé par `processus`.
+async fn lire_pids<R: tokio::io::AsyncRead + Unpin>(lignes: &mut Lignes<R>) -> (u32, u32) {
+    let (mut enfant, mut petit) = (None, None);
+    while let Some(ligne) = lignes.suivante().await.unwrap() {
+        if let Some(pid) = message(&ligne).and_then(|dit| dit.strip_prefix("enfant ")) {
+            enfant = Some(pid.trim().parse().unwrap());
+        }
+        if let Some(pid) = message(&ligne).and_then(|dit| dit.strip_prefix("petit-enfant ")) {
+            petit = Some(pid.trim().parse().unwrap());
+            break;
+        }
+    }
+    (enfant.unwrap(), petit.unwrap())
+}
+
+fn attendre_mort(pid: u32, delai: Duration) -> bool {
+    let debut = Instant::now();
+    while debut.elapsed() < delai {
+        if !processus::vivant(pid) {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    false
+}
+
+fn tuer_si_vivant(pid: u32) {
+    if !processus::vivant(pid) {
+        return;
+    }
+    #[cfg(windows)]
+    let _ = Command::new("taskkill")
+        .args(["/F", "/PID", &pid.to_string()])
+        .stdout(Stdio::null())
+        .status();
+    #[cfg(unix)]
+    let _ = Command::new("kill").args(["-9", &pid.to_string()]).status();
+}
+
+/// Attend la mort de chacun ; tue ceux qui restent (pour ne rien laisser), puis dit lesquels sont morts.
+fn morts(pids: &[u32]) -> Vec<bool> {
+    let morts = pids
+        .iter()
+        .map(|&pid| attendre_mort(pid, Duration::from_secs(10)))
+        .collect();
+    for &pid in pids {
+        tuer_si_vivant(pid);
+    }
+    morts
+}
+
+// ---- Les rôles ----
+
+#[test]
+fn role_echo() {
+    if !role("role_echo") {
+        return;
+    }
+    for argument in env::args().skip(1) {
+        dire(&format!("argument [{argument}]"));
+    }
+    dire(&format!(
+        "variable [{}]",
+        env::var("MOODIX_ESSAI_VARIABLE").unwrap_or_default()
+    ));
+    dire(&format!("absente [{}]", env::var_os("MOODIX_ESSAI_RETIREE").is_none()));
+}
+
+#[test]
+fn role_dort() {
+    if role("role_dort") {
+        std::thread::sleep(VIE_MAX);
+    }
+}
+
+#[test]
+fn role_petit_enfant() {
+    if role("role_petit_enfant") {
+        std::thread::sleep(VIE_MAX);
+    }
+}
+
+/// Lance un petit-enfant à la manière d'un programme ordinaire (sans rien de Moodix), dit les deux numéros, attend.
+#[test]
+fn role_enfant() {
+    if !role("role_enfant") {
+        return;
+    }
+    let mut petit = std_role("role_petit_enfant")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    dire(&format!("enfant {}", std::process::id()));
+    dire(&format!("petit-enfant {}", petit.id()));
+    std::thread::sleep(VIE_MAX);
+    let _ = petit.kill();
+    let _ = petit.wait();
+}
+
+/// Joue le serveur : lance l'enfant par `processus`, redit les numéros, attend d'être tué.
+#[test]
+fn role_serveur() {
+    if !role("role_serveur") {
+        return;
+    }
+    let execution = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    execution.block_on(async {
+        let mut enfant = processus::lancer(commande_role("role_enfant")).await.unwrap();
+        dire(&format!("lance {}", enfant.pid()));
+        let mut lignes = Lignes::new(enfant.sortie().unwrap());
+        let (pid, petit) = lire_pids(&mut lignes).await;
+        dire(&format!("enfant {pid}"));
+        dire(&format!("petit-enfant {petit}"));
+        tokio::time::sleep(VIE_MAX).await;
+        drop(enfant);
+    });
+}
+
+/// Le gardien, tel que `moodix garde <pid> -- programme …` le joue : `role_gardien <options> <pid> -- …`.
+#[cfg(unix)]
+#[test]
+fn role_gardien() {
+    if !role("role_gardien") {
+        return;
+    }
+    let arguments: Vec<std::ffi::OsString> = env::args_os().collect();
+    let separation = arguments.iter().position(|argument| argument == "--").unwrap();
+    let serveur: u32 = arguments[separation - 1].to_str().unwrap().parse().unwrap();
+    let code = processus::garde::garder(serveur, &arguments[separation + 1], &arguments[separation + 2..]);
+    std::process::exit(code);
+}
+
+// ---- Les essais ----
+
+/// Le serveur tué de force (sans rien pouvoir faire) : l'enfant, son petit-enfant et, sous Linux et Mac, le
+/// gardien meurent avec lui.
+#[test]
+fn le_serveur_tue_de_force_n_en_laisse_aucun() {
+    if est_un_role() {
+        return;
+    }
+    let mut serveur = std_role("role_serveur").stdout(Stdio::piped()).spawn().unwrap();
+    let mut lignes = BufReader::new(serveur.stdout.take().unwrap())
+        .lines()
+        .map_while(Result::ok);
+    let lance = lire_pid(&mut lignes, "lance");
+    let enfant = lire_pid(&mut lignes, "enfant");
+    let petit = lire_pid(&mut lignes, "petit-enfant");
+    assert!(processus::vivant(lance) && processus::vivant(enfant) && processus::vivant(petit));
+    serveur.kill().unwrap();
+    serveur.wait().unwrap();
+    assert_eq!(
+        morts(&[lance, enfant, petit]),
+        [true; 3],
+        "lancé (gardien sous Unix), enfant, petit-enfant"
+    );
+}
+
+/// Le gardien tué de force, le serveur vivant : le serveur le voit finir et tue le reste du groupe.
+#[cfg(unix)]
+#[tokio::test]
+async fn le_gardien_tue_ne_laisse_rien() {
+    if est_un_role() {
+        return;
+    }
+    let mut lance = processus::lancer(commande_role("role_enfant")).await.unwrap();
+    let mut lignes = Lignes::new(lance.sortie().unwrap());
+    let (enfant, petit) = lire_pids(&mut lignes).await;
+    let gardien = lance.pid();
+    assert_ne!(gardien, enfant);
+    assert!(processus::vivant(gardien) && processus::vivant(enfant) && processus::vivant(petit));
+    assert!(
+        Command::new("kill")
+            .args(["-9", &gardien.to_string()])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let fin = tokio::time::timeout(Duration::from_secs(10), lance.attendre()).await;
+    assert_eq!(
+        morts(&[gardien, enfant, petit]),
+        [true; 3],
+        "gardien, enfant, petit-enfant"
+    );
+    assert!(!fin.unwrap().unwrap().success());
+}
+
+#[tokio::test]
+async fn arreter_arrete_l_arbre_entier() {
+    if est_un_role() {
+        return;
+    }
+    let mut lance = processus::lancer(commande_role("role_enfant")).await.unwrap();
+    let mut lignes = Lignes::new(lance.sortie().unwrap());
+    let (enfant, petit) = lire_pids(&mut lignes).await;
+    let pid = lance.pid();
+    assert!(processus::vivant(enfant) && processus::vivant(petit));
+    let debut = Instant::now();
+    lance.arreter(Duration::from_millis(500)).await.unwrap();
+    assert!(debut.elapsed() < Duration::from_secs(10));
+    assert_eq!(morts(&[pid, enfant, petit]), [true; 3], "lancé, enfant, petit-enfant");
+}
+
+/// Un programme fini de lui-même : ce qu'il avait lancé et qui tourne encore est tué.
+#[tokio::test]
+async fn ce_qu_un_programme_fini_a_lance_ne_lui_survit_pas() {
+    if est_un_role() {
+        return;
+    }
+    let mut lance = processus::lancer(commande_role("role_enfant")).await.unwrap();
+    let mut lignes = Lignes::new(lance.sortie().unwrap());
+    let (enfant, petit) = lire_pids(&mut lignes).await;
+    // L'enfant seul est tué, comme s'il finissait de lui-même : son petit-enfant tourne encore.
+    tuer_si_vivant(enfant);
+    tokio::time::timeout(Duration::from_secs(10), lance.attendre())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(morts(&[petit]), [true], "petit-enfant");
+}
+
+#[tokio::test]
+async fn les_arguments_et_les_variables_passent_tels_quels() {
+    if est_un_role() {
+        return;
+    }
+    let arguments = [
+        "avec des espaces",
+        "é ü ß 日本",
+        "\"guillemets\"",
+        "fin\\",
+        "a\\\\\"b",
+        "",
+        "--",
+    ];
+    // Retirée après avoir été donnée : la dernière demande gagne.
+    let commande = commande_role("role_echo")
+        .arguments(arguments)
+        .variable("MOODIX_ESSAI_VARIABLE", "valeur é")
+        .variable("MOODIX_ESSAI_RETIREE", "x")
+        .sans_variable("MOODIX_ESSAI_RETIREE");
+    let mut enfant = processus::lancer(commande).await.unwrap();
+    let mut lignes = Lignes::new(enfant.sortie().unwrap());
+    let mut vus = Vec::new();
+    let mut variable = None;
+    let mut absente = None;
+    while let Some(ligne) = lignes.suivante().await.unwrap() {
+        if let Some(reste) = message(&ligne).and_then(|dit| dit.strip_prefix("argument [")) {
+            vus.push(reste.trim_end_matches(']').to_string());
+        } else if let Some(reste) = message(&ligne).and_then(|dit| dit.strip_prefix("variable [")) {
+            variable = Some(reste.trim_end_matches(']').to_string());
+        } else if let Some(reste) = message(&ligne).and_then(|dit| dit.strip_prefix("absente [")) {
+            absente = Some(reste.trim_end_matches(']').to_string());
+        }
+    }
+    assert!(enfant.attendre().await.unwrap().success());
+    // Les quatre premiers arguments sont ceux du programme d'essais (le rôle et ses options).
+    assert_eq!(&vus[4..], &arguments);
+    assert_eq!(variable.as_deref(), Some("valeur é"));
+    assert_eq!(absente.as_deref(), Some("true"));
+}
+
+/// Vingt lancements en même temps : la sortie de chaque programme court se ferme à sa fin, même si les
+/// programmes longs lancés au même instant vivent encore (aucune poignée de tuyau n'a fui de l'un à l'autre).
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn les_tuyaux_d_un_enfant_ne_fuient_pas_dans_un_autre() {
+    if est_un_role() {
+        return;
+    }
+    let mut taches = Vec::new();
+    for numero in 0..20 {
+        taches.push(tokio::spawn(async move {
+            if numero % 2 == 0 {
+                let mut dort = processus::lancer(commande_role("role_dort")).await.unwrap();
+                tokio::time::sleep(Duration::from_secs(4)).await;
+                dort.tuer().await.unwrap();
+                None
+            } else {
+                let mut court = processus::lancer(commande_role("role_echo")).await.unwrap();
+                let mut lignes = Lignes::new(court.sortie().unwrap());
+                let debut = Instant::now();
+                while lignes.suivante().await.unwrap().is_some() {}
+                court.attendre().await.unwrap();
+                Some(debut.elapsed())
+            }
+        }));
+    }
+    for tache in taches {
+        if let Some(duree) = tache.await.unwrap() {
+            assert!(duree < Duration::from_secs(3), "sortie fermée après {duree:?}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn un_programme_introuvable_est_une_erreur() {
+    if est_un_role() {
+        return;
+    }
+    gardien();
+    let introuvable = processus::lancer(Commande::new("moodix-programme-qui-n-existe-pas")).await;
+    assert_eq!(
+        introuvable.err().map(|erreur| erreur.kind()),
+        Some(std::io::ErrorKind::NotFound)
+    );
+}
+
+#[tokio::test]
+async fn un_processus_fini_ne_vit_plus() {
+    if est_un_role() {
+        return;
+    }
+    assert!(processus::vivant(std::process::id()));
+    let mut court = processus::lancer(commande_role("role_echo").sans_sorties())
+        .await
+        .unwrap();
+    let pid = court.pid();
+    assert!(court.attendre().await.unwrap().success());
+    assert!(!processus::vivant(pid));
+    // L'enfant fini, `tuer` rend sa fin sans erreur.
+    assert!(court.tuer().await.unwrap().success());
+}
+
+/// Le fil qui a demandé le lancement peut finir (ici un fil des tâches bloquantes, arrêté après 50 ms sans
+/// travail) : l'enfant vit toujours (le piège de `PR_SET_PDEATHSIG`, qui suit la mort d'un fil).
+#[test]
+fn un_enfant_survit_a_la_fin_du_fil_qui_l_a_demande() {
+    if est_un_role() {
+        return;
+    }
+    let execution = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .thread_keep_alive(Duration::from_millis(50))
+        .enable_all()
+        .build()
+        .unwrap();
+    let poignee = execution.handle().clone();
+    let mut enfant = execution
+        .block_on(execution.spawn_blocking(move || poignee.block_on(processus::lancer(commande_role("role_dort")))))
+        .unwrap()
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(800));
+    let vivant = processus::vivant(enfant.pid());
+    execution.block_on(enfant.tuer()).unwrap();
+    assert!(vivant, "l'enfant est mort avec le fil qui l'a demandé");
+}
