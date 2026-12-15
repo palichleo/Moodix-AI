@@ -588,7 +588,6 @@ codes! {
     BoucleRienARegenerer => "boucle-rien-a-regenerer", 400;
     BoucleIdentifiantDeSortie => "boucle-identifiant-de-sortie", 400;
     BoucleIndexDeSortie => "boucle-index-de-sortie", 400;
-    BoucleCreationPasEncore => "boucle-creation-pas-encore", 503;
     BoucleCreationRemplacee => "boucle-creation-remplacee", 500;
     GalerieAnalyseInvalide => "galerie-analyse-invalide", 400;
     CopiesAnalyseInvalides => "copies-analyse-invalides", 400;

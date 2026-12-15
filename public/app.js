@@ -6102,6 +6102,31 @@ async function creationOfTurn({ view, request, tourId, talkId, signal, fromStudi
  */
 const toursUI = {
   creation: args => creationOfTurn(args),
+  /**
+   * A step of the application itself in a turn (the image of a character, then the replacement with it), shown as
+   * replaceWithCharacter showed it (runForTurn); decided by the turn. Its failure is the server's to say.
+   */
+  async etape({ view, request, tourId, talkId, signal, words = '' }) {
+    const character = request.purpose === 'character';
+    try {
+      return await runForTurn(request, {
+        view,
+        signal,
+        auto: character,
+        talkId,
+        said: character ? '' : words,
+        purpose: character ? 'character' : '',
+        decide: body => api(`tours/${tourId}/reponse`, body),
+      });
+    } catch (error) {
+      return { failed: true, error: error.message };
+    }
+  },
+  /** The image of a character checked in the Studio of its conversation (« OK », « Autre image », « Annuler »). */
+  async verifierPersonnage({ record, talkId, signal }) {
+    await backHere(talkId, signal);
+    return state.studio.checkCharacter(record, signal);
+  },
   /** The creation of a turn made while this page was away (reloaded): its card, followed to its end, as take-recovery did. */
   async suivre({ view, request, talkId }) {
     view.generation = true;
@@ -6276,9 +6301,10 @@ alignConversation();
  * A proposal of the application itself in a chat turn (the image of a character, then its
  * replacement): set in the Studio by the pointer and started at once, followed by a card in the
  * conversation. Returns the result, as for a creation of the chat. `said`, `purpose`: what the Studio
- * says of it at the top of its screen meanwhile (0.6.95, studio.mjs propose).
+ * says of it at the top of its screen meanwhile (0.6.95, studio.mjs propose). (Rust server) `decide`: the turn the
+ * server leads decides it (`/api/tours/{id}/reponse`), as tours.mjs does for any proposal.
  */
-async function runForTurn(proposal, { view, signal, auto = false, talkId = state.conversationId, said = '', purpose = '' }) {
+async function runForTurn(proposal, { view, signal, auto = false, talkId = state.conversationId, said = '', purpose = '', decide = null }) {
   // The image of a character starts at once (the user checks it right after); the video itself
   // starts alone only as the settings of the Studio's agent say (16/11), else on « Générer ».
   if (auto) proposal.autoAllow = true;
@@ -6301,6 +6327,12 @@ async function runForTurn(proposal, { view, signal, auto = false, talkId = state
         review: false,
         reviewImages: false,
         conversationId: talkId,
+        ...(decide
+          ? {
+              execute: body => decide({ decision: 'execute', ...body }),
+              decline: decision => decide({ decision, requestId: proposal.requestId }),
+            }
+          : {}),
         approve: async (asked, abort) => {
           // Left again before its answer: set when the user is back in its conversation.
           await backHere(talkId, abort);

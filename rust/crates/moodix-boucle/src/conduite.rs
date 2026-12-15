@@ -3,6 +3,7 @@
 //! dit sur le fil (`tour`). La page peut se fermer, se recharger ou s'ouvrir deux fois : le tour continue ici.
 
 pub mod creation;
+mod personnage;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -97,6 +98,31 @@ pub enum Reponse {
     SurPrises(Value),
     /// La décision sur une proposition de création.
     Decision(Box<creation::Decidee>),
+    /// L'image d'un personnage vérifiée dans le Studio (`checkCharacter`), et le prompt de son écran.
+    Personnage { verdict: Verdict, prompt: String },
+}
+
+/// Ce que l'utilisateur dit de l'image d'un personnage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verdict {
+    /// « OK » : le remplacement se fait avec elle.
+    Garder,
+    /// « Autre image » : une autre, d'après le prompt de l'écran.
+    Autre,
+    /// « Annuler » : rien de plus.
+    Annuler,
+}
+
+impl Verdict {
+    /// La décision telle que la page la dit (`ok`, `again`, `cancel`).
+    pub fn depuis(dit: &str) -> Option<Verdict> {
+        match dit {
+            "ok" => Some(Verdict::Garder),
+            "again" => Some(Verdict::Autre),
+            "cancel" => Some(Verdict::Annuler),
+            _ => None,
+        }
+    }
 }
 
 /// Un tour qui tourne : ce que les routes en touchent.
@@ -158,6 +184,7 @@ pub fn vue_du_tour(id: &str, conversation: &str, etat: EtatTour, donnees: &Donne
 fn attente_json(attente: &Attente) -> Value {
     match attente {
         Attente::SurPrises { demande, .. } | Attente::Creation { demande, .. } => demande.clone(),
+        Attente::Personnage { fiche, .. } => json!({ "verifier": fiche }),
     }
 }
 
@@ -202,28 +229,47 @@ pub async fn commencer(
     let mut gardes = vivants.lock().await;
     gardes.retain(|vivant| !vivant.etat().fini());
     // Un message sur une conversation dont la proposition attend « Générer » : elle est refusée, son tour finit,
-    // et le message part (la page le faisait par « Refuser » du Studio).
+    // et le message part (la page le faisait par « Refuser » du Studio). L'image d'un personnage qui attend d'être
+    // vérifiée : le remplacement est annulé (`decline` du Studio).
     let en_attente = gardes
         .iter()
         .find(|vivant| vivant.conversation == nouveau.conversation)
-        .filter(|vivant| matches!(vivant.attente(), Some(Attente::Creation { .. })))
+        .filter(|vivant| {
+            matches!(
+                vivant.attente(),
+                Some(Attente::Creation { .. } | Attente::Personnage { .. })
+            )
+        })
         .cloned();
     if let Some(ancien) = en_attente {
         drop(gardes);
-        let proposition = match ancien.attente() {
-            Some(Attente::Creation { demande, .. }) => demande
-                .get("requestId")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_string(),
-            Some(Attente::SurPrises { .. }) | None => String::new(),
+        let reponse = match ancien.attente() {
+            Some(Attente::Personnage { .. }) => Reponse::Personnage {
+                verdict: Verdict::Annuler,
+                prompt: String::new(),
+            },
+            Some(Attente::Creation { demande, .. }) => {
+                let (retour, _recu) = tokio::sync::oneshot::channel();
+                Reponse::Decision(Box::new(creation::Decidee {
+                    proposition: demande
+                        .get("requestId")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string(),
+                    decision: creation::Decision::Refuser { carte: false },
+                    retour,
+                }))
+            }
+            Some(Attente::SurPrises { .. }) | None => {
+                let (retour, _recu) = tokio::sync::oneshot::channel();
+                Reponse::Decision(Box::new(creation::Decidee {
+                    proposition: String::new(),
+                    decision: creation::Decision::Refuser { carte: false },
+                    retour,
+                }))
+            }
         };
-        let (retour, _recu) = tokio::sync::oneshot::channel();
-        let _ = ancien.repondre(Reponse::Decision(Box::new(creation::Decidee {
-            proposition,
-            decision: creation::Decision::Refuser { carte: false },
-            retour,
-        })));
+        let _ = ancien.repondre(reponse);
         for _ in 0..200 {
             if ancien.etat().fini() {
                 break;
@@ -328,6 +374,7 @@ pub async fn commencer(
         fin: None,
         creation: None,
         plan: None,
+        personnage: None,
     };
     let (envoi, reception) = mpsc::channel(1);
     let vivant = Arc::new(Vivant {
@@ -1035,6 +1082,10 @@ impl Conduite {
                         creation::Apres::Fin => return Ok(()),
                     }
                 }
+                Demande::Personnage { json, .. } => {
+                    // Son image faite, vérifiée, puis le remplacement : le tour finit là, sans un mot de plus.
+                    return self.mettre_le_personnage(id, json).await;
+                }
             }
         }
     }
@@ -1566,7 +1617,15 @@ impl Boucle {
             .vivant(id)
             .await
             .ok_or_else(|| Probleme::new(Code::BoucleTourIntrouvable))?;
-        if vivant.repondre(reponse).is_err() {
+        // Chaque réponse à ce qu'elle concerne : le verdict d'un personnage à sa vérification, une réponse sur des
+        // prises à sa question.
+        let attendue = match (&reponse, vivant.attente()) {
+            (Reponse::Personnage { .. }, Some(attente)) => matches!(attente, Attente::Personnage { .. }),
+            (Reponse::SurPrises(_), Some(attente)) => matches!(attente, Attente::SurPrises { .. }),
+            (Reponse::Decision(_), Some(_)) => true,
+            (_, None) => false,
+        };
+        if !attendue || vivant.repondre(reponse).is_err() {
             return Err(Probleme::new(Code::BoucleTourSansAttente));
         }
         Ok(vivant.vue())
@@ -1700,6 +1759,26 @@ impl Boucle {
                         .is_some_and(|contenu| contenu.contains("\"unanswered\":true")))
             });
         };
+        // Un personnage mis dans une vidéo : il reprend à son étape (son image à vérifier, sa proposition refaite) ; la
+        // prise faite avant l'arrêt est retrouvée par son appel.
+        if let Some(personnage) = donnees.personnage.clone() {
+            let effet = ligne
+                .en_cours
+                .clone()
+                .and_then(|e| serde_json::from_value::<Effet>(e).ok());
+            let depart = conduite
+                .personnage_a_reprendre(&personnage, etat, donnees.attente.clone(), effet)
+                .await;
+            if let Some(depart) = depart {
+                sans_suite(&mut conduite.messages, &personnage.appel);
+                self.vivants.lock().await.push(vivant);
+                tokio::spawn(async move {
+                    let fin = conduite.reprendre_le_personnage(personnage, depart).await;
+                    conduite.finir_par(fin).await;
+                });
+                return Ok(());
+            }
+        }
         // Une proposition qui attendait « Générer » attend encore : proposée de nouveau (un nouveau jeton), elle
         // reprend où elle était.
         // L'image suivante d'une série n'est jamais reproposée : ce serait une série neuve.
@@ -1881,6 +1960,7 @@ impl Conduite {
                 Some(Reponse::Decision(decidee)) => {
                     let _ = decidee.retour.send(Err(Probleme::new(Code::BoucleTourSansAttente)));
                 }
+                Some(Reponse::Personnage { .. }) => {}
                 None => return Err(Arret::Arrete),
             }
         }

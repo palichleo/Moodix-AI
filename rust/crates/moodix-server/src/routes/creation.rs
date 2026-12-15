@@ -567,6 +567,51 @@ async fn studio(State(etat): State<Etat>) -> Resultat {
         .and_then(|g| moodix_create::reglages::verifier(g).ok())
         .is_none_or(|g| g.get("enabled") != Some(&Value::Bool(false)));
     let workflows = super::catalogue::liste_actuelle(&etat).await?;
+    let (outils, cloud) = outils_du_studio(&etat, &workflows).await?;
+    let styles = etat.createur.styles_des_dossiers().await;
+    let retenus = etat.createur.styles_retenus(&styles).await;
+    let presets = moodix_create::prereglages::tous(reglages::lire(&etat.base, Cle::PrereglagesStudio).await?.as_ref());
+    let video = {
+        let catalogue = Catalogue {
+            workflows: &workflows,
+            familles: &etat.catalogue.familles,
+        };
+        catalogue.modeles_video(false)
+    };
+    let moteur = etat.moteur_python.etat();
+    let mut vue = Map::new();
+    vue.insert("enabled".into(), json!(active));
+    vue.insert("tools".into(), Value::Object(outils));
+    if cloud
+        .as_ref()
+        .is_some_and(|c| c.get("later") == Some(&Value::Bool(true)))
+    {
+        vue.insert("cloudLater".into(), json!(true));
+    }
+    vue.insert("styles".into(), json!(styles));
+    vue.insert("stylesHeld".into(), Value::Object(retenus));
+    vue.insert("presets".into(), Value::Object(presets));
+    vue.insert("video".into(), json!(video));
+    if moteur.state != EtatMoteur::Ready && !moteur.recovering {
+        let mut dit = Map::new();
+        dit.insert(
+            "state".into(),
+            serde_json::to_value(moteur.state).unwrap_or(Value::Null),
+        );
+        if !moteur.error.is_empty() {
+            dit.insert("error".into(), json!(moteur.error));
+        }
+        vue.insert("engine".into(), Value::Object(dit));
+    }
+    ok(&Value::Object(vue))
+}
+
+/// Les modèles que le Studio offre pour chaque verbe (`tools` de `/api/studio`), ceux du cloud compris, et ce que le
+/// cloud en dit.
+pub(crate) async fn outils_du_studio(
+    etat: &Etat,
+    workflows: &[Value],
+) -> Result<(Map<String, Value>, Option<Value>), Probleme> {
     let a_telecharger: Vec<Value> = workflows
         .iter()
         .filter(|w| {
@@ -605,10 +650,10 @@ async fn studio(State(etat): State<Etat>) -> Resultat {
         .unwrap_or_default();
     let capacites = etat.moteur_python.etat().capabilities;
     let noms = etat.createur.noms_des_loras();
-    let premiers = super::capacites::premiers(&etat).await;
+    let premiers = super::capacites::premiers(etat).await;
     let outils = {
         let catalogue = Catalogue {
-            workflows: &workflows,
+            workflows,
             familles: &etat.catalogue.familles,
         };
         catalogue.studio(ContexteStudio {
@@ -634,42 +679,51 @@ async fn studio(State(etat): State<Etat>) -> Resultat {
         .flatten();
     let outils =
         moodix_create::distant::studio::avec_le_cloud(outils.as_object().cloned().unwrap_or_default(), cloud.as_ref());
-    let styles = etat.createur.styles_des_dossiers().await;
-    let retenus = etat.createur.styles_retenus(&styles).await;
-    let presets = moodix_create::prereglages::tous(reglages::lire(&etat.base, Cle::PrereglagesStudio).await?.as_ref());
-    let video = {
-        let catalogue = Catalogue {
-            workflows: &workflows,
-            familles: &etat.catalogue.familles,
-        };
-        catalogue.modeles_video(false)
+    Ok((outils, cloud))
+}
+
+/// La taille de l'image d'un personnage pour une vidéo de taille `video`, comme le Studio la choisit (`imageSize`) :
+/// le format de la vidéo, à peu près autant de points que le premier modèle d'images offert en fait seul ; rien quand
+/// ce modèle fixe sa taille.
+pub(crate) async fn taille_de_l_image_du_studio(etat: &Etat, video: &Value) -> Option<Value> {
+    let workflows = super::catalogue::liste_actuelle(etat).await.ok()?;
+    let (outils, _) = outils_du_studio(etat, &workflows).await.ok()?;
+    let workflow = outils
+        .get("create_image")
+        .and_then(Value::as_array)?
+        .iter()
+        .find(|w| !moodix_store::js::vrai(w.get("unavailable")))?;
+    let cote = |cle: &str| video.get(cle).and_then(Value::as_f64).filter(|n| *n > 0.0);
+    let format = moodix_core::formats::format_de(cote("width")?, cote("height")?)?;
+    let limites = workflow.get("limits").filter(|l| moodix_store::js::vrai(Some(l)))?;
+    if !moodix_store::js::vrai(workflow.get("direct")) {
+        return None;
+    }
+    let taille = workflow.get("size");
+    let points = |cle: &str| {
+        taille
+            .and_then(|t| t.get(cle))
+            .filter(|v| !v.is_null())
+            .and_then(Value::as_f64)
+            .unwrap_or(1024.0)
     };
-    let moteur = etat.moteur_python.etat();
-    let mut vue = Map::new();
-    vue.insert("enabled".into(), json!(active));
-    vue.insert("tools".into(), Value::Object(outils));
-    if cloud
-        .as_ref()
-        .is_some_and(|c| c.get("later") == Some(&Value::Bool(true)))
-    {
-        vue.insert("cloudLater".into(), json!(true));
-    }
-    vue.insert("styles".into(), json!(styles));
-    vue.insert("stylesHeld".into(), Value::Object(retenus));
-    vue.insert("presets".into(), Value::Object(presets));
-    vue.insert("video".into(), json!(video));
-    if moteur.state != EtatMoteur::Ready && !moteur.recovering {
-        let mut dit = Map::new();
-        dit.insert(
-            "state".into(),
-            serde_json::to_value(moteur.state).unwrap_or(Value::Null),
-        );
-        if !moteur.error.is_empty() {
-            dit.insert("error".into(), json!(moteur.error));
-        }
-        vue.insert("engine".into(), Value::Object(dit));
-    }
-    ok(&Value::Object(vue))
+    let liste = moodix_core::formats::tailles_pour(
+        format,
+        limites.get("width"),
+        limites.get("height"),
+        workflow.get("family").and_then(Value::as_str),
+    );
+    let proche = moodix_core::formats::taille_la_plus_proche(&liste, points("width") * points("height"))?;
+    Some(json!({ "width": proche.largeur, "height": proche.hauteur }))
+}
+
+/// L'appel qu'une action de la page ferait (`/api/tools/action`) : un identifiant à elle, ses arguments.
+pub(crate) fn appel_a_la_main(nom: &str, arguments: &Value) -> Value {
+    json!({
+        "id": format!("action{}", &uuid::Uuid::new_v4().simple().to_string()[..24]),
+        "type": "function",
+        "function": { "name": nom, "arguments": moodix_core::json::ecrire(arguments) },
+    })
 }
 
 /// Ce que les vues des créations ont vu en dernier : l'identifiant de chacune, et laquelle est venue après l'autre.
@@ -794,11 +848,7 @@ async fn action(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Re
     let Some(arguments) = demande.get("arguments").and_then(Value::as_object).cloned() else {
         return Err(Probleme::new(Code::ActionInvalide).into());
     };
-    let appel = json!({
-        "id": format!("action{}", &uuid::Uuid::new_v4().simple().to_string()[..24]),
-        "type": "function",
-        "function": { "name": nom, "arguments": moodix_core::json::ecrire(&Value::Object(arguments.clone())) },
-    });
+    let appel = appel_a_la_main(&nom, &Value::Object(arguments));
     let proposee = etat
         .createur
         .proposer(
