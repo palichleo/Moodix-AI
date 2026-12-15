@@ -121,6 +121,15 @@ Ce qui change, décidé :
 - La page : toute la page de `public/` d'un type connu (html, js, mjs, css, svg, ico, png, woff2, ttf) est servie,
   `index.html` à `/` seulement, les licences (`.txt`, `.LICENSE`) non ; plus de liste à tenir dans le serveur. Les
   fichiers sont lus au lancement et gardés : la page reste celle du serveur jusqu'à son arrêt.
+- **Une demande reçue va au bout, même lâchée par sa page, comme avec Node.** hyper abandonne la future d'une demande
+  dont la connexion se ferme (page rechargée, fermée), à n'importe quel `.await` : une création restait « checking »
+  en tenant la carte, un export perdait son film. Chaque demande est donc traitée dans sa propre tâche
+  (`serveur::service_jusqu_au_bout`), que la connexion attend ; l'arrêt du serveur attend ces tâches (au plus 30 s),
+  après avoir arrêté le travail. Une réponse en flux (`/api/events`, `/api/lifecycle`, un média) rend la main dès ses
+  en-têtes : son corps s'arrête avec la connexion. Seules les routes que l'ancien serveur arrêtait au départ de leur
+  page (`res.once('close', …)`) s'arrêtent encore avec elle : `LACHEES_AVEC_LEUR_PAGE` (la fenêtre de choix d'un
+  fichier, la dictée, le guide d'une maquette, `/api/chat`, `/api/context`, la baguette, les mots et le plan d'une
+  bobine, « Animer »). Une nouvelle route de ce genre s'y ajoute.
 - `GET` prend aussi `HEAD` (axum) : `HEAD /api/bootstrap` répond 200 là où Node répondait 401 ou 405.
 - `installationId` : l'empreinte du dossier des données (et non plus du dossier du programme) ; `sourceRevision` :
   celle de la version et des fichiers de la page. Le lanceur Node s'en sert encore jusqu'à l'étape 8.
