@@ -281,6 +281,8 @@ pub struct Banc {
     pub createur: Createur,
     pub moteur: Arc<MoteurFaux>,
     pub file: Arc<File>,
+    /// Le rang de la carte des créations, dit au créateur.
+    pub carte: Arc<std::sync::atomic::AtomicU32>,
 }
 
 /// Un créateur sur ce dossier (un second lancement prend le même).
@@ -346,6 +348,7 @@ fn banc_complet(
         loras: dossier.join("loras"),
     });
     let file = File::new(None);
+    let carte = Arc::new(std::sync::atomic::AtomicU32::new(0));
     let createur = Createur::new(
         OptionsCreateur {
             base: base.clone(),
@@ -355,7 +358,10 @@ fn banc_complet(
             sorties,
             historique: donnees.join("history"),
             version: "essai".into(),
-            carte: 0,
+            carte: {
+                let carte = carte.clone();
+                Arc::new(move || carte.load(std::sync::atomic::Ordering::SeqCst))
+            },
             garde: std::time::Duration::from_millis(50),
             entre_deux_images: std::time::Duration::from_millis(50),
         },
@@ -369,6 +375,7 @@ fn banc_complet(
         createur,
         moteur,
         file,
+        carte,
     }
 }
 
@@ -393,6 +400,8 @@ pub struct ChatFaux {
     pub arrete: std::sync::atomic::AtomicBool,
     pub retour: std::time::Duration,
     pub journal: Mutex<Vec<&'static str>>,
+    /// Tout entier sur d'autres cartes que celle des créations.
+    pub a_part: std::sync::atomic::AtomicBool,
 }
 
 impl ChatFaux {
@@ -401,6 +410,7 @@ impl ChatFaux {
             arrete: std::sync::atomic::AtomicBool::new(false),
             retour,
             journal: Mutex::new(Vec::new()),
+            a_part: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
@@ -420,6 +430,10 @@ impl ModeleDeChat for ChatFaux {
 
     fn arrete(&self) -> bool {
         self.arrete.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn a_part(&self) -> bool {
+        self.a_part.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     fn ceder(&self) -> Futur<'_, bool> {

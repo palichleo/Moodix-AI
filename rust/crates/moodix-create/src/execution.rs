@@ -145,7 +145,7 @@ impl Createur {
 
     async fn accepter_jusqu_au_bout(&self, acceptation: Acceptation) -> Result<Value, Probleme> {
         self.ouvert()?;
-        let carte = self.options().carte;
+        let carte = (self.options().carte)();
         let demande = Demande::new(
             Genre::Creation,
             &[(Lieu::Carte(carte), Acces::Seul), (Lieu::MoteurCreation, Acces::Seul)],
@@ -207,7 +207,7 @@ impl Createur {
         }
         // La dictée ou la voix qui se charge sur la carte : la création attend la fin de ce chargement (quelques
         // secondes), puis les fait partir comme avant (`ceder`). Tout autre travail sur la carte la refuse.
-        let carte = moodix_core::file::Lieu::Carte(self.options().carte);
+        let carte = moodix_core::file::Lieu::Carte(carte);
         let chargement = self.options().file.vue().iter().any(|vue| {
             matches!(
                 vue.genre,

@@ -7,11 +7,12 @@ use std::sync::Arc;
 use moodix_core::file::{Acces, Demande, EtatTravail, File, Genre, Lieu, Place, Politique, Refus};
 use moodix_core::{Code, Probleme};
 
-/// La file du serveur et la carte des créations.
+/// La file du serveur, et la carte où ce moteur se charge : son rang parmi les cartes (0 sur un ordinateur d'une
+/// carte), lu à chaque chargement, le bloc des cartes graphiques pouvant l'avoir changée.
 #[derive(Clone)]
 pub struct DansLaFile {
     pub file: Arc<File>,
-    pub carte: u32,
+    pub carte: Arc<dyn Fn() -> u32 + Send + Sync>,
 }
 
 impl DansLaFile {
@@ -29,18 +30,19 @@ impl DansLaFile {
     pub async fn carte_pour_charger(&self, genre: Genre) -> Option<Place> {
         self.file
             .prendre(
-                Demande::new(genre, &[(Lieu::Carte(self.carte), Acces::Seul)], false),
+                Demande::new(genre, &[(Lieu::Carte((self.carte)()), Acces::Seul)], false),
                 Politique::SiLibre,
             )
             .await
             .ok()
     }
 
-    /// Une création attend la carte (elle est arrivée pendant un chargement).
+    /// Une création attend cette carte (elle est arrivée pendant un chargement).
     pub fn creation_attend(&self) -> bool {
+        let carte = Lieu::Carte((self.carte)());
         self.file
             .vue()
             .iter()
-            .any(|vue| vue.genre == Genre::Creation && vue.etat == EtatTravail::Attente)
+            .any(|vue| vue.genre == Genre::Creation && vue.etat == EtatTravail::Attente && vue.lieux.contains(&carte))
     }
 }

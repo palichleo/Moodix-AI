@@ -21,6 +21,7 @@ use moodix_engines::llama::{Lancement, Moteur, Options};
 use moodix_engines::reglages::{self as reglages_llm, ConfigLlm};
 use moodix_engines::telechargement::Catalogue;
 use moodix_engines::voix::{self, Voix};
+use moodix_machine::cartes::Ligne;
 use moodix_models::llama::{Builds, VERSIONS};
 use moodix_store::reglages::{self, Cle};
 use moodix_store::{prises, projets};
@@ -30,6 +31,7 @@ use tokio::sync::Notify;
 use crate::corps;
 use crate::etat::Etat;
 use crate::reponse::{Resultat, json};
+use crate::routes::cartes::{self, Affectation};
 
 pub fn routes() -> Router<Etat> {
     Router::new()
@@ -65,6 +67,8 @@ pub struct Moteurs {
     pub change: Arc<Notify>,
     /// Le dossier des modèles tel qu'il est maintenant (celui des réglages de la génération).
     pub modeles: Arc<RwLock<PathBuf>>,
+    /// Le bloc des cartes graphiques : où chaque moteur tourne.
+    pub cartes: Arc<Affectation>,
 }
 
 /// Une création tient-elle la carte ?
@@ -73,16 +77,29 @@ fn creation_en_cours(file: &File) -> bool {
 }
 
 impl Moteurs {
-    pub fn new(dossiers: &Dossiers, file: Arc<File>) -> Moteurs {
+    /// `cartes` : le bloc des cartes graphiques, qui dit à chaque moteur ses cartes à son démarrage.
+    pub fn new(dossiers: &Dossiers, file: Arc<File>, cartes: Arc<Affectation>) -> Moteurs {
         let change = Arc::new(Notify::new());
         let avertir = {
             let change = change.clone();
             Arc::new(move || change.notify_one()) as Arc<dyn Fn() + Send + Sync>
         };
         let cache = dossiers.donnees.join("model-cache");
-        let moteur = |avertir: Option<Arc<dyn Fn() + Send + Sync>>| {
+        let moteur = |ligne: Ligne, voix: bool| {
+            let cartes = cartes.clone();
+            let donnees: moodix_engines::llama::Cartes = Arc::new(move || {
+                let cartes = cartes.clone();
+                Box::pin(async move {
+                    if voix {
+                        cartes.voix().await
+                    } else {
+                        cartes.peripheriques(ligne).await
+                    }
+                })
+            });
             Moteur::new(Options {
-                avertir,
+                avertir: Some(avertir.clone()),
+                cartes: Some(donnees),
                 ..Options::systeme(cache.clone())
             })
         };
@@ -102,14 +119,19 @@ impl Moteurs {
         ));
         let builds_du_chat = dossiers.donnees.join("engines").join("llama.cpp");
         let builds_de_la_dictee = dossiers.donnees.join("engines").join("dictation");
-        // La carte des créations : la dictée et la voix ne la prennent que le temps de s'y charger.
-        let dans_la_file = moodix_engines::place::DansLaFile {
+        // La dictée et la voix ne prennent leur carte que le temps de s'y charger : la dictée la sienne, la voix celle
+        // de la génération.
+        let dans_la_file = |carte: Arc<dyn Fn() -> u32 + Send + Sync>| moodix_engines::place::DansLaFile {
             file: file.clone(),
-            carte: 0,
+            carte,
         };
-        let occupee = {
-            let file = file.clone();
-            Arc::new(move || creation_en_cours(&file)) as Arc<dyn Fn() -> bool + Send + Sync>
+        let carte_de_la_dictee = {
+            let cartes = cartes.clone();
+            Arc::new(move || cartes.carte_de_la_dictee()) as Arc<dyn Fn() -> u32 + Send + Sync>
+        };
+        let carte_des_creations = {
+            let cartes = cartes.clone();
+            Arc::new(move || cartes.carte_des_creations()) as Arc<dyn Fn() -> u32 + Send + Sync>
         };
         let dictee = Dictee::new(dictee::Options {
             donnees: dossiers.donnees.clone(),
@@ -125,12 +147,21 @@ impl Moteurs {
             ),
             // Les noms des modèles et des LoRA viennent avec la bibliothèque des modèles ; d'ici là, ses mots seuls.
             noms: Arc::new(|| Box::pin(async { Vec::new() })),
-            carte_occupee: occupee.clone(),
-            // Le bloc des cartes graphiques ne décide pas encore de sa place : son propre « Où ».
-            ou: Arc::new(|| None),
-            moteur: moteur(Some(avertir.clone())),
+            // Une création ne tient la carte de la dictée que quand c'est la sienne.
+            carte_occupee: {
+                let (cartes, file) = (cartes.clone(), file.clone());
+                Arc::new(move || cartes.creation_sur_la_carte_de_la_dictee(&file))
+            },
+            ou: {
+                let cartes = cartes.clone();
+                Arc::new(move || {
+                    let cartes = cartes.clone();
+                    Box::pin(async move { cartes.place_dictee().await })
+                })
+            },
+            moteur: moteur(Ligne::Dictation, false),
             repos: dictee::REPOS,
-            file: Some(dans_la_file.clone()),
+            file: Some(dans_la_file(carte_de_la_dictee)),
         });
         let voix = Voix::new(voix::Options {
             donnees: dossiers.donnees.clone(),
@@ -138,27 +169,44 @@ impl Moteurs {
             catalogue,
             builds_du_chat,
             builds_de_la_dictee,
-            carte_occupee: occupee,
-            lire_carte: moodix_engines::llama::carte::carte_systeme(),
-            moteur: moteur(Some(avertir.clone())),
+            carte_occupee: {
+                let file = file.clone();
+                Arc::new(move || creation_en_cours(&file))
+            },
+            // La mémoire de la carte de la génération, où elle tourne.
+            lire_carte: {
+                let (cartes, lire) = (cartes.clone(), moodix_engines::llama::carte::carte_systeme());
+                Arc::new(move |_| {
+                    let (cartes, lire) = (cartes.clone(), lire.clone());
+                    Box::pin(async move { lire(cartes.voix().await.and_then(|p| p.card)).await })
+                })
+            },
+            moteur: moteur(Ligne::Generation, true),
             repos: voix::REPOS,
-            file: Some(dans_la_file),
+            file: Some(dans_la_file(carte_des_creations)),
         });
         Moteurs {
-            chat: moteur(Some(avertir)),
+            chat: moteur(Ligne::Llm, false),
             dictee,
             voix,
             change,
             modeles,
+            cartes,
         }
     }
 
-    /// Une création prend la carte : le modèle de chat la rend (sauf sur d'autres cartes, tout entier, ce que le bloc
-    /// des cartes dira), la dictée sur la carte aussi, la voix aussi. Rend vrai si le modèle de chat était là.
+    /// Une création prend la carte : le modèle de chat la rend, sauf tout entier sur d'autres cartes que la sienne
+    /// (`chatApart`, alors la création ne l'appelle pas) ; la dictée aussi, sauf sur une carte que la génération
+    /// n'utilise pas ; la voix aussi. Rend vrai si le modèle de chat était là.
     pub async fn ceder_la_carte(&self) -> bool {
         let etait = matches!(self.chat.etat_seul(), EtatModele::Ready | EtatModele::Loading);
         self.chat.arreter().await;
-        let _ = tokio::join!(self.dictee.ceder(), self.voix.ceder());
+        let dictee = async {
+            if !self.cartes.dictee_a_part() {
+                self.dictee.ceder().await;
+            }
+        };
+        let _ = tokio::join!(dictee, self.voix.ceder());
         etait
     }
 
@@ -175,11 +223,22 @@ impl Moteurs {
         if creation_en_cours(file) {
             return "creation";
         }
-        let couches = self.chat.pose().is_some_and(|pose| pose.couches_gpu != 0);
-        if matches!(self.chat.etat_seul(), EtatModele::Loading | EtatModele::Ready) && couches {
+        // Plusieurs cartes : seul ce qui tourne sur celle que les courbes mesurent compte.
+        let mesuree = self.cartes.carte_mesuree();
+        let dessus = |cartes: Option<Vec<String>>| {
+            mesuree
+                .as_ref()
+                .is_none_or(|mesuree| cartes.as_ref().is_none_or(|c| c.is_empty() || c.contains(mesuree)))
+        };
+        let pose = self.chat.pose();
+        let couches = pose.as_ref().is_some_and(|pose| pose.couches_gpu != 0);
+        if matches!(self.chat.etat_seul(), EtatModele::Loading | EtatModele::Ready)
+            && couches
+            && dessus(pose.and_then(|pose| pose.cartes))
+        {
             return "ai";
         }
-        if self.dictee.place() == Some("gpu") {
+        if self.dictee.place() == Some("gpu") && dessus(self.dictee.moteur().pose().and_then(|pose| pose.cartes)) {
             return "dictation";
         }
         ""
@@ -245,7 +304,7 @@ fn refus_du_modele(refus: Refus, occupe: Code) -> Probleme {
 async fn demarrer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     corps::objet(&entetes, corps, corps::LIMITE).await?;
     let config = config(&etat).await?;
-    if occupe(&etat, &[Genre::Creation]) && !chat_a_part(&etat, Some(&config)) {
+    if occupe(&etat, &[Genre::Creation]) && !cartes::demarre_a_part(&etat, &config).await {
         return Err(Probleme::new(Code::MoteurGenerationGpu).into());
     }
     if occupe(&etat, &[Genre::ChoixFichier, Genre::ChargementModeleChat]) {
@@ -267,51 +326,13 @@ async fn demarrer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> 
 /// d'autres cartes) : le moteur ne lâche jamais ses modèles pendant qu'il en fait une.
 pub async fn demarrer_le_chat(etat: &Etat, config: &ConfigLlm) -> Result<(), Probleme> {
     let creation = occupe(etat, &[Genre::Creation]);
-    if creation && !chat_a_part(etat, Some(config)) {
+    if creation && !cartes::demarre_a_part(etat, config).await {
         return Err(Probleme::new(Code::MoteurGenerationGpu));
     }
     if !creation {
         etat.createur.rendre_la_carte().await;
     }
     etat.moteurs.chat.demarrer(Lancement::depuis(config)).await
-}
-
-/// Le modèle de chat est celui de cet ordinateur (aucun modèle distant choisi).
-fn local(etat: &Etat) -> bool {
-    etat.distants.modele.statut(false).is_none()
-}
-
-/// Le modèle de chat local tient tout entier sur d'autres cartes que celle du moteur des créations (`chatApart`) ; avec
-/// `config`, lancé ainsi avec ces réglages (`startsApart`). Faux sur un ordinateur d'une carte, ou quand les moteurs ne
-/// reçoivent pas de cartes à eux.
-pub fn chat_a_part(etat: &Etat, config: Option<&ConfigLlm>) -> bool {
-    let generation = etat.moteur_python.moteur().instantane();
-    let Some(carte) = generation
-        .carte
-        .filter(|_| generation.etat.state == moodix_engines::python::etat::EtatMoteur::Ready)
-    else {
-        return false;
-    };
-    let Some(pose) = etat.moteurs.chat.pose() else {
-        return false;
-    };
-    let cartes = pose.cartes.clone().unwrap_or_default();
-    if !local(etat) || !pose.entier || !moodix_machine::affectation::a_part(&cartes, &[carte]) {
-        return false;
-    }
-    match config {
-        None => etat.moteurs.chat.etat_seul() == EtatModele::Ready,
-        Some(config) => {
-            pose.cle
-                == moodix_engines::llama::cle_placee(
-                    &config.model_path,
-                    &config.projector_path,
-                    config.context_size,
-                    i64::from(config.gpu_layers),
-                    pose.cartes.as_deref(),
-                )
-        }
-    }
 }
 
 /// Pourquoi la mémoire ne peut pas être rendue maintenant (rien : elle peut l'être) ; jamais sous un travail.
