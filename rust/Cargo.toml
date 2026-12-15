@@ -13,6 +13,7 @@ publish = false
 moodix-core = { path = "crates/moodix-core" }
 moodix-store = { path = "crates/moodix-store" }
 moodix-machine = { path = "crates/moodix-machine" }
+moodix-models = { path = "crates/moodix-models" }
 moodix-engines = { path = "crates/moodix-engines" }
 moodix-create = { path = "crates/moodix-create" }
 moodix-server = { path = "crates/moodix-server" }
@@ -29,6 +30,8 @@ hyper-util = { version = "0.1", features = ["tokio", "server", "http1", "server-
 # La machine (moodix-machine) : appels du système pour les processus liés à Moodix.
 libc = "0.2"
 rand = "0.9"
+# Les modèles (moodix-models) : les motifs qui reconnaissent les fichiers d'une famille.
+regex = "1"
 rusqlite = { version = "0.37", features = ["bundled", "backup"] }
 serde = { version = "1", features = ["derive"] }
 # L'ordre des clés est gardé : un texte lu par un modèle se recopie au caractère près.
