@@ -164,7 +164,7 @@ fn cite(valeur: &Value) -> String {
     let texte = match valeur {
         Value::String(texte) => trim(texte).to_string(),
         Value::Null | Value::Bool(_) | Value::Number(_) | Value::Array(_) | Value::Object(_) => {
-            crate::passages::texte::json_js(valeur)
+            crate::json::ecrire(valeur)
         }
     };
     format!("« {} »", couper(&texte, 40))

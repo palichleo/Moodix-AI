@@ -15,8 +15,7 @@ use std::sync::OnceLock;
 use regex::Regex;
 
 /// Les blancs de `\s` en JavaScript, à mettre dans une classe.
-pub const BLANCS: &str =
-    r"\t\n\x0B\x0C\r \xA0\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}";
+pub use crate::motifs::ESPACES as BLANCS;
 
 /// `\s` de JavaScript.
 pub fn s() -> String {
@@ -159,39 +158,6 @@ pub fn nombre(valeur: f64) -> String {
         return "0".into();
     }
     moodix_store::js::nombre_dit(valeur)
-}
-
-/// Une clé que JavaScript range avant les autres dans un objet : un indice de tableau (`0`, `12`, pas `012`).
-fn cle_indice(cle: &str) -> Option<u32> {
-    let valeur: u32 = cle.parse().ok()?;
-    (valeur != u32::MAX && valeur.to_string() == cle).then_some(valeur)
-}
-
-/// `JSON.stringify(valeur)` : les nombres comme JavaScript les écrit, les clés-indices d'abord, dans l'ordre.
-pub fn json_js(valeur: &serde_json::Value) -> String {
-    use serde_json::Value;
-    match valeur {
-        Value::Null => "null".into(),
-        Value::Bool(oui) => oui.to_string(),
-        Value::Number(n) => n.as_f64().map_or_else(|| n.to_string(), nombre),
-        Value::String(texte) => serde_json::Value::String(texte.clone()).to_string(),
-        Value::Array(liste) => format!("[{}]", liste.iter().map(json_js).collect::<Vec<_>>().join(",")),
-        Value::Object(objet) => {
-            let mut indices: Vec<(u32, &String)> = objet
-                .keys()
-                .filter_map(|cle| cle_indice(cle).map(|rang| (rang, cle)))
-                .collect();
-            indices.sort();
-            let cles = indices
-                .into_iter()
-                .map(|(_, cle)| cle)
-                .chain(objet.keys().filter(|cle| cle_indice(cle).is_none()));
-            let morceaux: Vec<String> = cles
-                .map(|cle| format!("{}:{}", Value::String(cle.clone()), json_js(&objet[cle.as_str()])))
-                .collect();
-            format!("{{{}}}", morceaux.join(","))
-        }
-    }
 }
 
 /// `Math.round(valeur * 10) / 10`.

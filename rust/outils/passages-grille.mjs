@@ -287,7 +287,65 @@ export async function grille(module) {
   // ------------------------------------------------------------------ la lecture d'un plan de la Bobine
   const { readArrangement } = await module('public/montage-arrange.mjs');
   for (const reponse of reponsesDePlan()) ajouter('readArrangement', readArrangement, reponse);
+
+  // ------------------------------------------------------------------ l'annonce d'une vidéo
+  const { briefMissing, seenBefore } = await module('lib/video-brief.mjs');
+  const aleatoire = graine();
+  for (let essai = 0; essai < 3000; essai++) {
+    const { messages, appel } = conversationAuHasard(aleatoire);
+    ajouter('briefMissing', briefMissing, messages, appel, { talked: aleatoire() < 0.5 });
+    if (essai % 3 === 0) ajouter('seenBefore', seenBefore, messages, appel);
+  }
   return cas;
+}
+
+/** Un tirage au hasard répétable (mulberry32). */
+export function graine(depart = 20261215) {
+  let etat = depart >>> 0;
+  return () => {
+    etat = (etat + 0x6d2b79f5) >>> 0;
+    let x = etat;
+    x = Math.imul(x ^ (x >>> 15), x | 1);
+    x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Une conversation tirée au hasard parmi les morceaux des essais de lib/video-brief.mjs, et un appel de vidéo. */
+function conversationAuHasard(aleatoire) {
+  const choisir = liste => liste[Math.floor(aleatoire() * liste.length)];
+  const verbes = ['create_video', 'extend_video', 'replace_character', 'create_image', 'upscale'];
+  const arguments_ = [
+    { prompt: 'A girl on a swing.', duration: 5, start_image: { output: 'run-1' } },
+    { start_image: { output: 'run-1' }, duration: 5.0, prompt: 'A girl on a swing.' },
+    { prompt: 'A girl on a swing.', duration: 8 },
+    { prompt: 'p', reference: [{ output: 'a' }, { output: 'b' }] },
+    { prompt: 'p', reference: [{ output: 'b' }, { output: 'a' }] },
+    { prompt: 'x', reuse_output: 'run-1' },
+  ];
+  const ids = ['a', 'b', 'c', undefined, null];
+  const statuts = ['denied', 'waiting_for_user', 'success', 'generated', 'cancelled', 'error', 'nothing_generated', 'missing_file'];
+  const appelDe = () => {
+    const id = choisir(ids);
+    return { ...(id === undefined ? {} : { id }), type: 'function', function: { name: choisir(verbes), arguments: aleatoire() < 0.1 ? 'pas du JSON' : JSON.stringify(choisir(arguments_)) } };
+  };
+  const morceaux = [
+    () => ({ role: 'user', content: choisir(['go', 'une vidéo', 'oui vas-y', '  ']) }),
+    () => ({ role: 'user', internal: true, content: 'Copies.' }),
+    () => ({ role: 'user', content: [{ type: 'text', text: 'une vidéo' }, { type: 'image_url', image_url: { url: 'x' } }] }),
+    () => ({ role: 'assistant', content: choisir(['Plan : … Go ?', '', '  ', 'Bonjour !']) }),
+    () => ({ role: 'assistant', content: '', tool_calls: [appelDe()] }),
+    () => ({ role: 'assistant', content: 'Elle pointe à droite.', planned: choisir([true, false, 'oui']), tool_calls: [appelDe(), appelDe()] }),
+    () => ({ role: 'assistant', content: 'x', tool_calls: [] }),
+    () => {
+      const id = choisir(ids);
+      return { role: 'tool', ...(id === undefined ? {} : { tool_call_id: id }), content: JSON.stringify({ status: choisir(statuts), ...(aleatoire() < 0.2 ? { unanswered: true } : {}) }) };
+    },
+    () => ({ role: 'tool', tool_call_id: choisir(['a', 'b']), content: [{ type: 'text', text: '"status" : "success"' }] }),
+  ];
+  const longueur = Math.floor(aleatoire() * 10);
+  const messages = Array.from({ length: longueur }, () => choisir(morceaux)());
+  return { messages, appel: appelDe() };
 }
 
 /** Des réponses de modèle à l'arrangeur : bonnes, coupées, bavardes, champs en trop, nombres en texte, boucles. */

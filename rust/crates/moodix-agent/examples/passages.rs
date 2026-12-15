@@ -10,7 +10,7 @@ use std::process::ExitCode;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-use moodix_agent::passages::{arrangeur, maquette, refaire, refilm, studio, titre};
+use moodix_agent::passages::{arrangeur, maquette, refaire, refilm, studio, titre, video};
 use moodix_core::Probleme;
 use serde_json::{Value, json};
 
@@ -56,17 +56,6 @@ fn depot() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..")
 }
 
-/// Les verbes des outils (lib/tasks.json), lus comme l'ancien serveur les lisait.
-fn taches() -> &'static serde_json::Map<String, Value> {
-    static TACHES: OnceLock<serde_json::Map<String, Value>> = OnceLock::new();
-    TACHES.get_or_init(|| {
-        std::fs::read(depot().join("lib/tasks.json"))
-            .ok()
-            .and_then(|lu| serde_json::from_slice(&lu).ok())
-            .unwrap_or_default()
-    })
-}
-
 fn familles() -> &'static moodix_models::familles::Familles {
     static FAMILLES: OnceLock<moodix_models::familles::Familles> = OnceLock::new();
     FAMILLES.get_or_init(|| moodix_models::familles::lire(&depot().join("runner/families")).unwrap_or_default())
@@ -101,7 +90,7 @@ fn appeler(cas: &Value) -> Value {
                 famille: &options["family"],
                 images: liste(&options["pictures"]),
             };
-            studio::messages(&demande, taches(), &familles().manifestes)
+            studio::messages(&demande, moodix_agent::textes::taches(), &familles().manifestes)
         }
         "enrichedPrompt" => json!(studio::prompt_enrichi(a(0))),
         "refilmBounds" => refilm::bornes(Some(a(0))).map_or(Value::Null, |bornes| bornes.json()),
@@ -136,6 +125,8 @@ fn appeler(cas: &Value) -> Value {
         "readArrangement" => rendu(
             arrangeur::lecture::lire(a(0)).map(|lu| json!({ "arrangement": lu.plan, "problems": lu.problemes })),
         ),
+        "briefMissing" => json!(video::annonce_manquante(liste(a(0)), a(1), vrai(&a(2)["talked"]))),
+        "seenBefore" => json!(video::vue_avant(liste(a(0)), a(1))),
         autre => json!({ "error": format!("fonction inconnue : {autre}") }),
     }
 }

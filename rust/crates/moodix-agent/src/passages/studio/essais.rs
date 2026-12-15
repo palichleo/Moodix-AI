@@ -4,7 +4,8 @@ use serde_json::json;
 
 use super::*;
 use crate::passages::demande::essais::Faux;
-use crate::passages::essais_communs::{manifestes, taches};
+use crate::passages::essais_communs::manifestes;
+use crate::textes::taches;
 
 fn enrichir_messages(prompt: &str, verbe: &str, preferences: &str, famille: &Value, images: &[Value]) -> Value {
     let prompt = json!(prompt);

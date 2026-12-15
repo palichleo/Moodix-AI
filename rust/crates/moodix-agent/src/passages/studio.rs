@@ -62,20 +62,9 @@ fn etiquette(role: &str, verbe: &str, rang: usize) -> String {
 pub fn chaine_js(valeur: &Value) -> String {
     match valeur {
         Value::Null => String::new(),
-        Value::String(texte) => texte.clone(),
-        Value::Bool(oui) => oui.to_string(),
-        Value::Number(nombre) => super::texte::nombre(nombre.as_f64().unwrap_or(f64::NAN)),
-        Value::Array(elements) => elements
-            .iter()
-            .map(|element| match element {
-                Value::Null => String::new(),
-                Value::String(_) | Value::Bool(_) | Value::Number(_) | Value::Array(_) | Value::Object(_) => {
-                    chaine_js(element)
-                }
-            })
-            .collect::<Vec<_>>()
-            .join(","),
-        Value::Object(_) => "[object Object]".into(),
+        Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Array(_) | Value::Object(_) => {
+            crate::valeur::dit(Some(valeur))
+        }
     }
 }
 

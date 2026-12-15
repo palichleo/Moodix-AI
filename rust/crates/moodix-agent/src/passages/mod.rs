@@ -14,7 +14,7 @@ pub mod refilm;
 pub mod studio;
 pub mod texte;
 pub mod titre;
-// pub mod video;
+pub mod video;
 
 #[cfg(test)]
 pub(crate) mod essais_communs;
