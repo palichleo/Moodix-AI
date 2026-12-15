@@ -22,7 +22,7 @@ non écrit est une faute ; un abandon écrit est une décision. Les décisions g
 | `lib/engine.mjs` — `problem` | `moodix-core/src/erreur.rs` (`Probleme`) | le texte en dur : rangé dans `textes/fr.toml` |
 | `lib/engine.mjs` — `defaults`, `status()` | `moodix-engines` (`reglages::ConfigLlm`, `etat::EtatModeleChat`) | le lancement, `normalizeConfig` : étape 4 |
 | `lib/generation-service.mjs` — `defaults` | `moodix-create/src/reglages.rs` | `generationConfig` et le reste : étape 5 |
-| `lib/generation-worker.mjs` — `status()` | `moodix-create/src/etat.rs` | le protocole et le moteur : étape 4 |
+| `lib/generation-worker.mjs` — `status()` | `moodix-engines/src/python/etat.rs` (`EtatMoteurCreation`) | rien ; `progress` ajouté quand la préparation de l’environnement est dite (`generation-service.mjs` `status()`) |
 | `lib/app-sources.mjs` | `serveur.rs` (`installation`, `revision`) | le sens change : l'instance est celle du dossier des données, la révision celle du programme et de sa page |
 | `lib/models.mjs` — `modelFolderName` | `routes/systeme.rs` (`dossier_du_modele`) | le reste : étape 3 |
 | `lib/global-context.mjs` | — | sa vérification (16 000 caractères) : avec `/api/settings`, étape 4 |
@@ -50,3 +50,13 @@ non écrit est une faute ; un abandon écrit est une décision. Les décisions g
 | `spawn(…, { windowsHide: true })` partout | `processus::Commande` | `windowsHide` devient `CREATE_NO_WINDOW` ; `detached` (le groupe sous Linux et Mac) est toujours donné |
 | `lib/model-downloads.mjs` — `#fetchOnce` (reprise par `Range`, 206 attendu, `Content-Range`, empreinte, renommage réessayé), `cut`, et ses phrases | `moodix-net` (`telecharger`) | `.part` devient `.partie` ; la reprise demande aussi `If-Range` (l'`ETag` fort ou la date gardés dans `.partie.reprise`) : sans eux, une coupure repart de zéro au lieu de compléter un fichier peut-être changé ; les pauses entre les essais, le jeton de Hugging Face et les fichiers d'un modèle restent à l'étape 3 |
 | `lib/first-launch.mjs` — `diskSpace` | `moodix-core/src/disque.rs` (`place`) | `disk` (« D: », « / ») : se déduit du chemin là où la page le demande (étape 4, `/api/setup`) |
+
+## Le moteur Python des créations (étape 4, `moodix-engines::python`)
+
+| Ancien module | Où | Laissé de côté, et pourquoi |
+|---|---|---|
+| `lib/generation-worker.mjs` (tout) | `python/moteur.rs` (`Moteur`) : une seule tâche (le pilote) reçoit les ordres et ce que disent les processus, dans l'ordre | `spawnProcess` injecté : `Options::commande` ; `onLibrariesFailed` (une fonction rappelée) : un canal (`bibliotheques()`), qu'aucune erreur de l'appelant ne peut casser ; `endTree` : `moodix-machine::processus` (Windows : tué tout de suite avec son arbre, comme `taskkill /F` ; Linux et Mac : `SIGTERM` au groupe puis la force) ; des capacités données en tableau (acceptées par `typeof === 'object'`) sont refusées comme un protocole incompatible ; une ligne trop longue est comptée ligne par ligne (2 Mio) et non sur le tampon entier |
+| `runner/protocol.py`, `runner/__main__.py`, `runner/engine.py` (lus, rien changé) | `python/protocole.rs` (`Methode`, `ligne_demande`, `lire`, `LecteurLignes`) | la vérification des demandes reste au moteur ; ici la liste fermée des méthodes, l'amorce `runpy` et la forme des lignes au caractère près |
+| `lib/generation-progress.mjs` | `python/progression.rs` (`Horloge`, `Historique`, `jalon`, `cle`) | l'historique reste un fichier JSON (`generation-timing.json` des données) : une mesure de cet ordinateur, pas une fiche ; les états de `tool-runtime` lus par `fraction` deviennent `Phase` |
+| `lib/generation-failure.mjs` | `python/echec.rs` (`expliquer`) | l'expression régulière devient une recherche de mots (sans bibliothèque) ; le résultat est un `Probleme` (codes `carte-sans-memoire`, `carte-sans-memoire-suite`, ou les mots du moteur tels quels) |
+| `lib/generation-service.mjs` — `nativeProgress` | `python/progression.rs` (`lire_progression`) | le base64 est lu strictement (le moteur écrit du base64 standard, runner/preview.py) |

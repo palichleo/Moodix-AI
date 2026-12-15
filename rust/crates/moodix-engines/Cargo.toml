@@ -7,8 +7,26 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+moodix-core.workspace = true
+moodix-machine.workspace = true
+
+base64.workspace = true
+futures-util.workspace = true
+hex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true
+
+# Le faux moteur Python est ce programme d'essais relancé : sa sortie doit être le protocole seul.
+[[test]]
+name = "moteur_python"
+harness = false

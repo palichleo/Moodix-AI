@@ -19,6 +19,8 @@ moodix-server = { path = "crates/moodix-server" }
 moodix-net = { path = "crates/moodix-net" }
 
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
+# Les aperçus du moteur Python, en base64.
+base64 = "0.22"
 bytes = "1"
 clap = { version = "4", features = ["derive"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }

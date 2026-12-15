@@ -1,0 +1,670 @@
+//! Le moteur Python piloté pour de vrai, contre un faux moteur : ce programme d'essais se relance lui-même avec
+//! `MOODIX_FAUX_MODE` et parle alors le protocole de runner/protocol.py (d'après tests/fixtures/fake-generation-worker.mjs).
+//! Sa sortie doit être le protocole seul : ce programme a donc son propre `main` (`harness = false`), sans les
+//! lignes du programme d'essais de Rust.
+//!
+//! Le faux moteur, comme le vrai, répond aux demandes l'une après l'autre. Dans ses paramètres : `attente` (ms) est
+//! le temps qu'il met, `essai` ce qu'il fait d'autre (`pendre` : ne répond jamais ; `mourir` : s'arrête ;
+//! `mauvais` : une ligne qui n'est pas du JSON ; `long` : une ligne de 3 Mio ; `casser` / `refuser` : une erreur de
+//! bibliothèque / de demande ; `vus` : ce qu'il a reçu ; `enfant` : lance un programme à lui et dit son numéro).
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "des essais : un échec fait tomber l'essai"
+)]
+
+use std::ffi::OsString;
+use std::io::{BufRead, Write};
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use futures_util::future::BoxFuture;
+use moodix_core::{Annulation, Code};
+use moodix_engines::python::etat::EtatMoteur;
+use moodix_engines::python::moteur::{Demarrage, Moteur, Options, OptionsDemande};
+use moodix_engines::python::protocole::Methode;
+use moodix_machine::processus::{self, Commande};
+use serde_json::{Value, json};
+use tokio::sync::mpsc;
+
+const MODE: &str = "MOODIX_FAUX_MODE";
+
+// ---- Le faux moteur ----
+
+fn dire(sortie: &mut impl Write, valeur: &Value) {
+    writeln!(sortie, "{valeur}").unwrap();
+    sortie.flush().unwrap();
+}
+
+fn faux_moteur(mode: &str) -> ExitCode {
+    let mut sortie = std::io::stdout().lock();
+    match mode {
+        "crash" => return ExitCode::from(2),
+        "bavard" => {
+            eprintln!("Traceback (most recent call last):\nModuleNotFoundError: No module named 'torch'");
+            return ExitCode::from(1);
+        }
+        "dormir" => {
+            std::thread::sleep(Duration::from_secs(120));
+            return ExitCode::SUCCESS;
+        }
+        _ => {}
+    }
+    if mode != "silence" {
+        dire(
+            &mut sortie,
+            &json!({ "event": "ready", "protocol": 1, "capabilities": { "krea2": { "ready": true } } }),
+        );
+    }
+    if mode == "bibliotheques" {
+        dire(
+            &mut sortie,
+            &json!({ "event": "libraries", "error": "torch: DLL load failed" }),
+        );
+    }
+    let mut vus: Vec<String> = Vec::new();
+    for ligne in std::io::stdin().lock().lines() {
+        let Ok(ligne) = ligne else { break };
+        let demande: Value = serde_json::from_str(&ligne).unwrap();
+        let id = demande["id"].clone();
+        let methode = demande["method"].as_str().unwrap_or_default().to_owned();
+        let params = demande["params"].clone();
+        let essai = params["essai"].as_str().unwrap_or_default().to_owned();
+        vus.push(if essai.is_empty() {
+            methode.clone()
+        } else {
+            essai.clone()
+        });
+        match (methode.as_str(), essai.as_str()) {
+            ("shutdown", _) => return ExitCode::SUCCESS,
+            (_, "pendre") => continue,
+            (_, "casser") => {
+                let erreur = json!({ "message": "No module named 'diffusers'", "code": "LIBRARIES_FAILED" });
+                dire(&mut sortie, &json!({ "id": id, "error": erreur }));
+                continue;
+            }
+            (_, "refuser") => {
+                let erreur = json!({ "message": "Invalid job", "code": "INVALID_REQUEST" });
+                dire(&mut sortie, &json!({ "id": id, "error": erreur }));
+                continue;
+            }
+            (_, "enfant") => {
+                #[allow(
+                    clippy::zombie_processes,
+                    reason = "le programme lancé par le faux moteur doit lui survivre : c'est ce que l'essai vérifie"
+                )]
+                let enfant = std::process::Command::new(std::env::current_exe().unwrap())
+                    .env(MODE, "dormir")
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .spawn()
+                    .unwrap();
+                dire(
+                    &mut sortie,
+                    &json!({ "event": "progress", "id": id, "data": { "pid": enfant.id() } }),
+                );
+            }
+            ("generate", _) => {
+                dire(
+                    &mut sortie,
+                    &json!({ "event": "progress", "id": id, "data": { "step": 1, "total": 8 } }),
+                );
+            }
+            _ => {}
+        }
+        if let Some(attente) = params["attente"].as_u64() {
+            std::thread::sleep(Duration::from_millis(attente));
+        }
+        if essai == "mourir" {
+            return ExitCode::from(3);
+        }
+        let resultat = match (methode.as_str(), essai.as_str()) {
+            (_, "mauvais") => {
+                writeln!(sortie, "not json").unwrap();
+                sortie.flush().unwrap();
+                continue;
+            }
+            (_, "long") => {
+                writeln!(sortie, "{{\"id\":{id},\"result\":\"{}\"}}", "x".repeat(3 * 1024 * 1024)).unwrap();
+                sortie.flush().unwrap();
+                continue;
+            }
+            (_, "vus") => json!({ "seen": vus }),
+            ("diagnostics", _) => json!({ "pid": std::process::id() }),
+            ("release" | "unload", _) => json!({ "released": true, "allocatedGiB": 0 }),
+            _ => json!({ "method": methode, "params": params }),
+        };
+        dire(&mut sortie, &json!({ "id": id, "result": resultat }));
+    }
+    ExitCode::SUCCESS
+}
+
+// ---- Les essais ----
+
+/// Un moteur qui lance ce programme dans `mode` ; `perdu` levé, le Python est introuvable.
+fn moteur_avec(mode: &'static str, poignee: Duration, perdu: Arc<AtomicBool>) -> Moteur {
+    let mut options = Options::new(PathBuf::from("."));
+    options.poignee = poignee;
+    options.arret = Duration::from_millis(500);
+    options.commande = Some(Arc::new(move |_python, _demarrage| {
+        if perdu.load(Ordering::SeqCst) {
+            return Commande::new("moodix-python-introuvable").avec_entree();
+        }
+        Commande::new(std::env::current_exe().unwrap())
+            .variable(MODE, mode)
+            .avec_entree()
+    }));
+    Moteur::new(options)
+}
+
+fn moteur(mode: &'static str) -> Moteur {
+    let poignee = if mode == "silence" {
+        Duration::from_millis(500)
+    } else {
+        Duration::from_secs(20)
+    };
+    moteur_avec(mode, poignee, Arc::new(AtomicBool::new(false)))
+}
+
+fn demarrage() -> Demarrage {
+    Demarrage {
+        python: Some(PathBuf::from("python")),
+        configuration: PathBuf::from("inutile.json"),
+        variables: Vec::new(),
+        carte: None,
+    }
+}
+
+async fn demarre(mode: &'static str) -> Moteur {
+    let moteur = moteur(mode);
+    moteur.demarrer(demarrage()).await.unwrap();
+    moteur
+}
+
+async fn pid(moteur: &Moteur) -> u32 {
+    let reponse = moteur
+        .demander(Methode::Diagnostics, json!({}), OptionsDemande::default())
+        .await
+        .unwrap();
+    u32::try_from(reponse["pid"].as_u64().unwrap()).unwrap()
+}
+
+fn avec(params: Value) -> (Methode, Value) {
+    (Methode::Preflight, params)
+}
+
+async fn demander(moteur: &Moteur, (methode, params): (Methode, Value)) -> Result<Value, moodix_core::Probleme> {
+    moteur.demander(methode, params, OptionsDemande::default()).await
+}
+
+fn annulable(annulation: &Annulation) -> OptionsDemande {
+    OptionsDemande {
+        annulation: Some(annulation.clone()),
+        ..OptionsDemande::default()
+    }
+}
+
+async fn attendre_mort(pid: u32) -> bool {
+    for _ in 0..200 {
+        if !processus::vivant(pid) {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    false
+}
+
+async fn poignee_progression_liberation_et_fermeture() {
+    let moteur = demarre("normal").await;
+    assert_eq!(moteur.etat().state, EtatMoteur::Ready);
+    assert_eq!(
+        moteur.etat().capabilities,
+        *json!({ "krea2": { "ready": true } }).as_object().unwrap()
+    );
+    let lui = pid(&moteur).await;
+    let (progression, mut recue) = mpsc::unbounded_channel();
+    let reponse = moteur
+        .demander(
+            Methode::Generate,
+            json!({ "seed": 3 }),
+            OptionsDemande {
+                progression: Some(progression),
+                ..OptionsDemande::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(reponse, json!({ "method": "generate", "params": { "seed": 3 } }));
+    assert_eq!(recue.recv().await, Some(json!({ "step": 1, "total": 8 })));
+    assert_eq!(moteur.liberer(None, None).await.unwrap()["released"], json!(true));
+    moteur.fermer().await;
+    let etat = moteur.etat();
+    assert_eq!(
+        (etat.state, etat.error.as_str()),
+        (EtatMoteur::Stopped, "Le moteur Python est fermé.")
+    );
+    assert!(attendre_mort(lui).await, "le moteur fermé ne tourne plus");
+}
+
+async fn une_creation_arretee_rend_la_carte_avant_de_repondre() {
+    let moteur = demarre("normal").await;
+    let ancien = pid(&moteur).await;
+    let annulation = Annulation::new();
+    let creation = {
+        let moteur = moteur.clone();
+        let options = annulable(&annulation);
+        tokio::spawn(async move {
+            moteur
+                .demander(Methode::Generate, json!({ "essai": "pendre" }), options)
+                .await
+        })
+    };
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    annulation.annuler();
+    let refus = creation.await.unwrap().unwrap_err();
+    assert_eq!(refus.code, Code::GenerationArretee);
+    // La réponse ne part qu'une fois le moteur mort : sa carte est rendue.
+    assert!(!processus::vivant(ancien), "le moteur arrêté est mort avant la réponse");
+    // Arrêter était le choix de l'utilisateur : la création reste disponible pendant qu'il revient.
+    assert!(moteur.etat().recovering);
+    assert_eq!(moteur.liberer(None, None).await.unwrap()["released"], json!(true));
+    moteur.demarrer(demarrage()).await.unwrap();
+    let etat = moteur.etat();
+    assert_eq!((etat.state, etat.recovering), (EtatMoteur::Ready, false));
+    assert_ne!(pid(&moteur).await, ancien);
+    let reponse = demander(&moteur, (Methode::Generate, json!({ "seed": 1 })))
+        .await
+        .unwrap();
+    assert_eq!(reponse["method"], "generate");
+    moteur.fermer().await;
+}
+
+async fn les_echecs_au_demarrage_disent_leur_raison() {
+    for (mode, code) in [("silence", Code::PythonNeRepondPas), ("crash", Code::PythonArrete)] {
+        let moteur = moteur(mode);
+        let refus = moteur.demarrer(demarrage()).await.unwrap_err();
+        assert_eq!(refus.code, code, "{mode}");
+        assert_eq!(moteur.etat().state, EtatMoteur::Unavailable);
+        assert_eq!(moteur.etat().error, refus.texte());
+        moteur.fermer().await;
+    }
+    let refus = moteur("crash").demarrer(demarrage()).await.unwrap_err();
+    assert_eq!(refus.texte(), "Le moteur Python s’est arrêté (2).");
+    // Ce qu'il a dit sur sa sortie d'erreur avant de mourir est dit avec.
+    let refus = moteur("bavard").demarrer(demarrage()).await.unwrap_err();
+    assert!(
+        refus
+            .texte()
+            .starts_with("Le moteur Python s’est arrêté (1). Traceback (most recent call last):"),
+        "{}",
+        refus.texte()
+    );
+    assert!(refus.texte().ends_with("No module named 'torch'"));
+    // Le Python introuvable.
+    let perdu = moteur_avec("normal", Duration::from_secs(5), Arc::new(AtomicBool::new(true)));
+    let refus = perdu.demarrer(demarrage()).await.unwrap_err();
+    assert_eq!(refus.code, Code::PythonIndisponible);
+    assert!(refus.texte().starts_with("Python indisponible : "));
+    // Une ligne qui n'est pas du JSON, puis une trop longue : le moteur est arrêté, la raison dite.
+    let moteur = demarre("normal").await;
+    let refus = demander(&moteur, avec(json!({ "essai": "mauvais" })))
+        .await
+        .unwrap_err();
+    assert_eq!(refus.texte(), "Protocole Python : JSON invalide.");
+    moteur.fermer().await;
+    let moteur = demarre("normal").await;
+    let refus = demander(&moteur, avec(json!({ "essai": "long" }))).await.unwrap_err();
+    assert_eq!(refus.texte(), "Réponse Python trop longue.");
+    moteur.fermer().await;
+    assert_eq!(moteur.etat().state, EtatMoteur::Stopped);
+}
+
+async fn fermer_pendant_la_poignee_arrete_le_demarrage() {
+    let moteur = moteur_avec("silence", Duration::from_secs(20), Arc::new(AtomicBool::new(false)));
+    let demarrage = {
+        let moteur = moteur.clone();
+        tokio::spawn(async move { moteur.demarrer(demarrage()).await })
+    };
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    moteur.fermer().await;
+    let refus = demarrage.await.unwrap().unwrap_err();
+    assert_eq!(refus.code, Code::PythonFerme);
+    assert_eq!(moteur.etat().state, EtatMoteur::Stopped);
+}
+
+async fn une_bibliotheque_qui_ne_s_importe_pas_est_dite() {
+    let moteur = moteur("bibliotheques");
+    let mut dites = moteur.bibliotheques();
+    moteur.demarrer(demarrage()).await.unwrap();
+    let refus = demander(&moteur, avec(json!({ "essai": "refuser" })))
+        .await
+        .unwrap_err();
+    assert_eq!(refus.texte(), "Invalid job");
+    assert_eq!(dites.try_recv().unwrap(), "torch: DLL load failed");
+    assert!(dites.try_recv().is_err(), "un refus pour une autre raison ne dit rien");
+    let refus = demander(&moteur, avec(json!({ "essai": "casser" }))).await.unwrap_err();
+    assert!(refus.texte().contains("No module named"));
+    assert_eq!(dites.try_recv().unwrap(), "No module named 'diffusers'");
+    assert_eq!(
+        demander(&moteur, (Methode::Generate, json!({ "seed": 1 })))
+            .await
+            .unwrap()["method"],
+        "generate"
+    );
+    moteur.fermer().await;
+}
+
+async fn une_demande_derriere_une_longue_attend_son_tour() {
+    let moteur = demarre("normal").await;
+    let lui = pid(&moteur).await;
+    let film = {
+        let moteur = moteur.clone();
+        tokio::spawn(async move {
+            let options = OptionsDemande {
+                delai: Some(Duration::from_secs(5)),
+                ..OptionsDemande::default()
+            };
+            let reponse = moteur
+                .demander(Methode::Assemble, json!({ "attente": 700 }), options)
+                .await;
+            (reponse, std::time::Instant::now())
+        })
+    };
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    // Une libération de 250 ms derrière un film de 700 ms : son délai court du moment où le moteur l'a.
+    let liberee = moteur.liberer(None, Some(Duration::from_millis(250))).await.unwrap();
+    let apres_liberation = std::time::Instant::now();
+    assert_eq!(liberee["released"], json!(true));
+    let (film, fin_du_film) = film.await.unwrap();
+    assert_eq!(film.unwrap()["method"], "assemble");
+    assert!(
+        fin_du_film <= apres_liberation,
+        "le film d'abord, la libération ensuite"
+    );
+    assert_eq!(pid(&moteur).await, lui, "le moteur n'a pas été arrêté");
+    // Son tour venu, son délai tient : dépassé, le moteur est arrêté.
+    let options = OptionsDemande {
+        delai: Some(Duration::from_millis(100)),
+        ..OptionsDemande::default()
+    };
+    let refus = moteur
+        .demander(Methode::Preflight, json!({ "attente": 2000 }), options)
+        .await
+        .unwrap_err();
+    assert_eq!(refus.texte(), "Le moteur Python a dépassé le délai.");
+    moteur.demarrer(demarrage()).await.unwrap();
+    assert_ne!(pid(&moteur).await, lui);
+    moteur.fermer().await;
+}
+
+async fn un_film_occupe_le_moteur() {
+    let moteur = demarre("normal").await;
+    assert!(!moteur.etat().busy);
+    let film = {
+        let moteur = moteur.clone();
+        tokio::spawn(async move { demander(&moteur, (Methode::Assemble, json!({ "attente": 300 }))).await })
+    };
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(moteur.etat().busy);
+    let refus = demander(&moteur, (Methode::Generate, json!({}))).await.unwrap_err();
+    assert_eq!(refus.texte(), "Le moteur de génération exécute déjà une tâche.");
+    film.await.unwrap().unwrap();
+    assert!(!moteur.etat().busy);
+    assert_eq!(
+        demander(&moteur, (Methode::Generate, json!({ "seed": 2 })))
+            .await
+            .unwrap()["method"],
+        "generate"
+    );
+    moteur.fermer().await;
+}
+
+async fn une_demande_arretee_dans_la_file_la_quitte() {
+    let moteur = demarre("normal").await;
+    let lui = pid(&moteur).await;
+    let film = {
+        let moteur = moteur.clone();
+        tokio::spawn(async move { demander(&moteur, (Methode::Assemble, json!({ "attente": 500 }))).await })
+    };
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    let annulation = Annulation::new();
+    let verification = {
+        let moteur = moteur.clone();
+        let options = annulable(&annulation);
+        tokio::spawn(async move { moteur.demander(Methode::Preflight, json!({}), options).await })
+    };
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    annulation.annuler();
+    assert_eq!(verification.await.unwrap().unwrap_err().code, Code::GenerationArretee);
+    assert_eq!(film.await.unwrap().unwrap()["method"], "assemble");
+    assert_eq!(pid(&moteur).await, lui, "le moteur n'a pas été arrêté");
+    let vus = demander(&moteur, avec(json!({ "essai": "vus" }))).await.unwrap();
+    assert_eq!(vus["seen"], json!(["diagnostics", "assemble", "diagnostics", "vus"]));
+    assert!(moteur.instantane().inactif);
+    moteur.fermer().await;
+}
+
+async fn ce_qui_attendait_va_au_moteur_qui_revient() {
+    let moteur = demarre("normal").await;
+    let ancien = pid(&moteur).await;
+    let annulation = Annulation::new();
+    let creation = {
+        let moteur = moteur.clone();
+        let options = annulable(&annulation);
+        tokio::spawn(async move {
+            moteur
+                .demander(Methode::Generate, json!({ "attente": 60000 }), options)
+                .await
+        })
+    };
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let film = {
+        let moteur = moteur.clone();
+        tokio::spawn(async move { demander(&moteur, (Methode::Assemble, json!({ "attente": 10 }))).await })
+    };
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    annulation.annuler();
+    assert_eq!(creation.await.unwrap().unwrap_err().code, Code::GenerationArretee);
+    let film = tokio::time::timeout(Duration::from_secs(20), film).await.unwrap();
+    assert_eq!(film.unwrap().unwrap()["method"], "assemble");
+    assert_ne!(pid(&moteur).await, ancien);
+    // Le moteur neuf a reçu le film, jamais la création.
+    let vus = demander(&moteur, avec(json!({ "essai": "vus" }))).await.unwrap();
+    assert_eq!(vus["seen"], json!(["assemble", "diagnostics", "vus"]));
+    moteur.fermer().await;
+}
+
+async fn la_fermeture_repond_a_tout() {
+    let moteur = demarre("normal").await;
+    let film = {
+        let moteur = moteur.clone();
+        tokio::spawn(async move { demander(&moteur, (Methode::Assemble, json!({ "attente": 60000 }))).await })
+    };
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let derriere = {
+        let moteur = moteur.clone();
+        tokio::spawn(async move { moteur.liberer(None, None).await })
+    };
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    moteur.fermer().await;
+    assert!(film.await.unwrap().is_err());
+    assert!(derriere.await.unwrap().is_err());
+    assert!(!moteur.etat().busy);
+
+    // Aucun moteur ne revient pour eux quand celui arrêté exprès ne peut pas repartir.
+    let perdu = Arc::new(AtomicBool::new(false));
+    let moteur = moteur_avec("normal", Duration::from_secs(20), perdu.clone());
+    moteur.demarrer(demarrage()).await.unwrap();
+    let annulation = Annulation::new();
+    let creation = {
+        let moteur = moteur.clone();
+        let options = annulable(&annulation);
+        tokio::spawn(async move {
+            moteur
+                .demander(Methode::Generate, json!({ "essai": "pendre" }), options)
+                .await
+        })
+    };
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let attend = {
+        let moteur = moteur.clone();
+        tokio::spawn(async move { moteur.liberer(None, None).await })
+    };
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    perdu.store(true, Ordering::SeqCst);
+    annulation.annuler();
+    assert_eq!(creation.await.unwrap().unwrap_err().code, Code::GenerationArretee);
+    let refus = tokio::time::timeout(Duration::from_secs(10), attend)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(refus.code, Code::PythonIndisponible);
+    assert!(!moteur.etat().recovering);
+    moteur.fermer().await;
+
+    // Ni quand le moteur s'arrête de lui-même.
+    let moteur = demarre("normal").await;
+    let mourant = {
+        let moteur = moteur.clone();
+        tokio::spawn(async move { demander(&moteur, avec(json!({ "essai": "mourir", "attente": 300 }))).await })
+    };
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let apres = moteur.liberer(None, None).await;
+    for refus in [mourant.await.unwrap().unwrap_err(), apres.unwrap_err()] {
+        assert!(
+            refus.texte().starts_with("Le moteur Python s’est arrêté (3)."),
+            "{}",
+            refus.texte()
+        );
+    }
+    assert!(!moteur.etat().recovering);
+    assert_eq!(moteur.etat().state, EtatMoteur::Unavailable);
+    moteur.fermer().await;
+}
+
+async fn arreter_le_moteur_arrete_ce_qu_il_a_lance() {
+    let moteur = demarre("normal").await;
+    let annulation = Annulation::new();
+    let (progression, mut recue) = mpsc::unbounded_channel();
+    let tache = {
+        let moteur = moteur.clone();
+        let options = OptionsDemande {
+            annulation: Some(annulation.clone()),
+            progression: Some(progression),
+            ..OptionsDemande::default()
+        };
+        tokio::spawn(async move {
+            moteur
+                .demander(
+                    Methode::Assemble,
+                    json!({ "essai": "enfant", "attente": 60000 }),
+                    options,
+                )
+                .await
+        })
+    };
+    let dit = recue.recv().await.unwrap();
+    let enfant = u32::try_from(dit["pid"].as_u64().unwrap()).unwrap();
+    assert!(processus::vivant(enfant), "le programme lancé par le moteur tourne");
+    annulation.annuler();
+    assert_eq!(tache.await.unwrap().unwrap_err().code, Code::GenerationArretee);
+    assert!(attendre_mort(enfant).await, "arrêté avec le moteur");
+    moteur.fermer().await;
+}
+
+type Essai = fn() -> BoxFuture<'static, ()>;
+
+fn main() -> ExitCode {
+    if let Ok(mode) = std::env::var(MODE) {
+        return faux_moteur(&mode);
+    }
+    let arguments: Vec<OsString> = std::env::args_os().collect();
+    if arguments.get(1).is_some_and(|premier| premier == "garde") {
+        #[cfg(unix)]
+        {
+            let separation = arguments.iter().position(|argument| argument == "--").unwrap();
+            let serveur: u32 = arguments[separation - 1].to_str().unwrap().parse().unwrap();
+            let code = processus::garde::garder(serveur, &arguments[separation + 1], &arguments[separation + 2..]);
+            return ExitCode::from(u8::try_from(code).unwrap_or(1));
+        }
+        #[cfg(not(unix))]
+        return ExitCode::FAILURE;
+    }
+    // Sous Linux et Mac, ce programme garde aussi ses faux moteurs (`moodix garde` dans Moodix).
+    processus::definir_gardien(std::env::current_exe().unwrap(), vec!["garde".into()]);
+    let filtre = arguments.iter().skip(1).find_map(|argument| {
+        let argument = argument.to_str()?;
+        (!argument.starts_with('-')).then(|| argument.to_owned())
+    });
+    let essais: [(&str, Essai); 11] = [
+        ("poignee_progression_liberation_et_fermeture", || {
+            Box::pin(poignee_progression_liberation_et_fermeture())
+        }),
+        ("une_creation_arretee_rend_la_carte_avant_de_repondre", || {
+            Box::pin(une_creation_arretee_rend_la_carte_avant_de_repondre())
+        }),
+        ("les_echecs_au_demarrage_disent_leur_raison", || {
+            Box::pin(les_echecs_au_demarrage_disent_leur_raison())
+        }),
+        ("fermer_pendant_la_poignee_arrete_le_demarrage", || {
+            Box::pin(fermer_pendant_la_poignee_arrete_le_demarrage())
+        }),
+        ("une_bibliotheque_qui_ne_s_importe_pas_est_dite", || {
+            Box::pin(une_bibliotheque_qui_ne_s_importe_pas_est_dite())
+        }),
+        ("une_demande_derriere_une_longue_attend_son_tour", || {
+            Box::pin(une_demande_derriere_une_longue_attend_son_tour())
+        }),
+        ("un_film_occupe_le_moteur", || Box::pin(un_film_occupe_le_moteur())),
+        ("une_demande_arretee_dans_la_file_la_quitte", || {
+            Box::pin(une_demande_arretee_dans_la_file_la_quitte())
+        }),
+        ("ce_qui_attendait_va_au_moteur_qui_revient", || {
+            Box::pin(ce_qui_attendait_va_au_moteur_qui_revient())
+        }),
+        ("la_fermeture_repond_a_tout", || Box::pin(la_fermeture_repond_a_tout())),
+        ("arreter_le_moteur_arrete_ce_qu_il_a_lance", || {
+            Box::pin(arreter_le_moteur_arrete_ce_qu_il_a_lance())
+        }),
+    ];
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let mut echecs = 0;
+    let mut passes = 0;
+    for (nom, essai) in essais {
+        if filtre.as_deref().is_some_and(|filtre| !nom.contains(filtre)) {
+            continue;
+        }
+        let resultat =
+            runtime.block_on(async { tokio::time::timeout(Duration::from_secs(90), tokio::spawn(essai())).await });
+        match resultat {
+            Ok(Ok(())) => {
+                passes += 1;
+                println!("essai {nom} ... ok");
+            }
+            Ok(Err(panique)) => {
+                echecs += 1;
+                println!("essai {nom} ... ÉCHEC : {panique}");
+            }
+            Err(_) => {
+                echecs += 1;
+                println!("essai {nom} ... ÉCHEC : plus de 90 s");
+            }
+        }
+    }
+    println!("{passes} passés, {echecs} en échec");
+    if echecs == 0 {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
