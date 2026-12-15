@@ -738,19 +738,18 @@ impl Conduite {
             let demande = self.demande_au_modele(&compteurs, muet, distant);
             let catalogue = self.services.modeles.catalogue().await?;
             self.ecrire(EtatTour::Modele, None, false).await?;
-            let place = self
-                .services
-                .file
-                .prendre(
+            // Sa place attendue derrière la réponse d'une autre conversation : « Arrêter » la quitte aussitôt.
+            let place = tokio::select! {
+                prise = self.services.file.prendre(
                     moodix_core::file::Demande::new(
                         moodix_core::file::Genre::ReponseChat,
                         &self.services.modeles.lieux_d_une_reponse(),
                         true,
                     ),
                     Politique::Attendre,
-                )
-                .await
-                .map_err(|_| Arret::Arrete)?;
+                ) => prise.map_err(|_| Arret::Arrete)?,
+                () = annulation.annulee() => return Err(Arret::Arrete),
+            };
             let mut lectures = compteurs.lectures_comptees;
             let mut relais = RelaisDuFil {
                 fil: self.services.fil.clone(),

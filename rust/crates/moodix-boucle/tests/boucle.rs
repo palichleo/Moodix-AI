@@ -332,6 +332,35 @@ async fn une_question_entre_deux_prises_attend_sa_reponse_puis_le_modele_reprend
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn arrete_pendant_qu_il_attend_sa_place_il_s_arrete_aussitot() {
+    let monde = monde(vec![Ecrite::Morceaux(vec![texte("Bonjour."), fin("stop")])]);
+    // La réponse d'une autre conversation tient le modèle de chat.
+    let tenue = monde
+        .services
+        .file
+        .prendre(
+            moodix_core::file::Demande::new(
+                moodix_core::file::Genre::ReponseChat,
+                &[(Lieu::ModeleChat, Acces::Seul)],
+                true,
+            ),
+            moodix_core::file::Politique::SiLibre,
+        )
+        .await
+        .unwrap();
+    let vue = monde.boucle.commencer(nouveau("Bonjour ?")).await.unwrap();
+    let id = vue["id"].as_str().unwrap().to_string();
+    attendre_l_etat(&monde.boucle, &id, "modele").await;
+    monde.boucle.arreter(&id).await.unwrap();
+    attendre_l_etat(&monde.boucle, &id, "interrompu").await;
+    assert!(
+        monde.modele.recus.lock().unwrap().is_empty(),
+        "le modèle n'est jamais demandé"
+    );
+    drop(tenue);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn deux_refus_puis_plus_d_outil() {
     let mauvais = || {
         Ecrite::Morceaux(vec![
