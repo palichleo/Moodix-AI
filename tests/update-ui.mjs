@@ -321,3 +321,22 @@ test('(0.6.803) the block of the update: two fixed rows in every state, a few wo
     [false, '0.6.999', ' est disponible'],
   );
 });
+
+test('a program of development (x.y.z-dev) is older than its release and than any newer version', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const { runInNewContext } = await import('node:vm');
+  const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const from = source.indexOf('function newerThanInstalled('),
+    state = { version: '' },
+    context = { state };
+  runInNewContext(source.slice(from, source.indexOf('\n}', from) + 2) + ';this.newer = newerThanInstalled;', context);
+  const newer = (installed, offered) => ((state.version = installed), context.newer(offered));
+  assert.equal(newer('0.7.0-dev', '9.9.999'), true);
+  assert.equal(newer('0.7.0-dev', '0.7.0'), true);
+  assert.equal(newer('0.7.0', '0.7.0-dev'), false);
+  assert.equal(newer('0.7.0-dev', '0.7.0-dev'), false);
+  assert.equal(newer('0.7.0-dev', '0.6.999'), false);
+  assert.equal(newer('0.6.947', '0.6.948'), true);
+  assert.equal(newer('0.6.947', '0.6.947'), false);
+  assert.equal(newer('0.6.947', 'b13010'), false);
+});

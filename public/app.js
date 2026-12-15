@@ -1784,13 +1784,19 @@ function raisedOver(form) {
   return box.right > page.clientWidth - 16 - 232 - 8 ? Math.ceil(page.clientHeight - top + 12) : 0;
 }
 
-/** Whether `version` (x.y.z) is newer than the one installed: an update is offered only then. */
+/**
+ * Whether `version` (x.y.z) is newer than the one installed: an update is offered only then. (Réécriture en Rust) The
+ * program of development says x.y.z-dev: before x.y.z, never newer than another of its kind.
+ */
 function newerThanInstalled(version) {
-  const parts = value => (/^\d+\.\d+\.\d+$/.test(String(value ?? '')) ? String(value).split('.').map(Number) : null),
+  const parts = value => {
+      const found = /^(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?$/.exec(String(value ?? ''));
+      return found ? [Number(found[1]), Number(found[2]), Number(found[3]), found[4] ? 0 : 1] : null;
+    },
     next = parts(version),
     installed = parts(state.version);
   if (!next || !installed) return false;
-  for (let index = 0; index < 3; index++) if (next[index] !== installed[index]) return next[index] > installed[index];
+  for (let index = 0; index < 4; index++) if (next[index] !== installed[index]) return next[index] > installed[index];
   return false;
 }
 
