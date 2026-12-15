@@ -126,7 +126,12 @@ fn corps_entier(cas: &Value, familles: &moodix_models::familles::Familles) -> St
         Err(probleme) => return format!("ERREUR {}", probleme.texte()),
     };
     let workflows = cas["workflows"].as_array().cloned().unwrap_or_default();
-    let references = cas["references"].as_array().cloned().unwrap_or_default();
+    let references: Vec<_> = cas["references"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(article_de)
+        .collect();
     let creations = cas["runs"].as_array().cloned().unwrap_or_default();
     let prises = cas["takes"].as_array().cloned().unwrap_or_default();
     let ailleurs_donnes = cas["elsewhere"].clone();
@@ -202,4 +207,19 @@ fn corps_entier(cas: &Value, familles: &moodix_models::familles::Familles) -> St
         }
     };
     ecrire(&json!({"sent": ecrire(&envoye), "film": film_demande}))
+}
+
+/// Une référence du cas, comme le store la donne (`uses`, `usedAt` à part).
+fn article_de(item: &Value) -> moodix_store::references::Article {
+    let mut montre = item.as_object().cloned().unwrap_or_default();
+    let usages = montre.shift_remove("uses").and_then(|u| u.as_i64()).unwrap_or(0);
+    let date = montre
+        .shift_remove("usedAt")
+        .and_then(|d| d.as_str().map(str::to_string))
+        .unwrap_or_default();
+    moodix_store::references::Article {
+        montre,
+        utilisations: usages,
+        dernier_usage: date,
+    }
 }

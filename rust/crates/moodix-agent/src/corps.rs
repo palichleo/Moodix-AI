@@ -231,7 +231,7 @@ pub struct Contexte<'a> {
     /// La demande de la page (`body`).
     pub demande: &'a Value,
     /// Les références actives du projet, rangées (`resources.catalog`, après `prune`), avec `uses` et `usedAt`.
-    pub references: &'a [Value],
+    pub references: &'a [moodix_store::references::Article],
     /// Les créations de la conversation, la corbeille comprise (`gallery.list`), les plus récentes d'abord.
     pub creations: &'a [Value],
     /// Les prises du projet par leur numéro (`projectTakes`).
@@ -412,7 +412,7 @@ pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
     if contexte.creations_offertes && outils_permis && contexte.tours < contexte.tours_max {
         let disponibles = json!({
             "images": images_jointes(messages_page),
-            "resources": contexte.references.iter().map(|item| {
+            "resources": crate::references::montres(contexte.references).iter().map(|item| {
                 let mut objet = Map::new();
                 for cle in ["id", "type", "reference"] {
                     if let Some(v) = champ(Some(item), cle) { objet.insert(cle.into(), v.clone()); }
@@ -448,7 +448,7 @@ pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
         }
     } else if !contexte.references.is_empty() && contexte.vision && lectures_permises {
         definitions.push(outil_references_local(
-            contexte.references,
+            &crate::references::montres(contexte.references),
             LECTURES_PAR_TOUR - contexte.lectures,
         ));
     }
