@@ -18,6 +18,7 @@ moodix-engines = { path = "crates/moodix-engines" }
 moodix-create = { path = "crates/moodix-create" }
 moodix-server = { path = "crates/moodix-server" }
 moodix-net = { path = "crates/moodix-net" }
+moodix-media = { path = "crates/moodix-media" }
 
 # La bibliothèque des modèles (étape 3) : les familles et les workflows typés, leurs clés dans leur ordre.
 indexmap = { version = "2", features = ["serde"] }
@@ -48,6 +49,10 @@ rand = "0.9"
 # Les téléchargements (moodix-net) : rustls avec ring (ni aws-lc ni cmake), les racines de confiance du système.
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "stream"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+# Les médias (moodix-media) : les archives de FFmpeg téléchargées (zip pour Windows et Mac, tar.xz pour Linux).
+lzma-rs = "0.3"
+tar = { version = "0.4", default-features = false }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 rusqlite = { version = "0.41", features = ["bundled", "backup"] }
 # Les modèles (moodix-models) : les motifs qui reconnaissent les fichiers d'une famille.
 regex = "1"

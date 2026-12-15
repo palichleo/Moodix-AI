@@ -24,8 +24,8 @@ use windows_sys::Win32::System::JobObjects::{
     SetInformationJobObject, TerminateJobObject,
 };
 use windows_sys::Win32::System::Threading::{
-    CREATE_NO_WINDOW, CREATE_SUSPENDED, OpenProcess, OpenThread, PROCESS_QUERY_LIMITED_INFORMATION,
-    PROCESS_SYNCHRONIZE, ResumeThread, THREAD_SUSPEND_RESUME, WaitForSingleObject,
+    CREATE_NO_WINDOW, CREATE_SUSPENDED, IDLE_PRIORITY_CLASS, OpenProcess, OpenThread,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, ResumeThread, THREAD_SUSPEND_RESUME, WaitForSingleObject,
 };
 
 use super::{Commande, Enfant};
@@ -163,7 +163,12 @@ fn relacher(pid: u32) -> io::Result<()> {
 pub(super) fn lancer(commande: &Commande) -> io::Result<Enfant> {
     let travail = Travail::new()?;
     let mut tokio = commande.pour_tokio(&commande.programme, &[]);
-    tokio.creation_flags(CREATE_NO_WINDOW | CREATE_SUSPENDED);
+    let priorite = if commande.priorite_basse {
+        IDLE_PRIORITY_CLASS
+    } else {
+        0
+    };
+    tokio.creation_flags(CREATE_NO_WINDOW | CREATE_SUSPENDED | priorite);
     let mut enfant = tokio.spawn()?;
     let pid = enfant.id().unwrap_or_default();
     let lie = match enfant.raw_handle() {

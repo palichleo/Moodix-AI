@@ -8,7 +8,7 @@ pub mod donnees;
 mod installation;
 pub mod llama;
 pub mod machine;
-mod medias;
+pub mod medias;
 pub mod modeles;
 pub mod moteur_python;
 mod moteurs;

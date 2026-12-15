@@ -98,6 +98,19 @@ FFmpeg comes with two of these packages, and neither copy is distributed with Mo
 
 An archive that shipped this Python environment together with Moodix would therefore distribute GPL libraries combined with the engine, which a noncommercial or proprietary license does not fit: the environment must stay a download made on the user's computer, or video reading must first go through the FFmpeg executable. This is the project's own reading, not legal advice.
 
+### FFmpeg for the Rust server (`rust/crates/moodix-media`)
+
+The Rust server writes the films of the Bobine, reads the wave and the pictures of a take, the first or last picture of a video and the sounds brought from the computer with the FFmpeg executables (`ffmpeg`, `ffprobe`), run as separate programs: FFmpeg is never linked into Moodix nor loaded into its process, and it is never added to the repository. On first use it is either the FFmpeg already installed on the system (when it is version 7 or later with libx264, aac and the filters Moodix uses), or downloaded by Moodix on the user's computer into the data folder (`engines/ffmpeg/<version>/`), from the builds that ffmpeg.org links to, at a fixed version whose SHA-256 is checked before anything is unpacked:
+
+| Systems                              | Build                                                                                                     | License                                                                                    |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Windows x64, Linux x64, Linux arm64  | FFmpeg n8.1.3 (release/8.1), BtbN FFmpeg-Builds `autobuild-2026-11-30-12-45`, `gpl` variant (https://github.com/BtbN/FFmpeg-Builds) | GPL (FFmpeg built with `--enable-gpl` for libx264 and the other GPL parts; its `LICENSE.txt`, kept beside the executables, says which version) |
+| macOS (Intel; Apple Silicon through Rosetta) | FFmpeg 8.1 static build of evermeet.cx (https://evermeet.cx/ffmpeg/)                              | GPL (built with `--enable-gpl`, libx264 among others)                                     |
+
+These executables are the unmodified builds of those projects; their sources are those of FFmpeg 8.1 (https://ffmpeg.org/download.html) and of the libraries each build lists. Moodix passes them file names and numbers on their command line and reads what they write: the GPL of FFmpeg does not extend to Moodix through that use. A Moodix installer that ships FFmpeg itself, instead of downloading it, would have to give its license and offer its sources with it. This is the project's own reading, not legal advice.
+
+To unpack those archives the server is built with the Rust libraries `zip` (MIT), `lzma-rs` (MIT) and `tar` (MIT or Apache-2.0). The four watermark pictures of the exports (`rust/crates/moodix-media/filigranes/`) are Moodix's own, the same as `runner/video/watermark/`.
+
 ### npm packages (Claude, optional)
 
 Claude is asked through Anthropic's official library. It is not distributed with the sources: the application installs it with npm into `node_modules/` the first time the user chooses Claude (Paramètres › Moodix AI), at the versions locked in `package-lock.json`, without running any install script.
