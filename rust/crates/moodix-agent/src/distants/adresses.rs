@@ -37,7 +37,9 @@ impl Adresses {
         if let Ok(base) = std::env::var(VARIABLE) {
             match Adresses::du_faux(&base) {
                 Some(adresses) => {
-                    tracing::warn!("Fournisseurs distants : le faux, à {base} ({VARIABLE})");
+                    // Sans « http:// » : le juge lit la première adresse écrite comme celle du serveur.
+                    let ou = base.trim_start_matches("http://");
+                    tracing::warn!("Fournisseurs distants : le faux, sur {ou} ({VARIABLE})");
                     return adresses;
                 }
                 None => tracing::warn!("{VARIABLE} ignorée : seule une adresse http://127.0.0.1:<port> est acceptée"),

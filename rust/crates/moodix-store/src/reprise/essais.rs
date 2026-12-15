@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 
+use moodix_core::coffre::{CoffreEnMemoire, NomDeCle};
 use serde_json::json;
 
 use super::*;
@@ -171,8 +172,6 @@ fn ancien(racine: &Path) -> PathBuf {
         &data.join("models.json"),
         br#"{"version":1,"models":[{"modelPath":"F:/modeles/x.gguf","projectorPath":"","name":"X"}],"excluded":[]}"#,
     );
-    // Ce qui ne se lit jamais : les clés et les comptes.
-    ecrire(&data.join("remote-llm-keys.json"), b"{\"secret\":1}");
     ancien
 }
 
@@ -193,7 +192,7 @@ fn un_ancien_dossier_est_repris_entier_sans_etre_touche() {
     let ancien = ancien(racine.path());
     let avant = instantane(&ancien);
     let cible = Dossiers::depuis(racine.path().join("nouveau"), None, PathBuf::new());
-    let faite = reprendre(&ancien, &cible).unwrap();
+    let faite = reprendre(&ancien, &cible, &CoffreEnMemoire::default()).unwrap();
     assert_eq!(instantane(&ancien), avant, "l'ancien dossier a changé");
     let rapport = &faite.rapport;
     assert_eq!(rapport.compte("conversations", "reprises"), 2);
@@ -294,14 +293,19 @@ fn une_base_deja_la_n_est_jamais_remplacee_et_une_reprise_relancee_ne_recopie_qu
     let racine = tempfile::tempdir().unwrap();
     let ancien = ancien(racine.path());
     let cible = Dossiers::depuis(racine.path().join("nouveau"), None, PathBuf::new());
-    let premiere = reprendre(&ancien, &cible).unwrap();
+    let premiere = reprendre(&ancien, &cible, &CoffreEnMemoire::default()).unwrap();
     let copies = premiere.rapport.compte("medias", "copies");
     assert!(copies > 0);
-    assert_eq!(reprendre(&ancien, &cible).unwrap_err().code, Code::RepriseBaseExistante);
+    assert_eq!(
+        reprendre(&ancien, &cible, &CoffreEnMemoire::default())
+            .unwrap_err()
+            .code,
+        Code::RepriseBaseExistante
+    );
     // Une reprise interrompue après ses copies : la base retirée, les médias restés.
     fs::remove_file(&premiere.base).unwrap();
     fs::write(cible.sorties.join("image").join("b.png.reprise-tmp"), b"moit").unwrap();
-    let seconde = reprendre(&ancien, &cible).unwrap();
+    let seconde = reprendre(&ancien, &cible, &CoffreEnMemoire::default()).unwrap();
     assert_eq!(seconde.rapport.compte("medias", "copies"), 0);
     assert_eq!(seconde.rapport.compte("medias", "deja-la"), copies);
 }
@@ -311,7 +315,9 @@ fn un_dossier_qui_n_est_pas_un_ancien_moodix_est_refuse() {
     let racine = tempfile::tempdir().unwrap();
     let cible = Dossiers::depuis(racine.path().join("nouveau"), None, PathBuf::new());
     assert_eq!(
-        reprendre(&racine.path().join("rien"), &cible).unwrap_err().code,
+        reprendre(&racine.path().join("rien"), &cible, &CoffreEnMemoire::default())
+            .unwrap_err()
+            .code,
         Code::RepriseSourceIntrouvable
     );
     assert!(!cible.base().exists());
@@ -335,7 +341,7 @@ fn sans_compteurs_les_prises_d_avant_sont_numerotees_une_fois() {
     .unwrap();
     fs::remove_dir_all(ancien.join("history").join(SAINE).join("corbeille-prises")).unwrap();
     let cible = Dossiers::depuis(racine.path().join("nouveau"), None, PathBuf::new());
-    let faite = reprendre(&ancien, &cible).unwrap();
+    let faite = reprendre(&ancien, &cible, &CoffreEnMemoire::default()).unwrap();
     assert_eq!(faite.rapport.compte("prises", "numerotees"), 2);
     let base = Base::ouvrir(&faite.base).unwrap();
     let connexion = base.tenir();
@@ -366,7 +372,7 @@ fn un_dossier_de_donnees_donne_a_l_application_d_avant_se_reprend_aussi() {
         ),
     );
     let cible = Dossiers::depuis(racine.path().join("nouveau"), None, PathBuf::new());
-    let faite = reprendre(&ancien, &cible).unwrap();
+    let faite = reprendre(&ancien, &cible, &CoffreEnMemoire::default()).unwrap();
     assert_eq!(faite.rapport.compte("reglages", "config"), 1);
     assert_eq!(faite.rapport.compte("conversations", "reprises"), 1);
     // Le dossier ne tient que des réglages : c'est un ancien dossier quand même.
@@ -374,10 +380,92 @@ fn un_dossier_de_donnees_donne_a_l_application_d_avant_se_reprend_aussi() {
     ecrire(&seul.join("generation.json"), br#"{"enabled":true}"#);
     let autre = Dossiers::depuis(racine.path().join("autre"), None, PathBuf::new());
     assert_eq!(
-        reprendre(&seul, &autre)
+        reprendre(&seul, &autre, &CoffreEnMemoire::default())
             .unwrap()
             .rapport
             .compte("reglages", "generation"),
         1
     );
+}
+
+#[test]
+fn les_cles_et_les_comptes_vont_au_coffre_jamais_dans_la_base() {
+    let racine = tempfile::tempdir().unwrap();
+    let ancien = ancien(racine.path());
+    let data = ancien.join("data");
+    let (routeur, autre, double, seule) = (
+        "55555555-0000-4000-8000-000000000001",
+        "55555555-0000-4000-8000-000000000002",
+        "55555555-0000-4000-8000-000000000003",
+        "55555555-0000-4000-8000-000000000004",
+    );
+    let connexions = json!({ "version": 1, "active": autre, "connections": [
+        { "id": routeur, "name": "OpenRouter", "preset": "openrouter", "baseUrl": "https://openrouter.ai/api/v1", "model": "openrouter/free", "vision": false, "contextSize": 131072 },
+        { "id": autre, "name": "Mistral", "preset": "mistral", "baseUrl": "https://api.mistral.ai/v1", "model": "m", "vision": true, "contextSize": 131072, "effort": "high" },
+        { "id": double, "name": "OpenRouter", "preset": "openrouter", "baseUrl": "https://openrouter.ai/api/v1", "model": "n", "vision": false, "contextSize": 131072 },
+    ] });
+    ecrire(&data.join("remote-llms.json"), connexions.to_string().as_bytes());
+    ecrire(
+        &data.join("remote-llm-keys.json"),
+        json!({ routeur: "sk-or-v1-faux-0001", autre: "sk-faux-mistral", double: "sk-or-v1-faux-0002", seule: "sk-orpheline" })
+            .to_string()
+            .as_bytes(),
+    );
+    ecrire(
+        &data.join("cloud-keys.json"),
+        br#"{"runware":"rw-faux-0001","autre":"x"}"#,
+    );
+    ecrire(
+        &data.join("huggingface-token"),
+        b"  hf_fauxjeton0001
+",
+    );
+    ecrire(
+        &data.join("chatgpt-account.json"),
+        br#"{"access_token":"faux-acces","refresh_token":"faux-renouvellement"}"#,
+    );
+    let avant = instantane(&ancien);
+    let cible = Dossiers::depuis(racine.path().join("nouveau"), None, PathBuf::new());
+    let coffre = CoffreEnMemoire::default();
+    // Une clé déjà dans le coffre y reste.
+    coffre.ecrire(NomDeCle::Runware, "rw-deja-la").unwrap();
+    let faite = reprendre(&ancien, &cible, &coffre).unwrap();
+    assert_eq!(instantane(&ancien), avant, "l'ancien dossier a changé");
+    let lu = |nom| coffre.lire(nom).unwrap();
+    assert_eq!(lu(NomDeCle::OpenRouter).as_deref(), Some("sk-or-v1-faux-0001"));
+    assert_eq!(
+        lu(NomDeCle::Connexion(uuid::Uuid::parse_str(autre).unwrap())).as_deref(),
+        Some("sk-faux-mistral")
+    );
+    assert_eq!(lu(NomDeCle::HuggingFace).as_deref(), Some("hf_fauxjeton0001"));
+    assert_eq!(lu(NomDeCle::Runware).as_deref(), Some("rw-deja-la"));
+    let compte: Value = serde_json::from_str(&lu(NomDeCle::ChatGpt).unwrap()).unwrap();
+    assert_eq!(compte["refresh_token"], "faux-renouvellement");
+    let rapport = &faite.rapport;
+    assert_eq!(
+        (rapport.compte("cles", "reprises"), rapport.compte("cles", "deja-la")),
+        (4, 1)
+    );
+    // La seconde connexion OpenRouter, la clé sans connexion, le fournisseur inconnu : écartés et dits.
+    assert_eq!(rapport.ecartes("cles"), 3);
+    let dit = rapport.json().to_string();
+    for valeur in ["sk-", "hf_", "rw-", "faux-acces"] {
+        assert!(!dit.contains(valeur), "une valeur dans le rapport");
+    }
+    // Les connexions dans la base, sans aucune clé.
+    let base = Base::ouvrir(&faite.base).unwrap();
+    let gardees = crate::reglages::lire_dans(&base.tenir(), crate::reglages::Cle::Distants)
+        .unwrap()
+        .unwrap();
+    assert_eq!(gardees, connexions);
+    assert_eq!(rapport.compte("reglages", "connexions-distantes"), 3);
+    let tout: String = base
+        .tenir()
+        .prepare("SELECT json FROM reglages")
+        .unwrap()
+        .query_map([], |ligne| ligne.get::<_, String>(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert!(!tout.contains("sk-") && !tout.contains("hf_") && !tout.contains("faux-acces"));
 }

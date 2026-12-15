@@ -132,7 +132,7 @@ async function derouler(scenario, sorte, choix, racine, relais) {
   const dossier = await mkdtemp(join(racine, `${scenario.nom}-${sorte}-`));
   const dossiers = await preparer(dossier, scenario.preparation ?? 'vide', { relais, faux: join(ici, 'faux') });
   const distant = await lancerDistant(dossiers.journal);
-  const serveur = await demarrer(sorte === 'nouveau' ? 'nouveau' : 'ancien', dossiers, { depot, moodix: choix.nouveau });
+  const serveur = await demarrer(sorte === 'nouveau' ? 'nouveau' : 'ancien', dossiers, { depot, moodix: choix.nouveau, fournisseurs: distant.base });
   const ctx = normaliser.contexte([
     [dossiers.donnees, '<donnees>'],
     // La base du nouveau serveur, faite par sa reprise du dossier préparé : les mêmes données pour la page.

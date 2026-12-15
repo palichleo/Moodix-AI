@@ -44,6 +44,8 @@ pub struct Interieur {
     pub machine: crate::routes::machine::Machine,
     /// Les builds de llama.cpp (moodix-models).
     pub llama: crate::routes::llama::Llama,
+    /// Les modèles de chat distants et les comptes de l'utilisateur (moodix-agent).
+    pub distants: Arc<crate::routes::distants::Distants>,
 }
 
 impl Etat {

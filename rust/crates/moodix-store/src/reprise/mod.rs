@@ -14,9 +14,9 @@
 //!    rapport de la reprise (table `reprises`) dit combien de chaque chose a été lu, repris, écarté, et pourquoi.
 //!    La version précédente d'une conversation illisible (`conversation.json.prev`) est reprise comme
 //!    l'ancien serveur l'aurait fait.
-//! 6. Les clés d'API et les comptes (`*keys*`, `*account*`, `*token*`) vont dans le coffre du système, jamais
-//!    dans la base ; sans coffre, dans le repli décrit par rust/ARCHITECTURE.md (« Clés d'API »), et le rapport
-//!    le dit. Cette partie de la reprise est une autre étape : rien ici ne lit ces fichiers.
+//! 6. Les clés d'API et les comptes (`remote-llm-keys.json`, `cloud-keys.json`, `huggingface-token`,
+//!    `chatgpt-account.json`) vont dans le coffre du système (`cles`), jamais dans la base ; sans coffre, dans
+//!    le repli décrit par rust/ARCHITECTURE.md (« Clés d'API »). Le rapport dit combien, jamais une valeur.
 //! 7. Les numéros des prises et les compteurs des projets sont gardés tels quels : « PRISE 32 » reste la prise 32.
 //!
 //! Le déroulé : chaque partie dit les médias qu'elle copie (`medias`), le cadre additionne leur taille, vérifie la
@@ -32,6 +32,7 @@ mod reglages;
 // Les fiches des références, des bobines, de la Distribution et des vignettes : elles lisent `data/` de l'ancien
 // dossier (le dossier des données de l'application d'avant).
 mod bobines;
+mod cles;
 mod distribution;
 mod references;
 mod vignettes;
@@ -42,6 +43,7 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 use moodix_core::chemins::Dossiers;
+use moodix_core::coffre::Coffre;
 use moodix_core::{Code, Probleme};
 use rusqlite::params;
 use serde_json::{Value, json};
@@ -152,8 +154,8 @@ pub(crate) fn dossier_data(ancien: &Path) -> PathBuf {
 }
 
 /// Reprend l'ancien dossier `ancien` (celui de l'application d'avant, avec `history/`, `output/`, `data/`) dans
-/// le dossier de données `cible`, qui n'a pas encore de base.
-pub fn reprendre(ancien: &Path, cible: &Dossiers) -> Result<Faite, Probleme> {
+/// le dossier de données `cible`, qui n'a pas encore de base ; ses clés et ses comptes dans `coffre`.
+pub fn reprendre(ancien: &Path, cible: &Dossiers, coffre: &dyn Coffre) -> Result<Faite, Probleme> {
     if !est_un_ancien_dossier(ancien) {
         return Err(Probleme::new(Code::RepriseSourceIntrouvable).avec("chemin", ancien.display()));
     }
@@ -172,6 +174,7 @@ pub fn reprendre(ancien: &Path, cible: &Dossiers) -> Result<Faite, Probleme> {
     copies.extend(distribution::medias(&data, cible, &mut rapport)?);
     copies.extend(vignettes::medias(&data, cible, &mut rapport)?);
     copier(&copies, &cible.donnees, &mut rapport)?;
+    cles::vers_le_coffre(&data, coffre, &mut rapport);
     let en_cours = PathBuf::from(format!("{}.reprise", base.display()));
     retirer_base(&en_cours);
     let resultat = ecrire_la_base(ancien, cible, &en_cours, &mut rapport);
@@ -202,6 +205,7 @@ fn ecrire_la_base(ancien: &Path, cible: &Dossiers, chemin: &Path, rapport: &mut 
         let mut connexion = base.tenir();
         let transaction = connexion.transaction().sql()?;
         reglages::reprendre(&transaction, ancien, cible, rapport)?;
+        cles::connexions_dans_la_base(&transaction, &dossier_data(ancien), rapport)?;
         conversations::reprendre(&transaction, ancien, cible, rapport)?;
         prises::reprendre(&transaction, ancien, cible, rapport)?;
         let data = dossier_data(ancien);
