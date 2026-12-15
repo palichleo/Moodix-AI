@@ -12,6 +12,7 @@ pub mod donnees;
 mod installation;
 pub mod llama;
 pub mod machine;
+pub mod maquette;
 pub mod medias;
 pub mod modeles;
 pub mod moteur_python;
@@ -42,6 +43,7 @@ pub fn routeur(etat: Etat) -> Router {
         .merge(catalogue::routes())
         .merge(moteur_python::routes())
         .merge(creation::routes())
+        .merge(maquette::routes())
         .merge(cloud::routes())
         .merge(agent::routes())
         .merge(distants::routes())

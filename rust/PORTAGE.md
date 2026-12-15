@@ -530,7 +530,7 @@ maquette par `maquette::Moteur` : la boucle, la création et les routes les impl
 | `lib/refilm.mjs` | `passages/refilm.rs` (`bornes`, `camera`, `clip`, `format`, `taille`, `parametres`, `CameraDemandee::fiche`, `prompt`, `decimal`, `trop_long`) | une fiche dont les nombres sont des textes (`"241"`) : JavaScript les additionnait en texte, ici ils ne comptent pas |
 | `public/camera-orbit.mjs` — `orbitBounds`, `orbitZone`, `orbitWorst`, `orbitRefusal`, `ORBIT_WARNS` | `passages/orbite.rs` | le dessin, le brouillon, les tailles proposées (`refilmSizes`) : la page |
 | `lib/remake.mjs`, `public/take-remake.mjs` | `passages/refaire.rs` (`retenue`, `verbe`, `refilm_de_nouveau`, `arguments`, `changements`) | `family()` qui lève « Unsupported pipeline » : gardé (code `pipeline-non-pris-en-charge`) |
-| `lib/maquette.mjs` | `passages/maquette.rs` (`Maquette`, `lire_images`, `reference_de_source`, `par_taille`, `profondeur`, `fiche_layout`, `fiche_ic_de_taille`) | `generation.makeScene`, `encodeGuide`, `foldersOf`, `original` : le trait `Moteur` ; `GUIDE_MOST_BYTES` sert la route |
+| `lib/maquette.mjs` | `passages/maquette.rs` (`Maquette`, `lire_images`, `reference_de_source`, `par_taille`, `profondeur`, `fiche_layout`, `fiche_ic_de_taille`) | `generation.makeScene`, `encodeGuide`, `foldersOf`, `foldersNamed`, `original` : le trait `Moteur`, mis en œuvre par le serveur (`routes/maquette.rs`, `MoteurDeMaquette` : `MoteurPython::faire_scene` (180 s, 503 sans moteur prêt) et `encoder_guide` (`python -s -m runner.video.guide`, comme l'ancien), `DossiersModeles::dossiers_sous`, `Createur::fichier_de`) ; `GUIDE_MOST_BYTES` sert la route |
 | `lib/model-prompt.mjs` (`adaptTools`, `canSay`, `cloudCallName`…) | — | **porté par l'autre partie de l'agent** (`table.rs`, `directeur.rs`), avec model-table et model-director : il ne se sépare pas d'eux |
 
 Décidé pour tout le module :
@@ -544,8 +544,8 @@ Décidé pour tout le module :
   `orbite-*`, `refaire-*`, `maquette-*`, `iclora-*`…), y compris celles des routes de ces passages (« Écrivez d'abord
   quelques mots à enrichir. », « Demande invalide. »…), pour qui les portera.
 - Les routes restent dans `NON_PORTEES` : `POST /api/history/title`, `/api/studio/enrich`, `/api/montages/describe`,
-  `/api/montages/arrange` (agent.rs) ; `GET /api/studio/maquette`, `GET /api/studio/scene/{scene}`,
-  `POST /api/studio/scene`, `/api/studio/guide`, `/api/tools/remake`, `/api/tools/animate` (creation.rs).
+  `/api/montages/arrange` (agent.rs) ; `/api/tools/animate` (creation.rs). La maquette (`/api/studio/maquette`, `/scene`, `/scene/{scene}`,
+  `/guide`) : portée, `routes/maquette.rs` ; une clé de scène qui n’en est pas une dit « Maquette introuvable. » (404) au lieu de « Route introuvable. ».
 
 ### Essais de ces modules
 
@@ -632,7 +632,7 @@ trop grande, d'une autre forme, hors des bornes, trop près, sans caméra, une i
 | `lib/tool-catalog.mjs` — `route`, `sources`, `assign`, `#componentsFor`, `#lorasFor`, `framesFor`, `lengthsOf`, `overlapOf`, `verbSlots`, `fitInputs`, `apartInputs`, `openRoles`, `referenceOf`, `leftWhy`, `heldWarning`, `heldNote`, `studio`, `actions`, `animation`, `videoModels`, `choices`, `room`, `lengths`, `lacking`, `finishOf`, `cameraSettings`, `studioSetting`, `stagesOf`, `settingInput`, `workflowLoras` | `moodix-agent/src/catalogue/` (`entrees.rs`, `route.rs`, `studio.rs`), des fonctions pures : le média et l'origine des sources se lisent par l'appelant entre `sources` et `router` | `definitions` et ce qu'elles lisent : l'agent du texte (`catalogue.rs`) ; `room` rend la valeur entière (`here`, `none`, `other`) |
 | `public/camera.mjs` (ce que le serveur lit) | `moodix-agent/src/camera.rs` | ce que la page seule lit (`cameraOf`, `cameraSpeedValue`…) |
 | `lib/distribution.mjs` — `castArgument` ; `public/distribution-model.mjs` — `castSentence`, `withCast` | `moodix-create/src/distribution.rs` | rien |
-| `server.mjs` — `GET /api/studio`, `/api/tools/actions`, `/api/tools/job`, `/media/job-preview`, `POST /api/tools/action`, `execute`, `cancel`, `revise`, `again`, `series`, `remake`, `recover`, `leave`, `/api/auto-launch` ; `runtime.seen(tab)` à chaque demande | `moodix-server/src/routes/creation.rs` (`MondeServeur`, `SourcesDuCreateur` pour les créations cloud) | **pas portées** : `/api/studio/maquette`, `/scene`, `/guide` (la maquette : `moodix-agent::passages::maquette` est là, son moteur `make_scene` et l'écriture du guide restent à brancher) et `/api/tools/animate` (« Animer » demande au modèle de chat d'écrire le plan : étape 6). Les refus « en cours » viennent de la file (une réponse du chat, une fenêtre de choix) |
+| `server.mjs` — `GET /api/studio`, `/api/tools/actions`, `/api/tools/job`, `/media/job-preview`, `POST /api/tools/action`, `execute`, `cancel`, `revise`, `again`, `series`, `remake`, `recover`, `leave`, `/api/auto-launch` ; `runtime.seen(tab)` à chaque demande | `moodix-server/src/routes/creation.rs` (`MondeServeur`, `SourcesDuCreateur` pour les créations cloud) | la maquette : `routes/maquette.rs` (plus haut, avec lib/maquette.mjs). **Pas portée** : `/api/tools/animate` (« Animer » demande au modèle de chat d'écrire le plan : étape 6). Les refus « en cours » viennent de la file (une réponse du chat, une fenêtre de choix) |
 | `lib/python-environment.mjs` — l'étape `uv sync` | `moodix-engines/src/python/environnement.rs` | nouveau : un refus passager de Windows (« Access is denied », erreur 5) est redemandé deux fois après 3 s |
 
 ### Les essais de ce domaine

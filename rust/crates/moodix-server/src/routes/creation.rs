@@ -34,7 +34,7 @@ use tokio::sync::mpsc;
 
 use crate::corps;
 use crate::etat::{Etat, Interieur};
-use crate::inventaire::{Domaine::Creation, RouteConnue, get, post};
+use crate::inventaire::{Domaine::Creation, RouteConnue, post};
 use crate::reponse::{Resultat, json};
 use crate::securite::{cle_media, cle_media_valide};
 
@@ -59,10 +59,6 @@ pub fn routes() -> Router<Etat> {
 /// Les routes de l'ancien serveur que ce domaine n'a pas encore portées : elles répondent 501.
 #[rustfmt::skip]
 pub const NON_PORTEES: &[RouteConnue] = &[
-    get("/api/studio/maquette", Creation, 5),
-    get("/api/studio/scene/{scene}", Creation, 5),
-    post("/api/studio/scene", Creation, 5),
-    post("/api/studio/guide", Creation, 5),
     post("/api/tools/animate", Creation, 5),
 ];
 
@@ -205,6 +201,20 @@ impl Monde for MondeServeur {
             tokio::fs::create_dir_all(&travail).await.map_err(Probleme::interne)?;
             moodix_media::image_fixe::image_de(&ffmpeg, &chemin, laquelle, &travail, &Annulation::new()).await
         })
+    }
+
+    fn lora_de_la_maquette(&self) -> Futur<'_, Result<PathBuf, Probleme>> {
+        Box::pin(async move {
+            let etat = self.etat()?;
+            super::maquette::de(&etat)
+                .lora_layout()
+                .await?
+                .ok_or_else(|| Probleme::new(Code::MaquetteIndisponible))
+        })
+    }
+
+    fn etat_de_la_maquette(&self) -> Futur<'_, Option<Map<String, Value>>> {
+        Box::pin(async move { super::maquette::manques_de(&self.etat().ok()?).await.ok() })
     }
 
     fn apercu(&self, reference: &Map<String, Value>, conversation: &str, media: &str) -> Option<String> {

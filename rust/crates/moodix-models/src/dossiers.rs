@@ -116,6 +116,11 @@ impl DossiersModeles {
         self.dossiers_nommes(&spec.folder, a_part)
     }
 
+    /// Les dossiers des fichiers rangés sous `nom` (`foldersNamed`) : le modèle de profondeur de la maquette (« 3d »).
+    pub fn dossiers_sous(&self, nom: &str) -> Vec<PathBuf> {
+        self.dossiers_nommes(nom, self.racines.a_part(nom))
+    }
+
     /// Le dossier où les fichiers d'un composant sont attendus (`folderOf`) ; rien pour un rôle que la famille n'a pas.
     pub fn dossier_de(&self, familles: &Familles, famille: &str, role: &str) -> Option<PathBuf> {
         self.dossiers_de(familles, famille, role).into_iter().next()

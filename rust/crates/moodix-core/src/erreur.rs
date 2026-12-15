@@ -985,6 +985,7 @@ codes! {
     MaquetteLora => "maquette-lora", 409;
     MaquetteProfondeur => "maquette-profondeur", 400;
     MaquetteMoteur => "maquette-moteur", 503;
+    MaquetteSansMoteur => "maquette-sans-moteur", 409;
     MaquetteImages => "maquette-images", 400;
     MaquetteScene => "maquette-scene", 502;
     MaquetteTailleInvalide => "maquette-taille-invalide", 400;

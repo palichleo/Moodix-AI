@@ -555,6 +555,50 @@ impl MoteurPython {
         self.0.moteur.decharger().await
     }
 
+    /// La scène d'une image pour la maquette du Studio (`make_scene`, runner/scene.py, sur le processeur) : trois
+    /// minutes au plus. Le moteur pas prêt : refusé (503), il n'est pas démarré pour elle.
+    pub async fn faire_scene(&self, params: Value) -> Result<Value, Probleme> {
+        if self.0.moteur.etat().state != EtatMoteur::Ready {
+            return Err(Probleme::new(Code::MaquetteMoteur));
+        }
+        self.0
+            .moteur
+            .demander(
+                Methode::MakeScene,
+                params,
+                OptionsDemande {
+                    delai: Some(Duration::from_secs(180)),
+                    ..OptionsDemande::default()
+                },
+            )
+            .await
+    }
+
+    /// Les images d'une maquette écrites en vidéo (runner/video/guide.py) par le Python du moteur, dans une commande
+    /// à part, sur le processeur ; l'environnement pris tel qu'il est (jamais préparé pour elle).
+    pub async fn encoder_guide(&self, images: &Path, sortie: &Path, annulation: Annulation) -> Result<(), Probleme> {
+        let python = match self.reglages().python.clone() {
+            Some(python) => python,
+            None if self.0.environnement.existe().unwrap_or(false) => self.0.environnement.interprete(),
+            None => return Err(Probleme::new(Code::MaquetteSansMoteur)),
+        };
+        super::environnement::executer(super::environnement::Appel {
+            programme: python,
+            arguments: vec![
+                "-s".into(),
+                "-m".into(),
+                "runner.video.guide".into(),
+                images.as_os_str().to_owned(),
+                sortie.as_os_str().to_owned(),
+            ],
+            dossier: self.0.options.racine.clone(),
+            variables: variables(self.0.environnement.dossier()),
+            annulation,
+        })
+        .await
+        .map(|_| ())
+    }
+
     /// Ce que le premier lancement montre : Python et ses bibliothèques, le dossier des modèles et son disque.
     pub async fn vue_installation(&self, modeles: &Path) -> VueInstallation {
         let reglages = self.reglages().clone();
