@@ -368,8 +368,63 @@ export async function grille(module) {
   ajouter('castText', castText, Array.from({ length: 70 }, (_, rang) => ({ name: 'M' + rang })));
   for (const raison of [...PIEGES, coupeDans(300), 'Moodix AI n’a pas rendu de plan lisible.', 'Pas fini…', 'Fini !', null])
     for (const simple of [false, true]) ajouter('retryMessage', retryMessage, raison, { simple });
+
+  // ------------------------------------------------------------------ les motifs, un à un, contre ceux de JavaScript
+  for (const [nom, motif] of Object.entries(MOTIFS_JS))
+    for (const phrase of [...PIEGES, ...PHRASES_MOTIFS])
+      ajouter('motif', (_nom, texte) => {
+        const trouve = new RegExp(motif.source, motif.flags.replace('g', '')).exec(texte);
+        return trouve ? [trouve.index, ...trouve] : null;
+      }, nom, phrase);
   return cas;
 }
+
+/** Les motifs de l'ancien code, recopiés de lib/ et public/, sous le nom de celui qui les remplace en Rust. */
+export const MOTIFS_JS = {
+  'titre.image': /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/,
+  'titre.reflexion': /<think>[\s\S]*?<\/think>/,
+  'titre.annonce': /^[^:]{0,60}\b(?:titre|title|nom|name|voici|here)\b[^:]{0,40}:\s*/i,
+  'titre.etiquette': /^(?:\*\*)?(?:titre|title|nom)\s*:\s*/i,
+  'titre.autour_large': /^[\s"'«“*#-]+|[\s"'»”*]+$/,
+  'titre.ponctuation_finale': /[.!?;:,…]+$/,
+  'titre.autour': /^[\s"'«“*]+|[\s"'»”*]+$/,
+  'titre.refus': /^(?:je\s+(?:suis\s+)?d[ée]sol[ée]|je\s+ne\s+peux|i(?:'|’| a)m\s+sorry|sorry\b|i\s+can(?:'|’)?(?:no)?t\b|as an ai)/i,
+  'studio.reflexion': /<think>[\s\S]*?<\/think>/,
+  'studio.etiquette_prompt': /^(?:enriched |rewritten |final )?prompt\s*:\s*/i,
+  'lecture.gabarit': /^[\s.…]*$/,
+  'lecture.secondes_dites': /^\s*(\d+(?:[.,]\d+)?)\s*(?:s|sec|secs|secondes?|seconds?)?\s*$/i,
+  'lecture.nu': /^(?:n[°o]\.?\s*)?#?\s*(\d{1,9})$/,
+  'lecture.nomme': /(?:^|[^\p{L}\p{N}])(?:prise|take)\s*(?:n[°o]\.?)?\s*#?\s*(\d{1,9})$/u,
+  'lecture.bloc_dit': /^\s*(?:bloc|block)?\s*#?\s*(\d{1,9})\s*$/i,
+  'video.vue': /"status"\s*:\s*"(?:denied|waiting_for_user)"|"unanswered"\s*:\s*true/,
+  'video.reprise_d_un_brouillon': /"reuse_output"\s*:/,
+  'scene.remplace': /[\s,;]+(?:who\s+)?(?:replaces|replacing|takes the place of|taking the place of)\b[\s\S]*$/i,
+  'scene.fin_de_phrase': /[.\s]+$/,
+  'scene.article': /^(A|An|The)\b/,
+  'plan.choisie': new RegExp('\\s*\\(?\\s*(?:seconds?|secondes?|duration|durée|length)\\s*[:=]\\s*(\\d+(?:[.,]\\d+)?)' + '\\s*(?:s|sec|seconds?|secondes?)?\\s*\\)?\\.?\\s*$', 'i'),
+  'plan.separateurs': /[^\p{L}\p{N}]+/u,
+  'demande.uuid': /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/i,
+  'demande.dernier_mot': /\s+\S*$/,
+  'demande.fin_ponctuee': /[\s,;:.]+$/,
+  'demande.fin_de_phrase': /[.!?…]$/,
+  'bobine.musique': /musi|ace-?step|song/i,
+};
+
+/** Des phrases qui piègent les motifs un à un (en plus de PIEGES). */
+const PHRASES_MOTIFS = [
+  'data:image/png;base64,AAAA==', 'data:image/jpeg;base64,AA AA', 'data:image/png;base64,AAAA==\n', 'DATA:image/png;base64,AA',
+  '<think>a\nb</think>c', '<THINK>a</THINK>', 'Voici un titre : Renard', 'Sure! Here is a title: Fox', 'nominé: x', 'Le nom: Mia', 'Thèse: titre',
+  '**Titre** : x', 'titre  :  x', '"«Chat»"', '*# Chat #*', '- Chat -', '…!?', 'Chat,;:', 'je suis  désolée', 'JE NE PEUX', 'i am sorry', 'I’m sorry', 'sorryſ', 'I can’t', 'i cannot', 'i cant.', 'as an ai model',
+  'Enriched prompt: x', 'REWRITTEN PROMPT :x', 'final prompt:', 'prompt : x', 'ſinal prompt: x',
+  ' . … ', '..x', '4 s', '4,5 secondes', '12 SECS', '4 ſ', '4 \u212a', '٤ s', '  7  ', 'n°12', 'no. 7', '#  8', 'prise 3', 'Take 4', 'surprise 3', 'image prise 12', 'TA\u212aE 3', 'prise ٣',
+  'bloc 4', 'BLOCK #4', 'blo\u212a 4', ' 4 ',
+  '{"status" : "denied"}', '{"status":"waiting_for_user"}', '"unanswered":\ttrue', '"reuse_output" :', '"reuse_output"\u00a0:',
+  'A man, who replaces the girl. Rain.', 'A man REPLACING the girl', 'A cat takes the place ofthe dog', 'A cat replaceſ the dog', 'An ant TAKING THE PLACE OF a bee', 'x ;who takes the place of y',
+  'End... ', 'End.\u00a0', 'A cat', 'An apple', 'Another', 'The end', 'Theodore', 'A-ha',
+  'Seconds: 6', '(Durée : 6,5 s).', 'DURÉE: 3', 'length = 12 sec)', 'durée: 4 seconds and', 'Seconds: 7\nSeconds: 8',
+  'ΣΊΣΥΦΟΣ, σοφός!', 'Été—hiver', '11111111-2222-4333-8444-555555555555', 'ABCDEF01-2222-4333-8444-555555555555x', 'deux  mots \t', 'fin, ; .', 'fin…',
+  'MUSIC', 'ace step', 'Ace-Step 1.5', 'Song', 'muſic', 'Musique',
+];
 
 /** Une demande à l'arrangeur tirée au hasard : une bobine valide, les prises d'un projet, une demande. */
 function arrangementAuHasard(aleatoire, { newMontage, validateMontage }) {

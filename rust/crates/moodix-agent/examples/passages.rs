@@ -182,6 +182,20 @@ fn appeler(cas: &Value) -> Value {
         }
         "castText" => json!(arrangeur::demande::texte_de_distribution(liste(a(0)))),
         "retryMessage" => arrangeur::demande::message_de_reprise(a(0).as_str().unwrap_or_default(), vrai(&a(1)["simple"])),
+        // Le premier endroit où un motif trouve, en unités UTF-16 comme `exec` : [début, texte, groupes…], ou null.
+        "motif" => {
+            let nom = a(0).as_str().unwrap_or_default();
+            let texte = a(1).as_str().unwrap_or_default();
+            let Some((_, motif)) = moodix_agent::passages::motifs().into_iter().find(|(n, _)| *n == nom) else {
+                return json!({ "error": format!("motif inconnu : {nom}") });
+            };
+            motif.captures(texte).map_or(Value::Null, |trouve| {
+                let debut = texte[..trouve.get(0).map_or(0, |m| m.start())].encode_utf16().count();
+                let mut sortie = vec![json!(debut)];
+                sortie.extend(trouve.iter().map(|g| g.map_or(Value::Null, |g| json!(g.as_str()))));
+                Value::Array(sortie)
+            })
+        }
         autre => json!({ "error": format!("fonction inconnue : {autre}") }),
     }
 }
