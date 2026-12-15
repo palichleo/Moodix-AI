@@ -569,12 +569,11 @@ async fn sans_reseau_au_depart_c_est_dit_tout_de_suite_puis_il_repart() {
 async fn coupe_sans_que_rien_n_arrive_il_abandonne_apres_quelques_essais() {
     let mut banc = banc(catalogue_par_defaut(), TOUT).await;
     banc.telechargements.pauses = vec![Duration::from_millis(5); 3];
-    banc.hub.gestes.lock().unwrap().extend([
-        Geste::Moitie,
-        Geste::Absent,
-        Geste::Absent,
-        Geste::Absent,
-    ]);
+    banc.hub
+        .gestes
+        .lock()
+        .unwrap()
+        .extend([Geste::Moitie, Geste::Absent, Geste::Absent, Geste::Absent]);
     banc.telechargements
         .commencer(&le_modele_seul(), true, false)
         .await

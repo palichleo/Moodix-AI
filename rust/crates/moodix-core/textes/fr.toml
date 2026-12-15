@@ -149,6 +149,29 @@
 "couleurs-vignette-invalides" = "Couleurs de vignette invalides."
 
 
+# « Vos LLM » (lib/models.mjs).
+"bibliotheque-modeles-invalide" = "Bibliothèque de modèles invalide."
+"chemin-modele-invalide" = "Chemin de modèle invalide."
+"chemin-absolu-gguf" = "Indiquez un chemin absolu vers le GGUF."
+"gguf-attendu" = "Un fichier GGUF est attendu."
+"gguf-invalide" = "Fichier GGUF invalide ou inaccessible : {chemin}"
+"gguf-illisible" = "« {nom} » n’est pas un fichier GGUF lisible."
+"mmproj-pas-principal" = "Un fichier mmproj est un projecteur, pas le modèle principal."
+"modele-projecteur-differents" = "Le modèle et le projecteur doivent être différents."
+"nom-llm-longueur" = "Le nom doit contenir entre 1 et 120 caractères."
+"identifiant-modele-invalide" = "Identifiant de modèle invalide."
+"modele-enregistre-introuvable" = "Modèle enregistré introuvable."
+"chemins-autre-llm" = "Ces chemins appartiennent déjà à un autre LLM."
+"bibliotheque-limitee" = "Bibliothèque limitée à 1 000 modèles."
+"trop-de-modeles-retires" = "Trop de modèles retirés de la bibliothèque."
+"un-seul-gguf-principal" = "Un seul GGUF principal et au maximum un projecteur mmproj sont attendus."
+"dossier-non-sur" = "Dossier de mise à jour non sûr."
+"trop-de-llm" = "Trop de LLM à la fois."
+"reglages-llm-invalides" = "Réglages du LLM invalides."
+"llm-contexte-hors-bornes" = "Le contexte doit être compris entre 1 024 et 262 144 tokens."
+"llm-sortie-hors-bornes" = "La sortie doit être comprise entre 128 tokens et le minimum du contexte et de 32 768 tokens."
+"llm-couches-hors-bornes" = "Le nombre de couches GPU doit être compris entre 0 et 999."
+
 # La bibliothèque des modèles (lib/families.mjs, lib/native-workflows.mjs) : la phrase d'origine est donnée telle quelle.
 "famille-invalide" = "{raison}"
 "workflow-invalide" = "{raison}"

@@ -179,6 +179,28 @@ codes! {
     VignetteTropLourde => "vignette-trop-lourde", 413;
     VignetteIntrouvable => "vignette-introuvable", 404;
     CouleursVignetteInvalides => "couleurs-vignette-invalides", 400;
+    // « Vos LLM » (lib/models.mjs) et la mémoire de chacun.
+    BibliothequeModelesInvalide => "bibliotheque-modeles-invalide", 400;
+    CheminModeleInvalide => "chemin-modele-invalide", 400;
+    CheminAbsoluGguf => "chemin-absolu-gguf", 400;
+    GgufAttendu => "gguf-attendu", 400;
+    GgufInvalide => "gguf-invalide", 400;
+    GgufIllisible => "gguf-illisible", 400;
+    MmprojPasPrincipal => "mmproj-pas-principal", 400;
+    ModeleProjecteurDifferents => "modele-projecteur-differents", 400;
+    NomLlmLongueur => "nom-llm-longueur", 400;
+    IdentifiantModeleInvalide => "identifiant-modele-invalide", 400;
+    ModeleEnregistreIntrouvable => "modele-enregistre-introuvable", 404;
+    CheminsAutreLlm => "chemins-autre-llm", 409;
+    BibliothequeLimitee => "bibliotheque-limitee", 400;
+    TropDeModelesRetires => "trop-de-modeles-retires", 400;
+    UnSeulGgufPrincipal => "un-seul-gguf-principal", 400;
+    DossierNonSur => "dossier-non-sur", 400;
+    TropDeLlm => "trop-de-llm", 400;
+    ReglagesLlmInvalides => "reglages-llm-invalides", 400;
+    LlmContexteHorsBornes => "llm-contexte-hors-bornes", 400;
+    LlmSortieHorsBornes => "llm-sortie-hors-bornes", 400;
+    LlmCouchesHorsBornes => "llm-couches-hors-bornes", 400;
     // La bibliothèque des modèles : familles et workflows livrés ({raison} : la phrase d'origine, en anglais).
     FamilleInvalide => "famille-invalide", 500;
     WorkflowInvalide => "workflow-invalide", 400;

@@ -16,6 +16,7 @@
 //! Dépend de `moodix-core` et `moodix-machine`.
 
 pub mod arbre;
+pub mod bibliotheque;
 pub mod conseil;
 pub mod dossiers;
 pub mod faits;

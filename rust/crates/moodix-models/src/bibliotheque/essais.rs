@@ -1,0 +1,516 @@
+//! tests/models.mjs (la bibliothèque seule ; les routes sont essayées par le serveur), et la mémoire de chaque LLM
+//! (tests/llm-settings.mjs, ce que lib/models.mjs en garde).
+
+use super::*;
+use crate::familles;
+
+struct Banc {
+    _dossier: tempfile::TempDir,
+    racine: PathBuf,
+    modeles: PathBuf,
+    bibliotheque: Bibliotheque,
+    familles: Familles,
+}
+
+fn banc() -> Banc {
+    let dossier = tempfile::tempdir().unwrap();
+    let racine = dossier.path().to_path_buf();
+    let modeles = racine.join("models");
+    fs::create_dir_all(&modeles).unwrap();
+    let familles = familles::lire(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../runner/families")).unwrap();
+    Banc {
+        _dossier: dossier,
+        racine,
+        bibliotheque: Bibliotheque {
+            dossier: modeles.clone(),
+            autres: Vec::new(),
+        },
+        modeles,
+        familles,
+    }
+}
+
+const ENTETE: &[u8] = b"GGUF\x03\0\0\0";
+
+fn gguf(dossier: &Path, nom: &str) -> String {
+    gguf_avec(dossier, nom, ENTETE)
+}
+
+fn gguf_avec(dossier: &Path, nom: &str, contenu: &[u8]) -> String {
+    fs::create_dir_all(dossier).unwrap();
+    let chemin = dossier.join(nom);
+    fs::write(&chemin, contenu).unwrap();
+    chemin.to_string_lossy().into_owned()
+}
+
+fn entree(paires: &[(&str, &str)]) -> Map<String, Value> {
+    paires
+        .iter()
+        .map(|(cle, valeur)| ((*cle).into(), json!(valeur)))
+        .collect()
+}
+
+impl Banc {
+    fn chercher(&self, donnees: &Donnees) -> Trouves {
+        self.bibliotheque.chercher(donnees, &self.familles)
+    }
+
+    /// Écrit puis relit, comme un redémarrage.
+    fn rouvrir(&self, donnees: &Donnees) -> Donnees {
+        self.bibliotheque.lire(Some(&Bibliotheque::ecrire(donnees))).unwrap()
+    }
+}
+
+#[test]
+fn les_dossiers_ranges_donnent_les_llm_et_leurs_projecteurs_sans_prendre_ceux_des_composants() {
+    let banc = banc();
+    for dossier in ["checkpoints", "LoRa", "VAE", "vision"] {
+        fs::create_dir_all(banc.modeles.join(dossier)).unwrap();
+    }
+    gguf(&banc.modeles.join("LLMs").join("New model"), "main.gguf");
+    let projecteur = gguf(&banc.modeles.join("vision").join("New model"), "mmproj.gguf");
+    gguf(&banc.modeles.join("vision").join("New model"), "mmproj.gguf.part");
+    gguf(&banc.modeles.join("Legacy model"), "main.gguf");
+    fs::write(banc.modeles.join("VAE").join("vae.safetensors"), "test").unwrap();
+    let trouves = banc.chercher(&Donnees::default());
+    assert_eq!(trouves.errors, []);
+    let noms: Vec<&str> = trouves.detected.iter().map(|llm| llm.name.as_str()).collect();
+    assert_eq!(noms, ["Legacy model", "New model"]);
+    assert_eq!(trouves.detected[1].projector_path, projecteur);
+    gguf(&banc.modeles.join("LLMs").join("New model"), "mmproj.gguf");
+    assert!(
+        banc.chercher(&Donnees::default()).detected[1]
+            .projector_path
+            .contains("LLMs")
+    );
+}
+
+#[test]
+fn la_recherche_trouve_le_projecteur_nomme_ses_llm_et_dit_les_dossiers_ambigus() {
+    let banc = banc();
+    gguf(&banc.modeles.join("My vision model"), "z.gguf");
+    gguf(&banc.modeles.join("My vision model"), "a.MMProj.gguf");
+    gguf(&banc.modeles.join("My vision model"), "a.MMProj.gguf.part");
+    gguf(&banc.modeles.join("Text only"), "model.gguf");
+    gguf(&banc.modeles.join("Ambiguous"), "a.gguf");
+    gguf(&banc.modeles.join("Ambiguous"), "b.gguf");
+    gguf_avec(&banc.modeles.join("Invalid"), "a.gguf", b"not GGUF");
+    gguf(&banc.modeles.join("Projector only"), "mmproj.gguf");
+    let trouves = banc.chercher(&Donnees::default());
+    let noms: Vec<&str> = trouves.detected.iter().map(|llm| llm.name.as_str()).collect();
+    assert_eq!(noms, ["My vision model", "Text only"]);
+    assert!(trouves.detected[0].projector_path.ends_with("a.MMProj.gguf"));
+    assert!(trouves.detected[0].model_path.ends_with("z.gguf"));
+    assert_eq!(trouves.errors.len(), 3);
+    assert_eq!(
+        trouves.errors[0],
+        Erreur {
+            name: "Ambiguous".into(),
+            error: "Un seul GGUF principal et au maximum un projecteur mmproj sont attendus.".into()
+        }
+    );
+    assert!(
+        trouves.errors[1]
+            .error
+            .starts_with("Fichier GGUF invalide ou inaccessible : ")
+    );
+}
+
+#[test]
+fn un_llm_ajoute_a_la_main_une_fois_ses_chemins_seuls_gardes_son_entete_verifiee() {
+    let banc = banc();
+    let dossier = banc.racine.join("External model");
+    let modele = gguf(&dossier, "main.gguf");
+    let projecteur = gguf(&dossier, "mmproj.gguf");
+    let mut donnees = Donnees::default();
+    let paire = entree(&[("modelPath", &modele), ("projectorPath", &projecteur)]);
+    let (un, change) = banc.bibliotheque.ajouter(&mut donnees, &paire).unwrap();
+    assert!(change);
+    assert_eq!(un.name, "External model");
+    let (encore, change) = banc.bibliotheque.ajouter(&mut donnees, &paire).unwrap();
+    assert_eq!((encore.id.as_str(), change), (un.id.as_str(), false));
+    let relu = banc.rouvrir(&donnees);
+    assert_eq!(relu.models.len(), 1);
+    assert_eq!(Bibliotheque::obtenir(&relu, &json!(un.id)).unwrap().model_path, modele);
+    assert_eq!(
+        Bibliotheque::ecrire(&relu)["models"][0],
+        json!({ "modelPath": modele, "projectorPath": projecteur, "name": "External model" })
+    );
+    let refus = banc
+        .bibliotheque
+        .ajouter(
+            &mut donnees,
+            &entree(&[("modelPath", &projecteur), ("projectorPath", "")]),
+        )
+        .unwrap_err();
+    assert_eq!(
+        refus.texte(),
+        "Un fichier mmproj est un projecteur, pas le modèle principal."
+    );
+    fs::write(&modele, "bad").unwrap();
+    assert!(
+        Bibliotheque::obtenir(&relu, &json!(un.id))
+            .unwrap_err()
+            .texte()
+            .contains("GGUF")
+    );
+    let refus = banc
+        .bibliotheque
+        .ajouter(&mut donnees, &entree(&[("modelPath", "relatif.gguf")]))
+        .unwrap_err();
+    assert_eq!(refus.texte(), "Indiquez un chemin absolu vers le GGUF.");
+}
+
+#[test]
+fn un_llm_retire_le_reste_ne_revient_pas_par_la_recherche_et_ses_fichiers_restent() {
+    let banc = banc();
+    let modele = gguf(&banc.modeles.join("A"), "main.gguf");
+    let projecteur = gguf(&banc.modeles.join("A"), "mmproj.gguf");
+    let autre = gguf(&banc.modeles.join("B"), "main.gguf");
+    let mut donnees = Donnees::default();
+    let paire = entree(&[("modelPath", &modele), ("projectorPath", &projecteur)]);
+    let (un, _) = banc.bibliotheque.ajouter(&mut donnees, &paire).unwrap();
+    banc.bibliotheque
+        .retirer(&mut donnees, &json!(un.id), &banc.familles)
+        .unwrap();
+    let mut relu = banc.rouvrir(&donnees);
+    assert_eq!(relu.models, []);
+    let noms: Vec<String> = banc.chercher(&relu).detected.into_iter().map(|llm| llm.name).collect();
+    assert_eq!(noms, ["B"]);
+    assert_eq!(fs::read(&modele).unwrap(), ENTETE);
+    banc.bibliotheque
+        .ajouter(&mut relu, &entree(&[("modelPath", &autre)]))
+        .unwrap();
+    assert_eq!(
+        banc.chercher(&relu).detected.len(),
+        1,
+        "un autre ajout garde les retraits"
+    );
+    banc.bibliotheque.ajouter(&mut relu, &paire).unwrap();
+    assert_eq!(banc.chercher(&relu).detected.len(), 2);
+    fs::remove_file(&modele).unwrap();
+    banc.bibliotheque
+        .retirer(&mut relu, &json!(un.id), &banc.familles)
+        .unwrap();
+    assert_eq!(relu.models.len(), 1, "un chemin disparu se retire encore");
+    assert_eq!(
+        banc.bibliotheque
+            .retirer(&mut relu, &json!("../bad"), &banc.familles)
+            .unwrap_err()
+            .statut,
+        400
+    );
+    assert_eq!(
+        banc.bibliotheque
+            .retirer(&mut relu, &json!("a".repeat(64)), &banc.familles)
+            .unwrap_err()
+            .statut,
+        404
+    );
+}
+
+#[test]
+fn un_llm_trouve_et_pas_enregistre_se_retire_aussi() {
+    let banc = banc();
+    let a = gguf(&banc.modeles.join("A"), "main.gguf");
+    let b = gguf(&banc.modeles.join("B"), "main.gguf");
+    let mut donnees = Donnees::default();
+    let trouve = banc
+        .chercher(&donnees)
+        .detected
+        .into_iter()
+        .find(|llm| llm.model_path == a)
+        .unwrap();
+    banc.bibliotheque
+        .retirer(&mut donnees, &json!(trouve.id), &banc.familles)
+        .unwrap();
+    banc.bibliotheque
+        .ajouter(&mut donnees, &entree(&[("modelPath", &b)]))
+        .unwrap();
+    let chemins: Vec<String> = donnees.models.iter().map(|llm| llm.model_path.clone()).collect();
+    assert_eq!(chemins, std::slice::from_ref(&b));
+    let trouves: Vec<String> = banc
+        .chercher(&donnees)
+        .detected
+        .into_iter()
+        .map(|llm| llm.model_path)
+        .collect();
+    assert_eq!(trouves, [b]);
+}
+
+#[test]
+fn un_projecteur_mmproj_d_une_autre_extension_est_dit_et_pas_ignore() {
+    let banc = banc();
+    gguf(&banc.modeles.join("Broken pair"), "main.gguf");
+    gguf(&banc.modeles.join("Broken pair"), "mmproj.bin");
+    let trouves = banc.chercher(&Donnees::default());
+    assert_eq!(trouves.detected.len(), 0);
+    assert_eq!(trouves.errors.len(), 1);
+    assert!(trouves.errors[0].error.contains("GGUF"));
+}
+
+#[test]
+fn un_nom_choisi_reste_et_ne_change_ni_l_identite_ni_le_dossier() {
+    let banc = banc();
+    let modele = gguf(&banc.modeles.join("Folder"), "main.gguf");
+    let mut donnees = Donnees::default();
+    let (premier, _) = banc
+        .bibliotheque
+        .ajouter(
+            &mut donnees,
+            &entree(&[("modelPath", &modele), ("name", "Personal name")]),
+        )
+        .unwrap();
+    assert_eq!(premier.name, "Personal name");
+    let (second, _) = banc
+        .bibliotheque
+        .ajouter(
+            &mut donnees,
+            &entree(&[("id", &premier.id), ("modelPath", &modele), ("name", "Renamed")]),
+        )
+        .unwrap();
+    assert_eq!(second.id, premier.id);
+    let relu = banc.rouvrir(&donnees);
+    assert_eq!(relu.models[0].name, "Renamed");
+    assert_eq!(banc.chercher(&relu).detected[0].name, "Folder");
+    for mauvais in ["", "   ", &"a".repeat(121)] {
+        let refus = banc
+            .bibliotheque
+            .ajouter(
+                &mut donnees,
+                &entree(&[("id", &premier.id), ("modelPath", &modele), ("name", mauvais)]),
+            )
+            .unwrap_err();
+        assert_eq!(refus.texte(), "Le nom doit contenir entre 1 et 120 caractères.");
+    }
+}
+
+#[test]
+fn changer_les_chemins_remplace_ce_llm_et_garde_les_autres() {
+    let banc = banc();
+    let a = gguf(&banc.modeles.join("A"), "main.gguf");
+    let b = gguf(&banc.modeles.join("B"), "main.gguf");
+    let c = gguf(&banc.modeles.join("C"), "main.gguf");
+    let mut donnees = Donnees::default();
+    let (un, _) = banc
+        .bibliotheque
+        .ajouter(&mut donnees, &entree(&[("modelPath", &a)]))
+        .unwrap();
+    let (deux, _) = banc
+        .bibliotheque
+        .ajouter(&mut donnees, &entree(&[("modelPath", &b)]))
+        .unwrap();
+    let (change, _) = banc
+        .bibliotheque
+        .ajouter(
+            &mut donnees,
+            &entree(&[("id", &un.id), ("modelPath", &c), ("name", "C custom")]),
+        )
+        .unwrap();
+    assert_eq!(donnees.models.len(), 2);
+    assert_eq!(
+        Bibliotheque::obtenir(&donnees, &json!(change.id)).unwrap().name,
+        "C custom"
+    );
+    assert_eq!(Bibliotheque::obtenir(&donnees, &json!(deux.id)).unwrap().model_path, b);
+    assert_eq!(Bibliotheque::obtenir(&donnees, &json!(un.id)).unwrap_err().statut, 404);
+    let refus = banc
+        .bibliotheque
+        .ajouter(
+            &mut donnees,
+            &entree(&[("id", &deux.id), ("modelPath", &c), ("name", "Duplicate")]),
+        )
+        .unwrap_err();
+    assert_eq!(
+        (refus.statut, refus.texte().as_str()),
+        (409, "Ces chemins appartiennent déjà à un autre LLM.")
+    );
+}
+
+#[test]
+fn les_dossiers_des_composants_de_la_dictee_et_d_avant_ne_sont_jamais_des_llm() {
+    let banc = banc();
+    gguf(&banc.modeles.join("controlnet"), "union.gguf");
+    gguf(&banc.modeles.join("audio_encoders"), "wav2vec2.gguf");
+    gguf(&banc.modeles.join("dictation"), "Qwen3-ASR-1.7B-Q8_0.gguf");
+    gguf(&banc.modeles.join("dictation"), "mmproj-Qwen3-ASR-1.7B-BF16.gguf");
+    gguf(&banc.modeles.join("LLMs").join("Chat"), "main.gguf");
+    let trouves = banc.chercher(&Donnees::default());
+    let noms: Vec<String> = trouves.detected.into_iter().map(|llm| llm.name).collect();
+    assert_eq!((noms, trouves.errors), (vec!["Chat".to_string()], vec![]));
+}
+
+#[test]
+fn un_gguf_montre_par_l_utilisateur_est_ajoute_avec_le_projecteur_de_son_dossier() {
+    let banc = banc();
+    let dossier = banc.racine.join("Téléchargements");
+    let modele = gguf(&dossier, "Qwen3.5-9B-Q4_K_M.gguf");
+    let projecteur = gguf(&dossier, "mmproj-F16.gguf");
+    let mut donnees = Donnees::default();
+    let (llm, connu, change) = banc
+        .bibliotheque
+        .localiser(&mut donnees, &json!(modele), &banc.familles)
+        .unwrap();
+    assert_eq!((llm.name.as_str(), connu, change), ("Qwen3.5-9B-Q4_K_M", false, true));
+    assert_eq!(llm.projector_path, projecteur);
+    let (encore, connu, _) = banc
+        .bibliotheque
+        .localiser(&mut donnees, &json!(modele.to_uppercase()), &banc.familles)
+        .unwrap_or_else(|_| {
+            banc.bibliotheque
+                .localiser(&mut donnees, &json!(modele), &banc.familles)
+                .unwrap()
+        });
+    assert_eq!((encore.id, connu), (llm.id, true));
+    let mauvais = gguf_avec(&dossier, "abime.gguf", b"rien");
+    let refus = banc
+        .bibliotheque
+        .localiser(&mut donnees, &json!(mauvais), &banc.familles)
+        .unwrap_err();
+    assert_eq!(refus.texte(), "« abime.gguf » n’est pas un fichier GGUF lisible.");
+}
+
+#[test]
+fn la_memoire_de_chaque_llm_les_valeurs_d_avant_figees_par_le_premier_reglage() {
+    let config = json!({ "contextSize": 8192, "maxOutputTokens": 4096, "gpuLayers": 999 });
+    let (a, b) = ("a".repeat(64), "b".repeat(64));
+    let mut donnees = Donnees::default();
+    assert_eq!(Bibliotheque::memoire(&donnees, &a, &config), memoire_de(&config));
+    let (change, rendues) = Bibliotheque::retenir(
+        &mut donnees,
+        &json!({ &a: { "contextSize": 8192, "maxOutputTokens": 4096, "gpuLayers": 999 } }),
+        &config,
+    )
+    .unwrap();
+    assert!(!change, "les valeurs qu'il a déjà n'écrivent rien");
+    assert_eq!(rendues[&a], config);
+    let (change, _) = Bibliotheque::retenir(
+        &mut donnees,
+        &json!({ &a: { "contextSize": 32768, "gpuLayers": 20 } }),
+        &config,
+    )
+    .unwrap();
+    assert!(change);
+    assert_eq!(
+        Bibliotheque::memoire(&donnees, &a, &config),
+        json!({ "contextSize": 32768, "maxOutputTokens": 4096, "gpuLayers": 20 })
+    );
+    // Un autre LLM garde ce qu'il avait, même si config.json change ensuite.
+    let autre_config = json!({ "contextSize": 4096, "maxOutputTokens": 1024, "gpuLayers": 0 });
+    assert_eq!(Bibliotheque::memoire(&donnees, &b, &autre_config), config);
+    let relu = Bibliotheque {
+        dossier: PathBuf::from("/m"),
+        autres: Vec::new(),
+    }
+    .lire(Some(&Bibliotheque::ecrire(&donnees)))
+    .unwrap();
+    assert_eq!(relu.settings, donnees.settings);
+    assert_eq!(relu.initial, donnees.initial);
+    for (valeurs, texte) in [
+        (
+            json!({ "contextSize": 100, "gpuLayers": 0 }),
+            "Le contexte doit être compris entre 1 024 et 262 144 tokens.",
+        ),
+        (
+            json!({ "contextSize": 2048, "maxOutputTokens": 4096, "gpuLayers": 0 }),
+            "La sortie doit être comprise entre 128 tokens et le minimum du contexte et de 32 768 tokens.",
+        ),
+        (
+            json!({ "contextSize": 2048, "gpuLayers": 1000 }),
+            "Le nombre de couches GPU doit être compris entre 0 et 999.",
+        ),
+    ] {
+        let refus = Bibliotheque::retenir(&mut donnees, &json!({ &a: valeurs }), &config).unwrap_err();
+        assert_eq!(refus.texte(), texte);
+    }
+    assert_eq!(
+        Bibliotheque::retenir(&mut donnees, &json!({ "court": {} }), &config)
+            .unwrap_err()
+            .texte(),
+        "Identifiant de modèle invalide."
+    );
+}
+
+#[test]
+fn une_liste_illisible_est_refusee_et_des_reglages_illisibles_sont_laisses_de_cote() {
+    let bibliotheque = Bibliotheque {
+        dossier: PathBuf::from("/m"),
+        autres: Vec::new(),
+    };
+    for abimee in [
+        json!({ "version": 2, "models": [] }),
+        json!({ "version": 1 }),
+        json!({ "version": 1, "models": [], "excluded": ["x"] }),
+    ] {
+        assert_eq!(
+            bibliotheque.lire(Some(&abimee)).unwrap_err().texte(),
+            "Bibliothèque de modèles invalide."
+        );
+    }
+    let lue = bibliotheque
+        .lire(Some(
+            &json!({ "version": 1, "models": [], "settings": { "x": {}, "c".repeat(64): { "contextSize": 1 } } }),
+        ))
+        .unwrap();
+    assert!(lue.settings.is_empty());
+    assert_eq!(bibliotheque.lire(None).unwrap(), Donnees::default());
+}
+
+#[test]
+fn un_chemin_d_une_installation_deplacee_se_retrouve_sous_ses_dossiers_d_aujourd_hui() {
+    let banc = banc();
+    let ici = gguf(&banc.modeles.join("LLMs").join("Qwen"), "q.gguf");
+    let ancien = "D:\\Ancien\\Atelier\\models\\LLMs\\Qwen\\q.gguf";
+    assert_eq!(PathBuf::from(relocaliser(ancien, &banc.racine)), PathBuf::from(&ici));
+    assert_eq!(
+        relocaliser("D:\\Ailleurs\\rien.gguf", &banc.racine),
+        "D:\\Ailleurs\\rien.gguf"
+    );
+    let lue = banc
+        .bibliotheque
+        .lire(Some(
+            &json!({ "version": 1, "models": [{ "modelPath": ancien, "projectorPath": "", "name": "Qwen" }] }),
+        ))
+        .unwrap();
+    assert_eq!(PathBuf::from(&lue.models[0].model_path), PathBuf::from(&ici));
+}
+
+#[test]
+fn l_identifiant_est_l_empreinte_des_deux_chemins_comme_avant() {
+    // Calculé par l'ancien code : createHash('sha256').update(JSON.stringify(['/m/a.gguf', ''])).
+    assert_eq!(
+        identifiant("/m/a.gguf", ""),
+        hex::encode(Sha256::digest(br#"["/m/a.gguf",""]"#))
+    );
+    if cfg!(windows) {
+        assert_eq!(identifiant("C:\\M\\A.gguf", ""), identifiant("c:\\m\\a.gguf", ""));
+    }
+}
+
+#[test]
+fn l_ordre_des_noms_est_celui_de_locale_compare() {
+    // L'ordre donné par l'ancien code (Node, `localeCompare`).
+    let attendu = [
+        "_x",
+        ".x",
+        "10",
+        "2",
+        "a",
+        "A",
+        "a b",
+        "a_b",
+        "a-b",
+        "ab",
+        "b",
+        "ete",
+        "Ete",
+        "été",
+        "Été",
+        "Qwen3-4B",
+        "Qwen3.5-9B",
+    ];
+    let mut noms = attendu.to_vec();
+    noms.reverse();
+    noms.sort_by(|un, autre| comparer_noms(un, autre));
+    assert_eq!(noms, attendu);
+}
