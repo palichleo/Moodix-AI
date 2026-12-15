@@ -388,4 +388,10 @@
 "famille-invalide" = "{raison}"
 "workflow-invalide" = "{raison}"
 
+# Les passages dédiés du modèle de chat (lib/studio.mjs, lib/plan-prompt.mjs, lib/arrange.mjs, lib/refilm.mjs…).
+"modele-rien-ecrit" = "Le modèle n’a rien écrit. Réessayez."
+"moteur-refuse-requete" = "Le moteur refuse la requête ({statut}). {texte}"
+"enrichir-delai-local" = "Le modèle n’a pas répondu en {secondes} secondes : la carte graphique est peut-être occupée par un autre programme. Réessayez une fois qu’elle est libre."
+"enrichir-delai-distant" = "Le modèle distant n’a pas répondu en {secondes} secondes. Réessayez dans un moment."
+
 "erreur-inattendue" = "Erreur locale inattendue. Consultez le terminal de l’application."

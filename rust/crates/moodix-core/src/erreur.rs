@@ -417,6 +417,11 @@ codes! {
     FamilleInvalide => "famille-invalide", 500;
     WorkflowInvalide => "workflow-invalide", 400;
     // Ce que personne n'a prévu : le détail va dans le journal, jamais à la page.
+    // Les passages dédiés du modèle de chat (moodix-agent::passages) : « Enrichir », la scène, les plans, la bobine.
+    ModeleRienEcrit => "modele-rien-ecrit", 502;
+    MoteurRefuseRequete => "moteur-refuse-requete", 502;
+    EnrichirDelaiLocal => "enrichir-delai-local", 504;
+    EnrichirDelaiDistant => "enrichir-delai-distant", 504;
     ErreurInattendue => "erreur-inattendue", 500;
 }
 

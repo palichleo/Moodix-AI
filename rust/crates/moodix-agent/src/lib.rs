@@ -12,3 +12,6 @@
 //! - `textes/` : les consignes lues par les modèles, des fichiers à part, recopiés mot pour mot.
 //!
 //! Dépend de `moodix-core`, `moodix-store`, `moodix-engines` et `moodix-create`.
+
+// Les passages dédiés du modèle de chat : des demandes à part, avec leur propre consigne.
+pub mod passages;
