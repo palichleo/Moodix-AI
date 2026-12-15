@@ -737,3 +737,54 @@ async fn arreter_une_image_arrete_sa_serie() {
         "Cette série est terminée ou a expiré : redemandez les images qui manquent."
     );
 }
+
+#[tokio::test]
+async fn refaire_une_prise_partie_d_une_image_jointe_reprend_son_original() {
+    let dossier = tempfile::tempdir().unwrap();
+    let banc = banc_dans(dossier.path());
+    // Une image jointe au message, gardée en original dans le dossier de la conversation ; une autre, la copie seule.
+    let piece = format!("original-{}.png", "ab".repeat(32));
+    let conversation = dossier.path().join("donnees/history").join(CONVERSATION);
+    std::fs::create_dir_all(&conversation).unwrap();
+    std::fs::write(conversation.join(&piece), commun::PNG).unwrap();
+    let copie = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==";
+    let messages = vec![json!({ "role": "user", "content": [
+        { "type": "text", "text": "Agrandis-les" },
+        { "type": "image_url", "image_url": { "url": copie }, "file": piece },
+        { "type": "image_url", "image_url": { "url": copie } },
+    ] })];
+    let mut prises_faites = Vec::new();
+    for image in [0, 1] {
+        let proposee = banc
+            .createur
+            .proposer(
+                &[appel("upscale", json!({ "source": { "image": image }, "seed": 3 }))],
+                Contexte {
+                    messages: messages.clone(),
+                    ..a_la_main()
+                },
+            )
+            .await
+            .unwrap();
+        banc.createur.accepter(accepter(&proposee, "")).await.unwrap();
+        let fini = attendre(&banc).await;
+        assert_eq!(fini["state"], "done", "{fini}");
+        prises_faites.push(fini["record"]["id"].as_str().unwrap().to_string());
+    }
+    // Celle de l'original se refait : la même image, lue dans la conversation.
+    let refaite = banc.createur.refaire(CONVERSATION, &prises_faites[0], 0).await.unwrap();
+    assert_eq!(refaite["plan"]["references"][0]["attachment"], piece.as_str());
+    assert_eq!(refaite["plan"]["references"][0]["label"], "Image 1");
+    banc.createur.accepter(accepter(&refaite, "")).await.unwrap();
+    assert_eq!(attendre(&banc).await["state"], "done");
+    let recus = banc.moteur.recus();
+    assert_eq!(recus.len(), 3);
+    assert_eq!(recus[2]["references"].as_array().unwrap().len(), 1);
+    // Celle de la copie seule n'a rien à reprendre : refusée, comme avant.
+    let refus = banc
+        .createur
+        .refaire(CONVERSATION, &prises_faites[1], 0)
+        .await
+        .unwrap_err();
+    assert_eq!(refus.texte(), "La référence demandée par le modèle est introuvable.");
+}

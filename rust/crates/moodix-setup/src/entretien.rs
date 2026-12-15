@@ -200,32 +200,6 @@ pub fn avant_desinstaller(disposition: &Disposition) -> Result<AvantDesinstaller
     })
 }
 
-/// Les fichiers et dossiers que Moodix écrit dans son dossier des données (ARCHITECTURE.md § 9).
-const ENTREES_DES_DONNEES: &[&str] = &[
-    "moodix.sqlite",
-    "moodix.sqlite-wal",
-    "moodix.sqlite-shm",
-    "history",
-    "output",
-    "output-manifests",
-    "thumbnails",
-    "montages",
-    "engines",
-    "runtime",
-    "tmp",
-    "workflow",
-    "journaux",
-    "sauvegardes",
-    "mises-a-jour",
-    "media-secret",
-    "moodix.verrou",
-    "moodix.instance",
-    "cles.json",
-    "update-status.json",
-    "update-session.json",
-    "update-session.rejected.json",
-];
-
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Desinstallation {
     pub retires: Vec<PathBuf>,
@@ -276,7 +250,7 @@ pub fn desinstaller(disposition: &Disposition, donnees: bool, modeles: bool) -> 
     }
     if donnees {
         let garder_modeles = installation.modeles.starts_with(&installation.donnees) && installation.modeles.exists();
-        for nom in ENTREES_DES_DONNEES {
+        for nom in moodix_core::chemins::ENTREES_DES_DONNEES {
             let chemin = installation.donnees.join(nom);
             if garder_modeles && installation.modeles.starts_with(&chemin) {
                 continue;
