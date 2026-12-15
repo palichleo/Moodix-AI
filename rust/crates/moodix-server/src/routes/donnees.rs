@@ -904,18 +904,27 @@ async fn galerie(
     Query(question): Query<HashMap<String, String>>,
 ) -> Resultat {
     let images = questions(&question, "images").as_deref() != Some("0");
+    let vues = vues_de_conversation(&etat, conversation, images).await?;
+    ok(&json!({ "runs": vues, "skipped": 0 }))
+}
+
+/// Les prises d'une conversation telles que la page les lit ; la session gardée par une mise à jour les emporte.
+pub(crate) async fn vues_de_la_conversation(etat: &Etat, conversation: &str) -> Result<Vec<Value>, Probleme> {
+    vues_de_conversation(etat, conversation.to_string(), true).await
+}
+
+async fn vues_de_conversation(etat: &Etat, conversation: String, images: bool) -> Result<Vec<Value>, Probleme> {
     let session = etat.session.clone();
     let liste = etat
         .base
         .faire(move |connexion| prises::liste(connexion, &session, &conversation, images, false))
         .await?;
-    let presence = presence(&etat).await;
-    let connues = connues(&etat).await?;
-    let vues: Vec<Value> = liste
+    let presence = presence(etat).await;
+    let connues = connues(etat).await?;
+    Ok(liste
         .into_iter()
-        .map(|creation| vue_galerie(&etat, marquee(creation, &presence), &connues))
-        .collect();
-    ok(&json!({ "runs": vues, "skipped": 0 }))
+        .map(|creation| vue_galerie(etat, marquee(creation, &presence), &connues))
+        .collect())
 }
 
 async fn creation(State(etat): State<Etat>, Path((conversation, id)): Path<(String, String)>) -> Resultat {

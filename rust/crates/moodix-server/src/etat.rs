@@ -54,6 +54,8 @@ pub struct Interieur {
     pub moteurs: Arc<crate::routes::moteurs::Moteurs>,
     /// Le catalogue des workflows et le registre des fichiers des modèles (moodix-models), lus au premier besoin.
     pub catalogue: crate::routes::catalogue::CatalogueServeur,
+    /// Les mises à jour et le raccourci (moodix-setup).
+    pub mises_a_jour: crate::routes::installation::Installation,
 }
 
 impl Etat {

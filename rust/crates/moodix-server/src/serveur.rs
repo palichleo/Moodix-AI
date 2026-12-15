@@ -173,6 +173,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         llama: routes::llama::Llama::new(&dossiers.donnees),
         catalogue,
         moteurs,
+        mises_a_jour: routes::installation::Installation::new(),
         session: std::sync::Arc::default(),
         dossiers,
         base,
@@ -189,6 +190,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
     routes::medias::au_lancement(&etat);
     routes::moteur_python::suivre(&etat);
     routes::catalogue::au_lancement(&etat);
+    routes::installation::au_lancement(&etat).await;
     let routeur = routes::routeur(etat.clone());
     let fini = tokio::spawn(servir(ecoute, routeur, etat.clone(), verrou));
     tracing::info!("Moodix — http://{adresse}");

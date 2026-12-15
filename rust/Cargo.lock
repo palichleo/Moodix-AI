@@ -2329,6 +2329,7 @@ dependencies = [
  "moodix-machine",
  "moodix-media",
  "moodix-models",
+ "moodix-setup",
  "moodix-store",
  "rand",
  "serde",

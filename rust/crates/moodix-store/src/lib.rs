@@ -28,6 +28,7 @@ pub mod prises;
 pub mod projets;
 pub mod reglages;
 pub mod reprise;
+pub mod session_maj;
 pub mod texte;
 pub mod vignettes;
 

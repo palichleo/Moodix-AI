@@ -88,8 +88,8 @@ async fn bootstrap(State(etat): State<Etat>, Query(question): Query<HashMap<Stri
                 "token": etat.jeton,
                 "status": statut,
                 "version": moodix_core::VERSION,
-                "updateNonce": "",
-                "updating": false,
+                "updateNonce": crate::routes::installation::jeton_de_relance(),
+                "updating": crate::routes::installation::en_cours(&etat),
                 "pid": std::process::id(),
             }),
         ));
@@ -127,8 +127,8 @@ async fn bootstrap(State(etat): State<Etat>, Query(question): Query<HashMap<Stri
             "platform": plateforme(),
             "warning": avertissement,
             "version": moodix_core::VERSION,
-            "updateNonce": "",
-            "updating": false,
+            "updateNonce": crate::routes::installation::jeton_de_relance(),
+            "updating": crate::routes::installation::en_cours(&etat),
         }),
     ))
 }

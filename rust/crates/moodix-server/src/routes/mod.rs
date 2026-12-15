@@ -6,7 +6,7 @@ mod bobines;
 pub mod catalogue;
 mod creation;
 pub mod donnees;
-mod installation;
+pub mod installation;
 pub mod llama;
 pub mod machine;
 pub mod medias;
