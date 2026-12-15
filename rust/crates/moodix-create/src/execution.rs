@@ -364,6 +364,10 @@ impl Createur {
             nouveaux.auto_allow = true;
             self.garder_reglages(&nouveaux).await?;
         }
+        // Arrêtée pendant que « Toujours » se gardait : rien ne part, le modèle de chat reste.
+        if arret.est_annulee() {
+            return Err(Probleme::new(Code::GenerationArretee));
+        }
         Ok(travail)
     }
 
@@ -569,6 +573,10 @@ impl Createur {
             }
             if let Some(t) = self.etat().travail.as_mut() {
                 t.chat_reste = reste;
+            }
+            // Arrêtée avant de prendre la carte : le modèle de chat n'est pas déchargé pour rien.
+            if arret.est_annulee() {
+                return Err(Probleme::new(Code::GenerationArretee));
             }
             if local && !reste {
                 let depart = Instant::now();

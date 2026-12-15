@@ -533,3 +533,29 @@ async fn l_image_suivante_d_une_serie_attend_le_modele_de_chat_qui_revient() {
     chat.noter("suivante");
     assert_eq!(chat.journal(), vec!["cédé", "revient", "revenu", "suivante"]);
 }
+
+/// « Arrêter » juste après « Toujours » (la création acceptée, son réglage gardé, la carte pas encore prise) : le modèle
+/// de chat n'est jamais déchargé (« cancelling while global approval is saved never unloads the language model »).
+#[tokio::test]
+async fn arreter_avant_la_carte_ne_decharge_jamais_le_modele_de_chat() {
+    let dossier = tempfile::tempdir().unwrap();
+    let chat = std::sync::Arc::new(commun::ChatFaux::new(Duration::ZERO));
+    let banc = commun::banc_avec_chat(dossier.path(), chat.clone());
+    let proposee = proposer_une_image(&banc, 31).await;
+    *banc.monde.lecture.lock().unwrap() = Duration::from_millis(100);
+    let partie = banc
+        .createur
+        .accepter(Acceptation {
+            permission: Some("always".into()),
+            studio: false,
+            ..accepter(&proposee, "")
+        })
+        .await
+        .unwrap();
+    banc.createur.arreter(None, partie["id"].as_str()).unwrap();
+    let fini = attendre(&banc).await;
+    assert_eq!(fini["state"], "cancelled", "{fini}");
+    assert!(chat.journal().is_empty(), "{:?}", chat.journal());
+    assert!(banc.moteur.recus().is_empty());
+    assert!(banc.createur.reglages().await.auto_allow, "« Toujours » est gardé");
+}

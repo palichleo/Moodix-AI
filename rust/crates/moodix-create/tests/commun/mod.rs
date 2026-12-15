@@ -191,6 +191,8 @@ pub struct MondeFaux {
     pub capacites: Map<String, Value>,
     pub moteur: Arc<MoteurFaux>,
     pub chat: Arc<dyn ModeleDeChat>,
+    /// Le temps que met la lecture d'un workflow (un disque lent).
+    pub lecture: Mutex<std::time::Duration>,
 }
 
 impl Monde for MondeFaux {
@@ -204,7 +206,11 @@ impl Monde for MondeFaux {
     }
 
     fn lire_workflow(&self, id: String) -> Futur<'_, Result<Workflow, Probleme>> {
-        Box::pin(async move { self.catalogue.lire(&id, &self.familles, &Etat::default(), None) })
+        Box::pin(async move {
+            let lecture = *self.lecture.lock().unwrap();
+            tokio::time::sleep(lecture).await;
+            self.catalogue.lire(&id, &self.familles, &Etat::default(), None)
+        })
     }
 
     fn preparer(&self, workflow: Workflow, arguments: Value, options: Options) -> Futur<'_, Result<Value, Probleme>> {
@@ -298,6 +304,7 @@ pub fn banc_avec_chat(dossier: &Path, chat: Arc<dyn ModeleDeChat>) -> Banc {
         capacites,
         moteur: moteur.clone(),
         chat,
+        lecture: Mutex::new(std::time::Duration::ZERO),
     });
     let file = File::new(None);
     let createur = Createur::new(
@@ -383,8 +390,12 @@ impl ModeleDeChat for ChatFaux {
         })
     }
 
-    fn reprendre(&self, _etait: bool) -> Futur<'_, Result<(), Probleme>> {
-        Box::pin(async {
+    fn reprendre(&self, etait: bool) -> Futur<'_, Result<(), Probleme>> {
+        Box::pin(async move {
+            // Comme `Moteurs::reprendre_la_carte` : rien s'il n'était pas là.
+            if !etait {
+                return Ok(());
+            }
             self.noter("revient");
             tokio::time::sleep(self.retour).await;
             self.arrete.store(false, std::sync::atomic::Ordering::SeqCst);
