@@ -68,3 +68,14 @@ non écrit est une faute ; un abandon écrit est une décision. Les décisions g
 | `server.mjs` — `GET /api/setup`, `POST /api/setup/python` | `moodix-server/src/routes/moteur_python.rs` | `POST /api/setup/folder` : il écrit les réglages de la génération (`generation.save`), étape 5 ; `POST /api/generation/test` : il répond `generation.snapshot()` (le catalogue des modèles), étape 5 |
 | `server.mjs` — `runner: generation.status()` de `/api/status`, `generation.close()` à l'arrêt, `prepareOnLaunch` au lancement | `routes/systeme.rs` (`statut`), `serveur.rs` (`arreter_le_travail`), `routes/moteur_python.rs` (`construire`, `suivre`) | l'état du moteur est dit sur le fil (`etat`) à chaque changement ; l'environnement d'une ancienne version reprise (`reprises.ancien_dossier` + `data/runtime`) sert tel quel s'il est le bon |
 | `lib/python-environment.mjs` — `#fingerprint` | `python/environnement.rs` (`empreinte`) | les fins de ligne de runner/uv.lock et pyproject.toml sont lues en `\n` : une copie du dépôt extraite en `\r\n` (Windows) demandait les mêmes bibliothèques mais refaisait la vérification ; pour un dépôt en `\n` (celui de l'utilisateur, essayé le 15/12) l'empreinte est celle de l'ancien serveur, au caractère près |
+
+### Les essais de ce domaine
+
+| Ancien essai | Repris dans | Pas repris, et pourquoi |
+|---|---|---|
+| `tests/generation-worker.mjs` (11) | `moodix-engines/tests/moteur_python.rs` (11, contre un faux moteur qui est le programme d'essais relancé) | rien ; celui des programmes lancés par le moteur (« Windows only ») tourne aussi sous Linux et Mac, et vérifie qu'ils sont morts avant la réponse |
+| `tests/python-environment.mjs` (12) | `moodix-engines/tests/environnement_python.rs` (13), `python/environnement.rs` (5) | le lien dur d'uv refusé : sous Linux et Mac seulement (voir plus haut) |
+| `tests/generation-progress.mjs` (6) | `python/progression.rs` | rien |
+| `tests/generation-failure.mjs` (3) | `python/echec.rs` | rien |
+| `tests/components.mjs` (3) | `python/composants.rs` (les versions de PyTorch et NVIDIA, les lignes Python) | les versions de llama.cpp et la ligne llama.cpp : avec llama.cpp ; la ligne Node.js : disparue |
+| `tests/first-launch.mjs` — « the room of a disk », « Python as the first launch sees it » | `moodix-core/src/disque.rs`, `python/service.rs`, `moteur_python.rs` (`sans_carte_nvidia_ni_sur_un_mac_rien_ne_s_installe`), `moodix-server/tests/serveur.rs` | les douze autres essais lisent la page (`public/first-launch.mjs`, `public/app.js`) : la page ne change pas, ils restent ceux de Node |
