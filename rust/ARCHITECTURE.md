@@ -171,6 +171,13 @@ Les verrous de server.mjs et ce qu'ils deviennent :
 | `clearingHistory`, `disablingHistory`, `persistingGallery`, `binTurns`, `historySaves` | l'historique écrit à moitié | transactions (une suppression de projet, une purge : une transaction) ; plus de 409 |
 | `applyingUpdate`, `closing`, `relaunching`, `leaving` | rien ne commence pendant un arrêt | `Arret`, `MiseAJour`, `Relance` : `Application` seul, puis `File::fermer` |
 
+Ce que l'étape 4 en a fait (moteurs) : `ChargementModeleChat` est un *changement* de modèle (`/api/config`, la mise en
+service d'un build) ; un démarrage (`/api/start`) ne prend pas la file, l'état du moteur refuse un second démarrage
+comme avant, et un arrêt ou une création peut le couper. Le moteur tient lui-même sa réponse en cours
+(`Moteur::occuper`, le `busy` de `/api/status`). La dictée et la voix ne prennent pas de place : une création
+(`Creation`, `Carte(c)` seul) appelle `Moteurs::ceder_la_carte` (le modèle de chat, la dictée et la voix qui y
+tournent s'arrêtent) puis `reprendre_la_carte` ; la voix refuse de parler tant qu'une création tient la carte.
+
 ## 6. Le fil d'événements
 
 `GET /api/events` (clé de la page, lu par `fetch` comme `/api/chat`) : un flux `text/event-stream`. D'abord
