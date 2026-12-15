@@ -1,6 +1,7 @@
 // Les modèles (étape 3) : « Vos LLM », la page Modèles, la table des usages, les téléchargements, llama.cpp — sans
 // réseau (ni GitHub ni Hugging Face). Le jeton Hugging Face va dans le coffre en mémoire du nouveau serveur
 // (MOODIX_COFFRE), dans un fichier du dossier de travail de l'ancien.
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const krea = 'fefb88eb-8311-4409-b636-6efbb42e952c';
@@ -8,7 +9,24 @@ const chemin = (env, ...parts) => join(env.dossiers.modeles, ...parts);
 
 export default {
   nom: 'modeles',
-  preparation: 'modeles',
+  // Des LLM factices (un seul, un avec son projecteur, un dossier ambigu, un GGUF ailleurs), et le dossier des modèles
+  // de la génération : l'ancien serveur cherche sinon les LLM dans <dépôt>/models, là où le nouveau prend --models-dir.
+  preparation: async dossiers => {
+    const gguf = async (dossier, nom) => {
+      await mkdir(join(dossiers.modeles, ...dossier), { recursive: true });
+      await writeFile(join(dossiers.modeles, ...dossier, nom), Buffer.from('GGUF\x03\0\0\0'));
+    };
+    await gguf(['LLMs', 'Juge'], 'juge-Q4_K_M.gguf');
+    await gguf(['LLMs', 'Vision'], 'vision-Q8_0.gguf');
+    await gguf(['LLMs', 'Vision'], 'mmproj-vision-F16.gguf');
+    await gguf(['Ambigu'], 'a.gguf');
+    await gguf(['Ambigu'], 'b.gguf');
+    await gguf(['Ailleurs'], 'montre-Q6_K.gguf');
+    await writeFile(
+      join(dossiers.donnees, 'generation.json'),
+      JSON.stringify({ enabled: true, autoAllow: false, pythonPath: '', modelsDir: dossiers.modeles }),
+    );
+  },
   etapes: [
     { chemin: '/api/models' },
     { chemin: '/api/model-licenses' },

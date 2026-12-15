@@ -1,4 +1,5 @@
-//! Les modèles (étape 3, `moodix-models`) : « Vos LLM », les téléchargements des modèles et leurs licences.
+//! Les modèles (étape 3, `moodix-models`) : « Vos LLM », les téléchargements des modèles et leurs licences ; la page
+//! Modèles et la table des usages (à venir). llama.cpp et le LLM conseillé : `llama.rs`.
 //!
 //! Porter une route : l'ajouter dans `routes()` et la retirer de `NON_PORTEES`, dans le même commit.
 //!
@@ -55,13 +56,6 @@ pub const NON_PORTEES: &[RouteConnue] = &[
     post("/api/generation/models/version", Domaine, 3),
     post("/api/generation/reset", Domaine, 3),
     post("/api/generation/unhide", Domaine, 3),
-    get("/api/llm/advice", Domaine, 3),
-    post("/api/llm/advice/download", Domaine, 3),
-    post("/api/llm/advice/cancel", Domaine, 3),
-    get("/api/llama", Domaine, 3),
-    get("/api/llama/news", Domaine, 3),
-    post("/api/llama/check", Domaine, 3),
-    post("/api/llama/install", Domaine, 3),
     get("/api/capabilities", Domaine, 3),
     post("/api/capabilities/default", Domaine, 3),
     post("/api/capabilities/words", Domaine, 3),

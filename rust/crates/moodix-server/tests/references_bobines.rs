@@ -470,7 +470,11 @@ async fn les_routes_de_la_distribution_dans_un_projet_qui_existe() {
         essai.get("/api/distribution/%E0%A4%A").await.erreur(),
         (400, "Adresse invalide.".into())
     );
-    assert_eq!(essai.post("/api/distribution/import", json!({})).await.statut, 501);
+    // Portée avec les prises : sans conversation nommée, refusée comme avant.
+    assert_eq!(
+        essai.post("/api/distribution/import", json!({})).await.erreur(),
+        (400, "Conversation invalide.".into())
+    );
     essai.arreter().await;
 }
 
@@ -607,6 +611,10 @@ async fn une_vignette_est_servie_avec_sa_cle_et_gardee_par_le_navigateur() {
         .statut,
         404
     );
-    assert_eq!(essai.post("/api/gallery/thumbnail", json!({})).await.statut, 501);
+    // Portée avec les prises : une vignette sans sa prise est refusée comme avant.
+    assert_eq!(
+        essai.post("/api/gallery/thumbnail", json!({})).await.erreur(),
+        (400, "Identifiant de galerie invalide.".into())
+    );
     essai.arreter().await;
 }

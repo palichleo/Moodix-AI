@@ -155,11 +155,15 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         file: File::new(Some(fil.clone())),
         fil,
         arret: Annulation::new(),
+        machine: routes::machine::Machine::new(),
+        llama: routes::llama::Llama::new(&dossiers.donnees),
+        session: std::sync::Arc::default(),
         dossiers,
         base,
         page,
         modeles,
     });
+    routes::donnees::au_lancement(&etat).await;
     let instance = etat.dossiers.donnees.join("moodix.instance");
     let dit = json!({ "pid": std::process::id(), "port": adresse.port(), "version": moodix_core::VERSION });
     ecrire_entier(&instance, dit.to_string().as_bytes()).map_err(Probleme::interne)?;

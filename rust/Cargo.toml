@@ -42,6 +42,8 @@ hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio", "server", "http1", "server-graceful", "service"] }
 # La machine (moodix-machine) : appels du système pour les processus liés à Moodix.
 libc = "0.2"
+# La machine (moodix-machine) : les liens ouverts dans le navigateur.
+url = "2"
 rand = "0.9"
 # Les téléchargements (moodix-net) : rustls avec ring (ni aws-lc ni cmake), les racines de confiance du système.
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "stream"] }
@@ -61,8 +63,14 @@ tracing = "0.1"
 tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", features = ["fmt", "env-filter"] }
 uuid = { version = "1", features = ["v4"] }
-# Idem sous Windows (Job Object, fils suspendus).
+
+# La mémoire et le processeur de la machine (moodix-machine).
+sysinfo = { version = "0.37", default-features = false, features = ["system"] }
+# Les processus liés à Moodix sous Windows (moodix-machine : Job Object, fils suspendus).
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Threading"] }
+
+# Les fiches (étape 2) : les dates ISO 8601 comme `toISOString`, et l'heure locale du nom d'une création.
+time = { version = "0.3", features = ["formatting", "local-offset", "parsing"] }
 
 [workspace.lints.rust]
 unsafe_code = "deny"
