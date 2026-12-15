@@ -26,7 +26,7 @@ http-body-util = "0.1"
 hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio", "server", "http1", "server-graceful", "service"] }
 rand = "0.9"
-rusqlite = { version = "0.37", features = ["bundled", "backup"] }
+rusqlite = { version = "0.41", features = ["bundled", "backup"] }
 serde = { version = "1", features = ["derive"] }
 # L'ordre des clés est gardé : un texte lu par un modèle se recopie au caractère près.
 serde_json = { version = "1", features = ["preserve_order"] }
