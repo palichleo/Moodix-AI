@@ -425,13 +425,15 @@ fn un_enfant_survit_a_la_fin_du_fil_qui_l_a_demande() {
 }
 
 /// Un programme lancé à la plus basse priorité y est vraiment (Windows : la classe « Idle » ; Linux et Mac : `nice`
-/// à 19). Seule la ligne qu'il dit compte (le gardien, ce programme d'essais, écrit aussi dans la même sortie).
+/// à 19). Seule la ligne qu'il dit compte (le gardien, ce programme d'essais joué dans son rôle, écrit aussi dans la
+/// même sortie).
 #[tokio::test]
 async fn la_plus_basse_priorite_est_donnee() {
     if est_un_role() {
         return;
     }
     gardien();
+    // `ROLE` : le gardien, ce programme d'essais, ne joue son rôle qu'avec lui (sous Linux et Mac).
     #[cfg(windows)]
     let commande = Commande::new("powershell")
         .arguments([
@@ -439,15 +441,18 @@ async fn la_plus_basse_priorite_est_donnee() {
             "-Command",
             "'MOODIX ' + (Get-Process -Id $PID).PriorityClass",
         ])
+        .variable(ROLE, "1")
         .priorite_basse();
     // La 19e valeur de /proc/<pid>/stat : sa gentillesse (`ps` n'est pas sur tout Linux).
     #[cfg(target_os = "linux")]
     let commande = Commande::new("sh")
         .arguments(["-c", "echo MOODIX $(cut -d' ' -f19 /proc/$$/stat)"])
+        .variable(ROLE, "1")
         .priorite_basse();
     #[cfg(target_os = "macos")]
     let commande = Commande::new("sh")
         .arguments(["-c", "echo MOODIX $(ps -o ni= -p $$)"])
+        .variable(ROLE, "1")
         .priorite_basse();
     let mut enfant = processus::lancer(commande).await.unwrap();
     let mut lignes = Lignes::new(enfant.sortie().unwrap());

@@ -444,11 +444,20 @@ mod essais {
             sha256: Box::leak(empreinte.into_boxed_str()),
             taille: octets.len() as u64,
             genre: GenreArchive::Zip,
-            fichiers: &[
-                ("d/bin/ffmpeg.exe", "ffmpeg.exe"),
-                ("d/bin/ffprobe.exe", "ffprobe.exe"),
-                ("d/LICENSE.txt", "LICENSE.txt"),
-            ],
+            // Installés sous le nom des programmes de ce système (« ffmpeg.exe » sous Windows, « ffmpeg » ailleurs).
+            fichiers: if cfg!(windows) {
+                &[
+                    ("d/bin/ffmpeg.exe", "ffmpeg.exe"),
+                    ("d/bin/ffprobe.exe", "ffprobe.exe"),
+                    ("d/LICENSE.txt", "LICENSE.txt"),
+                ]
+            } else {
+                &[
+                    ("d/bin/ffmpeg.exe", "ffmpeg"),
+                    ("d/bin/ffprobe.exe", "ffprobe"),
+                    ("d/LICENSE.txt", "LICENSE.txt"),
+                ]
+            },
         };
         let archives: &'static [Archive] = Box::leak(vec![archive].into_boxed_slice());
         let source = SourceFfmpeg {
