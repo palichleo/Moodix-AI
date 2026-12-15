@@ -438,43 +438,44 @@ const FORMES = [
 let n = 0;
 for (const [nomProjet, p] of Object.entries(PROJETS))
   for (const [nomRefs, refs] of Object.entries(REFERENCES))
-    for (const dernier of DERNIERS) {
-      n++;
-      const forme = FORMES[n % FORMES.length],
-        vision = n % 5 !== 0,
-        images = n % 7 === 0 ? 2 : 0;
-      const body = {
-        messages: conversation({ projet: p, dernier, longue: n % 3 === 0, images, echec: n % 4 === 0, serie: n % 6 === 0, consignes: n % 2 ? 'Tout en noir et blanc.' : '' }),
-        conversationId: p.conversation,
-        turnId: '66666666-6666-4666-8666-666666666666',
-        thinking: n % 3 !== 1,
-        project: nomProjet === '0' ? 'inbox' : uuid(4, 9),
-        ...(n % 4 === 1 ? { screen: { take: 2, media: 'video' } } : {}),
-        ...(n % 6 === 1 ? { lookedBefore: { take: 1, media: 'image' } } : {}),
-        ...(n % 11 === 0 ? { tools: false } : {}),
-        ...(n % 13 === 0 ? { resources: false } : {}),
-      };
-      const ensemble = Object.keys(ENSEMBLES)[n % Object.keys(ENSEMBLES).length];
-      cas.push({
-        genre: 'corps',
-        ...forme,
-        local: !forme.preset,
-        vision,
-        body,
-        references: refs,
-        runs: p.runs,
-        takes: p.takes,
-        projectName: nomProjet === '0' ? '' : 'Léonida « été »',
-        elsewhere: n % 2 ? { favorite: [{ name: 'Phare', count: 4 }], dislike: [{ name: 'Sans projet', count: 2 }] } : {},
-        ensemble,
-        workflows: ENSEMBLES[ensemble](),
-        enabled: n % 17 !== 0,
-        maxIterations: 5,
-        turns: n % 19 === 0 ? 5 : 1,
-        reads: n % 23 === 0 ? 8 : n % 3,
-        maxOutputTokens: 4096,
-      });
-    }
+    for (const dernier of DERNIERS)
+      for (const decalage of [0, 3]) {
+        n++;
+        const forme = FORMES[(n + decalage) % FORMES.length],
+          vision = n % 5 !== 0,
+          images = n % 7 === 0 ? 2 : 0;
+        const body = {
+          messages: conversation({ projet: p, dernier, longue: n % 3 === 0, images, echec: n % 4 === 0, serie: n % 6 === 0, consignes: n % 2 ? 'Tout en noir et blanc.' : '' }),
+          conversationId: p.conversation,
+          turnId: '66666666-6666-4666-8666-666666666666',
+          thinking: n % 3 !== 1,
+          project: nomProjet === '0' ? 'inbox' : uuid(4, 9),
+          ...(n % 4 === 1 ? { screen: { take: 2, media: 'video' } } : {}),
+          ...(n % 6 === 1 ? { lookedBefore: { take: 1, media: 'image' } } : {}),
+          ...(n % 11 === 0 ? { tools: false } : {}),
+          ...(n % 13 === 0 ? { resources: false } : {}),
+        };
+        const ensemble = Object.keys(ENSEMBLES)[n % Object.keys(ENSEMBLES).length];
+        cas.push({
+          genre: 'corps',
+          ...forme,
+          local: !forme.preset,
+          vision,
+          body,
+          references: refs,
+          runs: p.runs,
+          takes: p.takes,
+          projectName: nomProjet === '0' ? '' : 'Léonida « été »',
+          elsewhere: n % 2 ? { favorite: [{ name: 'Phare', count: 4 }], dislike: [{ name: 'Sans projet', count: 2 }] } : {},
+          ensemble,
+          workflows: ENSEMBLES[ensemble](),
+          enabled: n % 17 !== 0,
+          maxIterations: 5,
+          turns: n % 19 === 0 ? 5 : 1,
+          reads: n % 23 === 0 ? 8 : n % 3,
+          maxOutputTokens: 4096,
+        });
+      }
 // La demande de rails-wording.json (0.6.39), telle que le serveur l'a envoyée : l'essai e2e de l'ancien code.
 const railsCas = {
   genre: 'corps',

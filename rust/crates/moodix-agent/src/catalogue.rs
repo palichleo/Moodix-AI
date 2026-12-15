@@ -16,6 +16,7 @@ use crate::politiques::{
 };
 use crate::textes::{taches, taches_capables};
 use crate::valeur::{champ, contient, defini, entier, fini, liste, possede, texte, vaut, vrai};
+use moodix_models::familles::Familles;
 
 /// Les formats d'image qu'une vidéo prend (public/formats.mjs, `FORMATS`).
 pub const FORMATS: [&str; 8] = ["16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3", "21:9"];
@@ -322,7 +323,7 @@ pub struct Clips {
 /// La liste des workflows et les familles, comme le catalogue les donne.
 pub struct Catalogue<'a> {
     pub workflows: &'a [Value],
-    pub familles: &'a Map<String, Value>,
+    pub familles: &'a Familles,
 }
 
 /// Les outils de création et la longueur d'un clip ici.
@@ -916,10 +917,7 @@ impl Catalogue<'_> {
                 let spec = champ(champ(manifeste, "parameters"), cle);
                 let seulement: Vec<Option<String>> = roles_seulement(spec)
                     .iter()
-                    .map(|role| {
-                        let role = role.as_str().unwrap_or_default();
-                        texte(champ(champ(manifeste, "roles"), role), "as").map(str::to_string)
-                    })
+                    .map(|role| texte(champ(champ(manifeste, "roles"), role), "as").map(str::to_string))
                     .collect();
                 if !seulement.is_empty()
                     && !seulement.iter().any(|role| {
