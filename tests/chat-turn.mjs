@@ -913,7 +913,7 @@ async function eventually(check) {
   assert.ok(check(), 'attendu en vain');
 }
 
-test('the name the model gives a conversation is written where it shows, without the navigation drawn again', async () => {
+test('the name the model gives a conversation is written where it shows, the panel of the bar open staying open', async () => {
   const asked = [];
   let release;
   const held = new Promise(resolve => (release = resolve));
@@ -927,32 +927,20 @@ test('the name the model gives a conversation is written where it shows, without
     },
   });
   await named.send('Un renard en pull bleu, de face');
-  // The turn is over and its name is being asked: meanwhile the user opens a list of the fil.
+  // The turn is over and its name is being asked: meanwhile the user opens the panel of the bar.
   await eventually(() => asked.length === 1);
   assert.deepEqual(asked[0], { id: ID, contents: ['Un renard en pull bleu, de face'] });
   const before = named.drawn.length;
   release();
   await eventually(() => named.$('conversation-title').textContent === 'Renard bleu');
-  // Only what the name changes: the bar, the label of its button, the list of the history and the
-  // line « Reprendre ». The navigation drawn whole closed the menu open meanwhile, with what was
-  // typed in its search field.
-  assert.deepEqual(named.drawn.slice(before), ['resume']);
-  assert.equal(named.$('thread-conversation').getAttribute('aria-label'), 'Conversation : Renard bleu');
+  // (0.6.937) Its name in the bar, and the bar drawn again: the panel open says it too and stays open, with what was
+  // typed in its search field (project-navigation.mjs closes it only when the page or the conversation changes).
+  assert.deepEqual(named.drawn.slice(before), ['all']);
   assert.equal(named.state.historyItems.find(item => item.id === ID).title, 'Renard bleu');
   // Named: not asked again at the next message.
   await named.send('plus sombre');
   await new Promise(resolve => setTimeout(resolve, 20));
   assert.equal(asked.length, 1);
-
-  // In the Pellicule the button of the fil says another name (the conversation shown there): left.
-  const elsewhere = page({
-    routes: { 'history/title': async () => Response.json({ conversation: { id: ID, title: 'Renard bleu' } }) },
-  });
-  elsewhere.$('conversation-title').hidden = true;
-  elsewhere.$('thread-conversation').setAttribute('aria-label', 'Conversation : Toutes les conversations');
-  await elsewhere.send('Un renard en pull bleu');
-  await eventually(() => elsewhere.$('conversation-title').textContent === 'Renard bleu');
-  assert.equal(elsewhere.$('thread-conversation').getAttribute('aria-label'), 'Conversation : Toutes les conversations');
 });
 
 test('a conversation is named after the first of its messages that has words, asked again while there is none', async () => {
@@ -1317,43 +1305,35 @@ test('a call written as text in place of the words over a card leaves the card i
   assert.match(withdrawn.state.messages.at(-1).content, /^Je ne peux pas lancer d’autre génération dans ce message\./);
 });
 
-test('a conversation opened or begun from the Pellicule leaves it as its tab does: the sound stops, the line moves', async t => {
+test('a conversation opened or begun from the Pellicule leaves it as its tab does: the rail moves', async t => {
   const store = await historyStore(t);
   await store.save({ id: ID, messages: exchange(), incomplete: false, instructions: '', projectId: 'inbox' });
   const from = view => {
-    const opened = page({ store, state: { view, hushed: 0 } });
-    opened.state.hushLibrary = () => opened.state.hushed++;
-    return opened;
+    return page({ store, state: { view } });
   };
   // Opened from the Pellicule (the conversation of a take, an action on a take of another one).
   const opened = from('library');
   await opened.context.loadConversation(ID);
   assert.equal(opened.state.view, 'chat');
   assert.equal(opened.state.messages.length, 2);
-  assert.equal(opened.state.hushed, 1, 'the sound playing in the Pellicule stops');
-  assert.equal(opened.lines.at(-1), 'chat', 'the line goes under « Chat »');
+  assert.equal(opened.lines.at(-1), 'chat', 'the background of the rail goes under « Chat »');
   // Already the one open: shown again, the same way.
   opened.state.view = 'library';
   await opened.context.loadConversation(ID);
   assert.equal(opened.state.view, 'chat');
-  assert.equal(opened.state.hushed, 2);
   // « Nouvelle conversation » in the Pellicule.
   const begun = from('library');
   await begun.context.newConversation('inbox');
   assert.equal(begun.state.view, 'chat');
-  assert.equal(begun.state.hushed, 1);
   assert.equal(begun.lines.at(-1), 'chat');
-  // The Studio on screen stays (Chat and Studio are two views of one conversation); from the Chat
-  // there is no sound to stop.
+  // The Studio on screen stays (Chat and Studio are two views of one conversation).
   const studio = from('studio');
   await studio.context.loadConversation(ID);
   await studio.context.newConversation('inbox');
   assert.equal(studio.state.view, 'studio');
-  assert.equal(studio.state.hushed, 0);
   const chat = from('chat');
   await chat.context.loadConversation(ID);
   assert.equal(chat.state.view, 'chat');
-  assert.equal(chat.state.hushed, 0);
 });
 
 test('the message a button of a take writes is not one to edit nor to send again', async () => {
@@ -3415,18 +3395,17 @@ test('the Bobine left for the Chat another way than by its tab is left as by its
   // (Another project chosen in the fil, a conversation opened from it: the view changed without a word to
   // the Bobine, which keeps then what it has not kept yet and stops what plays.) (0.6.600) The Bobine is under the
   // Studio, which stays on screen then: its bobine with it, nothing of it is left.
-  let left = 0,
-    hushed = 0;
+  let left = 0;
   const studio = { bobine: () => ({ leave: () => void left++ }) },
     leaving = view => {
-      const shown = page({ state: { view, studio, hushLibrary: () => void hushed++ } });
+      const shown = page({ state: { view, studio } });
       shown.context.leaveLibrary();
       return shown.state.view;
     };
-  // The Archives as before (their sound stops); the Studio on screen stays, its bobine too; the Chat is the Chat.
-  assert.deepEqual([leaving('library'), left, hushed], ['chat', 0, 1]);
-  assert.deepEqual([leaving('studio'), left, hushed], ['studio', 0, 1]);
-  assert.deepEqual([leaving('chat'), left, hushed], ['chat', 0, 1]);
+  // The Archives as before; the Studio on screen stays, its bobine too; the Chat is the Chat.
+  assert.deepEqual([leaving('library'), left], ['chat', 0]);
+  assert.deepEqual([leaving('studio'), left], ['studio', 0]);
+  assert.deepEqual([leaving('chat'), left], ['chat', 0]);
 });
 
 test('the answer before a message left in the box is not said partial (0.6.329)', async t => {
@@ -3607,7 +3586,6 @@ test('the conversation set aside, opened from the Archives, is shown in the Chat
         ],
         work: { kind: 'turn', conversationId: ID },
         generating: true,
-        hushLibrary() {},
         aside: { ...aside, conversationInstructions: '', archiveSnapshot: null, historyDirty: false, title: 'Renard' },
       },
     });

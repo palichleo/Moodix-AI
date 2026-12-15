@@ -1610,7 +1610,6 @@ async function studioPage(tools, routes = {}, options = {}) {
     reveal: () => revealed.push(true),
     pace: 0,
     ...(options.run ? { run: options.run } : {}),
-    ...(options.placeAgent ? { placeAgent: options.placeAgent } : {}),
     ...(options.openStudio ? { openStudio: options.openStudio } : {}),
     // (0.6.253) The bubble shown at once by « Générer » greyed and pressed: what it says then.
     sayTip: element => said.push(element.title),
@@ -4865,15 +4864,12 @@ test('« Moodix AI » (« Agent » before), at the top left of the page, opens t
     settings: [],
     seeded: true,
   };
-  let placed = 0;
-  const { body, restore } = await studioPage({ create_image: [image] }, {}, { placeAgent: () => placed++ });
+  const { body, restore } = await studioPage({ create_image: [image] });
   try {
     const group = body.find('studio-go-group')[0],
       go = body.find('studio-go')[0];
-    // (0.6.602) « Moodix AI » is the pill of the conversation, at the top left of the page: the page puts it there each
-    // time the Studio is drawn (placeAgent). (0.6.888) The Studio makes no button of its own: [« − 1 + » | « Créer »]
+    // (0.6.888) The Studio makes no button of its own for Moodix AI (its pill is in the bar): [« − 1 + » | « Créer »]
     // at the foot of the prompt.
-    assert.ok(placed > 0);
     const [glass] = body.find('studio-go-glass'),
       [tries] = body.find('studio-tries');
     assert.deepEqual([group.children, glass.children, body.find('studio-agent')], [[tries, glass], [go], []]);
@@ -4889,11 +4885,9 @@ test('« Moodix AI » (« Agent » before), at the top left of the page, opens t
   } finally {
     restore();
   }
-  // Nothing ready to make: the chat stays at hand all the same, (0.6.602) its pill placed by the page.
-  placed = 0;
-  const empty = await studioPage({ create_image: [] }, {}, { placeAgent: () => placed++ });
+  // Nothing ready to make: no button of its own either.
+  const empty = await studioPage({ create_image: [] });
   try {
-    assert.ok(placed > 0, 'the pill placed with the message');
     assert.equal(empty.body.find('studio-agent').length, 0);
   } finally {
     empty.restore();

@@ -103,23 +103,16 @@ class Element {
 const walk = element => [element, ...element.children.flatMap(walk)];
 const find = (element, className) => walk(element).find(item => item.className === className);
 const tiles = element => walk(element).filter(item => item.className?.startsWith?.('library-tile')).map(item => item.dataset.id);
-// (0.6.625) A line of the panel of filters (`section`: kinds, opinions, formats or projects; `value` 'all': « Tout »),
-// its number, and a project there.
-// (0.6.894) The projects are no longer in the panel: in their small window, opened from « Tous les projets » in the bar
-// of the top (opened here when it is not).
-const projectList = f => {
-  const shown = () => walk(f.$('library-view')).find(item => item.className === 'library-talks-window is-projects');
-  if (!shown()) f.$('library-project').onclick();
-  return shown().children[0];
-};
+// (0.6.625) A line of the panel of filters (`section`: kinds, opinions or formats; `value` 'all': « Tout »), its number.
 const choice = (f, section, value) =>
-  section === 'projects'
-    ? projectList(f).children.find(item => item.dataset?.value === value)
-    : walk(f.$('library-sections')).find(
-        item => item.parent?.parent?.dataset?.section === section && item.dataset?.value === value,
-      );
-const number = (f, section, value) => find(choice(f, section, value), 'library-choice-count')?.textContent;
-const project = (f, id) => choice(f, 'projects', id);
+  walk(f.$('library-sections')).find(item => item.parent?.parent?.dataset?.section === section && item.dataset?.value === value);
+// (0.6.937) The projects and their conversations are chosen in the panel of the bar (project-navigation.mjs), which asks
+// the Archives by `threadChoice`: here as a click there does with Ctrl (added to those shown, or taken away), as the
+// lines of their small windows did; its numbers are those the panel shows.
+const pick = f => f.library.threadChoice;
+const project = (f, id) => ({ onclick: () => pick(f).chooseProject(id, true) });
+const number = (f, section, value) =>
+  section === 'projects' ? String(pick(f).count('projects', value)) : find(choice(f, section, value), 'library-choice-count')?.textContent;
 const card = (f, id) => walk(f.$('library-grid')).find(item => item.className?.startsWith?.('library-tile') && item.dataset.id === id);
 
 const PROJECTS = [
@@ -511,7 +504,7 @@ test('(0.6.625) on a project: its takes, without its name; the search finds the 
   assert.deepEqual(f.opened, [], 'the Chat does not open');
 });
 
-test('(0.6.625) the fil no longer heads the Archives: hidden there, its menu of projects that of the Chat', async t => {
+test('(0.6.937) in the Archives the pastille says what they show, and its panel chooses it', async t => {
   const f = fixture(),
     previous = [globalThis.document, globalThis.window],
     menus = [];
@@ -535,21 +528,25 @@ test('(0.6.625) the fil no longer heads the Archives: hidden there, its menu of 
     newConversation() {},
     removeConversation() {},
   });
+  fil.useArchives(f.library.threadChoice);
   await f.library.show();
   fil.render();
-  // Their panel of filters chooses the projects shown: the fil is hidden there, and knows nothing of the Archives.
-  assert.equal(f.$('thread').hidden, true);
-  assert.equal('useLibrary' in fil, false);
-  // Its menu of projects: those of the conversation open, as in the Chat; no « Tous les projets », no numbers.
-  f.$('thread-project').onclick();
-  const menu = menus.at(-1);
-  assert.deepEqual(
-    walk(menu)
-      .filter(item => item.className === 'thread-choice-name')
-      .map(item => item.textContent),
-    ['Voyage', 'Sans projet'],
-  );
-  assert.equal(walk(menu).some(item => /thread-choice-count|is-shelf/.test(item.className ?? '')), false);
+  // (0.6.937) The pastille says what the Archives show; its panel chooses it: a project shown with its conversations at
+  // the right, then one of them alone (the panel closes).
+  assert.deepEqual([f.$('thread').hidden, f.$('library-thread').hidden, f.$('library-talk-name').textContent], [true, false, 'Toutes les conversations']);
+  f.$('thread-pill').onclick();
+  const panel = menus.at(-1),
+    rows = column =>
+      walk(walk(panel).find(item => item.className === 'thread-column ' + column))
+        .filter(item => item.className?.startsWith?.('thread-row-pick'))
+        .map(row => [find(row, 'thread-row-name')?.textContent ?? find(row, 'thread-row-name is-none').textContent, row]);
+  assert.deepEqual(rows('is-projects').map(([name]) => name), ['Tous les projets', 'Sans projet', 'Voyage']);
+  rows('is-projects')[2][1].onclick();
+  assert.deepEqual([f.library.filter().projects, f.$('library-project-name').textContent], [['p1'], 'Voyage']);
+  // (Those the Archives know: the open one too, never saved, by its name here.)
+  assert.deepEqual(rows('is-talks').map(([name]) => name), ['Plage', 'Nouvelle conversation']);
+  rows('is-talks')[0][1].onclick();
+  assert.deepEqual([f.library.filter().conversations, f.$('library-talk-name').textContent, panel.removed], [['c1'], 'Plage', true]);
 });
 
 test('returning to Archives restores the filters; (0.6.625) a project gone leaves them', async () => {
@@ -594,16 +591,13 @@ const PANEL = [
   createdAt: new Date(Date.parse('2026-11-14T10:00:00.000Z') - at * 3600000).toISOString(),
   outputs: [output(conversationId, id, extra)],
 }));
-const lines = (f, section) =>
-  section === 'projects'
-    ? projectList(f).children
-    : f.$('library-sections').children.find(item => item.dataset.section === section).children[1].children;
+const lines = (f, section) => f.$('library-sections').children.find(item => item.dataset.section === section).children[1].children;
 const ticked = (f, section) =>
   lines(f, section)
     .filter(row => row.attributes['aria-checked'] === 'true')
     .map(row => row.dataset.value);
 
-test('(0.6.625) the panel of filters: TYPE, (0.6.920) DISTRIBUTION, AVIS, FORMAT, « Tout » at the head of each; (0.6.894) the projects in the bar', async () => {
+test('(0.6.625) the panel of filters: TYPE, (0.6.920) DISTRIBUTION, AVIS, FORMAT, « Tout » at the head of each; (0.6.937) the projects in the panel of the bar', async () => {
   const f = fixture({ runs: PANEL });
   await f.library.show();
   const sections = f.$('library-sections'),
@@ -677,16 +671,11 @@ test('(0.6.625) the panel of filters: TYPE, (0.6.920) DISTRIBUTION, AVIS, FORMAT
       ['library-chip', '21:9', 'false', true],
     ],
   );
-  // PROJETS: « Sans projet » apart at the head (in italics, a hatched square for a picture), then the projects, the
-  // newest take first, each with its newest picture.
-  assert.deepEqual(said('projects'), [
-    ['all', 'checkbox', 'true', 'Tout', ''],
-    ['inbox', 'checkbox', 'false', 'Sans projet', '2'],
-    ['p1', 'checkbox', 'false', 'Voyage', '2'],
-  ]);
-  const none = project(f, 'inbox');
-  assert.deepEqual([none.className, none.children[0].className], ['library-choice is-none', 'library-cover is-none']);
-  assert.equal(find(project(f, 'p1'), 'library-cover').style['--cover'], 'url("/media/thumbs/v1")');
+  // The projects: every one shown at first; the numbers the panel of the bar shows of them.
+  assert.deepEqual(
+    [f.library.filter().projects, ...['all', 'inbox', 'p1'].map(id => number(f, 'projects', id))],
+    [null, '4', '2', '2'],
+  );
   // Nothing on: no « Tout remettre »; (0.6.830) every take in the sheet and in its number, « Je n'aime pas » too
   // (paler among the others).
   assert.deepEqual([f.$('library-reset').hidden, f.$('library-total').textContent], [true, '4 prises']);
@@ -784,8 +773,8 @@ test('(0.6.625) a line alone, then others, « Tout » again; the number at the t
   assert.deepEqual([tiles(grid), total(), reset.hidden], [['v1'], '1 prise', false]);
   reset.onclick();
   assert.deepEqual(
-    ['kinds', 'opinions', 'formats', 'projects'].map(section => ticked(f, section)),
-    [['all'], [], ['all'], ['all']],
+    [...['kinds', 'opinions', 'formats'].map(section => ticked(f, section)), f.library.filter().projects],
+    [['all'], [], ['all'], null],
   );
   assert.deepEqual(
     [f.$('library-search').value, reset.hidden, tiles(grid), total(), f.$('library-shown').hidden],
@@ -794,7 +783,7 @@ test('(0.6.625) a line alone, then others, « Tout » again; the number at the t
   assert.equal(Element.focused, f.$('library-search'));
 });
 
-test('(0.6.870) the conversations of a project chosen, (0.6.894) in their window under « Toutes les conversations » in the bar', async () => {
+test('(0.6.870) the conversations of a project chosen, (0.6.937) in the panel of the bar', async () => {
   // Voyage with eleven conversations, the newest first, the second with two takes; « Sans projet » with one.
   const titles = ['Plage', 'Forêt brumeuse', ...Array.from({ length: 9 }, (_, n) => 'Essai ' + (n + 3))],
     talks = titles.map((title, n) => ({ id: 't' + (n + 1), title, projectId: 'p1' })),
@@ -817,80 +806,38 @@ test('(0.6.870) the conversations of a project chosen, (0.6.894) in their window
     f = fixture({ runs, historyItems: [...talks, ...HISTORY] });
   await f.library.show();
   const bar = () => [f.$('library-project-name').textContent, f.$('library-talk-name').textContent],
-    box = () => walk(f.$('library-view')).find(item => item.className === 'library-talks-window'),
-    said = () =>
-      walk(box())
-        .filter(item => item.className === 'library-choice is-talk')
-        .map(row => [
-          find(row, 'library-choice-name').textContent,
-          find(row, 'library-choice-count').textContent,
-          row.attributes['aria-checked'],
-        ]),
-    names = () => said().map(([name]) => name),
-    talk = id => walk(box()).find(item => item.dataset.value === id),
-    // (The window of the projects, opened to read or to click one, closes theirs.)
-    open = () => void (box() || f.$('library-talk').onclick()),
+    talk = id => ({ onclick: () => pick(f).chooseConversation(id, 'p1', true) }),
+    counted = () => titles.map((_, n) => pick(f).count('conversations', 't' + (n + 1))),
     above = () => [f.$('library-shown').textContent, f.$('library-total').textContent];
-  // (0.6.920, son retour du 14/12) No project chosen: « Toutes les conversations » gives the five newest of every project,
-  // each with its project and its date (« Choisissez un seul projet » before); one pressed is shown alone, its project
-  // chosen in the bar, the window closed.
+  // A conversation pressed in the panel (without Ctrl): shown alone, its project chosen.
   assert.deepEqual(bar(), ['Tous les projets', 'Toutes les conversations']);
-  f.$('library-talk').onclick();
-  const recent = () => walk(f.$('library-view')).find(item => item.className === 'library-talks-window is-recent'),
-    lineOf = row => [find(row, 'library-choice-name').textContent, find(row, 'library-choice-place').textContent];
-  assert.deepEqual(
-    [recent().attributes['aria-label'], walk(recent()).filter(item => item.className === 'library-choice is-talk is-recent').map(lineOf)],
-    ['Dernières conversations', [['Plage', 'Voyage'], ['Forêt brumeuse', 'Voyage'], ['Essai 3', 'Voyage'], ['Essai 4', 'Voyage'], ['Essai 5', 'Voyage']]],
-  );
-  walk(recent()).find(item => item.dataset.value === 't2').onclick();
-  assert.deepEqual([recent(), bar(), f.library.filter().projects, f.library.filter().conversations], [undefined, ['Voyage', 'Forêt brumeuse'], ['p1'], ['t2']]);
+  pick(f).chooseConversation('t2', 'p1', false);
+  assert.deepEqual([bar(), f.library.filter().projects, f.library.filter().conversations], [['Voyage', 'Forêt brumeuse'], ['p1'], ['t2']]);
   // « Tout » of the projects: everything again.
   f.$('library-reset').onclick();
   assert.deepEqual(bar(), ['Tous les projets', 'Toutes les conversations']);
-  // One project chosen: its conversations can be. All of them in their window, the newest first, each its number.
-  project(f, 'p1').onclick();
-  assert.deepEqual(bar(), ['Voyage', 'Toutes les conversations']);
-  open();
-  assert.deepEqual(
-    [names(), said()[1], box().attributes['aria-label'], f.$('library-talk').attributes['aria-expanded']],
-    [titles, ['Forêt brumeuse', '2', 'false'], 'Conversations de Voyage', 'true'],
-  );
-  // Its search, without accents nor capitals.
-  const words = find(box(), 'library-find-words');
-  words.value = 'foret';
-  words.oninput();
-  assert.deepEqual([names(), find(box(), 'library-talks-none').hidden], [['Forêt brumeuse'], true]);
-  words.value = 'rien';
-  words.oninput();
-  assert.deepEqual([names(), find(box(), 'library-talks-none').hidden], [[], false]);
-  words.value = '';
-  words.oninput();
-  // One chosen, the window stays: its takes alone, the bar and the line above say it; its project chosen in part.
+  // A project pressed: its conversations, each with what it would show (the numbers of the panel).
+  pick(f).chooseProject('p1', false);
+  assert.deepEqual([bar(), counted()], [['Voyage', 'Toutes les conversations'], [1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1]]);
+  // One chosen: its takes alone, the bar and the line above say it.
   talk('t2').onclick();
-  assert.deepEqual([tiles(f.$('library-grid')), above(), bar()[1], Boolean(box())], [['a2', 'b2'], ['Voyage › Forêt brumeuse', '2 prises'], 'Forêt brumeuse', true]);
-  assert.deepEqual(f.library.filter().conversations, ['t2']);
-  assert.deepEqual([project(f, 'p1').attributes['aria-checked'], number(f, 'projects', 'p1')], ['mixed', '12']);
+  assert.deepEqual([tiles(f.$('library-grid')), above(), bar()[1]], [['a2', 'b2'], ['Voyage › Forêt brumeuse', '2 prises'], 'Forêt brumeuse']);
+  assert.deepEqual([f.library.filter().conversations, number(f, 'projects', 'p1')], [['t2'], '12']);
   // The other sections count with it, and it with them: « Vidéos » leaves the only conversation that has one.
   assert.equal(number(f, 'kinds', 'video'), '1');
   choice(f, 'kinds', 'video').onclick();
-  open();
-  assert.deepEqual(said(), [['Forêt brumeuse', '1', 'true']]);
+  assert.deepEqual(counted(), [0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
   choice(f, 'kinds', 'all').onclick();
   // Another whole project beside it: all its takes; with two projects, no conversation is chosen from the bar.
   project(f, 'inbox').onclick();
   assert.deepEqual([tiles(f.$('library-grid')), above()[0], bar()], [['a2', 'b2', 'z1'], 'Sans projet, Voyage › Forêt brumeuse', ['2 projets', 'Forêt brumeuse']]);
   project(f, 'inbox').onclick();
   // A second one, a third: the bar says how many.
-  open();
   talk('t11').onclick();
   assert.deepEqual([tiles(f.$('library-grid')), above()[0], bar()[1]], [['a2', 'b2', 'a11'], 'Voyage › Forêt brumeuse, Essai 11', '2 conversations']);
   talk('t1').onclick();
   assert.equal(above()[0], 'Voyage › 3 conversations');
-  // The Archives left: it closes.
-  f.library.hush();
-  assert.deepEqual([box(), f.$('library-talk').attributes['aria-expanded']], [undefined, 'false']);
   // None left: the whole project again. A project let go takes its conversations with it.
-  open();
   for (const id of ['t1', 't2', 't11']) talk(id).onclick();
   assert.deepEqual([above(), bar()[1]], [['Voyage', '12 prises'], 'Toutes les conversations']);
   assert.equal('conversations' in f.library.filter(), false);
@@ -899,12 +846,10 @@ test('(0.6.870) the conversations of a project chosen, (0.6.894) in their window
   assert.deepEqual([above()[1], 'conversations' in f.library.filter(), bar()], ['13 prises', false, ['Tous les projets', 'Toutes les conversations']]);
   // « Tout remettre » too; and a conversation whose takes are gone leaves the filter.
   project(f, 'p1').onclick();
-  open();
   talk('t2').onclick();
   f.$('library-reset').onclick();
   assert.deepEqual([above()[1], 'conversations' in f.library.filter()], ['13 prises', false]);
   project(f, 'p1').onclick();
-  open();
   talk('t2').onclick();
   runs.splice(1, 2);
   await f.library.refresh();
@@ -1000,7 +945,6 @@ test('(0.6.622) a sound: its wave read by the server once its tile is on screen,
   assert.equal(walk(f.$('library-grid')).some(item => ['audio', 'video'].includes(item.tag)), false);
   find(tile, 'library-pick').onclick();
   assert.deepEqual(f.viewed, [['r3', 0]]);
-  f.library.hush();
 });
 
 test('(0.6.622) the star and « Je n’aime pas » of a tile: kept with the take, said at once, put back when refused', async () => {
@@ -1294,6 +1238,17 @@ test('GET /api/library: the creations of every project, each with its own, the o
       ],
     );
     assert.equal((await call('library?conversation=' + open + '&project=..')).status, 400, 'an invalid project');
+    // (0.6.937) The takes of each conversation kept, for the panel of the bar: how many, when the newest was made, the
+    // pictures of the three newest that have one (none here: no thumbnail sent). Neither those never saved nor those
+    // of before.
+    const takes = async () => (await (await call('takes/conversations')).json()).conversations;
+    assert.deepEqual(
+      (await takes()).map(item => [item.id, item.count, item.last, item.thumbs]).sort((a, b) => a[2].localeCompare(b[2])),
+      [
+        [trip, 1, '2026-11-11T10:00:00.000Z', []],
+        [idea, 1, '2026-11-12T10:00:00.000Z', []],
+      ],
+    );
     // Without the history: the open one and those of before.
     assert.equal((await call('preferences', { saveHistory: false })).status, 200);
     assert.deepEqual(
@@ -1303,6 +1258,7 @@ test('GET /api/library: the creations of every project, each with its own, the o
         [made.before, 'inbox'],
       ],
     );
+    assert.deepEqual(await takes(), [], 'nor any of the panel');
     assert.equal((await fetch(`${app.url}/api/library`)).status, 401, 'not without the key of the page');
   } finally {
     await app?.close();

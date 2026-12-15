@@ -1092,7 +1092,8 @@ export function setupDictation({ api, icon, notice = () => {}, page = globalThis
      * box: `start(context)`, then `context(context)` at each take looked at ({ key, label, … }, null for none);
      * `send()` → { seconds, parts: [{ context, text }] } or null; `cancel()`, its bin. `state()`: 'idle', 'starting',
      * 'listening' or 'writing' (sent, its words on their way); `levels()`: how loud its last 24 pieces were (0 to 1,
-     * the last at the end), for its wave; `why()`: why it cannot start now, '' when it can.
+     * the last at the end), for its wave; (0.6.937) `seconds()`: how long it has heard, for its time in the bar;
+     * `why()`: why it cannot start now, '' when it can.
      */
     atelier: {
       start: startAtelier,
@@ -1104,6 +1105,7 @@ export function setupDictation({ api, icon, notice = () => {}, page = globalThis
         const heard = session?.where === ATELIER ? session.levels : [];
         return Array.from({ length: WAVE }, (_, index) => loudness(heard[heard.length - WAVE + index] ?? 0));
       },
+      seconds: () => (session?.where === ATELIER && session.rate ? session.heard / session.rate : 0),
       why: () => why({ where: ATELIER }),
     },
   };

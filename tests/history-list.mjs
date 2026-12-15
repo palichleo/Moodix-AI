@@ -38,6 +38,12 @@ class Element {
   append(...items) {
     this.children.push(...items);
   }
+  prepend(...items) {
+    this.children.unshift(...items);
+  }
+  select() {
+    this.selected = true;
+  }
   replaceChildren(...items) {
     this.children = items;
     this.scrollTop = 0;
@@ -70,6 +76,9 @@ class Element {
   }
 }
 const walk = element => [element, ...element.children.flatMap(walk)];
+const find = (element, className) => walk(element).find(item => item.className === className);
+/** « Nouvelle conversation », at the foot of the panel. */
+const newTalk = panel => walk(panel).filter(element => element.className === 'thread-new')[1];
 function fixture(t, patch = {}) {
   const previous = globalThis.document,
     previousWindow = globalThis.window,
@@ -115,6 +124,8 @@ function fixture(t, patch = {}) {
     node: (...args) => new Element(...args),
     icon: name => new Element('svg', name),
     api: async (route, body) => {
+      // (0.6.937) The takes of each conversation, read for the panel: what it shows, not what is done.
+      if (route === 'takes/conversations') return Response.json({ conversations: state.takes ?? [] });
       calls.push([route, body]);
       // What a move would give the takes of a conversation (lib/takes.mjs).
       if (route.startsWith('takes/preview')) return Response.json(state.preview ?? { count: 4, first: 33, last: 36 });
@@ -131,162 +142,192 @@ function fixture(t, patch = {}) {
     setTitle: title => calls.push(['title', title]),
   });
   ui.render();
-  // The menu of the fil opened by its button: the last one put on the page.
-  const open = id => {
-    $(id).onclick();
-    return menus.at(-1);
+  // (0.6.937) The panel of the bar opened by the pastille (opened again when it already is: the pastille closes it).
+  const panels = () => menus.filter(element => element.className === 'thread-panel');
+  const open = () => {
+    $('thread-pill').onclick();
+    if (panels().at(-1)?.removed) $('thread-pill').onclick();
+    return panels().at(-1);
   };
-  const lines = menu =>
-    walk(menu)
-      .filter(element => /^thread-line(\s|$)/.test(element.className))
-      .map(line => ({
-        line,
-        name: walk(line).find(element => element.className === 'thread-choice-name').textContent,
-        choice: walk(line).find(element => element.className === 'thread-choice'),
-        tool: label => walk(line).find(element => element.attributes['aria-label']?.startsWith(label)),
-        current: line.className.includes('is-current'),
-      }));
-  return { ui, state, $, calls, open, lines, menus };
+  /** The small window of a wheel (« Renommer ou déplacer »). */
+  const pop = () => menus.filter(element => element.className === 'thread-pop').at(-1);
+  /** The lines of a column of the panel (`is-projects`, `is-talks`): their name, their button, their tools. */
+  const rows = (panel, column) =>
+    walk(walk(panel).find(element => element.className === 'thread-column ' + column))
+      .filter(element => /^thread-row(\s|$)/.test(element.className))
+      .map(row => {
+        const pick = walk(row).find(element => /^thread-row-pick/.test(element.className));
+        return {
+          row,
+          pick,
+          name: walk(row).find(element => /^thread-row-name/.test(element.className))?.textContent,
+          field: walk(row).find(element => element.className === 'thread-field'),
+          tool: label => walk(row).find(element => element.attributes?.['aria-label'] === label),
+          current: /\bis-on\b/.test(pick?.className ?? ''),
+        };
+      });
+  return { ui, state, $, calls, open, rows, pop, menus };
 }
-test('the menu of the conversations lists those of the project once, the open one ticked, each with its pencil and bin', t => {
-  const { calls, open, lines } = fixture(t);
-  const rows = lines(open('thread-conversation'));
+test('(0.6.937) the panel of the bar: the projects at the left, the conversations of the one of the page at the right, the open one chosen; tools under the pointer, none for « Tous les projets » and « Sans projet »', async t => {
+  const { calls, open, rows } = fixture(t);
+  const panel = open();
   assert.deepEqual(
-    rows.map(row => [row.name, row.current]),
+    rows(panel, 'is-projects').map(row => [row.name, row.current, !!row.tool('Renommer'), !!row.tool('Supprimer')]),
     [
-      ['Current', true],
-      ['Past', false],
+      ['Tous les projets', false, false, false],
+      ['Sans projet', false, false, false],
+      ['A project', true, true, true],
     ],
   );
-  assert.ok(rows.every(row => row.tool('Renommer ou déplacer la conversation') && row.tool('Supprimer la conversation')));
-  // The pencil does both: its tooltip says it.
-  assert.equal(rows[0].tool('Renommer ou déplacer').dataset.tip, 'Renommer ou déplacer');
-  rows[1].choice.onclick();
-  rows[0].tool('Supprimer').onclick();
-  assert.deepEqual(calls, [
-    ['open', 'past'],
-    ['delete', 'current'],
-  ]);
-});
-test('history disabled still shows the current unsaved conversation only in its project, without a bin', t => {
-  const { open, lines } = fixture(t, { saveHistory: false, historyItems: [], conversationId: null });
-  const rows = lines(open('thread-conversation'));
+  assert.equal(walk(panel).find(element => element.className === 'thread-title' && element.textContent.startsWith('Conversations')).textContent, 'Conversations de A project');
+  const talks = rows(panel, 'is-talks');
   assert.deepEqual(
-    rows.map(row => [row.name, row.current, !!row.tool('Supprimer'), !!row.tool('Renommer')]),
+    talks.map(row => [row.name, row.current, !!row.tool('Renommer ou déplacer'), !!row.tool('Supprimer')]),
+    [
+      ['Current', true, true, true],
+      ['Past', false, true, true],
+    ],
+  );
+  // Its wheel renames or moves: its tooltip says both.
+  assert.equal(talks[0].tool('Renommer ou déplacer').dataset.tip, 'Renommer ou déplacer');
+  // Its bin asks in its line first: « Garder » leaves it, « Supprimer » deletes it.
+  talks[0].tool('Supprimer').onclick();
+  const asking = () => walk(panel).find(element => element.className?.includes?.('is-asking'));
+  assert.equal(find(asking(), 'thread-ask-words').textContent, 'Supprimer « Current » ?');
+  find(asking(), 'thread-ask-keep').onclick();
+  assert.equal(asking(), undefined);
+  rows(panel, 'is-talks')[0].tool('Supprimer').onclick();
+  await find(asking(), 'thread-ask-go').onclick();
+  assert.deepEqual(calls, [['delete', 'current']]);
+  // A conversation pressed opens; the panel closes.
+  rows(panel, 'is-talks')[1].pick.onclick();
+  assert.deepEqual(calls.at(-1), ['open', 'past']);
+  assert.equal(panel.removed, true);
+});
+test('history disabled still shows the current unsaved conversation only in its project, without tools', t => {
+  const { open, rows } = fixture(t, { saveHistory: false, historyItems: [], conversationId: null });
+  assert.deepEqual(
+    rows(open(), 'is-talks').map(row => [row.name, row.current, !!row.tool('Supprimer'), !!row.tool('Renommer ou déplacer')]),
     [['Current conversation', true, false, false]],
   );
 });
-test('choosing a project in the fil: a conversation begun stays where it is and a new one starts in that project', t => {
-  const { calls, open, lines, $ } = fixture(t);
-  const rows = lines(open('thread-project'));
-  // The projects first, « Sans projet » last; the one of the conversation ticked.
-  assert.deepEqual(
-    rows.map(row => [row.name, row.current]),
-    [
-      ['A project', true],
-      ['Sans projet', false],
-    ],
-  );
-  assert.equal($('thread-project-name').textContent, 'A project');
-  // « Sans projet » can be neither renamed nor deleted.
-  assert.equal(rows[1].tool('Renommer'), undefined);
-  assert.equal(rows[1].tool('Supprimer'), undefined);
-  rows[1].choice.onclick();
-  assert.deepEqual(calls, [['new', 'inbox']]);
-});
-test('a conversation not begun moves to the project chosen, its draft kept, nothing saved', t => {
-  const { calls, open, lines, state, $ } = fixture(t, { conversationId: null, messages: [], historyItems: [] });
-  lines(open('thread-project'))
+test('a project pressed shows its conversations, the panel open; « Nouvelle conversation » begins one there, the conversation begun staying where it is', t => {
+  const { calls, open, rows, $ } = fixture(t);
+  const panel = open();
+  rows(panel, 'is-projects')
     .find(row => row.name === 'Sans projet')
-    .choice.onclick();
+    .pick.onclick();
+  assert.equal(panel.removed, undefined);
+  assert.equal(walk(panel).find(element => element.className === 'thread-title' && element.textContent.startsWith('Conversations')).textContent, 'Conversations de Sans projet');
+  assert.deepEqual([rows(panel, 'is-talks'), find(panel, 'thread-empty').hidden], [[], false]);
+  assert.equal($('thread-project-name').textContent, 'A project');
+  newTalk(panel).onclick();
+  assert.deepEqual(calls, [['new', 'inbox']]);
+  assert.equal(panel.removed, true);
+});
+test('a conversation not begun goes into the project where « Nouvelle conversation » is pressed, its draft kept, nothing saved', t => {
+  const { calls, open, rows, state, $ } = fixture(t, { conversationId: null, messages: [], historyItems: [] });
+  const panel = open();
+  rows(panel, 'is-projects')
+    .find(row => row.name === 'Sans projet')
+    .pick.onclick();
+  newTalk(panel).onclick();
   assert.equal(state.projectId, 'inbox');
   assert.equal($('thread-project-name').textContent, 'Sans projet');
   assert.deepEqual(calls, []);
 });
-test('a saved conversation is renamed or moved from its pencil: one request each, the open one renamed at once', async t => {
-  const { calls, open, lines, state, $ } = fixture(t);
-  lines(open('thread-conversation'))
-    .find(row => row.name === 'Current')
-    .tool('Renommer')
-    .onclick();
-  assert.equal($('conversation-dialog').open, true);
-  assert.equal($('conversation-name').value, 'Current');
+test('a saved conversation is renamed or moved in the small window of its wheel: one request each, the open one renamed at once', async t => {
+  const { calls, open, rows, pop, state } = fixture(t);
+  const wheel = name =>
+    rows(open(), 'is-talks')
+      .find(row => row.name === name)
+      .tool('Renommer ou déplacer')
+      .onclick();
+  wheel('Current');
+  const box = pop(),
+    field = find(box, 'thread-field is-large'),
+    choices = () => walk(box).filter(element => element.attributes?.role === 'radio');
+  assert.equal(field.value, 'Current');
+  // « DÉPLACER VERS »: the projects, the one of the conversation ticked; nothing to keep yet.
   assert.deepEqual(
-    $('conversation-project').children.map(option => [option.value, option.textContent]),
+    choices().map(choice => [find(choice, 'thread-row-name')?.textContent ?? find(choice, 'thread-row-name is-none').textContent, choice.attributes['aria-checked']]),
     [
-      ['project', 'A project'],
-      ['inbox', 'Sans projet'],
+      ['Sans projet', 'false'],
+      ['A project', 'true'],
     ],
-    'a menu: the projects, then « Sans projet »',
   );
-  assert.equal($('conversation-project').value, 'project');
-  // Its name only.
-  $('conversation-name').value = '  Un   renard  ';
-  await $('conversation-form').onsubmit({ preventDefault() {} });
+  assert.equal(find(box, 'thread-pop-foot').hidden, true);
+  // Its name only: Annuler · Enregistrer come with the change.
+  field.value = '  Un   renard  ';
+  field.oninput();
+  assert.equal(find(box, 'thread-pop-foot').hidden, false);
+  await find(box, 'thread-pop-save').onclick();
   assert.deepEqual(calls, [
     ['history/rename', { id: 'current', title: 'Un renard' }],
     ['title', 'Un renard'],
   ]);
-  assert.equal($('conversation-dialog').open, false);
+  assert.equal(box.removed, true);
   // Its project only: moved, its name unchanged.
   calls.length = 0;
-  lines(open('thread-conversation'))
-    .find(row => row.name === 'Past')
-    .tool('Renommer')
-    .onclick();
-  $('conversation-project').value = 'inbox';
-  await $('conversation-form').onsubmit({ preventDefault() {} });
-  assert.deepEqual(calls, [['projects/move', { id: 'past', projectId: 'inbox' }]]);
+  wheel('Past');
+  walk(pop()).filter(element => element.attributes?.role === 'radio')[0].onclick();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  await find(pop(), 'thread-pop-save').onclick();
+  assert.deepEqual(calls.filter(([route]) => !route.startsWith('takes/preview')), [['projects/move', { id: 'past', projectId: 'inbox' }]]);
   assert.equal(state.historyItems.find(item => item.id === 'past').projectId, 'inbox');
   assert.equal(state.projectId, 'project', 'the open conversation stays in its project');
 });
-test('the conversation set aside during a work, moved from the fil or left without its project, follows it (0.6.87)', async t => {
+test('the conversation set aside during a work, moved from the panel or left without its project, follows it (0.6.87)', async t => {
   // Taken back, its next save put it back in the project it had left (a save names its project), or
   // failed for good in one deleted.
-  const { open, lines, state, $ } = fixture(t);
+  const { open, rows, pop, state } = fixture(t);
   state.aside = { conversationId: 'past', projectId: 'project', title: 'Past' };
-  lines(open('thread-conversation'))
+  rows(open(), 'is-talks')
     .find(row => row.name === 'Past')
-    .tool('Renommer')
+    .tool('Renommer ou déplacer')
     .onclick();
-  $('conversation-project').value = 'inbox';
-  await $('conversation-form').onsubmit({ preventDefault() {} });
+  walk(pop()).filter(element => element.attributes?.role === 'radio')[0].onclick();
+  await find(pop(), 'thread-pop-save').onclick();
   assert.equal(state.aside.projectId, 'inbox');
   assert.equal(state.projectId, 'project', 'the one shown stays in its project');
   // Its project deleted (the server moves its conversations to « Sans projet »).
   state.aside.projectId = 'project';
-  lines(open('thread-project'))
+  const panel = open();
+  rows(panel, 'is-projects')
     .find(row => row.name === 'A project')
-    .tool('Supprimer le projet')
+    .tool('Supprimer')
     .onclick();
-  await $('project-delete-confirm').onclick();
+  await find(walk(panel).find(element => element.className?.includes?.('is-asking')), 'thread-ask-go').onclick();
   assert.equal(state.aside.projectId, 'inbox');
 });
-test('before a move, the window of the pencil says the numbers its takes will take, so that they do not surprise', async t => {
-  const { calls, open, lines, state, $ } = fixture(t);
-  lines(open('thread-conversation'))
+test('before a move, the small window says the numbers its takes will take, so that they do not surprise', async t => {
+  const { calls, open, rows, pop, state } = fixture(t);
+  rows(open(), 'is-talks')
     .find(row => row.name === 'Current')
-    .tool('Renommer')
+    .tool('Renommer ou déplacer')
     .onclick();
-  assert.equal($('conversation-takes').hidden, true, 'nothing said while the project is its own');
-  $('conversation-project').value = 'inbox';
-  await $('conversation-project').onchange();
-  await new Promise(resolve => setTimeout(resolve, 0));
+  const box = pop(),
+    line = find(box, 'thread-pop-line'),
+    choose = name => walk(box).find(element => element.attributes?.role === 'radio' && walk(element).some(part => part.textContent === name)).onclick(),
+    settled = () => new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(line.hidden, true, 'nothing said while the project is its own');
+  choose('Sans projet');
+  await settled();
   assert.deepEqual(calls.at(-1), ['takes/preview?conversation=current&project=inbox', undefined]);
-  assert.equal($('conversation-takes').textContent, 'Ses 4 prises prendront les numéros 33 à 36 dans « Sans projet ».');
-  assert.equal($('conversation-takes').hidden, false);
+  assert.deepEqual([line.textContent, line.hidden], ['Ses 4 prises prendront les numéros 33 à 36 dans « Sans projet ».', false]);
   // One take; none; back in its own project: said, then nothing.
   state.preview = { count: 1, first: 12, last: 12 };
-  await $('conversation-project').onchange();
-  await new Promise(resolve => setTimeout(resolve, 0));
-  assert.equal($('conversation-takes').textContent, 'Sa prise prendra le numéro 12 dans « Sans projet ».');
+  choose('A project');
+  choose('Sans projet');
+  await settled();
+  assert.equal(line.textContent, 'Sa prise prendra le numéro 12 dans « Sans projet ».');
   state.preview = { count: 0, first: 12, last: 11 };
-  await $('conversation-project').onchange();
-  await new Promise(resolve => setTimeout(resolve, 0));
-  assert.equal($('conversation-takes').hidden, true);
-  $('conversation-project').value = 'project';
-  await $('conversation-project').onchange();
-  assert.equal($('conversation-takes').hidden, true);
+  choose('A project');
+  choose('Sans projet');
+  await settled();
+  assert.equal(line.hidden, true);
+  choose('A project');
+  assert.equal(line.hidden, true);
 });
 
 test('unknown old project associations stay visible in the default group and sorting does not mutate history', () => {
@@ -302,31 +343,32 @@ test('unknown old project associations stay visible in the default group and sor
   assert.equal(items[0].id, 'old');
 });
 
-test('opening or saving an older conversation keeps the order of the menu and of the projects', t => {
+test('opening or saving an older conversation keeps the order of the panel and of the projects', t => {
   const newer = { id: 'new', title: 'New', projectId: 'project', createdAt: '2026-11-08', updatedAt: '2026-11-08' },
     older = { id: 'old', title: 'Old', projectId: 'project', createdAt: '2026-11-07', updatedAt: '2026-11-07' };
-  const { ui, state, calls, open, lines } = fixture(t, { conversationId: newer.id, historyItems: [newer, older] });
-  const rows = lines(open('thread-conversation'));
+  const { ui, state, calls, open, rows } = fixture(t, { conversationId: newer.id, historyItems: [newer, older] });
+  const panel = open(),
+    projects = rows(panel, 'is-projects').map(row => row.name);
   assert.deepEqual(
-    rows.map(row => row.name),
+    rows(panel, 'is-talks').map(row => row.name),
     ['New', 'Old'],
   );
-  const projects = lines(open('thread-project')).map(row => row.name);
-  rows[1].choice.onclick();
+  rows(panel, 'is-talks')[1].pick.onclick();
   assert.deepEqual(calls, [['open', 'old']]);
   state.conversationId = older.id;
   older.updatedAt = '2026-11-09';
   state.historyItems = [older, newer];
   ui.render();
+  const again = open();
   assert.deepEqual(
-    lines(open('thread-conversation')).map(row => [row.name, row.current]),
+    rows(again, 'is-talks').map(row => [row.name, row.current]),
     [
       ['New', false],
       ['Old', true],
     ],
   );
   assert.deepEqual(
-    lines(open('thread-project')).map(row => row.name),
+    rows(again, 'is-projects').map(row => row.name),
     projects,
   );
 });
@@ -334,9 +376,9 @@ test('opening or saving an older conversation keeps the order of the menu and of
 test('a new unsaved conversation is first under its project and stays first after saving', t => {
   const past = { id: 'past', title: 'Past', projectId: 'project', createdAt: '2026-11-07', updatedAt: '2026-11-09' },
     other = { id: 'other', title: 'Other', projectId: 'inbox', createdAt: '2026-11-08', updatedAt: '2026-11-08' };
-  const { ui, state, open, lines } = fixture(t, { conversationId: null, historyItems: [past, other] });
-  const projectRows = () => lines(open('thread-conversation')).map(row => row.name);
-  assert.deepEqual(projectRows(), ['Current conversation', 'Past']);
+  const { ui, state, open, rows } = fixture(t, { conversationId: null, historyItems: [past, other] });
+  const names = () => rows(open(), 'is-talks').map(row => row.name);
+  assert.deepEqual(names(), ['Current conversation', 'Past']);
   state.conversationId = 'created';
   state.historyItems.push({
     id: 'created',
@@ -346,7 +388,7 @@ test('a new unsaved conversation is first under its project and stays first afte
     updatedAt: '2026-11-09',
   });
   ui.render();
-  assert.deepEqual(projectRows(), ['New', 'Past']);
+  assert.deepEqual(names(), ['New', 'Past']);
   const groups = projectGroups(state.projects, [
     { id: 'b', createdAt: 'same', projectId: 'inbox' },
     { id: 'a', createdAt: 'same', projectId: 'inbox' },
@@ -361,43 +403,42 @@ test('a new unsaved conversation is first under its project and stays first afte
   );
 });
 
-test('a conversation not begun is not listed under « + Nouvelle conversation »: it is that line already', t => {
-  const { open, lines, $ } = fixture(t, { conversationId: null, historyItems: [] });
+test('a conversation not begun is not listed: « Nouvelle conversation » is that one already', t => {
+  const { open, rows, $ } = fixture(t, { conversationId: null, historyItems: [] });
   $('conversation-title').textContent = 'Nouvelle conversation';
-  const menu = open('thread-conversation');
-  assert.deepEqual(lines(menu), []);
-  const empty = walk(menu).find(element => element.className === 'thread-empty');
-  assert.equal(empty.textContent, 'Aucune conversation');
-  assert.equal(empty.hidden, false);
+  const panel = open();
+  assert.deepEqual(rows(panel, 'is-talks'), []);
+  const empty = find(panel, 'thread-empty');
+  assert.deepEqual([empty.textContent, empty.hidden], ['Aucune conversation', false]);
 });
 
-test('the search of the menu finds a conversation by its words, case and accents aside', t => {
+test('the search of the panel finds a project or a conversation by its words, case and accents aside', t => {
   const items = [
     { id: 'a', title: 'Renard sous la neige', projectId: 'project', createdAt: '2026-11-08' },
     { id: 'b', title: 'Été à la plage', projectId: 'project', createdAt: '2026-11-07' },
   ];
-  const { open, lines } = fixture(t, { conversationId: 'a', historyItems: items });
-  const menu = open('thread-conversation'),
-    field = walk(menu).find(element => element.tag === 'input'),
-    empty = walk(menu).find(element => element.className === 'thread-empty');
-  assert.equal(field.placeholder, 'Rechercher…');
+  const { open, rows } = fixture(t, { conversationId: 'a', historyItems: items });
+  const panel = open(),
+    field = find(panel, 'thread-search-words');
+  assert.equal(field.placeholder, 'Chercher un projet ou une conversation');
   field.value = 'ete';
   field.oninput();
+  // « Tous les projets » stays; the other projects as their names say.
   assert.deepEqual(
-    lines(menu).map(row => [row.name, row.line.hidden]),
-    [
-      ['Renard sous la neige', true],
-      ['Été à la plage', false],
-    ],
+    [rows(panel, 'is-projects').map(row => row.name), rows(panel, 'is-talks').map(row => row.name)],
+    [['Tous les projets'], ['Été à la plage']],
   );
+  field.value = 'project';
+  field.oninput();
+  assert.deepEqual(rows(panel, 'is-projects').map(row => row.name), ['Tous les projets', 'A project']);
   field.value = 'chat';
   field.oninput();
-  assert.equal(empty.hidden, false);
+  assert.equal(find(panel, 'thread-empty').hidden, false);
   assert.equal(titleFound('Été à la PLAGE', ' plage '), true);
   assert.equal(titleFound('Renard', 'neige'), false);
 });
 
-test('the date of a conversation in the menu: minutes, hours, « hier », then the day', () => {
+test('the date of a conversation in the panel: minutes, hours, « hier », then the day', () => {
   const now = new Date(2026, 10, 16, 15, 30);
   assert.equal(shortDate(new Date(2026, 10, 16, 15, 29, 40).toISOString(), now), 'à l’instant');
   assert.equal(shortDate(new Date(2026, 10, 16, 15, 5).toISOString(), now), 'il y a 25 min');
@@ -472,18 +513,18 @@ test('the Pellicule keeps the current messages and draft', async () => {
 });
 
 // With the Pellicule attached, the fil heads it (tests/library.mjs).
-test('in the Pellicule not attached yet the fil is hidden; the unsaved conversation is still there, not said open', t => {
-  const { $, calls, open, lines } = fixture(t, {
+test('in the Pellicule without the choice of the Archives, the pastille is theirs; the unsaved conversation is still there, not said open', t => {
+  const { $, calls, open, rows } = fixture(t, {
     view: 'library',
     conversationId: null,
     historyItems: [],
     messages: [{ role: 'user', content: 'Unsaved' }],
     saveHistory: false,
   });
-  assert.equal($('thread').hidden, true);
-  const [row] = lines(open('thread-conversation'));
+  assert.deepEqual([$('thread').hidden, $('library-thread').hidden], [true, false]);
+  const [row] = rows(open(), 'is-talks');
   assert.equal(row.current, false);
-  row.choice.onclick();
+  row.pick.onclick();
   assert.deepEqual(calls, [['open', null]]);
 });
 
@@ -724,33 +765,32 @@ test('failed library preparation keeps the chat visible and releases navigation 
   }
 });
 
-test('a project is renamed with its pencil and deleted with its bin; a right click on the fil offers both', async t => {
-  const { $, calls, state, open, lines, menus } = fixture(t);
-  const project = () => lines(open('thread-project')).find(row => row.name === 'A project');
-  project().tool('Renommer le projet').onclick();
-  assert.equal($('project-dialog').open, true);
-  assert.equal($('project-dialog-title').textContent, 'Renommer le projet');
-  assert.equal($('project-name').value, 'A project');
-  $('project-dialog').close();
-
-  // The right click on the project of the fil: a shortcut of its menu.
-  $('thread-project').oncontextmenu({ preventDefault() {} });
-  const shortcut = menus.at(-1);
-  assert.deepEqual(
-    walk(shortcut)
-      .filter(element => element.className.startsWith('thread-action'))
-      .map(element => element.children[1].textContent),
-    ['Renommer', 'Supprimer le projet'],
-  );
-  walk(shortcut)
-    .filter(element => element.className.startsWith('thread-action'))[1]
+test('a project is renamed in its line with its pencil (Entrée keeps it, Échap leaves it) and deleted after the question of its bin', async t => {
+  const { $, calls, state, open, rows } = fixture(t);
+  const panel = open(),
+    project = () => rows(panel, 'is-projects').find(row => row.name === 'A project' || row.field);
+  project().tool('Renommer').onclick();
+  let field = project().field;
+  assert.equal(field.value, 'A project');
+  field.value = 'Autre nom';
+  field.onkeydown({ key: 'Escape', preventDefault() {}, stopPropagation() {} });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.deepEqual(calls, []);
+  project().tool('Renommer').onclick();
+  field = project().field;
+  field.value = '  Alpha   2 ';
+  field.onkeydown({ key: 'Enter', preventDefault() {} });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.deepEqual(calls, [['projects/save', { id: 'project', name: 'Alpha 2' }]]);
+  assert.equal($('thread-project-name').textContent, 'Alpha 2');
+  // Its bin: the question in its line, then deleted; its conversations go to « Sans projet ».
+  rows(panel, 'is-projects')
+    .find(row => row.name === 'Alpha 2')
+    .tool('Supprimer')
     .onclick();
-  assert.equal($('project-delete-dialog').open, true);
-  // What happens to its conversations and their takes, said before anything is done.
-  assert.match($('project-delete-description').textContent, /2 conversations seront déplacées dans « Sans projet », avec leurs prises et les bobines du projet\. Aucune conversation, prise ni bobine n’est effacée\./);
-
-  project().tool('Supprimer le projet').onclick();
-  await $('project-delete-confirm').onclick();
+  const asking = walk(panel).find(element => element.className?.includes?.('is-asking'));
+  assert.equal(find(asking, 'thread-ask-words').textContent, 'Supprimer « Alpha 2 » ?');
+  await find(asking, 'thread-ask-go').onclick();
   assert.deepEqual(calls.at(-1), ['projects/delete', { id: 'project', confirm: true }]);
   assert.deepEqual(
     state.projects.map(item => item.id),
@@ -760,8 +800,8 @@ test('a project is renamed with its pencil and deleted with its bin; a right cli
   assert.equal($('thread-project-name').textContent, 'Sans projet');
 });
 
-test('a renamed project keeps its place in the lists; only a new one is added, last', async t => {
-  const { $, calls, state, open, lines } = fixture(t, {
+test('a renamed project keeps its place; the panel lists the projects the newest first', async t => {
+  const { calls, state, open, rows } = fixture(t, {
     projects: [
       { id: 'inbox', name: 'Conversations' },
       { id: 'project', name: 'Alpha' },
@@ -769,39 +809,44 @@ test('a renamed project keeps its place in the lists; only a new one is added, l
       { id: 'third', name: 'Charlie' },
     ],
   });
-  lines(open('thread-project'))
+  const panel = open();
+  rows(panel, 'is-projects')
     .find(row => row.name === 'Alpha')
-    .tool('Renommer le projet')
+    .tool('Renommer')
     .onclick();
-  $('project-name').value = 'Alpha 2';
-  await $('project-form').onsubmit({ preventDefault() {} });
+  const field = rows(panel, 'is-projects').find(row => row.field).field;
+  field.value = 'Alpha 2';
+  field.onkeydown({ key: 'Enter', preventDefault() {} });
+  await new Promise(resolve => setTimeout(resolve, 0));
   assert.deepEqual(calls.at(-1), ['projects/save', { id: 'project', name: 'Alpha 2' }]);
   // The server renames it where it is: put last here, it went back to its place at the next launch.
   assert.deepEqual(
     state.projects.map(item => item.name),
     ['Conversations', 'Alpha 2', 'Bravo', 'Charlie'],
   );
+  // Without takes, the newest made first.
   assert.deepEqual(
-    lines(open('thread-project')).map(row => row.name),
-    ['Alpha 2', 'Bravo', 'Charlie', 'Sans projet'],
+    rows(panel, 'is-projects').map(row => row.name),
+    ['Tous les projets', 'Sans projet', 'Charlie', 'Bravo', 'Alpha 2'],
   );
 });
 
-test('a project made from the fil is the one chosen: the conversation begun stays, a new one starts in it', async t => {
-  const { $, calls, state, open, menus } = fixture(t);
-  const menu = open('thread-project');
-  walk(menu)
-    .find(element => element.className === 'thread-action')
+test('a project made in the panel is the one of the page: the conversation begun stays, a new one starts in it', async t => {
+  const { calls, state, open, rows } = fixture(t);
+  const panel = open();
+  walk(panel)
+    .find(element => element.className === 'thread-new')
     .onclick();
-  assert.equal($('project-dialog-title').textContent, 'Nouveau projet');
-  $('project-name').value = 'A new idea';
-  await $('project-form').onsubmit({ preventDefault() {} });
+  const field = rows(panel, 'is-projects').find(row => row.field).field;
+  assert.equal(field.attributes['aria-label'], 'Nom du nouveau projet');
+  field.value = 'A new idea';
+  field.onkeydown({ key: 'Enter', preventDefault() {} });
+  await new Promise(resolve => setTimeout(resolve, 0));
   assert.ok(state.projects.some(item => item.name === 'A new idea'));
   assert.deepEqual(calls.slice(-2), [
     ['projects/save', { name: 'A new idea' }],
     ['new', 'created'],
   ]);
-  assert.ok(menus.length >= 1);
 });
 
 // The requests of the page, with what serverRestarted needs: the answers of a server started again.
@@ -876,41 +921,40 @@ test('a page of an older version reloads, its draft kept in its tab for the page
   assert.deepEqual(kept.messages, []);
 });
 
-test('any page opens while a work goes on (0.6.81): the places and the menus stay open; moving or deleting waits, and says why', t => {
-  const { ui, state, $, calls, open, lines } = fixture(t, {
+test('any page opens while a work goes on (0.6.81): the places and the panel stay open; moving or deleting waits, and says why', t => {
+  const { ui, state, $, calls, open, rows, pop } = fixture(t, {
     generating: true,
     status: { toolJob: { id: 'job', state: 'generating' } },
     work: { kind: 'turn', conversationId: 'current' },
   });
   // (0.6.600) No tab « Bobine » any more: the bobine is under the Studio.
-  const places = ['chat-open', 'studio-open', 'library-open', 'thread-project', 'thread-conversation'].map(id => $(id));
-  globalThis.document.querySelectorAll = selector =>
-    selector === '#thread button,#chat-open,#studio-open,#library-open' ? places : [];
+  const places = ['chat-open', 'studio-open', 'library-open', 'thread-pill'].map(id => $(id));
+  globalThis.document.querySelectorAll = selector => (selector === '#thread-pill,#chat-open,#studio-open,#library-open' ? places : []);
   ui.sync();
   // Until 0.6.80 they were greyed, without a word, as long as Moodix worked.
-  assert.deepEqual(places.map(place => place.disabled), [false, false, false, false, false]);
-  // The menu of the conversations opens; a line opens its conversation.
-  const menu = open('thread-conversation'),
-    past = lines(menu).find(item => item.name === 'Past');
-  assert.equal(past.choice.disabled, false);
-  past.choice.onclick();
+  assert.deepEqual(places.map(place => place.disabled), [false, false, false, false]);
+  // The panel opens; a conversation pressed opens it.
+  const past = () => rows(open(), 'is-talks').find(item => item.name === 'Past');
+  assert.equal(past().pick.disabled, false);
+  past().pick.onclick();
   assert.deepEqual(calls.at(-1), ['open', 'past']);
   // Its bin waits for the end of the work, and says why under the pointer.
-  const bin = past.tool('Supprimer');
+  const bin = past().tool('Supprimer');
   assert.equal(bin.disabled, true);
   assert.match(bin.dataset.tip, /ne peut être ni déplacé ni supprimé : attendez sa fin\.$/);
-  // Its pencil renames it; its project stays, the line under the menu says why.
-  const pencil = past.tool('Renommer ou déplacer');
-  assert.equal(pencil.disabled, false);
-  pencil.onclick();
-  assert.equal($('conversation-dialog').open, true);
-  assert.equal($('conversation-project-button').disabled, true);
-  assert.equal($('conversation-takes').hidden, false);
-  assert.equal($('conversation-takes').textContent, 'Pendant une génération, une conversation ne change pas de projet.');
+  // Its wheel renames it; its project stays, the line under the projects says why.
+  const wheel = past().tool('Renommer ou déplacer');
+  assert.equal(wheel.disabled, false);
+  wheel.onclick();
+  const box = pop(),
+    line = find(box, 'thread-pop-line');
+  assert.ok(walk(box).filter(element => element.attributes?.role === 'radio').every(choice => choice.disabled));
+  assert.equal(line.hidden, false);
+  assert.match(line.textContent, /ne peut être ni déplacé ni supprimé : attendez sa fin\.$/);
   // While Moodix AI sets the Studio on screen (2 to 3 s, 0.6.19), the places wait for it, and say why.
   state.studio = { settingUp: () => true };
   ui.sync();
-  assert.deepEqual(places.map(place => place.disabled), [true, true, true, true, true]);
+  assert.deepEqual(places.map(place => place.disabled), [true, true, true, true]);
   assert.equal($('studio-open').dataset.tip, 'Moodix AI règle le Studio…');
   state.studio = { settingUp: () => false };
   ui.sync();
@@ -918,7 +962,9 @@ test('any page opens while a work goes on (0.6.81): the places and the menus sta
   assert.equal($('studio-open').dataset.tip, undefined);
   // The work over: the bin as before.
   Object.assign(state, { generating: false, status: {}, work: null });
-  const after = lines(open('thread-conversation')).find(item => item.name === 'Past');
+  find(box, 'thread-pop-cancel').onclick();
+  const after = past();
   assert.equal(after.tool('Supprimer').disabled, false);
   assert.equal(after.tool('Supprimer').dataset.tip, 'Supprimer');
 });
+

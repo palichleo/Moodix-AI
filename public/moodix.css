@@ -2705,24 +2705,6 @@ dialog,
   color: var(--muted);
 }
 
-#project-dialog,
-#conversation-dialog {
-  position: fixed;
-  inset: 0;
-  margin: auto;
-  width: 440px;
-  max-width: calc(100% - 32px);
-  height: fit-content;
-  min-height: 0;
-  max-height: calc(100dvh - 32px);
-  overflow: auto;
-  padding: 24px;
-  border: 1px solid var(--line-strong);
-  background-color: var(--sidebar);
-  box-shadow:
-    inset 0 1px 0 var(--metal-edge),
-    0 20px 70px var(--shadow);
-}
 #project-form,
 #conversation-form {
   display: flex;
@@ -2730,17 +2712,7 @@ dialog,
   gap: 22px;
   min-width: 0;
 }
-#project-dialog h2,
-#conversation-dialog h2 {
-  font-size: 21px;
-  font-weight: 550;
-  letter-spacing: -0.4px;
-  line-height: 1.3;
-  margin: 0;
-}
-#project-dialog .field-group,
 #project-error,
-#conversation-dialog .field-group,
 #conversation-error {
   margin: 0;
 }
@@ -2756,41 +2728,11 @@ dialog,
   outline: 2px solid var(--line-strong);
   outline-offset: 2px;
 }
-#project-dialog footer,
-#conversation-dialog footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-}
-#project-dialog footer button,
-#conversation-dialog footer button {
-  font-size: var(--size-1);
-  min-height: 36px;
-  padding: 8px 14px;
-}
 @media (max-width: 480px) {
-  #project-dialog,
-  #conversation-dialog {
-    padding: 21px;
-  }
   #project-form,
   #conversation-form {
     gap: 20px;
   }
-}
-/* Under the menu of the project: the numbers its takes would take there (lib/takes.mjs). */
-.conversation-takes {
-  margin: 10px 0 0;
-  color: var(--text-2);
-  font-size: var(--size-2);
-  line-height: 1.45;
-}
-#conversation-dialog .field-group label {
-  display: block;
-  margin: 0 0 8px;
-  color: var(--text-2);
-  font-size: var(--size-1);
-  font-weight: 500;
 }
 
 @media (max-width: 720px) {
@@ -2809,30 +2751,6 @@ dialog,
   }
 }
 
-/* Project deletion: the bin replaces the pencil; rename by double click or right click. */
-#project-delete-dialog {
-  position: fixed;
-  inset: 0;
-  margin: auto;
-  width: 440px;
-  max-width: calc(100% - 32px);
-  height: fit-content;
-  min-height: 0;
-  overflow: auto;
-  max-height: calc(100dvh - 32px);
-  border: 1px solid var(--line);
-  padding: 24px;
-}
-#project-delete-dialog h2 {
-  font-size: 19px;
-  margin: 0 0 14px;
-  overflow-wrap: anywhere;
-}
-#project-delete-dialog p {
-  font-size: var(--size-1);
-  line-height: 1.8;
-  color: var(--muted);
-}
 
 /* ============================================================ part 3: Moodix (was moodix.css) */
 
@@ -6756,9 +6674,8 @@ body :where(.room):has(~ dialog[open]) .room-grain {
 /* Le filet aux quatre couleurs de l'ancienne fenêtre n'a plus sa place dans la salle. */
 
 /* ------------------------------------------------------------------ the top bar (1b) */
-/* Plus de barre latérale ni de fenêtre (reference-maquettes.md) : la barre du haut, identique
-   partout, puis la page. À gauche l'Éclipse et « Moodix » en Gloock, au milieu Chat · Studio ·
-   Pellicule, à droite Moodix AI et la roue (0.6.911 : plus la capsule du modèle). */
+/* Plus de barre latérale ni de fenêtre (reference-maquettes.md) : la barre du haut, identique partout, puis la page.
+   (0.6.937) Son dessin est « la barre du haut », à la fin de la feuille. */
 body {
   flex-direction: column;
 }
@@ -6769,77 +6686,6 @@ body {
   margin: 0;
   border: 0;
   background: transparent;
-}
-.top-bar {
-  position: relative;
-  z-index: 8;
-  flex: none;
-  box-sizing: border-box;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: center;
-  gap: 16px;
-  height: 72px;
-  padding: 0 36px;
-  color: var(--text-1);
-}
-.top-bar svg {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.7;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-/* (0.6.884) Le fil (projet / conversation, la bobine, annuler et rétablir) est dans la barre : ses icônes gardent le
-   trait de celles de la page. */
-.top-fil svg {
-  stroke-width: 1.65;
-}
-.top-bar :focus-visible,
-.thread :focus-visible {
-  outline: 1.5px solid var(--accent);
-  outline-offset: 2px;
-}
-/* In a menu, the line under the keyboard is lit from inside: a ring around it would cover its neighbours. */
-.thread-menu :focus-visible {
-  outline: none;
-  box-shadow: inset 0 0 0 1px var(--accent);
-}
-.thread-menu .thread-search input:focus-visible {
-  box-shadow: none;
-}
-/* (0.6.584) L'Éclipse seule, sans le mot « Moodix » : le lien vers l'accueil, dans un bouton de 32 × 30 au survol
-   pareil à ceux de la barre de titre (desktop/dist/bar.html). L'Éclipse reste à 36 px du bord. Dans la fenêtre de
-   Moodix, elle est dans la barre de titre : sa place reste vide ici (les lieux restent au milieu). */
-.top-brand {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 30px;
-  margin: 0 5px 0 -7px;
-  color: var(--text-1);
-  text-decoration: none;
-}
-.top-brand:hover,
-.top-brand:focus-visible {
-  background: rgba(238, 232, 222, 0.07);
-}
-html[data-fenetre] .top-brand {
-  display: none;
-}
-/* Fuller than the mark (radii 15.2 and 14): not eclipse.svg. In currentColor, the room's. */
-/* Its sphere is a filled shape: without the stroke every picture of the bar is drawn with
-   (`.top-bar svg`), which made it some 0.4 px fatter on each edge, its horns rounded. Its ring
-   keeps the stroke it names itself. */
-.top-brand .brand-eclipse {
-  stroke: none;
-}
-.brand-eclipse {
-  display: block;
-  width: 18px;
-  height: 18px;
-  overflow: visible;
 }
 /* (0.6.584) Dans la fenêtre de Moodix (desktop/src/main.rs), la page est posée dans le cadre de la barre de titre :
    des coins arrondis de 10 px et un liseré tout autour, dessinés ici car une vue ne s'arrondit pas. Au-dessus de
@@ -6863,7 +6709,7 @@ html[data-fenetre='cadre']::after {
    environ 1,3 s prévues ; la saisie 0,22 s après le départ de l'Éclipse (elle est dessous), puis les récentes. En
    0,5 s, de 8 px plus bas. La page du premier lancement vient comme la saisie. Dans un navigateur, sans scène, rien
    n'attend. */
-html[data-scene] :is(.top-places, .top-side, #thread, .composer-region, #resume, #first-launch) {
+html[data-scene] :is(.top-places, .top-side, #thread-pill, .composer-region, #resume, #first-launch) {
   transition:
     opacity 0.5s cubic-bezier(0.2, 0.8, 0.2, 1),
     translate 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -6872,8 +6718,8 @@ html[data-scene]:not([data-pret~='barre']) .top-places,
 html[data-scene]:not([data-montre~='barre']) .top-places,
 html[data-scene]:not([data-pret~='capsule']) .top-side,
 html[data-scene]:not([data-montre~='capsule']) .top-side,
-html[data-scene]:not([data-pret~='fil']) #thread,
-html[data-scene]:not([data-montre~='fil']) #thread,
+html[data-scene]:not([data-pret~='fil']) #thread-pill,
+html[data-scene]:not([data-montre~='fil']) #thread-pill,
 html[data-scene]:not([data-pret~='saisie']) .composer-region,
 html[data-scene]:not([data-montre~='saisie']) .composer-region,
 html[data-scene]:not([data-pret~='recentes']) #resume,
@@ -6888,381 +6734,17 @@ html[data-scene]:not([data-montre~='recentes']) .resume-item {
   pointer-events: none;
 }
 @media (prefers-reduced-motion: reduce) {
-  html[data-scene] :is(.top-places, .top-side, #thread, .composer-region, #resume, #first-launch) {
+  html[data-scene] :is(.top-places, .top-side, #thread-pill, .composer-region, #resume, #first-launch) {
     translate: none;
   }
 }
-.top-places {
-  display: flex;
-  gap: 18px;
-}
-.top-place {
-  position: relative;
-  height: 36px;
-  min-height: 0;
-  padding: 0 12px;
-  border: 0;
-  background: transparent;
-  color: var(--text-2);
-  font: 400 15px/1 var(--font-ui);
-  cursor: pointer;
-  transition:
-    color 0.2s ease,
-    opacity 0.24s ease;
-}
-.top-place:hover:enabled {
-  color: var(--text-1);
-}
-.top-place[aria-current='page'] {
-  color: var(--text-1);
-  font-weight: 500;
-}
-/* The line under the tab of the view: one, which glides to the tab chosen (16/11). (0.6.892) At the bottom of the
-   bar, 64 px wide under the middle of its tab. */
-.top-places {
-  position: relative;
-}
-.top-line {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  width: 64px;
-  height: 1.5px;
-  background: var(--text-1);
-  transition:
-    transform 0.2s cubic-bezier(0.2, 0.7, 0.2, 1),
-    opacity 0.24s ease;
-  pointer-events: none;
-}
-@media (prefers-reduced-motion: reduce) {
-  .top-line {
-    transition: none;
-  }
-}
-/* (0.6.911, Léo le 14/12) La roue des Paramètres, seule à droite de Moodix AI : la capsule du modèle (marche / arrêt,
-   son point, son nom) est partie de la barre. Le modèle démarre seul ; Paramètres › Application le démarre et
-   l'arrête. */
-#top .top-settings {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 28px;
-  min-height: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-  color: var(--text-2);
-  cursor: pointer;
-  transition: opacity 0.24s ease;
-}
-#top .top-settings svg {
-  width: 16px;
-  height: 16px;
-  animation: none;
-}
-#top .top-settings:hover:enabled {
-  background: rgba(238, 232, 222, 0.07);
-  color: var(--text-1);
-}
-/* Un rond d'accent de 7 px sur la roue quand une mise à jour est disponible. */
-#top .top-settings.has-update::after {
-  content: '';
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  width: 7px;
-  height: 7px;
-  background: var(--accent);
-}
 
 /* ------------------------------------------------------------------ the fil (1b) */
-/* « projet ⌄ / Conversation ⌄ » en haut à gauche du Chat et du Studio : le projet tel que
-   l'utilisateur l'a tapé, en gris ; la conversation en ivoire. */
-.thread {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  min-width: 0;
-  height: 33px;
-  margin: 9px 36px 0;
-}
-.thread-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  height: 33px;
-  min-height: 0;
-  padding: 0 9px;
-  border: 0;
-  background: transparent;
-  font: 400 15px/1 var(--font-ui);
-  cursor: pointer;
-}
-.thread-button span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.thread-button svg {
-  width: 11px;
-  height: 11px;
-  color: var(--text-4);
-  stroke-width: 2;
-  transform: rotate(90deg);
-}
-.thread-project {
-  flex: none;
-  max-width: 240px;
-  color: var(--text-4);
-}
-.thread-project:hover:enabled,
-.thread-project[aria-expanded='true'] {
-  color: var(--text-2);
-}
-.thread-conversation {
-  color: var(--text-1);
-  font-weight: 500;
-}
-.thread-button:hover:enabled,
-.thread-button[aria-expanded='true'] {
-  background: rgba(238, 232, 222, 0.07);
-}
 .thread-slash {
   flex: none;
   padding: 0 4px;
   color: var(--text-4);
   font-size: 15px;
-}
-/* Les menus du fil s'ouvrent par-dessus du texte : opaques (#121116 en Salle). */
-.thread-menu {
-  position: fixed;
-  z-index: 70;
-  box-sizing: border-box;
-  width: 268px;
-  padding: 8px;
-  background: var(--room-menu, var(--surface));
-  box-shadow:
-    inset 0 0 0 1px rgba(238, 232, 222, 0.08),
-    0 18px 48px rgba(0, 0, 0, 0.45);
-  color: var(--text-1);
-  font-family: var(--font-ui);
-}
-.thread-menu.is-conversations {
-  width: 338px;
-}
-.thread-menu.is-small {
-  width: auto;
-  min-width: 190px;
-}
-.thread-menu svg {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.7;
-}
-.thread-menu-label {
-  margin: 6px 10px 9px;
-  color: var(--text-3);
-  /* The maquette draws its labels smaller; no text under 12 px (0.5.122) holds until it is decided. */
-  font-size: var(--size-1);
-  font-weight: 500;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
-}
-.thread-menu-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  padding-right: 8px;
-}
-.thread-menu-project {
-  max-width: 45%;
-  overflow: hidden;
-  color: var(--text-4);
-  font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.thread-line {
-  position: relative;
-  display: flex;
-  align-items: center;
-}
-.thread-line:hover,
-.thread-line:focus-within {
-  background: rgba(238, 232, 222, 0.05);
-}
-.thread-line.is-current {
-  background: rgba(238, 232, 222, 0.08);
-}
-.thread-choice {
-  flex: 1 1 auto;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  height: 36px;
-  min-height: 0;
-  padding: 0 10px;
-  border: 0;
-  background: transparent;
-  color: rgba(238, 232, 222, 0.84);
-  font: 400 14.5px/1 var(--font-ui);
-  text-align: left;
-  cursor: pointer;
-}
-.thread-line.is-current .thread-choice {
-  color: var(--text-1);
-}
-.thread-choice-name {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.thread-choice-date {
-  flex: none;
-  color: var(--text-4);
-  font-size: 12px;
-}
-.thread-tick {
-  flex: none;
-  width: 14px;
-  height: 14px;
-  visibility: hidden;
-}
-.thread-line.is-current .thread-tick {
-  visibility: visible;
-}
-/* Le crayon et la corbeille, au survol ou au clavier, à la place de la date et de la coche. */
-.thread-tools {
-  position: absolute;
-  top: 50%;
-  right: 5px;
-  display: flex;
-  gap: 2px;
-  opacity: 0;
-  transform: translateY(-50%);
-  transition: opacity 0.15s ease;
-}
-.thread-line:is(:hover, :focus-within) .thread-tools {
-  opacity: 1;
-}
-.thread-line:is(:hover, :focus-within):has(.thread-tools) :is(.thread-choice-date, .thread-tick) {
-  visibility: hidden;
-}
-.thread-line:is(:hover, :focus-within):has(.thread-tools) .thread-choice {
-  padding-right: 64px;
-}
-.thread-tool {
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--text-3);
-  cursor: pointer;
-}
-.thread-tool svg {
-  width: 14px;
-  height: 14px;
-}
-.thread-tool:hover:enabled,
-.thread-tool:focus-visible {
-  background: rgba(238, 232, 222, 0.08);
-  color: var(--text-1);
-}
-.thread-tool.is-danger:hover:enabled,
-.thread-tool.is-danger:focus-visible {
-  color: var(--danger);
-}
-.thread-search {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 32px;
-  margin: 0 2px 6px;
-  padding: 0 10px;
-  background: rgba(0, 0, 0, 0.22);
-  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.1);
-}
-.thread-search:focus-within {
-  box-shadow: inset 0 0 0 1px var(--accent);
-}
-.thread-search svg {
-  width: 14px;
-  height: 14px;
-  color: var(--text-3);
-}
-.thread-search input {
-  flex: 1 1 auto;
-  min-width: 0;
-  height: 30px;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-  color: var(--text-1);
-  font: 400 14px/1 var(--font-ui);
-  outline: none;
-}
-.thread-search input::placeholder {
-  color: var(--text-3);
-}
-.thread-action {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  height: 36px;
-  min-height: 0;
-  padding: 0 10px;
-  border: 0;
-  background: transparent;
-  color: rgba(238, 232, 222, 0.84);
-  font: 400 14.5px/1 var(--font-ui);
-  text-align: left;
-  cursor: pointer;
-}
-.thread-action:hover:enabled,
-.thread-action:focus-visible {
-  background: rgba(238, 232, 222, 0.06);
-  color: var(--text-1);
-}
-.thread-action svg {
-  width: 14px;
-  height: 14px;
-  color: var(--text-3);
-}
-.thread-action.is-danger,
-.thread-action.is-danger svg {
-  color: var(--danger);
-}
-.thread-rule {
-  height: 1px;
-  margin: 6px 4px;
-  border: 0;
-  background: rgba(238, 232, 222, 0.08);
-}
-.thread-lines {
-  max-height: min(48vh, 360px);
-  overflow-y: auto;
-  scrollbar-width: thin;
-}
-.thread-empty {
-  margin: 8px 10px 6px;
-  color: var(--text-3);
-  font-size: 13px;
 }
 /* Image · Vidéo · Son, en haut du Studio (en haut à gauche de l'écran en phase 3). */
 #studio-view > #studio-kinds.kind-tabs {
@@ -7305,37 +6787,6 @@ body[data-chat='open'][data-behind='window'] #chat-panel#chat-panel {
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-theme='light']) :is(#top, .workspace) {
     transition: none;
-  }
-}
-
-/* ------------------------------------------------------------------ narrow windows (1b) */
-@media (max-width: 1099px) {
-  .top-bar {
-    padding: 0 20px;
-  }
-  .thread {
-    margin: 9px 20px 0;
-  }
-}
-@media (max-width: 760px) {
-  .top-bar {
-    gap: 8px;
-    height: 60px;
-  }
-  .top-places {
-    gap: 2px;
-  }
-  .top-place {
-    padding: 0 9px;
-    font-size: 14px;
-  }
-}
-@media (max-width: 520px) {
-  .top-bar {
-    padding: 0 12px;
-  }
-  .thread {
-    margin: 6px 12px 0;
   }
 }
 
@@ -8076,8 +7527,6 @@ body:not([data-view='chat']) .resume {
     #messages .message-cited-item:not(button:is(:hover, :focus-visible)) > .message-cited-label,
     #messages .message.assistant > .message-note.is-time,
     .resume-date,
-    #thread .thread-project,
-    #thread .thread-button svg,
     #chat-form #model-choice :is(.model-choice-effort, .model-choice-chevron)) {
   color: var(--grey-1);
 }
@@ -10023,23 +9472,6 @@ body[data-view='library'] .library-view {
   height: 1px;
   clip-path: inset(50%);
 }
-.library-cover {
-  flex: none;
-  width: 22px;
-  height: 22px;
-  margin: 0 -2px;
-  background: #1a1a19 var(--cover, none) center / cover no-repeat;
-  opacity: 0.7;
-  transition: opacity 0.15s ease;
-}
-.library-choice:is(:hover, [aria-checked='true'], [aria-checked='mixed']) .library-cover {
-  opacity: 1;
-}
-/* The takes without a project: a hatched square for a picture. */
-.library-cover.is-none {
-  background: repeating-linear-gradient(135deg, rgba(238, 232, 222, 0.08) 0 2px, transparent 2px 5px);
-  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.22);
-}
 /* FORMAT: three columns, the shape of each format before its name. */
 .library-chips {
   display: grid;
@@ -10082,106 +9514,10 @@ body[data-view='library'] .library-view {
 .library-chip.is-empty {
   opacity: 0.45;
 }
-/* (0.6.894, Léo le 13/12) The projects and their conversations are chosen in the bar of the top, as the Chat and the
-   Studio name theirs: « Tous les projets / Toutes les conversations », each opening its small window under it. */
-body:not([data-view='library']) #library-thread {
-  display: none;
-}
-#library-talk[aria-disabled='true'] {
-  opacity: 0.5;
-  cursor: default;
-}
-.library-talks-window.is-projects > .library-choices {
-  min-height: 0;
-  overflow-y: auto;
-}
 /* (0.6.870) The window of all the conversations of a project, (0.6.894) under their name in the bar: a search, then each
    with the date of its newest take and its number; it scrolls by itself. (0.6.871, « trop brusque », « trop gros »)
    Small, it slides in from the dots. */
-.library-talks-window {
-  --row: 30px;
-  box-sizing: border-box;
-  width: min(288px, calc(100vw - 16px));
-  max-height: min(300px, calc(100vh - 16px));
-  padding: 10px 10px 6px;
-  display: flex;
-  flex-direction: column;
-  border: 0;
-  background: #161615;
-  box-shadow:
-    inset 0 0 0 1px rgba(238, 232, 222, 0.1),
-    0 24px 60px rgba(0, 0, 0, 0.55);
-  color: #eee8de;
-  transition:
-    opacity 0.16s ease,
-    translate 0.2s cubic-bezier(0.2, 0.7, 0.2, 1);
-}
 @starting-style {
-  .library-talks-window {
-    opacity: 0;
-    translate: -8px 0;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .library-talks-window {
-    transition: none;
-  }
-}
-.library-talks-window:not(:popover-open) {
-  display: none;
-}
-.library-talks-window .library-find {
-  height: 32px;
-  margin: 0;
-}
-.library-talks-list {
-  flex: 1;
-  min-height: 0;
-  margin: 6px -8px 0 0;
-  padding-right: 8px;
-  overflow: hidden auto;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(238, 232, 222, 0.14) transparent;
-}
-.library-talks-list .library-choice {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 30px;
-}
-.library-choice-date {
-  flex: none;
-  color: #85818b;
-  font: 400 12px/1 var(--font-ui);
-}
-/* (0.6.920) Les cinq dernières conversations, de tous les projets : le nom de son projet, gris, avant sa date ; la
-   fenêtre à leur hauteur (sans recherche). */
-.library-choice-place {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 40%;
-  overflow: hidden;
-  color: #85818b;
-  font: 400 12px/1 var(--font-ui);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.library-talks-window.is-recent {
-  width: min(340px, calc(100vw - 16px));
-}
-.library-talks-window.is-recent .library-talks-list {
-  margin-top: 0;
-}
-.library-talks-list .library-choice-count {
-  min-width: 22px;
-  text-align: right;
-}
-.library-talks-none {
-  flex: 1;
-  margin: 10px 8px;
-  color: #8b8891;
-  font: 400 13px/1.4 var(--font-ui);
-}
-.library-talks-none[hidden] {
-  display: none;
 }
 /* A low window: the same panel, closer. */
 @media (max-height: 820px) {
@@ -14840,48 +14176,6 @@ body[data-work-mini~='corner'] #library-view > .library-creations {
   margin-top: 6px;
 }
 
-/* « Projet » in the window of the pencil (16/11): a field that opens a menu as those of the fil,
-   under it, the chosen project marked. */
-.project-picker {
-  position: relative;
-}
-#conversation-dialog .project-picker-button {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  width: 100%;
-  padding: 0 12px 0 14px;
-  border: 1px solid var(--field-line, rgba(238, 232, 222, 0.12));
-  background: var(--field, rgba(0, 0, 0, 0.22));
-  color: var(--text-1);
-  font: 400 15px/1 var(--font-ui);
-  text-align: left;
-}
-#conversation-dialog .project-picker-button svg {
-  flex: none;
-  width: 13px;
-  height: 13px;
-  color: var(--text-3);
-  transform: rotate(90deg);
-}
-#conversation-dialog .project-picker-button[aria-expanded='true'] svg {
-  transform: rotate(-90deg);
-}
-.project-picker-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-#conversation-dialog .project-picker-menu {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 0;
-  width: 100%;
-  max-height: 260px;
-  overflow-y: auto;
-}
 
 /* Its player: none of the browser's controls. The round ▶ in the middle of the picture; at its
    foot, a fine line of progress in the accent, the time in mono (« 02.00 / 06.04 »), the sound.
@@ -15194,10 +14488,6 @@ body[data-work-mini~='corner'] #library-view > .library-creations {
   }
 }
 
-/* Its menu « Projet » goes past the foot of the window rather than being cut by it. */
-#conversation-dialog:has(.project-picker-menu:not([hidden])) {
-  overflow: visible;
-}
 /* The search of the settings: its rounded field says the focus, not a square around the text. */
 #settings-form .settings-search input:focus-visible {
   outline: none;
@@ -15212,17 +14502,6 @@ body[data-work-mini~='corner'] #library-view > .library-creations {
 }
 /* The menu « Projet » of the window of the pencil: drawn as those of the fil, without being one
    (a « .thread-menu » in the page is a menu of the fil open). */
-#conversation-dialog .project-picker-menu {
-  z-index: 70;
-  box-sizing: border-box;
-  padding: 8px;
-  background: var(--room-menu, var(--surface));
-  box-shadow:
-    inset 0 0 0 1px rgba(238, 232, 222, 0.08),
-    0 18px 48px rgba(0, 0, 0, 0.45);
-  color: var(--text-1);
-  font-family: var(--font-ui);
-}
 
 .component-detail {
   overflow: visible;
@@ -24803,200 +24082,10 @@ body[data-view='studio'][data-chat='open'] #atelier {
 /* La pastille de la conversation et la dictée, en haut à gauche du Studio et des Archives (jamais dans le Chat) ; la
    petite fenêtre qu'elle ouvre est le chat de la conversation posé sur la page (planches ConvPastille, PastilleEtats,
    DicteeSimple, Invites). */
-/* (0.6.892) Dans la barre, Moodix AI est une seule touche, la seule à avoir un contour : ce n'est ni un lieu ni un
-   réglage du modèle. Trois parts séparées par un filet : la conversation (« Moodix AI », puis son titre), la dictée,
-   et la corbeille pendant qu'on dicte. Quand la place manque, c'est le titre qui se coupe. */
-.conv-corner {
-  position: relative;
-  display: flex;
-  align-items: stretch;
-  min-width: 0;
-  max-width: 100%;
-  height: 32px;
-  background: var(--scope-field);
-  box-shadow: inset 0 0 0 1px var(--scope-rim);
-}
-.conv-pill,
-.conv-dictate,
-.conv-dictate-cancel {
-  box-sizing: border-box;
-  min-height: 0;
-  display: inline-flex;
-  align-items: center;
-  border: 0;
-  background: transparent;
-  color: var(--text-2);
-  cursor: pointer;
-}
-.conv-dictate,
-.conv-dictate-cancel {
-  flex: none;
-  box-shadow: inset 1px 0 0 var(--scope-rim);
-}
-.conv-pill {
-  flex: 0 1 auto;
-  gap: 9px;
-  min-width: 0;
-  max-width: 360px;
-  overflow: hidden;
-  padding: 0 13px 0 11px;
-  font: 400 13.5px/1 var(--font-ui);
-  white-space: nowrap;
-}
-/* (Le titre se coupe bien avant le nom ; le nom ne se coupe que dans une fenêtre très étroite, pendant une dictée.) */
-.conv-pill-name {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--text-1);
-  font: 600 var(--size-label)/1 var(--font-ui);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
-.conv-pill:hover,
-.conv-dictate:hover,
-.conv-dictate-cancel:hover {
-  background: var(--scope-key);
-  color: var(--ink);
-}
-:is(.conv-pill, .conv-dictate, .conv-dictate-cancel, .conv-tip-ok, .conv-tool):focus-visible {
+/* (0.6.937) Le dessin de la capsule est dans « la barre du haut », à la fin de la feuille. */
+:is(.conv-tip-ok, .conv-tool):focus-visible {
   outline: 2px solid #eee8de;
   outline-offset: 2px;
-}
-.conv-pill-icon {
-  display: inline-flex;
-  flex: none;
-}
-.conv-pill-icon svg,
-.conv-dictate svg,
-.conv-dictate-cancel svg {
-  width: 15px;
-  height: 15px;
-}
-.conv-pill-text:empty {
-  display: none;
-}
-.conv-pill-text {
-  flex: 0 1000 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-/* Elle travaille : un petit rond qui se remplit (rien ne tourne). */
-.conv-pill-ring {
-  flex: none;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: conic-gradient(var(--ink) calc(var(--fill, 0.25) * 360deg), rgba(238, 232, 222, 0.18) 0);
-  -webkit-mask: radial-gradient(circle, transparent 4px, #000 4.5px);
-  mask: radial-gradient(circle, transparent 4px, #000 4.5px);
-}
-.conv-pill-ask {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  background: #121211;
-  color: #eee8de;
-  font: 700 12px/1 var(--font-ui);
-}
-.conv-pill-ring[hidden],
-.conv-pill-ask[hidden],
-.conv-dictate-cancel[hidden] {
-  display: none;
-}
-.conv-pill[data-state='working'] {
-  color: var(--ink);
-}
-/* Seuls l'accord et la question s'allument en clair. */
-.conv-pill:is([data-state='waiting'], [data-state='question']) {
-  background: #eee8de;
-  color: #121211;
-}
-.conv-pill:is([data-state='waiting'], [data-state='question'], [data-state='failed']) > .conv-pill-name {
-  color: inherit;
-}
-.conv-pill:is([data-state='waiting'], [data-state='question']):hover {
-  background: #fff;
-  color: #121211;
-}
-/* Un échec, en ambre, la seule couleur d'alerte. */
-.conv-pill[data-state='failed'] {
-  background: rgba(214, 183, 126, 0.07);
-  color: var(--warning);
-}
-/* Fini : une seconde, la touche s'allume, avec la coche. (0.6.892 : les quatre couleurs de Moodix qui y passaient
-   étaient éteintes depuis « Scope » ; elles sont retirées.) */
-.conv-pill[data-state='done'] {
-  background: var(--scope-key);
-  color: var(--ink);
-}
-/* La dictée : un seul bouton, le micro et l'image de ce qu'on regarde. Pendant qu'on dicte : l'onde à la place du
-   micro et le mot « Envoyer », écrit (0.6.892 : il n'était dit que par une bulle). Le micro seul est au milieu de son
-   carré ; avec autre chose, à 11 px du bord, et ce qui le suit à 7 px de l'autre. Centré par la mise en page, jamais
-   déplacé. */
-.conv-dictate {
-  justify-content: center;
-  gap: 9px;
-  min-width: 36px;
-  padding: 0;
-  transition: padding 0.18s cubic-bezier(0.2, 0.7, 0.2, 1);
-}
-.conv-dictate:has(> :not([hidden]) ~ :not([hidden])) {
-  padding: 0 7px 0 11px;
-}
-.conv-dictate[aria-disabled='true'] {
-  cursor: default;
-  opacity: 0.6;
-}
-.conv-dictate.is-listening {
-  background: var(--scope-key);
-  color: var(--ink);
-}
-/* (0.6.896, Léo le 13/12 : « très rapides, mais animées quand même ») Le mot et la corbeille se déplient quand on
-   commence à dicter, et se replient à la fin, en moins d'un cinquième de seconde. (0.6.906) Le mot va de rien à sa
-   largeur (`interpolate-size`), et non à 120 px au plus : « Envoyer » en fait 49, il était là en deux images. Replié,
-   il reprend aussi l'écart qui le sépare du micro, qui reste au milieu de sa touche. */
-.conv-corner {
-  interpolate-size: allow-keywords;
-}
-.conv-dictate-word {
-  width: auto;
-  overflow: hidden;
-  padding-right: 4px;
-  font: 500 13px/1 var(--font-ui);
-  white-space: nowrap;
-  transition:
-    width 0.18s cubic-bezier(0.2, 0.7, 0.2, 1),
-    margin-left 0.18s cubic-bezier(0.2, 0.7, 0.2, 1),
-    padding-right 0.18s cubic-bezier(0.2, 0.7, 0.2, 1),
-    opacity 0.14s ease,
-    display 0.18s allow-discrete;
-}
-.conv-dictate-word[hidden] {
-  width: 0;
-  margin-left: -9px;
-  padding-right: 0;
-  opacity: 0;
-}
-.conv-dictate-cancel[hidden] {
-  max-width: 0;
-  opacity: 0;
-}
-@starting-style {
-  .conv-dictate-word:not([hidden]) {
-    width: 0;
-    margin-left: -9px;
-    padding-right: 0;
-    opacity: 0;
-  }
-  .conv-dictate-cancel:not([hidden]) {
-    max-width: 0;
-    opacity: 0;
-  }
 }
 .conv-dictate-picture {
   width: 22px;
@@ -25027,29 +24116,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
 }
 .conv-look.is-before > svg {
   opacity: 0.45;
-}
-.conv-wave {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  width: 18px;
-  height: 18px;
-}
-.conv-wave i {
-  width: 2px;
-  min-height: 4px;
-  background: currentColor;
-}
-.conv-dictate-cancel {
-  justify-content: center;
-  width: 36px;
-  max-width: 36px;
-  overflow: hidden;
-  padding: 0;
-  transition:
-    max-width 0.18s cubic-bezier(0.2, 0.7, 0.2, 1),
-    opacity 0.14s ease,
-    display 0.18s allow-discrete;
 }
 .conv-tip {
   position: absolute;
@@ -25611,18 +24677,6 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
 /* ------------------------------------------------- (0.6.710) la conversation dans le Studio, fidèle à la maquette */
 /* (0.6.711) La pastille de la conversation et la dictée en haut à gauche du Studio, dans la rangée de Chat · Studio
    · Archives ; le fil « projet / bobine » dessous, sans le champ de l'arrangeur (Léo 05/12, planche ConvPastille). */
-/* (0.6.892) Moodix AI et le modèle sont dans une même part de la barre, à droite des lieux (.top-side). */
-.top-agent {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-}
-/* (0.6.810, Léo le 05/12) Dans les Archives aussi, à la même place que dans le Studio ; dans le Chat, seulement
-   au-dessus d'une prise ouverte (0.6.911). */
-body:not([data-view='studio'], [data-view='library'], [data-take]) .top-agent,
-.top-agent:empty {
-  display: none;
-}
 /* (0.6.911, « voir une prise », étape 1) Une prise ouverte : la barre reste, tout y est éteint à 30 % et inactif
    (app.js, takeOpened) sauf Moodix AI. Le fil (projet, conversation, bobine, annuler, rétablir), les lieux, la roue ;
    en même temps que la page s'éteint dessous. */
@@ -28804,9 +27858,6 @@ body *:not(.room, .room *) {
 :root body[data-view='library'] .room-archives {
   display: none !important;
 }
-#top .top-place {
-  border-radius: 0 !important;
-}
 #atelier .studio-block,
 #atelier .studio-block > .studio-block-body,
 #atelier .studio-screen {
@@ -28894,92 +27945,13 @@ body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='ope
 
 /* ───────── La barre : de la matière de la salle, comme la barre de titre de la fenêtre au-dessus d'elle ; un filet
    dessous. Rien n'y tient par la marque : dans la fenêtre de Moodix, la marque est dans la barre de titre. ───────── */
-/* (0.6.892) Trois parts : le fil, les lieux, Moodix AI et le modèle. Les deux parts des bords ont la même largeur,
-   donc les lieux sont au milieu de la fenêtre et rien ne passe jamais dessous ; les trois lieux ont la même largeur,
-   donc « Studio » est lui-même au milieu, au-dessus de l'écran (le mot du lieu ouvert, plus gras, ne déplace plus
-   rien). 52 px de haut : la barre respire. */
-#top.top-bar {
-  gap: clamp(12px, 1.6vw, 24px);
-  height: var(--scope-bar);
-  min-height: 0;
-  padding: 0 14px;
-  background: transparent;
-  box-shadow: inset 0 -1px 0 var(--scope-edge);
-}
-#top .top-places {
-  height: var(--scope-bar);
-  align-items: stretch;
-  gap: 0;
-}
-/* (0.6.896) Plus serrés dans une fenêtre étroite : la place va au fil et à Moodix AI. */
-#top .top-place {
-  width: clamp(84px, 7.2vw, 104px);
-  height: var(--scope-bar);
-  padding: 0;
-}
-#top .top-side {
-  justify-self: end;
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  min-width: 0;
-  max-width: 100%;
-  margin-right: 6px;
-}
-#top #top-agent {
-  flex: 0 1 auto;
-}
-#top .top-settings {
-  flex: none;
-}
 
-/* Projet / conversation (ou bobine), annuler et rétablir : la première part de la barre, après la marque (dans la
-   fenêtre de Moodix, la marque est dans la barre de titre : le fil est au bord).
-   (0.6.884) Ils y sont pour de bon, dans la page elle-même (#top-fil) : une position fixe les y posait jusque-là,
-   depuis l'espace de travail pour le Chat et depuis la tête de la bobine pour le Studio. */
-#top .top-fil {
-  justify-self: start;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  box-sizing: border-box;
-  min-width: 0;
-  max-width: 100%;
-  height: var(--scope-bar);
-  transition: opacity 0.24s ease;
-}
-/* Projet / conversation, à la hauteur de la barre, qui se serrent quand la place manque. (0.6.896, Léo le 13/12) Rien
-   ne sort jamais de sa part de la barre : le nom de la conversation se coupe d'abord (« … »), puis celui de la bobine,
-   puis celui du projet ; annuler et rétablir restent entiers. La bobine se réduisait à rien et ce qu'elle porte
-   débordait sur Chat · Studio · Archives. */
-#top .top-fil-thread {
-  display: flex;
-  flex: 0 3 auto;
-  min-width: 0;
-}
-#top .top-fil .thread-button {
-  flex: 0 1 auto;
-  min-width: 44px;
-}
 /* (0.6.896) Sur des pixels entiers, tout sur un même axe : mesuré dans une capture, les noms et les pictogrammes de la
    barre (15 px dans 52, 33 px dans 52) tombaient entre deux pixels, à un demi-pixel les uns des autres. Les touches du
    fil font 32 px, leurs mots une ligne de 16 px ; un pictogramme de hauteur impaire a un pixel de marge dessous, comme
    dans le lecteur. */
-#top .top-fil :is(.thread-button, button.montage-pick.glass-select) {
-  height: 32px;
-  line-height: 16px;
-}
-#top :is(.conv-pill-icon, .conv-dictate, .conv-dictate-cancel, .bobine-step) > svg {
+#top .bobine-step > svg {
   margin-bottom: 1px;
-}
-#top .top-fil .thread-conversation {
-  flex-shrink: 4;
-}
-#top .top-fil .thread {
-  flex: 0 1 auto;
-  height: var(--scope-bar);
-  margin: 0;
-  gap: 4px;
 }
 /* Le Studio : le projet seul (la bobine a son nom à côté), puis la bobine, annuler et rétablir. (0.6.885) Quand la
    place manque, c'est le nom de la bobine qui se coupe d'abord, bien avant celui du projet ; annuler et rétablir
@@ -29437,4 +28409,820 @@ body:not([data-view='studio']) #top .bobine-fil {
   height: 60px;
   aspect-ratio: auto;
   padding: 0 6px;
+}
+
+/* ═════════ (0.6.937) La barre du haut (maquette du 14/12, « Le vôtre » : claude_design/maquette-barre-du-haut). À
+   gauche la pastille du projet et de la conversation, au milieu le rail Chat · Studio · Archives, à droite le chat
+   Moodix AI et la roue. 52 px de haut (la maquette en a 56) ; tout ce qu'elle porte fait 36 px, centré. Les deux parts
+   des bords ont la même largeur : le rail est au milieu de la fenêtre, et la pastille se coupe (« … ») à 24 px de lui
+   au plus près. Pas de marque : dans la fenêtre de Moodix, elle est dans la barre de titre. ═════════ */
+#top.top-bar {
+  --bar-ground: rgba(20, 20, 19, 0.6);
+  --bar-rim: rgba(238, 232, 222, 0.12);
+  --bar-glide: cubic-bezier(0.16, 1, 0.3, 1);
+  --tab: 100px;
+  position: relative;
+  z-index: 8;
+  flex: none;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 24px;
+  height: var(--scope-bar);
+  padding: 0 20px;
+  background: transparent;
+  box-shadow: inset 0 -1px 0 var(--scope-edge);
+  color: var(--text-1);
+}
+:is(#top, .thread-panel, .thread-pop) svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#top :focus-visible {
+  outline: 2px solid #eee8de;
+  outline-offset: 2px;
+}
+@media (max-width: 900px) {
+  #top.top-bar {
+    --tab: 84px;
+    gap: 12px;
+  }
+}
+
+/* La pastille : la vignette du projet, son nom en gris, ›, la conversation en ivoire, ⌄. Le nom de la conversation se
+   coupe le premier, puis celui du projet. */
+/* (À 16 px du bord, la roue à 20 : les deux parts des bords gardent la même largeur, le rail au milieu.) */
+#top .top-fil {
+  justify-self: start;
+  margin-left: -4px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  height: var(--scope-bar);
+  transition: opacity 0.24s ease;
+}
+.thread-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  height: 36px;
+  min-height: 0;
+  padding: 0 12px 0 8px;
+  border: 0;
+  background-color: var(--bar-ground);
+  box-shadow: inset 0 0 0 1px var(--bar-rim);
+  color: #8a8781;
+  font: 400 15px/16px var(--font-ui);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.thread-pill:is(:hover:enabled, [aria-expanded='true']) {
+  background-image: linear-gradient(rgba(238, 232, 222, 0.05) 0 0);
+}
+.thread-pill-part {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.thread-pill-project {
+  flex: 0 1 auto;
+  min-width: 2ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.thread-pill-talk {
+  flex: 0 1000 auto;
+  min-width: 3ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #eee8de;
+  font-weight: 500;
+}
+.thread-pill svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  stroke-width: 2;
+}
+.thread-pill-sep {
+  color: #5f5d58;
+}
+.thread-pill-open {
+  color: #8a8781;
+  transform: rotate(90deg);
+}
+/* La vignette d'un projet : sa dernière prise ; « Sans projet » hachuré ; « Tous les projets » une grille. */
+.thread-picture {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px rgba(238, 232, 222, 0.12);
+}
+.thread-picture > img,
+.thread-trio-picture > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.thread-picture.is-none {
+  background: repeating-linear-gradient(135deg, rgba(238, 232, 222, 0.12) 0 2px, transparent 2px 6px);
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.12);
+}
+.thread-picture.is-all {
+  background: rgba(238, 232, 222, 0.05);
+  box-shadow: none;
+  color: #a9a6a0;
+}
+.thread-picture.is-all > svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* Le rail : un fond clair sous l'onglet choisi, qui glisse de l'un à l'autre (app.js, tabLine) ; plus de trait. */
+#top .top-places {
+  position: relative;
+  display: flex;
+  box-sizing: border-box;
+  height: 36px;
+  padding: 3px;
+  background: var(--bar-ground);
+  box-shadow: inset 0 0 0 1px var(--bar-rim);
+}
+#top .top-place {
+  position: relative;
+  z-index: 1;
+  width: var(--tab);
+  height: 30px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #807d77;
+  font: 400 14px/1 var(--font-ui);
+  cursor: pointer;
+  transition:
+    color 0.2s ease,
+    opacity 0.24s ease;
+}
+#top .top-place:hover:enabled {
+  color: #cfcac2;
+}
+#top .top-place[aria-current='page'] {
+  color: #eee8de;
+  font-weight: 500;
+}
+#top .top-line {
+  position: absolute;
+  top: 3px;
+  left: 0;
+  width: var(--tab);
+  height: 30px;
+  background: rgba(236, 230, 221, 0.11);
+  box-shadow: inset 0 0 0 1px rgba(236, 230, 221, 0.1);
+  transition:
+    transform 0.42s var(--bar-glide),
+    opacity 0.24s ease;
+  pointer-events: none;
+}
+
+/* À droite : le chat Moodix AI, puis la roue, à 8 px. Le chat a sa place partout : caché dans le Chat (sauf sur une
+   prise ouverte), la roue ne bouge jamais. */
+#top .top-side {
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+#top #top-agent {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+body:not([data-view='studio'], [data-view='library'], [data-take]) #top-agent {
+  visibility: hidden;
+}
+#top .top-settings {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: #a9a6a0;
+  cursor: pointer;
+  transition:
+    color 0.16s ease,
+    opacity 0.24s ease;
+}
+#top .top-settings svg {
+  width: 22px;
+  height: 22px;
+}
+#top .top-settings:hover:enabled {
+  color: #eee8de;
+}
+/* Un point d'accent de 7 px sur la roue quand une mise à jour est disponible. */
+#top .top-settings.has-update::after {
+  content: '';
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  background: var(--accent);
+}
+
+/* Le chat Moodix AI : une capsule d'une seule largeur. À gauche « Moodix AI » (ou ce qu'il a à dire : son bord gauche
+   s'allonge, puis revient), un trait, puis le micro et la case de ce qu'on regarde, vide quand rien ne l'est. Pendant
+   la dictée : la corbeille et le temps à gauche, l'onde à la place du micro, le liseré plus clair. */
+#top .conv-corner {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  height: 36px;
+  background: rgba(20, 20, 19, 0.75);
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.14);
+  transition: box-shadow 0.2s ease;
+}
+#top .conv-corner.is-dictating {
+  box-shadow: inset 0 0 0 1px rgba(236, 230, 221, 0.45);
+}
+#top :is(.conv-pill, .conv-dictate, .conv-dictate-cancel) {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  min-height: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+#top :is(.conv-pill, .conv-dictate, .conv-dictate-cancel):hover {
+  background: rgba(238, 232, 222, 0.05);
+}
+#top :is(.conv-pill, .conv-dictate-cancel) {
+  flex: 0 1 auto;
+  gap: 9px;
+  min-width: 124px;
+  max-width: 360px;
+  padding: 0 14px 0 11px;
+  overflow: hidden;
+  color: #eee8de;
+  font: 500 14px/1 var(--font-ui);
+  white-space: nowrap;
+}
+#top .conv-pill-icon {
+  display: inline-flex;
+  flex: none;
+  color: #cfcac2;
+}
+#top .conv-pill-icon svg {
+  width: 18px;
+  height: 18px;
+}
+#top .conv-pill-name {
+  flex: none;
+}
+#top .conv-pill-text {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 400;
+}
+#top .conv-pill-text:empty {
+  display: none;
+}
+/* Elle travaille : un petit rond qui se remplit (rien ne tourne). */
+#top .conv-pill-ring {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: conic-gradient(#eee8de calc(var(--fill, 0.25) * 360deg), rgba(238, 232, 222, 0.18) 0);
+  -webkit-mask: radial-gradient(circle, transparent 4px, #000 4.5px);
+  mask: radial-gradient(circle, transparent 4px, #000 4.5px);
+}
+#top .conv-pill-ask {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  background: #121211;
+  color: #eee8de;
+  font: 700 12px/1 var(--font-ui);
+}
+#top .conv-pill-tick {
+  display: inline-flex;
+  flex: none;
+  color: #a9a6a0;
+}
+#top .conv-pill-tick svg {
+  width: 14px;
+  height: 14px;
+}
+/* L'accord et la question s'allument en clair ; un échec en ambre, la seule couleur d'alerte. */
+#top .conv-pill:is([data-state='waiting'], [data-state='question']) {
+  background: #eee8de;
+  color: #121211;
+}
+#top .conv-pill:is([data-state='waiting'], [data-state='question']):hover {
+  background: #fff;
+}
+#top .conv-pill[data-state='failed'] {
+  box-shadow: inset 0 0 0 1px rgba(231, 183, 106, 0.75);
+  color: #e7b76a;
+}
+#top .conv-dictate-cancel > svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  color: #a9a6a0;
+}
+.conv-clock {
+  font: 400 13px/1 var(--font-mono);
+  color: #eee8de;
+}
+#top .conv-rule {
+  flex: none;
+  width: 1px;
+  height: 20px;
+  background: rgba(238, 232, 222, 0.13);
+}
+#top .conv-dictate {
+  flex: none;
+  gap: 10px;
+  width: 78px;
+  padding: 0 8px 0 12px;
+  color: #a9a6a0;
+}
+#top .conv-dictate > svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+}
+#top .conv-dictate[aria-disabled='true'] {
+  cursor: default;
+}
+#top .conv-dictate[aria-disabled='true'] > svg {
+  opacity: 0.6;
+}
+#top .conv-dictate > .conv-look {
+  width: 24px;
+  height: 24px;
+  margin-left: auto;
+}
+#top .conv-dictate .conv-dictate-picture {
+  width: 24px;
+  height: 24px;
+}
+#top .conv-look.is-empty {
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.14);
+}
+#top .conv-wave {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 18px;
+}
+#top .conv-wave i {
+  width: 2px;
+  min-height: 4px;
+  max-height: 18px;
+  background: #eee8de;
+}
+
+/* ───────── Le panneau du projet et de la conversation (thread-panel.mjs) : 820 × 452, de hauteur fixe ; la recherche,
+   deux colonnes qui défilent seules et s'effacent en fondu, « Nouveau projet » et « Nouvelle conversation » fixés sur
+   une bande à peine plus claire, sans trait. Derrière, sous la barre, un voile. ───────── */
+.thread-veil {
+  position: fixed;
+  inset: 0;
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: rgba(8, 8, 7, 0.4);
+}
+.thread-panel,
+.thread-pop {
+  position: fixed;
+  inset: auto;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 8px;
+  border: 0;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--room-menu), #eee8de 2%);
+  box-shadow:
+    inset 0 0 0 1px rgba(238, 232, 222, 0.1),
+    0 24px 70px rgba(0, 0, 0, 0.6);
+  color: #ece6dd;
+  font: 400 14px/1 var(--font-ui);
+}
+:is(.thread-panel, .thread-pop) :focus-visible {
+  outline: 2px solid #eee8de;
+  outline-offset: -2px;
+}
+.thread-search {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 38px;
+  margin: 0 0 6px;
+  padding: 0 10px;
+  background: rgba(8, 8, 7, 0.6);
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.08);
+  color: #86837e;
+}
+.thread-search:focus-within {
+  box-shadow: inset 0 0 0 1px rgba(236, 230, 221, 0.35);
+}
+.thread-search svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.thread-search-words {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: #ece6dd;
+  font: 400 14px/1 var(--font-ui);
+}
+.thread-panel .thread-search-words:focus-visible {
+  outline: none;
+}
+.thread-search-words::placeholder {
+  color: #86837e;
+}
+.thread-columns {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.thread-column {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.thread-column.is-projects {
+  flex: none;
+  width: 272px;
+  padding-right: 8px;
+  box-shadow: inset -1px 0 0 rgba(238, 232, 222, 0.08);
+}
+.thread-column.is-talks {
+  flex: 1;
+  min-width: 0;
+  padding-left: 8px;
+}
+.thread-title {
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 10px;
+  color: #86837e;
+  font: 400 var(--size-label)/1 var(--font-mono);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+.thread-list {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 18px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(238, 232, 222, 0.22) transparent;
+  -webkit-mask-image: linear-gradient(#000 calc(100% - 26px), transparent);
+  mask-image: linear-gradient(#000 calc(100% - 26px), transparent);
+}
+.thread-empty {
+  margin: 8px 10px;
+  color: #86837e;
+  font-size: 13px;
+}
+/* Une rangée : 44 px, sa vignette, son nom ; à droite sa date et son nombre, que ses outils remplacent au survol. */
+.thread-row {
+  position: relative;
+  flex: none;
+}
+.thread-row-pick {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  height: 44px;
+  min-height: 0;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  color: #ece6dd;
+  font: 400 14px/1 var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+.thread-row-pick:hover:enabled,
+.thread-row.is-active > .thread-row-pick {
+  background: rgba(238, 232, 222, 0.05);
+}
+.thread-row-pick.is-on,
+.thread-pop .thread-row-pick[aria-checked='true'] {
+  background: rgba(238, 232, 222, 0.08);
+}
+.thread-row-pick.is-editing {
+  cursor: default;
+}
+.thread-row-pick:disabled {
+  cursor: default;
+}
+.thread-row-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* « Sans projet » en italique : Jost n'a pas d'italique dans Moodix, le navigateur la penche. */
+.thread-row-name.is-none {
+  color: #cfcac2;
+  font-style: italic;
+  font-synthesis-style: auto;
+}
+.thread-row .thread-picture {
+  width: 28px;
+  height: 28px;
+}
+.thread-pop .thread-picture {
+  width: 22px;
+  height: 22px;
+}
+.thread-row .thread-picture.is-all > svg {
+  width: 15px;
+  height: 15px;
+}
+.thread-row-meta {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  color: #a9a6a0;
+  font: 400 12px/1 var(--font-mono);
+}
+.is-project .thread-row-meta {
+  min-width: 58px;
+}
+.thread-row-place {
+  max-width: 120px;
+  margin-right: 12px;
+  overflow: hidden;
+  color: #86837e;
+  font: 400 13px/1 var(--font-ui);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.thread-row-date {
+  width: 70px;
+  color: #86837e;
+  text-align: right;
+}
+.thread-row-count {
+  width: 26px;
+  text-align: right;
+}
+.thread-trio {
+  flex: none;
+  display: flex;
+  gap: 2px;
+  width: 64px;
+  margin-right: 4px;
+}
+.thread-trio-picture {
+  width: 20px;
+  height: 28px;
+  overflow: hidden;
+}
+.thread-row-tools {
+  position: absolute;
+  top: 8px;
+  right: 6px;
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+  pointer-events: none;
+}
+.thread-row:is(:hover, :focus-within, .is-active) > .thread-row-tools {
+  opacity: 1;
+  pointer-events: auto;
+}
+.thread-row:is(:hover, :focus-within, .is-active) > .thread-row-pick > .thread-row-meta {
+  visibility: hidden;
+}
+.thread-tool {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #a9a6a0;
+  cursor: pointer;
+}
+.thread-tool svg {
+  width: 15px;
+  height: 15px;
+}
+.thread-tool:is(:hover:enabled, :focus-visible) {
+  background: rgba(238, 232, 222, 0.1);
+  color: #ece6dd;
+}
+.thread-tool:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.thread-field {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  min-height: 0;
+  padding: 0 9px;
+  border: 0;
+  background: rgba(8, 8, 7, 0.7);
+  box-shadow: inset 0 0 0 1px rgba(236, 230, 221, 0.35);
+  color: #ece6dd;
+  font: 400 14px/1 var(--font-ui);
+}
+:is(.thread-panel, .thread-pop) .thread-field:focus-visible {
+  outline: none;
+}
+.thread-field.is-large {
+  flex: none;
+  width: 100%;
+  height: 38px;
+}
+/* La corbeille : la rangée remplacée par sa question. */
+.thread-row.is-asking {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 44px;
+  padding: 0 8px 0 12px;
+  background: rgba(238, 232, 222, 0.07);
+  color: #d9d4cc;
+  font: 400 13.5px/1 var(--font-ui);
+}
+.thread-ask-words {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:is(.thread-ask-keep, .thread-ask-go, .thread-pop-cancel, .thread-pop-save) {
+  flex: none;
+  height: 28px;
+  min-height: 0;
+  padding: 0 10px;
+  border: 0;
+  font: 400 13px/1 var(--font-ui);
+  cursor: pointer;
+}
+:is(.thread-ask-keep, .thread-pop-cancel) {
+  background: none;
+  color: #a9a6a0;
+}
+:is(.thread-ask-keep, .thread-pop-cancel):hover:enabled {
+  color: #ece6dd;
+}
+:is(.thread-ask-go, .thread-pop-save) {
+  background: #ece6dd;
+  color: #141413;
+}
+:is(.thread-ask-go, .thread-pop-save):hover:enabled {
+  background: #fff;
+}
+:is(.thread-ask-go, .thread-pop-save):disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+/* En bas, fixés : une bande de 50 px d'un bord à l'autre, à peine plus claire, sans trait. */
+.thread-foot {
+  flex: none;
+  display: flex;
+  height: 50px;
+  margin: 6px -8px -8px;
+  padding: 0 8px;
+  background: rgba(238, 232, 222, 0.04);
+}
+.thread-new {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  height: 50px;
+  min-height: 0;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  color: #ece6dd;
+  font: 400 14px/1 var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+.thread-new:first-child {
+  flex: none;
+  width: 272px;
+}
+.thread-new:last-child {
+  flex: 1;
+  margin-left: 8px;
+}
+.thread-new:hover:enabled {
+  background: rgba(238, 232, 222, 0.05);
+}
+.thread-new-box {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.14);
+  color: #a9a6a0;
+}
+.thread-new-box svg {
+  width: 14px;
+  height: 14px;
+}
+/* « Renommer ou déplacer » : 300 px, à droite du panneau, à sa hauteur. */
+.thread-pop {
+  width: 300px;
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+}
+.thread-pop > .thread-title {
+  padding-top: 6px;
+}
+.thread-pop-list {
+  display: flex;
+  flex-direction: column;
+}
+.thread-pop .thread-row-pick {
+  height: 42px;
+}
+.thread-pop-tick {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: #ece6dd;
+  visibility: hidden;
+}
+.thread-pop [aria-checked='true'] > .thread-pop-tick {
+  visibility: visible;
+}
+.thread-pop-line {
+  margin: 8px 10px 0;
+  color: #cfcac2;
+  font: 400 13px/1.45 var(--font-ui);
+}
+.thread-pop-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 8px;
 }

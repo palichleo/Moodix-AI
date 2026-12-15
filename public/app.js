@@ -44,7 +44,7 @@ import { dataBlob, prepareImages } from './images.mjs';
 import { isVideo, splitVideos, withVideos } from './chat-videos.mjs';
 import { setupStudio } from './studio.mjs';
 import { DICTATING, setupDictation } from './dictation.mjs';
-import { DONE_MS, TIP, TIP_KEY, dictatedText, lookedWords, markTakes, pillView, setupConvWindow, setupPill, takeMark } from './conversation-corner.mjs';
+import { DONE_MS, TIP, TIP_KEY, clock, dictatedText, lookedWords, markTakes, pillView, setupConvWindow, setupPill, takeMark } from './conversation-corner.mjs';
 import { lookedBubble, lookedOnScreen, lookedSent, sameLook } from './conversation-corner.mjs';
 import { doneLine, setupChoice, setupCompris, setupRemarks } from './compris.mjs';
 import { setupDictationSettings } from './dictation-settings.mjs';
@@ -412,23 +412,22 @@ function sessionOfPage() {
 }
 
 let historyWrite = Promise.resolve();
-let historyDeleteTarget = null;
-function confirmHistoryDeletion(item = null) {
-  historyDeleteTarget = item;
+/**
+ * Every conversation to the bin (Paramètres › Application), its question first. (0.6.937) One conversation goes there
+ * from the panel of the bar, after the question that takes the place of its line (project-navigation.mjs).
+ */
+function confirmHistoryDeletion() {
   // To the bin, 30 days (0.6.103): said as it is, no longer « supprimée … définitivement ».
-  $('history-delete-title').textContent = item ? 'Mettre cette conversation à la corbeille ?' : 'Mettre tout l’historique à la corbeille ?';
-  $('history-delete-description').textContent = item
-    ? '« ' +
-      item.title +
-      ' » ira 30 jours dans la corbeille (Paramètres › Application), avec ses prises. Ensuite, la conversation et ses médias seront effacés. Le brouillon de saisie sera conservé.'
-    : 'Toutes les conversations iront 30 jours dans la corbeille (Paramètres › Application), avec leurs prises. Ensuite, conversations et médias seront effacés. L’échange affiché sera fermé ; le brouillon de saisie sera conservé.';
+  $('history-delete-title').textContent = 'Mettre tout l’historique à la corbeille ?';
+  $('history-delete-description').textContent =
+    'Toutes les conversations iront 30 jours dans la corbeille (Paramètres › Application), avec leurs prises. Ensuite, conversations et médias seront effacés. L’échange affiché sera fermé ; le brouillon de saisie sera conservé.';
   $('history-delete-error').hidden = true;
   if (!$('history-delete-dialog').open) $('history-delete-dialog').showModal();
 }
 
-/** `keep`: a menu of the fil open stays open (a save during a work, while the user navigates). */
-function renderHistory(options) {
-  projectUI.render(options);
+/** What the bar says of the projects and the conversations, the panel open included (project-navigation.mjs). */
+function renderHistory() {
+  projectUI.render();
 }
 
 /** `unnamed`: only while the conversation has no name yet (it is named once, by its first message). */
@@ -476,16 +475,9 @@ async function nameConversation(messages, conversationId) {
     // Set aside meanwhile, or followed by the miniature (0.6.81): its name there too.
     if (state.aside?.conversationId === named.id) state.aside.title = named.title;
     if (state.miniature?.work?.conversationId === named.id) state.miniature.rename(named.title);
-    // Only what its name changes is drawn again: the whole navigation drawn anew closed the menu
-    // open meanwhile (a list of conversations and what was typed in its search field). A list open
-    // on the former name keeps it until it is opened next.
-    if (state.conversationId === named.id) {
-      $('conversation-title').textContent = named.title;
-      // The button of the fil says it too, unless the Pellicule shows another name in its place.
-      if (!$('conversation-title').hidden)
-        $('thread-conversation').setAttribute('aria-label', 'Conversation : ' + named.title);
-    }
-    projectUI.renderResume();
+    // Its name in the bar, the panel open says it too (projectUI.render: what is typed in it stays).
+    if (state.conversationId === named.id) $('conversation-title').textContent = named.title;
+    projectUI.render();
   } catch {
     // The name made of the first message stays.
   }
@@ -609,8 +601,8 @@ function persistConversation(conversationId = state.conversationId) {
       if (state.conversationId === id && typeof conversation.title === 'string' && conversation.title)
         $('conversation-title').textContent = conversation.title;
       else if (now === state.aside && typeof conversation.title === 'string' && conversation.title) now.title = conversation.title;
-      // A menu of the fil open meanwhile stays open (any page may be opened during a work, 0.6.81).
-      renderHistory({ keep: true });
+      // The panel of the bar open meanwhile stays open (any page may be opened during a work, 0.6.81).
+      renderHistory();
       return true;
     } catch (error) {
       // Another tab wrote it since this one read it (0.6.103): read again, what is being written in the
@@ -754,25 +746,31 @@ async function forgetConversation(id, reason = 'studio-empty') {
     state.historyItems = state.historyItems.filter(item => item.id !== id);
     const talk = holderOf(id);
     if (talk === state || talk === state.aside) talk.archiveSnapshot = null;
-    renderHistory({ keep: true });
+    renderHistory();
   } catch {
     // Left in the history: deleted by hand like any other.
   }
 }
 
+/** « Mettre à la corbeille » of the question of Paramètres › Application: every conversation. */
 async function clearHistory() {
+  $('history-delete-error').hidden = true;
+  try {
+    await putInBin(null);
+    $('history-delete-dialog').close();
+  } catch (error) {
+    $('history-delete-error').textContent = error.message;
+    $('history-delete-error').hidden = false;
+  }
+}
+/** A conversation (`target`), or every one (null), to the bin; refused in words (an Error) during a work. */
+async function putInBin(target) {
   if (state.clearingHistory) return;
-  const target = historyDeleteTarget;
   // Never during a work (0.6.81): its take would be written in a conversation gone. (The server
   // refuses while a generation runs or Moodix answers, not while a card waits for the user.)
-  if (state.work || state.generating) {
-    $('history-delete-error').textContent = 'Attendez la fin de la génération en cours pour supprimer.';
-    $('history-delete-error').hidden = false;
-    return;
-  }
+  if (state.work || state.generating) throw new Error('Attendez la fin de la génération en cours pour supprimer.');
   state.clearingHistory = true;
   state.loadingHistory = true;
-  $('history-delete-error').hidden = true;
   updateControls();
   try {
     await historyWrite;
@@ -800,17 +798,13 @@ async function clearHistory() {
       state.studio?.conversationChanged?.();
     }
     renderHistory();
-    // Deleted from the fil of the Pellicule: its takes leave the sheet.
+    // Deleted from the panel over the Archives: its takes leave the sheet.
     if (state.view === 'library') void libraryUI.refresh();
+    projectUI.takesChanged();
     notice('');
     $('live-status').textContent = target ? 'Conversation mise à la corbeille.' : 'Historique mis à la corbeille.';
     // The bin of Paramètres › Application says it at once when it is open (0.6.103).
     void refreshTrash();
-    $('history-delete-dialog').close();
-    historyDeleteTarget = null;
-  } catch (error) {
-    $('history-delete-error').textContent = error.message;
-    $('history-delete-error').hidden = false;
   } finally {
     state.clearingHistory = false;
     state.loadingHistory = false;
@@ -844,12 +838,10 @@ function savedUser(message) {
 
 /**
  * The Chat in place of the Pellicule, for a conversation opened or begun from there (the Studio on
- * screen stays): as by its tab, the sound playing in the Pellicule stops and the line goes under
- * « Chat ». (Set by hand, the view changed and the sound went on with nothing left to stop it.)
+ * screen stays): as by its tab, the background of the rail goes under « Chat ».
  */
 function leaveLibrary() {
   if (state.view === 'studio') return;
-  if (state.view === 'library') state.hushLibrary?.();
   state.view = 'chat';
   tabLine();
 }
@@ -6326,7 +6318,8 @@ const projectUI = setupProjectNavigation({
     if (state.view === 'library') return goHome(id);
     requestSettingsClose(() => newConversation(id));
   },
-  removeConversation: confirmHistoryDeletion,
+  // (0.6.937) After the question that takes the place of its line in the panel: to the bin.
+  removeConversation: item => putInBin(item),
   // A move or a deletion refused during a work, said (0.6.81).
   notice: text => notice(text),
   // The conversation open, renamed from the fil: its new name at once.
@@ -6474,8 +6467,8 @@ const citedTakes = setupCitedTakes({
   references: () => projectReferences(),
   viewOutput: (record, index, blob, around) => assetsUI.viewOutput(record, index, blob, around),
 });
-// Leaving the Pellicule (switchView): its sound stops.
-state.hushLibrary = () => libraryUI.hush();
+// (0.6.937) The panel of the bar chooses what the Archives show, there.
+projectUI.useArchives(libraryUI.threadChoice);
 // (0.6.623) A take shown in its window over the Archives: its star, its opinion, a take made from it (Refaire, Animer)
 // are said by the sheet once the window closes, read again.
 $('original-dialog').addEventListener('close', () => {
@@ -6782,9 +6775,8 @@ const studioUI = setupStudio({
       : closeChat().then(() => revealStudio()),
   stopTurn: () => state.controller?.abort(),
   afterMove,
-  // (0.6.602, l'atelier, étape 2) The pill of the conversation and its dictation at the top left of the page, in the
-  // place of « Moodix AI »; a take made, said there; what the user looks at, the context of what is said.
-  placeAgent: () => state.corner?.place(),
+  // (0.6.602, l'atelier, étape 2) A take made, said by the pill of the conversation in the bar; what the user looks at,
+  // the context of what is said.
   onMade: record => state.corner?.made(record),
   onLooked: looked => state.corner?.looked(looked && { ...looked, from: 'studio' }),
   // (0.6.811) Its screen changed: what was looked at is on it, or no longer (its picture under a grey veil).
@@ -7641,7 +7633,8 @@ async function bobineFromArchives(records) {
   studioUI.bobine().bring(records);
   showBobine();
 }
-// The line under the tab of the view, which glides to the tab chosen (moodix.css, top-line).
+// (0.6.937) The light background of the rail under the tab of the view, which glides to the tab chosen (moodix.css,
+// top-line).
 const TABS = { chat: 'chat-open', studio: 'studio-open', library: 'library-open' };
 function tabLine(kind = state.view) {
   const tab = $(TABS[kind]),
@@ -7664,8 +7657,6 @@ const VIEW_OUT = 120,
  * view transitions (`data-switch`). Resolves once the page shows the change.
  */
 function switchView(kind, apply) {
-  // A sound playing in the Pellicule stops as the page changes.
-  if (kind !== 'library') state.hushLibrary?.();
   // (0.6.148) Leaving the Bobine (the Studio since 0.6.600): nothing goes on playing there, what is not kept yet is.
   if (!['studio', 'open', 'close'].includes(kind) && state.view === 'studio') void state.studio?.bobine?.().leave();
   const folding = kind === 'open' || kind === 'close';
@@ -7916,10 +7907,6 @@ function goHome(chosen = null) {
     await newConversation(project);
   });
 }
-$('brand-home').onclick = event => {
-  event.preventDefault();
-  goHome();
-};
 // (0.6.584) The Éclipse of the title bar of the window of Moodix (desktop/dist/bar.html): the bar does not command
 // the page, the window asks it here (desktop/src/main.rs, accueil: `window.moodixAccueil`).
 globalThis.moodixAccueil = () => goHome();
@@ -8085,13 +8072,20 @@ window.addEventListener('beforeunload', event => {
 });
 
 // ------------------------------------------------------------------ (0.6.602) l'atelier, étape 2: the conversation
-// Its pill at the top left of the Studio and of the Archives (never in the Chat), the dictation beside it; the small
-// window it opens is the chat of the conversation over the page (#chat-panel), moved by its head, sized by its edges.
+// Its pill at the top right of the Studio and of the Archives (its place kept, unseen, in the Chat), the dictation
+// beside it; the small window it opens is the chat of the conversation over the page (#chat-panel), moved by its head,
+// sized by its edges.
 const pill = setupPill({
   node,
   icon,
   onOpen: () => void (document.body.dataset.chat === 'open' ? closeChat() : openChat()),
 });
+/**
+ * (0.6.937, maquette « la barre du haut ») The chat Moodix AI is one capsule of one width: at the left « Moodix AI » (or
+ * what it has to say, its left edge going out), a line, then the microphone and a fixed case for the picture of what is
+ * looked at, empty when nothing is. While one dictates: the bin and the time at the left, the wave in the place of the
+ * microphone; its width does not move.
+ */
 const corner = node('div', 'conv-corner'),
   atelierMic = node('button', 'conv-dictate'),
   atelierTrash = node('button', 'conv-dictate-cancel'),
@@ -8099,14 +8093,18 @@ const corner = node('div', 'conv-corner'),
   // again a dozen times a second under the pointer, its bubble never had the time to come).
   micIcon = icon('mic'),
   micWave = node('span', 'conv-wave'),
-  micWord = node('span', 'conv-dictate-word');
-for (let at = 0; at < 5; at++) micWave.append(node('i'));
+  dictateClock = node('span', 'conv-clock'),
+  emptyCase = node('span', 'conv-look is-empty'),
+  rule = node('span', 'conv-rule');
+for (let at = 0; at < 6; at++) micWave.append(node('i'));
 atelierMic.type = atelierTrash.type = 'button';
-atelierTrash.append(icon('trash'));
+atelierTrash.append(icon('trash'), dictateClock);
 atelierTrash.setAttribute('aria-label', 'Annuler la dictée');
 atelierTrash.title = 'Annuler la dictée';
 atelierTrash.hidden = true;
-corner.append(pill.element, atelierMic, atelierTrash);
+emptyCase.setAttribute('aria-hidden', 'true');
+rule.setAttribute('aria-hidden', 'true');
+corner.append(atelierTrash, pill.element, rule, atelierMic);
 const convWindow = setupConvWindow({
   panel: $('chat-panel'),
   handle: $('conv-head'),
@@ -8115,14 +8113,10 @@ const convWindow = setupConvWindow({
 let done = null,
   seenFailure = '';
 /**
- * (0.6.602) The pill and the dictation in the corner of the page shown: the Studio, the Archives. (0.6.711, planche
- * ConvPastille, Léo le 05/12) In the Studio, at the top left, in the row of Chat · Studio · Archives (#top-agent).
- * (0.6.810, Léo le 05/12 : « celui dans Studio est plus haut, et c'est mieux ») In the Archives too: the same place.
+ * (0.6.602) The pill and the dictation in the bar (#top-agent): the Studio, the Archives. (0.6.937) Always there, at one
+ * place: in the Chat unseen (moodix.css), its place kept, so that the wheel of the Paramètres never moves.
  */
-function placeCorner() {
-  const slot = $('top-agent');
-  if (slot && corner.parentNode !== slot) slot.replaceChildren(corner);
-}
+$('top-agent').replaceChildren(corner);
 /** (0.6.602) What the pill says now (conversation-corner.mjs, pillView): composed here, no model asked. */
 function sayPill() {
   sayCompris();
@@ -8133,7 +8127,6 @@ function sayPill() {
   if (document.body?.dataset?.chat !== 'open' && windowWords && $('prompt')?.placeholder === windowWords) sayInput();
   // (0.6.911) In the Chat, only over a take open there (takeOpened).
   if (state.view === 'chat' && !$('original-dialog').open) return;
-  placeCorner();
   pill.show(
     pillView({
       title: $('conversation-title')?.textContent || '',
@@ -8286,34 +8279,29 @@ function sayInput() {
   else if (picture.parentNode !== mic) mic.append(picture);
 }
 /**
- * (0.6.602) The dictation of the atelier: one button, the microphone and the picture of what is looked at (the
- * microphone alone when nothing is); while it listens, its wave beside that picture. Clicked again, it sends; the bin
- * beside it cancels all. It never sends by itself and never opens the conversation.
+ * (0.6.602) The dictation of the atelier: one button, the microphone and the case of what is looked at. (0.6.937) While
+ * it listens, its wave of six bars in the place of the microphone; the bin and the time at the left of the capsule, in
+ * the place of « Moodix AI »; nothing changes width. Clicked again, it sends; the bin cancels all. It never sends by
+ * itself and never opens the conversation.
  */
 function sayAtelierMic() {
   const atelier = state.dictation?.atelier,
     phase = atelier?.state?.() ?? 'idle',
     listening = phase === 'listening' || phase === 'starting',
-    writing = phase === 'writing',
-    parts = [];
+    writing = phase === 'writing';
   if (listening) {
     const levels = atelier.levels?.() ?? [];
-    for (let at = 0; at < 5; at++)
-      micWave.children[at].style.height = Math.round(4 + 12 * Math.min(1, levels.at(-1 - at) ?? 0)) + 'px';
-    parts.push(micWave);
-  } else parts.push(micIcon);
-  // (0.6.892) What a click does now, written beside the wave: « Envoyer » (a bubble alone said it).
-  // (0.6.896) Always there, hidden at rest: it unfolds and folds (moodix.css), it no longer appears at once.
-  if (listening || writing) micWord.textContent = writing ? 'Transcription…' : 'Envoyer';
-  micWord.hidden = !(listening || writing);
-  parts.push(micWord);
-  // (0.6.811) In colours while it is on the screen, under a grey veil once it no longer is; its own bubble.
-  const picture = lookPicture(pillLook);
-  if (picture) parts.push(picture);
-  // (0.6.906) What leaves is taken away and what comes is put in its place, the rest untouched (`put`): put again
-  // with the others, the word « Envoyer » was a new element for the browser, and vanished at once at the end of a
-  // dictation instead of folding (moodix.css).
-  put(atelierMic, parts);
+    for (let at = 0; at < 6; at++)
+      micWave.children[at].style.height = Math.round(4 + 14 * Math.min(1, levels.at(-1 - at) ?? 0)) + 'px';
+  }
+  if (listening || writing) {
+    const time = clock(atelier.seconds?.() ?? 0);
+    if (dictateClock.textContent !== time) dictateClock.textContent = time;
+  }
+  // (0.6.811) In colours while it is on the screen, under a grey veil once it no longer is; its own bubble. (0.6.937)
+  // An empty case when nothing is: the capsule keeps its width.
+  // (0.6.906) What leaves is taken away and what comes is put in its place, the rest untouched (`put`).
+  put(atelierMic, [listening ? micWave : micIcon, lookPicture(pillLook) ?? emptyCase]);
   // (Greyed with why when it cannot start: no model of the dictation, another dictation under way.)
   const why = !atelier ? 'La dictée n’est pas disponible ici.' : listening || writing ? '' : (atelier.why?.() ?? ''),
     words = writing ? 'Transcription…' : listening ? 'Envoyer' : 'Dicter',
@@ -8324,6 +8312,8 @@ function sayAtelierMic() {
   atelierMic.setAttribute('aria-disabled', String(Boolean(why) || writing));
   atelierMic.classList.toggle('is-listening', listening);
   atelierTrash.hidden = !(listening || writing);
+  pill.element.hidden = listening || writing;
+  corner.classList.toggle('is-dictating', listening || writing);
   // (Its wave moves while it listens.)
   if (listening && !waving) {
     waving = true;
@@ -8682,7 +8672,6 @@ state.corner = {
   askTakes,
   compris: comprisFor,
   film: filmHere,
-  place: placeCorner,
   made: madeNow,
   looked: lookedNow,
   removed: lookedGone,

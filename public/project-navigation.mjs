@@ -1,4 +1,4 @@
-import { dismissSettingsOnOutsideClick } from './settings-controls.mjs';
+import { setupThreadPanel } from './thread-panel.mjs';
 
 /**
  * The name a project is shown with. The conversations outside any project are « Sans projet »
@@ -22,7 +22,7 @@ export function projectGroups(projects, conversations) {
   return groups;
 }
 
-/** « il y a 2 h », « hier », « 12 nov. » : when a conversation began, in the menu of the fil. */
+/** « il y a 2 h », « hier », « 12 nov. » : when a conversation began, in the panel of the bar. */
 export function shortDate(iso, now = new Date()) {
   const date = new Date(iso);
   if (!iso || Number.isNaN(date.getTime())) return '';
@@ -50,14 +50,31 @@ const plain = text =>
 /** A title the search finds: its words, case and accents aside. */
 export const titleFound = (title, query) => plain(title).includes(plain(query).trim());
 
+/** (0.6.937) What the takes of a project give its line, from those of its conversations (`/api/takes/conversations`). */
+export function projectTakes(conversations, takes) {
+  let count = 0,
+    newest = '',
+    cover = '';
+  for (const item of conversations) {
+    const own = takes.get(item.id);
+    if (!own) continue;
+    count += own.count;
+    if (own.thumbs[0] && own.last > newest) {
+      newest = own.last;
+      cover = own.thumbs[0];
+    }
+  }
+  return { count, newest, cover };
+}
+
 /**
- * The fil « projet / conversation » (claude_design/maquettes, direction-artistique.md, 0.6.0): one
- * component in the Chat and the Studio, its two menus. The project: the list of projects, the
- * active one ticked, « Sans projet », « + Nouveau projet »; choosing one starts a conversation in
- * it (a conversation not begun yet just changes project, its draft kept). The conversation: those
- * of the project with a search, « + Nouvelle conversation » first, the newest first with their
- * date. A pencil and a bin on each line, under the pointer or the keyboard; deleting asks first.
- * (0.6.625) It no longer heads the Archives: their panel of filters chooses the projects shown (library.mjs).
+ * The pastille « projet › conversation » of the bar and its panel (0.6.937, maquette « la barre du haut », 14/12):
+ * one button at the left of the bar, in the Chat, the Studio and the Archives, that opens the panel of the projects and
+ * the conversations (thread-panel.mjs). The picture of the project (its newest take; hatched for « Sans projet »), its
+ * name in grey, ›, the conversation in ivory, ⌄; in the Archives, what their filters show (« Toutes les
+ * conversations »). The panel lists the projects and their conversations with their takes; a conversation chosen opens
+ * (in the Archives: is shown alone); it renames and moves a conversation (the numbers its takes would take said first,
+ * 16/11), renames a project in place, deletes either after its question, makes a project or a conversation.
  */
 export function setupProjectNavigation({
   $,
@@ -74,8 +91,7 @@ export function setupProjectNavigation({
   // Why a move or a deletion is refused now, said where it is refused (0.6.81).
   notice = () => {},
 }) {
-  let editing = null,
-    working = false;
+  let working = false;
   /**
    * Going from page to page, from a conversation or a project to another (0.6.81): never held by a
    * work of Moodix or of the Studio (its conversation keeps it, the miniature shows it); only by what
@@ -95,304 +111,21 @@ export function setupProjectNavigation({
   const HELD = 'Pendant une génération, une conversation ou un projet ne peut être ni déplacé ni supprimé : attendez sa fin.';
   const projects = () => (state.projects?.length ? state.projects : [{ id: 'inbox', name: 'Conversations' }]);
   const currentProject = () => projects().find(project => project.id === (state.projectId || 'inbox')) ?? projects()[0];
-  /** `locked`: what greys it (moving by default; `busy` for what moves or deletes). */
-  function button(label, cls, action, symbol, locked = moving) {
-    const element = node('button', cls);
-    element.type = 'button';
-    element.setAttribute('aria-label', label);
-    if (symbol) element.append(icon(symbol));
-    element.onclick = action;
-    element.disabled = !!locked();
-    return element;
-  }
-  function edit(project = null) {
-    if (moving()) return;
-    closeMenus();
-    editing = project;
-    $('project-dialog-title').textContent = project ? 'Renommer le projet' : 'Nouveau projet';
-    $('project-name').value = project?.name || '';
-    $('project-error').hidden = true;
-    $('project-dialog').showModal();
-    $('project-name').focus();
-  }
-  // Deleting a project keeps its conversations: they go to « Sans projet », and its bobines with them (0.6.289).
-  let deleting = null;
-  function remove(project) {
-    if (project.id === 'inbox' || moving()) return;
-    // A menu open before the work began: refused in words.
-    if (busy()) return notice(HELD);
-    closeMenus();
-    deleting = project;
-    const count = state.historyItems?.filter(item => (item.projectId || 'inbox') === project.id).length ?? 0;
-    $('project-delete-title').textContent = `Supprimer le projet « ${project.name} » ?`;
-    $('project-delete-description').textContent = count
-      ? `${count > 1 ? `Ses ${count} conversations seront déplacées` : 'Sa conversation sera déplacée'} dans « Sans projet », avec leurs prises et les bobines du projet. Aucune conversation, prise ni bobine n’est effacée.`
-      : 'Ce projet est vide. Aucune conversation ni prise n’est effacée.';
-    $('project-delete-error').hidden = true;
-    $('project-delete-confirm').disabled = false;
-    $('project-delete-dialog').showModal();
-  }
-  $('project-delete-cancel').onclick = () => $('project-delete-dialog').close();
-  dismissSettingsOnOutsideClick($('project-delete-dialog'));
-  $('project-delete-confirm').onclick = async () => {
-    if (working || !deleting) return;
-    const project = deleting;
-    working = true;
-    state.projectWorking = true;
-    onBusy();
-    $('project-delete-confirm').disabled = true;
-    try {
-      const { moved = [] } = await (await api('projects/delete', { id: project.id, confirm: true })).json();
-      const updated = new Map(moved.map(item => [item.id, item]));
-      state.projects = state.projects.filter(item => item.id !== project.id);
-      state.historyItems = state.historyItems.map(item => updated.get(item.id) || item);
-      if (state.projectId === project.id) state.projectId = 'inbox';
-      // The conversation set aside too (0.6.87): taken back, its next save put it in a project gone.
-      if (state.aside?.projectId === project.id) state.aside.projectId = updated.get(state.aside.conversationId)?.projectId || 'inbox';
-      $('project-delete-dialog').close();
-      render();
-      onChange();
-    } catch (error) {
-      $('project-delete-error').textContent = error.message;
-      $('project-delete-error').hidden = false;
-      $('project-delete-confirm').disabled = false;
-    } finally {
-      working = false;
-      state.projectWorking = false;
-      onBusy();
-      sync();
-    }
-  };
-
-  $('project-cancel').onclick = () => $('project-dialog').close();
-  dismissSettingsOnOutsideClick($('project-dialog'));
-  $('project-form').onsubmit = async event => {
-    event.preventDefault();
+  /** What changes the projects or a conversation, one at a time; the page greyed meanwhile. */
+  async function work(run) {
     if (working) return;
-    const creating = !editing;
     working = true;
     state.projectWorking = true;
     onBusy();
-    $('project-save').disabled = true;
-    $('project-error').hidden = true;
-    let created = null;
     try {
-      const { project } = await (
-        await api('projects/save', { ...(editing ? { id: editing.id } : {}), name: $('project-name').value })
-      ).json();
-      // Renamed, a project keeps its place, as on the server: put last, it went back to it at the next
-      // launch. Only a new one is added.
-      state.projects = state.projects.some(item => item.id === project.id)
-        ? state.projects.map(item => (item.id === project.id ? project : item))
-        : state.projects.concat(project);
-      $('project-dialog').close();
-      if (creating) created = project;
-      render();
-      onChange();
-    } catch (error) {
-      $('project-error').textContent = error.message;
-      $('project-error').hidden = false;
+      return await run();
     } finally {
       working = false;
       state.projectWorking = false;
       onBusy();
-      $('project-save').disabled = false;
       sync();
     }
-    // A project made from the fil is the one chosen: the conversation goes into it.
-    if (created) choose(created);
-  };
-
-  /** A project chosen in the fil: a new conversation in it, or the one not begun yet moved there. */
-  function choose(project) {
-    if (moving()) return;
-    closeMenus();
-    const begun = state.conversationId || state.messages?.length;
-    if (!begun) {
-      state.projectId = project.id;
-      render();
-      onChange();
-      return;
-    }
-    if (project.id === (state.projectId || 'inbox')) return;
-    newConversation(project.id);
   }
-
-  /** The projects in the order of the fil: those of the user, then « Sans projet ». */
-  const ordered = () => [
-    ...projects().filter(project => project.id !== 'inbox'),
-    ...projects().filter(project => project.id === 'inbox'),
-  ];
-  // The conversation dialog: its name and its project (moving it is done here since 0.6.0), the
-  // project a menu in the order of the fil.
-  let conversationEditing = null;
-  function editConversation(item) {
-    if (moving() || item.temporary) return;
-    closeMenus();
-    conversationEditing = item;
-    $('conversation-name').value = item.title || '';
-    const select = $('conversation-project');
-    select.replaceChildren(
-      ...ordered().map(project => {
-        const option = node('option', '', projectLabel(project));
-        option.value = project.id;
-        return option;
-      }),
-    );
-    select.value = item.projectId || 'inbox';
-    select.onchange = () => void previewTakes(item);
-    paintPicker();
-    openPicker(false);
-    $('conversation-takes').hidden = true;
-    // Renamed during a work, not moved (0.6.81): its project stays, and the line under it says why.
-    const held = busy();
-    $('conversation-project-button').disabled = held;
-    if (held) {
-      $('conversation-takes').textContent = 'Pendant une génération, une conversation ne change pas de projet.';
-      $('conversation-takes').hidden = false;
-    }
-    $('conversation-error').hidden = true;
-    $('conversation-save').disabled = false;
-    $('conversation-dialog').showModal();
-    $('conversation-name').focus();
-  }
-  /**
-   * Before a move, under the menu: the numbers its takes would take in the project chosen (they
-   * follow its counter), so that a change of numbers does not surprise.
-   */
-  async function previewTakes(item) {
-    const line = $('conversation-takes'),
-      project = $('conversation-project').value || 'inbox';
-    line.hidden = true;
-    if (project === (item.projectId || 'inbox')) return;
-    try {
-      const { count, first, last } = await (
-        await api(`takes/preview?conversation=${encodeURIComponent(item.id)}&project=${encodeURIComponent(project)}`)
-      ).json();
-      if (conversationEditing !== item || $('conversation-project').value !== project || !count) return;
-      const name = `« ${projectLabel(projects().find(entry => entry.id === project))} »`;
-      line.textContent =
-        count === 1
-          ? `Sa prise prendra le numéro ${first} dans ${name}.`
-          : `Ses ${count} prises prendront les numéros ${first} à ${last} dans ${name}.`;
-      line.hidden = false;
-    } catch {
-      // Without the numbers, the move is still possible.
-    }
-  }
-  /**
-   * « Projet » in the window of the pencil (16/11): a menu as those of the fil, not the menu of the
-   * browser. The projects in the order of the fil, the one of the conversation marked; one chosen
-   * goes in the hidden select (what the window saves), and the line of the numbers says what its
-   * takes would become there.
-   */
-  function paintPicker() {
-    const select = $('conversation-project'),
-      chosen = ordered().find(project => project.id === select.value) ?? ordered()[0];
-    $('conversation-project-name').textContent = chosen ? projectLabel(chosen) : '';
-  }
-  function openPicker(open) {
-    const list = $('conversation-project-menu'),
-      toggle = $('conversation-project-button'),
-      select = $('conversation-project');
-    list.hidden = !open;
-    toggle.setAttribute('aria-expanded', String(open));
-    if (!open) return;
-    list.replaceChildren(
-      ...ordered().map(project => {
-        const current = project.id === select.value,
-          row = node('div', 'thread-line' + (current ? ' is-current' : '')),
-          pick = node('button', 'thread-choice');
-        pick.type = 'button';
-        pick.setAttribute('role', 'option');
-        pick.setAttribute('aria-selected', String(current));
-        pick.append(node('span', 'thread-choice-name', projectLabel(project)));
-        pick.onclick = () => {
-          select.value = project.id;
-          paintPicker();
-          openPicker(false);
-          toggle.focus();
-          void select.onchange?.();
-        };
-        row.append(pick);
-        return row;
-      }),
-    );
-    (list.querySelector?.('.is-current .thread-choice') ?? list.querySelector?.('.thread-choice'))?.focus?.();
-  }
-  $('conversation-project-button').onclick = () => openPicker($('conversation-project-menu').hidden);
-  $('conversation-project-menu').onkeydown = event => {
-    if (event.key === 'Escape') {
-      // The menu closes, not the window.
-      event.preventDefault();
-      event.stopPropagation();
-      openPicker(false);
-      $('conversation-project-button').focus();
-      return;
-    }
-    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-    const items = [...$('conversation-project-menu').querySelectorAll('.thread-choice')];
-    if (!items.length) return;
-    event.preventDefault();
-    const at = items.indexOf(document.activeElement),
-      step = event.key === 'ArrowDown' ? 1 : -1;
-    items[at === -1 ? 0 : (at + step + items.length) % items.length].focus();
-  };
-  // A click elsewhere in the window closes the menu.
-  $('conversation-dialog').addEventListener('pointerdown', event => {
-    if (!$('conversation-project-menu').hidden && !event.target?.closest?.('.project-picker')) openPicker(false);
-  });
-  $('conversation-dialog').addEventListener('close', () => openPicker(false));
-  $('conversation-cancel').onclick = () => $('conversation-dialog').close();
-  dismissSettingsOnOutsideClick($('conversation-dialog'));
-  $('conversation-form').onsubmit = async event => {
-    event.preventDefault();
-    if (working || !conversationEditing) return;
-    const item = conversationEditing,
-      title = $('conversation-name').value.trim().replace(/\s+/g, ' '),
-      projectId = $('conversation-project').value || 'inbox';
-    // A work began since the window opened (0.6.81): the name is kept, not the move.
-    if (projectId !== (item.projectId || 'inbox') && busy()) {
-      $('conversation-error').textContent = HELD;
-      $('conversation-error').hidden = false;
-      return;
-    }
-    working = true;
-    state.projectWorking = true;
-    onBusy();
-    $('conversation-save').disabled = true;
-    $('conversation-error').hidden = true;
-    try {
-      let saved = item;
-      if (title && title !== item.title)
-        saved = (await (await api('history/rename', { id: item.id, title })).json()).conversation;
-      if (projectId !== (item.projectId || 'inbox'))
-        saved = (await (await api('projects/move', { id: item.id, projectId })).json()).conversation;
-      state.historyItems = state.historyItems.map(entry => (entry.id === item.id ? saved : entry));
-      if (item.id === state.conversationId) {
-        state.projectId = saved.projectId || 'inbox';
-        setTitle(saved.title);
-      }
-      // The conversation set aside, moved from the fil while another is shown (0.6.87): taken back,
-      // its next save put it back in the project it had left.
-      if (item.id === state.aside?.conversationId) {
-        state.aside.projectId = saved.projectId || 'inbox';
-        state.aside.title = saved.title;
-      }
-      $('conversation-dialog').close();
-      render();
-      onChange();
-    } catch (error) {
-      $('conversation-error').textContent = error.message;
-      $('conversation-error').hidden = false;
-    } finally {
-      working = false;
-      state.projectWorking = false;
-      onBusy();
-      $('conversation-save').disabled = false;
-      sync();
-    }
-  };
 
   function entries() {
     const result = state.saveHistory ? [...state.historyItems] : [];
@@ -418,223 +151,308 @@ export function setupProjectNavigation({
     return result;
   }
 
-  // ---------------------------------------------------------------- the two menus of the fil
-  let menu = null,
-    opener = null;
-  const outside = event => {
-    if (menu && !menu.contains(event.target) && !opener?.contains(event.target)) closeMenus();
-  };
-  function keys(event) {
-    if (!menu) return;
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      closeMenus({ refocus: true });
+  // ------------------------------------------------------------------------------------- the takes of each one
+  /**
+   * (0.6.937) The takes of each conversation (/api/takes/conversations): their number, the pictures of the three newest, when
+   * the newest was made. Read when the panel opens, and a few seconds after the list of the conversations changed
+   * (the picture of the project in the pastille).
+   */
+  let takes = new Map(),
+    takesAt = 0,
+    takesAsked = null;
+  async function readTakes({ now = false } = {}) {
+    if (takesAsked) return takesAsked;
+    if (!now && Date.now() - takesAt < 4000) return;
+    takesAsked = (async () => {
+      try {
+        const { conversations = [] } = await (await api('takes/conversations')).json();
+        takes = new Map(conversations.map(item => [item.id, item]));
+        takesAt = Date.now();
+      } catch {
+        // Without them, the panel shows no picture nor number; the pastille the cover of the conversation.
+      } finally {
+        takesAsked = null;
+      }
+    })();
+    await takesAsked;
+    paintPill();
+    panel.repaint();
+  }
+
+  // ------------------------------------------------------------------------------------- the Archives
+  /**
+   * (0.6.937) In the Archives, the panel chooses what their sheet shows (library.mjs gives `archives`): a project
+   * pressed is shown, its conversations at the right; a conversation pressed is shown alone; Ctrl or ⌘ with the click
+   * adds it to those shown, or takes it away. `chosen()`: { projects, conversations }, each a Set or null (all); `count()`:
+   * what one would show with the other filters as they are; `talks()`: the conversations they know.
+   */
+  let archives = null;
+  const inArchives = () => state.view === 'library' && Boolean(archives);
+
+  // ------------------------------------------------------------------------------------- the panel
+  /** The projects of the panel: « Tous les projets », « Sans projet », then the one with the newest take first. */
+  function panelProjects() {
+    const groups = projectGroups(projects(), entries()),
+      byId = new Map(groups.map(group => [group.id, { ...group, ...projectTakes(group.conversations, takes) }])),
+      known = takes.size > 0,
+      others = [...byId.values()].filter(group => group.id !== 'inbox'),
+      dated = others.filter(group => group.newest),
+      empty = others.filter(group => !group.newest).reverse();
+    dated.sort((a, b) => b.newest.localeCompare(a.newest));
+    const inbox = byId.get('inbox');
+    // In the Archives, the numbers of their sheet: what each would show with their other filters as they are.
+    const count = (id, own) => (inArchives() ? archives.count('projects', id) : known ? own : null);
+    const line = (group, kind) => ({
+      id: group.id,
+      kind,
+      name: group.name,
+      label: projectLabel(group),
+      count: count(group.id, group.count),
+      // « Sans projet » is hatched, never a picture.
+      cover: kind === 'none' ? '' : group.cover || coverOf(group.conversations),
+    });
+    return [
+      {
+        id: 'all',
+        kind: 'all',
+        name: '',
+        label: 'Tous les projets',
+        count: count('all', [...byId.values()].reduce((sum, group) => sum + group.count, 0)),
+        cover: '',
+      },
+      ...(inbox ? [line(inbox, 'none')] : []),
+      ...[...dated, ...empty].map(group => line(group, 'project')),
+    ];
+  }
+  /** Without the takes read: the cover of its conversation changed last (the picture of its newest take). */
+  const coverOf = conversations =>
+    [...conversations].filter(item => item.previewUrl).sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''))[0]?.previewUrl ?? '';
+  /** The conversations of a project (`all`: of every one, with the name of theirs), the newest first. */
+  function panelTalks(project) {
+    if (inArchives()) return archivesTalks(project);
+    const groups = projectGroups(projects(), entries()),
+      list =
+        project === 'all'
+          ? groups
+              .flatMap(group => group.conversations.map(item => ({ ...item, projectId: group.id, group })))
+              .sort((a, b) => (b.createdAt || b.updatedAt || '').localeCompare(a.createdAt || a.updatedAt || ''))
+          : (groups.find(group => group.id === project)?.conversations ?? []).map(item => ({ ...item, projectId: project, group: groups.find(group => group.id === project) }));
+    return list
+      .filter(item => !item.temporary || (item.title && item.title !== 'Nouvelle conversation' && item.title !== 'Nouveau chat'))
+      .map(item => {
+        const own = takes.get(item.id);
+        return {
+          id: item.id,
+          title: item.title,
+          projectId: item.projectId || 'inbox',
+          projectLabel: projectLabel(item.group),
+          date: item.temporary ? '' : shortDate(item.createdAt || item.updatedAt),
+          count: own ? own.count : takes.size ? 0 : null,
+          thumbs: own?.thumbs ?? (item.previewUrl ? [item.previewUrl] : []),
+          editable: !item.temporary && Boolean(state.saveHistory),
+          item,
+        };
+      });
+  }
+  /**
+   * In the Archives, the conversations they know (those never saved and those of before too, as their panel listed
+   * them): those their other filters leave a take to, and those chosen, each with what it would show. Only a saved one
+   * has its tools.
+   */
+  function archivesTalks(project) {
+    const chosen = archives.chosen().conversations,
+      saved = new Map((state.saveHistory ? state.historyItems : []).map(item => [item.id, item]));
+    return archives
+      .talks(project)
+      .filter(talk => archives.count('conversations', talk.id) > 0 || chosen?.has(talk.id))
+      .map(talk => {
+        const item = saved.get(talk.id);
+        return {
+          id: talk.id,
+          title: talk.title,
+          projectId: talk.projectId,
+          projectLabel: projectLabel(projects().find(entry => entry.id === talk.projectId)),
+          date: shortDate(talk.createdAt),
+          count: archives.count('conversations', talk.id),
+          thumbs: talk.thumbs,
+          editable: Boolean(item),
+          item: item ?? { id: talk.id, title: talk.title, projectId: talk.projectId },
+        };
+      });
+  }
+  /** A project chosen in the Chat or the Studio: a new conversation in it, or the one not begun yet moved there. */
+  function startIn(project) {
+    if (moving()) return;
+    const begun = state.conversationId || state.messages?.length;
+    if (!begun) {
+      state.projectId = project;
+      render();
+      onChange();
       return;
     }
-    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-    const items = [...menu.querySelectorAll('input, button:not(:disabled)')].filter(
-      item => !item.closest('[hidden]'),
-    );
-    if (!items.length) return;
-    event.preventDefault();
-    const at = items.indexOf(document.activeElement),
-      step = event.key === 'ArrowDown' ? 1 : -1;
-    items[at === -1 ? (step > 0 ? 0 : items.length - 1) : (at + step + items.length) % items.length].focus();
+    newConversation(project);
   }
-  const resized = () => closeMenus();
-  function closeMenus({ refocus = false } = {}) {
-    if (!menu) return;
-    menu.remove();
-    menu = null;
-    opener?.setAttribute('aria-expanded', 'false');
-    if (refocus) opener?.focus?.();
-    opener = null;
-    document.removeEventListener('pointerdown', outside, true);
-    document.removeEventListener('keydown', keys, true);
-    window.removeEventListener('resize', resized);
-    window.removeEventListener('blur', resized);
-  }
-  /** Under its button, at its left edge; above it when the window is too low. */
-  function place(list, anchor) {
-    document.body.append(list);
-    const box = anchor.getBoundingClientRect(),
-      width = list.offsetWidth || 280,
-      height = list.offsetHeight || 200,
-      room = window.innerHeight || 800;
-    let top = box.bottom + 8;
-    if (top + height > room - 8) top = Math.max(8, box.top - height - 8);
-    list.style.left = Math.max(8, Math.min(box.left, (window.innerWidth || 1280) - width - 8)) + 'px';
-    list.style.top = top + 'px';
-  }
-  function open(list, anchor) {
-    closeMenus();
-    menu = list;
-    opener = anchor;
-    anchor.setAttribute('aria-expanded', 'true');
-    place(list, anchor);
-    list.addEventListener('focusout', event => {
-      if (menu === list && event.relatedTarget && !list.contains(event.relatedTarget)) closeMenus();
+  const panel = setupThreadPanel({
+    node,
+    icon,
+    host: {
+      locked: () => Boolean(moving()),
+      held: () => (busy() ? HELD : ''),
+      say: text => notice(text),
+      opened: () => void readTakes({ now: true }),
+      projects: panelProjects,
+      conversations: panelTalks,
+      /** The project shown at first: the one of the conversation (in the Archives: the one shown, else all). */
+      browsedAtFirst: () => {
+        if (!inArchives()) return state.projectId || 'inbox';
+        const chosen = archives.chosen().projects;
+        return chosen?.size === 1 ? [...chosen][0] : 'all';
+      },
+      projectOn: id => inArchives() && (id === 'all' ? !archives.chosen().projects : Boolean(archives.chosen().projects?.has(id))),
+      pickProject: (id, { add }) => {
+        if (!inArchives()) return id;
+        archives.chooseProject(id, add);
+        const chosen = archives.chosen().projects;
+        return add ? (chosen?.size === 1 ? [...chosen][0] : 'all') : id;
+      },
+      talkOn: id => (inArchives() ? Boolean(archives.chosen().conversations?.has(id)) : ['chat', 'studio'].includes(state.view) && id === state.conversationId),
+      pickTalk: (talk, { add }) => {
+        if (inArchives()) {
+          archives.chooseConversation(talk.id, talk.projectId, add);
+          return !add;
+        }
+        if (moving()) return false;
+        openConversation(talk.id);
+        return true;
+      },
+      newTalk: project => {
+        const where = project === 'all' ? state.projectId || 'inbox' : project;
+        if (state.view === 'library') return newConversation(where);
+        startIn(where);
+      },
+      // A project made in the Chat or the Studio is the one of the page, as the fil made it: the conversation not begun
+      // goes into it, else a new one begins there.
+      createProject: async name => {
+        const project = await saveProject({ name });
+        if (project && state.view !== 'library') startIn(project.id);
+        return project;
+      },
+      renameProject: (id, name) => saveProject({ id, name }),
+      removeProject: id => deleteProject(id),
+      removeTalk: talk => {
+        if (busy()) throw new Error(HELD);
+        return removeConversation(talk.item);
+      },
+      saveTalk: (talk, change) => saveConversation(talk.item, change),
+      previewMove: (talk, project) => previewTakes(talk.item, project),
+    },
+  });
+
+  /** A project made or renamed (projects/save). Renamed, it keeps its place, as on the server. */
+  function saveProject({ id = null, name }) {
+    return work(async () => {
+      const { project } = await (await api('projects/save', { ...(id ? { id } : {}), name })).json();
+      state.projects = state.projects.some(item => item.id === project.id)
+        ? state.projects.map(item => (item.id === project.id ? project : item))
+        : state.projects.concat(project);
+      render();
+      onChange();
+      return project;
     });
-    document.addEventListener('pointerdown', outside, true);
-    document.addEventListener('keydown', keys, true);
-    window.addEventListener('resize', resized);
-    window.addEventListener('blur', resized);
   }
-  /** A line of a menu: its choice, and its pencil and bin (under the pointer or the keyboard). */
-  function line(label, { current = false, date = '', choose: action, rename, remove: erase, kind }) {
-    const row = node('div', 'thread-line' + (current ? ' is-current' : ''));
-    const pick = node('button', 'thread-choice');
-    pick.type = 'button';
-    pick.append(node('span', 'thread-choice-name', label));
-    if (date) pick.append(node('span', 'thread-choice-date', date));
-    const tick = icon('check');
-    tick.classList.add('thread-tick');
-    pick.append(tick);
-    if (current) pick.setAttribute('aria-current', 'true');
-    pick.onclick = action;
-    pick.disabled = !!moving();
-    row.append(pick);
-    const tools = node('span', 'thread-tools');
-    if (rename) {
-      // A conversation is renamed or moved to another project from the same pencil.
-      const both = kind === 'la conversation',
-        pencil = button(`${both ? 'Renommer ou déplacer' : 'Renommer'} ${kind} « ${label} »`, 'thread-tool', rename, 'edit');
-      pencil.dataset.tip = both ? 'Renommer ou déplacer' : 'Renommer';
-      tools.append(pencil);
+  /** Deleting a project keeps its conversations: they go to « Sans projet », and its bobines with them (0.6.289). */
+  function deleteProject(id) {
+    if (id === 'inbox') return;
+    if (busy()) throw new Error(HELD);
+    return work(async () => {
+      const { moved = [] } = await (await api('projects/delete', { id, confirm: true })).json();
+      const updated = new Map(moved.map(item => [item.id, item]));
+      state.projects = state.projects.filter(item => item.id !== id);
+      state.historyItems = state.historyItems.map(item => updated.get(item.id) || item);
+      if (state.projectId === id) state.projectId = 'inbox';
+      // The conversation set aside too (0.6.87): taken back, its next save put it in a project gone.
+      if (state.aside?.projectId === id) state.aside.projectId = updated.get(state.aside.conversationId)?.projectId || 'inbox';
+      render();
+      onChange();
+    });
+  }
+  /**
+   * Before a move: the numbers its takes would take in the project chosen (they follow its counter), so that a change
+   * of numbers does not surprise. '' when it has none, or they cannot be read (the move stays possible).
+   */
+  async function previewTakes(item, project) {
+    try {
+      const { count, first, last } = await (
+        await api(`takes/preview?conversation=${encodeURIComponent(item.id)}&project=${encodeURIComponent(project)}`)
+      ).json();
+      if (!count) return '';
+      const name = `« ${projectLabel(projects().find(entry => entry.id === project))} »`;
+      return count === 1 ? `Sa prise prendra le numéro ${first} dans ${name}.` : `Ses ${count} prises prendront les numéros ${first} à ${last} dans ${name}.`;
+    } catch {
+      return '';
     }
-    if (erase) {
-      // Greyed during a work (0.6.81), the reason under the pointer.
-      const bin = button(`Supprimer ${kind} « ${label} »`, 'thread-tool is-danger', erase, 'trash', busy);
-      bin.dataset.tip = bin.disabled && !moving() ? HELD : 'Supprimer';
-      tools.append(bin);
-    }
-    if (tools.children.length) row.append(tools);
-    return row;
   }
-  /** `locked`: what greys it (moving by default; `busy` for what deletes). */
-  function action(label, symbol, run, locked = moving) {
-    const item = node('button', 'thread-action');
-    item.type = 'button';
-    item.append(icon(symbol), node('span', '', label));
-    item.onclick = run;
-    item.disabled = !!locked();
-    return item;
-  }
-  function projectMenu() {
-    const list = node('div', 'thread-menu'),
-      // A long list scrolls, « + Nouveau projet » stays under it.
-      rows = node('div', 'thread-lines');
-    list.setAttribute('role', 'dialog');
-    list.setAttribute('aria-label', 'Projets');
-    const active = currentProject()?.id;
-    list.append(node('p', 'thread-menu-label', 'Projets'));
-    // The projects first, « Sans projet » last.
-    for (const project of ordered())
-      rows.append(
-        line(projectLabel(project), {
-          kind: 'le projet',
-          current: project.id === active,
-          choose: () => choose(project),
-          ...(project.id === 'inbox' ? {} : { rename: () => edit(project), remove: () => remove(project) }),
-        }),
-      );
-    list.append(rows, node('hr', 'thread-rule'), action('Nouveau projet', 'plus', () => edit()));
-    return list;
-  }
-  function conversationMenu() {
-    const list = node('div', 'thread-menu is-conversations'),
-      project = currentProject(),
-      label = projectLabel(project);
-    list.setAttribute('role', 'dialog');
-    list.setAttribute('aria-label', 'Conversations · ' + label);
-    const head = node('div', 'thread-menu-head');
-    head.append(node('p', 'thread-menu-label', 'Conversations'), node('span', 'thread-menu-project', label));
-    const search = node('label', 'thread-search'),
-      field = node('input');
-    field.type = 'search';
-    field.placeholder = 'Rechercher…';
-    field.autocomplete = 'off';
-    field.setAttribute('aria-label', 'Rechercher une conversation');
-    search.append(icon('search'), field);
-    const rows = node('div', 'thread-lines'),
-      empty = node('p', 'thread-empty', 'Aucune conversation');
-    const group = projectGroups(projects(), entries()).find(item => item.id === project?.id);
-    const items = (group?.conversations ?? []).filter(
-      item => !item.temporary || (item.title && item.title !== 'Nouvelle conversation' && item.title !== 'Nouveau chat'),
-    );
-    for (const item of items) {
-      const row = line(item.title, {
-        kind: 'la conversation',
-        // Chat and Studio are two views of the same conversation: it is the one open in both.
-        current: (state.view === 'chat' || state.view === 'studio') && item.id === state.conversationId,
-        date: item.temporary ? '' : shortDate(item.createdAt || item.updatedAt),
-        choose: () => {
-          closeMenus();
-          openConversation(item.id);
-        },
-        ...(item.temporary || !state.saveHistory
-          ? {}
-          : { rename: () => editConversation(item), remove: () => (closeMenus(), removeConversation(item)) }),
-      });
-      row.dataset.title = item.title;
-      rows.append(row);
-    }
-    empty.hidden = items.length > 0;
-    field.oninput = () => {
-      let shown = 0;
-      for (const row of rows.children) {
-        row.hidden = !titleFound(row.dataset.title, field.value);
-        if (!row.hidden) shown++;
+  /** Its name and its project, as the small window of the panel leaves them. */
+  function saveConversation(item, { title, projectId }) {
+    // A work began since the window opened (0.6.81): the name is kept, not the move.
+    if (projectId !== (item.projectId || 'inbox') && busy()) throw new Error(HELD);
+    return work(async () => {
+      let saved = item;
+      if (title && title !== item.title) saved = (await (await api('history/rename', { id: item.id, title })).json()).conversation;
+      if (projectId !== (item.projectId || 'inbox'))
+        saved = (await (await api('projects/move', { id: item.id, projectId })).json()).conversation;
+      state.historyItems = state.historyItems.map(entry => (entry.id === item.id ? saved : entry));
+      if (item.id === state.conversationId) {
+        state.projectId = saved.projectId || 'inbox';
+        setTitle(saved.title);
       }
-      empty.hidden = shown > 0;
-    };
-    list.append(
-      head,
-      search,
-      action('Nouvelle conversation', 'plus', () => {
-        closeMenus();
-        newConversation(state.projectId || 'inbox');
-      }),
-      node('hr', 'thread-rule'),
-      rows,
-      empty,
-    );
-    return list;
+      // The conversation set aside, moved while another is shown (0.6.87): taken back, its next save put it back in
+      // the project it had left.
+      if (item.id === state.aside?.conversationId) {
+        state.aside.projectId = saved.projectId || 'inbox';
+        state.aside.title = saved.title;
+      }
+      render();
+      onChange();
+    });
   }
-  $('thread-project').onclick = () => {
-    if (menu && opener === $('thread-project')) return closeMenus();
-    if (moving()) return;
-    open(projectMenu(), $('thread-project'));
-    // The line chosen, even far down a list that scrolls; else the first.
-    (menu.querySelector('.thread-line.is-current .thread-choice') ?? menu.querySelector('.thread-choice'))?.focus();
+
+  // ------------------------------------------------------------------------------------- the pastille
+  $('thread-pill').onclick = () => {
+    if (moving() && !panel.isOpen()) return;
+    panel.open($('thread-pill'));
   };
-  $('thread-conversation').onclick = () => {
-    if (menu && opener === $('thread-conversation')) return closeMenus();
-    if (moving()) return;
-    open(conversationMenu(), $('thread-conversation'));
-    // The search (else the line chosen).
-    (
-      menu.querySelector('input') ??
-      menu.querySelector('.thread-line.is-current .thread-choice') ??
-      menu.querySelector('.thread-choice')
-    )?.focus();
-  };
-  // A right click on the project: rename it or delete it at once, a shortcut of its menu.
-  $('thread-project').oncontextmenu = event => {
-    event.preventDefault();
-    const project = currentProject();
-    if (moving() || !project || project.id === 'inbox') return;
-    const list = node('div', 'thread-menu is-small');
-    list.setAttribute('role', 'dialog');
-    list.setAttribute('aria-label', 'Actions du projet ' + project.name);
-    list.append(action('Renommer', 'edit', () => edit(project)), action('Supprimer le projet', 'trash', () => remove(project), busy));
-    list.lastChild.classList.add('is-danger');
-    // Greyed during a work (0.6.81), the reason under the pointer.
-    if (list.lastChild.disabled) list.lastChild.dataset.tip = HELD;
-    open(list, $('thread-project'));
-    list.querySelector('button')?.focus();
-  };
+  /** The picture of a project in the pastille: its newest take, the hatching of « Sans projet », the grid of all. */
+  function paintPicture(box, kind, url) {
+    const key = kind + '|' + url;
+    if (box.dataset.shows === key) return;
+    box.dataset.shows = key;
+    box.className = 'thread-picture' + (kind === 'none' ? ' is-none' : kind === 'all' ? ' is-all' : '');
+    if (kind === 'all') return box.replaceChildren(icon('grid'));
+    if (!url) return box.replaceChildren();
+    const image = node('img');
+    image.alt = '';
+    image.decoding = 'async';
+    image.onerror = () => image.remove();
+    image.src = url;
+    box.replaceChildren(image);
+  }
+  function paintPill() {
+    const lines = panelProjects(),
+      of = id => lines.find(line => line.id === id),
+      own = of(currentProject()?.id || 'inbox');
+    paintPicture($('thread-picture'), own?.kind ?? 'none', own?.cover ?? '');
+    const library = state.view === 'library';
+    if (library && archives) {
+      const chosen = archives.chosen().projects,
+        one = chosen?.size === 1 ? of([...chosen][0]) : null;
+      paintPicture($('library-picture'), one ? one.kind : 'all', one?.cover ?? '');
+    }
+    const words = library
+      ? `${$('library-project-name').textContent} › ${$('library-talk-name').textContent}`
+      : `${$('thread-project-name').textContent} › ${$('conversation-title').textContent}`;
+    $('thread-pill').setAttribute('aria-label', 'Projet et conversation : ' + words);
+  }
 
   /**
    * The recent conversations, at the foot of the welcome (direction-artistique.md): up to three of the project.
@@ -693,31 +511,41 @@ export function setupProjectNavigation({
     picture.src = item.previewUrl;
     return picture;
   }
-  /** `keep`: a menu open stays open (a save during a work, while the user goes about, 0.6.81). */
-  function render({ keep = false } = {}) {
-    if (!keep) closeMenus();
+  /**
+   * What the bar says, as the page is now. The panel open stays open and says it too (a save during a work, while the
+   * user goes about, 0.6.81; a name changed in it); it closes when the page or the conversation open changes.
+   */
+  let seen = '';
+  function render() {
+    const now = (state.view || 'chat') + '|' + (state.conversationId || '');
+    if (now !== seen) {
+      seen = now;
+      panel.close();
+    }
     renderResume();
     const name = projectLabel(currentProject());
     $('thread-project-name').textContent = name;
-    $('thread-project').setAttribute('aria-label', 'Projet : ' + name);
-    $('thread-conversation').setAttribute('aria-label', 'Conversation : ' + $('conversation-title').textContent);
     $('chat-open')?.setAttribute('aria-current', state.view === 'chat' ? 'page' : 'false');
     $('studio-open').setAttribute('aria-current', state.view === 'studio' ? 'page' : 'false');
     $('library-open')?.setAttribute('aria-current', state.view === 'library' ? 'page' : 'false');
     // (0.6.600) The Studio and the Bobine are one page, « Studio » (#atelier): the creation at the left, the screen,
     // the takes at the right, the bobine under them.
     $('atelier').hidden = state.view !== 'studio';
-    // (0.6.893, Léo le 13/12) In the Studio as in the Chat: the project, then the conversation; the bobine comes after
-    // them (montage.mjs, fil). (0.6.625) Not in the Archives: their panel of filters chooses the projects shown.
-    $('thread').hidden = !['chat', 'studio'].includes(state.view || 'chat');
+    // (0.6.937) One pastille: the conversation open in the Chat and the Studio, what the filters show in the Archives.
+    const library = state.view === 'library';
+    $('thread').hidden = library;
+    $('library-thread').hidden = !library;
     document.body.dataset.view = state.view || 'chat';
+    paintPill();
+    panel.repaint();
+    void readTakes();
     sync();
   }
   function sync() {
     // Never held by a work (0.6.81); for the 2 to 3 s Moodix AI sets the Studio, the reason is said.
     const held = moving(),
       setting = Boolean(state.studio?.settingUp?.());
-    for (const control of document.querySelectorAll('#thread button,#chat-open,#studio-open,#library-open')) {
+    for (const control of document.querySelectorAll('#thread-pill,#chat-open,#studio-open,#library-open')) {
       control.disabled = !!held;
       if (!control.dataset) continue;
       if (setting) control.dataset.heldTip ??= control.dataset.tip ?? '';
@@ -734,5 +562,17 @@ export function setupProjectNavigation({
     state.projects = result.projects;
     render();
   }
-  return { render, refresh, sync, renderResume };
+  return {
+    render,
+    refresh,
+    sync,
+    renderResume,
+    /** (0.6.937) The Archives choose with the panel (library.mjs, threadChoice). */
+    useArchives: choice => {
+      archives = choice;
+    },
+    /** (0.6.937) The takes changed (one made, one deleted): read again for the pastille and the panel. */
+    takesChanged: () => void readTakes({ now: true }),
+    closePanel: () => panel.close(),
+  };
 }

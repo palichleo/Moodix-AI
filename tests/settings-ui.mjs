@@ -129,7 +129,7 @@ async function settingsUI({
     // (0.6.790) The mark of a line just added goes after a moment: never here.
     setTimeout: () => 0,
     crypto: { randomUUID: () => '11111111-1111-4111-8111-111111111111' },
-    setupProjectNavigation: () => ({ render() {}, sync() {}, refresh: async () => {}, useLibrary() {} }),
+    setupProjectNavigation: () => ({ render() {}, sync() {}, refresh: async () => {}, useArchives() {}, takesChanged() {} }),
     setupGenerationUI: () => ({ clear() {}, restore() {}, held() {} }),
     // (0.6.474) The words of the card held, and the bubble of « Libérer le GPU », in the Chat as in the Studio.
     HELD_TIP,

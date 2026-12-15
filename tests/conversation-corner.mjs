@@ -230,25 +230,28 @@ test('in a message, « [Prise 183] » is its chip, and a dictation is said by it
   assert.deepEqual(plain.childNodes.map(child => child.data), ['Bonjour, la prise 12.']);
 });
 
-test('the pill: its words, its ring, its « ? », its name for screen readers', () => {
+test('the pill: « Moodix AI » at rest, what it has to say otherwise (its ring, its « ? », its tick), its name for screen readers', () => {
   let opened = 0;
   const pill = setupPill({ node: fakeNode, icon: name => fakeNode('svg', 'icon-' + name), onOpen: () => opened++ });
-  const [mark, name, words, ring, ask] = pill.element.childNodes;
-  // (0.6.892) Its name, written: « Moodix AI », before the words of the conversation.
-  assert.equal(name.textContent, 'Moodix AI');
+  const [mark, name, ring, words, ask, tick] = pill.element.childNodes;
+  // (0.6.892) Its name, written: « Moodix AI »; (0.6.937) the bubble of the chat before it.
+  assert.deepEqual([mark.childNodes[0].className, name.textContent], ['icon-bubble', 'Moodix AI']);
   pill.show({ state: 'rest', text: 'space tiktok1', fraction: null });
   assert.equal(pill.element.id, 'agent-open');
   assert.equal(pill.element.dataset.state, 'rest');
   // (0.6.894) At rest the pill says its name alone: the name of the conversation is in the bar, and in its bubble.
   assert.deepEqual([words.textContent, pill.element.title], ['', 'Conversation : space tiktok1']);
-  assert.deepEqual([ring.hidden, ask.hidden], [true, true]);
+  const seen = () => [mark, name, ring, ask, tick].map(part => !part.hidden);
+  assert.deepEqual(seen(), [true, true, false, false, false]);
   assert.equal(pill.element.attributes['aria-label'], 'Conversation : space tiktok1 · ouvrir la conversation');
-  pill.show({ state: 'working', text: 'Génération', fraction: 0.5 });
-  assert.deepEqual([ring.hidden, ask.hidden], [false, true]);
-  pill.show({ state: 'question', text: 'Une question', fraction: null });
-  assert.deepEqual([ring.hidden, ask.hidden], [true, false]);
-  pill.show({ state: 'done', text: 'Prise 184 créée', fraction: 1 });
-  assert.equal(mark.childNodes[0].className, 'icon-check');
+  // (0.6.937, maquette « la barre du haut ») What it has to say in the place of its name: the ring first while it works.
+  pill.show({ state: 'working', text: 'Écrit les prises', fraction: 0.5 });
+  assert.deepEqual([seen(), words.textContent], [[false, false, true, false, false], 'Écrit les prises']);
+  pill.show({ state: 'question', text: 'Une question sur la 184', fraction: null });
+  assert.deepEqual(seen(), [false, false, false, true, false]);
+  pill.show({ state: 'done', text: '9 prises créées', fraction: 1 });
+  assert.deepEqual([seen(), words.textContent], [[false, false, false, false, true], '9 prises créées']);
+  assert.equal(tick.childNodes[0].className, 'icon-check');
   pill.element.onclick();
   assert.equal(opened, 1);
 });

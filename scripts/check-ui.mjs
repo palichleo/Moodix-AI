@@ -1549,11 +1549,24 @@ try {
   const view = name => () => js(`document.body.dataset.view === ${JSON.stringify(name)}`);
   const dialog = name => () => js(`[...document.querySelectorAll('dialog[open]')].map(d => d.id).includes(${JSON.stringify(name)})`);
   const noDialog = () => js(`!document.querySelector('dialog[open]')`);
-  // A line of a menu of the fil (0.6.0): its button opens it, then the line is clicked.
-  const fromMenu = (opener, line) =>
-    click(opener).then(opened => opened && wait(200).then(() => click(`.thread-menu ${line}`)));
-  const menuOpen = () => js(`!!document.querySelector('.thread-menu')`);
-  const menuClosed = () => js(`!document.querySelector('.thread-menu')`);
+  // (0.6.937) The panel of the bar (thread-panel.mjs): the pastille opens it; a conversation of the project shown, a
+  // project, « Nouvelle conversation » pressed there.
+  const panelOpen = () => js(`!!document.querySelector('.thread-panel')`);
+  const panelClosed = () => js(`!document.querySelector('.thread-panel')`);
+  const openPanel = async () => (await panelOpen()) || ((await click('#thread-pill')) && (await until(panelOpen, 2000)) === true);
+  const pressIn = (column, test) =>
+    js(`(() => {
+      const pick = [...document.querySelectorAll('.thread-panel .thread-column.${column} .thread-row-pick')]
+        .find(item => (${test})(item.querySelector('[class^="thread-row-name"]')?.textContent.trim() ?? ''));
+      pick?.click();
+      return Boolean(pick);
+    })()`);
+  /** A conversation of the project shown, by words of its name: it opens, the panel closes. */
+  const talkInPanel = async words => (await openPanel()) && pressIn('is-talks', `name => name.includes(${JSON.stringify(words)})`);
+  /** A project by the start of its name: its conversations at the right, the panel open. */
+  const projectInPanel = async name => (await openPanel()) && pressIn('is-projects', `shown => shown.startsWith(${JSON.stringify(name)})`);
+  /** « Nouvelle conversation », in the project shown by the panel. */
+  const newTalk = async () => (await openPanel()) && click('.thread-panel .thread-foot .thread-new:last-child');
   /** A key as a person presses it (its character too: a button takes Espace from it). */
   const press = async (name, code, keyCode, text) => {
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: name, code, windowsVirtualKeyCode: keyCode, ...(text ? { text, unmodifiedText: text } : {}) });
@@ -1608,7 +1621,7 @@ try {
         const ready = (document.documentElement.dataset.pret || '').split(' ');
         return ['barre', 'capsule', 'fil', 'saisie'].every(piece => ready.includes(piece)) &&
           document.title.includes(' · utilisable') && performance.getEntriesByName('moodix:utilisable').length === 1 &&
-          ${shown('.top-places')} && ${shown('#settings-open')} && ${shown('#thread')} && ${shown('.composer-region')};
+          ${shown('.top-places')} && ${shown('#settings-open')} && ${shown('#thread-pill')} && ${shown('.composer-region')};
       })()`),
       { within: 8000 },
     );
@@ -1826,8 +1839,7 @@ try {
       receipts = `[...document.querySelectorAll('#messages .generation-card.is-receipt')]`;
     await run('rechargement avec des clips', () => send('Page.reload').then(() => wait(2000)), view('chat'));
     await run('conversation aux clips', () =>
-      click('#thread-conversation').then(() => wait(200)).then(() =>
-        js(`(() => { const line = [...document.querySelectorAll('.thread-menu .thread-choice')].find(item => item.textContent.includes('Deux clips')); line?.click(); return !!line; })()`)),
+      talkInPanel('Deux clips'),
     () => js(`${videos}.length >= 1`), { within: 3000 });
     // Each card in sight once, for it to read its take; then the clip joined with the player of a take, and the two
     // made as cards: their picture in a square, no player, « Ouvrir » in the middle of the card.
@@ -1975,14 +1987,7 @@ try {
     await run('conversation à l’objet 3D', async () => {
       if (!(await click('#chat-open'))) return false;
       await wait(300);
-      await click('#thread-conversation');
-      await wait(200);
-      return js(`(() => {
-        const line = [...document.querySelectorAll('.thread-menu .thread-choice')]
-          .find(item => item.textContent.includes('Un objet 3D'));
-        line?.click();
-        return !!line;
-      })()`);
+      return talkInPanel('Un objet 3D');
     }, view('chat'), { soon: true });
     // Its picture where a take is small, the cube of its kind at its corner (0.6.600: « 3D » before); its GLB in no image.
     // (0.6.841) In the Prises the cube is in its middle, as on its tile of the Archives.
@@ -3498,16 +3503,13 @@ try {
     // foot, the sheet 32 px at its right; (0.6.870) as wide as the page lets it (216 to 288 px), no card. TYPE: a line
     // alone, then two, then « Tout » again, the number at the top following; the number of « Je n'aime pas » always
     // there; FORMAT in three rows of chips at most, one without a take paler; « Tout remettre » puts everything back.
-    // (0.6.894, Léo le 13/12) The projects and their conversations are chosen in the bar of the top, « Tous les projets /
-    // Toutes les conversations », each in a small window under its name: « Sans projet » at the head of the projects, hatched.
+    // (0.6.937, maquette « la barre du haut ») The projects and their conversations are chosen in the panel of the bar.
     const lineOf = (section, value) => `#library-sections [data-section="${section}"] [data-value="${value}"]`,
-      projectsShown = `Boolean(document.querySelector('.library-talks-window.is-projects:popover-open'))`,
-      /** A project chosen (or let go) in its window, opened for it and closed after. */
+      /** A project shown alone, pressed in the panel of the bar (closed after). */
       pickProject = async value => {
-        if (!(await js(projectsShown))) await click('#library-project');
-        await until(() => js(projectsShown), 2000);
-        const done = await click(`.library-talks-window.is-projects [data-value="${value}"]`);
-        await click('#library-project');
+        if (!(await openPanel())) return false;
+        const done = await click(`.thread-panel .thread-row[data-key="p:${value}"] > .thread-row-pick`);
+        await key('Escape', 'Escape', 27);
         return done;
       },
       panelSeen = `(() => {
@@ -3659,93 +3661,80 @@ try {
       },
       { within: 8000 },
     );
-    // (0.6.870) The conversations of a project chosen, all of them in their window; (0.6.894) under « Toutes les
-    // conversations » in the bar. Whole in the page, under the bar; one chosen there narrows the sheet, the window stays;
-    // Échap closes it, the focus on what opened it. (0.6.920) With no project chosen, the five newest of every project,
-    // each with its project (« Choisissez un seul projet » before).
+    // (0.6.937, maquette « la barre du haut ») The panel of the bar over the Archives: under the pastille, « Tous les
+    // projets » chosen at first, « Sans projet » hatched under it, every conversation at the right with its project.
     await run(
-      'Archives : les projets dans la barre, « Sans projet » en tête, hachuré ; sans projet, les cinq dernières conversations',
-      async () => {
-        await click('#library-project');
-        return until(() => js(projectsShown), 2000);
-      },
+      'Archives : le panneau de la barre, « Tous les projets » choisi, « Sans projet » hachuré, toutes les conversations',
+      () => openPanel(),
       async () => {
         const seen = JSON.parse(
           await js(`(() => {
-            const box = document.querySelector('.library-talks-window.is-projects:popover-open'), talk = document.getElementById('library-talk');
-            if (!box || box.getAnimations().length) return 'null';
-            const at = box.getBoundingClientRect(), opener = document.getElementById('library-project').getBoundingClientRect(),
-              lines = [...box.querySelectorAll('.library-choice')], none = lines[1];
+            const box = document.querySelector('.thread-panel');
+            if (!box) return 'null';
+            const at = box.getBoundingClientRect(), opener = document.getElementById('thread-pill').getBoundingClientRect(),
+              lines = [...box.querySelectorAll('.thread-column.is-projects .thread-row')], none = lines[1],
+              talks = [...box.querySelectorAll('.thread-column.is-talks .thread-row')];
             return JSON.stringify({
-              under: at.top >= opener.bottom - 1 && Math.abs(at.left - opener.left) <= 1 && at.right <= innerWidth && at.bottom <= innerHeight,
-              first: lines[0]?.dataset.value + ':' + lines[0]?.getAttribute('aria-checked'),
-              none: none?.dataset.value,
-              hatched: none ? getComputedStyle(none.querySelector('.library-cover')).backgroundImage : '',
+              under: Math.abs(at.top - opener.bottom - 6) < 1 && Math.abs(at.left - opener.left) <= 1 && at.right <= innerWidth && at.bottom <= innerHeight,
+              first: lines[0]?.dataset.key + ':' + lines[0]?.querySelector('.thread-row-pick').classList.contains('is-on'),
+              none: none?.dataset.key,
+              hatched: none ? getComputedStyle(none.querySelector('.thread-picture')).backgroundImage : '',
               names: [document.getElementById('library-project-name').textContent, document.getElementById('library-talk-name').textContent].join('|'),
-              panel: document.querySelectorAll('#library-sections [data-section="projects"]').length,
+              title: box.querySelector('.thread-column.is-talks .thread-title').textContent,
+              talks: talks.length,
+              placed: talks.every(row => row.querySelector('.thread-row-place')?.textContent),
             });
           })()`),
         );
         if (!seen) return false;
-        const fine = seen.under && seen.first === 'all:true' && seen.none === 'inbox' && /repeating-linear-gradient/.test(seen.hatched) &&
-          seen.names === 'Tous les projets|Toutes les conversations' && seen.panel === 0;
+        const fine = seen.under && seen.first === 'p:all:true' && seen.none === 'p:inbox' && /repeating-linear-gradient/.test(seen.hatched) &&
+          seen.names === 'Tous les projets|Toutes les conversations' && seen.title === 'Toutes les conversations' && seen.talks > 0 && seen.placed;
         if (!fine) problems.push([step, 'état', JSON.stringify(seen)]);
-        await click('#library-project');
-        await click('#library-talk');
-        const recent = await until(() => js(`(() => {
-          const box = document.querySelector('.library-talks-window.is-recent:popover-open');
-          if (!box || box.getAnimations().length) return false;
-          const lines = [...box.querySelectorAll('.library-choice')];
-          return JSON.stringify({ lines: lines.length, placed: lines.every(line => line.querySelector('.library-choice-place')?.textContent) });
-        })()`), 2000);
-        const listed = recent ? JSON.parse(recent) : null;
-        if (!listed || listed.lines < 1 || listed.lines > 5 || !listed.placed) problems.push([step, 'état', 'les dernières conversations : ' + recent]);
-        await click('#library-talk');
-        return fine && Boolean(listed) && listed.lines >= 1 && listed.lines <= 5 && listed.placed;
+        await key('Escape', 'Escape', 27);
+        return fine;
       },
       { within: 2000 },
     );
     await run(
-      'Archives : les conversations d’un projet, leur fenêtre entière dans la page',
+      'Archives : les conversations d’un projet dans le panneau, une pressée montrée seule, le panneau fermé',
       async () => {
         await pickProject('inbox');
         await wait(300);
-        return click('#library-talk');
+        return openPanel();
       },
       async () => {
         const seen = JSON.parse(
           await js(`(() => {
-            const box = document.querySelector('.library-talks-window:not(.is-projects):popover-open');
-            // (0.6.871) It slides in: measured once it is there.
-            if (!box || box.getAnimations().length) return 'null';
-            const at = box.getBoundingClientRect(), opener = document.getElementById('library-talk').getBoundingClientRect();
+            const box = document.querySelector('.thread-panel');
+            if (!box) return 'null';
+            const talks = [...box.querySelectorAll('.thread-column.is-talks .thread-row')];
             return JSON.stringify({
-              inside: at.top >= opener.bottom - 1 && at.left >= 0 && at.right <= innerWidth && at.bottom <= innerHeight,
+              all: talks.length,
+              count: talks[0]?.querySelector('.thread-row-count')?.textContent,
               focus: box.contains(document.activeElement),
-              all: box.querySelectorAll('.is-talk').length,
-              count: box.querySelector('.library-choice-count').textContent,
               project: document.getElementById('library-project-name').textContent,
+              title: box.querySelector('.thread-column.is-talks .thread-title').textContent,
             });
           })()`),
         );
         if (!seen) return false;
-        if (!seen.inside || !seen.focus || seen.all <= 7 || seen.project !== 'Sans projet') {
+        if (seen.all <= 7 || seen.project !== 'Sans projet' || seen.title !== 'Conversations de Sans projet' || !seen.focus) {
           problems.push([step, 'état', JSON.stringify(seen)]);
           return false;
         }
-        await click('.library-talks-window:not(.is-projects) .is-talk');
+        await click('.thread-panel .thread-column.is-talks .thread-row-pick');
         const total = (await seePanel()).total;
         if (parseInt(total, 10) !== Number(seen.count)) problems.push([step, 'état', total + ' pour ' + seen.count]);
-        return js(`Boolean(document.querySelector('.library-talks-window:not(.is-projects):popover-open')) &&
-          document.getElementById('library-talk-name').textContent !== 'Toutes les conversations'`);
+        return js(`!document.querySelector('.thread-panel') && document.getElementById('library-talk-name').textContent !== 'Toutes les conversations'`);
       },
       { within: 2000 },
     );
     await run(
-      'Archives : Échap ferme la fenêtre des conversations, « Tout remettre » remet tout',
+      'Archives : Échap ferme le panneau de la barre, « Tout remettre » remet tout',
       async () => {
+        await openPanel();
         await key('Escape', 'Escape', 27);
-        const shut = await js(`!document.querySelector('.library-talks-window') && document.activeElement?.id === 'library-talk'`);
+        const shut = await js(`!document.querySelector('.thread-panel') && document.activeElement?.id === 'thread-pill'`);
         return shut && click('#library-reset');
       },
       async () => {
@@ -3956,9 +3945,8 @@ try {
       inHand = () => js(`document.getElementById('thread-project-name')?.textContent.trim() ?? ''`),
       project = async name => {
         if ((await inHand()) === name) return true;
-        await click('#thread-project');
-        await until(() => js(`Boolean(document.querySelector('.thread-menu .thread-choice'))`), 2000);
-        await js(`[...document.querySelectorAll('.thread-menu .thread-choice')].find(choice => choice.textContent.trim().startsWith(${JSON.stringify(name)}))?.click()`);
+        // (0.6.937) The project pressed in the panel of the bar, then « Nouvelle conversation » there.
+        if (!(await projectInPanel(name)) || !(await newTalk())) return false;
         if (!(await until(async () => (await inHand()) === name, 4000))) return false;
         // (A project chosen may open its Chat. Just opened, the block has no size yet: until a tile has one.)
         if (!(await js(`document.body.dataset.view === 'studio'`))) await click('#studio-open');
@@ -5459,7 +5447,7 @@ try {
         await sizeTo(1270, 675);
         await send('Page.reload');
         await wait(2000);
-        await fromMenu('#thread-conversation', '.thread-action');
+        await newTalk();
         await wait(400);
         await click('#studio-open');
         await wait(800);
@@ -5645,9 +5633,7 @@ try {
       }),
     });
     if (!savedWide.ok) throw new Error(`history/save : ${savedWide.status} ${await savedWide.text()}`);
-    const opened = title => () =>
-      click('#thread-conversation').then(() => wait(200)).then(() =>
-        js(`(() => { const line = [...document.querySelectorAll('.thread-menu .thread-choice')].find(item => item.textContent.includes(${JSON.stringify(title)})); line?.click(); return !!line; })()`));
+    const opened = title => () => talkInPanel(title);
     // (The page comes back where it was, in the Studio.)
     await run('rechargement avec une image agrandie', () => send('Page.reload').then(() => wait(2000)), () => js(`Boolean(document.getElementById('studio-open'))`));
     await run('conversation à l’image agrandie', opened('Une image agrandie'), () => js(`document.querySelectorAll('#messages .generation-card').length >= 1`), { within: 3000 });
@@ -6204,7 +6190,6 @@ try {
           box,
           ['La bulle', '#messages .message.user .message-body', ['key', 'flat', 'edgeless']],
           ['Une carte de prise', '#messages .generation-card.is-receipt', ['bare', 'flat', 'line']],
-          ['« Space » du fil', '#thread .thread-project', ['grey']],
           ['Le chevron du modèle', '#chat-form #model-choice .model-choice-chevron', ['grey']],
         ]),
     );
@@ -6232,7 +6217,7 @@ try {
     const film = '#prompt-icon:not([hidden]) > :is(.pi-film, .pi-picture)';
     await run(
       'Chat : l’accueil en Salle, Lavande et Velours, posé sur la salle (0.6.875)',
-      () => fromMenu('#thread-conversation', '.thread-action'),
+      () => newTalk(),
       async () => {
         const recent = () => js(`document.querySelectorAll('#resume-list .resume-item').length > 0`);
         if (!(await until(recent, 3000))) return false;
@@ -6258,55 +6243,48 @@ try {
     ];
     const viewport = (width, height) =>
       send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
-    // (0.6.711, planche ConvPastille) In the Studio, in the row of Chat · Studio · Archives, after the logo, 36 px as the
-    // capsule at the right. (0.6.810, Léo le 05/12 : « celui dans Studio est plus haut, et c'est mieux ») In the
-    // Archives the same to the pixel: its place, its size, its look, read in both and compared; the microphone in the
-    // middle of its button when it is alone (it sat 2 px to the right), at 11 px of its edge with its picture.
+    // (0.6.937, maquette « la barre du haut ») The rail in the middle of the window, its three tabs of one width; at the
+    // right the chat Moodix AI, one capsule of 203 px at rest (« Moodix AI », a line, the microphone and the case of what is
+    // looked at), then the wheel, 8 px after it, 36 px square, 20 px from the edge; all of it on one row. In the Studio and
+    // the Archives the same to the pixel.
     const CORNER = `(() => {
       const pill = document.querySelector('#top-agent .conv-corner > .conv-pill#agent-open'),
         mic = pill?.parentElement.querySelector('.conv-dictate');
       if (!pill || !mic || !pill.getClientRects().length) return { wrong: 'pas de pastille' };
-      const box = element => element.getBoundingClientRect(), a = box(pill), b = box(mic),
+      const box = element => element.getBoundingClientRect(), a = box(pill), b = box(mic), key = pill.parentElement, k = box(key),
         places = box(document.querySelector('.top-places')), settings = box(document.getElementById('settings-open')),
-        // (0.6.896) Its word (« Envoyer ») is always in it, hidden at rest: the picture looked at is found by its name.
-        icon = box(mic.firstElementChild), look = mic.querySelector('.conv-look') ? box(mic.querySelector('.conv-look')) : null,
+        icon = box(mic.firstElementChild), look = box(mic.querySelector(':scope > .conv-look')),
         middle = r => r.top + r.height / 2, centre = r => r.left + r.width / 2,
-        style = getComputedStyle(pill), micStyle = getComputedStyle(mic);
+        style = getComputedStyle(pill), micStyle = getComputedStyle(mic),
+        tabs = [...document.querySelectorAll('.top-place')].map(box);
       let wrong = '';
-      // (0.6.875, « Scope ») At the right of the three places, before the settings: all that is of Moodix AI in one
-      // place. (0.6.911, maquette « voir une prise ») The model no longer between them: the settings 14 px after it,
-      // 20 px from the edge of the window.
-      // (0.6.892) The three places of the same width, the one of the middle in the middle of the window (it sat 12 px
-      // at its left: the group was centred, not « Studio »); Moodix AI is one key with an outline, its name written.
-      const tabs = [...document.querySelectorAll('.top-place')].map(box), key = pill.parentElement;
       if (tabs.length !== 3 || tabs.some(tab => Math.abs(tab.width - tabs[0].width) > 0.5))
         wrong = 'les trois lieux n’ont pas la même largeur';
       else if (Math.abs(centre(tabs[1]) - innerWidth / 2) > 0.5)
         wrong = 'Studio est à ' + (centre(tabs[1]) - innerWidth / 2) + ' px du milieu de la fenêtre';
       else if (pill.querySelector('.conv-pill-name')?.textContent !== 'Moodix AI' || !pill.querySelector('.conv-pill-name').getClientRects().length)
         wrong = 'la pastille ne dit pas « Moodix AI »';
-      else if (getComputedStyle(key).boxShadow === 'none' || Math.abs(box(key).left - a.left) > 0.5 || Math.abs(box(key).right - b.right) > 0.5)
-        wrong = 'la conversation et la dictée ne sont pas une seule touche à filet';
-      else if (a.left < places.right || Math.abs(b.left - a.right) > 0.5 || Math.abs(settings.left - b.right - 14) > 0.5)
-        wrong = 'la pastille n’est pas à droite des lieux, à 14 px des Paramètres';
-      else if (Math.abs(innerWidth - settings.right - 20) > 0.5) wrong = 'la roue n’est pas à 20 px du bord';
-      else if (Math.abs(middle(a) - middle(places)) > 1 || Math.abs(middle(a) - middle(settings)) > 1)
-        wrong = 'la pastille n’est pas dans la rangée de Chat · Studio · Archives, à côté des Paramètres';
+      else if (getComputedStyle(key).boxShadow === 'none' || Math.abs(k.left - a.left) > 0.5 || Math.abs(k.right - b.right) > 0.5)
+        wrong = 'la conversation et la dictée ne sont pas une seule capsule à liseré';
+      else if (Math.round(k.width) !== 203 || Math.round(k.height) !== 36) wrong = 'la capsule fait ' + k.width + ' × ' + k.height;
+      else if (a.left < places.right || Math.abs(settings.left - k.right - 8) > 0.5)
+        wrong = 'la capsule n’est pas à droite des lieux, à 8 px de la roue';
+      else if (Math.abs(innerWidth - settings.right - 20) > 0.5 || Math.round(settings.width) !== 36 || Math.round(settings.height) !== 36)
+        wrong = 'la roue n’est pas un carré de 36 px à 20 px du bord';
+      else if (Math.abs(middle(k) - middle(places)) > 1 || Math.abs(middle(k) - middle(settings)) > 1)
+        wrong = 'la capsule n’est pas dans la rangée du rail et de la roue';
       else if (document.querySelector('#bobine-fil .bobine-ask, #bobine-fil .bobine-write'))
         wrong = 'le champ de l’arrangeur est encore dans le fil';
-      else if (Math.round(a.height) !== 32 || Math.round(b.height) !== 32) wrong = 'la pastille ou la dictée ne fait pas 32 px';
       else if (!pill.getAttribute('aria-label') || !mic.getAttribute('aria-label')) wrong = 'sans nom';
-      else if (Math.abs(middle(icon) - middle(b)) > 0.5) wrong = 'le micro n’est pas au milieu de la hauteur de son bouton';
-      else if (!look && Math.abs(centre(icon) - centre(b)) > 0.5)
-        wrong = 'le micro seul est à ' + (centre(icon) - centre(b)) + ' px du milieu de son bouton';
-      else if (look && (Math.abs(icon.left - b.left - 11) > 0.5 || Math.abs(b.right - look.right - 7) > 0.5 ||
-        Math.abs(middle(look) - middle(b)) > 0.5))
-        wrong = 'le micro et son image ne sont pas à leur place dans le bouton';
+      else if (Math.abs(middle(icon) - middle(b)) > 0.5 || Math.abs(icon.left - b.left - 12) > 0.5)
+        wrong = 'le micro n’est pas à sa place dans son bouton';
+      else if (Math.round(look.width) !== 24 || Math.abs(b.right - look.right - 8) > 0.5 || Math.abs(middle(look) - middle(b)) > 0.5)
+        wrong = 'la case de ce qu’on regarde n’est pas à sa place';
       else if (document.documentElement.scrollHeight > innerHeight + 1) wrong = 'la page défile';
       const round = value => Math.round(value * 100) / 100;
       return {
         wrong,
-        look: Boolean(look),
+        look: Boolean(mic.querySelector(':scope > .conv-look img')),
         at: [a.left, a.top, a.width, a.height, b.left, b.top, b.width, b.height, icon.left, icon.top].map(round).join(' ') + ' · ' +
           [style.fontSize, style.borderRadius, style.backgroundColor, style.borderTopColor, style.color, style.padding,
             micStyle.backgroundColor, micStyle.borderRadius, micStyle.borderTopColor].join(' '),
@@ -6316,7 +6294,7 @@ try {
     const arrived = name =>
       until(() => js(`document.body.dataset.view === '${name}' && !document.documentElement.dataset.viewMove`), 4000);
     await run(
-      'Conversation : la pastille et la dictée à la même place dans le Studio et les Archives, pas dans le Chat',
+      'Conversation : la capsule et la roue à la même place dans le Studio et les Archives ; dans le Chat la capsule cachée, sa place gardée',
       async () => {
         // (A window of a take left open by the steps before: closed, as Échap would.)
         await js(`[...document.querySelectorAll('dialog[open]')].forEach(dialog => dialog.close())`);
@@ -6359,8 +6337,10 @@ try {
         await viewport(1280, 720);
         await click('#chat-open');
         await arrived('chat');
-        if (await js(`Boolean(document.querySelector('#agent-open')?.getClientRects().length)`))
-          wrong.push('la pastille se voit dans le Chat');
+        if (await js(`getComputedStyle(document.getElementById('top-agent')).visibility !== 'hidden'`)) wrong.push('la capsule se voit dans le Chat');
+        if (await js(`Math.abs(innerWidth - document.getElementById('settings-open').getBoundingClientRect().right - 20) > 0.5 ||
+          Math.abs(document.getElementById('settings-open').getBoundingClientRect().left - document.getElementById('top-agent').getBoundingClientRect().right - 8) > 0.5`))
+          wrong.push('la roue a bougé dans le Chat');
         for (const what of wrong) problems.push([step, 'état', what]);
         return wrong.length === 0;
       },
@@ -6610,7 +6590,9 @@ try {
             if (!frame?.getClientRects().length || !picture) { wrong.push(name + ' : pas d’image à côté du micro'); continue; }
             const box = frame.getBoundingClientRect(), style = getComputedStyle(picture);
             if (frame.classList.contains('is-before') || style.filter !== 'none' || style.opacity !== '1') wrong.push(name + ' : l’image n’est pas en couleurs');
-            if (Math.round(box.width) !== 22 || Math.round(box.height) !== 22) wrong.push(name + ' : l’image ne fait pas 22 px');
+            // (0.6.937) 24 px in the case of the bar, 22 beside the microphone of the input.
+            const side = name === 'pastille' ? 24 : 22;
+            if (Math.round(box.width) !== side || Math.round(box.height) !== side) wrong.push(name + ' : l’image ne fait pas ' + side + ' px');
             if (!/^Vous regardez l’image( \\d+)?$/.test(frame.dataset.tip || frame.title)) wrong.push(name + ' : sa bulle dit « ' + (frame.dataset.tip || frame.title) + ' »');
             const mic = document.querySelector(host).getBoundingClientRect();
             if (box.left < mic.left || box.right > mic.right + 0.5 || box.top < mic.top || box.bottom > mic.bottom) wrong.push(name + ' : l’image sort de son bouton');
@@ -7427,15 +7409,14 @@ try {
         await click('#studio-view .studio-more-pill');
         return set;
       },
-      // A project made from the fil, as the user makes one: the conversation goes into it.
+      // A project made in the panel of the bar, as the user makes one: the conversation goes into it.
       project = async name => {
-        if (!(await fromMenu('#thread-project', '.thread-action'))) return false;
-        await until(dialog('project-dialog'), 2000);
+        if (!(await openPanel()) || !(await click('.thread-panel .thread-foot .thread-new:first-child'))) return false;
         return js(`(() => {
-          const name = document.getElementById('project-name');
-          name.value = ${JSON.stringify(name)};
-          name.dispatchEvent(new Event('input', { bubbles: true }));
-          document.getElementById('project-form').requestSubmit();
+          const field = document.querySelector('.thread-panel .thread-field');
+          if (!field) return false;
+          field.value = ${JSON.stringify(name)};
+          field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
           return true;
         })()`);
       };
@@ -8087,21 +8068,8 @@ try {
       'Studio : une image en 16:9 jusqu’aux bords, ses actions par-dessus à droite (1280 × 720)',
       async () => {
         await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
-        // Its menu lists the conversations once it has read them: opened if it is not, its line clicked once it is there.
-        const line = await until(
-          () =>
-            js(`(() => {
-              const menu = document.querySelector('.thread-menu');
-              if (!menu) {
-                document.getElementById('thread-conversation')?.click();
-                return false;
-              }
-              const line = [...menu.querySelectorAll('.thread-choice')].find(item => item.textContent.includes('Une image en paysage'));
-              line?.click();
-              return Boolean(line);
-            })()`),
-          5000,
-        );
+        // The panel lists the conversations once it has read them: its line pressed once it is there.
+        const line = await until(() => talkInPanel('Une image en paysage'), 5000);
         if (!line) return false;
         await until(() => js(ready), 4000);
         await wait(500);
@@ -9607,7 +9575,7 @@ try {
     await send('Input.insertText', { text: 'U' });
   }, () => js(`document.getElementById('prompt-example').hidden && document.getElementById('prompt-icon').classList.contains('is-folded') &&
     document.getElementById('prompt').value === 'U'`));
-  await run('nouvelle conversation depuis le chat', () => fromMenu('#thread-conversation', '.thread-action'), view('chat'));
+  await run('nouvelle conversation depuis le chat', () => newTalk(), view('chat'));
   await run('studio', () => click('#studio-open'), view('studio'), { soon: true });
   for (const mode of ['Vidéo', 'Son', 'Image'])
     await run('mode ' + mode, () => click(`#studio-kinds .kind-tab[aria-label="${mode}"]`), view('studio'));
@@ -10303,13 +10271,13 @@ try {
     { within: 3000 });
   simulated = null;
   await send('Fetch.disable');
-  await run('nouvelle conversation depuis le Studio', () => fromMenu('#thread-conversation', '.thread-action'), view('studio'));
-  await run('menu des projets', () => click('#thread-project'), menuOpen, { soon: true });
-  await run('Échap (menu des projets)', () => key('Escape', 'Escape', 27), menuClosed, { soon: true });
-  await run('recherche des conversations', () =>
-    click('#thread-conversation').then(() => wait(200)).then(() => js(`(() => { const f = document.querySelector('.thread-menu input'); if (!f) return false; f.value = 'renard'; f.dispatchEvent(new Event('input')); return true; })()`)),
-  () => js(`!document.querySelector('.thread-empty')?.hidden`));
-  await run('Échap (menu des conversations)', () => key('Escape', 'Escape', 27), menuClosed, { soon: true });
+  await run('nouvelle conversation depuis le Studio', () => newTalk(), view('studio'));
+  await run('panneau du projet et de la conversation', () => click('#thread-pill'), panelOpen, { soon: true });
+  await run('Échap (panneau)', () => key('Escape', 'Escape', 27), panelClosed, { soon: true });
+  await run('recherche du panneau', () =>
+    openPanel().then(() => js(`(() => { const f = document.querySelector('.thread-panel .thread-search-words'); if (!f) return false; f.value = 'renard'; f.dispatchEvent(new Event('input')); return true; })()`)),
+  () => js(`!document.querySelector('.thread-panel .thread-empty')?.hidden`));
+  await run('Échap (recherche)', () => key('Escape', 'Escape', 27), panelClosed, { soon: true });
   // (0.6.625) The Archives: the panel of filters at their left, the fil no longer in their head; TYPE › Vidéos, then a
   // project in PROJETS (the line above the sheet names it); the logo opens a conversation in it.
   // (0.6.604, l'atelier, étape 4) The bobine made in the steps before is put in the Archives by itself: they are not empty
@@ -10324,16 +10292,14 @@ try {
     js(`document.querySelector('${line('kinds', 'video')}')?.getAttribute('aria-checked') === 'true'
       && document.querySelector('${line('kinds', 'all')}')?.getAttribute('aria-checked') === 'false'
       && !document.getElementById('library-reset').hidden`), { soon: true });
-  // (0.6.894) In the bar of the top: « Tous les projets », its small window, « Sans projet » chosen there.
-  await run('projet dans les Archives', async () => {
-    await click('#library-project');
-    await until(() => js(`Boolean(document.querySelector('.library-talks-window.is-projects:popover-open'))`), 2000);
-    return click('.library-talks-window.is-projects [data-value="inbox"]');
-  }, () =>
+  // (0.6.937) In the panel of the bar: « Sans projet » pressed there.
+  await run('projet dans les Archives', () => projectInPanel('Sans projet'), () =>
     js(`document.body.dataset.view === 'library'
       && document.getElementById('library-project-name').textContent === 'Sans projet'
       && document.getElementById('library-shown').textContent === 'Sans projet'`), { soon: true });
-  await run('nouveau chat du projet (le logo)', () => click('#brand-home'), () =>
+  // (0.6.937) « Nouvelle conversation » of the panel over the Archives: the Chat, in the project chosen there (the logo
+  // did it, before it left the bar).
+  await run('nouvelle conversation du projet des Archives', () => newTalk(), () =>
     js(`document.body.dataset.view === 'chat' && !!document.querySelector('#top-fil #thread:not([hidden])')
       && !document.getElementById('conversation-title').hidden
       && document.getElementById('thread-project-name').textContent === 'Sans projet'`), { soon: true });
@@ -10502,15 +10468,13 @@ try {
   }, view('chat'), { soon: true });
   simulated = null;
   await send('Fetch.disable');
-  await run('film : nouvelle conversation après lui', () => fromMenu('#thread-conversation', '.thread-action'), () =>
+  await run('film : nouvelle conversation après lui', () => newTalk(), () =>
     js(`document.body.dataset.view === 'chat' && !document.querySelector('#messages .film-receipt')`), { soon: true });
   // Its conversation read again from the disk: the same receipt, drawn from the result of its call; its button opens
   // its bobine again, its three takes there.
   await run(
     'film : la conversation rouverte, son reçu',
-    () =>
-      click('#thread-conversation').then(() => wait(200)).then(() =>
-        js(`(() => { const line = [...document.querySelectorAll('.thread-menu .thread-choice')].find(item => item.textContent.includes('astronaute')); line?.click(); return !!line; })()`)),
+    () => talkInPanel('astronaute'),
     () =>
       js(`(() => {
         const receipt = document.querySelector('#messages .film-receipt');
@@ -10522,7 +10486,7 @@ try {
   await run('film : « Ouvrir la bobine »', () => click('#messages .film-receipt .film-go'), () =>
     js(`document.body.dataset.view === 'studio' && document.querySelectorAll('#bobine-view .montage-piece.is-todo:not(.is-sound-todo)').length === 3 &&
       document.querySelector('#bobine-fil .montage-pick, #bobine-view .montage-pick')?.selectedOptions[0]?.textContent.includes('astronaute')`), { within: 5000 });
-  await run('film : retour au Chat, nouvelle conversation', () => click('#chat-open').then(() => wait(700)).then(() => fromMenu('#thread-conversation', '.thread-action')), () =>
+  await run('film : retour au Chat, nouvelle conversation', () => click('#chat-open').then(() => wait(700)).then(() => newTalk()), () =>
     js(`document.body.dataset.view === 'chat' && !document.querySelector('#messages .film-receipt')`), { soon: true });
   // Typed with a real key, as a person does: the page has had a gesture of its user, so that its
   // « Quitter la page ? » (a draft in the box) may show at the reload below (Ctrl+B gave it that
@@ -11181,8 +11145,13 @@ try {
   }, () => js(`${modelPage}.hidden && document.getElementById('settings-panel-workflows').dataset.page === ''`), { within: 1500 });
   await size(1280);
   await run('Échap (Configuration)', () => key('Escape', 'Escape', 27), noDialog, { soon: true });
-  await run('nouveau projet', () => fromMenu('#thread-project', '.thread-action'), dialog('project-dialog'), { soon: true });
-  await run('Échap (projet)', () => key('Escape', 'Escape', 27), noDialog, { soon: true });
+  await run('nouveau projet', () => openPanel().then(opened => opened && click('.thread-panel .thread-foot .thread-new:first-child')), () =>
+    js(`document.activeElement?.matches('.thread-panel .thread-field') === true`), { soon: true });
+  await run('Échap (nouveau projet, puis le panneau)', async () => {
+    await key('Escape', 'Escape', 27);
+    if (!(await js(`Boolean(document.querySelector('.thread-panel')) && !document.querySelector('.thread-panel .thread-field')`))) return false;
+    return key('Escape', 'Escape', 27);
+  }, panelClosed, { soon: true });
   await size(900);
   await wait(400);
   await run('Archives à 900 px', () => click('#library-open'), view('library'), { soon: true });

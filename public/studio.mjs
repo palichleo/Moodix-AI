@@ -604,9 +604,6 @@ export function setupStudio({
   recoverGPU = async () => {},
   // The mark of Moodix AI drawn with a mask of its own (app.js, moodixMark): it breathes.
   mark = null,
-  // (0.6.602, l'atelier, étape 2) « Moodix AI » at the top left of the page: the page puts the pill of the
-  // conversation there (app.js) each time the Studio is drawn. (0.6.888) The Studio has no button of its own any more.
-  placeAgent = () => {},
   // (0.6.602) A take made here (its record): the pill of the conversation says it for a second.
   onMade = () => {},
   // (0.6.602) What the user looks at changed (a take clicked, a take of the bobine set in the panel): the context of
@@ -9129,7 +9126,6 @@ export function setupStudio({
       node('div', 'studio-under'),
       node('div', 'studio-screen-bar'),
     );
-    placeAgent();
     return [write, preview].map(grained);
   }
   /**
@@ -9162,8 +9158,6 @@ export function setupStudio({
   function message(text) {
     const panel = node('section', 'studio-desk is-empty');
     panel.append(node('p', 'asset-empty', text));
-    // The chat stays at hand when nothing can be made here: (0.6.600) at the top left of the page, as always.
-    placeAgent();
     return panel;
   }
   /**
@@ -10902,8 +10896,6 @@ export function setupStudio({
       glass.append(go);
     }
     group.append(glass);
-    // (0.6.602) The pill of the conversation, at the top left of the page.
-    placeAgent();
     // (0.6.480, maquette-studio-sans-modele) The model in hand is not on this computer: « Télécharger · 17,7 Go » in
     // the place of « Créer », in its glass; what it lacks in amber above them. (Merged with the queue, 0.6.466) Nor
     // between two requests of the queue (`next`): « Créer ensuite » stays, greyed with that reason (greyedWhy).

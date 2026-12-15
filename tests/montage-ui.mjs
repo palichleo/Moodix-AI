@@ -2994,7 +2994,7 @@ test('a bobine of the Archives is not opened in a project the Studio does not ho
   const { runInNewContext } = await import('node:vm');
   const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8'),
     begin = source.indexOf('async function openBobine('),
-    end = source.indexOf('// The line under the tab of the view', begin);
+    end = source.indexOf('const TABS = {', begin);
   const done = [],
     state = { projectId: 'p2' };
   let held = 'p1';

@@ -118,6 +118,7 @@ const staticFiles = new Map([
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
   ['/boot-guard.js', ['boot-guard.js', 'text/javascript; charset=utf-8']],
   ['/project-navigation.mjs', ['project-navigation.mjs', 'text/javascript; charset=utf-8']],
+  ['/thread-panel.mjs', ['thread-panel.mjs', 'text/javascript; charset=utf-8']],
   ['/library.mjs', ['library.mjs', 'text/javascript; charset=utf-8']],
   ['/take-delete.mjs', ['take-delete.mjs', 'text/javascript; charset=utf-8']],
   ['/reference-tokens.mjs', ['reference-tokens.mjs', 'text/javascript; charset=utf-8']],
@@ -2583,6 +2584,28 @@ export async function createApplication({
         // (0.6.583) Without the takes whose file was deleted by hand.
         const kept = await shown(runs);
         return send(200, { runs: (await withMontages(kept, run => run.projectId, true)).map(galleryView), bobines });
+      }
+      // (0.6.937) The takes of each conversation kept, for the panel of the bar (public/project-navigation.mjs): how many,
+      // when the newest was made, the pictures of the three newest that have one. From the same index as the Archives.
+      if (req.method === 'GET' && path === '/api/takes/conversations') {
+        if (!preferences.saveHistory) return send(200, { conversations: [] });
+        const ids = (await history.summaries()).conversations.map(item => item.id),
+          { lists } = await gallery.lists(ids, { includeImages: false, all: true }),
+          conversations = [];
+        for (const id of ids) {
+          const runs = (await shown(lists.get(id) ?? [])).map(galleryView).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+          let count = 0;
+          const thumbs = [];
+          for (const run of runs)
+            for (const output of run.outputs) {
+              if (output.gone || output.removed) continue;
+              count++;
+              const picture = output.thumbUrl || output.pictureUrl;
+              if (picture && thumbs.length < 3) thumbs.push(picture);
+            }
+          if (count) conversations.push({ id, count, last: runs[0].createdAt, thumbs });
+        }
+        return send(200, { conversations });
       }
       if (req.method === 'GET' && path.startsWith('/api/gallery/')) {
         const [, , , conversationId, runId, index] = path.split('/');

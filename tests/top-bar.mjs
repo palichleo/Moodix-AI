@@ -57,9 +57,9 @@ test('a page of its own: the conversation kept first, then the library on screen
   assert.equal(context.document.body.dataset.chat, 'open');
 });
 
-test('the logo opens the accueil, a new conversation in the project in hand, from any view (16/11)', async () => {
+test('the Éclipse of the window opens the accueil, a new conversation in the project in hand, from any view (16/11)', async () => {
   const app = await read('app.js'),
-    source = app.slice(app.indexOf('function goHome('), app.indexOf("$('brand-home').onclick"));
+    source = app.slice(app.indexOf('function goHome('), app.indexOf('globalThis.moodixAccueil'));
   for (const [view, libraryProject, project] of [
     ['studio', undefined, 'p1'],
     ['chat', undefined, 'p1'],

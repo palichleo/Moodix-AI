@@ -188,9 +188,10 @@ export function pillView(input = {}) {
 }
 
 /**
- * The pill (a button, `#agent-open`: what opened the chat over the Studio opens the small window). Its icon, its name
- * (0.6.892: « Moodix AI », written, so that it reads as what it is and not as a place of the bar), its words (cut by
- * « … » only past its room, whole in its bubble), its ring that fills, its « ? ».
+ * The pill (a button, `#agent-open`: what opened the chat over the Studio opens the small window). (0.6.937, maquette
+ * « la barre du haut ») At rest, the bubble of the chat and « Moodix AI » (0.6.892: written, so that it reads as what it
+ * is and not as a place of the bar). When it has something to say, that alone: its ring that fills while it works, its
+ * words (cut by « … » only past its room, whole in its bubble), its « ? », its tick once done.
  */
 export function setupPill({ node, icon, onOpen }) {
   const element = node('button', 'conv-pill');
@@ -201,11 +202,15 @@ export function setupPill({ node, icon, onOpen }) {
     name = node('span', 'conv-pill-name', 'Moodix AI'),
     words = node('span', 'conv-pill-text'),
     ring = node('span', 'conv-pill-ring'),
-    ask = node('span', 'conv-pill-ask', '?');
+    ask = node('span', 'conv-pill-ask', '?'),
+    tick = node('span', 'conv-pill-tick');
   ring.setAttribute('aria-hidden', 'true');
   ask.setAttribute('aria-hidden', 'true');
   mark.setAttribute('aria-hidden', 'true');
-  element.append(mark, name, words, ring, ask);
+  tick.setAttribute('aria-hidden', 'true');
+  mark.append(icon('bubble'));
+  tick.append(icon('check'));
+  element.append(mark, name, ring, words, ask, tick);
   element.onclick = () => onOpen?.();
   let shown = '';
   function show(view) {
@@ -213,13 +218,15 @@ export function setupPill({ node, icon, onOpen }) {
     if (key === shown) return;
     shown = key;
     element.dataset.state = view.state;
-    mark.replaceChildren(icon(view.state === 'done' ? 'check' : 'bubble'));
-    // (0.6.894, Léo le 13/12) At rest, its name alone: the name of the conversation is in the bar, between the project
-    // and the bobine (it stays in its bubble and in what a screen reader says). What it does is still written.
-    words.textContent = view.state === 'rest' ? '' : view.text;
+    // (0.6.894, Léo le 13/12) At rest, its name alone: the name of the conversation is in the bar (it stays in its
+    // bubble and in what a screen reader says). What it does is written in the place of its name.
+    const rest = view.state === 'rest';
+    mark.hidden = name.hidden = !rest;
+    words.textContent = rest ? '' : view.text;
     ring.hidden = view.state !== 'working';
     ring.style.setProperty?.('--fill', String(view.fraction ?? 0.25));
     ask.hidden = view.state !== 'waiting' && view.state !== 'question';
+    tick.hidden = view.state !== 'done';
     const said = view.state === 'rest' ? `Conversation : ${view.text}` : view.text;
     element.setAttribute('aria-label', said + ' · ouvrir la conversation');
     element.title = view.why ? `${view.text} : ${view.why}` : said;
