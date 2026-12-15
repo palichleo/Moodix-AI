@@ -120,6 +120,24 @@ pub async fn version(base: &Base, cle: &str) -> Result<i64, Probleme> {
     Ok(etat(base, cle).await?.version.unwrap_or(0))
 }
 
+/// La version d'une vignette telle que son adresse la dit (`&v=`) : en base 36, comme `toString(36)`.
+pub fn version_dans_l_adresse(version: i64) -> String {
+    const CHIFFRES: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyz";
+    let mut reste = version.unsigned_abs();
+    let mut sortie = Vec::new();
+    loop {
+        sortie.push(char::from(CHIFFRES[(reste % 36) as usize]));
+        reste /= 36;
+        if reste == 0 {
+            break;
+        }
+    }
+    if version < 0 {
+        sortie.push('-');
+    }
+    sortie.into_iter().rev().collect()
+}
+
 /// L'instant de la dernière écriture d'un fichier, en millisecondes.
 pub fn instant_du_fichier(chemin: &Path) -> io::Result<i64> {
     let modifie = fs::metadata(chemin)?.modified()?;
@@ -436,6 +454,13 @@ mod essais {
             .unwrap();
         assert_eq!(version(&base, &cles[3]).await.unwrap(), 0);
         assert!(version(&base, &cles[2]).await.unwrap() > 0);
+    }
+
+    #[test]
+    fn la_version_s_ecrit_comme_tostring_36() {
+        assert_eq!(version_dans_l_adresse(0), "0");
+        assert_eq!(version_dans_l_adresse(35), "z");
+        assert_eq!(version_dans_l_adresse(1_797_335_811_123), "mxonc3lf");
     }
 
     #[test]

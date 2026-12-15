@@ -41,6 +41,27 @@ fn identifiant(valeur: &str) -> Result<&str, Probleme> {
     }
 }
 
+/// Un projet où l'on écrit une bobine ou un membre de la Distribution existe (`projects.require`) : un onglet
+/// resté sur un projet supprimé depuis écrivait ce qu'aucune liste ne montrait. « inbox » est toujours là.
+pub async fn projet_requis(base: &Base, projet_choisi: &str) -> Result<(), Probleme> {
+    let projet_choisi = projet(projet_choisi)?.to_string();
+    if projet_choisi == "inbox" {
+        return Ok(());
+    }
+    let existe = dans(base, move |connexion| {
+        connexion
+            .query_row(
+                "SELECT 1 FROM projets WHERE id = ?1",
+                params![projet_choisi],
+                |_| Ok(()),
+            )
+            .optional()
+            .map_err(sql)
+    })
+    .await?;
+    existe.ok_or_else(|| Probleme::new(Code::ProjetIntrouvable))
+}
+
 /// Le nom d'une bobine dont le texte ne se lit pas, aussi loin que ce texte le dit encore.
 pub fn nom_illisible(texte: &str) -> String {
     let nom = nom_dans_le_texte(texte)
