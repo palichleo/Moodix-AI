@@ -17,6 +17,23 @@ use crate::{Sql, conversations, preferences, projets};
 
 const PARTIE: &str = "reglages";
 
+/// Les enregistrements donnés comme voix (`data/voices` : chaque son et sa fiche, avec l'accord de l'utilisateur) :
+/// copiés tels quels, comme des médias.
+pub(super) fn medias(data: &Path, cible: &Dossiers, _rapport: &mut Rapport) -> Result<Vec<super::Copie>, Probleme> {
+    let source = data.join("voices");
+    let Ok(entrees) = fs::read_dir(&source) else {
+        return Ok(Vec::new());
+    };
+    Ok(entrees
+        .flatten()
+        .filter(|entree| entree.file_type().is_ok_and(|genre| genre.is_file()))
+        .map(|entree| super::Copie {
+            de: entree.path(),
+            vers: cible.donnees.join("voices").join(entree.file_name()),
+        })
+        .collect())
+}
+
 pub(super) fn reprendre(
     connexion: &Connection,
     ancien: &Path,
@@ -25,8 +42,9 @@ pub(super) fn reprendre(
 ) -> Result<(), Probleme> {
     let data = dossier_data(ancien);
     // Les réglages du modèle de chat et de la génération, « Vos LLM », le registre des fichiers des modèles, l'état des
-    // workflows, les réglages du Studio et les durées des créations, tels qu'écrits : leurs domaines les vérifient en
-    // les lisant (moodix-models::bibliotheque pour models.json, ses chemins retrouvés s'ils ont bougé).
+    // workflows, les réglages du Studio, les durées des créations, la dictée et la voix, tels qu'écrits : leurs
+    // domaines les vérifient en les lisant (moodix-models::bibliotheque pour models.json, ses chemins retrouvés s'ils
+    // ont bougé).
     for (nom, cle) in [
         ("config.json", Cle::Config),
         ("generation.json", Cle::Generation),
@@ -36,6 +54,8 @@ pub(super) fn reprendre(
         ("studio-presets.json", Cle::PrereglagesStudio),
         ("generation-timing.json", Cle::DureesGeneration),
         ("model-versions.json", Cle::VersionsModeles),
+        ("dictation.json", Cle::Dictee),
+        ("voice.json", Cle::Voix),
     ] {
         match lire_json(&data.join(nom), 4 * 1024 * 1024)? {
             Lu::Json(valeur @ Value::Object(_)) => {

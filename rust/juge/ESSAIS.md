@@ -77,10 +77,10 @@ Les scénarios déjà écrits (`scenarios/*.mjs`) couvrent une petite part de ch
 
 | Essai | Lignes | Sorte | Remarque |
 |---|---|---|---|
-| smoke.mjs | 348 | J+F | le premier à convertir |
-| memory-free.mjs | 135 | J+F | dictée et voix : leurs faux llama-server |
-| dictation.mjs | 539 | J+F | |
-| ux.mjs | 526 | J+F | |
+| smoke.mjs | 348 | J+F | ✓ en partie : le démarrage, l'arrêt et l'état du modèle (`scenarios/moteurs.mjs`) ; le chat et ses outils : étape 6 |
+| memory-free.mjs | 135 | J+F, Rust | ✓ `scenarios/moteurs.mjs`, `moodix-server/tests/moteurs.rs` (la réponse en cours) |
+| dictation.mjs | 539 | J+F, Rust | ✓ `scenarios/moteurs.mjs` (sans modèle), `moodix-server/tests/moteurs.rs` (avec son faux moteur), `dictee.rs` ; pas repris : rust/PORTAGE.md |
+| ux.mjs | 526 | J+F | le compte du contexte : `scenarios/agent.mjs` (étape 6) ; le reste est la page |
 
 ## Création (étape 5, `scenarios/creation.mjs`)
 

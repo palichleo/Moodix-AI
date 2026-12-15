@@ -800,6 +800,8 @@ async fn garder_les_reglages(etat: &Etat, valeur: &Value) -> Result<(), Probleme
     let change = python != avant.python;
     let allume = !avant.active && active;
     etat.moteur_python.regler(reglages_moteur).await;
+    // La dictée et la voix lisent leurs fichiers dans le dossier des modèles tel qu'il est maintenant.
+    crate::routes::moteurs::relire_le_dossier_des_modeles(etat).await;
     rafraichir(etat).await?;
     // Démarré quand la génération vient d'être allumée ou son Python a changé, ou de nouveau une fois son
     // environnement là : enregistrer d'autres réglages ne télécharge jamais rien.
