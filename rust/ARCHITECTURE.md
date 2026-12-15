@@ -64,6 +64,8 @@ Règles :
   le service « Moodix ». Sans coffre (un Linux sans Secret Service) : un fichier `cles.json` du dossier des données,
   lisible par l'utilisateur seul (0600), et Paramètres le dit en clair (« Coffre du système indisponible : vos clés
   sont dans un fichier de vos données »). La page n'apprend jamais une clé, seulement qu'il y en a une.
+  Le module : `moodix_core::coffre` (`Coffre`, une entrée par `NomDeCle`), choisi au lancement (`Options::coffre`) ;
+  les essais et le juge (`MOODIX_COFFRE=memoire`) prennent un coffre en mémoire, jamais celui de l'utilisateur.
 
 ## 3. Les routes
 
@@ -234,6 +236,8 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
 - **Les modèles** : `--models-dir`, sinon `modeles` de `dossiers.json`, sinon `models/` des données ; le dossier choisi
   dans les réglages de la génération (`modelsDir`) passe avant, comme aujourd'hui.
 - Un dossier choisi par l'utilisateur est pris tel quel : jamais déplacé, jamais vidé par Moodix.
+- **Le moteur Python** (`runner/` : familles, workflows livrés, `downloads.json`, lus et jamais écrits) : à côté de la
+  page, `<dossier parent de public/>/runner`, comme dans le dépôt ; l'installeur (étape 9) les pose ensemble.
 
 ## 10. Vérifier
 

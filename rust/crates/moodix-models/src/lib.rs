@@ -10,6 +10,8 @@
 //!   (lib/model-tree.mjs, lib/families.mjs, la lecture de lib/native-workflows.mjs).
 //! - `dossiers` : où chaque sorte de fichier est rangée (foldersOf de lib/generation-service.mjs).
 //! - `sources` : runner/downloads.json et les licences (lib/model-license-list.mjs).
+//! - `telechargements` : les fichiers des modèles livrés (lib/model-downloads.mjs).
+//! - `bibliotheque` : « Vos LLM » (lib/models.mjs, lib/relocate.mjs).
 //!
 //! - `llama` : les builds officiels de llama.cpp, choisis, téléchargés, vérifiés, essayés (lib/llama-builds.mjs).
 //!
