@@ -416,6 +416,34 @@ codes! {
     // La bibliothèque des modèles : familles et workflows livrés ({raison} : la phrase d'origine, en anglais).
     FamilleInvalide => "famille-invalide", 500;
     WorkflowInvalide => "workflow-invalide", 400;
+    // Le texte envoyé au modèle de chat et les appels de ses outils (étape 6, moodix-agent) : les refus dits au modèle.
+    AgentConversationTaille => "agent-conversation-taille", 400;
+    AgentRoleInvalide => "agent-role-invalide", 400;
+    AgentMessageTropLong => "agent-message-trop-long", 400;
+    AgentImageSansVision => "agent-image-sans-vision", 400;
+    AgentTropDImages => "agent-trop-d-images", 400;
+    AgentImagesLocalesSeulement => "agent-images-locales-seulement", 400;
+    AgentImageTropLourde => "agent-image-trop-lourde", 400;
+    AgentImageInvalide => "agent-image-invalide", 400;
+    AgentContenuInvalide => "agent-contenu-invalide", 400;
+    AgentRaisonnementTropLong => "agent-raisonnement-trop-long", 400;
+    AgentResultatManquant => "agent-resultat-manquant", 400;
+    AgentResultatSansAppel => "agent-resultat-sans-appel", 400;
+    AgentEcrireUnMessage => "agent-ecrire-un-message", 400;
+    AgentPriseEffacee => "agent-prise-effacee", 400;
+    AgentPriseInconnue => "agent-prise-inconnue", 400;
+    AgentReferenceInconnue => "agent-reference-inconnue", 400;
+    AgentNumerosDePriseInvalides => "agent-numeros-de-prise-invalides", 400;
+    AgentChoisirRessource => "agent-choisir-ressource", 400;
+    AgentLireUneAHuit => "agent-lire-une-a-huit", 400;
+    AgentAvisInvalide => "agent-avis-invalide", 400;
+    AgentAvisDejaAinsi => "agent-avis-deja-ainsi", 400;
+    AgentRemarquesDejaRepondues => "agent-remarques-deja-repondues", 400;
+    AgentRemarquesVides => "agent-remarques-vides", 400;
+    AgentChoixInvalide => "agent-choix-invalide", 400;
+    AgentChoixDejaRepondu => "agent-choix-deja-repondu", 400;
+    AgentFilmSansDemande => "agent-film-sans-demande", 400;
+    AgentOutilIndisponible => "agent-outil-indisponible", 502;
     // Le catalogue des workflows (lib/native-workflows.mjs) : un réglage refusé, dit sous le nom que Paramètres › Modèles lui donne.
     ReglageTexteAttendu => "reglage-texte-attendu", 400;
     ReglageTexteVide => "reglage-texte-vide", 400;
