@@ -582,3 +582,47 @@ le format et les notes.
 | `tests/studio-cloud.mjs` (6) | `distant_creations.rs` (le Studio : cases, prix égal à celui de l'accord, défaut), `studio.rs` | ce qui passe par `/api/studio` et la page du Studio (`public/studio-cloud.mjs`) : la route du Studio n'est pas portée, la page ne change pas |
 | `tests/cloud-settings.mjs`, `tests/cloud-page.mjs` | — | la page (Paramètres › Cloud, la fenêtre du prix) : elle ne change pas, ses essais restent ceux de Node |
 | `tests/openrouter.mjs` | — | la connexion d'OpenRouter pour le chat : les modèles de chat distants |
+
+## Étape 5b — la création sur cet ordinateur (`moodix-create`, `moodix-agent::catalogue`, `routes/creation.rs`)
+
+`ToolRuntime` devient des types (ARCHITECTURE.md § 11). Comparé à l'ancien code au caractère près par
+`rust/outils/comparer-creation.mjs` (le travail que le moteur reçoit, la proposition montrée, la fiche de la prise
+rangée) : **99 cas sur 100 identiques** (94 travaux envoyés au moteur, 6 refus), sur chaque workflow livré et chacun de
+ses verbes, texte seul, image de départ, début et fin, sujets, suite d'une vidéo, formats, durées, graines, caméra,
+distribution, série, LoRA, taille, version et prompt changés sur la carte, et dix demandes de Moodix AI. L'écart :
+« Changer d'angle » (ci-dessous).
+
+| Ancien module | Où | Laissé de côté, et pourquoi |
+|---|---|---|
+| `lib/tool-runtime.mjs` — `request`, `#stills`, `#still`, `#beginSeries`, `#inSeries`, `#cite`, `#missing`, `#asNewVideo`, `#draftToPromote`, `seriesOf`, `cameraFits`, `parseArguments`, `inventedLength` | `moodix-create/src/demande.rs`, `entrees.rs` (`images_fixes`), `moodix-agent/src/longueur.rs` | **refilm_video** (« Changer d'angle » d'un clip, `REFILM`, `refilmBounds`…) : pas porté, refusé en mots (`refilm-pas-porte`) ; les pièces sont dans `moodix-agent::passages::refilm`, à brancher. Une proposition cloud du directeur (`steer` → `cloud.propose`) : le trait `Directeur` est là, sa mise en œuvre au serveur n'est pas branchée (le Studio nomme un modèle cloud : `/api/tools/action` le passe à `Distant::proposer`) ; `readsInstruction`, `lackingFile` : appelés par la boucle de l'agent (étape 6) |
+| `lib/tool-runtime.mjs` — `revise`, `#rechoose`, `#addReference`, `#moveReferences`, `#removeInput`, `#placeInputs`, `#inputsOf`, `#heldOf` | `revision.rs`, `entrees.rs` (`tenues`) | la caméra d'un clip refilmé sur la carte (avec refilm) |
+| `lib/tool-runtime.mjs` — `#propose`, `#followView`, `alive`, `MAX_PENDING`, `hold`, `#startsAlone`, `runsByItself` | `proposition.rs` (`Proposition`, `Vie`, `Depart`, `vue`, `vue_suivie`), `execution.rs` (`part_seule`, `retenir`) | `auto`/`waits`/`follows` deviennent `Depart` (une liste fermée) |
+| `lib/tool-runtime.mjs` — `execute`, `run`, `#prepareJob`, `#stageReferences`, `#checkResources`, `#saveRecord`, `#handBackGpu`, `#chatBytes`, `yieldGpu`, `#keep`, `status`, `preview`, `cancel`, `recover`, `again`, `remake`, `sized`, `foreseen`, `guideWanted`, `attachGuide`, `close`, `clear`, `forgetConversation`, `writes`, `seen`, `left` | `execution.rs`, `createur.rs`, `travail.rs` (`Travail`, `EtatTravail`) | `active`, `gpuBlocked` : la place de la création dans la file (de l'accord à la carte rendue ; gardée tant que la carte ne l'est pas) ; `finished` : `attendre_la_fin` ; une prise n'est jamais perdue : `creations_en_cours` de la base (écrite avant le moteur, retirée avec la prise dans la même transaction, `prises::mettre_et_finir`) et `reprise.rs` au lancement, par la fiche que le moteur écrit (`output-manifests/<nom>.json`) ; une prise reprise n'a ni ses durées (`generation_time`) ni l'horloge de la barre |
+| `lib/tool-runtime.mjs` — `next`, `endSeries`, `#owe`, `#settle`, `#chatBack`, `#startChat` | `series.rs`, le modèle de chat par le trait `ModeleDeChat` (le serveur : `Moteurs::ceder_la_carte`, `reprendre_la_carte`) | `RESTART_TIMEOUT_MS` : l'attente du modèle qui revient est celle de `Moteurs` |
+| `lib/tool-runtime.mjs` — `STAGE_LABELS`, `progressLabel` | `etapes.rs` | rien |
+| `lib/tool-runtime.mjs` — `checkStyles`, `takesStyles`, `savedStylesNote`, `missingStylesNote` | `prereglages::styles`, `styles.rs` | rien |
+| `lib/tool-runtime.mjs` — `chatImageUrls`, `chatImageParts` | `entrees.rs` (`images_jointes`) | `collectToolCalls`, `firstWholeCall`, `unreadAnswer` : la lecture du flux du modèle, étape 6 |
+| `lib/generation-service.mjs` — `client()` (`status`, `preflight`, `stage`, `upload`, `run`, `free`), `ownJob`, `styles`, `heldStyles`, `leftTemporaries`, `nativeProgress` | `execution.rs` (copies dans `runner-input/`, `effacer_les_temporaires`), `styles.rs` (`travail_du_moteur`, `lister`, `trouver`, `styles_retenus`), le trait `Moteur` (le serveur : `MoteurPython::generer`, nouveau, sous la place de la création), `moodix-engines::python::progression` | `original` (jamais appelé) ; `videoFrames`, `assembleFilm`, `takeFilm`, `importSound`, `convertModel`, `encodeGuide`, `makeScene` : étapes 4 et 7, et la maquette (ci-dessous) |
+| `lib/tool-catalog.mjs` — `route`, `sources`, `assign`, `#componentsFor`, `#lorasFor`, `framesFor`, `lengthsOf`, `overlapOf`, `verbSlots`, `fitInputs`, `apartInputs`, `openRoles`, `referenceOf`, `leftWhy`, `heldWarning`, `heldNote`, `studio`, `actions`, `animation`, `videoModels`, `choices`, `room`, `lengths`, `lacking`, `finishOf`, `cameraSettings`, `studioSetting`, `stagesOf`, `settingInput`, `workflowLoras` | `moodix-agent/src/catalogue/` (`entrees.rs`, `route.rs`, `studio.rs`), des fonctions pures : le média et l'origine des sources se lisent par l'appelant entre `sources` et `router` | `definitions` et ce qu'elles lisent : l'agent du texte (`catalogue.rs`) ; `room` rend la valeur entière (`here`, `none`, `other`) |
+| `public/camera.mjs` (ce que le serveur lit) | `moodix-agent/src/camera.rs` | ce que la page seule lit (`cameraOf`, `cameraSpeedValue`…) |
+| `lib/distribution.mjs` — `castArgument` ; `public/distribution-model.mjs` — `castSentence`, `withCast` | `moodix-create/src/distribution.rs` | rien |
+| `server.mjs` — `GET /api/studio`, `/api/tools/actions`, `/api/tools/job`, `/media/job-preview`, `POST /api/tools/action`, `execute`, `cancel`, `revise`, `again`, `series`, `remake`, `recover`, `leave`, `/api/auto-launch` ; `runtime.seen(tab)` à chaque demande | `moodix-server/src/routes/creation.rs` (`MondeServeur`, `SourcesDuCreateur` pour les créations cloud) | **pas portées** : `/api/studio/maquette`, `/scene`, `/guide` (la maquette : `moodix-agent::passages::maquette` est là, son moteur `make_scene` et l'écriture du guide restent à brancher) et `/api/tools/animate` (« Animer » demande au modèle de chat d'écrire le plan : étape 6). Les refus « en cours » viennent de la file (une réponse du chat, une fenêtre de choix) |
+| `lib/python-environment.mjs` — l'étape `uv sync` | `moodix-engines/src/python/environnement.rs` | nouveau : un refus passager de Windows (« Access is denied », erreur 5) est redemandé deux fois après 3 s |
+
+### Les essais de ce domaine
+
+Repris en Rust : `moodix-create/tests/creation.rs` (9 : une image rangée la page fermée, deux acceptations simultanées,
+une création arrêtée sans fichier ni prise fantôme, la conversation partie pendant la création, le serveur tué puis
+relancé, une création oubliée au lancement, un choix jamais changé en silence, une série, le Studio), les essais des
+modules (`camera`, `longueur`, `distribution`, `etapes`, `styles`, `entrees`, `en_cours`) ; la grille de
+`comparer-creation.mjs` (100 cas) ; le scénario `creation` du juge (26 demandes, identiques à l'ancien serveur avec
+les faux programmes) ; l'essai de `uv sync` refusé (`environnement_python.rs`).
+
+Pas repris un à un, et pourquoi : tests/tool-runtime.mjs (36), tests/native-tool-runtime.mjs (16),
+tests/tool-proposals.mjs (42), tests/generation-service.mjs (20), tests/image-series.mjs (9), tests/duration.mjs (12),
+tests/continuation-resolution.mjs (15), tests/camera.mjs (6), tests/proposal-start.mjs (6) : ils remplacent des pièces à
+l'intérieur de `ToolRuntime` (`gallery`, `catalog`, `clientFactory`) et regardent ses champs ; leur effet (le travail,
+la proposition, la fiche) est comparé par la grille, et les cas de vie (accord, arrêt, reprise, séries) par
+`creation.rs`. tests/studio.mjs (15 633 lignes) : la page, avec le contrôle d'interface. tests/refilm.mjs : refilm pas
+porté. tests/chat-turn.mjs, tests/image-chat.mjs, tests/thin-prompt.mjs, tests/refused-call.mjs : la boucle de l'agent
+(étape 6).

@@ -88,7 +88,7 @@ Les scénarios déjà écrits (`scenarios/*.mjs`) couvrent une petite part de ch
 |---|---|---|---|
 | generation-auto.mjs | 40 | J | |
 | generation-analysis.mjs | 119 | J | |
-| native-generation-integration.mjs | 954 | J+F | le faux Python écrit une vraie image |
+| native-generation-integration.mjs | 954 | J+F | en partie : `moodix-create/tests/creation.rs` (de la proposition à la prise rangée, contre un moteur factice qui écrit une vraie image) et la grille `rust/outils/comparer-creation.mjs` (100 cas) ; le juge ne peut pas aller jusqu’à l’image : ses workflows livrés n’ont pas de fichiers de modèle, il compare la demande et ce qu’il faut télécharger (`scenarios/creation.mjs`) |
 | watermark.mjs | 391 | J+F | |
 | output-tools.mjs | 427 | J+F | |
 | studio.mjs | 15633 | J+F, J+D | le plus gros de tous ; à découper par partie du Studio |
