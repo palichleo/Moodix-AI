@@ -1,0 +1,207 @@
+//! Les erreurs dites à l'utilisateur : un code (liste fermée), un statut HTTP, et la phrase française
+//! rangée à part (`textes/fr.toml`, lue par `textes`). Le code voyage avec la réponse (`"code"`), la page
+//! lit `"error"` comme avant.
+
+use std::fmt;
+
+use serde_json::{Map, Value, json};
+
+/// Déclare la liste fermée des codes : le nom Rust, la clé du fichier des textes, le statut HTTP habituel.
+macro_rules! codes {
+    ($($nom:ident => $cle:literal, $statut:literal;)*) => {
+        /// Ce qui s'est passé, sans les mots : la phrase est dans `textes/fr.toml`, sous `cle()`.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        pub enum Code {
+            $($nom,)*
+        }
+
+        impl Code {
+            /// Tous les codes, pour vérifier que chacun a sa phrase.
+            pub const TOUS: &'static [Code] = &[$(Code::$nom,)*];
+
+            /// La clé de sa phrase dans le fichier des textes, et ce que la réponse dit dans `"code"`.
+            pub fn cle(self) -> &'static str {
+                match self {
+                    $(Code::$nom => $cle,)*
+                }
+            }
+
+            /// Le statut HTTP que ce code donne d'ordinaire.
+            pub fn statut(self) -> u16 {
+                match self {
+                    $(Code::$nom => $statut,)*
+                }
+            }
+        }
+    };
+}
+
+codes! {
+    // Les demandes refusées avant d'être lues (server.mjs, au début de chaque requête).
+    HoteRefuse => "hote-refuse", 403;
+    OrigineRefusee => "origine-refusee", 403;
+    RequeteExterneRefusee => "requete-externe-refusee", 403;
+    AccesRefuseRecharger => "acces-refuse-recharger", 401;
+    AccesRefuse => "acces-refuse", 401;
+    PageIntrouvable => "page-introuvable", 404;
+    RouteIntrouvable => "route-introuvable", 404;
+    MethodeNonPriseEnCharge => "methode-non-prise-en-charge", 405;
+    AdresseInvalide => "adresse-invalide", 400;
+    // Le corps des demandes (jsonBody).
+    FormatJsonAttendu => "format-json-attendu", 415;
+    RequeteTropLourdeConseil => "requete-trop-lourde-conseil", 413;
+    RequeteTropLourde => "requete-trop-lourde", 413;
+    JsonInvalide => "json-invalide", 400;
+    ObjetJsonAttendu => "objet-json-attendu", 400;
+    // Ce que le nouveau serveur ne sait pas encore faire.
+    RouteNonPortee => "route-non-portee", 501;
+    // L'application, son arrêt et son instance.
+    ApplicationFermeture => "application-fermeture", 409;
+    InstanceChangee => "instance-changee", 409;
+    OperationEnCoursRelance => "operation-en-cours-relance", 409;
+    OperationEnCours => "operation-en-cours", 409;
+    InstanceDejaOuverte => "instance-deja-ouverte", 409;
+    PortOccupe => "port-occupe", 409;
+    DossierPageIntrouvable => "dossier-page-introuvable", 500;
+    // La base des fiches.
+    BaseIllisible => "base-illisible", 500;
+    BaseTropRecente => "base-trop-recente", 500;
+    SauvegardeBaseImpossible => "sauvegarde-base-impossible", 500;
+    // Ce que personne n'a prévu : le détail va dans le journal, jamais à la page.
+    ErreurInattendue => "erreur-inattendue", 500;
+}
+
+/// Ce que la réponse ajoute à la phrase, que la page lit (`busy`, `stale`, `held` dans server.mjs).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Drapeaux {
+    /// Occupé : la page redemande d'elle-même (la mise à jour).
+    pub occupe: bool,
+    /// Écrit ailleurs depuis : la page relit la conversation.
+    pub perime: bool,
+    /// Une proposition gardée pour « Générer », un réglage changé depuis.
+    pub retenue: bool,
+}
+
+/// Une erreur à dire : son code, son statut, les valeurs de sa phrase (`{nom}`), et sa cause pour le journal.
+#[derive(Debug)]
+pub struct Probleme {
+    pub code: Code,
+    pub statut: u16,
+    pub drapeaux: Drapeaux,
+    valeurs: Vec<(&'static str, String)>,
+    cause: Option<String>,
+}
+
+impl Probleme {
+    pub fn new(code: Code) -> Self {
+        Probleme {
+            code,
+            statut: code.statut(),
+            drapeaux: Drapeaux::default(),
+            valeurs: Vec::new(),
+            cause: None,
+        }
+    }
+
+    /// Une valeur de la phrase : `{nom}` y est remplacé.
+    pub fn avec(mut self, nom: &'static str, valeur: impl fmt::Display) -> Self {
+        self.valeurs.push((nom, valeur.to_string()));
+        self
+    }
+
+    /// Un autre statut que celui du code (le même texte sert parfois à deux statuts dans server.mjs).
+    pub fn statut(mut self, statut: u16) -> Self {
+        self.statut = statut;
+        self
+    }
+
+    pub fn drapeaux(mut self, drapeaux: Drapeaux) -> Self {
+        self.drapeaux = drapeaux;
+        self
+    }
+
+    /// Ce qui a mal tourné, pour le journal seulement.
+    pub fn cause(mut self, cause: impl fmt::Display) -> Self {
+        self.cause = Some(cause.to_string());
+        self
+    }
+
+    /// Une erreur que personne n'a prévue : « Erreur locale inattendue », sa cause gardée pour le journal.
+    pub fn interne(cause: impl fmt::Display) -> Self {
+        Probleme::new(Code::ErreurInattendue).cause(cause)
+    }
+
+    pub fn cause_journal(&self) -> Option<&str> {
+        self.cause.as_deref()
+    }
+
+    /// La phrase dite à l'utilisateur.
+    pub fn texte(&self) -> String {
+        crate::textes::texte(self.code, &self.valeurs)
+    }
+
+    /// Le corps JSON de la réponse : `{"error": phrase, "code": clé}`, et les drapeaux quand ils sont levés.
+    pub fn corps(&self) -> Value {
+        let mut corps = Map::new();
+        corps.insert("error".into(), json!(self.texte()));
+        corps.insert("code".into(), json!(self.code.cle()));
+        if self.drapeaux.occupe {
+            corps.insert("busy".into(), json!(true));
+        }
+        if self.drapeaux.perime {
+            corps.insert("stale".into(), json!(true));
+        }
+        if self.drapeaux.retenue {
+            corps.insert("held".into(), json!(true));
+        }
+        Value::Object(corps)
+    }
+}
+
+impl fmt::Display for Probleme {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} ({})", self.texte(), self.code.cle())?;
+        if let Some(cause) = &self.cause {
+            write!(f, " : {cause}")?;
+        }
+        Ok(())
+    }
+}
+
+impl std::error::Error for Probleme {}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+
+    #[test]
+    fn le_corps_porte_la_phrase_le_code_et_les_drapeaux() {
+        let probleme = Probleme::new(Code::RequeteTropLourde)
+            .avec("mo", 20)
+            .drapeaux(Drapeaux {
+                occupe: true,
+                ..Drapeaux::default()
+            });
+        assert_eq!(probleme.statut, 413);
+        assert_eq!(
+            probleme.corps(),
+            json!({ "error": "La requête dépasse 20 Mo.", "code": "requete-trop-lourde", "busy": true })
+        );
+    }
+
+    #[test]
+    fn la_cause_reste_au_journal() {
+        let probleme = Probleme::interne("disque plein");
+        assert_eq!(probleme.statut, 500);
+        assert!(!probleme.corps().to_string().contains("disque"));
+        assert_eq!(probleme.cause_journal(), Some("disque plein"));
+    }
+
+    #[test]
+    fn les_cles_sont_uniques() {
+        let mut vues = std::collections::HashSet::new();
+        for code in Code::TOUS {
+            assert!(vues.insert(code.cle()), "clé en double : {}", code.cle());
+        }
+    }
+}

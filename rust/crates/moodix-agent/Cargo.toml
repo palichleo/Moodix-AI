@@ -1,0 +1,12 @@
+[package]
+name = "moodix-agent"
+description = "Moodix, l'agent : la boucle d'une demande au serveur, les outils, les consignes, les modèles distants."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

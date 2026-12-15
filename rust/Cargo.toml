@@ -1,0 +1,58 @@
+# Moodix en Rust : le serveur, puis la fenêtre et l'installeur (rust/ARCHITECTURE.md).
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.7.0-dev"
+edition = "2024"
+rust-version = "1.89"
+publish = false
+
+[workspace.dependencies]
+moodix-core = { path = "crates/moodix-core" }
+moodix-store = { path = "crates/moodix-store" }
+moodix-engines = { path = "crates/moodix-engines" }
+moodix-create = { path = "crates/moodix-create" }
+moodix-server = { path = "crates/moodix-server" }
+
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
+bytes = "1"
+clap = { version = "4", features = ["derive"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+hex = "0.4"
+hmac = "0.12"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio", "server", "http1", "server-graceful", "service"] }
+rand = "0.9"
+rusqlite = { version = "0.37", features = ["bundled", "backup"] }
+serde = { version = "1", features = ["derive"] }
+# L'ordre des clés est gardé : un texte lu par un modèle se recopie au caractère près.
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+tempfile = "3"
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+toml = { version = "0.9", default-features = false, features = ["parse", "serde"] }
+tower = { version = "0.5", features = ["util"] }
+tracing = "0.1"
+tracing-appender = "0.2"
+tracing-subscriber = { version = "0.3", features = ["fmt", "env-filter"] }
+uuid = { version = "1", features = ["v4"] }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+dbg_macro = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+unwrap_used = "deny"
+wildcard_enum_match_arm = "deny"
+
+[profile.release]
+lto = true
+codegen-units = 1

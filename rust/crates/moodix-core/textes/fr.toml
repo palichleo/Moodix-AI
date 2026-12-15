@@ -1,0 +1,35 @@
+# Les phrases que Moodix dit à l'utilisateur, une par code (moodix-core, erreur.rs).
+# {nom} : une valeur donnée au moment de l'erreur. Les phrases reprises de l'ancien serveur sont recopiées
+# telles quelles, apostrophes typographiques comprises.
+
+"hote-refuse" = "Hôte refusé."
+"origine-refusee" = "Origine refusée."
+"requete-externe-refusee" = "Requête externe refusée."
+"acces-refuse-recharger" = "Accès refusé. Rechargez la page."
+"acces-refuse" = "Accès refusé."
+"page-introuvable" = "Page introuvable."
+"route-introuvable" = "Route introuvable."
+"methode-non-prise-en-charge" = "Méthode non prise en charge."
+"adresse-invalide" = "Adresse invalide."
+
+"format-json-attendu" = "Le format JSON est attendu."
+"requete-trop-lourde-conseil" = "La requête dépasse {mo} Mo. Réduisez le nombre d’images ou commencez une nouvelle conversation."
+"requete-trop-lourde" = "La requête dépasse {mo} Mo."
+"json-invalide" = "Le JSON reçu est invalide."
+"objet-json-attendu" = "Un objet JSON est attendu."
+
+"route-non-portee" = "Le nouveau serveur ne sait pas encore faire cela ({route}, étape {etape} du portage)."
+
+"application-fermeture" = "L’application est en cours de fermeture."
+"instance-changee" = "L’instance à relancer a changé."
+"operation-en-cours-relance" = "Termine l’opération en cours, puis relance l’application pour charger les derniers fichiers."
+"operation-en-cours" = "Attendez la fin de l’opération en cours."
+"instance-deja-ouverte" = "Moodix est déjà ouvert sur ce dossier de données ({dossier})."
+"port-occupe" = "Le port {port} est déjà utilisé. Relancez l’application avec son lanceur pour retrouver l’instance existante."
+"dossier-page-introuvable" = "Le dossier de la page est introuvable : {dossier}."
+
+"base-illisible" = "La base de Moodix ne peut pas être lue ({chemin}). Elle est laissée telle quelle."
+"base-trop-recente" = "Cette base a été écrite par une version plus récente de Moodix (format {trouve} ; celle-ci lit jusqu’au format {connu}). Elle est laissée telle quelle."
+"sauvegarde-base-impossible" = "La base n’a pas pu être sauvegardée avant sa mise à niveau : rien n’a été changé."
+
+"erreur-inattendue" = "Erreur locale inattendue. Consultez le terminal de l’application."

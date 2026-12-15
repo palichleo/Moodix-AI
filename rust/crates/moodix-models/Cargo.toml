@@ -1,0 +1,12 @@
+[package]
+name = "moodix-models"
+description = "Moodix, les modèles : lecture des GGUF et safetensors, placement, téléchargements, builds de llama.cpp."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

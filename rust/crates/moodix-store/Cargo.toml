@@ -1,0 +1,20 @@
+[package]
+name = "moodix-store"
+description = "Moodix, les fiches : la base SQLite, ses migrations, la reprise de l'ancien dossier."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+moodix-core.workspace = true
+rusqlite.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

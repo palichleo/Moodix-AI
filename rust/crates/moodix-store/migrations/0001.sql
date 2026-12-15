@@ -1,0 +1,194 @@
+-- Moodix, format 1 de la base des fiches. Les médias restent des fichiers : la base dit où ils sont.
+-- Jusqu'à la première version livrée, ce fichier se corrige sur place ; ensuite, tout changement est une
+-- nouvelle migration (rust/ARCHITECTURE.md, « La base »).
+--
+-- Conventions : identifiants en texte (UUID, ou 'inbox' pour « Sans projet ») ; dates en texte ISO 8601 UTC à la
+-- milliseconde (« 2026-12-15T11:56:51.123Z », comme toISOString) ; `json` : l'objet tel qu'il était écrit, clés
+-- dans leur ordre, pour ce qui se relit au caractère près ou n'a pas besoin d'être cherché.
+
+-- Les réglages, un objet JSON par clé : 'config' (config.json), 'preferences', 'generation', 'consignes',
+-- 'studio-presets', 'model-choices'… Un fichier de réglages de l'ancien dossier devient une ligne.
+CREATE TABLE reglages (
+    cle TEXT PRIMARY KEY,
+    json TEXT NOT NULL
+) STRICT;
+
+-- Les projets, dans l'ordre de la liste. 'inbox' (« Conversations ») est toujours là.
+CREATE TABLE projets (
+    id TEXT PRIMARY KEY,
+    nom TEXT NOT NULL,
+    rang INTEGER NOT NULL
+) STRICT;
+INSERT INTO projets (id, nom, rang) VALUES ('inbox', 'Conversations', 0);
+
+-- Les conversations. `corbeille_le` : dans la corbeille depuis (30 jours), sinon NULL.
+CREATE TABLE conversations (
+    id TEXT PRIMARY KEY,
+    projet TEXT NOT NULL REFERENCES projets(id),
+    titre TEXT NOT NULL,
+    -- 'utilisateur' (nommée au crayon), 'auto' (nommée par le modèle), NULL (nommée d'après son premier message).
+    titre_donne TEXT CHECK (titre_donne IN ('utilisateur', 'auto')),
+    cree_le TEXT NOT NULL,
+    modifie_le TEXT NOT NULL,
+    incomplete INTEGER NOT NULL DEFAULT 0,
+    -- Le nombre d'enregistrements de ses messages : une page enregistre sur celui qu'elle a lu.
+    revision INTEGER NOT NULL DEFAULT 0,
+    consignes TEXT,
+    corbeille_le TEXT,
+    corbeille_raison TEXT,
+    corbeille_onglet TEXT
+) STRICT;
+CREATE INDEX conversations_projet ON conversations(projet, cree_le);
+CREATE INDEX conversations_corbeille ON conversations(corbeille_le) WHERE corbeille_le IS NOT NULL;
+
+-- Les messages, chacun dans sa forme JSON exacte (rôle, contenu, appels d'outils, réflexion) : le modèle les
+-- relit au caractère près. Les images jointes y sont nommées par leur fichier, jamais copiées.
+CREATE TABLE messages (
+    conversation TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    rang INTEGER NOT NULL,
+    json TEXT NOT NULL,
+    PRIMARY KEY (conversation, rang)
+) STRICT, WITHOUT ROWID;
+
+-- Les versions gardées d'une conversation quand un enregistrement lui retire des messages (« Modifier »,
+-- « Régénérer ») : les cinq dernières, l'enregistrement entier.
+CREATE TABLE versions_conversation (
+    id INTEGER PRIMARY KEY,
+    conversation TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    garde_le TEXT NOT NULL,
+    json TEXT NOT NULL
+) STRICT;
+CREATE INDEX versions_conversation_par_conversation ON versions_conversation(conversation, garde_le);
+
+-- Ce que devient chaque conversation (history-journal.jsonl) : créée, déplacée, à la corbeille, effacée…
+CREATE TABLE journal (
+    id INTEGER PRIMARY KEY,
+    le TEXT NOT NULL,
+    evenement TEXT NOT NULL,
+    conversation TEXT,
+    json TEXT NOT NULL
+) STRICT;
+CREATE INDEX journal_conversation ON journal(conversation);
+
+-- Une création (un « run » de lib/gallery.mjs) : une demande, une ou plusieurs sorties.
+CREATE TABLE creations (
+    id TEXT PRIMARY KEY,
+    conversation TEXT NOT NULL,
+    -- 'image', 'video', 'audio', 'object' ; NULL pour une image d'avant ce champ.
+    media TEXT CHECK (media IN ('image', 'video', 'audio', 'object')),
+    -- 'native' (le moteur de Moodix), 'comfy' (un ComfyUI d'avant : seule sa copie compressée reste).
+    fournisseur TEXT NOT NULL CHECK (fournisseur IN ('native', 'comfy')),
+    workflow_id TEXT NOT NULL,
+    workflow_nom TEXT NOT NULL,
+    prompt TEXT NOT NULL,
+    parametres TEXT NOT NULL,
+    cree_le TEXT NOT NULL,
+    comfy_url TEXT,
+    analyse TEXT,
+    appel TEXT,
+    bobine TEXT
+) STRICT;
+CREATE INDEX creations_conversation ON creations(conversation, cree_le);
+
+-- Les sorties d'une création, à leur rang (l'index des adresses des médias ne change jamais). Une sortie retirée
+-- garde sa ligne (`retiree`), son rang n'est jamais redonné.
+CREATE TABLE sorties (
+    creation TEXT NOT NULL REFERENCES creations(id) ON DELETE CASCADE,
+    rang INTEGER NOT NULL,
+    retiree INTEGER NOT NULL DEFAULT 0,
+    source_dossier TEXT,
+    source_nom TEXT,
+    -- Son numéro dans son projet, « PRISE n ».
+    prise INTEGER,
+    largeur INTEGER,
+    hauteur INTEGER,
+    favori INTEGER NOT NULL DEFAULT 0,
+    avis TEXT CHECK (avis IN ('like', 'dislike')),
+    -- Dans la corbeille des prises depuis, et le lot de sa suppression (une suppression = un lot).
+    corbeille_le TEXT,
+    corbeille_lot TEXT,
+    corbeille_projet TEXT,
+    PRIMARY KEY (creation, rang)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX sorties_corbeille ON sorties(corbeille_lot) WHERE corbeille_lot IS NOT NULL;
+
+-- Le compteur des prises de chaque projet, et les numéros effacés pour de bon (jamais redonnés, jamais montrés).
+CREATE TABLE compteurs_prises (
+    projet TEXT PRIMARY KEY,
+    dernier INTEGER NOT NULL
+) STRICT;
+CREATE TABLE prises_effacees (
+    projet TEXT NOT NULL,
+    prise INTEGER NOT NULL,
+    PRIMARY KEY (projet, prise)
+) STRICT, WITHOUT ROWID;
+
+-- Les références d'un projet (« #ref2 ») : leur fichier reste dans le dossier des références.
+CREATE TABLE references_projet (
+    id TEXT PRIMARY KEY,
+    projet TEXT NOT NULL,
+    numero INTEGER NOT NULL,
+    sha256 TEXT NOT NULL,
+    nom TEXT NOT NULL,
+    mime TEXT NOT NULL,
+    taille INTEGER NOT NULL,
+    cree_le TEXT NOT NULL,
+    active INTEGER NOT NULL DEFAULT 1,
+    prete INTEGER NOT NULL DEFAULT 0,
+    utilisations INTEGER NOT NULL DEFAULT 0,
+    dernier_usage TEXT,
+    origine TEXT,
+    -- Le reste de sa fiche (description, images de la vidéo, dimensions…).
+    json TEXT NOT NULL,
+    UNIQUE (projet, numero)
+) STRICT;
+CREATE INDEX references_projet_empreinte ON references_projet(projet, sha256);
+
+-- Les bobines d'un projet, chacune dans sa forme JSON (lib/montages.mjs).
+CREATE TABLE bobines (
+    id TEXT PRIMARY KEY,
+    projet TEXT NOT NULL,
+    nom TEXT NOT NULL,
+    modifie_le TEXT NOT NULL,
+    archivee_le TEXT,
+    corbeille_le TEXT,
+    json TEXT NOT NULL
+) STRICT;
+CREATE INDEX bobines_projet ON bobines(projet);
+
+-- La Distribution d'un projet : ses personnages et ses lieux (lib/distribution.mjs).
+CREATE TABLE distribution (
+    id TEXT PRIMARY KEY,
+    projet TEXT NOT NULL,
+    rang INTEGER NOT NULL,
+    json TEXT NOT NULL
+) STRICT;
+CREATE INDEX distribution_projet ON distribution(projet, rang);
+
+-- Les vignettes faites par la page : le fichier reste un fichier ; ici, sa version et ses couleurs.
+CREATE TABLE vignettes (
+    cle TEXT PRIMARY KEY,
+    version INTEGER NOT NULL,
+    couleurs TEXT
+) STRICT;
+
+-- Les tours de l'agent conduits par le serveur (étape 6) : où en est chaque demande, pour la reprendre.
+CREATE TABLE tours (
+    id TEXT PRIMARY KEY,
+    conversation TEXT NOT NULL,
+    etat TEXT NOT NULL,
+    cree_le TEXT NOT NULL,
+    modifie_le TEXT NOT NULL,
+    -- L'effet commencé et pas encore enregistré comme fini, ou la proposition qui attend l'utilisateur.
+    en_cours TEXT,
+    json TEXT NOT NULL
+) STRICT;
+CREATE INDEX tours_ouverts ON tours(etat) WHERE etat NOT IN ('fini', 'interrompu', 'echec');
+
+-- La reprise de l'ancien dossier : faite une fois, son rapport (comptes lus, écartés et pourquoi).
+CREATE TABLE reprises (
+    id INTEGER PRIMARY KEY,
+    ancien_dossier TEXT NOT NULL,
+    faite_le TEXT NOT NULL,
+    rapport TEXT NOT NULL
+) STRICT;

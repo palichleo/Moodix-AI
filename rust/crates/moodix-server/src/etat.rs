@@ -1,0 +1,49 @@
+//! Ce que le serveur tient pour toute sa vie : ses dossiers, sa base, sa page, sa clé, son fil d'événements et
+//! sa file de travail. Partagé par toutes les routes.
+
+use std::ops::Deref;
+use std::sync::Arc;
+
+use moodix_core::Annulation;
+use moodix_core::chemins::Dossiers;
+use moodix_core::evenements::Fil;
+use moodix_core::file::File;
+use moodix_store::Base;
+
+use crate::page::Page;
+
+#[derive(Clone)]
+pub struct Etat(Arc<Interieur>);
+
+pub struct Interieur {
+    pub dossiers: Dossiers,
+    pub base: Base,
+    pub page: Page,
+    /// La clé de la page, tirée à chaque lancement : `Authorization: Bearer …` sur `/api/`.
+    pub jeton: String,
+    /// Le secret des adresses des médias (`?key=`), gardé d'un lancement à l'autre.
+    pub secret_medias: [u8; 32],
+    pub port: u16,
+    /// Qui répond sur ce port (`installationId`) : l'empreinte du dossier des données.
+    pub installation: String,
+    /// Ce qui tourne (`sourceRevision`) : la version et l'empreinte de la page.
+    pub revision: String,
+    pub fil: Arc<Fil>,
+    pub file: Arc<File>,
+    /// Donné pour arrêter le serveur proprement.
+    pub arret: Annulation,
+}
+
+impl Etat {
+    pub fn new(interieur: Interieur) -> Self {
+        Etat(Arc::new(interieur))
+    }
+}
+
+impl Deref for Etat {
+    type Target = Interieur;
+
+    fn deref(&self) -> &Interieur {
+        &self.0
+    }
+}

@@ -1,0 +1,53 @@
+//! L'assemblage des routes : celles de chaque domaine, puis ce qu'aucune ne prend (la page, les routes pas encore
+//! portées, les refus de l'ancien serveur), le tout derrière le garde de sécurité.
+
+mod agent;
+mod creation;
+mod donnees;
+mod installation;
+mod machine;
+mod medias;
+mod modeles;
+mod moteurs;
+pub mod systeme;
+
+use axum::Router;
+use axum::middleware;
+
+use crate::etat::Etat;
+use crate::inventaire::{RouteConnue, ailleurs};
+use crate::securite::garde;
+
+pub fn routeur(etat: Etat) -> Router {
+    Router::new()
+        .merge(systeme::routes())
+        .merge(donnees::routes())
+        .merge(machine::routes())
+        .merge(modeles::routes())
+        .merge(moteurs::routes())
+        .merge(creation::routes())
+        .merge(agent::routes())
+        .merge(medias::routes())
+        .merge(installation::routes())
+        .fallback(ailleurs)
+        .layer(middleware::from_fn_with_state(etat.clone(), garde))
+        .with_state(etat)
+}
+
+/// Toutes les routes de l'ancien serveur pas encore portées.
+pub fn non_portees() -> impl Iterator<Item = RouteConnue> {
+    [
+        systeme::NON_PORTEES,
+        donnees::NON_PORTEES,
+        machine::NON_PORTEES,
+        modeles::NON_PORTEES,
+        moteurs::NON_PORTEES,
+        creation::NON_PORTEES,
+        agent::NON_PORTEES,
+        medias::NON_PORTEES,
+        installation::NON_PORTEES,
+    ]
+    .into_iter()
+    .flatten()
+    .copied()
+}

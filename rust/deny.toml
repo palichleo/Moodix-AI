@@ -1,0 +1,35 @@
+# Les bibliothèques de Moodix : licences compatibles avec la vente, jamais GPL (rust/ARCHITECTURE.md).
+# `cargo deny check` le vérifie ; il passe avant chaque commit qui touche Cargo.toml ou Cargo.lock.
+
+[graph]
+all-features = true
+
+[licenses]
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "Unlicense",
+    "CC0-1.0",
+]
+confidence-threshold = 0.9
+
+[licenses.private]
+# Les parties de Moodix elles-mêmes (publish = false) ne sont pas des bibliothèques tierces.
+ignore = true
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+# Les parties de Moodix se lient entre elles par leur chemin.
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

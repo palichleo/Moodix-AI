@@ -1,0 +1,280 @@
+//! La base : son ouverture, son format (`PRAGMA user_version`), ses migrations et la sauvegarde qui les précède.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use moodix_core::{Code, Probleme};
+use rusqlite::{Connection, OpenFlags};
+
+/// Une marche du format : le SQL qui fait passer la base au format `version`.
+#[derive(Debug, Clone, Copy)]
+pub struct Migration {
+    pub version: i64,
+    pub sql: &'static str,
+}
+
+/// Les formats de la base, dans l'ordre. Le dernier est celui que ce programme écrit.
+pub const MIGRATIONS: &[Migration] = &[Migration {
+    version: 1,
+    sql: include_str!("../migrations/0001.sql"),
+}];
+
+/// La base ouverte, partagée par tout le serveur. Une connexion, gardée sous un verrou : SQLite écrit une chose
+/// à la fois de toute façon, et les lectures sont courtes.
+#[derive(Clone)]
+pub struct Base {
+    connexion: Arc<Mutex<Connection>>,
+    chemin: PathBuf,
+}
+
+impl std::fmt::Debug for Base {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Base").field("chemin", &self.chemin).finish()
+    }
+}
+
+fn illisible(chemin: &Path, cause: impl std::fmt::Display) -> Probleme {
+    Probleme::new(Code::BaseIllisible)
+        .avec("chemin", chemin.display())
+        .cause(cause)
+}
+
+impl Base {
+    /// Ouvre (ou crée) la base à `chemin` et la met au dernier format.
+    pub fn ouvrir(chemin: &Path) -> Result<Base, Probleme> {
+        Base::ouvrir_avec(chemin, MIGRATIONS)
+    }
+
+    fn ouvrir_avec(chemin: &Path, migrations: &[Migration]) -> Result<Base, Probleme> {
+        let mut connexion = Connection::open_with_flags(
+            chemin,
+            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .map_err(|erreur| illisible(chemin, erreur))?;
+        // Lire le format est la première lecture : un fichier qui n'est pas une base s'arrête là, intact.
+        let format = format_de(&connexion).map_err(|erreur| illisible(chemin, erreur))?;
+        connexion
+            .execute_batch(
+                // WAL : les lectures n'attendent pas les écritures. FULL : une écriture finie survit à une coupure.
+                "PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON; \
+                 PRAGMA busy_timeout = 5000;",
+            )
+            .map_err(|erreur| illisible(chemin, erreur))?;
+        migrer(&mut connexion, chemin, format, migrations)?;
+        Ok(Base {
+            connexion: Arc::new(Mutex::new(connexion)),
+            chemin: chemin.to_path_buf(),
+        })
+    }
+
+    pub fn chemin(&self) -> &Path {
+        &self.chemin
+    }
+
+    /// Le format de la base ouverte.
+    pub async fn format(&self) -> Result<i64, Probleme> {
+        self.avec(|connexion| format_de(connexion)).await
+    }
+
+    /// Fait `travail` sur la connexion, hors du fil des demandes. Une erreur de SQLite est une erreur inattendue
+    /// (sa cause va au journal) ; ce que l'utilisateur doit lire se vérifie avant, dans le domaine.
+    pub async fn avec<T, F>(&self, travail: F) -> Result<T, Probleme>
+    where
+        T: Send + 'static,
+        F: FnOnce(&mut Connection) -> rusqlite::Result<T> + Send + 'static,
+    {
+        let connexion = self.connexion.clone();
+        tokio::task::spawn_blocking(move || {
+            // Une transaction interrompue par une panique est annulée par SQLite : la connexion reste sûre.
+            let mut connexion = connexion.lock().unwrap_or_else(PoisonError::into_inner);
+            travail(&mut connexion)
+        })
+        .await
+        .map_err(Probleme::interne)?
+        .map_err(Probleme::interne)
+    }
+}
+
+fn format_de(connexion: &Connection) -> rusqlite::Result<i64> {
+    connexion.query_row("PRAGMA user_version", [], |ligne| ligne.get(0))
+}
+
+/// La copie de la base faite avant de la faire passer du format `format` au suivant.
+fn sauvegarde_de(chemin: &Path, format: i64) -> PathBuf {
+    let mut nom = chemin.as_os_str().to_owned();
+    nom.push(format!(".format-{format}.sauvegarde"));
+    PathBuf::from(nom)
+}
+
+fn migrer(connexion: &mut Connection, chemin: &Path, format: i64, migrations: &[Migration]) -> Result<(), Probleme> {
+    let connu = migrations.last().map_or(0, |migration| migration.version);
+    if format > connu {
+        return Err(Probleme::new(Code::BaseTropRecente)
+            .avec("trouve", format)
+            .avec("connu", connu));
+    }
+    let a_faire: Vec<&Migration> = migrations
+        .iter()
+        .filter(|migration| migration.version > format)
+        .collect();
+    if a_faire.is_empty() {
+        return Ok(());
+    }
+    // Une base qui a déjà un format est copiée telle quelle avant d'être changée ; une base neuve n'a rien à garder.
+    if format > 0 {
+        let sauvegarde = sauvegarde_de(chemin, format);
+        connexion
+            .backup(rusqlite::MAIN_DB, &sauvegarde, None)
+            .map_err(|erreur| Probleme::new(Code::SauvegardeBaseImpossible).cause(erreur))?;
+        tracing::info!("base sauvegardée avant migration : {}", sauvegarde.display());
+    }
+    for migration in a_faire {
+        let transaction = connexion.transaction().map_err(Probleme::interne)?;
+        transaction
+            .execute_batch(migration.sql)
+            .and_then(|()| transaction.pragma_update(None, "user_version", migration.version))
+            .and_then(|()| transaction.commit())
+            .map_err(|erreur| {
+                Probleme::interne(format!("migration vers le format {} : {erreur}", migration.version))
+            })?;
+        tracing::info!("base au format {}", migration.version);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+
+    fn tables(base: &Connection) -> Vec<String> {
+        let mut requete = base
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+            .expect("requête");
+        requete
+            .query_map([], |ligne| ligne.get(0))
+            .expect("tables")
+            .map(|nom| nom.expect("nom"))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn une_base_neuve_est_au_dernier_format() {
+        let dossier = tempfile::tempdir().unwrap();
+        let chemin = dossier.path().join("moodix.sqlite");
+        let base = Base::ouvrir(&chemin).unwrap();
+        assert_eq!(base.format().await.unwrap(), 1);
+        let (noms, inbox) = base
+            .avec(|connexion| {
+                let inbox: String =
+                    connexion.query_row("SELECT nom FROM projets WHERE id = 'inbox'", [], |ligne| ligne.get(0))?;
+                Ok((tables(connexion), inbox))
+            })
+            .await
+            .unwrap();
+        for table in [
+            "reglages",
+            "projets",
+            "conversations",
+            "messages",
+            "creations",
+            "sorties",
+            "bobines",
+            "tours",
+        ] {
+            assert!(noms.iter().any(|nom| nom == table), "table {table} absente");
+        }
+        assert_eq!(inbox, "Conversations");
+        // Une base neuve n'a pas de sauvegarde.
+        assert!(!sauvegarde_de(&chemin, 0).exists());
+    }
+
+    #[tokio::test]
+    async fn rouvrir_ne_change_rien() {
+        let dossier = tempfile::tempdir().unwrap();
+        let chemin = dossier.path().join("moodix.sqlite");
+        drop(Base::ouvrir(&chemin).unwrap());
+        let base = Base::ouvrir(&chemin).unwrap();
+        assert_eq!(base.format().await.unwrap(), 1);
+        assert!(!sauvegarde_de(&chemin, 1).exists());
+    }
+
+    #[tokio::test]
+    async fn une_migration_est_precedee_d_une_sauvegarde() {
+        let dossier = tempfile::tempdir().unwrap();
+        let chemin = dossier.path().join("moodix.sqlite");
+        let premiere = [Migration {
+            version: 1,
+            sql: "CREATE TABLE a (x INTEGER); INSERT INTO a VALUES (7);",
+        }];
+        drop(Base::ouvrir_avec(&chemin, &premiere).unwrap());
+        let deux = [
+            premiere[0],
+            Migration {
+                version: 2,
+                sql: "ALTER TABLE a ADD COLUMN y INTEGER;",
+            },
+        ];
+        let base = Base::ouvrir_avec(&chemin, &deux).unwrap();
+        assert_eq!(base.format().await.unwrap(), 2);
+        let sauvegarde = Connection::open(sauvegarde_de(&chemin, 1)).unwrap();
+        assert_eq!(format_de(&sauvegarde).unwrap(), 1);
+        let x: i64 = sauvegarde
+            .query_row("SELECT x FROM a", [], |ligne| ligne.get(0))
+            .unwrap();
+        assert_eq!(x, 7);
+    }
+
+    #[tokio::test]
+    async fn une_migration_ratee_laisse_la_base_au_format_d_avant() {
+        let dossier = tempfile::tempdir().unwrap();
+        let chemin = dossier.path().join("moodix.sqlite");
+        let premiere = [Migration {
+            version: 1,
+            sql: "CREATE TABLE a (x INTEGER);",
+        }];
+        drop(Base::ouvrir_avec(&chemin, &premiere).unwrap());
+        let ratee = [
+            premiere[0],
+            Migration {
+                version: 2,
+                sql: "CREATE TABLE b (y INTEGER); PAS DU SQL;",
+            },
+        ];
+        assert!(Base::ouvrir_avec(&chemin, &ratee).is_err());
+        let base = Base::ouvrir_avec(&chemin, &premiere).unwrap();
+        assert_eq!(base.format().await.unwrap(), 1);
+        let noms = base.avec(|connexion| Ok(tables(connexion))).await.unwrap();
+        assert!(!noms.iter().any(|nom| nom == "b"));
+    }
+
+    #[test]
+    fn une_base_plus_recente_est_laissee_telle_quelle() {
+        let dossier = tempfile::tempdir().unwrap();
+        let chemin = dossier.path().join("moodix.sqlite");
+        Connection::open(&chemin)
+            .unwrap()
+            .pragma_update(None, "user_version", 99)
+            .unwrap();
+        let erreur = Base::ouvrir(&chemin).unwrap_err();
+        assert_eq!(erreur.code, Code::BaseTropRecente);
+        assert!(erreur.texte().contains("format 99"));
+        assert_eq!(format_de(&Connection::open(&chemin).unwrap()).unwrap(), 99);
+    }
+
+    #[test]
+    fn un_fichier_qui_n_est_pas_une_base_n_est_pas_touche() {
+        let dossier = tempfile::tempdir().unwrap();
+        let chemin = dossier.path().join("moodix.sqlite");
+        std::fs::write(
+            &chemin,
+            b"ceci n'est pas une base, mais un texte assez long pour un en-tete",
+        )
+        .unwrap();
+        let erreur = Base::ouvrir(&chemin).unwrap_err();
+        assert_eq!(erreur.code, Code::BaseIllisible);
+        assert_eq!(
+            std::fs::read(&chemin).unwrap(),
+            b"ceci n'est pas une base, mais un texte assez long pour un en-tete"
+        );
+    }
+}

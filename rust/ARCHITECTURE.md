@@ -1,0 +1,232 @@
+# Moodix en Rust : les décisions
+
+Ce fichier fait foi pour tout le portage (avec `claude_design/reecriture-rust/PLAN.md` et la fiche des agents).
+Une décision qui manque se demande au chef ; une décision changée s'écrit ici, dans le même commit.
+Ce qui a été porté, et ce qui a été laissé de côté exprès : `rust/PORTAGE.md`. Les essais à convertir : `rust/juge/ESSAIS.md`.
+
+## 1. Le workspace
+
+`rust/` est un workspace Cargo (édition 2024, Rust 1.89 au moins). Une partie = une crate, dans `rust/crates/` :
+
+| Crate | Ce qu'elle fait | Dépend de | Étapes |
+|---|---|---|---|
+| `moodix-core` | erreurs et textes, dossiers, écritures sûres, signal d'arrêt, fil d'événements, file de travail | — | 1 |
+| `moodix-store` | la base SQLite, ses migrations, la reprise de l'ancien dossier, les fiches | core | 1, 2 |
+| `moodix-machine` | cartes, mémoire, disque, processus liés à Moodix, fichiers et dossiers du système | core | 3, 4 |
+| `moodix-models` | GGUF, safetensors, placement, bibliothèque, versions, téléchargements, builds llama.cpp | core, machine | 3 |
+| `moodix-engines` | llama.cpp du chat, moteur Python des créations, dictée, voix | core, machine, models | 4 |
+| `moodix-media` | vignettes, ondes, films des prises, export des bobines avec FFmpeg, ZIP | core, machine | 7 |
+| `moodix-create` | propositions, créations, séries, reprises, Studio, maquette, cloud | core, store, machine, models, engines, media | 5 |
+| `moodix-agent` | la boucle d'une demande, le texte envoyé aux modèles, les outils, les modèles distants | core, store, engines, create | 6 |
+| `moodix-server` | HTTP, sécurité, page, événements, routes, assemblage | toutes | 1, puis chaque étape |
+| `moodix` | le programme : `moodix serve` ; plus tard la fenêtre (`moodix-app`) | server | 1, 8 |
+| `moodix-app`, `moodix-setup` | la fenêtre Tauri (aujourd'hui `desktop/`), l'installeur | à venir | 8, 9 |
+
+Règles :
+- Une dépendance (vers une autre crate ou une bibliothèque) s'ajoute dans le commit qui l'utilise : Cargo signale
+  celles qui ne servent pas. Le tableau dit les dépendances prévues ; aucune flèche ne remonte (core ne dépend de
+  rien, store ne connaît pas les moteurs, etc.).
+- Les routes HTTP d'un domaine vivent dans `moodix-server/src/routes/<domaine>.rs` (`donnees`, `machine`, `modeles`,
+  `moteurs`, `creation`, `agent`, `medias`, `installation`, `systeme`) : deux agents ne touchent jamais le même
+  fichier. Une route appelle sa crate ; elle ne contient pas la logique du domaine.
+- Les bibliothèques (`[workspace.dependencies]`) : connues, entretenues, MIT / Apache-2.0 / BSD / ISC / Zlib /
+  domaine public. `cargo deny check` (fichier `rust/deny.toml`) le vérifie, jamais GPL.
+- Lints du workspace (`Cargo.toml`, `clippy.toml`) : pas de `unwrap`, `expect`, `panic!` hors essais, pas de `_` sur
+  une énumération, pas de `unsafe` (sauf `moodix-machine/processus`, isolé et commenté). Avant chaque commit :
+  `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`.
+- Version du programme : celle du workspace (`0.7.0-dev`), dite par `/api/bootstrap`.
+
+## 2. Décisions de base
+
+- **tokio + axum**, HTTP/1.1 par hyper (comme Node) : 15 s pour recevoir les en-têtes, 10 min pour un corps entier.
+- **SQLite par rusqlite** (`bundled` : rien à installer), une connexion sous un verrou, utilisée hors du fil des
+  demandes (`Base::avec`). Assez tant que les écritures sont courtes ; un groupe de connexions de lecture
+  s'ajoutera si une mesure le demande.
+- **`serde_json` avec `preserve_order`** partout : un objet se relit et se réécrit avec ses clés dans leur ordre.
+  Les textes envoyés aux modèles sont des fichiers à part (`moodix-agent/textes/`), recopiés au caractère près.
+- **127.0.0.1 seulement.** Jamais d'écoute sur le réseau.
+- **Un seul programme, deux processus** : `moodix` (la fenêtre) lance `moodix serve` à part et le retrouve par
+  `moodix.instance` ; la fenêtre peut planter sans arrêter une création, le serveur n'est pas tué avec elle.
+- **Les médias restent des fichiers** (sorties, pièces jointes, références, vignettes, sons), avec leurs réglages
+  dedans comme aujourd'hui ; la base dit où ils sont.
+- **Processus enfants liés à Moodix** (`moodix-machine::processus`, étape 4) : sous Windows, chaque programme lancé
+  (llama-server, Python, FFmpeg) entre dans un Job Object du serveur avec « tuer à la fermeture » : le serveur
+  mort, le système tue l'arbre entier (ffmpeg compris). Sous Linux : `prctl(PR_SET_PDEATHSIG, SIGKILL)` dans l'enfant
+  et un groupe de processus à lui, tué en entier à l'arrêt. Sous Mac (pas de PDEATHSIG) : l'enfant est lancé par
+  `moodix garde <pid> -- programme …`, un petit processus du même programme qui surveille le serveur (kqueue,
+  `NOTE_EXIT`) et tue le groupe s'il disparaît. L'arrêt propre arrête d'abord chaque moteur par son protocole.
+- **Clés d'API** (OpenRouter, Claude, Runware, le jeton Hugging Face, le compte ChatGPT) : dans le coffre du système
+  (Gestionnaire d'identification Windows, Trousseau Mac, Secret Service Linux), par la bibliothèque `keyring`, sous
+  le service « Moodix ». Sans coffre (un Linux sans Secret Service) : un fichier `cles.json` du dossier des données,
+  lisible par l'utilisateur seul (0600), et Paramètres le dit en clair (« Coffre du système indisponible : vos clés
+  sont dans un fichier de vos données »). La page n'apprend jamais une clé, seulement qu'il y en a une.
+
+## 3. Les routes
+
+**Toutes les routes d'aujourd'hui gardent leur chemin, leur méthode et la forme de leur JSON** : la page n'en sait
+rien. L'inventaire complet (191 routes de `server.mjs`, `lib/voice-routes.mjs`, `lib/model-routes.mjs`,
+`lib/cloud/creations.mjs`) est le code lui-même : `NON_PORTEES` de chaque fichier de `routes/`, avec méthode,
+chemin, domaine et étape. Une route pas encore portée répond **501** avec `"code": "route-non-portee"` ; un essai
+du serveur appelle chacune et vérifie le 501 (une route portée et oubliée dans la liste le fait échouer).
+
+| Domaine (fichier) | Crate | Étape | Routes |
+|---|---|---|---|
+| systeme | server | 1 (8 pour `/api/lifecycle`, `/api/relaunch`) | 5 |
+| donnees | store | 2 | 47 |
+| machine | machine | 3 | 6 |
+| modeles | models | 3 | 27 |
+| moteurs | engines | 4 | 22 |
+| creation | create | 5 | 33 |
+| agent | agent | 6 | 25 |
+| medias | media | 7 | 16 |
+| installation | setup | 9 | 10 |
+
+Portées à l'étape 1 : `GET /api/bootstrap` (et `?brief=1`), `GET /api/status`, `POST /api/shutdown`, la page.
+
+Ce qui change, décidé :
+- Une erreur dit aussi son code : `{"error": "<phrase d'origine>", "code": "<clé>"}` (et `busy`, `stale`, `held`
+  comme avant). Le juge ignore `code`.
+- Nouvelle route `GET /api/events` (le fil d'événements, § 6).
+- La page : toute la page de `public/` d'un type connu (html, js, mjs, css, svg, ico, png, woff2, ttf) est servie,
+  `index.html` à `/` seulement, les licences (`.txt`, `.LICENSE`) non ; plus de liste à tenir dans le serveur. Les
+  fichiers sont lus au lancement et gardés : la page reste celle du serveur jusqu'à son arrêt.
+- `GET` prend aussi `HEAD` (axum) : `HEAD /api/bootstrap` répond 200 là où Node répondait 401 ou 405.
+- `installationId` : l'empreinte du dossier des données (et non plus du dossier du programme) ; `sourceRevision` :
+  celle de la version et des fichiers de la page. Le lanceur Node s'en sert encore jusqu'à l'étape 8.
+- `/api/bootstrap` sur une base neuve : les réglages par défaut d'aujourd'hui, `models: []`, `warning: ""`.
+
+**La protection, portée telle quelle** (`moodix-server/src/securite.rs`, même ordre) : `Host` est
+`127.0.0.1:<port>` ou `localhost:<port>` (403 « Hôte refusé. ») ; une `Origin` donnée est l'une des deux adresses
+(403) ; `Sec-Fetch-Site: cross-site` refusé (403) ; sous `/api/`, sauf `GET /api/bootstrap`, la clé de la page
+`Authorization: Bearer <jeton>` (64 hexadécimaux tirés à chaque lancement, comparés en temps constant ; 401 « Accès
+refusé. Rechargez la page. ») ; les adresses des médias signées `?key=` = HMAC-SHA256(`media-secret`, `id/partie`)
+(`cle_media`, même formule, même fichier de secret, 401 « Accès refusé. »). En-têtes de toute réponse :
+`X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, la même `Content-Security-Policy`,
+`Cache-Control: no-store` sauf si la route en dit un autre (les médias immuables : `private, max-age=31536000,
+immutable`). Limites, reprises de server.mjs : JSON 20 Mo (40 Mo pour `/api/updates/install`), pièce jointe 64 Mo,
+vignette 400 Ko, dictée `DICTATION_BYTES`, guide `GUIDE_MOST_BYTES`, référence 64 Mo par image et 512 Mo par vidéo.
+
+## 4. La base
+
+Un fichier, `moodix.sqlite`, dans le dossier des données. WAL, `synchronous = FULL`, clés étrangères, attente de
+5 s. Le format est `PRAGMA user_version` ; `moodix-store/migrations/NNNN.sql`, une par format, chacune dans une
+transaction (ratée : la base reste au format d'avant). **Avant toute migration d'une base qui a déjà un format, une
+copie entière** (`moodix.sqlite.format-<n>.sauvegarde`, API de sauvegarde de SQLite). Une base d'un format plus
+récent que le programme est laissée telle quelle (erreur `base-trop-recente`). **Jusqu'à la première version livrée,
+`0001.sql` se corrige sur place** (aucune base réelle n'existe) ; ensuite, tout changement est une nouvelle migration.
+
+Le format 1 (`migrations/0001.sql`, commenté table par table) : `reglages` (un objet JSON par clé, un ancien
+fichier de réglages = une ligne), `projets` (avec `inbox`), `conversations` (titre, nommée par qui, révision,
+corbeille), `messages` (**chaque message dans sa forme JSON exacte**, par rang), `versions_conversation` (les cinq
+dernières quand un enregistrement retire des messages), `journal` (history-journal), `creations` et `sorties` (un
+« run » et ses sorties à leur rang, jamais redonné ; numéro de prise, favori, avis, corbeille des prises),
+`compteurs_prises` et `prises_effacees`, `references_projet`, `bobines` et `distribution` (leur JSON tel quel),
+`vignettes` (version, couleurs), `tours` (§ 7), `reprises`. Dates : texte ISO 8601 UTC à la milliseconde.
+
+Ce que les transactions remplacent : les écritures en file (`pending`, `historySaves`), les fichiers réécrits en
+entier, les copies `.prev`, les fichiers abîmés réparés à la lecture. Une conversation se lit et s'écrit en une
+transaction ; la révision protège toujours contre l'onglet qui écrit sur une copie périmée (409 `stale`).
+
+**La reprise de l'ancien dossier** : règles dans `moodix-store/src/reprise.rs` (jamais modifié, base neuve en une
+transaction, médias copiés et non déplacés, messages au caractère près, rapport de ce qui est écarté, numéros des
+prises gardés, clés vers le coffre).
+
+## 5. La file de travail
+
+`moodix_core::file` : une seule pièce sait ce qui tourne et ce qui attend. Un travail (`Genre`) demande des lieux
+(`Lieu` : `Carte(n)`, `Processeur`, `ModeleChat`, `MoteurCreation`, `ChoixFichier`, `Application`), chacun en
+partage ou seul. Deux travaux qui se gênent ne tournent pas ensemble ; l'ordre d'arrivée est tenu (un travail qui
+attend n'est jamais doublé). `Politique::SiLibre` refuse aussitôt en nommant qui tient la place (les « en cours,
+attendez » d'aujourd'hui, avec leur phrase d'origine choisie par la route) ; `Politique::Attendre` prend son tour.
+Une place est rendue quand elle est lâchée, ou quand la demande qui attendait est abandonnée. Un travail annulable
+reçoit son signal (`Annulation`) ; un travail qui attend quitte la file. Tout travail tient `Application` en
+partage : l'arrêt et la mise à jour la prennent seuls. Chaque changement est dit sur le fil (`file`). Les étapes
+ajoutent les lieux et les genres dont elles ont besoin.
+
+Les verrous de server.mjs et ce qu'ils deviennent :
+
+| Aujourd'hui | Ce qu'il protège | Demain |
+|---|---|---|
+| `runtime.active`, `gpuBlocked` | la carte pendant une création (et rendue après) | `Creation` : `Carte(c)` seul + `MoteurCreation` seul, annulable ; la place est gardée jusqu'à la carte rendue |
+| `chat.busy`, `activeRequest`, `holdChat` | une réponse à la fois du modèle de chat (et la baguette, un plan, une bobine) | `ReponseChat`, `DemandeChat` : `ModeleChat` seul, et `Carte(c)` seul. Même un modèle distant tient la carte de la génération : aujourd'hui aucune réponse pendant une création ; l'ouvrir est une décision de l'étape 6 |
+| `engine.state` loading/stopping, `modelOperation` | un modèle de chat qui change | `ChargementModeleChat` : `ModeleChat` seul |
+| `exporting` | un film assemblé par le moteur | `ExportBobine` : `MoteurCreation` seul ; avec FFmpeg (étape 7), `Processeur` seul |
+| `filmTurn` | un film de prise lu à la fois | `LectureFilm` : `Processeur` seul |
+| `dictation.busy`, `voice.busy` | une dictée, une voix ; la carte pendant une création | `Dictee`, `Voix` : leur lieu à elles, et `Carte(c)` seul quand elles y tournent |
+| `pickingFile` | une fenêtre de choix à la fois | `ChoixFichier` : `ChoixFichier` seul |
+| `llamaInstalling`, `resources.busy` | une installation, une référence importée, que la relance ne coupe pas | leur genre, `Application` en partage (l'arrêt les attend) |
+| `savingSettings`, `saving`, `savingGeneration`, `savingPreferences` | un fichier de réglages écrit par une demande à la fois | transactions ; plus de 409. Reste : changer les réglages du modèle pendant qu'il charge → `ModeleChat` |
+| `clearingHistory`, `disablingHistory`, `persistingGallery`, `binTurns`, `historySaves` | l'historique écrit à moitié | transactions (une suppression de projet, une purge : une transaction) ; plus de 409 |
+| `applyingUpdate`, `closing`, `relaunching`, `leaving` | rien ne commence pendant un arrêt | `Arret`, `MiseAJour`, `Relance` : `Application` seul, puis `File::fermer` |
+
+## 6. Le fil d'événements
+
+`GET /api/events` (clé de la page, lu par `fetch` comme `/api/chat`) : un flux `text/event-stream`. D'abord
+`event: bonjour` avec `{"lancement": "<uuid>", "dernier": <n>}`, puis chaque événement `id: <numéro>`,
+`event: <genre>`, `data: <JSON>`. Les numéros se suivent depuis 1 à chaque lancement ; le fil garde les 1 024
+derniers. La page qui revient donne le dernier vu (`Last-Event-ID` ou `?depuis=`) et reçoit ce qu'elle a manqué ;
+trop ancien, d'un autre lancement (un `lancement` changé) ou perdu en route : `event: trou`, elle relit tout
+(`/api/bootstrap`, les listes) puis suit. Un commentaire `: keepalive` toutes les 15 s. Le flux finit à l'arrêt.
+
+Genres d'aujourd'hui : `etat` (ce que `/api/status` répond, au lancement puis à chaque changement), `file` (les
+travaux). Chaque étape ajoute les siens (`conversation`, `prise`, `telechargement`, `tour`…), nommés en kebab-case.
+**`/api/status` reste, inchangé, jusqu'à l'étape 6** : la page continue de le demander ; l'étape 6 la fait passer au
+fil, puis la route reste pour le lanceur et la fenêtre (étape 8).
+
+## 7. La boucle de l'agent (dessin ; l'étape 6 la code)
+
+Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/chat`, lit les `local_tool_request`
+(`proposal`, `output`, `outputs`, `resource`, `retry`, `invalid`, `remarks`, `choice`, `mark`, `film`,
+`character`), lance les créations, enregistre la conversation. Demain le serveur conduit, la page envoie et montre.
+
+- `POST /api/tours` (la demande : conversation, message, écran, `turnId`) crée un tour et répond aussitôt son id ;
+  `POST /api/tours/{id}/arreter` ; `POST /api/tours/{id}/reponse` (« Générer », une réponse à une question, un
+  choix) ; `GET /api/tours/{id}`. Tout le reste arrive par le fil (`tour`, `conversation`, `prise`).
+- États : `recu` → `contexte` (le texte envoyé, construit comme `includeTools` et `chatPayload`) → `modele` (le flux
+  du modèle, relayé) → `outil` (l'appel lu et vérifié) → `effet` (lecture, proposition, création) → `attente`
+  (proposition ou question pour l'utilisateur) → … → `fini`, `interrompu` ou `echec`.
+- **Enregistré avant chaque effet** : le message de l'assistant avec son appel est écrit (table `messages`) et le
+  tour dit l'effet commencé (`tours.en_cours`) avant que l'effet ne parte ; son résultat est écrit avant l'étape
+  suivante. Une proposition en attente est gardée dans le tour, avec son jeton d'accord.
+- Après un arrêt ou un plantage : au lancement, chaque tour non fini passe `interrompu`. Un effet commencé est
+  retrouvé s'il a laissé sa trace (une prise de ce `callId`, comme `#takenBy`) ; sinon son appel reçoit un résultat
+  « interrompu ». Une proposition en attente reste proposée. Fermer la page ne change rien : le tour continue.
+- Une conversation n'a qu'un tour à la fois ; les tours prennent leur place dans la file (`ReponseChat`,
+  `Creation`) comme tout travail.
+
+## 8. Erreurs, journal, arrêt, instance
+
+- **Erreurs** : `moodix_core::Probleme` = un `Code` (liste fermée, `erreur.rs`), un statut, des valeurs. La phrase est
+  dans `moodix-core/textes/fr.toml`, recopiée de l'ancien serveur ; un essai vérifie que chaque code a sa phrase.
+  Une erreur imprévue dit « Erreur locale inattendue… » et sa cause va au journal, jamais à la page.
+- **Journal** (`tracing`) : à l'écran et dans `journaux/moodix.log.<date>` du dossier des données, un fichier par
+  jour, les 14 derniers ; `RUST_LOG` en règle le détail. Jamais le contenu d'une conversation ni d'un prompt.
+- **Arrêt propre** (Ctrl+C, SIGTERM/SIGHUP, `POST /api/shutdown`, la fenêtre) : plus d'écoute ; signal d'arrêt à ce
+  qui peut s'arrêter ; attente du reste (30 s au plus) en prenant `Application` seul ; la file fermée ; puis la
+  fermeture de chaque partie (moteurs, base : `wal_checkpoint`), les connexions (10 s), `moodix.instance` retiré.
+- **Une seule instance par dossier de données** : `moodix.verrou` tenu (verrou du système, rendu même si le serveur
+  plante) ; une seconde instance s'arrête sur `instance-deja-ouverte`. `moodix.instance` dit `{pid, port, version}`
+  à la fenêtre et au lanceur.
+
+## 9. Les données
+
+- **Le programme** : là où l'installeur le met (Windows `%LOCALAPPDATA%\Programs\Moodix`, Mac `/Applications`,
+  Linux `~/.local/opt/moodix`), sa page à côté (`public/`). `--public-dir` la donne ; sinon le premier `public/`
+  avec `index.html` à côté du programme ou au-dessus (le programme de travail trouve celle du dépôt).
+- **Les données** : `--data-dir`, sinon `MOODIX_DONNEES`, sinon le choix de l'installeur (`dossiers.json` dans le
+  dossier de configuration : `%APPDATA%\Moodix`, `~/Library/Application Support/Moodix`, `$XDG_CONFIG_HOME/moodix`),
+  sinon `%LOCALAPPDATA%\Moodix`, `~/Library/Application Support/Moodix/donnees`, `$XDG_DATA_HOME/moodix`.
+  Dedans : `moodix.sqlite`, `history/` (pièces jointes), `output/` (créations), `workflow/`, `journaux/`,
+  `media-secret`, `moodix.verrou`, `moodix.instance`.
+- **Les modèles** : `--models-dir`, sinon `modeles` de `dossiers.json`, sinon `models/` des données ; le dossier choisi
+  dans les réglages de la génération (`modelsDir`) passe avant, comme aujourd'hui.
+- Un dossier choisi par l'utilisateur est pris tel quel : jamais déplacé, jamais vidé par Moodix.
+
+## 10. Vérifier
+
+- `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`,
+  `cargo deny check` (dans `rust/`).
+- Linux : `rust/outils/linux.sh` (Docker, image `rust` officielle).
+- Le juge (`rust/juge/`) pose les mêmes demandes à l'ancien et au nouveau serveur et compare les réponses.
+- La page servie par Rust : `moodix serve --port 0 --data-dir <vide> --public-dir public`, puis le contrôle
+  d'interface (`MOODIX_CHECK_SERVEUR`, voir `scripts/check-ui.mjs`).

@@ -1,0 +1,205 @@
+//! Le lancement et l'arrêt du serveur : une seule instance par dossier de données, l'écoute sur 127.0.0.1, les
+//! connexions HTTP/1.1 (15 s pour recevoir les en-têtes d'une demande), et l'arrêt propre.
+
+use std::fs::{self, OpenOptions, TryLockError};
+use std::io;
+use std::net::SocketAddr;
+use std::path::Path;
+use std::time::Duration;
+
+use axum::Router;
+use hyper::server::conn::http1;
+use hyper_util::rt::{TokioIo, TokioTimer};
+use hyper_util::server::graceful::GracefulShutdown;
+use hyper_util::service::TowerToHyperService;
+use moodix_core::chemins::Dossiers;
+use moodix_core::evenements::{Fil, GARDES};
+use moodix_core::fichiers::ecrire_entier;
+use moodix_core::file::{Acces, Demande, File, Genre, Lieu, Politique};
+use moodix_core::{Annulation, Code, Probleme};
+use moodix_store::Base;
+use serde_json::json;
+use sha2::{Digest, Sha256};
+use tokio::net::TcpListener;
+use tokio::task::JoinHandle;
+
+use crate::etat::{Etat, Interieur};
+use crate::page::Page;
+use crate::routes;
+
+/// Ce que `moodix serve` reçoit : les mêmes dossiers que `createApplication`.
+#[derive(Debug, Clone)]
+pub struct Options {
+    /// 0 : un port libre, choisi par le système.
+    pub port: u16,
+    pub dossiers: Dossiers,
+}
+
+/// Un serveur lancé.
+pub struct Lance {
+    pub adresse: SocketAddr,
+    pub etat: Etat,
+    /// Fini quand le serveur s'est arrêté proprement.
+    pub fini: JoinHandle<()>,
+}
+
+/// Le temps laissé à ce qui tourne pour finir, à l'arrêt ; puis aux connexions ouvertes.
+const FIN_DU_TRAVAIL: Duration = Duration::from_secs(30);
+const FIN_DES_CONNEXIONS: Duration = Duration::from_secs(10);
+/// Le temps qu'une demande a pour envoyer ses en-têtes.
+const EN_TETES: Duration = Duration::from_secs(15);
+
+/// Le verrou du dossier des données : tenu tant que le serveur vit, le système le rend s'il plante.
+fn prendre_verrou(dossiers: &Dossiers) -> Result<fs::File, Probleme> {
+    let fichier = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dossiers.verrou())
+        .map_err(Probleme::interne)?;
+    match fichier.try_lock() {
+        Ok(()) => Ok(fichier),
+        Err(TryLockError::WouldBlock) => {
+            Err(Probleme::new(Code::InstanceDejaOuverte).avec("dossier", dossiers.donnees.display()))
+        }
+        Err(TryLockError::Error(erreur)) => Err(Probleme::interne(erreur)),
+    }
+}
+
+/// Le secret des adresses des médias : tiré la première fois, relu ensuite (une page ouverte pendant un
+/// redémarrage garde ses adresses).
+fn secret_medias(chemin: &Path) -> Result<[u8; 32], Probleme> {
+    match fs::read(chemin) {
+        Ok(octets) => {
+            if let Ok(secret) = <[u8; 32]>::try_from(octets.as_slice()) {
+                return Ok(secret);
+            }
+        }
+        Err(erreur) if erreur.kind() == io::ErrorKind::NotFound => {}
+        Err(erreur) => return Err(Probleme::interne(erreur)),
+    }
+    let secret: [u8; 32] = rand::random();
+    ecrire_entier(chemin, &secret).map_err(Probleme::interne)?;
+    Ok(secret)
+}
+
+/// Qui répond sur ce port : l'empreinte du dossier des données (sans casse sous Windows, comme ses chemins).
+fn installation(dossiers: &Dossiers) -> String {
+    let dossier = fs::canonicalize(&dossiers.donnees).unwrap_or_else(|_| dossiers.donnees.clone());
+    let texte = dossier.to_string_lossy();
+    let texte = if cfg!(windows) {
+        texte.to_lowercase()
+    } else {
+        texte.into_owned()
+    };
+    hex::encode(Sha256::digest(texte.as_bytes()))
+}
+
+/// Ce qui tourne : la version du programme et l'empreinte de sa page.
+fn revision(page: &Page) -> String {
+    hex::encode(Sha256::digest(
+        format!("{}\0{}", moodix_core::VERSION, page.empreinte).as_bytes(),
+    ))
+}
+
+/// Lance le serveur et rend la main une fois qu'il écoute.
+pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
+    let dossiers = options.dossiers;
+    fs::create_dir_all(&dossiers.donnees).map_err(Probleme::interne)?;
+    let verrou = prendre_verrou(&dossiers)?;
+    let page = Page::lire(&dossiers.page)?;
+    let chemin_base = dossiers.base();
+    let base = tokio::task::spawn_blocking(move || Base::ouvrir(&chemin_base))
+        .await
+        .map_err(Probleme::interne)??;
+    let secret_medias = secret_medias(&dossiers.secret_medias())?;
+    let ecoute = TcpListener::bind(("127.0.0.1", options.port)).await.map_err(|erreur| {
+        if erreur.kind() == io::ErrorKind::AddrInUse {
+            Probleme::new(Code::PortOccupe).avec("port", options.port)
+        } else {
+            Probleme::interne(erreur)
+        }
+    })?;
+    let adresse = ecoute.local_addr().map_err(Probleme::interne)?;
+    let fil = Fil::new(GARDES);
+    let etat = Etat::new(Interieur {
+        installation: installation(&dossiers),
+        revision: revision(&page),
+        jeton: hex::encode(rand::random::<[u8; 32]>()),
+        secret_medias,
+        port: adresse.port(),
+        file: File::new(Some(fil.clone())),
+        fil,
+        arret: Annulation::new(),
+        dossiers,
+        base,
+        page,
+    });
+    let instance = etat.dossiers.donnees.join("moodix.instance");
+    let dit = json!({ "pid": std::process::id(), "port": adresse.port(), "version": moodix_core::VERSION });
+    ecrire_entier(&instance, dit.to_string().as_bytes()).map_err(Probleme::interne)?;
+    routes::systeme::dire_statut(&etat);
+    let routeur = routes::routeur(etat.clone());
+    let fini = tokio::spawn(servir(ecoute, routeur, etat.clone(), verrou));
+    tracing::info!("Moodix — http://{adresse}");
+    Ok(Lance { adresse, etat, fini })
+}
+
+async fn servir(ecoute: TcpListener, routeur: Router, etat: Etat, verrou: fs::File) {
+    let gracieux = GracefulShutdown::new();
+    let mut constructeur = http1::Builder::new();
+    constructeur.timer(TokioTimer::new()).header_read_timeout(EN_TETES);
+    loop {
+        tokio::select! {
+            accepte = ecoute.accept() => match accepte {
+                Ok((flux, _)) => {
+                    let service = TowerToHyperService::new(routeur.clone());
+                    let connexion = gracieux.watch(constructeur.serve_connection(TokioIo::new(flux), service));
+                    tokio::spawn(async move {
+                        if let Err(erreur) = connexion.await {
+                            tracing::debug!("connexion fermée : {erreur}");
+                        }
+                    });
+                }
+                Err(erreur) => {
+                    // Trop de connexions ouvertes, un refus passager du système : on réessaie un peu plus tard.
+                    tracing::warn!("connexion refusée : {erreur}");
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+            },
+            () = etat.arret.annulee() => break,
+        }
+    }
+    drop(ecoute);
+    arreter_le_travail(&etat).await;
+    if tokio::time::timeout(FIN_DES_CONNEXIONS, gracieux.shutdown())
+        .await
+        .is_err()
+    {
+        tracing::warn!("des connexions étaient encore ouvertes à l'arrêt");
+    }
+    if let Err(erreur) = fs::remove_file(etat.dossiers.donnees.join("moodix.instance")) {
+        tracing::debug!("moodix.instance : {erreur}");
+    }
+    drop(verrou);
+    tracing::info!("Moodix est arrêté.");
+}
+
+/// L'arrêt propre : ce qui peut s'arrêter reçoit son signal, ce qui tourne est attendu (au plus `FIN_DU_TRAVAIL`),
+/// puis plus rien ne commence. Les moteurs et la base se ferment après (leurs étapes ajoutent leur fermeture ici).
+async fn arreter_le_travail(etat: &Etat) {
+    etat.file.annuler_tout();
+    let arret = Demande::new(Genre::Arret, &[(Lieu::Application, Acces::Seul)], false);
+    let place = tokio::time::timeout(FIN_DU_TRAVAIL, etat.file.prendre(arret, Politique::Attendre)).await;
+    if place.is_err() {
+        tracing::warn!("arrêt sans attendre la fin de : {:?}", etat.file.en_cours());
+    }
+    etat.file.fermer();
+    if let Err(erreur) = etat
+        .base
+        .avec(|connexion| connexion.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);"))
+        .await
+    {
+        tracing::warn!("base : {erreur}");
+    }
+}

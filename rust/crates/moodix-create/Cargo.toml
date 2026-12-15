@@ -1,0 +1,14 @@
+[package]
+name = "moodix-create"
+description = "Moodix, la création : réglages, propositions, séries, reprises, créations cloud."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
