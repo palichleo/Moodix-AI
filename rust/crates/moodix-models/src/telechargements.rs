@@ -118,7 +118,8 @@ pub struct Etat {
 }
 
 impl Etat {
-    fn repos() -> Self {
+    /// Au repos : aucun téléchargement encore.
+    pub fn repos() -> Self {
         Etat {
             state: EtatTache::Idle,
             workflow_id: None,

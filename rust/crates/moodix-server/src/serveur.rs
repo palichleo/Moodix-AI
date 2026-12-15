@@ -145,7 +145,11 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
     let file = File::new(Some(fil.clone()));
     let moteur_python = routes::moteur_python::construire(&dossiers, &base, file.clone()).await;
     let catalogue = routes::catalogue::CatalogueServeur::construire(&dossiers, &base).await;
-    let modeles = std::sync::Arc::new(routes::modeles::Modeles::new(&catalogue, coffre, &moteur_python));
+    let modeles = std::sync::Arc::new(routes::modeles::Modeles::new(
+        &catalogue,
+        coffre.clone(),
+        &moteur_python,
+    ));
     let moteurs = Arc::new(routes::moteurs::Moteurs::new(&dossiers, file.clone()));
     let qui = {
         let (moteurs, file) = (moteurs.clone(), file.clone());
@@ -170,7 +174,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
             dossiers.donnees.join("engines").join("ffmpeg"),
         )),
         machine: routes::machine::Machine::new(qui),
-        llama: routes::llama::Llama::new(&dossiers.donnees),
+        llama: routes::llama::Llama::new(&dossiers.donnees, coffre.clone()),
         catalogue,
         moteurs,
         session: std::sync::Arc::default(),
@@ -242,6 +246,7 @@ async fn arreter_le_travail(etat: &Etat) {
     // Un téléchargement s'arrête : ce qui est arrivé reste pour la fois suivante.
     etat.modeles.telechargements.arreter();
     etat.modeles.telechargements.attendre().await;
+    etat.llama.fermer().await;
     let arret = Demande::new(Genre::Arret, &[(Lieu::Application, Acces::Seul)], false);
     let place = tokio::time::timeout(FIN_DU_TRAVAIL, etat.file.prendre(arret, Politique::Attendre)).await;
     if place.is_err() {
