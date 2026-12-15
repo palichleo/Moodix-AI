@@ -17,8 +17,9 @@ Ce qui a été porté, et ce qui a été laissé de côté exprès : `rust/PORTA
 | `moodix-models` | GGUF, safetensors, placement, bibliothèque, versions, téléchargements, builds llama.cpp | core, machine, net | 3 |
 | `moodix-engines` | llama.cpp du chat, moteur Python des créations, dictée, voix | core, machine, net, models | 4 |
 | `moodix-media` | vignettes, ondes, films des prises, export des bobines avec FFmpeg, ZIP | core, machine, net | 7 |
-| `moodix-create` | propositions, créations, séries, reprises, Studio, maquette, cloud | core, store, machine, models, engines, media | 5 |
-| `moodix-agent` | la boucle d'une demande, le texte envoyé aux modèles, les outils, les modèles distants | core, store, engines, create | 6 |
+| `moodix-agent` | en fonctions pures (les données entrent, le texte sort) : le texte envoyé aux modèles, les outils et leur catalogue (le workflow d'un appel, le Studio), les passages dédiés | core, store, models | 5, 6 |
+| `moodix-create` | propositions, créations, séries, reprises, Studio, maquette, cloud (§ 11) | core, store, machine, models, engines, media, agent | 5 |
+| `moodix-boucle` | la boucle d'une demande au serveur (le tour, ses états, ses effets), les modèles distants | core, store, engines, agent, create | 6 |
 | `moodix-server` | HTTP, sécurité, page, événements, routes, assemblage | toutes | 1, puis chaque étape |
 | `moodix` | le programme : `moodix serve` ; plus tard la fenêtre (`moodix-app`) | server | 1, 8 |
 | `moodix-app`, `moodix-setup` | la fenêtre Tauri (aujourd'hui `desktop/`), l'installeur | à venir | 8, 9 |
@@ -256,3 +257,43 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
 - Le juge (`rust/juge/`) pose les mêmes demandes à l'ancien et au nouveau serveur et compare les réponses.
 - La page servie par Rust : `moodix serve --port 0 --data-dir <vide> --public-dir public`, puis le contrôle
   d'interface (`MOODIX_CHECK_SERVEUR`, voir `scripts/check-ui.mjs`).
+
+## 11. La création (étape 5, `moodix-create`)
+
+Aujourd'hui `ToolRuntime` (lib/tool-runtime.mjs) est une seule classe à états implicites : `pending`, `ran`, `series`,
+`turns`, `job`, `active`, `gpuBlocked`, `kept`, `owed`, posés et lus partout. Demain, des types ; le comportement, les
+routes et les phrases ne changent pas.
+
+- **`Proposition`** (`proposition.rs`) : ce qu'un appel demande (du modèle ou de la main de l'utilisateur), résolu une
+  fois : le workflow lu et son empreinte, les arguments et ceux de l'accord, le travail préparé pour le moteur, les
+  entrées résolues (`Entree` : sa place, son rôle, son nom, d'où elle vient), celles tenues et grisées, les notes, ce que
+  l'utilisateur a choisi (LoRA, caméra, distribution, maquette, caméra d'un clip refilmé), son départ (`Depart` : seule
+  si les réglages le disent, attend « Générer », suit sa série) et sa place dans une série. Elle vit dans
+  `Propositions` (32 au plus, la plus ancienne part d'abord sauf celle qui attend un téléchargement) ; ses états sont
+  fermés (`Vie` : proposée, attend un téléchargement) et elle en sort de quatre façons, chacune sous le verrou :
+  **acceptée** (retirée, elle devient un travail : deux acceptations n'en lancent qu'une), **refusée** (`cancel`),
+  **remplacée** (une révision rend une nouvelle proposition, nouvel identifiant et nouveau jeton) ou **expirée**
+  (15 min ; 24 h quand sa carte attend un téléchargement).
+- **`Travail`** (`travail.rs`) : une création acceptée, ses états fermés (`EtatTravail` : vérification, libération,
+  génération, rendu, relance, faite, échouée, arrêtée ; écrits `checking`… comme avant). Il prend sa place dans la file
+  (`Genre::Creation` : `Carte(c)` seul et `MoteurCreation` seul, annulable) à l'accord et la garde jusqu'à la carte
+  rendue : c'est `active`. La carte pas rendue (libération ratée), la place reste tenue jusqu'à « Reprendre »
+  (`recover`) : c'est `gpuBlocked`. Le moteur génère sous cette place (`MoteurPython::generer`), il n'en reprend pas
+  une seconde. Le dernier travail reste lisible (`/api/tools/job`) jusqu'au suivant.
+- **Une prise n'est jamais perdue** : avant que le moteur ne reçoive le travail, une ligne `creations_en_cours` de la
+  base garde la fiche de la prise à venir (sans ses sorties), le nom du fichier que le moteur écrira (`outputName`) et
+  son `callId`. La prise rangée (`prises::mettre`), la ligne part dans la même transaction. Au lancement, chaque ligne
+  restante est reprise : le fichier du moteur trouvé sous son nom, la prise est rangée (même identifiant : rangée deux
+  fois, c'est la même) ; sinon les fichiers à moitié écrits sont effacés et la ligne retirée. La page fermée ou la
+  conversation supprimée n'y changent rien : le serveur range, pas la page.
+- **Les séries** (`Series`) : les prompts qui restent, le contexte de l'appel, expirées en 6 h, 16 au plus. Le modèle
+  de chat local laissé hors de la carte entre deux images (« dû ») : un minuteur de la série, pas un verrou.
+- **Le modèle de chat**, vu de la création : le trait `ModeleDeChat` (local ou non, prêt, arrêter, démarrer, ce qu'il
+  pèse). Tant que le serveur Rust ne fait pas tourner llama.cpp, `PasDeModeleLocal` : après une création, les modèles
+  restent sur la carte cinq minutes, comme avec un modèle distant.
+- **Le catalogue des outils** (le workflow d'un appel, ses notes, le Studio, les modèles d'une carte) : des fonctions
+  pures de `moodix-agent::catalogue`, sur la liste des workflows que la création lui donne.
+- **`Createur`** (`createur.rs`) est ce que les routes et la boucle de l'agent (étape 6) appellent : `proposer`,
+  `reviser`, `accepter`, `refuser`, `arreter`, `etat` (suivre), `relancer`, `refaire`, `suivante`, `finir_serie`,
+  `reprendre_au_lancement`. Il ne dépend que de ses traits (`Monde` : la base, les fichiers, le moteur, la liste des
+  workflows), que le serveur implémente et que les essais remplacent.
