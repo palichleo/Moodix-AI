@@ -37,25 +37,17 @@ fn jonction(_infos: &fs::Metadata) -> bool {
     false
 }
 
-/// Un fichier ordinaire, ni lien ni fichier à plusieurs noms (sous Linux et Mac), d'au plus `max` octets.
+/// Un fichier ordinaire, ni lien ni fichier à plusieurs noms, d'au plus `max` octets.
 pub(crate) fn fichier_sur(chemin: &Path, max: u64) -> io::Result<fs::Metadata> {
     let infos = fs::symlink_metadata(chemin)?;
-    if !infos.is_file() || infos.file_type().is_symlink() || infos.len() > max || plusieurs_noms(&infos) {
+    if !infos.is_file()
+        || infos.file_type().is_symlink()
+        || infos.len() > max
+        || moodix_core::fichiers::nombre_de_noms(chemin)? != 1
+    {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "fichier non sûr"));
     }
     Ok(infos)
-}
-
-#[cfg(unix)]
-fn plusieurs_noms(infos: &fs::Metadata) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    infos.nlink() != 1
-}
-
-/// Sous Windows, la bibliothèque standard ne dit pas le nombre de noms d'un fichier (voir `moodix_core::fichiers`).
-#[cfg(not(unix))]
-fn plusieurs_noms(_infos: &fs::Metadata) -> bool {
-    false
 }
 
 /// Un dossier retiré en entier, réessayé un instant si Windows le tient (`rm` avec `maxRetries`).

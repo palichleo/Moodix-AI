@@ -41,10 +41,26 @@ struct Lu {
     ecarts: Vec<String>,
 }
 
+/// Si un fichier est ordinaire, ou pourquoi il est écarté ; un fichier qu'un autre programme tient (son nombre de noms
+/// ne se lit pas) est relu un instant, puis arrête la reprise.
+fn sur(chemin: &Path, max: u64) -> Result<Result<(), String>, Probleme> {
+    match fichier_sur(chemin, max) {
+        Ok(_) => return Ok(Ok(())),
+        Err(erreur) if !moodix_core::fichiers::refus_passager(&erreur) => {
+            return Ok(Err(format!("fichier non sûr ({erreur})")));
+        }
+        Err(_) => {}
+    }
+    lire_octets(chemin)?;
+    Ok(fichier_sur(chemin, max)
+        .map(|_| ())
+        .map_err(|erreur| format!("fichier non sûr ({erreur})")))
+}
+
 /// Le JSON d'un fichier ordinaire, ou pourquoi il est écarté ; un fichier qu'un autre programme tient arrête la reprise.
 fn json_sur(chemin: &Path, max: u64) -> Result<Result<Value, String>, Probleme> {
-    if let Err(erreur) = fichier_sur(chemin, max) {
-        return Ok(Err(format!("fichier non sûr ({erreur})")));
+    if let Err(raison) = sur(chemin, max)? {
+        return Ok(Err(raison));
     }
     Ok(match lire_octets(chemin)? {
         Some(octets) => moodix_core::json::lire(&octets).map_err(|_| "JSON illisible".to_string()),
@@ -158,7 +174,7 @@ fn lire(source: &Path) -> Result<Lu, Probleme> {
         };
         let mime = fiche.get("mime").and_then(Value::as_str).unwrap_or_default();
         let original = dossier.join(format!("source.{}", references::extension(mime).unwrap_or_default()));
-        if fichier_sur(&original, u64::MAX).is_err() {
+        if sur(&original, u64::MAX)?.is_err() {
             lu.ecarts.push(format!("resources/{nom} : original absent ou non sûr"));
             continue;
         }
