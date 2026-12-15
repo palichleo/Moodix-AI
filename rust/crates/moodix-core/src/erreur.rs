@@ -530,7 +530,89 @@ codes! {
     MoteurGenerationDemarre => "moteur-generation-demarre", 409;
     MoteurGenerationPasInstalle => "moteur-generation-pas-installe", 409;
     MoteurGenerationArrete => "moteur-generation-arrete", 409;
+    // Le workflow d'un appel de verbe (lib/tool-catalog.mjs, `route`) : les refus dits au modèle et à l'utilisateur.
+    OutilGenerationInconnu => "outil-generation-inconnu", 400;
+    VerbeALaMain => "verbe-a-la-main", 400;
+    RoleRequis => "role-requis", 400;
+    RoleListeOuSource => "role-liste-ou-source", 400;
+    SourceUneSeule => "source-une-seule", 400;
+    SourceConversation => "source-conversation", 400;
+    WorkflowNeFaitPas => "workflow-ne-fait-pas", 400;
+    ChoisirModeleProposition => "choisir-modele-proposition", 400;
+    AucuneImagePartDUneImage => "aucune-image-part-d-une-image", 400;
+    AucuneReferenceSeule => "aucune-reference-seule", 400;
+    SuitePartDUneVideo => "suite-part-d-une-video", 400;
+    AucunModeleVideoNePrend => "aucun-modele-video-ne-prend", 400;
+    ModeleVideoSansEntree => "modele-video-sans-entree", 400;
+    AucunModeleVideoEnsemble => "aucun-modele-video-ensemble", 400;
+    AucunWorkflowPourCesEntrees => "aucun-workflow-pour-ces-entrees", 400;
+    DureeDeLAppelInvalide => "duree-de-l-appel-invalide", 400;
+    FormatDeLAppelInvalide => "format-de-l-appel-invalide", 400;
+    GraineInvalide => "graine-invalide", 400;
+    ArgumentRefuse => "argument-refuse", 400;
+    WorkflowNeProlongePas => "workflow-ne-prolonge-pas", 400;
     // Ce que personne n'a prévu : le détail va dans le journal, jamais à la page.
+    // Les passages dédiés du modèle de chat (moodix-agent::passages) : « Enrichir », la scène, les plans, la bobine.
+    ModeleRienEcrit => "modele-rien-ecrit", 502;
+    MoteurRefuseRequete => "moteur-refuse-requete", 502;
+    EnrichirDelaiLocal => "enrichir-delai-local", 504;
+    EnrichirDelaiDistant => "enrichir-delai-distant", 504;
+    // « Changer la caméra » d'une vidéo faite (lib/refilm.mjs, public/camera-orbit.mjs).
+    RefilmCameraInvalide => "refilm-camera-invalide", 400;
+    RefilmPivot => "refilm-pivot", 400;
+    RefilmTropPetite => "refilm-trop-petite", 400;
+    RefilmTropCourte => "refilm-trop-courte", 400;
+    RefilmInconnue => "refilm-inconnue", 400;
+    RefilmPrise => "refilm-prise", 400;
+    RefilmIntrouvable => "refilm-introuvable", 400;
+    RefilmALaMain => "refilm-a-la-main", 400;
+    RefilmModifiee => "refilm-modifiee", 400;
+    RefilmTaille => "refilm-taille", 400;
+    RefilmTailleMax => "refilm-taille-max", 400;
+    RefilmForme => "refilm-forme", 400;
+    RefilmTropLong => "refilm-trop-long", 400;
+    RefilmCadence => "refilm-cadence", 400;
+    RefilmCameraManque => "refilm-camera-manque", 400;
+    RefilmDistance => "refilm-distance", 400;
+    RefilmDistanceIndisponible => "refilm-distance-indisponible", 400;
+    OrbiteHors => "orbite-hors", 400;
+    OrbitePres => "orbite-pres", 400;
+    // « Refaire » une prise (lib/remake.mjs, public/take-remake.mjs) ; une famille inconnue (lib/families.mjs).
+    RefaireAncienne => "refaire-ancienne", 400;
+    RefaireMaquette => "refaire-maquette", 400;
+    RefaireDisparue => "refaire-disparue", 404;
+    RefaireALaMain => "refaire-a-la-main", 400;
+    RefaireModele => "refaire-modele", 400;
+    PipelineNonPrisEnCharge => "pipeline-non-pris-en-charge", 400;
+    // La maquette d'une vidéo de LTX 2.5 (lib/maquette.mjs) : {dossier}, où poser le fichier qui manque.
+    MaquetteLora => "maquette-lora", 409;
+    MaquetteProfondeur => "maquette-profondeur", 400;
+    MaquetteMoteur => "maquette-moteur", 503;
+    MaquetteImages => "maquette-images", 400;
+    MaquetteScene => "maquette-scene", 502;
+    MaquetteTailleInvalide => "maquette-taille-invalide", 400;
+    MaquetteIntrouvable => "maquette-introuvable", 404;
+    MaquetteTropLourde => "maquette-trop-lourde", 413;
+    MaquettePartImage => "maquette-part-image", 400;
+    ImageDebutInvalide => "image-debut-invalide", 400;
+    IcloraRetenu => "iclora-retenu", 400;
+    IcloraRefuse => "iclora-refuse", 409;
+    // L'arrangeur de la Bobine (lib/arrange.mjs, public/montage-arrange.mjs) et les passages qui demandent au modèle de chat ; {rang} : « 1er », « 2e ».
+    ArrangeIllisible => "arrange-illisible", 502;
+    ArrangePasDePlan => "arrange-pas-de-plan", 502;
+    ArrangeTexteNonBloc => "arrange-texte-non-bloc", 400;
+    ArrangeTexteSansBloc => "arrange-texte-sans-bloc", 400;
+    ArrangeTexteVide => "arrange-texte-vide", 400;
+    ArrangeAjoutInconnu => "arrange-ajout-inconnu", 400;
+    ArrangePriseIllisible => "arrange-prise-illisible", 400;
+    ArrangeAjoutVide => "arrange-ajout-vide", 400;
+    ArrangeImageIllisible => "arrange-image-illisible", 400;
+    ArrangeTextesPasListe => "arrange-textes-pas-liste", 400;
+    ArrangeAjoutsPasListe => "arrange-ajouts-pas-liste", 400;
+    ArrangeDemandeVide => "arrange-demande-vide", 400;
+    ModeleChatPasPret => "modele-chat-pas-pret", 502;
+    ModeleChatRefuse => "modele-chat-refuse", 502;
+    ModeleChatDelai => "modele-chat-delai", 504;
     ErreurInattendue => "erreur-inattendue", 500;
 }
 

@@ -1,0 +1,415 @@
+// La grille de cas de comparer-passages.mjs : chaque cas nomme une fonction de l'ancien code, ses arguments (en
+// JSON), et ce que l'ancien code en rend (`attendu`, ou `{ error }` quand il lève une erreur).
+
+/** Des phrases françaises qui piègent les motifs : accents, casse, blancs de JavaScript, émojis, lettres proches. */
+export const PIEGES = [
+  '',
+  ' ',
+  'Un renard qui court dans la neige',
+  'Renard dans la neige',
+  'DÉSOLÉ, je ne peux pas',
+  'Désolées pour le retard : trois chats',
+  'désoléſ',
+  'désoléK',
+  'Désolé',
+  'Je  suis désolée',
+  'je ne peux pas',
+  "I'm sorry",
+  'I am sorry',
+  'Sorrys and more',
+  "I can't",
+  'I cannot',
+  'As an AI',
+  'Titre : « Escalier de pierre ».',
+  'TITRE: Chat',
+  '**Nom :** Mon chat',
+  'Voici le titre : Été indien',
+  'Here is the title: Fox',
+  'Name: x',
+  'Paris : la nuit',
+  'Ça va ?',
+  'À la plage 🏖️ avec 👨‍👩‍👧',
+  '🎬'.repeat(30),
+  'é'.repeat(3) + '﻿',
+  '﻿ Renard ﻿',
+  '\u0085Renard\u0085',
+  'Renard dans la neige',
+  '<think>x</think>Chat sur un toit',
+  '<THINK>x',
+  '<think>a</think><think>b',
+  'Chat\r\nroux',
+  '« Chat » « roux »',
+  '"Chat"',
+  "'A fox's tail'",
+  '“Le phare”',
+  '— Le phare —',
+  'İstanbul la nuit',
+  'Straße in Köln',
+  'ǅemal à Sarajevo',
+  'ΣΊΣΥΦΟΣ ΣΟΦΟΣ',
+  'Un escalier ancien dans les nuages du soir très lointains',
+  'Seconds: 6',
+  'Durée : 4,5 s',
+  'DURÉE: 7',
+  'Secondes = 12.',
+  'ſeconds: 4',
+  'A man says: "Hello."',
+  '"Hello," she says. "Come back."',
+  'Prompt: a fox',
+  'ENRICHED PROMPT : a fox',
+  'Final prompt: “A lighthouse at dusk”',
+  '1 2 3 4 5 6 7 8 9',
+  'prise 12',
+  'la prise 3',
+  'Take #4',
+  'n° 7',
+  'bloc 2',
+  'block #3',
+  '١٢',
+  '５',
+];
+
+/** Un long texte dont la coupe tombe au milieu d'un émoji, à `rang` unités UTF-16. */
+export const coupeDans = (rang, mot = 'a') => mot.repeat(rang - 1) + '🎬' + ' suite';
+
+export async function grille(module) {
+  const cas = [];
+  const ajouter = (f, fonction, ...a) => {
+    let attendu;
+    try {
+      attendu = fonction(...a);
+    } catch (error) {
+      attendu = { error: error.message };
+    }
+    cas.push({ f, a: JSON.parse(JSON.stringify(a, (_key, value) => (value === undefined ? null : value))), attendu });
+  };
+
+  // ------------------------------------------------------------------ le nom d'une conversation
+  const { shortTitle, titleRequest } = await module('lib/conversation-title.mjs');
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6rLkAAAAASUVORK5CYII=';
+  const reponses = [
+    ...PIEGES,
+    ...PIEGES.map(texte => `<think>réflexion</think>\n${texte}\nAutre ligne`),
+    ...PIEGES.map(texte => `Titre : ${texte}.`),
+    ...PIEGES.map(texte => `  "${texte}"  `),
+  ];
+  for (const texte of reponses) ajouter('shortTitle', shortTitle, texte);
+  for (const autre of [null, 3, [{ type: 'text', text: 'Renard' }], { text: 'Renard' }]) ajouter('shortTitle', shortTitle, autre);
+  const contenus = [
+    ...PIEGES,
+    coupeDans(2000),
+    coupeDans(1999),
+    'x'.repeat(2500),
+    'Décris les images.',
+    ' Décris les images. ',
+    'Studio · Image : A red fox in fresh snow\n\n(Créée dans le Studio : l’utilisateur a réglé et lancé cette génération lui-même.)',
+    'Studio · Vidéo : \n\n(Créée dans le Studio : l’utilisateur a réglé et lancé cette génération lui-même.)',
+    'Bobine · Vidéo : Un phare\n\n(Créée dans la Bobine, le montage : l’utilisateur a écrit et lancé cette prise lui-même.)',
+    '[Dictée 0:42] voir la [Prise 183]',
+    'Regarde\n[Vidéo jointe : Ref « plage.mp4 » — resource_id 0f8e4a2c-1b3d-4e5f-8a9b-0c1d2e3f4a5b]',
+    '{"summary":{"caption":"Une affiche"},"items":[],"bbox_coord_space":"abs_centralized","bbox_format":"yxyx"}',
+    null,
+    42,
+    [],
+    [{ type: 'text', text: 'Anime cette image' }, { type: 'image_url', image_url: { url: png } }],
+    [{ type: 'image_url', image_url: { url: png } }, { type: 'text', text: 'Décris les images.' }],
+    [{ type: 'text', text: 'Un chat' }, { type: 'image_url', image_url: { url: 'a.png' } }],
+    [{ type: 'text', text: 'Un' }, { type: 'text', text: ' chat ' }, { type: 'text', text: 3 }],
+    [{ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,AAAA==' } }],
+    [{ type: 'image_url', image_url: { url: 'data:image/webp;base64,AAAA' } }],
+    [{ type: 'image_url', image_url: { url: 'data:image/png;base64,AA AA' } }],
+    [{ type: 'image_url', image_url: { url: 7 } }, { type: 'text', text: 'Sept' }],
+    [null, 'x', { type: 'text' }],
+  ];
+  for (const contenu of contenus) for (const vision of [false, true]) ajouter('titleRequest', titleRequest, contenu, { vision });
+
+  // ------------------------------------------------------------------ « Enrichir » du Studio
+  const { enrichMessages, enrichedPrompt } = await module('lib/studio.mjs');
+  const verbes = ['create_image', 'create_video', 'extend_video', 'replace_character', 'create_audio', 'upscale', 'nope', undefined];
+  const familles = ['qwen_image_edit', 'krea2', 'ltx25', 'nope', '__proto__', undefined, 7];
+  const images = [
+    [],
+    [{ role: 'source', url: 'data:image/png;base64,AAAA' }],
+    [
+      { role: 'start_image', url: 'data:image/png;base64,AAAA' },
+      { role: 'reference', url: 'data:image/png;base64,BBBB' },
+      { role: 'reference', url: '' },
+      { role: 'reference', url: 'data:image/png;base64,DDDD' },
+      { role: 'end_image', url: 'data:image/png;base64,CCCC' },
+      { role: 'autre', url: 'x' },
+      { url: 3 },
+      null,
+    ],
+  ];
+  const prompts = ['  un renard dans la neige  ', '', 'À la plage 🏖️', coupeDans(4000), 'x'.repeat(4100), null, 12];
+  const souhaits = ['', ' 500 caractères, en anglais ', coupeDans(2000), '\ufeff court \ufeff'];
+  for (const verb of verbes)
+    for (const family of familles)
+      for (const pictures of images)
+        for (const [rang, prompt] of prompts.entries())
+          ajouter('enrichMessages', enrichMessages, prompt, { verb, family, pictures, preferences: souhaits[rang % souhaits.length] });
+  for (const texte of [...PIEGES, ...PIEGES.map(texte => `"${texte}"`), ...PIEGES.map(texte => `<think>a</think>\n'${texte}'\n`), 'x'.repeat(5000), coupeDans(4000), null, 3, ['a', null, 'b'], { a: 1 }])
+    ajouter('enrichedPrompt', enrichedPrompt, texte);
+
+  // ------------------------------------------------------------------ « Changer la caméra »
+  const refilm = await module('lib/refilm.mjs');
+  const { families } = await module('lib/families.mjs');
+  const manifestes = Object.values(families()),
+    camera = manifestes.find(manifest => manifest.refilm),
+    autres = [
+      camera,
+      { ...camera, refilm: { ...camera.refilm, distance: { min: 0.5, max: 2 }, near: 0, shape: 0.25, sourceFps: { min: 24, max: 30 } } },
+      { ...camera, refilm: { zones: { safe: { azimuth: 30, up: 20, down: 20 } }, sourceFps: { min: 0, max: 30 }, shape: -1 }, parameters: { frames: { choices: [97, 121.5] } } },
+      { ...camera, refilm: { azimuth: { min: -60, max: 60 }, made: [{ pixels: 1, frames: 2, seconds: 3 }, null] }, parameters: { frames: { choices: [] } } },
+    ];
+  for (const manifeste of [...manifestes, ...autres, { refilm: [] }, { refilm: 'x' }, {}]) ajouter('refilmBounds', refilm.refilmBounds, manifeste);
+  const poses = [
+    { azimuth: 30, elevation: 10 },
+    { azimuth: 30, elevation: 10, distance: 1 },
+    { azimuth: 30, elevation: 10, distance: null },
+    { azimuth: 30, elevation: 10, distance: 1.5 },
+    { azimuth: 30, elevation: 10, distance: 0.4 },
+    { azimuth: 91, elevation: 0 },
+    { azimuth: 80, elevation: 40 },
+    { azimuth: 3, elevation: 2 },
+    { azimuth: 4, elevation: 3 },
+    { azimuth: 45, elevation: 30 },
+    { azimuth: -45, elevation: -20.5 },
+    { azimuth: '30', elevation: 10 },
+    { azimuth: 30, elevation: 10, roll: 5 },
+    { azimuth: 30 },
+    [30, 10],
+    'x',
+    null,
+  ];
+  const pivots = [undefined, null, { x: 0.25, y: 0.5 }, { x: 1.5, y: 0.5 }, { x: 0, y: 1 }, { x: '0.5', y: 0.5 }, { x: 0.5 }, { x: 0.5, y: 0.5, z: 1 }, [0.5, 0.5]];
+  for (const manifeste of autres)
+    for (const fin of poses)
+      for (const debut of [undefined, null, { azimuth: 0, elevation: 0 }, { azimuth: 2, elevation: 1 }, { azimuth: 95, elevation: 0 }])
+        for (const pivot of pivots.slice(0, debut === undefined ? pivots.length : 3)) {
+          const demande = { camera: fin, camera_start: debut, pivot };
+          ajouter('refilmCamera', refilm.refilmCamera, demande, refilm.refilmBounds(manifeste));
+          cas.at(-1).a[1] = manifeste;
+          if (!cas.at(-1).attendu.error) {
+            ajouter('refilmParameters', demande => refilm.refilmParameters({ ...refilm.refilmCamera(demande, refilm.refilmBounds(manifeste)), clip: demande.clip }), { ...demande, clip: { width: 1600, height: 896 } }, manifeste);
+          }
+        }
+  const clips = [];
+  for (const width of [60, 64, 95, 768, 790, 1080, 1600, 4096, 0, 768.5, null])
+    for (const height of [448, 435, 1920, 64])
+      for (const [frames, fps] of [[121, 24], [100, 24], [81, 16], [150, 30000 / 1001], [8, 24], [9, 24], [488, 24], [489, 24], [2400, 120], [2401, 48], [121, 7.5], [41, 8], [121, null], [121, 0], [17, 12]])
+        clips.push({ width, height, frames, fps });
+  for (const manifeste of autres.slice(0, 3)) for (const clip of clips) ajouter('refilmFormat', refilm.refilmFormat, clip, refilm.refilmBounds(manifeste)), (cas.at(-1).a[1] = manifeste);
+  const tailles = [undefined, null, { width: 1600, height: 896 }, { width: 1280, height: 704 }, { width: 1600, height: 864 }, { width: 1632, height: 896 }, { width: 896, height: 896 }, { width: 576, height: 1024 }, { width: 1056, height: 1920 }, { width: 1088, height: 1920 }, { width: 64, height: 64 }, { width: 96, height: 64 }, { width: 352, height: 320 }, { width: 1000, height: 576 }, { width: 32, height: 64 }, { width: 1024.5, height: 576 }, { width: '1024', height: 576 }, {}, 'big', { width: 640, height: 352, depth: 1 }];
+  for (const manifeste of autres.slice(0, 2))
+    for (const [width, height] of [[1600, 896], [790, 435], [1080, 1920], [95, 64], [160, 96], [1000, 1000]])
+      for (const size of tailles) {
+        const clip = { width, height, frames: 121, fps: 24 };
+        ajouter('refilmSize', (size, clip, manifeste) => { const bounds = refilm.refilmBounds(manifeste); return refilm.refilmSize(size, refilm.refilmFormat(clip, bounds), clip, bounds); }, size, clip, manifeste);
+      }
+  const fiches = [
+    { outputs: [{ width: 1536, height: 896 }], parameters: { width: 768, height: 448, frames: 121, fps: 24 } },
+    { outputs: [{ width: 1536, height: 896 }], parameters: { frames: 241 } },
+    { outputs: [{}], parameters: { frames: 241, fps: 24, continuation: { overlapFrames: 9, sourceFrames: 241, newFrames: 232 } } },
+    { parameters: { frames: 81, fps: 16, continuation: { overlapFrames: 9 } } },
+    { outputs: [null, { width: 10, height: null }], parameters: { width: 5, fps: 'x' } },
+    {},
+  ];
+  for (const fiche of fiches) for (const rang of [0, 1]) for (const format of [undefined, { width: 768, height: 448, fps: 48 }, { fps: null }]) ajouter('clipOf', refilm.clipOf, fiche, rang, format);
+  for (const manifeste of [...manifestes, {}, { template: { parameters: { prompt: { value: null } } } }]) ajouter('refilmPrompt', refilm.refilmPrompt, manifeste);
+
+  // ------------------------------------------------------------------ « Refaire » une prise
+  const refaire = await module('lib/remake.mjs');
+  const fiches2 = [
+    {},
+    { provider: 'native', parameters: { replay_args: { workflow_id: 'w', prompt: 'Un renard 🦊', seed: 4, series: 3, reuse_output: 'x', loras: [{ name: 'a', strength: 0.5 }] }, user_overrides: { seed: 9, steps: 8 } } },
+    { provider: 'native', parameters: { replay_args: { workflow_id: 7 } } },
+    { provider: 'comfy', parameters: { replay_args: { workflow_id: 'w' } } },
+    { provider: 'native', parameters: { replay_args: { workflow_id: 'w' }, maquette: { frames: 3 } } },
+    { provider: 'native', parameters: { replay_args: 'abc', user_overrides: [1, 2] } },
+    { provider: 'native', parameters: { replay_args: null, user_overrides: null } },
+    {
+      parameters: {
+        width: 768,
+        height: 448,
+        refilm: { camera: { azimuth: 30, elevation: 10, distance: 1 }, camera_start: { azimuth: 0, elevation: 0 }, pivot: { x: 0.5, y: 0.5 } },
+        references: [{ role: 'start_image', output_id: 'z' }, { role: 'refilm_source', output_id: 'o', output_index: 2, output_conversation: 'c' }],
+      },
+    },
+    { parameters: { width: 768.5, height: 448, refilm: { camera: [1, 2] }, references: [{ role: 'refilm_source', output_id: 'o', output_index: 0 }] } },
+    { parameters: { refilm: { camera: 'abc' }, references: [{ role: 'refilm_source', output_id: '' }] } },
+    { parameters: { refilm: {}, references: [{ role: 'refilm_source', output_id: 'o' }] } },
+  ];
+  for (const fiche of fiches2) {
+    ajouter('remakeHeld', refaire.remakeHeld, fiche);
+    ajouter('refilmAgain', refaire.refilmAgain, fiche);
+    ajouter('remakeArgs', refaire.remakeArgs, fiche);
+    ajouter('remakeOverrides', refaire.remakeOverrides, fiche);
+  }
+  for (const nom of [...Object.keys(families()), 'nope', undefined])
+    for (const references of [[], [{ role: 'start_image' }], [{ role: 'source' }], [{ role: 'video' }], [{ role: 'clip' }], [null], [{}]])
+      ajouter('remakeVerb', refaire.remakeVerb, { parameters: { references } }, { pipeline: nom });
+
+  // ------------------------------------------------------------------ la maquette
+  const maquette = await module('lib/maquette.mjs');
+  const imagePng = (width, height, abime = '') => {
+    const bytes = Buffer.alloc(45);
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(bytes);
+    bytes.writeUInt32BE(13, 8);
+    bytes.write(abime || 'IHDR', 12, 'latin1');
+    bytes.writeUInt32BE(width, 16);
+    bytes.writeUInt32BE(height, 20);
+    return bytes;
+  };
+  const corps = (images, longueur = image => image.length) =>
+    Buffer.concat(images.flatMap(image => { const l = Buffer.alloc(4); l.writeUInt32BE(longueur(image)); return [l, image]; }));
+  const lots = [
+    corps([imagePng(960, 544), imagePng(960, 544), imagePng(960, 544)]),
+    corps([imagePng(960, 544)]),
+    corps([imagePng(960, 544), imagePng(960, 512)]),
+    corps([imagePng(64, 64), imagePng(64, 64)]),
+    corps([imagePng(63, 64), imagePng(63, 64)]),
+    corps([imagePng(32, 32), imagePng(32, 32)]),
+    Buffer.concat([corps([imagePng(960, 544), imagePng(960, 544)]), Buffer.from([0, 0])]),
+    Buffer.concat([corps([imagePng(960, 544), imagePng(960, 544)]), Buffer.from([0, 0, 0, 1])]),
+    corps([imagePng(960, 544), Buffer.from('not a picture at all, nor a header')]),
+    corps([imagePng(960, 544), imagePng(960, 544, 'IDAT')]),
+    corps([imagePng(960, 544), imagePng(960, 544)], image => image.length + 10),
+    corps([imagePng(960, 544), imagePng(960, 544).subarray(0, 32)]),
+    corps(Array.from({ length: 481 }, () => imagePng(64, 64))),
+    corps(Array.from({ length: 482 }, () => imagePng(64, 64))),
+    Buffer.alloc(0),
+  ];
+  for (const lot of lots) ajouter('readFrames', octets => { const lu = maquette.readFrames(Buffer.from(octets)); return { frames: lu.frames.length, width: lu.width, height: lu.height }; }, [...lot]);
+  for (const source of [{ resource: 'r' }, { resource: 3, output: 'o' }, { output: 'o', index: 1, conversation: 'c' }, { output: 'o', index: 1.5, conversation: 7 }, { output: 'o', index: 0 }, { attachment: 'a' }, {}, null])
+    ajouter('sourceRef', maquette.sourceRef, source);
+
+  // ------------------------------------------------------------------ la lecture d'un plan de la Bobine
+  const { readArrangement } = await module('public/montage-arrange.mjs');
+  for (const reponse of reponsesDePlan()) ajouter('readArrangement', readArrangement, reponse);
+
+  // ------------------------------------------------------------------ l'annonce d'une vidéo
+  const { briefMissing, seenBefore } = await module('lib/video-brief.mjs');
+  const aleatoire = graine();
+  for (let essai = 0; essai < 3000; essai++) {
+    const { messages, appel } = conversationAuHasard(aleatoire);
+    ajouter('briefMissing', briefMissing, messages, appel, { talked: aleatoire() < 0.5 });
+    if (essai % 3 === 0) ajouter('seenBefore', seenBefore, messages, appel);
+  }
+  return cas;
+}
+
+/** Un tirage au hasard répétable (mulberry32). */
+export function graine(depart = 20261215) {
+  let etat = depart >>> 0;
+  return () => {
+    etat = (etat + 0x6d2b79f5) >>> 0;
+    let x = etat;
+    x = Math.imul(x ^ (x >>> 15), x | 1);
+    x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Une conversation tirée au hasard parmi les morceaux des essais de lib/video-brief.mjs, et un appel de vidéo. */
+function conversationAuHasard(aleatoire) {
+  const choisir = liste => liste[Math.floor(aleatoire() * liste.length)];
+  const verbes = ['create_video', 'extend_video', 'replace_character', 'create_image', 'upscale'];
+  const arguments_ = [
+    { prompt: 'A girl on a swing.', duration: 5, start_image: { output: 'run-1' } },
+    { start_image: { output: 'run-1' }, duration: 5.0, prompt: 'A girl on a swing.' },
+    { prompt: 'A girl on a swing.', duration: 8 },
+    { prompt: 'p', reference: [{ output: 'a' }, { output: 'b' }] },
+    { prompt: 'p', reference: [{ output: 'b' }, { output: 'a' }] },
+    { prompt: 'x', reuse_output: 'run-1' },
+  ];
+  const ids = ['a', 'b', 'c', undefined, null];
+  const statuts = ['denied', 'waiting_for_user', 'success', 'generated', 'cancelled', 'error', 'nothing_generated', 'missing_file'];
+  const appelDe = () => {
+    const id = choisir(ids);
+    return { ...(id === undefined ? {} : { id }), type: 'function', function: { name: choisir(verbes), arguments: aleatoire() < 0.1 ? 'pas du JSON' : JSON.stringify(choisir(arguments_)) } };
+  };
+  const morceaux = [
+    () => ({ role: 'user', content: choisir(['go', 'une vidéo', 'oui vas-y', '  ']) }),
+    () => ({ role: 'user', internal: true, content: 'Copies.' }),
+    () => ({ role: 'user', content: [{ type: 'text', text: 'une vidéo' }, { type: 'image_url', image_url: { url: 'x' } }] }),
+    () => ({ role: 'assistant', content: choisir(['Plan : … Go ?', '', '  ', 'Bonjour !']) }),
+    () => ({ role: 'assistant', content: '', tool_calls: [appelDe()] }),
+    () => ({ role: 'assistant', content: 'Elle pointe à droite.', planned: choisir([true, false, 'oui']), tool_calls: [appelDe(), appelDe()] }),
+    () => ({ role: 'assistant', content: 'x', tool_calls: [] }),
+    () => {
+      const id = choisir(ids);
+      return { role: 'tool', ...(id === undefined ? {} : { tool_call_id: id }), content: JSON.stringify({ status: choisir(statuts), ...(aleatoire() < 0.2 ? { unanswered: true } : {}) }) };
+    },
+    () => ({ role: 'tool', tool_call_id: choisir(['a', 'b']), content: [{ type: 'text', text: '"status" : "success"' }] }),
+  ];
+  const longueur = Math.floor(aleatoire() * 10);
+  const messages = Array.from({ length: longueur }, () => choisir(morceaux)());
+  return { messages, appel: appelDe() };
+}
+
+/** Des réponses de modèle à l'arrangeur : bonnes, coupées, bavardes, champs en trop, nombres en texte, boucles. */
+export function reponsesDePlan() {
+  const noms = ['prise 3', 'Prise 3', 'take 3', '#3', 3, 3.0, 'PRISE #3', ' prise n°3 ', 'prise3', 'image prise 3', 'vidéo prise 3', 'TA\u212aE 3', 'ref2', 'la fusée', 'surprise 3', 'prise 3 de la fusée', 3.5, -1, {}, [], true, null, '', 'none', 'Aucune', 'rien', 'prise ٣', 'prise ３', 'n° 12', 'No. 7', 'take n°4', 'prise 1234567890', '  #  8  '];
+  const secondes = [4, 4.5, '4', '4 s', '4,5', '4.5s', '5 secondes', ' 6 sec ', 90, -3, 0, '', 'environ 4 s', 'quatre', '4 min', true, [4], null, '4 ſ', '4 SECS', '4 Seconds', '٤', '1e3', '00012'];
+  const liens = ['suite', 'Suite', 'continuation', ' CONTINUE ', 'cut', 'coupe', null, true, 'SUİTE', 'suiTe\n'];
+  const blocs = [4, '4', 'bloc 4', 'block #4', '#4', 4.5, -2, 'quatre', null, true, 'BLOC 4', 'blo\u212a 4', '  4  ', '٤'];
+  const textes = ['Ce qui se passe.', '  La mer.  ', '...', '…', '. … .', '', 'a'.repeat(700), coupeDans(600), 'Un rond } {', 'Il dit "non".', 3, null, 'Été 🌞 à la plage'];
+  const plans = [];
+  for (const [rang, nom] of noms.entries()) {
+    plans.push({ add: [{ take: nom, seconds: secondes[rang % secondes.length] }] });
+    plans.push({ add: [{ text: textes[rang % textes.length], seconds: secondes[(rang + 3) % secondes.length], link: liens[rang % liens.length], start: nom, end: noms[(rang + 5) % noms.length] }] });
+  }
+  for (const [rang, s] of secondes.entries()) plans.push({ say: 'Ok.', add: [{ text: 'La mer.', seconds: s, link: liens[rang % liens.length] }] });
+  for (const [rang, b] of blocs.entries()) plans.push({ say: 'Voilà.', fill: [{ block: b, text: textes[rang % textes.length] }, 'bloc 3', null] });
+  plans.push(
+    { say: 'J’ai ajouté trois prises.', fill: [{ block: 4, text: 'Dans cette prise.' }], add: [{ text: 'Ce qui se passe.', seconds: 4, link: 'cut', start: 'prise 3', end: null }, { take: 'prise 9', seconds: 3 }] },
+    { say: '  ' + 'b'.repeat(500), mood: 'calme', add: [{ text: 'x', camera: 'drone' }], fill: [{ block: 1, text: 'y', color: 'rouge' }] },
+    { say: 'Ok', add: 'prise 3', fill: 4 },
+    { add: { text: 'La mer.' } },
+    { say: 4, add: 'prise 3' },
+    { say: coupeDans(400) },
+    { say: 'Trop.', add: Array.from({ length: 30 }, (_, rang) => ({ text: 'Plan ' + rang })) },
+    { plan: { say: 'Dedans.' } },
+    { note: 1 },
+  );
+  const reponses = [];
+  for (const plan of plans) {
+    const json = JSON.stringify(plan);
+    reponses.push(json, JSON.stringify(plan, null, 2), 'Voici le plan :\n```json\n' + json + '\n```\nBonne création !');
+  }
+  const json = JSON.stringify(plans.at(-9));
+  reponses.push(
+    'D’accord. ' + json + ' Voilà ce que je propose.',
+    'Je propose {trois plans} : ' + json,
+    '{"note": 1} puis ' + json,
+    json + '\n' + JSON.stringify({ say: 'Un autre.' }),
+    'Plan : {"say": "Il dessine {une étoile} et \\"}\\".", "add": [{"text": "Un rond } {", "seconds": 2}]} Fin.',
+    '{"say": "Ok", "add": [{"text": "La mer, au loin.", "seconds": 3,},],}',
+    '{"say": "Ok", "add": [{"text": "a , ]", "seconds": 3 ,\n }\t,\r\n] ,}',
+    '{"say": "Ok",}',
+    // Coupées en route (max_tokens), à chaque dixième de leur longueur.
+    ...[0.1, 0.3, 0.5, 0.7, 0.9, 0.99].map(part => json.slice(0, Math.floor(json.length * part))),
+    // Des boucles de répétition : un plan qui ne se ferme jamais, ou se ferme après.
+    '{"say": "Ok", "add": [' + '{"text": "La mer.", "seconds": 5}, '.repeat(200),
+    '{"say": "Ok", "add": [' + '{"text": "La mer.", "seconds": 5}, '.repeat(40) + '{"text": "Fin."}]}',
+    'La mer. '.repeat(300),
+    '{'.repeat(70) + json,
+    '{"a": '.repeat(70) + json,
+    '{"say": "\\ud83c\\udfac et \\ud83c"}',
+    '{"say": "x", "say": "y"}',
+    '{"1": {"say": "un"}, "say": "deux"}',
+    '{"say": 1e400}',
+    '<think>{"say": "réflexion"}</think>' + json,
+    '',
+    'Je ne peux pas faire ça.',
+    '```json\n```',
+    '[1, 2, 3]',
+    '{}',
+    '{ say: "non" }',
+    null,
+    42,
+    { say: 'Un objet, pas un texte.' },
+  );
+  return reponses;
+}

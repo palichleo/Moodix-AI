@@ -13,6 +13,7 @@
 pub mod appel;
 pub mod appel_refuse;
 pub mod avis;
+pub mod camera;
 pub mod catalogue;
 pub mod citees;
 pub mod corps;
@@ -35,3 +36,6 @@ pub mod table;
 pub mod textes;
 pub mod transcription;
 pub mod valeur;
+
+// Les passages dédiés du modèle de chat : des demandes à part, avec leur propre consigne.
+pub mod passages;

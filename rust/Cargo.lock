@@ -1420,12 +1420,18 @@ name = "moodix-agent"
 version = "0.7.0-dev"
 dependencies = [
  "fancy-regex",
+ "hex",
  "moodix-core",
  "moodix-models",
  "moodix-store",
+ "regex",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
  "unicode-normalization",
+ "uuid",
 ]
 
 [[package]]
