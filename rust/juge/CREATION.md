@@ -9,6 +9,8 @@ pendant cette relecture, ou pourquoi il est sans objet. « Dans le code, sans es
 Abréviations :
 - **Grille** : `rust/outils/comparer-creation.mjs` (le travail reçu par le moteur, la proposition montrée et la fiche de
   la prise rangée, ancien contre nouveau au caractère près), suivie du cas.
+- **Suites** : le même outil, des suites d'étapes sur une même proposition (la demande, des changements sur sa carte,
+  « Générer », « Relancer », « Modifier », « Refaire »), comparées après chaque étape, suivies du nom de la suite.
 - **creation.rs** : `moodix-create/tests/creation.rs` ; **cloud_et_creation.rs**, **distant_*.rs** : même dossier.
 - **Juge** : le scénario `creation` du juge (`rust/juge/scenarios/creation.mjs`), les deux serveurs comparés.
 - **Porté** : essai écrit pendant cette relecture (dans creation.rs sauf mention).
@@ -34,9 +36,9 @@ Abréviations :
 | cancelling a pending approval releases its reference copies and prevents later execution | Dans le code (`arreter` retire la proposition ; les copies ne se font qu'à l'acceptation), sans essai. |
 | an active resource is passed as its original file, and deactivating it before execution keeps the model loaded | Grille (références) ; `verifier_les_references` avant la carte, sans essai à part. |
 | a verb with no matching workflow explains which inputs are available | `moodix-agent::catalogue` (route), juge `creation`. |
-| an image the user named and a proposal leaves out is said on it, until it is given | Dans le code (`citees`, `entrees.rs`), essais unitaires `entrees.rs` (`une_raison_apres_deux_points`) ; le cas entier sans essai. |
-| a workflow that takes no image says so of the image the user named | Idem. |
-| (0.6.208) an image named and left out keeps its number | Idem. |
+| an image the user named and a proposal leaves out is said on it, until it is given | Suites (« nommée : … » : la note et `cited` à travers prompt, image ajoutée puis retirée, modèle changé) ; « jusqu’à ce qu’elle soit donnée » : non (aucune référence dans le projet factice). |
+| a workflow that takes no image says so of the image the user named | Suites (« nommée : par un modèle qui ne prend pas d’image »). |
+| (0.6.208) an image named and left out keeps its number | Suites (« nommée : … » : `reference` gardé dans `cited.left`). |
 | (0.6.209) an image named and left out comes with a picture of it | Dans le code (`Monde::apercu`), sans essai. |
 | between two images of a series the chat model stays out and the generator keeps its models | **Porté** `l_image_suivante_d_une_serie_attend_le_modele_de_chat_qui_revient` (hors de la carte entre deux images). |
 | a series that stops before its last image gives the chat model back at once | Dans le code (`finir_serie`, `arreter`, `devoir`) ; le minuteur : essai ci-dessus ; l'échec et la page : sans essai. |
@@ -47,7 +49,7 @@ Abréviations :
 | a failed creation made again by itself is no longer an image of its series | **Porté** `relancer_une_image_de_serie_ratee_la_fait_seule_et_modifier_attend_generer`. |
 | (0.6.558) « Modifier la proposition » of a failed take waits for « Générer » | **Porté** (même essai). |
 | a call gets an identifier of its own in its conversation (0.6.87) | **Porté** (même essai : un appel neuf) ; le cas des messages : `demande.rs` (`dans_les_messages`), sans essai. |
-| a call gets an identifier of its own against the takes of its conversation (0.6.88) | Dans le code (`prise_de_l_appel`), sans essai. |
+| a call gets an identifier of its own against the takes of its conversation (0.6.88) | Suites : chaque nouvelle demande d’un cas reprend l’identifiant d’une prise déjà faite, et en reçoit un neuf. |
 | a proposal changed on its card is kept when what it says of a named image cannot be read (0.6.310) | Dans le code (`revision.rs`), sans essai. |
 | a creation stopped while the engine is checked is said stopped (0.6.314) | **Porté** `arretee_pendant_la_verification_du_moteur_est_dite_arretee`. |
 | a take the history could not keep is said by what it is (0.6.402) | Dans le code (`ranger`), sans essai. |
@@ -65,13 +67,13 @@ Abréviations :
 | the time of a take is counted by the server from the go to its file written (0.6.93) | creation.rs (même essai : `generation_time.total_ms`) ; repris au lancement : `une_prise_faite_quand_le_serveur_est_tue_est_retrouvee_au_lancement`. |
 | native video approval shows the resolved fixed stage and cannot use global image authorization | Grille (vidéos : profil montré) ; **porté** `un_son_et_une_video_demandent_chacun_leur_confirmation`. |
 | native continuation stages the original video instead of a sampled image | Grille (« suite », « suite 6 s »). |
-| draft promotion retains seed and writable choices while final profile remains reviewable | Dans le code (`#draftToPromote` : `demande.rs`), pas dans la grille, sans essai. |
+| draft promotion retains seed and writable choices while final profile remains reviewable | Suites (« brouillon promu », « … : appel invalide », « … par Moodix AI », « brouillon d’une suite, promu », « styles : brouillon promu » : graine, durée, LoRA repris, version finale tenue, puis « Relancer » et « Refaire »). |
 | an enhanced prompt is kept with the image, and only when enhancement ran | Dans le code (`ranger` : `utilise` seulement avec `expandPrompt`), sans essai. |
-| an image attached in the chat is upscaled from the file the user gave | Dans le code (`entrees.rs`, `original`), sans essai. |
+| an image attached in the chat is upscaled from the file the user gave | Suites (« jointe : agrandie ») ; « Refaire » d’une telle prise : **corrigé** (défaut de l’ancien code, PORTAGE.md), creation.rs `refaire_une_prise_partie_d_une_image_jointe_reprend_son_original`. |
 | a source the worker refuses fails before the chat model is unloaded, and its staged copy is removed | Dans le code (`verifier` du moteur dans `preparer_le_travail`, `liberer_les_copies`), sans essai. |
 | a sound is always confirmed with its token, runs as audio and is saved as audio | **Porté** `un_son_et_une_video_demandent_chacun_leur_confirmation` ; grille (son). |
 | a character replaced in a video runs by itself like the other videos, unless the user asked to confirm each | Dans le code (`part_seule`), sans essai. |
-| a video made in another conversation of the project is continued from its own conversation | Dans le code (`entrees.rs`, `output_conversation`), sans essai. |
+| a video made in another conversation of the project is continued from its own conversation | Suites (« autre conversation : … » : suite, de Moodix AI, agrandie puis suite, ajoutée sur la carte). |
 | a generation the card has no memory for fails in the user's words, the chat model given back | `moodix-engines` `echec.rs` (les mots) ; le modèle rendu : `rendre_apres`, sans essai. |
 | (0.6.612) « Refaire »: the same creation from its own record, a new seed | `moodix-agent::passages::refaire` (3 essais) ; le chemin du créateur : juge `creation`. |
 
@@ -79,43 +81,43 @@ Abréviations :
 
 | Ancien essai | Où en Rust |
 |---|---|
-| the call the schema of create_video demands promotes a draft | Dans le code (`demande.rs`), sans essai. |
+| the call the schema of create_video demands promotes a draft | Suites (« brouillon promu… »). |
 | the card of a continuation by LTX 2.5 shows and takes what the model may pass | Grille (« suite ») ; `moodix-agent::catalogue`. |
-| inputs a family does not combine are refused on the card, and held greyed (MiniMax) | Dans le code (`entrees::tenues`, `revision.rs`) ; grille (« Moodix AI · vidéo, sujets »). |
-| an input changes role under the name of the slot or of the verb's role | Dans le code (`revision.rs`, `#moveReferences`), sans essai. |
-| a clip upscaled or smoothed in its own conversation is traced back to its original | Dans le code (`entrees.rs`, `#continuationOrigin`), sans essai. |
+| inputs a family does not combine are refused on the card, and held greyed (MiniMax) | Suites (« ajout : ensemble refusé (MiniMax) », « modèle : image de début tenue et grisée », « … grisée puis remise »). |
+| an input changes role under the name of the slot or of the verb's role | Suites (« rôles : … » : `start_image`, `start`, `end`, `msr_image`, deux à la fois, plus de place, index absent). |
+| a clip upscaled or smoothed in its own conversation is traced back to its original | Suites (« origine : … », « suite : d’une vidéo agrandie faite ici »). |
 | a length the model made up is dropped when the only numbers name a reference, a take or a format | `moodix-agent::longueur` (`ce_qui_nomme_n_est_pas_une_longueur`). |
 | the format of a clip follows the image it starts from | Grille (« image de début »). |
-| an image joined to the message, given the role of first frame on the proposal, gives the clip its format | Dans le code (`revision.rs`), sans essai. |
+| an image joined to the message, given the role of first frame on the proposal, gives the clip its format | Suites (« jointe : sujet devenu image de début, le format la suit »). |
 | the lengths told to the model before a continuation are those a continuation adds | Grille (« suite 6 s ») ; `moodix-agent::catalogue` (`lengths`). |
 | a frame only means something for a video: an image reference named with one is passed as its file | Dans le code (`entrees::images_fixes`), sans essai. |
 | the record of an upscale or a smoothing keeps the size, the rate and the frame count the engine reports | Grille (« upscale », « interpolate » : la fiche) ; `ranger` (`faits`). |
 | a seed typed on a proposal stays the user's through the changes that follow | Grille (« taille changée » garde la graine) ; `seed_given` (`changes`). |
 | the LoRAs of the user shown with a proposal go with it | Grille (« LoRA ») ; `styles.rs` (`les_notes_des_styles`). |
 | an image made from another keeps its format | Grille (« image à modifier »). |
-| the last image of a video take starts a new clip: read once, kept as a reference | Dans le code (`entrees::image_fixe`, `moodix-media::image_fixe`), essais de `image_fixe.rs` (l'image elle-même) ; le reste sans essai. |
+| the last image of a video take starts a new clip: read once, kept as a reference | Le refus quand elle ne se lit pas : suites (« suite : de l’image d’une vidéo faite ») ; l’image lue et gardée : `image_fixe.rs` ; le reste sans essai. |
 | a first or last image in every role that takes an image | Grille (« début et fin ») ; le reste dans le code. |
-| a frame named on an image is the image itself; a picture that cannot be read is said before | Dans le code (`entrees.rs`), sans essai. |
-| a creation asked in the Chat is made with the LoRAs saved for its model; never one asked in the Studio | Dans le code (`styles::styles_retenus`), sans essai. |
+| a frame named on an image is the image itself; a picture that cannot be read is said before | Suites (« image d’une image : elle-même », un `frame` inconnu refusé) ; l’image illisible : sans essai. |
+| a creation asked in the Chat is made with the LoRAs saved for its model; never one asked in the Studio | Suites (« gardés : … » : ceux du modèle choisi sur la carte, jamais ceux de l’autre ; jamais pour une suite ; retirés à la main) ; « jamais dans le Studio » : le drapeau de l’appelant (`gardes`). |
 | every image of a series asked in the Chat has the LoRAs saved for its model | Dans le code (`Serie::styles`), sans essai. |
 | a LoRA saved for a model whose file is gone is left out, and the proposal says which | `styles.rs` (`les_notes_des_styles`). |
-| a draft promoted to its final keeps the LoRAs of the user | Dans le code, sans essai. |
+| a draft promoted to its final keeps the LoRAs of the user | Suites (« styles : brouillon promu »). |
 | a length asked in seconds is counted at the rate of the profile the clip is made with | Grille (« 16:9 et 5 s », « 9:16 et 30 s ») ; `moodix-models` (`le_resolveur…`). |
 | Krea 2: the denoise passed with an image to modify stays from 0.6 to 0.7 | `moodix-models` `le_debruitage_de_krea_ne_vaut_qu_avec_une_image_a_modifier` ; grille (« image à modifier »). |
-| a continuation the user did not ask for, of a take that cannot be made again, is sent back (0.6.113) | `moodix-agent::suite` (`suite_non_demandee`) ; le renvoi : `demande.rs`, sans essai. |
-| a continuation nobody asked for is proposed as the new video it stands for (0.6.114) | Dans le code (`comme_nouvelle_video`), sans essai. |
+| a continuation the user did not ask for, of a take that cannot be made again, is sent back (0.6.113) | `moodix-agent::suite` (`suite_non_demandee`) ; le renvoi : suites (« suite non demandée : d’une image »). |
+| a continuation nobody asked for is proposed as the new video it stands for (0.6.114) | Suites (« suite non demandée : une nouvelle vidéo » : puis modèle changé, relancée, refaite ; « suite demandée »). |
 | (0.6.211) the camera chosen in the Studio: its sentence after the prompt of the job | Grille (« caméra ») ; `camera.rs` (`la_phrase_suit_le_prompt`). |
 | (0.6.521) the angle of an image set on the ball of the Studio | Grille (« angle ») ; `camera.rs` (`l_angle_d_une_image`). |
-| the model of a video of Moodix AI chosen in its card: what it does not take stays greyed (0.6.476) | Dans le code (`revision.rs` `#rechoose`), sans essai. |
-| the × of the card takes an image out of it (0.6.476) | Dans le code (`#removeInput`), sans essai. |
-| a model of the card that is not on this computer: its download offered (0.6.476) | Dans le code (`Vie::AttendTelechargement`, `Monde::offre`), sans essai. |
-| (0.6.479) a model of the card lacking only the engine | Dans le code, sans essai. |
-| a model the card cannot take is refused in its words, the proposal kept (0.6.476) | Dans le code, sans essai. |
+| the model of a video of Moodix AI chosen in its card: what it does not take stays greyed (0.6.476) | Suites (« modèle : … », et ~150 suites tirées de Moodix AI). |
+| the × of the card takes an image out of it (0.6.476) | Suites (« retrait : de chaque façon », « … tenue et grisée » : `{ held: n }`). |
+| a model of the card that is not on this computer: its download offered (0.6.476) | Suites, monde « manque » (« télécharger : … » : l’offre, puis un autre modèle, « Relancer », « Refaire »). |
+| (0.6.479) a model of the card lacking only the engine | Suites, monde « manque » (pi H3 n’attend que son moteur). |
+| a model the card cannot take is refused in its words, the proposal kept (0.6.476) | Suites (Wan 2.2 sans image de début, sans la carte qu’il faut ; la proposition reste et se change encore). |
 | an image of Moodix AI whose model does not take every image given: said in its notes and its record | Grille (« Moodix AI · image, une référence » : notes et `routing_notes`). |
 | a video of Moodix AI is made by LTX 2.5, never by MiniMax H3 Omni in its place (0.6.493) | Grille (« Moodix AI · vidéo… », cinq cas). |
 | what no model here takes whole is proposed, not refused in the words of the router (0.6.493) | Grille (« Moodix AI · vidéo, sujets ») ; le téléchargement : sans essai. |
-| a proposal whose card downloads a model waits for its files, then is made for it; else it expires | Dans le code (`Vie::AttendTelechargement`, 24 h), sans essai. |
-| the length, the seed and the version chosen on the card stay through the changes of its model | Dans le code (`#rechoose`), sans essai. |
+| a proposal whose card downloads a model waits for its files, then is made for it; else it expires | L’offre et la proposition qui attend : suites (monde « manque ») ; faite pour lui quand les fichiers sont là (`foreseen`), expirée après 24 h : sans essai. |
+| the length, the seed and the version chosen on the card stay through the changes of its model | Suites (« modèle : graine, version, durée gardées », « … durée choisie sur la carte », « … sans version (Wan 2.2) puis avec »). |
 | a model greyed in the list of the card is never the one the bubble of an input says to choose | `moodix-agent::catalogue` (`leftWhy`), sans essai à part. |
 | (0.6.549) the maquette of the Studio: asked by hand, its guide given first, read by the job | `moodix-server/tests/creation.rs` `la_maquette_dit_ce_qui_lui_manque_et_refuse_en_mots`, `moodix-agent::passages::maquette` (6) ; le guide lu par le travail : `travail_du_moteur`, sans essai. |
 | (0.6.690) the « Toujours » of the Distribution, before the camera, kept beside the prompt | Grille (« distribution ») ; `distribution.rs` (2). |
@@ -171,18 +173,18 @@ Abréviations :
 | a continuation stays in the workflow, or the model family, that made its source | Grille (« suite », « Moodix AI · suite »). |
 | a continuation is generated at its source size, whatever the draft/final profile | Grille (« suite » : taille de la source). |
 | the approval card shows the source size and the job carries it | Grille (proposition et travail). |
-| the user revises a proposal in place: own values, same seed, size still locked to the source | Dans le code (`revision.rs`), pas dans la grille, sans essai. |
-| extending an upscaled then smoothed video continues the clip it was made from | Dans le code (`#continuationOrigin`), sans essai. |
-| a slow-motion video is its own source; a frame rate the model cannot join is refused | Dans le code, sans essai. |
-| a continuation also takes subject references, never a first or last frame | Dans le code (`entrees.rs`), sans essai. |
-| the next shot of a final video is final too, unless the model says otherwise | Dans le code, sans essai. |
-| the user gives an input another role: a subject reference becomes the first frame, its LoRA goes | Dans le code (`revision.rs`), sans essai. |
-| an image put in a case of the card joins the proposal | Dans le code (`#addReference`), sans essai. |
+| the user revises a proposal in place: own values, same seed, size still locked to the source | Suites (« suite : rien à la fin, la vidéo reste », « autre conversation : suite »). |
+| extending an upscaled then smoothed video continues the clip it was made from | Suites (« origine : agrandie puis adoucie »). |
+| a slow-motion video is its own source; a frame rate the model cannot join is refused | L’origine retrouvée : suites (« origine : adoucie… ») ; la cadence refusée : sans essai (le moteur factice ne dit pas de cadence). |
+| a continuation also takes subject references, never a first or last frame | Suites (« suite : rien à la fin, la vidéo reste »). |
+| the next shot of a final video is final too, unless the model says otherwise | Suites (« suite : d’une vidéo faite ici, en version finale »). |
+| the user gives an input another role: a subject reference becomes the first frame, its LoRA goes | Suites (« rôles : sujets en début puis fin », « vidéo : images déplacées, puis refaite » : le LoRA des sujets part). |
+| an image put in a case of the card joins the proposal | Suites (« ajout : chaque case, puis remplacée », et les suites tirées). |
 | a size the workflow sets takes the format of the image the video starts from | Grille (« image de début »). |
 | an image to modify gives Krea 2 its format among the sizes of Krea 2 (0.6.92) | Grille (« image à modifier » de Krea 2). |
 | a proposal follows its start image, the format the model names, and keeps it across versions | Grille (« image de début », « version finale »). |
 | video tools offer a picture format when the workflow sets its own size, never for a continuation | `moodix-agent::catalogue`, sans essai à part. |
-| a continuation asked by hand may arrive on an end image, in the slot of LTX 2.5 (0.6.152) | Dans le code, sans essai. |
+| a continuation asked by hand may arrive on an end image, in the slot of LTX 2.5 (0.6.152) | Suites (« suite à la main, avec une image de fin »). |
 
 ## tests/camera.mjs (6)
 
@@ -225,8 +227,13 @@ Abréviations :
 - Défaut trouvé par ces essais et corrigé : « Arrêter » pendant « Toujours » déchargeait le modèle de chat
   (`arreter_avant_la_carte_ne_decharge_jamais_le_modele_de_chat`).
 - Le reste des essais portés passe sur le code tel qu'il est.
-- Restent sans essai Rust à part, la règle étant portée dans le code : les révisions de la carte (changer de modèle,
-  de rôle, ajouter ou retirer une image, garder la graine, la durée et la version), les images nommées laissées de côté,
-  les vidéos d'origine retrouvées (agrandie, adoucie, d'une autre conversation), la promotion d'un brouillon, les LoRA
-  gardés d'un modèle dans le Chat, les modèles à télécharger depuis la carte. C'est la part la plus probable d'un oubli :
-  la grille ne compare que des propositions faites en une fois et une seule révision (taille, version, prompt).
+- Les révisions de la carte (le 15/12, suite de cette relecture) : la grille compare maintenant des **suites** d’étapes
+  sur la même proposition (**Suites** ci-dessus : `comparer-creation.mjs`, 94 écrites à la main pour chaque façon de
+  changer une proposition, et 520 tirées au hasard, graine fixe, de 2 à 6 révisions, « Générer », « Relancer »,
+  « Modifier », « Refaire »). Après chaque étape, la proposition montrée ou le refus et ses mots ; à « Générer », le
+  travail reçu par le moteur et la fiche de la prise. Résultat : 726 cas, 4 422 étapes comparées, 4 417 identiques au
+  caractère près, 5 écarts voulus (ci-dessous), aucun autre écart.
+- Un défaut de l’ancien code trouvé ainsi, non recopié (PORTAGE.md) : « Refaire » d’une prise partie d’une image jointe
+  au Chat échouait toujours ; le nouveau code reprend son original.
+- Restent sans essai : les images de série (`next`), une référence du projet nommée puis donnée, la cadence d’une suite
+  refusée, l’attente des fichiers d’un modèle à télécharger, les aperçus des entrées (aucun dans les mondes factices).

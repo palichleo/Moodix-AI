@@ -125,6 +125,20 @@ fn jamais() -> bool {
     false
 }
 
+/// Un port où personne n'écoute. Hors de la plage que le système donne d'office (49152 et plus sous Windows et Mac,
+/// 32768 et plus sous Linux) : un autre essai qui demande « n'importe quel port » ne peut pas le prendre entre-temps.
+fn port_libre() -> u16 {
+    static SUIVANT: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(0);
+    let depart = std::process::id() % 10_000;
+    loop {
+        let rang = SUIVANT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let port = 20_000 + ((depart + u32::from(rang)) % 10_000) as u16;
+        if TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            return port;
+        }
+    }
+}
+
 #[test]
 fn un_autre_service_sur_le_port_est_dit_et_rien_n_est_arrete() {
     let faux = Faux::new(|_, flux| json_ecrit(flux, 200, &json!({ "application": "different-service" })));
@@ -270,9 +284,7 @@ fn le_remplacant_part_une_fois_le_processus_de_l_ancienne_fini() {
 
 #[test]
 fn un_serveur_lent_a_ecouter_est_attendu_le_temps_donne() {
-    let ecoute = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = ecoute.local_addr().unwrap().port();
-    drop(ecoute);
+    let port = port_libre();
     let donnees = tempfile::tempdir().unwrap();
     let cible = cible(port, donnees.path());
     // Il n'écoute qu'une fois la première attente finie, puis encore un peu après : jamais d'avance sur elle, même
@@ -295,9 +307,7 @@ fn un_serveur_lent_a_ecouter_est_attendu_le_temps_donne() {
 
 #[test]
 fn un_serveur_qui_s_arrete_au_lancement_dit_sa_derniere_ligne() {
-    let ecoute = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = ecoute.local_addr().unwrap().port();
-    drop(ecoute);
+    let port = port_libre();
     let donnees = tempfile::tempdir().unwrap();
     let cible = cible(port, donnees.path());
     std::fs::create_dir_all(donnees.path().join("journaux")).unwrap();

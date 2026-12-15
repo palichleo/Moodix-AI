@@ -99,14 +99,28 @@ impl MoteurFaux {
         self.recus.lock().unwrap().clone()
     }
 
+    /// Une vidéo en MP4 dans son dossier (de quoi en faire la suite), le reste en PNG.
     fn ecrire(&self, travail: &Value) -> Value {
         let nom = travail.get("outputName").and_then(Value::as_str).unwrap_or("sans-nom");
-        let dossier = self.sorties.join("image");
+        let (sous_dossier, fin) = if travail.get("mediaType").and_then(Value::as_str) == Some("video") {
+            ("video", "mp4")
+        } else {
+            ("image", "png")
+        };
+        let dossier = self.sorties.join(sous_dossier);
         std::fs::create_dir_all(&dossier).unwrap();
-        std::fs::write(dossier.join(format!("{nom}.png")), PNG).unwrap();
+        std::fs::write(dossier.join(format!("{nom}.{fin}")), PNG).unwrap();
+        // La taille demandée (1 × 1 quand le travail n'en dit pas) : une vidéo faite ici se prolonge.
+        let cote = |cle: &str| {
+            travail
+                .get("parameters")
+                .and_then(|p| p.get(cle))
+                .and_then(Value::as_u64)
+                .unwrap_or(1)
+        };
         let resultat = json!({
             "jobId": travail.get("id"),
-            "outputs": [{ "filename": format!("{nom}.png"), "subfolder": "image", "type": "output", "width": 1, "height": 1 }],
+            "outputs": [{ "filename": format!("{nom}.{fin}"), "subfolder": sous_dossier, "type": "output", "width": cote("width"), "height": cote("height") }],
             "metadata": { "parameters": travail.get("parameters") },
         });
         std::fs::create_dir_all(&self.fiches).unwrap();
@@ -193,6 +207,10 @@ pub struct MondeFaux {
     pub chat: Arc<dyn ModeleDeChat>,
     /// Le temps que met la lecture d'un workflow (un disque lent).
     pub lecture: Mutex<std::time::Duration>,
+    /// Ce que « Télécharger » ferait venir d'un workflow livré qui n'est pas prêt (`offerOf`) ; rien sinon.
+    pub offre: Option<Value>,
+    /// Le dossier des LoRA de l'utilisateur (vide tant qu'un essai n'y met rien).
+    pub loras: PathBuf,
 }
 
 impl Monde for MondeFaux {
@@ -228,11 +246,11 @@ impl Monde for MondeFaux {
     }
 
     fn offre(&self, _workflow: Value) -> Futur<'_, Option<Value>> {
-        Box::pin(async { None })
+        Box::pin(async { self.offre.clone() })
     }
 
     fn dossiers_lora(&self) -> Vec<PathBuf> {
-        vec![self.fichiers.racine.join("loras")]
+        vec![self.loras.clone()]
     }
 
     fn moteur(&self) -> &dyn Moteur {
@@ -243,8 +261,11 @@ impl Monde for MondeFaux {
         self.chat.as_ref()
     }
 
+    /// Le moteur factice écrit une image sous le nom d'une vidéo : elle ne se lit pas.
     fn image_de_video(&self, _chemin: PathBuf, _laquelle: Laquelle) -> Futur<'_, Result<ImageFixe, Probleme>> {
-        Box::pin(async { Err(Probleme::new(Code::ErreurInattendue)) })
+        Box::pin(async {
+            Err(Probleme::new(Code::RaisonDite).avec("raison", "le fichier de cette vidéo est illisible"))
+        })
     }
 
     fn apercu(&self, _reference: &Map<String, Value>, _conversation: &str, _media: &str) -> Option<String> {
@@ -269,16 +290,32 @@ pub fn banc_dans(dossier: &Path) -> Banc {
 
 /// Un créateur sur ce dossier, avec ce modèle de chat.
 pub fn banc_avec_chat(dossier: &Path, chat: Arc<dyn ModeleDeChat>) -> Banc {
+    banc_complet(dossier, chat, None, None)
+}
+
+/// Un créateur sur ce dossier, où les familles de `capacites` sont dites comme elles (les autres prêtes), et où un
+/// workflow qui n'est pas prêt offre `offre` à télécharger.
+pub fn banc_dans_le_monde(dossier: &Path, capacites: Option<Map<String, Value>>, offre: Option<Value>) -> Banc {
+    banc_complet(dossier, Arc::new(PasDeModeleLocal), capacites, offre)
+}
+
+fn banc_complet(
+    dossier: &Path,
+    chat: Arc<dyn ModeleDeChat>,
+    dites: Option<Map<String, Value>>,
+    offre: Option<Value>,
+) -> Banc {
     let donnees = dossier.join("donnees");
     let sorties = dossier.join("sorties");
     std::fs::create_dir_all(&donnees).unwrap();
     let base = Base::ouvrir(&donnees.join("moodix.sqlite")).unwrap();
     let familles = Arc::new(familles::lire(&depot().join("runner/families")).unwrap());
-    let capacites: Map<String, Value> = familles
+    let mut capacites: Map<String, Value> = familles
         .manifestes
         .keys()
         .map(|nom| (nom.clone(), json!({ "ready": true })))
         .collect();
+    capacites.extend(dites.unwrap_or_default());
     let utilisateur = dossier.join("workflows");
     std::fs::create_dir_all(&utilisateur).unwrap();
     let catalogue = Catalogue::new(&utilisateur, Some(&depot().join("runner/workflows")));
@@ -305,6 +342,8 @@ pub fn banc_avec_chat(dossier: &Path, chat: Arc<dyn ModeleDeChat>) -> Banc {
         moteur: moteur.clone(),
         chat,
         lecture: Mutex::new(std::time::Duration::ZERO),
+        offre,
+        loras: dossier.join("loras"),
     });
     let file = File::new(None);
     let createur = Createur::new(
