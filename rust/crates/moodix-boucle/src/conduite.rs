@@ -1244,9 +1244,9 @@ impl Conduite {
         lire(ici, arguments).await
     }
 
-    /// Plusieurs prises lues ensemble (`outputs`) : ce que chacune est, et leurs images. La planche d'une seule image
-    /// (`contactSheet`) se dessinait dans la page ; ici, leurs images suivent une à une, comme la page le faisait
-    /// quand la planche ne se dessinait pas.
+    /// Plusieurs prises lues ensemble (`outputs`) : ce que chacune est, et une image de toutes, chacune sous son numéro
+    /// (`contactSheet`, dessinée par le serveur) ; quand elle ne se dessine pas, leurs images suivent une à une, comme
+    /// la page le faisait.
     async fn lire_des_prises(&mut self, appel: &str, prises: &[Value]) -> Result<(), Probleme> {
         let numeros: Vec<String> = prises
             .iter()
@@ -1325,9 +1325,28 @@ impl Conduite {
             let mut parties = vec![
                 json!({"type": "text", "text": format!("Planche des prises {} : chaque image sous son numéro. Copies compressées, pixels temporaires pour ce tour uniquement.", numeros_vus.join(", "))}),
             ];
+            let planche = self
+                .services
+                .creations
+                .planche(
+                    vues.iter()
+                        .map(|(p, lue)| {
+                            (
+                                format!("PRISE {}", moodix_agent::valeur::dit(p.get("take"))),
+                                lue.images[0].clone(),
+                            )
+                        })
+                        .collect(),
+                )
+                .await;
+            let images: Vec<String> = match planche {
+                Some(planche) => vec![planche],
+                None => vues.iter().map(|(_, lue)| lue.images[0].clone()).collect(),
+            };
             parties.extend(
-                vues.iter()
-                    .map(|(_, lue)| json!({"type": "image_url", "image_url": {"url": lue.images[0]}})),
+                images
+                    .iter()
+                    .map(|url| json!({"type": "image_url", "image_url": {"url": url}})),
             );
             self.messages
                 .push(json!({"role": "user", "internal": true, "outputId": id_sortie, "content": parties}));

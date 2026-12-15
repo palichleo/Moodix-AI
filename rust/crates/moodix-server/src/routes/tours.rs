@@ -271,6 +271,10 @@ impl Creations for CreationsDuServeur {
         async move {
             let Ok(etat) = self.etat() else { return Vec::new() };
             let id = fiche.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
+            // Une vidéo : le modèle regarde sa planche, que la page dessinait sans la garder ; faite ici, page ou non.
+            if fiche.get("mediaType").and_then(Value::as_str) == Some("video") {
+                return crate::routes::agent::faire_les_copies(&etat, conversation, &id).await;
+            }
             let fin = std::time::Instant::now() + COPIES_DE_LA_PAGE;
             loop {
                 let lues = crate::routes::agent::copies_gardees(&etat, conversation, &id).await;
@@ -283,6 +287,20 @@ impl Creations for CreationsDuServeur {
                 tokio::time::sleep(std::time::Duration::from_millis(300)).await;
             }
             crate::routes::agent::faire_les_copies(&etat, conversation, &id).await
+        }
+        .boxed()
+    }
+
+    fn planche(&self, prises: Vec<(String, String)>) -> BoxFuture<'_, Option<String>> {
+        async move {
+            let etat = self.etat().ok()?;
+            let ffmpeg = etat.ffmpeg.obtenir().await.ok()?;
+            let travail = etat.dossiers.donnees.join("tmp");
+            tokio::fs::create_dir_all(&travail).await.ok()?;
+            moodix_media::planche::planche_des_prises(&ffmpeg, &prises, &travail, &Annulation::new())
+                .await
+                .inspect_err(|probleme| tracing::info!("planche des prises non dessinée : {probleme}"))
+                .ok()
         }
         .boxed()
     }

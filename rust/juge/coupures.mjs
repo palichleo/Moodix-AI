@@ -92,8 +92,16 @@ const racine = await mkdtemp(join(process.env.MOODIX_JUGE_TEMP || tmpdir(), 'cou
 const dossiers = await preparer(join(racine, 'travail'), 'moteurs', { relais, faux: join(ici, 'faux') });
 const MODELES = process.env.MOODIX_JUGE_MODELES ?? '';
 if (MODELES) {
+  // Chaque vidéo faite est regardée par le modèle (sa planche, cas 21).
   const reglages = join(dossiers.donnees, 'generation.json');
-  await writeFile(reglages, JSON.stringify({ ...JSON.parse(await readFile(reglages, 'utf8')), modelsDir: MODELES }));
+  await writeFile(reglages, JSON.stringify({ ...JSON.parse(await readFile(reglages, 'utf8')), modelsDir: MODELES, reviewVideos: true }));
+}
+// Un modèle qui voit : un projecteur (factice) à côté de lui.
+{
+  const config = join(dossiers.donnees, 'config.json'),
+    projecteur = join(dossiers.modeles, 'LLMs', 'Juge', 'mmproj-juge.gguf');
+  await writeFile(projecteur, Buffer.from('GGUF\x03\0\0\0'));
+  await writeFile(config, JSON.stringify({ ...JSON.parse(await readFile(config, 'utf8')), projectorPath: projecteur }));
 }
 // Le faux service des créations cloud (Runware) : une vidéo y reste « processing » trois suivis (de quoi l'arrêter).
 const cloud = await lancerCloud(dossiers.journal, { polls: 3 });
@@ -452,6 +460,53 @@ else {
     const job = (await api.lire('/api/tools/job')).corps;
     verifier('une image après une création cloud : suivie jusqu’à sa fin, la dernière création dite', fin.etat === 'fini' && dit.status === 'success' && job?.cloud === undefined && job?.conversationId === conversation, `${fin.etat} ${fin.fin?.erreur ?? ''} ${dit.status}`);
     await seules(false);
+  }
+  // 20-21. Ce que le modèle regarde, dessiné par le serveur (la page fermée) : deux prises lues ensemble, une seule
+  // image (`contactSheet`) ; une vidéo faite, sa planche (`prepareStoryboard`).
+  {
+    const accordLocal = attente => ({ decision: 'execute', requestId: attente.requestId, approvalToken: attente.approvalToken, permission: 'once' });
+    // Les images du dernier message interne que le faux modèle a reçu avec `marque`.
+    const vues = async marque => {
+      const noms = (await readdir(join(dossiers.journal, 'llama'))).sort().reverse();
+      for (const nom of noms) {
+        const { adresse, corps } = JSON.parse(await readFile(join(dossiers.journal, 'llama', nom), 'utf8'));
+        if (!adresse.endsWith('/completions')) continue;
+        const message = JSON.parse(corps).messages?.findLast(m => Array.isArray(m.content) && m.content.some(p => p.type === 'text' && p.text.includes(marque)));
+        if (message) return message.content.filter(p => p.type === 'image_url').map(p => p.image_url.url);
+      }
+      return [];
+    };
+    // Le côté d'une image `data:` (PNG ou JPEG), lu dans son en-tête.
+    const largeur = adresse => {
+      const octets = Buffer.from(adresse.split(',')[1] ?? '', 'base64');
+      if (octets[0] === 0x89) return octets.readUInt32BE(16);
+      const sof = octets.findIndex((o, i) => o === 0xff && [0xc0, 0xc2].includes(octets[i + 1]));
+      return sof >= 0 ? octets.readUInt16BE(sof + 7) : 0;
+    };
+    await seules(true);
+    const conversation = numero(6);
+    const { corps: serie } = await api.tour(conversation, 'Deux variantes. ' + image('A lighthouse at dusk', ['A lighthouse at night, ' + DETAILS]));
+    const finSerie = await api.attendre(serie.id, ['fini', 'echec', 'interrompu'], 120000);
+    const ditSerie = await resultat(conversation);
+    const lue = (await api.lire(`/api/gallery/${conversation}`)).corps;
+    const numeros = (lue?.runs ?? []).flatMap(run => run.outputs ?? []).map(sortie => sortie.take).filter(Number.isInteger);
+    const { corps: lecture } = await api.tour(conversation, `Regarde-les. {{appel:local_read_output:${JSON.stringify({ takes: numeros })}}}`);
+    await api.attendre(lecture.id, ['fini', 'echec', 'interrompu'], 60000);
+    const planche = await vues('Planche des prises');
+    verifier('deux prises lues ensemble : une seule image, dessinée par le serveur', numeros.length === 2 && planche.length === 1 && largeur(planche[0]) === 664, `${finSerie.etat} ${ditSerie.made}/${ditSerie.asked} ${ditSerie.status ?? ''} ${numeros} ${planche.length}`);
+    await api.lire('/api/auto-launch', { media: 'video', on: true });
+    const { corps: video } = await api.tour(
+      conversation,
+      `Anime la prise ${numeros[0]}. {{appel:create_video:${JSON.stringify({ prompt: 'The lighthouse beam turns slowly over the calm sea, ' + DETAILS + ', the camera moves slowly and smoothly, ambient sound of waves, steady pace, no cuts', start_image: { take: numeros[0] } })}}}`,
+    );
+    const attente = await api.attendre(video.id, ['attente', 'fini', 'echec']);
+    if (attente.etat === 'attente') await api.lire(`/api/tours/${video.id}/reponse`, accordLocal(attente.attente));
+    const fin = await api.attendre(video.id, ['fini', 'echec', 'interrompu'], 120000);
+    const regardees = await vues('ce que tu viens de créer');
+    // La vidéo du faux moteur (64 × 64, une seconde) : quatre instants en deux sur deux, une planche de 1024 de côté.
+    verifier('une vidéo faite, la page fermée : le modèle regarde sa planche', fin.etat === 'fini' && regardees.length === 1 && largeur(regardees[0]) === 1024, `${fin.etat} ${fin.fin?.erreur ?? ''} ${regardees.length} ${regardees[0] ? largeur(regardees[0]) : ''}`);
+    await seules(false);
+    await api.lire('/api/auto-launch', { media: 'video', on: false });
   }
 }
 

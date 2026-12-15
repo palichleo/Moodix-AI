@@ -85,6 +85,9 @@ pub trait Creations: Send + Sync {
     fn refaire_les_copies<'a>(&'a self, conversation: &'a str, id: &'a str) -> BoxFuture<'a, ()>;
     /// Les copies réduites d'une prise pour le modèle (faites par la page, sinon ici) : rien quand il n'y en a pas.
     fn copies<'a>(&'a self, conversation: &'a str, fiche: &'a Value) -> BoxFuture<'a, Vec<String>>;
+    /// Plusieurs prises sur une image, chacune sous son numéro (`contactSheet`) : `(« PRISE n », sa copie)`. Rien
+    /// quand elle ne se dessine pas.
+    fn planche(&self, prises: Vec<(String, String)>) -> BoxFuture<'_, Option<String>>;
 }
 
 /// Sans créations (les essais qui n'en font pas) : chaque demande est refusée comme la création désactivée.
@@ -162,5 +165,9 @@ impl Creations for SansCreations {
 
     fn copies<'a>(&'a self, _conversation: &'a str, _fiche: &'a Value) -> BoxFuture<'a, Vec<String>> {
         async { Vec::new() }.boxed()
+    }
+
+    fn planche(&self, _prises: Vec<(String, String)>) -> BoxFuture<'_, Option<String>> {
+        async { None }.boxed()
     }
 }
