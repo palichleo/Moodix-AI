@@ -4,12 +4,13 @@
 //! - Windows : chaque programme entre dans un Job Object à lui, « tuer à la fermeture ». Il est créé suspendu et
 //!   n'est relâché qu'une fois dans le Job : il ne peut rien lancer avant d'y être. Le serveur mort, le système
 //!   ferme la poignée du Job et tue l'arbre entier. Aucune fenêtre de console ne s'ouvre.
-//! - Linux : le programme a son groupe de processus, et `PR_SET_PDEATHSIG` lui envoie `SIGKILL` à la mort du
-//!   serveur. Ce signal suit la mort du FIL qui a lancé l'enfant, pas celle du processus : tout lancement passe
-//!   donc par un fil à part qui vit autant que le programme. Limite : ce qu'il a lancé lui-même survit à un
-//!   plantage du serveur (l'arrêt ordinaire, lui, tue le groupe entier).
-//! - Mac (pas de `PDEATHSIG`) : le programme est lancé par `moodix garde <pid> -- programme …` (`garde`), un petit
-//!   processus de Moodix qui surveille le serveur et tue le groupe s'il disparaît. Écrit, jamais essayé sur un Mac.
+//! - Linux et Mac : le programme est lancé par `moodix garde <pid> -- programme …` (`garde`), un petit processus
+//!   de Moodix, chef d'un groupe neuf, qui surveille le serveur et tue le groupe entier s'il disparaît (rien ne
+//!   dépend du fil qui a lancé, à l'inverse de `PR_SET_PDEATHSIG`). Essayé sous Linux ; sous Mac, seule la
+//!   surveillance du serveur diffère (`kqueue`), jamais essayée.
+//!
+//! Partout, quand le programme (ou son gardien) finit, ce qu'il a lancé et qui tourne encore est tué : le serveur
+//! le voit dans `attendre`, `est_fini`, ou en le lâchant.
 //!
 //! Le seul code `unsafe` de Moodix vit ici et dans les fichiers de ce dossier : des appels du système, chacun
 //! commenté.
@@ -130,12 +131,12 @@ impl Commande {
     }
 }
 
-/// Le gardien des programmes sous Mac : le programme de Moodix et ce qui le fait garder (`["garde"]`).
+/// Le gardien des programmes sous Linux et Mac : le programme de Moodix et ce qui le fait garder (`["garde"]`).
 static GARDIEN: OnceLock<(PathBuf, Vec<OsString>)> = OnceLock::new();
 
-/// Dit quel programme garde les enfants là où le système ne le fait pas (Mac) : `programme avant… <pid> -- …`.
-/// Le programme `moodix` se donne lui-même au lancement ; sans gardien, un enfant lancé sous Mac survit à un
-/// plantage du serveur (l'arrêt ordinaire le tue toujours).
+/// Dit quel programme garde les enfants sous Linux et Mac : `programme avant… <pid> -- …`. Le programme
+/// `moodix` se donne lui-même au lancement ; sans gardien, un enfant survit à un plantage du serveur (l'arrêt
+/// ordinaire le tue toujours). Rien à faire sous Windows.
 pub fn definir_gardien(programme: PathBuf, avant: Vec<OsString>) {
     // Déjà donné : le premier reste.
     let _ = GARDIEN.set((programme, avant));
@@ -155,9 +156,7 @@ pub struct Enfant {
 pub async fn lancer(commande: Commande) -> io::Result<Enfant> {
     #[cfg(windows)]
     let enfant = windows::lancer(&commande);
-    #[cfg(target_os = "linux")]
-    let enfant = unix::lancer_linux(&commande).await;
-    #[cfg(all(unix, not(target_os = "linux")))]
+    #[cfg(unix)]
     let enfant = unix::lancer_garde(&commande, GARDIEN.get());
     match &enfant {
         Ok(enfant) => tracing::debug!("lancé : {:?} ({})", commande.programme, enfant.pid),
@@ -167,7 +166,7 @@ pub async fn lancer(commande: Commande) -> io::Result<Enfant> {
 }
 
 impl Enfant {
-    /// Son numéro de processus (sous Mac, celui de son gardien, qui porte son groupe).
+    /// Son numéro de processus (sous Linux et Mac, celui de son gardien, qui porte son groupe).
     pub fn pid(&self) -> u32 {
         self.pid
     }
@@ -191,14 +190,16 @@ impl Enfant {
             return Ok(fin);
         }
         let fin = self.enfant.wait().await?;
-        self.fin = Some(fin);
+        self.finir(fin);
         Ok(fin)
     }
 
     /// Sa fin s'il est arrêté, sans attendre.
     pub fn est_fini(&mut self) -> io::Result<Option<ExitStatus>> {
-        if self.fin.is_none() {
-            self.fin = self.enfant.try_wait()?;
+        if self.fin.is_none()
+            && let Some(fin) = self.enfant.try_wait()?
+        {
+            self.finir(fin);
         }
         Ok(self.fin)
     }
@@ -209,13 +210,11 @@ impl Enfant {
     pub async fn arreter(&mut self, delai: Duration) -> io::Result<ExitStatus> {
         drop(self.enfant.stdin.take());
         if let Some(fin) = self.est_fini()? {
-            self.tuer_arbre();
             return Ok(fin);
         }
         #[cfg(unix)]
         unix::signaler_groupe(self.pid, unix::Signal::Terme);
         if let Ok(fin) = tokio::time::timeout(delai, self.attendre()).await {
-            self.tuer_arbre();
             return fin;
         }
         self.tuer_arbre();
@@ -226,6 +225,12 @@ impl Enfant {
     pub async fn tuer(&mut self) -> io::Result<ExitStatus> {
         self.tuer_arbre();
         self.attendre().await
+    }
+
+    /// Le programme est fini : ce qu'il a lancé ne lui survit pas.
+    fn finir(&mut self, fin: ExitStatus) {
+        self.fin = Some(fin);
+        self.tuer_arbre();
     }
 
     fn tuer_arbre(&mut self) {

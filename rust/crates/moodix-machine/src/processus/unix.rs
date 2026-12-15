@@ -1,10 +1,7 @@
-//! Linux et Mac : un groupe de processus par programme lancé, tué en entier ; `PR_SET_PDEATHSIG` sous Linux, le
-//! gardien sous Mac.
+//! Linux et Mac : un groupe de processus par programme lancé, porté par son gardien, tué en entier.
 
-#[cfg(not(target_os = "linux"))]
 use std::ffi::OsString;
 use std::io;
-#[cfg(not(target_os = "linux"))]
 use std::path::PathBuf;
 
 use super::{Commande, Enfant};
@@ -67,79 +64,16 @@ fn zombie(pid: u32) -> bool {
         .is_some_and(|lettre| matches!(lettre, 'Z' | 'X'))
 }
 
-/// Linux : lancé depuis le fil qui ne meurt jamais (`lanceur`), avec `PR_SET_PDEATHSIG`.
-#[cfg(target_os = "linux")]
-pub(super) async fn lancer_linux(commande: &Commande) -> io::Result<Enfant> {
-    let mut tokio = commande.pour_tokio(&commande.programme, &[]);
-    tokio.process_group(0);
-    let parent = libc::pid_t::try_from(std::process::id()).map_err(io::Error::other)?;
-    // SAFETY: la fermeture tourne dans l'enfant entre `fork` et `exec` : elle n'appelle que `prctl` et `getppid`,
-    // sûrs à ce moment-là, et n'alloue rien (les erreurs viennent d'un numéro du système).
-    unsafe {
-        tokio.pre_exec(move || {
-            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL as libc::c_ulong, 0, 0, 0) == -1 {
-                return Err(io::Error::last_os_error());
-            }
-            // Le serveur mort entre `fork` et `prctl` : le signal ne viendrait jamais.
-            if libc::getppid() != parent {
-                return Err(io::Error::from_raw_os_error(libc::ESRCH));
-            }
-            Ok(())
-        });
-    }
-    let enfant = lanceur::lancer(tokio).await?;
-    let pid = enfant.id().unwrap_or_default();
-    Ok(Enfant { enfant, pid, fin: None })
-}
-
-/// Le fil d'où partent tous les lancements sous Linux. `PR_SET_PDEATHSIG` suit la mort du fil qui a fait
-/// `fork` : un fil de tokio peut finir (ceux des tâches bloquantes s'arrêtent après un temps sans travail), et
-/// l'enfant serait tué avec lui. Ce fil-là ne finit qu'avec le programme.
-#[cfg(target_os = "linux")]
-mod lanceur {
-    use std::io;
-    use std::sync::OnceLock;
-    use std::sync::mpsc;
-    use std::thread;
-
-    use tokio::process::{Child, Command};
-    use tokio::runtime::Handle;
-    use tokio::sync::oneshot;
-
-    type Demande = (Command, Handle, oneshot::Sender<io::Result<Child>>);
-
-    fn fil() -> io::Result<&'static mpsc::Sender<Demande>> {
-        static FIL: OnceLock<mpsc::Sender<Demande>> = OnceLock::new();
-        if let Some(envoi) = FIL.get() {
-            return Ok(envoi);
-        }
-        let (envoi, reception) = mpsc::channel::<Demande>();
-        thread::Builder::new().name("moodix-lanceur".into()).spawn(move || {
-            for (mut commande, execution, reponse) in reception {
-                // Le lancement s'inscrit auprès de l'exécution qui attend l'enfant.
-                let _dans = execution.enter();
-                // Celui qui attendait est peut-être parti : l'enfant lâché est alors tué.
-                let _ = reponse.send(commande.spawn());
-            }
-        })?;
-        // Deux premiers lancements en même temps : un seul fil est gardé, l'autre s'arrête (son entrée fermée).
-        Ok(FIL.get_or_init(|| envoi))
-    }
-
-    pub(super) async fn lancer(commande: Command) -> io::Result<Child> {
-        let (reponse, attente) = oneshot::channel();
-        fil()?
-            .send((commande, Handle::current(), reponse))
-            .map_err(|_| io::Error::other("le fil des lancements est arrêté"))?;
-        attente
-            .await
-            .map_err(|_| io::Error::other("le fil des lancements est arrêté"))?
-    }
-}
-
-/// Mac (et tout Unix sans `PR_SET_PDEATHSIG`) : lancé par le gardien, qui porte le groupe.
-#[cfg(not(target_os = "linux"))]
+/// Lancé par le gardien (`garde`), chef de son groupe. Sans gardien donné, lancé seul dans son groupe : il
+/// survivrait à un plantage du serveur (l'arrêt ordinaire le tue toujours).
 pub(super) fn lancer_garde(commande: &Commande, gardien: Option<&(PathBuf, Vec<OsString>)>) -> io::Result<Enfant> {
+    // Le gardien lancé, un programme introuvable ne se saurait qu'à sa fin : il est cherché avant.
+    if gardien.is_some() && !trouve(commande) {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("{} introuvable", commande.programme.to_string_lossy()),
+        ));
+    }
     let mut tokio = match gardien {
         Some((programme, avant)) => {
             let mut avant = avant.clone();
@@ -160,4 +94,28 @@ pub(super) fn lancer_garde(commande: &Commande, gardien: Option<&(PathBuf, Vec<O
     let enfant = tokio.spawn()?;
     let pid = enfant.id().unwrap_or_default();
     Ok(Enfant { enfant, pid, fin: None })
+}
+
+/// Le programme existe-t-il, cherché comme `execvp` le cherchera : un chemin (depuis le dossier de la commande),
+/// ou un nom dans `PATH` (celui que la commande donne, sinon celui du serveur).
+fn trouve(commande: &Commande) -> bool {
+    let programme = std::path::Path::new(&commande.programme);
+    if programme.components().count() > 1 {
+        let chemin = match &commande.dossier {
+            Some(dossier) if programme.is_relative() => dossier.join(programme),
+            _ => programme.to_path_buf(),
+        };
+        return chemin.is_file();
+    }
+    let donne = commande
+        .variables
+        .iter()
+        .rev()
+        .find(|(nom, _)| nom == "PATH")
+        .map(|(_, valeur)| valeur.clone());
+    let chemins = match donne {
+        Some(valeur) => valeur,
+        None => std::env::var_os("PATH"),
+    };
+    chemins.is_some_and(|chemins| std::env::split_paths(&chemins).any(|dossier| dossier.join(programme).is_file()))
 }
