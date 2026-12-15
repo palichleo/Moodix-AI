@@ -485,3 +485,35 @@ async fn openrouter_annuler(State(etat): State<Etat>) -> Resultat {
     etat.distants.openrouter.annuler();
     Ok(json(StatusCode::OK, &Value::Object(la_vue(&etat).await?)))
 }
+
+/// Quand la clé de la connexion OpenRouter du chat est retirée ou remplacée, les créations cloud de ce compte sont
+/// coupées (elles se payaient avec elle) : l'utilisateur les rallume lui-même.
+pub fn suivre_les_cles(etat: &Etat) {
+    let mut changees = etat.distants.connexions.cles_changees();
+    let distant = etat.distant.clone();
+    tokio::spawn(async move {
+        loop {
+            match changees.recv().await {
+                Ok(preset) if preset == "openrouter" => {
+                    if let Err(probleme) = distant
+                        .cle_changee(moodix_create::distant::modele::Compte::OpenRouter)
+                        .await
+                    {
+                        tracing::warn!("Créations OpenRouter non coupées : {probleme}");
+                    }
+                }
+                Ok(_) => {}
+                // Des changements manqués : par prudence, coupées aussi.
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                    if let Err(probleme) = distant
+                        .cle_changee(moodix_create::distant::modele::Compte::OpenRouter)
+                        .await
+                    {
+                        tracing::warn!("Créations OpenRouter non coupées : {probleme}");
+                    }
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
+            }
+        }
+    });
+}

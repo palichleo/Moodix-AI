@@ -1455,10 +1455,24 @@ dependencies = [
 name = "moodix-create"
 version = "0.7.0-dev"
 dependencies = [
+ "base64 0.22.1",
+ "futures-util",
+ "hex",
  "moodix-core",
+ "moodix-media",
+ "moodix-net",
+ "moodix-store",
+ "rusqlite",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "time",
+ "tokio",
+ "tracing",
  "unicode-normalization",
+ "url",
+ "uuid",
 ]
 
 [[package]]
@@ -1592,10 +1606,12 @@ dependencies = [
  "moodix-core",
  "reqwest",
  "rustls",
+ "serde_json",
  "sha2 0.10.9",
  "tempfile",
  "tokio",
  "tracing",
+ "url",
 ]
 
 [[package]]

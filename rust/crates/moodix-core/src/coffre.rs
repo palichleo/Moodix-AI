@@ -17,8 +17,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
-use crate::Probleme;
 use crate::fichiers::ecrire_entier;
+use crate::{Code, Probleme};
 
 /// Le service sous lequel Moodix range ses clés dans le coffre du système.
 pub const SERVICE: &str = "Moodix";
@@ -62,6 +62,27 @@ impl NomDeCle {
             _ => Some(NomDeCle::Connexion(id)),
         }
     }
+}
+
+/// Une clé d'API telle que l'utilisateur l'a collée (`apiKey`) : un texte de 4 096 unités au plus, sans caractère de
+/// contrôle ; sans ses blancs autour ni « Bearer » devant ; sans blanc dedans.
+pub fn cle_d_api(valeur: &str) -> Result<String, Probleme> {
+    if crate::json::longueur(valeur) > 4096 || valeur.chars().any(|c| c <= '\u{1f}' || c == '\u{7f}') {
+        return Err(Probleme::new(Code::CleInvalide));
+    }
+    let cle = crate::json::sans_espaces_autour(valeur);
+    let cle = match (cle.get(..6), cle.get(6..)) {
+        (Some(debut), Some(reste))
+            if debut.eq_ignore_ascii_case("bearer") && reste.starts_with(crate::json::espace) =>
+        {
+            reste.trim_start_matches(crate::json::espace)
+        }
+        _ => cle,
+    };
+    if cle.chars().any(crate::json::espace) {
+        return Err(Probleme::new(Code::CleAvecEspace));
+    }
+    Ok(cle.to_string())
 }
 
 /// Où les clés sont gardées, pour que Paramètres le dise.
@@ -286,6 +307,17 @@ mod essais {
         }
         std::fs::write(&chemin, "abîmé").unwrap();
         assert_eq!(coffre.lire(NomDeCle::OpenRouter).unwrap(), None);
+    }
+
+    #[test]
+    fn la_cle_collee() {
+        assert_eq!(cle_d_api("  rw-test ").unwrap(), "rw-test");
+        assert_eq!(cle_d_api("Bearer rw-test").unwrap(), "rw-test");
+        assert_eq!(cle_d_api("bearer   rw-test").unwrap(), "rw-test");
+        assert_eq!(cle_d_api("Bearertest").unwrap(), "Bearertest");
+        assert_eq!(cle_d_api("rw test").unwrap_err().code, Code::CleAvecEspace);
+        assert_eq!(cle_d_api("rw\ttest").unwrap_err().code, Code::CleInvalide);
+        assert_eq!(cle_d_api(&"a".repeat(4097)).unwrap_err().code, Code::CleInvalide);
     }
 
     #[test]

@@ -22,6 +22,12 @@ pub enum Cle {
     Modeles,
     /// Les fichiers des prises effacées que Windows tenait encore, réessayés (effacements.json).
     Effacements,
+    /// Les comptes cloud : créations, accord, plafond, « Vos données », le compte de chaque modèle
+    /// (cloud-settings.json).
+    Cloud,
+    /// Le registre des dépenses cloud d'avant, illisible, mis de côté et pas encore vu
+    /// (cloud-spending.set-aside.json).
+    CloudRegistreDeCote,
     /// Le registre des fichiers des modèles d'une création (generation-assets.json).
     FichiersGeneration,
     /// L'état des workflows : modifications, cachés, parties changées (workflow-natives.json).
@@ -49,6 +55,8 @@ impl Cle {
             Cle::Consignes => "consignes",
             Cle::Modeles => "models",
             Cle::Effacements => "effacements",
+            Cle::Cloud => "cloud-settings",
+            Cle::CloudRegistreDeCote => "cloud-spending-set-aside",
             Cle::FichiersGeneration => "generation-assets",
             Cle::EtatWorkflows => "workflow-natives",
             Cle::PrereglagesStudio => "studio-presets",

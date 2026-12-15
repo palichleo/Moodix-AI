@@ -235,20 +235,13 @@ pub fn adresse_du_service(valeur: Option<&Value>) -> Result<String, Probleme> {
     Ok(adresse.trim_end_matches('/').to_string())
 }
 
-/// Une clé telle que l'utilisateur l'a collée, sans blancs ni « Bearer ».
+/// Une clé telle que l'utilisateur l'a collée, sans blancs ni « Bearer » (`moodix_core::coffre::cle_d_api`) ; autre chose
+/// qu'un texte : invalide.
 pub fn cle_d_api(valeur: Option<&Value>) -> Result<String, Probleme> {
-    let cle = texte(valeur, "Clé d’API", 4096)?;
-    // « Bearer » collé avec elle (`/^Bearer\s+/i`) : retiré.
-    let sans_bearer = match (cle.get(..6), cle.get(6..)) {
-        (Some(debut), Some(reste)) if debut.eq_ignore_ascii_case("bearer") && reste.starts_with(super::js::blanc) => {
-            reste.trim_start_matches(super::js::blanc)
-        }
-        _ => &cle,
-    };
-    if sans_bearer.chars().any(super::js::blanc) {
-        return Err(Probleme::new(Code::DistantCleEspace));
+    match valeur {
+        Some(Value::String(cle)) => moodix_core::coffre::cle_d_api(cle),
+        Some(_) | None => Err(Probleme::new(Code::CleInvalide)),
     }
-    Ok(sans_bearer.to_string())
 }
 
 /// Un identifiant de connexion : un UUID écrit en minuscules.

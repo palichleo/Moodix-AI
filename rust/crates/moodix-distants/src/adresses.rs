@@ -1,6 +1,5 @@
 //! Où sont les fournisseurs. Les vraies adresses, sauf pour le juge et les essais : une compilation de mise au point
-//! (jamais un programme livré) lit `MOODIX_FOURNISSEURS=http://127.0.0.1:<port>`, l'adresse du faux fournisseur, et
-//! n'en accepte aucune autre.
+//! (jamais un programme livré) vise le faux fournisseur de `MOODIX_FOURNISSEURS` (`moodix_net::service`).
 
 /// Les adresses des trois fournisseurs de la liste.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -17,9 +16,6 @@ pub struct Adresses {
     pub openrouter_api: String,
 }
 
-/// La variable de développement qui fait viser le faux fournisseur.
-pub const VARIABLE: &str = "MOODIX_FOURNISSEURS";
-
 impl Adresses {
     pub fn officielles() -> Self {
         Adresses {
@@ -31,35 +27,17 @@ impl Adresses {
         }
     }
 
-    /// Celles du lancement : les officielles, ou le faux fournisseur dans une compilation de mise au point.
+    /// Celles du lancement : les officielles, ou le faux fournisseur que lit `moodix_net::service::faux_fournisseur`
+    /// (une compilation de mise au point, `MOODIX_FOURNISSEURS`), le même que celui des créations cloud.
     pub fn du_lancement() -> Self {
-        #[cfg(debug_assertions)]
-        if let Ok(base) = std::env::var(VARIABLE) {
-            match Adresses::du_faux(&base) {
-                Some(adresses) => {
-                    // Sans « http:// » : le juge lit la première adresse écrite comme celle du serveur.
-                    let ou = base.trim_start_matches("http://");
-                    tracing::warn!("Fournisseurs distants : le faux, sur {ou} ({VARIABLE})");
-                    return adresses;
-                }
-                None => tracing::warn!("{VARIABLE} ignorée : seule une adresse http://127.0.0.1:<port> est acceptée"),
-            }
-        }
-        Adresses::officielles()
+        moodix_net::service::faux_fournisseur()
+            .and_then(|base| Adresses::du_faux(&base))
+            .unwrap_or_else(Adresses::officielles)
     }
 
     /// Le faux fournisseur à `base` (`http://127.0.0.1:<port>`, rien d'autre), chaque fournisseur sous son chemin.
-    #[cfg(debug_assertions)]
     pub fn du_faux(base: &str) -> Option<Self> {
-        let adresse = url::Url::parse(base).ok()?;
-        let locale = adresse.scheme() == "http"
-            && adresse.host_str() == Some("127.0.0.1")
-            && adresse.port().is_some()
-            && adresse.path() == "/"
-            && adresse.query().is_none()
-            && adresse.username().is_empty()
-            && adresse.password().is_none();
-        if !locale {
+        if !moodix_net::service::base_du_faux(base) {
             return None;
         }
         let base = base.trim_end_matches('/');

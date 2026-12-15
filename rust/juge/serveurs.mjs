@@ -104,10 +104,12 @@ export function demander(url, { methode = 'GET', chemin = '/', entetes = {}, cor
 
 /**
  * Démarre un serveur : `sorte` 'ancien' (server.mjs du dépôt `depot`) ou 'nouveau' (le programme `moodix`).
- * `fournisseurs` : l'adresse du faux fournisseur distant, que les deux visent pour Claude, ChatGPT et OpenRouter
- * (l'ancien par ses options, le nouveau par MOODIX_FOURNISSEURS). La bibliothèque de Claude de l'ancien serveur n'est
- * pas dans le dépôt : MOODIX_JUGE_SDK donne le dossier d'une copie installée (lue seulement), sinon elle manque.
- * Aucun navigateur ne s'ouvre. { sorte, url, jeton, fermer }.
+ * `fournisseurs` : l'adresse du faux fournisseur, la même pour tous les services distants (Claude, ChatGPT, OpenRouter
+ * pour le chat ; OpenRouter et Runware pour les créations cloud, chacun sous son chemin) : donnée à l'ancien par les
+ * options de `createApplication` (`claude`, `openrouter`, `chatgpt`, `cloud`), au nouveau par `MOODIX_FOURNISSEURS`
+ * (une compilation de mise au point seulement). La bibliothèque de Claude de l'ancien serveur n'est pas dans le dépôt :
+ * MOODIX_JUGE_SDK donne le dossier d'une copie installée (lue seulement), sinon elle manque. Aucun navigateur ne
+ * s'ouvre. { sorte, url, jeton, fermer }.
  */
 export async function demarrer(sorte, dossiers, { depot, moodix, fournisseurs }) {
   let processus;
@@ -125,8 +127,9 @@ export async function demarrer(sorte, dossiers, { depot, moodix, fournisseurs })
          const { ChatGPTAccount } = await import(${JSON.stringify(pathToFileURL(join(depot, 'lib', 'chatgpt.mjs')).href)});
          const base = ${JSON.stringify(fournisseurs)}, sdk = ${JSON.stringify(bibliothequeClaude())};
          const claude = { baseURL: base + '/anthropic', ...(sdk ? { root: sdk.racine, load: () => import(sdk.adresse) } : {}) };
+         const cloud = { bases: { openrouter: base + '/openrouter/api/v1', runware: base + '/runware/v1' }, catalogBases: { runware: base + '/runware/docs/models' } };
          const app = await createApplication({ port: 0, dataDir: ${JSON.stringify(dossiers.donnees)}, modelsDir: ${JSON.stringify(dossiers.modeles)}, builtinWorkflowDir: ${JSON.stringify(integres)},
-           openUrl: () => {}, claude, openrouter: { site: base + '/openrouter', api: base + '/openrouter/api/v1' },
+           openUrl: () => {}, claude, cloud, openrouter: { site: base + '/openrouter', api: base + '/openrouter/api/v1' },
            chatgpt: new ChatGPTAccount({ dataDir: ${JSON.stringify(dossiers.donnees)}, issuer: base + '/chatgpt', api: base + '/chatgpt/v1', openUrl: () => {} }) });
          console.log('Adresse ' + app.url);`,
       ],
@@ -148,7 +151,7 @@ export async function demarrer(sorte, dossiers, { depot, moodix, fournisseurs })
       moodix,
       ['serve', '--port', '0', '--data-dir', donnees, '--models-dir', dossiers.modeles, '--public-dir', join(depot, 'public')],
       // Le coffre des clés du dossier de travail (celui que la reprise a rempli) : jamais celui de l'utilisateur. Le
-      // faux fournisseur distant à la place des vrais.
+      // faux fournisseur à la place des vrais services distants.
       {
         cwd: depot,
         stdio: ['ignore', 'pipe', 'pipe'],

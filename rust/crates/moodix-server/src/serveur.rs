@@ -165,6 +165,18 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
     let distants = Arc::new(routes::distants::Distants::new(base.clone(), coffre.clone()).await);
     let fil = Fil::new(GARDES);
     let file = File::new(Some(fil.clone()));
+    let session: std::sync::Arc<moodix_store::prises::Session> = std::sync::Arc::default();
+    let distant = moodix_create::distant::Distant::new(
+        base.clone(),
+        session.clone(),
+        coffre.clone(),
+        file.clone(),
+        dossiers.sorties.clone(),
+        moodix_create::distant::Options {
+            adresses: moodix_create::distant::Adresses::du_lancement(),
+            ..moodix_create::distant::Options::default()
+        },
+    );
     let moteur_python = routes::moteur_python::construire(&dossiers, &base, file.clone()).await;
     let catalogue = routes::catalogue::CatalogueServeur::construire(&dossiers, &base).await;
     let modeles = std::sync::Arc::new(routes::modeles::Modeles::new(&catalogue, coffre, &moteur_python));
@@ -195,13 +207,15 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         llama: routes::llama::Llama::new(&dossiers.donnees),
         catalogue,
         moteurs,
+        session,
+        distant,
         distants,
-        session: std::sync::Arc::default(),
         dossiers,
         base,
         page,
         modeles,
     });
+    routes::distants::suivre_les_cles(&etat);
     routes::donnees::au_lancement(&etat).await;
     routes::moteurs::au_lancement(&etat).await;
     tokio::spawn(routes::donnees::corbeilles_en_continu(etat.clone()));

@@ -6,14 +6,19 @@ import http from 'node:http';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-/** Lance le faux fournisseur ; `{ adresse, fermer }`. */
-export async function lancerDistant(journal) {
+/**
+ * Lance le faux fournisseur ; `{ adresse, base, fermer }`. Une seule adresse pour tous les services distants
+ * (`MOODIX_FOURNISSEURS`) : `/openrouter` et `/runware` passent aux faux services de création cloud (`cloud`, leur
+ * adresse, faux/cloud.mjs) quand le scénario les demande.
+ */
+export async function lancerDistant(journal, { cloud = null } = {}) {
   const dossier = join(journal, 'distant');
   mkdirSync(dossier, { recursive: true });
   let recues = 0;
   const serveur = http.createServer(async (req, res) => {
     const morceaux = [];
     for await (const morceau of req) morceaux.push(morceau);
+    if (cloud && /^\/(openrouter|runware)\//.test(req.url)) return relayer(cloud, req, res, Buffer.concat(morceaux));
     const brut = Buffer.concat(morceaux).toString('utf8');
     recues += 1;
     writeFileSync(join(dossier, String(recues).padStart(4, '0') + '.json'), JSON.stringify({ methode: req.method, adresse: req.url, corps: brut }));
@@ -83,4 +88,17 @@ function claude(req, res, brut) {
     return res.end();
   }
   json({ type: 'error', error: { type: 'not_found_error', message: 'Not found' } }, 404);
+}
+
+/** Une demande passée telle quelle aux faux services de création cloud, leur réponse rendue telle quelle. */
+async function relayer(cloud, req, res, corps) {
+  const reponse = await fetch(cloud + req.url, {
+    method: req.method,
+    headers: Object.fromEntries(Object.entries(req.headers).filter(([nom]) => !['host', 'connection', 'content-length'].includes(nom))),
+    ...(corps.length ? { body: corps } : {}),
+    redirect: 'manual',
+  });
+  const octets = Buffer.from(await reponse.arrayBuffer());
+  res.writeHead(reponse.status, { 'Content-Type': reponse.headers.get('content-type') ?? 'application/octet-stream' });
+  res.end(octets);
 }
