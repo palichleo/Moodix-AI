@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -105,10 +105,11 @@ fn etape(appel: &Appel) -> &'static str {
 
 #[test]
 fn une_premiere_preparation_telecharge_les_roues_du_verrou_et_pytorch() {
-    let verrou: toml::Value = toml::from_str(
-        &std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../runner/uv.lock")).unwrap(),
-    )
-    .unwrap();
+    // Lu où cargo lance l'essai (le dossier de la crate peut avoir changé de chemin depuis la compilation : Docker).
+    let crate_ =
+        std::env::var_os("CARGO_MANIFEST_DIR").map_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")), PathBuf::from);
+    let verrou: toml::Value =
+        toml::from_str(&std::fs::read_to_string(crate_.join("../../../runner/uv.lock")).unwrap()).unwrap();
     for os in [Os::Windows, Os::Linux] {
         let roues = roues_du_verrou(&verrou, os);
         if os == Os::Windows {
