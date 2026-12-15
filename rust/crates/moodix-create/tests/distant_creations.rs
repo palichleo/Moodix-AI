@@ -966,3 +966,44 @@ async fn la_cle_retiree_ou_les_creations_coupees_apres_la_proposition_rien_ne_pa
     assert!(monde.resume().await.get("setAside").is_none());
     assert!(monde.video(json!({})).await.is_ok());
 }
+
+/// La page lâche « Générer » (rechargée, fermée) pendant que le compte est vérifié : le serveur HTTP abandonne la
+/// demande et sa future. L'accord était donné : la création va au bout comme avant, au lieu de rester « Vérification du
+/// compte… » sans proposition ni travail.
+#[tokio::test]
+async fn un_generer_lache_par_la_page_va_au_bout() {
+    let faux = faux_cloud::openrouter(1).await;
+    let dossier = tempfile::tempdir().unwrap();
+    let monde = monde(dossier.path(), adresses(Some(&faux), None));
+    monde.cle_openrouter();
+    monde
+        .distant
+        .activer(Compte::OpenRouter, true, Some(&accord(json!(10))))
+        .await
+        .unwrap();
+    let proposition = monde.video(json!({})).await.unwrap();
+    // Une seule fois interrogée, puis lâchée : ce que fait le serveur HTTP d'une demande dont la page est partie.
+    let mut generer = Box::pin(monde.generer(&proposition));
+    let premier = std::future::poll_fn(|cx| std::task::Poll::Ready(generer.as_mut().poll(cx))).await;
+    assert!(premier.is_pending(), "la demande est lâchée avant l'envoi");
+    drop(generer);
+    let travail = monde.fini().await;
+    assert_eq!(travail["state"], json!("done"), "{travail}");
+    assert_eq!(faux.envois("/api/v1/videos"), 1);
+}
+
+/// « Retrouver » lâché par la page (rechargée pendant la demande de suivi) : la création se cherche de nouveau ensuite,
+/// au lieu de « déjà cherchée » jusqu'au prochain lancement.
+#[tokio::test]
+async fn retrouver_lache_par_la_page_se_redemande() {
+    let dossier = tempfile::tempdir().unwrap();
+    let monde = monde(dossier.path(), adresses(None, None));
+    let id = "aaaaaaaa-0000-4000-8000-000000000001";
+    let mut cherche = Box::pin(monde.distant.retrouver(id));
+    let premier = std::future::poll_fn(|cx| std::task::Poll::Ready(cherche.as_mut().poll(cx))).await;
+    assert!(premier.is_pending());
+    drop(cherche);
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    let encore = monde.distant.retrouver(id).await.unwrap_err();
+    assert_eq!(encore.code, Code::CloudPlusARetrouver, "{}", encore.texte());
+}

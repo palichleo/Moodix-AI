@@ -363,11 +363,20 @@ async fn place_d_export(etat: &Etat) -> Result<moodix_core::file::Place, Problem
 }
 
 /// `POST /api/montages/export` : le film de la bobine, gardé comme prise d'une conversation de son projet.
+///
+/// Dans une tâche à part, comme le fichier par prise : une demande que la page lâche (rechargée, fermée) est abandonnée
+/// par le serveur HTTP avec sa future ; l'export s'arrêtait sans prise, un film parfois écrit sans elle.
 async fn exporter_le_film(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     if etat.arret.est_annulee() {
         return Err(Probleme::new(Code::ApplicationFermeture).into());
     }
     let demande = corps::objet(&entetes, corps, corps::LIMITE).await?;
+    tokio::spawn(film_garde(etat, demande))
+        .await
+        .map_err(Probleme::interne)?
+}
+
+async fn film_garde(etat: Etat, demande: Map<String, Value>) -> Resultat {
     let projet = projet_de(demande.get("project"))?;
     let id = demande
         .get("id")
@@ -476,6 +485,12 @@ async fn exporter_les_prises(State(etat): State<Etat>, entetes: HeaderMap, corps
         return Err(Probleme::new(Code::ApplicationFermeture).into());
     }
     let demande = corps::objet(&entetes, corps, corps::LIMITE).await?;
+    tokio::spawn(prises_exportees(etat, demande))
+        .await
+        .map_err(Probleme::interne)?
+}
+
+async fn prises_exportees(etat: Etat, demande: Map<String, Value>) -> Resultat {
     let projet = projet_de(demande.get("project"))?;
     let id = demande
         .get("id")

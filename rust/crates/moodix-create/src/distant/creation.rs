@@ -699,7 +699,17 @@ impl Distant {
 
     /// « Générer » d'une proposition cloud : seulement au clic de l'utilisateur (`once`), avec le jeton de cette
     /// proposition et l'accord de cette demande à ce prix. Puis le plafond, le compte, le garde-fou.
+    ///
+    /// Dans une tâche à part : une demande que la page lâche (rechargée, fermée) est abandonnée par le serveur HTTP, et
+    /// sa future avec elle ; la création restait « Vérification du compte… », sans proposition ni travail.
     pub async fn generer(self: &Arc<Self>, demande: Generer) -> Result<Value, Probleme> {
+        let distant = self.clone();
+        tokio::spawn(async move { distant.generer_jusqu_au_bout(demande).await })
+            .await
+            .map_err(Probleme::interne)?
+    }
+
+    async fn generer_jusqu_au_bout(self: &Arc<Self>, demande: Generer) -> Result<Value, Probleme> {
         // La place d'abord (une création à la fois, cloud compris) : deux « Générer » simultanés avec le même accord,
         // ou deux créations, ne partent jamais tous les deux.
         let place = self
