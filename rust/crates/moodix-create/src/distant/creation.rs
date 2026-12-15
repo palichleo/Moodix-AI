@@ -716,6 +716,15 @@ impl Distant {
     }
 
     async fn generer_jusqu_au_bout(self: &Arc<Self>, demande: Generer) -> Result<Value, Probleme> {
+        // Une réponse du modèle de chat en cours : refusée, comme une création qui tourne (`engine.busy`).
+        if self
+            .file
+            .en_cours()
+            .iter()
+            .any(|(genre, _)| matches!(genre, Genre::ReponseChat | Genre::DemandeChat))
+        {
+            return Err(Probleme::new(Code::CloudCreationEnCours));
+        }
         // La place d'abord (une création à la fois, cloud compris) : deux « Générer » simultanés avec le même accord,
         // ou deux créations, ne partent jamais tous les deux.
         let place = self

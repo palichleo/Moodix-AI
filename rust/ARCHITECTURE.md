@@ -121,6 +121,15 @@ Ce qui change, décidé :
 - La page : toute la page de `public/` d'un type connu (html, js, mjs, css, svg, ico, png, woff2, ttf) est servie,
   `index.html` à `/` seulement, les licences (`.txt`, `.LICENSE`) non ; plus de liste à tenir dans le serveur. Les
   fichiers sont lus au lancement et gardés : la page reste celle du serveur jusqu'à son arrêt.
+- **Une demande reçue va au bout, même lâchée par sa page, comme avec Node.** hyper abandonne la future d'une demande
+  dont la connexion se ferme (page rechargée, fermée), à n'importe quel `.await` : une création restait « checking »
+  en tenant la carte, un export perdait son film. Chaque demande est donc traitée dans sa propre tâche
+  (`serveur::service_jusqu_au_bout`), que la connexion attend ; l'arrêt du serveur attend ces tâches (au plus 30 s),
+  après avoir arrêté le travail. Une réponse en flux (`/api/events`, `/api/lifecycle`, un média) rend la main dès ses
+  en-têtes : son corps s'arrête avec la connexion. Seules les routes que l'ancien serveur arrêtait au départ de leur
+  page (`res.once('close', …)`) s'arrêtent encore avec elle : `LACHEES_AVEC_LEUR_PAGE` (la fenêtre de choix d'un
+  fichier, la dictée, le guide d'une maquette, `/api/chat`, `/api/context`, la baguette, les mots et le plan d'une
+  bobine, « Animer »). Une nouvelle route de ce genre s'y ajoute.
 - `GET` prend aussi `HEAD` (axum) : `HEAD /api/bootstrap` répond 200 là où Node répondait 401 ou 405.
 - `installationId` : l'empreinte du dossier des données (et non plus du dossier du programme) ; `sourceRevision` :
   celle de la version et des fichiers de la page. Le lanceur Node s'en sert encore jusqu'à l'étape 8.
@@ -382,7 +391,9 @@ routes et les phrases ne changent pas.
   base garde la fiche de la prise à venir (sans ses sorties), le nom du fichier que le moteur écrira (`outputName`) et
   son `callId`. La prise rangée (`prises::mettre`), la ligne part dans la même transaction. Au lancement, chaque ligne
   restante est reprise : le fichier du moteur trouvé sous son nom, la prise est rangée (même identifiant : rangée deux
-  fois, c'est la même) ; sinon les fichiers à moitié écrits sont effacés et la ligne retirée. La page fermée ou la
+  fois, c'est la même) ; sinon les fichiers à moitié écrits sont effacés et la ligne retirée. De même quand le moteur
+  répond une erreur, ou que « Arrêter » arrive, après avoir écrit le fichier ENTIER et sa fiche : la prise est rangée
+  (`reponse_ecrite` : chaque fichier à sa place et non vide) ; sinon rien. La page fermée ou la
   conversation supprimée n'y changent rien : le serveur range, pas la page.
 - **Les séries** (`Series`) : les prompts qui restent, le contexte de l'appel, expirées en 6 h, 16 au plus. Le modèle
   de chat local laissé hors de la carte entre deux images (« dû ») : un minuteur de la série, pas un verrou.

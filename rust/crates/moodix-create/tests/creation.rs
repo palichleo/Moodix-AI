@@ -437,3 +437,303 @@ async fn le_studio_liste_les_modeles_prets_de_chaque_verbe() {
     let actions = catalogue.actions();
     assert_eq!(actions["upscale"], json!(["video", "image"]), "{actions}");
 }
+
+async fn prises_de(banc: &Banc) -> Vec<serde_json::Map<String, Value>> {
+    let session = std::sync::Arc::default();
+    banc.base
+        .faire(move |c| prises::liste(c, &session, CONVERSATION, false, false))
+        .await
+        .unwrap()
+}
+
+/// Le moteur répond une erreur après avoir écrit son fichier entier et sa fiche (un plantage en rendant la carte) :
+/// la prise est rangée, comme elle le serait au lancement suivant.
+#[tokio::test]
+async fn une_prise_ecrite_avant_un_echec_du_moteur_est_rangee() {
+    let dossier = tempfile::tempdir().unwrap();
+    let banc = banc_dans(dossier.path());
+    *banc.moteur.conduite.lock().unwrap() = Conduite::EcritPuisEchoue;
+    let proposee = proposer_une_image(&banc, 21).await;
+    banc.createur.accepter(accepter(&proposee, "")).await.unwrap();
+    let fini = attendre(&banc).await;
+    assert_eq!(fini["state"], "done", "{fini}");
+    assert_eq!(fini["record"]["parameters"]["seed"], 21);
+    assert_eq!(prises_de(&banc).await.len(), 1);
+    assert!(en_cours(&banc).await.is_empty());
+}
+
+/// « Arrêter » quand le moteur a déjà écrit le fichier entier et sa fiche : la prise est rangée. Sans fichier entier,
+/// rien : ni prise, ni reste.
+#[tokio::test]
+async fn arreter_apres_le_fichier_entier_range_la_prise_sinon_rien() {
+    let dossier = tempfile::tempdir().unwrap();
+    let banc = banc_dans(dossier.path());
+    *banc.moteur.conduite.lock().unwrap() = Conduite::EcritPuisSeTait;
+    let proposee = proposer_une_image(&banc, 22).await;
+    let partie = banc.createur.accepter(accepter(&proposee, "")).await.unwrap();
+    while banc.moteur.recus().is_empty() {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    banc.createur.arreter(None, partie["id"].as_str()).unwrap();
+    let fini = attendre(&banc).await;
+    assert_eq!(fini["state"], "done", "{fini}");
+    assert_eq!(prises_de(&banc).await.len(), 1);
+    assert!(en_cours(&banc).await.is_empty());
+
+    *banc.moteur.conduite.lock().unwrap() = Conduite::FicheSansFichier;
+    let seconde = proposer_une_image(&banc, 23).await;
+    banc.createur.accepter(accepter(&seconde, "")).await.unwrap();
+    let fini = attendre(&banc).await;
+    assert_eq!(fini["state"], "error", "{fini}");
+    assert_eq!(prises_de(&banc).await.len(), 1, "aucune prise d'un fichier pas entier");
+    assert!(en_cours(&banc).await.is_empty());
+}
+
+/// Entre deux images d'une série du Chat, la page tarde : le modèle de chat revient. L'image suivante demandée pendant
+/// ce retour l'attend (`await this.returning`), au lieu de lui reprendre la carte pendant qu'il se charge.
+#[tokio::test]
+async fn l_image_suivante_d_une_serie_attend_le_modele_de_chat_qui_revient() {
+    let dossier = tempfile::tempdir().unwrap();
+    let chat = std::sync::Arc::new(commun::ChatFaux::new(Duration::from_millis(300)));
+    let banc = commun::banc_avec_chat(dossier.path(), chat.clone());
+    let premiere = banc
+        .createur
+        .proposer(
+            &[appel(
+                "create_image",
+                json!({ "prompt": "Un chat", "series": ["Un chien"], "workflow": workflow_de("krea2") }),
+            )],
+            Contexte {
+                conversation: CONVERSATION.into(),
+                tour: uuid::Uuid::new_v4().to_string(),
+                ..Contexte::default()
+            },
+        )
+        .await
+        .unwrap();
+    let serie = premiere["series"]["id"].as_str().unwrap().to_string();
+    banc.createur
+        .accepter(Acceptation {
+            studio: false,
+            ..accepter(&premiere, "")
+        })
+        .await
+        .unwrap();
+    assert_eq!(attendre(&banc).await["state"], "done");
+    assert_eq!(
+        chat.journal(),
+        vec!["cédé"],
+        "il reste hors de la carte entre deux images"
+    );
+    // Plus de 50 ms sans image suivante : il revient (300 ms).
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert_eq!(chat.journal(), vec!["cédé", "revient"]);
+    banc.createur.suivante(&serie).await.unwrap();
+    chat.noter("suivante");
+    assert_eq!(chat.journal(), vec!["cédé", "revient", "revenu", "suivante"]);
+}
+
+/// « Arrêter » juste après « Toujours » (la création acceptée, son réglage gardé, la carte pas encore prise) : le modèle
+/// de chat n'est jamais déchargé (« cancelling while global approval is saved never unloads the language model »).
+#[tokio::test]
+async fn arreter_avant_la_carte_ne_decharge_jamais_le_modele_de_chat() {
+    let dossier = tempfile::tempdir().unwrap();
+    let chat = std::sync::Arc::new(commun::ChatFaux::new(Duration::ZERO));
+    let banc = commun::banc_avec_chat(dossier.path(), chat.clone());
+    let proposee = proposer_une_image(&banc, 31).await;
+    *banc.monde.lecture.lock().unwrap() = Duration::from_millis(100);
+    let partie = banc
+        .createur
+        .accepter(Acceptation {
+            permission: Some("always".into()),
+            studio: false,
+            ..accepter(&proposee, "")
+        })
+        .await
+        .unwrap();
+    banc.createur.arreter(None, partie["id"].as_str()).unwrap();
+    let fini = attendre(&banc).await;
+    assert_eq!(fini["state"], "cancelled", "{fini}");
+    assert!(chat.journal().is_empty(), "{:?}", chat.journal());
+    assert!(banc.moteur.recus().is_empty());
+    assert!(banc.createur.reglages().await.auto_allow, "« Toujours » est gardé");
+}
+
+// Repris des essais de ToolRuntime (tests/tool-runtime.mjs, tests/native-tool-runtime.mjs, tests/proposal-start.mjs),
+// un par un, sur le créateur entier (rust/juge/CREATION.md).
+
+/// (0.6.314) Arrêtée pendant que le moteur se dit prêt : dite arrêtée, pas échouée dans les mots du moteur.
+#[tokio::test]
+async fn arretee_pendant_la_verification_du_moteur_est_dite_arretee() {
+    let dossier = tempfile::tempdir().unwrap();
+    let banc = banc_dans(dossier.path());
+    *banc.moteur.demarrage.lock().unwrap() = Duration::from_millis(200);
+    let proposee = proposer_une_image(&banc, 41).await;
+    let createur = banc.createur.clone();
+    let id = proposee["requestId"].as_str().unwrap().to_string();
+    let arret = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        createur.arreter(Some(&id), None).unwrap();
+    });
+    let refus = banc.createur.accepter(accepter(&proposee, "")).await.unwrap_err();
+    arret.await.unwrap();
+    assert_eq!(refus.texte(), "Génération arrêtée.");
+    let etat = banc.createur.etat_dit(false).unwrap();
+    assert_eq!(
+        (etat["state"].as_str(), etat["error"].as_str()),
+        (Some("cancelled"), Some("Génération arrêtée."))
+    );
+    assert!(banc.moteur.recus().is_empty());
+    assert!(!banc.createur.active());
+}
+
+/// Une image d'une série qui échoue, « Relancer » : refaite seule, plus une image de sa série ; « Modifier la
+/// proposition » (0.6.558) attend « Générer » quels que soient les réglages.
+#[tokio::test]
+async fn relancer_une_image_de_serie_ratee_la_fait_seule_et_modifier_attend_generer() {
+    let dossier = tempfile::tempdir().unwrap();
+    let banc = banc_dans(dossier.path());
+    *banc.moteur.conduite.lock().unwrap() = Conduite::Echoue;
+    let premiere = banc
+        .createur
+        .proposer(
+            &[appel(
+                "create_image",
+                json!({ "prompt": "Un chat", "series": ["Un chien"], "workflow": workflow_de("krea2"), "seed": 3 }),
+            )],
+            a_la_main(),
+        )
+        .await
+        .unwrap();
+    banc.createur.accepter(accepter(&premiere, "")).await.unwrap();
+    assert_eq!(attendre(&banc).await["state"], "error");
+    let id = premiere["requestId"].as_str().unwrap();
+    let encore = banc.createur.relancer(id, false).await.unwrap();
+    assert!(encore.get("series").is_none(), "{encore}");
+    assert_ne!(encore["requestId"], premiere["requestId"]);
+    assert_ne!(encore["call"]["id"], premiere["call"]["id"], "un appel à lui");
+    let arguments: Value = serde_json::from_str(encore["call"]["function"]["arguments"].as_str().unwrap()).unwrap();
+    assert!(arguments.get("series").is_none());
+    assert_eq!(encore["plan"]["parameters"]["seed"], 3);
+    let modifiee = banc.createur.relancer(id, true).await.unwrap();
+    assert_eq!(modifiee["autoAllow"], false);
+    let seule = banc
+        .createur
+        .accepter(Acceptation {
+            permission: Some("auto".into()),
+            ..accepter(&modifiee, "")
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(seule.statut, 403, "elle attend « Générer » : {}", seule.texte());
+}
+
+/// (0.6.403) La conversation effacée : ce qui y a été fait ne se relance plus depuis une page restée ouverte.
+#[tokio::test]
+async fn une_creation_d_une_conversation_effacee_ne_se_relance_plus() {
+    let dossier = tempfile::tempdir().unwrap();
+    let banc = banc_dans(dossier.path());
+    *banc.moteur.conduite.lock().unwrap() = Conduite::Echoue;
+    let proposee = proposer_une_image(&banc, 42).await;
+    banc.createur.accepter(accepter(&proposee, "")).await.unwrap();
+    attendre(&banc).await;
+    banc.createur.oublier_conversation(CONVERSATION);
+    let refus = banc
+        .createur
+        .relancer(proposee["requestId"].as_str().unwrap(), false)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        refus.texte(),
+        "Cette génération ne peut plus être relancée : demandez-la de nouveau."
+    );
+}
+
+/// Un son se confirme toujours avec le jeton de sa proposition, jamais par « Toujours » ni seul ; une vidéo ne prend
+/// pas l'autorisation globale des images.
+#[tokio::test]
+async fn un_son_et_une_video_demandent_chacun_leur_confirmation() {
+    let dossier = tempfile::tempdir().unwrap();
+    let banc = banc_dans(dossier.path());
+    let mut reglages = banc.createur.reglages().await;
+    reglages.auto_allow = true;
+    reglages.auto_allow_videos = false;
+    moodix_store::reglages::ecrire(
+        &banc.base,
+        moodix_store::reglages::Cle::Generation,
+        &serde_json::to_value(&reglages).unwrap(),
+    )
+    .await
+    .unwrap();
+    for (famille, verbe, quoi) in [("moss_sfx", "create_audio", "son"), ("ltx25", "create_video", "vidéo")] {
+        let proposee = banc
+            .createur
+            .proposer(
+                &[appel(
+                    verbe,
+                    json!({ "prompt": "Le vent", "workflow": workflow_de(famille), "seed": 1 }),
+                )],
+                a_la_main(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(proposee["autoAllow"], false, "{famille}");
+        for (permission, jeton) in [
+            (Some("always"), proposee["approvalToken"].as_str()),
+            (Some("auto"), proposee["approvalToken"].as_str()),
+            (Some("once"), Some("autre")),
+            (None, proposee["approvalToken"].as_str()),
+        ] {
+            let refus = banc
+                .createur
+                .accepter(Acceptation {
+                    permission: permission.map(str::to_string),
+                    jeton: jeton.map(str::to_string),
+                    ..accepter(&proposee, "")
+                })
+                .await
+                .unwrap_err();
+            assert_eq!(refus.statut, 403, "{famille} {permission:?}");
+            assert_eq!(
+                refus.texte(),
+                format!("Chaque {quoi} nécessite une confirmation explicite de cette proposition."),
+            );
+        }
+        banc.createur.accepter(accepter(&proposee, "")).await.unwrap();
+        let fini = attendre(&banc).await;
+        assert_eq!(fini["state"], "done", "{fini}");
+        assert_eq!(fini["media"], if quoi == "son" { "audio" } else { "video" });
+    }
+}
+
+/// (0.6.538) « Arrêter » arrête le moteur aussitôt, et la série de l'image en cours : la suivante ne se propose plus.
+#[tokio::test]
+async fn arreter_une_image_arrete_sa_serie() {
+    let dossier = tempfile::tempdir().unwrap();
+    let banc = banc_dans(dossier.path());
+    *banc.moteur.conduite.lock().unwrap() = Conduite::Attend;
+    let premiere = banc
+        .createur
+        .proposer(
+            &[appel(
+                "create_image",
+                json!({ "prompt": "Un chat", "series": ["Un chien", "Un loup"], "workflow": workflow_de("krea2") }),
+            )],
+            a_la_main(),
+        )
+        .await
+        .unwrap();
+    let serie = premiere["series"]["id"].as_str().unwrap().to_string();
+    let partie = banc.createur.accepter(accepter(&premiere, "")).await.unwrap();
+    while banc.moteur.recus().is_empty() {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    banc.createur.arreter(None, partie["id"].as_str()).unwrap();
+    assert_eq!(attendre(&banc).await["state"], "cancelled");
+    let fin = banc.createur.suivante(&serie).await.unwrap_err();
+    assert_eq!(
+        fin.texte(),
+        "Cette série est terminée ou a expiré : redemandez les images qui manquent."
+    );
+}

@@ -9,10 +9,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
+use axum::http::Request;
+use axum::response::IntoResponse;
 use hyper::server::conn::http1;
 use hyper_util::rt::{TokioIo, TokioTimer};
 use hyper_util::server::graceful::GracefulShutdown;
-use hyper_util::service::TowerToHyperService;
 use moodix_core::chemins::Dossiers;
 use moodix_core::evenements::{Fil, GARDES};
 use moodix_core::fichiers::ecrire_entier;
@@ -23,6 +24,7 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
+use tokio_util::task::TaskTracker;
 
 use crate::controle::{Controle, ReglesControle};
 use crate::etat::{Etat, Interieur};
@@ -268,16 +270,86 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
     Ok(Lance { adresse, etat, fini })
 }
 
+/// Les demandes que leur page arrête en partant, comme l'ancien serveur (`res.once('close', …)`) : la fenêtre de choix
+/// d'un fichier, la dictée, le guide d'une maquette, et ce que le modèle de chat fait pour la page seule (la réponse,
+/// le compte du contexte, la baguette, les mots ou le plan d'une bobine, « Animer »). Les autres vont au bout.
+const LACHEES_AVEC_LEUR_PAGE: [&str; 9] = [
+    "/api/files/choose",
+    "/api/dictation/transcribe",
+    "/api/studio/guide",
+    "/api/chat",
+    "/api/context",
+    "/api/studio/enrich",
+    "/api/montages/describe",
+    "/api/montages/arrange",
+    "/api/tools/animate",
+];
+
+/// Arrête la demande d'une route de `LACHEES_AVEC_LEUR_PAGE` si la connexion l'abandonne avant sa réponse.
+struct AbandonDeLaPage(Option<tokio::task::AbortHandle>);
+
+impl AbandonDeLaPage {
+    /// La réponse est là : plus rien à arrêter.
+    fn desarmer(mut self) -> Self {
+        self.0 = None;
+        self
+    }
+}
+
+impl Drop for AbandonDeLaPage {
+    fn drop(&mut self) {
+        if let Some(tache) = self.0.take() {
+            tache.abort();
+        }
+    }
+}
+
+/// Le service d'une connexion : chaque demande reçue est traitée dans sa propre tâche, que la connexion attend.
+/// Fermée avant la réponse (la page rechargée, fermée), la connexion abandonne son attente, pas la demande : elle va au
+/// bout, comme avec Node (hyper, lui, abandonnerait la future de la demande, à n'importe quel `.await`). Une réponse en
+/// flux (`/api/events`, `/api/chat`, un média) rend la main dès ses en-têtes : son corps s'arrête avec la connexion.
+fn service_jusqu_au_bout(
+    routeur: Router,
+    taches: TaskTracker,
+) -> impl hyper::service::Service<
+    Request<hyper::body::Incoming>,
+    Response = axum::response::Response,
+    Error = std::convert::Infallible,
+    Future = impl Future<Output = Result<axum::response::Response, std::convert::Infallible>> + Send,
+> + Clone {
+    hyper::service::service_fn(move |demande: Request<hyper::body::Incoming>| {
+        let routeur = routeur.clone();
+        let lachee = LACHEES_AVEC_LEUR_PAGE.contains(&demande.uri().path());
+        let tache = taches.spawn(async move { tower::ServiceExt::oneshot(routeur, demande).await });
+        let abandon = AbandonDeLaPage(lachee.then(|| tache.abort_handle()));
+        async move {
+            let rendue = tache.await;
+            drop(abandon.desarmer());
+            match rendue {
+                Ok(Ok(reponse)) => Ok(reponse),
+                Ok(Err(jamais)) => match jamais {},
+                Err(erreur) => {
+                    tracing::error!("une demande s'est arrêtée net : {erreur}");
+                    Ok(crate::reponse::Erreur(Probleme::interne(erreur)).into_response())
+                }
+            }
+        }
+    })
+}
+
 async fn servir(ecoute: TcpListener, routeur: Router, etat: Etat, verrou: fs::File) {
     let gracieux = GracefulShutdown::new();
     let mut constructeur = http1::Builder::new();
     constructeur.timer(TokioTimer::new()).header_read_timeout(EN_TETES);
+    let taches = TaskTracker::new();
     loop {
         tokio::select! {
             accepte = ecoute.accept() => match accepte {
                 Ok((flux, _)) => {
-                    let service = TowerToHyperService::new(routeur.clone());
-                    let connexion = gracieux.watch(constructeur.serve_connection(TokioIo::new(flux), service));
+                    let connexion = gracieux.watch(constructeur.serve_connection(
+                        TokioIo::new(flux),
+                        service_jusqu_au_bout(routeur.clone(), taches.clone()),
+                    ));
                     tokio::spawn(async move {
                         if let Err(erreur) = connexion.await {
                             tracing::debug!("connexion fermée : {erreur}");
@@ -294,7 +366,7 @@ async fn servir(ecoute: TcpListener, routeur: Router, etat: Etat, verrou: fs::Fi
         }
     }
     drop(ecoute);
-    arreter_le_travail(&etat).await;
+    arreter_le_travail(&etat, &taches).await;
     // Tout est fermé : qui conduisait le serveur l'apprend (« stopped », ou « restarting » pour une relance), avant
     // que les connexions ne se ferment.
     etat.controle.finir();
@@ -313,7 +385,7 @@ async fn servir(ecoute: TcpListener, routeur: Router, etat: Etat, verrou: fs::Fi
 
 /// L'arrêt propre : ce qui peut s'arrêter reçoit son signal, ce qui tourne est attendu (au plus `FIN_DU_TRAVAIL`),
 /// puis plus rien ne commence. Les moteurs et la base se ferment après (leurs étapes ajoutent leur fermeture ici).
-async fn arreter_le_travail(etat: &Etat) {
+async fn arreter_le_travail(etat: &Etat, demandes: &TaskTracker) {
     etat.file.annuler_tout();
     // Une connexion par le navigateur qui attend : sa page n'écoute plus.
     etat.distants.fermer();
@@ -332,11 +404,86 @@ async fn arreter_le_travail(etat: &Etat) {
     etat.bobines.fermer().await;
     etat.createur.fermer().await;
     tokio::join!(etat.moteur_python.fermer(), etat.moteurs.fermer());
+    // Les demandes reçues vont au bout, même lâchées par leur page : attendues (au plus `FIN_DU_TRAVAIL`), ce qu'elles
+    // ont à écrire passe avant la fermeture de la base. Leur travail est arrêté ou fini, elles n'en ont plus pour long.
+    demandes.close();
+    if tokio::time::timeout(FIN_DU_TRAVAIL, demandes.wait()).await.is_err() {
+        tracing::warn!("arrêt sans attendre la fin de {} demandes", demandes.len());
+    }
     if let Err(erreur) = etat
         .base
         .avec(|connexion| connexion.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);"))
         .await
     {
         tracing::warn!("base : {erreur}");
+    }
+}
+
+#[cfg(test)]
+mod essais {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use axum::routing::post;
+    use tokio::io::AsyncWriteExt;
+
+    use super::*;
+
+    /// Une demande lente, lâchée par sa page après 200 ms, va au bout comme avec Node ; une route que sa page arrête en
+    /// partant (la fenêtre de choix d'un fichier) s'arrête ; l'arrêt attend les demandes en cours.
+    #[tokio::test]
+    async fn une_demande_lachee_va_au_bout_sauf_celles_que_leur_page_arrete() {
+        let finie = Arc::new(AtomicBool::new(false));
+        let choix_fini = Arc::new(AtomicBool::new(false));
+        let (f, c) = (finie.clone(), choix_fini.clone());
+        let routeur = Router::new()
+            .route(
+                "/lente",
+                post(move || async move {
+                    tokio::time::sleep(Duration::from_millis(600)).await;
+                    f.store(true, Ordering::SeqCst);
+                    "ok"
+                }),
+            )
+            .route(
+                "/api/files/choose",
+                post(move || async move {
+                    tokio::time::sleep(Duration::from_millis(600)).await;
+                    c.store(true, Ordering::SeqCst);
+                    "ok"
+                }),
+            );
+        let ecoute = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let adresse = ecoute.local_addr().unwrap();
+        let taches = TaskTracker::new();
+        let servies = taches.clone();
+        tokio::spawn(async move {
+            loop {
+                let (flux, _) = ecoute.accept().await.unwrap();
+                let connexion = http1::Builder::new().serve_connection(
+                    TokioIo::new(flux),
+                    service_jusqu_au_bout(routeur.clone(), servies.clone()),
+                );
+                tokio::spawn(connexion);
+            }
+        });
+        for chemin in ["/lente", "/api/files/choose"] {
+            let mut client = tokio::net::TcpStream::connect(adresse).await.unwrap();
+            client
+                .write_all(format!("POST {chemin} HTTP/1.1\r\nHost: a\r\nContent-Length: 0\r\n\r\n").as_bytes())
+                .await
+                .unwrap();
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            drop(client);
+        }
+        taches.close();
+        tokio::time::timeout(Duration::from_secs(5), taches.wait())
+            .await
+            .unwrap();
+        assert!(finie.load(Ordering::SeqCst), "la demande lâchée va au bout");
+        assert!(
+            !choix_fini.load(Ordering::SeqCst),
+            "la fenêtre de choix s'arrête avec sa page"
+        );
     }
 }

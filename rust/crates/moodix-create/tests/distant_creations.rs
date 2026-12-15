@@ -1054,3 +1054,34 @@ async fn un_arret_vise_une_seule_creation_cloud() {
     assert!(monde.distant.arreter(None, Some(travail)));
     assert_eq!(monde.fini().await["state"], json!("cancelled"));
 }
+
+/// Une réponse du modèle de chat en cours : « Générer » d'une création cloud est refusé, comme l'ancien serveur le
+/// faisait (« Une création est déjà en cours : une à la fois. ») ; la réponse finie, elle part.
+#[tokio::test]
+async fn une_creation_cloud_attend_la_fin_d_une_reponse_du_chat() {
+    use moodix_core::file::{Acces, Demande, Genre, Lieu, Politique};
+    let faux = faux_cloud::openrouter(1).await;
+    let dossier = tempfile::tempdir().unwrap();
+    let monde = monde(dossier.path(), adresses(Some(&faux), None));
+    monde.cle_openrouter();
+    monde
+        .distant
+        .activer(Compte::OpenRouter, true, Some(&accord(json!(10))))
+        .await
+        .unwrap();
+    let proposition = monde.video(json!({})).await.unwrap();
+    let reponse = monde
+        .file
+        .prendre(
+            Demande::new(Genre::ReponseChat, &[(Lieu::ModeleChat, Acces::Seul)], true),
+            Politique::SiLibre,
+        )
+        .await
+        .unwrap();
+    let refus = monde.generer(&proposition).await.unwrap_err();
+    assert_eq!(refus.code, Code::CloudCreationEnCours);
+    assert_eq!(faux.envois("/api/v1/videos"), 0);
+    drop(reponse);
+    monde.generer(&proposition).await.unwrap();
+    assert_eq!(monde.fini().await["state"], json!("done"));
+}

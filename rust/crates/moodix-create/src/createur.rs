@@ -146,6 +146,8 @@ pub(crate) struct Interieur {
     pub monde: Arc<dyn Monde>,
     pub etat: Mutex<Etat>,
     pub fermeture: AtomicBool,
+    /// Tenu le temps que le modèle de chat revient après une série arrêtée (`returning`) : l'image suivante l'attend.
+    pub retour: tokio::sync::Mutex<()>,
 }
 
 /// Le créateur. Se clone : toutes les copies parlent du même.
@@ -159,6 +161,7 @@ impl Createur {
             monde,
             etat: Mutex::new(Etat::default()),
             fermeture: AtomicBool::new(false),
+            retour: tokio::sync::Mutex::new(()),
         }))
     }
 
@@ -215,6 +218,29 @@ impl Createur {
             &Value::Object(fusion),
         )
         .await
+    }
+
+    /// Les générations comptées pour ce message (`turns`), cloud comprises.
+    pub fn tours(&self, tour: &str) -> u32 {
+        self.etat().tours_de(tour)
+    }
+
+    /// « Générer » d'une proposition cloud, sous la limite de générations de son message, comptée avec celles de cet
+    /// ordinateur (100 par message, comme l'ancien `runtime.turns`) ; partie, elle compte.
+    pub async fn generer_dans_le_cloud(
+        &self,
+        distant: &Arc<crate::distant::Distant>,
+        mut demande: crate::distant::creation::Generer,
+    ) -> Result<Value, Probleme> {
+        let tour = distant.proposition(&demande.requete).and_then(|p| p.tour);
+        if let Some(tour) = &tour {
+            demande.tour_plein = self.tours(tour) >= self.reglages().await.max_iterations;
+        }
+        let vue = distant.generer(demande).await?;
+        if let Some(tour) = &tour {
+            self.etat().compter_tour(tour);
+        }
+        Ok(vue)
     }
 
     /// Une création tient la carte (`active`).

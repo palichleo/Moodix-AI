@@ -1047,10 +1047,12 @@ pub async fn exporter_prises(
 
 /// L'écriture des fichiers des bobines par FFmpeg, en fond : à la plus basse priorité, trois heures au plus par
 /// fichier, ses fichiers de travail dans `travail`.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct EcritureFfmpeg {
     pub outil: std::sync::Arc<crate::ffmpeg::Outil>,
     pub travail: PathBuf,
+    /// La file de travail : une création qui tient la carte fait écrire le film par libx264 (`carte_prise`).
+    pub file: Option<std::sync::Arc<moodix_core::file::File>>,
 }
 
 impl EcritureFfmpeg {
@@ -1065,6 +1067,7 @@ impl EcritureFfmpeg {
             annulation,
             priorite_basse: true,
             delai: Some(std::time::Duration::from_secs(3 * 60 * 60)),
+            processeur_seul: self.file.as_deref().is_some_and(crate::ffmpeg::encodeur::carte_prise),
         }
     }
 }

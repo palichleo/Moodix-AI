@@ -1,11 +1,12 @@
 //! Au lancement : les créations envoyées au moteur et pas rangées (le serveur arrêté entre-temps) sont reprises
 //! (ARCHITECTURE.md § 11). Le moteur écrit, avec le fichier d'une création, sa fiche (`output-manifests/<nom>.json`,
-//! runner/media.py) : ce qu'il aurait répondu. Trouvée, la prise est rangée sous son identifiant (rangée deux fois,
-//! c'est la même), avec le temps de son moteur quand il se lit ; sinon les fichiers à moitié écrits sont effacés et la
-//! création oubliée.
+//! runner/media.py) : ce qu'il aurait répondu. Trouvée avec ses fichiers entiers, la prise est rangée sous son
+//! identifiant (rangée deux fois, c'est la même), avec le temps de son moteur quand il se lit ; sinon les fichiers à
+//! moitié écrits sont effacés et la création oubliée. La même lecture sert quand le moteur répond une erreur après avoir
+//! tout écrit (`reponse_ecrite`).
 
 use moodix_core::Probleme;
-use moodix_store::en_cours;
+use moodix_store::en_cours::{self, EnCours};
 use serde_json::Value;
 
 use crate::createur::Createur;
@@ -21,6 +22,36 @@ pub struct Reprise {
 }
 
 impl Createur {
+    /// La fiche que le moteur a écrite pour cette création (`output-manifests/<nom>.json`), quand chacun de ses fichiers
+    /// est là, entier (à sa place, pas un `.tmp`, non vide) : ce qu'il aurait répondu. Sinon rien.
+    pub(crate) async fn reponse_ecrite(&self, creation: &EnCours) -> Option<Value> {
+        let nom = &creation.nom_de_sortie;
+        if nom.is_empty() || nom.contains(['/', '\\']) || nom.contains("..") || creation.fiche.is_empty() {
+            return None;
+        }
+        let fiche = self
+            .options()
+            .donnees
+            .join("output-manifests")
+            .join(format!("{nom}.json"));
+        let sorties = self.options().sorties.clone();
+        tokio::task::spawn_blocking(move || {
+            let reponse = moodix_core::json::lire(&std::fs::read(fiche).ok()?).ok()?;
+            let rendues = reponse.get("outputs").and_then(Value::as_array)?;
+            let entieres = !rendues.is_empty()
+                && rendues.iter().all(|sortie| {
+                    moodix_store::medias::Source::depuis(sortie)
+                        .and_then(|source| moodix_store::medias::fichier_genere(&sorties, &source).ok())
+                        .and_then(|(chemin, _)| std::fs::metadata(chemin).ok())
+                        .is_some_and(|infos| infos.is_file() && infos.len() > 0)
+                });
+            entieres.then_some(reponse)
+        })
+        .await
+        .ok()
+        .flatten()
+    }
+
     /// Reprend les créations que le dernier lancement n'a pas rangées.
     pub async fn reprendre_au_lancement(&self) -> Result<Reprise, Probleme> {
         let toutes = self
@@ -35,26 +66,7 @@ impl Createur {
                 .donnees
                 .join("output-manifests")
                 .join(format!("{}.json", creation.nom_de_sortie));
-            let nom_sur = !creation.nom_de_sortie.is_empty()
-                && !creation.nom_de_sortie.contains(['/', '\\'])
-                && !creation.nom_de_sortie.contains("..");
-            let lue = if nom_sur && !creation.fiche.is_empty() {
-                let chemin = fiche.clone();
-                tokio::task::spawn_blocking(move || std::fs::read(chemin).ok())
-                    .await
-                    .ok()
-                    .flatten()
-                    .and_then(|octets| moodix_core::json::lire(&octets).ok())
-                    .filter(|reponse| {
-                        reponse
-                            .get("outputs")
-                            .and_then(Value::as_array)
-                            .is_some_and(|sorties| !sorties.is_empty())
-                    })
-            } else {
-                None
-            };
-            match lue {
+            match self.reponse_ecrite(&creation).await {
                 Some(reponse) => match self
                     .ranger(&creation, &reponse, temps_du_moteur(&creation, &fiche).as_ref())
                     .await

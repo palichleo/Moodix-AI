@@ -620,6 +620,9 @@ pub struct Travail<'a> {
     /// À la plus basse priorité du processeur (les fichiers des bobines, faits en fond).
     pub priorite_basse: bool,
     pub delai: Option<Duration>,
+    /// libx264, sans essayer l'encodeur de la carte : une création la tient (`ffmpeg::carte_prise`), sa mémoire est à
+    /// elle.
+    pub processeur_seul: bool,
 }
 
 /// Le nom du fichier écrit en attendant sa place, à côté d'elle.
@@ -681,7 +684,11 @@ pub async fn assembler(
         // Le graphe grandit avec les plans : lu dans un fichier, il n'a pas de limite de longueur.
         let script = dossier.join("graphe.txt");
         fs::write(&script, filtres.as_bytes()).map_err(Probleme::interne)?;
-        let mut encodeur = travail.ffmpeg.encodeur(travail.travail).await;
+        let mut encodeur = if travail.processeur_seul {
+            Encodeur::Libx264
+        } else {
+            travail.ffmpeg.encodeur(travail.travail).await
+        };
         loop {
             let commande = |depuis: Option<&Path>| {
                 let nom = |chemin: &Path| match depuis.and_then(|dossier| relatif(chemin, dossier)) {
