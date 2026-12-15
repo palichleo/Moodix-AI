@@ -120,3 +120,100 @@ fn lignes_reprises(connexion: &Connection, lignes: &[Value], rapport: &mut Rappo
     rapport.compter(PARTIE, "depenses", reprises);
     Ok(())
 }
+
+#[cfg(test)]
+mod essais {
+    use std::path::PathBuf;
+
+    use super::*;
+    use crate::{Base, reglages};
+
+    fn reprendre_ces(fichiers: &[(&str, &str)]) -> (Base, super::super::Rapport, tempfile::TempDir) {
+        let dossier = tempfile::tempdir().unwrap();
+        let data = dossier.path().join("ancien").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        for (nom, texte) in fichiers {
+            std::fs::write(data.join(nom), texte).unwrap();
+        }
+        let cible = Dossiers::depuis(dossier.path().join("nouveau"), None, PathBuf::new());
+        let faite = super::super::reprendre(&dossier.path().join("ancien"), &cible).unwrap();
+        (Base::ouvrir(&faite.base).unwrap(), faite.rapport, dossier)
+    }
+
+    fn lignes(base: &Base) -> Vec<Value> {
+        let connexion = base.tenir();
+        let mut requete = connexion
+            .prepare("SELECT json FROM depenses_cloud ORDER BY rang")
+            .unwrap();
+        requete
+            .query_map([], |ligne| ligne.get::<_, String>(0))
+            .unwrap()
+            .map(|texte| serde_json::from_str(&texte.unwrap()).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn les_comptes_et_le_registre_repris_tels_quels() {
+        let registre = json!({ "version": 1, "entries": [
+            { "id": "a", "at": "2026-12-14T10:00:00.000Z", "state": "done", "cost": 0.37, "account": "openrouter", "estimate": 0.378, "job": "gen-vid-1", "take": 3 },
+            { "id": "b", "at": "2026-12-15T10:00:00.000Z", "state": "sent", "cost": null, "account": "runware", "estimate": 0.41, "job": "t-1", "media": "video" },
+            { "pas": "d'identifiant" },
+            { "id": "a", "state": "failed" }
+        ] });
+        let reglages_cloud = json!({ "version": 1, "accounts": { "runware": { "creations": true, "cap": 25, "accord": { "at": "2026-12-01T00:00:00.000Z", "cap": 10 } } }, "via": { "cloud:x": "runware" } });
+        let (base, rapport, _dossier) = reprendre_ces(&[
+            ("cloud-spending.json", &registre.to_string()),
+            ("cloud-settings.json", &reglages_cloud.to_string()),
+            ("cloud-keys.json", r#"{ "runware": "rw-secret" }"#),
+        ]);
+        let lues = lignes(&base);
+        assert_eq!(lues.len(), 2);
+        // Chaque ligne au caractère près, dans son ordre ; la seconde du même identifiant, jamais lue avant, écartée.
+        assert_eq!(lues[0], registre["entries"][0]);
+        assert_eq!(lues[1], registre["entries"][1]);
+        assert_eq!(rapport.compte(PARTIE, "depenses"), 2);
+        assert_eq!(rapport.ecartes(PARTIE), 1);
+        let comptes = base.tenir();
+        let repris = reglages::lire_dans(&comptes, Cle::Cloud).unwrap().unwrap();
+        assert_eq!(repris["accounts"], reglages_cloud["accounts"]);
+        assert_eq!(repris["via"], reglages_cloud["via"]);
+        assert_eq!(reglages::lire_dans(&comptes, Cle::CloudRegistreDeCote).unwrap(), None);
+        // Les clés vont au coffre (règle 6) : jamais dans la base.
+        let tout: String = comptes
+            .query_row("SELECT group_concat(json) FROM reglages", [], |ligne| ligne.get(0))
+            .unwrap();
+        assert!(!tout.contains("rw-secret"));
+    }
+
+    #[test]
+    fn un_registre_illisible_reste_de_cote_jusqu_a_j_ai_vu() {
+        for illisible in [
+            r#"{ "version": 1, "entries": [ { "id": "a", "esti"#,
+            r#"{ "version": 1, "entries": { "a": { "estimate": 9 } } }"#,
+        ] {
+            let (base, rapport, _dossier) = reprendre_ces(&[("cloud-spending.json", illisible)]);
+            assert!(lignes(&base).is_empty());
+            assert_eq!(rapport.ecartes(PARTIE), 1);
+            let de_cote = reglages::lire_dans(&base.tenir(), Cle::CloudRegistreDeCote)
+                .unwrap()
+                .unwrap();
+            assert_eq!(de_cote["file"], json!("cloud-spending.json"));
+        }
+        // Une marque d'avant pas encore vue reste ; illisible, elle attend aussi.
+        let marque =
+            r#"{ "file": "cloud-spending.bad-2026-12-06T12-00-00-000Z.json", "at": "2026-12-06T12:00:00.000Z" }"#;
+        let (base, _, _dossier) = reprendre_ces(&[("cloud-spending.set-aside.json", marque)]);
+        let de_cote = reglages::lire_dans(&base.tenir(), Cle::CloudRegistreDeCote)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            de_cote["file"],
+            json!("cloud-spending.bad-2026-12-06T12-00-00-000Z.json")
+        );
+        let (base, _, _dossier) = reprendre_ces(&[("cloud-spending.set-aside.json", "abîmé")]);
+        let de_cote = reglages::lire_dans(&base.tenir(), Cle::CloudRegistreDeCote)
+            .unwrap()
+            .unwrap();
+        assert_eq!(de_cote, json!({ "file": "cloud-spending.set-aside.json", "at": "" }));
+    }
+}

@@ -17,7 +17,7 @@ Ce qui a été porté, et ce qui a été laissé de côté exprès : `rust/PORTA
 | `moodix-models` | GGUF, safetensors, placement, bibliothèque, versions, téléchargements, builds llama.cpp | core, machine, net | 3 |
 | `moodix-engines` | llama.cpp du chat, moteur Python des créations, dictée, voix | core, machine, net, models | 4 |
 | `moodix-media` | vignettes, ondes, films des prises, export des bobines avec FFmpeg, ZIP | core, machine, net | 7 |
-| `moodix-create` | propositions, créations, séries, reprises, Studio, maquette, cloud | core, store, machine, models, engines, media | 5 |
+| `moodix-create` | propositions, créations, séries, reprises, Studio, maquette, cloud | core, store, machine, models, engines, media, net | 5 |
 | `moodix-agent` | la boucle d'une demande, le texte envoyé aux modèles, les outils, les modèles distants | core, store, engines, create | 6 |
 | `moodix-server` | HTTP, sécurité, page, événements, routes, assemblage | toutes | 1, puis chaque étape |
 | `moodix` | le programme : `moodix serve` ; plus tard la fenêtre (`moodix-app`) | server | 1, 8 |
@@ -83,7 +83,8 @@ du serveur appelle chacune et vérifie le 501 (une route portée et oubliée dan
 | modeles | models | 3 | 20 |
 | llama (llama.cpp, LLM conseillé) | models | 3 | 7 |
 | moteurs | engines | 4 | 22 |
-| creation | create | 5 | 33 |
+| creation | create | 5 | 20 |
+| cloud (`routes/cloud.rs`, domaine creation) | create | 5 | 13 |
 | agent | agent | 6 | 25 |
 | medias | media | 7 | 16 |
 | installation | setup | 9 | 10 |
@@ -129,7 +130,8 @@ dernières quand un enregistrement retire des messages), `journal` (history-jour
 « run » et ses sorties à leur rang, jamais redonné ; numéro de prise, favori, avis, corbeille des prises),
 `compteurs_prises` et `prises_effacees`, `references_projet` et `compteurs_references` (un numéro n'est jamais redonné),
 `bobines` (leur texte JSON exact, une ligne par copie mise de côté) et `distribution` (un membre par ligne, à son rang),
-`vignettes` (version, couleurs), `tours` (§ 7), `reprises`. Dates : texte ISO 8601 UTC à la milliseconde.
+`vignettes` (version, couleurs), `tours` (§ 7), `reprises`, `depenses_cloud` (le registre des dépenses des créations cloud : une
+ligne JSON par création, écrite avant l'envoi, réglée après). Dates : texte ISO 8601 UTC à la milliseconde.
 
 Ce que les transactions remplacent : les écritures en file (`pending`, `historySaves`), les fichiers réécrits en
 entier, les copies `.prev`, les fichiers abîmés réparés à la lecture. Une conversation se lit et s'écrit en une
@@ -244,7 +246,25 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
 - **Le moteur Python** (`runner/` : familles, workflows livrés, `downloads.json`, lus et jamais écrits) : à côté de la
   page, `<dossier parent de public/>/runner`, comme dans le dépôt ; l'installeur (étape 9) les pose ensemble.
 
-## 10. Vérifier
+## 10. Les services distants
+
+- **Les demandes** passent par `moodix_net::service::appeler` : aucune redirection suivie d'elle-même (chez le même
+  service, la même demande ; ailleurs, seulement une lecture sans clé ni corps vers une adresse publique en https),
+  le délai de la demande entière, l'arrêt par une `Annulation`, un fichier écrit à mesure (512 Mio au plus). Une
+  erreur qui n'est pas une réponse du service, une fois la demande partie, dit qu'elle « a pu partir » : seule une
+  connexion jamais établie dit le contraire. La clé ne va jamais au journal (en-tête marqué sensible).
+- **Le faux fournisseur** : `MOODIX_FOURNISSEURS=http://127.0.0.1:<port>`, lu seulement par une compilation de mise
+  au point (`moodix_net::service::faux_fournisseur`, et la même règle dans `moodix-agent` pour les modèles de chat),
+  rien d'autre que cette forme. Chaque service sous son chemin : `/anthropic`, `/chatgpt`, `/openrouter` (le site, et
+  l'API sous `/openrouter/api/v1`, chat et créations), `/runware` (`/runware/v1`, le catalogue sous
+  `/runware/docs/models`). Le juge et les essais visent ainsi leurs faux services ; un programme livré ne parle qu'aux
+  vrais.
+- **Une création cloud** (`moodix_create::distant`) : l'accord de cette demande à ce prix, à chaque fois ; la ligne du
+  registre écrite AVANT l'envoi, son issue après ; une coupure entre les deux laisse la ligne « sent » (comptée), dite
+  perdue de vue au lancement suivant quand son travail est connu, et « Retrouver » la relit d'une seule demande de suivi :
+  jamais un second envoi automatique. Une création à la fois, cloud compris : `Genre::Creation`, `MoteurCreation` seul.
+
+## 11. Vérifier
 
 - `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`,
   `cargo deny check` (dans `rust/`).
