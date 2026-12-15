@@ -32,6 +32,9 @@ pub enum Cle {
     DureesGeneration,
     /// Les versions des modèles choisies, leurs réglages et « Proposé à Moodix AI » (model-versions.json).
     VersionsModeles,
+    /// Les choix de l'utilisateur sur ses modèles : défauts par usage, mots réécrits, modèles CLOUD ajoutés et
+    /// proposés (model-choices.json).
+    ChoixModeles,
 }
 
 impl Cle {
@@ -48,6 +51,7 @@ impl Cle {
             Cle::PrereglagesStudio => "studio-presets",
             Cle::DureesGeneration => "generation-timing",
             Cle::VersionsModeles => "model-versions",
+            Cle::ChoixModeles => "model-choices",
         }
     }
 }

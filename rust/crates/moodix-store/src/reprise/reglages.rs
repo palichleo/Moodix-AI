@@ -36,6 +36,7 @@ pub(super) fn reprendre(
         ("studio-presets.json", Cle::PrereglagesStudio),
         ("generation-timing.json", Cle::DureesGeneration),
         ("model-versions.json", Cle::VersionsModeles),
+        ("model-choices.json", Cle::ChoixModeles),
     ] {
         match lire_json(&data.join(nom), 4 * 1024 * 1024)? {
             Lu::Json(valeur @ Value::Object(_)) => {

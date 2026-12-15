@@ -1454,6 +1454,7 @@ dependencies = [
 name = "moodix-create"
 version = "0.7.0-dev"
 dependencies = [
+ "moodix-agent",
  "moodix-core",
  "serde",
  "serde_json",
@@ -1574,6 +1575,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "moodix-agent",
  "moodix-core",
  "moodix-create",
  "moodix-engines",

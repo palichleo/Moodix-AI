@@ -15,6 +15,7 @@
 //! lib/unnamed-workflow.mjs).
 //! Dépend de `moodix-core`, `moodix-store`, `moodix-machine`, `moodix-models`, `moodix-engines` et `moodix-media`.
 
+pub mod defaut_choisi;
 pub mod durees;
 pub mod modele_nomme;
 pub mod prereglages;

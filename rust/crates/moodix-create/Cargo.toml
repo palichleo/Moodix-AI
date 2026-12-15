@@ -8,6 +8,8 @@ publish.workspace = true
 
 [dependencies]
 moodix-core.workspace = true
+# Le modèle par défaut choisi pour un usage (la table des modèles et le directeur).
+moodix-agent.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 # Les noms de modèles comparés sans accents (le modèle nommé d'une vidéo).
