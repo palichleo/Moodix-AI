@@ -1,0 +1,177 @@
+//! Le faux llama-server des essais : ce programme d'essais, copié sous le nom `llama-server`, se comporte comme le
+//! vrai sans charger de modèle. Il est réglé par `llama-server.json`, posé à côté de lui :
+//!
+//! - `version` : ce qu'il répond à `--version` (« version: 1 (faux) ») ; `versionDelai` : après combien de ms ;
+//! - `chargement` : les ms avant qu'il réponde (le modèle qui charge) ;
+//! - `portPris`, `memoire` : ses N premiers lancements disent que le port est pris, que la mémoire manque, et
+//!   s'arrêtent ; `sortie` : `{ code, dit }`, ce qu'il dit avant de s'arrêter à chaque lancement ;
+//! - `journal` : où il écrit chaque lancement (`{ args, env, pid }`, une ligne JSON).
+//!
+//! À une réponse demandée, il répond en flux ; « lent » ne finit jamais, « plante » s'arrête au milieu (code 3).
+
+use std::io::Write;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use axum::Router;
+use axum::body::{Body, Bytes};
+use axum::extract::State;
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use serde_json::{Value, json};
+
+pub fn est_le_faux() -> bool {
+    std::env::current_exe()
+        .ok()
+        .and_then(|chemin| chemin.file_stem().map(|nom| nom.to_string_lossy().into_owned()))
+        .is_some_and(|nom| nom == "llama-server")
+}
+
+fn reglage() -> (PathBuf, Value) {
+    let ici = std::env::current_exe().unwrap();
+    let dossier = ici.parent().unwrap().to_path_buf();
+    let lu = std::fs::read_to_string(dossier.join("llama-server.json")).unwrap_or_else(|_| "{}".into());
+    (dossier, serde_json::from_str(&lu).unwrap_or(json!({})))
+}
+
+pub fn principal() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let (_, reglage) = reglage();
+    if args.first().map(String::as_str) == Some("--version") {
+        std::thread::sleep(Duration::from_millis(reglage["versionDelai"].as_u64().unwrap_or(0)));
+        // Comme llama-server le dit, sur sa sortie d'erreur.
+        eprintln!("{}", reglage["version"].as_str().unwrap_or("version: 1 (faux)"));
+        eprintln!("built with rust");
+        std::process::exit(0);
+    }
+    let valeur = |nom: &str| {
+        args.iter()
+            .position(|arg| arg == nom)
+            .and_then(|rang| args.get(rang + 1))
+            .cloned()
+    };
+    if !args.iter().any(|arg| arg == "--offline") || valeur("--host").as_deref() != Some("127.0.0.1") {
+        std::process::exit(2);
+    }
+    let variables: serde_json::Map<String, Value> = [
+        "LLAMA_ARG_FIT",
+        "LLAMA_ARG_CACHE_RAM",
+        "GGML_BACKEND_PATH",
+        "CUDA_VISIBLE_DEVICES",
+    ]
+    .iter()
+    .map(|nom| ((*nom).to_string(), std::env::var(nom).map_or(Value::Null, Value::from)))
+    .collect();
+    let journal = reglage["journal"].as_str().map(PathBuf::from);
+    let mut rang = 0;
+    if let Some(journal) = &journal {
+        let ligne = json!({ "args": args, "env": variables, "pid": std::process::id() });
+        let mut fichier = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(journal)
+            .unwrap();
+        writeln!(fichier, "{ligne}").unwrap();
+        rang = std::fs::read_to_string(journal).unwrap().lines().count() as u64;
+    }
+    let port: u16 = valeur("--port").and_then(|port| port.parse().ok()).unwrap_or(0);
+    if reglage["portPris"].as_u64().unwrap_or(0) >= rang {
+        eprintln!("main: couldn't bind HTTP server socket, hostname: 127.0.0.1, port: {port}");
+        std::process::exit(1);
+    }
+    if reglage["memoire"].as_u64().unwrap_or(0) >= rang {
+        eprintln!(
+            "ggml_backend_cuda_buffer_type_alloc_buffer: allocating 9000.00 MiB on device 0: cudaMalloc failed: out of memory"
+        );
+        eprintln!("llama_model_load: error loading model: unable to allocate CUDA0 buffer");
+        std::process::exit(1);
+    }
+    if let Some(sortie) = reglage.get("sortie").filter(|sortie| sortie.is_object()) {
+        eprintln!("{}", sortie["dit"].as_str().unwrap_or(""));
+        std::process::exit(i32::try_from(sortie["code"].as_i64().unwrap_or(1)).unwrap());
+    }
+    println!("Faux llama-server prêt à charger {}", valeur("-m").unwrap_or_default());
+    let cle = valeur("--api-key").unwrap_or_default();
+    let chargement = reglage["chargement"].as_u64().unwrap_or(0);
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async move {
+        tokio::time::sleep(Duration::from_millis(chargement)).await;
+        let routes = Router::new()
+            .route(
+                "/health",
+                get(|| async { ([(header::CONTENT_TYPE, "application/json")], "{\"status\":\"ok\"}") }),
+            )
+            .route("/v1/chat/completions", post(completion))
+            .route("/v1/chat/completions/input_tokens", post(jetons))
+            .with_state(cle);
+        let ecoute = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.unwrap();
+        axum::serve(ecoute, routes).await.unwrap();
+    });
+}
+
+fn autorise(cle: &str, entetes: &HeaderMap) -> bool {
+    entetes
+        .get(header::AUTHORIZATION)
+        .and_then(|valeur| valeur.to_str().ok())
+        == Some(&format!("Bearer {cle}"))
+}
+
+async fn jetons(State(cle): State<String>, entetes: HeaderMap) -> Response {
+    if !autorise(&cle, &entetes) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    ([(header::CONTENT_TYPE, "application/json")], "{\"input_tokens\":321}").into_response()
+}
+
+fn evenement(valeur: Value) -> Bytes {
+    Bytes::from(format!("data: {valeur}\n\n"))
+}
+
+async fn completion(State(cle): State<String>, entetes: HeaderMap, corps: Bytes) -> Response {
+    if !autorise(&cle, &entetes) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let demande: Value = serde_json::from_slice(&corps).unwrap_or(json!({}));
+    let contenu = demande["messages"]
+        .as_array()
+        .and_then(|messages| messages.last())
+        .and_then(|message| message["content"].as_str())
+        .unwrap_or_default()
+        .to_string();
+    let (envoi, reception) = tokio::sync::mpsc::channel::<Result<Bytes, std::io::Error>>(8);
+    tokio::spawn(async move {
+        let _ = envoi
+            .send(Ok(evenement(
+                json!({ "choices": [{ "index": 0, "delta": { "content": "Je commence. " } }] }),
+            )))
+            .await;
+        match contenu.as_str() {
+            "plante" => {
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                std::process::exit(3);
+            }
+            "lent" => loop {
+                if envoi.send(Ok(Bytes::from_static(b": attente\n\n"))).await.is_err() {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            },
+            _ => {
+                let _ = envoi
+                    .send(Ok(evenement(
+                        json!({ "choices": [{ "index": 0, "delta": { "content": "Bonjour." } }] }),
+                    )))
+                    .await;
+                let _ = envoi.send(Ok(Bytes::from_static(b"data: [DONE]\n\n"))).await;
+            }
+        }
+    });
+    let flux = futures_util::stream::unfold(reception, |mut reception| async move {
+        reception.recv().await.map(|morceau| (morceau, reception))
+    });
+    ([(header::CONTENT_TYPE, "text/event-stream")], Body::from_stream(flux)).into_response()
+}

@@ -935,8 +935,24 @@ dependencies = [
 name = "moodix-engines"
 version = "0.7.0-dev"
 dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "bytes",
+ "futures-util",
+ "hex",
+ "moodix-core",
+ "moodix-machine",
+ "moodix-models",
+ "moodix-net",
+ "rand",
+ "regex",
+ "reqwest",
  "serde",
  "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "uuid",
 ]
 
 [[package]]

@@ -1,0 +1,958 @@
+//! Un llama-server lancé par Moodix (lib/engine.mjs) : celui du chat, et ceux de la dictée et de la voix, chacun
+//! le sien. Il se lance avec ses arguments, se dit en train de charger jusqu'à répondre `/health`, s'arrête sans
+//! attendre une réponse en cours, et se relance avec plus de modèle sur le processeur quand la mémoire manque.
+//!
+//! - `start` rend la main dès le programme lancé (l'état dit `loading`) ; le chargement est suivi à part.
+//! - `arreter` rend la main quand le programme est fini (et la carte rendue avec lui), un démarrage en cours compris.
+//! - Le programme est lié à Moodix (`moodix-machine::processus`) : le serveur mort, il meurt avec lui.
+
+mod arguments;
+pub mod carte;
+pub mod environnement;
+pub mod verifier;
+
+use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
+use std::process::ExitStatus;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use futures_util::future::BoxFuture;
+use moodix_core::{Annulation, Code, Probleme};
+use moodix_machine::affectation::{Peripheriques, build_cuda};
+use moodix_machine::processus::{self, Commande, Enfant, Lignes};
+use moodix_models::profils::{self, Architecture, Lancement as LancementProfil, Profil};
+use serde_json::Value;
+use tokio::sync::watch;
+
+pub use arguments::{Entrees, arguments, cle_placee};
+use carte::{EtatCarte, LireCarte, LireMemoire};
+use environnement::Variables;
+
+use crate::etat::{EtatModele, EtatModeleChat};
+use crate::texte::{debut, sans_couleurs};
+
+/// Les lignes du journal gardées pour la page.
+const LIGNES_GARDEES: usize = 70;
+const LIGNE_MAX: usize = 1500;
+/// Le chargement le plus long attendu.
+const CHARGEMENT_MAX: Duration = Duration::from_secs(300);
+/// Un arrêt demandé : le programme a ce temps pour finir de lui-même (Linux et Mac), puis il est tué.
+const ARRET_DOUX: Duration = Duration::from_secs(3);
+/// Les relances quand la mémoire manque (avec plus de modèle sur le processeur), et quand le port est pris.
+const RELANCES_MEMOIRE: u32 = 2;
+const RELANCES_PORT: u32 = 2;
+
+// Ce que le journal du moteur dit de lui (lu par l'utilisateur dans les journaux de la page).
+const DIT_CHARGEMENT: &str = "Chargement des fichiers locaux…";
+const DIT_PRET: &str = "Moteur prêt.";
+const DIT_MEMOIRE: &str = "Mémoire insuffisante : nouvel essai avec une plus grande part du modèle sur le processeur.";
+const DIT_PORT: &str = "Port déjà pris : nouvel essai sur un autre port.";
+const DIT_QWEN35: &str = "Compatibilité Qwen3.5 : MTP déclaré sans poids, désactivé en mémoire. Fichier GGUF inchangé.";
+const DIT_PAS_CUDA: &str =
+    "Ce llama.cpp n’est pas fait pour CUDA : le choix des cartes graphiques ne s’applique pas à lui.";
+
+/// Ce qu'un lancement reçoit : les réglages du modèle, et ce que la dictée ajoute.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Lancement {
+    pub moteur: String,
+    pub modele: String,
+    pub projecteur: String,
+    pub contexte: u32,
+    pub couches_gpu: i64,
+    pub threads: Option<u32>,
+    pub threads_batch: Option<u32>,
+    /// Faux : llama.cpp ne garde pas en mémoire les prompts déjà lus (la dictée : chaque son est neuf).
+    pub cache_des_prompts: bool,
+}
+
+impl Lancement {
+    pub fn depuis(config: &crate::reglages::ConfigLlm) -> Self {
+        Lancement {
+            moteur: config.engine_path.clone(),
+            modele: config.model_path.clone(),
+            projecteur: config.projector_path.clone(),
+            contexte: config.context_size,
+            couches_gpu: i64::from(config.gpu_layers),
+            threads: None,
+            threads_batch: None,
+            cache_des_prompts: true,
+        }
+    }
+}
+
+/// Les cartes que ce llama-server reçoit, demandées à chaque démarrage (rien : lancé comme avant).
+pub type Cartes = Arc<dyn Fn() -> BoxFuture<'static, Option<Peripheriques>> + Send + Sync>;
+
+/// Ce que le moteur demande au monde : remplacé dans les essais.
+#[derive(Clone)]
+pub struct Options {
+    /// Où les copies corrigées des modèles sont gardées (`model-cache`).
+    pub cache: PathBuf,
+    pub cartes: Option<Cartes>,
+    pub lire_carte: LireCarte,
+    pub lire_memoire: LireMemoire,
+    /// Dit à qui écoute que l'état a changé (le fil d'événements).
+    pub avertir: Option<Arc<dyn Fn() + Send + Sync>>,
+}
+
+impl Options {
+    pub fn systeme(cache: PathBuf) -> Self {
+        Options {
+            cache,
+            cartes: None,
+            lire_carte: carte::carte_systeme(),
+            lire_memoire: carte::memoire_systeme(),
+            avertir: None,
+        }
+    }
+}
+
+/// Ce que le dernier lancement a mis où, gardé après un arrêt : lu quand une création décide si le modèle doit
+/// partir de la carte.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pose {
+    pub cle: String,
+    pub cartes: Option<Vec<String>>,
+    /// Le compte de Moodix a mis tout le modèle sur sa carte.
+    pub entier: bool,
+}
+
+/// L'adresse du llama-server prêt, pour lui parler.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Adresse {
+    pub base: String,
+    pub cle: String,
+    pub architecture: Option<Architecture>,
+}
+
+/// Un démarrage, du premier contrôle au dernier programme fini.
+struct Demarrage {
+    numero: u64,
+    /// Dit à tout ce démarrage de s'arrêter (le `loadController` d'avant).
+    arret: Annulation,
+    /// Vrai quand plus rien de ce démarrage ne tourne.
+    fini: watch::Receiver<bool>,
+}
+
+struct Interieur {
+    etat: EtatModele,
+    journal: VecDeque<String>,
+    /// Les lignes écrites depuis le démarrage, celles qui sont sorties du journal comprises.
+    ecrites: u64,
+    erreur: String,
+    vision: bool,
+    progression: Option<u8>,
+    avis: String,
+    contexte: Option<u32>,
+    architecture: Option<Architecture>,
+    pose: Option<Pose>,
+    adresse: Option<(u16, String)>,
+    demarrage: Option<Demarrage>,
+    /// Le programme qui tourne (son numéro) et ce qui le tue.
+    enfant: Option<(u64, Annulation)>,
+    /// La réponse en cours (son numéro), arrêtée par un arrêt ou une fin du programme.
+    reponse: Option<(u64, Annulation)>,
+}
+
+pub struct Moteur {
+    options: Options,
+    interieur: Mutex<Interieur>,
+    numeros: AtomicU64,
+    client: Result<reqwest::Client, String>,
+}
+
+/// Une réponse en cours : le moteur est occupé tant qu'elle est tenue.
+pub struct Occupation {
+    moteur: Arc<Moteur>,
+    numero: u64,
+    pub annulation: Annulation,
+}
+
+impl Drop for Occupation {
+    fn drop(&mut self) {
+        let mut interieur = self.moteur.verrou();
+        if interieur
+            .reponse
+            .as_ref()
+            .is_some_and(|(numero, _)| *numero == self.numero)
+        {
+            interieur.reponse = None;
+        }
+        drop(interieur);
+        self.moteur.avertir();
+    }
+}
+
+/// Le reste d'un démarrage, passé au suivi du programme.
+struct Contexte {
+    lancement: Lancement,
+    modele: String,
+    remplacement: String,
+    profil: Option<Profil>,
+    projecteur: f64,
+    variables: Variables,
+    arret: Annulation,
+    peripheriques: Option<Peripheriques>,
+    /// Envoyé (vrai) quand le dernier programme de ce démarrage est fini, ou qu'il ne sera jamais lancé.
+    _fin: Fin,
+}
+
+struct Fin(watch::Sender<bool>);
+
+impl Drop for Fin {
+    fn drop(&mut self) {
+        let _ = self.0.send(true);
+    }
+}
+
+/// Un programme lancé, à suivre.
+struct Lance {
+    enfant: Enfant,
+    id: u64,
+    tuer: Annulation,
+    depuis: u64,
+    lecteurs: Vec<tokio::task::JoinHandle<()>>,
+}
+
+fn lire_variable(nom: &str) -> Option<std::ffi::OsString> {
+    std::env::var_os(nom)
+}
+
+impl Moteur {
+    pub fn new(options: Options) -> Arc<Self> {
+        Arc::new(Moteur {
+            options,
+            interieur: Mutex::new(Interieur {
+                etat: EtatModele::Stopped,
+                journal: VecDeque::new(),
+                ecrites: 0,
+                erreur: String::new(),
+                vision: false,
+                progression: None,
+                avis: String::new(),
+                contexte: None,
+                architecture: None,
+                pose: None,
+                adresse: None,
+                demarrage: None,
+                enfant: None,
+                reponse: None,
+            }),
+            numeros: AtomicU64::new(1),
+            client: moodix_net::client_local().map_err(|probleme| probleme.to_string()),
+        })
+    }
+
+    fn verrou(&self) -> MutexGuard<'_, Interieur> {
+        self.interieur.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn avertir(&self) {
+        if let Some(avertir) = &self.options.avertir {
+            avertir();
+        }
+    }
+
+    /// Ce que `/api/status` dit du modèle local (`status()`).
+    pub fn etat(&self) -> EtatModeleChat {
+        let interieur = self.verrou();
+        EtatModeleChat {
+            state: interieur.etat,
+            vision: interieur.vision,
+            busy: interieur.reponse.is_some(),
+            logs: interieur.journal.iter().cloned().collect(),
+            error: interieur.erreur.clone(),
+            progress: if interieur.etat == EtatModele::Loading {
+                interieur.progression
+            } else {
+                None
+            },
+            notice: if matches!(interieur.etat, EtatModele::Loading | EtatModele::Ready) {
+                interieur.avis.clone()
+            } else {
+                String::new()
+            },
+            remote: None,
+        }
+    }
+
+    pub fn etat_seul(&self) -> EtatModele {
+        self.verrou().etat
+    }
+
+    pub fn occupe(&self) -> bool {
+        self.verrou().reponse.is_some()
+    }
+
+    pub fn erreur(&self) -> String {
+        self.verrou().erreur.clone()
+    }
+
+    pub fn journal(&self) -> Vec<String> {
+        self.verrou().journal.iter().cloned().collect()
+    }
+
+    /// Un programme tourne (`engine.child`).
+    pub fn tourne(&self) -> bool {
+        self.verrou().enfant.is_some()
+    }
+
+    /// Le contexte avec lequel le modèle tourne, quand son placement a dû réduire celui demandé.
+    pub fn contexte(&self) -> Option<u32> {
+        self.verrou().contexte
+    }
+
+    pub fn pose(&self) -> Option<Pose> {
+        self.verrou().pose.clone()
+    }
+
+    /// Où lui parler, une fois prêt.
+    pub fn adresse(&self) -> Option<Adresse> {
+        let interieur = self.verrou();
+        if interieur.etat != EtatModele::Ready {
+            return None;
+        }
+        interieur.adresse.as_ref().map(|(port, cle)| Adresse {
+            base: format!("http://127.0.0.1:{port}"),
+            cle: cle.clone(),
+            architecture: interieur.architecture,
+        })
+    }
+
+    /// Une réponse commence ; `None` si une autre est déjà en cours.
+    pub fn occuper(self: &Arc<Self>) -> Option<Occupation> {
+        let annulation = Annulation::new();
+        let numero = self.numeros.fetch_add(1, Ordering::Relaxed);
+        {
+            let mut interieur = self.verrou();
+            if interieur.reponse.is_some() {
+                return None;
+            }
+            interieur.reponse = Some((numero, annulation.clone()));
+        }
+        self.avertir();
+        Some(Occupation {
+            moteur: self.clone(),
+            numero,
+            annulation,
+        })
+    }
+
+    pub fn client(&self) -> Result<&reqwest::Client, Probleme> {
+        self.client.as_ref().map_err(Probleme::interne)
+    }
+
+    /// Une ligne (ou plusieurs) du journal du moteur.
+    pub fn ecrire(&self, texte: &str) {
+        let propre = sans_couleurs(texte);
+        let mut interieur = self.verrou();
+        for ligne in propre.split('\n').map(|ligne| ligne.trim_end_matches('\r')) {
+            if ligne.trim().is_empty() {
+                continue;
+            }
+            interieur.journal.push_back(debut(ligne, LIGNE_MAX));
+            interieur.ecrites += 1;
+        }
+        while interieur.journal.len() > LIGNES_GARDEES {
+            interieur.journal.pop_front();
+        }
+        // Ses derniers mots peuvent venir après sa fin : une architecture qu'il ne connaît pas est dite quand même.
+        if interieur.etat == EtatModele::Error && interieur.enfant.is_none() {
+            let lignes: Vec<String> = propre.lines().map(String::from).collect();
+            let illisible = profils::modele_illisible(&lignes);
+            if !illisible.is_empty() {
+                interieur.erreur = illisible;
+            }
+        }
+    }
+
+    /// Démarre le modèle (`start`) : rend la main une fois le programme lancé, ou ce qui l'en empêche.
+    pub async fn demarrer(self: &Arc<Self>, lancement: Lancement) -> Result<(), Probleme> {
+        let numero = self.numeros.fetch_add(1, Ordering::Relaxed);
+        let arret = Annulation::new();
+        let (envoi, fini) = watch::channel(false);
+        {
+            let mut interieur = self.verrou();
+            if interieur.enfant.is_some() || matches!(interieur.etat, EtatModele::Loading | EtatModele::Stopping) {
+                return Err(Probleme::new(Code::MoteurDejaDemarre));
+            }
+            interieur.etat = EtatModele::Loading;
+            interieur.erreur.clear();
+            interieur.journal.clear();
+            interieur.vision = false;
+            interieur.architecture = None;
+            interieur.contexte = None;
+            interieur.avis.clear();
+            interieur.progression = None;
+            interieur.ecrites = 0;
+            interieur.pose = None;
+            interieur.demarrage = Some(Demarrage {
+                numero,
+                arret: arret.clone(),
+                fini,
+            });
+        }
+        self.avertir();
+        let fin = Fin(envoi);
+        let resultat = self.preparer(lancement, arret.clone(), fin).await;
+        if let Err(probleme) = &resultat {
+            let mut interieur = self.verrou();
+            let le_meme = interieur.demarrage.as_ref().is_some_and(|d| d.numero == numero);
+            if le_meme && !arret.est_annulee() && !matches!(interieur.etat, EtatModele::Stopping | EtatModele::Stopped)
+            {
+                interieur.etat = EtatModele::Error;
+                interieur.erreur = probleme.texte();
+            }
+            drop(interieur);
+            self.avertir();
+        }
+        resultat
+    }
+
+    async fn preparer(self: &Arc<Self>, mut lancement: Lancement, arret: Annulation, fin: Fin) -> Result<(), Probleme> {
+        let peripheriques = match &self.options.cartes {
+            Some(cartes) => cartes().await,
+            None => None,
+        };
+        // « Processeur » choisi dans le bloc des cartes : aucune couche sur une carte.
+        if peripheriques.as_ref().is_some_and(|p| p.cpu) && lancement.couches_gpu != 0 {
+            lancement.couches_gpu = 0;
+        }
+        verifier::fichier(&lancement.moteur, "Moteur llama-server", false)?;
+        if cfg!(windows) && !lancement.moteur.to_ascii_lowercase().ends_with(".exe") {
+            return Err(Probleme::new(Code::MoteurExeWindows));
+        }
+        if !lancement.projecteur.is_empty() {
+            verifier::fichier(&lancement.projecteur, "Projecteur de vision", true)?;
+            let absolu = |chemin: &str| std::path::absolute(chemin).unwrap_or_else(|_| PathBuf::from(chemin));
+            if absolu(&lancement.projecteur) == absolu(&lancement.modele) {
+                return Err(Probleme::new(Code::MoteurProjecteurIdentique));
+            }
+        }
+        // Un modèle coupé en plusieurs fichiers : chaque morceau doit être là, et llama.cpp reçoit le premier.
+        let morceaux = moodix_models::gguf::morceaux(Path::new(&lancement.modele));
+        for (rang, morceau) in morceaux.iter().enumerate() {
+            let etiquette = if morceaux.len() > 1 {
+                format!("Modèle (partie {} sur {})", rang + 1, morceaux.len())
+            } else {
+                "Modèle".to_string()
+            };
+            verifier::fichier(&morceau.to_string_lossy(), &etiquette, true)?;
+        }
+        let premier = morceaux
+            .first()
+            .cloned()
+            .unwrap_or_else(|| PathBuf::from(&lancement.modele));
+        let cache = self.options.cache.clone();
+        let (prepare, profil, dits) = tokio::task::spawn_blocking(move || {
+            let mut dits = Vec::new();
+            let prepare = moodix_models::gguf::mtp::preparer(&premier, &cache, &mut |dit| dits.push(dit));
+            (prepare, profils::profil(&premier), dits)
+        })
+        .await
+        .map_err(Probleme::interne)?;
+        for dit in dits {
+            self.ecrire(&dit);
+        }
+        let prepare = prepare.map_err(|raison| Probleme::new(Code::MoteurRefus).avec("raison", raison))?;
+        let projecteur = match (&profil, lancement.projecteur.is_empty()) {
+            (Some(_), false) => std::fs::metadata(&lancement.projecteur)
+                .map(|infos| infos.len() as f64)
+                .unwrap_or(0.0),
+            (Some(_) | None, _) => 0.0,
+        };
+        let mut variables = environnement::natif(Path::new(&lancement.moteur), lancement.couches_gpu, &lire_variable);
+        // Les couches et le contexte sont toujours donnés ici : l'ajustement de llama.cpp (« --fit », qui ne change
+        // que ce qui n'est pas donné) n'a rien à faire, et mesurait la carte à chaque démarrage. Dit par sa
+        // variable, qu'un build sans elle ignore ; celle de l'utilisateur reste.
+        environnement::par_defaut(&mut variables, "LLAMA_ARG_FIT", "off", &lire_variable);
+        // La dictée ne garde que le prompt de son emplacement : le cache des autres (8 Gio au plus) gardait chaque
+        // dictée, quelque 20 Mo chacune.
+        if !lancement.cache_des_prompts {
+            environnement::par_defaut(&mut variables, "LLAMA_ARG_CACHE_RAM", "0", &lire_variable);
+        }
+        if let Some(peripheriques) = peripheriques.as_ref().filter(|p| !p.env.is_empty()) {
+            let backend = environnement::valeur(&variables, "GGML_BACKEND_PATH", &lire_variable)
+                .map(|valeur| valeur.to_string_lossy().into_owned());
+            if build_cuda(&lancement.moteur, backend.as_deref()) != Some(false) {
+                for (nom, valeur) in &peripheriques.env {
+                    environnement::poser(&mut variables, nom, valeur);
+                }
+            } else if lancement.couches_gpu > 0 {
+                self.ecrire(DIT_PAS_CUDA);
+            }
+        }
+        if arret.est_annulee() {
+            return Err(Probleme::new(Code::MoteurDemarrageInterrompu));
+        }
+        let version = verifier::moteur(&lancement.moteur, &variables, &arret).await?;
+        // Arrêté pendant que le programme disait ce qu'il est : rien n'est lancé derrière l'arrêt.
+        if arret.est_annulee() {
+            return Err(Probleme::new(Code::MoteurDemarrageInterrompu));
+        }
+        let trop_ancien = profils::moteur_trop_ancien(profil.as_ref().map(|p| p.architecture), &version);
+        if !trop_ancien.is_empty() {
+            return Err(Probleme::new(Code::MoteurRefus).avec("raison", trop_ancien));
+        }
+        let cle = hex::encode(rand::random::<[u8; 24]>());
+        {
+            let mut interieur = self.verrou();
+            interieur.architecture = profil.as_ref().map(|p| p.architecture);
+            interieur.adresse = Some((0, cle));
+        }
+        let contexte = Contexte {
+            lancement,
+            modele: prepare.chemin.to_string_lossy().into_owned(),
+            remplacement: prepare.remplacement,
+            profil,
+            projecteur,
+            variables,
+            arret,
+            peripheriques,
+            _fin: fin,
+        };
+        let lance = self.lancer(&contexte, 0).await?;
+        let moteur = self.clone();
+        tokio::spawn(async move { moteur.suivre(contexte, lance).await });
+        Ok(())
+    }
+
+    /// Un lancement de llama-server (`#launch`) ; `essai` : 1 et 2 après un manque de mémoire.
+    async fn lancer(self: &Arc<Self>, contexte: &Contexte, essai: u32) -> Result<Option<Lance>, Probleme> {
+        let lancement = &contexte.lancement;
+        let plusieurs = contexte.peripheriques.as_ref().is_some_and(|p| p.several);
+        let carte_donnee = contexte.peripheriques.as_ref().and_then(|p| p.card.clone());
+        // La carte telle qu'elle est maintenant : ce que le lancement d'avant en prenait est rendu.
+        let carte: Option<EtatCarte> = if contexte.profil.is_some() && lancement.couches_gpu > 0 && !plusieurs {
+            (self.options.lire_carte)(carte_donnee.clone()).await
+        } else {
+            None
+        };
+        let placement = profils::placement(
+            contexte.profil.as_ref(),
+            &LancementProfil {
+                carte: carte.map(|c| c.totale),
+                carte_libre: carte.map(|c| c.libre),
+                ram: (self.options.lire_memoire)(),
+                contexte: lancement.contexte,
+                projecteur: contexte.projecteur,
+                couches_gpu: lancement.couches_gpu,
+                essai,
+                plusieurs,
+            },
+        );
+        let port = port_libre().map_err(Probleme::interne)?;
+        // Arrêté pendant que la carte était lue : rien n'est lancé derrière l'arrêt.
+        if contexte.arret.est_annulee() {
+            return Err(Probleme::new(Code::MoteurDemarrageInterrompu));
+        }
+        let cle = self
+            .verrou()
+            .adresse
+            .as_ref()
+            .map(|(_, cle)| cle.clone())
+            .unwrap_or_default();
+        let taille = placement.contexte.unwrap_or(lancement.contexte);
+        let couches = placement.couches_gpu.unwrap_or(lancement.couches_gpu);
+        let args = arguments(&Entrees {
+            modele: &contexte.modele,
+            port,
+            cle: &cle,
+            contexte: taille,
+            couches_gpu: couches,
+            threads: lancement.threads,
+            threads_batch: lancement.threads_batch,
+            projecteur: &lancement.projecteur,
+            remplacement: &contexte.remplacement,
+            placement: &placement,
+        });
+        if !contexte.remplacement.is_empty() {
+            self.ecrire(DIT_QWEN35);
+        }
+        if let Some(profil) = &contexte.profil
+            && (!placement.args.is_empty() || (placement.ajuste && !placement.dit.is_empty()))
+        {
+            self.ecrire(&format!("{} : {}.", profil.architecture.nom(), placement.dit));
+        }
+        let cartes = contexte.peripheriques.as_ref().map(|p| p.cards.clone());
+        let avis = placement.avis.clone().unwrap_or_default();
+        {
+            let mut interieur = self.verrou();
+            interieur.adresse = Some((port, cle));
+            interieur.contexte = Some(taille);
+            interieur.pose = Some(Pose {
+                cle: cle_placee(
+                    &lancement.modele,
+                    &lancement.projecteur,
+                    lancement.contexte,
+                    lancement.couches_gpu,
+                    cartes.as_deref(),
+                ),
+                cartes,
+                // Dit par le compte de Moodix seulement.
+                entier: couches > 0 && placement.entier,
+            });
+            interieur.avis = avis.clone();
+            interieur.progression = None;
+        }
+        if !avis.is_empty() {
+            self.ecrire(&avis);
+        }
+        let depuis = self.verrou().ecrites;
+        let mut commande = Commande::new(&lancement.moteur).arguments(&args);
+        for (nom, valeur) in &contexte.variables {
+            commande = commande.variable(nom, valeur);
+        }
+        if placement.ajuste {
+            commande = commande.variable("LLAMA_ARG_FIT", "on");
+        }
+        let mut enfant = match processus::lancer(commande).await {
+            Ok(enfant) => enfant,
+            Err(erreur) => {
+                let mut interieur = self.verrou();
+                interieur.erreur = Probleme::new(Code::MoteurLancementImpossible)
+                    .avec("cause", erreur)
+                    .texte();
+                if interieur.etat != EtatModele::Stopping {
+                    interieur.etat = EtatModele::Error;
+                }
+                interieur.vision = false;
+                drop(interieur);
+                self.avertir();
+                return Ok(None);
+            }
+        };
+        let id = self.numeros.fetch_add(1, Ordering::Relaxed);
+        let tuer = Annulation::new();
+        self.verrou().enfant = Some((id, tuer.clone()));
+        self.ecrire(DIT_CHARGEMENT);
+        let mut lecteurs = Vec::new();
+        if let Some(sortie) = enfant.sortie() {
+            lecteurs.push(self.lire(sortie));
+        }
+        if let Some(erreurs) = enfant.erreurs() {
+            lecteurs.push(self.lire(erreurs));
+        }
+        let moteur = self.clone();
+        let (arret, vision) = (contexte.arret.clone(), !lancement.projecteur.is_empty());
+        let pret = tuer.clone();
+        tokio::spawn(async move { moteur.attendre_pret(id, port, arret, pret, vision).await });
+        if let (Some(attendu), Some(carte)) = (placement.attendu.filter(|a| *a > 0.0), carte) {
+            let moteur = self.clone();
+            tokio::spawn(async move { moteur.suivre_chargement(id, carte.prise, attendu, carte_donnee).await });
+        }
+        self.avertir();
+        Ok(Some(Lance {
+            enfant,
+            id,
+            tuer,
+            depuis,
+            lecteurs,
+        }))
+    }
+
+    fn lire<R: tokio::io::AsyncRead + Unpin + Send + 'static>(
+        self: &Arc<Self>,
+        flux: R,
+    ) -> tokio::task::JoinHandle<()> {
+        let moteur = self.clone();
+        tokio::spawn(async move {
+            let mut lignes = Lignes::new(flux);
+            while let Ok(Some(ligne)) = lignes.suivante().await {
+                moteur.ecrire(&ligne);
+            }
+        })
+    }
+
+    /// Suit les programmes d'un démarrage jusqu'au dernier : relancé quand la mémoire manque ou que le port est pris.
+    async fn suivre(self: Arc<Self>, contexte: Contexte, premier: Option<Lance>) {
+        let compte = contexte.profil.as_ref().is_some_and(|p| p.disposition.is_some());
+        let (mut essai, mut ports) = (0, 0);
+        let mut courant = premier;
+        while let Some(mut lance) = courant.take() {
+            let fin = tokio::select! {
+                fin = lance.enfant.attendre() => fin.ok(),
+                () = contexte.arret.annulee() => arreter(&mut lance.enfant).await,
+                () = lance.tuer.annulee() => lance.enfant.tuer().await.ok(),
+            };
+            // Ses derniers mots arrivent parfois un instant après sa fin : lus avant de dire ce qui s'est passé.
+            for lecteur in lance.lecteurs.drain(..) {
+                let _ = tokio::time::timeout(Duration::from_secs(1), lecteur).await;
+            }
+            let (manque, port_pris, chargeait) = {
+                let mut interieur = self.verrou();
+                if interieur.enfant.as_ref().is_none_or(|(id, _)| *id != lance.id) {
+                    break;
+                }
+                interieur.enfant = None;
+                let dites = usize::try_from(interieur.ecrites.saturating_sub(lance.depuis)).unwrap_or(usize::MAX);
+                let recentes: Vec<String> = interieur
+                    .journal
+                    .iter()
+                    .skip(interieur.journal.len().saturating_sub(dites))
+                    .cloned()
+                    .collect();
+                (
+                    compte && dites > 0 && profils::manque_de_memoire(&recentes),
+                    dites > 0 && port_deja_pris(&recentes),
+                    interieur.etat == EtatModele::Loading && !contexte.arret.est_annulee(),
+                )
+            };
+            if chargeait && ((manque && essai < RELANCES_MEMOIRE) || (port_pris && ports < RELANCES_PORT)) {
+                if manque {
+                    essai += 1;
+                    self.ecrire(DIT_MEMOIRE);
+                } else {
+                    ports += 1;
+                    self.ecrire(DIT_PORT);
+                }
+                match self.lancer(&contexte, essai).await {
+                    Ok(suivant) => {
+                        courant = suivant;
+                        continue;
+                    }
+                    Err(probleme) => {
+                        let mut interieur = self.verrou();
+                        if !contexte.arret.est_annulee() && interieur.etat == EtatModele::Loading {
+                            interieur.etat = EtatModele::Error;
+                            interieur.erreur = probleme.texte();
+                        }
+                        break;
+                    }
+                }
+            }
+            let mut interieur = self.verrou();
+            contexte.arret.annuler();
+            if let Some((_, reponse)) = interieur.reponse.take() {
+                reponse.annuler();
+            }
+            interieur.vision = false;
+            interieur.progression = None;
+            if interieur.etat != EtatModele::Stopping {
+                interieur.etat = EtatModele::Error;
+                // Un build qui ne connaît pas l'architecture du modèle (la copie d'Ollama, un ancien llama.cpp) :
+                // quoi faire, plutôt qu'un code.
+                if interieur.erreur.is_empty() {
+                    let journal: Vec<String> = interieur.journal.iter().cloned().collect();
+                    interieur.erreur = profils::modele_illisible(&journal);
+                }
+                if manque && interieur.erreur.is_empty() {
+                    interieur.erreur = Probleme::new(Code::MoteurMemoireManque).texte();
+                }
+                if interieur.erreur.is_empty() {
+                    interieur.erreur = Probleme::new(Code::MoteurArrete)
+                        .avec("fin", fin.map_or_else(|| "code null".to_string(), dire_la_fin))
+                        .texte();
+                }
+            }
+            break;
+        }
+        drop(contexte);
+        self.avertir();
+    }
+
+    /// Attend que le modèle réponde (`waitForReady`) : cinq minutes au plus.
+    async fn attendre_pret(self: Arc<Self>, id: u64, port: u16, arret: Annulation, tuer: Annulation, vision: bool) {
+        let limite = Instant::now() + CHARGEMENT_MAX;
+        let adresse = format!("http://127.0.0.1:{port}/health");
+        let le_meme = |moteur: &Moteur| moteur.verrou().enfant.as_ref().is_some_and(|(sien, _)| *sien == id);
+        while !arret.est_annulee() && le_meme(&self) {
+            let cle = self
+                .verrou()
+                .adresse
+                .as_ref()
+                .map(|(_, cle)| cle.clone())
+                .unwrap_or_default();
+            let Ok(client) = self.client() else {
+                break;
+            };
+            let demande = client
+                .get(&adresse)
+                .bearer_auth(cle)
+                .timeout(Duration::from_secs(2))
+                .send();
+            let pret = tokio::select! {
+                reponse = demande => match reponse {
+                    Ok(reponse) if reponse.status().is_success() => crate::lire_json(reponse)
+                        .await
+                        .is_ok_and(|corps| corps.get("status").and_then(Value::as_str) == Some("ok")),
+                    // Le port n'écoute pas encore pendant le chargement.
+                    Ok(_) | Err(_) => false,
+                },
+                () = arret.annulee() => return,
+            };
+            if pret {
+                let mut interieur = self.verrou();
+                if arret.est_annulee() || interieur.enfant.as_ref().is_none_or(|(sien, _)| *sien != id) {
+                    return;
+                }
+                interieur.etat = EtatModele::Ready;
+                interieur.vision = vision;
+                drop(interieur);
+                self.ecrire(DIT_PRET);
+                self.avertir();
+                return;
+            }
+            if Instant::now() > limite {
+                let mut interieur = self.verrou();
+                if arret.est_annulee() || interieur.enfant.as_ref().is_none_or(|(sien, _)| *sien != id) {
+                    return;
+                }
+                interieur.erreur = Probleme::new(Code::MoteurChargementTropLong).texte();
+                interieur.etat = EtatModele::Error;
+                drop(interieur);
+                tuer.annuler();
+                self.avertir();
+                return;
+            }
+            tokio::select! {
+                () = tokio::time::sleep(Duration::from_millis(500)) => {}
+                () = arret.annulee() => return,
+            }
+        }
+    }
+
+    /// Où en est le chargement d'un modèle dont le placement dit ce qu'il prend sur la carte : ce que la carte tient
+    /// de plus qu'avant le lancement, sur ce qui est attendu, demandé chaque seconde jusqu'à ce qu'il soit prêt.
+    async fn suivre_chargement(self: Arc<Self>, id: u64, avant: f64, attendu: f64, carte: Option<String>) {
+        let chargeant = |moteur: &Moteur| {
+            let interieur = moteur.verrou();
+            interieur.etat == EtatModele::Loading && interieur.enfant.as_ref().is_some_and(|(sien, _)| *sien == id)
+        };
+        while chargeant(&self) {
+            let lue = (self.options.lire_carte)(carte.clone()).await;
+            if !chargeant(&self) {
+                break;
+            }
+            if let Some(lue) = lue {
+                let part = (((lue.prise - avant) / attendu) * 100.0).round().min(99.0);
+                let mut interieur = self.verrou();
+                // Jamais en arrière : un autre programme rend parfois de la carte pendant le chargement.
+                let avant = f64::from(interieur.progression.unwrap_or(0));
+                interieur.progression = Some(part.max(avant).clamp(0.0, 99.0) as u8);
+                drop(interieur);
+                self.avertir();
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+        let mut interieur = self.verrou();
+        if interieur.enfant.as_ref().is_none_or(|(sien, _)| *sien == id) {
+            interieur.progression = None;
+        }
+    }
+
+    /// Arrête le modèle (`stop`) : la réponse en cours est coupée, le démarrage en cours aussi ; rend la main quand
+    /// plus rien de lui ne tourne.
+    pub async fn arreter(&self) {
+        let fini = {
+            let mut interieur = self.verrou();
+            if let Some((_, reponse)) = interieur.reponse.take() {
+                reponse.annuler();
+            }
+            interieur.vision = false;
+            let en_cours = interieur
+                .demarrage
+                .as_ref()
+                .filter(|demarrage| !*demarrage.fini.borrow())
+                .map(|demarrage| {
+                    demarrage.arret.annuler();
+                    demarrage.fini.clone()
+                });
+            match en_cours {
+                None => {
+                    interieur.etat = EtatModele::Stopped;
+                    interieur.erreur.clear();
+                    None
+                }
+                Some(fini) => {
+                    interieur.etat = EtatModele::Stopping;
+                    Some(fini)
+                }
+            }
+        };
+        self.avertir();
+        if let Some(mut fini) = fini {
+            let _ = fini.wait_for(|fini| *fini).await;
+            let mut interieur = self.verrou();
+            interieur.etat = EtatModele::Stopped;
+            interieur.erreur.clear();
+            interieur.progression = None;
+            drop(interieur);
+            self.avertir();
+        }
+    }
+}
+
+/// Un arrêt demandé : `SIGTERM` puis la force après trois secondes (Linux et Mac) ; Windows n'a pas de signal
+/// doux pour un programme sans fenêtre, il est tué aussitôt comme avant.
+async fn arreter(enfant: &mut Enfant) -> Option<ExitStatus> {
+    if cfg!(windows) {
+        enfant.tuer().await.ok()
+    } else {
+        enfant.arreter(ARRET_DOUX).await.ok()
+    }
+}
+
+/// Ce que Node disait d'une fin : le signal (Linux et Mac), sinon « code N ».
+fn dire_la_fin(fin: ExitStatus) -> String {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        if let Some(signal) = fin.signal() {
+            return match signal {
+                libc_signal::SIGKILL => "SIGKILL".into(),
+                libc_signal::SIGTERM => "SIGTERM".into(),
+                libc_signal::SIGSEGV => "SIGSEGV".into(),
+                libc_signal::SIGABRT => "SIGABRT".into(),
+                libc_signal::SIGBUS => "SIGBUS".into(),
+                libc_signal::SIGILL => "SIGILL".into(),
+                autre => format!("signal {autre}"),
+            };
+        }
+    }
+    match fin.code() {
+        Some(code) => format!("code {}", code_comme_node(code)),
+        None => "code null".into(),
+    }
+}
+
+/// Les numéros des signaux que la fin dit par leur nom (les mêmes sous Linux et Mac).
+#[cfg(unix)]
+mod libc_signal {
+    pub const SIGILL: i32 = 4;
+    pub const SIGABRT: i32 = 6;
+    pub const SIGKILL: i32 = 9;
+    pub const SIGSEGV: i32 = 11;
+    pub const SIGTERM: i32 = 15;
+    #[cfg(target_os = "linux")]
+    pub const SIGBUS: i32 = 7;
+    #[cfg(not(target_os = "linux"))]
+    pub const SIGBUS: i32 = 10;
+}
+
+/// Sous Windows, Node dit le code de sortie sans signe (3221225477 pour un accès mémoire refusé).
+fn code_comme_node(code: i32) -> String {
+    if cfg!(windows) {
+        (code as u32).to_string()
+    } else {
+        code.to_string()
+    }
+}
+
+/// Un port libre de cette machine, à donner à llama-server.
+fn port_libre() -> std::io::Result<u16> {
+    let ecoute = std::net::TcpListener::bind(("127.0.0.1", 0))?;
+    Ok(ecoute.local_addr()?.port())
+}
+
+/// llama-server dit-il que son port est déjà pris ?
+fn port_deja_pris(lignes: &[String]) -> bool {
+    lignes.iter().any(|ligne| {
+        let ligne = ligne.to_ascii_lowercase();
+        ligne.contains("couldn't bind")
+            || ligne.contains("address already in use")
+            || ligne.contains("only one usage of each socket address")
+    })
+}
