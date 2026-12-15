@@ -17,7 +17,6 @@ use futures_util::stream;
 use moodix_core::evenements::{Genre, Recu};
 use moodix_core::{Code, Probleme};
 use moodix_create::reglages::ReglagesGeneration;
-use moodix_engines::etat::EtatModeleChat;
 use moodix_engines::reglages::ConfigLlm;
 use moodix_store::reglages::{self, Cle};
 use serde_json::{Map, Value, json};
@@ -54,8 +53,8 @@ fn plateforme() -> &'static str {
 
 /// L'état que `/api/status` donne : le modèle de chat, la création en cours, le moteur des créations.
 pub fn statut(etat: &Etat) -> Value {
-    // Le modèle de chat (étape 4) et la création en cours (étape 5) ne sont pas encore portés.
-    let mut statut = match serde_json::to_value(EtatModeleChat::arrete()) {
+    // La création en cours (étape 5) n'est pas encore portée : rien ne tourne pour elle.
+    let mut statut = match serde_json::to_value(etat.moteurs.chat.etat()) {
         Ok(Value::Object(objet)) => objet,
         Ok(_) | Err(_) => Map::new(),
     };
