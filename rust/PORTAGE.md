@@ -213,7 +213,7 @@ Pas repris, et pourquoi :
 | `lib/model-versions.mjs` | — | **pas porté** : il demande le registre des fichiers (`resolve`, `register`) et la validation entière (`withVersion`, `withSettings`) du catalogue ; décidé avec le chef et l'agent du catalogue : il viendra avec 5a (trait `Versions { ajuste, applique }`, état dans une ligne `model-versions` de `reglages`) |
 | `lib/model-choices.mjs`, `lib/model-table.mjs`, `lib/model-guard.mjs`, `lib/model-routes.mjs` | — | **pas portés** : leurs entrées viennent du catalogue (`localEntries` lit `tool-catalog.mjs` : `verbSlots`, `serves`, `lengthsOf`, `TASKS`) et des comptes cloud (`model-director.mjs`) ; `/api/capabilities*` reste 501 (décision du chef) ; à porter avec 5a et l'étape 5 |
 | `server.mjs` — `GET /api/models` (`libraryView`), `POST /api/models/add`, `locate`, `select`, `remove`, `GET /api/downloads`, `POST /api/downloads/start`, `cancel`, `token`, `GET /api/model-licenses` ; `models` et `modelName` de `/api/bootstrap` | `moodix-server/src/routes/modeles.rs`, `routes/systeme.rs` | `select` et `remove` ne relancent ni n'arrêtent le modèle de chat (aucun moteur ne tourne : étape 4) ; `select` ne rend pas le chat au modèle local (`chat.use(null)`, étape 6) ; `/api/downloads/start` ne trouve pas encore une version d'un modèle seule (`versionWorkflow`, 5a) ; le registre des fichiers est provisoire (un fichier est là s'il est sous son nom dans un dossier de sa sorte, rien n'est enregistré) jusqu'au registre de 5a ; `/api/generation*` reste 501 (5a) |
-| `moodix-store/src/reprise/reglages.rs` | models.json repris dans la ligne `models` | `huggingface-token` n'est pas repris : il va au coffre (règle 6 de la reprise), ce que le cadre de la reprise doit faire avec le coffre du serveur ; aucun jeton existant n'a été lu ici |
+| `moodix-store/src/reprise/reglages.rs` | models.json repris dans la ligne `models` | `huggingface-token` va au coffre par `reprise/cles.rs` (étape 6, avec les autres clés) |
 
 ### Essais de ces domaines
 
@@ -240,3 +240,59 @@ Pas repris, et pourquoi :
   le premier), tests/family-templates.mjs : le registre des fichiers, le catalogue et ses modèles (5a) ;
   tests/layout-downloads.mjs : la maquette du plateau (étape 5) ; tests/llm-settings.mjs (le reste) : `/api/settings`
   et le LLM conseillé (étape 4 et routes de llama.cpp).
+
+## Étape 6 — les modèles de chat distants (`moodix-agent::distants`, `routes/distants.rs`)
+
+| Ancien module | Où | Laissé de côté, et pourquoi |
+|---|---|---|
+| `lib/remote-models.mjs` | `distants/connexions.rs` | `remote-llms.json` devient la ligne `remote-llms` de `reglages` (lue « stricte » avant une écriture : une liste abîmée n'est jamais réécrite, une connexion illisible garde sa place) ; `remote-llm-keys.json` devient le coffre : une clé par fournisseur de la liste (`NomDeCle::Claude`, `OpenRouter`), une par connexion d'un autre service (`NomDeCle::Connexion(id)`). Un fournisseur de la liste n'a donc qu'une connexion : une nouvelle connexion de ce preset modifie la sienne (la page n'en fait jamais une seconde). Une clé donnée pour une connexion ChatGPT n'est pas gardée (elle ne servait à rien). Le message « fichier des clés illisible » n'a plus lieu : une erreur du coffre est une erreur inattendue. `keyChanged` devient un canal (`cles_changees`), que les créations cloud (étape 5) écouteront |
+| `lib/chat-model.mjs` — sa part distante | `distants/modele.rs` (`ModeleDistant`, et `Fournisseur` dans `distants/mod.rs`), `distants/compatible.rs` | la part locale (`engine`, `localRequest`, `/v1/chat/completions` de llama.cpp) : le moteur du chat local, étape 4, puis la boucle ; `busy`, `activeRequest` : la file (`ReponseChat`, `ChargementModeleChat`) ; `stop()` d'une demande distante : l'arrêt passe par l'`Annulation` de la demande. `listModels` trie comme `localeCompare` par une règle écrite (ponctuation, chiffres, lettres sans casse, minuscule d'abord), pas par ICU : un ordre identique pour des identifiants de modèles, pas pour toute langue |
+| `lib/chatgpt.mjs` | `distants/chatgpt.rs` | `chatgpt-account.json` devient l'entrée `chatgpt` du coffre (le même JSON). La signature du jeton d'identité est vérifiée par `ring` (RS256, ES256). Deux renouvellements demandés à la fois n'en font qu'un (le second relit le jeton neuf) ; un 401 renouvelle le jeton refusé seulement s'il n'a pas déjà été remplacé. Une erreur de découverte (OpenID) est dite comme une erreur du réseau, et plus « La connexion à ChatGPT a échoué : … » avec le message brut |
+| `lib/claude.mjs` | `distants/claude.rs` | **plus de bibliothèque** : `@anthropic-ai/sdk` 1.4.0 remplacée par les appels HTTP (`POST /v1/messages`, `GET /v1/models?limit=100&after_id=…`) ; mêmes corps (comparés), en-têtes utiles (`Authorization: Bearer`, `anthropic-version: 2026-10-21`, `anthropic-beta`, `Accept`) ; les `x-stainless-*` et l'agent de la bibliothèque ne sont pas envoyés. Réessais comme elle (2 ; 408, 409, 429, 5xx ; `x-should-retry` ; `retry-after-ms`, `retry-after`, sinon 0,5 s doublé, 8 s au plus) sauf : un délai demandé de plus d'une minute n'est pas attendu (la limite est dite), et une erreur réseau n'est réessayée que si la connexion n'a pas pu s'ouvrir (la demande n'est jamais partie). `install`, `status().library`, `npmCli`, le délai d'installation : sans objet, `library` est toujours `ready` |
+| `lib/openrouter.mjs` | `distants/openrouter.rs` | rien ; la page de retour écoute sur 127.0.0.1 et ::1 (`distants/retour.rs`, partagé avec ChatGPT) |
+| `lib/context-count.mjs` | `distants/comptage.rs` (`compter_llama`) | porté, pas encore appelé : `/api/context` est une route de la boucle (étape 6, suite) |
+| `server.mjs` — `remoteView`, `useProvider`, les routes `/api/remote/*` | `moodix-server/src/routes/distants.rs` | `select` vers un modèle distant n'arrête pas le modèle local (son moteur n'est pas porté, étape 4) ; les refus « en cours » viennent de la file : une réponse ou une demande au chat en cours → « Une réponse est en cours. Attendez sa fin. », une création → la phrase de la route |
+| `server.mjs` — `status()` (part du chat) | `routes/systeme.rs` (`statut`) | un modèle distant choisi remplace l'état du modèle local (`remote`, `busy` d'après la file) |
+
+### Essais de ces domaines
+
+Repris en Rust (`moodix-agent/src/distants/essais/`, 43 essais, et `moodix-server/tests/distants.rs`), contre un faux
+fournisseur sur 127.0.0.1 :
+- le corps envoyé, comparé au caractère près à celui de l'ancien code : `rust/outils/corps-distants.mjs` capture ce que
+  `remoteRequest`, `ChatGPTAccount.respond` et `ClaudeAccess.respond` (avec la vraie bibliothèque) envoient pour
+  34 demandes (outils, images, réflexion, appels passés et bizarres, réponses longues, demandes brèves, formes
+  allégées, refusées puis redemandées) ; `essais/corps.rs` les renvoie par le code Rust : 38 requêtes sur 38 identiques
+  (corps, chemin, méthode, en-têtes utiles) ;
+- tests/remote-chat.mjs : connexions et clés, demande pour un service, refus dits, champ refusé, demandes brèves, modèle
+  du chat (choix, état), connexion ChatGPT complète (jeton signé, renouvellement, déconnexion, refus), événements
+  Responses, refus passager (0.6.315) ;
+- tests/remote-review.mjs : M1 à M6, preset OpenAI, appels écrits autrement, déconnexion, double clic, force jamais
+  retirée en silence, page web, clé répétée, réseau de la maison, liste abîmée, connexions illisibles gardées ;
+- tests/remote-second-review.mjs : 8 (ChatGPT : force rapide, résumé refusé), 9, 10, 11 (choix, liste qui échoue), 12
+  (Claude : force rapide, repli, temps passé, crédit), 13, 14 (identifiant donné, 127.example.com, 100.x, retour lu
+  d'avance), résultat en échec pour Claude, usage du cache ;
+- tests/claude.mjs : conversation, demande, événements, modèles de la clé, réponse, refus, clé refusée = compte perdu ;
+- tests/openrouter.mjs : connexion PKCE, refus, code expiré, annulation, nouvelle connexion, refus de l'échange ;
+- en plus : un caractère accentué ou un émoji coupé entre deux paquets, une erreur au milieu du flux, un flux coupé,
+  un arrêt qui coupe la demande tout de suite (et l'attente d'un réessai), une limite avec son délai attendu, deux
+  renouvellements à la fois, un compte expiré puis reconnecté, une réponse commencée jamais redemandée.
+- `moodix-store/src/reprise/essais.rs` : la reprise des clés et des comptes (faux fichiers, coffre en mémoire).
+- Le juge, scénario « agent » : 15 étapes des modèles distants et ce que reçoit le faux fournisseur.
+
+Pas repris, et pourquoi :
+- tests/call-ids.mjs (seconde partie) : il lit `chatPayload` dans server.mjs, la boucle (suite de l'étape 6) ;
+  `messages_claude` et `requete_responses` recopient les identifiants tels quels (comparé par `corps.rs`).
+- les tours du chat (`/api/chat`) des essais remote-chat.mjs (« a turn of the chat… » : clé, ChatGPT, Claude, images dites
+  en mots M4, création lancée sans recharger) et openrouter.mjs (son dernier tour), claude.mjs (« a turn of the chat with
+  Claude »), « Enrichir le prompt » (13, `/api/studio/enrich`) : ils passent par la boucle de l'agent, la suite de
+  l'étape 6 ; le corps qu'ils envoient est celui de `corps.rs`.
+- « a generation with a remote chat model… » (remote-chat.mjs) : la création (étape 5).
+- les essais de la page (`public/remote-llm-ui.mjs`, `public/model-choice.mjs` : remote-second-review 1 à 7 et le
+  dernier, openrouter.mjs « the line of OpenRouter in the settings », claude.mjs « the pill of the bar ») : la page ne
+  change pas, ils restent des essais de la page.
+- « without its library, Claude says so… », « an install of the library… never ends », « package-lock.json says the
+  version » : la bibliothèque n'existe plus.
+- « signing out of ChatGPT with a file of keys that cannot be read » : il n'y a plus de fichier de clés ; l'ordre
+  (la connexion retirée d'abord, puis la déconnexion) est gardé par la route.
+- Les 10 minutes d'une connexion par le navigateur ne sont pas attendues dans un essai (la minuterie est portée telle
+  quelle).

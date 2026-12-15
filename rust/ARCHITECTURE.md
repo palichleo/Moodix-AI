@@ -18,7 +18,7 @@ Ce qui a été porté, et ce qui a été laissé de côté exprès : `rust/PORTA
 | `moodix-engines` | llama.cpp du chat, moteur Python des créations, dictée, voix | core, machine, net, models | 4 |
 | `moodix-media` | vignettes, ondes, films des prises, export des bobines avec FFmpeg, ZIP | core, machine, net | 7 |
 | `moodix-create` | propositions, créations, séries, reprises, Studio, maquette, cloud | core, store, machine, models, engines, media | 5 |
-| `moodix-agent` | la boucle d'une demande, le texte envoyé aux modèles, les outils, les modèles distants | core, store, engines, create | 6 |
+| `moodix-agent` | la boucle d'une demande, le texte envoyé aux modèles, les outils, les modèles distants | core, store, net, engines, create | 6 |
 | `moodix-server` | HTTP, sécurité, page, événements, routes, assemblage | toutes | 1, puis chaque étape |
 | `moodix` | le programme : `moodix serve` ; plus tard la fenêtre (`moodix-app`) | server | 1, 8 |
 | `moodix-app`, `moodix-setup` | la fenêtre Tauri (aujourd'hui `desktop/`), l'installeur | à venir | 8, 9 |
@@ -28,7 +28,7 @@ Règles :
   celles qui ne servent pas. Le tableau dit les dépendances prévues ; aucune flèche ne remonte (core ne dépend de
   rien, store ne connaît pas les moteurs, etc.).
 - Les routes HTTP d'un domaine vivent dans `moodix-server/src/routes/<domaine>.rs` (`donnees`, `machine`, `modeles`,
-  `moteurs`, `creation`, `agent`, `medias`, `installation`, `systeme`) : deux agents ne touchent jamais le même
+  `moteurs`, `creation`, `agent`, `distants`, `medias`, `installation`, `systeme`) : deux agents ne touchent jamais le même
   fichier. Une route appelle sa crate ; elle ne contient pas la logique du domaine.
 - Les bibliothèques (`[workspace.dependencies]`) : connues, entretenues, MIT / Apache-2.0 / BSD / ISC / Zlib /
   domaine public. `cargo deny check` (fichier `rust/deny.toml`) le vérifie, jamais GPL.
@@ -64,8 +64,19 @@ Règles :
   le service « Moodix ». Sans coffre (un Linux sans Secret Service) : un fichier `cles.json` du dossier des données,
   lisible par l'utilisateur seul (0600), et Paramètres le dit en clair (« Coffre du système indisponible : vos clés
   sont dans un fichier de vos données »). La page n'apprend jamais une clé, seulement qu'il y en a une.
-  Le module : `moodix_core::coffre` (`Coffre`, une entrée par `NomDeCle`), choisi au lancement (`Options::coffre`) ;
-  les essais et le juge (`MOODIX_COFFRE=memoire`) prennent un coffre en mémoire, jamais celui de l'utilisateur.
+  Le module : `moodix_core::coffre` (`Coffre`, une entrée par `NomDeCle`), choisi au lancement (`Options::coffre`,
+  `MOODIX_COFFRE` pour `serve` et `reprendre`) ; les essais prennent un coffre en mémoire (`memoire`), le juge
+  `cles.json` de son dossier de travail (`fichier` : la reprise et le serveur sont deux processus), jamais celui
+  de l'utilisateur. Les connexions du chat : une entrée pour Claude, une pour OpenRouter (un fournisseur de la liste
+  n'a qu'une connexion), une par connexion d'un autre service (`NomDeCle::Connexion(id)`) ; le compte ChatGPT est un
+  JSON dans l'entrée `chatgpt`.
+- **Fournisseurs distants pour les essais** (`moodix-agent::distants::adresses`) : les vraies adresses ; seule une
+  compilation de mise au point lit `MOODIX_FOURNISSEURS=http://127.0.0.1:<port>` (rien d'autre n'est accepté), et
+  vise alors un faux fournisseur sous ce port (`/anthropic`, `/chatgpt`, `/openrouter`) ; aucun navigateur ne
+  s'ouvre. Un programme livré n'a pas ce code (`cfg(debug_assertions)`).
+- **Claude sans sa bibliothèque** : `@anthropic-ai/sdk` est remplacée par les mêmes appels HTTP (mêmes corps, en-têtes
+  utiles, réessais) ; une demande qui a pu être comptée n'est jamais renvoyée (ni après une réponse commencée, ni
+  après une erreur du réseau une fois la connexion ouverte). `/api/remote/claude/install` répond 202 sans rien faire.
 
 ## 3. Les routes
 
@@ -84,7 +95,8 @@ du serveur appelle chacune et vérifie le 501 (une route portée et oubliée dan
 | llama (llama.cpp, LLM conseillé) | models | 3 | 7 |
 | moteurs | engines | 4 | 22 |
 | creation | create | 5 | 33 |
-| agent | agent | 6 | 25 |
+| agent | agent | 6 | 10 |
+| distants (`/api/remote/*`) | agent | 6 | 15 |
 | medias | media | 7 | 16 |
 | installation | setup | 9 | 10 |
 

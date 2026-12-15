@@ -1468,6 +1468,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "moodix-agent",
  "moodix-core",
  "moodix-create",
  "moodix-engines",
