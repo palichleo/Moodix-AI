@@ -586,6 +586,51 @@ async fn les_fichiers_d_une_bobine_et_ses_exports() {
         );
         assert!(donnees.join("output").join(attendu).join("01.mp4").is_file());
     }
+    // La page lâche l'export (rechargée, fermée) pendant qu'il se fait : le film est fait et gardé comme prise quand
+    // même, comme avant ; rien d'écrit à moitié ne reste.
+    let films = || {
+        let base = moodix_store::Base::ouvrir(&donnees.join("moodix.sqlite")).unwrap();
+        let connexion = base.tenir();
+        let session = moodix_store::prises::Session::default();
+        moodix_store::prises::liste(&connexion, &session, CONV, false, false)
+            .unwrap()
+            .iter()
+            .filter(|prise| prise["workflowName"] == "Bobine")
+            .count()
+    };
+    assert_eq!(films(), 1);
+    let corps = serde_json::json!({ "project": "inbox", "id": bobine_id, "conversation": CONV }).to_string();
+    let mut flux = TcpStream::connect(lance.adresse).await.unwrap();
+    flux.write_all(
+        format!(
+            "POST /api/montages/export HTTP/1.1\r\nConnection: close\r\nContent-Length: {}\r\nHost: 127.0.0.1:{}\r\n\
+             Authorization: Bearer {}\r\nContent-Type: application/json\r\n\r\n{corps}",
+            corps.len(),
+            lance.adresse.port(),
+            lance.etat.jeton
+        )
+        .as_bytes(),
+    )
+    .await
+    .unwrap();
+    tokio::time::sleep(Duration::from_millis(60)).await;
+    drop(flux);
+    let mut gardes = 1;
+    for _ in 0..300 {
+        gardes = films();
+        if gardes == 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(gardes, 2, "le film d'un export lâché par la page est gardé");
+    let provisoires: Vec<_> = std::fs::read_dir(donnees.join("output").join("video"))
+        .unwrap()
+        .flatten()
+        .map(|entree| entree.file_name().to_string_lossy().into_owned())
+        .filter(|nom| nom.contains(".tmp."))
+        .collect();
+    assert!(provisoires.is_empty(), "{provisoires:?}");
     arreter(lance).await;
 }
 

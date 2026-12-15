@@ -16,6 +16,8 @@ impl Createur {
     /// la série.
     pub async fn suivante(&self, serie: &str) -> Result<Value, Probleme> {
         self.ouvert()?;
+        // Le modèle de chat qui revient (la page tardait) : l'image suivante l'attend.
+        drop(self.0.retour.lock().await);
         let gardee = self
             .etat()
             .series
@@ -108,6 +110,8 @@ impl Createur {
                 self.retour_du_chat().await;
             }
         }
+        // Un retour déjà en route (le temps passé) : la réponse l'attend aussi, la page peut écrire au modèle ensuite.
+        drop(self.0.retour.lock().await);
         json!({ "ended": finie })
     }
 
@@ -151,6 +155,7 @@ impl Createur {
             etat.du = None;
             etat.du_numero += 1;
         }
+        let _retour = self.0.retour.lock().await;
         let libre = || !self.ferme() && !self.active() && self.monde().chat().local() && self.monde().chat().arrete();
         if !libre() {
             return;

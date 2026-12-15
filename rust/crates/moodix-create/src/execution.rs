@@ -97,7 +97,18 @@ impl Createur {
 
     /// Accepte une proposition (`execute`) : sa place prise dans la file, ses entrées copiées pour le moteur et
     /// vérifiées sans la carte, puis la création part en tâche de fond. Rend l'état de la création.
+    ///
+    /// Le tout dans une tâche à part : une demande que la page lâche (rechargée, fermée) est abandonnée par le serveur
+    /// HTTP, et sa future avec elle. Coupée pendant la vérification du moteur, la création restait « checking » en
+    /// tenant la carte pour toujours ; elle va au bout, comme avant.
     pub async fn accepter(&self, acceptation: Acceptation) -> Result<Value, Probleme> {
+        let createur = self.clone();
+        tokio::spawn(async move { createur.accepter_jusqu_au_bout(acceptation).await })
+            .await
+            .map_err(Probleme::interne)?
+    }
+
+    async fn accepter_jusqu_au_bout(&self, acceptation: Acceptation) -> Result<Value, Probleme> {
         self.ouvert()?;
         let carte = self.options().carte;
         let demande = Demande::new(
@@ -353,6 +364,10 @@ impl Createur {
             nouveaux.auto_allow = true;
             self.garder_reglages(&nouveaux).await?;
         }
+        // Arrêtée pendant que « Toujours » se gardait : rien ne part, le modèle de chat reste.
+        if arret.est_annulee() {
+            return Err(Probleme::new(Code::GenerationArretee));
+        }
         Ok(travail)
     }
 
@@ -559,6 +574,10 @@ impl Createur {
             if let Some(t) = self.etat().travail.as_mut() {
                 t.chat_reste = reste;
             }
+            // Arrêtée avant de prendre la carte : le modèle de chat n'est pas déchargé pour rien.
+            if arret.est_annulee() {
+                return Err(Probleme::new(Code::GenerationArretee));
+            }
             if local && !reste {
                 let depart = Instant::now();
                 etait = chat.ceder().await;
@@ -594,6 +613,18 @@ impl Createur {
                 .generer(travail.clone(), arret.clone(), envoi)
                 .await;
             suivi.abort();
+            // Une erreur (ou « Arrêter ») après le fichier entier et sa fiche écrits : la prise est là, rangée comme au
+            // lancement suivant.
+            let reponse = match reponse {
+                Ok(reponse) => Ok(reponse),
+                Err(probleme) => match self.reponse_ecrite(&en_cours).await {
+                    Some(ecrite) => {
+                        tracing::warn!("prise rangée malgré l'erreur du moteur : {probleme}");
+                        Ok(ecrite)
+                    }
+                    None => Err(probleme),
+                },
+            };
             let reponse = match reponse {
                 Ok(reponse) => reponse,
                 Err(probleme) => {
@@ -1221,8 +1252,17 @@ impl Createur {
         Ok(self.etat_dit(false))
     }
 
-    /// La carte rendue de nouveau après une libération ratée (`recover`).
+    /// La carte rendue de nouveau après une libération ratée (`recover`). Dans une tâche à part, comme `accepter` : lâché
+    /// par la page pendant que le moteur rend la carte, il laissait la création « releasing », la carte tenue pour
+    /// toujours.
     pub async fn reprendre_la_carte(&self) -> Result<Value, Probleme> {
+        let createur = self.clone();
+        tokio::spawn(async move { createur.reprendre_la_carte_jusqu_au_bout().await })
+            .await
+            .map_err(Probleme::interne)?
+    }
+
+    async fn reprendre_la_carte_jusqu_au_bout(&self) -> Result<Value, Probleme> {
         let possible = {
             let etat = self.etat();
             !self.ferme()

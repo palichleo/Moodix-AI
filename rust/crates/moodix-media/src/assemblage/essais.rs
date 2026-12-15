@@ -592,6 +592,7 @@ fn travail<'a>(ffmpeg: &'a Ffmpeg, vrai: &'a Vrai, annulation: &'a Annulation) -
         annulation,
         priorite_basse: true,
         delai: Some(Duration::from_secs(120)),
+        processeur_seul: false,
     }
 }
 
@@ -973,4 +974,32 @@ async fn le_son_d_une_prise_seule_a_son_volume() {
     .await
     .unwrap_err();
     assert_eq!(refus.texte(), "Ce fichier n’a pas de son.");
+}
+
+/// Une création tient la carte : le film est écrit par libx264, même quand l'encodeur de la carte a été choisi
+/// (jamais lancé ici : l'essai ne touche pas à la carte).
+#[tokio::test]
+async fn une_creation_sur_la_carte_fait_ecrire_le_film_par_le_processeur() {
+    let Some(ffmpeg) = ffmpeg_d_essai("le film au processeur").await else {
+        return;
+    };
+    let vrai = vrais_fichiers(&ffmpeg).await;
+    let carte = ffmpeg.avec_encodeur(Encodeur::Nvenc);
+    let annulation = Annulation::new();
+    let sortie = vrai.racine.join("pendant une création.mp4");
+    let fait = assembler(
+        &vrai.demande(),
+        &sortie,
+        Ecriture::Neuf,
+        &Travail {
+            processeur_seul: true,
+            ..travail(&carte, &vrai, &annulation)
+        },
+        |_, _| {},
+    )
+    .await
+    .unwrap();
+    assert_eq!(fait.encodeur, Encodeur::Libx264);
+    let octets = fs::read(&sortie).unwrap();
+    assert!(octets.windows(4).any(|morceau| morceau == b"x264"), "écrit par libx264");
 }

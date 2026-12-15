@@ -181,7 +181,10 @@ Pas repris, et pourquoi :
 
 **L'encodeur H.264.** libx264 à CRF 18, comme avant, sauf si l'encodeur d'une carte encode vraiment une image de
 256 × 256 (essai de quelques secondes, une fois par lancement, au premier film) : NVENC (Windows, Linux), AMF et QSV
-(Windows), QSV (Linux), VideoToolbox (Mac). Un film que l'encodeur de la carte refuse est refait par libx264.
+(Windows), QSV (Linux), VideoToolbox (Mac). Un film que l'encodeur de la carte refuse est refait par libx264. **Tant
+qu'une création tient une carte (la file le dit, `ffmpeg::encodeur::carte_prise`), libx264**, sans même essayer
+l'encodeur de la carte : sa mémoire est à la création (l'ancien serveur encodait toujours au processeur). Pas essayé sur
+la carte.
 
 **FFmpeg.** Celui que Moodix a téléchargé (`engines/ffmpeg/<version>/`), sinon celui du système s'il a la version 7 ou
 plus, libx264, aac, pcm_s16le, png, mjpeg, les filtres et les formats utilisés. Le téléchargement
@@ -647,7 +650,7 @@ modules (`camera`, `longueur`, `distribution`, `etapes`, `styles`, `entrees`, `e
 `comparer-creation.mjs` (100 cas) ; le scénario `creation` du juge (26 demandes, identiques à l'ancien serveur avec
 les faux programmes) ; l'essai de `uv sync` refusé (`environnement_python.rs`).
 
-Pas repris un à un, et pourquoi : tests/tool-runtime.mjs (36), tests/native-tool-runtime.mjs (16),
+Le détail, essai par essai (162), et ce qui reste sans essai Rust : `rust/juge/CREATION.md`. Pas repris un à un, et pourquoi : tests/tool-runtime.mjs (36), tests/native-tool-runtime.mjs (16),
 tests/tool-proposals.mjs (42), tests/generation-service.mjs (20), tests/image-series.mjs (9), tests/duration.mjs (12),
 tests/continuation-resolution.mjs (15), tests/camera.mjs (6), tests/proposal-start.mjs (6) : ils remplacent des pièces à
 l'intérieur de `ToolRuntime` (`gallery`, `catalog`, `clientFactory`) et regardent ses champs ; leur effet (le travail,
