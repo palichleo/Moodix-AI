@@ -222,6 +222,79 @@ async fn un_tokenizer_n_est_cherche_que_pour_une_famille_qui_en_a_un() {
         (refus.statut, refus.corps["error"].clone()),
         (400, json!("Asset inconnu not found"))
     );
-    // Ce qui répond par tout l'état de la génération attend la création (étape 5b).
-    assert_eq!(essai.post("/api/generation/unhide", json!({})).await.statut, 501);
+}
+
+#[tokio::test]
+async fn tout_l_etat_de_la_generation_et_ce_qui_le_change() {
+    let essai = Essai::nouveau().await;
+    let etat = demander(&essai.lance, "GET /api/generation", b"").await;
+    assert_eq!(etat.statut, 200, "{}", etat.corps);
+    let corps = &etat.corps;
+    let workflows = corps["workflows"].as_array().unwrap();
+    assert!(workflows.len() >= 18);
+    // Aucun moteur prêt : chaque workflow est dit indisponible, avec sa raison.
+    assert!(
+        workflows
+            .iter()
+            .all(|w| w["ready"] == false && w["unavailableReason"].is_string())
+    );
+    assert!(workflows.iter().all(|w| w["builtin"] == true));
+    assert_eq!(corps["hiddenWorkflows"], 0);
+    assert_eq!(corps["config"]["enabled"], true);
+    assert!(corps["folders"]["models"].is_string());
+    assert!(corps["defaultFolders"]["vae"].as_str().unwrap().ends_with("vae"));
+    assert!(
+        corps["families"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|f| f.get("template").is_none())
+    );
+    assert!(!corps["models"].as_array().unwrap().is_empty());
+    assert_eq!(corps["downloads"]["hasToken"], false);
+    for (chemin, corps_envoye, statut, phrase) in [
+        (
+            "/api/generation/reset",
+            json!({ "id": RESTAURATION }),
+            400,
+            "Seul un modèle fourni et modifié peut être rétabli.",
+        ),
+        (
+            "/api/generation/models/version",
+            json!({ "workflowId": RESTAURATION }),
+            400,
+            "Version invalide.",
+        ),
+        (
+            "/api/generation/models/version",
+            json!({ "workflowId": "inconnu", "path": "/x" }),
+            404,
+            "Ce modèle n’est pas fourni avec Moodix.",
+        ),
+        (
+            "/api/setup/folder",
+            json!({ "path": "relatif" }),
+            400,
+            "Dossier des modèles invalide.",
+        ),
+    ] {
+        let refus = essai.post(chemin, corps_envoye).await;
+        assert_eq!(
+            (refus.statut, refus.corps["error"].clone()),
+            (statut, json!(phrase)),
+            "{chemin}"
+        );
+    }
+    let montres = essai.post("/api/generation/unhide", json!({})).await;
+    assert_eq!(montres.statut, 200);
+    assert_eq!(montres.corps["hiddenWorkflows"], 0);
+    // Le dossier des modèles choisi au premier lancement est gardé dans les réglages de la génération.
+    let dossier = essai.racine.path().join("mes modèles");
+    let choisi = essai
+        .post("/api/setup/folder", json!({ "path": dossier.to_string_lossy() }))
+        .await;
+    assert_eq!(choisi.statut, 200, "{}", choisi.corps);
+    let etat = demander(&essai.lance, "GET /api/generation", b"").await;
+    assert_eq!(etat.corps["config"]["modelsDir"], json!(dossier.to_string_lossy()));
+    assert_eq!(etat.corps["folders"]["models"], json!(dossier.to_string_lossy()));
 }

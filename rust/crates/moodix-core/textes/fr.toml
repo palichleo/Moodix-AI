@@ -406,4 +406,26 @@
 "route-generation-introuvable" = "Route de génération introuvable."
 "bobine-exporte" = "La Bobine exporte un film. Attendez sa fin."
 
+# Les versions d'un modèle (lib/model-versions.mjs) et les réglages de la génération (lib/generation-service.mjs).
+"version-aucune" = "{nom} n’a pas de version à choisir."
+"version-absente" = "Cette version n’est plus sur cet ordinateur."
+"version-gguf" = "{fichier} est un GGUF : il se convertit avant de servir."
+"version-illisible" = "{fichier} ne se lit pas avec {nom} ({raison})."
+"version-invalide" = "Version invalide."
+"modele-non-fourni" = "Ce modèle n’est pas fourni avec Moodix."
+"dossier-modeles-invalide" = "Dossier des modèles invalide."
+"parametres-generation-invalides" = "Paramètres de génération invalides."
+"chemin-generation-invalide" = "Chemin de génération invalide."
+"chemin-absolu-requis" = "Un chemin absolu est requis."
+"fichier-apparu" = "{nom} est apparu dans {dossier}."
+"configuration-generation-illisible" = "Configuration de génération illisible."
+"workflows-livres-non-verifies" = "Workflows fournis non vérifiés : {raison}"
+# Ce qu'une famille dit tant que le moteur n'est pas prêt (syncCapabilities de lib/generation-service.mjs).
+"moteur-python-indisponible" = "Moteur Python indisponible."
+"generation-locale-coupee" = "La génération locale est coupée."
+"moteur-generation-installe" = "Le moteur de génération s’installe : quelques minutes, la première fois seulement…"
+"moteur-generation-demarre" = "Le moteur de génération démarre…"
+"moteur-generation-pas-installe" = "Le moteur de génération n’est pas encore installé : « Télécharger », dans Paramètres › Modèles, l’installe avec un modèle."
+"moteur-generation-arrete" = "Moteur de génération arrêté."
+
 "erreur-inattendue" = "Erreur locale inattendue. Consultez le terminal de l’application."

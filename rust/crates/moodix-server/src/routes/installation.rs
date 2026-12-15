@@ -14,7 +14,6 @@ pub fn routes() -> Router<Etat> {
 /// Les routes de l'ancien serveur que ce domaine n'a pas encore portées : elles répondent 501.
 #[rustfmt::skip]
 pub const NON_PORTEES: &[RouteConnue] = &[
-    post("/api/setup/folder", Installation, 9),
     get("/api/shortcut", Installation, 9),
     post("/api/shortcut", Installation, 9),
     get("/api/updates", Installation, 9),

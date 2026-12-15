@@ -16,6 +16,7 @@ const lib = name => pathToFileURL(join(racine, 'lib', name)).href;
 const { GenerationAssets, shippedFiles } = await import(lib('generation-assets.mjs'));
 const { NativeWorkflowCatalog } = await import(lib('native-workflows.mjs'));
 const { families } = await import(lib('families.mjs'));
+const { ModelVersions } = await import(lib('model-versions.mjs'));
 const { namesFor } = await import(lib('model-tree.mjs'));
 
 const utilisateur = join(travail, 'workflow');
@@ -43,8 +44,21 @@ const assets = new GenerationAssets(join(travail, 'generation-assets.json'), {
   shipped: () => (shipped ??= shippedFiles(builtin, join(racine, 'runner', 'downloads.json')).catch(() => null)),
 });
 const capabilities = Object.fromEntries(Object.keys(families()).map(name => [name, true]));
-const ancienne = await new NativeWorkflowCatalog(utilisateur, { assets, builtin, capabilities }).list();
-const nouvelle = JSON.parse(execFileSync(programme, [modeles, join(travail, 'workflow-rust')], { encoding: 'utf8', maxBuffer: 1 << 28 }));
+// Les versions de chaque modèle aussi (lib/model-versions.mjs), rien de choisi.
+const versions = new ModelVersions({ statePath: join(travail, 'model-versions.json'), assets });
+const catalogue = new NativeWorkflowCatalog(utilisateur, { assets, builtin, capabilities, versions });
+const ancienne = await catalogue.list();
+const listesAnciennes = {};
+for (const workflow of ancienne) {
+  const livre = await catalogue.shippedOf(workflow.id);
+  listesAnciennes[workflow.id] = livre ? await versions.list(livre, { effective: workflow }) : null;
+}
+const sortie = JSON.parse(execFileSync(programme, [modeles, join(travail, 'workflow-rust')], { encoding: 'utf8', maxBuffer: 1 << 28 }));
+const nouvelle = sortie.liste;
+let listesPareilles = 0;
+for (const workflow of ancienne)
+  if (JSON.stringify(listesAnciennes[workflow.id]) === JSON.stringify(sortie.versions[workflow.id] ?? null)) listesPareilles++;
+  else console.log('ÉCART des versions de ' + workflow.name + '\n  ancien  : ' + JSON.stringify(listesAnciennes[workflow.id]).slice(0, 600) + '\n  nouveau : ' + JSON.stringify(sortie.versions[workflow.id]).slice(0, 600));
 
 const dit = workflow => ({
   ready: workflow.ready,
@@ -68,6 +82,7 @@ for (const ancien of ancienne) {
   );
 }
 console.log(`\n${pareils} / ${ancienne.length} workflows : même disponibilité, même raison, mêmes fichiers pris d'office.`);
+console.log(`${listesPareilles} / ${ancienne.length} listes de versions identiques au caractère près.`);
 console.log('ancien  :', JSON.stringify(compte(ancienne)));
 console.log('nouveau :', JSON.stringify(compte(nouvelle)));
-process.exitCode = pareils === ancienne.length && nouvelle.length === ancienne.length ? 0 : 1;
+process.exitCode = pareils === ancienne.length && nouvelle.length === ancienne.length && listesPareilles === ancienne.length ? 0 : 1;

@@ -1,7 +1,95 @@
 //! Les réglages de la génération (`generation.json`, lib/generation-service.mjs `defaults` et
-//! `generationConfig`). Leur vérification et leur enregistrement viennent avec l'étape 5.
+//! `generationConfig`).
 
+use moodix_core::json::{longueur, sans_espaces_autour};
+use moodix_core::{Code, Probleme};
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+
+/// Chaque réglage de dossier : le dossier des modèles, puis les dossiers à part (`FOLDER_KEYS`).
+pub const DOSSIERS: [&str; 8] = [
+    "modelsDir",
+    "modelRoot",
+    "vaeRoot",
+    "loraRoot",
+    "textEncoderRoot",
+    "tokenizerRoot",
+    "upscaleRoot",
+    "latentUpscaleRoot",
+];
+
+/// Vérifie les réglages de la génération (`generationConfig`) et les rend comme ils se gardent : deux réglages sortis
+/// des Paramètres remis comme la mise à jour les trouve (génération allumée, remplacement d'un personnage sans
+/// redemander), 100 créations par message, les absents à leur valeur d'avant leur existence.
+pub fn verifier(valeur: &Value) -> Result<Map<String, Value>, Probleme> {
+    let invalide = || Probleme::new(Code::ParametresGenerationInvalides);
+    let Some(objet) = valeur.as_object() else {
+        return Err(invalide());
+    };
+    let booleen_ou_absent = |cle: &str| objet.get(cle).is_none_or(Value::is_boolean);
+    let iterations = objet
+        .get("maxIterations")
+        .is_none_or(|n| moodix_core::json::entier(Some(n)).is_some_and(|n| (1..=10_000).contains(&n)));
+    let bons = booleen_ou_absent("enabled")
+        && objet.get("autoAllow").is_some_and(Value::is_boolean)
+        && iterations
+        && [
+            "reviewVideos",
+            "reviewImages",
+            "smartEnrich",
+            "autoAllowVideos",
+            "confirmReplacements",
+            "warmEngine",
+        ]
+        .iter()
+        .all(|cle| booleen_ou_absent(cle));
+    if !bons {
+        return Err(invalide());
+    }
+    let non_faux = |cle: &str| objet.get(cle) != Some(&Value::Bool(false));
+    let mut garde = Map::new();
+    garde.insert("enabled".into(), json!(true));
+    garde.insert(
+        "autoAllow".into(),
+        objet.get("autoAllow").cloned().unwrap_or(json!(false)),
+    );
+    garde.insert("maxIterations".into(), json!(CREATIONS_PAR_MESSAGE));
+    garde.insert(
+        "reviewVideos".into(),
+        json!(objet.get("reviewVideos") == Some(&Value::Bool(true))),
+    );
+    garde.insert(
+        "reviewImages".into(),
+        json!(objet.get("reviewImages") == Some(&Value::Bool(true))),
+    );
+    garde.insert("smartEnrich".into(), json!(non_faux("smartEnrich")));
+    garde.insert("autoAllowVideos".into(), json!(non_faux("autoAllowVideos")));
+    garde.insert("confirmReplacements".into(), json!(false));
+    garde.insert("warmEngine".into(), json!(non_faux("warmEngine")));
+    for cle in std::iter::once("pythonPath").chain(DOSSIERS) {
+        if DOSSIERS.contains(&cle) && !objet.contains_key(cle) {
+            garde.insert(cle.into(), json!(""));
+            continue;
+        }
+        let Some(chemin) = objet
+            .get(cle)
+            .and_then(Value::as_str)
+            .filter(|c| longueur(c) <= 4096 && !c.contains(['\0', '\r', '\n']))
+        else {
+            return Err(Probleme::new(Code::CheminGenerationInvalide));
+        };
+        let net = sans_espaces_autour(chemin);
+        let net = net
+            .strip_prefix('"')
+            .and_then(|reste| reste.strip_suffix('"'))
+            .unwrap_or(net);
+        if !net.is_empty() && !std::path::Path::new(net).is_absolute() {
+            return Err(Probleme::new(Code::CheminAbsoluRequis));
+        }
+        garde.insert(cle.into(), json!(net));
+    }
+    Ok(garde)
+}
 
 /// Les créations d'un message, au plus : imposé par le serveur, écrit nulle part dans la page.
 pub const CREATIONS_PAR_MESSAGE: u32 = 100;
@@ -69,5 +157,40 @@ mod essais {
                 r#""tokenizerRoot":"","upscaleRoot":"","latentUpscaleRoot":""}"#
             )
         );
+    }
+}
+
+#[cfg(test)]
+mod essais_verifier {
+    use super::*;
+
+    #[test]
+    fn les_reglages_de_la_generation_se_verifient_comme_avant() {
+        // Un chemin absolu sur chaque système, entre guillemets et espaces comme un copier-coller.
+        let python = if cfg!(windows) {
+            "C:\\Python\\python.exe"
+        } else {
+            "/opt/python/bin/python3"
+        };
+        let garde = verifier(&json!({ "autoAllow": true, "pythonPath": format!(" \"{python}\" "), "maxIterations": 3, "enabled": false })).unwrap();
+        assert_eq!(garde["enabled"], true);
+        assert_eq!(garde["maxIterations"], 100);
+        assert_eq!(garde["pythonPath"], python);
+        assert_eq!(garde["modelsDir"], "");
+        assert_eq!(garde.keys().next().map(String::as_str), Some("enabled"));
+        for (valeur, phrase) in [
+            (json!({ "pythonPath": "" }), "Paramètres de génération invalides."),
+            (json!({ "autoAllow": false }), "Chemin de génération invalide."),
+            (
+                json!({ "autoAllow": false, "pythonPath": "", "modelsDir": "relatif" }),
+                "Un chemin absolu est requis.",
+            ),
+            (
+                json!({ "autoAllow": false, "pythonPath": "", "maxIterations": 0 }),
+                "Paramètres de génération invalides.",
+            ),
+        ] {
+            assert_eq!(verifier(&valeur).unwrap_err().texte(), phrase, "{valeur}");
+        }
     }
 }

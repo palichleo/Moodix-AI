@@ -30,6 +30,8 @@ pub enum Cle {
     PrereglagesStudio,
     /// La dernière durée de chaque création, par workflow et par taille (generation-timing.json).
     DureesGeneration,
+    /// Les versions des modèles choisies, leurs réglages et « Proposé à Moodix AI » (model-versions.json).
+    VersionsModeles,
 }
 
 impl Cle {
@@ -45,6 +47,7 @@ impl Cle {
             Cle::EtatWorkflows => "workflow-natives",
             Cle::PrereglagesStudio => "studio-presets",
             Cle::DureesGeneration => "generation-timing",
+            Cle::VersionsModeles => "model-versions",
         }
     }
 }

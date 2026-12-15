@@ -38,4 +38,5 @@ pub mod profils;
 pub mod registre;
 pub mod sources;
 pub mod telechargements;
+pub mod versions;
 pub mod workflows;

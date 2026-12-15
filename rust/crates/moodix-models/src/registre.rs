@@ -626,6 +626,16 @@ impl Registre {
         }
     }
 
+    /// Les dossiers des réglages pour une sorte de fichier d'une famille (`folder`).
+    pub fn dossiers(&self, famille: &str, sorte: &str) -> Vec<PathBuf> {
+        // Écrits comme `path.join` les écrit : `D:/a` des réglages devient `D:\a` sous Windows.
+        self.lieux
+            .dossiers(famille, sorte)
+            .iter()
+            .map(|d| chemin_net(d))
+            .collect()
+    }
+
     /// Les entrées laissées de côté à la lecture, à dire au journal.
     pub fn avertissements(&self) -> &[String] {
         &self.avertissements
@@ -967,7 +977,6 @@ impl Registre {
     pub fn choisir(&self, sorte: &str, famille: &str, voulu: &str, encodeur: Option<&Path>) -> Option<Fichier> {
         let spec = declaration(&self.familles, famille, sorte)?;
         let dossiers: Vec<PathBuf> = self
-            .lieux
             .dossiers(famille, sorte)
             .into_iter()
             .filter(|dossier| !dossier.as_os_str().is_empty())
@@ -1057,7 +1066,7 @@ impl Registre {
     /// Le premier `nom` (un fichier de poids, ou un dossier de tokenizer) dans une racine de recherche ou un dossier
     /// plus bas (`locate`). Trouvé avant dans les mêmes dossiers et toujours là : aucun dossier n'est relu.
     pub fn trouver(&self, nom: &str) -> Option<PathBuf> {
-        let racines = self.lieux.racines();
+        let racines: Vec<PathBuf> = self.lieux.racines().iter().map(|r| chemin_net(r)).collect();
         let cle = json::ecrire(&json!([
             nom,
             racines.iter().map(|r| r.to_string_lossy()).collect::<Vec<_>>()
@@ -1313,6 +1322,47 @@ fn entete_verifie(fichier: &mut fs::File, taille: u64) -> Result<Map<String, Val
         return Err(refuse(refus("Overlapping safetensors tensor offsets")));
     }
     Ok(entete)
+}
+
+/// Le fichier d'une version d'un modèle téléchargée seule (`version-<24 chiffres>`, `exactVersions`) : trouvé par son
+/// nom seulement. Aucun autre fichier du modèle n'en tient lieu : avec un là, cette version n'était jamais proposée.
+pub fn est_une_version_seule(id: &str) -> bool {
+    id.strip_prefix("version-").is_some_and(|reste| {
+        reste.len() == 24 && reste.bytes().all(|o| o.is_ascii_digit() || (b'a'..=b'f').contains(&o))
+    })
+}
+
+impl crate::telechargements::RegistreFichiers for Registre {
+    fn absent(&self, famille: &str, role: &str, asset: &str, fichier: &str) -> bool {
+        if est_une_version_seule(asset) {
+            return self.trouver(fichier).is_none();
+        }
+        let demande = DemandeFichier {
+            sorte: role,
+            famille,
+            fichier: Some(fichier),
+            encodeur: None,
+        };
+        match self.resoudre(asset, demande) {
+            Ok(_) | Err(EchecFichier::Refuse(_)) => false,
+            Err(EchecFichier::Absent(_)) => true,
+        }
+    }
+
+    fn enregistrer(&self, id: &str, chemin: &Path, role: &str, famille: &str) -> Result<(), Probleme> {
+        Registre::enregistrer(
+            self,
+            &AEnregistrer {
+                id: Some(id.to_string()),
+                name: None,
+                path: chemin.to_string_lossy().into_owned(),
+                kind: role.to_string(),
+                family: famille.to_string(),
+            },
+        )
+        .map(|_| ())
+        .map_err(EchecFichier::en_probleme)
+    }
 }
 
 impl Fichiers for Registre {

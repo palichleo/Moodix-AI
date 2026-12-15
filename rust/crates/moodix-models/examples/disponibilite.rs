@@ -12,6 +12,7 @@ use moodix_core::json::ecrire;
 use moodix_models::arbre::noms_pour;
 use moodix_models::familles::{self, Familles};
 use moodix_models::registre::{Lieux, Registre, fichiers_livres};
+use moodix_models::versions::VersionsDesModeles;
 use moodix_models::workflows::catalogue::{Catalogue, Etat};
 use serde_json::Value;
 
@@ -82,7 +83,7 @@ fn main() -> ExitCode {
     let familles = Arc::new(familles);
     let livres = depot.join("runner/workflows");
     let (livres_pour, catalogue_des_sources) = (livres.clone(), depot.join("runner/downloads.json"));
-    let registre = Registre::new(
+    let registre = Arc::new(Registre::new(
         familles.clone(),
         Box::new(Defaut {
             modeles: PathBuf::from(modeles),
@@ -91,16 +92,34 @@ fn main() -> ExitCode {
         Box::new(move || fichiers_livres(&livres_pour, &catalogue_des_sources)),
         None,
         Box::new(|_| Ok(())),
-    );
+    ));
+    let versions = VersionsDesModeles::new(familles.clone(), registre.clone(), None, Box::new(|_| Ok(())));
     let capacites = familles
         .manifestes
         .keys()
         .map(|nom| (nom.clone(), Value::Bool(true)))
         .collect();
     let catalogue = Catalogue::new(Path::new(utilisateur), Some(&livres));
-    match catalogue.liste(&familles, &Etat::default(), None, &registre, &capacites) {
+    match catalogue.liste(
+        &familles,
+        &Etat::default(),
+        Some(&versions),
+        registre.as_ref(),
+        &capacites,
+    ) {
         Ok((liste, _)) => {
-            println!("{}", ecrire(&Value::Array(liste)));
+            let mut par_workflow = serde_json::Map::new();
+            for workflow in &liste {
+                let id = workflow.get("id").and_then(Value::as_str).unwrap_or_default();
+                let livre = catalogue.livre(id, &familles).ok().flatten();
+                let effectif = serde_json::from_value(workflow.clone()).ok();
+                let versions_ici = livre.and_then(|livre| versions.liste(&livre, effectif.as_ref()));
+                par_workflow.insert(id.to_string(), versions_ici.unwrap_or(Value::Null));
+            }
+            println!(
+                "{}",
+                ecrire(&serde_json::json!({ "liste": liste, "versions": par_workflow }))
+            );
             ExitCode::SUCCESS
         }
         Err(refus) => {

@@ -438,6 +438,26 @@ codes! {
     StyleInvalide => "style-invalide", 400;
     RouteGenerationIntrouvable => "route-generation-introuvable", 404;
     BobineExporte => "bobine-exporte", 409;
+    // Les versions d'un modèle (lib/model-versions.mjs) et les réglages de la génération (lib/generation-service.mjs).
+    VersionAucune => "version-aucune", 400;
+    VersionAbsente => "version-absente", 404;
+    VersionGguf => "version-gguf", 409;
+    VersionIllisible => "version-illisible", 400;
+    VersionInvalide => "version-invalide", 400;
+    ModeleNonFourni => "modele-non-fourni", 404;
+    DossierModelesInvalide => "dossier-modeles-invalide", 400;
+    ParametresGenerationInvalides => "parametres-generation-invalides", 400;
+    CheminGenerationInvalide => "chemin-generation-invalide", 400;
+    CheminAbsoluRequis => "chemin-absolu-requis", 400;
+    FichierApparu => "fichier-apparu", 409;
+    ConfigurationGenerationIllisible => "configuration-generation-illisible", 500;
+    WorkflowsLivresNonVerifies => "workflows-livres-non-verifies", 500;
+    MoteurPythonIndisponible => "moteur-python-indisponible", 503;
+    GenerationLocaleCoupee => "generation-locale-coupee", 409;
+    MoteurGenerationInstalle => "moteur-generation-installe", 409;
+    MoteurGenerationDemarre => "moteur-generation-demarre", 409;
+    MoteurGenerationPasInstalle => "moteur-generation-pas-installe", 409;
+    MoteurGenerationArrete => "moteur-generation-arrete", 409;
     // Ce que personne n'a prévu : le détail va dans le journal, jamais à la page.
     ErreurInattendue => "erreur-inattendue", 500;
 }

@@ -1,31 +1,33 @@
-//! Le catalogue des workflows et le registre des fichiers des modèles (moodix-models : `workflows`, `registre`) :
-//! les routes de `/api/generation/*` qui y touchent, et les réglages gardés par le Studio (moodix-create).
-//!
-//! `GET /api/generation`, `POST /api/generation/reset` et `/unhide` répondent par tout l'état de la génération
-//! (`snapshot`), qui vient avec la création (étape 5b) : ils restent 501. `POST /api/generation/models/version`
-//! attend les versions des modèles (lib/model-versions.mjs).
+//! Le catalogue des workflows, le registre des fichiers des modèles et les versions des modèles (moodix-models :
+//! `workflows`, `registre`, `versions`), et ce que la génération en dit (lib/generation-service.mjs : `snapshot`,
+//! `models`, `useVersion`, `resetWorkflow`, `versionWorkflow`, `save`, `syncCapabilities`) : `/api/generation*`,
+//! `/api/setup/folder` et les réglages gardés par le Studio (moodix-create).
 //!
 //! Le catalogue lit et écrit des fichiers : chaque demande se fait hors du fil des demandes (`spawn_blocking`).
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use axum::Router;
 use axum::body::Body;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
-use axum::routing::post as route_post;
+use axum::routing::{get as route_get, post as route_post};
+use moodix_core::chemins::Dossiers;
 use moodix_core::file::Genre;
 use moodix_core::{Code, Probleme};
-use moodix_create::prereglages;
-use moodix_models::arbre::noms_pour;
+use moodix_create::{prereglages, reglages as reglages_generation};
+use moodix_engines::python::etat::EtatMoteur;
+use moodix_models::dossiers::{DossiersModeles, Racines};
 use moodix_models::familles::{self, Familles};
-use moodix_models::registre::{Lieux, Registre, fichiers_livres};
-use moodix_models::workflows::catalogue::{Catalogue, Enregistrement};
+use moodix_models::registre::{Lieux, Livres, Registre, fichiers_livres};
+use moodix_models::versions::{Choix, VersionsDesModeles, avec_reglages, avec_version};
+use moodix_models::workflows::Workflow;
+use moodix_models::workflows::catalogue::{Capacites, Catalogue, Enregistrement, Etat as EtatWorkflows, Versions};
 use moodix_models::workflows::travail::DemandeFichier;
+use moodix_store::Base;
 use moodix_store::reglages::{self, Cle};
 use serde_json::{Map, Value, json};
-use tokio::sync::OnceCell;
 
 use crate::corps;
 use crate::etat::Etat;
@@ -33,221 +35,451 @@ use crate::reponse::{Resultat, json};
 
 pub fn routes() -> Router<Etat> {
     Router::new()
+        .route("/api/generation", route_get(etat_de_la_generation))
         .route("/api/generation/assets", route_post(enregistrer_fichier))
         .route("/api/generation/tokenizer", route_post(tokenizer))
         .route("/api/generation/workflows", route_post(enregistrer_workflow))
+        .route("/api/generation/models/version", route_post(changer_de_version))
+        .route("/api/generation/reset", route_post(retablir))
+        .route("/api/generation/unhide", route_post(montrer_caches))
+        .route("/api/generation/test", route_post(essayer))
+        .route("/api/setup/folder", route_post(dossier_des_modeles))
         .route("/api/studio/preset", route_post(prereglage))
 }
 
-/// Les dossiers des réglages de la génération (`generation.json`) que le registre lit. Provisoire : la bibliothèque
-/// des modèles a les siens (`moodix_models::dossiers`), qui les remplacent une fois réunis.
-#[derive(Debug, Clone, Default)]
-struct Racines {
-    modeles: String,
-    a_part: Vec<(&'static str, String)>,
-    tokenizers: String,
-}
-
-/// Où le registre cherche (`roots`, `folder` de lib/generation-service.mjs), relu des réglages avant chaque demande.
-struct LieuxReglages {
-    propre: PathBuf,
+/// Où le registre cherche (`roots`, `folder`) : les dossiers des réglages de la génération, ceux de la bibliothèque.
+struct LieuxDesReglages {
+    dossiers: Arc<RwLock<DossiersModeles>>,
     familles: Arc<Familles>,
-    racines: Mutex<Racines>,
 }
 
-impl LieuxReglages {
-    fn lues(&self) -> Racines {
-        self.racines.lock().unwrap_or_else(PoisonError::into_inner).clone()
-    }
-
-    fn dossier_des_modeles(racines: &Racines, propre: &Path) -> PathBuf {
-        if racines.modeles.is_empty() {
-            propre.to_path_buf()
-        } else {
-            PathBuf::from(&racines.modeles)
-        }
-    }
-
-    fn nommes(&self, racines: &Racines, nom: &str, a_part: &str) -> Vec<PathBuf> {
-        let mut dossiers: Vec<PathBuf> = Vec::new();
-        if !a_part.is_empty() {
-            dossiers.push(PathBuf::from(a_part));
-        }
-        for racine in [Self::dossier_des_modeles(racines, &self.propre), self.propre.clone()] {
-            for autre in noms_pour(nom) {
-                let dossier = racine.join(autre);
-                if !dossiers.contains(&dossier) {
-                    dossiers.push(dossier);
-                }
-            }
-        }
-        dossiers
-    }
-
-    fn a_part<'a>(racines: &'a Racines, dossier: &str) -> &'a str {
-        racines
-            .a_part
-            .iter()
-            .find(|(nom, _)| *nom == dossier)
-            .map_or("", |(_, chemin)| chemin.as_str())
+impl LieuxDesReglages {
+    fn lus(&self) -> DossiersModeles {
+        self.dossiers.read().unwrap_or_else(PoisonError::into_inner).clone()
     }
 }
 
-impl Lieux for LieuxReglages {
+impl Lieux for LieuxDesReglages {
     fn racines(&self) -> Vec<PathBuf> {
-        let racines = self.lues();
-        let mut toutes = self.dossiers("", "lora");
-        for (famille, manifeste) in &self.familles.manifestes {
-            for role in manifeste
-                .get("components")
-                .and_then(Value::as_object)
-                .into_iter()
-                .flat_map(|c| c.keys())
-            {
-                for dossier in self.dossiers(famille, role) {
-                    if !toutes.contains(&dossier) {
-                        toutes.push(dossier);
-                    }
-                }
-            }
-        }
-        toutes.push(Self::dossier_des_modeles(&racines, &self.propre));
-        toutes.push(self.propre.clone());
-        // Ce qui est à côté d'un dossier mis à part, dans l'ordre des réglages (`ROOTS`).
-        let a_part = |nom: &str| Self::a_part(&racines, nom).to_string();
-        let parents = [
-            a_part("diffusion_models"),
-            a_part("vae"),
-            a_part("loras"),
-            a_part("text_encoders"),
-            racines.tokenizers.clone(),
-            a_part("upscale_models"),
-            a_part("latent_upscale_models"),
-        ];
-        let parents = parents
-            .iter()
-            .filter(|chemin| !chemin.is_empty())
-            .filter_map(|chemin| Path::new(chemin).parent().map(Path::to_path_buf));
-        toutes.extend(parents);
-        toutes
+        self.lus().racines_de_recherche(&self.familles)
     }
 
     fn dossiers(&self, famille: &str, sorte: &str) -> Vec<PathBuf> {
-        let racines = self.lues();
-        if sorte == "lora" {
-            let a_part = Self::a_part(&racines, "loras").to_string();
-            return self.nommes(&racines, "loras", &a_part);
-        }
-        let Some(spec) = self.familles.get(famille).and_then(|f| f.components.get(sorte)) else {
-            return Vec::new();
-        };
-        let a_part = if spec.format.as_deref() == Some("tokenizer") && !racines.tokenizers.is_empty() {
-            racines.tokenizers.clone()
-        } else {
-            Self::a_part(&racines, &spec.folder).to_string()
-        };
-        self.nommes(&racines, &spec.folder, &a_part)
+        self.lus().dossiers_de(&self.familles, famille, sorte)
     }
 }
 
-/// Ce que le catalogue tient une fois lu : les familles, le registre, et où sont les workflows.
-struct Pret {
-    familles: Arc<Familles>,
-    lieux: Arc<LieuxReglages>,
-    registre: Registre,
+/// Le catalogue de ce serveur, assemblé au lancement.
+pub struct CatalogueServeur {
+    pub familles: Arc<Familles>,
+    /// Les dossiers des modèles, relus des réglages de la génération à chaque demande (partagés avec la bibliothèque).
+    pub dossiers: Arc<RwLock<DossiersModeles>>,
+    pub registre: Arc<Registre>,
+    pub versions: Arc<VersionsDesModeles>,
+    /// `runner/` du programme (familles, workflows livrés, sources des téléchargements), à côté de sa page.
+    pub moteur: PathBuf,
     catalogue: Catalogue,
+    /// Ce qui s'est mal passé au lancement, dit par `/api/generation` (`warning`).
+    avertissement: Mutex<String>,
 }
 
-/// Le catalogue de ce serveur, lu au premier besoin.
-pub struct CatalogueServeur {
-    /// `runner/` du programme (familles, workflows livrés, sources des téléchargements), à côté de sa page.
-    moteur: PathBuf,
-    pret: OnceCell<Arc<Pret>>,
+fn ecrivain(base: &Base, cle: Cle) -> moodix_models::registre::Ecrivain {
+    let base = base.clone();
+    Box::new(move |valeur: &Value| reglages::ecrire_dans(&base.tenir(), cle, Some(valeur)))
 }
 
 impl CatalogueServeur {
-    pub fn new(page: &Path) -> Self {
+    /// Lit les familles, le registre et les versions gardés ; les copies de workflows livrés laissées par d'anciennes
+    /// versions sont reprises une fois (`adoptShipped`).
+    pub async fn construire(dossiers: &Dossiers, base: &Base) -> Self {
+        let moteur = dossiers
+            .page
+            .parent()
+            .map_or_else(|| PathBuf::from("runner"), |dossier| dossier.join("runner"));
+        let familles = Arc::new(familles::lire(&moteur.join("families")).unwrap_or_else(|erreur| {
+            tracing::error!("familles illisibles : {erreur}");
+            Familles::default()
+        }));
+        let lire = |cle| async move { reglages::lire(base, cle).await.ok().flatten() };
+        let generation = lire(Cle::Generation).await;
+        let modeles = Arc::new(RwLock::new(DossiersModeles {
+            propre: dossiers.modeles.clone(),
+            racines: Racines::depuis_reglages(generation.as_ref()),
+        }));
+        let (livres, sources) = (moteur.join("workflows"), moteur.join("downloads.json"));
+        let registre = Arc::new(Registre::new(
+            familles.clone(),
+            Box::new(LieuxDesReglages {
+                dossiers: modeles.clone(),
+                familles: familles.clone(),
+            }),
+            Box::new(move || fichiers_livres(&livres, &sources)),
+            lire(Cle::FichiersGeneration).await.as_ref(),
+            ecrivain(base, Cle::FichiersGeneration),
+        ));
+        for avertissement in registre.avertissements() {
+            tracing::warn!("Fichiers des modèles : {avertissement}");
+        }
+        let versions = Arc::new(VersionsDesModeles::new(
+            familles.clone(),
+            registre.clone(),
+            lire(Cle::VersionsModeles).await.as_ref(),
+            ecrivain(base, Cle::VersionsModeles),
+        ));
+        let catalogue = Catalogue::new(&dossiers.workflows, Some(&moteur.join("workflows")));
+        let mut avertissement = String::new();
+        if generation
+            .as_ref()
+            .is_some_and(|g| reglages_generation::verifier(g).is_err())
+        {
+            avertissement = Probleme::new(Code::ConfigurationGenerationIllisible).texte();
+        }
+        let garde = lire(Cle::EtatWorkflows).await;
+        let historique = moteur.join("workflow-history.json");
+        match catalogue.adopter_livres(&familles, garde.as_ref(), Some(&historique)) {
+            Ok(adoption) => {
+                if let Some(etat) = adoption.etat
+                    && let Err(erreur) = reglages::ecrire(base, Cle::EtatWorkflows, &etat.en_valeur()).await
+                {
+                    tracing::warn!("état des workflows : {erreur}");
+                }
+            }
+            Err(erreur) => {
+                avertissement = Probleme::new(Code::WorkflowsLivresNonVerifies)
+                    .avec("raison", erreur.texte())
+                    .texte();
+            }
+        }
         CatalogueServeur {
-            moteur: page
-                .parent()
-                .map_or_else(|| PathBuf::from("runner"), |p| p.join("runner")),
-            pret: OnceCell::new(),
+            familles,
+            dossiers: modeles,
+            registre,
+            versions,
+            moteur,
+            catalogue,
+            avertissement: Mutex::new(avertissement),
         }
     }
-}
 
-struct LieuxPartages(Arc<LieuxReglages>);
-
-impl Lieux for LieuxPartages {
-    fn racines(&self) -> Vec<PathBuf> {
-        self.0.racines()
+    fn avertissement(&self) -> String {
+        self.avertissement
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
-    fn dossiers(&self, famille: &str, sorte: &str) -> Vec<PathBuf> {
-        self.0.dossiers(famille, sorte)
+    /// Le registre, vu par les téléchargements.
+    pub fn registre_des_fichiers(&self) -> Arc<dyn moodix_models::telechargements::RegistreFichiers> {
+        self.registre.clone()
+    }
+
+    fn versions(&self) -> Option<&dyn Versions> {
+        Some(self.versions.as_ref())
+    }
+
+    fn livre(&self, id: &str) -> Option<Workflow> {
+        self.catalogue.livre(id, &self.familles).ok().flatten()
     }
 }
 
-async fn pret(etat: &Etat) -> Result<Arc<Pret>, Probleme> {
-    let pret = etat
-        .catalogue
-        .pret
-        .get_or_try_init(|| async {
-            let moteur = etat.catalogue.moteur.clone();
-            let familles = Arc::new(familles::lire(&moteur.join("families"))?);
-            let garde = reglages::lire(&etat.base, Cle::FichiersGeneration).await?;
-            let lieux = Arc::new(LieuxReglages {
-                propre: etat.dossiers.modeles.clone(),
-                familles: familles.clone(),
-                racines: Mutex::new(Racines::default()),
-            });
-            let base = etat.base.clone();
-            let (livres, sources) = (moteur.join("workflows"), moteur.join("downloads.json"));
-            let registre = Registre::new(
-                familles.clone(),
-                Box::new(LieuxPartages(lieux.clone())),
-                Box::new(move || fichiers_livres(&livres, &sources)),
-                garde.as_ref(),
-                Box::new(move |valeur: &Value| {
-                    reglages::ecrire_dans(&base.tenir(), Cle::FichiersGeneration, Some(valeur))
-                }),
-            );
-            for avertissement in registre.avertissements() {
-                tracing::warn!("Fichiers des modèles : {avertissement}");
-            }
-            let catalogue = Catalogue::new(&etat.dossiers.workflows, Some(&moteur.join("workflows")));
-            Ok::<_, Probleme>(Arc::new(Pret {
-                familles,
-                lieux,
-                registre,
-                catalogue,
-            }))
-        })
-        .await?
-        .clone();
-    // Les dossiers des réglages, tels qu'ils sont maintenant.
+/// Les dossiers des réglages de la génération, tels qu'ils sont maintenant.
+async fn rafraichir(etat: &Etat) -> Result<Option<Value>, Probleme> {
     let generation = reglages::lire(&etat.base, Cle::Generation).await?;
-    let texte = |cle: &str| {
-        generation
-            .as_ref()
-            .and_then(|g| g.get(cle))
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_string()
+    etat.catalogue
+        .dossiers
+        .write()
+        .unwrap_or_else(PoisonError::into_inner)
+        .racines = Racines::depuis_reglages(generation.as_ref());
+    Ok(generation)
+}
+
+/// Les réglages de la génération (`config`) : ceux gardés et vérifiés, sinon ceux par défaut.
+fn config(generation: Option<&Value>) -> Map<String, Value> {
+    generation
+        .and_then(|g| reglages_generation::verifier(g).ok())
+        .unwrap_or_else(
+            || match serde_json::to_value(reglages_generation::ReglagesGeneration::default()) {
+                Ok(Value::Object(objet)) => objet,
+                Ok(_) | Err(_) => Map::new(),
+            },
+        )
+}
+
+/// Ce que le moteur dit de chaque famille, et pourquoi pas tant qu'il n'est pas prêt (`syncCapabilities`).
+fn capacites(etat: &Etat, active: bool) -> Capacites {
+    let moteur = etat.moteur_python.etat();
+    let pas_prepare = etat.moteur_python.pas_encore_prepare();
+    let mut capacites = moteur.capabilities.clone();
+    let pret = moteur.state == EtatMoteur::Ready;
+    if !pret && !moteur.recovering {
+        let raison = if moteur.error.is_empty() {
+            Probleme::new(Code::MoteurPythonIndisponible).texte()
+        } else {
+            moteur.error.clone()
+        };
+        for capacite in capacites.values_mut().filter_map(Value::as_object_mut) {
+            capacite.insert("ready".into(), json!(false));
+            capacite.insert("reason".into(), json!(raison));
+        }
+    }
+    let attente = if !active {
+        Probleme::new(Code::GenerationLocaleCoupee).texte()
+    } else if moteur.state == EtatMoteur::Installing {
+        Probleme::new(Code::MoteurGenerationInstalle).texte()
+    } else if moteur.state == EtatMoteur::Starting {
+        Probleme::new(Code::MoteurGenerationDemarre).texte()
+    } else if !moteur.error.is_empty() {
+        moteur.error.clone()
+    } else if pas_prepare {
+        Probleme::new(Code::MoteurGenerationPasInstalle).texte()
+    } else {
+        Probleme::new(Code::MoteurGenerationArrete).texte()
     };
-    *pret.lieux.racines.lock().unwrap_or_else(PoisonError::into_inner) = Racines {
-        modeles: texte("modelsDir"),
-        a_part: vec![
-            ("diffusion_models", texte("modelRoot")),
-            ("vae", texte("vaeRoot")),
-            ("text_encoders", texte("textEncoderRoot")),
-            ("loras", texte("loraRoot")),
-            ("upscale_models", texte("upscaleRoot")),
-            ("latent_upscale_models", texte("latentUpscaleRoot")),
-        ],
-        tokenizers: texte("tokenizerRoot"),
+    let absent = active
+        && moteur.error.is_empty()
+        && pas_prepare
+        && !matches!(moteur.state, EtatMoteur::Installing | EtatMoteur::Starting);
+    for (nom, manifeste) in &etat.catalogue.familles.manifestes {
+        if !capacites.contains_key(nom) && !pret {
+            let mut capacite = Map::new();
+            capacite.insert("ready".into(), json!(false));
+            capacite.insert(
+                "mediaType".into(),
+                manifeste.get("mediaType").cloned().unwrap_or(Value::Null),
+            );
+            capacite.insert("reason".into(), json!(attente));
+            if absent {
+                capacite.insert("engine".into(), json!(true));
+            }
+            capacites.insert(nom.clone(), Value::Object(capacite));
+        }
+    }
+    capacites
+}
+
+/// Les dossiers qu'un téléchargement d'avant a mis un niveau trop bas, remis (`#repairFolders`), dit au journal.
+fn reparer_les_dossiers(etat: &Etat, livres: Option<&Livres>) {
+    let Some(livres) = livres else {
+        return;
     };
-    Ok(pret)
+    let (remis, rates) = etat.modeles.telechargements.reparer_les_dossiers(livres);
+    for chemin in remis {
+        tracing::info!(
+            "Dossier réparé, ses fichiers remontés d’un niveau : {}",
+            chemin.display()
+        );
+    }
+    for (chemin, erreur) in rates {
+        tracing::warn!("Dossier non réparé : {} · {erreur}", chemin.display());
+    }
+}
+
+fn livres_de(etat: &Etat) -> Option<Livres> {
+    let moteur = &etat.catalogue.moteur;
+    fichiers_livres(&moteur.join("workflows"), &moteur.join("downloads.json"))
+}
+
+/// Au lancement : les dossiers d'avant réparés.
+pub fn au_lancement(etat: &Etat) {
+    let suivi = etat.clone();
+    tokio::task::spawn_blocking(move || reparer_les_dossiers(&suivi, livres_de(&suivi).as_ref()));
+}
+
+/// Un modèle dont les fichiers viennent d'arriver est à servir : son moteur démarre pour lui (`#downloaded`).
+pub fn apres_un_telechargement(moteur: &moodix_engines::python::MoteurPython) {
+    let moteur = moteur.clone();
+    let actuel = moteur.etat();
+    let active = moteur.reglages_actuels().active;
+    if active && actuel.state != EtatMoteur::Ready && !actuel.recovering && !moteur.pas_encore_prepare() {
+        tokio::spawn(async move {
+            if let Err(erreur) = moteur.demarrer().await {
+                tracing::warn!("moteur Python après un téléchargement : {erreur}");
+            }
+        });
+    }
+}
+
+/// Tout l'état de la génération (`snapshot`), ce que la page Paramètres › Modèles lit.
+pub async fn instantane(etat: &Etat) -> Result<Value, Probleme> {
+    let generation = rafraichir(etat).await?;
+    let config = config(generation.as_ref());
+    let active = config.get("enabled") != Some(&Value::Bool(false));
+    let capacites = capacites(etat, active);
+    let garde = reglages::lire(&etat.base, Cle::EtatWorkflows).await?;
+    let a_un_jeton = {
+        let etat = etat.clone();
+        tokio::task::spawn_blocking(move || etat.modeles.telechargements.a_un_jeton())
+            .await
+            .map_err(Probleme::interne)??
+    };
+    let suivi = etat.clone();
+    let (workflows, modeles, caches, fichiers, offres, versions) = hors_du_fil(move || {
+        reparer_les_dossiers(&suivi, livres_de(&suivi).as_ref());
+        let catalogue = &suivi.catalogue;
+        let etat_workflows = EtatWorkflows::lire(garde.as_ref(), false)?;
+        let (workflows, ecartes) = catalogue.catalogue.liste(
+            &catalogue.familles,
+            &etat_workflows,
+            catalogue.versions(),
+            catalogue.registre.as_ref(),
+            &capacites,
+        )?;
+        for ecarte in ecartes {
+            tracing::warn!("Réglages des modèles : {ecarte}");
+        }
+        let modeles = catalogue.versions.lignes(&workflows, &|id| catalogue.livre(id));
+        let caches = catalogue.catalogue.nombre_caches(&etat_workflows)?;
+        let fichiers: Vec<Value> = catalogue.registre.liste()?.iter().map(|f| f.en_valeur()).collect();
+        let lus: Vec<(Workflow, bool, bool)> = workflows
+            .iter()
+            .filter_map(|w| {
+                let lu: Workflow = serde_json::from_value(w.clone()).ok()?;
+                let livre = w.get("builtin") == Some(&Value::Bool(true));
+                Some((lu, livre, w.get("ready") == Some(&Value::Bool(true))))
+            })
+            .collect();
+        let refs: Vec<(&Workflow, bool, bool)> = lus.iter().map(|(w, l, p)| (w, *l, *p)).collect();
+        let offres = suivi.modeles.telechargements.offres(&refs)?;
+        let versions = offres_des_versions(&suivi, &workflows, &modeles);
+        Ok((workflows, modeles, caches, fichiers, offres, versions))
+    })
+    .await?;
+    let familles: Vec<Value> = etat
+        .catalogue
+        .familles
+        .manifestes
+        .values()
+        .map(|manifeste| {
+            let mut sans = manifeste.as_object().cloned().unwrap_or_default();
+            sans.shift_remove("template");
+            Value::Object(sans)
+        })
+        .collect();
+    let dossiers = etat
+        .catalogue
+        .dossiers
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    let mut instantane = Map::new();
+    instantane.insert("config".into(), Value::Object(config));
+    instantane.insert(
+        "folders".into(),
+        Value::Object(dossiers.dossiers_montres(&etat.catalogue.familles)),
+    );
+    instantane.insert(
+        "defaultFolders".into(),
+        Value::Object(dossiers.dossiers_par_defaut(&etat.catalogue.familles)),
+    );
+    instantane.insert("families".into(), Value::Array(familles));
+    instantane.insert(
+        "runner".into(),
+        serde_json::to_value(etat.moteur_python.etat()).map_err(Probleme::interne)?,
+    );
+    instantane.insert("workflows".into(), Value::Array(workflows));
+    instantane.insert("models".into(), Value::Array(modeles));
+    instantane.insert("hiddenWorkflows".into(), json!(caches));
+    instantane.insert("assets".into(), Value::Array(fichiers));
+    instantane.insert(
+        "downloads".into(),
+        json!({
+            "offers": offres,
+            "versions": versions,
+            "job": etat.modeles.telechargements.etat(),
+            "hasToken": a_un_jeton,
+        }),
+    );
+    instantane.insert("warning".into(), json!(etat.catalogue.avertissement()));
+    Ok(Value::Object(instantane))
+}
+
+/// Ce qui manque à chaque version d'un modèle téléchargée seule, par ce qui la télécharge (`#versionOffers`) ; jamais
+/// ce qui empêche la page de s'ouvrir : ces versions ne sont alors pas proposées.
+fn offres_des_versions(etat: &Etat, workflows: &[Value], modeles: &[Value]) -> Value {
+    let faites = versions_seules(etat, workflows, modeles, None);
+    if faites.is_empty() {
+        return json!({});
+    }
+    let refs: Vec<(&Workflow, bool, bool)> = faites.iter().map(|w| (w, true, false)).collect();
+    etat.modeles
+        .telechargements
+        .offres(&refs)
+        .map_or_else(|_| json!({}), Value::Object)
+}
+
+/// Les versions d'un modèle seules (`#versionOf`), toutes, ou celle que `id` télécharge.
+fn versions_seules(etat: &Etat, workflows: &[Value], modeles: &[Value], id: Option<&str>) -> Vec<Workflow> {
+    let catalogue = &etat.catalogue;
+    let mut faites = Vec::new();
+    for entree in modeles.iter().flat_map(|ligne| liste(ligne.get("workflows"))) {
+        let sien = entree.get("id").and_then(Value::as_str).unwrap_or_default();
+        for version in liste(entree.get("absent")) {
+            let telecharge = version.get("download").and_then(Value::as_str).unwrap_or_default();
+            if telecharge == sien || id.is_some_and(|id| id != telecharge) {
+                continue;
+            }
+            let livre = workflows
+                .iter()
+                .find(|w| w.get("id").and_then(Value::as_str) == Some(sien))
+                .and_then(|_| catalogue.livre(sien));
+            if let Some(faite) = livre.and_then(|livre| catalogue.versions.version_seule(&livre, version)) {
+                faites.push(faite);
+            }
+        }
+    }
+    faites
+}
+
+fn liste(valeur: Option<&Value>) -> &[Value] {
+    valeur.and_then(Value::as_array).map_or(&[], Vec::as_slice)
+}
+
+/// Une version d'un modèle seule, par ce qui la télécharge (`versionWorkflow`) : rien pour un identifiant qui n'en
+/// est pas une (`…_v<16 chiffres>`).
+pub async fn version_a_telecharger(etat: &Etat, id: &str) -> Result<Option<Workflow>, Probleme> {
+    let forme = id.rsplit_once("_v").is_some_and(|(_, fin)| {
+        fin.len() == 16 && fin.bytes().all(|o| o.is_ascii_digit() || (b'a'..=b'f').contains(&o))
+    });
+    if !forme {
+        return Ok(None);
+    }
+    let workflows = liste_actuelle(etat).await?;
+    let suivi = etat.clone();
+    let id = id.to_string();
+    hors_du_fil(move || {
+        let modeles = suivi
+            .catalogue
+            .versions
+            .lignes(&workflows, &|sien| suivi.catalogue.livre(sien));
+        Ok(versions_seules(&suivi, &workflows, &modeles, Some(&id))
+            .into_iter()
+            .next())
+    })
+    .await
+}
+
+/// Les workflows tels que le catalogue les liste maintenant (`catalog.list()`).
+pub async fn liste_actuelle(etat: &Etat) -> Result<Vec<Value>, Probleme> {
+    let generation = rafraichir(etat).await?;
+    let active = config(generation.as_ref()).get("enabled") != Some(&Value::Bool(false));
+    let capacites = capacites(etat, active);
+    let garde = reglages::lire(&etat.base, Cle::EtatWorkflows).await?;
+    let suivi = etat.clone();
+    hors_du_fil(move || {
+        let catalogue = &suivi.catalogue;
+        let etat_workflows = EtatWorkflows::lire(garde.as_ref(), false)?;
+        Ok(catalogue
+            .catalogue
+            .liste(
+                &catalogue.familles,
+                &etat_workflows,
+                catalogue.versions(),
+                catalogue.registre.as_ref(),
+                &capacites,
+            )?
+            .0)
+    })
+    .await
 }
 
 /// Ce que l'ancien serveur refusait pendant un autre travail (`/api/generation/*`) : une création, une réponse du
@@ -278,6 +510,42 @@ async fn hors_du_fil<T: Send + 'static>(
     tokio::task::spawn_blocking(travail).await.map_err(Probleme::interne)?
 }
 
+/// `GET /api/generation` : tout l'état de la génération.
+async fn etat_de_la_generation(State(etat): State<Etat>) -> Resultat {
+    Ok(json(StatusCode::OK, &instantane(&etat).await?))
+}
+
+/// Enregistre un workflow et écrit l'état qui a changé (`catalog.save`).
+async fn garder_workflow(etat: &Etat, entree: Value) -> Result<Workflow, Probleme> {
+    let garde = reglages::lire(&etat.base, Cle::EtatWorkflows).await?;
+    let maintenant = moodix_store::texte::maintenant_ms() as i64;
+    let suivi = etat.clone();
+    let (workflow, etat_neuf) = hors_du_fil(move || {
+        let catalogue = &suivi.catalogue;
+        let nom_du_fichier = |id: &str| {
+            catalogue
+                .registre
+                .lire(id)
+                .ok()
+                .and_then(|fichier| fichier.path.file_name().map(|nom| nom.to_string_lossy().into_owned()))
+        };
+        let avec = Enregistrement {
+            fichiers: catalogue.registre.as_ref(),
+            nom_du_fichier: &nom_du_fichier,
+            versions: catalogue.versions(),
+            maintenant,
+        };
+        catalogue
+            .catalogue
+            .enregistrer(&entree, &catalogue.familles, garde.as_ref(), &avec)
+    })
+    .await?;
+    if let Some(etat_neuf) = etat_neuf {
+        reglages::ecrire(&etat.base, Cle::EtatWorkflows, &etat_neuf.en_valeur()).await?;
+    }
+    Ok(workflow)
+}
+
 /// `POST /api/generation/assets` : enregistre un fichier choisi par l'utilisateur (`{ pipeline, ...asset }`).
 async fn enregistrer_fichier(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     libre(&etat)?;
@@ -290,9 +558,10 @@ async fn enregistrer_fichier(State(etat): State<Etat>, entetes: HeaderMap, corps
         .or(alias)
         .unwrap_or(Value::Null);
     demande.insert("family".into(), famille);
-    let pret = pret(&etat).await?;
+    rafraichir(&etat).await?;
+    let registre = etat.catalogue.registre.clone();
     let fichier = hors_du_fil(move || {
-        pret.registre
+        registre
             .enregistrer_valeur(&Value::Object(demande))
             .map_err(|echec| echec.en_probleme())
     })
@@ -305,8 +574,10 @@ async fn enregistrer_fichier(State(etat): State<Etat>, entetes: HeaderMap, corps
 async fn tokenizer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     libre(&etat)?;
     let demande = corps::objet(&entetes, corps, corps::LIMITE).await?;
-    let pret = pret(&etat).await?;
+    rafraichir(&etat).await?;
+    let suivi = etat.clone();
     let reponse = hors_du_fil(move || {
+        let (familles, registre) = (&suivi.catalogue.familles, &suivi.catalogue.registre);
         let famille = demande
             .get("family")
             .and_then(Value::as_str)
@@ -317,7 +588,7 @@ async fn tokenizer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) ->
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_string();
-        let composant = pret.familles.get(&famille).and_then(|f| {
+        let composant = familles.get(&famille).and_then(|f| {
             f.components
                 .iter()
                 .find(|(_, spec)| spec.format.as_deref() == Some("tokenizer"))
@@ -333,8 +604,7 @@ async fn tokenizer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) ->
         let Some((role, sorte_encodeur)) = composant else {
             return Err(Probleme::new(Code::TokenizerSepareInutile));
         };
-        let encodeur = pret
-            .registre
+        let encodeur = registre
             .resoudre(
                 &encodeur,
                 DemandeFichier {
@@ -345,18 +615,16 @@ async fn tokenizer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) ->
                 },
             )
             .map_err(|echec| echec.en_probleme())?;
-        let connus: Vec<PathBuf> = pret
-            .registre
+        let connus: Vec<PathBuf> = registre
             .liste()?
             .into_iter()
             .filter(|fichier| fichier.kind == role)
             .map(|fichier| fichier.path)
             .collect();
-        let Some((chemin, _, _)) = pret.registre.tokenizer_pour(&encodeur.path, &connus, &|_| true) else {
+        let Some((chemin, _, _)) = registre.tokenizer_pour(&encodeur.path, &connus, &|_| true) else {
             return Ok(json!({ "asset": null }));
         };
-        let garde = pret
-            .registre
+        let garde = registre
             .enregistrer_valeur(&json!({ "path": chemin.to_string_lossy(), "kind": role, "family": famille }))
             .map_err(|echec| echec.en_probleme())?;
         Ok(json!({ "asset": garde.en_valeur() }))
@@ -365,35 +633,228 @@ async fn tokenizer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) ->
     Ok(json(StatusCode::OK, &reponse))
 }
 
-/// `POST /api/generation/workflows` : enregistre un workflow (vérifié, ses fichiers vérifiés et nommés) ; rend le
-/// workflow gardé.
+/// `POST /api/generation/workflows` : enregistre un workflow (vérifié, ses fichiers vérifiés et nommés).
 async fn enregistrer_workflow(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     libre(&etat)?;
     let entree = corps::json(&entetes, corps, corps::LIMITE).await?;
-    let pret = pret(&etat).await?;
+    rafraichir(&etat).await?;
+    Ok(json(StatusCode::OK, &garder_workflow(&etat, entree).await?))
+}
+
+/// Ce que le catalogue ajoute en listant un workflow, retiré pour l'enregistrer de nouveau.
+fn sans_ce_que_dit_la_liste(liste: &Value) -> Value {
+    let mut objet = liste.as_object().cloned().unwrap_or_default();
+    for cle in ["ready", "unavailableReason", "unavailableKind", "automatic"] {
+        objet.shift_remove(cle);
+    }
+    Value::Object(objet)
+}
+
+/// `POST /api/generation/models/version` : la version d'un modèle que l'utilisateur prend dans la page « Modèles »
+/// (`useVersion`). Un workflow qu'il a modifié est le sien : la version y est écrite, avec les réglages qu'il avait
+/// donnés à celle-là ; ceux de la version quittée sont gardés.
+async fn changer_de_version(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
+    libre(&etat)?;
+    let demande = corps::objet(&entetes, corps, corps::LIMITE).await?;
+    let (Some(id), Some(chemin)) = (
+        demande.get("workflowId").and_then(Value::as_str).map(str::to_string),
+        demande
+            .get("path")
+            .and_then(Value::as_str)
+            .filter(|c| !c.is_empty())
+            .map(PathBuf::from),
+    ) else {
+        return Err(Probleme::new(Code::VersionInvalide).into());
+    };
+    let suivi = etat.clone();
+    let id_livre = id.clone();
+    let livre = hors_du_fil(move || suivi.catalogue.catalogue.livre(&id_livre, &suivi.catalogue.familles))
+        .await?
+        .ok_or_else(|| Probleme::new(Code::ModeleNonFourni))?;
+    let liste = liste_actuelle(&etat).await?;
+    let listee = liste
+        .iter()
+        .find(|w| w.get("id").and_then(Value::as_str) == Some(id.as_str()))
+        .cloned();
+    let modifie = listee
+        .as_ref()
+        .is_some_and(|w| w.get("customized") == Some(&Value::Bool(true)));
+    let versions = etat.catalogue.versions.clone();
+    let familles = etat.catalogue.familles.clone();
+    let propose_livre = livre.objet().get("enabled") != Some(&Value::Bool(false));
+    if modifie {
+        let sien = sans_ce_que_dit_la_liste(listee.as_ref().unwrap_or(&Value::Null));
+        let (livre_ici, chemin_ici, id_ici) = (livre.clone(), chemin.clone(), id.clone());
+        let suivant = hors_du_fil(move || {
+            let faite: Choix = versions.faite(&livre_ici, &chemin_ici)?;
+            let quittee = sien
+                .get("components")
+                .and_then(|c| c.get(&faite.role))
+                .and_then(|c| c.get("file"))
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            let autre = quittee
+                .as_ref()
+                .filter(|q| q.to_lowercase() != faite.file.to_lowercase());
+            if let Some(quittee) = autre {
+                versions.garder(&id_ici, quittee, &sien)?;
+                versions.proposer(&id_ici, quittee, sien.get("enabled") != Some(&Value::Bool(false)))?;
+            }
+            let gardes = autre.and_then(|_| versions.garde_de(&id_ici, &faite.file));
+            let dit = match autre {
+                Some(_) => versions.proposees(&id_ici).get(&faite.file.to_lowercase()).cloned(),
+                None => sien.get("enabled").cloned(),
+            };
+            let fait = avec_version(&sien, &faite, &familles)?;
+            let suivant = avec_reglages(&fait, gardes.as_ref(), &familles);
+            let propose = dit.filter(|d| !d.is_null()).unwrap_or(json!(propose_livre));
+            Ok(suivant.avec_champ("enabled", propose).en_valeur())
+        })
+        .await?;
+        garder_workflow(&etat, suivant).await?;
+    } else {
+        let (livre_ici, chemin_ici) = (livre.clone(), chemin.clone());
+        let versions_ici = versions.clone();
+        hors_du_fil(move || versions_ici.utiliser(&livre_ici, &chemin_ici).map(|_| ())).await?;
+        // La version prise a été dite proposée (ou non) la dernière fois qu'elle servait : son workflow le dit
+        // désormais, comme l'interrupteur de son modèle l'écrirait.
+        let fichier = chemin
+            .file_name()
+            .map(|n| n.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        let dit = versions.proposees(&id).get(&fichier).and_then(Value::as_bool);
+        if let (Some(dit), Some(listee)) = (dit, &listee)
+            && dit != (listee.get("enabled") != Some(&Value::Bool(false)))
+        {
+            let maintenant = liste_actuelle(&etat).await?;
+            if let Some(sien) = maintenant
+                .iter()
+                .find(|w| w.get("id").and_then(Value::as_str) == Some(id.as_str()))
+            {
+                let mut sien = sans_ce_que_dit_la_liste(sien);
+                if let Some(objet) = sien.as_object_mut() {
+                    objet.insert("enabled".into(), json!(dit));
+                }
+                garder_workflow(&etat, sien).await?;
+            }
+        }
+    }
+    Ok(json(StatusCode::OK, &instantane(&etat).await?))
+}
+
+/// `POST /api/generation/reset` : un workflow livré repris tel que livré ; les réglages gardés pour ses versions partent
+/// avec la copie de l'utilisateur (`resetWorkflow`).
+async fn retablir(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
+    libre(&etat)?;
+    let demande = corps::json(&entetes, corps, corps::LIMITE).await?;
+    let id = demande
+        .get("id")
+        .map(|id| id.as_str().map_or_else(|| id.to_string(), str::to_string))
+        .unwrap_or_else(|| "undefined".into());
     let garde = reglages::lire(&etat.base, Cle::EtatWorkflows).await?;
     let maintenant = moodix_store::texte::maintenant_ms() as i64;
-    let (workflow, etat_neuf) = hors_du_fil(move || {
-        let nom_du_fichier = |id: &str| {
-            pret.registre
-                .lire(id)
-                .ok()
-                .and_then(|fichier| fichier.path.file_name().map(|nom| nom.to_string_lossy().into_owned()))
-        };
-        let avec = Enregistrement {
-            fichiers: &pret.registre,
-            nom_du_fichier: &nom_du_fichier,
-            versions: None,
+    let suivi = etat.clone();
+    let id_ici = id.clone();
+    let etat_neuf = hors_du_fil(move || {
+        let catalogue = &suivi.catalogue;
+        catalogue.catalogue.retablir(
+            &id_ici,
+            &catalogue.familles,
+            garde.as_ref(),
+            catalogue.versions(),
             maintenant,
-        };
-        pret.catalogue
-            .enregistrer(&entree, &pret.familles, garde.as_ref(), &avec)
+        )
     })
     .await?;
-    if let Some(etat_neuf) = etat_neuf {
-        reglages::ecrire(&etat.base, Cle::EtatWorkflows, &etat_neuf.en_valeur()).await?;
+    reglages::ecrire(&etat.base, Cle::EtatWorkflows, &etat_neuf.en_valeur()).await?;
+    let versions = etat.catalogue.versions.clone();
+    hors_du_fil(move || versions.oublier(&id)).await?;
+    Ok(json(StatusCode::OK, &instantane(&etat).await?))
+}
+
+/// `POST /api/generation/unhide` : montre de nouveau les workflows livrés que l'utilisateur avait supprimés.
+async fn montrer_caches(State(etat): State<Etat>) -> Resultat {
+    libre(&etat)?;
+    let garde = reglages::lire(&etat.base, Cle::EtatWorkflows).await?;
+    let etat_neuf = Catalogue::montrer_caches(garde.as_ref())?;
+    reglages::ecrire(&etat.base, Cle::EtatWorkflows, &etat_neuf.en_valeur()).await?;
+    Ok(json(StatusCode::OK, &instantane(&etat).await?))
+}
+
+/// Garde les réglages de la génération (`save`) : vérifiés, écrits, et le moteur arrêté ou démarré s'ils le demandent.
+async fn garder_les_reglages(etat: &Etat, valeur: &Value) -> Result<(), Probleme> {
+    let suivant = reglages_generation::verifier(valeur)?;
+    let avant = etat.moteur_python.reglages_actuels();
+    reglages::ecrire(&etat.base, Cle::Generation, &Value::Object(suivant.clone())).await?;
+    let python = suivant
+        .get("pythonPath")
+        .and_then(Value::as_str)
+        .filter(|c| !c.is_empty())
+        .map(PathBuf::from);
+    let active = suivant.get("enabled") != Some(&Value::Bool(false));
+    let reglages_moteur = moodix_engines::python::ReglagesMoteur {
+        active,
+        python: python.clone(),
+        prechauffage: suivant.get("warmEngine") != Some(&Value::Bool(false)),
+    };
+    let change = python != avant.python;
+    let allume = !avant.active && active;
+    etat.moteur_python.regler(reglages_moteur).await;
+    rafraichir(etat).await?;
+    // Démarré quand la génération vient d'être allumée ou son Python a changé, ou de nouveau une fois son
+    // environnement là : enregistrer d'autres réglages ne télécharge jamais rien.
+    let environnement = etat.moteur_python.environnement().existe().unwrap_or(false);
+    let pas_pret = etat.moteur_python.etat().state != EtatMoteur::Ready;
+    if active && (change || allume || (pas_pret && (python.is_some() || environnement))) {
+        demarrer(etat);
     }
-    Ok(json(StatusCode::OK, &workflow))
+    Ok(())
+}
+
+fn demarrer(etat: &Etat) {
+    let moteur = etat.moteur_python.clone();
+    tokio::spawn(async move {
+        if let Err(erreur) = moteur.demarrer().await {
+            tracing::debug!("moteur Python : {erreur}");
+        }
+    });
+}
+
+/// `POST /api/generation/test` : « Vérifier l'environnement » ; les réglages donnés gardés d'abord.
+async fn essayer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
+    libre(&etat)?;
+    let demande = corps::json(&entetes, corps, corps::LIMITE).await?;
+    if demande.get("pythonPath").is_some() {
+        garder_les_reglages(&etat, &demande).await?;
+    }
+    demarrer(&etat);
+    Ok(json(StatusCode::OK, &instantane(&etat).await?))
+}
+
+/// `POST /api/setup/folder` : le dossier des modèles choisi au premier lancement.
+async fn dossier_des_modeles(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
+    let demande = corps::objet(&entetes, corps, corps::LIMITE).await?;
+    let chemin = demande
+        .get("path")
+        .and_then(Value::as_str)
+        .map(|c| moodix_core::json::sans_espaces_autour(c).to_string())
+        .filter(|c| !c.is_empty() && Path::new(c).is_absolute())
+        .ok_or_else(|| Probleme::new(Code::DossierModelesInvalide))?;
+    let occupe = etat.file.en_cours().iter().any(|(genre, _)| {
+        matches!(
+            genre,
+            Genre::Creation | Genre::ReponseChat | Genre::DemandeChat | Genre::ChoixFichier
+        )
+    });
+    if occupe {
+        return Err(Probleme::new(Code::OperationEnCours).into());
+    }
+    let generation = reglages::lire(&etat.base, Cle::Generation).await?;
+    let mut suivant = config(generation.as_ref());
+    suivant.insert("modelsDir".into(), json!(chemin));
+    garder_les_reglages(&etat, &Value::Object(suivant)).await?;
+    let vue = etat.moteur_python.vue_installation(Path::new(&chemin)).await;
+    Ok(json(StatusCode::OK, &vue))
 }
 
 /// `POST /api/studio/preset` : « Enregistrer » du Studio, les réglages d'un modèle gardés à part de son workflow.

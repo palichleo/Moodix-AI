@@ -5,7 +5,6 @@
 //!
 //! Ce que ces routes ne font pas encore : relancer le modèle de chat après un choix ou un retrait (les moteurs,
 //! étape 4 : aucun ne tourne encore) et rendre le chat au modèle local après un choix (`chat.use(null)`, étape 6).
-//! Le registre des fichiers est provisoire (`RegistreParNom`) jusqu'au catalogue (étape 5a).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
@@ -20,9 +19,9 @@ use moodix_core::{Code, Probleme};
 use moodix_engines::reglages::ConfigLlm;
 use moodix_models::bibliotheque::{self, Bibliotheque, Donnees, Llm};
 use moodix_models::dossiers::{DossiersModeles, Racines};
-use moodix_models::familles::{self, Familles};
+use moodix_models::familles::Familles;
 use moodix_models::sources::{self, licences_par_workflow};
-use moodix_models::telechargements::{DossierDe, RegistreFichiers, Telechargements};
+use moodix_models::telechargements::{DossierDe, Telechargements};
 use moodix_models::workflows::{self, Origine, Workflow};
 use moodix_store::reglages::{self, Cle};
 use serde_json::{Map, Value, json};
@@ -49,10 +48,6 @@ pub fn routes() -> Router<Etat> {
 /// Les routes de l'ancien serveur que ce domaine n'a pas encore portées : elles répondent 501.
 #[rustfmt::skip]
 pub const NON_PORTEES: &[RouteConnue] = &[
-    get("/api/generation", Domaine, 3),
-    post("/api/generation/models/version", Domaine, 3),
-    post("/api/generation/reset", Domaine, 3),
-    post("/api/generation/unhide", Domaine, 3),
     get("/api/capabilities", Domaine, 3),
     post("/api/capabilities/default", Domaine, 3),
     post("/api/capabilities/words", Domaine, 3),
@@ -69,63 +64,29 @@ pub struct Modeles {
 }
 
 impl Modeles {
-    /// Lit les familles et les sources du moteur à côté de la page (`<programme>/runner`).
-    pub fn new(page: &Path, propre: PathBuf, coffre: Arc<dyn Coffre>) -> Self {
-        let moteur = page
-            .parent()
-            .map_or_else(|| PathBuf::from("runner"), |dossier| dossier.join("runner"));
-        let familles = Arc::new(familles::lire(&moteur.join("families")).unwrap_or_else(|erreur| {
-            tracing::error!("familles illisibles : {erreur}");
-            Familles::default()
-        }));
-        let catalogue = sources::lire_catalogue(&moteur.join("downloads.json"));
-        let dossiers = Arc::new(RwLock::new(DossiersModeles {
-            propre,
-            racines: Racines::default(),
-        }));
-        let (lus, familles_lues) = (dossiers.clone(), familles.clone());
+    /// Les familles, les dossiers et le registre du catalogue ; les sources du moteur à côté de la page
+    /// (`<programme>/runner`). Un modèle dont les fichiers arrivent fait démarrer le moteur Python pour lui.
+    pub fn new(
+        catalogue: &crate::routes::catalogue::CatalogueServeur,
+        coffre: Arc<dyn Coffre>,
+        moteur_python: &moodix_engines::python::MoteurPython,
+    ) -> Self {
+        let sources = sources::lire_catalogue(&catalogue.moteur.join("downloads.json"));
+        let (lus, familles_lues) = (catalogue.dossiers.clone(), catalogue.familles.clone());
         let dossier_de: Arc<DossierDe> = Arc::new(move |famille: &str, role: &str| {
             let dossiers = lus.read().unwrap_or_else(std::sync::PoisonError::into_inner);
             dossiers.dossier_de(&familles_lues, famille, role)
         });
-        let registre = Arc::new(RegistreParNom {
-            dossiers: dossiers.clone(),
-            familles: familles.clone(),
-        });
+        let moteur = moteur_python.clone();
+        let fin: Arc<dyn Fn() + Send + Sync> =
+            Arc::new(move || crate::routes::catalogue::apres_un_telechargement(&moteur));
         Modeles {
-            telechargements: Telechargements::new(catalogue, registre, dossier_de, coffre),
-            familles,
-            moteur,
-            dossiers,
+            telechargements: Telechargements::new(sources, catalogue.registre_des_fichiers(), dossier_de, coffre)
+                .avec_fin(fin),
+            familles: catalogue.familles.clone(),
+            moteur: catalogue.moteur.clone(),
+            dossiers: catalogue.dossiers.clone(),
         }
-    }
-}
-
-/// Le registre provisoire : un fichier est là s'il est (fichier ou dossier) sous son nom dans un des dossiers de sa
-/// sorte, sans casse. Le registre du catalogue (étape 5a, lib/generation-assets.mjs) le remplace.
-struct RegistreParNom {
-    dossiers: Arc<RwLock<DossiersModeles>>,
-    familles: Arc<Familles>,
-}
-
-impl RegistreFichiers for RegistreParNom {
-    fn absent(&self, famille: &str, role: &str, _asset: &str, fichier: &str) -> bool {
-        let dossiers = self.dossiers.read().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let cherche = fichier.to_lowercase();
-        !dossiers
-            .dossiers_de(&self.familles, famille, role)
-            .iter()
-            .any(|dossier| {
-                std::fs::read_dir(dossier).is_ok_and(|entrees| {
-                    entrees
-                        .filter_map(Result::ok)
-                        .any(|entree| entree.file_name().to_string_lossy().to_lowercase() == cherche)
-                })
-            })
-    }
-
-    fn enregistrer(&self, _id: &str, _chemin: &Path, _role: &str, _famille: &str) -> Result<(), Probleme> {
-        Ok(())
     }
 }
 
@@ -487,18 +448,25 @@ async fn commencer(State(etat): State<Etat>, requete: Request) -> Resultat {
     }
     dossiers(&etat).await?;
     let id = entree.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
-    let lues = {
-        let etat = etat.clone();
-        tokio::task::spawn_blocking(move || definitions(&etat))
-            .await
-            .map_err(Probleme::interne)??
-    };
-    let (origine, workflow) = lues
+    // Le workflow tel que le catalogue le liste, ou une version d'un modèle seule, de sa ligne dans « Modèles ».
+    let listes = crate::routes::catalogue::liste_actuelle(&etat).await?;
+    let liste = listes
         .into_iter()
-        .find(|(_, workflow)| workflow.id() == id)
-        .ok_or_else(|| Probleme::new(Code::TelechargementModeleIntrouvable))?;
+        .find(|workflow| workflow.get("id").and_then(Value::as_str) == Some(id.as_str()));
+    let (workflow, livre) = match liste {
+        Some(liste) => {
+            let livre = liste.get("builtin") == Some(&Value::Bool(true));
+            let lu: Workflow = serde_json::from_value(liste).map_err(Probleme::interne)?;
+            (lu, livre)
+        }
+        None => (
+            crate::routes::catalogue::version_a_telecharger(&etat, &id)
+                .await?
+                .ok_or_else(|| Probleme::new(Code::TelechargementModeleIntrouvable))?,
+            true,
+        ),
+    };
     let accepte = entree.get("accepted") == Some(&Value::Bool(true));
-    let livre = !matches!(origine, Origine::Utilisateur);
     let etat_tache = etat
         .modeles
         .telechargements
