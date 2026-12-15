@@ -4,19 +4,32 @@
 //!
 //! Frontière :
 //! - `Base` : ouverte une fois par le serveur, migrée à son ouverture (sauvegardée avant), partagée ;
-//!   `Base::avec` fait un travail sur la connexion hors du fil des demandes.
-//! - `reglages` : les réglages, un objet JSON par clé.
-//! - `reprise` : la reprise de l'ancien dossier (étape 2).
+//!   `Base::avec` et `Base::faire` font un travail sur la connexion hors du fil des demandes.
+//! - `reglages`, `preferences` : les réglages, un objet JSON par clé ; les préférences de la page.
+//! - `conversations`, `messages`, `journal`, `projets` : l'historique.
+//! - `prises`, `medias`, `effacement`, `corbeille`, `couverture` : les prises, leurs fichiers, leurs corbeilles.
 //! - `references` (#ref2 d'un projet), `bobines`, `distribution`, `vignettes` : leurs fiches ; leurs fichiers restent
 //!   des fichiers. `instants` et `js` : les dates et les mesures de l'ancien serveur, refaites à l'identique.
-//! - À venir (étape 2) : `projets`, `conversations`, `prises`, `corbeille`.
+//! - `reprise` : la reprise de l'ancien dossier.
 //!
 //! Dépend de `moodix-core`.
 
 mod aides;
 mod base;
+pub mod conversations;
+pub mod corbeille;
+pub mod couverture;
+pub mod effacement;
+pub mod journal;
+pub mod medias;
+pub mod messages;
+pub mod preferences;
+pub mod prises;
+pub mod projets;
 pub mod reglages;
 pub mod reprise;
+pub mod texte;
+pub mod vignettes;
 
 // Les références, les bobines, la Distribution et les vignettes (étape 2, deuxième partie).
 pub mod bobines;
@@ -25,6 +38,5 @@ pub mod image_taille;
 pub mod instants;
 pub mod js;
 pub mod references;
-pub mod vignettes;
 
-pub use base::{Base, MIGRATIONS, Migration};
+pub use base::{Base, MIGRATIONS, Migration, Sql};

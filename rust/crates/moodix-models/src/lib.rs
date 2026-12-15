@@ -11,7 +11,10 @@
 //! - `registre` : les fichiers des modèles d'une création, vérifiés par leur en-tête (lib/generation-assets.mjs).
 //! - `noms` : le nom de chaque réglage tel que la page le montre (public/setting-names.mjs).
 //!
-//! À venir : les builds de llama.cpp (lib/llama-builds.mjs).
+//! - `llama` : les builds officiels de llama.cpp, choisis, téléchargés, vérifiés, essayés (lib/llama-builds.mjs).
+//!
+//! Ensuite (un autre agent) : la bibliothèque, les
+//! versions, les téléchargements.
 //!
 //! Dépend de `moodix-core` et `moodix-machine`.
 
@@ -21,6 +24,7 @@ pub mod faits;
 pub mod familles;
 pub mod fichiers;
 pub mod gguf;
+pub mod llama;
 pub mod moe;
 pub mod noms;
 pub mod placement;

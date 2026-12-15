@@ -28,21 +28,21 @@ Les scénarios déjà écrits (`scenarios/*.mjs`) couvrent une petite part de ch
 |---|---|---|---|
 | defaults.mjs | 65 | J | bootstrap, préférences, `/api/settings` (étape 4) |
 | interface-settings.mjs | 209 | J | préférences de la salle |
-| preferences.mjs | 150 | J+R, Rust | prépare et relit `preferences.json` |
-| global-context.mjs | 78 | J, Rust | relit `global-context.json` |
-| data-writes.mjs | 126 | Rust | vérifie les fichiers écrits |
-| history.mjs | 515 | J+R | `historyDir` donné |
-| history-clear.mjs | 115 | J+R | |
-| history-delete.mjs | 179 | J+R, Rust | liens et dossiers hors des données |
-| history-guards.mjs | 473 | J+R, Rust | fichiers abîmés, révisions |
-| projects.mjs | 329 | J+R | numéros des prises au déplacement |
-| takes.mjs | 301 | J+R | |
-| library.mjs | 2649 | J+R | le plus gros du domaine ; à découper |
-| library-index.mjs | 477 | J+R | |
+| preferences.mjs | 150 | J+R, Rust | ✓ `scenarios/reprise.mjs` (relues après la reprise), `moodix-store/src/preferences.rs` |
+| global-context.mjs | 78 | J, Rust | ✓ en Rust (`conversations.rs`, `reprise/essais.rs`) ; le contexte envoyé au modèle : étape 6 |
+| data-writes.mjs | 126 | Rust | pas repris : la base écrit en entier ou pas du tout (rust/PORTAGE.md) |
+| history.mjs | 515 | J+R | ✓ `scenarios/reprise.mjs`, `conversations/essais.rs` |
+| history-clear.mjs | 115 | J+R | ✓ `conversations/essais.rs` ; la suppression et le jeton : `scenarios/donnees.mjs` |
+| history-delete.mjs | 179 | J+R, Rust | ✓ `scenarios/reprise.mjs`, `conversations/essais.rs` ; les liens : sans objet avec la base |
+| history-guards.mjs | 473 | J+R, Rust | ✓ révisions, corbeille, journal : `scenarios/reprise.mjs`, `conversations/essais.rs` ; fichiers abîmés : `reprise/essais.rs` |
+| projects.mjs | 329 | J+R | ✓ `scenarios/reprise.mjs` (déplacement, projet supprimé), `prises/essais.rs` |
+| takes.mjs | 301 | J+R | ✓ `scenarios/reprise.mjs`, `prises/essais.rs`, `reprise/essais.rs` (les prises d'avant les numéros) |
+| library.mjs | 2649 | J+R | ✓ en partie (routes de la bibliothèque et des galeries : `scenarios/reprise.mjs`) ; la page : contrôle d'interface |
+| library-index.mjs | 477 | J+R | ✓ `moodix-server/tests/donnees.rs` (10 000 prises, originaux gardés par le navigateur) ; les couleurs : `references_bobines.rs` |
 | image-transfer.mjs | 48 | J | |
 | output-folders.mjs | 424 | J+R | |
-| output-presence.mjs | 236 | J+R | efface des sorties à la main : une étape « fichier » à ajouter au juge |
-| erase-media.mjs | 390 | J+R, Rust | vérifie les fichiers effacés |
+| output-presence.mjs | 236 | J+R | ✓ `scenarios/reprise.mjs` (étape `avant` : un fichier effacé à la main), `medias.rs` |
+| erase-media.mjs | 390 | J+R, Rust | ✓ `scenarios/reprise.mjs`, `prises/essais.rs`, `effacement.rs` ; ce que le modèle lit d'une prise de la corbeille : étape 6 |
 | objects-3d.mjs | 314 | J+R | |
 | takes-zip.mjs | 140 | J+R | |
 | distribution.mjs | 334 | J+R, J+F | la voix (faux llama-server de la voix) |

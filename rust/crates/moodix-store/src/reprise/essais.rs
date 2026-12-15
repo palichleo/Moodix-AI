@@ -1,397 +1,373 @@
-//! La reprise des références, des bobines, de la Distribution et des vignettes, sur un ancien dossier fabriqué par
-//! l'ancien code (`essais/fabriquer.mjs`) : ce que le nouveau lit est ce que l'ancien lisait (`attendu.json`).
+//! Les essais de la reprise : un ancien dossier fabriqué (conversations saines, abîmées, jamais enregistrées, à la
+//! corbeille ; prises, corbeille des prises, compteurs ; réglages et journal) repris dans une base neuve.
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::{Path, PathBuf};
 
-use moodix_core::chemins::Dossiers;
-use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
+use serde_json::json;
 
-use super::{Rapport, bobines, distribution, references, vignettes};
-use crate::Base;
+use super::*;
+use crate::prises::Session;
+use crate::{conversations, prises};
 
-const P: &str = "22222222-2222-4222-8222-222222222222";
-const Q: &str = "33333333-3333-4333-8333-333333333333";
-const C: &str = "11111111-1111-4111-8111-111111111111";
+const SAINE: &str = "11111111-0000-4000-8000-000000000001";
+const ABIMEE: &str = "11111111-0000-4000-8000-000000000002";
+const PERDUE: &str = "11111111-0000-4000-8000-000000000003";
+const JAMAIS: &str = "11111111-0000-4000-8000-000000000004";
+const JETEE: &str = "11111111-0000-4000-8000-000000000005";
+const PROJET: &str = "22222222-0000-4000-8000-000000000001";
+const RUN: &str = "33333333-0000-4000-8000-000000000001";
+const ENTIER: &str = "33333333-0000-4000-8000-000000000002";
+const LOT: &str = "44444444-0000-4000-8000-000000000001";
 
-fn ancien() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("essais").join("ancien")
+fn ecrire(chemin: &Path, contenu: &[u8]) {
+    fs::create_dir_all(chemin.parent().unwrap()).unwrap();
+    fs::write(chemin, contenu).unwrap();
 }
 
-fn attendu() -> Value {
-    serde_json::from_str(&fs::read_to_string(ancien().join("attendu.json")).unwrap()).unwrap()
-}
-
-/// L'empreinte de chaque fichier d'un dossier : l'ancien dossier ne doit jamais changer.
-fn empreintes(dossier: &Path) -> BTreeMap<PathBuf, String> {
-    let mut vus = BTreeMap::new();
-    let mut a_voir = vec![dossier.to_path_buf()];
-    while let Some(ici) = a_voir.pop() {
-        for entree in fs::read_dir(&ici).unwrap() {
-            let chemin = entree.unwrap().path();
-            if chemin.is_dir() {
-                a_voir.push(chemin);
-            } else {
-                vus.insert(chemin.clone(), hex::encode(Sha256::digest(fs::read(&chemin).unwrap())));
-            }
-        }
-    }
-    vus
-}
-
-/// Le cadre de la reprise, en petit : les médias copiés d'abord, puis les fiches dans une transaction.
-fn reprendre(source: &Path) -> (tempfile::TempDir, Dossiers, Base, Rapport) {
-    let dossier = tempfile::tempdir().unwrap();
-    let cible = Dossiers::depuis(dossier.path().to_path_buf(), None, dossier.path().join("page"));
-    let mut rapport = Rapport::default();
-    let mut copies = Vec::new();
-    copies.extend(references::medias(source, &cible, &mut rapport).unwrap());
-    copies.extend(bobines::medias(source, &cible, &mut rapport).unwrap());
-    copies.extend(distribution::medias(source, &cible, &mut rapport).unwrap());
-    copies.extend(vignettes::medias(source, &cible, &mut rapport).unwrap());
-    for copie in &copies {
-        fs::create_dir_all(copie.vers.parent().unwrap()).unwrap();
-        fs::copy(&copie.de, &copie.vers).unwrap();
-    }
-    let mut connexion = rusqlite::Connection::open(cible.base()).unwrap();
-    drop(Base::ouvrir(&cible.base()).unwrap());
-    let transaction = connexion.transaction().unwrap();
-    references::reprendre(&transaction, source, &cible, &mut rapport).unwrap();
-    bobines::reprendre(&transaction, source, &cible, &mut rapport).unwrap();
-    distribution::reprendre(&transaction, source, &cible, &mut rapport).unwrap();
-    vignettes::reprendre(&transaction, source, &cible, &mut rapport).unwrap();
-    transaction.commit().unwrap();
-    drop(connexion);
-    let base = Base::ouvrir(&cible.base()).unwrap();
-    (dossier, cible, base, rapport)
-}
-
-fn sans(mut valeur: Value, cles: &[&str]) -> Value {
-    if let Value::Object(objet) = &mut valeur {
-        for cle in cles {
-            objet.remove(*cle);
-        }
-    }
-    valeur
-}
-
-#[tokio::test]
-async fn les_references_reprises_sont_celles_que_l_ancien_serveur_lisait() {
-    let avant = empreintes(&ancien());
-    let attendu = attendu();
-    let (_dossier, cible, base, rapport) = reprendre(&ancien());
-    assert_eq!(empreintes(&ancien()), avant, "l'ancien dossier n'est pas touché");
-
-    // Celle dont l'original manque est écartée et dite ; l'abîmée aussi.
-    let perdue: Vec<&Value> = attendu["references"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|r| r["name"] == "perdue.png")
-        .collect();
-    let gardees: Vec<Value> = attendu["references"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|r| r["name"] != "perdue.png")
-        .cloned()
-        .collect();
-    assert_eq!(perdue.len(), 1);
-    assert_eq!(rapport.compte("references", "reprises"), gardees.len() as u64);
-    assert_eq!(rapport.compte("references", "ecartees"), 2);
-    assert_eq!(rapport.compte("references", "renumerotees"), 0);
-    assert!(
-        rapport
-            .ecarts
-            .iter()
-            .any(|(partie, raison)| *partie == "references" && raison.contains("original absent"))
-    );
-    let listees = crate::references::lister(&base, None).await.unwrap();
-    let mut lues: Vec<Value> = listees
-        .iter()
-        .map(|r| {
-            json!({ "id": r["id"], "project": r["project"], "reference": r["reference"], "label": r["label"],
-                "name": r["name"], "enabled": r["enabled"], "ready": r["ready"], "uses": r.get("uses").cloned().unwrap_or(Value::Null) })
-        })
-        .collect();
-    let mut voulues: Vec<Value> = gardees.iter().map(|r| sans(r.clone(), &["sha256"])).collect();
-    let cle = |v: &Value| format!("{}{:04}", v["project"], v["reference"]);
-    lues.sort_by_key(cle);
-    voulues.sort_by_key(cle);
-    assert_eq!(lues, voulues);
-    // Une empreinte pour chacune, celle d'avant gardée, celle qui manquait calculée.
-    assert!(listees.iter().all(|lue| lue["sha256"].as_str().unwrap().len() == 64));
-    for r in &gardees {
-        if let Some(sha) = r["sha256"].as_str() {
-            assert!(listees.iter().any(|l| l["id"] == r["id"] && l["sha256"] == sha));
-        }
-    }
-    // Ce que le modèle de chaque projet connaît est ce qu'il connaissait.
-    for projet in ["inbox", P, Q] {
-        let catalogue: Vec<Value> = crate::references::catalogue(&base, projet)
-            .await
-            .unwrap()
-            .into_iter()
-            .map(|article| Value::Object(article.montre))
-            .collect();
-        let voulu: Vec<Value> = attendu["catalogues"][projet]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|article| article["name"] != "perdue.png")
-            .cloned()
-            .collect();
-        assert_eq!(catalogue, voulu, "{projet}");
-    }
-    // Leurs fichiers sont là, servis comme avant.
-    let video = listees.iter().find(|r| r["name"] == "clip.mp4").unwrap();
-    let id = video["id"].as_str().unwrap();
-    let original = crate::references::media(&base, &cible.donnees, id, crate::references::Partie::Original)
-        .await
-        .unwrap();
-    assert_eq!(
-        fs::read(original.chemin).unwrap(),
-        fs::read(ancien().join("resources").join(id).join("source.mp4")).unwrap()
-    );
-    // Un numéro donné un jour ne revient pas : Conversations repart après le dernier (une référence supprimée, une
-    // écartée comptent).
-    let mut envoi = crate::references::commencer(
-        &cible.donnees,
-        crate::references::Annonce {
-            nom: "neuve.png".into(),
-            mime: "image/png".into(),
-            longueur: None,
-            projet: "inbox".into(),
-            origine: None,
-        },
-    )
-    .await
-    .unwrap();
-    envoi
-        .ajouter(&[137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3])
-        .await
-        .unwrap();
-    assert_eq!(envoi.finir(&base).await.unwrap()["label"], "#ref6");
-    // Le même fichier qu'une reprise (son empreinte, même calculée à la reprise) est reconnu.
-    let port = listees.iter().find(|r| r["name"] == "port.png").unwrap();
-    let octets = fs::read(
-        ancien()
-            .join("resources")
-            .join(port["id"].as_str().unwrap())
-            .join("source.png"),
-    )
-    .unwrap();
-    let mut encore = crate::references::commencer(
-        &cible.donnees,
-        crate::references::Annonce {
-            nom: "x.png".into(),
-            mime: "image/png".into(),
-            longueur: None,
-            projet: P.into(),
-            origine: None,
-        },
-    )
-    .await
-    .unwrap();
-    encore.ajouter(&octets).await.unwrap();
-    assert_eq!(encore.finir(&base).await.unwrap()["id"], port["id"]);
-}
-
-#[tokio::test]
-async fn les_bobines_reprises_se_lisent_comme_avant_dans_leur_texte_exact() {
-    let attendu = attendu();
-    let (_dossier, _cible, base, rapport) = reprendre(&ancien());
-    for projet in ["inbox", P, Q] {
-        let listees: Vec<Value> = crate::bobines::lister(&base, projet)
-            .await
-            .unwrap()
-            .into_iter()
-            .map(|bobine| sans(bobine, &["updatedAt"]))
-            .collect();
-        let mut voulues = attendu["bobines"][projet].as_array().unwrap().clone();
-        let mut lues = listees.clone();
-        let cle = |v: &Value| v["id"].as_str().unwrap().to_string();
-        voulues.sort_by_key(cle);
-        lues.sort_by_key(cle);
-        assert_eq!(lues, voulues, "{projet}");
-    }
-    assert_eq!(
-        crate::bobines::lire(&base, Q, "00000905-0000-4000-8000-000000000000")
-            .await
-            .unwrap(),
-        attendu["bobine_ancienne"]
-    );
-    // Le texte exact, champs inconnus compris, octet pour octet.
-    let texte: String = base
-        .avec(|connexion| {
-            connexion.query_row(
-                "SELECT texte FROM bobines WHERE id = '00000904-0000-4000-8000-000000000000'",
-                [],
-                |rangee| rangee.get(0),
-            )
-        })
-        .await
-        .unwrap();
-    let ancien_texte = fs::read_to_string(
-        ancien()
-            .join("montages")
-            .join(P)
-            .join("00000904-0000-4000-8000-000000000000.json"),
-    )
-    .unwrap();
-    assert_eq!(texte, ancien_texte);
-    assert!(texte.contains("\"inconnu\""));
-    // Les deux copies mises de côté : la dernière revient d'abord.
-    assert_eq!(rapport.compte("bobines", "reprises dans la corbeille"), 2);
-    crate::bobines::restaurer(&base, P, "00000902-0000-4000-8000-000000000000")
-        .await
-        .unwrap();
-    assert_eq!(
-        crate::bobines::lire(&base, P, "00000902-0000-4000-8000-000000000000")
-            .await
-            .unwrap()["name"],
-        "Mise de côté encore"
-    );
-    assert_eq!(rapport.compte("bobines", "illisibles"), 2);
-    assert!(
-        rapport
-            .ecarts
-            .iter()
-            .any(|(partie, raison)| *partie == "bobines" && raison.ends_with("notes.json : pas une bobine"))
-    );
-    // Le son apporté est copié, et nommé par sa bobine.
-    let sons = crate::bobines::sons_importes(&base, P).await.unwrap();
-    assert_eq!(
-        sons, None,
-        "une bobine illisible du projet : on ne sait pas ce qu'elle nomme"
-    );
-    assert_eq!(
-        crate::bobines::utilisations(&base, "inbox", true).await.unwrap()[0],
-        (
-            format!("{C}/00000012-0000-4000-8000-000000000000/0"),
-            vec!["Le pêcheur, changé".to_string()]
-        )
-    );
-}
-
-#[tokio::test]
-async fn la_distribution_et_les_vignettes_reprises() {
-    let attendu = attendu();
-    let (_dossier, cible, base, rapport) = reprendre(&ancien());
-    for projet in ["inbox", P] {
-        let lus: Vec<Value> = crate::distribution::lire(&base, projet).await.unwrap()["members"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|membre| sans(membre.clone(), &["updatedAt"]))
-            .collect();
-        assert_eq!(Value::Array(lus), attendu["distribution"][projet], "{projet}");
-    }
-    assert_eq!(rapport.compte("distribution", "membres illisibles gardes"), 1);
-    assert_eq!(rapport.compte("distribution", "fichiers ecartes"), 1);
-    // Les vignettes : celles qui sont là, leurs couleurs, leur fichier servi ; le film d'une prise copié.
-    let cle = |n: u32| crate::vignettes::cle(C, "00000020-0000-4000-8000-000000000000", &n.to_string()).unwrap();
-    for (n, voulue) in attendu["vignettes"].as_array().unwrap().iter().enumerate() {
-        let presente = crate::vignettes::version(&base, &cle(n as u32)).await.unwrap() > 0;
-        assert_eq!(Value::Bool(presente), *voulue);
-    }
-    let couleurs = crate::vignettes::etat(
-        &base,
-        &crate::vignettes::cle(C, "00000021-0000-4000-8000-000000000000", "0").unwrap(),
-    )
-    .await
+fn fiche(id: &str, titre: &str, projet: &str, messages: Value) -> Vec<u8> {
+    serde_json::to_vec_pretty(&json!({
+        "version": 1, "id": id, "title": titre, "projectId": projet, "createdAt": "2026-11-01T10:00:00.000Z",
+        "updatedAt": "2026-11-02T10:00:00.000Z", "incomplete": false, "revision": 4, "messages": messages,
+    }))
     .unwrap()
-    .couleurs;
-    assert_eq!(json!(couleurs), attendu["couleurs"]);
-    assert_eq!(
-        crate::vignettes::etat(&base, &cle(0)).await.unwrap().couleurs,
-        Some(vec!["#010203".into(), "#040506".into()])
+}
+
+fn sortie(nom: &str, prise: Option<u64>) -> Value {
+    let mut sortie = json!({ "source": { "filename": nom, "subfolder": "image", "type": "output" } });
+    if let Some(prise) = prise {
+        sortie["take"] = json!(prise);
+    }
+    sortie
+}
+
+fn manifeste(id: &str, conversation: &str, sorties: Value) -> Value {
+    json!({
+        "version": 1, "mediaType": "image", "id": id, "conversationId": conversation, "workflowId": "krea-2",
+        "workflowName": "Krea 2", "prompt": "un renard", "parameters": { "seed": 1 }, "provider": "native",
+        "createdAt": "2026-11-01T10:05:00.000Z", "outputs": sorties,
+    })
+}
+
+/// Un ancien dossier comme l'application d'avant le laissait.
+fn ancien(racine: &Path) -> PathBuf {
+    let ancien = racine.join("ancien");
+    let historique = ancien.join("history");
+    let original = format!(
+        "original-{}.png",
+        hex::encode(Sha256::digest(b"\x89PNG\r\n\x1a\nimage"))
     );
-    assert!(crate::vignettes::lire(&base, &cible.donnees, &cle(2)).await.is_ok());
-    assert!(
-        crate::vignettes::dossier(&cible.donnees)
-            .join(format!("{}.wave.json", cle(1)))
-            .is_file()
+    let messages = json!([
+        { "role": "user", "content": [{ "type": "text", "text": "Bonjour « été »" }, { "type": "image_url", "image_url": { "url": original } }] },
+        { "role": "assistant", "content": "Voici.", "reasoning_seconds": 3 }
+    ]);
+    ecrire(
+        &historique.join(SAINE).join("conversation.json"),
+        &fiche(SAINE, "Bonjour « été »", PROJET, messages),
     );
-    assert!(!crate::vignettes::dossier(&cible.donnees).join("notes.jpg").exists());
+    ecrire(&historique.join(SAINE).join(&original), b"\x89PNG\r\n\x1a\nimage");
+    ecrire(
+        &historique
+            .join(SAINE)
+            .join("versions")
+            .join("2026-11-01T10-30-05-123Z.json"),
+        &fiche(SAINE, "avant", PROJET, json!([{ "role": "user", "content": "avant" }])),
+    );
+    let generees = historique.join(SAINE).join("generated");
+    ecrire(
+        &generees.join(RUN).join("manifest.json"),
+        manifeste(RUN, SAINE, json!([sortie("a.png", Some(1)), { "removed": true }]))
+            .to_string()
+            .as_bytes(),
+    );
+    // Une prise de la corbeille des prises : la seconde sortie de RUN, et une création partie entière.
+    let entree = |lot: &str, run: &str, rangs: Value, sorties: Value| {
+        json!({
+            "version": 1, "id": lot, "conversationId": SAINE, "runId": run, "indices": rangs, "project": PROJET,
+            "deletedAt": "2026-12-10T10:00:00.000Z", "record": manifeste(run, SAINE, sorties),
+        })
+    };
+    let corbeille_prises = historique.join(SAINE).join("corbeille-prises");
+    ecrire(
+        &corbeille_prises.join(format!("{LOT}.json")),
+        entree(
+            LOT,
+            RUN,
+            json!([1]),
+            json!([{ "removed": true }, sortie("b.png", Some(2))]),
+        )
+        .to_string()
+        .as_bytes(),
+    );
+    let lot_entier = "44444444-0000-4000-8000-000000000002";
+    ecrire(
+        &corbeille_prises.join(format!("{lot_entier}.json")),
+        entree(lot_entier, ENTIER, json!([0]), json!([sortie("c.png", Some(3))]))
+            .to_string()
+            .as_bytes(),
+    );
+    // Abîmée, avec sa version d'avant ; abîmée sans rien ; jamais enregistrée ; à la corbeille.
+    ecrire(&historique.join(ABIMEE).join("conversation.json"), b"\0\0\0\0");
+    ecrire(
+        &historique.join(ABIMEE).join("conversation.json.prev"),
+        &fiche(
+            ABIMEE,
+            "Reprise",
+            "inbox",
+            json!([{ "role": "user", "content": "d'avant" }]),
+        ),
+    );
+    ecrire(
+        &historique.join(PERDUE).join("conversation.json"),
+        b"{\"title\": \"Perdue\", ",
+    );
+    ecrire(&historique.join(JAMAIS).join(&original), b"\x89PNG\r\n\x1a\nimage");
+    let jetee = historique.join(".corbeille").join(JETEE);
+    ecrire(
+        &jetee.join("conversation.json"),
+        &fiche(JETEE, "Jetée", "inbox", json!([{ "role": "user", "content": "x" }])),
+    );
+    ecrire(
+        &jetee.join("corbeille.json"),
+        json!({ "id": JETEE, "deletedAt": "2026-12-01T00:00:00.000Z", "reason": "user-all", "saved": true })
+            .to_string()
+            .as_bytes(),
+    );
+    // Les fichiers des sorties.
+    for nom in ["a.png", "b.png", "c.png"] {
+        ecrire(&ancien.join("output").join("image").join(nom), nom.as_bytes());
+    }
+    // Les réglages, les projets, les compteurs et le journal.
+    let data = ancien.join("data");
+    ecrire(
+        &data.join("projects.json"),
+        json!([{ "id": "inbox", "name": "Conversations" }, { "id": PROJET, "name": "Film" }])
+            .to_string()
+            .as_bytes(),
+    );
+    ecrire(
+        &data.join("takes.json"),
+        json!({ "version": 1, "projects": { PROJET: 2 }, "erased": { PROJET: [7] } })
+            .to_string()
+            .as_bytes(),
+    );
+    ecrire(
+        &data.join("preferences.json"),
+        br#"{"saveHistory":false,"theme":"jour"}"#,
+    );
+    ecrire(
+        &data.join("global-context.json"),
+        br#"{"instructions":"En noir et blanc."}"#,
+    );
+    ecrire(
+        &data.join("config.json"),
+        br#"{"modelPath":"F:/modeles/x.gguf","ctx":4096}"#,
+    );
+    ecrire(
+        &data.join("history-journal.jsonl"),
+        b"{\"date\":\"2026-12-01T00:00:00.000Z\",\"event\":\"corbeille\",\"id\":\"x\"}\npas du json\n",
+    );
+    // Ce qui ne se lit jamais : les clés et les comptes.
+    ecrire(&data.join("remote-llm-keys.json"), b"{\"secret\":1}");
+    ancien
+}
+
+/// Chaque fichier d'un dossier et son empreinte.
+fn instantane(dossier: &Path) -> BTreeMap<PathBuf, String> {
+    fichiers_sous(dossier)
+        .into_iter()
+        .map(|chemin| {
+            let empreinte = empreinte(&chemin).unwrap();
+            (chemin, empreinte)
+        })
+        .collect()
+}
+
+#[test]
+fn un_ancien_dossier_est_repris_entier_sans_etre_touche() {
+    let racine = tempfile::tempdir().unwrap();
+    let ancien = ancien(racine.path());
+    let avant = instantane(&ancien);
+    let cible = Dossiers::depuis(racine.path().join("nouveau"), None, PathBuf::new());
+    let faite = reprendre(&ancien, &cible).unwrap();
+    assert_eq!(instantane(&ancien), avant, "l'ancien dossier a changé");
+    let rapport = &faite.rapport;
+    assert_eq!(rapport.compte("conversations", "reprises"), 2);
+    assert_eq!(rapport.compte("conversations", "reprises-de-leur-version-d-avant"), 1);
+    assert_eq!(rapport.compte("conversations", "a-la-corbeille"), 1);
+    assert_eq!(rapport.compte("conversations", "jamais-enregistrees"), 1);
+    assert_eq!(rapport.ecartes("conversations"), 1);
+    assert_eq!(rapport.compte("prises", "creations"), 1);
+    assert_eq!(rapport.compte("prises", "a-la-corbeille-des-prises"), 2);
+    assert_eq!(rapport.compte("journal", "lignes"), 1);
+    assert_eq!(rapport.ecartes("journal"), 1);
+    // Rien du fichier des clés : ni lu, ni copié, ni compté.
+    assert!(!rapport.json().to_string().contains("keys"));
     assert!(
-        rapport
-            .ecarts
+        !fichiers_sous(&cible.donnees)
             .iter()
-            .any(|(_, raison)| raison == "thumbnails/notes.jpg : pas une vignette")
+            .any(|chemin| chemin.to_string_lossy().contains("keys"))
     );
-}
 
-#[tokio::test]
-async fn reprendre_deux_fois_le_meme_dossier_donne_la_meme_base() {
-    let (_un, _, premiere, _) = reprendre(&ancien());
-    let (_deux, _, seconde, _) = reprendre(&ancien());
+    let base = Base::ouvrir(&faite.base).unwrap();
+    let connexion = base.tenir();
+    let liste = conversations::liste(&connexion).unwrap();
+    assert_eq!(liste.len(), 2);
+    let saine = conversations::lire(&connexion, &cible.historique, SAINE).unwrap();
+    assert_eq!(saine["revision"], 4);
+    assert_eq!(saine["projectId"], PROJET);
+    assert_eq!(saine["messages"][0]["content"][0]["text"], "Bonjour « été »");
+    assert!(
+        saine["messages"][0]["content"][1]["file"]
+            .as_str()
+            .unwrap()
+            .starts_with("original-")
+    );
+    let abimee = conversations::lire(&connexion, &cible.historique, ABIMEE).unwrap();
+    assert_eq!(abimee["title"], "Reprise");
+    // Son fichier abîmé est gardé tel quel à côté, comme celui qui ne se lit plus du tout.
+    assert!(
+        cible
+            .historique
+            .join(ABIMEE)
+            .join("conversation.illisible.json")
+            .exists()
+    );
+    assert!(
+        cible
+            .historique
+            .join(PERDUE)
+            .join("conversation.illisible.json")
+            .exists()
+    );
+    let corbeille = conversations::corbeille(&connexion).unwrap();
     assert_eq!(
-        crate::references::lister(&premiere, None).await.unwrap(),
-        crate::references::lister(&seconde, None).await.unwrap()
+        (corbeille.len(), corbeille[0]["reason"].as_str()),
+        (1, Some("user-all"))
     );
-    for projet in ["inbox", P, Q] {
-        assert_eq!(
-            crate::bobines::lister(&premiere, projet).await.unwrap(),
-            crate::bobines::lister(&seconde, projet).await.unwrap()
-        );
-        assert_eq!(
-            crate::distribution::lire(&premiere, projet).await.unwrap()["members"]
-                .as_array()
-                .map(Vec::len),
-            crate::distribution::lire(&seconde, projet).await.unwrap()["members"]
-                .as_array()
-                .map(Vec::len)
-        );
-    }
+    // Les prises : leurs numéros gardés, la corbeille des prises à sa place.
+    let session = Session::default();
+    let creation = prises::lire(&connexion, SAINE, RUN).unwrap().unwrap();
+    assert_eq!(creation["outputs"][0]["take"], 1);
+    assert_eq!(creation["outputs"][1], json!({ "removed": true }));
+    let entrees = prises::corbeille(&connexion, None).unwrap();
+    assert_eq!(entrees.len(), 2);
+    let rendue = prises::obtenir(&connexion, &session, SAINE, ENTIER, true).unwrap();
+    assert_eq!(rendue["outputs"][0]["trashed"], true);
+    assert_eq!(
+        prises::dernier_numero(&connexion, PROJET).unwrap(),
+        3,
+        "le compteur remonte au plus grand numéro"
+    );
+    assert_eq!(prises::numeros_effaces(&connexion, PROJET).unwrap(), [7]);
+    // Les réglages.
+    assert_eq!(
+        crate::reglages::lire_dans(&connexion, crate::reglages::Cle::Preferences).unwrap(),
+        Some(json!({ "saveHistory": false }))
+    );
+    assert_eq!(
+        crate::reglages::lire_dans(&connexion, crate::reglages::Cle::Consignes).unwrap(),
+        Some(json!("En noir et blanc."))
+    );
+    assert_eq!(crate::projets::liste(&connexion).unwrap().len(), 2);
+    // Les médias copiés, jamais déplacés.
+    assert_eq!(fs::read(cible.sorties.join("image").join("a.png")).unwrap(), b"a.png");
+    assert!(ancien.join("output").join("image").join("a.png").exists());
+    let rapports: i64 = connexion
+        .query_row("SELECT COUNT(*) FROM reprises", [], |ligne| ligne.get(0))
+        .unwrap();
+    assert_eq!(rapports, 1);
 }
 
-#[tokio::test]
-async fn la_bibliotheque_d_avant_les_projets_devient_celle_de_conversations() {
-    let dossier = tempfile::tempdir().unwrap();
-    let source = dossier.path().join("ancien");
-    let resources = source.join("resources");
-    fs::create_dir_all(&resources).unwrap();
-    let index: Value =
-        serde_json::from_str(&fs::read_to_string(ancien().join("resources").join("references.json")).unwrap()).unwrap();
-    let inbox = &index["projects"]["inbox"];
-    // Comme 0.5.105 l'a laissée : une seule numérotation pour tout, « Ref 34 » la dernière donnée.
-    let mut ids = serde_json::Map::new();
-    for (id, numero) in inbox["ids"].as_object().unwrap() {
-        ids.insert(id.clone(), json!(numero.as_i64().unwrap() + 30));
-    }
+#[test]
+fn une_base_deja_la_n_est_jamais_remplacee_et_une_reprise_relancee_ne_recopie_que_ce_qui_manque() {
+    let racine = tempfile::tempdir().unwrap();
+    let ancien = ancien(racine.path());
+    let cible = Dossiers::depuis(racine.path().join("nouveau"), None, PathBuf::new());
+    let premiere = reprendre(&ancien, &cible).unwrap();
+    let copies = premiere.rapport.compte("medias", "copies");
+    assert!(copies > 0);
+    assert_eq!(reprendre(&ancien, &cible).unwrap_err().code, Code::RepriseBaseExistante);
+    // Une reprise interrompue après ses copies : la base retirée, les médias restés.
+    fs::remove_file(&premiere.base).unwrap();
+    fs::write(cible.sorties.join("image").join("b.png.reprise-tmp"), b"moit").unwrap();
+    let seconde = reprendre(&ancien, &cible).unwrap();
+    assert_eq!(seconde.rapport.compte("medias", "copies"), 0);
+    assert_eq!(seconde.rapport.compte("medias", "deja-la"), copies);
+}
+
+#[test]
+fn un_dossier_qui_n_est_pas_un_ancien_moodix_est_refuse() {
+    let racine = tempfile::tempdir().unwrap();
+    let cible = Dossiers::depuis(racine.path().join("nouveau"), None, PathBuf::new());
+    assert_eq!(
+        reprendre(&racine.path().join("rien"), &cible).unwrap_err().code,
+        Code::RepriseSourceIntrouvable
+    );
+    assert!(!cible.base().exists());
+}
+
+#[test]
+fn sans_compteurs_les_prises_d_avant_sont_numerotees_une_fois() {
+    let racine = tempfile::tempdir().unwrap();
+    let ancien = ancien(racine.path());
+    fs::remove_file(ancien.join("data").join("takes.json")).unwrap();
+    let sans_numero = manifeste(RUN, SAINE, json!([sortie("a.png", None), sortie("b.png", None)]));
     fs::write(
-        resources.join("references.json"),
-        json!({ "version": 1, "next": 40, "ids": ids }).to_string(),
+        ancien
+            .join("history")
+            .join(SAINE)
+            .join("generated")
+            .join(RUN)
+            .join("manifest.json"),
+        sans_numero.to_string(),
     )
     .unwrap();
-    let pluie = "2e23a230-2596-471f-a9b1-ecf9c53b39cc";
-    let depart = ancien().join("resources").join(pluie);
-    fs::create_dir(resources.join(pluie)).unwrap();
-    for nom in ["manifest.json", "source.png", "frame-0.png"] {
-        fs::copy(depart.join(nom), resources.join(pluie).join(nom)).unwrap();
-    }
-    let (_cible_dossier, cible, base, rapport) = reprendre(&source);
-    assert!(rapport.ecarts.is_empty(), "{:?}", rapport.ecarts);
-    let lue = crate::references::fiche(&base, pluie).await.unwrap();
+    fs::remove_dir_all(ancien.join("history").join(SAINE).join("corbeille-prises")).unwrap();
+    let cible = Dossiers::depuis(racine.path().join("nouveau"), None, PathBuf::new());
+    let faite = reprendre(&ancien, &cible).unwrap();
+    assert_eq!(faite.rapport.compte("prises", "numerotees"), 2);
+    let base = Base::ouvrir(&faite.base).unwrap();
+    let connexion = base.tenir();
+    let creation = prises::lire(&connexion, SAINE, RUN).unwrap().unwrap();
     assert_eq!(
-        (lue["label"].as_str(), lue["project"].as_str()),
-        (Some("#ref31"), Some("inbox"))
+        (
+            creation["outputs"][0]["take"].clone(),
+            creation["outputs"][1]["take"].clone()
+        ),
+        (json!(1), json!(2))
     );
-    let mut envoi = crate::references::commencer(
-        &cible.donnees,
-        crate::references::Annonce {
-            nom: "n.png".into(),
-            mime: "image/png".into(),
-            longueur: None,
-            projet: "inbox".into(),
-            origine: None,
-        },
-    )
-    .await
-    .unwrap();
-    envoi.ajouter(&[137, 80, 78, 71, 13, 10, 26, 10, 9]).await.unwrap();
-    assert_eq!(envoi.finir(&base).await.unwrap()["label"], "#ref40");
+    assert_eq!(prises::dernier_numero(&connexion, PROJET).unwrap(), 2);
+}
+
+#[test]
+fn un_dossier_de_donnees_donne_a_l_application_d_avant_se_reprend_aussi() {
+    // `createApplication({ dataDir })` : `history/` et `output/` dans le dossier des données, ses fichiers à côté.
+    let racine = tempfile::tempdir().unwrap();
+    let ancien = racine.path().join("donnees");
+    ecrire(&ancien.join("config.json"), br#"{"contextSize":8192}"#);
+    ecrire(
+        &ancien.join("history").join(SAINE).join("conversation.json"),
+        &fiche(
+            SAINE,
+            "Bonjour",
+            "inbox",
+            json!([{ "role": "user", "content": "Bonjour" }]),
+        ),
+    );
+    let cible = Dossiers::depuis(racine.path().join("nouveau"), None, PathBuf::new());
+    let faite = reprendre(&ancien, &cible).unwrap();
+    assert_eq!(faite.rapport.compte("reglages", "config"), 1);
+    assert_eq!(faite.rapport.compte("conversations", "reprises"), 1);
+    // Le dossier ne tient que des réglages : c'est un ancien dossier quand même.
+    let seul = racine.path().join("seul");
+    ecrire(&seul.join("generation.json"), br#"{"enabled":true}"#);
+    let autre = Dossiers::depuis(racine.path().join("autre"), None, PathBuf::new());
+    assert_eq!(
+        reprendre(&seul, &autre)
+            .unwrap()
+            .rapport
+            .compte("reglages", "generation"),
+        1
+    );
 }
