@@ -8,7 +8,7 @@
  * (`ui`). Ce module n'existe que tant que l'ancien serveur Node vit à côté : il partira avec lui, sendMessage étant
  * alors ce chemin seul.
  */
-import { CALL_WRITTEN, callAt, closedCalls } from './transcript.mjs';
+import { CALL_WRITTEN, callAt, closedCalls, spokenText } from './transcript.mjs';
 import { fillCopies } from './session-copies.mjs';
 import { saidMark } from './take-tile.mjs';
 
@@ -41,7 +41,10 @@ export async function tourParLeServeur(t) {
     usedTool = false,
     complete = false,
     reasked = false,
-    id = null;
+    id = null,
+    // The words Moodix wrote with its call (the Studio says them over its proposal), and the line a creation left.
+    motsDeLAppel = '',
+    noteDeCreation = null;
   const vus = [];
   const poser = () => t.poser({ output, reasoning, complete, usedTool, view });
   function render() {
@@ -79,7 +82,9 @@ export async function tourParLeServeur(t) {
   async function lire(evenement) {
     switch (evenement.quoi) {
       case 'attend-modele':
-        t.loading.show();
+        // After a creation: its takes ready, the chat model comes back on the card (backAfterCreation).
+        if (evenement.apres) ui.modelLoading(view, 'Vos prises sont prêtes. Moodix AI revient sur la carte graphique pour vous répondre.').show();
+        else t.loading.show();
         return;
       case 'etat': {
         const etat = evenement.etat;
@@ -116,6 +121,7 @@ export async function tourParLeServeur(t) {
       }
       case 'texte':
         output = evenement.texte;
+        motsDeLAppel = spokenText(output);
         render();
         return;
       case 'note':
@@ -161,10 +167,17 @@ export async function tourParLeServeur(t) {
         if (reasked && view.note.textContent.startsWith('Réflexion trop longue')) view.note.textContent = '';
         usedTool = true;
         view.thought?.end();
+        motsDeLAppel = spokenText(output);
         if (!output) view.body.replaceChildren();
         output = reasoning = '';
         const request = evenement.demande;
         if (['remarks', 'choice', 'mark', 'film'].includes(request.kind)) view.generation = true;
+        // Its workflow lacks a file: Moodix says it, the card offers the download; the turn ends there.
+        if (request.missing) {
+          view.generation = true;
+          ui.missingFile(view, request, t.history, talkId);
+          complete = true;
+        }
         if (request.kind === 'resource')
           view.body.replaceChildren(ui.node('span', 'pending-message', 'Ressource · ' + request.workflowName));
         poser();
@@ -175,8 +188,44 @@ export async function tourParLeServeur(t) {
         return;
       }
       case 'suite':
-        view.note.textContent = evenement.note;
+        // After a creation, the line its card left (what its routing says, a model that does not see images).
+        view.note.textContent = noteDeCreation ?? evenement.note;
+        noteDeCreation = null;
         nouvelleVue();
+        return;
+      case 'plan':
+        // A video never shown: Moodix says what it will be, its card comes under its words.
+        output = evenement.avant ?? '';
+        render();
+        return;
+      case 'proposition': {
+        const fait = await ui.creation({
+          view,
+          request: evenement.demande,
+          tourId: id,
+          talkId,
+          signal,
+          fromStudio: t.fromStudio,
+          words: motsDeLAppel,
+        });
+        noteDeCreation = fait.note ?? null;
+        if (noteDeCreation !== null) view.note.textContent = noteDeCreation;
+        poser();
+        return;
+      }
+      case 'refusee':
+        complete = true;
+        poser();
+        return;
+      case 'fin-discrete':
+        if (evenement.nouvelle) nouvelleVue();
+        ui.quietEnd(view);
+        complete = true;
+        ui.turnTime(view, t.started);
+        poser();
+        return;
+      case 'avertir':
+        ui.notice(evenement.message);
         return;
       case 'film': {
         const kept = evenement.garde;
@@ -206,6 +255,7 @@ export async function tourParLeServeur(t) {
         ...(t.fromStudio ? { inStudio: true } : {}),
         thinking: t.thinking !== false,
         instructions: t.instructions ?? '',
+        studio: t.studio ?? [],
         ...(Number.isInteger(t.revision) ? { revision: t.revision } : {}),
         ...(t.regenerer ? { regenerer: true } : {}),
       })
@@ -269,6 +319,11 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, relire, de
   if (tour.note) view.note.textContent = tour.note;
   render();
   const demander = async request => {
+    // A proposal that waits for « Générer » (the page reloaded, the server relaunched): shown and decided here.
+    if (request?.requestId && !request.kind && !request.missing) {
+      await ui.creation({ view, request, tourId: id, talkId: conversationId, signal: new AbortController().signal, fromStudio: false });
+      return;
+    }
     if (request?.kind !== 'remarks' && request?.kind !== 'choice') return;
     view.generation = true;
     const said = await ui.askTakes({ view, request, signal: new AbortController().signal });
@@ -301,6 +356,9 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, relire, de
       case 'appel':
         view.thought?.end();
         output = reasoning = '';
+        void demander(evenement.demande);
+        return;
+      case 'proposition':
         void demander(evenement.demande);
         return;
       case 'etat':

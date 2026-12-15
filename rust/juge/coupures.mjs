@@ -3,8 +3,10 @@
 // question, et relancé sur le même dossier. Rien de perdu, rien de fait deux fois (le faux modèle compte ce qu'il reçoit).
 //
 //   node rust/juge/coupures.mjs [--nouveau <moodix>]
+// MOODIX_JUGE_MODELES : un dossier de modèles où les workflows livrés trouvent leurs fichiers (lu seulement) ; sans lui,
+// les coupures d'une création sont passées. Le faux moteur Python fait chaque image : la carte n'est pas touchée.
 import { spawn } from 'node:child_process';
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -84,6 +86,11 @@ const uuid = n => `${String(n).repeat(8)}-${String(n).repeat(4)}-4${String(n).re
 
 const racine = await mkdtemp(join(process.env.MOODIX_JUGE_TEMP || tmpdir(), 'coupures-'));
 const dossiers = await preparer(join(racine, 'travail'), 'moteurs', { relais, faux: join(ici, 'faux') });
+const MODELES = process.env.MOODIX_JUGE_MODELES ?? '';
+if (MODELES) {
+  const reglages = join(dossiers.donnees, 'generation.json');
+  await writeFile(reglages, JSON.stringify({ ...JSON.parse(await readFile(reglages, 'utf8')), modelsDir: MODELES }));
+}
 let serveur = await demarrer('nouveau', dossiers, { depot, moodix, fournisseurs: 'http://127.0.0.1:9' });
 let api = client(serveur);
 await api.lire('/api/start', {});
@@ -154,6 +161,159 @@ await api.lire('/api/start', {});
   const roles = (lue.messages ?? []).map(m => m.role).join(',');
   verifier('… le modèle reprend une fois, et la conversation a tout', fin.etat === 'fini' && roles === 'user,assistant,tool,assistant', `${fin.etat} ${roles}`);
   verifier('… une seule demande de plus au modèle', (await recus(dossiers)) === avant + 1, `${avant} → ${await recus(dossiers)}`);
+}
+
+// Les créations : la page fermée pendant une création, une série, une proposition ; le serveur tué avant l'accord,
+// pendant la création, juste après le fichier, entre deux images d'une série. Rien de perdu, rien créé deux fois.
+const DETAILS =
+  'shot on a full-frame camera with a 35 mm lens, natural colours, fine film grain, balanced exposure, gentle contrast, the subject sharp and centred, the background softly out of focus, quiet atmosphere, realistic textures, every detail described for a generator that knows nothing of this conversation';
+const image = (prompt, serie) =>
+  `{{appel:create_image:${JSON.stringify({ prompt: prompt + ', ' + DETAILS, ...(serie ? { series: serie } : {}) })}}}`;
+const prises = async conversation => {
+  const lue = (await api.lire(`/api/gallery/${conversation}`)).corps;
+  return (lue?.runs ?? []).flatMap(run => run.outputs ?? []).filter(sortie => !sortie.removed).length;
+};
+const resultat = async conversation => {
+  const lue = (await api.lire(`/api/history/${conversation}`)).corps;
+  const dernier = [...(lue?.messages ?? [])].reverse().find(m => m.role === 'tool');
+  try {
+    return JSON.parse(dernier?.content ?? 'null') ?? {};
+  } catch {
+    return {};
+  }
+};
+const pret = async () => {
+  for (let essai = 0; essai < 150; essai++) {
+    if ((await api.lire('/api/status')).corps?.runner?.state === 'ready') return;
+    await pause(200);
+  }
+};
+const seules = on => api.lire('/api/auto-launch', { media: 'image', on });
+const finDeCreation = async () => {
+  for (let essai = 0; essai < 600; essai++) {
+    const job = (await api.lire('/api/tools/job')).corps;
+    if (!job || (['done', 'error', 'cancelled'].includes(job.state) && !job.blocked)) return job;
+    await pause(200);
+  }
+  return null;
+};
+if (!MODELES) console.log('MOODIX_JUGE_MODELES manque : les coupures des créations sont passées.');
+else {
+  await api.lire('/api/start', {});
+  await pret();
+  // 5. La page fermée pendant une création : partie seule (« Lancer seules »), personne ne suit, elle se fait.
+  {
+    await seules(true);
+    const conversation = uuid(5);
+    const { corps: tour } = await api.tour(conversation, 'Une image lente. ' + image('LENT-JUGE A red fox in the snow'));
+    const fin = await api.attendre(tour.id, ['fini', 'echec', 'interrompu'], 90000);
+    const dit = await resultat(conversation);
+    verifier('page fermée pendant une création : elle se fait, son résultat est écrit', fin.etat === 'fini' && dit.status === 'success', `${fin.etat} ${dit.status}`);
+    verifier('… une seule prise', (await prises(conversation)) === 1, String(await prises(conversation)));
+  }
+  // 6. La page fermée pendant une série de trois : chaque image se fait, une fois.
+  {
+    const conversation = uuid(6);
+    const { corps: tour } = await api.tour(
+      conversation,
+      'Trois variantes. ' + image('A lighthouse at dusk', ['A lighthouse at noon, ' + DETAILS, 'A lighthouse at night, ' + DETAILS]),
+    );
+    const fin = await api.attendre(tour.id, ['fini', 'echec', 'interrompu'], 120000);
+    const dit = await resultat(conversation);
+    verifier('page fermée pendant une série : les trois images', fin.etat === 'fini' && dit.made === 3 && dit.asked === 3, `${fin.etat} ${dit.made}/${dit.asked}`);
+    verifier('… trois prises, pas une de plus', (await prises(conversation)) === 3, String(await prises(conversation)));
+  }
+  await seules(false);
+  // 7. La page fermée pendant une proposition : elle attend « Générer », même longtemps, puis se fait.
+  {
+    const conversation = uuid(7);
+    const { corps: tour } = await api.tour(conversation, 'Une image. ' + image('A small wooden house by a lake'));
+    const attente = await api.attendre(tour.id, ['attente', 'fini', 'echec']);
+    await pause(4000);
+    const encore = (await api.lire(`/api/tours/${tour.id}`)).corps;
+    verifier('page fermée pendant une proposition : elle attend', attente.etat === 'attente' && encore.etat === 'attente' && encore.attente?.requestId, encore.etat);
+    const parti = await api.lire(`/api/tours/${tour.id}/reponse`, { decision: 'execute', requestId: encore.attente.requestId, permission: 'once' });
+    verifier('… « Générer » la lance', parti.statut === 202 && parti.corps?.id, String(parti.statut));
+    const fin = await api.attendre(tour.id, ['fini', 'echec', 'interrompu'], 60000);
+    verifier('… elle se fait et le tour finit', fin.etat === 'fini' && (await prises(conversation)) === 1, fin.etat);
+  }
+  // 8. Le serveur tué avant l'accord : la proposition est encore là après la relance (un jeton neuf), et se fait.
+  {
+    const conversation = uuid(8);
+    const { corps: tour } = await api.tour(conversation, 'Une image. ' + image('A black cat on a windowsill'));
+    const avant = await api.attendre(tour.id, ['attente', 'fini', 'echec']);
+    await serveur.tuer();
+    serveur = await relancer(dossiers);
+    api = client(serveur);
+    await api.lire('/api/start', {});
+    await pret();
+    let apres = null;
+    for (let essai = 0; essai < 50 && !apres?.attente?.requestId; essai++) {
+      apres = (await api.lire(`/api/tours/${tour.id}`)).corps;
+      await pause(200);
+    }
+    verifier('serveur tué avant l’accord : la proposition attend encore', apres?.etat === 'attente' && apres.attente?.requestId && apres.attente.requestId !== avant.attente?.requestId, apres?.etat);
+    await api.lire(`/api/tours/${tour.id}/reponse`, { decision: 'execute', requestId: apres.attente.requestId, permission: 'once' });
+    const fin = await api.attendre(tour.id, ['fini', 'echec', 'interrompu'], 60000);
+    verifier('… acceptée après la relance, elle se fait une fois', fin.etat === 'fini' && (await prises(conversation)) === 1, `${fin.etat} ${await prises(conversation)}`);
+  }
+  // 9. Le serveur tué pendant la création (avant son fichier) : rien n'est rangé, rien n'est refait, le tour finit.
+  {
+    await seules(true);
+    const conversation = uuid(9);
+    const { corps: tour } = await api.tour(conversation, 'Une image lente. ' + image('LENT-JUGE A field of sunflowers'));
+    for (let essai = 0; essai < 100 && (await api.lire('/api/tools/job')).corps?.state !== 'generating'; essai++) await pause(200);
+    await pause(1500);
+    await serveur.tuer();
+    serveur = await relancer(dossiers);
+    api = client(serveur);
+    await pause(3000);
+    const vue = (await api.lire(`/api/tours/${tour.id}`)).corps;
+    const lue = (await api.lire(`/api/history/${conversation}`)).corps;
+    verifier('serveur tué pendant la création : le tour est fini', ['interrompu', 'fini'].includes(vue?.etat), vue?.etat);
+    verifier('… aucune prise, et rien de refait', (await prises(conversation)) === 0 && (await api.lire('/api/tools/job')).corps?.state !== 'generating', String(await prises(conversation)));
+    verifier('… la conversation n’attend rien', lue?.incomplete === false, String(lue?.incomplete));
+  }
+  // 10. Le serveur tué juste après le fichier : la prise est rangée au lancement, retrouvée par son appel.
+  {
+    await api.lire('/api/start', {});
+    await pret();
+    const conversation = uuid(10);
+    const { corps: tour } = await api.tour(conversation, 'Une image. ' + image('APRES-FICHIER-JUGE A mountain at sunrise'));
+    for (let essai = 0; essai < 150 && (await api.lire('/api/tools/job')).corps?.state !== 'generating'; essai++) await pause(200);
+    await pause(3000);
+    await serveur.tuer();
+    serveur = await relancer(dossiers);
+    api = client(serveur);
+    await pause(3000);
+    const vue = (await api.lire(`/api/tours/${tour.id}`)).corps;
+    const dit = await resultat(conversation);
+    verifier('serveur tué juste après le fichier : la prise est retrouvée', (await prises(conversation)) === 1 && dit.status === 'success', `${await prises(conversation)} ${dit.status}`);
+    verifier('… et le tour finit proprement', vue?.etat === 'fini', vue?.etat);
+  }
+  // 11. Le serveur tué entre deux images d'une série : les images faites sont gardées, la série dite interrompue.
+  {
+    await api.lire('/api/start', {});
+    await pret();
+    const conversation = uuid(11);
+    const { corps: tour } = await api.tour(
+      conversation,
+      'Trois variantes. ' + image('A river at dawn', ['LENT-JUGE A river at noon, ' + DETAILS, 'A river at night, ' + DETAILS]),
+    );
+    for (let essai = 0; essai < 300 && (await prises(conversation)) < 1; essai++) await pause(200);
+    await pause(1500);
+    await serveur.tuer();
+    serveur = await relancer(dossiers);
+    api = client(serveur);
+    await pause(3000);
+    const vue = (await api.lire(`/api/tours/${tour.id}`)).corps;
+    const dit = await resultat(conversation);
+    const faites = await prises(conversation);
+    verifier('serveur tué entre deux images : la première est gardée', faites >= 1 && faites <= 2, String(faites));
+    verifier('… la série est dite interrompue, et le tour fini', ['fini', 'interrompu'].includes(vue?.etat) && (dit.made ?? 0) === faites && dit.asked === 3, `${vue?.etat} ${dit.made}/${dit.asked}`);
+    await pause(4000);
+    verifier('… rien n’est refait après la relance', (await prises(conversation)) === faites, String(await prises(conversation)));
+  }
 }
 
 await serveur.tuer();

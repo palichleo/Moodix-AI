@@ -5,6 +5,7 @@
 import http from 'node:http';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { script } from './commun.mjs';
 
 /**
  * Lance le faux fournisseur ; `{ adresse, base, fermer }`. Une seule adresse pour tous les services distants
@@ -34,6 +35,15 @@ export async function lancerDistant(journal, { cloud = null } = {}) {
     if (req.method === 'POST' && req.url.endsWith('/chat/completions')) {
       const corps = JSON.parse(brut || '{}');
       const texte = 'Réponse du faux fournisseur.';
+      // Le même jeu que le faux llama-server : un appel d'outil lu dans les mots de l'utilisateur.
+      const joue = script(corps);
+      if (corps.stream && joue.appel) {
+        res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+        const appel = { index: 0, id: 'call_juge' + recues, type: 'function', function: { name: joue.appel.nom, arguments: joue.appel.arguments } };
+        res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { tool_calls: [appel] } }] })}\n\n`);
+        res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }], usage: { prompt_tokens: 12, completion_tokens: 4 } })}\n\n`);
+        return res.end('data: [DONE]\n\n');
+      }
       if (corps.stream) {
         res.writeHead(200, { 'Content-Type': 'text/event-stream' });
         res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: texte } }] })}\n\n`);

@@ -1,0 +1,160 @@
+//! Les créations, vues de la boucle : ce que le serveur donne (`moodix-create::Createur` et les créations cloud), pour
+//! proposer un appel du modèle, attendre l'accord, lancer, suivre, arrêter, et retrouver une prise par son appel.
+
+use futures_util::FutureExt;
+use futures_util::future::BoxFuture;
+use serde_json::Value;
+
+use moodix_core::{Code, Probleme};
+
+/// Ce qu'une demande au créateur sait en plus de son appel (`runtime.request`).
+#[derive(Debug, Clone, Default)]
+pub struct Contexte {
+    pub conversation: String,
+    pub tour: String,
+    /// Les messages tels que le modèle les a lus.
+    pub messages: Vec<Value>,
+    /// Les images que l'utilisateur nomme (`citedImages`).
+    pub citees: Vec<Value>,
+    /// Demandée dans le Chat : avec les LoRA gardés pour son modèle.
+    pub gardes: bool,
+}
+
+/// Ce que la page ou le tour décide d'une proposition (`/api/tools/execute`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Accord {
+    pub proposition: String,
+    /// `once`, `always`, `auto`.
+    pub permission: Option<String>,
+    pub jeton: Option<String>,
+    pub studio: bool,
+    pub onglet: String,
+    pub bobine: Option<Value>,
+    /// L'accord d'une création cloud, à ce prix (`cloudAgreement`).
+    pub accord_cloud: Option<Value>,
+}
+
+/// Les réglages de la génération que la boucle lit.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Reglages {
+    /// Le modèle regarde chaque image faite (`reviewImages`), chaque vidéo (`reviewVideos`).
+    pub regarder_images: bool,
+    pub regarder_videos: bool,
+    /// Les outils permis dans un message (`maxIterations`).
+    pub tours_max: i64,
+}
+
+/// Les créations du serveur.
+pub trait Creations: Send + Sync {
+    /// Une proposition pour cet appel (`runtime.request`) : la vue que la page montre.
+    fn proposer(&self, appel: Value, contexte: Contexte) -> BoxFuture<'_, Result<Value, Probleme>>;
+    /// Une proposition acceptée : l'état de la création qui part.
+    fn accepter(&self, accord: Accord) -> BoxFuture<'_, Result<Value, Probleme>>;
+    /// Une proposition refusée (`cancel` par son identifiant).
+    fn refuser(&self, proposition: &str);
+    /// Une proposition gardée pour « Générer » quoi que disent les réglages (`hold`).
+    fn retenir(&self, proposition: &str);
+    /// La création en cours arrêtée pour de bon.
+    fn arreter(&self, travail: &str);
+    /// La création en cours ou la dernière, telle que `/api/tools/job` la rend (sa fiche brute).
+    fn travail(&self) -> Option<Value>;
+    /// L'image suivante d'une série (`next`).
+    fn suivante<'a>(&'a self, serie: &'a str) -> BoxFuture<'a, Result<Value, Probleme>>;
+    /// La série s'arrête avant sa dernière image (`endSeries`).
+    fn finir_serie<'a>(&'a self, serie: &'a str) -> BoxFuture<'a, ()>;
+    /// Les créations acceptées dans ce tour (`turns`).
+    fn tours(&self, tour: &str) -> i64;
+    fn reglages(&self) -> BoxFuture<'_, Reglages>;
+    /// Une consigne pour un modèle qui retouche les images données (`readsInstruction`).
+    fn lit_une_consigne<'a>(&'a self, appel: &'a Value, conversation: &'a str) -> BoxFuture<'a, bool>;
+    /// Les modèles qui font des vidéos, comme le catalogue les liste (`videoModels`).
+    fn modeles_video(&self) -> BoxFuture<'_, Value>;
+    /// Les prises rangées pour cet appel dans cette conversation, la plus ancienne d'abord.
+    fn prises_de_l_appel<'a>(&'a self, conversation: &'a str, appel: &'a str) -> BoxFuture<'a, Vec<Value>>;
+    /// Le prompt d'un personnage mis dans une vidéo, écrit d'après la vidéo et son image (`withScenePrompt`) : les
+    /// arguments écrits, ou pourquoi ils restent tels quels.
+    fn ecrire_la_scene(
+        &self,
+        arguments: Value,
+        messages: Vec<Value>,
+        conversation: String,
+    ) -> BoxFuture<'_, Result<Value, String>>;
+    /// Les copies réduites d'une prise d'une session d'avant, refaites d'après ses fichiers (`remakeOutputCopy`).
+    fn refaire_les_copies<'a>(&'a self, conversation: &'a str, id: &'a str) -> BoxFuture<'a, ()>;
+    /// Les copies réduites d'une prise pour le modèle (faites par la page, sinon ici) : rien quand il n'y en a pas.
+    fn copies<'a>(&'a self, conversation: &'a str, fiche: &'a Value) -> BoxFuture<'a, Vec<String>>;
+}
+
+/// Sans créations (les essais qui n'en font pas) : chaque demande est refusée comme la création désactivée.
+pub struct SansCreations;
+
+impl Creations for SansCreations {
+    fn proposer(&self, _appel: Value, _contexte: Contexte) -> BoxFuture<'_, Result<Value, Probleme>> {
+        async { Err(Probleme::new(Code::GenerationLocaleDesactivee)) }.boxed()
+    }
+
+    fn accepter(&self, _accord: Accord) -> BoxFuture<'_, Result<Value, Probleme>> {
+        async { Err(Probleme::new(Code::AppelExpire)) }.boxed()
+    }
+
+    fn refuser(&self, _proposition: &str) {}
+
+    fn retenir(&self, _proposition: &str) {}
+
+    fn arreter(&self, _travail: &str) {}
+
+    fn travail(&self) -> Option<Value> {
+        None
+    }
+
+    fn suivante<'a>(&'a self, _serie: &'a str) -> BoxFuture<'a, Result<Value, Probleme>> {
+        async { Err(Probleme::new(Code::SerieTermineeOuExpiree)) }.boxed()
+    }
+
+    fn finir_serie<'a>(&'a self, _serie: &'a str) -> BoxFuture<'a, ()> {
+        async {}.boxed()
+    }
+
+    fn tours(&self, _tour: &str) -> i64 {
+        0
+    }
+
+    fn reglages(&self) -> BoxFuture<'_, Reglages> {
+        async {
+            Reglages {
+                tours_max: 10,
+                ..Reglages::default()
+            }
+        }
+        .boxed()
+    }
+
+    fn lit_une_consigne<'a>(&'a self, _appel: &'a Value, _conversation: &'a str) -> BoxFuture<'a, bool> {
+        async { false }.boxed()
+    }
+
+    fn modeles_video(&self) -> BoxFuture<'_, Value> {
+        async { Value::Array(Vec::new()) }.boxed()
+    }
+
+    fn prises_de_l_appel<'a>(&'a self, _conversation: &'a str, _appel: &'a str) -> BoxFuture<'a, Vec<Value>> {
+        async { Vec::new() }.boxed()
+    }
+
+    fn ecrire_la_scene(
+        &self,
+        _arguments: Value,
+        _messages: Vec<Value>,
+        _conversation: String,
+    ) -> BoxFuture<'_, Result<Value, String>> {
+        async { Err("raison inconnue".to_string()) }.boxed()
+    }
+
+    fn refaire_les_copies<'a>(&'a self, _conversation: &'a str, _id: &'a str) -> BoxFuture<'a, ()> {
+        async {}.boxed()
+    }
+
+    fn copies<'a>(&'a self, _conversation: &'a str, _fiche: &'a Value) -> BoxFuture<'a, Vec<String>> {
+        async { Vec::new() }.boxed()
+    }
+}

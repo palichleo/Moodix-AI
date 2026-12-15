@@ -13,7 +13,7 @@ use crate::appels::{self, Appel};
 use crate::contexte::{self, CatalogueDuChat, VueDuModele};
 use crate::ecrit::{Recherche, appel_ecrit_a};
 use crate::lectures;
-use moodix_agent::appel::{Outil, Verbe};
+use moodix_agent::appel::Outil;
 use moodix_agent::corps::LECTURES_PAR_TOUR;
 use moodix_agent::formulation::Formulation;
 use moodix_agent::{avis, film, references, remarques, sorties};
@@ -59,6 +59,10 @@ pub enum Demande {
     Avis { appel: Value, json: Value },
     /// Un film confié à la Bobine.
     Film { appel: Value, json: Value },
+    /// Une création proposée (ou un fichier à télécharger d'abord) : la vue que la page montre.
+    Creation { appel: Value, json: Value },
+    /// Renvoyée avant toute création avec ce qu'il faut améliorer (`retry`).
+    Relance { appel: Value, message: String },
 }
 
 impl Demande {
@@ -69,7 +73,9 @@ impl Demande {
             | Demande::Ressources { appel, .. }
             | Demande::SurPrises { appel, .. }
             | Demande::Avis { appel, .. }
-            | Demande::Film { appel, .. } => appel,
+            | Demande::Film { appel, .. }
+            | Demande::Creation { appel, .. }
+            | Demande::Relance { appel, .. } => appel,
             Demande::Sortie(prise) => &prise.appel,
         }
     }
@@ -130,7 +136,11 @@ impl Demande {
                 }
                 Value::Object(objet)
             }
-            Demande::SurPrises { json, .. } | Demande::Avis { json, .. } | Demande::Film { json, .. } => json.clone(),
+            Demande::Relance { appel, message } => json!({"kind": "retry", "call": appel, "message": message}),
+            Demande::SurPrises { json, .. }
+            | Demande::Avis { json, .. }
+            | Demande::Film { json, .. }
+            | Demande::Creation { json, .. } => json.clone(),
         }
     }
 }
@@ -161,6 +171,7 @@ pub struct Entree<'a> {
     pub vue: &'a VueDuModele,
     pub catalogue: &'a CatalogueDuChat,
     pub fournisseur: &'a dyn Fournisseur,
+    pub creations: &'a dyn crate::creations::Creations,
     /// Les outils déjà donnés dans ce tour (`runtime.turns`).
     pub tours: i64,
     /// Les lectures comptées pour ce tour (`readsOf(turnId)`), augmentées ici.
@@ -329,6 +340,8 @@ pub async fn passer(entree: Entree<'_>, relais: &mut dyn Relais) -> Result<Sorti
         return Err(Probleme::new(Code::AgentOutilIndisponible));
     }
     let lu = Lecture {
+        creations: entree.creations,
+        catalogue: entree.catalogue,
         base: entree.base,
         session: entree.session,
         historique: entree.historique,
@@ -373,6 +386,8 @@ fn accumuler(sortie: &mut Sortie, delta: &Value, recherche: Recherche) {
 
 /// Ce qu'il faut pour lire un appel.
 struct Lecture<'a> {
+    creations: &'a dyn crate::creations::Creations,
+    catalogue: &'a CatalogueDuChat,
     base: &'a Base,
     session: &'a Arc<Session>,
     historique: bool,
@@ -383,7 +398,7 @@ struct Lecture<'a> {
 }
 
 /// L'appel tel que la conversation le garde (`nativeFields`).
-fn appel_natif(appel: &Appel) -> Result<Value, Probleme> {
+pub(crate) fn appel_natif(appel: &Appel) -> Result<Value, Probleme> {
     let mut message = Map::new();
     message.insert("role".into(), json!("assistant"));
     message.insert("tool_calls".into(), json!([appel.json()]));
@@ -569,15 +584,61 @@ async fn interpreter(lu: Lecture<'_>, appel: &Appel) -> Result<Option<Demande>, 
                 Err(probleme) => refuser(natif, probleme),
             }
         }
-        Some(Outil::Creation(verbe)) => creation_pas_encore(verbe, lu.vue),
+        Some(Outil::Creation(_)) => creation(lu, appel, &conversation, &projet).await,
         None => Err(Probleme::new(Code::AgentOutilIndisponible)),
     }
 }
 
-/// Une création demandée par le modèle : la conduite des créations (`moodix-create::createur`) n'est pas encore
-/// réunie à la boucle ; la boucle ne les offre pas, et un appel qui en demande une finit le tour en le disant.
-fn creation_pas_encore(_verbe: Verbe, _vue: &VueDuModele) -> Result<Option<Demande>, Probleme> {
-    Err(Probleme::new(Code::BoucleCreationPasEncore))
+/// Un appel de création : ce que l'ancien serveur lisait pour lui (les références, les prises du projet), puis
+/// `demande_de_creation`.
+async fn creation(
+    lu: Lecture<'_>,
+    appel: &Appel,
+    conversation: &str,
+    projet: &str,
+) -> Result<Option<Demande>, Probleme> {
+    let catalogue = moodix_store::references::catalogue(lu.base, projet).await?;
+    let capable = lu.vue.formulation == Formulation::Capable;
+    let jointes = if capable {
+        let empreintes = moodix_store::references::vues::empreintes_jointes(lu.page);
+        moodix_store::references::jointes(lu.base, projet, &empreintes).await?
+    } else {
+        Vec::new()
+    };
+    let session = lu.session.clone();
+    let historique = lu.historique;
+    let (ici, lu_projet) = (conversation.to_string(), projet.to_string());
+    let (prises, effacees) = lu
+        .base
+        .faire(move |connexion| {
+            let prises = contexte::prises_du_projet(
+                connexion,
+                &session,
+                Some(&ici).filter(|c| !c.is_empty()).map(String::as_str),
+                &lu_projet,
+                historique,
+            )?;
+            let effacees = moodix_store::prises::numeros_effaces(connexion, &lu_projet)?;
+            Ok((prises, effacees))
+        })
+        .await?;
+    crate::demande_de_creation::lire(
+        crate::demande_de_creation::Lecture {
+            creations: lu.creations,
+            demande: lu.demande,
+            page: lu.page,
+            formulation: lu.vue.formulation,
+            vision: lu.vue.vision,
+            catalogue: &catalogue,
+            jointes: &jointes,
+            prises: &prises,
+            effacees: &effacees,
+            directeur: lu.catalogue.table.as_ref(),
+            lectures: lu.lectures,
+        },
+        appel,
+    )
+    .await
 }
 
 fn texte_des_arguments(appel: &Value) -> String {

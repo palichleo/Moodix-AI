@@ -5,7 +5,8 @@
 // dossier des sorties et répond comme runner/media.py `save_image`. Chaque demande reçue est gardée
 // (`MOODIX_FAUX_JOURNAL/python/NNNN.json`).
 import readline from 'node:readline';
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { crc32, deflateSync } from 'node:zlib';
@@ -49,11 +50,40 @@ const PNG = Buffer.concat([
   bloc('IEND', Buffer.alloc(0)),
 ]);
 
-function generer(id, travail) {
+/**
+ * Une création : son image écrite. Les mots du prompt jouent la création (rust/juge/boucle.mjs) : « ÉCHEC-JUGE »
+ * la fait échouer, « LENT-JUGE » la fait durer huit secondes (de quoi l'arrêter ou couper le serveur),
+ * « APRES-FICHIER-JUGE » tarde dix secondes une fois son fichier écrit.
+ */
+async function generer(id, travail) {
+  const prompt = String(travail.parameters?.prompt ?? '');
+  if (prompt.includes('ÉCHEC-JUGE')) throw new Error('Le faux moteur du juge a échoué exprès.');
+  if (prompt.includes('LENT-JUGE'))
+    for (let pas = 1; pas <= 8; pas++) {
+      dire({ event: 'progress', id, data: { step: pas, total: 8 } });
+      await new Promise(ok => setTimeout(ok, 1000));
+    }
+  // Une vidéo : une vraie petite vidéo MP4 (une seconde grise), que la page sait lire, faite par le FFmpeg du système.
+  if (travail.mediaType === 'video') {
+    const nom = (travail.outputName || 'juge') + '.mp4',
+      dossier = join(configuration.outputRoot ?? '.', 'video');
+    mkdirSync(dossier, { recursive: true });
+    spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=gray:s=64x64:d=1:r=24', '-pix_fmt', 'yuv420p', join(dossier, nom)]);
+    if (existsSync(join(dossier, nom))) {
+      dire({ event: 'progress', id, data: { step: 1, total: 1 } });
+      return {
+        jobId: travail.id ?? id,
+        outputs: [{ filename: nom, subfolder: 'video', type: 'output', width: 64, height: 64 }],
+        metadata: { parameters: travail.parameters ?? {} },
+      };
+    }
+  }
   const nom = (travail.outputName || 'juge') + '.png',
     dossier = join(configuration.outputRoot ?? '.', 'image');
   mkdirSync(dossier, { recursive: true });
   writeFileSync(join(dossier, nom), PNG);
+  // « APRES-FICHIER-JUGE » : le fichier écrit, la réponse tarde (de quoi couper le serveur juste après lui).
+  if (prompt.includes('APRES-FICHIER-JUGE')) await new Promise(ok => setTimeout(ok, 10000));
   dire({ event: 'progress', id, data: { step: 1, total: 1 } });
   return {
     jobId: travail.id ?? id,
@@ -83,7 +113,12 @@ for await (const ligne of readline.createInterface({ input: process.stdin })) {
       resultat = { ok: true };
       break;
     case 'generate':
-      resultat = generer(id, params ?? {});
+      try {
+        resultat = await generer(id, params ?? {});
+      } catch (erreur) {
+        dire({ id, error: { message: erreur.message, code: 'GENERATION_FAILED' } });
+        continue;
+      }
       break;
     case 'frames':
       resultat = { frames: [] };

@@ -63,7 +63,6 @@ pub const NON_PORTEES: &[RouteConnue] = &[
     get("/api/studio/scene/{scene}", Creation, 5),
     post("/api/studio/scene", Creation, 5),
     post("/api/studio/guide", Creation, 5),
-    post("/api/tools/animate", Creation, 5),
 ];
 
 /// Le monde de la création, vu du serveur. Il garde l'état sans le tenir en vie : la création est dedans.
@@ -471,7 +470,7 @@ fn chat_occupe(etat: &Etat) -> bool {
 }
 
 /// Une fiche de prise comme la page la lit (`galleryView`).
-async fn vue_de_prise(etat: &Etat, fiche: &Value) -> Value {
+pub(crate) async fn vue_de_prise(etat: &Etat, fiche: &Value) -> Value {
     let Some(objet) = fiche.as_object().cloned() else {
         return fiche.clone();
     };

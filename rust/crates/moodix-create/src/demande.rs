@@ -859,7 +859,7 @@ impl Createur {
     }
 
     /// Route l'appel (`tools.route`), après le directeur des modèles.
-    async fn router(
+    pub(crate) async fn router(
         &self,
         nom: &str,
         arguments: &mut Map<String, Value>,
@@ -1194,7 +1194,7 @@ impl Createur {
 }
 
 /// Ce que le routage d'une demande donne.
-enum Routee {
+pub(crate) enum Routee {
     Faite(Box<moodix_agent::catalogue::Route>),
     /// Son workflow manque d'un fichier : ce qu'il faut télécharger est dit à la page.
     Manque(Value),

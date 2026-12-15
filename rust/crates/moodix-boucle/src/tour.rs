@@ -88,12 +88,22 @@ pub enum Effet {
         /// Le résultat à écrire s'il est retrouvé.
         resultat: Value,
     },
+    /// Une création acceptée : retrouvée par la prise de son appel.
+    Creation {
+        appel: String,
+        proposition: String,
+        /// La proposition telle que la page la montrait.
+        demande: Value,
+    },
 }
 
 impl Effet {
     pub fn appel(&self) -> &str {
         match self {
-            Effet::Lecture { appel } | Effet::References { appel } | Effet::Avis { appel, .. } => appel,
+            Effet::Lecture { appel }
+            | Effet::References { appel }
+            | Effet::Avis { appel, .. }
+            | Effet::Creation { appel, .. } => appel,
         }
     }
 }
@@ -109,12 +119,14 @@ pub enum Attente {
         /// La demande telle que la page la montre (`local_tool_request`).
         demande: Value,
     },
+    /// Une proposition de création : « Générer », « Refuser », ou partie seule. Gardée avec son jeton.
+    Creation { appel: String, demande: Value },
 }
 
 impl Attente {
     pub fn appel(&self) -> &str {
         match self {
-            Attente::SurPrises { appel, .. } => appel,
+            Attente::SurPrises { appel, .. } | Attente::Creation { appel, .. } => appel,
         }
     }
 }
@@ -167,6 +179,9 @@ pub struct DemandeDuTour {
     /// L'interrupteur de la réflexion du modèle local (`state.thinking`).
     #[serde(default = "vrai")]
     pub thinking: bool,
+    /// Les verbes que le Studio de la page accepte (`setInStudio`) : une proposition y est posée.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub studio: Vec<String>,
 }
 
 fn vrai() -> bool {
@@ -210,6 +225,9 @@ pub struct Donnees {
     pub attente: Option<Attente>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fin: Option<Fin>,
+    /// La vidéo dont Moodix écrit les mots, sa carte à venir (`planFor`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<crate::conduite::creation::Plan>,
 }
 
 #[cfg(test)]

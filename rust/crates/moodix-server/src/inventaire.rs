@@ -20,8 +20,6 @@ pub enum Domaine {
     Moteurs,
     /// La création : propositions, Studio, cloud (`moodix-create`).
     Creation,
-    /// L'agent : chat, modèles distants, demandes au modèle (`moodix-agent`).
-    Agent,
     /// Les médias : vignettes, films, ondes, exports, archives (`moodix-media`).
     Medias,
 }

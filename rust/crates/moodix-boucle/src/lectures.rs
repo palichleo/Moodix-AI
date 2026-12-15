@@ -4,6 +4,7 @@
 
 use serde_json::{Map, Value, json};
 
+use moodix_agent::creation::{mots_des_boites, nombre_de_boites};
 use moodix_core::{Code, Probleme};
 use moodix_store::prises::{self, Session};
 
@@ -15,39 +16,6 @@ const EFFACEE: &str = "Cette prise a été supprimée définitivement.";
 pub struct Lue {
     pub metadonnees: Value,
     pub images: Vec<String>,
-}
-
-/// Combien de boîtes un prompt de boîtes a (`layoutCount`) : 0 pour tout autre texte.
-pub fn nombre_de_boites(texte: &str) -> usize {
-    if !texte.contains("\"bbox_format\"") {
-        return 0;
-    }
-    let corps = texte.trim_matches(moodix_core::json::espace);
-    if !corps.starts_with('{') {
-        return 0;
-    }
-    let Ok(Value::Object(boites)) = moodix_core::json::lire(corps.as_bytes()) else {
-        return 0;
-    };
-    let placees = boites.get("bbox_coord_space").and_then(Value::as_str) == Some("abs_centralized")
-        && boites.get("bbox_format").and_then(Value::as_str) == Some("yxyx");
-    match boites.get("items") {
-        Some(Value::Array(items)) if placees => items.iter().filter(|item| item.is_object()).count(),
-        Some(_) | None => 0,
-    }
-}
-
-/// « 1 boîte », « 3 boîtes », « 1 200 boîtes » (`layoutWords`, l'espace fine insécable par milliers).
-pub fn mots_des_boites(nombre: usize) -> String {
-    let chiffres = nombre.to_string();
-    let mut ecrit = String::new();
-    for (rang, chiffre) in chiffres.chars().enumerate() {
-        if rang > 0 && (chiffres.len() - rang).is_multiple_of(3) {
-            ecrit.push('\u{202f}');
-        }
-        ecrit.push(chiffre);
-    }
-    format!("{ecrit} {}", if nombre > 1 { "boîtes" } else { "boîte" })
 }
 
 fn refus(code: Code) -> Probleme {
