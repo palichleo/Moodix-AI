@@ -107,7 +107,7 @@ async fn la_page(etat: &Etat, lu: &EtatDirecteur) -> Value {
     directeur::table_de_la_page(&lu.entrees, &lu.choix, &lu.defauts, cree, lit)
 }
 
-async fn la_table_lue(etat: &Etat) -> Result<Value, Probleme> {
+pub async fn la_table_lue(etat: &Etat) -> Result<Value, Probleme> {
     let (lu, _) = etat_du_directeur(etat, Lecture::Garde).await?;
     Ok(la_page(etat, &lu).await)
 }

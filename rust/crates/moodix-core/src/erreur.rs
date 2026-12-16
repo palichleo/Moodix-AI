@@ -202,7 +202,6 @@ codes! {
     ChoixHistoriqueInvalide => "choix-historique-invalide", 400;
     ReglagesInterfaceInvalides => "reglages-interface-invalides", 400;
     WatermarkInvalide => "watermark-invalide", 400;
-    EtatPremierLancementInvalide => "etat-premier-lancement-invalide", 400;
     // La reprise de l'ancien dossier.
     RepriseSourceIntrouvable => "reprise-source-introuvable", 400;
     RepriseBaseExistante => "reprise-base-existante", 409;
@@ -667,7 +666,6 @@ codes! {
     VersionIllisible => "version-illisible", 400;
     VersionInvalide => "version-invalide", 400;
     ModeleNonFourni => "modele-non-fourni", 404;
-    DossierModelesInvalide => "dossier-modeles-invalide", 400;
     ParametresGenerationInvalides => "parametres-generation-invalides", 400;
     CheminGenerationInvalide => "chemin-generation-invalide", 400;
     CheminAbsoluRequis => "chemin-absolu-requis", 400;

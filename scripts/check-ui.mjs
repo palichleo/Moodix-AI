@@ -1896,11 +1896,10 @@ try {
     );
   }
   /**
-   * (0.6.601) The first launch decided once (app.js, updateControls): this copy started with a model configured by
-   * hand and no word of the first launch, like an installation of before it. Its model removed in the settings, the
-   * first launch does not show over them, nor once the page is loaded again (server.mjs keeps it said).
+   * Moodix without a model of chat (the installer chooses it now, the page has no first launch): its model removed in
+   * the settings, they stay open; loaded again, the page opens as every day, without that model.
    */
-  async function firstLaunchKept() {
+  async function withoutModel() {
     const { token: modelToken } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json();
     const modelPath = join(data, 'modele.gguf');
     await writeFile(modelPath, Buffer.from([71, 71, 85, 70, 3, 0, 0, 0]));
@@ -1919,7 +1918,7 @@ try {
       { within: 3000 },
     );
     await run(
-      'Retirer le LLM actif sans ouvrir le premier lancement',
+      'Retirer le LLM actif',
       () =>
         js(`(() => {
           const button = document.querySelector(${JSON.stringify(removeLLM)});
@@ -1932,17 +1931,15 @@ try {
           return true;
         })()`),
       () =>
-        js(`document.body.dataset.setup === 'done' && document.getElementById('settings').open &&
-          !document.querySelector(${JSON.stringify(removeLLM)})`),
+        js(`document.getElementById('settings').open && !document.querySelector(${JSON.stringify(removeLLM)})`),
       { within: 2500 },
     );
     await run(
       'Recharger sans LLM actif',
       () => send('Page.reload').then(() => wait(500)),
       () =>
-        js(`document.documentElement.dataset.ready === 'true' && document.body.dataset.setup === 'done'`).catch(
-          () => false,
-        ),
+        js(`document.documentElement.dataset.ready === 'true' && !document.getElementById('first-launch') &&
+          !document.getElementById('model-choice')?.textContent.includes('LLM de vérification')`).catch(() => false),
       { within: 7000 },
     );
   }
@@ -11594,12 +11591,12 @@ try {
   await emptyScreens();
   await send('Fetch.disable');
   laidOut = false;
-  // (0.6.800) The settings save themselves: looked at before the first launch is decided (which leaves Moodix without
-  // a LLM: loaded again, the page would open on it). Each setting changed there is put back.
+  // (0.6.800) The settings save themselves: looked at before Moodix is left without a LLM. Each setting changed there
+  // is put back.
   await settingsKept();
-  // (0.6.601) The start in the window of Moodix, then the first launch decided once.
+  // (0.6.601) The start in the window of Moodix, then Moodix without a LLM.
   await startScene();
-  await firstLaunchKept();
+  await withoutModel();
   console.log(`Vérification de l’interface (${browser.split(/[\\/]/).pop()}) : ${results.filter(([, ok]) => ok).length}/${results.length} étapes.`);
   if (refused)
     console.log(`  (${refused} chargement${refused > 1 ? 's' : ''} refusé${refused > 1 ? 's' : ''} par Windows faute de place, ERR_NO_BUFFER_SPACE : ignoré${refused > 1 ? 's' : ''}.)`);

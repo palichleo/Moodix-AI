@@ -1,14 +1,9 @@
-//! Le moteur Python des créations (étape 4, `moodix_engines::python`) : le premier lancement (`/api/setup` :
-//! Python et ses bibliothèques, le dossier des modèles et son disque) et la préparation de l'environnement
-//! (`/api/setup/python`). Ici aussi : le moteur assemblé au lancement du serveur, et son état dit sur le fil.
+//! Le moteur Python des créations (étape 4, `moodix_engines::python`) : assemblé au lancement du serveur, et son état
+//! dit sur le fil.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use axum::Router;
-use axum::extract::{Request, State};
-use axum::http::StatusCode;
-use axum::routing::{get as route_get, post as route_post};
 use moodix_core::chemins::Dossiers;
 use moodix_core::file::File;
 use moodix_engines::python::{MoteurPython, OptionsMoteurPython, ReglagesMoteur};
@@ -16,16 +11,9 @@ use moodix_store::Base;
 use moodix_store::reglages::{self, Cle};
 use serde_json::Value;
 
-use crate::corps;
 use crate::etat::Etat;
-use crate::reponse::{Resultat, json};
+use crate::routes::cartes::Affectation;
 use crate::routes::systeme::{dire_statut, statut};
-
-pub fn routes() -> Router<Etat> {
-    Router::new()
-        .route("/api/setup", route_get(installation))
-        .route("/api/setup/python", route_post(preparer))
-}
 
 /// Le dossier qui tient `runner/` : celui de la page (`public/`) et du moteur sont côte à côte.
 fn racine(page: &Path) -> PathBuf {
@@ -51,20 +39,10 @@ fn reglages_du_moteur(generation: Option<&Value>) -> ReglagesMoteur {
     }
 }
 
-/// Le dossier des modèles : celui des réglages de la génération, sinon celui de l'instance.
-async fn dossier_des_modeles(etat: &Etat) -> PathBuf {
-    let generation = reglages::lire(&etat.base, Cle::Generation).await.ok().flatten();
-    generation
-        .as_ref()
-        .and_then(|generation| generation.get("modelsDir"))
-        .and_then(Value::as_str)
-        .filter(|chemin| !chemin.is_empty())
-        .map_or_else(|| etat.dossiers.modeles.clone(), PathBuf::from)
-}
-
 /// Le moteur Python de cette instance : ses réglages, et l'environnement d'une ancienne version reprise s'il est le
 /// bon (le dossier repris est dans la table `reprises`).
-pub async fn construire(dossiers: &Dossiers, base: &Base, file: Arc<File>) -> MoteurPython {
+/// `cartes` : la carte que le moteur reçoit à chaque démarrage (le bloc des cartes graphiques).
+pub async fn construire(dossiers: &Dossiers, base: &Base, file: Arc<File>, cartes: Arc<Affectation>) -> MoteurPython {
     let generation = reglages::lire(base, Cle::Generation).await.ok().flatten();
     let ancien: Option<String> = base
         .avec(|connexion| {
@@ -89,6 +67,10 @@ pub async fn construire(dossiers: &Dossiers, base: &Base, file: Arc<File>) -> Mo
         .map(|ancien| PathBuf::from(ancien).join("data").join("runtime"))
         .into_iter()
         .collect();
+    options.cartes = Some(Arc::new(move || {
+        let cartes = cartes.clone();
+        Box::pin(async move { cartes.generation().await })
+    }));
     MoteurPython::new(options, file)
 }
 
@@ -112,23 +94,6 @@ pub fn suivre(etat: &Etat) {
         }
         moteur.au_lancement().await;
     });
-}
-
-/// Le premier lancement : Python et ses bibliothèques, le dossier des modèles et la place de son disque.
-async fn installation(State(etat): State<Etat>) -> Resultat {
-    let modeles = dossier_des_modeles(&etat).await;
-    let vue = etat.moteur_python.vue_installation(&modeles).await;
-    Ok(json(StatusCode::OK, &vue))
-}
-
-/// « Installation » du premier lancement : l'environnement préparé maintenant ; ce qui l'arrête est dans son état.
-async fn preparer(State(etat): State<Etat>, requete: Request) -> Resultat {
-    let (parties, corps) = requete.into_parts();
-    corps::objet(&parties.headers, corps, corps::LIMITE).await?;
-    etat.moteur_python.preparer();
-    let modeles = dossier_des_modeles(&etat).await;
-    let vue = etat.moteur_python.vue_installation(&modeles).await;
-    Ok(json(StatusCode::ACCEPTED, &vue))
 }
 
 #[cfg(test)]

@@ -335,7 +335,7 @@ impl ModeleDeChat for ChatDuServeur {
     }
 
     fn a_part(&self) -> bool {
-        self.etat().is_some_and(|etat| super::moteurs::chat_a_part(&etat, None))
+        self.etat().is_some_and(|etat| super::cartes::chat_a_part(&etat))
     }
 
     fn ceder(&self) -> Futur<'_, bool> {
@@ -417,6 +417,7 @@ pub fn construire(
     base: &moodix_store::Base,
     session: std::sync::Arc<moodix_store::prises::Session>,
     file: std::sync::Arc<moodix_core::file::File>,
+    cartes: std::sync::Arc<super::cartes::Affectation>,
 ) -> (Createur, std::sync::Arc<MondeServeur>) {
     let monde = std::sync::Arc::new(MondeServeur::default());
     let createur = Createur::new(
@@ -428,7 +429,7 @@ pub fn construire(
             sorties: dossiers.sorties.clone(),
             historique: dossiers.donnees.join("history"),
             version: moodix_core::VERSION.to_string(),
-            carte: 0,
+            carte: std::sync::Arc::new(move || cartes.carte_des_creations()),
             garde: moodix_create::createur::GARDE,
             entre_deux_images: moodix_create::createur::ENTRE_DEUX_IMAGES,
         },
