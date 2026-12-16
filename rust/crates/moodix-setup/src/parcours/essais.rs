@@ -105,6 +105,7 @@ fn la_place_s_additionne_par_disque() {
     let ici = tempfile::tempdir().unwrap();
     let mut choix = choix(&ici.path().join("racine"));
     choix.dictee = true;
+    choix.moteurs = true;
     let disques = place(&choix, 100, 5);
     assert_eq!(disques.len(), 1);
     assert_eq!(disques[0].1, 100 + POIDS_LLAMA + POIDS_FFMPEG + 5 + POIDS_DICTEE);

@@ -613,11 +613,9 @@ pub fn place(choix: &Choix, programme: u64, reprise: u64) -> Vec<(String, u64, u
     } else {
         0
     };
-    let mut besoins: Vec<(PathBuf, u64)> = vec![
-        (e.programme.clone(), programme),
-        (e.donnees.clone(), POIDS_LLAMA + POIDS_FFMPEG + python + reprise),
-    ];
-    if choix.dictee {
+    let moteurs = if choix.moteurs { POIDS_LLAMA + POIDS_FFMPEG + python } else { 0 };
+    let mut besoins: Vec<(PathBuf, u64)> = vec![(e.programme.clone(), programme), (e.donnees.clone(), moteurs + reprise)];
+    if choix.dictee && choix.moteurs {
         besoins.push((e.modeles.clone(), POIDS_DICTEE));
     }
     let mut disques: Vec<(String, u64, u64, u64)> = Vec::new();

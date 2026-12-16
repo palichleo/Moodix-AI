@@ -65,6 +65,8 @@ enum DeLaPage {
     Connecter {
         service: Service,
     },
+    /// La page de connexion rouverte dans le navigateur.
+    Rouvrir,
     AnnulerConnexion {
         service: Service,
     },
@@ -150,6 +152,8 @@ struct Etat {
     execution: tokio::runtime::Runtime,
     /// La dernière vue du parcours envoyée (dix fois par seconde au plus).
     dernier_envoi: Mutex<Option<Instant>>,
+    /// La page de la connexion en cours (ChatGPT, OpenRouter), pour « Rouvrir la page ».
+    page_de_connexion: Mutex<Option<String>>,
 }
 
 fn garde<T>(verrou: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -279,6 +283,7 @@ fn ouvrir(options: Options) -> Result<(), String> {
         proxy,
         execution,
         dernier_envoi: Mutex::new(None),
+        page_de_connexion: Mutex::new(None),
     });
     boucle.run(move |evenement, _, controle| {
         *controle = ControlFlow::Wait;
@@ -331,6 +336,14 @@ fn recevoir(etat: &Arc<Etat>, fenetre: &Window, message: DeLaPage, controle: &mu
         DeLaPage::Modele { modele } => choisir_modele(etat, modele),
         DeLaPage::EnLigne => avec_moodix(etat, |_, _| Box::pin(async { Ok(()) })),
         DeLaPage::Connecter { service } => connecter(etat, service),
+        DeLaPage::Rouvrir => {
+            let faux = moodix_distants::adresses::Adresses::du_lancement() != moodix_distants::adresses::Adresses::officielles();
+            if let Some(page) = garde(&etat.page_de_connexion).clone()
+                && !faux
+            {
+                systeme::ouvrir_lien(&page);
+            }
+        }
         DeLaPage::AnnulerConnexion { service } => avec_moodix(etat, move |moodix, _| {
             Box::pin(async move {
                 let distants = moodix.distants().await;
@@ -359,9 +372,10 @@ fn recevoir(etat: &Arc<Etat>, fenetre: &Window, message: DeLaPage, controle: &mu
             Box::pin(async move {
                 match moodix.distants().await.associer("claude", Some(&cle)).await {
                     Ok(_) => etat.envoyer(json!({ "type": "cle-claude", "ok": true })),
-                    Err(probleme) => {
-                        etat.envoyer(json!({ "type": "cle-claude", "ok": false, "texte": probleme.texte() }))
-                    }
+                    Err(probleme) => etat.envoyer(json!({
+                        "type": "cle-claude", "ok": false, "texte": probleme.texte(),
+                        "refusee": matches!(probleme.code, moodix_core::Code::ClaudeCleRefusee | moodix_core::Code::DistantCleRefusee),
+                    })),
                 }
                 Ok(())
             })
@@ -499,6 +513,17 @@ fn depart(etat: &Arc<Etat>) {
     });
 }
 
+/// Le sélecteur du système ; une compilation de mise au point lit la réponse dans le fichier que nomme
+/// `MOODIX_INSTALLEUR_CHOIX` (les essais ne doivent ouvrir aucune fenêtre) : vide, rien n'est choisi.
+async fn choisir(genre: Genre, initial: &str, plateforme: &str) -> Result<Option<String>, Probleme> {
+    #[cfg(debug_assertions)]
+    if let Some(fichier) = std::env::var_os("MOODIX_INSTALLEUR_CHOIX") {
+        let lu = std::fs::read_to_string(fichier).unwrap_or_default();
+        return Ok(Some(lu.trim().to_string()).filter(|chemin| !chemin.is_empty()));
+    }
+    systeme::choisir_fichier(genre, initial, plateforme).await
+}
+
 /// La mémoire de la plus grande carte NVIDIA, en octets.
 fn memoire_carte(bilan: &Bilan) -> Option<f64> {
     bilan
@@ -575,7 +600,7 @@ fn choisir_dossier(etat: &Arc<Etat>, quoi: Dossier) {
                 Dossier::Ancien => garde(&pour.ancien).as_ref().map(|(d, _)| d.clone()).unwrap_or_default(),
             }
         };
-        let choisi = systeme::choisir_fichier(
+        let choisi = choisir(
             Genre::Dossier,
             &initial.to_string_lossy(),
             moodix_machine::detection::systeme(),
@@ -704,7 +729,7 @@ fn choisir_fichier(etat: &Arc<Etat>, quoi: Fichier) {
             Fichier::Projecteur => Genre::Projecteur,
             Fichier::Moteur => Genre::Moteur,
         };
-        let choisi = systeme::choisir_fichier(genre, "", moodix_machine::detection::systeme()).await;
+        let choisi = choisir(genre, "", moodix_machine::detection::systeme()).await;
         let Ok(Some(choisi)) = choisi else { return };
         let chemin = PathBuf::from(choisi);
         if quoi == Fichier::Moteur {
@@ -795,11 +820,14 @@ fn connecter(etat: &Arc<Etat>, service: Service) {
     avec_moodix(etat, move |moodix, etat| {
         Box::pin(async move {
             let distants = moodix.distants().await;
-            match service {
+            let page = match service {
                 Service::Chatgpt => distants.modele.chatgpt.se_connecter().await?,
                 Service::Openrouter => distants.openrouter.commencer().await?,
                 Service::Claude => return Ok(()),
             };
+            let adresse = page["url"].as_str().map(str::to_string);
+            *garde(&etat.page_de_connexion) = adresse.clone();
+            etat.envoyer(json!({ "type": "connexion", "service": service.nom(), "url": adresse }));
             envoyer_en_ligne(&etat, &moodix).await;
             loop {
                 tokio::time::sleep(Duration::from_millis(800)).await;

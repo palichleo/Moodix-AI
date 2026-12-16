@@ -29,6 +29,7 @@ button:disabled { cursor: default; }
 #corps.centre { padding: 0 64px 24px; align-items: center; justify-content: center; gap: 20px; }
 #pied { flex: none; padding: 16px 32px 28px; display: flex; align-items: center; gap: 24px; min-height: 84px; }
 #pied .seul { flex-grow: 1; }
+h1:focus { outline: none; }
 h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -0.01em; }
 p { margin: 0; }
 .doux { color: #8B8A86; }
@@ -317,7 +318,7 @@ const ECRANS = {
     const navigateur = service => {
       const c = d[service] ?? {};
       if (c.connected) { pret = true; return connecte(T.connecte(c.email), service); }
-      if (c.pending) return `<div class="etat">${ICONES.tourne}<span style="flex-grow:1">${T.enCours}</span></div><div style="display:flex;gap:8px">${bouton('act', T.rouvrir, 'connecter')}${bouton('act nu', T.annuler, 'annuler-connexion')}</div>`;
+      if (c.pending) return `<div class="etat">${ICONES.tourne}<span style="flex-grow:1">${T.enCours}</span></div><div style="display:flex;gap:8px">${bouton('act', T.rouvrir, 'rouvrir')}${bouton('act nu', T.annuler, 'annuler-connexion')}</div>`;
       return `${c.error ? `<span class="petit erreur">${e(c.error)}</span>` : ''}<div style="display:flex;gap:8px">${bouton('act plein', T.seConnecter, 'connecter')}</div>`;
     };
     if (s === 'chatgpt' || s === 'openrouter') panneau = tete + navigateur(s);
@@ -472,8 +473,9 @@ function aller(ecran) {
   etat.ecran = ecran;
   $('vu').hidden = true;
   dessiner();
-  const premier = $('corps').querySelector('button:not(:disabled), input, select') ?? $('pied').querySelector('button:not(:disabled)');
-  premier?.focus({ preventScroll: true });
+  // Le titre de l'écran prend le focus : un lecteur d'écran le dit, Tab mène au premier choix.
+  const titre = $('corps').querySelector('h1');
+  if (titre) { titre.tabIndex = -1; titre.focus({ preventScroll: true }); }
 }
 // Après le choix du modèle : l'installation, ou la fin si tout est déjà fait.
 function apresLeModele() {
@@ -506,6 +508,7 @@ const ACTIONS = {
   },
   service: b => { etat.service = b.dataset.id; if (etat.service === 'autre') preremplir(); dessiner(); },
   connecter: () => { const s = etat.service; etat.distants = { ...etat.distants, [s]: { ...(etat.distants?.[s] ?? {}), pending: true, error: '' } }; dessiner(); envoyer({ type: 'connecter', service: s }); },
+  rouvrir: () => envoyer({ type: 'rouvrir' }),
   'annuler-connexion': () => envoyer({ type: 'annuler-connexion', service: etat.service }),
   deconnecter: b => { etat.claude.cle = ''; envoyer({ type: 'deconnecter', service: b.dataset.id }); },
   console: () => envoyer({ type: 'console' }),
@@ -618,8 +621,9 @@ const RECU = {
     if (m.quoi === 'modele') { etat.local.fichier = m; etat.local.pick = ''; } else etat.local.projecteur = m;
     if (etat.ecran === 'local') dessiner();
   },
+  connexion(m) { etat.connexionUrl = m.url; },
   'en-ligne'(m) { etat.distants = m; if (etat.service === 'autre') preremplir(); if (etat.ecran === 'enligne') dessiner(); },
-  'cle-claude'(m) { etat.claude.attend = false; etat.claude.refusee = !m.ok && Boolean(etat.claude.cle); etat.claude.texte = m.ok ? '' : m.texte; if (etat.ecran === 'enligne') dessiner(); },
+  'cle-claude'(m) { etat.claude.attend = false; etat.claude.refusee = !m.ok && Boolean(etat.claude.cle); etat.claude.texte = m.ok || m.refusee ? '' : m.texte; if (etat.ecran === 'enligne') dessiner(); },
   autre(m) {
     etat.autre.attend = false;
     if (m.ok) { envoyer({ type: 'modele', modele: { genre: 'en-ligne' } }); return apresLeModele(); }
