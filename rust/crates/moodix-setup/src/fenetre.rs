@@ -135,6 +135,9 @@ impl Service {
     }
 }
 
+/// Un modèle du catalogue conseillé et sa version pour cette machine.
+type Conseil = (Value, Value);
+
 /// Ce qui passe par la boucle de la fenêtre.
 enum Message {
     Page(String),
@@ -154,6 +157,8 @@ struct Etat {
     dernier_envoi: Mutex<Option<Instant>>,
     /// La page de la connexion en cours (ChatGPT, OpenRouter), pour « Rouvrir la page ».
     page_de_connexion: Mutex<Option<String>>,
+    /// Le modèle choisi avant que l'installation ait commencé (la machine encore lue).
+    modele_en_attente: Mutex<Option<(ModeleVoulu, Option<Conseil>)>>,
 }
 
 fn garde<T>(verrou: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -284,6 +289,7 @@ fn ouvrir(options: Options) -> Result<(), String> {
         execution,
         dernier_envoi: Mutex::new(None),
         page_de_connexion: Mutex::new(None),
+        modele_en_attente: Mutex::new(None),
     });
     boucle.run(move |evenement, _, controle| {
         *controle = ControlFlow::Wait;
@@ -337,7 +343,8 @@ fn recevoir(etat: &Arc<Etat>, fenetre: &Window, message: DeLaPage, controle: &mu
         DeLaPage::EnLigne => avec_moodix(etat, |_, _| Box::pin(async { Ok(()) })),
         DeLaPage::Connecter { service } => connecter(etat, service),
         DeLaPage::Rouvrir => {
-            let faux = moodix_distants::adresses::Adresses::du_lancement() != moodix_distants::adresses::Adresses::officielles();
+            let faux = moodix_distants::adresses::Adresses::du_lancement()
+                != moodix_distants::adresses::Adresses::officielles();
             if let Some(page) = garde(&etat.page_de_connexion).clone()
                 && !faux
             {
@@ -691,13 +698,20 @@ fn installer(etat: &Arc<Etat>, bureau: bool, dictee: bool) {
     options.bureau = bureau;
     options.ancien = garde(&etat.ancien).as_ref().map(|(d, _)| d.clone());
     let emplacements = garde(&etat.emplacements).clone();
-    let creation = garde(&etat.bilan).as_ref().is_some_and(|b| b.creation.oui);
-    let mut choix = installation::interrompue(&emplacements.programme)
-        .map(|journal| journal.choix)
-        .unwrap_or_else(|| options.choix(emplacements, creation));
-    choix.dictee = dictee && !options.sans_moteurs;
     let pour = etat.clone();
     etat.execution.spawn(async move {
+        // La machine reconnue d'abord : sans elle, on ne sait pas si Python sert ici.
+        for _ in 0..120 {
+            if garde(&pour.bilan).is_some() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+        let creation = garde(&pour.bilan).as_ref().is_some_and(|b| b.creation.oui);
+        let mut choix = installation::interrompue(&emplacements.programme)
+            .map(|journal| journal.choix)
+            .unwrap_or_else(|| options.choix(emplacements, creation));
+        choix.dictee = dictee && !options.sans_moteurs;
         let provenance = match assistant::provenance(&options).await {
             Ok(provenance) => provenance,
             Err(probleme) => return pour.erreur(&probleme),
@@ -709,6 +723,9 @@ fn installer(etat: &Arc<Etat>, bureau: bool, dictee: bool) {
         let parcours = Parcours::new(choix, provenance, avis);
         *garde(&pour.parcours) = Some(parcours.clone());
         parcours.lancer();
+        if let Some((modele, conseil)) = garde(&pour.modele_en_attente).take() {
+            parcours.choisir_modele(modele, conseil);
+        }
         // La dernière vue toujours dite, même entre deux envois rapprochés.
         loop {
             tokio::time::sleep(Duration::from_millis(500)).await;
@@ -754,7 +771,6 @@ fn choisir_fichier(etat: &Arc<Etat>, quoi: Fichier) {
 }
 
 fn choisir_modele(etat: &Arc<Etat>, modele: ModeleVoulu) {
-    let Some(parcours) = etat.parcours() else { return };
     let conseil = match &modele {
         ModeleVoulu::Conseille { id } => {
             let bilan = garde(&etat.bilan);
@@ -766,8 +782,13 @@ fn choisir_modele(etat: &Arc<Etat>, modele: ModeleVoulu) {
         }
         ModeleVoulu::Fichier { .. } | ModeleVoulu::EnLigne | ModeleVoulu::PlusTard => None,
     };
-    let _entre = etat.execution.enter();
-    parcours.choisir_modele(modele, conseil);
+    match etat.parcours() {
+        Some(parcours) => {
+            let _entre = etat.execution.enter();
+            parcours.choisir_modele(modele, conseil);
+        }
+        None => *garde(&etat.modele_en_attente) = Some((modele, conseil)),
+    }
 }
 
 type Tache = std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), Probleme>> + Send>>;
@@ -777,9 +798,17 @@ fn avec_moodix(
     etat: &Arc<Etat>,
     faire: impl FnOnce(Arc<crate::configuration::Moodix>, Arc<Etat>) -> Tache + Send + 'static,
 ) {
-    let Some(parcours) = etat.parcours() else { return };
     let pour = etat.clone();
     etat.execution.spawn(async move {
+        let mut parcours = pour.parcours();
+        for _ in 0..120 {
+            if parcours.is_some() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            parcours = pour.parcours();
+        }
+        let Some(parcours) = parcours else { return };
         let moodix = match parcours.moodix().await {
             Ok(moodix) => moodix,
             Err(probleme) => return pour.erreur(&probleme),

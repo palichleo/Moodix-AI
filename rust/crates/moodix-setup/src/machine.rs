@@ -200,7 +200,10 @@ pub fn place_libre(chemin: &Path) -> Option<(u64, u64)> {
     // Une compilation de mise au point peut dire moins de place qu'il n'y en a (`MOODIX_INSTALLEUR_LIBRE`, en
     // octets) : le disque plein s'essaie sans remplir un disque.
     #[cfg(debug_assertions)]
-    if let Some(libre) = std::env::var("MOODIX_INSTALLEUR_LIBRE").ok().and_then(|l| l.parse::<u64>().ok()) {
+    if let Some(libre) = std::env::var("MOODIX_INSTALLEUR_LIBRE")
+        .ok()
+        .and_then(|l| l.parse::<u64>().ok())
+    {
         return Some((libre, 495 << 30));
     }
     let mut ici = chemin.to_path_buf();

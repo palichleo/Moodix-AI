@@ -107,6 +107,8 @@ select.saisie { font: 400 13px Inter, sans-serif; padding: 0 10px; }
 .journal { flex-grow: 1; min-height: 0; border: 1px solid #26262B; border-radius: 6px; background: #0A0A0C; padding: 12px 14px; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; gap: 3px; font: 400 12px/18px 'JetBrains Mono', monospace; user-select: text; }
 .journal div { color: #85847F; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none; }
 .journal div:last-child { color: #EDEAE4; }
+.echec svg { flex: none; }
+.echec.serre { padding: 8px 12px; }
 .echec { padding: 14px 16px; border: 1px solid #5A3A30; border-radius: 8px; background: #17110F; display: flex; align-items: center; gap: 14px; flex: none; }
 .echec .mots span:last-child { font-size: 12px; color: #C9C6C0; }
 /* Les écrans au centre. */
@@ -177,7 +179,7 @@ const T = {
   destAutre: n => `Vos messages partiront chez ${n}.`,
   raisons: { chatgpt: 'Terminez la connexion pour continuer', claude: 'Collez une clé valide pour continuer', openrouter: 'Connectez-vous pour continuer', autre: 'Donnez l’adresse et le nom du modèle' },
   enCours: 'Connexion en cours dans votre navigateur…', rouvrir: 'Rouvrir la page', annuler: 'Annuler',
-  seConnecter: 'Se connecter', connecte: m => m ? `Connecté : ${m}` : 'Connecté', deconnecter: 'Se déconnecter',
+  seConnecter: 'Se connecter', parNavigateur: 'La connexion s’ouvre dans votre navigateur.', connecte: m => m ? `Connecté : ${m}` : 'Connecté', deconnecter: 'Se déconnecter',
   cle: 'Clé', cleRefusee: 'Cette clé est refusée. Vérifiez-la dans la Console.', cleVerifiee: 'Vérification de la clé…',
   console: 'Ouvrir la Console', service: 'Service', nomModele: 'Nom exact du modèle', adresse: 'Adresse',
   cleFacultative: 'Facultative pour un serveur local', voit: 'Il voit les images',
@@ -319,7 +321,7 @@ const ECRANS = {
       const c = d[service] ?? {};
       if (c.connected) { pret = true; return connecte(T.connecte(c.email), service); }
       if (c.pending) return `<div class="etat">${ICONES.tourne}<span style="flex-grow:1">${T.enCours}</span></div><div style="display:flex;gap:8px">${bouton('act', T.rouvrir, 'rouvrir')}${bouton('act nu', T.annuler, 'annuler-connexion')}</div>`;
-      return `${c.error ? `<span class="petit erreur">${e(c.error)}</span>` : ''}<div style="display:flex;gap:8px">${bouton('act plein', T.seConnecter, 'connecter')}</div>`;
+      return `<div class="etat"><span style="flex-grow:1" class="${c.error ? 'erreur' : 'doux'}">${e(c.error || T.parNavigateur)}</span></div><div style="display:flex;gap:8px">${bouton('act plein', T.seConnecter, 'connecter')}</div>`;
     };
     if (s === 'chatgpt' || s === 'openrouter') panneau = tete + navigateur(s);
     else if (s === 'claude') {
@@ -353,7 +355,7 @@ const ECRANS = {
     const ligne = v.fini ? T.fini : enCours ? T.etapes[enCours.element] : T.attente;
     const echecs = v.elements.filter(l => l.etat === 'echec' && !v.annulee);
     if (echecs.length && !etat.detailsTouches) etat.details = false;
-    const cadres = echecs.map(l => `<div class="echec" role="alert">${ICONES.alerte}<span class="mots"><span class="nom">${T.echecs[l.element]}</span><span>${e(premiere(l.raison))}${l.element === 'programme' ? '' : ' ' + T.resteContinue}</span></span>` +
+    const cadres = echecs.map(l => `<div class="echec${echecs.length > 3 ? ' serre' : ''}" role="alert">${ICONES.alerte}<span class="mots"><span class="nom">${T.echecs[l.element]}</span><span>${e(premiere(l.raison))}${l.element === 'programme' ? '' : ' ' + T.resteContinue}</span></span>` +
       (l.element === 'moteur-chat' ? bouton('act', T.localiserLlama, 'localiser-llama') : '') +
       `<button class="act plein" data-a="reessayer" data-id="${l.element}">${T.reessayer}</button></div>`).join('');
     const lignes = (v.journal ?? []).slice(-22).map(t => `<div>${e(t)}</div>`).join('');
