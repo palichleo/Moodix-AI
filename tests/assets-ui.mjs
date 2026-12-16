@@ -1499,7 +1499,53 @@ test('(0.6.612) the bar of the actions: (0.6.914) icon and name each, Refaire at
   $('original-dialog').close();
 });
 
-test('(0.6.612) Animer from the window: its round fills, its take heads the fil in Flux, then its place', async t => {
+test('Animer garde la prise intacte et laisse le Studio suivre la vidéo', async t => {
+  const run = (id, minute, take) => ({
+    ...native(id),
+    createdAt: new Date(Date.UTC(2026, 11, 5, 10, minute)).toISOString(),
+    outputs: [{ source: { filename: id + '.png' }, thumbUrl: '/thumbs/' + id, take }],
+  });
+  const runs = [run('a9', 30, 9), run('a8', 20, 8)];
+  let finish = null,
+    progress = null;
+  const asked = [];
+  const { ui, $, notices } = await fixture(t, {
+    projects: { p: runs },
+    gallery: () => new Response(new Blob(['png'], { type: 'image/png' })),
+    describe: () => ({ project: 'P', title: 'Des phares', projectId: 'p', open() {} }),
+    verbs: { animate: ['image'], upscale: ['image'], turn: ['image'], engine: {} },
+    actions: {
+      act() {},
+      held: () => '',
+      make: (kind, record, index, options) => {
+        asked.push([kind, record.id, index]);
+        progress = options?.onProgress;
+        return new Promise(resolve => (finish = resolve));
+      },
+    },
+  });
+  const bars = () => filOf($);
+  await ui.viewOutput(runs[0], 0, undefined, { list: () => runs, at: () => 0 });
+  await tick();
+  await tick();
+  assert.deepEqual(bars().map(item => item.attributes['aria-label']), ['Prise 9', 'Prise 8']);
+  const animate = actionsOf($).find(button => button.dataset.action === 'animate');
+  animate.onclick();
+  await tick();
+  assert.deepEqual(asked, [['animate', 'a9', 0]]);
+  assert.equal(progress, undefined, 'la fenêtre ne reçoit aucun aperçu de la vidéo');
+  assert.equal(animate.marks.has('is-making'), false);
+  assert.deepEqual(bars().map(item => item.attributes['aria-label']), ['Prise 9', 'Prise 8']);
+  assert.equal($('media-zone').children.some(item => item.className === 'media-live'), false);
+  assert.equal(chainOf($).given.length, 0);
+  finish({ ...run('a10', 40, 10), mediaType: 'video' });
+  await tick();
+  assert.match(numberOf($), /9$/);
+  assert.deepEqual(notices, []);
+  $('original-dialog').close();
+});
+
+test('(0.6.612) Refaire from the window: its round fills, its take heads the fil in Flux, then its place', async t => {
   const run = (id, minute, take) => ({
     ...native(id),
     createdAt: new Date(Date.UTC(2026, 11, 5, 10, minute)).toISOString(),
@@ -1530,19 +1576,19 @@ test('(0.6.612) Animer from the window: its round fills, its take heads the fil 
   await tick();
   await tick();
   assert.deepEqual(bars().map(item => item.attributes['aria-label']), ['Prise 9', 'Prise 8']);
-  const animate = actionsOf($).find(button => button.dataset.action === 'animate');
-  animate.onclick();
-  await tick();
-  assert.deepEqual(asked, [['animate', 'a9', 0]]);
-  // Its button: the round that fills in the place of its icon, busy; Refaire waits meanwhile, and says why.
-  assert.deepEqual(
-    [animate.marks.has('is-making'), animate.attributes['aria-busy'], animate.title],
-    [true, 'true', 'Animation en cours'],
-  );
-  assert.equal(animate.children[0].children[0].className, 'media-ring');
   const remake = actionsOf($)[0];
+  remake.onclick();
+  await tick();
+  assert.deepEqual(asked, [['remake', 'a9', 0]]);
+  // Its button: the round that fills in the place of its icon, busy; Animer waits meanwhile, and says why.
   assert.deepEqual(
-    [remake.attributes['aria-disabled'], remake.title.split('\n')[1]],
+    [remake.marks.has('is-making'), remake.attributes['aria-busy'], remake.title],
+    [true, 'true', 'Nouvelle prise en cours'],
+  );
+  assert.equal(remake.children[0].children[0].className, 'media-ring');
+  const animate = actionsOf($).find(button => button.dataset.action === 'animate');
+  assert.deepEqual(
+    [animate.attributes['aria-disabled'], animate.title.split('\n')[1]],
     ['true', 'Attendez la fin de la génération en cours.'],
   );
   progress('Génération…', 0.5);
@@ -1559,18 +1605,18 @@ test('(0.6.612) Animer from the window: its round fills, its take heads the fil 
   assert.equal(live().hidden, true);
   bars()[0].onclick();
   assert.equal(live().hidden, false);
-  animate.onclick();
+  remake.onclick();
   await tick();
-  assert.equal(notices.at(-1), 'Animation en cours.');
+  assert.equal(notices.at(-1), 'Nouvelle prise en cours.');
   assert.equal(asked.length, 1, 'one making at a time');
   // (0.6.613) What it gave: the take being made, in the colours of Flux, at the right of the chain.
   const given = () => chainOf($).given;
-  assert.deepEqual(given().map(chip => chip.attributes['aria-label']), ['Prise en cours (Animée)']);
+  assert.deepEqual(given().map(chip => chip.attributes['aria-label']), ['Prise en cours (Refaite)']);
   assert.equal(given()[0].className, 'media-chain-item is-making');
   // Made: listed again, the new take in the place of its square; the button as it was.
   runs.unshift({
     ...run('a10', 40, 10),
-    mediaType: 'video',
+    mediaType: 'image',
     parameters: { ...native('a10').parameters, references: [{ role: 'start_image', output_id: 'a9' }] },
   });
   finish(runs[0]);
@@ -1578,7 +1624,7 @@ test('(0.6.612) Animer from the window: its round fills, its take heads the fil 
   await tick();
   await tick();
   assert.deepEqual(bars().map(item => item.attributes['aria-label']), ['Prise 10', 'Prise 9', 'Prise 8']);
-  // (16/12) The video made is the one shown: carried to it, its image was still looked at.
+  // The take made is the one shown: carried to it, its image was still looked at.
   assert.equal(bars()[0].marks.has('is-shown'), true);
   assert.match(numberOf($), /10$/);
   $('original-dialog').close();

@@ -9,23 +9,13 @@ Coche et déplace en bas ce qui est fait, dans le même enregistrement que le co
       « keeps the cases of the panel »). Elle part quand Moodix AI propose un AUTRE modèle qui ne prend pas d'image. À décider
       avec Léo : la garder grisée.
 
-## Prises
-
-
-## « Animer » (**gros**)
-
-- [x] Voir la vidéo se créer en direct dans la fenêtre des prises. Fait : une fois créée, la fenêtre passe dessus toute seule.
-      Reste : pouvoir s'y rendre PENDANT la création (`public/media-window.mjs`, l'entrée `making` du fil, et l'image en
-      cours de `public/live-preview.mjs`).
-- [x] Résolution trop basse : pouvoir la choisir avant. Faire une maquette d'abord.
-
-## Archives
-
-
-## Champs de texte
-
-
 ## Fait
+
+- [x] « Animer » depuis la fenêtre des prises ou le Studio. Après le choix de résolution, fermer la fenêtre
+      et suivre la nouvelle vidéo dans le Studio comme une création du chat, sans confirmation supplémentaire.
+      « Refaire » garde son aperçu dans la fenêtre.
+- [x] LTX conserve la taille demandée lors du passage en qualité finale. La vidéo de 126 s du 16 décembre
+      était en 1280 × 1280. Pour ce format carré, le choix 720p correspond à 768 × 768 dans le Studio.
 
 - [x] « ‹ Chat » dans la ligne du résumé : à retirer, l'onglet Chat suffit (`public/studio-explain.mjs`).
 - [x] « Proposition · Une image en 1:1 avec Krea 2 » mange le haut de l'image : à mettre en plein milieu du média à créer.
@@ -46,8 +36,8 @@ d'une prise, qui n'a pas encore le sien.
       quand le modèle ne voit pas les images.
 - [x] Depuis le Studio : passer dans Vidéo, l'image en départ et le prompt trouvé par le modèle, sans confirmation.
 
-Tout est écrit au 16/12, et vérifié par les essais et le contrôle d'interface. À confirmer par Léo avec une VRAIE création :
-« Animer » (la file d'attente, la résolution choisie, la vidéo en direct dans la fenêtre des prises, depuis le Studio aussi).
+À vérifier sur la carte de Léo avec son accord. Animer la même image sur cinq secondes en 720p, contrôler
+les dimensions et chronométrer la création. Les essais simulés ne permettent pas de prédire une durée.
 
 ## La règle d'une proposition (Léo, 16/12)
 

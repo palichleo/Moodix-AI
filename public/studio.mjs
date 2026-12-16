@@ -600,6 +600,8 @@ export function setupStudio({
   recoverGPU = async () => {},
   // The mark of Moodix AI drawn with a mask of its own (app.js, moodixMark): it breathes.
   mark = null,
+  // Faux pour un fichier déposé ou un modèle sans vision. Le mouvement reste alors à écrire.
+  onAnimate = () => false,
   // (0.6.602) A take made here (its record): the pill of the conversation says it for a second.
   onMade = () => {},
   // (0.6.602) What the user looks at changed (a take clicked, a take of the bobine set in the panel): the context of
@@ -6307,6 +6309,16 @@ export function setupStudio({
         releasing = null;
       });
   }
+  // Une prise indépendante, même quand la bobine ou une autre prise occupait l’écran.
+  function newTakeScreen() {
+    if (screenOn === 'reel') montage.hush?.();
+    dropElement();
+    watched = bare = null;
+    screenOn = 'media';
+    sayScreen();
+    // (0.6.868) Asked from a take looked at: what it makes stays a take of its own (the bobine sets it again, reelActions).
+    reelSwap = null;
+  }
   /**
    * An action on the take on the screen (output-actions.mjs): Prolonger and Animer set the Studio as
    * before; Agrandir et affiner and Interpoler are made at once, from that take.
@@ -6317,12 +6329,7 @@ export function setupStudio({
     if (proposal) return notice('Moodix AI est en train de proposer');
     // (0.6.600) The page takes the take: the screen shows what it makes of it, no longer the take looked at. A take of
     // the bobine set in the panel is let go first.
-    dropElement();
-    watched = bare = null;
-    screenOn = 'media';
-    sayScreen();
-    // (0.6.868) Asked from a take looked at: what it makes stays a take of its own (the bobine sets it again, reelActions).
-    reelSwap = null;
+    newTakeScreen();
     if (id === 'reangle') return reangleImage(record);
     if (id === 'animate') return animateImage(record);
     if (id === 'object') return objectFrom(record);
@@ -7735,10 +7742,15 @@ export function setupStudio({
    * Studio shows the settings it is made with, not those it had (the last take, the image of a series
    * before it); its take, once there, gives them as any take does (settled).
    */
-  function followAgain(request = null) {
+  function followAgain(request = null, { animate = false } = {}) {
     if (holds()) return false;
     // (A take of the Chat it followed: the Studio as it was first.)
     if (working?.chat) unfollow();
+    if (animate) {
+      leaveLook();
+      newTakeScreen();
+      failure = '';
+    }
     holdAt();
     const shown = request ? showRequest(request) : null;
     // (0.6.181) `place`: asked in the Bobine, where it goes there (the server kept it with its job).
@@ -8242,9 +8254,12 @@ export function setupStudio({
    * proposal of Moodix AI waits.
    */
   function animateImage(record) {
+    if (!record) return;
     const target = animation();
     if (!target || working) return;
     if (proposal) return notice('Moodix AI est en train de proposer');
+    // Les fichiers déposés et les modèles de chat sans vision gardent le départ manuel.
+    if (onAnimate(record)) return;
     const { video } = target,
       draft = drafts.video;
     // Where it flies from: the picture of the screen (the take of Image), before Vidéo is drawn.
@@ -12149,6 +12164,13 @@ export function setupStudio({
     // (0.6.558, relecture A3) Whether the proposal asks a question: a « oui » answers it then, it starts nothing.
     asking: () => Boolean(proposal?.question),
     followAgain,
+    // Pour Animer, le Studio suit déjà la lecture de l’image quand les réglages vidéo arrivent.
+    followRequest(request) {
+      if (!working?.external || working.chat || working.shown) return;
+      working.asked = request;
+      showLate();
+      render();
+    },
     busyChanged,
     follow,
     settled,

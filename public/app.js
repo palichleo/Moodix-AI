@@ -5446,9 +5446,7 @@ const assetsUI = setupAssets({
       open: () => requestSettingsClose(() => loadConversation(record.conversationId)),
     };
   },
-  // (0.6.612) The actions of the bar of its window: those that open their page in the Studio, the window closed, as
-  // before (actOnTake; « Changer la caméra » of an image: turnInStudio); Animer and Refaire made at once, the window
-  // open (makeFromWindow).
+  // Animer rejoint le Studio après le choix de résolution. Refaire reste dans la fenêtre.
   actions: {
     act: (record, index, id) => {
       $('original-dialog').close();
@@ -5546,11 +5544,17 @@ projectUI.useArchives(libraryUI.threadChoice);
 $('original-dialog').addEventListener('close', () => {
   if (state.view === 'library') void libraryUI.refresh();
 });
+function animateTake(record, index = record.outputIndex ?? 0) {
+  if (!record.conversationId || record.resource || windowMakeHeld('animate')) return false;
+  void makeFromWindow('animate', record, index).catch(error => notice(error.message));
+  return true;
+}
 /**
  * (0.6.256, lot 4 of the Studio) A button of a take: Agrandir and Interpoler prepare their page in the Studio, as
  * « Changer la caméra » does (the take in hand, its button waits there); the others as before (runOutputAction).
  */
 function actOnOutput(record, index, action) {
+  if (action === 'animate' && animateTake(record, index)) return;
   if (CAST_KINDS[action]) return castInWindow(record, index, CAST_KINDS[action]);
   if (action !== 'upscale' && action !== 'interpolate') return runOutputAction(record, index, action);
   // (0.6.260) The Studio making a take: said where the button was pressed, and the page stays (it went to the
@@ -5596,11 +5600,7 @@ function actOnTake(record, index, action) {
 function actInStudio(record, action) {
   // Animer of an image: the Studio on screen, the prompt written by Moodix AI from the image, made at once in Vidéo. With
   // a chat model that does not see images, the page Vidéo with the image as its start, to write by hand.
-  if (action === 'animate' && record.mediaType === 'image' && !windowMakeHeld('animate'))
-    return closeChat()
-      .then(() => revealStudio())
-      .then(() => makeFromWindow('animate', record, record.outputIndex ?? 0))
-      .catch(error => notice(error.message));
+  if (action === 'animate' && animateTake(record)) return;
   const busy = studioUI.finishBlocked?.();
   if (busy) return void notice(busy);
   return closeChat()
@@ -5677,13 +5677,7 @@ function windowMakeHeld(kind) {
     return 'Le modèle de chat ne voit pas les images : choisissez-en un qui les voit pour animer.';
   return '';
 }
-/**
- * (0.6.612) « Animer » and « Refaire » of the window of a take (media-window.mjs; claude_design/fenetre-media-plan.md,
- * § 4 and § 5): made at once, without a question, in the conversation of the take (opened behind the window when it is
- * not the one shown), written there as a creation of the Studio (runInStudio); the window stays open and follows it
- * (`onProgress`). Animer first brings the chat model back when the Studio let it go: it writes the prompt from the
- * image. Resolves with the take made, null when nothing was made (stopped); a refusal is thrown in the user's words.
- */
+// La résolution est choisie avant de quitter la prise. Annuler laisse la fenêtre en place.
 const ANIMATE_KEY = 'moodix-animer-resolution';
 async function askAnimateResolution() {
   const chosen = await askMenu({
@@ -5704,13 +5698,18 @@ async function makeFromWindow(kind, record, index, { onProgress = () => {} } = {
   const held = windowMakeHeld(kind);
   if (held) throw Error(held);
   // Animer: its resolution first (it was always made as a small draft), the last one chosen under the keys.
-  const resolution = kind === 'animate' ? await askAnimateResolution() : '';
-  if (resolution === null) return null;
+  const animate = kind === 'animate';
+  const resolution = animate ? await askAnimateResolution() : '';
+  if (animate && !resolution) return null;
   const talkId = record.conversationId;
   if (!talkId) throw Error('Cette prise n’est dans aucune conversation.');
+  if (animate && $('original-dialog').open) $('original-dialog').close();
   // Its turn: what is under way ends first, the page stays free meanwhile.
   for (let said = false; windowMakeWaits(); said = true) {
-    if (!said) onProgress('En attente…', null);
+    if (!said) {
+      if (animate) notice('En attente…');
+      else onProgress('En attente…', null);
+    }
     if (state.closingApp) return null;
     await new Promise(resolve => setTimeout(resolve, 300));
   }
@@ -5720,13 +5719,21 @@ async function makeFromWindow(kind, record, index, { onProgress = () => {} } = {
   }
   if (!mayBeginBeside()) return null;
   state.generating = true;
-  const work = beginWork('action', talkId);
+  const project = state.projectId || 'inbox';
+  const work = beginWork(animate ? 'studio' : 'action', talkId);
   state.controller = new AbortController();
   const signal = state.controller.signal;
   turnActions();
   updateControls();
+  let following = false;
   try {
-    if (kind === 'animate') {
+    if (animate) {
+      await closeChat();
+      await revealStudio();
+      if (signal.aborted || !shownHere(talkId)) return null;
+      following = studioUI.followAgain(null, { animate: true });
+      if (!following) throw Error(studioUI.finishBlocked() || 'Attendez la fin de la génération en cours.');
+      onProgress = studioUI.follow;
       onProgress('Moodix AI regarde l’image…', null);
       await waitForModel(api, signal, status => {
         state.status = status;
@@ -5735,8 +5742,8 @@ async function makeFromWindow(kind, record, index, { onProgress = () => {} } = {
     }
     let proposal = await (
       await api(
-        kind === 'animate' ? 'tools/animate' : 'tools/remake',
-        { conversationId: talkId, project: state.projectId || 'inbox', id: record.id, ...(index ? { index } : {}) },
+        animate ? 'tools/animate' : 'tools/remake',
+        { conversationId: talkId, project, id: record.id, ...(index ? { index } : {}) },
         { signal },
       )
     ).json();
@@ -5747,12 +5754,18 @@ async function makeFromWindow(kind, record, index, { onProgress = () => {} } = {
       proposal = await (
         await api('tools/revise', { requestId: proposal.requestId, approvalToken: proposal.approvalToken, edits }, { signal })
       ).json();
+    if (following) studioUI.followRequest(proposal);
     const result = await runInStudio(proposal, { signal, conversationId: talkId, onProgress });
+    if (following) {
+      following = false;
+      await studioUI.settled(result);
+    }
     if (result.record || result.failed) state.status = await (await api('status')).json();
     if (result.record) return result.record;
     if (result.cancelled || signal.aborted) return null;
     throw Error(result.error || 'La génération a échoué.');
   } catch (error) {
+    if (following) await studioUI.settled({ error: signal.aborted ? 'Génération arrêtée.' : error.message });
     if (signal.aborted) return null;
     throw error;
   } finally {
@@ -5760,7 +5773,7 @@ async function makeFromWindow(kind, record, index, { onProgress = () => {} } = {
     // Its controller ends with it, as after an action on a take (runOutputAction).
     state.controller = null;
     endWork(work);
-    state.studio?.invalidate?.();
+    if (!animate) state.studio?.invalidate?.();
     turnActions();
     updateControls();
   }
@@ -5887,6 +5900,7 @@ const studioUI = setupStudio({
   afterMove,
   // (0.6.602, l'atelier, étape 2) A take made, said by the pill of the conversation in the bar; what the user looks at,
   // the context of what is said.
+  onAnimate: animateTake,
   onMade: record => state.corner?.made(record),
   onLooked: looked => state.corner?.looked(looked && { ...looked, from: 'studio' }),
   // (0.6.811) Its screen changed: what was looked at is on it, or no longer (its picture under a grey veil).

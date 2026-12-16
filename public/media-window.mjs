@@ -20,7 +20,7 @@
  * the card) or the key I opens it, the box going 230 px to the left, the takes beside it gone.
  *
  * (0.6.612) The bar of its actions (planches Image, Vidéo, Animer): each its icon and its name, its phrase under the
- * pointer, Refaire at the right; Animer and Refaire are made from the window itself, which stays open: the button
+ * pointer, Refaire at the right; Refaire runs in the window: the button
  * shows the round that fills, the take being made heads the takes of its conversation in the fil, in the colours of Flux.
  */
 import { comparedSource, imageCompare, loadSource } from './image-compare.mjs';
@@ -168,7 +168,7 @@ export function childrenOf(runs, record, index = 0) {
 /**
  * (0.6.612) The actions of a take (planches Image, Vidéo, Animer): their name, their drawing, the verb the server says a
  * model here can do (GET /api/tools/actions), and why they are greyed when none does. `made`: made from the window
- * itself (Animer, Refaire), `busy` said while it is; the others open their page. (0.6.914, « voir une prise », étape 4)
+ * itself (Refaire), `busy` said while it is; the others open their page. (0.6.914, « voir une prise », étape 4)
  * Their bubble says their name, and why when greyed: no phrase of help. « Changer la caméra » is « Changer d’angle »
  * everywhere (his answer of 14/12). `object`: what is done to an object in 3D here (it was on the object).
  */
@@ -208,7 +208,6 @@ export const TAKE_ACTIONS = {
     glyph: 'animate',
     verb: 'animate',
     made: true,
-    busy: 'Animation en cours',
     missing: () => 'Aucun modèle vidéo ne part d’une image.',
   },
   // (0.6.843, « Pas assez mis en valeur ») An image in the Distribution of its project. (0.6.897, Léo le 13/12) Its
@@ -289,7 +288,7 @@ export function setupMediaWindow({
     promptOpen = false,
     // (0.6.612) The buttons of the bar of the actions of the take shown: { id, button, mark, record, index, media }.
     actionButtons = [],
-    // (0.6.612) What Animer or Refaire makes from this window until its take is made, kept when the window closes:
+    // (0.6.612) What Refaire makes from this window until its take is made, kept when the window closes:
     // { kind, key (the take it is made from), conversationId, project, fraction }.
     making = null,
     // (0.6.613) « A donné » of the take shown: { title, pieces, record, index, version, made }, and the round of the
@@ -573,7 +572,7 @@ export function setupMediaWindow({
     const paint = pixels => parts.key === entry.key && paintLight(canvas, pixels, CARD_LIGHT.width, CARD_LIGHT.height);
     if (cardLights.has(entry.key)) return void paint(cardLights.get(entry.key));
     paint(null);
-    // A take just made (Animer): its thumbnail comes a moment after it. Asked again while it is shown, or its ground
+    // A take just made (Refaire): its thumbnail comes a moment after it. Asked again while it is shown, or its ground
     // stayed black.
     const ask = tries =>
       idle(
@@ -724,7 +723,7 @@ export function setupMediaWindow({
    * The fil of the thread (the maquette): its takes as squares of 30 px, the newest at the left, at 42 %; the take
    * shown whole, ×1.16, the small line of ivory under it gliding from one to the next (0.42 s); seven sharp, one blurred
    * more at each side when there are more (filWindow: nine at most in the page, whatever the count). The take being
-   * made (Animer, Refaire) heads the takes of its conversation in the colours of Flux: not a take to go to. The take
+   * made (Refaire) heads the takes of its conversation in the colours of Flux: not a take to go to. The take
    * shown is the only square the Tab key stops on; ← → go to the others. (0.6.921, son idée du 14/12) It goes on into
    * the conversations beside it as the thread does, without their names at its ends.
    */
@@ -785,7 +784,7 @@ export function setupMediaWindow({
     return element;
   }
   /**
-   * (0.6.612) The take Animer or Refaire is making (planche Animer): at the head of the takes of its conversation in the
+   * (0.6.612) The take Refaire is making (planche Animer): at the head of the takes of its conversation in the
    * thread, until its take is listed in its place. Not a take: the turns pass it by.
    */
   function placeMaking() {
@@ -1077,8 +1076,8 @@ export function setupMediaWindow({
   }
   /**
    * (0.6.613, plan § 6) The lineage of the take: what it was made from (its pieces, the draft it is the final version of,
-   * the take it was made again from), and what was made from it (the takes of its project that name it; while Animer
-   * or Refaire makes one from it, that one in the colours of Flux). (0.6.915) A chain of pictures (the maquette): at the
+   * the take it was made again from), and what was made from it (the takes of its project that name it; while Refaire
+   * makes one from it, that one in the colours of Flux). (0.6.915) A chain of pictures (the maquette): at the
    * left what it comes from, one under the other (« D'un prompt seul » when nothing), in the middle « Cette prise »,
    * at the right what it gave, grey chevrons between them; each picture opens its take.
    */
@@ -1162,7 +1161,7 @@ export function setupMediaWindow({
     const chip = node('button', 'media-chain-item is-making'),
       flux = node('span', 'media-chain-box is-flux'),
       ring = progressRing(),
-      role = making.kind === 'animate' ? 'Animée' : 'Refaite';
+      role = 'Refaite';
     chip.type = 'button';
     flux.append(ring.element);
     ring.set(Math.max(0.04, making.fraction || 0));
@@ -2183,7 +2182,7 @@ export function setupMediaWindow({
       }
     }
   }
-  /** An action pressed: said why when it cannot be done; its page opened; Animer and Refaire made from here. */
+  /** An action pressed: said why when it cannot be done; its page opened; Refaire made from here. */
   async function press(id, record, index, media) {
     const action = TAKE_ACTIONS[id];
     if (making && making.kind === id && making.key === takeKey(record, index)) return void notice(action.busy + '.');
@@ -2201,6 +2200,15 @@ export function setupMediaWindow({
       return void paintCast();
     }
     if (!action.made) return void actions?.act?.(record, index, id);
+    // Animer confie la nouvelle prise au Studio. Seul Refaire occupe la fenêtre et son fil.
+    if (id === 'animate') {
+      try {
+        await actions.make(id, record, index);
+      } catch (error) {
+        if (error?.name !== 'AbortError' && error?.message) notice(error.message);
+      }
+      return;
+    }
     await make(id, record, index);
   }
   // (0.6.897) ------------------------------------------------------------ the sheet of a character or of a place
@@ -2283,7 +2291,7 @@ export function setupMediaWindow({
     if (castOn) cast.close();
   }
   /**
-   * Animer or Refaire, made at once (claude_design/fenetre-media-plan.md, § 4 and § 5), the window open: its button
+   * Refaire, made at once (claude_design/fenetre-media-plan.md, § 4 and § 5), the window open: its button
    * shows the round that fills, its take heads its conversation in the fil in the colours of Flux until it is made
    * and listed in its place. Made or not, the window is free again; a refusal is said in the bubble of the page.
    */

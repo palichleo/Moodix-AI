@@ -14709,3 +14709,131 @@ test('the resolution chosen for Animer: the size of that step in the format of t
     page.restore();
   }
 });
+
+test('Animer ouvre le Studio, suit la vidéo sans confirmation et garde une nouvelle prise dans la conversation', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const { runInNewContext } = await import('node:vm');
+  const app = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const part = (start, end) => app.slice(app.indexOf(start), app.indexOf(end, app.indexOf(start)));
+  const { clip, request } = proposalOf({ prompt: lighthouse.prompt });
+  const source = {
+    id: 'image', conversationId: 'c1', mediaType: 'image',
+    outputs: [1, 2, 4].map(take => ({ originalUrl: '/' + take + '.png', take })),
+  };
+  const page = await studioPage({ create_image: [still], create_video: [clip] }, {}, { runs: [source] });
+  const { body, studio } = page;
+  // Le navigateur retrouve par son id la ligne du Studio à chaque nouvelle étape.
+  Object.defineProperty(page.page, 'studio-progress', { get: () => body.find('studio-progress')[0] });
+  studio.watchTake(source);
+  studio.lookAtBobine();
+  const dialog = { open: true, close() { this.open = false; } };
+  const state = { studio, view: 'archives', historyItems: [{ id: 'c1' }], messages: [{ role: 'user', content: 'Une image' }] };
+  let resolution = null, made = 0, fail = false, size, waiting = false;
+  const notices = [];
+  const noop = () => {};
+  const context = {
+    AbortController, state, studioUI: studio, windowMakeHeld: () => '', windowMakeWaits: () => waiting,
+    notice: message => notices.push(message),
+    setTimeout: resolve => {
+      assert.equal(dialog.open, false);
+      assert.equal(state.generating, undefined);
+      waiting = false;
+      resolve();
+    },
+    askAnimateResolution: () => resolution, shownHere: id => id === 'c1', mayBeginBeside: () => true,
+    $: id => id === 'original-dialog' ? dialog : {}, closeChat: noop,
+    revealStudio: () => { state.view = 'studio'; }, beginWork: noop, endWork: noop,
+    updateControls: noop, turnActions: noop, waitForModel: async () => {
+      assert.equal(dialog.open, false);
+      assert.equal(state.view, 'studio');
+      assert.equal(page.page.atelier.dataset.screen, 'media');
+      assert.equal(body.find('studio-stop').length, 1);
+      if (fail === 'stop') state.controller.abort();
+      if (fail) throw Error('Modèle indisponible');
+    },
+    api: async (route, data) => {
+      if (route === 'status') return { json: () => ({}) };
+      if (route === 'tools/animate') {
+        assert.deepEqual([data.conversationId, data.id, data.index], ['c1', 'image', 2]);
+        return { json: () => request };
+      }
+      assert.equal(route, 'tools/revise');
+      const { stage, width, height } = data.edits;
+      assert.equal(stage, 'final');
+      size = { width, height };
+      return { json: () => ({ ...request, resolution: size, plan: { ...request.plan, stage, parameters: { ...request.plan.parameters, ...size } } }) };
+    },
+    workflowsUI: { requestTool: async (proposal, signal, progress, image, options) => {
+      made++;
+      assert.equal(options.confirmed, true);
+      assert.equal(options.review, false);
+      assert.equal(options.studio, true);
+      assert.equal(studio.proposing(), false);
+      assert.equal(body.dataset.mode, 'video');
+      assert.equal(page.prompt().value, lighthouse.prompt);
+      assert.deepEqual(proposal.resolution, size);
+      assert.equal(resolutionShown(body).size, size.width + ' × ' + size.height);
+      progress('Étape 4 sur 8', 0.5, null, { ms: 12000, running: true });
+      assert.equal(body.find('studio-progress')[0].textContent, 'Étape 4 sur 8');
+      assert.equal(body.find('studio-elapsed')[0].textContent, '12 s');
+      const record = { ...lighthouse, parameters: { ...lighthouse.parameters, ...size } };
+      page.runs.push(record);
+      return { record, content: 'Vidéo' };
+    } },
+    STUDIO_NOTE: '', messagesOf: noop, holderOf: () => state, layoutSaid: value => value,
+    assistantMessage: () => ({ body: { replaceChildren: noop }, article: { remove: noop } }),
+    generationUI: { mount: () => ({ progress: noop, finish: noop }) }, archiveMessages: list => list,
+    layoutCall: call => call, persistConversation: noop, conversationTitle: () => '', contextMeter: { schedule: noop },
+    generationOver: noop, unsentNote: noop,
+  };
+  try {
+    const make = runInNewContext(part('async function runInStudio(', 'const tokenControls =') +
+      part('async function makeFromWindow(', 'const actionButtons =') + '\nmakeFromWindow', context);
+    assert.equal(await make('animate', source, 2), null);
+    assert.equal(dialog.open, true, 'fermer le menu laisse la prise ouverte');
+    assert.equal(made, 0);
+    resolution = '720p';
+    waiting = true;
+    const result = await make('animate', source, 2);
+    assert.deepEqual(notices, ['En attente…']);
+    assert.equal(result.id, lighthouse.id);
+    assert.equal(made, 1);
+    assert.deepEqual(studio.screenTake(), { take: 3, media: 'video' });
+    assert.equal(state.messages.length, 4);
+    assert.equal(state.messages[0].content, 'Une image');
+    assert.equal(state.messages[3].content, 'Vidéo');
+    assert.equal(studio.holds(), false);
+    fail = true;
+    await assert.rejects(make('animate', source, 2), /Modèle indisponible/);
+    assert.equal(studio.holds(), false);
+    assert.equal(state.generating, false);
+    fail = 'stop';
+    assert.equal(await make('animate', source, 2), null);
+    assert.equal(studio.holds(), false);
+    assert.equal(state.controller, null);
+    assert.equal(state.messages.length, 4);
+    assert.equal(made, 1);
+  } finally {
+    page.restore();
+  }
+});
+
+test('Animer depuis la barre du Studio confie la prise affichée à la création automatique', async () => {
+  const calls = [];
+  const page = await studioPage(
+    { create_image: [still], create_video: [proposalOf().clip] },
+    { 'tools/actions': () => ({ animate: ['image'] }) },
+    {
+      runs: [{ id: 'a', conversationId: 'c1', mediaType: 'image', prompt: 'Un phare', outputs: [{ originalUrl: '/a.png', take: 1 }] }],
+      extra: { onAnimate: record => calls.push(record.id) },
+    },
+  );
+  try {
+    await settle();
+    page.body.find('studio-bar-acts')[0].find('output-action-animate')[0].onclick();
+    assert.deepEqual(calls, ['a']);
+    assert.equal(page.body.dataset.mode, 'image', 'la résolution est choisie avant de changer de mode');
+  } finally {
+    page.restore();
+  }
+});
