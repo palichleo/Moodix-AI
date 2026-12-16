@@ -63,9 +63,10 @@ export function kindOf(media, cast = '') {
 }
 /**
  * (0.6.926, étape 4) The pictogram before the number of a take shown large (its window, the screen of the Studio): the
- * one of its tile, and a sound's too (on a tile, the label at its foot says it).
+ * one of its tile, a sound's and an image's too (a tile of an image writes its number alone).
  */
-export const screenKind = (media, cast = '') => (media === 'audio' && !cast ? 'pl-son' : kindOf(media, cast));
+export const screenKind = (media, cast = '') =>
+  media === 'audio' && !cast ? 'pl-son' : kindOf(media, cast) || (media === 'image' ? 'pl-image' : '');
 function paintKind(kept, icon) {
   const drawing = kindOf(kept.media, kept.card.dataset.cast);
   if (kept.kind.dataset.drawing === drawing) return;

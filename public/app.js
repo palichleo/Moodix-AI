@@ -7153,7 +7153,6 @@ const studioUI = setupStudio({
   // (0.6.841) A take deleted (the Prises, the Archives, its window): no longer the one looked at.
   onRemoved: record => state.corner?.removed(record),
   // (0.6.540) « ‹ Chat » of the summary of a proposal: back to its conversation.
-  openConversation: () => showChat(),
   // (0.6.552) The answer to the question of Moodix AI over « Générer »: a message of the conversation, alone (0.6.558).
   answer: text => answerQuestion(text),
   // A mode chosen while the Studio is not on screen: the Studio opens, in that mode.

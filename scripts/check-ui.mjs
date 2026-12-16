@@ -3728,7 +3728,7 @@ try {
           ticked: [...['kinds', 'opinions', 'formats'].map(ticked), project === 'Tous les projets' ? ['all'] : [project]],
           total: document.getElementById('library-total').textContent,
           reset: document.getElementById('library-reset').hidden,
-          shown: document.getElementById('library-shown').hidden,
+          shown: document.getElementById('library-project-name').textContent === 'Tous les projets',
           images: count('kinds', 'image'),
           videos: count('kinds', 'video'),
           dislikes: count('opinions', 'dislike'),
@@ -4071,7 +4071,7 @@ try {
         if (!seen.focus || !seen.ring) return false;
         if (seen.inner !== 'none,none,0px') wanted.push('un contour dans le champ : ' + seen.inner);
         // (0.6.875) The one radius of the page, 2 px.
-        if (seen.outer !== 'solid,2px,2px') wanted.push('le contour du champ : ' + seen.outer);
+        if (!seen.outer.startsWith('none,')) wanted.push('un gros contour autour du champ : ' + seen.outer);
         for (const what of wanted) problems.push([step, 'état', what]);
         return wanted.length === 0;
       },
@@ -10093,7 +10093,7 @@ try {
       { urlPattern: '*/api/status*', requestStage: 'Response' },
     ],
   });
-  const explained = `document.querySelector('#studio-view .studio-screen-head > .studio-explain')`;
+  const explained = `document.querySelector('#studio-view .studio-screen > .studio-explain')`;
   await run(
     'proposition de Moodix AI dans le Studio',
     async () => {
@@ -10117,7 +10117,7 @@ try {
           flows(view.querySelector('.studio-go-glass.is-asked')) && getComputedStyle(view.querySelector('.is-asked .studio-go-label')).color === 'rgb(255, 255, 255)' && flows(document.querySelector('#chat-panel .compris-validate')) &&
           explain.querySelector('.studio-explain-said')?.textContent.replace(/\\u00a0/g, ' ') ===
             ${JSON.stringify(summary)} &&
-          !!explain.querySelector('.studio-explain-back') &&
+          !view.querySelector('.studio-explain-back') &&
           head.getBoundingClientRect().height <= 41 &&
           // Its prompt takes the room of any prompt, down to the foot: no more folded, the rest of the panel empty.
           view.querySelector('#studio-prompt').clientHeight > 100 &&
@@ -10137,16 +10137,16 @@ try {
     async () => true,
     async () => {
       const wrong = await js(`(() => {
-        const explain = ${explained}, back = explain?.querySelector('.studio-explain-back'),
+        const explain = ${explained},
           line = explain?.querySelector('.studio-explain-text'), who = explain?.querySelector('.studio-explain-who'),
           kinds = document.getElementById('studio-kinds'),
           screen = document.querySelector('#studio-view .studio-frame');
-        if (!back || !line || !who || !kinds || !screen)
-          return ['absent : ' + [!back && 'retour', !line && 'ligne', !who && 'Moodix AI', !screen && 'écran'].filter(Boolean).join(', ')];
+        if (!line || !who || !kinds || !screen)
+          return ['absent : ' + [!line && 'ligne', !who && 'Moodix AI', !screen && 'écran'].filter(Boolean).join(', ')];
         const box = node => node.getBoundingClientRect(), size = node => parseFloat(getComputedStyle(node).fontSize),
           cut = line.scrollHeight > line.clientHeight + 1, l = box(line), wrong = [];
-        if (back.textContent.trim() !== 'Chat' || back.getAttribute('aria-label') !== 'Revenir à la conversation') wrong.push('« ‹ Chat »');
-        if (box(back).left < box(kinds).right) wrong.push('« ‹ Chat » sur les types');
+        const s = box(explain.parentElement);
+        if (Math.abs((l.top + l.bottom) / 2 - (s.top + s.bottom) / 2) > 2) wrong.push('pas au milieu de l’écran');
         if (Math.abs(size(who) - 10.5) >= 0.05 || getComputedStyle(who).textTransform !== 'uppercase') wrong.push('MOODIX AI en petites capitales');
         if (size(line) !== 15) wrong.push('ses mots en 15 px (lu : ' + size(line) + ')');
         if (cut ? line.dataset.tip?.replace(/\\u00a0/g, ' ') !== ${JSON.stringify(summary)} : line.dataset.tip) wrong.push('sa bulle');
@@ -10552,7 +10552,7 @@ try {
   await run('projet dans les Archives', () => projectInPanel('Sans projet'), () =>
     js(`document.body.dataset.view === 'library'
       && document.getElementById('library-project-name').textContent === 'Sans projet'
-      && document.getElementById('library-shown').textContent === 'Sans projet'`), { soon: true });
+`), { soon: true });
   // (0.6.937) « Nouvelle conversation » of the panel over the Archives: the Chat, in the project chosen there (the logo
   // did it, before it left the bar).
   await run('nouvelle conversation du projet des Archives', () => newTalk(), () =>

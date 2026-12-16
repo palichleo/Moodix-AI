@@ -5968,7 +5968,8 @@ button.message-cited-item:focus-visible {
 /* One ring for the keyboard's focus, everywhere: 2 px of --focus (it was white on the modes of
    the Studio and the projects, grey elsewhere). Where a control draws it inside itself, its offset
    stays; where it shows its focus otherwise (the message box), it has none. */
-:focus-visible {
+/* (16/12) Pas sur un champ où l'on écrit : son filet discret, celui du prompt du Studio, suffit. */
+:focus-visible:not(input, textarea, select) {
   outline-color: var(--focus) !important;
   outline-width: 2px !important;
 }
@@ -8252,33 +8253,6 @@ body:not([data-view='chat']) .resume {
   min-width: 0;
   margin: 0;
 }
-.studio-explain-back {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 4px;
-  height: 30px;
-  min-height: 0;
-  padding: 0 12px 0 8px;
-  border: 1px solid rgba(238, 232, 222, 0.16);
-  background: rgba(24, 24, 23, 0.86);
-  color: var(--text-2);
-  font: 500 13px/1 var(--font-ui);
-}
-.studio-explain-back:hover {
-  border-color: rgba(238, 232, 222, 0.32);
-  color: var(--text-1);
-}
-.studio-explain-back svg {
-  width: 13px;
-  height: 13px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  transform: rotate(180deg);
-}
 .studio-explain-text {
   display: -webkit-box;
   flex: 1 1 auto;
@@ -8702,18 +8676,6 @@ body[data-view='library'] .library-view {
   /* (0.6.624) 8 px, and 8 more at the top of the sheet: room for the edges of a pile in its first row. */
   margin: 0 36px 8px 0;
 }
-.library-shown {
-  min-width: 0;
-  max-width: 460px;
-  overflow: hidden;
-  color: var(--text-1);
-  font: 500 15px/1.2 var(--font-ui);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.library-shown[hidden] {
-  display: none;
-}
 .library-total {
   flex: none;
   color: #aaa7af;
@@ -8881,10 +8843,6 @@ body[data-view='library'] .library-view {
 }
 .library-find:hover {
   background: rgba(238, 232, 222, 0.06);
-}
-.library-find:focus-within {
-  outline: 2px solid #eee8de;
-  outline-offset: 0;
 }
 .library-find svg {
   flex: none;
@@ -27873,4 +27831,41 @@ body:not([data-view='studio'], [data-view='library'], [data-take]) #top #top-age
   .compris:not(.is-asking)[data-state='waiting'] .compris-validate {
     animation: none;
   }
+}
+/* Ce que Moodix AI propose, au milieu de l'écran, là où la création viendra : rien ne bouge autour. */
+#atelier #studio-view .studio-screen {
+  position: relative;
+}
+#atelier #studio-view .studio-screen > .studio-explain {
+  position: absolute;
+  z-index: 5;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 0 24px;
+  pointer-events: none;
+}
+#atelier #studio-view .studio-screen > .studio-explain > .studio-explain-text {
+  box-sizing: border-box;
+  max-width: min(560px, 100%);
+  /* (Sa marge est un bord : une ligne de trop n'y dépasse pas.) */
+  padding: 0;
+  border: 12px solid transparent;
+  border-width: 12px 18px;
+  background: rgba(12, 12, 11, 0.82);
+  outline: 1px solid rgba(238, 232, 222, 0.12);
+  outline-offset: -1px;
+  text-align: center;
+  pointer-events: auto;
+}
+/* Le numéro d'une prise montrée en grand : son pictogramme et lui sur un petit fond sombre. */
+#atelier #studio-view .studio-screen-top > .player-tag:not([hidden]) {
+  padding: 5px 9px;
+  background: rgba(12, 12, 11, 0.72);
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.12);
+}
+/* Une bobine, vide ou pleine, va jusqu'aux bords de sa tuile : un filet le dit, ses bandes sombres la faisaient
+   paraître moins haute que ses voisines. */
+#library-view .library-tile.is-bobine .library-pick {
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.16);
 }

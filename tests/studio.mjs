@@ -8063,21 +8063,20 @@ test('a note of a proposal says its few words in the Studio and the rest under t
  * spaces read as spaces); null without one.
  */
 const explained = body => {
-  const [line] = body.find('studio-screen-head')[0]?.find('studio-explain') ?? [];
+  const [line] = body.find('studio-screen')[0]?.find('studio-explain') ?? [];
   return line
     ? [line.find('studio-explain-who')[0].textContent, line.find('studio-explain-said')[0].textContent.replace(/ /g, ' ')]
     : null;
 };
 
-test('(0.6.540) the summary of Moodix AI heads the screen with « ‹ Chat », until its take is made', async () => {
+test('(0.6.540) the summary of Moodix AI stands in the middle of the screen until its take is made', async () => {
   // In the Chat its words come over the card; in the Studio the settings moved under a long prompt,
   // and nothing said what was meant unless the chat of the Agent was opened again.
   const recorded = await recordedProposal(),
     { tools, runs } = replayStudio();
   // An image model too: the Studio opens in Image with its screen, then goes to Vidéo for the proposal.
   tools.create_image = [{ id: 'k', name: 'Krea 2', roles: {}, limits: sizes, size: { width: 1024, height: 1024 }, settings: [] }];
-  let chats = 0;
-  const page = await studioPage(tools, {}, { runs, targets: true, extra: { openConversation: () => chats++ } });
+  const page = await studioPage(tools, {}, { runs, targets: true });
   const { body, studio, restore } = page;
   try {
     assert.equal(explained(body), null, 'nothing to say without a proposal');
@@ -8087,13 +8086,9 @@ test('(0.6.540) the summary of Moodix AI heads the screen with « ‹ Chat », u
     const first = 'Je règle le Studio : LTX 2.5, le portrait en image de début, 6 secondes en 9:16.';
     assert.deepEqual(explained(body), ['Moodix AI', first]);
     assert.match(body.find('studio-explain-said')[0].textContent, /Studio : LTX 2\.5/);
-    // « ‹ Chat » goes back to the conversation; nothing unfolds there any more.
-    const [back] = body.find('studio-explain-back');
-    assert.equal(back.attributes['aria-label'], 'Revenir à la conversation');
-    assert.equal(back.dataset.tip, 'Revenir à la conversation');
-    assert.equal(back.find('studio-explain-back-word')[0].textContent, 'Chat');
-    back.onclick();
-    assert.equal(chats, 1);
+    // (16/12) In the middle of the screen, without « ‹ Chat »: the bar goes there.
+    assert.equal(body.find('studio-explain-back').length, 0);
+    assert.equal(body.find('studio-screen')[0].find('studio-explain').length, 1);
     assert.equal(body.find('studio-progress')[0].hidden, true);
     // Refused: it goes with the proposal.
     studio.decline();

@@ -171,33 +171,24 @@ export function filmSummary({ said = '', call = null, say = '', count = 0 } = {}
 }
 
 /**
- * The line at the top of the screen for a proposal (0.6.540, the mock-up of 1/12): « ‹ Chat », which goes back to
- * the conversation, then who says it and its summary, on two lines at most beside Image · Vidéo · Son, where the
- * step under way is said during a creation by hand. Two lines keep the head of the screen at its height: the
- * screen does not move when a proposal comes or goes. Cut, its words are whole in its bubble; nothing unfolds,
+ * The line at the top of the screen for a proposal (0.6.540; 16/12): who says it and its summary, on two lines at
+ * most, in the middle of the screen where what it makes will come: nothing moves when a proposal comes or goes. Cut, its words are whole in its bubble; nothing unfolds,
  * nothing fades.
  *
  * Made once for a proposal and moved from one drawing of the Studio to the next. `said`: the words of Moodix AI for
- * it, '' when it wrote none; `onBack`: « ‹ Chat » pressed.
+ * it, '' when it wrote none.
  */
-export function explanation({ node, icon, said = '', request = {}, purpose = '', onBack = () => {} }) {
+export function explanation({ node, said = '', request = {}, purpose = '' }) {
   const { words, spoken } = summaryOf({ said, request, purpose }),
     box = node('div', 'studio-explain' + (spoken ? '' : ' is-sentence')),
-    back = node('button', 'studio-explain-back'),
     line = node('p', 'studio-explain-text');
   line.id = 'studio-explain-text';
-  back.type = 'button';
-  back.dataset.tip = 'Revenir à la conversation';
-  back.setAttribute('aria-label', 'Revenir à la conversation');
-  if (icon) back.append(icon('chevron'));
-  back.append(node('span', 'studio-explain-back-word', 'Chat'));
-  back.onclick = () => onBack();
   // Who says it: Moodix AI for its own words; « Proposition » for the sentence of the application, as
   // the card of the Chat heads it (« PROPOSITION · VIDÉO · LTX 2.5 »).
   // (A space between them: read aloud, « Moodix AI » is not one word with the first of its words.)
   const who = node('span', 'studio-explain-who', spoken ? 'Moodix AI' : 'Proposition');
   line.append(who, ' ', node('span', 'studio-explain-said', words));
-  box.append(back, line);
+  box.append(line);
   let watch = null;
   /** Whether its words go past its two lines: only then are they whole in its bubble. */
   function measure() {

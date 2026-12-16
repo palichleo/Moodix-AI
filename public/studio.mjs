@@ -614,7 +614,6 @@ export function setupStudio({
   // (0.6.841) A take deleted (its record): what looked at it lets it go (its picture beside the dictation).
   onRemoved = () => {},
   // (0.6.540) « ‹ Chat » of the summary of a proposal: the Chat of the conversation (as « Chat » of the top bar).
-  openConversation = () => {},
   // Brings the Studio on screen (as « Studio » of the top bar does): a mode chosen from elsewhere.
   openStudio = () => {},
   // (0.6.552) The answer to the question of a proposal (askBox), sent as a message of its conversation.
@@ -7132,7 +7131,7 @@ export function setupStudio({
         // What Moodix AI understood, at the top of the screen, and its prompt folded under it, until
         // the proposal is answered (0.6.95): one line made for it, moved from one drawing to the next.
         // (0.6.540) Its summary stays while its take is made, with the light (lit.explain).
-        explain: explanation({ node, icon, said, request, purpose, onBack: () => openConversation() }),
+        explain: explanation({ node, said, request, purpose }),
         // (0.6.552) The question of Moodix AI asked over « Générer » (askBox), and the answer being written.
         question: typeof request.question === 'string' ? request.question : '',
         answer: '',
@@ -10604,7 +10603,7 @@ export function setupStudio({
       step.append(elapsedNode);
     }
     head.append(step);
-    if (explain) head.append(explain.element);
+    if (explain) screen.append(explain.element);
     // (One row at the top of the screen: its tag, then what Moodix AI understood. (0.6.895) Nothing at its right any
     // more: « Voir la bobine » is gone, the bobine comes on the screen by a click on its track.)
     const top = node('div', 'studio-screen-top');

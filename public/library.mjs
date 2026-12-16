@@ -603,7 +603,11 @@ export function setupLibrary({
         if (!chosen.delete(id)) chosen.add(id);
         filter.projects = chosen.size ? chosen : null;
       }
-      if (!add) filter.conversations = null;
+      // (16/12) Let go all at once, what they narrowed goes with them: « Tous les projets » stopped the page.
+      if (!add) {
+        filter.conversations = null;
+        narrow();
+      }
       dropTalks();
       changed();
     },
@@ -773,37 +777,17 @@ export function setupLibrary({
   }
   /** (0.6.625) What the page is told: the project shown when only one is (the logo opens a chat in it). */
   const summary = () => ({ project: filter.projects?.size === 1 ? [...filter.projects][0] : 'all' });
-  /** (0.6.870) What follows the name of a project narrowed to some of its conversations: their names, or how many. */
-  function talksSaid(project) {
-    if (!narrowed.has(project)) return '';
-    const chosen = (talksIn.get(project) ?? []).filter(id => filter.conversations.has(id));
-    return ' › ' + (chosen.length > 2 ? chosen.length + ' conversations' : chosen.map(talkName).join(', '));
-  }
   /**
-   * (0.6.621) The line above the sheet: the projects shown, as they were typed and in the order of the panel (none
-   * when every project is), and the number of takes shown (« 157 PRISES », moodix.css writes it in capitals); the
-   * bobines only when none is a take, or when only they are asked.
+   * (0.6.621) The line above the sheet: the number of takes shown (« 157 PRISES », moodix.css writes it in capitals);
+   * the bobines only when none is a take, or when only they are asked. The same in a project as in all of them: what
+   * was chosen is said by the bar (Léo, 16/12).
    */
-  function paintTotal(takes, reels, order) {
+  function paintTotal(takes, reels) {
     const onlyReels = filter.kinds?.size === 1 && filter.kinds.has('bobine'),
       bobines = onlyReels || (!takes && reels > 0);
     $('library-total').textContent = bobines
       ? reels + (reels > 1 ? ' bobines' : ' bobine')
       : takes + (takes > 1 ? ' prises' : ' prise');
-    const named = filter.projects
-        ? order
-            .filter(item => filter.projects.has(item.id))
-            .map(item => projectName(item.id) + talksSaid(item.id))
-            .join(', ')
-        : '',
-      shownNames = $('library-shown');
-    shownNames.hidden = !named;
-    if (shownNames.textContent !== named) {
-      shownNames.textContent = named;
-      // Cut by « … » past its room: whole under the pointer.
-      if (named) shownNames.dataset.tip = named;
-      else delete shownNames.dataset.tip;
-    }
   }
   // (0.6.622) The kind of a take as its fiche writes it, in capitals; a sound by what it is.
   const KIND_WORDS = { image: 'IMAGE', video: 'VIDÉO', object: 'OBJET 3D' };
@@ -1999,7 +1983,6 @@ export function setupLibrary({
     if (!loaded) {
       // (0.6.598) Nothing is said until the creations are there: they may be many.
       $('library-total').textContent = '';
-      $('library-shown').hidden = true;
       empty.hidden = true;
       empty.replaceChildren();
       return paintWaiting();
