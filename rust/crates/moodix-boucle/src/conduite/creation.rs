@@ -82,9 +82,22 @@ pub(super) struct ARegarder {
 }
 
 /// Pourquoi une création n'a pas donné d'issue.
-enum Rate {
+pub(super) enum Rate {
     Arretee,
     Echec(Probleme),
+}
+
+/// Qui lance une proposition faite pour partir seule (`autoAllow`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Seule {
+    /// Comme les réglages le permettent : la page d'abord, puis le serveur, avec la permission `auto`.
+    Reglages,
+    /// Une étape de l'application elle-même (l'image d'un personnage) : partie quoi que disent les réglages, comme un
+    /// « Générer » du Studio.
+    Application,
+    /// Jamais par le serveur : la page la pose dans le Studio, qui écrit d'abord son prompt (le remplacement d'un
+    /// personnage) puis la lance.
+    Page,
 }
 
 /// Ce que la boucle fait après la création.
@@ -320,7 +333,9 @@ impl Conduite {
             };
             mots::avec_question(&dans, &question)
         };
-        let premiere = self.une_creation(&demande, gardee, voulue && vue.vision).await;
+        let premiere = self
+            .une_creation(&demande, gardee, voulue && vue.vision, Seule::Reglages)
+            .await;
         let mut issue = match premiere {
             Ok(issue) => issue,
             Err(rate) => {
@@ -492,7 +507,7 @@ impl Conduite {
                 self.services.creations.suivante(&id).await.map_err(Rate::Echec)
             };
             let issue = match suivante {
-                Ok(proposee) => self.une_creation(&proposee, gardee, false).await,
+                Ok(proposee) => self.une_creation(&proposee, gardee, false, Seule::Reglages).await,
                 Err(rate) => Err(rate),
             };
             let issue = match issue {
@@ -557,11 +572,18 @@ impl Conduite {
     }
 
     /// Une proposition jusqu'à son issue : gardée dans le tour, décidée par la page (ou partie seule), créée, suivie.
-    async fn une_creation(&mut self, demande: &Value, gardee: bool, copies: bool) -> Result<Issue, Rate> {
+    pub(super) async fn une_creation(
+        &mut self,
+        demande: &Value,
+        gardee: bool,
+        copies: bool,
+        lancee: Seule,
+    ) -> Result<Issue, Rate> {
         let mut demande = demande.clone();
         let appel = id_d_appel(&demande);
         let verbe = verbe_de(&demande);
-        let seule = demande.get("autoAllow") == Some(&Value::Bool(true));
+        let seule = demande.get("autoAllow") == Some(&Value::Bool(true)) && lancee != Seule::Page;
+        let application = lancee == Seule::Application;
         self.changer(|d| {
             d.attente = Some(Attente::Creation {
                 appel: appel.clone(),
@@ -583,7 +605,7 @@ impl Conduite {
             let decidee = tokio::select! {
                 reponse = self.reponses.recv() => match reponse {
                     Some(Reponse::Decision(decidee)) => Some(*decidee),
-                    Some(Reponse::SurPrises(_)) => continue,
+                    Some(Reponse::SurPrises(_) | Reponse::Personnage { .. }) => continue,
                     None => return Err(Rate::Arretee),
                 },
                 () = annulation.annulee() => {
@@ -595,13 +617,15 @@ impl Conduite {
             };
             let (accord, retour) = match decidee {
                 None => {
-                    // Personne n'a décidé : partie seule, comme les réglages le permettent.
+                    // Personne n'a décidé : partie seule, comme les réglages le permettent (une étape de
+                    // l'application, comme un « Générer » du Studio).
                     attendre_la_page = false;
                     (
                         Accord {
                             proposition: texte(&demande, "requestId"),
-                            permission: Some("auto".into()),
+                            permission: Some(if application { "once" } else { "auto" }.into()),
                             jeton: Some(texte(&demande, "approvalToken")),
+                            studio: application,
                             ..Accord::default()
                         },
                         None,
@@ -632,10 +656,16 @@ impl Conduite {
                     });
                 }
                 Some(Decidee {
-                    decision: Decision::Executer(accord),
+                    decision: Decision::Executer(mut accord),
                     retour,
                     ..
-                }) => (*accord, Some(retour)),
+                }) => {
+                    // Partie seule dans le Studio, une étape de l'application ne dépend pas des réglages.
+                    if application && accord.permission.as_deref() == Some("auto") {
+                        accord.permission = Some("once".into());
+                    }
+                    (*accord, Some(retour))
+                }
             };
             // « Générer » d'une proposition que le créateur ne connaît plus et qui n'est pas celle qui attend (une
             // carte d'avant, restée dans un autre onglet) : refusé à sa page, et celle qui attend attend encore. Jamais

@@ -88,6 +88,22 @@ pub trait Creations: Send + Sync {
     /// Plusieurs prises sur une image, chacune sous son numéro (`contactSheet`) : `(« PRISE n », sa copie)`. Rien
     /// quand elle ne se dessine pas.
     fn planche(&self, prises: Vec<(String, String)>) -> BoxFuture<'_, Option<String>>;
+    /// Le workflow livré de ce verbe auquel il ne manque qu'un fichier, quand aucun prêt ne le fait (`lackingFile`) :
+    /// la carte de son téléchargement, dite avant que rien ne soit fait pour lui.
+    fn fichier_manquant<'a>(&'a self, appel: &'a Value) -> BoxFuture<'a, Result<Option<Value>, Probleme>>;
+    /// La taille de la vidéo où un personnage est mis (`sourceSize` de server.mjs) : `{width, height}`.
+    fn taille_de_la_source<'a>(&'a self, source: &'a Value, conversation: &'a str) -> BoxFuture<'a, Option<Value>>;
+    /// La taille de l'image d'un personnage pour une vidéo de cette taille, comme le Studio la choisit (`imageSize`) :
+    /// rien quand le workflow d'image fixe la sienne.
+    fn taille_de_l_image<'a>(&'a self, video: &'a Value) -> BoxFuture<'a, Option<Value>>;
+    /// Une proposition de l'application elle-même, comme le Studio la demande (`/api/tools/action`, `studio`).
+    fn proposer_a_la_main<'a>(
+        &'a self,
+        nom: &'a str,
+        arguments: Value,
+        conversation: &'a str,
+        projet: &'a str,
+    ) -> BoxFuture<'a, Result<Value, Probleme>>;
 }
 
 /// Sans créations (les essais qui n'en font pas) : chaque demande est refusée comme la création désactivée.
@@ -169,5 +185,27 @@ impl Creations for SansCreations {
 
     fn planche(&self, _prises: Vec<(String, String)>) -> BoxFuture<'_, Option<String>> {
         async { None }.boxed()
+    }
+
+    fn fichier_manquant<'a>(&'a self, _appel: &'a Value) -> BoxFuture<'a, Result<Option<Value>, Probleme>> {
+        async { Ok(None) }.boxed()
+    }
+
+    fn taille_de_la_source<'a>(&'a self, _source: &'a Value, _conversation: &'a str) -> BoxFuture<'a, Option<Value>> {
+        async { None }.boxed()
+    }
+
+    fn taille_de_l_image<'a>(&'a self, _video: &'a Value) -> BoxFuture<'a, Option<Value>> {
+        async { None }.boxed()
+    }
+
+    fn proposer_a_la_main<'a>(
+        &'a self,
+        _nom: &'a str,
+        _arguments: Value,
+        _conversation: &'a str,
+        _projet: &'a str,
+    ) -> BoxFuture<'a, Result<Value, Probleme>> {
+        async { Err(Probleme::new(Code::GenerationLocaleDesactivee)) }.boxed()
     }
 }

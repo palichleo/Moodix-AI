@@ -2,6 +2,7 @@
 //! prises d'un appel (retrouvées après un arrêt), et si un appel donne une consigne à un modèle qui retouche les
 //! images (`readsInstruction`).
 
+use moodix_core::Probleme;
 use serde_json::{Map, Value};
 
 use crate::createur::Createur;
@@ -27,6 +28,60 @@ impl Createur {
             date(a).cmp(&date(b))
         });
         fiches
+    }
+
+    /// Le verbe de l'appel n'est fait par aucun workflow prêt et son workflow livré manque d'un fichier (`lackingFile`) :
+    /// la carte de son téléchargement, avant que rien ne soit fait pour lui ; sinon rien.
+    pub async fn fichier_manquant(&self, appel: &Value) -> Result<Option<Value>, Probleme> {
+        let nom = appel
+            .pointer("/function/name")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let workflows = self.monde().workflows().await?;
+        let familles = self.monde().familles();
+        let catalogue = moodix_agent::catalogue::Catalogue {
+            workflows: &workflows,
+            familles: &familles,
+        };
+        let Some(workflow) = catalogue.manquant(nom).cloned() else {
+            return Ok(None);
+        };
+        self.manquant(&workflow, appel).await.map(Some)
+    }
+
+    /// La largeur et la hauteur de la vidéo où un personnage est mis, comme sa fiche ou sa référence les dit
+    /// (`sourceSize` de server.mjs) : `{width, height}` ; rien quand elles ne se lisent pas (l'image du personnage
+    /// garde alors la taille de son workflow).
+    pub async fn taille_d_une_source(&self, source: &Value, conversation: &str) -> Option<Value> {
+        let positive = |v: Option<&Value>| v.filter(|v| v.as_f64().is_some_and(|n| n > 0.0)).cloned();
+        if let Some(id) = source.get("resource").and_then(Value::as_str) {
+            let fiche = moodix_store::references::active(&self.options().base, id).await.ok()?;
+            return Some(serde_json::json!({
+                "width": positive(fiche.get("width"))?,
+                "height": positive(fiche.get("height"))?,
+            }));
+        }
+        let id = source.get("output").and_then(Value::as_str)?;
+        let place = source
+            .get("conversation")
+            .and_then(Value::as_str)
+            .unwrap_or(conversation);
+        let fiche = self.fiche(place, id, true).await.ok()?;
+        let rang = moodix_agent::valeur::entier(source.get("index")).unwrap_or(0).max(0) as usize;
+        let sortie = fiche
+            .get("outputs")
+            .and_then(Value::as_array)
+            .and_then(|s| s.get(rang))
+            .cloned()
+            .unwrap_or(Value::Null);
+        let parametres = fiche.get("parameters");
+        let cote = |cle: &str| {
+            sortie
+                .get(cle)
+                .filter(|v| !v.is_null())
+                .or_else(|| parametres.and_then(|p| p.get(cle)))
+        };
+        Some(serde_json::json!({ "width": positive(cote("width"))?, "height": positive(cote("height"))? }))
     }
 
     /// L'appel donne ses images à un modèle qui lit une consigne (Qwen-Image-Edit) : son prompt de une à trois phrases

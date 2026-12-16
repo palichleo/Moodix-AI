@@ -809,7 +809,7 @@ Décidé en le codant :
 | B21 | `remarks`, `choice` (bloc « Compris ») | tour en `attente` ; la réponse par `/reponse` | fait |
 | B22 | `mark` (`keepMark`, favoris, avis) | boucle → `moodix_store::prises::marquer` ; événement `prise` | fait |
 | B23 | `film` (Bobine : `corner.film`, `sendFilm`, `showFilm`, `REEL_SAID`, `FILM_SAID`) | boucle (le résultat, les mots) ; la page pose le film comme avant, sur l'événement | fait |
-| B24 | `character` (`replaceWithCharacter`) | un personnage sans son image : **pas fait**, refusé en mots (`boucle-creation-pas-encore`) ; avec son image, le prompt écrit d'après la vidéo et elle (`ecrire_la_scene`) | à faire (sans image) |
+| B24 | `character` (`replaceWithCharacter`), `replace_character` (`lastReplacement`, `lackingFile`, `sourceSize`) | `demande_de_creation::personnage_sans_image` (la demande `kind: character`, aussi pour `/api/chat`) → `conduite::personnage` : l'image proposée à la main (`Creations::proposer_a_la_main`, comme `/api/tools/action`), à la taille que le Studio choisirait (`taille_de_l_image`, `imageSize`), partie aussitôt (`Seule::Application` : permission `once`, quoi que disent les réglages) ; vérifiée dans le Studio (`Attente::Personnage`, `POST /api/tours/{id}/reponse` `{personnage: {decision, prompt}}`, « OK », « Autre image » (20 au plus), « Annuler ») ; puis le remplacement avec elle, son prompt écrit par le Studio (`scene`), jamais lancé par le serveur seul (`Seule::Page`) ; le tour finit là (`complet`). Chaque étape gardée dans le tour (`Donnees::personnage`) : reprise après un arrêt à son étape (l'image à vérifier, la proposition refaite, la prise faite retrouvée par son appel), suivie par un second onglet ; un message envoyé pendant la vérification l'annule (`decline` du Studio). La page montre chaque étape par `runForTurn` et `checkCharacter`, comme avant (`ui.etape`, `ui.verifierPersonnage`). « La même vidéo, sans personnage » : le personnage gardé reste (`dernier_remplacement`). Avec son image : le prompt écrit d'après la vidéo et elle (`ecrire_la_scene`) | fait |
 | B25 | `output` (lecture d'une prise, copie refaite, `already_loaded`) | boucle → la galerie et les copies du serveur | fait (la copie d'une session d'avant refaite par FFmpeg, `lire_avec_copie`) |
 | B26 | `outputs` (planche de prises, `contactSheet`) | boucle ; la planche dessinée au serveur (`moodix-media::planche::planche_des_prises`, la disposition de `sheetLayout`) ; elle ne se dessine pas : les images une à une, comme la page | fait |
 | B27 | `resource` (références lues, images de chacune) | boucle → `moodix_store::references` | fait (essayé : non) |
@@ -851,7 +851,7 @@ Décidé en le codant :
 | C10 | `confirm_remarks`, `ask_between` (`takeToolRequest`) | boucle (`remarques::demande_sur_prises`) | fait |
 | C11 | `mark_takes` (`markRequest`) | boucle (`avis::demande_d_avis`) | fait |
 | C12 | `make_film` (`filmRequest`) | boucle (`film::demande_de_film`) | fait |
-| C13 | création : `withoutExtraImages`, `withTakes`, `refsToIds`, `withoutUnnamedWorkflow`, `withChosenDefault`, `unseenResources`, `thinNote`, `citedUnused`, `replace_character`, `runtime.request`, `briefMissing`, `seenBefore`, `questionFor`, `FILM_NOTE` | `demande_de_creation` → `Createur::proposer` (et `/api/chat`) | fait (sauf le personnage sans image, B24) |
+| C13 | création : `withoutExtraImages`, `withTakes`, `refsToIds`, `withoutUnnamedWorkflow`, `withChosenDefault`, `unseenResources`, `thinNote`, `citedUnused`, `replace_character`, `runtime.request`, `briefMissing`, `seenBefore`, `questionFor`, `FILM_NOTE` | `demande_de_creation` → `Createur::proposer` (et `/api/chat`) ; le personnage sans image : B24 | fait |
 
 ### Les preuves de la boucle
 
@@ -886,6 +886,8 @@ une proposition ; le serveur tué avant l'accord (reproposée, acceptée, faite 
 rangé ni refait), juste après le fichier (la prise rangée au lancement, retrouvée par son appel, le tour fini), entre
 deux images d'une série (la première gardée, « 1 sur 3 » dit, rien refait). Les deux juges demandent
 `MOODIX_JUGE_MODELES` (un dossier de modèles lu seulement, où les workflows livrés trouvent leurs fichiers).
+
+Le personnage sans image (B24, 16/12) : `boucle.mjs` a quatre cas de plus (sans image puis « la même vidéo », « Autre image » puis « OK », « Annuler », avec son image), **4 sur 4 identiques** ; `coupures.mjs` **52 sur 52**, dont la vérification qui attend la page fermée, le serveur tué pendant elle (la même image attend encore), « Autre image », « OK » (le remplacement attend « Générer », fait avec l'image gardée) et un message qui l'annule. Le tokenizer du repérage de SCAIL-2 manque aux modèles de l'utilisateur : les deux juges en posent un petit (`tokenizerRoot`).
 
 Pas d'essai de la boucle en Rust pour la création (`tests/boucle.rs`) : le catalogue d'un essai n'a pas de workflow
 prêt ; la création y est prouvée par les deux juges et l'essai réel.
