@@ -63,7 +63,13 @@ export async function tourParLeServeur(t) {
     noteDeCreation = null,
     // L'image d'un personnage en cours de vérification (de quoi la retirer), et la dernière prise faite ici.
     verification = null,
-    dernierePrise = null;
+    dernierePrise = null,
+    // « Le modèle se charge » après une création : une seule ligne, quel que soit le nombre de fois où le serveur le dit.
+    retour = null;
+  const modeleRevenu = () => {
+    retour?.stop();
+    retour = null;
+  };
   const vus = [];
   const poser = () => t.poser({ output, reasoning, complete, usedTool, view });
   function render() {
@@ -123,6 +129,7 @@ export async function tourParLeServeur(t) {
   const arretTrou = fil.ecouter('trou', () => void rattraper());
   signal.addEventListener('abort', stop, { once: true });
   const nouvelleVue = () => {
+    modeleRevenu();
     view = ui.assistantMessage(view);
     output = reasoning = finishReason = '';
     leaked = false;
@@ -132,11 +139,14 @@ export async function tourParLeServeur(t) {
     switch (evenement.quoi) {
       case 'attend-modele':
         // After a creation: its takes ready, the chat model comes back on the card (backAfterCreation).
-        if (evenement.apres) ui.modelLoading(view, 'Vos prises sont prêtes. Moodix AI revient sur la carte graphique pour vous répondre.').show();
-        else t.loading.show();
+        if (evenement.apres) {
+          retour ??= ui.modelLoading(view, 'Vos prises sont prêtes. Moodix AI revient sur la carte graphique pour vous répondre.');
+          retour.show();
+        } else t.loading.show();
         return;
       case 'etat': {
         const etat = evenement.etat;
+        if (['modele', 'outil', 'effet', 'attente', ...FINIS].includes(etat)) modeleRevenu();
         if (['modele', 'outil', 'effet', 'attente'].includes(etat)) {
           t.loading.stop();
           t.poser({ waitingForModel: false });
@@ -280,6 +290,7 @@ export async function tourParLeServeur(t) {
         return;
       case 'fin-discrete':
         if (evenement.nouvelle) nouvelleVue();
+        modeleRevenu();
         ui.quietEnd(view);
         complete = true;
         ui.turnTime(view, t.started);
@@ -343,6 +354,7 @@ export async function tourParLeServeur(t) {
     return tour;
   } finally {
     signal.removeEventListener('abort', stop);
+    modeleRevenu();
     verification?.abort();
     arret();
     arretTrou();

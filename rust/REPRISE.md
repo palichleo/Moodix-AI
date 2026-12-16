@@ -3,7 +3,7 @@
 Ce document est écrit pour quelqu'un qui n'a pas suivi le chantier : une personne, ou une autre IA. Il dit ce qui est
 fait, ce qui reste, comment vérifier, et les pièges déjà rencontrés.
 
-État final au 16/12/2026. Aucun travail n'est resté en cours.
+État au 16/12/2026, après les premiers essais réels du propriétaire. Aucun travail n'est resté en cours.
 
 ## En deux minutes
 
@@ -14,6 +14,22 @@ et un installeur à part existe. La page (`public/`, JavaScript) et le moteur d'
 - **Branche : `moodix-rust`**, sur GitHub depuis le 16/12/2026.
 - **`main` n'a pas bougé** : c'est l'ancien Moodix (0.6.947), complet et fonctionnel.
 - L'ancien code Node est encore dans la branche, à côté du nouveau. Il sert de référence et part en dernier.
+- `moodix-rust` contient tout `main` : la passer sur `main` un jour sera une simple avance, sans conflit. **Pas avant que le
+  propriétaire le décide** : `main` est ce que les anciens Moodix installés téléchargent comme mise à jour.
+
+## Continuer avec une autre IA
+
+- **Le dossier de travail : `F:\Programmation\Moodix`**, la branche `moodix-rust` copiée de GitHub. `F:\Programmation\local-UI`
+  garde l'ancien Moodix (`main`), ses données et ses modèles : ne pas y travailler pour la version Rust.
+- Le programme installé chez lui est à part, dans `F:\Moodix` (conversations et modèles dedans) : ne jamais y écrire.
+- Le guide à lire en premier est `AGENTS.md`, à la racine du dossier (hors git) ; puis ce document.
+- Le chemin d'un changement : le code, son essai, `cargo test --workspace`, l'enregistrement (`git commit`), l'envoi
+  (`git push`, quand il le dit), puis `node rust/outils/fabriquer.mjs` pour un installeur neuf. Chez lui, il ferme Moodix,
+  lance ce nouvel installeur et choisit « Réparer » : seuls les fichiers changés sont remplacés.
+- Après un nouveau clone : `git config core.hooksPath .githooks`, sans quoi les contrôles d'avant enregistrement ne
+  tournent pas.
+- Revenir en arrière : `git log --oneline` montre les enregistrements, `git revert <numéro>` annule l'un d'eux sans rien
+  effacer.
 
 ## Ce qui est fait
 
