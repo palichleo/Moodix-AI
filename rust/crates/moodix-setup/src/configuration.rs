@@ -8,6 +8,7 @@ use std::sync::Arc;
 use moodix_core::Probleme;
 use moodix_core::coffre::{ChoixCoffre, Coffre};
 use moodix_distants::ensemble::Ensemble;
+use moodix_engines::reglages::ConfigLlm;
 use moodix_models::bibliotheque::Bibliotheque;
 use moodix_store::Base;
 use moodix_store::reglages::{self, Cle};
@@ -53,32 +54,27 @@ impl Moodix {
             .await
     }
 
-    async fn config(&self) -> Result<Map<String, Value>, Probleme> {
-        Ok(reglages::lire(&self.base, Cle::Config)
-            .await?
-            .and_then(|config| config.as_object().cloned())
-            .unwrap_or_default())
+    /// Les réglages du chat, entiers : ce qui n'est pas encore choisi y est par défaut.
+    async fn config(&self) -> Result<ConfigLlm, Probleme> {
+        let garde = reglages::lire(&self.base, Cle::Config).await?;
+        Ok(moodix_engines::reglages::relire(garde.as_ref()))
     }
 
     /// Le moteur du chat installé : pris s'il n'y en a pas déjà un qui existe (une reprise peut en avoir un).
     pub async fn moteur_du_chat(&self, chemin: &Path) -> Result<(), Probleme> {
         let mut config = self.config().await?;
-        let deja = config
-            .get("enginePath")
-            .and_then(Value::as_str)
-            .is_some_and(|chemin| !chemin.is_empty() && Path::new(chemin).is_file());
-        if deja {
+        if !config.engine_path.is_empty() && Path::new(&config.engine_path).is_file() {
             return Ok(());
         }
-        config.insert("enginePath".into(), json!(chemin.to_string_lossy()));
-        reglages::ecrire(&self.base, Cle::Config, &Value::Object(config)).await
+        config.engine_path = chemin.to_string_lossy().into_owned();
+        reglages::ecrire(&self.base, Cle::Config, &config.en_json()).await
     }
 
     /// Un llama-server choisi à la main : il remplace celui qui n'a pas pu s'installer.
     pub async fn moteur_choisi(&self, chemin: &Path) -> Result<(), Probleme> {
         let mut config = self.config().await?;
-        config.insert("enginePath".into(), json!(chemin.to_string_lossy()));
-        reglages::ecrire(&self.base, Cle::Config, &Value::Object(config)).await
+        config.engine_path = chemin.to_string_lossy().into_owned();
+        reglages::ecrire(&self.base, Cle::Config, &config.en_json()).await
     }
 
     /// Un fichier GGUF (et son projecteur) ajouté à « Vos LLM » et pris pour le chat, comme Paramètres le fait ;
@@ -104,7 +100,7 @@ impl Moodix {
         if change {
             reglages::ecrire(&self.base, Cle::Modeles, &Bibliotheque::ecrire(&donnees)).await?;
         }
-        let config = Value::Object(self.config().await?);
+        let config = self.config().await?.en_json();
         let suivante = Bibliotheque::config_choisie(&donnees, &profil, &config);
         reglages::ecrire(&self.base, Cle::Config, &suivante).await?;
         self.distants().await.modele.utiliser(None).await?;

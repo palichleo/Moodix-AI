@@ -10850,6 +10850,17 @@ try {
         row.querySelector('button.llm-settings[aria-label^="Réglages de "]')) &&
         document.querySelector('label[for="global-instructions"]')?.textContent === 'Consignes globales' && document.getElementById('llm-pages').hidden;
     })()`), { within: 2500 });
+  await run('Moodix AI : « Arrêter » sur la ligne du LLM local choisi seulement, à gauche de ses réglages', async () => {}, () =>
+    js(`(() => {
+      const rows = [...document.querySelectorAll('#llm-list > .llm-row')];
+      return rows.every(row => {
+        const stop = row.querySelector('.llm-line-stop'),
+          chosen = row.classList.contains('is-chosen') && row.dataset.line.startsWith('local:');
+        if (!chosen) return !stop;
+        const at = stop.getBoundingClientRect(), settings = row.querySelector('.llm-settings').getBoundingClientRect();
+        return stop.getAttribute('aria-disabled') === 'true' && at.right <= settings.left && at.width > 0;
+      }) && rows.some(row => row.querySelector('.llm-line-stop'));
+    })()`), { within: 2500 });
   await run('Moodix AI : la page d’un LLM, sa mémoire et son calcul', () => tap('#llm-list > .llm-row button.llm-settings'), () =>
     js(`${aiPage('llm')} && document.getElementById('llm-page-title').textContent.length > 0 &&
       document.querySelectorAll('#compute-segments > [role="radio"]').length === 3 && !document.getElementById('context-size').disabled &&

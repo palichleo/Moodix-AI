@@ -12820,7 +12820,7 @@ body[data-work-mini~='corner'] #library-view > .library-creations {
   color: var(--accent);
 }
 /* (0.6.802) Grisé avec sa raison (app.js, greyed) : le bouton reste sous le pointeur et au clavier, pour sa bulle. */
-#settings :is(.settings-row-actions, .settings-head-actions) > button[aria-disabled='true'] {
+#settings :is(.settings-row-actions, .settings-head-actions, .llm-row) > button[aria-disabled='true'] {
   opacity: 0.45;
   cursor: default;
 }
@@ -23889,6 +23889,11 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
   min-height: 46px;
   padding: 0;
   background: none;
+}
+/* « Arrêter » du LLM local choisi, à gauche de ses réglages. */
+#settings .llm-row.is-line.has-stop {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  column-gap: 8px;
 }
 #settings .llm-row.is-line + .llm-row.is-line {
   border-top: 1px solid var(--set-rule);

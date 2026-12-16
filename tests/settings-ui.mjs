@@ -1746,6 +1746,38 @@ test('(0.6.802) « Arrêter » is in reach while the LLM runs, (0.6.911) « Dém
   assert.ok(ui.calls.slice(before).some(call => call.route === 'start'));
 });
 
+test('« Arrêter » is on the line of the local LLM chosen only, at the left of its settings; greyed once it is stopped', async () => {
+  const one = { id: 'one', name: 'Un', modelPath: 'C:\\LLMs\\un.gguf', projectorPath: '' },
+    two = { id: 'two', name: 'Deux', modelPath: 'C:\\LLMs\\deux.gguf', projectorPath: '' };
+  const ui = await settingsUI();
+  await ui.open();
+  ui.state.config = { ...ui.state.config, modelPath: one.modelPath, projectorPath: '' };
+  const draw = status => {
+    ui.state.status = { logs: [], ...status };
+    ui.applyModelLibrary({ models: [one, two], detected: [], errors: [] });
+    ui.updateControls();
+    return ui.$('llm-list').children.map(row => row.children.map(part => part.className));
+  };
+  const stop = () => ui.$('llm-list').children[0].children[1];
+  assert.deepEqual(draw({ state: 'ready' }), [
+    ['llm-pick', 'settings-head-button llm-line-stop', 'llm-edit llm-settings'],
+    ['llm-pick', 'llm-edit llm-settings'],
+  ]);
+  assert.equal(stop().getAttribute('aria-disabled'), 'false');
+  const before = ui.calls.length;
+  await stop().onclick();
+  assert.equal(ui.calls.slice(before)[0]?.route, 'stop');
+  // Stopped: the button stays with its line, greyed with its reason, and asks nothing.
+  draw({ state: 'stopped' });
+  assert.equal(stop().getAttribute('aria-disabled'), 'true');
+  assert.equal(stop().dataset.tip, 'Déjà arrêté : votre prochain message le relance.');
+  const after = ui.calls.length;
+  await stop().onclick();
+  assert.deepEqual(ui.calls.slice(after), []);
+  // A remote model answers: no local LLM is chosen, no button.
+  assert.deepEqual(draw({ state: 'stopped', remote: true })[0], ['llm-pick', 'llm-edit llm-settings']);
+});
+
 test('(0.6.802) « Libérer la mémoire » asks the server once and writes nothing; greyed, it asks nothing; refused, it is said', async () => {
   let answer = () => Response.json({ state: 'stopped', logs: [], freed: { chat: true } });
   const ui = await settingsUI({ request: call => (call.route === 'memory/free' ? answer() : undefined) });

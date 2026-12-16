@@ -592,8 +592,9 @@ impl Bibliotheque {
         noms
     }
 
-    /// Cherche les LLM (`scan`) : un dossier par LLM, dans `<modèles>/LLMs`, `<modèles>` et les autres dossiers
-    /// cherchés qui existent. Le dossier des modèles et son `LLMs` sont faits s'ils manquent.
+    /// Cherche les LLM (`scan`) dans `<modèles>/LLMs`, `<modèles>` et les autres dossiers cherchés qui existent : un
+    /// dossier par LLM, et chaque `.gguf` posé là tel quel. Le dossier des modèles et son `LLMs` sont faits s'ils
+    /// manquent.
     pub fn chercher(&self, donnees: &Donnees, familles: &Familles) -> Trouves {
         let llms = self.dossier.join("LLMs");
         let _ = fs::create_dir_all(&llms);
@@ -607,8 +608,12 @@ impl Bibliotheque {
         );
         let mut vus: Vec<String> = Vec::new();
         let mut dossiers: Vec<(String, PathBuf)> = Vec::new();
+        let mut poses: Vec<(String, Result<Llm, Probleme>)> = Vec::new();
         for parent in &parents {
             let Ok(entrees) = fs::read_dir(parent) else { continue };
+            if dossier_ordinaire(parent) {
+                self.poses_dans(parent, &mut poses);
+            }
             let mut entrees: Vec<fs::DirEntry> = entrees.filter_map(Result::ok).collect();
             entrees.sort_by_key(fs::DirEntry::file_name);
             for entree in entrees {
@@ -644,7 +649,53 @@ impl Bibliotheque {
                 }),
             }
         }
+        for (nom, lu) in poses {
+            match lu {
+                Ok(llm) => {
+                    // Déjà dans la liste (avec un autre projecteur, ou sans), ou retiré d'elle : pas une seconde fois.
+                    let meme = |autre: &Llm| sans_casse(&autre.model_path) == sans_casse(&llm.model_path);
+                    let seul = identifiant(&llm.model_path, "");
+                    if !donnees.models.iter().chain(&trouves.detected).any(meme)
+                        && !donnees.excluded.iter().any(|id| *id == llm.id || *id == seul)
+                    {
+                        trouves.detected.push(llm);
+                    }
+                }
+                Err(erreur) => trouves.errors.push(Erreur {
+                    name: nom,
+                    error: erreur.texte(),
+                }),
+            }
+        }
         trouves
+            .detected
+            .sort_by(|un, autre| comparer_noms(&un.name, &autre.name));
+        trouves
+    }
+
+    /// Les LLM posés tels quels dans `parent`, sans dossier à eux : un par fichier, nommé d'après lui, avec le
+    /// projecteur qui porte son nom (à côté, ou dans `<modèles>/vision`).
+    fn poses_dans(&self, parent: &Path, poses: &mut Vec<(String, Result<Llm, Probleme>)>) {
+        let fichiers = fichiers_de(parent).unwrap_or_default();
+        let vision = self.dossier.join("vision");
+        let visions: Vec<PathBuf> = [parent, vision.as_path()]
+            .into_iter()
+            .filter(|dossier| dossier_ordinaire(dossier))
+            .flat_map(|dossier| {
+                let noms = fichiers_de(dossier).unwrap_or_default();
+                noms.into_iter().map(move |nom| dossier.join(nom))
+            })
+            .collect();
+        for fichier in principaux(&fichiers) {
+            let nom = nom_du_fichier(fichier);
+            let lu = complet(&fichiers, fichier).and_then(|()| {
+                let modele = parent.join(fichier).to_string_lossy().into_owned();
+                let projecteur = projecteur_de(&nom, &visions).unwrap_or_default();
+                let (modele, projecteur) = verifier(Some(&json!(modele)), Some(&json!(projecteur)))?;
+                profil(modele, projecteur, Some(&json!(nom)))
+            });
+            poses.push((nom, lu));
+        }
     }
 
     /// Le LLM d'un dossier : un GGUF principal et au plus un projecteur (à côté, ou dans `<modèles>/vision/<nom>`).
@@ -653,13 +704,7 @@ impl Bibliotheque {
             return Err(Probleme::new(Code::DossierNonSur));
         }
         let fichiers = fichiers_de(dossier).map_err(Probleme::interne)?;
-        let principaux: Vec<&String> = fichiers
-            .iter()
-            .filter(|nom| {
-                let bas = nom.to_lowercase();
-                bas.ends_with(".gguf") && !bas.contains("mmproj")
-            })
-            .collect();
+        let principaux = principaux(&fichiers);
         // Un téléchargement en cours n'est pas un projecteur ; un fichier entier d'un autre genre l'est encore (dit).
         let projecteur = |nom: &&String| {
             let bas = nom.to_lowercase();
@@ -693,10 +738,87 @@ impl Bibliotheque {
         if principaux.len() != 1 || visions.len() > 1 {
             return Err(Probleme::new(Code::UnSeulGgufPrincipal));
         }
+        complet(&fichiers, principaux[0])?;
         let modele = dossier.join(principaux[0]).to_string_lossy().into_owned();
         let projecteur = visions.pop().unwrap_or_default();
         let (modele, projecteur) = verifier(Some(&json!(modele)), Some(&json!(projecteur)))?;
         profil(modele, projecteur, None).map(Some)
+    }
+}
+
+/// Le rang et le nombre d'un morceau (`…-00001-of-00002.gguf`), et le nom du modèle sans eux. llama.cpp charge le
+/// premier, qui trouve les autres à côté de lui.
+fn morceau(fichier: &str) -> Option<(&str, u32, u32)> {
+    let corps = fichier.get(..fichier.len().checked_sub(5)?)?;
+    let (debut, nombre) = corps.rsplit_once("-of-")?;
+    let (nom, rang) = debut.rsplit_once('-')?;
+    let lu = |texte: &str| (texte.len() == 5).then(|| texte.parse::<u32>().ok()).flatten();
+    Some((nom, lu(rang)?, lu(nombre)?))
+}
+
+/// Les GGUF principaux parmi ces fichiers : ni un projecteur, ni la suite d'un modèle en morceaux.
+fn principaux(fichiers: &[String]) -> Vec<&String> {
+    fichiers
+        .iter()
+        .filter(|nom| {
+            let bas = nom.to_lowercase();
+            bas.ends_with(".gguf")
+                && !bas.contains("mmproj")
+                && morceau(nom).is_none_or(|(base, rang, nombre)| {
+                    // Sans son premier morceau, la suite parle pour lui : le modèle est dit incomplet, pas oublié.
+                    rang == 1
+                        || !(1..rang).any(|avant| fichiers.contains(&format!("{base}-{avant:05}-of-{nombre:05}.gguf")))
+                })
+        })
+        .collect()
+}
+
+/// Un modèle en morceaux les a tous, à côté de `fichier`.
+fn complet(fichiers: &[String], fichier: &str) -> Result<(), Probleme> {
+    let Some((base, _, nombre)) = morceau(fichier) else {
+        return Ok(());
+    };
+    match (1..=nombre.min(1_000)).find(|rang| !fichiers.contains(&format!("{base}-{rang:05}-of-{nombre:05}.gguf"))) {
+        None => Ok(()),
+        Some(rang) => Err(Probleme::new(Code::MorceauDeModeleAbsent)
+            .avec("rang", rang)
+            .avec("nombre", nombre)),
+    }
+}
+
+/// Le nom d'un LLM d'après son fichier : sans `.gguf` ni son rang de morceau, 120 caractères au plus.
+fn nom_du_fichier(fichier: &str) -> String {
+    let sans = match morceau(fichier) {
+        Some((base, _, _)) => base,
+        None => fichier.get(..fichier.len().saturating_sub(5)).unwrap_or(fichier),
+    };
+    String::from_utf16_lossy(&sans.encode_utf16().take(120).collect::<Vec<u16>>())
+}
+
+/// Le seul projecteur qui porte le nom de ce modèle : « Qwen.mmproj-f16.gguf » ou « mmproj-Qwen.gguf » pour
+/// « Qwen.Q6_K.gguf ». Un projecteur sans nom de modèle (« mmproj-F16.gguf ») n'est donné à aucun.
+fn projecteur_de(nom: &str, fichiers: &[PathBuf]) -> Option<String> {
+    let modele = nom.to_lowercase();
+    let separe = |lettre: char| matches!(lettre, '-' | '_' | '.' | ' ');
+    let sien = |chemin: &&PathBuf| {
+        let bas = chemin.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+        let Some((avant, apres)) = bas.strip_suffix(".gguf").and_then(|corps| corps.split_once("mmproj")) else {
+            return false;
+        };
+        let avant = avant.trim_matches(separe);
+        let base = if avant.is_empty() {
+            // Après « mmproj », le format suit le nom : « -Qwen-9B-F16 ».
+            let apres = apres.trim_matches(separe);
+            apres.rsplit_once(separe).map_or("", |(base, _)| base)
+        } else {
+            avant
+        };
+        !base.is_empty() && modele.strip_prefix(base).is_some_and(|reste| reste.starts_with(separe))
+    };
+    let mut siens = fichiers.iter().filter(sien);
+    match (siens.next(), siens.next()) {
+        (Some(seul), None) => Some(seul.to_string_lossy().into_owned()),
+        _ => None,
     }
 }
 

@@ -79,9 +79,28 @@ pub fn normaliser(entree: &Value) -> Result<ConfigLlm, Probleme> {
     })
 }
 
-/// Les réglages gardés, relus : invalides ou absents, ceux par défaut.
+/// Les réglages gardés, relus : chaque valeur absente ou invalide prend celle par défaut, les autres restent. (Une
+/// seule valeur manquante faisait oublier le moteur et le modèle choisis avec elle.)
 pub fn relire(garde: Option<&Value>) -> ConfigLlm {
-    garde.and_then(|valeur| normaliser(valeur).ok()).unwrap_or_default()
+    let defaut = ConfigLlm::default();
+    let Some(Value::Object(objet)) = garde else {
+        return defaut;
+    };
+    let nombre = |cle: &str, bornes: std::ops::RangeInclusive<i64>| {
+        entier(objet.get(cle))
+            .filter(|nombre| bornes.contains(nombre))
+            .and_then(|nombre| u32::try_from(nombre).ok())
+    };
+    let context_size = nombre("contextSize", 1024..=262_144).unwrap_or(defaut.context_size);
+    ConfigLlm {
+        engine_path: chemin(objet, "enginePath").unwrap_or_default(),
+        model_path: chemin(objet, "modelPath").unwrap_or_default(),
+        projector_path: chemin(objet, "projectorPath").unwrap_or_default(),
+        context_size,
+        max_output_tokens: nombre("maxOutputTokens", 128..=i64::from(context_size.min(32_768)))
+            .unwrap_or(defaut.max_output_tokens.min(context_size)),
+        gpu_layers: nombre("gpuLayers", 0..=999).unwrap_or(defaut.gpu_layers),
+    }
 }
 
 impl ConfigLlm {
@@ -120,6 +139,27 @@ mod essais {
             normaliser(&base()).unwrap().en_json().to_string(),
             r#"{"enginePath":"C:\\llama\\llama-server.exe","modelPath":"","projectorPath":"","contextSize":8192,"maxOutputTokens":4096,"gpuLayers":0}"#
         );
+    }
+
+    /// Ce que l'installeur écrivait : le moteur seul, puis un modèle avec une mémoire vide.
+    #[test]
+    fn un_reglage_incomplet_garde_ce_qu_il_a_et_prend_le_reste_par_defaut() {
+        let lu = relire(Some(&json!({
+            "enginePath": "C:\\llama-server.exe", "modelPath": "C:\\m.gguf",
+            "contextSize": null, "maxOutputTokens": null, "gpuLayers": null,
+        })));
+        assert_eq!(lu.engine_path, "C:\\llama-server.exe");
+        assert_eq!(lu.model_path, "C:\\m.gguf");
+        assert_eq!(
+            (lu.context_size, lu.max_output_tokens, lu.gpu_layers),
+            (8192, 4096, 999)
+        );
+        let lu = relire(Some(
+            &json!({ "contextSize": 2048, "maxOutputTokens": 4096, "gpuLayers": 12 }),
+        ));
+        assert_eq!((lu.context_size, lu.max_output_tokens, lu.gpu_layers), (2048, 2048, 12));
+        assert_eq!(relire(None), ConfigLlm::default());
+        assert_eq!(relire(Some(&json!([]))), ConfigLlm::default());
     }
 
     #[test]

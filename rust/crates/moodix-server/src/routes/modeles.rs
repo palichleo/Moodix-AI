@@ -14,7 +14,6 @@ use axum::routing::{get as route_get, post as route_post};
 use moodix_core::coffre::Coffre;
 use moodix_core::file::{Acces, Demande, Genre, Lieu, Politique};
 use moodix_core::{Code, Probleme};
-use moodix_engines::reglages::ConfigLlm;
 use moodix_models::bibliotheque::{self, Bibliotheque, Donnees, Llm};
 use moodix_models::dossiers::{DossiersModeles, Racines};
 use moodix_models::familles::Familles;
@@ -80,15 +79,8 @@ impl Modeles {
     }
 }
 
-async fn reglage(etat: &Etat, cle: Cle, defaut: impl FnOnce() -> Value) -> Result<Value, Probleme> {
-    Ok(reglages::lire(&etat.base, cle).await?.unwrap_or_else(defaut))
-}
-
 async fn config(etat: &Etat) -> Result<Value, Probleme> {
-    reglage(etat, Cle::Config, || {
-        serde_json::to_value(ConfigLlm::default()).unwrap_or_default()
-    })
-    .await
+    Ok(crate::routes::moteurs::config(etat).await?.en_json())
 }
 
 /// Relit les dossiers des modèles des réglages de la génération ; rend le dossier des modèles.

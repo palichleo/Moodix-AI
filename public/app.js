@@ -2037,6 +2037,9 @@ function engineControls({ running }) {
   );
   // (« Arrêter le LLM », in the page of a LLM of Moodix AI: the same button, the same reasons.)
   greyed($('llm-stop'), work);
+  // « Arrêter » on the line of the local LLM chosen, in « Vos LLM »: always there with it, greyed once it is stopped.
+  state.llmStopGreyed = work || (running ? '' : 'Déjà arrêté : votre prochain message le relance.');
+  greyed(state.llmLineStop, state.llmStopGreyed);
   // The engine of a LLM that runs does not change under it (the server refuses it): stopped first.
   greyed(
     $('engine-locate'),
@@ -2373,6 +2376,7 @@ function renderLLMList() {
     chosen = $('detected-model').value,
     off = $('detected-model').disabled;
   state.llmListKey = llmListKey();
+  state.llmLineStop = null;
   const rows = (state.detectedModels || []).map(item => {
     // A remote model in use: its own line is lit, not the local one kept in the configuration.
     const lit = item.id === chosen && !state.status?.remote,
@@ -2406,7 +2410,19 @@ function renderLLMList() {
     settings.title = 'Réglages de ' + name;
     settings.setAttribute('aria-label', 'Réglages de ' + name);
     settings.onclick = () => openLLMPage(item.id);
-    row.append(pick, settings);
+    row.append(pick);
+    if (lit) {
+      const stop = node('button', 'settings-head-button llm-line-stop', 'Arrêter');
+      stop.type = 'button';
+      stop.title = 'Arrêter ce modèle et rendre la mémoire qu’il tient';
+      stop.setAttribute('aria-label', 'Arrêter ' + name);
+      stop.onclick = () => (isGreyed(stop) ? undefined : toggleEngine(true));
+      row.classList.add('has-stop');
+      row.append(stop);
+      state.llmLineStop = stop;
+      greyed(stop, state.llmStopGreyed);
+    }
+    row.append(settings);
     return row;
   });
   const lines = [...rows, ...(state.remoteUI?.lines?.(off) ?? [])];

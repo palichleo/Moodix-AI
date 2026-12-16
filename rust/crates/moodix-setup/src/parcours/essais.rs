@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use moodix_core::coffre::ChoixCoffre;
 use moodix_store::reglages::{self, Cle};
+use serde_json::json;
 
 use super::*;
 use crate::essais_communs::{choix, faux_paquet};
@@ -56,6 +57,11 @@ async fn le_modele_choisi_pendant_l_installation_est_pris_et_le_journal_dit_les_
     let moodix = parcours.moodix().await.unwrap();
     let config = reglages::lire(&moodix.base, Cle::Config).await.unwrap().unwrap();
     assert_eq!(config["modelPath"], fichier.to_string_lossy().as_ref());
+    // Une installation neuve donne une mémoire entière au modèle : vide, la page de ses réglages ne s'ouvrait pas.
+    assert_eq!(
+        (&config["contextSize"], &config["maxOutputTokens"], &config["gpuLayers"]),
+        (&json!(8192), &json!(4096), &json!(999))
+    );
     // Choisi une fois tout fini, un autre se prend seul.
     let autre = ici.path().join("Modèles").join("autre.gguf");
     gguf(&autre);

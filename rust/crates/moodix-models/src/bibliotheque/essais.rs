@@ -116,6 +116,66 @@ fn la_recherche_trouve_le_projecteur_nomme_ses_llm_et_dit_les_dossiers_ambigus()
     );
 }
 
+/// Un dossier de modèles rempli à la main : les fichiers posés dans `LLMs`, les projecteurs dans `vision`.
+#[test]
+fn les_gguf_poses_tels_quels_sont_des_llm_les_morceaux_n_en_font_qu_un() {
+    let banc = banc();
+    let llms = banc.modeles.join("LLMs");
+    let vision = banc.modeles.join("vision");
+    let q6 = gguf(&llms, "Deep-9B.Q6_K.gguf");
+    gguf(&llms, "Deep-9B.Q8_0.gguf");
+    gguf(&llms, "Grand-UD-00001-of-00002.gguf");
+    gguf(&llms, "Grand-UD-00002-of-00002.gguf");
+    gguf(&llms, "Coupe-00001-of-00003.gguf");
+    gguf(&llms, "Coupe-00003-of-00003.gguf");
+    gguf(&llms, "Suite-00002-of-00002.gguf");
+    gguf(&llms, "en-cours.gguf.part");
+    let projecteur = gguf(&vision, "Deep-9B.mmproj-f16.gguf");
+    gguf(&vision, "mmproj-F16.gguf");
+    gguf(&llms.join("Rangé"), "r-00001-of-00002.gguf");
+    gguf(&llms.join("Rangé"), "r-00002-of-00002.gguf");
+    let trouves = banc.chercher(&Donnees::default());
+    let vus: Vec<(&str, &str)> = trouves
+        .detected
+        .iter()
+        .map(|llm| (llm.name.as_str(), llm.projector_path.as_str()))
+        .collect();
+    assert_eq!(
+        vus,
+        [
+            ("Deep-9B.Q6_K", projecteur.as_str()),
+            ("Deep-9B.Q8_0", projecteur.as_str()),
+            ("Grand-UD", ""),
+            ("Rangé", ""),
+        ]
+    );
+    assert!(trouves.detected[2].model_path.ends_with("Grand-UD-00001-of-00002.gguf"));
+    let erreurs: Vec<(&str, &str)> = trouves
+        .errors
+        .iter()
+        .map(|erreur| (erreur.name.as_str(), erreur.error.as_str()))
+        .collect();
+    assert_eq!(
+        erreurs,
+        [
+            ("Coupe", "Il manque le morceau 2 sur 3 de ce modèle."),
+            ("Suite", "Il manque le morceau 1 sur 2 de ce modèle."),
+        ]
+    );
+    // Celui que l'installeur a déjà mis dans la liste, sans projecteur, n'y est pas deux fois ; retiré, il ne revient pas.
+    let mut donnees = Donnees::default();
+    let (deja, _) = banc
+        .bibliotheque
+        .ajouter(&mut donnees, &entree(&[("modelPath", &q6), ("projectorPath", "")]))
+        .unwrap();
+    let absent = |donnees: &Donnees| !banc.chercher(donnees).detected.iter().any(|llm| llm.model_path == q6);
+    assert!(absent(&donnees));
+    banc.bibliotheque
+        .retirer(&mut donnees, &json!(deja.id), &banc.familles)
+        .unwrap();
+    assert!(absent(&donnees));
+}
+
 #[test]
 fn un_llm_ajoute_a_la_main_une_fois_ses_chemins_seuls_gardes_son_entete_verifiee() {
     let banc = banc();

@@ -406,6 +406,7 @@
 "bibliotheque-limitee" = "Bibliothèque limitée à 1 000 modèles."
 "trop-de-modeles-retires" = "Trop de modèles retirés de la bibliothèque."
 "un-seul-gguf-principal" = "Un seul GGUF principal et au maximum un projecteur mmproj sont attendus."
+"morceau-de-modele-absent" = "Il manque le morceau {rang} sur {nombre} de ce modèle."
 "trop-de-llm" = "Trop de LLM à la fois."
 "reglages-llm-invalides" = "Réglages du LLM invalides."
 "reglages-des-llm-invalides" = "Réglages des LLM invalides."

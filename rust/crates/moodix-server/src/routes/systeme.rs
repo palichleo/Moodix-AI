@@ -17,7 +17,6 @@ use moodix_core::file::Genre as TravailFile;
 use moodix_core::{Code, Probleme};
 use moodix_create::reglages::ReglagesGeneration;
 use moodix_engines::etat::EtatModele;
-use moodix_engines::reglages::ConfigLlm;
 use moodix_store::reglages::{self, Cle};
 use serde_json::{Map, Value, json};
 
@@ -108,10 +107,7 @@ async fn bootstrap(State(etat): State<Etat>, Query(question): Query<HashMap<Stri
             }),
         ));
     }
-    let config = reglage_ou(&etat, Cle::Config, || {
-        serde_json::to_value(ConfigLlm::default()).unwrap_or_default()
-    })
-    .await?;
+    let config = crate::routes::moteurs::config(&etat).await?.en_json();
     let instructions = reglage_ou(&etat, Cle::Consignes, || json!("")).await?;
     let preferences = reglage_ou(&etat, Cle::Preferences, || json!({ "saveHistory": true })).await?;
     let generation = reglage_ou(&etat, Cle::Generation, || {

@@ -434,6 +434,7 @@ codes! {
     BibliothequeLimitee => "bibliotheque-limitee", 400;
     TropDeModelesRetires => "trop-de-modeles-retires", 400;
     UnSeulGgufPrincipal => "un-seul-gguf-principal", 400;
+    MorceauDeModeleAbsent => "morceau-de-modele-absent", 400;
     TropDeLlm => "trop-de-llm", 400;
     ReglagesLlmInvalides => "reglages-llm-invalides", 400;
     ReglagesDesLlmInvalides => "reglages-des-llm-invalides", 400;
