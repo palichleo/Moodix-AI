@@ -440,8 +440,12 @@ impl Createur {
             if taillee {
                 aspect_suit = false;
             }
-            changes.shift_remove("width");
-            changes.shift_remove("height");
+            // « Animer » envoie la résolution avec le profil. Le profil seul conserve le format,
+            // mais ne doit pas remplacer les dimensions que l'utilisateur vient de choisir.
+            if !autres.contains_key("width") && !autres.contains_key("height") {
+                changes.shift_remove("width");
+                changes.shift_remove("height");
+            }
         }
         let options = Options {
             graine: proposition

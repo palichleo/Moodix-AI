@@ -345,6 +345,43 @@ async fn une_creation_que_le_moteur_n_a_pas_faite_est_oubliee_au_lancement() {
 }
 
 #[tokio::test]
+async fn animer_en_720p_garde_la_taille_choisie_en_passant_en_qualite_finale() {
+    let dossier = tempfile::tempdir().unwrap();
+    let banc = banc_dans(dossier.path());
+    let proposee = banc
+        .createur
+        .proposer(
+            &[appel(
+                "create_video",
+                json!({ "prompt": "Le vent", "workflow": workflow_de("ltx25"), "stage": "draft", "seed": 42 }),
+            )],
+            a_la_main(),
+        )
+        .await
+        .unwrap();
+    let revue = banc
+        .createur
+        .reviser(&json!({
+            "requestId": proposee["requestId"],
+            "approvalToken": proposee["approvalToken"],
+            "edits": { "width": 768, "height": 768, "stage": "final" },
+        }))
+        .await
+        .unwrap();
+    let parametres = &revue["plan"]["parameters"];
+    assert_eq!(parametres["stage"], "final");
+    assert_eq!(parametres["width"], 768);
+    assert_eq!(parametres["height"], 768);
+    banc.createur.accepter(accepter(&revue, "")).await.unwrap();
+    let fini = attendre(&banc).await;
+    assert_eq!(fini["state"], "done", "{fini}");
+    let recu = &banc.moteur.recus()[0]["parameters"];
+    assert_eq!(recu["width"], 768);
+    assert_eq!(recu["height"], 768);
+    assert_eq!(recu["seed"], 42);
+}
+
+#[tokio::test]
 async fn un_choix_de_l_utilisateur_n_est_jamais_change_en_silence() {
     let dossier = tempfile::tempdir().unwrap();
     let banc = banc_dans(dossier.path());
