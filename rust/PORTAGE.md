@@ -887,6 +887,8 @@ rangé ni refait), juste après le fichier (la prise rangée au lancement, retro
 deux images d'une série (la première gardée, « 1 sur 3 » dit, rien refait). Les deux juges demandent
 `MOODIX_JUGE_MODELES` (un dossier de modèles lu seulement, où les workflows livrés trouvent leurs fichiers).
 
+Le personnage sans image (B24, 16/12) : `boucle.mjs` a quatre cas de plus (sans image puis « la même vidéo », « Autre image » puis « OK », « Annuler », avec son image), **4 sur 4 identiques** ; `coupures.mjs` **52 sur 52**, dont la vérification qui attend la page fermée, le serveur tué pendant elle (la même image attend encore), « Autre image », « OK » (le remplacement attend « Générer », fait avec l'image gardée) et un message qui l'annule. Le tokenizer du repérage de SCAIL-2 manque aux modèles de l'utilisateur : les deux juges en posent un petit (`tokenizerRoot`).
+
 Pas d'essai de la boucle en Rust pour la création (`tests/boucle.rs`) : le catalogue d'un essai n'a pas de workflow
 prêt ; la création y est prouvée par les deux juges et l'essai réel.
 

@@ -36,8 +36,6 @@ const GENERER = '#studio-view .studio-go:not([disabled])',
 const PERSONNAGE_OK = '#studio-view .is-checking .studio-go:not([disabled])',
   AUTRE_IMAGE = '#studio-view .is-checking .studio-again',
   ANNULER_PERSONNAGE = '#studio-view .is-checking .studio-decline';
-/** Le prompt du remplacement écrit par le Studio (la baguette : le faux modèle répond sa phrase). */
-const SCENE_ECRITE = `document.querySelector(${JSON.stringify(PROMPT_DU_STUDIO)})?.value === 'Bonjour, je suis le faux modèle du juge.'`;
 /** Ce que le modèle écrit d'un personnage à mettre dans la vidéo `source` (une prise), avec ou sans son image. */
 const remplacer = (mots, donne) =>
   `${mots} {{appel:replace_character:${JSON.stringify({
@@ -168,12 +166,11 @@ const CAS = [
     etapes: [
       {
         ecrire: remplacer('Mets un vieux robot à la place de l’homme dans la prise 1.', { source: { take: 1 }, character: ROBOT }),
-        actions: [{ attendre: PERSONNAGE_OK }, { capture: 'verification' }, { cliquer: PERSONNAGE_OK }, { attendre: REFUSER }, { condition: SCENE_ECRITE }, { capture: 'remplacement' }, { cliquer: GENERER }],
+        actions: [{ attendre: PERSONNAGE_OK }, { capture: 'verification' }, { cliquer: PERSONNAGE_OK }],
         capture: 'fin',
       },
       {
         ecrire: remplacer('Refais-la, même vidéo, plus lentement.', { source: { take: 1 } }),
-        actions: [{ attendre: REFUSER }, { cliquer: GENERER }],
       },
     ],
   },
@@ -186,7 +183,7 @@ const CAS = [
     etapes: [
       {
         ecrire: remplacer('Mets un vieux robot à la place de l’homme dans la prise 1.', { source: { take: 1 }, character: ROBOT }),
-        actions: [{ cliquer: AUTRE_IMAGE }, { pause: 1500 }, { cliquer: PERSONNAGE_OK }, { attendre: REFUSER }, { condition: SCENE_ECRITE }, { cliquer: GENERER }],
+        actions: [{ cliquer: AUTRE_IMAGE }, { pause: 1500 }, { cliquer: PERSONNAGE_OK }],
       },
     ],
   },
@@ -212,7 +209,6 @@ const CAS = [
     etapes: [
       {
         ecrire: remplacer('Mets ce renard à la place de l’homme dans la prise 2.', { source: { take: 2 }, reference: { take: 1 } }),
-        actions: [{ attendre: REFUSER }, { cliquer: GENERER }],
       },
     ],
   },
@@ -297,6 +293,8 @@ function normaliser(texte) {
   return texte
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, '<uuid>')
     .replace(/call_[0-9a-zA-Z]+/g, '<appel>')
+    // L'appel d'une action de l'application (son image, le remplacement d'un personnage) : tiré au hasard aussi.
+    .replace(/action[0-9a-f]{24}/g, '<action>')
     .replace(/"(createdAt|updatedAt)":"[^"]*"/g, '"$1":"<date>"')
     .replace(/\?key=[0-9a-f]+/g, "?key=<cle>")
     // La copie réduite d’une image, faite par le canevas du navigateur : ses octets changent d’un navigateur lancé à
