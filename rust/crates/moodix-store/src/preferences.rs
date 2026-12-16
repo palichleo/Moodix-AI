@@ -1,5 +1,5 @@
 //! Les préférences de la page (server.mjs, `preferences.json`) : garder l'historique, la salle (public/room.mjs
-//! `roomSettings`), le watermark des exports (public/watermark.mjs), le premier lancement, et les cartes de chaque
+//! `roomSettings`), le watermark des exports (public/watermark.mjs) et les cartes de chaque
 //! moteur (public/graphics-cards.mjs `gpuChoices`). Ce qui est valable est gardé, le reste revient par défaut.
 
 use moodix_core::{Code, Probleme};
@@ -15,9 +15,8 @@ const GRAINS: [&str; 2] = ["poudre", "aucun"];
 const ANCIENS_GRAINS: [&str; 3] = ["fin", "film", "gros"];
 const FILTRES: [&str; 3] = ["diffusion", "lumiere", "centre"];
 pub const WATERMARKS: [&str; 3] = ["aucun", "eclipse", "eclipse-nom"];
-pub const PREMIER_LANCEMENT: [&str; 2] = ["open", "done"];
 const LIGNES: [&str; 3] = ["generation", "llm", "dictation"];
-const CLES: [&str; 5] = ["saveHistory", "room", "watermark", "setup", "gpus"];
+const CLES: [&str; 4] = ["saveHistory", "room", "watermark", "gpus"];
 
 /// Un nombre comme JavaScript l'écrit : un entier sans « .0 ».
 fn nombre_js(valeur: f64) -> Value {
@@ -161,13 +160,6 @@ pub fn relire(enregistrees: Option<&Value>) -> Value {
     {
         preferences.insert("watermark".into(), json!(watermark));
     }
-    if let Some(etat) = enregistrees
-        .get("setup")
-        .and_then(Value::as_str)
-        .filter(|etat| PREMIER_LANCEMENT.contains(etat))
-    {
-        preferences.insert("setup".into(), json!(etat));
-    }
     if let Some(choix) = enregistrees.get("gpus") {
         preferences.insert("gpus".into(), cartes(choix));
     }
@@ -201,12 +193,6 @@ pub fn changer(actuelles: &Value, demande: &Map<String, Value>) -> Result<Value,
             .is_some_and(|watermark| WATERMARKS.contains(&watermark))
     }) {
         return Err(Probleme::new(Code::WatermarkInvalide));
-    }
-    if demande
-        .get("setup")
-        .is_some_and(|etat| !etat.as_str().is_some_and(|etat| PREMIER_LANCEMENT.contains(&etat)))
-    {
-        return Err(Probleme::new(Code::EtatPremierLancementInvalide));
     }
     let mut suivantes = actuelles.as_object().cloned().unwrap_or_default();
     for (cle, valeur) in verifiee {
@@ -263,7 +249,7 @@ mod essais {
         assert_eq!(refus(json!({"gpus": []})), Code::CartesInvalides);
         assert_eq!(refus(json!({"room": "nuit"})), Code::ReglagesInterfaceInvalides);
         assert_eq!(refus(json!({"watermark": "autre"})), Code::WatermarkInvalide);
-        assert_eq!(refus(json!({"setup": "fini"})), Code::EtatPremierLancementInvalide);
+        assert_eq!(refus(json!({"setup": "done"})), Code::PreferencesInvalides);
         let suivantes = changer(
             &actuelles,
             json!({"saveHistory": false, "watermark": "aucun"}).as_object().unwrap(),
@@ -278,7 +264,7 @@ mod essais {
         assert_eq!(relire(None), json!({"saveHistory": true}));
         assert_eq!(
             relire(Some(&json!({"theme": "jour", "saveHistory": false, "setup": "done"}))),
-            json!({"saveHistory": false, "setup": "done"})
+            json!({"saveHistory": false})
         );
     }
 }

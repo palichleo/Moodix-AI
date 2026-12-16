@@ -44,7 +44,7 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::webview::PageLoadEvent;
 use tauri::window::Color;
 use tauri::{
-    AppHandle, LogicalPosition, LogicalSize, Manager, RunEvent, Url, Webview, WebviewBuilder, WebviewUrl,
+    AppHandle, Manager, PhysicalPosition, PhysicalSize, Rect, RunEvent, Url, Webview, WebviewBuilder, WebviewUrl,
     WebviewWindowBuilder, Window, WindowBuilder, WindowEvent,
 };
 
@@ -198,16 +198,57 @@ fn etat(handle: &AppHandle) -> tauri::State<'_, Etat> {
     handle.state::<Etat>()
 }
 
-/// La place des vues sous la barre : dans le cadre, ou jusqu'aux bords de la fenêtre agrandie.
-fn dessous(taille: LogicalSize<f64>, pleine: bool) -> (LogicalPosition<f64>, LogicalSize<f64>) {
-    let bord = if pleine { 0.0 } else { BORD };
-    (
-        LogicalPosition::new(bord, BARRE),
-        LogicalSize::new(
-            (taille.width - 2.0 * bord).max(0.0),
-            (taille.height - BARRE - bord).max(0.0),
+/// La place des vues sous la barre, en pixels de l'écran, pour l'intérieur de la fenêtre (`interieur`, en pixels) à
+/// l'échelle `echelle` : dans le cadre, ou jusqu'aux bords de la fenêtre agrandie.
+fn dessous(interieur: PhysicalSize<u32>, echelle: f64, pleine: bool) -> Place {
+    let pixels = |logique: f64| (logique * echelle).round() as u32;
+    let (bord, barre) = (if pleine { 0 } else { pixels(BORD) }, pixels(BARRE));
+    Place {
+        position: PhysicalPosition::new(bord as i32, barre as i32),
+        taille: PhysicalSize::new(
+            interieur.width.saturating_sub(2 * bord),
+            interieur.height.saturating_sub(barre + bord),
         ),
-    )
+    }
+}
+
+/// La place d'une vue dans la fenêtre, en pixels de l'écran.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Place {
+    position: PhysicalPosition<i32>,
+    taille: PhysicalSize<u32>,
+}
+
+impl Place {
+    /// La barre : toute la fenêtre.
+    fn toute(interieur: PhysicalSize<u32>) -> Self {
+        Place {
+            position: PhysicalPosition::new(0, 0),
+            taille: interieur,
+        }
+    }
+
+    fn rect(self) -> Rect {
+        Rect {
+            position: self.position.into(),
+            size: self.taille.into(),
+        }
+    }
+}
+
+/// La place qu'a une vue maintenant, lue du système ; rien si elle ne se lit pas.
+fn place_de(vue: &Webview) -> Option<Place> {
+    Some(Place {
+        position: vue.position().ok()?,
+        taille: vue.size().ok()?,
+    })
+}
+
+/// Remet `vue` à `voulue` si elle n'y est pas (une place lue qui diffère, ou illisible).
+fn placer(vue: &Webview, voulue: Place) {
+    if place_de(vue) != Some(voulue) {
+        let _ = vue.set_bounds(voulue.rect());
+    }
 }
 
 /// Dit à une vue sous la barre si elle a un cadre (ses coins arrondis, son liseré) ou si elle va jusqu'aux bords.
@@ -313,31 +354,44 @@ fn teinter(handle: &AppHandle, couleur: Color) {
     }
 }
 
-/// Les vues suivent la fenêtre : la barre est toute la fenêtre (le cadre), les autres dans le cadre.
+/// Les vues suivent la fenêtre : la barre est toute la fenêtre (le cadre), les autres dans le cadre. La taille de la
+/// fenêtre et celle de chaque vue sont relues à chaque fois, et seule une vue qui n'est pas à sa place est remise : on
+/// l'appelle sans compter (après la création des vues, au chargement de la page, à chaque changement de taille, de
+/// place, d'écran, d'échelle, et quand la fenêtre revient devant). Un changement de taille arrivé pendant la création
+/// des vues n'est jamais vu par `on_window_event` (son écoute s'inscrit par la file de la boucle, après lui) : sans
+/// ces relectures, la page gardait la taille d'avant.
 fn disposer(fenetre: &Window) {
     // Réduite, elle n'a plus de taille : rien ne bouge jusqu'à son retour.
     if fenetre.is_minimized().unwrap_or(false) {
         return;
     }
-    let (Ok(physique), Ok(echelle)) = (fenetre.inner_size(), fenetre.scale_factor()) else {
+    let (Ok(interieur), Ok(echelle)) = (fenetre.inner_size(), fenetre.scale_factor()) else {
         return;
     };
-    let taille = physique.to_logical::<f64>(echelle);
     let pleine = fenetre.is_maximized().unwrap_or(false);
     let changee = fenetre.state::<Etat>().pleine.swap(pleine, Ordering::SeqCst) != pleine;
     if let Some(barre) = fenetre.get_webview("bar") {
-        let _ = barre.set_size(taille);
+        placer(&barre, Place::toute(interieur));
     }
-    let (position, place) = dessous(taille, pleine);
+    let place = dessous(interieur, echelle, pleine);
     for nom in DESSOUS {
         if let Some(vue) = fenetre.get_webview(nom) {
-            let _ = vue.set_position(position);
-            let _ = vue.set_size(place);
+            placer(&vue, place);
             if changee {
                 cadrer(&vue, pleine);
             }
         }
     }
+}
+
+/// `disposer` depuis le fil de la fenêtre, après ce qu'elle a déjà à faire.
+fn disposer_bientot(handle: &AppHandle) {
+    let encore = handle.clone();
+    let _ = handle.run_on_main_thread(move || {
+        if let Some(fenetre) = encore.get_window("main") {
+            disposer(&fenetre);
+        }
+    });
 }
 
 /// L'Éclipse de la barre : l'accueil de la page, comme son logo dans le navigateur (public/app.js, moodixAccueil).
@@ -838,11 +892,11 @@ fn montrer_panne(handle: &AppHandle, raison: &str) {
     let Some(fenetre) = handle.get_window("main") else {
         return;
     };
-    let (Ok(physique), Ok(echelle)) = (fenetre.inner_size(), fenetre.scale_factor()) else {
+    let (Ok(interieur), Ok(echelle)) = (fenetre.inner_size(), fenetre.scale_factor()) else {
         return;
     };
     let pleine = etat.pleine.load(Ordering::SeqCst);
-    let (position, place) = dessous(physique.to_logical::<f64>(echelle), pleine);
+    let place = dessous(interieur, echelle, pleine);
     let journal = lanceur::fin_du_journal(&etat.cible.donnees, 40);
     let titre = Probleme::new(Code::ServeurArrete).texte();
     let dit = json!({ "titre": titre, "raison": raison, "journal": journal });
@@ -858,7 +912,7 @@ fn montrer_panne(handle: &AppHandle, raison: &str) {
             .initialization_script(&debut),
         &etat,
     );
-    let _ = fenetre.add_child(builder, position, place);
+    let _ = fenetre.add_child(builder, place.position, place.taille);
 }
 
 /// La fenêtre de Moodix : ne rend la main qu'à sa fermeture.
@@ -981,8 +1035,26 @@ pub fn ouvrir(options: Options) -> Result<(), Echec> {
                     });
                 });
             }
-            let taille = fenetre.inner_size()?.to_logical::<f64>(fenetre.scale_factor()?);
-            let (position, place) = dessous(taille, false);
+            let suivie = fenetre.clone();
+            // (Les autres événements de la fenêtre, une liste ouverte, ne la regardent pas.)
+            fenetre.on_window_event(move |evenement| {
+                // Les vues suivent la fenêtre : sa taille, sa place (un autre écran), son échelle, son retour devant.
+                if let WindowEvent::Resized(_)
+                | WindowEvent::Moved(_)
+                | WindowEvent::ScaleFactorChanged { .. }
+                | WindowEvent::Focused(true) = evenement
+                {
+                    disposer(&suivie);
+                }
+                // Fermer (la croix, Alt+F4) : jamais de question ; Moodix s'arrête, sauf pendant une création.
+                if let WindowEvent::CloseRequested { api, .. } = evenement {
+                    api.prevent_close();
+                    let handle = suivie.app_handle().clone();
+                    std::thread::spawn(move || fermer(handle));
+                }
+            });
+            let interieur = fenetre.inner_size()?;
+            let place = dessous(interieur, fenetre.scale_factor()?, false);
             // La barre au fond, toute la fenêtre : son haut est la barre de titre, le reste le cadre des vues.
             fenetre.add_child(
                 vue(
@@ -991,8 +1063,8 @@ pub fn ouvrir(options: Options) -> Result<(), Echec> {
                         .initialization_script(&debut_des_vues),
                     &ici,
                 ),
-                LogicalPosition::new(0.0, 0.0),
-                taille,
+                Place::toute(interieur).position,
+                interieur,
             )?;
             // La page de Moodix ne commande rien de la fenêtre : elle lui parle par son titre (veille.js). Elle attend
             // le serveur sur la page vide du navigateur, dans la couleur de la salle : la page de Moodix prend sa
@@ -1011,16 +1083,17 @@ pub fn ouvrir(options: Options) -> Result<(), Echec> {
                         .initialization_script(CADRE)
                         .initialization_script(&scene)
                         .on_document_title_changed(titre_de_la_page)
-                        // Une page (re)chargée apprend si la fenêtre est agrandie.
+                        // Une page (re)chargée apprend si la fenêtre est agrandie, et sa vue est remise à sa place.
                         .on_page_load(|vue, chargement| {
                             if let PageLoadEvent::Finished = chargement.event() {
                                 cadrer(&vue, etat(vue.app_handle()).pleine.load(Ordering::SeqCst));
+                                disposer_bientot(vue.app_handle());
                             }
                         }),
                     &ici,
                 ),
-                position,
-                place,
+                place.position,
+                place.taille,
             )?;
             // Devant elle, l'écran de démarrage.
             fenetre.add_child(
@@ -1046,23 +1119,12 @@ pub fn ouvrir(options: Options) -> Result<(), Echec> {
                         }),
                     &ici,
                 ),
-                position,
-                place,
+                place.position,
+                place.taille,
             )?;
-            let suivie = fenetre.clone();
-            // (Les autres événements de la fenêtre, une liste ouverte, ne la regardent pas.)
-            fenetre.on_window_event(move |evenement| {
-                // Les vues suivent la fenêtre.
-                if let WindowEvent::Resized(_) = evenement {
-                    disposer(&suivie);
-                }
-                // Fermer (la croix, Alt+F4) : jamais de question ; Moodix s'arrête, sauf pendant une création.
-                if let WindowEvent::CloseRequested { api, .. } = evenement {
-                    api.prevent_close();
-                    let handle = suivie.app_handle().clone();
-                    std::thread::spawn(move || fermer(handle));
-                }
-            });
+            // Les vues créées : remises à la taille qu'a la fenêtre maintenant, une fois traité ce qui est arrivé
+            // pendant leur création (dont l'inscription de l'écoute plus haut).
+            disposer_bientot(app.handle());
             // L'icône près de l'horloge : un clic rouvre la fenêtre ; son clic droit, « Ouvrir Moodix » et « Fermer
             // Moodix », qui arrête tout, même pendant une création.
             let ouvrir = MenuItem::with_id(app, "open", "Ouvrir Moodix", true, None::<&str>)?;

@@ -88,14 +88,20 @@ fn la_salle_enregistree_vient_de_la_base_et_sans_elle_c_est_la_salle() {
 
 #[test]
 fn les_vues_sont_dans_le_cadre_de_5_px_ou_jusqu_aux_bords_agrandie() {
-    let (position, taille) = dessous(LogicalSize::new(1498.0, 880.0), false);
-    assert_eq!((position.x, position.y), (5.0, 40.0));
-    assert_eq!((taille.width, taille.height), (1488.0, 835.0));
-    let (position, taille) = dessous(LogicalSize::new(1498.0, 880.0), true);
-    assert_eq!((position.x, position.y), (0.0, 40.0));
-    assert_eq!((taille.width, taille.height), (1498.0, 840.0));
-    let (_, minuscule) = dessous(LogicalSize::new(4.0, 20.0), false);
-    assert_eq!((minuscule.width, minuscule.height), (0.0, 0.0));
+    let fenetre = PhysicalSize::new(1498, 880);
+    let place = dessous(fenetre, 1.0, false);
+    assert_eq!((place.position.x, place.position.y), (5, 40));
+    assert_eq!((place.taille.width, place.taille.height), (1488, 835));
+    let place = dessous(fenetre, 1.0, true);
+    assert_eq!((place.position.x, place.position.y), (0, 40));
+    assert_eq!((place.taille.width, place.taille.height), (1498, 840));
+    // A 125 % : le cadre et la barre en pixels de l'écran.
+    let place = dessous(PhysicalSize::new(1872, 1100), 1.25, false);
+    assert_eq!((place.position.x, place.position.y), (6, 50));
+    assert_eq!((place.taille.width, place.taille.height), (1860, 1044));
+    let minuscule = dessous(PhysicalSize::new(4, 20), 1.0, false);
+    assert_eq!((minuscule.taille.width, minuscule.taille.height), (0, 0));
+    assert_eq!(Place::toute(fenetre).taille, fenetre);
 }
 
 #[test]

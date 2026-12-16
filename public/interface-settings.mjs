@@ -9,16 +9,14 @@
  * Aucun · L'Éclipse · L'Éclipse et le nom, each shown on a picture with its watermark laid; L'Éclipse by
  * default. Set here only (decision of 21/11), kept with the room.
  * (0.6.653-0.6.655, parametres-refonte-maquette.md, 05/12) The rooms are small screens of Moodix, the lights small
- * scenes, the grain a live preview: the pieces of room-pieces.mjs, the same on « Choisissez votre salle ». The
- * watermark goes to Paramètres › Génération, « Ce qui sort de Moodix » (decision of 05/12, the same key), in a row
- * of three choices; the first launch keeps its three pictures (`watermarks: 'pictures'`). « Rétablir les réglages
+ * scenes, the grain a live preview: the pieces of room-pieces.mjs. The watermark goes to Paramètres › Génération,
+ * « Ce qui sort de Moodix » (decision of 05/12, the same key), in a row of three choices. « Rétablir les réglages
  * par défaut » of Interface puts the room back, not the watermark, which is no longer in that tab.
  */
 import { DEFAULTS, FILTERS, GRAINS, LIGHTINGS, LIGHTS, ROOMS, applyRoom, roomSettings } from './room.mjs';
 import { WATERMARKS, WATERMARK_DEFAULT, WATERMARK_NAMES, watermarkSetting } from './watermark.mjs';
-import { LIGHTING_NAMES, ROOM_NAMES, grainPreview, lightingScenes, roomScreen, sourceScenes } from './room-pieces.mjs';
+import { grainPreview, lightingScenes, roomScreen, sourceScenes } from './room-pieces.mjs';
 
-export { LIGHTING_NAMES, ROOM_NAMES };
 // Under the pointer (lumiere-irisee-maquette.md).
 const LIGHTING_TIPS = {
   prise: 'La dernière prise éclaire la pièce et change avec elle',
@@ -31,19 +29,13 @@ export const NO_GRAIN = 'Sans grain : choisissez Oui pour le régler';
 const MOTION_NAMES = { fige: 'Figé', 24: '24 i/s' };
 const FILTER_NAMES = { diffusion: 'Diffusion', lumiere: 'Lumière', centre: 'Centre clair' };
 
-/**
- * (0.6.591) Made twice: in Paramètres › Interface, and on the screen « Choisissez votre salle » of the first launch
- * (first-launch.mjs), whose own controls `$` gives and whose rows of the grain `panel` holds.
- */
 export function setupInterfaceSettings({
   $,
   node,
   api,
   root = globalThis.document?.documentElement,
-  panel = () => $('settings-panel-interface'),
-  watermarks = 'segments',
   // (0.6.800) Told at each choice made (the dose of the grain: once its slider is let go): in Paramètres, where the
-  // settings save themselves, it is kept at once. The first launch keeps it at « Continuer », and gives none.
+  // settings save themselves, it is kept at once.
   onChange = () => {},
 }) {
   let saved = roomSettings(),
@@ -122,48 +114,30 @@ export function setupInterfaceSettings({
     $('room-dose').value = String(current.dose);
     $('room-dose').disabled = none;
     $('room-dose-value').textContent = current.dose + ' %';
-    for (const row of panel()?.querySelectorAll?.('.room-grain-more') ?? []) {
+    for (const row of $('settings-panel-interface')?.querySelectorAll?.('.room-grain-more') ?? []) {
       row.classList.toggle('is-faded', none);
       // In data-tip itself: a title is taken into it by help-tips.mjs, and its removal would leave the bubble.
       if (none) row.dataset.tip = NO_GRAIN;
       else delete row.dataset.tip;
     }
     // (0.6.653) In Paramètres › Génération, the three watermarks in a row of choices.
-    if (watermarks === 'segments') {
-      const box = $('watermark-choices');
-      segments(box, WATERMARK_NAMES, WATERMARKS, mark, id => change({}, id));
-      [...box.children].forEach((choice, at) => (choice.dataset.watermark = WATERMARKS[at]));
-      // (0.6.801) Under that line, its three examples (Léo, 05/12, on 0.6.780: « remets les trois exemples »): the
-      // picture of each, in the order of the words above. A click on one chooses it, as its word does; pressed or
-      // not, never a second group of choices for a screen reader.
-      $('watermark-examples')?.replaceChildren(
-        ...WATERMARKS.map(id => {
-          const example = node('button', 'watermark-example');
-          example.type = 'button';
-          example.dataset.watermark = id;
-          example.setAttribute('aria-label', 'Exemple : ' + WATERMARK_NAMES[id]);
-          example.setAttribute('aria-pressed', String(mark === id));
-          example.title = WATERMARK_NAMES[id];
-          example.append(picture(id));
-          example.onclick = () => change({}, id);
-          return example;
-        }),
-      );
-      return;
-    }
-    // (0.6.187) On the first launch, the three watermarks, each on its picture, its name under it (moodix.css,
-    // .watermark-choice).
-    $('watermark-choices').replaceChildren(
+    const box = $('watermark-choices');
+    segments(box, WATERMARK_NAMES, WATERMARKS, mark, id => change({}, id));
+    [...box.children].forEach((choice, at) => (choice.dataset.watermark = WATERMARKS[at]));
+    // (0.6.801) Under that line, its three examples (Léo, 05/12, on 0.6.780: « remets les trois exemples »): the
+    // picture of each, in the order of the words above. A click on one chooses it, as its word does; pressed or
+    // not, never a second group of choices for a screen reader.
+    $('watermark-examples')?.replaceChildren(
       ...WATERMARKS.map(id => {
-        const choice = node('button', 'watermark-choice'),
-          frame = picture(id);
-        choice.type = 'button';
-        choice.dataset.watermark = id;
-        choice.setAttribute('role', 'radio');
-        choice.setAttribute('aria-checked', String(mark === id));
-        choice.append(frame, node('span', 'watermark-name', WATERMARK_NAMES[id]));
-        choice.onclick = () => change({}, id);
-        return choice;
+        const example = node('button', 'watermark-example');
+        example.type = 'button';
+        example.dataset.watermark = id;
+        example.setAttribute('aria-label', 'Exemple : ' + WATERMARK_NAMES[id]);
+        example.setAttribute('aria-pressed', String(mark === id));
+        example.title = WATERMARK_NAMES[id];
+        example.append(picture(id));
+        example.onclick = () => change({}, id);
+        return example;
       }),
     );
   }
@@ -195,8 +169,8 @@ export function setupInterfaceSettings({
   // Seen on the page as the slider moves, a choice made once it is let go.
   $('room-dose').oninput = () => change({ dose: Number($('room-dose').value) }, mark, { moving: true });
   $('room-dose').onchange = () => onChange();
-  // (The first launch has no « Rétablir les réglages par défaut ».) (0.6.653) The room only: the watermark is in
-  // Paramètres › Génération now, and a button of Interface does not change what another tab shows.
+  // (0.6.653) The room only: the watermark is in Paramètres › Génération now, and a button of Interface does not
+  // change what another tab shows.
   if ($('room-reset')) $('room-reset').onclick = () => change({ ...DEFAULTS, filters: [...DEFAULTS.filters] });
 
   return {
@@ -219,7 +193,6 @@ export function setupInterfaceSettings({
       const { preferences } = await (await api('preferences', changed)).json();
       if ('room' in changed) saved = roomSettings(preferences.room);
       if ('watermark' in changed) savedMark = watermarkSetting(preferences.watermark);
-      // (0.6.591) What the server keeps now: the first launch hands it to Paramètres › Interface.
       return preferences;
     },
     /** What is kept, on the page again (a save refused). */
