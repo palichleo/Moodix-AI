@@ -54,6 +54,9 @@ fn main() {
         ("la_mise_en_service_d_un_build", || {
             la_mise_en_service_d_un_build().boxed()
         }),
+        ("deux_cartes_chaque_moteur_la_sienne", || {
+            deux_cartes_chaque_moteur_la_sienne().boxed()
+        }),
         ("l_arret_du_serveur_rend_tout", || {
             l_arret_du_serveur_rend_tout().boxed()
         }),
@@ -836,4 +839,152 @@ async fn l_arret_du_serveur_rend_tout() {
     arreter(lance).await;
     assert!(debut.elapsed() < Duration::from_secs(15), "{:?}", debut.elapsed());
     assert!(vivants(&chat).is_empty() && vivants(&dictee).is_empty());
+}
+
+const MIO: f64 = 1024.0 * 1024.0;
+
+/// Une carte comme nvidia-smi la dit (celles de tests/gpu-devices.mjs).
+fn carte(id: &str, nom: &str, memoire: f64) -> moodix_machine::cartes::CarteLue {
+    moodix_machine::cartes::CarteLue {
+        id: id.into(),
+        name: nom.into(),
+        memory: memoire * MIO,
+        compute_cap: Some(8.6),
+    }
+}
+
+const RTX4070: &str = "GPU-4070bbbb-0000-0000-0000-000000000000";
+const RTX3090: &str = "GPU-3090aaaa-0000-0000-0000-000000000000";
+
+/// Les arguments d'un lancement, sans le port ni la clé (tirés à chaque fois).
+fn sans_port(lancement: &Value) -> Vec<String> {
+    let args: Vec<String> = lancement["args"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a.as_str().unwrap().to_string())
+        .collect();
+    args.iter()
+        .enumerate()
+        .map(|(rang, arg)| {
+            let avant = rang.checked_sub(1).map(|r| args[r].as_str());
+            if matches!(avant, Some("--port" | "--api-key")) {
+                "<>".to_string()
+            } else {
+                arg.clone()
+            }
+        })
+        .collect()
+}
+
+/// Le modèle de chat réglé sur un faux, toutes ses couches sur la carte ; son dossier.
+async fn chat_sur_la_carte(lance: &Lance, lieu: &Lieu) -> PathBuf {
+    let dossier = lieu.racine.join("chat");
+    let moteur = lieu.faux(&dossier, json!({}));
+    let modele = lieu.modeles.join("modele.gguf");
+    std::fs::write(&modele, b"GGUF\x03\0\0\0").unwrap();
+    let config = json!({ "enginePath": moteur, "modelPath": modele, "projectorPath": "", "contextSize": 8192, "gpuLayers": 999 });
+    assert_eq!(
+        demander(lance, "POST", "/api/config", &config.to_string()).await.statut,
+        200
+    );
+    dossier
+}
+
+/// Le modèle de chat démarré puis arrêté : son lancement noté.
+async fn lancer_le_chat(lance: &Lance, dossier: &Path) -> Value {
+    demander(lance, "POST", "/api/start", "{}").await;
+    attendre(lance, "ready").await;
+    lance.etat.moteurs.chat.arreter().await;
+    Lieu::lancements(dossier).last().unwrap().clone()
+}
+
+/// Paramètres › Application › Cartes graphiques (tests/gpu-devices.mjs) : une carte ou aucune, chaque moteur est
+/// lancé comme avant, à l'octet ; deux, chacun reçoit la sienne, la création tient celle de la génération dans la file
+/// et les courbes la mesurent. Rien n'a tourné sur deux vraies cartes : le relevé est faux.
+async fn deux_cartes_chaque_moteur_la_sienne() {
+    let lieu = Lieu::new("cartes");
+    let lance = lieu.lancer().await;
+    let cartes = &lance.etat.moteurs.cartes;
+    let dossier = chat_sur_la_carte(&lance, &lieu).await;
+    // Aucune carte, puis une : les mêmes arguments, aucune variable.
+    cartes.poser_un_releve(Vec::new());
+    let sans = lancer_le_chat(&lance, &dossier).await;
+    cartes.poser_un_releve(vec![carte(RTX4070, "NVIDIA GeForce RTX 4070 SUPER", 12282.0)]);
+    let une = lancer_le_chat(&lance, &dossier).await;
+    assert_eq!(sans_port(&une), sans_port(&sans));
+    for lancement in [&sans, &une] {
+        assert_eq!(lancement["env"]["CUDA_VISIBLE_DEVICES"], Value::Null, "{lancement}");
+    }
+    assert_eq!(cartes.generation().await, (Vec::new(), None));
+    assert_eq!(cartes.carte_des_creations(), 0);
+    assert_eq!(cartes.carte_mesuree(), None);
+    assert_eq!(cartes.place_dictee().await, None);
+    // Deux cartes, la 4070 d'abord dans l'ordre de nvidia-smi. En Automatique, aucun modèle de création n'étant prêt
+    // ici, la table des usages dit la génération ailleurs : le LLM prend la plus grande, où il tient, et la
+    // génération faite ici quand même la prend aussi.
+    cartes.poser_un_releve(vec![
+        carte(RTX4070, "NVIDIA GeForce RTX 4070 SUPER", 12282.0),
+        carte(RTX3090, "NVIDIA GeForce RTX 3090", 24576.0),
+    ]);
+    let automatique = lancer_le_chat(&lance, &dossier).await;
+    assert_eq!(automatique["env"]["CUDA_VISIBLE_DEVICES"], RTX3090, "{automatique}");
+    assert_eq!(cartes.generation().await.1.as_deref(), Some(RTX3090));
+    // La génération sur la 3090 (la seconde), le LLM sur la 4070, choisis à la main.
+    let choix = json!({ "gpus": { "generation": RTX3090, "llm": RTX4070 } });
+    assert_eq!(
+        demander(&lance, "POST", "/api/preferences", &choix.to_string())
+            .await
+            .statut,
+        200
+    );
+    let deux = lancer_le_chat(&lance, &dossier).await;
+    assert_eq!(deux["env"]["CUDA_VISIBLE_DEVICES"], RTX4070, "{deux}");
+    assert_eq!(
+        sans_port(&deux),
+        sans_port(&sans),
+        "les mêmes arguments, la carte par sa variable"
+    );
+    assert_eq!(
+        lance.etat.moteurs.chat.pose().unwrap().cartes,
+        Some(vec![RTX4070.to_string()])
+    );
+    let (variables, sienne) = cartes.generation().await;
+    assert_eq!(
+        variables,
+        vec![("CUDA_VISIBLE_DEVICES".to_string(), RTX3090.to_string())]
+    );
+    assert_eq!(sienne.as_deref(), Some(RTX3090));
+    assert_eq!(cartes.carte_des_creations(), 1, "la file connaît la 3090 par son rang");
+    assert_eq!(cartes.carte_mesuree().as_deref(), Some(RTX3090));
+    assert_eq!(
+        cartes.voix().await.unwrap().env,
+        vec![("CUDA_VISIBLE_DEVICES".to_string(), RTX3090.to_string())]
+    );
+    // Le moteur des créations ne tourne pas : il ne tient aucune carte, rien n'est donc dit à part.
+    assert_eq!(cartes.carte_de_la_generation(), None);
+    // Choisis à la main : la dictée sur la 4070, le LLM sur le processeur (aucune couche sur une carte).
+    let choix = json!({ "gpus": { "generation": RTX3090, "dictation": RTX4070, "llm": "cpu" } });
+    let reponse = demander(&lance, "POST", "/api/preferences", &choix.to_string()).await;
+    assert_eq!(reponse.statut, 200, "{}", reponse.texte());
+    assert_eq!(cartes.place_dictee().await, Some("gpu"));
+    assert_eq!(cartes.carte_de_la_dictee(), 0);
+    let processeur = lancer_le_chat(&lance, &dossier).await;
+    let args = sans_port(&processeur);
+    let couches = args.iter().position(|a| a == "--n-gpu-layers").unwrap();
+    assert_eq!(args[couches + 1], "0");
+    assert_eq!(processeur["env"]["CUDA_VISIBLE_DEVICES"], Value::Null);
+    // Une création sur la 3090 ne tient pas la carte de la dictée.
+    let creation = lance
+        .etat
+        .file
+        .prendre(
+            Demande::new(Genre::Creation, &[(Place::Carte(1), Acces::Seul)], true),
+            Politique::SiLibre,
+        )
+        .await
+        .unwrap();
+    assert!(!cartes.creation_sur_la_carte_de_la_dictee(&lance.etat.file));
+    drop(creation);
+    arreter(lance).await;
 }
