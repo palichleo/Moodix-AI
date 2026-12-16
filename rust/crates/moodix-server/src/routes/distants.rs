@@ -3,25 +3,19 @@
 //! seulement qu'il y en a un.
 
 use std::collections::HashMap;
-use std::sync::Arc;
 
 use axum::Router;
 use axum::extract::{Query, Request, State};
 use axum::http::StatusCode;
 use axum::routing::{get as route_get, post as route_post};
-use moodix_core::coffre::Coffre;
 use moodix_core::file::{Acces, Demande, Genre, Lieu, Place, Politique, Refus};
 use moodix_core::{Annulation, Code, Probleme};
-use moodix_distants::adresses::Adresses;
-use moodix_distants::chatgpt::{self, CompteChatGpt};
-use moodix_distants::claude::{self, AccesClaude};
+use moodix_distants::chatgpt;
 use moodix_distants::compatible::{self, Allegement};
-use moodix_distants::connexions::{self, Connexions, FOURNISSEURS, presets_json};
-use moodix_distants::modele::{ModeleDistant, brouillon};
-use moodix_distants::openrouter::ConnexionOpenRouter;
+use moodix_distants::connexions::{self, FOURNISSEURS, presets_json};
+use moodix_distants::modele::brouillon;
 use moodix_distants::reseau::TRENTE_SECONDES;
 use moodix_distants::{Echec, Reponse};
-use moodix_store::Base;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
@@ -30,73 +24,7 @@ use crate::etat::Etat;
 use crate::reponse::{Resultat, json};
 
 /// Les modèles distants du serveur : les connexions, le modèle du chat, les comptes.
-pub struct Distants {
-    pub connexions: Arc<Connexions>,
-    pub modele: Arc<ModeleDistant>,
-    pub openrouter: Arc<ConnexionOpenRouter>,
-}
-
-impl Distants {
-    /// Les fournisseurs à leurs vraies adresses, sauf le faux d'une compilation de mise au point
-    /// (`MOODIX_FOURNISSEURS`) : alors aucun navigateur ne s'ouvre, l'adresse va au journal.
-    pub async fn new(base: Base, coffre: Arc<dyn Coffre>) -> Self {
-        let adresses = Adresses::du_lancement();
-        let faux = adresses != Adresses::officielles();
-        let ouvrir: chatgpt::Ouvrir = Arc::new(move |adresse: &str| {
-            if faux {
-                tracing::info!("Page de connexion (non ouverte : faux fournisseur) : {adresse}");
-            } else {
-                moodix_machine::systeme::ouvrir_lien(adresse);
-            }
-        });
-        let connexions = Arc::new(Connexions::new(base, coffre.clone()));
-        let compte = CompteChatGpt::new(
-            coffre,
-            adresses.chatgpt_connexion.clone(),
-            adresses.chatgpt_api.clone(),
-            ouvrir.clone(),
-            chatgpt::horloge_du_systeme(),
-        );
-        let acces = AccesClaude {
-            adresse: adresses.claude.clone(),
-            reessais: claude::REESSAIS,
-        };
-        let modele = Arc::new(ModeleDistant::new(
-            connexions.clone(),
-            compte,
-            acces,
-            chatgpt::horloge_du_systeme(),
-        ));
-        modele.charger().await;
-        let suivi = modele.clone();
-        let openrouter = ConnexionOpenRouter::new(
-            connexions.clone(),
-            adresses.openrouter_site,
-            adresses.openrouter_api,
-            ouvrir,
-            // Le chat qui répond avec OpenRouter prend sa nouvelle clé tout de suite.
-            Arc::new(move |id| {
-                let suivi = suivi.clone();
-                Box::pin(async move {
-                    if let Err(probleme) = suivi.changee(id).await {
-                        tracing::warn!("Connexion OpenRouter relue : {probleme}");
-                    }
-                })
-            }),
-        );
-        Distants {
-            connexions,
-            modele,
-            openrouter,
-        }
-    }
-
-    /// Les pages de connexion fermées à l'arrêt.
-    pub fn fermer(&self) {
-        self.modele.chatgpt.fermer();
-        self.openrouter.fermer();
-    }
-}
+pub use moodix_distants::ensemble::Ensemble as Distants;
 
 pub fn routes() -> Router<Etat> {
     Router::new()
@@ -188,109 +116,14 @@ fn probleme_de(echec: Echec) -> Probleme {
 async fn fournisseur(State(etat): State<Etat>, requete: Request) -> Resultat {
     let entree = corps_objet(requete).await?;
     let _place = tenir_le_chat(&etat, Code::OperationEnCours).await?;
-    let distants = &etat.distants;
     let nom = texte_de(&entree, "provider").unwrap_or_default();
-    if !FOURNISSEURS.contains(&nom.as_str()) {
-        return Err(Probleme::new(Code::DistantFournisseurInconnu).into());
-    }
-    let existante = distants.connexions.du_fournisseur(&nom).await?;
-    let mut modele = existante
-        .as_ref()
-        .map(|existante| existante.connexion.champs.modele.clone());
-    let mut cle_gardee = None;
-    let annulation = Annulation::new();
-    match nom.as_str() {
-        "chatgpt" => {
-            let compte = distants.modele.chatgpt.statut().await?;
-            if compte["expired"] == json!(true) {
-                return Err(Probleme::new(Code::ChatgptConnexionExpiree).into());
-            }
-            if compte["connected"] != json!(true) {
-                return Err(Probleme::new(Code::ChatgptConnectezVous).into());
-            }
-            // Ses modèles demandés à chaque choix, avant que rien ne change : un compte qui ne peut plus servir dit
-            // pourquoi là où il a été choisi.
-            let listes = distants
-                .modele
-                .chatgpt
-                .modeles(&annulation)
-                .await
-                .map_err(probleme_de)?;
-            let Some(premier) = listes.first() else {
-                return Err(Probleme::new(Code::ChatgptAucunModele).into());
-            };
-            if !modele
-                .as_ref()
-                .is_some_and(|modele| listes.iter().any(|offert| &offert.id == modele))
-            {
-                modele = Some(premier.id.clone());
-            }
-        }
-        "claude" => {
-            let donnee = entree
-                .get("key")
-                .and_then(Value::as_str)
-                .filter(|cle| !moodix_distants::js::sans_blancs(cle).is_empty());
-            let cle = match donnee {
-                Some(cle) => connexions::cle_d_api(Some(&json!(cle)))?,
-                None => existante
-                    .as_ref()
-                    .map(|existante| existante.cle.clone())
-                    .unwrap_or_default(),
-            };
-            if cle.is_empty() {
-                return Err(Probleme::new(Code::ClaudeCollezLaCle).into());
-            }
-            // La clé vérifiée par la liste de ses modèles, avant d'être gardée.
-            let listes = distants
-                .modele
-                .claude
-                .modeles(&cle, &annulation)
-                .await
-                .map_err(probleme_de)?;
-            if !modele
-                .as_ref()
-                .is_some_and(|modele| listes.iter().any(|offert| &offert.id == modele))
-            {
-                modele = listes
-                    .iter()
-                    .find(|offert| offert.id == claude::PAR_DEFAUT)
-                    .or(listes.first())
-                    .map(|offert| offert.id.clone());
-            }
-            cle_gardee = Some(cle);
-        }
-        _ => {
-            if !existante.as_ref().is_some_and(|existante| !existante.cle.is_empty()) {
-                return Err(Probleme::new(Code::OpenrouterConnectezVous).into());
-            }
-        }
-    }
-    let mut saisie = existante
-        .as_ref()
-        .map(|existante| existante.connexion.json())
-        .unwrap_or_default();
-    saisie.insert("preset".into(), json!(nom));
-    saisie.insert("model".into(), modele.map(Value::String).unwrap_or(Value::Null));
-    let vision = existante
-        .as_ref()
-        .map(|existante| existante.connexion.champs.vision)
-        .unwrap_or(nom != "openrouter");
-    saisie.insert("vision".into(), json!(vision));
-    if let Some(cle) = cle_gardee {
-        saisie.insert("key".into(), json!(cle));
-    }
-    let gardee = distants.connexions.garder(&Value::Object(saisie)).await?;
-    let id = connexions::id_donne(gardee.get("id"))?;
-    distants.modele.changee(id).await?;
-    if distants.modele.utiliser(Some(id)).await? {
+    let (_, liberer) = etat
+        .distants
+        .associer(&nom, entree.get("key").and_then(Value::as_str))
+        .await?;
+    if liberer {
         // Le modèle local quitte la carte ; il repart quand un message en a besoin.
         etat.moteurs.chat.arreter().await;
-    }
-    // Ce que le modèle prend (images, contexte, forces), d'après sa liste ; une liste qui ne répond pas laisse ce
-    // qui était gardé.
-    if let Err(probleme) = distants.modele.choisir(gardee.get("model"), None).await {
-        tracing::warn!("Modèles de {nom} : {probleme}");
     }
     vue_et_statut(&etat, Map::new()).await
 }

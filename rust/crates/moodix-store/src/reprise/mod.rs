@@ -216,6 +216,57 @@ fn retirer_base(chemin: &Path) {
 
 fn ecrire_la_base(ancien: &Path, cible: &Dossiers, chemin: &Path, rapport: &mut Rapport) -> Result<(), Probleme> {
     let base = Base::ouvrir(chemin)?;
+    remplir(&base, ancien, cible, rapport)?;
+    // Le journal de SQLite remis dans la base avant de la fermer : le fichier se renomme seul.
+    base.tenir()
+        .execute_batch("PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode = DELETE;")
+        .sql()?;
+    drop(base);
+    Ok(())
+}
+
+/// Ce qu'une reprise ferait, lu sans rien écrire nulle part : le rapport, la place que ses médias prendraient, et
+/// si l'ancien dossier connaît déjà un modèle de chat (local ou en ligne).
+#[derive(Debug)]
+pub struct Apercu {
+    pub rapport: Rapport,
+    pub octets: u64,
+    pub modele_connu: bool,
+}
+
+/// La reprise de `ancien` vers `cible` faite à blanc : les mêmes parties, dans une base et un coffre en mémoire, sans
+/// copier un média (leur taille est comptée). Ni l'ancien dossier ni la cible ne sont touchés.
+pub fn apercu(ancien: &Path, cible: &Dossiers) -> Result<Apercu, Probleme> {
+    if !est_un_ancien_dossier(ancien) {
+        return Err(Probleme::new(Code::RepriseSourceIntrouvable).avec("chemin", ancien.display()));
+    }
+    let mut rapport = Rapport::default();
+    let copies = medias(ancien, cible, &mut rapport)?;
+    let octets = copies
+        .iter()
+        .filter_map(|copie| fs::symlink_metadata(&copie.de).ok())
+        .filter(fs::Metadata::is_file)
+        .map(|info| info.len())
+        .sum();
+    let coffre = moodix_core::coffre::CoffreEnMemoire::default();
+    cles::vers_le_coffre(&dossier_data(ancien), &coffre, &mut rapport)?;
+    let base = Base::ouvrir(Path::new(":memory:"))?;
+    remplir(&base, ancien, cible, &mut rapport)?;
+    let connexion = base.tenir();
+    let config = crate::reglages::lire_dans(&connexion, crate::reglages::Cle::Config)?;
+    let distants = crate::reglages::lire_dans(&connexion, crate::reglages::Cle::Distants)?;
+    let rempli = |valeur: Option<&Value>| valeur.and_then(Value::as_str).is_some_and(|texte| !texte.is_empty());
+    let modele_connu = rempli(config.as_ref().and_then(|c| c.get("modelPath")))
+        || rempli(distants.as_ref().and_then(|d| d.get("active")));
+    Ok(Apercu {
+        rapport,
+        octets,
+        modele_connu,
+    })
+}
+
+/// Les fiches de l'ancien dossier écrites dans `base`, en une transaction.
+fn remplir(base: &Base, ancien: &Path, cible: &Dossiers, rapport: &mut Rapport) -> Result<(), Probleme> {
     {
         let mut connexion = base.tenir();
         let transaction = connexion.transaction().sql()?;
@@ -240,12 +291,7 @@ fn ecrire_la_base(ancien: &Path, cible: &Dossiers, chemin: &Path, rapport: &mut 
             )
             .sql()?;
         transaction.commit().sql()?;
-        // Le journal de SQLite remis dans la base avant de la fermer : le fichier se renomme seul.
-        connexion
-            .execute_batch("PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode = DELETE;")
-            .sql()?;
     }
-    drop(base);
     Ok(())
 }
 

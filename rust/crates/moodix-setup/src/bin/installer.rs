@@ -4,13 +4,13 @@
 #![cfg_attr(all(windows, feature = "fenetre"), windows_subsystem = "windows")]
 
 use std::process::ExitCode;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use clap::Parser;
 use moodix_core::Probleme;
 use moodix_setup::assistant::{self, Options};
 use moodix_setup::disposition::Disposition;
-use moodix_setup::installation::{self, EtatTravail, Suivi, Travail};
+use moodix_setup::installation;
+use moodix_setup::parcours::{Etat, ModeleVoulu, Parcours};
 use moodix_setup::{entretien, machine, taille_en_mots};
 
 fn main() -> ExitCode {
@@ -34,47 +34,6 @@ fn main() -> ExitCode {
     terminal(options)
 }
 
-/// Le terminal : une ligne par changement d'un travail.
-struct Terminal {
-    arret: AtomicBool,
-    dernier: std::sync::Mutex<Option<(Travail, Option<u64>, String)>>,
-}
-
-impl Suivi for Terminal {
-    fn dire(&self, travail: Travail, etat: EtatTravail) {
-        let nom = match travail {
-            Travail::Programme => "Moodix",
-            Travail::Reprise => "Reprise",
-            Travail::MoteurChat => "Moteur du chat",
-            Travail::Ffmpeg => "FFmpeg",
-            Travail::Python => "Python",
-        };
-        match etat {
-            EtatTravail::EnCours { fait, total, detail } => {
-                // Une ligne tous les dix pour cent, ou à chaque étape sans total.
-                let part = (fait * 100).checked_div(total);
-                let mut dernier = self.dernier.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-                let cle = (travail, part.map(|p| p / 10), detail.clone());
-                if dernier.as_ref() == Some(&cle) {
-                    return;
-                }
-                *dernier = Some(cle);
-                let texte = part.map(|p| format!(" {p} %")).unwrap_or_default();
-                eprintln!("  {nom} · {detail}{texte}");
-            }
-            EtatTravail::Pret { detail } => eprintln!("✓ {nom} {detail}"),
-            EtatTravail::PlusTard { detail } => eprintln!("· {nom} : plus tard. {detail}"),
-            EtatTravail::Impossible { detail } => eprintln!("· {nom} : pas sur cet ordinateur. {detail}"),
-            EtatTravail::Echec { detail } => eprintln!("✗ {nom} : {detail}"),
-            EtatTravail::Attente => {}
-        }
-    }
-
-    fn arrete(&self) -> bool {
-        self.arret.load(Ordering::Relaxed)
-    }
-}
-
 fn echec(probleme: &Probleme) -> ExitCode {
     eprintln!("✗ {}", probleme.texte());
     ExitCode::FAILURE
@@ -90,10 +49,6 @@ fn terminal(options: Options) -> ExitCode {
             Err(probleme) => return echec(&probleme),
         };
         let disposition = Disposition::depuis_dossier(&emplacements.programme);
-        let suivi = Terminal {
-            arret: AtomicBool::new(false),
-            dernier: std::sync::Mutex::new(None),
-        };
         if options.machine {
             let bilan = machine::reconnaitre().await;
             match serde_json::to_string_pretty(&bilan) {
@@ -149,13 +104,13 @@ fn terminal(options: Options) -> ExitCode {
             };
         }
         // Une installation interrompue reprend avec ses propres choix.
-        let choix = match installation::interrompue(&emplacements.programme) {
+        let bilan = machine::reconnaitre().await;
+        let mut choix = match installation::interrompue(&emplacements.programme) {
             Some(journal) => {
                 eprintln!("Reprise de l’installation interrompue.");
                 journal.choix
             }
             None => {
-                let bilan = machine::reconnaitre().await;
                 eprintln!("{} · mémoire {}", bilan.systeme, taille_en_mots(bilan.memoire));
                 for carte in &bilan.cartes {
                     eprintln!("{} {}", carte.nom, carte.detail);
@@ -170,33 +125,149 @@ fn terminal(options: Options) -> ExitCode {
                 options.choix(emplacements, bilan.creation.oui)
             }
         };
+        choix.dictee = !options.sans_dictee && !options.sans_moteurs;
         let provenance = match assistant::provenance(&options).await {
             Ok(p) => p,
             Err(probleme) => return echec(&probleme),
         };
-        match assistant::installer(&choix, &provenance, &suivi).await {
-            Ok(faite) => {
-                for ligne in faite.reprise.iter().flatten() {
-                    eprintln!(
-                        "{} {} : {}",
-                        if ligne.ecart { "!" } else { "✓" },
-                        ligne.nom,
-                        ligne.detail
-                    );
+        let parcours = Parcours::new(choix, provenance, Box::new(|| {}));
+        parcours.lancer();
+        let modele = match (&options.modele_local, &options.modele_conseille, &options.en_ligne) {
+            (Some(modele), _, _) => ModeleVoulu::Fichier {
+                modele: assistant::absolu(modele),
+                projecteur: options.projecteur.as_deref().map(assistant::absolu),
+            },
+            (None, Some(id), _) => ModeleVoulu::Conseille { id: id.clone() },
+            (None, None, Some(_)) => ModeleVoulu::EnLigne,
+            (None, None, None) => ModeleVoulu::PlusTard,
+        };
+        let conseil = options.modele_conseille.as_ref().and_then(|id| {
+            let carte = bilan
+                .cartes
+                .iter()
+                .filter_map(|c| c.detail.split(" · ").next()?.strip_suffix(" Go")?.parse::<f64>().ok())
+                .map(|go| go * f64::from(1u32 << 30))
+                .reduce(f64::max);
+            let machine = moodix_models::conseil::Machine {
+                carte,
+                ram: bilan.memoire as f64,
+            };
+            moodix_models::conseil::table().into_iter().find_map(|m| {
+                let version = (m["id"].as_str() == Some(id.as_str()))
+                    .then(|| moodix_models::conseil::choisir_version(&m, machine).cloned())
+                    .flatten()?;
+                Some((m, version))
+            })
+        });
+        if options.modele_conseille.is_some() && conseil.is_none() {
+            eprintln!("✗ Ce modèle du catalogue n’a pas de version pour cet ordinateur.");
+        }
+        if let Some(service) = &options.en_ligne
+            && let Err(probleme) = en_ligne(&parcours, &options, service).await
+        {
+            eprintln!("✗ {}", probleme.texte());
+        }
+        parcours.choisir_modele(modele, conseil);
+        let mut lues = 0;
+        loop {
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            let vue = parcours.vue();
+            for ligne in vue.journal.iter().skip(lues) {
+                eprintln!("  {ligne}");
+            }
+            lues = vue.journal.len();
+            if vue.fini {
+                let echecs: Vec<String> = vue
+                    .elements
+                    .iter()
+                    .filter_map(|l| match &l.etat {
+                        Etat::Echec { raison } => Some(format!("{:?} : {raison}", l.element)),
+                        Etat::Attente | Etat::EnCours { .. } | Etat::Pret => None,
+                    })
+                    .collect();
+                for echec in &echecs {
+                    eprintln!("✗ {echec}");
+                }
+                if !vue.programme {
+                    return ExitCode::FAILURE;
                 }
                 eprintln!(
-                    "Moodix {} est installé dans {}.",
-                    faite.version,
-                    faite.programme.display()
+                    "Moodix est installé dans {}.",
+                    parcours.choix.emplacements.programme.display()
                 );
                 if options.ouvrir {
-                    let _ = std::process::Command::new(Disposition::depuis_dossier(&faite.programme).lanceur()).spawn();
+                    let lanceur = Disposition::depuis_dossier(&parcours.choix.emplacements.programme).lanceur();
+                    let _ = std::process::Command::new(lanceur).spawn();
                 }
-                ExitCode::SUCCESS
+                return if echecs.is_empty() {
+                    ExitCode::SUCCESS
+                } else {
+                    ExitCode::FAILURE
+                };
             }
-            Err(probleme) => echec(&probleme),
         }
     })
+}
+
+/// Le modèle en ligne donné par les options : Claude et un autre service par leur clé (lue dans la variable nommée),
+/// ChatGPT et OpenRouter par la page de connexion, dont l'adresse est écrite ici.
+async fn en_ligne(parcours: &Parcours, options: &Options, service: &str) -> Result<(), Probleme> {
+    let moodix = parcours.moodix().await?;
+    let distants = moodix.distants().await;
+    let cle = options
+        .cle_dans
+        .as_ref()
+        .and_then(|variable| std::env::var(variable).ok())
+        .unwrap_or_default();
+    match service {
+        "claude" => {
+            distants.associer("claude", Some(&cle)).await?;
+        }
+        "chatgpt" | "openrouter" => {
+            let page = if service == "chatgpt" {
+                distants.modele.chatgpt.se_connecter().await?
+            } else {
+                distants.openrouter.commencer().await?
+            };
+            eprintln!("Connexion : {}", page["url"].as_str().unwrap_or_default());
+            loop {
+                tokio::time::sleep(std::time::Duration::from_millis(800)).await;
+                let attend = if service == "chatgpt" {
+                    distants.modele.chatgpt.statut().await?["pending"] == true
+                } else {
+                    distants.openrouter.statut()["pending"] == true
+                };
+                if !attend {
+                    break;
+                }
+            }
+            distants.associer(service, None).await?;
+        }
+        _ => {
+            let preset = options.service.clone().unwrap_or_else(|| "custom".into());
+            let adresse = options.adresse.clone().unwrap_or_else(|| {
+                moodix_distants::connexions::preset_de(&preset)
+                    .map(|p| p.adresse.to_string())
+                    .unwrap_or_default()
+            });
+            let nom = moodix_distants::connexions::preset_de(&preset)
+                .filter(|p| p.id != "custom")
+                .map_or_else(|| moodix_distants::connexions::hote_de(&adresse), |p| p.nom.to_string());
+            let mut saisie = serde_json::json!({
+                "preset": preset, "name": nom, "baseUrl": adresse,
+                "model": options.nom_modele.clone().unwrap_or_default(), "vision": options.voit_images,
+            });
+            if !cle.is_empty() {
+                saisie["key"] = serde_json::json!(cle);
+            }
+            let gardee = distants.connexions.garder(&saisie).await?;
+            let id = moodix_distants::connexions::id_donne(gardee.get("id"))?;
+            distants.modele.changee(id).await?;
+            distants.modele.utiliser(Some(id)).await?;
+        }
+    }
+    eprintln!("✓ Modèle en ligne : {service}");
+    Ok(())
 }
 
 /// L'installeur posé dans l'installation, une fois la copie de passage lancée : effacé avec le reste.

@@ -1,598 +1,655 @@
 <!doctype html>
 <html lang="fr">
+<head>
 <meta charset="utf-8">
 <title>Installer Moodix</title>
-<!-- L'interface de l'installeur (moodix-setup, src/fenetre.rs) : le dessin de la maquette de l'installeur (son style
-     et ses écrans, repris tels quels), la logique en Rust. La page ne fait que montrer : elle reçoit tout par
-     installeur.recevoir(message) et dit chaque geste par window.ipc.postMessage. -->
 <style>
-  @font-face { font-family: 'Jost'; src: url('fonts/Jost-latin.woff2') format('woff2'); font-weight: 100 900; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2212; }
-  @font-face { font-family: 'Jost'; src: url('fonts/Jost-latin-ext.woff2') format('woff2'); font-weight: 100 900; unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1EFF, U+20A0-20AB, U+20AD-20C0, U+A720-A7FF; }
-  @font-face { font-family: 'JetBrains Mono'; src: url('fonts/JetBrainsMono-Variable.ttf') format('truetype'); font-weight: 100 900; }
-  :root {
-    --ivory: #eee8de; --room-bg: #0c0b0e; --room-glass: 22, 20, 28; --room-menu: #121116;
-    --accent: #ece6dd; --on-accent: #141413; --grey-1: #aaa7af; --grey-2: #8b8891; --grey-3: #615e67;
-    --success: #87ba97; --alert: #e7b76a;
-    --font-ui: 'Jost', 'Segoe UI', system-ui, sans-serif;
-    --font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
-  }
-  * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; }
-  body { background: var(--room-bg); color: var(--ivory); font-family: var(--font-ui); overflow: hidden; user-select: none; -webkit-user-select: none; cursor: default; }
-
-  /* ------------------------------------------------------------------ la fenêtre de l'installeur */
-  .fenetre { position: fixed; inset: 0; overflow: hidden; background: var(--room-bg); box-shadow: inset 0 0 0 1px rgba(238, 232, 222, .06); isolation: isolate; }
-  .avis { color: var(--alert); font-size: 12.5px; margin-right: 8px; }
-  .lumieres { position: absolute; left: 50%; top: 44%; width: 640px; height: 640px; transform: translate(-50%, -50%);
-    mix-blend-mode: screen; pointer-events: none; z-index: 0; }
-  .fenetre:is([data-ecran='accueil'], [data-ecran='installation']) .lumieres { top: 34%; }
-  .tramage { position: absolute; inset: 0; z-index: 1; pointer-events: none; opacity: .07; mix-blend-mode: overlay;
-    background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20width%3D'256'%20height%3D'256'%3E%3Cfilter%20id%3D'g'%3E%3CfeTurbulence%20type%3D'fractalNoise'%20baseFrequency%3D'1.25'%20numOctaves%3D'1'%20stitchTiles%3D'stitch'%2F%3E%3CfeColorMatrix%20type%3D'saturate'%20values%3D'0'%2F%3E%3C%2Ffilter%3E%3Crect%20width%3D'256'%20height%3D'256'%20filter%3D'url(%23g)'%2F%3E%3C%2Fsvg%3E"); }
-  .grain { position: absolute; inset: -256px; z-index: 1; pointer-events: none; opacity: .16; mix-blend-mode: overlay;
-    background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20width%3D'256'%20height%3D'256'%3E%3Cfilter%20id%3D'g'%3E%3CfeTurbulence%20type%3D'fractalNoise'%20baseFrequency%3D'1.25'%20numOctaves%3D'1'%20stitchTiles%3D'stitch'%2F%3E%3CfeColorMatrix%20type%3D'saturate'%20values%3D'0'%2F%3E%3CfeGaussianBlur%20stdDeviation%3D'0.6'%2F%3E%3C%2Ffilter%3E%3Crect%20width%3D'256'%20height%3D'256'%20filter%3D'url(%23g)'%2F%3E%3C%2Fsvg%3E");
-    animation: grain .4167s steps(1, end) infinite; }
-  @keyframes grain { 0% { transform: translate(0, 0) } 20% { transform: translate(-83px, 41px) } 40% { transform: translate(57px, -112px) }
-    60% { transform: translate(-129px, -38px) } 80% { transform: translate(102px, 87px) } }
-  .fenetre > :is(.titre, .etapes, .ecran) { position: absolute; z-index: 2; }
-
-  /* La barre de titre : la fenêtre n'a pas celle du système, comme Moodix. */
-  .titre { left: 0; right: 0; top: 0; height: 38px; display: flex; align-items: center; gap: 9px; padding: 0 6px 0 16px;
-    color: var(--grey-2); font-size: 12.5px; letter-spacing: .01em; }
-  .titre .marque { width: 14px; height: 14px; color: var(--grey-1); }
-  .titre .espace { flex: 1; }
-  .titre button { width: 38px; height: 28px; border: 0; background: transparent; color: var(--grey-2);
-    display: grid; place-items: center; border-radius: 6px; }
-  .titre button:hover { background: rgba(238, 232, 222, .07); color: var(--ivory); }
-  .titre svg { width: 12px; height: 12px; stroke: currentColor; stroke-width: 1.4; fill: none; }
-
-  /* Les étapes : Machine → Emplacements → Installation → Prêt. */
-  .etapes { top: 46px; left: 0; right: 0; display: flex; justify-content: center; align-items: center; gap: 14px;
-    margin: 0; padding: 0; list-style: none; }
-  .fenetre:is([data-ecran='accueil'], [data-ecran='entretien'], [data-ecran='erreur'], [data-ecran='fin']) .etapes { visibility: hidden; }
-  .etape { display: flex; align-items: center; gap: 7px; color: var(--grey-3); font: 500 10.5px/1 var(--font-ui);
-    letter-spacing: .18em; text-transform: uppercase; }
-  .etape.est-la { color: var(--ivory); }
-  .etape.est-faite { color: var(--grey-1); }
-  .etape .numero { font: 400 12px/1 var(--font-mono); letter-spacing: 0; }
-  .etape .fait { width: 12px; height: 12px; stroke: var(--grey-2); stroke-width: 2; fill: none; }
-  .filet { width: 20px; height: 1px; background: rgba(238, 232, 222, .12); }
-
-  /* Un écran : le contenu au milieu, le pied toujours au même endroit. */
-  .ecran { inset: 70px 0 0 0; display: none; flex-direction: column; align-items: center; padding: 0 40px; }
-  .ecran.est-montre { display: flex; }
-  .corps { flex: 1; width: 600px; display: flex; flex-direction: column; justify-content: center; gap: 20px; min-height: 0; }
-  h1 { margin: 0; font: 500 26px/1.2 var(--font-ui); letter-spacing: -.01em; text-align: center; }
-  .sous { margin: -10px 0 0; color: var(--grey-2); font: 400 12px/1.4 var(--font-mono); text-align: center; }
-  .pied { width: 600px; height: 40px; margin: 14px 0 26px; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex: none; }
-  .pied .droite { display: flex; gap: 10px; align-items: center; }
-
-  /* Boutons : 40 px, sans flèche ; le principal de verre, l'action finale pleine (l'accent). */
-  button { font-family: var(--font-ui); }
-  .bouton { height: 40px; min-width: 128px; padding: 0 20px; border: 1px solid rgba(238, 232, 222, .12);
-    background: rgba(var(--room-glass), .66); color: var(--ivory); font-size: 14px; cursor: pointer; }
-  .bouton:hover:enabled { border-color: rgba(238, 232, 222, .26); background: rgba(238, 232, 222, .06); }
-  .bouton.plein { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 500; }
-  .bouton.plein:hover:enabled { background: #fff; }
-  .bouton:disabled { opacity: .4; cursor: default; }
-  .bouton.danger { color: var(--alert); }
-  .lien { height: 32px; padding: 0 2px; border: 0; background: none; color: var(--grey-1); font-size: 14px; cursor: pointer; }
-  .lien:hover { color: var(--ivory); }
-
-  /* Un panneau par écran, ses lignes séparées par des filets (jamais une boîte dans une boîte). */
-  .panneau { border: 1px solid rgba(238, 232, 222, .09); background: rgba(var(--room-glass), .66); }
-  .panneau > :where(:not(:first-child)) { border-top: 1px solid rgba(238, 232, 222, .07); }
-  .ligne { display: flex; align-items: center; gap: 14px; height: 52px; padding: 0 18px; }
-  .ligne .icone { width: 18px; height: 18px; flex: none; stroke: var(--grey-1); stroke-width: 1.5; fill: none;
-    stroke-linecap: round; stroke-linejoin: round; }
-  .mots { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-  .nom { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .detail { color: var(--grey-2); font: 400 12px/1.4 var(--font-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .etat { flex: none; display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--grey-1); }
-  .etat svg { width: 14px; height: 14px; stroke: currentColor; stroke-width: 2; fill: none; }
-  .etat.oui { color: var(--success); }
-  .etat.attend { color: var(--grey-3); }
-  .etat.chiffre { color: var(--ivory); font: 400 12px/1 var(--font-mono); min-width: 44px; justify-content: flex-end;
-    font-variant-numeric: tabular-nums; }
-  /* Indisponible : grisé, avec sa raison (jamais caché). */
-  .ligne.grise .nom, .ligne.grise .icone { opacity: .42; }
-  .ligne.grise .detail { color: var(--grey-2); font-family: var(--font-ui); font-size: 12.5px; }
-  .ligne.alerte .detail { color: var(--alert); font-family: var(--font-ui); font-size: 12.5px; }
-  .act { flex: none; height: 32px; padding: 0 10px; border: 0; background: transparent; color: #d6d2cc; font-size: 14px; cursor: pointer; }
-  .act:hover { background: rgba(238, 232, 222, .07); color: var(--ivory); }
-  .commande { flex: none; display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 4px 0 10px;
-    background: #08070a; border: 1px solid rgba(238, 232, 222, .08); font: 400 12px/1 var(--font-mono); color: var(--ivory); }
-  .commande button { height: 22px; border: 0; background: transparent; color: var(--grey-1); font-size: 12px; cursor: pointer; }
-
-  /* Un choix à deux positions, à largeur fixe (rien ne saute). */
-  .bascule { flex: none; display: flex; height: 30px; border: 1px solid rgba(238, 232, 222, .1); }
-  .bascule button { width: 104px; border: 0; background: transparent; color: var(--grey-2); font-size: 12.5px; cursor: pointer; }
-  .bascule button.oui { background: rgba(238, 232, 222, .09); color: var(--ivory); }
-  .case { flex: none; width: 16px; height: 16px; border: 1px solid rgba(238, 232, 222, .3); display: grid; place-items: center; cursor: pointer; }
-  .ligne .case { width: 18px; height: 18px; }
-  .case.oui { background: var(--accent); border-color: var(--accent); }
-  .case.oui::after { content: ''; width: 8px; height: 4px; border: solid var(--on-accent); border-width: 0 0 1.6px 1.6px;
-    transform: translate(0, -1px) rotate(-45deg); }
-  label.choix { display: flex; align-items: center; gap: 10px; color: var(--grey-1); font-size: 13.5px; cursor: pointer; }
-
-  /* Le disque : sa part prise, ce que Moodix prendra. */
-  .disque { display: flex; flex-direction: column; gap: 8px; padding: 13px 18px 15px; }
-  .barre-disque { position: relative; height: 4px; background: rgba(238, 232, 222, .08); }
-  .barre-disque i { position: absolute; top: 0; bottom: 0; left: 0; background: rgba(238, 232, 222, .34); }
-  .barre-disque b { position: absolute; top: 0; bottom: 0; background: var(--accent); }
-  .legende { display: flex; justify-content: space-between; color: var(--grey-1); font: 400 12px/1.4 var(--font-mono); }
-  .legende .doux { color: var(--grey-2); font-family: var(--font-ui); font-size: 12.5px; }
-
-  /* La barre de l'ensemble, aux couleurs de la fin d'une génération. */
-  .ensemble { display: flex; flex-direction: column; gap: 10px; padding: 15px 18px 16px; }
-  .barre { position: relative; height: 2px; background: rgba(238, 232, 222, .08); }
-  .barre i { position: absolute; inset: 0 auto 0 0; background-image: linear-gradient(90deg, #4f7f99, #a8c9cd 28%, #c3bcda 56%, #e6f1f8 78%, #a8c9cd 100%); }
-  .barre-ligne { width: 72px; height: 2px; background: rgba(238, 232, 222, .1); position: relative; flex: none; }
-  .barre-ligne i { position: absolute; inset: 0 auto 0 0; background: var(--accent); }
-
-  /* L'Éclipse. */
-  .eclipse { display: block; margin: 0 auto; overflow: visible; flex: none; }
-  .accueil-marque { display: flex; flex-direction: column; align-items: center; gap: 26px; }
-  .accueil-nom { font: 400 15px/1 var(--font-ui); letter-spacing: .42em; text-transform: uppercase; color: var(--ivory); padding-left: .42em; }
-  .cartes { display: flex; gap: 12px; }
-  .carte { flex: 1; height: 116px; padding: 18px 20px; display: flex; flex-direction: column; justify-content: space-between;
-    align-items: flex-start; border: 1px solid rgba(238, 232, 222, .09); background: rgba(var(--room-glass), .66); color: var(--ivory);
-    text-align: left; cursor: pointer; }
-  .carte:hover { border-color: rgba(238, 232, 222, .28); background: rgba(238, 232, 222, .06); }
-  .carte .icone { width: 22px; height: 22px; stroke: #d6d2cc; stroke-width: 1.4; fill: none; stroke-linecap: round; stroke-linejoin: round; }
-  .carte b { display: block; font-weight: 500; font-size: 16px; margin-bottom: 4px; }
-  .carte span span { color: var(--grey-1); font-size: 13px; }
-  .note { color: var(--grey-2); font-size: 13px; text-align: center; margin: 0; }
-  [hidden] { display: none !important; }
+@font-face { font-family: Inter; src: url(polices/inter-latin.woff2) format('woff2'); font-weight: 100 900; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: Inter; src: url(polices/inter-latin-ext.woff2) format('woff2'); font-weight: 100 900; unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'JetBrains Mono'; src: url(polices/jetbrains-mono.ttf) format('truetype'); font-weight: 100 800; }
+* { box-sizing: border-box; }
+html, body { margin: 0; width: 900px; height: 600px; overflow: hidden; background: #0E0E10; }
+body { color: #EDEAE4; font: 400 14px Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased; user-select: none; }
+button, input, select { font-family: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: default; }
+:focus { outline: none; }
+:focus-visible { outline: 2px solid #EDE6DA; outline-offset: 2px; }
+.mono { font-family: 'JetBrains Mono', monospace; }
+#fenetre { width: 900px; height: 600px; border: 1px solid #222226; display: flex; flex-direction: column; }
+/* La barre de titre. */
+#titre { height: 40px; flex: none; padding: 0 8px 0 16px; display: flex; align-items: center; gap: 10px; }
+#titre .nom { font-size: 12px; color: #8B8A86; flex-grow: 1; }
+#pastille { height: 26px; padding: 0 10px; margin-right: 8px; border: 1px solid #2E2E33; border-radius: 13px; background: transparent; display: flex; align-items: center; gap: 8px; font-size: 12px; color: #C9C6C0; font-variant-numeric: tabular-nums; }
+#pastille[hidden] { display: none; }
+.fen { width: 40px; height: 32px; border: 0; background: transparent; color: #8B8A86; display: flex; align-items: center; justify-content: center; }
+.fen:hover { color: #EDEAE4; }
+/* Le contenu et la barre du bas. */
+#corps { flex-grow: 1; min-height: 0; padding: 16px 64px 0; display: flex; flex-direction: column; gap: 16px; }
+#corps.centre { padding: 0 64px 24px; align-items: center; justify-content: center; gap: 20px; }
+#pied { flex: none; padding: 16px 32px 28px; display: flex; align-items: center; gap: 24px; min-height: 84px; }
+#pied .seul { flex-grow: 1; }
+h1:focus { outline: none; }
+h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -0.01em; }
+p { margin: 0; }
+.doux { color: #8B8A86; }
+.petit { font-size: 12px; }
+.note { font-size: 13px; color: #8B8A86; }
+/* Les boutons. */
+.b { height: 40px; padding: 0 24px; border-radius: 6px; font-size: 14px; font-weight: 500; display: flex; align-items: center; justify-content: center; white-space: nowrap; }
+.accent { border: 0; background: #EDE6DA; color: #141416; }
+.accent:hover:not(:disabled) { background: #F6F1E8; }
+.accent:disabled { background: #232326; color: #6E6D69; }
+.second { border: 1px solid #2E2E33; background: transparent; color: #EDEAE4; padding: 0 20px; }
+.second:hover { background: #18181B; }
+.lien { border: 0; background: transparent; color: #8B8A86; font-size: 14px; padding: 0; text-align: left; }
+.lien:hover { color: #EDEAE4; }
+.raison { font-size: 13px; color: #8B8A86; white-space: nowrap; }
+.act { height: 32px; padding: 0 14px; border-radius: 6px; border: 1px solid #2E2E33; background: transparent; color: #EDEAE4; font-size: 13px; font-weight: 500; flex: none; white-space: nowrap; }
+.act:hover { background: #18181B; }
+.act.plein { border: 0; background: #EDE6DA; color: #141416; }
+.act.nu { border: 0; color: #8B8A86; }
+.act.nu:hover { color: #EDEAE4; background: transparent; }
+/* Les listes. */
+.liste { border: 1px solid #26262B; border-radius: 8px; display: flex; flex-direction: column; flex: none; }
+.rang { padding: 11px 16px; display: flex; align-items: center; gap: 16px; min-width: 0; }
+.rang + .rang { border-top: 1px solid #26262B; }
+.mots { flex-grow: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.mots > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nom { font-size: 14px; font-weight: 500; }
+.chemin { font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #8B8A86; }
+.case { width: 16px; height: 16px; margin: 0; accent-color: #EDE6DA; flex: none; }
+label { cursor: pointer; }
+/* La barre du disque. */
+.disque { display: flex; flex-direction: column; gap: 8px; flex: none; }
+.piste { height: 4px; border-radius: 2px; background: #1E1E22; display: flex; overflow: hidden; }
+.piste .pris { background: #5A5955; }
+.piste .moodix { background: #EDE6DA; }
+.piste .manque { background: #E8957A; }
+.legende { display: flex; justify-content: space-between; font-size: 12px; color: #8B8A86; }
+.erreur { color: #E8957A; }
+/* Le choix du modèle. */
+.cartes { margin-top: 24px; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.carte { height: 180px; padding: 24px; border: 1px solid #2E2E33; border-radius: 10px; background: transparent; color: #EDEAE4; display: flex; flex-direction: column; gap: 10px; text-align: left; }
+.carte:hover { background: #141417; }
+.carte b { margin-top: 14px; font-size: 17px; font-weight: 600; }
+.carte span { font-size: 13px; line-height: 19px; color: #8B8A86; }
+.boite { padding: 10px 10px 10px 16px; border: 1px solid #26262B; border-radius: 8px; display: flex; align-items: center; gap: 16px; min-height: 54px; flex: none; }
+.choix { width: 100%; padding: 11px 16px; border: 0; background: transparent; display: flex; align-items: center; gap: 14px; text-align: left; color: #EDEAE4; }
+.choix + .choix { border-top: 1px solid #26262B; }
+.choix[aria-checked=true] { background: #1A1A1D; }
+.choix.serre { padding: 7px 16px; }
+.rond { width: 16px; height: 16px; border-radius: 50%; flex: none; border: 1.5px solid #5A5955; }
+.choix[aria-checked=true] .rond { border: 5px solid #EDE6DA; }
+.taille { font-size: 13px; color: #C9C6C0; font-variant-numeric: tabular-nums; }
+/* En ligne. */
+.services { width: 180px; flex: none; display: flex; flex-direction: column; gap: 4px; }
+.service { height: 40px; padding: 0 14px; border-radius: 6px; border: 0; text-align: left; background: transparent; color: #8B8A86; font-size: 14px; }
+.service[aria-pressed=true] { background: #1E1E22; color: #EDEAE4; font-weight: 500; }
+.panneau { border: 1px solid #26262B; border-radius: 10px; padding: 20px; display: flex; flex-direction: column; gap: 16px; }
+.etat { padding: 14px 16px; border-radius: 8px; background: #151518; display: flex; align-items: center; gap: 12px; min-height: 58px; }
+.champ { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.champ label { font-size: 13px; color: #C9C6C0; }
+.saisie { height: 36px; padding: 0 12px; border-radius: 6px; border: 1px solid #2E2E33; background: #0A0A0C; color: #EDEAE4; font: 400 13px 'JetBrains Mono', monospace; width: 100%; }
+select.saisie { font: 400 13px Inter, sans-serif; padding: 0 10px; }
+.saisie::placeholder { color: #6E6D69; font-family: Inter, sans-serif; }
+.saisie.refusee { border-color: #E8957A; }
+.grille { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
+.dest { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #8B8A86; }
+.souligne { font-size: 13px; color: #C9C6C0; text-decoration: underline; border: 0; background: transparent; padding: 0; align-self: flex-start; }
+/* L'installation. */
+.statut { display: flex; flex-direction: column; gap: 10px; flex: none; }
+.statut .haut { display: flex; justify-content: space-between; font-size: 13px; }
+.statut .haut span:last-child { font-variant-numeric: tabular-nums; }
+.barre { height: 4px; border-radius: 2px; background: #1E1E22; }
+.barre i { display: block; height: 4px; border-radius: 2px; background: #EDE6DA; transition: width .3s; }
+.detail { align-self: flex-start; display: flex; align-items: center; gap: 6px; padding: 4px 0; border: 0; background: transparent; color: #8B8A86; font-size: 13px; flex: none; }
+.journal { flex-grow: 1; min-height: 0; border: 1px solid #26262B; border-radius: 6px; background: #0A0A0C; padding: 12px 14px; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; gap: 3px; font: 400 12px/18px 'JetBrains Mono', monospace; user-select: text; }
+.journal div { color: #85847F; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none; }
+.journal div:last-child { color: #EDEAE4; }
+.echec svg { flex: none; }
+.echec.serre { padding: 8px 12px; }
+.echec { padding: 14px 16px; border: 1px solid #5A3A30; border-radius: 8px; background: #17110F; display: flex; align-items: center; gap: 14px; flex: none; }
+.echec .mots span:last-child { font-size: 12px; color: #C9C6C0; }
+/* Les écrans au centre. */
+.titre-centre { font-size: 24px; }
+#vu { position: absolute; inset: 40px 0 0 0; background: rgba(14,14,16,.92); display: flex; align-items: center; justify-content: center; }
+#vu[hidden] { display: none; }
+#vu .panneau { width: 520px; background: #0E0E10; }
+/* Terminé. */
+@keyframes mx-ring { from { stroke-dashoffset: 351.9; } to { stroke-dashoffset: 0; } }
+@keyframes mx-ring-out { to { opacity: 0; transform: scale(1.25); } }
+@keyframes mx-moon { 0% { opacity: 0; transform: scale(.55); } 70% { opacity: 1; transform: scale(1.06); } 100% { opacity: 1; transform: scale(1); } }
+@keyframes mx-burst { 0% { opacity: .5; transform: scale(1); } 100% { opacity: 0; transform: scale(1.7); } }
+@keyframes mx-up { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+.mx-ring { transform-origin: 60px 60px; stroke-dasharray: 351.9; animation: mx-ring .9s cubic-bezier(.4,0,.2,1) both, mx-ring-out .35s ease-in .95s forwards; }
+.mx-moon { transform-origin: 60px 60px; animation: mx-moon .6s cubic-bezier(.3,1.4,.5,1) .95s both; }
+.mx-burst { transform-origin: 60px 60px; opacity: 0; animation: mx-burst .9s ease-out 1s both; }
+.mx-up { animation: mx-up .5s ease-out 1.35s both; }
+.mx-up2 { animation: mx-up .5s ease-out 1.6s both; }
+@media (prefers-reduced-motion: reduce) { .mx-ring, .mx-moon, .mx-burst, .mx-up, .mx-up2 { animation: none; } .mx-ring { opacity: 0; } }
+@keyframes tourne { to { transform: rotate(360deg); } }
+.tourne { animation: tourne 1s linear infinite; transform-origin: 50% 50%; }
+@media (prefers-reduced-motion: reduce) { .tourne { animation: none; } }
 </style>
-<div class="fenetre" id="fenetre" data-ecran="accueil">
-  <canvas class="lumieres" id="lumieres" width="384" height="384"></canvas>
-  <div class="tramage"></div>
-  <div class="grain"></div>
-  <div class="titre">
-    <svg class="marque" viewBox="0 0 32 32"><circle cx="16" cy="16" r="12.5" fill="none" stroke="currentColor" stroke-opacity=".3" stroke-width="1.6"/><path d="M4.63 10.81A12.5 12.5 0 1 0 27.37 10.81A11.4 11.4 0 0 1 4.63 10.81Z" fill="currentColor"/></svg>
-    <span>Installer Moodix</span>
-    <span class="espace"></span>
-    <span class="avis" id="avis"></span>
-    <button aria-label="Réduire" data-action="reduire"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button>
-    <button aria-label="Fermer" data-action="fermer"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button>
+</head>
+<body>
+<div id="fenetre">
+  <div id="titre">
+    <svg width="14" height="14" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="28" fill="#EDE6DA"/><circle cx="32" cy="23" r="22" fill="#0E0E10"/></svg>
+    <span class="nom">Installer Moodix</span>
+    <button id="pastille" hidden></button>
+    <button class="fen" id="reduire" aria-label="Réduire"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6h8" stroke="currentColor" stroke-width="1.2"/></svg></button>
+    <button class="fen" id="fermer" aria-label="Fermer"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.2"/></svg></button>
   </div>
-  <ol class="etapes" id="etapes"></ol>
-
-  <section class="ecran" data-ecran="accueil">
-    <div class="corps">
-      <div class="accueil-marque">
-        <svg class="eclipse" id="eclipse-accueil" width="104" height="104" viewBox="0 0 32 32"></svg>
-        <div class="accueil-nom">Moodix</div>
-      </div>
-      <p class="note" style="margin-top:4px">Des images, des vidéos et des sons, créés sur votre ordinateur.</p>
-    </div>
-    <div class="pied" style="justify-content:center"><button class="bouton plein" data-va="machine" style="min-width:180px">Commencer</button></div>
-  </section>
-
-  <section class="ecran" data-ecran="machine">
-    <div class="corps">
-      <h1>Votre ordinateur</h1>
-      <div class="panneau" id="materiel"></div>
-      <div class="panneau" id="possible"></div>
-    </div>
-    <div class="pied"><button class="lien" data-va="accueil">Retour</button><button class="bouton" id="machine-suite" data-va="emplacements">Continuer</button></div>
-  </section>
-
-  <section class="ecran" data-ecran="emplacements">
-    <div class="corps">
-      <h1>Où installer ?</h1>
-      <div class="panneau" id="lieux"></div>
-      <div class="panneau" id="ancien"></div>
-    </div>
-    <div class="pied">
-      <button class="lien" data-va="machine">Retour</button>
-      <div class="droite"><label class="choix" id="choix-bureau"><span class="case oui"></span><span>Raccourci sur le Bureau</span></label>
-        <button class="bouton plein" data-action="installer" style="margin-left:14px">Installer</button></div>
-    </div>
-  </section>
-
-  <section class="ecran" data-ecran="installation">
-    <div class="corps" style="gap:18px">
-      <svg class="eclipse" id="eclipse-installation" width="56" height="56" viewBox="0 0 32 32"></svg>
-      <div class="panneau" id="travaux"></div>
-    </div>
-    <div class="pied"><span></span><button class="bouton" id="annuler">Annuler</button></div>
-  </section>
-
-  <section class="ecran" data-ecran="pret">
-    <div class="corps">
-      <h1>Moodix est installé</h1>
-      <div class="panneau" id="bilan"></div>
-    </div>
-    <div class="pied"><button class="lien" data-action="fermer">Fermer</button><button class="bouton plein" id="ouvrir" data-action="ouvrir" style="min-width:160px">Ouvrir Moodix</button></div>
-  </section>
-
-  <section class="ecran" data-ecran="entretien">
-    <div class="corps">
-      <h1 id="entretien-titre"></h1>
-      <p class="sous" id="ou-installe"></p>
-      <div class="cartes" id="cartes-entretien">
-        <button class="carte" id="carte-reparer" data-entretien="reparer">
-          <svg class="icone" viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.5-.6-.6-2.5z"/></svg>
-          <span><b>Réparer</b><span></span></span>
-        </button>
-        <button class="carte" id="carte-desinstaller" data-entretien="desinstaller">
-          <svg class="icone" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>
-          <span><b>Désinstaller</b><span></span></span>
-        </button>
-      </div>
-      <div class="panneau" id="desinstaller" hidden></div>
-      <div class="panneau" id="reparation" hidden></div>
-    </div>
-    <div class="pied"><button class="lien" id="entretien-retour">Fermer</button><button class="bouton" id="entretien-action" disabled>Choisissez</button></div>
-  </section>
-
-  <section class="ecran" data-ecran="erreur">
-    <div class="corps">
-      <h1 id="erreur-titre"></h1>
-      <div class="panneau" id="erreur-panneau"></div>
-      <p class="note" id="erreur-note"></p>
-    </div>
-    <div class="pied"><button class="lien" data-action="fermer">Fermer</button><button class="bouton" id="erreur-action">Réessayer</button></div>
-  </section>
-
-  <section class="ecran" data-ecran="fin">
-    <div class="corps">
-      <h1>Moodix est désinstallé</h1>
-      <div class="panneau" id="fin-panneau"></div>
-    </div>
-    <div class="pied"><span></span><button class="bouton" data-action="fermer">Fermer</button></div>
-  </section>
+  <main id="corps"></main>
+  <div id="pied"></div>
 </div>
-
+<div id="vu" hidden role="dialog" aria-modal="true" aria-labelledby="vu-titre"></div>
 <script>
 'use strict';
-// La page de l'installeur : elle montre, la fenêtre (src/fenetre.rs) fait. Tout ce qu'elle sait lui vient par
-// installeur.recevoir(message) ; tout ce que l'utilisateur fait part par window.ipc.postMessage.
-const envoyer = message => window.ipc?.postMessage(JSON.stringify(message));
-const $ = id => document.getElementById(id);
-const ICONES = {
-  ordi: '<rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/>',
-  carte: '<rect x="2" y="7" width="20" height="10" rx="1.5"/><circle cx="8" cy="12" r="2.2"/><circle cx="15" cy="12" r="2.2"/>',
-  chat: '<path d="M5 5h14v10H10l-4 4v-4H5z"/>',
-  image: '<rect x="3" y="5" width="18" height="14" rx="1.5"/><path d="M3 16l5-5 4 4 3-3 6 6"/>',
-  nuage: '<path d="M7 18h10a4 4 0 0 0 .6-8A6 6 0 0 0 6 11a3.5 3.5 0 0 0 1 7z"/>',
-  fenetre: '<rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M3 8h18"/>',
-  dossier: '<path d="M3 6h6l2 2h10v11H3z"/>',
-  donnees: '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
-  modeles: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>',
-  ancien: '<path d="M4 12a8 8 0 1 0 2.3-5.7"/><path d="M4 4v4h4M12 8v4l3 2"/>',
-  boite: '<path d="M3 8l9-4 9 4v8l-9 4-9-4z"/><path d="M3 8l9 4 9-4M12 12v8"/>',
-  film: '<rect x="3" y="5" width="18" height="14" rx="1.5"/><path d="M7 5v14M17 5v14M3 9h4M3 15h4M17 9h4M17 15h4"/>',
-  python: '<path d="M8 4h6a2 2 0 0 1 2 2v4H8a2 2 0 0 0-2 2v2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h3zM16 20h-6a2 2 0 0 1-2-2v-4h8a2 2 0 0 0 2-2v-2h1a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-3z"/>',
-  disque: '<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="17" cy="12" r="1"/>',
-  alerte: '<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17v.5"/>',
-  reseau: '<path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><path d="M3 3l18 18"/>',
+// La page de l'installeur : elle montre, la fenêtre (src/fenetre.rs) fait. Ce qu'elle sait lui vient par
+// installeur.recevoir(message) ; ce que l'utilisateur fait part par window.ipc.postMessage.
+
+// ------------------------------------------------------------------ les textes
+const T = {
+  accueilSous: 'Des images, des vidéos et des sons, créés sur votre ordinateur.',
+  reprendre: 'Reprendre un ancien Moodix', commencer: 'Commencer',
+  ou: 'Où installer Moodix ?', programme: 'Programme', donnees: 'Créations et conversations', modeles: 'Modèles',
+  modelesPoids: 'Un modèle pèse de 5 à 60 Go.', changer: 'Changer', dictee: 'Dictée',
+  dicteeDetail: 'Qwen3-ASR, pour parler à Moodix au lieu d’écrire',
+  creation: 'Images et vidéos sur l’ordinateur', indisponible: 'Indisponible',
+  besoin: t => `Moodix a besoin de ${t}`, libres: (d, l, t) => `${d} · ${l} libres sur ${t}`,
+  manque: (t, d) => `Il manque ${t} sur ${d} pour installer Moodix`, plein: 'Libérez de la place ou changez de dossier',
+  retour: 'Retour', raccourci: 'Raccourci sur le Bureau', installer: 'Installer',
+  modeleTitre: 'Votre modèle de chat', modeleSous: 'Moodix s’installe pendant ce temps. Vous pourrez en changer plus tard.',
+  ici: 'Sur cet ordinateur', iciDetail: 'Un fichier GGUF, le vôtre ou un à télécharger. Vos messages restent ici.',
+  enLigne: 'En ligne', enLigneDetail: 'ChatGPT, Claude, OpenRouter ou un autre service.', plusTard: 'Choisir plus tard',
+  localTitre: 'Modèle sur cet ordinateur', dejaFichier: 'Vous avez déjà un fichier', aucunFichier: 'Aucun fichier choisi',
+  choisirGguf: 'Choisir un fichier GGUF', fichierModele: 'Fichier du modèle', localiser: 'Localiser',
+  projecteur: 'Projecteur de vision · facultatif, pour qu’il voie les images', aucunProjecteur: 'Aucun projecteur',
+  parcourir: 'Parcourir', retirer: 'Retirer', restent: 'Vos messages restent sur cet ordinateur.',
+  telecharger: go => go ? `Ou téléchargez-en un, adapté à votre carte de ${go}` : 'Ou téléchargez-en un, adapté à cet ordinateur',
+  voitImages: 'Voit les images', avecInstallation: 'Il sera téléchargé avec l’installation, dans le dossier des modèles.',
+  choisissez: 'Choisissez un fichier ou un modèle à télécharger', choisissezFichier: 'Choisissez un fichier GGUF',
+  continuer: 'Continuer', enLigneTitre: 'Modèle en ligne',
+  services: { chatgpt: 'ChatGPT', claude: 'Claude', openrouter: 'OpenRouter', autre: 'Autre service' },
+  sous: { chatgpt: 'Avec votre abonnement Plus ou Pro, sans clé.', claude: 'Collez une clé de la Console Anthropic.', openrouter: 'Avec votre compte OpenRouter.' },
+  dest: { chatgpt: 'Vos messages partiront chez OpenAI.', claude: 'Vos messages partiront chez Anthropic.', openrouter: 'Vos messages partiront chez OpenRouter, puis chez le fournisseur du modèle.' },
+  destAutre: n => `Vos messages partiront chez ${n}.`,
+  raisons: { chatgpt: 'Terminez la connexion pour continuer', claude: 'Collez une clé valide pour continuer', openrouter: 'Connectez-vous pour continuer', autre: 'Donnez l’adresse et le nom du modèle' },
+  enCours: 'Connexion en cours dans votre navigateur…', rouvrir: 'Rouvrir la page', annuler: 'Annuler',
+  seConnecter: 'Se connecter', parNavigateur: 'La connexion s’ouvre dans votre navigateur.', connecte: m => m ? `Connecté : ${m}` : 'Connecté', deconnecter: 'Se déconnecter',
+  cle: 'Clé', cleRefusee: 'Cette clé est refusée. Vérifiez-la dans la Console.', cleVerifiee: 'Vérification de la clé…',
+  console: 'Ouvrir la Console', service: 'Service', nomModele: 'Nom exact du modèle', adresse: 'Adresse',
+  cleFacultative: 'Facultative pour un serveur local', voit: 'Il voit les images',
+  installationTitre: 'Installation de Moodix', masquer: 'Masquer les détails', afficher: 'Afficher les détails',
+  retourModele: '‹ Modèle de chat', pastille: p => `Installation ${p} %`, installe: 'Installé',
+  etapes: { programme: 'Installation du programme…', reprise: 'Reprise de l’ancien Moodix…', ffmpeg: 'Téléchargement de FFmpeg…', 'moteur-chat': 'Téléchargement du moteur de chat…', dictee: 'Téléchargement de la dictée…', python: 'Installation de Python et de ses bibliothèques…', 'modele-chat': 'Téléchargement du modèle de chat…' },
+  attente: 'Préparation…', fini: 'Moodix est installé.',
+  echecs: { programme: 'Moodix non installé', reprise: 'Ancien Moodix non repris', ffmpeg: 'FFmpeg non installé', 'moteur-chat': 'Moteur du chat non installé', dictee: 'Dictée non installée', python: 'Python non installé', 'modele-chat': 'Modèle de chat non téléchargé' },
+  resteContinue: 'Le reste continue.', reessayer: 'Réessayer', localiserLlama: 'Localiser un llama-server',
+  termine: 'Moodix est installé', ouvrir: 'Ouvrir Moodix',
+  repriseTitre: 'Reprendre un ancien Moodix', luSeulement: 'Lu seulement, jamais modifié',
+  conversations: 'Conversations', prises: 'Prises', bobines: 'Bobines', reglages: 'Modèle de chat et réglages',
+  reprises: n => `${n} reprises`, repris: 'Repris', rien: 'Rien à reprendre', laisses: 'Fichiers laissés de côté', voir: 'Voir',
+  modeleConnu: 'Le modèle de chat est déjà connu : cette étape sera sautée.', lecture: 'Lecture de l’ancien dossier…',
+  laissesTitre: 'Laissés de côté', fermer: 'Fermer', autres: n => `Et ${n} autres raisons.`,
+  deja: 'Moodix est déjà installé', version: v => `Version ${v}`, desinstaller: 'Désinstaller', reparer: 'Réparer', verification: 'Vérification…',
+  desinstallerTitre: 'Désinstaller Moodix', supprimerCreations: 'Supprimer aussi mes créations', supprimerModeles: 'Supprimer aussi les modèles',
+  modelesAVous: 'Un dossier à vous : il reste', desinstallation: 'Désinstallation…',
+  repare: 'Moodix est réparé', repareDetail: (v, r) => `${v.toLocaleString('fr-FR')} fichiers vérifiés, ${r.toLocaleString('fr-FR')} remis.`,
+  desinstalle: 'Moodix est désinstallé', restes: n => `${n} éléments n’ont pas pu être retirés.`,
+  ouvertTitre: 'Fermez Moodix pour continuer', ouvertDetail: 'Moodix est encore ouvert.',
+  webkitTitre: 'Il manque WebKitGTK', webkitDetail: 'Moodix en a besoin pour ouvrir sa fenêtre. Lancez cette commande dans un terminal, puis réessayez.',
+  copier: 'Copier', copie: 'Copié', distribution: { apt: 'Ubuntu et Debian. Fedora : ', dnf: 'Fedora. Ubuntu et Debian : ', pacman: 'Arch Linux.', zypper: 'openSUSE.' },
+  autreCommande: { apt: 'sudo dnf install webkit2gtk4.1', dnf: 'sudo apt install libwebkit2gtk-4.1-0' },
+  annulee: 'Installation annulée : rien n’est resté.',
 };
-const OUI = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
-const echapper = texte => String(texte ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-const icone = nom => `<svg class="icone" viewBox="0 0 24 24">${ICONES[nom]}</svg>`;
-const ligne = ({ icone: i, nom, detail = '', etat = '', classe = '' }) =>
-  `<div class="ligne ${classe}">${i ? icone(i) : ''}<div class="mots"><div class="nom">${echapper(nom)}</div>` +
-  `${detail ? `<div class="detail" title="${echapper(detail)}">${echapper(detail)}</div>` : ''}</div>${etat}</div>`;
-const etatOui = (mot = 'Oui') => `<span class="etat oui">${OUI}${mot}</span>`;
-const plusTard = mot => `<span class="etat attend">${mot}</span>`;
 
 // ------------------------------------------------------------------ ce que la page sait
 const etat = {
-  ecran: 'accueil', mode: 'installer', systeme: '', paquet: null, installee: null, plusRecent: false, moteurs: true,
-  machine: null, lieux: null, desinstaller: null,
-  bureau: true, python: 'plus-tard', travaux: {}, faite: null, erreur: null,
-  entretien: null, donnees: false, modeles: false, resultat: null,
+  ecran: 'accueil', mode: 'installer', installee: '', bureauPossible: true, bureau: true, dictee: true,
+  lieux: null, creation: null, carte: null, conseils: [], ouvert: false, webkit: null,
+  parcours: null, details: true, detailsTouches: false, modeleChoisi: false, apres: null,
+  local: { fichier: null, projecteur: null, pick: '' },
+  service: 'chatgpt', distants: null, claude: { cle: '', refusee: false, attend: false, texte: '' },
+  autre: { preset: 'mistral', modele: '', adresse: '', cle: '', vision: false, texte: '', attend: false },
+  apercu: null, desinstaller: null, donnees: false, modeles: false, entretien: '', resultat: null, copie: false,
 };
+const envoyer = message => window.ipc?.postMessage(JSON.stringify(message));
+const $ = id => document.getElementById(id);
+const e = texte => String(texte ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const LUNE = (taille, nom = 'Logo Moodix') => `<svg width="${taille}" height="${taille}" viewBox="0 0 64 64" role="img" aria-label="${nom}"><circle cx="32" cy="32" r="28" fill="#EDE6DA"/><circle cx="32" cy="23" r="22" fill="#0E0E10"/></svg>`;
+const ICONES = {
+  ordi: '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#EDE6DA" stroke-width="1.5" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/></svg>',
+  nuage: '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#EDE6DA" stroke-width="1.5" aria-hidden="true"><path d="M7 18h10a4 4 0 0 0 .5-7.97A6 6 0 0 0 6.1 9.5 4.25 4.25 0 0 0 7 18z"/></svg>',
+  cadenas: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="1.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
+  fleche: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
+  tourne: '<svg class="tourne" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="#2E2E33" stroke-width="2"/><path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="#EDE6DA" stroke-width="2" stroke-linecap="round"/></svg>',
+  ok: '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="#EDE6DA"/><path d="M5 8.2l2 2 4-4.2" fill="none" stroke="#141416" stroke-width="1.6"/></svg>',
+  alerte: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#E8957A" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.5"/></svg>',
+  bas: '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" stroke="currentColor" stroke-width="1.3" fill="none"/></svg>',
+  droite: '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4.5 3l3 3-3 3" stroke="currentColor" stroke-width="1.3" fill="none"/></svg>',
+  sansCarte: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#6E6D69" stroke-width="1.8" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 19L20 5"/></svg>',
+  coche: '<svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="27" fill="none" stroke="#EDE6DA" stroke-width="2"/><path d="M18 28.5l7 7 13-14" fill="none" stroke="#EDE6DA" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  ferme: '<svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#EDE6DA" stroke-width="1.4" aria-hidden="true"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M3 8h18M9.5 11.5l5 4M14.5 11.5l-5 4"/></svg>',
+};
+const SERVICES_AUTRES = ['openai', 'mistral', 'groq', 'ollama', 'lmstudio', 'custom'];
+const LOCAUX = ['ollama', 'lmstudio'];
 
-// ------------------------------------------------------------------ l'Éclipse (le croissant de scene.js)
-const R = 15.2, RO = 14, HAUT = 16 - R - RO, BAS = 10.06 - Math.sqrt(RO * RO - (16 - 2.01) ** 2);
-const n3 = v => Math.round(v * 1000) / 1000;
-function croissant(d) {
-  const yc = HAUT + (BAS - HAUT) * Math.min(1, Math.max(0, d)),
-    yi = (R * R - RO * RO - 256 + yc * yc) / (2 * yc - 32),
-    hw = Math.sqrt(Math.max(0, R * R - (yi - 16) ** 2)), s = `A${R} ${R} 0 1 0`;
-  if (hw < 0.01) return { yc, chemin: `M${n3(16 - R)} 16${s} ${n3(16 + R)} 16${s} ${n3(16 - R)} 16Z` };
-  const g = `${n3(16 - hw)} ${n3(yi)}`;
-  return { yc, chemin: `M${g}${s} ${n3(16 + hw)} ${n3(yi)}A${RO} ${RO} 0 0 1 ${g}Z` };
-}
-function eclipse(svg, nom) {
-  svg.innerHTML = `<defs><radialGradient id="${nom}-o" gradientUnits="userSpaceOnUse" cx="16" r="23.7">` +
-    `<stop offset="0" stop-color="#27262f"/><stop offset=".5" stop-color="#1a1920"/><stop offset="1" stop-color="#121116"/></radialGradient></defs>` +
-    `<circle cx="16" cy="16" r="${R}" fill="url(#${nom}-o)"/><path fill="#eee8de"/>` +
-    `<circle cx="16" cy="16" r="${R}" fill="none" stroke="#eee8de" stroke-opacity=".24" stroke-width="1" vector-effect="non-scaling-stroke"/>`;
-  const chemin = svg.querySelector('path'), ombre = svg.querySelector('radialGradient');
-  return d => { const f = croissant(d); chemin.setAttribute('d', f.chemin); ombre.setAttribute('cy', n3(f.yc - .8)); };
-}
-const eclipseAccueil = eclipse($('eclipse-accueil'), 'a');
-const eclipseTravail = eclipse($('eclipse-installation'), 'i');
-eclipseAccueil(1);
+// ------------------------------------------------------------------ petites pièces
+const bouton = (classe, texte, action, { off = false, nom = '' } = {}) =>
+  `<button class="${classe}" data-a="${action}"${off ? ' disabled' : ''}${nom ? ` aria-label="${e(nom)}"` : ''}>${e(texte)}</button>`;
+const pied = (gauche, ...droite) => `${gauche ?? '<span class="seul"></span>'}${droite.join('')}`;
+const retour = (action = 'retour') => `<button class="lien seul" data-a="${action}">${T.retour}</button>`;
+const refus = (raison, texte, action = '') => `<span class="raison">${e(raison)}</span><button class="b accent" disabled data-a="${action}">${e(texte)}</button>`;
+const en = (o, tout) => o && tout ? tout : o;
 
-// ------------------------------------------------------------------ les quatre lumières et la lueur, pixel par pixel
-{
-  const canvas = $('lumieres'), c = canvas.getContext('2d'), N = 384;
-  const LUMIERES = [[-150, -40, [95, 154, 74]], [-90, 120, [200, 166, 64]], [120, -70, [74, 95, 208]], [170, 90, [154, 74, 192]]];
-  const image = c.createImageData(N, N), px = image.data;
-  let graine = 7;
-  const alea = () => { graine = (graine * 1103515245 + 12345) & 0x7fffffff; return graine / 0x7fffffff; };
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    let r = 0, g = 0, b = 0;
-    const X = (x - N / 2) * (640 / N), Y = (y - N / 2) * (640 / N);
-    for (const [lx, ly, [cr, cg, cb]] of LUMIERES) {
-      const d2 = ((X - lx * .9) ** 2 + (Y - ly * .9) ** 2) / (240 * 240);
-      const v = d2 >= 1 ? 0 : Math.exp(-3 * d2) * (1 - d2) ** 2 * .4;
-      r += cr * v; g += cg * v; b += cb * v;
-    }
-    const l2 = (X ** 2 + (Y - 22) ** 2) / (120 * 120), lv = l2 >= 1 ? 0 : Math.exp(-3 * l2) * (1 - l2) ** 2 * .16;
-    r += 238 * lv; g += 232 * lv; b += 222 * lv;
-    const e = alea(), j = (y * N + x) * 4;
-    px[j] = Math.floor(r + e); px[j + 1] = Math.floor(g + e); px[j + 2] = Math.floor(b + e); px[j + 3] = 255;
-  }
-  c.putImageData(image, 0, 0);
+function piste() {
+  const d = etat.lieux?.disque;
+  if (!d) return '';
+  const pris = Math.min(100, d.pris * 100), part = Math.max(0.3, Math.min(100 - pris, d.moodix * 100));
+  return `<div class="disque"><div class="piste" role="img" aria-label="${e(T.libres(d.nom, d.libre, d.total))}">` +
+    `<div class="pris" style="width:${d.manque ? 99.5 : pris}%"></div><div class="${d.manque ? 'manque' : 'moodix'}" style="width:${d.manque ? 0.5 : part}%"></div></div>` +
+    `<div class="legende">${d.manque ? `<span class="erreur">${e(T.manque(d.manque, d.nom))}</span>` : `<span>${e(T.besoin(etat.lieux.besoin))}</span>`}` +
+    `<span>${e(T.libres(d.nom, d.libre, d.total))}</span></div></div>`;
 }
 
 // ------------------------------------------------------------------ les écrans
-const ETAPES = ['Machine', 'Emplacements', 'Installation', 'Prêt'];
-const ETAPE_DE = { machine: 1, emplacements: 2, installation: 3, pret: 4 };
-function etapes() {
-  const ici = ETAPE_DE[etat.ecran] ?? 0;
-  $('etapes').innerHTML = ETAPES.map((nom, i) => {
-    const k = i + 1, classe = k === ici ? 'est-la' : k < ici ? 'est-faite' : '';
-    const marque = k < ici ? '<svg class="fait" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' : `<span class="numero">${k}</span>`;
-    return (i ? '<li class="filet"></li>' : '') + `<li class="etape ${classe}">${marque}${nom}</li>`;
-  }).join('');
-}
-
-function dessinerMachine() {
-  const m = etat.machine;
-  if (!m) {
-    $('materiel').innerHTML = ligne({ icone: 'ordi', nom: 'Reconnaissance de votre ordinateur…', detail: ' ' });
-    $('possible').innerHTML = '';
-    $('machine-suite').disabled = true;
-    return;
-  }
-  $('machine-suite').disabled = false;
-  const cartes = m.cartes.length ? m.cartes : [{ nom: 'Aucune carte graphique reconnue', detail: 'Le processeur fera le travail' }];
-  $('materiel').innerHTML = ligne({ icone: 'ordi', nom: m.systeme, detail: 'Mémoire ' + m.memoire }) +
-    cartes.slice(0, 2).map(c => ligne({ icone: 'carte', nom: c.nom, detail: c.detail })).join('');
-  const f = m.fenetre;
-  $('possible').innerHTML =
-    ligne({ icone: 'chat', nom: 'Chat sur l’ordinateur', detail: m.chat.detail, etat: etatOui() }) +
-    ligne({ icone: 'image', nom: 'Images, vidéos et sons sur l’ordinateur', detail: m.creation.detail, etat: m.creation.oui ? etatOui() : '', classe: m.creation.oui ? '' : 'grise' }) +
-    ligne({ icone: 'nuage', nom: 'Création en ligne, Bobine et export', detail: 'Sur toutes les machines', etat: etatOui() }) +
-    (f.presente
-      ? ligne({ icone: 'fenetre', nom: 'Fenêtre de Moodix', detail: f.nom + (f.version ? ' · ' + f.version : ' · Présent'), etat: etatOui() })
-      : `<div class="ligne alerte">${icone('fenetre')}<div class="mots"><div class="nom">Fenêtre de Moodix</div><div class="detail">${echapper(f.nom)} manquant</div></div>` +
-        `<span class="commande">${echapper(f.commande ?? '')}<button data-copier="${echapper(f.commande ?? '')}">Copier</button></span></div>`);
-}
-
-function dessinerEmplacements() {
-  const l = etat.lieux, m = etat.machine;
-  if (!l) return;
-  const d = l.disqueModeles;
-  let html = ligne({ icone: 'dossier', nom: 'Programme', detail: l.programme, etat: `<span class="etat chiffre">${etat.paquet?.taille ?? ''}</span>` }) +
-    ligne({ icone: 'donnees', nom: 'Vos créations et conversations', detail: l.donnees, etat: '<button class="act" data-choisir="donnees">Changer</button>' }) +
-    ligne({ icone: 'modeles', nom: 'Les modèles', detail: l.modeles, etat: '<button class="act" data-choisir="modeles">Changer</button>' });
-  if (m?.creation.oui)
-    html += ligne({ icone: 'python', nom: 'Python et ses bibliothèques', detail: `${m.python} · pour créer sur l’ordinateur`,
-      etat: `<div class="bascule"><button class="${etat.python === 'maintenant' ? 'oui' : ''}" data-python="maintenant">Maintenant</button>` +
-        `<button class="${etat.python === 'plus-tard' ? 'oui' : ''}" data-python="plus-tard">Plus tard</button></div>` });
-  if (d)
-    html += `<div class="disque"><div class="barre-disque"><i style="width:${d.part * 100}%"></i></div>` +
-      `<div class="legende"><span>${echapper(d.disque)} · ${d.libre} libres sur ${d.total}</span><span class="doux">Un modèle pèse de 5 à 60 Go</span></div></div>`;
-  $('lieux').innerHTML = html;
-  $('ancien').innerHTML = l.ancien
-    ? ligne({ icone: 'ancien', nom: 'Reprendre l’ancien Moodix', detail: l.ancien + ' · lu, jamais modifié', etat: '<button class="act" data-choisir="ancien">Changer</button>' })
-    : ligne({ icone: 'ancien', nom: 'Reprendre un ancien Moodix', detail: 'Conversations, prises, bobines', etat: '<button class="act" data-choisir="ancien">Choisir…</button>' });
-  const choix = $('choix-bureau');
-  choix.hidden = !l.bureau;
-  choix.querySelector('span:last-child').textContent = etat.systeme === 'linux' ? 'Aussi sur le Bureau' : 'Raccourci sur le Bureau';
-  choix.querySelector('.case').classList.toggle('oui', etat.bureau);
-}
-
-// Les travaux de l'installation, et leur poids dans la barre de l'ensemble.
-const TRAVAUX = [
-  ['programme', 'boite', 'Moodix', 4],
-  ['reprise', 'ancien', 'Reprise de l’ancien Moodix', 1],
-  ['moteur-chat', 'chat', 'Moteur du chat', 3],
-  ['ffmpeg', 'film', 'FFmpeg', 2],
-  ['python', 'python', 'Python et ses bibliothèques', 6],
-];
-function part(e) {
-  if (!e) return 0;
-  if (e.etat === 'en-cours') return e.total ? Math.min(1, e.fait / e.total) : 0;
-  return e.etat === 'attente' ? 0 : 1;
-}
-function dessinerInstallation() {
-  let html = '', poids = 0, fait = 0;
-  for (const [cle, ic, nom, p] of TRAVAUX) {
-    if (cle === 'reprise' && !etat.lieux?.ancien) continue;
-    const e = etat.travaux[cle];
-    // Ce qui attend le premier lancement ne pèse rien dans la barre.
-    if (!['plus-tard', 'impossible'].includes(e?.etat)) { poids += p; fait += p * part(e); }
-    let etatHtml = plusTard('En attente'), detail = '', classe = '';
-    if (e?.etat === 'en-cours') {
-      const pc = e.total ? Math.floor((e.fait / e.total) * 100) : null;
-      etatHtml = pc === null ? `<span class="etat">…</span>` :
-        `<span class="barre-ligne"><i style="width:${pc}%"></i></span><span class="etat chiffre">${pc} %</span>`;
-      detail = e.detail;
-    } else if (e?.etat === 'pret') { etatHtml = etatOui('Prêt'); detail = e.detail; }
-    else if (e?.etat === 'plus-tard') { etatHtml = plusTard('Plus tard'); detail = e.detail || 'Au premier lancement'; }
-    else if (e?.etat === 'impossible') { etatHtml = ''; detail = etat.machine?.creation.detail ?? 'Pas sur cet ordinateur'; classe = 'grise'; }
-    else if (e?.etat === 'echec') { etatHtml = ''; detail = e.detail; classe = 'alerte'; }
-    html += ligne({ icone: ic, nom, detail, etat: etatHtml, classe });
-  }
-  const avance = poids ? fait / poids : 0;
-  html += `<div class="ensemble"><div class="barre"><i style="width:${avance * 100}%"></i></div>` +
-    `<div class="legende"><span class="doux">${etat.faite ? 'Terminé' : 'Installation'}</span><span>${Math.floor(avance * 100)} %</span></div></div>`;
-  $('travaux').innerHTML = html;
-  eclipseTravail(avance);
-  $('annuler').textContent = etat.faite ? 'Continuer' : 'Annuler';
-}
-
-function dessinerPret() {
-  const f = etat.faite;
-  if (!f) return;
-  let html = ligne({ icone: 'dossier', nom: 'Moodix ' + f.version, detail: f.programme, etat: etatOui() });
-  for (const [cle, ic, nom] of TRAVAUX.slice(2)) {
-    const e = f.travaux.find(([t]) => t === cle)?.[1];
-    if (!e) continue;
-    const prete = e.etat === 'pret';
-    html += ligne({ icone: ic, nom, detail: prete ? e.detail : e.etat === 'impossible' ? (etat.machine?.creation.detail ?? '') : (e.detail || 'Au premier lancement'),
-      etat: prete ? etatOui() : e.etat === 'impossible' ? '' : plusTard('Plus tard'), classe: e.etat === 'impossible' ? 'grise' : '' });
-  }
-  for (const l of f.reprise ?? []) html += ligne({ icone: l.ecart ? 'alerte' : 'ancien', nom: l.nom, detail: l.detail, etat: l.ecart ? '' : etatOui(), classe: l.ecart ? 'alerte' : '' });
-  const fen = etat.machine?.fenetre;
-  if (fen && !fen.presente)
-    html += `<div class="ligne alerte">${icone('fenetre')}<div class="mots"><div class="nom">Avant d’ouvrir Moodix</div><div class="detail">Installez ${echapper(fen.nom)}</div></div>` +
-      `<span class="commande">${echapper(fen.commande ?? '')}<button data-copier="${echapper(fen.commande ?? '')}">Copier</button></span></div>`;
-  $('bilan').innerHTML = html;
-  $('ouvrir').disabled = Boolean(fen && !fen.presente);
-}
-
-function dessinerEntretien() {
-  const interrompue = etat.mode === 'interrompue';
-  $('entretien-titre').innerHTML = interrompue ? 'Une installation est restée en chemin' : `Moodix <span>${echapper(etat.installee ?? '')}</span> est installé`;
-  $('ou-installe').textContent = etat.lieux?.programme ?? '';
-  $('carte-reparer').querySelector('b').textContent = interrompue ? 'Reprendre' : etat.plusRecent ? `Installer la ${etat.paquet.version}` : 'Réparer';
-  $('carte-reparer').querySelector('span span').textContent = interrompue ? 'Elle repart où elle s’était arrêtée.' : etat.plusRecent ? 'À côté de la version en place.' : 'Chaque fichier vérifié, ce qui manque remis.';
-  $('carte-desinstaller').querySelector('b').textContent = interrompue ? 'Annuler' : 'Désinstaller';
-  $('carte-desinstaller').querySelector('span span').textContent = interrompue ? 'Ce qu’elle a posé est retiré.' : 'Vos créations restent, sauf si vous cochez.';
-  $('cartes-entretien').hidden = etat.entretien !== null;
-  const des = $('desinstaller'), rep = $('reparation'), action = $('entretien-action');
-  des.hidden = etat.entretien !== 'desinstaller';
-  rep.hidden = !['reparer', 'repare'].includes(etat.entretien);
-  $('entretien-retour').textContent = etat.entretien && etat.entretien !== 'repare' ? 'Retour' : 'Fermer';
-  const d = etat.desinstaller;
-  if (etat.entretien === 'desinstaller' && d) {
-    des.innerHTML = ligne({ icone: 'dossier', nom: 'Le programme', detail: `${d.programme} · ${d.tailleProgramme}`, etat: '<span class="etat">Retiré</span>' }) +
-      `<label class="ligne choix" style="color:inherit"><span class="case ${etat.donnees ? 'oui' : ''}" data-coche="donnees"></span><div class="mots"><div class="nom">Aussi vos créations et conversations</div><div class="detail">${echapper(d.donnees)} · ${d.tailleDonnees}</div></div></label>` +
-      (d.modelesAVous
-        ? ligne({ icone: 'modeles', nom: 'Les modèles restent', detail: `${d.modeles} · un dossier à vous, jamais effacé`, classe: 'grise' })
-        : `<label class="ligne choix" style="color:inherit"><span class="case ${etat.modeles ? 'oui' : ''}" data-coche="modeles"></span><div class="mots"><div class="nom">Aussi les modèles</div><div class="detail">${echapper(d.modeles)} · ${d.tailleModeles}</div></div></label>`);
-    action.disabled = false; action.textContent = 'Désinstaller'; action.className = 'bouton danger';
-  } else if (etat.entretien === 'reparer') {
-    rep.innerHTML = ligne({ icone: 'boite', nom: 'Vérification des fichiers…', detail: etat.lieux?.programme ?? '' });
-    action.disabled = true; action.textContent = 'Réparer'; action.className = 'bouton';
-  } else if (etat.entretien === 'repare') {
-    const r = etat.resultat;
-    rep.innerHTML = ligne({ icone: 'boite', nom: `${r.verifies} fichiers vérifiés`, detail: 'Chacun comparé au paquet', etat: etatOui() }) +
-      ligne({ icone: 'boite', nom: r.remis.length ? `${r.remis.length} fichier${r.remis.length > 1 ? 's' : ''} remis` : 'Rien à remettre', detail: r.remis.slice(0, 3).join(', '), etat: etatOui() }) +
-      ligne({ icone: 'donnees', nom: 'Vos créations et conversations', detail: 'Non touchées', etat: etatOui() });
-    action.disabled = false; action.textContent = 'Terminé'; action.className = 'bouton';
-  } else { action.disabled = true; action.textContent = 'Choisissez'; action.className = 'bouton'; }
-}
-
-function dessinerErreur() {
-  const e = etat.erreur ?? {};
-  const disque = e.sorte === 'disque', reseau = e.sorte === 'reseau';
-  $('erreur-titre').textContent = disque ? 'Pas assez de place' : reseau ? 'Pas de connexion' : e.arretee ? 'Installation arrêtée' : 'L’installation n’a pas abouti';
-  let html = ligne({ icone: disque ? 'disque' : reseau ? 'reseau' : 'alerte', nom: disque ? 'Disque' : reseau ? 'Le téléchargement ne répond pas' : 'Ce qui s’est passé', detail: e.texte, classe: 'alerte' });
-  if (disque) html += ligne({ icone: 'dossier', nom: 'Programme', detail: etat.lieux?.programme, etat: '<button class="act" data-choisir="programme">Changer</button>' });
-  $('erreur-panneau').innerHTML = html;
-  $('erreur-note').textContent = reseau || e.arretee ? 'Rien n’est laissé à moitié : l’installation reprendra où elle s’est arrêtée.' : 'Rien n’est laissé à moitié : ce qui avait été posé a été retiré.';
-  $('erreur-action').textContent = 'Réessayer';
-}
-
-function dessinerFin() {
-  const r = etat.resultat ?? { restes: [] };
-  $('fin-panneau').innerHTML = (r.restes.length
-    ? r.restes.slice(0, 4).map(t => ligne({ icone: 'alerte', nom: 'Laissé', detail: t, classe: 'alerte' })).join('')
-    : ligne({ icone: 'dossier', nom: 'Le programme', detail: etat.lieux?.programme, etat: '<span class="etat">Retiré</span>' })) +
-    (etat.donnees ? '' : ligne({ icone: 'donnees', nom: 'Vos créations et conversations', detail: etat.lieux?.donnees, etat: etatOui('Gardées') }));
-}
-
-function montrer(ecran) {
-  etat.ecran = ecran;
-  $('fenetre').dataset.ecran = ecran;
-  document.querySelectorAll('.ecran').forEach(s => s.classList.toggle('est-montre', s.dataset.ecran === ecran));
-  etapes();
-  dessiner();
-}
-function dessiner() {
-  ({ machine: dessinerMachine, emplacements: dessinerEmplacements, installation: dessinerInstallation, pret: dessinerPret,
-    entretien: dessinerEntretien, erreur: dessinerErreur, fin: dessinerFin })[etat.ecran]?.();
-}
-
-function lancerInstallation(genre = 'installer') {
-  etat.faite = null; etat.erreur = null;
-  // Ce qui ne se fera pas maintenant est dit dès le début.
-  etat.travaux = {};
-  if (!etat.moteurs) etat.travaux['moteur-chat'] = etat.travaux.ffmpeg = { etat: 'plus-tard', detail: 'Au premier lancement' };
-  if (!etat.machine?.creation.oui) etat.travaux.python = { etat: 'impossible' };
-  else if (etat.python === 'plus-tard') etat.travaux.python = { etat: 'plus-tard', detail: 'Au premier lancement' };
-  envoyer({ type: genre, bureau: etat.bureau, python: etat.python });
-  montrer('installation');
-}
-
-// ------------------------------------------------------------------ ce que la fenêtre dit
-window.installeur = {
-  recevoir(m) {
-    switch (m.type) {
-      case 'depart':
-        Object.assign(etat, { mode: m.mode, systeme: m.systeme, paquet: m.paquet, installee: m.installee, plusRecent: m.plusRecent, desinstaller: m.desinstaller, moteurs: m.moteurs });
-        etat.bureau = m.systeme === 'windows';
-        if (m.mode === 'desinstaller') { etat.entretien = 'desinstaller'; montrer('entretien'); }
-        else if (m.mode !== 'installer') { etat.entretien = null; montrer('entretien'); }
-        break;
-      case 'machine': etat.machine = m; dessiner(); break;
-      case 'emplacements': etat.lieux = m; dessiner(); break;
-      case 'travail': etat.travaux[m.travail] = m.etat; if (etat.ecran === 'installation') dessinerInstallation(); break;
-      case 'fini': etat.faite = m.faite; for (const [t, e] of m.faite.travaux) etat.travaux[t] = e; etat.travaux.programme = { etat: 'pret' }; dessiner(); break;
-      case 'erreur': etat.erreur = m; montrer('erreur'); break;
-      case 'repare': etat.entretien = 'repare'; etat.resultat = m; dessiner(); break;
-      case 'desinstalle': etat.resultat = m; montrer('fin'); break;
-      case 'annulee': etat.resultat = m; etat.mode = 'installer'; montrer('accueil'); break;
-      case 'avis': $('avis').textContent = m.texte; setTimeout(() => ($('avis').textContent = ''), 5000); break;
+const ECRANS = {
+  accueil() {
+    return {
+      centre: true,
+      corps: `${LUNE(72)}<div style="display:flex;flex-direction:column;align-items:center;gap:8px"><h1 style="font-size:28px">Moodix</h1><p class="doux" style="font-size:15px">${T.accueilSous}</p></div>`,
+      pied: `<button class="b second seul-gauche" data-a="reprendre" style="padding:0 16px;margin-right:auto">${T.reprendre}</button>${bouton('b accent', T.commencer, 'commencer')}`,
+      style: 'padding-bottom:24px', piedStyle: 'padding-top:0;min-height:68px',
+    };
+  },
+  ou() {
+    const l = etat.lieux ?? {}, plein = Boolean(l.disque?.manque);
+    const nv = etat.creation && !etat.creation.oui
+      ? `<div class="rang" style="border:1px dashed #2E2E33;border-radius:8px;gap:12px;flex:none">${ICONES.sansCarte}<span class="mots"><span class="nom doux">${T.creation}</span><span class="petit doux">${e(etat.creation.detail)}</span></span><span class="petit doux">${T.indisponible}</span></div>` : '';
+    return {
+      corps: `<h1>${T.ou}</h1><div class="liste">` +
+        `<div class="rang" style="min-height:59px"><span class="mots"><span class="nom">${T.programme}</span><span class="chemin">${e(l.programme)}</span></span></div>` +
+        `<div class="rang"><span class="mots"><span class="nom">${T.donnees}</span><span class="chemin">${e(l.donnees)}</span></span>${bouton('act', T.changer, 'dossier-donnees', { nom: `${T.changer} : ${T.donnees}` })}</div>` +
+        `<div class="rang"><span class="mots"><span class="nom">${T.modeles}</span><span class="chemin">${e(l.modeles)}</span><span class="petit doux">${T.modelesPoids}</span></span>${bouton('act', T.changer, 'dossier-modeles', { nom: `${T.changer} : ${T.modeles}` })}</div></div>` +
+        `<div class="liste"><label class="rang" style="gap:12px"><input type="checkbox" class="case" data-c="dictee"${etat.dictee ? ' checked' : ''}><span class="mots"><span class="nom">${T.dictee}</span><span class="petit doux">${T.dicteeDetail}</span></span></label></div>` +
+        nv + piste(),
+      pied: plein
+        ? retour(etat.apercu ? 'retour-reprise' : 'retour') + refus(T.plein, T.installer)
+        : retour(etat.apercu ? 'retour-reprise' : 'retour') +
+          (etat.bureauPossible ? `<label style="display:flex;align-items:center;gap:8px;font-size:13px;color:#C9C6C0"><input type="checkbox" class="case" data-c="bureau"${etat.bureau ? ' checked' : ''}>${T.raccourci}</label>` : '') +
+          bouton('b accent', T.installer, 'installer'),
+    };
+  },
+  modele() {
+    return {
+      corps: `<div style="display:flex;flex-direction:column;gap:8px"><h1>${T.modeleTitre}</h1><p class="doux">${T.modeleSous}</p>` +
+        `<div class="cartes"><button class="carte" data-a="local">${ICONES.ordi}<b>${T.ici}</b><span>${T.iciDetail}</span></button>` +
+        `<button class="carte" data-a="en-ligne">${ICONES.nuage}<b>${T.enLigne}</b><span>${T.enLigneDetail}</span></button></div></div>`,
+      pied: `<span class="seul"></span>${bouton('b second', T.plusTard, 'plus-tard')}`,
+    };
+  },
+  local() {
+    const l = etat.local, f = l.fichier, n = etat.conseils.length, serre = n > 3 ? ' serre' : '';
+    let corps = `<h1 style="margin-bottom:8px">${T.localTitre}</h1>`;
+    if (f) {
+      const p = l.projecteur;
+      corps += `<span class="note">${T.fichierModele}</span><div class="boite"><span class="mots"><span class="mono" style="font-size:13px">${e(f.nom)}</span><span class="petit doux">${e(f.taille)} · ${e(f.dossier)}</span></span>${bouton('act', T.localiser, 'fichier-modele', { nom: `${T.localiser} : ${T.fichierModele}` })}</div>` +
+        `<span class="note" style="margin-top:14px">${T.projecteur}</span><div class="boite" style="gap:12px">` +
+        (p ? `<span class="mots"><span class="mono" style="font-size:13px">${e(p.nom)}</span><span class="petit doux">${e(p.taille)} · ${e(p.dossier)}</span></span>${bouton('act', T.parcourir, 'fichier-projecteur')}${bouton('act', T.retirer, 'retirer-projecteur', { nom: `${T.retirer} : projecteur` })}`
+          : `<span class="mots doux">${T.aucunProjecteur}</span>${bouton('act', T.parcourir, 'fichier-projecteur', { nom: `${T.parcourir} : projecteur` })}`) +
+        `</div><span class="note" style="margin-top:14px;display:flex;align-items:center;gap:8px">${ICONES.cadenas}${T.restent}</span>`;
+    } else {
+      corps += `<span class="note">${T.dejaFichier}</span><div class="boite"><span class="mots doux">${T.aucunFichier}</span>${bouton('act', T.choisirGguf, 'fichier-modele')}</div>`;
+      if (n) corps += `<span class="note" style="margin-top:14px">${e(T.telecharger(etat.carte))}</span><div class="liste" role="radiogroup" aria-label="${e(T.telecharger(etat.carte))}">` +
+        etat.conseils.map(c => `<button class="choix${serre}" role="radio" aria-checked="${l.pick === c.id}" data-a="pick" data-id="${e(c.id)}"><span class="rond"></span><span class="mots"><span class="nom">${e(c.nom)}</span><span class="petit doux">${e(c.vision ? T.voitImages : c.detail)}</span></span><span class="taille">${e(c.taille)}</span></button>`).join('') +
+        `</div><span class="petit doux" style="visibility:${l.pick ? 'visible' : 'hidden'}">${T.avecInstallation}</span>`;
     }
+    const pret = Boolean(f || l.pick);
+    return { corps, style: 'gap:10px', pied: retour('retour-modele') + (pret ? bouton('b accent', T.continuer, 'continuer-local') : refus(n ? T.choisissez : T.choisissezFichier, T.continuer)) };
+  },
+  enligne() {
+    const s = etat.service, d = etat.distants ?? {};
+    const liste = Object.entries(T.services).map(([id, nom]) => `<button class="service" aria-pressed="${s === id}" data-a="service" data-id="${id}">${nom}</button>`).join('');
+    let panneau = '', pret = false, dest = T.dest[s];
+    const tete = `<div style="display:flex;flex-direction:column;gap:4px"><span style="font-size:16px;font-weight:600">${T.services[s]}</span><span class="note">${T.sous[s] ?? ''}</span></div>`;
+    const connecte = (texte, service) => `<div class="etat">${ICONES.ok}<span style="flex-grow:1">${e(texte)}</span><button class="act nu" style="height:30px;padding:0 12px" data-a="deconnecter" data-id="${service}">${T.deconnecter}</button></div>`;
+    const navigateur = service => {
+      const c = d[service] ?? {};
+      if (c.connected) { pret = true; return connecte(T.connecte(c.email), service); }
+      if (c.pending) return `<div class="etat">${ICONES.tourne}<span style="flex-grow:1">${T.enCours}</span></div><div style="display:flex;gap:8px">${bouton('act', T.rouvrir, 'rouvrir')}${bouton('act nu', T.annuler, 'annuler-connexion')}</div>`;
+      return `<div class="etat"><span style="flex-grow:1" class="${c.error ? 'erreur' : 'doux'}">${e(c.error || T.parNavigateur)}</span></div><div style="display:flex;gap:8px">${bouton('act plein', T.seConnecter, 'connecter')}</div>`;
+    };
+    if (s === 'chatgpt' || s === 'openrouter') panneau = tete + navigateur(s);
+    else if (s === 'claude') {
+      const k = etat.claude;
+      if (d.claude?.connected && !k.cle) { pret = true; panneau = tete + connecte(T.connecte(''), 'claude'); }
+      else panneau = tete + `<div class="champ"><label for="cle-claude">${T.cle}</label><input id="cle-claude" class="saisie${k.refusee ? ' refusee' : ''}" data-s="claude.cle" value="${e(k.cle)}" spellcheck="false" autocomplete="off" placeholder="sk-ant-…" aria-invalid="${k.refusee}">` +
+        `<span class="petit ${k.refusee ? 'erreur' : 'doux'}" style="min-height:15px">${k.refusee ? e(k.texte || T.cleRefusee) : k.attend ? T.cleVerifiee : ''}</span></div><button class="souligne" data-a="console">${T.console}</button>`;
+    } else {
+      const a = etat.autre, presets = d.presets ?? {};
+      const nomService = presets[a.preset]?.name ?? '';
+      panneau = `<div class="grille"><div class="champ"><label for="svc">${T.service}</label><select id="svc" class="saisie" data-s="autre.preset">${SERVICES_AUTRES.map(id => `<option value="${id}"${a.preset === id ? ' selected' : ''}>${e(presets[id]?.name ?? id)}</option>`).join('')}</select></div>` +
+        `<div class="champ"><label for="mdl">${T.nomModele}</label><input id="mdl" class="saisie" data-s="autre.modele" value="${e(a.modele)}" spellcheck="false" autocomplete="off"></div>` +
+        `<div class="champ"><label for="adr">${T.adresse}</label><input id="adr" class="saisie" data-s="autre.adresse" value="${e(a.adresse)}" spellcheck="false" autocomplete="off"></div>` +
+        `<div class="champ"><label for="cle">${T.cle}</label><input id="cle" class="saisie" data-s="autre.cle" value="${e(a.cle)}" spellcheck="false" autocomplete="off" placeholder="${T.cleFacultative}"></div></div>` +
+        `<label style="display:flex;align-items:center;gap:8px;font-size:13px;color:#C9C6C0"><input type="checkbox" class="case" data-c="vision"${a.vision ? ' checked' : ''}>${T.voit}</label>` +
+        (a.texte ? `<span class="petit erreur">${e(a.texte)}</span>` : '');
+      pret = Boolean(a.adresse.trim() && a.modele.trim()) && !a.attend;
+      dest = LOCAUX.includes(a.preset) ? T.restent : T.destAutre(a.preset === 'custom' ? hote(a.adresse) || T.services.autre : nomService);
+    }
+    if (s === 'claude' && etat.claude.cle && !etat.claude.refusee && !etat.claude.attend) pret = true;
+    return {
+      corps: `<h1>${T.enLigneTitre}</h1><div style="display:flex;gap:24px;align-items:flex-start"><div class="services">${liste}</div>` +
+        `<div style="flex-grow:1;min-width:0;display:flex;flex-direction:column;gap:12px"><div class="panneau">${panneau}</div><span class="dest">${ICONES.fleche}${e(dest)}</span></div></div>`,
+      style: 'gap:20px',
+      pied: retour('retour-modele') + (pret ? bouton('b accent', T.continuer, 'continuer-en-ligne') : refus(T.raisons[s], T.continuer)),
+    };
+  },
+  installation() {
+    const v = etat.parcours ?? { elements: [], journal: [], pourcent: 0 };
+    const enCours = v.elements.find(l => l.etat === 'en-cours');
+    const ligne = v.fini ? T.fini : enCours ? T.etapes[enCours.element] : T.attente;
+    const echecs = v.elements.filter(l => l.etat === 'echec' && !v.annulee);
+    if (echecs.length && !etat.detailsTouches) etat.details = false;
+    const cadres = echecs.map(l => `<div class="echec${echecs.length > 3 ? ' serre' : ''}" role="alert">${ICONES.alerte}<span class="mots"><span class="nom">${T.echecs[l.element]}</span><span>${e(premiere(l.raison))}${l.element === 'programme' ? '' : ' ' + T.resteContinue}</span></span>` +
+      (l.element === 'moteur-chat' ? bouton('act', T.localiserLlama, 'localiser-llama') : '') +
+      `<button class="act plein" data-a="reessayer" data-id="${l.element}">${T.reessayer}</button></div>`).join('');
+    const lignes = (v.journal ?? []).slice(-22).map(t => `<div>${e(t)}</div>`).join('');
+    const finiSansModele = v.fini && v.programme && !etat.modeleChoisi;
+    return {
+      corps: `<h1>${T.installationTitre}</h1><div class="statut"><div class="haut"><span style="color:#C9C6C0">${e(ligne)}</span><span>${v.pourcent} %</span></div>` +
+        `<div class="barre" role="progressbar" aria-label="${T.installationTitre}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${v.pourcent}"><i style="width:${v.pourcent}%"></i></div></div>` +
+        cadres + `<button class="detail" data-a="details" aria-expanded="${etat.details}">${etat.details ? ICONES.bas : ICONES.droite}${etat.details ? T.masquer : T.afficher}</button>` +
+        (etat.details ? `<div class="journal" role="log" aria-live="off">${lignes}</div>` : ''),
+      style: 'min-height:0',
+      piedStyle: 'padding-top:20px',
+      pied: `<button class="lien" data-a="retour-modele" style="margin-right:auto"${etat.apercu?.modeleConnu ? ' hidden' : ''}>${T.retourModele}</button>` +
+        (finiSansModele ? bouton('b accent', T.continuer, 'retour-modele') : v.fini && v.programme ? bouton('b accent', T.continuer, 'termine') : bouton('b second', T.annuler, 'annuler')),
+    };
+  },
+  termine() {
+    return {
+      centre: true, style: 'gap:28px;padding-bottom:40px',
+      corps: `<svg width="140" height="140" viewBox="0 0 120 120" role="img" aria-label="${T.termine}"><circle cx="60" cy="60" r="56" fill="none" stroke="#1E1E22" stroke-width="2"/>` +
+        `<g transform="rotate(-90 60 60)"><circle class="mx-ring" cx="60" cy="60" r="56" fill="none" stroke="#EDE6DA" stroke-width="2" stroke-linecap="round"/></g>` +
+        `<circle class="mx-burst" cx="60" cy="60" r="36" fill="none" stroke="#EDE6DA" stroke-width="1.5"/><g class="mx-moon"><circle cx="60" cy="60" r="34" fill="#EDE6DA"/><circle cx="60" cy="49" r="27" fill="#0E0E10"/></g></svg>` +
+        `<h1 class="mx-up" style="font-size:34px;letter-spacing:-0.02em">${T.termine}</h1>` +
+        `<button class="b accent mx-up2" data-a="ouvrir" style="height:44px;padding:0 28px;font-size:15px">${T.ouvrir}</button>`,
+      pied: '', piedStyle: 'display:none',
+    };
+  },
+  reprise() {
+    const a = etat.apercu;
+    if (!a || a.lecture) return { corps: `<h1>${T.repriseTitre}</h1><p class="doux">${T.lecture}</p>`, pied: retour('retour-reprise') };
+    const n = (a.ecartes ?? []).reduce((s, x) => s + x.nombre, 0);
+    const rang = (nom, valeur) => `<div class="rang" style="padding:12px 16px;justify-content:space-between"><span style="color:#C9C6C0">${nom}</span><span>${valeur}</span></div>`;
+    return {
+      corps: `<h1>${T.repriseTitre}</h1><div class="boite"><span class="mots"><span class="mono" style="font-size:13px">${e(a.dossier)}</span><span class="petit doux">${T.luSeulement}</span></span>${bouton('act', T.changer, 'reprendre', { nom: `${T.changer} : ${T.repriseTitre}` })}</div>` +
+        (a.erreur ? `<p class="erreur" style="font-size:13px">${e(a.erreur)}</p>` :
+          `<div class="liste">${rang(T.conversations, T.reprises(a.conversations))}${rang(T.prises, T.reprises(a.prises))}${rang(T.bobines, T.reprises(a.bobines))}${rang(T.reglages, a.reglages ? T.repris : T.rien)}` +
+          `<div class="rang" style="padding:${n ? '8px 10px 8px 16px' : '12px 16px'};gap:12px"><span style="color:#C9C6C0;flex-grow:1">${T.laisses}</span><span>${n}</span>${n ? bouton('act', T.voir, 'voir', { nom: `${T.voir} : ${T.laisses}` }).replace('class="act"', 'class="act" style="height:30px;padding:0 12px"') : ''}</div></div>` +
+          (a.modeleConnu ? `<span class="note">${T.modeleConnu}</span>` : '')),
+      pied: retour('retour-reprise') + (a.erreur ? refus('', T.continuer) : bouton('b accent', T.continuer, 'commencer')),
+    };
+  },
+  deja() {
+    return {
+      centre: true, style: 'gap:32px', piedStyle: 'padding-top:0;min-height:68px',
+      corps: `<div style="display:flex;flex-direction:column;align-items:center;gap:16px">${LUNE(56)}<h1 class="titre-centre">${T.deja}</h1><p class="doux">${e(T.version(etat.installee))}</p></div>`,
+      pied: `<span class="seul"></span><div style="display:flex;gap:12px">${bouton('b second', T.desinstaller, 'vers-desinstaller', { off: etat.entretien === 'reparer' })}${bouton('b accent', etat.entretien === 'reparer' ? T.verification : T.reparer, 'reparer', { off: etat.entretien === 'reparer' })}</div>`,
+    };
+  },
+  desinstaller() {
+    const d = etat.desinstaller ?? {}, occupe = etat.entretien === 'desinstaller';
+    const rang = (cle, nom, chemin, taille, off, bord) => `<label class="rang" style="padding:12px 16px;gap:12px${off ? ';cursor:default' : ''}"${bord}><input type="checkbox" class="case" data-c="${cle}"${etat[cle] ? ' checked' : ''}${off ? ' disabled' : ''}><span class="mots"><span class="nom${off ? ' doux' : ''}">${nom}</span><span class="chemin">${e(chemin)}</span></span><span style="font-size:13px;color:#C9C6C0">${e(taille)}</span></label>`;
+    return {
+      style: 'gap:20px',
+      corps: `<h1>${T.desinstallerTitre}</h1><div class="liste">${rang('donnees', T.supprimerCreations, d.donnees, d.tailleDonnees, false, '')}` +
+        rang('modeles', d.modelesAVous ? T.modelesAVous : T.supprimerModeles, d.modeles, d.tailleModeles, d.modelesAVous, '') + '</div>',
+      pied: (etat.mode === 'desinstaller' ? '<span class="seul"></span>' : retour('vers-deja')) + bouton('b accent', occupe ? T.desinstallation : T.desinstaller, 'desinstaller', { off: occupe }),
+    };
+  },
+  fait() {
+    const r = etat.resultat;
+    return {
+      centre: true, style: 'padding-bottom:40px',
+      corps: `${ICONES.coche}<div style="display:flex;flex-direction:column;align-items:center;gap:8px"><h1 style="font-size:28px;letter-spacing:-0.02em">${r.titre}</h1><p class="doux">${e(r.detail)}</p></div>` +
+        `<button class="b accent" data-a="${r.action}" style="margin-top:8px;height:44px;padding:0 28px;font-size:15px">${r.bouton}</button>`,
+      pied: '', piedStyle: 'display:none',
+    };
+  },
+  ouvert() {
+    return {
+      centre: true, style: 'gap:12px', piedStyle: 'padding-top:0;min-height:68px',
+      corps: `${ICONES.ferme}<h1 class="titre-centre" style="margin-top:8px">${T.ouvertTitre}</h1><p class="doux">${T.ouvertDetail}</p>`,
+      pied: `<span class="seul"></span><div style="display:flex;gap:12px">${bouton('b second', T.annuler, 'ouvert-annuler')}${bouton('b accent', T.reessayer, 'ouvert-reessayer')}</div>`,
+    };
+  },
+  webkit() {
+    const c = etat.webkit?.commande ?? '';
+    const famille = c.match(/sudo (apt|dnf|pacman|zypper)/)?.[1];
+    return {
+      style: 'gap:20px',
+      corps: `<h1>${T.webkitTitre}</h1><p class="doux">${T.webkitDetail}</p><div class="boite" style="padding:8px 8px 8px 16px;background:#0A0A0C;min-height:0;gap:12px"><code class="mono" style="flex-grow:1;font-size:13px;user-select:text">${e(c)}</code>${bouton('act', etat.copie ? T.copie : T.copier, 'copier')}</div>` +
+        (famille ? `<span class="petit doux">${T.distribution[famille]}${T.autreCommande[famille] ? `<code class="mono">${T.autreCommande[famille]}</code>` : ''}</span>` : ''),
+      pied: `<span class="seul"></span><div style="display:flex;gap:12px">${bouton('b second', T.annuler, 'fermer')}${bouton('b accent', T.reessayer, 'webkit')}</div>`,
+    };
   },
 };
 
-// ------------------------------------------------------------------ ce que l'utilisateur fait
-document.addEventListener('mousedown', e => {
-  if (e.button === 0 && e.target.closest('.titre') && !e.target.closest('button')) envoyer({ type: 'deplacer' });
-});
-document.addEventListener('click', e => {
-  const t = e.target;
-  const action = t.closest('[data-action]')?.dataset.action;
-  if (action === 'fermer' || action === 'reduire') return envoyer({ type: action });
-  if (action === 'ouvrir') return envoyer({ type: 'ouvrir' });
-  if (action === 'installer') return lancerInstallation();
-  const va = t.closest('[data-va]');
-  if (va) return montrer(va.dataset.va);
-  const choisir = t.closest('[data-choisir]');
-  if (choisir) return envoyer({ type: 'choisir', quoi: choisir.dataset.choisir });
-  const py = t.closest('[data-python]');
-  if (py) { etat.python = py.dataset.python; return dessinerEmplacements(); }
-  const copier = t.closest('[data-copier]');
-  if (copier) { navigator.clipboard?.writeText(copier.dataset.copier); copier.textContent = 'Copié'; return; }
-  if (t.closest('#choix-bureau')) { e.preventDefault(); etat.bureau = !etat.bureau; return dessinerEmplacements(); }
-  const carte = t.closest('[data-entretien]');
-  if (carte) {
-    const genre = carte.dataset.entretien;
-    if (etat.mode === 'interrompue') return genre === 'reparer' ? lancerInstallation() : envoyer({ type: 'annuler-interrompue' });
-    if (genre === 'reparer' && etat.plusRecent) return lancerInstallation('mettre-a-jour');
-    etat.entretien = genre;
-    if (genre === 'reparer') envoyer({ type: 'reparer' });
-    return dessinerEntretien();
-  }
-  const coche = t.closest('[data-coche]') ?? t.closest('label.choix')?.querySelector('[data-coche]');
-  if (coche) { e.preventDefault(); etat[coche.dataset.coche] = !etat[coche.dataset.coche]; return dessinerEntretien(); }
-  if (t.closest('#annuler')) return etat.faite ? montrer('pret') : envoyer({ type: 'annuler' });
-  if (t.closest('#entretien-action')) {
-    if (etat.entretien === 'desinstaller') return envoyer({ type: 'desinstaller', donnees: etat.donnees, modeles: etat.modeles });
-    if (etat.entretien === 'repare') return envoyer({ type: 'fermer' });
-  }
-  if (t.closest('#entretien-retour')) {
-    if (etat.entretien && etat.entretien !== 'repare') { etat.entretien = null; return dessinerEntretien(); }
-    return envoyer({ type: 'fermer' });
-  }
-  if (t.closest('#erreur-action')) return lancerInstallation();
-});
+function hote(adresse) {
+  try { return new URL(adresse).host; } catch { return ''; }
+}
+const premiere = texte => String(texte ?? '').split(/\n/)[0];
 
-// La maquette peut s'ouvrir seule dans un navigateur : sans fenêtre, rien ne répond.
-montrer('accueil');
-envoyer({ type: 'pret' });
+// ------------------------------------------------------------------ dessiner
+function dessiner() {
+  const actif = document.activeElement, focus = actif?.id || actif?.dataset?.a, debut = actif?.selectionStart;
+  const v = ECRANS[etat.ecran]();
+  const corps = $('corps');
+  corps.className = v.centre ? 'centre' : '';
+  corps.setAttribute('style', v.style ?? '');
+  corps.innerHTML = v.corps;
+  const p = $('pied');
+  p.setAttribute('style', v.piedStyle ?? '');
+  p.innerHTML = v.pied ?? '';
+  pastille();
+  if (focus) {
+    const cible = document.getElementById(focus) ?? document.querySelector(`[data-a="${focus}"]`);
+    if (cible) { cible.focus(); if (debut != null && cible.setSelectionRange) cible.setSelectionRange(debut, debut); }
+  }
+}
+function pastille() {
+  const b = $('pastille'), v = etat.parcours;
+  const montre = v && !v.annulee && !['installation', 'termine'].includes(etat.ecran);
+  b.hidden = !montre;
+  if (!montre) return;
+  const fait = v.fini && v.programme, c = 2 * Math.PI * 6, n = fait ? 100 : v.pourcent;
+  b.innerHTML = `<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="#2E2E33" stroke-width="2"/><circle cx="8" cy="8" r="6" fill="none" stroke="#EDE6DA" stroke-width="2" stroke-dasharray="${(c * n / 100).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 8 8)"/></svg>${fait ? T.installe : T.pastille(v.pourcent)}`;
+}
+function aller(ecran) {
+  etat.ecran = ecran;
+  $('vu').hidden = true;
+  dessiner();
+  // Le titre de l'écran prend le focus : un lecteur d'écran le dit, Tab mène au premier choix.
+  const titre = $('corps').querySelector('h1');
+  if (titre) { titre.tabIndex = -1; titre.focus({ preventScroll: true }); }
+}
+// Après le choix du modèle : l'installation, ou la fin si tout est déjà fait.
+function apresLeModele() {
+  etat.modeleChoisi = true;
+  const v = etat.parcours;
+  aller(v?.fini && v.programme && !v.elements.some(l => l.etat === 'echec') ? 'termine' : 'installation');
+}
+
+// ------------------------------------------------------------------ ce que l'utilisateur fait
+const ACTIONS = {
+  commencer: () => aller('ou'),
+  reprendre: () => { etat.apercu = { lecture: true }; aller('reprise'); envoyer({ type: 'dossier', quoi: 'ancien' }); },
+  retour: () => aller('accueil'),
+  'retour-reprise': () => { etat.apercu = null; envoyer({ type: 'oublier-ancien' }); aller('accueil'); },
+  'dossier-donnees': () => envoyer({ type: 'dossier', quoi: 'donnees' }),
+  'dossier-modeles': () => envoyer({ type: 'dossier', quoi: 'modeles' }),
+  installer: () => { envoyer({ type: 'installer', bureau: etat.bureauPossible && etat.bureau, dictee: etat.dictee }); etat.parcours = { elements: [], journal: [], pourcent: 0 }; if (etat.apercu?.modeleConnu) { etat.modeleChoisi = true; aller('installation'); } else aller('modele'); },
+  local: () => aller('local'),
+  'en-ligne': () => { aller('enligne'); envoyer({ type: 'en-ligne' }); },
+  'plus-tard': () => { envoyer({ type: 'modele', modele: { genre: 'plus-tard' } }); apresLeModele(); },
+  'retour-modele': () => aller('modele'),
+  'fichier-modele': () => envoyer({ type: 'fichier', quoi: 'modele' }),
+  'fichier-projecteur': () => envoyer({ type: 'fichier', quoi: 'projecteur' }),
+  'retirer-projecteur': () => { etat.local.projecteur = null; dessiner(); },
+  pick: b => { etat.local.pick = b.dataset.id; etat.local.fichier = null; dessiner(); },
+  'continuer-local': () => {
+    const l = etat.local;
+    envoyer({ type: 'modele', modele: l.fichier ? { genre: 'fichier', modele: l.fichier.chemin, projecteur: l.projecteur?.chemin ?? null } : { genre: 'conseille', id: l.pick } });
+    apresLeModele();
+  },
+  service: b => { etat.service = b.dataset.id; if (etat.service === 'autre') preremplir(); dessiner(); },
+  connecter: () => { const s = etat.service; etat.distants = { ...etat.distants, [s]: { ...(etat.distants?.[s] ?? {}), pending: true, error: '' } }; dessiner(); envoyer({ type: 'connecter', service: s }); },
+  rouvrir: () => envoyer({ type: 'rouvrir' }),
+  'annuler-connexion': () => envoyer({ type: 'annuler-connexion', service: etat.service }),
+  deconnecter: b => { etat.claude.cle = ''; envoyer({ type: 'deconnecter', service: b.dataset.id }); },
+  console: () => envoyer({ type: 'console' }),
+  'continuer-en-ligne': () => {
+    if (etat.service === 'autre') {
+      const a = etat.autre;
+      a.attend = true; a.texte = ''; dessiner();
+      envoyer({ type: 'autre', preset: a.preset, adresse: a.adresse.trim(), modele: a.modele.trim(), cle: a.cle, vision: a.vision });
+      return;
+    }
+    envoyer({ type: 'modele', modele: { genre: 'en-ligne' } });
+    apresLeModele();
+  },
+  details: () => { etat.details = !etat.details; etat.detailsTouches = true; dessiner(); },
+  reessayer: b => envoyer({ type: 'reessayer', element: b.dataset.id }),
+  'localiser-llama': () => envoyer({ type: 'fichier', quoi: 'moteur' }),
+  annuler: () => envoyer({ type: 'annuler' }),
+  termine: () => aller('termine'),
+  ouvrir: () => envoyer({ type: 'ouvrir' }),
+  voir: () => voir(),
+  'vu-fermer': () => { $('vu').hidden = true; $('corps').querySelector('[data-a=voir]')?.focus(); },
+  'vers-desinstaller': () => aller('desinstaller'),
+  'vers-deja': () => aller('deja'),
+  reparer: () => avantDeToucher('reparer', () => { etat.entretien = 'reparer'; dessiner(); envoyer({ type: 'reparer' }); }),
+  desinstaller: () => avantDeToucher('desinstaller', () => { etat.entretien = 'desinstaller'; dessiner(); envoyer({ type: 'desinstaller', donnees: etat.donnees, modeles: etat.modeles }); }),
+  'ouvert-annuler': () => { etat.apres = null; aller(etat.retourOuvert ?? 'accueil'); },
+  'ouvert-reessayer': () => envoyer({ type: 'attendre-fermeture' }),
+  copier: () => { navigator.clipboard?.writeText(etat.webkit?.commande ?? '').then(() => { etat.copie = true; dessiner(); }, () => {}); },
+  webkit: () => envoyer({ type: 'webkit' }),
+  fermer: () => envoyer({ type: 'fermer' }),
+};
+// Moodix ouvert sur ces données : l'écran l'attend, puis l'action se fait d'elle-même.
+function avantDeToucher(ecran, action) {
+  if (!etat.ouvert) return action();
+  etat.apres = action;
+  etat.retourOuvert = etat.ecran;
+  aller('ouvert');
+  envoyer({ type: 'attendre-fermeture' });
+}
+function preremplir() {
+  const a = etat.autre, p = etat.distants?.presets?.[a.preset];
+  if (p && (!a.adresse || Object.values(etat.distants.presets).some(x => x.baseUrl === a.adresse))) a.adresse = p.baseUrl;
+}
+function voir() {
+  const liste = etat.apercu?.ecartes ?? [], montrees = liste.slice(0, 8);
+  $('vu').innerHTML = `<div class="panneau"><h1 id="vu-titre" style="font-size:18px">${T.laissesTitre}</h1><div class="liste">` +
+    montrees.map(x => `<div class="rang" style="padding:10px 16px;justify-content:space-between"><span class="mots"><span>${e(x.raison)}</span><span class="petit doux">${e(x.partie)}</span></span><span>${x.nombre}</span></div>`).join('') +
+    `</div>${liste.length > 8 ? `<span class="note">${T.autres(liste.length - 8)}</span>` : ''}<div style="display:flex;justify-content:flex-end">${bouton('b second', T.fermer, 'vu-fermer')}</div></div>`;
+  $('vu').hidden = false;
+  $('vu').querySelector('button').focus();
+}
+
+document.addEventListener('click', ev => {
+  const b = ev.target.closest('[data-a]');
+  if (!b || b.disabled) return;
+  ACTIONS[b.dataset.a]?.(b);
+});
+document.addEventListener('change', ev => {
+  const c = ev.target.dataset?.c, s = ev.target.dataset?.s;
+  if (c === 'dictee') { etat.dictee = ev.target.checked; envoyer({ type: 'place', dictee: etat.dictee }); }
+  else if (c === 'bureau') etat.bureau = ev.target.checked;
+  else if (c === 'vision') etat.autre.vision = ev.target.checked;
+  else if (c === 'donnees' || c === 'modeles') etat[c] = ev.target.checked;
+  if (s === 'autre.preset') { etat.autre.preset = ev.target.value; etat.autre.adresse = ''; preremplir(); dessiner(); }
+});
+let attenteCle;
+document.addEventListener('input', ev => {
+  const s = ev.target.dataset?.s;
+  if (!s || s === 'autre.preset') return;
+  const [groupe, champ] = s.split('.');
+  etat[groupe][champ] = ev.target.value;
+  if (groupe === 'claude') {
+    etat.claude.refusee = false; etat.claude.attend = Boolean(ev.target.value.trim());
+    clearTimeout(attenteCle);
+    attenteCle = setTimeout(() => { if (etat.claude.cle.trim()) envoyer({ type: 'cle-claude', cle: etat.claude.cle.trim() }); }, 700);
+  }
+  if (groupe === 'autre') etat.autre.texte = '';
+  dessiner();
+});
+document.addEventListener('keydown', ev => {
+  if (ev.key === 'Escape' && !$('vu').hidden) ACTIONS['vu-fermer']();
+});
+$('titre').addEventListener('mousedown', ev => { if (!ev.target.closest('button') && ev.button === 0) envoyer({ type: 'deplacer' }); });
+$('reduire').onclick = () => envoyer({ type: 'reduire' });
+$('fermer').onclick = () => envoyer({ type: 'fermer' });
+$('pastille').onclick = () => aller('installation');
+
+// ------------------------------------------------------------------ ce que la fenêtre dit
+const RECU = {
+  depart(m) {
+    Object.assign(etat, { mode: m.mode, installee: m.installee ?? '', ouvert: m.ouvert, bureauPossible: m.bureau, webkit: m.webkit, desinstaller: m.desinstaller });
+    aller(m.webkit && !m.webkit.presente ? 'webkit' : m.mode === 'entretien' ? 'deja' : m.mode === 'desinstaller' ? 'desinstaller' : 'accueil');
+  },
+  machine(m) { etat.creation = m.creation; etat.carte = m.carte; etat.conseils = m.conseils ?? []; if (['ou', 'local'].includes(etat.ecran)) dessiner(); },
+  emplacements(m) { etat.lieux = m; if (etat.ecran === 'ou') dessiner(); },
+  apercu(m) {
+    if (m.annule) { if (etat.apercu?.lecture) { etat.apercu = null; aller('accueil'); } return; }
+    etat.apercu = m; if (etat.ecran === 'reprise') dessiner();
+  },
+  parcours(m) {
+    const avant = etat.parcours;
+    etat.parcours = m.vue;
+    if (m.vue.annulee) return;
+    const finiBien = m.vue.fini && m.vue.programme && !m.vue.elements.some(l => l.etat === 'echec');
+    if (etat.ecran === 'installation' && finiBien && etat.modeleChoisi && !(avant?.fini)) return aller('termine');
+    if (etat.ecran === 'installation') dessiner(); else pastille();
+  },
+  annulee() { etat.parcours = null; etat.modeleChoisi = false; aller('accueil'); },
+  fichier(m) {
+    if (m.quoi === 'modele') { etat.local.fichier = m; etat.local.pick = ''; } else etat.local.projecteur = m;
+    if (etat.ecran === 'local') dessiner();
+  },
+  connexion(m) { etat.connexionUrl = m.url; },
+  'en-ligne'(m) { etat.distants = m; if (etat.service === 'autre') preremplir(); if (etat.ecran === 'enligne') dessiner(); },
+  'cle-claude'(m) { etat.claude.attend = false; etat.claude.refusee = !m.ok && Boolean(etat.claude.cle); etat.claude.texte = m.ok || m.refusee ? '' : m.texte; if (etat.ecran === 'enligne') dessiner(); },
+  autre(m) {
+    etat.autre.attend = false;
+    if (m.ok) { envoyer({ type: 'modele', modele: { genre: 'en-ligne' } }); return apresLeModele(); }
+    etat.autre.texte = m.texte; dessiner();
+  },
+  repare(m) { etat.entretien = ''; etat.resultat = { titre: T.repare, detail: T.repareDetail(m.verifies, m.remis), bouton: T.ouvrir, action: 'ouvrir' }; aller('fait'); },
+  desinstalle(m) { etat.entretien = ''; etat.resultat = { titre: T.desinstalle, detail: m.restes.length ? T.restes(m.restes.length) : '', bouton: T.fermer, action: 'fermer' }; aller('fait'); },
+  ferme() { etat.ouvert = false; const a = etat.apres; etat.apres = null; if (etat.ecran === 'ouvert') { aller(etat.retourOuvert ?? 'accueil'); a?.(); } },
+  webkit(m) { etat.webkit = m; if (m.presente) aller('accueil'); },
+  erreur(m) {
+    etat.entretien = '';
+    if (etat.ecran === 'enligne') { etat.distants = { ...etat.distants, [etat.service]: { ...(etat.distants?.[etat.service] ?? {}), pending: false, error: m.texte } }; }
+    if (etat.ecran === 'installation' || etat.ecran === 'modele') etat.parcours = { ...(etat.parcours ?? {}), elements: [{ element: 'programme', etat: 'echec', raison: m.texte }], journal: etat.parcours?.journal ?? [], pourcent: 0, fini: true };
+    dessiner();
+  },
+};
+window.installeur = {
+  recevoir(message) { RECU[message.type]?.(message); },
+  // Pour le pont de mise au point : l'état et l'écran.
+  etat, aller, dessiner,
+};
+dessiner();
+if (window.ipc) envoyer({ type: 'pret' });
+else { const s = document.createElement('script'); s.src = 'pont-essai.js'; document.head.append(s); }
 </script>
+</body>
 </html>

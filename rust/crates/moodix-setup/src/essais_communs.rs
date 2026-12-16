@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::disposition;
-use crate::installation::{Choix, EtatTravail, QuandPython, Suivi, Travail};
+use crate::installation::{Choix, EtatTravail, Suivi, Travail};
 use crate::version::Version;
 
 /// Le dossier d'une version, tel qu'il sera installé : un faux programme, une page, un moteur, les outils.
@@ -37,8 +37,8 @@ pub fn choix(racine: &Path) -> Choix {
     Choix {
         emplacements: crate::emplacements::Emplacements::rediriger(racine),
         bureau: true,
-        python: QuandPython::PlusTard,
         creation_possible: false,
+        dictee: false,
         moteurs: false,
         ancien: None,
         canal: "stable".into(),

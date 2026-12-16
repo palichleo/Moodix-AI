@@ -1,19 +1,20 @@
-//! Les moteurs utiles à la machine, installés dans les données comme Moodix les installe lui-même (mêmes pièces,
-//! mêmes dossiers) : le bon build de llama.cpp (`engines/llama.cpp`, moodix-models), FFmpeg (`engines/ffmpeg`,
-//! moodix-media), Python et ses bibliothèques (`runtime/`, moodix-engines) là où la création locale est possible.
-//! Un moteur qui ne s'installe pas n'arrête rien : Moodix le propose de nouveau à son premier lancement.
+//! Ce que l'installeur télécharge, dans les données comme Moodix l'installe lui-même (mêmes pièces, mêmes
+//! dossiers) : le bon build de llama.cpp (`engines/llama.cpp`, moodix-models), FFmpeg (`engines/ffmpeg`,
+//! moodix-media), la dictée (son build et son modèle, moodix-engines), Python et ses bibliothèques (`runtime/`,
+//! moodix-engines) là où la création locale est possible, et un LLM du catalogue conseillé (moodix-models).
+//! Chacun s'arrête par l'annulation donnée ; `avancee(reçus, total, ce qui se fait)`.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use moodix_core::{Annulation, Probleme};
+use moodix_core::{Annulation, Code, Probleme};
 use moodix_engines::python::environnement::{Environnement, EtatPreparation, OptionsEnvironnement};
 use moodix_models::llama::{Builds, Systeme, VERSIONS};
+use serde_json::Value;
 
-/// Le build de llama.cpp choisi par l'installeur, pour que Moodix le prenne à son premier lancement (le réglage
-/// `enginePath` est dans la base, que l'installeur ne touche pas).
-pub const LLAMA_CHOISI: &str = "installeur.json";
+/// Un pas de l'avancée : reçus, total (0 : inconnu), ce qui se fait.
+pub type Avancee<'a> = &'a (dyn Fn(u64, u64, String) + Send + Sync);
 
 pub fn dossier_llama(donnees: &Path) -> PathBuf {
     donnees.join("engines").join("llama.cpp")
@@ -23,57 +24,214 @@ pub fn dossier_ffmpeg(donnees: &Path) -> PathBuf {
     donnees.join("engines").join("ffmpeg")
 }
 
-/// llama.cpp : le build qui convient, téléchargé, vérifié, essayé ; `avancee(reçus, total, étape)`.
-pub async fn installer_llama(donnees: &Path, mut avancee: impl FnMut(u64, u64, String)) -> Result<String, Probleme> {
+/// Attend `travail` en disant son état toutes les `pas`, et l'arrête par `arreter` si l'annulation vient.
+async fn suivre<T: Send + 'static>(
+    travail: tokio::task::JoinHandle<T>,
+    annulation: &Annulation,
+    pas: Duration,
+    mut dire: impl FnMut(),
+    arreter: impl Fn(),
+) -> Result<T, Probleme> {
+    let mut arrete = false;
+    while !travail.is_finished() {
+        if annulation.est_annulee() && !arrete {
+            arreter();
+            arrete = true;
+        }
+        dire();
+        tokio::time::sleep(pas).await;
+    }
+    let fini = travail.await.map_err(Probleme::interne)?;
+    if annulation.est_annulee() {
+        return Err(Probleme::new(Code::InstallationArretee));
+    }
+    Ok(fini)
+}
+
+/// llama.cpp : le build qui convient, téléchargé, vérifié, essayé. Rend son nom et le chemin de `llama-server`.
+pub async fn installer_llama(
+    donnees: &Path,
+    annulation: &Annulation,
+    avancee: Avancee<'_>,
+) -> Result<(String, PathBuf), Probleme> {
     let builds = Builds::new(dossier_llama(donnees), VERSIONS.into(), Arc::new(Systeme));
     let travail = {
         let builds = builds.clone();
         tokio::spawn(async move { builds.installer("").await })
     };
-    while !travail.is_finished() {
-        let etat = builds.etat();
-        let recus = etat["received"].as_u64().unwrap_or(0);
-        let total = etat["total"].as_u64().unwrap_or(0);
-        avancee(recus, total, etat["step"].as_str().unwrap_or_default().to_string());
-        tokio::time::sleep(Duration::from_millis(250)).await;
-    }
-    let installe = travail.await.map_err(Probleme::interne)??;
-    crate::disposition::ecrire_json(&dossier_llama(donnees).join(LLAMA_CHOISI), &installe.en_json())?;
-    Ok(installe.label)
+    let installe = suivre(
+        travail,
+        annulation,
+        Duration::from_millis(250),
+        || {
+            let etat = builds.etat();
+            avancee(
+                etat["received"].as_u64().unwrap_or(0),
+                etat["total"].as_u64().unwrap_or(0),
+                etat["step"].as_str().unwrap_or_default().to_string(),
+            );
+        },
+        || builds.annuler(),
+    )
+    .await??;
+    let chemin = installe.en_json()["enginePath"]
+        .as_str()
+        .map(PathBuf::from)
+        .unwrap_or_default();
+    Ok((installe.label, chemin))
 }
 
-/// FFmpeg, version et empreinte fixées par moodix-media ; `avancee(reçus, total)`.
+/// FFmpeg, version et empreinte fixées par moodix-media.
 pub async fn installer_ffmpeg(
     donnees: &Path,
     annulation: &Annulation,
-    avancee: impl FnMut(u64, u64),
+    avancee: Avancee<'_>,
 ) -> Result<String, Probleme> {
-    moodix_media::ffmpeg::installation::installer(&dossier_ffmpeg(donnees), annulation, avancee).await?;
+    moodix_media::ffmpeg::installation::installer(&dossier_ffmpeg(donnees), annulation, |fait, total| {
+        avancee(fait, total, String::new())
+    })
+    .await?;
     Ok(moodix_media::ffmpeg::installation::source()
         .map(|s| s.version.to_string())
         .unwrap_or_default())
 }
 
+/// La dictée de Moodix (Qwen3-ASR et son build de llama.cpp), par la pièce que Moodix utilise : le catalogue de la
+/// version installée (`runner/downloads.json`), les fichiers dans `dictation` du dossier des modèles.
+pub async fn installer_dictee(
+    version: &Path,
+    donnees: &Path,
+    modeles: &Path,
+    annulation: &Annulation,
+    avancee: Avancee<'_>,
+) -> Result<(), Probleme> {
+    use moodix_engines::dictee::{self, Dictee};
+    let catalogue = Arc::new(moodix_engines::telechargement::Catalogue::new(
+        version.join("runner").join("downloads.json"),
+    ));
+    let modeles = modeles.to_path_buf();
+    let dictee = Dictee::new(dictee::Options {
+        donnees: donnees.to_path_buf(),
+        modeles: Arc::new(move || modeles.clone()),
+        modeles_d_avant: None,
+        catalogue,
+        builds_du_chat: dossier_llama(donnees),
+        builds: Builds::new(
+            donnees.join("engines").join("dictation"),
+            VERSIONS.into(),
+            moodix_engines::builds::processeur_seul(),
+        ),
+        noms: Arc::new(|| Box::pin(async { Vec::new() })),
+        carte_occupee: Arc::new(|| false),
+        ou: Arc::new(|| Box::pin(async { None })),
+        moteur: moodix_engines::llama::Moteur::new(moodix_engines::llama::Options::systeme(
+            donnees.join("model-cache"),
+        )),
+        repos: dictee::REPOS,
+        file: None,
+    });
+    if dictee.etat()["installed"] == true {
+        return Ok(());
+    }
+    dictee.telecharger()?;
+    loop {
+        let etat = dictee.etat();
+        let travail = &etat["job"];
+        match travail["state"].as_str().unwrap_or_default() {
+            "running" => avancee(
+                travail["received"].as_u64().unwrap_or(0),
+                travail["total"].as_u64().unwrap_or(0),
+                travail["current"].as_str().unwrap_or_default().to_string(),
+            ),
+            "done" if etat["installed"] == true => return Ok(()),
+            "cancelled" => return Err(Probleme::new(Code::InstallationArretee)),
+            "error" => {
+                return Err(Probleme::new(Code::InstallationElement)
+                    .avec("raison", travail["error"].as_str().unwrap_or_default()));
+            }
+            _ => return Err(Probleme::new(Code::InstallationElement).avec("raison", "dictée incomplète")),
+        }
+        if annulation.est_annulee() {
+            dictee.annuler();
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+}
+
 /// Python et ses bibliothèques pour le moteur de la version `version_installee` (son `runner/`), dans `runtime/`
-/// des données ; `avancee(texte)` dit où la préparation en est.
+/// des données.
 pub async fn preparer_python(
     version_installee: &Path,
     donnees: &Path,
-    mut avancee: impl FnMut(String),
+    annulation: &Annulation,
+    avancee: Avancee<'_>,
 ) -> Result<(), Probleme> {
-    let environnement = Environnement::new(OptionsEnvironnement::new(
+    let environnement = Arc::new(Environnement::new(OptionsEnvironnement::new(
         version_installee.to_path_buf(),
         donnees.join("runtime"),
-    ));
-    let preparation = environnement.assurer(false);
-    let travail = tokio::spawn(preparation);
+    )));
+    let travail = tokio::spawn(environnement.assurer(false));
+    let mut arrete = false;
     while !travail.is_finished() {
+        if annulation.est_annulee() && !arrete {
+            environnement.annuler().await;
+            arrete = true;
+        }
         let statut = environnement.statut();
         if statut.state == EtatPreparation::Installing {
-            avancee(statut.progress);
+            avancee(0, 0, statut.progress);
         }
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
     travail.await.map_err(Probleme::interne)??;
+    if annulation.est_annulee() {
+        return Err(Probleme::new(Code::InstallationArretee));
+    }
     Ok(())
+}
+
+/// Un LLM du catalogue conseillé, téléchargé dans `LLMs/<dossier>` des modèles. Rend les chemins du modèle et de son
+/// projecteur (vide sans lui).
+pub async fn telecharger_conseil(
+    modele: &Value,
+    version: &Value,
+    modeles: &Path,
+    coffre: Arc<dyn moodix_core::coffre::Coffre>,
+    annulation: &Annulation,
+    avancee: Avancee<'_>,
+) -> Result<(PathBuf, PathBuf), Probleme> {
+    use moodix_models::conseil;
+    use moodix_models::telechargements::EtatTache;
+    let (mut telechargements, workflow) = conseil::telechargement(modele, version, modeles, coffre)?;
+    if let Some(faux) = moodix_net::service::faux_fournisseur() {
+        telechargements.hub = format!("{faux}/huggingface");
+    }
+    let telechargements = Arc::new(telechargements);
+    telechargements.commencer(&workflow, true, false).await?;
+    loop {
+        let etat = telechargements.etat();
+        match etat.state {
+            EtatTache::Running => avancee(etat.received, etat.total, etat.current.clone()),
+            EtatTache::Done => break,
+            EtatTache::Cancelled => return Err(Probleme::new(Code::InstallationArretee)),
+            EtatTache::Error | EtatTache::Idle => {
+                return Err(Probleme::new(Code::InstallationElement).avec("raison", &etat.error));
+            }
+        }
+        if annulation.est_annulee() {
+            telechargements.arreter();
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    let dossier = conseil::dossier(modeles, modele);
+    let chemin = |role: &str| {
+        conseil::fichiers_de(version)
+            .into_iter()
+            .find(|(r, _)| *r == role)
+            .and_then(|(_, source)| source["path"].as_str())
+            .and_then(|p| p.rsplit(['/', '\\']).next())
+            .map(|nom| dossier.join(nom))
+            .unwrap_or_default()
+    };
+    Ok((chemin("model"), chemin("projector")))
 }

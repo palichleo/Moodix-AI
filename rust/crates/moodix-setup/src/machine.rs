@@ -140,7 +140,14 @@ fn raison_courte(code: Code) -> String {
 pub async fn reconnaitre() -> Bilan {
     let appareil = detection::detecter(&detection::Reel, detection::systeme(), detection::processeur()).await;
     let systeme = Systeme::courant();
-    let creation = match materiel::materiel(systeme, &materiel::nvidia_smi()).await {
+    // Une compilation de mise au point peut se croire sans carte NVIDIA (`MOODIX_INSTALLEUR_SANS_NVIDIA=1`).
+    let sans_nvidia = cfg!(debug_assertions) && std::env::var("MOODIX_INSTALLEUR_SANS_NVIDIA").as_deref() == Ok("1");
+    let materiel = if sans_nvidia {
+        Materiel::Impossible(Code::CreationLocaleSansNvidia)
+    } else {
+        materiel::materiel(systeme, &materiel::nvidia_smi()).await
+    };
+    let creation = match materiel {
         Materiel::Possible => {
             let memoire = cartes(&appareil)
                 .await
@@ -190,6 +197,15 @@ pub async fn reconnaitre() -> Bilan {
 
 /// La place libre du disque qui tient `chemin` (le dossier le plus proche qui existe), et sa taille.
 pub fn place_libre(chemin: &Path) -> Option<(u64, u64)> {
+    // Une compilation de mise au point peut dire moins de place qu'il n'y en a (`MOODIX_INSTALLEUR_LIBRE`, en
+    // octets) : le disque plein s'essaie sans remplir un disque.
+    #[cfg(debug_assertions)]
+    if let Some(libre) = std::env::var("MOODIX_INSTALLEUR_LIBRE")
+        .ok()
+        .and_then(|l| l.parse::<u64>().ok())
+    {
+        return Some((libre, 495 << 30));
+    }
     let mut ici = chemin.to_path_buf();
     loop {
         if let Ok(place) = moodix_core::disque::place(&ici) {

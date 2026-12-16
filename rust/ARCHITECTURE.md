@@ -24,7 +24,7 @@ Ce qui a été porté, et ce qui a été laissé de côté exprès : `rust/PORTA
 | `moodix-server` | HTTP, sécurité, page, événements, routes, assemblage | toutes | 1, puis chaque étape |
 | `moodix` | le programme : la fenêtre (sans argument), `moodix serve`, `moodix --navigateur`, `moodix relancer` | server, app | 1, 8 |
 | `moodix-app` | la fenêtre Tauri (trait `fenetre`, Rust 1.92 : GTK 0.19) et le lanceur (trouver, reprendre, remplacer, lancer le serveur ; le conduire) | core, machine | 8 |
-| `moodix-setup` | l'installeur (fenêtre wry ou terminal), le lanceur, les paquets, les manifestes signés, les mises à jour, réparer, désinstaller | core, machine, net, models, engines, media | 9 |
+| `moodix-setup` | l'installeur (fenêtre wry ou terminal), le lanceur, les paquets, les manifestes signés, les mises à jour, réparer, désinstaller ; il configure le Moodix installé (sa base : moteur et modèle du chat, connexions en ligne) | core, machine, net, store, models, engines, media, distants | 9 |
 
 Règles :
 - Une dépendance (vers une autre crate ou une bibliothèque) s'ajoute dans le commit qui l'utilise : Cargo signale

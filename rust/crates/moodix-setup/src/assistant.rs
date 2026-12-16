@@ -8,7 +8,7 @@ use moodix_core::{Code, Probleme};
 
 use crate::canal::{self, Offre};
 use crate::emplacements::Emplacements;
-use crate::installation::{self, Choix, Faite, Provenance, QuandPython, Suivi};
+use crate::installation::{Choix, Provenance};
 use crate::source;
 use crate::version::Version;
 
@@ -34,12 +34,37 @@ pub struct Options {
     /// Un raccourci sur le Bureau (Windows, Linux).
     #[arg(long)]
     pub bureau: bool,
-    /// Python et ses bibliothèques : `maintenant` ou `plus-tard` (au premier lancement, par défaut).
-    #[arg(long, default_value = "plus-tard")]
-    pub python: String,
-    /// Ni le moteur du chat ni FFmpeg maintenant : Moodix les proposera à son premier lancement.
+    /// Sans la dictée (Qwen3-ASR).
+    #[arg(long = "sans-dictee")]
+    pub sans_dictee: bool,
+    /// Rien à télécharger : ni moteurs, ni dictée, ni Python (les essais).
     #[arg(long = "sans-moteurs")]
     pub sans_moteurs: bool,
+    /// Le modèle de chat : un fichier GGUF de l'utilisateur.
+    #[arg(long = "modele-local")]
+    pub modele_local: Option<PathBuf>,
+    /// Avec `--modele-local` : son projecteur de vision.
+    #[arg(long)]
+    pub projecteur: Option<PathBuf>,
+    /// Le modèle de chat : un modèle du catalogue conseillé, par son identifiant.
+    #[arg(long = "modele-conseille")]
+    pub modele_conseille: Option<String>,
+    /// Le modèle de chat en ligne : `chatgpt`, `claude`, `openrouter` ou `autre`.
+    #[arg(long = "en-ligne")]
+    pub en_ligne: Option<String>,
+    /// Pour `--en-ligne autre` : le service connu (`mistral`, `ollama`…), son adresse, le nom exact du modèle.
+    #[arg(long)]
+    pub service: Option<String>,
+    #[arg(long)]
+    pub adresse: Option<String>,
+    #[arg(long = "nom-modele")]
+    pub nom_modele: Option<String>,
+    /// Il voit les images (`--en-ligne autre`).
+    #[arg(long = "voit-images")]
+    pub voit_images: bool,
+    /// Le nom d'une variable d'environnement qui tient la clé (Claude, autre service) : jamais la clé elle-même.
+    #[arg(long = "cle-dans")]
+    pub cle_dans: Option<String>,
     /// L'ancien dossier de Moodix à reprendre (lu, jamais modifié).
     #[arg(long)]
     pub ancien: Option<PathBuf>,
@@ -136,12 +161,8 @@ impl Options {
         Choix {
             emplacements,
             bureau: self.bureau,
-            python: if self.python == "maintenant" {
-                QuandPython::Maintenant
-            } else {
-                QuandPython::PlusTard
-            },
             creation_possible,
+            dictee: !self.sans_dictee,
             moteurs: !self.sans_moteurs,
             ancien: self.ancien.as_deref().map(absolu),
             canal: self.canal.clone(),
@@ -201,12 +222,6 @@ pub fn oublier_le_telechargement(source: Option<&source::SourcePaquet>, temporai
     {
         let _ = std::fs::remove_file(chemin);
     }
-}
-
-/// Tout : le programme (tout ou rien), puis ce qui s'ajoute.
-pub async fn installer(choix: &Choix, provenance: &Provenance, suivi: &dyn Suivi) -> Result<Faite, Probleme> {
-    let (disposition, version) = installation::installer_le_programme(choix, provenance, suivi).await?;
-    Ok(installation::completer(choix, &disposition, &version, suivi).await)
 }
 
 /// Un installeur posé dans une installation (pour réparer, désinstaller) se relance depuis une copie de passage :

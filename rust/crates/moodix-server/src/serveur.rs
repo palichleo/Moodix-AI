@@ -42,39 +42,7 @@ pub struct Options {
     pub controle: ReglesControle,
 }
 
-/// Où les clés sont gardées (moodix_core::coffre).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ChoixCoffre {
-    /// Le coffre du système, ou cles.json sans lui.
-    Systeme,
-    /// Un coffre qui oublie tout à l'arrêt : les essais, jamais le coffre réel de l'utilisateur.
-    Memoire,
-    /// `cles.json` du dossier des données (le repli sans coffre du système) : le juge, dont la reprise et le
-    /// serveur sont deux processus qui partagent les clés d'un dossier de travail.
-    Fichier,
-}
-
-impl ChoixCoffre {
-    /// `MOODIX_COFFRE` : `memoire`, `fichier`, sinon le coffre du système.
-    pub fn de_l_environnement() -> Self {
-        match std::env::var("MOODIX_COFFRE").as_deref() {
-            Ok("memoire") => ChoixCoffre::Memoire,
-            Ok("fichier") => ChoixCoffre::Fichier,
-            Ok(_) | Err(_) => ChoixCoffre::Systeme,
-        }
-    }
-
-    /// Le coffre choisi, pour le dossier des données `donnees` (appel bloquant : le coffre du système).
-    pub fn ouvrir(self, donnees: &std::path::Path) -> std::sync::Arc<dyn moodix_core::coffre::Coffre> {
-        match self {
-            ChoixCoffre::Systeme => moodix_core::coffre::ouvrir(donnees),
-            ChoixCoffre::Memoire => std::sync::Arc::new(moodix_core::coffre::CoffreEnMemoire::default()),
-            ChoixCoffre::Fichier => {
-                std::sync::Arc::new(moodix_core::coffre::CoffreFichier::new(donnees.join("cles.json")))
-            }
-        }
-    }
-}
+pub use moodix_core::coffre::ChoixCoffre;
 
 /// Un serveur lancé.
 pub struct Lance {
@@ -174,7 +142,9 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
     let coffre = tokio::task::spawn_blocking(move || choix.ouvrir(&donnees))
         .await
         .map_err(Probleme::interne)?;
-    let distants = Arc::new(routes::distants::Distants::new(base.clone(), coffre.clone()).await);
+    let distants = Arc::new(
+        routes::distants::Distants::new(base.clone(), coffre.clone(), moodix_machine::systeme::ouvrir_lien).await,
+    );
     let fil = Fil::new(GARDES);
     let file = File::new(Some(fil.clone()));
     let session: std::sync::Arc<moodix_store::prises::Session> = std::sync::Arc::default();

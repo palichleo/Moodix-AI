@@ -151,24 +151,3 @@ async fn coupee_elle_se_reprend_ou_s_annule() {
         }
     }
 }
-
-#[tokio::test]
-async fn completer_sans_moteurs_dit_ce_qui_attend() {
-    let ici = tempfile::tempdir().unwrap();
-    let choix = choix(&ici.path().join("racine"));
-    let paquet = faux_paquet(ici.path(), "0.7.0");
-    let suivi = Muet::new();
-    let (disposition, version) = installer_le_programme(&choix, &locale(&paquet), &suivi).await.unwrap();
-    let faite = completer(&choix, &disposition, &version, &suivi).await;
-    let etat = |t| {
-        faite
-            .travaux
-            .iter()
-            .find(|(travail, _)| *travail == t)
-            .map(|(_, e)| e.clone())
-    };
-    assert!(matches!(etat(Travail::MoteurChat), Some(EtatTravail::PlusTard { .. })));
-    assert!(matches!(etat(Travail::Python), Some(EtatTravail::Impossible { .. })));
-    assert!(faite.reprise.is_none());
-    nettoyer(&choix);
-}

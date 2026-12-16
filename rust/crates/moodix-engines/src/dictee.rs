@@ -517,7 +517,9 @@ impl Dictee {
         }
         arrete()?;
         let octets_moteur = self.options.builds.etat()["total"].as_u64().unwrap_or(0);
-        if let Travail::EnCours { octets_modele, .. } = self.interne().travail.clone() {
+        // Lu d'abord, verrou rendu : tenu par la condition, le second verrou attendrait le premier pour toujours.
+        let en_cours = self.interne().travail.clone();
+        if let Travail::EnCours { octets_modele, .. } = en_cours {
             self.interne().travail = Travail::EnCours {
                 modele: true,
                 octets_moteur,

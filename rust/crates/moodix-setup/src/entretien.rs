@@ -17,7 +17,7 @@ use moodix_core::{Code, Probleme};
 use serde::Serialize;
 
 use crate::disposition::{self, Disposition, Installation};
-use crate::installation::{self, Choix, QuandPython};
+use crate::installation::{self, Choix};
 use crate::integration;
 use crate::paquet::{self, Manifeste};
 use crate::source::SourcePaquet;
@@ -70,7 +70,7 @@ pub fn reparer(
         let paquet = paquet
             .as_mut()
             .ok_or_else(|| Probleme::new(Code::ReparationSansPaquet).avec("version", &version))?;
-        paquet.extraire(&dossier, &abimes, avancee, &|| false)?;
+        paquet.extraire(&dossier, &abimes, |fait, total, _| avancee(fait, total), &|| false)?;
     }
     installation::poser_outil(&dossier.join(disposition::outil_lanceur()), &disposition.lanceur())?;
     if dossier.join(disposition::outil_installeur()).is_file() {
@@ -309,8 +309,8 @@ pub fn choix_de(installation: &Installation) -> Choix {
     Choix {
         emplacements: emplacements_de(installation),
         bureau: installation.integration.bureau.is_some(),
-        python: QuandPython::PlusTard,
         creation_possible: false,
+        dictee: false,
         moteurs: false,
         ancien: None,
         canal: installation.canal.clone(),

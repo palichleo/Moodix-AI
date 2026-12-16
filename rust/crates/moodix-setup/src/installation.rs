@@ -6,8 +6,8 @@
 //!    installées », `.desktop`). Un journal (`installation-en-cours.json`) dit à chaque pas ce qui a été créé :
 //!    coupée à n'importe quel moment, l'installation se reprend (chaque pas se refait sans dommage) ou se défait ;
 //!    ratée, elle est défaite aussitôt. Jamais un Moodix à moitié là.
-//! 2. Ce qui s'ajoute et peut attendre : la reprise d'un ancien Moodix, le moteur du chat, FFmpeg, Python. Un échec
-//!    ici n'enlève pas Moodix : il est dit, et Moodix le propose de nouveau à son premier lancement.
+//! 2. Ce qui s'ajoute (`parcours`) : la reprise d'un ancien Moodix, les moteurs, la dictée, Python, le modèle de chat.
+//!    Un échec là n'enlève pas Moodix et n'arrête pas les autres.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -20,7 +20,6 @@ use crate::disposition::{self, Actuelle, Disposition, Installation, Integration}
 use crate::emplacements::Emplacements;
 use crate::integration;
 use crate::paquet;
-use crate::reprise;
 use crate::source::{self, SourcePaquet};
 use crate::sur;
 use crate::version::Version;
@@ -31,9 +30,11 @@ use crate::version::Version;
 pub enum Travail {
     Programme,
     Reprise,
-    MoteurChat,
     Ffmpeg,
+    MoteurChat,
+    Dictee,
     Python,
+    ModeleChat,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -68,22 +69,16 @@ pub trait Suivi: Send + Sync {
     fn arrete(&self) -> bool;
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum QuandPython {
-    Maintenant,
-    PlusTard,
-}
-
 /// Les choix de l'utilisateur.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Choix {
     pub emplacements: Emplacements,
     pub bureau: bool,
-    pub python: QuandPython,
-    /// La création locale est possible ici (sinon, Python n'est pas installé).
+    /// La création locale est possible ici : Python et ses bibliothèques s'installent (sinon, jamais).
     pub creation_possible: bool,
-    /// Installer le moteur du chat et FFmpeg maintenant (les essais s'en passent).
+    /// La dictée (Qwen3-ASR), cochée par défaut.
+    pub dictee: bool,
+    /// Installer les moteurs et ce qui se télécharge (les essais s'en passent).
     pub moteurs: bool,
     pub ancien: Option<PathBuf>,
     pub canal: String,
@@ -114,15 +109,6 @@ pub struct Journal {
     pub integration: Integration,
     /// Le paquet téléchargé, effacé une fois extrait.
     pub telecharge: Option<PathBuf>,
-}
-
-/// Ce qu'une installation a fait.
-#[derive(Debug, Clone, Serialize)]
-pub struct Faite {
-    pub version: String,
-    pub programme: PathBuf,
-    pub reprise: Option<Vec<reprise::Ligne>>,
-    pub travaux: Vec<(Travail, EtatTravail)>,
 }
 
 fn journal_de(disposition: &Disposition) -> PathBuf {
@@ -308,7 +294,7 @@ async fn installer_avec_journal(
                         EtatTravail::EnCours {
                             fait,
                             total,
-                            detail: "Téléchargement".into(),
+                            detail: String::new(),
                         },
                     );
                     if suivi.arrete() {
@@ -362,13 +348,13 @@ async fn installer_avec_journal(
     paquet.extraire(
         &cible,
         &Default::default(),
-        |fait, _| {
+        |fait, _, chemin| {
             suivi.dire(
                 Travail::Programme,
                 EtatTravail::EnCours {
                     fait,
                     total,
-                    detail: "Programme".into(),
+                    detail: chemin.to_string(),
                 },
             )
         },
@@ -534,132 +520,6 @@ pub fn effacer_anciennes_versions(disposition: &Disposition) {
     }
     for outil in [disposition.lanceur(), disposition.installeur()] {
         let _ = fs::remove_file(paquet::avec_suffixe(&outil, ".ancien"));
-    }
-}
-
-/// Le second temps : ce qui s'ajoute au programme. Rien ici n'enlève Moodix.
-pub async fn completer(choix: &Choix, disposition: &Disposition, version: &Version, suivi: &dyn Suivi) -> Faite {
-    let e = &choix.emplacements;
-    let dossier_version = disposition.version(&version.to_string());
-    let mut travaux = Vec::new();
-    let dire = |travail, etat: EtatTravail, travaux: &mut Vec<(Travail, EtatTravail)>| {
-        suivi.dire(travail, etat.clone());
-        travaux.push((travail, etat));
-    };
-    let mut lignes = None;
-    if let Some(ancien) = &choix.ancien {
-        suivi.dire(
-            Travail::Reprise,
-            EtatTravail::EnCours {
-                fait: 0,
-                total: 0,
-                detail: ancien.display().to_string(),
-            },
-        );
-        let configuration = e.configuration_redirigee.then_some(e.configuration.as_path());
-        let programme = dossier_version.join(disposition::nom_programme());
-        let (ancien, donnees) = (ancien.clone(), e.donnees.clone());
-        let configuration = configuration.map(Path::to_path_buf);
-        let lu = tokio::task::spawn_blocking(move || {
-            reprise::reprendre(&programme, &ancien, &donnees, configuration.as_deref())
-        })
-        .await
-        .map_err(Probleme::interne)
-        .and_then(|r| r);
-        match lu {
-            Ok(rapport) => {
-                let clair = reprise::en_clair(&rapport);
-                let detail = clair.first().map(|l| l.detail.clone()).unwrap_or_default();
-                lignes = Some(clair);
-                dire(Travail::Reprise, EtatTravail::Pret { detail }, &mut travaux);
-            }
-            Err(probleme) => dire(
-                Travail::Reprise,
-                EtatTravail::Echec {
-                    detail: probleme.texte(),
-                },
-                &mut travaux,
-            ),
-        }
-    }
-    if choix.moteurs {
-        let etat = match crate::moteurs::installer_llama(&e.donnees, |fait, total, detail| {
-            suivi.dire(Travail::MoteurChat, EtatTravail::EnCours { fait, total, detail });
-        })
-        .await
-        {
-            Ok(build) => EtatTravail::Pret { detail: build },
-            Err(probleme) => EtatTravail::PlusTard {
-                detail: probleme.texte(),
-            },
-        };
-        dire(Travail::MoteurChat, etat, &mut travaux);
-        let annulation = Annulation::new();
-        let etat = match crate::moteurs::installer_ffmpeg(&e.donnees, &annulation, |fait, total| {
-            suivi.dire(
-                Travail::Ffmpeg,
-                EtatTravail::EnCours {
-                    fait,
-                    total,
-                    detail: "FFmpeg".into(),
-                },
-            );
-        })
-        .await
-        {
-            Ok(version) => EtatTravail::Pret { detail: version },
-            Err(probleme) => EtatTravail::PlusTard {
-                detail: probleme.texte(),
-            },
-        };
-        dire(Travail::Ffmpeg, etat, &mut travaux);
-    } else {
-        dire(
-            Travail::MoteurChat,
-            EtatTravail::PlusTard {
-                detail: "Au premier lancement".into(),
-            },
-            &mut travaux,
-        );
-        dire(
-            Travail::Ffmpeg,
-            EtatTravail::PlusTard {
-                detail: "Au premier lancement".into(),
-            },
-            &mut travaux,
-        );
-    }
-    let etat = if !choix.creation_possible {
-        EtatTravail::Impossible { detail: String::new() }
-    } else if choix.python == QuandPython::PlusTard {
-        EtatTravail::PlusTard {
-            detail: "Au premier lancement".into(),
-        }
-    } else {
-        match crate::moteurs::preparer_python(&dossier_version, &e.donnees, |detail| {
-            suivi.dire(
-                Travail::Python,
-                EtatTravail::EnCours {
-                    fait: 0,
-                    total: 0,
-                    detail,
-                },
-            );
-        })
-        .await
-        {
-            Ok(()) => EtatTravail::Pret { detail: String::new() },
-            Err(probleme) => EtatTravail::PlusTard {
-                detail: probleme.texte(),
-            },
-        }
-    };
-    dire(Travail::Python, etat, &mut travaux);
-    Faite {
-        version: version.to_string(),
-        programme: e.programme.clone(),
-        reprise: lignes,
-        travaux,
     }
 }
 

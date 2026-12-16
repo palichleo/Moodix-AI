@@ -15,6 +15,7 @@
 
 pub mod assistant;
 pub mod canal;
+pub mod configuration;
 pub mod disposition;
 pub mod emplacements;
 pub mod entretien;
@@ -25,7 +26,9 @@ pub mod integration;
 pub mod machine;
 pub mod mise_a_jour;
 pub mod moteurs;
+pub mod mots;
 pub mod paquet;
+pub mod parcours;
 pub mod reprise;
 pub mod source;
 pub mod sur;

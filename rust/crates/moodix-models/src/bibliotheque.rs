@@ -380,6 +380,18 @@ impl Bibliotheque {
         }
     }
 
+    /// config.json une fois le LLM `choisi` pris pour le chat : ses chemins et sa mémoire (celle d'avant pour un
+    /// LLM jamais réglé). Paramètres et l'installeur le choisissent ainsi.
+    pub fn config_choisie(donnees: &Donnees, choisi: &Llm, config: &Value) -> Value {
+        let mut suivante = config.as_object().cloned().unwrap_or_default();
+        suivante.insert("modelPath".into(), json!(choisi.model_path));
+        suivante.insert("projectorPath".into(), json!(choisi.projector_path));
+        if let Value::Object(memoire) = Bibliotheque::memoire(donnees, &choisi.id, config) {
+            suivante.extend(memoire);
+        }
+        Value::Object(suivante)
+    }
+
     /// Garde des valeurs à eux pour les LLM donnés (id → valeurs), `config` étant config.json avant le changement.
     /// Des valeurs que le LLM a déjà ne changent rien ; le premier LLM qui a les siennes fige `initial`. Rend si
     /// quelque chose a changé (à écrire), et les valeurs des LLM donnés.

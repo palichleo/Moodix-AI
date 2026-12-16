@@ -15,7 +15,7 @@ fn un_paquet_fabrique_s_extrait_verifie() {
     let vers = ici.path().join("installe");
     let mut vu = 0;
     paquet
-        .extraire(&vers, &BTreeSet::new(), |fait, _| vu = fait, &|| false)
+        .extraire(&vers, &BTreeSet::new(), |fait, _, _| vu = fait, &|| false)
         .unwrap();
     assert_eq!(vu, paquet.manifeste.taille());
     assert_eq!(
@@ -32,7 +32,7 @@ fn un_paquet_fabrique_s_extrait_verifie() {
         abimes,
         BTreeSet::from(["public/index.html".to_string(), "runner/moteur.py".to_string()])
     );
-    paquet.extraire(&vers, &abimes, |_, _| {}, &|| false).unwrap();
+    paquet.extraire(&vers, &abimes, |_, _, _| {}, &|| false).unwrap();
     assert!(fichiers_abimes(&vers, &paquet.manifeste, |_, _| {}).is_empty());
 }
 
@@ -95,7 +95,7 @@ fn rien_ne_s_ecrit_hors_du_manifeste_ni_faux() {
     let vers = ici.path().join("v");
     let erreur = Paquet::ouvrir(&chemin)
         .unwrap()
-        .extraire(&vers, &BTreeSet::new(), |_, _| {}, &|| false)
+        .extraire(&vers, &BTreeSet::new(), |_, _, _| {}, &|| false)
         .unwrap_err();
     assert_eq!(erreur.valeur("raison"), Some("empreinte"));
     assert!(!vers.join("a.txt").exists() && !vers.join("a.txt.partie").exists());
@@ -110,7 +110,7 @@ fn une_extraction_arretee_se_reprend_sans_refaire_ce_qui_est_juste() {
     let mut appels = 0;
     let arret = std::cell::Cell::new(0);
     let erreur = paquet
-        .extraire(&vers, &BTreeSet::new(), |_, _| {}, &|| {
+        .extraire(&vers, &BTreeSet::new(), |_, _, _| {}, &|| {
             arret.set(arret.get() + 1);
             arret.get() > 2
         })
@@ -120,7 +120,7 @@ fn une_extraction_arretee_se_reprend_sans_refaire_ce_qui_est_juste() {
     let deja: u64 = fs::read_dir(&vers).map(|_| 1).unwrap_or(0);
     assert_eq!(deja, 1);
     paquet
-        .extraire(&vers, &BTreeSet::new(), |_, _| appels += 1, &|| false)
+        .extraire(&vers, &BTreeSet::new(), |_, _, _| appels += 1, &|| false)
         .unwrap();
     assert!(appels > 0);
     assert!(fichiers_abimes(&vers, &paquet.manifeste, |_, _| {}).is_empty());

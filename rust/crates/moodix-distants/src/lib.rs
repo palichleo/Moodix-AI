@@ -17,6 +17,7 @@ pub mod claude;
 pub mod compatible;
 pub mod comptage;
 pub mod connexions;
+pub mod ensemble;
 pub mod flux;
 pub mod js;
 pub mod modele;
