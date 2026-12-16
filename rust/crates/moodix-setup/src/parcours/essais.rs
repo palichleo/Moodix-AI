@@ -108,7 +108,7 @@ fn la_place_s_additionne_par_disque() {
     choix.moteurs = true;
     let disques = place(&choix, 100, 5);
     assert_eq!(disques.len(), 1);
-    assert_eq!(disques[0].1, 100 + POIDS_LLAMA + POIDS_FFMPEG + 5 + POIDS_DICTEE);
+    assert_eq!(disques[0].1, 100 + PLACE_LLAMA + PLACE_FFMPEG + 5 + POIDS_DICTEE);
     choix.dictee = false;
-    assert_eq!(place(&choix, 100, 5)[0].1, 100 + POIDS_LLAMA + POIDS_FFMPEG + 5);
+    assert_eq!(place(&choix, 100, 5)[0].1, 100 + PLACE_LLAMA + PLACE_FFMPEG + 5);
 }

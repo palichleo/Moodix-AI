@@ -27,6 +27,10 @@ pub const POIDS_REPRISE: u64 = 64 << 20;
 pub const POIDS_LLAMA: u64 = 578 << 20;
 pub const POIDS_FFMPEG: u64 = 200 << 20;
 pub const POIDS_DICTEE: u64 = 2_800 << 20;
+/// La place sur le disque, plus grande que ce qui se télécharge : l'archive et ses fichiers décompressés, ensemble un
+/// moment (llama.cpp pour CUDA : 578 Mo puis 805 ; FFmpeg : 198 Mo puis deux programmes d'environ 200).
+const PLACE_LLAMA: u64 = 1_400 << 20;
+const PLACE_FFMPEG: u64 = 600 << 20;
 /// Les lignes du journal gardées.
 const JOURNAL: usize = 400;
 
@@ -614,7 +618,7 @@ pub fn place(choix: &Choix, programme: u64, reprise: u64) -> Vec<(String, u64, u
         0
     };
     let moteurs = if choix.moteurs {
-        POIDS_LLAMA + POIDS_FFMPEG + python
+        PLACE_LLAMA + PLACE_FFMPEG + python
     } else {
         0
     };

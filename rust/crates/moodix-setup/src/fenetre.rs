@@ -563,7 +563,8 @@ fn conseils(carte: Option<f64>, ram: f64) -> Vec<(Value, Value)> {
 
 fn envoyer_emplacements(etat: &Etat) {
     let e = garde(&etat.emplacements).clone();
-    let creation = garde(&etat.bilan).as_ref().is_some_and(|b| b.creation.oui);
+    // La machine pas encore lue : Python compté, pour ne jamais annoncer trop peu.
+    let creation = garde(&etat.bilan).as_ref().is_none_or(|b| b.creation.oui);
     let ancien = garde(&etat.ancien).clone();
     let mut choix = etat.options.choix(e.clone(), creation);
     choix.dictee = etat.dictee.load(Ordering::Relaxed);
