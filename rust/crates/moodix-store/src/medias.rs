@@ -252,16 +252,19 @@ pub fn modele_en_nom(nom: &str) -> String {
 /// Le nom d'une création commencée maintenant (heure locale) par `modele`, sans son extension (`creationName`) :
 /// `2026-11-17_14-32-05_krea-2_a3f9`.
 pub fn nom_de_creation(modele: &str) -> String {
-    let maintenant = time::OffsetDateTime::now_local().unwrap_or_else(|_| time::OffsetDateTime::now_utc());
+    nom_a(&jiff::ZonedDateTime::now(), modele)
+}
+
+fn nom_a(a: &jiff::ZonedDateTime, modele: &str) -> String {
     let suffixe = hex::encode(&uuid::Uuid::new_v4().as_bytes()[..2]);
     format!(
         "{:04}-{:02}-{:02}_{:02}-{:02}-{:02}_{}_{suffixe}",
-        maintenant.year(),
-        u8::from(maintenant.month()),
-        maintenant.day(),
-        maintenant.hour(),
-        maintenant.minute(),
-        maintenant.second(),
+        a.year(),
+        a.month(),
+        a.day(),
+        a.hour(),
+        a.minute(),
+        a.second(),
         modele_en_nom(modele)
     )
 }
@@ -375,6 +378,14 @@ mod essais {
         let nom = nom_de_creation("Krea 2");
         assert_eq!(nom.len(), "2026-11-17_14-32-05_krea-2_a3f9".len());
         assert!(nom.contains("_krea-2_"));
+        // L'heure du fuseau de cet ordinateur, celle d'été comprise.
+        let paris = jiff::tz::TimeZone::get("Europe/Paris").unwrap();
+        let ete: jiff::Timestamp = "2026-07-14T12:30:05Z".parse().unwrap();
+        let nom = nom_a(&ete.to_zoned_datetime(paris.clone()), "Krea 2");
+        assert!(nom.starts_with("2026-07-14_14-30-05_krea-2_"), "{nom}");
+        let hiver: jiff::Timestamp = "2026-12-31T23:30:00Z".parse().unwrap();
+        let nom = nom_a(&hiver.to_zoned_datetime(paris), "Krea 2");
+        assert!(nom.starts_with("2027-01-01_00-30-00_krea-2_"), "{nom}");
     }
 
     #[test]

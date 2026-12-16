@@ -12,6 +12,7 @@ use moodix_store::reglages::{self, Cle};
 use serde_json::Value;
 
 use crate::etat::Etat;
+use crate::routes::cartes::Affectation;
 use crate::routes::systeme::{dire_statut, statut};
 
 /// Le dossier qui tient `runner/` : celui de la page (`public/`) et du moteur sont côte à côte.
@@ -40,7 +41,8 @@ fn reglages_du_moteur(generation: Option<&Value>) -> ReglagesMoteur {
 
 /// Le moteur Python de cette instance : ses réglages, et l'environnement d'une ancienne version reprise s'il est le
 /// bon (le dossier repris est dans la table `reprises`).
-pub async fn construire(dossiers: &Dossiers, base: &Base, file: Arc<File>) -> MoteurPython {
+/// `cartes` : la carte que le moteur reçoit à chaque démarrage (le bloc des cartes graphiques).
+pub async fn construire(dossiers: &Dossiers, base: &Base, file: Arc<File>, cartes: Arc<Affectation>) -> MoteurPython {
     let generation = reglages::lire(base, Cle::Generation).await.ok().flatten();
     let ancien: Option<String> = base
         .avec(|connexion| {
@@ -65,6 +67,10 @@ pub async fn construire(dossiers: &Dossiers, base: &Base, file: Arc<File>) -> Mo
         .map(|ancien| PathBuf::from(ancien).join("data").join("runtime"))
         .into_iter()
         .collect();
+    options.cartes = Some(Arc::new(move || {
+        let cartes = cartes.clone();
+        Box::pin(async move { cartes.generation().await })
+    }));
     MoteurPython::new(options, file)
 }
 

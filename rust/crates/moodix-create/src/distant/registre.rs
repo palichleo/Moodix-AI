@@ -9,12 +9,14 @@
 
 use std::collections::BTreeMap;
 
+use jiff::civil::Date;
+use jiff::tz::TimeZone;
+use jiff::{Span, Timestamp};
 use moodix_core::Probleme;
 use moodix_store::reglages::{self, Cle};
 use moodix_store::{Base, Sql, instants};
 use rusqlite::{OptionalExtension, params};
 use serde_json::{Map, Value, json};
-use time::{Date, Duration, OffsetDateTime, PrimitiveDateTime, Time, UtcOffset};
 
 use moodix_store::js::nombre;
 
@@ -44,36 +46,22 @@ pub fn depense(ligne: &Ligne) -> f64 {
     compte.max(0.0)
 }
 
-/// Le décalage de l'heure locale à un instant (sans lui, le temps universel).
-fn decalage(ms: i64) -> UtcOffset {
-    OffsetDateTime::from_unix_timestamp_nanos(i128::from(ms) * 1_000_000)
-        .ok()
-        .and_then(|instant| UtcOffset::local_offset_at(instant).ok())
-        .unwrap_or(UtcOffset::UTC)
-}
-
-/// L'instant (ms) d'une date locale à minuit.
-fn minuit_local(jour: Date, pres_de: i64) -> i64 {
-    let local = PrimitiveDateTime::new(jour, Time::MIDNIGHT);
-    let premier = local.assume_offset(decalage(pres_de));
-    // Le décalage de minuit lui-même (un changement d'heure dans la journée).
-    let juste = local.assume_offset(decalage(premier.unix_timestamp() * 1000));
-    i64::try_from(juste.unix_timestamp_nanos() / 1_000_000).unwrap_or(0)
-}
-
 /// Le début de chaque période, à l'heure de cet ordinateur : `(aujourd'hui, cette semaine, ce mois-ci)`.
 pub fn periodes(maintenant: i64) -> (i64, i64, i64) {
-    let instant = OffsetDateTime::from_unix_timestamp_nanos(i128::from(maintenant) * 1_000_000)
-        .unwrap_or(OffsetDateTime::UNIX_EPOCH)
-        .to_offset(decalage(maintenant));
-    let jour = instant.date();
-    let lundi = jour - Duration::days(i64::from(jour.weekday().number_days_from_monday()));
-    let premier = jour.replace_day(1).unwrap_or(jour);
-    (
-        minuit_local(jour, maintenant),
-        minuit_local(lundi, maintenant),
-        minuit_local(premier, maintenant),
-    )
+    periodes_dans(maintenant, &TimeZone::system())
+}
+
+/// Le début de chaque période dans le fuseau `zone` (`periods` : `new Date(année, mois, jour)`, le premier instant du
+/// jour quand minuit n'existe pas, un changement d'heure compris).
+fn periodes_dans(maintenant: i64, zone: &TimeZone) -> (i64, i64, i64) {
+    let instant = Timestamp::from_millisecond(maintenant).unwrap_or(Timestamp::UNIX_EPOCH);
+    let jour = instant.to_zoned_datetime(zone.clone()).date();
+    let lundi = jour.saturating_sub(Span::new().days(jour.weekday().to_monday_zero_offset()));
+    let debut = |date: Date| {
+        date.to_zoned_datetime(zone.clone())
+            .map_or(maintenant, |minuit| minuit.timestamp().as_millisecond())
+    };
+    (debut(jour), debut(lundi), debut(jour.first_of_month()))
 }
 
 /// Les sommes d'une période.
@@ -312,6 +300,50 @@ mod essais {
         assert_eq!(depense(&ligne(json!({ "state": "failed", "estimate": 0.4 }))), 0.0);
         assert_eq!(depense(&ligne(json!({ "state": "refused", "estimate": 0.4 }))), 0.0);
         assert_eq!(depense(&ligne(json!({ "state": "failed", "cost": 0.1 }))), 0.1);
+    }
+
+    /// L'heure locale sur les trois systèmes (le fuseau du système), changements d'heure compris.
+    #[test]
+    fn les_periodes_suivent_l_heure_locale_et_ses_changements() {
+        let ms = |texte: &str| texte.parse::<Timestamp>().unwrap().as_millisecond();
+        let paris = TimeZone::get("Europe/Paris").unwrap();
+        // Le jour du passage à l'heure d'été (dimanche 29/03/2026) : minuit était à +01:00.
+        assert_eq!(
+            periodes_dans(ms("2026-03-29T10:00:00Z"), &paris),
+            (
+                ms("2026-03-28T23:00:00Z"),
+                ms("2026-03-22T23:00:00Z"),
+                ms("2026-02-28T23:00:00Z")
+            )
+        );
+        // Le lendemain, un lundi : la semaine commence le jour même, à +02:00.
+        assert_eq!(
+            periodes_dans(ms("2026-03-30T10:00:00Z"), &paris),
+            (
+                ms("2026-03-29T22:00:00Z"),
+                ms("2026-03-29T22:00:00Z"),
+                ms("2026-02-28T23:00:00Z")
+            )
+        );
+        // Le retour à l'heure d'hiver (dimanche 25/10/2026), et le dimanche soir à 23 h 30 : encore ce jour-là.
+        assert_eq!(
+            periodes_dans(ms("2026-10-25T22:30:00Z"), &paris),
+            (
+                ms("2026-10-24T22:00:00Z"),
+                ms("2026-10-18T22:00:00Z"),
+                ms("2026-09-30T22:00:00Z")
+            )
+        );
+        // Un fuseau où minuit n'existe pas ce jour-là (La Havane passe de 0 h à 1 h) : le jour commence à 1 h, comme
+        // `new Date(2026, 2, 8)`.
+        let havane = TimeZone::get("America/Havana").unwrap();
+        assert_eq!(
+            periodes_dans(ms("2026-03-08T16:00:00Z"), &havane).0,
+            ms("2026-03-08T05:00:00Z")
+        );
+        // Le temps universel n'est pas l'heure locale : à Paris, 23 h 30 le 31/12 est déjà le 1er janvier.
+        let (jour, _, mois) = periodes_dans(ms("2026-12-31T23:30:00Z"), &paris);
+        assert_eq!((jour, mois), (ms("2026-12-31T23:00:00Z"), ms("2026-12-31T23:00:00Z")));
     }
 
     #[test]

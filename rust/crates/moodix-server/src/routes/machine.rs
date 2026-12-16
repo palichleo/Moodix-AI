@@ -20,6 +20,7 @@ use serde_json::{Value, json};
 use crate::corps;
 use crate::etat::Etat;
 use crate::reponse::{Resultat, json};
+use crate::routes::cartes::Affectation;
 
 pub fn routes() -> Router<Etat> {
     Router::new()
@@ -37,11 +38,11 @@ pub struct Machine {
 }
 
 impl Machine {
-    /// `qui` : qui tient la carte (`creation`, `ai`, `dictation` ou rien), dit par les moteurs. La carte mesurée
-    /// est celle que nvidia-smi écrit tant que le bloc des cartes graphiques ne dit pas celle de la génération.
-    pub fn new(qui: Box<dyn Fn() -> String + Send + Sync>) -> Self {
+    /// `qui` : qui tient la carte (`creation`, `ai`, `dictation` ou rien), dit par les moteurs. La carte mesurée :
+    /// celle de la génération quand il y en a plusieurs (le bloc des cartes graphiques), sinon toutes.
+    pub fn new(qui: Box<dyn Fn() -> String + Send + Sync>, cartes: Arc<Affectation>) -> Self {
         Machine {
-            direct: Direct::new(Sources::systeme(qui, Box::new(|| None))),
+            direct: Direct::new(Sources::systeme(qui, Box::new(move || cartes.carte_mesuree()))),
         }
     }
 }

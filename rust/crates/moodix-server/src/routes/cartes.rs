@@ -1,0 +1,294 @@
+//! Paramètres › Application › Cartes graphiques, dans les moteurs (le `GpuPlanner` de server.mjs et ce qui l'appelle) :
+//! le compte de la page (`moodix_machine::cartes::placement`) avec ce qui le décide ici (les cartes lues une fois, le
+//! LLM en usage, le « Où » de la dictée, les modèles de la génération par défaut, les choix gardés), et ce qui en sort
+//! pour chaque moteur : ses variables (`moodix_machine::affectation`), la carte qu'une création tient dans la file, ce
+//! qu'une création laisse où il est.
+//!
+//! Un ordinateur d'une carte (ou sans) : aucun moteur ne reçoit rien, tout se lance comme avant, à l'octet ; la file
+//! prend `Carte(0)`.
+
+use std::sync::{Arc, OnceLock, PoisonError, RwLock, Weak};
+use std::time::Duration;
+
+use moodix_core::file::{EtatTravail, Genre, Lieu};
+use moodix_engines::etat::EtatModele;
+use moodix_machine::affectation::{Entrees, Peripheriques, Plan, Planificateur, a_part};
+use moodix_machine::cartes::{self, AUTO, CarteLue, Ligne, Llm};
+use moodix_store::reglages::{self, Cle};
+use serde_json::Value;
+
+use crate::etat::{Etat, Interieur};
+
+/// Le temps laissé à la table des usages : passé trois secondes, la génération est prise ici, comme la page le fait
+/// avant de l'avoir lue.
+const TABLE: Duration = Duration::from_secs(3);
+
+/// Le côté serveur du bloc des cartes, partagé par les moteurs.
+#[derive(Default)]
+pub struct Affectation {
+    etat: OnceLock<Weak<Interieur>>,
+    /// Les cartes lues une fois par session (une carte ne vient ni ne part pendant que l'ordinateur tourne).
+    planificateur: RwLock<Option<Arc<Planificateur>>>,
+    /// Lues une seule fois même demandées ensemble.
+    lecture: tokio::sync::Mutex<()>,
+}
+
+impl Affectation {
+    pub fn new() -> Arc<Self> {
+        Arc::new(Affectation::default())
+    }
+
+    /// Lié à l'état une fois assemblé : les moteurs, faits avant lui, le demandent par ici.
+    pub fn lier(&self, etat: &Etat) {
+        let _ = self.etat.set(etat.faible());
+    }
+
+    fn etat(&self) -> Option<Etat> {
+        self.etat.get().and_then(Etat::depuis)
+    }
+
+    fn deja_lu(&self) -> Option<Arc<Planificateur>> {
+        self.planificateur
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    async fn planificateur(&self, etat: &Etat) -> Arc<Planificateur> {
+        if let Some(lu) = self.deja_lu() {
+            return lu;
+        }
+        let _une_lecture = self.lecture.lock().await;
+        if let Some(lu) = self.deja_lu() {
+            return lu;
+        }
+        let lues = etat.machine.direct.cartes().await;
+        let mut garde = self.planificateur.write().unwrap_or_else(PoisonError::into_inner);
+        garde.get_or_insert_with(|| planificateur(&lues)).clone()
+    }
+
+    /// Pour les essais seulement : ces cartes au lieu de celles que nvidia-smi dit (cette machine n'en a qu'une).
+    #[cfg(debug_assertions)]
+    pub fn poser_un_releve(&self, lues: Vec<CarteLue>) {
+        *self.planificateur.write().unwrap_or_else(PoisonError::into_inner) = Some(planificateur(&lues));
+    }
+
+    /// Le compte de maintenant ; rien avant que l'état soit assemblé.
+    pub async fn plan(&self) -> Option<(Arc<Planificateur>, Plan)> {
+        let etat = self.etat()?;
+        let planificateur = self.planificateur(&etat).await;
+        let choix = reglages::lire(&etat.base, Cle::Preferences)
+            .await
+            .ok()
+            .flatten()
+            .and_then(|preferences| preferences.get("gpus").cloned())
+            .unwrap_or(Value::Null);
+        let config = super::moteurs::config(&etat).await.ok().unwrap_or_default();
+        let local = etat.distants.modele.statut(false).is_none();
+        let modele = std::path::PathBuf::from(&config.model_path);
+        let besoin = tokio::task::spawn_blocking(move || moodix_models::faits::faits(&modele).map_or(0, |f| f.bytes))
+            .await
+            .unwrap_or(0);
+        let llm = Llm {
+            place: if local { "local" } else { "cloud" }.into(),
+            couches_gpu: f64::from(config.gpu_layers),
+            besoin: besoin as f64,
+        };
+        // La table des usages n'est demandée que quand elle décide quelque chose : deux cartes ou plus, le LLM local
+        // en Automatique.
+        let table = if planificateur.cartes().len() > 1 && cartes::choix(&choix).llm == AUTO && local {
+            tokio::time::timeout(TABLE, super::capacites::la_table_lue(&etat))
+                .await
+                .ok()
+                .and_then(Result::ok)
+        } else {
+            None
+        };
+        let entrees = Entrees {
+            choix: &choix,
+            llm,
+            dictee: etat.moteurs.dictee.reglages().place,
+            table_generation: &|| table.clone(),
+        };
+        let plan = planificateur.plan(&entrees);
+        Some((planificateur, plan))
+    }
+
+    /// Ce avec quoi le moteur de la ligne est lancé (rien : comme avant).
+    pub async fn peripheriques(&self, ligne: Ligne) -> Option<Peripheriques> {
+        let (planificateur, plan) = self.plan().await?;
+        planificateur.peripheriques(&plan, ligne)
+    }
+
+    /// Les variables du moteur des créations, et la carte qu'il voit.
+    pub async fn generation(&self) -> (Vec<(String, String)>, Option<String>) {
+        match self.plan().await {
+            Some((planificateur, plan)) => planificateur.generation(&plan),
+            None => (Vec::new(), None),
+        }
+    }
+
+    /// La voix tourne sur la carte de la génération ; jamais au processeur par lui (sa propre place en décide).
+    pub async fn voix(&self) -> Option<Peripheriques> {
+        self.peripheriques(Ligne::Generation).await.filter(|p| !p.cpu)
+    }
+
+    /// Où la dictée tourne d'après le bloc (`cpu`, `gpu` ; rien en Automatique).
+    pub async fn place_dictee(&self) -> Option<&'static str> {
+        let (planificateur, plan) = self.plan().await?;
+        planificateur.place_dictee(&plan)
+    }
+
+    /// Le rang d'une carte parmi celles lues (la file la connaît par lui) ; 0 sans elle.
+    fn rang(&self, carte: Option<&str>) -> u32 {
+        let (Some(carte), Some(planificateur)) = (carte, self.deja_lu()) else {
+            return 0;
+        };
+        planificateur
+            .cartes()
+            .iter()
+            .position(|connue| connue.id == carte)
+            .and_then(|rang| u32::try_from(rang).ok())
+            .unwrap_or(0)
+    }
+
+    /// La carte que le moteur des créations qui tourne a reçue (`cardInUse`) : rien sur un ordinateur d'une carte.
+    pub fn carte_de_la_generation(&self) -> Option<String> {
+        self.etat()?.moteur_python.moteur().instantane().carte
+    }
+
+    fn dernier(&self) -> Option<Plan> {
+        self.deja_lu()?.dernier()
+    }
+
+    /// La carte qu'une création tient dans la file : celle du moteur qui tourne, sinon celle où il démarrera.
+    pub fn carte_des_creations(&self) -> u32 {
+        let carte = self.carte_de_la_generation().or_else(|| {
+            self.dernier()
+                .and_then(|plan| plan.placement.generation.first().cloned())
+        });
+        self.rang(carte.as_deref())
+    }
+
+    /// Les cartes de la dictée : celles de son moteur s'il tourne, sinon celles du dernier compte.
+    fn cartes_de_la_dictee(&self) -> Vec<String> {
+        let Some(etat) = self.etat() else {
+            return Vec::new();
+        };
+        // Son moteur seul est lu : la dictée elle-même demande ceci en se tenant (`carte_occupee`).
+        let moteur = etat.moteurs.dictee.moteur();
+        if matches!(moteur.etat_seul(), EtatModele::Loading | EtatModele::Ready) {
+            return moteur.pose().and_then(|pose| pose.cartes).unwrap_or_default();
+        }
+        self.dernier().map(|plan| plan.placement.dictation).unwrap_or_default()
+    }
+
+    /// La carte où la dictée se charge, pour la file.
+    pub fn carte_de_la_dictee(&self) -> u32 {
+        self.rang(self.cartes_de_la_dictee().first().map(String::as_str))
+    }
+
+    /// La dictée sur une carte que la génération n'utilise pas : une création l'y laisse, et elle s'y charge pendant
+    /// ce temps.
+    pub fn dictee_a_part(&self) -> bool {
+        self.carte_de_la_generation()
+            .is_some_and(|carte| a_part(&self.cartes_de_la_dictee(), &[carte]))
+    }
+
+    /// Une création tient-elle la carte de la dictée (`cardBusy`) ? Seulement quand c'est celle de la génération.
+    pub fn creation_sur_la_carte_de_la_dictee(&self, file: &moodix_core::file::File) -> bool {
+        let carte = Lieu::Carte(self.carte_de_la_dictee());
+        file.vue()
+            .iter()
+            .any(|vue| vue.genre == Genre::Creation && vue.etat == EtatTravail::EnCours && vue.lieux.contains(&carte))
+            && !self.dictee_a_part()
+    }
+
+    /// La carte que les courbes mesurent : celle de la génération quand il y en a plusieurs (rien : toutes, comme
+    /// avant).
+    pub fn carte_mesuree(&self) -> Option<String> {
+        let plan = self.dernier()?;
+        if plan.cartes.len() < 2 {
+            return None;
+        }
+        let carte = self
+            .carte_de_la_generation()
+            .or_else(|| plan.placement.generation.first().cloned())?;
+        plan.cartes.iter().any(|connue| connue.id == carte).then_some(carte)
+    }
+
+    /// Un autre choix gardé (`applyGpuChoices`) : chaque moteur le prend à son démarrage suivant ; celui des
+    /// créations, démarré et sans rien à faire, redémarre aussitôt sur sa carte ; sous une création, une fois
+    /// celle-ci finie.
+    pub async fn appliquer(&self) {
+        if self.plan().await.is_none() {
+            return;
+        }
+        loop {
+            let Some(etat) = self.etat() else { return };
+            if etat.arret.est_annulee() {
+                return;
+            }
+            let creation = etat.file.vue().iter().any(|vue| vue.genre == Genre::Creation);
+            if !creation {
+                etat.moteur_python.changer_de_carte().await;
+                return;
+            }
+            drop(etat);
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+    }
+}
+
+fn planificateur(lues: &[CarteLue]) -> Arc<Planificateur> {
+    // `CUDA_VISIBLE_DEVICES` mis par l'utilisateur : son choix reste, aucun moteur ne reçoit rien.
+    let propre = std::env::var_os("CUDA_VISIBLE_DEVICES").is_some();
+    Arc::new(Planificateur::new(cartes::cartes_nommees(lues), propre))
+}
+
+/// Le modèle de chat local tient tout entier sur d'autres cartes que celle du moteur des créations (`chatApart`).
+/// Faux sur un ordinateur d'une carte : le moteur des créations n'en reçoit aucune.
+pub fn chat_a_part(etat: &Etat) -> bool {
+    let Some(carte) = etat.moteurs.cartes.carte_de_la_generation() else {
+        return false;
+    };
+    let Some(pose) = etat.moteurs.chat.pose() else {
+        return false;
+    };
+    local(etat)
+        && etat.moteurs.chat.etat_seul() == EtatModele::Ready
+        && pose.entier
+        && a_part(&pose.cartes.unwrap_or_default(), &[carte])
+}
+
+/// Le modèle de chat démarré pendant une création (`startsApart`) : seulement sur d'autres cartes que celle de la
+/// génération, et quand son dernier lancement là, réglé comme maintenant, l'y a mis tout entier.
+pub async fn demarre_a_part(etat: &Etat, config: &moodix_engines::reglages::ConfigLlm) -> bool {
+    let Some(carte) = etat.moteurs.cartes.carte_de_la_generation() else {
+        return false;
+    };
+    if !local(etat) {
+        return false;
+    }
+    let Some(peripheriques) = etat.moteurs.cartes.peripheriques(Ligne::Llm).await else {
+        return false;
+    };
+    let Some(pose) = etat.moteurs.chat.pose() else {
+        return false;
+    };
+    a_part(&peripheriques.cards, &[carte])
+        && pose.entier
+        && pose.cle
+            == moodix_engines::llama::cle_placee(
+                &config.model_path,
+                &config.projector_path,
+                config.context_size,
+                i64::from(config.gpu_layers),
+                Some(&peripheriques.cards),
+            )
+}
+
+/// Le modèle de chat est celui de cet ordinateur (aucun modèle distant choisi).
+fn local(etat: &Etat) -> bool {
+    etat.distants.modele.statut(false).is_none()
+}

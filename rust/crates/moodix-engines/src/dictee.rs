@@ -252,8 +252,9 @@ pub struct Options {
     pub noms: Arc<dyn Fn() -> BoxFuture<'static, Vec<String>> + Send + Sync>,
     /// Une création tient la carte de la dictée : une dictée commencée pendant elle tourne sur le processeur.
     pub carte_occupee: Arc<dyn Fn() -> bool + Send + Sync>,
-    /// Où le bloc des cartes la met quand elle y est choisie à la main (`cpu`, `gpu`) ; rien : son « Où » décide.
-    pub ou: Arc<dyn Fn() -> Option<&'static str> + Send + Sync>,
+    /// Où le bloc des cartes la met quand elle y est choisie à la main (`cpu`, `gpu`), demandé à chaque démarrage ;
+    /// rien : son « Où » décide.
+    pub ou: Arc<dyn Fn() -> BoxFuture<'static, Option<&'static str>> + Send + Sync>,
     pub moteur: Arc<Moteur>,
     pub repos: Duration,
     /// Sa place dans la file de travail (rien : hors du serveur, dans les essais du moteur seul).
@@ -603,8 +604,8 @@ impl Dictee {
     }
 
     /// Où cette dictée tourne : la carte quand elle est choisie, a son build et qu'aucune création ne la tient.
-    fn place_maintenant(&self) -> &'static str {
-        let voulue = (self.options.ou)().map_or_else(|| self.interne().reglages.place.clone(), String::from);
+    fn place_maintenant(&self, bloc: Option<&'static str>) -> &'static str {
+        let voulue = bloc.map_or_else(|| self.interne().reglages.place.clone(), String::from);
         let mut interne = self.interne();
         if voulue != "gpu" {
             interne.note.clear();
@@ -641,7 +642,8 @@ impl Dictee {
         if self.fermee.est_annulee() {
             return Err(Probleme::new(Code::DicteeFermeture));
         }
-        let mut place = self.place_maintenant();
+        let bloc = (self.options.ou)().await;
+        let mut place = self.place_maintenant(bloc);
         let prete = |place: &str| {
             self.options.moteur.etat_seul() == EtatModele::Ready
                 && self

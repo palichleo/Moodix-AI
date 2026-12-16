@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use futures_util::future::BoxFuture;
 use moodix_core::file::{Acces, Demande, File, Genre, Lieu, Politique, Refus};
 use moodix_core::{Annulation, Code, Probleme};
 use serde::Serialize;
@@ -73,8 +74,8 @@ pub struct OptionsMoteurPython {
     pub cartes: Option<Cartes>,
 }
 
-/// Les variables et le nom de la carte du moteur, lus à chaque démarrage (le choix peut avoir changé).
-pub type Cartes = Arc<dyn Fn() -> (Vec<(String, String)>, Option<String>) + Send + Sync>;
+/// Les variables et le nom de la carte du moteur, demandés à chaque démarrage (le choix peut avoir changé).
+pub type Cartes = Arc<dyn Fn() -> BoxFuture<'static, (Vec<(String, String)>, Option<String>)> + Send + Sync>;
 
 impl OptionsMoteurPython {
     pub fn new(racine: PathBuf, donnees: PathBuf, sorties: PathBuf) -> Self {
@@ -347,13 +348,10 @@ impl MoteurPython {
         if self.0.fermeture.load(Ordering::SeqCst) {
             return Err(Probleme::new(Code::MoteurGenerationFerme));
         }
-        let (de_la_carte, carte) = self
-            .0
-            .options
-            .cartes
-            .as_ref()
-            .map(|cartes| cartes())
-            .unwrap_or_default();
+        let (de_la_carte, carte) = match &self.0.options.cartes {
+            Some(cartes) => cartes().await,
+            None => Default::default(),
+        };
         let variables = variables(&dossier)
             .into_iter()
             .map(|(nom, valeur)| (nom.into(), valeur))
@@ -368,6 +366,41 @@ impl MoteurPython {
                 carte,
             })
             .await
+    }
+
+    /// Une autre carte choisie pour la génération (`applyCards`) : le moteur démarré qui ne fait rien redémarre
+    /// aussitôt sur elle, la création suivante le trouve chaud. Occupé, il garde sa carte : le démarrage suivant prend
+    /// la nouvelle. Ce qu'il fait n'est jamais coupé. Vrai quand il a redémarré.
+    pub async fn changer_de_carte(&self) -> bool {
+        let Some(cartes) = &self.0.options.cartes else {
+            return false;
+        };
+        let libre = || {
+            let etat = self.0.moteur.etat();
+            etat.state == EtatMoteur::Ready
+                && !etat.busy
+                && self.reglages().active
+                && !self.0.fermeture.load(Ordering::SeqCst)
+                && !self
+                    .0
+                    .file
+                    .vue()
+                    .iter()
+                    .any(|vue| vue.lieux.contains(&Lieu::MoteurCreation))
+        };
+        if !libre() {
+            return false;
+        }
+        let (_, carte) = cartes().await;
+        // Demandé entre-temps : ce qu'il fait n'est jamais coupé.
+        if carte == self.0.moteur.instantane().carte || !libre() {
+            return false;
+        }
+        self.0.moteur.fermer().await;
+        if let Err(probleme) = self.demarrer().await {
+            tracing::warn!("moteur Python sur sa nouvelle carte : {probleme}");
+        }
+        true
     }
 
     /// L'environnement préparé maintenant, pour tous les modèles, puis le moteur démarré si la

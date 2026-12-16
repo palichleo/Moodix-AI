@@ -4,6 +4,7 @@
 mod agent;
 mod bobines;
 pub mod capacites;
+pub mod cartes;
 pub mod catalogue;
 mod cloud;
 pub mod creation;
