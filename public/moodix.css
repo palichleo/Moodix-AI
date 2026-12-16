@@ -26250,7 +26250,7 @@ body *:not(.room, .room *) {
 #atelier .studio-screen {
   border-radius: 0 !important;
 }
-#atelier .studio-go:not(.is-blank):not([role='progressbar']):not([aria-disabled='true']) :is(.studio-go-label, svg) {
+#atelier :not(.is-asked) > .studio-go:not(.is-blank):not([role='progressbar']):not([aria-disabled='true']) :is(.studio-go-label, svg) {
   color: #11110f !important;
 }
 

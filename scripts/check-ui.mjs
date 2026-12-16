@@ -10114,7 +10114,7 @@ try {
         return !!explain && !document.getElementById('ai-cursor') && view.inert === false &&
           lit.map(host => host.dataset.aiLit).sort().join() === 'kind,prompt' &&
           !document.querySelector('.ai-lit, .ai-lit-mark') &&
-          flows(view.querySelector('.studio-go-glass.is-asked')) && flows(document.querySelector('#chat-panel .compris-validate')) &&
+          flows(view.querySelector('.studio-go-glass.is-asked')) && getComputedStyle(view.querySelector('.is-asked .studio-go-label')).color === 'rgb(255, 255, 255)' && flows(document.querySelector('#chat-panel .compris-validate')) &&
           explain.querySelector('.studio-explain-said')?.textContent.replace(/\\u00a0/g, ' ') ===
             ${JSON.stringify(summary)} &&
           !!explain.querySelector('.studio-explain-back') &&
