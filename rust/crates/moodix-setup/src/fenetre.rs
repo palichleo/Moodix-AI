@@ -260,16 +260,28 @@ fn hors_ecran(constructeur: WindowBuilder) -> WindowBuilder {
     constructeur
 }
 
+/// L'icône de Moodix dans la barre des tâches : celle que porte le programme (build.rs). Absente, rien ne change.
+fn avec_icone(constructeur: WindowBuilder) -> WindowBuilder {
+    #[cfg(windows)]
+    {
+        use tao::platform::windows::{IconExtWindows, WindowBuilderExtWindows};
+        let icone = tao::window::Icon::from_resource(32512, None).ok();
+        constructeur.with_window_icon(icone.clone()).with_taskbar_icon(icone)
+    }
+    #[cfg(not(windows))]
+    constructeur
+}
+
 fn ouvrir(options: Options) -> Result<(), String> {
     let emplacements = options.emplacements().map_err(|p| p.texte())?;
     let boucle = EventLoopBuilder::<Message>::with_user_event().build();
-    let fenetre = hors_ecran(
+    let fenetre = avec_icone(hors_ecran(
         WindowBuilder::new()
             .with_title("Installer Moodix")
             .with_inner_size(LogicalSize::new(900.0, 600.0))
             .with_resizable(false)
             .with_decorations(false),
-    )
+    ))
     .build(&boucle)
     .map_err(|e| e.to_string())?;
     let proxy = boucle.create_proxy();

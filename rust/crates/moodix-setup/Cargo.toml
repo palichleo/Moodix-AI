@@ -56,6 +56,10 @@ wry = { workspace = true, optional = true }
 [target.'cfg(windows)'.dependencies]
 winreg.workspace = true
 
+[target.'cfg(windows)'.build-dependencies]
+embed-resource.workspace = true
+tauri-winres.workspace = true
+
 [target.'cfg(target_os = "macos")'.dependencies]
 tempfile.workspace = true
 

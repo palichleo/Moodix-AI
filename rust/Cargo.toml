@@ -33,6 +33,8 @@ tauri = { version = "2.13", features = ["unstable", "tray-icon"] }
 tauri-build = { version = "2.8", features = [] }
 # Les informations du programme sous Windows (icône, version, manifeste), comme tauri-build les écrit.
 tauri-winres = "0.3"
+# Une ressource par programme (moodix-setup) : ce que tauri-winres emploie lui-même.
+embed-resource = "3"
 
 # Le coffre des clés (moodix-core::coffre) : Windows, Trousseau de Mac, Secret Service de Linux (zbus, sans C).
 keyring = "4"
