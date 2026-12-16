@@ -63,6 +63,8 @@ pub enum Demande {
     Creation { appel: Value, json: Value },
     /// Renvoyée avant toute création avec ce qu'il faut améliorer (`retry`).
     Relance { appel: Value, message: String },
+    /// Un personnage à mettre dans une vidéo sans son image (`character`) : l'application la fait d'abord.
+    Personnage { appel: Value, json: Value },
 }
 
 impl Demande {
@@ -75,7 +77,8 @@ impl Demande {
             | Demande::Avis { appel, .. }
             | Demande::Film { appel, .. }
             | Demande::Creation { appel, .. }
-            | Demande::Relance { appel, .. } => appel,
+            | Demande::Relance { appel, .. }
+            | Demande::Personnage { appel, .. } => appel,
             Demande::Sortie(prise) => &prise.appel,
         }
     }
@@ -140,7 +143,8 @@ impl Demande {
             Demande::SurPrises { json, .. }
             | Demande::Avis { json, .. }
             | Demande::Film { json, .. }
-            | Demande::Creation { json, .. } => json.clone(),
+            | Demande::Creation { json, .. }
+            | Demande::Personnage { json, .. } => json.clone(),
         }
     }
 }

@@ -258,16 +258,13 @@ fn concret(modele: &str) -> String {
 }
 
 /// Les routes de l'ancien serveur qui agissent hors du dossier de données (une fenêtre de choix, le navigateur, un
-/// raccourci, une installation, un téléchargement, la relance) : leur route est vérifiée dans le code, sans les appeler.
-const HORS_DU_DOSSIER: [&str; 16] = [
+/// installation, un téléchargement, la relance) : leur route est vérifiée dans le code, sans les appeler.
+const HORS_DU_DOSSIER: [&str; 13] = [
     "POST /api/shutdown",
     "POST /api/relaunch",
     "POST /api/files/choose",
     "POST /api/files/open",
     "POST /api/links/open",
-    "POST /api/shortcut",
-    "POST /api/setup/python",
-    "POST /api/setup/folder",
     "POST /api/llama/install",
     "POST /api/updates/install",
     "POST /api/remote/openrouter/start",
@@ -326,7 +323,7 @@ async fn les_191_routes_de_l_ancien_serveur_repondent_autre_chose_que_404() {
         .lines()
         .filter(|l| !l.is_empty())
         .collect();
-    assert_eq!(anciennes.len(), 191);
+    assert_eq!(anciennes.len(), 186);
     let code = [
         include_str!("../src/routes/agent.rs"),
         include_str!("../src/routes/bobines.rs"),
@@ -508,30 +505,4 @@ async fn shutdown_arrete_le_serveur_et_verifie_l_instance() {
         .unwrap()
         .unwrap();
     assert!(TcpStream::connect(lance.adresse).await.is_err());
-}
-
-#[tokio::test]
-async fn le_premier_lancement_dit_python_et_le_dossier_des_modeles() {
-    let (donnees, public) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    page(public.path());
-    let lance = lancer_sur(donnees.path(), public.path()).await;
-    let reponse = demander(&lance, "GET /api/setup", &[("Authorization", &cle(&lance))], "").await;
-    assert_eq!(reponse.statut, 200);
-    let vue = reponse.json();
-    let cles = |objet: &Value| objet.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
-    assert_eq!(cles(&vue), ["python", "folder"]);
-    assert_eq!(
-        cles(&vue["python"]),
-        ["available", "state", "progress", "error", "bytes"]
-    );
-    assert_eq!(cles(&vue["folder"]), ["path", "free", "total", "disk"]);
-    // Rien n'est préparé dans un dossier neuf, et rien ne l'a été en le demandant.
-    assert_eq!(vue["python"]["state"], "idle");
-    assert!(!donnees.path().join("runtime").exists());
-    assert_eq!(
-        vue["folder"]["path"],
-        donnees.path().join("models").to_string_lossy().as_ref()
-    );
-    assert!(vue["folder"]["free"].as_u64().is_some());
-    arreter(lance).await;
 }

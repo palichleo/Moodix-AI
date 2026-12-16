@@ -1,12 +1,10 @@
-//! L'installation et les mises à jour (étape 9, `moodix-setup`) : le raccourci du Bureau, les mises à jour et la
-//! session gardée pour elles. Les formes lues par la page sont celles de l'ancien serveur.
+//! L'installation et les mises à jour (étape 9, `moodix-setup`) : les mises à jour et la session gardée pour elles. Les formes lues par la page sont celles de l'ancien serveur.
 //!
 //! Un Moodix installé par l'installeur (`versions/<v>/moodix` sous une racine qui a `installation.json`) se met à
 //! jour : le manifeste signé du canal est lu au lancement, la nouvelle version est préparée à côté (jamais pendant
 //! un travail), puis le lanceur de la racine bascule, relance et revient en arrière si elle ne démarre pas. Un
 //! programme de travail (le dépôt) ne se met pas à jour : `/api/updates` dit `available: false`.
 
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
@@ -17,7 +15,6 @@ use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get as route_get, post as route_post};
 use moodix_core::{Annulation, Code, Drapeaux, Probleme};
-use moodix_machine::systeme::Raccourci;
 use moodix_setup::canal::{Offre, Telechargeable};
 use moodix_setup::disposition::Disposition;
 use moodix_setup::mise_a_jour::{self, Plan};
@@ -32,8 +29,6 @@ use crate::securite::cle_media;
 
 pub fn routes() -> Router<Etat> {
     Router::new()
-        .route("/api/shortcut", route_get(raccourci_etat))
-        .route("/api/shortcut", route_post(raccourci_faire))
         .route("/api/updates", route_get(mises_a_jour))
         .route("/api/updates/install", route_get(installation_etat))
         .route("/api/updates/install", route_post(installer))
@@ -330,23 +325,4 @@ pub fn jeton_de_relance() -> String {
 /// Une mise à jour est en cours (`updating` de `/api/bootstrap`).
 pub fn en_cours(etat: &Etat) -> bool {
     etat.mises_a_jour.applique.load(Ordering::SeqCst)
-}
-
-/// Le raccourci du Bureau vise le lanceur de l'installation ; un programme de travail n'en a pas.
-fn raccourci(etat: &Etat) -> Raccourci {
-    Raccourci {
-        programme: etat
-            .mises_a_jour
-            .disposition
-            .as_ref()
-            .map_or_else(PathBuf::new, Disposition::lanceur),
-    }
-}
-
-async fn raccourci_etat(State(etat): State<Etat>) -> Resultat {
-    Ok(json(StatusCode::OK, &raccourci(&etat).etat().await))
-}
-
-async fn raccourci_faire(State(etat): State<Etat>) -> Resultat {
-    Ok(json(StatusCode::OK, &raccourci(&etat).faire().await?))
 }

@@ -168,7 +168,6 @@
 "choix-historique-invalide" = "Choix d’historique invalide."
 "reglages-interface-invalides" = "Réglages de l’interface invalides."
 "watermark-invalide" = "Watermark invalide."
-"etat-premier-lancement-invalide" = "État du premier lancement invalide."
 "reprise-source-introuvable" = "L’ancien dossier de Moodix est introuvable ou n’en est pas un : {chemin}."
 "reprise-base-existante" = "Une base existe déjà dans ce dossier de données ({chemin}) : la reprise se fait dans une base neuve, rien n’a été changé."
 "place-insuffisante" = "Il manque de la place sur le disque des données pour reprendre l’ancien dossier : {besoin} Mo nécessaires, {libre} Mo libres. Rien n’a été copié."
@@ -486,7 +485,6 @@
 "resolutions-sortie-invalides" = "Résolutions de sortie invalides."
 "images-video-invalides" = "Images vidéo invalides."
 "boucle-creation-remplacee" = "La génération suivie a été remplacée par une autre tâche."
-"boucle-creation-pas-encore" = "Les créations demandées depuis le chat ne sont pas encore prises en charge par ce serveur."
 "boucle-modele-interrompu" = "Le démarrage du modèle a été interrompu. Votre message a été conservé."
 # Le catalogue des workflows (lib/native-workflows.mjs) : un réglage refusé, dit sous le nom que Paramètres › Modèles lui donne.
 "reglage-texte-attendu" = "{nom} : un texte est attendu."
@@ -562,7 +560,6 @@
 "version-illisible" = "{fichier} ne se lit pas avec {nom} ({raison})."
 "version-invalide" = "Version invalide."
 "modele-non-fourni" = "Ce modèle n’est pas fourni avec Moodix."
-"dossier-modeles-invalide" = "Dossier des modèles invalide."
 "parametres-generation-invalides" = "Paramètres de génération invalides."
 "chemin-generation-invalide" = "Chemin de génération invalide."
 "chemin-absolu-requis" = "Un chemin absolu est requis."

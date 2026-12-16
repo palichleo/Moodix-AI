@@ -1,11 +1,11 @@
 //! Le catalogue des workflows, le registre des fichiers des modèles et les versions des modèles (moodix-models :
 //! `workflows`, `registre`, `versions`), et ce que la génération en dit (lib/generation-service.mjs : `snapshot`,
-//! `models`, `useVersion`, `resetWorkflow`, `versionWorkflow`, `save`, `syncCapabilities`) : `/api/generation*`,
-//! `/api/setup/folder` et les réglages gardés par le Studio (moodix-create).
+//! `models`, `useVersion`, `resetWorkflow`, `versionWorkflow`, `save`, `syncCapabilities`) : `/api/generation*` et
+//! les réglages gardés par le Studio (moodix-create).
 //!
 //! Le catalogue lit et écrit des fichiers : chaque demande se fait hors du fil des demandes (`spawn_blocking`).
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use axum::Router;
@@ -43,7 +43,6 @@ pub fn routes() -> Router<Etat> {
         .route("/api/generation/reset", route_post(retablir))
         .route("/api/generation/unhide", route_post(montrer_caches))
         .route("/api/generation/test", route_post(essayer))
-        .route("/api/setup/folder", route_post(dossier_des_modeles))
         .route("/api/studio/preset", route_post(prereglage))
 }
 
@@ -852,32 +851,6 @@ async fn essayer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> R
     }
     demarrer(&etat);
     Ok(json(StatusCode::OK, &instantane(&etat).await?))
-}
-
-/// `POST /api/setup/folder` : le dossier des modèles choisi au premier lancement.
-async fn dossier_des_modeles(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
-    let demande = corps::objet(&entetes, corps, corps::LIMITE).await?;
-    let chemin = demande
-        .get("path")
-        .and_then(Value::as_str)
-        .map(|c| moodix_core::json::sans_espaces_autour(c).to_string())
-        .filter(|c| !c.is_empty() && Path::new(c).is_absolute())
-        .ok_or_else(|| Probleme::new(Code::DossierModelesInvalide))?;
-    let occupe = etat.file.en_cours().iter().any(|(genre, _)| {
-        matches!(
-            genre,
-            Genre::Creation | Genre::ReponseChat | Genre::DemandeChat | Genre::ChoixFichier
-        )
-    });
-    if occupe {
-        return Err(Probleme::new(Code::OperationEnCours).into());
-    }
-    let generation = reglages::lire(&etat.base, Cle::Generation).await?;
-    let mut suivant = config(generation.as_ref());
-    suivant.insert("modelsDir".into(), json!(chemin));
-    garder_les_reglages(&etat, &Value::Object(suivant)).await?;
-    let vue = etat.moteur_python.vue_installation(Path::new(&chemin)).await;
-    Ok(json(StatusCode::OK, &vue))
 }
 
 /// `POST /api/studio/preset` : « Enregistrer » du Studio, les réglages d'un modèle gardés à part de son workflow.

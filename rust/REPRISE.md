@@ -3,7 +3,7 @@
 Ce document est écrit pour quelqu'un qui n'a pas suivi le chantier : une personne, ou une autre IA. Il dit ce qui est
 fait, ce qui reste, comment vérifier, et les pièges déjà rencontrés.
 
-État au 16/12/2026. Les trois lignes marquées **EN COURS** étaient en train de se faire au moment d'écrire.
+État au 16/12/2026. Les lignes marquées **EN COURS** étaient en train de se faire au moment d'écrire.
 
 ## En deux minutes
 
@@ -11,15 +11,9 @@ Moodix crée des images, des vidéos et des sons sur l'ordinateur, avec un chat 
 Node.js ; il est réécrit en Rust. **Tout l'ancien serveur est porté**, la fenêtre et le serveur forment un seul programme,
 et un installeur à part existe. La page (`public/`, JavaScript) et le moteur d'images (`runner/`, Python) sont gardés.
 
-- **Branche : `moodix-rust`.** Elle n'a JAMAIS été envoyée sur GitHub : elle n'existe que sur cet ordinateur.
+- **Branche : `moodix-rust`**, sur GitHub depuis le 16/12/2026.
 - **`main` n'a pas bougé** : c'est l'ancien Moodix (0.6.947), complet et fonctionnel.
 - L'ancien code Node est encore dans la branche, à côté du nouveau. Il sert de référence et part en dernier.
-
-**La première chose à faire : mettre la branche à l'abri** (elle est sur un seul disque) :
-
-```
-git push -u origin moodix-rust
-```
 
 ## Ce qui est fait
 
@@ -36,10 +30,10 @@ git push -u origin moodix-rust
 | Deux cartes graphiques, une par moteur | Fait, essayé avec de fausses cartes seulement |
 | Installeur : installer, réparer, désinstaller, mises à jour signées | Fait sous Windows et Linux (sans fenêtre) |
 | Nouvel installeur selon la maquette (un seul parcours) | **EN COURS** |
-| Page qui ne remplit pas la fenêtre au premier lancement ; retrait de l'ancien parcours d'installation | **EN COURS** |
+| Page toujours à la taille de la fenêtre ; ancien parcours d'installation retiré de Moodix | Fait. Ce qui avait changé la taille chez le propriétaire n'est pas connu : à confirmer par un premier lancement depuis l'installeur |
 | Chat : un personnage ou un lieu de la Distribution cité sans image | **EN COURS** |
 
-Vérifié à la dernière réunion : 890 essais Rust sous Windows, 885 sous Linux (avant les derniers ajouts), et les 441 étapes
+Vérifié à la dernière réunion : 889 essais Rust sous Windows, 885 sous Linux (avant les derniers ajouts), et les 441 étapes
 du contrôle d'interface sur l'ancien ET le nouveau serveur.
 
 Mesuré (ancien → Rust) : ouverture 1,1 → 0,8 s ; mémoire du serveur 116 → 54 Mo ; vitesse de création identique (c'est la
@@ -63,6 +57,8 @@ carte qui travaille).
 - La voix (son modèle ZONOS3 n'était pas installé) ; un vrai service distant payant.
 
 ### Petits défauts connus
+- L'ancienne suite `npm test` a 8 échecs (`check-ui-passed`, `work-miniature`, `launcher`…) : elle part avec Node.
+- Sans modèle de chat choisi, la boîte dit seulement « Aucun LLM » ; l'explication n'arrive qu'au premier envoi.
 - Le catalogue des modèles de chat à télécharger est vide (`rust/crates/moodix-models/donnees/llm-advice.json`). Piste : les
   Gemma 4 QAT publiés par Google (Apache 2.0). Les mesurer d'abord avec `rust/juge/banc/` (23 demandes ; Qwen3.5 9B : 58 à 59
   bonnes réponses sur 69).

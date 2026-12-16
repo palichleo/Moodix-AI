@@ -202,7 +202,6 @@ codes! {
     ChoixHistoriqueInvalide => "choix-historique-invalide", 400;
     ReglagesInterfaceInvalides => "reglages-interface-invalides", 400;
     WatermarkInvalide => "watermark-invalide", 400;
-    EtatPremierLancementInvalide => "etat-premier-lancement-invalide", 400;
     // La reprise de l'ancien dossier.
     RepriseSourceIntrouvable => "reprise-source-introuvable", 400;
     RepriseBaseExistante => "reprise-base-existante", 409;
@@ -588,7 +587,6 @@ codes! {
     BoucleRienARegenerer => "boucle-rien-a-regenerer", 400;
     BoucleIdentifiantDeSortie => "boucle-identifiant-de-sortie", 400;
     BoucleIndexDeSortie => "boucle-index-de-sortie", 400;
-    BoucleCreationPasEncore => "boucle-creation-pas-encore", 503;
     BoucleCreationRemplacee => "boucle-creation-remplacee", 500;
     GalerieAnalyseInvalide => "galerie-analyse-invalide", 400;
     CopiesAnalyseInvalides => "copies-analyse-invalides", 400;
@@ -668,7 +666,6 @@ codes! {
     VersionIllisible => "version-illisible", 400;
     VersionInvalide => "version-invalide", 400;
     ModeleNonFourni => "modele-non-fourni", 404;
-    DossierModelesInvalide => "dossier-modeles-invalide", 400;
     ParametresGenerationInvalides => "parametres-generation-invalides", 400;
     CheminGenerationInvalide => "chemin-generation-invalide", 400;
     CheminAbsoluRequis => "chemin-absolu-requis", 400;

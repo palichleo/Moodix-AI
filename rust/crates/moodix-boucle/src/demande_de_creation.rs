@@ -89,6 +89,70 @@ async fn arguments_d_aplomb(lu: &Lecture<'_>, nom: &str, arguments: &mut String)
     Ok(())
 }
 
+/// Le message d'un remplacement qui ne dit ni la vidéo ni le personnage.
+const SOURCE_ET_PERSONNAGE: &str =
+    "Donne la vidéo à suivre (source) et le personnage : son image (reference), ou sa description (character).";
+/// Ce que la description d'un personnage garde au plus.
+const DESCRIPTION: usize = 600;
+
+/// Un personnage à mettre dans une vidéo, sans son image : l'application la fait d'abord, l'utilisateur la garde ou
+/// en fait refaire une, puis le remplacement part avec elle (`kind: character`). Son prompt est écrit dans le Studio
+/// une fois l'image gardée, d'après la vidéo et elle : écrit ici d'après des mots, la personne de la vidéo prêtait
+/// ses vêtements au personnage.
+async fn personnage_sans_image(
+    lu: &Lecture<'_>,
+    natif: Value,
+    mut donne: serde_json::Map<String, Value>,
+    conversation: &str,
+) -> Result<Option<Demande>, Probleme> {
+    let ecrit = donne.get("character").filter(|c| moodix_store::js::vrai(Some(c)));
+    let mut decrit = ecrit
+        .map(|c| moodix_agent::passages::texte::trim(&moodix_agent::valeur::dit(Some(c))).to_string())
+        .unwrap_or_default();
+    if decrit.is_empty() {
+        decrit = moodix_agent::passages::scene::personnage_de(donne.get("prompt").unwrap_or(&Value::Null));
+    }
+    let source = donne.get("source").cloned().unwrap_or(Value::Null);
+    if moodix_agent::passages::texte::longueur(&decrit) < 3 || !source.is_object() {
+        return refuser(
+            natif,
+            Probleme::new(Code::BoucleDit)
+                .avec("message", SOURCE_ET_PERSONNAGE)
+                .statut(400),
+        );
+    }
+    // Son workflow manque d'un fichier : dit d'abord, avant qu'une image ne soit faite pour lui.
+    match lu.creations.fichier_manquant(&natif).await {
+        Ok(Some(manque)) => {
+            return Ok(Some(Demande::Creation {
+                appel: natif,
+                json: manque,
+            }));
+        }
+        Ok(None) => {}
+        Err(probleme) => return refuser(natif, probleme),
+    }
+    donne.shift_remove("character");
+    let prompt = donne
+        .get("prompt")
+        .filter(|p| moodix_store::js::vrai(Some(p)))
+        .map(|p| moodix_agent::valeur::dit(Some(p)))
+        .unwrap_or_else(|| decrit.clone());
+    donne.insert("prompt".into(), json!(moodix_agent::passages::texte::trim(&prompt)));
+    let taille = lu.creations.taille_de_la_source(&source, conversation).await;
+    let json = json!({
+        "kind": "character",
+        "call": natif,
+        "character": moodix_agent::passages::texte::couper(&decrit, DESCRIPTION),
+        "imagePrompt": moodix_agent::passages::scene::prompt_du_personnage(&json!(decrit)),
+        "sourceSize": taille,
+        "replace": Value::Object(donne),
+        // Ce que l'utilisateur a demandé, pour le prompt écrit une fois l'image gardée.
+        "asked": moodix_agent::passages::scene::demande_depuis(lu.page),
+    });
+    Ok(Some(Demande::Personnage { appel: natif, json }))
+}
+
 /// Ce que l'appel de création demande à la boucle.
 pub async fn lire(lu: Lecture<'_>, appel: &crate::appels::Appel) -> Result<Option<Demande>, Probleme> {
     let nom = appel.nom.clone();
@@ -179,20 +243,37 @@ pub async fn lire(lu: Lecture<'_>, appel: &crate::appels::Appel) -> Result<Optio
             Probleme::new(Code::BoucleDit).avec("message", message).statut(400),
         );
     }
-    if nom == "replace_character" {
-        // Le personnage d'une vidéo sans son image, et le prompt écrit d'après les images : pas encore au serveur.
-        let donne = moodix_agent::json::lire(&arguments_de(&natif));
-        let sans_image = donne
-            .as_ref()
-            .is_none_or(|d| d.get("reference").is_none_or(Value::is_null));
-        if sans_image {
-            return refuser(natif, Probleme::new(Code::BoucleCreationPasEncore));
+    let mut natif = natif;
+    if nom == "replace_character"
+        && let Some(Value::Object(mut donne)) = moodix_agent::json::lire(&arguments_de(&natif))
+    {
+        let sans_image = donne.get("reference").is_none_or(Value::is_null);
+        // Un changement demandé pour un remplacement déjà fait (la même vidéo, sans personnage) : son personnage reste,
+        // l'image que l'utilisateur a gardée.
+        let nomme = donne
+            .get("character")
+            .filter(|c| !c.is_null())
+            .is_some_and(|c| !moodix_agent::passages::texte::trim(&moodix_agent::valeur::dit(Some(c))).is_empty());
+        if sans_image
+            && !nomme
+            && let Some(encore) = moodix_agent::passages::scene::dernier_remplacement(
+                lu.page,
+                donne.get("source").unwrap_or(&Value::Null),
+            )
+        {
+            donne.insert("source".into(), encore.get("source").cloned().unwrap_or(Value::Null));
+            donne.insert(
+                "reference".into(),
+                encore.get("reference").cloned().unwrap_or(Value::Null),
+            );
+            natif["function"]["arguments"] = json!(moodix_core::json::ecrire(&Value::Object(donne.clone())));
+        } else if sans_image {
+            return personnage_sans_image(&lu, natif, donne, &conversation).await;
         }
     }
     // Un personnage mis dans une vidéo avec son image : son prompt écrit d'après la vidéo et elle, que le modèle n'a
     // plus sous les yeux ; sinon gardé tel qu'il l'a écrit, et dit.
     let mut scene: Option<Result<(), String>> = None;
-    let mut natif = natif;
     if nom == "replace_character"
         && let Some(Value::Object(mut donne)) = moodix_agent::json::lire(&arguments_de(&natif))
     {

@@ -301,7 +301,7 @@ fn meme_paire(llm: &Llm, config: &Value) -> bool {
 }
 
 /// Retire un LLM. Celui que config.json fait tourner : ses chemins sont vidés d'abord (rétablis si le retrait
-/// échoue) ; une installation d'avant le premier lancement n'est alors pas prise pour un premier lancement.
+/// échoue).
 async fn retirer(State(etat): State<Etat>, requete: Request) -> Resultat {
     let entree = corps_objet(requete).await?;
     let _place = tenir_le_modele(&etat).await?;
@@ -321,13 +321,6 @@ async fn retirer(State(etat): State<Etat>, requete: Request) -> Resultat {
     let actif = candidat.as_ref().is_some_and(|llm| meme_paire(llm, &avant));
     let mut config = avant.clone();
     if actif {
-        let preferences = reglage(&etat, Cle::Preferences, || json!({ "saveHistory": true })).await?;
-        let moteur = avant.get("enginePath").and_then(Value::as_str).unwrap_or_default();
-        if preferences.get("setup").is_none_or(|setup| !vrai_js(setup)) && !moteur.is_empty() {
-            let mut suivantes = preferences.as_object().cloned().unwrap_or_default();
-            suivantes.insert("setup".into(), json!("done"));
-            reglages::ecrire(&etat.base, Cle::Preferences, &Value::Object(suivantes)).await?;
-        }
         if let Value::Object(objet) = &mut config {
             objet.insert("modelPath".into(), json!(""));
             objet.insert("projectorPath".into(), json!(""));
@@ -361,16 +354,6 @@ async fn retirer(State(etat): State<Etat>, requete: Request) -> Resultat {
             "status": crate::routes::systeme::statut(&etat),
         }),
     ))
-}
-
-fn vrai_js(valeur: &Value) -> bool {
-    match valeur {
-        Value::Null => false,
-        Value::Bool(vrai) => *vrai,
-        Value::Number(nombre) => nombre.as_f64().is_some_and(|n| n != 0.0),
-        Value::String(texte) => !texte.is_empty(),
-        Value::Array(_) | Value::Object(_) => true,
-    }
 }
 
 /// Le LLM local choisi : config.json prend ses chemins et sa mémoire (celle d'avant pour un LLM jamais réglé).

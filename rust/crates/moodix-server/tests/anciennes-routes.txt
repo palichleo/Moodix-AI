@@ -106,11 +106,6 @@ POST /api/history/erase
 POST /api/history/clear
 POST /api/takes/restore
 POST /api/takes/erase
-GET /api/setup
-POST /api/setup/python
-POST /api/setup/folder
-GET /api/shortcut
-POST /api/shortcut
 GET /api/updates
 GET /api/updates/install
 POST /api/updates/install

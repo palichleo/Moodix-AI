@@ -6,7 +6,7 @@
 // MOODIX_JUGE_MODELES : un dossier de modèles où les workflows livrés trouvent leurs fichiers (lu seulement) ; sans lui,
 // les coupures d'une création sont passées. Le faux moteur Python fait chaque image : la carte n'est pas touchée.
 import { spawn } from 'node:child_process';
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -94,7 +94,22 @@ const MODELES = process.env.MOODIX_JUGE_MODELES ?? '';
 if (MODELES) {
   // Chaque vidéo faite est regardée par le modèle (sa planche, cas 21).
   const reglages = join(dossiers.donnees, 'generation.json');
-  await writeFile(reglages, JSON.stringify({ ...JSON.parse(await readFile(reglages, 'utf8')), modelsDir: MODELES, reviewVideos: true }));
+  // Le tokenizer du repérage de SCAIL-2 (le remplacement d'un personnage, cas 23-26) dans un dossier à part : les
+  // modèles de l'utilisateur ne l'ont pas toujours, le faux moteur ne le lit pas (celui de CLIP en petit).
+  const tokenizers = join(racine, 'tokenizers'),
+    clip = join(tokenizers, 'clip_tokenizer');
+  await mkdir(clip, { recursive: true });
+  for (const [nom, contenu] of [
+    ['merges.txt', '#version: 0.2\ni n\n'],
+    ['special_tokens_map.json', '{"bos_token":"<|startoftext|>","eos_token":"<|endoftext|>"}'],
+    ['tokenizer_config.json', '{"model_max_length":77}'],
+    ['vocab.json', '{"in</w>":0,"<|startoftext|>":49406,"<|endoftext|>":49407}'],
+  ])
+    await writeFile(join(clip, nom), contenu);
+  await writeFile(
+    reglages,
+    JSON.stringify({ ...JSON.parse(await readFile(reglages, 'utf8')), modelsDir: MODELES, reviewVideos: true, tokenizerRoot: tokenizers }),
+  );
 }
 // Un modèle qui voit : un projecteur (factice) à côté de lui.
 {
@@ -448,6 +463,87 @@ else {
       verifier('… arrêtée pendant qu’elle se fait : le tour s’arrête, envoyée une fois, sa ligne gardée', fin.etat === 'interrompu' && dit.status === 'cancelled' && envoyees() === 2 && (await registre()).sort().join() === 'done,unknown', `${fin.etat} ${dit.status} ${envoyees()} ${await registre()}`);
     }
     await api.lire('/api/capabilities/default', { usage: 'video', model: null });
+  }
+  // 23-26. Un personnage mis dans une vidéo sans son image, la page fermée : son image faite seule, la vérification
+  // attend dans le tour ; le serveur tué pendant qu'elle attend, elle attend encore ; « Autre image » en fait une
+  // seconde, « OK » propose le remplacement (qui n'attend que « Générer »), fait avec l'image gardée ; un message envoyé
+  // pendant la vérification l'annule.
+  {
+    await api.lire('/api/start', {});
+    await pret();
+    await seules(false);
+    const conversation = numero(8);
+    // La vidéo où mettre le personnage : la prise 1 de la conversation, faite comme le Studio la fait.
+    const video = (
+      await api.lire('/api/tools/action', {
+        name: 'create_video',
+        conversationId: conversation,
+        studio: true,
+        project: 'inbox',
+        arguments: { prompt: 'A man walks along a beach at dawn, waves behind him, ' + DETAILS, seed: 5 },
+      })
+    ).corps;
+    await api.lire('/api/tools/execute', { requestId: video?.requestId, approvalToken: video?.approvalToken, permission: 'once', studio: true });
+    await finDeCreation();
+    // Son numéro dans le projet (les cas d'avant y ont fait leurs prises).
+    const clip = (await api.lire(`/api/gallery/${conversation}`)).corps?.runs?.[0]?.outputs?.[0]?.take;
+    const personnage = `Mets un robot à la place de l’homme dans la prise ${clip}. {{appel:replace_character:${JSON.stringify({
+      source: { take: clip },
+      character: 'An old rusty robot with round glowing eyes, long thin metal arms and a dented chest plate',
+      prompt: 'The man walking along the beach is replaced by the character, same walk, same camera, same light, ' + DETAILS + ', the camera moves slowly and smoothly, steady pace, no cuts',
+    })}}}`;
+    const verification = async id => {
+      for (let essai = 0; essai < 300; essai++) {
+        const vue = (await api.lire(`/api/tours/${id}`)).corps;
+        if (vue?.attente?.verifier?.id || ['fini', 'echec', 'interrompu'].includes(vue?.etat)) return vue;
+        await pause(200);
+      }
+      return null;
+    };
+    const { corps: tour } = await api.tour(conversation, personnage);
+    const premiere = await verification(tour.id);
+    if (!premiere?.attente?.verifier) {
+      // Le remplacement d'un personnage manque d'un fichier dans ces modèles (sa carte de téléchargement) : passé.
+      console.log(`le remplacement d’un personnage n’est pas prêt avec ces modèles (${premiere?.etat}) : les cas 23-26 sont passés.`);
+    } else {
+      verifier('un personnage sans image, la page fermée : son image se fait seule, la vérification attend', premiere.etat === 'attente' && (await prises(conversation)) === 2, `${premiere.etat} ${await prises(conversation)}`);
+      await serveur.tuer();
+      serveur = await relancer(dossiers);
+      api = client(serveur);
+      await api.lire('/api/start', {});
+      await pret();
+      const reprise = await verification(tour.id);
+      verifier('… le serveur tué pendant la vérification : elle attend encore, la même image', reprise?.etat === 'attente' && reprise.attente.verifier.id === premiere.attente.verifier.id, reprise?.etat);
+      await api.lire(`/api/tours/${tour.id}/reponse`, { personnage: { decision: 'again', prompt: 'A small rusty robot, full figure, plain grey background' } });
+      let seconde = null;
+      for (let essai = 0; essai < 300 && !(seconde?.attente?.verifier && seconde.attente.verifier.id !== premiere.attente.verifier.id); essai++) {
+        seconde = (await api.lire(`/api/tours/${tour.id}`)).corps;
+        await pause(200);
+      }
+      verifier('… « Autre image » : une seconde image, d’après le prompt donné, à vérifier', seconde?.attente?.verifier?.prompt === 'A small rusty robot, full figure, plain grey background', seconde?.attente?.verifier?.prompt);
+      await api.lire(`/api/tours/${tour.id}/reponse`, { personnage: { decision: 'ok', prompt: '' } });
+      let remplacement = null;
+      for (let essai = 0; essai < 300 && !remplacement?.attente?.requestId; essai++) {
+        remplacement = (await api.lire(`/api/tours/${tour.id}`)).corps;
+        await pause(200);
+      }
+      await pause(4000);
+      const encore = (await api.lire(`/api/tours/${tour.id}`)).corps;
+      verifier('… « OK » : le remplacement proposé avec l’image gardée, il attend « Générer »', encore?.etat === 'attente' && encore.attente?.scene && JSON.stringify(encore.attente.call ?? {}).includes(seconde.attente.verifier.id), `${encore?.etat} ${encore?.fin?.erreur ?? ''}`);
+      if (encore?.attente) await api.lire(`/api/tours/${tour.id}/reponse`, { decision: 'execute', requestId: encore.attente.requestId, approvalToken: encore.attente.approvalToken, permission: 'once', studio: true });
+      const fin = await api.attendre(tour.id, ['fini', 'echec', 'interrompu'], 120000);
+      const dit = await resultat(conversation);
+      verifier('… fait : le tour finit, le résultat dit l’image du personnage', fin.etat === 'fini' && dit.status === 'success' && dit.character_image?.output === seconde.attente.verifier.id, `${fin.etat} ${dit.status} ${JSON.stringify(dit.character_image)}`);
+      // Un message pendant la vérification : le remplacement est annulé, le message part.
+      const { corps: autre } = await api.tour(conversation, personnage);
+      const attend = await verification(autre.id);
+      const message = await api.tour(conversation, 'Finalement, non.');
+      const annule = await api.attendre(autre.id, ['fini', 'echec', 'interrompu']);
+      const lue = (await api.lire(`/api/history/${conversation}`)).corps;
+      const annulation = (lue?.messages ?? []).find(m => m.role === 'tool' && m.content.includes('a annulé le remplacement'));
+      verifier('un message pendant la vérification l’annule, et part', attend?.etat === 'attente' && message.statut === 202 && annule.etat === 'fini' && Boolean(annulation), `${attend?.etat} ${message.statut} ${annule.etat}`);
+      await api.attendre(message.corps.id, ['fini', 'echec', 'interrompu']);
+    }
   }
   // 22. Une image de cet ordinateur après une création cloud : suivie jusqu'à sa fin. La création cloud finie passait
   // devant elle dès qu'elle était faite (`/api/tools/job`), et le tour la disait « remplacée par une autre tâche ».

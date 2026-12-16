@@ -121,14 +121,36 @@ pub enum Attente {
     },
     /// Une proposition de création : « Générer », « Refuser », ou partie seule. Gardée avec son jeton.
     Creation { appel: String, demande: Value },
+    /// L'image d'un personnage faite pour un remplacement, à vérifier dans le Studio : « OK », « Autre image »,
+    /// « Annuler ».
+    Personnage { appel: String, fiche: Value },
 }
 
 impl Attente {
     pub fn appel(&self) -> &str {
         match self {
-            Attente::SurPrises { appel, .. } | Attente::Creation { appel, .. } => appel,
+            Attente::SurPrises { appel, .. } | Attente::Creation { appel, .. } | Attente::Personnage { appel, .. } => {
+                appel
+            }
         }
     }
+}
+
+/// Un personnage mis dans une vidéo sans son image (`replaceWithCharacter`), où il en est : gardé dans le tour pour
+/// reprendre après un arrêt.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Personnage {
+    /// L'appel du modèle, et ce que la page en recevait (`kind: character`).
+    pub appel: String,
+    pub demande: Value,
+    /// Le prompt de son image (« Autre image » le change).
+    pub prompt: String,
+    /// Les images faites jusque-là.
+    pub essais: u32,
+    /// L'image gardée (« OK ») : le remplacement se fait avec elle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
 }
 
 /// Les compteurs et les drapeaux de la boucle (`allowTools`, `iterations`, `invalidCalls`, `resourceReads`…).
@@ -231,6 +253,9 @@ pub struct Donnees {
     /// La vidéo dont Moodix écrit les mots, sa carte à venir (`planFor`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan: Option<crate::conduite::creation::Plan>,
+    /// Le personnage dont l'image se fait, se vérifie, ou qui se met dans la vidéo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub personnage: Option<Personnage>,
 }
 
 #[cfg(test)]

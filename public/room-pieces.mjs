@@ -1,7 +1,6 @@
 /**
- * (0.6.653) The pieces of the room, drawn once for the two places that show them (parametres-refonte-maquette.md,
- * « Interface », that Léo finds perfect): Paramètres › Interface, and « Choisissez votre salle » of the first launch
- * (first-launch.mjs), so that they can no longer differ.
+ * (0.6.653) The pieces of the room in Paramètres › Interface (parametres-refonte-maquette.md, « Interface », that Léo
+ * finds perfect).
  *
  * - FOND: each room is a small screen of Moodix in its colours (its bar, a bubble, the box and its accent), drawn
  *   with the room's own colours (moodix.css, `.room-sample[data-room]`, the same rules as the page's).
@@ -12,7 +11,7 @@
  *
  * Each piece is a real button: a radio of its group, its name under it, reachable at the keyboard.
  */
-export const ROOM_NAMES = {
+const ROOM_NAMES = {
   salle: 'Salle',
   ecran: 'Écran éteint',
   nuit: 'Nuit américaine',
@@ -20,7 +19,7 @@ export const ROOM_NAMES = {
   tirage: 'Tirage',
   lavande: 'Lavande',
 };
-export const LIGHTING_NAMES = { prise: 'Dernière prise', irisee: 'Irisée' };
+const LIGHTING_NAMES = { prise: 'Dernière prise', irisee: 'Irisée' };
 export const LIGHT_NAMES = { plusieurs: 'Plusieurs sources', une: 'Une source', discret: 'Discret' };
 
 /** The light of the last take on the page (room.mjs, `.room-glow`): what « Dernière prise » shows, or nothing. */

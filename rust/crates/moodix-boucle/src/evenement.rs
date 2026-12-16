@@ -50,6 +50,10 @@ pub enum EvenementTour {
     Proposition { demande: Value },
     /// Une phrase pour l'utilisateur, hors du message (`notice`).
     Avertir { message: String },
+    /// L'image d'un personnage à vérifier dans le Studio (sa fiche) : « OK », « Autre image », « Annuler ».
+    VerifierPersonnage { fiche: Value },
+    /// Le tour finit sur ce que l'application a fait, sans un mot de Moodix (le remplacement d'un personnage).
+    Complet {},
 }
 
 impl EvenementTour {
@@ -170,8 +174,15 @@ mod essais {
                 EvenementTour::Avertir { message: "m".into() },
                 json!({"quoi": "avertir", "message": "m"}),
             ),
+            (
+                EvenementTour::VerifierPersonnage {
+                    fiche: json!({"id": "p"}),
+                },
+                json!({"quoi": "verifier-personnage", "fiche": {"id": "p"}}),
+            ),
+            (EvenementTour::Complet {}, json!({"quoi": "complet"})),
         ];
-        assert_eq!(vus.len(), 18);
+        assert_eq!(vus.len(), 20);
         for (evenement, attendu) in vus {
             let mut complet = json!({"id": "t1", "conversationId": "c1"});
             if let (Some(objet), Value::Object(champs)) = (complet.as_object_mut(), attendu) {

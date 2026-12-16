@@ -98,10 +98,6 @@ async fn un_programme_de_travail_ne_se_met_pas_a_jour() {
     let installer = demander(&lance, "POST /api/updates/install", &entetes, r#"{"session":{}}"#).await;
     assert_eq!(installer.statut, 409);
     assert_eq!(installer.json()["code"], "mise-a-jour-non-installe");
-    let raccourci = demander(&lance, "GET /api/shortcut", &entetes, "").await;
-    assert_eq!(raccourci.json(), json!({ "available": false, "exists": false }));
-    let faire = demander(&lance, "POST /api/shortcut", &entetes, "{}").await;
-    assert_eq!(faire.statut, 409);
     let bref = demander(&lance, "GET /api/bootstrap?brief=1", &[], "").await;
     assert_eq!(bref.json()["updating"], json!(false));
     assert_eq!(bref.json()["updateNonce"], json!(""));

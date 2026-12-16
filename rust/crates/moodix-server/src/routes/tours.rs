@@ -20,7 +20,7 @@ use serde_json::{Map, Value, json};
 use moodix_agent::formulation::Formulation;
 use moodix_agent::passages::demande::{Demander, EtatModele as EtatDuPassage, Reponse as ReponseDuPassage};
 use moodix_boucle::conduite::creation::Decision;
-use moodix_boucle::conduite::{Boucle, ModeleActuel, Modeles, Nouveau, Reponse, Services};
+use moodix_boucle::conduite::{Boucle, ModeleActuel, Modeles, Nouveau, Reponse, Services, Verdict};
 use moodix_boucle::contexte::{self, CatalogueDuChat, VueDuModele};
 use moodix_boucle::creations::{Accord, Contexte as ContexteDeCreation, Creations, Reglages};
 use moodix_boucle::local::ModeleLocal;
@@ -287,6 +287,61 @@ impl Creations for CreationsDuServeur {
                 tokio::time::sleep(std::time::Duration::from_millis(300)).await;
             }
             crate::routes::agent::faire_les_copies(&etat, conversation, &id).await
+        }
+        .boxed()
+    }
+
+    fn fichier_manquant<'a>(&'a self, appel: &'a Value) -> BoxFuture<'a, Result<Option<Value>, Probleme>> {
+        async move { self.etat()?.createur.fichier_manquant(appel).await }.boxed()
+    }
+
+    fn taille_de_la_source<'a>(&'a self, source: &'a Value, conversation: &'a str) -> BoxFuture<'a, Option<Value>> {
+        async move {
+            let etat = self.etat().ok()?;
+            etat.createur.taille_d_une_source(source, conversation).await
+        }
+        .boxed()
+    }
+
+    fn taille_de_l_image<'a>(&'a self, video: &'a Value) -> BoxFuture<'a, Option<Value>> {
+        async move {
+            let etat = self.etat().ok()?;
+            crate::routes::creation::taille_de_l_image_du_studio(&etat, video).await
+        }
+        .boxed()
+    }
+
+    fn proposer_a_la_main<'a>(
+        &'a self,
+        nom: &'a str,
+        arguments: Value,
+        conversation: &'a str,
+        projet: &'a str,
+    ) -> BoxFuture<'a, Result<Value, Probleme>> {
+        async move {
+            let etat = self.etat()?;
+            // Comme une action du Studio (`/api/tools/action`) : la conversation dans son projet, la main de
+            // l'utilisateur (un workflow qu'il n'offre pas à Moodix AI reste le sien).
+            if !moodix_agent::passages::studio::STUDIO_VERBES.contains(&nom) || !arguments.is_object() {
+                return Err(Probleme::new(Code::ActionInconnue));
+            }
+            let projet = if moodix_store::js::projet_valide(projet) {
+                projet
+            } else {
+                moodix_store::projets::INBOX
+            };
+            etat.session.nommer_projet(conversation, projet);
+            etat.createur
+                .proposer(
+                    &[crate::routes::creation::appel_a_la_main(nom, &arguments)],
+                    moodix_create::demande::Contexte {
+                        conversation: conversation.to_string(),
+                        tour: uuid::Uuid::new_v4().to_string(),
+                        a_la_main: true,
+                        ..moodix_create::demande::Contexte::default()
+                    },
+                )
+                .await
         }
         .boxed()
     }
@@ -586,6 +641,26 @@ async fn repondre(State(etat): State<Etat>, Path(id): Path<String>, requete: Req
             vue["record"] = crate::routes::creation::vue_de_prise(&etat, &fiche).await;
         }
         return Ok(json(StatusCode::ACCEPTED, &vue));
+    }
+    // L'image d'un personnage vérifiée dans le Studio : `{decision: ok | again | cancel, prompt}`.
+    if let Some(dit) = entree.get("personnage") {
+        let verdict = dit
+            .get("decision")
+            .and_then(Value::as_str)
+            .and_then(Verdict::depuis)
+            .ok_or_else(|| Probleme::new(Code::BoucleDemandeInvalide))?;
+        let prompt = dit
+            .get("prompt")
+            .and_then(Value::as_str)
+            .map(|p| moodix_agent::passages::texte::trim(p).to_string())
+            .unwrap_or_default();
+        return Ok(json(
+            StatusCode::OK,
+            &etat
+                .boucle()
+                .repondre(&id, Reponse::Personnage { verdict, prompt })
+                .await?,
+        ));
     }
     let dit = entree
         .get("said")

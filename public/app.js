@@ -59,7 +59,6 @@ import { setupLlmAdd } from './llm-add.mjs';
 import { setupModelChoice } from './model-choice.mjs';
 import { setupPromptExamples } from './prompt-examples.mjs';
 import { runSeries } from './image-series.mjs';
-import { setupFirstLaunch } from './first-launch.mjs';
 import { missingFileCard } from './missing-file.mjs';
 import { setupGlassSelects } from './glass-menu.mjs';
 import { reflection, thoughtTime } from './reflection.mjs';
@@ -1344,51 +1343,6 @@ function updatePanel(step, text = '') {
   $('update-failure-text').textContent = failed ? text : '';
 }
 
-let firstLaunch = null;
-/**
- * (0.6.591) The first launch, a page of its own (first-launch.mjs), made once: the model chosen there is saved as
- * Paramètres does, and the room as Paramètres › Interface keeps it.
- */
-function firstLaunchPage() {
-  firstLaunch ??= setupFirstLaunch({
-    api,
-    node,
-    icon,
-    host: $('first-launch'),
-    config: () => state.config,
-    status: () => state.status ?? {},
-    onConfig: (config, models) => {
-      state.config = config;
-      if (models) state.models = models;
-      updateControls();
-    },
-    onStatus: status => {
-      state.status = status;
-      updateControls();
-    },
-    room: () => state.roomPreferences ?? {},
-    // The room chosen there: Paramètres › Interface opens on it.
-    onRoom: preferences => {
-      state.roomPreferences = { room: preferences.room, watermark: preferences.watermark };
-      interfaceUI.load(preferences.room, preferences.watermark);
-    },
-    // « Commencer »: the page of every day, and the model loads.
-    onDone: () => {
-      state.setup = 'done';
-      state.setupOpen = false;
-      updateControls();
-      api('start', {})
-        .then(response => response.json())
-        .then(status => {
-          state.status = status;
-          updateControls();
-          $('prompt').focus();
-        })
-        .catch(error => notice(error.message));
-    },
-  });
-  return firstLaunch;
-}
 function updateControls() {
   const s = state.status;
   projectUI.sync();
@@ -1529,18 +1483,6 @@ function updateControls() {
       : 'Interrompre la réponse';
   // The model loading under a message sent: « EN ATTENTE » and « Annuler », in words (51).
   $('cancel').classList.toggle('is-word', Boolean(state.waitingForModel));
-  // (0.6.591) The first launch, a page of its own (first-launch.mjs): no model of chat yet, or a first launch under
-  // way at an earlier launch; kept until « Commencer ». Nothing of the bar meanwhile (moodix.css).
-  // (0.6.601) Decided once, at the start of the page, and kept until « Commencer »: a model removed later in the
-  // settings is no first launch (it showed over them). A remote model chosen (remote-llm-ui.mjs) needs neither engine
-  // nor file.
-  if (state.booted) {
-    const open = (state.setupOpen ??=
-      state.setup === 'open' ||
-      (state.setup !== 'done' && !s.remote && !(state.config.enginePath && state.config.modelPath)));
-    document.body.dataset.setup = open ? 'open' : 'done';
-    if (open) firstLaunchPage().sync(true, { resume: state.setup === 'open' });
-  }
   $('cancel').setAttribute('aria-label', cancelLabel);
   $('cancel').title = cancelLabel;
   // The model and its reflection, chosen in the bar of the chat (model-choice.mjs): never while it answers.
@@ -3085,7 +3027,7 @@ async function eraseFromTrash(item, row = null) {
 }
 
 function openSettings() {
-  if ($('settings').open || state.setupOpen) return;
+  if ($('settings').open) return;
   filePickerController?.abort();
   workflowsUI.cancelSettings();
   const session = (state.settingsSession = (state.settingsSession || 0) + 1);
@@ -6102,6 +6044,31 @@ async function creationOfTurn({ view, request, tourId, talkId, signal, fromStudi
  */
 const toursUI = {
   creation: args => creationOfTurn(args),
+  /**
+   * A step of the application itself in a turn (the image of a character, then the replacement with it), shown as
+   * replaceWithCharacter showed it (runForTurn); decided by the turn. Its failure is the server's to say.
+   */
+  async etape({ view, request, tourId, talkId, signal, words = '' }) {
+    const character = request.purpose === 'character';
+    try {
+      return await runForTurn(request, {
+        view,
+        signal,
+        auto: character,
+        talkId,
+        said: character ? '' : words,
+        purpose: character ? 'character' : '',
+        decide: body => api(`tours/${tourId}/reponse`, body),
+      });
+    } catch (error) {
+      return { failed: true, error: error.message };
+    }
+  },
+  /** The image of a character checked in the Studio of its conversation (« OK », « Autre image », « Annuler »). */
+  async verifierPersonnage({ record, talkId, signal }) {
+    await backHere(talkId, signal);
+    return state.studio.checkCharacter(record, signal);
+  },
   /** The creation of a turn made while this page was away (reloaded): its card, followed to its end, as take-recovery did. */
   async suivre({ view, request, talkId }) {
     view.generation = true;
@@ -6276,9 +6243,10 @@ alignConversation();
  * A proposal of the application itself in a chat turn (the image of a character, then its
  * replacement): set in the Studio by the pointer and started at once, followed by a card in the
  * conversation. Returns the result, as for a creation of the chat. `said`, `purpose`: what the Studio
- * says of it at the top of its screen meanwhile (0.6.95, studio.mjs propose).
+ * says of it at the top of its screen meanwhile (0.6.95, studio.mjs propose). (Rust server) `decide`: the turn the
+ * server leads decides it (`/api/tours/{id}/reponse`), as tours.mjs does for any proposal.
  */
-async function runForTurn(proposal, { view, signal, auto = false, talkId = state.conversationId, said = '', purpose = '' }) {
+async function runForTurn(proposal, { view, signal, auto = false, talkId = state.conversationId, said = '', purpose = '', decide = null }) {
   // The image of a character starts at once (the user checks it right after); the video itself
   // starts alone only as the settings of the Studio's agent say (16/11), else on « Générer ».
   if (auto) proposal.autoAllow = true;
@@ -6301,6 +6269,12 @@ async function runForTurn(proposal, { view, signal, auto = false, talkId = state
         review: false,
         reviewImages: false,
         conversationId: talkId,
+        ...(decide
+          ? {
+              execute: body => decide({ decision: 'execute', ...body }),
+              decline: decision => decide({ decision, requestId: proposal.requestId }),
+            }
+          : {}),
         approve: async (asked, abort) => {
           // Left again before its answer: set when the user is back in its conversation.
           await backHere(talkId, abort);
@@ -8302,8 +8276,6 @@ $('library-open').onclick = () => goTo('library', () => showLibrary());
  * Pellicule).
  */
 function goHome(chosen = null) {
-  // (0.6.591) Nothing on the screens of the first launch: the page of every day comes with « Commencer ».
-  if (state.setupOpen) return;
   // (Not while Moodix AI sets the Studio on screen, 2 to 3 s: its places wait for it, 0.6.81.)
   if (state.updating || state.closingApp || state.loadingHistory || state.studio?.settingUp?.()) return;
   requestSettingsClose(async () => {
@@ -8859,7 +8831,7 @@ if (typeof MutationObserver === 'function') {
 // (settings-controls.mjs, dismissSettingsOnOutsideClick: pressed and released there, never the second click of a double
 // one), but on Moodix AI, which stays in reach over it, and on a notice.
 {
-  const kept = target => target?.closest?.('#top-agent, #notice, #first-launch');
+  const kept = target => target?.closest?.('#top-agent, #notice');
   let pressed = false;
   $('top').addEventListener('pointerdown', event => {
     pressed = mediaDialog.open && !kept(event.target);
@@ -9131,23 +9103,18 @@ try {
     });
     suivreLesAvis(state.fil);
   }
-  // (0.6.591) The first launch under way at an earlier launch (« open »), and the room kept, which it shows.
-  state.setup = initial.preferences?.setup ?? '';
-  state.roomPreferences = { room: initial.preferences?.room, watermark: initial.preferences?.watermark };
   state.version = initial.version || '';
   tabLine();
-  // The configuration is known: the page of the first launch may show (updateControls).
-  state.booted = true;
   if (initial.version) $('settings-version').textContent = initial.version;
   void checkUpdates();
   // The room and the watermark kept (Paramètres › Interface), on the page from the start.
   interfaceUI.load(initial.preferences?.room, initial.preferences?.watermark);
   state.saveHistory = initial.preferences?.saveHistory === true;
   // (0.6.601) The bar and its right part are known now (the server's answer): shown at once in the window of Moodix,
-  // where the pieces of the home come as they are ready (piecesReady). The first launch is shown alone, whole.
+  // where the pieces of the home come as they are ready (piecesReady).
   performance.mark?.('moodix:bootstrap');
   updateControls();
-  piecesReady(...(state.setupOpen ? PIECES : ['barre', 'capsule']));
+  piecesReady('barre', 'capsule');
   await projectUI.refresh().catch(error => notice('Projets indisponibles : ' + error.message));
   await refreshHistory();
   await assetsUI.refresh().catch(error => notice('Archives indisponibles : ' + error.message));

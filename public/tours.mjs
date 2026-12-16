@@ -14,6 +14,22 @@ import { saidMark } from './take-tile.mjs';
 
 const FINIS = ['fini', 'interrompu', 'echec'];
 
+/** Une étape de l'application elle-même pour un personnage (son image, puis le remplacement), pas une création du modèle. */
+const etapeDuPersonnage = request => Boolean(request?.requestId) && (request.purpose === 'character' || Boolean(request.scene));
+
+/**
+ * L'image d'un personnage vérifiée dans le Studio, puis le verdict donné au tour. Ce qui l'arrête (le tour qui passe
+ * à autre chose, un autre onglet ayant répondu ; l'arrêt) la retire sans un mot. Rend de quoi l'arrêter.
+ */
+function verifier({ api, ui, id, talkId, record, signal }) {
+  const fin = new AbortController();
+  void ui
+    .verifierPersonnage({ record, talkId, signal: AbortSignal.any([signal, fin.signal]) })
+    .then(dit => api(`tours/${id}/reponse`, { personnage: dit }))
+    .catch(() => {});
+  return fin;
+}
+
 /** Les copies réduites des images jointes de la conversation, par nom de fichier (`fillCopies`, faites ici). */
 async function copiesDe(history, { api, conversationId, signal }) {
   await fillCopies(history, { api, conversationId, signal });
@@ -44,7 +60,10 @@ export async function tourParLeServeur(t) {
     id = null,
     // The words Moodix wrote with its call (the Studio says them over its proposal), and the line a creation left.
     motsDeLAppel = '',
-    noteDeCreation = null;
+    noteDeCreation = null,
+    // L'image d'un personnage en cours de vérification (de quoi la retirer), et la dernière prise faite ici.
+    verification = null,
+    dernierePrise = null;
   const vus = [];
   const poser = () => t.poser({ output, reasoning, complete, usedTool, view });
   function render() {
@@ -67,6 +86,11 @@ export async function tourParLeServeur(t) {
   let traiter = evenement => vus.push(evenement);
   const arret = fil.ecouter('tour', evenement => {
     if (evenement.conversationId !== talkId || (id && evenement.id !== id)) return;
+    // Le tour n'attend plus le verdict (un autre onglet l'a donné) : la vérification d'ici se retire.
+    if (verification && evenement.quoi === 'etat' && evenement.etat !== 'attente') {
+      verification.abort();
+      verification = null;
+    }
     traiter(evenement);
   });
   const stop = () => {
@@ -224,6 +248,12 @@ export async function tourParLeServeur(t) {
         render();
         return;
       case 'proposition': {
+        if (etapeDuPersonnage(evenement.demande)) {
+          const fait = await ui.etape({ view, request: evenement.demande, tourId: id, talkId, signal, words: motsDeLAppel });
+          if (fait?.record) dernierePrise = fait.record;
+          poser();
+          return;
+        }
         const fait = await ui.creation({
           view,
           request: evenement.demande,
@@ -238,7 +268,13 @@ export async function tourParLeServeur(t) {
         poser();
         return;
       }
+      case 'verifier-personnage': {
+        const fiche = evenement.fiche;
+        verification = verifier({ api, ui, id, talkId, signal, record: dernierePrise?.id === fiche?.id ? dernierePrise : fiche });
+        return;
+      }
       case 'refusee':
+      case 'complet':
         complete = true;
         poser();
         return;
@@ -307,6 +343,7 @@ export async function tourParLeServeur(t) {
     return tour;
   } finally {
     signal.removeEventListener('abort', stop);
+    verification?.abort();
     arret();
     arretTrou();
     poser();
@@ -346,7 +383,29 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, relire, de
   };
   if (tour.note) view.note.textContent = tour.note;
   render();
+  let verification = null,
+    dernierePrise = null;
   const demander = async request => {
+    // The image of a character to check (the page reloaded, a second tab): checked in this Studio too.
+    if (request?.verifier) {
+      const fiche = request.verifier;
+      verification?.abort();
+      verification = verifier({
+        api,
+        ui,
+        id,
+        talkId: conversationId,
+        signal: new AbortController().signal,
+        record: dernierePrise?.id === fiche.id ? dernierePrise : fiche,
+      });
+      return;
+    }
+    // A step of the application for a character (its image, the replacement): as the page that sent it shows it.
+    if (etapeDuPersonnage(request)) {
+      const fait = await ui.etape({ view, request, tourId: id, talkId: conversationId, signal: new AbortController().signal });
+      if (fait?.record) dernierePrise = fait.record;
+      return;
+    }
     // A proposal that waits for « Générer » (the page reloaded, the server relaunched): shown and decided here.
     if (request?.requestId && !request.kind && !request.missing) {
       await ui.creation({ view, request, tourId: id, talkId: conversationId, signal: new AbortController().signal, fromStudio: false });
@@ -389,7 +448,15 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, relire, de
       case 'proposition':
         void demander(evenement.demande);
         return;
+      case 'verifier-personnage':
+        void demander({ verifier: evenement.fiche });
+        return;
       case 'etat':
+        // The verdict given elsewhere: the check here withdraws.
+        if (evenement.etat !== 'attente') {
+          verification?.abort();
+          verification = null;
+        }
         if (FINIS.includes(evenement.etat)) finir();
         return;
       default:
@@ -410,6 +477,7 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, relire, de
   try {
     await termine;
   } finally {
+    verification?.abort();
     arret();
     arretTrou();
     fin(id);

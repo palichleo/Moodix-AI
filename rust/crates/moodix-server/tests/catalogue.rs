@@ -272,12 +272,6 @@ async fn tout_l_etat_de_la_generation_et_ce_qui_le_change() {
             404,
             "Ce modèle n’est pas fourni avec Moodix.",
         ),
-        (
-            "/api/setup/folder",
-            json!({ "path": "relatif" }),
-            400,
-            "Dossier des modèles invalide.",
-        ),
     ] {
         let refus = essai.post(chemin, corps_envoye).await;
         assert_eq!(
@@ -289,13 +283,4 @@ async fn tout_l_etat_de_la_generation_et_ce_qui_le_change() {
     let montres = essai.post("/api/generation/unhide", json!({})).await;
     assert_eq!(montres.statut, 200);
     assert_eq!(montres.corps["hiddenWorkflows"], 0);
-    // Le dossier des modèles choisi au premier lancement est gardé dans les réglages de la génération.
-    let dossier = essai.racine.path().join("mes modèles");
-    let choisi = essai
-        .post("/api/setup/folder", json!({ "path": dossier.to_string_lossy() }))
-        .await;
-    assert_eq!(choisi.statut, 200, "{}", choisi.corps);
-    let etat = demander(&essai.lance, "GET /api/generation", b"").await;
-    assert_eq!(etat.corps["config"]["modelsDir"], json!(dossier.to_string_lossy()));
-    assert_eq!(etat.corps["folders"]["models"], json!(dossier.to_string_lossy()));
 }
