@@ -19,7 +19,7 @@ use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::window::{Window, WindowBuilder};
 use wry::http::{Request, Response};
-use wry::{WebView, WebViewBuilder};
+use wry::{WebContext, WebView, WebViewBuilder};
 
 use crate::assistant::{self, Options};
 use crate::disposition::Disposition;
@@ -222,8 +222,12 @@ pub fn lancer(options: Options) -> ExitCode {
     }
 }
 
-fn construire(fenetre: &Window, proxy: EventLoopProxy<Message>) -> Result<WebView, wry::Error> {
-    let constructeur = WebViewBuilder::new()
+fn construire(
+    fenetre: &Window,
+    contexte: &mut WebContext,
+    proxy: EventLoopProxy<Message>,
+) -> Result<WebView, wry::Error> {
+    let constructeur = WebViewBuilder::new_with_web_context(contexte)
         .with_custom_protocol("moodix".into(), move |_, requete| servir(&requete))
         .with_url("moodix://localhost/")
         .with_background_color((14, 14, 16, 255))
@@ -288,7 +292,10 @@ fn ouvrir(options: Options) -> Result<(), String> {
     .build(&boucle)
     .map_err(|e| e.to_string())?;
     let proxy = boucle.create_proxy();
-    let vue = construire(&fenetre, proxy.clone()).map_err(|e| e.to_string())?;
+    // Ce que la vue garde va dans les fichiers de passage : sinon un dossier « ….exe.WebView2 » apparaît à côté de
+    // l'installeur, sur le Bureau ou dans les téléchargements de l'utilisateur.
+    let mut contexte = WebContext::new(Some(emplacements.temporaire.join("moodix-installeur")));
+    let vue = construire(&fenetre, &mut contexte, proxy.clone()).map_err(|e| e.to_string())?;
     let execution = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
