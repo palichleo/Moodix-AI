@@ -215,48 +215,6 @@ export function explanation({ node, icon, said = '', request = {}, purpose = '',
 }
 
 /**
- * The prompt of a proposal folded to its first lines while Moodix AI sets it and while it waits
- * (0.6.95): what it understood, at the top of the screen, is read first, and the images and the
- * settings under the prompt stay in sight. Cut, it fades at its foot under a round arrow, as the prompt
- * of a take opened (0.6.59); the arrow, or a click in it to write, shows it whole. `state`: { open,
- * cut } of the proposal, kept from one drawing to the next (the box is drawn again at each step of the
- * pointer, its arrow too: drawn as it was last measured, it does not blink). `onToggle`: the arrow
- * pressed; the Studio is drawn again with the state changed. Returns what measures it once on the page.
- */
-export function foldPrompt({ node, icon, field, box, state, onToggle = () => {} }) {
-  const more = node('button', 'studio-prompt-more');
-  more.type = 'button';
-  if (icon) more.append(icon('chevron'));
-  const paint = () => {
-    field.classList?.toggle?.('is-folded', !state.open);
-    field.classList?.toggle?.('is-cut', !state.open && state.cut);
-    more.hidden = !(state.open || state.cut);
-    const text = state.open ? 'Replier le prompt' : 'Voir tout le prompt';
-    more.title = text;
-    more.setAttribute('aria-label', text);
-    more.setAttribute('aria-expanded', String(state.open));
-  };
-  const measure = () => {
-    if (!state.open) state.cut = box.scrollHeight > box.clientHeight + 1;
-    paint();
-  };
-  more.onclick = () => {
-    state.open = !state.open;
-    onToggle();
-  };
-  // A click in it to write (or the focus brought there): shown whole at once, where it is: drawn
-  // again, the box would lose the focus and the place of the caret.
-  box.onfocus = () => {
-    if (state.open) return;
-    state.open = true;
-    paint();
-  };
-  field.append(more);
-  paint();
-  return measure;
-}
-
-/**
  * (0.6.551) « vas-y », and only that, typed to a proposal that waits for « Générer »: its « Générer » (app.js,
  * sendMessage). Any other words answer it as a message.
  */

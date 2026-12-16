@@ -116,6 +116,31 @@ fn la_recherche_trouve_le_projecteur_nomme_ses_llm_et_dit_les_dossiers_ambigus()
     );
 }
 
+/// Léo avait mis 64 K et 8 K, puis ajouté la vision : tout revenait à 8 K et 4 K.
+#[test]
+fn les_reglages_d_un_llm_le_suivent_quand_sa_vision_change() {
+    let banc = banc();
+    let modele = gguf(&banc.modeles.join("LLMs"), "Deep-9B.Q6_K.gguf");
+    let projecteur = gguf(&banc.modeles.join("vision"), "Deep-9B.mmproj-f16.gguf");
+    let mut donnees = Donnees::default();
+    let (seul, _) = banc
+        .bibliotheque
+        .ajouter(&mut donnees, &entree(&[("modelPath", &modele), ("projectorPath", "")]))
+        .unwrap();
+    let voulu = json!({ "contextSize": 65536, "maxOutputTokens": 8192, "gpuLayers": 999 });
+    let config = json!({ "contextSize": 8192, "maxOutputTokens": 4096, "gpuLayers": 999 });
+    Bibliotheque::retenir(&mut donnees, &json!({ (seul.id.clone()): voulu }), &config).unwrap();
+    let avec = entree(&[("id", &seul.id), ("modelPath", &modele), ("projectorPath", &projecteur)]);
+    let (voit, _) = banc.bibliotheque.ajouter(&mut donnees, &avec).unwrap();
+    assert_ne!(voit.id, seul.id);
+    assert_eq!(Bibliotheque::memoire(&donnees, &voit.id, &config), voulu);
+    let choisie = Bibliotheque::config_choisie(&donnees, &voit, &config);
+    assert_eq!(
+        (&choisie["contextSize"], &choisie["maxOutputTokens"]),
+        (&json!(65536), &json!(8192))
+    );
+}
+
 /// Un dossier de modèles rempli à la main : les fichiers posés dans `LLMs`, les projecteurs dans `vision`.
 #[test]
 fn les_gguf_poses_tels_quels_sont_des_llm_les_morceaux_n_en_font_qu_un() {

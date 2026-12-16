@@ -6218,11 +6218,11 @@ test('(0.6.539) a recorded proposal replayed: set at once, what its call named l
     const answer = studio.studio.propose(structuredClone(recorded.request), new AbortController().signal);
     await until(setAndWaiting(studio));
     // No pointer any more (the mock-up of 1/12): the mode, the model, the prompt, the take in its case, the
-    // format, the length, all set at once, each wearing the light of Moodix AI, its Éclipse at the corner.
+    // format, the length, all set at once, each known as set by Moodix AI.
     assert.deepEqual(litOf(studio).sort(), ['duration', 'kind', 'model', 'prompt', 'ratio', 'slot:start_image-0']);
-    assert.equal(body.find('ai-lit-mark').length, litOf(studio).length);
-    assert.equal(body.find('ai-lit-mark')[0].dataset.tip, 'Réglé par Moodix AI');
-    assert.equal(body.find('ai-lit-mark')[0].children[0].glyph, 'lit');
+    // (Léo, 16/12: « le logo apparaît partout, c'est horrible ») Nothing laid over them: « Créer » alone is lit.
+    assert.equal(body.find('ai-lit').length + body.find('ai-lit-mark').length, 0);
+    assert.equal(body.find('is-asked').length, 1);
     assert.equal(studio.page['ai-cursor'], undefined);
     assert.equal(body.dataset.mode, 'video');
     assert.equal(studio.prompt().value, recorded.request.plan.prompt);
@@ -6237,6 +6237,7 @@ test('(0.6.539) a recorded proposal replayed: set at once, what its call named l
     assert.equal(await answer, 'deny');
     // Declined: nothing of it is lit any more.
     assert.deepEqual(litOf(studio), []);
+    assert.equal(body.find('is-asked').length, 0);
   } finally {
     restore();
   }
@@ -8706,47 +8707,21 @@ test('(0.6.200) the empty screen says where the take comes only while nothing is
   }
 });
 
-test('the prompt of a proposal is folded under what Moodix AI understood while it is set and waits; its arrow shows it whole (0.6.95)', async () => {
+test('the prompt of a proposal keeps the place of any prompt: never folded, no arrow', async () => {
   const recorded = await recordedProposal(),
     { tools, runs } = replayStudio();
   const page = await studioPage(tools, {}, { runs, targets: true });
-  const { body, studio, restore } = page;
-  const field = () => body.find('studio-prompt-field')[0],
-    folded = () => Boolean(field()?.className.split(' ').includes('is-folded'));
+  const { body, studio, restore } = page,
+    shape = () => body.find('studio-prompt-field')[0].className;
   try {
-    assert.equal(body.find('studio-prompt-more').length, 0);
-    let answer = studio.propose(structuredClone(recorded.request), new AbortController().signal, { said: recorded.content });
+    page.mode('video');
+    const usual = shape(),
+      answer = studio.propose(structuredClone(recorded.request), new AbortController().signal, { said: recorded.content });
     await until(setAndWaiting(page));
-    // Folded as the proposal is set (0.6.539: at once).
-    assert.equal(folded(), true);
-    assert.equal(page.prompt().value, recorded.request.plan.prompt, 'the prompt is all there, folded');
-    // Its arrow shows it whole; drawn again, it stays so; the arrow, turned up, folds it again.
-    const more = () => body.find('studio-prompt-more')[0];
-    assert.equal(more().attributes['aria-label'], 'Voir tout le prompt');
-    more().onclick();
-    assert.equal(folded(), false);
-    assert.equal(more().attributes['aria-label'], 'Replier le prompt');
-    studio.render();
-    assert.equal(folded(), false);
-    more().onclick();
-    assert.equal(folded(), true);
-    // A click in it to write shows it whole at once, without drawing it again (its focus stays).
-    const box = page.prompt();
-    box.onfocus();
-    studio.render();
-    assert.equal(folded(), false);
-    // Refused: the prompt as it always was, without its arrow.
+    assert.equal(shape(), usual);
+    assert.equal(page.prompt().value, recorded.request.plan.prompt);
     studio.decline();
     assert.equal(await answer, 'deny');
-    assert.equal(folded(), false);
-    assert.equal(body.find('studio-prompt-more').length, 0);
-    // A new proposal is folded again.
-    answer = studio.propose(structuredClone(recorded.request), new AbortController().signal);
-    await until(setAndWaiting(page));
-    assert.equal(folded(), true);
-    await body.find('studio-go')[0].onclick();
-    assert.equal(await answer, 'once');
-    assert.equal(folded(), false, 'its creation begun: as it always was');
   } finally {
     restore();
   }

@@ -10,7 +10,7 @@ import { createShapePicker } from './polar-shape.mjs';
 import { fileInfo } from './media-info.mjs';
 import { forgetCitedTakes } from './cited-takes.mjs';
 import { DELETE_TIP } from './take-delete.mjs';
-import { explanation, foldPrompt } from './studio-explain.mjs';
+import { explanation } from './studio-explain.mjs';
 import { playerLine, playerRoom, playerTime, screenProgress, watchIdle } from './take-player.mjs';
 import { elapsedClock } from './generation-time.mjs';
 import { SETTING_TIPS, VALUE_NAMES, settingName } from './setting-names.mjs';
@@ -1370,7 +1370,7 @@ export function setupStudio({
     return JSON.stringify(item?.source ?? item?.preview ?? null);
   }
   const litShown = () => (lit && lit.mode === mode && lit.conversation === conversation() ? lit : null);
-  /** (0.6.539) The light on the fields of this drawing that Moodix AI set: a fixed frame, its Éclipse at the corner. */
+  /** The fields of this drawing that Moodix AI set: their name a little clearer, nothing laid over them. */
   function lightUp() {
     const shown = litShown();
     for (const key of shown?.keys ?? []) if (litValue(shown, key) !== shown.values.get(key)) shown.keys.delete(key);
@@ -1379,13 +1379,6 @@ export function setupStudio({
       const host = element.closest?.(LIT_HOSTS) ?? element;
       if (host.dataset.aiLit) continue;
       host.dataset.aiLit = key;
-      const glow = node('span', 'ai-lit'),
-        mark = node('span', 'ai-lit-mark');
-      glow.setAttribute('aria-hidden', 'true');
-      mark.dataset.tip = 'Réglé par Moodix AI';
-      mark.append(icon('lit'));
-      glow.append(mark);
-      host.append(glow);
     }
   }
   /** (0.6.539) The user changed a lit field (`event`): its light goes at once, the others stay. */
@@ -1394,15 +1387,7 @@ export function setupStudio({
       key = host?.dataset?.aiLit;
     if (!lit || !key) return;
     lit.keys.delete(key);
-    putOut(host);
-  }
-  /** (0.6.539) The light of `host` taken off (a node without remove(): the pages of the tests). */
-  function putOut(host) {
     delete host.dataset.aiLit;
-    const all = [...(host.children ?? [])],
-      glows = all.filter(child => child.className === 'ai-lit');
-    for (const glow of glows) if (glow.remove) glow.remove();
-    if (glows.some(glow => !glow.remove)) host.replaceChildren(...all.filter(child => !glows.includes(child)));
   }
   function field(label, control, { help, tip, side = '', wide = false } = {}) {
     const wrapper = node('label', 'studio-field' + (wide ? ' is-wide' : '')),
@@ -7151,7 +7136,6 @@ export function setupStudio({
         // (0.6.552) The question of Moodix AI asked over « Générer » (askBox), and the answer being written.
         question: typeof request.question === 'string' ? request.question : '',
         answer: '',
-        fold: { open: false, cut: false },
         resolve: decision => {
           settle();
           resolve(decision);
@@ -9148,7 +9132,7 @@ export function setupStudio({
     const bar = kindsBar();
     if (!bar) return;
     // (0.6.539) Its light put again, or not, with the Studio drawn (lightUp).
-    putOut(bar);
+    delete bar.dataset.aiLit;
     aiTarget(bar, 'kind');
     if (bar.children.length !== MODES.length) {
       bar.replaceChildren(
@@ -9250,11 +9234,8 @@ export function setupStudio({
     else if (proposal?.mode === 'video' && proposal.values) extending = proposal.extending ?? null;
     render();
   }
-  // (0.6.95) What measures the prompt of a proposal once drawn (folded, its arrow only when it is
-  // cut), and follows its width; the line of Moodix AI last drawn, let go once its proposal is.
-  let measurePrompt = null,
-    promptWatch = null,
-    explaining = null;
+  // (0.6.95) The line of Moodix AI last drawn, let go once its proposal is.
+  let explaining = null;
   // ------------------------------------------------------------------ a take of the bobine set here (0.6.600, lot 4)
   // (0.6.600, Studio et Bobine réunis, « proposé, à valider » of the note, his choice 11 of 04/12) A take to create of
   // the bobine, chosen on the timeline, is set in the panel of creation: its draft is the draft of Vidéo while it is
@@ -10389,8 +10370,6 @@ export function setupStudio({
    * depend on the width only: three columns and the output under them when wide.
    */
   function form() {
-    // (A Studio drawn without its prompt, nothing ready to make: nothing of a former one to measure.)
-    measurePrompt = null;
     // (0.6.480) The button of a download as last drawn (sayFetch fills it): drawn again below, or not at all.
     fetchLive = null;
     const draft = drafts[mode],
@@ -10495,16 +10474,12 @@ export function setupStudio({
     prompt.maxLength = 4000;
     prompt.title = MODIFIER + ' + Entrée pour créer';
     aiTarget(prompt, 'prompt');
-    // Folded to its first lines while a proposal of Moodix AI is set and waits (0.6.95): what it
-    // understood, at the top of the screen, is read first; its arrow shows it whole.
-    const folded = answering() ? proposal.fold : null;
     // (0.6.452, D8b) Son has no wand, but the microphone of the dictation, alone in the corner of its prompt.
     const micAlone = mode === 'audio' && !finish && Boolean(dictation);
     const promptField = node(
       'div',
       'studio-field studio-prompt-field is-wide' +
-        ((mode !== 'audio' && !needless && !refilming()) || micAlone ? ' has-enrich' : '') +
-        (folded && !folded.open ? ' is-folded' : ''),
+        ((mode !== 'audio' && !needless && !refilming()) || micAlone ? ' has-enrich' : ''),
     );
     // (0.6.600, PlanVideo) At the foot of the prompt, inside its box: the microphone and « Améliorer le prompt » at its
     // left, « − 1 + » and « Créer » at its right (the end of form). The prompt takes all the room left in the panel.
@@ -10523,9 +10498,6 @@ export function setupStudio({
       if (corner) foot.append(corner);
     }
     if (enriching) promptField.classList.add('is-improving');
-    measurePrompt = folded
-      ? foldPrompt({ node, icon, field: promptField, box: prompt, state: folded, onToggle: () => render() })
-      : null;
     write.append(promptField);
     // An image pasted (Ctrl+V) or dropped anywhere on the column: in the first free slot.
     write.ondragover = event => {
@@ -10825,6 +10797,8 @@ export function setupStudio({
       glass = node('div', 'studio-go-glass' + (working || next ? ' is-working' : '') + (next ? ' is-next' : '')),
       rule = node('span', 'studio-go-rule');
     if (paused) glass.className += ' is-paused';
+    // A proposal of Moodix AI waits for this button: it alone is lit, as « Valider » in the conversation.
+    if (answering()) glass.className += ' is-asked';
     rule.setAttribute('aria-hidden', 'true');
     if (working || next) {
       const halt = button('studio-stop', '', stop, 'stop'),
@@ -11118,21 +11092,8 @@ export function setupStudio({
     const regained = (focusAgain && desk.querySelector?.(focusAgain)) || (focusElse && desk.querySelector?.(focusElse));
     regained?.focus?.({ preventScroll: true });
     if (!regained && writing) writeAgain(desk, writing);
-    // What Moodix AI understood and its prompt, measured once on the page: an arrow only where words
-    // are cut (0.6.95). The prompt is measured again when its column changes width. (0.6.540) Its summary, its
-    // words whole in its bubble when they are cut, as long as it is shown.
+    // (0.6.540) What Moodix AI understood, its words whole in its bubble when they are cut, as long as it is shown.
     if (explaining && explaining.element.isConnected !== false) explaining.measure();
-    promptWatch?.disconnect();
-    promptWatch = null;
-    if (measurePrompt) {
-      measurePrompt();
-      const box = desk.querySelector?.('#studio-prompt');
-      if (box && typeof ResizeObserver === 'function') {
-        const measure = measurePrompt;
-        promptWatch = new ResizeObserver(() => measure());
-        promptWatch.observe(box);
-      }
-    }
     SCROLLED.forEach((selector, at) => {
       const block = tops[at] ? document.querySelector?.(selector) : null;
       if (block) block.scrollTop = tops[at];

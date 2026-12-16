@@ -4694,64 +4694,13 @@ body[data-view='chat'] #messages .generation-grid > .generation-card.is-compact.
 }
 
 /* ------------------------------------------------------------------ the light of Moodix AI (0.6.539) */
-/* What Moodix AI set wears a frame laid over its field, nothing of the field moves: a clear line, a still halo,
-   its Éclipse at the corner (the mock-up of 1/12). No fade, nothing blinks: it is there, then gone, when the
-   field is touched or the creation made (studio.mjs, lightUp). It took the place of the pointer. */
+/* What Moodix AI set has its name a little clearer, nothing laid over it; what is lit is where the answer is
+   given: « Créer » in the Studio, « Valider » in the conversation (the colours of a take being made, below). */
 :root {
   --ai-lit: rgba(238, 232, 222, 0.95);
-  --ai-lit-soft: rgba(238, 232, 222, 0.14);
-  --ai-lit-glow: rgba(238, 232, 222, 0.22);
 }
-:where([data-ai-lit]) {
-  position: relative;
-}
-.ai-lit {
-  position: absolute;
-  z-index: 4;
-  inset: -3px;
-  border: 1px solid var(--ai-lit);
-  background: rgba(238, 232, 222, 0.045);
-  box-shadow:
-    0 0 0 4px var(--ai-lit-soft),
-    0 0 26px var(--ai-lit-glow);
-  pointer-events: none;
-}
-/* A line of the Réglages: inside its column, off its edges and the next line. */
-.studio-block.is-settings .ai-lit {
-  inset: 4px 8px;
-  box-shadow: inset 0 0 22px var(--ai-lit-soft);
-}
-/* The prompt is the top of its block, which cuts what goes beyond it: the light on its edges. */
-.studio-prompt-field > .ai-lit {
-  inset: 1px;
-  box-shadow: inset 0 0 26px var(--ai-lit-soft);
-}
-/* A bar (Durée, Résolution): the light around its name and its bar. */
-.studio-block.is-settings .studio-bar-line > .ai-lit {
-  inset: -4px -10px;
-}
-/* The name of the line set takes the colour of the light. */
 [data-ai-lit] > span:first-child {
   color: var(--ai-lit) !important;
-}
-/* The mark of Moodix AI at the corner of a field it set: who set it, without a word (its name in its bubble). */
-.ai-lit-mark {
-  position: absolute;
-  z-index: 5;
-  top: -9px;
-  right: 12px;
-  display: grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  border: 1px solid var(--ai-lit);
-  background: #171716;
-  color: var(--ai-lit);
-  pointer-events: auto;
-}
-.ai-lit-mark svg {
-  width: 12px;
-  height: 12px;
 }
 /* A creation it set, being made: « Arrêter » named beside its square, well in sight. */
 #studio-view .studio-go-group:not(.is-checking) .studio-go-glass .studio-stop.is-named {
@@ -8085,76 +8034,19 @@ body:not([data-view='chat']) .resume {
   resize: none;
   field-sizing: content;
 }
-/* A proposal of Moodix AI set and waiting (0.6.95): its prompt folded to four lines, what it
-   understood being read first at the top of the screen, and the images under it in sight. Cut, its
-   foot fades under a round arrow in its middle, as the prompt of a take opened (0.6.59); the arrow, or
-   a click in it, shows it whole. */
-#studio-view .studio-block.is-input .studio-prompt-field.is-folded textarea {
-  max-height: 4lh;
-  overflow: hidden;
-}
-.studio-prompt-field.is-folded.is-cut:not(.has-enrich)::after {
-  content: '';
-  position: absolute;
-  right: 9px;
-  bottom: 1px;
-  left: 1px;
-  z-index: 1;
-  height: 64px;
-  background: linear-gradient(to bottom, rgba(12, 12, 11, 0), #0c0c0b 88%);
-  pointer-events: none;
-}
 /* (0.6.559) The box of the prompt is of glass: the band painted over its foot, in the old colour of the field,
    showed as a dark rectangle that stopped short of its right edge. The text itself fades at its foot now,
    and nothing is painted over the box. */
-#studio-view .studio-block.is-input .studio-prompt-field.has-enrich::after,
-#studio-view .studio-block.is-input .studio-prompt-field.is-folded.is-cut::after {
+#studio-view .studio-block.is-input .studio-prompt-field.has-enrich::after {
   content: none;
 }
-#studio-view .studio-block.is-input .studio-prompt-field.has-enrich textarea,
-#studio-view .studio-block.is-input .studio-prompt-field.is-folded.is-cut textarea {
+#studio-view .studio-block.is-input .studio-prompt-field.has-enrich textarea {
   -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent calc(100% - 6px));
   mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent calc(100% - 6px));
 }
 /* Its last line stops above the buttons (they cover the last 36 px of the text): it ran under them. */
-#studio-view .studio-block.is-input .studio-prompt-field.has-enrich:not(.is-folded) textarea {
+#studio-view .studio-block.is-input .studio-prompt-field.has-enrich textarea {
   padding-bottom: 40px;
-}
-#studio-view .studio-prompt-field .studio-prompt-more {
-  position: absolute;
-  bottom: 14px;
-  left: 50%;
-  z-index: 2;
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  min-height: 0;
-  margin: 0 0 0 -15px;
-  padding: 0;
-  border: 1px solid rgba(238, 232, 222, 0.22);
-  background: rgba(24, 24, 23, 0.86);
-  color: var(--text-1);
-}
-#studio-view .studio-prompt-field .studio-prompt-more:hover {
-  border-color: rgba(238, 232, 222, 0.42);
-}
-#studio-view .studio-prompt-more svg {
-  width: 14px;
-  height: 14px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  transform: rotate(90deg);
-}
-#studio-view .studio-prompt-field:not(.is-folded) .studio-prompt-more svg {
-  transform: rotate(-90deg);
-}
-/* Shown whole, its arrow (turned up) and « Enrichir » under its last line, not over it. */
-#studio-view .studio-block.is-input .studio-prompt-field:not(.is-folded):has(> .studio-prompt-more:not([hidden])) {
-  padding-bottom: 54px;
 }
 #studio-view .studio-inputs {
   gap: 14px;
@@ -18310,33 +18202,12 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
     height: 40px;
   }
 }
-/* Les prises posées par ce film, tant qu'on n'y touche pas : la lumière de Moodix AI, un trait plein à la place
-   des tirets d'une prise à créer (survolée ou choisie aussi), dans la prise (la piste coupe ce qui en sort) ; son
-   Éclipse en haut à droite, sa durée juste avant. */
+/* Les prises posées par ce film, tant qu'on n'y touche pas : un trait plein à la place des tirets d'une prise à
+   créer (survolée ou choisie aussi). */
 #bobine-view .montage-track .montage-piece.is-todo[data-ai-lit]:not(.is-making) {
   border-style: solid;
   border-color: var(--ai-lit);
 }
-#bobine-view .montage-piece > .ai-lit {
-  inset: 0;
-  border: 0;
-  background: none;
-  box-shadow: inset 0 0 22px var(--ai-lit-soft);
-}
-#bobine-view .montage-piece.is-todo[data-ai-lit] > .montage-piece-length {
-  right: 28px;
-}
-#bobine-view .montage-piece > .ai-lit > .ai-lit-mark {
-  top: 5px;
-  right: 6px;
-  width: 16px;
-  height: 16px;
-}
-#bobine-view .montage-piece > .ai-lit > .ai-lit-mark svg {
-  width: 11px;
-  height: 11px;
-}
-
 /* ------------------------------------------------------------------ La Bobine, ses retours du 21/11 (0.6.169) */
 /* Une prise en cours de création, dans l'aperçu : le Flux du Studio (take-flux.mjs) sur ce qui est fait,
    sous son texte et sa photo de fin. Plus de pointillés autour : le Flux dit qu'elle se fait. */
@@ -21809,34 +21680,19 @@ body[data-view='studio'][data-chat='open'] #atelier {
   font: 400 14px/1.5 var(--font-ui);
 }
 /* The sound prompt can fill its tall panel and keep the controls at the bottom. */
-#atelier #studio-view #studio-body[data-mode='audio'] .studio-prompt-field:not(.is-folded) > textarea {
+#atelier #studio-view #studio-body[data-mode='audio'] .studio-prompt-field > textarea {
   max-height: none;
 }
 /* (0.6.775) Le texte du prompt à pleine encre : le fondu de ses 40 derniers pixels (0.6.559, quand les boutons étaient
    posés sur le bas du texte) mangeait sa seconde ligne à 675 px de haut. Il ne s'efface en bas que s'il reste du texte
-   dessous (studio.mjs, is-more), sur 14 px, comme la zone sous lui. Un prompt de proposition replié garde le sien. */
-#atelier #studio-view .studio-block.is-input .studio-prompt-field:not(.is-folded.is-cut) > textarea {
+   dessous (studio.mjs, is-more), sur 14 px, comme la zone sous lui. */
+#atelier #studio-view .studio-block.is-input .studio-prompt-field > textarea {
   -webkit-mask-image: none;
   mask-image: none;
 }
-#atelier #studio-view .studio-block.is-input .studio-prompt-field:not(.is-folded.is-cut) > textarea.is-more {
+#atelier #studio-view .studio-block.is-input .studio-prompt-field > textarea.is-more {
   -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent);
   mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent);
-}
-/* (0.6.773) La flèche d'un prompt de proposition (« Voir tout le prompt », « Replier le prompt ») entre son texte et
-   son pied : posée au bas du champ, elle passait sur « Refuser » et « − 1 + ». */
-#atelier #studio-view .studio-block.is-input .studio-prompt-field > .studio-prompt-more {
-  position: static;
-  order: 1;
-  flex: none;
-  align-self: center;
-  margin: -6px 0 0;
-}
-#atelier
-  #studio-view
-  .studio-block.is-input
-  .studio-prompt-field:not(.is-folded):has(> .studio-prompt-more:not([hidden])) {
-  padding-bottom: 0;
 }
 #atelier #studio-view .studio-prompt-foot {
   order: 2;
@@ -27977,4 +27833,44 @@ body:not([data-view='studio'], [data-view='library'], [data-take]) #top #top-age
 }
 .bobine-menu-new {
   flex: 1;
+}
+
+/* ------------------------------------------------------------------ la réponse attendue par Moodix AI */
+/* Une proposition attend : « Créer » dans le Studio et « Valider » dans la conversation portent les quatre couleurs
+   d'une prise en cours (celles de la colonne de droite, .montage-take-flux), et eux seuls. */
+#atelier #studio-view .studio-prompt-foot .studio-go-glass.is-asked,
+.compris:not(.is-asking)[data-state='waiting'] .compris-validate {
+  background: linear-gradient(
+    120deg,
+    rgb(81, 131, 63),
+    rgb(170, 141, 54),
+    rgb(63, 81, 177),
+    rgb(131, 63, 163),
+    rgb(81, 131, 63)
+  );
+  background-size: 300% 300%;
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.55);
+  color: #fff;
+  text-shadow: 0 1px 3px rgba(12, 11, 14, 0.75);
+  animation: media-flux 9s linear infinite;
+}
+#atelier #studio-view .studio-prompt-foot .studio-go-glass.is-asked > .studio-go,
+#atelier #studio-view .studio-prompt-foot .studio-go-glass.is-asked > .studio-go:hover:enabled,
+#atelier #studio-view .studio-prompt-foot .studio-go-glass.is-asked > .studio-go > .studio-go-label {
+  background: transparent;
+  color: #fff;
+}
+#atelier #studio-view .studio-prompt-foot .studio-go-glass.is-asked:hover,
+.compris:not(.is-asking)[data-state='waiting'] .compris-validate:hover {
+  box-shadow: inset 0 0 0 1px #fff;
+}
+:root:is([data-motion='fige'], [data-page-hidden='true']) #atelier #studio-view .studio-prompt-foot .studio-go-glass.is-asked,
+:root:is([data-motion='fige'], [data-page-hidden='true']) .compris:not(.is-asking)[data-state='waiting'] .compris-validate {
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  #atelier #studio-view .studio-prompt-foot .studio-go-glass.is-asked,
+  .compris:not(.is-asking)[data-state='waiting'] .compris-validate {
+    animation: none;
+  }
 }

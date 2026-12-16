@@ -641,7 +641,7 @@ const PANEL_FIT = `(() => {
     // (0.6.775) Its text at full ink while all of it is in sight; its foot fades only while text is left under it.
     const mask = style.maskImage || style.webkitMaskImage || 'none',
       more = prompt.scrollTop + prompt.clientHeight < prompt.scrollHeight - 1;
-    if (!prompt.parentElement.matches('.is-folded.is-cut') && (mask !== 'none') !== more)
+    if ((mask !== 'none') !== more)
       found.push(more ? 'le prompt sans fondu, du texte caché dessous' : 'le prompt estompé, tout son texte en vue');
   }
   const overlaps = (where, list) => {
@@ -653,8 +653,7 @@ const PANEL_FIT = `(() => {
           found.push(where + ' : « ' + na + ' » sur « ' + nb + ' »');
       }
   };
-  // (With the arrow of a prompt of a proposal, which lay over « Refuser » and « − 1 + ».)
-  overlaps('pied du prompt', [...body.querySelectorAll('.studio-prompt-foot button, .studio-prompt-more')]);
+  overlaps('pied du prompt', [...body.querySelectorAll('.studio-prompt-foot button')]);
   return found;
 })()`;
 /** (0.6.773) PANEL_FIT in each mode and with each of its models (no word written: the drafts stay as they are). */
@@ -10108,20 +10107,20 @@ try {
     () =>
       js(`(() => {
         const explain = ${explained}, view = document.getElementById('studio-view'), head = view.querySelector('.studio-screen-head');
-        // (0.6.539) No pointer any more: its kind and its prompt lit, fixed (no fade, nothing moves), its
-        // Éclipse on each.
+        // (16/12, Léo) Its kind and its prompt known as set by Moodix AI, nothing laid over them, no Éclipse: « Créer »
+        // and « Valider » alone wear the four colours of a take being made.
         const lit = [...document.querySelectorAll('[data-ai-lit]')],
-          style = glow => getComputedStyle(glow),
-          still = glow => style(glow).transitionDuration === '0s' && style(glow).animationName === 'none',
-          glowOf = host => host.querySelector(':scope > .ai-lit');
+          flows = button => Boolean(button) && getComputedStyle(button).animationName === 'media-flux';
         return !!explain && !document.getElementById('ai-cursor') && view.inert === false &&
           lit.map(host => host.dataset.aiLit).sort().join() === 'kind,prompt' &&
-          lit.every(host => glowOf(host)?.querySelector('.ai-lit-mark svg') && still(glowOf(host))) &&
+          !document.querySelector('.ai-lit, .ai-lit-mark') &&
+          flows(view.querySelector('.studio-go-glass.is-asked')) && flows(document.querySelector('#chat-panel .compris-validate')) &&
           explain.querySelector('.studio-explain-said')?.textContent.replace(/\\u00a0/g, ' ') ===
             ${JSON.stringify(summary)} &&
           !!explain.querySelector('.studio-explain-back') &&
           head.getBoundingClientRect().height <= 41 &&
-          !!view.querySelector('.studio-prompt-field.is-folded.is-cut') && !view.querySelector('.studio-prompt-more').hidden &&
+          // Its prompt takes the room of any prompt, down to the foot: no more folded, the rest of the panel empty.
+          view.querySelector('#studio-prompt').clientHeight > 100 &&
           view.scrollHeight <= view.clientHeight + 1 &&
           // (0.6.101) The empty screen does not tell to « laisser Moodix AI régler le Studio » while it
           // does so. (0.6.200) Nor where the take comes, under the prompt it wrote. (0.6.253, generer-maquette.md,
@@ -10203,8 +10202,18 @@ try {
       })()`),
     { within: 2000 },
   );
-  await run('prompt déplié', () => click('#studio-view .studio-prompt-more'), () =>
-    js(`!document.querySelector('#studio-view .studio-prompt-field.is-folded') && document.querySelector('#studio-view .studio-prompt-more')?.getAttribute('aria-expanded') === 'true'`), { within: 1500 });
+  if (process.env.MOODIX_CHECK_SHOTS) {
+    // The small window of the conversation, then what it covers: « Créer » and its prompt.
+    for (const [name, shown] of [
+      ['proposition-chat', ''],
+      ['proposition-studio', 'hidden'],
+    ]) {
+      await js(`void (document.getElementById('chat-panel').style.visibility = '${shown}')`);
+      const { data } = await send('Page.captureScreenshot', { format: 'png' });
+      await writeFile(join(process.env.MOODIX_CHECK_SHOTS, name + '.png'), Buffer.from(data, 'base64'));
+    }
+    await js(`void (document.getElementById('chat-panel').style.visibility = '')`);
+  }
   // (0.6.539) The user writes in the prompt Moodix AI set: its light goes at once, the kind keeps its own.
   await run(
     'lumière : le prompt changé s’éteint',
@@ -10219,7 +10228,7 @@ try {
     () =>
       js(`(() => {
         const field = document.querySelector('#studio-view .studio-prompt-field');
-        return !!field && !field.hasAttribute('data-ai-lit') && !field.querySelector(':scope > .ai-lit') &&
+        return !!field && !field.hasAttribute('data-ai-lit') &&
           document.getElementById('studio-kinds')?.dataset.aiLit === 'kind';
       })()`),
     { within: 1500 },
@@ -10262,8 +10271,8 @@ try {
     () =>
       js(`(() => {
         const view = document.getElementById('studio-view'), go = view.querySelector('.studio-go');
-        return !view.querySelector('.studio-explain') && !view.querySelector('.studio-prompt-more') &&
-          !document.querySelector('[data-ai-lit], .ai-lit') &&
+        return !view.querySelector('.studio-explain') && !view.querySelector('.is-asked') &&
+          !document.querySelector('[data-ai-lit]') &&
           !view.querySelector('.studio-decline') &&
           Boolean(go) && !go.classList.contains('is-unavailable') && document.getElementById('cancel').hidden;
       })()`),
@@ -10624,7 +10633,7 @@ try {
           // (0.6.600) The takes to create on the track « Vidéo »: « À créer » is no more, each is set in the panel.
           // (0.6.710) No summary over a field of the fil: the conversation says it.
           lines = [...view.querySelectorAll('.montage-piece.is-todo:not(.is-sound-todo)')],
-          lit = view.querySelectorAll('.montage-piece[data-ai-lit] .ai-lit-mark'),
+          lit = view.querySelectorAll('.montage-piece[data-ai-lit]'),
           named = document.querySelector('#bobine-view .bobine-side-name'),
           page = document.documentElement;
         return document.body.dataset.view === 'studio' && document.getElementById('atelier').dataset.screen === 'reel' && !document.querySelector('.film-card') &&

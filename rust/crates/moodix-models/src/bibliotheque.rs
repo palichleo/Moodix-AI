@@ -457,6 +457,23 @@ impl Bibliotheque {
             return Ok((existant, false));
         }
         let remplace = id_donne.unwrap_or_else(|| item.id.clone());
+        // Un fichier de vision ajouté, changé ou retiré change l'identifiant du LLM, pas ses réglages : ils le suivent.
+        if !donnees.settings.contains_key(&item.id) {
+            let sien = [remplace.clone(), identifiant(&item.model_path, "")]
+                .iter()
+                .chain(
+                    donnees
+                        .models
+                        .iter()
+                        .filter(|llm| llm.model_path == item.model_path)
+                        .map(|llm| &llm.id),
+                )
+                .find_map(|id| donnees.settings.get(id))
+                .copied();
+            if let Some(memoire) = sien {
+                donnees.settings.insert(item.id.clone(), memoire);
+            }
+        }
         donnees.models.retain(|llm| llm.id != remplace);
         if donnees.models.len() >= 1000 {
             return Err(Probleme::new(Code::BibliothequeLimitee));

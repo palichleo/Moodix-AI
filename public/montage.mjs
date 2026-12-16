@@ -4527,16 +4527,7 @@ export function setupMontage({
           if (lit === item.id) piece.dataset.lit = 'true';
           if (enrichingId === item.id) piece.dataset.enriching = 'true';
           // (0.6.553, f1) Laid by a film of the Chat and untouched: the light of Moodix AI, as in the Studio.
-          if (aiLit(item.id)) {
-            const glow = node('span', 'ai-lit'),
-              mark = node('span', 'ai-lit-mark');
-            piece.dataset.aiLit = 'take';
-            glow.setAttribute('aria-hidden', 'true');
-            mark.dataset.tip = 'Posé par Moodix AI';
-            mark.append(icon('lit'));
-            glow.append(mark);
-            piece.append(glow);
-          }
+          if (aiLit(item.id)) piece.dataset.aiLit = 'take';
         }
         piece.setAttribute('aria-pressed', String(chosen === item.id));
         // (0.6.459, Bobine Pro, B01) Two pixels between two neighbours, the surface showing between them; a suite too,

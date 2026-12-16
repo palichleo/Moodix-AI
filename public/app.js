@@ -2767,6 +2767,9 @@ async function saveLLM() {
       state.llmDrafts[profile.id] = state.llmDrafts[beforeId];
       delete state.llmDrafts[beforeId];
     }
+    // What it was kept at too: the page showed the default values after its vision file was added.
+    if (beforeId && beforeId !== profile.id && state.llmValues?.[beforeId])
+      state.llmValues[profile.id] = state.llmValues[beforeId];
     if (before && before === chosenId) chosenId = profile.id;
     if (session === state.settingsSession && $('settings').open) {
       state.detectedModels = [
