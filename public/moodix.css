@@ -23202,27 +23202,11 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
     white-space: nowrap;
   }
 }
-/* Sous 372 px, « Ouvrir » d'un reçu n'est plus que son triangle ; son nom reste dans sa bulle. La bande d'une dictée
+/* Sous 372 px, la bande d'une dictée
    garde son temps et ses niveaux, sans « Échap annule » (il était coupé). */
 @container conv (width < 372px) {
   #chat-form .dictation-strip > .dictation-hint {
     display: none;
-  }
-  #messages#messages .generation-grid > .generation-card.is-compact.is-receipt {
-    gap: 0 10px;
-  }
-  #messages#messages .generation-grid > .generation-card.is-compact.is-receipt > .card-open.proposal-go {
-    justify-content: center;
-    width: 36px;
-    padding: 0;
-  }
-  #messages#messages .generation-card.is-receipt > .card-open > .card-open-word {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
   }
 }
 /* (0.6.685) Paramètres › Cloud : les comptes, la page d'un compte, l'accord (public/cloud-settings.mjs). Le dessin
@@ -27868,4 +27852,31 @@ body:not([data-view='studio'], [data-view='library'], [data-take]) #top #top-age
    paraître moins haute que ses voisines. */
 #library-view .library-tile.is-bobine .library-pick {
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.16);
+}
+/* Le reçu d'une prise dans la petite fenêtre : sa vignette, ses mots et « EN COURS » dessous, « Ouvrir » réduit à son
+   triangle. Sur une seule rangée, il restait zéro pixel à ses mots : coupés lettre par lettre, ils faisaient une carte
+   haute comme la fenêtre. */
+@container conv (width < 440px) {
+  #messages#messages .generation-grid > .generation-card.is-compact.is-receipt {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: 'thumb text open' 'thumb status open';
+    gap: 4px 12px;
+  }
+  #messages#messages .generation-grid > .generation-card.is-compact.is-receipt:has(> .generation-frame[hidden]) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: 'text open' 'status open';
+  }
+  #messages#messages .generation-grid > .generation-card.is-compact.is-receipt > .card-open.proposal-go {
+    justify-content: center;
+    width: 36px;
+    padding: 0;
+  }
+  #messages#messages .generation-card.is-receipt > .card-open > .card-open-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }

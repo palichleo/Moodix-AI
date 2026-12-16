@@ -5,22 +5,18 @@ Coche et déplace en bas ce qui est fait, dans le même enregistrement que le co
 
 ## Proposition de Moodix AI dans le Studio
 
-- [ ] **Rien ne bouge** quand une proposition arrive : seuls « Créer » et « Valider » changent (déjà fait). Le panneau garde
-      ses cases et sa taille. Vu : la case « Image à modifier » disparaît pendant une proposition (`public/studio.mjs`,
-      chercher `answering()` dans `inputs`, `shapeBlock` et l'ajout de pièces).
+- [ ] La case « Image à modifier » disparaît pendant une proposition. Vérifié le 16/12 : avec le MÊME modèle elle reste (essai
+      « keeps the cases of the panel »). Elle part quand Moodix AI propose un AUTRE modèle qui ne prend pas d'image. À décider
+      avec Léo : la garder grisée.
 
 ## Prises
 
-- [ ] Petite fenêtre du chat : la carte d'une prise en cours est énorme et son bouton coupé. La montrer comme une prise du
-      Studio.
-- [ ] Une vidéo qu'on vient d'animer, ouverte en grand, a un fond noir au lieu du fond aux couleurs du média.
 
 ## « Animer » (**gros**)
 
-- [ ] Cliquable tout de suite, sans attendre que le modèle de chat revienne : la demande attend dans la file. Garder le refus
-      quand le modèle ne voit pas les images.
-- [ ] Aussitôt cliqué, on est porté sur la vidéo qui se crée, visible en direct dans la fenêtre des prises.
-- [ ] Depuis le Studio : passer dans Vidéo, l'image en départ et le prompt trouvé par le modèle, sans confirmation.
+- [ ] Voir la vidéo se créer en direct dans la fenêtre des prises. Fait : une fois créée, la fenêtre passe dessus toute seule.
+      Reste : pouvoir s'y rendre PENDANT la création (`public/media-window.mjs`, l'entrée `making` du fil, et l'image en
+      cours de `public/live-preview.mjs`).
 - [ ] Résolution trop basse : pouvoir la choisir avant. Faire une maquette d'abord.
 
 ## Archives
@@ -43,3 +39,9 @@ Coche et déplace en bas ce qui est fait, dans le même enregistrement que le co
 
 À regarder avec Léo : la hauteur d'une bobine (un filet la délimite maintenant) et le fond du numéro, aussi dans la fenêtre
 d'une prise, qui n'a pas encore le sien.
+- [x] Petite fenêtre du chat : la carte d'une prise en cours est énorme et son bouton coupé. La montrer comme une prise du
+      Studio.
+- [x] Une vidéo qu'on vient d'animer, ouverte en grand, a un fond noir au lieu du fond aux couleurs du média.
+- [x] Cliquable tout de suite, sans attendre que le modèle de chat revienne : la demande attend dans la file. Garder le refus
+      quand le modèle ne voit pas les images.
+- [x] Depuis le Studio : passer dans Vidéo, l'image en départ et le prompt trouvé par le modèle, sans confirmation.

@@ -572,7 +572,17 @@ export function setupMediaWindow({
     const paint = pixels => parts.key === entry.key && paintLight(canvas, pixels, CARD_LIGHT.width, CARD_LIGHT.height);
     if (cardLights.has(entry.key)) return void paint(cardLights.get(entry.key));
     paint(null);
-    idle(() => void cardLightOf(entry).then(paint));
+    // A take just made (Animer): its thumbnail comes a moment after it. Asked again while it is shown, or its ground
+    // stayed black.
+    const ask = tries =>
+      idle(
+        () =>
+          void cardLightOf(entry).then(pixels => {
+            if (pixels || tries <= 1) return void paint(pixels);
+            globalThis.setTimeout?.(() => parts.key === entry.key && ask(tries - 1), 1500);
+          }),
+      );
+    ask(8);
   }
   async function cardLightOf(entry) {
     if (cardLights.has(entry.key)) return cardLights.get(entry.key);
@@ -582,6 +592,11 @@ export function setupMediaWindow({
         { width: CARD_LIGHT.width, height: CARD_LIGHT.height },
       ),
       pixels = channels ? cardLightPixels(channels) : null;
+    // Nothing read yet: not kept, nor its picture, to be asked again.
+    if (!pixels) {
+      pictures.delete(entry.key);
+      return null;
+    }
     cardLights.set(entry.key, pixels);
     if (cardLights.size > 24) cardLights.delete(cardLights.keys().next().value);
     return pixels;
@@ -2294,7 +2309,9 @@ export function setupMediaWindow({
       loose.delete(done.conversationId);
       paintActions();
       if (dialog.open && thread) {
-        if (made && shown) relist(shown.record);
+        // The take made is shown in place of the one it comes from, if that one is still looked at.
+        if (made && shown && takeKey(shown.record, shown.index) === key) show(entryOf(made, 0));
+        else if (made && shown) relist(shown.record);
         else drawFil();
       }
       // (0.6.613) « A donné » too: the take made in the place of the one being made, once listed.

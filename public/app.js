@@ -6891,6 +6891,13 @@ function actOnTake(record, index, action) {
  * where the button was pressed, and the page stays, as for Agrandir (0.6.260).
  */
 function actInStudio(record, action) {
+  // Animer of an image: the Studio on screen, the prompt written by Moodix AI from the image, made at once in Vidéo. With
+  // a chat model that does not see images, the page Vidéo with the image as its start, to write by hand.
+  if (action === 'animate' && record.mediaType === 'image' && !windowMakeHeld('animate'))
+    return closeChat()
+      .then(() => revealStudio())
+      .then(() => makeFromWindow('animate', record, record.outputIndex ?? 0))
+      .catch(error => notice(error.message));
   const busy = studioUI.finishBlocked?.();
   if (busy) return void notice(busy);
   return closeChat()
@@ -6951,17 +6958,18 @@ async function castSheet(record, kind, hooks) {
 /** (0.6.612) Whether the chat model sees images: its projector of vision, or its connection (remote-llm-ui.mjs). */
 const seesImages = () =>
   state.status?.remote ? state.status.remote.vision === true : Boolean(state.config?.projectorPath);
+/** What « Animer » and « Refaire » wait for: an answer, a creation, the chat model coming back to the card. */
+const windowMakeWaits = () =>
+  Boolean(
+    state.generating || state.status?.toolJob || state.work || state.preparing || state.loadingHistory || state.studio?.holds?.(),
+  );
 /**
- * (0.6.612) Why « Animer » or « Refaire » of the window of a take waits now, '' when it can go: one creation at a time,
- * never under an answer of Moodix AI; Animer with a chat model that sees images (it writes the prompt from the image).
+ * (0.6.612) Why « Animer » or « Refaire » of the window of a take cannot be pressed, '' when it can. (Léo, 16/12: « on
+ * doit pouvoir cliquer dessus instantanément, quitte à ce que ça se mette dans une file d'attente ») Never because of
+ * what is under way: pressed, it waits its turn (makeFromWindow). Animer asks a chat model that sees images.
  */
 function windowMakeHeld(kind) {
-  const job = state.status?.toolJob;
-  if (state.generating && !job && !state.work) return 'Moodix AI répond : attendez la fin de sa réponse.';
-  if (state.generating || job || state.work || state.studio?.holds?.())
-    return workHeld() || 'Attendez la fin de la génération en cours.';
-  if (state.preparing || state.loadingHistory || state.updating || state.closingApp)
-    return 'Attendez la fin de l’opération en cours.';
+  if (state.updating || state.closingApp) return 'Attendez la fin de l’opération en cours.';
   if (kind === 'animate' && !seesImages())
     return 'Le modèle de chat ne voit pas les images : choisissez-en un qui les voit pour animer.';
   return '';
@@ -6978,6 +6986,12 @@ async function makeFromWindow(kind, record, index, { onProgress = () => {} } = {
   if (held) throw Error(held);
   const talkId = record.conversationId;
   if (!talkId) throw Error('Cette prise n’est dans aucune conversation.');
+  // Its turn: what is under way ends first, the page stays free meanwhile.
+  for (let said = false; windowMakeWaits(); said = true) {
+    if (!said) onProgress('En attente…', null);
+    if (state.closingApp) return null;
+    await new Promise(resolve => setTimeout(resolve, 300));
+  }
   if (!shownHere(talkId)) {
     await loadConversation(talkId);
     if (!shownHere(talkId)) throw Error('Ouvrez d’abord la conversation de cette prise.');

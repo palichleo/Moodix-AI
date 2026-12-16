@@ -254,7 +254,7 @@ test('no panel: a file is kept as a reference of the project it comes from', asy
 });
 
 // ------------------------------------------------------------------ (0.6.611) the window of a take
-test('(0.6.913) the number of a take on its card: (0.6.926) the pictogram of its kind before it; none without one', async t => {
+test('(0.6.913) the number of a take on its card: (0.6.926) the pictogram of its kind before it, an image too', async t => {
   const take = (id, number) => ({
     id,
     conversationId: 'c',
@@ -274,7 +274,7 @@ test('(0.6.913) the number of a take on its card: (0.6.926) the pictogram of its
   await ui.viewOutput(take('town', 4), 0, png());
   assert.equal(numberOf($), 'pl-lieu 4');
   await ui.viewOutput(take('plain', 5), 0, png());
-  assert.equal(numberOf($), '5');
+  assert.equal(numberOf($), 'pl-image 5');
   await ui.viewOutput(take('draft'), 0, png());
   assert.equal(numberOf($), '');
   $('original-dialog').close();
@@ -463,7 +463,7 @@ test('(0.6.611) an image: where it was made, (0.6.913) its number on its card, i
   assert.equal($('original-dialog').open, true);
   // « 12 » at the top left of its card; (0.6.915) where it was made, « Space / Est-ce que tu es là ? », first of « Plus
   // de détails » (a click opens the conversation).
-  assert.equal(numberOf($), '12');
+  assert.equal(numberOf($), 'pl-image 12');
   const where = $('media-more-list').children[1].children[0];
   assert.deepEqual(
     [$('media-more-list').children[0].textContent, where.textContent, where.attributes['aria-label']],
@@ -810,7 +810,7 @@ test('(0.6.611) « Vient de »: a small picture each with its number and its rol
   // A click opens the take of the piece: the subject of the other conversation, its own window.
   chips[3].onclick();
   await tick();
-  assert.equal(numberOf($), '4');
+  assert.equal(numberOf($), 'pl-image 4');
   $('original-dialog').close();
 });
 
@@ -1572,13 +1572,9 @@ test('(0.6.612) Animer from the window: its round fills, its take heads the fil 
   await tick();
   await tick();
   assert.deepEqual(bars().map(item => item.attributes['aria-label']), ['Prise 10', 'Prise 9', 'Prise 8']);
-  assert.equal(bars()[1].marks.has('is-shown'), true, 'the take shown stays the one shown');
-  assert.deepEqual(
-    [animate.marks.has('is-making'), animate.attributes['aria-busy'], animate.title],
-    [false, undefined, 'Animer'],
-  );
-  assert.equal(animate.children[0].children[0].className, 'media-glyph');
-  assert.deepEqual(given().map(sayLink), ['10 · Animée']);
+  // (16/12) The video made is the one shown: carried to it, its image was still looked at.
+  assert.equal(bars()[0].marks.has('is-shown'), true);
+  assert.match(numberOf($), /10$/);
   $('original-dialog').close();
 });
 

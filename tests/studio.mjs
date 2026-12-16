@@ -15601,3 +15601,27 @@ test('(0.6.874) the empty bobine has the empty frame of the Studio: black, the f
     laid.restore();
   }
 });
+
+test('a proposal of an image keeps the cases of the panel as they are, « Image à modifier » too', async () => {
+  const { request } = proposalOf(),
+    edit = { id: 'e', name: 'Edit', roles: { source: { count: 1, media: ['image'] }, reference: { count: 2, media: ['image'] } }, limits: sizes, size: { width: 1024, height: 1024 }, settings: [] };
+  Object.assign(request, { tool: 'create_image', mediaType: 'image', workflowName: 'Edit' });
+  request.call.function.name = 'create_image';
+  request.plan.parameters = { prompt: 'Un chat', width: 1024, height: 1024, seed: 7 };
+  request.plan.editable.parameters = [];
+  const page = await studioPage({ create_image: [edit] });
+  const words = () => page.body.find('studio-piece-word').map(item => item.textContent);
+  try {
+    page.mode('image');
+    const usual = words(),
+      answer = page.studio.propose(request, new AbortController().signal);
+    await settle();
+    assert.equal(page.studio.proposing(), true);
+    assert.ok(usual.length > 0);
+    assert.deepEqual(words(), usual);
+    page.studio.decline();
+    assert.equal(await answer, 'deny');
+  } finally {
+    page.restore();
+  }
+});
