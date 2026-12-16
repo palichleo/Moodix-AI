@@ -23,7 +23,7 @@ use wry::{WebView, WebViewBuilder};
 
 use crate::assistant::{self, Options};
 use crate::disposition::Disposition;
-use crate::emplacements::Emplacements;
+use crate::emplacements::{Choisis, Emplacements};
 use crate::installation::{self, Travail};
 use crate::machine::{self, Bilan};
 use crate::parcours::{ModeleVoulu, Parcours};
@@ -104,6 +104,7 @@ enum DeLaPage {
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 enum Dossier {
+    Programme,
     Donnees,
     Modeles,
     Ancien,
@@ -147,6 +148,8 @@ enum Message {
 struct Etat {
     options: Options,
     emplacements: Mutex<Emplacements>,
+    /// Les dossiers que l'utilisateur a choisis lui-même : ils ne suivent plus celui du programme.
+    choisis: Mutex<Choisis>,
     bilan: Mutex<Option<Bilan>>,
     ancien: Mutex<Option<(PathBuf, u64)>>,
     dictee: AtomicBool,
@@ -294,6 +297,7 @@ fn ouvrir(options: Options) -> Result<(), String> {
         ancien: Mutex::new(None),
         options,
         emplacements: Mutex::new(emplacements),
+        choisis: Mutex::new(Choisis::default()),
         bilan: Mutex::new(None),
         dictee: AtomicBool::new(true),
         parcours: Mutex::new(None),
@@ -592,12 +596,16 @@ fn envoyer_emplacements(etat: &Etat) {
         .find(|d| d.1 > d.2)
         .or_else(|| disques.iter().find(|d| d.0 == disque_donnees))
         .cloned();
+    let refuse = [&e.programme, &e.donnees, &e.modeles]
+        .into_iter()
+        .find(|dossier| !crate::sur::inscriptible(dossier));
     etat.envoyer(json!({
         "type": "emplacements",
         "programme": e.programme,
         "donnees": e.donnees,
         "modeles": e.modeles,
         "besoin": taille_en_mots(besoin),
+        "refuse": refuse,
         "disque": montre.map(|(disque, besoin_ici, libre, total)| json!({
             "nom": disque,
             "libre": taille_en_mots(libre),
@@ -615,6 +623,7 @@ fn choisir_dossier(etat: &Arc<Etat>, quoi: Dossier) {
         let initial = {
             let e = garde(&pour.emplacements);
             match quoi {
+                Dossier::Programme => e.programme.clone(),
                 Dossier::Donnees => e.donnees.clone(),
                 Dossier::Modeles => e.modeles.clone(),
                 Dossier::Ancien => garde(&pour.ancien).as_ref().map(|(d, _)| d.clone()).unwrap_or_default(),
@@ -634,15 +643,19 @@ fn choisir_dossier(etat: &Arc<Etat>, quoi: Dossier) {
         };
         let choisi = PathBuf::from(choisi);
         match quoi {
-            Dossier::Donnees => {
-                let mut e = garde(&pour.emplacements);
-                let modeles_suivent = e.modeles == e.donnees.join("models");
-                e.donnees = choisi.join("Moodix");
-                if modeles_suivent {
-                    e.modeles = e.donnees.join("models");
-                }
+            Dossier::Programme => {
+                let choisis = *garde(&pour.choisis);
+                garde(&pour.emplacements).choisir_programme(&choisi, choisis);
             }
-            Dossier::Modeles => garde(&pour.emplacements).modeles = choisi,
+            Dossier::Donnees => {
+                let mut choisis = garde(&pour.choisis);
+                choisis.donnees = true;
+                garde(&pour.emplacements).choisir_donnees(&choisi, *choisis);
+            }
+            Dossier::Modeles => {
+                garde(&pour.choisis).modeles = true;
+                garde(&pour.emplacements).choisir_modeles(&choisi);
+            }
             Dossier::Ancien => apercu(&pour, choisi).await,
         }
         envoyer_emplacements(&pour);
@@ -685,6 +698,7 @@ async fn apercu(etat: &Arc<Etat>, ancien: PathBuf) {
                 let mut e = garde(&etat.emplacements);
                 if let Some(siens) = crate::reprise::modeles_de_l_ancien(&ancien) {
                     e.modeles = siens;
+                    garde(&etat.choisis).modeles = true;
                 }
             }
             *garde(&etat.ancien) = Some((ancien.clone(), vu.octets));

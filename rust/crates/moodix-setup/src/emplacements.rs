@@ -45,7 +45,7 @@ impl Emplacements {
         let donnees = chemins::dossier_donnees_par_defaut()?;
         let configuration = chemins::dossier_configuration()?;
         Some(Emplacements {
-            programme: programme_par_defaut()?,
+            programme: programme_installe(&configuration).or_else(programme_par_defaut)?,
             modeles: donnees.join("models"),
             donnees,
             configuration,
@@ -71,11 +71,12 @@ impl Emplacements {
             use sha2::{Digest, Sha256};
             hex::encode(&Sha256::digest(racine.to_string_lossy().as_bytes())[..6])
         };
+        let configuration = racine.join("Configuration");
         Emplacements {
-            programme,
+            programme: programme_installe(&configuration).unwrap_or(programme),
             modeles: donnees.join("models"),
             donnees,
-            configuration: racine.join("Configuration"),
+            configuration,
             configuration_redirigee: true,
             menu: Some(racine.join("Menu")),
             bureau: Some(racine.join("Bureau")),
@@ -83,6 +84,105 @@ impl Emplacements {
             registre: cfg!(windows).then(|| format!(r"Software\Moodix-Essais\{empreinte}\Uninstall\Moodix")),
             temporaire: racine.join("Temp"),
         }
+    }
+}
+
+/// Le programme déjà installé ailleurs qu'à l'endroit habituel : `dossiers.json` dit où, s'il y est encore.
+fn programme_installe(configuration: &Path) -> Option<PathBuf> {
+    let dit = crate::disposition::lire_json::<serde_json::Value>(&configuration.join("dossiers.json"))?;
+    let programme = PathBuf::from(dit["programme"].as_str()?);
+    crate::disposition::Disposition::depuis_dossier(&programme)
+        .installation()
+        .map(|_| programme)
+}
+
+/// Le dossier des créations et celui des modèles, ajoutés au dossier choisi.
+const CONVERSATIONS: &str = "Conversations";
+const MODELES: &str = "Modeles";
+
+/// Ce que l'utilisateur a choisi lui-même : le reste suit le dernier dossier choisi.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Choisis {
+    pub donnees: bool,
+    pub modeles: bool,
+}
+
+fn nomme(dossier: &Path, noms: &[&str]) -> bool {
+    dossier
+        .file_name()
+        .map(|nom| nom.to_string_lossy().to_lowercase())
+        .is_some_and(|nom| noms.contains(&nom.as_str()))
+}
+
+/// Le dossier « Moodix » du dossier choisi : lui-même s'il porte déjà ce nom, sinon un dossier « Moodix » dedans.
+fn maison_de_moodix(choisi: &Path) -> PathBuf {
+    if nomme(choisi, &["moodix"]) {
+        choisi.to_path_buf()
+    } else {
+        choisi.join("Moodix")
+    }
+}
+
+/// Un dossier de modèles que l'utilisateur a déjà : pris tel quel, rien n'y est ajouté.
+fn deja_des_modeles(dossier: &Path) -> bool {
+    const SORTES: [&str; 8] = [
+        "llms",
+        "diffusion_models",
+        "checkpoints",
+        "loras",
+        "vae",
+        "text_encoders",
+        "dictation",
+        "diffusers",
+    ];
+    nomme(dossier, &["modeles", "modèles", "models"])
+        || std::fs::read_dir(dossier).is_ok_and(|entrees| {
+            entrees.flatten().any(|entree| {
+                let nom = entree.file_name().to_string_lossy().to_lowercase();
+                SORTES.contains(&nom.as_str()) || nom.ends_with(".gguf") || nom.ends_with(".safetensors")
+            })
+        })
+}
+
+impl Emplacements {
+    /// Un dossier choisi pour le programme : les créations et les modèles se rangent dedans, chacun dans le sien, sauf
+    /// ceux que l'utilisateur a choisis lui-même. (Sur Mac, le programme est une application : elle ne contient rien.)
+    pub fn choisir_programme(&mut self, choisi: &Path, choisis: Choisis) {
+        if cfg!(target_os = "macos") {
+            self.programme = choisi.join("Moodix.app");
+            return;
+        }
+        let maison = maison_de_moodix(choisi);
+        if !choisis.donnees {
+            self.donnees = maison.join(CONVERSATIONS);
+        }
+        if !choisis.modeles {
+            self.modeles = maison.join(MODELES);
+        }
+        self.programme = maison;
+    }
+
+    /// Un dossier choisi pour les créations : « Conversations » s'y ajoute, sauf s'il l'est déjà (ou contient déjà
+    /// celles d'un Moodix). Les modèles le suivent tant qu'ils n'ont pas été choisis.
+    pub fn choisir_donnees(&mut self, choisi: &Path, choisis: Choisis) {
+        if nomme(choisi, &["conversations"]) || choisi.join("moodix.sqlite").is_file() {
+            self.donnees = choisi.to_path_buf();
+            return;
+        }
+        let maison = maison_de_moodix(choisi);
+        if !choisis.modeles {
+            self.modeles = maison.join(MODELES);
+        }
+        self.donnees = maison.join(CONVERSATIONS);
+    }
+
+    /// Un dossier choisi pour les modèles : « Modeles » s'y ajoute, sauf si c'est déjà un dossier de modèles.
+    pub fn choisir_modeles(&mut self, choisi: &Path) {
+        self.modeles = if deja_des_modeles(choisi) {
+            choisi.to_path_buf()
+        } else {
+            maison_de_moodix(choisi).join(MODELES)
+        };
     }
 }
 
@@ -189,6 +289,48 @@ fn bureau_du_systeme() -> Option<PathBuf> {
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn un_dossier_choisi_range_tout_dedans_et_le_montre() {
+        let ici = tempfile::tempdir().unwrap();
+        let moodix = ici.path().join("Moodix");
+        let mut e = Emplacements::rediriger(&ici.path().join("racine"));
+        // Le programme dans F:\Moodix : le reste suit, chacun dans son dossier.
+        e.choisir_programme(&moodix, Choisis::default());
+        assert_eq!(e.programme, moodix);
+        assert_eq!(e.donnees, moodix.join("Conversations"));
+        assert_eq!(e.modeles, moodix.join("Modeles"));
+        // F:\ : un dossier Moodix s'ajoute, jamais rien en vrac à la racine d'un disque.
+        e.choisir_programme(ici.path(), Choisis::default());
+        assert_eq!(e.programme, moodix);
+        // Ce que l'utilisateur a choisi lui-même ne bouge plus.
+        let siens = ici.path().join("ComfyUI").join("models");
+        e.choisir_modeles(&siens);
+        assert_eq!(e.modeles, siens);
+        let choisis = Choisis {
+            modeles: true,
+            ..Choisis::default()
+        };
+        e.choisir_programme(&ici.path().join("Ailleurs"), choisis);
+        assert_eq!(e.modeles, siens);
+        assert_eq!(
+            e.donnees,
+            ici.path().join("Ailleurs").join("Moodix").join("Conversations")
+        );
+        // Les créations seules, puis leur dossier lui-même : jamais « Conversations\Conversations ».
+        e.choisir_donnees(&moodix, choisis);
+        assert_eq!(e.donnees, moodix.join("Conversations"));
+        e.choisir_donnees(&moodix.join("Conversations"), choisis);
+        assert_eq!(e.donnees, moodix.join("Conversations"));
+        // Un dossier qui a déjà des modèles, quel que soit son nom, est pris tel quel ; un autre reçoit « Modeles ».
+        let mien = ici.path().join("IA");
+        std::fs::create_dir_all(mien.join("loras")).unwrap();
+        e.choisir_modeles(&mien);
+        assert_eq!(e.modeles, mien);
+        e.choisir_modeles(&moodix);
+        assert_eq!(e.modeles, moodix.join("Modeles"));
+    }
 
     #[test]
     fn la_redirection_met_tout_sous_la_racine() {

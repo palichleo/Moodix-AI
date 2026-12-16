@@ -133,6 +133,14 @@ impl Disposition {
             .map(|racine| Disposition { racine })
     }
 
+    /// La place que prend le programme lui-même : les créations et les modèles peuvent être à côté de lui.
+    pub fn taille(&self) -> u64 {
+        [self.versions(), self.lanceur(), self.installeur()]
+            .iter()
+            .map(|chemin| crate::sur::taille(chemin))
+            .sum()
+    }
+
     pub fn versions(&self) -> PathBuf {
         self.racine.join(VERSIONS)
     }

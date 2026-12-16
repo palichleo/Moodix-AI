@@ -35,6 +35,8 @@ pub fn poser(a_poser: &APoser<'_>, faite: &mut Integration) -> Result<(), Proble
     crate::disposition::ecrire_json(
         &dossiers,
         &serde_json::json!({
+            // Où retrouver le programme quand il n'est pas à l'endroit habituel (réparer, désinstaller).
+            "programme": a_poser.emplacements.programme,
             "donnees": a_poser.emplacements.donnees,
             "modeles": a_poser.emplacements.modeles,
         }),

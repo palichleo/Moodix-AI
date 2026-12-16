@@ -71,6 +71,8 @@
       depart(); etat.modeleChoisi = true; installeur.aller('installation');
       parcours(71, 'dictee', { programme: { etat: 'pret' }, ffmpeg: { etat: 'pret' }, 'moteur-chat': { etat: 'echec', raison: 'Pas de connexion à github.com.' } });
     },
+    '02b-tout-dans-un-dossier': () => { depart(); machine(); r({ type: 'emplacements', programme: 'F:\\Moodix', donnees: 'F:\\Moodix\\Conversations', modeles: 'F:\\Moodix\\Modeles', besoin: '8,7 Go', disque: { nom: 'F:', libre: '205 Go', total: '1,3 To', pris: 0.85, moodix: 0.007, manque: null } }); installeur.aller('ou'); },
+    '02c-dossier-refuse': () => { depart(); machine(); r({ type: 'emplacements', programme: 'C:\\Program Files\\Moodix', donnees: 'C:\\Program Files\\Moodix\\Conversations', modeles: 'C:\\Program Files\\Moodix\\Modeles', besoin: '8,7 Go', refuse: 'C:\\Program Files\\Moodix', disque: { nom: 'C:', libre: '28,1 Go', total: '495 Go', pris: 0.94, moodix: 0.01, manque: null } }); installeur.aller('ou'); },
     '17-disque-plein': () => { depart(); machine(); lieux({ nom: 'C:', libre: '2,4 Go', total: '495 Go', pris: 0.995, moodix: 0.005, manque: '1,6 Go' }); installeur.aller('ou'); },
     '18-sans-carte-nvidia': () => { depart(); machine(false); lieux({ nom: 'C:', libre: '28,1 Go', total: '495 Go', pris: 0.943, moodix: 0.003, manque: null }, '1,4 Go'); installeur.aller('ou'); },
     '19-moodix-encore-ouvert': () => { depart('entretien'); installeur.aller('ouvert'); },

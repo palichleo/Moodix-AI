@@ -160,7 +160,8 @@ const T = {
   dicteeDetail: 'Qwen3-ASR, pour parler à Moodix au lieu d’écrire',
   creation: 'Images et vidéos sur l’ordinateur', indisponible: 'Indisponible',
   besoin: t => `Moodix a besoin de ${t}`, libres: (d, l, t) => `${d} · ${l} libres sur ${t}`,
-  manque: (t, d) => `Il manque ${t} sur ${d} pour installer Moodix`, plein: 'Libérez de la place ou changez de dossier',
+  manque: (t, d) => `Il manque ${t} sur ${d} pour installer Moodix`, plein: 'Libérez de la place ou changez de dossier', autreDossier: 'Choisissez un autre dossier',
+  refuse: d => `Impossible d’écrire dans ${d}`,
   retour: 'Retour', raccourci: 'Raccourci sur le Bureau', installer: 'Installer',
   modeleTitre: 'Votre modèle de chat', modeleSous: 'Moodix s’installe pendant ce temps. Vous pourrez en changer plus tard.',
   ici: 'Sur cet ordinateur', iciDetail: 'Un fichier GGUF, le vôtre ou un à télécharger. Vos messages restent ici.',
@@ -252,7 +253,7 @@ function piste() {
   const pris = Math.min(100, d.pris * 100), part = Math.max(0.3, Math.min(100 - pris, d.moodix * 100));
   return `<div class="disque"><div class="piste" role="img" aria-label="${e(T.libres(d.nom, d.libre, d.total))}">` +
     `<div class="pris" style="width:${d.manque ? 99.5 : pris}%"></div><div class="${d.manque ? 'manque' : 'moodix'}" style="width:${d.manque ? 0.5 : part}%"></div></div>` +
-    `<div class="legende">${d.manque ? `<span class="erreur">${e(T.manque(d.manque, d.nom))}</span>` : `<span>${e(T.besoin(etat.lieux.besoin))}</span>`}` +
+    `<div class="legende">${etat.lieux.refuse ? `<span class="erreur">${e(T.refuse(etat.lieux.refuse))}</span>` : d.manque ? `<span class="erreur">${e(T.manque(d.manque, d.nom))}</span>` : `<span>${e(T.besoin(etat.lieux.besoin))}</span>`}` +
     `<span>${e(T.libres(d.nom, d.libre, d.total))}</span></div></div>`;
 }
 
@@ -267,18 +268,18 @@ const ECRANS = {
     };
   },
   ou() {
-    const l = etat.lieux ?? {}, plein = Boolean(l.disque?.manque);
+    const l = etat.lieux ?? {}, plein = Boolean(l.disque?.manque || l.refuse);
     const nv = etat.creation && !etat.creation.oui
       ? `<div class="rang" style="border:1px dashed #2E2E33;border-radius:8px;gap:12px;flex:none">${ICONES.sansCarte}<span class="mots"><span class="nom doux">${T.creation}</span><span class="petit doux">${e(etat.creation.detail)}</span></span><span class="petit doux">${T.indisponible}</span></div>` : '';
     return {
       corps: `<h1>${T.ou}</h1><div class="liste">` +
-        `<div class="rang" style="min-height:59px"><span class="mots"><span class="nom">${T.programme}</span><span class="chemin">${e(l.programme)}</span></span></div>` +
+        `<div class="rang" style="min-height:59px"><span class="mots"><span class="nom">${T.programme}</span><span class="chemin">${e(l.programme)}</span></span>${bouton('act', T.changer, 'dossier-programme', { nom: `${T.changer} : ${T.programme}` })}</div>` +
         `<div class="rang"><span class="mots"><span class="nom">${T.donnees}</span><span class="chemin">${e(l.donnees)}</span></span>${bouton('act', T.changer, 'dossier-donnees', { nom: `${T.changer} : ${T.donnees}` })}</div>` +
         `<div class="rang"><span class="mots"><span class="nom">${T.modeles}</span><span class="chemin">${e(l.modeles)}</span><span class="petit doux">${T.modelesPoids}</span></span>${bouton('act', T.changer, 'dossier-modeles', { nom: `${T.changer} : ${T.modeles}` })}</div></div>` +
         `<div class="liste"><label class="rang" style="gap:12px"><input type="checkbox" class="case" data-c="dictee"${etat.dictee ? ' checked' : ''}><span class="mots"><span class="nom">${T.dictee}</span><span class="petit doux">${T.dicteeDetail}</span></span></label></div>` +
         nv + piste(),
       pied: plein
-        ? retour(etat.apercu ? 'retour-reprise' : 'retour') + refus(T.plein, T.installer)
+        ? retour(etat.apercu ? 'retour-reprise' : 'retour') + refus(l.refuse ? T.autreDossier : T.plein, T.installer)
         : retour(etat.apercu ? 'retour-reprise' : 'retour') +
           (etat.bureauPossible ? `<label style="display:flex;align-items:center;gap:8px;font-size:13px;color:#C9C6C0"><input type="checkbox" class="case" data-c="bureau"${etat.bureau ? ' checked' : ''}>${T.raccourci}</label>` : '') +
           bouton('b accent', T.installer, 'installer'),
@@ -492,6 +493,7 @@ const ACTIONS = {
   reprendre: () => { etat.apercu = { lecture: true }; aller('reprise'); envoyer({ type: 'dossier', quoi: 'ancien' }); },
   retour: () => aller('accueil'),
   'retour-reprise': () => { etat.apercu = null; envoyer({ type: 'oublier-ancien' }); aller('accueil'); },
+  'dossier-programme': () => envoyer({ type: 'dossier', quoi: 'programme' }),
   'dossier-donnees': () => envoyer({ type: 'dossier', quoi: 'donnees' }),
   'dossier-modeles': () => envoyer({ type: 'dossier', quoi: 'modeles' }),
   installer: () => { envoyer({ type: 'installer', bureau: etat.bureauPossible && etat.bureau, dictee: etat.dictee }); etat.parcours = { elements: [], journal: [], pourcent: 0 }; if (etat.apercu?.modeleConnu) { etat.modeleChoisi = true; aller('installation'); } else aller('modele'); },

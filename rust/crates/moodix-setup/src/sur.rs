@@ -100,6 +100,18 @@ pub fn dossier_ordinaire(chemin: &Path) -> io::Result<bool> {
     }
 }
 
+/// Si un dossier (ou le plus proche qui existe au-dessus de lui) se laisse écrire : `C:\\Program Files` ne s'écrit pas
+/// sans droits d'administrateur, et l'installeur n'en demande jamais.
+pub fn inscriptible(dossier: &Path) -> bool {
+    let Some(existant) = dossier.ancestors().find(|d| d.is_dir()) else {
+        return false;
+    };
+    let essai = existant.join(format!(".moodix-essai-{}", std::process::id()));
+    let ecrit = fs::write(&essai, b"").is_ok();
+    let _ = fs::remove_file(&essai);
+    ecrit
+}
+
 /// Efface `dossier` et ce qu'il contient, sans jamais suivre un lien : un lien trouvé dedans est retiré lui-même,
 /// ce qu'il vise reste. `dossier` lui-même ne doit pas être un lien. Rend le nombre d'octets libérés.
 pub fn effacer_dossier(dossier: &Path) -> io::Result<u64> {

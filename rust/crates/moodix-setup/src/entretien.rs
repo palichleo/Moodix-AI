@@ -96,7 +96,7 @@ fn reposer_le_systeme(disposition: &Disposition, installation: &Installation, ve
             disposition,
             version,
             bureau: installation.integration.bureau.is_some(),
-            taille: sur::taille(&installation.programme),
+            taille: disposition.taille(),
         },
         &mut integration,
     )?;
@@ -190,7 +190,7 @@ pub fn avant_desinstaller(disposition: &Disposition) -> Result<AvantDesinstaller
         sur::taille(&installation.donnees).saturating_sub(if modeles_dedans { taille_modeles } else { 0 });
     Ok(AvantDesinstaller {
         version,
-        taille_programme: sur::taille(&installation.programme),
+        taille_programme: disposition.taille(),
         programme: installation.programme,
         donnees: installation.donnees,
         taille_donnees,

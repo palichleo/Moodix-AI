@@ -425,7 +425,7 @@ async fn installer_avec_journal(
             disposition,
             version: &journal.version,
             bureau: choix.bureau,
-            taille: sur::taille(&e.programme),
+            taille: disposition.taille(),
         },
         &mut integration,
     );
