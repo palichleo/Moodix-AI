@@ -980,3 +980,5 @@ vérification des copies 0.6.x : elles ne se mettent pas à jour vers Rust, elle
   d'enregistrer des fichiers et de réécrire des workflows de l'utilisateur. Le `tokenizerPath` repris reste dans les
   réglages sans être lu : un workflow qui manque de son tokenizer le dit, comme tout fichier manquant, et se répare dans
   le Studio ou Paramètres › Modèles.
+
+| `public/first-launch.mjs` (le premier lancement : modèle, comptes en ligne, dossier, moteur, dictée, Python, salle) | l'installeur : `moodix-setup` (`parcours.rs`, `configuration.rs`, `fenetre.rs`, `interface/installeur.html`) | la salle et le watermark ne sont plus demandés (choix de la maquette de l'installeur) ; la bibliothèque de Claude n'existe plus ; le dossier des modèles se choisit à « Où installer » |

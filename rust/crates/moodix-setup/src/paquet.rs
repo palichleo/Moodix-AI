@@ -183,12 +183,12 @@ impl<R: Source> Paquet<R> {
 
     /// Écrit dans `dossier` les fichiers nommés (tous si `seulement` est vide), chacun vérifié en même temps
     /// qu'il s'écrit : écrit à côté (`.partie`), puis mis à sa place. Un fichier déjà là et juste est gardé.
-    /// `avancee(octets écrits ou gardés, total)`. Écrit aussi le manifeste, en dernier.
+    /// `avancee(octets écrits ou gardés, total, fichier)`. Écrit aussi le manifeste, en dernier.
     pub fn extraire(
         &mut self,
         dossier: &Path,
         seulement: &BTreeSet<String>,
-        mut avancee: impl FnMut(u64, u64),
+        mut avancee: impl FnMut(u64, u64, &str),
         arreter: &dyn Fn() -> bool,
     ) -> Result<(), Probleme> {
         let fichiers: Vec<Fichier> = self
@@ -209,7 +209,7 @@ impl<R: Source> Paquet<R> {
             sur::sans_lien_depuis(dossier, &cible).map_err(Probleme::interne)?;
             if deja_juste(&cible, fichier) {
                 fait += fichier.taille;
-                avancee(fait, total);
+                avancee(fait, total, &fichier.chemin);
                 continue;
             }
             if let Some(parent) = cible.parent() {
@@ -240,7 +240,7 @@ impl<R: Source> Paquet<R> {
                     }
                     hachage.update(&tampon[..lu]);
                     sortie.write_all(&tampon[..lu]).map_err(ecriture)?;
-                    avancee(fait + ecrits, total);
+                    avancee(fait + ecrits, total, &fichier.chemin);
                 }
                 sortie.sync_all().map_err(ecriture)?;
                 if ecrits != fichier.taille || hex::encode(hachage.finalize()) != fichier.sha256 {
@@ -258,7 +258,7 @@ impl<R: Source> Paquet<R> {
             moodix_core::fichiers::renommer_avec_reessai(&partie, &cible, moodix_core::fichiers::ESSAIS_LONGS)
                 .map_err(ecriture)?;
             fait += fichier.taille;
-            avancee(fait, total);
+            avancee(fait, total, &fichier.chemin);
         }
         let texte = serde_json::to_vec_pretty(&self.manifeste).map_err(Probleme::interne)?;
         moodix_core::fichiers::ecrire_entier(&dossier.join(MANIFESTE), &texte).map_err(ecriture)?;

@@ -1,16 +1,18 @@
-//! La fenêtre de l'installeur : la page `interface/installeur.html` (le dessin de la maquette) dans une vue web
-//! (wry : WebView2, WebKitGTK, WebKit), sans barre du système. La page dit ce que l'utilisateur fait
-//! (`window.ipc.postMessage`) ; ce fichier fait le travail par la bibliothèque et lui répond
+//! La fenêtre de l'installeur : la page `interface/installeur.html` (le dessin) dans une vue web (wry : WebView2,
+//! WebKitGTK, WebKit), 900 × 600, sans barre du système. La page dit ce que l'utilisateur fait
+//! (`window.ipc.postMessage`, un `DeLaPage`) ; ce fichier fait le travail par la bibliothèque et lui répond
 //! (`installeur.recevoir(...)`). Le dessin peut changer sans toucher à la logique, et l'inverse.
 
 use std::borrow::Cow;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use moodix_core::{Code, Probleme};
+use moodix_core::Probleme;
+use moodix_machine::systeme::{self, Genre};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
@@ -22,34 +24,132 @@ use wry::{WebView, WebViewBuilder};
 use crate::assistant::{self, Options};
 use crate::disposition::Disposition;
 use crate::emplacements::Emplacements;
-use crate::installation::{self, EtatTravail, Suivi, Travail};
+use crate::installation::{self, Travail};
 use crate::machine::{self, Bilan};
-use crate::source;
-use crate::{entretien, taille_en_mots};
+use crate::parcours::{ModeleVoulu, Parcours};
+use crate::{entretien, integration, taille_en_mots};
 
 const PAGE: &str = include_str!("../interface/installeur.html");
-const JOST: &[u8] = include_bytes!("../../../../public/fonts/Jost-latin.woff2");
-const JOST_EXT: &[u8] = include_bytes!("../../../../public/fonts/Jost-latin-ext.woff2");
+const INTER: &[u8] = include_bytes!("../interface/polices/inter-latin-wght-normal.woff2");
+const INTER_EXT: &[u8] = include_bytes!("../interface/polices/inter-latin-ext-wght-normal.woff2");
 const MONO: &[u8] = include_bytes!("../../../../public/fonts/JetBrainsMono-Variable.ttf");
+
+/// Ce que la page demande.
+#[derive(Debug, Deserialize)]
+#[serde(tag = "type", rename_all = "kebab-case")]
+enum DeLaPage {
+    Pret,
+    Deplacer,
+    Reduire,
+    Fermer,
+    /// Un dossier à changer : `donnees`, `modeles`, `ancien`.
+    Dossier {
+        quoi: Dossier,
+    },
+    /// La place, refaite avec ces choix.
+    Place {
+        dictee: bool,
+    },
+    Installer {
+        bureau: bool,
+        dictee: bool,
+    },
+    /// Un fichier à choisir : le modèle, son projecteur, un llama-server.
+    Fichier {
+        quoi: Fichier,
+    },
+    Modele {
+        modele: ModeleVoulu,
+    },
+    EnLigne,
+    Connecter {
+        service: Service,
+    },
+    AnnulerConnexion {
+        service: Service,
+    },
+    Deconnecter {
+        service: Service,
+    },
+    CleClaude {
+        cle: String,
+    },
+    Autre {
+        preset: String,
+        adresse: String,
+        modele: String,
+        cle: String,
+        vision: bool,
+    },
+    Reessayer {
+        element: Travail,
+    },
+    Annuler,
+    Ouvrir,
+    Console,
+    Reparer,
+    Desinstaller {
+        donnees: bool,
+        modeles: bool,
+    },
+    Webkit,
+    /// Attendre que Moodix soit fermé, puis le dire.
+    AttendreFermeture,
+    /// L'ancien dossier n'est plus à reprendre (Retour).
+    OublierAncien,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+enum Dossier {
+    Donnees,
+    Modeles,
+    Ancien,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+enum Fichier {
+    Modele,
+    Projecteur,
+    Moteur,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+enum Service {
+    Chatgpt,
+    Claude,
+    Openrouter,
+}
+
+impl Service {
+    fn nom(self) -> &'static str {
+        match self {
+            Service::Chatgpt => "chatgpt",
+            Service::Claude => "claude",
+            Service::Openrouter => "openrouter",
+        }
+    }
+}
 
 /// Ce qui passe par la boucle de la fenêtre.
 enum Message {
-    /// Un message de la page.
     Page(String),
-    /// Une réponse pour la page.
     Envoyer(Value),
 }
 
-/// Ce que la fenêtre garde entre deux messages.
 struct Etat {
     options: Options,
     emplacements: Mutex<Emplacements>,
     bilan: Mutex<Option<Bilan>>,
-    ancien: Mutex<Option<PathBuf>>,
-    arret: Arc<AtomicBool>,
+    ancien: Mutex<Option<(PathBuf, u64)>>,
+    dictee: AtomicBool,
+    parcours: Mutex<Option<Arc<Parcours>>>,
     proxy: EventLoopProxy<Message>,
     execution: tokio::runtime::Runtime,
-    occupe: AtomicBool,
+    /// La dernière vue du parcours envoyée (dix fois par seconde au plus).
+    dernier_envoi: Mutex<Option<Instant>>,
 }
 
 fn garde<T>(verrou: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -60,29 +160,26 @@ impl Etat {
     fn envoyer(&self, message: Value) {
         let _ = self.proxy.send_event(Message::Envoyer(message));
     }
-}
 
-/// Le suivi de l'installation, dit à la page (dix fois par seconde au plus pour un même travail).
-struct SuiviFenetre {
-    etat: Arc<Etat>,
-    dernier: Mutex<Option<(Travail, Instant)>>,
-}
-
-impl Suivi for SuiviFenetre {
-    fn dire(&self, travail: Travail, etat: EtatTravail) {
-        if matches!(etat, EtatTravail::EnCours { .. }) {
-            let mut dernier = garde(&self.dernier);
-            if dernier.is_some_and(|(t, quand)| t == travail && quand.elapsed() < Duration::from_millis(100)) {
-                return;
-            }
-            *dernier = Some((travail, Instant::now()));
-        }
-        self.etat
-            .envoyer(json!({ "type": "travail", "travail": travail, "etat": etat }));
+    fn erreur(&self, probleme: &Probleme) {
+        self.envoyer(json!({ "type": "erreur", "texte": probleme.texte() }));
     }
 
-    fn arrete(&self) -> bool {
-        self.etat.arret.load(Ordering::Relaxed)
+    fn parcours(&self) -> Option<Arc<Parcours>> {
+        garde(&self.parcours).clone()
+    }
+
+    fn envoyer_le_parcours(&self, force: bool) {
+        {
+            let mut dernier = garde(&self.dernier_envoi);
+            if !force && dernier.is_some_and(|quand| quand.elapsed() < Duration::from_millis(100)) {
+                return;
+            }
+            *dernier = Some(Instant::now());
+        }
+        if let Some(parcours) = self.parcours() {
+            self.envoyer(json!({ "type": "parcours", "vue": parcours.vue() }));
+        }
     }
 }
 
@@ -96,9 +193,9 @@ fn reponse(octets: Cow<'static, [u8]>, genre: &str) -> Response<Cow<'static, [u8
 /// La page et ses polices, servies par la fenêtre elle-même (rien du réseau).
 fn servir(requete: &Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
     match requete.uri().path() {
-        "/fonts/Jost-latin.woff2" => reponse(Cow::Borrowed(JOST), "font/woff2"),
-        "/fonts/Jost-latin-ext.woff2" => reponse(Cow::Borrowed(JOST_EXT), "font/woff2"),
-        "/fonts/JetBrainsMono-Variable.ttf" => reponse(Cow::Borrowed(MONO), "font/ttf"),
+        "/polices/inter-latin.woff2" => reponse(Cow::Borrowed(INTER), "font/woff2"),
+        "/polices/inter-latin-ext.woff2" => reponse(Cow::Borrowed(INTER_EXT), "font/woff2"),
+        "/polices/jetbrains-mono.ttf" => reponse(Cow::Borrowed(MONO), "font/ttf"),
         _ => reponse(Cow::Borrowed(PAGE.as_bytes()), "text/html; charset=utf-8"),
     }
 }
@@ -117,7 +214,7 @@ fn construire(fenetre: &Window, proxy: EventLoopProxy<Message>) -> Result<WebVie
     let constructeur = WebViewBuilder::new()
         .with_custom_protocol("moodix".into(), move |_, requete| servir(&requete))
         .with_url("moodix://localhost/")
-        .with_background_color((12, 11, 14, 255))
+        .with_background_color((14, 14, 16, 255))
         .with_devtools(cfg!(debug_assertions))
         .with_ipc_handler(move |requete: Request<String>| {
             let _ = proxy.send_event(Message::Page(requete.into_body()));
@@ -135,16 +232,37 @@ fn construire(fenetre: &Window, proxy: EventLoopProxy<Message>) -> Result<WebVie
     }
 }
 
+/// Une compilation de mise au point peut ouvrir la fenêtre hors de l'écran, sans la mettre devant ni dans la barre
+/// des tâches (`MOODIX_INSTALLEUR_HORS_ECRAN=1`) : les essais la conduisent sans gêner l'utilisateur.
+fn hors_ecran(constructeur: WindowBuilder) -> WindowBuilder {
+    #[cfg(debug_assertions)]
+    if std::env::var("MOODIX_INSTALLEUR_HORS_ECRAN").as_deref() == Ok("1") {
+        let constructeur = constructeur
+            .with_position(tao::dpi::LogicalPosition::new(-4000.0, -4000.0))
+            .with_focused(false);
+        #[cfg(windows)]
+        {
+            use tao::platform::windows::WindowBuilderExtWindows;
+            return constructeur.with_skip_taskbar(true);
+        }
+        #[cfg(not(windows))]
+        return constructeur;
+    }
+    constructeur
+}
+
 fn ouvrir(options: Options) -> Result<(), String> {
     let emplacements = options.emplacements().map_err(|p| p.texte())?;
     let boucle = EventLoopBuilder::<Message>::with_user_event().build();
-    let fenetre = WindowBuilder::new()
-        .with_title("Installer Moodix")
-        .with_inner_size(LogicalSize::new(880.0, 580.0))
-        .with_resizable(false)
-        .with_decorations(false)
-        .build(&boucle)
-        .map_err(|e| e.to_string())?;
+    let fenetre = hors_ecran(
+        WindowBuilder::new()
+            .with_title("Installer Moodix")
+            .with_inner_size(LogicalSize::new(900.0, 600.0))
+            .with_resizable(false)
+            .with_decorations(false),
+    )
+    .build(&boucle)
+    .map_err(|e| e.to_string())?;
     let proxy = boucle.create_proxy();
     let vue = construire(&fenetre, proxy.clone()).map_err(|e| e.to_string())?;
     let execution = tokio::runtime::Builder::new_multi_thread()
@@ -152,14 +270,15 @@ fn ouvrir(options: Options) -> Result<(), String> {
         .build()
         .map_err(|e| e.to_string())?;
     let etat = Arc::new(Etat {
-        ancien: Mutex::new(options.ancien.clone()),
+        ancien: Mutex::new(None),
         options,
         emplacements: Mutex::new(emplacements),
         bilan: Mutex::new(None),
-        arret: Arc::new(AtomicBool::new(false)),
+        dictee: AtomicBool::new(true),
+        parcours: Mutex::new(None),
         proxy,
         execution,
-        occupe: AtomicBool::new(false),
+        dernier_envoi: Mutex::new(None),
     });
     boucle.run(move |evenement, _, controle| {
         *controle = ControlFlow::Wait;
@@ -171,249 +290,546 @@ fn ouvrir(options: Options) -> Result<(), String> {
             Event::UserEvent(Message::Envoyer(valeur)) => {
                 let _ = vue.evaluate_script(&format!("window.installeur && installeur.recevoir({valeur})"));
             }
-            Event::UserEvent(Message::Page(texte)) => recevoir(&etat, &fenetre, &texte, controle),
+            Event::UserEvent(Message::Page(texte)) => match serde_json::from_str::<DeLaPage>(&texte) {
+                Ok(message) => recevoir(&etat, &fenetre, message, controle),
+                Err(erreur) => tracing::warn!("message de la page illisible : {erreur}"),
+            },
             Event::WindowEvent {
                 event: WindowEvent::CloseRequested,
                 ..
-            } => {
-                etat.arret.store(true, Ordering::Relaxed);
-                *controle = ControlFlow::Exit;
-            }
+            } => fermer(&etat, controle),
             _ => {}
         }
     })
 }
 
-/// Un message de la page.
-fn recevoir(etat: &Arc<Etat>, fenetre: &Window, texte: &str, controle: &mut ControlFlow) {
-    let Ok(message) = serde_json::from_str::<Value>(texte) else {
-        return;
-    };
-    let genre = message["type"].as_str().unwrap_or_default();
-    match genre {
-        "deplacer" => {
+/// Fermer la fenêtre pendant une installation l'annule : rien n'est laissé à moitié.
+fn fermer(etat: &Arc<Etat>, controle: &mut ControlFlow) {
+    if let Some(parcours) = etat.parcours()
+        && !parcours.vue().fini
+    {
+        etat.execution.block_on(parcours.annuler());
+    }
+    *controle = ControlFlow::Exit;
+}
+
+fn recevoir(etat: &Arc<Etat>, fenetre: &Window, message: DeLaPage, controle: &mut ControlFlow) {
+    match message {
+        DeLaPage::Pret => depart(etat),
+        DeLaPage::Deplacer => {
             let _ = fenetre.drag_window();
         }
-        "reduire" => fenetre.set_minimized(true),
-        "fermer" => {
-            etat.arret.store(true, Ordering::Relaxed);
-            *controle = ControlFlow::Exit;
+        DeLaPage::Reduire => fenetre.set_minimized(true),
+        DeLaPage::Fermer => fermer(etat, controle),
+        DeLaPage::Dossier { quoi } => choisir_dossier(etat, quoi),
+        DeLaPage::Place { dictee } => {
+            etat.dictee.store(dictee, Ordering::Relaxed);
+            envoyer_emplacements(etat);
         }
-        "pret" => depart(etat),
-        "choisir" => choisir(etat, message["quoi"].as_str().unwrap_or_default().to_string()),
-        "installer" => installer(etat, &message, None),
-        "mettre-a-jour" => {
-            let installation = Disposition::depuis_dossier(&garde(&etat.emplacements).programme).installation();
-            installer(etat, &message, installation.map(|i| entretien::choix_de(&i)));
+        DeLaPage::Installer { bureau, dictee } => installer(etat, bureau, dictee),
+        DeLaPage::Fichier { quoi } => choisir_fichier(etat, quoi),
+        DeLaPage::Modele { modele } => choisir_modele(etat, modele),
+        DeLaPage::EnLigne => avec_moodix(etat, |_, _| Box::pin(async { Ok(()) })),
+        DeLaPage::Connecter { service } => connecter(etat, service),
+        DeLaPage::AnnulerConnexion { service } => avec_moodix(etat, move |moodix, _| {
+            Box::pin(async move {
+                let distants = moodix.distants().await;
+                match service {
+                    Service::Chatgpt => distants.modele.chatgpt.annuler_la_connexion(),
+                    Service::Openrouter => distants.openrouter.annuler(),
+                    Service::Claude => {}
+                }
+                Ok(())
+            })
+        }),
+        DeLaPage::Deconnecter { service } => avec_moodix(etat, move |moodix, _| {
+            Box::pin(async move {
+                let distants = moodix.distants().await;
+                if let Some(gardee) = distants.connexions.du_fournisseur(service.nom()).await? {
+                    distants.connexions.retirer(gardee.connexion.id).await?;
+                    distants.modele.oubliee(gardee.connexion.id);
+                }
+                if service == Service::Chatgpt {
+                    distants.modele.chatgpt.se_deconnecter().await?;
+                }
+                Ok(())
+            })
+        }),
+        DeLaPage::CleClaude { cle } => avec_moodix(etat, move |moodix, etat| {
+            Box::pin(async move {
+                match moodix.distants().await.associer("claude", Some(&cle)).await {
+                    Ok(_) => etat.envoyer(json!({ "type": "cle-claude", "ok": true })),
+                    Err(probleme) => {
+                        etat.envoyer(json!({ "type": "cle-claude", "ok": false, "texte": probleme.texte() }))
+                    }
+                }
+                Ok(())
+            })
+        }),
+        DeLaPage::Autre {
+            preset,
+            adresse,
+            modele,
+            cle,
+            vision,
+        } => avec_moodix(etat, move |moodix, etat| {
+            Box::pin(async move {
+                let distants = moodix.distants().await;
+                let nom = moodix_distants::connexions::preset_de(&preset)
+                    .filter(|p| p.id != "custom")
+                    .map_or_else(|| moodix_distants::connexions::hote_de(&adresse), |p| p.nom.to_string());
+                let mut saisie = json!({
+                    "preset": preset, "name": nom, "baseUrl": adresse, "model": modele, "vision": vision,
+                });
+                if !cle.is_empty() {
+                    saisie["key"] = json!(cle);
+                }
+                let fait = async {
+                    let gardee = distants.connexions.garder(&saisie).await?;
+                    let id = moodix_distants::connexions::id_donne(gardee.get("id"))?;
+                    distants.modele.changee(id).await?;
+                    distants.modele.utiliser(Some(id)).await?;
+                    Ok::<(), Probleme>(())
+                }
+                .await;
+                match fait {
+                    Ok(()) => etat.envoyer(json!({ "type": "autre", "ok": true })),
+                    Err(probleme) => etat.envoyer(json!({ "type": "autre", "ok": false, "texte": probleme.texte() })),
+                }
+                Ok(())
+            })
+        }),
+        DeLaPage::Reessayer { element } => {
+            if let Some(parcours) = etat.parcours() {
+                let _entre = etat.execution.enter();
+                parcours.reessayer(element);
+            }
         }
-        "annuler" => etat.arret.store(true, Ordering::Relaxed),
-        "annuler-interrompue" => {
-            let programme = garde(&etat.emplacements).programme.clone();
-            let restes = installation::annuler_interrompue(&programme);
-            etat.envoyer(json!({ "type": "annulee", "restes": restes }));
+        DeLaPage::Annuler => {
+            if let Some(parcours) = etat.parcours() {
+                let pour = etat.clone();
+                etat.execution.spawn(async move {
+                    let restes = parcours.annuler().await;
+                    *garde(&pour.parcours) = None;
+                    pour.envoyer(json!({ "type": "annulee", "restes": restes }));
+                });
+            }
         }
-        "reparer" => reparer(etat),
-        "desinstaller" => desinstaller(etat, message["donnees"] == true, message["modeles"] == true),
-        "ouvrir" => {
+        DeLaPage::Ouvrir => {
             let lanceur = Disposition::depuis_dossier(&garde(&etat.emplacements).programme).lanceur();
+            if let Some(parcours) = etat.parcours() {
+                // La base relâchée avant que Moodix ne l'ouvre.
+                etat.execution.block_on(async { drop(parcours) });
+                *garde(&etat.parcours) = None;
+            }
             let _ = std::process::Command::new(lanceur).spawn();
             *controle = ControlFlow::Exit;
         }
-        _ => {}
+        DeLaPage::Console => systeme::ouvrir_lien("https://console.anthropic.com/settings/keys"),
+        DeLaPage::Reparer => reparer(etat),
+        DeLaPage::Desinstaller { donnees, modeles } => desinstaller(etat, donnees, modeles),
+        DeLaPage::Webkit => {
+            let fenetre = integration::fenetre();
+            etat.envoyer(json!({ "type": "webkit", "presente": fenetre.presente, "commande": fenetre.commande }));
+        }
+        DeLaPage::AttendreFermeture => attendre_fermeture(etat),
+        DeLaPage::OublierAncien => {
+            *garde(&etat.ancien) = None;
+            envoyer_emplacements(etat);
+        }
     }
 }
 
-/// Ce que la page montre en ouvrant : le mode, le paquet, les emplacements ; puis la machine, quand elle est lue.
+/// Ce que la page montre en ouvrant : le mode, la version en place, le système ; puis la machine.
 fn depart(etat: &Arc<Etat>) {
     let emplacements = garde(&etat.emplacements).clone();
     let disposition = Disposition::depuis_dossier(&emplacements.programme);
-    let paquet = source::locale(&etat.options.installeur(), etat.options.paquet.as_deref())
-        .and_then(|s| source::manifeste(&s).ok());
-    let installee = disposition.actuelle().map(|a| a.version);
+    let installee = disposition
+        .installation()
+        .and(disposition.actuelle())
+        .map(|a| a.version);
     let interrompue = installation::interrompue(&emplacements.programme).is_some();
-    let mode = if interrompue {
-        "interrompue"
-    } else if installee.is_some() && disposition.installation().is_some() {
-        if etat.options.desinstaller {
-            "desinstaller"
-        } else {
-            "entretien"
-        }
-    } else {
-        "installer"
-    };
-    let plus_recent = match (&paquet, &installee) {
-        (Some(p), Some(i)) => p
-            .version()
-            .zip(crate::version::Version::lire(i))
-            .is_some_and(|(p, i)| p.plus_recente_que(&i)),
-        (Some(_) | None, None) | (None, Some(_)) => false,
+    let mode = match (&installee, etat.options.desinstaller, interrompue) {
+        (_, _, true) | (None, _, false) => "installer",
+        (Some(_), true, false) => "desinstaller",
+        (Some(_), false, false) => "entretien",
     };
     let avant = entretien::avant_desinstaller(&disposition).ok();
+    let fenetre = integration::fenetre();
     etat.envoyer(json!({
         "type": "depart",
         "mode": mode,
         "systeme": std::env::consts::OS,
-        "paquet": paquet.as_ref().map(|p| json!({ "version": p.version, "taille": taille_en_mots(p.taille()) })),
         "installee": installee,
-        "moteurs": !etat.options.sans_moteurs,
-        "plusRecent": plus_recent,
+        "ouvert": entretien::moodix_ouvert(&emplacements.donnees),
+        "bureau": emplacements.bureau.is_some(),
+        "webkit": { "presente": fenetre.presente, "commande": fenetre.commande },
         "desinstaller": avant.map(|a| json!({
-            "programme": a.programme, "tailleProgramme": taille_en_mots(a.taille_programme),
             "donnees": a.donnees, "tailleDonnees": taille_en_mots(a.taille_donnees),
             "modeles": a.modeles, "tailleModeles": taille_en_mots(a.taille_modeles),
             "modelesAVous": a.modeles_a_vous,
         })),
     }));
     envoyer_emplacements(etat);
-    let pour_la_machine = etat.clone();
+    let pour = etat.clone();
     etat.execution.spawn(async move {
         let bilan = machine::reconnaitre().await;
-        let vue = json!({
+        let carte = memoire_carte(&bilan);
+        let conseils = conseils(carte, bilan.memoire as f64);
+        pour.envoyer(json!({
             "type": "machine",
-            "systeme": bilan.systeme,
-            // La mémoire comme on la nomme : « 32 Go ».
-            "memoire": format!("{} Go", (bilan.memoire as f64 / f64::from(1u32 << 30)).round()),
-            "cartes": bilan.cartes,
-            "chat": bilan.chat,
             "creation": bilan.creation,
-            "fenetre": bilan.fenetre,
-            "python": taille_en_mots(bilan.python_place),
-        });
-        *garde(&pour_la_machine.bilan) = Some(bilan);
-        pour_la_machine.envoyer(vue);
+            "carte": carte.map(|octets| taille_en_mots(octets as u64)),
+            "conseils": conseils.iter().map(|(modele, version)| {
+                let taille: f64 = moodix_models::conseil::fichiers_de(version)
+                    .iter()
+                    .map(|(_, source)| source["size"].as_f64().unwrap_or(0.0))
+                    .sum();
+                json!({
+                    "id": modele["id"],
+                    "nom": modele["name"],
+                    "vision": moodix_models::conseil::fichiers_de(version).iter().any(|(role, _)| *role == "projector"),
+                    "detail": modele["publisher"],
+                    "taille": taille_en_mots(taille as u64),
+                })
+            }).collect::<Vec<_>>(),
+        }));
+        *garde(&pour.bilan) = Some(bilan);
+        envoyer_emplacements(&pour);
     });
+}
+
+/// La mémoire de la plus grande carte NVIDIA, en octets.
+fn memoire_carte(bilan: &Bilan) -> Option<f64> {
+    bilan
+        .cartes
+        .iter()
+        .filter_map(|carte| {
+            carte
+                .detail
+                .split(" · ")
+                .next()?
+                .strip_suffix(" Go")?
+                .parse::<f64>()
+                .ok()
+        })
+        .map(|go| go * f64::from(1u32 << 30))
+        .reduce(f64::max)
+}
+
+/// Les modèles du catalogue conseillé qui ont une version pour cette machine, avec elle.
+fn conseils(carte: Option<f64>, ram: f64) -> Vec<(Value, Value)> {
+    let machine = moodix_models::conseil::Machine { carte, ram };
+    moodix_models::conseil::table()
+        .into_iter()
+        .filter_map(|modele| {
+            let version = moodix_models::conseil::choisir_version(&modele, machine)?.clone();
+            Some((modele, version))
+        })
+        .collect()
 }
 
 fn envoyer_emplacements(etat: &Etat) {
     let e = garde(&etat.emplacements).clone();
+    let creation = garde(&etat.bilan).as_ref().is_some_and(|b| b.creation.oui);
     let ancien = garde(&etat.ancien).clone();
-    let disque = |chemin: &std::path::Path| {
-        machine::place_libre(chemin).map(|(libre, total)| {
-            json!({
-                "disque": installation::disque_de(chemin),
-                "libre": taille_en_mots(libre),
-                "total": taille_en_mots(total),
-                "part": 1.0 - libre as f64 / total.max(1) as f64,
-            })
-        })
-    };
+    let mut choix = etat.options.choix(e.clone(), creation);
+    choix.dictee = etat.dictee.load(Ordering::Relaxed);
+    let programme = crate::source::locale(&etat.options.installeur(), etat.options.paquet.as_deref())
+        .and_then(|s| crate::source::manifeste(&s).ok())
+        .map_or(crate::parcours::POIDS_PROGRAMME, |m| m.taille());
+    let disques = crate::parcours::place(&choix, programme, ancien.as_ref().map_or(0, |(_, octets)| *octets));
+    let besoin: u64 = disques.iter().map(|d| d.1).sum();
+    // Le disque montré : celui qui manque de place, sinon celui des données.
+    let disque_donnees = installation::disque_de(&e.donnees);
+    let montre = disques
+        .iter()
+        .find(|d| d.1 > d.2)
+        .or_else(|| disques.iter().find(|d| d.0 == disque_donnees))
+        .cloned();
     etat.envoyer(json!({
         "type": "emplacements",
         "programme": e.programme,
         "donnees": e.donnees,
         "modeles": e.modeles,
-        "disqueModeles": disque(&e.modeles),
-        "disqueProgramme": disque(&e.programme),
-        "bureau": e.bureau.is_some(),
-        "ancien": ancien,
+        "besoin": taille_en_mots(besoin),
+        "disque": montre.map(|(disque, besoin_ici, libre, total)| json!({
+            "nom": disque,
+            "libre": taille_en_mots(libre),
+            "total": taille_en_mots(total),
+            "pris": 1.0 - libre as f64 / total.max(1) as f64,
+            "moodix": besoin_ici as f64 / total.max(1) as f64,
+            "manque": (besoin_ici > libre).then(|| taille_en_mots(besoin_ici - libre)),
+        })),
     }));
 }
 
-fn choisir(etat: &Arc<Etat>, quoi: String) {
+fn choisir_dossier(etat: &Arc<Etat>, quoi: Dossier) {
     let pour = etat.clone();
     etat.execution.spawn(async move {
         let initial = {
             let e = garde(&pour.emplacements);
-            match quoi.as_str() {
-                "donnees" => e.donnees.clone(),
-                "modeles" => e.modeles.clone(),
-                "programme" => e.programme.clone(),
-                _ => PathBuf::new(),
+            match quoi {
+                Dossier::Donnees => e.donnees.clone(),
+                Dossier::Modeles => e.modeles.clone(),
+                Dossier::Ancien => garde(&pour.ancien).as_ref().map(|(d, _)| d.clone()).unwrap_or_default(),
             }
         };
-        let choisi = moodix_machine::systeme::choisir_fichier(
-            moodix_machine::systeme::Genre::Dossier,
+        let choisi = systeme::choisir_fichier(
+            Genre::Dossier,
             &initial.to_string_lossy(),
             moodix_machine::detection::systeme(),
         )
         .await;
-        let Ok(Some(choisi)) = choisi else { return };
-        let choisi = PathBuf::from(choisi);
-        {
-            let mut e = garde(&pour.emplacements);
-            match quoi.as_str() {
-                "donnees" => {
-                    let modeles_suivent = e.modeles == e.donnees.join("models");
-                    e.donnees = choisi.join("Moodix");
-                    if modeles_suivent {
-                        e.modeles = e.donnees.join("models");
-                    }
-                }
-                "modeles" => e.modeles = choisi,
-                "programme" => e.programme = choisi.join("Moodix"),
-                "ancien" => {
-                    if !crate::reprise::ressemble_a_un_ancien(&choisi) {
-                        pour.envoyer(json!({ "type": "avis", "texte": "Ce dossier n’est pas un ancien Moodix (ni history, ni output, ni data)." }));
-                        return;
-                    }
-                    if let Some(siens) = crate::reprise::modeles_de_l_ancien(&choisi) {
-                        e.modeles = siens;
-                    }
-                    *garde(&pour.ancien) = Some(choisi);
-                }
-                _ => return,
+        let Ok(Some(choisi)) = choisi else {
+            if quoi == Dossier::Ancien {
+                pour.envoyer(json!({ "type": "apercu", "annule": true }));
             }
+            return;
+        };
+        let choisi = PathBuf::from(choisi);
+        match quoi {
+            Dossier::Donnees => {
+                let mut e = garde(&pour.emplacements);
+                let modeles_suivent = e.modeles == e.donnees.join("models");
+                e.donnees = choisi.join("Moodix");
+                if modeles_suivent {
+                    e.modeles = e.donnees.join("models");
+                }
+            }
+            Dossier::Modeles => garde(&pour.emplacements).modeles = choisi,
+            Dossier::Ancien => apercu(&pour, choisi).await,
         }
         envoyer_emplacements(&pour);
     });
 }
 
-/// La sorte d'une erreur, pour son écran.
-fn sorte(probleme: &Probleme) -> &'static str {
-    if [
-        Code::InstallationPlaceManquante,
-        Code::InstallationDisquePlein,
-        Code::DisquePlein,
-    ]
-    .contains(&probleme.code)
-    {
-        "disque"
-    } else if installation::reseau(probleme) {
-        "reseau"
-    } else {
-        "autre"
+/// L'ancien dossier lu à blanc : ce que la reprise prendra, avant d'installer.
+async fn apercu(etat: &Arc<Etat>, ancien: PathBuf) {
+    let donnees = garde(&etat.emplacements).donnees.clone();
+    let lu = ancien.clone();
+    let vu = tokio::task::spawn_blocking(move || {
+        let cible = moodix_core::chemins::Dossiers::depuis(donnees, None, PathBuf::new());
+        moodix_store::reprise::apercu(&lu, &cible)
+    })
+    .await
+    .map_err(Probleme::interne)
+    .and_then(|r| r);
+    match vu {
+        Ok(vu) => {
+            let rapport = vu.rapport.json();
+            let compte = |partie: &str| {
+                ["reprises", "creations", "repris", "lues"]
+                    .iter()
+                    .find_map(|quoi| rapport["comptes"][partie][quoi].as_u64())
+                    .unwrap_or(0)
+            };
+            let ecartes: Vec<Value> = rapport["ecartes"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .flat_map(|(partie, raisons)| {
+                    raisons
+                        .as_object()
+                        .into_iter()
+                        .flatten()
+                        .map(move |(raison, n)| json!({ "partie": partie, "raison": raison, "nombre": n }))
+                })
+                .collect();
+            {
+                let mut e = garde(&etat.emplacements);
+                if let Some(siens) = crate::reprise::modeles_de_l_ancien(&ancien) {
+                    e.modeles = siens;
+                }
+            }
+            *garde(&etat.ancien) = Some((ancien.clone(), vu.octets));
+            etat.envoyer(json!({
+                "type": "apercu",
+                "dossier": ancien,
+                "conversations": compte("conversations"),
+                "prises": compte("prises"),
+                "bobines": compte("bobines"),
+                "reglages": rapport["comptes"].get("reglages").is_some(),
+                "ecartes": ecartes,
+                "modeleConnu": vu.modele_connu,
+            }));
+        }
+        Err(probleme) => etat.envoyer(json!({ "type": "apercu", "dossier": ancien, "erreur": probleme.texte() })),
     }
 }
 
-fn installer(etat: &Arc<Etat>, message: &Value, deja: Option<installation::Choix>) {
-    if etat.occupe.swap(true, Ordering::SeqCst) {
+fn installer(etat: &Arc<Etat>, bureau: bool, dictee: bool) {
+    if etat.parcours().is_some() {
         return;
     }
-    etat.arret.store(false, Ordering::Relaxed);
-    let pour = etat.clone();
     let mut options = etat.options.clone();
-    options.bureau = message["bureau"] == true;
-    options.python = message["python"].as_str().unwrap_or("plus-tard").to_string();
-    options.ancien = garde(&etat.ancien).clone();
+    options.bureau = bureau;
+    options.ancien = garde(&etat.ancien).as_ref().map(|(d, _)| d.clone());
     let emplacements = garde(&etat.emplacements).clone();
     let creation = garde(&etat.bilan).as_ref().is_some_and(|b| b.creation.oui);
-    let choix = installation::interrompue(&emplacements.programme)
+    let mut choix = installation::interrompue(&emplacements.programme)
         .map(|journal| journal.choix)
-        .or(deja.map(|mut c| {
-            c.moteurs = !options.sans_moteurs;
-            c
-        }))
         .unwrap_or_else(|| options.choix(emplacements, creation));
+    choix.dictee = dictee && !options.sans_moteurs;
+    let pour = etat.clone();
     etat.execution.spawn(async move {
-        let suivi = SuiviFenetre {
-            etat: pour.clone(),
-            dernier: Mutex::new(None),
+        let provenance = match assistant::provenance(&options).await {
+            Ok(provenance) => provenance,
+            Err(probleme) => return pour.erreur(&probleme),
         };
-        let fait = match assistant::provenance(&options).await {
-            Ok(provenance) => assistant::installer(&choix, &provenance, &suivi).await,
-            Err(probleme) => Err(probleme),
+        let avis = {
+            let pour = pour.clone();
+            Box::new(move || pour.envoyer_le_parcours(false)) as Box<dyn Fn() + Send + Sync>
         };
-        pour.occupe.store(false, Ordering::SeqCst);
-        match fait {
-            Ok(faite) => pour.envoyer(json!({ "type": "fini", "faite": faite })),
-            Err(probleme) => pour.envoyer(json!({
-                "type": "erreur",
-                "sorte": sorte(&probleme),
-                "texte": probleme.texte(),
-                "arretee": probleme.code == Code::InstallationArretee,
-            })),
+        let parcours = Parcours::new(choix, provenance, avis);
+        *garde(&pour.parcours) = Some(parcours.clone());
+        parcours.lancer();
+        // La dernière vue toujours dite, même entre deux envois rapprochés.
+        loop {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            let Some(parcours) = pour.parcours() else { return };
+            pour.envoyer_le_parcours(true);
+            if parcours.vue().fini {
+                return;
+            }
         }
+    });
+}
+
+fn choisir_fichier(etat: &Arc<Etat>, quoi: Fichier) {
+    let pour = etat.clone();
+    etat.execution.spawn(async move {
+        let genre = match quoi {
+            Fichier::Modele => Genre::Modele,
+            Fichier::Projecteur => Genre::Projecteur,
+            Fichier::Moteur => Genre::Moteur,
+        };
+        let choisi = systeme::choisir_fichier(genre, "", moodix_machine::detection::systeme()).await;
+        let Ok(Some(choisi)) = choisi else { return };
+        let chemin = PathBuf::from(choisi);
+        if quoi == Fichier::Moteur {
+            if let Some(parcours) = pour.parcours()
+                && let Err(probleme) = parcours.localiser_le_moteur(chemin).await
+            {
+                pour.erreur(&probleme);
+            }
+            pour.envoyer_le_parcours(true);
+            return;
+        }
+        let taille = std::fs::metadata(&chemin).map(|m| m.len()).unwrap_or(0);
+        pour.envoyer(json!({
+            "type": "fichier",
+            "quoi": match quoi { Fichier::Modele => "modele", Fichier::Projecteur | Fichier::Moteur => "projecteur" },
+            "chemin": chemin,
+            "nom": chemin.file_name().map(|n| n.to_string_lossy().into_owned()),
+            "dossier": chemin.parent().map(Path::to_path_buf),
+            "taille": taille_en_mots(taille),
+        }));
+    });
+}
+
+fn choisir_modele(etat: &Arc<Etat>, modele: ModeleVoulu) {
+    let Some(parcours) = etat.parcours() else { return };
+    let conseil = match &modele {
+        ModeleVoulu::Conseille { id } => {
+            let bilan = garde(&etat.bilan);
+            bilan.as_ref().and_then(|bilan| {
+                conseils(memoire_carte(bilan), bilan.memoire as f64)
+                    .into_iter()
+                    .find(|(m, _)| m["id"].as_str() == Some(id.as_str()))
+            })
+        }
+        ModeleVoulu::Fichier { .. } | ModeleVoulu::EnLigne | ModeleVoulu::PlusTard => None,
+    };
+    let _entre = etat.execution.enter();
+    parcours.choisir_modele(modele, conseil);
+}
+
+type Tache = std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), Probleme>> + Send>>;
+
+/// Une action sur le Moodix installé (ses modèles en ligne), puis l'état des comptes redit à la page.
+fn avec_moodix(
+    etat: &Arc<Etat>,
+    faire: impl FnOnce(Arc<crate::configuration::Moodix>, Arc<Etat>) -> Tache + Send + 'static,
+) {
+    let Some(parcours) = etat.parcours() else { return };
+    let pour = etat.clone();
+    etat.execution.spawn(async move {
+        let moodix = match parcours.moodix().await {
+            Ok(moodix) => moodix,
+            Err(probleme) => return pour.erreur(&probleme),
+        };
+        if let Err(probleme) = faire(moodix.clone(), pour.clone()).await {
+            pour.erreur(&probleme);
+        }
+        envoyer_en_ligne(&pour, &moodix).await;
+    });
+}
+
+async fn envoyer_en_ligne(etat: &Etat, moodix: &crate::configuration::Moodix) {
+    let distants = moodix.distants().await;
+    let chatgpt = distants.modele.chatgpt.statut().await.unwrap_or(Value::Null);
+    let openrouter = distants.openrouter.statut();
+    let a_une_cle = |nom: &'static str| async move {
+        distants
+            .connexions
+            .du_fournisseur(nom)
+            .await
+            .ok()
+            .flatten()
+            .is_some_and(|c| !c.cle.is_empty())
+    };
+    let actif = distants.modele.connexion().map(|c| c.connexion.champs.preset.clone());
+    etat.envoyer(json!({
+        "type": "en-ligne",
+        "chatgpt": chatgpt,
+        "openrouter": { "connected": a_une_cle("openrouter").await, "pending": openrouter["pending"], "error": openrouter["error"] },
+        "claude": { "connected": a_une_cle("claude").await },
+        "actif": actif,
+        "presets": moodix_distants::connexions::presets_json(),
+    }));
+}
+
+/// Une connexion dans le navigateur (ChatGPT, OpenRouter), suivie jusqu'au bout ; le compte associé au chat alors.
+fn connecter(etat: &Arc<Etat>, service: Service) {
+    avec_moodix(etat, move |moodix, etat| {
+        Box::pin(async move {
+            let distants = moodix.distants().await;
+            match service {
+                Service::Chatgpt => distants.modele.chatgpt.se_connecter().await?,
+                Service::Openrouter => distants.openrouter.commencer().await?,
+                Service::Claude => return Ok(()),
+            };
+            envoyer_en_ligne(&etat, &moodix).await;
+            loop {
+                tokio::time::sleep(Duration::from_millis(800)).await;
+                let attend = match service {
+                    Service::Chatgpt => distants.modele.chatgpt.statut().await?["pending"] == true,
+                    Service::Openrouter => distants.openrouter.statut()["pending"] == true,
+                    Service::Claude => false,
+                };
+                if !attend {
+                    break;
+                }
+            }
+            let associe = distants.associer(service.nom(), None).await;
+            if let Err(probleme) = associe {
+                tracing::info!("compte {} non associé : {probleme}", service.nom());
+            }
+            Ok(())
+        })
+    });
+}
+
+/// Moodix encore ouvert : redit chaque seconde, jusqu'à sa fermeture.
+fn attendre_fermeture(etat: &Arc<Etat>) {
+    let pour = etat.clone();
+    etat.execution.spawn(async move {
+        let donnees = garde(&pour.emplacements).donnees.clone();
+        while entretien::moodix_ouvert(&donnees) {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+        pour.envoyer(json!({ "type": "ferme" }));
     });
 }
 
@@ -435,10 +851,8 @@ fn reparer(etat: &Arc<Etat>) {
         .map_err(Probleme::interne)
         .and_then(|r| r);
         match fait {
-            Ok(fait) => pour.envoyer(json!({ "type": "repare", "verifies": fait.verifies, "remis": fait.remis })),
-            Err(probleme) => {
-                pour.envoyer(json!({ "type": "erreur", "sorte": sorte(&probleme), "texte": probleme.texte() }))
-            }
+            Ok(fait) => pour.envoyer(json!({ "type": "repare", "verifies": fait.verifies, "remis": fait.remis.len() })),
+            Err(probleme) => pour.erreur(&probleme),
         }
     });
 }
@@ -454,9 +868,7 @@ fn desinstaller(etat: &Arc<Etat>, donnees: bool, modeles: bool) {
                 }
                 pour.envoyer(json!({ "type": "desinstalle", "restes": fait.restes }));
             }
-            Err(probleme) => {
-                pour.envoyer(json!({ "type": "erreur", "sorte": sorte(&probleme), "texte": probleme.texte() }))
-            }
+            Err(probleme) => pour.erreur(&probleme),
         }
     });
 }

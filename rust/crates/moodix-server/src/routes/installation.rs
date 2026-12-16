@@ -22,7 +22,6 @@ use moodix_setup::canal::{Offre, Telechargeable};
 use moodix_setup::disposition::Disposition;
 use moodix_setup::mise_a_jour::{self, Plan};
 use moodix_setup::version::Version;
-use moodix_store::reglages::{self, Cle};
 use moodix_store::session_maj;
 use serde_json::{Value, json};
 
@@ -110,46 +109,10 @@ impl Default for Installation {
     }
 }
 
-/// Au lancement : les mises à jour cherchées, et le moteur du chat choisi par l'installeur pris s'il n'y en a pas.
+/// Au lancement : les mises à jour cherchées (le moteur du chat, l'installeur l'a écrit dans la base).
 pub async fn au_lancement(etat: &Etat) {
-    adopter_le_moteur_de_l_installeur(etat).await;
     let pour = etat.clone();
     tokio::spawn(async move { pour.mises_a_jour.chercher(&pour.dossiers.donnees).await });
-}
-
-/// Le build de llama.cpp que l'installeur a installé (`engines/llama.cpp/installeur.json`) devient le moteur du chat
-/// si aucun n'est réglé : le réglage est dans la base, que l'installeur ne touche pas.
-async fn adopter_le_moteur_de_l_installeur(etat: &Etat) {
-    let fichier =
-        moodix_setup::moteurs::dossier_llama(&etat.dossiers.donnees).join(moodix_setup::moteurs::LLAMA_CHOISI);
-    let Some(choisi) = moodix_setup::disposition::lire_json::<Value>(&fichier) else {
-        return;
-    };
-    let Some(chemin) = choisi["enginePath"]
-        .as_str()
-        .filter(|c| std::path::Path::new(c).is_file())
-    else {
-        return;
-    };
-    let config = match reglages::lire(&etat.base, Cle::Config).await {
-        Ok(config) => config.unwrap_or_else(|| json!({})),
-        Err(probleme) => {
-            tracing::warn!("{probleme}");
-            return;
-        }
-    };
-    if config
-        .get("enginePath")
-        .and_then(Value::as_str)
-        .is_some_and(|c| !c.is_empty())
-    {
-        return;
-    }
-    let mut suivante = config.as_object().cloned().unwrap_or_default();
-    suivante.insert("enginePath".into(), json!(chemin));
-    if let Err(probleme) = reglages::ecrire(&etat.base, Cle::Config, &Value::Object(suivante)).await {
-        tracing::warn!("{probleme}");
-    }
 }
 
 /// `{ available, version }` ; `?refresh=1` (le bouton) demande de nouveau.

@@ -29,11 +29,13 @@ fenetre = ["dep:wry", "dep:tao"]
 
 [dependencies]
 moodix-core.workspace = true
+moodix-distants.workspace = true
 moodix-engines.workspace = true
 moodix-machine.workspace = true
 moodix-media.workspace = true
 moodix-models.workspace = true
 moodix-net.workspace = true
+moodix-store.workspace = true
 
 clap.workspace = true
 ed25519-dalek.workspace = true

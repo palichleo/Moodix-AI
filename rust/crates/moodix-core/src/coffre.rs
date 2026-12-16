@@ -105,6 +105,38 @@ pub trait Coffre: Send + Sync {
     fn lieu(&self) -> Lieu;
 }
 
+/// Où les clés sont gardées (moodix_core::coffre).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChoixCoffre {
+    /// Le coffre du système, ou cles.json sans lui.
+    Systeme,
+    /// Un coffre qui oublie tout à l'arrêt : les essais, jamais le coffre réel de l'utilisateur.
+    Memoire,
+    /// `cles.json` du dossier des données (le repli sans coffre du système) : le juge, dont la reprise et le
+    /// serveur sont deux processus qui partagent les clés d'un dossier de travail.
+    Fichier,
+}
+
+impl ChoixCoffre {
+    /// `MOODIX_COFFRE` : `memoire`, `fichier`, sinon le coffre du système.
+    pub fn de_l_environnement() -> Self {
+        match std::env::var("MOODIX_COFFRE").as_deref() {
+            Ok("memoire") => ChoixCoffre::Memoire,
+            Ok("fichier") => ChoixCoffre::Fichier,
+            Ok(_) | Err(_) => ChoixCoffre::Systeme,
+        }
+    }
+
+    /// Le coffre choisi, pour le dossier des données `donnees` (appel bloquant : le coffre du système).
+    pub fn ouvrir(self, donnees: &Path) -> Arc<dyn Coffre> {
+        match self {
+            ChoixCoffre::Systeme => ouvrir(donnees),
+            ChoixCoffre::Memoire => Arc::new(CoffreEnMemoire::default()),
+            ChoixCoffre::Fichier => Arc::new(CoffreFichier::new(donnees.join("cles.json"))),
+        }
+    }
+}
+
 /// Le coffre du système si le système en a un, sinon `cles.json` du dossier des données.
 pub fn ouvrir(donnees: &Path) -> Arc<dyn Coffre> {
     match keyring::Entry::store_status() {

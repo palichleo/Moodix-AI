@@ -98,7 +98,7 @@ pub async fn preparer(
         };
         sur::sans_lien_depuis(&disposition.racine, &cible).map_err(Probleme::interne)?;
         fs::create_dir_all(&cible).map_err(paquet::ecriture)?;
-        ouvert.extraire(&cible, &Default::default(), |_, _| {}, &|| annulation.est_annulee())?;
+        ouvert.extraire(&cible, &Default::default(), |_, _, _| {}, &|| annulation.est_annulee())?;
         if cible == partie {
             moodix_core::fichiers::renommer_avec_reessai(
                 &partie,

@@ -381,13 +381,7 @@ async fn choisir(State(etat): State<Etat>, requete: Request) -> Resultat {
     let donnees = lire_donnees(&etat, &bibliotheque).await?;
     let choisi = Bibliotheque::obtenir(&donnees, entree.get("id").unwrap_or(&Value::Null))?;
     let config = config(&etat).await?;
-    let mut suivante = config.as_object().cloned().unwrap_or_default();
-    suivante.insert("modelPath".into(), json!(choisi.model_path));
-    suivante.insert("projectorPath".into(), json!(choisi.projector_path));
-    if let Value::Object(memoire) = Bibliotheque::memoire(&donnees, &choisi.id, &config) {
-        suivante.extend(memoire);
-    }
-    let suivante = Value::Object(suivante);
+    let suivante = Bibliotheque::config_choisie(&donnees, &choisi, &config);
     if serde_json::to_string(&suivante).ok() == serde_json::to_string(&config).ok() {
         return Ok(json(
             StatusCode::OK,

@@ -588,3 +588,25 @@ fn un_fichier_tenu_par_un_autre_programme_arrete_la_reprise_au_lieu_d_etre_ecart
     let faite = reprendre(&ancien, &cible, &CoffreEnMemoire::default()).unwrap();
     assert_eq!(faite.rapport.compte("projets", "repris"), 2);
 }
+
+#[test]
+fn l_apercu_dit_ce_que_la_reprise_ferait_sans_rien_ecrire() {
+    let racine = tempfile::tempdir().unwrap();
+    let ancien = ancien(racine.path());
+    let avant = instantane(&ancien);
+    let cible = Dossiers::depuis(racine.path().join("donnees"), None, racine.path().join("page"));
+    let vu = apercu(&ancien, &cible).unwrap();
+    assert_eq!(instantane(&ancien), avant);
+    assert!(!cible.donnees.exists());
+    assert!(vu.octets > 0);
+    let coffre = CoffreEnMemoire::default();
+    let faite = reprendre(&ancien, &cible, &coffre).unwrap();
+    assert_eq!(faite.rapport.json()["ecartes"], vu.rapport.json()["ecartes"]);
+    for partie in ["conversations", "prises", "bobines"] {
+        assert_eq!(
+            vu.rapport.json()["comptes"][partie],
+            faite.rapport.json()["comptes"][partie]
+        );
+    }
+    assert_eq!(faite.rapport.compte("medias", "octets"), vu.octets);
+}
