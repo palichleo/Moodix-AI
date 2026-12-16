@@ -3151,11 +3151,12 @@ test('(0.6.204) the window of a piece closes at a press beside it, at Échap, wi
     assert.equal(page.studio.proposing(), true);
     page.body.find('studio-slot-pick')[0].onclick();
     const foot = page.body.find('studio-window-foot')[0].children;
+    // (16/12) The images of a proposal change as any other: « Changer… » and « Retirer » answer.
     assert.deepEqual(
-      foot.map(part => [part.className, part.textContent || part.children[0].textContent, part.disabled, part.title]),
+      foot.slice(1).map(part => [part.textContent || part.children[0].textContent, Boolean(part.disabled)]),
       [
-        ['studio-window-said', 'Image de début', undefined, undefined],
-        ['studio-window-button', 'Changer…', true, 'Les images de cette proposition sont celles de Moodix AI : demandez-lui dans le chat pour en changer.'],
+        ['Changer…', false],
+        ['Retirer', false],
       ],
     );
     page.studio.decline();
@@ -3195,7 +3196,7 @@ test('(0.6.203) « Ajouter » in a continuation for what its model takes besides
     await settle();
     assert.equal(page.studio.proposing(), true);
     const [pick] = page.body.find('studio-add-pick');
-    assert.deepEqual([pick.disabled, pick.title], [true, 'Les images de cette proposition sont celles de Moodix AI : demandez-lui dans le chat pour en changer.']);
+    assert.equal(pick.disabled, false);
     page.studio.decline();
     assert.equal(await answer, 'deny');
     const [free] = page.body.find('studio-add-pick');
@@ -5659,8 +5660,8 @@ test('(0.6.260) « − 1 + » is at one and greyed where « Créer » makes one 
     const answer = proposed.studio.propose(request, new AbortController().signal);
     await settle();
     assert.deepEqual(
-      [pick().find('studio-tries-count')[0].textContent, pick().children[2].disabled, pick().title],
-      ['1', true, 'Une proposition de Moodix AI se génère une fois.'],
+      [pick().find('studio-tries-count')[0].textContent, Boolean(pick().children[2].disabled)],
+      ['1', false],
     );
     proposed.studio.decline();
     assert.equal(await answer, 'deny');
@@ -7889,16 +7890,16 @@ test('Moodix AI continues a clip of the disk (« #ref1 »): the Studio shows tha
     assert.deepEqual([format.disabled, size.disabled], [true, true], 'a continuation has the format of its clip');
     assert.match(format.title, /^Une suite garde le format et la taille de sa vidéo/);
     assert.equal(size.title, format.title);
-    assert.deepEqual([prolongWindow(body).ways, body.find('studio-prolong')[0].find('studio-slot-remove').length], [['Nouvelle vidéo'], 0]);
-    const way = prolongWindow(body).way('Nouvelle vidéo');
-    assert.match(way.title, /garder son prompt et ses images pour une nouvelle vidéo/);
-    way.onclick();
-    assert.equal(await answer, 'deny');
+    assert.deepEqual([prolongWindow(body).ways, body.find('studio-prolong')[0].find('studio-slot-remove').length], [['Retirer'], 1]);
+    // Taken away: a new video, the proposal still there to make with what is on the screen.
+    prolongWindow(body).way('Retirer').onclick();
     assert.deepEqual(prolonged(body), []);
     assert.equal(body.find('studio-go-label')[0].textContent, 'Créer');
     assert.equal(page.prompt().value, request.plan.prompt, 'its prompt stays');
     assert.equal(body.find('studio-bar-format')[0].disabled, false, 'the format can be chosen again');
-    assert.equal(studio.proposing(), false);
+    assert.equal(studio.proposing(), true);
+    studio.decline();
+    assert.equal(await answer, 'deny');
   } finally {
     restore();
   }
@@ -9101,14 +9102,14 @@ test('the images of a proposal change role as the server offers, said by its own
     drag(0, 1);
     assert.equal(error(), null);
     assert.deepEqual(shown(), [null, '/portrait.webp', null]);
-    // While a proposal waits, a role the server does not offer its image stays refused.
+    // A role the server does not offer its image: dragged there all the same, the Studio makes it by itself.
     const narrow = structuredClone(recorded.request);
     narrow.plan.editable.references = [[{ role: 'start_image', label: 'Image de début' }]];
     answer = studio.propose(narrow, new AbortController().signal);
     await rested();
     drag(0, 1);
-    assert.equal(error(), 'Image de fin : ce rôle n’est pas possible pour cette image avec ce modèle.');
-    assert.deepEqual(shown(), ['/portrait.webp', null, null]);
+    assert.equal(error(), null);
+    assert.deepEqual(shown(), [null, '/portrait.webp', null]);
     studio.decline();
     assert.equal(await answer, 'deny');
   } finally {
@@ -11999,7 +12000,7 @@ test('(0.6.211, 0.6.257, 0.6.521) the camera is for a new video made by hand: no
   } finally {
     page.restore();
   }
-  // Under a proposal of Moodix AI: no camera of the user among its pieces; refused, the camera is back.
+  // Under a proposal of Moodix AI: the block stays in its place, off, free to set; refused, the camera is back.
   const { clip, request } = proposalOf();
   page = await studioPage({ create_video: [{ ...clip, camera: true }] }, {});
   try {
@@ -12008,8 +12009,8 @@ test('(0.6.211, 0.6.257, 0.6.521) the camera is for a new video made by hand: no
     assert.equal(block(page.body).find('camera-block-switch')[0].attributes['aria-checked'], 'true');
     const answer = page.studio.propose(request, new AbortController().signal);
     await settle();
-    assert.deepEqual([page.studio.proposing(), page.body.find('studio-camera-block').length, page.body.find('studio-plateau-note').length], [
-      true, 0, 0,
+    assert.deepEqual([page.studio.proposing(), page.body.find('studio-camera-block').length, block(page.body).find('camera-block-switch')[0].attributes['aria-checked']], [
+      true, 1, 'false',
     ]);
     page.studio.decline();
     assert.equal(await answer, 'deny');
@@ -15626,26 +15627,31 @@ test('a proposal of an image keeps the cases of the panel as they are, « Image 
   }
 });
 
-test('a proposal with a model that takes no image to change keeps its case in its place, greyed', async () => {
-  const { request } = proposalOf(),
-    size = { width: 1024, height: 1024 },
-    edit = { id: 'e', name: 'Edit', roles: { source: { count: 1, media: ['image'] } }, limits: sizes, size, settings: [] },
-    krea = { id: 'k', name: 'Krea 2', roles: {}, limits: sizes, size, settings: [] };
-  Object.assign(request, { tool: 'create_image', mediaType: 'image', workflowName: 'Krea 2', workflowId: 'k' });
-  request.call.function = { name: 'create_image', arguments: '{"workflow":"k"}' };
-  request.plan.parameters = { prompt: 'Un chat', width: 1024, height: 1024, seed: 7 };
-  request.plan.editable.parameters = [];
-  const page = await studioPage({ create_image: [edit, krea] });
-  const words = () => page.body.find('studio-sources').flatMap(row => row.find('studio-piece-word')).map(item => item.textContent);
+test('a proposal only fills the Studio: an image added, another model: what is on the screen is made, as by hand', async () => {
+  const { clip, request } = proposalOf(),
+    other = { ...clip, id: 'w', name: 'Autre', roles: { start_image: { count: 1, media: ['image'] } } };
+  Object.assign(request, { workflowId: 'v', workflowName: 'Clip' });
+  // (The server refuses it once asked: what was asked is what is checked.)
+  const page = await studioPage({ create_video: [clip, other] }, {
+    'tools/action': () => {
+      throw Error('assez');
+    },
+  });
+  const { body, asked, studio } = page;
   try {
-    page.mode('image');
-    const usual = words(),
-      answer = page.studio.propose(request, new AbortController().signal);
+    const answer = studio.propose(request, new AbortController().signal);
     await settle();
-    assert.equal(usual.length, 1);
-    assert.deepEqual(words(), usual);
-    page.studio.decline();
-    assert.equal(await answer, 'deny');
+    // Nothing is held: the model, the cases, « Ajouter ».
+    assert.equal(body.find('studio-model-pick')[0].disabled, false);
+    assert.equal(body.find('studio-slot')[0].className.includes('is-off'), false);
+    assert.equal(studio.setProposalSetting('model', 'w'), true);
+    page.prompt().value = 'Un loup, pas un renard';
+    page.prompt().oninput();
+    const go = body.find('studio-go')[0].onclick();
+    assert.equal(await answer, 'deny', 'the proposal is let go');
+    await go;
+    const [, made] = asked.find(([route]) => route === 'tools/action') ?? [];
+    assert.deepEqual([made?.arguments.workflow, made?.arguments.prompt], ['w', 'Un loup, pas un renard']);
   } finally {
     page.restore();
   }

@@ -48,3 +48,10 @@ d'une prise, qui n'a pas encore le sien.
 
 Tout est écrit au 16/12, et vérifié par les essais et le contrôle d'interface. À confirmer par Léo avec une VRAIE création :
 « Animer » (la file d'attente, la résolution choisie, la vidéo en direct dans la fenêtre des prises, depuis le Studio aussi).
+
+## La règle d'une proposition (Léo, 16/12)
+
+Moodix AI **pré-remplit** le Studio, rien d'autre : rien n'est grisé, retiré ni bloqué, l'utilisateur change ce qu'il veut, et
+« Créer » fait ce qui est à l'écran. Dans `public/studio.mjs` : ce que la proposition sait prendre part avec elle (`edits`) ; tout
+autre changement (modèle, image, caméra, nombre de versions, `asShown`) la lâche et fait une création à la main
+(`makeAsShown`), écrite dans la conversation telle qu'elle est faite. Le modèle lit la prise faite, jamais sa proposition.

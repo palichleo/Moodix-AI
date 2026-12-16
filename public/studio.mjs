@@ -409,9 +409,6 @@ const KEPT = {
   camera: 'la caméra',
   dialogue: 'la réplique',
 };
-// The inputs of a proposal are those Moodix AI chose: said on a click on one of its cases, and (0.6.203) why
-// « Ajouter » is greyed under it.
-const AI_INPUTS = 'Les images de cette proposition sont celles de Moodix AI : demandez-lui dans le chat pour en changer.';
 const figures = value => twoFigures(value) + ' S';
 const sizeKey = size => size.width + 'x' + size.height;
 // (0.6.600) « Changer la caméra » of an image without a model that turns the view of an image here.
@@ -1071,7 +1068,7 @@ export function setupStudio({
     if (!info || kind === 'audio' || kind === 'object' || (record.external && !record.resource)) return null;
     reelAim = { record: record.id, plan };
     const row = reelActions(record, 0);
-    row.inert = answering() || locked();
+    row.inert = locked();
     if (row.inert) row.classList.add('is-held');
     return row;
   }
@@ -1586,25 +1583,10 @@ export function setupStudio({
     (draft.inputs[to.role] ??= [])[to.index] = image;
     draft.inputs[from.role][from.index] = other;
     const clash = [...exclusiveWith(workflow, to.role), ...(other ? exclusiveWith(workflow, from.role) : [])];
-    // An input of a proposal takes only the roles its workflow offers it, while that proposal waits
-    // (answered, its images are the user's: releaseInputs). The server lists those roles by the
-    // names of the slots (« msr_image »), a case here is named by the role of the verb (« reference »).
-    const offeredRoles = proposal?.mode === mode ? proposal.values?.roleChoices : null;
-    const refused =
-      Boolean(offeredRoles) &&
-      [image, other].some(
-        item =>
-          item?.ref !== undefined &&
-          !(offeredRoles[item.ref] ?? []).some(
-            choice => roleOfSlot(workflow, choice.role) === (item === image ? to.role : from.role),
-          ),
-      );
-    if (clash.length || refused) {
+    if (clash.length) {
       draft.inputs[to.role][to.index] = other;
       draft.inputs[from.role][from.index] = image;
-      failure = refused
-        ? `${ROLES[to.role]} : ce rôle n’est pas possible pour cette image avec ce modèle.`
-        : `${ROLES[to.role]} ne se combine pas avec : ${[...new Set(clash)].map(role => ROLES[role]).join(', ')}.`;
+      failure = `${ROLES[to.role]} ne se combine pas avec : ${[...new Set(clash)].map(role => ROLES[role]).join(', ')}.`;
     } else {
       failure = '';
       followFormat(to.role);
@@ -1628,7 +1610,6 @@ export function setupStudio({
       clash = exclusiveWith(workflow, role),
       refused = clash.length ? `Ne se combine pas avec : ${clash.map(other => ROLES[other]).join(', ')}` : '',
       // The inputs of a proposal are those Moodix AI chose: they change role, not image.
-      chosenByAi = answering(),
       tile = node(
         'div',
         'studio-slot' + (value ? ' is-filled' : '') + (refused ? ' is-blocked' : '') + (off ? ' is-off' : ''),
@@ -1645,7 +1626,6 @@ export function setupStudio({
       // (0.6.204, capture 97) A piece given opens its small window, hung under it: what is set with it, and at
       // its foot « Changer… » (the files of the computer, which this click opened before) and « Retirer ».
       if (value) return toggleWindow(role, index);
-      if (chosenByAi) return notice(AI_INPUTS);
       // Empty: a file of the computer (16/11: « Créations du projet » is gone from here; a take of the
       // project is dragged to it from the Sortie).
       openPicker(role, index, media);
@@ -1727,7 +1707,6 @@ export function setupStudio({
         return move(workflow, from, { role, index });
       }
       if (refused) return notice(refused);
-      if (chosenByAi) return;
       // A creation of the Sortie: a video in a slot of a video, an image in one of an image.
       if (carried) {
         const record = carried;
@@ -1757,7 +1736,7 @@ export function setupStudio({
       draft.inputs[role][index] = null;
       render();
     };
-    if (value && !chosenByAi) {
+    if (value) {
       const remove = button('studio-slot-remove', '', takeBack, 'close');
       remove.setAttribute('aria-label', 'Retirer ' + label);
       remove.title = 'Retirer';
@@ -1770,7 +1749,7 @@ export function setupStudio({
     said.setAttribute('aria-hidden', 'true');
     piece.append(tile, said);
     if (opened) {
-      const pane = pieceWindow(workflow, { role, index, label, media, value, takeBack: chosenByAi ? null : takeBack, held: chosenByAi ? AI_INPUTS : '' }),
+      const pane = pieceWindow(workflow, { role, index, label, media, value, takeBack, held: '' }),
         focus = pieceFocus;
       pieceFocus = false;
       piece.append(pane);
@@ -2035,7 +2014,6 @@ export function setupStudio({
       // (0.6.240) The same piece for a clip whose camera is changed: « À refilmer ».
       refilmed = refilming(),
       said = (refilmed ? WORDS.refilm : WORDS.prolong) + ' · ' + saidOfRecord(record),
-      byAi = answering(),
       opened = pieceOpen?.role === 'source' && pieceOpen.index === 0,
       tile = node('div', 'studio-slot is-filled'),
       pick = button('studio-slot-pick', '', () => toggleWindow('source', 0)),
@@ -2067,12 +2045,10 @@ export function setupStudio({
     mark.append(icon(refilmed ? 'camera' : 'forward'));
     pick.append(seen ? preview : icon('video'), mark);
     tile.append(pick);
-    if (!byAi) {
-      const remove = button('studio-slot-remove', '', leave, 'close');
-      remove.setAttribute('aria-label', refilmed ? 'Retirer la vidéo à refilmer' : 'Retirer la vidéo à prolonger');
-      remove.title = 'Retirer';
-      tile.append(remove);
-    }
+    const remove = button('studio-slot-remove', '', leave, 'close');
+    remove.setAttribute('aria-label', refilmed ? 'Retirer la vidéo à refilmer' : 'Retirer la vidéo à prolonger');
+    remove.title = 'Retirer';
+    tile.append(remove);
     word.setAttribute('aria-hidden', 'true');
     piece.append(tile, word);
     if (opened) {
@@ -2087,13 +2063,7 @@ export function setupStudio({
           said: saidOfRecord(record),
           about: (refilmed ? 'Angle changé de ' : 'Suite de ') + (Number.isInteger(take) ? 'la prise ' + take : 'la vidéo') + (what ? ' : ' + what : ''),
           change: false,
-          // (0.6.113) A continuation Moodix AI proposes that the user did not ask for (« modifie cette prise, je
-          // veux un dézoom lent », 19/11): no way out of it but « Refuser », which said nothing of what it
-          // leaves. Refused from here, its prompt and its images stay for a new video, whose format and size
-          // are the user's to set again.
-          foot: byAi
-            ? { text: 'Nouvelle vidéo', title: 'Refuser cette suite et garder son prompt et ses images pour une nouvelle vidéo', run: () => decline() }
-            : { text: 'Retirer', run: leave },
+          foot: { text: 'Retirer', run: leave },
         }),
         focus = pieceFocus;
       pieceFocus = false;
@@ -2691,7 +2661,7 @@ export function setupStudio({
    */
   function cameraBlock(workflow, { kept = false } = {}) {
     cameraParts = null;
-    if (mode === 'sound' || answering() || (mode === 'video' && extending) || (!workflow.camera && !kept)) return null;
+    if (mode === 'sound' || (mode === 'video' && extending) || (!workflow.camera && !kept)) return null;
     const draft = drafts[mode],
       // (Kept: as it was set, a movement or the angle of an image.)
       kind = kept ? (angleMove(draft.camera?.move)?.kind ?? true) : cameraKind(workflow),
@@ -3073,7 +3043,7 @@ export function setupStudio({
    * not go) nor in a continuation (its clip is all it starts from).
    */
   function offPieces(workflow) {
-    if (answering() || (mode === 'video' && extending)) return [];
+    if (mode === 'video' && extending) return [];
     const given = drafts[mode].inputs ?? {},
       found = [];
     // Without holes, as the subjects of a model that takes them: the place of each is the one its × takes away.
@@ -3081,7 +3051,8 @@ export function setupStudio({
     const others = Object.keys(given).filter(role => !['start_image', 'end_image', 'reference'].includes(role));
     for (const role of ['start_image', 'end_image', ...others, 'reference'])
       (given[role] ?? []).forEach((item, index) => {
-        if (item && index >= (workflow.roles?.[role]?.count ?? 0)) found.push({ role, index });
+        // (An image of a proposal its model does not take: its note says so.)
+        if (item && item.ref === undefined && index >= (workflow.roles?.[role]?.count ?? 0)) found.push({ role, index });
       });
     // (0.6.211) The camera set for a model that takes it, under one that does not: kept too, the last.
     if (drafts[mode].camera && !workflow.camera) found.push({ role: 'camera', index: 0 });
@@ -3310,21 +3281,6 @@ export function setupStudio({
         );
       }
     }
-    if (answering() && proposal.hadSource && !workflow.roles?.source) {
-      const label = ROLES.source;
-      labels.push(label);
-      row.append(
-        slot(workflow, 'source', 0, {
-          label,
-          word: WORDS.source ?? label,
-          add: label,
-          tip: label,
-          picto: PICTO.source ?? 'image',
-          placeholder: true,
-          off: `${workflow.name} ne prend pas d’image à modifier.`,
-        }),
-      );
-    }
     // A character put in a video: the video, then who is drawn in it, side by side.
     if (workflow.follows && takesImages(workflow, 'reference')) {
       const draft = drafts[mode];
@@ -3426,7 +3382,7 @@ export function setupStudio({
     if (mode === 'audio' || refilming()) return null;
     const choices = addChoices(workflow);
     if (!choices.length) return null;
-    const held = answering() ? AI_INPUTS : locked() ? whyNot() || BUSY_HERE : '';
+    const held = locked() ? whyNot() || BUSY_HERE : '';
     if (held) addOpen = false;
     const piece = node('div', 'studio-add' + (addOpen ? ' is-open' : '')),
       menu = node('div', 'glass-menu studio-add-menu'),
@@ -3894,7 +3850,7 @@ export function setupStudio({
     disk.append(floppy, check);
     disk.dataset.workflow = workflow.id;
     disk.dataset.state = 'still';
-    disk.disabled = locked() || answering();
+    disk.disabled = locked();
     saveButton = disk;
     return disk;
   }
@@ -3920,7 +3876,7 @@ export function setupStudio({
   }
   /** Keeps the settings of the model on the server, apart from its workflow, in place of the last. */
   async function savePreset(workflow) {
-    if (locked() || answering()) return;
+    if (locked()) return;
     const values = snapshot(workflow);
     try {
       const answer = await (await api('studio/preset', { workflow: workflow.id, preset: values })).json();
@@ -5495,10 +5451,6 @@ export function setupStudio({
    */
   function placeImage(workflow, file) {
     if (locked()) return;
-    if (answering())
-      return notice(
-        'Les images de cette proposition sont celles de Moodix AI : demandez-lui dans le chat pour en changer.',
-      );
     if (finishOn()) return notice(NO_FILE);
     const draft = drafts[mode];
     let taken = false;
@@ -5515,7 +5467,7 @@ export function setupStudio({
   const videoFile = files => [...(files ?? [])].find(file => VIDEO_TYPES.includes(file.type)) ?? null;
   /** A video dropped on the column of the prompt goes to the slot of the model that takes one. */
   function placeVideo(workflow, file) {
-    if (locked() || answering()) return;
+    if (locked()) return;
     if (finishOn()) return notice(NO_FILE);
     for (const [role, spec] of Object.entries(workflow.roles ?? {}))
       if (takesVideo(workflow, role)) {
@@ -6180,7 +6132,7 @@ export function setupStudio({
   function triesHeld() {
     const finish = finishOn();
     if (finish) return FINISH[finish.verb].once;
-    return answering() ? 'Une proposition de Moodix AI se génère une fois.' : cloudStudio.cloudTriesHeld(current());
+    return cloudStudio.cloudTriesHeld(current());
   }
   /**
    * (0.6.254) The next try of a series: what the first asked, with a new seed. The seed the user named goes with
@@ -7141,10 +7093,6 @@ export function setupStudio({
       const mine = {
         request,
         mode: target,
-        // The case of the image to change that the panel had: kept in its place, greyed, when this model has none.
-        hadSource:
-          target === 'image' &&
-          Boolean((offered('create_image').find(item => item.id === drafts.image.workflow) ?? offered('create_image')[0])?.roles?.source),
         values: null,
         signal,
         // What Moodix AI understood, at the top of the screen, and its prompt folded under it, until
@@ -7317,6 +7265,12 @@ export function setupStudio({
         if (inWindow) [pieceOpen, advanced] = [inWindow, false];
         else if (rareBar(key)) [pieceOpen, advanced] = [null, true];
       }
+    // What it sets and nothing else: the camera and the tries left by the user are not part of it, they come back with
+    // the Studio once it is answered (giveBackSeed).
+    current.cameraBefore = draft.camera;
+    draft.camera = null;
+    tries = 1;
+    current.asSet = asShown(current);
     lit = litFor(current, workflow);
     render();
     // A character Moodix AI has just made: the prompt written from the video and that image, as the wand
@@ -7527,10 +7481,76 @@ export function setupStudio({
     });
     return promise;
   }
+  /**
+   * What « Créer » would make of what is on the screen, beyond what the proposal itself can be given (edits): its model,
+   * its images, its camera, its tries, the settings its workflow fixes. A proposal only fills the Studio (Léo, 16/12):
+   * the user changes anything, adds an image, another model, a reply. null when it cannot be read.
+   */
+  function asShown({ values, request: asked }) {
+    let wanted;
+    try {
+      wanted = request();
+    } catch {
+      return null;
+    }
+    const items = new Map((asked.plan?.editable?.parameters ?? []).map(item => [item.key, item])),
+      takes = key => items.has(key) && !items.get(key).locked,
+      told = { ...wanted.args, ...wanted.edits };
+    for (const key of ['prompt', 'intention', 'workflow', 'loras', ...Object.keys(values.settings).filter(takes)]) delete told[key];
+    if (takes('width') && takes('height')) for (const key of ['width', 'height', 'size', 'stage']) delete told[key];
+    if (takes('frames')) delete told.duration;
+    if (takes('seed')) delete told.seed;
+    // Its own images by what they are, wherever they were dragged (edits says their role, when the server offers it);
+    // those of the user by their source and their case.
+    const pieces = [];
+    for (const [role, list] of Object.entries(drafts[mode].inputs)) {
+      delete told[role];
+      for (const item of list ?? [])
+        if (item) {
+          const moved = item.ref !== undefined && item.role !== role,
+            offeredThere = (values.roleChoices[item.ref] ?? []).some(choice => roleOfSlot(wanted.model, choice.role) === role);
+          pieces.push(item.ref === undefined ? [role, item.source] : moved && !offeredThere ? [role, item.ref] : item.ref);
+        }
+    }
+    for (const role of Object.keys(wanted.model?.roles ?? {})) delete told[role];
+    // Its settings as they are set, those the proposal takes apart: one read with an image only comes and goes with it.
+    const set = drafts[mode].settings[wanted.model?.id] ?? {},
+      own = [];
+    for (const { key } of wanted.model?.settings ?? []) {
+      delete told[key];
+      if (!takes(key)) own.push([key, String(set[key] ?? '')]);
+    }
+    if (extending) told.source = extending.id;
+    return JSON.stringify([pieces.map(piece => JSON.stringify(piece)).sort(), own, wanted.model?.id, tries, Boolean(wanted.maquette), Object.entries(told).sort(([a], [b]) => (a < b ? -1 : 1))]);
+  }
+  /**
+   * « Créer » on a proposal changed beyond what it takes: let go, then what is on the screen is made as any creation of
+   * the Studio. It is written in the conversation as it is made: Moodix AI reads that, never what it had proposed.
+   */
+  async function makeAsShown(current) {
+    proposal = null;
+    failure = '';
+    releaseInputs(current);
+    current.resolve('deny');
+    render();
+    // (Its turn ends first, a moment after.)
+    for (let waited = 0; waited < 200 && (blocked() || elsewhere()); waited++) await wait(50);
+    await generate();
+    giveBackSeed(current);
+  }
   async function approve({ alone = false } = {}) {
     if (!proposal || working) return;
     const current = proposal,
       { request } = current;
+    if (!alone && current.asSet && asShown(current) !== current.asSet) {
+      // An image joined to the message is only the proposal's: it has no name the Studio can send by itself.
+      const joined = Object.values(drafts[current.mode].inputs)
+        .flat()
+        .some(item => item && !item.source);
+      if (!joined) return makeAsShown(current);
+      failure = 'L’image jointe à votre message ne sert qu’à cette proposition : glissez-la dans la case pour la changer ici.';
+      return render();
+    }
     let changes;
     try {
       changes = edits();
@@ -7706,6 +7726,7 @@ export function setupStudio({
   function giveBackSeed(answered) {
     const draft = drafts[answered.mode];
     if (answered.values && draft.seed === String(answered.values.seed)) draft.seed = answered.seedBefore ?? '';
+    draft.camera ??= answered.cameraBefore ?? null;
   }
   /**
    * A creation of the conversation shown, made by the server for a page reloaded since (0.6.82): the
@@ -9806,8 +9827,7 @@ export function setupStudio({
       });
       model.className = 'studio-model-pick' + (workflow.missing ? ' is-absent' : '');
       model.title = workflow.description || workflow.name;
-      model.disabled = answering() || locked();
-      if (answering()) model.title = 'Modèle choisi par Moodix AI pour cette proposition';
+      model.disabled = locked();
       model.setAttribute('aria-label', 'Modèle : ' + workflow.name);
       aiTarget(model, 'model');
       return model;
@@ -10647,7 +10667,7 @@ export function setupStudio({
       const row = takeActions(onScreen, 0);
       // (Each makes a creation: not while another conversation makes one, 0.6.81.) (0.6.466, D7) A take of the Studio
       // being made: each greyed with why (RAIL_HELD), the form free; a take of the Chat or of the Bobine: held.
-      row.inert = answering() || locked() || Boolean(busyElsewhere);
+      row.inert = locked() || Boolean(busyElsewhere);
       if (row.inert) row.classList.add('is-held');
       // (0.6.256) On the page Agrandir (Interpoler) of this take: its button pressed; pressed again, the page is left.
       const pressed =
@@ -10715,7 +10735,6 @@ export function setupStudio({
     // Interpoler need none, nor any input but their take.
     const blank =
       !draft.prompt.trim() &&
-        !answering() &&
         !checking &&
         !refilming() &&
         !finish &&
