@@ -2678,6 +2678,7 @@ dependencies = [
  "tauri-build",
  "tempfile",
  "tracing",
+ "webview2-com",
 ]
 
 [[package]]

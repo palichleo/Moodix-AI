@@ -52,6 +52,8 @@ carte qui travaille).
 4. `DISTRIBUTION.md` (à la racine du dossier de travail) décrit l'ancien Moodix : à réécrire.
 
 ### Jamais essayé
+
+- La fenêtre sous Linux et Mac depuis la surveillance de l'affichage (16/12) : compilée et essayée sous Windows seulement.
 - Un vrai Mac (le code est écrit ; la fenêtre n'a même jamais été compilée pour Mac).
 - La fenêtre ouverte sous Linux ; une carte AMD ou Intel ; deux vraies cartes.
 - La voix (son modèle ZONOS3 n'était pas installé) ; un vrai service distant payant.
@@ -141,6 +143,11 @@ cargo deny check                                                                
 - **Ne jamais juger la vitesse sur deux passages**, surtout pendant une compilation.
 - **Une création cloud se note AVANT l'envoi** et n'est jamais renvoyée toute seule : c'est de l'argent.
 - Windows refuse parfois un renommage un court instant (antivirus) : les écritures réessaient.
+- **Une fenêtre vide, la barre seule dessinée** : au démarrage, la surface où WebView2 dessine reste parfois à un pixel (un
+  lancement sur quinze). La page tourne et n'en sait rien. `moodix-app/src/fenetre/affichage.rs` la surveille et la remet.
+  Pour essayer la fenêtre sans gêner l'utilisateur : compiler avec `--features pilotage`, `MOODIX_FENETRE_VOILEE=1`, et
+  lancer sans console (`CreateNoWindow`), sinon un terminal s'ouvre devant lui.
+- **Un réglage incomplet ne s'écrit jamais** : l'installeur gardait le moteur seul, et le modèle local devenait inutilisable.
 
 ## Les règles du propriétaire
 

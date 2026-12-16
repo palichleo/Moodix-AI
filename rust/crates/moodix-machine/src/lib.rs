@@ -9,6 +9,7 @@
 //! - `detection`, `composants` : la machine pour le choix de llama.cpp (`detectDevice`), les versions de ce sur
 //!   quoi Moodix tourne (lib/components.mjs).
 //! - `direct` : l'ordinateur en direct, sa carte, sa mémoire, son processeur, le disque des modèles (lib/system-live.mjs).
+//! - `ecran` : ce qu'une fenêtre montre vraiment (Windows).
 //! - `systeme` : choisir un fichier, ouvrir un dossier ou un lien, le raccourci du Bureau (lib/file-picker.mjs,
 //!   lib/open-folder.mjs, lib/desktop-shortcut.mjs).
 //!
@@ -20,6 +21,8 @@ pub mod commande;
 pub mod composants;
 pub mod detection;
 pub mod direct;
+#[allow(unsafe_code, reason = "lire ce qu'une fenêtre montre est un appel du système")]
+pub mod ecran;
 #[allow(
     unsafe_code,
     reason = "appels du système (Job Object, prctl, kill, kqueue), chacun commenté"

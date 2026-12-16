@@ -11,7 +11,7 @@ publish.workspace = true
 default = []
 # La fenêtre (Tauri, WebView2 / WebKitGTK / WKWebView). Sans elle, le lanceur seul : `moodix serve` et
 # `moodix --navigateur` se compilent sur un Linux sans bibliothèques graphiques.
-fenetre = ["dep:tauri", "dep:tauri-build", "dep:rusqlite"]
+fenetre = ["dep:tauri", "dep:tauri-build", "dep:rusqlite", "dep:webview2-com"]
 # Le programme livré : les pages de `dist/` dans le programme, aucun chemin de ce dossier (comme « tauri build »).
 livraison = ["fenetre", "tauri/custom-protocol"]
 # La compilation d'essai : le port de pilotage de WebView2 (MOODIX_PILOTAGE_PORT), jamais dans le programme livré.
@@ -25,6 +25,9 @@ serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 tauri = { workspace = true, optional = true }
+
+[target.'cfg(windows)'.dependencies]
+webview2-com = { workspace = true, optional = true }
 
 [build-dependencies]
 tauri-build = { workspace = true, optional = true }

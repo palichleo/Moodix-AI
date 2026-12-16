@@ -26,9 +26,14 @@
 //!   l'horloge, une petite fenêtre en bas à droite le dit, et Moodix se ferme à sa fin, en le disant de même.
 //!   Un clic sur l'icône rouvre la fenêtre ; son clic droit, « Fermer Moodix », arrête tout, même une création.
 //!
+//! - Sous Windows, la fenêtre regarde ce qu'elle montre vraiment (`affichage`) : une page prête dont l'image n'arrive
+//!   pas à l'écran, ou dont les processus sont partis, est remise sans rien demander.
+//!
 //! Windows (WebView2), Linux (WebKitGTK) et Mac (WKWebView) : le même code. Ce qui ne vaut que pour un système est dit
 //! là où il est (le port de pilotage, le dossier des vues, le glisser-déposer).
 
+#[cfg(windows)]
+mod affichage;
 mod salle;
 
 use std::process::Child;
@@ -168,12 +173,30 @@ struct Etat {
     pleine: AtomicBool,
     /// Le fond de la salle, celui des vues.
     fond: Mutex<Color>,
+    /// Ce que la barre et la page reçoivent à leur création (`Scripts`), pour les refaire telles quelles.
+    scripts: Scripts,
+    /// L'affichage regardé ou réparé (`affichage`) : un regard à la fois, un déjà demandé, une réfection à la fois, et
+    /// combien.
+    #[cfg(windows)]
+    regard: Mutex<()>,
+    #[cfg(windows)]
+    regard_demande: AtomicBool,
+    #[cfg(windows)]
+    refaites_en_cours: AtomicBool,
+    #[cfg(windows)]
+    refaites: std::sync::atomic::AtomicU32,
     /// La compilation d'essai seulement : le port de pilotage des vues.
     #[cfg_attr(
         not(all(windows, feature = "pilotage")),
         allow(dead_code, reason = "lu par le pilotage de WebView2 seulement")
     )]
     pilotage: Option<u16>,
+}
+
+/// Les scripts posés dans les vues dès leur création : l'horloge et la scène du démarrage.
+struct Scripts {
+    vues: String,
+    scene: String,
 }
 
 impl Etat {
@@ -465,6 +488,10 @@ fn relayer(handle: &AppHandle) {
         let etat = etat(handle);
         let instant = ecoule(handle);
         let mut demarrage = etat.demarrage();
+        #[cfg(windows)]
+        if demarrage.page.is_none() {
+            affichage::veiller_sur_les_surfaces(handle);
+        }
         demarrage.page.get_or_insert(instant);
         demarrage.relaye = true;
     }
@@ -574,6 +601,14 @@ fn pilotage(builder: WebviewBuilder<tauri::Wry>, etat: &Etat) -> WebviewBuilder<
 #[cfg(not(all(windows, feature = "pilotage")))]
 fn pilotage(builder: WebviewBuilder<tauri::Wry>, _etat: &Etat) -> WebviewBuilder<tauri::Wry> {
     builder
+}
+
+/// La compilation d'essai peut voiler sa fenêtre (`MOODIX_FENETRE_VOILEE=1`, Windows) : à sa vraie place, composée par le
+/// système, mais jamais montrée ni mise devant. Elle naît invisible et ne se montre que voilée. Les essais la conduisent
+/// sans gêner l'utilisateur.
+#[cfg(all(windows, feature = "pilotage"))]
+fn voilee() -> bool {
+    std::env::var("MOODIX_FENETRE_VOILEE").as_deref() == Ok("1")
 }
 
 /// La petite fenêtre de la fermeture, en bas à droite de l'écran où était la fenêtre, au-dessus de la barre des
@@ -915,6 +950,95 @@ fn montrer_panne(handle: &AppHandle, raison: &str) {
     let _ = fenetre.add_child(builder, place.position, place.taille);
 }
 
+/// La barre au fond, toute la fenêtre : son haut est la barre de titre, le reste le cadre des vues.
+fn poser_la_barre(fenetre: &Window, interieur: PhysicalSize<u32>) -> tauri::Result<()> {
+    let etat = fenetre.state::<Etat>();
+    let fond = *etat.fond.lock().unwrap_or_else(PoisonError::into_inner);
+    let barre = fenetre.add_child(
+        vue(
+            WebviewBuilder::new("bar", WebviewUrl::App("bar.html".into()))
+                .background_color(fond)
+                .initialization_script(&etat.scripts.vues),
+            &etat,
+        ),
+        Place::toute(interieur).position,
+        interieur,
+    )?;
+    ecouter_les_pannes(&barre);
+    Ok(())
+}
+
+/// La page de Moodix ne commande rien de la fenêtre : elle lui parle par son titre (veille.js). Elle attend le serveur
+/// sur la page vide du navigateur, dans la couleur de la salle : la page de Moodix prend sa place dans l'historique au
+/// lieu de s'y ajouter (sinon Retour, le bouton de la souris ou Alt+←, menait à un écran vide et Avancer rechargeait
+/// Moodix).
+fn poser_la_page(fenetre: &Window, place: Place) -> tauri::Result<()> {
+    let etat = fenetre.state::<Etat>();
+    let fond = *etat.fond.lock().unwrap_or_else(PoisonError::into_inner);
+    let vide: Url = "about:blank".parse().map_err(tauri::Error::InvalidUrl)?;
+    let page = fenetre.add_child(
+        vue(
+            WebviewBuilder::new("page", WebviewUrl::External(vide))
+                // Sans cela, sous Windows, Tauri prend pour lui tout ce qu'on dépose dans la vue et la page ne reçoit
+                // rien : aucune prise ne se glissait de la Sortie vers une case, aucun fichier ne se déposait. La page
+                // garde son glisser-déposer (sous Linux et Mac, la page le garde déjà).
+                .disable_drag_drop_handler()
+                .background_color(fond)
+                .initialization_script(VEILLE)
+                .initialization_script(CADRE)
+                .initialization_script(&etat.scripts.scene)
+                .on_document_title_changed(titre_de_la_page)
+                // Une page (re)chargée apprend si la fenêtre est agrandie, et sa vue est remise à sa place.
+                .on_page_load(|vue, chargement| {
+                    if let PageLoadEvent::Finished = chargement.event() {
+                        cadrer(&vue, self::etat(vue.app_handle()).pleine.load(Ordering::SeqCst));
+                        disposer_bientot(vue.app_handle());
+                    }
+                }),
+            &etat,
+        ),
+        place.position,
+        place.taille,
+    )?;
+    ecouter_les_pannes(&page);
+    Ok(())
+}
+
+#[cfg(windows)]
+fn ecouter_les_pannes(vue: &Webview) {
+    affichage::ecouter(vue);
+}
+
+/// WebKitGTK et WKWebView relancent eux-mêmes la page dont le processus s'arrête.
+#[cfg(not(windows))]
+fn ecouter_les_pannes(_vue: &Webview) {}
+
+/// La barre et la page refaites à leur place, l'écran de démarrage avec elles parties : le navigateur qui les portait
+/// s'est arrêté, ou leur image n'arrive plus à l'écran (`affichage`). Le serveur continue ; la page se recharge.
+#[cfg(windows)]
+fn refaire_les_vues(handle: &AppHandle) {
+    let Some(fenetre) = handle.get_window("main") else {
+        return;
+    };
+    for nom in ["splash", "page", "bar"] {
+        if let Some(ancienne) = handle.get_webview(nom) {
+            let _ = ancienne.close();
+        }
+    }
+    let (Ok(interieur), Ok(echelle)) = (fenetre.inner_size(), fenetre.scale_factor()) else {
+        return;
+    };
+    let place = dessous(interieur, echelle, etat(handle).pleine.load(Ordering::SeqCst));
+    if let Err(erreur) = poser_la_barre(&fenetre, interieur).and_then(|()| poser_la_page(&fenetre, place)) {
+        tracing::error!("les vues de la fenêtre n'ont pas pu être refaites : {erreur}");
+        return;
+    }
+    // Le serveur répondait : la page y va. Sinon, son attente l'y mènera (`veiller`).
+    if etat(handle).jeton().is_some() {
+        aller_a_la_page(handle);
+    }
+}
+
 /// La fenêtre de Moodix : ne rend la main qu'à sa fermeture.
 pub fn ouvrir(options: Options) -> Result<(), Echec> {
     // L'horloge de la scène du démarrage : le lancement de ce programme (dist/scene.js).
@@ -959,6 +1083,24 @@ pub fn ouvrir(options: Options) -> Result<(), Echec> {
         "froid"
     };
     let (salle, fond) = salle_enregistree(&cible.donnees);
+    // Ce que la scène du démarrage doit savoir, la même partout (dist/scene.js) : l'horloge, la sorte de ce
+    // lancement et les précédents (ses durées prévues), la salle, et la cible du vol de l'Éclipse.
+    let reglages = json!({
+        "depart": depart,
+        "sorte": sorte,
+        "historique": historique,
+        "fond": en_css(fond),
+        "salle": salle,
+        "bord": BORD,
+        "barre": BARRE,
+        "cible": [ECLIPSE.0, ECLIPSE.1, ECLIPSE.2],
+    });
+    let vues = format!(
+        "window.moodixFondDepart = '{}';\nwindow.moodixDepart = {reglages};",
+        en_css(fond)
+    );
+    // La scène dans la page, posée dès sa création (dist/scene.js, dansLaPage) : avant sa première image.
+    let scene = format!("{SCENE}\n;window.moodixScene?.dansLaPage({reglages});");
     let partage = Etat {
         cible,
         identite: options.identite,
@@ -978,6 +1120,15 @@ pub fn ouvrir(options: Options) -> Result<(), Echec> {
         quitte: AtomicBool::new(false),
         pleine: AtomicBool::new(false),
         fond: Mutex::new(fond),
+        scripts: Scripts { vues, scene },
+        #[cfg(windows)]
+        regard: Mutex::new(()),
+        #[cfg(windows)]
+        regard_demande: AtomicBool::new(false),
+        #[cfg(windows)]
+        refaites_en_cours: AtomicBool::new(false),
+        #[cfg(windows)]
+        refaites: std::sync::atomic::AtomicU32::new(0),
         pilotage: options.pilotage,
     };
     let construite = tauri::Builder::default()
@@ -985,24 +1136,6 @@ pub fn ouvrir(options: Options) -> Result<(), Echec> {
         .invoke_handler(tauri::generate_handler![accueil, relancer])
         .setup(move |app| {
             let ici = app.state::<Etat>();
-            // Ce que la scène du démarrage doit savoir, la même partout (dist/scene.js) : l'horloge, la sorte de ce
-            // lancement et les précédents (ses durées prévues), la salle, et la cible du vol de l'Éclipse.
-            let reglages = json!({
-                "depart": depart,
-                "sorte": sorte,
-                "historique": historique,
-                "fond": en_css(fond),
-                "salle": salle,
-                "bord": BORD,
-                "barre": BARRE,
-                "cible": [ECLIPSE.0, ECLIPSE.1, ECLIPSE.2],
-            });
-            let debut_des_vues = format!(
-                "window.moodixFondDepart = '{}';\nwindow.moodixDepart = {reglages};",
-                en_css(fond)
-            );
-            // La scène dans la page, posée dès sa création (dist/scene.js, dansLaPage) : avant sa première image.
-            let scene = format!("{SCENE}\n;window.moodixScene?.dansLaPage({reglages});");
             // À l'ouverture, la fenêtre prend la plus grande part de l'écran, au milieu : 78 % de sa largeur, 81,5 %
             // de sa hauteur (1498 × 880 sur 1920 × 1080). Jamais sous 1280 × 720.
             let (large, haute) = app
@@ -1017,15 +1150,33 @@ pub fn ouvrir(options: Options) -> Result<(), Echec> {
                     )
                 })
                 .unwrap_or((1280.0, 720.0));
-            let fenetre = WindowBuilder::new(app, "main")
+            let builder = WindowBuilder::new(app, "main")
                 .title("Moodix")
                 .inner_size(large, haute)
                 .center()
                 .min_inner_size(1168.0, 720.0)
                 .decorations(false)
                 .shadow(true)
-                .background_color(fond)
-                .build()?;
+                .background_color(fond);
+            #[cfg(all(windows, feature = "pilotage"))]
+            let builder = if voilee() {
+                builder
+                    .visible(false)
+                    .focused(false)
+                    .focusable(false)
+                    .skip_taskbar(true)
+            } else {
+                builder
+            };
+            let fenetre = builder.build()?;
+            #[cfg(all(windows, feature = "pilotage"))]
+            if voilee()
+                && fenetre
+                    .hwnd()
+                    .is_ok_and(|systeme| moodix_machine::ecran::voiler(systeme.0 as isize))
+            {
+                fenetre.show()?;
+            }
             // Les fenêtres lancées après elle, dès qu'elle existe : elle revient devant (encore en démarrage aussi).
             if let Some(ecoute) = verrou {
                 let handle = app.handle().clone();
@@ -1046,6 +1197,10 @@ pub fn ouvrir(options: Options) -> Result<(), Echec> {
                 {
                     disposer(&suivie);
                 }
+                #[cfg(windows)]
+                if let WindowEvent::Focused(true) = evenement {
+                    affichage::regarder(suivie.app_handle());
+                }
                 // Fermer (la croix, Alt+F4) : jamais de question ; Moodix s'arrête, sauf pendant une création.
                 if let WindowEvent::CloseRequested { api, .. } = evenement {
                     api.prevent_close();
@@ -1055,52 +1210,14 @@ pub fn ouvrir(options: Options) -> Result<(), Echec> {
             });
             let interieur = fenetre.inner_size()?;
             let place = dessous(interieur, fenetre.scale_factor()?, false);
-            // La barre au fond, toute la fenêtre : son haut est la barre de titre, le reste le cadre des vues.
-            fenetre.add_child(
-                vue(
-                    WebviewBuilder::new("bar", WebviewUrl::App("bar.html".into()))
-                        .background_color(fond)
-                        .initialization_script(&debut_des_vues),
-                    &ici,
-                ),
-                Place::toute(interieur).position,
-                interieur,
-            )?;
-            // La page de Moodix ne commande rien de la fenêtre : elle lui parle par son titre (veille.js). Elle attend
-            // le serveur sur la page vide du navigateur, dans la couleur de la salle : la page de Moodix prend sa
-            // place dans l'historique au lieu de s'y ajouter (sinon Retour, le bouton de la souris ou Alt+←, menait
-            // à un écran vide et Avancer rechargeait Moodix).
-            let vide: Url = "about:blank".parse().map_err(tauri::Error::InvalidUrl)?;
-            fenetre.add_child(
-                vue(
-                    WebviewBuilder::new("page", WebviewUrl::External(vide))
-                        // Sans cela, sous Windows, Tauri prend pour lui tout ce qu'on dépose dans la vue et la page
-                        // ne reçoit rien : aucune prise ne se glissait de la Sortie vers une case, aucun fichier ne
-                        // se déposait. La page garde son glisser-déposer (sous Linux et Mac, la page le garde déjà).
-                        .disable_drag_drop_handler()
-                        .background_color(fond)
-                        .initialization_script(VEILLE)
-                        .initialization_script(CADRE)
-                        .initialization_script(&scene)
-                        .on_document_title_changed(titre_de_la_page)
-                        // Une page (re)chargée apprend si la fenêtre est agrandie, et sa vue est remise à sa place.
-                        .on_page_load(|vue, chargement| {
-                            if let PageLoadEvent::Finished = chargement.event() {
-                                cadrer(&vue, etat(vue.app_handle()).pleine.load(Ordering::SeqCst));
-                                disposer_bientot(vue.app_handle());
-                            }
-                        }),
-                    &ici,
-                ),
-                place.position,
-                place.taille,
-            )?;
+            poser_la_barre(&fenetre, interieur)?;
+            poser_la_page(&fenetre, place)?;
             // Devant elle, l'écran de démarrage.
             fenetre.add_child(
                 vue(
                     WebviewBuilder::new("splash", WebviewUrl::App("index.html".into()))
                         .background_color(fond)
-                        .initialization_script(&debut_des_vues)
+                        .initialization_script(&ici.scripts.vues)
                         // Ce qui est arrivé avant qu'il ait fini de se charger, dit de nouveau : un échec très tôt,
                         // ou le serveur qui répond déjà.
                         .on_page_load(|vue, chargement| {
@@ -1252,9 +1369,17 @@ fn titre_de_la_page(vue: Webview, titre: String) {
         return;
     };
     let instant = ecoule(handle);
+    #[cfg(windows)]
+    let premiere = etat(handle).demarrage().pret.is_none();
     etat(handle).demarrage().pret.get_or_insert(instant);
     devoiler(handle);
     noter(handle);
+    #[cfg(windows)]
+    if premiere {
+        affichage::regarder_le_depart(handle);
+    } else {
+        affichage::regarder(handle);
+    }
     if let Some(couleur) = mots.get(ou + 1).and_then(|mot| lire_css(mot)) {
         teinter(handle, couleur);
     }
