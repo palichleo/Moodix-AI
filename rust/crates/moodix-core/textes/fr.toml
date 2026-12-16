@@ -851,6 +851,7 @@
 
 "cle-invalide" = "Clé d’API invalide."
 "cle-avec-espace" = "La clé d’API ne contient pas d’espace : recopiez-la telle quelle."
+"coffre-refuse" = "Votre ordinateur n’a pas pu garder cette connexion. Réessayez."
 # L'installeur et les mises à jour (étape 9, moodix-setup). Les phrases d'origine (lib/update-*.mjs, server.mjs) sont
 # recopiées ; les autres sont écrites pour l'installeur.
 "paquet-invalide" = "Le paquet de Moodix est invalide ({raison})."

@@ -984,6 +984,7 @@ codes! {
     // Une clé d'API collée (le coffre : les modèles de chat distants, les créations cloud).
     CleInvalide => "cle-invalide", 400;
     CleAvecEspace => "cle-avec-espace", 400;
+    CoffreRefuse => "coffre-refuse", 500;
     // Ce que personne n'a prévu : le détail va dans le journal, jamais à la page.
     // Les passages dédiés du modèle de chat (moodix-agent::passages) : « Enrichir », la scène, les plans, la bobine.
     ModeleRienEcrit => "modele-rien-ecrit", 502;

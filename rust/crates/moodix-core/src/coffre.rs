@@ -140,7 +140,7 @@ impl ChoixCoffre {
 /// Le coffre du système si le système en a un, sinon `cles.json` du dossier des données.
 pub fn ouvrir(donnees: &Path) -> Arc<dyn Coffre> {
     match keyring::Entry::store_status() {
-        Ok(()) => Arc::new(CoffreSysteme),
+        Ok(()) => Arc::new(CoffreSysteme::default()),
         Err(erreur) => {
             tracing::warn!("Coffre du système indisponible ({erreur}) : les clés vont dans cles.json");
             Arc::new(CoffreFichier::new(donnees.join("cles.json")))
@@ -148,33 +148,138 @@ pub fn ouvrir(donnees: &Path) -> Arc<dyn Coffre> {
     }
 }
 
+/// Ce qu'une entrée du coffre garde au plus, en unités UTF-16. Windows refuse plus de 2 560 octets (1 280 unités) : le
+/// compte ChatGPT, ses trois jetons ensemble, en fait plus du double. Les coffres de Mac et de Linux n'ont pas cette
+/// limite, mais le même découpage y vaut : un seul chemin, essayé partout.
+const UNE_ENTREE: usize = 1_200;
+
+/// Ce que dit l'entrée d'une valeur découpée : `moodix-morceaux:<tirage>:<nombre>`. Aucune clé ne commence ainsi.
+const DECOUPEE: &str = "moodix-morceaux:";
+
 /// Le coffre du système (bibliothèque `keyring`).
-pub struct CoffreSysteme;
+pub struct CoffreSysteme {
+    service: String,
+}
+
+impl Default for CoffreSysteme {
+    fn default() -> Self {
+        CoffreSysteme {
+            service: SERVICE.into(),
+        }
+    }
+}
+
+/// `valeur` en morceaux qui tiennent chacun dans une entrée, jamais au milieu d'un caractère.
+fn morceaux(valeur: &str) -> Vec<String> {
+    let mut faits = vec![String::new()];
+    let mut unites = 0;
+    for caractere in valeur.chars() {
+        if unites + caractere.len_utf16() > UNE_ENTREE {
+            faits.push(String::new());
+            unites = 0;
+        }
+        unites += caractere.len_utf16();
+        if let Some(dernier) = faits.last_mut() {
+            dernier.push(caractere);
+        }
+    }
+    faits
+}
+
+/// Le tirage et le nombre de morceaux que dit une entrée découpée.
+fn decoupage(entree: &str) -> Option<(&str, usize)> {
+    let (tirage, nombre) = entree.strip_prefix(DECOUPEE)?.split_once(':')?;
+    Some((tirage, nombre.parse().ok()?))
+}
+
+/// Le coffre a refusé : la cause au journal, une phrase utile à l'utilisateur (jamais la clé).
+fn refuse(erreur: keyring::Error) -> Probleme {
+    tracing::error!("Le coffre du système a refusé : {erreur}");
+    Probleme::new(Code::CoffreRefuse)
+}
 
 impl CoffreSysteme {
-    fn entree(cle: NomDeCle) -> Result<keyring::Entry, Probleme> {
-        keyring::Entry::new(SERVICE, &cle.nom()).map_err(Probleme::interne)
+    fn lire_entree(&self, nom: &str) -> Result<Option<String>, Probleme> {
+        let entree = keyring::Entry::new(&self.service, nom).map_err(refuse)?;
+        match entree.get_password() {
+            Ok(valeur) => Ok(Some(valeur)),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(erreur) => Err(refuse(erreur)),
+        }
+    }
+
+    fn ecrire_entree(&self, nom: &str, valeur: &str) -> Result<(), Probleme> {
+        let entree = keyring::Entry::new(&self.service, nom).map_err(refuse)?;
+        entree.set_password(valeur).map_err(refuse)
+    }
+
+    fn effacer_entree(&self, nom: &str) -> Result<(), Probleme> {
+        let entree = keyring::Entry::new(&self.service, nom).map_err(refuse)?;
+        match entree.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(erreur) => Err(refuse(erreur)),
+        }
+    }
+
+    /// Les morceaux d'une valeur d'avant, dont plus rien ne parle.
+    fn effacer_les_morceaux(&self, nom: &str, avant: Option<&str>) -> Result<(), Probleme> {
+        let Some((tirage, nombre)) = avant.and_then(decoupage) else {
+            return Ok(());
+        };
+        (0..nombre).try_for_each(|rang| self.effacer_entree(&format!("{nom}.{tirage}.{rang}")))
     }
 }
 
 impl Coffre for CoffreSysteme {
     fn lire(&self, cle: NomDeCle) -> Result<Option<String>, Probleme> {
-        match Self::entree(cle)?.get_password() {
-            Ok(valeur) => Ok(Some(valeur)),
-            Err(keyring::Error::NoEntry) => Ok(None),
-            Err(erreur) => Err(Probleme::interne(erreur)),
+        let nom = cle.nom();
+        let Some(entree) = self.lire_entree(&nom)? else {
+            return Ok(None);
+        };
+        let Some((tirage, nombre)) = decoupage(&entree) else {
+            return Ok(Some(entree));
+        };
+        let mut valeur = String::new();
+        for rang in 0..nombre {
+            match self.lire_entree(&format!("{nom}.{tirage}.{rang}"))? {
+                Some(morceau) => valeur.push_str(&morceau),
+                // Un morceau effacé à la main : la clé n'est plus là, et se redemande.
+                None => return Ok(None),
+            }
         }
+        Ok(Some(valeur))
     }
 
     fn ecrire(&self, cle: NomDeCle, valeur: &str) -> Result<(), Probleme> {
-        Self::entree(cle)?.set_password(valeur).map_err(Probleme::interne)
+        let nom = cle.nom();
+        let avant = self.lire_entree(&nom)?;
+        let parts = morceaux(valeur);
+        if let [seul] = parts.as_slice() {
+            self.ecrire_entree(&nom, seul)?;
+        } else {
+            // Les morceaux d'abord, sous un tirage neuf, l'entrée qui les nomme ensuite : coupé entre les deux, la
+            // valeur d'avant est encore entière.
+            let tirage = Uuid::new_v4().simple().to_string();
+            let decoupee = format!("{DECOUPEE}{tirage}:{}", parts.len());
+            let ecrite = parts
+                .iter()
+                .enumerate()
+                .try_for_each(|(rang, part)| self.ecrire_entree(&format!("{nom}.{tirage}.{rang}"), part))
+                .and_then(|()| self.ecrire_entree(&nom, &decoupee));
+            if let Err(probleme) = ecrite {
+                // Rien à moitié : ce qui vient d'être posé est retiré, la valeur d'avant reste.
+                let _ = self.effacer_les_morceaux(&nom, Some(&decoupee));
+                return Err(probleme);
+            }
+        }
+        self.effacer_les_morceaux(&nom, avant.as_deref())
     }
 
     fn effacer(&self, cle: NomDeCle) -> Result<(), Probleme> {
-        match Self::entree(cle)?.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(erreur) => Err(Probleme::interne(erreur)),
-        }
+        let nom = cle.nom();
+        let avant = self.lire_entree(&nom)?;
+        self.effacer_entree(&nom)?;
+        self.effacer_les_morceaux(&nom, avant.as_deref())
     }
 
     fn lieu(&self) -> Lieu {
@@ -302,6 +407,48 @@ impl Coffre for CoffreEnMemoire {
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    /// Le VRAI coffre du système, sous un service à part, effacé à la fin : un coffre en mémoire n'a pas ses limites, et
+    /// la connexion ChatGPT échouait chez l'utilisateur sans qu'aucun essai ne le voie. (Sans coffre, rien à essayer.)
+    #[test]
+    fn le_vrai_coffre_garde_un_compte_plus_grand_que_ce_qu_une_entree_prend() {
+        if keyring::Entry::store_status().is_err() {
+            return;
+        }
+        let coffre = CoffreSysteme {
+            service: format!("Moodix-essai-{}", Uuid::new_v4().simple()),
+        };
+        let presentes = |nom: &str, avant: &str| {
+            let (tirage, nombre) = decoupage(avant).unwrap();
+            (0..nombre)
+                .filter(|rang| coffre.lire_entree(&format!("{nom}.{tirage}.{rang}")).unwrap().is_some())
+                .count()
+        };
+        // Trois jetons d'environ 2 000 caractères, des accents et un emoji au milieu d'une coupe.
+        let compte = format!("{{\"a\":\"{}\"}}", "eyJhbGciOi-é🙂".repeat(460));
+        assert!(compte.encode_utf16().count() > 5 * 1_280 / 2);
+        coffre.ecrire(NomDeCle::ChatGpt, &compte).unwrap();
+        assert_eq!(
+            coffre.lire(NomDeCle::ChatGpt).unwrap().as_deref(),
+            Some(compte.as_str())
+        );
+        let premiere = coffre.lire_entree("chatgpt").unwrap().unwrap();
+        assert!(presentes("chatgpt", &premiere) > 1);
+        // Renouvelé, plus court, puis effacé : aucun morceau d'avant ne reste dans le coffre de l'utilisateur.
+        let renouvele = compte.replace("eyJ", "fzK");
+        coffre.ecrire(NomDeCle::ChatGpt, &renouvele).unwrap();
+        assert_eq!(
+            coffre.lire(NomDeCle::ChatGpt).unwrap().as_deref(),
+            Some(renouvele.as_str())
+        );
+        assert_eq!(presentes("chatgpt", &premiere), 0);
+        let seconde = coffre.lire_entree("chatgpt").unwrap().unwrap();
+        coffre.ecrire(NomDeCle::ChatGpt, "court").unwrap();
+        assert_eq!(coffre.lire(NomDeCle::ChatGpt).unwrap().as_deref(), Some("court"));
+        assert_eq!(presentes("chatgpt", &seconde), 0);
+        coffre.effacer(NomDeCle::ChatGpt).unwrap();
+        assert_eq!(coffre.lire(NomDeCle::ChatGpt).unwrap(), None);
+    }
 
     #[test]
     fn en_memoire_une_cle_se_relit_puis_s_efface() {
