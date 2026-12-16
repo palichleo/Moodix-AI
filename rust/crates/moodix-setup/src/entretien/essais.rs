@@ -123,3 +123,27 @@ async fn desinstaller_retire_aussi_ce_qu_une_mise_a_jour_a_mis_de_cote() {
     assert!(fait.restes.is_empty(), "{:?}", fait.restes);
     assert!(!choix.emplacements.programme.exists());
 }
+
+#[tokio::test]
+async fn un_installeur_plus_recent_met_a_jour_et_garde_tout() {
+    let ici = tempfile::tempdir().unwrap();
+    let (disposition, choix, _) = installe(ici.path(), &ici.path().join("r"), |_| {}).await;
+    fs::write(choix.emplacements.donnees.join("a-moi.txt"), b"x").unwrap();
+    let neuf = ici.path().join("neuf");
+    fs::create_dir_all(&neuf).unwrap();
+    let paquet = SourcePaquet::Fichier(faux_paquet(&neuf, "0.7.1"));
+    assert_eq!(mettre_a_jour(&disposition, paquet).await.unwrap(), "0.7.1");
+    let actuelle = disposition.actuelle().unwrap();
+    assert_eq!(
+        (actuelle.version.as_str(), actuelle.precedente.as_deref()),
+        ("0.7.1", Some("0.7.0"))
+    );
+    assert_eq!(
+        fs::read(disposition.version("0.7.1").join("public/index.html")).unwrap(),
+        b"<!doctype html>0.7.1"
+    );
+    assert_eq!(fs::read(choix.emplacements.donnees.join("a-moi.txt")).unwrap(), b"x");
+    let installation = disposition.installation().unwrap();
+    assert_eq!(installation.donnees, choix.emplacements.donnees);
+    assert_eq!(installation.modeles, choix.emplacements.modeles);
+}

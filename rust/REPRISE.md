@@ -25,7 +25,8 @@ et un installeur à part existe. La page (`public/`, JavaScript) et le moteur d'
 - Le guide à lire en premier est `AGENTS.md`, à la racine du dossier (hors git) ; puis ce document.
 - Le chemin d'un changement : le code, son essai, `cargo test --workspace`, l'enregistrement (`git commit`), l'envoi
   (`git push`, quand il le dit), puis `node rust/outils/fabriquer.mjs` pour un installeur neuf. Chez lui, il ferme Moodix,
-  lance ce nouvel installeur et choisit « Réparer » : seuls les fichiers changés sont remplacés.
+  lance ce nouvel installeur et choisit « Mettre à jour » (« Réparer » si c'est la même version).
+- La version avance d'elle-même, un cran par enregistrement (`fabriquer.mjs`, `DEPUIS`) : enregistrer AVANT de fabriquer.
 - Après un nouveau clone : `git config core.hooksPath .githooks`, sans quoi les contrôles d'avant enregistrement ne
   tournent pas.
 - Revenir en arrière : `git log --oneline` montre les enregistrements, `git revert <numéro>` annule l'un d'eux sans rien
@@ -161,7 +162,7 @@ cargo deny check                                                                
 - Windows refuse parfois un renommage un court instant (antivirus) : les écritures réessaient.
 - **Une fenêtre vide, la barre seule dessinée** : au démarrage, la surface où WebView2 dessine reste parfois à un pixel (un
   lancement sur quinze). La page tourne et n'en sait rien. `moodix-app/src/fenetre/affichage.rs` la surveille et la remet.
-  Pour essayer la fenêtre sans gêner l'utilisateur : compiler avec `--features pilotage`, `MOODIX_FENETRE_VOILEE=1`, et
+  Pour essayer la fenêtre sans gêner l'utilisateur : compiler avec `--features pilotage`, `MOODIX_FENETRE_VOILEE=1` (l'installeur : compilation de mise au point, `MOODIX_INSTALLEUR_VOILE=1`), et
   lancer sans console (`CreateNoWindow`), sinon un terminal s'ouvre devant lui.
 - **Un réglage incomplet ne s'écrit jamais** : l'installeur gardait le moteur seul, et le modèle local devenait inutilisable.
 

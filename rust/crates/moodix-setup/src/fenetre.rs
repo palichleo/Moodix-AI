@@ -39,7 +39,13 @@ const MONO: &[u8] = include_bytes!("../../../../public/fonts/JetBrainsMono-Varia
 #[serde(tag = "type", rename_all = "kebab-case")]
 enum DeLaPage {
     Pret,
-    Deplacer,
+    /// La fenêtre est prise : d'où elle part.
+    Saisir,
+    /// Où la souris est depuis, en pixels de l'écran.
+    Deplacer {
+        x: i32,
+        y: i32,
+    },
     Reduire,
     Fermer,
     /// Un dossier à changer : `donnees`, `modeles`, `ancien`.
@@ -162,6 +168,8 @@ struct Etat {
     page_de_connexion: Mutex<Option<String>>,
     /// Le modèle choisi avant que l'installation ait commencé (la machine encore lue).
     modele_en_attente: Mutex<Option<(ModeleVoulu, Option<Conseil>)>>,
+    /// Où était la fenêtre quand la souris l'a prise.
+    saisie: Mutex<Option<tao::dpi::PhysicalPosition<i32>>>,
 }
 
 fn garde<T>(verrou: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -248,23 +256,12 @@ fn construire(
     }
 }
 
-/// Une compilation de mise au point peut ouvrir la fenêtre hors de l'écran, sans la mettre devant ni dans la barre
-/// des tâches (`MOODIX_INSTALLEUR_HORS_ECRAN=1`) : les essais la conduisent sans gêner l'utilisateur.
-fn hors_ecran(constructeur: WindowBuilder) -> WindowBuilder {
-    #[cfg(debug_assertions)]
-    if std::env::var("MOODIX_INSTALLEUR_HORS_ECRAN").as_deref() == Ok("1") {
-        let constructeur = constructeur
-            .with_position(tao::dpi::LogicalPosition::new(-4000.0, -4000.0))
-            .with_focused(false);
-        #[cfg(windows)]
-        {
-            use tao::platform::windows::WindowBuilderExtWindows;
-            return constructeur.with_skip_taskbar(true);
-        }
-        #[cfg(not(windows))]
-        return constructeur;
-    }
-    constructeur
+/// Une compilation de mise au point peut voiler sa fenêtre (`MOODIX_INSTALLEUR_VOILE=1`, Windows) : à sa place, composée
+/// par le système, jamais montrée ni mise devant. Les essais la conduisent sans gêner l'utilisateur. (Une position hors de
+/// l'écran est ignorée par Windows : la fenêtre apparaissait.)
+#[cfg(all(windows, debug_assertions))]
+fn voilee() -> bool {
+    std::env::var("MOODIX_INSTALLEUR_VOILE").as_deref() == Ok("1")
 }
 
 /// L'icône de Moodix dans la barre des tâches : celle que porte le programme (build.rs). Absente, rien ne change.
@@ -282,15 +279,32 @@ fn avec_icone(constructeur: WindowBuilder) -> WindowBuilder {
 fn ouvrir(options: Options) -> Result<(), String> {
     let emplacements = options.emplacements().map_err(|p| p.texte())?;
     let boucle = EventLoopBuilder::<Message>::with_user_event().build();
-    let fenetre = avec_icone(hors_ecran(
+    let constructeur = avec_icone(
         WindowBuilder::new()
             .with_title("Installer Moodix")
             .with_inner_size(LogicalSize::new(900.0, 600.0))
             .with_resizable(false)
             .with_decorations(false),
-    ))
-    .build(&boucle)
-    .map_err(|e| e.to_string())?;
+    );
+    #[cfg(all(windows, debug_assertions))]
+    let constructeur = if voilee() {
+        use tao::platform::windows::WindowBuilderExtWindows;
+        constructeur
+            .with_visible(false)
+            .with_focused(false)
+            .with_focusable(false)
+            .with_skip_taskbar(true)
+    } else {
+        constructeur
+    };
+    let fenetre = constructeur.build(&boucle).map_err(|e| e.to_string())?;
+    #[cfg(all(windows, debug_assertions))]
+    if voilee() {
+        use tao::platform::windows::WindowExtWindows;
+        if moodix_machine::ecran::voiler(fenetre.hwnd()) {
+            fenetre.set_visible(true);
+        }
+    }
     let proxy = boucle.create_proxy();
     // Ce que la vue garde va dans les fichiers de passage : sinon un dossier « ….exe.WebView2 » apparaît à côté de
     // l'installeur, sur le Bureau ou dans les téléchargements de l'utilisateur.
@@ -313,6 +327,7 @@ fn ouvrir(options: Options) -> Result<(), String> {
         dernier_envoi: Mutex::new(None),
         page_de_connexion: Mutex::new(None),
         modele_en_attente: Mutex::new(None),
+        saisie: Mutex::new(None),
     });
     boucle.run(move |evenement, _, controle| {
         *controle = ControlFlow::Wait;
@@ -349,9 +364,20 @@ fn fermer(etat: &Arc<Etat>, controle: &mut ControlFlow) {
 
 fn recevoir(etat: &Arc<Etat>, fenetre: &Window, message: DeLaPage, controle: &mut ControlFlow) {
     match message {
-        DeLaPage::Pret => depart(etat),
-        DeLaPage::Deplacer => {
-            let _ = fenetre.drag_window();
+        DeLaPage::Pret => {
+            // Hors du fil de la fenêtre : lire des dizaines de milliers de fichiers la gelait à l'ouverture.
+            let pour = etat.clone();
+            etat.execution.spawn_blocking(move || depart(&pour));
+        }
+        // La page suit la souris, la fenêtre la suit. (`drag_window` de tao ne se rouvre qu'à la fin d'un vrai
+        // déplacement : un simple clic sur la barre la bloquait pour de bon.)
+        DeLaPage::Saisir => {
+            *garde(&etat.saisie) = fenetre.outer_position().ok();
+        }
+        DeLaPage::Deplacer { x, y } => {
+            if let Some(depart) = *garde(&etat.saisie) {
+                fenetre.set_outer_position(tao::dpi::PhysicalPosition::new(depart.x + x, depart.y + y));
+            }
         }
         DeLaPage::Reduire => fenetre.set_minimized(true),
         DeLaPage::Fermer => fermer(etat, controle),
@@ -498,7 +524,11 @@ fn depart(etat: &Arc<Etat>) {
         (Some(_), true, false) => "desinstaller",
         (Some(_), false, false) => "entretien",
     };
-    let avant = entretien::avant_desinstaller(&disposition).ok();
+    let installation = disposition.installation();
+    let nouvelle = installee
+        .as_deref()
+        .and_then(|posee| assistant::plus_recent(&etat.options, posee))
+        .map(|(_, version)| version);
     let fenetre = integration::fenetre();
     etat.envoyer(json!({
         "type": "depart",
@@ -508,13 +538,20 @@ fn depart(etat: &Arc<Etat>) {
         "ouvert": entretien::moodix_ouvert(&emplacements.donnees),
         "bureau": emplacements.bureau.is_some(),
         "webkit": { "presente": fenetre.presente, "commande": fenetre.commande },
-        "desinstaller": avant.map(|a| json!({
-            "donnees": a.donnees, "tailleDonnees": taille_en_mots(a.taille_donnees),
-            "modeles": a.modeles, "tailleModeles": taille_en_mots(a.taille_modeles),
-            "modelesAVous": a.modeles_a_vous,
+        "nouvelle": nouvelle,
+        "desinstaller": installation.map(|i| json!({
+            "donnees": i.donnees, "modeles": i.modeles, "modelesAVous": !i.modeles_crees,
         })),
     }));
     envoyer_emplacements(etat);
+    // Les tailles ensuite : elles demandent de lire tous les fichiers.
+    if let Ok(avant) = entretien::avant_desinstaller(&disposition) {
+        etat.envoyer(json!({
+            "type": "tailles",
+            "tailleDonnees": taille_en_mots(avant.taille_donnees),
+            "tailleModeles": taille_en_mots(avant.taille_modeles),
+        }));
+    }
     let pour = etat.clone();
     etat.execution.spawn(async move {
         let bilan = machine::reconnaitre().await;
@@ -932,6 +969,13 @@ fn reparer(etat: &Arc<Etat>) {
             (Disposition::depuis_dossier(&e.programme), e.temporaire.clone())
         };
         let version = disposition.actuelle().map(|a| a.version).unwrap_or_default();
+        if let Some((paquet, _)) = assistant::plus_recent(&pour.options, &version) {
+            match entretien::mettre_a_jour(&disposition, paquet).await {
+                Ok(version) => pour.envoyer(json!({ "type": "mis-a-jour", "version": version })),
+                Err(probleme) => pour.erreur(&probleme),
+            }
+            return;
+        }
         let locale = assistant::source_pour_reparer(&pour.options, &version, &temporaire).await;
         let fait = tokio::task::spawn_blocking(move || {
             let fait = entretien::reparer(&disposition, locale.as_ref(), |_, _| {});

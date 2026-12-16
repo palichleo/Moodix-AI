@@ -89,6 +89,15 @@ fn terminal(options: Options) -> ExitCode {
         }
         if options.reparer {
             let version = disposition.actuelle().map(|a| a.version).unwrap_or_default();
+            if let Some((paquet, _)) = assistant::plus_recent(&options, &version) {
+                return match entretien::mettre_a_jour(&disposition, paquet).await {
+                    Ok(neuve) => {
+                        eprintln!("✓ mis à jour : {version} → {neuve}");
+                        ExitCode::SUCCESS
+                    }
+                    Err(probleme) => echec(&probleme),
+                };
+            }
             let locale = assistant::source_pour_reparer(&options, &version, &emplacements.temporaire).await;
             let fait = entretien::reparer(&disposition, locale.as_ref(), |_, _| {});
             assistant::oublier_le_telechargement(locale.as_ref(), &emplacements.temporaire);

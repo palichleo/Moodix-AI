@@ -38,7 +38,15 @@ const processeur = { x64: 'x86_64', arm64: 'aarch64' }[process.arch];
 if (!systeme || !processeur) throw new Error(`Système non pris en charge : ${process.platform} ${process.arch}`);
 
 const workspace = readFileSync(join(rust, 'Cargo.toml'), 'utf8').match(/\[workspace\.package\][^[]*?version = "([^"]+)"/)?.[1];
-const version = argument('--version') ?? workspace;
+// La version avance d'elle-même : 0.7.1, 0.7.2… un cran par enregistrement depuis celui-ci. L'installeur sait ainsi qu'il
+// est plus récent que ce qui est installé, et met à jour. `--version` la fixe.
+const DEPUIS = 1467;
+const compte = spawnSync('git', ['rev-list', '--count', 'HEAD'], { cwd: depot, encoding: 'utf8' }).stdout?.trim();
+const suivante = workspace?.replace(/^(\d+\.\d+)\.\d+-dev$/, (tout, debut) => {
+  const rang = Number(compte) - DEPUIS;
+  return rang > 0 ? `${debut}.${rang}` : tout;
+});
+const version = argument('--version') ?? suivante;
 if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version ?? '')) throw new Error(`Version illisible : ${version}`);
 
 function lancer(programme, args, env = {}) {

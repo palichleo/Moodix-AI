@@ -317,5 +317,27 @@ pub fn choix_de(installation: &Installation) -> Choix {
     }
 }
 
+/// Le suivi d'une mise à jour faite d'un paquet déjà là : quelques secondes, rien à dire ni à arrêter.
+struct SansSuivi;
+
+impl installation::Suivi for SansSuivi {
+    fn dire(&self, _: installation::Travail, _: installation::EtatTravail) {}
+    fn arrete(&self) -> bool {
+        false
+    }
+}
+
+/// Pose la version de ce paquet par-dessus l'installation : ses dossiers, ses raccourcis et ses données gardés. La
+/// version d'avant reste, pour y revenir ; celles d'avant elle s'en vont.
+pub async fn mettre_a_jour(disposition: &Disposition, paquet: SourcePaquet) -> Result<String, Probleme> {
+    let installation = disposition
+        .installation()
+        .ok_or_else(|| disposition::non_installe(&disposition.racine))?;
+    let provenance = installation::Provenance::Locale(paquet);
+    let (_, version) = installation::installer_le_programme(&choix_de(&installation), &provenance, &SansSuivi).await?;
+    installation::effacer_anciennes_versions(disposition);
+    Ok(version.to_string())
+}
+
 #[cfg(test)]
 mod essais;

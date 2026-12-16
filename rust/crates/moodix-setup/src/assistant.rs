@@ -215,6 +215,17 @@ pub async fn source_pour_reparer(options: &Options, version: &str, temporaire: &
     Some(source::SourcePaquet::Fichier(vers))
 }
 
+/// Le paquet que cet installeur porte, quand il est plus récent que la version installée : il la met à jour.
+pub fn plus_recent(options: &Options, installee: &str) -> Option<(source::SourcePaquet, String)> {
+    let locale = source::locale(&options.installeur(), options.paquet.as_deref())?;
+    let version = source::manifeste(&locale).ok()?.version;
+    let (neuve, posee) = (
+        crate::version::Version::lire(&version)?,
+        crate::version::Version::lire(installee)?,
+    );
+    (neuve > posee).then_some((locale, version))
+}
+
 /// Le paquet téléchargé pour une réparation, effacé une fois servi (un paquet donné ou porté reste).
 pub fn oublier_le_telechargement(source: Option<&source::SourcePaquet>, temporaire: &Path) {
     if let Some(source::SourcePaquet::Fichier(chemin)) = source

@@ -65,6 +65,7 @@
     },
     '12b-laisses-de-cote': () => { ETATS['12-reprendre-ancien-moodix'](); document.querySelector('[data-a=voir]').click(); },
     '13-deja-installe': () => depart('entretien'),
+    '13b-mise-a-jour': () => depart('entretien', { installee: '0.7.1', nouvelle: '0.7.4' }),
     '14-desinstaller': () => depart('entretien', { desinstaller: { donnees: `${U}\\Moodix`, tailleDonnees: '12,4 Go', modeles: `${U}\\Moodix\\models`, tailleModeles: '31,0 Go', modelesAVous: false } }) || installeur.aller('desinstaller'),
     '15-reparation-terminee': () => { depart('entretien'); r({ type: 'repare', verifies: 2418, remis: 3 }); },
     '16-echec-element': () => {
