@@ -1,11 +1,6 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import test from 'node:test';
 import { paragraphs, reflection, thoughtTime } from '../public/reflection.mjs';
-import { History } from '../lib/history.mjs';
 
 // The reflection of Moodix in a message (claude_design/maquettes/reflexion-maquette.md, 58 to 61).
 class Element {
@@ -230,33 +225,4 @@ test('a second click while it folds back changes nothing; read back during a fol
   thought.label.onclick();
   assert.equal(thought.state(), 'open');
   assert.equal(moves.length, 3);
-});
-
-test('a conversation keeps how long Moodix thought, and its words over the card of a video', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'atelier-reflection-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const history = new History(join(root, 'history')),
-    id = randomUUID();
-  await history.save({
-    id,
-    messages: [
-    { role: 'user', content: 'une vidéo' },
-    {
-      role: 'assistant',
-      content: 'Voici ce que je propose.',
-      reasoning_content: 'Une vidéo.',
-      reasoning_seconds: 3.4,
-      planned: true,
-      tool_calls: [{ id: 'c1', type: 'function', function: { name: 'create_video', arguments: '{}' } }],
-    },
-    { role: 'tool', tool_call_id: 'c1', content: '{"status":"denied"}' },
-    // Nothing kept of what is not a time, nor on a message that is not Moodix's.
-    { role: 'user', content: 'non', planned: true, reasoning_seconds: 9 },
-    { role: 'assistant', content: 'D’accord.', reasoning_seconds: 'vite', planned: 'oui' },
-    ],
-  });
-  const kept = (await history.read(id)).messages;
-  assert.deepEqual([kept[1].reasoning_seconds, kept[1].planned], [3, true]);
-  assert.deepEqual([kept[3].reasoning_seconds, kept[3].planned], [undefined, undefined]);
-  assert.deepEqual([kept[4].reasoning_seconds, kept[4].planned], [undefined, undefined]);
 });

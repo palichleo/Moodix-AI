@@ -321,20 +321,6 @@ test('(0.6.189) a choice that cannot be chosen says why at the right of its list
   assert.deepEqual([free.dataset.tip, free.dataset.tipSide], [undefined, undefined]);
 });
 
-test('no source of the page or of the server holds a control character (an escape lost on its way into a file)', async () => {
-  const folders = ['../public/', '../lib/', '../tests/', '../scripts/'];
-  const files = [new URL('../server.mjs', import.meta.url)];
-  for (const folder of folders)
-    for (const name of await readdir(new URL(folder, import.meta.url)).catch(() => []))
-      if (/\.(mjs|js|css|html)$/.test(name)) files.push(new URL(folder + name, import.meta.url));
-  for (const file of files) {
-    const text = await readFile(file, 'utf8'),
-      // Everything under the space, but the tab and the ends of line.
-      at = text.search(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/);
-    assert.equal(at, -1, `${file.pathname.split('/').slice(-2).join('/')}: U+${text.charCodeAt(at).toString(16).padStart(4, '0')} at ${at}`);
-  }
-});
-
 test('a list is dressed wherever it is drawn, and the check of the interface looks for one that is not (0.6.141)', async () => {
   // His word of 20/11 on « Format » and « Taille » of the Montage, left as the grey button of the
   // browser: « il faut un test pour éviter systématiquement ce style moche des listes. On doit toujours

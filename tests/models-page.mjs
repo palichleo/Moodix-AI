@@ -1,11 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { licenseSentence, lineOf, linesOf, progressShare, progressText, sizeText, speedOf, versionData } from '../public/models-page.mjs';
-import { preparationBytes } from '../lib/python-environment.mjs';
 
 const GIB = 1024 ** 3;
 // (0.6.506) The engine of a new installation as the server says it on Windows (measured on 27/11): « 2,1 Go ».
-const ENGINE = preparationBytes('win32');
+const ENGINE = 2_300_676_470;
 const record = (id, more = {}) => ({ id, name: id, pipeline: 'ltx25', mediaType: 'video', enabled: true, ready: true, ...more });
 const model = (...workflows) => ({ name: 'LTX 2.5', does: 'Vidéos et prolongations.', group: 'video', order: 1, workflows });
 const offer = (bytes, more = {}) => ({ files: [], bytes, left: bytes, complete: true, ...more });

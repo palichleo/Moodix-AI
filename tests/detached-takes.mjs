@@ -1,11 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { detachedTakes, leavingQuestion, reattached, takesIn, takesWord } from '../public/detached-takes.mjs';
 import { closedCalls } from '../public/transcript.mjs';
-import { History } from '../lib/history.mjs';
 
 /**
  * The takes a conversation no longer shows (0.6.99): ten images of a series were in `output` and in
@@ -101,34 +97,6 @@ test('a call still there whose result names fewer takes than it made: its result
   assert.equal(back.length, 3, 'the same call, its result in place');
   assert.deepEqual([told.status, told.made, told.asked], ['success', 10, 10]);
   assert.deepEqual(told.images.map(image => image.run_id), series(10).map(record => record.id));
-});
-
-test('put back, a call taken away comes again after the last message, as it was made, and the history keeps it', async t => {
-  const directory = await mkdtemp(join(tmpdir(), 'moodix-detached-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  const messages = [asked, { role: 'assistant', content: '1. Un chat roux\n2. Un chat noir' }],
-    [group] = detachedTakes(messages, series(10)),
-    back = reattached(messages, group);
-  assert.deepEqual(back.slice(0, 2), messages);
-  const [calling, answer] = back.slice(2);
-  assert.deepEqual([calling.role, calling.content, calling.tool_calls[0].id, calling.tool_calls[0].function.name], ['assistant', '', 'call_serie', 'create_image']);
-  const args = JSON.parse(calling.tool_calls[0].function.arguments);
-  assert.equal(args.prompt, 'Un chat 1, aquarelle.');
-  assert.deepEqual(args.series, series(10).slice(1).map(record => record.prompt));
-  const told = JSON.parse(answer.content);
-  assert.deepEqual([answer.tool_call_id, told.status, told.made], ['call_serie', 'success', 10]);
-  assert.deepEqual(told.images.map(image => image.run_id), series(10).map(record => record.id));
-  // Nothing left to put back, and the history of the server takes it as it is.
-  assert.deepEqual(detachedTakes(back, series(10)), []);
-  const history = new History(join(directory, 'history'));
-  await history.save({ id: ID, messages: back, incomplete: false, instructions: '', projectId: 'inbox' });
-  assert.equal((await history.read(ID)).messages.length, 4);
-  // A single video comes back as one: its own verb, its result.
-  const clip = take(3, 'call_clip', { mediaType: 'video', prompt: 'Le chat saute.' }),
-    [one] = detachedTakes(messages, [clip]),
-    video = reattached(messages, one);
-  assert.equal(video.at(-2).tool_calls[0].function.name, 'create_video');
-  assert.equal(JSON.parse(video.at(-1).content).run_id, clip.id);
 });
 
 test('before an exchange leaves, its takes are said in the user’s words; words alone, nothing is asked', () => {

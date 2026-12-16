@@ -1,9 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile, mkdir } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { Distribution, validateMember } from '../lib/distribution.mjs';
 import {
   CAST_LIMITS,
   castOf,
@@ -26,7 +22,6 @@ const mia = { id: id(1), kind: 'character', name: 'Mia', aliases: ['the keeper']
   leon = { id: id(2), kind: 'character', name: 'Léon', aliases: [], always: '', pictures: [] },
   phare = { id: id(3), kind: 'place', name: 'Phare', aliases: ['lighthouse'], always: 'white tower on black rocks', pictures: [take(9)] };
 const cast = [mia, leon, phare];
-const folder = async () => mkdtemp(join(tmpdir(), 'distribution-'));
 
 test('a word is compared without accents, case or doubled spaces', () => {
   assert.equal(folded('  Léon   LE  Pêcheur '), 'leon le pecheur');
@@ -76,140 +71,6 @@ test('« Toujours » becomes one sentence after the prompt, never twice', () => 
   assert.equal(withCast('Nothing', ''), 'Nothing');
 });
 
-test('a member is checked: name, kind, other words, pictures, voice', () => {
-  const now = '2026-12-05T22:00:00.000Z',
-    member = validateMember({ name: '  Mia ', aliases: ['mia', 'the keeper', 'The  Keeper', ''], pictures: [take(7), take(7)] }, { now, id: id(5) });
-  assert.deepEqual(
-    [member.kind, member.name, member.aliases, member.pictures.length, member.voice, member.createdAt],
-    ['character', 'Mia', ['the keeper'], 1, null, now],
-  );
-  assert.throws(() => validateMember({ name: '' }, { id: id(5) }), /Nom/);
-  assert.throws(() => validateMember({ name: 'X', kind: 'prop' }, { id: id(5) }), /Ni personnage ni lieu/);
-  assert.throws(() => validateMember({ name: 'x'.repeat(CAST_LIMITS.name + 1) }, { id: id(5) }), /40 caractères/);
-  assert.throws(() => validateMember({ name: 'X', pictures: [{ conversationId: C, runId: 'nope' }] }, { id: id(5) }), /prise invalide/);
-  assert.throws(
-    () => validateMember({ name: 'X', pictures: Array.from({ length: 7 }, (_, n) => take(n + 1)) }, { id: id(5) }),
-    /6 images au plus/,
-  );
-  // La voix : réservée, gardée telle qu'elle est donnée.
-  assert.deepEqual(validateMember({ name: 'X', voice: { sample: take(3) } }, { id: id(5) }).voice, { sample: take(3) });
-  assert.throws(() => validateMember({ name: 'X', voice: 'grave' }, { id: id(5) }), /Voix invalide/);
-});
-
-test('a project keeps its members in its own file; a name names one member only', async () => {
-  const dir = await folder();
-  try {
-    const store = new Distribution({ dir });
-    assert.deepEqual(await store.read(P), { members: [] });
-    const saved = await store.save(P, { name: 'Mia', aliases: ['the keeper'], always: 'red raincoat', pictures: [take(7)] });
-    await store.save(P, { kind: 'place', name: 'Phare', aliases: ['lighthouse'] });
-    assert.deepEqual((await store.read(P)).members.map(m => [m.kind, m.name]), [['character', 'Mia'], ['place', 'Phare']]);
-    await assert.rejects(store.save(P, { name: 'MIA' }), /nomme déjà/);
-    await assert.rejects(store.save(P, { name: 'Lea', aliases: ['Lighthouse'] }), /« Phare »/);
-    // Changé : même identifiant, même date de création.
-    const changed = await store.save(P, { ...saved, always: 'yellow raincoat' });
-    assert.deepEqual([changed.id, changed.createdAt, changed.always], [saved.id, saved.createdAt, 'yellow raincoat']);
-    await assert.rejects(store.save(P, { ...saved, id: id(77) }), /plus dans la distribution/);
-    const file = JSON.parse(await readFile(join(dir, `${P}.json`), 'utf8'));
-    assert.equal(file.schemaVersion, 1);
-    assert.equal(file.members.length, 2);
-    await store.remove(P, saved.id);
-    assert.deepEqual((await store.read(P)).members.map(m => m.name), ['Phare']);
-    await assert.rejects(store.remove(P, saved.id), /plus dans la distribution/);
-    await assert.rejects(store.read('../x'), /Projet invalide/);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test('saves made at once are all kept', async () => {
-  const dir = await folder();
-  try {
-    const store = new Distribution({ dir });
-    await Promise.all(['A', 'B', 'C', 'D'].map(name => store.save(P, { name })));
-    assert.deepEqual((await store.read(P)).members.map(m => m.name).sort(), ['A', 'B', 'C', 'D']);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test('a member that no longer reads leaves the others', async () => {
-  const dir = await folder();
-  try {
-    await mkdir(dir, { recursive: true });
-    await writeFile(join(dir, `${P}.json`), JSON.stringify({ schemaVersion: 1, members: [{ id: id(1), name: 'Mia' }, { id: 'x', name: '' }] }));
-    assert.deepEqual((await new Distribution({ dir }).read(P)).members.map(m => m.name), ['Mia']);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test('a deleted project gives its Distribution to « Sans projet », names kept apart', async () => {
-  const dir = await folder();
-  try {
-    const store = new Distribution({ dir });
-    await store.save('inbox', { name: 'Mia', aliases: ['keeper'] });
-    await store.save(P, { name: 'Mia', aliases: ['keeper', 'girl'] });
-    await store.save(P, { kind: 'place', name: 'Phare' });
-    await store.moveProject(P, 'inbox');
-    assert.deepEqual(
-      (await store.read('inbox')).members.map(m => [m.name, m.aliases]),
-      [['Mia', ['keeper']], ['Mia (2)', ['girl']], ['Phare', []]],
-    );
-    assert.deepEqual(await store.read(P), { members: [] });
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test('the routes of the Distribution: read, save, remove, in a project that exists', async t => {
-  const data = await folder(),
-    output = await folder();
-  t.after(() => Promise.all([rm(data, { recursive: true, force: true }), rm(output, { recursive: true, force: true })]));
-  const { createApplication } = await import('../server.mjs');
-  const app = await createApplication({
-    port: 0,
-    dataDir: data,
-    outputDir: output,
-    openUrl: () => {},
-    spawnProcess: () => {
-      throw Error('llama.cpp started');
-    },
-  });
-  t.after(() => app.close());
-  const boot = await (await fetch(app.url + '/api/bootstrap')).json(),
-    headers = { Authorization: 'Bearer ' + boot.token, 'Content-Type': 'application/json' },
-    post = async (path, body) => {
-      const answer = await fetch(app.url + path, { method: 'POST', headers, body: JSON.stringify(body) });
-      return { status: answer.status, body: await answer.json() };
-    },
-    read = async project => (await fetch(`${app.url}/api/distribution/${project}`, { headers })).json();
-  assert.deepEqual(await read('inbox'), { members: [] });
-  const saved = await post('/api/distribution/save', { project: 'inbox', member: { name: 'Mia', always: 'red raincoat' } });
-  assert.equal(saved.status, 200);
-  assert.equal(saved.body.name, 'Mia');
-  assert.deepEqual((await read('inbox')).members.map(m => m.name), ['Mia']);
-  assert.equal((await post('/api/distribution/save', { project: 'inbox', member: { name: 'mia' } })).status, 400);
-  assert.equal((await post('/api/distribution/save', { project: P, member: { name: 'Léon' } })).status, 404);
-  assert.equal((await post('/api/distribution/remove', { project: 'inbox', id: saved.body.id })).status, 200);
-  assert.deepEqual(await read('inbox'), { members: [] });
-  assert.equal((await fetch(`${app.url}/api/distribution/..%2Fx`, { headers })).status, 400);
-  assert.equal((await fetch(`${app.url}/distribution-model.mjs`)).status, 200);
-  // (0.6.695) An image of the computer: a take of the conversation, in the folder « image » of the outputs.
-  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]), Buffer.from('IHDR'), Buffer.from([0, 0, 3, 0, 0, 0, 4, 0, 8, 2, 0, 0, 0, 0, 0, 0, 0])]),
-    imported = await fetch(app.url + '/api/distribution/import', {
-      method: 'POST',
-      headers: { Authorization: headers.Authorization, 'Content-Type': 'image/png', 'X-Cast-Name': encodeURIComponent('Mia de face.png'), 'X-Cast-Project': 'inbox', 'X-Cast-Conversation': C },
-      body: png,
-    }),
-    record = await imported.json();
-  assert.equal(imported.status, 201, JSON.stringify(record));
-  assert.deepEqual([record.mediaType, record.workflowName, record.prompt, record.outputs[0].width, record.outputs[0].height, record.outputs[0].take], ['image', 'Image importée', 'Mia de face.png', 768, 1024, 1]);
-  assert.match(record.outputs[0].source.filename, /^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}_image-importee_[a-z0-9]+\.png$/);
-  const refused = await fetch(app.url + '/api/distribution/import', { method: 'POST', headers: { Authorization: headers.Authorization, 'Content-Type': 'image/png', 'X-Cast-Conversation': C }, body: Buffer.from('pas une image') });
-  assert.equal(refused.status, 400);
-});
-
 test('a take to create follows its Distribution: pictures first, its own after, those removed by hand stay out', async () => {
   const { recastTodo, recastMontage } = await import('../public/distribution-model.mjs');
   const own = take(20);
@@ -243,19 +104,6 @@ test('a take to create follows its Distribution: pictures first, its own after, 
   assert.equal(recastMontage(recast, cast), recast);
 });
 
-test('a bobine keeps the Distribution of its takes to create, checked', async () => {
-  const { newMontage, validateMontage } = await import('../lib/montages.mjs');
-  const film = todo => ({
-    ...newMontage({ name: 'Le Phare', id: id(900), now: '2026-12-05T22:00:00.000Z' }),
-    plans: [{ id: id(1), kind: 'video', todo, from: 0, to: 5 }],
-  });
-  const kept = validateMontage(film({ prompt: 'Mia', subjects: [take(7)], cast: { hand: [mia.id, mia.id], off: [leon.id], given: [take(7)] } }));
-  assert.deepEqual(kept.plans[0].todo.cast, { hand: [mia.id], off: [leon.id], given: [take(7)] });
-  assert.equal(validateMontage(film({ prompt: 'Mia', cast: {} })).plans[0].todo.cast, undefined);
-  for (const cast of [{ hand: ['x'] }, { other: [] }, { given: [{ runId: 'x' }] }, []])
-    assert.throws(() => validateMontage(film({ prompt: 'Mia', cast })), /distribution|invalide/);
-});
-
 test('the start image composed by Qwen-Image-Edit: the place first, the characters after, in English', async () => {
   const { composePrompt } = await import('../public/distribution-model.mjs');
   assert.equal(
@@ -263,18 +111,6 @@ test('the start image composed by Qwen-Image-Edit: the place first, the characte
     'Keep the place of the first image, Phare (white tower on black rocks). Put Mia from image 2 and Léon from image 3 in it, exactly as they look in their images. The scene: Mia climbs the lighthouse stairs. Mia: young lighthouse keeper, red raincoat. One still picture, the first frame of the shot.',
   );
   assert.equal(composePrompt('', { name: 'Cuisine', always: '' }), 'Keep the place of the first image, Cuisine. One still picture, the first frame of the shot.');
-});
-
-test('the arrangeur is told the names of the Distribution, to write them in the texts of the takes', async () => {
-  const { arrangeMessages, castText } = await import('../lib/arrange-prompt.mjs');
-  assert.equal(castText([]), '');
-  const said = castText(cast);
-  assert.match(said, /- Mia \(character, also called the keeper\): young lighthouse keeper, red raincoat/);
-  assert.match(said, /- Léon \(character\)\n/);
-  assert.match(said, /- Phare \(place, also called lighthouse\): white tower on black rocks/);
-  const [, user] = arrangeMessages({ montage: { plans: [] }, request: 'un film', cast });
-  assert.ok(user.content.includes(said));
-  assert.ok(!arrangeMessages({ montage: { plans: [] }, request: 'un film' })[1].content.includes('characters and places'));
 });
 
 test('(0.6.695) a member described in its sheet, and the reference sheet of a character', async () => {
@@ -316,19 +152,4 @@ test('(0.6.843) « Faire sa planche », the main button of the sheet of a charac
   assert.equal(isSheet({ prompt: SHEET_PROMPT }), true);
   assert.equal(isSheet({ prompt: 'A young woman, red raincoat.' }), false);
   assert.equal(isSheet(null), false);
-});
-
-test('a cast member that fails validation survives editing and moving the cast', async t => {
-  const dir = await folder();
-  t.after(() => rm(dir, { recursive: true, force: true }));
-  const distribution = new Distribution({ dir });
-  const skipped = { ...mia, aliases: Array.from({ length: 9 }, (_, i) => 'Alias ' + i) };
-  const source = join(dir, P + '.json');
-  await writeFile(source, JSON.stringify({ schemaVersion: 1, members: [skipped] }));
-  const member = await distribution.save(P, { ...leon, id: undefined });
-  assert.deepEqual((await distribution.read(P)).members.map(item => item.id), [member.id]);
-  await distribution.remove(P, member.id);
-  await distribution.moveProject(P, 'inbox');
-  assert.deepEqual(JSON.parse(await readFile(join(dir, 'inbox.json'), 'utf8')).members, [skipped]);
-  await assert.rejects(readFile(source), { code: 'ENOENT' });
 });

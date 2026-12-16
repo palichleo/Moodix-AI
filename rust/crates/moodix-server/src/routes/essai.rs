@@ -21,8 +21,10 @@ use axum::body::Body;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::post as route_post;
+use moodix_agent::catalogue::{Catalogue, ContexteStudio};
 use moodix_boucle::evenement::{EvenementTour, publier};
 use moodix_core::{Code, Probleme};
+use moodix_models::workflows;
 use moodix_store::reprise::ajout::reprendre_en_ajout;
 use serde_json::{Value, json};
 
@@ -32,9 +34,37 @@ use crate::reponse::{Resultat, json};
 
 pub fn routes() -> Router<Etat> {
     Router::new()
+        .route("/api/essai/studio", route_post(studio))
         .route("/api/essai/reprendre", route_post(reprendre))
         .route("/api/essai/fil", route_post(dire))
         .route("/api/essai/statut", route_post(redire_le_statut))
+}
+
+/// Le vrai catalogue du Studio sur une machine fictive où chaque modèle livré est disponible.
+/// Le contrôle doit échouer dès qu'un de ces fichiers est illisible. Aucun moteur ne démarre.
+async fn studio(State(etat): State<Etat>) -> Resultat {
+    let vue = tokio::task::spawn_blocking(move || {
+        let familles = &etat.catalogue.familles;
+        let mut prets = Vec::new();
+        for (id, chemin) in workflows::fichiers_du_dossier(&etat.catalogue.moteur.join("workflows"))? {
+            let modele = workflows::lire(&chemin, &id, familles)?;
+            prets.push(modele.avec_champ("ready", Value::Bool(true)).en_valeur());
+        }
+        let catalogue = Catalogue {
+            workflows: &prets,
+            familles,
+        };
+        // SeedVR2 sur une carte de 5 Go. Le × 4 d'une image de 1344 × 768 dépasse sa limite.
+        let capacites = json!({"seedvr2": {"ready": true, "mediaType": "image", "reason": "", "maxPixels": 7_158_272}});
+        let outils = catalogue.studio(ContexteStudio {
+            capacites: capacites.as_object(),
+            ..ContexteStudio::default()
+        });
+        Ok::<_, Probleme>(json!({"tools": outils, "video": catalogue.modeles_video(false)}))
+    })
+    .await
+    .map_err(Probleme::interne)??;
+    Ok(json(StatusCode::OK, &vue))
 }
 
 async fn reprendre(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {

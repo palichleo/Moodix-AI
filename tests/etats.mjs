@@ -1,11 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { missingFileCard, roomText, sizeText } from '../public/missing-file.mjs';
-import { ToolCatalog } from '../lib/tool-catalog.mjs';
-import { preparationBytes } from '../lib/python-environment.mjs';
 
 // (0.6.506) The engine of a new installation as the server says it on Windows (measured on 27/11): « 2,1 Go ».
-const ENGINE = preparationBytes('win32');
+const ENGINE = 2_300_676_470;
 
 // The states of etats-maquette.md (16/11): a missing file (53).
 class Element {
@@ -505,35 +503,6 @@ test('53 · the licences of the files are shown before the download; one with co
   assert.equal(find(retried.host, 'missing-error')[0].textContent, 'Pas assez de place.');
   await retried.card.start();
   assert.deepEqual([retried.starts().length, find(retried.host, 'missing-error')], [2, []]);
-});
-
-test('53 · a verb no ready workflow makes reaches the shipped one that lacks a file; a ready one comes first', async () => {
-  const video = (id, extra = {}) => ({
-    schemaVersion: 1,
-    id,
-    name: id,
-    description: `Workflow ${id}`,
-    enabled: true,
-    ready: true,
-    pipeline: 'ltx25',
-    mediaType: 'video',
-    parameters: { prompt: { policy: 'model', type: 'string' } },
-    components: {},
-    loras: [],
-    references: [],
-    ...extra,
-  });
-  const lacking = video('lacking', { ready: false, builtin: true, unavailableKind: 'files' }),
-    broken = video('broken', { ready: false, builtin: true, unavailableReason: 'Fichier incompatible' });
-  const alone = new ToolCatalog({ list: async () => [lacking, broken] });
-  assert.ok((await alone.definitions()).some(tool => tool.function.name === 'create_video'));
-  assert.equal((await alone.lacking('create_video'))?.id, 'lacking');
-  const routed = await alone.route('create_video', { prompt: 'un phare', intention: 'x' }, { mediaOf: async () => 'image' });
-  assert.equal(routed.workflow.id, 'lacking');
-  // A workflow that is ready makes it: nothing is offered to download.
-  const both = new ToolCatalog({ list: async () => [lacking, video('ready')] });
-  assert.equal(await both.lacking('create_video'), null);
-  assert.equal((await both.route('create_video', { prompt: 'un phare', intention: 'x' }, { mediaOf: async () => 'image' })).workflow.id, 'ready');
 });
 
 test('53 · while Windows holds a file just downloaded, the card says it waits, under its line; then nothing more (0.6.90)', async () => {

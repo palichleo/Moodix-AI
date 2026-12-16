@@ -33,7 +33,11 @@ function page() {
 async function tour(evenements, { signal = new AbortController().signal } = {}) {
   const fil = fauxFil(),
     { lignes, modelLoading, ui, vue } = page(),
-    api = async () => ({ json: async () => ({ id: 't1' }) }),
+    demandes = [],
+    api = async (route, body) => {
+      demandes.push({ route, body });
+      return { json: async () => ({ id: 't1' }) };
+    },
     vues = [];
   const fini = tourParLeServeur({
     api,
@@ -57,7 +61,7 @@ async function tour(evenements, { signal = new AbortController().signal } = {}) 
     vues.push(lignes.size);
   }
   await fini;
-  return { vues, reste: lignes.size };
+  return { vues, reste: lignes.size, demandes };
 }
 
 const apres = { quoi: 'attend-modele', apres: true },
@@ -82,5 +86,14 @@ test('le tour fini, échoué ou sans un mot de plus ne laisse aucune ligne de ch
     assert.equal(vues[1], 1);
     assert.equal(vues[2], 0, JSON.stringify(suite[0]));
     assert.equal(reste, 0);
+  }
+});
+
+test('un message déclenche un seul tour, même si le serveur échoue après le début de la réponse', async () => {
+  for (const suite of [[fin], [{ quoi: 'etat', etat: 'echec', tour: { etat: 'echec', fin: { erreur: 'coupure' } } }]]) {
+    const { demandes } = await tour([apres, ...suite]);
+    assert.deepEqual(demandes.map(item => item.route), ['tours']);
+    assert.equal(demandes[0].body.conversationId, 'c1');
+    assert.deepEqual(demandes[0].body.message, { role: 'user', content: 'un chat qui vole' });
   }
 });

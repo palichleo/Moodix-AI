@@ -1,24 +1,15 @@
-// Les dossiers préparés et les serveurs du juge : l'ancien (server.mjs, par createApplication, comme check-ui) ou le
-// nouveau (`moodix serve`), chacun sur un port libre et un dossier de données à lui.
+// Le serveur Rust des essais de coupure et ses moteurs fictifs, sur un dossier temporaire.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { join } from 'node:path';
 import http from 'node:http';
 
 const EXE = process.platform === 'win32' ? '.exe' : '';
 
 /**
  * Un dossier de travail : `donnees` (le dossier des données), `modeles`, `bin` (les relais, nommés comme les vrais
- * moteurs), `journal` (ce que les faux moteurs reçoivent). `preparation` :
- * - 'vide' : rien, comme un premier lancement ;
- * - 'moteurs' : les modèles livrés (runner/workflows) et l'ancien format d'un dossier où le chat local et le moteur des créations sont réglés sur les faux
- *   (config.json, generation.json), un modèle GGUF factice ;
- * - une fonction : ce qu'un scénario écrit lui-même dans l'ancien dossier (conversations, prises, réglages), comme
- *   les essais de tests/ le préparaient pour createApplication.
- * L'ancien serveur lit `donnees` ; le nouveau part d'une base neuve, `nouvelles`, faite par sa reprise
- * (`moodix reprendre`) de ce même dossier, qui n'est jamais modifié.
+ * moteurs), `journal` (ce que les faux moteurs reçoivent).
  */
 export async function preparer(dossier, preparation, { relais, faux }) {
   const dossiers = {
@@ -61,13 +52,6 @@ export async function preparer(dossier, preparation, { relais, faux }) {
   return dossiers;
 }
 
-/** La bibliothèque de Claude de l'ancien serveur (MOODIX_JUGE_SDK) : la racine que ClaudeAccess lit, son point d'entrée. */
-function bibliothequeClaude() {
-  const sdk = process.env.MOODIX_JUGE_SDK;
-  if (!sdk) return null;
-  return { racine: dirname(dirname(dirname(resolve(sdk)))), adresse: pathToFileURL(join(resolve(sdk), 'index.mjs')).href };
-}
-
 /** Attend dans `flux` une adresse http://127.0.0.1:<port>. */
 function adresseDans(processus, flux) {
   return new Promise((ok, non) => {
@@ -103,68 +87,31 @@ export function demander(url, { methode = 'GET', chemin = '/', entetes = {}, cor
   });
 }
 
-/**
- * Démarre un serveur : `sorte` 'ancien' (server.mjs du dépôt `depot`) ou 'nouveau' (le programme `moodix`).
- * `fournisseurs` : l'adresse du faux fournisseur, la même pour tous les services distants (Claude, ChatGPT, OpenRouter
- * pour le chat ; OpenRouter et Runware pour les créations cloud, chacun sous son chemin) : donnée à l'ancien par les
- * options de `createApplication` (`claude`, `openrouter`, `chatgpt`, `cloud`), au nouveau par `MOODIX_FOURNISSEURS`
- * (une compilation de mise au point seulement). La bibliothèque de Claude de l'ancien serveur n'est pas dans le dépôt :
- * MOODIX_JUGE_SDK donne le dossier d'une copie installée (lue seulement), sinon elle manque. Aucun navigateur ne
- * s'ouvre. { sorte, url, jeton, fermer }.
- */
-export async function demarrer(sorte, dossiers, { depot, moodix, fournisseurs }) {
-  let processus;
-  if (sorte === 'ancien') {
-    const serveur = pathToFileURL(join(depot, 'server.mjs')).href;
-    // Les modèles livrés (runner/workflows), comme le contrôle d’interface les donne : sans eux, aucun outil n’est
-    // proposé au modèle de chat.
-    const integres = dossiers.preparation === 'vide' ? null : join(depot, 'runner', 'workflows');
-    processus = spawn(
-      process.execPath,
-      [
-        '--input-type=module',
-        '-e',
-        `const { createApplication } = await import(${JSON.stringify(serveur)});
-         const { ChatGPTAccount } = await import(${JSON.stringify(pathToFileURL(join(depot, 'lib', 'chatgpt.mjs')).href)});
-         const base = ${JSON.stringify(fournisseurs)}, sdk = ${JSON.stringify(bibliothequeClaude())};
-         const claude = { baseURL: base + '/anthropic', ...(sdk ? { root: sdk.racine, load: () => import(sdk.adresse) } : {}) };
-         const cloud = { bases: { openrouter: base + '/openrouter/api/v1', runware: base + '/runware/v1' }, catalogBases: { runware: base + '/runware/docs/models' } };
-         const app = await createApplication({ port: 0, dataDir: ${JSON.stringify(dossiers.donnees)}, modelsDir: ${JSON.stringify(dossiers.modeles)}, builtinWorkflowDir: ${JSON.stringify(integres)},
-           openUrl: () => {}, claude, cloud, openrouter: { site: base + '/openrouter', api: base + '/openrouter/api/v1' },
-           chatgpt: new ChatGPTAccount({ dataDir: ${JSON.stringify(dossiers.donnees)}, issuer: base + '/chatgpt', api: base + '/chatgpt/v1', openUrl: () => {} }) });
-         console.log('Adresse ' + app.url);`,
-      ],
-      { cwd: depot, stdio: ['ignore', 'pipe', 'pipe'] },
-    );
-  } else {
-    // Un dossier préparé : le nouveau serveur part de sa reprise, comme au premier lancement chez l'utilisateur.
-    let donnees = dossiers.donnees;
-    if (dossiers.preparation !== 'vide') {
-      // Les clés de l'ancien dossier vont dans le coffre de ce dossier de travail (cles.json), jamais celui du système.
-      const repris = spawnSync(moodix, ['reprendre', dossiers.donnees, '--data-dir', dossiers.nouvelles], {
-        encoding: 'utf8',
-        env: { ...process.env, MOODIX_COFFRE: 'fichier' },
-      });
-      if (repris.status !== 0) throw new Error(`la reprise a échoué :\n${repris.stderr}`);
-      donnees = dossiers.nouvelles;
-    }
-    processus = spawn(
-      moodix,
-      ['serve', '--port', '0', '--data-dir', donnees, '--models-dir', dossiers.modeles, '--public-dir', join(depot, 'public')],
-      // Le coffre des clés du dossier de travail (celui que la reprise a rempli) : jamais celui de l'utilisateur. Le
-      // faux fournisseur à la place des vrais services distants.
-      {
-        cwd: depot,
-        stdio: ['ignore', 'pipe', 'pipe'],
-        env: { ...process.env, RUST_LOG: 'warn', MOODIX_COFFRE: 'fichier', MOODIX_FOURNISSEURS: fournisseurs },
-      },
-    );
+/** Les seuls fournisseurs accessibles sont les doublures locales. */
+export async function demarrer(dossiers, { depot, moodix, fournisseurs }) {
+  // Un dossier préparé : le nouveau serveur part de sa reprise, comme au premier lancement chez l'utilisateur.
+  let donnees = dossiers.donnees;
+  if (dossiers.preparation !== 'vide') {
+    const repris = spawnSync(moodix, ['reprendre', dossiers.donnees, '--data-dir', dossiers.nouvelles], {
+      encoding: 'utf8',
+      env: { ...process.env, MOODIX_CONFIGURATION: dossiers.racine, MOODIX_COFFRE: 'memoire' },
+    });
+    if (repris.status !== 0) throw new Error(`la reprise a échoué :\n${repris.stderr}`);
+    donnees = dossiers.nouvelles;
   }
+  const processus = spawn(
+    moodix,
+    ['serve', '--port', '0', '--data-dir', donnees, '--models-dir', dossiers.modeles, '--public-dir', join(depot, 'public')],
+    {
+      cwd: depot,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, RUST_LOG: 'warn', MOODIX_CONFIGURATION: dossiers.racine, MOODIX_COFFRE: 'memoire', MOODIX_FOURNISSEURS: fournisseurs },
+    },
+  );
   const url = await adresseDans(processus, [processus.stdout, processus.stderr]);
   const bref = JSON.parse((await demander(url, { chemin: '/api/bootstrap?brief=1' })).corps.toString('utf8'));
   const fini = new Promise(ok => processus.once('exit', ok));
   return {
-    sorte,
     url,
     jeton: bref.token,
     // Coupé net, sans arrêt propre (les essais de coupure de la boucle de l’agent).
@@ -182,8 +129,6 @@ export async function demarrer(sorte, dossiers, { depot, moodix, fournisseurs })
         delai: 5000,
       }).catch(() => {});
       const tard = setTimeout(() => processus.kill(), 15000);
-      // L'ancien serveur lancé par -e ne s'arrête pas de lui-même après l'arrêt : il garde son processus vivant.
-      if (sorte === 'ancien') setTimeout(() => processus.kill(), 3000).unref();
       await fini;
       clearTimeout(tard);
     },

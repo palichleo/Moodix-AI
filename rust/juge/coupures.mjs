@@ -32,7 +32,7 @@ async function relancer(dossiers, port = 0) {
   const processus = spawn(
     moodix,
     ['serve', '--port', String(port), '--data-dir', dossiers.nouvelles, '--models-dir', dossiers.modeles, '--public-dir', join(depot, 'public')],
-    { cwd: depot, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, RUST_LOG: 'warn', MOODIX_COFFRE: 'fichier', MOODIX_FOURNISSEURS: cloud.base } },
+    { cwd: depot, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, RUST_LOG: 'warn', MOODIX_CONFIGURATION: dossiers.racine, MOODIX_COFFRE: 'memoire', MOODIX_FOURNISSEURS: cloud.base } },
   );
   const url = await new Promise((ok, non) => {
     let dit = '';
@@ -120,7 +120,7 @@ if (MODELES) {
 }
 // Le faux service des créations cloud (Runware) : une vidéo y reste « processing » trois suivis (de quoi l'arrêter).
 const cloud = await lancerCloud(dossiers.journal, { polls: 3 });
-let serveur = await demarrer('nouveau', dossiers, { depot, moodix, fournisseurs: cloud.base });
+let serveur = await demarrer(dossiers, { depot, moodix, fournisseurs: cloud.base });
 let api = client(serveur);
 await api.lire('/api/start', {});
 

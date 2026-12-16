@@ -4,7 +4,6 @@ import { markReferences, removedNotice, setupReferencePeek, setupReferencePicker
 import { setupUnexpectedErrors } from './unexpected-errors.mjs';
 import { setupLibrary } from './library.mjs';
 import { setupCitedTakes } from './cited-takes.mjs';
-import { contactSheet } from './contact-sheet.mjs';
 
 /** The title of a conversation before its first message gives it one (« Nouveau chat » from 0.5.109 to
  * 0.5.129, the words of the fil again since 0.6.0). */
@@ -29,7 +28,7 @@ import { takeContent } from './generation-runtime.mjs';
 import { setupAssets } from './assets-ui.mjs';
 import { clipPlayer } from './take-player.mjs';
 import { setupCopy } from './copy.mjs';
-import { ANY_CALL_WRITTEN, BOBINE_NOTE, CALL_WRITTEN, STUDIO_LINE, STUDIO_NOTE, aboutTakes, callAt, callNote, closedCalls, conversationTitle, lastExchange, lookNote, refusedLine, settledNotes, shownResult, spokenText } from './transcript.mjs';
+import { BOBINE_NOTE, STUDIO_LINE, STUDIO_NOTE, aboutTakes, callNote, closedCalls, conversationTitle, lastExchange, settledNotes, spokenText } from './transcript.mjs';
 // (0.6.477, his decision N11 of 21/11) A creation made with boxes is told to the chat model by its caption and how
 // many boxes, never by the JSON MOSS Image read (public/layout-boxes.mjs).
 import { layoutCall, layoutSaid } from './layout-boxes.mjs';
@@ -37,7 +36,6 @@ import { setupSettingsGuard } from './settings-guard.mjs';
 import { setupSettingsAutosave, watchSettingsFields } from './settings-autosave.mjs';
 import { setupContextMeter } from './context-meter.mjs';
 import { installFromButton, compactSession } from './update-ui.mjs';
-import { readSSE } from './stream.mjs';
 import { markdownToHtml } from './markdown.mjs';
 import { setupNativeWorkflows } from './native-workflow-ui.mjs';
 import { dataBlob, prepareImages } from './images.mjs';
@@ -50,7 +48,7 @@ import { doneLine, setupChoice, setupCompris, setupRemarks } from './compris.mjs
 import { setupDictationSettings } from './dictation-settings.mjs';
 import { setupGraphicsCards } from './graphics-cards-ui.mjs';
 import { generationPlace, namedCards } from './graphics-cards.mjs';
-import { FILM_SAID, REEL_SAID, filmOf, filmProposed, filmReceipt, filmSent, filmUnplaced } from './film-card.mjs';
+import { filmOf, filmReceipt, filmSent, filmUnplaced } from './film-card.mjs';
 import { setupTokenControls, setupComputeControls, dismissSettingsOnOutsideClick } from './settings-controls.mjs';
 import { beforeSending, waitForModel } from './model-ready.mjs';
 import { setupRemoteModels } from './remote-llm-ui.mjs';
@@ -58,17 +56,16 @@ import { computeNames, linesThatHold, listPage, localLine } from './llm-lines.mj
 import { setupLlmAdd } from './llm-add.mjs';
 import { setupModelChoice } from './model-choice.mjs';
 import { setupPromptExamples } from './prompt-examples.mjs';
-import { runSeries } from './image-series.mjs';
 import { missingFileCard } from './missing-file.mjs';
 import { askMenu, setupGlassSelects } from './glass-menu.mjs';
 import { reflection, thoughtTime } from './reflection.mjs';
 import { filmSummary, saysGo, saysYes } from './studio-explain.mjs';
 import { outputActions } from './output-actions.mjs';
-import { keepMark, put } from './take-tile.mjs';
+import { put } from './take-tile.mjs';
 import { castWord, memberOfTake } from './distribution-model.mjs';
 import { setupExternalLinks } from './external-links.mjs';
-import { fillCopies, forgetCopies, needsCopies, rememberCopy, remakeOutputCopy, withoutCopies } from './session-copies.mjs';
-// The turns of Moodix AI led by the Rust server (`tours` of /api/bootstrap): its own modules, gone with Node.
+import { fillCopies, forgetCopies, needsCopies, rememberCopy, withoutCopies } from './session-copies.mjs';
+// Le serveur conduit chaque tour du chat. La page écoute ses événements.
 import { setupFil } from './fil.mjs';
 import { conversationGardee, reprendreLeTour, suivreLesAvis, tourParLeServeur } from './tours.mjs';
 
@@ -682,30 +679,6 @@ async function readAgain(id) {
   }
 }
 /**
- * Whether another tab took conversation `id` up while this page waited for the model (0.6.103): « job », a
- * creation of that tab goes on in it; « written », it wrote it since (its revision on the disk is no longer
- * the one this page wrote last, once its own saves are over); else false. Marked then: this page writes
- * nothing more of its copy, read again once its work is over (endWork).
- */
-async function takenElsewhere(id) {
-  if (!id) return false;
-  const job = state.status?.toolJob;
-  let taken = job?.conversationId === id && job.owner && job.owner !== TAB && !job.ownerLeft && !job.ownerAway ? 'job' : false;
-  if (!taken && state.saveHistory) {
-    await historyWrite;
-    const known = state.revisions?.get(id);
-    if (Number.isInteger(known))
-      try {
-        const record = await (await api(`history/${encodeURIComponent(id)}`)).json();
-        if (Number.isInteger(record.revision) && record.revision !== known) taken = 'written';
-      } catch {
-        // Not read: nothing is held for it, the save that follows still checks its revision.
-      }
-  }
-  if (taken) (state.staleIds ??= new Set()).add(id);
-  return taken;
-}
-/**
  * The end of the generation the server is making, if any (0.6.84): it keeps every save of the
  * history until then (/api/history/save), and one stopped still hands the card back for a few
  * seconds, the chat model coming back after it (a take made to its end is waited for so already).
@@ -962,8 +935,8 @@ async function loadConversation(id, { behind = false } = {}) {
     void state.recovery?.complete(id, views);
     // Takes of it that no message shows any more: said, and put back on a click (0.6.99).
     void offerDetached(id);
-    // (Rust server) A turn still going on in it at the server (the page reloaded, another tab): followed here.
-    if (state.tours && !state.generating) void followServerTurn(id);
+    // A turn still going on in it at the server (the page reloaded, another tab): followed here.
+    if (!state.generating) void followServerTurn(id);
   } catch (error) {
     // Not opened: the conversation set aside for it is the one on screen again, as it was.
     if (setNow && state.aside?.conversationId === state.conversationId) takeBackAside();
@@ -2216,7 +2189,7 @@ async function refreshStatus(given = null) {
     // The server was out of reach: back, it may be another one (restarted, a new key). The key is
     // asked for first, so that the question is not refused (0.5.128).
     if (!wasConnected && state.token) await serverRestarted();
-    // (Rust server) The state said by its fil, as it changes: nothing to ask.
+    // The state said by its fil, as it changes: nothing to ask.
     state.status = given ?? (await (await api('status', undefined, { signal: AbortSignal.timeout(5000) })).json());
     workflowsUI.updateRunner?.(state.status.runner);
     // A generation has just ended: the room takes the light of the new take (room.mjs).
@@ -3621,34 +3594,6 @@ function mayLead(talkId) {
   );
   return !(typed && String(field.value ?? field.textContent ?? '').trim());
 }
-/**
- * (0.6.552) A proposal that asked a question, declined by its answer: its result keeps the question, read again in
- * the message (renderTranscript), and by the model, which knows the next message answers it.
- */
-function withQuestion(content, question) {
-  if (typeof question !== 'string' || !question) return content;
-  try {
-    const data = JSON.parse(content);
-    if (data && typeof data === 'object' && data.status === 'denied') return JSON.stringify({ ...data, question });
-  } catch {
-    // (Not a result of a call: kept as it is.)
-  }
-  return content;
-}
-/**
- * (0.6.551) The result of a creation set in the Studio from the Chat says so (`studio`), as one asked from the Studio:
- * read again, the conversation shows it as its receipt (renderTranscript), as it was shown when it was made.
- */
-function studioResult(content) {
-  try {
-    const data = JSON.parse(content);
-    if (data && typeof data === 'object' && !data.studio && (data.run_id || Array.isArray(data.images)))
-      return JSON.stringify({ ...data, studio: true });
-  } catch {
-    // (Not a result of a take: kept as it is.)
-  }
-  return content;
-}
 // What stood over the card when the model wrote nothing (before 0.6.551): taken out of what the Studio says.
 const PLAN_FALLBACK =
   'Voici ce que je propose : la carte ci-dessous montre la durée, le format et le prompt. Modifiez ce que vous ' +
@@ -3658,21 +3603,9 @@ const PLAN_FALLBACK_STUDIO =
   'Voici ce que je propose : le Studio montre la durée, le format et le prompt. Modifiez ce que vous ' +
   'voulez, puis appuyez sur « Générer » si cela vous convient ; rien ne part sans votre accord.';
 /**
- * The words of Moodix over the card of a video it proposes, as they may stand there: never « here is
- * the video » (nothing is made yet: the chat model wrote it more than once), never nothing.
- * `inStudio`: the proposal is set in the Studio, not on a card.
- */
-function planWords(text, inStudio = false) {
-  const said = String(text || '').trim(),
-    made = /\bvid[ée]o\b[^.!?\n]{0,40}\b(?:est|a été)\s+(?:prête|faite|générée|créée|terminée|envoyée)\b/i,
-    here = /\b(?:voici|voil[àa])\s+(?:la|ta|votre|une)\s+vid[ée]o\b|\bhere(?:'s|’s| is)\s+(?:the|your|a)\s+video\b/i;
-  if (said && !made.test(said) && !(said.length < 160 && here.test(said))) return said;
-  return inStudio ? PLAN_FALLBACK_STUDIO : PLAN_FALLBACK;
-}
-/**
  * The words Moodix AI wrote for a proposal it sets in the Studio, said there at the top of the screen
  * while its pointer works and while it waits (0.6.95): its message with the call, as the chat shows
- * it, without the line the page puts in place of nothing (planWords). '' when it wrote nothing of its
+ * it, without the line the page puts in place of nothing. '' when it wrote nothing of its
  * own: the Studio then says the proposal in a sentence of the application (studio-explain.mjs).
  */
 function saidFor(messages, call) {
@@ -4659,7 +4592,6 @@ async function sendMessage(event) {
   const history = [...state.messages, { role: 'user', content }],
     userView = userMessage(text, images, videos);
   state.conversationInstructions ??= state.messages.length ? '' : state.globalInstructions || '';
-  const turnId = crypto.randomUUID();
   // The take on the Studio's screen as the user writes, when the Studio is the view: a model told
   // it (server.mjs, a capable one) reads « celle-ci » as that take. The same at every request of the turn.
   // (0.6.602) What the user looked at last (a take clicked in the Prises, on the bobine, in the Archives), else the
@@ -4674,15 +4606,8 @@ async function sendMessage(event) {
   let view = assistantMessage(),
     output = '',
     reasoning = '',
-    finishReason = '',
     complete = false,
-    lastRender = 0,
-    lastArchive = 0,
-    usedTool = false,
-    // After an output the assistant has not seen, it may only chain another tool: any text is withheld.
-    silent = false,
-    // The proposal of a video whose words Moodix is writing, its card to come under them.
-    planFor = null;
+    usedTool = false;
   state.generating = true;
   // A conversation begun with this message is named after it in the miniature, as it will be.
   const work = beginWork('turn', talkId, state.messages.length ? '' : conversationTitle(text).slice(0, 120));
@@ -4709,1137 +4634,37 @@ async function sendMessage(event) {
   notice('');
   scrollToBottom();
   state.onChatSent?.();
-  // What a message keeps of the reflection of Moodix: its text, and how long it took once known.
-  const thoughtOf = (view, reasoning) =>
-    reasoning
-      ? { reasoning_content: reasoning, ...(view?.thought?.seconds?.() ? { reasoning_seconds: view.thought.seconds() } : {}) }
-      : {};
-  function snapshot() {
-    return {
-      messages: [
-        ...archiveMessages(history),
-        ...(output || reasoning ? [{ role: 'assistant', content: output, ...thoughtOf(view, reasoning) }] : []),
-      ],
-      incomplete: true,
-    };
-  }
-  function render() {
-    if (silent) return;
-    // « Réflexion en cours… »: the mark of Moodix AI thinks with it, until the answer is written.
-    markThinking(view, Boolean(view.waiting) && !output);
-    if (view.thought) view.thought.show(reasoning, Boolean(output));
-    else {
-      view.reasoning.hidden = !reasoning;
-      view.thoughts.textContent = reasoning;
-    }
-    if (output) renderText(view.body, output);
-    else view.body.replaceChildren();
-    // The takes it names, small under its words, as soon as it names them (those of its project:
-    // not while another conversation is shown, 0.6.81).
-    if (shownHere(talkId)) citedTakes.show(view, output);
-    scrollToBottom();
-    lastRender = performance.now();
-    talk().archiveSnapshot = snapshot();
-    if ((output || reasoning) && performance.now() - lastArchive > 2000 && !state.savingHistory) {
-      lastArchive = performance.now();
-      persistConversation(talkId);
-    }
-  }
-  /**
-   * The chat model back on the card after a creation (0.6.99): at once when it is ready, else waited
-   * for under its step, « Le modèle se charge » beside « MOODIX », as long as the server gives it to come
-   * back (5 minutes, lib/tool-runtime.mjs). False when it is not back by then. A stop of the user stops it.
-   */
-  async function backAfterCreation() {
-    if (state.status?.state === 'ready') return true;
-    const waiting = modelLoading(view, 'Vos prises sont prêtes. Moodix AI revient sur la carte graphique pour vous répondre.'),
-      limit = new AbortController(),
-      stop = () => limit.abort(signal.reason);
-    signal.addEventListener('abort', stop, { once: true });
-    const clock = setTimeout(() => limit.abort(), 5 * 60 * 1000);
-    try {
-      await waitForModel(api, limit.signal, status => {
-        state.status = status;
-        if (status.state !== 'ready') waiting.show();
-        updateControls();
-      });
-      // (Another tab may have taken the conversation up meanwhile, 0.6.103: marked, the turn ends below.)
-      await takenElsewhere(talkId);
-      return true;
-    } catch (error) {
-      if (signal.aborted) throw error;
-      return false;
-    } finally {
-      clearTimeout(clock);
-      signal.removeEventListener('abort', stop);
-      waiting.stop();
-    }
-  }
-  /**
-   * The turn over after its creation, without the words of Moodix (0.6.99): its takes stay as they are,
-   * one line says when it answers, and no « Régénérer » under it (it would only make them again).
-   */
-  function quietEnd() {
-    complete = true;
-    view.silent = true;
-    view.body.replaceChildren(node('div', 'message-step', 'Moodix répondra à votre prochain message.'));
-    if (view.article?.dataset) view.article.dataset.regenerate = 'no';
-    turnTime(view, started);
-  }
-  /** The turn over on its creation, without a word of Moodix: it did not see it, or said nothing of it. */
-  function silentEnd() {
-    output = '';
-    reasoning = '';
-    view.silent = true;
-    view.body.replaceChildren();
-    view.reasoning.hidden = true;
-    view.thought?.hide();
-    complete = true;
-    turnTime(view, started);
-  }
   const started = performance.now(),
     loading = modelLoading(view);
   try {
     // Moodix waits: its Éclipse breathes; the model loading, its line says so (etats-maquette.md, 51).
     view.body.replaceChildren();
     markThinking(view, true);
-    // (Rust server) The turn led by the server, shown here as it comes (tours.mjs); the end below as always.
-    if (state.tours) {
-      await tourParLeServeur({
-        api,
-        fil: state.fil,
-        ui: toursUI,
-        signal,
-        talkId,
-        view,
-        history,
-        content,
-        projectId: talk().projectId,
-        screen,
-        lookedBefore,
-        fromStudio,
-        thinking: state.thinking,
-        instructions: state.conversationInstructions,
-        revision: state.revisions?.get(talkId),
-        // The verbs its Studio takes now: a proposal of this turn is set there (setInStudio).
-        studio: CREATION_VERBS.filter(verb => state.studio?.accepts?.(verb)),
-        started,
-        loading,
-        poser: changed => {
-          if ('output' in changed) ({ output, reasoning, complete, usedTool, view } = changed);
-          if ('waitingForModel' in changed) state.waitingForModel = changed.waitingForModel;
-        },
-      });
-      return;
-    }
-    if (!(await persistConversation(talkId)))
-      throw Error(
-        // (Refused because another tab wrote it since: it is read again once this turn is over, 0.6.103.)
-        state.staleIds?.has(talkId)
-          ? 'Cette conversation a changé dans un autre onglet : votre message n’est pas parti.'
-          : 'Impossible de sauvegarder ce message. Vérifiez le dossier history ou désactivez l’historique.',
-      );
-    let waited = false;
-    await waitForModel(api, signal, status => {
-      state.status = status;
-      if (status.state !== 'ready') {
-        waited = true;
-        loading.show();
-      }
-      updateControls();
+    await tourParLeServeur({
+      api,
+      fil: state.fil,
+      ui: toursUI,
+      signal,
+      talkId,
+      view,
+      history,
+      content,
+      projectId: talk().projectId,
+      screen,
+      lookedBefore,
+      fromStudio,
+      thinking: state.thinking,
+      instructions: state.conversationInstructions,
+      revision: state.revisions?.get(talkId),
+      // The verbs its Studio takes now: a proposal of this turn is set there (setInStudio).
+      studio: CREATION_VERBS.filter(verb => state.studio?.accepts?.(verb)),
+      started,
+      loading,
+      poser: changed => {
+        if ('output' in changed) ({ output, reasoning, complete, usedTool, view } = changed);
+        if ('waitingForModel' in changed) state.waitingForModel = changed.waitingForModel;
+      },
     });
-    loading.stop();
-    // Waited for (0.6.103): another tab may have taken the conversation up meanwhile (Moodix opened again
-    // during a long loading). The message is not sent by itself then: back in the box, the conversation
-    // read again once this turn is over (endWork).
-    const taken = waited && (await takenElsewhere(talkId));
-    if (taken)
-      throw Error(
-        taken === 'job'
-          ? 'Un autre onglet crée dans cette conversation : votre message n’est pas parti.'
-          : 'Cette conversation a changé dans un autre onglet : votre message n’est pas parti.',
-      );
-    state.waitingForModel = false;
-    updateControls();
-    let allowTools = true,
-      iterations = 0,
-      invalidCalls = 0,
-      resourceReads = 0,
-      briefing = false,
-      // (0.6.943) What was made in this turn that the user has Moodix AI look at: { record, images, callId }. Shown to
-      // it together once it asks for nothing more (`looking`), without a tool. Shown one by one with its tools at hand,
-      // and told to adapt its prompt « si une correction est utile », an image led to another.
-      toLook = [],
-      looking = false,
-      // The creations its next words are the analysis of, kept with each (saveReview).
-      reviewed = [],
-      // A creation was made in this turn: the chat model comes back from the card before its next words (0.6.99).
-      afterCreation = false,
-      // (0.6.557) A request asked again with its reflection cut (`reasked`, once a turn); the next one is
-      // to be (`cutReflection`).
-      reasked = false,
-      cutReflection = false;
-    while (true) {
-      signal.throwIfAborted();
-      let request = null,
-        // A model that wants a tool it was not given (after a failure, a refusal, the limit, or
-        // while generation is unavailable) writes its call as text: that markup is never shown.
-        leaked = false;
-      // The Éclipse of the answer breathes until its first words (logo.md, Respiration).
-      view.body.replaceChildren();
-      view.waiting = true;
-      markThinking(view, true);
-      // After a creation, the chat model comes back from the card (0.6.99): waited for as at the start of
-      // a message (« Le modèle se charge… »), within the 5 minutes the server gives it. Asked at once, a
-      // local model still loading answered « Le moteur n’est pas prêt » in red under the ten images of a
-      // series, and « Régénérer » took them away. Not back: the turn ends there, quietly, its takes kept.
-      if (afterCreation && !(await backAfterCreation())) {
-        quietEnd();
-        break;
-      }
-      // Written by another tab during this turn (0.6.103: a save of it refused, or the conversation taken
-      // up there while the model came back): nothing more is asked of the model on this older copy.
-      if (state.staleIds?.has(talkId)) {
-        quietEnd();
-        break;
-      }
-      // Attached images of a reopened conversation get their compressed copy from the original.
-      await fillCopies(history, { api, conversationId: talkId, signal });
-      // (0.6.557) Whether the local model reflects for this request, as chatRequest and the line below ask it.
-      const quietNow = cutReflection,
-        reflected =
-          !(silent || briefing || quietNow) && !state.status?.remote && state.thinking !== false;
-      cutReflection = false;
-      let response;
-      try {
-        response = await api(
-          'chat',
-          {
-            ...chatRequest(history, allowTools, resourceReads < 8, talk()),
-            // Only deciding whether to chain another tool: thinking would cost seconds for nothing shown.
-            // A plan put to the user before a video is a few lines: no thinking either.
-            // (0.6.557) Nor the request asked again after a reflection stopped by the limit of the output.
-            ...(silent || briefing || quietNow ? { thinking: false } : {}),
-            ...(screen ? { screen } : {}),
-            ...(lookedBefore ? { lookedBefore } : {}),
-            // A creation asked from the Studio is made with the LoRAs the Studio shows; from the Chat, with those saved for its model.
-            ...(fromStudio ? { inStudio: true } : {}),
-            conversationId: talkId,
-            turnId,
-          },
-          { signal },
-        );
-      } catch (error) {
-        // Gone again between the two (0.6.99): the same quiet end, never an error under its takes.
-        if (!afterCreation || error.status !== 503) throw error;
-        quietEnd();
-        break;
-      }
-      // References too little used for the model's list were removed from the disk: said.
-      const removed = response.headers?.get?.('X-References-Removed');
-      if (removed) {
-        try {
-          notice(removedNotice(JSON.parse(decodeURIComponent(removed))));
-        } catch {
-          // Unreadable: the list of references is refreshed all the same.
-        }
-        void assetsUI.refresh().catch(() => {});
-      }
-      await readSSE(response.body, chunk => {
-        // The gauge of the message box is that of the conversation shown.
-        if (shownHere(talkId)) contextMeter.observe(chunk);
-        if (chunk.local_tool_request) request = chunk.local_tool_request;
-        // The first or last image of a video, kept by the server as a reference of the project
-        // (`stills`): the list of the references is read again, so that the page knows it.
-        if (chunk.local_tool_request?.stills?.length) void assetsUI.refresh().catch(() => {});
-        const choice = chunk.choices?.[0],
-          delta = choice?.delta || {};
-        if (!leaked) output += delta.content || '';
-        if (!leaked) {
-          // With tools on offer, only what is unmistakably a call (a reply may quote the tags). (0.6.596) Never one
-          // shown in code, as an example: backticks not closed yet are code until the rest comes (callAt).
-          const cut = callAt(output, allowTools ? CALL_WRITTEN : ANY_CALL_WRITTEN, { open: true });
-          if (cut >= 0) {
-            output = output.slice(0, cut).trimEnd();
-            leaked = true;
-          }
-        }
-        reasoning += delta.reasoning_content || '';
-        if (choice?.finish_reason) finishReason = choice.finish_reason;
-        if (performance.now() - lastRender > 55) render();
-      });
-      // (0.6.596) Written whole: backticks left open are text, as Markdown shows them; a call after them is cut.
-      if (!leaked) {
-        const cut = callAt(output, allowTools ? CALL_WRITTEN : ANY_CALL_WRITTEN);
-        if (cut >= 0) {
-          output = output.slice(0, cut).trimEnd();
-          leaked = true;
-        }
-      }
-      // The stream ended: the Éclipse rests (a tool, or the answer written).
-      view.waiting = false;
-      markThinking(view, false);
-      // (While it writes its words over a card, nothing is said in their place: planWords has its own. Nor of what it
-      // was shown, where no creation was asked.)
-      if (leaked && !output && !planFor && !looking) {
-        output = allowTools
-          ? 'Je n’ai pas pu lancer cet outil : la génération est peut-être indisponible en ce moment (voir les réglages). Renvoyez votre demande pour que je réessaie.'
-          : 'Je ne peux pas lancer d’autre génération dans ce message. Renvoyez votre demande pour que je réessaie.';
-      }
-      if (silent && !request) {
-        if (!toLook.length) {
-          silentEnd();
-          break;
-        }
-        // (0.6.943) Nothing more to make: what it made is shown to it now, with no tool left. (The last four: more
-        // copies are more than a local context holds, as those of a series.)
-        const shown = toLook.splice(0).slice(-4);
-        for (const { callId } of shown) {
-          const told = history.find(message => message.role === 'tool' && message.tool_call_id === callId);
-          if (told) told.content = shownResult(told.content);
-        }
-        history.push({
-          role: 'user',
-          internal: true,
-          content: [
-            { type: 'text', text: lookNote(shown.map(item => item.record)) },
-            ...shown.flatMap(item => item.images).map(url => ({ type: 'image_url', image_url: { url } })),
-          ],
-        });
-        reviewed = shown.map(item => item.record);
-        looking = true;
-        silent = false;
-        allowTools = false;
-        resourceReads = 8;
-        output = reasoning = finishReason = '';
-        talk().archiveSnapshot = { messages: [...archiveMessages(history)], incomplete: true };
-        await persistConversation(talkId);
-        continue;
-      }
-      silent = false;
-      render();
-      if (
-        reviewed.length &&
-        !['resource', 'output', 'outputs', 'invalid'].includes(request?.kind) &&
-        output.trim() &&
-        finishReason !== 'length'
-      ) {
-        try {
-          for (const record of reviewed)
-            await workflowsUI.saveReview(record, output, request ? 'correction_requested' : 'reviewed');
-          // One analysis per take (0.6.337): the words after a call sent back (« retry ») wrote over it.
-          reviewed = [];
-        } catch (error) {
-          notice(`Analyse de galerie non enregistrée : ${error.message}`);
-        }
-      }
-      // Moodix has just said what the video it proposes will be: its words join the call they are
-      // about (the note it was given for them leaves the conversation), and the card comes under them.
-      let resumed = false;
-      if (!request && planFor) {
-        const held = planFor;
-        planFor = null;
-        ({ allowTools, resourceReads } = held);
-        briefing = false;
-        if (history.at(-1)?.role === 'tool' && history.at(-1).tool_call_id === held.request.call.id) history.pop();
-        // After what it had written with its call, if anything (`lead`, still on the page above them).
-        const words = [held.lead.trim(), planWords(output.slice(held.lead.length), setInStudio(held.request, talkId))].filter(Boolean).join('\n\n');
-        if (words !== output) {
-          output = words;
-          render();
-        }
-        const calling = history.at(-1);
-        calling.content = words;
-        calling.planned = true;
-        output = '';
-        reasoning = '';
-        request = held.request;
-        // It came with its words: it waits for the user. Set in the Studio, the pointer rests on
-        // « Générer » whatever the settings allow; a video starts by itself only when this very
-        // proposal comes back after the user answered it in words (lib/video-brief.mjs).
-        request.autoAllow = false;
-        resumed = true;
-        talk().archiveSnapshot = { messages: [...archiveMessages(history)], incomplete: true };
-        await persistConversation(talkId);
-      }
-      // (0.6.557) The local model stopped by the limit of its output while it still reflected: not a word of an
-      // answer, no call (1/12: a simple question, 282 s of reflection, then « Aucune réponse finale reçue. »). The
-      // same request once more, its reflection cut (server.mjs, lib/llm-profiles.mjs for a model that reads another
-      // word): its answer is the one shown and kept, never the reflection lost. Once a turn: its own limit reached
-      // too, the turn ends as before.
-      const onlyReflected = finishReason === 'length' && !output.trim() && Boolean(reasoning.trim());
-      if (!request && reflected && !reasked && !leaked && onlyReflected) {
-        reasked = cutReflection = true;
-        output = reasoning = finishReason = '';
-        view.reasoning.hidden = true;
-        view.thought?.hide();
-        view.note.textContent = 'Réflexion trop longue : Moodix AI répond sans réfléchir…';
-        talk().archiveSnapshot = snapshot();
-        continue;
-      }
-      if (!request) {
-        if (looking && !output.trim()) {
-          silentEnd();
-          break;
-        }
-        complete = true;
-        if (finishReason === 'length') view.note.textContent = 'Limite de sortie atteinte.';
-        else {
-          turnTime(view, started);
-          // (0.6.557) Answered without its reflection, which went past the limit: said beside its time.
-          if (reasked) view.note.textContent = 'Répondu sans réflexion · ' + view.note.textContent;
-        }
-        break;
-      }
-      // (0.6.558, relecture A9) Asked again, it ended by a call: the note of its reflection cut is no longer true.
-      if (reasked && view.note.textContent.startsWith('Réflexion trop longue')) view.note.textContent = '';
-      await historyWrite;
-      // Nor a creation (0.6.103): a save of this answer was refused, another tab having written the
-      // conversation meanwhile. Its words stay; the conversation is read again once the turn is over.
-      if (state.staleIds?.has(talkId)) {
-        if (request.requestId) void api('tools/cancel', { requestId: request.requestId }).catch(() => {});
-        break;
-      }
-      usedTool = true;
-      if (!resumed) {
-        // It thought and called a tool without a word: its reflection is over all the same.
-        view.thought?.end();
-        history.push({
-          role: 'assistant',
-          content: output,
-          ...thoughtOf(view, reasoning),
-          tool_calls: [request.call],
-        });
-        if (!output) view.body.replaceChildren();
-        output = '';
-        reasoning = '';
-      }
-      // A video the user has not had under their eyes yet (lib/video-brief.mjs): Moodix says in a few
-      // sentences what the clip will be, then the proposal is put to them, and waits. In the Chat
-      // (16/11) its card comes under those words; in the Studio (17/11) the pointer sets it and rests
-      // on « Générer »: the plan used to come alone there, and the user had to write « go » to it.
-      if (!resumed && request.brief && request.requestId && !request.missing) {
-        const note = setInStudio(request, talkId) ? request.studioBrief : request.cardBrief;
-        if (note) {
-          history.push({
-            role: 'tool',
-            tool_call_id: request.call.id,
-            content: JSON.stringify({ status: 'waiting_for_user', message: note }),
-          });
-          // Its words go on in the same place, over where the card will come (after what it wrote
-          // with its call, if anything).
-          const lead = String(history.at(-2)?.content || '').trim() ? history.at(-2).content.trimEnd() + '\n\n' : '';
-          planFor = { request, allowTools, resourceReads, lead };
-          allowTools = false;
-          resourceReads = 8;
-          briefing = true;
-          output = lead;
-          finishReason = '';
-          continue;
-        }
-      }
-      if (request.kind === 'retry') {
-        // Sent back before any generation with what to improve: the model makes its call again.
-        history.push({
-          role: 'tool',
-          tool_call_id: request.call.id,
-          content: JSON.stringify({ status: 'nothing_generated', message: request.message }),
-        });
-        talk().archiveSnapshot = { messages: [...archiveMessages(history)], incomplete: true };
-        await persistConversation(talkId);
-        finishReason = '';
-        continue;
-      }
-      if (request.kind === 'invalid') {
-        // Refused before any read or generation: the model learns why and may correct its call;
-        // after a second refusal it must answer without tools, so a turn can never loop.
-        invalidCalls++;
-        history.push({
-          role: 'tool',
-          tool_call_id: request.call.id,
-          content: JSON.stringify({
-            status: 'error',
-            message: request.message,
-            note: 'Appel refusé avant toute génération. Corrige les arguments sans inventer d’identifiant, ou réponds sans outil.',
-          }),
-        });
-        if (invalidCalls >= 2) {
-          allowTools = false;
-          resourceReads = 8;
-        }
-        // (0.6.460) In the user's words (transcript.mjs, refusedLine): the refusal is the model's to read.
-        view.note.textContent = refusedLine(request.message);
-        talk().archiveSnapshot = { messages: [...archiveMessages(history)], incomplete: true };
-        await persistConversation(talkId);
-        view = assistantMessage(view);
-        finishReason = '';
-        continue;
-      }
-      if (request.kind === 'remarks' || request.kind === 'choice') {
-        // (0.6.603, l'atelier, étape 3) Remarks about several takes, or a doubt between two: a block « Compris » in the
-        // conversation (compris.mjs), whose answer is the result of the call; then Moodix AI goes on.
-        iterations++;
-        view.generation = true;
-        const said = await state.corner.askTakes({ view, request, signal });
-        history.push({ role: 'tool', tool_call_id: request.call.id, content: JSON.stringify(said) });
-        talk().archiveSnapshot = { messages: [...archiveMessages(history)], incomplete: true };
-        await persistConversation(talkId);
-        view = assistantMessage(view);
-        finishReason = '';
-        continue;
-      }
-      if (request.kind === 'mark') {
-        // (0.6.944) A mark the user asked for: set as on a tile, shown at once wherever the take is (take-tile.mjs).
-        iterations++;
-        view.generation = true;
-        const kept = [];
-        for (const { take, id, index, conversationId, ...marks } of request.takes)
-          if (await keepMark(api, { id, conversationId, outputs: { [index]: marks } }, index, request.change, notice))
-            kept.push(take);
-        const result = {
-          role: 'tool',
-          tool_call_id: request.call.id,
-          content: JSON.stringify(
-            kept.length
-              ? {
-                  status: 'marked',
-                  takes: kept,
-                  mark: request.mark,
-                  ...(request.remove ? { removed: true } : {}),
-                  message: 'C’est fait : dis-le à l’utilisateur en une phrase.',
-                }
-              : { status: 'error', message: 'L’avis n’a pas pu être gardé.' },
-          ),
-        };
-        history.push(result);
-        view.note.textContent = callNote(request.call, result);
-        talk().archiveSnapshot = { messages: [...archiveMessages(history)], incomplete: true };
-        await persistConversation(talkId);
-        view = assistantMessage(view);
-        finishReason = '';
-        continue;
-      }
-      if (request.kind === 'film') {
-        // (0.6.510) A film longer than one clip: nothing is made here. Its card proposes to put it together in the
-        // Bobine and waits without holding the turn, which ends there; what the conversation keeps of it draws the
-        // same card again (showFilm). Its words: the model's, else a sentence of the application.
-        iterations++;
-        view.generation = true;
-        const calling = history.at(-1);
-        // (0.6.511) Nor its words for the clip it had asked in place of a film (`own`: handed over by the application).
-        if (request.own || !spokenText(typeof calling.content === 'string' ? calling.content : '').trim()) {
-          calling.content = request.own ? FILM_SAID : REEL_SAID;
-          renderText(view.body, calling.content);
-        }
-        const kept = {
-          role: 'tool',
-          tool_call_id: request.call.id,
-          content: JSON.stringify(filmProposed(request.request)),
-        };
-        history.push(kept);
-        // (0.6.710, Léo le 05/12) Asked in the small window of the Studio: laid on the bobine open, by the passage of
-        // the field the fil had until 0.6.643, in a block « Compris » (filmHere). The Chat keeps its new bobine,
-        // (0.6.945) unless the user speaks of theirs (« la suite de ma bobine »): laid on it, the Studio brought there.
-        if (state.corner?.film && ((fromStudio && state.view === 'studio') || (request.here && (await toBobine(talkId))))) {
-          try {
-            state.corner.film({ view, request: request.request, kept, talkId });
-          } catch (error) {
-            notice(error.message);
-          }
-          scrollToBottom();
-          complete = true;
-          break;
-        }
-        // (0.6.553, the mock-up of 1/12, f1) No card: laid at once in a new bobine, the Bobine brought on screen when
-        // nothing is taken from the user (mayLead), its takes lit; « Créer » waits.
-        // Not laid (a creation in another project): its receipt « Film · non posé » offers it again.
-        try {
-          await sendFilm(kept, talkId, { show: mayLead(talkId) });
-        } catch (error) {
-          notice(error.message);
-        }
-        showFilm(view, kept, talkId);
-        scrollToBottom();
-        complete = true;
-        break;
-      }
-      if (request.kind === 'character') {
-        // A character to put in a video with no image of them: the application makes the image
-        // (the pointer, in the Studio), the user keeps it or has another made, then the
-        // replacement runs with it. The chat model leaves the card to the image as for any
-        // creation, and comes back once it is kept to write the prompt of the video from it.
-        iterations++;
-        let outcome;
-        try {
-          outcome = await replaceWithCharacter(request, { view, signal, talkId, words: saidFor(history, request.call) });
-        } catch (error) {
-          // Stopped, or failed before its end: its call keeps a result, as any other creation.
-          history.push({
-            role: 'tool',
-            tool_call_id: request.call.id,
-            content: JSON.stringify(
-              signal.aborted
-                ? {
-                    status: 'cancelled',
-                    message:
-                      'L’utilisateur a arrêté ce remplacement avant la fin : rien n’a été produit. S’il demande de recommencer, refais le même appel d’outil.',
-                  }
-                : { status: 'error', message: error.message },
-            ),
-          });
-          throw error;
-        }
-        history.push({ role: 'tool', tool_call_id: request.call.id, content: outcome.content });
-        if (outcome.record) state.status = await (await api('status')).json();
-        complete = true;
-        break;
-      }
-      if (request.kind === 'output') {
-        resourceReads++;
-        // Its images are already in this turn: reading it again would only loop.
-        if (history.some(message => message.outputId === request.runId + '/' + request.outputIndex)) {
-          history.push({
-            role: 'tool',
-            tool_call_id: request.call.id,
-            content: JSON.stringify({
-              status: 'already_loaded',
-              run_id: request.runId,
-              output_index: request.outputIndex,
-              note: 'Les images de cette sortie sont déjà jointes à ce tour. Réponds à l’utilisateur à partir d’elles, sans la relire.',
-            }),
-          });
-          resourceReads = 8;
-          talk().archiveSnapshot = { messages: [...archiveMessages(history)], incomplete: true };
-          await persistConversation(talkId);
-          view = assistantMessage(view);
-          finishReason = '';
-          continue;
-        }
-        view.note.textContent = 'Consultation de la sortie…';
-        // (0.6.944) Its conversation, when it is another one of the project (« mes favoris », « la prise 12 »).
-        const conversationId = request.conversationId ?? talkId;
-        try {
-          const read = async () =>
-            (
-              await api(
-                'gallery/read',
-                { conversationId, runId: request.runId, outputIndex: request.outputIndex },
-                { signal },
-              )
-            ).json();
-          let result = await read();
-          // Its copy dates from an earlier session: make it again from the original file.
-          if (!result.images.length && result.metadata.status === 'unavailable') {
-            view.note.textContent = 'Préparation d’une copie compressée de la sortie…';
-            try {
-              await remakeOutputCopy({
-                api,
-                conversationId,
-                runId: request.runId,
-                index: request.outputIndex ?? 0,
-                signal,
-              });
-              result = await read();
-            } catch (error) {
-              if (signal.aborted) throw error;
-            }
-          }
-          history.push({ role: 'tool', tool_call_id: request.call.id, content: JSON.stringify(result.metadata) });
-          if (result.images.length) {
-            reviewed = [{ id: request.runId, conversationId }];
-            const outputId = request.runId + '/' + request.outputIndex;
-            if (!history.some(message => message.outputId === outputId))
-              history.push({
-                role: 'user',
-                internal: true,
-                outputId,
-                content: [
-                  {
-                    type: 'text',
-                    text:
-                      'Copie compressée de la sortie ' +
-                      outputId +
-                      '. ' +
-                      result.metadata.note +
-                      ' Pixels temporaires pour ce tour uniquement.',
-                  },
-                  ...result.images.map(url => ({ type: 'image_url', image_url: { url } })),
-                ],
-              });
-          }
-          view.note.textContent = result.images.length ? 'Sortie consultée.' : 'Copie visuelle indisponible.';
-        } catch (error) {
-          history.push({
-            role: 'tool',
-            tool_call_id: request.call.id,
-            content: JSON.stringify({ status: 'error', message: error.message }),
-          });
-          resourceReads = 8;
-          if (signal.aborted) throw error;
-          view.note.textContent = error.message;
-        }
-        talk().archiveSnapshot = { messages: [...archiveMessages(history)], incomplete: true };
-        await persistConversation(talkId);
-        view = assistantMessage(view);
-        finishReason = '';
-        continue;
-      }
-      if (request.kind === 'outputs') {
-        // (0.6.112) Several takes looked at in one call: what each is, and one picture of them all
-        // (contact-sheet.mjs), where each used to take a request and a picture of its own.
-        resourceReads++;
-        const numbers = request.takes.map(item => item.take),
-          outputId = 'takes/' + numbers.join(',');
-        if (history.some(message => message.outputId === outputId)) {
-          history.push({
-            role: 'tool',
-            tool_call_id: request.call.id,
-            content: JSON.stringify({
-              status: 'already_loaded',
-              takes: numbers,
-              note: 'L’image de ces prises est déjà jointe à ce tour. Réponds à l’utilisateur à partir d’elle, sans les relire.',
-            }),
-          });
-          resourceReads = 8;
-          talk().archiveSnapshot = { messages: [...archiveMessages(history)], incomplete: true };
-          await persistConversation(talkId);
-          view = assistantMessage(view);
-          finishReason = '';
-          continue;
-        }
-        view.note.textContent = 'Consultation des prises…';
-        try {
-          const read = async item =>
-            (
-              await api(
-                'gallery/read',
-                { conversationId: item.conversationId ?? talkId, runId: item.runId, outputIndex: item.outputIndex },
-                { signal },
-              )
-            ).json();
-          const looked = [];
-          for (const item of request.takes) {
-            let result;
-            try {
-              result = await read(item);
-            } catch (error) {
-              if (signal.aborted) throw error;
-              // (0.6.871) One erased for good meanwhile: said for it alone, the others read.
-              looked.push({ item, result: { metadata: { status: 'error', message: error.message }, images: [] } });
-              continue;
-            }
-            // Its copy dates from an earlier session: made again from the original file.
-            if (!result.images.length && result.metadata.status === 'unavailable')
-              try {
-                await remakeOutputCopy({
-                  api,
-                  conversationId: item.conversationId ?? talkId,
-                  runId: item.runId,
-                  index: item.outputIndex ?? 0,
-                  signal,
-                });
-                result = await read(item);
-              } catch (error) {
-                if (signal.aborted) throw error;
-              }
-            looked.push({ item, result });
-          }
-          const seen = looked.filter(({ result }) => result.images.length);
-          let sheet = '';
-          if (seen.length)
-            try {
-              sheet = await contactSheet(seen.map(({ item, result }) => ({ label: 'PRISE ' + item.take, url: result.images[0] })));
-            } catch {
-              // No sheet could be drawn: their pictures follow one by one, as a single take's does.
-            }
-          history.push({
-            role: 'tool',
-            tool_call_id: request.call.id,
-            content: JSON.stringify({
-              status: seen.length ? 'loaded' : 'unavailable',
-              takes: looked.map(({ item, result }) => {
-                const { status, run_id, output_index, note, ...facts } = result.metadata;
-                return { take: item.take, ...facts, ...(result.images.length ? {} : { picture: 'unavailable' }) };
-              }),
-              note: seen.length
-                ? 'One picture follows: these takes side by side, each under its number (« PRISE n »). Compressed copies; a video is shown by its first sampled frame, without motion or audio. Do not infer what a take shows from its prompt alone.'
-                : 'No picture of these takes is available: only their settings are known.',
-            }),
-          });
-          if (seen.length)
-            history.push({
-              role: 'user',
-              internal: true,
-              outputId,
-              content: [
-                {
-                  type: 'text',
-                  text:
-                    'Planche des prises ' +
-                    seen.map(({ item }) => item.take).join(', ') +
-                    ' : chaque image sous son numéro. Copies compressées, pixels temporaires pour ce tour uniquement.',
-                },
-                ...(sheet ? [sheet] : seen.map(({ result }) => result.images[0])).map(url => ({ type: 'image_url', image_url: { url } })),
-              ],
-            });
-          view.note.textContent = seen.length
-            ? 'Prises consultées · ' + numbers.map(number => 'PRISE ' + number).join(', ')
-            : 'Copies visuelles indisponibles.';
-        } catch (error) {
-          history.push({
-            role: 'tool',
-            tool_call_id: request.call.id,
-            content: JSON.stringify({ status: 'error', message: error.message }),
-          });
-          resourceReads = 8;
-          if (signal.aborted) throw error;
-          view.note.textContent = error.message;
-        }
-        talk().archiveSnapshot = { messages: [...archiveMessages(history)], incomplete: true };
-        await persistConversation(talkId);
-        view = assistantMessage(view);
-        finishReason = '';
-        continue;
-      }
-      if (request.kind === 'resource') {
-        const ids = request.resourceIds || [request.resourceId];
-        resourceReads += ids.length;
-        view.body.replaceChildren(node('span', 'pending-message', 'Ressource · ' + request.workflowName));
-        view.note.textContent = 'Consultation des références…';
-        try {
-          const response = await (
-              await api('resources/read', request.resourceIds ? { ids } : { id: request.resourceId }, { signal })
-            ).json(),
-            selected = response.resources || [response];
-          const metadata = selected.map(resource => ({
-            id: resource.id,
-            label: resource.label,
-            name: resource.name,
-            description: resource.description,
-            type: resource.mime,
-            width: resource.width,
-            height: resource.height,
-            duration: resource.duration,
-            frameTimes: resource.frames.map(frame => frame.time),
-          }));
-          history.push({
-            role: 'tool',
-            tool_call_id: request.call.id,
-            content: JSON.stringify({
-              // Shown before a generation the model asked for: said first, so it is not taken for a result.
-              ...(request.note ? { status: 'nothing_generated', message: request.note } : { status: 'loaded' }),
-              resources: metadata,
-              note: 'Pixels disponibles uniquement dans ce tour. Relire les ressources pour une comparaison visuelle ultérieure.',
-            }),
-          });
-          for (const [index, resource] of selected.entries())
-            if (!history.some(message => message.resourceId === resource.id))
-              history.push({
-                role: 'user',
-                internal: true,
-                resourceId: resource.id,
-                content: [
-                  {
-                    type: 'text',
-                    text:
-                      'Référence visuelle ' +
-                      JSON.stringify(metadata[index]) +
-                      '. Les images suivantes appartiennent uniquement à cette référence. Copies temporaires pour ce tour ; pour une vidéo, images représentatives sans audio.',
-                  },
-                  ...resource.frames.map(frame => ({ type: 'image_url', image_url: { url: frame.url } })),
-                ],
-              });
-          view.note.textContent =
-            'Références consultées · ' + selected.map(resource => resource.label || resource.name).join(', ');
-        } catch (error) {
-          history.push({
-            role: 'tool',
-            tool_call_id: request.call.id,
-            content: JSON.stringify({ status: 'error', message: error.message }),
-          });
-          resourceReads = 8;
-          if (signal.aborted) throw error;
-          view.note.textContent = error.message;
-        }
-        talk().archiveSnapshot = { messages: [...archiveMessages(history)], incomplete: true };
-        await persistConversation(talkId);
-        view = assistantMessage(view);
-        finishReason = '';
-        continue;
-      }
-      if (request.missing) {
-        // Its workflow lacks a file (etats-maquette.md, 53): Moodix says it in a sentence, the card
-        // offers the download, and the message goes again once the file is there. The turn ends here.
-        view.generation = true;
-        missingFile(view, request, history, talkId);
-        history.push({
-          role: 'tool',
-          tool_call_id: request.call.id,
-          content: JSON.stringify({
-            status: 'missing_file',
-            workflow: request.workflowName,
-            message:
-              'Il manque un fichier à ce workflow : l’application propose de le télécharger, puis renvoie la demande. N’écris rien de plus.',
-          }),
-        });
-        complete = true;
-        break;
-      }
-      iterations++;
-      view.generation = true;
-      // From the Studio (its agent's chat), a creation is set in the Studio: Moodix AI sets it there
-      // and « Générer » is the user's answer, or it starts by itself as the settings allow.
-      // (0.6.551) From the Chat too: set in the Studio of its conversation, its receipt in the message (a card of the
-      // Studio); the page goes there only as mayLead allows.
-      const viaStudio = setInStudio(request, talkId);
-      const generation = generationUI.mount(view.generations, request, { compact: viaStudio });
-      // (0.6.603, l'atelier, étape 3) What Moodix AI understood, in the small window, in place of its receipt.
-      const compris = viaStudio
-        ? (state.corner?.compris({ view, request, words: saidFor(history, request.call) }) ?? null)
-        : null;
-      // A video is commented by the model only when the user chose it in the settings: the
-      // reload and the analysis take about a minute. An image too, by its own choice. Otherwise
-      // the creation ends the turn; a sound always does. Never the images of a series: every copy
-      // went to the model in one message (up to twenty: more than a local context holds), and what
-      // it wrote was kept as the analysis of the last one alone. It looks at one when asked to.
-      const review = state.generation?.reviewVideos === true,
-        lookAtImage = !request.mediaType && state.generation?.reviewImages === true && !request.series,
-        // (0.6.943) By the request: the record of an image has no `mediaType`, and no image was ever looked at.
-        wanted = request.mediaType === 'video' ? review : lookAtImage;
-      // Made from the Studio, the generator keeps its models for the next creation, and the chat
-      // model comes back with the next message: unless it has a creation to look at (one that sees images).
-      // (0.6.551) Asked in the Chat and set in the Studio: the chat model comes back after it, as in the Chat before.
-      const kept = fromStudio && viaStudio && !(wanted && seesImages());
-      let result,
-        // The image in hand was made at once, the Studio of its conversation not on screen (0.6.88).
-        away = false;
-      // A creation run on its card: the same for each image of a series (image-series.mjs).
-      const runOn = (proposal, card) =>
-        workflowsUI.requestTool(
-          proposal,
-          signal,
-          (progress, fraction, preview, time) => {
-            // (With how long it has been in the making, as the server counts it: 0.6.93.)
-            card.progress(progress, fraction, preview, time);
-            compris?.progress(progress, fraction);
-            // Made at once while the user was elsewhere, it is followed by its Studio once that is on
-            // screen again, as after a reload (0.6.88), with the settings it is made with (0.6.96).
-            if (viaStudio && away && shownHere(talkId) && state.view === 'studio' && state.studio.followAgain?.(proposal))
-              away = false;
-            if (viaStudio && !away) state.studio.follow(progress, fraction, preview, time);
-            scrollToBottom();
-          },
-          image => card.image(image),
-          {
-            review,
-            reviewImages: lookAtImage,
-            // Its take is this conversation's, wherever the user is when it is made.
-            conversationId: talkId,
-            ...(viaStudio
-              ? {
-                  approve: async (proposal, abort) => {
-                    // What goes by itself (an image of a series the user asked for, a creation allowed
-                    // in the settings) while the Studio of its conversation is not on screen is made at
-                    // once, as in the Chat (0.6.88). Waiting for the user to come back stopped the series
-                    // as long as they were elsewhere, and its proposal expired after 15 minutes; set in
-                    // the Studio, it took the page back there from the Pellicule at each image. Not a
-                    // video whose prompt the pointer writes from the character (`scene`).
-                    // (0.6.538) An image of a series too only as the server says (its first one waits when
-                    // « lancer seules les images » is off).
-                    // (0.6.551) Asked in the Chat of its conversation, it is set in the Studio, brought on screen
-                    // (mayLead), and starts there; only elsewhere is it made at once, without the Studio.
-                    const lead = (shownHere(talkId) && state.view === 'studio') || mayLead(talkId);
-                    away = !lead && !proposal.scene && proposal.autoAllow === true;
-                    if (away) {
-                      // With the LoRAs of the user its Studio has for that conversation, as « Générer »
-                      // adds them there (studio.mjs, edits): left out, the images made meanwhile had none,
-                      // and the Studio, set from the last of them, emptied its list.
-                      const verb = proposal.tool || proposal.call?.function?.name,
-                        target = verb === 'create_image' ? 'image' : verb === 'create_video' ? 'video' : null,
-                        styles = target ? state.studio?.stylesFor?.(talkId, target) : null;
-                      if (styles && JSON.stringify(styles) !== JSON.stringify(proposal.styles ?? [])) {
-                        const revised = await (
-                          await api(
-                            'tools/revise',
-                            { requestId: proposal.requestId, approvalToken: proposal.approvalToken, edits: { styles } },
-                            { signal: abort },
-                          )
-                        ).json();
-                        Object.assign(proposal, revised);
-                      }
-                      // (0.6.538) Started by itself: the server decides (« auto »).
-                      return 'auto';
-                    }
-                    // In the Studio of this conversation (0.6.87): the user may have opened another
-                    // meanwhile (an image of a series asked from the Studio); the proposal waits for
-                    // them there, as runForTurn's. Set in the Studio of the one shown, it took its
-                    // drafts and put this conversation's take on its screen.
-                    // (0.6.551) Its receipt in the Chat says what it waits for (« Attend « Générer » »).
-                    // (0.6.558, relecture B4) With its question: « Attend votre réponse », the question shown.
-                    card.waiting?.(proposal.autoAllow !== true, proposal.question || request.question || '');
-                    await backHere(talkId, abort);
-                    // With the words Moodix wrote for it, said at the top of the Studio (0.6.95).
-                    // Not brought on screen when the user was elsewhere: it waits there for its receipt.
-                    const said = saidFor(history, request.call),
-                      answer = state.studio.propose(proposal, abort, { said, show: lead });
-                    compris?.waiting(proposal);
-                    updateControls();
-                    try {
-                      const decision = await answer;
-                      if (decision === 'deny') compris?.finished({ denied: true });
-                      else compris?.running();
-                      return decision;
-                    } finally {
-                      card.waiting?.(false);
-                      updateControls();
-                    }
-                  },
-                  studio: kept,
-                }
-              : // (0.6.551) No Studio to set it in: an image at once, as in the Chat before; a video or a sound in
-                // the window of confirmation (no card in the Chat any more).
-                request.mediaType
-                ? {}
-                : { confirmed: true }),
-          },
-        );
-      const settle = outcome => {
-        // Made at once away from its Studio (0.6.88): put on its screen only when that is on screen;
-        // otherwise read again when it is shown next, as a take of the Chat (it is another's screen).
-        if (viaStudio && (!away || (shownHere(talkId) && state.view === 'studio'))) void state.studio.settled(outcome);
-        // Made from the Chat: the Studio reads its takes again when it is shown next (its Sortie and
-        // its screen did not know of the take until another conversation was opened).
-        else if (outcome.record) state.studio?.invalidate?.();
-      };
-      // The result of the call in the conversation: one for its call at any time. A series keeps
-      // what it has made so far after each image, which the next result takes the place of.
-      const answer = given => {
-        // (0.6.551) Set in the Studio from the Chat: kept so (studioResult), its receipt drawn again when read back.
-        const content = withQuestion(viaStudio && !kept ? studioResult(given) : given, request.question);
-        const last = history.at(-1);
-        if (last?.role === 'tool' && last.tool_call_id === request.call.id) last.content = content;
-        else history.push({ role: 'tool', tool_call_id: request.call.id, content });
-      };
-      // Its call is kept before its take is made (0.6.82): the page reloaded or closed meanwhile, the
-      // conversation knows of it, and the page that shows it next finds its take (take-recovery.mjs).
-      talk().archiveSnapshot = { messages: [...archiveMessages(history)], incomplete: true };
-      await persistConversation(talkId);
-      try {
-        result = await runOn(request, generation);
-        generation.finish(result);
-        compris?.finished(result);
-        settle(result);
-        // Several images asked in one call: the others now, one after another, without the model.
-        if (request.series && result.record && !result.denied && !result.failed)
-          result = await runSeries(request, result, {
-            api,
-            signal,
-            mount: proposal => generationUI.mount(view.generations, proposal, { compact: viaStudio }),
-            run: runOn,
-            settle,
-            // Saved after each image: closed in the middle of a series, the application shows the
-            // images made so far when the conversation is opened again (their `run_id`).
-            keep: async made => {
-              answer(made);
-              talk().archiveSnapshot = { messages: [...archiveMessages(history)], incomplete: true };
-              await persistConversation(talkId);
-            },
-          });
-        // A series that goes no further than its first image (refused, failed): the server is told,
-        // lets its prompts go, and the chat model its image may have left out is back before the
-        // model is written to.
-        else if (request.series) await api('tools/series', { series: request.series.id, end: true }).catch(() => {});
-      } catch (error) {
-        // (The same when its first image is stopped or breaks: runSeries says it for the next ones.)
-        if (request.series && !error.series) void api('tools/series', { series: request.series.id, end: true }).catch(() => {});
-        // (The same for its failure: one made away from its Studio leaves the Studio shown alone, 0.6.88.)
-        if (viaStudio && (!away || (shownHere(talkId) && state.view === 'studio')))
-          void state.studio.settled({ error: signal.aborted ? 'Génération arrêtée.' : error.message });
-        // Stopped or broken after the first image of a series: its card said it, and the result of
-        // the call says what was made (the first card stays as it is).
-        if (error.series) {
-          answer(error.series);
-          throw error;
-        }
-        // Stopped by the user: the take goes and the message says it, once, in French (16/11: the
-        // take repeated it in the browser's words); failed: the take veiled, to make again (52).
-        if (signal.aborted) generation.withdraw();
-        else generation.failed(error.message);
-        compris?.failed(signal.aborted ? '' : error.message);
-        history.push({
-          role: 'tool',
-          tool_call_id: request.call.id,
-          content: JSON.stringify(
-            signal.aborted
-              ? {
-                  status: 'cancelled',
-                  message:
-                    'L’utilisateur a arrêté cette génération avant la fin : rien n’a été produit. S’il demande de recommencer, refais le même appel d’outil.',
-                }
-              : { status: 'error', message: error.message },
-          ),
-        });
-        throw error;
-      }
-      answer(result.content);
-      if (result.record || result.failed) state.status = await (await api('status')).json();
-      const look = wanted && Boolean(result.record) && !result.failed,
-        // (0.6.943) Said here of a model that sees no image, where it was asked to say it in its own words.
-        blind = look && !seesImages() ? 'Pas regardée : ce modèle de chat ne voit pas les images.' : '';
-      if (kept && !result.denied) {
-        // The creation is on the Studio's screen; the chat model stays unloaded until the next message.
-        if (blind) view.note.textContent = blind;
-        complete = true;
-        break;
-      }
-      if (look && !blind && result.images.length)
-        toLook.push({ record: result.record, images: result.images, callId: request.call.id });
-      if (result.denied) {
-        // Refused in the confirmation window: the turn ends there, without an analysis of the
-        // refusal. The model keeps it in its context for what the user asks next.
-        // (0.6.552) Its question, answered by the next message: said in the message, which said nothing else.
-        if (request.question && !output.trim()) view.body.textContent = request.question;
-        complete = true;
-        break;
-      }
-      // (`late`: the last image of a series made, what followed it went wrong, 0.6.99.)
-      if ((result.failed || result.late) && state.status.state !== 'ready') {
-        // Nothing made and the model cannot come back now (the card held, 54): the take says what
-        // failed; the turn ends there, without the same words again in red.
-        if (!result.record) {
-          complete = true;
-          break;
-        }
-        // Made, and the chat model not back within its 5 minutes (0.6.99): the takes stay, nothing in red
-        // under them (« L’image est disponible dans la galerie, mais le modèle n’a pas redémarré. »
-        // before); Moodix answers the next message. (Kept by the end of the turn, below.)
-        view = assistantMessage(view);
-        quietEnd();
-        break;
-      }
-      // A take that failed says why on itself (52): no second line under the message.
-      // (0.6.464) (Made, the card alone held after it: the take says so, madeHeld.)
-      // (0.6.493) An image of Moodix AI made at once, without a card: what its routing says under its message (an image
-      // not sent, the one it starts from), as its tool promises the model the user is told (relecture, M2).
-      const routed =
-        result.record && !result.failed && !request.mediaType && (!viaStudio || away)
-          ? (request.notes ?? []).join(' ')
-          : '';
-      view.note.textContent =
-        result.failed && result.record && !madeHeld(result.error)
-          ? result.error || 'Analyse indisponible.'
-          : [routed, blind].filter(Boolean).join(' ');
-      if (result.denied || result.failed || result.stopped || iterations >= (state.generation?.maxIterations || 10)) allowTools = false;
-      // After a refusal or a failure the model explains it: it does not go on inspecting outputs.
-      if (result.denied || result.failed) resourceReads = 8;
-      // Not seen (yet, when the user has it looked at): its text would only repeat what the user sees.
-      silent = Boolean(result.record && !result.failed);
-      talk().archiveSnapshot = { messages: [...archiveMessages(history)], incomplete: true };
-      await persistConversation(talkId);
-      view = assistantMessage(view);
-      finishReason = '';
-      afterCreation = true;
-    }
   } catch (error) {
     const canceled = signal.aborted,
       // Its first save refused, another tab having written the conversation since (0.6.103): the message
@@ -5853,7 +4678,6 @@ async function sendMessage(event) {
       talk().messages = archiveMessages(history);
       talk().archiveSnapshot = { messages: [...talk().messages], incomplete: false };
     } else if (output || reasoning || usedTool) {
-      render();
       view.note.textContent = canceled ? 'Opération interrompue à votre demande.' : error.message;
       if (!canceled) view.note.classList.add('error');
     } else if (shownHere(talkId)) {
@@ -5876,62 +4700,13 @@ async function sendMessage(event) {
     }
     if (!canceled && !unloaded) notice(error.message || 'La connexion a été interrompue.');
   } finally {
-    // Stopped or failed while Moodix wrote its words over a card: the card never came. What it had
-    // written stays on its call (once, and on the page); the note for those words (« a card shows
-    // this proposal ») leaves for the result of a proposal that was never shown, and the proposal
-    // the server kept for the card is let go.
-    let unshown = false;
-    if (planFor) {
-      const { request } = planFor;
-      planFor = null;
-      if (history.at(-1)?.role === 'tool' && history.at(-1).tool_call_id === request.call.id) history.pop();
-      if (history.at(-1)?.tool_calls) history.at(-1).content = output.trim();
-      history.push({
-        role: 'tool',
-        tool_call_id: request.call.id,
-        content: JSON.stringify({
-          status: 'cancelled',
-          message:
-            'La réponse a été interrompue avant que cette proposition soit montrée à l’utilisateur : rien n’a été produit. S’il la redemande, refais le même appel d’outil.',
-        }),
-      });
-      void api('tools/cancel', { requestId: request.requestId }).catch(() => {});
-      unshown = Boolean(output.trim());
-      output = '';
-      reasoning = '';
-    }
-    // (0.6.290) The model answered with nothing at all (no word, no thought, no tool): an answer all the same,
-    // an empty one. Left out, the user's message was in no list: the next message erased it from the
-    // conversation and from the disk, « Régénérer » under the empty bubble sent the message before it and
-    // erased this one everywhere, and the conversation opened again put it back in the message box.
     const nothing = complete && !output && !reasoning && !usedTool;
-    // (Rust server) Kept by the server as it went: its copy is the conversation's now.
-    if (state.tours) await keptByServer(talkId, { output, reasoning, usedTool, nothing, complete, view, text, images, videos });
-    else if (output || reasoning || usedTool || nothing) {
-      if (output || reasoning || nothing) {
-        render();
-        if (!output) view.body.replaceChildren(node('div', 'text-block', 'Aucune réponse finale reçue.'));
-        view.thought?.end();
-        history.push({ role: 'assistant', content: output, ...thoughtOf(view, reasoning) });
-      } else if (usedTool && !view.generation && !view.silent && !unshown)
-        view.body.replaceChildren(
-          node('div', 'text-block', complete ? 'Aucune réponse finale reçue.' : 'Opération interrompue.'),
-        );
-      talk().messages = archiveMessages(history);
-      talk().archiveSnapshot = { messages: [...archiveMessages(history)], incomplete: !complete };
-      // Named once, by its first message, as the history names it (persistConversation gives its
-      // name back): at every turn the bar took the whole text of the last message, and lost the name
-      // the user had given. (Its own conversation, set aside or not, 0.6.81.)
-      // (0.6.408) Without words, by what was joined: a video alone was « Une image à explorer ».
-      const joined = videos.length && !images.length ? 'Une vidéo à explorer' : 'Une image à explorer';
-      nameHere(talkId, conversationTitle(text).slice(0, 120) || joined);
-    }
+    await keptByServer(talkId, { output, reasoning, usedTool, nothing, complete, view, text, images, videos });
     // The turn is over, answered, failed or stopped: the mark is at rest, its thought timed.
     view.thought?.end();
     markThinking(view, false);
     // A creation stopped: kept once the server has handed the card back (generationOver, 0.6.84).
     if (usedTool) await generationOver(talkId);
-    if (!state.tours) await persistConversation(talkId);
     // The conversation this turn was in: another may be opened before its name is asked.
     const answered = talkId;
     state.generating = false;
@@ -5941,7 +4716,6 @@ async function sendMessage(event) {
     endWork(work);
     turnActions();
     resizePrompt();
-    if (!state.tours) await refreshStatus();
     // (0.6.842) A remote model refused for its account during this turn (its plan ended, its session expired): its
     // models are read again (the server keeps them ten minutes when all is well), and the pill greys with the reason.
     if (state.status?.remote) void state.modelChoice?.refresh();
@@ -5953,7 +4727,7 @@ async function sendMessage(event) {
   }
 }
 
-/** (Rust server) The verbs of a creation (lib/tasks.json): those the Studio takes are said with a turn. */
+/** The verbs of a creation (lib/tasks.json): those the Studio takes are said with a turn. */
 const CREATION_VERBS = [
   'create_image',
   'create_video',
@@ -5966,7 +4740,7 @@ const CREATION_VERBS = [
   'create_object',
 ];
 /**
- * (Rust server) A proposal of a turn the server leads, shown and decided as sendMessage did (its card, the Studio, the
+ * A proposal of a turn the server leads, shown and decided as sendMessage did (its card, the Studio, the
  * window of confirmation, its question), its creation followed to its end. The server writes its result in the
  * conversation and goes on with the model: the page only shows. Resolves with what the line under the message says.
  */
@@ -6058,14 +4832,14 @@ async function creationOfTurn({ view, request, tourId, talkId, signal, fromStudi
   return { ...result, note };
 }
 /**
- * (Rust server) What a turn of the server needs of the page to show it as sendMessage showed it (tours.mjs): the
+ * What a turn of the server needs of the page to show it as sendMessage showed it (tours.mjs): the
  * same blocks, lines and cards.
  */
 const toursUI = {
   creation: args => creationOfTurn(args),
   /**
    * A step of the application itself in a turn (the image of a character, then the replacement with it), shown as
-   * replaceWithCharacter showed it (runForTurn); decided by the turn. Its failure is the server's to say.
+   * a new take. The server leads the turn and reports any failure.
    */
   async etape({ view, request, tourId, talkId, signal, words = '' }) {
     const character = request.purpose === 'character';
@@ -6169,7 +4943,7 @@ const toursUI = {
     state.filmGarde = { talkId, kept };
   },
 };
-/** (Rust server) A turn of conversation `id` the server leads without this page: followed, then read again. */
+/** A turn of conversation `id` the server leads without this page: followed, then read again. */
 async function followServerTurn(id) {
   let work = null;
   try {
@@ -6212,7 +4986,7 @@ async function followServerTurn(id) {
   }
 }
 /**
- * (Rust server) The end of a turn the server led: its copy of the conversation becomes the page's (the message put
+ * The end of a turn the server led: its copy of the conversation becomes the page's (the message put
  * back in the box left out, as when it is opened), and a film laid meanwhile keeps its result.
  */
 async function keptByServer(talkId, { output, reasoning, usedTool, nothing, complete, view, text, images, videos }) {
@@ -6262,10 +5036,10 @@ alignConversation();
  * A proposal of the application itself in a chat turn (the image of a character, then its
  * replacement): set in the Studio by the pointer and started at once, followed by a card in the
  * conversation. Returns the result, as for a creation of the chat. `said`, `purpose`: what the Studio
- * says of it at the top of its screen meanwhile (0.6.95, studio.mjs propose). (Rust server) `decide`: the turn the
+ * says of it at the top of its screen meanwhile (0.6.95, studio.mjs propose). `decide`: the turn the
  * server leads decides it (`/api/tours/{id}/reponse`), as tours.mjs does for any proposal.
  */
-async function runForTurn(proposal, { view, signal, auto = false, talkId = state.conversationId, said = '', purpose = '', decide = null }) {
+async function runForTurn(proposal, { view, signal, auto = false, talkId = state.conversationId, said = '', purpose = '', decide }) {
   // The image of a character starts at once (the user checks it right after); the video itself
   // starts alone only as the settings of the Studio's agent say (16/11), else on « Générer ».
   if (auto) proposal.autoAllow = true;
@@ -6288,12 +5062,8 @@ async function runForTurn(proposal, { view, signal, auto = false, talkId = state
         review: false,
         reviewImages: false,
         conversationId: talkId,
-        ...(decide
-          ? {
-              execute: body => decide({ decision: 'execute', ...body }),
-              decline: decision => decide({ decision, requestId: proposal.requestId }),
-            }
-          : {}),
+        execute: body => decide({ decision: 'execute', ...body }),
+        decline: decision => decide({ decision, requestId: proposal.requestId }),
         approve: async (asked, abort) => {
           // Left again before its answer: set when the user is back in its conversation.
           await backHere(talkId, abort);
@@ -6321,73 +5091,6 @@ async function runForTurn(proposal, { view, signal, auto = false, talkId = state
     else generation.fail(error.message);
     throw error;
   }
-}
-
-/**
- * A character put in a video when there is no image of them (replace_character with
- * `character`): their image made in the Studio, checked by the user (« OK », « Autre image »,
- * « Annuler »), then the replacement with it. Returns { content, record } for the model's call.
- * `words`: what Moodix wrote with its call, said at the top of the Studio with the replacement (0.6.95).
- */
-async function replaceWithCharacter(request, { view, signal, talkId = state.conversationId, words = '' }) {
-  const said = text => (view.note.textContent = text);
-  // Asked in the conversation of the turn and in its project, wherever the user is meanwhile.
-  const action = async (name, args) =>
-    (
-      await api('tools/action', {
-        conversationId: talkId,
-        project: holderOf(talkId).projectId || 'inbox',
-        studio: true,
-        name,
-        arguments: args,
-      })
-    ).json();
-  if (!state.studio) throw Error('Le Studio est indisponible : impossible de faire l’image du personnage.');
-  let prompt = request.imagePrompt,
-    image = null;
-  for (let tries = 0; tries < 20 && !image; tries++) {
-    said('Image du personnage…');
-    const size = state.studio.imageSize?.(request.sourceSize) ?? null;
-    // (Said in the Studio as the image of the character, to be checked before the replacement, 0.6.95.)
-    const made = await runForTurn(await action('create_image', { prompt, ...(size ?? {}) }), { view, signal, auto: true, talkId, purpose: 'character' });
-    if (!made.record) {
-      said(made.error || 'L’image du personnage n’a pas pu être faite.');
-      return { content: JSON.stringify({ status: 'error', message: made.error || 'Image du personnage non faite.' }) };
-    }
-    said('Ce personnage vous convient ? Répondez dans le Studio : OK, Autre image ou Annuler.');
-    // Checked in the Studio of its conversation: left meanwhile, when the user is back there.
-    await backHere(talkId, signal);
-    const answer = await state.studio.checkCharacter(made.record, signal);
-    if (answer.decision === 'cancel') {
-      said('Remplacement annulé.');
-      return {
-        content: JSON.stringify({
-          status: 'cancelled',
-          message:
-            'L’utilisateur a annulé le remplacement après avoir vu l’image du personnage : la vidéo n’a pas été faite. ' +
-            `L’image reste dans la conversation (run_id ${made.record.id}). Ne relance rien sans nouvelle demande.`,
-          character_image: { output: made.record.id },
-        }),
-      };
-    }
-    if (answer.decision === 'again') {
-      prompt = answer.prompt || prompt;
-      continue;
-    }
-    image = made.record;
-  }
-  if (!image) return { content: JSON.stringify({ status: 'cancelled', message: 'Trop d’images refaites.' }) };
-  said('');
-  const proposal = await action('replace_character', { ...request.replace, reference: { output: image.id } });
-  // Its prompt is written in the Studio from the video and the image kept, with what the user
-  // asked (the pointer's wand: the chat model comes back for it).
-  proposal.scene = { asked: request.asked ?? '' };
-  const result = await runForTurn(proposal, { view, signal, talkId, said: words });
-  if (!result.record) return { content: result.content ?? JSON.stringify({ status: 'error', message: result.error }) };
-  // Said to the model with its result: the image of the character it can use again.
-  const content = JSON.parse(result.content);
-  content.character_image = { output: image.id };
-  return { content: JSON.stringify(content), record: result.record };
 }
 
 /**
@@ -7327,8 +6030,8 @@ state.recovery = setupTakeRecovery({
   state,
   holderOf,
   shownHere,
-  // (Rust server) The server writes what the calls of its turns made: the page only shows them.
-  persistConversation: id => (state.tours ? Promise.resolve(true) : persistConversation(id)),
+  // The server writes what the calls of its turns made: the page only shows them.
+  persistConversation: async () => true,
   generationUI,
   workflowsUI,
   beginWork,
@@ -9142,23 +7845,20 @@ try {
     connected: true,
   });
   tokenKnown();
-  // (Rust server) Its turns led by it, its state said on its fil: followed instead of asked every second.
-  state.tours = initial.tours === true;
-  if (state.tours) {
-    // Refused with its key, the server started again: its new key taken (serverRestarted), the fil goes on.
-    state.fil = setupFil({
-      cle: () => state.token,
-      onTrou: () => void refreshStatus(),
-      onRefus: () => (state.updating || state.closingApp ? Promise.resolve(false) : serverRestarted()),
-    });
-    state.fil.ecouter('etat', status => void refreshStatus(status));
-    state.fil.ecouter('conversation', ({ id, revision }) => {
-      if (Number.isInteger(revision)) (state.revisions ??= new Map()).set(id, revision);
-      // Written by the server, not by this page: the list learns of it (a reload comes back to it, rememberTab).
-      if (!(state.historyItems ?? []).some(item => item.id === id)) void refreshHistory().catch(() => {});
-    });
-    suivreLesAvis(state.fil);
-  }
+  // Its turns led by it, its state said on its fil: followed instead of asked every second.
+  // Refused with its key, the server started again: its new key taken (serverRestarted), the fil goes on.
+  state.fil = setupFil({
+    cle: () => state.token,
+    onTrou: () => void refreshStatus(),
+    onRefus: () => (state.updating || state.closingApp ? Promise.resolve(false) : serverRestarted()),
+  });
+  state.fil.ecouter('etat', status => void refreshStatus(status));
+  state.fil.ecouter('conversation', ({ id, revision }) => {
+    if (Number.isInteger(revision)) (state.revisions ??= new Map()).set(id, revision);
+    // Written by the server, not by this page: the list learns of it (a reload comes back to it, rememberTab).
+    if (!(state.historyItems ?? []).some(item => item.id === id)) void refreshHistory().catch(() => {});
+  });
+  suivreLesAvis(state.fil);
   state.version = initial.version || '';
   tabLine();
   if (initial.version) $('settings-version').textContent = initial.version;
@@ -9360,9 +8060,6 @@ setupReferencePeek({
 });
 // An error nobody caught: said in a notice instead of a button that does nothing.
 setupUnexpectedErrors({ notice, quiet: () => state.updating || state.closingApp });
-setInterval(() => {
-  if (!document.hidden && !state.tours) refreshStatus();
-}, 1200);
 document.addEventListener('visibilitychange', () => {
   document.documentElement.dataset.pageHidden = String(document.hidden);
   if (!document.hidden) refreshStatus();

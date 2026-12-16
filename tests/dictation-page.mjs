@@ -21,7 +21,6 @@ import {
   wavOf,
 } from '../public/dictation.mjs';
 import { CARD_TIP, meterSegments, modelLine, setupDictationSettings } from '../public/dictation-settings.mjs';
-import { UNAVAILABLE as SERVER_UNAVAILABLE, wavSeconds } from '../lib/dictation.mjs';
 
 const GIB = 1024 ** 3;
 
@@ -353,19 +352,6 @@ test('the strip: its bars from the level heard, its time; the segments of « Ess
   assert.deepEqual([0, 0.001, 10 ** (-30 / 20), 10 ** (-15 / 20), 10 ** (-17 / 20), 1].map(meterSegments), [0, 0, 3, 6, 6, 10]);
 });
 
-test('the sound posted is a WAV the server takes, at 16 kHz, and the page says the server’s words', async () => {
-  const samples = Float32Array.from({ length: 16000 * 1.5 }, (_, index) => Math.sin(index / 10) * 1.2),
-    sound = wavOf(samples),
-    bytes = Buffer.from(await sound.arrayBuffer());
-  assert.equal(sound.type, 'audio/wav');
-  assert.equal(bytes.length, 44 + samples.length * 2);
-  assert.equal(wavSeconds(bytes), 1.5);
-  // Louder than the most a sample holds: kept at the most, not turned round.
-  assert.equal(Math.max(...new Int16Array(bytes.buffer, bytes.byteOffset + 44, samples.length)), 32767);
-  assert.equal(Math.min(...new Int16Array(bytes.buffer, bytes.byteOffset + 44, samples.length)), -32768);
-  assert.equal(UNAVAILABLE, SERVER_UNAVAILABLE);
-});
-
 test('the line « Modèle »: to download with its licence, downloading, installed', () => {
   const model = { name: 'Qwen3-ASR 1.7B', bytes: 2.614 * GIB, left: 2.614 * GIB, license: { name: 'Apache-2.0', url: '' } };
   assert.equal(modelLine({ installed: false, model, job: { state: 'idle' } }), 'Qwen3-ASR 1.7B, d’Alibaba · 2,6 Go à télécharger · Apache 2.0');
@@ -412,77 +398,6 @@ test('greyed, never hidden, and a click says why: no model, no microphone, one b
   assert.equal(fake.chatMic.title, 'Ce navigateur ne donne pas le micro à cette page.');
   await fake.dictation.toggle('chat');
   assert.deepEqual(fake.notices, ['Ce navigateur ne donne pas le micro à cette page.']);
-});
-
-test('a click listens at 16 kHz, its strip in the place of the choices; another writes the words at the cursor', async () => {
-  const fake = dictationOn({ text: 'il répare son filet' });
-  await fake.dictation.refresh();
-  await settled(() => fake.chatMic.title === 'Dicter (Ctrl+M)');
-  assert.equal(fake.chatMic.getAttribute('aria-disabled'), null);
-  assert.equal(fake.chatMic.getAttribute('aria-keyshortcuts'), 'Control+M');
-  fake.prompt.value = 'Un vieux pêcheur, au port.';
-  fake.prompt.setSelectionRange(18, 18);
-  const seen = [];
-  fake.dictation.watch(() => seen.push(fake.dictation.busy('chat')));
-  await fake.dictation.toggle('chat');
-  // Listening: at 16 kHz, what the worklet hears is what is posted (nothing read back from Web Audio).
-  assert.deepEqual(
-    fake.contexts.map(context => [context.sampleRate, context.module]),
-    [[16000, WORKLET]],
-  );
-  assert.equal(fake.nodes[0].name, 'moodix-dictation');
-  assert.ok(fake.asked('dictation/warm').length === 1, 'the engine starts while one speaks');
-  const strip = fake.options.querySelector('.dictation-strip');
-  assert.ok(fake.options.classList.contains('is-dictating') && strip.parentNode === fake.options);
-  assert.equal(fake.prompt.placeholder, LISTEN_PLACEHOLDER);
-  assert.ok(fake.chatMic.classList.contains('is-listening'));
-  assert.equal(fake.chatMic.getAttribute('aria-pressed'), 'true');
-  assert.equal(fake.chatMic.title, 'Terminer la dictée (Ctrl+M)');
-  assert.ok(strip.querySelector('.dictation-hint'), '« Échap annule » in the chat');
-  hear(fake, 1.2);
-  const bars = strip.querySelector('.dictation-bars').children;
-  assert.equal(bars.length, 34);
-  assert.ok(bars.some(bar => Number.parseInt(bar.style.height, 10) > 3));
-  assert.equal(strip.querySelector('.dictation-time').textContent, '0:01');
-  await fake.dictation.toggle('chat');
-  const [posted] = fake.asked('dictation/transcribe');
-  assert.equal(posted.options.raw, true);
-  assert.equal(posted.options.headers['Content-Type'], 'audio/wav');
-  assert.ok(Math.abs(wavSeconds(Buffer.from(await posted.body.arrayBuffer())) - 1.2) < 0.05);
-  assert.equal(fake.renders.length, 0);
-  // Written where the cursor was, a space before what follows; everything as it was around it.
-  assert.equal(fake.prompt.value, 'Un vieux pêcheur, il répare son filet au port.');
-  assert.deepEqual(fake.prompt.events, ['input']);
-  assert.equal(fake.prompt.placeholder, 'Une image, un plan, un son… quelques mots suffisent.');
-  assert.ok(!fake.options.classList.contains('is-dictating') && !fake.options.querySelector('.dictation-strip'));
-  assert.ok(fake.tracks.every(track => track.stopped) && fake.contexts[0].state === 'closed');
-  assert.equal(fake.dictation.busy(), false);
-  // Followed from its first instant to its end (« Envoyer » waited all along).
-  assert.equal(seen[0], true);
-  assert.equal(seen.at(-1), false);
-  assert.ok(DICTATING.length > 0);
-});
-
-test('a browser that does not bring the microphone to 16 kHz: heard at its own rate, brought there at the end', async () => {
-  const fake = dictationOn({ brings16k: false });
-  await fake.dictation.refresh();
-  await fake.dictation.toggle('chat');
-  assert.deepEqual(
-    fake.contexts.map(context => [context.sampleRate, context.state]),
-    [
-      [16000, 'closed'],
-      [48000, 'running'],
-    ],
-  );
-  hear(fake, 1);
-  await fake.dictation.toggle('chat');
-  assert.deepEqual(
-    fake.renders.map(render => [render.length, render.rate]),
-    [[16000, 16000]],
-  );
-  const [posted] = fake.asked('dictation/transcribe');
-  assert.equal(wavSeconds(Buffer.from(await posted.body.arrayBuffer())), 1);
-  assert.equal(fake.prompt.value, 'un chat roux');
 });
 
 test('a microphone cut, a click and its second click, a box closed or full meanwhile', async () => {

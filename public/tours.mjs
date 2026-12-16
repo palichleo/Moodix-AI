@@ -352,6 +352,10 @@ export async function tourParLeServeur(t) {
       view.body.replaceChildren(ui.node('div', 'text-block', 'Aucune réponse finale reçue.'));
     }
     return tour;
+  } catch (error) {
+    // Une coupure peut arriver entre deux rafraîchissements. Montrer aussi les derniers mots reçus.
+    if (output || reasoning) render();
+    throw error;
   } finally {
     signal.removeEventListener('abort', stop);
     modeleRevenu();

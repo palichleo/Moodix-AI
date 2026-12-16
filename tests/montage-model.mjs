@@ -33,7 +33,7 @@ import {
   withTodoMade,
   withoutItem,
 } from '../public/montage-model.mjs';
-import { newMontage, validateMontage } from '../lib/montages.mjs';
+import { newMontage, validateMontage } from './fixtures/contrats.mjs';
 
 // (0.6.137) What a hand does to a montage on the timeline of the Studio (public/montage.mjs), written
 // once for the page and the server: every change gives a montage the server takes as it is.

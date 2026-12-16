@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as model from '../public/montage-model.mjs';
 import { withArrangement } from '../public/montage-arrange.mjs';
-import { newMontage, validateMontage } from '../lib/montages.mjs';
+import { newMontage, validateMontages } from './fixtures/contrats.mjs';
 
 // (Relecture du 21/11) The gestures of the Bobine (public/montage-model.mjs), and the plans of Moodix AI
 // (public/montage-arrange.mjs), drawn at random from a fixed seed: after each of them, the bobine must be
-// one the server keeps (lib/montages.mjs validateMontage) — the page keeps it a moment later, and one the
+// one the server keeps (moodix_store::bobines::modele::verifier) — the page keeps it a moment later, and one the
 // server refuses is not kept at all any more — and its plans one after the other, none over the one before.
 // The first run found takes brought to their shortest (0.1 s) refused by a rounding of the server; long
 // walks, a take made in parts on a bobine nearly full going beyond its 200 takes.
@@ -113,9 +113,11 @@ function walk(seed, runs, steps) {
     },
   };
   const names = Object.keys(gestures);
+  const empty = newMontage({ now: '2026-11-21T10:00:00.000Z' });
+  const samples = [];
   let done = 0;
   for (let run = 0; run < runs; run++) {
-    let montage = newMontage({ id: newId(), now: '2026-11-21T10:00:00.000Z' });
+    let montage = { ...structuredClone(empty), id: newId() };
     const said = [];
     for (let step = 0; step < steps; step++) {
       const name = pick(names);
@@ -127,10 +129,13 @@ function walk(seed, runs, steps) {
         assert.ok(plan.at >= last - 1e-6, `${where} : une prise passe sur la précédente`);
         last = plan.at + plan.to - plan.from;
       }
-      assert.doesNotThrow(() => validateMontage(JSON.parse(JSON.stringify(montage))), where);
+      // Chaque état est vérifié, plusieurs à la fois pour ne pas relancer Rust à chaque geste.
+      samples.push({ montage: structuredClone(montage), where });
+      if (samples.length === 250) validateMontages(samples.splice(0));
       done++;
     }
   }
+  if (samples.length) validateMontages(samples);
   return done;
 }
 

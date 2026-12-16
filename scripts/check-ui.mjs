@@ -9,19 +9,16 @@
  * mode and with every model: nothing of it under the Sortie, nothing in sight out of reach (0.6.98).
  *
  * The browser: MOODIX_BROWSER, or Brave, Chrome, Edge or Chromium where they are usually
- * installed. None found: said, and the check is skipped (it never blocks for want of one).
+ * installed. Without a browser the check cannot certify the sources.
  */
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { Gallery } from '../lib/gallery.mjs';
-import { newMontage } from '../lib/montages.mjs';
-import { ToolCatalog } from '../lib/tool-catalog.mjs';
-import { validateNativeWorkflow } from '../lib/native-workflows.mjs';
+import { fileURLToPath } from 'node:url';
+import { MONTAGE_RATES, usualSize } from '../public/montage-model.mjs';
 import { DICTATING, LISTEN_PLACEHOLDER, SEND_NOW, UNAVAILABLE } from '../public/dictation.mjs';
 // (0.6.595) The words of the box once the examples of the welcome have stopped (a dictation wrote in it).
 import { HINT } from '../public/prompt-examples.mjs';
@@ -319,41 +316,35 @@ const FLUIDITY = process.argv.find(argument => argument.startsWith('--fluidity')
   PERF = Boolean(FLUIDITY),
   WINDOW = FLUIDITY === '--fluidity=window';
 // The sources as they are before anything is started: what changes while the check runs is not what it went through.
-const CHECKED = await fingerprint().catch(() => null);
-if (!browser) {
-  console.log('Vérification de l’interface sautée : aucun navigateur Chromium trouvé (MOODIX_BROWSER pour en indiquer un).');
-  process.exit(0);
-}
+const CHECKED = process.env.MOODIX_CHECK_SERVEUR ? null : await fingerprint().catch(() => null);
+if (!browser) throw new Error('Aucun navigateur Chromium trouvé (MOODIX_BROWSER pour en indiquer un).');
 
-// The tools of the Studio on a machine that has the files of every shipped workflow (0.6.98), as
-// the application gives them (lib/tool-catalog.mjs), with three LoRAs of the user: this empty copy has
-// none (no Python, no model), and the steps that lay the Studio out are served these in their place.
-const shippedFolder = new URL('../runner/workflows/', import.meta.url);
-const shipped = await Promise.all(
-  (await readdir(shippedFolder))
-    .filter(name => name.endsWith('.json'))
-    .map(async name => JSON.parse(await readFile(new URL(name, shippedFolder), 'utf8'))),
-);
-const shippedCatalog = new ToolCatalog({
-  list: async () => shipped.map(item => ({ ...validateNativeWorkflow(item), ready: true })),
-  // (0.6.450) What the engine says of a card of 5 Go (runner/pipelines/seedvr2.py, reach): about 7 million pixels
-  // of an image with SeedVR2. The image in 16:9 of the steps below (1344 × 768) has « × 4 » beyond it.
-  capabilities: { seedvr2: { ready: true, mediaType: 'image', reason: '', maxPixels: 7158272 } },
-});
-const shippedStudio = {
-  enabled: true,
-  tools: await shippedCatalog.studio(),
-  // (0.6.461, Bobine Pro, B04) The models a take of the Bobine may be made with, as the server says them.
-  video: await shippedCatalog.videoModels(),
-  styles: ['grain-argentique.safetensors', 'portrait-doux.safetensors', 'styles\\lumiere-70s.safetensors'],
-  presets: {},
-};
+// Le serveur de ces sources, même après un changement de Rust sans compilation manuelle.
+// Cargo donne le chemin exact du programme, y compris si son dossier de sortie est personnalisé.
+function buildServer() {
+  const built = execFileSync('cargo', ['build', '--locked', '-p', 'moodix', '--no-default-features', '--message-format=json-render-diagnostics'], {
+    cwd: fileURLToPath(new URL('../rust/', import.meta.url)),
+    encoding: 'utf8',
+    windowsHide: true,
+    stdio: ['ignore', 'pipe', 'inherit'],
+    maxBuffer: 32 * 1024 * 1024,
+  });
+  const result = built.trim().split('\n').map(line => JSON.parse(line)).find(item => item.target?.name === 'moodix' && item.executable);
+  if (!result) throw new Error('Cargo n’a pas indiqué le chemin du programme Moodix.');
+  return result.executable;
+}
+const program = process.env.MOODIX_CHECK_SERVEUR || buildServer();
+
+function newMontage({ name, format }) {
+  const { width, height } = usualSize(format);
+  return { schemaVersion: 1, id: randomUUID(), name, format, width, height, fps: MONTAGE_RATES[0], plans: [], sounds: [] };
+}
 /**
  * (0.6.474) The tools of the Studio as the server gives them when no model of Image is on this computer (`missing`, a
  * free licence: nothing to read first). (0.6.501) Out of stillInPlace: the queue of the Studio under such a model too
  * (studioQueue).
  */
-function absentStudio() {
+function absentStudio(shippedStudio) {
   const given = structuredClone(shippedStudio);
   for (const model of given.tools.create_image ?? []) {
     const bytes = 19e9,
@@ -883,19 +874,18 @@ function cubeGlb() {
 
 const data = await mkdtemp(join(tmpdir(), 'moodix-check-data-')),
   profile = await mkdtemp(join(tmpdir(), 'moodix-check-browser-'));
-// (Réécriture en Rust) `MOODIX_CHECK_SERVEUR=<programme>`: the check goes through the page as served by that program
-// (`<programme> serve`, rust/ARCHITECTURE.md), on the same empty data folder; never noted as passed for a commit.
-// Unset, the server of this folder, as always. That program keeps its records in its base, not in files: what the
-// check gives the server of this folder as files, it writes in a former folder of Moodix (`former`), and that program
-// takes it in as it takes a user's in (`reprendre`). Its keys in a file of its data folder, never in the keyring of
-// the system (`MOODIX_COFFRE`).
-const OTHER_SERVER = process.env.MOODIX_CHECK_SERVEUR || '',
-  otherEnv = { ...process.env, MOODIX_COFFRE: 'fichier' },
-  former = OTHER_SERVER ? await mkdtemp(join(tmpdir(), 'moodix-check-ancien-')) : '';
+// La reprise de Moodix lit les fiches écrites par les étapes dans ce dossier temporaire.
+const former = await mkdtemp(join(tmpdir(), 'moodix-check-ancien-')),
+  isolated = { windowsHide: true, env: { ...process.env, MOODIX_CONFIGURATION: join(data, 'configuration'), MOODIX_COFFRE: 'memoire' } };
+async function putTake(take) {
+  const folder = join(former, 'history', take.conversationId, 'generated', take.id);
+  await mkdir(folder, { recursive: true });
+  await writeFile(join(folder, 'manifest.json'), JSON.stringify({ version: 1, mediaType: 'image', ...take }));
+}
 // A LLM registered, so that the message box is there (without one, the card of the first launch
 // takes its place: tests/etats.mjs). Its files need not exist: nothing starts it here.
 await writeFile(
-  join(former || data, 'config.json'),
+  join(former, 'config.json'),
   JSON.stringify({
     enginePath: join(data, 'llama-server.exe'),
     modelPath: join(data, 'modele.gguf'),
@@ -907,58 +897,32 @@ await writeFile(
 );
 // The server in a process of its own: its work in the background (status, folders) must not hold
 // up the messages of the browser here.
-const serverFile = pathToFileURL(fileURLToPath(new URL('../server.mjs', import.meta.url))).href;
-if (OTHER_SERVER)
-  await new Promise((resolve, reject) => {
-    const taking = spawn(OTHER_SERVER, ['reprendre', former, '--data-dir', data], { stdio: ['ignore', 'ignore', 'inherit'], env: otherEnv });
-    taking.once('error', reject);
-    taking.once('exit', code => (code === 0 ? resolve() : reject(new Error('la reprise des réglages a échoué (' + code + ')'))));
-  });
-const server = OTHER_SERVER
-  ? spawn(
-      OTHER_SERVER,
-      ['serve', '--port', '0', '--data-dir', data, '--public-dir', fileURLToPath(new URL('../public', import.meta.url))],
-      { stdio: ['ignore', 'pipe', 'pipe'], env: otherEnv },
-    )
-  : spawn(
-      process.execPath,
-      [
-        '--input-type=module',
-        '-e',
-        `const { createApplication } = await import(${JSON.stringify(serverFile)});
-     const app = await createApplication({ port: 0, dataDir: ${JSON.stringify(data)}, builtinWorkflowDir: ${JSON.stringify(fileURLToPath(shippedFolder))} });
-     console.log('URL ' + app.url);`,
-      ],
-      { stdio: ['ignore', 'pipe', 'inherit'] },
-    );
-if (OTHER_SERVER) server.stderr.on('data', chunk => process.stderr.write(chunk));
+execFileSync(program, ['reprendre', former, '--data-dir', data], { ...isolated, stdio: ['ignore', 'ignore', 'inherit'] });
+const server = spawn(program, ['serve', '--port', '0', '--data-dir', data, '--models-dir', join(data, 'models'), '--public-dir', fileURLToPath(new URL('../public', import.meta.url))], {
+  ...isolated,
+  stdio: ['ignore', 'pipe', 'pipe'],
+});
+process.once('exit', () => server.kill());
+server.stderr.on('data', chunk => process.stderr.write(chunk));
 const app = {
   url: await new Promise((resolve, reject) => {
     let said = '';
     const read = chunk => {
       said += chunk;
-      const found = OTHER_SERVER ? said.match(/http:\/\/127\.0\.0\.1:\d+/) : said.match(/URL (\S+)/);
-      if (found) resolve(OTHER_SERVER ? found[0] : found[1]);
+      const found = said.match(/http:\/\/127\.0\.0\.1:\d+/);
+      if (found) {
+        server.stdout.off('data', read);
+        server.stderr.off('data', read);
+        resolve(found[0]);
+      }
     };
     server.stdout.on('data', read);
-    if (OTHER_SERVER) server.stderr.on('data', read);
+    server.stderr.on('data', read);
+    server.once('error', reject);
     server.once('exit', code => reject(new Error('le serveur s’est arrêté (' + code + ')')));
-    setTimeout(() => reject(new Error('le serveur ne répond pas')), 20000);
+    setTimeout(() => reject(new Error('le serveur ne répond pas')), 20000).unref();
   }),
   close: async () => server.kill(),
-};
-// (Réécriture en Rust) What a step has just written as files of the former server (`former`), taken in by the program
-// of MOODIX_CHECK_SERVEUR, added to what it has (its route of development, rust/ARCHITECTURE.md § 10). The server of
-// this folder reads those files itself: nothing to do.
-const takeIn = async () => {
-  if (!OTHER_SERVER) return;
-  const { token } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json(),
-    response = await fetch(app.url + '/api/essai/reprendre', {
-      method: 'POST',
-      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ dossier: former }),
-    });
-  if (!response.ok) throw new Error(`essai/reprendre : ${response.status} ${await response.text()}`);
 };
 // (`--fluidity=window`) A real window, drawn by the graphics card and never held back for being
 // behind another, so that the waits between two frames are those a user would see.
@@ -984,7 +948,7 @@ const chrome = spawn(
     '--no-default-browser-check',
     'about:blank',
   ],
-  { stdio: 'ignore' },
+  { stdio: 'ignore', windowsHide: !WINDOW },
 );
 const problems = [];
 let socket,
@@ -998,10 +962,17 @@ async function finish(code) {
   await pause(600);
   await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
   await rm(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
-  if (former) await rm(former, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
+  await rm(former, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
   process.exit(code);
 }
 try {
+  const takeIn = () => development('essai/reprendre', { dossier: former });
+  const shippedStudio = {
+    enabled: true,
+    ...(await development('essai/studio', {})),
+    styles: ['grain-argentique.safetensors', 'portrait-doux.safetensors', 'styles\\lumiere-70s.safetensors'],
+    presets: {},
+  };
   // The browser says its port in its profile once it listens.
   let port;
   for (let attempt = 0; attempt < 80 && !port; attempt++) {
@@ -1405,7 +1376,7 @@ try {
         );
       }
       if (!simulated) return await send('Fetch.continueRequest', { requestId });
-      if (OTHER_SERVER && responseStatusCode === undefined && /\/api\/tours(\/|\?|$)/.test(request.url))
+      if (responseStatusCode === undefined && /\/api\/tours(\/|\?|$)/.test(request.url))
         return (await pausedTour({ requestId, request })) || (await send('Fetch.continueRequest', { requestId }));
       if (responseStatusCode !== undefined) {
         const { body, base64Encoded } = await send('Fetch.getResponseBody', { requestId });
@@ -1768,14 +1739,14 @@ try {
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: name, code, windowsVirtualKeyCode: keyCode });
   };
   /**
-   * (0.6.601) The start in the window of Moodix (desktop/dist/scene.js): the scripts the window sets in its page as it
-   * is made (desktop/src/main.rs: WATCH, FRAMED, then the scene with what the window knows), set here the same way.
+   * Les trois scripts injectés par moodix-app/src/fenetre/mod.rs, dans le même ordre que dans la fenêtre.
    * Each step asks the page again and again while it loads (a page between two documents answers nothing).
    */
   async function startScene() {
-    const main = (await readFile(new URL('../desktop/src/main.rs', import.meta.url), 'utf8')).replace(/\r\n/g, '\n'),
-      scene = await readFile(new URL('../desktop/dist/scene.js', import.meta.url), 'utf8'),
-      raw = name => main.match(new RegExp(`const ${name}: &str = r#"([^]*?)"#;`))[1],
+    const app = new URL('../rust/crates/moodix-app/', import.meta.url),
+      watch = await readFile(new URL('src/fenetre/veille.js', app), 'utf8'),
+      framed = await readFile(new URL('src/fenetre/cadre.js', app), 'utf8'),
+      scene = await readFile(new URL('dist/scene.js', app), 'utf8'),
       asked = expression => () => js(expression).catch(() => false),
       // A launch of the window a moment ago, on a computer that has none noted yet (careful values).
       options = {
@@ -1788,7 +1759,7 @@ try {
         barre: 40,
         cible: [23, 20, 18],
       },
-      sources = [raw('WATCH'), raw('FRAMED'), `${scene}\n;window.moodixScene?.dansLaPage(${JSON.stringify(options)});`],
+      sources = [watch, framed, `${scene}\n;window.moodixScene?.dansLaPage(${JSON.stringify(options)});`],
       set = [];
     for (const source of sources)
       set.push((await send('Page.addScriptToEvaluateOnNewDocument', { source })).identifier);
@@ -1979,26 +1950,22 @@ try {
     if (!recorded) return void console.log('Clips sautés : ce navigateur n’enregistre pas de vidéo (MediaRecorder).');
     const clip = name => Buffer.from(recorded[name], 'base64'),
       conversation = randomUUID(),
-      takes = { wide: randomUUID(), tall: randomUUID() },
-      gallery = new Gallery({ historyDir: join(former || data, 'history') });
+      takes = { wide: randomUUID(), tall: randomUUID() };
     await mkdir(join(data, 'output', 'video'), { recursive: true });
     for (const name of ['wide', 'tall']) await writeFile(join(data, 'output', 'video', `verification-${name}.webm`), clip(name));
     for (const [name, [width, height, take]] of Object.entries({ wide: [768, 432, 1], tall: [432, 768, 2] }))
-      await gallery.put(
-        {
-          id: takes[name],
-          conversationId: conversation,
-          provider: 'native',
-          mediaType: 'video',
-          workflowId: 'verification',
-          workflowName: 'Vérification',
-          prompt: 'Une seconde de couleur',
-          parameters: { width, height, frames: 12, fps: 12 },
-          createdAt: new Date().toISOString(),
-          outputs: [{ source: { filename: `verification-${name}.webm`, subfolder: 'video', type: 'output' }, take, width, height }],
-        },
-        { persist: true },
-      );
+      await putTake({
+        id: takes[name],
+        conversationId: conversation,
+        provider: 'native',
+        mediaType: 'video',
+        workflowId: 'verification',
+        workflowName: 'Vérification',
+        prompt: 'Une seconde de couleur',
+        parameters: { width, height, frames: 12, fps: 12 },
+        createdAt: new Date().toISOString(),
+        outputs: [{ source: { filename: `verification-${name}.webm`, subfolder: 'video', type: 'output' }, take, width, height }],
+      });
     await takeIn();
     // The key of the page, as the launcher reads it (from memory: no work of the server).
     const { token } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json(),
@@ -2103,48 +2070,41 @@ try {
     if (!picture) return void console.log('Objets 3D sautés : ce navigateur ne dessine pas d’image.');
     const conversation = randomUUID(),
       image = randomUUID(),
-      object = randomUUID(),
-      gallery = new Gallery({ historyDir: join(former || data, 'history') });
+      object = randomUUID();
     await mkdir(join(data, 'output', 'objet'), { recursive: true });
     await mkdir(join(data, 'output', 'image'), { recursive: true });
     await writeFile(join(data, 'output', 'image', 'verification-depart.png'), Buffer.from(picture, 'base64'));
     await writeFile(join(data, 'output', 'objet', 'verification-cube.png'), Buffer.from(picture, 'base64'));
     await writeFile(join(data, 'output', 'objet', 'verification-cube.glb'), cubeGlb());
     const at = Date.now() + 10000;
-    await gallery.put(
-      {
-        id: image,
-        conversationId: conversation,
-        provider: 'native',
-        mediaType: 'image',
-        workflowId: 'verification',
-        workflowName: 'Vérification',
-        prompt: 'Un cube',
-        parameters: { width: 256, height: 256 },
-        createdAt: new Date(at).toISOString(),
-        outputs: [{ source: { filename: 'verification-depart.png', subfolder: 'image', type: 'output' }, take: 1 }],
+    await putTake({
+      id: image,
+      conversationId: conversation,
+      provider: 'native',
+      mediaType: 'image',
+      workflowId: 'verification',
+      workflowName: 'Vérification',
+      prompt: 'Un cube',
+      parameters: { width: 256, height: 256 },
+      createdAt: new Date(at).toISOString(),
+      outputs: [{ source: { filename: 'verification-depart.png', subfolder: 'image', type: 'output' }, take: 1 }],
+    });
+    await putTake({
+      id: object,
+      conversationId: conversation,
+      provider: 'native',
+      mediaType: 'object',
+      workflowId: 'verification-objet',
+      workflowName: 'TRELLIS',
+      prompt: 'Un cube',
+      parameters: {
+        seed: 7,
+        detail: 'normal',
+        references: [{ role: 'source_image', output_id: image, output_index: 0 }],
       },
-      { persist: true },
-    );
-    await gallery.put(
-      {
-        id: object,
-        conversationId: conversation,
-        provider: 'native',
-        mediaType: 'object',
-        workflowId: 'verification-objet',
-        workflowName: 'TRELLIS',
-        prompt: 'Un cube',
-        parameters: {
-          seed: 7,
-          detail: 'normal',
-          references: [{ role: 'source_image', output_id: image, output_index: 0 }],
-        },
-        createdAt: new Date(at + 1000).toISOString(),
-        outputs: [{ source: { filename: 'verification-cube.glb', subfolder: 'objet', type: 'output' }, take: 2 }],
-      },
-      { persist: true },
-    );
+      createdAt: new Date(at + 1000).toISOString(),
+      outputs: [{ source: { filename: 'verification-cube.glb', subfolder: 'objet', type: 'output' }, take: 2 }],
+    });
     await takeIn();
     // In the project the page shows (the steps before left it in another one than « Conversations »).
     const { token } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json(),
@@ -2615,7 +2575,6 @@ try {
     })()`).catch(() => null);
     if (!picture) return void console.log('Planche des Archives sautée : ce navigateur ne dessine pas d’image.');
     const conversation = randomUUID(),
-      gallery = new Gallery({ historyDir: join(former || data, 'history') }),
       formats = [[1024, 1024], [1344, 768], [768, 1344], [1536, 640]],
       // (0.6.877) The 400 takes are the newest of the sheet, all of them: dated a minute apart from now, the takes the
       // steps before made in the last minutes stood among the first six of them, at a place that changed with the
@@ -2628,73 +2587,64 @@ try {
     for (let n = 0; n < 400; n++) {
       const [width, height] = formats[n % formats.length],
         source = { filename: 'verification-planche.png', subfolder: 'image', type: 'output' };
-      await gallery.put(
-        {
-          id: randomUUID(),
-          // (0.6.870) The twelve oldest, each in a conversation of its own: more than the panel shows under a project.
-          conversationId: n < 388 ? conversation : randomUUID(),
-          provider: 'native',
-          mediaType: 'image',
-          workflowId: 'verification',
-          workflowName: 'Vérification',
-          prompt: 'Planche ' + n,
-          parameters: { width, height },
-          createdAt: new Date(at - n * SPACE).toISOString(),
-          outputs: [{ source, width, height, take: 400 - n }],
-        },
-        { persist: true },
-      );
+      await putTake({
+        id: randomUUID(),
+        // (0.6.870) The twelve oldest, each in a conversation of its own: more than the panel shows under a project.
+        conversationId: n < 388 ? conversation : randomUUID(),
+        provider: 'native',
+        mediaType: 'image',
+        workflowId: 'verification',
+        workflowName: 'Vérification',
+        prompt: 'Planche ' + n,
+        parameters: { width, height },
+        createdAt: new Date(at - n * SPACE).toISOString(),
+        outputs: [{ source, width, height, take: 400 - n }],
+      });
     }
     // (0.6.830) Three upright takes numbered in six digits, the oldest (at the foot of the sheet): a number never goes
     // under its star.
     for (let n = 0; n < 3; n++)
-      await gallery.put(
-        {
-          id: randomUUID(),
-          conversationId: conversation,
-          provider: 'native',
-          mediaType: 'image',
-          workflowId: 'verification',
-          workflowName: 'Vérification',
-          prompt: 'Grand numéro ' + n,
-          parameters: { width: 768, height: 1344 },
-          createdAt: new Date(at - (401 + n) * 60000).toISOString(),
-          outputs: [
-            {
-              source: { filename: 'verification-planche.png', subfolder: 'image', type: 'output' },
-              width: 768,
-              height: 1344,
-              take: 123456 + n,
-              ...(n === 0 ? { favorite: true } : {}),
-            },
-          ],
-        },
-        { persist: true },
-      );
+      await putTake({
+        id: randomUUID(),
+        conversationId: conversation,
+        provider: 'native',
+        mediaType: 'image',
+        workflowId: 'verification',
+        workflowName: 'Vérification',
+        prompt: 'Grand numéro ' + n,
+        parameters: { width: 768, height: 1344 },
+        createdAt: new Date(at - (401 + n) * 60000).toISOString(),
+        outputs: [
+          {
+            source: { filename: 'verification-planche.png', subfolder: 'image', type: 'output' },
+            width: 768,
+            height: 1344,
+            take: 123456 + n,
+            ...(n === 0 ? { favorite: true } : {}),
+          },
+        ],
+      });
     // (0.6.624) Three versions of one request of the Studio (« − 1 + »), made after the tenth take: one pile.
     for (let n = 0; n < 3; n++)
-      await gallery.put(
-        {
-          id: randomUUID(),
-          conversationId: conversation,
-          provider: 'native',
-          mediaType: 'image',
-          workflowId: 'verification',
-          workflowName: 'Vérification',
-          prompt: 'Essai ' + n,
-          parameters: { width: 1024, height: 1024, versions: 'verification-essais' },
-          createdAt: new Date(at - 9 * SPACE - ((n + 1) * SPACE) / 6).toISOString(),
-          outputs: [
-            {
-              source: { filename: 'verification-planche.png', subfolder: 'image', type: 'output' },
-              width: 1024,
-              height: 1024,
-              take: 401 + n,
-            },
-          ],
-        },
-        { persist: true },
-      );
+      await putTake({
+        id: randomUUID(),
+        conversationId: conversation,
+        provider: 'native',
+        mediaType: 'image',
+        workflowId: 'verification',
+        workflowName: 'Vérification',
+        prompt: 'Essai ' + n,
+        parameters: { width: 1024, height: 1024, versions: 'verification-essais' },
+        createdAt: new Date(at - 9 * SPACE - ((n + 1) * SPACE) / 6).toISOString(),
+        outputs: [
+          {
+            source: { filename: 'verification-planche.png', subfolder: 'image', type: 'output' },
+            width: 1024,
+            height: 1024,
+            take: 401 + n,
+          },
+        ],
+      });
     await takeIn();
     const { token } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json(),
       saved = await fetch(app.url + '/api/history/save', {
@@ -4321,7 +4271,6 @@ try {
     })()`).catch(() => null);
     if (!picture) return void console.log('Pièces d’une prise sautées : ce navigateur ne dessine pas d’image.');
     const conversation = randomUUID(),
-      gallery = new Gallery({ historyDir: join(former || data, 'history') }),
       pieces = Array.from({ length: 7 }, () => randomUUID()),
       shown = randomUUID(),
       clip = existsSync(join(data, 'output', 'video', 'verification-tall.webm')),
@@ -4333,48 +4282,42 @@ try {
     await mkdir(join(data, 'output', 'image'), { recursive: true });
     await writeFile(join(data, 'output', 'image', 'verification-piece.png'), Buffer.from(picture, 'base64'));
     for (const [n, id] of pieces.entries())
-      await gallery.put(
-        {
-          id,
-          conversationId: conversation,
-          provider: 'native',
-          mediaType: 'image',
-          workflowId: 'verification',
-          workflowName: 'Vérification',
-          prompt: 'Pièce ' + (n + 1),
-          parameters: { width: 64, height: 64 },
-          createdAt: new Date(at - (10 - n) * 1000).toISOString(),
-          outputs: [{ source: file('verification-piece.png', 'image'), take: 501 + n, width: 64, height: 64 }],
-        },
-        { persist: true },
-      );
-    const roles = ['start_image', 'end_image', 'msr_image', 'msr_image', 'msr_image', 'msr_image', 'msr_image'];
-    await gallery.put(
-      {
-        id: shown,
+      await putTake({
+        id,
         conversationId: conversation,
         provider: 'native',
-        ...(clip ? { mediaType: 'video' } : {}),
+        mediaType: 'image',
         workflowId: 'verification',
-        workflowName: 'Vérification d’un nom de modèle beaucoup trop long pour tenir sur la ligne du panneau',
-        prompt: 'Une prise faite de sept pièces',
-        parameters: {
-          seed: 7,
-          width: 432,
-          height: 768,
-          ...(clip ? { frames: 12, fps: 12 } : {}),
-          references: pieces.map((id, n) => ({ role: roles[n], output_id: id })),
-          styles: [{ name: lora, strength: 0.8 }],
-        },
-        createdAt: new Date(at).toISOString(),
-        outputs: [
-          clip
-            ? { source: file('verification-tall.webm', 'video'), take: 508, width: 432, height: 768 }
-            : { source: file('verification-piece.png', 'image'), take: 508, width: 64, height: 64 },
-        ],
+        workflowName: 'Vérification',
+        prompt: 'Pièce ' + (n + 1),
+        parameters: { width: 64, height: 64 },
+        createdAt: new Date(at - (10 - n) * 1000).toISOString(),
+        outputs: [{ source: file('verification-piece.png', 'image'), take: 501 + n, width: 64, height: 64 }],
+      });
+    const roles = ['start_image', 'end_image', 'msr_image', 'msr_image', 'msr_image', 'msr_image', 'msr_image'];
+    await putTake({
+      id: shown,
+      conversationId: conversation,
+      provider: 'native',
+      ...(clip ? { mediaType: 'video' } : {}),
+      workflowId: 'verification',
+      workflowName: 'Vérification d’un nom de modèle beaucoup trop long pour tenir sur la ligne du panneau',
+      prompt: 'Une prise faite de sept pièces',
+      parameters: {
+        seed: 7,
+        width: 432,
+        height: 768,
+        ...(clip ? { frames: 12, fps: 12 } : {}),
+        references: pieces.map((id, n) => ({ role: roles[n], output_id: id })),
+        styles: [{ name: lora, strength: 0.8 }],
       },
-      { persist: true },
-    );
+      createdAt: new Date(at).toISOString(),
+      outputs: [
+        clip
+          ? { source: file('verification-tall.webm', 'video'), take: 508, width: 432, height: 768 }
+          : { source: file('verification-piece.png', 'image'), take: 508, width: 64, height: 64 },
+      ],
+    });
     await takeIn();
     const { token } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json(),
       saved = await fetch(app.url + '/api/history/save', {
@@ -4696,7 +4639,6 @@ try {
     })()`).catch(() => null);
     if (!drawn) return void console.log('Sortes de prises sautées : ce navigateur ne dessine pas d’image.');
     const pictures = JSON.parse(drawn),
-      gallery = new Gallery({ historyDir: join(former || data, 'history') }),
       // (Later than every take made before: at the head of the Archives.)
       at = Date.now() + 3600000,
       file = (filename, subfolder) => ({ filename, subfolder, type: 'output' }),
@@ -4750,34 +4692,31 @@ try {
     for (const [n, kind] of kinds.entries()) {
       kind.id ??= randomUUID();
       kind.take = 901 + kinds.length - n;
-      await gallery.put(
-        {
-          id: kind.id,
-          conversationId: conversation,
-          provider: 'native',
-          ...(kind.mediaType ? { mediaType: kind.mediaType } : {}),
-          workflowId: 'verification',
-          workflowName: 'Vérification',
-          prompt: kind.prompt ? 'Une prise de chaque sorte : ' + kind.name : 'Upscale de la prise ' + kinds[1].take,
-          parameters: {
-            seed: 11 + n,
-            ...(kind.size ? { width: kind.size[0], height: kind.size[1] } : {}),
-            ...(kind.fps ? { frames: 12, fps: kind.fps } : {}),
-            ...(kind.mediaType === 'audio' ? { seconds: 1, pipeline: 'moss_sfx' } : {}),
-            ...(kind.pipeline ? { pipeline: kind.pipeline } : {}),
-            ...(kind.from ? { references: [{ role: 'source_image', output_id: kind.from }] } : {}),
-          },
-          createdAt: new Date(at - n * 1000).toISOString(),
-          outputs: [
-            {
-              source: kind.output,
-              take: kind.take,
-              ...(kind.size ? { width: kind.size[0], height: kind.size[1] } : {}),
-            },
-          ],
+      await putTake({
+        id: kind.id,
+        conversationId: conversation,
+        provider: 'native',
+        ...(kind.mediaType ? { mediaType: kind.mediaType } : {}),
+        workflowId: 'verification',
+        workflowName: 'Vérification',
+        prompt: kind.prompt ? 'Une prise de chaque sorte : ' + kind.name : 'Upscale de la prise ' + kinds[1].take,
+        parameters: {
+          seed: 11 + n,
+          ...(kind.size ? { width: kind.size[0], height: kind.size[1] } : {}),
+          ...(kind.fps ? { frames: 12, fps: kind.fps } : {}),
+          ...(kind.mediaType === 'audio' ? { seconds: 1, pipeline: 'moss_sfx' } : {}),
+          ...(kind.pipeline ? { pipeline: kind.pipeline } : {}),
+          ...(kind.from ? { references: [{ role: 'source_image', output_id: kind.from }] } : {}),
         },
-        { persist: true },
-      );
+        createdAt: new Date(at - n * 1000).toISOString(),
+        outputs: [
+          {
+            source: kind.output,
+            take: kind.take,
+            ...(kind.size ? { width: kind.size[0], height: kind.size[1] } : {}),
+          },
+        ],
+      });
     }
     // Conversations of 1, 24 and 25 takes, each with its newest take at the head of the Archives too.
     const counted = {};
@@ -4786,22 +4725,19 @@ try {
         runs = Array.from({ length: count }, () => randomUUID());
       counted[count] = { conversation: id, newest: runs[0] };
       for (const [k, run] of runs.entries())
-        await gallery.put(
-          {
-            id: run,
-            conversationId: id,
-            provider: 'native',
-            workflowId: 'verification',
-            workflowName: 'Vérification',
-            prompt: `Une conversation de ${count} prises`,
-            parameters: { width: 256, height: 256 },
-            createdAt: new Date(at + 60000 - n * 1000 - (k ? 600000 + k * 1000 : 0)).toISOString(),
-            outputs: [
-              { source: file('verification-carre.png', 'image'), take: 1000 + n * 100 + k, width: 256, height: 256 },
-            ],
-          },
-          { persist: true },
-        );
+        await putTake({
+          id: run,
+          conversationId: id,
+          provider: 'native',
+          workflowId: 'verification',
+          workflowName: 'Vérification',
+          prompt: `Une conversation de ${count} prises`,
+          parameters: { width: 256, height: 256 },
+          createdAt: new Date(at + 60000 - n * 1000 - (k ? 600000 + k * 1000 : 0)).toISOString(),
+          outputs: [
+            { source: file('verification-carre.png', 'image'), take: 1000 + n * 100 + k, width: 256, height: 256 },
+          ],
+        });
     }
     await takeIn();
     const { token } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json();
@@ -5038,8 +4974,7 @@ try {
       return wide && tall ? { wide, tall } : null;
     })()`).catch(() => null);
     if (!drawn) return void console.log('Retours du Studio sautés : ce navigateur ne dessine pas d’image.');
-    const gallery = new Gallery({ historyDir: join(former || data, 'history') }),
-      conversation = randomUUID(),
+    const conversation = randomUUID(),
       file = (filename, subfolder) => ({ filename, subfolder, type: 'output' }),
       // (The clip of a second that `clips` recorded, when this browser records one.)
       clip = existsSync(join(data, 'output', 'video', 'verification-wide.webm')),
@@ -5063,21 +4998,18 @@ try {
     const sized = made => (made.size ? { width: made.size[0], height: made.size[1] } : {});
     for (const [n, made] of takes.entries()) {
       made.id = randomUUID();
-      await gallery.put(
-        {
-          id: made.id,
-          conversationId: conversation,
-          provider: 'native',
-          ...(made.mediaType ? { mediaType: made.mediaType } : {}),
-          workflowId: 'verification',
-          workflowName: 'Vérification',
-          prompt: 'Retours du Studio : ' + made.key,
-          parameters: { seed: 5, ...sized(made), ...made.more },
-          createdAt: new Date(at + n * 1000).toISOString(),
-          outputs: [{ source: made.output, take: made.take, ...sized(made) }],
-        },
-        { persist: true },
-      );
+      await putTake({
+        id: made.id,
+        conversationId: conversation,
+        provider: 'native',
+        ...(made.mediaType ? { mediaType: made.mediaType } : {}),
+        workflowId: 'verification',
+        workflowName: 'Vérification',
+        prompt: 'Retours du Studio : ' + made.key,
+        parameters: { seed: 5, ...sized(made), ...made.more },
+        createdAt: new Date(at + n * 1000).toISOString(),
+        outputs: [{ source: made.output, take: made.take, ...sized(made) }],
+      });
     }
     await takeIn();
     const { token } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json(),
@@ -5524,8 +5456,7 @@ try {
       return canvas.toDataURL('image/png').split(',')[1] || null;
     })()`).catch(() => null);
     if (!drawn) return void console.log('Cadres vides sautés : ce navigateur ne dessine pas d’image.');
-    const gallery = new Gallery({ historyDir: join(former || data, 'history') }),
-      elsewhere = randomUUID(),
+    const elsewhere = randomUUID(),
       { token } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json(),
       call = async (route, body) => {
         const response = await fetch(app.url + '/api/' + route, {
@@ -5541,22 +5472,19 @@ try {
       here = ((await listed.json()).projects ?? []).find(item => item.name === named)?.id;
     await mkdir(join(data, 'output', 'image'), { recursive: true });
     await writeFile(join(data, 'output', 'image', 'cadres-vides.png'), Buffer.from(drawn, 'base64'));
-    await gallery.put(
-      {
-        id: randomUUID(),
-        conversationId: elsewhere,
-        provider: 'native',
-        mediaType: 'image',
-        workflowId: 'verification',
-        workflowName: 'Vérification',
-        prompt: 'Cadres vides : la dernière prise du projet',
-        parameters: { seed: 5, width: 768, height: 512 },
-        // (Later than every take made before: the last of the project.)
-        createdAt: new Date(Date.now() + 9000000).toISOString(),
-        outputs: [{ source: { filename: 'cadres-vides.png', subfolder: 'image', type: 'output' }, take: 961, width: 768, height: 512 }],
-      },
-      { persist: true },
-    );
+    await putTake({
+      id: randomUUID(),
+      conversationId: elsewhere,
+      provider: 'native',
+      mediaType: 'image',
+      workflowId: 'verification',
+      workflowName: 'Vérification',
+      prompt: 'Cadres vides : la dernière prise du projet',
+      parameters: { seed: 5, width: 768, height: 512 },
+      // (Later than every take made before: the last of the project.)
+      createdAt: new Date(Date.now() + 9000000).toISOString(),
+      outputs: [{ source: { filename: 'cadres-vides.png', subfolder: 'image', type: 'output' }, take: 961, width: 768, height: 512 }],
+    });
     await takeIn();
     await call('history/save', {
       id: elsewhere,
@@ -5754,32 +5682,28 @@ try {
     })()`).catch(() => null);
     if (!drawn) return void console.log('Loupe sautée : ce navigateur ne dessine pas d’image.');
     const conversation = randomUUID(),
-      takes = { small: randomUUID(), large: randomUUID() },
-      gallery = new Gallery({ historyDir: join(former || data, 'history') });
+      takes = { small: randomUUID(), large: randomUUID() };
     // (0.6.261) What the actions of a take can do, said by this page (above): Agrandir, not Animer.
     await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/studio', requestStage: 'Request' }, { urlPattern: '*/api/tools/actions', requestStage: 'Request' }] });
     await mkdir(join(data, 'output', 'image'), { recursive: true });
     for (const name of ['small', 'large', 'wide'])
       await writeFile(join(data, 'output', 'image', `verification-${name}.png`), Buffer.from(drawn[name], 'base64'));
     for (const [name, side, take] of [['small', 96, 1], ['large', 1536, 2]])
-      await gallery.put(
-        {
-          id: takes[name],
-          conversationId: conversation,
-          provider: 'native',
-          mediaType: 'image',
-          workflowId: 'verification',
-          workflowName: name === 'large' ? 'SeedVR2' : 'Vérification',
-          prompt: 'Une image à agrandir',
-          parameters:
-            name === 'large'
-              ? { pipeline: 'seedvr2', references: [{ role: 'source_image', output_id: takes.small, output_index: 0 }] }
-              : { width: side, height: side },
-          createdAt: new Date(Date.now() + take * 1000).toISOString(),
-          outputs: [{ source: { filename: `verification-${name}.png`, subfolder: 'image', type: 'output' }, take, width: side, height: side }],
-        },
-        { persist: true },
-      );
+      await putTake({
+        id: takes[name],
+        conversationId: conversation,
+        provider: 'native',
+        mediaType: 'image',
+        workflowId: 'verification',
+        workflowName: name === 'large' ? 'SeedVR2' : 'Vérification',
+        prompt: 'Une image à agrandir',
+        parameters:
+          name === 'large'
+            ? { pipeline: 'seedvr2', references: [{ role: 'source_image', output_id: takes.small, output_index: 0 }] }
+            : { width: side, height: side },
+        createdAt: new Date(Date.now() + take * 1000).toISOString(),
+        outputs: [{ source: { filename: `verification-${name}.png`, subfolder: 'image', type: 'output' }, take, width: side, height: side }],
+      });
     await takeIn();
     const { token } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json(),
       response = await fetch(app.url + '/api/history/save', {
@@ -5802,21 +5726,18 @@ try {
     // before, the image inside it).
     const landscape = randomUUID(),
       wideTake = randomUUID();
-    await gallery.put(
-      {
-        id: wideTake,
-        conversationId: landscape,
-        provider: 'native',
-        mediaType: 'image',
-        workflowId: 'fefb88eb-8311-4409-b636-6efbb42e952c',
-        workflowName: 'Krea 2',
-        prompt: 'Une image en paysage',
-        parameters: { width: 1344, height: 768 },
-        createdAt: new Date(Date.now() + 3000).toISOString(),
-        outputs: [{ source: { filename: 'verification-wide.png', subfolder: 'image', type: 'output' }, take: 3, width: 1344, height: 768 }],
-      },
-      { persist: true },
-    );
+    await putTake({
+      id: wideTake,
+      conversationId: landscape,
+      provider: 'native',
+      mediaType: 'image',
+      workflowId: 'fefb88eb-8311-4409-b636-6efbb42e952c',
+      workflowName: 'Krea 2',
+      prompt: 'Une image en paysage',
+      parameters: { width: 1344, height: 768 },
+      createdAt: new Date(Date.now() + 3000).toISOString(),
+      outputs: [{ source: { filename: 'verification-wide.png', subfolder: 'image', type: 'output' }, take: 3, width: 1344, height: 768 }],
+    });
     await takeIn();
     const savedWide = await fetch(app.url + '/api/history/save', {
       method: 'POST',
@@ -6257,7 +6178,7 @@ try {
     };
     await run(
       'Studio : un modèle absent, la file en pause, son « Reprendre · 1 » dans la fenêtre, sur rien du Studio',
-      () => given(absentStudio(), '.studio-go.studio-get'),
+      () => given(absentStudio(shippedStudio), '.studio-go.studio-get'),
       () =>
         over(['En pause · 1', start(three[2]), 'Échec · ' + start(first)], 'Télécharger · 17,7 Go', 'Reprendre · 1'), { soon: true },
     );
@@ -7680,7 +7601,7 @@ try {
     await run(
       'Studio : « Télécharger » à la place de « Créer », ce qui manque sous l’écran (1280 × 720)',
       async () => {
-        studioGiven = absentStudio();
+        studioGiven = absentStudio(shippedStudio);
         await reopen();
         return until(() => js(`Boolean(document.querySelector('#studio-view .studio-go.studio-get'))`), 5000);
       },
@@ -7710,7 +7631,11 @@ try {
         await seed('');
         await viewport(1280, 380);
         await click('#library-open');
-        return until(() => js(`document.querySelectorAll('#library-view .library-tile').length > 0`), 3000);
+        // Les vignettes de la visite précédente peuvent encore être là pendant le changement de vue.
+        return until(() => js(`(() => {
+          const sheet = document.querySelector('#library-view > .library-creations');
+          return sheet?.clientHeight > 0 && sheet.scrollHeight > sheet.clientHeight && !!sheet.querySelector('.library-tile');
+        })()`), 3000);
       },
       async () => {
         const seen = JSON.parse(
@@ -8928,7 +8853,7 @@ try {
       }
       return true;
     }, () => js(`!/cloud/i.test([...document.querySelectorAll('#settings-tabs [role="tab"]:not(#settings-tab-cloud)')].map(tab => tab.textContent).join(' '))`));
-    await writeFile(join(former || data, 'cloud-keys.json'), JSON.stringify({ runware: 'demonstration-key' }));
+    await writeFile(join(former, 'cloud-keys.json'), JSON.stringify({ runware: 'demonstration-key' }));
     await takeIn();
     const account = `document.getElementById('cloud-account')`,
       toggle = `${account}.querySelector('[role="switch"][aria-label="Créer des images, des vidéos et des sons"]')`,
@@ -8965,7 +8890,7 @@ try {
         return still && ready && !${account}.querySelector('.cloud-accord') && ${toggle}.getAttribute('aria-checked') === 'false';
       })()`), { within: 2500 });
     await writeFile(
-      join(former || data, 'cloud-spending.json'),
+      join(former, 'cloud-spending.json'),
       JSON.stringify({
         version: 1,
         entries: [
@@ -9005,7 +8930,7 @@ try {
       await js(`document.getElementById('settings-tab-cloud').click()`);
       return true;
     };
-    await writeFile(join(former || data, 'cloud-spending.json'), '{ "version": 1, "entries": [ { "id": "check", "esti');
+    await writeFile(join(former, 'cloud-spending.json'), '{ "version": 1, "entries": [ { "id": "check", "esti');
     await takeIn();
     await run('Cloud : le registre mis de côté, sa ligne et « J’ai vu »', again, () =>
       js(`(${seenButton('set-aside')}) !== undefined &&
@@ -9021,7 +8946,7 @@ try {
     // MOODIX_CHECK_SERVEUR adds its line to those it keeps (it never removes one).
     const monthBefore = await js(`(async () => (await ${serverCloud}).month.usd)()`);
     await writeFile(
-      join(former || data, 'cloud-spending.json'),
+      join(former, 'cloud-spending.json'),
       JSON.stringify({
         version: 1,
         entries: [
@@ -9050,11 +8975,11 @@ try {
         Math.abs(cloud.month.usd - (${monthBefore} + 0.41)) < 1e-9; })()`), { within: 3000 });
     for (const name of await readdir(data))
       if (/^cloud-spending\.(bad-.+|set-aside)\.json$/.test(name)) await rm(join(data, name), { force: true });
-    await rm(join(former || data, 'cloud-keys.json'), { force: true });
-    await rm(join(former || data, 'cloud-spending.json'), { force: true });
+    await rm(join(former, 'cloud-keys.json'), { force: true });
+    await rm(join(former, 'cloud-spending.json'), { force: true });
     // (Réécriture en Rust) The key of the program of MOODIX_CHECK_SERVEUR is in its vault: taken off by its route, as
     // « Retirer » does.
-    if (OTHER_SERVER) await js(`(async () => { const { token } = await (await fetch('/api/bootstrap?brief=1')).json();
+    await js(`(async () => { const { token } = await (await fetch('/api/bootstrap?brief=1')).json();
       await fetch('/api/cloud/key', { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
         body: JSON.stringify({ account: 'runware', key: '' }) }); })()`);
     await js(`document.getElementById('settings-tab-ai').click()`);
@@ -10088,7 +10013,7 @@ try {
       { urlPattern: '*/api/studio', requestStage: 'Request' },
       { urlPattern: '*/api/chat', requestStage: 'Request' },
       // (Réécriture en Rust) The turn the program of MOODIX_CHECK_SERVEUR leads in its place (imitateTour).
-      ...(OTHER_SERVER ? [{ urlPattern: '*/api/tours*', requestStage: 'Request' }] : []),
+      { urlPattern: '*/api/tours*', requestStage: 'Request' },
       { urlPattern: '*/api/tools/*', requestStage: 'Request' },
       { urlPattern: '*/api/status*', requestStage: 'Response' },
     ],
@@ -10525,7 +10450,7 @@ try {
   simulated = null;
   // (Réécriture en Rust) The model no longer imitated: the page served by MOODIX_CHECK_SERVEUR follows the status on the
   // stream of events and never asks /api/status again by itself; the server says its own once more.
-  if (OTHER_SERVER) await development('essai/statut', {});
+  await development('essai/statut', {});
   await send('Fetch.disable');
   await run('nouvelle conversation depuis le Studio', () => newTalk(), view('studio'));
   await run('panneau du projet et de la conversation', () => click('#thread-pill'), panelOpen, { soon: true });
@@ -10615,7 +10540,7 @@ try {
     patterns: [
       { urlPattern: '*/api/chat', requestStage: 'Request' },
       // (Réécriture en Rust) The turn the program of MOODIX_CHECK_SERVEUR leads in its place (imitateTour).
-      ...(OTHER_SERVER ? [{ urlPattern: '*/api/tours*', requestStage: 'Request' }] : []),
+      { urlPattern: '*/api/tours*', requestStage: 'Request' },
       { urlPattern: '*/api/montages/arrange', requestStage: 'Request' },
       { urlPattern: '*/api/status*', requestStage: 'Response' },
     ],
@@ -10727,7 +10652,7 @@ try {
   simulated = null;
   // (Réécriture en Rust) The model no longer imitated: the page served by MOODIX_CHECK_SERVEUR follows the status on the
   // stream of events and never asks /api/status again by itself; the server says its own once more.
-  if (OTHER_SERVER) await development('essai/statut', {});
+  await development('essai/statut', {});
   await send('Fetch.disable');
   await run('film : nouvelle conversation après lui', () => newTalk(), () =>
     js(`document.body.dataset.view === 'chat' && !document.querySelector('#messages .film-receipt')`), { soon: true });
@@ -10775,7 +10700,7 @@ try {
     patterns: [
       { urlPattern: '*/api/chat', requestStage: 'Request' },
       // (Réécriture en Rust) The turn the program of MOODIX_CHECK_SERVEUR leads in its place (imitateTour).
-      ...(OTHER_SERVER ? [{ urlPattern: '*/api/tours*', requestStage: 'Request' }] : []),
+      { urlPattern: '*/api/tours*', requestStage: 'Request' },
       { urlPattern: '*/api/status*', requestStage: 'Response' },
     ],
   });
@@ -10803,7 +10728,7 @@ try {
   simulated = null;
   // (Réécriture en Rust) The model no longer imitated: the page served by MOODIX_CHECK_SERVEUR follows the status on the
   // stream of events and never asks /api/status again by itself; the server says its own once more.
-  if (OTHER_SERVER) await development('essai/statut', {});
+  await development('essai/statut', {});
   await send('Fetch.disable');
   await run(
     'Compris : la conversation rouverte dit les remarques validées',
@@ -11680,7 +11605,7 @@ try {
     for (const [where, kind, what] of problems) console.error(`  · ${where} [${kind}] ${what}`);
     await finish(1);
   }
-  if (!FLUIDITY && !STYLES && !RULES && !OTHER_SERVER && CHECKED) await notePassed(CHECKED);
+  if (!FLUIDITY && !STYLES && !RULES && CHECKED) await notePassed(CHECKED);
   await finish(0);
 } catch (error) {
   console.error('Vérification de l’interface impossible : ' + error.message);

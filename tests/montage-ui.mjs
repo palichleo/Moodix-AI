@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mono, setupMontage } from '../public/montage.mjs';
 import { KINDS } from '../public/library.mjs';
-import { preparationBytes } from '../lib/python-environment.mjs';
 import { FORMATS } from '../public/formats.mjs';
 import { fanLayout, radiusOf } from '../public/polar-shape.mjs';
 
@@ -5592,18 +5591,6 @@ test('(0.6.475, défauts de la Bobine, n° 5) on the track Images, a place its m
   g.photos().ondrop(event(50));
   assert.deepEqual([g.notices.at(-1), g.ui.state().montage.plans[0].photos ?? null], [start, null]);
 });
-
-// ------------------------------------------------------------------ (0.6.505) Petits défauts du 27/11
-/** (0.6.505) The rules of moodix.css from `head` (its first line, as written) to the end of the rule of `last`. */
-async function cssRules(head, last) {
-  const { readFile } = await import('node:fs/promises');
-  const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n'),
-    at = css.indexOf(head),
-    media = css.lastIndexOf('@media (max-height: 800px) {', at),
-    // (How deep it is in the block of a low window: 1 when it is right in it.)
-    depth = [...css.slice(media, at)].reduce((sum, char) => sum + (char === '{') - (char === '}'), 0);
-  return { css, at, depth, rule: at < 0 ? '' : css.slice(at, css.indexOf('}', css.indexOf(last, at)) + 1) };
-}
 
 // (0.6.600) The note of a card of « À créer » made longer by its model (the bubble of its instants in a low window) is
 // gone with it.

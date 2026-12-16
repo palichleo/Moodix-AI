@@ -1,8 +1,5 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import {
   AUTO_TIP,
   REASONS,
@@ -18,7 +15,6 @@ import {
   shortCardName,
 } from '../public/graphics-cards.mjs';
 import { setupGraphicsCards } from '../public/graphics-cards-ui.mjs';
-import { createApplication } from '../server.mjs';
 
 // Paramètres › Application › Cartes graphiques (claude_design/cartes-graphiques: maquette V3, Léo's prompt of 11/12).
 const MIB = 1024 * 1024;
@@ -415,33 +411,4 @@ test('the block on the page: three lines, a choice kept at once with the prefere
   }
   ui.show({ cards: [] });
   assert.deepEqual(buttons('llm').map(item => item.dataset.value), ['auto', 'cpu']);
-});
-
-test('the choices travel with the preferences, kept as they are valid, read back after a restart', async () => {
-  const dataDir = await mkdtemp(join(tmpdir(), 'moodix-gpus-'));
-  let app;
-  try {
-    app = await createApplication({ port: 0, dataDir });
-    let initial = await (await fetch(`${app.url}/api/bootstrap`)).json();
-    assert.equal(initial.preferences.gpus, undefined, 'nothing chosen: nothing written');
-    const keep = gpus =>
-      fetch(`${app.url}/api/preferences`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${initial.token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ gpus }),
-      });
-    for (const invalid of [null, [], 'auto']) assert.equal((await keep(invalid)).status, 400);
-    const answer = await keep({ generation: 'GPU-3090', llm: 'n’importe quoi', cards: { 'GPU-3090': { name: 'RTX 3090', memory: 24 } } });
-    assert.equal(answer.status, 200);
-    const kept = { generation: 'GPU-3090', llm: 'auto', dictation: 'auto', cards: { 'GPU-3090': { name: 'RTX 3090', memory: 24 } } };
-    assert.deepEqual((await answer.json()).preferences.gpus, kept);
-    assert.deepEqual(JSON.parse(await readFile(join(dataDir, 'preferences.json'), 'utf8')).gpus, kept);
-    await app.close();
-    app = await createApplication({ port: 0, dataDir });
-    initial = await (await fetch(`${app.url}/api/bootstrap`)).json();
-    assert.deepEqual(initial.preferences.gpus, kept);
-  } finally {
-    await app?.close();
-    await rm(dataDir, { recursive: true, force: true });
-  }
 });

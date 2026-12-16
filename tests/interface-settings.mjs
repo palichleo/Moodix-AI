@@ -1,10 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { setupInterfaceSettings } from '../public/interface-settings.mjs';
-import { createApplication } from '../server.mjs';
 
 // The Interface tab of the settings (interface-settings.mjs): the room, its light and its grain.
 class Element {
@@ -120,40 +116,6 @@ test('(0.6.800) each choice of the room is told at once; the dose of the grain f
   ui.revert();
   ui.load({});
   assert.equal(told.length, 3);
-});
-
-test('the server keeps « Irisée » when it is chosen, and the light of the last take otherwise', async t => {
-  const folder = await mkdtemp(join(tmpdir(), 'moodix-lighting-'));
-  t.after(() => rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
-  // Preferences of before, without the field.
-  await writeFile(join(folder, 'preferences.json'), JSON.stringify({ theme: 'dark', saveHistory: true, room: { room: 'velours', light: 'une' } }));
-  let app = await createApplication({ port: 0, dataDir: folder });
-  try {
-    const token = (await (await fetch(`${app.url}/api/bootstrap`)).json()).token;
-    const call = async body =>
-      (
-        await fetch(`${app.url}/api/preferences`, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
-        })
-      ).json();
-    assert.equal((await call({ saveHistory: true })).preferences.room.lighting, 'prise');
-    assert.equal((await call({ room: { room: 'velours', lighting: 'irisee' } })).preferences.room.lighting, 'irisee');
-    assert.equal((await call({ room: { room: 'velours', lighting: 'arc-en-ciel' } })).preferences.room.lighting, 'prise');
-    await call({ room: { room: 'velours', lighting: 'irisee' } });
-  } finally {
-    await app.close();
-  }
-  // Read back at the next start.
-  assert.equal(JSON.parse(await readFile(join(folder, 'preferences.json'), 'utf8')).room.lighting, 'irisee');
-  app = await createApplication({ port: 0, dataDir: folder });
-  try {
-    const { preferences } = await (await fetch(`${app.url}/api/bootstrap`)).json();
-    assert.equal(preferences.room.lighting, 'irisee');
-  } finally {
-    await app.close();
-  }
 });
 
 test('a choice made on the keyboard keeps the focus, on the button drawn in its place', t => {

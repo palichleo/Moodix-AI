@@ -13,17 +13,25 @@ import { execFileSync } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { appSources } from '../lib/app-sources.mjs';
+import { createHash } from 'node:crypto';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..'),
-  // What the fingerprint is made of (lib/app-sources.mjs): the server, the page, the library, the scripts, the engine.
-  PATHS = ['server.mjs', 'package.json', 'lib', 'public', 'scripts', 'runner'];
+  PATHS = ['rust/Cargo.toml', 'rust/Cargo.lock', 'rust/crates', 'public', 'scripts', 'runner', 'package.json'];
 const git = (root, ...args) =>
-  execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trimEnd();
 const noteOf = root => join(git(root, 'rev-parse', '--absolute-git-dir'), 'moodix-check-ui');
 
 /** The fingerprint of the sources of the app in `root`, as they are on the disk. */
-export const fingerprint = async (root = ROOT) => (await appSources(root)).sourceRevision;
+export async function fingerprint(root = ROOT) {
+  // Le contenu sur disque, y compris les nouveaux fichiers. Les produits de compilation ne comptent pas.
+  const paths = git(root, 'ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...PATHS);
+  const hash = createHash('sha256');
+  for (const path of paths.split('\0').filter(Boolean).sort()) {
+    const bytes = await readFile(join(root, path));
+    hash.update(path + '\0' + bytes.length + '\0').update(bytes);
+  }
+  return hash.digest('hex');
+}
 
 /**
  * Notes that the check passed on the sources of `print` (read before it began: what changes while it runs is not what

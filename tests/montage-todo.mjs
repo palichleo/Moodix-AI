@@ -21,7 +21,7 @@ import {
   withoutItem,
   withoutPhoto,
 } from '../public/montage-model.mjs';
-import { assemblyOf, newMontage, validateMontage } from '../lib/montages.mjs';
+import { newMontage, validateMontage } from './fixtures/contrats.mjs';
 
 // (0.6.142) The second step of the montage, his words of 20/11: the user lays photos on the timeline
 // (« une image à 0 secondes, une image à 5 secondes, une autre image à 7 secondes »), « et le modèle
@@ -217,40 +217,6 @@ test('what is asked for a plan to make is read on the montage (0.6.142)', () => 
   assert.equal(creationOf(afterStill, id(31)).verb, 'create_video');
   assert.deepEqual(creationOf(made, id(11)), { reason: 'Cette prise est déjà créée.' });
   assert.deepEqual(creationOf(made, id(99)), { reason: 'Cette prise est déjà créée.' });
-});
-
-test('the server keeps a plan to make as it is, and refuses what is none (0.6.142)', async () => {
-  let montage = withPhoto(empty(), photo(1), 0, { id: id(11) }).montage;
-  montage = withItemChanged(withPhoto(montage, photo(2), 5, { id: id(12) }).montage, id(11), { prompt: 'Il lève les yeux.' });
-  assert.deepEqual(validateMontage(montage).plans, montage.plans);
-  const plan = montage.plans[0];
-  const tried = changes => () => validateMontage({ ...montage, plans: [{ ...plan, ...changes }] });
-  for (const [changes, said] of [
-    [{ source: source(5) }, /une prise à créer est une vidéo sans fichier/],
-    [{ kind: 'image' }, /une prise à créer est une vidéo sans fichier/],
-    [{ from: 1 }, /une prise à créer est une vidéo sans fichier/],
-    [{ to: 0.5 }, /durée invalide/],
-    [{ to: 61 }, /durée invalide/],
-    [{ todo: {} }, /texte de la prise à créer invalide/],
-    [{ todo: { prompt: 'x'.repeat(4001) } }, /texte de la prise à créer invalide/],
-    [{ photos: { middle: source(1) } }, /photos invalides/],
-    [{ photos: { start: { runId: 'x' } } }, /photo : prise invalide/],
-    [{ replaces: { source: source(5), from: 6, to: 6 } }, /ce qu’il remplace est invalide/],
-    [{ replaces: { from: 1, to: 2 } }, /prise invalide/],
-  ])
-    assert.throws(tried(changes), said, JSON.stringify(changes).slice(0, 60));
-  // Nothing else is carried over. (0.6.159) A plan made has no photos: a bobine kept before, whose take
-  // made still carried those of its take to create (shown above it for ever), is read without them.
-  assert.equal('extra' in validateMontage({ ...montage, plans: [{ ...plan, extra: 1 }] }).plans[0], false);
-  const made = withTodoMade(montage, id(11), clip(21, 5));
-  assert.equal('photos' in made.plans[0], false);
-  const before = { ...made, plans: [{ ...made.plans[0], photos: { start: source(1), end: source(2) } }] };
-  assert.deepEqual(validateMontage(before).plans, validateMontage(made).plans);
-  assert.deepEqual(validateMontage(montage).plans[0].photos, { start: source(1), end: source(2) }, 'a take to create keeps its own');
-  // A film is made of takes: nothing is assembled while a plan is to make.
-  const mixed = withTake(montage, clip(5, 5), { id: id(15), index: 0 });
-  await assert.rejects(assemblyOf(validateMontage(mixed), async () => 'D:/x.mp4'), /1 prise est encore à créer : créez-la ou retirez-la avant d’exporter le film\./);
-  assert.equal((await assemblyOf(validateMontage(made), async () => 'D:/x.mp4')).plans.length, 1);
 });
 
 test('the end of a video pulled beyond its take asks for its continuation, right after it (0.6.143)', () => {

@@ -1,0 +1,50 @@
+name: Installeur Windows pour les essais privés
+
+on:
+  push:
+    tags: ['v0.7.*']
+
+permissions:
+  contents: read
+
+jobs:
+  fabriquer:
+    runs-on: windows-latest
+    env:
+      MOODIX_COFFRE: memoire
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+      - name: Vérifier la version
+        run: |
+          if ($env:GITHUB_REF_NAME -cnotmatch '^v0\.7\.[0-9]+$') { throw 'Version attendue de la forme v0.7.4' }
+          "VERSION=$($env:GITHUB_REF_NAME.Substring(1))" >> $env:GITHUB_ENV
+      - run: cargo test --manifest-path rust/Cargo.toml --workspace --locked
+      - run: node --test tests/*.mjs
+      - run: node rust/outils/fabriquer.mjs --version $env:VERSION
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installeur
+          path: rust/target/paquet/Installer-Moodix-${{ env.VERSION }}-windows-x86_64.exe
+          if-no-files-found: error
+
+  brouillon:
+    needs: fabriquer
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: installeur
+      - name: Préparer une préversion sans la publier
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --draft --prerelease --title "Moodix ${GITHUB_REF_NAME#v}" --notes "Essais privés sous Windows 64 bits." \
+            "Installer-Moodix-${GITHUB_REF_NAME#v}-windows-x86_64.exe"

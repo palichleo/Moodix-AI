@@ -1,9 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { CloudCreations } from '../lib/cloud/creations.mjs';
 import {
   accordBody,
   accordMissing,
@@ -408,20 +404,6 @@ test('(0.6.791) les pages de Cloud sont les siennes : « ‹ Cloud », tout ce q
   assert.equal('settingsBack' in back(pages.account).dataset, true);
   ui.go('');
   assert.deepEqual([ui.page(), ui.current()], ['', '']);
-});
-
-test('le serveur dit quels réglages de « Vos données » chaque compte connaît', async () => {
-  const dataDir = await mkdtemp(join(tmpdir(), 'moodix-cloud-settings-'));
-  try {
-    const remotes = { provider: async () => null },
-      cloud = new CloudCreations({ dataDir, outputDir: dataDir, remotes, gallery: null });
-    const summary = await cloud.summary();
-    assert.equal(summary.month.label, '0,00 $');
-    const privacy = Object.fromEntries(summary.accounts.map(item => [item.id, item.privacy]));
-    assert.deepEqual(privacy, { openrouter: ['training', 'visible'], runware: [] });
-  } finally {
-    await rm(dataDir, { recursive: true, force: true });
-  }
 });
 
 // ------------------------------------------------------------------ finitions du cloud (0.6.746)

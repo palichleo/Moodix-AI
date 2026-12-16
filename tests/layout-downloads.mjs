@@ -1,9 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { ModelDownloads } from '../lib/model-downloads.mjs';
 
 // (0.6.535) Maquette 3D, lot 2: the files of the grey mock-up a take is filmed from. The IC-LoRA « Layout to
 // Render » of Lightricks, behind a licence gate (the Hugging Face account of Paramètres › Modèles), and the depth of
@@ -51,85 +48,4 @@ test('(0.6.535) no shipped workflow offers them yet: the page of the cube will (
   for (const name of (await readdir(folder)).filter(file => file.endsWith('.json')))
     named.push(await readFile(new URL(name, folder), 'utf8'));
   for (const file of [LORA, DEPTH]) assert.equal(named.join('\n').includes(file), false, file);
-});
-
-/** The downloads of Moodix with its own catalog, for a model naming the two files; nothing is fetched. */
-async function fixture(t) {
-  const root = await mkdtemp(join(tmpdir(), 'moodix-layout-downloads-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const requests = [];
-  const downloads = new ModelDownloads({
-    catalogPath: catalogUrl,
-    dataDir: root,
-    assets: {
-      resolve: async () => {
-        throw Object.assign(new Error('not found'), { code: 'ENOENT' });
-      },
-      register: async asset => asset,
-    },
-    folderOf: (_family, role) => join(root, 'models', role === 'lora' ? 'loras' : '3d'),
-    fetchImpl: async (url, options = {}) => {
-      requests.push({ url: String(url), headers: options.headers || {} });
-      return new Response('absent', { status: 404 });
-    },
-    statfs: async () => ({ bavail: 1024 ** 4, bsize: 1 }),
-    families: () => ({ ltx25: {} }),
-  });
-  const workflow = {
-    id: 'maquette',
-    name: 'Maquette (LTX 2.5)',
-    pipeline: 'ltx25',
-    builtin: true,
-    ready: false,
-    components: { depth: { policy: 'fixed', asset: 'depth-asset', file: DEPTH } },
-    loras: [{ id: 'layout-to-render', asset: 'lora-asset', file: LORA }],
-  };
-  return { root, downloads, workflow, requests };
-}
-
-test('(0.6.535) its licence is shown and confirmed first, then the account of the Models page is asked', async t => {
-  const f = await fixture(t);
-  const offer = (await f.downloads.offers([f.workflow])).maquette;
-  assert.deepEqual(
-    offer.files.map(file => [file.role, file.file, file.license.name, file.license.restricted]),
-    [
-      ['depth', DEPTH, 'Apache-2.0', false],
-      ['lora', LORA, 'LTX-2.x Community License Agreement', true],
-    ],
-  );
-  assert.equal(offer.restricted, true);
-  assert.equal(offer.gated, true);
-  assert.equal(offer.needsToken, true);
-  assert.equal(offer.page, 'https://huggingface.co/Lightricks/LTX-2.5-22b-IC-LoRA-Layout-To-Render');
-  assert.equal(offer.bytes, 99175385 + 1308787439);
-  await assert.rejects(
-    f.downloads.start(f.workflow),
-    /Licence à conditions \(LTX-2\.x Community License Agreement\) : lisez-la et confirmez/,
-  );
-  await assert.rejects(
-    f.downloads.start(f.workflow, { accepted: true }),
-    error =>
-      error.status === 403 &&
-      error.message.includes('https://huggingface.co/Lightricks/LTX-2.5-22b-IC-LoRA-Layout-To-Render') &&
-      error.message.includes('Paramètres › Cloud › Hugging Face'),
-  );
-  // Nothing went out before both.
-  assert.deepEqual(f.requests, []);
-});
-
-test('(0.6.535) with the account, the files are asked of Hugging Face only, at their revision', async t => {
-  const f = await fixture(t);
-  await f.downloads.setToken('hf_abcdefghijklmnop');
-  assert.equal((await f.downloads.offers([f.workflow])).maquette.needsToken, false);
-  await f.downloads.start(f.workflow, { accepted: true });
-  await f.downloads.task;
-  // (The test serves nothing: the download stops on its first file, and says why.)
-  assert.equal(f.downloads.status().state, 'error');
-  assert.ok(f.requests.length > 0);
-  for (const request of f.requests) assert.match(request.url, /^https:\/\/huggingface\.co\//);
-  const asked = f.requests.map(request => request.url).join('\n');
-  assert.ok(
-    asked.includes('/depth-anything/Depth-Anything-V2-Small-hf/resolve/5426e4f0f36572d16453bbda7a8389317b1bef99/'),
-    asked,
-  );
 });

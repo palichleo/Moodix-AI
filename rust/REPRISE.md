@@ -3,7 +3,7 @@
 Ce document est écrit pour quelqu'un qui n'a pas suivi le chantier : une personne, ou une autre IA. Il dit ce qui est
 fait, ce qui reste, comment vérifier, et les pièges déjà rencontrés.
 
-État au 16/12/2026, après les premiers essais réels du propriétaire. Aucun travail n'est resté en cours.
+État au 16/12/2026, après les premiers essais réels du propriétaire. La séquence vocale fonctionne chez Léo.
 
 ## En deux minutes
 
@@ -13,9 +13,9 @@ et un installeur à part existe. La page (`public/`, JavaScript) et le moteur d'
 
 - **Branche : `moodix-rust`**, sur GitHub depuis le 16/12/2026.
 - **`main` n'a pas bougé** : c'est l'ancien Moodix (0.6.947), complet et fonctionnel.
-- L'ancien code Node est encore dans la branche, à côté du nouveau. Il sert de référence et part en dernier.
-- `moodix-rust` contient tout `main` : la passer sur `main` un jour sera une simple avance, sans conflit. **Pas avant que le
-  propriétaire le décide** : `main` est ce que les anciens Moodix installés téléchargent comme mise à jour.
+- Le serveur Node, son ancien chat, les lanceurs, la fenêtre et les comparateurs ont été retirés ici. La page,
+  le moteur Python, les essais de la page, les faux moteurs et le contrôle d'interface restent.
+- Ne pas modifier `main` pour distribuer Rust. Les anciennes installations y cherchent leurs mises à jour.
 
 ## Continuer avec une autre IA
 
@@ -50,7 +50,7 @@ et un installeur à part existe. La page (`public/`, JavaScript) et le moteur d'
 | Page toujours à la taille de la fenêtre ; ancien parcours d'installation retiré de Moodix | Fait, vérifié sur une installation neuve ouverte par l'installeur |
 | Chat : un personnage mis dans une vidéo sans son image (Moodix la crée et la fait vérifier) | Fait, contre de faux moteurs |
 
-Vérifié à la fin : 892 essais Rust sous Windows, 890 sous Linux, et les 441 étapes du contrôle d'interface sur
+Avant le retrait de Node, 892 essais Rust sous Windows, 890 sous Linux, et les 441 étapes du contrôle d'interface sur
 l'ancien ET le nouveau serveur.
 
 Mesuré (ancien → Rust) : ouverture 1,1 → 0,8 s ; mémoire du serveur 116 → 54 Mo ; vitesse de création identique (c'est la
@@ -58,22 +58,16 @@ carte qui travaille).
 
 ## Ce qui reste
 
-### Avant de donner Moodix à d'autres
-1. **Le propriétaire crée la clé des mises à jour** (`rust/outils/CLES.md`). Elle ne doit jamais entrer dans git. Sans elle,
-   Moodix refuse toute mise à jour : c'est voulu.
-2. **Retirer l'ancien code Node**, une fois la nouvelle version adoptée : `server.mjs`, `lib/`, `scripts/`, `desktop/`, les
-   essais Node de `tests/`, l'ancien chemin de la page (`sendMessage` dans `public/app.js`, isolé du nouveau par
-   `tours: true` dans `/api/bootstrap`). À faire d'un coup. Attention : `rust/juge/` et `rust/outils/comparer-*.mjs` comparent
-   à cet ancien code et partent avec lui ; `scripts/check-ui.mjs` (le contrôle d'interface) est à GARDER.
-3. **Signature du programme** : sans elle, Windows avertit et Mac bloque l'ouverture. Il faut un certificat payant.
-4. `DISTRIBUTION.md` (à la racine du dossier de travail) décrit l'ancien Moodix : à réécrire.
+### Essais privés et distribution
 
-### Jamais essayé
-
-- La fenêtre sous Linux et Mac depuis la surveillance de l'affichage (16/12) : compilée et essayée sous Windows seulement.
-- Un vrai Mac (le code est écrit ; la fenêtre n'a même jamais été compilée pour Mac).
-- La fenêtre ouverte sous Linux ; une carte AMD ou Intel ; deux vraies cartes.
-- La voix (son modèle ZONOS3 n'était pas installé) ; un vrai service distant payant.
+- Sur `moodix-rust`, envoyer une balise `v0.7.N` déclenche la fabrication d’un brouillon GitHub pour Windows.
+  Les sources restent dans Code. La publication du brouillon dans Releases est manuelle.
+- Les testeurs reçoivent l'installeur Windows et choisissent « Mettre à jour ». Aucun envoi sur GitHub sans demande.
+- Avant les mises à jour automatiques, le propriétaire crée la clé selon `rust/outils/CLES.md`.
+  Les premières copies devront recevoir une fois par installeur la version qui connaît la clé publique.
+- La signature du programme et les fenêtres Linux et macOS sont reportées. Revoir `DISTRIBUTION.md` dans deux semaines.
+- Deux vraies cartes graphiques à essayer vendredi. Les services de création payants attendront la fin des essais.
+- Restent aussi à essayer une carte AMD ou Intel et le fonctionnement sur un vrai Mac.
 
 ### Petits défauts connus
 - Sous Linux, l'installeur a lui-même besoin de WebKitGTK pour s'ouvrir : l'écran « Il manque WebKitGTK » ne peut presque
@@ -83,7 +77,6 @@ carte qui travaille).
   été interrompue. » au lieu de « arrêté ».
 - `lit_une_consigne` laisse peut-être une proposition cloud sans suite jusqu'à son expiration : soupçon, pas vérifié.
 - Remplacer un personnage (SCAIL-2) demande le fichier `clip_tokenizer` : absent du dossier de modèles du propriétaire.
-- L'ancienne suite `npm test` a 8 échecs (`check-ui-passed`, `work-miniature`, `launcher`…) : elle part avec Node.
 - Sans modèle de chat choisi, la boîte dit seulement « Aucun LLM » ; l'explication n'arrive qu'au premier envoi.
 - Le catalogue des modèles de chat à télécharger est vide (`rust/crates/moodix-models/donnees/llm-advice.json`). Piste : les
   Gemma 4 QAT publiés par Google (Apache 2.0). Les mesurer d'abord avec `rust/juge/banc/` (23 demandes ; Qwen3.5 9B : 58 à 59
@@ -125,7 +118,7 @@ dictée, voix), `moodix-media` (FFmpeg), `moodix-agent` (textes et outils lus pa
 
 ## Travailler dessus
 
-Il faut Rust (1.92 ou plus) et les outils C++ de Visual Studio sous Windows. Node 22 ne sert qu'aux contrôles.
+Il faut Rust (1.92 ou plus) et les outils C++ de Visual Studio sous Windows. Node 22 sert aux essais et à la fabrication de l'installeur.
 
 ```
 cd rust
@@ -141,9 +134,11 @@ cargo deny check                                                                
   hors git dans `claude_design/reecriture-rust/essai/`. Son dessin est dans `rust/crates/moodix-setup/interface/`, à part de
   la logique (`pont-essai.js` affiche chaque écran sans rien installer).
 - Essayer l'installeur sans rien écrire chez soi : option `--racine-essai <dossier>`.
-- Contrôle d'interface sur le serveur Rust : `MOODIX_CHECK_SERVEUR=<programme moodix> MOODIX_CHECK_NO_GPU=1 node scripts/check-ui.mjs`
-  (compilation de mise au point obligatoire).
-- Juges : `MOODIX_JUGE_MODELES=<dossier de modèles> node rust/juge/boucle.mjs`, `coupures.mjs`, `juge.mjs`.
+- À la racine, `node --test tests/*.mjs` pour la page et `MOODIX_CHECK_NO_GPU=1 node scripts/check-ui.mjs`
+  pour le navigateur invisible. Le contrôle compile le serveur Rust de développement et isole les données.
+- Coupures du chat avec des moteurs fictifs, après compilation de `moodix` et de `moodix-juge-relais` en mode
+  de développement, depuis la racine avec `node rust/juge/coupures.mjs`.
+
 - Linux : `sh rust/outils/linux.sh` (Docker). Cela prend 5 à 10 Gio sur le disque de Docker pendant l'essai.
 - Dans les essais, jamais le vrai coffre de clés : `MOODIX_COFFRE=memoire`.
 

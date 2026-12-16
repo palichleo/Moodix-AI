@@ -14,15 +14,8 @@ import {
   withTake,
   withTodoDrawn,
 } from '../public/montage-model.mjs';
-import { withArrangement } from '../public/montage-arrange.mjs';
-import { bobineText } from '../lib/arrange-prompt.mjs';
-import { newMontage } from '../lib/montages.mjs';
-import { takeFiles } from '../lib/montage-export.mjs';
-import { readOutput } from '../lib/output-tools.mjs';
-import { takesContext } from '../lib/model-wording.mjs';
+import { newMontage } from './fixtures/contrats.mjs';
 import { leavingQuestion, takesIn } from '../public/detached-takes.mjs';
-import { comparedSource } from '../public/image-compare.mjs';
-import { remakeOutputCopy } from '../public/session-copies.mjs';
 import { setupGenerationUI, takeLine } from '../public/generation-ui.mjs';
 
 const C = '33333333-3333-4333-8333-333333333333',
@@ -234,72 +227,6 @@ test('the Bobine: an object goes on no track, is never an image of a take nor a 
   );
   // An image still goes where an object does not.
   assert.equal(withPhotoIn(drawn, PHOTO, id(902), 'start').reason, undefined);
-});
-
-test('the arranger of the Bobine: an object is said as what it is, never laid, never a start or an end', () => {
-  let n = 950;
-  const montage = newMontage({ id: id(900), now: '2026-11-30T10:00:00.000Z' }),
-    takes = [PHOTO, OBJECT],
-    result = withArrangement(
-      montage,
-      {
-        say: '',
-        fill: [],
-        add: [{ take: 9 }, { text: 'Une lampe tourne.', seconds: 5, link: 'cut', start: 9, end: 3 }],
-      },
-      { takes, newId: () => id(n++) },
-    );
-  const texts = result.notes.map(note => note.text);
-  assert.ok(texts.includes('La prise 9 est un objet 3D : elle n’est pas posée sur la bobine.'), texts.join('\n'));
-  assert.ok(texts.includes('La prise 9 n’est pas une image : elle ne peut pas être son image de début.'));
-  assert.ok(!texts.some(text => /est un son/.test(text)));
-  // The take to create is laid, its end image the image of the project; the object nowhere.
-  const plans = result.montage.plans;
-  assert.equal(plans.length, 1);
-  assert.deepEqual([plans[0].photos?.start, plans[0].photos?.end?.runId], [undefined, PHOTO.id]);
-  // What the model reads: the object named by the request said as an object, not as a sound; never listed.
-  const text = bobineText(montage, takes, { request: 'Pose la prise 9 puis la prise 3.' });
-  assert.match(text, /An object in 3D, which a plan cannot lay: prise 9\./);
-  assert.doesNotMatch(text, /A sound, which a plan cannot lay/);
-  assert.doesNotMatch(text, /prise 9, image/);
-});
-
-test('the export of a film refuses an object in 3D: its GLB never reaches the engine', async () => {
-  const fileOf = takeFiles({
-    project: 'p',
-    gallery: { get: async (conversation, run) => (run === OBJECT.id ? OBJECT : PHOTO) },
-    pathOf: async source => 'F:/sorties/' + source.filename,
-    projectOf: async () => 'p',
-  });
-  await assert.rejects(fileOf({ conversationId: C, runId: OBJECT.id, output: 0 }, 'Prise 1'), {
-    message: 'Prise 1 : un objet 3D ne va pas sur la bobine.',
-    status: 409,
-  });
-  assert.equal(await fileOf({ conversationId: C, runId: PHOTO.id, output: 0 }, 'Prise 2'), 'F:/sorties/3.png');
-});
-
-test('the chat model: an object is said as what it is, never shown to it as an image', async () => {
-  const read = await readOutput({ get: async () => OBJECT }, C, { run_id: OBJECT.id });
-  assert.deepEqual([read.metadata.media_type, read.metadata.status, read.images], ['object', 'unavailable', []]);
-  assert.match(read.metadata.note, /^An object in 3D, made from one image/);
-  assert.match(read.metadata.note, /never an image to enlarge, animate or start a video on/);
-  assert.match(takesContext([PHOTO, OBJECT], [], null), /Latest take of this conversation: PRISE 9 \(object in 3D\)\./);
-  // Its picture is never a copy for the model: its GLB is not fetched after a restart.
-  const routes = [];
-  await remakeOutputCopy({
-    api: async route => {
-      routes.push(route);
-      return Response.json({ ...OBJECT, provider: 'native' });
-    },
-    conversationId: C,
-    runId: OBJECT.id,
-  });
-  assert.deepEqual(routes, [`gallery/${C}/${OBJECT.id}`]);
-  // Never compared with the image it was made from, as an enlarged image is.
-  const from = { role: 'source_image', output_id: PHOTO.id, original: true },
-    made = { ...OBJECT, parameters: { references: [from] } };
-  assert.equal(comparedSource(made), null);
-  assert.ok(comparedSource({ ...made, mediaType: 'image' }));
 });
 
 test('a reply that leaves with an object: « un objet 3D », masculine', () => {

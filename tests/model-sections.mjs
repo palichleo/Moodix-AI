@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { kindOf, partsOf } from '../public/model-sections.mjs';
-import { preparationBytes } from '../lib/python-environment.mjs';
 
 /**
  * (0.6.481) The page « Modèles » in sections (27/11): MiniMax H3 holds Omni, De base and pi H3; Wan 2.2 its own
@@ -194,7 +193,7 @@ test('(0.6.479) a new installation: each row of a section counts the engine its 
       record('pi', { pipeline: 'pi_h3', ready: false }),
     ],
     // (0.6.506) As the server says it on Windows, measured on 27/11.
-    engine = { bytes: preparationBytes('win32') },
+    engine = { bytes: 2_300_676_470 },
     absent = [
       { file: OMNI, name: 'Omni', download: 'mm' },
       { file: FL2VA, name: 'De base', download: 'mm_v0123456789abcdef' },

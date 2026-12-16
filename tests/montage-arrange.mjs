@@ -13,7 +13,7 @@ import {
   withTake,
   withTodoDrawn,
 } from '../public/montage-model.mjs';
-import { newMontage, validateMontage } from '../lib/montages.mjs';
+import { newMontage, validateMontage } from './fixtures/contrats.mjs';
 
 // (0.6.161) The arranger of the Bobine, its version for measuring (claude_design/arrangeur/CONTRAT.md): a
 // chat model answers a plan in JSON, read here kindly as to its form and strictly as to its sense, then

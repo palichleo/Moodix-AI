@@ -1,29 +1,17 @@
 # Le contrôle d'interface sur le serveur Rust
 
-`scripts/check-ui.mjs` (441 étapes, un vrai navigateur sans fenêtre) avec `MOODIX_CHECK_SERVEUR=<moodix>` : la page
-servie par `moodix serve`, sur un dossier de données neuf. Toujours sans la carte pour le navigateur
-(`MOODIX_CHECK_NO_GPU=1`), jamais deux contrôles en même temps.
+Depuis le retrait du serveur Node, lancer à la racine avec un navigateur sans fenêtre.
 
 ```sh
-MOODIX_CHECK_NO_GPU=1 MOODIX_CHECK_SERVEUR="$PWD/rust/target/debug/moodix.exe" node scripts/check-ui.mjs
+MOODIX_CHECK_NO_GPU=1 node scripts/check-ui.mjs
 ```
 
-Une compilation de mise au point (`cargo build -p moodix`) : la reprise à chaud du contrôle (`/api/essai/reprendre`)
-n'existe pas dans le programme livré (rust/ARCHITECTURE.md § 10).
+Le contrôle compile le serveur Rust de développement, démarre sur une base temporaire et garde les secrets fictifs
+en mémoire. Les routes de test `/api/essai/reprendre` et `/api/essai/studio` importent les prises et préparent le catalogue.
+Elles sont absentes du programme livré. Avec `MOODIX_CHECK_SERVEUR`, on peut examiner un autre exécutable de développement,
+sans valider les sources du dépôt pour le prochain enregistrement.
 
-## Ce que le contrôle prépare autrement pour le serveur Rust
-
-L'ancien serveur lit les fichiers que les étapes écrivent dans son dossier (`config.json`, les fiches des prises sous
-`history/`, `cloud-keys.json`, `cloud-spending.json`) ; le serveur Rust tient ses fiches dans sa base. Sous
-`MOODIX_CHECK_SERVEUR` seulement :
-
-- les mêmes fichiers sont écrits dans un ancien dossier à part (`former`) ; `config.json` est pris par
-  `moodix reprendre` avant `serve`, le reste par `takeIn()` (la route de mise au point), aussitôt écrit ;
-- les clés vont dans `cles.json` du dossier du contrôle (`MOODIX_COFFRE=fichier`), jamais dans le coffre du système ;
-- la clé Runware retirée à la fin des étapes Cloud l'est par `POST /api/cloud/key` (ce que fait « Retirer ») : effacer
-  `cloud-keys.json` ne retire rien d'un coffre.
-
-Avec l'ancien serveur, rien ne change : `former` est vide, `takeIn()` ne fait rien.
+Les résultats ci-dessous retracent la comparaison des deux serveurs pendant le portage.
 
 ## Premier passage (avant ce travail)
 

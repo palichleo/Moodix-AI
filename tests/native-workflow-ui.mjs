@@ -1,13 +1,12 @@
 import test from 'node:test';
-import { familyCatalog } from '../lib/families.mjs';
+import { familyCatalog } from './fixtures/contrats.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { validateNativeWorkflow } from '../lib/native-workflows.mjs';
-import { preparationBytes } from '../lib/python-environment.mjs';
+import { validateNativeWorkflow } from './fixtures/contrats.mjs';
 import { setupNativeWorkflows } from '../public/native-workflow-ui.mjs';
 const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
 // (0.6.506) The engine of a new installation as the server says it on Windows (measured on 27/11): « 2,1 Go ».
-const ENGINE = preparationBytes('win32');
+const ENGINE = 2_300_676_470;
 
 function fixture() {
   const nodes = new Map();
@@ -247,7 +246,7 @@ test('settings read native generation values and descriptions come from workflow
 });
 
 test('an unchanged native prompt policy remains valid against the shared catalog contract', async t => {
-  const { validateNativeWorkflow } = await import('../lib/native-workflows.mjs');
+  const { validateNativeWorkflow } = await import('./fixtures/contrats.mjs');
   const f = await setup(t);
   await f.ui.edit(f.template);
   await f.ui.saveEditor();
@@ -256,8 +255,8 @@ test('an unchanged native prompt policy remains valid against the shared catalog
 });
 
 test('shipped pipeline templates round-trip through the editor without corrupting their policy contract', async t => {
-  const { validateNativeWorkflow } = await import('../lib/native-workflows.mjs'),
-    { families, familyTemplate } = await import('../lib/families.mjs');
+  const { validateNativeWorkflow } = await import('./fixtures/contrats.mjs'),
+    { families, familyTemplate } = await import('./fixtures/contrats.mjs');
   for (const manifest of Object.values(families())) {
     const f = await setup(t),
       record = familyTemplate(manifest);
@@ -1718,7 +1717,7 @@ test('a file that is nowhere on this computer says so in the place of its name, 
 });
 
 test('a model folder cannot be told from another: « Détecter » is greyed and says why; without it nothing is saved', async t => {
-  const { families, familyTemplate } = await import('../lib/families.mjs');
+  const { families, familyTemplate } = await import('./fixtures/contrats.mjs');
   const f = await setup(t);
   await f.ui.edit({ ...familyTemplate(families().acestep15), name: 'Musique', description: 'Chansons', components: {} });
   const field = f.$('native-component-musicModel-file'),
@@ -1992,7 +1991,7 @@ test('« Enrichir le prompt » is one line with its switch, whose instruction is
 });
 
 test('the prompt, the seed and the size are no lines: what a workflow holds of them is kept to the letter; a fixed prompt of before leaves with a change', async t => {
-  const { workflowFingerprint } = await import('../lib/native-workflows.mjs');
+  const { workflowFingerprint } = await import('./fixtures/contrats.mjs');
   const f = await setup(t),
     record = structuredClone(f.template);
   record.parameters.prompt = { policy: 'model', type: 'string', maxLength: 4000, default: 'Un chat roux', description: 'Décris la scène en anglais.' };

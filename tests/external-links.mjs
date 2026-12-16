@@ -1,10 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { externalHref, setupExternalLinks } from '../public/external-links.mjs';
-import { createApplication } from '../server.mjs';
 
 /**
  * (0.6.783, retour du 05/12 : « Lire la licence ne fait rien ») Dans la fenêtre de Moodix, un lien `target="_blank"`
@@ -102,47 +98,4 @@ test('dans un navigateur, le lien s’ouvre comme avant ; un navigateur introuva
   assert.equal(said.length, 1);
   assert.match(said[0], /Ce lien ne s’ouvre pas : refusé/);
   assert.match(said[0], /apache\.org/);
-});
-
-test('POST /api/links/open : une adresse du web seulement, ouverte par le navigateur du système', async t => {
-  const data = await mkdtemp(join(tmpdir(), 'moodix-links-'));
-  t.after(() => rm(data, { recursive: true, force: true }));
-  await mkdir(join(data, 'output'));
-  const opened = [];
-  const app = await createApplication({
-    port: 0,
-    dataDir: data,
-    outputDir: join(data, 'output'),
-    openUrl: url => opened.push(url),
-  });
-  t.after(() => app.close());
-  const boot = await (await fetch(app.url + '/api/bootstrap')).json();
-  const post = (body, token = boot.token) =>
-    fetch(app.url + '/api/links/open', {
-      method: 'POST',
-      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-  const licence = 'https://huggingface.co/Lightricks/LTX-2.5/blob/main/LICENSE';
-  const done = await post({ url: licence });
-  assert.equal(done.status, 200, await done.clone().text());
-  assert.deepEqual(await done.json(), { opened: licence });
-  assert.deepEqual(opened, [licence]);
-  for (const url of [
-    'file:///C:/Windows/System32/calc.exe',
-    'C:\\Windows\\System32\\calc.exe',
-    'javascript:alert(1)',
-    'ms-settings:privacy',
-    'https://user:secret@example.org/',
-    'https://example.org/' + 'a'.repeat(2100),
-    '',
-    42,
-    undefined,
-  ]) {
-    const refused = await post({ url });
-    assert.equal(refused.status, 400, String(url).slice(0, 60));
-  }
-  // Sans la clé de la page, rien ne s'ouvre.
-  assert.equal((await post({ url: licence }, 'faux')).status, 401);
-  assert.deepEqual(opened, [licence]);
 });

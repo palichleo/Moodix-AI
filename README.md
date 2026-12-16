@@ -6,7 +6,10 @@ A local assistant that chats, looks at images, and creates images, videos, music
 
 By default nothing you write or create leaves your computer: no remote API, no telemetry, no web assets. The application only asks GitHub for its own latest version and for the list of llama.cpp builds. You may choose a remote chat model instead (see [Remote chat model](#remote-chat-model-optional)); then, and only then, what you write is sent to that service. Generation always stays on your computer.
 
-The interface runs in your browser and uses French labels; their names are quoted below to help you find the controls. A small Node.js server owns the language model and the generation worker; it has no npm dependency, except one optional library installed the first time you choose Claude.
+Moodix uses French labels. The desktop window and local server are a single Rust program. This branch is for private testing.
+
+- **Windows testers** can use the installer supplied by the maintainer. Once a test release is published, its installer will appear under **Releases**.
+- **Developers** can browse the sources under **Code** on `moodix-rust`. See [Development](#development) to build them.
 
 ## What it does
 
@@ -30,18 +33,11 @@ Conversations can be grouped into projects; the project and the conversation are
 
 Requirements:
 
-- **Node.js 22 or later** in PATH and a recent browser.
+- **Windows x64** for the current desktop test build.
 - A **llama-server** (llama.cpp) to run a local chat model: your own build, or the official one for your computer, which Moodix offers to install on the first launch (card « Avant le premier message ») and in **Paramètres › Mise à jour › Composants**. NVIDIA/CUDA is optional for chat: the model can run on the processor.
 - For generation: Windows or Linux x64 with an NVIDIA graphics card for images and videos. Without one, these models are shown greyed with the reason. Real-ESRGAN upscaling, interpolation, music and sound effects also run on the processor; SeedVR2 upscaling needs the card. The first time generation is prepared, a private Python environment (several GB) is downloaded into `data/runtime/`; your system Python is left untouched.
 
-Start the application:
-
-- Windows: double-click **Moodix.exe**, in the folder of Moodix: Moodix opens in its own window. Closing the window puts it away beside the clock, where whatever is running goes on; click its icon to bring it back, or right-click it and choose **Fermer Moodix** to stop everything. The program is not signed yet: the first time, Windows may show « Windows a protégé votre ordinateur »; choose **Informations complémentaires**, then **Exécuter quand même**. It must stay in the folder of Moodix (make a shortcut to put it elsewhere; the first launch offers one on the Desktop).
-- Windows, in your browser instead: double-click **Lancer-Windows.cmd**.
-- Linux: `sh lancer-linux.sh`.
-- Either system: `node scripts/launch.mjs --open` (or `npm start`).
-
-Open **http://127.0.0.1:8787** if the browser does not open by itself. Keep the launcher window open: closing it, pressing `Ctrl+C` or choosing **Fermer l’application** in **Paramètres › Application** stops the app, its model and its generation worker. Launching again reuses an up-to-date instance, or cleanly replaces an outdated idle one from the same folder.
+Run the Windows installer and open Moodix from its shortcut. For an existing Rust installation, close Moodix first and choose **Mettre à jour** in the new installer.
 
 ## Chat model
 
@@ -64,7 +60,7 @@ An account is connected in one place, **Paramètres › Cloud** (*Ajouter un com
 
 In the bar of the chat, two buttons stand beside the attachment button. The first shows the model: with a remote provider, it lists its models (with a search field when there are many). The second is its reflection: the efforts the chosen model takes (*Faible*, *Moyenne*, *Élevée*…), kept as your last choice; with a local model, *Avec réflexion* or *Sans réflexion*.
 
-ChatGPT, Claude and OpenRouter are spoken to as large models (`lib/model-wording.mjs`): a consigne that says what Moodix is, tools described as contracts (`lib/tasks-capable.json`: a video is proposed at once, its card is where you agree), and the results of the tools reduced to facts. Local models and other services keep the wording written for a small model, unchanged to the character (`tests/model-wording.mjs`).
+ChatGPT, Claude and OpenRouter are spoken to as large models: a consigne that says what Moodix is, tools described as contracts (`lib/tasks-capable.json`: a video is proposed at once, its card is where you agree), and the results of the tools reduced to facts. Local models and other services keep the wording written for a small model, unchanged to the character (`tests/model-wording.mjs`).
 
 Choosing a provider chooses it for the chat; **Distant** then shows beside its name in the top bar (not for a server on this computer, such as Ollama or LM Studio). Your messages, the images you attach and the references shown to the model go to that provider; conversations, references and creations stay in this folder. Keys and ChatGPT tokens are kept in `data/` (`remote-llm-keys.json`, `chatgpt-account.json`), never sent back to the page nor written in a log. With a remote model the graphics card is left entirely to generation. Choosing a local model in the list brings the chat back to llama.cpp.
 
@@ -138,29 +134,11 @@ The generation folders carry the names ComfyUI gives its own. **Paramètres › 
 
 ## History and data
 
-**Paramètres › Application › Préférences** decides whether conversations are kept (on by default). They are saved with their reasoning and compressed images under `history/`; turning this off stops new writes without deleting anything. Attached files are kept in `data/resources/`.
-
-`data/generation-journal.jsonl` records each step of the recent generations of the built-in engine (time, video memory, failure): it is where to read why a generation stopped. **Paramètres › Application › Diagnostic** shows the state of the chat engine and its last messages.
+**Paramètres › Application › Préférences** decides whether conversations are kept (on by default). Moodix keeps conversation history in a local database. Turning history off stops new saves and leaves existing conversations intact. The generation journal in the conversations folder records timings and failures.
 
 ## Updates
 
-Moodix looks for a newer stable version at launch and when **Paramètres › Mise à jour** is opened. Installing it downloads the pinned source archive, backs up the replaced sources, restarts and restores the open conversation and your draft. `data/`, `history/`, `output/`, `workflow/`, models and Git metadata are preserved. **Composants**, in the same tab, lists the programs Moodix uses with their versions.
-
-**Moodix.exe** comes with the updates too, and is replaced only when it changed (a window left open keeps the one of before until it is opened again). A copy installed before 0.6.571 does not know this file yet: it receives it with its second update, and can be started with **Lancer-Windows.cmd** until then.
-
-### Rescue update
-
-If the update from the page fails, or the page does not open at all, update from the application folder instead. This command uses neither the page nor the server of the installed version, so a broken version cannot keep the next one from arriving:
-
-- Windows: double-click **Mettre-a-jour-Windows.cmd**.
-- Linux: `sh mettre-a-jour-linux.sh`.
-- Either system: `node scripts/rescue-update.mjs`.
-
-> En français : si la mise à jour depuis la page échoue, double-cliquez sur **Mettre-a-jour-Windows.cmd** dans le dossier de Moodix, puis gardez cette fenêtre ouverte : elle devient celle de l'application.
-
-It downloads the latest version of `main` exactly as the page does (pinned commit, same size limits, same archive checks), then closes the running app if it is idle. If the app is busy, opened from another folder, or if another program holds the port, it says what to close and goes on as soon as the port is free; after 10 minutes it gives up without changing anything. The sources are then replaced with a backup, and the new version is started by its own launcher and must answer with its new version number; otherwise the previous sources are put back and started again. `data/`, `history/`, `output/`, `workflow/`, models and Git metadata are never touched, and nothing else is installed. The window then holds the application, like the launcher's: keep it open.
-
-Options: `--port=<n>` (8787 by default), `--no-open` (no browser), `--reinstall` (installs the published version again when it is the installed one; an older version is never installed).
+The current private test builds are updated manually through the Windows installer. Automatic updates require a trusted public key in the application. Instructions for maintainers are in [rust/outils/CLES.md](rust/outils/CLES.md).
 
 ## Security
 
@@ -168,20 +146,18 @@ The server listens only on `127.0.0.1`. Control routes check host, origin and a 
 
 ## Development
 
-```sh
-npm test            # Node tests (simulated engines, no GPU)
-npm run check:ui    # goes through the interface in a headless Chromium browser
+Use a recent stable Rust toolchain, Node.js 22 or later for checks and packaging, and the Visual Studio C++ build tools on Windows. The desktop program runs without Node.js.
 
-# Python engine tests, with the interpreter of the private environment
-# (Linux: data/runtime/venv/bin/python)
-data/runtime/venv/Scripts/python.exe -s -m unittest discover -s runner/tests
+```sh
+git config core.hooksPath .githooks
+cargo run --manifest-path rust/Cargo.toml -p moodix
+cargo test --manifest-path rust/Cargo.toml --workspace
+node --test tests/*.mjs
+npm run check:ui
+node rust/outils/fabriquer.mjs
 ```
 
-The Node suite uses simulated llama.cpp and generation workers; it checks behavior, not model quality or speed. `git config core.hooksPath .githooks` turns on the check made before each commit: the interface gone through (`scripts/check-ui.mjs`), and the proof that copies already installed can still take the update (`scripts/check-update.mjs`).
-
-Two rules keep installed copies working. Never add `dependencies` to `package.json`: the copies already installed refuse such an update (an optional library goes in `optionalDependencies`). And every new file of `public/` must be listed in `staticFiles` of `server.mjs`, or the page cannot load it.
-
-Code style: Prettier (`.prettierrc.json`) for new JavaScript and CSS files; never across the repository, since several files are not in its format and tests read them as text (`server.mjs`, `lib/history.mjs`, `public/app.js`, `public/project-navigation.mjs`, `public/assets-ui.mjs`). Python: `ruff format --config runner/pyproject.toml` on the files you touch.
+The installer is written to `rust/target/paquet/`. The pre-commit hook checks the interface in a headless browser against an isolated Rust server and runs the installer tests. See [rust/REPRISE.md](rust/REPRISE.md) for the full check list.
 
 ## Troubleshooting
 
@@ -190,7 +166,6 @@ Code style: Prettier (`.prettierrc.json`) for new JavaScript and CSS files; neve
 - **A creation is not offered:** check that generation is enabled, its environment is ready, at least one model is ready in **Paramètres › Modèles**, and the chat model supports native tool calls.
 - **MOSS Image unavailable:** one of its four files is missing (model, Qwen3.5 text encoder, its tokenizer folder, FLUX.2 VAE): **Paramètres › Modèles** offers the download, or says which file it could not read.
 - **Port in use:** another instance may be using 8787.
-- **The update fails:** run the [rescue update](#rescue-update) from the application folder.
 
 ## References and licensing
 

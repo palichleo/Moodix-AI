@@ -12,12 +12,12 @@ test('the check of the interface is not run twice on the same code (0.6.876)', a
   const root = await mkdtemp(join(tmpdir(), 'moodix-passed-'));
   const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
   try {
-    for (const folder of ['lib', 'public', 'scripts']) await mkdir(join(root, folder));
-    await writeFile(join(root, 'server.mjs'), '// server\n');
+    for (const folder of ['public', 'scripts', 'rust', 'rust/crates', 'runner']) await mkdir(join(root, folder));
     await writeFile(join(root, 'package.json'), '{"version":"0.0.1"}\n');
     await writeFile(join(root, 'public', 'page.css'), 'a { color: red; }\n');
-    await writeFile(join(root, 'lib', 'a.mjs'), 'export const a = 1;\n');
+    await writeFile(join(root, 'rust', 'crates', 'modele.rs'), 'export const a = 1;\n');
     await writeFile(join(root, 'scripts', 'b.mjs'), 'export const b = 2;\n');
+    await writeFile(join(root, 'rust', 'crates', 'serveur.rs'), 'fn main() {}\n');
     git('init', '-q');
     git('config', 'user.email', 'essai@example.invalid');
     git('config', 'user.name', 'Essai');
@@ -30,6 +30,15 @@ test('the check of the interface is not run twice on the same code (0.6.876)', a
     const print = await fingerprint(root);
     assert.equal(await notePassed(print, root), true);
     assert.equal(await passed(root), true);
+    for (const file of ['rust/crates/serveur.rs', 'rust/Cargo.lock', 'runner/moteur.py', 'scripts/b.mjs']) {
+      const prior = await fingerprint(root);
+      await writeFile(join(root, file), 'changé\n');
+      git('add', file);
+      assert.notEqual(await fingerprint(root), prior, file);
+      assert.equal(await passed(root), false, file);
+      await notePassed(await fingerprint(root), root);
+      assert.equal(await passed(root), true, file);
+    }
     // A source changed and staged since: the fingerprint is another one.
     await writeFile(join(root, 'public', 'page.css'), 'a { color: blue; }\n');
     git('add', '.');
@@ -37,7 +46,7 @@ test('the check of the interface is not run twice on the same code (0.6.876)', a
     // Gone through again on it, then a change left out of the commit: what is committed is not what was gone through.
     assert.equal(await notePassed(await fingerprint(root), root), true);
     assert.equal(await passed(root), true);
-    await writeFile(join(root, 'lib', 'a.mjs'), 'export const a = 3;\n');
+    await writeFile(join(root, 'rust', 'crates', 'modele.rs'), 'export const a = 3;\n');
     assert.equal(await notePassed(await fingerprint(root), root), true);
     assert.equal(await passed(root), false);
     git('add', '.');
@@ -49,7 +58,7 @@ test('the check of the interface is not run twice on the same code (0.6.876)', a
     // What was read before the check began is what is noted: a change made while it ran is not covered.
     git('add', '.');
     const before = await fingerprint(root);
-    await writeFile(join(root, 'server.mjs'), '// server, changed while the check ran\n');
+    await writeFile(join(root, 'rust', 'crates', 'serveur.rs'), '// server, changed while the check ran\n');
     git('add', '.');
     assert.equal(await notePassed(before, root), true);
     assert.equal(await passed(root), false);
@@ -62,10 +71,21 @@ test('the check notes what it went through, and the commit asks before running i
   const [check, hook] = await Promise.all(['scripts/check-ui.mjs', '.githooks/pre-commit'].map(read));
   assert.ok(check.includes("import { fingerprint, notePassed } from './check-ui-passed.mjs';"));
   // Read before the browser is started; noted only when every step passed, never by a measure of fluidity.
-  assert.match(check, /const CHECKED = await fingerprint\(\)\.catch\(\(\) => null\);/);
+  assert.match(check, /const CHECKED = process\.env\.MOODIX_CHECK_SERVEUR \? null : await fingerprint\(\)\.catch\(\(\) => null\);/);
   // (0.6.877) Nor after a measure of the styles or of the rules: neither is the check a commit asks for.
   assert.match(check, /if \(!FLUIDITY && !STYLES && !RULES && CHECKED\) await notePassed\(CHECKED\);\n {2}await finish\(0\);\n\} catch/);
   assert.match(hook, /node scripts\/check-ui-passed\.mjs \|\| node scripts\/check-ui\.mjs \|\| exit 1/);
-  // What must be installable is still checked at each commit.
-  assert.match(hook, /\nnode scripts\/check-update\.mjs \|\| exit 1\n/);
+  // Le contrôle du paquet est celui de l'installeur qui l'ouvrira.
+  assert.match(hook, /cargo test .* -p moodix-setup --lib \|\| exit 1/);
+});
+
+test('le contrôle utilise le programme Rust même sans le serveur historique', async () => {
+  const [check, stamp, hook] = await Promise.all(['scripts/check-ui.mjs', 'scripts/check-ui-passed.mjs', '.githooks/pre-commit'].map(read));
+  for (const source of [check, stamp]) assert.doesNotMatch(source, /(?:from |import\()['"]\.\.\/lib\//);
+  assert.doesNotMatch(check, /createApplication|\.\.\/server\.mjs/);
+  assert.match(check, /MOODIX_COFFRE: 'memoire'/);
+  assert.match(check, /MOODIX_CONFIGURATION: join\(data, 'configuration'\)/);
+  assert.match(check, /'--models-dir', join\(data, 'models'\)/);
+  assert.match(check, /essai\/studio/);
+  assert.match(hook, /rust\/crates\//);
 });

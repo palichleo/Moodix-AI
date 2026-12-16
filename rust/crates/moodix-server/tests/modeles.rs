@@ -222,7 +222,7 @@ async fn les_telechargements_et_le_jeton_sans_jamais_rendre_le_jeton() {
     arreter(lance).await;
 }
 
-/// Les licences des workflows livrés, comparées à celles que l'ancien code calcule sur les mêmes fichiers
+/// Les licences des workflows livrés, comparées à la dernière réponse de l'ancien serveur
 /// (lib/model-license-list.mjs sur runner/workflows et runner/downloads.json, sans workflow de l'utilisateur).
 #[tokio::test]
 async fn les_licences_sont_celles_de_l_ancien_code() {
@@ -230,23 +230,8 @@ async fn les_licences_sont_celles_de_l_ancien_code() {
     let lance = lancer_sur(&dossier.path().join("data"), &dossier.path().join("models")).await;
     let (statut, licences) = demander(&lance, "GET /api/model-licenses", None).await;
     assert_eq!(statut, 200);
-    let attendu = std::process::Command::new("node")
-        .arg("--input-type=module")
-        .arg("-e")
-        .arg(
-            "import { readFileSync, readdirSync } from 'node:fs';\
-             import { licensesByWorkflow } from './lib/model-license-list.mjs';\
-             const w = readdirSync('runner/workflows').sort().map(f => JSON.parse(readFileSync('runner/workflows/' + f, 'utf8')));\
-             process.stdout.write(JSON.stringify(licensesByWorkflow(w, JSON.parse(readFileSync('runner/downloads.json', 'utf8')))));",
-        )
-        .current_dir(depot())
-        .output();
-    let Some(sortie) = attendu.ok().filter(|sortie| sortie.status.success()) else {
-        eprintln!("node absent : comparaison sautée");
-        arreter(lance).await;
-        return;
-    };
-    let attendu: Value = serde_json::from_slice(&sortie.stdout).unwrap();
+    // Réponse de référence des 18 workflows livrés avant le retrait de l'ancien serveur.
+    let attendu: Value = serde_json::from_str(include_str!("licences.json")).unwrap();
     assert_eq!(licences, attendu);
     assert!(!licences.as_object().unwrap().is_empty());
     arreter(lance).await;

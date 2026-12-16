@@ -11,7 +11,7 @@ jobs:
         node: ['22', '24']
     name: ${{ matrix.os }} / Node ${{ matrix.node }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 8
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -19,4 +19,8 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: ${{ matrix.node }}
+      - name: Préparer les contrôles Rust utilisés par la page
+        run: cargo build --manifest-path rust/Cargo.toml --locked -p moodix-agent --example essais_page
       - run: npm test
+        env:
+          MOODIX_COFFRE: memoire

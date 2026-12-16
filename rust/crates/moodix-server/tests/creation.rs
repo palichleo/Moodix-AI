@@ -65,6 +65,26 @@ async fn arreter(lance: Lance) {
         .unwrap();
 }
 
+#[cfg(debug_assertions)]
+#[tokio::test]
+async fn le_controle_du_studio_voit_les_modeles_livres_sans_les_installer() {
+    let dossier = tempfile::tempdir().unwrap();
+    let lance = lancer_sur(dossier.path()).await;
+    let (statut, studio) = demander(&lance, "POST /api/essai/studio", Some(json!({}))).await;
+    assert_eq!(statut, 200);
+    for verbe in ["create_image", "create_video"] {
+        let modeles = studio["tools"][verbe].as_array().unwrap();
+        assert!(!modeles.is_empty());
+        assert!(modeles.iter().all(|modele| modele.get("unavailable").is_none()));
+    }
+    assert!(!studio["video"].as_array().unwrap().is_empty());
+    assert!(studio.to_string().contains("7158272"));
+    let (statut, reel) = demander(&lance, "GET /api/studio", None).await;
+    assert_eq!(statut, 200);
+    assert_ne!(reel["tools"], studio["tools"]);
+    arreter(lance).await;
+}
+
 #[tokio::test]
 async fn la_maquette_dit_ce_qui_lui_manque_et_refuse_en_mots() {
     let dossier = tempfile::tempdir().unwrap();
