@@ -3,7 +3,7 @@
 Ce document est écrit pour quelqu'un qui n'a pas suivi le chantier : une personne, ou une autre IA. Il dit ce qui est
 fait, ce qui reste, comment vérifier, et les pièges déjà rencontrés.
 
-État au 16/12/2026. Les lignes marquées **EN COURS** étaient en train de se faire au moment d'écrire.
+État final au 16/12/2026. Aucun travail n'est resté en cours.
 
 ## En deux minutes
 
@@ -23,18 +23,18 @@ et un installeur à part existe. La page (`public/`, JavaScript) et le moteur d'
 | Données : base SQLite, reprise de l'ancien dossier sans le modifier | Fait, essayé sur une copie des vraies données |
 | Modèles, téléchargements, placement en mémoire, llama.cpp | Fait |
 | Création d'images, vidéos, sons, objets ; séries ; reprise après une coupure | Fait, essayé sur une RTX 4070 SUPER |
-| Chat : la boucle de l'agent est conduite par le serveur, plus par la page | Fait, sauf une ligne ci-dessous |
+| Chat : la boucle de l'agent est conduite par le serveur, plus par la page | Fait |
 | Modèles distants (ChatGPT, Claude, OpenRouter, autres) ; création cloud | Fait, contre de faux services seulement |
 | Export des bobines avec FFmpeg, vignettes, ondes, ZIP | Fait |
 | Fenêtre (Tauri) et serveur en un seul programme, sans Node | Fait sous Windows |
 | Deux cartes graphiques, une par moteur | Fait, essayé avec de fausses cartes seulement |
 | Installeur : installer, réparer, désinstaller, mises à jour signées | Fait sous Windows et Linux (sans fenêtre) |
-| Nouvel installeur selon la maquette (un seul parcours) | **EN COURS** |
-| Page toujours à la taille de la fenêtre ; ancien parcours d'installation retiré de Moodix | Fait. Ce qui avait changé la taille chez le propriétaire n'est pas connu : à confirmer par un premier lancement depuis l'installeur |
-| Chat : un personnage ou un lieu de la Distribution cité sans image | **EN COURS** |
+| Nouvel installeur selon la maquette (un seul parcours, modèle de chat choisi pendant l'installation) | Fait, essayé pour de vrai sous Windows |
+| Page toujours à la taille de la fenêtre ; ancien parcours d'installation retiré de Moodix | Fait, vérifié sur une installation neuve ouverte par l'installeur |
+| Chat : un personnage mis dans une vidéo sans son image (Moodix la crée et la fait vérifier) | Fait, contre de faux moteurs |
 
-Vérifié à la dernière réunion : 889 essais Rust sous Windows, 885 sous Linux (avant les derniers ajouts), et les 441 étapes
-du contrôle d'interface sur l'ancien ET le nouveau serveur.
+Vérifié à la fin : 892 essais Rust sous Windows, 890 sous Linux, et les 441 étapes du contrôle d'interface sur
+l'ancien ET le nouveau serveur.
 
 Mesuré (ancien → Rust) : ouverture 1,1 → 0,8 s ; mémoire du serveur 116 → 54 Mo ; vitesse de création identique (c'est la
 carte qui travaille).
@@ -57,6 +57,13 @@ carte qui travaille).
 - La voix (son modèle ZONOS3 n'était pas installé) ; un vrai service distant payant.
 
 ### Petits défauts connus
+- Sous Linux, l'installeur a lui-même besoin de WebKitGTK pour s'ouvrir : l'écran « Il manque WebKitGTK » ne peut presque
+  jamais se voir. Le lancer dans un terminal (`--sans-fenetre`) marche sans. À faire : dire la commande dans le terminal
+  quand la fenêtre ne s'ouvre pas.
+- `Boucle::fermer` n'est jamais appelé (sans doute du code mort). Un tour arrêté depuis un autre onglet dit « La connexion a
+  été interrompue. » au lieu de « arrêté ».
+- `lit_une_consigne` laisse peut-être une proposition cloud sans suite jusqu'à son expiration : soupçon, pas vérifié.
+- Remplacer un personnage (SCAIL-2) demande le fichier `clip_tokenizer` : absent du dossier de modèles du propriétaire.
 - L'ancienne suite `npm test` a 8 échecs (`check-ui-passed`, `work-miniature`, `launcher`…) : elle part avec Node.
 - Sans modèle de chat choisi, la boîte dit seulement « Aucun LLM » ; l'explication n'arrive qu'au premier envoi.
 - Le catalogue des modèles de chat à télécharger est vide (`rust/crates/moodix-models/donnees/llm-advice.json`). Piste : les
@@ -72,6 +79,7 @@ carte qui travaille).
 - « Générer » sur une carte qui propose de télécharger un autre modèle fait la vidéo avec le modèle d'avant.
 - Revenir à LTX 2.5 après MiniMax H3 perd la taille tapée et garde le format.
 - Une suite non demandée devenue une nouvelle vidéo perd la graine donnée par le modèle.
+- OpenRouter connecté n'affiche que « Connecté » : l'adresse du compte n'est pas connue.
 
 ### Idée à plus gros gain
 - Moodix pourrait choisir lui-même les outils à montrer au petit modèle local avant de l'appeler : environ 8 700 → 3 100 jetons.
@@ -110,7 +118,9 @@ cargo test --workspace
 cargo deny check                                                                      # licences et failles
 ```
 
-- Fabriquer l'installeur : `node rust/outils/fabriquer.mjs`, résultat dans `rust/target/paquet/`.
+- Fabriquer l'installeur : `node rust/outils/fabriquer.mjs`, résultat dans `rust/target/paquet/`. Le dernier fabriqué est gardé
+  hors git dans `claude_design/reecriture-rust/essai/`. Son dessin est dans `rust/crates/moodix-setup/interface/`, à part de
+  la logique (`pont-essai.js` affiche chaque écran sans rien installer).
 - Essayer l'installeur sans rien écrire chez soi : option `--racine-essai <dossier>`.
 - Contrôle d'interface sur le serveur Rust : `MOODIX_CHECK_SERVEUR=<programme moodix> MOODIX_CHECK_NO_GPU=1 node scripts/check-ui.mjs`
   (compilation de mise au point obligatoire).
