@@ -261,3 +261,49 @@ export function setupGlassSelects(root) {
     for (const record of records) for (const added of record.addedNodes) if (added.nodeType === 1) all(added);
   }).observe(root, { subtree: true, childList: true });
 }
+
+/**
+ * One question asked by a list of glass against `anchor`: its choices ({ id, label, title }), `chosen` first under the
+ * keys. Resolves with the id chosen, null when it is closed (Échap, a press beside it).
+ */
+export function askMenu({ node, anchor, label, choices, chosen = '' }) {
+  return new Promise(resolve => {
+    const menu = node('div', 'glass-menu studio-take-menu');
+    menu.setAttribute('role', 'menu');
+    menu.setAttribute('aria-label', label);
+    const beside = event => menu.contains(event.target) || end(null);
+    const end = id => {
+      document.removeEventListener('pointerdown', beside, true);
+      closePopup(menu);
+      menu.remove();
+      anchor?.focus?.({ preventScroll: true });
+      resolve(id);
+    };
+    const items = choices.map(choice => {
+      const item = node('button', 'glass-menu-item', choice.label);
+      item.type = 'button';
+      item.setAttribute('role', 'menuitem');
+      if (choice.title) item.title = choice.title;
+      item.onclick = () => end(choice.id);
+      return item;
+    });
+    menu.append(...items);
+    menu.onkeydown = event => {
+      const at = items.indexOf(document.activeElement),
+        step = { ArrowDown: 1, ArrowUp: items.length - 1 }[event.key];
+      if (event.key === 'Escape' || event.key === 'Tab') {
+        event.preventDefault();
+        event.stopPropagation();
+        end(null);
+      } else if (step) {
+        event.preventDefault();
+        event.stopPropagation();
+        items[(at + step) % items.length].focus();
+      }
+    };
+    (anchor?.closest?.('dialog') ?? document.body).append(menu);
+    openPopup(menu, anchor, { align: 'start' });
+    document.addEventListener('pointerdown', beside, true);
+    (items[choices.findIndex(choice => choice.id === chosen)] ?? items[0])?.focus();
+  });
+}

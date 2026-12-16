@@ -15625,3 +15625,42 @@ test('a proposal of an image keeps the cases of the panel as they are, « Image 
     page.restore();
   }
 });
+
+test('a proposal with a model that takes no image to change keeps its case in its place, greyed', async () => {
+  const { request } = proposalOf(),
+    size = { width: 1024, height: 1024 },
+    edit = { id: 'e', name: 'Edit', roles: { source: { count: 1, media: ['image'] } }, limits: sizes, size, settings: [] },
+    krea = { id: 'k', name: 'Krea 2', roles: {}, limits: sizes, size, settings: [] };
+  Object.assign(request, { tool: 'create_image', mediaType: 'image', workflowName: 'Krea 2', workflowId: 'k' });
+  request.call.function = { name: 'create_image', arguments: '{"workflow":"k"}' };
+  request.plan.parameters = { prompt: 'Un chat', width: 1024, height: 1024, seed: 7 };
+  request.plan.editable.parameters = [];
+  const page = await studioPage({ create_image: [edit, krea] });
+  const words = () => page.body.find('studio-sources').flatMap(row => row.find('studio-piece-word')).map(item => item.textContent);
+  try {
+    page.mode('image');
+    const usual = words(),
+      answer = page.studio.propose(request, new AbortController().signal);
+    await settle();
+    assert.equal(usual.length, 1);
+    assert.deepEqual(words(), usual);
+    page.studio.decline();
+    assert.equal(await answer, 'deny');
+  } finally {
+    page.restore();
+  }
+});
+
+test('the resolution chosen for Animer: the size of that step in the format of the proposal', async () => {
+  const { clip, request } = proposalOf(),
+    page = await studioPage({ create_video: [clip] });
+  try {
+    const edits = await page.studio.resolutionEdits(request, '720p');
+    assert.ok(edits.height >= 660 && edits.height <= 780, JSON.stringify(edits));
+    assert.ok(edits.width > edits.height);
+    assert.equal(edits.stage, 'final');
+    assert.equal(await page.studio.resolutionEdits(request, '480p'), null, 'made so already');
+  } finally {
+    page.restore();
+  }
+});

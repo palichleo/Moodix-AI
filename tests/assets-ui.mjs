@@ -1551,8 +1551,14 @@ test('(0.6.612) Animer from the window: its round fills, its take heads the fil 
   assert.equal(bars()[0].marks.has('is-making'), true);
   assert.equal(bars()[1].marks.has('is-shown'), true);
   assert.equal(cardsOf($)['-1'], 'vide');
+  // (16/12) Carried to it as it begins: its step over what it has so far; the square of the image comes back to it, its
+  // own goes there again.
+  const live = () => $('media-zone').children.find(item => item.className === 'media-live');
+  assert.deepEqual([live().hidden, live().children.at(-1).textContent], [false, 'Génération… · 50 %']);
+  bars()[1].onclick();
+  assert.equal(live().hidden, true);
   bars()[0].onclick();
-  assert.equal(notices.at(-1), 'Cette prise est en cours.');
+  assert.equal(live().hidden, false);
   animate.onclick();
   await tick();
   assert.equal(notices.at(-1), 'Animation en cours.');

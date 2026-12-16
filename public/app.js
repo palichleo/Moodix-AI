@@ -60,7 +60,7 @@ import { setupModelChoice } from './model-choice.mjs';
 import { setupPromptExamples } from './prompt-examples.mjs';
 import { runSeries } from './image-series.mjs';
 import { missingFileCard } from './missing-file.mjs';
-import { setupGlassSelects } from './glass-menu.mjs';
+import { askMenu, setupGlassSelects } from './glass-menu.mjs';
 import { reflection, thoughtTime } from './reflection.mjs';
 import { filmSummary, saysGo, saysYes } from './studio-explain.mjs';
 import { outputActions } from './output-actions.mjs';
@@ -6981,9 +6981,28 @@ function windowMakeHeld(kind) {
  * (`onProgress`). Animer first brings the chat model back when the Studio let it go: it writes the prompt from the
  * image. Resolves with the take made, null when nothing was made (stopped); a refusal is thrown in the user's words.
  */
+const ANIMATE_KEY = 'moodix-animer-resolution';
+async function askAnimateResolution() {
+  const chosen = await askMenu({
+    node,
+    anchor: document.activeElement,
+    label: 'Résolution de la vidéo',
+    chosen: localStorage.getItem(ANIMATE_KEY) || '720p',
+    choices: [
+      { id: '480p', label: '480p · rapide' },
+      { id: '720p', label: '720p' },
+      { id: '1080p', label: '1080p · plus long' },
+    ],
+  });
+  if (chosen) localStorage.setItem(ANIMATE_KEY, chosen);
+  return chosen;
+}
 async function makeFromWindow(kind, record, index, { onProgress = () => {} } = {}) {
   const held = windowMakeHeld(kind);
   if (held) throw Error(held);
+  // Animer: its resolution first (it was always made as a small draft), the last one chosen under the keys.
+  const resolution = kind === 'animate' ? await askAnimateResolution() : '';
+  if (resolution === null) return null;
   const talkId = record.conversationId;
   if (!talkId) throw Error('Cette prise n’est dans aucune conversation.');
   // Its turn: what is under way ends first, the page stays free meanwhile.
@@ -7011,7 +7030,7 @@ async function makeFromWindow(kind, record, index, { onProgress = () => {} } = {
         updateControls();
       });
     }
-    const proposal = await (
+    let proposal = await (
       await api(
         kind === 'animate' ? 'tools/animate' : 'tools/remake',
         { conversationId: talkId, project: state.projectId || 'inbox', id: record.id, ...(index ? { index } : {}) },
@@ -7020,6 +7039,11 @@ async function makeFromWindow(kind, record, index, { onProgress = () => {} } = {
     ).json();
     if (proposal.missing)
       throw Error(`${proposal.workflowName || 'Son modèle'} n’est pas sur cet ordinateur : téléchargez-le d’abord.`);
+    const edits = resolution ? await studioUI.resolutionEdits(proposal, resolution) : null;
+    if (edits)
+      proposal = await (
+        await api('tools/revise', { requestId: proposal.requestId, approvalToken: proposal.approvalToken, edits }, { signal })
+      ).json();
     const result = await runInStudio(proposal, { signal, conversationId: talkId, onProgress });
     if (result.record || result.failed) state.status = await (await api('status')).json();
     if (result.record) return result.record;

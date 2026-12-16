@@ -33,6 +33,7 @@ import { tintOf } from './thumbnails.mjs';
 import { layoutCaption } from './layout-boxes.mjs';
 import { wholeWhenCut } from './help-tips.mjs';
 import { markdownToHtml } from './markdown.mjs';
+import { livePreview } from './live-preview.mjs';
 import { CARD_LIGHT, cardLightPixels, channelsOf, glowMask, lightTint, paintLight } from './media-light.mjs';
 import { details, essentials, fileWord, hasPrompt, recordSeconds } from './media-details.mjs';
 import { remakeHeld } from './take-remake.mjs';
@@ -775,7 +776,8 @@ export function setupMediaWindow({
     }
     element.onclick = () => {
       // (0.6.612) The take being made: nothing to show yet.
-      if (entry.making) return void notice('Cette prise est en cours.');
+      if (entry.making) return void showLive(true);
+      if (entry.key === shown?.key) showLive(false);
       if (entry.key === shown?.key || !thread) return;
       const at = thread.entries.findIndex(item => item.key === entry.key);
       show(entry, undefined, { by: at < thread.at ? -1 : 1 });
@@ -1165,10 +1167,9 @@ export function setupMediaWindow({
     flux.append(ring.element);
     ring.set(Math.max(0.04, making.fraction || 0));
     chip.append(flux, node('span', 'media-chain-number', ''), node('span', 'media-chain-role', role));
-    chip.setAttribute('aria-disabled', 'true');
-    chip.title = 'Prise en cours · ' + role;
+    chip.title = 'Voir la prise en cours · ' + role;
     chip.setAttribute('aria-label', `Prise en cours (${role})`);
-    chip.onclick = () => notice('Cette prise est en cours.');
+    chip.onclick = () => showLive(true);
     givenRing = ring;
     return chip;
   }
@@ -1315,6 +1316,7 @@ export function setupMediaWindow({
   function show(entry, blob, { by = 0, zoom = false } = {}) {
     const { record, index } = entry;
     clean();
+    showLive(false);
     const version = viewVersion,
       media = mediaOf(record),
       output = record.outputs?.[index] ?? {},
@@ -2285,6 +2287,24 @@ export function setupMediaWindow({
    * shows the round that fills, its take heads its conversation in the fil in the colours of Flux until it is made
    * and listed in its place. Made or not, the window is free again; a refusal is said in the bubble of the page.
    */
+  // The take being made, seen as it comes, in the place of the one shown: what the generator has so far over the colours
+  // of Flux, its step and how far it is. Its square of the fil goes to it, the square of the take shown comes back.
+  const live = { layer: null, picture: null, step: null };
+  function showLive(on) {
+    if (on && making) {
+      if (!live.layer) {
+        live.layer = node('div', 'media-live');
+        live.step = node('p', 'media-live-step');
+        live.step.setAttribute('role', 'status');
+        live.layer.append(live.step);
+        live.picture = livePreview(node, live.layer);
+      }
+      const zone = $('media-zone');
+      if (live.layer.parentNode !== zone) zone.append(live.layer);
+      live.step.textContent = making.step || 'En attente…';
+    }
+    if (live.layer) live.layer.hidden = !(on && making);
+  }
   async function make(kind, record, index) {
     const key = takeKey(record, index);
     making = { kind, key, conversationId: record.conversationId, project: projectOf(record), fraction: 0 };
@@ -2292,8 +2312,15 @@ export function setupMediaWindow({
     let made = null;
     try {
       made = await actions.make(kind, record, index, {
-        onProgress: (label, fraction) => {
-          if (making?.key !== key || !Number.isFinite(fraction)) return;
+        onProgress: (label, fraction, preview) => {
+          if (making?.key !== key) return;
+          const begins = !making.step;
+          making.step = (label || 'En cours') + (Number.isFinite(fraction) ? ` · ${Math.round(fraction * 100)} %` : '');
+          // Carried to it as it begins, if its image is still the one looked at.
+          if (begins && shown && takeKey(shown.record, shown.index) === key) showLive(true);
+          if (live.step) live.step.textContent = making.step;
+          if (preview) live.picture?.show(preview);
+          if (!Number.isFinite(fraction)) return;
           making.fraction = fraction;
           paintActions();
           givenRing?.set(Math.max(0.04, fraction));
@@ -2304,6 +2331,8 @@ export function setupMediaWindow({
     } finally {
       const done = making;
       making = null;
+      showLive(false);
+      live.picture?.clear();
       // Its project and its conversation read again: the take made comes in the place of its bar.
       projects.delete(done.project);
       loose.delete(done.conversationId);

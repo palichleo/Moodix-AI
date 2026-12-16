@@ -27880,3 +27880,38 @@ body:not([data-view='studio'], [data-view='library'], [data-take]) #top #top-age
     white-space: nowrap;
   }
 }
+/* La prise en cours, vue dans la fenêtre des prises à la place de celle d'où elle vient. */
+#original-dialog .media-live {
+  position: absolute;
+  z-index: 6;
+  inset: 0;
+  overflow: hidden;
+  background: linear-gradient(120deg, rgb(48, 77, 37), rgb(100, 83, 32), rgb(37, 48, 104), rgb(77, 37, 96), rgb(48, 77, 37));
+  background-size: 300% 300%;
+  animation: media-flux 9s linear infinite;
+}
+#original-dialog .media-live[hidden] {
+  display: none;
+}
+#original-dialog .media-live > .live-preview {
+  z-index: 0;
+  object-fit: contain;
+}
+#original-dialog .media-live.has-preview > .live-preview {
+  opacity: 1;
+}
+#original-dialog .media-live-step {
+  position: absolute;
+  z-index: 1;
+  bottom: 18px;
+  left: 50%;
+  margin: 0;
+  padding: 8px 14px;
+  background: rgba(12, 12, 11, 0.78);
+  color: var(--ink);
+  font: 400 13px/1.2 var(--font-mono);
+  transform: translateX(-50%);
+}
+:root[data-motion='fige'] #original-dialog .media-live {
+  animation-play-state: paused;
+}

@@ -3310,6 +3310,21 @@ export function setupStudio({
         );
       }
     }
+    if (answering() && proposal.hadSource && !workflow.roles?.source) {
+      const label = ROLES.source;
+      labels.push(label);
+      row.append(
+        slot(workflow, 'source', 0, {
+          label,
+          word: WORDS.source ?? label,
+          add: label,
+          tip: label,
+          picto: PICTO.source ?? 'image',
+          placeholder: true,
+          off: `${workflow.name} ne prend pas d’image à modifier.`,
+        }),
+      );
+    }
     // A character put in a video: the video, then who is drawn in it, side by side.
     if (workflow.follows && takesImages(workflow, 'reference')) {
       const draft = drafts[mode];
@@ -7126,6 +7141,10 @@ export function setupStudio({
       const mine = {
         request,
         mode: target,
+        // The case of the image to change that the panel had: kept in its place, greyed, when this model has none.
+        hadSource:
+          target === 'image' &&
+          Boolean((offered('create_image').find(item => item.id === drafts.image.workflow) ?? offered('create_image')[0])?.roles?.source),
         values: null,
         signal,
         // What Moodix AI understood, at the top of the screen, and its prompt folded under it, until
@@ -12136,6 +12155,25 @@ export function setupStudio({
     act: (record, id) => actFromAfar(record, id),
     // (0.6.260) Why that page cannot open now ('' when it can): asked there before the Chat is left.
     // (0.6.466) Nor between two requests of its queue.
+    /**
+     * What makes the video of `request` (a proposal of Animer) at the resolution `id` (« 720p »), in its format: the
+     * edits of its revision, null when it is already so or its model does not make it.
+     */
+    async resolutionEdits(request, id) {
+      await open().catch(() => {});
+      const { width, height } = request.plan?.parameters ?? {},
+        workflow = offered('create_video').find(item => item.id === (request.workflowId ?? request.plan?.workflowId)) ??
+          offered('create_video').find(item => item.name === request.workflowName),
+        format = nearestFormat(width, height)?.id,
+        // (A video, whatever the page in hand.)
+        size = workflow && format ? resolutionSizeFor({ ...workflow, media: 'video' }, format, id) : null,
+        [wide, high] = typeof size === 'string' ? size.split('x').map(Number) : [size?.width, size?.height];
+      if (!(wide > 0 && high > 0) || (wide === width && high === height)) return null;
+      const stage = stageOf(workflow, `${wide}x${high}`),
+        edits = { width: wide, height: high };
+      if (stage && stage !== request.plan?.stage && request.plan?.editable?.stages?.includes(stage)) edits.stage = stage;
+      return edits;
+    },
     finishBlocked: () =>
       working || chaining ? whyNot() || BUSY_HERE : proposal ? 'Moodix AI est en train de proposer' : '',
     conversationChanged,
