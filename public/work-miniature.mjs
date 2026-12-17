@@ -1,5 +1,5 @@
-import { fluxStart, takeFlux } from './take-flux.mjs';
-import { livePreview } from './live-preview.mjs';
+import { fluxStart } from './take-flux.mjs';
+import { liveTake } from './live-preview.mjs';
 import { generationTime, takeTime } from './generation-time.mjs';
 
 /**
@@ -53,8 +53,8 @@ export function setupMiniature({
   onOpenQueue = () => {},
   onRecover = () => {},
   storage = globalThis.localStorage,
-  makeFlux = takeFlux,
-  makePreview = livePreview,
+  makeFlux,
+  makePreview,
 } = {}) {
   const root = node('aside', 'work-mini'),
     back = node('button', 'work-mini-back'),
@@ -130,7 +130,6 @@ export function setupMiniature({
     stillAt = '',
     request = null,
     flux = null,
-    live = null,
     // Somewhere to be put back when the Paramètres close (`place`).
     corner = null;
   let folded = false;
@@ -161,17 +160,12 @@ export function setupMiniature({
   /** The Flux of the take in progress, in the frame, from the picture so far (as the card's). */
   function startFlux(asked) {
     stopFlux();
-    flux = makeFlux?.(frame, { node }) ?? null;
-    live = makePreview?.(node, frame, { onLoad: image => flux?.source(image) }) ?? null;
-    const start = fluxStart(asked?.plan?.references);
-    if (start) flux?.source(start);
-    else flux?.neutral();
-    flux?.visible(shown);
+    flux = liveTake(node, frame, { start: fluxStart(asked?.plan?.references), makeFlux, makePreview });
+    flux.visible(shown);
   }
   function stopFlux() {
     flux?.stop();
-    live?.clear();
-    flux = live = null;
+    flux = null;
   }
   function paint() {
     const making = phase === 'making' || phase === 'waiting',
@@ -466,11 +460,8 @@ export function setupMiniature({
       if (phase !== 'making') startFlux(asked);
       phase = 'making';
       stageText = event.text || stageText || 'Génération…';
-      if (Number.isFinite(event.fraction)) {
-        fraction = event.fraction;
-        flux?.progress(fraction);
-      }
-      if (event.preview) live?.show(event.preview);
+      if (Number.isFinite(event.fraction)) fraction = event.fraction;
+      flux?.update(event);
     } else if (event.type === 'time') {
       // Its card's count (generation-ui.mjs), each second: drawn while it is made.
       timeText = String(event.text ?? '');

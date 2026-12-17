@@ -5731,7 +5731,7 @@ async function makeFromWindow(kind, record, index, { onProgress = () => {} } = {
       await closeChat();
       await revealStudio();
       if (signal.aborted || !shownHere(talkId)) return null;
-      following = studioUI.followAgain(null, { animate: true });
+      following = studioUI.followAgain(null, { animate: { record, index } });
       if (!following) throw Error(studioUI.finishBlocked() || 'Attendez la fin de la génération en cours.');
       onProgress = studioUI.follow;
       onProgress('Moodix AI regarde l’image…', null);

@@ -299,7 +299,7 @@ export function showTakeLight(key, picture = null, { root = globalThis.document 
     held = null;
     return void show(newestLight, root, { fade: true });
   }
-  if (held === key) return;
+  if (held === key && (!picture || takeLights.has(key))) return;
   held = key;
   show(prepareTakeLight(key, picture, root.ownerDocument ?? root), root, { fade: true });
 }
@@ -313,6 +313,7 @@ export function prepareTakeLight(key, picture, doc = globalThis.document) {
   } catch {
     // A picture that cannot be read: no light for it.
   }
+  if (!light) return null;
   takeLights.set(key, light);
   if (takeLights.size > 24) takeLights.delete(takeLights.keys().next().value);
   return light;

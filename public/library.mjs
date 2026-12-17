@@ -36,6 +36,7 @@ import { choiceBar, choiceChange, choicePressed, downloadTakes } from './take-ch
 import { healThumbnail, missingThumbnail, pictureLook, sendColors, tintOf } from './thumbnails.mjs';
 import { takeSeconds } from './take-length.mjs';
 import { layoutCaption } from './layout-boxes.mjs';
+import { filmStrip, completeStrip, posterOf, stripRatio } from './reel-pictures.mjs';
 import { reelNameFound, takeFound } from './montage-model.mjs';
 import { OBJECT_KIND } from './objects.mjs';
 import { dateWord, hasPrompt, shortModel } from './media-details.mjs';
@@ -148,12 +149,6 @@ export const NARROWEST = 64,
 // (0.6.841) These sizes are those of the tile of a take, the same in the Studio (take-tile.mjs).
 /** (0.6.622) A sound: a square tile (its wave and its bars: take-tile.mjs). */
 const SOUND = 1;
-/**
- * (0.6.622) A bobine: a strip of film with three of its pictures, square, as high as the row but 10 px above and under
- * them (its holes), 3 px apart, 6 px from its ends. (0.6.830) At the height of the rows as they are now.
- */
-const REEL_PICTURES = 3,
-  reelRatio = row => (REEL_PICTURES * (row - 20) + (REEL_PICTURES - 1) * 3 + 12) / row;
 /** (0.6.622) The fiche of a take: half a second under the pointer, 320 px wide. */
 const FICHE_MS = 500,
   FICHE = 320;
@@ -493,6 +488,7 @@ export function setupLibrary({
     search.value = '';
     search.oninput();
   };
+  const takesById = new Map();
   let runs = [],
     // (0.6.154) The bobines put in the Archives, of every project: { id, name, format, project, archived }.
     bobines = [],
@@ -1067,29 +1063,12 @@ export function setupLibrary({
   // (0.6.444) And when the bobine its click opens changes: its length, its takes, its format (the width of its card),
   // said by the server of the bobine as it is now (lib/montages.mjs `archivedSummary`).
   const reelKey = bobine =>
-    ['bobine', bobine.project, bobine.id, bobine.archived.at, bobine.name, bobine.format, ...reelPictures(bobine)]
+    ['bobine', bobine.project, bobine.id, bobine.archived.at, bobine.name, bobine.format, ...reelPictures(bobine).map(record => posterOf(record) || takeId(record))]
       .concat(bobine.archived.seconds, bobine.archived.plans)
       .join('|');
-  /**
-   * The picture of a take a bobine names, if it is still among the creations: (0.6.622) its thumbnail only, never its
-   * file in the sheet (an image without one was put there whole).
-   */
-  const reelPicture = source => {
-    const run = runs.find(
-      run =>
-        run.id === source.runId &&
-        run.conversationId === source.conversationId &&
-        (run.outputIndex ?? 0) === (source.output ?? 0),
-    );
-    return (run && outputOf(run).thumbUrl) || '';
-  };
-  /** The pictures of the first three takes of a bobine, as its strip shows them ('' : an empty frame). */
-  const reelPictures = bobine => bobine.archived.pictures.slice(0, 3).map(reelPicture);
-  /**
-   * (0.6.622, maquette D1) A bobine kept in the Archives: a strip of film, perforated along it, with three of its
-   * pictures (an empty frame for a take without one), and at its foot « ▤ its name · its length ». A click opens it
-   * again in the Studio. It is not a take: no number, no star, no fiche.
-   */
+  const reelPictures = bobine => bobine.archived.pictures
+    .map(source => takesById.get(`${source.conversationId}/${source.runId}/${source.output ?? 0}`))
+    .filter(Boolean);
   function reel(bobine, key = reelKey(bobine)) {
     let kept = cards.get(key);
     if (kept) {
@@ -1101,23 +1080,13 @@ export function setupLibrary({
     const { archived } = bobine,
       card = node('article', 'library-tile is-bobine'),
       pick = node('button', 'library-pick'),
-      strip = node('span', 'library-reel'),
+      records = reelPictures(bobine),
+      pictures = records.map(posterOf).filter(Boolean),
+      strip = filmStrip(node, 'library-reel', pictures),
       count = archived.plans + (archived.plans > 1 ? ' prises' : ' prise'),
       length = lengthText(archived.seconds);
     card.dataset.media = 'bobine';
     card.dataset.id = bobine.id;
-    strip.setAttribute('aria-hidden', 'true');
-    const urls = reelPictures(bobine);
-    for (let at = 0; at < REEL_PICTURES; at++) {
-      const url = urls[at] ?? '';
-      if (!url) {
-        strip.append(node('span', 'library-reel-blank'));
-        continue;
-      }
-      const picture = node('img');
-      Object.assign(picture, { alt: '', loading: 'lazy', decoding: 'async', src: url });
-      strip.append(picture);
-    }
     // (0.6.923) At its bottom left, as the label of a sound: its pictogram, its name and its length, over the shadow of
     // its foot (take-tile.mjs, shadeOf).
     const said = node('span', 'library-type is-reel');
@@ -1135,7 +1104,7 @@ export function setupLibrary({
     pick.onclick = () => void (choosing() || openBobine?.({ project: bobine.project, id: bobine.id }));
     pick.append(strip);
     card.append(pick, shadeOf(node), said);
-    kept = { card, pick, key };
+    kept = { card, pick, key, records, lacks: pictures.length < records.length };
     cards.set(key, kept);
     owners.set(card, kept);
     return kept;
@@ -1570,7 +1539,7 @@ export function setupLibrary({
       return paintWaiting();
     }
     // (A bobine: its strip as high as the rows.)
-    for (const item of model) if (item.bobine) item.ratio = reelRatio(row);
+    for (const item of model) if (item.bobine) item.ratio = stripRatio(row, item.pictures);
     relayout(false, null, spot);
   }
   zoom.oninput = () => zoomTo(Number(zoom.value));
@@ -1752,6 +1721,14 @@ export function setupLibrary({
   async function make(kept, job) {
     // (0.6.622) A sound: its wave, read by the server from its file.
     if (kept.media === 'audio') return readWave(kept);
+    if (kept.records) {
+      // Même file d'attente et même limite de décodage que les vignettes des prises.
+      const urls = await completeStrip(kept.records, (record, index) => thumbnail(api, record, index));
+      kept.pick.replaceChildren(filmStrip(node, 'library-reel', urls));
+      kept.lacks = urls.length < kept.records.length;
+      if (!kept.lacks) watching?.unobserve(kept.card);
+      return;
+    }
     const record = kept.record,
       at = record.outputIndex ?? 0;
     if (job === 'heal') {
@@ -2050,7 +2027,8 @@ export function setupLibrary({
     model = [];
     for (const { at, record, bobine } of dated) {
       if (bobine) {
-        model.push({ key: reelKey(bobine), bobine, date: at, ratio: reelRatio(row) });
+        const pictures = reelPictures(bobine).length;
+        model.push({ key: reelKey(bobine), bobine, date: at, pictures, ratio: stripRatio(row, pictures) });
         continue;
       }
       const id = piles.get(takeId(record)),
@@ -2159,6 +2137,8 @@ export function setupLibrary({
       const result = await (await api('library?images=0' + open)).json();
       if (asked !== version) return;
       runs = byTake(result.runs ?? []);
+      takesById.clear();
+      for (const run of runs) takesById.set(takeId(run), run);
       bobines = (result.bobines ?? []).filter(bobine => bobine?.archived);
       failed = '';
     } catch (error) {

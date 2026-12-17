@@ -105,7 +105,7 @@ test('the pieces of a tile: its picture, its shadows, its number with the pictog
     'library-number',
     'library-foot',
   ]);
-  assert.deepEqual([image.kind.hidden, image.kind.children], [true, []]);
+  assert.deepEqual([image.kind.hidden, image.kind.children.map(child => child.className)], [false, ['icon-pl-image', 'icon-pl-image']]);
   // A sound has no picture: its name and its wave (40 bars) between its number and its foot, the wave and its length
   // at the left of its foot.
   const sound = takeTile({ node, icon, media: 'audio', sound: { name: 'Vagues', length: '03.00 S' } });
@@ -134,12 +134,12 @@ test('the pieces of a tile: its picture, its shadows, its number with the pictog
   assert.equal(takeTile({ node, icon, media: 'image', still: true }).pick.tag, 'span');
 });
 
-test('(0.6.923) the pictogram of its kind: a clip, an object, a character (its sheet too), a place; none for an image or a sound', () => {
+test('(0.6.923) the pictogram of its kind: a clip, an object, a character (its sheet too), a place; an image, and a sound labelled at the foot', () => {
   assert.deepEqual(
     [['video'], ['object'], ['image'], ['audio'], ['image', 'character'], ['image', 'sheet'], ['image', 'place']].map(([media, cast]) =>
       kindOf(media, cast),
     ),
-    ['pl-video', 'pl-3d', '', '', 'pl-perso', 'pl-perso', 'pl-lieu'],
+    ['pl-video', 'pl-3d', 'pl-image', '', 'pl-perso', 'pl-perso', 'pl-lieu'],
   );
   // The Distribution of its project makes an image a character, then a place, then nobody's: its pictogram follows,
   // painted alone (the tile is not drawn again), the same drawing not painted twice.
@@ -153,7 +153,7 @@ test('(0.6.923) the pictogram of its kind: a clip, an object, a character (its s
   castKind(kept, 'place', { icon: counted });
   assert.deepEqual([kept.card.dataset.cast, kept.kind.children.map(child => child.className), drawn], ['place', ['icon-pl-lieu', 'icon-pl-lieu'], ['pl-perso', 'pl-perso', 'pl-lieu', 'pl-lieu']]);
   castKind(kept, '', { icon: counted });
-  assert.deepEqual(['cast' in kept.card.dataset, kept.kind.hidden, kept.kind.children], [false, true, []]);
+  assert.deepEqual(['cast' in kept.card.dataset, kept.kind.hidden, kept.kind.children.map(child => child.className)], [false, false, ['icon-pl-image', 'icon-pl-image']]);
 });
 
 test('what a tile writes of a sound: the first line of its prompt, its length as everywhere', () => {

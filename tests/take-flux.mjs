@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fluxStart, takeFlux } from '../public/take-flux.mjs';
+import { liveTake } from '../public/live-preview.mjs';
 
 // The Flux of a take in progress (capture 13): when it draws, and what it leaves behind.
 // What was drawn from a picture (not from another canvas), and from the field of the room (320 × 180).
@@ -166,6 +167,42 @@ test('with reduced motion, one still image: the picture blurred, drawn again onl
   flux.progress(0.5);
   assert.equal(browser.frames.size, 1, 'the progress drawn once');
   flux.stop();
+});
+
+test('la prévisualisation animée remplace le départ même si celui-ci finit de charger après elle', () => {
+  const browser = page(), box = frame();
+  let delayed;
+  browser.win.Image = class {
+    set src(url) {
+      Object.assign(this, { address: url, naturalWidth: 10, naturalHeight: 10, complete: true });
+      delayed = () => this.onload();
+    }
+  };
+  box.prepend = child => {
+    child.parentNode = box;
+    box.children.unshift(child);
+  };
+  const make = (tag, name) => tag === 'canvas' ? node(tag, name) : {
+    className: name, setAttribute() {}, remove: Canvas.prototype.remove,
+    complete: true, naturalWidth: 96, naturalHeight: 54,
+  };
+  const take = liveTake(make, box, { start: '/debut', win: browser.win });
+  take.update({ fraction: 0.3, preview: '/premiere' });
+  const image = box.children[0];
+  image.onload();
+  delayed();
+  assert.deepEqual(box.children.map(child => child.className), ['live-preview', 'take-flux']);
+  drawn.length = 0;
+  browser.draw(1000);
+  assert.deepEqual([...new Set(drawn.map(picture => picture.src))], ['/premiere']);
+  take.update({ fraction: 0.8, preview: '/suivante' });
+  image.onload();
+  drawn.length = 0;
+  browser.draw(2000);
+  assert.deepEqual([...new Set(drawn.map(picture => picture.src))], ['/suivante']);
+  take.stop();
+  assert.deepEqual(box.children, []);
+  assert.equal(browser.frames.size + browser.timers.size, 0);
 });
 
 test('a later picture wins over an earlier one still loading', async () => {

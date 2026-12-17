@@ -14,6 +14,20 @@ fn prise(n: u32) -> Value {
     json!({ "conversationId": C, "runId": id(n), "output": 0 })
 }
 
+#[test]
+fn toutes_les_prises_de_la_bobine_sont_visibles_dans_les_deux_listes() {
+    let mut bobine = film();
+    bobine["plans"] = json!([
+        {"source": prise(12)}, {"source": prise(14)}, {"prompt": "à créer"},
+        {"source": prise(9)}, {"source": prise(14)}, {"source": prise(16)}
+    ]);
+    bobine["archived"] = json!({"at": "2026-11-20T03:00:00.000Z"});
+    let carte = super::resume(bobine.as_object().unwrap());
+    let attendues = json!([prise(12), prise(14), prise(9), prise(14), prise(16)]);
+    assert_eq!(carte["pictures"], attendues);
+    assert_eq!(carte["archived"]["pictures"], attendues);
+}
+
 fn film() -> Value {
     let mut bobine = modele::nouvelle("Le pêcheur à l’aube", "16:9", &id(900), "2026-11-20T03:00:00.000Z").unwrap();
     bobine.insert(

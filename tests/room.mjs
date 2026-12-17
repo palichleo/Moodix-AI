@@ -158,6 +158,31 @@ test('(0.6.912) the light of the take the window shows comes in a fade, the newe
   assert.deepEqual(seen(), ['lueur', '']);
 });
 
+test('la vidéo éclaire la pièce même après une vignette absente ou illisible', async () => {
+  const { root, pairs } = fakeRoom();
+  const key = 'video-tardive';
+  showTakeLight(key, null, { root });
+  root.createElement = () => { throw Error('vignette indisponible'); };
+  showTakeLight(key, {}, { root });
+  const image = (w, h) => ({ data: new Uint8ClampedArray(w * h * 4).fill(160) });
+  const draws = [];
+  root.createElement = () => ({
+    getContext: () => ({
+      drawImage: picture => draws.push(picture),
+      getImageData: (x, y, w, h) => image(w, h),
+      createImageData: image, putImageData() {},
+    }),
+    toDataURL: () => 'lumière vidéo',
+  });
+  const video = { videoWidth: 720, videoHeight: 1280 };
+  showTakeLight(key, video, { root });
+  showTakeLight(key, video, { root });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.deepEqual(draws, [video]);
+  assert.ok(pairs['.room-glow'].some(image => !image.marks.has('is-off') && image.src === 'lumière vidéo'));
+  showTakeLight(null, null, { root });
+});
+
 test('the room reads the surviving picture when the first file of its batch disappears', async t => {
   const requested = [];
   const original = Object.getOwnPropertyDescriptor(globalThis, 'Image');

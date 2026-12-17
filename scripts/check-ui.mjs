@@ -422,7 +422,7 @@ const STUDIO_LAYOUT = `(async () => {
       }
       // Scrolled out of sight in its block: reached by scrolling it, not here.
       if (right - left < 2 || lower - upper < 2) continue;
-      // (0.6.555) A prompt a model has no need of (« Objet 3D »): greyed on purpose, its reason on its field.
+      // Le prompt d'une finition reste grisé avec son explication.
       if (control.closest('.studio-prompt-field.is-needless')) continue;
       const hit = document.elementFromPoint((left + right) / 2, (upper + lower) / 2);
       // (A bubble of help passes over the page: no part of its layout.)
@@ -623,6 +623,13 @@ const PANEL_FIT = `(() => {
     const told = text.closest('[data-tip], [title], [aria-label]');
     if (!told || !body.contains(told)) found.push('« ' + named(text) + ' » coupé, sans bulle');
   }
+  const field = body.querySelector('.studio-prompt-field'),
+    foot = field?.querySelector('.studio-prompt-foot');
+  if (foot && seen(foot) && Math.abs(foot.getBoundingClientRect().bottom - field.getBoundingClientRect().bottom) > 2)
+    found.push('les commandes de création ne sont pas au bas du cadre');
+  if (field?.classList.contains('is-object') &&
+      (field.querySelector('textarea') || !field.querySelector('.studio-slot') || !field.querySelector('.studio-add-pick')))
+    found.push('en 3D le cadre doit contenir l’image et le bouton Ajouter');
   const prompt = body.querySelector('.studio-prompt-field > textarea');
   if (prompt && seen(prompt)) {
     const style = getComputedStyle(prompt),
@@ -2373,7 +2380,7 @@ try {
     await until(() => js(`${CAST_TILE}?.getBoundingClientRect().width > 0`), 4000);
     if (!(await castOff())) problems.push([step, 'état', 'la Distribution n’a pas pu être vidée']);
     // (0.6.555, maquette objets-3d-30-11, proposition A) The page « Objet 3D », its last take on its screen: the
-    // viewer drawn there (or its picture), the prompt greyed with its reason, one case « Image », « Finesse » in
+    // viewer drawn there (or its picture), one case « Image » with « + » instead of a prompt, « Finesse » in
     // three chips, « Normale » chosen; no word under 12 px but small capitals of 10.5; the page not scrolling and
     // the Sortie where it is in « Image », at the four sizes he works at.
     // (0.6.600) « Rien ne change de place quand on change de type »: the panel of creation and the screen.
@@ -2394,9 +2401,17 @@ try {
         outBox = ${outBox},
         page = document.documentElement;
       if (tab !== 'object') said.push('l’onglet choisi : ' + tab);
-      // (Its reason in our bubble: help-tips.mjs turns a title into « data-tip ».)
-      if (!prompt?.disabled || !/n’a pas besoin de prompt : il part de l’image\\./.test(field.dataset.tip))
-        said.push('le prompt n’est pas grisé avec sa raison : ' + (field?.dataset.tip ?? 'rien'));
+      const bounds = field?.getBoundingClientRect(),
+        foot = field?.querySelector('.studio-prompt-foot')?.getBoundingClientRect(),
+        go = field?.querySelector('.studio-go')?.getBoundingClientRect(),
+        tries = field?.querySelector('.studio-tries')?.getBoundingClientRect(),
+        plus = field?.querySelector('.studio-add-pick')?.getBoundingClientRect();
+      if (prompt || !field?.contains(slots[0]) || !plus?.width || !slots[0]?.getBoundingClientRect().width)
+        said.push('l’image et Ajouter doivent remplacer le prompt');
+      if (!foot?.height || !go?.height || Math.abs(bounds.bottom - foot.bottom) > 2 ||
+          Math.abs(bounds.bottom - go.bottom) > 14 || go.top < foot.top || !tries?.width ||
+          Math.abs(tries.top + tries.height / 2 - go.top - go.height / 2) > 1)
+        said.push('les commandes de création ne sont pas au bas de la zone 3D');
       if (slots.length !== 1 || view.querySelector('.studio-sources')?.textContent.trim() !== 'Image')
         said.push('les cases : ' + view.querySelector('.studio-sources')?.textContent);
       // (0.6.575) « Maximale » after them: the mesh as TRELLIS makes it.
@@ -2897,6 +2912,10 @@ try {
     );
     // (0.6.622) The star of a tile: kept with its take (POST /api/gallery/mark), there at rest on a favorite; pressed
     // again, it goes. (0.6.924) Folded at rest when not given; (0.6.936) not seen (its opacity), its size kept.
+    await run('Archives, le dessin Image précède le numéro de chaque image', () => true, async () => {
+      const tiles = JSON.parse(await js(kindsSeen('#library-grid .library-tile[data-media="image"]:not([data-cast], .is-pile)')));
+      return tiles.length > 0 && tiles.every(tile => tile.kind === '#i-pl-image' && Math.abs(tile.gap - 6) <= 0.5);
+    });
     const starOf = `document.querySelector('#library-grid .library-tile[data-media="image"]')`;
     const starred = `(() => {
       const tile = ${starOf}, star = tile.querySelector('.library-star'), box = star.getBoundingClientRect();
@@ -4131,6 +4150,16 @@ try {
     );
     // (What it found, said once when it does not hold.)
     if (takesSeen !== true) problems.push([step, 'état', 'les Prises : ' + takesSeen]);
+    for (const shape of ['grid', 'list', 'grid']) {
+      const grid = '#bobine-view .montage-grid[data-layout="' + shape + '"]';
+      await run('Prises, dessin Image devant le numéro (' + shape + ')', async () => {
+        if (await js(`Boolean(document.querySelector('${grid}'))`)) return true;
+        return click('#bobine-view .montage-shape');
+      }, async () => {
+        const tiles = JSON.parse(await js(kindsSeen(grid + ' .montage-take[data-media="image"]:not([data-cast])')));
+        return tiles.length > 0 && tiles.every(tile => tile.kind === '#i-pl-image' && Math.abs(tile.gap - 6) <= 0.5);
+      }, { within: 2000 });
+    }
     // (0.6.909, Léo le 13/12 : « ça décale tous les icônes à droite… pendant l'animation », « pas aligné avec le début
     // à gauche de la prise ») « Chercher une prise » opens towards the left: at each picture of its opening the two
     // tools at its right are where they were, the takes too; open, its left edge is that of the takes.
@@ -4824,9 +4853,7 @@ try {
                 () =>
                   js(reading).then(seen => {
                     const now = JSON.parse(seen),
-                      // (A clip without a thumbnail is lit once the browser has its first picture: not waited for.)
-                      lit =
-                        kind.mediaType === 'video' || (['audio', 'object'].includes(kind.mediaType) ? now.glow : now.lit > 30);
+                      lit = ['audio', 'object'].includes(kind.mediaType) ? now.glow : now.lit > 30;
                     return now.take === String(kind.take) && lit && now.settled ? seen : false;
                   }),
                 4000,
@@ -4850,7 +4877,7 @@ try {
           if (read.scrolls) wanted.push('la page défile');
           if (read.lit > 30 && read.longest >= 12)
             wanted.push(`une bande dans la lumière : ${read.longest} texels de la même couleur`);
-          if (['audio', 'object'].includes(kind.mediaType) ? !read.glow : read.lit <= 30 && kind.mediaType !== 'video')
+          if (['audio', 'object'].includes(kind.mediaType) ? !read.glow : read.lit <= 30)
             wanted.push('la carte n’est pas éclairée');
           for (const what of wanted) problems.push([step, 'état', what]);
           return wanted.length === 0;
@@ -9583,10 +9610,10 @@ try {
         // (0.6.600) 30 px, at the foot of the prompt, as the wand.
         return Math.round(a.width) === 30 && Math.round(a.height) === 30 && ${beside('a', 'b')} && mic.getAttribute('aria-disabled') === 'true' && (mic.dataset.tip || mic.title) === ${said(UNAVAILABLE)};
       })()`), { within: 2000 });
-    await run('Dictée : seule dans Son, sans baguette', () => click('#studio-kinds .kind-tab[aria-label="Son"]'), () =>
+    await run('Dictée et amélioration du prompt dans Son', () => click('#studio-kinds .kind-tab[aria-label="Son"]'), () =>
       js(`(() => {
         const field = document.querySelector('#studio-view .studio-prompt-field'), row = field?.querySelector('.studio-prompt-foot > .studio-enrich');
-        return Boolean(field?.classList.contains('has-enrich') && row?.children.length === 1 && row.firstElementChild.matches('.dictation-mic.in-studio') && !document.querySelector('#studio-view .studio-enrich-go'));
+        return Boolean(field?.classList.contains('has-enrich') && row?.children.length === 2 && row.firstElementChild.matches('.dictation-mic.in-studio') && row.lastElementChild.matches('.studio-enrich-go'));
       })()`), { within: 2000 });
     dictationSaid = 'il répare son filet sur le port.';
     const posted = dictationPosted.length;

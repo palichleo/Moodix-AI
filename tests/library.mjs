@@ -20,6 +20,39 @@ import {
   setupLibrary,
 } from '../public/library.mjs';
 import { deleteWords, montageWords } from '../public/take-delete.mjs';
+import { filmStrip, completeStrip, stripRatio } from '../public/reel-pictures.mjs';
+
+test('la bande de chaque bobine montre ses seules prises, sans vide ni limite de trois ou quatre', () => {
+  const node = (tag, className) => ({
+    tag, className, children: [], setAttribute() {},
+    append(child) { this.children.push(child); },
+  });
+  for (const name of ['library-reel', 'bobine-menu-strip']) {
+    for (const urls of [[], ['1'], ['1', '2'], ['v1', 'v2', 'v1', 'v3', 'v4', 'v5', 'v6', 'v7']]) {
+      const strip = filmStrip(node, name, urls);
+      assert.equal(strip.className, name);
+      assert.deepEqual(strip.children.flatMap(row => row.children.map(image => [image.tag, image.src])),
+        urls.map(url => ['img', url]));
+      assert.ok(strip.children.every(row => row.children.length > 0));
+    }
+  }
+  assert.ok(stripRatio(200, 1) < stripRatio(200, 2));
+  assert.ok(stripRatio(200, 2) < stripRatio(200, 3));
+  assert.equal(stripRatio(200, 3), stripRatio(200, 12));
+});
+
+test('une vidéo sans vignette rejoint la bande à sa place, même si le plan est répété', async () => {
+  const film = { mediaType: 'video', outputIndex: 1, outputs: [{ thumbUrl: '/autre' }, { originalUrl: '/film' }] };
+  const still = { outputs: [{ thumbUrl: '/image' }] };
+  const stripe = [film, still, film];
+  const shots = [];
+  const drawn = await completeStrip(stripe, async (record, index) => {
+    shots.push([record.outputs[index].originalUrl, index]);
+    return '/extrait';
+  });
+  assert.deepEqual(shots, [['/film', 1]]);
+  assert.deepEqual(drawn, ['/extrait', '/image', '/extrait']);
+});
 
 test('a length rounded up to the next minute is said with it: « 2:00 », never « 1:60 » (0.6.280)', () => {
   assert.deepEqual([6.04, 59.996, 75, 119.4, 119.6].map(lengthText), ['06.04 S', '1:00', '1:15', '1:59', '2:00']);

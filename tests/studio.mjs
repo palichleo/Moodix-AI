@@ -689,6 +689,11 @@ async function studioPage(tools, routes = {}, options = {}) {
       this.children.push(option);
     }
     /** (0.6.600) As a page does it: the question of Moodix AI goes under the prompt this way. */
+    remove() {
+      if (!this.parentNode) return;
+      this.parentNode.children = this.parentNode.children.filter(child => child !== this);
+      this.parentNode = null;
+    }
     insertBefore(child, before) {
       adopt(this, [child]);
       const at = before ? this.children.indexOf(before) : -1;
@@ -5164,6 +5169,8 @@ test('Ctrl+E improves the prompt from the Studio; an image pasted or dropped on 
   const studio = await studioPage(
     { create_video: [video], create_audio: [{ id: 's', name: 'Son', roles: {}, settings: [] }] },
     { 'studio/enrich': ({ prompt }) => ({ prompt: 'Better: ' + prompt }) },
+    { querySelector: selector => selector === '#studio-view .studio-enrich-go'
+        ? globalThis.document.getElementById('studio-body')?.find('studio-enrich-go')[0] : null },
   );
   const { page, body, asked, notices, restore, mode } = studio;
   try {
@@ -5213,14 +5220,18 @@ test('Ctrl+E improves the prompt from the Studio; an image pasted or dropped on 
     await settle();
     assert.deepEqual([stopped, notices.length], [0, before]);
 
-    // A sound: no wand, and Ctrl+E does nothing.
+    // Le son se corrige avec la même baguette et le même raccourci.
     mode('audio');
     studio.prompt().value = 'pluie';
     studio.prompt().oninput();
-    assert.deepEqual(body.find('studio-enrich-go'), []);
+    assert.equal(body.find('studio-enrich-go')[0].disabled, false);
     page['studio-view'].onkeydown(key());
     await settle();
-    assert.equal(improved(), 1);
+    assert.equal(improved(), 2);
+    assert.equal(studio.prompt().value, 'Better: pluie');
+    assert.equal(asked.filter(([route]) => route === 'studio/enrich').at(-1)[1].verb, 'create_audio');
+    body.find('studio-enrich')[0].find('studio-link')[0].onclick();
+    assert.equal(studio.prompt().value, 'pluie');
   } finally {
     restore();
   }
@@ -14293,12 +14304,13 @@ test('(0.6.555) Objet 3D: no prompt, one image, « Finesse », the object shown;
   try {
     page.mode('object');
     assert.equal(body.dataset.mode, 'object');
-    // Its prompt greyed and empty, why in its bubble (1d); no wand.
+    // La zone de création contient directement l’image et les commandes, sans champ de texte.
     const field = body.find('studio-prompt-field')[0];
-    assert.match(field.className, /is-needless/);
+    assert.match(field.className, /is-object/);
     assert.doesNotMatch(field.className, /has-enrich/);
-    assert.equal(field.title, 'TRELLIS n’a pas besoin de prompt : il part de l’image.');
-    assert.deepEqual([page.prompt().disabled, page.prompt().value], [true, '']);
+    assert.equal(field.find('studio-slot').length, 1);
+    assert.equal(field.find('studio-go')[0], go());
+    assert.equal(field.children.some(child => child.id === 'studio-prompt'), false);
     // One case, « Image »; the cube on the empty screen; « Générer » greyed until an image is given (1a).
     assert.deepEqual(body.find('studio-piece-word').map(word => word.textContent), ['Image']);
     assert.ok(body.find('studio-blank')[0].children.some(child => child.glyph === 'cube'));
@@ -14724,6 +14736,7 @@ test('Animer ouvre le Studio, suit la vidéo sans confirmation et garde une nouv
   const { body, studio } = page;
   // Le navigateur retrouve par son id la ligne du Studio à chaque nouvelle étape.
   Object.defineProperty(page.page, 'studio-progress', { get: () => body.find('studio-progress')[0] });
+  const startImage = () => body.find('studio-slot').find(tile => tile.dataset.slot === 'start_image-0')?.children[0]?.children[0]?.src;
   studio.watchTake(source);
   studio.lookAtBobine();
   const dialog = { open: true, close() { this.open = false; } };
@@ -14748,6 +14761,7 @@ test('Animer ouvre le Studio, suit la vidéo sans confirmation et garde une nouv
       assert.equal(state.view, 'studio');
       assert.equal(page.page.atelier.dataset.screen, 'media');
       assert.equal(body.find('studio-stop').length, 1);
+      assert.equal(startImage(), '/4.png', 'image visible dès la préparation');
       if (fail === 'stop') state.controller.abort();
       if (fail) throw Error('Modèle indisponible');
     },
@@ -14771,9 +14785,17 @@ test('Animer ouvre le Studio, suit la vidéo sans confirmation et garde une nouv
       assert.equal(studio.proposing(), false);
       assert.equal(body.dataset.mode, 'video');
       assert.equal(page.prompt().value, lighthouse.prompt);
+      assert.equal(startImage(), '/4.png', 'image conservée après la révision');
       assert.deepEqual(proposal.resolution, size);
       assert.equal(resolutionShown(body).size, size.width + ' × ' + size.height);
-      progress('Étape 4 sur 8', 0.5, null, { ms: 12000, running: true });
+      const grid = studio.bobine().desk().find('montage-grid')[0];
+      grid.isConnected = true;
+      progress('Étape 3 sur 8', 0.375, '/premiere.png');
+      const tile = grid.find('montage-take')[0];
+      assert.equal(tile.find('live-preview')[0]?.src, '/premiere.png');
+      progress('Étape 4 sur 8', 0.5, '/suivante.png', { ms: 12000, running: true });
+      assert.equal(grid.find('montage-take')[0] === tile, true, 'la vignette reste en place');
+      assert.equal(tile.find('live-preview')[0]?.src, '/suivante.png');
       assert.equal(body.find('studio-progress')[0].textContent, 'Étape 4 sur 8');
       assert.equal(body.find('studio-elapsed')[0].textContent, '12 s');
       const record = { ...lighthouse, parameters: { ...lighthouse.parameters, ...size } };
@@ -14797,20 +14819,26 @@ test('Animer ouvre le Studio, suit la vidéo sans confirmation et garde une nouv
     const result = await make('animate', source, 2);
     assert.deepEqual(notices, ['En attente…']);
     assert.equal(result.id, lighthouse.id);
+    assert.equal(startImage(), '/4.png', 'image conservée à la fin');
     assert.equal(made, 1);
     assert.deepEqual(studio.screenTake(), { take: 3, media: 'video' });
     assert.equal(state.messages.length, 4);
     assert.equal(state.messages[0].content, 'Une image');
     assert.equal(state.messages[3].content, 'Vidéo');
     assert.equal(studio.holds(), false);
+    page.prompt().value = 'Texte à conserver';
+    page.prompt().oninput();
     fail = true;
     await assert.rejects(make('animate', source, 2), /Modèle indisponible/);
+    assert.equal(page.prompt().value, 'Texte à conserver');
+    assert.equal(startImage(), '/4.png');
     assert.equal(studio.holds(), false);
     assert.equal(state.generating, false);
     fail = 'stop';
     assert.equal(await make('animate', source, 2), null);
     assert.equal(studio.holds(), false);
     assert.equal(state.controller, null);
+    assert.equal(page.prompt().value, 'Texte à conserver');
     assert.equal(state.messages.length, 4);
     assert.equal(made, 1);
   } finally {

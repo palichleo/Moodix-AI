@@ -22,7 +22,9 @@
 import { FORMATS } from './formats.mjs';
 import { sizeLabel, sizeRefusal, sizeTag } from './formats.mjs';
 import { montageShapeOf, montageSizeChoices, montageSizeIn, sizeHeld } from './montage-model.mjs';
-import { thumbnailOf } from './thumbnails.mjs';
+import { missingThumbnail, thumbnailOf } from './thumbnails.mjs';
+import { liveTake } from './live-preview.mjs';
+import { completeStrip, filmStrip, posterOf } from './reel-pictures.mjs';
 import { COLUMN, FLAT, SMALL, keepMark, marked, opinionsOf, paintMarks, paintWave, sameTake } from './take-tile.mjs';
 import { castKind, put, rowsInPage, sizeTile, soundOf, takeTile, tileParts, watchMarks, waveLevels } from './take-tile.mjs';
 import { choiceBar, choiceChange, choicePressed, downloadTakes } from './take-choice.mjs';
@@ -1916,7 +1918,7 @@ export function setupMontage({
         id: montage.id,
         name: montage.name,
         seconds: total(),
-        pictures: montage.plans.filter(plan => plan.source).slice(0, 4).map(plan => plan.source),
+        pictures: montage.plans.map(plan => plan.source).filter(Boolean),
         open: true,
       },
       ...list.filter(item => item.id !== montage.id),
@@ -1937,17 +1939,13 @@ export function setupMontage({
   function menuRow(item) {
     const row = node('div', 'bobine-menu-row' + (item.open ? ' is-open' : ''));
     row.dataset.id = item.id;
-    const strip = node('span', 'bobine-menu-strip');
-    strip.setAttribute('aria-hidden', 'true');
-    for (const source of item.pictures ?? []) {
-      const url = pictureOf(recordOf(source));
-      if (!url) continue;
-      const picture = node('img');
-      picture.alt = '';
-      picture.loading = 'lazy';
-      picture.onerror = () => picture.remove();
-      picture.src = url;
-      strip.append(picture);
+    const records = (item.pictures ?? []).map(recordOf).filter(record => record?.outputs?.[record.outputIndex ?? 0]);
+    const pictures = records.map(posterOf).filter(Boolean);
+    const strip = filmStrip(node, 'bobine-menu-strip', pictures);
+    if (pictures.length < records.length) {
+      void completeStrip(records, (record, index) => missingThumbnail(api, record, index))
+        .then(urls => strip.replaceWith(filmStrip(node, 'bobine-menu-strip', urls)))
+        .catch(() => {});
     }
     if (sideMenu.asking === item.id) {
       row.classList.add('is-asking');
@@ -2339,7 +2337,8 @@ export function setupMontage({
     for (const id of [...chosenIds]) if (!shownIds.has(id)) chosenIds.delete(id);
     const
       // (0.6.600) The take being made, first, with its name already (« PRISE 184 ») and the picture of the Flux.
-      coming = comingTake() ?? null;
+      coming = !words && comingTake();
+    stopComing();
     // (0.6.841) The tiles in the page, by their take: a mark given elsewhere is drawn on its tile (watchMarks).
     live.tiles = new Map();
     // (0.6.897) Before them, the characters and the places no take shows (left without an image): a tile each.
@@ -2348,8 +2347,9 @@ export function setupMontage({
     // (0.6.906) What the grid shows, in its order, each with what draws its tile; `drawn`: those in the page, by their
     // place in that order (pageTakes).
     live.sheet = {
+      coming,
       items: [
-        ...(coming && !words ? [{ draw: () => comingTile(coming) }] : []),
+        ...(coming ? [{ draw: () => comingTile(comingTake() ?? coming) }] : []),
         ...lone.map(member => ({ draw: () => orphanTile(member) })),
         ...shown.map(record => ({ id: record.id, draw: () => tileOf(record) })),
       ],
@@ -2389,6 +2389,7 @@ export function setupMontage({
         tile.classList.add('is-away');
         continue;
       }
+      if (at === 0 && sheet.coming) stopComing();
       drawn.delete(at);
       if (items[at].id) live.tiles.delete(items[at].id);
     }
@@ -2432,21 +2433,26 @@ export function setupMontage({
     live.room = room;
     pageTakes();
   }
+  function stopComing() {
+    live.player?.stop();
+    live.player = null;
+  }
   /**
    * (0.6.600) The take being made in the Prises: its number and the Flux the screen shows (its picture so far when it
    * has one). It is no button: nothing is done with it before it exists.
    */
-  function comingTile({ take, preview, kind }) {
+  function comingTile(coming) {
+    const { take, kind, start } = coming;
     // (0.6.841) The tile of a take (take-tile.mjs), without what is pressed: its picture so far and its number, (0.6.923)
     // the pictogram of its kind before it.
     const track = kind ?? 'video',
-      kept = takeTile({ node, icon, media: track === 'object' ? 'object' : track === 'video' ? 'video' : 'image', still: true, named: 'montage-take is-coming' }),
+      kept = takeTile({ node, icon, media: track, still: true, named: 'montage-take is-coming' }),
       { card: tile, pick } = kept;
     tile.dataset.kind = track;
     tile.setAttribute('role', 'img');
     tile.setAttribute('aria-label', (Number.isInteger(take) ? 'Prise ' + take : 'Prise') + ', en cours de création');
-    if (preview) pick.append(Object.assign(node('img'), { src: preview, alt: '', draggable: false }));
-    else pick.append(node('span', 'montage-take-flux'));
+    live.player = liveTake(node, pick, { start, win: page });
+    live.player.update(coming);
     kept.numberText.textContent = Number.isInteger(take) ? String(take) : '';
     kept.number.hidden = !Number.isInteger(take);
     tile.append(pick, kept.shade, kept.number);
@@ -2594,7 +2600,7 @@ export function setupMontage({
     pick.title = whole + ' : double-cliquez pour la poser à la fin de la bobine, ou glissez-la';
     const kindName = { video: 'vidéo', image: 'image', object: 'objet 3D' }[track] ?? 'son';
     pick.setAttribute('aria-label', name + ', ' + kindName);
-    // Its number alone, as in the Archives; cut by « … » on a narrow tile, whole in its bubble.
+    // Comme dans les Archives, le numéro tronqué sur une vignette étroite reste lisible dans sa bulle.
     kept.numberText.textContent = Number.isInteger(output.take) ? String(output.take) : '';
     kept.number.hidden = !Number.isInteger(output.take);
     kept.number.dataset.tip = 'Choisir la ' + name.toLowerCase();
@@ -5965,13 +5971,19 @@ export function setupMontage({
     },
     /** (0.6.600) The take being made by the page began, went on (its picture), or ended: the Prises say it. */
     comingChanged() {
-      if (live.grid?.isConnected) fillTakes(runs() ?? []);
+      if (!root || !live.grid?.isConnected || !live.sheet || (sought ?? '').trim()) return;
+      const previous = live.sheet.coming, next = comingTake();
+      if (Boolean(previous) !== Boolean(next) || previous?.take !== next?.take ||
+          previous?.kind !== next?.kind || previous?.start !== next?.start)
+        return fillTakes(runs() ?? []);
+      if (next) live.player?.update(next);
     },
     leave() {
       // (0.6.350) The timeline pressed is let go with the page (left by a key, or a view the application
       // changed): its first move read the page gone, and the two gestures after it made one step of « Annuler ».
       letGo?.();
       stop();
+      stopComing();
       // (0.6.169) Nothing goes on moving behind another page: the Flux of a take being made, a take opened late.
       media?.flux?.stop();
       if (media) media.flux = media.fluxFrom = null;

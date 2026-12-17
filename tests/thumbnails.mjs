@@ -187,7 +187,11 @@ test('(0.6.598) a take without a thumbnail has one made from its file off the pa
   assert.equal(await missingThumbnail(api, image, 0), null);
   // A clip: its first frame (black at first, a little further a picture).
   const clip = record('c1010101-1010-4010-8010-101010101010', { mediaType: 'video' });
-  assert.equal(await missingThumbnail(api, clip, 0), '/media/thumbs/new');
+  // La prise et la bobine qui la contient deviennent visibles ensemble.
+  const tile = missingThumbnail(api, clip, 0);
+  const strip = missingThumbnail(api, clip, 0);
+  assert.deepEqual(await Promise.all([tile, strip]), ['/media/thumbs/new', '/media/thumbs/new']);
+  assert.equal(clips.length, 1);
   assert.deepEqual([clips[0].source, clips[0].time], [clip.outputs[0].originalUrl + '#t=0.1', 0.4]);
   // Never for a take that has one, a sound, an object in 3D, nor one not made by Moodix.
   for (const other of [

@@ -411,7 +411,7 @@ test('a new bobine shows the takes of the project, its three tracks and « À cr
     [
       ['video', ['icon-pl-video', 'icon-pl-video'], 0],
       ['video', ['icon-pl-video', 'icon-pl-video'], 0],
-      ['image', [], 0],
+      ['image', ['icon-pl-image', 'icon-pl-image'], 0],
       ['audio', [], 1],
     ],
   );

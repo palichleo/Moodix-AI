@@ -51,22 +51,13 @@ export function rowsInPage({ count, columns, pitch, top, height }) {
     last = Math.max(first, Math.min(rows, Math.ceil((top + 2 * height) / pitch)));
   return { from: first * columns, to: Math.min(count, last * columns) };
 }
-/**
- * (0.6.923, maquette « les boutons d'une prise », his words: « le but, c'est de faire comprendre sans mettre de
- * texte ») The full pictogram a tile writes before its number: a clip, an object in 3D, a character (its sheet too) or a
- * place (`cast`: what the image is in the Distribution of its project); none for an image, nor for a sound, whose label
- * at its foot says it.
- */
+/** Le même dessin devant le numéro, sur la vignette et en grand. Le son a déjà son icône en pied de vignette. */
 export function kindOf(media, cast = '') {
   if (cast) return cast === 'place' ? 'pl-lieu' : 'pl-perso';
-  return media === 'video' ? 'pl-video' : media === 'object' ? 'pl-3d' : '';
+  return media === 'video' ? 'pl-video' : media === 'object' ? 'pl-3d' : media === 'image' ? 'pl-image' : '';
 }
-/**
- * (0.6.926, étape 4) The pictogram before the number of a take shown large (its window, the screen of the Studio): the
- * one of its tile, a sound's and an image's too (a tile of an image writes its number alone).
- */
 export const screenKind = (media, cast = '') =>
-  media === 'audio' && !cast ? 'pl-son' : kindOf(media, cast) || (media === 'image' ? 'pl-image' : '');
+  media === 'audio' && !cast ? 'pl-son' : kindOf(media, cast);
 function paintKind(kept, icon) {
   const drawing = kindOf(kept.media, kept.card.dataset.cast);
   if (kept.kind.dataset.drawing === drawing) return;

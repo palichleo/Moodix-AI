@@ -561,6 +561,17 @@ export function setupMediaWindow({
   }
   /** The light of a card: made once per take, from its thumbnail, while nothing moves (requestIdleCallback). */
   const cardLights = new Map();
+  function rememberLight(key, pixels) {
+    cardLights.set(key, pixels);
+    if (cardLights.size > 24) cardLights.delete(cardLights.keys().next().value);
+    return pixels;
+  }
+  // Une vidéo peut livrer une image noire avant sa première vraie image.
+  function cardPixels(picture, colors, video) {
+    const channels = channelsOf({ picture, colors }, CARD_LIGHT);
+    if (!channels || (video && !channels.some(channel => channel.some(value => value > 4 / 255)))) return null;
+    return cardLightPixels(channels);
+  }
   function lightOf(parts, entry, media) {
     let canvas = parts.light.querySelector?.('canvas');
     if (media === 'audio' || media === 'object') return void canvas?.remove?.();
@@ -586,20 +597,16 @@ export function setupMediaWindow({
   }
   async function cardLightOf(entry) {
     if (cardLights.has(entry.key)) return cardLights.get(entry.key);
-    const picture = await pictureOf(entry),
-      channels = channelsOf(
-        { picture, colors: entry.record.outputs?.[entry.index]?.colors },
-        { width: CARD_LIGHT.width, height: CARD_LIGHT.height },
-      ),
-      pixels = channels ? cardLightPixels(channels) : null;
-    // Nothing read yet: not kept, nor its picture, to be asked again.
+    const picture = await pictureOf(entry);
+    // Le lecteur a parfois fourni une image avant que le décodage de la vignette ne se termine.
+    if (cardLights.has(entry.key)) return cardLights.get(entry.key);
+    const video = mediaOf(entry.record) === 'video';
+    const pixels = cardPixels(picture, entry.record.outputs?.[entry.index]?.colors, video);
     if (!pixels) {
       pictures.delete(entry.key);
       return null;
     }
-    cardLights.set(entry.key, pixels);
-    if (cardLights.size > 24) cardLights.delete(cardLights.keys().next().value);
-    return pixels;
+    return rememberLight(entry.key, pixels);
   }
   /** After what the page does now: when it is idle (at most 0.4 s later). */
   const idle = work =>
@@ -960,8 +967,9 @@ export function setupMediaWindow({
     for (const [at, color] of (tintOf(colors) ?? []).entries()) frame.style?.setProperty?.('--tint-' + (at + 1), color);
   }
   /** The light of the card of a take made again (from the first picture of its clip): drawn on its card now. */
-  function relight(key, pixels) {
-    cardLights.set(key, pixels);
+  function relight(key, pixels, video) {
+    rememberLight(key, pixels);
+    showTakeLight(key, video);
     if (shown?.key === key) $('media-panel').style?.setProperty?.('--panel-tint', lightTint(pixels));
     const parts = scene.here(),
       canvas = parts?.key === key ? parts.light.querySelector?.('canvas') : null;
@@ -1568,7 +1576,7 @@ export function setupMediaWindow({
     frameAt(known.width, known.height, 'video');
     $('media-frame').classList?.add('is-video');
     video.hidden = false;
-    video.preload = 'metadata';
+    video.preload = cardLights.has(shown.key) && poster ? 'metadata' : 'auto';
     video.src = output.originalUrl || '';
     if (poster) video.poster = poster;
     else paintTint(output.colors);
@@ -1585,12 +1593,18 @@ export function setupMediaWindow({
       if (version === viewVersion)
         $('media-error').textContent = 'Vidéo indisponible ou codec non pris en charge par le navigateur.';
     };
-    // (0.6.614) A clip without a thumbnail yet: the scene lit by its own first picture, once the browser has it.
-    video.onloadeddata = () => {
-      const key = shown?.key;
-      if (version !== viewVersion || cardLights.get(key)) return;
-      const channels = channelsOf({ picture: video }, { width: CARD_LIGHT.width, height: CARD_LIGHT.height });
-      if (channels) relight(key, cardLightPixels(channels));
+    // La vidéo ouverte fournit le fond même à l'arrêt, sans attendre la fabrication de sa vignette.
+    const key = shown.key;
+    video.onloadeddata = video.ontimeupdate = () => {
+      if (version !== viewVersion || shown?.key !== key || !video.videoWidth) return;
+      if (!cardLights.has(key)) {
+        const pixels = cardPixels(video, null, true);
+        if (!pixels) return;
+        relight(key, pixels, video);
+      } else if (!prepareTakeLight(key, null)) {
+        showTakeLight(key, video);
+      }
+      video.ontimeupdate = null;
     };
     player.attach(video, { length: known.seconds });
     download(output.originalUrl, output.source.filename);

@@ -254,7 +254,10 @@ export function takeFlux(frame, { node, fps = FPS, win = globalThis.window } = {
     source(given) {
       if (stopped || !given) return;
       if (typeof given !== 'string') {
-        if (given.complete && given.naturalWidth) use(given);
+        if (given.complete && given.naturalWidth) {
+          loading = null;
+          use(given);
+        }
         return;
       }
       const image = new win.Image();

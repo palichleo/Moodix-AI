@@ -1,8 +1,8 @@
 import { FORMATS, formatOf, formatsFor, nearestFormat, nearestSize, sizeFits, sizesFor } from './formats.mjs';
 import { RESOLUTIONS, nearestResolution, resolutionChoices, sizeLabel, sizeTag, sizesShown } from './formats.mjs';
 import { wholeWhenCut } from './help-tips.mjs';
-import { livePreview } from './live-preview.mjs';
-import { fluxStart, takeFlux } from './take-flux.mjs';
+import { liveTake } from './live-preview.mjs';
+import { fluxStart } from './take-flux.mjs';
 import { LIGHT_SIDE, channelsOf, lightPixels, paintLight } from './media-light.mjs';
 import { ACTION_TIPS, outputActions } from './output-actions.mjs';
 import { closePopup, openPopup } from './glass-menu.mjs';
@@ -122,13 +122,12 @@ const MODE_OF_VERB = {
   create_object: 'object',
 };
 /**
- * (0.6.555) The page Objet 3D: why its prompt is greyed, what « Générer » waits for, the word of its case. The engine
+ * (0.6.555) The page Objet 3D: what « Générer » waits for, the word of its case. The engine
  * refuses an image whose background is not plain before the card is used (runner/objects/cutout.py, REFUSED): that
  * image keeps « Générer » greyed, the reason in its bubble, until another is given (objectHeld). (0.6.573) Only
  * a workflow of one's own without the file of BiRefNet still refuses so: the shipped one cuts any background.
  */
 const OBJECT_PAGE = {
-  needless: name => `${name} n’a pas besoin de prompt : il part de l’image.`,
   missing: 'Donnez d’abord une image.',
   word: 'Image',
   refused: /fond de cette image n’est pas uni/,
@@ -694,8 +693,7 @@ export function setupStudio({
     drawn = null, // the size the frame was last drawn at, to ease from
     watching = null, // follows the size of the stage
     laidOut = false, // the stage was in sight at the last look: its screen eases to a new shape
-    live = null, // { frame, preview } : the picture so far, in the frame now on the page
-    flux = null, // { frame, flux }: the Flux of the take being made, in the frame now on the page
+    flux = null,
     blankLines = null, // (0.6.253) { size }: the format and the size in the middle of the empty screen (sayBlank)
     proposal = null, // a proposal of Moodix AI waiting for « Générer »
     checking = null, // { record, resolve }: the character Moodix AI made, waiting for the user
@@ -6097,14 +6095,6 @@ export function setupStudio({
       held: () => (enriching ? 'Moodix AI enrichit votre texte…' : ''),
       scope: () => `${draftsEpoch}:${mode}`,
     }) ?? null;
-  /** (0.6.452, D8b) Son has no wand: the microphone alone in the corner of its prompt. */
-  function micRow() {
-    const mic = micOf();
-    if (!mic) return null;
-    const row = node('div', 'studio-enrich');
-    row.append(mic);
-    return row;
-  }
   // The buttons follow the dictation, without drawing the Studio again (the prompt keeps its focus).
   dictation?.watch(() => {
     goable();
@@ -6975,7 +6965,7 @@ export function setupStudio({
   function progress() {
     if (!working) return;
     if (working.preview) seenPreview = working.preview;
-    sayComing();
+    montage.comingChanged?.();
     // Held by another conversation than the one shown (0.6.81): the page shows that it is, not the take.
     if (away()) return;
     const go = document.querySelector?.('#studio-view .studio-go'),
@@ -7008,33 +6998,20 @@ export function setupStudio({
     // A sound lights its bars as it goes.
     const bars = document.querySelectorAll?.('#studio-view .studio-bars span') ?? [];
     bars.forEach((bar, index) => bar.classList.toggle('is-lit', known && index < (percent * bars.length) / 100));
-    // What the generator has so far, on the screen, through the Flux (take-flux.mjs, capture 24): the
-    // start image until a picture comes, else the colours of the room. The frame is rebuilt with the page.
     const frame = document.querySelector?.('#studio-view .studio-frame');
-    // (0.6.256, captures A05 and B09) Not over a take being made larger or smoother: it stays seen, veiled, its band
-    // of light going down over it (stage).
-    // (0.6.466) The take of the Studio being made, with the images it was asked with: not those of the form, free.
+    if (!frame || screenMode() === 'audio' || frame.classList?.contains?.('is-finishing')) return;
+    if (flux?.frame !== frame) {
+      flux?.stop();
+      flux = liveTake(node, frame, { start: workingStart() });
+    }
+    flux.update(working);
+  }
+  // Les entrées de la demande en cours, même pendant l'écriture de la suivante.
+  function workingStart() {
     const asked = underWay()?.draft ?? drafts[mode];
-    if (frame && screenMode() !== 'audio' && !frame.classList?.contains?.('is-finishing')) {
-      if (flux?.frame !== frame) {
-        flux?.flux.stop();
-        flux = { frame, flux: takeFlux(frame, { node }) };
-        // (0.6.179) As the card of the Chat chooses it (fluxStart): the start image, else the first image given.
-        const start = fluxStart(
-          Object.entries(asked.inputs).flatMap(([role, items]) =>
-            (items ?? []).filter(Boolean).map(item => ({ role, preview: item.preview })),
-          ),
-        );
-        if (start) flux.flux.source(start);
-        else flux.flux.neutral();
-      }
-      if (Number.isFinite(working.fraction)) flux.flux.progress(working.fraction);
-    }
-    if (frame && working.preview) {
-      if (live?.frame !== frame)
-        live = { frame, preview: livePreview(node, frame, { onLoad: picture => flux?.flux.source(picture) }) };
-      live.preview.show(working.preview);
-    }
+    return fluxStart(Object.entries(asked.inputs).flatMap(([role, items]) =>
+      (items ?? []).filter(Boolean).map(item => ({ role, preview: item.preview })),
+    ));
   }
 
   // ------------------------------------------------------------------ Moodix AI sets the Studio
@@ -7742,21 +7719,29 @@ export function setupStudio({
    * Studio shows the settings it is made with, not those it had (the last take, the image of a series
    * before it); its take, once there, gives them as any take does (settled).
    */
-  function followAgain(request = null, { animate = false } = {}) {
+  function followAgain(request = null, { animate = null } = {}) {
     if (holds()) return false;
     // (A take of the Chat it followed: the Studio as it was first.)
     if (working?.chat) unfollow();
+    let animation;
     if (animate) {
       leaveLook();
       newTakeScreen();
       failure = '';
+      // L’image est connue avant même que le modèle ait proposé les réglages vidéo.
+      const start = creationInput(animate.record, animate.index);
+      animation = { start, before: asItIs() };
+      mode = 'video';
+      extending = refilmId = null;
+      drafts.video.inputs = { start_image: [start] };
+      presetShown.video = true;
     }
     holdAt();
     const shown = request ? showRequest(request) : null;
     // (0.6.181) `place`: asked in the Bobine, where it goes there (the server kept it with its job).
     // (0.6.184) `asked`: its request, when it could not be shown (the tools of the Studio not read yet, or
     // read before the engine was ready, when no model is offered): shown once they are (showLate).
-    working = { label: 'Génération en cours…', fraction: null, external: true, ...(shown ? { shown } : request ? { asked: request } : {}), ...(request?.bobine ? { place: request.bobine, tell: () => montage.busyChanged() } : {}) };
+    working = { label: 'Génération en cours…', fraction: null, external: true, animation, ...(shown ? { shown } : request ? { asked: request } : {}), ...(request?.bobine ? { place: request.bobine, tell: () => montage.busyChanged() } : {}) };
     render();
     working.tell?.();
     return true;
@@ -7773,6 +7758,7 @@ export function setupStudio({
     const shown = showRequest(working.asked);
     if (!shown) return;
     working.shown = shown;
+    if (working.animation) drafts.video.inputs.start_image = [working.animation.start];
     delete working.asked;
   }
   /**
@@ -7995,7 +7981,8 @@ export function setupStudio({
     // (Not a take of the Chat followed here: watch ends it.)
     const external = working?.external && !working.chat,
       // The settings of its request, shown by followAgain (0.6.96).
-      shown = external ? working.shown : null;
+      shown = external ? working.shown : null,
+      animation = external ? working.animation : null;
     if (external) working = null;
     // Held until its take is on its own screen (settling, 0.6.87).
     settling = true;
@@ -8012,9 +7999,11 @@ export function setupStudio({
         lit = null;
         // Shown from its request: those of its take now, its seed drawn again unless it was named.
         if (shown) adopt(record);
+        if (animation) drafts.video.inputs.start_image = [animation.start];
       } else if (external && result?.error) failure = result.error;
       // Nothing made: the seed and the images shown with its request were its own.
-      if (shown && !result?.record) {
+      if (animation && !result?.record) asItWas(animation.before);
+      else if (shown && !result?.record) {
         drafts[shown.mode].seed = shown.seedBefore;
         releaseInputs({ mode: shown.mode });
       }
@@ -9929,32 +9918,17 @@ export function setupStudio({
     box.append(less, shown, more);
     return box;
   }
-  /**
-   * (0.6.600) The take shown on the screen, of whatever kind: the one clicked in the Prises or on the bobine
-   * (`watched`), else the last of the page in hand; none while a take is made (the screen shows it).
-   */
-  /**
-   * (0.6.600) The take the page is making, for the Prises: its number (it has it from its first instant), its kind, its
-   * picture so far; null when none is made, or one of the Chat (its card says it) or of the bobine (its track says it).
-   */
+  /** La prise en cours vue depuis la colonne Prises, quel que soit son point de départ. */
   function comingTake() {
-    // (Any take being made in the project: of the panel, of the bobine, of the Chat followed here.)
     if (!working) return null;
     const look = underWay();
     return {
       take: upcomingTake(),
+      fraction: working.fraction,
+      start: workingStart(),
       preview: working.preview ?? null,
       kind: { audio: 'audio', object: 'object', image: 'image' }[look?.mode ?? mode] ?? 'video',
     };
-  }
-  let comingSaid = '';
-  /** (0.6.600) The Prises say the take being made again when it begins, when its first picture comes, when it ends. */
-  function sayComing() {
-    const now = comingTake(),
-      key = now ? now.take + '|' + (now.preview ? 'p' : '') : '';
-    if (key === comingSaid) return;
-    comingSaid = key;
-    montage.comingChanged?.();
   }
   function watchedShown() {
     if (working || !watched) return null;
@@ -10466,9 +10440,6 @@ export function setupStudio({
     settings.setAttribute('aria-label', 'Réglages');
 
     // Entrée: what the user writes and hands over.
-    const named = node('label', 'sr-only', 'Prompt');
-    named.htmlFor = 'studio-prompt';
-    write.append(named);
     // (0.6.207) A continuation has no banner above the prompt any more (« Suite de la prise 5 : … », « Annuler »):
     // its clip is the first piece of the plateau, « À prolonger » (prolongPiece).
     // What a proposal of Moodix AI says of itself, as on its card in the chat: an image the user
@@ -10485,70 +10456,62 @@ export function setupStudio({
       }
     // (0.6.256) Agrandir, Interpoler: their prompt greyed, empty, why under the pointer; the one of the page kept.
     const finish = finishOn();
-    // (0.6.555) Objet 3D: its prompt greyed and empty in the same way, why in its bubble (capture 1d).
-    const needless = finish
-      ? FINISH[finish.verb].needless
-      : promptless(mode)
-        ? OBJECT_PAGE.needless(workflow.name)
-        : '';
-    const prompt = textarea(
-      // (0.6.240) A clip filmed again: the clip says what is filmed. Its field is empty and closed meanwhile; the
-      // prompt of the video being written stays in its draft, neither shown nor sent.
-      refilming() || needless ? '' : draft.prompt,
-      8,
-      needless
-        ? ''
-        : refilming()
-        ? 'Rien à écrire : seule la caméra change.'
-        : extending
-          ? 'Ce qui se passe ensuite…'
-        : mode === 'image'
-          ? 'Décrivez votre image…'
-          : mode === 'video'
-            ? workflow.follows
-              ? 'Décrivez la vidéo avec votre personnage…'
-              : animatedStart()
-                ? 'Décrivez le mouvement…'
-                : 'Décrivez votre vidéo…'
-            : 'Décrivez votre son…',
-      value => {
-        draft.prompt = value;
-        // (0.6.600, lot 4) To the take of the bobine set here, a moment after the last key.
-        syncSoon();
-        // « Enrichir le prompt » waits for a few words; « Générer », for one.
-        improvable();
-        goable();
-        // (0.6.200) The empty screen says nothing from the first key, and again when it is all taken away.
-        sayBlank();
-      },
-    );
-    prompt.id = 'studio-prompt';
-    if (refilming() || needless) prompt.disabled = true;
-    prompt.maxLength = 4000;
-    prompt.title = MODIFIER + ' + Entrée pour créer';
-    aiTarget(prompt, 'prompt');
-    // (0.6.452, D8b) Son has no wand, but the microphone of the dictation, alone in the corner of its prompt.
-    const micAlone = mode === 'audio' && !finish && Boolean(dictation);
-    const promptField = node(
-      'div',
-      'studio-field studio-prompt-field is-wide' +
-        ((mode !== 'audio' && !needless && !refilming()) || micAlone ? ' has-enrich' : ''),
-    );
-    // (0.6.600, PlanVideo) At the foot of the prompt, inside its box: the microphone and « Améliorer le prompt » at its
-    // left, « − 1 + » and « Créer » at its right (the end of form). The prompt takes all the room left in the panel.
+    const object = promptless(mode);
+    const promptField = node('div', 'studio-field studio-prompt-field is-wide');
     const foot = node('div', 'studio-prompt-foot');
-    promptField.append(prompt, foot);
-    // (0.6.690, maquette « Distribution », D1) Les noms de ceux qu'une prise de la bobine contient, soulignés.
-    if (bound && !bound.sound && mode === 'video') distribution.underline(prompt, castMembers()?.filter(member => bound.element.cast?.some(item => item.id === member.id)) ?? []);
-    if (needless) {
-      promptField.className += ' is-needless';
-      promptField.title = prompt.title = needless;
-      // (0.6.317) Nor on « Changer la caméra », which has nothing to write: its wand, greyed, said « Ajoutez
-      // d’abord la vidéo et le personnage » (the model reads the clip it is given, as one that puts a character).
-    } else if (mode !== 'audio' && !refilming()) foot.append(enrichRow());
-    else if (micAlone) {
-      const corner = micRow();
-      if (corner) foot.append(corner);
+    if (object) {
+      promptField.className += ' is-object';
+    } else {
+      const named = node('label', 'sr-only', 'Prompt');
+      named.htmlFor = 'studio-prompt';
+      write.append(named);
+      const needless = finish ? FINISH[finish.verb].needless : '';
+      const prompt = textarea(
+        // (0.6.240) A clip filmed again: the clip says what is filmed. Its field is empty and closed meanwhile; the
+        // prompt of the video being written stays in its draft, neither shown nor sent.
+        refilming() || needless ? '' : draft.prompt,
+        8,
+        needless
+          ? ''
+          : refilming()
+          ? 'Rien à écrire : seule la caméra change.'
+          : extending
+            ? 'Ce qui se passe ensuite…'
+          : mode === 'image'
+            ? 'Décrivez votre image…'
+            : mode === 'video'
+              ? workflow.follows
+                ? 'Décrivez la vidéo avec votre personnage…'
+                : animatedStart()
+                  ? 'Décrivez le mouvement…'
+                  : 'Décrivez votre vidéo…'
+              : 'Décrivez votre son…',
+        value => {
+          draft.prompt = value;
+          // (0.6.600, lot 4) To the take of the bobine set here, a moment after the last key.
+          syncSoon();
+          // « Enrichir le prompt » waits for a few words; « Générer », for one.
+          improvable();
+          goable();
+          // (0.6.200) The empty screen says nothing from the first key, and again when it is all taken away.
+          sayBlank();
+        },
+      );
+      prompt.id = 'studio-prompt';
+      if (refilming() || needless) prompt.disabled = true;
+      prompt.maxLength = 4000;
+      prompt.title = MODIFIER + ' + Entrée pour créer';
+      aiTarget(prompt, 'prompt');
+      promptField.append(prompt);
+      if (bound && !bound.sound && mode === 'video')
+        distribution.underline(prompt, castMembers()?.filter(member => bound.element.cast?.some(item => item.id === member.id)) ?? []);
+      if (needless) {
+        promptField.className += ' is-needless';
+        promptField.title = prompt.title = needless;
+      } else if (!refilming()) {
+        promptField.className += ' has-enrich';
+        foot.append(enrichRow());
+      }
     }
     if (enriching) promptField.classList.add('is-improving');
     write.append(promptField);
@@ -10587,7 +10550,8 @@ export function setupStudio({
     shownModel[mode] = workflow.id;
     // (0.6.256) Agrandir, Interpoler: their take alone, in its case « À agrandir » (« À interpoler »).
     const row = finish ? finishPiece(finish) : inputs(workflow);
-    if (row) write.append(row);
+    if (row) (object ? promptField : write).append(row);
+    promptField.append(foot);
 
     // (0.6.600, Studio et Bobine réunis, 04/12) What was the column of the Réglages: the model at the right of a line
     // over the prompt, the rest in a small window over the panel of creation, opened by the icon of that line
@@ -11109,7 +11073,7 @@ export function setupStudio({
     // conversation drawn here (its take in progress is in the miniature).
     if (away()) {
       if (flux) {
-        flux.flux.stop();
+        flux.stop();
         flux = null;
       }
       body.replaceChildren(awayPanel());
@@ -11138,7 +11102,7 @@ export function setupStudio({
       settingsPane = desk.querySelector?.('.studio-settings-window');
     settingsPick?.classList?.toggle?.('is-lit', Boolean(settingsPane?.querySelector?.('[data-ai-lit]')));
     sayScreen();
-    sayComing();
+    montage.comingChanged?.();
     if (bound) syncSoon();
     // (0.6.260) The focus back on the same control drawn again (focusKey), else where it was said to go.
     const regained = (focusAgain && desk.querySelector?.(focusAgain)) || (focusElse && desk.querySelector?.(focusElse));
@@ -11155,7 +11119,7 @@ export function setupStudio({
     if (working) progress();
     // Nothing made any more: the Flux leaves with its frame.
     else if (flux) {
-      flux.flux.stop();
+      flux.stop();
       flux = null;
     }
   }
@@ -11486,7 +11450,7 @@ export function setupStudio({
   function creationInput(record, index = record.outputIndex ?? 0) {
     const output = { ...record.outputs[index], ...measured.get(record.id) };
     return {
-      source: { ...outputSource(record), ...(index > 0 ? { index } : {}) },
+      source: outputSource({ ...record, outputIndex: index }),
       preview: output.thumbUrl || output.originalUrl,
       name: layoutCaption(record.prompt) || KIND[mediaOf(record)] || 'Création',
       width: output.width ?? record.parameters?.width,
@@ -11892,7 +11856,7 @@ export function setupStudio({
       event.preventDefault();
       // (0.6.253) « Générer » greyed: its keys say why and light what lacks, as a press on it does.
       void pressGo();
-    } else if (String(event.key).toLowerCase() === 'e' && !event.shiftKey && mode !== 'audio' && info?.enabled) {
+    } else if (String(event.key).toLowerCase() === 'e' && !event.shiftKey && !promptless(mode) && info?.enabled) {
       // « Enrichir le prompt » (moodix-design.md 17): Ctrl+E, ⌘+E on a Mac.
       event.preventDefault();
       void enrich();

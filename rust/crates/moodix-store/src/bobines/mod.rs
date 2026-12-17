@@ -200,21 +200,17 @@ fn ecrire(transaction: &Transaction<'_>, projet: &str, bobine: &Map<String, Valu
     Ok(())
 }
 
-/// Les prises d'une bobine : l'image de sa carte (les premières faites).
-fn images(bobine: &Map<String, Value>, combien: usize) -> Vec<Value> {
+/// Une image par plan réalisé, dans l'ordre du montage, même si une prise est réutilisée.
+fn images(bobine: &Map<String, Value>) -> Vec<Value> {
     bobine
         .get("plans")
         .and_then(Value::as_array)
-        .map(|plans| {
-            plans
-                .iter()
-                .filter_map(|plan| plan.get("source"))
-                .filter(|source| !source.is_null())
-                .take(combien)
-                .cloned()
-                .collect()
-        })
-        .unwrap_or_default()
+        .into_iter()
+        .flatten()
+        .filter_map(|plan| plan.get("source"))
+        .filter(|source| !source.is_null())
+        .cloned()
+        .collect()
 }
 
 fn nombre_de(bobine: &Map<String, Value>, cle: &str) -> usize {
@@ -236,8 +232,7 @@ fn resume(bobine: &Map<String, Value>) -> Value {
         "updatedAt".into(),
         bobine.get("updatedAt").cloned().unwrap_or(Value::Null),
     );
-    // Quatre : sa ligne dans le menu des bobines a une bande de quatre de ses images.
-    resume.insert("pictures".into(), Value::Array(images(bobine, 4)));
+    let prises = images(bobine);
     if let Some(archivee) = bobine.get("archived") {
         resume.insert(
             "archived".into(),
@@ -245,11 +240,11 @@ fn resume(bobine: &Map<String, Value>) -> Value {
                 "at": archivee.get("at").cloned().unwrap_or(Value::Null),
                 "seconds": js::nombre(modele::secondes_du_film(&comme_valeur)),
                 "plans": nombre_de(bobine, "plans"),
-                // Trois : sa carte des Archives est une bande de film de trois de ses images.
-                "pictures": images(bobine, 3),
+                "pictures": prises,
             }),
         );
     }
+    resume.insert("pictures".into(), Value::Array(prises));
     Value::Object(resume)
 }
 

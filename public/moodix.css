@@ -17970,19 +17970,26 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
 #library-view .library-tile.is-bobine .library-pick::after {
   bottom: 0;
 }
-.library-reel {
+.library-reel,
+.bobine-menu-strip {
   display: flex;
-  gap: 3px;
+  flex-direction: column;
+  gap: var(--strip-gap, 3px);
   width: 100%;
   height: 100%;
   overflow: hidden;
 }
-.library-reel > :is(img, .library-reel-blank) {
+.reel-pictures {
+  display: flex;
+  flex: 1 1 0;
+  min-height: 0;
+  gap: var(--strip-gap, 3px);
+}
+.reel-pictures > img {
   flex: 1 1 0;
   min-width: 0;
   height: 100%;
   object-fit: cover;
-  background: rgba(238, 232, 222, 0.04);
 }
 /* (0.6.923) Its label as the label of a sound (`.library-type`), 8 px from the left and the bottom of its tile, over
    the shadow of its foot, cut as it. */
@@ -21629,6 +21636,7 @@ body[data-view='studio'][data-chat='open'] #atelier {
   min-height: calc(2lh + 14px);
   contain: size;
   height: auto;
+  max-height: none;
   margin: 0;
   padding: 10px 12px 4px;
   border: 0;
@@ -21637,9 +21645,13 @@ body[data-view='studio'][data-chat='open'] #atelier {
   resize: none;
   font: 400 14px/1.5 var(--font-ui);
 }
-/* The sound prompt can fill its tall panel and keep the controls at the bottom. */
-#atelier #studio-view #studio-body[data-mode='audio'] .studio-prompt-field > textarea {
-  max-height: none;
+#atelier #studio-view .studio-block.is-input .studio-prompt-field.is-object > .studio-inputs {
+  flex: 1 1 0;
+  justify-content: safe center;
+  align-items: center;
+  margin: 0;
+  padding: 12px;
+  scrollbar-gutter: stable both-edges;
 }
 /* (0.6.775) Le texte du prompt à pleine encre : le fondu de ses 40 derniers pixels (0.6.559, quand les boutons étaient
    posés sur le bas du texte) mangeait sa seconde ligne à 675 px de haut. Il ne s'efface en bas que s'il reste du texte
@@ -21654,6 +21666,7 @@ body[data-view='studio'][data-chat='open'] #atelier {
 }
 #atelier #studio-view .studio-prompt-foot {
   order: 2;
+  margin-top: auto;
   flex: none;
   display: flex;
   flex-wrap: wrap;
@@ -22205,12 +22218,8 @@ body[data-view='studio'][data-chat='open'] #atelier {
 #atelier #bobine-view .montage-sort.is-open svg {
   transform: rotate(180deg);
 }
-#atelier #bobine-view .montage-take.is-coming .montage-take-flux {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(120deg, rgb(95, 154, 74), rgb(200, 166, 64), rgb(74, 95, 208), rgb(154, 74, 192));
-  filter: blur(8px);
-  opacity: 0.85;
+#atelier #bobine-view .montage-take.is-coming .library-pick.has-flux > .live-preview {
+  visibility: hidden;
 }
 /* Le menu d'une prise (un clic droit) : nos listes de verre. */
 .studio-take-menu {
@@ -27713,16 +27722,10 @@ body:not([data-view='studio'], [data-view='library'], [data-take]) #top #top-age
   background: rgba(238, 232, 222, 0.08);
 }
 .bobine-menu-strip {
+  --strip-gap: 1px;
   flex: none;
-  display: flex;
-  gap: 2px;
   width: 98px;
-}
-.bobine-menu-strip > img {
-  display: block;
-  width: 23px;
   height: 32px;
-  object-fit: cover;
 }
 .bobine-menu-name {
   flex: 1;
@@ -27779,7 +27782,7 @@ body:not([data-view='studio'], [data-view='library'], [data-take]) #top #top-age
 
 /* ------------------------------------------------------------------ la réponse attendue par Moodix AI */
 /* Une proposition attend : « Créer » dans le Studio et « Valider » dans la conversation portent les quatre couleurs
-   d'une prise en cours (celles de la colonne de droite, .montage-take-flux), et eux seuls. */
+   d'une prise en cours, et eux seuls. */
 #atelier #studio-view .studio-prompt-foot .studio-go-glass.is-asked,
 .compris:not(.is-asking)[data-state='waiting'] .compris-validate {
   background: linear-gradient(

@@ -14,6 +14,7 @@ const sent = new Set();
 const healing = new Set();
 // (0.6.598) The outputs whose thumbnail was tried off the page, and those whose colors were sent, this session.
 const tried = new Set();
+const pendingPictures = new WeakMap();
 const tinted = new Set();
 let tinting = Promise.resolve();
 const COLOR = /^#[0-9a-f]{6}$/;
@@ -248,6 +249,19 @@ export function sendColors(api, record, index, colors) {
  * is decoded then: the next time it is shown, it is tried).
  */
 export async function missingThumbnail(api, record, index) {
+  const output = record?.outputs?.[index];
+  if (!output) return null;
+  if (pendingPictures.has(output)) return pendingPictures.get(output);
+  const reading = makeThumbnail(api, record, index);
+  pendingPictures.set(output, reading);
+  try {
+    return await reading;
+  } finally {
+    pendingPictures.delete(output);
+  }
+}
+
+async function makeThumbnail(api, record, index) {
   const output = record?.outputs?.[index],
     video = record?.mediaType === 'video',
     // (0.6.622) An object in 3D: made from the picture written beside its GLB, never from the GLB; the server says that

@@ -1908,7 +1908,7 @@ test('(0.6.614) a clip without a thumbnail lights the scene with its own first p
     putImageData: data => painted.push(data),
     clearRect: () => painted.push(null),
   };
-  globalThis.document.createElement = () => ({ getContext: () => context });
+  globalThis.document.createElement = () => ({ getContext: () => context, toDataURL: () => 'lumière' });
   const clip = native('clip', {
     mediaType: 'video',
     outputs: [{ source: { filename: 'c.mp4' }, originalUrl: '/c.mp4', take: 5 }],
@@ -1918,9 +1918,16 @@ test('(0.6.614) a clip without a thumbnail lights the scene with its own first p
   // (0.6.912) The light of its card: nothing to light it with yet.
   partOf(hereOf($), 'take-card-canvas').getContext = () => context;
   const video = $('original-video');
+  assert.equal(video.preload, 'auto', 'la première image doit être disponible avant Lecture');
   Object.assign(video, { videoWidth: 54, videoHeight: 96 });
+  const read = context.getImageData;
+  context.getImageData = (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) });
   video.onloadeddata();
+  assert.ok(!painted.some(Boolean), 'une première image noire ne fige pas le fond');
+  context.getImageData = read;
+  video.ontimeupdate();
   assert.deepEqual([drawn.at(-1), painted.at(-1) !== null], [video, true]);
+  assert.equal(video.ontimeupdate, null);
   const count = painted.length;
   video.onloadeddata();
   assert.equal(painted.length, count, 'its light kept, not read again');
