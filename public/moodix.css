@@ -28682,3 +28682,13 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
   color: #cfccc6;
   font: 400 12.5px/1.4 var(--font-ui);
 }
+/* Un modèle distant annoncé pour ce dossier : une petite marque reste sur la puce, l'annonce dans sa bulle. */
+#chat-form #workspace-choice .workspace-choice-remote {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  color: var(--grey-2, #8b8891);
+}
+#chat-form #workspace-choice .workspace-choice-remote[hidden] {
+  display: none;
+}

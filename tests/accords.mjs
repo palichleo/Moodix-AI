@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { lieuDit, titreDe, toujoursDit, zoneDAccord } from '../public/accords.mjs';
-import { accordDit, puceDite } from '../public/workspace.mjs';
+import { accordDit, annonceDistante, puceDite } from '../public/workspace.mjs';
 import { cibleDite, nomDeLEtape } from '../public/frise.mjs';
 import { etapeDite } from '../public/tours.mjs';
 import { callNote } from '../public/transcript.mjs';
@@ -154,4 +154,25 @@ test('un appel de l’agent relu ne se dit pas « génération interrompue »', 
   assert.equal(callNote({ ...appel, function: { name: 'write' } }, undefined), '');
   // Une création sans résultat le dit toujours.
   assert.equal(callNote({ id: 'c', function: { name: 'create_image' } }, undefined), 'Image : génération interrompue.');
+});
+
+test('un modèle distant avec l’agent s’annonce une fois par dossier et par service', () => {
+  const claude = { name: 'Claude', host: 'api.anthropic.com', leaves: true };
+  const vue = { agent: true, workspace: { name: 'phare', path: 'F:\\phare' }, avertis: [] };
+  assert.deepEqual(annonceDistante(vue, claude), {
+    service: 'api.anthropic.com',
+    dossier: 'F:\\phare',
+    faite: false,
+    phrase: 'Avec Claude, ce que Moodix AI lit dans « phare » part chez ce service.',
+  });
+  // Déjà annoncée pour ce dossier et ce service : elle ne se redit pas ; un autre dossier, si.
+  const dite = { ...vue, avertis: [{ service: 'api.anthropic.com', dossier: 'F:\\phare' }] };
+  assert.equal(annonceDistante(dite, claude).faite, true);
+  assert.equal(annonceDistante({ ...dite, workspace: null }, claude).faite, false);
+  assert.equal(annonceDistante({ ...dite, workspace: null }, claude).phrase, 'Avec Claude, ce que Moodix AI lit sur cet ordinateur part chez ce service.');
+  assert.equal(annonceDistante(dite, { ...claude, host: 'openrouter.ai' }).faite, false);
+  // Rien à dire : l’Agent éteint, le modèle de cet ordinateur, un serveur de la maison.
+  assert.equal(annonceDistante({ ...vue, agent: false }, claude), null);
+  assert.equal(annonceDistante(vue, null), null);
+  assert.equal(annonceDistante(vue, { ...claude, leaves: false }), null);
 });

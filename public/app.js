@@ -1336,8 +1336,10 @@ function updatePanel(step, text = '') {
 function updateControls() {
   const s = state.status;
   projectUI.sync();
-  // (20/12) L'agent : la demande d'accord suit la conversation montrée, la puce Workspace le projet montré.
+  // (20/12) L'agent : la demande d'accord suit la conversation montrée, la puce Workspace le projet montré (et la
+  // marque du service, le modèle choisi).
   state.agentAsk?.suivre();
+  state.workspace?.peindre?.();
   if (state.workspace && state.agentReadFor !== (state.projectId || 'inbox')) {
     state.agentReadFor = state.projectId || 'inbox';
     void state.workspace.lire();
@@ -4710,6 +4712,8 @@ async function sendMessage(event) {
     view.body.replaceChildren();
     markThinking(view, true);
     (state.serverTurns ??= new Set()).add(talkId);
+    // (20/12) Un modèle distant avec l'agent : ce qu'il lit part chez son service, dit une fois par dossier et service.
+    await state.workspace?.avertir?.();
     await tourParLeServeur({
       api,
       fil: state.fil,
@@ -6806,6 +6810,7 @@ state.workspace = setupWorkspace({
   node,
   icon,
   getProject: () => state.projectId || 'inbox',
+  getStatus: () => state.status,
   notice,
   onChange: vue => agentChanged(vue),
 });

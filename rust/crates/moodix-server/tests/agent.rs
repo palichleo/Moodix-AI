@@ -108,7 +108,7 @@ async fn le_workspace_d_un_projet_se_choisit_se_garde_et_se_retire() {
     let vue = lire(&lance, &format!("/api/agent?project={projet}")).await.json();
     assert_eq!(
         vue,
-        json!({"agent": false, "creation": true, "workspace": null, "accords": "demander", "retenus": []})
+        json!({"agent": false, "creation": true, "workspace": null, "accords": "demander", "retenus": [], "avertis": []})
     );
     let choisi = poster(
         &lance,
@@ -270,5 +270,54 @@ async fn creation_et_agent_s_allument_seuls_et_l_une_des_deux_reste_toujours() {
     let agent = couts["agent"].as_u64().unwrap();
     assert!((500..=5000).contains(&agent), "{couts}");
     assert_eq!(agent % 100, 0);
+    arreter(lance).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn un_modele_distant_s_annonce_une_fois_par_dossier_et_par_service() {
+    let donnees = tempfile::tempdir().unwrap();
+    let (lance, _public) = lancer_sur(donnees.path()).await;
+    let annonce = |service: &str, dossier: Value| json!({"service": service, "path": dossier});
+    let vue = poster(
+        &lance,
+        "/api/agent/averti",
+        annonce("api.anthropic.com", json!("F:\\phare")),
+    )
+    .await;
+    assert_eq!(vue.statut, 200);
+    // La même annonce deux fois n'est gardée qu'une fois ; un autre service, ou tout l'ordinateur, à part.
+    poster(
+        &lance,
+        "/api/agent/averti",
+        annonce("api.anthropic.com", json!("F:\\phare")),
+    )
+    .await;
+    poster(
+        &lance,
+        "/api/agent/averti",
+        annonce("openrouter.ai", json!("F:\\phare")),
+    )
+    .await;
+    let vue = poster(&lance, "/api/agent/averti", annonce("api.anthropic.com", Value::Null))
+        .await
+        .json();
+    assert_eq!(
+        vue["avertis"],
+        json!([
+            {"service": "api.anthropic.com", "dossier": "F:\\phare"},
+            {"service": "openrouter.ai", "dossier": "F:\\phare"},
+            {"service": "api.anthropic.com", "dossier": ""},
+        ])
+    );
+    assert_eq!(
+        poster(&lance, "/api/agent/averti", annonce(" ", Value::Null))
+            .await
+            .statut,
+        400
+    );
+    assert_eq!(
+        poster(&lance, "/api/agent/averti", annonce("x", json!(3))).await.statut,
+        400
+    );
     arreter(lance).await;
 }

@@ -20,9 +20,35 @@ export function accordDit(retenu) {
 /** Ce que la puce dit : le nom du dossier, ou « Workspace » quand il n'y en a pas. */
 export const puceDite = vue => vue?.workspace?.name || 'Workspace';
 
-export function setupWorkspace({ $, api, node, icon = () => node('span'), getProject, notice = () => {}, onChange = () => {} }) {
+/**
+ * Un modèle distant travaille avec l'agent : ce qu'il lit part chez son service. L'annonce pour ce dossier et ce
+ * service (`{service, dossier, phrase, faite}`), rien quand il n'y a rien à dire (l'Agent éteint, un modèle de cet
+ * ordinateur ou de la maison). `faite` : déjà dite une fois, elle ne se redit pas.
+ */
+export function annonceDistante(vue, remote) {
+  if (vue?.agent !== true || !remote || remote.leaves === false) return null;
+  const service = String(remote.host || remote.name || '').trim();
+  if (!service) return null;
+  const dossier = vue.workspace?.path ?? '',
+    nom = remote.name || service,
+    ou = vue.workspace ? `dans « ${vue.workspace.name} »` : 'sur cet ordinateur';
+  const faite = (Array.isArray(vue.avertis) ? vue.avertis : []).some(a => a?.service === service && (a.dossier ?? '') === dossier);
+  return { service, dossier, faite, phrase: `Avec ${nom}, ce que Moodix AI lit ${ou} part chez ce service.` };
+}
+
+export function setupWorkspace({
+  $,
+  api,
+  node,
+  icon = () => node('span'),
+  getProject,
+  getStatus = () => null,
+  notice = () => {},
+  onChange = () => {},
+}) {
   const bouton = $('workspace-choice'),
     texte = $('workspace-choice-text'),
+    marque = $('workspace-choice-remote'),
     menu = $('workspace-menu'),
     page = bouton.ownerDocument;
   /** Ce que le serveur dit de l'agent pour le projet montré. */
@@ -37,9 +63,25 @@ export function setupWorkspace({ $, api, node, icon = () => node('span'), getPro
     texte.textContent = puceDite(vue);
     bouton.classList.toggle('is-none', !vue.workspace);
     bouton.classList.toggle('is-missing', vue.workspace?.exists === false);
-    bouton.title = vue.workspace
-      ? `Workspace · ${vue.workspace.path}${vue.workspace.exists === false ? ' (ce dossier n’existe plus)' : ''}`
-      : 'Aucun Workspace : Moodix AI travaille sur tout l’ordinateur';
+    const annonce = annonceDistante(vue, getStatus()?.remote);
+    if (marque) marque.hidden = !annonce?.faite;
+    bouton.title =
+      (vue.workspace
+        ? `Workspace · ${vue.workspace.path}${vue.workspace.exists === false ? ' (ce dossier n’existe plus)' : ''}`
+        : 'Aucun Workspace : Moodix AI travaille sur tout l’ordinateur') + (annonce?.faite ? `\n${annonce.phrase}` : '');
+  }
+
+  /** Avant un message : un modèle distant pas encore annoncé pour ce dossier et ce service l'est, une fois. */
+  async function avertir() {
+    const annonce = annonceDistante(vue, getStatus()?.remote);
+    if (!annonce || annonce.faite) return;
+    notice(annonce.phrase);
+    try {
+      vue = await (await api('agent/averti', { project: getProject(), service: annonce.service, path: annonce.dossier || null })).json();
+    } catch {
+      // Pas retenue : elle sera redite au message suivant.
+    }
+    dessinerLaPuce();
   }
 
   /** Relit ce que le serveur dit pour le projet montré. */
@@ -181,6 +223,9 @@ export function setupWorkspace({ $, api, node, icon = () => node('span'), getPro
   return {
     /** Le projet montré a changé, ou la capacité Agent : la puce se relit. */
     lire,
+    avertir,
+    /** Le modèle choisi a changé : la marque du service suit. */
+    peindre: () => dessinerLaPuce(),
     vue: () => vue,
     fermer,
   };

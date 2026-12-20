@@ -341,6 +341,9 @@ le Workspace est celui du projet, `projets.workspace`, choisi par `POST /api/age
 - La page (`public/accords.mjs`, `public/workspace.mjs`, `tours.mjs`) : la zone de demande au-dessus de la saisie suit
   l'attente du tour (`etat`, `attente.kind === 'accord'`) ; la puce Workspace n'est montrée qu'Agent allumé, jamais
   grisée ; Agent seul, le petit chat du Studio le dit (`body[data-agent-only]`).
+- Un modèle distant avec l'agent (`remote.leaves`) : avant le premier message pour un dossier et un service, la page
+  dit que ce qu'il lit part chez ce service (`annonceDistante`), puis le retient (`POST /api/agent/averti`, `avertis`
+  du réglage `agent`, 200 au plus) ; une petite marque reste sur la puce, l'annonce dans sa bulle.
 - Les étapes d'un appel d'agent : `lit`, `cherche`, `ecrit`, `commande` (`moodix-store/src/etapes.rs`).
 - L'historique garde jusqu'à 8 appels par message et les noms des outils d'agent (`messages::OUTILS_D_AGENT`).
 

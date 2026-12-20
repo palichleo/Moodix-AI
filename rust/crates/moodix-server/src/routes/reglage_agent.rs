@@ -3,7 +3,9 @@
 //! path}` : le dossier choisi, ou `null` pour tout l'ordinateur), `POST /api/agent/settings` (`{agent, creation,
 //! accords}` : les deux capacités, au moins une allumée ; `demander`, `tout`, `rien`), `POST
 //! /api/agent/accords/forget` (`{project, genre, commande}`) et `GET /api/agent/couts` (ce que chaque capacité ajoute
-//! à chaque demande au modèle, en jetons, estimé sur ce qui part vraiment). Le Workspace et
+//! à chaque demande au modèle, en jetons, estimé sur ce qui part vraiment). `POST /api/agent/averti` (`{service,
+//! path}`) retient qu'un modèle distant a été annoncé pour ce dossier : ce qu'il lit part chez ce service, dit une
+//! fois par dossier et par service (`avertis` dans la vue). Le Workspace et
 //! les accords retenus sont gardés avec le projet : toutes ses conversations les partagent. Aucune route ne retient un
 //! accord : seule la réponse de l'utilisateur à une demande le fait (`tours/{id}/reponse`).
 
@@ -35,6 +37,7 @@ pub fn routes() -> Router<Etat> {
         .route("/api/agent/settings", route_post(regler))
         .route("/api/agent/accords/forget", route_post(oublier))
         .route("/api/agent/couts", route_get(couts))
+        .route("/api/agent/averti", route_post(averti))
 }
 
 async fn objet(requete: Request) -> Result<Map<String, Value>, Probleme> {
@@ -76,6 +79,12 @@ async fn vue(etat: &Etat, projet: String) -> Result<Value, Probleme> {
         "workspace": workspace,
         "accords": Reglage::lu(reglage.as_ref()).mot(),
         "retenus": retenus.iter().map(Retenu::json).collect::<Vec<_>>(),
+        "avertis": reglage
+            .as_ref()
+            .and_then(|reglage| reglage.get("avertis"))
+            .filter(|avertis| avertis.is_array())
+            .cloned()
+            .unwrap_or_else(|| json!([])),
     }))
 }
 
@@ -211,4 +220,44 @@ async fn couts(State(etat): State<Etat>) -> Resultat {
     let creation = cout_de_la_creation(&etat).await.ok();
     let agent = cout_de_l_agent(&etat).ok();
     Ok(json(StatusCode::OK, &json!({ "creation": creation, "agent": agent })))
+}
+
+/// Les annonces retenues, au plus : les plus anciennes partent.
+const AVERTIS_MAX: usize = 200;
+
+/// Un modèle distant annoncé pour un dossier (`path` : le Workspace, ou vide pour tout l'ordinateur) : l'annonce ne se
+/// refait pas pour ce dossier et ce service.
+async fn averti(State(etat): State<Etat>, requete: Request) -> Resultat {
+    let entree = objet(requete).await?;
+    let service = entree
+        .get("service")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|service| !service.is_empty())
+        .ok_or_else(|| Probleme::new(Code::AgentReglageInvalide))?
+        .to_string();
+    let dossier = match entree.get("path") {
+        None | Some(Value::Null) => String::new(),
+        Some(Value::String(dossier)) => dossier.trim().to_string(),
+        Some(_) => return Err(Probleme::new(Code::AgentReglageInvalide).into()),
+    };
+    let mut reglage = reglages::lire(&etat.base, Cle::Agent)
+        .await?
+        .and_then(|reglage| reglage.as_object().cloned())
+        .unwrap_or_default();
+    let mut avertis: Vec<Value> = reglage
+        .get("avertis")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let annonce = json!({ "service": service, "dossier": dossier });
+    if !avertis.contains(&annonce) {
+        avertis.push(annonce);
+        let trop = avertis.len().saturating_sub(AVERTIS_MAX);
+        avertis.drain(..trop);
+        reglage.insert("avertis".into(), Value::Array(avertis));
+        reglages::ecrire(&etat.base, Cle::Agent, &Value::Object(reglage)).await?;
+    }
+    let projet = projet_de(entree.get("project"))?;
+    Ok(json(StatusCode::OK, &vue(&etat, projet).await?))
 }
