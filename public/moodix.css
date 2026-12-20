@@ -15713,6 +15713,11 @@ button.glass-select::after {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* (20/12, Léo) The name cut early (« DeepSeek-V4-Pr… Medium »), the level always whole after it; the whole name is in
+   the bubble of the pill. */
+#chat-form #model-choice .model-choice-text {
+  max-width: 150px;
+}
 /* The bar of the chat stays on one line, whatever it says (17/11): « Joindre », the pill, then what Moodix is
    doing and « Envoyer », in the Studio too. What gives way: the name of the model (whole in its tip), then the
    sentence at the right, each cut short; « Joindre », « Envoyer », « Interrompre » and « Libérer le GPU » never.
@@ -15749,97 +15754,132 @@ button.glass-select::after {
     max-width: 200px;
   }
 }
-/* Its menu, over the pill and over everything (the top layer): two lines, « Modèle · GPT-6.1 Terra › » and
-   « Réflexion · Medium › »; the pointer on one opens its list beside it. */
-.model-choice-root {
-  box-sizing: border-box;
-  width: 280px;
-  padding: 6px;
+/* Its window (20/12, maquette « Moodix 2 », MdMenus et MdModelMenu, corrigée par Léo ; model-choice.mjs), over the
+   pill and over everything (the top layer): 340 px wide, of the glass of the menus. A list that scrolls in its block,
+   as tall as the window lets it (330 px at the most), then a fixed foot with the levels. */
+#model-choice-menu.model-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  width: min(340px, calc(100vw - 16px));
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 3px;
 }
-.model-choice-root .model-choice-row {
+#model-choice-menu.model-menu[hidden] {
+  display: none;
+}
+.model-menu-list {
+  max-height: min(330px, calc(100vh - 160px));
+  padding: 0 6px 6px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+/* It fades into the foot only while models remain below (`data-more`, model-choice.mjs). */
+.model-menu-list[data-more] {
+  -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 46px), transparent);
+  mask-image: linear-gradient(180deg, #000 calc(100% - 46px), transparent);
+}
+/* RÉCENTS, LOCAL, GRATUIT, CLOUD: small capitals, spaced, in the third grey. */
+.model-menu-heading {
+  padding: 12px 10px 6px;
+  color: var(--text-3);
+  font: 500 11px/1 var(--font-ui);
+  letter-spacing: 2px;
+  text-transform: uppercase;
+}
+/* A model: its name cut at its width (whole in its bubble), its quantization or its service in grey at its right;
+   the one in use on a lighter ground. A service: its name and a chevron. */
+.model-menu-item,
+.model-menu-back {
+  box-sizing: border-box;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
-  height: 40px;
-  padding: 0 8px 0 12px;
-  text-align: left;
-}
-.model-choice-root .model-choice-row + .model-choice-row {
-  margin-top: 2px;
-}
-.model-choice-root .model-choice-row.is-open {
-  background: rgba(238, 232, 222, 0.08);
-}
-.model-choice-row-label {
-  flex: 1 1 auto;
-  color: var(--grey-1, #aaa7af);
-  font-size: 13px;
-}
-.model-choice-row-value {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 160px;
-  overflow: hidden;
+  height: 36px;
+  min-height: 0;
+  margin: 0;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  box-shadow: none;
   color: var(--text-1);
-  font-size: 14px;
+  font: 400 14px/1 var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+.model-menu-item:is(:hover, :focus-visible),
+.model-menu-back:is(:hover, :focus-visible) {
+  outline: none;
+  background: rgba(238, 232, 222, 0.07);
+}
+.model-menu-item.is-chosen {
+  background: rgba(238, 232, 222, 0.05);
+  font-weight: 500;
+}
+.model-menu-name {
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* No level to choose: greyed, its list says why. */
-.model-choice-row.is-off .model-choice-row-value {
-  color: var(--grey-3, #615e67);
+.model-menu-note {
+  flex: none;
+  margin-left: auto;
+  color: var(--text-3);
+  font-size: 12px;
 }
-/* (0.6.842) A model, a level that cannot be chosen (the model can no longer serve): greyed, why in its bubble. */
-.model-choice-menu .glass-menu-item[aria-disabled='true'],
-.model-choice-menu .glass-menu-item[aria-disabled='true']:is(:hover, :focus-visible) {
+.model-menu-chevron {
+  flex: none;
+  display: grid;
+  place-items: center;
+  margin-left: auto;
+  color: var(--text-3);
+}
+.model-menu-chevron svg,
+.model-menu-back-arrow svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* Greyed with its reason (in its bubble): a reply being written, a service that can no longer serve. */
+.model-menu-item[aria-disabled='true'],
+.model-menu-item[aria-disabled='true']:is(:hover, :focus-visible) {
   background: none;
   color: var(--grey-3, #615e67);
   cursor: default;
 }
-.model-choice-row-chevron {
-  flex: none;
-  box-sizing: border-box;
-  width: 7px;
-  height: 7px;
-  margin: 0 4px 0 2px;
-  border-top: 1.5px solid var(--grey-2, #8b8891);
-  border-right: 1.5px solid var(--grey-2, #8b8891);
-  transform: rotate(45deg);
+.model-menu-item[aria-disabled='true'] .model-menu-note {
+  color: inherit;
 }
-/* « Changer de service… »: under a filet, at the foot of the menu of the model. */
-.glass-menu-rule {
+/* A service opened: its name, bold, after an arrow back; then its models in the same window. */
+.model-menu-back {
+  height: 40px;
+  margin-top: 4px;
+  font-weight: 600;
+}
+.model-menu-back-arrow {
+  display: grid;
+  place-items: center;
+  color: var(--text-2);
+  transform: rotate(180deg);
+}
+.model-menu-rule {
   height: 1px;
-  margin: 6px 4px;
+  margin: 6px 10px;
   border: 0;
-  background: rgba(238, 232, 222, 0.08);
+  background: rgba(238, 232, 222, 0.06);
 }
-.model-choice-menu {
-  min-width: 220px;
-  max-width: 340px;
-  padding: 8px;
-}
-/* A name longer than the menu is wide (a file of the user's without a name of its own, some fifty
-   characters) is cut short in it: never a bar to scroll the menu sideways. Under the pointer or
-   the keyboard its line shows it whole, on as many lines as it takes (no bubble: the one of the
-   page is drawn under a menu, which is in the top layer). */
-.model-choice-menu,
-.model-choice-menu .glass-menu-list {
-  overflow-x: hidden;
-}
-.model-choice-menu .glass-menu-item {
-  flex-shrink: 0;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.model-choice-menu .glass-menu-item:is(:hover, :focus-visible) {
-  padding-top: 8px;
-  padding-bottom: 8px;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.glass-menu-filter {
+.model-menu-filter {
   box-sizing: border-box;
   width: 100%;
   min-height: 32px;
@@ -15850,23 +15890,72 @@ button.glass-select::after {
   color: var(--text-1);
   font: 400 13px/1 var(--font-ui);
 }
-.glass-menu-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  max-height: 240px;
-  overflow: auto;
-}
-.glass-menu-empty,
-.glass-menu-error {
-  margin: 6px 10px;
+.model-menu-empty,
+.model-menu-error {
+  margin: 4px 10px 8px;
   color: var(--text-3);
   font: 400 13px/1.4 var(--font-ui);
   white-space: normal;
 }
-.glass-menu-error {
-  max-width: 320px;
+.model-menu-error {
   color: var(--danger);
+}
+/* The foot, fixed: the levels the model in use takes, centred, without a word before them; on two lines and more
+   rather than cut when they are many (each segment as wide as its word). */
+.model-menu-foot {
+  display: flex;
+  justify-content: center;
+  padding: 10px 12px 12px;
+  border-top: 1px solid rgba(238, 232, 222, 0.05);
+}
+.model-menu-levels {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px;
+  max-width: 100%;
+  padding: 2px;
+  border: 1px solid rgba(238, 232, 222, 0.08);
+  border-radius: 2px;
+}
+.model-menu-level {
+  min-height: 0;
+  height: 26px;
+  margin: 0;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 1px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-2);
+  font: 400 12.5px/26px var(--font-ui);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.model-menu-level:is(:hover, :focus-visible) {
+  outline: none;
+  color: var(--text-1);
+}
+.model-menu-level.is-chosen {
+  background: rgba(238, 232, 222, 0.1);
+  color: var(--text-1);
+}
+.model-menu-level[aria-disabled='true'] {
+  color: var(--grey-3, #615e67);
+  cursor: default;
+}
+.model-menu-levels-none {
+  margin: 2px 0;
+  color: var(--text-3);
+  font: 400 12.5px/1.4 var(--font-ui);
+  text-align: center;
+}
+/* (Under a filet, a choice of a list of the Studio: studio.mjs.) */
+.glass-menu-rule {
+  height: 1px;
+  margin: 6px 4px;
+  border: 0;
+  background: rgba(238, 232, 222, 0.08);
 }
 
 /* ------------------------------------------------------------------ a failed take, wide enough for its words (17/11) */

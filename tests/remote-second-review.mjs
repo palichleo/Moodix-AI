@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setupRemoteModels } from '../public/remote-llm-ui.mjs';
-import { setupModelChoice, unusableOf } from '../public/model-choice.mjs';
+import { setupModelChoice } from '../public/model-choice.mjs';
 const settled = async (times = 6) => {
   for (let i = 0; i < times; i++) await new Promise(resolve => setImmediate(resolve));
 };
@@ -145,17 +145,15 @@ function press(page, key) {
     for (const { listener, capture } of at.listeners.keydown ?? []) if (!capture && !event.stopped) listener(event);
 }
 /**
- * (0.6.595) The pill of the bar of the chat, « Modèle Medium ⌄ », its menu of two lines and the two lists beside
- * it, in a page of their own; `options()` answers /api/remote/options.
+ * The pill of the bar of the chat, « Modèle Medium ⌄ », in a page of its own; `options()` answers
+ * /api/remote/options. (Its window: tests/model-menu.mjs.)
  */
 function modelMenu({
   status,
   options,
   choice = async () => ({}),
-  view = { innerHeight: 720, innerWidth: 1280 },
   thinking = true,
   localName = 'Qwen 3.5',
-  openModels = null,
 }) {
   const page = new FakeNode(null, '#document');
   page.page = page;
@@ -169,11 +167,9 @@ function modelMenu({
     ids['model-choice'].append(ids[id]);
   }
   page.body.append(ids['model-choice']);
-  for (const id of ['model-choice-menu', 'model-list-menu', 'effort-choice-menu']) {
-    ids[id] = new FakeNode(page, 'div', 'glass-menu');
-    ids[id].hidden = true;
-    page.body.append(ids[id]);
-  }
+  ids['model-choice-menu'] = new FakeNode(page, 'div', 'glass-menu model-menu');
+  ids['model-choice-menu'].hidden = true;
+  page.body.append(ids['model-choice-menu']);
   let current = status,
     reflecting = thinking;
   const asked = [];
@@ -194,21 +190,8 @@ function modelMenu({
     getThinking: () => reflecting,
     setThinking: on => (reflecting = on),
     getLocalName: () => localName,
-    openModels,
     onStatus: next => (current = next),
-    view,
   });
-  const list = id => ({
-    menu: ids[id],
-    texts: () => [...ids[id].walk()].map(item => item.textContent),
-    buttons: () => ids[id].querySelectorAll('button'),
-    click: text => ids[id].querySelectorAll('button').find(item => item.textContent === text).onclick(),
-  });
-  /** A line of the menu, « Modèle » or « Réflexion »: under the pointer, or clicked. */
-  const row = key => [...ids['model-choice-menu'].walk()].find(item => item.dataset.key === 'row:' + key);
-  const hover = key => {
-    for (const { listener } of row(key).listeners.pointerenter) listener();
-  };
   return {
     page,
     control,
@@ -218,23 +201,8 @@ function modelMenu({
     root: ids['model-choice-menu'],
     said: () => ids['model-choice-text'].textContent,
     level: () => ids['effort-choice-text'].textContent,
-    row,
-    hover,
-    models: list('model-list-menu'),
-    efforts: list('effort-choice-menu'),
-    shown: () => ['model-choice-menu', 'model-list-menu', 'effort-choice-menu'].map(id => !ids[id].hidden),
   };
 }
-const optionsOf = (model, models, extra = {}) => ({
-  preset: 'openrouter',
-  model,
-  effort: 'medium',
-  efforts: models.find(item => item.id === model)?.efforts ?? [],
-  models,
-  error: '',
-  ...extra,
-});
-
 // ——— À l'écran : les réglages ———
 
 test('1 · a key of Claude typed, then « Enregistrer » of the settings: it is kept and Claude chosen', async () => {
@@ -368,119 +336,6 @@ test('7 · « Autre service »: another service chosen takes its own address; op
 
 // ——— À l'écran : le menu du modèle ———
 
-const twoModels = [
-  { id: 'm1', name: 'Modèle 1', efforts: ['low', 'medium', 'high'] },
-  { id: 'm2', name: 'Modèle 2', efforts: ['low', 'medium', 'high'] },
-];
-const remoteOf = (model, effort = 'medium') => ({ id: 'c1', name: 'OpenRouter', model, effort });
-
-test('3 · the menu of the model by the keyboard: a choice kept closes it, the focus back on the pill; Échap closes the list, then the menu, even while it reads', async () => {
-  let kept = 'm1';
-  const ui = modelMenu({
-    status: { state: 'ready', remote: remoteOf('m1') },
-    options: () => Response.json({ options: optionsOf(kept, twoModels) }),
-    choice: async ({ model }) => {
-      kept = model;
-      return { options: optionsOf(model, twoModels), status: { state: 'ready', remote: remoteOf(model) } };
-    },
-  });
-  await settled();
-  ui.button.onclick();
-  await settled();
-  assert.deepEqual(ui.shown(), [true, false, false], 'the menu alone, no list yet');
-  assert.equal(ui.page.activeElement, ui.row('model'), 'opened, the focus on its first line');
-  // → opens the list of the line, the focus in it, on the one chosen.
-  press(ui.page, 'ArrowRight');
-  assert.deepEqual(ui.shown(), [true, true, false]);
-  assert.equal(ui.page.activeElement?.textContent, 'Modèle 1');
-  ui.models.click('Modèle 2');
-  await settled();
-  assert.equal(kept, 'm2');
-  assert.deepEqual(ui.shown(), [false, false, false], 'kept: all of it closes');
-  assert.equal(ui.page.activeElement, ui.button, 'the focus back on the pill');
-  assert.equal(ui.said(), 'Modèle 2');
-  // ↓ from one line to the next; ← back from a list to its line; Échap closes the list, then the menu.
-  ui.button.onclick();
-  await settled();
-  press(ui.page, 'ArrowDown');
-  assert.equal(ui.page.activeElement, ui.row('effort'));
-  ui.row('model').onclick();
-  assert.deepEqual(ui.shown(), [true, true, false]);
-  press(ui.page, 'ArrowLeft');
-  assert.deepEqual(ui.shown(), [true, false, false]);
-  assert.equal(ui.page.activeElement, ui.row('model'));
-  ui.row('model').onclick();
-  press(ui.page, 'Escape');
-  assert.deepEqual(ui.shown(), [true, false, false], 'Échap: the list first');
-  assert.equal(ui.page.activeElement, ui.row('model'));
-  press(ui.page, 'Escape');
-  assert.deepEqual(ui.shown(), [false, false, false]);
-  assert.equal(ui.page.activeElement, ui.button, 'closed, the focus is back on the pill');
-
-  // A choice refused: the list stays, the focus on the one chosen.
-  const refused = modelMenu({
-    status: { state: 'ready', remote: remoteOf('m1') },
-    options: () => Response.json({ options: optionsOf('m1', twoModels) }),
-    choice: async () => {
-      throw Error('Refusé.');
-    },
-  });
-  await settled();
-  refused.button.onclick();
-  await settled();
-  refused.row('model').onclick();
-  refused.models.click('Modèle 2');
-  await settled();
-  assert.deepEqual(refused.shown(), [true, true, false]);
-  assert.equal(refused.page.activeElement?.textContent, 'Modèle 1');
-
-  // While its models are read, and when they cannot be: Échap closes it all the same.
-  for (const options of [
-    () => new Promise(() => {}),
-    () => {
-      throw Error('Le service ne répond pas.');
-    },
-  ]) {
-    const reading = modelMenu({ status: { state: 'ready', remote: remoteOf('m1') }, options });
-    await settled();
-    reading.button.onclick();
-    await settled();
-    reading.row('model').onclick();
-    assert.deepEqual(reading.shown(), [true, true, false]);
-    press(reading.page, 'Escape');
-    press(reading.page, 'Escape');
-    assert.deepEqual(reading.shown(), [false, false, false]);
-  }
-});
-
-test('4 · a list placed again at each drawing: as tall as the window lets it, never narrower than it was', async () => {
-  const models = Array.from({ length: 20 }, (_, i) => ({
-    id: `m${i + 1}`,
-    name: `Modèle ${i + 1}`,
-    efforts: ['low', 'medium', 'high'],
-  }));
-  const ui = modelMenu({
-    status: { state: 'ready', remote: remoteOf('m1') },
-    options: () => Response.json({ options: optionsOf('m1', models) }),
-    view: { innerHeight: 400, innerWidth: 1280 },
-  });
-  await settled();
-  ui.button.onclick();
-  await settled();
-  ui.models.menu.width = 420;
-  ui.row('model').onclick();
-  // 400 high: the list as tall as the window less its margins (8 px above and under).
-  assert.equal(ui.models.menu.style.maxHeight, '384px');
-  assert.equal(ui.models.menu.style.minWidth, '420px');
-  // A filter typed: placed again; the list gets narrower, the menu does not jump.
-  ui.models.menu.width = 260;
-  const field = ui.models.menu.querySelector('.glass-menu-filter');
-  field.value = 'Modèle 1';
-  for (const { listener } of field.listeners.input) listener();
-  assert.equal(ui.models.menu.style.minWidth, '420px');
-  assert.equal(ui.models.buttons().length, 11, 'Modèle 1 and Modèle 10 to 19');
-});
-
 test('5 · as soon as the page opens, the pill says the name of the model and its level, in English', async () => {
   const ui = modelMenu({
     status: { state: 'ready', remote: { id: 'c1', name: 'ChatGPT', model: 'gpt-5.2', effort: 'high' } },
@@ -497,221 +352,10 @@ test('5 · as soon as the page opens, the pill says the name of the model and it
       }),
   });
   await settled();
-  assert.deepEqual(ui.shown(), [false, false, false], 'nothing opened');
+  assert.equal(ui.root.hidden, true, 'nothing opened');
   assert.deepEqual([ui.said(), ui.level()], ['GPT-5.2', 'High']);
   assert.equal(ui.button.getAttribute('aria-label'), 'Modèle : GPT-5.2 · ChatGPT. Réflexion : High');
 });
 
-test('6 · many models said so, the level never hidden by a long name, no tip over the open menu, ↑ to the last, a failure said alone', async () => {
-  const many = Array.from({ length: 300 }, (_, i) => ({ id: `vendor/model-${i}`, name: `Modèle ${i}`, efforts: [] }));
-  const ui = modelMenu({
-    status: { state: 'ready', remote: { ...remoteOf('vendor/model-0'), effort: 'high' } },
-    options: () => Response.json({ options: { ...optionsOf('vendor/model-0', many), effort: 'high' } }),
-  });
-  await settled();
-  // The level in a span of its own, which the CSS never shrinks (the name of the model is cut instead).
-  assert.equal(ui.level(), 'High');
-  // In a list, a name longer than the list is wide (a local file of some fifty characters) is
-  // cut short on its line, with no bar to scroll the list sideways; under the pointer or the
-  // keyboard its line shows it whole, on as many lines as it takes.
-  ui.button.onclick();
-  await settled();
-  ui.hover('model');
-  assert.ok(
-    ui.models.texts().some(text => /200 modèles montrés sur 300/.test(text)),
-    'the models not shown are said',
-  );
-  assert.equal(ui.button.dataset.tip, undefined, 'no tip over the open menu');
-  ui.models.menu.querySelector('.glass-menu-filter').focus();
-  press(ui.page, 'ArrowUp');
-  assert.equal(ui.page.activeElement, ui.models.buttons().at(-1), '↑ from the filter goes to the last');
-
-  const failed = modelMenu({
-    status: { state: 'ready', remote: remoteOf('m1') },
-    options: () => {
-      throw Error('OpenRouter ne donne pas la liste de ses modèles (erreur 503).');
-    },
-  });
-  await settled();
-  failed.button.onclick();
-  await settled();
-  failed.hover('model');
-  assert.ok(failed.models.texts().includes('OpenRouter ne donne pas la liste de ses modèles (erreur 503).'));
-  assert.equal(failed.models.texts().includes('Aucun modèle trouvé.'), false, 'the failure is said alone');
-});
-
-test('6 · « Modèle » and « Réflexion »: one list at a time beside the menu; the levels of the model; greyed with why; the local model', async () => {
-  const models = [
-    { id: 'm1', name: 'Modèle 1', efforts: ['low', 'medium', 'high'] },
-    { id: 'm2', name: 'Modèle 2', efforts: [] },
-  ];
-  let kept = { model: 'm1', effort: 'medium' };
-  const settings = [];
-  const ui = modelMenu({
-    status: { state: 'ready', remote: { ...remoteOf('m1'), effort: 'medium' } },
-    options: () => Response.json({ options: { ...optionsOf(kept.model, models), effort: kept.effort } }),
-    choice: async change => {
-      kept = { ...kept, ...change, ...(change.model === 'm2' ? { effort: '' } : {}) };
-      return {
-        options: { ...optionsOf(kept.model, models), effort: kept.effort },
-        status: { state: 'ready', remote: { ...remoteOf(kept.model), effort: kept.effort } },
-      };
-    },
-    openModels: () => settings.push('ai'),
-  });
-  await settled();
-  assert.deepEqual([ui.said(), ui.level()], ['Modèle 1', 'Medium']);
-  // The two lines say the model and its level.
-  ui.button.onclick();
-  await settled();
-  assert.deepEqual(
-    ['model', 'effort'].map(key => ui.row(key).children.map(part => part.textContent)),
-    [
-      ['Modèle', 'Modèle 1', ''],
-      ['Réflexion', 'Medium', ''],
-    ],
-  );
-  // The pointer on « Modèle », then on « Réflexion »: never both lists at once.
-  ui.hover('model');
-  assert.deepEqual(ui.shown(), [true, true, false]);
-  assert.equal(ui.models.texts().includes('Low'), false, 'no level in the list of the models');
-  assert.ok(ui.models.texts().includes('Changer de service…'));
-  ui.hover('effort');
-  assert.deepEqual(ui.shown(), [true, false, true], 'one list at a time');
-  assert.deepEqual(
-    ui.efforts.buttons().map(item => [item.textContent, item.attributes['aria-checked']]),
-    [
-      ['Low', 'false'],
-      ['Medium', 'true'],
-      ['High', 'false'],
-    ],
-  );
-  ui.efforts.click('High');
-  await settled();
-  assert.deepEqual(ui.asked.at(-1), ['remote/choice', { effort: 'high' }]);
-  assert.deepEqual(ui.shown(), [false, false, false], 'kept: closed');
-  assert.equal(ui.level(), 'High');
-  // A model that lists no level: nothing after its name, the line greyed, and why.
-  ui.button.onclick();
-  await settled();
-  ui.hover('model');
-  ui.models.click('Modèle 2');
-  await settled();
-  assert.deepEqual([ui.said(), ui.level()], ['Modèle 2', '']);
-  assert.match(ui.button.getAttribute('aria-label'), /Ce modèle ne propose pas de réglage de la réflexion\.$/);
-  ui.button.onclick();
-  await settled();
-  assert.equal(ui.row('effort').classList.contains('is-off'), true);
-  ui.hover('effort');
-  assert.ok(ui.efforts.texts().includes('Ce modèle ne propose pas de réglage de la réflexion.'));
-  press(ui.page, 'Escape');
-  press(ui.page, 'Escape');
-  // « Changer de service… »: the settings, all of it closed.
-  ui.button.onclick();
-  await settled();
-  ui.hover('model');
-  ui.models.click('Changer de service…');
-  assert.deepEqual(settings, ['ai']);
-  assert.deepEqual(ui.shown(), [false, false, false]);
-
-  // The local model: its name, « Changer de modèle… »; the reflection at one of its four levels; nothing asked.
-  const local = modelMenu({ status: { state: 'ready', remote: null }, options: () => assert.fail('no listing'), openModels: () => settings.push('local') });
-  await settled();
-  assert.deepEqual([local.said(), local.level()], ['Qwen 3.5', 'High']);
-  local.button.onclick();
-  await settled();
-  local.hover('model');
-  assert.deepEqual(
-    local.models.buttons().map(item => item.textContent),
-    ['Qwen 3.5', 'Changer de modèle…'],
-  );
-  local.models.buttons().at(-1).onclick();
-  assert.deepEqual(settings, ['ai', 'local']);
-  local.button.onclick();
-  await settled();
-  local.hover('effort');
-  assert.deepEqual(local.efforts.buttons().map(item => item.textContent), ['Instant', 'Low', 'Medium', 'High']);
-  local.efforts.click('Instant');
-  assert.equal(local.thinking(), false);
-  assert.equal(local.level(), 'Instant');
-  assert.deepEqual(local.shown(), [false, false, false]);
-  assert.deepEqual(local.asked, []);
-});
-
 // ——— (0.6.842, Léo le 05/12) Un LLM qui ne peut plus servir : grisé avec sa raison ; le modèle dans la petite fenêtre ———
 
-test('a model that can no longer serve: the pill, the two lines, each model and each level greyed with why; the settings one press away', async () => {
-  const reason = 'Votre compte ChatGPT ne peut pas servir ici : il faut un abonnement ChatGPT Plus ou Pro.',
-    models = [
-      { id: 'm1', name: 'Modèle 1', efforts: ['low', 'medium'] },
-      { id: 'm2', name: 'Modèle 2', efforts: [] },
-    ],
-    settings = [];
-  let gone = reason;
-  const ui = modelMenu({
-    status: { state: 'ready', remote: { ...remoteOf('m1'), name: 'ChatGPT' } },
-    options: () => Response.json({ options: optionsOf('m1', models, gone ? { error: gone, unusable: gone } : {}) }),
-    choice: () => assert.fail('nothing is chosen while it cannot serve'),
-    openModels: () => settings.push('ai'),
-  });
-  await settled();
-  // The pill: its name still said, greyed, the reason in its bubble and for who hears it (in the place of its level).
-  assert.deepEqual([ui.said(), ui.level()], ['Modèle 1', 'Medium']);
-  assert.equal(ui.button.classList.contains('is-off'), true);
-  assert.equal(ui.button.dataset.tip, 'Modèle : Modèle 1 · ChatGPT · ' + reason);
-  assert.equal(ui.button.getAttribute('aria-label'), 'Modèle : Modèle 1 · ChatGPT. ' + reason);
-  assert.equal(ui.button.disabled, false, 'greyed, never shut: its menu still opens');
-  // Its menu: the two lines greyed, each list says why.
-  ui.button.onclick();
-  await settled();
-  assert.deepEqual(['model', 'effort'].map(key => ui.row(key).classList.contains('is-off')), [true, true]);
-  ui.hover('model');
-  const offered = ui.models.buttons().filter(item => item.attributes.role === 'menuitemradio');
-  assert.deepEqual(
-    offered.map(item => [item.textContent, item.attributes['aria-disabled'], item.dataset.tip, item.disabled]),
-    [
-      ['Modèle 1', 'true', reason, false],
-      ['Modèle 2', 'true', reason, false],
-    ],
-  );
-  // (The reason once in words, not twice: it is also what stopped the listing.)
-  assert.equal(ui.models.texts().filter(text => text === reason).length, 1);
-  // A press on a greyed model changes nothing and closes nothing.
-  ui.models.click('Modèle 2');
-  await settled();
-  assert.deepEqual(ui.shown(), [true, true, false]);
-  assert.equal(ui.asked.some(([path]) => path === 'remote/choice'), false);
-  ui.hover('effort');
-  assert.deepEqual(
-    ui.efforts.buttons().map(item => [item.textContent, item.attributes['aria-disabled'], item.dataset.tip]),
-    [
-      ['Low', 'true', reason],
-      ['Medium', 'true', reason],
-    ],
-  );
-  assert.equal(ui.efforts.texts().filter(text => text === reason).length, 1);
-  // « Changer de service… » is not greyed: the settings, where another LLM is chosen.
-  ui.hover('model');
-  const elsewhere = ui.models.buttons().find(item => item.textContent === 'Changer de service…');
-  assert.equal(elsewhere.attributes['aria-disabled'], undefined);
-  elsewhere.onclick();
-  assert.deepEqual([settings, ui.shown()], [['ai'], [false, false, false]]);
-  // It serves again (signed in again): read again, nothing greyed is left.
-  gone = '';
-  await ui.control.refresh();
-  await settled();
-  assert.equal(ui.button.classList.contains('is-off'), false);
-  assert.equal(ui.button.dataset.tip, 'Modèle : Modèle 1 · ChatGPT · Réflexion : Medium');
-  ui.button.onclick();
-  await settled();
-  ui.hover('model');
-  assert.deepEqual(
-    ui.models.buttons().filter(item => item.attributes.role === 'menuitemradio').map(item => item.attributes['aria-disabled']),
-    [undefined, undefined],
-  );
-  assert.deepEqual(['model', 'effort'].map(key => ui.row(key).classList.contains('is-off')), [false, false]);
-  // The local model is never « unusable » here, whatever was read before.
-  assert.equal(unusableOf({ remote: null }, { unusable: reason }), '');
-  assert.equal(unusableOf({ remote: remoteOf('m1') }, { unusable: reason }), reason);
-  assert.equal(unusableOf({ remote: remoteOf('m1') }, { error: 'Pas de réseau.' }), '');
-});

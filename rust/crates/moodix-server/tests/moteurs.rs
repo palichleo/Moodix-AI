@@ -66,6 +66,9 @@ fn main() {
         ("un_modele_distant_choisi_le_modele_local_ne_demarre_pas", || {
             un_modele_distant_choisi_le_modele_local_ne_demarre_pas().boxed()
         }),
+        ("un_autre_llm_choisi_l_ancien_quitte_la_carte", || {
+            un_autre_llm_choisi_l_ancien_quitte_la_carte().boxed()
+        }),
     ];
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -378,6 +381,57 @@ async fn le_modele_de_chat_ses_refus_et_la_memoire() {
     assert_eq!(arrete["state"], "stopped");
     assert!(arrete.get("freed").is_none());
     assert!(vivants(&dossier).is_empty());
+    arreter(lance).await;
+}
+
+/// Un autre LLM local choisi pendant que le modèle tourne : l'ancien quitte la carte, et c'est le choisi qui part au
+/// démarrage suivant. Le même, choisi de nouveau, ne l'arrête pas.
+async fn un_autre_llm_choisi_l_ancien_quitte_la_carte() {
+    let lieu = Lieu::new("autre-llm");
+    let lance = lieu.lancer().await;
+    let dossier = lieu.chat(&lance, json!({})).await;
+    let premier = lieu.modeles.join("modele.gguf");
+    let autre = lieu.modeles.join("autre-Q8_0.gguf");
+    std::fs::write(&autre, b"GGUF\x03\0\0\0").unwrap();
+    let ajouter =
+        |chemin: &Path, nom: &str| json!({ "name": nom, "modelPath": chemin, "projectorPath": "" }).to_string();
+    let id_de = |reponse: Reponse| reponse.json()["profile"]["id"].as_str().unwrap().to_string();
+    let premier_id = id_de(demander(&lance, "POST", "/api/models/add", &ajouter(&premier, "Premier")).await);
+    let autre_id = id_de(demander(&lance, "POST", "/api/models/add", &ajouter(&autre, "Autre")).await);
+    demander(&lance, "POST", "/api/start", "{}").await;
+    attendre(&lance, "ready").await;
+    // Le même LLM : rien ne change, il reste prêt.
+    let meme = demander(
+        &lance,
+        "POST",
+        "/api/models/select",
+        &json!({ "id": premier_id }).to_string(),
+    )
+    .await;
+    assert_eq!(meme.statut, 200, "{}", meme.texte());
+    assert_eq!(etat(&lance).await["state"], "ready");
+    // Un autre : l'ancien quitte la carte.
+    let choisi = demander(
+        &lance,
+        "POST",
+        "/api/models/select",
+        &json!({ "id": autre_id }).to_string(),
+    )
+    .await;
+    assert_eq!(choisi.statut, 200, "{}", choisi.texte());
+    assert_eq!(choisi.json()["status"]["state"], "stopped");
+    assert!(vivants(&dossier).is_empty(), "l'ancien n'occupe plus la carte");
+    // Au démarrage suivant, c'est lui qui part.
+    demander(&lance, "POST", "/api/start", "{}").await;
+    attendre(&lance, "ready").await;
+    let lancements = Lieu::lancements(&dossier);
+    assert_eq!(lancements.len(), 2);
+    let args = lancements[1]["args"].as_array().unwrap();
+    let modele = args
+        .iter()
+        .position(|arg| arg == "-m")
+        .map(|rang| args[rang + 1].as_str().unwrap());
+    assert_eq!(modele, autre.to_str());
     arreter(lance).await;
 }
 

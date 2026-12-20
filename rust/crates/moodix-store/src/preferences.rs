@@ -1,6 +1,7 @@
 //! Les préférences de la page (server.mjs, `preferences.json`) : garder l'historique, la salle (public/room.mjs
 //! `roomSettings`), le watermark des exports (public/watermark.mjs) et les cartes de chaque
-//! moteur (public/graphics-cards.mjs `gpuChoices`). Ce qui est valable est gardé, le reste revient par défaut.
+//! moteur (public/graphics-cards.mjs `gpuChoices`) et les derniers modèles de chat utilisés (le menu du modèle,
+//! public/model-menu.mjs). Ce qui est valable est gardé, le reste revient par défaut.
 
 use moodix_core::{Code, Probleme};
 use serde_json::{Map, Number, Value, json};
@@ -16,7 +17,9 @@ const ANCIENS_GRAINS: [&str; 3] = ["fin", "film", "gros"];
 const FILTRES: [&str; 3] = ["diffusion", "lumiere", "centre"];
 pub const WATERMARKS: [&str; 3] = ["aucun", "eclipse", "eclipse-nom"];
 const LIGNES: [&str; 3] = ["generation", "llm", "dictation"];
-const CLES: [&str; 4] = ["saveHistory", "room", "watermark", "gpus"];
+const CLES: [&str; 5] = ["saveHistory", "room", "watermark", "gpus", "recentModels"];
+/// Les derniers modèles de chat utilisés, au plus.
+pub const RECENTS_MAX: usize = 5;
 
 /// Un nombre comme JavaScript l'écrit : un entier sans « .0 ».
 fn nombre_js(valeur: f64) -> Value {
@@ -140,6 +143,53 @@ pub fn cartes(valeur: &Value) -> Value {
     Value::Object(resultat)
 }
 
+/// Les derniers modèles de chat utilisés, du plus récent au plus ancien : un local par son profil
+/// (`{kind: "local", id, name, note}`), un distant par sa connexion et son modèle (`{kind: "remote", id, model, name,
+/// note}`). Ceux qui n'ont pas cette forme sont laissés, un même modèle n'y est qu'une fois.
+pub fn recents(valeur: &Value) -> Value {
+    let texte = |objet: &Map<String, Value>, cle: &str, max: usize| -> Option<String> {
+        let lu = objet.get(cle)?.as_str()?.trim_matches(espace);
+        (!lu.is_empty()).then(|| debut(lu, max).to_string())
+    };
+    let mut gardes: Vec<Value> = Vec::new();
+    for entree in valeur.as_array().map(Vec::as_slice).unwrap_or_default() {
+        let Some(objet) = entree.as_object() else { continue };
+        let genre = objet.get("kind").and_then(Value::as_str);
+        let (Some(id), Some(nom)) = (texte(objet, "id", 200), texte(objet, "name", 200)) else {
+            continue;
+        };
+        let mut garde = Map::new();
+        match genre {
+            Some("local") => {
+                garde.insert("kind".into(), json!("local"));
+                garde.insert("id".into(), json!(id));
+            }
+            Some("remote") => {
+                let Some(modele) = texte(objet, "model", 300) else {
+                    continue;
+                };
+                garde.insert("kind".into(), json!("remote"));
+                garde.insert("id".into(), json!(id));
+                garde.insert("model".into(), json!(modele));
+            }
+            Some(_) | None => continue,
+        }
+        garde.insert("name".into(), json!(nom));
+        garde.insert("note".into(), json!(texte(objet, "note", 80).unwrap_or_default()));
+        let meme = |autre: &Value| {
+            autre["kind"] == garde["kind"] && autre["id"] == garde["id"] && autre.get("model") == garde.get("model")
+        };
+        if gardes.iter().any(meme) {
+            continue;
+        }
+        gardes.push(Value::Object(garde));
+        if gardes.len() == RECENTS_MAX {
+            break;
+        }
+    }
+    Value::Array(gardes)
+}
+
 /// Les préférences relues d'un fichier enregistré : ce qui est valable, le reste par défaut.
 pub fn relire(enregistrees: Option<&Value>) -> Value {
     let mut preferences = Map::new();
@@ -163,6 +213,9 @@ pub fn relire(enregistrees: Option<&Value>) -> Value {
     if let Some(choix) = enregistrees.get("gpus") {
         preferences.insert("gpus".into(), cartes(choix));
     }
+    if let Some(liste) = enregistrees.get("recentModels") {
+        preferences.insert("recentModels".into(), recents(liste));
+    }
     Value::Object(preferences)
 }
 
@@ -177,6 +230,12 @@ pub fn changer(actuelles: &Value, demande: &Map<String, Value>) -> Result<Value,
             return Err(Probleme::new(Code::CartesInvalides));
         }
         verifiee.insert("gpus".into(), cartes(choix));
+    }
+    if let Some(liste) = demande.get("recentModels") {
+        if !liste.is_array() {
+            return Err(Probleme::new(Code::PreferencesInvalides));
+        }
+        verifiee.insert("recentModels".into(), recents(liste));
     }
     if demande.get("saveHistory").is_some_and(|garder| !garder.is_boolean()) {
         return Err(Probleme::new(Code::ChoixHistoriqueInvalide));
@@ -257,6 +316,43 @@ mod essais {
         .unwrap();
         assert_eq!(suivantes, json!({"saveHistory": false, "watermark": "aucun"}));
         assert!(!garde_l_historique(&suivantes));
+    }
+
+    #[test]
+    fn les_derniers_modeles_utilises_gardent_leur_forme_et_cinq_au_plus() {
+        let actuelles = json!({"saveHistory": true});
+        let demande = json!({"recentModels": [
+            {"kind": "remote", "id": "c1", "model": "claude-sonnet-5-5", "name": "Claude Sonnet 5.5", "note": "Claude", "plus": 1},
+            {"kind": "local", "id": "p1", "name": "  DeepSeek 9B  ", "note": "Q6_K"},
+            {"kind": "local", "id": "p1", "name": "Le même", "note": ""},
+            {"kind": "remote", "id": "c1", "name": "Sans modèle"},
+            {"kind": "cloud", "id": "x", "name": "Inconnu"},
+            {"kind": "local", "name": "Sans id"},
+            "non",
+            {"kind": "local", "id": "p2", "name": "MiMo 9B"},
+            {"kind": "local", "id": "p3", "name": "Qwen3.6 27B", "note": "Q4_K_M"},
+            {"kind": "local", "id": "p4", "name": "NemoChonk", "note": "IQ3_XXS"},
+            {"kind": "local", "id": "p5", "name": "De trop"},
+        ]});
+        let suivantes = changer(&actuelles, demande.as_object().unwrap()).unwrap();
+        assert_eq!(
+            suivantes["recentModels"],
+            json!([
+                {"kind": "remote", "id": "c1", "model": "claude-sonnet-5-5", "name": "Claude Sonnet 5.5", "note": "Claude"},
+                {"kind": "local", "id": "p1", "name": "DeepSeek 9B", "note": "Q6_K"},
+                {"kind": "local", "id": "p2", "name": "MiMo 9B", "note": ""},
+                {"kind": "local", "id": "p3", "name": "Qwen3.6 27B", "note": "Q4_K_M"},
+                {"kind": "local", "id": "p4", "name": "NemoChonk", "note": "IQ3_XXS"},
+            ])
+        );
+        // Relues telles quelles ; autre chose qu'une liste est refusé.
+        assert_eq!(relire(Some(&suivantes))["recentModels"], suivantes["recentModels"]);
+        assert_eq!(
+            changer(&actuelles, json!({"recentModels": "p1"}).as_object().unwrap())
+                .unwrap_err()
+                .code,
+            Code::PreferencesInvalides
+        );
     }
 
     #[test]

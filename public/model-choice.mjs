@@ -1,22 +1,11 @@
 import { closePopup, openPopup } from './glass-menu.mjs';
 
 /**
- * The model and its reflection, chosen in the bar of the chat. (0.6.595, maquette « Accueil · menu du modèle »)
- * One pill beside « Joindre », « GPT-6.1 Terra Medium ⌄ »: the name, then the level. A click opens one menu of
- * glass over the pill, with two lines, « Modèle · GPT-6.1 Terra › » and « Réflexion · Medium › »; the pointer on
- * a line, or a click, opens its list beside it, never both lists at once.
- * - « Modèle »: with a remote model, its models (a filter when they are many), kept as the last choice by the
- *   server (POST /api/remote/choice); with the local model, its name. At the foot, « Changer de service… » or
- *   « Changer de modèle… » opens Paramètres › Moodix AI: nothing is started or stopped from the bar.
- * - « Réflexion »: the levels the remote model takes, in English (None, Low, Medium…: the one exception to the
- *   French of Moodix), or with the local model, Instant, Low, Medium or High. Its list says why there is none to choose, or why the
- *   service refuses the one chosen; the line of the menu is greyed then.
- * The pill says what goes with the next message as soon as the page opens; a choice closes the menu.
+ * The model and its reflection, chosen in the bar of the chat. One pill beside « Joindre », « DeepSeek… Medium ⌄ »: the
+ * name of the model cut early, then its level (the whole name in its bubble). Its window: setupModelChoice below.
  * (0.6.842, Léo le 05/12) The same pill in the small window of the conversation, reduced to the name of the model
  * (moodix.css); and a model that can no longer serve (`options.unusable`: an account of ChatGPT whose plan ended, a
- * session expired, a key refused) is greyed with that reason: the pill (its bubble), the two lines, each model and
- * each level (their bubble), and once in words in the list. Greyed, never hidden: the menu still opens, « Changer de
- * service… » still leads to the settings.
+ * session expired, a key refused) is greyed with that reason: the pill (its bubble), its models and its levels.
  */
 export const EFFORT_NAMES = Object.freeze({
   none: 'None',
@@ -40,11 +29,8 @@ export const THINKING_LEVELS = Object.freeze([
 export const thinkingLevel = value => (value === false || value === 'low' || value === 'medium' ? value : true);
 const thinkingName = value => THINKING_LEVELS.find(([level]) => level === thinkingLevel(value))[1];
 const REFUSED = 'Ce service refuse la force choisie : elle n’est pas envoyée avec ce modèle.';
-const FILTER_FROM = 12;
-// The models shown at once in the menu; the filter finds the others.
+// The models of a service shown at once in the menu; the filter finds the others.
 export const SHOWN = 200;
-const GAP = 6,
-  MARGIN = 8;
 
 /**
  * (0.6.842) Why the remote model in use can no longer serve, '' when it can: the words of its service, read by the
@@ -75,15 +61,45 @@ export function effortState(status, options, thinking) {
   return { label: '', off: false, why: 'Aucune force choisie : le service décide.' };
 }
 
+/** The quantization a GGUF file says in its name (« Q6_K », « IQ3_XXS », « BF16 »), '' when it says none. */
+export function quantOf(path) {
+  const file = String(path || '')
+    .split(/[\\/]/)
+    .pop()
+    .replace(/\.gguf$/i, '');
+  const found = /(?:^|[-_.])((?:I?Q\d(?:_[A-Z0-9]+)*)|BF16|F16|F32)$/i.exec(file);
+  return found ? found[1].toUpperCase() : '';
+}
+/** The same model: a local one by its profile, a remote one by its connection and its model. */
+const same = (a, b) => a?.kind === b?.kind && a?.id === b?.id && (a.kind === 'local' || a.model === b.model);
+
+/**
+ * (20/12, maquette « Moodix 2 », MdModelMenu, corrigée par Léo) The pill opens one window of glass over itself: a list
+ * that scrolls in its block, then a fixed block of the levels of reflection of the model in use.
+ * - RÉCENTS: the five models used last, wherever they are from (the one in use first); LOCAL: the LLMs of this
+ *   computer, each with its quantization; GRATUIT: the free models of OpenRouter, when it is connected; CLOUD: one
+ *   line per service connected. A service opens its models in the same window (its recent ones first), an arrow back.
+ * - A local LLM is chosen here as in Paramètres › Moodix AI (POST /api/models/select): another one that ran leaves
+ *   the card, the one chosen starts with the next message. A remote model: its service made the one of the chat
+ *   (POST /api/remote/select, the local model leaving the card), then its model (POST /api/remote/choice).
+ * - The levels at the foot, centred, without a word before them: those the model in use takes, and only those.
+ * - The list fades into the foot only while models remain below.
+ * Greyed with its reason, never hidden: a service that can no longer serve, a choice while a reply is written.
+ */
 export function setupModelChoice({
   $,
   api,
   node,
+  icon = () => node('span'),
   getStatus,
   getThinking,
   setThinking,
   getLocalName = () => '',
-  openModels = null,
+  getLocals = () => [],
+  getLocalPath = () => '',
+  getRecents = () => [],
+  setRecents = async () => {},
+  onLocal = () => {},
   onStatus = () => {},
   notice = () => {},
   view = globalThis,
@@ -97,336 +113,463 @@ export function setupModelChoice({
     // The connection the options are of: asked again when another is chosen.
     of = null,
     loading = null,
+    // The services connected (GET /api/remote), and the models of each one opened (or read for GRATUIT).
+    services = null,
+    // The LLMs of this computer (GET /api/models), read as the window opens.
+    locals = null,
+    listed = new Map(),
+    // The page shown: the main list, or a service (its connection id).
+    shown = 'main',
     filter = '',
     working = false,
-    // The list open beside the menu: « model » or « effort ».
-    shownList = null;
-  const rows = {},
-    // What each line says, after its label.
-    values = {};
-  // Focusable themselves: a key pressed while nothing in them can be (the models being read) reaches them.
+    // The keys moved the focus since the window opened: what is read meanwhile leaves it where it is.
+    moved = false,
+    list = null,
+    foot = null;
   root.tabIndex = -1;
 
-  /** One list beside the menu: drawn, placed against it, gone through by the keyboard. */
-  function list(key, menuId, drawItems) {
-    const menu = $(menuId);
-    menu.tabIndex = -1;
-    // The list never narrower than it was since it opened (a filter would make it jump).
-    let widest = 0;
-    const self = { key, menu, draw, open, close, place };
-    function place() {
-      if (menu.hidden) return;
-      const height = view.innerHeight ?? 800,
-        width = view.innerWidth ?? 1280;
-      menu.style.maxHeight = Math.round(Math.max(160, Math.min(560, height - 2 * MARGIN))) + 'px';
-      menu.style.minWidth = '';
-      widest = Math.max(widest, Math.round(menu.getBoundingClientRect?.().width ?? 0), 220);
-      menu.style.minWidth = widest + 'px';
-      if (typeof menu.showPopover !== 'function' || !root.getBoundingClientRect) return;
-      try {
-        if (!menu.hasAttribute('popover')) menu.setAttribute('popover', 'manual');
-        if (!menu.matches(':popover-open')) menu.showPopover();
-      } catch {
-        return;
-      }
-      // Beside the menu, at its right (at its left when the window has no room there), their feet level.
-      Object.assign(menu.style, { position: 'fixed', inset: 'auto', margin: '0' });
-      const edge = root.getBoundingClientRect(),
-        size = menu.getBoundingClientRect(),
-        right = edge.right + GAP + size.width <= width - MARGIN,
-        left = right ? edge.right + GAP : edge.left - GAP - size.width;
-      menu.style.left = Math.round(Math.max(MARGIN, Math.min(left, width - size.width - MARGIN))) + 'px';
-      const top = Math.min(edge.bottom - size.height, height - size.height - MARGIN);
-      menu.style.top = Math.round(Math.max(MARGIN, top)) + 'px';
-      menu.dataset.side = right ? 'right' : 'left';
+  const localList = () => locals ?? getLocals();
+  const localNow = () => (getStatus()?.remote ? null : localList().find(item => item.modelPath === getLocalPath()) ?? null);
+  /** The model in use, as a recent one. */
+  function current() {
+    const status = getStatus();
+    if (status?.remote) {
+      const model = status.remote.model;
+      if (!model) return null;
+      return {
+        kind: 'remote',
+        id: status.remote.id,
+        model,
+        name: options?.models?.find(item => item.id === model)?.name ?? model,
+        note: status.remote.name ?? '',
+      };
     }
-    function draw() {
-      menu.replaceChildren(...drawItems(self));
-      // Placed again after each drawing: a list read, a filter typed change its size.
-      place();
-    }
-    function open({ focus = false } = {}) {
-      if (shownList === self && !menu.hidden) {
-        if (focus) first(menu).focus?.();
-        return;
-      }
-      for (const other of lists) if (other !== self) other.close();
-      shownList = self;
-      filter = '';
-      widest = 0;
-      menu.hidden = false;
-      rows[key]?.setAttribute('aria-expanded', 'true');
-      rows[key]?.classList.add('is-open');
-      draw();
-      if (focus) first(menu).focus?.();
-    }
-    function close() {
-      if (menu.hidden) return;
-      closePopup(menu);
-      menu.replaceChildren();
-      rows[key]?.setAttribute('aria-expanded', 'false');
-      rows[key]?.classList.remove('is-open');
-      if (shownList === self) shownList = null;
-      widest = 0;
-    }
-    menu.addEventListener('keydown', event => {
-      if (event.key === 'ArrowLeft' && event.target?.classList?.contains('glass-menu-filter')) return;
-      if (event.key === 'ArrowLeft') {
-        event.preventDefault();
-        close();
-        rows[key]?.focus();
-        return;
-      }
-      walk(event, menu);
-    });
-    return self;
+    const local = localNow();
+    return local ? { kind: 'local', id: local.id, name: local.name, note: quantOf(local.modelPath) } : null;
   }
-  const first = menu =>
-    menu.querySelector('.glass-menu-filter') ??
-    menu.querySelector('.is-chosen') ??
-    menu.querySelector('button') ??
-    menu;
-  /** ↓ and ↑ from one line to the next, around; Tab leaves and closes all. */
-  function walk(event, menu) {
-    const lines = [...menu.querySelectorAll('button:not(:disabled)')],
-      at = lines.indexOf(page.activeElement);
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      event.preventDefault();
-      if (!lines.length) return;
-      // From the filter (or the menu itself), ↓ goes to the first, ↑ to the last.
-      if (at < 0) return void (event.key === 'ArrowDown' ? lines[0] : lines.at(-1)).focus();
-      lines[(at + (event.key === 'ArrowDown' ? 1 : lines.length - 1)) % lines.length].focus();
-    } else if (event.key === 'Tab') close();
+  /** The recent ones that can still be chosen, the one in use first, five at most. */
+  function recents() {
+    const now = current(),
+      connections = services?.connections ?? [],
+      known = entry =>
+        entry.kind === 'local' ? localList().some(item => item.id === entry.id) : connections.some(item => item.id === entry.id);
+    const kept = (getRecents() ?? []).filter(entry => entry && known(entry) && !same(entry, now));
+    return [...(now ? [now] : []), ...kept].slice(0, 5);
+  }
+  /** `entry` is now in use; `left`, the one in use before it, was used too (chosen in the settings, say). */
+  async function remember(entry, left = null) {
+    const next = [entry, left, ...(getRecents() ?? [])]
+      .filter(Boolean)
+      .filter((one, at, all) => all.findIndex(other => same(other, one)) === at)
+      .slice(0, 5);
+    try {
+      await setRecents(next);
+    } catch {
+      // Not kept: the menu still works, the list of the recent ones is what it was.
+    }
   }
 
-  const beside = event => {
-    const inside = [root, button, ...lists.map(item => item.menu)].some(part => part.contains(event.target));
-    if (!inside) close();
-  };
-  // Échap closes the list open beside, then the menu, wherever the focus is.
-  const keys = event => {
-    if (event.key !== 'Escape' || root.hidden) return;
-    event.preventDefault();
-    event.stopPropagation();
-    if (shownList) {
-      const key = shownList.key;
-      shownList.close();
-      rows[key]?.focus();
-    } else close({ refocus: true });
-  };
-  function close({ refocus = false } = {}) {
-    for (const item of lists) item.close();
-    if (root.hidden) return;
-    closePopup(root);
-    root.replaceChildren();
-    for (const key of Object.keys(rows)) delete rows[key];
-    button.setAttribute('aria-expanded', 'false');
-    page.removeEventListener('pointerdown', beside, true);
-    page.removeEventListener('keydown', keys, true);
-    render();
-    if (refocus) button.focus();
-  }
-  /** The two lines of the menu: « Modèle · its name › », « Réflexion · its level › ». */
-  function row(key, label) {
-    const line = node('button', 'glass-menu-item model-choice-row');
-    line.type = 'button';
-    line.setAttribute('role', 'menuitem');
-    line.setAttribute('aria-haspopup', 'menu');
-    line.setAttribute('aria-expanded', 'false');
-    line.dataset.key = 'row:' + key;
-    values[key] = node('span', 'model-choice-row-value');
-    line.append(node('span', 'model-choice-row-label', label), values[key], node('span', 'model-choice-row-chevron'));
-    line.addEventListener('pointerenter', () => !line.disabled && listOf[key].open());
-    line.onclick = () => listOf[key].open({ focus: true });
-    line.addEventListener('keydown', event => {
-      if (event.key !== 'ArrowRight') return;
-      event.preventDefault();
-      listOf[key].open({ focus: true });
-    });
-    rows[key] = line;
-    return line;
-  }
-  /** What the two lines say, as the model and its level are now. */
-  function fillRows() {
-    if (!rows.model) return;
-    const status = getStatus(),
-      reflection = effortState(status, options, getThinking()),
-      gone = Boolean(unusableOf(status, options));
-    values.model.textContent = modelLabel(status, options, getLocalName());
-    // No level to choose: the line greyed, its list says why.
-    values.effort.textContent = reflection.label || (reflection.why && reflection.off ? '—' : 'Auto');
-    rows.effort.classList.toggle('is-off', gone || (reflection.off && !reflection.label));
-    // (0.6.842) A model that can no longer serve: its line greyed as well, its list says why.
-    rows.model.classList.toggle('is-off', gone);
-    for (const line of [rows.model, rows.effort]) line.disabled = working;
-  }
-  async function open() {
-    if (!root.hidden || button.disabled) return;
-    filter = '';
-    root.hidden = false;
-    button.setAttribute('aria-expanded', 'true');
-    delete button.dataset.tip;
-    page.addEventListener('pointerdown', beside, true);
-    page.addEventListener('keydown', keys, true);
-    root.replaceChildren(row('model', 'Modèle'), row('effort', 'Réflexion'));
-    fillRows();
-    openPopup(root, button, { view, align: 'start', prefer: 'above' });
-    rows.model.focus?.();
-    if (getStatus()?.remote) await refresh();
-  }
-  button.onclick = () => (root.hidden ? void open() : close());
-  root.addEventListener('keydown', event => walk(event, root));
-
-  function item(label, chosen, onclick, { note = '', key = '', off = '' } = {}) {
-    const element = node('button', 'glass-menu-item' + (chosen ? ' is-chosen' : ''), label);
+  /** One line of the list: a model (radio), or a service (opens its models). */
+  function line(label, { note = '', chosen = false, opens = false, off = '', key = '', onclick }) {
+    const element = node('button', 'model-menu-item' + (chosen ? ' is-chosen' : ''));
     element.type = 'button';
-    element.setAttribute('role', 'menuitemradio');
-    element.setAttribute('aria-checked', String(chosen));
+    element.setAttribute('role', opens ? 'menuitem' : 'menuitemradio');
+    if (!opens) element.setAttribute('aria-checked', String(chosen));
+    else element.setAttribute('aria-haspopup', 'menu');
     element.dataset.key = key;
-    if (note) element.append(node('span', 'glass-menu-note', note));
-    element.disabled = working;
-    // (0.6.842) `off`: why it cannot be chosen. Greyed, its reason in its bubble, still reached by the keys.
-    if (off) {
-      element.setAttribute('aria-disabled', 'true');
-      element.dataset.tip = off;
+    const name = node('span', 'model-menu-name', label);
+    element.append(name);
+    if (note) element.append(node('span', 'model-menu-note', note));
+    if (opens) {
+      const chevron = node('span', 'model-menu-chevron');
+      chevron.append(icon('chevron'));
+      element.append(chevron);
     }
-    element.onclick = off ? () => {} : onclick;
-    return element;
-  }
-  /** « Changer de service… », « Changer de modèle… »: Paramètres › Moodix AI. */
-  function elsewhere(label) {
-    const element = node('button', 'glass-menu-item glass-menu-action', label);
-    element.type = 'button';
-    element.setAttribute('role', 'menuitem');
-    element.dataset.key = 'settings';
+    element.dataset.tip = off || (note && !opens ? `${label} · ${note}` : label);
+    // Greyed with its reason (in its bubble), still reached by the keys; nothing while a choice is under way.
+    if (off || working) element.setAttribute('aria-disabled', 'true');
     element.onclick = () => {
-      close();
-      openModels();
+      if (off || working) return;
+      onclick();
     };
     return element;
   }
-  /** A remote choice: kept by the server, then the menu closed and the pill says it. */
-  async function choose(change, self) {
-    if (working) return;
-    working = true;
-    self.draw();
-    fillRows();
-    let done = false;
-    try {
-      const result = await (await api('remote/choice', change)).json();
-      options = result.options;
-      onStatus(result.status);
-      done = true;
-    } catch (error) {
-      notice(error.message);
-    } finally {
-      working = false;
-      render();
-      if (!self.menu.hidden) {
-        // Kept: the menu closes. Refused: the list stays, said, the focus on the one chosen.
-        if (done) close({ refocus: true });
-        else {
-          self.draw();
-          (self.menu.querySelector('.is-chosen') ?? self.menu)?.focus?.();
-        }
+  const heading = text => node('div', 'model-menu-heading', text);
+  const said = (text, className = 'model-menu-empty') => node('p', className, text);
+
+  /** Why nothing can be chosen now, '' when something can. */
+  const busy = () => (getStatus()?.busy ? 'Attendez la fin de la réponse ou de la génération en cours.' : '');
+
+  function recentLine(entry) {
+    const now = current();
+    return line(entry.name, {
+      note: entry.note,
+      chosen: same(entry, now),
+      off: busy(),
+      // (Its own key: the same model is also in its section, and a key says one line.)
+      key: entry.kind === 'local' ? `recent:local:${entry.id}` : `recent:remote:${entry.id}:${entry.model}`,
+      onclick: () =>
+        same(entry, now)
+          ? close({ refocus: true })
+          : entry.kind === 'local'
+            ? void chooseLocal(localList().find(item => item.id === entry.id))
+            : void chooseRemote(services.connections.find(item => item.id === entry.id), entry.model, entry.name),
+    });
+  }
+  /** The main page: RÉCENTS, LOCAL, GRATUIT, CLOUD. */
+  function mainItems() {
+    const parts = [],
+      now = current(),
+      connections = services?.connections ?? [],
+      router = connections.find(item => item.preset === 'openrouter');
+    const recent = recents();
+    if (recent.length) parts.push(heading('Récents'), ...recent.map(recentLine));
+    const locals = localList();
+    parts.push(heading('Local'));
+    if (!locals.length) parts.push(said('Aucun LLM sur cet ordinateur : ajoutez-en un dans Paramètres › Moodix AI.'));
+    for (const local of locals) {
+      const entry = { kind: 'local', id: local.id };
+      parts.push(
+        line(local.name, {
+          note: quantOf(local.modelPath),
+          chosen: same(entry, now),
+          off: busy(),
+          key: `local:${local.id}`,
+          onclick: () => (same(entry, now) ? close({ refocus: true }) : void chooseLocal(local)),
+        }),
+      );
+    }
+    if (router) {
+      const read = listed.get(router.id),
+        free = (read?.models ?? []).filter(model => String(model.id).endsWith(':free'));
+      parts.push(heading('Gratuit'));
+      if (!read || read.loading) parts.push(said('Lecture des modèles…'));
+      else if (read.error) parts.push(said(read.error, 'model-menu-error'));
+      else if (!free.length) parts.push(said('OpenRouter ne propose aucun modèle gratuit en ce moment.'));
+      for (const model of free) {
+        const entry = { kind: 'remote', id: router.id, model: model.id };
+        parts.push(
+          line(model.name || model.id, {
+            note: router.name || 'OpenRouter',
+            chosen: same(entry, now),
+            off: busy(),
+            key: `remote:${router.id}:${model.id}`,
+            onclick: () =>
+              same(entry, now) ? close({ refocus: true }) : void chooseRemote(router, model.id, model.name || model.id),
+          }),
+        );
       }
     }
+    if (connections.length) {
+      parts.push(heading('Cloud'));
+      for (const connection of connections)
+        parts.push(
+          line(connection.name || connection.preset, {
+            opens: true,
+            key: `service:${connection.id}`,
+            onclick: () => openService(connection),
+          }),
+        );
+    } else if (services) parts.push(heading('Cloud'), said('Aucun service connecté : Paramètres › Moodix AI.'));
+    else parts.push(heading('Cloud'), said('Lecture des services…'));
+    return parts;
   }
-
-  const models = list('model', 'model-list-menu', () => {
-    const status = getStatus(),
-      parts = [];
-    if (!status?.remote) {
-      // The local model: its name; another one is chosen in the settings (the engine starts again).
-      const back = () => close({ refocus: true });
-      parts.push(item(modelLabel(status, null, getLocalName()), true, back, { key: 'local' }));
-      if (openModels) parts.push(node('hr', 'glass-menu-rule'), elsewhere('Changer de modèle…'));
-      return parts;
-    }
-    const all = options?.models ?? [],
-      gone = unusableOf(status, options);
-    if (all.length > FILTER_FROM) {
-      const field = node('input', 'glass-menu-filter');
+  /** A service: its recent models first, then the others, a filter when they are many. */
+  function serviceItems(connection) {
+    const parts = [],
+      now = current(),
+      read = listed.get(connection.id),
+      back = node('button', 'model-menu-back');
+    back.type = 'button';
+    back.dataset.key = 'back';
+    back.setAttribute('aria-label', 'Revenir à la liste des modèles');
+    back.dataset.tip = 'Revenir à la liste des modèles';
+    const arrow = node('span', 'model-menu-back-arrow');
+    arrow.append(icon('chevron'));
+    back.append(arrow, node('span', 'model-menu-name', connection.name || connection.preset));
+    back.onclick = () => showMain();
+    parts.push(back, node('hr', 'model-menu-rule'));
+    const all = read?.models ?? [],
+      gone = getStatus()?.remote?.id === connection.id ? unusableOf(getStatus(), options) : '',
+      off = gone || busy(),
+      mine = (getRecents() ?? []).filter(entry => entry.kind === 'remote' && entry.id === connection.id),
+      lineOf = (id, label) => {
+        const entry = { kind: 'remote', id: connection.id, model: id };
+        return line(label, {
+          chosen: same(entry, now),
+          off,
+          key: `remote:${connection.id}:${id}`,
+          onclick: () => (same(entry, now) ? close({ refocus: true }) : void chooseRemote(connection, id, label)),
+        });
+      };
+    if (all.length > 12) {
+      const field = node('input', 'model-menu-filter');
       field.type = 'search';
       field.placeholder = 'Chercher un modèle…';
       field.value = filter;
       field.setAttribute('aria-label', 'Chercher un modèle');
       field.addEventListener('input', () => {
         filter = field.value;
-        models.draw();
-        const again = models.menu.querySelector('.glass-menu-filter');
+        draw();
+        const again = root.querySelector('.model-menu-filter');
         again?.focus();
         again?.setSelectionRange?.(filter.length, filter.length);
       });
       parts.push(field);
     }
-    const words = filter.trim().toLowerCase();
-    const shown = words ? all.filter(model => `${model.name} ${model.id}`.toLowerCase().includes(words)) : all;
-    const lines = node('div', 'glass-menu-list');
-    lines.append(
-      ...shown.slice(0, SHOWN).map(model =>
-        item(
-          model.name,
-          model.id === options?.model,
-          () => (model.id === options?.model ? close({ refocus: true }) : void choose({ model: model.id }, models)),
-          { note: model.id.endsWith(':free') ? 'gratuit' : '', key: `model:${model.id}`, off: gone },
-        ),
-      ),
-    );
-    if (shown.length > SHOWN)
-      lines.append(
-        node('p', 'glass-menu-empty', `${SHOWN} modèles montrés sur ${shown.length} : cherchez-en un par son nom.`),
-      );
-    // Nothing listed: being read, or nothing matches (what stopped a listing is said below).
-    if (!shown.length && !options?.error)
-      lines.append(node('p', 'glass-menu-empty', options ? 'Aucun modèle trouvé.' : 'Lecture des modèles…'));
-    parts.push(lines);
-    // (What stopped the listing; an account that can no longer serve says so in its words, once.)
-    if (gone || options?.error) parts.push(node('p', 'glass-menu-error', gone || options.error));
-    if (openModels) parts.push(node('hr', 'glass-menu-rule'), elsewhere('Changer de service…'));
+    const words = filter.trim().toLowerCase(),
+      matches = model => !words || `${model.name} ${model.id}`.toLowerCase().includes(words),
+      first = words ? [] : mine.filter(entry => all.some(model => model.id === entry.model) || !read),
+      rest = all.filter(model => matches(model) && !first.some(entry => entry.model === model.id));
+    if (first.length) {
+      parts.push(...first.map(entry => lineOf(entry.model, entry.name)));
+      if (rest.length) parts.push(node('hr', 'model-menu-rule'));
+    }
+    parts.push(...rest.slice(0, SHOWN).map(model => lineOf(model.id, model.name || model.id)));
+    if (rest.length > SHOWN) parts.push(said(`${SHOWN} modèles montrés sur ${rest.length} : cherchez-en un par son nom.`));
+    if (!read || read.loading) parts.push(said('Lecture des modèles…'));
+    else if (read.error) parts.push(said(read.error, 'model-menu-error'));
+    else if (!all.length) parts.push(said('Aucun modèle trouvé.'));
+    else if (!rest.length && !first.length) parts.push(said('Aucun modèle trouvé.'));
+    if (gone) parts.push(said(gone, 'model-menu-error'));
     return parts;
-  });
-
-  const efforts = list('effort', 'effort-choice-menu', () => {
+  }
+  /** The fixed foot: the levels of the model in use, centred. */
+  function footItems() {
     const status = getStatus(),
-      parts = [];
+      group = node('div', 'model-menu-levels');
+    group.setAttribute('role', 'radiogroup');
+    group.setAttribute('aria-label', 'Niveau de réflexion');
+    const level = (label, chosen, key, onclick, off = '') => {
+      const element = node('button', 'model-menu-level' + (chosen ? ' is-chosen' : ''), label);
+      element.type = 'button';
+      element.setAttribute('role', 'radio');
+      element.setAttribute('aria-checked', String(chosen));
+      element.dataset.key = key;
+      element.dataset.tip = off || `Réflexion : ${label}`;
+      if (off || working) element.setAttribute('aria-disabled', 'true');
+      element.onclick = () => !(off || working) && onclick();
+      return element;
+    };
     if (!status?.remote) {
       for (const [on, label] of THINKING_LEVELS)
-        parts.push(
-          item(
-            label,
-            thinkingLevel(getThinking()) === on,
-            () => {
-              setThinking(on);
-              close({ refocus: true });
-            },
-            { key: `thinking:${on}` },
-          ),
+        group.append(
+          level(label, thinkingLevel(getThinking()) === on, `thinking:${on}`, () => {
+            setThinking(on);
+            close({ refocus: true });
+          }),
         );
-      return parts;
+      return [group];
     }
     const levels = options?.efforts ?? [],
       gone = unusableOf(status, options);
-    parts.push(
-      ...levels.map(level =>
-        item(
-          EFFORT_NAMES[level] ?? level,
-          level === options.effort,
-          () => (level === options.effort ? close({ refocus: true }) : void choose({ effort: level }, efforts)),
-          { key: `effort:${level}`, off: gone },
+    for (const value of levels)
+      group.append(
+        level(
+          EFFORT_NAMES[value] ?? value,
+          value === options.effort,
+          `effort:${value}`,
+          () => (value === options.effort ? close({ refocus: true }) : void chooseEffort(value)),
+          gone || busy(),
         ),
-      ),
+      );
+    if (levels.length) return [group, ...(options?.ignored ? [said(REFUSED)] : [])];
+    if (!options) return [said('Lecture des niveaux…', 'model-menu-levels-none')];
+    return [said(gone || options.error || 'Ce modèle ne propose pas de réglage de la réflexion.', 'model-menu-levels-none')];
+  }
+  /** The list fades into the foot only while models remain below. */
+  function fade() {
+    if (!list) return;
+    const more = list.scrollHeight - list.scrollTop - list.clientHeight > 1;
+    if (more) list.setAttribute('data-more', '');
+    else list.removeAttribute('data-more');
+  }
+  function draw() {
+    if (root.hidden) return;
+    const connection = shown === 'main' ? null : services?.connections?.find(item => item.id === shown);
+    if (shown !== 'main' && !connection) shown = 'main';
+    const top = list?.scrollTop ?? 0,
+      // The line that has the focus keeps it, drawn again (the services read meanwhile, a choice greyed then lit).
+      focused = root.contains(page.activeElement) ? page.activeElement?.dataset?.key : null;
+    list = node('div', 'model-menu-list');
+    list.setAttribute('role', 'menu');
+    list.setAttribute('aria-label', connection ? `Modèles de ${connection.name || connection.preset}` : 'Modèles');
+    list.append(...(connection ? serviceItems(connection) : mainItems()));
+    list.addEventListener('scroll', fade);
+    foot = node('div', 'model-menu-foot');
+    foot.append(...footItems());
+    root.replaceChildren(list, foot);
+    list.scrollTop = top;
+    // Placed again over the pill: what is read meanwhile changes its height, and it must never cover the pill.
+    openPopup(root, button, { view, align: 'start', prefer: 'above' });
+    if (focused) root.querySelector(`[data-key="${focused}"]`)?.focus?.();
+    fade();
+  }
+  /** The models of a service, read once a menu opens (OpenRouter for GRATUIT, a service opened). */
+  async function readService(connection, { again = false } = {}) {
+    if (listed.get(connection.id) && !again) return;
+    const active = getStatus()?.remote?.id === connection.id;
+    listed.set(connection.id, { loading: true, models: [] });
+    try {
+      // The service in use: its options (its models, its levels) ; another: its models alone.
+      const models = active
+        ? ((await refresh()) ?? options)?.models
+        : (await (await api('remote/models', connection)).json()).models;
+      listed.set(connection.id, { models: Array.isArray(models) ? models : [] });
+    } catch (error) {
+      listed.set(connection.id, { models: [], error: error.message });
+    }
+    draw();
+  }
+  function openService(connection) {
+    shown = connection.id;
+    filter = '';
+    if (list) list.scrollTop = 0;
+    draw();
+    void readService(connection);
+    root.querySelector('.model-menu-item:not([aria-disabled])')?.focus?.() ?? root.querySelector('.model-menu-back')?.focus?.();
+  }
+  function showMain() {
+    const from = shown;
+    shown = 'main';
+    filter = '';
+    draw();
+    root.querySelector(`[data-key="service:${from}"]`)?.focus?.();
+  }
+
+  /** A choice under way: everything greyed, then the menu closes (or stays, refused, said). */
+  async function working_(task) {
+    if (working) return;
+    working = true;
+    draw();
+    let done = false;
+    try {
+      await task();
+      done = true;
+    } catch (error) {
+      notice(error.message);
+    } finally {
+      working = false;
+      render();
+      if (done) close({ refocus: true });
+      else draw();
+    }
+  }
+  /** A local LLM, as Paramètres › Moodix AI chooses it: another one that ran leaves the card. */
+  const chooseLocal = local =>
+    local &&
+    working_(async () => {
+      const left = current();
+      if (getStatus()?.remote) onStatus((await (await api('remote/select', { id: null })).json()).status);
+      const selected = await (await api('models/select', { id: local.id })).json();
+      onLocal(selected);
+      onStatus(selected.status);
+      await remember({ kind: 'local', id: local.id, name: local.name, note: quantOf(local.modelPath) }, left);
+    });
+  /** A remote model: its service made the one of the chat first, the local model leaving the card. */
+  const chooseRemote = (connection, model, name) =>
+    connection &&
+    working_(async () => {
+      const left = current();
+      if (getStatus()?.remote?.id !== connection.id)
+        onStatus((await (await api('remote/select', { id: connection.id })).json()).status);
+      const result = await (await api('remote/choice', { model })).json();
+      options = result.options;
+      of = getStatus()?.remote?.id ?? null;
+      onStatus(result.status);
+      await remember({ kind: 'remote', id: connection.id, model, name, note: connection.name || connection.preset }, left);
+    });
+  const chooseEffort = effort =>
+    working_(async () => {
+      const result = await (await api('remote/choice', { effort })).json();
+      options = result.options;
+      onStatus(result.status);
+    });
+
+  const beside = event => {
+    if (![root, button].some(part => part.contains(event.target))) close();
+  };
+  /** ↓ ↑ from one line to the next, around ; → opens a service, ← or Échap comes back from it ; Tab leaves. */
+  const keys = event => {
+    if (root.hidden) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      if (shown !== 'main') showMain();
+      else close({ refocus: true });
+      return;
+    }
+    if (!root.contains(page.activeElement) && page.activeElement !== root) return;
+    moved = true;
+    const lines = [...root.querySelectorAll('button:not([aria-disabled])')],
+      at = lines.indexOf(page.activeElement);
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (!lines.length) return;
+      if (at < 0) return void (event.key === 'ArrowDown' ? lines[0] : lines.at(-1)).focus();
+      lines[(at + (event.key === 'ArrowDown' ? 1 : lines.length - 1)) % lines.length].focus();
+    } else if (event.key === 'ArrowRight' && page.activeElement?.getAttribute?.('aria-haspopup') === 'menu') {
+      event.preventDefault();
+      page.activeElement.click();
+    } else if (event.key === 'ArrowLeft' && shown !== 'main' && !page.activeElement?.classList?.contains('model-menu-filter')) {
+      event.preventDefault();
+      showMain();
+    } else if (event.key === 'Tab') close();
+  };
+  function close({ refocus = false } = {}) {
+    if (root.hidden) return;
+    closePopup(root);
+    root.replaceChildren();
+    list = foot = null;
+    shown = 'main';
+    filter = '';
+    button.setAttribute('aria-expanded', 'false');
+    page.removeEventListener('pointerdown', beside, true);
+    page.removeEventListener('keydown', keys, true);
+    render();
+    if (refocus) button.focus();
+  }
+  async function open() {
+    if (!root.hidden || button.disabled) return;
+    shown = 'main';
+    filter = '';
+    moved = false;
+    listed = new Map();
+    root.hidden = false;
+    button.setAttribute('aria-expanded', 'true');
+    delete button.dataset.tip;
+    page.addEventListener('pointerdown', beside, true);
+    page.addEventListener('keydown', keys, true);
+    draw();
+    const focusChosen = () =>
+      (root.querySelector('.model-menu-item.is-chosen') ?? root.querySelector('.model-menu-item') ?? root).focus?.();
+    focusChosen();
+    // What the window shows of this computer and of the services: read as it opens (the chosen one's levels as well).
+    const reading = [];
+    if (getStatus()?.remote) reading.push(refresh());
+    reading.push(
+      api('models')
+        .then(response => response.json())
+        .then(library => {
+          if (Array.isArray(library?.models)) locals = library.models;
+          draw();
+        })
+        .catch(() => {}),
     );
-    if (!options) parts.push(node('p', 'glass-menu-empty', 'Lecture des modèles…'));
-    else if (!levels.length && !options.error)
-      parts.push(node('p', 'glass-menu-empty', 'Ce modèle ne propose pas de réglage de la réflexion.'));
-    if (options?.ignored) parts.push(node('p', 'glass-menu-empty', REFUSED));
-    // The models not read: no level to offer, and why; a model that can no longer serve, why.
-    if (gone || (options?.error && !levels.length)) parts.push(node('p', 'glass-menu-error', gone || options.error));
-    return parts;
-  });
-  const lists = [models, efforts],
-    listOf = { model: models, effort: efforts };
+    try {
+      services = await (await api('remote')).json();
+    } catch {
+      services = { connections: [] };
+    }
+    draw();
+    const router = services.connections?.find(item => item.preset === 'openrouter');
+    if (router) reading.push(readService(router));
+    await Promise.all(reading);
+    draw();
+    // Read now: the model in use has the focus, unless the keys took it elsewhere meanwhile.
+    if (!root.hidden && !moved) focusChosen();
+  }
+  button.onclick = () => (root.hidden ? void open() : close());
 
   function render() {
     const status = getStatus();
@@ -434,8 +577,8 @@ export function setupModelChoice({
       options = null;
       of = status?.remote?.id ?? null;
     }
-    // A remote model whose models are not read yet (the page just opened): read now, for the name
-    // of its model and its levels.
+    // A remote model whose models are not read yet (the page just opened): read now, for the name of its model and
+    // its levels.
     if (status?.remote && options === null && !loading) void refresh();
     const name = modelLabel(status, options, getLocalName()),
       reflection = effortState(status, options, getThinking()),
@@ -455,14 +598,14 @@ export function setupModelChoice({
     // No tip over the menu open over the pill.
     if (root.hidden) button.dataset.tip = `${modelTip} · ${after}`;
     else delete button.dataset.tip;
-    fillRows();
+    if (!root.hidden && !working) draw();
   }
   function refresh({ again = false } = {}) {
     const status = getStatus();
     if (!status?.remote) {
       options = null;
       render();
-      return Promise.resolve();
+      return Promise.resolve(null);
     }
     loading ??= (async () => {
       try {
@@ -475,7 +618,7 @@ export function setupModelChoice({
         loading = null;
       }
       render();
-      shownList?.draw();
+      return options;
     })();
     return loading;
   }

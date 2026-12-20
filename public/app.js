@@ -6738,6 +6738,7 @@ function localModelName() {
   const model = (state.models || []).find(item => item.modelPath === state.config?.modelPath);
   return (
     model?.name ||
+    state.modelName ||
     (state.config?.modelPath ? state.config.modelPath.split(/[\\/]/).pop().replace(/\.gguf$/i, '') : 'Aucun LLM')
   );
 }
@@ -6745,13 +6746,24 @@ state.modelChoice = setupModelChoice({
   $,
   api,
   node,
+  icon,
   getStatus: () => state.status,
   getThinking: () => state.thinking,
   getLocalName: () => localModelName(),
-  // « Changer de modèle… », « Changer de service… »: Paramètres › Moodix AI, where they are chosen.
-  openModels: () => {
-    openSettings();
-    settingsTabs.select('ai');
+  // (20/12) The LLMs of this computer and the one in use; the menu reads them again as it opens.
+  getLocals: () => state.models ?? [],
+  getLocalPath: () => state.config?.modelPath ?? '',
+  // The five models used last, kept with the preferences.
+  getRecents: () => state.recentModels ?? [],
+  setRecents: async recentModels => {
+    const { preferences } = await (await api('preferences', { recentModels })).json();
+    state.recentModels = preferences.recentModels ?? recentModels;
+  },
+  // A local LLM chosen in the menu, as in Paramètres › Moodix AI: config.json takes it.
+  onLocal: selected => {
+    if (selected?.config) state.config = selected.config;
+    if (typeof selected?.modelName === 'string') state.modelName = selected.modelName;
+    contextMeter.schedule();
   },
   setThinking: on => {
     state.thinking = on;
@@ -7976,6 +7988,7 @@ try {
   // The room and the watermark kept (Paramètres › Interface), on the page from the start.
   interfaceUI.load(initial.preferences?.room, initial.preferences?.watermark);
   state.saveHistory = initial.preferences?.saveHistory === true;
+  state.recentModels = initial.preferences?.recentModels ?? [];
   // (0.6.601) The bar and its right part are known now (the server's answer): shown at once in the window of Moodix,
   // where the pieces of the home come as they are ready (piecesReady).
   performance.mark?.('moodix:bootstrap');

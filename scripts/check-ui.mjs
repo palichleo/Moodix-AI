@@ -6597,15 +6597,12 @@ try {
       },
     );
     // (0.6.842, Léo le 05/12) The model is chosen in the small window too, by the pill and the menu of the Chat (the
-    // same ones): the menu over the pill, its list beside it, whole in the page; a choice made there is the choice of
-    // the Chat (here the reflection of the local model, changed then put back), the window still open.
+    // same ones): the window over the pill, whole in the page (20/12: one window, its list and its levels at its foot);
+    // a choice made there is the choice of the Chat (here the reflection of the local model, changed then put back),
+    // the small window still open.
     await run(
       'Conversation : le modèle se choisit dans la petite fenêtre, par le menu du Chat (0.6.842)',
-      async () => {
-        await click('#model-choice');
-        await wait(200);
-        return click('[data-key="row:effort"]');
-      },
+      () => click('#model-choice'),
       async () => {
         const wrong = [],
           level = () => js(`document.getElementById('effort-choice-text').textContent`),
@@ -6613,23 +6610,19 @@ try {
             if (await js(`document.getElementById('model-choice-menu').hidden`)) {
               await click('#model-choice');
               await wait(200);
-              await click('[data-key="row:effort"]');
-              await wait(200);
             }
-            await click(`#effort-choice-menu [data-key="thinking:${on}"]`);
+            await click(`#model-choice-menu [data-key="thinking:${on}"]`);
             await wait(200);
           };
         await wait(200);
         const menu = await js(`(() => {
           const menu = document.getElementById('model-choice-menu'), box = menu.getBoundingClientRect(),
-            list = document.getElementById('effort-choice-menu').getBoundingClientRect(),
             pill = document.getElementById('model-choice').getBoundingClientRect();
-          if (menu.hidden || menu.querySelectorAll('.model-choice-row').length !== 2)
+          if (menu.hidden || !menu.querySelector('.model-menu-list') || menu.querySelectorAll('.model-menu-level').length !== 4)
             return 'pas de menu sur la pastille';
           if (box.bottom > pill.top + 0.5) return 'le menu couvre la pastille';
-          for (const at of [box, list])
-            if (!at.width || at.left < 0 || at.top < 0 || at.right > innerWidth || at.bottom > innerHeight)
-              return 'le menu ou sa liste sort de la page';
+          if (!box.width || box.left < 0 || box.top < 0 || box.right > innerWidth || box.bottom > innerHeight)
+            return 'le menu sort de la page';
           return '';
         })()`);
         if (menu) wrong.push(menu);
@@ -9737,24 +9730,23 @@ try {
       return !layer.hidden && document.getElementById('prompt-example-text').textContent.length > 0 && prompt.value === '' &&
         prompt.placeholder === '' && !document.getElementById('prompt-icon').hidden && document.querySelector('#prompt-icon > *') !== null;
     })()`), { within: 3000 });
-  // One pill for the model and its reflection (0.6.595): its menu over it, two lines, one list beside at a time.
-  const lists = `['model-list-menu', 'effort-choice-menu'].map(id => !document.getElementById(id).hidden)`;
+  // One pill for the model and its reflection (20/12, maquette « Moodix 2 », MdModelMenu): its window over it, a list
+  // that scrolls in its block (LOCAL among its sections), the four levels of the local model at its foot.
   await run('menu du modèle', () => click('#model-choice'), () =>
     js(`(() => {
-      const menu = document.getElementById('model-choice-menu'), pill = document.getElementById('model-choice');
-      return !menu.hidden && menu.querySelectorAll('.model-choice-row').length === 2 &&
-        menu.getBoundingClientRect().bottom <= pill.getBoundingClientRect().top && document.getElementById('model-choice-text').textContent.length > 0;
+      const menu = document.getElementById('model-choice-menu'), pill = document.getElementById('model-choice'),
+        list = menu.querySelector('.model-menu-list'), box = menu.getBoundingClientRect();
+      return !menu.hidden && Boolean(list) && [...menu.querySelectorAll('.model-menu-heading')].some(item => item.textContent === 'Local') &&
+        menu.querySelectorAll('.model-menu-foot .model-menu-level').length === 4 &&
+        box.bottom <= pill.getBoundingClientRect().top && box.top >= 0 && box.right <= innerWidth &&
+        getComputedStyle(list).overflowY === 'auto' && document.getElementById('model-choice-text').textContent.length > 0;
     })()`), { soon: true });
-  await run('liste des modèles', () => click('[data-key="row:model"]'), () => js(`${lists}.join() === 'true,false'`), { soon: true });
-  await run('liste de la réflexion', () => click('[data-key="row:effort"]'), () => js(`${lists}.join() === 'false,true'`), { soon: true });
-  await run('réflexion Instant', () => click('#effort-choice-menu [data-key="thinking:false"]'), () =>
-    js(`document.getElementById('model-choice-menu').hidden && ${lists}.join() === 'false,false' &&
+  await run('réflexion Instant', () => click('#model-choice-menu [data-key="thinking:false"]'), () =>
+    js(`document.getElementById('model-choice-menu').hidden &&
       document.getElementById('effort-choice-text').textContent === 'Instant'`), { soon: true });
-  await run('réflexion Medium', () => click('#model-choice').then(() => wait(200)).then(() => click('[data-key="row:effort"]'))
-    .then(() => wait(200)).then(() => click('#effort-choice-menu [data-key="thinking:medium"]')), () =>
+  await run('réflexion Medium', () => click('#model-choice').then(() => wait(200)).then(() => click('#model-choice-menu [data-key="thinking:medium"]')), () =>
     js(`document.getElementById('effort-choice-text').textContent === 'Medium'`), { soon: true });
-  await run('réflexion High', () => click('#model-choice').then(() => wait(200)).then(() => click('[data-key="row:effort"]'))
-    .then(() => wait(200)).then(() => click('#effort-choice-menu [data-key="thinking:true"]')), () =>
+  await run('réflexion High', () => click('#model-choice').then(() => wait(200)).then(() => click('#model-choice-menu [data-key="thinking:true"]')), () =>
     js(`document.getElementById('effort-choice-text').textContent === 'High'`), { soon: true });
   // The first letter typed: the examples stop and the icon folds up, the box where it was.
   await run('première lettre tapée', async () => {

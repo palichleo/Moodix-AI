@@ -348,7 +348,9 @@ async fn retirer(State(etat): State<Etat>, requete: Request) -> Resultat {
     ))
 }
 
-/// Le LLM local choisi : config.json prend ses chemins et sa mémoire (celle d'avant pour un LLM jamais réglé).
+/// Le LLM local choisi : config.json prend ses chemins et sa mémoire (celle d'avant pour un LLM jamais réglé). Un autre
+/// LLM qui tournait quitte la carte, comme quand un modèle distant est choisi : le choisi part au prochain message
+/// (jusqu'ici, l'ancien restait chargé et répondait encore).
 async fn choisir(State(etat): State<Etat>, requete: Request) -> Resultat {
     let entree = corps_objet(requete).await?;
     let _place = tenir_le_modele(&etat).await?;
@@ -364,6 +366,10 @@ async fn choisir(State(etat): State<Etat>, requete: Request) -> Resultat {
         ));
     }
     reglages::ecrire(&etat.base, Cle::Config, &suivante).await?;
+    let lance = |config: &Value| (config.get("modelPath").cloned(), config.get("projectorPath").cloned());
+    if lance(&suivante) != lance(&config) {
+        etat.moteurs.chat.arreter().await;
+    }
     Ok(json(
         StatusCode::OK,
         &json!({

@@ -1,0 +1,424 @@
+/**
+ * Le menu du modèle (public/model-choice.mjs ; maquette « Moodix 2 », MdMenus et MdModelMenu, corrigée par Léo le
+ * 20/12) : une seule fenêtre, RÉCENTS, LOCAL, GRATUIT, CLOUD, un service ouvert dans la même fenêtre, les niveaux en
+ * pied, le fondu seulement quand il reste des modèles plus bas.
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { quantOf, setupModelChoice, unusableOf } from '../public/model-choice.mjs';
+
+const settled = async (times = 8) => {
+  for (let i = 0; i < times; i++) await new Promise(resolve => setImmediate(resolve));
+};
+
+/** Un nœud de page, autant que le menu s'en sert : un arbre, des sélecteurs simples, le focus. */
+class FakeNode {
+  constructor(page, tag = 'div', className = '', text = '') {
+    Object.assign(this, { page, tag, className, textContent: text, children: [], parent: null, hidden: false });
+    Object.assign(this, { dataset: {}, style: {}, attributes: {}, listeners: {}, value: '' });
+    Object.assign(this, { scrollTop: 0, scrollHeight: 0, clientHeight: 0 });
+  }
+  get ownerDocument() {
+    return this.page;
+  }
+  get classList() {
+    const self = this;
+    return {
+      toggle(name, on) {
+        const names = new Set(self.className.split(/\s+/).filter(Boolean));
+        if (on ?? !names.has(name)) names.add(name);
+        else names.delete(name);
+        self.className = [...names].join(' ');
+      },
+      contains: name => self.className.split(/\s+/).includes(name),
+    };
+  }
+  setAttribute(name, value) {
+    this.attributes[name] = String(value);
+  }
+  getAttribute(name) {
+    return this.attributes[name] ?? null;
+  }
+  hasAttribute(name) {
+    return name in this.attributes;
+  }
+  removeAttribute(name) {
+    delete this.attributes[name];
+  }
+  append(...nodes) {
+    for (const item of nodes) {
+      item.parent = this;
+      this.children.push(item);
+    }
+  }
+  replaceChildren(...nodes) {
+    for (const child of this.children) child.parent = null;
+    this.children = [];
+    this.append(...nodes);
+    if (this.page.activeElement && !this.page.body.contains(this.page.activeElement)) this.page.activeElement = this.page.body;
+  }
+  contains(other) {
+    for (let at = other; at; at = at.parent) if (at === this) return true;
+    return false;
+  }
+  *walk() {
+    for (const child of this.children) {
+      yield child;
+      yield* child.walk();
+    }
+  }
+  /** `tag`, `.classe`, `[attr="valeur"]`, `:not([attr])`, enchaînés. */
+  matches(selector) {
+    const parts = selector.match(/:not\(\[[^\]]+\]\)|\[[^\]]+\]|\.[\w-]+|^[\w-]+/g) ?? [];
+    return parts.every(part => {
+      if (part.startsWith(':not([')) return !this.hasAttribute(part.slice(6, -2));
+      if (part.startsWith('[')) {
+        const [, name, value] = /^\[([\w-]+)(?:="(.*)")?\]$/.exec(part);
+        const key = name.startsWith('data-') ? name.slice(5).replace(/-(\w)/g, (_, l) => l.toUpperCase()) : null;
+        const have = key ? this.dataset[key] : this.attributes[name];
+        return value === undefined ? have !== undefined : have === value;
+      }
+      if (part.startsWith('.')) return this.className.split(/\s+/).includes(part.slice(1));
+      return this.tag === part;
+    });
+  }
+  querySelectorAll(selector) {
+    return [...this.walk()].filter(item => item.matches(selector));
+  }
+  querySelector(selector) {
+    return this.querySelectorAll(selector)[0] ?? null;
+  }
+  addEventListener(type, listener, capture = false) {
+    (this.listeners[type] ??= []).push({ listener, capture: Boolean(capture) });
+  }
+  removeEventListener(type, listener, capture = false) {
+    this.listeners[type] = (this.listeners[type] ?? []).filter(item => item.listener !== listener || item.capture !== Boolean(capture));
+  }
+  focus() {
+    this.page.activeElement = this;
+  }
+  click() {
+    this.onclick?.();
+  }
+  setSelectionRange() {}
+}
+/** Une touche pressée là où est le focus : la page d'abord (capture). */
+function press(page, key) {
+  const event = { key, target: page.activeElement ?? page.body, stopped: false, preventDefault() {}, stopPropagation() { this.stopped = true; } };
+  for (const { listener, capture } of page.listeners.keydown ?? []) if (capture && !event.stopped) listener(event);
+}
+
+const LOCALS = [
+  { id: 'p1', name: 'DeepSeek-V4-Pro-Qwen3.5-9B', modelPath: 'F:\\LLMs\\DeepSeek\\deepseek-9b-Q6_K.gguf' },
+  { id: 'p2', name: 'MiMo 9B', modelPath: 'F:\\LLMs\\MiMo\\mimo-9b-Q8_0.gguf' },
+  { id: 'p3', name: 'NemoChonk Nano 95B', modelPath: 'F:\\LLMs\\Nemo\\nemo-IQ3_XXS.gguf' },
+];
+const CONNECTIONS = [
+  { id: 'c-claude', preset: 'claude', name: 'Claude', baseUrl: 'https://api.anthropic.com/v1', model: 'claude-sonnet-5-5', hasKey: true },
+  { id: 'c-router', preset: 'openrouter', name: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', model: 'x', hasKey: true },
+];
+const CLAUDE_MODELS = [
+  { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', efforts: ['low', 'medium', 'high', 'max'] },
+  { id: 'claude-opus-5-5', name: 'Claude Opus 5.5', efforts: ['low', 'medium', 'high', 'max'] },
+  { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', efforts: [] },
+];
+const ROUTER_MODELS = [
+  { id: 'deepseek/deepseek-v3.2:free', name: 'DeepSeek V3.2' },
+  { id: 'qwen/qwen3-coder:free', name: 'Qwen3 Coder' },
+  { id: 'openai/gpt-6', name: 'GPT-6' },
+];
+
+/** Le menu dans une page à lui ; `api` répond comme le serveur. */
+function monter({ status = { state: 'ready', remote: null, busy: false }, localPath = LOCALS[0].modelPath, recents = [], connections = CONNECTIONS, thinking = 'medium', unusable = '' } = {}) {
+  const page = new FakeNode(null, '#document');
+  page.page = page;
+  page.activeElement = null;
+  page.body = new FakeNode(page, 'body');
+  page.body.parent = page;
+  const ids = {};
+  ids['model-choice'] = new FakeNode(page, 'button', 'model-choice');
+  for (const id of ['model-choice-text', 'effort-choice-text']) {
+    ids[id] = new FakeNode(page, 'span');
+    ids['model-choice'].append(ids[id]);
+  }
+  ids['model-choice-menu'] = new FakeNode(page, 'div', 'model-menu');
+  ids['model-choice-menu'].hidden = true;
+  page.body.append(ids['model-choice'], ids['model-choice-menu']);
+  let current = status,
+    path = localPath,
+    reflecting = thinking,
+    kept = recents;
+  const asked = [];
+  const api = async (route, body) => {
+    asked.push([route, body]);
+    if (route === 'remote') return Response.json({ connections, active: current.remote?.id ?? null });
+    if (route === 'models') return Response.json({ models: LOCALS });
+    if (route === 'remote/models') return Response.json({ models: body.id === 'c-router' ? ROUTER_MODELS : CLAUDE_MODELS });
+    if (route.startsWith('remote/options')) {
+      const model = current.remote.model;
+      return Response.json({ options: { model, effort: current.remote.effort, efforts: CLAUDE_MODELS.find(item => item.id === model)?.efforts ?? [], models: current.remote.id === 'c-router' ? ROUTER_MODELS : CLAUDE_MODELS, ...(unusable ? { error: unusable, unusable } : {}) } });
+    }
+    if (route === 'remote/select') {
+      const connection = connections.find(item => item.id === body.id);
+      current = { ...current, remote: connection ? { id: connection.id, name: connection.name, model: connection.model, effort: '' } : null };
+      return Response.json({ status: current });
+    }
+    if (route === 'remote/choice') {
+      current = { ...current, remote: { ...current.remote, ...(body.model ? { model: body.model } : {}), ...(body.effort ? { effort: body.effort } : {}) } };
+      const model = current.remote.model;
+      return Response.json({
+        status: current,
+        options: { model, effort: current.remote.effort, efforts: CLAUDE_MODELS.find(item => item.id === model)?.efforts ?? [], models: CLAUDE_MODELS },
+      });
+    }
+    if (route === 'models/select') {
+      path = LOCALS.find(item => item.id === body.id).modelPath;
+      current = { ...current, state: 'stopped' };
+      return Response.json({ config: { modelPath: path }, modelName: LOCALS.find(item => item.id === body.id).name, status: current });
+    }
+    throw Error('inattendu : ' + route);
+  };
+  const local = [];
+  const control = setupModelChoice({
+    $: id => ids[id],
+    api,
+    node: (tag, className = '', text = '') => new FakeNode(page, tag, className, text),
+    icon: name => new FakeNode(page, 'svg', 'i-' + name),
+    getStatus: () => current,
+    getThinking: () => reflecting,
+    setThinking: on => (reflecting = on),
+    getLocalName: () => LOCALS.find(item => item.modelPath === path)?.name ?? '',
+    getLocals: () => [],
+    getLocalPath: () => path,
+    getRecents: () => kept,
+    setRecents: async next => (kept = next),
+    onLocal: selected => local.push(selected),
+    onStatus: next => (current = next),
+  });
+  const root = ids['model-choice-menu'];
+  const texts = () =>
+    root
+      .querySelector('.model-menu-list')
+      .children.map(item => (item.tag === 'button' ? item.children.filter(c => c.tag === 'span' && c.textContent).map(c => c.textContent).join(' · ') : item.textContent))
+      .map(text => text.trim());
+  const levels = () => root.querySelectorAll('.model-menu-level').map(item => item.textContent + (item.getAttribute('aria-checked') === 'true' ? '*' : ''));
+  const key = value => root.querySelector(`[data-key="${value}"]`);
+  return { page, control, root, asked, texts, levels, key, ids, local, status: () => current, recents: () => kept, thinking: () => reflecting, path: () => path };
+}
+
+test('la quantification d’un LLM se lit dans le nom de son fichier', () => {
+  assert.equal(quantOf('F:\\LLMs\\x\\deepseek-9b-Q6_K.gguf'), 'Q6_K');
+  assert.equal(quantOf('/m/Qwen3.6-27B-Q4_K_M.gguf'), 'Q4_K_M');
+  assert.equal(quantOf('nemo-IQ3_XXS.gguf'), 'IQ3_XXS');
+  assert.equal(quantOf('mimo-9b-q8_0.gguf'), 'Q8_0');
+  assert.equal(quantOf('model-BF16.gguf'), 'BF16');
+  assert.equal(quantOf('modele.gguf'), '');
+  assert.equal(quantOf(''), '');
+});
+
+test('une seule fenêtre : RÉCENTS (celui en usage d’abord), LOCAL avec la quantification, GRATUIT d’OpenRouter, CLOUD par service', async () => {
+  const ui = monter({ recents: [{ kind: 'remote', id: 'c-claude', model: 'claude-opus-5-5', name: 'Claude Opus 5.5', note: 'Claude' }, { kind: 'local', id: 'gone', name: 'Effacé', note: '' }] });
+  ui.ids['model-choice'].onclick();
+  await settled();
+  assert.equal(ui.root.hidden, false);
+  assert.deepEqual(ui.texts(), [
+    'Récents',
+    'DeepSeek-V4-Pro-Qwen3.5-9B · Q6_K',
+    'Claude Opus 5.5 · Claude',
+    'Local',
+    'DeepSeek-V4-Pro-Qwen3.5-9B · Q6_K',
+    'MiMo 9B · Q8_0',
+    'NemoChonk Nano 95B · IQ3_XXS',
+    'Gratuit',
+    'DeepSeek V3.2 · OpenRouter',
+    'Qwen3 Coder · OpenRouter',
+    'Cloud',
+    'Claude',
+    'OpenRouter',
+  ]);
+  // Le modèle en usage est coché ; un service ouvre sa liste (chevron) ; le nom entier en bulle.
+  assert.equal(ui.key('local:p1').getAttribute('aria-checked'), 'true');
+  assert.equal(ui.key('service:c-claude').getAttribute('aria-haspopup'), 'menu');
+  assert.equal(ui.key('service:c-claude').querySelector('.i-chevron')?.tag, 'svg');
+  assert.equal(ui.key('local:p3').dataset.tip, 'NemoChonk Nano 95B · IQ3_XXS');
+  // En pied, sans mot devant : les quatre niveaux du modèle local, le choisi marqué.
+  assert.deepEqual(ui.levels(), ['Instant', 'Low', 'Medium*', 'High']);
+  assert.equal(ui.root.querySelector('.model-menu-levels').getAttribute('role'), 'radiogroup');
+  // Sans OpenRouter : pas de GRATUIT ; sans service : CLOUD dit où en ajouter un.
+  const seul = monter({ connections: [] });
+  seul.ids['model-choice'].onclick();
+  await settled();
+  assert.ok(!seul.texts().includes('Gratuit'));
+  assert.deepEqual(seul.texts().slice(-2), ['Cloud', 'Aucun service connecté : Paramètres › Moodix AI.']);
+});
+
+test('un LLM local choisi : comme dans les Paramètres, l’ancien quitte la carte, il devient récent, la fenêtre se ferme', async () => {
+  const ui = monter();
+  ui.ids['model-choice'].onclick();
+  await settled();
+  ui.key('local:p2').onclick();
+  await settled();
+  assert.deepEqual(
+    ui.asked.filter(([route]) => !['remote', 'remote/models', 'models'].includes(route)),
+    [['models/select', { id: 'p2' }]],
+  );
+  assert.equal(ui.path(), LOCALS[1].modelPath);
+  assert.equal(ui.local.length, 1);
+  assert.equal(ui.root.hidden, true);
+  assert.equal(ui.page.activeElement, ui.ids['model-choice']);
+  assert.equal(ui.ids['model-choice-text'].textContent, 'MiMo 9B');
+  // Il devient récent, et celui qu'il remplace aussi (il était utilisé).
+  assert.deepEqual(ui.recents(), [
+    { kind: 'local', id: 'p2', name: 'MiMo 9B', note: 'Q8_0' },
+    { kind: 'local', id: 'p1', name: 'DeepSeek-V4-Pro-Qwen3.5-9B', note: 'Q6_K' },
+  ]);
+  // Le même, choisi de nouveau : rien n'est demandé.
+  ui.ids['model-choice'].onclick();
+  await settled();
+  const avant = ui.asked.length;
+  ui.key('local:p2').onclick();
+  await settled();
+  assert.equal(ui.asked.filter(([route]) => route === 'models/select').length, 1);
+  assert.ok(ui.asked.length >= avant);
+  // Un modèle distant en usage : le chat revient d'abord au local.
+  const distant = monter({ status: { state: 'ready', busy: false, remote: { id: 'c-claude', name: 'Claude', model: 'claude-sonnet-5-5', effort: 'high' } } });
+  distant.ids['model-choice'].onclick();
+  await settled();
+  distant.key('local:p3').onclick();
+  await settled();
+  const routes = distant.asked.map(([route, body]) => route + (route.endsWith('select') ? ' ' + JSON.stringify(body) : ''));
+  assert.ok(routes.indexOf('remote/select {"id":null}') < routes.indexOf('models/select {"id":"p3"}'));
+  assert.equal(distant.status().remote, null);
+});
+
+test('un service s’ouvre dans la même fenêtre, ses récents d’abord, une flèche pour revenir ; un modèle choisi fait de lui le service du chat', async () => {
+  const ui = monter({ recents: [{ kind: 'remote', id: 'c-claude', model: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', note: 'Claude' }] });
+  ui.ids['model-choice'].onclick();
+  await settled();
+  ui.key('service:c-claude').onclick();
+  await settled();
+  assert.deepEqual(ui.texts(), ['Claude', '', 'Claude Haiku 5.5', '', 'Claude Sonnet 5.5', 'Claude Opus 5.5']);
+  assert.equal(ui.key('back').getAttribute('aria-label'), 'Revenir à la liste des modèles');
+  assert.equal(ui.key('back').querySelector('.i-chevron')?.tag, 'svg');
+  // ← (ou la flèche) revient ; Échap aussi, avant de fermer.
+  ui.key('remote:c-claude:claude-opus-5-5').focus();
+  press(ui.page, 'ArrowLeft');
+  assert.equal(ui.texts()[0], 'Récents');
+  assert.equal(ui.page.activeElement, ui.key('service:c-claude'));
+  ui.key('service:c-claude').onclick();
+  await settled();
+  press(ui.page, 'Escape');
+  assert.equal(ui.root.hidden, false);
+  assert.equal(ui.texts()[0], 'Récents');
+  // Un modèle de ce service : il devient celui du chat (le local quitte la carte), puis son modèle.
+  ui.key('service:c-claude').onclick();
+  await settled();
+  ui.key('remote:c-claude:claude-opus-5-5').onclick();
+  await settled();
+  assert.deepEqual(
+    ui.asked.filter(([route]) => ['remote/select', 'remote/choice'].includes(route)),
+    [['remote/select', { id: 'c-claude' }], ['remote/choice', { model: 'claude-opus-5-5' }]],
+  );
+  assert.equal(ui.root.hidden, true);
+  assert.equal(ui.ids['model-choice-text'].textContent, 'Claude Opus 5.5');
+  assert.deepEqual(ui.recents()[0], { kind: 'remote', id: 'c-claude', model: 'claude-opus-5-5', name: 'Claude Opus 5.5', note: 'Claude' });
+  // Ouvert de nouveau : ses niveaux à lui, en pied, dans la langue du service.
+  ui.ids['model-choice'].onclick();
+  await settled();
+  assert.deepEqual(ui.levels(), ['Low', 'Medium', 'High', 'Max']);
+  ui.key('effort:max').onclick();
+  await settled();
+  assert.deepEqual(ui.asked.at(-1), ['remote/choice', { effort: 'max' }]);
+  assert.equal(ui.ids['effort-choice-text'].textContent, 'Max');
+});
+
+test('les niveaux du modèle local en pied ; un modèle distant sans réglage le dit, grisé', async () => {
+  const ui = monter();
+  ui.ids['model-choice'].onclick();
+  await settled();
+  ui.key('thinking:false').onclick();
+  assert.equal(ui.thinking(), false);
+  assert.equal(ui.root.hidden, true);
+  assert.equal(ui.ids['effort-choice-text'].textContent, 'Instant');
+  const haiku = monter({ status: { state: 'ready', busy: false, remote: { id: 'c-claude', name: 'Claude', model: 'claude-haiku-5-5', effort: '' } } });
+  haiku.ids['model-choice'].onclick();
+  await settled();
+  assert.deepEqual(haiku.levels(), []);
+  assert.equal(haiku.root.querySelector('.model-menu-levels-none').textContent, 'Ce modèle ne propose pas de réglage de la réflexion.');
+});
+
+test('pendant une réponse ou une génération, chaque modèle est grisé avec sa raison, et rien n’est demandé', async () => {
+  const ui = monter({ status: { state: 'ready', busy: true, remote: null } });
+  ui.ids['model-choice'].onclick();
+  await settled();
+  const mimo = ui.key('local:p2');
+  assert.equal(mimo.getAttribute('aria-disabled'), 'true');
+  assert.equal(mimo.dataset.tip, 'Attendez la fin de la réponse ou de la génération en cours.');
+  mimo.onclick();
+  await settled();
+  assert.ok(!ui.asked.some(([route]) => route === 'models/select'));
+  assert.equal(ui.root.hidden, false);
+});
+
+test('un service qui ne peut plus servir : la pastille, ses modèles et ses niveaux grisés avec la raison ; les autres restent choisissables', async () => {
+  const raison = 'Votre compte ChatGPT ne peut pas servir ici : il faut un abonnement ChatGPT Plus ou Pro.';
+  const ui = monter({ status: { state: 'ready', busy: false, remote: { id: 'c-claude', name: 'Claude', model: 'claude-sonnet-5-5', effort: 'high' } }, unusable: raison });
+  await settled();
+  // La pastille : son nom toujours dit, grisée, la raison dans sa bulle et pour qui l'entend, à la place du niveau.
+  assert.equal(ui.ids['model-choice'].classList.contains('is-off'), true);
+  assert.equal(ui.ids['model-choice'].dataset.tip, 'Modèle : Claude Sonnet 5.5 · Claude · ' + raison);
+  assert.equal(ui.ids['model-choice'].getAttribute('aria-label'), 'Modèle : Claude Sonnet 5.5 · Claude. ' + raison);
+  // Grisée, jamais fermée : sa fenêtre s'ouvre ; ses modèles et ses niveaux sont grisés avec la raison, dite une fois.
+  ui.ids['model-choice'].onclick();
+  await settled();
+  ui.key('service:c-claude').onclick();
+  await settled();
+  const sien = ui.key('remote:c-claude:claude-opus-5-5');
+  assert.deepEqual([sien.getAttribute('aria-disabled'), sien.dataset.tip], ['true', raison]);
+  assert.equal(ui.root.querySelectorAll('.model-menu-error').filter(item => item.textContent === raison).length, 1);
+  sien.onclick();
+  await settled();
+  assert.ok(!ui.asked.some(([route]) => route === 'remote/choice'));
+  assert.ok(ui.root.querySelectorAll('.model-menu-level').every(item => item.getAttribute('aria-disabled') === 'true'));
+  // Un modèle local reste choisissable : c'est la façon d'en sortir.
+  press(ui.page, 'Escape');
+  assert.equal(ui.key('local:p2').getAttribute('aria-disabled'), null);
+  // Le modèle local n'est jamais « hors service » ici, quoi qu'on ait lu avant.
+  assert.equal(unusableOf({ remote: null }, { unusable: raison }), '');
+  assert.equal(unusableOf({ remote: { id: 'c1' } }, { unusable: raison }), raison);
+  assert.equal(unusableOf({ remote: { id: 'c1' } }, { error: 'Pas de réseau.' }), '');
+});
+
+test('la liste se fond dans le pied seulement s’il reste des modèles plus bas', async () => {
+  const ui = monter();
+  ui.ids['model-choice'].onclick();
+  await settled();
+  const list = ui.root.querySelector('.model-menu-list');
+  const fondu = () => list.hasAttribute('data-more');
+  Object.assign(list, { scrollHeight: 600, clientHeight: 330, scrollTop: 0 });
+  for (const { listener } of list.listeners.scroll) listener();
+  assert.equal(fondu(), true);
+  list.scrollTop = 270;
+  for (const { listener } of list.listeners.scroll) listener();
+  assert.equal(fondu(), false, 'en fin de liste, pas de fondu');
+});
+
+test('au clavier : ↓ ↑ d’une ligne à l’autre, → ouvre un service, Échap ferme et rend le focus à la pastille', async () => {
+  const ui = monter();
+  ui.ids['model-choice'].onclick();
+  await settled();
+  assert.equal(ui.page.activeElement, ui.key('recent:local:p1'), 'le modèle en usage a le focus, en tête des récents');
+  press(ui.page, 'ArrowDown');
+  assert.equal(ui.page.activeElement.dataset.key, 'local:p1', 'le suivant : le même dans LOCAL');
+  press(ui.page, 'ArrowUp');
+  press(ui.page, 'ArrowUp');
+  assert.equal(ui.page.activeElement.dataset.key.startsWith('thinking:'), true, '↑ depuis le premier : le dernier, en pied');
+  ui.key('service:c-claude').focus();
+  press(ui.page, 'ArrowRight');
+  await settled();
+  assert.equal(ui.texts()[0], 'Claude');
+  press(ui.page, 'Escape');
+  press(ui.page, 'Escape');
+  assert.equal(ui.root.hidden, true);
+  assert.equal(ui.page.activeElement, ui.ids['model-choice']);
+});
