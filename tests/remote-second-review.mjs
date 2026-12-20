@@ -614,10 +614,10 @@ test('6 · « Modèle » and « Réflexion »: one list at a time beside the men
   assert.deepEqual(settings, ['ai']);
   assert.deepEqual(ui.shown(), [false, false, false]);
 
-  // The local model: its name, « Changer de modèle… »; the reflection On or Off; nothing asked.
+  // The local model: its name, « Changer de modèle… »; the reflection at one of its four levels; nothing asked.
   const local = modelMenu({ status: { state: 'ready', remote: null }, options: () => assert.fail('no listing'), openModels: () => settings.push('local') });
   await settled();
-  assert.deepEqual([local.said(), local.level()], ['Qwen 3.5', 'On']);
+  assert.deepEqual([local.said(), local.level()], ['Qwen 3.5', 'High']);
   local.button.onclick();
   await settled();
   local.hover('model');
@@ -630,10 +630,10 @@ test('6 · « Modèle » and « Réflexion »: one list at a time beside the men
   local.button.onclick();
   await settled();
   local.hover('effort');
-  assert.deepEqual(local.efforts.buttons().map(item => item.textContent), ['On', 'Off']);
-  local.efforts.click('Off');
+  assert.deepEqual(local.efforts.buttons().map(item => item.textContent), ['Instant', 'Low', 'Medium', 'High']);
+  local.efforts.click('Instant');
   assert.equal(local.thinking(), false);
-  assert.equal(local.level(), 'Off');
+  assert.equal(local.level(), 'Instant');
   assert.deepEqual(local.shown(), [false, false, false]);
   assert.deepEqual(local.asked, []);
 });

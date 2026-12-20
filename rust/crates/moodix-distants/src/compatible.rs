@@ -37,7 +37,14 @@ pub fn corps_distant(corps: &Value, connexion: &AvecCle, breve: bool) -> Value {
         .and_then(|kwargs| kwargs.get("enable_thinking"))
         == Some(&Value::Bool(false));
     let mut resultat = objet.clone();
-    for cle in ["reasoning_format", "chat_template_kwargs", "top_k", "model", "thinking"] {
+    for cle in [
+        "reasoning_format",
+        "reasoning_budget_tokens",
+        "chat_template_kwargs",
+        "top_k",
+        "model",
+        "thinking",
+    ] {
         resultat.shift_remove(cle);
     }
     if let Some(Value::Array(messages)) = resultat.get_mut("messages") {

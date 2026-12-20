@@ -214,10 +214,7 @@ fn nouveau(mots: &str) -> Nouveau {
         projet: "inbox".into(),
         message: json!({"role": "user", "content": mots}),
         copies: Map::new(),
-        demande: DemandeDuTour {
-            thinking: true,
-            ..DemandeDuTour::default()
-        },
+        demande: DemandeDuTour::default(),
         consignes: None,
         revision: None,
         historique: true,

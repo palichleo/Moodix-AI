@@ -813,7 +813,7 @@ impl Conduite {
             let sans_reflexion = compteurs.sans_reflexion;
             let briefing = self.donnees().plan.is_some();
             let muet = self.silencieux || briefing || sans_reflexion;
-            let reflechit = !muet && !distant && self.donnees().demande.thinking;
+            let reflechit = !muet && !distant && self.donnees().demande.thinking.reflechit();
             self.changer(|d| {
                 d.compteurs.sans_reflexion = false;
                 d.texte.clear();
@@ -1127,7 +1127,13 @@ impl Conduite {
         let messages = transcription::messages_de_la_page(&self.messages, Some(&consignes), false, "");
         let mut demande = Map::new();
         demande.insert("messages".into(), Value::Array(messages));
-        demande.insert("thinking".into(), json!(distant || donnees.demande.thinking));
+        // Un modèle distant a sa propre force (celle de sa connexion) : le niveau du modèle local ne le concerne pas.
+        let reflexion = if distant {
+            json!(true)
+        } else {
+            donnees.demande.thinking.en_json()
+        };
+        demande.insert("thinking".into(), reflexion);
         demande.insert("tools".into(), json!(compteurs.outils));
         demande.insert("resources".into(), json!(compteurs.lectures < LECTURES_PAR_TOUR));
         demande.insert("project".into(), json!(self.projet));

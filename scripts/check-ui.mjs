@@ -6634,15 +6634,15 @@ try {
         })()`);
         if (menu) wrong.push(menu);
         const was = await level(),
-          other = was === 'On' ? 'Off' : 'On';
-        await choose(other === 'On');
+          other = was === 'High' ? 'Instant' : 'High';
+        await choose(other === 'High');
         const now = await js(`[document.getElementById('effort-choice-text').textContent,
           document.getElementById('model-choice-menu').hidden, document.body.dataset.chat,
           document.getElementById('model-choice').dataset.tip].join(' | ')`);
         // (Its level is not written in the small window: its bubble says it.)
         if (!now.startsWith(other + ' | true | open | ') || !now.endsWith('Réflexion : ' + other))
           wrong.push('« ' + other + ' » choisi dans la fenêtre : ' + now);
-        await choose(was === 'On');
+        await choose(was === 'High');
         if ((await level()) !== was) wrong.push('la réflexion n’est pas remise à « ' + was + ' »');
         for (const what of wrong) problems.push([step, 'état', what]);
         return wrong.length === 0;
@@ -9744,12 +9744,15 @@ try {
     })()`), { soon: true });
   await run('liste des modèles', () => click('[data-key="row:model"]'), () => js(`${lists}.join() === 'true,false'`), { soon: true });
   await run('liste de la réflexion', () => click('[data-key="row:effort"]'), () => js(`${lists}.join() === 'false,true'`), { soon: true });
-  await run('réflexion Off', () => click('#effort-choice-menu [data-key="thinking:false"]'), () =>
+  await run('réflexion Instant', () => click('#effort-choice-menu [data-key="thinking:false"]'), () =>
     js(`document.getElementById('model-choice-menu').hidden && ${lists}.join() === 'false,false' &&
-      document.getElementById('effort-choice-text').textContent === 'Off'`), { soon: true });
-  await run('réflexion On', () => click('#model-choice').then(() => wait(200)).then(() => click('[data-key="row:effort"]'))
+      document.getElementById('effort-choice-text').textContent === 'Instant'`), { soon: true });
+  await run('réflexion Medium', () => click('#model-choice').then(() => wait(200)).then(() => click('[data-key="row:effort"]'))
+    .then(() => wait(200)).then(() => click('#effort-choice-menu [data-key="thinking:medium"]')), () =>
+    js(`document.getElementById('effort-choice-text').textContent === 'Medium'`), { soon: true });
+  await run('réflexion High', () => click('#model-choice').then(() => wait(200)).then(() => click('[data-key="row:effort"]'))
     .then(() => wait(200)).then(() => click('#effort-choice-menu [data-key="thinking:true"]')), () =>
-    js(`document.getElementById('effort-choice-text').textContent === 'On'`), { soon: true });
+    js(`document.getElementById('effort-choice-text').textContent === 'High'`), { soon: true });
   // The first letter typed: the examples stop and the icon folds up, the box where it was.
   await run('première lettre tapée', async () => {
     await js(`document.getElementById('prompt').focus()`);

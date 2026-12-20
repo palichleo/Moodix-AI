@@ -13,6 +13,7 @@ use crate::formulation::{Formulation, contexte_des_prises, ecran, messages_capab
 use crate::images::{avec_images_demandees, images_demandees};
 use crate::listees::{LISTEES, sources_listees};
 use crate::references::{ids_et_numeros, outil_references_capable, outil_references_local, texte_du_catalogue};
+use crate::reflexion::Reflexion;
 use crate::sorties::{outil_sortie, outil_sortie_capable};
 use crate::valeur::{champ, ecrit_par_l_utilisateur, entier, liste, role_est, texte, vaut, vrai};
 use moodix_core::{Code, Probleme};
@@ -206,7 +207,8 @@ pub fn charge(entree: &Value, vision: bool, max_sortie: &Value, pour_compter: bo
     if !pour_compter && (!dernier.is_some_and(|d| role_est(d, "user") || role_est(d, "tool")) || vide) {
         return Err(Probleme::new(Code::AgentEcrireUnMessage));
     }
-    Ok(json!({
+    let reflexion = Reflexion::lue(champ(Some(entree), "thinking"));
+    let mut corps = json!({
         "model": "local",
         "messages": moodix_store::messages::appels_uniques(&verifies),
         "stream": true,
@@ -216,8 +218,13 @@ pub fn charge(entree: &Value, vision: bool, max_sortie: &Value, pour_compter: bo
         "top_k": 20,
         "max_tokens": max_sortie,
         "reasoning_format": "deepseek",
-        "chat_template_kwargs": {"enable_thinking": champ(Some(entree), "thinking") != Some(&Value::Bool(false))},
-    }))
+        "chat_template_kwargs": {"enable_thinking": reflexion.reflechit()},
+    });
+    // Low et Medium : le budget de réflexion que llama.cpp tient. Instant et High : la requête d'avant, telle quelle.
+    if let Some(budget) = reflexion.budget(max_sortie.as_u64().unwrap_or(4096)) {
+        corps["reasoning_budget_tokens"] = json!(budget);
+    }
+    Ok(corps)
 }
 
 /// Ce que `includeTools` lit du serveur, donné ici par l'appelant.
@@ -495,7 +502,13 @@ pub struct Connexion<'a> {
 pub fn corps_distant(corps: &Value, connexion: &Connexion<'_>, bref: bool) -> Value {
     let mut reste = corps.as_object().cloned().unwrap_or_default();
     let modeles = reste.shift_remove("chat_template_kwargs");
-    for cle in ["reasoning_format", "top_k", "model", "thinking"] {
+    for cle in [
+        "reasoning_format",
+        "reasoning_budget_tokens",
+        "top_k",
+        "model",
+        "thinking",
+    ] {
         reste.shift_remove(cle);
     }
     let messages: Vec<Value> = liste(Some(corps), "messages")

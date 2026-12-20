@@ -54,7 +54,7 @@ import { beforeSending, waitForModel } from './model-ready.mjs';
 import { setupRemoteModels } from './remote-llm-ui.mjs';
 import { computeNames, linesThatHold, listPage, localLine } from './llm-lines.mjs';
 import { setupLlmAdd } from './llm-add.mjs';
-import { setupModelChoice } from './model-choice.mjs';
+import { setupModelChoice, thinkingLevel } from './model-choice.mjs';
 import { setupPromptExamples } from './prompt-examples.mjs';
 import { missingFileCard } from './missing-file.mjs';
 import { askMenu, setupGlassSelects } from './glass-menu.mjs';
@@ -1253,7 +1253,7 @@ async function resumeAfterRestart() {
   $('prompt').value = kept.prompt || '';
   state.images = kept.images || [];
   state.videos = kept.videos || [];
-  state.thinking = kept.thinking !== false;
+  state.thinking = thinkingLevel(kept.thinking);
   renderAttachments();
   resizePrompt();
   returnBand();

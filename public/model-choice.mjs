@@ -9,7 +9,7 @@ import { closePopup, openPopup } from './glass-menu.mjs';
  *   server (POST /api/remote/choice); with the local model, its name. At the foot, « Changer de service… » or
  *   « Changer de modèle… » opens Paramètres › Moodix AI: nothing is started or stopped from the bar.
  * - « Réflexion »: the levels the remote model takes, in English (None, Low, Medium…: the one exception to the
- *   French of Moodix), or with the local model, On or Off. Its list says why there is none to choose, or why the
+ *   French of Moodix), or with the local model, Instant, Low, Medium or High. Its list says why there is none to choose, or why the
  *   service refuses the one chosen; the line of the menu is greyed then.
  * The pill says what goes with the next message as soon as the page opens; a choice closes the menu.
  * (0.6.842, Léo le 05/12) The same pill in the small window of the conversation, reduced to the name of the model
@@ -27,8 +27,18 @@ export const EFFORT_NAMES = Object.freeze({
   xhigh: 'Extra high',
   max: 'Max',
 });
-// The local model reflects or not.
-const THINKING_NAMES = Object.freeze({ on: 'On', off: 'Off' });
+// The local model reflects at one of four levels, named in English like those of a remote model. Their values are
+// what goes with a message (`thinking`): false and true are the « Off » and « On » of before, « low » and « medium »
+// give the reflection a budget of tokens (rust/crates/moodix-agent/src/reflexion.rs).
+export const THINKING_LEVELS = Object.freeze([
+  [false, 'Instant'],
+  ['low', 'Low'],
+  ['medium', 'Medium'],
+  [true, 'High'],
+]);
+/** The level a value kept says: what is none of them (nothing, a word unknown) is the whole reflection. */
+export const thinkingLevel = value => (value === false || value === 'low' || value === 'medium' ? value : true);
+const thinkingName = value => THINKING_LEVELS.find(([level]) => level === thinkingLevel(value))[1];
 const REFUSED = 'Ce service refuse la force choisie : elle n’est pas envoyée avec ce modèle.';
 const FILTER_FROM = 12;
 // The models shown at once in the menu; the filter finds the others.
@@ -48,12 +58,12 @@ export function modelLabel(status, options, localName = '') {
 }
 /**
  * The reflection that goes with the next message, `{ label, off, why }`: the level kept for the connection (the
- * one sent), or On / Off for the local model. `label`: what the pill says after the name, empty when no level
+ * one sent), or one of its four levels for the local model. `label`: what the pill says after the name, empty when no level
  * goes or none is chosen. `off`: none goes (the local model without, « None », a model with nothing to choose, a
  * service that refuses it); `why`, then.
  */
 export function effortState(status, options, thinking) {
-  if (!status?.remote) return { label: thinking ? THINKING_NAMES.on : THINKING_NAMES.off, off: !thinking, why: '' };
+  if (!status?.remote) return { label: thinkingName(thinking), off: thinking === false, why: '' };
   if (options?.ignored) return { label: '', off: true, why: REFUSED };
   // The level kept goes with the message (the server sends it whatever the listing says): said.
   const effort = status.remote.effort;
@@ -381,14 +391,11 @@ export function setupModelChoice({
     const status = getStatus(),
       parts = [];
     if (!status?.remote) {
-      for (const [label, on] of [
-        [THINKING_NAMES.on, true],
-        [THINKING_NAMES.off, false],
-      ])
+      for (const [on, label] of THINKING_LEVELS)
         parts.push(
           item(
             label,
-            getThinking() === on,
+            thinkingLevel(getThinking()) === on,
             () => {
               setThinking(on);
               close({ refocus: true });

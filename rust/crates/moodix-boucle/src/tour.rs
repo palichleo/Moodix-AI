@@ -1,6 +1,7 @@
 //! Le tour d'une demande : ses états fermés, l'effet commencé, ce qu'il attend de l'utilisateur, ses compteurs.
 //! Tout est écrit dans sa ligne (`moodix_store::tours`) avant chaque effet, pour le reprendre après un arrêt.
 
+use moodix_agent::reflexion::Reflexion;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -198,16 +199,12 @@ pub struct DemandeDuTour {
     /// Demandée depuis le Studio (`inStudio`).
     #[serde(default)]
     pub in_studio: bool,
-    /// L'interrupteur de la réflexion du modèle local (`state.thinking`).
-    #[serde(default = "vrai")]
-    pub thinking: bool,
+    /// Le niveau de réflexion du modèle local (`state.thinking`) ; absent : entière.
+    #[serde(default)]
+    pub thinking: Reflexion,
     /// Les verbes que le Studio de la page accepte (`setInStudio`) : une proposition y est posée.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub studio: Vec<String>,
-}
-
-fn vrai() -> bool {
-    true
 }
 
 /// Comment un tour a fini, pour la page qui revient.
@@ -282,6 +279,17 @@ mod essais {
             "projet": "inbox", "demande": {}, "compteurs": Compteurs::default()
         }))
         .expect("relu");
-        assert!(donnees.demande.thinking && donnees.compteurs.outils);
+        assert!(donnees.demande.thinking == Reflexion::Entiere && donnees.compteurs.outils);
+        // Un tour gardé par une version d'avant (`true`, `false`), et les niveaux d'aujourd'hui.
+        for (garde, niveau) in [
+            (json!(true), Reflexion::Entiere),
+            (json!(false), Reflexion::Aucune),
+            (json!("low"), Reflexion::Courte),
+            (json!("medium"), Reflexion::Moyenne),
+        ] {
+            let demande: DemandeDuTour = serde_json::from_value(json!({ "thinking": garde })).expect("relu");
+            assert_eq!(demande.thinking, niveau);
+            assert_eq!(serde_json::to_value(&demande).expect("écrit")["thinking"], garde);
+        }
     }
 }

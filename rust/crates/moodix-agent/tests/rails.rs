@@ -162,6 +162,46 @@ fn une_demande_entiere_arrive_a_llama_cpp_comme_dans_la_reference() {
     );
 }
 
+/// Les quatre niveaux de réflexion du modèle local. Instant et High envoient la requête d'avant (« Off », « On »),
+/// au caractère près ; Low et Medium y ajoutent seulement leur budget, et un modèle distant ne le reçoit pas.
+#[test]
+fn le_niveau_de_reflexion_arrive_a_llama_cpp() {
+    let corps_pour = |reflexion: Value| {
+        let mut demande = json!({ "messages": [{ "role": "user", "content": "Bonjour" }], "project": "inbox" });
+        if !reflexion.is_null() {
+            demande["thinking"] = reflexion;
+        }
+        corps::charge(&demande, false, &json!(4096), false).unwrap()
+    };
+    let avant = corps_pour(Value::Null);
+    assert_eq!(avant["chat_template_kwargs"], json!({ "enable_thinking": true }));
+    assert!(avant.get("reasoning_budget_tokens").is_none());
+    assert_eq!(
+        moodix_agent::json::ecrire(&corps_pour(json!(true))),
+        moodix_agent::json::ecrire(&avant)
+    );
+    let instant = corps_pour(json!(false));
+    assert_eq!(instant["chat_template_kwargs"], json!({ "enable_thinking": false }));
+    assert!(instant.get("reasoning_budget_tokens").is_none());
+    for (niveau, budget) in [("low", 256), ("medium", 1024)] {
+        let mut envoye = corps_pour(json!(niveau));
+        assert_eq!(envoye["reasoning_budget_tokens"], budget, "{niveau}");
+        let connexion = corps::Connexion {
+            preset: "openrouter",
+            model: "m",
+            effort: "",
+        };
+        assert!(
+            corps::corps_distant(&envoye, &connexion, false)
+                .get("reasoning_budget_tokens")
+                .is_none()
+        );
+        // Sans son budget, c'est la requête de « On ».
+        envoye.as_object_mut().unwrap().shift_remove("reasoning_budget_tokens");
+        assert_eq!(moodix_agent::json::ecrire(&envoye), moodix_agent::json::ecrire(&avant));
+    }
+}
+
 /// Une référence du cas, comme le store la donne (`uses`, `usedAt` à part).
 fn article_de(item: &Value) -> moodix_store::references::Article {
     let mut montre = item.as_object().cloned().unwrap_or_default();

@@ -10,6 +10,7 @@
  */
 import { CALL_WRITTEN, callAt, closedCalls, spokenText } from './transcript.mjs';
 import { fillCopies } from './session-copies.mjs';
+import { thinkingLevel } from './model-choice.mjs';
 import { saidMark } from './take-tile.mjs';
 
 const FINIS = ['fini', 'interrompu', 'echec'];
@@ -325,7 +326,7 @@ export async function tourParLeServeur(t) {
         ...(t.screen ? { screen: t.screen } : {}),
         ...(t.lookedBefore ? { lookedBefore: t.lookedBefore } : {}),
         ...(t.fromStudio ? { inStudio: true } : {}),
-        thinking: t.thinking !== false,
+        thinking: thinkingLevel(t.thinking),
         instructions: t.instructions ?? '',
         studio: t.studio ?? [],
         ...(Number.isInteger(t.revision) ? { revision: t.revision } : {}),

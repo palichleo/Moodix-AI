@@ -563,7 +563,7 @@ async fn commencer(State(etat): State<Etat>, requete: Request) -> Resultat {
             screen: entree.get("screen").filter(|v| !v.is_null()).cloned(),
             looked_before: entree.get("lookedBefore").filter(|v| !v.is_null()).cloned(),
             in_studio: entree.get("inStudio") == Some(&Value::Bool(true)),
-            thinking: entree.get("thinking") != Some(&Value::Bool(false)),
+            thinking: moodix_agent::reflexion::Reflexion::lue(entree.get("thinking")),
             studio: entree
                 .get("studio")
                 .and_then(Value::as_array)

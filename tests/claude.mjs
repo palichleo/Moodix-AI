@@ -1,13 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { EFFORT_NAMES, effortState, modelLabel } from '../public/model-choice.mjs';
+import { EFFORT_NAMES, THINKING_LEVELS, effortState, modelLabel, thinkingLevel } from '../public/model-choice.mjs';
 
 test('the pill of the bar of the chat: the model, then its level, in English (0.6.595)', () => {
-  // The local model: its name, On or Off.
+  // The local model: its name, and one of its four levels (false and true: the « Off » and « On » of before).
   assert.equal(modelLabel({ remote: null }, null, 'Qwen 3.5'), 'Qwen 3.5');
   assert.equal(modelLabel({ remote: null }, null, ''), 'Aucun LLM');
-  assert.deepEqual(effortState({ remote: null }, null, true), { label: 'On', off: false, why: '' });
-  assert.deepEqual(effortState({ remote: null }, null, false), { label: 'Off', off: true, why: '' });
+  assert.deepEqual(effortState({ remote: null }, null, true), { label: 'High', off: false, why: '' });
+  assert.deepEqual(effortState({ remote: null }, null, 'medium'), { label: 'Medium', off: false, why: '' });
+  assert.deepEqual(effortState({ remote: null }, null, 'low'), { label: 'Low', off: false, why: '' });
+  assert.deepEqual(effortState({ remote: null }, null, false), { label: 'Instant', off: true, why: '' });
+  // What is no level (nothing kept, a word unknown): the whole reflection.
+  for (const kept of [undefined, null, 'zorglub', 1])
+    assert.deepEqual([thinkingLevel(kept), effortState({ remote: null }, null, kept).label], [true, 'High']);
+  assert.deepEqual(THINKING_LEVELS.map(([level]) => thinkingLevel(level)), [false, 'low', 'medium', true]);
   const status = { remote: { id: 'x', model: 'claude-opus-5-5', effort: 'high' } };
   assert.equal(modelLabel(status, null), 'claude-opus-5-5');
   assert.equal(effortState(status, null, false).label, 'High', 'a remote model: the level, not the local switch');
