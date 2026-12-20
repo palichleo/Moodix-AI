@@ -992,6 +992,7 @@ impl Conduite {
                     | crate::passage::Demande::Sortie(_)
                     | crate::passage::Demande::Sorties { .. }
                     | crate::passage::Demande::Invalide { .. }
+                    | crate::passage::Demande::Agent { .. }
             )
         ) {
             return;

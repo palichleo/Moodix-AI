@@ -96,6 +96,9 @@ pub enum Effet {
         /// La proposition telle que la page la montrait.
         demande: Value,
     },
+    /// Un appel d'agent qui part (lire, chercher, écrire, une commande) : il n'est jamais refait après un arrêt ;
+    /// sans son résultat, son appel reçoit « resté sans suite ».
+    Agent { appel: String, outil: String },
 }
 
 impl Effet {
@@ -104,7 +107,8 @@ impl Effet {
             Effet::Lecture { appel }
             | Effet::References { appel }
             | Effet::Avis { appel, .. }
-            | Effet::Creation { appel, .. } => appel,
+            | Effet::Creation { appel, .. }
+            | Effet::Agent { appel, .. } => appel,
         }
     }
 }

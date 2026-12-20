@@ -2,6 +2,7 @@
 //! appel lu et fait, la conversation écrite avant chaque effet et après chaque résultat, ce que la page doit montrer
 //! dit sur le fil (`tour`). La page peut se fermer, se recharger ou s'ouvrir deux fois : le tour continue ici.
 
+mod agent;
 pub mod creation;
 mod personnage;
 
@@ -28,6 +29,7 @@ use moodix_core::evenements::{Fil, Genre as GenreEvenement};
 use moodix_core::file::{Acces, File, Lieu, Politique};
 use moodix_core::{Annulation, Code, Probleme};
 use moodix_distants::Fournisseur;
+use moodix_outils::Boite;
 use moodix_store::etapes::Genre;
 use moodix_store::prises::Session;
 use moodix_store::{Base, conversations, tours};
@@ -54,6 +56,11 @@ pub trait Modeles: Send + Sync {
     fn catalogue(&self) -> BoxFuture<'_, Result<CatalogueDuChat, Probleme>>;
     /// Les lieux qu'une réponse tient dans la file de travail.
     fn lieux_d_une_reponse(&self) -> Vec<(Lieu, Acces)>;
+    /// Les outils d'agent d'un tour dans le projet `projet`, quand la capacité Agent est allumée : sur son
+    /// Workspace, leurs résultats à la taille de la fenêtre du modèle choisi. Rien : éteinte (par défaut).
+    fn agent<'a>(&'a self, _projet: &'a str) -> BoxFuture<'a, Result<Option<Boite>, Probleme>> {
+        Box::pin(async { Ok(None) })
+    }
 }
 
 /// Ce que la boucle partage avec le serveur.
@@ -278,6 +285,8 @@ struct Conduite {
     regardees: Vec<Value>,
     /// Une création faite dans ce tour : le modèle de chat revient de la carte avant ses mots suivants.
     apres_creation: bool,
+    /// Les outils d'agent du tour (la capacité Agent allumée), lus au début de sa boucle.
+    agent: Option<Arc<Boite>>,
 }
 
 /// Démarre un tour ; son identifiant. Le message est écrit avec le tour, dans une seule transaction.
@@ -468,6 +477,7 @@ pub async fn commencer(
         a_regarder: Vec::new(),
         regardees: Vec::new(),
         apres_creation: false,
+        agent: None,
     };
     // Le message et le tour écrits ensemble : le tour existe dès que le message est gardé.
     conduite.ecrire(EtatTour::Recu, None, true).await?;
@@ -504,7 +514,9 @@ fn remettre_les_copies(messages: &mut [Value], copies: &Map<String, Value>) {
 pub fn a_garder(messages: &[Value]) -> Vec<Value> {
     let gardes: Vec<Value> = messages
         .iter()
-        .filter(|m| m.get("resourceId").is_none() && m.get("outputId").is_none())
+        .filter(|m| {
+            m.get("resourceId").is_none() && m.get("outputId").is_none() && m.get(crate::agent::IMAGE_LUE).is_none()
+        })
         .map(|m| {
             let copie = |partie: &Value| {
                 partie.get("type").and_then(Value::as_str) == Some("image_url") && partie.get("file").is_none()
@@ -887,6 +899,7 @@ impl Conduite {
                 modele_absent: true,
             });
         }
+        self.lire_l_agent().await;
         loop {
             if annulation.est_annulee() {
                 return Err(Arret::Arrete);
@@ -962,6 +975,7 @@ impl Conduite {
                     tours: self.services.creations.tours(&self.vivant.id),
                     lectures: &mut lectures,
                     annulation: annulation.clone(),
+                    agent: self.agent.as_deref(),
                 },
                 &mut relais,
             )
@@ -1088,7 +1102,7 @@ impl Conduite {
                     appelant.insert("reasoning_seconds".into(), json!(secondes));
                 }
             }
-            appelant.insert("tool_calls".into(), json!([demande.appel()]));
+            appelant.insert("tool_calls".into(), json!(demande.appels()));
             self.messages.push(Value::Object(appelant));
             self.reflexion = None;
             self.appele = true;
@@ -1209,6 +1223,10 @@ impl Conduite {
                 Demande::Personnage { json, .. } => {
                     // Son image faite, vérifiée, puis le remplacement : le tour finit là, sans un mot de plus.
                     return self.mettre_le_personnage(id, json).await;
+                }
+                Demande::Agent { appels, ecrits } => {
+                    self.appels_d_agent(&appels, &ecrits).await?;
+                    self.vue_suivante(EtatTour::Outil).await?;
                 }
             }
         }
@@ -1901,6 +1919,7 @@ impl Boucle {
             a_regarder: Vec::new(),
             regardees: Vec::new(),
             apres_creation: false,
+            agent: None,
         };
         let sans_suite = |messages: &mut Vec<Value>, appel: &str| {
             messages.retain(|message| {

@@ -51,11 +51,27 @@ fn couper(texte: &str, max: usize) -> String {
 pub struct Boite {
     pub workspace: Arc<Workspace>,
     outils: Vec<Box<dyn Outil>>,
+    consignes: String,
 }
 
 impl Boite {
     pub fn new(workspace: Arc<Workspace>, outils: Vec<Box<dyn Outil>>) -> Self {
-        Self { workspace, outils }
+        Self {
+            workspace,
+            outils,
+            consignes: String::new(),
+        }
+    }
+
+    /// Avec les consignes de l'agent (`consignes::systeme`).
+    pub fn avec_consignes(mut self, consignes: String) -> Self {
+        self.consignes = consignes;
+        self
+    }
+
+    /// Ce que le modèle apprend de l'agent dans ses consignes ; vide quand la boîte n'en a pas.
+    pub fn consignes(&self) -> &str {
+        &self.consignes
     }
 
     pub fn outils(&self) -> &[Box<dyn Outil>] {

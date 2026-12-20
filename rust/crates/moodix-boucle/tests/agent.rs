@@ -1,0 +1,475 @@
+//! La capacité Agent dans la boucle, contre un faux modèle aux réponses écrites d'avance, sur une vraie base et dans
+//! un Workspace temporaire : plusieurs appels d'une réponse faits dans l'ordre et leurs résultats rendus tels quels,
+//! l'accord refusé tant que l'écran n'existe pas, une image lue montrée à part, une création qui reste seule, et un
+//! appel en cours quand le serveur s'arrête qui n'est jamais refait.
+
+// Les aides ci-dessous sont des essais elles aussi : leurs `unwrap` font échouer l’essai qui les appelle.
+#![cfg(test)]
+
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use futures_util::FutureExt;
+use futures_util::future::BoxFuture;
+use serde_json::{Map, Value, json};
+
+use moodix_agent::formulation::Formulation;
+use moodix_boucle::conduite::{Boucle, ModeleActuel, Modeles, Nouveau, Services};
+use moodix_boucle::contexte::{CatalogueDuChat, VueDuModele};
+use moodix_boucle::creations::SansCreations;
+use moodix_boucle::tour::DemandeDuTour;
+use moodix_core::evenements::Fil;
+use moodix_core::file::{Acces, File, Lieu};
+use moodix_core::{Annulation, Probleme};
+use moodix_distants::flux::dit;
+use moodix_distants::{Compte, Demande, Echec, Flux, Fournisseur, ModeleOffert, Morceau, Reponse};
+use moodix_outils::commande::Interprete;
+use moodix_outils::image::Images;
+use moodix_outils::{Boite, Limites, Options, Workspace, outils_d_agent};
+use moodix_store::Base;
+use moodix_store::prises::Session;
+
+const CONVERSATION: &str = "11111111-1111-4111-8111-111111111111";
+
+#[derive(Default)]
+struct FauxModele {
+    reponses: Mutex<Vec<Vec<Value>>>,
+    recus: Mutex<Vec<Value>>,
+}
+
+impl Fournisseur for FauxModele {
+    fn modeles<'a>(&'a self, _: &'a Annulation) -> BoxFuture<'a, Result<Vec<ModeleOffert>, Echec>> {
+        async { Ok(Vec::new()) }.boxed()
+    }
+
+    fn repondre(&self, demande: Demande) -> BoxFuture<'_, Result<Reponse, Echec>> {
+        self.recus.lock().unwrap().push(demande.corps.clone());
+        let morceaux = {
+            let mut reponses = self.reponses.lock().unwrap();
+            if reponses.is_empty() {
+                Vec::new()
+            } else {
+                reponses.remove(0)
+            }
+        };
+        async move {
+            let flux: Flux = Box::pin(futures_util::stream::iter(
+                morceaux.into_iter().map(|m| Ok(Morceau::Json(m))).collect::<Vec<_>>(),
+            ));
+            Ok(Reponse::Flux(flux))
+        }
+        .boxed()
+    }
+
+    fn compter<'a>(&'a self, _: &'a Value) -> BoxFuture<'a, Result<Compte, Echec>> {
+        async { Err(Echec::Arrete) }.boxed()
+    }
+
+    fn voit_les_images(&self) -> bool {
+        true
+    }
+}
+
+/// Une copie réduite toujours la même : ce que le modèle voit d'une image lue.
+struct FaussesImages;
+
+impl Images for FaussesImages {
+    fn copie<'a>(&'a self, _: &'a Path, _: &'a Annulation) -> BoxFuture<'a, Result<String, Probleme>> {
+        async { Ok("data:image/png;base64,iVBORw0KGgo=".to_string()) }.boxed()
+    }
+}
+
+/// Le faux modèle, qui voit les images, et la capacité Agent allumée sur `workspace`.
+struct ModelesAgent {
+    modele: Arc<FauxModele>,
+    workspace: std::path::PathBuf,
+}
+
+impl Modeles for ModelesAgent {
+    fn actuel(&self) -> BoxFuture<'_, Result<ModeleActuel, Probleme>> {
+        let modele: Arc<dyn Fournisseur> = self.modele.clone();
+        async move {
+            Ok((
+                modele,
+                VueDuModele {
+                    formulation: Formulation::de(None),
+                    local: true,
+                    vision: true,
+                    max_sortie: json!(4096),
+                },
+            ))
+        }
+        .boxed()
+    }
+
+    fn attendre_pret<'a>(
+        &'a self,
+        _: &'a Annulation,
+        _: &'a (dyn Fn() + Send + Sync),
+    ) -> BoxFuture<'a, Result<(), Probleme>> {
+        async { Ok(()) }.boxed()
+    }
+
+    fn distant(&self) -> bool {
+        false
+    }
+
+    fn pret(&self) -> bool {
+        true
+    }
+
+    fn catalogue(&self) -> BoxFuture<'_, Result<CatalogueDuChat, Probleme>> {
+        async {
+            Ok(CatalogueDuChat {
+                workflows: Vec::new(),
+                familles: Arc::default(),
+                offertes: true,
+                tours_max: 10,
+                table: None,
+            })
+        }
+        .boxed()
+    }
+
+    fn lieux_d_une_reponse(&self) -> Vec<(Lieu, Acces)> {
+        vec![(Lieu::ModeleChat, Acces::Seul)]
+    }
+
+    fn agent<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<Option<Boite>, Probleme>> {
+        async move {
+            Ok(Some(outils_d_agent(Options {
+                workspace: Workspace::dossier(&self.workspace)?,
+                limites: Limites {
+                    octets: 8 * 1024,
+                    dossier: None,
+                },
+                images: Some(Arc::new(FaussesImages)),
+                // Jamais lancé : une commande demande un accord, refusé tant que son écran n'existe pas.
+                interprete: Some(Interprete::new(Path::new("bash"))),
+            })))
+        }
+        .boxed()
+    }
+}
+
+struct Monde {
+    dossier: tempfile::TempDir,
+    workspace: tempfile::TempDir,
+    modele: Arc<FauxModele>,
+    boucle: Boucle,
+    services: Arc<Services>,
+}
+
+fn monde(reponses: Vec<Vec<Value>>) -> Monde {
+    let dossier = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    let base = Base::ouvrir(&dossier.path().join("moodix.sqlite")).unwrap();
+    let modele = Arc::new(FauxModele::default());
+    *modele.reponses.lock().unwrap() = reponses;
+    let fil = Fil::new(1024);
+    let services = Arc::new(Services {
+        base,
+        donnees: dossier.path().to_path_buf(),
+        historique_dossier: dossier.path().join("history"),
+        session: Arc::new(Session::default()),
+        file: File::new(Some(fil.clone())),
+        fil,
+        modeles: Arc::new(ModelesAgent {
+            modele: modele.clone(),
+            workspace: workspace.path().to_path_buf(),
+        }),
+        creations: Arc::new(SansCreations),
+    });
+    Monde {
+        dossier,
+        workspace,
+        modele,
+        boucle: Boucle::new(services.clone()),
+        services,
+    }
+}
+
+fn texte(mots: &str) -> Value {
+    match dit(json!({"content": mots})) {
+        Morceau::Json(valeur) => valeur,
+        Morceau::Illisible(texte) => Value::String(texte),
+    }
+}
+
+fn fin(raison: &str) -> Value {
+    json!({"choices": [{"index": 0, "delta": {}, "finish_reason": raison}]})
+}
+
+/// Les appels d'une réponse, `(nom, arguments)` dans l'ordre.
+fn appels(liste: &[(&str, Value)]) -> Value {
+    let parties: Vec<Value> = liste
+        .iter()
+        .enumerate()
+        .map(|(rang, (nom, arguments))| {
+            json!({"index": rang, "id": format!("call_{rang}"), "function": {"name": nom, "arguments": arguments.to_string()}})
+        })
+        .collect();
+    json!({"choices": [{"index": 0, "delta": {"tool_calls": parties}}]})
+}
+
+fn nouveau(mots: &str) -> Nouveau {
+    Nouveau {
+        conversation: CONVERSATION.into(),
+        projet: "inbox".into(),
+        message: json!({"role": "user", "content": mots}),
+        copies: Map::new(),
+        demande: DemandeDuTour::default(),
+        consignes: None,
+        revision: None,
+        historique: true,
+        consignes_globales: String::new(),
+        regenerer: false,
+    }
+}
+
+async fn attendre_l_etat(boucle: &Boucle, id: &str, voulu: &str) -> Value {
+    for _ in 0..300 {
+        let vue = boucle.lire(id).await.unwrap();
+        if vue["etat"] == voulu {
+            return vue;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!(
+        "le tour n'est jamais arrivé à « {voulu} » : {}",
+        boucle.lire(id).await.unwrap()
+    );
+}
+
+async fn messages(monde: &Monde) -> Vec<Value> {
+    let dossier = monde.services.historique_dossier.clone();
+    let lue = monde
+        .services
+        .base
+        .faire(move |connexion| moodix_store::conversations::lire(connexion, &dossier, CONVERSATION))
+        .await
+        .unwrap();
+    lue["messages"].as_array().cloned().unwrap_or_default()
+}
+
+async fn un_tour(monde: &Monde, mots: &str) -> Value {
+    let vue = monde.boucle.commencer(nouveau(mots)).await.unwrap();
+    attendre_l_etat(&monde.boucle, vue["id"].as_str().unwrap(), "fini").await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn les_appels_d_une_reponse_sont_faits_dans_l_ordre_et_leurs_resultats_rendus_tels_quels() {
+    let monde = monde(vec![
+        vec![
+            texte("J'écris puis je relis."),
+            appels(&[
+                ("write", json!({"path": "notes.txt", "content": "bonjour\n"})),
+                ("read", json!({"path": "notes.txt"})),
+                ("grep", json!({"pattern": "bonjour"})),
+            ]),
+            fin("tool_calls"),
+        ],
+        vec![texte("C'est écrit."), fin("stop")],
+    ]);
+    let fini = un_tour(&monde, "Écris bonjour dans notes.txt.").await;
+    assert_eq!(fini["fin"]["complet"], true);
+    assert_eq!(
+        std::fs::read_to_string(monde.workspace.path().join("notes.txt")).unwrap(),
+        "bonjour\n"
+    );
+    let recus = monde.modele.recus.lock().unwrap().clone();
+    assert_eq!(recus.len(), 2);
+    // Les outils de l'agent et ses consignes partent avec la demande ; plusieurs appels sont permis.
+    let noms: Vec<&str> = recus[0]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["function"]["name"].as_str().unwrap())
+        .collect();
+    for nom in ["read", "glob", "grep", "edit", "write", "shell"] {
+        assert!(noms.contains(&nom), "{nom} dans {noms:?}");
+    }
+    assert_eq!(recus[0]["parallel_tool_calls"], true);
+    let systeme = recus[0]["messages"][0]["content"].as_str().unwrap();
+    assert!(
+        systeme.contains("\n\n# Environment\n- Working directory: "),
+        "{systeme}"
+    );
+    // Le passage suivant relit l'appel et les trois résultats, dans l'ordre, tels que les outils les ont donnés.
+    let relus = recus[1]["messages"].as_array().unwrap();
+    let appelant = relus.iter().find(|m| m.get("tool_calls").is_some()).unwrap();
+    let ids: Vec<&str> = appelant["tool_calls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["call_0", "call_1", "call_2"]);
+    let resultats: Vec<&Value> = relus.iter().filter(|m| m["role"] == "tool").collect();
+    assert_eq!(resultats.len(), 3);
+    assert_eq!(resultats[0]["tool_call_id"], "call_0");
+    assert_eq!(resultats[0]["content"], "Created notes.txt (1 line)");
+    assert_eq!(resultats[1]["content"], "1: bonjour\n\n(End - 1 lines in total)");
+    assert!(resultats[2]["content"].as_str().unwrap().contains("notes.txt"));
+    // La conversation garde l'appel, ses résultats, la réponse, et les étapes de l'agent avec leur genre.
+    let gardes = messages(&monde).await;
+    assert_eq!(gardes.len(), 6, "{gardes:#?}");
+    assert_eq!(gardes[1]["tool_calls"].as_array().unwrap().len(), 3);
+    assert_eq!(gardes[5]["content"], "C'est écrit.");
+    let genres: Vec<&str> = gardes
+        .iter()
+        .flat_map(|m| m["etapes"].as_array().into_iter().flatten())
+        .map(|e| e["genre"].as_str().unwrap())
+        .collect();
+    assert_eq!(genres, ["ecrit", "lit", "cherche"]);
+    let resumes: Vec<&str> = gardes
+        .iter()
+        .flat_map(|m| m["etapes"].as_array().into_iter().flatten())
+        .map(|e| e["resume"].as_str().unwrap())
+        .collect();
+    assert_eq!(resumes[0], "notes.txt");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sans_ecran_des_accords_une_commande_et_une_ecriture_hors_du_workspace_sont_refusees_et_le_modele_lit_pourquoi()
+{
+    let ailleurs = tempfile::tempdir().unwrap();
+    let dehors = ailleurs.path().join("dehors.txt");
+    let monde = monde(vec![
+        vec![
+            appels(&[
+                ("shell", json!({"command": "echo bonjour > fait.txt"})),
+                ("write", json!({"path": dehors.to_string_lossy(), "content": "x"})),
+            ]),
+            fin("tool_calls"),
+        ],
+        vec![texte("Je n'ai pas l'accord."), fin("stop")],
+    ]);
+    un_tour(&monde, "Lance la commande.").await;
+    assert!(!dehors.exists() && !monde.workspace.path().join("fait.txt").exists());
+    let recus = monde.modele.recus.lock().unwrap().clone();
+    let resultats: Vec<&Value> = recus[1]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| m["role"] == "tool")
+        .collect();
+    assert_eq!(
+        resultats[0]["content"],
+        "Error: the user did not allow this shell call (execute). Do not retry it unchanged."
+    );
+    assert_eq!(
+        resultats[1]["content"],
+        "Error: the user did not allow this write call (write). Do not retry it unchanged."
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn une_image_lue_est_montree_au_modele_apres_les_resultats_et_jamais_gardee() {
+    let monde = monde(vec![
+        vec![
+            appels(&[
+                ("read", json!({"path": "capture.png"})),
+                ("glob", json!({"pattern": "*.png"})),
+            ]),
+            fin("tool_calls"),
+        ],
+        vec![texte("Je vois une capture."), fin("stop")],
+    ]);
+    // Une image PNG : sa signature suffit, la copie est faite par le faux.
+    std::fs::write(
+        monde.workspace.path().join("capture.png"),
+        b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR",
+    )
+    .unwrap();
+    un_tour(&monde, "Regarde capture.png.").await;
+    let recus = monde.modele.recus.lock().unwrap().clone();
+    let relus = recus[1]["messages"].as_array().unwrap();
+    let rangs: Vec<&str> = relus.iter().map(|m| m["role"].as_str().unwrap()).collect();
+    // Les deux résultats se suivent, l'image vient après eux.
+    let premier = rangs.iter().position(|r| *r == "tool").unwrap();
+    assert_eq!(&rangs[premier..], ["tool", "tool", "user"]);
+    assert_eq!(relus[premier]["content"], "Image file: capture.png");
+    let montree = &relus[premier + 2]["content"];
+    assert_eq!(montree[1]["image_url"]["url"], "data:image/png;base64,iVBORw0KGgo=");
+    // La conversation ne garde pas ses pixels.
+    let gardes = messages(&monde).await;
+    assert!(!moodix_core::json::ecrire(&Value::Array(gardes)).contains("iVBORw0KGgo"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn un_autre_outil_apres_des_appels_d_agent_n_est_pas_fait_dans_cette_reponse() {
+    let monde = monde(vec![
+        vec![
+            appels(&[
+                ("read", json!({"path": "."})),
+                ("mark_takes", json!({"takes": [1], "mark": "favorite"})),
+                ("read", json!({"path": "."})),
+            ]),
+            fin("tool_calls"),
+        ],
+        vec![texte("Le dossier est vide."), fin("stop")],
+    ]);
+    un_tour(&monde, "Que contient le dossier ?").await;
+    let gardes = messages(&monde).await;
+    let appels: Vec<&str> = gardes[1]["tool_calls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["function"]["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(appels, ["read"]);
+    assert_eq!(gardes[2]["role"], "tool");
+    assert_eq!(gardes[3]["content"], "Le dossier est vide.");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn un_appel_en_cours_quand_le_serveur_s_arrete_n_est_jamais_refait() {
+    let monde = monde(vec![]);
+    let appel = json!({"id": "call_0", "type": "function", "function": {"name": "write",
+        "arguments": "{\"path\":\"refait.txt\",\"content\":\"x\"}"}});
+    let dossier = monde.services.historique_dossier.clone();
+    let ligne = moodix_store::tours::Ligne {
+        id: "22222222-2222-4222-8222-222222222222".into(),
+        conversation: CONVERSATION.into(),
+        etat: "effet".into(),
+        cree_le: moodix_store::instants::maintenant(),
+        modifie_le: String::new(),
+        en_cours: Some(json!({"genre": "agent", "appel": "call_0", "outil": "write"})),
+        json: json!({"projet": "inbox", "demande": {}, "compteurs": {"outils": true, "iterations": 0, "refus": 0,
+            "lectures": 0, "lecturesComptees": 0, "redemande": false, "sansReflexion": false}, "texte": "", "raisonnement": ""}),
+    };
+    monde
+        .services
+        .base
+        .faire(move |connexion| {
+            let mut entree = Map::new();
+            entree.insert("id".into(), json!(CONVERSATION));
+            entree.insert(
+                "messages".into(),
+                json!([{"role": "user", "content": "Écris refait.txt."}, {"role": "assistant", "content": "", "tool_calls": [appel]}]),
+            );
+            entree.insert("incomplete".into(), json!(true));
+            entree.insert("projectId".into(), json!("inbox"));
+            moodix_store::conversations::enregistrer(
+                connexion,
+                &dossier,
+                &entree,
+                &moodix_store::conversations::Options::default(),
+            )?;
+            moodix_store::tours::ecrire(connexion, &ligne)
+        })
+        .await
+        .unwrap();
+    assert_eq!(monde.boucle.au_lancement().await.unwrap(), 1);
+    assert!(!monde.workspace.path().join("refait.txt").exists(), "jamais refait");
+    assert!(
+        monde.modele.recus.lock().unwrap().is_empty(),
+        "le modèle n'est pas redemandé"
+    );
+    let gardes = messages(&monde).await;
+    let resultat: Value = serde_json::from_str(gardes[2]["content"].as_str().unwrap()).unwrap();
+    assert_eq!(resultat["unanswered"], true);
+    let _ = &monde.dossier;
+}

@@ -34,6 +34,12 @@ pub const OUTILS: &[&str] = &[
     "mark_takes",
 ];
 
+/// Les outils d'agent (`moodix-outils`) qu'une conversation enregistrée peut nommer aussi.
+pub const OUTILS_D_AGENT: &[&str] = &["read", "glob", "grep", "edit", "write", "shell"];
+
+/// Les appels d'une même réponse, au plus : une création reste seule, des outils d'agent se suivent.
+pub const APPELS_MAX: usize = 8;
+
 /// La place des plus longs arguments d'un appel, en texte (lib/native-messages.mjs `MAX_CALL_ARGUMENTS`).
 pub const ARGUMENTS_MAX: usize = 96_000;
 /// Les messages d'une conversation, au plus.
@@ -83,7 +89,7 @@ pub fn champs_natifs(message: &Map<String, Value>) -> Result<Map<String, Value>,
     if let Some(appels) = message.get("tool_calls") {
         let Some(appels) = appels
             .as_array()
-            .filter(|appels| role == Some("assistant") && appels.len() == 1)
+            .filter(|appels| role == Some("assistant") && (1..=APPELS_MAX).contains(&appels.len()))
         else {
             return Err(probleme(Code::AppelInvalide));
         };
@@ -102,7 +108,7 @@ pub fn champs_natifs(message: &Map<String, Value>) -> Result<Map<String, Value>,
             };
             if appel.get("type").and_then(Value::as_str) != Some("function")
                 || !motifs::appel_id().is_match(id)
-                || !OUTILS.contains(&nom)
+                || !(OUTILS.contains(&nom) || OUTILS_D_AGENT.contains(&nom))
                 || longueur(arguments) > ARGUMENTS_MAX
             {
                 return Err(probleme(Code::AppelInvalide));

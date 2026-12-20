@@ -18,10 +18,10 @@ Ce qui a été porté, et ce qui a été laissé de côté exprès : `rust/PORTA
 | `moodix-engines` | llama.cpp du chat, moteur Python des créations, dictée, voix | core, machine, net, models | 4 |
 | `moodix-media` | vignettes, ondes, films des prises, export des bobines avec FFmpeg, ZIP | core, machine, net | 7 |
 | `moodix-agent` | en fonctions pures (les données entrent, le texte sort) : le texte envoyé aux modèles, les outils et leur catalogue (le workflow d'un appel, le Studio), les passages dédiés | core, store, models | 5, 6 |
-| `moodix-outils` | les outils d'agent, repris d'Agentix et pas encore branchés sur le chat : lire, écrire, modifier et chercher des fichiers, lancer une commande ; la frontière du Workspace (dedans, dehors, sans Workspace), la taille des résultats réglée sur la fenêtre du modèle, la réparation des arguments, l'accord demandé à une pièce donnée de l'extérieur (l'outil ne montre rien) | core, machine, media | agent |
+| `moodix-outils` | les outils d'agent, repris d'Agentix, donnés au chat quand la capacité Agent est allumée (éteinte par défaut, réglage `agent` sans interface) : lire, écrire, modifier et chercher des fichiers, lancer une commande ; la frontière du Workspace (dedans, dehors, sans Workspace), la taille des résultats réglée sur la fenêtre du modèle, la réparation des arguments, l'accord demandé à une pièce donnée de l'extérieur (l'outil ne montre rien) | core, machine, media | agent |
 | `moodix-distants` | les modèles de chat distants (ChatGPT, Claude, OpenRouter, « Autre service ») : connexions, clés au coffre, demandes et flux, l'interface `Fournisseur` | core, net, store, agent | 6 |
 | `moodix-create` | propositions, créations, séries, reprises, Studio, maquette, cloud (§ 11) | core, store, machine, models, engines, media, net, agent | 5 |
-| `moodix-boucle` | la boucle d'une demande au serveur (le tour, ses états, ses effets) | core, store, engines, net, agent, create | 6 |
+| `moodix-boucle` | la boucle d'une demande au serveur (le tour, ses états, ses effets), outils d'agent compris | core, store, engines, net, agent, create, outils | 6 |
 | `moodix-server` | HTTP, sécurité, page, événements, routes, assemblage | toutes | 1, puis chaque étape |
 | `moodix` | le programme : la fenêtre (sans argument), `moodix serve`, `moodix --navigateur`, `moodix relancer` | server, app | 1, 8 |
 | `moodix-app` | la fenêtre Tauri (trait `fenetre`, Rust 1.92 : GTK 0.19) et le lanceur (trouver, reprendre, remplacer, lancer le serveur ; le conduire) | core, machine | 8 |
@@ -303,6 +303,25 @@ Ce que l'étape 6 a décidé en le codant (`moodix-boucle`, `routes/tours.rs`) :
 - Historique désactivé : le tour garde la conversation en mémoire le temps du tour ; rien n'est écrit, rien n'est
   repris après un arrêt (comme avant : rien n'était gardé).
 - `/api/bootstrap` dit `tours: true` : la page prend le chemin des tours (`public/tours.mjs`).
+
+La capacité Agent dans la boucle (20/12/2026, sans interface ; réglage `agent` : `{"allume": true, "workspaces":
+{"<projet>": "<dossier>"}}`, éteinte tant qu'il n'est pas écrit) :
+- Éteinte, rien ne change : `Modeles::agent` ne donne aucune boîte, ce qui part au modèle est le même au caractère près.
+- Allumée (`moodix-boucle/src/agent.rs`, `conduite/agent.rs`, `moodix-server/src/routes/tours/outils_d_agent.rs`) : les
+  outils de `moodix-outils` partent avec ceux de la création, leurs consignes (dossier, système, shell) à la suite du
+  message système, `parallel_tool_calls` permis. Des appels d'agent en tête d'une réponse sont faits dans l'ordre (8
+  au plus) ; un autre outil après eux attend la réponse suivante ; une création reste seule.
+- Chaque appel est noté comme l'effet en cours (`Effet::Agent`), la conversation écrite, avant de partir : après un
+  arrêt du serveur il n'est jamais refait, son appel reçoit « resté sans suite ». Son résultat est rendu tel que
+  l'outil le donne, erreur exacte comprise ; une image lue part ensuite dans un message à part (`imageLue`), jamais
+  gardé, comme une prise lue.
+- La taille des résultats suit la fenêtre du modèle choisi (un distant : 32 768). Sans Workspace : tout l'ordinateur,
+  depuis le dossier de l'utilisateur ; un Workspace qui n'existe plus n'est jamais remplacé en silence.
+- L'accord (écriture hors du Workspace, commande) est refusé (`moodix_outils::Refus`) tant que son écran n'existe pas.
+  Il se branchera dans `conduite/agent.rs` : une `Accord` qui met le tour en `Attente` et lit la réponse de la page
+  sur `reponses`, comme une question sur des prises.
+- Les étapes d'un appel d'agent : `lit`, `cherche`, `ecrit`, `commande` (`moodix-store/src/etapes.rs`).
+- L'historique garde jusqu'à 8 appels par message et les noms des outils d'agent (`messages::OUTILS_D_AGENT`).
 
 ## 8. Erreurs, journal, arrêt, instance
 

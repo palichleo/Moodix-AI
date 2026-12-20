@@ -32,6 +32,8 @@ use moodix_distants::{Demande as DemandeAuModele, Fournisseur, Reponse as Repons
 use moodix_engines::etat::EtatModele;
 use moodix_store::reglages::{self, Cle};
 
+mod outils_d_agent;
+
 use crate::corps;
 use crate::etat::{Etat, Interieur};
 use crate::reponse::{Resultat, json};
@@ -493,6 +495,10 @@ impl Modeles for ModelesDuServeur {
     fn lieux_d_une_reponse(&self) -> Vec<(Lieu, Acces)> {
         vec![(Lieu::ModeleChat, Acces::Seul)]
     }
+
+    fn agent<'a>(&'a self, projet: &'a str) -> BoxFuture<'a, Result<Option<moodix_outils::Boite>, Probleme>> {
+        async move { outils_d_agent::boite(&self.etat()?, projet).await }.boxed()
+    }
 }
 
 /// Ce que le catalogue des créations donne aux outils du chat : les workflows, les réglages de la génération, la
@@ -731,6 +737,7 @@ async fn chat(State(etat): State<Etat>, requete: Request) -> Resultat {
                 tours: i64::from(suivi.createur.tours_du_tour(&tour)),
                 lectures: &mut lectures,
                 annulation: Annulation::new(),
+                agent: None,
             },
             &mut relais,
         )

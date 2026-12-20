@@ -19,6 +19,7 @@ use moodix_agent::formulation::Formulation;
 use moodix_agent::{avis, film, references, remarques, sorties};
 use moodix_core::{Annulation, Code, Probleme};
 use moodix_distants::{Demande as DemandeAuModele, Echec, Fournisseur, Morceau, Reponse};
+use moodix_outils::Boite;
 use moodix_store::prises::Session;
 use moodix_store::{Base, messages};
 
@@ -65,6 +66,9 @@ pub enum Demande {
     Relance { appel: Value, message: String },
     /// Un personnage à mettre dans une vidéo sans son image (`character`) : l'application la fait d'abord.
     Personnage { appel: Value, json: Value },
+    /// Des appels d'agent qui se suivent dans la réponse (`moodix-outils`), faits dans l'ordre par la conduite :
+    /// tels que la conversation les garde, et les arguments que le modèle a vraiment écrits, pour l'outil.
+    Agent { appels: Vec<Value>, ecrits: Vec<String> },
 }
 
 impl Demande {
@@ -80,6 +84,24 @@ impl Demande {
             | Demande::Relance { appel, .. }
             | Demande::Personnage { appel, .. } => appel,
             Demande::Sortie(prise) => &prise.appel,
+            Demande::Agent { appels, .. } => appels.first().unwrap_or(&Value::Null),
+        }
+    }
+
+    /// Les appels que la réponse garde : un seul, sauf des appels d'agent qui se suivent.
+    pub fn appels(&self) -> Vec<Value> {
+        match self {
+            Demande::Agent { appels, .. } => appels.clone(),
+            Demande::Invalide { .. }
+            | Demande::Sortie(_)
+            | Demande::Sorties { .. }
+            | Demande::Ressources { .. }
+            | Demande::SurPrises { .. }
+            | Demande::Avis { .. }
+            | Demande::Film { .. }
+            | Demande::Creation { .. }
+            | Demande::Relance { .. }
+            | Demande::Personnage { .. } => vec![self.appel().clone()],
         }
     }
 
@@ -140,6 +162,7 @@ impl Demande {
                 Value::Object(objet)
             }
             Demande::Relance { appel, message } => json!({"kind": "retry", "call": appel, "message": message}),
+            Demande::Agent { appels, .. } => json!({"kind": "agent", "calls": appels}),
             Demande::SurPrises { json, .. }
             | Demande::Avis { json, .. }
             | Demande::Film { json, .. }
@@ -181,6 +204,8 @@ pub struct Entree<'a> {
     /// Les lectures comptées pour ce tour (`readsOf(turnId)`), augmentées ici.
     pub lectures: &'a mut i64,
     pub annulation: Annulation,
+    /// Les outils d'agent, quand la capacité Agent est allumée : donnés au modèle avec ceux de la création.
+    pub agent: Option<&'a Boite>,
 }
 
 /// Chaque morceau reçu du modèle, tel quel (le flux de `/api/chat`), et la demande de la boucle quand il y en a une.
@@ -235,7 +260,14 @@ pub async fn passer(entree: Entree<'_>, relais: &mut dyn Relais) -> Result<Sorti
         retirees: construit.retirees.clone(),
         ..Sortie::default()
     };
-    let definitions = construit.definitions;
+    let mut definitions = construit.definitions;
+    let mut charge = construit.charge;
+    // Les outils de la création (et des lectures), avant ceux de l'agent : une création reste seule dans sa réponse.
+    let noms_de_moodix: Vec<String> = definitions.iter().map(|d| nom_de(d).to_string()).collect();
+    let agent = entree.agent.filter(|_| outils_permis);
+    if let Some(boite) = agent {
+        crate::agent::ajouter(&mut charge, &mut definitions, boite);
+    }
     // La bobine du modèle local, confiée par l'application : ses mots sont tout ce que l'outil prend ; le modèle
     // n'est demandé que pour les plans (/api/montages/arrange), pas pour cet appel.
     if entree.vue.formulation != Formulation::Capable
@@ -271,7 +303,7 @@ pub async fn passer(entree: Entree<'_>, relais: &mut dyn Relais) -> Result<Sorti
     let reponse = entree
         .fournisseur
         .repondre(DemandeAuModele {
-            corps: construit.charge,
+            corps: charge,
             breve: false,
             annulation: entree.annulation.clone(),
         })
@@ -336,6 +368,13 @@ pub async fn passer(entree: Entree<'_>, relais: &mut dyn Relais) -> Result<Sorti
     if sortie.fin != "tool_calls" {
         return Err(Probleme::new(Code::BoucleAppelIncomplet));
     }
+    // Des appels d'agent qui se suivent : tous, dans l'ordre (jusqu'au premier qui n'en est pas un).
+    if let Some(boite) = agent
+        && let Some(demande) = appels_d_agent(boite, &appels, &noms_de_moodix)
+    {
+        sortie.demande = Some(demande);
+        return Ok(sortie);
+    }
     // Un outil par message : le premier, s'il est entier ; le modèle demandera les autres ensuite.
     if appels.len() > 1 && appels::premier_entier(&appels).is_some() {
         appels.truncate(1);
@@ -360,6 +399,41 @@ pub async fn passer(entree: Entree<'_>, relais: &mut dyn Relais) -> Result<Sorti
     }
     sortie.demande = demande;
     Ok(sortie)
+}
+
+/// Les appels d'agent en tête de la réponse, tels que la conversation les garde ; rien quand le premier appel n'en
+/// est pas un. Un nom d'un autre outil prend celui de l'outil visé ; des arguments qui ne sont pas du JSON sont
+/// gardés vides dans la conversation (l'outil rend au modèle l'erreur exacte sur ceux qu'il a écrits).
+fn appels_d_agent(boite: &Boite, appels: &[Appel], noms_de_moodix: &[String]) -> Option<Demande> {
+    let vise = |appel: &Appel| {
+        if noms_de_moodix.contains(&appel.nom) {
+            None
+        } else {
+            crate::agent::outil_vise(boite, &appel.nom)
+        }
+    };
+    vise(appels.first()?)?;
+    let (gardes, ecrits) = appels
+        .iter()
+        .map_while(|appel| {
+            let outil = vise(appel)?;
+            let lisibles = moodix_core::json::lire(appel.arguments.as_bytes()).is_ok()
+                && moodix_store::js::longueur(&appel.arguments) <= messages::ARGUMENTS_MAX;
+            let id = if moodix_store::texte::motifs::appel_id().is_match(&appel.id) {
+                appel.id.clone()
+            } else {
+                appels::nouvel_id()
+            };
+            let garde = Appel {
+                id,
+                nom: outil,
+                arguments: if lisibles { appel.arguments.clone() } else { "{}".into() },
+            };
+            Some((garde.json(), appel.arguments.clone()))
+        })
+        .take(messages::APPELS_MAX)
+        .unzip();
+    Some(Demande::Agent { appels: gardes, ecrits })
 }
 
 fn nom_de(definition: &Value) -> &str {

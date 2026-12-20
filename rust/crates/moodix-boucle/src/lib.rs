@@ -7,6 +7,7 @@
 //!
 //! Dépend de `moodix-core`, `moodix-store`, `moodix-agent`, `moodix-distants`, `moodix-engines`.
 
+pub mod agent;
 pub mod appels;
 pub mod bilan;
 pub mod conduite;

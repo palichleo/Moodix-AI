@@ -19,28 +19,45 @@ pub const RESUME_MAX: usize = 160;
 pub enum Genre {
     /// Le modèle réfléchit avant ses mots ou son appel.
     Pense,
-    /// Des images sont lues pour le modèle : une prise, plusieurs, des références.
+    /// Des images sont lues pour le modèle : une prise, plusieurs, des références ; ou un fichier lu par l'agent.
     Lit,
     /// Une création se fait, de l'accord à sa fin.
     Genere,
     /// Le tour attend l'utilisateur : son accord pour une création, sa réponse à une question.
     Attend,
+    /// L'agent cherche des fichiers, par leur nom ou leur contenu.
+    Cherche,
+    /// L'agent écrit ou modifie un fichier.
+    Ecrit,
+    /// L'agent lance une commande.
+    Commande,
 }
 
 impl Genre {
+    pub const TOUS: [Genre; 7] = [
+        Genre::Pense,
+        Genre::Lit,
+        Genre::Genere,
+        Genre::Attend,
+        Genre::Cherche,
+        Genre::Ecrit,
+        Genre::Commande,
+    ];
+
     pub fn nom(self) -> &'static str {
         match self {
             Genre::Pense => "pense",
             Genre::Lit => "lit",
             Genre::Genere => "genere",
             Genre::Attend => "attend",
+            Genre::Cherche => "cherche",
+            Genre::Ecrit => "ecrit",
+            Genre::Commande => "commande",
         }
     }
 
     pub fn depuis(nom: &str) -> Option<Genre> {
-        [Genre::Pense, Genre::Lit, Genre::Genere, Genre::Attend]
-            .into_iter()
-            .find(|genre| genre.nom() == nom)
+        Genre::TOUS.into_iter().find(|genre| genre.nom() == nom)
     }
 }
 
@@ -103,6 +120,15 @@ pub fn gardees(message: &Map<String, Value>) -> Option<Value> {
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    #[test]
+    fn les_etapes_de_l_agent_se_relisent_aussi() {
+        for genre in Genre::TOUS {
+            assert_eq!(Genre::depuis(genre.nom()), Some(genre));
+        }
+        let lue = Etape::lire(&json!({"genre": "commande", "ms": 12, "resume": "cargo test"})).expect("relue");
+        assert_eq!(lue, Etape::new(Genre::Commande, 12, "cargo test"));
+    }
 
     #[test]
     fn une_etape_s_ecrit_et_se_relit() {

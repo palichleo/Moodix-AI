@@ -1,0 +1,117 @@
+//! La capacité Agent vue de la boucle : les outils de `moodix-outils` donnés au modèle en plus de ceux de la
+//! création, et ce qu'un de leurs appels est pour le tour (son étape). Éteinte, rien de ce qui part au modèle ne
+//! change : `Modeles::agent` ne donne alors aucune boîte.
+//!
+//! Une création reste seule dans sa réponse ; des appels d'agent qui se suivent dans une même réponse sont faits
+//! dans l'ordre (`conduite::agent`).
+
+use serde_json::{Value, json};
+
+use moodix_outils::Boite;
+use moodix_store::etapes::Genre;
+
+/// La clé du message, interne au tour, qui montre au modèle l'image lue par un appel : ses pixels ne sont jamais
+/// gardés avec la conversation, comme ceux d'une prise lue (`outputId`).
+pub const IMAGE_LUE: &str = "imageLue";
+
+/// Les outils d'agent et leurs consignes ajoutés à la demande au modèle (`charge`) ; `definitions` les connaît
+/// ensuite. Plusieurs appels par réponse sont permis.
+pub fn ajouter(charge: &mut Value, definitions: &mut Vec<Value>, boite: &Boite) {
+    let outils = boite.pour_le_modele();
+    if let Some(objet) = charge.as_object_mut() {
+        if let Some(liste) = objet.entry("tools").or_insert_with(|| json!([])).as_array_mut() {
+            liste.extend(outils.iter().cloned());
+        }
+        objet.insert("tool_choice".into(), json!("auto"));
+        objet.insert("parallel_tool_calls".into(), json!(true));
+        if !boite.consignes().is_empty()
+            && let Some(systeme) = objet
+                .get_mut("messages")
+                .and_then(Value::as_array_mut)
+                .and_then(|messages| messages.first_mut())
+            && systeme["role"] == "system"
+            && let Some(texte) = systeme["content"].as_str()
+        {
+            systeme["content"] = json!(format!("{texte}\n\n{}", boite.consignes()));
+        }
+    }
+    definitions.extend(outils);
+}
+
+/// L'outil d'agent que l'appel `nom` vise (son nom exact, sans tenir compte de la casse, ou un nom d'un autre
+/// outil) ; rien quand ce n'en est pas un.
+pub fn outil_vise(boite: &Boite, nom: &str) -> Option<String> {
+    boite.trouver(nom).map(|outil| outil.spec().nom.clone())
+}
+
+/// L'étape d'un appel d'agent, d'après son outil.
+pub fn genre(outil: &str) -> Genre {
+    match outil {
+        "glob" | "grep" => Genre::Cherche,
+        "write" | "edit" => Genre::Ecrit,
+        "shell" => Genre::Commande,
+        _ => Genre::Lit,
+    }
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+    use moodix_outils::{Limites, Options, Workspace, outils_d_agent};
+
+    fn boite(dossier: &std::path::Path) -> Boite {
+        outils_d_agent(Options {
+            workspace: Workspace::dossier(dossier).expect("workspace"),
+            limites: Limites {
+                octets: 8 * 1024,
+                dossier: None,
+            },
+            images: None,
+            interprete: Some(moodix_outils::commande::Interprete::new(std::path::Path::new("bash"))),
+        })
+    }
+
+    #[test]
+    fn chaque_outil_d_agent_a_son_etape_et_se_garde_dans_la_conversation() {
+        let dossier = tempfile::tempdir().expect("dossier");
+        let boite = boite(dossier.path());
+        let noms: Vec<String> = boite.outils().iter().map(|o| o.spec().nom.clone()).collect();
+        assert_eq!(noms, ["read", "glob", "grep", "edit", "write", "shell"]);
+        // L'historique les accepte tous (moodix-store, qui ne connaît pas cette crate).
+        for nom in &noms {
+            assert!(moodix_store::messages::OUTILS_D_AGENT.contains(&nom.as_str()), "{nom}");
+        }
+        let genres: Vec<&str> = noms.iter().map(|n| genre(n).nom()).collect();
+        assert_eq!(genres, ["lit", "cherche", "cherche", "ecrit", "ecrit", "commande"]);
+        assert_eq!(outil_vise(&boite, "bash").as_deref(), Some("shell"));
+        assert_eq!(outil_vise(&boite, "create_image"), None);
+    }
+
+    #[test]
+    fn les_outils_et_les_consignes_rejoignent_la_demande() {
+        let dossier = tempfile::tempdir().expect("dossier");
+        let boite = boite(dossier.path());
+        let creation = json!({"type": "function", "function": {"name": "create_image"}});
+        let mut charge = json!({
+            "messages": [{"role": "system", "content": "Moodix."}, {"role": "user", "content": "Bonjour"}],
+            "tools": [creation.clone()],
+            "tool_choice": "auto",
+            "parallel_tool_calls": false,
+        });
+        let mut definitions = vec![creation.clone()];
+        ajouter(&mut charge, &mut definitions, &boite);
+        assert_eq!(definitions.len(), 7);
+        assert_eq!(charge["tools"][0], creation);
+        assert_eq!(charge["tools"][1]["function"]["name"], "read");
+        assert_eq!(charge["parallel_tool_calls"], true);
+        let systeme = charge["messages"][0]["content"].as_str().expect("texte");
+        assert!(systeme.starts_with("Moodix.\n\n# Environment\n"));
+        assert_eq!(charge["messages"][1]["content"], "Bonjour");
+        // Sans outil de création (désactivés, ou plus offerts), les siens seulement.
+        let mut seule = json!({"messages": [{"role": "system", "content": "Moodix."}]});
+        let mut aucune = Vec::new();
+        ajouter(&mut seule, &mut aucune, &boite);
+        assert_eq!(seule["tools"].as_array().map(Vec::len), Some(6));
+        assert_eq!(seule["tool_choice"], "auto");
+    }
+}

@@ -22,6 +22,7 @@ moodix-agent = { path = "crates/moodix-agent" }
 moodix-distants = { path = "crates/moodix-distants" }
 moodix-media = { path = "crates/moodix-media" }
 moodix-boucle = { path = "crates/moodix-boucle" }
+moodix-outils = { path = "crates/moodix-outils" }
 moodix-setup = { path = "crates/moodix-setup" }
 moodix-app = { path = "crates/moodix-app" }
 

@@ -1,12 +1,13 @@
 //! Moodix, les outils d'agent : ce que le modèle du chat fait sur les fichiers de l'ordinateur et par des
 //! commandes. Repris d'Agentix (`crates/agent/src/tools`), dont les descriptions et les schémas ont été mesurés sur
-//! deux modèles locaux : ils sont gardés mot pour mot. Rien n'est encore branché sur le chat : la boucle les
-//! donnera au modèle.
+//! deux modèles locaux : ils sont gardés mot pour mot. La boucle (`moodix-boucle`) les donne au modèle du chat
+//! quand la capacité Agent est allumée ; elle est éteinte par défaut.
 //!
 //! - `workspace` : le dossier où l'agent travaille, et où tombe un chemin (dedans, dehors, sans Workspace).
 //! - `accord` : la pièce, donnée de l'extérieur, à qui un outil demande un accord ; il ne montre rien lui-même.
 //! - `taille` : la taille d'un résultat, réglée sur la fenêtre du modèle ; ce qui dépasse est gardé sur le disque.
 //! - `arguments` : les arguments d'un appel lus et réparés d'après le schéma de l'outil.
+//! - `consignes` : ce que le modèle apprend de l'agent dans ses consignes (le dossier, le système, le shell).
 //! - `outil` : ce qu'un outil dit au modèle (`Spec`) et ce qu'il rend (`Rendu`, `Echec`).
 //! - `appel` : un appel du modèle conduit jusqu'à son résultat, ou jusqu'à l'erreur exacte.
 //! - Les outils : `lire` (`read`, une image montrée comme une image par `image`), `ecrire` (`write`), `modifier`
@@ -20,6 +21,7 @@ pub mod appel;
 pub mod arguments;
 pub mod chercher;
 pub mod commande;
+pub mod consignes;
 pub mod ecrire;
 pub mod image;
 pub mod lire;
@@ -49,6 +51,7 @@ pub struct Options {
 
 /// Les outils d'agent, dans l'ordre où Agentix les donnait au modèle.
 pub fn outils_d_agent(options: Options) -> Boite {
+    let consignes = consignes::systeme(&options.workspace, options.interprete.as_ref());
     let workspace = Arc::new(options.workspace);
     let limites = options.limites;
     let mut outils: Vec<Box<dyn Outil>> = vec![
@@ -61,5 +64,5 @@ pub fn outils_d_agent(options: Options) -> Boite {
     if let Some(interprete) = options.interprete {
         outils.push(Box::new(commande::Lancer::new(workspace.clone(), interprete, limites)));
     }
-    Boite::new(workspace, outils)
+    Boite::new(workspace, outils).avec_consignes(consignes)
 }
