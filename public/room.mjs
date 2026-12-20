@@ -200,8 +200,14 @@ function pairsOf(root) {
   return veils.map((veil, at) => ({ veil, glow: glows[at] })).filter(pair => pair.glow);
 }
 function put(pair, light) {
-  pair.veil.src = light?.veil || '';
-  pair.glow.src = light?.glow || '';
+  // No light: no address at all. An empty one is a load that fails, at each opening of the page.
+  for (const [image, address] of [
+    [pair.veil, light?.veil],
+    [pair.glow, light?.glow],
+  ]) {
+    if (address) image.src = address;
+    else image.removeAttribute('src');
+  }
   pair.veil.hidden = pair.glow.hidden = !light;
 }
 const lit = (pair, on) => {

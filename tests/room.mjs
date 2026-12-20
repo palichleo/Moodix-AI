@@ -103,6 +103,12 @@ function fakeRoom() {
       hidden: true,
       marks,
       classList: { toggle: (name, on) => (on ? marks.add(name) : marks.delete(name)) },
+      // As in a page: the attribute taken away, the address read back empty. An address SET empty would be a load
+      // that fails (`emptied` tells the two apart).
+      removeAttribute(name) {
+        this[name] = '';
+        (this.emptied ??= []).push(name);
+      },
       decode: async () => {},
     };
   };
@@ -134,6 +140,8 @@ test('the light of the room: the newest take with a picture, made once and kept;
   runs.length = 0;
   assert.equal(await refreshLight(api, { root, storage }), null);
   assert.equal(parts['.room-veil'].hidden, true);
+  // Its two images have no address then, taken away and not set empty.
+  assert.deepEqual([parts['.room-veil'].emptied, parts['.room-glow'].emptied], [['src'], ['src']]);
   assert.equal(await refreshLight(async () => Promise.reject(new Error('hors ligne')), { root, storage }), undefined);
 });
 

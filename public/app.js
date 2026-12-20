@@ -5584,7 +5584,9 @@ $('original-dialog').addEventListener('close', () => {
 });
 function animateTake(record, index = record.outputIndex ?? 0) {
   if (!record.conversationId || record.resource || windowMakeHeld('animate')) return false;
-  void makeFromWindow('animate', record, index).catch(error => notice(error.message));
+  // (19/12) A failure the Studio already says under its screen (makeFromWindow, `shown`) has no banner besides: it
+  // was said three times at once, with the pill of the bar.
+  void makeFromWindow('animate', record, index).catch(error => error.shown || notice(error.message));
   return true;
 }
 /**
@@ -5801,9 +5803,13 @@ async function makeFromWindow(kind, record, index, { onProgress = () => {} } = {
     if (result.record || result.failed) state.status = await (await api('status')).json();
     if (result.record) return result.record;
     if (result.cancelled || signal.aborted) return null;
-    throw Error(result.error || 'La génération a échoué.');
+    // Animer: the Studio, which followed it, said its failure under its screen (settled).
+    throw Object.assign(Error(result.error || 'La génération a échoué.'), { shown: animate });
   } catch (error) {
-    if (following) await studioUI.settled({ error: signal.aborted ? 'Génération arrêtée.' : error.message });
+    if (following) {
+      await studioUI.settled({ error: signal.aborted ? 'Génération arrêtée.' : error.message });
+      error.shown = true;
+    }
     if (signal.aborted) return null;
     throw error;
   } finally {
@@ -6640,6 +6646,10 @@ $('engines-llama').onclick = () => {
   void installLlama();
 };
 $('notice-close').onclick = () => notice('');
+// (19/12) A message of the page is not carried from a place to another, where it covered the first message of the
+// Chat: a click on Chat, Studio or Archives takes it away. Before the place's own handler, whose refusal stays said.
+for (const place of ['chat-open', 'studio-open', 'library-open'])
+  $(place).addEventListener('click', () => notice(''), { capture: true });
 $('prompt').oninput = resizePrompt;
 $('prompt').onkeydown = event => {
   if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
