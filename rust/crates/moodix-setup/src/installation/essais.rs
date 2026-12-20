@@ -9,7 +9,7 @@ fn locale(chemin: &Path) -> Provenance {
 fn nettoyer(choix: &Choix) {
     let disposition = Disposition::depuis_dossier(&choix.emplacements.programme);
     if let Some(installation) = disposition.installation() {
-        integration::retirer(&installation.integration);
+        integration::retirer(&installation.integration, &installation.programme);
     }
 }
 

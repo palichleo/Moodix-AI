@@ -21,7 +21,6 @@ use moodix_app::lanceur::{self, Cible, Echec, Identite, Present};
 use moodix_core::chemins::{self, Dossiers};
 use moodix_core::{Code, Probleme};
 use moodix_server::{ChoixCoffre, Options, ReglesControle};
-use tracing_appender::non_blocking::WorkerGuard;
 use tracing_appender::rolling::{Builder, Rotation};
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::prelude::*;
@@ -202,7 +201,8 @@ fn fenetre(lieux: Lieux) -> ExitCode {
         Ok(cible) => cible,
         Err(erreur) => return echec(&erreur),
     };
-    let _garde = journal(&cible.donnees, false);
+    journal(&cible.donnees, false);
+    noter_les_plantages("de la fenêtre");
     let identite = Arc::new(identite(&cible));
     // La compilation d'essai seulement : le port de pilotage des vues.
     #[cfg(feature = "pilotage")]
@@ -263,7 +263,8 @@ fn relancer(lieux: Lieux, redemarrer: bool, controle: bool) -> ExitCode {
         Ok(cible) => cible,
         Err(erreur) => return echec(&erreur),
     };
-    let _garde = journal(&cible.donnees, false);
+    journal(&cible.donnees, false);
+    noter_les_plantages("du relanceur");
     tracing::info!("relance du serveur du port {}", cible.port);
     match lanceur::relance::relancer(
         &cible,
@@ -300,7 +301,9 @@ fn reprendre(ancien: PathBuf, donnees: Option<PathBuf>) -> ExitCode {
 
 /// Le journal : à l'écran (`ecran`), et dans `journaux/` du dossier des données, un fichier par jour, les 14
 /// derniers. `RUST_LOG` en règle le détail (par défaut, `info`). Jamais le contenu des conversations ni des prompts.
-fn journal(donnees: &std::path::Path, ecran: bool) -> Option<WorkerGuard> {
+/// Écrit sur le disque aussitôt, sans fil à part : la fenêtre finit par `exit` (rien n'attendrait un fil d'écriture),
+/// et la ligne d'un plantage doit y être avant que le processus ne parte.
+fn journal(donnees: &std::path::Path, ecran: bool) {
     let dossier = donnees.join("journaux");
     if let Err(erreur) = std::fs::create_dir_all(&dossier) {
         eprintln!("{} : {erreur}", dossier.display());
@@ -321,21 +324,28 @@ fn journal(donnees: &std::path::Path, ecran: bool) -> Option<WorkerGuard> {
     });
     match fichier {
         Ok(fichier) => {
-            let (ecrivain, garde) = tracing_appender::non_blocking(fichier);
-            let disque = tracing_subscriber::fmt::layer().with_ansi(false).with_writer(ecrivain);
+            let disque = tracing_subscriber::fmt::layer().with_ansi(false).with_writer(fichier);
             tracing_subscriber::registry()
                 .with(filtre())
                 .with(ecran)
                 .with(disque)
                 .init();
-            Some(garde)
         }
         Err(erreur) => {
             tracing_subscriber::registry().with(filtre()).with(ecran).init();
             tracing::warn!("journal sur le disque impossible ({}) : {erreur}", dossier.display());
-            None
         }
     }
+}
+
+/// Un plantage de `qui` (« du serveur », « de la fenêtre ») va au journal, puis comme d'habitude : la fenêtre n'a pas
+/// de console, et sans cela son plantage ne laissait aucune trace.
+fn noter_les_plantages(qui: &'static str) {
+    let avant = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |plantage| {
+        tracing::error!("plantage {qui} : {plantage}");
+        avant(plantage);
+    }));
 }
 
 /// Attend Ctrl+C, ou l'arrêt demandé par le système.
@@ -426,13 +436,9 @@ fn serve(
         return ExitCode::FAILURE;
     };
     let dossiers = Dossiers::depuis(donnees, modeles, page);
-    let _garde = journal(&dossiers.donnees, true);
+    journal(&dossiers.donnees, true);
     // Un plantage va au journal : la fenêtre en montre la fin (la sortie du serveur l'a aussi).
-    let avant = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |plantage| {
-        tracing::error!("plantage du serveur : {plantage}");
-        avant(plantage);
-    }));
+    noter_les_plantages("du serveur");
     let execution = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
         Ok(execution) => execution,
         Err(erreur) => {

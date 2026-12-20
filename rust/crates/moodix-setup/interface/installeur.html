@@ -193,15 +193,15 @@ const T = {
   termine: 'Moodix est installé', ouvrir: 'Ouvrir Moodix',
   repriseTitre: 'Reprendre un ancien Moodix', luSeulement: 'Lu seulement, jamais modifié',
   conversations: 'Conversations', prises: 'Prises', bobines: 'Bobines', reglages: 'Modèle de chat et réglages',
-  reprises: n => `${n} reprises`, repris: 'Repris', rien: 'Rien à reprendre', laisses: 'Fichiers laissés de côté', voir: 'Voir',
+  reprises: n => `${n} ${n > 1 ? 'reprises' : 'reprise'}`, repris: 'Repris', rien: 'Rien à reprendre', laisses: 'Fichiers laissés de côté', voir: 'Voir',
   modeleConnu: 'Le modèle de chat est déjà connu : cette étape sera sautée.', lecture: 'Lecture de l’ancien dossier…',
-  laissesTitre: 'Laissés de côté', fermer: 'Fermer', autres: n => `Et ${n} autres raisons.`,
-  deja: 'Moodix est déjà installé', version: v => `Version ${v}`, versions: (de, vers) => `Version ${de} → ${vers}`,
+  laissesTitre: 'Laissés de côté', fermer: 'Fermer', autres: n => n > 1 ? `Et ${n} autres raisons.` : 'Et une autre raison.',
+  deja: 'Moodix est déjà installé', aFinir: 'La dernière mise à jour ne s’est pas terminée.', version: v => `Version ${v}`, versions: (de, vers) => `Version ${de} → ${vers}`,
   mettreAJour: 'Mettre à jour', miseAJour: 'Mise à jour…', misAJour: 'Moodix est à jour', desinstaller: 'Désinstaller', reparer: 'Réparer', verification: 'Vérification…',
   desinstallerTitre: 'Désinstaller Moodix', supprimerCreations: 'Supprimer aussi mes créations', supprimerModeles: 'Supprimer aussi les modèles',
   modelesAVous: 'Un dossier à vous : il reste', desinstallation: 'Désinstallation…',
   repare: 'Moodix est réparé', repareDetail: (v, r) => `${v.toLocaleString('fr-FR')} fichiers vérifiés, ${r.toLocaleString('fr-FR')} remis.`,
-  desinstalle: 'Moodix est désinstallé', restes: n => `${n} éléments n’ont pas pu être retirés.`,
+  desinstalle: 'Moodix est désinstallé', restes: n => n > 1 ? `${n} éléments n’ont pas pu être retirés.` : 'Un élément n’a pas pu être retiré.',
   ouvertTitre: 'Fermez Moodix pour continuer', ouvertDetail: 'Moodix est encore ouvert.',
   webkitTitre: 'Il manque WebKitGTK', webkitDetail: 'Moodix en a besoin pour ouvrir sa fenêtre. Lancez cette commande dans un terminal, puis réessayez.',
   copier: 'Copier', copie: 'Copié', distribution: { apt: 'Ubuntu et Debian. Fedora : ', dnf: 'Fedora. Ubuntu et Debian : ', pacman: 'Arch Linux.', zypper: 'openSUSE.' },
@@ -401,7 +401,7 @@ const ECRANS = {
   deja() {
     return {
       centre: true, style: 'gap:32px', piedStyle: 'padding-top:0;min-height:68px',
-      corps: `<div style="display:flex;flex-direction:column;align-items:center;gap:16px">${LUNE(56)}<h1 class="titre-centre">${T.deja}</h1><p class="doux">${e(etat.nouvelle ? T.versions(etat.installee, etat.nouvelle) : T.version(etat.installee))}</p></div>`,
+      corps: `<div style="display:flex;flex-direction:column;align-items:center;gap:16px">${LUNE(56)}<h1 class="titre-centre">${T.deja}</h1><p class="doux">${e(etat.nouvelle ? T.versions(etat.installee, etat.nouvelle) : T.version(etat.installee))}</p>${etat.aFinir ? `<p class="doux">${T.aFinir}</p>` : ''}</div>`,
       pied: `<span class="seul"></span><div style="display:flex;gap:12px">${bouton('b second', T.desinstaller, 'vers-desinstaller', { off: etat.entretien === 'reparer' })}${bouton('b accent', etat.entretien === 'reparer' ? (etat.nouvelle ? T.miseAJour : T.verification) : etat.nouvelle ? T.mettreAJour : T.reparer, 'reparer', { off: etat.entretien === 'reparer' })}</div>`,
     };
   },
@@ -626,11 +626,11 @@ $('pastille').onclick = () => aller('installation');
 // ------------------------------------------------------------------ ce que la fenêtre dit
 const RECU = {
   depart(m) {
-    Object.assign(etat, { mode: m.mode, installee: m.installee ?? '', ouvert: m.ouvert, bureauPossible: m.bureau, webkit: m.webkit, desinstaller: m.desinstaller, nouvelle: m.nouvelle ?? '' });
+    Object.assign(etat, { mode: m.mode, installee: m.installee ?? '', aFinir: Boolean(m.aFinir), ouvert: m.ouvert, bureauPossible: m.bureau, webkit: m.webkit, desinstaller: m.desinstaller, nouvelle: m.nouvelle ?? '' });
     aller(m.webkit && !m.webkit.presente ? 'webkit' : m.mode === 'entretien' ? 'deja' : m.mode === 'desinstaller' ? 'desinstaller' : 'accueil');
   },
   tailles(m) { etat.desinstaller = { ...etat.desinstaller, ...m }; if (etat.ecran === 'desinstaller') dessiner(); },
-  'mis-a-jour'(m) { etat.entretien = ''; etat.resultat = { titre: T.misAJour, detail: T.version(m.version), bouton: T.ouvrir, action: 'ouvrir' }; aller('fait'); },
+  'mis-a-jour'(m) { etat.entretien = ''; etat.aFinir = false; etat.resultat = { titre: T.misAJour, detail: T.version(m.version), bouton: T.ouvrir, action: 'ouvrir' }; aller('fait'); },
   machine(m) { etat.creation = m.creation; etat.carte = m.carte; etat.conseils = m.conseils ?? []; if (['ou', 'local'].includes(etat.ecran)) dessiner(); },
   emplacements(m) { etat.lieux = m; if (etat.ecran === 'ou') dessiner(); },
   apercu(m) {
@@ -658,8 +658,10 @@ const RECU = {
     if (m.ok) { envoyer({ type: 'modele', modele: { genre: 'en-ligne' } }); return apresLeModele(); }
     etat.autre.texte = m.texte; dessiner();
   },
-  repare(m) { etat.entretien = ''; etat.resultat = { titre: T.repare, detail: T.repareDetail(m.verifies, m.remis), bouton: T.ouvrir, action: 'ouvrir' }; aller('fait'); },
+  repare(m) { etat.entretien = ''; etat.aFinir = false; etat.resultat = { titre: T.repare, detail: T.repareDetail(m.verifies, m.remis), bouton: T.ouvrir, action: 'ouvrir' }; aller('fait'); },
   desinstalle(m) { etat.entretien = ''; etat.resultat = { titre: T.desinstalle, detail: m.restes.length ? T.restes(m.restes.length) : '', bouton: T.fermer, action: 'fermer' }; aller('fait'); },
+  // Moodix ouvert au moment du clic (« Mettre à jour », « Réparer », « Désinstaller ») : l’écran l’attend, puis l’action se refait.
+  ouvert(m) { etat.entretien = ''; etat.ouvert = true; etat.apres = () => ACTIONS[m.action]?.(); etat.retourOuvert = etat.ecran; aller('ouvert'); envoyer({ type: 'attendre-fermeture' }); },
   ferme() { etat.ouvert = false; const a = etat.apres; etat.apres = null; if (etat.ecran === 'ouvert') { aller(etat.retourOuvert ?? 'accueil'); a?.(); } },
   webkit(m) { etat.webkit = m; if (m.presente) aller('accueil'); },
   erreur(m) {

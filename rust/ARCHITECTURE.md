@@ -50,7 +50,7 @@ Règles :
   Les textes envoyés aux modèles sont des fichiers à part (`moodix-agent/textes/`), recopiés au caractère près.
 - **127.0.0.1 seulement.** Jamais d'écoute sur le réseau.
 - **Un seul programme, deux processus** : `moodix` (la fenêtre) lance `moodix serve --controle` à part
-  (`lancer_detache` : hors de tout Job, son propre groupe, sans console ; sa sortie dans `journaux/serveur.log`) et le
+  (`lancer_detache` : hors de tout Job, son propre groupe, sans console ; sa sortie dans `journaux/serveur.log`, celle du lancement d'avant dans `serveur.precedent.log`) et le
   retrouve par `moodix.instance` ; la fenêtre peut planter sans arrêter une création, le serveur n'est pas tué avec
   elle. Elle le conduit par `/api/lifecycle` (`moodix-server/src/controle.rs`) : flux perdu, le serveur attend 2 s une
   reconnexion, finit ce qui tourne dans la file, puis s'arrête après 60 s sans travail ni fenêtre ; lancé pour une
@@ -308,13 +308,21 @@ Ce que l'étape 6 a décidé en le codant (`moodix-boucle`, `routes/tours.rs`) :
 - **Erreurs** : `moodix_core::Probleme` = un `Code` (liste fermée, `erreur.rs`), un statut, des valeurs. La phrase est
   dans `moodix-core/textes/fr.toml`, recopiée de l'ancien serveur ; un essai vérifie que chaque code a sa phrase.
   Une erreur imprévue dit « Erreur locale inattendue… » et sa cause va au journal, jamais à la page.
-- **Journal** (`tracing`) : à l'écran et dans `journaux/moodix.log.<date>` du dossier des données, un fichier par
-  jour, les 14 derniers ; `RUST_LOG` en règle le détail. Jamais le contenu d'une conversation ni d'un prompt.
+- **Journal** (`tracing`) : à l'écran et dans `journaux/moodix.<date>.log` du dossier des données, un fichier par
+  jour, les 14 derniers, écrit aussitôt (sans fil à part : la ligne d'un plantage y est avant que le processus parte) ;
+  `RUST_LOG` en règle le détail. La fenêtre y écrit aussi : ses échecs, pourquoi elle se ferme, l'écran de panne, et
+  ses plantages (le serveur et la fenêtre ont chacun leur crochet de panique). Une erreur dite à la page est notée en
+  `info` par son code, son statut et sa route (`reponse::noter_l_erreur_dite`), une fois par minute et par route, sauf
+  l'accès refusé (401), ce que la page redemande d'elle-même (`busy`) et le contrôle déjà tenu ; à partir de 500, en
+  `error`. Jamais le contenu d'une conversation ni d'un prompt, ni une clé, ni la question d'une adresse. L'écran de
+  panne montre la fin du journal du jour le plus récent (sinon celle de `serveur.log`).
 - **Arrêt propre** (Ctrl+C, SIGTERM/SIGHUP, `POST /api/shutdown`, la fenêtre) : plus d'écoute ; signal d'arrêt à ce
   qui peut s'arrêter ; attente du reste (30 s au plus) en prenant `Application` seul ; la file fermée ; puis la
   fermeture de chaque partie (moteurs, base : `wal_checkpoint`), les connexions (10 s), `moodix.instance` retiré.
 - **Une seule instance par dossier de données** : `moodix.verrou` tenu (verrou du système, rendu même si le serveur
-  plante) ; une seconde instance s'arrête sur `instance-deja-ouverte`. `moodix.instance` dit `{pid, port, version, controle}`
+  plante) ; une seconde instance s'arrête sur `instance-deja-ouverte`, aussitôt si le serveur de `moodix.instance`
+  répond, sinon après l'avoir attendu 10 s (un serveur qui s'arrête ferme son port d'abord et rend le verrou en dernier :
+  Moodix fermé puis rouvert aussitôt le trouvait encore là). `moodix.instance` dit `{pid, port, version, controle}`
   à la fenêtre et au lanceur.
 - **Le port et une seule fenêtre** : `--port`, sinon celui que `moodix.instance` dit d'un serveur vivant de ce dossier,
   puis `MOODIX_PORT`, puis 8787 (la page garde son stockage par port : il ne change pas d'un lancement à l'autre). Une
@@ -331,9 +339,11 @@ Ce que l'étape 6 a décidé en le codant (`moodix-boucle`, `routes/tours.rs`) :
   (données, modèles, ce que l'installeur a créé et posé dans le système). `MOODIX_CONFIGURATION` remplace le dossier
   de configuration (une installation d'essai : le lanceur la donne). `--public-dir` la donne ; sinon le premier `public/`
   avec `index.html` à côté du programme ou au-dessus (le programme de travail trouve celle du dépôt).
-- **Les données** : `--data-dir`, sinon `MOODIX_DONNEES`, sinon le choix de l'installeur (`dossiers.json` dans le
-  dossier de configuration : `%APPDATA%\Moodix`, `~/Library/Application Support/Moodix`, `$XDG_CONFIG_HOME/moodix`),
-  sinon `%LOCALAPPDATA%\Moodix`, `~/Library/Application Support/Moodix/donnees`, `$XDG_DATA_HOME/moodix`.
+- **Les données** : `--data-dir`, sinon `MOODIX_DONNEES`, sinon le choix de l'installeur pour CETTE installation
+  (`donnees` d'`installation.json`, à la racine au-dessus de `versions/<version>/moodix`), sinon `dossiers.json` du
+  dossier de configuration (`%APPDATA%\Moodix`, `~/Library/Application Support/Moodix`, `$XDG_CONFIG_HOME/moodix`) :
+  commun à la machine et réécrit par chaque installation, il ne sert plus qu'aux installations d'avant et à l'installeur,
+  et une désinstallation ne le retire que s'il désigne la sienne ; sinon `%LOCALAPPDATA%\Moodix`, `~/Library/Application Support/Moodix/donnees`, `$XDG_DATA_HOME/moodix`.
   Dedans : `moodix.sqlite`, `history/` (pièces jointes), `output/` (créations, et `output/bobines/` : les fichiers que les
   bobines gardent d'elles-mêmes, comme avant), `output-manifests/` (les fiches du moteur), `thumbnails/` (vignettes,
   films des prises), `montages/<projet>/sons/` (les sons apportés pour les bobines, comme avant),
@@ -344,7 +354,7 @@ Ce que l'étape 6 a décidé en le codant (`moodix-boucle`, `routes/tours.rs`) :
 - **Le moteur Python** (`runner/`) est à côté de la page (`public/`), dans le dossier du programme ; son environnement
   dans `runtime/` des données. Celui d'une ancienne version reprise (`<ancien dossier>/data/runtime`) sert tel quel, à
   sa place, s'il a été vérifié pour les mêmes bibliothèques (même empreinte) : jamais déplacé, lié ni recopié.
-- **Les modèles** : `--models-dir`, sinon `modeles` de `dossiers.json`, sinon `models/` des données ; le dossier choisi
+- **Les modèles** : `--models-dir`, sinon `modeles` du même fichier (`installation.json`, sinon `dossiers.json`), sinon `models/` des données ; le dossier choisi
   dans les réglages de la génération (`modelsDir`) passe avant, comme aujourd'hui.
 - Un dossier choisi par l'utilisateur est pris tel quel : jamais déplacé, jamais vidé par Moodix.
 - **Le moteur Python** (`runner/` : familles, workflows livrés, `downloads.json`, lus et jamais écrits) : à côté de la

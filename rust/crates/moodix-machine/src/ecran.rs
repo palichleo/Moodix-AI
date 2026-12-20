@@ -45,11 +45,46 @@ pub fn zone_vide(fenetre: isize, zone: Zone, fond: [u8; 3]) -> Option<bool> {
     windows::pixels(fenetre, zone).map(|pixels| d_un_seul_ton(&pixels, largeur, fond))
 }
 
-/// Les surfaces où WebView2 dessine, sous cette fenêtre, qui ne sont pas exactement sur leur vue : combien. Au
-/// démarrage, il arrive (un lancement sur quinze, mesuré) que l'une reste à un pixel, ou posée ailleurs : la page
-/// tourne, se dessine, et ne se voit pas, ou se voit décalée. Pendant que la fenêtre change de taille, un instant aussi.
+/// Une place à l'écran : gauche, haut, droite, bas, en pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rectangle {
+    pub gauche: i32,
+    pub haut: i32,
+    pub droite: i32,
+    pub bas: i32,
+}
+
+impl std::fmt::Display for Rectangle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{}×{} à ({}, {})",
+            self.droite - self.gauche,
+            self.bas - self.haut,
+            self.gauche,
+            self.haut
+        )
+    }
+}
+
+/// Une surface qui n'est pas sur sa vue : la place de la vue, celle de la surface.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Ecart {
+    pub vue: Rectangle,
+    pub surface: Rectangle,
+}
+
+impl std::fmt::Display for Ecart {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "vue {}, surface {}", self.vue, self.surface)
+    }
+}
+
+/// Les surfaces où WebView2 dessine, sous cette fenêtre, qui ne sont pas exactement sur leur vue. Au démarrage, il
+/// arrive que l'une reste à un pixel, ou posée ailleurs : la page tourne, se dessine, et ne se voit pas, ou se voit
+/// décalée. Pendant que la fenêtre change de taille, un instant aussi.
 #[cfg(windows)]
-pub fn surfaces_de_travers(fenetre: isize) -> usize {
+pub fn surfaces_de_travers(fenetre: isize) -> Vec<Ecart> {
     windows::surfaces(fenetre, false)
 }
 
@@ -84,7 +119,7 @@ mod windows {
     };
     use windows_sys::core::BOOL;
 
-    use super::Zone;
+    use super::{Ecart, Rectangle, Zone};
 
     /// L'intérieur seul (1), ce que le compositeur montre vraiment, vues du navigateur comprises (2).
     const INTERIEUR_COMPOSE: u32 = 1 | 2;
@@ -110,12 +145,15 @@ mod windows {
     /// Ce que `regarder` reçoit et rend.
     struct Regard {
         reposer: bool,
-        de_travers: usize,
+        de_travers: Vec<Ecart>,
     }
 
-    /// Les surfaces qui ne sont pas à la place de leur vue : leur nombre ; reposées si on le demande.
-    pub fn surfaces(fenetre: isize, reposer: bool) -> usize {
-        let mut regard = Regard { reposer, de_travers: 0 };
+    /// Les surfaces qui ne sont pas à la place de leur vue, et où elles sont ; reposées si on le demande.
+    pub fn surfaces(fenetre: isize, reposer: bool) -> Vec<Ecart> {
+        let mut regard = Regard {
+            reposer,
+            de_travers: Vec::new(),
+        };
         // SAFETY : `regarder` n'est appelée que pendant cet appel, avec l'adresse de `regard`, vivant jusque-là.
         unsafe { EnumChildWindows(fenetre as _, Some(regarder), ptr::from_mut(&mut regard) as LPARAM) };
         regard.de_travers
@@ -139,12 +177,12 @@ mod windows {
         let place = |fenetre: HWND| {
             let mut place = RECT::default();
             // SAFETY : `place` reçoit quatre nombres ; une fenêtre partie rend 0.
-            (unsafe { GetWindowRect(fenetre, &mut place) } != 0).then_some((
-                place.left,
-                place.top,
-                place.right,
-                place.bottom,
-            ))
+            (unsafe { GetWindowRect(fenetre, &mut place) } != 0).then_some(Rectangle {
+                gauche: place.left,
+                haut: place.top,
+                droite: place.right,
+                bas: place.bottom,
+            })
         };
         // SAFETY : `enfant` vient du système, qui rend nul sans parent.
         let vue = unsafe { GetParent(enfant) };
@@ -153,9 +191,14 @@ mod windows {
         {
             // SAFETY : l'adresse du `Regard` de `surfaces`, en attente de cet appel, et à lui seul.
             let regard = unsafe { &mut *(regard as *mut Regard) };
-            regard.de_travers += 1;
+            regard.de_travers.push(Ecart { vue, surface });
             if regard.reposer {
-                let (gauche, haut, droite, bas) = vue;
+                let Rectangle {
+                    gauche,
+                    haut,
+                    droite,
+                    bas,
+                } = vue;
                 // SAFETY : une demande au système, sans attendre le processus de la carte (ASYNC).
                 unsafe {
                     SetWindowPos(
@@ -250,6 +293,25 @@ mod essais {
         // Noire (une vidéo en plein écran entre deux plans) : ce n'est pas la couleur de la salle.
         assert!(!d_un_seul_ton(&vec![0; 300 * 200 * 4], 300, FOND));
         assert!(!d_un_seul_ton(&[], 0, FOND));
+    }
+
+    #[test]
+    fn un_ecart_se_dit_en_tailles_et_places() {
+        let ecart = Ecart {
+            vue: Rectangle {
+                gauche: 8,
+                haut: 40,
+                droite: 1496,
+                bas: 876,
+            },
+            surface: Rectangle {
+                gauche: 8,
+                haut: 40,
+                droite: 9,
+                bas: 41,
+            },
+        };
+        assert_eq!(ecart.to_string(), "vue 1488×836 à (8, 40), surface 1×1 à (8, 40)");
     }
 
     #[test]

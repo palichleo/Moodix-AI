@@ -518,7 +518,11 @@ fn depart(etat: &Arc<Etat>) {
         .installation()
         .and(disposition.actuelle())
         .map(|a| a.version);
-    let interrompue = installation::interrompue(&emplacements.programme).is_some();
+    // Une mise à jour coupée laisse son journal dans une installation qui est là : elle s'ouvre sur l'installation
+    // existante (« Réparer » la finit), jamais sur une première installation. Une première installation coupée se
+    // reprend par « Installer ».
+    let a_finir = entretien::mise_a_jour_a_finir(&disposition).is_some();
+    let interrompue = !a_finir && installation::interrompue(&emplacements.programme).is_some();
     let mode = match (&installee, etat.options.desinstaller, interrompue) {
         (_, _, true) | (None, _, false) => "installer",
         (Some(_), true, false) => "desinstaller",
@@ -535,6 +539,7 @@ fn depart(etat: &Arc<Etat>) {
         "mode": mode,
         "systeme": std::env::consts::OS,
         "installee": installee,
+        "aFinir": a_finir,
         "ouvert": entretien::moodix_ouvert(&emplacements.donnees),
         "bureau": emplacements.bureau.is_some(),
         "webkit": { "presente": fenetre.presente, "commande": fenetre.commande },
@@ -961,21 +966,53 @@ fn attendre_fermeture(etat: &Arc<Etat>) {
     });
 }
 
+/// Moodix tourne sur ces données au moment du clic : l'écran « Fermez Moodix pour continuer » le dit, et `action` se
+/// refera d'elle-même à sa fermeture (la page). Vrai s'il tourne.
+async fn moodix_ouvert(etat: &Arc<Etat>, action: &str) -> bool {
+    let donnees = garde(&etat.emplacements).donnees.clone();
+    let ouvert = tokio::task::spawn_blocking(move || entretien::moodix_ouvert(&donnees))
+        .await
+        .unwrap_or(false);
+    if ouvert {
+        etat.envoyer(json!({ "type": "ouvert", "action": action }));
+    }
+    ouvert
+}
+
 fn reparer(etat: &Arc<Etat>) {
     let pour = etat.clone();
     etat.execution.spawn(async move {
+        if moodix_ouvert(&pour, "reparer").await {
+            return;
+        }
         let (disposition, temporaire) = {
             let e = garde(&pour.emplacements);
             (Disposition::depuis_dossier(&e.programme), e.temporaire.clone())
         };
         let version = disposition.actuelle().map(|a| a.version).unwrap_or_default();
-        if let Some((paquet, _)) = assistant::plus_recent(&pour.options, &version) {
+        // Une mise à jour coupée : finie par le paquet de sa version s'il est là, sinon défaite avant de réparer.
+        let a_finir = entretien::mise_a_jour_a_finir(&disposition);
+        let a_poser = assistant::plus_recent(&pour.options, &version)
+            .map(|(paquet, _)| paquet)
+            .or_else(|| {
+                let journal = a_finir.as_ref()?;
+                let locale = crate::source::locale(&pour.options.installeur(), pour.options.paquet.as_deref());
+                entretien::paquet_pour_finir(journal, locale)
+            });
+        if let Some(paquet) = a_poser {
             match entretien::mettre_a_jour(&disposition, paquet).await {
                 Ok(version) => pour.envoyer(json!({ "type": "mis-a-jour", "version": version })),
                 Err(probleme) => pour.erreur(&probleme),
             }
             return;
         }
+        if let Some(journal) = &a_finir {
+            let restes = entretien::abandonner_la_mise_a_jour(&disposition, journal);
+            if !restes.is_empty() {
+                tracing::warn!("mise à jour coupée défaite, des restes : {restes:?}");
+            }
+        }
+        let version = disposition.actuelle().map(|a| a.version).unwrap_or_default();
         let locale = assistant::source_pour_reparer(&pour.options, &version, &temporaire).await;
         let fait = tokio::task::spawn_blocking(move || {
             let fait = entretien::reparer(&disposition, locale.as_ref(), |_, _| {});
@@ -995,6 +1032,11 @@ fn reparer(etat: &Arc<Etat>) {
 fn desinstaller(etat: &Arc<Etat>, donnees: bool, modeles: bool) {
     let pour = etat.clone();
     etat.execution.spawn_blocking(move || {
+        let donnees_de_moodix = garde(&pour.emplacements).donnees.clone();
+        if entretien::moodix_ouvert(&donnees_de_moodix) {
+            pour.envoyer(json!({ "type": "ouvert", "action": "desinstaller" }));
+            return;
+        }
         let disposition = Disposition::depuis_dossier(&garde(&pour.emplacements).programme);
         match entretien::desinstaller(&disposition, donnees, modeles) {
             Ok(fait) => {

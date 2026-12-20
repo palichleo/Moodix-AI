@@ -185,6 +185,9 @@ struct Etat {
     refaites_en_cours: AtomicBool,
     #[cfg(windows)]
     refaites: std::sync::atomic::AtomicU32,
+    /// La dernière fois qu'une vue a été remise à sa place (`placer`) : le journal de l'affichage le dit.
+    #[cfg(windows)]
+    vues_placees: Mutex<Option<Instant>>,
     /// La compilation d'essai seulement : le port de pilotage des vues.
     #[cfg_attr(
         not(all(windows, feature = "pilotage")),
@@ -271,6 +274,13 @@ fn place_de(vue: &Webview) -> Option<Place> {
 fn placer(vue: &Webview, voulue: Place) {
     if place_de(vue) != Some(voulue) {
         let _ = vue.set_bounds(voulue.rect());
+        #[cfg(windows)]
+        {
+            *etat(vue.app_handle())
+                .vues_placees
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
+        }
     }
 }
 
@@ -475,8 +485,10 @@ fn en_creation(handle: &AppHandle) -> bool {
             .is_ok_and(|resultat| resultat.trim() == "true")
 }
 
-/// Moodix s'arrête, comme par « Fermer Moodix » (RunEvent::Exit) ; une fenêtre lancée entre-temps l'attend.
-fn finir(handle: &AppHandle) {
+/// Moodix s'arrête, comme par « Fermer Moodix » (RunEvent::Exit) ; une fenêtre lancée entre-temps l'attend. `raison` :
+/// ce que le journal en dit (la croix, l'icône, la page, le serveur parti).
+fn finir(handle: &AppHandle, raison: &str) {
+    tracing::info!("la fenêtre se ferme : {raison}");
     etat(handle).quitte.store(true, Ordering::SeqCst);
     handle.exit(0);
 }
@@ -490,7 +502,7 @@ fn relayer(handle: &AppHandle) {
         let mut demarrage = etat.demarrage();
         #[cfg(windows)]
         if demarrage.page.is_none() {
-            affichage::veiller_sur_les_surfaces(handle);
+            affichage::veiller_sur_les_surfaces(handle, "au premier dessin de la page");
         }
         demarrage.page.get_or_insert(instant);
         demarrage.relaye = true;
@@ -683,6 +695,7 @@ fn fermer(handle: AppHandle) {
             libre = None;
             // Dit au début ; et de nouveau si une autre création part après celle dite finie.
             if !vue || matches!(dit, Some((true, _))) {
+                tracing::info!("la fenêtre est rangée pendant une création : Moodix se fermera à sa fin");
                 notice(&handle, false);
                 dit = Some((false, Instant::now()));
             }
@@ -728,7 +741,7 @@ fn partir(handle: &AppHandle) {
     if !conduit && let Some(jeton) = jeton {
         lanceur::liberer(etat.port(), &jeton);
     }
-    finir(handle);
+    finir(handle, "fermée par l'utilisateur (la croix)");
 }
 
 /// Le serveur, hors du fil de la fenêtre : repris s'il tourne, lancé sinon (déjà fait avant la fenêtre quand rien
@@ -793,6 +806,7 @@ fn aller_a_la_page(handle: &AppHandle) {
 /// L'échec du lancement, dit par l'écran de démarrage (gardé pour lui s'il se charge après) ; l'icône de la barre
 /// revient, aucun vol ne viendra.
 fn echouer(handle: &AppHandle, echec: &Echec) {
+    tracing::error!("la fenêtre n'a pas pu ouvrir Moodix : {}", echec.texte());
     let script = echec_dit(&echec.texte());
     etat(handle).demarrage().echec = Some(script.clone());
     montrer_icone(handle);
@@ -848,7 +862,7 @@ fn suivre(handle: &AppHandle) {
         }
         let suivant = match fin {
             // Arrêté proprement sans que la fenêtre le demande (« Fermer l'application », un arrêt d'ailleurs).
-            Fin::Arrete => return finir(handle),
+            Fin::Arrete => return finir(handle, "le serveur s'est arrêté sans relance"),
             Fin::Relance => attendre(&etat.cible, Some(&jeton), RELANCE, None, &abandon).ok(),
             Fin::Perdu | Fin::Refuse => match present(etat.port(), Duration::from_millis(1500)) {
                 // Lent à répondre, ou le même : le flux est redemandé.
@@ -920,6 +934,11 @@ fn panne(handle: &AppHandle) -> bool {
 
 /// La vue de la panne, posée sur la page (recréée à chaque fois, avec sa raison et la fin du journal).
 fn montrer_panne(handle: &AppHandle, raison: &str) {
+    if raison.is_empty() {
+        tracing::error!("la fenêtre dit la panne : le serveur s'est arrêté sans qu'on le lui demande");
+    } else {
+        tracing::error!("la fenêtre dit la panne : la relance a échoué ({raison})");
+    }
     let etat = etat(handle);
     if let Some(ancienne) = handle.get_webview("panne") {
         let _ = ancienne.close();
@@ -1059,11 +1078,11 @@ pub fn ouvrir(options: Options) -> Result<(), Echec> {
         match cible.lancer(true) {
             Ok(lance) => enfant = Some(lance),
             Err(erreur) => {
-                echec = Some(echec_dit(
-                    &Probleme::new(Code::MoodixNaPasPuDemarrer)
-                        .avec("erreur", erreur)
-                        .texte(),
-                ));
+                let texte = Probleme::new(Code::MoodixNaPasPuDemarrer)
+                    .avec("erreur", erreur)
+                    .texte();
+                tracing::error!("la fenêtre n'a pas pu lancer le serveur : {texte}");
+                echec = Some(echec_dit(&texte));
             }
         }
     }
@@ -1129,6 +1148,8 @@ pub fn ouvrir(options: Options) -> Result<(), Echec> {
         refaites_en_cours: AtomicBool::new(false),
         #[cfg(windows)]
         refaites: std::sync::atomic::AtomicU32::new(0),
+        #[cfg(windows)]
+        vues_placees: Mutex::new(None),
         pilotage: options.pilotage,
     };
     let construite = tauri::Builder::default()
@@ -1252,7 +1273,7 @@ pub fn ouvrir(options: Options) -> Result<(), Echec> {
                 .show_menu_on_left_click(false)
                 .on_menu_event(|handle, evenement| match evenement.id().as_ref() {
                     "open" => rouvrir(handle),
-                    "quit" => finir(handle),
+                    "quit" => finir(handle, "« Fermer Moodix » de l'icône près de l'horloge"),
                     _ => {}
                 })
                 .on_tray_icon_event(|icone, evenement| {
@@ -1312,9 +1333,11 @@ fn fin_du_programme(handle: &AppHandle) {
         (serveur.conduit, serveur.jeton.clone())
     };
     if !conduit {
+        tracing::info!("la fenêtre est fermée ; le serveur qu'elle ne conduisait pas reste ouvert");
         etat.conduite.couper();
         return;
     }
+    tracing::info!("la fenêtre est fermée : elle arrête son serveur");
     let port = etat.port();
     let debut = Instant::now();
     // Un serveur qui démarrait encore (fermé dès l'écran de démarrage) est arrêté dès qu'il répond.
@@ -1348,7 +1371,7 @@ fn titre_de_la_page(vue: Webview, titre: String) {
         if let Some(principale) = handle.get_window("main") {
             let _ = principale.hide();
         }
-        return finir(handle);
+        return finir(handle, "« Fermer l'application » de la page");
     }
     let Some(reste) = titre.strip_prefix("Moodix · ") else {
         return;

@@ -35,7 +35,7 @@ import { layoutCall, layoutSaid } from './layout-boxes.mjs';
 import { setupSettingsGuard } from './settings-guard.mjs';
 import { setupSettingsAutosave, watchSettingsFields } from './settings-autosave.mjs';
 import { setupContextMeter } from './context-meter.mjs';
-import { installFromButton, compactSession } from './update-ui.mjs';
+import { installFromButton, compactSession, updateCheckLine } from './update-ui.mjs';
 import { markdownToHtml } from './markdown.mjs';
 import { setupNativeWorkflows } from './native-workflow-ui.mjs';
 import { dataBlob, prepareImages } from './images.mjs';
@@ -1752,13 +1752,15 @@ async function checkUpdates({ refresh = false } = {}) {
   }
   try {
     const update = await (await api(refresh ? 'updates?refresh=1' : 'updates')).json();
-    state.updatesChecked = Date.now();
     // Offered only when newer than the version installed (16/11): no box, no dot otherwise.
     state.updateAvailable = update.available === true && newerThanInstalled(update.version);
     state.updateVersion = state.updateAvailable ? update.version : '';
     const at = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+    // Never « À jour » for a look that failed or has not answered yet (update-ui.mjs, updateCheckLine).
+    const line = updateCheckLine({ ...update, available: state.updateAvailable }, at);
+    if (line.checked) state.updatesChecked = Date.now();
     box.dataset.state = state.updateAvailable ? 'available' : 'current';
-    say(state.updateAvailable ? '' : 'À jour · vérifié à ' + at);
+    say(line.words, line.whole);
     $('settings-update-status').textContent = state.updateAvailable ? ' est disponible' : '';
     $('settings-version').textContent = state.updateAvailable ? update.version : state.version || '';
     $('settings-update-offer').hidden = !state.updateAvailable;
@@ -1772,7 +1774,12 @@ async function checkUpdates({ refresh = false } = {}) {
     const label = state.updateAvailable ? 'Paramètres · une mise à jour est disponible' : 'Paramètres';
     opener.setAttribute('aria-label', label);
     opener.title = label;
-    if (refresh) $('live-status').textContent = state.updateAvailable ? 'Mise à jour disponible.' : 'Aucune mise à jour trouvée.';
+    if (refresh)
+      $('live-status').textContent = state.updateAvailable
+        ? 'Mise à jour disponible.'
+        : update.error
+          ? 'Vérification impossible.'
+          : 'Aucune mise à jour trouvée.';
   } catch {
     // Offline: said under the version, quietly (nothing else changes).
     box.dataset.state = state.updateAvailable ? 'available' : 'current';

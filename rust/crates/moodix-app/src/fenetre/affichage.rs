@@ -43,6 +43,8 @@ const REMEDE: Duration = Duration::from_secs(4);
 /// Les surfaces de WebView2 vérifiées à cet écart, pendant ce temps après le premier dessin de la page.
 const SOUVENT: Duration = Duration::from_millis(120);
 const SURFACES: Duration = Duration::from_secs(20);
+/// Les remises détaillées au journal par veille ; au-delà, leur nombre seulement, à la fin.
+const SURFACES_DETAILLEES: u32 = 10;
 /// Le liseré et les coins arrondis de la page (public/moodix.css, le cadre), qui ne comptent pas pour son contenu.
 const LISERE: f64 = 16.0;
 /// Les vues refaites au plus tant de fois par lancement : au-delà, la carte ne s'en remet pas.
@@ -109,7 +111,7 @@ fn refaire(handle: &AppHandle) {
         // Le temps que le navigateur arrêté rende son dossier.
         std::thread::sleep(Duration::from_millis(700));
         refaire_les_vues(handle);
-        veiller_sur_les_surfaces(handle);
+        veiller_sur_les_surfaces(handle, "après les vues refaites");
         std::thread::sleep(REMEDE);
     } else {
         tracing::error!("affichage : les vues ont été refaites {REFAITES} fois, la carte graphique ne suit pas");
@@ -229,30 +231,61 @@ fn replacer(handle: &AppHandle) {
 }
 
 /// Au démarrage, la surface de WebView2 reste parfois à un pixel, ou posée ailleurs (`surfaces_de_travers`) : vérifiée
-/// souvent dès que la page se dessine, avant même que l'écran de démarrage laisse la place.
-pub(super) fn veiller_sur_les_surfaces(handle: &AppHandle) {
+/// souvent dès que la page se dessine, avant même que l'écran de démarrage laisse la place. `pourquoi` : ce qui a
+/// lancé la veille, pour le journal.
+///
+/// Chez Léo (16-19/12), la remise est notée à presque un lancement sur deux, jusqu'à six fois en neuf secondes. La
+/// remise elle-même change deux fois la taille des vues (`replacer`), et la veille ne sait pas distinguer une surface
+/// restée à un pixel d'une surface qui suit encore un changement de taille : elle peut se redéclencher d'elle-même si
+/// la carte tarde à suivre. Ce n'est pas établi : le journal dit donc, pour les premières remises, où étaient la vue
+/// et sa surface, et depuis quand les vues avaient été mises en place et remises.
+pub(super) fn veiller_sur_les_surfaces(handle: &AppHandle, pourquoi: &'static str) {
     let handle = handle.clone();
     std::thread::spawn(move || {
         let etat = etat(&handle);
         let debut = Instant::now();
-        let mut de_suite = 0;
+        let (mut de_suite, mut remises, mut precedente) = (0, 0_u32, None::<Instant>);
+        let depuis = |quand: Option<Instant>| {
+            quand.map_or_else(
+                || "jamais".to_string(),
+                |quand| format!("il y a {} ms", quand.elapsed().as_millis()),
+            )
+        };
         while debut.elapsed() < SURFACES && !etat.quitte.load(Ordering::SeqCst) {
             std::thread::sleep(SOUVENT);
             let Some(Ok(systeme)) = handle.get_window("main").map(|fenetre| fenetre.hwnd()) else {
-                return;
+                break;
             };
-            de_suite = if surfaces_de_travers(systeme.0 as isize) > 0 {
-                de_suite + 1
-            } else {
-                0
-            };
+            let ecarts = surfaces_de_travers(systeme.0 as isize);
+            de_suite = if ecarts.is_empty() { 0 } else { de_suite + 1 };
             // Deux fois de suite : ce n'est pas la fenêtre qui change de taille.
             if de_suite == 2 {
-                tracing::warn!("affichage : la surface d'une vue n'était pas à sa place ; elle est remise");
+                remises += 1;
+                if remises <= SURFACES_DETAILLEES {
+                    let placees = *etat.vues_placees.lock().unwrap_or_else(PoisonError::into_inner);
+                    let ecarts: Vec<String> = ecarts.iter().map(ToString::to_string).collect();
+                    tracing::warn!(
+                        "affichage : la surface d'une vue n'était pas à sa place ; elle est remise ({pourquoi}, \
+                         n° {remises}, {} ms après le début de la veille ; {} ; vues mises en place {} ; remise \
+                         précédente {})",
+                        debut.elapsed().as_millis(),
+                        ecarts.join(" ; "),
+                        depuis(placees),
+                        depuis(precedente)
+                    );
+                }
                 let _seul = etat.regard.lock().unwrap_or_else(PoisonError::into_inner);
                 replacer(&handle);
+                precedente = Some(Instant::now());
                 de_suite = 0;
             }
+        }
+        if remises > SURFACES_DETAILLEES {
+            tracing::warn!(
+                "affichage : {remises} remises de surface en {} s ({pourquoi}), les {SURFACES_DETAILLEES} premières \
+                 détaillées",
+                debut.elapsed().as_secs()
+            );
         }
     });
 }

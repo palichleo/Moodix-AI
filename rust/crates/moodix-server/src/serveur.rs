@@ -75,6 +75,44 @@ fn prendre_verrou(dossiers: &Dossiers) -> Result<fs::File, Probleme> {
     }
 }
 
+/// Le temps laissé au serveur d'avant pour rendre le dossier des données quand son port est déjà fermé : fermé puis
+/// rouvert aussitôt, Moodix trouvait le précédent en train de ranger ses moteurs (il ferme son port d'abord et rend
+/// le verrou en dernier) et disait « déjà ouvert ».
+const VERROU_RENDU_EN: Duration = Duration::from_secs(10);
+
+/// Le verrou du dossier des données, attendu au plus `delai` tant que le serveur qui le tient ne répond plus sur son
+/// port (il s'arrête). Un Moodix qui répond, ou qui le tient encore au bout du délai : « déjà ouvert ».
+async fn prendre_verrou_a_temps(dossiers: &Dossiers, delai: Duration) -> Result<fs::File, Probleme> {
+    let fin = tokio::time::Instant::now() + delai;
+    loop {
+        match prendre_verrou(dossiers) {
+            Err(probleme)
+                if probleme.code == Code::InstanceDejaOuverte
+                    && tokio::time::Instant::now() < fin
+                    && !instance_repond(&dossiers.donnees).await =>
+            {
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+            autre => return autre,
+        }
+    }
+}
+
+/// Le serveur que `moodix.instance` nomme répond sur son port : un Moodix tourne vraiment sur ce dossier.
+async fn instance_repond(donnees: &Path) -> bool {
+    let port = fs::read(donnees.join("moodix.instance"))
+        .ok()
+        .and_then(|octets| serde_json::from_slice::<serde_json::Value>(&octets).ok())
+        .and_then(|instance| instance["port"].as_u64())
+        .and_then(|port| u16::try_from(port).ok());
+    let Some(port) = port else { return false };
+    let connexion = tokio::net::TcpStream::connect(SocketAddr::from(([127, 0, 0, 1], port)));
+    matches!(
+        tokio::time::timeout(Duration::from_millis(300), connexion).await,
+        Ok(Ok(_))
+    )
+}
+
 /// Le secret des adresses des médias : tiré la première fois, relu ensuite (une page ouverte pendant un
 /// redémarrage garde ses adresses).
 fn secret_medias(chemin: &Path) -> Result<[u8; 32], Probleme> {
@@ -122,7 +160,7 @@ pub fn identite(dossiers: &Dossiers) -> Result<(String, String), Probleme> {
 pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
     let dossiers = options.dossiers;
     fs::create_dir_all(&dossiers.donnees).map_err(Probleme::interne)?;
-    let verrou = prendre_verrou(&dossiers)?;
+    let verrou = prendre_verrou_a_temps(&dossiers, VERROU_RENDU_EN).await?;
     let page = Page::lire(&dossiers.page)?;
     let chemin_base = dossiers.base();
     let base = tokio::task::spawn_blocking(move || Base::ouvrir(&chemin_base))
@@ -299,13 +337,17 @@ fn service_jusqu_au_bout(
     hyper::service::service_fn(move |demande: Request<hyper::body::Incoming>| {
         let routeur = routeur.clone();
         let lachee = LACHEES_AVEC_LEUR_PAGE.contains(&demande.uri().path());
+        let (methode, chemin) = (demande.method().clone(), demande.uri().path().to_string());
         let tache = taches.spawn(async move { tower::ServiceExt::oneshot(routeur, demande).await });
         let abandon = AbandonDeLaPage(lachee.then(|| tache.abort_handle()));
         async move {
             let rendue = tache.await;
             drop(abandon.desarmer());
             match rendue {
-                Ok(Ok(reponse)) => Ok(reponse),
+                Ok(Ok(reponse)) => {
+                    crate::reponse::noter_l_erreur_dite(&methode, &chemin, &reponse);
+                    Ok(reponse)
+                }
                 Ok(Err(jamais)) => match jamais {},
                 Err(erreur) => {
                     tracing::error!("une demande s'est arrêtée net : {erreur}");
@@ -464,5 +506,54 @@ mod essais {
             !choix_fini.load(Ordering::SeqCst),
             "la fenêtre de choix s'arrête avec sa page"
         );
+    }
+
+    /// Le verrou du dossier tenu par un autre (un serveur qui s'arrête) : rendu un peu après, il est pris ; tenu par
+    /// un serveur qui répond, ou tenu jusqu'au bout du délai : « déjà ouvert ».
+    #[tokio::test]
+    async fn le_verrou_d_un_serveur_qui_s_arrete_est_attendu() {
+        let donnees = tempfile::tempdir().unwrap();
+        let dossiers = Dossiers::depuis(donnees.path().to_path_buf(), None, std::path::PathBuf::new());
+        let tenir = || {
+            let fichier = OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .open(dossiers.verrou())
+                .unwrap();
+            fichier.try_lock().unwrap();
+            fichier
+        };
+        // Son port est fermé (aucun moodix.instance qui réponde) : il range ses moteurs, puis rend le verrou.
+        let tenu = tenir();
+        let rendu = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(600));
+            drop(tenu);
+        });
+        let debut = std::time::Instant::now();
+        let pris = prendre_verrou_a_temps(&dossiers, Duration::from_secs(10)).await;
+        assert!(pris.is_ok(), "{:?}", pris.err());
+        assert!(debut.elapsed() >= Duration::from_millis(500));
+        rendu.join().unwrap();
+        drop(pris);
+        // Tenu jusqu'au bout du délai : la phrase vient, après lui.
+        let tenu = tenir();
+        let debut = std::time::Instant::now();
+        let refuse = prendre_verrou_a_temps(&dossiers, Duration::from_millis(700)).await;
+        assert_eq!(refuse.err().map(|p| p.code), Some(Code::InstanceDejaOuverte));
+        assert!(debut.elapsed() >= Duration::from_millis(700));
+        // Un Moodix qui répond sur son port tient le dossier : dit aussitôt, sans attendre.
+        let ecoute = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = ecoute.local_addr().unwrap().port();
+        fs::write(
+            donnees.path().join("moodix.instance"),
+            json!({ "port": port }).to_string(),
+        )
+        .unwrap();
+        let debut = std::time::Instant::now();
+        let refuse = prendre_verrou_a_temps(&dossiers, Duration::from_secs(10)).await;
+        assert_eq!(refuse.err().map(|p| p.code), Some(Code::InstanceDejaOuverte));
+        assert!(debut.elapsed() < Duration::from_secs(3));
+        drop(tenu);
     }
 }

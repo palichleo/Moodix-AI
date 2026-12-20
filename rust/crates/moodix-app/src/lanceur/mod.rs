@@ -27,8 +27,10 @@ pub const DEMARRAGE: Duration = Duration::from_secs(60);
 pub const REPONSE: Duration = Duration::from_secs(10);
 /// Le temps laissé au serveur suivant après une relance ou une mise à jour (puis au retour de l'ancien).
 pub const RELANCE: Duration = Duration::from_secs(180);
-/// Le fichier où le serveur lancé écrit tout ce qu'il dit, plantage compris : sa fin est montrée s'il s'arrête.
+/// Le fichier où le serveur lancé écrit tout ce qu'il dit, plantage compris.
 pub const SORTIE_DU_SERVEUR: &str = "serveur.log";
+/// Celui du lancement d'avant, gardé une fois : relancer après un plantage n'efface plus ce qu'il avait dit.
+pub const SORTIE_PRECEDENTE: &str = "serveur.precedent.log";
 
 /// Ce qui empêche le lanceur : une phrase de Moodix, ou celle que le serveur a dite.
 #[derive(Debug, Clone)]
@@ -169,11 +171,16 @@ impl Cible {
         self.donnees.join("journaux").join(SORTIE_DU_SERVEUR)
     }
 
-    /// Lance `moodix serve` à part : il survit à la fenêtre. Ce qu'il dit va dans `journaux/serveur.log`.
+    /// Lance `moodix serve` à part : il survit à la fenêtre. Ce qu'il dit va dans `journaux/serveur.log` ; celui du
+    /// lancement d'avant devient `serveur.precedent.log`.
     pub fn lancer(&self, controle: bool) -> std::io::Result<Child> {
         let sortie = self.sortie();
         if let Some(dossier) = sortie.parent() {
             fs::create_dir_all(dossier)?;
+            if sortie.is_file() {
+                // Refusé (un ancien serveur le tient encore, sans partage) : il est réécrit, comme avant.
+                let _ = fs::rename(&sortie, dossier.join(SORTIE_PRECEDENTE));
+            }
         }
         moodix_machine::processus::lancer_detache(&self.programme, &self.arguments(controle), Some(&sortie))
     }
@@ -207,25 +214,39 @@ pub fn instance_laissee(donnees: &Path) -> bool {
     donnees.join("moodix.instance").is_file()
 }
 
-/// Les dernières lignes de ce que le serveur a dit : `journaux/serveur.log` (sa sortie, plantage compris) s'il est
-/// le plus récent, sinon le journal du jour.
+/// Le journal du jour s'appelle `moodix.<date>.log` (`moodix/src/main.rs`, `journal`).
+fn journal_du_jour(nom: &str) -> bool {
+    nom.starts_with("moodix.") && nom.ends_with(".log")
+}
+
+/// Les dernières lignes de ce que le serveur a dit : le journal du jour le plus récent (`moodix.<date>.log`, où vont
+/// aussi ses plantages) ; sans lui, `journaux/serveur.log`, sa sortie.
 pub fn fin_du_journal(donnees: &Path, lignes: usize) -> String {
     let journaux = donnees.join("journaux");
     let Ok(entrees) = fs::read_dir(&journaux) else {
         return String::new();
     };
-    let recent = entrees
+    let dates: Vec<(std::time::SystemTime, bool, PathBuf)> = entrees
         .flatten()
-        .filter(|entree| {
+        .filter_map(|entree| {
             let nom = entree.file_name().to_string_lossy().into_owned();
-            nom == SORTIE_DU_SERVEUR || nom.starts_with("moodix.log")
+            let du_jour = journal_du_jour(&nom);
+            if !du_jour && nom != SORTIE_DU_SERVEUR {
+                return None;
+            }
+            Some((entree.metadata().ok()?.modified().ok()?, du_jour, entree.path()))
         })
-        .filter_map(|entree| Some((entree.metadata().ok()?.modified().ok()?, entree.path())))
-        .max_by_key(|(quand, _)| *quand);
-    let Some((_, chemin)) = recent else {
+        .collect();
+    // Le journal du jour d'abord, quelle que soit la date de la sortie du serveur.
+    let recent = dates
+        .iter()
+        .filter(|(_, du_jour, _)| *du_jour)
+        .max_by_key(|(quand, _, _)| *quand)
+        .or_else(|| dates.iter().max_by_key(|(quand, _, _)| *quand));
+    let Some((_, _, chemin)) = recent else {
         return String::new();
     };
-    let Ok(octets) = fs::read(&chemin) else {
+    let Ok(octets) = fs::read(chemin) else {
         return String::new();
     };
     // La fin seulement : un journal d'une journée peut peser lourd.

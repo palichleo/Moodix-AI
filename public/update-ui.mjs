@@ -69,3 +69,16 @@ export function compactSession(session) {
     archiveSnapshot: { incomplete: snapshot.incomplete, tail: snapshot.messages.slice(session.messages.length) },
   };
 }
+
+/**
+ * What the line under the version says after a look for an update (19/12: « À jour · vérifié à 15:48 » while the look
+ * had failed). « À jour » only when the look got its answer. A source that did not answer, or answered an error (a 404
+ * included), is « Vérification impossible », the reason in its bubble. The look of the launch not answered yet says
+ * nothing, and is not counted as done. `available`: an update newer than the version installed is offered.
+ */
+export function updateCheckLine({ available = false, error = '', checked = true } = {}, at = '') {
+  if (available) return { words: '', whole: '', checked: true };
+  if (error) return { words: 'Vérification impossible', whole: 'Vérification impossible : ' + error, checked: true };
+  if (checked === false) return { words: '', whole: '', checked: false };
+  return { words: 'À jour · vérifié à ' + at, whole: '', checked: true };
+}

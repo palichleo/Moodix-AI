@@ -47,10 +47,22 @@ pub struct Installation {
     adresses: (String, String),
     /// La dernière version proposée, et son paquet.
     offre: Mutex<Option<(Version, Telechargeable)>>,
+    /// Ce que la dernière recherche a dit : la page ne dit jamais « À jour » d'une recherche qui a échoué.
+    recherche: Mutex<Recherche>,
     /// `{ state, error }` tant que ce lancement prépare une mise à jour.
     etat: Mutex<Value>,
     /// Une mise à jour est en cours : la page ne reprend pas de session.
     applique: AtomicBool,
+}
+
+/// Où en est la recherche des mises à jour de ce lancement.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Recherche {
+    /// Celle du lancement n'a pas encore répondu.
+    PasEncore,
+    Faite,
+    /// La source n'a pas répondu, ou a répondu une erreur : sa phrase.
+    Echec(String),
 }
 
 fn garde<T>(verrou: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -69,20 +81,33 @@ impl Installation {
             Ok(adresse) if !adresse.is_empty() => (adresse.clone(), format!("{adresse}.sig")),
             Ok(_) | Err(_) => moodix_setup::canal::adresses(&canal),
         };
+        // Un programme de travail n'a rien à chercher : la réponse est déjà sûre.
+        let recherche = if disposition.is_some() {
+            Recherche::PasEncore
+        } else {
+            Recherche::Faite
+        };
         Installation {
             disposition,
             canal,
             adresses,
             offre: Mutex::new(None),
+            recherche: Mutex::new(recherche),
             etat: Mutex::new(json!({ "state": "idle", "error": "" })),
             applique: AtomicBool::new(false),
         }
     }
 
+    /// `{ available, version }` ; sans version proposée, `checked: false` tant que la recherche du lancement n'a pas
+    /// répondu, et `error` (sa phrase) quand la dernière a échoué : la page dit alors « Vérification impossible ».
     fn vue(&self) -> Value {
-        match garde(&self.offre).as_ref() {
-            Some((version, _)) => json!({ "available": true, "version": version.to_string() }),
-            None => json!({ "available": false }),
+        if let Some((version, _)) = garde(&self.offre).as_ref() {
+            return json!({ "available": true, "version": version.to_string() });
+        }
+        match &*garde(&self.recherche) {
+            Recherche::PasEncore => json!({ "available": false, "checked": false }),
+            Recherche::Faite => json!({ "available": false }),
+            Recherche::Echec(texte) => json!({ "available": false, "error": texte }),
         }
     }
 
@@ -90,11 +115,21 @@ impl Installation {
     async fn chercher(&self, donnees: &std::path::Path) {
         let Some(disposition) = &self.disposition else { return };
         let lu = mise_a_jour::chercher(disposition, donnees, &self.canal, (&self.adresses.0, &self.adresses.1)).await;
-        match lu {
-            Ok(Offre::Nouvelle { version, paquet }) => *garde(&self.offre) = Some((version, paquet)),
-            Ok(Offre::Rien) => *garde(&self.offre) = None,
-            Err(probleme) => tracing::info!("mises à jour : {probleme}"),
-        }
+        let recherche = match lu {
+            Ok(Offre::Nouvelle { version, paquet }) => {
+                *garde(&self.offre) = Some((version, paquet));
+                Recherche::Faite
+            }
+            Ok(Offre::Rien) => {
+                *garde(&self.offre) = None;
+                Recherche::Faite
+            }
+            Err(probleme) => {
+                tracing::info!("mises à jour : {probleme}");
+                Recherche::Echec(probleme.texte())
+            }
+        };
+        *garde(&self.recherche) = recherche;
     }
 }
 
@@ -325,4 +360,51 @@ pub fn jeton_de_relance() -> String {
 /// Une mise à jour est en cours (`updating` de `/api/bootstrap`).
 pub fn en_cours(etat: &Etat) -> bool {
     etat.mises_a_jour.applique.load(Ordering::SeqCst)
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+
+    /// Une installation (sa racine n'importe pas ici) et sa recherche.
+    fn installee(recherche: Recherche) -> Installation {
+        Installation {
+            disposition: Some(Disposition {
+                racine: std::path::PathBuf::from("racine"),
+            }),
+            canal: "stable".into(),
+            adresses: (String::new(), String::new()),
+            offre: Mutex::new(None),
+            recherche: Mutex::new(recherche),
+            etat: Mutex::new(Value::Null),
+            applique: AtomicBool::new(false),
+        }
+    }
+
+    #[test]
+    fn une_recherche_qui_a_echoue_ne_se_dit_jamais_a_jour() {
+        assert_eq!(
+            installee(Recherche::PasEncore).vue(),
+            json!({ "available": false, "checked": false })
+        );
+        assert_eq!(installee(Recherche::Faite).vue(), json!({ "available": false }));
+        let texte = "La source de https://exemple/canal.json répond 404.";
+        assert_eq!(
+            installee(Recherche::Echec(texte.into())).vue(),
+            json!({ "available": false, "error": texte })
+        );
+        // Une version déjà connue reste proposée, même après un échec.
+        let connue = installee(Recherche::Echec(texte.into()));
+        *garde(&connue.offre) = Some((
+            Version::lire("0.7.9").unwrap(),
+            Telechargeable {
+                systeme: "windows".into(),
+                processeur: "x86_64".into(),
+                adresse: "https://exemple/p.zip".into(),
+                taille: 1,
+                sha256: String::new(),
+            },
+        ));
+        assert_eq!(connue.vue(), json!({ "available": true, "version": "0.7.9" }));
+    }
 }

@@ -439,7 +439,7 @@ async fn installer_avec_journal(
 
 /// Défait ce que le journal dit avoir été créé, et seulement cela ; rend ce qui n'a pas pu l'être.
 pub fn defaire(disposition: &Disposition, journal: &Journal) -> Vec<String> {
-    let mut restes = integration::retirer(&journal.integration);
+    let mut restes = integration::retirer(&journal.integration, &journal.choix.emplacements.programme);
     let mut noter = |quoi: &Path, erreur: std::io::Error| restes.push(format!("{} : {erreur}", quoi.display()));
     if journal.bascule_faite {
         let remis = match &journal.actuelle_avant {

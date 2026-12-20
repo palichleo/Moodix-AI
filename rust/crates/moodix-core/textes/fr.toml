@@ -21,7 +21,7 @@
 
 "application-fermeture" = "L’application est en cours de fermeture."
 "instance-changee" = "L’instance à relancer a changé."
-"operation-en-cours-relance" = "Termine l’opération en cours, puis relance l’application pour charger les derniers fichiers."
+"operation-en-cours-relance" = "Terminez l’opération en cours, puis relancez l’application pour charger les derniers fichiers."
 "operation-en-cours" = "Attendez la fin de l’opération en cours."
 "instance-deja-ouverte" = "Moodix est déjà ouvert sur ce dossier de données ({dossier})."
 "port-occupe" = "Le port {port} est déjà utilisé. Relancez l’application avec son lanceur pour retrouver l’instance existante."
@@ -30,14 +30,14 @@
 # Le programme unique (étape 8) : la fenêtre, la relance et le lanceur (server.mjs, scripts/launch.mjs,
 # desktop/src/main.rs). Les phrases qui nommaient le lanceur ou sa fenêtre de console nomment Moodix.
 "deja-controlee" = "Une fenêtre contrôle déjà cette application."
-"relance-occupee" = "Termine l’opération en cours avant de relancer l’application."
+"relance-occupee" = "Terminez l’opération en cours avant de relancer l’application."
 "rien-a-recharger" = "Les fichiers de ce dossier n’ont pas changé depuis le lancement : rien à recharger."
 "llama-avant-relance" = "Attendez la fin de l’installation de llama.cpp avant de relancer l’application."
 "port-autre-service" = "Le port {port} est occupé par un autre service ou une ancienne instance. Aucun processus n’a été arrêté."
 "port-sans-reponse" = "Le port {port} est tenu par un programme qui ne répond pas : une instance de Moodix très occupée, ou un autre service. Aucun processus n’a été arrêté. Réessayez dans un instant."
 "moodix-autre-dossier" = "Le port est utilisé par Moodix dans un autre dossier. Aucun processus n’a été arrêté."
 "ancienne-instance-ouverte" = "Une ancienne instance{version} est encore ouverte ; Moodix est en v{locale}. Fermez-la, puis relancez Moodix."
-"terminer-avant-relance" = "Termine la génération ou l’opération en cours, puis relance pour charger les derniers fichiers."
+"terminer-avant-relance" = "Terminez la génération ou l’opération en cours, puis relancez pour charger les derniers fichiers."
 "instance-changee-pendant-relance" = "L’instance a changé pendant la relance. Relancez Moodix."
 "autre-instance-pendant-relance" = "Une autre instance a démarré pendant la relance. Relancez Moodix."
 "relance-refusee" = "La relance n’a pas été autorisée. La session reste ouverte."

@@ -51,10 +51,13 @@ pub fn poser(a_poser: &APoser<'_>, faite: &mut Integration) -> Result<(), Proble
     Ok(())
 }
 
-/// Retire ce qui a été posé, et seulement cela. Rend ce qui n'a pas pu l'être (une phrase par chose).
-pub fn retirer(posee: &Integration) -> Vec<String> {
+/// Retire ce qui a été posé, et seulement cela. Rend ce qui n'a pas pu l'être (une phrase par chose). `programme` :
+/// le dossier de cette installation ; `dossiers.json`, commun à la machine, n'est retiré que s'il la désigne (une
+/// autre installation a pu le réécrire depuis, et le lit encore si elle est d'avant).
+pub fn retirer(posee: &Integration, programme: &Path) -> Vec<String> {
     let mut restes = Vec::new();
-    for fichier in [&posee.menu, &posee.bureau, &posee.icone, &posee.dossiers]
+    let dossiers = posee.dossiers.as_ref().filter(|fichier| designe(fichier, programme));
+    for fichier in [&posee.menu, &posee.bureau, &posee.icone, &dossiers.cloned()]
         .into_iter()
         .flatten()
     {
@@ -62,7 +65,7 @@ pub fn retirer(posee: &Integration) -> Vec<String> {
             restes.push(format!("{} : {erreur}", fichier.display()));
         }
     }
-    if let Some(dossier) = posee.dossiers.as_deref().and_then(Path::parent) {
+    if let Some(dossier) = dossiers.and_then(|fichier| fichier.parent()) {
         // Le dossier de configuration, s'il ne tient plus rien.
         let _ = fs::remove_dir(dossier);
     }
@@ -73,6 +76,19 @@ pub fn retirer(posee: &Integration) -> Vec<String> {
         restes.push(format!("{cle} : {erreur}"));
     }
     restes
+}
+
+/// `dossiers.json` désigne l'installation de `programme` (ou il est déjà parti, ou illisible : rien à garder).
+fn designe(fichier: &Path, programme: &Path) -> bool {
+    let Ok(texte) = fs::read_to_string(fichier) else {
+        return true;
+    };
+    match serde_json::from_str::<serde_json::Value>(&texte) {
+        Ok(dit) => dit["programme"]
+            .as_str()
+            .is_none_or(|sien| Path::new(sien) == programme),
+        Err(_) => true,
+    }
 }
 
 fn retirer_fichier(chemin: &Path) -> std::io::Result<()> {

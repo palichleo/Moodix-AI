@@ -285,7 +285,7 @@ test('(0.6.803) the block of the update: two fixed rows in every state, a few wo
   };
   let answer = () => Response.json({ available: false });
   const state = { version: '0.6.803' },
-    context = { $: get, state, api: async () => answer(), Date };
+    context = { $: get, state, api: async () => answer(), Date, updateCheckLine: module.updateCheckLine };
   const from = source.indexOf('function newerThanInstalled('),
     start = source.indexOf('async function checkUpdates(');
   runInNewContext(
@@ -311,6 +311,18 @@ test('(0.6.803) the block of the update: two fixed rows in every state, a few wo
   answer = () => Promise.reject(new TypeError('offline'));
   await context.checkUpdates({ refresh: true });
   assert.deepEqual(said(), ['current', 'Vérification impossible', 'Vérification impossible (hors ligne ?)']);
+  // (19/12) The server answered, but its source did not (a 404: no version published): never « À jour ».
+  answer = () => Response.json({ available: false, error: 'La source de https://x/canal.json répond 404.' });
+  await context.checkUpdates({ refresh: true });
+  assert.deepEqual(said(), [
+    'current',
+    'Vérification impossible',
+    'Vérification impossible : La source de https://x/canal.json répond 404.',
+  ]);
+  // The look of the launch not answered yet: nothing said.
+  answer = () => Response.json({ available: false, checked: false });
+  await context.checkUpdates();
+  assert.deepEqual(said(), ['current', '', undefined]);
   // An update: the offer in the place of the line, which says nothing.
   answer = () => Response.json({ available: true, version: '0.6.999' });
   await context.checkUpdates({ refresh: true });
@@ -339,4 +351,25 @@ test('a program of development (x.y.z-dev) is older than its release and than an
   assert.equal(newer('0.6.947', '0.6.948'), true);
   assert.equal(newer('0.6.947', '0.6.947'), false);
   assert.equal(newer('0.6.947', 'b13010'), false);
+});
+test('the line under the version never says « À jour » for a look that failed or has not answered', () => {
+  const { updateCheckLine } = module;
+  assert.deepEqual(updateCheckLine({ available: false }, '15:48'), {
+    words: 'À jour · vérifié à 15:48',
+    whole: '',
+    checked: true,
+  });
+  // The source answered 404 (no version published), or did not answer: said, the reason in the bubble.
+  const failed = updateCheckLine({ available: false, error: 'La source de https://x/canal.json répond 404.' }, '15:48');
+  assert.equal(failed.words, 'Vérification impossible');
+  assert.match(failed.whole, /répond 404/);
+  assert.equal(failed.checked, true);
+  // The look of the launch has not answered yet: nothing said, not counted as done.
+  assert.deepEqual(updateCheckLine({ available: false, checked: false }, '15:48'), {
+    words: '',
+    whole: '',
+    checked: false,
+  });
+  // An update offered: the line is left to the offer.
+  assert.equal(updateCheckLine({ available: true, error: 'x' }, '15:48').words, '');
 });

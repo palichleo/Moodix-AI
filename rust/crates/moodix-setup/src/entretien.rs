@@ -231,7 +231,7 @@ pub fn desinstaller(disposition: &Disposition, donnees: bool, modeles: bool) -> 
         return Err(Probleme::new(Code::InstallationMoodixOuvert));
     }
     let mut fait = Desinstallation {
-        restes: integration::retirer(&installation.integration),
+        restes: integration::retirer(&installation.integration, &installation.programme),
         ..Desinstallation::default()
     };
     let retirer = |chemin: &Path, fait: &mut Desinstallation| match sur::effacer_dossier(chemin).and_then(|_| {
@@ -301,6 +301,35 @@ pub fn desinstaller(disposition: &Disposition, donnees: bool, modeles: bool) -> 
         fait.retires.push(racine.clone());
     }
     Ok(fait)
+}
+
+/// Une mise à jour coupée au milieu (l'installeur fermé pendant « Mise à jour… ») : son journal
+/// (`installation-en-cours.json`, écrit au début, retiré à la fin) dans une installation qui est là. L'installeur rouvert
+/// ouvre alors sur l'installation existante, jamais sur une première installation. Rien pour une première installation
+/// coupée : elle se reprend par « Installer ».
+pub fn mise_a_jour_a_finir(disposition: &Disposition) -> Option<installation::Journal> {
+    disposition.actuelle()?;
+    disposition.installation()?;
+    disposition::lire_json::<installation::Journal>(&disposition.racine.join(disposition::JOURNAL))
+        .filter(|journal| journal.installation_existante)
+}
+
+/// Le paquet qui finit la mise à jour coupée `journal` : celui de sa version (l'installeur qui la faisait, relancé).
+pub fn paquet_pour_finir(journal: &installation::Journal, locale: Option<SourcePaquet>) -> Option<SourcePaquet> {
+    let locale = locale?;
+    let manifeste = crate::source::manifeste(&locale).ok()?;
+    (!journal.version.is_empty() && manifeste.version == journal.version).then_some(locale)
+}
+
+/// Sans le paquet de sa version, la mise à jour coupée est défaite : la version d'avant reste (ou redevient) celle qui
+/// se lance ; ce que la mise à jour a ajouté part. Les données, les modèles et l'installation ne sont jamais touchés.
+pub fn abandonner_la_mise_a_jour(disposition: &Disposition, journal: &installation::Journal) -> Vec<String> {
+    let mut journal = journal.clone();
+    if journal.installation_existante {
+        // Les raccourcis et l'entrée du système qu'elle a reposés sont ceux de l'installation : ils restent.
+        journal.integration = crate::disposition::Integration::default();
+    }
+    installation::defaire(disposition, &journal)
 }
 
 /// Une réinstallation : les choix d'une installation existante, pour la refaire par-dessus (réparer avec un

@@ -222,7 +222,7 @@ fn une_instance_occupee_n_est_jamais_arretee() {
     let echec = trouver_ou_lancer(&cible(faux.port, donnees.path()), &|| Ok(identite()), true, &jamais).unwrap_err();
     assert_eq!(
         echec.texte(),
-        "Termine la génération ou l’opération en cours, puis relance pour charger les derniers fichiers."
+        "Terminez la génération ou l’opération en cours, puis relancez pour charger les derniers fichiers."
     );
     assert_eq!(arrets.load(Ordering::SeqCst), 0);
 }
@@ -467,6 +467,38 @@ fn moodix_instance_dit_le_serveur_vivant_et_la_fin_du_journal_ses_dernieres_lign
     std::fs::write(journaux.join(SORTIE_DU_SERVEUR), lignes.join("\n")).unwrap();
     let fin = fin_du_journal(donnees.path(), 3);
     assert_eq!(fin, "ligne 58\nligne 59\nligne 60");
+    // Le journal du jour (`moodix.<date>.log`), le plus récent, passe avant la sortie du serveur, même plus ancienne.
+    std::fs::write(journaux.join("moodix.2026-12-18.log"), "hier\n").unwrap();
+    std::thread::sleep(Duration::from_millis(50));
+    std::fs::write(
+        journaux.join("moodix.2026-12-19.log"),
+        "un\ndeux\nplantage du serveur : x\n",
+    )
+    .unwrap();
+    std::thread::sleep(Duration::from_millis(50));
+    std::fs::write(journaux.join(SORTIE_DU_SERVEUR), lignes.join("\n")).unwrap();
+    assert_eq!(fin_du_journal(donnees.path(), 2), "deux\nplantage du serveur : x");
+}
+
+#[test]
+fn un_lancement_garde_la_sortie_du_serveur_d_avant() {
+    let donnees = tempfile::tempdir().unwrap();
+    let cible = Cible {
+        programme: donnees.path().join("absent").join("moodix"),
+        port: 8797,
+        donnees: donnees.path().to_path_buf(),
+        modeles: None,
+        page: None,
+    };
+    let journaux = donnees.path().join("journaux");
+    std::fs::create_dir_all(&journaux).unwrap();
+    std::fs::write(cible.sortie(), "plantage d'avant\n").unwrap();
+    // Le programme n'existe pas : le lancement échoue, mais la sortie d'avant a été mise de côté.
+    assert!(cible.lancer(false).is_err());
+    assert_eq!(
+        std::fs::read_to_string(journaux.join(SORTIE_PRECEDENTE)).unwrap(),
+        "plantage d'avant\n"
+    );
 }
 
 #[test]

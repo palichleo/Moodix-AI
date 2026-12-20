@@ -19,12 +19,8 @@ fn main() -> ExitCode {
         .emplacements()
         .map(|e| e.temporaire)
         .unwrap_or_else(|_| std::env::temp_dir());
-    // Désinstaller efface l'installeur posé dans l'installation : sous Windows, un programme qui tourne ne
-    // s'efface pas, la copie de passage le fait. La fenêtre peut y mener depuis « Réparer ou désinstaller ».
     let fenetre = cfg!(feature = "fenetre") && !options.sans_fenetre;
-    if (options.desinstaller || (fenetre && options.entretien))
-        && assistant::relancer_depuis_une_copie(&options, &temporaire)
-    {
+    if assistant::par_une_copie(&options, fenetre) && assistant::relancer_depuis_une_copie(&options, &temporaire) {
         return ExitCode::SUCCESS;
     }
     #[cfg(feature = "fenetre")]

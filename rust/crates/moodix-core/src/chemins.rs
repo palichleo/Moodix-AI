@@ -1,9 +1,10 @@
 //! Où vivent les données, les modèles et la page. Le programme et les données sont séparés : les données
 //! vont dans le dossier de l'utilisateur propre à chaque système, sauf s'il en a choisi un autre.
 //!
-//! Ordre de décision du dossier des données : l'option `--data-dir`, puis la variable `MOODIX_DONNEES`, puis le
-//! dossier écrit par l'installeur dans `dossiers.json` (dossier de configuration du système), puis le dossier
-//! par défaut du système.
+//! Ordre de décision du dossier des données : l'option `--data-dir`, puis la variable `MOODIX_DONNEES`, puis celui
+//! que l'installeur a écrit dans `installation.json` de l'installation de ce programme (chacune a le sien), puis
+//! `dossiers.json` du dossier de configuration du système (commun à la machine, gardé pour les installations d'avant
+//! et pour l'installeur), puis le dossier par défaut du système.
 
 use std::env;
 use std::fs;
@@ -62,11 +63,22 @@ impl Dossiers {
     }
 }
 
-/// Ce que l'installeur écrit du choix de l'utilisateur (`dossiers.json`).
+/// Ce que l'installeur écrit du choix de l'utilisateur (`installation.json`, `dossiers.json` : les mêmes champs).
 #[derive(Debug, Default, Deserialize)]
 struct Choix {
     donnees: Option<PathBuf>,
     modeles: Option<PathBuf>,
+}
+
+/// `installation.json` de l'installation de `programme` (`<racine>/versions/<version>/moodix`, moodix-setup,
+/// `Disposition::du_programme`), s'il y est. Rien pour un programme de travail.
+pub fn installation_du_programme(programme: &Path) -> Option<PathBuf> {
+    let versions = programme.parent()?.parent()?;
+    if versions.file_name()? != "versions" {
+        return None;
+    }
+    let fichier = versions.parent()?.join("installation.json");
+    fichier.is_file().then_some(fichier)
 }
 
 /// Le dossier de configuration de Moodix, où l'installeur écrit `dossiers.json` : celui que dit
@@ -132,11 +144,11 @@ fn maison() -> Option<PathBuf> {
         .filter(|dossier| dossier.is_absolute())
 }
 
-fn choix_installeur(configuration: Option<&Path>) -> Choix {
-    let Some(fichier) = configuration.map(|dossier| dossier.join("dossiers.json")) else {
+fn choix_installeur(fichier: Option<&Path>) -> Choix {
+    let Some(fichier) = fichier else {
         return Choix::default();
     };
-    match fs::read_to_string(&fichier) {
+    match fs::read_to_string(fichier) {
         Ok(texte) => serde_json::from_str(&texte).unwrap_or_else(|erreur| {
             tracing::warn!("{} illisible, dossiers par défaut : {erreur}", fichier.display());
             Choix::default()
@@ -152,17 +164,25 @@ pub fn resoudre(donnees: Option<PathBuf>, modeles: Option<PathBuf>) -> Option<(P
         donnees,
         modeles,
         env::var_os("MOODIX_DONNEES").map(PathBuf::from),
+        env::current_exe()
+            .ok()
+            .and_then(|programme| installation_du_programme(&programme)),
         dossier_configuration(),
     )
 }
 
+/// `installation` : `installation.json` de ce programme ; `configuration` : le dossier où est `dossiers.json`.
 fn resoudre_avec(
     donnees: Option<PathBuf>,
     modeles: Option<PathBuf>,
     variable: Option<PathBuf>,
+    installation: Option<PathBuf>,
     configuration: Option<PathBuf>,
 ) -> Option<(PathBuf, Option<PathBuf>)> {
-    let choix = choix_installeur(configuration.as_deref());
+    // Celui de l'installation d'abord : `dossiers.json`, commun à la machine, a pu être réécrit par une autre.
+    let choix = Some(choix_installeur(installation.as_deref()))
+        .filter(|choix| choix.donnees.is_some())
+        .unwrap_or_else(|| choix_installeur(configuration.map(|dossier| dossier.join("dossiers.json")).as_deref()));
     let donnees = donnees
         .or(variable)
         .or(choix.donnees)
@@ -247,14 +267,20 @@ mod essais {
         )
         .unwrap();
         let config = Some(configuration.path().to_path_buf());
-        let option = resoudre_avec(Some("/option".into()), None, Some("/variable".into()), config.clone());
+        let option = resoudre_avec(
+            Some("/option".into()),
+            None,
+            Some("/variable".into()),
+            None,
+            config.clone(),
+        );
         assert_eq!(
             option,
             Some((PathBuf::from("/option"), Some(PathBuf::from("/modeles"))))
         );
-        let variable = resoudre_avec(None, None, Some("/variable".into()), config.clone());
+        let variable = resoudre_avec(None, None, Some("/variable".into()), None, config.clone());
         assert_eq!(variable.map(|(donnees, _)| donnees), Some(PathBuf::from("/variable")));
-        let choisi = resoudre_avec(None, Some("/m".into()), None, config);
+        let choisi = resoudre_avec(None, Some("/m".into()), None, None, config);
         assert_eq!(choisi, Some((PathBuf::from("/choisi"), Some(PathBuf::from("/m")))));
     }
 
@@ -262,8 +288,66 @@ mod essais {
     fn un_choix_illisible_laisse_le_dossier_par_defaut() {
         let configuration = tempfile::tempdir().unwrap();
         fs::write(configuration.path().join("dossiers.json"), "pas du json").unwrap();
-        let resolu = resoudre_avec(None, None, None, Some(configuration.path().to_path_buf()));
+        let resolu = resoudre_avec(None, None, None, None, Some(configuration.path().to_path_buf()));
         assert_eq!(resolu.map(|(donnees, _)| donnees), dossier_donnees_par_defaut());
+    }
+
+    /// Deux installations sur la machine : `dossiers.json`, commun, dit les dossiers de la dernière installée ; chacune
+    /// garde les siens par son `installation.json`. Sans lui (une installation d'avant), `dossiers.json` sert encore.
+    #[test]
+    fn chaque_installation_trouve_ses_dossiers_par_son_installation() {
+        let ici = tempfile::tempdir().unwrap();
+        let racine = ici.path().join("Moodix");
+        let programme = racine.join("versions").join("0.7.6").join("moodix.exe");
+        fs::create_dir_all(programme.parent().unwrap()).unwrap();
+        // Un programme de travail, ou une installation sans `installation.json` : rien.
+        assert_eq!(installation_du_programme(&programme), None);
+        assert_eq!(
+            installation_du_programme(&ici.path().join("target").join("moodix")),
+            None
+        );
+        fs::write(
+            racine.join("installation.json"),
+            r#"{"format":1,"canal":"stable","programme":"F:\\Moodix","donnees":"/siennes","modeles":"/ses-modeles",
+               "donnees_creees":true,"modeles_crees":true,"integration":{}}"#,
+        )
+        .unwrap();
+        let installation = installation_du_programme(&programme);
+        assert_eq!(installation, Some(racine.join("installation.json")));
+        let configuration = ici.path().join("Configuration");
+        fs::create_dir_all(&configuration).unwrap();
+        fs::write(
+            configuration.join("dossiers.json"),
+            r#"{"donnees":"/autre-installation","modeles":"/autres-modeles"}"#,
+        )
+        .unwrap();
+        let resolu = resoudre_avec(None, None, None, installation.clone(), Some(configuration.clone()));
+        assert_eq!(
+            resolu,
+            Some((PathBuf::from("/siennes"), Some(PathBuf::from("/ses-modeles"))))
+        );
+        // L'option et la variable passent toujours avant.
+        let variable = resoudre_avec(
+            None,
+            None,
+            Some("/variable".into()),
+            installation,
+            Some(configuration.clone()),
+        );
+        assert_eq!(variable.map(|(donnees, _)| donnees), Some(PathBuf::from("/variable")));
+        // Une installation d'avant (sans ses dossiers dans le fichier) : `dossiers.json`.
+        fs::write(racine.join("installation.json"), r#"{"format":1}"#).unwrap();
+        let ancienne = resoudre_avec(
+            None,
+            None,
+            None,
+            installation_du_programme(&programme),
+            Some(configuration),
+        );
+        assert_eq!(
+            ancienne.map(|(donnees, _)| donnees),
+            Some(PathBuf::from("/autre-installation"))
+        );
     }
 
     /// Chaque `donnees.join("…")` du programme est dans `ENTREES_DES_DONNEES` : sinon la désinstallation le laisserait.

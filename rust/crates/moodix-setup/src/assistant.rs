@@ -235,6 +235,15 @@ pub fn oublier_le_telechargement(source: Option<&source::SourcePaquet>, temporai
     }
 }
 
+/// Désinstaller efface l'installeur posé dans l'installation : sous Windows, un programme qui tourne ne s'efface pas,
+/// la copie de passage le fait (`relancer_depuis_une_copie`). La fenêtre peut toujours mener à « Désinstaller », qu'elle
+/// ait été ouverte par « Applications installées » (`--entretien`) ou d'un double-clic sur `Installer Moodix.exe` du
+/// dossier d'installation (sans option : il restait alors, « 1 élément n'a pas pu être retiré ») ; le terminal, par
+/// `--desinstaller` seulement.
+pub fn par_une_copie(options: &Options, fenetre: bool) -> bool {
+    options.desinstaller || fenetre
+}
+
 /// Un installeur posé dans une installation (pour réparer, désinstaller) se relance depuis une copie de passage :
 /// sous Windows, un programme qui tourne ne s'efface pas. Rend vrai si la copie a pris le relais.
 pub fn relancer_depuis_une_copie(options: &Options, temporaire: &Path) -> bool {
@@ -261,4 +270,25 @@ pub fn relancer_depuis_une_copie(options: &Options, temporaire: &Path) -> bool {
         .arg("--depuis-copie")
         .arg(&programme);
     commande.spawn().is_ok()
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+
+    #[test]
+    fn la_fenetre_passe_toujours_par_une_copie_pour_pouvoir_desinstaller() {
+        let options = |arguments: &[&str]| {
+            Options::parse_from(std::iter::once("installer-moodix").chain(arguments.iter().copied()))
+        };
+        // Un double-clic sur `Installer Moodix.exe` du dossier d'installation : la fenêtre, sans option.
+        assert!(par_une_copie(&options(&[]), true));
+        assert!(par_une_copie(&options(&["--entretien"]), true));
+        // Le terminal : seulement pour désinstaller.
+        assert!(par_une_copie(&options(&["--sans-fenetre", "--desinstaller"]), false));
+        assert!(!par_une_copie(&options(&["--sans-fenetre", "--reparer"]), false));
+        // Déjà la copie, ou un installeur qui n'est pas posé dans une installation : aucune copie n'est lancée.
+        let copie = options(&["--depuis-copie", "C:/Moodix/Installer Moodix.exe"]);
+        assert!(!relancer_depuis_une_copie(&copie, Path::new("inutilise")));
+    }
 }

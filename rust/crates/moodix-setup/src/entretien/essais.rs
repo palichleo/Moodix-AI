@@ -52,6 +52,20 @@ async fn desinstaller_garde_les_creations_sauf_case_cochee() {
     assert!(e.modeles.join("modele.gguf").is_file());
 }
 
+/// Une autre installation a réécrit `dossiers.json` (commun à la machine) depuis : désinstaller celle-ci le laisse.
+#[tokio::test]
+async fn desinstaller_garde_le_dossiers_json_d_une_autre_installation() {
+    let ici = tempfile::tempdir().unwrap();
+    let (disposition, choix, _) = installe(ici.path(), &ici.path().join("r"), |_| {}).await;
+    let commun = choix.emplacements.configuration.join("dossiers.json");
+    let autre = serde_json::json!({ "programme": ici.path().join("autre"), "donnees": "/a", "modeles": "/b" });
+    fs::write(&commun, autre.to_string()).unwrap();
+    let fait = desinstaller(&disposition, false, false).unwrap();
+    assert!(fait.restes.is_empty(), "{:?}", fait.restes);
+    assert!(!choix.emplacements.programme.exists());
+    assert_eq!(fs::read_to_string(&commun).unwrap(), autre.to_string());
+}
+
 #[tokio::test]
 async fn les_cases_cochees_retirent_les_donnees_mais_jamais_un_dossier_de_modeles_choisi() {
     let ici = tempfile::tempdir().unwrap();
@@ -122,6 +136,66 @@ async fn desinstaller_retire_aussi_ce_qu_une_mise_a_jour_a_mis_de_cote() {
     let fait = desinstaller(&disposition, false, false).unwrap();
     assert!(fait.restes.is_empty(), "{:?}", fait.restes);
     assert!(!choix.emplacements.programme.exists());
+}
+
+/// L'installeur fermé pendant « Mise à jour… » : rouvert, il reconnaît la mise à jour à finir (jamais une première
+/// installation) ; le paquet de sa version la finit ; sans lui, elle est défaite et la version d'avant reste. Les
+/// données et les raccourcis ne sont jamais touchés.
+#[tokio::test]
+async fn une_mise_a_jour_coupee_se_finit_ou_se_defait() {
+    let ici = tempfile::tempdir().unwrap();
+    let (disposition, choix, ancien) = installe(ici.path(), &ici.path().join("r"), |_| {}).await;
+    assert!(mise_a_jour_a_finir(&disposition).is_none());
+    fs::write(choix.emplacements.donnees.join("a-moi.txt"), b"x").unwrap();
+    let neuf = ici.path().join("neuf");
+    fs::create_dir_all(&neuf).unwrap();
+    let paquet = faux_paquet(&neuf, "0.7.1");
+    let couper = |paquet: &Path| {
+        let paquet = paquet.to_path_buf();
+        let installation = disposition.installation().unwrap();
+        async move {
+            let suivi = Muet {
+                arret_a: Some(1),
+                ..Muet::new()
+            };
+            let provenance = Provenance::Locale(SourcePaquet::Fichier(paquet));
+            let coupee = installer_le_programme(&choix_de(&installation), &provenance, &suivi).await;
+            assert_eq!(coupee.unwrap_err().code, Code::InstallationArretee);
+        }
+    };
+    // Coupée, puis finie par le paquet de sa version.
+    couper(&paquet).await;
+    let journal = mise_a_jour_a_finir(&disposition).expect("une mise à jour à finir");
+    assert_eq!(journal.version, "0.7.1");
+    assert_eq!(
+        disposition.actuelle().unwrap().version,
+        "0.7.0",
+        "la version d'avant se lance encore"
+    );
+    assert!(paquet_pour_finir(&journal, Some(SourcePaquet::Fichier(ancien.clone()))).is_none());
+    let finir = paquet_pour_finir(&journal, Some(SourcePaquet::Fichier(paquet.clone()))).unwrap();
+    assert_eq!(mettre_a_jour(&disposition, finir).await.unwrap(), "0.7.1");
+    assert!(mise_a_jour_a_finir(&disposition).is_none());
+    assert_eq!(disposition.actuelle().unwrap().version, "0.7.1");
+    // Coupée de nouveau (vers 0.7.2), puis défaite faute de son paquet.
+    let plus_neuf = ici.path().join("plus-neuf");
+    fs::create_dir_all(&plus_neuf).unwrap();
+    couper(&faux_paquet(&plus_neuf, "0.7.2")).await;
+    let journal = mise_a_jour_a_finir(&disposition).unwrap();
+    let restes = abandonner_la_mise_a_jour(&disposition, &journal);
+    assert!(restes.is_empty(), "{restes:?}");
+    assert!(mise_a_jour_a_finir(&disposition).is_none());
+    assert_eq!(disposition.actuelle().unwrap().version, "0.7.1");
+    assert!(!disposition.version("0.7.2").exists());
+    assert!(!paquet::avec_suffixe(&disposition.version("0.7.2"), ".partie").exists());
+    let installation = disposition.installation().unwrap();
+    assert_eq!(installation.donnees, choix.emplacements.donnees);
+    assert!(
+        installation.integration.menu.as_deref().is_some_and(Path::is_file),
+        "les raccourcis restent"
+    );
+    assert_eq!(fs::read(choix.emplacements.donnees.join("a-moi.txt")).unwrap(), b"x");
+    desinstaller(&disposition, false, false).unwrap();
 }
 
 #[tokio::test]

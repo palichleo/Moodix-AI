@@ -156,7 +156,10 @@ cargo deny check                                                                
 - **Une création cloud se note AVANT l'envoi** et n'est jamais renvoyée toute seule : c'est de l'argent.
 - Windows refuse parfois un renommage un court instant (antivirus) : les écritures réessaient.
 - **Une fenêtre vide, la barre seule dessinée** : au démarrage, la surface où WebView2 dessine reste parfois à un pixel (un
-  lancement sur quinze). La page tourne et n'en sait rien. `moodix-app/src/fenetre/affichage.rs` la surveille et la remet.
+  lancement sur quinze ici, un sur deux chez Léo du 16 au 19/12). La page tourne et n'en sait rien.
+  `moodix-app/src/fenetre/affichage.rs` la surveille et la remet ; la remise change elle-même la taille des vues et
+  pourrait se redéclencher (jusqu'à six fois en 9 s chez lui) : le journal détaille maintenant les dix premières
+  (places de la vue et de sa surface, dernières mises en place), à lire avant d'y toucher.
   Pour essayer la fenêtre sans gêner l'utilisateur : compiler avec `--features pilotage`, `MOODIX_FENETRE_VOILEE=1` (l'installeur : compilation de mise au point, `MOODIX_INSTALLEUR_VOILE=1`), et
   lancer sans console (`CreateNoWindow`), sinon un terminal s'ouvre devant lui.
 - **Un réglage incomplet ne s'écrit jamais** : l'installeur gardait le moteur seul, et le modèle local devenait inutilisable.

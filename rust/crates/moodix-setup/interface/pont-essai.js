@@ -79,6 +79,8 @@
     '19-moodix-encore-ouvert': () => { depart('entretien'); installeur.aller('ouvert'); },
     '20-linux-webkitgtk': () => depart('installer', { webkit: { presente: false, commande: 'sudo apt install libwebkit2gtk-4.1-0' } }),
     '21-desinstalle': () => { depart('entretien'); r({ type: 'desinstalle', restes: [] }); },
+    '21b-desinstalle-un-reste': () => { depart('entretien'); r({ type: 'desinstalle', restes: ['F:\\Moodix\\x : refusé'] }); },
+    '21c-mise-a-jour-a-finir': () => depart('entretien', { aFinir: true, nouvelle: '1.1' }),
     '22-cinq-modeles': () => {
       depart(); parcours(46);
       r({ type: 'machine', creation: { oui: true, detail: '' }, carte: null, conseils: [
