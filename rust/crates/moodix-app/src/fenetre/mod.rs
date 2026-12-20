@@ -494,19 +494,35 @@ fn finir(handle: &AppHandle, raison: &str) {
 }
 
 /// Le relais : la page a dessiné la scène de l'écran de démarrage, à la même horloge ; l'écran de démarrage se
-/// ferme, et rien ne change à l'écran.
+/// ferme, et rien ne change à l'écran. La page le redit à chaque mot de son titre : seul le premier compte.
+///
+/// (20/12, Léo : « un petit raté […] la fenêtre à l'intérieur, en plus petit, moins d'une seconde ») Sous Windows,
+/// la surface où WebView2 dessine la page est parfois encore ailleurs à cet instant (son journal du 20/12 : posée
+/// au coin de l'écran, la page se voyait décalée dans un rectangle plus petit, jusqu'à sa remise 240 ms plus tard).
+/// L'écran de démarrage reste donc devant elle jusqu'à ce qu'elle soit à sa place (`affichage`).
 fn relayer(handle: &AppHandle) {
     {
         let etat = etat(handle);
         let instant = ecoule(handle);
         let mut demarrage = etat.demarrage();
-        #[cfg(windows)]
-        if demarrage.page.is_none() {
-            affichage::veiller_sur_les_surfaces(handle, "au premier dessin de la page");
-        }
+        let premier = demarrage.page.is_none();
         demarrage.page.get_or_insert(instant);
         demarrage.relaye = true;
+        if !premier {
+            return;
+        }
     }
+    #[cfg(windows)]
+    {
+        affichage::veiller_sur_les_surfaces(handle, "au premier dessin de la page");
+        affichage::relayer_quand_la_page_se_voit(handle, fermer_l_ecran_de_demarrage);
+    }
+    #[cfg(not(windows))]
+    fermer_l_ecran_de_demarrage(handle);
+}
+
+/// L'écran de démarrage laisse la place à la page.
+fn fermer_l_ecran_de_demarrage(handle: &AppHandle) {
     if let Some(ecran) = handle.get_webview("splash") {
         let _ = ecran.close();
     }

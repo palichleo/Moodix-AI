@@ -3,7 +3,8 @@
 //! dessinée, jusqu'à ce qu'on la ferme.
 //!
 //! - La cause trouvée (16/12) : au démarrage, la surface où WebView2 dessine reste parfois à un pixel, ou posée
-//!   ailleurs. Elle est vérifiée dès que la page se dessine, et remise (`veiller_sur_les_surfaces`).
+//!   ailleurs. Elle est vérifiée dès que la page se dessine, et remise (`veiller_sur_les_surfaces`) ; l'écran de
+//!   démarrage reste devant la page jusqu'à ce qu'elle soit à sa place (`relayer_quand_la_page_se_voit`).
 //! - Chaque panne d'un processus de WebView2 (la carte saturée, un pilote qui plante) est notée au journal ; le
 //!   navigateur entier parti, les vues sont refaites, et une page dont le processus est parti est rechargée (sinon : la
 //!   page d'erreur d'Edge).
@@ -49,6 +50,9 @@ const SURFACES_DETAILLEES: u32 = 10;
 const LISERE: f64 = 16.0;
 /// Les vues refaites au plus tant de fois par lancement : au-delà, la carte ne s'en remet pas.
 const REFAITES: u32 = 5;
+/// Le relais : les surfaces regardées à cet écart ; l'écran de démarrage laisse la place au plus tard après ce temps.
+const RELAIS_SOUVENT: Duration = Duration::from_millis(30);
+const RELAIS_AU_PLUS: Duration = Duration::from_millis(1500);
 
 /// Les processus de cette vue sont écoutés : leur panne est notée, et réparée si elle la laisse vide.
 #[allow(unsafe_code, reason = "l'écoute de WebView2 est un appel du système")]
@@ -228,6 +232,82 @@ fn replacer(handle: &AppHandle) {
     std::thread::sleep(Duration::from_millis(50));
     // À la place qu'elles doivent avoir maintenant : la fenêtre a pu changer entre-temps.
     disposer_bientot(handle);
+}
+
+/// Ce que fait le relais après un regard aux surfaces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Relais {
+    /// L'écran de démarrage laisse la place.
+    Fermer,
+    /// Il reste devant la page, qui n'est pas encore à sa place.
+    Attendre,
+    /// Il reste devant elle pendant qu'elle est remise.
+    Remettre,
+}
+
+/// `de_suite` : les regards de suite qui ont vu une surface ailleurs que sur sa vue (0 : toutes à leur place) ;
+/// `ecoule` : depuis le début du relais. Vue deux fois de suite ailleurs, la surface est remise (une seule fois ne
+/// dit rien : elle suit peut-être encore un changement de taille), puis encore tous les six regards ; au bout de
+/// `RELAIS_AU_PLUS`, l'écran de démarrage laisse la place quoi qu'il en soit : la veille des surfaces continue.
+pub(super) fn relais_apres(de_suite: u32, ecoule: Duration) -> Relais {
+    if de_suite == 0 || ecoule >= RELAIS_AU_PLUS {
+        Relais::Fermer
+    } else if de_suite >= 2 && (de_suite - 2).is_multiple_of(6) {
+        Relais::Remettre
+    } else {
+        Relais::Attendre
+    }
+}
+
+/// Le relais (`fermer` : l'écran de démarrage laisse la place à la page) quand les surfaces de WebView2 sont sur leurs
+/// vues. Avant, l'écran de démarrage se fermait dès que la page avait dessiné la scène, et la veille des surfaces ne
+/// la regardait que 120 ms plus tard, deux fois de suite : une surface posée ailleurs se voyait tout ce temps. Derrière
+/// l'écran de démarrage, sa remise ne se voit pas.
+pub(super) fn relayer_quand_la_page_se_voit(handle: &AppHandle, fermer: fn(&AppHandle)) {
+    let handle = handle.clone();
+    std::thread::spawn(move || {
+        let debut = Instant::now();
+        let (mut de_suite, mut vue_ailleurs) = (0, false);
+        loop {
+            let ecarts = handle
+                .get_window("main")
+                .and_then(|fenetre| fenetre.hwnd().ok())
+                .map(|systeme| surfaces_de_travers(systeme.0 as isize))
+                .unwrap_or_default();
+            de_suite = if ecarts.is_empty() { 0 } else { de_suite + 1 };
+            match relais_apres(de_suite, debut.elapsed()) {
+                Relais::Fermer => break,
+                Relais::Attendre => {}
+                Relais::Remettre => {
+                    if !vue_ailleurs {
+                        let ecarts: Vec<String> = ecarts.iter().map(ToString::to_string).collect();
+                        tracing::warn!(
+                            "affichage : au relais, la surface d'une vue n'était pas à sa place ; elle est remise \
+                             derrière l'écran de démarrage ({})",
+                            ecarts.join(" ; ")
+                        );
+                    }
+                    vue_ailleurs = true;
+                    let etat = etat(&handle);
+                    let _seul = etat.regard.lock().unwrap_or_else(PoisonError::into_inner);
+                    replacer(&handle);
+                }
+            }
+            std::thread::sleep(RELAIS_SOUVENT);
+        }
+        if vue_ailleurs {
+            tracing::warn!(
+                "affichage : l'écran de démarrage a laissé la place {} ms après le relais{}",
+                debut.elapsed().as_millis(),
+                if de_suite == 0 {
+                    ", la page à sa place"
+                } else {
+                    ", la page toujours pas à sa place"
+                }
+            );
+        }
+        fermer(&handle);
+    });
 }
 
 /// Au démarrage, la surface de WebView2 reste parfois à un pixel, ou posée ailleurs (`surfaces_de_travers`) : vérifiée

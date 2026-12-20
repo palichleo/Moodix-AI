@@ -161,3 +161,28 @@ fn la_page_dit_ses_mots_par_son_titre_ceux_que_la_scene_dit() {
     assert_eq!(ECLIPSE, (23.0, 20.0, 18.0));
     assert_eq!((BARRE, BORD), (40.0, 5.0));
 }
+
+/// (20/12, « un petit raté durant le chargement […] la fenêtre à l'intérieur, en plus petit ») L'écran de démarrage ne
+/// laisse la place qu'à une page dont la surface est sur sa vue ; vue ailleurs deux fois de suite, elle est remise
+/// derrière lui ; jamais plus de 1,5 s d'attente.
+#[cfg(windows)]
+#[test]
+fn l_ecran_de_demarrage_reste_devant_une_page_pas_encore_a_sa_place() {
+    use super::affichage::{Relais, relais_apres};
+    let ms = Duration::from_millis;
+    // À sa place : le relais se fait aussitôt, comme avant.
+    assert_eq!(relais_apres(0, ms(0)), Relais::Fermer);
+    // Ailleurs une fois : il attend (elle suit peut-être un changement de taille).
+    assert_eq!(relais_apres(1, ms(0)), Relais::Attendre);
+    // Deux fois de suite : remise derrière l'écran de démarrage, puis tous les six regards.
+    assert_eq!(relais_apres(2, ms(60)), Relais::Remettre);
+    for de_suite in 3..8 {
+        assert_eq!(relais_apres(de_suite, ms(90)), Relais::Attendre);
+    }
+    assert_eq!(relais_apres(8, ms(240)), Relais::Remettre);
+    // Remise et à sa place : le relais se fait.
+    assert_eq!(relais_apres(0, ms(300)), Relais::Fermer);
+    // Jamais plus de 1,5 s devant elle : la veille des surfaces continue sans lui.
+    assert_eq!(relais_apres(5, ms(1499)), Relais::Attendre);
+    assert_eq!(relais_apres(5, ms(1500)), Relais::Fermer);
+}
