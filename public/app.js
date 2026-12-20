@@ -64,6 +64,7 @@ import { reflection } from './reflection.mjs';
 import { etapesDuTour, frise, penseesDuTour } from './frise.mjs';
 import { bilanDuTour, cote } from './bilan.mjs';
 import { chapitres } from './chapitres.mjs';
+import { panneauDuPlan } from './plan.mjs';
 import { filmSummary, saysGo, saysYes } from './studio-explain.mjs';
 import { outputActions } from './output-actions.mjs';
 import { put } from './take-tile.mjs';
@@ -1339,6 +1340,7 @@ function updateControls() {
   // (20/12) L'agent : la demande d'accord suit la conversation montrée, la puce Workspace le projet montré (et la
   // marque du service, le modèle choisi).
   state.agentAsk?.suivre();
+  state.plan?.suivre();
   state.workspace?.peindre?.();
   if (state.workspace && state.agentReadFor !== (state.projectId || 'inbox')) {
     state.agentReadFor = state.projectId || 'inbox';
@@ -4921,6 +4923,10 @@ const toursUI = {
   // tour `tourId`, retirée quand il n'en a plus (`demande` vide).
   accord: ({ tourId, talkId, demande }) =>
     demande ? state.agentAsk?.montrer({ tourId, talkId, demande }) : state.agentAsk?.retirer(tourId),
+  // (20/12) Le plan de travail du modèle, en haut à droite de la zone de lecture (plan.mjs) : celui de la réponse
+  // `tourId` pendant qu'elle se fait, retiré à sa fin (`taches` vide).
+  plan: ({ tourId, talkId, taches }) =>
+    taches?.length ? state.plan?.montrer({ tourId, talkId, taches }) : state.plan?.retirer(tourId),
   /**
    * A step of the application itself in a turn (the image of a character, then the replacement with it), shown as
    * a new take. The server leads the turn and reports any failure.
@@ -6545,6 +6551,9 @@ const contextMeter = setupContextMeter({
 // (20/12) The chapters of the conversation (chapitres.mjs): one stroke per exchange at the left of the reading area,
 // the one at its top long and amber; a click brings its exchange there. It follows the conversation by itself.
 $('chat-panel').append(chapitres({ node, zone: $('chat-area'), messages: $('messages') }).element);
+// (20/12) The work plan of the model (plan.mjs): at the top right of the reading area while the answer it plans runs.
+state.plan = panneauDuPlan({ node, zone: $('chat-area'), messages: $('messages'), montree: talkId => shownHere(talkId) });
+$('chat-panel').append(state.plan.element);
 setupCopy($('messages'), {
   announce: message => {
     $('live-status').textContent = message;

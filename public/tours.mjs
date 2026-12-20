@@ -30,6 +30,11 @@ function suivreLAccord(ui, { id, talkId, etat, tour }) {
   ui.accord({ tourId: id, talkId, demande: attendUnAccord({ ...tour, etat }) ? tour.attente : null });
 }
 
+/** Le plan de travail du modèle (plan.mjs) suit chaque état du tour : montré pendant la réponse, retiré à sa fin. */
+function suivreLePlan(ui, { id, talkId, etat, tour }) {
+  ui.plan?.({ tourId: id, talkId, taches: FINIS.includes(etat) ? null : tour?.taches });
+}
+
 /** Une étape de l'application elle-même pour un personnage (son image, puis le remplacement), pas une création du modèle. */
 const etapeDuPersonnage = request => Boolean(request?.requestId) && (request.purpose === 'character' || Boolean(request.scene));
 
@@ -124,6 +129,7 @@ export async function tourParLeServeur(t) {
       view.side?.montrer(evenement.tour?.bilan);
     } else view.steps?.montrer(evenement.tour?.etapes, etapeDite({ ...evenement.tour, etat: evenement.etat }));
     suivreLAccord(ui, { id, talkId, etat: evenement.etat, tour: evenement.tour });
+    suivreLePlan(ui, { id, talkId, etat: evenement.etat, tour: evenement.tour });
   };
   const arret = fil.ecouter('tour', evenement => {
     if (evenement.conversationId !== talkId || (id && evenement.id !== id)) return;
@@ -155,6 +161,7 @@ export async function tourParLeServeur(t) {
     if (typeof vue?.texte !== 'string') return;
     view.steps?.montrer(vue.etapes, etapeDite(vue));
     suivreLAccord(ui, { id, talkId, etat: vue.etat, tour: vue });
+    suivreLePlan(ui, { id, talkId, etat: vue.etat, tour: vue });
     output = vue.texte;
     reasoning = vue.raisonnement ?? '';
     const cut = callAt(output, CALL_WRITTEN, { open: true });
@@ -411,6 +418,7 @@ export async function tourParLeServeur(t) {
     modeleRevenu();
     verification?.abort();
     ui.accord({ tourId: id, demande: null });
+    ui.plan?.({ tourId: id, taches: null });
     arret();
     arretTrou();
     // Quelle que soit sa fin, plus rien ne bat sur la frise ; ses pensées ont leur texte entier.
@@ -462,6 +470,7 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
   };
   if (tour.note) view.note.textContent = tour.note;
   view.steps?.montrer(tour.etapes, etapeDite(tour));
+  suivreLePlan(ui, { id, talkId: conversationId, etat: tour.etat, tour });
   render();
   let verification = null,
     dernierePrise = null;
@@ -545,6 +554,7 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
           view.side?.montrer(evenement.tour?.bilan);
         } else view.steps?.montrer(evenement.tour?.etapes, etapeDite({ ...evenement.tour, etat: evenement.etat }));
         suivreLAccord(ui, { id, talkId: conversationId, etat: evenement.etat, tour: evenement.tour });
+        suivreLePlan(ui, { id, talkId: conversationId, etat: evenement.etat, tour: evenement.tour });
         // The verdict given elsewhere: the check here withdraws.
         if (evenement.etat !== 'attente') {
           verification?.abort();
@@ -577,6 +587,7 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
     signal?.removeEventListener('abort', stop);
     verification?.abort();
     ui.accord({ tourId: id, demande: null });
+    ui.plan?.({ tourId: id, taches: null });
     arret();
     arretTrou();
     view.steps?.finir();

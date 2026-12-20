@@ -15431,6 +15431,88 @@ body:not([data-view='chat']) .chat-chapters {
   }
 }
 
+/* ------------------------------------------------------------------ le plan de travail (20/12) */
+/* Maquette « Moodix 2 », MdAgent et MdCreation (public/plan.mjs). En haut à droite de la zone de lecture, à 28 px de
+   ses bords : un cadre de 220 px, fond sombre, bord fin, 13,5 px. Chaque étape a son point de 5 px : plein et gris
+   quand elle est faite (son texte gris et barré), blanc quand elle est en cours (son texte plus appuyé, un reflet y
+   passe), vide quand elle est à faire (son texte en gris secondaire). Le texte va à la ligne ; trop long, le plan
+   défile dans son cadre, sans barre. Seulement dans le Chat, comme les chapitres. */
+.chat-plan {
+  position: fixed;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 12px 14px;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid color-mix(in srgb, var(--text-1) 6%, transparent);
+  background: #13110f;
+  color: var(--text-2);
+  font: 400 13.5px/1.45 var(--font-ui);
+  scrollbar-width: none;
+}
+.chat-plan[hidden],
+.chat-plan.is-cramped,
+body:not([data-view='chat']) .chat-plan {
+  display: none;
+}
+.chat-plan-item {
+  display: flex;
+  gap: 9px;
+  min-width: 0;
+}
+.chat-plan-dot {
+  flex: none;
+  box-sizing: border-box;
+  width: 5px;
+  height: 5px;
+  margin-top: 7px;
+  border: 1px solid var(--text-3);
+  border-radius: 50%;
+}
+.chat-plan-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.chat-plan-item[data-etat='faite'] {
+  color: var(--text-3);
+}
+.chat-plan-item[data-etat='faite'] .chat-plan-dot {
+  margin-top: 8px;
+  border: 0;
+  background: var(--text-3);
+}
+.chat-plan-item[data-etat='faite'] .chat-plan-text {
+  text-decoration: line-through;
+}
+.chat-plan-item[data-etat='en-cours'] {
+  color: var(--text-1);
+  font-weight: 500;
+}
+.chat-plan-item[data-etat='en-cours'] .chat-plan-dot {
+  margin-top: 8px;
+  border: 0;
+  background: var(--text-1);
+}
+.chat-plan-item[data-etat='en-cours'] .chat-plan-text {
+  background: linear-gradient(90deg, var(--text-2) 0%, var(--text-2) 40%, #fff 50%, var(--text-2) 60%, var(--text-2) 100%);
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: turn-card-shine 1.8s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-plan-item[data-etat='en-cours'] .chat-plan-text {
+    animation: none;
+    background: none;
+    color: var(--text-1);
+  }
+}
+
 /* ------------------------------------------------------------------ au bout de la ligne de « MOODIX » (20/12) */
 /* Corrigé par Léo le 20/12 (public/bilan.mjs). À droite de la frise, au bout de la ligne de « MOODIX » : pendant que
    Moodix répond, les vitesses de son modèle, chacune après sa flèche de 11 px (vers le bas : ce qu'il lit ; vers le
