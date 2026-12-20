@@ -316,6 +316,12 @@ struct Conduite {
     suivi: Suivi,
     /// Le passage suivant part tel quel, sans contrôle de sa taille : l'allègement n'a rien trouvé à retirer.
     sans_controle: bool,
+    /// Un allègement forcé vient d'être fait après un refus du modèle (« contexte dépassé ») : un second refus arrête.
+    force: bool,
+    /// Les passages envoyés depuis le dernier allègement, et les allègements de suite où la place s'est remplie de
+    /// nouveau en un passage : deux, et le tour s'arrête au lieu de boucler.
+    envoyes_depuis: Option<u32>,
+    vite_plein: u32,
 }
 
 /// Démarre un tour ; son identifiant. Le message est écrit avec le tour, dans une seule transaction.
@@ -511,6 +517,9 @@ pub async fn commencer(
         passages: 0,
         suivi: Suivi::default(),
         sans_controle: false,
+        force: false,
+        envoyes_depuis: None,
+        vite_plein: 0,
     };
     // Le message et le tour écrits ensemble : le tour existe dès que le message est gardé.
     conduite.ecrire(EtatTour::Recu, None, true).await?;
@@ -1046,6 +1055,17 @@ impl Conduite {
             let mut sortie = match resultat {
                 Ok(sortie) => sortie,
                 Err(_) if annulation.est_annulee() => return Err(Arret::Arrete),
+                // Le modèle dit que la demande ne tient pas dans sa fenêtre : un allègement forcé, une fois, puis
+                // un nouvel essai ; refusée de nouveau, ou rien à alléger, le tour s'arrête et le dit.
+                Err(probleme) if crate::compaction::depassement::depasse(&probleme) => {
+                    tracing::warn!("Contexte dépassé : {}", probleme.texte());
+                    self.passages -= 1;
+                    if self.force || !self.alleger_de_force(budget).await? {
+                        return Err(Probleme::new(Code::CompactionImpossible).into());
+                    }
+                    self.force = true;
+                    continue;
+                }
                 Err(probleme) => {
                     // Le texte reçu jusque-là reste (la page le gardait), la ligne dit l'erreur.
                     return Err(Arret::Probleme {
@@ -1063,6 +1083,8 @@ impl Conduite {
                 }
                 continue;
             }
+            self.force = false;
+            self.envoyes_depuis = self.envoyes_depuis.map(|n| n + 1);
             self.suivi
                 .passage(sortie.estime, sortie.fixe_estime, sortie.mesure.entree);
             tracing::info!(
@@ -2002,6 +2024,9 @@ impl Boucle {
             passages: 0,
             suivi: Suivi::default(),
             sans_controle: false,
+            force: false,
+            envoyes_depuis: None,
+            vite_plein: 0,
         };
         let sans_suite = |messages: &mut Vec<Value>, appel: &str| {
             messages.retain(|message| {

@@ -59,6 +59,17 @@ pub fn calculer(connu: &Connu) -> Option<Budget> {
 }
 
 impl Budget {
+    /// Le budget d'un allègement forcé quand la fenêtre n'est pas connue : le modèle a refusé une demande de `taille`
+    /// jetons ; la cible en est la moitié.
+    pub fn force(taille: u64) -> Budget {
+        Budget {
+            place: taille,
+            seuil: taille / 2,
+            cible: taille / 2,
+            resume_max: (taille / 16).clamp(RESUME_MIN, RESUME_MAX),
+        }
+    }
+
     /// La prochaine demande, de `taille` jetons, demande-t-elle un allègement ?
     pub fn a_alleger(&self, taille: u64) -> bool {
         taille > self.seuil

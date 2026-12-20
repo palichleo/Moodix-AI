@@ -4,8 +4,9 @@
 
 use moodix_agent::compaction::alleger::{self, Allegement};
 use moodix_agent::compaction::budget::{self, Budget};
-use moodix_agent::compaction::estimation::OCTETS_PAR_JETON;
-use moodix_core::{Code, textes};
+use moodix_agent::compaction::estimation::{self, OCTETS_PAR_JETON};
+use moodix_agent::compaction::vue;
+use moodix_core::{Code, Probleme, textes};
 use moodix_store::etapes::Genre;
 
 use super::{Arret, Conduite};
@@ -77,8 +78,28 @@ impl Conduite {
         }
     }
 
-    /// Allège la conversation : la demande faisait `taille` jetons, au-delà du seuil de `budget`.
-    pub(super) async fn alleger(&mut self, taille: u64, budget: Budget) -> Result<(), Arret> {
+    /// Le modèle a refusé la demande (« contexte dépassé ») : un allègement forcé. Fenêtre connue, la demande la
+    /// dépassait au moins ; inconnue, la cible est la moitié de la demande. Rend s'il a pu alléger.
+    pub(super) async fn alleger_de_force(&mut self, budget: Option<Budget>) -> Result<bool, Arret> {
+        let suivi = self.suivi.connu(None, 0, 0, 0);
+        let estimee = self.suivi.corrige(estimation::messages(&vue::vue(&self.messages))) + suivi.fixe;
+        let taille = budget.map_or(estimee, |budget| estimee.max(budget.place + 1));
+        let budget = budget.unwrap_or_else(|| Budget::force(taille));
+        self.alleger(taille, budget).await
+    }
+
+    /// Allège la conversation : la demande faisait `taille` jetons, au-delà du seuil de `budget`. Rend s'il y avait
+    /// quelque chose à alléger. La place remplie de nouveau en un passage, deux fois de suite : le tour s'arrête.
+    pub(super) async fn alleger(&mut self, taille: u64, budget: Budget) -> Result<bool, Arret> {
+        let vite = matches!(self.envoyes_depuis, Some(envoyes) if envoyes <= 1);
+        self.vite_plein = if vite { self.vite_plein + 1 } else { 0 };
+        if self.vite_plein >= 2 {
+            tracing::warn!(
+                "Contexte de la conversation {} : plein de nouveau en un passage, deux fois de suite.",
+                self.vivant.conversation
+            );
+            return Err(Probleme::new(Code::CompactionImpossible).into());
+        }
         self.vivant.etape_commence(Genre::Allege, "");
         let effacables = self.effacables();
         let suivi = self.suivi.clone();
@@ -99,7 +120,7 @@ impl Conduite {
                 self.vivant.conversation,
                 budget.seuil
             );
-            return Ok(());
+            return Ok(false);
         }
         for (rang, marque) in &fait.marques {
             if let Some(message) = self.messages.get_mut(*rang).and_then(|m| m.as_object_mut()) {
@@ -107,6 +128,7 @@ impl Conduite {
             }
         }
         self.suivi.allegee();
+        self.envoyes_depuis = Some(0);
         let ligne = ligne(&fait);
         self.vivant.etape_finie(Some(&ligne));
         tracing::info!(
@@ -116,7 +138,7 @@ impl Conduite {
             budget.cible
         );
         self.ecrire(EtatTour::Modele, None, true).await?;
-        Ok(())
+        Ok(true)
     }
 }
 

@@ -73,3 +73,11 @@ fn on_allege_seulement_au_dela_du_seuil() {
     let premier = calculer(&connu(Some(65_536), 12_000, None)).expect("connue");
     assert_eq!(premier.seuil, 61_440 - 2_730.max(600 + premier.resume_max));
 }
+
+#[test]
+fn sans_fenetre_connue_un_refus_du_modele_vise_la_moitie_de_sa_demande() {
+    let force = Budget::force(40_000);
+    assert_eq!((force.place, force.seuil, force.cible), (40_000, 20_000, 20_000));
+    assert_eq!(force.resume_max, 2_500);
+    assert_eq!(Budget::force(0).resume_max, RESUME_MIN);
+}

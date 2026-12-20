@@ -61,6 +61,13 @@ impl Fournisseur for FauxModele {
                 reponses.remove(0)
             }
         };
+        // Une réponse `{"refus": texte}` : le moteur refuse la demande, comme llama.cpp quand elle déborde.
+        if let Some(texte) = morceaux.first().and_then(|m| m.get("refus")).and_then(Value::as_str) {
+            let probleme = Probleme::new(moodix_core::Code::MoteurRefuseRequete)
+                .avec("statut", 400)
+                .avec("texte", texte);
+            return async move { Err(Echec::dit(probleme)) }.boxed();
+        }
         async move {
             let flux: Flux = Box::pin(futures_util::stream::iter(
                 morceaux.into_iter().map(|m| Ok(Morceau::Json(m))).collect::<Vec<_>>(),
@@ -1387,4 +1394,124 @@ async fn une_conversation_qui_ne_deborde_pas_est_envoyee_au_caractere_pres_comme
     assert_eq!(recus[0], recus[1]);
     assert_eq!(recus[2], recus[3]);
     assert!(recus[0].contains("WORKSPACE"));
+}
+
+/// Le refus de llama.cpp quand la demande déborde de sa fenêtre.
+fn deborde() -> Vec<Value> {
+    vec![
+        json!({"refus": r#"{"error":{"code":400,"message":"the request exceeds the available context size, try increasing it","type":"exceed_context_size_error"}}"#}),
+    ]
+}
+
+fn ecrire_les_fichiers(monde: &Monde, noms: &[&str]) {
+    for nom in noms {
+        let lignes: String = (0..400)
+            .map(|i| format!("{nom} ligne {i} : du texte pour remplir\n"))
+            .collect();
+        std::fs::write(monde.workspace.path().join(nom), lignes).unwrap();
+    }
+}
+
+fn etapes_allege(gardes: &[Value]) -> Vec<Value> {
+    gardes
+        .iter()
+        .flat_map(|m| m.get("etapes").and_then(Value::as_array).into_iter().flatten())
+        .filter(|e| e["genre"] == "allege")
+        .cloned()
+        .collect()
+}
+
+async fn un_tour_qui_finit(monde: &Monde, mots: &str) -> Value {
+    let vue = monde.boucle.commencer(nouveau(mots)).await.unwrap();
+    let id = vue["id"].as_str().unwrap().to_string();
+    for _ in 0..300 {
+        let vue = monde.boucle.lire(&id).await.unwrap();
+        if vue["etat"] == "fini" || vue["etat"] == "echec" {
+            return vue;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("le tour ne finit pas : {}", monde.boucle.lire(&id).await.unwrap());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn un_modele_qui_refuse_une_demande_trop_longue_la_recoit_allegee() {
+    let lire = |chemin: &str| vec![appels(&[("read", json!({"path": chemin}))]), fin("tool_calls")];
+    // Sa fenêtre n'est pas connue : rien n'est allégé à l'avance ; son refus fait alléger, une fois, puis réessayer.
+    let monde = monde_a_fenetre(
+        vec![
+            lire("a.txt"),
+            lire("a.txt"),
+            lire("b.txt"),
+            deborde(),
+            vec![texte("Fini."), fin("stop")],
+        ],
+        None,
+        true,
+    );
+    ecrire_les_fichiers(&monde, &["a.txt", "b.txt"]);
+    let fini = un_tour_qui_finit(&monde, "Lis a.txt et b.txt.").await;
+    assert_eq!(fini["etat"], "fini", "{fini}");
+    let recus = monde.modele.recus.lock().unwrap().clone();
+    assert_eq!(recus.len(), 5);
+    // Refusée, la même demande repart allégée : la première lecture de a.txt, couverte, n'y est plus.
+    let refusee = recus[3]["messages"].as_array().unwrap();
+    let reprise = recus[4]["messages"].as_array().unwrap();
+    assert_eq!(refusee.len(), reprise.len());
+    let premiere = |lus: &[Value]| {
+        lus.iter()
+            .find(|m| m["tool_call_id"] == "call_0" && m["role"] == "tool")
+            .unwrap()["content"]
+            .clone()
+    };
+    assert!(premiere(refusee).as_str().unwrap().contains("a.txt ligne 0"));
+    assert_eq!(
+        premiere(reprise),
+        moodix_agent::compaction::niveau_un::couverte("a.txt")
+    );
+    assert_eq!(etapes_allege(&messages(&monde).await).len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn rien_a_alleger_ou_un_second_refus_et_le_tour_s_arrete_en_le_disant() {
+    let phrase = moodix_core::textes::texte(moodix_core::Code::CompactionImpossible, &[]);
+    // Une simple question refusée : rien à alléger.
+    let monde = monde_a_fenetre(vec![deborde()], None, true);
+    let fini = un_tour_qui_finit(&monde, "Bonjour.").await;
+    assert_eq!(fini["etat"], "echec", "{fini}");
+    assert_eq!(fini["fin"]["erreur"], phrase);
+    assert_eq!(monde.modele.recus.lock().unwrap().len(), 1);
+    // Allégée puis refusée encore : le tour s'arrête au lieu de recommencer.
+    let lire = |chemin: &str| vec![appels(&[("read", json!({"path": chemin}))]), fin("tool_calls")];
+    let monde = monde_a_fenetre(vec![lire("a.txt"), lire("a.txt"), deborde(), deborde()], None, true);
+    ecrire_les_fichiers(&monde, &["a.txt"]);
+    let fini = un_tour_qui_finit(&monde, "Lis a.txt.").await;
+    assert_eq!(fini["etat"], "echec", "{fini}");
+    assert_eq!(fini["fin"]["erreur"], phrase);
+    assert_eq!(monde.modele.recus.lock().unwrap().len(), 4);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn une_place_qui_se_remplit_en_un_passage_deux_fois_de_suite_arrete_le_tour() {
+    let lire = |chemin: &str| vec![appels(&[("read", json!({"path": chemin}))]), fin("tool_calls")];
+    let noms = ["a.txt", "b.txt", "c.txt", "d.txt", "e.txt", "f.txt"];
+    // Ce que la demande a de fixe (consignes et outils), mesuré sur un premier tour sans fenêtre connue.
+    let essai = monde_a_fenetre(vec![vec![texte("Oui."), fin("stop")]], None, true);
+    un_tour(&essai, "Bonjour.").await;
+    let fixe = moodix_agent::compaction::estimation::fixe(&essai.modele.recus.lock().unwrap()[0]);
+    // Une fenêtre où chaque lecture remplit la moitié libre : chaque allègement est suivi d'un autre au passage suivant.
+    let monde = monde_a_fenetre(
+        noms.iter().map(|nom| lire(nom)).collect(),
+        Some(fixe + 8_000 + 4_096),
+        true,
+    );
+    ecrire_les_fichiers(&monde, &noms);
+    let fini = un_tour_qui_finit(&monde, "Lis tous les fichiers.").await;
+    assert_eq!(fini["etat"], "echec", "{fini}");
+    assert_eq!(
+        fini["fin"]["erreur"],
+        moodix_core::textes::texte(moodix_core::Code::CompactionImpossible, &[])
+    );
+    // Deux allègements faits, le troisième ne l'est pas : le tour s'arrête et le dit.
+    assert_eq!(etapes_allege(&messages(&monde).await).len(), 2);
 }
