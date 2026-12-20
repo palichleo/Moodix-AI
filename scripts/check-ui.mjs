@@ -9722,6 +9722,14 @@ try {
       };
     }`,
   });
+  // (Léo le 20/12) The column of the filters of the Archives is folded at first (library.mjs, setupFiltersFold): the
+  // steps that use its filters find it unfolded, as someone who unfolded it once (kept by the browser); its fold has its
+  // own steps (« Archives : les filtres se replient… »).
+  await send('Page.addScriptToEvaluateOnNewDocument', {
+    source: `try {
+      if (localStorage.getItem('moodix.archives.filtres') === null) localStorage.setItem('moodix.archives.filtres', 'ouverts');
+    } catch {}`,
+  });
   if (PERF) await send('Performance.enable');
   await size(1280);
   await send('Page.navigate', { url: app.url + '/' });
@@ -10502,6 +10510,36 @@ try {
       && !!document.querySelector('#library-view > .library-filters #library-search')
       && (!document.getElementById('library-empty').hidden
         || document.getElementById('library-grid').childElementCount > 0)`), { soon: true });
+  // (Léo le 20/12) The column of the filters folds by its small button at the right of « FILTRES » and unfolds, kept
+  // by the browser; folded, its head alone, and a dot on the button while a filter is on (here, words searched).
+  const searched = words =>
+    js(`(() => { const field = document.getElementById('library-search'); field.value = ${JSON.stringify(words)};
+      field.dispatchEvent(new Event('input')); return true; })()`);
+  await run('Archives : les filtres se replient par leur bouton, un point dit qu’un filtre est actif', async () => {
+    await searched('zzz');
+    return click('#library-filters-fold');
+  }, () =>
+    js(`(() => {
+      const panel = document.getElementById('library-filters'), button = document.getElementById('library-filters-fold'),
+        head = panel.querySelector('.library-filters-head').getBoundingClientRect(), title = document.getElementById('library-filters-title').getBoundingClientRect(),
+        mark = button.getBoundingClientRect();
+      return panel.hasAttribute('data-folded') && button.getAttribute('aria-expanded') === 'false' &&
+        button.getAttribute('aria-label') === 'Déplier les filtres : un filtre est actif' &&
+        getComputedStyle(button, '::after').content !== 'none' &&
+        getComputedStyle(document.getElementById('library-sections')).display === 'none' &&
+        getComputedStyle(panel.querySelector('.library-find')).display === 'none' &&
+        panel.getBoundingClientRect().width < 200 && mark.left >= title.right && mark.right <= head.right + 0.5 &&
+        localStorage.getItem('moodix.archives.filtres') === null && document.documentElement.scrollWidth <= innerWidth + 1;
+    })()`), { soon: true });
+  await run('Archives : les filtres se déplient', async () => {
+    await click('#library-filters-fold');
+    return searched('');
+  }, () =>
+    js(`!document.getElementById('library-filters').hasAttribute('data-folded') &&
+      document.getElementById('library-filters-fold').getAttribute('aria-expanded') === 'true' &&
+      document.getElementById('library-filters-fold').getAttribute('aria-label') === 'Replier les filtres' &&
+      getComputedStyle(document.getElementById('library-sections')).display !== 'none' &&
+      localStorage.getItem('moodix.archives.filtres') === 'ouverts'`), { soon: true });
   const line = (section, value) => `#library-sections [data-section="${section}"] [data-value="${value}"]`;
   await run('type Vidéos', () => click(line('kinds', 'video')), () =>
     js(`document.querySelector('${line('kinds', 'video')}')?.getAttribute('aria-checked') === 'true'

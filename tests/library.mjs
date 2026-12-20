@@ -18,6 +18,8 @@ import {
   pilesOf,
   rowOf,
   setupLibrary,
+  setupFiltersFold,
+  FOLD_KEY,
 } from '../public/library.mjs';
 import { deleteWords, montageWords } from '../public/take-delete.mjs';
 import { filmStrip, completeStrip, stripRatio } from '../public/reel-pictures.mjs';
@@ -273,4 +275,48 @@ test('(0.6.624) a row with the tries of a pile unfolded has room under it for th
   assert.equal(height, 197 + 160);
   // At the end of the sheet too.
   assert.equal(justify([{ ratio: 1, foot: 22 }], 400).height, 182);
+});
+
+test('(Léo le 20/12) la colonne des filtres se replie et se déplie par son bouton : repliée au départ, gardée, un point quand un filtre est actif', () => {
+  const kept = new Map(),
+    storage = { getItem: key => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, String(value)), removeItem: key => kept.delete(key) };
+  const element = () => ({
+    dataset: {},
+    attributes: {},
+    setAttribute(name, value) {
+      this.attributes[name] = String(value);
+    },
+    getAttribute(name) {
+      return this.attributes[name] ?? null;
+    },
+  });
+  let on = false;
+  const panel = element(),
+    button = element(),
+    fold = setupFiltersFold({ panel, button, storage, active: () => on });
+  // Repliée au départ : la tête seule ; le bouton dit qu'il déplie.
+  assert.equal(panel.dataset.folded, '');
+  assert.equal(fold.open(), false);
+  assert.deepEqual([button.getAttribute('aria-expanded'), button.getAttribute('aria-label'), button.dataset.tip], ['false', 'Déplier les filtres', 'Déplier les filtres']);
+  assert.equal('active' in button.dataset, false);
+  // Un filtre actif, repliée : le point, et le bouton le dit.
+  on = true;
+  fold.paint();
+  assert.equal(button.dataset.active, '');
+  assert.equal(button.getAttribute('aria-label'), 'Déplier les filtres : un filtre est actif');
+  // Dépliée par le bouton : gardée par le navigateur.
+  button.onclick();
+  assert.equal('folded' in panel.dataset, false);
+  assert.deepEqual([button.getAttribute('aria-expanded'), button.getAttribute('aria-label')], ['true', 'Replier les filtres']);
+  assert.equal(kept.get(FOLD_KEY), 'ouverts');
+  // Une autre ouverture de la page la retrouve dépliée ; repliée de nouveau, plus rien n'est gardé.
+  const again = setupFiltersFold({ panel: element(), button: element(), storage });
+  assert.equal(again.open(), true);
+  button.onclick();
+  assert.equal(panel.dataset.folded, '');
+  assert.equal(kept.has(FOLD_KEY), false);
+  // Un navigateur qui ne garde rien : repliée, et rien ne casse.
+  const refuses = { getItem() { throw Error('non'); }, setItem() { throw Error('non'); }, removeItem() { throw Error('non'); } },
+    sans = setupFiltersFold({ panel: element(), button: element(), storage: refuses });
+  assert.equal(sans.open(), false);
 });

@@ -410,6 +410,46 @@ export function layoutSheet(items, width, row = ROW) {
   return { lines, height, width, row, byKey, size: position };
 }
 
+/**
+ * (Léo le 20/12 : « qu'on puisse replier la petite barre des filtres […] Et que par défaut, elle soit repliée. Avec un
+ * petit bouton à droite de filtre ») The column of the filters of the Archives folds and unfolds by the small button
+ * at the right of « FILTRES » (`button`): folded at first, then as it was left, kept by the browser (FOLD_KEY) as the
+ * height of the rows is. Folded, only its head stays (moodix.css, `data-folded` on `panel`), and a dot on the
+ * button says that a filter is on (`active()`). `paint()`: what it says, again, after a filter changed.
+ */
+export const FOLD_KEY = 'moodix.archives.filtres';
+export function setupFiltersFold({ panel, button, storage = globalThis.localStorage, active = () => false }) {
+  let open = false;
+  try {
+    open = storage?.getItem?.(FOLD_KEY) === 'ouverts';
+  } catch {
+    // A browser that keeps nothing: folded, as at first.
+  }
+  function paint() {
+    const on = active(),
+      said = open ? 'Replier les filtres' : on ? 'Déplier les filtres : un filtre est actif' : 'Déplier les filtres';
+    if (open) delete panel.dataset.folded;
+    else panel.dataset.folded = '';
+    if (on) button.dataset.active = '';
+    else delete button.dataset.active;
+    button.setAttribute('aria-expanded', String(open));
+    button.setAttribute('aria-label', said);
+    button.dataset.tip = said;
+  }
+  button.onclick = () => {
+    open = !open;
+    try {
+      if (open) storage?.setItem?.(FOLD_KEY, 'ouverts');
+      else storage?.removeItem?.(FOLD_KEY);
+    } catch {
+      // Not kept: the choice lasts as long as the page.
+    }
+    paint();
+  };
+  paint();
+  return { paint, open: () => open };
+}
+
 export function setupLibrary({
   $,
   state,
@@ -475,11 +515,14 @@ export function setupLibrary({
     // (0.6.937) The numbers of the panel, as last drawn: what the panel of the bar says of the projects and conversations.
     seenCounts = null;
   // (0.6.830) The height of the rows of the sheet, as the cursor left it.
-  let row = rowOf(recall(ZOOM_KEY));
+  let row = rowOf(recall(ZOOM_KEY)),
+    // (Léo le 20/12) The fold of the column of the filters (setupFiltersFold), once `active` is known.
+    filtersFold = null;
   const search = $('library-search');
   search.oninput = () => {
     choice.unask();
     paintGrid();
+    filtersFold?.paint();
   };
   search.onkeydown = event => {
     if (event.key !== 'Escape' || !search.value) return;
@@ -683,6 +726,8 @@ export function setupLibrary({
   }
   /** Whether a filter is on: a section not at « Tout », or words searched. */
   const active = () => SECTION_IDS.some(id => filter[id]) || Boolean(search.value.trim());
+  // (Léo le 20/12) The column folds by the button at the right of « FILTRES »: folded at first.
+  filtersFold = setupFiltersFold({ panel: $('library-filters'), button: $('library-filters-fold'), storage, active });
   // « Tout remettre »: every section « Tout », (0.6.830) the three lines of AVIS lit, no search; the focus on the
   // search (the button goes).
   reset.onclick = () => {
@@ -770,6 +815,7 @@ export function setupLibrary({
     ]);
     paintThread(order);
     reset.hidden = !active();
+    filtersFold?.paint();
   }
   /** (0.6.625) What the page is told: the project shown when only one is (the logo opens a chat in it). */
   const summary = () => ({ project: filter.projects?.size === 1 ? [...filter.projects][0] : 'all' });

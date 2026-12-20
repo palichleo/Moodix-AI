@@ -8835,6 +8835,61 @@ body[data-view='library'] .library-view {
 .library-reset[hidden] {
   display: none;
 }
+/* (Léo le 20/12 : « qu'on puisse replier la petite barre des filtres […] par défaut, elle soit repliée ») Its small
+   button at the right of « FILTRES » (library.mjs, setupFiltersFold): its chevron to the left when it is unfolded, to
+   the right when folded. Folded, the column keeps its head alone, as narrow as it, and the sheet takes the room; a dot
+   on the button says that a filter is on. */
+.library-filters-fold {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: none;
+  box-shadow: none;
+  color: var(--text-3);
+}
+.library-filters-fold:hover {
+  color: var(--text-1);
+}
+.library-filters-fold svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transform: rotate(180deg);
+}
+.library-filters[data-folded] .library-filters-fold svg {
+  transform: none;
+}
+.library-filters[data-folded] .library-filters-fold[data-active]::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  right: 2px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #eee8de;
+}
+.library-filters[data-folded] :is(.library-find, .library-sections, .library-reset) {
+  display: none;
+}
+.library-filters[data-folded] .library-filters-title {
+  flex: none;
+}
+#library-view:has(> .library-filters[data-folded]) {
+  grid-template-columns: max-content minmax(0, 1fr);
+}
 .library-find {
   flex: none;
   box-sizing: border-box;
