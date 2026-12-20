@@ -197,22 +197,27 @@ test('chaque pensée retrouve son texte par son début, dans l’ordre du tour',
   assert.deepEqual(avecLeursTextes([pense], undefined), [pense]);
 });
 
-test('pendant le tour : sous la ligne de « MOODIX », l’étape en cours bat et s’allonge, un trait pâle dit ce qui reste à venir', () => {
-  const { suite, horloge, traits, replies } = monter();
+test('pendant le tour : sur la ligne de « MOODIX » (21/12), l’étape en cours bat et s’allonge, un trait pâle dit ce qui reste à venir ; la liste s’ouvre déjà', () => {
+  const { suite, horloge, replies: traits, rangs } = monter();
   // Le serveur dit le tour sans étape encore : rien à montrer.
   suite.montrer([], null);
-  assert.equal(suite.element.hidden, true);
+  assert.equal(suite.pli.hidden, true);
   // Il attend l'accord depuis trois secondes (la page arrive en cours de route).
   horloge.a = 10_000;
   suite.montrer([pense], { genre: 'attend', ms: 3000, resume: 'Krea 2' });
-  assert.equal(suite.element.hidden, false);
-  assert.ok(suite.pli.hidden && suite.liste.hidden, 'ni chevron ni liste tant qu’il se fait');
+  // Rien sous la ligne de « MOODIX » : la frise est sur elle, après son chevron, dès le premier trait.
+  assert.ok(suite.element.hidden && !suite.pli.hidden && suite.liste.hidden);
   assert.deepEqual(traits(), [
     ['turn-step', 'pense', '4000'],
     ['turn-step', 'attend', '3000'],
     ['turn-step-ahead', '', '2000'],
   ]);
-  assert.ok('data-current' in suite.element.children[1].attributes);
+  assert.ok('data-current' in suite.pli.children[1].children[1].attributes);
+  // La liste se déplie pendant le tour : les étapes finies, puis celle en cours, à son temps.
+  suite.pli.onclick();
+  assert.equal(suite.liste.hidden, false);
+  assert.deepEqual(rangs().map(rang => [rang[1], rang[3]]), [['Pense', '4 s'], ['Attend', '3 s']]);
+  suite.pli.onclick();
   horloge.a = 16_000;
   horloge.battre();
   assert.equal(traits()[1][2], '9000');
@@ -224,10 +229,10 @@ test('pendant le tour : sous la ligne de « MOODIX », l’étape en cours bat e
   suite.montrer([pense, attend, genere], null);
   assert.equal(horloge.battre, null);
   assert.deepEqual(traits().map(trait => trait[0]), ['turn-step', 'turn-step', 'turn-step', 'turn-step-ahead']);
-  // La fin du tour : ses étapes repliées sur la ligne de « MOODIX », sans trait à venir.
+  // La fin du tour : ses étapes sur la ligne de « MOODIX », sans trait à venir.
   suite.finir([pense, attend, genere]);
   assert.ok(suite.element.hidden && !suite.pli.hidden);
-  assert.deepEqual(replies().map(trait => trait[1]), ['pense', 'attend', 'genere']);
+  assert.deepEqual(traits().map(trait => trait[1]), ['pense', 'attend', 'genere']);
 });
 
 test('sous la frise, la carte de l’étape en cours : son signe, son verbe, ce qu’elle vise, son temps ; une pensée n’en a pas', () => {
@@ -269,11 +274,87 @@ test('sous la frise, la carte de l’étape en cours : son signe, son verbe, ce 
   assert.equal(cibleDite({ genre: 'genere', resume: 'Krea 2', nombre: 3 }), '3 × Krea 2');
 });
 
+test('une commande de l’agent a son bloc dans le corps, posé à sa place quand elle commence, qui reste ; pas de carte', () => {
+  const places = [];
+  const horloge = { a: 0, battre: null };
+  const suite = frise({
+    node,
+    icon: nom => node('svg', 'i-' + nom),
+    now: () => horloge.a,
+    every: run => {
+      horloge.battre = run;
+      return () => (horloge.battre = null);
+    },
+    placer: bloc => places.push(bloc),
+  });
+  const bloc = rang => {
+    const [entete, ligne] = suite.blocs()[rang].children,
+      [signe, verbe, temps] = entete.children;
+    return [signe.children[0].className, verbe.textContent, ligne.tag, ligne.textContent, temps.textContent, 'data-current' in suite.blocs()[rang].attributes];
+  };
+  const find = { genre: 'commande', ms: 0, resume: 'find . -name "*.png" | head' };
+  // Elle commence : son bloc est posé une fois, là où la réponse en est ; la carte se tait.
+  horloge.a = 1000;
+  suite.montrer([pense], find);
+  assert.equal(places.length, 1);
+  assert.equal(places[0], suite.blocs()[0]);
+  assert.equal(suite.blocs()[0].attributes['aria-label'], 'Commande');
+  assert.deepEqual(bloc(0), ['i-terminal', 'Lance', 'pre', 'find . -name "*.png" | head', '< 1 s', true]);
+  assert.equal(suite.carte.hidden, true);
+  horloge.a = 4000;
+  horloge.battre();
+  assert.equal(bloc(0)[4], '3 s', 'son temps avance');
+  // Une commande qui attend votre accord n'est pas lancée : son bloc s'en va, et revient une fois l'accord donné.
+  const retires = [];
+  suite.montrer([pense, { ...find, ms: 3200 }], { genre: 'commande', ms: 0, resume: 'rm a' });
+  suite.blocs()[1].remove = () => retires.push('rm a');
+  suite.montrer([pense, { ...find, ms: 3200 }], { genre: 'attend', ms: 0, resume: 'rm a', accord: true });
+  assert.deepEqual(retires, ['rm a']);
+  assert.equal(suite.blocs().length, 1);
+  // Refusée : la suivante prend la place suivante, pas celle d'une autre.
+  // Finie : elle garde son temps ; une deuxième a son propre bloc, posé après.
+  const finie = { ...find, ms: 3200 };
+  suite.montrer([pense, finie], { genre: 'commande', ms: 0, resume: 'ls' });
+  assert.equal(places.length, 3);
+  assert.deepEqual(bloc(0).slice(3), ['find . -name "*.png" | head', '3 s', false]);
+  assert.deepEqual(bloc(1).slice(3), ['ls', '< 1 s', true]);
+  // Le tour arrêté pendant la seconde : un état sans elle ne retire pas son bloc (seule l'attente d'un accord le fait) ;
+  // à la fin, il reste et le dit.
+  horloge.a = 6000;
+  horloge.battre();
+  suite.montrer([pense, finie], null);
+  assert.equal(suite.blocs().length, 2);
+  suite.finir([pense, finie]);
+  assert.equal(places.length, 3, 'rien de ce qui a été lancé ne disparaît');
+  assert.deepEqual(bloc(0).slice(3), ['find . -name "*.png" | head', '3 s', false]);
+  assert.deepEqual(bloc(1).slice(3), ['ls', 'arrêtée · 2 s', false]);
+  // Relue dans sa conversation, la frise ne pose aucun bloc (la page les refait d'après les appels gardés).
+  const relue = frise({ node, placer: bloc => places.push(bloc) });
+  relue.finir([pense, finie]);
+  assert.equal(relue.blocs().length, 0);
+});
+
+test('pendant le tour, la liste donne les réflexions entières, celle en cours comprise', () => {
+  const { suite, rangs } = monter();
+  suite.montrer([{ genre: 'pense', ms: 2000, resume: 'Je regarde.' }], null);
+  suite.pensees(['Je regarde.\nPuis je cherche.']);
+  suite.pli.onclick();
+  const mots = suite.liste.children[0].children[2];
+  assert.equal(mots.tag, 'button');
+  assert.deepEqual(mots.children.map(part => part.textContent), ['Je regarde.', 'Puis je cherche.']);
+  // Ouverte, elle le reste quand l'étape en cours avance.
+  mots.onclick();
+  suite.montrer([{ genre: 'pense', ms: 2000, resume: 'Je regarde.' }], { genre: 'lit', ms: 100, resume: 'a.txt' });
+  assert.equal(suite.liste.children[0].children[2], mots);
+  assert.equal(mots.attributes['aria-expanded'], 'true');
+  assert.deepEqual(rangs().map(rang => rang[1]), ['Pense', 'Lit']);
+});
+
 test('entre deux états, la page ouvre une pensée quand la réflexion commence et la ferme à ses mots', () => {
-  const { suite, horloge, traits } = monter();
+  const { suite, horloge, replies: traits } = monter();
   // Un serveur qui ne dit pas les étapes : aucune pensée n'est inventée.
   suite.pense();
-  assert.equal(suite.element.hidden, true);
+  assert.equal(suite.pli.hidden, true);
   suite.montrer([], null);
   horloge.a = 1000;
   suite.pense();

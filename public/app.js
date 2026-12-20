@@ -62,6 +62,7 @@ import { missingFileCard } from './missing-file.mjs';
 import { askMenu, setupGlassSelects } from './glass-menu.mjs';
 import { reflection } from './reflection.mjs';
 import { etapesDuTour, frise, penseesDuTour } from './frise.mjs';
+import { blocDeCommande, commandeDeLAppel, pasLancee } from './commandes.mjs';
 import { bilanDuTour, cote } from './bilan.mjs';
 import { chapitres } from './chapitres.mjs';
 import { panneauDuPlan } from './plan.mjs';
@@ -975,7 +976,9 @@ function renderTranscript(messages, incomplete = false, { waiting = null } = {})
   // Every tool other than the local readers is a generation verb, including names used by older versions.
   const isGeneration = call => Boolean(call.function?.name) && !call.function.name.startsWith('local_');
   const views = new Map();
-  let reply = null;
+  let reply = null,
+    // The commands of the turn read back, in order: the time each took (the frise keeps it).
+    commands = [];
   for (const [index, message] of messages.entries()) {
     if (message.internal || message.role === 'tool') continue;
     if (message.role === 'user') {
@@ -986,6 +989,7 @@ function renderTranscript(messages, incomplete = false, { waiting = null } = {})
       const view = assistantMessage(reply);
       // The steps kept with the messages of its turn: its frise, as it was at its end. None for a turn of before.
       if (!reply) view.steps.finir(etapesDuTour(messages, index), penseesDuTour(messages, index));
+      if (!reply) commands = etapesDuTour(messages, index).filter(etape => etape?.genre === 'commande');
       // What it took, kept with its last message: under its answer.
       if (!reply) view.side.montrer(bilanDuTour(messages, index));
       reply = view;
@@ -1047,6 +1051,16 @@ function renderTranscript(messages, incomplete = false, { waiting = null } = {})
           else if (data?.status === 'cancelled' && data.unanswered === true && text && !made)
             view.generations.append(node('p', 'proposal-cancelled', 'Proposition restée sans réponse.'));
         } catch {}
+      }
+      // The commands it ran, under its words, as they were while it answered (commandes.mjs): not one it was refused.
+      for (const call of message.tool_calls ?? []) {
+        const command = commandeDeLAppel(call),
+          result = messages.find(other => other?.role === 'tool' && other.tool_call_id === call.id)?.content;
+        if (!command || pasLancee(result)) continue;
+        const step = commands.shift(),
+          block = blocDeCommande({ node, icon });
+        block.dire({ commande: command, ms: step?.ms ?? null, arretee: !step });
+        view.placer(block.element);
       }
       if (view.thought) view.thought.restore(message.reasoning_content || '', message.reasoning_seconds);
       else {
@@ -3601,31 +3615,29 @@ function assistantMessage(parent = null, host = null) {
     header.append(avatar, node('span', 'message-name', 'Moodix'));
     article.append(header);
   }
-  // The steps of its turn (frise.mjs), for the whole turn: one line of strokes under the signature while it goes on,
-  // and under it the card of the step under way; at its end, folded on the line of the signature after a chevron,
-  // and their list under it when unfolded.
+  // The steps of its turn (frise.mjs), for the whole turn, on the line of the signature after a chevron, while it
+  // goes on as after (Léo, 21/12: nothing under that line, not even while it thinks); their list under it when
+  // unfolded, every reflection in it. The card of the step under way at the bottom of the answer; the block of a
+  // command where the answer is when it starts (commandes.mjs), which stays.
   // (Unfolded, the thread stays where it is: the line clicked must not leave the pointer.)
-  const steps = parent?.steps ?? frise({ node, icon });
+  // Where the answer is: at the end of its message, above the card of the step under way.
+  const placer = bloc =>
+    steps.carte.parentNode === article ? article.insertBefore(bloc, steps.carte) : article.append(bloc);
+  const steps = parent?.steps ?? frise({ node, icon, placer });
   if (!parent) {
     header.append(steps.pli);
-    article.append(steps.element, steps.carte, steps.liste);
+    article.append(steps.liste);
   }
-  // Its reflection (reflection.mjs; reflexion-maquette.md): « · RÉFLEXION 3 S » on the line of the
-  // signature, its text under it. A later step of the same turn has its label on a line of its own.
+  // Its reflection (reflection.mjs) is followed but no longer shown (Léo, 21/12: no « Réflexion » anywhere): its
+  // text is in the list of the steps.
   const thought = reflection({ node, onChange: () => scrollToBottom() }),
     reasoning = thought.element,
     summary = thought.label,
     thoughts = thought.content;
-  if (header) header.append(summary);
   // At the end of that line, right of the frise (bilan.mjs): the speeds of the model while it answers, then the
   // time the answer took.
   const side = parent?.side ?? cote({ node, icon });
   if (header) header.append(side.element);
-  else {
-    const line = node('div', 'reasoning-line');
-    line.append(summary);
-    article.append(line);
-  }
   const body = node('div', 'message-body');
   const note = node('div', 'message-note');
   // The cards of a step go under its words (17/11: a video proposed after a reference was read
@@ -3634,9 +3646,9 @@ function assistantMessage(parent = null, host = null) {
   const kept = parent && !parent.generations.children?.length ? parent.generations : null,
     generations = kept || node('div', 'generation-grid');
   kept?.remove?.();
-  article.append(reasoning, body, note, generations);
+  article.append(body, note, generations, steps.carte);
   if (!parent) (host ?? $('messages')).append(article);
-  return { article, reasoning, summary, thoughts, thought, steps, side, body, note, generations };
+  return { article, reasoning, summary, thoughts, thought, steps, side, body, note, generations, placer };
 }
 
 /** The creations of the project of the conversation open, the newest first (as the Studio reads them). */
@@ -5099,8 +5111,18 @@ async function followServerTurn(id, tour, views = null) {
  * back in the box left out, as when it is opened), and a film laid meanwhile keeps its result.
  */
 async function keptByServer(talkId, { output, reasoning, usedTool, nothing, complete, view, text, images, videos }) {
-  if (usedTool && !output && !reasoning && !nothing && !view.generation && !view.silent)
-    view.body.replaceChildren(node('div', 'text-block', complete ? 'Aucune réponse finale reçue.' : 'Opération interrompue.'));
+  // (21/12) How it ended goes at the end of the answer, under the block of a command it ran (commandes.mjs).
+  const atTheEnd = item => {
+    if (!view.placer) return view.body.append(item);
+    const words = node('div', 'message-body');
+    words.append(item);
+    view.placer(words);
+  };
+  if (usedTool && !output && !reasoning && !nothing && !view.generation && !view.silent) {
+    view.body.replaceChildren();
+    atTheEnd(node('div', 'text-block', complete ? 'Aucune réponse finale reçue.' : 'Opération interrompue.'));
+  }
+  if (view.placer && view.note?.textContent) view.placer(view.note);
   if (!state.saveHistory) return;
   let kept;
   try {

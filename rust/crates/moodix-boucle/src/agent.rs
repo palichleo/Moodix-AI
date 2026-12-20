@@ -44,6 +44,19 @@ pub fn outil_vise(boite: &Boite, nom: &str) -> Option<String> {
     boite.trouver(nom).map(|outil| outil.spec().nom.clone())
 }
 
+/// Ce que vise l'appel `nom(ecrit)` (le chemin, le motif, la commande), dit avant qu'il ne parte : la page le montre
+/// pendant qu'il se fait (21/12 : le bloc d'une commande la dit dès qu'elle commence). Vide quand l'appel est mal
+/// formé : l'outil le dira au modèle.
+pub fn vise(boite: &Boite, nom: &str, ecrit: &str) -> String {
+    let Some(outil) = boite.trouver(nom) else {
+        return String::new();
+    };
+    moodix_outils::arguments::lire(ecrit)
+        .and_then(|saisis| moodix_outils::arguments::reparer(saisis, &outil.spec().parametres))
+        .map(|saisis| outil.decrire(&saisis))
+        .unwrap_or_default()
+}
+
 /// L'étape d'un appel d'agent, d'après son outil ; rien pour le plan, qui se montre à part et n'est pas une étape.
 pub fn genre(outil: &str) -> Option<Genre> {
     match outil {
@@ -101,6 +114,22 @@ mod essais {
         );
         assert_eq!(outil_vise(&boite, "bash").as_deref(), Some("shell"));
         assert_eq!(outil_vise(&boite, "create_image"), None);
+    }
+
+    #[test]
+    fn ce_que_vise_un_appel_se_dit_avant_qu_il_parte() {
+        let dossier = tempfile::tempdir().expect("dossier");
+        let boite = boite(dossier.path());
+        assert_eq!(
+            vise(&boite, "shell", r#"{"command":"find . -name x"}"#),
+            "find . -name x"
+        );
+        // Réparé comme l'outil le lira : un alias, un nom d'argument d'un autre outil.
+        assert_eq!(vise(&boite, "bash", r#"{"cmd":"ls"}"#), "ls");
+        assert_eq!(vise(&boite, "read", r#"{"file_path":"a.txt"}"#), "a.txt");
+        // Mal formé ou inconnu : rien, l'outil le dira au modèle.
+        assert_eq!(vise(&boite, "shell", "{"), "");
+        assert_eq!(vise(&boite, "inconnu", "{}"), "");
     }
 
     #[test]

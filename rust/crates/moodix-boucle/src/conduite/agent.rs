@@ -67,7 +67,8 @@ impl Conduite {
             let nom = crate::agent::outil_vise(&boite, outil).unwrap_or_else(|| outil.to_string());
             let etape = crate::agent::genre(&nom);
             if let Some(genre) = etape {
-                self.vivant.etape_commence(genre, "");
+                self.vivant
+                    .etape_commence(genre, &crate::agent::vise(&boite, outil, ecrit));
             }
             let effet = Effet::Agent {
                 appel: id.clone(),
@@ -202,7 +203,7 @@ impl Conduite {
             }
         }
         if let Some(genre) = crate::agent::genre(&demande.outil) {
-            self.vivant.etape_commence(genre, "");
+            self.vivant.etape_commence(genre, &demande.detail);
         }
         self.ecrire(EtatTour::Effet, Some(effet), false).await?;
         Ok(accorde)

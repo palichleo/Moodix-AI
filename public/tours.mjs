@@ -107,6 +107,8 @@ export async function tourParLeServeur(t) {
       view.reasoning.hidden = !reasoning;
       view.thoughts.textContent = reasoning;
     }
+    // Toute la réflexion du tour jusqu'ici, pour la liste des étapes (frise.mjs).
+    view.steps?.pensees?.(reasoning && !pensees.includes(reasoning) ? [...pensees, reasoning] : [...pensees]);
     if (output) ui.renderText(view.body, output);
     else view.body.replaceChildren();
     if (ui.shownHere(talkId)) ui.citedTakes.show(view, output);

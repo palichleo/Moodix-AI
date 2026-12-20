@@ -1,13 +1,15 @@
 /**
  * La frise d'un tour de Moodix (maquette « Moodix 2 », écrans MdCreation, MdModele et MdFin) : un trait par étape du
  * tour (il pense, lit, attend, génère), large comme ce qu'elle a duré.
- * - Pendant le tour : sous la ligne de « MOODIX » ; l'étape en cours bat et s'allonge, un trait pâle dit qu'il reste à
- *   venir. Sous la frise, la carte de l'étape en cours : son signe, son verbe, ce qu'elle vise, son temps à droite.
- *   Une pensée n'a pas de carte (son texte s'écrit sous la frise), et la carte ne redit pas ce qu'une carte de
- *   création montre déjà plus bas. L'étape finie, sa carte reste jusqu'à la suivante : rien ne saute pendant le tour.
- * - À la fin, et dans une conversation rouverte : repliée sur la ligne de « MOODIX », après un chevron. Un clic déplie
- *   la liste des étapes (son signe, son nom, ce qu'elle fait, son temps) ; un autre la replie. Une pensée plus longue
- *   que sa ligne s'y estompe à droite ; un clic l'ouvre sur place, en entier, sans rien redire de ce qui était lu.
+ * - Toujours sur la ligne de « MOODIX », après un chevron (corrigé par Léo le 21/12 : rien en dessous, même pendant la
+ *   réflexion) : pendant le tour, l'étape en cours bat et s'allonge, un trait pâle dit qu'il reste à venir. Un clic
+ *   déplie la liste des étapes (son signe, son nom, ce qu'elle fait, son temps), pendant le tour comme après ; un autre
+ *   la replie. Toute la réflexion y est : une pensée par ligne, qui s'estompe à droite quand elle est plus longue ; un
+ *   clic l'ouvre sur place, en entier, sans rien redire de ce qui était lu.
+ * - La carte de l'étape en cours (son signe, son verbe, ce qu'elle vise, son temps), au bas de la réponse (maquette
+ *   MdAgent). Une pensée n'en a pas, ni une commande : elle a son bloc à elle dans le corps (commandes.mjs), posé par
+ *   `placer` là où la réponse en est, qui reste. La carte ne redit pas ce qu'une carte de création montre déjà ; finie,
+ *   elle reste jusqu'à l'étape suivante : rien ne saute pendant le tour.
  *
  * Les étapes viennent du serveur : la vue du tour pendant qu'il se fait (`etapes`, `etape`), puis `etapes` des messages
  * gardés quand la conversation est rouverte. Entre deux états du tour, la page ouvre elle-même une pensée quand la
@@ -16,6 +18,7 @@
  */
 import { paragraphs } from './reflection.mjs';
 import { wholeWhenCut } from './help-tips.mjs';
+import { blocDeCommande } from './commandes.mjs';
 
 const NOMS = {
   pense: 'Pense',
@@ -124,9 +127,10 @@ export const penseesDuTour = (messages, depuis) =>
     .filter(texte => typeof texte === 'string' && texte.trim());
 
 /**
- * La frise d'un tour. `element` va sous la ligne de « MOODIX » (pendant le tour) et `carte` sous lui, `pli` sur cette
- * ligne (à la fin), `liste` sous elle. `icon` dessine un signe par son nom ; `now` et `every` sont l'horloge (les essais donnent la
- * leur) ; `onChange` : la liste s'est dépliée ou repliée.
+ * La frise d'un tour. `pli` va sur la ligne de « MOODIX », `liste` sous elle, `carte` au bas de la réponse ; `element`
+ * reste vide (gardé pour qui le place encore). `icon` dessine un signe par son nom ; `now` et `every` sont l'horloge
+ * (les essais donnent la leur) ; `onChange` : la liste s'est dépliée ou repliée ; `placer(bloc)` met le bloc d'une
+ * commande là où la réponse en est.
  */
 export function frise({
   node,
@@ -138,6 +142,7 @@ export function frise({
     return () => globalThis.clearInterval?.(timer);
   },
   onChange = () => {},
+  placer = () => {},
 }) {
   const ligneDeTraits = () => {
     const ligne = node('div', 'turn-steps');
@@ -175,6 +180,10 @@ export function frise({
     ouverte = false, // la liste est dépliée
     arreter = null,
     signeDeLaCarte = '';
+  // Les blocs des commandes de ce tour, dans l'ordre où elles ont été lancées (pendant le tour seulement).
+  const blocs = [];
+  // Les lignes de la liste déjà faites, par place : refaites chaque seconde, elles se replieraient sous le pointeur.
+  const lignes = new Map();
 
   const montrees = () => regroupees(avecLeursTextes([...finies, ...locales], textes));
 
@@ -222,8 +231,11 @@ export function frise({
    * ou jusqu'à la fin du tour. Une pensée n'en a pas.
    */
   function montrerLaCarte() {
-    const courante = vivant && enCours && enCours.genre !== 'pense' ? { ...enCours, ms: Math.max(0, now() - enCours.depuis), nombre: 1 } : null,
-      etape = courante ?? (vivant ? montrees().findLast(faite => faite.genre !== 'pense') : null) ?? null;
+    const sansCarte = genre => genre === 'pense' || genre === 'commande',
+      courante = vivant && enCours && !sansCarte(enCours.genre) ? { ...enCours, ms: Math.max(0, now() - enCours.depuis), nombre: 1 } : null,
+      // Une commande en cours a son bloc dans le corps : pas de carte en plus.
+      derniere = vivant && !courante && enCours?.genre !== 'commande' ? montrees().findLast(faite => faite.genre !== 'pense') : null,
+      etape = courante ?? (derniere && !sansCarte(derniere.genre) ? derniere : null);
     carte.hidden = !etape;
     if (!etape) return;
     carte.setAttribute('data-kind', etape.genre);
@@ -237,9 +249,34 @@ export function frise({
     carteCible.textContent = cibleDite(etape);
     carteTemps.textContent = dureeDite(etape.ms);
   }
+  /** Les commandes du tour pendant qu'il se fait : un bloc chacune, posé à sa place quand elle commence. */
+  function suivreLesCommandes() {
+    if (!vivant) return;
+    const lancees = finies.filter(etape => etape.genre === 'commande');
+    const toutes = enCours?.genre === 'commande' ? [...lancees, { ...enCours, ms: Math.max(0, now() - enCours.depuis), enCours: true }] : lancees;
+    // Une commande qui attend encore votre accord n'a pas été lancée : son bloc s'en va (il revient, à la même place,
+    // une fois l'accord donné), et une commande refusée n'en laisse pas.
+    // Seulement pendant cette attente : arrêté, le tour garde le bloc de la commande qui tournait.
+    if (enCours?.genre === 'attend' && enCours.accord) for (const bloc of blocs.splice(toutes.length)) bloc.element.remove?.();
+    toutes.forEach((etape, rang) => {
+      if (!blocs[rang]) {
+        blocs[rang] = blocDeCommande({ node, icon });
+        placer(blocs[rang].element);
+      }
+      blocs[rang].dire({ commande: etape.resume, ms: etape.ms, enCours: Boolean(etape.enCours) });
+    });
+  }
+  /** Une ligne de la liste, refaite seulement quand ce qu'elle dit change. */
+  function ligneDe(etape, place) {
+    const cle = [etape.genre, etape.ms, etape.resume, etape.nombre, etape.texte ?? ''].join('\u0000'),
+      faite = lignes.get(place);
+    if (faite?.cle === cle) return faite.ligne;
+    const ligne = rang(etape);
+    lignes.set(place, { cle, ligne });
+    return ligne;
+  }
   function plier() {
-    const fini = !vivant && !pli.hidden;
-    liste.hidden = !(fini && ouverte);
+    liste.hidden = !(ouverte && !pli.hidden);
     pli.setAttribute('aria-expanded', String(!liste.hidden));
     pli.setAttribute('data-tip', liste.hidden ? 'Voir les étapes' : 'Replier les étapes');
   }
@@ -258,12 +295,14 @@ export function frise({
       reste.style.flexGrow = String(Math.max(2000, Math.round(total / 4)));
       traits.push(reste);
     }
-    // Pendant le tour, sous la ligne de « MOODIX » ; fini, repliée sur cette ligne, sa liste prête à se déplier.
-    element.replaceChildren(...(vivant ? traits : []));
-    repliee.replaceChildren(...(vivant ? [] : traits));
-    element.hidden = !vivant || !traits.length;
-    pli.hidden = vivant || !traits.length;
-    liste.replaceChildren(...(vivant ? [] : etapes.map(rang)));
+    // Sur la ligne de « MOODIX », pendant le tour comme après ; la liste prête à se déplier.
+    repliee.replaceChildren(...traits);
+    element.hidden = true;
+    pli.hidden = !traits.length;
+    // L'étape en cours a sa ligne aussi, au temps qui passe (refaite chaque seconde : elle n'a rien à ouvrir).
+    const enListe = enCours ? [...etapes, { ...enCours, ms: Math.max(0, now() - enCours.depuis), nombre: 1 }] : etapes;
+    liste.replaceChildren(...enListe.map((etape, place) => (enCours && place === enListe.length - 1 ? rang(etape) : ligneDe(etape, place))));
+    suivreLesCommandes();
     montrerLaCarte();
     plier();
   }
@@ -278,6 +317,7 @@ export function frise({
   pli.onclick = () => {
     ouverte = !ouverte;
     plier();
+    dessiner();
     onChange();
   };
 
@@ -324,6 +364,13 @@ export function frise({
         locales = [];
       }
       if (Array.isArray(pensees)) textes = pensees;
+      // Les blocs de ses commandes gardent leur temps ; celle qui tournait encore quand le tour s'est arrêté le dit.
+      const lancees = finies.filter(etape => etape.genre === 'commande');
+      blocs.forEach((bloc, rang) => {
+        const faite = lancees[rang];
+        if (faite) bloc.dire({ commande: faite.resume, ms: faite.ms });
+        else bloc.dire({ ms: enCours?.genre === 'commande' ? Math.max(0, now() - enCours.depuis) : null, arretee: true });
+      });
       vivant = false;
       // Arrêté pendant une pensée que le serveur n'a pas encore dite : elle reste, avec le temps qu'elle a pris.
       if (enCours?.genre === 'pense' && !Array.isArray(etapes)) locales.push({ genre: 'pense', ms: Math.max(0, now() - enCours.depuis), resume: '' });
@@ -331,7 +378,15 @@ export function frise({
       battre();
       dessiner();
     },
+    /** Le texte des réflexions du tour jusqu'ici, dans l'ordre : la liste les donne en entier pendant le tour. */
+    pensees(suite) {
+      if (!Array.isArray(suite) || suite.join('\u0000') === textes.join('\u0000')) return;
+      textes = suite;
+      if (!liste.hidden) dessiner();
+    },
     /** Les étapes montrées, regroupées (pour les essais). */
     etapes: montrees,
+    /** Les blocs des commandes de ce tour (pour les essais). */
+    blocs: () => blocs.map(bloc => bloc.element),
   };
 }

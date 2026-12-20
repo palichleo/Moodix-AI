@@ -15637,6 +15637,86 @@ body:not([data-view='chat']) .chat-plan {
   }
 }
 
+/* ------------------------------------------------------------------ le bloc d'une commande (21/12) */
+/* Demandé par Léo le 21/12 (public/commandes.mjs). Dans le corps de la réponse, sous le texte qui l'a lancée : le cadre
+   de la carte d'une étape, sur deux rangs. En haut, le signe du terminal (15 px, l'accent), « Lance » (14 px, 600, un
+   reflet tant qu'elle tourne), son temps à droite ; dessous, la commande en police fixe (12,5 px), trois lignes au
+   plus, son pied estompé quand elle est plus longue (entière dans sa bulle). Il reste : c'est la trace de ce qui a été
+   lancé. */
+#messages .command-block {
+  margin: 12px 0 4px 32px;
+  border: 1px solid color-mix(in srgb, var(--text-1) 7%, transparent);
+  border-radius: 2px;
+  background: color-mix(in srgb, #000 22%, transparent);
+}
+#messages .command-block-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 14px 0;
+  font: 400 13.5px/22px var(--font-ui);
+}
+#messages .command-block-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  color: var(--accent);
+}
+#messages .command-block-icon svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#messages .command-block-verb {
+  flex: none;
+  color: var(--text-1);
+  font-size: 14px;
+  font-weight: 600;
+}
+#messages .command-block[data-current] .command-block-verb {
+  background: linear-gradient(90deg, var(--text-2) 0%, var(--text-2) 40%, #fff 50%, var(--text-2) 60%, var(--text-2) 100%);
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: turn-card-shine 1.8s linear infinite;
+}
+#messages .command-block-time {
+  flex: none;
+  margin-left: auto;
+  color: var(--text-3);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+#messages .command-block-line {
+  max-height: calc(3 * 20px);
+  margin: 4px 0 0;
+  padding: 0 14px 10px;
+  box-sizing: content-box;
+  overflow: hidden;
+  color: var(--text-2);
+  font: 400 12.5px/20px var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#messages .command-block-line[data-long] {
+  -webkit-mask: linear-gradient(180deg, #000 calc(100% - 22px), transparent);
+  mask: linear-gradient(180deg, #000 calc(100% - 22px), transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+  #messages .command-block[data-current] .command-block-verb {
+    animation: none;
+    background: none;
+    color: var(--text-1);
+  }
+}
+
 /* The length of a clip, in the Chat: at the top left of its picture (16/11). At the bottom it hid the
    bar of the player. */
 #messages .take-duration {

@@ -64,9 +64,10 @@ const names = article => article.children.map(child => child.className);
 test('the cards of a turn with one step are under its words', () => {
   const { assistantMessage, messages } = page(),
     view = assistantMessage();
-  assert.deepEqual(names(view.article), ['message-header', 'turn-steps', 'turn-card', 'turn-list', 'reasoning', 'message-body', 'message-note', 'generation-grid']);
-  // The end of the line of « MOODIX »: after the folded frise and the label of the reflection.
-  assert.deepEqual(names(view.article.children[0]), ['message-avatar', 'message-name', 'turn-fold', 'reasoning-label', 'turn-side']);
+  // (21/12) Nothing under the line of « MOODIX » but the list of the steps; the card of the step under way at the end.
+  assert.deepEqual(names(view.article), ['message-header', 'turn-list', 'message-body', 'message-note', 'generation-grid', 'turn-card']);
+  // The line of « MOODIX »: the frise after it, then its end; no label of the reflection any more.
+  assert.deepEqual(names(view.article.children[0]), ['message-avatar', 'message-name', 'turn-fold', 'turn-side']);
   assert.equal(messages.children[0], view.article);
 });
 
@@ -79,17 +80,13 @@ test('a later step that proposes has its card under its own words', () => {
   assert.equal(second.article, first.article);
   assert.deepEqual(names(first.article), [
     'message-header',
-    'turn-steps',
-    'turn-card',
     'turn-list',
-    'reasoning',
     'message-body',
     'message-note',
-    'reasoning-line',
-    'reasoning',
     'message-body',
     'message-note',
     'generation-grid',
+    'turn-card',
   ]);
   // The second step makes an image; the third writes about it and proposes a video: a grid of its
   // own under its words, the image staying where it is.
@@ -97,8 +94,9 @@ test('a later step that proposes has its card under its own words', () => {
   const third = assistantMessage(second);
   assert.notEqual(third.generations, second.generations);
   const order = first.article.children;
-  assert.equal(order.at(-1), third.generations);
-  assert.equal(order.indexOf(second.generations), 11);
+  assert.equal(order.at(-2), third.generations);
+  assert.equal(order.at(-1).className, 'turn-card', 'the card of the step under way stays at the bottom');
+  assert.equal(order.indexOf(second.generations), 6);
   assert.equal(order.filter(child => child.className === 'generation-grid').length, 2);
   assert.ok(order.indexOf(third.body) > order.indexOf(second.generations), 'the words that follow a card are under it');
 });

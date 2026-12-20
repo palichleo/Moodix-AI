@@ -9,6 +9,7 @@ import * as transcript from '../public/transcript.mjs';
 import { reflection, thoughtTime } from '../public/reflection.mjs';
 import { etapesDuTour, frise, penseesDuTour } from '../public/frise.mjs';
 import { bilanDuTour, cote } from '../public/bilan.mjs';
+import { blocDeCommande, commandeDeLAppel, pasLancee } from '../public/commandes.mjs';
 const call = {
   id: 'call_1',
   type: 'function',
@@ -26,6 +27,9 @@ test('restoring repeated model call IDs associates each generation with its foll
       etapesDuTour,
       penseesDuTour,
       bilanDuTour,
+      blocDeCommande,
+      commandeDeLAppel,
+      pasLancee,
       turnActions() {},
       state: { conversationId: 'selected' },
       generationUI: { restore: (_body, _conversation, run) => restored.push(run) },
@@ -81,6 +85,9 @@ test('restored generations share a response until the next real user message', a
     frise,
     bilanDuTour,
     cote,
+    blocDeCommande,
+    commandeDeLAppel,
+    pasLancee,
     scrollToBottom() {},
     turnActions() {},
     state: { conversationId: 'saved' },
@@ -185,4 +192,90 @@ test('(0.6.551) in the Chat a proposal is set in the Studio', async () => {
   assert.equal(planWords(plan), plan);
   for (const wrong of ['', '  ', 'Voici la vidéo de l’éléphant dansant.', 'Here is your video!', 'La vidéo est prête, regardez-la.'])
     assert.match(planWords(wrong, true), /^Voici ce que je propose : le Studio montre/);
+});
+
+test('(21/12) a conversation read back keeps the block of each command its agent ran, under the words that ran it', async () => {
+  const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8'),
+    roots = [];
+  const node = (tag = '', className = '', textContent = '') => ({
+    tag,
+    className,
+    textContent,
+    children: [],
+    attributes: {},
+    style: {},
+    append(...items) {
+      for (const item of items) {
+        const at = this.children.indexOf(item);
+        if (at >= 0) this.children.splice(at, 1);
+        this.children.push(item);
+      }
+    },
+    replaceChildren(...items) {
+      this.children = items;
+      this.textContent = '';
+    },
+    setAttribute(name, value) {
+      this.attributes[name] = String(value);
+    },
+    removeAttribute(name) {
+      delete this.attributes[name];
+    },
+  });
+  const context = {
+    ...sessionCopies,
+    ...chatVideos,
+    ...transcript,
+    reflection,
+    thoughtTime,
+    etapesDuTour,
+    penseesDuTour,
+    frise,
+    bilanDuTour,
+    cote,
+    blocDeCommande,
+    commandeDeLAppel,
+    pasLancee,
+    scrollToBottom() {},
+    turnActions() {},
+    state: { conversationId: 'saved' },
+    node,
+    icon: name => node('svg', 'i-' + name),
+    moodixMark: () => [],
+    $: () => ({ append: root => roots.push(root) }),
+    savedUser: message => ({ text: message.content, images: [] }),
+    userMessage() {},
+    renderText(container, text) {
+      container.textContent = text;
+    },
+    citedTakes: { show() {} },
+    generationUI: { restore() {} },
+  };
+  const shell = (id, command) => ({ id, type: 'function', function: { name: 'shell', arguments: JSON.stringify({ command }) } });
+  const messages = [
+    { role: 'user', content: 'Où sont mes images ?' },
+    { role: 'assistant', content: 'Je cherche.', tool_calls: [shell('a', 'find . -name "*.png"')] },
+    { role: 'tool', tool_call_id: 'a', content: './a.png' },
+    { role: 'assistant', content: 'Encore une.', tool_calls: [shell('b', 'rm a.png'), shell('c', 'ls')] },
+    { role: 'tool', tool_call_id: 'b', content: 'Error: the user did not allow this shell call (execute). Do not retry it unchanged.' },
+    { role: 'tool', tool_call_id: 'c', content: 'a.png' },
+    {
+      role: 'assistant',
+      content: 'Fini.',
+      etapes: [
+        { genre: 'commande', ms: 3200, resume: 'find . -name "*.png"' },
+        { genre: 'commande', ms: 400, resume: 'ls' },
+      ],
+    },
+  ];
+  const assistant = source.slice(source.indexOf('function assistantMessage('), source.indexOf('function userContent(')),
+    render = source.slice(source.indexOf('function renderTranscript('), source.indexOf('async function restoreUpdate('));
+  runInNewContext(assistant + render + ';this.draw=renderTranscript;', context);
+  context.draw(messages);
+  assert.equal(roots.length, 1);
+  const shown = roots[0].children.map(child =>
+    child.className === 'command-block' ? `bloc ${child.children[1].textContent} ${child.children[0].children[2].textContent}` : child.className === 'message-body' ? `mots ${child.textContent}` : null,
+  );
+  // In order: its words, the block of the command they ran, the next words… The command refused has no block.
+  assert.deepEqual(shown.filter(Boolean), ['mots Je cherche.', 'bloc find . -name "*.png" 3 s', 'mots Encore une.', 'bloc ls < 1 s', 'mots Fini.']);
 });
