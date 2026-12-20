@@ -103,8 +103,11 @@ export async function tourParLeServeur(t) {
   // événements suivants jusqu'à sa réponse, et c'est pendant ce temps-là que la frise doit dire « il attend ».
   const etapesDites = evenement => {
     if (evenement.quoi !== 'etat') return;
-    if (FINIS.includes(evenement.etat)) view.steps?.finir(evenement.tour?.etapes);
-    else view.steps?.montrer(evenement.tour?.etapes, evenement.tour?.etape);
+    if (FINIS.includes(evenement.etat)) {
+      view.steps?.finir(evenement.tour?.etapes);
+      // Le bilan du tour (bilan.mjs) : son temps et les vitesses du modèle, sous sa réponse.
+      view.foot?.montrer(evenement.tour?.bilan);
+    } else view.steps?.montrer(evenement.tour?.etapes, evenement.tour?.etape);
   };
   const arret = fil.ecouter('tour', evenement => {
     if (evenement.conversationId !== talkId || (id && evenement.id !== id)) return;

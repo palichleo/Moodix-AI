@@ -233,6 +233,7 @@ pub fn vue_du_tour(id: &str, conversation: &str, etat: EtatTour, donnees: &Donne
         "fin": donnees.fin,
         "etapes": donnees.etapes,
         "etape": en_cours,
+        "bilan": donnees.bilan,
     })
 }
 
@@ -259,6 +260,8 @@ struct Conduite {
     reflexion: Option<f64>,
     /// Les étapes du tour déjà posées sur ses messages : les autres le sont à l'écriture suivante.
     carnet: Carnet,
+    /// Quand son message est arrivé ; rien pour un tour repris après un arrêt du serveur.
+    debut: Option<Instant>,
     /// Un outil a été donné dans ce tour (`usedTool`).
     appele: bool,
     /// Rien n.a été reçu : le message, revenu dans la boîte de la page, reste le dernier et pas parti.
@@ -433,6 +436,8 @@ pub async fn commencer(
         plan: None,
         personnage: None,
         etapes: Vec::new(),
+        vitesses: crate::bilan::Vitesses::default(),
+        bilan: None,
     };
     let (envoi, reception) = mpsc::channel(1);
     let vivant = Arc::new(Vivant {
@@ -455,6 +460,7 @@ pub async fn commencer(
         cree_le: moodix_store::instants::maintenant(),
         reflexion: None,
         carnet: Carnet::default(),
+        debut: Some(Instant::now()),
         appele: false,
         rendu: false,
         repris: false,
@@ -616,6 +622,10 @@ impl Relais for RelaisDuFil {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             etat.1.texte.push_str(mots);
             etat.1.raisonnement.push_str(raison);
+            // Ce que le moteur dit de ses vitesses, à la fin de sa réponse.
+            if let Some(timings) = valeur.get("timings") {
+                etat.1.vitesses.compter(timings);
+            }
         }
         // Ses mots commencent : sa réflexion est une étape finie.
         if finie {
@@ -819,9 +829,17 @@ impl Conduite {
             fin.rendu = true;
             self.rendu = true;
         }
+        // Le bilan du tour : ce qu'il a duré, et les vitesses du modèle ; dit à la page, gardé avec son dernier message.
+        let bilan = crate::bilan::du_tour(
+            self.debut.map(|debut| debut.elapsed()),
+            &donnees.etapes,
+            &donnees.vitesses,
+        );
+        crate::bilan::poser(&bilan, &mut self.messages);
         self.changer(|donnees| {
             donnees.fin = Some(fin.clone());
             donnees.attente = None;
+            donnees.bilan = (!bilan.vide()).then(|| bilan.json());
         });
         if let Err(probleme) = self.ecrire(etat, None, true).await {
             tracing::warn!("Tour {} non écrit à sa fin : {probleme}", self.vivant.id);
@@ -1883,6 +1901,7 @@ impl Boucle {
             cree_le: ligne.cree_le.clone(),
             reflexion: None,
             carnet,
+            debut: None,
             appele,
             rendu: false,
             repris: true,

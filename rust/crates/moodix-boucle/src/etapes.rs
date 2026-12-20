@@ -84,7 +84,7 @@ impl Carnet {
 }
 
 /// Le rang du premier message du tour : celui d'après le dernier message de l'utilisateur.
-fn debut_du_tour(messages: &[Value]) -> usize {
+pub(crate) fn debut_du_tour(messages: &[Value]) -> usize {
     messages
         .iter()
         .rposition(ecrit_par_l_utilisateur)

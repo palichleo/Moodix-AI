@@ -72,7 +72,14 @@ const serveur = http.createServer(async (req, res) => {
     res.write(evenement({ choices: [{ index: 0, delta: { content: joue.texte ?? reponse } }] }));
     res.write(evenement({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }));
   }
-  res.write(evenement({ choices: [], usage: { prompt_tokens: 321, completion_tokens: 9, total_tokens: 330 } }));
+  // Comme llama.cpp à la fin d'une réponse : l'usage, et ses vitesses (`timings`) dans le même morceau.
+  res.write(
+    evenement({
+      choices: [],
+      usage: { prompt_tokens: 321, completion_tokens: 9, total_tokens: 330 },
+      timings: { cache_n: 0, prompt_n: 321, prompt_ms: 182.4, prompt_per_second: 1759.9, predicted_n: 9, predicted_ms: 155.2, predicted_per_second: 58 },
+    }),
+  );
   res.end('data: [DONE]\n\n');
 });
 serveur.listen(Number(arg('--port')), '127.0.0.1');

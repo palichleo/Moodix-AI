@@ -15275,7 +15275,7 @@ button.glass-select::after {
 #messages .message.assistant:has(> .message-header > .turn-fold:not([hidden])) :is(.reasoning-label, .reasoning-line, .reasoning) {
   display: none;
 }
-#messages .message.assistant:has(> .message-note.is-time):not(:has(> .generation-grid[data-takes][data-time]))
+#messages .message.assistant:has(> .message-note.is-time):not(:has(> .generation-grid[data-takes][data-time])):not(:has(> .turn-foot:not([hidden])))
   .message-header:has(> .turn-fold:not([hidden])) {
   padding-right: 60px;
 }
@@ -15375,6 +15375,56 @@ button.glass-select::after {
 }
 #messages .turn-thought p + p {
   margin-top: 9px;
+}
+
+/* ------------------------------------------------------------------ le bilan d'un tour (20/12) */
+/* Maquette « Moodix 2 », MdFin (public/bilan.mjs). Sous la réponse, à sa marge, sur une ligne de 22 px : à gauche ce
+   que le tour a pris (« 1 min 12 »), à droite les vitesses du modèle, chacune après sa flèche de 11 px (vers le bas :
+   ce qu'il a lu ; vers le haut : ce qu'il a écrit), en chiffres de même largeur. La durée du tour n'est alors plus
+   dite en haut à droite du message ni sur la ligne de ses prises. */
+#messages .turn-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 22px;
+  margin: 10px 0 0 32px;
+  color: var(--text-3);
+  font: 400 12.5px/22px var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+#messages .turn-foot[hidden],
+#messages .turn-foot [hidden] {
+  display: none;
+}
+#messages .turn-foot-speeds {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+#messages .turn-foot-speed {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+#messages .turn-foot-speed svg {
+  width: 11px;
+  height: 11px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.85;
+}
+#messages .turn-foot-speed[data-way='in'] svg {
+  transform: rotate(180deg);
+}
+#messages .message.assistant:has(> .turn-foot:not([hidden])) > .message-note.is-time {
+  display: none;
+}
+#messages .message.assistant:has(> .turn-foot:not([hidden])) .generation-grid[data-takes][data-time]::after {
+  content: none;
 }
 /* The length of a clip, in the Chat: at the top left of its picture (16/11). At the bottom it hid the
    bar of the player. */
@@ -23343,7 +23393,7 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
   margin-left: -32px;
 }
 html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel #messages
-  .message.assistant:has(> .message-note.is-time):not(:has(> .generation-grid[data-takes][data-time]))
+  .message.assistant:has(> .message-note.is-time):not(:has(> .generation-grid[data-takes][data-time])):not(:has(> .turn-foot:not([hidden])))
   .message-header {
   padding-right: 52px;
 }

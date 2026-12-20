@@ -217,14 +217,15 @@ fn article_de(item: &Value) -> moodix_store::references::Article {
     }
 }
 
-/// Les étapes d'un tour gardées avec un message de Moodix (`etapes`) ne partent jamais : le modèle, local ou
-/// distant, reçoit la même requête, au caractère près, que si elles n'étaient pas là.
+/// Les étapes d'un tour et son bilan, gardés avec un message de Moodix (`etapes`, `bilan`), ne partent jamais : le
+/// modèle, local ou distant, reçoit la même requête, au caractère près, que s'ils n'étaient pas là.
 #[test]
 fn les_etapes_gardees_avec_un_message_ne_partent_pas_au_modele() {
     let corps_pour = |etapes: Option<Value>| {
         let mut moodix = json!({ "role": "assistant", "content": "Voilà.", "reasoning_content": "Un phare." });
         if let Some(etapes) = etapes {
             moodix["etapes"] = etapes;
+            moodix["bilan"] = json!({ "ms": 72000, "lus": 1760, "ecrits": 58 });
         }
         let demande = json!({
             "messages": [{ "role": "user", "content": "Un phare." }, moodix, { "role": "user", "content": "Merci." }],
@@ -252,6 +253,8 @@ fn les_etapes_gardees_avec_un_message_ne_partent_pas_au_modele() {
         moodix_agent::json::ecrire(&distant),
         moodix_agent::json::ecrire(&corps::corps_distant(&sans, &connexion, false))
     );
-    assert!(!moodix_agent::json::ecrire(&distant).contains("etapes"));
-    assert!(!moodix_agent::json::ecrire(&avec).contains("etapes"));
+    for envoye in [&distant, &avec] {
+        let ecrit = moodix_agent::json::ecrire(envoye);
+        assert!(!ecrit.contains("etapes") && !ecrit.contains("bilan"));
+    }
 }

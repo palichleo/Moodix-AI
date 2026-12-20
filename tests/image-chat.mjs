@@ -8,6 +8,7 @@ import * as chatVideos from '../public/chat-videos.mjs';
 import * as transcript from '../public/transcript.mjs';
 import { reflection, thoughtTime } from '../public/reflection.mjs';
 import { etapesDuTour, frise, penseesDuTour } from '../public/frise.mjs';
+import { bilanDuTour, pied } from '../public/bilan.mjs';
 const call = {
   id: 'call_1',
   type: 'function',
@@ -24,10 +25,11 @@ test('restoring repeated model call IDs associates each generation with its foll
       ...transcript,
       etapesDuTour,
       penseesDuTour,
+      bilanDuTour,
       turnActions() {},
       state: { conversationId: 'selected' },
       generationUI: { restore: (_body, _conversation, run) => restored.push(run) },
-      assistantMessage: () => ({ body: element(), reasoning: element(), thoughts: element(), note: element(), steps: { finir() {} } }),
+      assistantMessage: () => ({ body: element(), reasoning: element(), thoughts: element(), note: element(), steps: { finir() {} }, foot: { montrer() {} } }),
       renderText() {},
       // A call without its result is told in a line of its own.
       node: () => element(),
@@ -77,6 +79,8 @@ test('restored generations share a response until the next real user message', a
     etapesDuTour,
     penseesDuTour,
     frise,
+    bilanDuTour,
+    pied,
     scrollToBottom() {},
     turnActions() {},
     state: { conversationId: 'saved' },

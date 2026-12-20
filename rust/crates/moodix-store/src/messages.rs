@@ -207,6 +207,9 @@ fn un_message(message: &Value, image: &mut Image<'_>) -> Result<Value, Probleme>
         if let Some(etapes) = crate::etapes::gardees(message) {
             forme.insert(crate::etapes::CHAMP.into(), etapes);
         }
+        if let Some(bilan) = crate::bilan::garde(message) {
+            forme.insert(crate::bilan::CHAMP.into(), bilan);
+        }
     }
     Ok(Value::Object(forme))
 }
@@ -313,22 +316,23 @@ mod essais {
         );
     }
 
-    /// Les étapes d'un tour restent sur le message de Moodix quand la page enregistre la conversation ; ailleurs,
-    /// ou mal formées, elles ne sont pas gardées.
+    /// Les étapes d'un tour et son bilan restent sur le message de Moodix quand la page enregistre la conversation ;
+    /// ailleurs, ou mal formés, ils ne sont pas gardés.
     #[test]
-    fn les_etapes_d_un_message_de_moodix_sont_gardees_apres_ses_autres_champs() {
+    fn les_etapes_et_le_bilan_d_un_message_de_moodix_sont_gardes_apres_ses_autres_champs() {
         let etapes = json!([{"genre": "pense", "ms": 4000, "resume": "Un phare."}, {"genre": "genere", "ms": 48000, "resume": "Krea 2"}]);
         let entree = json!([
             {"role": "user", "content": "Un phare.", "etapes": etapes},
             {"role": "assistant", "content": "", "etapes": etapes, "reasoning_content": "pensé", "reasoning_seconds": 4,
              "tool_calls": [{"function": {"arguments": "{}", "name": "create_image"}, "type": "function", "id": "call_1"}]},
             {"tool_call_id": "call_1", "role": "tool", "content": "{}", "etapes": etapes},
-            {"role": "assistant", "content": "Voilà.", "etapes": [{"genre": "danse", "ms": 1}]}
+            {"role": "assistant", "content": "Voilà.", "etapes": [{"genre": "danse", "ms": 1}], "bilan": {"ms": 72000, "lus": 1760, "ecrits": 58}},
+            {"role": "user", "content": "Merci.", "bilan": {"ms": 1}}
         ]);
         let sortie = normaliser(Some(&entree), &mut *sans_image()).unwrap();
         assert_eq!(
             serde_json::to_string(&sortie).unwrap(),
-            r#"[{"role":"user","content":"Un phare."},{"role":"assistant","content":"","tool_calls":[{"id":"call_1","type":"function","function":{"name":"create_image","arguments":"{}"}}],"reasoning_seconds":4,"reasoning_content":"pensé","etapes":[{"genre":"pense","ms":4000,"resume":"Un phare."},{"genre":"genere","ms":48000,"resume":"Krea 2"}]},{"role":"tool","content":"{}","tool_call_id":"call_1"},{"role":"assistant","content":"Voilà."}]"#
+            r#"[{"role":"user","content":"Un phare."},{"role":"assistant","content":"","tool_calls":[{"id":"call_1","type":"function","function":{"name":"create_image","arguments":"{}"}}],"reasoning_seconds":4,"reasoning_content":"pensé","etapes":[{"genre":"pense","ms":4000,"resume":"Un phare."},{"genre":"genere","ms":48000,"resume":"Krea 2"}]},{"role":"tool","content":"{}","tool_call_id":"call_1"},{"role":"assistant","content":"Voilà.","bilan":{"ms":72000,"lus":1760,"ecrits":58}},{"role":"user","content":"Merci."}]"#
         );
     }
 

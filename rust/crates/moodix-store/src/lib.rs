@@ -13,11 +13,13 @@
 //! - `reprise` : la reprise de l'ancien dossier.
 //! - `tours` : les tours de l'agent conduits par le serveur (leur ligne ; leur sens est dans `moodix-boucle`).
 //! - `etapes` : ce que Moodix a fait pendant un tour (il pense, lit, génère, attend), gardé avec son message.
+//! - `bilan` : ce qu'un tour a pris (son temps, les vitesses du modèle), gardé avec son dernier message.
 //!
 //! Dépend de `moodix-core`.
 
 mod aides;
 mod base;
+pub mod bilan;
 pub mod conversations;
 pub mod corbeille;
 pub mod couverture;

@@ -60,6 +60,7 @@ import { missingFileCard } from './missing-file.mjs';
 import { askMenu, setupGlassSelects } from './glass-menu.mjs';
 import { reflection, thoughtTime } from './reflection.mjs';
 import { etapesDuTour, frise, penseesDuTour } from './frise.mjs';
+import { bilanDuTour, pied } from './bilan.mjs';
 import { filmSummary, saysGo, saysYes } from './studio-explain.mjs';
 import { outputActions } from './output-actions.mjs';
 import { put } from './take-tile.mjs';
@@ -981,6 +982,8 @@ function renderTranscript(messages, incomplete = false, { waiting = null } = {})
       const view = assistantMessage(reply);
       // The steps kept with the messages of its turn: its frise, as it was at its end. None for a turn of before.
       if (!reply) view.steps.finir(etapesDuTour(messages, index), penseesDuTour(messages, index));
+      // What it took, kept with its last message: under its answer.
+      if (!reply) view.foot.montrer(bilanDuTour(messages, index));
       reply = view;
       views.set(index, view);
       const made = Boolean(waiting?.has(message.tool_calls?.find(isGeneration)?.id));
@@ -3575,8 +3578,11 @@ function assistantMessage(parent = null, host = null) {
     generations = kept || node('div', 'generation-grid');
   kept?.remove?.();
   article.append(reasoning, body, note, generations);
+  // What its turn took (bilan.mjs): one line for the whole turn, under its last step.
+  const foot = parent?.foot ?? pied({ node, icon });
+  article.append(foot.element);
   if (!parent) (host ?? $('messages')).append(article);
-  return { article, reasoning, summary, thoughts, thought, steps, body, note, generations };
+  return { article, reasoning, summary, thoughts, thought, steps, foot, body, note, generations };
 }
 /**
  * How long a turn took (« 17.3 s », « 1:56 »): at the top right of its message (16/11), on the line of its

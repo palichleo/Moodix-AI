@@ -257,6 +257,12 @@ pub struct Donnees {
     /// sur le message de Moodix à chaque écriture de la conversation.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub etapes: Vec<Value>,
+    /// Les vitesses que le moteur a dites depuis le début du tour (`crate::bilan`).
+    #[serde(default, skip_serializing_if = "crate::bilan::Vitesses::vides")]
+    pub vitesses: crate::bilan::Vitesses,
+    /// Le bilan du tour, fait à sa fin (`moodix_store::bilan`) : dit à la page, gardé avec son dernier message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bilan: Option<Value>,
 }
 
 #[cfg(test)]

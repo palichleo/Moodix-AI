@@ -42,11 +42,14 @@ function page() {
     node = (tag, className, text) => new El(tag, className, text),
     reflection = () => ({ element: node('div', 'reasoning'), label: node('span', 'reasoning-label'), content: node('div') }),
     // The frise of the turn (frise.mjs): one line under the signature, for all its steps.
-    frise = () => ({ element: node('div', 'turn-steps'), pli: node('button', 'turn-fold'), liste: node('ol', 'turn-list') });
+    frise = () => ({ element: node('div', 'turn-steps'), pli: node('button', 'turn-fold'), liste: node('ol', 'turn-list') }),
+    // What the turn took (bilan.mjs): one line under its last step.
+    pied = () => ({ element: node('div', 'turn-foot') });
   const made = new Function(
     'node',
     'reflection',
     'frise',
+    'pied',
     'icon',
     'moodixMark',
     'scrollToBottom',
@@ -55,7 +58,7 @@ function page() {
     'performance',
     source.slice(source.indexOf('function assistantMessage('), source.indexOf('function userContent(')) +
       '\nreturn { assistantMessage, turnTime };',
-  )(node, reflection, frise, () => node('svg'), () => [], () => {}, () => messages, seconds => seconds + ' s', { now: () => 2000 });
+  )(node, reflection, frise, pied, () => node('svg'), () => [], () => {}, () => messages, seconds => seconds + ' s', { now: () => 2000 });
   return { ...made, messages, node };
 }
 const names = article => article.children.map(child => child.className);
@@ -63,7 +66,7 @@ const names = article => article.children.map(child => child.className);
 test('the cards of a turn with one step are under its words', () => {
   const { assistantMessage, messages } = page(),
     view = assistantMessage();
-  assert.deepEqual(names(view.article), ['message-header', 'turn-steps', 'turn-list', 'reasoning', 'message-body', 'message-note', 'generation-grid']);
+  assert.deepEqual(names(view.article), ['message-header', 'turn-steps', 'turn-list', 'reasoning', 'message-body', 'message-note', 'generation-grid', 'turn-foot']);
   assert.equal(messages.children[0], view.article);
 });
 
@@ -86,6 +89,7 @@ test('a later step that proposes has its card under its own words', () => {
     'message-body',
     'message-note',
     'generation-grid',
+    'turn-foot',
   ]);
   // The second step makes an image; the third writes about it and proposes a video: a grid of its
   // own under its words, the image staying where it is.
@@ -93,7 +97,9 @@ test('a later step that proposes has its card under its own words', () => {
   const third = assistantMessage(second);
   assert.notEqual(third.generations, second.generations);
   const order = first.article.children;
-  assert.equal(order.at(-1), third.generations);
+  // (Under them all, the line of what the turn took.)
+  assert.equal(order.at(-2), third.generations);
+  assert.equal(order.at(-1).className, 'turn-foot');
   assert.equal(order.indexOf(second.generations), 10);
   assert.equal(order.filter(child => child.className === 'generation-grid').length, 2);
   assert.ok(order.indexOf(third.body) > order.indexOf(second.generations), 'the words that follow a card are under it');

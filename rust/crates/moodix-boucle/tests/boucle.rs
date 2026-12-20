@@ -904,6 +904,9 @@ async fn les_etapes_d_un_tour_de_creation_sont_gardees_avec_son_message_et_relue
                 dit(json!({"reasoning_content": "Un phare au crépuscule.\nJe prépare l'image."})).json(),
                 appel("create_image", &json!({"prompt": prompt})),
                 fin("tool_calls"),
+                // Ce que llama.cpp dit à la fin de sa réponse : ses vitesses, avec l'usage.
+                json!({"choices": [], "usage": {"prompt_tokens": 880, "completion_tokens": 29},
+                    "timings": {"prompt_n": 880, "prompt_ms": 500.0, "predicted_n": 29, "predicted_ms": 500.0}}),
             ]),
             // Après la création il n'a rien à ajouter : ce qu'il a pensé là reste une étape du tour.
             Ecrite::Morceaux(vec![
@@ -914,6 +917,7 @@ async fn les_etapes_d_un_tour_de_creation_sont_gardees_avec_son_message_et_relue
         livres(),
         Arc::new(FaussesCreations::default()),
     );
+    let depart = std::time::Instant::now();
     let vue = monde
         .boucle
         .commencer(nouveau("Fais-moi l'image d'un phare au crépuscule."))
@@ -949,6 +953,20 @@ async fn les_etapes_d_un_tour_de_creation_sont_gardees_avec_son_message_et_relue
     let fini = attendre_l_etat(&monde.boucle, &id, "fini").await;
     assert_eq!(genres_de(&fini), ["pense", "attend", "genere", "pense"]);
     assert!(fini["etape"].is_null(), "plus rien n'est en cours");
+    // Le bilan du tour : les vitesses que le moteur a dites, et son temps sans l'attente de l'accord.
+    let ecoule = u64::try_from(depart.elapsed().as_millis()).unwrap();
+    assert_eq!(fini["bilan"]["lus"], 1760);
+    assert_eq!(fini["bilan"]["ecrits"], 58);
+    let (duree, attendu, creation) = (
+        fini["bilan"]["ms"].as_u64().unwrap(),
+        fini["etapes"][1]["ms"].as_u64().unwrap(),
+        fini["etapes"][2]["ms"].as_u64().unwrap(),
+    );
+    assert!(duree >= creation, "au moins le temps de la création : {duree} ms");
+    assert!(
+        duree + attendu <= ecoule,
+        "sans l'attente : {duree} + {attendu} ms sur {ecoule}"
+    );
     // Relu dans la base après sa fin (le tour n'est plus vivant) : les mêmes étapes.
     let dossier_des_tours = id.clone();
     let ligne = monde
@@ -964,6 +982,7 @@ async fn les_etapes_d_un_tour_de_creation_sont_gardees_avec_son_message_et_relue
     let roles: Vec<&str> = gardes.iter().map(|m| m["role"].as_str().unwrap()).collect();
     assert_eq!(roles, ["user", "assistant", "tool"]);
     assert_eq!(gardes[1]["etapes"], fini["etapes"]);
+    assert_eq!(gardes[1]["bilan"], fini["bilan"]);
     let etapes = etapes_de(&gardes[1]);
     assert_eq!(genres_de(&gardes[1]), ["pense", "attend", "genere", "pense"]);
     assert_eq!(etapes[0].2, "Un phare au crépuscule.");
@@ -986,13 +1005,17 @@ async fn les_etapes_d_un_tour_de_creation_sont_gardees_avec_son_message_et_relue
     );
     for recu in &recus {
         assert!(
-            !recu.to_string().contains("\"etapes\""),
-            "rien des étapes ne part au modèle"
+            !recu.to_string().contains("\"etapes\"") && !recu.to_string().contains("\"bilan\""),
+            "rien des étapes ni du bilan ne part au modèle"
         );
     }
     let (gardes, _) = messages(&monde).await;
     assert_eq!(gardes.len(), 5);
     assert_eq!(etapes_de(&gardes[1]), etapes);
+    // Le tour suivant a son bilan à lui, sur son message ; un modèle qui ne dit pas ses vitesses n'a que son temps.
+    assert_eq!(gardes[1]["bilan"]["lus"], 1760);
+    assert!(gardes[4]["bilan"]["ms"].is_u64());
+    assert!(gardes[4]["bilan"].get("lus").is_none() && gardes[4]["bilan"].get("ecrits").is_none());
 }
 
 /// Un tour laissé par un arrêt du serveur pendant qu'il attendait une réponse : les étapes déjà gardées restent, et
