@@ -93,7 +93,7 @@ impl Conduite {
                         Pas::Image
                     });
                 }
-                Some(Attente::SurPrises { .. }) | None => {}
+                Some(Attente::SurPrises { .. } | Attente::Accord { .. }) | None => {}
             }
         }
         let Some(Effet::Creation { appel, .. }) = effet else {
@@ -297,7 +297,7 @@ impl Conduite {
                 Some(Reponse::Decision(decidee)) => {
                     let _ = decidee.retour.send(Err(Probleme::new(Code::BoucleTourSansAttente)));
                 }
-                Some(Reponse::SurPrises(_)) => {}
+                Some(Reponse::SurPrises(_) | Reponse::Accord { .. }) => {}
                 None => {
                     self.changer(|d| d.attente = None);
                     return Err(Rate::Arretee);

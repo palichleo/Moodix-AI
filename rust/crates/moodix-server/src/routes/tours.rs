@@ -668,6 +668,27 @@ async fn repondre(State(etat): State<Etat>, Path(id): Path<String>, requete: Req
                 .await?,
         ));
     }
+    // La réponse à une demande d'accord d'un outil d'agent : `{accord: {id, choix: allow | deny | always}}`.
+    if let Some(dit) = entree.get("accord") {
+        let demande = dit
+            .get("id")
+            .and_then(Value::as_str)
+            .filter(|id| !id.is_empty())
+            .ok_or_else(|| Probleme::new(Code::BoucleDemandeInvalide))?
+            .to_string();
+        let choix = dit
+            .get("choix")
+            .and_then(Value::as_str)
+            .and_then(moodix_boucle::accords::Choix::depuis)
+            .ok_or_else(|| Probleme::new(Code::BoucleDemandeInvalide))?;
+        return Ok(json(
+            StatusCode::OK,
+            &etat
+                .boucle()
+                .repondre(&id, Reponse::Accord { id: demande, choix })
+                .await?,
+        ));
+    }
     let dit = entree
         .get("said")
         .filter(|dit| dit.is_object())

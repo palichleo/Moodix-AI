@@ -613,7 +613,7 @@ impl Conduite {
             let decidee = tokio::select! {
                 reponse = self.reponses.recv() => match reponse {
                     Some(Reponse::Decision(decidee)) => Some(*decidee),
-                    Some(Reponse::SurPrises(_) | Reponse::Personnage { .. }) => continue,
+                    Some(Reponse::SurPrises(_) | Reponse::Personnage { .. } | Reponse::Accord { .. }) => continue,
                     None => return Err(Rate::Arretee),
                 },
                 () = annulation.annulee() => {

@@ -1,7 +1,8 @@
 //! La capacité Agent dans la boucle, contre un faux modèle aux réponses écrites d'avance, sur une vraie base et dans
 //! un Workspace temporaire : plusieurs appels d'une réponse faits dans l'ordre et leurs résultats rendus tels quels,
-//! l'accord refusé tant que l'écran n'existe pas, une image lue montrée à part, une création qui reste seule, et un
-//! appel en cours quand le serveur s'arrête qui n'est jamais refait.
+//! l'accord demandé à l'utilisateur (Autoriser, Refuser, Toujours autoriser, l'arrêt et le serveur arrêté pendant
+//! l'attente) et le réglage général, une image lue montrée à part, une création qui reste seule, et un appel en cours
+//! quand le serveur s'arrête qui n'est jamais refait.
 
 // Les aides ci-dessous sont des essais elles aussi : leurs `unwrap` font échouer l’essai qui les appelle.
 #![cfg(test)]
@@ -15,7 +16,8 @@ use futures_util::future::BoxFuture;
 use serde_json::{Map, Value, json};
 
 use moodix_agent::formulation::Formulation;
-use moodix_boucle::conduite::{Boucle, ModeleActuel, Modeles, Nouveau, Services};
+use moodix_boucle::accords::Choix;
+use moodix_boucle::conduite::{Boucle, ModeleActuel, Modeles, Nouveau, Reponse as ReponseDuTour, Services};
 use moodix_boucle::contexte::{CatalogueDuChat, VueDuModele};
 use moodix_boucle::creations::SansCreations;
 use moodix_boucle::tour::DemandeDuTour;
@@ -28,6 +30,7 @@ use moodix_outils::commande::Interprete;
 use moodix_outils::image::Images;
 use moodix_outils::{Boite, Limites, Options, Workspace, outils_d_agent};
 use moodix_store::Base;
+use moodix_store::accords::Retenu;
 use moodix_store::prises::Session;
 
 const CONVERSATION: &str = "11111111-1111-4111-8111-111111111111";
@@ -151,8 +154,8 @@ impl Modeles for ModelesAgent {
                     dossier: None,
                 },
                 images: Some(Arc::new(FaussesImages)),
-                // Jamais lancé : une commande demande un accord, refusé tant que son écran n'existe pas.
-                interprete: Some(Interprete::new(Path::new("bash"))),
+                // Une commande ne part qu'après l'accord : celle des essais écrit un fichier, dans tous les shells.
+                interprete: Some(Interprete::detecter()),
             })))
         }
         .boxed()
@@ -338,8 +341,7 @@ async fn les_appels_d_une_reponse_sont_faits_dans_l_ordre_et_leurs_resultats_ren
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn sans_ecran_des_accords_une_commande_et_une_ecriture_hors_du_workspace_sont_refusees_et_le_modele_lit_pourquoi()
-{
+async fn tout_refuser_refuse_une_commande_et_une_ecriture_hors_du_workspace_et_le_modele_lit_pourquoi() {
     let ailleurs = tempfile::tempdir().unwrap();
     let dehors = ailleurs.path().join("dehors.txt");
     let monde = monde(vec![
@@ -352,6 +354,7 @@ async fn sans_ecran_des_accords_une_commande_et_une_ecriture_hors_du_workspace_s
         ],
         vec![texte("Je n'ai pas l'accord."), fin("stop")],
     ]);
+    regler(&monde, "rien").await;
     un_tour(&monde, "Lance la commande.").await;
     assert!(!dehors.exists() && !monde.workspace.path().join("fait.txt").exists());
     let recus = monde.modele.recus.lock().unwrap().clone();
@@ -540,4 +543,295 @@ async fn un_tour_qui_ne_finirait_pas_s_arrete_a_sa_limite_et_le_dit() {
         )
     );
     assert_eq!(monde.modele.recus.lock().unwrap().len(), limite);
+}
+
+/// Le réglage général des accords (`demander`, `tout`, `rien`), écrit comme les Paramètres l'écrivent.
+async fn regler(monde: &Monde, accords: &str) {
+    moodix_store::reglages::ecrire(
+        &monde.services.base,
+        moodix_store::reglages::Cle::Agent,
+        &json!({"allume": true, "accords": accords}),
+    )
+    .await
+    .unwrap();
+}
+
+/// Les résultats d'outil que le modèle a relus dans sa demande `rang`.
+fn resultats_relus(monde: &Monde, rang: usize) -> Vec<String> {
+    monde.modele.recus.lock().unwrap()[rang]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| m["role"] == "tool")
+        .map(|m| m["content"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// Le tour attend un accord : sa vue, et l'identifiant de la demande.
+async fn attendre_l_accord(monde: &Monde, tour: &str) -> (Value, String) {
+    let vue = attendre_l_etat(&monde.boucle, tour, "attente").await;
+    assert_eq!(vue["attente"]["kind"], "accord", "{vue}");
+    let id = vue["attente"]["id"].as_str().unwrap().to_string();
+    (vue, id)
+}
+
+async fn repondre(monde: &Monde, tour: &str, id: &str, choix: Choix) -> Result<Value, Probleme> {
+    monde
+        .boucle
+        .repondre(
+            tour,
+            ReponseDuTour::Accord {
+                id: id.to_string(),
+                choix,
+            },
+        )
+        .await
+}
+
+const COMMANDE: &str = "echo bonjour > fait.txt";
+
+fn une_commande_puis_des_mots() -> Vec<Vec<Value>> {
+    vec![
+        vec![appels(&[("shell", json!({"command": COMMANDE}))]), fin("tool_calls")],
+        vec![texte("C'est fait."), fin("stop")],
+    ]
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn une_commande_attend_votre_accord_et_autoriser_la_lance() {
+    let monde = monde(une_commande_puis_des_mots());
+    let tour = monde.boucle.commencer(nouveau("Lance la commande.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (vue, id) = attendre_l_accord(&monde, &tour).await;
+    assert_eq!(vue["attente"]["genre"], "commande");
+    assert_eq!(vue["attente"]["detail"], COMMANDE);
+    assert_eq!(vue["attente"]["lieu"], "dedans");
+    assert_eq!(vue["attente"]["toujours"], true);
+    assert_eq!(vue["attente"]["outil"], "shell");
+    // L'étape en cours dit qu'elle attend, la commande avec elle ; rien n'est lancé.
+    assert_eq!(vue["etape"]["genre"], "attend");
+    assert_eq!(vue["etape"]["resume"], COMMANDE);
+    assert!(!monde.workspace.path().join("fait.txt").exists());
+    repondre(&monde, &tour, &id, Choix::Autoriser).await.unwrap();
+    let fini = attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    assert_eq!(fini["fin"]["complet"], true);
+    assert!(
+        monde.workspace.path().join("fait.txt").exists(),
+        "lancée après l'accord"
+    );
+    assert!(!resultats_relus(&monde, 1)[0].starts_with("Error"));
+    // « Autoriser » ne retient rien : la même commande se demandera encore.
+    let retenus = monde
+        .services
+        .base
+        .faire(|connexion| moodix_store::accords::liste(connexion, "inbox"))
+        .await
+        .unwrap();
+    assert!(retenus.is_empty());
+    // Les étapes gardées : l'attente, puis la commande.
+    let genres: Vec<String> = messages(&monde)
+        .await
+        .iter()
+        .flat_map(|m| m["etapes"].as_array().cloned().unwrap_or_default())
+        .map(|e| e["genre"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(genres, ["attend", "commande"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn refuser_est_dit_au_modele_qui_garde_ses_outils() {
+    let monde = monde(une_commande_puis_des_mots());
+    let tour = monde.boucle.commencer(nouveau("Lance la commande.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (_, id) = attendre_l_accord(&monde, &tour).await;
+    repondre(&monde, &tour, &id, Choix::Refuser).await.unwrap();
+    attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    assert!(!monde.workspace.path().join("fait.txt").exists());
+    assert_eq!(
+        resultats_relus(&monde, 1),
+        ["Error: the user did not allow this shell call (execute). Do not retry it unchanged."]
+    );
+    let recus = monde.modele.recus.lock().unwrap().clone();
+    let noms: Vec<&str> = recus[1]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["function"]["name"].as_str().unwrap())
+        .collect();
+    assert!(noms.contains(&"shell"), "{noms:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn toujours_autoriser_retient_la_commande_exacte_pour_le_projet() {
+    let mut reponses = une_commande_puis_des_mots();
+    // Le tour suivant : la même commande (pas demandée), puis une autre (demandée).
+    reponses.push(vec![
+        appels(&[("shell", json!({"command": COMMANDE}))]),
+        fin("tool_calls"),
+    ]);
+    reponses.push(vec![
+        appels(&[("shell", json!({"command": "echo autre > autre.txt"}))]),
+        fin("tool_calls"),
+    ]);
+    reponses.push(vec![texte("Fini."), fin("stop")]);
+    let monde = monde(reponses);
+    let tour = monde.boucle.commencer(nouveau("Lance la commande.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (_, id) = attendre_l_accord(&monde, &tour).await;
+    repondre(&monde, &tour, &id, Choix::ToujoursAutoriser).await.unwrap();
+    attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    assert!(monde.workspace.path().join("fait.txt").exists());
+    let retenus = monde
+        .services
+        .base
+        .faire(|connexion| moodix_store::accords::liste(connexion, "inbox"))
+        .await
+        .unwrap();
+    assert_eq!(retenus, [Retenu::Commande(COMMANDE.into())]);
+    std::fs::remove_file(monde.workspace.path().join("fait.txt")).unwrap();
+    let second = monde.boucle.commencer(nouveau("Encore.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    // La commande retenue part sans rien demander ; l'autre attend son accord.
+    let (vue, id) = attendre_l_accord(&monde, &second).await;
+    assert!(monde.workspace.path().join("fait.txt").exists());
+    assert_eq!(vue["attente"]["detail"], "echo autre > autre.txt");
+    repondre(&monde, &second, &id, Choix::Refuser).await.unwrap();
+    attendre_l_etat(&monde.boucle, &second, "fini").await;
+    assert!(!monde.workspace.path().join("autre.txt").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn une_reponse_a_une_autre_demande_est_refusee_et_l_accord_attend_encore() {
+    let monde = monde(une_commande_puis_des_mots());
+    let tour = monde.boucle.commencer(nouveau("Lance la commande.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (_, id) = attendre_l_accord(&monde, &tour).await;
+    let erreur = repondre(&monde, &tour, "une-autre", Choix::Autoriser)
+        .await
+        .unwrap_err();
+    assert_eq!(erreur.code, moodix_core::Code::BoucleTourSansAttente);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(monde.boucle.lire(&tour).await.unwrap()["etat"], "attente");
+    assert!(!monde.workspace.path().join("fait.txt").exists());
+    repondre(&monde, &tour, &id, Choix::Refuser).await.unwrap();
+    attendre_l_etat(&monde.boucle, &tour, "fini").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn arreter_pendant_l_attente_ne_lance_rien() {
+    let monde = monde(une_commande_puis_des_mots());
+    let tour = monde.boucle.commencer(nouveau("Lance la commande.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    attendre_l_accord(&monde, &tour).await;
+    monde.boucle.arreter(&tour).await.unwrap();
+    let fin = attendre_l_etat(&monde.boucle, &tour, "interrompu").await;
+    assert_eq!(fin["attente"], Value::Null);
+    assert!(!monde.workspace.path().join("fait.txt").exists());
+    assert_eq!(
+        monde.modele.recus.lock().unwrap().len(),
+        1,
+        "le modèle n'est pas redemandé"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn le_serveur_arrete_pendant_l_attente_la_commande_n_est_jamais_lancee() {
+    let monde = monde(vec![]);
+    let appel = json!({"id": "call_0", "type": "function", "function": {"name": "shell",
+        "arguments": serde_json::to_string(&json!({"command": COMMANDE})).unwrap()}});
+    let dossier = monde.services.historique_dossier.clone();
+    let ligne = moodix_store::tours::Ligne {
+        id: "33333333-3333-4333-8333-333333333333".into(),
+        conversation: CONVERSATION.into(),
+        etat: "attente".into(),
+        cree_le: moodix_store::instants::maintenant(),
+        modifie_le: String::new(),
+        en_cours: Some(json!({"genre": "agent", "appel": "call_0", "outil": "shell"})),
+        json: json!({"projet": "inbox", "demande": {}, "compteurs": {"outils": true, "iterations": 0,
+            "lectures": 0, "lecturesComptees": 0, "redemande": false, "sansReflexion": false},
+            "texte": "", "raisonnement": "",
+            "attente": {"genre": "accord", "appel": "call_0", "demande": {"kind": "accord", "id": "q",
+                "outil": "shell", "genre": "commande", "lieu": "dedans", "detail": COMMANDE,
+                "toujours": true, "unique": false}}}),
+    };
+    monde
+        .services
+        .base
+        .faire(move |connexion| {
+            let mut entree = Map::new();
+            entree.insert("id".into(), json!(CONVERSATION));
+            entree.insert(
+                "messages".into(),
+                json!([{"role": "user", "content": "Lance la commande."}, {"role": "assistant", "content": "", "tool_calls": [appel]}]),
+            );
+            entree.insert("incomplete".into(), json!(true));
+            entree.insert("projectId".into(), json!("inbox"));
+            moodix_store::conversations::enregistrer(
+                connexion,
+                &dossier,
+                &entree,
+                &moodix_store::conversations::Options::default(),
+            )?;
+            moodix_store::tours::ecrire(connexion, &ligne)
+        })
+        .await
+        .unwrap();
+    assert_eq!(monde.boucle.au_lancement().await.unwrap(), 1);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(!monde.workspace.path().join("fait.txt").exists(), "jamais lancée");
+    assert!(monde.modele.recus.lock().unwrap().is_empty());
+    let gardes = messages(&monde).await;
+    let resultat: Value = serde_json::from_str(gardes[2]["content"].as_str().unwrap()).unwrap();
+    assert_eq!(resultat["unanswered"], true);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn une_ecriture_hors_du_workspace_toujours_autorisee_ne_se_redemande_pas_dans_le_projet() {
+    let ailleurs = tempfile::tempdir().unwrap();
+    let premier = ailleurs.path().join("un.txt");
+    let second = ailleurs.path().join("deux.txt");
+    let monde = monde(vec![
+        vec![
+            appels(&[("write", json!({"path": premier.to_string_lossy(), "content": "1"}))]),
+            fin("tool_calls"),
+        ],
+        vec![
+            appels(&[("write", json!({"path": second.to_string_lossy(), "content": "2"}))]),
+            fin("tool_calls"),
+        ],
+        vec![texte("Écrits."), fin("stop")],
+    ]);
+    let tour = monde.boucle.commencer(nouveau("Écris ailleurs.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (vue, id) = attendre_l_accord(&monde, &tour).await;
+    assert_eq!(vue["attente"]["genre"], "ecriture");
+    assert_eq!(vue["attente"]["lieu"], "dehors");
+    assert!(!premier.exists());
+    repondre(&monde, &tour, &id, Choix::ToujoursAutoriser).await.unwrap();
+    // La seconde écriture hors du Workspace part sans demande.
+    attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    assert_eq!(std::fs::read_to_string(&premier).unwrap(), "1");
+    assert_eq!(std::fs::read_to_string(&second).unwrap(), "2");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn tout_autoriser_ne_demande_rien() {
+    let monde = monde(une_commande_puis_des_mots());
+    regler(&monde, "tout").await;
+    un_tour(&monde, "Lance la commande.").await;
+    assert!(monde.workspace.path().join("fait.txt").exists());
 }

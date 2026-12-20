@@ -119,6 +119,8 @@ pub enum Reponse {
     Decision(Box<creation::Decidee>),
     /// L'image d'un personnage vérifiée dans le Studio (`checkCharacter`), et le prompt de son écran.
     Personnage { verdict: Verdict, prompt: String },
+    /// La réponse à une demande d'accord (`id` : celle de la demande montrée).
+    Accord { id: String, choix: crate::accords::Choix },
 }
 
 /// Ce que l'utilisateur dit de l'image d'un personnage.
@@ -256,7 +258,9 @@ pub fn vue_du_tour(id: &str, conversation: &str, etat: EtatTour, donnees: &Donne
 
 fn attente_json(attente: &Attente) -> Value {
     match attente {
-        Attente::SurPrises { demande, .. } | Attente::Creation { demande, .. } => demande.clone(),
+        Attente::SurPrises { demande, .. } | Attente::Creation { demande, .. } | Attente::Accord { demande, .. } => {
+            demande.clone()
+        }
         Attente::Personnage { fiche, .. } => json!({ "verifier": fiche }),
     }
 }
@@ -341,7 +345,7 @@ pub async fn commencer(
                     retour,
                 }))
             }
-            Some(Attente::SurPrises { .. }) | None => {
+            Some(Attente::SurPrises { .. } | Attente::Accord { .. }) | None => {
                 let (retour, _recu) = tokio::sync::oneshot::channel();
                 Reponse::Decision(Box::new(creation::Decidee {
                     proposition: String::new(),
@@ -1810,6 +1814,10 @@ impl Boucle {
         let attendue = match (&reponse, vivant.attente()) {
             (Reponse::Personnage { .. }, Some(attente)) => matches!(attente, Attente::Personnage { .. }),
             (Reponse::SurPrises(_), Some(attente)) => matches!(attente, Attente::SurPrises { .. }),
+            // Un accord, à la demande montrée seulement : une page d'avant ne répond pas à une autre.
+            (Reponse::Accord { id, .. }, Some(attente)) => {
+                matches!(&attente, Attente::Accord { demande, .. } if demande["id"].as_str() == Some(id.as_str()))
+            }
             (Reponse::Decision(_), Some(_)) => true,
             (_, None) => false,
         };
@@ -2148,7 +2156,9 @@ impl Conduite {
         if !self.vivant.etape_ouverte() {
             let question = match self.donnees().attente {
                 Some(Attente::SurPrises { demande, .. }) => question_de(&demande).to_string(),
-                Some(Attente::Creation { .. } | Attente::Personnage { .. }) | None => String::new(),
+                Some(Attente::Creation { .. } | Attente::Personnage { .. } | Attente::Accord { .. }) | None => {
+                    String::new()
+                }
             };
             self.vivant.etape_commence(Genre::Attend, &question);
         }
@@ -2165,7 +2175,7 @@ impl Conduite {
                 Some(Reponse::Decision(decidee)) => {
                     let _ = decidee.retour.send(Err(Probleme::new(Code::BoucleTourSansAttente)));
                 }
-                Some(Reponse::Personnage { .. }) => {}
+                Some(Reponse::Personnage { .. } | Reponse::Accord { .. }) => {}
                 None => return Err(Arret::Arrete),
             }
         }

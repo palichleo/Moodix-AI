@@ -210,3 +210,21 @@ async fn le_reglage_general_des_accords_se_garde_et_un_accord_retenu_s_oublie() 
     assert_eq!(faux.statut, 400);
     arreter(lance).await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn une_reponse_d_accord_mal_formee_est_refusee_avant_d_aller_au_tour() {
+    let donnees = tempfile::tempdir().unwrap();
+    let (lance, _public) = lancer_sur(donnees.path()).await;
+    let route = "/api/tours/aaaaaaaa-0000-4000-8000-000000000010/reponse";
+    for faux in [
+        json!({"accord": {"id": "q", "choix": "oui"}}),
+        json!({"accord": {"id": "", "choix": "allow"}}),
+        json!({"accord": {"choix": "always"}}),
+    ] {
+        assert_eq!(poster(&lance, route, faux).await.statut, 400);
+    }
+    // Bien formée, elle va au tour : ici, il n'existe pas.
+    let reponse = poster(&lance, route, json!({"accord": {"id": "q", "choix": "allow"}})).await;
+    assert_eq!(reponse.statut, 404);
+    arreter(lance).await;
+}

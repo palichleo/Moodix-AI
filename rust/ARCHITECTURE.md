@@ -328,7 +328,12 @@ le Workspace est celui du projet, `projets.workspace`, choisi par `POST /api/age
   (`moodix_store::accords`) ; une commande se demande toujours sauf la commande exacte retenue, une écriture hors du
   Workspace se demande avec un « toujours », sans Workspace l'accord d'écrire se demande une fois par projet. Rien de
   ce que le modèle écrit ou qu'un outil lit ne peut accorder : seule la réponse de l'utilisateur retient un accord.
-  Tant que la demande n'a pas d'écran, elle est refusée (`moodix_outils::Refus`).
+- La demande en direct (`conduite/agent.rs`) : l'outil demande par `Contexte::obtenir`, la conduite reçoit la demande
+  pendant que l'appel attend (un canal, l'appel et la demande dans un même `select!`), applique la règle, puis met le
+  tour en `Attente::Accord` (`kind: accord`, un identifiant par demande ; l'effet `Agent` toujours noté) et lit
+  `Reponse::Accord` sur `reponses` (`POST /api/tours/{id}/reponse`, `{accord: {id, choix: allow | deny | always}}`).
+  Une réponse à une autre demande est refusée (409). L'étape en cours devient « attend » (la commande, ou le
+  fichier), puis reprend. Arrêté : rien n'est lancé ; le serveur arrêté : l'appel reçoit « resté sans suite ».
 - Les étapes d'un appel d'agent : `lit`, `cherche`, `ecrit`, `commande` (`moodix-store/src/etapes.rs`).
 - L'historique garde jusqu'à 8 appels par message et les noms des outils d'agent (`messages::OUTILS_D_AGENT`).
 

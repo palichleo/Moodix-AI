@@ -19,7 +19,7 @@ pub enum EtatTour {
     Outil,
     /// Un effet de l'appel est en cours (une lecture, un avis, une création).
     Effet,
-    /// Le tour attend l'utilisateur : une question sur des prises, une proposition.
+    /// Le tour attend l'utilisateur : une question sur des prises, une proposition, un accord.
     Attente,
     Fini,
     Interrompu,
@@ -129,14 +129,18 @@ pub enum Attente {
     /// L'image d'un personnage faite pour un remplacement, à vérifier dans le Studio : « OK », « Autre image »,
     /// « Annuler ».
     Personnage { appel: String, fiche: Value },
+    /// L'accord demandé par un outil d'agent (une commande, une écriture hors du Workspace) : « Autoriser »,
+    /// « Refuser », « Toujours autoriser… ». `demande` : ce que la page montre (`kind: accord`, `crate::accords`).
+    Accord { appel: String, demande: Value },
 }
 
 impl Attente {
     pub fn appel(&self) -> &str {
         match self {
-            Attente::SurPrises { appel, .. } | Attente::Creation { appel, .. } | Attente::Personnage { appel, .. } => {
-                appel
-            }
+            Attente::SurPrises { appel, .. }
+            | Attente::Creation { appel, .. }
+            | Attente::Personnage { appel, .. }
+            | Attente::Accord { appel, .. } => appel,
         }
     }
 }
