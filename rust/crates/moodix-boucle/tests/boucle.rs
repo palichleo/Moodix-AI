@@ -18,6 +18,7 @@ use moodix_agent::formulation::Formulation;
 use moodix_boucle::conduite::creation::Decision;
 use moodix_boucle::conduite::{Boucle, ModeleActuel, Modeles, Nouveau, Reponse as ReponseUtilisateur, Services};
 use moodix_boucle::contexte::{CatalogueDuChat, VueDuModele};
+use moodix_boucle::creations::{Accord, Contexte, Creations, Reglages, SansCreations};
 use moodix_boucle::tour::DemandeDuTour;
 use moodix_core::evenements::Fil;
 use moodix_core::file::{Acces, File, Lieu};
@@ -96,7 +97,9 @@ impl Fournisseur for FauxModele {
     }
 }
 
-struct FauxModeles(Arc<FauxModele>);
+/// Le faux modèle, et les workflows que le catalogue des créations lui offre avec leurs familles (aucun : il ne peut
+/// que discuter).
+struct FauxModeles(Arc<FauxModele>, Vec<Value>, Arc<moodix_models::familles::Familles>);
 
 impl Modeles for FauxModeles {
     fn actuel(&self) -> BoxFuture<'_, Result<ModeleActuel, Probleme>> {
@@ -134,8 +137,8 @@ impl Modeles for FauxModeles {
     fn catalogue(&self) -> BoxFuture<'_, Result<CatalogueDuChat, Probleme>> {
         async {
             Ok(CatalogueDuChat {
-                workflows: Vec::new(),
-                familles: Arc::default(),
+                workflows: self.1.clone(),
+                familles: self.2.clone(),
                 offertes: true,
                 tours_max: 10,
                 table: None,
@@ -157,7 +160,23 @@ struct Monde {
 }
 
 fn monde_sur(dossier: tempfile::TempDir, reponses: Vec<Ecrite>) -> Monde {
+    monde_avec(dossier, reponses, Vec::new(), Arc::new(SansCreations))
+}
+
+/// Un monde dont le modèle se voit offrir ces workflows, et dont les créations sont celles données.
+fn monde_avec(
+    dossier: tempfile::TempDir,
+    reponses: Vec<Ecrite>,
+    workflows: Vec<Value>,
+    creations: Arc<dyn Creations>,
+) -> Monde {
     let base = Base::ouvrir(&dossier.path().join("moodix.sqlite")).unwrap();
+    // Les familles livrées, quand des workflows sont offerts : les outils de création se disent d'après elles.
+    let familles = if workflows.is_empty() {
+        Arc::default()
+    } else {
+        Arc::new(moodix_models::familles::lire(&livre("runner/families")).unwrap())
+    };
     let modele = Arc::new(FauxModele::default());
     *modele.reponses.lock().unwrap() = reponses;
     let fil = Fil::new(1024);
@@ -168,8 +187,8 @@ fn monde_sur(dossier: tempfile::TempDir, reponses: Vec<Ecrite>) -> Monde {
         session: Arc::new(Session::default()),
         file: File::new(Some(fil.clone())),
         fil,
-        modeles: Arc::new(FauxModeles(modele.clone())),
-        creations: Arc::new(moodix_boucle::creations::SansCreations),
+        modeles: Arc::new(FauxModeles(modele.clone(), workflows, familles)),
+        creations,
     });
     Monde {
         _dossier: dossier,
@@ -717,4 +736,283 @@ async fn une_question_qui_attendait_attend_encore_apres_l_arret() {
     let (gardes, _) = messages(&monde).await;
     assert_eq!(gardes[2]["content"], r#"{"status":"chosen","take":2}"#);
     assert_eq!(gardes[3]["content"], "Gardons la 2.");
+}
+
+const PROPOSITION: &str = "proposition-1";
+const TRAVAIL: &str = "travail-1";
+const PRISE: &str = "44444444-4444-4444-8444-444444444444";
+static SANS: SansCreations = SansCreations;
+
+/// De fausses créations : chaque appel reçoit une proposition qui attend « Générer » ; acceptée, elle se fait en
+/// trois dixièmes de seconde et rend sa prise. Le reste est refusé comme sans créations.
+#[derive(Default)]
+struct FaussesCreations {
+    acceptee: Mutex<Option<std::time::Instant>>,
+}
+
+impl Creations for FaussesCreations {
+    fn proposer(&self, appel: Value, _: Contexte) -> BoxFuture<'_, Result<Value, Probleme>> {
+        let proposee = json!({"requestId": PROPOSITION, "approvalToken": "jeton", "call": appel, "tool": "create_image",
+            "workflowName": "Krea 2", "autoAllow": false});
+        async move { Ok(proposee) }.boxed()
+    }
+
+    fn accepter(&self, _: Accord) -> BoxFuture<'_, Result<Value, Probleme>> {
+        *self.acceptee.lock().unwrap() = Some(std::time::Instant::now());
+        async { Ok(json!({"id": TRAVAIL, "state": "running"})) }.boxed()
+    }
+
+    fn refuser(&self, _: &str) {}
+
+    fn connue(&self, proposition: &str) -> bool {
+        proposition == PROPOSITION
+    }
+
+    fn retenir(&self, _: &str) {}
+
+    fn arreter(&self, _: &str) {}
+
+    fn travail(&self) -> Option<Value> {
+        let depuis = (*self.acceptee.lock().unwrap())?;
+        if depuis.elapsed() < Duration::from_millis(300) {
+            return Some(json!({"id": TRAVAIL, "state": "running"}));
+        }
+        let fiche = json!({"id": PRISE, "conversationId": CONVERSATION, "workflowName": "Krea 2", "prompt": "Un phare.",
+            "outputs": [{"take": 1}], "parameters": {}});
+        Some(json!({"id": TRAVAIL, "state": "done", "record": fiche}))
+    }
+
+    fn suivante<'a>(&'a self, serie: &'a str) -> BoxFuture<'a, Result<Value, Probleme>> {
+        SANS.suivante(serie)
+    }
+
+    fn finir_serie<'a>(&'a self, serie: &'a str) -> BoxFuture<'a, ()> {
+        SANS.finir_serie(serie)
+    }
+
+    fn tours(&self, tour: &str) -> i64 {
+        SANS.tours(tour)
+    }
+
+    fn reglages(&self) -> BoxFuture<'_, Reglages> {
+        SANS.reglages()
+    }
+
+    fn lit_une_consigne<'a>(&'a self, appel: &'a Value, conversation: &'a str) -> BoxFuture<'a, bool> {
+        SANS.lit_une_consigne(appel, conversation)
+    }
+
+    fn modeles_video(&self) -> BoxFuture<'_, Value> {
+        SANS.modeles_video()
+    }
+
+    fn prises_de_l_appel<'a>(&'a self, conversation: &'a str, appel: &'a str) -> BoxFuture<'a, Vec<Value>> {
+        SANS.prises_de_l_appel(conversation, appel)
+    }
+
+    fn ecrire_la_scene(
+        &self,
+        arguments: Value,
+        messages: Vec<Value>,
+        conversation: String,
+    ) -> BoxFuture<'_, Result<Value, String>> {
+        SANS.ecrire_la_scene(arguments, messages, conversation)
+    }
+
+    fn refaire_les_copies<'a>(&'a self, conversation: &'a str, id: &'a str) -> BoxFuture<'a, ()> {
+        SANS.refaire_les_copies(conversation, id)
+    }
+
+    fn copies<'a>(&'a self, conversation: &'a str, fiche: &'a Value) -> BoxFuture<'a, Vec<String>> {
+        SANS.copies(conversation, fiche)
+    }
+
+    fn planche(&self, prises: Vec<(String, String)>) -> BoxFuture<'_, Option<String>> {
+        SANS.planche(prises)
+    }
+
+    fn fichier_manquant<'a>(&'a self, appel: &'a Value) -> BoxFuture<'a, Result<Option<Value>, Probleme>> {
+        SANS.fichier_manquant(appel)
+    }
+
+    fn taille_de_la_source<'a>(&'a self, source: &'a Value, conversation: &'a str) -> BoxFuture<'a, Option<Value>> {
+        SANS.taille_de_la_source(source, conversation)
+    }
+
+    fn taille_de_l_image<'a>(&'a self, video: &'a Value) -> BoxFuture<'a, Option<Value>> {
+        SANS.taille_de_l_image(video)
+    }
+
+    fn proposer_a_la_main<'a>(
+        &'a self,
+        nom: &'a str,
+        arguments: Value,
+        conversation: &'a str,
+        projet: &'a str,
+    ) -> BoxFuture<'a, Result<Value, Probleme>> {
+        SANS.proposer_a_la_main(nom, arguments, conversation, projet)
+    }
+}
+
+/// Un dossier livré avec Moodix, depuis la racine du dépôt.
+fn livre(dossier: &str) -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../..")
+        .join(dossier)
+}
+
+/// Les workflows livrés, tous prêts, comme sur un ordinateur qui a tous leurs fichiers.
+fn livres() -> Vec<Value> {
+    let mut noms: Vec<std::path::PathBuf> = std::fs::read_dir(livre("runner/workflows"))
+        .unwrap()
+        .map(|entree| entree.unwrap().path())
+        .filter(|chemin| chemin.extension().is_some_and(|e| e == "json"))
+        .collect();
+    noms.sort();
+    noms.iter()
+        .map(|chemin| {
+            let mut workflow: Value = serde_json::from_str(&std::fs::read_to_string(chemin).unwrap()).unwrap();
+            workflow["ready"] = json!(true);
+            workflow["builtin"] = json!(true);
+            workflow
+        })
+        .collect()
+}
+
+/// Les étapes gardées avec un message : `(genre, millisecondes, résumé)`.
+fn etapes_de(message: &Value) -> Vec<(&'static str, u64, String)> {
+    moodix_store::etapes::lire(message)
+        .into_iter()
+        .map(|etape| (etape.genre.nom(), etape.ms, etape.resume))
+        .collect()
+}
+
+fn genres_de(message: &Value) -> Vec<&'static str> {
+    etapes_de(message).iter().map(|etape| etape.0).collect()
+}
+
+/// Un tour de création, de la pensée du modèle à la prise faite : chaque étape (il pense, attend l'accord, génère) est
+/// gardée avec le message de Moodix, relue avec la conversation, et ne part jamais au modèle.
+#[tokio::test(flavor = "multi_thread")]
+async fn les_etapes_d_un_tour_de_creation_sont_gardees_avec_son_message_et_relues() {
+    // Assez de mots pour qu'il ne soit pas renvoyé comme trop mince.
+    let prompt = "A tall white lighthouse stands on a rocky cliff at dusk, its beam drawn as one flat shape across a warm orange sky. Below it a calm dark sea meets a very low horizon. Wide shot, soft film grain, flat warm colours, round lettering, in the style of a seventies travel poster.";
+    let monde = monde_avec(
+        tempfile::tempdir().unwrap(),
+        vec![
+            Ecrite::Morceaux(vec![
+                dit(json!({"reasoning_content": "Un phare au crépuscule.\nJe prépare l'image."})).json(),
+                appel("create_image", &json!({"prompt": prompt})),
+                fin("tool_calls"),
+            ]),
+            // Après la création il n'a rien à ajouter : ce qu'il a pensé là reste une étape du tour.
+            Ecrite::Morceaux(vec![
+                dit(json!({"reasoning_content": "Rien à ajouter."})).json(),
+                fin("stop"),
+            ]),
+        ],
+        livres(),
+        Arc::new(FaussesCreations::default()),
+    );
+    let vue = monde
+        .boucle
+        .commencer(nouveau("Fais-moi l'image d'un phare au crépuscule."))
+        .await
+        .unwrap();
+    let id = vue["id"].as_str().unwrap().to_string();
+    let attente = attendre_l_etat(&monde.boucle, &id, "attente").await;
+    assert_eq!(attente["attente"]["requestId"], PROPOSITION);
+    // Sa pensée d'avant l'appel est gardée dès que l'appel l'est : la page rechargée pendant l'attente la retrouve.
+    let (gardes, _) = messages(&monde).await;
+    assert_eq!(genres_de(&gardes[1]), ["pense"]);
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    let accord = Accord {
+        proposition: PROPOSITION.into(),
+        permission: Some("once".into()),
+        jeton: Some("jeton".into()),
+        ..Accord::default()
+    };
+    monde
+        .boucle
+        .decider(&id, PROPOSITION.into(), Decision::Executer(Box::new(accord)))
+        .await
+        .unwrap();
+    attendre_l_etat(&monde.boucle, &id, "fini").await;
+    let (gardes, incomplete) = messages(&monde).await;
+    assert!(!incomplete);
+    let roles: Vec<&str> = gardes.iter().map(|m| m["role"].as_str().unwrap()).collect();
+    assert_eq!(roles, ["user", "assistant", "tool"]);
+    let etapes = etapes_de(&gardes[1]);
+    assert_eq!(genres_de(&gardes[1]), ["pense", "attend", "genere", "pense"]);
+    assert_eq!(etapes[0].2, "Un phare au crépuscule.");
+    assert_eq!(etapes[1].2, "Krea 2");
+    assert!(etapes[1].1 >= 50, "l'accord a été attendu : {} ms", etapes[1].1);
+    assert_eq!(etapes[2].2, "Krea 2");
+    assert!(etapes[2].1 >= 250, "la création a duré : {} ms", etapes[2].1);
+    assert_eq!(etapes[3].2, "Rien à ajouter.");
+    // Seul le message de Moodix les porte.
+    assert!(gardes[0].get("etapes").is_none() && gardes[2].get("etapes").is_none());
+    // Au message suivant, le modèle relit la conversation sans ses étapes ; elles restent gardées.
+    *monde.modele.reponses.lock().unwrap() = vec![Ecrite::Morceaux(vec![texte("Avec plaisir."), fin("stop")])];
+    let vue = monde.boucle.commencer(nouveau("Merci.")).await.unwrap();
+    attendre_l_etat(&monde.boucle, vue["id"].as_str().unwrap(), "fini").await;
+    let recus = monde.modele.recus.lock().unwrap().clone();
+    assert_eq!(recus.len(), 3);
+    assert!(
+        recus[2]["messages"].to_string().contains("create_image"),
+        "il relit son appel"
+    );
+    for recu in &recus {
+        assert!(
+            !recu.to_string().contains("\"etapes\""),
+            "rien des étapes ne part au modèle"
+        );
+    }
+    let (gardes, _) = messages(&monde).await;
+    assert_eq!(gardes.len(), 5);
+    assert_eq!(etapes_de(&gardes[1]), etapes);
+}
+
+/// Un tour laissé par un arrêt du serveur pendant qu'il attendait une réponse : les étapes déjà gardées restent, et
+/// celles d'après la reprise s'y ajoutent.
+#[tokio::test(flavor = "multi_thread")]
+async fn un_tour_repris_apres_un_arret_garde_ses_etapes_et_y_ajoute_les_suivantes() {
+    let monde = monde(vec![Ecrite::Morceaux(vec![texte("Gardons la 2."), fin("stop")])]);
+    let appel = json!({"id": "call_ask", "type": "function", "function": {"name": "ask_between",
+        "arguments": "{\"question\":\"Laquelle ?\",\"takes\":[2,3]}"}});
+    let id = laisse(
+        &monde,
+        json!([{"role": "user", "content": "[Prise 2] ou [Prise 3] ?"},
+            {"role": "assistant", "content": "", "tool_calls": [appel], "reasoning_content": "Je compare.",
+                "etapes": [{"genre": "pense", "ms": 3000, "resume": "Je compare."}]},
+            {"role": "tool", "tool_call_id": "call_ask", "content": "{\"status\":\"cancelled\",\"unanswered\":true,\"message\":\"…\"}"}]),
+        "attente",
+        donnees_du_tour(
+            "",
+            Some(json!({"genre": "sur-prises", "appel": "call_ask", "demande": {"kind": "choice", "question": "Laquelle ?"}})),
+        ),
+        None,
+    )
+    .await;
+    monde.boucle.au_lancement().await.unwrap();
+    attendre_l_etat(&monde.boucle, &id, "attente").await;
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    monde
+        .boucle
+        .repondre(
+            &id,
+            ReponseUtilisateur::SurPrises(json!({"status": "chosen", "take": 2})),
+        )
+        .await
+        .unwrap();
+    attendre_l_etat(&monde.boucle, &id, "fini").await;
+    let (gardes, _) = messages(&monde).await;
+    let etapes = etapes_de(&gardes[1]);
+    assert_eq!(genres_de(&gardes[1]), ["pense", "attend"]);
+    assert_eq!(etapes[0], ("pense", 3000, "Je compare.".to_string()));
+    assert_eq!(etapes[1].2, "Laquelle ?");
+    assert!(etapes[1].1 >= 50, "la réponse a été attendue : {} ms", etapes[1].1);
+    // Sa réponse, sans réflexion ni rien d'autre avant elle : aucune étape.
+    assert_eq!(gardes[3]["content"], "Gardons la 2.");
+    assert!(gardes[3].get("etapes").is_none());
 }

@@ -187,6 +187,11 @@ fn message(entree: &Value) -> Result<Value, Probleme> {
             json!(texte(objet.get("reasoning_content"), 200_000)?),
         );
     }
+    if role == "assistant"
+        && let Some(etapes) = crate::etapes::gardees(objet)
+    {
+        sortie.insert(crate::etapes::CHAMP.into(), etapes);
+    }
     Ok(Value::Object(sortie))
 }
 
@@ -394,7 +399,8 @@ mod essais {
             "videos": [{ "id": ID, "label": "#ref3", "name": "v.mp4" }, { "id": "mauvais", "label": "#ref1" }],
             "messages": [
                 { "role": "user", "content": [{ "type": "text", "text": "bonjour" }] },
-                { "role": "assistant", "content": "salut", "planned": true, "reasoning_seconds": 2.6 }
+                { "role": "assistant", "content": "salut", "planned": true, "reasoning_seconds": 2.6,
+                  "etapes": [{ "genre": "pense", "ms": 2600, "resume": "Un salut." }, { "genre": "inconnu", "ms": 1 }] }
             ],
             "revision": 4, "projectId": "inbox",
         });
@@ -405,6 +411,12 @@ mod essais {
         );
         assert_eq!(lue["videos"].as_array().unwrap().len(), 1);
         assert_eq!(lue["messages"][1]["reasoning_seconds"], json!(3));
+        // Les étapes du tour restent avec le message de Moodix, celles qui ont leur forme.
+        assert_eq!(
+            lue["messages"][1]["etapes"],
+            json!([{ "genre": "pense", "ms": 2600, "resume": "Un salut." }])
+        );
+        assert!(lue["messages"][0].get("etapes").is_none());
         assert_eq!(lue["revision"], json!(4));
         assert!(lue.get("intrus").is_none());
         assert_eq!(lue["archiveSnapshot"], Value::Null);

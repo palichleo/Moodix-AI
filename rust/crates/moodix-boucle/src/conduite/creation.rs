@@ -7,7 +7,7 @@
 //! `/api/tools/job` comme avant. Fermée, rien ne change : la proposition attend, la création se fait, le résultat est
 //! écrit ici.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -20,6 +20,7 @@ use crate::tour::{Attente, Effet, EtatTour};
 use moodix_agent::creation as mots;
 use moodix_agent::serie;
 use moodix_core::{Code, Probleme};
+use moodix_store::etapes::Genre;
 
 /// Le temps qu'une proposition qui part seule attend la page avant que le serveur ne la lance lui-même : la page la
 /// pose d'abord dans le Studio quand il est à l'écran.
@@ -596,7 +597,11 @@ impl Conduite {
         });
         let annulation = self.vivant.annulation.clone();
         let mut attendre_la_page = seule;
-        let travail = loop {
+        // Les étapes disent le modèle qui crée. L'accord de l'utilisateur est attendu depuis là ; partie seule, ou
+        // lancée par le Studio de la page, la proposition n'attend personne.
+        let nom = texte(&demande, "workflowName");
+        let mut attendue = (!seule && lancee != Seule::Page).then(Instant::now);
+        let (travail, depart) = loop {
             let delai = tokio::time::sleep(if attendre_la_page {
                 LA_PAGE_D_ABORD
             } else {
@@ -611,6 +616,7 @@ impl Conduite {
                 () = annulation.annulee() => {
                     self.services.creations.refuser(&texte(&demande, "requestId"));
                     self.changer(|d| d.attente = None);
+                    self.accord_attendu(&mut attendue, &nom);
                     return Err(Rate::Arretee);
                 }
                 () = delai => None,
@@ -649,6 +655,7 @@ impl Conduite {
                     self.services.creations.refuser(&celle_ci);
                     let _ = retour.send(Ok(json!({"denied": true})));
                     self.changer(|d| d.attente = None);
+                    self.accord_attendu(&mut attendue, &nom);
                     return Ok(Issue {
                         contenu: mots::refusee(carte),
                         refusee: true,
@@ -678,6 +685,8 @@ impl Conduite {
                 continue;
             }
             attendre_la_page = false;
+            self.accord_attendu(&mut attendue, &nom);
+            let depart = Instant::now();
             let effet = Effet::Creation {
                 appel: appel.clone(),
                 proposition: accord.proposition.clone(),
@@ -709,7 +718,7 @@ impl Conduite {
                     if let Some(retour) = retour {
                         let _ = retour.send(Ok(vue.clone()));
                     }
-                    break vue;
+                    break (vue, depart);
                 }
                 Err(probleme) => {
                     self.changer(|d| d.creation = None);
@@ -727,6 +736,7 @@ impl Conduite {
                             })
                         });
                         self.ecrire(EtatTour::Attente, None, false).await.map_err(Rate::Echec)?;
+                        attendue = Some(Instant::now());
                         continue;
                     }
                     return Err(Rate::Echec(probleme));
@@ -735,6 +745,8 @@ impl Conduite {
         };
         let id = texte(&travail, "id");
         let fini = self.suivre(&id).await;
+        // De l'accord à sa fin, qu'elle ait réussi, raté ou été arrêtée : elle a pris ce temps.
+        self.carnet.noter(Genre::Genere, depart, &nom);
         self.changer(|d| d.creation = None);
         let fini = fini?;
         let conversation = self.vivant.conversation.clone();
@@ -770,6 +782,13 @@ impl Conduite {
             erreur,
             ..Issue::default()
         })
+    }
+
+    /// L'accord attendu depuis `depuis` est donné, refusé ou n'est plus attendu : cette attente est une étape du tour.
+    fn accord_attendu(&mut self, depuis: &mut Option<Instant>, nom: &str) {
+        if let Some(depuis) = depuis.take() {
+            self.carnet.noter(Genre::Attend, depuis, nom);
+        }
     }
 
     /// La même proposition, faite de nouveau par le créateur (expirée, ou le serveur relancé).

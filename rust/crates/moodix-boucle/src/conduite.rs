@@ -7,7 +7,7 @@ mod personnage;
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use futures_util::future::BoxFuture;
 use serde_json::{Map, Value, json};
@@ -16,6 +16,7 @@ use tokio::sync::{Mutex as MutexAsync, mpsc};
 use crate::contexte::{CatalogueDuChat, VueDuModele};
 use crate::creations::Creations;
 use crate::ecrit::texte_dit;
+use crate::etapes::{Carnet, debut_de_pensee};
 use crate::evenement::EvenementTour;
 use crate::lectures;
 use crate::notes;
@@ -27,6 +28,7 @@ use moodix_core::evenements::{Fil, Genre as GenreEvenement};
 use moodix_core::file::{Acces, File, Lieu, Politique};
 use moodix_core::{Annulation, Code, Probleme};
 use moodix_distants::Fournisseur;
+use moodix_store::etapes::Genre;
 use moodix_store::prises::Session;
 use moodix_store::{Base, conversations, tours};
 
@@ -202,6 +204,8 @@ struct Conduite {
     cree_le: String,
     /// Ce que la réflexion du dernier passage a duré, en secondes (`reasoning_seconds`).
     reflexion: Option<f64>,
+    /// Les étapes finies du tour (il pense, lit, génère, attend), gardées avec son message à l'écriture suivante.
+    carnet: Carnet,
     /// Un outil a été donné dans ce tour (`usedTool`).
     appele: bool,
     /// Rien n.a été reçu : le message, revenu dans la boîte de la page, reste le dernier et pas parti.
@@ -395,6 +399,7 @@ pub async fn commencer(
         revision,
         cree_le: moodix_store::instants::maintenant(),
         reflexion: None,
+        carnet: Carnet::default(),
         appele: false,
         rendu: false,
         repris: false,
@@ -599,6 +604,10 @@ impl Conduite {
 
     /// Écrit le tour (son état, l'effet commencé) et, s'il le faut, la conversation : dans une transaction.
     async fn ecrire(&mut self, etat: EtatTour, en_cours: Option<&Effet>, conversation: bool) -> Result<(), Probleme> {
+        if conversation {
+            // Les étapes finies depuis la dernière écriture rejoignent le message de Moodix, gardées avec lui.
+            self.carnet.poser(&mut self.messages);
+        }
         let donnees = self.donnees();
         let ligne = tours::Ligne {
             id: self.vivant.id.clone(),
@@ -880,11 +889,17 @@ impl Conduite {
             assez.annuler();
             let _ = garde.await;
             drop(place);
-            self.reflexion = relais.reflexion.map(|depuis| {
-                let secondes = relais.reflexion_finie.unwrap_or_else(|| depuis.elapsed().as_secs_f64());
-                // Comme la page la comptait (reflection.mjs) : en secondes entières, une au moins.
-                secondes.round().max(1.0)
-            });
+            let pensee = relais
+                .reflexion
+                .map(|depuis| relais.reflexion_finie.unwrap_or_else(|| depuis.elapsed().as_secs_f64()));
+            if let Some(secondes) = pensee {
+                // Notée quoi que devienne ce passage : gardé, redemandé ou sans un mot, il a pris ce temps.
+                let duree = Duration::try_from_secs_f64(secondes).unwrap_or_default();
+                let dite = self.donnees().raisonnement;
+                self.carnet.noter_la_duree(Genre::Pense, duree, debut_de_pensee(&dite));
+            }
+            // Comme la page la comptait (reflection.mjs) : en secondes entières, une au moins.
+            self.reflexion = pensee.map(|secondes| secondes.round().max(1.0));
             let mut sortie = match resultat {
                 Ok(sortie) => sortie,
                 Err(_) if annulation.est_annulee() => return Err(Arret::Arrete),
@@ -1276,8 +1291,17 @@ impl Conduite {
         let sienne = ici.clone();
         let effet = Effet::Lecture { appel: appel.into() };
         self.ecrire(EtatTour::Effet, Some(&effet), false).await?;
+        let depuis = Instant::now();
         let arguments = json!({"run_id": run_id, "output_index": index});
         let lue = self.lire_avec_copie(ici, arguments, true).await;
+        // L'étape dit le modèle qui avait fait cette prise.
+        let faite_par = lue
+            .as_ref()
+            .ok()
+            .and_then(|lue| lue.metadonnees.get("workflow"))
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        self.carnet.noter(Genre::Lit, depuis, faite_par);
         match lue {
             Ok(lue) => {
                 self.resultat(appel, lue.metadonnees.clone());
@@ -1369,6 +1393,7 @@ impl Conduite {
         });
         self.ecrire(EtatTour::Effet, Some(&Effet::Lecture { appel: appel.into() }), false)
             .await?;
+        let depuis = Instant::now();
         let mut regardees: Vec<(Value, lectures::Lue)> = Vec::new();
         for prise in prises {
             let ici = prise
@@ -1448,18 +1473,17 @@ impl Conduite {
             self.messages
                 .push(json!({"role": "user", "internal": true, "outputId": id_sortie, "content": parties}));
         }
+        let nommees = numeros
+            .iter()
+            .map(|n| format!("PRISE {n}"))
+            .collect::<Vec<_>>()
+            .join(", ");
         let note = if vues.is_empty() {
             "Copies visuelles indisponibles.".to_string()
         } else {
-            format!(
-                "Prises consultées · {}",
-                numeros
-                    .iter()
-                    .map(|n| format!("PRISE {n}"))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            )
+            format!("Prises consultées · {nommees}")
         };
+        self.carnet.noter(Genre::Lit, depuis, &nommees);
         self.changer(|d| d.note = note);
         Ok(())
     }
@@ -1471,11 +1495,13 @@ impl Conduite {
         });
         self.ecrire(EtatTour::Effet, Some(&Effet::References { appel: appel.into() }), false)
             .await?;
+        let depuis = Instant::now();
         let mut choisies = Vec::new();
         for id in ids {
             match moodix_store::references::lire_active(&self.services.base, &self.services.donnees, id).await {
                 Ok(fiche) => choisies.push(fiche),
                 Err(probleme) => {
+                    self.carnet.noter(Genre::Lit, depuis, "");
                     self.resultat(appel, json!({"status": "error", "message": probleme.texte()}));
                     self.changer(|d| {
                         d.compteurs.lectures = LECTURES_PAR_TOUR;
@@ -1562,7 +1588,9 @@ impl Conduite {
                 }
             })
             .collect();
-        self.changer(|d| d.note = format!("Références consultées · {}", noms.join(", ")));
+        let nommees = noms.join(", ");
+        self.carnet.noter(Genre::Lit, depuis, &nommees);
+        self.changer(|d| d.note = format!("Références consultées · {nommees}"));
         Ok(())
     }
 }
@@ -1777,6 +1805,7 @@ impl Boucle {
             revision: lue.as_ref().and_then(|lue| lue.get("revision")).and_then(Value::as_i64),
             cree_le: ligne.cree_le.clone(),
             reflexion: None,
+            carnet: Carnet::default(),
             appele,
             rendu: false,
             repris: true,
@@ -1986,18 +2015,34 @@ impl Conduite {
     /// carte d'avant restée dans un autre onglet) lui est refusée ; la question attend encore.
     async fn reponse_sur_prises(&mut self) -> Result<Value, Arret> {
         let annulation = self.vivant.annulation.clone();
+        let depuis = Instant::now();
+        // L'étape dit la question posée, quand il y en a une.
+        let question = match self.donnees().attente {
+            Some(Attente::SurPrises { demande, .. }) => demande
+                .get("question")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+            Some(Attente::Creation { .. } | Attente::Personnage { .. }) | None => String::new(),
+        };
         loop {
             let recue = tokio::select! {
                 reponse = self.reponses.recv() => reponse,
                 () = annulation.annulee() => None,
             };
             match recue {
-                Some(Reponse::SurPrises(dit)) => return Ok(dit),
+                Some(Reponse::SurPrises(dit)) => {
+                    self.carnet.noter(Genre::Attend, depuis, &question);
+                    return Ok(dit);
+                }
                 Some(Reponse::Decision(decidee)) => {
                     let _ = decidee.retour.send(Err(Probleme::new(Code::BoucleTourSansAttente)));
                 }
                 Some(Reponse::Personnage { .. }) => {}
-                None => return Err(Arret::Arrete),
+                None => {
+                    self.carnet.noter(Genre::Attend, depuis, &question);
+                    return Err(Arret::Arrete);
+                }
             }
         }
     }

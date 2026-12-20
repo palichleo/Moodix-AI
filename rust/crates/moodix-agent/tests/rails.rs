@@ -216,3 +216,42 @@ fn article_de(item: &Value) -> moodix_store::references::Article {
         dernier_usage: date,
     }
 }
+
+/// Les étapes d'un tour gardées avec un message de Moodix (`etapes`) ne partent jamais : le modèle, local ou
+/// distant, reçoit la même requête, au caractère près, que si elles n'étaient pas là.
+#[test]
+fn les_etapes_gardees_avec_un_message_ne_partent_pas_au_modele() {
+    let corps_pour = |etapes: Option<Value>| {
+        let mut moodix = json!({ "role": "assistant", "content": "Voilà.", "reasoning_content": "Un phare." });
+        if let Some(etapes) = etapes {
+            moodix["etapes"] = etapes;
+        }
+        let demande = json!({
+            "messages": [{ "role": "user", "content": "Un phare." }, moodix, { "role": "user", "content": "Merci." }],
+            "project": "inbox",
+        });
+        corps::charge(&demande, false, &json!(4096), false).unwrap()
+    };
+    let sans = corps_pour(None);
+    let avec = corps_pour(Some(json!([
+        { "genre": "pense", "ms": 4000, "resume": "Un phare." },
+        { "genre": "genere", "ms": 48000, "resume": "Krea 2" },
+    ])));
+    assert_eq!(moodix_agent::json::ecrire(&avec), moodix_agent::json::ecrire(&sans));
+    assert_eq!(
+        moodix_agent::json::ecrire(&corps::corps_local(None, &avec)),
+        moodix_agent::json::ecrire(&corps::corps_local(None, &sans))
+    );
+    let connexion = corps::Connexion {
+        preset: "openrouter",
+        model: "m",
+        effort: "",
+    };
+    let distant = corps::corps_distant(&avec, &connexion, false);
+    assert_eq!(
+        moodix_agent::json::ecrire(&distant),
+        moodix_agent::json::ecrire(&corps::corps_distant(&sans, &connexion, false))
+    );
+    assert!(!moodix_agent::json::ecrire(&distant).contains("etapes"));
+    assert!(!moodix_agent::json::ecrire(&avec).contains("etapes"));
+}

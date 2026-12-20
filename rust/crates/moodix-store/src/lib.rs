@@ -12,6 +12,7 @@
 //!   des fichiers. `instants` et `js` : les dates et les mesures de l'ancien serveur, refaites à l'identique.
 //! - `reprise` : la reprise de l'ancien dossier.
 //! - `tours` : les tours de l'agent conduits par le serveur (leur ligne ; leur sens est dans `moodix-boucle`).
+//! - `etapes` : ce que Moodix a fait pendant un tour (il pense, lit, génère, attend), gardé avec son message.
 //!
 //! Dépend de `moodix-core`.
 
@@ -22,6 +23,7 @@ pub mod corbeille;
 pub mod couverture;
 pub mod effacement;
 pub mod en_cours;
+pub mod etapes;
 pub mod journal;
 pub mod medias;
 pub mod messages;
