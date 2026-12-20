@@ -20,6 +20,7 @@
 
 pub mod accords;
 mod aides;
+pub mod allege;
 mod base;
 pub mod bilan;
 pub mod conversations;

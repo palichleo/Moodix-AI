@@ -1071,3 +1071,61 @@ async fn un_tour_repris_apres_un_arret_garde_ses_etapes_et_y_ajoute_les_suivante
     assert_eq!(gardes[3]["content"], "Gardons la 2.");
     assert!(gardes[3].get("etapes").is_none());
 }
+
+/// Une conversation gardée telle quelle, sans tour en cours.
+async fn garder(monde: &Monde, messages: Value) {
+    let dossier = monde.services.historique_dossier.clone();
+    monde
+        .services
+        .base
+        .faire(move |connexion| {
+            let mut entree = Map::new();
+            entree.insert("id".into(), json!(CONVERSATION));
+            entree.insert("messages".into(), messages);
+            entree.insert("projectId".into(), json!("inbox"));
+            moodix_store::conversations::enregistrer(
+                connexion,
+                &dossier,
+                &entree,
+                &moodix_store::conversations::Options::default(),
+            )
+            .map(|_| ())
+        })
+        .await
+        .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn une_conversation_allegee_est_relue_allegee_par_le_modele_et_gardee_entiere() {
+    let monde = monde(vec![Ecrite::Morceaux(vec![texte("Oui."), fin("stop")])]);
+    let long = "1: fn main() {}\n".repeat(300);
+    garder(
+        &monde,
+        json!([
+            {"role": "user", "content": "Lis a.rs."},
+            {"role": "assistant", "content": "", "reasoning_content": "Je lis.", "allege": {"reflexion": false},
+             "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "read", "arguments": "{\"path\":\"a.rs\"}"}}]},
+            {"role": "tool", "tool_call_id": "call_1", "content": long, "allege": {"texte": "[Old tool output cleared.]"}},
+            {"role": "assistant", "content": "Lu."},
+        ]),
+    )
+    .await;
+    let vue = monde.boucle.commencer(nouveau("C'est tout ?")).await.unwrap();
+    let id = vue["id"].as_str().unwrap().to_string();
+    attendre_l_etat(&monde.boucle, &id, "fini").await;
+    let recus = monde.modele.recus.lock().unwrap().clone();
+    let lus = recus[0]["messages"].as_array().unwrap();
+    // Le modèle relit l'appel, mais plus le résultat ni la réflexion allégés ; le reste tel quel.
+    assert_eq!(lus[2]["tool_calls"][0]["function"]["name"], "read");
+    assert!(lus[2].get("reasoning_content").is_none());
+    assert_eq!(lus[3]["content"], "[Old tool output cleared.]");
+    assert_eq!(lus[1]["content"], "Lis a.rs.");
+    assert_eq!(lus[5]["content"], "C'est tout ?");
+    assert!(lus.iter().all(|m| m.get("allege").is_none()));
+    // La conversation gardée est entière, ses allègements avec elle.
+    let (gardes, _) = messages(&monde).await;
+    assert_eq!(gardes[2]["content"], long);
+    assert_eq!(gardes[2]["allege"], json!({"texte": "[Old tool output cleared.]"}));
+    assert_eq!(gardes[1]["reasoning_content"], "Je lis.");
+    assert_eq!(gardes[5]["content"], "Oui.");
+}

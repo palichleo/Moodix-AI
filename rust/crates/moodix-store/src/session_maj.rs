@@ -202,6 +202,9 @@ fn message(entree: &Value) -> Result<Value, Probleme> {
     {
         sortie.insert(crate::taches::CHAMP.into(), taches);
     }
+    if let Some(allege) = crate::allege::garde(objet) {
+        sortie.insert(crate::allege::CHAMP.into(), allege);
+    }
     Ok(Value::Object(sortie))
 }
 

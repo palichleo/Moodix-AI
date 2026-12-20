@@ -224,6 +224,10 @@ fn un_message(message: &Value, image: &mut Image<'_>) -> Result<Value, Probleme>
             forme.insert(crate::taches::CHAMP.into(), taches);
         }
     }
+    // Ce que le modèle ne relit plus de ce message (l'allègement du contexte), quel que soit son rôle.
+    if let Some(allege) = crate::allege::garde(message) {
+        forme.insert(crate::allege::CHAMP.into(), allege);
+    }
     Ok(Value::Object(forme))
 }
 

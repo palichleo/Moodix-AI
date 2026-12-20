@@ -795,7 +795,11 @@ fn tokio_stream_de(
 
 /// `/api/context` : ce que la conversation occupe du contexte du modèle (la jauge de la boîte du chat).
 async fn compter(State(etat): State<Etat>, requete: Request) -> Resultat {
-    let demande = Value::Object(objet(requete).await?);
+    let mut demande = Value::Object(objet(requete).await?);
+    // La jauge compte ce que le modèle relit : la conversation allégée là où elle l'a été.
+    if let Some(messages) = demande.get("messages").and_then(Value::as_array) {
+        demande["messages"] = Value::Array(moodix_agent::compaction::vue::vue(messages));
+    }
     let config = crate::routes::moteurs::config(&etat).await?;
     let capacite = match etat.distants.modele.capacite() {
         Some(capacite) => json!(capacite),

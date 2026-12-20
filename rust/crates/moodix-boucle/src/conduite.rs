@@ -1278,7 +1278,9 @@ impl Conduite {
     fn demande_au_modele(&self, compteurs: &Compteurs, sans_reflexion: bool, distant: bool) -> Value {
         let donnees = self.donnees();
         let consignes = self.consignes.clone().unwrap_or_default();
-        let messages = transcription::messages_de_la_page(&self.messages, Some(&consignes), false, "");
+        // Ce que le modèle relit : la conversation, allégée là où elle l'a été (identique sinon).
+        let vus = moodix_agent::compaction::vue::vue(&self.messages);
+        let messages = transcription::messages_de_la_page(&vus, Some(&consignes), false, "");
         let mut demande = Map::new();
         demande.insert("messages".into(), Value::Array(messages));
         // Un modèle distant a sa propre force (celle de sa connexion) : le niveau du modèle local ne le concerne pas.
