@@ -15418,12 +15418,16 @@ body:not([data-view='chat']) .chat-chapters {
 .chat-chapter:is(:hover, :focus-visible) {
   outline: none;
 }
+/* Corrigé par Léo le 21/12 : le trait choisi est blanc et sobre, plus long que les autres, qui restent d'un blanc
+   atténué. Au survol (ou au clavier), le trait visé s'allonge comme lui et le choisi se réduit le temps du survol. */
+.chat-chapter.is-current::before,
 .chat-chapter:is(:hover, :focus-visible)::before {
-  background: rgba(255, 255, 255, 0.45);
-}
-.chat-chapter.is-current::before {
   width: 22px;
-  background: var(--warning);
+  background: rgba(255, 255, 255, 0.86);
+}
+.chat-chapters:has(.chat-chapter:is(:hover, :focus-visible)) .chat-chapter.is-current:not(:hover, :focus-visible)::before {
+  width: 12px;
+  background: rgba(255, 255, 255, 0.19);
 }
 @media (prefers-reduced-motion: reduce) {
   .chat-chapter::before {

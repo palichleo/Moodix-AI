@@ -1,7 +1,7 @@
 /** Les chapitres d'une conversation (public/chapitres.mjs ; comportement fixé le 20/12). */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { chapitres, debutDit, echangeEnHaut, espacement } from '../public/chapitres.mjs';
+import { chapitres, debutDit, dernierEntre, espacement } from '../public/chapitres.mjs';
 
 class Element {
   constructor(tag = '', className = '', text = '') {
@@ -68,7 +68,8 @@ function monter(textes, { gauche = 200, calme = false } = {}) {
     Object.defineProperty(article, 'rect', { get: () => ({ top: 56 + rang * 400 - zone.scrollTop, left: gauche, width: 760, height: 40 }) });
     messages.append(article, reponse);
   });
-  const view = { setTimeout: run => (run(), 1) };
+  // Un délai qui passe aussitôt : le suivi est fait avant que le délai ne soit noté (0 : plus rien n'attend).
+  const view = { setTimeout: run => (run(), 0) };
   const colonne = chapitres({ node, zone, messages, view, calme: () => calme });
   return { colonne, zone, messages, traits: () => colonne.element.children };
 }
@@ -80,11 +81,11 @@ test('le début d’un message, sur une ligne, 80 caractères au plus', () => {
   assert.equal(debutDit(undefined), '');
 });
 
-test('l’échange en haut de la zone : le dernier commencé au-dessus de sa ligne', () => {
-  assert.equal(echangeEnHaut([0, 400, 800], 13), 0);
-  assert.equal(echangeEnHaut([0, 400, 800], 413), 1);
-  assert.equal(echangeEnHaut([0, 400, 800], 5000), 2);
-  assert.equal(echangeEnHaut([100, 400], 13), 0, 'au-dessus du premier : le premier');
+test('(21/12) le dernier échange entré dans la zone : le dernier commencé au-dessus du bas de la zone', () => {
+  assert.equal(dernierEntre([0, 400, 800], 13), 0);
+  assert.equal(dernierEntre([0, 400, 800], 588), 1);
+  assert.equal(dernierEntre([0, 400, 800], 5000), 2);
+  assert.equal(dernierEntre([100, 400], 13), 0, 'au-dessus du premier : le premier');
 });
 
 test('les traits se resserrent avant de défiler : 8 px entre eux au plus, 2 au moins', () => {
@@ -93,7 +94,7 @@ test('les traits se resserrent avant de défiler : 8 px entre eux au plus, 2 au 
   assert.deepEqual(espacement(300, 568), { ecart: 2, defile: true });
 });
 
-test('un trait par échange, le premier en haut ambre ; aucune colonne avant deux échanges', () => {
+test('un trait par échange, le dernier entré dans la zone choisi ; aucune colonne avant deux échanges', () => {
   const seul = monter(['Un seul message.']);
   assert.equal(seul.colonne.element.hidden, true);
   const { colonne, traits } = monter(['Fais-moi un phare.', 'Plus sombre.', 'Merci !']);
@@ -104,8 +105,9 @@ test('un trait par échange, le premier en haut ambre ; aucune colonne avant deu
   assert.ok(traits().every(trait => trait.tag === 'button' && trait.type === 'button'));
   assert.deepEqual(traits().map(trait => trait.dataset.tip), ['Fais-moi un phare.', 'Plus sombre.', 'Merci !']);
   assert.equal(traits()[1].attributes['aria-label'], 'Échange 2 : Plus sombre.');
-  assert.deepEqual(traits().map(trait => trait.classList.contains('is-current')), [true, false, false]);
-  assert.equal(traits()[0].attributes['aria-current'], 'true');
+  // La zone (600 px) montre le premier et le deuxième : le deuxième est le dernier entré.
+  assert.deepEqual(traits().map(trait => trait.classList.contains('is-current')), [false, true, false]);
+  assert.equal(traits()[1].attributes['aria-current'], 'true');
   // À 28 px du bord gauche de la zone, à sa hauteur moins 16 px en haut et en bas.
   assert.deepEqual([colonne.element.style.left, colonne.element.style.top, colonne.element.style.height], ['28px', '72px', '568px']);
   assert.equal(colonne.element.style['--chapter-gap'], '8px');
@@ -115,11 +117,19 @@ test('il suit le défilement ; un clic amène son échange en haut de la zone, s
   const { zone, traits } = monter(['Un.', 'Deux.', 'Trois.']);
   zone.scrollTop = 420;
   zone.listeners.scroll();
-  assert.deepEqual(traits().map(trait => trait.classList.contains('is-current')), [false, true, false]);
-  assert.equal(traits()[0].attributes['aria-current'], undefined);
+  assert.deepEqual(traits().map(trait => trait.classList.contains('is-current')), [false, false, true]);
+  assert.equal(traits()[1].attributes['aria-current'], undefined);
   zone.scrollTop = 0;
+  zone.listeners.scroll();
   traits()[2].onclick();
   assert.deepEqual(zone.scrolled, { top: 788, behavior: 'smooth' });
+  // Le trait cliqué reste choisi pendant que la zone défile vers lui, même si un échange plus bas entre dans la zone.
+  traits()[0].onclick();
+  zone.listeners.scroll();
+  assert.deepEqual(traits().map(trait => trait.classList.contains('is-current')), [true, false, false]);
+  // L'utilisateur fait défiler lui-même : la règle reprend.
+  zone.listeners.wheel();
+  assert.deepEqual(traits().map(trait => trait.classList.contains('is-current')), [false, true, false]);
   const calme = monter(['Un.', 'Deux.'], { calme: true });
   calme.traits()[1].onclick();
   assert.equal(calme.zone.scrolled.behavior, 'instant');

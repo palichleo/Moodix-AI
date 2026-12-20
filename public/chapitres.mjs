@@ -1,9 +1,11 @@
 /**
  * Les chapitres d'une conversation (maquette « Moodix 2 », MdCreation, MdModele, V3Travail ; comportement fixé le
  * 20/12) : à gauche de la zone de lecture, une colonne de petits traits, un par échange (chaque message de
- * l'utilisateur, dans l'ordre). Celui de l'échange en haut de la zone de lecture est le long trait ambre ; il suit le
- * défilement. Un clic sur un trait amène son échange en haut de la zone ; chaque trait est un bouton, au clavier aussi,
- * avec en bulle le début du message. La colonne ne paraît qu'à partir de deux échanges et jamais plus haute que la
+ * l'utilisateur, dans l'ordre). Corrigé par Léo le 21/12 : le trait long et blanc (sobre, pas de couleur) est celui du
+ * dernier échange entré dans la zone de lecture (le plus bas des messages de l'utilisateur visibles ou déjà passés) ;
+ * il suit le défilement. Au survol, un trait s'allonge comme lui et lui se réduit (moodix.css). Un clic sur un trait
+ * amène son échange en haut de la zone, et le trait cliqué reste le choisi jusqu'à ce que vous fassiez défiler ;
+ * chaque trait est un bouton, au clavier aussi, avec en bulle le début du message. La colonne ne paraît qu'à partir de deux échanges et jamais plus haute que la
  * zone : ses traits se resserrent, puis elle défile dans son bloc. Pas de colonne dans le petit chat du Studio et des
  * Archives (moodix.css), ni quand la conversation n'a pas la place de la laisser à sa gauche.
  */
@@ -14,8 +16,9 @@ export function debutDit(texte, max = 80) {
   return ligne.length > max ? ligne.slice(0, max - 1).trimEnd() + '…' : ligne;
 }
 
-/** Le rang de l'échange en haut de la zone : le dernier dont le message commence au-dessus de cette ligne. */
-export function echangeEnHaut(hauts, ligne) {
+/** Le rang du dernier échange entré dans la zone : le dernier dont le message commence au-dessus de `ligne` (le bas
+ * de la zone). */
+export function dernierEntre(hauts, ligne) {
   let rang = 0;
   for (let i = 0; i < hauts.length; i++) if (hauts[i] <= ligne) rang = i;
   return rang;
@@ -50,20 +53,25 @@ export function chapitres({
   let echanges = [],
     traits = [],
     courant = -1,
+    // Le trait cliqué, choisi jusqu'à ce que l'utilisateur fasse défiler lui-même.
+    voulu = null,
     attente = 0;
 
   const marge = () => 12;
   const boite = element => element.getBoundingClientRect?.() ?? { top: 0, left: 0, width: 0, height: 0 };
   /** Où commence un échange, dans ce que la zone fait défiler. */
   const hautDe = article => boite(article).top - boite(zone).top + zone.scrollTop;
-  /** L'échange en haut de la zone de lecture : son trait devient le long trait ambre. */
+  /** Le dernier échange entré dans la zone de lecture : son trait devient le long trait blanc. */
   function suivre() {
     attente = 0;
     if (!traits.length) return;
-    const rang = echangeEnHaut(
-      echanges.map(article => hautDe(article)),
-      zone.scrollTop + marge() + 1,
-    );
+    const rang =
+      voulu !== null && voulu < traits.length
+        ? voulu
+        : dernierEntre(
+            echanges.map(article => hautDe(article)),
+            zone.scrollTop + zone.clientHeight - marge(),
+          );
     if (rang === courant) return;
     traits[courant]?.removeAttribute('aria-current');
     traits[courant]?.classList.remove('is-current');
@@ -86,6 +94,8 @@ export function chapitres({
     bouton.dataset.tip = debut || `Échange ${rang + 1}`;
     bouton.setAttribute('aria-label', `Échange ${rang + 1} : ${debut}`);
     bouton.onclick = () => {
+      voulu = rang;
+      suivre();
       zone.scrollTo?.({ top: Math.max(0, hautDe(article) - marge()), behavior: calme() ? 'instant' : 'smooth' });
     };
     return bouton;
@@ -110,11 +120,19 @@ export function chapitres({
     echanges = [...messages.querySelectorAll(':scope > .message.user')];
     traits = echanges.map(trait);
     courant = -1;
+    voulu = null;
     element.replaceChildren(...traits);
     placer();
     suivre();
   }
   zone.addEventListener?.('scroll', bientot, { passive: true });
+  // Ce que l'utilisateur fait défiler lui-même rend la main à la règle (un clic sur un trait fait défiler aussi).
+  const libre = () => {
+    if (voulu === null) return;
+    voulu = null;
+    bientot();
+  };
+  for (const geste of ['wheel', 'touchstart', 'keydown', 'pointerdown']) zone.addEventListener?.(geste, libre, { passive: true });
   const changements = view.MutationObserver ? new view.MutationObserver(() => lire()) : null;
   changements?.observe(messages, { childList: true });
   const tailles = view.ResizeObserver ? new view.ResizeObserver(() => placer()) : null;
