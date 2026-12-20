@@ -1,6 +1,8 @@
 //! La boucle d'un tour, contre un faux modèle dont les réponses sont écrites d'avance, sur une vraie base : le chat,
 //! l'arrêt, une question sur des prises et sa réponse, deux refus puis plus d'outil, un seul tour par conversation, et
-//! la reprise après un arrêt net (un tour laissé au milieu d'une réponse, un autre qui attendait l'utilisateur).
+//! la reprise après un arrêt net (un tour laissé au milieu d'une réponse, un autre qui attendait l'utilisateur), et la
+//! fin d'un tour toujours écrite et dite (la conversation enregistrée ailleurs pendant qu'il répond, une fin impossible
+//! à écrire).
 
 // Les aides ci-dessous sont des essais elles aussi : leurs `unwrap` font échouer l’essai qui les appelle.
 #![cfg(test)]
@@ -27,11 +29,13 @@ use moodix_store::prises::Session;
 
 const CONVERSATION: &str = "11111111-1111-4111-8111-111111111111";
 
-/// Une réponse écrite d'avance : ses morceaux, ou une réponse qui ne vient jamais (pour l'arrêt).
+/// Une réponse écrite d'avance : ses morceaux, une réponse qui ne vient jamais (pour l'arrêt), ou ses morceaux une fois
+/// le signal donné (pour faire autre chose pendant qu'il répond).
 #[derive(Clone)]
 enum Ecrite {
     Morceaux(Vec<Value>),
     Jamais,
+    Apres(Arc<tokio::sync::Notify>, Vec<Value>),
 }
 
 #[derive(Default)]
@@ -58,6 +62,13 @@ impl Fournisseur for FauxModele {
         async move {
             match ecrite {
                 Ecrite::Morceaux(morceaux) => {
+                    let flux: Flux = Box::pin(futures_util::stream::iter(
+                        morceaux.into_iter().map(|m| Ok(Morceau::Json(m))).collect::<Vec<_>>(),
+                    ));
+                    Ok(Reponse::Flux(flux))
+                }
+                Ecrite::Apres(signal, morceaux) => {
+                    signal.notified().await;
                     let flux: Flux = Box::pin(futures_util::stream::iter(
                         morceaux.into_iter().map(|m| Ok(Morceau::Json(m))).collect::<Vec<_>>(),
                     ));
@@ -316,6 +327,128 @@ async fn un_tour_ne_se_dit_fini_qu_une_fois_ecrit() {
     occupee.join().unwrap();
     attendre_l_etat(&monde.boucle, &id, "interrompu").await;
     assert!(messages(&monde).await.1);
+}
+
+/// Le modèle a la demande du tour `id` (deux secondes au plus).
+async fn demande_recue(monde: &Monde, id: &str) {
+    for _ in 0..400 {
+        if !monde.modele.recus.lock().unwrap().is_empty() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    panic!(
+        "le modèle n'a jamais reçu la demande : {}",
+        monde.boucle.lire(id).await.unwrap()
+    );
+}
+
+/// Les tours encore ouverts dans la base.
+async fn ouverts(monde: &Monde) -> Vec<moodix_store::tours::Ligne> {
+    monde
+        .services
+        .base
+        .faire(|c| moodix_store::tours::ouverts(c))
+        .await
+        .unwrap()
+}
+
+/// Les états de tour dits sur le fil depuis le début.
+async fn etats_dits(monde: &Monde) -> Vec<Value> {
+    let mut suite = monde.services.fil.suivre(Some(0));
+    let mut dits = Vec::new();
+    while let Ok(moodix_core::evenements::Recu::Evenement(evenement)) =
+        tokio::time::timeout(Duration::from_millis(50), suite.prochain()).await
+    {
+        if evenement.donnees["quoi"] == "etat" {
+            dits.push(evenement.donnees.clone());
+        }
+    }
+    dits
+}
+
+/// La page enregistre la conversation pendant que le tour répond (« Nouvelle conversation » cliqué : sa copie, le
+/// message seul, avec la révision que le fil lui a dite) : le tour l'écrit quand même à sa fin, la réponse gardée.
+#[tokio::test(flavor = "multi_thread")]
+async fn la_conversation_enregistree_ailleurs_pendant_la_reponse_garde_la_reponse() {
+    let signal = Arc::new(tokio::sync::Notify::new());
+    let monde = monde(vec![Ecrite::Apres(
+        signal.clone(),
+        vec![texte("Voici ma réponse."), fin("stop")],
+    )]);
+    let vue = monde.boucle.commencer(nouveau("Réponds lentement.")).await.unwrap();
+    let id = vue["id"].as_str().unwrap().to_string();
+    attendre_l_etat(&monde.boucle, &id, "modele").await;
+    demande_recue(&monde, &id).await;
+    let dossier = monde.services.historique_dossier.clone();
+    monde
+        .services
+        .base
+        .faire(move |connexion| {
+            let lue = moodix_store::conversations::lire(connexion, &dossier, CONVERSATION)?;
+            let mut entree = Map::new();
+            entree.insert("id".into(), json!(CONVERSATION));
+            entree.insert(
+                "messages".into(),
+                json!([{"role": "user", "content": "Réponds lentement."}]),
+            );
+            entree.insert("incomplete".into(), json!(true));
+            entree.insert("projectId".into(), json!("inbox"));
+            entree.insert("revision".into(), lue["revision"].clone());
+            moodix_store::conversations::enregistrer(
+                connexion,
+                &dossier,
+                &entree,
+                &moodix_store::conversations::Options::default(),
+            )
+        })
+        .await
+        .unwrap();
+    signal.notify_one();
+    let fini = attendre_l_etat(&monde.boucle, &id, "fini").await;
+    assert_eq!(fini["fin"]["complet"], true);
+    let (gardes, incomplete) = messages(&monde).await;
+    assert!(!incomplete);
+    assert_eq!(gardes.len(), 2);
+    assert_eq!(gardes[1]["content"], "Voici ma réponse.");
+    assert!(ouverts(&monde).await.is_empty(), "rien ne reste ouvert");
+    assert!(etats_dits(&monde).await.iter().any(|dit| dit["etat"] == "fini"));
+}
+
+/// La fin impossible à écrire (ici le projet de la conversation effacé sous le tour, de quoi faire refuser son
+/// enregistrement) : le tour finit quand même, en échec, sa raison dans sa ligne et sur le fil ; rien ne reste
+/// « en cours ».
+#[tokio::test(flavor = "multi_thread")]
+async fn un_tour_dont_la_fin_ne_s_ecrit_pas_finit_quand_meme_et_le_dit() {
+    const PROJET: &str = "33333333-3333-4333-8333-333333333333";
+    let signal = Arc::new(tokio::sync::Notify::new());
+    let monde = monde(vec![Ecrite::Apres(
+        signal.clone(),
+        vec![texte("Voici ma réponse."), fin("stop")],
+    )]);
+    let projet = |sql: &'static str| {
+        monde
+            .services
+            .base
+            .faire(move |c| c.execute(sql, [PROJET]).map_err(moodix_core::Probleme::interne))
+    };
+    projet("INSERT INTO projets (id, nom, rang) VALUES (?1, 'Essai', 1)")
+        .await
+        .unwrap();
+    let mut demande = nouveau("Réponds lentement.");
+    demande.projet = PROJET.into();
+    let vue = monde.boucle.commencer(demande).await.unwrap();
+    let id = vue["id"].as_str().unwrap().to_string();
+    attendre_l_etat(&monde.boucle, &id, "modele").await;
+    demande_recue(&monde, &id).await;
+    projet("DELETE FROM projets WHERE id = ?1").await.unwrap();
+    signal.notify_one();
+    let echec = attendre_l_etat(&monde.boucle, &id, "echec").await;
+    assert_eq!(echec["fin"]["erreur"], "Projet introuvable.");
+    assert!(ouverts(&monde).await.is_empty(), "rien ne reste ouvert");
+    let dits = etats_dits(&monde).await;
+    assert_eq!(dits.last().unwrap()["etat"], "echec");
+    assert_eq!(dits.last().unwrap()["tour"]["fin"]["erreur"], "Projet introuvable.");
 }
 
 #[tokio::test(flavor = "multi_thread")]

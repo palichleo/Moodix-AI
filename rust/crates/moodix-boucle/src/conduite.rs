@@ -636,13 +636,22 @@ impl Conduite {
             .base
             .faire(move |connexion| {
                 let resume = match a_ecrire {
-                    Some(entree) => {
+                    Some(mut entree) => {
                         let options = conversations::Options {
                             onglet: "serveur".into(),
                             exiger_projet: true,
                             ..conversations::Options::default()
                         };
-                        Some(conversations::enregistrer(connexion, &dossier, &entree, &options)?)
+                        match conversations::enregistrer(connexion, &dossier, &entree, &options) {
+                            // Enregistrée ailleurs pendant le tour (un autre onglet) : le tour, qui la conduit, l'écrit
+                            // quand même. Ce qu'il remplace reste dans les versions gardées si des messages en partent.
+                            Err(probleme) if probleme.code == Code::ConversationPerimee => {
+                                tracing::warn!("Conversation écrite ailleurs pendant un tour : le tour la récrit.");
+                                entree.remove("revision");
+                                Some(conversations::enregistrer(connexion, &dossier, &entree, &options)?)
+                            }
+                            ecrite => Some(ecrite?),
+                        }
                     }
                     None => None,
                 };
@@ -741,6 +750,27 @@ impl Conduite {
         });
         if let Err(probleme) = self.ecrire(etat, None, true).await {
             tracing::warn!("Tour {} non écrit à sa fin : {probleme}", self.vivant.id);
+            self.finir_sans_la_conversation(probleme).await;
+        }
+    }
+
+    /// La conversation n'a pas pu être écrite à la fin du tour : il finit quand même, en échec, sa raison dite. Sa
+    /// ligne est écrite seule ; si même elle ne l'est pas, la page apprend la fin par le fil.
+    async fn finir_sans_la_conversation(&mut self, probleme: Probleme) {
+        let fin = Fin {
+            erreur: Some(probleme.texte()),
+            rendu: false,
+            modele_absent: false,
+            complet: false,
+        };
+        self.changer(|donnees| donnees.fin = Some(fin));
+        if let Err(probleme) = self.ecrire(EtatTour::Echec, None, false).await {
+            tracing::warn!("Tour {} non écrit à sa fin : {probleme}", self.vivant.id);
+            let donnees = self.donnees();
+            self.publier(EvenementTour::Etat {
+                etat: EtatTour::Echec,
+                tour: vue_du_tour(&self.vivant.id, &self.vivant.conversation, EtatTour::Echec, &donnees),
+            });
         }
     }
 

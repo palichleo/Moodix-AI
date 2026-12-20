@@ -1,6 +1,7 @@
 // Les coupures de la boucle de l'agent, sur le serveur Rust : la page fermée au milieu d'une réponse (le tour va à sa
-// fin sans elle), deux onglets sur la même conversation, le serveur tué net au milieu d'une réponse puis pendant une
-// question, et relancé sur le même dossier. Rien de perdu, rien de fait deux fois (le faux modèle compte ce qu'il reçoit).
+// fin sans elle), deux onglets sur la même conversation, la conversation enregistrée par la page pendant la réponse, le
+// serveur tué net au milieu d'une réponse puis pendant une question, et relancé sur le même dossier. Rien de perdu,
+// rien de fait deux fois (le faux modèle compte ce qu'il reçoit).
 //
 //   node rust/juge/coupures.mjs [--nouveau <moodix>]
 // MOODIX_JUGE_MODELES : un dossier de modèles où les workflows livrés trouvent leurs fichiers (lu seulement) ; sans lui,
@@ -144,6 +145,28 @@ await api.lire('/api/start', {});
   const suivi = (await api.lire(`/api/tours?conversation=${conversation}`)).corps;
   verifier('… et le second onglet trouve le tour à suivre', suivi?.tour?.id === tour.id);
   await api.attendre(tour.id, ['fini']);
+}
+
+// 2 bis. La page enregistre la conversation pendant la réponse (« Nouvelle conversation » cliquée, avec la révision que
+// le fil lui a dite) : le tour l'écrit quand même à sa fin, la réponse gardée, et il finit.
+{
+  const conversation = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const { corps: tour } = await api.tour(conversation, 'Lentement, puis ailleurs. {{lent:8}}');
+  await api.attendre(tour.id, ['modele']);
+  const avant = (await api.lire(`/api/history/${conversation}`)).corps;
+  const ecrite = await api.lire('/api/history/save', {
+    id: conversation,
+    messages: avant.messages,
+    incomplete: true,
+    instructions: '',
+    projectId: 'inbox',
+    revision: avant.revision,
+  });
+  const fin = await api.attendre(tour.id, ['fini', 'echec', 'interrompu']);
+  const lue = (await api.lire(`/api/history/${conversation}`)).corps;
+  const dit = lue.messages?.at(-1)?.content ?? '';
+  verifier('la conversation enregistrée ailleurs pendant la réponse : le tour finit', ecrite.statut === 200 && fin.etat === 'fini', `${ecrite.statut} ${fin.etat} ${fin.fin?.erreur ?? ''}`);
+  verifier('… la réponse entière gardée, rien n’attend', lue.incomplete === false && dit === Array.from({ length: 8 }, (_, i) => `mot${i} `).join(''), JSON.stringify(dit.slice(0, 30)));
 }
 
 // 3. Le serveur tué net au milieu d'une réponse, puis relancé : ce qui était reçu est gardé, rien n'est redemandé.

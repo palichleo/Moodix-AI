@@ -274,8 +274,10 @@ Ce que l'étape 6 a décidé en le codant (`moodix-boucle`, `routes/tours.rs`) :
   tel que `/api/chat` le relayait), `attend-modele`, `texte`, `note`, `suite` (un nouveau bloc de la réponse),
   `redemande`, `fin-de-reponse`, `silence`, `appel`, `film`, `references-retirees`), `conversation` (`{id, revision,
   title}` après chaque écriture) et `prise` (un avis posé).
-- La conversation est écrite par le serveur seul pendant un tour, sa révision suivie ; une page qui écrit dessus
-  pendant ce temps est refusée (409 `stale`) comme avant.
+- La conversation est écrite par le serveur seul pendant un tour : la page qui le suit ne l'enregistre pas
+  (`serverTurns`). Écrite quand même ailleurs entre-temps (un autre onglet), le tour la récrit à sa révision du moment ;
+  ce qu'il remplace reste dans les versions gardées quand des messages en partent. Un tour finit toujours : sa fin
+  impossible à écrire, il finit en échec, sa raison dite sur le fil et dans sa ligne.
 - `/api/chat` reste : un passage seul (une demande au modèle et ce que son appel demande), pour le juge et l'ancienne
   page ; la page de ce serveur ne s'en sert plus.
 - Historique désactivé : le tour garde la conversation en mémoire le temps du tour ; rien n'est écrit, rien n'est

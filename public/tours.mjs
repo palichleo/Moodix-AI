@@ -379,14 +379,23 @@ export function suivreLesAvis(fil) {
   });
 }
 
+/** Le tour que le serveur conduit encore dans une conversation, ou rien (fini, aucun, ou le serveur muet). */
+export async function tourVivant(api, conversationId) {
+  try {
+    const { tour } = await (await api(`tours?conversation=${encodeURIComponent(conversationId)}`)).json();
+    return tour && !FINIS.includes(tour.etat) ? tour : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Une conversation ouverte (ou la page rechargée) pendant qu'un tour y tourne au serveur : sa réponse suivie sous un
- * bloc de Moodix, comme si la page ne l'avait jamais quittée ; une question qui attend est posée de nouveau. À sa
- * fin, `relire` montre la conversation telle que le serveur l'a gardée.
+ * Une conversation ouverte (ou la page rechargée) pendant que le tour `tour` (`tourVivant`) y tourne au serveur : sa
+ * réponse suivie sous un bloc de Moodix, comme si la page ne l'avait jamais quittée ; une question qui attend est
+ * posée de nouveau ; `signal` l'arrête, comme « Interrompre » sur la page qui l'a envoyé. À sa fin, `relire` montre
+ * la conversation telle que le serveur l'a gardée (`arrete` : arrêtée ici).
  */
-export async function reprendreLeTour({ api, fil, ui, conversationId, relire, debut, fin }) {
-  const { tour } = await (await api(`tours?conversation=${encodeURIComponent(conversationId)}`)).json();
-  if (!tour || FINIS.includes(tour.etat)) return false;
+export async function reprendreLeTour({ api, fil, ui, conversationId, tour, signal, relire, debut, fin }) {
   const id = tour.id;
   let view = ui.assistantMessage(),
     output = tour.texte ?? '',
@@ -478,26 +487,31 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, relire, de
       default:
     }
   });
-  // Des événements perdus : fini entre-temps, le tour est relu à sa fin.
-  const arretTrou = fil.ecouter('trou', () => {
+  // Des événements perdus, ou dits avant que cette page n'écoute : fini entre-temps, le tour est relu à sa fin.
+  const relu = () =>
     api(`tours/${id}`)
       .then(reponse => reponse.json())
       .then(vue => {
         if (FINIS.includes(vue?.etat)) finir();
       })
       .catch(() => {});
-  });
+  const arretTrou = fil.ecouter('trou', () => void relu());
+  void relu();
+  // « Interrompre » : le tour s'arrête au serveur, sa fin arrive par le fil.
+  const stop = () => void api(`tours/${id}/arreter`, {}).catch(() => {});
+  signal?.addEventListener('abort', stop, { once: true });
   if (tour.etat === 'attente') void demander(tour.attente);
   // Une création se fait : sa carte, suivie jusqu'à sa fin.
   else if (tour.creation) void ui.suivre({ view, request: tour.creation, talkId: conversationId });
   try {
     await termine;
   } finally {
+    signal?.removeEventListener('abort', stop);
     verification?.abort();
     arret();
     arretTrou();
     fin(id);
   }
-  await relire(conversationId);
+  await relire(conversationId, { arrete: Boolean(signal?.aborted) });
   return true;
 }

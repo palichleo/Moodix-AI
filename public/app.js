@@ -67,7 +67,7 @@ import { setupExternalLinks } from './external-links.mjs';
 import { fillCopies, forgetCopies, needsCopies, rememberCopy, withoutCopies } from './session-copies.mjs';
 // Le serveur conduit chaque tour du chat. La page écoute ses événements.
 import { setupFil } from './fil.mjs';
-import { conversationGardee, reprendreLeTour, suivreLesAvis, tourParLeServeur } from './tours.mjs';
+import { conversationGardee, reprendreLeTour, suivreLesAvis, tourParLeServeur, tourVivant } from './tours.mjs';
 
 const $ = id => document.getElementById(id);
 const state = {
@@ -564,6 +564,9 @@ function persistConversation(conversationId = state.conversationId) {
   // page's older copy is written until it is read again (readAgain, once its work is over).
   if (state.staleIds?.has(id)) return Promise.resolve(false);
   if (talk === state) rememberConversation(id);
+  // A turn the server leads in it writes it, its message and its answer, its instructions and its project: this
+  // page's copy, older, would take their place (a conversation left during the answer lost it).
+  if (state.serverTurns?.has(id)) return Promise.resolve(true);
   const instructions = talk.conversationInstructions || '';
   talk.historyDirty = true;
   historyWrite = historyWrite.then(async () => {
@@ -888,11 +891,16 @@ async function loadConversation(id, { behind = false } = {}) {
       state.studio?.conversationChanged?.();
       return;
     }
+    // A turn the server still leads in it (the page reloaded, another tab): its last message has left, its answer is
+    // being written under it. Asked before the conversation is read: a turn that ends meanwhile is read at its end.
+    const live = state.generating ? null : await tourVivant(api, id);
     const record = await (await api(`history/${id}`)).json();
     // One saved with a call left without its result (before 0.6.31) is read with one.
     const messages = closedCalls(record.messages);
     const asked =
-      record.incomplete && messages.at(-1)?.role === 'user' && !messages.at(-1).internal ? savedUser(messages.pop()) : null;
+      !live && record.incomplete && messages.at(-1)?.role === 'user' && !messages.at(-1).internal
+        ? savedUser(messages.pop())
+        : null;
     // Or what was being written in it when it was left (keepDraft, 0.6.87): what the box held then,
     // that message in it when it was there (0.6.88: both, it came back once more at each visit).
     const left = draftLeft(id),
@@ -917,7 +925,7 @@ async function loadConversation(id, { behind = false } = {}) {
     citedTakes.forget();
     // A call whose take the server is still making waits for its card (0.6.82). Its last message put back in
     // the box: the answer before it is whole, never « partielle » (0.6.329).
-    const cut = record.incomplete && !asked,
+    const cut = record.incomplete && !asked && !live,
       views = renderTranscript(messages, cut, { waiting: state.recovery?.waiting(id, messages) });
     turnActions();
     // Its last message unsent, put back in the box: said where the thread ends (0.6.103), never the
@@ -936,7 +944,7 @@ async function loadConversation(id, { behind = false } = {}) {
     // Takes of it that no message shows any more: said, and put back on a click (0.6.99).
     void offerDetached(id);
     // A turn still going on in it at the server (the page reloaded, another tab): followed here.
-    if (!state.generating) void followServerTurn(id);
+    if (live) void followServerTurn(id, live);
   } catch (error) {
     // Not opened: the conversation set aside for it is the one on screen again, as it was.
     if (setNow && state.aside?.conversationId === state.conversationId) takeBackAside();
@@ -4640,6 +4648,7 @@ async function sendMessage(event) {
     // Moodix waits: its Éclipse breathes; the model loading, its line says so (etats-maquette.md, 51).
     view.body.replaceChildren();
     markThinking(view, true);
+    (state.serverTurns ??= new Set()).add(talkId);
     await tourParLeServeur({
       api,
       fil: state.fil,
@@ -4662,7 +4671,11 @@ async function sendMessage(event) {
       loading,
       poser: changed => {
         if ('output' in changed) ({ output, reasoning, complete, usedTool, view } = changed);
-        if ('waitingForModel' in changed) state.waitingForModel = changed.waitingForModel;
+        // « En attente · Annuler » gives way to « Réponse en cours… » once the model answers, not at the next key.
+        if ('waitingForModel' in changed && state.waitingForModel !== changed.waitingForModel) {
+          state.waitingForModel = changed.waitingForModel;
+          updateControls();
+        }
       },
     });
   } catch (error) {
@@ -4700,6 +4713,8 @@ async function sendMessage(event) {
     }
     if (!canceled && !unloaded) notice(error.message || 'La connexion a été interrompue.');
   } finally {
+    // The turn is over at the server: this page writes its conversation again.
+    state.serverTurns?.delete(talkId);
     const nothing = complete && !output && !reasoning && !usedTool;
     await keptByServer(talkId, { output, reasoning, usedTool, nothing, complete, view, text, images, videos });
     // The turn is over, answered, failed or stopped: the mark is at rest, its thought timed.
@@ -4943,42 +4958,58 @@ const toursUI = {
     state.filmGarde = { talkId, kept };
   },
 };
-/** A turn of conversation `id` the server leads without this page: followed, then read again. */
-async function followServerTurn(id) {
+/**
+ * The turn `tour` of conversation `id` the server leads without this page (the page reloaded, another tab):
+ * followed, stopped by « Interrompre » as on the page that sent it, then read again.
+ */
+async function followServerTurn(id, tour) {
   let work = null;
+  const controller = new AbortController();
   try {
     await reprendreLeTour({
       api,
       fil: state.fil,
       ui: toursUI,
       conversationId: id,
+      tour,
+      signal: controller.signal,
       debut: () => {
         state.generating = true;
+        state.controller = controller;
+        (state.serverTurns ??= new Set()).add(id);
         work = beginWork('turn', id);
         turnActions();
         updateControls();
       },
       fin: () => {
         state.generating = false;
+        if (state.controller === controller) state.controller = null;
+        state.serverTurns?.delete(id);
         if (work) endWork(work);
         updateControls();
       },
-      relire: async conversationId => {
+      relire: async (conversationId, { arrete = false } = {}) => {
         const kept = await conversationGardee(api, conversationId);
         (state.revisions ??= new Map()).set(conversationId, kept.revision);
         if (!shownHere(conversationId)) return;
-        // Opened while the turn went on, its message was put back in the box as one not sent: it was sent.
-        const sent = kept.messages.findLast(message => message.role === 'user' && !message.internal);
-        if (sent && $('prompt').value.trim() === savedUser(sent).text.trim()) {
-          $('prompt').value = '';
-          state.images = [];
-          state.videos = [];
+        // Stopped before a word: its message back in the box, not sent, as on the page that sent it.
+        const last = kept.messages.at(-1),
+          unsent = kept.incomplete && last?.role === 'user' && !last.internal;
+        if (unsent) {
+          const asked = savedUser(last),
+            typed = $('prompt').value;
+          $('prompt').value = asked.text + (typed ? `\n\n${typed}` : '');
+          state.images = [...asked.images, ...state.images];
+          state.videos = [...asked.videos, ...state.videos];
           renderAttachments();
           resizePrompt();
         }
-        state.messages = kept.messages;
+        state.messages = unsent ? kept.messages.slice(0, -1) : kept.messages;
         state.archiveSnapshot = { messages: kept.messages, incomplete: kept.incomplete };
-        rerender(conversationId);
+        const views = rerender(conversationId);
+        // Stopped here: said under what Moodix had written, as on the page that sent it.
+        const said = views && [...views.values()].at(-1);
+        if (arrete && !unsent && said) said.note.textContent = 'Opération interrompue à votre demande.';
       },
     });
   } catch (error) {

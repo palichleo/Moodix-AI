@@ -1,7 +1,7 @@
 /** Un tour conduit par le serveur, montré par la page (public/tours.mjs) : ce que le fil dit, et ce qu'il en reste. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { tourParLeServeur } from '../public/tours.mjs';
+import { reprendreLeTour, tourParLeServeur, tourVivant } from '../public/tours.mjs';
 
 /** Le fil du serveur : `dire` envoie un événement du tour à la page. */
 function fauxFil() {
@@ -34,6 +34,7 @@ async function tour(evenements, { signal = new AbortController().signal } = {}) 
   const fil = fauxFil(),
     { lignes, modelLoading, ui, vue } = page(),
     demandes = [],
+    poses = [],
     api = async (route, body) => {
       demandes.push({ route, body });
       return { json: async () => ({ id: 't1' }) };
@@ -50,7 +51,7 @@ async function tour(evenements, { signal = new AbortController().signal } = {}) 
     content: 'un chat qui vole',
     loading: modelLoading(),
     started: 0,
-    poser() {},
+    poser: change => poses.push(change),
   }).catch(() => {});
   // Les événements se lisent un par un, dans l'ordre : le temps de les lire après chacun.
   const lire = () => new Promise(resolve => setTimeout(resolve, 5));
@@ -61,7 +62,7 @@ async function tour(evenements, { signal = new AbortController().signal } = {}) 
     vues.push(lignes.size);
   }
   await fini;
-  return { vues, reste: lignes.size, demandes };
+  return { vues, reste: lignes.size, demandes, poses };
 }
 
 const apres = { quoi: 'attend-modele', apres: true },
@@ -96,4 +97,79 @@ test('un message déclenche un seul tour, même si le serveur échoue après le 
     assert.equal(demandes[0].body.conversationId, 'c1');
     assert.deepEqual(demandes[0].body.message, { role: 'user', content: 'un chat qui vole' });
   }
+});
+
+test('« En attente » laisse place à la réponse dès que le modèle répond, pas avant', async () => {
+  const contexte = { quoi: 'etat', etat: 'contexte', tour: {} },
+    modele = { quoi: 'etat', etat: 'modele', tour: {} },
+    attente = ({ poses }) => poses.filter(change => 'waitingForModel' in change).map(change => change.waitingForModel);
+  assert.deepEqual(attente(await tour([contexte, fin])), []);
+  assert.deepEqual(attente(await tour([contexte, modele, fin])), [false]);
+});
+
+/** Un tour repris (la page rechargée) : ce que la page a demandé au serveur, et ce que `relire` a reçu. */
+async function repris(etatDuServeur, faire = async () => {}) {
+  const fil = fauxFil(),
+    { ui } = page(),
+    demandes = [],
+    relus = [],
+    ordre = [],
+    controleur = new AbortController(),
+    api = async route => {
+      demandes.push(route);
+      const vivant = { tour: { id: 't1', etat: 'modele' } },
+        corps = route === 'tours?conversation=c1' ? vivant : { etat: etatDuServeur };
+      return { json: async () => corps };
+    };
+  const tour = await tourVivant(api, 'c1');
+  const fini = reprendreLeTour({
+    api,
+    fil,
+    ui,
+    conversationId: 'c1',
+    tour,
+    signal: controleur.signal,
+    debut: () => ordre.push('debut'),
+    fin: () => ordre.push('fin'),
+    relire: async (id, dit) => {
+      ordre.push('relire');
+      relus.push({ id, ...dit });
+    },
+  });
+  await new Promise(resolve => setTimeout(resolve, 5));
+  await faire({ fil, controleur });
+  await fini;
+  return { demandes, relus, ordre };
+}
+
+test('« Interrompre » sur un tour repris l’arrête au serveur, et la page le dit arrêté ici', async () => {
+  const { demandes, relus, ordre } = await repris('modele', async ({ fil, controleur }) => {
+    controleur.abort();
+    await new Promise(resolve => setTimeout(resolve, 5));
+    fil.dire({ quoi: 'etat', etat: 'interrompu', tour: { etat: 'interrompu', fin: {} } });
+  });
+  assert.ok(demandes.includes('tours/t1/arreter'));
+  assert.ok(!demandes.includes('tools/cancel'));
+  assert.deepEqual(relus, [{ id: 'c1', arrete: true }]);
+  assert.deepEqual(ordre, ['debut', 'fin', 'relire']);
+});
+
+test('un tour repris fini avant que la page n’écoute est relu à sa fin, sans rester occupé', async () => {
+  const { demandes, relus } = await repris('fini');
+  assert.ok(demandes.includes('tours/t1'));
+  assert.deepEqual(relus, [{ id: 'c1', arrete: false }]);
+});
+
+test('un tour fini ou un serveur muet ne se reprend pas', async () => {
+  const repond = corps => async () => ({ json: async () => corps });
+  assert.equal(await tourVivant(repond({ tour: { id: 't1', etat: 'fini' } }), 'c1'), null);
+  assert.equal(await tourVivant(repond({ tour: null }), 'c1'), null);
+  assert.equal(
+    await tourVivant(async () => {
+      throw new Error('coupé');
+    }, 'c1'),
+    null,
+  );
+  const vivant = { id: 't1', etat: 'attente' };
+  assert.deepEqual(await tourVivant(repond({ tour: vivant }), 'c1'), vivant);
 });
