@@ -31,6 +31,14 @@ impl Conduite {
                 .pointer("/function/name")
                 .and_then(Value::as_str)
                 .unwrap_or_default();
+            // Le même appel une troisième fois de suite : pas fait, le modèle lit pourquoi.
+            let mut repete = self.donnees().compteurs.repete;
+            let refait = repete.compter(outil, ecrit);
+            self.changer(|d| d.compteurs.repete = repete);
+            if let Some(message) = refait {
+                self.resultat_texte(&id, message);
+                continue;
+            }
             self.vivant.etape_commence(crate::agent::genre(outil), "");
             let effet = Effet::Agent {
                 appel: id.clone(),

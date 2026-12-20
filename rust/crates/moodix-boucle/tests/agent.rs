@@ -31,6 +31,8 @@ use moodix_store::Base;
 use moodix_store::prises::Session;
 
 const CONVERSATION: &str = "11111111-1111-4111-8111-111111111111";
+/// Les réponses d'un tour, au plus, dans ces essais (`PASSAGES_MAX` ailleurs) : la limite se voit vite.
+const LIMITE: u32 = 12;
 
 #[derive(Default)]
 struct FauxModele {
@@ -134,6 +136,10 @@ impl Modeles for ModelesAgent {
 
     fn lieux_d_une_reponse(&self) -> Vec<(Lieu, Acces)> {
         vec![(Lieu::ModeleChat, Acces::Seul)]
+    }
+
+    fn passages_max(&self) -> u32 {
+        LIMITE
     }
 
     fn agent<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<Option<Boite>, Probleme>> {
@@ -472,4 +478,66 @@ async fn un_appel_en_cours_quand_le_serveur_s_arrete_n_est_jamais_refait() {
     let resultat: Value = serde_json::from_str(gardes[2]["content"].as_str().unwrap()).unwrap();
     assert_eq!(resultat["unanswered"], true);
     let _ = &monde.dossier;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn le_troisieme_appel_identique_de_suite_n_est_pas_fait_meme_dans_une_seule_reponse() {
+    let lire = || ("read", json!({"path": "notes.txt"}));
+    let monde = monde(vec![
+        vec![appels(&[lire(), lire(), lire()]), fin("tool_calls")],
+        vec![texte("Il dit bonjour."), fin("stop")],
+    ]);
+    std::fs::write(monde.workspace.path().join("notes.txt"), "bonjour\n").unwrap();
+    un_tour(&monde, "Lis notes.txt.").await;
+    let gardes = messages(&monde).await;
+    let resultats: Vec<&str> = gardes
+        .iter()
+        .filter(|m| m["role"] == "tool")
+        .map(|m| m["content"].as_str().unwrap())
+        .collect();
+    assert_eq!(resultats.len(), 3);
+    assert_eq!(resultats[0], resultats[1]);
+    assert_eq!(
+        resultats[2],
+        "Error: this exact read call was just made 2 times in a row and was not run again. Its result is above. Take a different action or give your answer."
+    );
+    // L'appel qui n'est pas fait n'a pas d'étape.
+    let etapes = gardes
+        .iter()
+        .flat_map(|m| m["etapes"].as_array().into_iter().flatten())
+        .count();
+    assert_eq!(etapes, 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn un_tour_qui_ne_finirait_pas_s_arrete_a_sa_limite_et_le_dit() {
+    let limite = LIMITE as usize;
+    // Un appel différent à chaque réponse : rien ne l'arrête, sauf la limite.
+    let reponses: Vec<Vec<Value>> = (0..=limite)
+        .map(|rang| {
+            vec![
+                appels(&[("glob", json!({"pattern": format!("*{rang}")}))]),
+                fin("tool_calls"),
+            ]
+        })
+        .collect();
+    let monde = monde(reponses);
+    let vue = monde.boucle.commencer(nouveau("Cherche sans fin.")).await.unwrap();
+    let id = vue["id"].as_str().unwrap().to_string();
+    let mut fin_du_tour = Value::Null;
+    for _ in 0..6000 {
+        fin_du_tour = monde.boucle.lire(&id).await.unwrap();
+        if fin_du_tour["etat"] == "echec" || fin_du_tour["etat"] == "fini" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(fin_du_tour["etat"], "echec", "{fin_du_tour}");
+    assert_eq!(
+        fin_du_tour["fin"]["erreur"],
+        format!(
+            "Moodix AI s’est arrêté après {limite} réponses dans ce message, la limite. Renvoyez votre demande pour qu’il continue."
+        )
+    );
+    assert_eq!(monde.modele.recus.lock().unwrap().len(), limite);
 }

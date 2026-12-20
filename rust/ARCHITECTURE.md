@@ -323,6 +323,21 @@ La capacité Agent dans la boucle (20/12/2026, sans interface ; réglage `agent`
 - Les étapes d'un appel d'agent : `lit`, `cherche`, `ecrit`, `commande` (`moodix-store/src/etapes.rs`).
 - L'historique garde jusqu'à 8 appels par message et les noms des outils d'agent (`messages::OUTILS_D_AGENT`).
 
+Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil ») :
+- Un appel refusé rend son erreur exacte au modèle (pour un outil de Moodix : `{status: error, message, note}`, la note
+  d'avant) ; ses outils ne lui sont plus retirés.
+- Avant tout refus, les arguments d'un outil de Moodix sont réparés comme ceux de l'agent (`moodix_outils::arguments`)
+  quand le schéma ne laisse aucun doute ; sinon il part tel quel.
+- Le troisième appel identique de suite (même outil, mêmes arguments, clés dans n'importe quel ordre ; un autre appel
+  entre deux remet le compte à un) n'est pas fait ; le modèle lit le texte d'Agentix, mot pour mot
+  (`moodix-boucle/src/repete.rs`).
+- Le garde-fou : 400 réponses du modèle par tour au plus (`PASSAGES_MAX`, `Modeles::passages_max`) ; passé, le tour
+  finit en échec et le dit (`boucle-passages-atteints`). Le fusible des modèles payants s'y branchera.
+- Restent retirés, exprès : le temps d'un passage qui ne doit qu'écrire (les mots au-dessus d'une vidéo, le regard
+  sur une création), après une création ratée ou arrêtée (sa consigne dit au modèle qu'il n'a plus d'outil, et la
+  relancer seule pourrait coûter), à la limite des créations du message, et les lectures d'images après une lecture
+  ratée (le budget d'images, à venir).
+
 ## 8. Erreurs, journal, arrêt, instance
 
 - **Erreurs** : `moodix_core::Probleme` = un `Code` (liste fermée, `erreur.rs`), un statut, des valeurs. La phrase est

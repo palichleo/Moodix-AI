@@ -738,6 +738,7 @@ async fn chat(State(etat): State<Etat>, requete: Request) -> Resultat {
                 lectures: &mut lectures,
                 annulation: Annulation::new(),
                 agent: None,
+                repete: &mut moodix_boucle::repete::Repete::default(),
             },
             &mut relais,
         )

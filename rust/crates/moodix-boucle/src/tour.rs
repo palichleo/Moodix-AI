@@ -158,16 +158,19 @@ pub struct Personnage {
     pub image: Option<String>,
 }
 
-/// Les compteurs et les drapeaux de la boucle (`allowTools`, `iterations`, `invalidCalls`, `resourceReads`…).
+/// Les compteurs et les drapeaux de la boucle (`allowTools`, `iterations`, `resourceReads`…).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Compteurs {
-    /// Les outils encore offerts (`allowTools`).
+    /// Les outils encore offerts (`allowTools`). Retirés le temps d'un passage qui ne doit qu'écrire (les mots au-dessus
+    /// d'une vidéo, le regard sur une création), après une création ratée ou arrêtée, et à la limite des créations du
+    /// message ; jamais après un appel refusé : son erreur exacte est rendue au modèle.
     pub outils: bool,
     /// Les outils donnés dans ce tour (`iterations`).
     pub iterations: i64,
-    /// Les appels refusés avant toute génération (`invalidCalls`) : au second, plus d'outil.
-    pub refus: i64,
+    /// Le dernier appel et combien de fois de suite : le troisième identique n'est pas fait.
+    #[serde(default, skip_serializing_if = "crate::repete::Repete::vide")]
+    pub repete: crate::repete::Repete,
     /// Les lectures faites (`resourceReads`) : huit au plus.
     pub lectures: i64,
     /// Les lectures comptées par le serveur pour ce tour (`readsOf(turnId)`).
@@ -182,7 +185,7 @@ impl Default for Compteurs {
         Compteurs {
             outils: true,
             iterations: 0,
-            refus: 0,
+            repete: crate::repete::Repete::default(),
             lectures: 0,
             lectures_comptees: 0,
             redemande: false,

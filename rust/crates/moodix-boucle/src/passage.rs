@@ -66,6 +66,8 @@ pub enum Demande {
     Relance { appel: Value, message: String },
     /// Un personnage à mettre dans une vidéo sans son image (`character`) : l'application la fait d'abord.
     Personnage { appel: Value, json: Value },
+    /// Le même appel une troisième fois de suite : il n'est pas fait, le modèle lit pourquoi (`message`).
+    Repete { appel: Value, message: String },
     /// Des appels d'agent qui se suivent dans la réponse (`moodix-outils`), faits dans l'ordre par la conduite :
     /// tels que la conversation les garde, et les arguments que le modèle a vraiment écrits, pour l'outil.
     Agent { appels: Vec<Value>, ecrits: Vec<String> },
@@ -82,7 +84,8 @@ impl Demande {
             | Demande::Film { appel, .. }
             | Demande::Creation { appel, .. }
             | Demande::Relance { appel, .. }
-            | Demande::Personnage { appel, .. } => appel,
+            | Demande::Personnage { appel, .. }
+            | Demande::Repete { appel, .. } => appel,
             Demande::Sortie(prise) => &prise.appel,
             Demande::Agent { appels, .. } => appels.first().unwrap_or(&Value::Null),
         }
@@ -101,7 +104,8 @@ impl Demande {
             | Demande::Film { .. }
             | Demande::Creation { .. }
             | Demande::Relance { .. }
-            | Demande::Personnage { .. } => vec![self.appel().clone()],
+            | Demande::Personnage { .. }
+            | Demande::Repete { .. } => vec![self.appel().clone()],
         }
     }
 
@@ -117,7 +121,9 @@ impl Demande {
     /// Ce que la page recevait (`local_tool_request`).
     pub fn json(&self) -> Value {
         match self {
-            Demande::Invalide { appel, message } => json!({"kind": "invalid", "call": appel, "message": message}),
+            Demande::Invalide { appel, message } | Demande::Repete { appel, message } => {
+                json!({"kind": "invalid", "call": appel, "message": message})
+            }
             Demande::Sortie(prise) => {
                 let PriseDemandee {
                     appel,
@@ -206,6 +212,8 @@ pub struct Entree<'a> {
     pub annulation: Annulation,
     /// Les outils d'agent, quand la capacité Agent est allumée : donnés au modèle avec ceux de la création.
     pub agent: Option<&'a Boite>,
+    /// Le dernier appel du tour et combien de fois de suite (`repete`), augmenté ici pour un outil de Moodix.
+    pub repete: &'a mut crate::repete::Repete,
 }
 
 /// Chaque morceau reçu du modèle, tel quel (le flux de `/api/chat`), et la demande de la boucle quand il y en a une.
@@ -382,6 +390,18 @@ pub async fn passer(entree: Entree<'_>, relais: &mut dyn Relais) -> Result<Sorti
     if appels.len() != 1 || !definitions.iter().any(|d| nom_de(d) == appels[0].nom) {
         return Err(Probleme::new(Code::AgentOutilIndisponible));
     }
+    // Ses arguments réparés quand le schéma de l'outil ne laisse aucun doute, avant tout refus.
+    let appel = reparer(&appels[0], &definitions);
+    // Le même appel une troisième fois de suite : il n'est pas fait, le modèle lit pourquoi.
+    if let Some(message) = entree.repete.compter(&appel.nom, &appel.arguments) {
+        let demande = Demande::Repete {
+            appel: appel_natif(&appel)?,
+            message,
+        };
+        relais.morceau(&json!({"local_tool_request": demande.json()}));
+        sortie.demande = Some(demande);
+        return Ok(sortie);
+    }
     let lu = Lecture {
         creations: entree.creations,
         catalogue: entree.catalogue,
@@ -393,7 +413,7 @@ pub async fn passer(entree: Entree<'_>, relais: &mut dyn Relais) -> Result<Sorti
         vue: entree.vue,
         lectures: entree.lectures,
     };
-    let demande = interpreter(lu, &appels[0]).await?;
+    let demande = interpreter(lu, &appel).await?;
     if let Some(demande) = &demande {
         relais.morceau(&json!({"local_tool_request": demande.json()}));
     }
@@ -434,6 +454,26 @@ fn appels_d_agent(boite: &Boite, appels: &[Appel], noms_de_moodix: &[String]) ->
         .take(messages::APPELS_MAX)
         .unzip();
     Some(Demande::Agent { appels: gardes, ecrits })
+}
+
+/// Les arguments d'un appel réparés d'après le schéma de son outil (`moodix_outils::arguments`, comme pour l'agent) :
+/// un nombre écrit en texte, un champ facultatif à `null`, un paramètre nommé à la casse près, des arguments encodés
+/// deux fois. Rien n'est réparé dans le doute : l'appel part tel quel, et l'outil dit au modèle ce qui ne va pas.
+fn reparer(appel: &Appel, definitions: &[Value]) -> Appel {
+    let schema = definitions
+        .iter()
+        .find(|d| nom_de(d) == appel.nom)
+        .and_then(|d| d.pointer("/function/parameters"));
+    let (Some(schema), Ok(saisis)) = (schema, moodix_outils::arguments::lire(&appel.arguments)) else {
+        return appel.clone();
+    };
+    match moodix_outils::arguments::reparer(saisis, schema) {
+        Ok(repares) if moodix_core::json::lire(appel.arguments.as_bytes()).ok().as_ref() != Some(&repares) => Appel {
+            arguments: moodix_core::json::ecrire(&repares),
+            ..appel.clone()
+        },
+        Ok(_) | Err(_) => appel.clone(),
+    }
 }
 
 fn nom_de(definition: &Value) -> &str {
@@ -796,4 +836,59 @@ fn lire_les_prises(
         metadonnees: lue.metadonnees,
         conversation: ailleurs,
     })
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+
+    fn appel(arguments: &str) -> Appel {
+        Appel {
+            id: "call_1".into(),
+            nom: "create_image".into(),
+            arguments: arguments.into(),
+        }
+    }
+
+    #[test]
+    fn les_arguments_d_une_creation_sont_repares_seulement_sans_doute() {
+        let definitions = [
+            json!({"type": "function", "function": {"name": "create_image", "parameters": {
+                "type": "object",
+                "properties": {"prompt": {"type": "string"}, "seed": {"type": "integer"}, "negative_prompt": {"type": "string"}},
+                "required": ["prompt"],
+                "additionalProperties": false,
+            }}}),
+        ];
+        // Un nombre écrit en texte, un nom à la casse près, un champ facultatif à null.
+        let repare = reparer(
+            &appel(r#"{"prompt":"Un phare","seed":"42","negativePrompt":"flou","width":null}"#),
+            &definitions,
+        );
+        assert_eq!(
+            moodix_core::json::lire(repare.arguments.as_bytes()).expect("JSON"),
+            json!({"prompt": "Un phare", "seed": 42, "negative_prompt": "flou"})
+        );
+        assert_eq!((repare.id.as_str(), repare.nom.as_str()), ("call_1", "create_image"));
+        // Encodés deux fois : lus.
+        let deux_fois = reparer(&appel(r#""{\"prompt\":\"Un phare\"}""#), &definitions);
+        assert_eq!(deux_fois.arguments, r#"{"prompt":"Un phare"}"#);
+        // Juste : tel quel, au caractère près.
+        let juste = r#"{"seed": 7, "prompt": "Un phare"}"#;
+        assert_eq!(reparer(&appel(juste), &definitions).arguments, juste);
+        // Dans le doute (le prompt manque, un nombre illisible, du JSON coupé) : tel quel, l'outil dira pourquoi.
+        for douteux in [
+            r#"{"seed":"42"}"#,
+            r#"{"prompt":"a","seed":"beaucoup"}"#,
+            r#"{"prompt":"#,
+        ] {
+            assert_eq!(reparer(&appel(douteux), &definitions).arguments, douteux);
+        }
+        // Un outil inconnu des définitions : tel quel.
+        let ailleurs = Appel {
+            nom: "mark_takes".into(),
+            ..appel(r#"{"takes":["2"]}"#)
+        };
+        assert_eq!(reparer(&ailleurs, &definitions).arguments, r#"{"takes":["2"]}"#);
+    }
 }

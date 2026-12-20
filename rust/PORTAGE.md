@@ -805,7 +805,7 @@ Décidé en le codant :
 | B17 | l'appel écrit dans la conversation (`tool_calls`), réflexion finie | boucle, avant tout effet | fait |
 | B18 | `brief` (vidéo jamais montrée) | `demande_de_creation` | fait |
 | B19 | `retry` (prompt trop mince, `thinNote`) | `demande_de_creation` (`Demande::Relance`) | fait |
-| B20 | `invalid` (deux refus puis plus d'outil ; `refusedLine`) | boucle | fait |
+| B20 | `invalid` (deux refus puis plus d'outil ; `refusedLine`) | boucle | fait ; remplacé le 20/12/2026 : les outils restent, le troisième appel identique de suite n'est pas fait (ARCHITECTURE.md § 7) |
 | B21 | `remarks`, `choice` (bloc « Compris ») | tour en `attente` ; la réponse par `/reponse` | fait |
 | B22 | `mark` (`keepMark`, favoris, avis) | boucle → `moodix_store::prises::marquer` ; événement `prise` | fait |
 | B23 | `film` (Bobine : `corner.film`, `sendFilm`, `showFilm`, `REEL_SAID`, `FILM_SAID`) | boucle (le résultat, les mots) ; la page pose le film comme avant, sur l'événement | fait |

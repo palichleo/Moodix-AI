@@ -34,6 +34,11 @@ use moodix_store::etapes::Genre;
 use moodix_store::prises::Session;
 use moodix_store::{Base, conversations, tours};
 
+/// Les réponses du modèle dans un tour, au plus : le garde-fou d'une boucle qui ne finirait pas. Assez pour cent
+/// créations, chacune suivie de ce que le modèle en dit et de son regard, et sous les mille messages qu'une
+/// conversation garde (un appel et son résultat par réponse).
+pub const PASSAGES_MAX: u32 = 400;
+
 /// Le modèle qui répond maintenant, et ce que le texte en sait.
 pub type ModeleActuel = (Arc<dyn Fournisseur>, VueDuModele);
 
@@ -60,6 +65,11 @@ pub trait Modeles: Send + Sync {
     /// Workspace, leurs résultats à la taille de la fenêtre du modèle choisi. Rien : éteinte (par défaut).
     fn agent<'a>(&'a self, _projet: &'a str) -> BoxFuture<'a, Result<Option<Boite>, Probleme>> {
         Box::pin(async { Ok(None) })
+    }
+    /// Les réponses du modèle dans un tour, au plus (`PASSAGES_MAX`). Le fusible des modèles payants (« Continuer ? »
+    /// au lieu de s'arrêter) se branchera ici, d'après le modèle choisi.
+    fn passages_max(&self) -> u32 {
+        PASSAGES_MAX
     }
 }
 
@@ -287,6 +297,8 @@ struct Conduite {
     apres_creation: bool,
     /// Les outils d'agent du tour (la capacité Agent allumée), lus au début de sa boucle.
     agent: Option<Arc<Boite>>,
+    /// Les réponses demandées au modèle dans ce tour (`PASSAGES_MAX`).
+    passages: u32,
 }
 
 /// Démarre un tour ; son identifiant. Le message est écrit avec le tour, dans une seule transaction.
@@ -478,6 +490,7 @@ pub async fn commencer(
         regardees: Vec::new(),
         apres_creation: false,
         agent: None,
+        passages: 0,
     };
     // Le message et le tour écrits ensemble : le tour existe dès que le message est gardé.
     conduite.ecrire(EtatTour::Recu, None, true).await?;
@@ -904,6 +917,12 @@ impl Conduite {
             if annulation.est_annulee() {
                 return Err(Arret::Arrete);
             }
+            // Le garde-fou d'un tour qui ne finirait pas : passé la limite, il s'arrête et le dit.
+            self.passages += 1;
+            let limite = self.services.modeles.passages_max();
+            if self.passages > limite {
+                return Err(Probleme::new(Code::BouclePassagesAtteints).avec("n", limite).into());
+            }
             // Après une création, le modèle de chat revient de la carte (5 minutes au plus) ; pas revenu, le tour
             // finit là sans un mot, ses prises gardées.
             if self.apres_creation && !self.modele_revenu().await? {
@@ -938,6 +957,7 @@ impl Conduite {
                 () = annulation.annulee() => return Err(Arret::Arrete),
             };
             let mut lectures = compteurs.lectures_comptees;
+            let mut repete = compteurs.repete.clone();
             let mut relais = RelaisDuFil {
                 fil: self.services.fil.clone(),
                 id: self.vivant.id.clone(),
@@ -976,6 +996,7 @@ impl Conduite {
                     lectures: &mut lectures,
                     annulation: annulation.clone(),
                     agent: self.agent.as_deref(),
+                    repete: &mut repete,
                 },
                 &mut relais,
             )
@@ -1005,6 +1026,7 @@ impl Conduite {
             };
             self.changer(|d| {
                 d.compteurs.lectures_comptees = lectures;
+                d.compteurs.repete = repete;
                 d.texte = sortie.texte.clone();
                 d.raisonnement = sortie.raisonnement.clone();
             });
@@ -1117,18 +1139,18 @@ impl Conduite {
             let id = demande.id();
             match demande {
                 Demande::Invalide { message, .. } => {
-                    self.changer(|d| {
-                        d.compteurs.refus += 1;
-                        if d.compteurs.refus >= 2 {
-                            d.compteurs.outils = false;
-                            d.compteurs.lectures = LECTURES_PAR_TOUR;
-                        }
-                        d.note = notes::ligne_de_refus(&message);
-                    });
+                    // Refusé : le modèle lit l'erreur exacte et garde ses outils pour corriger son appel.
+                    self.changer(|d| d.note = notes::ligne_de_refus(&message));
                     self.resultat(
                         &id,
                         json!({"status": "error", "message": message, "note": notes::NOTE_REFUS}),
                     );
+                    self.vue_suivante(EtatTour::Outil).await?;
+                }
+                Demande::Repete { message, .. } => {
+                    // Le même appel une troisième fois de suite, pas fait : le modèle lit pourquoi, mot pour mot.
+                    self.changer(|d| d.note = notes::ligne_de_refus(&message));
+                    self.resultat_texte(&id, message);
                     self.vue_suivante(EtatTour::Outil).await?;
                 }
                 Demande::SurPrises { json, .. } => {
@@ -1920,6 +1942,7 @@ impl Boucle {
             regardees: Vec::new(),
             apres_creation: false,
             agent: None,
+            passages: 0,
         };
         let sans_suite = |messages: &mut Vec<Value>, appel: &str| {
             messages.retain(|message| {

@@ -596,6 +596,7 @@ codes! {
     ResolutionsSortieInvalides => "resolutions-sortie-invalides", 400;
     ImagesVideoInvalides => "images-video-invalides", 400;
     BoucleModeleInterrompu => "boucle-modele-interrompu", 503;
+    BouclePassagesAtteints => "boucle-passages-atteints", 409;
     // Le catalogue des workflows (lib/native-workflows.mjs) : un réglage refusé, dit sous le nom que Paramètres › Modèles lui donne.
     ReglageTexteAttendu => "reglage-texte-attendu", 400;
     ReglageTexteVide => "reglage-texte-vide", 400;

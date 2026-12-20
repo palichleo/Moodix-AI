@@ -1,5 +1,6 @@
 //! La boucle d'un tour, contre un faux modèle dont les réponses sont écrites d'avance, sur une vraie base : le chat,
-//! l'arrêt, une question sur des prises et sa réponse, deux refus puis plus d'outil, un seul tour par conversation, et
+//! l'arrêt, une question sur des prises et sa réponse, un refus qui laisse ses outils au modèle et un troisième appel
+//! identique qui n'est pas fait, un seul tour par conversation, et
 //! la reprise après un arrêt net (un tour laissé au milieu d'une réponse, un autre qui attendait l'utilisateur), et la
 //! fin d'un tour toujours écrite et dite (la conversation enregistrée ailleurs pendant qu'il répond, une fin impossible
 //! à écrire).
@@ -579,8 +580,10 @@ async fn arrete_pendant_qu_il_attend_sa_place_il_s_arrete_aussitot() {
     drop(tenue);
 }
 
+/// Avant le 20/12/2026, deux refus retiraient les outils au modèle. Maintenant il les garde : chaque refus lui dit
+/// l'erreur exacte, et le troisième appel identique de suite n'est pas fait (le texte d'Agentix, mot pour mot).
 #[tokio::test(flavor = "multi_thread")]
-async fn deux_refus_puis_plus_d_outil() {
+async fn un_refus_laisse_ses_outils_au_modele_et_le_troisieme_appel_identique_n_est_pas_fait() {
     let mauvais = || {
         Ecrite::Morceaux(vec![
             appel("mark_takes", &json!({"takes": [42], "mark": "favorite"})),
@@ -588,6 +591,7 @@ async fn deux_refus_puis_plus_d_outil() {
         ])
     };
     let monde = monde(vec![
+        mauvais(),
         mauvais(),
         mauvais(),
         Ecrite::Morceaux(vec![texte("Je n'ai pas trouvé cette prise."), fin("stop")]),
@@ -599,18 +603,26 @@ async fn deux_refus_puis_plus_d_outil() {
         .unwrap();
     attendre_l_etat(&monde.boucle, vue["id"].as_str().unwrap(), "fini").await;
     let recus = monde.modele.recus.lock().unwrap().clone();
-    assert_eq!(recus.len(), 3);
-    assert!(recus[0].get("tools").is_some());
-    assert!(recus[2].get("tools").is_none(), "après deux refus, plus d'outil");
+    assert_eq!(recus.len(), 4);
+    for recu in &recus {
+        assert!(recu.get("tools").is_some(), "les outils ne sont jamais retirés");
+    }
     let (gardes, _) = messages(&monde).await;
-    let refus: Value = serde_json::from_str(gardes[2]["content"].as_str().unwrap()).unwrap();
-    assert_eq!(refus["status"], "error");
-    assert!(
-        refus["note"]
-            .as_str()
-            .unwrap()
-            .starts_with("Appel refusé avant toute génération.")
+    for rang in [2, 4] {
+        let refus: Value = serde_json::from_str(gardes[rang]["content"].as_str().unwrap()).unwrap();
+        assert_eq!(refus["status"], "error");
+        assert!(
+            refus["note"]
+                .as_str()
+                .unwrap()
+                .starts_with("Appel refusé avant toute génération.")
+        );
+    }
+    assert_eq!(
+        gardes[6]["content"],
+        "Error: this exact mark_takes call was just made 2 times in a row and was not run again. Its result is above. Take a different action or give your answer."
     );
+    assert_eq!(gardes[7]["content"], "Je n'ai pas trouvé cette prise.");
 }
 
 /// Ce qu'un serveur coupé net laisse : la conversation écrite jusque-là, et la ligne du tour dans son état.
