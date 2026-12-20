@@ -23,6 +23,7 @@ pub mod modeles;
 pub mod moteur_python;
 pub mod moteurs;
 mod references;
+mod reglage_agent;
 pub mod systeme;
 pub mod tours;
 mod vignettes;
@@ -51,6 +52,7 @@ pub fn routeur(etat: Etat) -> Router {
         .merge(maquette::routes())
         .merge(cloud::routes())
         .merge(agent::routes())
+        .merge(reglage_agent::routes())
         .merge(tours::routes())
         .merge(distants::routes())
         .merge(medias::routes())

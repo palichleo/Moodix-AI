@@ -32,7 +32,7 @@ use moodix_distants::{Demande as DemandeAuModele, Fournisseur, Reponse as Repons
 use moodix_engines::etat::EtatModele;
 use moodix_store::reglages::{self, Cle};
 
-mod outils_d_agent;
+pub(crate) mod outils_d_agent;
 
 use crate::corps;
 use crate::etat::{Etat, Interieur};

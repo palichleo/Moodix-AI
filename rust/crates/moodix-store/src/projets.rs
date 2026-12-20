@@ -109,6 +109,34 @@ pub fn retirer(connexion: &Connection, id: &str) -> Result<(), Probleme> {
     Ok(())
 }
 
+/// Le Workspace du projet `id` : le dossier que l'agent lit et modifie, partagé par toutes ses conversations ; rien
+/// pour un projet sans Workspace ou disparu (l'agent travaille alors sur tout l'ordinateur).
+pub fn workspace(connexion: &Connection, id: &str) -> Result<Option<String>, Probleme> {
+    Ok(connexion
+        .query_row("SELECT workspace FROM projets WHERE id = ?1", params![id], |ligne| {
+            ligne.get::<_, Option<String>>(0)
+        })
+        .optional()
+        .sql()?
+        .flatten()
+        .filter(|dossier| !dossier.trim().is_empty()))
+}
+
+/// Choisit le Workspace du projet `id` (rien : tout l'ordinateur). Le dossier est vérifié avant, par qui sait lire
+/// le disque. Rend vrai s'il a changé.
+pub fn choisir_workspace(connexion: &Connection, id: &str, dossier: Option<&str>) -> Result<bool, Probleme> {
+    let dossier = dossier.map(str::trim).filter(|dossier| !dossier.is_empty());
+    exiger(connexion, id)?;
+    let avant = workspace(connexion, id)?;
+    if avant.as_deref() == dossier {
+        return Ok(false);
+    }
+    connexion
+        .execute("UPDATE projets SET workspace = ?1 WHERE id = ?2", params![dossier, id])
+        .sql()?;
+    Ok(true)
+}
+
 /// Le nom d'un projet tel que l'utilisateur le lit ; '' pour « Sans projet » ou un projet disparu.
 pub fn nom_de(connexion: &Connection, id: &str) -> Result<String, Probleme> {
     if id == INBOX {
@@ -170,6 +198,29 @@ mod essais {
         assert_eq!(
             verifier_id(Some(&json!("../x"))).unwrap_err().code,
             Code::ProjetInvalide
+        );
+    }
+
+    #[test]
+    fn le_workspace_d_un_projet_se_choisit_et_se_retire() {
+        let (_dossier, connexion) = base();
+        let projet = enregistrer(&connexion, json!({"name": "Film"}).as_object().unwrap()).unwrap();
+        let id = projet["id"].as_str().unwrap().to_string();
+        assert_eq!(workspace(&connexion, &id).unwrap(), None);
+        assert!(choisir_workspace(&connexion, &id, Some("  F:\\phare ")).unwrap());
+        assert_eq!(workspace(&connexion, &id).unwrap().as_deref(), Some("F:\\phare"));
+        // Le même dossier : rien ne change. « Sans projet » a le sien, à part.
+        assert!(!choisir_workspace(&connexion, &id, Some("F:\\phare")).unwrap());
+        assert_eq!(workspace(&connexion, INBOX).unwrap(), None);
+        assert!(choisir_workspace(&connexion, &id, Some(" ")).unwrap());
+        assert_eq!(workspace(&connexion, &id).unwrap(), None);
+        // Un projet disparu n'a pas de Workspace, et ne peut pas en recevoir.
+        assert_eq!(workspace(&connexion, "inconnu").unwrap(), None);
+        assert_eq!(
+            choisir_workspace(&connexion, &uuid::Uuid::new_v4().to_string(), Some("F:\\a"))
+                .unwrap_err()
+                .code,
+            Code::ProjetIntrouvable
         );
     }
 }

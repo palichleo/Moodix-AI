@@ -173,6 +173,9 @@ dernières quand un enregistrement retire des messages), `journal` (history-jour
 `vignettes` (version, couleurs), `tours` (§ 7), `reprises`, `depenses_cloud` (le registre des dépenses des créations cloud : une
 ligne JSON par création, écrite avant l'envoi, réglée après). Dates : texte ISO 8601 UTC à la milliseconde.
 
+Le format 2 (`migrations/0002.sql`, 20/12/2026) : `projets.workspace`, le dossier que l'agent lit et modifie pour toutes
+les conversations du projet (NULL : tout l'ordinateur), repris du réglage `agent` (`workspaces`), qui ne le garde plus.
+
 Ce que les transactions remplacent : les écritures en file (`pending`, `historySaves`), les fichiers réécrits en
 entier, les copies `.prev`, les fichiers abîmés réparés à la lecture. Une conversation se lit et s'écrit en une
 transaction ; la révision protège toujours contre l'onglet qui écrit sur une copie périmée (409 `stale`).
@@ -304,8 +307,8 @@ Ce que l'étape 6 a décidé en le codant (`moodix-boucle`, `routes/tours.rs`) :
   repris après un arrêt (comme avant : rien n'était gardé).
 - `/api/bootstrap` dit `tours: true` : la page prend le chemin des tours (`public/tours.mjs`).
 
-La capacité Agent dans la boucle (20/12/2026, sans interface ; réglage `agent` : `{"allume": true, "workspaces":
-{"<projet>": "<dossier>"}}`, éteinte tant qu'il n'est pas écrit) :
+La capacité Agent dans la boucle (20/12/2026 ; réglage `agent` : `{"allume": true}`, éteinte tant qu'il n'est pas écrit ;
+le Workspace est celui du projet, `projets.workspace`, choisi par `POST /api/agent/workspace`) :
 - Éteinte, rien ne change : `Modeles::agent` ne donne aucune boîte, ce qui part au modèle est le même au caractère près.
 - Allumée (`moodix-boucle/src/agent.rs`, `conduite/agent.rs`, `moodix-server/src/routes/tours/outils_d_agent.rs`) : les
   outils de `moodix-outils` partent avec ceux de la création, leurs consignes (dossier, système, shell) à la suite du

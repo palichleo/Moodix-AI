@@ -14,10 +14,19 @@ pub struct Migration {
 }
 
 /// Les formats de la base, dans l'ordre. Le dernier est celui que ce programme écrit.
-pub const MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    sql: include_str!("../migrations/0001.sql"),
-}];
+pub const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        sql: include_str!("../migrations/0001.sql"),
+    },
+    Migration {
+        version: 2,
+        sql: include_str!("../migrations/0002.sql"),
+    },
+];
+
+/// Le format que ce programme écrit.
+pub const DERNIER: i64 = 2;
 
 /// La base ouverte, partagée par tout le serveur. Une connexion, gardée sous un verrou : SQLite écrit une chose
 /// à la fois de toute façon, et les lectures sont courtes.
@@ -194,7 +203,7 @@ mod essais {
         let dossier = tempfile::tempdir().unwrap();
         let chemin = dossier.path().join("moodix.sqlite");
         let base = Base::ouvrir(&chemin).unwrap();
-        assert_eq!(base.format().await.unwrap(), 1);
+        assert_eq!(base.format().await.unwrap(), DERNIER);
         let (noms, inbox) = base
             .avec(|connexion| {
                 let inbox: String =
@@ -226,8 +235,8 @@ mod essais {
         let chemin = dossier.path().join("moodix.sqlite");
         drop(Base::ouvrir(&chemin).unwrap());
         let base = Base::ouvrir(&chemin).unwrap();
-        assert_eq!(base.format().await.unwrap(), 1);
-        assert!(!sauvegarde_de(&chemin, 1).exists());
+        assert_eq!(base.format().await.unwrap(), DERNIER);
+        assert!(!sauvegarde_de(&chemin, DERNIER).exists());
     }
 
     #[tokio::test]
@@ -308,5 +317,52 @@ mod essais {
             std::fs::read(&chemin).unwrap(),
             b"ceci n'est pas une base, mais un texte assez long pour un en-tete"
         );
+    }
+    #[tokio::test]
+    async fn le_workspace_garde_par_le_reglage_agent_passe_au_projet() {
+        assert_eq!(MIGRATIONS.last().map(|m| m.version), Some(DERNIER));
+        let dossier = tempfile::tempdir().unwrap();
+        let chemin = dossier.path().join("moodix.sqlite");
+        drop(Base::ouvrir_avec(&chemin, &MIGRATIONS[..1]).unwrap());
+        {
+            let connexion = Connection::open(&chemin).unwrap();
+            connexion
+                .execute_batch(
+                    r#"INSERT INTO projets (id, nom, rang) VALUES ('a1', 'Film', 1), ('b2', 'Son', 2), ('c3', 'Vide', 3);
+                    INSERT INTO reglages (cle, json) VALUES ('agent',
+                        '{"allume":true,"workspaces":{"inbox":"F:\\Projets\\phare","a1":"  ","b2":3},"autre":1}');"#,
+                )
+                .unwrap();
+        }
+        let base = Base::ouvrir(&chemin).unwrap();
+        assert_eq!(base.format().await.unwrap(), DERNIER);
+        let (workspaces, reglage) = base
+            .avec(|connexion| {
+                let mut requete = connexion.prepare("SELECT id, workspace FROM projets ORDER BY rang")?;
+                let lignes = requete
+                    .query_map([], |ligne| {
+                        Ok((ligne.get::<_, String>(0)?, ligne.get::<_, Option<String>>(1)?))
+                    })?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                let reglage: String =
+                    connexion.query_row("SELECT json FROM reglages WHERE cle = 'agent'", [], |ligne| {
+                        ligne.get(0)
+                    })?;
+                Ok((lignes, reglage))
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            workspaces,
+            vec![
+                ("inbox".to_string(), Some("F:\\Projets\\phare".to_string())),
+                ("a1".to_string(), None),
+                ("b2".to_string(), None),
+                ("c3".to_string(), None),
+            ]
+        );
+        // Le réglage garde le reste, dans son ordre.
+        assert_eq!(reglage, r#"{"allume":true,"autre":1}"#);
+        assert!(sauvegarde_de(&chemin, 1).exists());
     }
 }

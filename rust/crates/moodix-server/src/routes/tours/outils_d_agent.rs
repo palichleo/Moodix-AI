@@ -1,7 +1,7 @@
-//! La capacité Agent vue du serveur : son réglage (`agent`, sans interface pour l'instant ; éteinte tant qu'il n'est
-//! pas écrit), le Workspace de chaque projet, et la boîte d'outils d'un tour, ses résultats à la taille de la
-//! fenêtre du modèle choisi. Sans Workspace, l'agent travaille sur tout l'ordinateur : toute écriture et toute
-//! commande demandent alors un accord.
+//! La capacité Agent vue du serveur : son réglage (`agent`, éteinte tant qu'il n'est pas écrit), le Workspace du projet
+//! (`moodix_store::projets::workspace`, partagé par ses conversations), et la boîte d'outils d'un tour, ses résultats à
+//! la taille de la fenêtre du modèle choisi. Sans Workspace, l'agent travaille sur tout l'ordinateur : toute écriture et
+//! toute commande demandent alors un accord.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
@@ -18,20 +18,9 @@ use moodix_store::reglages::{self, Cle};
 
 use crate::etat::{Etat, Interieur};
 
-/// Ce que le réglage dit pour un tour du projet `projet` : rien quand la capacité est éteinte ; sinon le dossier de
-/// son Workspace, s'il en a un. `{"allume": true, "workspaces": {"<projet>": "<dossier>"}}`.
-fn lu(reglage: Option<&Value>, projet: &str) -> Option<Option<PathBuf>> {
-    let reglage = reglage?;
-    if reglage.get("allume") != Some(&Value::Bool(true)) {
-        return None;
-    }
-    Some(
-        reglage
-            .pointer(&format!("/workspaces/{}", projet.replace('~', "~0").replace('/', "~1")))
-            .and_then(Value::as_str)
-            .filter(|dossier| !dossier.trim().is_empty())
-            .map(PathBuf::from),
-    )
+/// La capacité Agent est allumée : `{"allume": true}` dans le réglage `agent`.
+pub(crate) fn allumee(reglage: Option<&Value>) -> bool {
+    reglage.and_then(|reglage| reglage.get("allume")) == Some(&Value::Bool(true))
 }
 
 /// Le dossier d'où partent les chemins relatifs sans Workspace : celui de l'utilisateur.
@@ -46,10 +35,16 @@ fn depart(etat: &Etat) -> PathBuf {
 /// n'existe plus n'est jamais remplacé en silence par tout l'ordinateur : l'erreur le dit.
 pub(super) async fn boite(etat: &Etat, projet: &str) -> Result<Option<Boite>, Probleme> {
     let reglage = reglages::lire(&etat.base, Cle::Agent).await?;
-    let Some(dossier) = lu(reglage.as_ref(), projet) else {
+    if !allumee(reglage.as_ref()) {
         return Ok(None);
+    }
+    let dossier = {
+        let projet = projet.to_string();
+        etat.base
+            .faire(move |connexion| moodix_store::projets::workspace(connexion, &projet))
+            .await?
     };
-    let workspace = match dossier {
+    let workspace = match dossier.map(PathBuf::from) {
         Some(dossier) => Workspace::dossier(&dossier)?,
         None => Workspace::aucun(&depart(etat))?,
     };
@@ -99,20 +94,10 @@ mod essais {
 
     #[test]
     fn eteinte_tant_que_le_reglage_ne_l_allume_pas() {
-        assert_eq!(lu(None, "inbox"), None);
-        assert_eq!(lu(Some(&json!({})), "inbox"), None);
-        assert_eq!(
-            lu(
-                Some(&json!({"allume": false, "workspaces": {"inbox": "F:\\a"}})),
-                "inbox"
-            ),
-            None
-        );
-        assert_eq!(lu(Some(&json!({"allume": true})), "inbox"), Some(None));
-        let reglage = json!({"allume": true, "workspaces": {"inbox": "F:\\projet", "autre": "  "}});
-        assert_eq!(lu(Some(&reglage), "inbox"), Some(Some(PathBuf::from("F:\\projet"))));
-        // Un projet sans Workspace, ou au dossier vide : tout l'ordinateur.
-        assert_eq!(lu(Some(&reglage), "autre"), Some(None));
-        assert_eq!(lu(Some(&reglage), "sans"), Some(None));
+        assert!(!allumee(None));
+        assert!(!allumee(Some(&json!({}))));
+        assert!(!allumee(Some(&json!({"allume": false}))));
+        assert!(!allumee(Some(&json!({"allume": "oui"}))));
+        assert!(allumee(Some(&json!({"allume": true}))));
     }
 }

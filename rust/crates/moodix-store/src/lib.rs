@@ -47,4 +47,4 @@ pub mod instants;
 pub mod js;
 pub mod references;
 
-pub use base::{Base, MIGRATIONS, Migration, Sql};
+pub use base::{Base, DERNIER, MIGRATIONS, Migration, Sql};
