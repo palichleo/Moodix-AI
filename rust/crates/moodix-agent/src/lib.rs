@@ -17,6 +17,7 @@ pub mod camera;
 pub mod catalogue;
 pub mod choix;
 pub mod citees;
+pub mod compaction;
 pub mod corps;
 pub mod creation;
 pub mod directeur;
