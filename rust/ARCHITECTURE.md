@@ -360,7 +360,10 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
 - Restent retirés, exprès : le temps d'un passage qui ne doit qu'écrire (les mots au-dessus d'une vidéo, le regard
   sur une création), après une création ratée ou arrêtée (sa consigne dit au modèle qu'il n'a plus d'outil, et la
   relancer seule pourrait coûter), à la limite des créations du message, et les lectures d'images après une lecture
-  ratée (le budget d'images, à venir).
+  ratée (le budget d'images, à venir). L'Agent allumé, après une création ratée ou arrêtée et à la limite des
+  créations, seuls les outils de création partent (`Compteurs::creations`, `agentTools` dans la demande) : ceux de
+  l'agent restent. La consigne `echec`, mesurée, dit encore « Aucun outil n'est disponible » : à mesurer avant de la
+  changer pour l'Agent.
 
 ## 8. Erreurs, journal, arrêt, instance
 

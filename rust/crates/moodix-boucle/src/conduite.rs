@@ -1040,7 +1040,7 @@ impl Conduite {
                 });
             }
             if sortie.coupe && sortie.texte.is_empty() && !self.regard && !briefing {
-                sortie.texte = if compteurs.outils {
+                sortie.texte = if compteurs.outils && compteurs.creations {
                     notes::OUTIL_PAS_LANCE.into()
                 } else {
                     notes::PLUS_DE_GENERATION.into()
@@ -1272,7 +1272,11 @@ impl Conduite {
             donnees.demande.thinking.en_json()
         };
         demande.insert("thinking".into(), reflexion);
-        demande.insert("tools".into(), json!(compteurs.outils));
+        demande.insert("tools".into(), json!(compteurs.outils && compteurs.creations));
+        // Les outils de création retirés seuls (l'Agent allumé) : ceux de l'agent restent offerts.
+        if compteurs.outils && !compteurs.creations {
+            demande.insert("agentTools".into(), json!(true));
+        }
         demande.insert("resources".into(), json!(compteurs.lectures < LECTURES_PAR_TOUR));
         demande.insert("project".into(), json!(self.projet));
         if sans_reflexion {

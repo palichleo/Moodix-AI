@@ -17,9 +17,12 @@ use serde_json::{Map, Value, json};
 
 use moodix_agent::formulation::Formulation;
 use moodix_boucle::accords::Choix;
+use moodix_boucle::conduite::creation::Decision;
 use moodix_boucle::conduite::{Boucle, ModeleActuel, Modeles, Nouveau, Reponse as ReponseDuTour, Services};
 use moodix_boucle::contexte::{CatalogueDuChat, VueDuModele};
-use moodix_boucle::creations::SansCreations;
+use moodix_boucle::creations::{
+    Accord as AccordDeCreation, Contexte as ContexteDeCreation, Creations, Reglages, SansCreations,
+};
 use moodix_boucle::tour::DemandeDuTour;
 use moodix_core::evenements::Fil;
 use moodix_core::file::{Acces, File, Lieu};
@@ -89,6 +92,11 @@ impl Images for FaussesImages {
 struct ModelesAgent {
     modele: Arc<FauxModele>,
     workspace: std::path::PathBuf,
+    /// Les workflows offerts et leurs familles (aucun : pas d'outil de création).
+    workflows: Vec<Value>,
+    familles: Arc<moodix_models::familles::Familles>,
+    /// La capacité Agent allumée.
+    allume: bool,
 }
 
 impl Modeles for ModelesAgent {
@@ -127,8 +135,8 @@ impl Modeles for ModelesAgent {
     fn catalogue(&self) -> BoxFuture<'_, Result<CatalogueDuChat, Probleme>> {
         async {
             Ok(CatalogueDuChat {
-                workflows: Vec::new(),
-                familles: Arc::default(),
+                workflows: self.workflows.clone(),
+                familles: self.familles.clone(),
                 offertes: true,
                 tours_max: 10,
                 table: None,
@@ -147,6 +155,9 @@ impl Modeles for ModelesAgent {
 
     fn agent<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<Option<Boite>, Probleme>> {
         async move {
+            if !self.allume {
+                return Ok(None);
+            }
             Ok(Some(outils_d_agent(Options {
                 workspace: Workspace::dossier(&self.workspace)?,
                 limites: Limites {
@@ -171,6 +182,17 @@ struct Monde {
 }
 
 fn monde(reponses: Vec<Vec<Value>>) -> Monde {
+    monde_avec(reponses, Vec::new(), Arc::new(SansCreations), true)
+}
+
+/// Un monde dont le modèle se voit offrir ces workflows (avec les familles livrées), ces créations, et l'Agent allumé
+/// ou non.
+fn monde_avec(reponses: Vec<Vec<Value>>, workflows: Vec<Value>, creations: Arc<dyn Creations>, allume: bool) -> Monde {
+    let familles = if workflows.is_empty() {
+        Arc::default()
+    } else {
+        Arc::new(moodix_models::familles::lire(&livre("runner/families")).unwrap())
+    };
     let dossier = tempfile::tempdir().unwrap();
     let workspace = tempfile::tempdir().unwrap();
     let base = Base::ouvrir(&dossier.path().join("moodix.sqlite")).unwrap();
@@ -187,8 +209,11 @@ fn monde(reponses: Vec<Vec<Value>>) -> Monde {
         modeles: Arc::new(ModelesAgent {
             modele: modele.clone(),
             workspace: workspace.path().to_path_buf(),
+            workflows,
+            familles,
+            allume,
         }),
-        creations: Arc::new(SansCreations),
+        creations,
     });
     Monde {
         dossier,
@@ -834,4 +859,203 @@ async fn tout_autoriser_ne_demande_rien() {
     regler(&monde, "tout").await;
     un_tour(&monde, "Lance la commande.").await;
     assert!(monde.workspace.path().join("fait.txt").exists());
+}
+
+const PROPOSITION: &str = "proposition-1";
+const TRAVAIL: &str = "travail-1";
+static SANS: SansCreations = SansCreations;
+
+/// Une création proposée, acceptée, qui rate (sans prise) : la carte a manqué de mémoire.
+struct CreationRatee;
+
+impl Creations for CreationRatee {
+    fn proposer(&self, appel: Value, _: ContexteDeCreation) -> BoxFuture<'_, Result<Value, Probleme>> {
+        let proposee = json!({"requestId": PROPOSITION, "approvalToken": "jeton", "call": appel, "tool": "create_image",
+            "workflowName": "Krea 2", "autoAllow": false});
+        async move { Ok(proposee) }.boxed()
+    }
+
+    fn accepter(&self, _: AccordDeCreation) -> BoxFuture<'_, Result<Value, Probleme>> {
+        async { Ok(json!({"id": TRAVAIL, "state": "running"})) }.boxed()
+    }
+
+    fn refuser(&self, _: &str) {}
+
+    fn connue(&self, proposition: &str) -> bool {
+        proposition == PROPOSITION
+    }
+
+    fn retenir(&self, _: &str) {}
+
+    fn arreter(&self, _: &str) {}
+
+    fn travail(&self) -> Option<Value> {
+        Some(json!({"id": TRAVAIL, "state": "error", "error": "La carte a manqué de mémoire."}))
+    }
+
+    fn suivante<'a>(&'a self, serie: &'a str) -> BoxFuture<'a, Result<Value, Probleme>> {
+        SANS.suivante(serie)
+    }
+
+    fn finir_serie<'a>(&'a self, serie: &'a str) -> BoxFuture<'a, ()> {
+        SANS.finir_serie(serie)
+    }
+
+    fn tours(&self, tour: &str) -> i64 {
+        SANS.tours(tour)
+    }
+
+    fn reglages(&self) -> BoxFuture<'_, Reglages> {
+        SANS.reglages()
+    }
+
+    fn lit_une_consigne<'a>(&'a self, appel: &'a Value, conversation: &'a str) -> BoxFuture<'a, bool> {
+        SANS.lit_une_consigne(appel, conversation)
+    }
+
+    fn modeles_video(&self) -> BoxFuture<'_, Value> {
+        SANS.modeles_video()
+    }
+
+    fn prises_de_l_appel<'a>(&'a self, conversation: &'a str, appel: &'a str) -> BoxFuture<'a, Vec<Value>> {
+        SANS.prises_de_l_appel(conversation, appel)
+    }
+
+    fn ecrire_la_scene(
+        &self,
+        arguments: Value,
+        messages: Vec<Value>,
+        conversation: String,
+    ) -> BoxFuture<'_, Result<Value, String>> {
+        SANS.ecrire_la_scene(arguments, messages, conversation)
+    }
+
+    fn refaire_les_copies<'a>(&'a self, conversation: &'a str, id: &'a str) -> BoxFuture<'a, ()> {
+        SANS.refaire_les_copies(conversation, id)
+    }
+
+    fn copies<'a>(&'a self, conversation: &'a str, fiche: &'a Value) -> BoxFuture<'a, Vec<String>> {
+        SANS.copies(conversation, fiche)
+    }
+
+    fn planche(&self, prises: Vec<(String, String)>) -> BoxFuture<'_, Option<String>> {
+        SANS.planche(prises)
+    }
+
+    fn fichier_manquant<'a>(&'a self, appel: &'a Value) -> BoxFuture<'a, Result<Option<Value>, Probleme>> {
+        SANS.fichier_manquant(appel)
+    }
+
+    fn taille_de_la_source<'a>(&'a self, source: &'a Value, conversation: &'a str) -> BoxFuture<'a, Option<Value>> {
+        SANS.taille_de_la_source(source, conversation)
+    }
+
+    fn taille_de_l_image<'a>(&'a self, video: &'a Value) -> BoxFuture<'a, Option<Value>> {
+        SANS.taille_de_l_image(video)
+    }
+
+    fn proposer_a_la_main<'a>(
+        &'a self,
+        nom: &'a str,
+        arguments: Value,
+        conversation: &'a str,
+        projet: &'a str,
+    ) -> BoxFuture<'a, Result<Value, Probleme>> {
+        SANS.proposer_a_la_main(nom, arguments, conversation, projet)
+    }
+}
+
+/// Un dossier livré avec Moodix, depuis la racine du dépôt.
+fn livre(dossier: &str) -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").join(dossier)
+}
+
+/// Les workflows livrés, tous prêts.
+fn livres() -> Vec<Value> {
+    let mut noms: Vec<std::path::PathBuf> = std::fs::read_dir(livre("runner/workflows"))
+        .unwrap()
+        .map(|entree| entree.unwrap().path())
+        .filter(|chemin| chemin.extension().is_some_and(|e| e == "json"))
+        .collect();
+    noms.sort();
+    noms.iter()
+        .map(|chemin| {
+            let mut workflow: Value = serde_json::from_str(&std::fs::read_to_string(chemin).unwrap()).unwrap();
+            workflow["ready"] = json!(true);
+            workflow["builtin"] = json!(true);
+            workflow
+        })
+        .collect()
+}
+
+/// Les noms des outils offerts dans la demande `rang` au modèle.
+fn outils_offerts(monde: &Monde, rang: usize) -> Vec<String> {
+    monde.modele.recus.lock().unwrap()[rang]["tools"]
+        .as_array()
+        .map(|outils| {
+            outils
+                .iter()
+                .map(|t| t["function"]["name"].as_str().unwrap().to_string())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Une création acceptée qui rate, puis la réponse suivante du modèle : les outils qu'il reçoit alors.
+async fn apres_une_creation_ratee(allume: bool) -> (Monde, Vec<String>, Vec<String>) {
+    let prompt = "A tall white lighthouse stands on a rocky cliff at dusk, its beam drawn as one flat shape across a warm orange sky. Below it a calm dark sea meets a very low horizon. Wide shot, soft film grain, flat warm colours, round lettering, in the style of a seventies travel poster.";
+    let monde = monde_avec(
+        vec![
+            vec![
+                appels(&[("create_image", json!({"prompt": prompt}))]),
+                fin("tool_calls"),
+            ],
+            vec![texte("La création a raté."), fin("stop")],
+        ],
+        livres(),
+        Arc::new(CreationRatee),
+        allume,
+    );
+    let tour = monde
+        .boucle
+        .commencer(nouveau("Fais l'image d'un phare."))
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let attente = attendre_l_etat(&monde.boucle, &tour, "attente").await;
+    assert_eq!(attente["attente"]["requestId"], PROPOSITION);
+    let accord = AccordDeCreation {
+        proposition: PROPOSITION.into(),
+        permission: Some("once".into()),
+        jeton: Some("jeton".into()),
+        ..AccordDeCreation::default()
+    };
+    monde
+        .boucle
+        .decider(&tour, PROPOSITION.into(), Decision::Executer(Box::new(accord)))
+        .await
+        .unwrap();
+    attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    assert_eq!(monde.modele.recus.lock().unwrap().len(), 2);
+    let (avant, apres) = (outils_offerts(&monde, 0), outils_offerts(&monde, 1));
+    (monde, avant, apres)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn apres_une_creation_ratee_l_agent_garde_ses_outils_et_perd_ceux_de_la_creation() {
+    let (_monde, avant, apres) = apres_une_creation_ratee(true).await;
+    assert!(avant.iter().any(|nom| nom == "create_image"), "{avant:?}");
+    assert!(avant.iter().any(|nom| nom == "shell"), "{avant:?}");
+    assert_eq!(apres, ["read", "glob", "grep", "edit", "write", "shell"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn apres_une_creation_ratee_sans_l_agent_tous_les_outils_partent_comme_avant() {
+    let (monde, avant, apres) = apres_une_creation_ratee(false).await;
+    assert!(avant.iter().any(|nom| nom == "create_image"), "{avant:?}");
+    assert!(!avant.iter().any(|nom| nom == "shell"), "{avant:?}");
+    assert!(apres.is_empty(), "{apres:?}");
+    assert!(monde.modele.recus.lock().unwrap()[1].get("tools").is_none());
 }

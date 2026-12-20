@@ -259,7 +259,9 @@ pub async fn passer(entree: Entree<'_>, relais: &mut dyn Relais) -> Result<Sorti
     .await?;
     let page = messages_de(&entree.demande);
     let outils_permis = entree.demande.get("tools") != Some(&Value::Bool(false));
-    let recherche = if outils_permis {
+    // Après une création ratée, l'Agent allumé : plus d'outil de création, ceux de l'agent restent.
+    let agent_permis = outils_permis || entree.demande.get("agentTools") == Some(&Value::Bool(true));
+    let recherche = if outils_permis || (agent_permis && entree.agent.is_some()) {
         Recherche::AppelSur
     } else {
         Recherche::TouteBalise
@@ -272,7 +274,7 @@ pub async fn passer(entree: Entree<'_>, relais: &mut dyn Relais) -> Result<Sorti
     let mut charge = construit.charge;
     // Les outils de la création (et des lectures), avant ceux de l'agent : une création reste seule dans sa réponse.
     let noms_de_moodix: Vec<String> = definitions.iter().map(|d| nom_de(d).to_string()).collect();
-    let agent = entree.agent.filter(|_| outils_permis);
+    let agent = entree.agent.filter(|_| agent_permis);
     if let Some(boite) = agent {
         crate::agent::ajouter(&mut charge, &mut definitions, boite);
     }

@@ -431,10 +431,16 @@ impl Conduite {
                 .join(" ")
         };
         let tours_max = if reglages.tours_max > 0 { reglages.tours_max } else { 10 };
+        // L'Agent allumé, seuls les outils de création partent : lire, chercher, écrire et lancer une commande restent.
+        let agent = self.agent.is_some();
         self.changer(|d| {
             d.note = note;
             if issue.refusee || issue.echouee || issue.arretee || d.compteurs.iterations >= tours_max {
-                d.compteurs.outils = false;
+                if agent {
+                    d.compteurs.creations = false;
+                } else {
+                    d.compteurs.outils = false;
+                }
             }
             if issue.refusee || issue.echouee {
                 d.compteurs.lectures = moodix_agent::corps::LECTURES_PAR_TOUR;

@@ -170,6 +170,11 @@ pub struct Compteurs {
     /// d'une vidéo, le regard sur une création), après une création ratée ou arrêtée, et à la limite des créations du
     /// message ; jamais après un appel refusé : son erreur exacte est rendue au modèle.
     pub outils: bool,
+    /// Les outils de création encore offerts, l'Agent allumé : retirés seuls après une création ratée ou arrêtée,
+    /// et à la limite des créations du message ; ceux de l'agent restent. L'Agent éteint, ce sont tous les outils
+    /// qui partent (`outils`), comme avant.
+    #[serde(default = "vrai", skip_serializing_if = "est_vrai")]
+    pub creations: bool,
     /// Les outils donnés dans ce tour (`iterations`).
     pub iterations: i64,
     /// Le dernier appel et combien de fois de suite : le troisième identique n'est pas fait.
@@ -184,10 +189,19 @@ pub struct Compteurs {
     pub sans_reflexion: bool,
 }
 
+fn vrai() -> bool {
+    true
+}
+
+fn est_vrai(valeur: &bool) -> bool {
+    *valeur
+}
+
 impl Default for Compteurs {
     fn default() -> Self {
         Compteurs {
             outils: true,
+            creations: true,
             iterations: 0,
             repete: crate::repete::Repete::default(),
             lectures: 0,
