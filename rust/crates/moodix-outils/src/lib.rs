@@ -9,18 +9,50 @@
 //! - `arguments` : les arguments d'un appel lus et réparés d'après le schéma de l'outil.
 //! - `outil` : ce qu'un outil dit au modèle (`Spec`) et ce qu'il rend (`Rendu`, `Echec`).
 //! - `appel` : un appel du modèle conduit jusqu'à son résultat, ou jusqu'à l'erreur exacte.
+//! - Les outils : `lire` (`read`, une image montrée comme une image par `image`), `ecrire` (`write`), `modifier`
+//!   (`edit`), `chercher` (`glob`, `grep`).
 //!
-//! Ne dépend que de `moodix-core`.
+//! Dépend de `moodix-core` et de `moodix-media` (la copie réduite d'une image).
 
 pub mod accord;
 pub mod appel;
 pub mod arguments;
+pub mod chercher;
+pub mod ecrire;
+pub mod image;
+pub mod lire;
+pub mod modifier;
 pub mod outil;
 pub mod taille;
 pub mod workspace;
+
+use std::sync::Arc;
 
 pub use accord::{Accord, Contexte, Demande, Genre, Refus};
 pub use appel::{Boite, Sortie};
 pub use outil::{Echec, Outil, Rendu, Spec};
 pub use taille::Limites;
 pub use workspace::{Chemin, Lieu, Workspace};
+
+/// Ce que la boîte d'outils reçoit.
+pub struct Options {
+    pub workspace: Workspace,
+    /// La taille d'un résultat (`taille::taille_pour` la règle sur la fenêtre du modèle) et où garder ce qui dépasse.
+    pub limites: Limites,
+    /// De quoi montrer une image au modèle ; rien quand il ne voit pas les images.
+    pub images: Option<Arc<dyn image::Images>>,
+}
+
+/// Les outils d'agent, dans l'ordre où Agentix les donnait au modèle.
+pub fn outils_d_agent(options: Options) -> Boite {
+    let workspace = Arc::new(options.workspace);
+    let limites = options.limites;
+    let outils: Vec<Box<dyn Outil>> = vec![
+        Box::new(lire::Lire::new(workspace.clone(), limites.octets, options.images)),
+        Box::new(chercher::Noms::new(workspace.clone(), limites.clone())),
+        Box::new(chercher::Contenu::new(workspace.clone(), limites)),
+        Box::new(modifier::Modifier::new(workspace.clone())),
+        Box::new(ecrire::Ecrire::new(workspace.clone())),
+    ];
+    Boite::new(workspace, outils)
+}

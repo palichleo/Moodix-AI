@@ -1,0 +1,84 @@
+//! Écrire un fichier entier (Agentix, `tools/write.rs`). Libre dans le Workspace ; ailleurs, ou sans Workspace,
+//! l'accord est demandé avant d'écrire.
+
+use std::fs;
+use std::sync::Arc;
+
+use futures_util::future::BoxFuture;
+use serde::Deserialize;
+use serde_json::Value;
+
+use crate::accord::{Contexte, Demande, Genre, ecriture_demandee};
+use crate::outil::{Echec, Outil, Rendu, Spec, lire_arguments, spec, texte};
+use crate::workspace::Workspace;
+
+pub struct Ecrire {
+    spec: Spec,
+    workspace: Arc<Workspace>,
+}
+
+#[derive(Deserialize)]
+struct Saisie {
+    path: String,
+    content: String,
+}
+
+impl Ecrire {
+    pub(crate) fn new(workspace: Arc<Workspace>) -> Self {
+        Self {
+            spec: spec(
+                "write",
+                "Create a file or completely replace its content. Parent directories are created. Prefer edit for targeted changes to an existing file.".into(),
+                &[
+                    ("path", "string", "Path of the file to write", true),
+                    ("content", "string", "Full content to write to the file", true),
+                ],
+            ),
+            workspace,
+        }
+    }
+
+    async fn ecrire(&self, saisie: Saisie, contexte: &Contexte<'_>) -> Result<Rendu, Echec> {
+        let chemin = self.workspace.resoudre(&saisie.path)?;
+        let absolu = &chemin.absolu;
+        if absolu.is_dir() {
+            return Err(Echec(format!("Path is a directory, not a file: {}", saisie.path)));
+        }
+        if ecriture_demandee(chemin.lieu) {
+            contexte
+                .obtenir(Demande {
+                    outil: self.spec.nom.clone(),
+                    genre: Genre::Ecriture,
+                    detail: saisie.path.clone(),
+                    chemin: absolu.clone(),
+                    lieu: chemin.lieu,
+                })
+                .await?;
+        }
+        let existait = absolu.exists();
+        let rate = |erreur| Echec(format!("Unable to write {}: {erreur}", saisie.path));
+        if let Some(parent) = absolu.parent() {
+            fs::create_dir_all(parent).map_err(rate)?;
+        }
+        fs::write(absolu, &saisie.content).map_err(rate)?;
+        let lignes = saisie.content.lines().count();
+        Ok(Rendu::Texte(format!(
+            "{} {} ({lignes} line{})",
+            if existait { "Overwrote" } else { "Created" },
+            self.workspace.afficher(absolu),
+            if lignes == 1 { "" } else { "s" }
+        )))
+    }
+}
+
+impl Outil for Ecrire {
+    fn spec(&self) -> &Spec {
+        &self.spec
+    }
+    fn decrire(&self, arguments: &Value) -> String {
+        texte(arguments, "path")
+    }
+    fn executer<'a>(&'a self, arguments: &'a Value, contexte: &'a Contexte<'a>) -> BoxFuture<'a, Result<Rendu, Echec>> {
+        Box::pin(async move { self.ecrire(lire_arguments(arguments)?, contexte).await })
+    }
+}

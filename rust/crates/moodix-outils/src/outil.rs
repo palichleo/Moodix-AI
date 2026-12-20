@@ -2,6 +2,7 @@
 //! l'échec attendu que le modèle lit tel quel (`Echec`) pour se corriger.
 
 use futures_util::future::BoxFuture;
+use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
 use crate::accord::Contexte;
@@ -73,6 +74,11 @@ pub fn spec(nom: &str, description: String, parametres: &[Parametre]) -> Spec {
             "type": "object",
         }),
     }
+}
+
+/// Les arguments, déjà réparés d'après le schéma, dans la forme que l'outil lit.
+pub(crate) fn lire_arguments<T: DeserializeOwned>(arguments: &Value) -> Result<T, Echec> {
+    serde_json::from_value(arguments.clone()).map_err(|erreur| Echec(format!("invalid input: {erreur}")))
 }
 
 /// Le texte d'un argument, vide s'il manque.

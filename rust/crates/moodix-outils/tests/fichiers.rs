@@ -1,0 +1,739 @@
+//! Les outils de fichiers sur des dossiers temporaires : ce qu'ils rendent, comment ils refusent, où ils demandent
+//! l'accord. Les cas d'Agentix (`crates/agent/tests/tools.rs`, `session.rs`) sont repris avec leurs textes exacts.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "des aides d'essai, hors des fonctions d'essai où cfg(test) les permet"
+)]
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use futures_util::future::BoxFuture;
+use moodix_core::{Annulation, Code, Probleme};
+use moodix_outils::image::Images;
+use moodix_outils::{
+    Accord, Boite, Contexte, Demande, Genre, Lieu, Limites, Options, Refus, Rendu, Workspace, outils_d_agent,
+};
+use serde_json::{Value, json};
+
+struct Dossier {
+    temp: tempfile::TempDir,
+}
+
+impl Dossier {
+    /// Un dossier temporaire avec un Workspace `travail` et un dossier voisin `ailleurs`.
+    fn new(fichiers: &[(&str, &[u8])]) -> Self {
+        let temp = tempfile::tempdir().unwrap();
+        fs::create_dir_all(temp.path().join("travail")).unwrap();
+        fs::create_dir_all(temp.path().join("ailleurs")).unwrap();
+        for (chemin, contenu) in fichiers {
+            let fichier = temp.path().join("travail").join(chemin);
+            fs::create_dir_all(fichier.parent().unwrap()).unwrap();
+            fs::write(fichier, contenu).unwrap();
+        }
+        Self { temp }
+    }
+
+    fn travail(&self) -> PathBuf {
+        self.temp.path().join("travail")
+    }
+
+    fn boite(&self, octets: usize, images: Option<Arc<dyn Images>>) -> Boite {
+        outils_d_agent(Options {
+            workspace: Workspace::dossier(&self.travail()).unwrap(),
+            limites: Limites {
+                octets,
+                dossier: Some(self.temp.path().join("sorties")),
+            },
+            images,
+        })
+    }
+
+    fn lire(&self, chemin: &str) -> String {
+        fs::read_to_string(self.travail().join(chemin)).unwrap()
+    }
+}
+
+/// Retient chaque demande et répond toujours `oui`.
+struct Repond {
+    oui: bool,
+    demandes: Mutex<Vec<Demande>>,
+}
+
+impl Repond {
+    fn new(oui: bool) -> Self {
+        Self {
+            oui,
+            demandes: Mutex::new(Vec::new()),
+        }
+    }
+
+    fn demandes(&self) -> Vec<Demande> {
+        self.demandes.lock().unwrap().clone()
+    }
+}
+
+impl Accord for Repond {
+    fn demander<'a>(&'a self, demande: &'a Demande) -> BoxFuture<'a, bool> {
+        self.demandes.lock().unwrap().push(demande.clone());
+        Box::pin(async move { self.oui })
+    }
+}
+
+async fn appeler_avec(boite: &Boite, nom: &str, arguments: Value, accord: &dyn Accord) -> Result<String, String> {
+    let annulation = Annulation::new();
+    let contexte = Contexte {
+        accord,
+        annulation: &annulation,
+    };
+    let sortie = boite.appeler(nom, &arguments.to_string(), &contexte).await.unwrap();
+    let texte = match sortie.rendu {
+        Rendu::Texte(texte) => texte,
+        Rendu::Image { texte, .. } => texte,
+    };
+    if sortie.echoue {
+        Err(texte.strip_prefix("Error: ").unwrap_or(&texte).to_owned())
+    } else {
+        Ok(texte)
+    }
+}
+
+async fn appeler(boite: &Boite, nom: &str, arguments: Value) -> Result<String, String> {
+    appeler_avec(boite, nom, arguments, &Refus).await
+}
+
+fn lignes(nombre: usize) -> String {
+    (1..=nombre).map(|n| format!("ligne {n}\n")).collect()
+}
+
+#[tokio::test]
+async fn lire_numerote_pagine_et_explique_chaque_refus() {
+    // `read_numbers_pages_and_explains_every_refusal` d'Agentix.
+    let d = Dossier::new(&[
+        ("src/app.ts", lignes(30).as_bytes()),
+        ("src/Config.json", b"{}"),
+        ("image.bin", b"a\0b"),
+        ("vide.txt", b""),
+    ]);
+    let b = d.boite(50 * 1024, None);
+    assert_eq!(
+        appeler(&b, "read", json!({"path":"src/app.ts","offset":10,"limit":3}))
+            .await
+            .unwrap(),
+        "10: ligne 10\n11: ligne 11\n12: ligne 12\n\n[Output truncated. Continue reading with offset: 13]"
+    );
+    assert_eq!(
+        appeler(&b, "read", json!({"path":"src/app.ts","offset":29}))
+            .await
+            .unwrap(),
+        "29: ligne 29\n30: ligne 30\n\n(End - 30 lines in total)"
+    );
+    assert_eq!(
+        appeler(&b, "read", json!({"path":"vide.txt"})).await.unwrap(),
+        "(empty file)"
+    );
+    assert!(
+        appeler(&b, "read", json!({"path":"."}))
+            .await
+            .unwrap()
+            .starts_with("src/\nimage.bin\nvide.txt\n")
+    );
+    assert_eq!(
+        appeler(&b, "read", json!({"path":"src/app.ts","offset":31}))
+            .await
+            .unwrap_err(),
+        "offset 31 is past the end; there are 30 lines"
+    );
+    assert_eq!(
+        appeler(&b, "read", json!({"path":"src/config.js"})).await.unwrap_err(),
+        "File not found: src/config.js\n\nDid you mean one of these?\nsrc/Config.json"
+    );
+    assert_eq!(
+        appeler(&b, "read", json!({"path":"absent.txt"})).await.unwrap_err(),
+        "File not found: absent.txt"
+    );
+    assert_eq!(
+        appeler(&b, "read", json!({"path":"image.bin"})).await.unwrap_err(),
+        "Cannot read binary file: image.bin"
+    );
+    assert_eq!(
+        appeler(&b, "read", json!({"path":"src"})).await.unwrap(),
+        "Config.json\napp.ts\n\n(End - 2 entries in total)"
+    );
+    // Un chemin entier dans le Workspace est le même fichier.
+    let entier = b.workspace.depart().join("vide.txt");
+    assert_eq!(
+        appeler(&b, "read", json!({"path": entier})).await.unwrap(),
+        "(empty file)"
+    );
+}
+
+#[tokio::test]
+async fn lire_hors_du_workspace_est_libre_et_ne_demande_rien() {
+    // Agentix refusait (« Path is outside the workspace ») ; Moodix lit partout, sans accord.
+    let d = Dossier::new(&[]);
+    fs::write(d.temp.path().join("ailleurs/note.txt"), "dehors\n").unwrap();
+    let b = d.boite(50 * 1024, None);
+    let accord = Repond::new(false);
+    assert_eq!(
+        appeler_avec(&b, "read", json!({"path":"../ailleurs/note.txt"}), &accord)
+            .await
+            .unwrap(),
+        "1: dehors\n\n(End - 1 lines in total)"
+    );
+    assert!(
+        appeler_avec(&b, "grep", json!({"pattern":"dehors","path":"../ailleurs"}), &accord)
+            .await
+            .unwrap()
+            .ends_with("/ailleurs/note.txt:\n  1: dehors")
+    );
+    assert!(accord.demandes().is_empty());
+}
+
+#[tokio::test]
+async fn la_taille_d_une_lecture_suit_la_fenetre_du_modele() {
+    // `result_size_follows_the_window_of_the_model` d'Agentix.
+    let long: String = (1..=400).map(|n| format!("ligne {n} {}\n", "x".repeat(40))).collect();
+    let d = Dossier::new(&[("long.txt", long.as_bytes())]);
+    let b = d.boite(8192, None);
+    assert!(
+        b.trouver("read")
+            .unwrap()
+            .spec()
+            .description
+            .contains("at most 2000 lines or 8 KB")
+    );
+    let page = appeler(&b, "read", json!({"path":"long.txt"})).await.unwrap();
+    assert!(page.len() < 8400);
+    let suite: usize = page
+        .rsplit_once("offset: ")
+        .unwrap()
+        .1
+        .trim_end_matches(']')
+        .parse()
+        .unwrap();
+    assert!(suite > 100 && suite < 400);
+    assert!(
+        appeler(&b, "read", json!({"path":"long.txt","offset":suite}))
+            .await
+            .unwrap()
+            .starts_with(&format!("{suite}: ligne {suite} "))
+    );
+}
+
+/// Fait d'une image l'adresse qu'on lui dit, et retient ce qu'on lui a donné.
+struct ImagesDEssai {
+    vues: Mutex<Vec<PathBuf>>,
+    rend: Result<String, Code>,
+}
+
+impl Images for ImagesDEssai {
+    fn copie<'a>(&'a self, chemin: &'a Path, _: &'a Annulation) -> BoxFuture<'a, Result<String, Probleme>> {
+        self.vues.lock().unwrap().push(chemin.to_owned());
+        Box::pin(async move { self.rend.clone().map_err(Probleme::new) })
+    }
+}
+
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
+
+#[tokio::test]
+async fn une_image_lue_est_montree_au_modele_quand_il_voit_les_images() {
+    let d = Dossier::new(&[("photos/chat.png", PNG), ("bmw.txt", b"BMW, une marque\n")]);
+    let images = Arc::new(ImagesDEssai {
+        vues: Mutex::new(Vec::new()),
+        rend: Ok("data:image/png;base64,AAAA".into()),
+    });
+    let b = d.boite(50 * 1024, Some(images.clone()));
+    let annulation = Annulation::new();
+    let contexte = Contexte {
+        accord: &Refus,
+        annulation: &annulation,
+    };
+    let sortie = b
+        .appeler("read", r#"{"path":"photos/chat.png"}"#, &contexte)
+        .await
+        .unwrap();
+    assert_eq!(
+        sortie.rendu,
+        Rendu::Image {
+            adresse: "data:image/png;base64,AAAA".into(),
+            texte: "Image file: photos/chat.png".into(),
+        }
+    );
+    assert!(!sortie.echoue);
+    assert_eq!(images.vues.lock().unwrap().len(), 1);
+    assert!(images.vues.lock().unwrap()[0].ends_with("chat.png"));
+    // Un texte qui commence comme un BMP reste un texte.
+    assert_eq!(
+        appeler(&b, "read", json!({"path":"bmw.txt"})).await.unwrap(),
+        "1: BMW, une marque\n\n(End - 1 lines in total)"
+    );
+    // La description le dit au modèle, et seulement à un modèle qui voit.
+    let decrite = |boite: &Boite| boite.trouver("read").unwrap().spec().description.clone();
+    assert!(
+        decrite(&b).ends_with("use grep to find specific content in it. An image file is shown to you as an image.")
+    );
+    assert!(decrite(&d.boite(50 * 1024, None)).ends_with("use grep to find specific content in it."));
+}
+
+#[tokio::test]
+async fn une_vraie_image_passe_par_la_copie_reduite_que_moodix_fait_deja() {
+    use base64::Engine;
+    use moodix_media::ffmpeg::Ffmpeg;
+    use moodix_outils::image::ParFfmpeg;
+    let dossier = std::env::var_os("MOODIX_FFMPEG_DOSSIER").map_or_else(|| PathBuf::from("/nulle-part"), PathBuf::from);
+    let Some(ffmpeg) = Ffmpeg::trouver(&dossier).await else {
+        eprintln!("pas de FFmpeg sur cette machine : essai passé sans lui");
+        return;
+    };
+    // Une image PNG d'un pixel.
+    let png = base64::engine::general_purpose::STANDARD
+        .decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
+        .unwrap();
+    let d = Dossier::new(&[("point.png", &png)]);
+    let images = Arc::new(ParFfmpeg {
+        ffmpeg,
+        travail: d.temp.path().join("copies"),
+    });
+    let b = d.boite(50 * 1024, Some(images));
+    let annulation = Annulation::new();
+    let contexte = Contexte {
+        accord: &Refus,
+        annulation: &annulation,
+    };
+    let sortie = b.appeler("read", r#"{"path":"point.png"}"#, &contexte).await.unwrap();
+    let Rendu::Image { adresse, texte } = sortie.rendu else {
+        panic!("une image : {:?}", sortie.rendu)
+    };
+    assert!(adresse.starts_with("data:image/png;base64,") || adresse.starts_with("data:image/jpeg;base64,"));
+    assert_eq!(texte, "Image file: point.png");
+    // Le dossier de travail ne garde rien.
+    assert_eq!(fs::read_dir(d.temp.path().join("copies")).map_or(0, Iterator::count), 0);
+}
+
+#[tokio::test]
+async fn une_image_que_le_modele_ne_peut_pas_voir_ou_pas_lisible_dit_pourquoi() {
+    let d = Dossier::new(&[("chat.png", PNG)]);
+    assert_eq!(
+        appeler(&d.boite(50 * 1024, None), "read", json!({"path":"chat.png"}))
+            .await
+            .unwrap_err(),
+        "Cannot show image file: chat.png. This model cannot see images."
+    );
+    let abimee = Arc::new(ImagesDEssai {
+        vues: Mutex::new(Vec::new()),
+        rend: Err(Code::ImageIntrouvable),
+    });
+    let rate = appeler(&d.boite(50 * 1024, Some(abimee)), "read", json!({"path":"chat.png"}))
+        .await
+        .unwrap_err();
+    assert!(rate.starts_with("Unable to read image chat.png: "), "{rate}");
+    // L'outil de modification ne sait rien faire d'une image.
+    assert_eq!(
+        appeler(
+            &d.boite(50 * 1024, None),
+            "edit",
+            json!({"path":"chat.png","oldString":"a","newString":"b"})
+        )
+        .await
+        .unwrap_err(),
+        "Cannot read binary file: chat.png"
+    );
+}
+
+#[tokio::test]
+async fn modifier_accepte_les_variantes_sures_refuse_l_ambiguite_et_guide_apres_un_manque() {
+    // `edit_accepts_safe_variants_refuses_ambiguity_and_guides_after_a_miss` d'Agentix.
+    let d = Dossier::new(&[
+        (
+            "a.js",
+            b"function total(items) {\n  return items.length   \n}\n\nconst label = \"prix\"\nconst autre = \"prix\"\n",
+        ),
+        ("crlf.txt", b"un\r\ndeux\r\ntrois\r\n"),
+        ("accents.txt", "l’été — fini\nsuite\n".as_bytes()),
+    ]);
+    let b = d.boite(50 * 1024, None);
+    let modifie = appeler(
+        &b,
+        "edit",
+        json!({"path":"a.js",
+        "oldString":"function total(items) {\n  return items.length\n}",
+        "newString":"function total(items) {\n  return items.length + 1\n}"}),
+    )
+    .await
+    .unwrap();
+    assert!(
+        modifie.starts_with("Edited a.js (1 replacement)\n\n1: function total(items) {\n2:   return items.length + 1"),
+        "{modifie}"
+    );
+    appeler(
+        &b,
+        "edit",
+        json!({"path":"a.js","oldString":"const label = “prix”","newString":"const label = \"tarif\""}),
+    )
+    .await
+    .unwrap();
+    assert!(
+        d.lire("a.js")
+            .contains("const label = \"tarif\"\nconst autre = \"prix\"")
+    );
+    appeler(
+        &b,
+        "edit",
+        json!({"path":"accents.txt","oldString":"l'été - fini","newString":"l’hiver"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(d.lire("accents.txt"), "l’hiver\nsuite\n");
+    assert!(
+        appeler(
+            &b,
+            "edit",
+            json!({"path":"a.js","oldString":"const ","newString":"let "})
+        )
+        .await
+        .unwrap_err()
+        .starts_with("Found 2 matches for oldString, but expected exactly one.")
+    );
+    appeler(
+        &b,
+        "edit",
+        json!({"path":"a.js","oldString":"const ","newString":"let ","replaceAll":true}),
+    )
+    .await
+    .unwrap();
+    assert!(d.lire("a.js").contains("let label = \"tarif\"\nlet autre = \"prix\""));
+    let manque = appeler(
+        &b,
+        "edit",
+        json!({"path":"a.js","oldString":"function total(items) {\n    return items.size\n}","newString":"x"}),
+    )
+    .await
+    .unwrap_err();
+    assert!(manque.starts_with("Could not find oldString in a.js."), "{manque}");
+    assert!(
+        manque.contains("The closest lines in the file:\n1: function total(items) {"),
+        "{manque}"
+    );
+    assert!(
+        appeler(&b, "edit", json!({"path":"a.js","oldString":"absent du fichier","newString":"let label = \"tarif\"\nlet autre = \"prix\""}))
+            .await
+            .unwrap_err()
+            .ends_with("newString is already in the file, so this edit may already be applied.")
+    );
+    assert!(
+        appeler(&b, "edit", json!({"path":"a.js","oldString":"x","newString":"x"}))
+            .await
+            .unwrap_err()
+            .contains("identical")
+    );
+    appeler(
+        &b,
+        "edit",
+        json!({"path":"crlf.txt","oldString":"un\ndeux","newString":"un\ndeux et demi"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(d.lire("crlf.txt"), "un\r\ndeux et demi\r\ntrois\r\n");
+    assert_eq!(
+        appeler(&b, "write", json!({"path":"neuf/b.txt","content":"x\ny\n"}))
+            .await
+            .unwrap(),
+        "Created neuf/b.txt (2 lines)"
+    );
+    assert_eq!(
+        appeler(&b, "write", json!({"path":"neuf/b.txt","content":"z"}))
+            .await
+            .unwrap(),
+        "Overwrote neuf/b.txt (1 line)"
+    );
+    assert_eq!(
+        appeler(&b, "write", json!({"path":"neuf","content":"z"}))
+            .await
+            .unwrap_err(),
+        "Path is a directory, not a file: neuf"
+    );
+}
+
+#[tokio::test]
+async fn ecrire_ou_modifier_hors_du_workspace_demande_l_accord_et_un_refus_ne_touche_a_rien() {
+    let d = Dossier::new(&[("dedans.txt", b"a\n")]);
+    let dehors = d.temp.path().join("ailleurs/note.txt");
+    fs::write(&dehors, "un\n").unwrap();
+    let b = d.boite(50 * 1024, None);
+    // Dans le Workspace : rien n'est demandé.
+    let non = Repond::new(false);
+    appeler_avec(&b, "write", json!({"path":"dedans.txt","content":"b\n"}), &non)
+        .await
+        .unwrap();
+    appeler_avec(
+        &b,
+        "edit",
+        json!({"path":"dedans.txt","oldString":"b","newString":"c"}),
+        &non,
+    )
+    .await
+    .unwrap();
+    assert!(non.demandes().is_empty());
+    assert_eq!(d.lire("dedans.txt"), "c\n");
+    // Dehors : demandé, refusé, rien n'est écrit.
+    assert_eq!(
+        appeler_avec(
+            &b,
+            "write",
+            json!({"path":"../ailleurs/note.txt","content":"deux\n"}),
+            &non
+        )
+        .await
+        .unwrap_err(),
+        "the user did not allow this write call (write). Do not retry it unchanged."
+    );
+    assert_eq!(
+        appeler_avec(
+            &b,
+            "edit",
+            json!({"path":"../ailleurs/note.txt","oldString":"un","newString":"deux"}),
+            &non
+        )
+        .await
+        .unwrap_err(),
+        "the user did not allow this edit call (write). Do not retry it unchanged."
+    );
+    assert_eq!(fs::read_to_string(&dehors).unwrap(), "un\n");
+    let demandes = non.demandes();
+    assert_eq!(demandes.len(), 2);
+    assert_eq!(
+        (demandes[0].outil.as_str(), demandes[0].genre, demandes[0].lieu),
+        ("write", Genre::Ecriture, Lieu::Dehors)
+    );
+    assert_eq!(demandes[1].outil, "edit");
+    assert_eq!(demandes[1].detail, "../ailleurs/note.txt");
+    // Un passage manqué hors du Workspace ne dérange personne.
+    let oui = Repond::new(true);
+    assert!(
+        appeler_avec(
+            &b,
+            "edit",
+            json!({"path":"../ailleurs/note.txt","oldString":"rien","newString":"x"}),
+            &oui
+        )
+        .await
+        .is_err()
+    );
+    assert!(oui.demandes().is_empty());
+    // Accordé : écrit.
+    appeler_avec(
+        &b,
+        "edit",
+        json!({"path":"../ailleurs/note.txt","oldString":"un","newString":"deux"}),
+        &oui,
+    )
+    .await
+    .unwrap();
+    assert_eq!(fs::read_to_string(&dehors).unwrap(), "deux\n");
+    // Sans Workspace : tout l'ordinateur, chaque écriture se demande.
+    let sans = outils_d_agent(Options {
+        workspace: Workspace::aucun(&d.travail()).unwrap(),
+        limites: Limites {
+            octets: 50 * 1024,
+            dossier: None,
+        },
+        images: None,
+    });
+    let oui = Repond::new(true);
+    appeler_avec(&sans, "write", json!({"path":"neuf.txt","content":"x"}), &oui)
+        .await
+        .unwrap();
+    assert_eq!(oui.demandes()[0].lieu, Lieu::SansWorkspace);
+    assert_eq!(d.lire("neuf.txt"), "x");
+}
+
+#[tokio::test]
+async fn glob_et_grep_suivent_le_gitignore_et_tolerent_un_motif_non_echappe() {
+    // `glob_and_grep_respect_gitignore_and_tolerate_an_unescaped_pattern` d'Agentix.
+    let d = Dossier::new(&[
+        (".gitignore", b"dist/\n*.log\n"),
+        ("src/a.ts", b"const x = fetch(url)\n"),
+        ("src/deep/b.ts", b"export const B = 1\n"),
+        ("dist/a.js", b"fetch(url)"),
+        ("trace.log", b"fetch("),
+        ("node_modules/p/i.ts", b"fetch("),
+        ("README.md", b"# Titre\n"),
+    ]);
+    let b = d.boite(50 * 1024, None);
+    assert_eq!(
+        appeler(&b, "glob", json!({"pattern":"**/*.ts"})).await.unwrap(),
+        "src/a.ts\nsrc/deep/b.ts"
+    );
+    assert_eq!(
+        appeler(&b, "glob", json!({"pattern":"*.ts","path":"src/deep"}))
+            .await
+            .unwrap(),
+        "src/deep/b.ts"
+    );
+    assert_eq!(
+        appeler(&b, "glob", json!({"pattern":"*.{md,log}"})).await.unwrap(),
+        "README.md"
+    );
+    assert_eq!(
+        appeler(&b, "glob", json!({"pattern":"*.rs"})).await.unwrap(),
+        "No files match *.rs"
+    );
+    assert_eq!(
+        appeler(&b, "glob", json!({"pattern":".git*"})).await.unwrap(),
+        ".gitignore"
+    );
+    assert_eq!(
+        appeler(&b, "glob", json!({"pattern":"{a"})).await.unwrap_err(),
+        "Invalid glob pattern (unclosed brace): {a"
+    );
+    assert_eq!(
+        appeler(&b, "glob", json!({"pattern":"*","limit":0})).await.unwrap_err(),
+        "limit must be a positive integer"
+    );
+    assert_eq!(
+        appeler(&b, "glob", json!({"pattern":"*","path":"README.md"}))
+            .await
+            .unwrap_err(),
+        "Search path is not a directory: README.md"
+    );
+    assert_eq!(
+        appeler(&b, "grep", json!({"pattern":"fetch("})).await.unwrap(),
+        "[Pattern is not a valid regular expression; searched as literal text.]\n\nsrc/a.ts:\n  1: const x = fetch(url)"
+    );
+    assert_eq!(
+        appeler(&b, "grep", json!({"pattern":"const \\w+ =","include":"*.ts","limit":1}))
+            .await
+            .unwrap(),
+        "src/a.ts:\n  1: const x = fetch(url)\n\n[More than 1 matching lines. Narrow the pattern, add include, or raise limit.]"
+    );
+    assert_eq!(
+        appeler(&b, "grep", json!({"pattern":"TITRE|absent","caseSensitive":false}))
+            .await
+            .unwrap(),
+        "README.md:\n  1: # Titre"
+    );
+    assert_eq!(
+        appeler(&b, "grep", json!({"pattern":"B = 1","path":"src/deep/b.ts"}))
+            .await
+            .unwrap(),
+        "src/deep/b.ts:\n  1: export const B = 1"
+    );
+    assert_eq!(
+        appeler(&b, "grep", json!({"pattern":"rien"})).await.unwrap(),
+        "No matches for rien"
+    );
+}
+
+#[tokio::test]
+async fn une_recherche_trop_longue_est_bornee_et_gardee_entiere() {
+    let beaucoup: String = (1..=3000).map(|n| format!("cherche {n}\n")).collect();
+    let d = Dossier::new(&[("gros.txt", beaucoup.as_bytes())]);
+    let b = d.boite(8192, None);
+    let trouve = appeler(&b, "grep", json!({"pattern":"cherche","limit":1000}))
+        .await
+        .unwrap();
+    assert!(trouve.len() < 8400, "{}", trouve.len());
+    assert!(trouve.contains(" cut ("), "{trouve}");
+    assert!(trouve.contains("full output saved to "));
+    assert!(trouve.ends_with("[More than 1000 matching lines. Narrow the pattern, add include, or raise limit.]"));
+}
+
+#[tokio::test]
+async fn un_arret_pendant_une_recherche_l_arrete_et_n_est_pas_rendu_au_modele() {
+    let fichiers: Vec<(String, Vec<u8>)> = (0..400).map(|n| (format!("d{n}/f.txt"), b"rien\n".to_vec())).collect();
+    let refs: Vec<(&str, &[u8])> = fichiers.iter().map(|(c, o)| (c.as_str(), o.as_slice())).collect();
+    let d = Dossier::new(&refs);
+    let b = d.boite(50 * 1024, None);
+    let annulation = Annulation::new();
+    annulation.annuler();
+    let contexte = Contexte {
+        accord: &Refus,
+        annulation: &annulation,
+    };
+    for (nom, arguments) in [
+        ("grep", r#"{"pattern":"x"}"#),
+        ("glob", r#"{"pattern":"*.txt"}"#),
+        ("read", r#"{"path":"d1/f.txt"}"#),
+        ("write", r#"{"path":"n.txt","content":"x"}"#),
+    ] {
+        let arrete = b.appeler(nom, arguments, &contexte).await.unwrap_err();
+        assert_eq!(arrete.code, Code::OperationAnnulee, "{nom}");
+    }
+    assert!(!d.travail().join("n.txt").exists());
+}
+
+#[tokio::test]
+async fn un_appel_mal_forme_revient_au_modele_avec_sa_raison_exacte() {
+    // `an_invalid_call_returns_to_the_model_with_its_exact_reason` d'Agentix, sans la commande (troisième pas).
+    let d = Dossier::new(&[("a.txt", b"un\ndeux\ntrois\n")]);
+    let b = d.boite(8192, None);
+    assert_eq!(
+        appeler(&b, "lire_fichier", json!({"path":"a.txt"})).await.unwrap_err(),
+        "unknown tool \"lire_fichier\". Available tools: read, glob, grep, edit, write."
+    );
+    let annulation = Annulation::new();
+    let contexte = Contexte {
+        accord: &Refus,
+        annulation: &annulation,
+    };
+    let coupe = b.appeler("read", "{\"path\": \"a.txt\"", &contexte).await.unwrap();
+    let Rendu::Texte(coupe) = coupe.rendu else {
+        panic!("un texte")
+    };
+    assert!(
+        coupe.starts_with("Error: invalid input for read: arguments are not valid JSON ("),
+        "{coupe}"
+    );
+    assert!(coupe.ends_with("). Call the tool again with one complete JSON object."));
+    assert_eq!(
+        appeler(&b, "read", json!({"offset":2})).await.unwrap_err(),
+        "invalid input for read: missing required parameter \"path\". Expected parameters: path, limit?, offset?."
+    );
+    assert_eq!(
+        appeler(&b, "read", json!({"path":"a.txt","limit":"beaucoup"}))
+            .await
+            .unwrap_err(),
+        "invalid input for read: \"limit\" must be an integer, got string. Expected parameters: path, limit?, offset?."
+    );
+    assert_eq!(
+        appeler(&b, "read", json!({"path":"absent.txt"})).await.unwrap_err(),
+        "File not found: absent.txt"
+    );
+    assert_eq!(
+        appeler(
+            &b,
+            "Read",
+            json!({"file_path":"a.txt","offset":"2","limit":null,"raison":"vérifier"})
+        )
+        .await
+        .unwrap(),
+        "2: deux\n3: trois\n\n(End - 3 lines in total)"
+    );
+    assert_eq!(
+        appeler(&b, "cat", json!({"path":"a.txt","limit":1})).await.unwrap(),
+        "1: un\n\n[Output truncated. Continue reading with offset: 2]"
+    );
+}
+
+#[test]
+fn les_descriptions_et_les_schemas_sont_ceux_d_agentix_mot_pour_mot() {
+    let d = Dossier::new(&[]);
+    let b = d.boite(8192, None);
+    let partent: Vec<String> = b
+        .pour_le_modele()
+        .iter()
+        .map(|outil| serde_json::to_string(outil).unwrap())
+        .collect();
+    let attendus = [
+        r#"{"function":{"description":"Read a file or list a directory. File lines are returned with a line-number prefix such as `12: `, which is not part of the file. A call returns at most 2000 lines or 8 KB. Use offset and limit to read a large file in sections, and use grep to find specific content in it.","name":"read","parameters":{"additionalProperties":false,"properties":{"limit":{"description":"The maximum number of lines or entries to read (defaults to and capped at 2000)","type":"integer"},"offset":{"description":"The line or directory entry to start reading from (1-based)","type":"integer"},"path":{"description":"File or directory to read, relative to the working directory","type":"string"}},"required":["path"],"type":"object"}},"type":"function"}"#,
+        r#"{"function":{"description":"Search file paths using a glob pattern (examples: \"**/*.ts\", \"src/**/*.tsx\"). Files ignored by .gitignore are skipped.","name":"glob","parameters":{"additionalProperties":false,"properties":{"hidden":{"description":"Include hidden files and directories (default: false)","type":"boolean"},"limit":{"description":"Maximum number of files to return (default: 100)","type":"integer"},"path":{"description":"Directory to search. Defaults to the working directory.","type":"string"},"pattern":{"description":"Glob pattern to match files against","type":"string"}},"required":["pattern"],"type":"object"}},"type":"function"}"#,
+        r#"{"function":{"description":"Search file contents with a regular expression. Returns matching lines with their file and line number. Files ignored by .gitignore are skipped.","name":"grep","parameters":{"additionalProperties":false,"properties":{"caseSensitive":{"description":"Use case-sensitive matching (default: true)","type":"boolean"},"include":{"description":"Glob pattern to filter files (for example \"*.js\" or \"*.{ts,tsx}\")","type":"string"},"limit":{"description":"Maximum number of matching lines to return (default: 100)","type":"integer"},"path":{"description":"File or directory to search. Defaults to the working directory.","type":"string"},"pattern":{"description":"Regular expression or literal text to match in file contents","type":"string"}},"required":["pattern"],"type":"object"}},"type":"function"}"#,
+        r#"{"function":{"description":"Edit a file by finding and replacing exact text. When editing text from read output, preserve the exact indentation and omit the line-number prefix, such as `12: `. The edit fails if oldString is not found. By default oldString must identify a UNIQUE location: add more surrounding context to disambiguate, or set replaceAll to true to replace every occurrence.","name":"edit","parameters":{"additionalProperties":false,"properties":{"newString":{"description":"Text to replace oldString with (must differ from oldString)","type":"string"},"oldString":{"description":"Exact text to find and replace","type":"string"},"path":{"description":"File to edit","type":"string"},"replaceAll":{"description":"Replace every occurrence of oldString. Defaults to false.","type":"boolean"}},"required":["path","oldString","newString"],"type":"object"}},"type":"function"}"#,
+        r#"{"function":{"description":"Create a file or completely replace its content. Parent directories are created. Prefer edit for targeted changes to an existing file.","name":"write","parameters":{"additionalProperties":false,"properties":{"content":{"description":"Full content to write to the file","type":"string"},"path":{"description":"Path of the file to write","type":"string"}},"required":["path","content"],"type":"object"}},"type":"function"}"#,
+    ];
+    assert_eq!(partent, attendus);
+}

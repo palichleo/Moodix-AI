@@ -1,0 +1,146 @@
+//! Modifier un fichier en remplaçant un passage (Agentix, `tools/edit.rs`). Le modèle voit et écrit des fins de
+//! ligne `\n` ; le fichier garde les siennes. Libre dans le Workspace ; ailleurs, l'accord est demandé une fois la
+//! modification trouvée, juste avant d'écrire (un passage manqué ne dérange personne).
+
+mod correspondances;
+
+use std::fs;
+use std::sync::Arc;
+
+use futures_util::future::BoxFuture;
+use serde::Deserialize;
+use serde_json::Value;
+
+use crate::accord::{Contexte, Demande, Genre, ecriture_demandee};
+use crate::lire::lire_texte;
+use crate::outil::{Echec, Outil, Rendu, Spec, lire_arguments, spec, texte};
+use crate::workspace::Workspace;
+use correspondances::{numerotees, occurrences, occurrences_par_lignes, occurrences_typographiques, piste};
+
+pub struct Modifier {
+    spec: Spec,
+    workspace: Arc<Workspace>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Saisie {
+    path: String,
+    old_string: String,
+    new_string: String,
+    replace_all: Option<bool>,
+}
+
+impl Modifier {
+    pub(crate) fn new(workspace: Arc<Workspace>) -> Self {
+        Self {
+            spec: spec(
+                "edit",
+                "Edit a file by finding and replacing exact text. When editing text from read output, preserve the exact indentation and omit the line-number prefix, such as `12: `. The edit fails if oldString is not found. By default oldString must identify a UNIQUE location: add more surrounding context to disambiguate, or set replaceAll to true to replace every occurrence.".into(),
+                &[
+                    ("path", "string", "File to edit", true),
+                    ("oldString", "string", "Exact text to find and replace", true),
+                    ("newString", "string", "Text to replace oldString with (must differ from oldString)", true),
+                    ("replaceAll", "boolean", "Replace every occurrence of oldString. Defaults to false.", false),
+                ],
+            ),
+            workspace,
+        }
+    }
+
+    async fn modifier(&self, saisie: Saisie, contexte: &Contexte<'_>) -> Result<Rendu, Echec> {
+        if saisie.old_string == saisie.new_string {
+            return Err(Echec::new(
+                "No changes to apply: oldString and newString are identical.",
+            ));
+        }
+        if saisie.old_string.is_empty() {
+            return Err(Echec::new(
+                "oldString must not be empty. Use write to create or overwrite a file.",
+            ));
+        }
+        let (absolu, contenu) = lire_texte(&self.workspace, &saisie.path)?;
+        let crlf = contenu.contains("\r\n");
+        let vue = contenu.replace("\r\n", "\n");
+        let cherche = saisie.old_string.replace("\r\n", "\n");
+        let remplace = saisie.new_string.replace("\r\n", "\n");
+        let mut trouvees = occurrences(&vue, &cherche);
+        if trouvees.is_empty() {
+            trouvees = occurrences_typographiques(&vue, &cherche);
+        }
+        if trouvees.is_empty() {
+            trouvees = occurrences_par_lignes(&vue, &cherche);
+        }
+        if trouvees.is_empty() {
+            let piste = piste(&vue, &cherche, &remplace)
+                .map(|piste| format!("\n\n{piste}"))
+                .unwrap_or_default();
+            return Err(Echec(format!(
+                "Could not find oldString in {}. It must match exactly, including whitespace and indentation.{piste}",
+                saisie.path
+            )));
+        }
+        if trouvees.len() > 1 && saisie.replace_all != Some(true) {
+            return Err(Echec(format!(
+                "Found {} matches for oldString, but expected exactly one. Add more surrounding context to make oldString unique, or set replaceAll to true to replace every occurrence.",
+                trouvees.len()
+            )));
+        }
+        let mut resultat = String::with_capacity(vue.len() + remplace.len());
+        let mut curseur = 0;
+        for trouvee in &trouvees {
+            resultat.push_str(&vue[curseur..trouvee.start]);
+            resultat.push_str(&remplace);
+            curseur = trouvee.end;
+        }
+        resultat.push_str(&vue[curseur..]);
+        if resultat == vue {
+            return Err(Echec(format!(
+                "No changes to apply: the edit leaves {} unchanged.",
+                saisie.path
+            )));
+        }
+        let lieu = self.workspace.lieu(&absolu);
+        if ecriture_demandee(lieu) {
+            contexte
+                .obtenir(Demande {
+                    outil: self.spec.nom.clone(),
+                    genre: Genre::Ecriture,
+                    detail: saisie.path.clone(),
+                    chemin: absolu.clone(),
+                    lieu,
+                })
+                .await?;
+        }
+        let ecrit = if crlf {
+            resultat.replace('\n', "\r\n")
+        } else {
+            resultat.clone()
+        };
+        fs::write(&absolu, ecrit).map_err(|erreur| Echec(format!("Unable to write {}: {erreur}", saisie.path)))?;
+        // Le passage changé, numéroté comme à la lecture, épargne une relecture.
+        let premiere = vue[..trouvees[0].start].split('\n').count();
+        let apres: Vec<&str> = resultat.split('\n').collect();
+        let de = premiere.saturating_sub(3);
+        let a = (premiere + remplace.split('\n').count().min(20) + 2).min(apres.len());
+        Ok(Rendu::Texte(format!(
+            "Edited {} ({} replacement{})\n\n{}",
+            self.workspace.afficher(&absolu),
+            trouvees.len(),
+            if trouvees.len() == 1 { "" } else { "s" },
+            numerotees(&apres[de..a], de)
+        )))
+    }
+}
+
+impl Outil for Modifier {
+    fn spec(&self) -> &Spec {
+        &self.spec
+    }
+    fn decrire(&self, arguments: &Value) -> String {
+        texte(arguments, "path")
+    }
+    fn executer<'a>(&'a self, arguments: &'a Value, contexte: &'a Contexte<'a>) -> BoxFuture<'a, Result<Rendu, Echec>> {
+        Box::pin(async move { self.modifier(lire_arguments(arguments)?, contexte).await })
+    }
+}
