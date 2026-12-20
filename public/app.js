@@ -61,6 +61,7 @@ import { askMenu, setupGlassSelects } from './glass-menu.mjs';
 import { reflection } from './reflection.mjs';
 import { etapesDuTour, frise, penseesDuTour } from './frise.mjs';
 import { bilanDuTour, cote } from './bilan.mjs';
+import { chapitres } from './chapitres.mjs';
 import { filmSummary, saysGo, saysYes } from './studio-explain.mjs';
 import { outputActions } from './output-actions.mjs';
 import { put } from './take-tile.mjs';
@@ -6525,6 +6526,9 @@ const contextMeter = setupContextMeter({
   },
   getConversation: () => state.conversationId,
 });
+// (20/12) The chapters of the conversation (chapitres.mjs): one stroke per exchange at the left of the reading area,
+// the one at its top long and amber; a click brings its exchange there. It follows the conversation by itself.
+$('chat-panel').append(chapitres({ node, zone: $('chat-area'), messages: $('messages') }).element);
 setupCopy($('messages'), {
   announce: message => {
     $('live-status').textContent = message;

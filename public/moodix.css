@@ -15367,6 +15367,70 @@ button.glass-select::after {
   color: var(--text-1);
 }
 
+/* ------------------------------------------------------------------ les chapitres (20/12) */
+/* Maquette « Moodix 2 » (MdCreation, MdModele, V3Travail ; public/chapitres.mjs). À 28 px du bord gauche de la zone de
+   lecture, centrés dans sa hauteur : un trait par échange, 12 px sur 2 en blanc pâle, 8 px entre eux (moins quand ils
+   sont nombreux : --chapter-gap) ; celui de l'échange en haut de la zone, 22 px et ambre. Chaque trait est un bouton
+   (sa bulle dit le début du message), pris sur toute sa hauteur. Trop nombreux, la colonne défile dans son bloc, sans
+   barre. Seulement dans le Chat : ni dans le petit chat du Studio ni dans celui des Archives. */
+.chat-chapters {
+  position: fixed;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: 30px;
+  overflow: hidden;
+}
+.chat-chapters[hidden],
+body:not([data-view='chat']) .chat-chapters {
+  display: none;
+}
+.chat-chapters.is-scrolling {
+  justify-content: flex-start;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.chat-chapter {
+  flex: none;
+  display: flex;
+  align-items: center;
+  width: 30px;
+  height: calc(2px + var(--chapter-gap, 8px));
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  cursor: pointer;
+}
+.chat-chapter::before {
+  content: '';
+  width: 12px;
+  height: 2px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.19);
+  transition:
+    width 0.18s ease,
+    background-color 0.18s ease;
+}
+.chat-chapter:is(:hover, :focus-visible) {
+  outline: none;
+}
+.chat-chapter:is(:hover, :focus-visible)::before {
+  background: rgba(255, 255, 255, 0.45);
+}
+.chat-chapter.is-current::before {
+  width: 22px;
+  background: var(--warning);
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-chapter::before {
+    transition: none;
+  }
+}
+
 /* ------------------------------------------------------------------ au bout de la ligne de « MOODIX » (20/12) */
 /* Corrigé par Léo le 20/12 (public/bilan.mjs). À droite de la frise, au bout de la ligne de « MOODIX » : pendant que
    Moodix répond, les vitesses de son modèle, chacune après sa flèche de 11 px (vers le bas : ce qu'il lit ; vers le

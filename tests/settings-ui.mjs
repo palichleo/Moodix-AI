@@ -175,6 +175,8 @@ async function settingsUI({
     // (0.6.783) The links that leave Moodix (external-links.mjs): nothing of these tests.
     setupExternalLinks() {},
     setupModelChoice: () => ({ render() {}, refresh: async () => {} }),
+    // (20/12) The chapters of the conversation (chapitres.mjs): nothing of these tests.
+    chapitres: ({ node }) => ({ element: node('nav', 'chat-chapters') }),
     setupRemoteModels: () => ({
       load: async () => ({}),
       rows: () => [],
