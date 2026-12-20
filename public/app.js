@@ -2555,7 +2555,8 @@ function paintLLMPage() {
   if ($('llm-page-title')) $('llm-page-title').textContent = item?.name || '';
   const values = llmValues(item);
   try {
-    tokenControls.setValues(values);
+    // Its scale of context ends at what this model takes (its facts).
+    tokenControls.setValues({ ...values, contextMax: facts?.contextMax });
     computeControls.setValues(values);
   } catch {
     // Values the page cannot show (written by hand): those of the configuration.

@@ -12,6 +12,7 @@ use regex::Regex;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
+use crate::contexte;
 use crate::gguf::{Entete, morceaux};
 use crate::profils;
 
@@ -200,6 +201,8 @@ pub struct FaitsLlm {
     pub min_build: Option<u32>,
     /// Moodix place ses poids lui-même : « tout sur la carte » n'est pas vrai pour lui.
     pub automatic: bool,
+    /// Le plus grand contexte qu'on peut lui donner : celui que son en-tête dit, dans les bornes de tous les LLM.
+    pub context_max: u32,
 }
 
 static GARDES: LazyLock<Mutex<HashMap<String, FaitsLlm>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -246,6 +249,7 @@ pub fn faits_avec(chemin: &Path, lire: impl Fn(&Path) -> Option<Entete>) -> Opti
         family: connue.as_ref().map(|faits| faits.nom.to_string()).unwrap_or_default(),
         min_build: connue.as_ref().and_then(|faits| faits.version_minimale),
         automatic: connue.is_some_and(|faits| faits.automatique),
+        context_max: contexte::plafond(lu.as_ref().and_then(contexte::du_modele)),
     };
     let mut gardes = GARDES.lock().unwrap_or_else(PoisonError::into_inner);
     if gardes.len() > 200 {
@@ -297,9 +301,12 @@ mod essais {
         let lus = faits_avec(&premier, |_| {
             Some(Entete {
                 architecture: "qwen4exp".into(),
-                metadonnees: [("general.size_label".to_string(), json!("35B-A3B"))]
-                    .into_iter()
-                    .collect(),
+                metadonnees: [
+                    ("general.size_label".to_string(), json!("35B-A3B")),
+                    ("qwen4exp.context_length".to_string(), json!(262_144)),
+                ]
+                .into_iter()
+                .collect(),
                 taille: 100,
             })
         })
@@ -308,7 +315,7 @@ mod essais {
             serde_json::to_value(&lus).unwrap(),
             json!({
                 "bytes": 150, "quant": "Q8_0", "size": "35 B (3 B actifs)", "architecture": "qwen4exp",
-                "family": "Qwen4", "minBuild": 12977, "automatic": true
+                "family": "Qwen4", "minBuild": 12977, "automatic": true, "contextMax": 262_144
             })
         );
         assert!(faits(&dossier.path().join("absent.gguf")).is_none());

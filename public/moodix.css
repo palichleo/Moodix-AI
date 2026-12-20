@@ -13488,13 +13488,13 @@ body[data-work-mini~='corner'] #library-view > .library-creations {
   color: var(--text-3);
   font: 400 12px/1 var(--font-mono);
 }
-/* The notches on one scale: 1 K to 256 K in columns of 50 px, the rails aligned at the right; a
+/* The notches on one scale: 1 K to 1 M in columns of 40 px, the rails aligned at the right; a
    rail of 2 px, notches of 6 px (corners of 2) in the accent up to the value, the round handle of
-   14 px; the labels in mono under them, the value's lit; past the context, hollow and dotted. */
+   14 px; the labels in mono under them, the value's lit. */
 .notch-scale {
   position: relative;
   flex: none;
-  width: 450px;
+  width: 440px;
   height: 34px;
 }
 .notch-marks {
@@ -13511,11 +13511,6 @@ body[data-work-mini~='corner'] #library-view > .library-creations {
 .notch-rail.is-lit {
   background: var(--accent);
 }
-.notch-rail.is-over {
-  height: 0;
-  border-top: 2px dotted rgba(238, 232, 222, 0.22);
-  background: none;
-}
 .notch {
   position: absolute;
   top: 5px;
@@ -13528,12 +13523,6 @@ body[data-work-mini~='corner'] #library-view > .library-creations {
 .notch.is-lit {
   background: var(--accent);
 }
-.notch.is-over {
-  border: 1px solid rgba(238, 232, 222, 0.3);
-  background: transparent;
-  pointer-events: auto;
-  cursor: not-allowed;
-}
 .notch-label {
   position: absolute;
   top: 22px;
@@ -13545,11 +13534,6 @@ body[data-work-mini~='corner'] #library-view > .library-creations {
 }
 .notch-label.is-chosen {
   color: var(--text-1);
-}
-.notch-label.is-over {
-  opacity: 0.35;
-  pointer-events: auto;
-  cursor: not-allowed;
 }
 #settings .notch-scale .token-range {
   position: absolute;

@@ -441,6 +441,8 @@ codes! {
     LlmContexteHorsBornes => "llm-contexte-hors-bornes", 400;
     LlmSortieHorsBornes => "llm-sortie-hors-bornes", 400;
     LlmCouchesHorsBornes => "llm-couches-hors-bornes", 400;
+    // Un contexte plus grand que celui que le modèle dit accepter ({max}).
+    LlmHorsContexte => "llm-hors-contexte", 400;
     // La bibliothèque des modèles : familles et workflows livrés ({raison} : la phrase d'origine, en anglais).
     FamilleInvalide => "famille-invalide", 500;
     WorkflowInvalide => "workflow-invalide", 400;

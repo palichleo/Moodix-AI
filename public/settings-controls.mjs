@@ -1,31 +1,37 @@
-// The context of a local LLM, the same bounds for every model (rust/crates/moodix-models/src/contexte.rs): never
-// under 32 K, the first choice, which is also the one of an LLM never set.
-export const CONTEXT_SIZES = Object.freeze([32768, 65536, 131072, 262144]);
+// The context of a local LLM (rust/crates/moodix-models/src/contexte.rs): never under 32 K, the first choice, which
+// is also the one of an LLM never set; up to what the model says it takes (`contextMax` of its facts), 1 M at most
+// and for a model that does not say.
+export const CONTEXT_SIZES = Object.freeze([32768, 65536, 131072, 262144, 524288, 1048576]);
 export const OUTPUT_LIMITS = Object.freeze([1024, 2048, 4096, 8192, 16384, 32768]);
 const format = value => `${new Intl.NumberFormat('fr-FR').format(value)} tokens`;
-// One scale for both (parametres-maquette.md, captures 41 and 42): 1 K · 2 K · … · 256 K, a column
-// of 50 px each; the round handle of 14 px.
-const COLUMN = 50,
+// One scale for both (parametres-maquette.md, captures 41 and 42): 1 K · 2 K · … · 1 M, a column
+// of 40 px each; the round handle of 14 px.
+const COLUMN = 40,
   THUMB = 14;
 const columnOf = tokens => Math.log2(tokens / 1024);
 const short = tokens => {
-  const thousands = tokens / 1024;
-  return (Number.isInteger(thousands) ? String(thousands) : thousands.toFixed(1).replace('.', ',')) + '\u202fK';
+  const [amount, unit] = tokens >= 1048576 ? [tokens / 1048576, 'M'] : [tokens / 1024, 'K'];
+  return (Number.isInteger(amount) ? String(amount) : amount.toFixed(1).replace('.', ',')) + '\u202f' + unit;
 };
+/** The contexts a model can be given: the choices up to what it takes, and that last one itself. */
+export function contextsUpTo(contextMax) {
+  const [least, most] = [CONTEXT_SIZES[0], CONTEXT_SIZES.at(-1)],
+    top = Number.isInteger(contextMax) ? Math.min(most, Math.max(least, contextMax)) : most;
+  return [...new Set([...CONTEXT_SIZES.filter(tokens => tokens <= top), top])];
+}
 
 /**
  * The notches of a control on the scale: its rail (in the accent up to the value), a notch of 6 px
- * and its label for each choice, the value's label lit. `usable`: the choices that can be taken (the
- * output never goes past the context): those after are hollow, their rail dotted, their labels faded.
- * The range of the page lies over the notches it takes, its steps on theirs.
+ * and its label for each choice, the value's label lit. The range of the page lies over its notches,
+ * its steps on theirs.
  */
-function drawScale(control, marks, choices, { selected, usable = choices.length }) {
+function drawScale(control, marks, choices, selected) {
   const first = columnOf(choices[0]),
     step = choices.length > 1 ? ((columnOf(choices.at(-1)) - first) * COLUMN) / (choices.length - 1) : 0,
     start = first * COLUMN + COLUMN / 2,
     at = index => start + index * step;
   control.style.setProperty('--notch-left', start - THUMB / 2 + 'px');
-  control.style.setProperty('--notch-width', Math.max(0, usable - 1) * step + THUMB + 'px');
+  control.style.setProperty('--notch-width', (choices.length - 1) * step + THUMB + 'px');
   const page = marks?.ownerDocument;
   if (!page?.createElement) return;
   const make = (className, style = {}, text = '') => {
@@ -36,21 +42,14 @@ function drawScale(control, marks, choices, { selected, usable = choices.length 
     return element;
   };
   const parts = [
-    make('notch-rail', { left: at(0) + 'px', width: Math.max(0, usable - 1) * step + 'px' }),
+    make('notch-rail', { left: at(0) + 'px', width: (choices.length - 1) * step + 'px' }),
     make('notch-rail is-lit', { left: at(0) + 'px', width: selected * step + 'px' }),
   ];
-  if (usable < choices.length)
-    parts.push(make('notch-rail is-over', { left: at(usable - 1) + 'px', width: (choices.length - usable) * step + 'px' }));
   choices.forEach((tokens, index) => {
-    const over = index >= usable,
-      state = (index <= selected ? ' is-lit' : '') + (over ? ' is-over' : ''),
-      notch = make('notch' + state, { left: at(index) + 'px' }),
-      label = make('notch-label' + (index === selected ? ' is-chosen' : '') + (over ? ' is-over' : ''), {
-        left: at(index) + 'px',
-      }, short(tokens));
-    // Past the context: said under the pointer, and not taken.
-    if (over) notch.title = label.title = 'Pas plus que le contexte total';
-    parts.push(notch, label);
+    parts.push(
+      make('notch' + (index <= selected ? ' is-lit' : ''), { left: at(index) + 'px' }),
+      make('notch-label' + (index === selected ? ' is-chosen' : ''), { left: at(index) + 'px' }, short(tokens)),
+    );
   });
   marks.replaceChildren(...parts);
 }
@@ -69,29 +68,31 @@ export function setupTokenControls($) {
     const span = Number(control.max) - Number(control.min);
     control.style.setProperty('--range-progress', `${span ? (100 * Number(control.value)) / span : 0}%`);
   }
+  // (The smallest context holds the largest output: one never limits the other.)
   function sync() {
     const size = value(context, contexts),
-      wanted = value(output, outputs);
-    const available = outputs.filter(tokens => tokens <= size);
-    const selected = available.filter(tokens => tokens <= wanted).at(-1) ?? available[0];
-    output.max = String(available.length - 1);
-    output.value = String(outputs.indexOf(selected));
+      limit = value(output, outputs);
     display(context, 'context-value', size);
-    display(output, 'output-value', selected);
-    drawScale(context, $('context-marks'), contexts, { selected: contexts.indexOf(size) });
-    drawScale(output, $('output-marks'), outputs, { selected: outputs.indexOf(selected), usable: available.length });
+    display(output, 'output-value', limit);
+    drawScale(context, $('context-marks'), contexts, contexts.indexOf(size));
+    drawScale(output, $('output-marks'), outputs, outputs.indexOf(limit));
   }
-  function setValues({ contextSize = CONTEXT_SIZES[0], maxOutputTokens = 4096 } = {}) {
+  /**
+   * `contextMax`: what the model of these values takes at most (its facts), the scale of the context ending there;
+   * without it, the largest choice. A context kept beyond it stays shown, never changed in silence: the engine says
+   * « Hors contexte » when it starts.
+   */
+  function setValues({ contextSize = CONTEXT_SIZES[0], maxOutputTokens = 4096, contextMax } = {}) {
     if (
       !Number.isInteger(contextSize) ||
       contextSize < CONTEXT_SIZES[0] ||
       contextSize > CONTEXT_SIZES.at(-1) ||
       !Number.isInteger(maxOutputTokens) ||
       maxOutputTokens < 128 ||
-      maxOutputTokens > Math.min(contextSize, 32768)
+      maxOutputTokens > OUTPUT_LIMITS.at(-1)
     )
       throw new Error('Limites de tokens invalides.');
-    contexts = [...new Set([...CONTEXT_SIZES, contextSize])].sort((a, b) => a - b);
+    contexts = [...new Set([...contextsUpTo(contextMax), contextSize])].sort((a, b) => a - b);
     outputs = [...new Set([...OUTPUT_LIMITS, maxOutputTokens])].sort((a, b) => a - b);
     for (const [control, choices, tokens] of [
       [context, contexts, contextSize],

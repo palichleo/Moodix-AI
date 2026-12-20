@@ -463,13 +463,19 @@ impl Moteur {
             .cloned()
             .unwrap_or_else(|| PathBuf::from(&lancement.modele));
         let cache = self.options.cache.clone();
+        let demande = lancement.contexte;
         let (prepare, profil, dits) = tokio::task::spawn_blocking(move || {
+            // Un contexte au-delà de ce que le modèle dit accepter : refusé avant toute copie.
+            let accepte = profils::entete(&premier)
+                .as_ref()
+                .and_then(moodix_models::contexte::du_modele);
+            moodix_models::contexte::verifier(demande, accepte)?;
             let mut dits = Vec::new();
             let prepare = moodix_models::gguf::mtp::preparer(&premier, &cache, &mut |dit| dits.push(dit));
-            (prepare, profils::profil(&premier), dits)
+            Ok::<_, Probleme>((prepare, profils::profil(&premier), dits))
         })
         .await
-        .map_err(Probleme::interne)?;
+        .map_err(Probleme::interne)??;
         for dit in dits {
             self.ecrire(&dit);
         }

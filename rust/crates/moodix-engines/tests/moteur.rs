@@ -48,6 +48,7 @@ fn main() {
         }),
         ("port_deja_pris", || port_deja_pris().boxed()),
         ("modele_illisible", || modele_illisible().boxed()),
+        ("hors_contexte", || hors_contexte().boxed()),
         ("memoire_insuffisante_puis_assez", || {
             memoire_insuffisante_puis_assez().boxed()
         }),
@@ -438,6 +439,53 @@ async fn modele_illisible() {
         "Ce moteur llama.cpp ne sait pas lire ce modèle (architecture « zorglub »). Installez la version récente : \
          Paramètres › Application › Ordinateur et moteurs, « Installer » sur la ligne llama.cpp."
     );
+    plus_rien(&lieu);
+}
+
+/// Un modèle qui dit accepter 64 K : demandé à 128 K, il est refusé avant tout lancement et son plafond est dit ;
+/// à 64 K, il démarre.
+async fn hors_contexte() {
+    let lieu = Lieu::new("hors-contexte", json!({}));
+    fn mots(valeur: &str) -> Vec<u8> {
+        let mut octets = (valeur.len() as u64).to_le_bytes().to_vec();
+        octets.extend_from_slice(valeur.as_bytes());
+        octets
+    }
+    let mut octets = b"GGUF".to_vec();
+    octets.extend(3u32.to_le_bytes());
+    octets.extend(0u64.to_le_bytes());
+    octets.extend(2u64.to_le_bytes());
+    octets.extend(mots("general.architecture"));
+    octets.extend(8u32.to_le_bytes());
+    octets.extend(mots("llama"));
+    octets.extend(mots("llama.context_length"));
+    octets.extend(4u32.to_le_bytes());
+    octets.extend(65_536u32.to_le_bytes());
+    std::fs::write(&lieu.modele, octets).unwrap();
+    let moteur = lieu.moteur();
+    let refus = moteur
+        .demarrer(Lancement {
+            contexte: 131_072,
+            ..lieu.lancement()
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(
+        refus.texte(),
+        "Hors contexte : ce modèle accepte au plus 65\u{202F}536 tokens."
+    );
+    assert_eq!(moteur.etat_seul(), EtatModele::Error);
+    assert_eq!(moteur.erreur(), refus.texte());
+    assert!(lieu.lancements().is_empty());
+    moteur
+        .demarrer(Lancement {
+            contexte: 65_536,
+            ..lieu.lancement()
+        })
+        .await
+        .unwrap();
+    pret(&moteur).await;
+    moteur.arreter().await;
     plus_rien(&lieu);
 }
 

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   CONTEXT_SIZES,
   OUTPUT_LIMITS,
+  contextsUpTo,
   setupTokenControls,
   dismissSettingsOnOutsideClick,
 } from '../public/settings-controls.mjs';
@@ -66,8 +67,32 @@ test('valid saved custom sizes remain selectable and invalid limits are rejected
   }
   assert.throws(() => ui.setValues({ contextSize: 65536, maxOutputTokens: 65536 }));
   // The rule of every LLM: no context under 32 K, none over the largest choice.
-  for (const contextSize of [1024, 4096, 16384, 32767, 524288])
+  for (const contextSize of [1024, 4096, 16384, 32767, 2097152])
     assert.throws(() => ui.setValues({ contextSize, maxOutputTokens: 1024 }), /Limites de tokens invalides/);
+});
+test('the scale of the context ends at what the model takes, 1 M when it does not say', () => {
+  const { $, ui } = controls();
+  assert.equal($('context-size').max, String(CONTEXT_SIZES.length - 1));
+  assert.equal(CONTEXT_SIZES.at(-1), 1048576);
+  ui.setValues({ contextSize: 32768, maxOutputTokens: 4096, contextMax: 131072 });
+  assert.equal($('context-size').max, '2');
+  $('context-size').value = '2';
+  $('context-size').oninput();
+  assert.deepEqual(ui.values(), { contextSize: 131072, maxOutputTokens: 4096 });
+  // What a model takes is not always one of the choices: it is the last notch.
+  ui.setValues({ contextSize: 32768, maxOutputTokens: 4096, contextMax: 128000 });
+  $('context-size').value = $('context-size').max;
+  $('context-size').oninput();
+  assert.equal(ui.values().contextSize, 128000);
+  assert.deepEqual(contextsUpTo(128000), [32768, 65536, 128000]);
+  // A model that says less than the least context keeps that one; one that says more than the largest, or nothing.
+  assert.deepEqual(contextsUpTo(8192), [32768]);
+  assert.deepEqual(contextsUpTo(4194304), [...CONTEXT_SIZES]);
+  assert.deepEqual(contextsUpTo(undefined), [...CONTEXT_SIZES]);
+  // A context kept beyond what the model takes stays shown: never changed in silence.
+  ui.setValues({ contextSize: 262144, maxOutputTokens: 4096, contextMax: 131072 });
+  assert.equal(ui.values().contextSize, 262144);
+  assert.equal($('context-size').max, '3');
 });
 test('settings close on a backdrop click and stay open after inside clicks or slider drags', () => {
   const listeners = {};

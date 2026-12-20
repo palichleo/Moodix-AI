@@ -494,11 +494,11 @@ fn la_memoire_de_chaque_llm_les_valeurs_d_avant_figees_par_le_premier_reglage() 
     for (valeurs, texte) in [
         (
             json!({ "contextSize": 100, "gpuLayers": 0 }),
-            "Le contexte doit être compris entre 32 768 et 262 144 tokens.",
+            "Le contexte doit être compris entre 32\u{202F}768 et 1\u{202F}048\u{202F}576 tokens.",
         ),
         (
             json!({ "contextSize": 16384, "gpuLayers": 0 }),
-            "Le contexte doit être compris entre 32 768 et 262 144 tokens.",
+            "Le contexte doit être compris entre 32\u{202F}768 et 1\u{202F}048\u{202F}576 tokens.",
         ),
         (
             json!({ "contextSize": 65536, "maxOutputTokens": 40000, "gpuLayers": 0 }),

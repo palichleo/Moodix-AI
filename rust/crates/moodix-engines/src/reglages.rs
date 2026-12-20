@@ -65,7 +65,7 @@ pub fn normaliser(entree: &Value) -> Result<ConfigLlm, Probleme> {
     let projector_path = chemin(objet, "projectorPath")?;
     let contexte = entier(objet.get("contextSize"))
         .filter(contexte_permis)
-        .ok_or_else(|| Probleme::new(Code::MoteurContexteInvalide))?;
+        .ok_or_else(|| contexte::hors_bornes(Code::MoteurContexteInvalide))?;
     let sortie = match objet.get("maxOutputTokens") {
         None | Some(Value::Null) => Some(contexte.min(4096)),
         donnee => entier(donnee),
@@ -158,7 +158,7 @@ mod essais {
             demande["contextSize"] = json!(petit);
             assert_eq!(
                 normaliser(&demande).unwrap_err().texte(),
-                "Le contexte doit être compris entre 32 768 et 262 144 tokens.",
+                "Le contexte doit être compris entre 32\u{202F}768 et 1\u{202F}048\u{202F}576 tokens.",
                 "{petit}"
             );
             let garde = json!({ "contextSize": petit, "maxOutputTokens": 2048, "gpuLayers": 12 });
@@ -214,7 +214,7 @@ mod essais {
         contexte["contextSize"] = json!(512);
         assert_eq!(
             texte(contexte),
-            "Le contexte doit être compris entre 32 768 et 262 144 tokens."
+            "Le contexte doit être compris entre 32\u{202F}768 et 1\u{202F}048\u{202F}576 tokens."
         );
         let mut sortie = base();
         sortie["maxOutputTokens"] = json!(40000);

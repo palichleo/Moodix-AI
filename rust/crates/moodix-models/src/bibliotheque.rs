@@ -114,7 +114,7 @@ pub fn valeurs_memoire(entree: &Value) -> Result<Memoire, Probleme> {
         u64::from(contexte::MIN),
         u64::from(contexte::MAX),
     )
-    .ok_or_else(|| Probleme::new(Code::LlmContexteHorsBornes))?;
+    .ok_or_else(|| contexte::hors_bornes(Code::LlmContexteHorsBornes))?;
     let sortie = match entree.get("maxOutputTokens") {
         None | Some(Value::Null) => Some(4096.min(contexte)),
         donnee => entier(donnee, 128, 32_768.min(contexte)),
