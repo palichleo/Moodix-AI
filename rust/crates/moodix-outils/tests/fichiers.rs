@@ -49,6 +49,7 @@ impl Dossier {
                 dossier: Some(self.temp.path().join("sorties")),
             },
             images,
+            interprete: None,
         })
     }
 
@@ -542,6 +543,7 @@ async fn ecrire_ou_modifier_hors_du_workspace_demande_l_accord_et_un_refus_ne_to
             dossier: None,
         },
         images: None,
+        interprete: None,
     });
     let oui = Repond::new(true);
     appeler_avec(&sans, "write", json!({"path":"neuf.txt","content":"x"}), &oui)

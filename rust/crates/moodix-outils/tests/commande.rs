@@ -1,0 +1,296 @@
+//! L'outil de commande sur des dossiers temporaires (`shell_returns_output_and_exit_code_and_stops_a_command_that_lasts`
+//! d'Agentix, et ce que Moodix y ajoute : l'accord toujours demandé, l'arrêt de ce que la commande a lancé). Chaque
+//! commande tourne dans un dossier temporaire.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "des aides d'essai, hors des fonctions d'essai où cfg(test) les permet"
+)]
+
+use std::fs;
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use futures_util::future::BoxFuture;
+use moodix_core::{Annulation, Code};
+use moodix_outils::commande::Interprete;
+use moodix_outils::{
+    Accord, Boite, Contexte, Demande, Genre, Lieu, Limites, Options, Rendu, Workspace, outils_d_agent,
+};
+use serde_json::{Value, json};
+
+struct Dossier {
+    temp: tempfile::TempDir,
+}
+
+impl Dossier {
+    fn new() -> Self {
+        let temp = tempfile::tempdir().unwrap();
+        fs::create_dir_all(temp.path().join("travail/sous")).unwrap();
+        fs::create_dir_all(temp.path().join("ailleurs")).unwrap();
+        Self { temp }
+    }
+
+    fn travail(&self) -> PathBuf {
+        self.temp.path().join("travail")
+    }
+
+    fn boite(&self, octets: usize) -> Boite {
+        outils_d_agent(Options {
+            workspace: Workspace::dossier(&self.travail()).unwrap(),
+            limites: Limites {
+                octets,
+                dossier: Some(self.temp.path().join("sorties")),
+            },
+            images: None,
+            interprete: Some(Interprete::detecter()),
+        })
+    }
+}
+
+struct Repond {
+    oui: bool,
+    demandes: Mutex<Vec<Demande>>,
+}
+
+impl Repond {
+    fn new(oui: bool) -> Self {
+        Self {
+            oui,
+            demandes: Mutex::new(Vec::new()),
+        }
+    }
+}
+
+impl Accord for Repond {
+    fn demander<'a>(&'a self, demande: &'a Demande) -> BoxFuture<'a, bool> {
+        self.demandes.lock().unwrap().push(demande.clone());
+        Box::pin(async move { self.oui })
+    }
+}
+
+async fn lancer_avec(boite: &Boite, arguments: Value, accord: &dyn Accord) -> Result<String, String> {
+    let annulation = Annulation::new();
+    let contexte = Contexte {
+        accord,
+        annulation: &annulation,
+    };
+    let sortie = boite.appeler("shell", &arguments.to_string(), &contexte).await.unwrap();
+    let Rendu::Texte(texte) = sortie.rendu else {
+        panic!("un texte")
+    };
+    if sortie.echoue {
+        Err(texte.strip_prefix("Error: ").unwrap_or(&texte).to_owned())
+    } else {
+        Ok(texte)
+    }
+}
+
+async fn lancer(boite: &Boite, arguments: Value) -> Result<String, String> {
+    lancer_avec(boite, arguments, &Repond::new(true)).await
+}
+
+fn powershell() -> bool {
+    Interprete::detecter().est_powershell()
+}
+
+#[tokio::test]
+async fn une_commande_rend_sa_sortie_et_son_code_et_s_arrete_au_bout_de_son_delai() {
+    let d = Dossier::new();
+    let b = d.boite(50 * 1024);
+    assert_eq!(lancer(&b, json!({"command":"echo 42"})).await.unwrap(), "42");
+    let ratee = lancer(&b, json!({"command":"echo boum; exit 3"})).await.unwrap();
+    assert!(ratee.starts_with("boum\n\n[exit code 3, "), "{ratee}");
+    assert!(
+        lancer(&b, json!({"command":"pwd","workdir":"sous"}))
+            .await
+            .unwrap()
+            .trim_end()
+            .ends_with("sous")
+    );
+    let muette = lancer(&b, json!({"command":"exit 0"})).await.unwrap();
+    assert!(muette.starts_with("(no output, exit code 0, "), "{muette}");
+    let debut = Instant::now();
+    let lente = lancer(&b, json!({"command":"sleep 60","timeout":500})).await.unwrap();
+    assert!(lente.contains("timed out after 1 s and was stopped"), "{lente}");
+    assert!(debut.elapsed().as_secs() < 20);
+}
+
+#[tokio::test]
+async fn une_commande_mal_formee_dit_pourquoi_sans_rien_demander() {
+    let d = Dossier::new();
+    let b = d.boite(50 * 1024);
+    let accord = Repond::new(true);
+    assert_eq!(
+        lancer_avec(&b, json!({"command":"  "}), &accord).await.unwrap_err(),
+        "command must not be empty"
+    );
+    assert_eq!(
+        lancer_avec(&b, json!({"command":"echo x","timeout":0}), &accord)
+            .await
+            .unwrap_err(),
+        "timeout must be a positive number of milliseconds"
+    );
+    assert_eq!(
+        lancer_avec(&b, json!({"command":"echo x","workdir":"absent"}), &accord)
+            .await
+            .unwrap_err(),
+        "workdir is not a directory: absent"
+    );
+    assert!(accord.demandes.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn une_commande_demande_toujours_l_accord_et_un_refus_ne_lance_rien() {
+    let d = Dossier::new();
+    let b = d.boite(50 * 1024);
+    let non = Repond::new(false);
+    assert_eq!(
+        lancer_avec(&b, json!({"command":"echo x > marque.txt"}), &non)
+            .await
+            .unwrap_err(),
+        "the user did not allow this shell call (execute). Do not retry it unchanged."
+    );
+    assert!(!d.travail().join("marque.txt").exists());
+    let oui = Repond::new(true);
+    lancer_avec(&b, json!({"command":"echo x > marque.txt"}), &oui)
+        .await
+        .unwrap();
+    assert!(d.travail().join("marque.txt").exists());
+    // Hors du Workspace aussi, et la demande dit où.
+    lancer_avec(
+        &b,
+        json!({"command":"echo x > marque.txt","workdir":"../ailleurs"}),
+        &oui,
+    )
+    .await
+    .unwrap();
+    assert!(d.temp.path().join("ailleurs/marque.txt").exists());
+    let demandes = non
+        .demandes
+        .lock()
+        .unwrap()
+        .iter()
+        .chain(oui.demandes.lock().unwrap().iter())
+        .cloned()
+        .collect::<Vec<_>>();
+    assert_eq!(demandes.len(), 3);
+    assert_eq!(
+        (
+            demandes[0].outil.as_str(),
+            demandes[0].genre,
+            demandes[0].detail.as_str(),
+            demandes[0].lieu
+        ),
+        ("shell", Genre::Commande, "echo x > marque.txt", Lieu::Dedans)
+    );
+    assert_eq!(demandes[2].lieu, Lieu::Dehors);
+    assert!(demandes[2].chemin.ends_with("ailleurs"));
+}
+
+#[tokio::test]
+async fn l_arret_de_l_utilisateur_arrete_la_commande_et_ce_qu_elle_a_lance() {
+    let d = Dossier::new();
+    let b = d.boite(50 * 1024);
+    // Un programme lancé par la commande écrit son numéro : il doit s'arrêter avec elle.
+    let commande = if powershell() {
+        "$p = Start-Process -PassThru -NoNewWindow powershell -ArgumentList '-NoProfile','-Command','Start-Sleep 60'; $p.Id | Out-File -Encoding ascii pid.txt; Start-Sleep 60"
+    } else if cfg!(windows) {
+        "sleep 60 & cat /proc/$!/winpid > pid.txt; wait"
+    } else {
+        "sleep 60 & echo $! > pid.txt; wait"
+    };
+    let annulation = Annulation::new();
+    let accord = Repond::new(true);
+    let contexte = Contexte {
+        accord: &accord,
+        annulation: &annulation,
+    };
+    let fichier = d.travail().join("pid.txt");
+    let arret = annulation.clone();
+    let debut = Instant::now();
+    let arguments = json!({ "command": commande }).to_string();
+    let (fait, pid) = tokio::join!(b.appeler("shell", &arguments, &contexte), async {
+        let mut attente = 0;
+        let pid = loop {
+            if let Some(pid) = fs::read_to_string(&fichier)
+                .ok()
+                .and_then(|t| t.trim().parse::<u32>().ok())
+            {
+                break pid;
+            }
+            attente += 1;
+            assert!(attente < 400, "la commande n'a pas écrit son numéro");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        };
+        arret.annuler();
+        pid
+    });
+    assert_eq!(fait.unwrap_err().code, Code::OperationAnnulee);
+    assert!(debut.elapsed().as_secs() < 30);
+    let mut vivant = moodix_machine::processus::vivant(pid);
+    for _ in 0..50 {
+        if !vivant {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        vivant = moodix_machine::processus::vivant(pid);
+    }
+    assert!(!vivant, "le programme {pid} lancé par la commande tourne encore");
+}
+
+#[tokio::test]
+async fn une_sortie_trop_longue_garde_son_debut_et_sa_fin_et_reste_entiere_sur_le_disque() {
+    let d = Dossier::new();
+    let b = d.boite(8192);
+    let commande = if powershell() {
+        "1..5000 | ForEach-Object { \"ligne $_\" }"
+    } else {
+        "i=1; while [ $i -le 5000 ]; do echo ligne $i; i=$((i+1)); done"
+    };
+    let montre = lancer(&b, json!({ "command": commande })).await.unwrap();
+    assert!(montre.len() < 8400, "{}", montre.len());
+    assert!(montre.starts_with("ligne 1\n"));
+    assert!(montre.ends_with("\nligne 5000"));
+    assert!(montre.contains(" of 5000 cut ("), "{montre}");
+    let garde = montre
+        .split("full output saved to ")
+        .nth(1)
+        .and_then(|reste| reste.split(']').next())
+        .unwrap();
+    assert!(fs::read_to_string(garde).unwrap().ends_with("ligne 5000"));
+}
+
+#[test]
+fn la_description_de_la_commande_est_celle_d_agentix_mot_pour_mot() {
+    let d = Dossier::new();
+    let b = d.boite(50 * 1024);
+    let systeme = if cfg!(windows) {
+        "Windows"
+    } else if cfg!(target_os = "macos") {
+        "macOS"
+    } else {
+        "Linux"
+    };
+    let nom = Interprete::detecter().nom;
+    assert_eq!(
+        serde_json::to_string(&b.trouver("shell").unwrap().spec().pour_le_modele()).unwrap(),
+        format!(
+            r#"{{"function":{{"description":"Execute a shell command and return its combined output and exit code. Commands run on {systeme} using {nom}, in the working directory unless workdir is given. Quote file paths containing spaces. Prefer the dedicated tools for reading, searching and editing files; use the shell to run programs, tests and builds. When output is large, a truncated preview is returned and the full output is saved to a file.","name":"shell","parameters":{{"additionalProperties":false,"properties":{{"command":{{"description":"Shell command to execute","type":"string"}},"timeout":{{"description":"Timeout in milliseconds (default 120000, max 600000). The command is stopped when it expires.","type":"integer"}},"workdir":{{"description":"Directory to run the command in. Defaults to the working directory.","type":"string"}}}},"required":["command"],"type":"object"}}}},"type":"function"}}"#
+        )
+    );
+    let noms: Vec<String> = b.outils().iter().map(|outil| outil.spec().nom.clone()).collect();
+    assert_eq!(noms, ["read", "glob", "grep", "edit", "write", "shell"]);
+}
+
+#[test]
+fn sous_windows_git_bash_est_pris_quand_git_est_installe() {
+    let interprete = Interprete::detecter();
+    if cfg!(windows) && interprete.nom == "Git Bash (bash)" {
+        assert!(interprete.programme().ends_with("bin/bash.exe") || interprete.programme().ends_with(r"bin\bash.exe"));
+    }
+    assert!(Interprete::new(std::path::Path::new("C:/x/pwsh.exe")).est_powershell());
+    assert!(!Interprete::new(std::path::Path::new("/bin/bash")).est_powershell());
+}

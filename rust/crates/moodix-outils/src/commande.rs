@@ -1,0 +1,213 @@
+//! Lancer une commande (Agentix, `tools/shell.rs`) : sa sortie et ses erreurs mêlées dans l'ordre où le programme
+//! les écrit, son code de sortie, un délai au bout duquel elle est arrêtée. Elle tourne liée à Moodix
+//! (`moodix_machine::processus`) : arrêtée (délai, arrêt de l'utilisateur) ou finie, ce qu'elle a lancé s'arrête
+//! avec elle, et rien ne lui survit si Moodix s'arrête. Une commande demande toujours l'accord, dans le Workspace
+//! comme ailleurs.
+
+mod interprete;
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use futures_util::future::BoxFuture;
+use moodix_machine::processus::{self, Commande};
+use serde::Deserialize;
+use serde_json::Value;
+use tokio::io::{AsyncRead, AsyncReadExt};
+use tokio::sync::Mutex;
+
+use crate::accord::{Contexte, Demande, Genre};
+use crate::outil::{Echec, Outil, Rendu, Spec, lire_arguments, spec, texte};
+use crate::taille::Limites;
+use crate::workspace::Workspace;
+
+pub use interprete::Interprete;
+
+pub const DELAI_MS: u64 = 120_000;
+pub const DELAI_MAX_MS: u64 = 600_000;
+/// Ce qui est gardé de ce qu'une commande écrit ; le reste est compté.
+const MAX_GARDE: usize = 8 * 1024 * 1024;
+/// Après la fin d'une commande, le temps laissé à la lecture de ses dernières lignes.
+const DERNIERES_LIGNES: Duration = Duration::from_secs(2);
+
+pub struct Lancer {
+    spec: Spec,
+    workspace: Arc<Workspace>,
+    interprete: Interprete,
+    limites: Limites,
+}
+
+#[derive(Deserialize)]
+struct Saisie {
+    command: String,
+    workdir: Option<String>,
+    timeout: Option<u64>,
+}
+
+/// Comment la commande s'est arrêtée.
+enum Fin {
+    Finie(Option<i32>),
+    Delai,
+    Arret,
+}
+
+/// Ce qu'une commande écrit : gardé jusqu'à `MAX_GARDE`, le reste compté.
+type Ecrit = Arc<Mutex<(Vec<u8>, usize)>>;
+
+async fn lire_flux(flux: Option<impl AsyncRead + Unpin>, ecrit: Ecrit) {
+    let Some(mut flux) = flux else {
+        return;
+    };
+    let mut morceau = [0u8; 8192];
+    while let Ok(n) = flux.read(&mut morceau).await {
+        if n == 0 {
+            break;
+        }
+        let mut garde = ecrit.lock().await;
+        if garde.0.len() + n > MAX_GARDE {
+            garde.1 += n;
+        } else {
+            garde.0.extend_from_slice(&morceau[..n]);
+        }
+    }
+}
+
+impl Lancer {
+    pub(crate) fn new(workspace: Arc<Workspace>, interprete: Interprete, limites: Limites) -> Self {
+        let systeme = if cfg!(windows) {
+            "Windows"
+        } else if cfg!(target_os = "macos") {
+            "macOS"
+        } else {
+            "Linux"
+        };
+        Self {
+            spec: spec(
+                "shell",
+                format!(
+                    "Execute a shell command and return its combined output and exit code. Commands run on {systeme} using {}, in the working directory unless workdir is given. Quote file paths containing spaces. Prefer the dedicated tools for reading, searching and editing files; use the shell to run programs, tests and builds. When output is large, a truncated preview is returned and the full output is saved to a file.",
+                    interprete.nom
+                ),
+                &[
+                    ("command", "string", "Shell command to execute", true),
+                    (
+                        "workdir",
+                        "string",
+                        "Directory to run the command in. Defaults to the working directory.",
+                        false,
+                    ),
+                    (
+                        "timeout",
+                        "integer",
+                        "Timeout in milliseconds (default 120000, max 600000). The command is stopped when it expires.",
+                        false,
+                    ),
+                ],
+            ),
+            workspace,
+            interprete,
+            limites,
+        }
+    }
+
+    async fn lancer(&self, saisie: Saisie, contexte: &Contexte<'_>) -> Result<Rendu, Echec> {
+        if saisie.command.trim().is_empty() {
+            return Err(Echec::new("command must not be empty"));
+        }
+        let dossier = match &saisie.workdir {
+            Some(chemin) => self.workspace.resoudre(chemin)?.absolu,
+            None => self.workspace.depart().to_owned(),
+        };
+        if !dossier.is_dir() {
+            return Err(Echec(format!(
+                "workdir is not a directory: {}",
+                saisie.workdir.unwrap_or_default()
+            )));
+        }
+        let delai = match saisie.timeout {
+            Some(0) => return Err(Echec::new("timeout must be a positive number of milliseconds")),
+            Some(ms) => ms.min(DELAI_MAX_MS),
+            None => DELAI_MS,
+        };
+        contexte
+            .obtenir(Demande {
+                outil: self.spec.nom.clone(),
+                genre: Genre::Commande,
+                detail: saisie.command.clone(),
+                lieu: self.workspace.lieu(&dossier),
+                chemin: dossier.clone(),
+            })
+            .await?;
+        let mut commande = Commande::new(self.interprete.programme())
+            .arguments(self.interprete.arguments(&saisie.command))
+            .dossier(&dossier);
+        // Les réglages de Moodix ne regardent pas une commande que le modèle a écrite.
+        for (nom, _) in std::env::vars_os() {
+            if nom.to_string_lossy().starts_with("MOODIX_") {
+                commande = commande.sans_variable(nom);
+            }
+        }
+        let debut = Instant::now();
+        let mut enfant = processus::lancer(commande)
+            .await
+            .map_err(|erreur| Echec(format!("Unable to start {}: {erreur}", self.interprete.nom)))?;
+        // Les deux flux dans un même tampon, dans l'ordre où le programme les a écrits.
+        let ecrit: Ecrit = Arc::new(Mutex::new((Vec::new(), 0)));
+        let lecteurs = [
+            tokio::spawn(lire_flux(enfant.sortie(), ecrit.clone())),
+            tokio::spawn(lire_flux(enfant.erreurs(), ecrit.clone())),
+        ];
+        let fin = tokio::select! {
+            biased;
+            () = contexte.annulation.annulee() => Fin::Arret,
+            fin = enfant.attendre() => Fin::Finie(fin.ok().and_then(|fin| fin.code())),
+            () = tokio::time::sleep(Duration::from_millis(delai)) => Fin::Delai,
+        };
+        let code = match fin {
+            Fin::Finie(code) => code,
+            // Elle et tout ce qu'elle a lancé.
+            Fin::Delai | Fin::Arret => enfant.tuer().await.ok().and_then(|fin| fin.code()),
+        };
+        for lecteur in lecteurs {
+            let _ = tokio::time::timeout(DERNIERES_LIGNES, lecteur).await;
+        }
+        if matches!(fin, Fin::Arret) {
+            return Err(Echec::new("Command stopped by the user."));
+        }
+        let (octets, perdus) = std::mem::take(&mut *ecrit.lock().await);
+        let mut sortie = String::from_utf8_lossy(&octets)
+            .replace("\r\n", "\n")
+            .trim_end()
+            .to_owned();
+        if perdus > 0 {
+            sortie.push_str(&format!("\n[{perdus} more bytes of output were not captured]"));
+        }
+        let ecart = if sortie.is_empty() { "" } else { "\n\n" };
+        let secondes = debut.elapsed().as_secs_f64();
+        let resultat = match fin {
+            Fin::Delai => format!(
+                "{sortie}{ecart}[Command timed out after {} s and was stopped. Pass a larger timeout (max {DELAI_MAX_MS} ms) if it needs more time.]",
+                delai.div_ceil(1000)
+            ),
+            Fin::Finie(Some(0)) if sortie.is_empty() => format!("(no output, exit code 0, {secondes:.1} s)"),
+            Fin::Finie(Some(0)) => sortie,
+            Fin::Finie(_) | Fin::Arret => {
+                let code = code.map_or("unknown".into(), |code| code.to_string());
+                format!("{sortie}{ecart}[exit code {code}, {secondes:.1} s]")
+            }
+        };
+        Ok(Rendu::Texte(self.limites.borner(&resultat)))
+    }
+}
+
+impl Outil for Lancer {
+    fn spec(&self) -> &Spec {
+        &self.spec
+    }
+    fn decrire(&self, arguments: &Value) -> String {
+        texte(arguments, "command")
+    }
+    fn executer<'a>(&'a self, arguments: &'a Value, contexte: &'a Contexte<'a>) -> BoxFuture<'a, Result<Rendu, Echec>> {
+        Box::pin(async move { self.lancer(lire_arguments(arguments)?, contexte).await })
+    }
+}

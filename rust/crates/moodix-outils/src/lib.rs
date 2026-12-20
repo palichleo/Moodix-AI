@@ -10,14 +10,16 @@
 //! - `outil` : ce qu'un outil dit au modèle (`Spec`) et ce qu'il rend (`Rendu`, `Echec`).
 //! - `appel` : un appel du modèle conduit jusqu'à son résultat, ou jusqu'à l'erreur exacte.
 //! - Les outils : `lire` (`read`, une image montrée comme une image par `image`), `ecrire` (`write`), `modifier`
-//!   (`edit`), `chercher` (`glob`, `grep`).
+//!   (`edit`), `chercher` (`glob`, `grep`), `commande` (`shell`).
 //!
-//! Dépend de `moodix-core` et de `moodix-media` (la copie réduite d'une image).
+//! Dépend de `moodix-core`, de `moodix-machine` (les processus liés à Moodix) et de `moodix-media` (la copie réduite
+//! d'une image).
 
 pub mod accord;
 pub mod appel;
 pub mod arguments;
 pub mod chercher;
+pub mod commande;
 pub mod ecrire;
 pub mod image;
 pub mod lire;
@@ -41,18 +43,23 @@ pub struct Options {
     pub limites: Limites,
     /// De quoi montrer une image au modèle ; rien quand il ne voit pas les images.
     pub images: Option<Arc<dyn image::Images>>,
+    /// Le programme qui lance les commandes (`commande::Interprete::detecter`) ; rien : pas d'outil de commande.
+    pub interprete: Option<commande::Interprete>,
 }
 
 /// Les outils d'agent, dans l'ordre où Agentix les donnait au modèle.
 pub fn outils_d_agent(options: Options) -> Boite {
     let workspace = Arc::new(options.workspace);
     let limites = options.limites;
-    let outils: Vec<Box<dyn Outil>> = vec![
+    let mut outils: Vec<Box<dyn Outil>> = vec![
         Box::new(lire::Lire::new(workspace.clone(), limites.octets, options.images)),
         Box::new(chercher::Noms::new(workspace.clone(), limites.clone())),
-        Box::new(chercher::Contenu::new(workspace.clone(), limites)),
+        Box::new(chercher::Contenu::new(workspace.clone(), limites.clone())),
         Box::new(modifier::Modifier::new(workspace.clone())),
         Box::new(ecrire::Ecrire::new(workspace.clone())),
     ];
+    if let Some(interprete) = options.interprete {
+        outils.push(Box::new(commande::Lancer::new(workspace.clone(), interprete, limites)));
+    }
     Boite::new(workspace, outils)
 }

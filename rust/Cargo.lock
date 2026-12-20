@@ -2903,6 +2903,7 @@ dependencies = [
  "base64 0.22.1",
  "futures-util",
  "moodix-core",
+ "moodix-machine",
  "moodix-media",
  "regex",
  "serde",
