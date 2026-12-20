@@ -18,6 +18,7 @@ Ce qui a été porté, et ce qui a été laissé de côté exprès : `rust/PORTA
 | `moodix-engines` | llama.cpp du chat, moteur Python des créations, dictée, voix | core, machine, net, models | 4 |
 | `moodix-media` | vignettes, ondes, films des prises, export des bobines avec FFmpeg, ZIP | core, machine, net | 7 |
 | `moodix-agent` | en fonctions pures (les données entrent, le texte sort) : le texte envoyé aux modèles, les outils et leur catalogue (le workflow d'un appel, le Studio), les passages dédiés | core, store, models | 5, 6 |
+| `moodix-outils` | les outils d'agent, repris d'Agentix et pas encore branchés sur le chat : lire, écrire, modifier et chercher des fichiers, lancer une commande ; la frontière du Workspace (dedans, dehors, sans Workspace), la taille des résultats réglée sur la fenêtre du modèle, la réparation des arguments, l'accord demandé à une pièce donnée de l'extérieur (l'outil ne montre rien) | core, machine, media | agent |
 | `moodix-distants` | les modèles de chat distants (ChatGPT, Claude, OpenRouter, « Autre service ») : connexions, clés au coffre, demandes et flux, l'interface `Fournisseur` | core, net, store, agent | 6 |
 | `moodix-create` | propositions, créations, séries, reprises, Studio, maquette, cloud (§ 11) | core, store, machine, models, engines, media, net, agent | 5 |
 | `moodix-boucle` | la boucle d'une demande au serveur (le tour, ses états, ses effets) | core, store, engines, net, agent, create | 6 |

@@ -1,0 +1,89 @@
+//! Un outil : ce qu'il dit au modèle (`Spec`, une fonction au format d'OpenAI) et ce qu'il rend (`Rendu`), ou
+//! l'échec attendu que le modèle lit tel quel (`Echec`) pour se corriger.
+
+use futures_util::future::BoxFuture;
+use serde_json::{Map, Value, json};
+
+use crate::accord::Contexte;
+
+/// Un échec attendu. Son message va au modèle sans changement : il dit ce qui s'est passé et quoi faire ensuite.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Echec(pub String);
+
+impl Echec {
+    pub fn new(message: impl Into<String>) -> Self {
+        Self(message.into())
+    }
+}
+
+/// Ce qu'un outil rend au modèle.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Rendu {
+    Texte(String),
+    /// Une image à montrer : sa copie réduite en adresse `data:` et une ligne qui la nomme.
+    Image {
+        adresse: String,
+        texte: String,
+    },
+}
+
+/// Ce que le modèle sait d'un outil.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Spec {
+    pub nom: String,
+    pub description: String,
+    /// Le schéma JSON de ses arguments, clés rangées comme Agentix les envoyait.
+    pub parametres: Value,
+}
+
+impl Spec {
+    /// L'outil tel qu'il part dans la demande (`tools`). Agentix envoyait ses objets clés triées (`serde_json` sans
+    /// `preserve_order`) : les mêmes octets partent d'ici.
+    pub fn pour_le_modele(&self) -> Value {
+        json!({
+            "function": {
+                "description": self.description,
+                "name": self.nom,
+                "parameters": self.parametres,
+            },
+            "type": "function",
+        })
+    }
+}
+
+/// Un paramètre : son nom, son type JSON, sa description, s'il est exigé.
+pub type Parametre = (&'static str, &'static str, &'static str, bool);
+
+/// La spec d'un outil aux paramètres plats, comme Agentix la faisait (`tools::spec`).
+pub fn spec(nom: &str, description: String, parametres: &[Parametre]) -> Spec {
+    let mut ranges: Vec<&Parametre> = parametres.iter().collect();
+    ranges.sort_by_key(|p| p.0);
+    let proprietes: Map<String, Value> = ranges
+        .iter()
+        .map(|(nom, genre, texte, _)| ((*nom).to_owned(), json!({"description": texte, "type": genre})))
+        .collect();
+    let exiges: Vec<&str> = parametres.iter().filter(|p| p.3).map(|p| p.0).collect();
+    Spec {
+        nom: nom.into(),
+        description,
+        parametres: json!({
+            "additionalProperties": false,
+            "properties": proprietes,
+            "required": exiges,
+            "type": "object",
+        }),
+    }
+}
+
+/// Le texte d'un argument, vide s'il manque.
+pub fn texte(arguments: &Value, cle: &str) -> String {
+    arguments[cle].as_str().unwrap_or_default().to_owned()
+}
+
+pub trait Outil: Send + Sync {
+    fn spec(&self) -> &Spec;
+    /// Une ligne pour la demande d'accord et le journal.
+    fn decrire(&self, arguments: &Value) -> String;
+    /// Lancé avec des arguments déjà réparés et vérifiés d'après le schéma.
+    fn executer<'a>(&'a self, arguments: &'a Value, contexte: &'a Contexte<'a>) -> BoxFuture<'a, Result<Rendu, Echec>>;
+}

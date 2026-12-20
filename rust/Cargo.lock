@@ -2897,6 +2897,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "moodix-outils"
+version = "0.7.0-dev"
+dependencies = [
+ "futures-util",
+ "moodix-core",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "moodix-server"
 version = "0.7.0-dev"
 dependencies = [

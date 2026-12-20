@@ -1,0 +1,148 @@
+//! Un appel du modèle conduit jusqu'à ce qu'il lira (Agentix, `session/execute.rs`) : l'outil retrouvé, ses
+//! arguments réparés, son résultat, ou la raison exacte de l'échec, qui est ce qui permet au modèle de se corriger.
+//!
+//! Les accords ne se demandent pas ici, comme chez Agentix, mais dans l'outil : une écriture n'est à demander que
+//! hors du Workspace, ce qui ne se sait qu'une fois son chemin résolu. Ne pas relancer un appel refait à
+//! l'identique revient à la boucle, qui voit les appels se suivre.
+
+use std::sync::Arc;
+
+use moodix_core::{Code, Probleme};
+use serde_json::Value;
+
+use crate::accord::Contexte;
+use crate::arguments;
+use crate::outil::{Outil, Rendu};
+use crate::taille::coupure_avant;
+use crate::workspace::Workspace;
+
+/// Les noms que les modèles gardent d'autres outils, pris seulement quand aucun outil ne porte ce nom.
+const ALIAS: &[(&str, &str)] = &[
+    ("bash", "shell"),
+    ("run", "shell"),
+    ("exec", "shell"),
+    ("ls", "read"),
+    ("list", "read"),
+    ("cat", "read"),
+];
+
+/// Ce que le modèle lira d'un appel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sortie {
+    /// Le nom de l'outil retrouvé (celui que le modèle a écrit s'il n'existe pas).
+    pub outil: String,
+    /// Une ligne pour le journal : le chemin, la commande, ou le début des arguments.
+    pub detail: String,
+    pub rendu: Rendu,
+    /// Vrai quand le rendu est une erreur (« Error: … »).
+    pub echoue: bool,
+}
+
+/// `texte` coupé à `max` octets, suivi de « … » s'il l'a été.
+fn couper(texte: &str, max: usize) -> String {
+    if texte.len() <= max {
+        texte.to_owned()
+    } else {
+        format!("{}…", &texte[..coupure_avant(texte, max)])
+    }
+}
+
+/// Les outils donnés au modèle, sur un Workspace.
+pub struct Boite {
+    pub workspace: Arc<Workspace>,
+    outils: Vec<Box<dyn Outil>>,
+}
+
+impl Boite {
+    pub fn new(workspace: Arc<Workspace>, outils: Vec<Box<dyn Outil>>) -> Self {
+        Self { workspace, outils }
+    }
+
+    pub fn outils(&self) -> &[Box<dyn Outil>] {
+        &self.outils
+    }
+
+    /// La liste `tools` de la demande au modèle.
+    pub fn pour_le_modele(&self) -> Vec<Value> {
+        self.outils.iter().map(|outil| outil.spec().pour_le_modele()).collect()
+    }
+
+    /// L'outil `nom` : le nom exact, puis sans tenir compte de la casse, puis un nom d'un autre outil.
+    pub fn trouver(&self, nom: &str) -> Option<&dyn Outil> {
+        let par = |voulu: &str| {
+            self.outils
+                .iter()
+                .find(|outil| outil.spec().nom.eq_ignore_ascii_case(voulu))
+        };
+        self.outils
+            .iter()
+            .find(|outil| outil.spec().nom == nom)
+            .or_else(|| par(nom))
+            .or_else(|| par(ALIAS.iter().find(|(alias, _)| alias.eq_ignore_ascii_case(nom))?.1))
+            .map(|outil| &**outil)
+    }
+
+    /// Conduit l'appel `nom(arguments)`. Seul un arrêt de l'utilisateur n'est pas rendu au modèle : il est dit par
+    /// `Code::OperationAnnulee`.
+    pub async fn appeler(&self, nom: &str, arguments: &str, contexte: &Contexte<'_>) -> Result<Sortie, Probleme> {
+        let echec = |outil: &str, detail: String, message: String| Sortie {
+            outil: outil.to_owned(),
+            detail,
+            rendu: Rendu::Texte(message),
+            echoue: true,
+        };
+        let Some(outil) = self.trouver(nom) else {
+            let disponibles: Vec<&str> = self.outils.iter().map(|outil| outil.spec().nom.as_str()).collect();
+            return Ok(echec(
+                nom,
+                couper(arguments, 200),
+                format!(
+                    "Error: unknown tool \"{nom}\". Available tools: {}.",
+                    disponibles.join(", ")
+                ),
+            ));
+        };
+        let nom = outil.spec().nom.clone();
+        let saisis =
+            match arguments::lire(arguments).and_then(|saisis| arguments::reparer(saisis, &outil.spec().parametres)) {
+                Ok(saisis) => saisis,
+                Err(raison) => {
+                    return Ok(echec(
+                        &nom,
+                        couper(arguments, 200),
+                        format!("Error: invalid input for {nom}: {raison}"),
+                    ));
+                }
+            };
+        let detail = match outil.decrire(&saisis) {
+            vide if vide.is_empty() => couper(&saisis.to_string(), 200),
+            detail => detail,
+        };
+        let arrete = || Probleme::new(Code::OperationAnnulee).avec("outil", &nom);
+        if contexte.annulation.est_annulee() {
+            return Err(arrete());
+        }
+        let fait = outil.executer(&saisis, contexte).await;
+        if contexte.annulation.est_annulee() {
+            return Err(arrete());
+        }
+        Ok(match fait {
+            Ok(Rendu::Texte(texte)) if texte.is_empty() => Sortie {
+                outil: nom,
+                detail,
+                rendu: Rendu::Texte("(empty result)".into()),
+                echoue: false,
+            },
+            Ok(rendu) => Sortie {
+                outil: nom,
+                detail,
+                rendu,
+                echoue: false,
+            },
+            Err(echoue) => echec(&nom, detail, format!("Error: {}", echoue.0)),
+        })
+    }
+}
+
+#[cfg(test)]
+mod essais;
