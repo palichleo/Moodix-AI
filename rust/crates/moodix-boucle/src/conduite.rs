@@ -238,9 +238,10 @@ impl Vivant {
     }
 }
 
-/// Ce que la page lit d'un tour ; `en_cours` : son étape en cours (`{genre, ms, resume}`), s'il est vivant.
+/// Ce que la page lit d'un tour ; `en_cours` : son étape en cours (`{genre, ms, resume}`), s'il est vivant. Son plan
+/// (`taches`) n'y est que s'il en a un : un tour sans plan se lit comme avant.
 pub fn vue_du_tour(id: &str, conversation: &str, etat: EtatTour, donnees: &Donnees, en_cours: Option<Value>) -> Value {
-    json!({
+    let mut vue = json!({
         "id": id,
         "conversationId": conversation,
         "etat": etat.nom(),
@@ -253,7 +254,13 @@ pub fn vue_du_tour(id: &str, conversation: &str, etat: EtatTour, donnees: &Donne
         "etapes": donnees.etapes,
         "etape": en_cours,
         "bilan": donnees.bilan,
-    })
+    });
+    if !donnees.taches.is_empty()
+        && let Some(objet) = vue.as_object_mut()
+    {
+        objet.insert("taches".into(), json!(donnees.taches));
+    }
+    vue
 }
 
 fn attente_json(attente: &Attente) -> Value {
@@ -462,6 +469,7 @@ pub async fn commencer(
         personnage: None,
         etapes: Vec::new(),
         bilan: None,
+        taches: Vec::new(),
     };
     let (envoi, reception) = mpsc::channel(1);
     let vivant = Arc::new(Vivant {
@@ -700,6 +708,8 @@ impl Conduite {
         if conversation {
             // Les étapes finies depuis la dernière écriture rejoignent le message de Moodix, gardées avec lui.
             self.carnet.poser(&donnees.etapes, &mut self.messages);
+            // Le plan du tour aussi, sur son dernier message de Moodix.
+            crate::taches::poser(&donnees.taches, &mut self.messages);
         }
         let ligne = tours::Ligne {
             id: self.vivant.id.clone(),

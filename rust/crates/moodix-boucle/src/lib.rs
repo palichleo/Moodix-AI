@@ -23,4 +23,5 @@ pub mod local;
 pub mod notes;
 pub mod passage;
 pub mod repete;
+pub mod taches;
 pub mod tour;

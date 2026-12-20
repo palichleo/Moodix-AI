@@ -1,0 +1,95 @@
+//! Le plan de travail du modèle pendant un tour (`moodix_store::taches` dit ce qu'il est) : la dernière liste que
+//! l'outil de plan a acceptée, tenue dans la ligne du tour (`Donnees.taches`) pour la page qui le suit ou revient,
+//! et posée sur le dernier message de Moodix du tour à chaque écriture de la conversation. Rien ici ne regarde la
+//! capacité qui a offert l'outil.
+
+use serde_json::Value;
+
+use moodix_agent::valeur::role_est;
+use moodix_outils::plan;
+use moodix_store::taches::{CHAMP, Etat, Tache};
+
+/// Le plan d'un appel accepté, tel qu'il se garde.
+pub fn du_plan(taches: &[plan::Tache]) -> Vec<Value> {
+    taches
+        .iter()
+        .map(|tache| {
+            Tache {
+                texte: tache.texte.clone(),
+                etat: match tache.etat {
+                    plan::Etat::AFaire => Etat::AFaire,
+                    plan::Etat::EnCours => Etat::EnCours,
+                    plan::Etat::Faite => Etat::Faite,
+                },
+            }
+            .json()
+        })
+        .collect()
+}
+
+/// Pose le plan sur le dernier message de Moodix du tour, et le retire des autres messages du tour : un tour n'a
+/// qu'un plan. Vide (aucun plan, ou une liste vidée par le modèle), il n'est sur aucun. Les tours d'avant gardent
+/// le leur.
+pub fn poser(taches: &[Value], messages: &mut [Value]) {
+    let debut = crate::etapes::debut_du_tour(messages);
+    let dernier = messages[debut..]
+        .iter()
+        .rposition(|message| role_est(message, "assistant"))
+        .map(|rang| debut + rang);
+    for (rang, message) in messages.iter_mut().enumerate().skip(debut) {
+        let Some(objet) = message.as_object_mut() else {
+            continue;
+        };
+        if Some(rang) == dernier && !taches.is_empty() {
+            objet.insert(CHAMP.into(), Value::Array(taches.to_vec()));
+        } else {
+            objet.remove(CHAMP);
+        }
+    }
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn le_plan_va_sur_le_dernier_message_de_moodix_du_tour_seulement() {
+        let mut messages = vec![
+            json!({"role": "user", "content": "Avant."}),
+            json!({"role": "assistant", "content": "Réponse d'avant.", "taches": [{"texte": "Vieux", "etat": "faite"}]}),
+            json!({"role": "user", "content": "Un phare puis sa vidéo."}),
+        ];
+        let premier = du_plan(&[
+            plan::Tache {
+                texte: "Créer l'image".into(),
+                etat: plan::Etat::EnCours,
+            },
+            plan::Tache {
+                texte: "L'animer".into(),
+                etat: plan::Etat::AFaire,
+            },
+        ]);
+        assert_eq!(
+            Value::Array(premier.clone()),
+            json!([{"texte": "Créer l'image", "etat": "en-cours"}, {"texte": "L'animer", "etat": "a-faire"}])
+        );
+        // Rien de Moodix encore dans ce tour : le tour d'avant garde son plan, rien d'autre ne bouge.
+        poser(&premier, &mut messages);
+        assert_eq!(messages[1]["taches"][0]["texte"], "Vieux");
+        assert!(messages[2].get("taches").is_none());
+        // Son appel, puis sa réponse : le plan suit le dernier message de Moodix.
+        messages.push(json!({"role": "assistant", "content": "", "tool_calls": []}));
+        messages.push(json!({"role": "tool", "tool_call_id": "a", "content": "Todos updated"}));
+        poser(&premier, &mut messages);
+        assert_eq!(messages[3]["taches"], Value::Array(premier.clone()));
+        messages.push(json!({"role": "assistant", "content": "Voilà."}));
+        poser(&premier, &mut messages);
+        assert!(messages[3].get("taches").is_none() && messages[4].get("taches").is_none());
+        assert_eq!(messages[5]["taches"], Value::Array(premier));
+        // Une liste vidée : plus de plan dans ce tour ; celui d'avant reste.
+        poser(&[], &mut messages);
+        assert!(messages[5].get("taches").is_none());
+        assert_eq!(messages[1]["taches"][0]["etat"], "faite");
+    }
+}

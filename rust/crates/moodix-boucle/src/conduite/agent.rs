@@ -20,7 +20,7 @@ use super::{Arret, Conduite, Reponse};
 use crate::accords::{self, Decision, Question, Reglage};
 use crate::tour::{Attente, Effet, EtatTour};
 use moodix_core::{Code, Probleme};
-use moodix_outils::{Accord, Contexte, Demande, Rendu};
+use moodix_outils::{Accord, Contexte, Demande, Rendu, plan};
 use moodix_store::etapes::Genre;
 use moodix_store::reglages::{self, Cle};
 
@@ -100,6 +100,13 @@ impl Conduite {
             };
             if etape.is_some() {
                 self.vivant.etape_finie(Some(&sortie.detail));
+            }
+            // Un plan accepté devient celui du tour : la page le montre, la conversation le garde.
+            if nom == plan::NOM
+                && !sortie.echoue
+                && let Some(taches) = plan::Plan::new().lire_l_appel(ecrit)
+            {
+                self.changer(|d| d.taches = crate::taches::du_plan(&taches));
             }
             match sortie.rendu {
                 Rendu::Texte(texte) => self.resultat_texte(&id, texte),

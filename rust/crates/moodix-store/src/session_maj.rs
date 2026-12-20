@@ -197,6 +197,11 @@ fn message(entree: &Value) -> Result<Value, Probleme> {
     {
         sortie.insert(crate::bilan::CHAMP.into(), bilan);
     }
+    if role == "assistant"
+        && let Some(taches) = crate::taches::gardees(objet)
+    {
+        sortie.insert(crate::taches::CHAMP.into(), taches);
+    }
     Ok(Value::Object(sortie))
 }
 
@@ -406,7 +411,8 @@ mod essais {
                 { "role": "user", "content": [{ "type": "text", "text": "bonjour" }] },
                 { "role": "assistant", "content": "salut", "planned": true, "reasoning_seconds": 2.6,
                   "etapes": [{ "genre": "pense", "ms": 2600, "resume": "Un salut." }, { "genre": "inconnu", "ms": 1 }],
-                  "bilan": { "ms": 3100, "ecrits": 58, "intrus": 1 } }
+                  "bilan": { "ms": 3100, "ecrits": 58, "intrus": 1 },
+                  "taches": [{ "texte": "Saluer", "etat": "faite" }, { "texte": "", "etat": "a-faire" }] }
             ],
             "revision": 4, "projectId": "inbox",
         });
@@ -425,6 +431,11 @@ mod essais {
         assert!(lue["messages"][0].get("etapes").is_none());
         // Le bilan de son tour aussi.
         assert_eq!(lue["messages"][1]["bilan"], json!({ "ms": 3100 }));
+        // Et son plan, les étapes qui ont leur forme.
+        assert_eq!(
+            lue["messages"][1]["taches"],
+            json!([{ "texte": "Saluer", "etat": "faite" }])
+        );
         assert_eq!(lue["revision"], json!(4));
         assert!(lue.get("intrus").is_none());
         assert_eq!(lue["archiveSnapshot"], Value::Null);

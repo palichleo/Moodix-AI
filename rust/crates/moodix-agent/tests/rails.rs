@@ -248,8 +248,9 @@ fn le_moteur_local_dit_ses_vitesses_dans_chaque_morceau_et_rien_d_autre_ne_chang
     );
 }
 
-/// Les étapes d'un tour et son bilan, gardés avec un message de Moodix (`etapes`, `bilan`), ne partent jamais : le
-/// modèle, local ou distant, reçoit la même requête, au caractère près, que s'ils n'étaient pas là.
+/// Les étapes d'un tour, son bilan et son plan, gardés avec un message de Moodix (`etapes`, `bilan`, `taches`), ne
+/// partent jamais : le modèle, local ou distant, reçoit la même requête, au caractère près, que s'ils n'étaient pas
+/// là.
 #[test]
 fn les_etapes_gardees_avec_un_message_ne_partent_pas_au_modele() {
     let corps_pour = |etapes: Option<Value>| {
@@ -257,6 +258,7 @@ fn les_etapes_gardees_avec_un_message_ne_partent_pas_au_modele() {
         if let Some(etapes) = etapes {
             moodix["etapes"] = etapes;
             moodix["bilan"] = json!({ "ms": 72000, "lus": 1760, "ecrits": 58 });
+            moodix["taches"] = json!([{ "texte": "Un phare", "etat": "faite" }]);
         }
         let demande = json!({
             "messages": [{ "role": "user", "content": "Un phare." }, moodix, { "role": "user", "content": "Merci." }],
@@ -286,6 +288,6 @@ fn les_etapes_gardees_avec_un_message_ne_partent_pas_au_modele() {
     );
     for envoye in [&distant, &avec] {
         let ecrit = moodix_agent::json::ecrire(envoye);
-        assert!(!ecrit.contains("etapes") && !ecrit.contains("bilan"));
+        assert!(!ecrit.contains("etapes") && !ecrit.contains("bilan") && !ecrit.contains("taches"));
     }
 }

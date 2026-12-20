@@ -1155,3 +1155,102 @@ async fn agent_eteint_le_plan_n_est_pas_offert() {
     let recu = monde.modele.recus.lock().unwrap()[0].to_string();
     assert!(!recu.contains("todowrite") && !recu.contains("todo list"), "{recu}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn le_plan_revient_apres_un_rechargement_et_le_modele_le_relit_ensuite() {
+    let monde = monde(vec![
+        vec![
+            appels(&[("todowrite", plan(["in_progress", "pending"]))]),
+            fin("tool_calls"),
+        ],
+        vec![appels(&[("shell", json!({"command": COMMANDE}))]), fin("tool_calls")],
+        vec![
+            appels(&[("todowrite", plan(["completed", "completed"]))]),
+            fin("tool_calls"),
+        ],
+        vec![texte("Fini."), fin("stop")],
+        vec![texte("Oui, tout est fait."), fin("stop")],
+    ]);
+    let tour = monde
+        .boucle
+        .commencer(nouveau("Lis notes.txt puis réponds."))
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    // Pendant l'attente d'un accord : la page rechargée relit le tour, son plan avec lui.
+    let (vue, id) = attendre_l_accord(&monde, &tour).await;
+    let premier = json!([{"texte": "Lire notes.txt", "etat": "en-cours"}, {"texte": "Répondre", "etat": "a-faire"}]);
+    assert_eq!(vue["taches"], premier);
+    assert_eq!(monde.boucle.lire(&tour).await.unwrap()["taches"], premier);
+    // Relu de la base, comme après un arrêt du serveur, et dans la conversation déjà écrite.
+    let relu = Boucle::new(monde.services.clone()).lire(&tour).await.unwrap();
+    assert_eq!(relu["taches"], premier);
+    let ecrits = messages(&monde).await;
+    let portes: Vec<&Value> = ecrits.iter().filter(|m| m.get("taches").is_some()).collect();
+    assert_eq!(portes.len(), 1);
+    assert_eq!(portes[0]["taches"], premier);
+    repondre(&monde, &tour, &id, Choix::Refuser).await.unwrap();
+    let fini = attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    let dernier = json!([{"texte": "Lire notes.txt", "etat": "faite"}, {"texte": "Répondre", "etat": "faite"}]);
+    assert_eq!(fini["taches"], dernier);
+    // Gardé une seule fois, sur la réponse finale du tour.
+    let gardes = messages(&monde).await;
+    let portes: Vec<&Value> = gardes.iter().filter(|m| m.get("taches").is_some()).collect();
+    assert_eq!(portes.len(), 1);
+    assert_eq!(portes[0]["content"], "Fini.");
+    assert_eq!(portes[0]["taches"], dernier);
+    // Le message suivant : le modèle relit son dernier plan (son appel et ce qu'il a lu), jamais le champ gardé.
+    let suivant = un_tour(&monde, "C'est bien tout ?").await;
+    assert!(suivant.get("taches").is_none(), "{suivant}");
+    let recus = monde.modele.recus.lock().unwrap().clone();
+    let relus = recus[4]["messages"].as_array().unwrap();
+    let appel = relus
+        .iter()
+        .flat_map(|m| m["tool_calls"].as_array().into_iter().flatten())
+        .rev()
+        .find(|a| a["function"]["name"] == "todowrite")
+        .unwrap();
+    let arguments: Value = serde_json::from_str(appel["function"]["arguments"].as_str().unwrap()).unwrap();
+    assert_eq!(arguments, plan(["completed", "completed"]));
+    assert!(
+        resultats_relus(&monde, 4)
+            .iter()
+            .any(|r| r == "Todos updated: 2/2 completed")
+    );
+    assert!(!recus[4].to_string().contains("\"taches\""));
+    // Le plan du tour d'avant reste avec son message ; le nouveau tour n'en a pas.
+    let apres = messages(&monde).await;
+    assert_eq!(apres.iter().filter(|m| m.get("taches").is_some()).count(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn agent_eteint_ni_la_vue_ni_la_conversation_ne_changent() {
+    let monde = monde_avec(
+        vec![vec![texte("Bonjour."), fin("stop")]],
+        Vec::new(),
+        Arc::new(SansCreations),
+        false,
+    );
+    let fini = un_tour(&monde, "Bonjour.").await;
+    let cles: Vec<&String> = fini.as_object().unwrap().keys().collect();
+    assert_eq!(
+        cles,
+        [
+            "id",
+            "conversationId",
+            "etat",
+            "texte",
+            "raisonnement",
+            "note",
+            "attente",
+            "creation",
+            "fin",
+            "etapes",
+            "etape",
+            "bilan"
+        ]
+    );
+    assert!(messages(&monde).await.iter().all(|m| m.get("taches").is_none()));
+}
