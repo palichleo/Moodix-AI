@@ -1038,6 +1038,12 @@ impl Conduite {
                     });
                 }
             };
+            tracing::info!(
+                "Contexte, passage {} de la conversation {} : {}",
+                self.passages,
+                self.vivant.conversation,
+                sortie.mesure.ligne()
+            );
             self.changer(|d| {
                 d.compteurs.lectures_comptees = lectures;
                 d.compteurs.repete = repete;

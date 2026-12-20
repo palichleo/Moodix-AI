@@ -191,6 +191,8 @@ pub struct Sortie {
     pub demande: Option<Demande>,
     /// Les références retirées pour la liste du modèle.
     pub retirees: Vec<Value>,
+    /// Ce que le passage a coûté (jetons, cache repris, vitesses), tel que le modèle l'a dit.
+    pub mesure: crate::compaction::mesure::Mesure,
 }
 
 /// Ce qu'un passage reçoit de la boucle.
@@ -335,6 +337,7 @@ pub async fn passer(entree: Entree<'_>, relais: &mut dyn Relais) -> Result<Sorti
             }
             Err(echec) => return Err(echec.probleme()),
         };
+        sortie.mesure.lire(&valeur);
         let choix = valeur.pointer("/choices/0");
         let delta = choix.and_then(|c| c.get("delta")).cloned().unwrap_or(Value::Null);
         appels::recueillir(&mut appels, &delta)?;
