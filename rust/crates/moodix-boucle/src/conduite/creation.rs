@@ -7,7 +7,7 @@
 //! `/api/tools/job` comme avant. Fermée, rien ne change : la proposition attend, la création se fait, le résultat est
 //! écrit ici.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -585,6 +585,13 @@ impl Conduite {
         let verbe = verbe_de(&demande);
         let seule = demande.get("autoAllow") == Some(&Value::Bool(true)) && lancee != Seule::Page;
         let application = lancee == Seule::Application;
+        // Les étapes disent le modèle qui crée. L'accord de l'utilisateur est attendu depuis là ; partie seule, ou
+        // lancée par le Studio de la page, la proposition n'attend personne.
+        let nom = texte(&demande, "workflowName");
+        let mut attendue = !seule && lancee != Seule::Page;
+        if attendue {
+            self.vivant.etape_commence(Genre::Attend, &nom);
+        }
         self.changer(|d| {
             d.attente = Some(Attente::Creation {
                 appel: appel.clone(),
@@ -597,11 +604,7 @@ impl Conduite {
         });
         let annulation = self.vivant.annulation.clone();
         let mut attendre_la_page = seule;
-        // Les étapes disent le modèle qui crée. L'accord de l'utilisateur est attendu depuis là ; partie seule, ou
-        // lancée par le Studio de la page, la proposition n'attend personne.
-        let nom = texte(&demande, "workflowName");
-        let mut attendue = (!seule && lancee != Seule::Page).then(Instant::now);
-        let (travail, depart) = loop {
+        let travail = loop {
             let delai = tokio::time::sleep(if attendre_la_page {
                 LA_PAGE_D_ABORD
             } else {
@@ -616,7 +619,7 @@ impl Conduite {
                 () = annulation.annulee() => {
                     self.services.creations.refuser(&texte(&demande, "requestId"));
                     self.changer(|d| d.attente = None);
-                    self.accord_attendu(&mut attendue, &nom);
+                    self.accord_attendu(&mut attendue);
                     return Err(Rate::Arretee);
                 }
                 () = delai => None,
@@ -655,7 +658,7 @@ impl Conduite {
                     self.services.creations.refuser(&celle_ci);
                     let _ = retour.send(Ok(json!({"denied": true})));
                     self.changer(|d| d.attente = None);
-                    self.accord_attendu(&mut attendue, &nom);
+                    self.accord_attendu(&mut attendue);
                     return Ok(Issue {
                         contenu: mots::refusee(carte),
                         refusee: true,
@@ -685,8 +688,9 @@ impl Conduite {
                 continue;
             }
             attendre_la_page = false;
-            self.accord_attendu(&mut attendue, &nom);
-            let depart = Instant::now();
+            self.accord_attendu(&mut attendue);
+            // De l'accord à sa fin : une étape du tour, dite à la page avec l'état qui suit.
+            self.vivant.etape_commence(Genre::Genere, &nom);
             let effet = Effet::Creation {
                 appel: appel.clone(),
                 proposition: accord.proposition.clone(),
@@ -718,9 +722,11 @@ impl Conduite {
                     if let Some(retour) = retour {
                         let _ = retour.send(Ok(vue.clone()));
                     }
-                    break (vue, depart);
+                    break vue;
                 }
                 Err(probleme) => {
+                    // Le créateur ne l'a pas lancée : rien n'a été généré.
+                    self.vivant.etape_oubliee();
                     self.changer(|d| d.creation = None);
                     let retenue = probleme.drapeaux.retenue;
                     if let Some(retour) = retour {
@@ -735,8 +741,9 @@ impl Conduite {
                                 demande: demande.clone(),
                             })
                         });
+                        attendue = true;
+                        self.vivant.etape_commence(Genre::Attend, &nom);
                         self.ecrire(EtatTour::Attente, None, false).await.map_err(Rate::Echec)?;
-                        attendue = Some(Instant::now());
                         continue;
                     }
                     return Err(Rate::Echec(probleme));
@@ -745,8 +752,8 @@ impl Conduite {
         };
         let id = texte(&travail, "id");
         let fini = self.suivre(&id).await;
-        // De l'accord à sa fin, qu'elle ait réussi, raté ou été arrêtée : elle a pris ce temps.
-        self.carnet.noter(Genre::Genere, depart, &nom);
+        // Qu'elle ait réussi, raté ou été arrêtée : elle a pris ce temps.
+        self.vivant.etape_finie(None);
         self.changer(|d| d.creation = None);
         let fini = fini?;
         let conversation = self.vivant.conversation.clone();
@@ -784,10 +791,10 @@ impl Conduite {
         })
     }
 
-    /// L'accord attendu depuis `depuis` est donné, refusé ou n'est plus attendu : cette attente est une étape du tour.
-    fn accord_attendu(&mut self, depuis: &mut Option<Instant>, nom: &str) {
-        if let Some(depuis) = depuis.take() {
-            self.carnet.noter(Genre::Attend, depuis, nom);
+    /// L'accord qui était attendu est donné, refusé ou n'est plus attendu : cette attente est une étape finie.
+    fn accord_attendu(&mut self, attendue: &mut bool) {
+        if std::mem::take(attendue) {
+            self.vivant.etape_finie(None);
         }
     }
 

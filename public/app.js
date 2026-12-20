@@ -59,6 +59,7 @@ import { setupPromptExamples } from './prompt-examples.mjs';
 import { missingFileCard } from './missing-file.mjs';
 import { askMenu, setupGlassSelects } from './glass-menu.mjs';
 import { reflection, thoughtTime } from './reflection.mjs';
+import { etapesDuTour, frise } from './frise.mjs';
 import { filmSummary, saysGo, saysYes } from './studio-explain.mjs';
 import { outputActions } from './output-actions.mjs';
 import { put } from './take-tile.mjs';
@@ -944,7 +945,7 @@ async function loadConversation(id, { behind = false } = {}) {
     // Takes of it that no message shows any more: said, and put back on a click (0.6.99).
     void offerDetached(id);
     // A turn still going on in it at the server (the page reloaded, another tab): followed here.
-    if (live) void followServerTurn(id, live);
+    if (live) void followServerTurn(id, live, views);
   } catch (error) {
     // Not opened: the conversation set aside for it is the one on screen again, as it was.
     if (setNow && state.aside?.conversationId === state.conversationId) takeBackAside();
@@ -978,6 +979,8 @@ function renderTranscript(messages, incomplete = false, { waiting = null } = {})
       userMessage(user.text, user.images, user.videos);
     } else {
       const view = assistantMessage(reply);
+      // The steps kept with the messages of its turn: its frise, as it was at its end. None for a turn of before.
+      if (!reply) view.steps.finir(etapesDuTour(messages, index));
       reply = view;
       views.set(index, view);
       const made = Boolean(waiting?.has(message.tool_calls?.find(isGeneration)?.id));
@@ -3543,6 +3546,9 @@ function assistantMessage(parent = null, host = null) {
     header.append(avatar, node('span', 'message-name', 'Moodix'));
     article.append(header);
   }
+  // The steps of its turn (frise.mjs): one line of strokes under the signature, for the whole turn.
+  const steps = parent?.steps ?? frise({ node });
+  if (!parent) article.append(steps.element);
   // Its reflection (reflection.mjs; reflexion-maquette.md): « · RÉFLEXION 3 S » on the line of the
   // signature, its text under it. A later step of the same turn has its label on a line of its own.
   const thought = reflection({ node, onChange: () => scrollToBottom() }),
@@ -3565,7 +3571,7 @@ function assistantMessage(parent = null, host = null) {
   kept?.remove?.();
   article.append(reasoning, body, note, generations);
   if (!parent) (host ?? $('messages')).append(article);
-  return { article, reasoning, summary, thoughts, thought, body, note, generations };
+  return { article, reasoning, summary, thoughts, thought, steps, body, note, generations };
 }
 /**
  * How long a turn took (« 17.3 s », « 1:56 »): at the top right of its message (16/11), on the line of its
@@ -4970,7 +4976,11 @@ const toursUI = {
  * The turn `tour` of conversation `id` the server leads without this page (the page reloaded, another tab):
  * followed, stopped by « Interrompre » as on the page that sent it, then read again.
  */
-async function followServerTurn(id, tour) {
+async function followServerTurn(id, tour, views = null) {
+  // What the conversation already keeps of this turn is drawn above the block that follows it: its steps are told
+  // once, by the frise of that block (the whole turn, as the server tells it), not twice.
+  const asked = state.messages.findLastIndex(message => message.role === 'user' && !message.internal);
+  for (const [index, view] of views ?? []) if (index > asked) view.steps.finir([]);
   let work = null;
   const controller = new AbortController();
   try {

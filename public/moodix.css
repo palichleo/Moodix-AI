@@ -15106,16 +15106,16 @@ button.glass-select::after {
 #messages .message.assistant .reasoning:not([hidden]) + .message-body {
   margin-top: 10px;
 }
-/* While Moodix thinks (59): three lines only (63 px), the text written at the bottom, the lines above
-   fading; a cursor of the accent pulses at the end of the text. */
+/* While Moodix thinks (maquette « Moodix 2 », MdCreation, 20/12): two lines only (42 px), the text written at the
+   bottom, the line above fading; a cursor of the accent pulses at the end of the text. */
 #messages .reasoning[data-state='live'] .reasoning-window {
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  height: 63px;
+  height: 42px;
   overflow: hidden;
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0, rgba(0, 0, 0, 0.45) 34%, #000 70%);
-  mask-image: linear-gradient(to bottom, transparent 0, rgba(0, 0, 0, 0.45) 34%, #000 70%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 45%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 45%);
 }
 #messages .reasoning[data-state='live'] .reasoning-content p:last-child::after {
   content: '';
@@ -15158,6 +15158,64 @@ button.glass-select::after {
 /* Less motion: no cursor that pulses (the fold is at once: reflection.mjs). */
 @media (prefers-reduced-motion: reduce) {
   #messages .reasoning[data-state='live'] .reasoning-content p:last-child::after {
+    animation: none;
+  }
+}
+
+/* ------------------------------------------------------------------ la frise d'un tour (20/12) */
+/* Maquette « Moodix 2 », MdCreation et MdFin (public/frise.mjs). Sous la ligne de « MOODIX », à la marge de la
+   réponse : un trait de 3 px par étape du tour, large comme ce qu'elle a duré, 4 px au moins, 3 px entre eux. Il
+   pense : ivoire à 24 % ; il lit : à 13 % ; il génère : l'accent ; il attend : des hachures grises. L'étape en cours
+   bat ; un trait presque éteint dit ce qui reste à venir. Chaque trait a sa bulle (son nom, ce qu'il fait, son temps),
+   prise sur 17 px de haut : 3 px ne se visent pas. */
+#messages .turn-steps {
+  display: flex;
+  gap: 3px;
+  height: 3px;
+  margin: 10px 0 0 32px;
+}
+#messages .turn-steps[hidden] {
+  display: none;
+}
+#messages .turn-step,
+#messages .turn-step-ahead {
+  position: relative;
+  flex: 0 1 0;
+  min-width: 4px;
+  background: color-mix(in srgb, var(--text-1) 24%, transparent);
+}
+#messages .turn-step::before {
+  content: '';
+  position: absolute;
+  inset: -7px 0;
+}
+#messages .turn-step[data-kind='lit'] {
+  background: color-mix(in srgb, var(--text-1) 13%, transparent);
+}
+#messages .turn-step[data-kind='genere'] {
+  background: var(--accent);
+}
+#messages .turn-step[data-kind='attend'] {
+  background: repeating-linear-gradient(90deg, var(--text-3) 0 2px, transparent 2px 4px);
+}
+#messages .turn-step[data-current] {
+  animation: turn-step-pulse 1.4s ease-in-out infinite;
+}
+#messages .turn-step-ahead {
+  min-width: 0;
+  background: color-mix(in srgb, var(--text-1) 4%, transparent);
+}
+@keyframes turn-step-pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #messages .turn-step[data-current] {
     animation: none;
   }
 }

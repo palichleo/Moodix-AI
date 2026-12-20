@@ -3,8 +3,6 @@
 //! puis le remplacement part avec elle, son prompt écrit par le Studio d'après la vidéo et l'image gardée. Chaque étape
 //! est gardée dans le tour : la page fermée, le serveur relancé ou un second onglet la reprennent où elle en est.
 
-use std::time::Instant;
-
 use serde_json::{Map, Value, json};
 
 use super::creation::{Rate, Seule};
@@ -278,22 +276,19 @@ impl Conduite {
                 fiche: fiche.clone(),
             })
         });
+        // L'avis de l'utilisateur sur cette image est attendu depuis là : une étape du tour, au nom de son modèle.
+        self.vivant.etape_commence(Genre::Attend, &texte(fiche, "workflowName"));
         self.ecrire(EtatTour::Attente, None, false).await.map_err(Rate::Echec)?;
         self.publier(EvenementTour::VerifierPersonnage { fiche: fiche.clone() });
         let annulation = self.vivant.annulation.clone();
-        // L'avis de l'utilisateur sur cette image est attendu depuis là : une étape du tour, au nom de son modèle.
-        let depuis = Instant::now();
-        let nom = texte(fiche, "workflowName");
         loop {
             let recue = tokio::select! {
                 reponse = self.reponses.recv() => reponse,
                 () = annulation.annulee() => None,
             };
-            if matches!(recue, Some(Reponse::Personnage { .. }) | None) {
-                self.carnet.noter(Genre::Attend, depuis, &nom);
-            }
             match recue {
                 Some(Reponse::Personnage { verdict, prompt }) => {
+                    self.vivant.etape_finie(None);
                     self.changer(|d| d.attente = None);
                     self.ecrire(EtatTour::Effet, None, false).await.map_err(Rate::Echec)?;
                     return Ok((verdict, prompt));

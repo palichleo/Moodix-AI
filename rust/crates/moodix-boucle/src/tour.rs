@@ -253,6 +253,10 @@ pub struct Donnees {
     /// Le personnage dont l'image se fait, se vérifie, ou qui se met dans la vidéo.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub personnage: Option<Personnage>,
+    /// Les étapes finies du tour, dans l'ordre (`moodix_store::etapes`) : dites à la page avec chaque état, posées
+    /// sur le message de Moodix à chaque écriture de la conversation.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub etapes: Vec<Value>,
 }
 
 #[cfg(test)]

@@ -2,8 +2,8 @@
  * The reflection of Moodix in a message (claude_design/maquettes/reflexion-maquette.md, captures 58
  * to 61). Its label, « · RÉFLEXION 3 S », is on the line of the signature, in the writing of
  * « MOODIX »: a button, no icon nor chevron, that opens and folds it.
- * - While Moodix thinks (59): always open, on three lines only, the text written at the bottom and
- *   the lines above fading; the label counts the time (« 0:04 »).
+ * - While Moodix thinks (59; maquette « Moodix 2 », 20/12): always open, on two lines only, the text
+ *   written at the bottom and the line above fading; the label counts the time (« 0:04 »).
  * - The answer begins (58): it folds by itself (200 ms); only the label stays, with how long it took.
  * - Open (60): its text at the margin of the answer, smaller and greyer, a fine rule down from the
  *   Éclipse; a paragraph per line of the model, 9 px apart, never an empty line.

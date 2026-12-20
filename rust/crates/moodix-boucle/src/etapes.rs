@@ -1,43 +1,69 @@
-//! Les étapes d'un tour, notées pendant qu'il se fait (`moodix_store::etapes` dit ce qu'est une étape) : chaque étape
-//! finie attend dans le carnet, puis est posée sur le message de Moodix du tour à la prochaine écriture de la
-//! conversation. Rouverte, la conversation les retrouve ; repris après un arrêt du serveur, le tour continue à la
-//! suite de celles qui étaient déjà gardées. L'étape en cours au moment d'un arrêt net n'est pas gardée.
+//! Les étapes d'un tour pendant qu'il se fait (`moodix_store::etapes` dit ce qu'est une étape). L'étape en cours est
+//! tenue par le tour vivant, pour la page qui le suit ; finie, elle rejoint les étapes du tour (sa ligne), puis le
+//! message de Moodix à la prochaine écriture de la conversation. Rouverte, la conversation les retrouve ; repris après
+//! un arrêt du serveur, le tour continue à la suite. L'étape en cours au moment d'un arrêt net n'est pas gardée.
 
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use moodix_agent::valeur::{ecrit_par_l_utilisateur, role_est};
 use moodix_store::etapes::{CHAMP, ETAPES_MAX, Etape, Genre};
 
-/// Les étapes finies d'un tour qui ne sont pas encore sur un message.
+/// L'étape en cours d'un tour.
+#[derive(Debug, Clone)]
+pub struct Ouverte {
+    pub genre: Genre,
+    pub resume: String,
+    pub depuis: Instant,
+}
+
+impl Ouverte {
+    pub fn new(genre: Genre, resume: &str) -> Ouverte {
+        Ouverte {
+            genre,
+            resume: resume.to_string(),
+            depuis: Instant::now(),
+        }
+    }
+
+    /// Finie maintenant ; `resume` : ce qu'elle était, quand on ne le sait qu'à sa fin.
+    pub fn finie(&self, resume: Option<&str>) -> Etape {
+        let ms = u64::try_from(self.depuis.elapsed().as_millis()).unwrap_or(u64::MAX);
+        Etape::new(self.genre, ms, resume.unwrap_or(&self.resume))
+    }
+
+    /// Ce que la page en lit : `{genre, ms, resume}`, le temps passé jusqu'ici.
+    pub fn json(&self) -> Value {
+        self.finie(None).json()
+    }
+}
+
+/// Les étapes du tour déjà posées sur ses messages.
 #[derive(Debug, Default)]
 pub struct Carnet {
-    finies: Vec<Etape>,
+    posees: usize,
 }
 
 impl Carnet {
-    /// Une étape qui finit maintenant, commencée à `depuis`.
-    pub fn noter(&mut self, genre: Genre, depuis: Instant, resume: &str) {
-        self.noter_la_duree(genre, depuis.elapsed(), resume);
-    }
-
-    /// Une étape dont la durée est déjà mesurée.
-    pub fn noter_la_duree(&mut self, genre: Genre, duree: Duration, resume: &str) {
-        let ms = u64::try_from(duree.as_millis()).unwrap_or(u64::MAX);
-        self.finies.push(Etape::new(genre, ms, resume));
-    }
-
-    /// Pose les étapes notées sur le dernier message de Moodix du tour (ceux d'après le dernier message de
-    /// l'utilisateur), à la suite de celles qu'il a déjà. Sans un tel message, elles attendent le suivant.
-    pub fn poser(&mut self, messages: &mut [Value]) {
-        if self.finies.is_empty() {
-            return;
-        }
-        let debut = messages
+    /// Le carnet d'un tour repris après un arrêt : ce que ses messages portent déjà, parmi les étapes de sa ligne.
+    pub fn repris(finies: &[Value], messages: &[Value]) -> Carnet {
+        let portees: usize = messages[debut_du_tour(messages)..]
             .iter()
-            .rposition(ecrit_par_l_utilisateur)
-            .map_or(0, |rang| rang + 1);
+            .map(|message| moodix_store::etapes::lire(message).len())
+            .sum();
+        Carnet {
+            posees: portees.min(finies.len()),
+        }
+    }
+
+    /// Pose les étapes finies qui ne le sont pas encore sur le dernier message de Moodix du tour (ceux d'après le
+    /// dernier message de l'utilisateur), à la suite de celles qu'il a déjà. Sans un tel message, elles attendent.
+    pub fn poser(&mut self, finies: &[Value], messages: &mut [Value]) {
+        let Some(nouvelles) = finies.get(self.posees..).filter(|nouvelles| !nouvelles.is_empty()) else {
+            return;
+        };
+        let debut = debut_du_tour(messages);
         let Some(message) = messages[debut..]
             .iter_mut()
             .rev()
@@ -51,9 +77,18 @@ impl Carnet {
             Some(_) | None => Vec::new(),
         };
         let place = ETAPES_MAX.saturating_sub(etapes.len());
-        etapes.extend(self.finies.drain(..).take(place).map(|etape| etape.json()));
-        message.insert(CHAMP.into(), Value::Array(etapes));
+        etapes.extend(nouvelles.iter().take(place).cloned());
+        message.insert(CHAMP.into(), json!(etapes));
+        self.posees = finies.len();
     }
+}
+
+/// Le rang du premier message du tour : celui d'après le dernier message de l'utilisateur.
+fn debut_du_tour(messages: &[Value]) -> usize {
+    messages
+        .iter()
+        .rposition(ecrit_par_l_utilisateur)
+        .map_or(0, |rang| rang + 1)
 }
 
 /// Le résumé d'une réflexion : sa première ligne qui dit quelque chose.
@@ -68,7 +103,6 @@ pub fn debut_de_pensee(reflexion: &str) -> &str {
 #[cfg(test)]
 mod essais {
     use super::*;
-    use serde_json::json;
 
     fn genres(message: &Value) -> Vec<&'static str> {
         moodix_store::etapes::lire(message)
@@ -77,38 +111,57 @@ mod essais {
             .collect()
     }
 
+    fn etape(genre: Genre, ms: u64, resume: &str) -> Value {
+        Etape::new(genre, ms, resume).json()
+    }
+
     #[test]
     fn les_etapes_attendent_un_message_de_moodix_puis_s_y_posent_dans_l_ordre() {
         let mut carnet = Carnet::default();
-        carnet.noter_la_duree(Genre::Pense, Duration::from_millis(4200), "Un phare.\nPuis la mer.");
+        let mut finies = vec![etape(Genre::Pense, 4200, "Un phare.\nPuis la mer.")];
         // Rien de Moodix encore dans ce tour : le message d'un tour d'avant ne les reçoit pas.
         let mut messages = vec![
             json!({"role": "user", "content": "Avant."}),
             json!({"role": "assistant", "content": "Réponse d'avant."}),
             json!({"role": "user", "content": "Un phare."}),
         ];
-        carnet.poser(&mut messages);
+        carnet.poser(&finies, &mut messages);
         assert!(messages[1].get("etapes").is_none());
         // Son appel écrit : elles s'y posent ; ce qui suit s'y ajoute, même après une image lue pour lui.
         messages.push(json!({"role": "assistant", "content": "", "tool_calls": []}));
-        carnet.poser(&mut messages);
+        carnet.poser(&finies, &mut messages);
         assert_eq!(
             messages[3]["etapes"],
             json!([{"genre": "pense", "ms": 4200, "resume": "Un phare. Puis la mer."}])
         );
-        carnet.noter_la_duree(Genre::Attend, Duration::from_millis(900), "Krea 2");
-        carnet.noter_la_duree(Genre::Genere, Duration::from_secs(48), "Krea 2");
+        finies.push(etape(Genre::Attend, 900, "Krea 2"));
+        finies.push(etape(Genre::Genere, 48_000, "Krea 2"));
         messages.push(json!({"role": "tool", "tool_call_id": "a", "content": "{}"}));
         messages.push(json!({"role": "user", "internal": true, "content": "Copies."}));
-        carnet.poser(&mut messages);
+        carnet.poser(&finies, &mut messages);
         assert_eq!(genres(&messages[3]), ["pense", "attend", "genere"]);
         // Sa réponse écrite : les suivantes vont sur elle. Posées, elles ne le sont pas deux fois.
         messages.push(json!({"role": "assistant", "content": "Voilà."}));
-        carnet.noter_la_duree(Genre::Pense, Duration::from_secs(2), "");
-        carnet.poser(&mut messages);
-        carnet.poser(&mut messages);
+        finies.push(etape(Genre::Pense, 2000, ""));
+        carnet.poser(&finies, &mut messages);
+        carnet.poser(&finies, &mut messages);
         assert_eq!(genres(&messages[3]), ["pense", "attend", "genere"]);
         assert_eq!(genres(&messages[6]), ["pense"]);
+        // Repris après un arrêt : ce que les messages portent déjà n'est pas posé de nouveau.
+        let mut repris = Carnet::repris(&finies, &messages);
+        finies.push(etape(Genre::Lit, 300, "PRISE 1"));
+        repris.poser(&finies, &mut messages);
+        assert_eq!(genres(&messages[3]), ["pense", "attend", "genere"]);
+        assert_eq!(genres(&messages[6]), ["pense", "lit"]);
+    }
+
+    #[test]
+    fn une_etape_en_cours_dit_son_temps_puis_finit_avec_son_resume() {
+        let ouverte = Ouverte::new(Genre::Lit, "");
+        assert_eq!(ouverte.json()["genre"], "lit");
+        assert!(ouverte.json()["ms"].is_u64());
+        assert_eq!(ouverte.finie(Some("PRISE 2")).resume, "PRISE 2");
+        assert_eq!(Ouverte::new(Genre::Genere, "Krea 2").finie(None).resume, "Krea 2");
     }
 
     #[test]

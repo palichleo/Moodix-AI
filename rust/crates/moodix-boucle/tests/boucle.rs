@@ -922,6 +922,11 @@ async fn les_etapes_d_un_tour_de_creation_sont_gardees_avec_son_message_et_relue
     let id = vue["id"].as_str().unwrap().to_string();
     let attente = attendre_l_etat(&monde.boucle, &id, "attente").await;
     assert_eq!(attente["attente"]["requestId"], PROPOSITION);
+    // La page qui suit le tour lit ses étapes finies et celle en cours : il attend l'accord, depuis un instant.
+    assert_eq!(genres_de(&attente), ["pense"]);
+    assert_eq!(attente["etape"]["genre"], "attend");
+    assert_eq!(attente["etape"]["resume"], "Krea 2");
+    assert!(attente["etape"]["ms"].is_u64());
     // Sa pensée d'avant l'appel est gardée dès que l'appel l'est : la page rechargée pendant l'attente la retrouve.
     let (gardes, _) = messages(&monde).await;
     assert_eq!(genres_de(&gardes[1]), ["pense"]);
@@ -937,11 +942,28 @@ async fn les_etapes_d_un_tour_de_creation_sont_gardees_avec_son_message_et_relue
         .decider(&id, PROPOSITION.into(), Decision::Executer(Box::new(accord)))
         .await
         .unwrap();
-    attendre_l_etat(&monde.boucle, &id, "fini").await;
+    // Pendant qu'elle se fait, l'étape en cours est la création.
+    let effet = attendre_l_etat(&monde.boucle, &id, "effet").await;
+    assert_eq!(effet["etape"]["genre"], "genere");
+    assert_eq!(genres_de(&effet), ["pense", "attend"]);
+    let fini = attendre_l_etat(&monde.boucle, &id, "fini").await;
+    assert_eq!(genres_de(&fini), ["pense", "attend", "genere", "pense"]);
+    assert!(fini["etape"].is_null(), "plus rien n'est en cours");
+    // Relu dans la base après sa fin (le tour n'est plus vivant) : les mêmes étapes.
+    let dossier_des_tours = id.clone();
+    let ligne = monde
+        .services
+        .base
+        .faire(move |c| moodix_store::tours::lire(c, &dossier_des_tours))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(ligne.json["etapes"], fini["etapes"]);
     let (gardes, incomplete) = messages(&monde).await;
     assert!(!incomplete);
     let roles: Vec<&str> = gardes.iter().map(|m| m["role"].as_str().unwrap()).collect();
     assert_eq!(roles, ["user", "assistant", "tool"]);
+    assert_eq!(gardes[1]["etapes"], fini["etapes"]);
     let etapes = etapes_de(&gardes[1]);
     assert_eq!(genres_de(&gardes[1]), ["pense", "attend", "genere", "pense"]);
     assert_eq!(etapes[0].2, "Un phare au crépuscule.");

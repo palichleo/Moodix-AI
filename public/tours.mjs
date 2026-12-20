@@ -91,8 +91,17 @@ export async function tourParLeServeur(t) {
   let fini;
   const termine = new Promise(resolve => (fini = resolve));
   let traiter = evenement => vus.push(evenement);
+  // Les étapes du tour (frise.mjs), telles que chaque état les dit : celles qui sont finies et celle en cours. Montrées
+  // dès qu'elles arrivent, sans attendre leur tour dans la file : une question ou une création y retient les
+  // événements suivants jusqu'à sa réponse, et c'est pendant ce temps-là que la frise doit dire « il attend ».
+  const etapesDites = evenement => {
+    if (evenement.quoi !== 'etat') return;
+    if (FINIS.includes(evenement.etat)) view.steps?.finir(evenement.tour?.etapes);
+    else view.steps?.montrer(evenement.tour?.etapes, evenement.tour?.etape);
+  };
   const arret = fil.ecouter('tour', evenement => {
     if (evenement.conversationId !== talkId || (id && evenement.id !== id)) return;
+    if (id) etapesDites(evenement);
     // Le tour n'attend plus le verdict (un autre onglet l'a donné) : la vérification d'ici se retire.
     if (verification && evenement.quoi === 'etat' && evenement.etat !== 'attente') {
       verification.abort();
@@ -118,6 +127,7 @@ export async function tourParLeServeur(t) {
       return;
     }
     if (typeof vue?.texte !== 'string') return;
+    view.steps?.montrer(vue.etapes, vue.etape);
     output = vue.texte;
     reasoning = vue.raisonnement ?? '';
     const cut = callAt(output, CALL_WRITTEN, { open: true });
@@ -175,6 +185,9 @@ export async function tourParLeServeur(t) {
           }
         }
         reasoning += delta.reasoning_content || '';
+        // Sa réflexion commence, puis ses mots : une pensée de plus sur la frise, sans attendre l'état suivant.
+        if (delta.reasoning_content) view.steps?.pense();
+        if (delta.content) view.steps?.reponse();
         if (choice?.finish_reason) finishReason = choice.finish_reason;
         if (performance.now() - lastRender > 55) render();
         return;
@@ -335,7 +348,11 @@ export async function tourParLeServeur(t) {
     ).json();
     id = tour.id;
     traiter = enchainer;
-    for (const evenement of vus.splice(0)) if (evenement.id === id) enchainer(evenement);
+    for (const evenement of vus.splice(0))
+      if (evenement.id === id) {
+        etapesDites(evenement);
+        enchainer(evenement);
+      }
     if (signal.aborted) stop();
     const lu = await termine;
     await file;
@@ -363,6 +380,8 @@ export async function tourParLeServeur(t) {
     verification?.abort();
     arret();
     arretTrou();
+    // Quelle que soit sa fin, plus rien ne bat sur la frise.
+    view.steps?.finir();
     poser();
   }
 }
@@ -408,6 +427,7 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
     ui.scrollToBottom();
   };
   if (tour.note) view.note.textContent = tour.note;
+  view.steps?.montrer(tour.etapes, tour.etape);
   render();
   let verification = null,
     dernierePrise = null;
@@ -451,6 +471,8 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
         const delta = evenement.morceau.choices?.[0]?.delta || {};
         output += delta.content || '';
         reasoning += delta.reasoning_content || '';
+        if (delta.reasoning_content) view.steps?.pense();
+        if (delta.content) view.steps?.reponse();
         render();
         return;
       }
@@ -478,6 +500,8 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
         void demander({ verifier: evenement.fiche });
         return;
       case 'etat':
+        if (FINIS.includes(evenement.etat)) view.steps?.finir(evenement.tour?.etapes);
+        else view.steps?.montrer(evenement.tour?.etapes, evenement.tour?.etape);
         // The verdict given elsewhere: the check here withdraws.
         if (evenement.etat !== 'attente') {
           verification?.abort();
@@ -511,6 +535,7 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
     verification?.abort();
     arret();
     arretTrou();
+    view.steps?.finir();
     fin(id);
   }
   await relire(conversationId, { arrete: Boolean(signal?.aborted) });
