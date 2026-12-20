@@ -15,6 +15,21 @@ import { saidMark } from './take-tile.mjs';
 
 const FINIS = ['fini', 'interrompu', 'echec'];
 
+/** Le tour attend l'accord de l'utilisateur pour un outil d'agent (une commande, une écriture hors du Workspace). */
+const attendUnAccord = tour => tour?.etat === 'attente' && tour?.attente?.kind === 'accord';
+
+/** L'étape en cours telle que la frise la montre : l'attente d'un accord le dit (« votre accord · npm test »). */
+export const etapeDite = tour =>
+  attendUnAccord(tour) && tour.etape?.genre === 'attend' ? { ...tour.etape, accord: true } : (tour?.etape ?? null);
+
+/**
+ * La zone de demande d'accord suit chaque état du tour : montrée tant qu'il attend un accord, retirée dès qu'il n'attend
+ * plus (répondu ici ou dans un autre onglet, arrêté, fini).
+ */
+function suivreLAccord(ui, { id, talkId, etat, tour }) {
+  ui.accord({ tourId: id, talkId, demande: attendUnAccord({ ...tour, etat }) ? tour.attente : null });
+}
+
 /** Une étape de l'application elle-même pour un personnage (son image, puis le remplacement), pas une création du modèle. */
 const etapeDuPersonnage = request => Boolean(request?.requestId) && (request.purpose === 'character' || Boolean(request.scene));
 
@@ -107,7 +122,8 @@ export async function tourParLeServeur(t) {
       view.steps?.finir(evenement.tour?.etapes);
       // Le temps du tour (bilan.mjs), au bout de la ligne de « MOODIX », à la place des vitesses.
       view.side?.montrer(evenement.tour?.bilan);
-    } else view.steps?.montrer(evenement.tour?.etapes, evenement.tour?.etape);
+    } else view.steps?.montrer(evenement.tour?.etapes, etapeDite({ ...evenement.tour, etat: evenement.etat }));
+    suivreLAccord(ui, { id, talkId, etat: evenement.etat, tour: evenement.tour });
   };
   const arret = fil.ecouter('tour', evenement => {
     if (evenement.conversationId !== talkId || (id && evenement.id !== id)) return;
@@ -137,7 +153,8 @@ export async function tourParLeServeur(t) {
       return;
     }
     if (typeof vue?.texte !== 'string') return;
-    view.steps?.montrer(vue.etapes, vue.etape);
+    view.steps?.montrer(vue.etapes, etapeDite(vue));
+    suivreLAccord(ui, { id, talkId, etat: vue.etat, tour: vue });
     output = vue.texte;
     reasoning = vue.raisonnement ?? '';
     const cut = callAt(output, CALL_WRITTEN, { open: true });
@@ -393,6 +410,7 @@ export async function tourParLeServeur(t) {
     signal.removeEventListener('abort', stop);
     modeleRevenu();
     verification?.abort();
+    ui.accord({ tourId: id, demande: null });
     arret();
     arretTrou();
     // Quelle que soit sa fin, plus rien ne bat sur la frise ; ses pensées ont leur texte entier.
@@ -443,11 +461,16 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
     ui.scrollToBottom();
   };
   if (tour.note) view.note.textContent = tour.note;
-  view.steps?.montrer(tour.etapes, tour.etape);
+  view.steps?.montrer(tour.etapes, etapeDite(tour));
   render();
   let verification = null,
     dernierePrise = null;
   const demander = async request => {
+    // Un accord qui attend (la page rechargée, le serveur relancé) : la zone de demande, au-dessus de la saisie.
+    if (request?.kind === 'accord') {
+      ui.accord({ tourId: id, talkId: conversationId, demande: request });
+      return;
+    }
     // The image of a character to check (the page reloaded, a second tab): checked in this Studio too.
     if (request?.verifier) {
       const fiche = request.verifier;
@@ -520,7 +543,8 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
         if (FINIS.includes(evenement.etat)) {
           view.steps?.finir(evenement.tour?.etapes);
           view.side?.montrer(evenement.tour?.bilan);
-        } else view.steps?.montrer(evenement.tour?.etapes, evenement.tour?.etape);
+        } else view.steps?.montrer(evenement.tour?.etapes, etapeDite({ ...evenement.tour, etat: evenement.etat }));
+        suivreLAccord(ui, { id, talkId: conversationId, etat: evenement.etat, tour: evenement.tour });
         // The verdict given elsewhere: the check here withdraws.
         if (evenement.etat !== 'attente') {
           verification?.abort();
@@ -552,6 +576,7 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
   } finally {
     signal?.removeEventListener('abort', stop);
     verification?.abort();
+    ui.accord({ tourId: id, demande: null });
     arret();
     arretTrou();
     view.steps?.finir();

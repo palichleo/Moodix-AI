@@ -555,6 +555,7 @@ codes! {
     AgentFilmSansDemande => "agent-film-sans-demande", 400;
     AgentOutilIndisponible => "agent-outil-indisponible", 502;
     AgentReglageInvalide => "agent-reglage-invalide", 400;
+    CapacitesToutesEteintes => "capacites-toutes-eteintes", 400;
     // La table des modèles, les choix de l'utilisateur et le garde-fou (lib/model-*.mjs).
     AgentUsageInconnu => "agent-usage-inconnu", 400;
     AgentModeleInconnu => "agent-modele-inconnu", 404;

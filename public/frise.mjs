@@ -17,9 +17,18 @@
 import { paragraphs } from './reflection.mjs';
 import { wholeWhenCut } from './help-tips.mjs';
 
-const NOMS = { pense: 'Pense', lit: 'Lit', attend: 'Attend', genere: 'Génère' };
+const NOMS = {
+  pense: 'Pense',
+  lit: 'Lit',
+  attend: 'Attend',
+  genere: 'Génère',
+  // Les étapes de l'agent (20/12) : chercher des fichiers, en écrire, lancer une commande.
+  cherche: 'Cherche',
+  ecrit: 'Écrit',
+  commande: 'Lance',
+};
 /** Le signe de chaque étape dans la liste (les symboles de index.html). */
-const SIGNES = { pense: 'idea', lit: 'doc', attend: 'clock', genere: 'image' };
+const SIGNES = { pense: 'idea', lit: 'doc', attend: 'clock', genere: 'image', cherche: 'search', ecrit: 'edit', commande: 'terminal' };
 
 /** Le nom d'une étape, comme la frise et la liste le disent. */
 export const nomDeLEtape = genre => NOMS[genre] ?? '';
@@ -79,8 +88,12 @@ export function regroupees(etapes) {
 /** Ce que l'étape fait, en peu de mots : « Krea 2 », « 4 × Krea 2 », « PRISE 1, PRISE 2 ». */
 export const resumeDit = etape => (etape.nombre > 1 ? `${etape.nombre} × ${etape.resume}`.trim() : etape.resume);
 
-/** Ce que vise l'étape montrée sur sa carte : une attente dit d'abord qui est attendu, « votre réponse · Krea 2 ». */
-export const cibleDite = etape => (etape.genre === 'attend' ? ['votre réponse', etape.resume].filter(Boolean).join(' · ') : resumeDit(etape));
+/**
+ * Ce que vise l'étape montrée sur sa carte : une attente dit d'abord qui est attendu, « votre réponse · Krea 2 » ;
+ * l'attente d'un accord de l'agent (`accord`), « votre accord · npm test ».
+ */
+export const cibleDite = etape =>
+  etape.genre === 'attend' ? [etape.accord ? 'votre accord' : 'votre réponse', etape.resume].filter(Boolean).join(' · ') : resumeDit(etape);
 
 /** La bulle d'un trait : « Génère · Krea 2 · 48 s ». Une pensée ne dit que son temps : son texte est sous la frise. */
 export const bulle = etape =>
@@ -279,7 +292,10 @@ export function frise({
       suivi = vivant = true;
       finies = lues(etapes);
       locales = [];
-      enCours = etape && NOMS[etape.genre] ? { genre: etape.genre, resume: etape.resume ?? '', depuis: now() - (Number(etape.ms) || 0) } : null;
+      enCours =
+        etape && NOMS[etape.genre]
+          ? { genre: etape.genre, resume: etape.resume ?? '', accord: etape.accord === true, depuis: now() - (Number(etape.ms) || 0) }
+          : null;
       battre();
       dessiner();
     },

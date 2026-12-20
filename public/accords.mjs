@@ -1,0 +1,136 @@
+/**
+ * La zone de demande d'accord (maquette « Moodix 2 », MdAsk, 20/12) : au-dessus de la saisie, quand Moodix AI veut
+ * lancer une commande, ou écrire hors du Workspace (ou sur tout l'ordinateur sans Workspace). Fond un peu plus clair,
+ * bord gauche ambre, la commande exacte en chasse fixe, coupée en fondu après 3 lignes (« … » la montre entière).
+ * Dans l'ordre : « Toujours autoriser… » (quand il existe), Refuser, Autoriser.
+ *
+ * La demande vient du serveur (l'attente du tour, `kind: 'accord'`) ; la réponse y repart (`tours/{id}/reponse`,
+ * `{accord: {id, choix}}`), et c'est le serveur seul qui retient un « toujours ». La saisie et « Arrêter » restent
+ * utilisables pendant l'attente : la zone ne prend jamais la main.
+ */
+
+/** Le titre de la demande. */
+export function titreDe(demande) {
+  if (demande?.genre === 'commande') return 'Autoriser cette commande ?';
+  if (demande?.lieu === 'partout') return 'Autoriser l’écriture sur tout l’ordinateur ?';
+  return 'Autoriser cette écriture ?';
+}
+
+/** Où la demande tombe, dit à côté du titre ; rien dans le Workspace. */
+export function lieuDit(demande) {
+  if (demande?.lieu === 'dehors') return 'Hors du Workspace';
+  if (demande?.lieu === 'partout') return demande.genre === 'commande' ? 'Sans Workspace' : 'Pour tout ce projet';
+  return '';
+}
+
+/** Le lien « Toujours autoriser… » : la commande courte nommée, une longue dite « cette commande ». */
+export function toujoursDit(demande) {
+  if (!demande?.toujours) return '';
+  if (demande.genre !== 'commande') return 'Toujours autoriser hors du Workspace';
+  const commande = String(demande.detail ?? '');
+  return commande.length <= 32 && !commande.includes('\n') ? `Toujours autoriser « ${commande} »` : 'Toujours autoriser cette commande';
+}
+
+/**
+ * La zone. `racine` : l'élément vide posé au-dessus de la saisie ; `repondre(tourId, id, choix)` envoie la réponse ;
+ * `montree(talkId)` dit si la conversation `talkId` est à l'écran ; `notice` dit une erreur.
+ */
+export function zoneDAccord({ racine, node, repondre, montree = () => true, notice = () => {} }) {
+  /** La demande en cours : `{tourId, talkId, demande}` ; rien quand le tour n'attend pas d'accord. */
+  let enCours = null,
+    envoi = false;
+  racine.hidden = true;
+  racine.setAttribute('role', 'alertdialog');
+
+  function dessiner() {
+    const voir = Boolean(enCours) && montree(enCours.talkId);
+    racine.hidden = !voir;
+    if (!voir) {
+      racine.replaceChildren();
+      return;
+    }
+    const { demande } = enCours;
+    const titre = node('span', 'agent-ask-title', titreDe(demande));
+    racine.setAttribute('aria-label', titreDe(demande));
+    const haut = node('div', 'agent-ask-head');
+    haut.append(titre);
+    const lieu = lieuDit(demande);
+    if (lieu) haut.append(node('span', 'agent-ask-place', lieu));
+    haut.append(node('span', 'agent-ask-space'));
+    const toujours = toujoursDit(demande);
+    if (toujours) {
+      const lien = node('button', 'agent-ask-always', toujours);
+      lien.type = 'button';
+      lien.title = 'Retenu pour ce projet, dans toutes ses conversations';
+      lien.onclick = () => choisir('always');
+      haut.append(lien);
+    }
+    const refuser = node('button', 'secondary agent-ask-deny', 'Refuser');
+    refuser.type = 'button';
+    refuser.onclick = () => choisir('deny');
+    const autoriser = node('button', 'primary agent-ask-allow', 'Autoriser');
+    autoriser.type = 'button';
+    autoriser.onclick = () => choisir('allow');
+    if (demande.unique) autoriser.title = 'Retenu pour ce projet, dans toutes ses conversations';
+    haut.append(refuser, autoriser);
+    for (const bouton of haut.querySelectorAll('button')) bouton.disabled = envoi;
+    const code = node('div', 'agent-ask-code');
+    const texte = node('div', 'agent-ask-text', String(demande.detail ?? ''));
+    code.append(texte);
+    racine.replaceChildren(haut, code);
+    // Plus de 3 lignes : coupée en fondu, « … » la montre entière, sur place.
+    const entiere = () => {
+      if (texte.scrollHeight <= texte.clientHeight + 1) return;
+      code.classList.add('is-cut');
+      const plus = node('button', 'agent-ask-more', '…');
+      plus.type = 'button';
+      plus.setAttribute('aria-label', demande.genre === 'commande' ? 'Voir toute la commande' : 'Voir tout le chemin');
+      plus.title = plus.getAttribute('aria-label');
+      plus.onclick = () => {
+        code.classList.remove('is-cut');
+        code.classList.add('is-whole');
+        plus.remove();
+      };
+      code.append(plus);
+    };
+    globalThis.requestAnimationFrame?.(entiere) ?? entiere();
+  }
+
+  async function choisir(choix) {
+    if (!enCours || envoi) return;
+    const { tourId, demande } = enCours;
+    envoi = true;
+    dessiner();
+    try {
+      await repondre(tourId, demande.id, choix);
+    } catch (error) {
+      envoi = false;
+      notice(error?.message ?? String(error));
+      dessiner();
+    }
+  }
+
+  return {
+    /** Le tour `tourId` attend l'accord `demande` (une même demande redite ne redessine rien). */
+    montrer({ tourId, talkId, demande }) {
+      if (demande?.kind !== 'accord') return;
+      if (enCours?.tourId === tourId && enCours.demande.id === demande.id) return;
+      enCours = { tourId, talkId, demande };
+      envoi = false;
+      dessiner();
+    },
+    /** Le tour `tourId` n'attend plus d'accord (répondu ici ou ailleurs, arrêté, fini) ; sans tour : toute demande. */
+    retirer(tourId) {
+      if (!enCours || (tourId && enCours.tourId !== tourId)) return;
+      enCours = null;
+      envoi = false;
+      dessiner();
+    },
+    /** La conversation à l'écran a changé : la zone suit. */
+    suivre() {
+      if (enCours) dessiner();
+    },
+    /** Ce qui est demandé maintenant (les essais). */
+    enCours: () => enCours,
+  };
+}

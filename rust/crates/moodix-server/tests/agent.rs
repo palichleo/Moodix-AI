@@ -108,7 +108,7 @@ async fn le_workspace_d_un_projet_se_choisit_se_garde_et_se_retire() {
     let vue = lire(&lance, &format!("/api/agent?project={projet}")).await.json();
     assert_eq!(
         vue,
-        json!({"agent": false, "workspace": null, "accords": "demander", "retenus": []})
+        json!({"agent": false, "creation": true, "workspace": null, "accords": "demander", "retenus": []})
     );
     let choisi = poster(
         &lance,
@@ -226,5 +226,49 @@ async fn une_reponse_d_accord_mal_formee_est_refusee_avant_d_aller_au_tour() {
     // Bien formée, elle va au tour : ici, il n'existe pas.
     let reponse = poster(&lance, route, json!({"accord": {"id": "q", "choix": "allow"}})).await;
     assert_eq!(reponse.statut, 404);
+    arreter(lance).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn creation_et_agent_s_allument_seuls_et_l_une_des_deux_reste_toujours() {
+    let donnees = tempfile::tempdir().unwrap();
+    let (lance, _public) = lancer_sur(donnees.path()).await;
+    // Par défaut : la Création allumée, l'Agent éteint.
+    let vue = lire(&lance, "/api/agent").await.json();
+    assert_eq!(
+        (vue["creation"].clone(), vue["agent"].clone()),
+        (json!(true), json!(false))
+    );
+    let vue = poster(&lance, "/api/agent/settings", json!({"agent": true}))
+        .await
+        .json();
+    assert_eq!(vue["agent"], true);
+    let vue = poster(&lance, "/api/agent/settings", json!({"creation": false}))
+        .await
+        .json();
+    assert_eq!(
+        (vue["creation"].clone(), vue["agent"].clone()),
+        (json!(false), json!(true))
+    );
+    // Les deux éteintes : refusé, rien ne change.
+    let refuse = poster(&lance, "/api/agent/settings", json!({"agent": false})).await;
+    assert_eq!(refuse.statut, 400);
+    assert_eq!(refuse.json()["code"], "capacites-toutes-eteintes");
+    assert_eq!(lire(&lance, "/api/agent").await.json()["agent"], true);
+    let faux = poster(&lance, "/api/agent/settings", json!({"creation": "non"})).await;
+    assert_eq!(faux.statut, 400);
+    let vue = poster(&lance, "/api/agent/settings", json!({"creation": true, "agent": false}))
+        .await
+        .json();
+    assert_eq!(
+        (vue["creation"].clone(), vue["agent"].clone()),
+        (json!(true), json!(false))
+    );
+    // Le coût de l'Agent est estimé sur ses outils et ses consignes ; celui de la Création, sans modèle choisi, n'est
+    // pas calculable ici.
+    let couts = lire(&lance, "/api/agent/couts").await.json();
+    let agent = couts["agent"].as_u64().unwrap();
+    assert!((500..=5000).contains(&agent), "{couts}");
+    assert_eq!(agent % 100, 0);
     arreter(lance).await;
 }

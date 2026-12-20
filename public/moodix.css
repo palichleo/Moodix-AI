@@ -15851,7 +15851,7 @@ body:not([data-view='chat']) .chat-chapters {
 .model-menu-heading {
   padding: 12px 10px 6px;
   color: var(--text-3);
-  font: 500 11px/1 var(--font-ui);
+  font: 500 12px/1 var(--font-ui);
   letter-spacing: 2px;
   text-transform: uppercase;
 }
@@ -28381,4 +28381,304 @@ body:not([data-view='studio'], [data-view='library'], [data-take]) #top #top-age
 }
 :root[data-motion='fige'] #original-dialog .media-live {
   animation-play-state: paused;
+}
+
+/* ------------------------------------------------------------------ l'agent (20/12, maquette « Moodix 2 ») */
+/* La zone de demande d'accord (accords.mjs, MdAsk) : au-dessus de la saisie, un fond un peu plus clair, le bord gauche
+   ambre de 2 px, la commande exacte en chasse fixe, coupée en fondu après 3 lignes. */
+.agent-ask {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0 0 10px;
+  padding: 10px 14px 12px 18px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-left: 2px solid #e2a446;
+  border-radius: 2px;
+  background: #2a2622;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5);
+  color: #ecebe8;
+  font: 400 13.5px/1.4 var(--font-ui);
+}
+.agent-ask[hidden] {
+  display: none;
+}
+.agent-ask-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+}
+.agent-ask-title {
+  flex: none;
+  color: #cfccc6;
+  font-size: 13px;
+}
+.agent-ask-place {
+  flex: none;
+  margin-left: 6px;
+  color: #e2a446;
+  font-size: 13px;
+}
+.agent-ask-space {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.agent-ask-always {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 280px;
+  height: 30px;
+  margin-right: 8px;
+  padding: 0 4px;
+  overflow: hidden;
+  border: 0;
+  background: none;
+  color: #a9a6a0;
+  font: 400 13.5px/30px var(--font-ui);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agent-ask-always:is(:hover, :focus-visible):enabled {
+  color: #ecebe8;
+  text-decoration: underline;
+}
+.agent-ask-head > :is(.agent-ask-deny, .agent-ask-allow) {
+  flex: none;
+  height: 30px;
+  min-height: 0;
+  padding: 0 14px;
+  border-radius: 2px;
+  font: 400 13.5px/1 var(--font-ui);
+}
+.agent-ask-head > .agent-ask-allow {
+  padding: 0 16px;
+  border: 0;
+  background: #ecebe8;
+  color: #0c0b0a;
+  font-weight: 500;
+}
+.agent-ask-code {
+  position: relative;
+  margin-top: 6px;
+}
+.agent-ask-text {
+  display: -webkit-box;
+  max-height: 66px;
+  overflow: hidden;
+  color: #ecebe8;
+  font: 400 13.5px/22px 'JetBrains Mono', Consolas, monospace;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.agent-ask-code.is-cut .agent-ask-text {
+  -webkit-mask-image: linear-gradient(180deg, #000 60%, transparent);
+  mask-image: linear-gradient(180deg, #000 60%, transparent);
+}
+/* Entière : elle défile dans son bloc, la page jamais. */
+.agent-ask-code.is-whole .agent-ask-text {
+  display: block;
+  max-height: 30vh;
+  overflow-y: auto;
+  -webkit-line-clamp: none;
+}
+.agent-ask-more {
+  position: absolute;
+  right: 0;
+  bottom: 2px;
+  height: 20px;
+  min-height: 0;
+  padding: 0 6px;
+  border: 0;
+  background: rgba(255, 255, 255, 0.07);
+  color: #cfccc6;
+  font: 400 12px/20px var(--font-ui);
+}
+
+/* La puce Workspace dans la saisie (workspace.mjs, MdComposer) : le dossier, son signe, un chevron ; jamais grisée.
+   Sans Workspace, « Workspace » en gris. */
+#chat-form #workspace-choice {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 180px;
+  height: 30px;
+  min-height: 0;
+  margin-left: 4px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  color: #d6d2cc;
+  font: 400 13px/1 var(--font-ui);
+}
+#chat-form #workspace-choice[hidden] {
+  display: none;
+}
+#chat-form #workspace-choice > svg:first-child {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--grey-2, #8b8891);
+}
+#chat-form #workspace-choice .workspace-choice-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#chat-form #workspace-choice.is-none .workspace-choice-text {
+  color: var(--grey-2, #8b8891);
+}
+#chat-form #workspace-choice.is-missing > svg:first-child {
+  color: #e2a446;
+}
+#chat-form #workspace-choice .model-choice-chevron {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  color: var(--grey-2, #8b8891);
+  stroke-width: 2;
+  transform: rotate(90deg);
+}
+#chat-form #workspace-choice:hover {
+  background: rgba(238, 232, 222, 0.06);
+}
+#chat-form #workspace-choice[aria-expanded='true'] {
+  background: rgba(238, 232, 222, 0.12);
+}
+/* Le petit chat du Studio reste minimal : pas de puce. */
+html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel
+  #workspace-choice {
+  display: none;
+}
+/* Son menu : le verre des menus, 300 px. */
+#workspace-menu.workspace-menu {
+  display: flex;
+  flex-direction: column;
+  width: min(300px, calc(100vw - 16px));
+  max-height: min(420px, calc(100vh - 16px));
+  padding: 6px;
+  overflow-y: auto;
+  border-radius: 3px;
+}
+#workspace-menu.workspace-menu[hidden] {
+  display: none;
+}
+.workspace-menu-head {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px 10px;
+}
+.workspace-menu-name {
+  color: #ecebe8;
+  font: 500 13.5px/1.3 var(--font-ui);
+}
+.workspace-menu-path {
+  overflow: hidden;
+  color: var(--grey-2, #8b8891);
+  font: 400 12px/1.3 var(--font-ui);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.workspace-menu-missing {
+  color: #e2a446;
+  font: 400 12px/1.3 var(--font-ui);
+}
+.workspace-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 32px;
+  min-height: 0;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 2px;
+  background: none;
+  color: #d6d2cc;
+  font: 400 13px/1 var(--font-ui);
+  text-align: left;
+}
+.workspace-menu-item > svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--grey-2, #8b8891);
+}
+.workspace-menu-item:is(:hover, :focus-visible):enabled {
+  background: rgba(238, 232, 222, 0.08);
+}
+.workspace-menu-note {
+  margin: 6px 10px 4px;
+  color: var(--grey-2, #8b8891);
+  font: 400 12px/1.4 var(--font-ui);
+}
+.workspace-menu-section {
+  margin: 10px 10px 4px;
+  color: var(--text-3);
+  font: 500 12px/1 var(--font-ui);
+  letter-spacing: 2px;
+  text-transform: uppercase;
+}
+.workspace-menu-accords {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.workspace-menu-accord {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 4px 0 10px;
+  color: #d6d2cc;
+  font: 400 12.5px/1.3 var(--font-ui);
+}
+.workspace-menu-accord > span {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.workspace-menu-command {
+  font-family: 'JetBrains Mono', Consolas, monospace;
+}
+.workspace-menu-forget {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--grey-2, #8b8891);
+}
+.workspace-menu-forget > svg {
+  width: 12px;
+  height: 12px;
+}
+.workspace-menu-forget:is(:hover, :focus-visible):enabled {
+  color: #ecebe8;
+}
+
+/* Agent seul : le petit chat du Studio dit que Moodix AI ne peut pas créer (jamais dans le Chat). */
+.agent-only-note {
+  display: none;
+}
+html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'][data-agent-only] #chat-panel#chat-panel
+  .agent-only-note {
+  display: block;
+  margin: 0 0 8px;
+  padding: 8px 12px;
+  border-left: 2px solid #e2a446;
+  background: rgba(226, 164, 70, 0.08);
+  color: #cfccc6;
+  font: 400 12.5px/1.4 var(--font-ui);
 }

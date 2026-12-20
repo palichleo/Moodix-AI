@@ -448,6 +448,7 @@
 "agent-film-sans-demande" = "request doit dire le film demandé, dans les mots de l’utilisateur."
 "agent-outil-indisponible" = "Le moteur a demandé un outil indisponible."
 "agent-reglage-invalide" = "Ce réglage de l’agent n’est pas valide."
+"capacites-toutes-eteintes" = "Gardez au moins une capacité allumée : Création ou Agent."
 "agent-usage-inconnu" = "Usage inconnu."
 "agent-modele-inconnu" = "Modèle inconnu."
 "agent-mots-trop-longs" = "Le texte tient en {max} caractères."

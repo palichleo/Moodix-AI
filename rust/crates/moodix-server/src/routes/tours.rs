@@ -502,9 +502,11 @@ impl Modeles for ModelesDuServeur {
 }
 
 /// Ce que le catalogue des créations donne aux outils du chat : les workflows, les réglages de la génération, la
-/// table des modèles quand l'utilisateur a choisi quelque chose.
-async fn catalogue_du_chat(etat: &Etat) -> Result<CatalogueDuChat, Probleme> {
+/// table des modèles quand l'utilisateur a choisi quelque chose ; rien d'offert quand la Création est éteinte.
+pub(crate) async fn catalogue_du_chat(etat: &Etat) -> Result<CatalogueDuChat, Probleme> {
     let generation = crate::routes::catalogue::reglages_de_la_generation(etat).await?;
+    // La capacité Création éteinte (Paramètres) : aucun outil de création n'est offert au modèle du chat.
+    let creation = outils_d_agent::creation_allumee(reglages::lire(&etat.base, Cle::Agent).await?.as_ref());
     let workflows = crate::routes::catalogue::liste_actuelle(etat).await?;
     // Rien de choisi et aucun compte cloud qui crée (`#idle`) : les outils restent ceux d'avant. Sinon la table telle
     // que les catalogues la gardent, sans attendre le réseau (`state({ wait: false })`).
@@ -520,7 +522,7 @@ async fn catalogue_du_chat(etat: &Etat) -> Result<CatalogueDuChat, Probleme> {
     Ok(CatalogueDuChat {
         workflows,
         familles: etat.modeles.familles.clone(),
-        offertes: generation.get("enabled") != Some(&Value::Bool(false)),
+        offertes: creation && generation.get("enabled") != Some(&Value::Bool(false)),
         tours_max: generation.get("maxIterations").and_then(Value::as_i64).unwrap_or(10),
         table,
     })

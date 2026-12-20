@@ -242,12 +242,17 @@ function codeRanges(text, open) {
   return ranges;
 }
 
+/** (20/12) Les outils de l'agent (moodix-outils) : leur résultat est un texte pour le modèle, leurs étapes le disent. */
+export const AGENT_TOOLS = Object.freeze(['read', 'glob', 'grep', 'edit', 'write', 'shell']);
+
 /**
  * One line for a tool call that left nothing to show, from the call and its saved result; empty
  * when the result is shown as a media, or when the model explains itself in its next message.
  */
 export function callNote(call, result) {
   const name = call?.function?.name ?? '';
+  // Un appel de l'agent ne laisse pas de ligne : ce n'est pas une génération, sa frise dit ce qu'il a fait.
+  if (AGENT_TOOLS.includes(name)) return '';
   let data = null;
   try {
     if (result?.role === 'tool' && result.tool_call_id === call.id) data = JSON.parse(result.content);

@@ -334,6 +334,13 @@ le Workspace est celui du projet, `projets.workspace`, choisi par `POST /api/age
   `Reponse::Accord` sur `reponses` (`POST /api/tours/{id}/reponse`, `{accord: {id, choix: allow | deny | always}}`).
   Une réponse à une autre demande est refusée (409). L'étape en cours devient « attend » (la commande, ou le
   fichier), puis reprend. Arrêté : rien n'est lancé ; le serveur arrêté : l'appel reçoit « resté sans suite ».
+- Les deux capacités (réglage `agent` : `allume`, `creation`, au moins une à vrai ; `POST /api/agent/settings`) : la
+  Création éteinte, aucun outil de création n'est offert au chat (`catalogue_du_chat`, `offertes`) ; le Studio reste.
+  `GET /api/agent/couts` estime ce que chacune ajoute à une demande (ses outils et consignes, quatre caractères par
+  jeton, à la centaine), sans modèle.
+- La page (`public/accords.mjs`, `public/workspace.mjs`, `tours.mjs`) : la zone de demande au-dessus de la saisie suit
+  l'attente du tour (`etat`, `attente.kind === 'accord'`) ; la puce Workspace n'est montrée qu'Agent allumé, jamais
+  grisée ; Agent seul, le petit chat du Studio le dit (`body[data-agent-only]`).
 - Les étapes d'un appel d'agent : `lit`, `cherche`, `ecrit`, `commande` (`moodix-store/src/etapes.rs`).
 - L'historique garde jusqu'à 8 appels par message et les noms des outils d'agent (`messages::OUTILS_D_AGENT`).
 

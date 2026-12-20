@@ -55,6 +55,8 @@ import { setupRemoteModels } from './remote-llm-ui.mjs';
 import { computeNames, linesThatHold, listPage, localLine } from './llm-lines.mjs';
 import { setupLlmAdd } from './llm-add.mjs';
 import { setupModelChoice, thinkingLevel } from './model-choice.mjs';
+import { zoneDAccord } from './accords.mjs';
+import { setupWorkspace } from './workspace.mjs';
 import { setupPromptExamples } from './prompt-examples.mjs';
 import { missingFileCard } from './missing-file.mjs';
 import { askMenu, setupGlassSelects } from './glass-menu.mjs';
@@ -1334,6 +1336,12 @@ function updatePanel(step, text = '') {
 function updateControls() {
   const s = state.status;
   projectUI.sync();
+  // (20/12) L'agent : la demande d'accord suit la conversation montrée, la puce Workspace le projet montré.
+  state.agentAsk?.suivre();
+  if (state.workspace && state.agentReadFor !== (state.projectId || 'inbox')) {
+    state.agentReadFor = state.projectId || 'inbox';
+    void state.workspace.lire();
+  }
   if (state.placeAsked) goAsked();
   // (0.6.602) The pill of the conversation says what goes on now.
   state.corner?.say();
@@ -4905,6 +4913,10 @@ async function creationOfTurn({ view, request, tourId, talkId, signal, fromStudi
  */
 const toursUI = {
   creation: args => creationOfTurn(args),
+  // (20/12) La zone de demande d'accord de l'agent, au-dessus de la saisie (accords.mjs) : montrée pour la demande du
+  // tour `tourId`, retirée quand il n'en a plus (`demande` vide).
+  accord: ({ tourId, talkId, demande }) =>
+    demande ? state.agentAsk?.montrer({ tourId, talkId, demande }) : state.agentAsk?.retirer(tourId),
   /**
    * A step of the application itself in a turn (the image of a character, then the replacement with it), shown as
    * a new take. The server leads the turn and reports any failure.
@@ -6779,6 +6791,80 @@ state.modelChoice = setupModelChoice({
   },
   notice,
 });
+// (20/12, maquette « Moodix 2 ») L'agent : la zone de demande d'accord, la puce Workspace de la saisie, les deux
+// capacités et le réglage général des accords dans Paramètres › Moodix AI. Le serveur garde tout (/api/agent).
+state.agentAsk = zoneDAccord({
+  racine: $('agent-ask'),
+  node,
+  repondre: (tourId, id, choix) => api(`tours/${tourId}/reponse`, { accord: { id, choix } }),
+  montree: talkId => shownHere(talkId),
+  notice,
+});
+state.workspace = setupWorkspace({
+  $,
+  api,
+  node,
+  icon,
+  getProject: () => state.projectId || 'inbox',
+  notice,
+  onChange: vue => agentChanged(vue),
+});
+/** Ce que le serveur dit de l'agent : les Paramètres et le petit chat du Studio le suivent. */
+function agentChanged(vue) {
+  if (!vue) return;
+  state.agent = vue;
+  // Agent seul : le petit chat du Studio dit que Moodix AI ne peut pas créer (moodix.css).
+  document.body.toggleAttribute('data-agent-only', vue.agent === true && vue.creation === false);
+  paintCapacities();
+}
+/** Le coût d'une capacité, dans sa bulle : « Environ 8 000 jetons à chaque message. » */
+const costWords = tokens => (Number.isFinite(tokens) && tokens > 0 ? `Environ ${tokens.toLocaleString('fr-FR')} jetons à chaque message.` : '');
+function paintCapacities() {
+  const vue = state.agent;
+  if (!vue) return;
+  const creation = vue.creation !== false,
+    agent = vue.agent === true,
+    couts = state.agentCosts ?? {};
+  $('capacity-creation').checked = creation;
+  $('capacity-agent').checked = agent;
+  // L'une des deux reste allumée : la seule allumée est grisée, avec sa raison.
+  const last = 'Gardez au moins une capacité allumée.';
+  $('capacity-creation').disabled = creation && !agent;
+  $('capacity-agent').disabled = agent && !creation;
+  $('capacity-creation-label').title = creation && !agent ? last : costWords(couts.creation);
+  $('capacity-agent-label').title = agent && !creation ? last : costWords(couts.agent);
+  const accords = $('agent-accords');
+  accords.value = vue.accords ?? 'demander';
+  accords.disabled = !agent;
+  // (Le titre fait redessiner la liste de verre, sa valeur comprise.)
+  accords.title = agent ? '' : 'Allumez Agent pour vous en servir.';
+  accords.setAttribute('data-tip', accords.title);
+}
+async function changeAgent(body) {
+  try {
+    agentChanged(await (await api('agent/settings', { ...body, project: state.projectId || 'inbox' })).json());
+    void state.workspace.lire();
+  } catch (error) {
+    notice(error.message);
+    paintCapacities();
+  }
+}
+$('capacity-creation').onchange = () => void changeAgent({ creation: $('capacity-creation').checked });
+$('capacity-agent').onchange = () => void changeAgent({ agent: $('capacity-agent').checked });
+$('agent-accords').onchange = () => void changeAgent({ accords: $('agent-accords').value });
+// Ce que chaque capacité coûte, et ce que le serveur garde de l'agent : relus à chaque ouverture des Paramètres (le
+// coût dépend du modèle choisi).
+globalThis.MutationObserver && new MutationObserver(() => {
+  if (!$('settings').open) return;
+  void state.workspace.lire();
+  void api('agent/couts')
+    .then(response => response.json())
+    .then(couts => {
+      state.agentCosts = couts;
+      paintCapacities();
+    })
+    .catch(() => {});
+}).observe($('settings'), { attributes: true, attributeFilter: ['open'] });
 /**
  * The library (the Pellicule since 0.6.0), a page of its own outside a conversation: every creation,
  * those of one project (`project`) or of every one. The conversation is kept first.

@@ -23,8 +23,13 @@ pub(crate) fn allumee(reglage: Option<&Value>) -> bool {
     reglage.and_then(|reglage| reglage.get("allume")) == Some(&Value::Bool(true))
 }
 
+/// La capacité Création est allumée : sauf `{"creation": false}` dans le réglage `agent` (allumée par défaut).
+pub(crate) fn creation_allumee(reglage: Option<&Value>) -> bool {
+    reglage.and_then(|reglage| reglage.get("creation")) != Some(&Value::Bool(false))
+}
+
 /// Le dossier d'où partent les chemins relatifs sans Workspace : celui de l'utilisateur.
-fn depart(etat: &Etat) -> PathBuf {
+pub(crate) fn depart(etat: &Etat) -> PathBuf {
     std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
         .map(PathBuf::from)
         .filter(|dossier| dossier.is_dir())
@@ -99,5 +104,9 @@ mod essais {
         assert!(!allumee(Some(&json!({"allume": false}))));
         assert!(!allumee(Some(&json!({"allume": "oui"}))));
         assert!(allumee(Some(&json!({"allume": true}))));
+        // La Création, elle, est allumée tant qu'elle n'est pas éteinte exprès.
+        assert!(creation_allumee(None));
+        assert!(creation_allumee(Some(&json!({"allume": true}))));
+        assert!(!creation_allumee(Some(&json!({"creation": false}))));
     }
 }

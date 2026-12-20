@@ -177,6 +177,9 @@ async function settingsUI({
     setupModelChoice: () => ({ render() {}, refresh: async () => {} }),
     // (20/12) The chapters of the conversation (chapitres.mjs): nothing of these tests.
     chapitres: ({ node }) => ({ element: node('nav', 'chat-chapters') }),
+    // (20/12) The agent: its zone of approval and its Workspace chip (accords.mjs, workspace.mjs): nothing of these tests.
+    zoneDAccord: () => ({ montrer() {}, retirer() {}, suivre() {} }),
+    setupWorkspace: () => ({ lire: async () => {}, vue: () => null, fermer() {} }),
     setupRemoteModels: () => ({
       load: async () => ({}),
       rows: () => [],
