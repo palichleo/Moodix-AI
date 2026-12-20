@@ -1060,7 +1060,7 @@ impl Conduite {
                 Err(probleme) if crate::compaction::depassement::depasse(&probleme) => {
                     tracing::warn!("Contexte dépassé : {}", probleme.texte());
                     self.passages -= 1;
-                    if self.force || !self.alleger_de_force(budget).await? {
+                    if self.force || !self.alleger_de_force(budget, vue.local).await? {
                         return Err(Probleme::new(Code::CompactionImpossible).into());
                     }
                     self.force = true;
@@ -1079,7 +1079,7 @@ impl Conduite {
             if let Some(taille) = sortie.trop_plein {
                 self.passages -= 1;
                 if let Some(budget) = budget {
-                    self.alleger(taille, budget).await?;
+                    self.alleger(taille, budget, vue.local).await?;
                 }
                 continue;
             }

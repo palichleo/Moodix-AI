@@ -7,13 +7,15 @@
 //! - `budget` : la place, le seuil où l'on allège et la cible ;
 //! - `vue` : la conversation telle que le modèle la relit, ce que chaque message garde de son allègement appliqué ;
 //! - `alleger` : l'arbre d'un allègement, niveau par niveau (`niveau_un` : ce qui ne perd rien ; `niveau_deux` : les
-//!   vieux résultats d'outils), sur les appels de la conversation (`groupes`).
+//!   vieux résultats d'outils ; `niveau_trois` : les réflexions des anciennes réponses), sur les appels de la
+//!   conversation (`groupes`).
 
 pub mod alleger;
 pub mod budget;
 pub mod estimation;
 pub mod groupes;
 pub mod niveau_deux;
+pub mod niveau_trois;
 pub mod niveau_un;
 pub mod suivi;
 pub mod vue;

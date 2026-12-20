@@ -1515,3 +1515,60 @@ async fn une_place_qui_se_remplit_en_un_passage_deux_fois_de_suite_arrete_le_tou
     // Deux allègements faits, le troisième ne l'est pas : le tour s'arrête et le dit.
     assert_eq!(etapes_allege(&messages(&monde).await).len(), 2);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn les_reflexions_des_anciennes_reponses_partent_quand_il_ne_reste_qu_elles() {
+    // Ce que la demande a de fixe, l'Agent éteint (une conversation de création sans outil d'agent).
+    let essai = monde_a_fenetre(vec![vec![texte("Oui."), fin("stop")]], None, false);
+    un_tour(&essai, "Bonjour.").await;
+    let fixe = moodix_agent::compaction::estimation::fixe(&essai.modele.recus.lock().unwrap()[0]);
+    let monde = monde_a_fenetre(
+        vec![vec![texte("La nuit tombe."), fin("stop")]],
+        Some(fixe + 6_000 + 4_096),
+        false,
+    );
+    let longue = "Je réfléchis longuement à la lumière du phare. ".repeat(250);
+    let dossier = monde.services.historique_dossier.clone();
+    let gardee = json!([
+        {"role": "user", "content": "Un phare."},
+        {"role": "assistant", "content": "Voici un phare.", "reasoning_content": longue},
+        {"role": "user", "content": "Plus sombre."},
+        {"role": "assistant", "content": "Plus sombre.", "reasoning_content": longue},
+    ]);
+    monde
+        .services
+        .base
+        .faire(move |connexion| {
+            let mut entree = Map::new();
+            entree.insert("id".into(), json!(CONVERSATION));
+            entree.insert("messages".into(), gardee);
+            entree.insert("projectId".into(), json!("inbox"));
+            moodix_store::conversations::enregistrer(
+                connexion,
+                &dossier,
+                &entree,
+                &moodix_store::conversations::Options::default(),
+            )
+            .map(|_| ())
+        })
+        .await
+        .unwrap();
+    let fini = un_tour_qui_finit(&monde, "Et la nuit ?").await;
+    assert_eq!(fini["etat"], "fini", "{fini}");
+    let recus = monde.modele.recus.lock().unwrap().clone();
+    assert_eq!(recus.len(), 1);
+    let lus = recus[0]["messages"].as_array().unwrap();
+    // Les anciennes réflexions ne sont plus relues ; les réponses et vos messages, si.
+    assert!(lus.iter().all(|m| m.get("reasoning_content").is_none()), "{lus:?}");
+    assert_eq!(lus[2]["content"], "Voici un phare.");
+    assert_eq!(lus[3]["content"], "Plus sombre.");
+    let gardes = messages(&monde).await;
+    assert_eq!(gardes[1]["reasoning_content"], longue);
+    let etapes = etapes_allege(&gardes);
+    assert_eq!(etapes.len(), 1);
+    assert!(
+        etapes[0]["resume"].as_str().unwrap().contains("réflexion"),
+        "{}",
+        etapes[0]
+    );
+}

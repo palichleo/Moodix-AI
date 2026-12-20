@@ -1,6 +1,6 @@
 //! L'arbre d'un allègement : le niveau 1 en entier, toujours ; puis les niveaux suivants seulement tant que la
-//! demande dépasse la cible. Ce qui est rendu, ce sont les marques à poser sur les messages : la conversation n'est
-//! jamais touchée ici.
+//! demande dépasse la cible (2 : les vieux résultats d'outils ; 3 : les réflexions des anciennes réponses). Ce qui
+//! est rendu, ce sont les marques à poser sur les messages : la conversation n'est jamais touchée ici.
 
 use serde_json::Value;
 
@@ -9,6 +9,7 @@ use moodix_store::allege::Allege;
 use super::estimation;
 use super::groupes::passage_en_cours;
 use super::niveau_deux::niveau_deux;
+use super::niveau_trois::niveau_trois;
 use super::niveau_un::niveau_un;
 
 /// Ce qu'il faut pour alléger.
@@ -22,6 +23,8 @@ pub struct Entree<'a> {
     pub effacables: &'a [String],
     /// Une estimation corrigée par ce que le modèle a compté.
     pub corrige: &'a dyn Fn(u64) -> u64,
+    /// Le modèle relit les réflexions passées (un modèle local) : le niveau 3 peut les retirer.
+    pub reflexions: bool,
 }
 
 /// Un allègement : les marques à poser, la taille attendue après, ce qui a été retiré par niveau.
@@ -33,6 +36,7 @@ pub struct Allegement {
     pub lectures: usize,
     pub images: usize,
     pub resultats: usize,
+    pub reflexions: usize,
 }
 
 impl Allegement {
@@ -81,6 +85,12 @@ pub fn alleger(entree: &Entree<'_>) -> Allegement {
         fait.apres = fait.apres.saturating_sub(deux.gagne);
         fait.resultats = deux.marques.len();
         fait.marques.extend(deux.marques);
+    }
+    if fait.apres > entree.cible && entree.reflexions {
+        let trois = niveau_trois(messages, fait.apres - entree.cible, entree.corrige);
+        fait.apres = fait.apres.saturating_sub(trois.gagne);
+        fait.reflexions = trois.marques.len();
+        fait.marques.extend(trois.marques);
     }
     fait.marques.sort_by_key(|(rang, _)| *rang);
     fait

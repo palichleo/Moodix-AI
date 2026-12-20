@@ -60,6 +60,7 @@ fn le_niveau_1_suffit_alors_rien_d_autre_ne_part() {
         cible: taille - 500,
         effacables: &effacables(),
         corrige: &tel_quel,
+        reflexions: true,
     });
     assert_eq!(fait.marques.len(), 1);
     assert_eq!(fait.marques[0].0, 3);
@@ -78,6 +79,7 @@ fn le_niveau_1_part_toujours_en_entier_puis_le_niveau_2_jusqu_a_la_cible() {
         cible: taille - 1_500,
         effacables: &effacables(),
         corrige: &tel_quel,
+        reflexions: true,
     });
     let rangs: Vec<usize> = fait.marques.iter().map(|(rang, _)| *rang).collect();
     // La lecture couverte (niveau 1), puis le plus vieux résultat qui reste (la recherche) ; jamais la commande en
@@ -111,7 +113,42 @@ fn rien_a_alleger_ne_pose_rien() {
         cible: 10,
         effacables: &effacables(),
         corrige: &tel_quel,
+        reflexions: true,
     });
     assert!(fait.vide());
     assert_eq!(fait.apres, 50_000);
+}
+
+#[test]
+fn les_reflexions_d_avant_partent_apres_les_resultats_et_seulement_pour_un_modele_local() {
+    let longue = "Je réfléchis longuement. ".repeat(300);
+    let mut messages = tache();
+    messages[8]["reasoning_content"] = json!(longue);
+    messages.push(json!({"role": "assistant", "content": "Les essais passent.", "reasoning_content": longue}));
+    messages.push(json!({"role": "user", "content": "Merci."}));
+    let taille = estimation::messages(&messages);
+    let liste = effacables();
+    let entree = |reflexions: bool| Entree {
+        messages: &messages,
+        taille,
+        cible: taille - 8_000,
+        effacables: &liste,
+        corrige: &tel_quel,
+        reflexions,
+    };
+    // Local : la lecture couverte, les vieux résultats, puis les réflexions d'avant le dernier message, la plus
+    // ancienne d'abord.
+    let local = alleger(&entree(true));
+    assert_eq!((local.lectures, local.resultats, local.reflexions), (1, 3, 2));
+    let reflechies: Vec<usize> = local
+        .marques
+        .iter()
+        .filter(|(_, marque)| marque.sans_reflexion)
+        .map(|(rang, _)| *rang)
+        .collect();
+    assert_eq!(reflechies, vec![8, 12]);
+    // Un modèle distant ne relit pas les réflexions : rien à gagner là.
+    let distant = alleger(&entree(false));
+    assert_eq!(distant.reflexions, 0);
+    assert!(distant.marques.iter().all(|(_, marque)| !marque.sans_reflexion));
 }

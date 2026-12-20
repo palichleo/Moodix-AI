@@ -41,6 +41,7 @@ pub fn ligne(fait: &Allegement) -> String {
         compte(Code::CompactionLectures, fait.lectures),
         compte(Code::CompactionImages, fait.images),
         compte(Code::CompactionResultats, fait.resultats),
+        compte(Code::CompactionReflexions, fait.reflexions),
     ]
     .into_iter()
     .flatten()
@@ -80,17 +81,17 @@ impl Conduite {
 
     /// Le modèle a refusé la demande (« contexte dépassé ») : un allègement forcé. Fenêtre connue, la demande la
     /// dépassait au moins ; inconnue, la cible est la moitié de la demande. Rend s'il a pu alléger.
-    pub(super) async fn alleger_de_force(&mut self, budget: Option<Budget>) -> Result<bool, Arret> {
+    pub(super) async fn alleger_de_force(&mut self, budget: Option<Budget>, local: bool) -> Result<bool, Arret> {
         let suivi = self.suivi.connu(None, 0, 0, 0);
         let estimee = self.suivi.corrige(estimation::messages(&vue::vue(&self.messages))) + suivi.fixe;
         let taille = budget.map_or(estimee, |budget| estimee.max(budget.place + 1));
         let budget = budget.unwrap_or_else(|| Budget::force(taille));
-        self.alleger(taille, budget).await
+        self.alleger(taille, budget, local).await
     }
 
     /// Allège la conversation : la demande faisait `taille` jetons, au-delà du seuil de `budget`. Rend s'il y avait
     /// quelque chose à alléger. La place remplie de nouveau en un passage, deux fois de suite : le tour s'arrête.
-    pub(super) async fn alleger(&mut self, taille: u64, budget: Budget) -> Result<bool, Arret> {
+    pub(super) async fn alleger(&mut self, taille: u64, budget: Budget, local: bool) -> Result<bool, Arret> {
         let vite = matches!(self.envoyes_depuis, Some(envoyes) if envoyes <= 1);
         self.vite_plein = if vite { self.vite_plein + 1 } else { 0 };
         if self.vite_plein >= 2 {
@@ -110,6 +111,7 @@ impl Conduite {
             cible: budget.cible,
             effacables: &effacables,
             corrige: &corrige,
+            reflexions: local,
         });
         if fait.vide() {
             // Rien à retirer : la demande part telle quelle.
@@ -166,5 +168,12 @@ mod essais {
             ..Allegement::default()
         };
         assert_eq!(ligne(&seul), "9 k → 8 k jetons");
+        let reflexions = Allegement {
+            avant: 30_000,
+            apres: 16_000,
+            reflexions: 3,
+            ..Allegement::default()
+        };
+        assert_eq!(ligne(&reflexions), "30 k → 16 k jetons · 3 anciennes réflexions");
     }
 }
