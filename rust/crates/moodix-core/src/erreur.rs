@@ -721,6 +721,8 @@ codes! {
     MoteurLancementImpossible => "moteur-lancement-impossible", 500;
     MoteurChargementTropLong => "moteur-chargement-trop-long", 500;
     MoteurMemoireManque => "moteur-memoire-manque", 500;
+    MoteurMemoireCarte => "moteur-memoire-carte", 500;
+    MoteurMemoireCarteAutre => "moteur-memoire-carte-autre", 500;
     MoteurArrete => "moteur-arrete", 500;
     MoteurGenerationGpu => "moteur-generation-gpu", 409;
     MoteurChoixEnCours => "moteur-choix-en-cours", 409;

@@ -260,6 +260,32 @@ fn ce_que_llama_cpp_dit_quand_la_memoire_manque() {
     ]));
 }
 
+/// Les mots de llama.cpp (vérifiés dans le llama.dll b13465) : toutes les couches sur la carte, ou une partie.
+#[test]
+fn ce_que_llama_cpp_dit_des_couches_mises_sur_la_carte() {
+    assert_eq!(
+        tout_sur_la_carte("load_tensors: offloaded 33/33 layers to GPU"),
+        Some(true)
+    );
+    assert_eq!(
+        tout_sur_la_carte("0.01.002.003 I load_tensors: offloaded 20/33 layers to GPU"),
+        Some(false)
+    );
+    assert_eq!(
+        tout_sur_la_carte("load_tensors: offloaded 0/0 layers to GPU"),
+        Some(false)
+    );
+    // L'ancienne forme.
+    assert_eq!(
+        tout_sur_la_carte("llm_load_tensors: offloaded 41/41 layers to GPU"),
+        Some(true)
+    );
+    assert_eq!(
+        tout_sur_la_carte("load_tensors: CUDA0 model buffer size = 6778.24 MiB"),
+        None
+    );
+}
+
 #[test]
 fn les_faits_d_une_architecture() {
     assert_eq!(

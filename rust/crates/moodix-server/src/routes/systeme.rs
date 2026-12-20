@@ -238,7 +238,7 @@ async fn relancer(State(etat): State<Etat>, requete: Request) -> Resultat {
 }
 
 /// Ce qui suit le lancement : un serveur lancé pour une fenêtre s'arrête si aucune ne le prend, et démarre le modèle
-/// de chat local enregistré (un modèle distant attend qu'on l'appelle).
+/// de chat local enregistré ; un modèle distant choisi attend qu'on l'appelle, et le modèle local n'est pas démarré.
 pub fn au_lancement(etat: &Etat) {
     etat.controle.surveiller_le_debut();
     if !etat.controle.regles().pour_une_fenetre {
@@ -250,7 +250,7 @@ pub fn au_lancement(etat: &Etat) {
             Ok(config) => config,
             Err(probleme) => return tracing::warn!("démarrage automatique du modèle : {probleme}"),
         };
-        if config.engine_path.is_empty() || config.model_path.is_empty() {
+        if config.engine_path.is_empty() || config.model_path.is_empty() || !crate::routes::cartes::local(&lui) {
             return;
         }
         if let Err(probleme) = lui

@@ -214,6 +214,11 @@ impl MoteurPython {
         &self.0.moteur
     }
 
+    /// Un démarrage est en cours (son environnement préparé, ou le moteur lancé) : sa carte est déjà lue.
+    pub fn demarre(&self) -> bool {
+        self.0.demarrage.try_lock().is_err()
+    }
+
     pub fn environnement(&self) -> &Environnement {
         &self.0.environnement
     }

@@ -595,6 +595,8 @@
 "moteur-lancement-impossible" = "Impossible de lancer le moteur : {cause}"
 "moteur-chargement-trop-long" = "Le chargement dépasse cinq minutes. Vérifiez les journaux et la mémoire disponible."
 "moteur-memoire-manque" = "La mémoire manque pour charger ce modèle, même avec ses experts sur le processeur. Fermez d’autres programmes ou réduisez le contexte."
+"moteur-memoire-carte" = "La mémoire de la carte graphique manque pour charger ce modèle. Fermez les programmes qui l’utilisent, ou réduisez le contexte."
+"moteur-memoire-carte-autre" = "La mémoire de la carte graphique manque pour charger ce modèle. Fermez les programmes qui l’utilisent, choisissez une autre carte dans Paramètres › Application, ou réduisez le contexte."
 "moteur-arrete" = "Le moteur s’est arrêté ({fin}). Consultez les journaux."
 "moteur-generation-gpu" = "La génération utilise le GPU. Attendez sa fin."
 "moteur-choix-en-cours" = "Choix de fichier ou enregistrement en cours."

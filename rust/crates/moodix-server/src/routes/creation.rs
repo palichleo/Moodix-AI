@@ -325,8 +325,10 @@ impl ChatDuServeur {
 }
 
 impl ModeleDeChat for ChatDuServeur {
+    /// Aucun modèle distant choisi : une création fait partir le modèle de chat local et le fait revenir. Un modèle
+    /// distant ne tient rien ici.
     fn local(&self) -> bool {
-        true
+        self.etat().is_none_or(|etat| super::cartes::local(&etat))
     }
 
     fn arrete(&self) -> bool {

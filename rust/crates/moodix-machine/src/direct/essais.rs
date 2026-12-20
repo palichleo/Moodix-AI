@@ -28,6 +28,10 @@ struct Faux {
 }
 
 fn direct(inactif: Duration, lire: Lire) -> (Arc<Direct>, Faux) {
+    direct_avec(inactif, lire, true, RELECTURE)
+}
+
+fn direct_avec(inactif: Duration, lire: Lire, nvidia_smi: bool, relecture: Duration) -> (Arc<Direct>, Faux) {
     let envois: Envois = Arc::default();
     let heure = Arc::new(AtomicU64::new(1000));
     let qui = Arc::new(Mutex::new("ai".to_string()));
@@ -45,6 +49,8 @@ fn direct(inactif: Duration, lire: Lire) -> (Arc<Direct>, Faux) {
         inactif,
         garde: 5 * 60_000,
         horloge: Arc::new(move || h.load(Ordering::SeqCst)),
+        nvidia_smi_present: Arc::new(move || nvidia_smi),
+        relecture,
     };
     (Direct::new(sources), Faux { envois, heure, qui })
 }
@@ -205,6 +211,69 @@ async fn chaque_carte_dans_l_ordre_de_nvidia_smi_ou_par_sa_place_avec_un_pilote_
             ("index:1".into(), "RTX 2060".into(), None)
         ]
     );
+}
+
+/// nvidia-smi qui ne répond pas à temps au premier relevé : « aucune carte » n'est pas gardé pour la session, le
+/// relevé est refait, au plus une fois par `relecture` ; réussi, il est gardé.
+#[tokio::test]
+async fn un_releve_rate_est_refait_plus_tard_un_releve_reussi_est_garde() {
+    let repond = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let r = repond.clone();
+    let (lire, demandes) = lecteur(move |programme, _| {
+        if programme == "nvidia-smi" && r.load(Ordering::SeqCst) {
+            "NVIDIA GeForce RTX 3090, 24576, 621.40, GPU-1a2b3c4d-0000-1111-2222-333344445555, 00000000:01:00.0, 8.6\n"
+                .into()
+        } else if programme == "nvidia-smi" {
+            String::new()
+        } else {
+            "{}".into()
+        }
+    });
+    let nvidia = || {
+        demandes
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|d| d.starts_with("nvidia-smi"))
+            .count()
+    };
+    let (direct, _faux) = direct_avec(Duration::from_secs(15), lire, true, Duration::from_millis(200));
+    let rate = direct.releve().await;
+    assert_eq!((rate.cartes.len(), rate.definitif), (0, false));
+    // Les champs complets, puis ceux d'un pilote ancien : deux questions pour un relevé.
+    assert_eq!(nvidia(), 2);
+    // Redemandé tout de suite : pas de nvidia-smi de plus.
+    assert!(direct.infos(None).await["gpus"].as_array().unwrap().is_empty());
+    assert_eq!(nvidia(), 2);
+    repond.store(true, Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    let reussi = direct.releve().await;
+    assert_eq!((reussi.cartes.len(), reussi.definitif), (1, true));
+    assert_eq!(nvidia(), 3);
+    assert_eq!(direct.infos(None).await["gpu"]["name"], "RTX 3090");
+    // Gardé pour la session : plus aucune question.
+    repond.store(false, Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    assert_eq!(direct.cartes().await.len(), 1);
+    assert_eq!(nvidia(), 3);
+}
+
+/// nvidia-smi absent (un ordinateur sans carte NVIDIA) : « aucune carte » est gardé, comme avant, sans le relancer.
+#[tokio::test]
+async fn sans_nvidia_smi_aucune_carte_est_garde() {
+    let (lire, demandes) = lecteur(|_, _| String::new());
+    let (direct, _faux) = direct_avec(Duration::from_secs(15), lire, false, Duration::ZERO);
+    assert_eq!(
+        direct.releve().await,
+        Releve {
+            definitif: true,
+            ..Releve::default()
+        }
+    );
+    let avant = demandes.lock().unwrap().len();
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert!(direct.cartes().await.is_empty());
+    assert_eq!(demandes.lock().unwrap().len(), avant);
 }
 
 #[test]

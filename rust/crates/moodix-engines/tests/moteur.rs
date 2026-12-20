@@ -13,6 +13,7 @@ mod faux;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use futures_util::FutureExt;
@@ -20,6 +21,7 @@ use futures_util::future::BoxFuture;
 use moodix_engines::etat::EtatModele;
 use moodix_engines::llama::carte::EtatCarte;
 use moodix_engines::llama::{Lancement, Moteur, Options};
+use moodix_machine::affectation::Peripheriques;
 use moodix_models::placement::{GIO, Memoire};
 use serde_json::{Value, json};
 
@@ -56,6 +58,12 @@ fn main() {
             dictee_ses_fils_et_son_cache().boxed()
         }),
         ("compte_du_contexte", || compte_du_contexte().boxed()),
+        ("sans_profil_entier_sur_sa_carte_quand_llama_le_dit", || {
+            sans_profil_entier_sur_sa_carte_quand_llama_le_dit().boxed()
+        }),
+        ("sans_profil_la_memoire_de_la_carte_manque", || {
+            sans_profil_la_memoire_de_la_carte_manque().boxed()
+        }),
     ];
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -141,10 +149,28 @@ impl Lieu {
     }
 
     fn moteur_avec(&self, carte: Option<EtatCarte>) -> Arc<Moteur> {
+        self.moteur_sur(carte, None, Arc::default())
+    }
+
+    /// `peripheriques` : ce que le bloc des cartes lui donne ; `lues` compte les lectures de sa carte.
+    fn moteur_sur(
+        &self,
+        carte: Option<EtatCarte>,
+        peripheriques: Option<Peripheriques>,
+        lues: Arc<AtomicUsize>,
+    ) -> Arc<Moteur> {
         Moteur::new(Options {
             cache: self.dossier.join("model-cache"),
-            cartes: None,
-            lire_carte: Arc::new(move |_| Box::pin(async move { carte })),
+            cartes: peripheriques.map(|peripheriques| {
+                Arc::new(move || {
+                    let peripheriques = peripheriques.clone();
+                    Box::pin(async move { Some(peripheriques) }) as BoxFuture<'static, _>
+                }) as moodix_engines::llama::Cartes
+            }),
+            lire_carte: Arc::new(move |_| {
+                lues.fetch_add(1, Ordering::SeqCst);
+                Box::pin(async move { carte })
+            }),
             lire_memoire: Arc::new(|| Memoire {
                 totale: 32.0 * GIO,
                 libre: 24.0 * GIO,
@@ -591,4 +617,116 @@ async fn compte_du_contexte() {
         json!({ "used": 321, "precision": "exact" })
     );
     moteur.arreter().await;
+}
+
+const RTX4070: &str = "GPU-4070bbbb-0000-0000-0000-000000000000";
+
+/// Ce que le bloc des cartes donne au modèle de chat sur un ordinateur de deux cartes : la 4070 seule.
+fn sur_la_4070() -> Option<Peripheriques> {
+    Some(Peripheriques {
+        cpu: false,
+        cards: vec![RTX4070.into()],
+        env: vec![("CUDA_VISIBLE_DEVICES".into(), RTX4070.into())],
+        card: Some(RTX4070.into()),
+        several: false,
+    })
+}
+
+/// Ce que la pose dit, une fois la ligne de llama.cpp lue (elle arrive en chargeant, lue au fil de l'eau).
+async fn entier_apres(moteur: &Moteur) -> bool {
+    let fin = Instant::now() + Duration::from_secs(2);
+    loop {
+        let entier = moteur.pose().unwrap().entier;
+        if entier || Instant::now() > fin {
+            return entier;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// Un modèle sans profil (qwen35), seul sur une carte d'un ordinateur de plusieurs : entier quand ses fichiers tiennent
+/// dans la mémoire libre de sa carte et que llama.cpp dit y avoir mis toutes ses couches ; sinon non. Sur un
+/// ordinateur d'une carte, sa carte n'est jamais lue.
+async fn sans_profil_entier_sur_sa_carte_quand_llama_le_dit() {
+    let lieu = Lieu::new("entier", json!({ "couches": 33 }));
+    let lues = Arc::new(AtomicUsize::new(0));
+    let mut lancement = lieu.lancement();
+    lancement.couches_gpu = 999;
+    // Toutes ses couches sur la carte : entier.
+    let moteur = lieu.moteur_sur(carte_de_12_go(), sur_la_4070(), lues.clone());
+    moteur.demarrer(lancement.clone()).await.unwrap();
+    pret(&moteur).await;
+    assert!(entier_apres(&moteur).await, "{:?}", moteur.journal());
+    assert_eq!(moteur.pose().unwrap().cartes, Some(vec![RTX4070.to_string()]));
+    assert_eq!(lues.load(Ordering::SeqCst), 1);
+    // Arrêté, la pose reste : une création la lit encore pour un redémarrage pendant elle.
+    moteur.arreter().await;
+    assert!(moteur.pose().unwrap().entier);
+    // 20 couches sur 33 : pas entier.
+    let mut vingt = lancement.clone();
+    vingt.couches_gpu = 20;
+    moteur.demarrer(vingt).await.unwrap();
+    pret(&moteur).await;
+    assert!(!entier_apres(&moteur).await);
+    moteur.arreter().await;
+    // Ses fichiers plus gros que ce qui est libre sur sa carte : pas entier, même si llama.cpp dit tout y avoir mis.
+    let pleine = lieu.moteur_sur(
+        Some(EtatCarte {
+            totale: 12282.0 * 1024.0 * 1024.0,
+            libre: 4.0,
+            prise: 12282.0 * 1024.0 * 1024.0,
+        }),
+        sur_la_4070(),
+        Arc::default(),
+    );
+    pleine.demarrer(lancement.clone()).await.unwrap();
+    pret(&pleine).await;
+    assert!(!entier_apres(&pleine).await);
+    pleine.arreter().await;
+    // Un ordinateur d'une carte : rien n'est donné, la carte n'est pas lue, rien n'est dit entier.
+    let une = Arc::new(AtomicUsize::new(0));
+    let seule = lieu.moteur_sur(carte_de_12_go(), None, une.clone());
+    seule.demarrer(lancement).await.unwrap();
+    pret(&seule).await;
+    assert!(!entier_apres(&seule).await);
+    assert_eq!(une.load(Ordering::SeqCst), 0);
+    seule.arreter().await;
+    plus_rien(&lieu);
+}
+
+/// Un modèle sans profil que la carte ne tient pas (un autre programme la prend, ou il est trop gros) : dit en mots,
+/// sans relance ; « une autre carte » seulement sur un ordinateur qui en a plusieurs ; au processeur, comme avant.
+async fn sans_profil_la_memoire_de_la_carte_manque() {
+    let lieu = Lieu::new("memoire-carte", json!({ "memoire": 99 }));
+    let mut lancement = lieu.lancement();
+    lancement.couches_gpu = 999;
+    let attendre_l_erreur = |moteur: Arc<Moteur>| async move {
+        let etat = attendre_etat(&moteur, |etat| etat != EtatModele::Loading, Duration::from_secs(20)).await;
+        assert_eq!(etat, EtatModele::Error);
+        moteur.erreur()
+    };
+    let deux = lieu.moteur_sur(carte_de_12_go(), sur_la_4070(), Arc::default());
+    deux.demarrer(lancement.clone()).await.unwrap();
+    assert_eq!(
+        attendre_l_erreur(deux).await,
+        "La mémoire de la carte graphique manque pour charger ce modèle. Fermez les programmes qui l’utilisent, \
+         choisissez une autre carte dans Paramètres › Application, ou réduisez le contexte."
+    );
+    assert_eq!(lieu.lancements().len(), 1, "sans profil, pas de relance");
+    let une = lieu.moteur();
+    une.demarrer(lancement.clone()).await.unwrap();
+    assert_eq!(
+        attendre_l_erreur(une).await,
+        "La mémoire de la carte graphique manque pour charger ce modèle. Fermez les programmes qui l’utilisent, ou \
+         réduisez le contexte."
+    );
+    let mut processeur = lancement;
+    processeur.couches_gpu = 0;
+    let cpu = lieu.moteur();
+    cpu.demarrer(processeur).await.unwrap();
+    assert_eq!(
+        attendre_l_erreur(cpu).await,
+        "Le moteur s’est arrêté (code 1). Consultez les journaux."
+    );
+    plus_rien(&lieu);
 }

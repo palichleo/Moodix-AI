@@ -22,6 +22,9 @@ if (journal) mkdirSync(journal, { recursive: true });
 // Relancé sur le même journal (un serveur tué puis relancé) : la suite des numéros, jamais un fichier écrasé.
 let recues = journal ? readdirSync(journal).length : 0;
 console.log(`Modèle lancé : ${arg('-m')}`);
+// Ce que llama.cpp dit de ses couches (`MOODIX_FAUX_COUCHES=33/33`) : le serveur y lit si le modèle est entier sur sa
+// carte.
+if (process.env.MOODIX_FAUX_COUCHES) console.error(`load_tensors: offloaded ${process.env.MOODIX_FAUX_COUCHES} layers to GPU`);
 
 const evenement = valeur => `data: ${JSON.stringify(valeur)}\n\n`;
 

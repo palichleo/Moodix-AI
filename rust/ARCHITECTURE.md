@@ -228,6 +228,25 @@ dictée déjà prête sur la carte écrit pendant une création sans rien demand
 mesuré sur sa carte : une phrase en 0,2 s). Une création qui arrive pendant un tel chargement l'attend (seul cas où elle
 prend sa place en `Attendre`), puis la dictée chargée sous son attente part, comme l'ancien serveur la faisait partir.
 
+Plusieurs cartes (Paramètres › Application › Cartes graphiques ; un ordinateur d'une carte ou sans se comporte comme
+avant, à l'octet, sans un appel de plus à nvidia-smi) :
+- **Le modèle de chat reste sur sa carte** pendant une création faite sur une autre (`chat_a_part`), quand il y est
+  entier (`Pose::entier`) : par le compte de Moodix (Inkling 2, Qwen4), ou, pour un modèle sans profil seul sur une
+  carte, quand ses fichiers (chaque morceau et le projecteur) tiennent dans la mémoire libre de sa carte lue à son
+  lancement, et que llama.cpp dit l'y avoir mis en entier (« offloaded N/N layers to GPU », lu au fil du journal pour
+  le programme qui tourne). Le Studio qui s'ouvre le laisse alors (`/api/studio/release`), et son redémarrage ne vide
+  pas la carte de la génération (`demarrer_le_chat`).
+- La mémoire qui manque est dite pour tout modèle (`moteur-memoire-carte`, « choisissez une autre carte » avec
+  plusieurs) ; la relance avec plus de modèle sur le processeur reste pour les modèles que Moodix compte.
+- **Automatique suit les choix faits à la main** (`moodix_machine::cartes::placement` et son jumeau
+  `public/graphics-cards.mjs`) : le LLM se place par rapport à la génération en vigueur, la dictée suit le LLM en
+  vigueur ; la génération passe d'abord (la plus grande carte qui peut générer).
+- Un autre choix pour la génération pendant que son moteur démarre est appliqué une fois le démarrage fini.
+- Le relevé des cartes réussi (ou nvidia-smi absent) est gardé pour la session ; raté (pas de réponse à temps), il
+  est refait à la demande suivante, au plus une fois toutes les 30 s (`moodix_machine::direct::Releve`).
+- Un modèle distant choisi : le modèle local ne démarre pas avec l'application, et une création ne le fait ni partir
+  ni revenir (`ChatDuServeur::local`).
+
 ## 6. Le fil d'événements
 
 `GET /api/events` (clé de la page, lu par `fetch` comme `/api/chat`) : un flux `text/event-stream`. D'abord

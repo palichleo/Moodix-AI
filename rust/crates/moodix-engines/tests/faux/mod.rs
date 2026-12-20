@@ -8,6 +8,8 @@
 //! - `journal` : où il écrit chaque lancement (`{ args, env, pid }`, une ligne JSON).
 //!
 //! - `refuseCarte` : avec des couches sur la carte, il dit que la mémoire de la carte manque et s'arrête ;
+//! - `couches` : le nombre de couches du modèle ; il dit en chargeant combien il en met sur la carte, comme
+//!   llama.cpp (« load_tensors: offloaded 20/33 layers to GPU ») ;
 //! - `texte` : ce que la dictée écrit (« Un chat roux  sur un toit. » sinon), `delai` : après combien de ms.
 //!
 //! À une réponse demandée, il répond en flux ; « lent » ne finit jamais, « plante » s'arrête au milieu (code 3).
@@ -104,6 +106,12 @@ pub fn principal() {
         std::process::exit(i32::try_from(sortie["code"].as_i64().unwrap_or(1)).unwrap());
     }
     println!("Faux llama-server prêt à charger {}", valeur("-m").unwrap_or_default());
+    if let Some(toutes) = reglage["couches"].as_i64() {
+        eprintln!(
+            "load_tensors: offloaded {}/{toutes} layers to GPU",
+            couches.clamp(0, toutes)
+        );
+    }
     let cle = valeur("--api-key").unwrap_or_default();
     let chargement = reglage["chargement"].as_u64().unwrap_or(0);
     let dictee = Dictee {

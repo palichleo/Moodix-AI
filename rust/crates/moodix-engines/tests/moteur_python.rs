@@ -720,6 +720,66 @@ async fn sans_carte_nvidia_ni_sur_un_mac_rien_ne_s_installe() {
     }
 }
 
+/// Une autre carte choisie pendant que le moteur démarre (sa carte déjà lue) : `demarre` le dit, et le changement
+/// n'a rien à faire tant qu'il n'est pas prêt (Paramètres attend donc la fin du démarrage) ; prêt, il redémarre
+/// aussitôt sur la nouvelle.
+async fn une_autre_carte_choisie_pendant_le_demarrage() {
+    let dossier = tempfile::tempdir().unwrap();
+    let choisie = Arc::new(std::sync::Mutex::new("GPU-a".to_string()));
+    let file = File::new(None);
+    let mut options = OptionsMoteurPython::new(
+        PathBuf::from("."),
+        dossier.path().join("donnees"),
+        dossier.path().join("sorties"),
+    );
+    options.systeme = windows_ou_linux();
+    options.reglages.python = Some(std::env::current_exe().unwrap());
+    options.nvidia = Arc::new(|| {
+        Box::pin(async {
+            Some(Reponse {
+                code: Some(0),
+                sortie: "NVIDIA GeForce RTX 3090, 610.88, 24576\n".to_owned(),
+            })
+        })
+    });
+    let mut moteur = Options::new(PathBuf::from("."));
+    moteur.arret = Duration::from_millis(500);
+    moteur.commande = Some(Arc::new(|_python, _demarrage| {
+        Commande::new(std::env::current_exe().unwrap())
+            .variable(MODE, "normal")
+            .avec_entree()
+    }));
+    options.moteur = Some(moteur);
+    // La carte est lue au démarrage, qui prend ensuite un moment.
+    options.cartes = Some({
+        let choisie = choisie.clone();
+        Arc::new(move || {
+            let carte = choisie.lock().unwrap().clone();
+            Box::pin(async move {
+                tokio::time::sleep(Duration::from_millis(400)).await;
+                (vec![("CUDA_VISIBLE_DEVICES".to_string(), carte.clone())], Some(carte))
+            })
+        })
+    });
+    let service = MoteurPython::new(options, file);
+    assert!(!service.demarre());
+    let demarrage = {
+        let service = service.clone();
+        tokio::spawn(async move { service.demarrer().await })
+    };
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(service.demarre());
+    *choisie.lock().unwrap() = "GPU-b".into();
+    assert!(!service.changer_de_carte().await, "pas prêt : rien à redémarrer");
+    demarrage.await.unwrap().unwrap();
+    assert!(!service.demarre());
+    assert_eq!(service.moteur().instantane().carte.as_deref(), Some("GPU-a"));
+    // Démarré : le choix fait pendant le démarrage est pris, le moteur redémarre sur la nouvelle carte.
+    assert!(service.changer_de_carte().await);
+    assert_eq!(service.moteur().instantane().carte.as_deref(), Some("GPU-b"));
+    service.fermer().await;
+}
+
 type Essai = fn() -> BoxFuture<'static, ()>;
 
 fn main() -> ExitCode {
@@ -744,7 +804,7 @@ fn main() -> ExitCode {
         let argument = argument.to_str()?;
         (!argument.starts_with('-')).then(|| argument.to_owned())
     });
-    let essais: [(&str, Essai); 13] = [
+    let essais: [(&str, Essai); 14] = [
         ("poignee_progression_liberation_et_fermeture", || {
             Box::pin(poignee_progression_liberation_et_fermeture())
         }),
@@ -779,6 +839,9 @@ fn main() -> ExitCode {
         }),
         ("sans_carte_nvidia_ni_sur_un_mac_rien_ne_s_installe", || {
             Box::pin(sans_carte_nvidia_ni_sur_un_mac_rien_ne_s_installe())
+        }),
+        ("une_autre_carte_choisie_pendant_le_demarrage", || {
+            Box::pin(une_autre_carte_choisie_pendant_le_demarrage())
         }),
     ];
     let runtime = tokio::runtime::Builder::new_multi_thread()

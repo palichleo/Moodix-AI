@@ -87,6 +87,7 @@ impl Moteurs {
         let cache = dossiers.donnees.join("model-cache");
         let moteur = |ligne: Ligne, voix: bool| {
             let cartes = cartes.clone();
+            let lire_carte = cartes.lecture_de_carte();
             let donnees: moodix_engines::llama::Cartes = Arc::new(move || {
                 let cartes = cartes.clone();
                 Box::pin(async move {
@@ -100,6 +101,7 @@ impl Moteurs {
             Moteur::new(Options {
                 avertir: Some(avertir.clone()),
                 cartes: Some(donnees),
+                lire_carte,
                 ..Options::systeme(cache.clone())
             })
         };
@@ -322,14 +324,15 @@ async fn demarrer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> 
 
 /// Le modèle de chat local démarré (par `/api/start` ou par un tour qui l'attend, comme `waitForModel` passait par
 /// `/api/start`). Pendant une création : seulement sur d'autres cartes que la sienne, tout entier. Sinon il prend la
-/// carte : ce que le Studio a laissé dans le moteur des créations part d'abord ; pas sous une création (lancé sur
-/// d'autres cartes) : le moteur ne lâche jamais ses modèles pendant qu'il en fait une.
+/// carte : ce que le Studio a laissé dans le moteur des créations part d'abord ; pas sous une création, ni quand il
+/// démarre tout entier sur d'autres cartes que celle de la génération : le moteur garde alors ses modèles.
 pub async fn demarrer_le_chat(etat: &Etat, config: &ConfigLlm) -> Result<(), Probleme> {
     let creation = occupe(etat, &[Genre::Creation]);
-    if creation && !cartes::demarre_a_part(etat, config).await {
+    let a_part = cartes::demarre_a_part(etat, config).await;
+    if creation && !a_part {
         return Err(Probleme::new(Code::MoteurGenerationGpu));
     }
-    if !creation {
+    if !creation && !a_part {
         etat.createur.rendre_la_carte().await;
     }
     etat.moteurs.chat.demarrer(Lancement::depuis(config)).await
@@ -412,14 +415,16 @@ async fn liberer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> R
 }
 
 /// Un mode du Studio s'ouvre : le modèle de chat quitte la carte avant la première création, chargé ou en train de
-/// charger. Jamais sous une réponse, une création ou un changement de modèle.
+/// charger. Jamais sous une réponse, une création ou un changement de modèle ; jamais quand il est tout entier sur
+/// d'autres cartes que celle de la génération (une création l'y laisse).
 async fn studio_rend(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     corps::objet(&entetes, corps, corps::LIMITE).await?;
     let rendu = matches!(
         etat.moteurs.chat.etat_seul(),
         EtatModele::Ready | EtatModele::Loading | EtatModele::Stopping
     ) && !reponse_en_cours(&etat)
-        && !occupe(&etat, &[Genre::Creation, Genre::ChargementModeleChat]);
+        && !occupe(&etat, &[Genre::Creation, Genre::ChargementModeleChat])
+        && !cartes::chat_a_part(&etat);
     if rendu {
         etat.moteurs.chat.arreter().await;
     }

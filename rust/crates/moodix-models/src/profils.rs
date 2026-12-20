@@ -305,6 +305,18 @@ pub fn manque_de_memoire(journal: &[String]) -> bool {
         .is_some_and(|motif| journal.iter().any(|ligne| motif.is_match(ligne)))
 }
 
+/// Ce qu'une ligne du journal de llama.cpp dit des couches mises sur la carte : « load_tensors: offloaded 33/33
+/// layers to GPU » (« llm_load_tensors: » avant), vrai quand il les y a toutes mises (et au moins une), faux quand
+/// il en manque ; rien pour une autre ligne.
+pub fn tout_sur_la_carte(ligne: &str) -> Option<bool> {
+    static MOTIF: LazyLock<Option<Regex>> =
+        LazyLock::new(|| Regex::new(r"(?i)\boffloaded\s+(\d+)\s*/\s*(\d+)\s+layers\s+to\s+GPU").ok());
+    let trouve = MOTIF.as_ref()?.captures(ligne)?;
+    let nombre = |rang: usize| trouve.get(rang).and_then(|n| n.as_str().parse::<u64>().ok());
+    let (mises, toutes) = (nombre(1)?, nombre(2)?);
+    Some(mises > 0 && mises == toutes)
+}
+
 /// La version de llama.cpp qu'un `--version` dit : « version: 6912 (a1b2c3d) », ou « version: 1.1.0-dev (build
 /// 12870, commit c2d2fc6a1) ». Rien quand il n'en dit pas : la copie d'Ollama (« version: 1 »), une version à soi.
 pub fn version_moteur(sortie: &str) -> Option<u64> {

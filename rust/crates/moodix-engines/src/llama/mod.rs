@@ -115,7 +115,9 @@ impl Options {
 pub struct Pose {
     pub cle: String,
     pub cartes: Option<Vec<String>>,
-    /// Le compte de Moodix a mis tout le modèle sur sa carte.
+    /// Tout le modèle est sur sa carte : par le compte de Moodix, ou, pour un modèle sans profil seul sur une carte de
+    /// plusieurs, ses fichiers tenant dans la mémoire libre de sa carte et llama.cpp disant y avoir mis toutes ses
+    /// couches.
     pub entier: bool,
     /// Les couches données à la carte (0 : le processeur seul).
     pub couches_gpu: i64,
@@ -154,6 +156,9 @@ struct Interieur {
     demarrage: Option<Demarrage>,
     /// Le programme qui tourne (son numéro) et ce qui le tue.
     enfant: Option<(u64, Annulation)>,
+    /// Le programme (son numéro) dont la ligne « offloaded N/N layers to GPU » dira que le modèle est entier sur sa
+    /// carte.
+    entier_si_dit: Option<u64>,
     /// La réponse en cours (son numéro), arrêtée par un arrêt ou une fin du programme.
     reponse: Option<(u64, Annulation)>,
 }
@@ -194,6 +199,8 @@ struct Contexte {
     remplacement: String,
     profil: Option<Profil>,
     projecteur: f64,
+    /// Ce que pèsent ses fichiers : chaque morceau du modèle et le projecteur, en octets.
+    fichiers: f64,
     variables: Variables,
     arret: Annulation,
     peripheriques: Option<Peripheriques>,
@@ -240,6 +247,7 @@ impl Moteur {
                 adresse: None,
                 demarrage: None,
                 enfant: None,
+                entier_si_dit: None,
                 reponse: None,
             }),
             numeros: AtomicU64::new(1),
@@ -443,6 +451,13 @@ impl Moteur {
             };
             verifier::fichier(&morceau.to_string_lossy(), &etiquette, true)?;
         }
+        let fichiers: f64 = morceaux
+            .iter()
+            .map(PathBuf::as_path)
+            .chain((!lancement.projecteur.is_empty()).then(|| Path::new(&lancement.projecteur)))
+            .filter_map(|chemin| std::fs::metadata(chemin).ok())
+            .map(|infos| infos.len() as f64)
+            .sum();
         let premier = morceaux
             .first()
             .cloned()
@@ -510,6 +525,7 @@ impl Moteur {
             remplacement: prepare.remplacement,
             profil,
             projecteur,
+            fichiers,
             variables,
             arret,
             peripheriques,
@@ -526,12 +542,22 @@ impl Moteur {
         let lancement = &contexte.lancement;
         let plusieurs = contexte.peripheriques.as_ref().is_some_and(|p| p.several);
         let carte_donnee = contexte.peripheriques.as_ref().and_then(|p| p.card.clone());
+        // Un modèle sans profil, seul sur une carte de plusieurs : il sera dit entier si ses fichiers tiennent dans la
+        // mémoire libre de sa carte, et que llama.cpp y met toutes ses couches. Sa carte n'est lue que dans ce cas ;
+        // un ordinateur d'une carte ne reçoit pas de carte donnée.
+        let a_verifier = contexte.profil.is_none()
+            && lancement.couches_gpu > 0
+            && contexte
+                .peripheriques
+                .as_ref()
+                .is_some_and(|p| !p.cpu && !p.several && p.card.is_some());
         // La carte telle qu'elle est maintenant : ce que le lancement d'avant en prenait est rendu.
-        let carte: Option<EtatCarte> = if contexte.profil.is_some() && lancement.couches_gpu > 0 && !plusieurs {
-            (self.options.lire_carte)(carte_donnee.clone()).await
-        } else {
-            None
-        };
+        let carte: Option<EtatCarte> =
+            if (contexte.profil.is_some() && lancement.couches_gpu > 0 && !plusieurs) || a_verifier {
+                (self.options.lire_carte)(carte_donnee.clone()).await
+            } else {
+                None
+            };
         let placement = profils::placement(
             contexte.profil.as_ref(),
             &LancementProfil {
@@ -558,6 +584,9 @@ impl Moteur {
             .unwrap_or_default();
         let taille = placement.contexte.unwrap_or(lancement.contexte);
         let couches = placement.couches_gpu.unwrap_or(lancement.couches_gpu);
+        let entier_si_dit = a_verifier
+            && couches > 0
+            && carte.is_some_and(|carte| contexte.fichiers > 0.0 && contexte.fichiers <= carte.libre);
         let args = arguments(&Entrees {
             modele: &contexte.modele,
             port,
@@ -599,6 +628,7 @@ impl Moteur {
             });
             interieur.avis = avis.clone();
             interieur.progression = None;
+            interieur.entier_si_dit = None;
         }
         if !avis.is_empty() {
             self.ecrire(&avis);
@@ -629,14 +659,18 @@ impl Moteur {
         };
         let id = self.numeros.fetch_add(1, Ordering::Relaxed);
         let tuer = Annulation::new();
-        self.verrou().enfant = Some((id, tuer.clone()));
+        {
+            let mut interieur = self.verrou();
+            interieur.enfant = Some((id, tuer.clone()));
+            interieur.entier_si_dit = entier_si_dit.then_some(id);
+        }
         self.ecrire(DIT_CHARGEMENT);
         let mut lecteurs = Vec::new();
         if let Some(sortie) = enfant.sortie() {
-            lecteurs.push(self.lire(sortie));
+            lecteurs.push(self.lire(sortie, id));
         }
         if let Some(erreurs) = enfant.erreurs() {
-            lecteurs.push(self.lire(erreurs));
+            lecteurs.push(self.lire(erreurs, id));
         }
         let moteur = self.clone();
         let (arret, vision) = (contexte.arret.clone(), !lancement.projecteur.is_empty());
@@ -656,17 +690,36 @@ impl Moteur {
         }))
     }
 
+    /// Ce que le programme `id` écrit, dans le journal ; lu au fil de l'eau pour ce qu'il dit de ses couches.
     fn lire<R: tokio::io::AsyncRead + Unpin + Send + 'static>(
         self: &Arc<Self>,
         flux: R,
+        id: u64,
     ) -> tokio::task::JoinHandle<()> {
         let moteur = self.clone();
         tokio::spawn(async move {
             let mut lignes = Lignes::new(flux);
             while let Ok(Some(ligne)) = lignes.suivante().await {
                 moteur.ecrire(&ligne);
+                moteur.noter_les_couches(id, &ligne);
             }
         })
+    }
+
+    /// La ligne « offloaded N/M layers to GPU » du programme `id`, quand elle est attendue : toutes ses couches sur
+    /// sa carte, le modèle y est entier. Lue une fois, pour le programme qui tourne seulement.
+    fn noter_les_couches(&self, id: u64, ligne: &str) {
+        let Some(toutes) = profils::tout_sur_la_carte(&sans_couleurs(ligne)) else {
+            return;
+        };
+        let mut interieur = self.verrou();
+        if interieur.entier_si_dit != Some(id) || interieur.enfant.as_ref().is_none_or(|(sien, _)| *sien != id) {
+            return;
+        }
+        interieur.entier_si_dit = None;
+        if toutes && let Some(pose) = interieur.pose.as_mut() {
+            pose.entier = true;
+        }
     }
 
     /// Suit les programmes d'un démarrage jusqu'au dernier : relancé quand la mémoire manque ou que le port est pris.
@@ -698,13 +751,16 @@ impl Moteur {
                     .cloned()
                     .collect();
                 (
-                    compte && dites > 0 && profils::manque_de_memoire(&recentes),
+                    // Dit pour tout modèle ; la relance avec plus de modèle sur le processeur, pour ceux que Moodix
+                    // compte seulement.
+                    dites > 0 && profils::manque_de_memoire(&recentes),
                     dites > 0 && port_deja_pris(&recentes),
                     interieur.etat == EtatModele::Loading && !contexte.arret.est_annulee(),
                 )
             };
-            if chargeait && ((manque && essai < RELANCES_MEMOIRE) || (port_pris && ports < RELANCES_PORT)) {
-                if manque {
+            let relance_memoire = compte && manque && essai < RELANCES_MEMOIRE;
+            if chargeait && (relance_memoire || (port_pris && ports < RELANCES_PORT)) {
+                if relance_memoire {
                     essai += 1;
                     self.ecrire(DIT_MEMOIRE);
                 } else {
@@ -741,8 +797,20 @@ impl Moteur {
                     let journal: Vec<String> = interieur.journal.iter().cloned().collect();
                     interieur.erreur = profils::modele_illisible(&journal);
                 }
-                if manque && interieur.erreur.is_empty() {
-                    interieur.erreur = Probleme::new(Code::MoteurMemoireManque).texte();
+                let sur_la_carte = interieur.pose.as_ref().is_some_and(|pose| pose.couches_gpu > 0);
+                if manque && interieur.erreur.is_empty() && (compte || sur_la_carte) {
+                    // Un modèle que Moodix compte avait déjà ses experts sur le processeur ; un autre : la carte
+                    // manque de place (un autre programme la tient, ou le modèle est trop gros pour elle).
+                    let plusieurs_cartes = contexte
+                        .peripheriques
+                        .as_ref()
+                        .is_some_and(|p| p.several || p.card.is_some());
+                    interieur.erreur = Probleme::new(match (compte, plusieurs_cartes) {
+                        (true, _) => Code::MoteurMemoireManque,
+                        (false, true) => Code::MoteurMemoireCarteAutre,
+                        (false, false) => Code::MoteurMemoireCarte,
+                    })
+                    .texte();
                 }
                 if interieur.erreur.is_empty() {
                     interieur.erreur = Probleme::new(Code::MoteurArrete)

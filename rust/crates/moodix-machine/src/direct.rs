@@ -101,6 +101,10 @@ pub struct Sources {
     pub garde: u64,
     /// L'heure en millisecondes.
     pub horloge: Arc<dyn Fn() -> u64 + Send + Sync>,
+    /// nvidia-smi est-il sur cet ordinateur ? Absent, un relevé sans carte est gardé : il n'y en a pas.
+    pub nvidia_smi_present: Arc<dyn Fn() -> bool + Send + Sync>,
+    /// Le temps avant de refaire un relevé des cartes raté (nvidia-smi qui n'a pas répondu à temps).
+    pub relecture: Duration,
 }
 
 impl Sources {
@@ -123,8 +127,43 @@ impl Sources {
                     .map(|d| d.as_millis() as u64)
                     .unwrap_or(0)
             }),
+            nvidia_smi_present: Arc::new(|| programme_present("nvidia-smi")),
+            relecture: RELECTURE,
         }
     }
+}
+
+/// Un relevé des cartes raté est refait, au plus une fois en ce temps.
+pub const RELECTURE: Duration = Duration::from_secs(30);
+
+/// `programme` se trouve-t-il dans les dossiers du `PATH` (avec `.exe` sous Windows) ?
+fn programme_present(programme: &str) -> bool {
+    let Some(chemins) = std::env::var_os("PATH") else {
+        return false;
+    };
+    let noms = if cfg!(windows) {
+        vec![format!("{programme}.exe"), programme.to_string()]
+    } else {
+        vec![programme.to_string()]
+    };
+    std::env::split_paths(&chemins).any(|dossier| noms.iter().any(|nom| dossier.join(nom).is_file()))
+}
+
+/// Les cartes NVIDIA lues, et si ce relevé est gardé pour la session (`definitif`) : réussi, ou nvidia-smi absent.
+/// Faux quand nvidia-smi n'a rien dit à temps : le relevé sera refait.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Releve {
+    pub cartes: Vec<CarteLue>,
+    pub pilotes: Vec<String>,
+    pub definitif: bool,
+}
+
+#[derive(Default)]
+struct EtatReleve {
+    /// Le relevé gardé pour la session.
+    garde: Option<Releve>,
+    /// Le dernier relevé raté.
+    rate: Option<Instant>,
 }
 
 struct Etat {
@@ -138,7 +177,8 @@ pub struct Direct {
     sources: Sources,
     etat: Mutex<Etat>,
     systeme: Mutex<System>,
-    cartes: OnceCell<(Vec<CarteLue>, Vec<String>)>,
+    releve: tokio::sync::Mutex<EtatReleve>,
+    /// Ce qui ne change pas pendant que l'ordinateur tourne (sa mémoire vive, son processeur), lu une fois.
     fixe: OnceCell<Value>,
     disque: tokio::sync::Mutex<Option<(u64, Value)>>,
 }
@@ -154,7 +194,7 @@ impl Direct {
                 derniere: Instant::now(),
             }),
             systeme: Mutex::new(System::new()),
-            cartes: OnceCell::new(),
+            releve: tokio::sync::Mutex::default(),
             fixe: OnceCell::new(),
             disque: tokio::sync::Mutex::new(None),
         })
@@ -276,20 +316,54 @@ impl Direct {
         json!({ "now": (self.sources.horloge)(), "samples": echantillons })
     }
 
-    /// Toutes les cartes NVIDIA, dans l'ordre de nvidia-smi (celui de leurs emplacements), lues une fois.
+    /// Toutes les cartes NVIDIA, dans l'ordre de nvidia-smi (celui de leurs emplacements).
     pub async fn cartes(&self) -> Vec<CarteLue> {
-        self.cartes_et_pilotes().await.0.clone()
+        self.releve().await.cartes
     }
 
-    async fn cartes_et_pilotes(&self) -> &(Vec<CarteLue>, Vec<String>) {
-        self.cartes.get_or_init(|| lire_cartes(&self.sources.lire)).await
+    /// Le relevé des cartes. Réussi (ou nvidia-smi absent), il est gardé pour la session : une carte ne vient ni ne
+    /// part pendant que l'ordinateur tourne. Raté (nvidia-smi n'a rien dit à temps), il n'est pas gardé : refait à la
+    /// demande suivante, au plus une fois toutes les `relecture`, et d'ici là « aucune carte ».
+    pub async fn releve(&self) -> Releve {
+        let mut etat = self.releve.lock().await;
+        if let Some(garde) = &etat.garde {
+            return garde.clone();
+        }
+        if etat.rate.is_some_and(|quand| quand.elapsed() < self.sources.relecture) {
+            return Releve::default();
+        }
+        let (cartes, pilotes) = lire_cartes(&self.sources.lire).await;
+        let definitif = !cartes.is_empty() || !(self.sources.nvidia_smi_present)();
+        let releve = Releve {
+            cartes,
+            pilotes,
+            definitif,
+        };
+        if definitif {
+            etat.garde = Some(releve.clone());
+        } else {
+            etat.rate = Some(Instant::now());
+        }
+        releve
     }
 
-    /// Ce qu'est l'ordinateur : lu une fois, puis gardé ; le disque des modèles (`dossier`, rien : pas de disque
-    /// dit) relu après une minute.
+    /// Ce qu'est l'ordinateur : lu une fois, puis gardé ; les cartes comme leur relevé les dit ; le disque des
+    /// modèles (`dossier`, rien : pas de disque dit) relu après une minute.
     pub async fn infos(&self, dossier: Option<PathBuf>) -> Value {
-        let fixe = self.fixe.get_or_init(|| self.lire_infos()).await.clone();
-        let mut infos = fixe.as_object().cloned().unwrap_or_default();
+        let releve = self.releve().await;
+        let premiere = releve.cartes.first();
+        let mut infos = Map::new();
+        // La première carte, pour la ligne des moteurs et la case « Carte graphique ».
+        infos.insert(
+            "gpu".into(),
+            json!(premiere.map(|c| json!({ "name": c.name, "memory": nombre_json(c.memory), "driver": releve.pilotes.first().cloned().unwrap_or_default() }))),
+        );
+        infos.insert(
+            "gpus".into(),
+            json!(releve.cartes.iter().map(|c| json!({ "id": c.id, "name": c.name, "memory": nombre_json(c.memory), "computeCap": c.compute_cap })).collect::<Vec<_>>()),
+        );
+        let fixe = self.fixe.get_or_init(|| self.lire_infos()).await;
+        infos.extend(fixe.as_object().cloned().unwrap_or_default());
         let place = match dossier {
             Some(dossier) => self.disque(dossier).await,
             None => Value::Null,
@@ -314,7 +388,6 @@ impl Direct {
     }
 
     async fn lire_infos(&self) -> Value {
-        let (cartes, pilotes) = self.cartes_et_pilotes().await;
         let windows = if self.sources.plateforme == "win32" {
             (self.sources.lire)(
                 "powershell.exe".into(),
@@ -362,11 +435,7 @@ impl Direct {
             .filter(|n| *n != 0.0)
             .or_else(|| processeurs.first().map(|(_, mhz)| *mhz as f64))
             .unwrap_or(0.0);
-        let premiere = cartes.first();
         json!({
-            // La première carte, pour la ligne des moteurs et la case « Carte graphique ».
-            "gpu": premiere.map(|c| json!({ "name": c.name, "memory": nombre_json(c.memory), "driver": pilotes.first().cloned().unwrap_or_default() })),
-            "gpus": cartes.iter().map(|c| json!({ "id": c.id, "name": c.name, "memory": nombre_json(c.memory), "computeCap": c.compute_cap })).collect::<Vec<_>>(),
             "ram": {
                 "total": totale,
                 "kind": nombre("kind").map_or("", genre_memoire),

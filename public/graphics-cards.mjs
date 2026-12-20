@@ -166,17 +166,40 @@ const largestFor = context => [...usableCards('generation', context)].sort((a, b
  * - the dictation: where « Où » of its page puts it; on a card, one alone, the one the LLM does not keep it from: the
  *   LLM's own when it runs here on a card (the smallest of them when it has several), else the smallest.
  * - no card that can generate: the processor (the models that run there).
+ * Every line in Automatique here; with choices made by hand, `automaticWith`.
  */
 export function automatic(context) {
+  const generation = automaticGeneration(context),
+    llm = automaticLlm(context, generation);
+  return { generation, llm, dictation: automaticDictation(context, llm) };
+}
+
+/**
+ * What each line takes in Automatique with the choices `choices`: a line follows what the lines before it really take,
+ * chosen by hand or not. The LLM is placed against the generation in effect, the dictation follows the LLM in effect;
+ * the generation comes first (the largest card that can generate, even with the LLM put on it by hand). The server
+ * reckons the same (moodix-machine, `placement`).
+ */
+function automaticWith(context, choices, cardsOf) {
+  const generation = automaticGeneration(context),
+    llm = automaticLlm(context, inEffect('generation', choices, context, generation, cardsOf));
+  return { generation, llm, dictation: automaticDictation(context, inEffect('llm', choices, context, llm, cardsOf)) };
+}
+
+/** The generation in Automatique: the largest card that can generate, the processor without one, none in the cloud. */
+function automaticGeneration(context) {
   const generationCards = usableCards('generation', context),
-    llmCards = usableCards('llm', context),
-    dictationCards = usableCards('dictation', context),
+    generationHere = (context.generation?.place ?? 'local') === 'local';
+  return !generationHere ? [] : !generationCards.length ? [CPU] : [largestFor(context).id];
+}
+
+/** The LLM in Automatique, against the generation in effect (`generation`: none when it runs in the cloud by default). */
+function automaticLlm(context, generation) {
+  const llmCards = usableCards('llm', context),
     llm = context.llm ?? {},
     llmHere = (llm.place ?? 'local') === 'local',
     llmOnCard = llmHere && Number(llm.gpuLayers ?? 999) !== 0 && llmCards.length > 0,
-    generationHere = (context.generation?.place ?? 'local') === 'local',
-    largest = largestFor(context);
-  let generation = !generationHere ? [] : !generationCards.length ? [CPU] : [largest.id];
+    generationHere = generation.length > 0;
   let llmTaken = [];
   if (!llmHere) llmTaken = [];
   else if (!llmOnCard) llmTaken = [CPU];
@@ -192,13 +215,16 @@ export function automatic(context) {
       found = others.find(holds) ?? [...llmCards].sort(bySize).find(holds);
     llmTaken = found ? [found.id] : ids(llmCards);
   }
-  let dictation = [CPU];
-  if (context.dictation?.place === 'gpu' && dictationCards.length) {
-    const smallest = list => [...list].sort(bySize)[0],
-      withLlm = dictationCards.filter(card => llmTaken.includes(card.id));
-    dictation = [smallest(withLlm.length ? withLlm : dictationCards).id];
-  }
-  return { generation, llm: llmTaken, dictation };
+  return llmTaken;
+}
+
+/** The dictation in Automatique: on a card, the smallest of those of the LLM in effect (`llm`), else the smallest. */
+function automaticDictation(context, llm) {
+  const dictationCards = usableCards('dictation', context);
+  if (context.dictation?.place !== 'gpu' || !dictationCards.length) return [CPU];
+  const smallest = list => [...list].sort(bySize)[0],
+    withLlm = dictationCards.filter(card => llm.includes(card.id));
+  return [smallest(withLlm.length ? withLlm : dictationCards).id];
 }
 
 /**
@@ -211,8 +237,8 @@ export function placement(context, choices = gpuChoices()) {
   const given = { cards: [], ...context },
     kept = gpuChoices(choices),
     cardsOf = withMissing(given, kept),
-    auto = automatic(given),
-    result = Object.fromEntries(ROWS.map(row => [row, inEffect(row, kept, given, auto, cardsOf)]));
+    auto = automaticWith(given, kept, cardsOf),
+    result = Object.fromEntries(ROWS.map(row => [row, inEffect(row, kept, given, auto[row], cardsOf)]));
   if (!result.generation.length) result.generation = [largestFor(given)?.id ?? CPU];
   return result;
 }
@@ -234,10 +260,13 @@ function choiceReason(row, value, context, cardsOf) {
   return card ? cardReason(row, card, context) : REASONS.missing;
 }
 
-/** The resources a line uses with the choices `choices`: its choice when it can be taken, else Automatique. */
+/**
+ * The resources a line uses with the choices `choices`: its choice when it can be taken, else `auto`, what it takes in
+ * Automatique.
+ */
 function inEffect(row, choices, context, auto, cardsOf) {
   const value = choices[row];
-  if (value === AUTO || choiceReason(row, value, context, cardsOf)) return auto[row];
+  if (value === AUTO || choiceReason(row, value, context, cardsOf)) return auto;
   if (value === CPU) return [CPU];
   if (value === ALL) return ids(usableCards(row, context));
   return [value];
@@ -250,9 +279,9 @@ function inEffect(row, choices, context, auto, cardsOf) {
 export function sharedCards(context, choices = gpuChoices()) {
   if ((context.llm?.place ?? 'local') !== 'local') return [];
   const cardsOf = withMissing(context, choices),
-    auto = automatic(context),
-    generation = inEffect('generation', choices, context, auto, cardsOf),
-    llm = inEffect('llm', choices, context, auto, cardsOf);
+    auto = automaticWith(context, choices, cardsOf),
+    generation = inEffect('generation', choices, context, auto.generation, cardsOf),
+    llm = inEffect('llm', choices, context, auto.llm, cardsOf);
   return context.cards.filter(card => generation.includes(card.id) && llm.includes(card.id)).map(card => card.name);
 }
 /** The bubble of the sign of sharing. */
@@ -290,7 +319,7 @@ export function blockModel(context, choices = gpuChoices()) {
   const given = { cards: [], ...context },
     kept = gpuChoices(choices),
     cardsOf = withMissing(given, kept),
-    auto = automatic(given),
+    auto = automaticWith(given, kept, cardsOf),
     shared = sharedCards(given, kept),
     place = given.llm?.place ?? 'local',
     allName = given.cards.length > 2 ? 'Toutes' : 'Les deux',

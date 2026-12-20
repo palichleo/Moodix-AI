@@ -329,19 +329,36 @@ impl Placement {
 /// tient) ; une carte : elle, pour les deux ; la dictée sur la carte du LLM quand il en a une ; aucune carte qui
 /// peut générer : le processeur.
 pub fn automatique(contexte: &Contexte) -> Placement {
+    let generation = generation_automatique(contexte);
+    let llm = llm_automatique(contexte, &generation);
+    let dictation = dictee_automatique(contexte, &llm);
+    Placement {
+        generation,
+        llm,
+        dictation,
+    }
+}
+
+/// La génération en Automatique : la plus grande carte qui peut générer (le processeur sans elle) ; rien quand elle
+/// passe ailleurs par défaut. Un choix fait à la main sur une autre ligne n'y change rien : la génération passe d'abord.
+fn generation_automatique(contexte: &Contexte) -> Vec<String> {
+    match (contexte.generation_ailleurs, la_plus_grande(contexte)) {
+        (true, _) => Vec::new(),
+        (false, None) => vec![PROCESSEUR.to_string()],
+        (false, Some(grande)) => vec![grande.id.clone()],
+    }
+}
+
+/// Le LLM en Automatique, placé par rapport à la génération en vigueur (`generation` : son choix fait à la main, ou
+/// ce qu'elle prend en Automatique ; vide quand elle passe ailleurs par défaut).
+fn llm_automatique(contexte: &Contexte, generation: &[String]) -> Vec<String> {
     let llm_cartes = utilisables(Ligne::Llm, contexte);
-    let dictee_cartes = utilisables(Ligne::Dictation, contexte);
     let llm = &contexte.llm;
     let llm_ici = llm.place == "local";
     let llm_sur_carte = llm_ici && llm.couches_gpu != 0.0 && !llm_cartes.is_empty();
-    let generation_ici = !contexte.generation_ailleurs;
-    let generation = match (generation_ici, la_plus_grande(contexte)) {
-        (false, _) => Vec::new(),
-        (true, None) => vec![PROCESSEUR.to_string()],
-        (true, Some(grande)) => vec![grande.id.clone()],
-    };
+    let generation_ici = !generation.is_empty();
     let besoin = if llm.besoin.is_finite() { llm.besoin } else { 0.0 };
-    let llm_pris = if !llm_ici {
+    if !llm_ici {
         Vec::new()
     } else if !llm_sur_carte {
         vec![PROCESSEUR.to_string()]
@@ -372,24 +389,26 @@ pub fn automatique(contexte: &Contexte) -> Placement {
             Some(carte) => vec![carte.id.clone()],
             None => ids(&llm_cartes),
         }
-    };
-    let mut dictee = vec![PROCESSEUR.to_string()];
-    if contexte.dictee.place == "gpu" && !dictee_cartes.is_empty() {
-        let avec_llm: Vec<&Carte> = dictee_cartes
-            .iter()
-            .copied()
-            .filter(|carte| llm_pris.contains(&carte.id))
-            .collect();
-        let parmi = if avec_llm.is_empty() { &dictee_cartes } else { &avec_llm };
-        if let Some(petite) = par_taille(parmi).first() {
-            dictee = vec![petite.id.clone()];
-        }
     }
-    Placement {
-        generation,
-        llm: llm_pris,
-        dictation: dictee,
+}
+
+/// La dictée en Automatique : où « Où » de sa page la met ; sur une carte, une seule, celle du LLM en vigueur
+/// (`llm` : son choix fait à la main, ou ce qu'il prend en Automatique ; la plus petite des siennes), sinon la
+/// plus petite.
+fn dictee_automatique(contexte: &Contexte, llm: &[String]) -> Vec<String> {
+    let dictee_cartes = utilisables(Ligne::Dictation, contexte);
+    if contexte.dictee.place != "gpu" || dictee_cartes.is_empty() {
+        return vec![PROCESSEUR.to_string()];
     }
+    let avec_llm: Vec<&Carte> = dictee_cartes
+        .iter()
+        .copied()
+        .filter(|carte| llm.contains(&carte.id))
+        .collect();
+    let parmi = if avec_llm.is_empty() { &dictee_cartes } else { &avec_llm };
+    par_taille(parmi)
+        .first()
+        .map_or_else(|| vec![PROCESSEUR.to_string()], |petite| vec![petite.id.clone()])
 }
 
 /// Les cartes détectées, puis celles choisies sur une ligne qui ne sont plus là (nommées comme elles l'étaient).
@@ -441,11 +460,12 @@ fn choix_possible(ligne: Ligne, valeur: &str, contexte: &Contexte, cartes: &[Car
     }
 }
 
-/// Ce qu'une ligne prend avec ces choix : son choix quand il peut être pris, sinon Automatique.
-fn en_vigueur(ligne: Ligne, choix: &Choix, contexte: &Contexte, auto: &Placement, cartes: &[Carte]) -> Vec<String> {
+/// Ce qu'une ligne prend avec ces choix : son choix quand il peut être pris, sinon `auto`, ce qu'elle prend en
+/// Automatique.
+fn en_vigueur(ligne: Ligne, choix: &Choix, contexte: &Contexte, auto: Vec<String>, cartes: &[Carte]) -> Vec<String> {
     let valeur = choix.de(ligne);
     if valeur == AUTO || !choix_possible(ligne, valeur, contexte, cartes) {
-        return auto.de(ligne).to_vec();
+        return auto;
     }
     match valeur {
         PROCESSEUR => vec![PROCESSEUR.to_string()],
@@ -455,15 +475,37 @@ fn en_vigueur(ligne: Ligne, choix: &Choix, contexte: &Contexte, auto: &Placement
 }
 
 /// Où tourne chaque moteur maintenant (`placement`) : le choix de la ligne quand il peut être pris, sinon
-/// Automatique. La génération ailleurs par défaut ne garde aucune carte en Automatique, et une création faite
-/// ici quand même prend la plus grande qui peut générer.
+/// Automatique. Une ligne en Automatique suit ce que les lignes d'avant prennent vraiment : le LLM se place par
+/// rapport à la génération en vigueur (choisie à la main ou non), la dictée suit le LLM en vigueur ; la génération
+/// passe d'abord. Toutes les lignes en Automatique : `automatique`. La génération ailleurs par défaut ne garde
+/// aucune carte en Automatique, et une création faite ici quand même prend la plus grande qui peut générer.
 pub fn placement(contexte: &Contexte, choix: &Choix) -> Placement {
     let cartes = avec_absentes(contexte, choix);
-    let auto = automatique(contexte);
+    let generation = en_vigueur(
+        Ligne::Generation,
+        choix,
+        contexte,
+        generation_automatique(contexte),
+        &cartes,
+    );
+    let llm = en_vigueur(
+        Ligne::Llm,
+        choix,
+        contexte,
+        llm_automatique(contexte, &generation),
+        &cartes,
+    );
+    let dictation = en_vigueur(
+        Ligne::Dictation,
+        choix,
+        contexte,
+        dictee_automatique(contexte, &llm),
+        &cartes,
+    );
     let mut resultat = Placement {
-        generation: en_vigueur(Ligne::Generation, choix, contexte, &auto, &cartes),
-        llm: en_vigueur(Ligne::Llm, choix, contexte, &auto, &cartes),
-        dictation: en_vigueur(Ligne::Dictation, choix, contexte, &auto, &cartes),
+        generation,
+        llm,
+        dictation,
     };
     if resultat.generation.is_empty() {
         resultat.generation =

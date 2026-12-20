@@ -199,7 +199,9 @@ test('chosen by hand: it comes first, the sign of sharing when the LLM is put on
   assert.deepEqual(sharedCards(context([RTX3090, RTX4070]), choices), ['RTX 3090']);
   // « Les deux » kept for the generation from before: it cannot be taken, Automatique stands in for it.
   assert.deepEqual(sharedCards(context([RTX3090, RTX4070]), gpuChoices({ generation: 'all' })), []);
-  assert.deepEqual(sharedCards(context([RTX3090, RTX4070]), gpuChoices({ generation: 'GPU-4070' })), ['RTX 4070 SUPER']);
+  // The generation put on the 4070 by hand: the LLM in Automatique takes the other card, nothing is shared.
+  assert.deepEqual(sharedCards(context([RTX3090, RTX4070]), gpuChoices({ generation: 'GPU-4070' })), []);
+  assert.deepEqual(sharedCards(context([RTX3090, RTX4070]), gpuChoices({ generation: 'GPU-4070', llm: 'GPU-4070' })), ['RTX 4070 SUPER']);
   assert.deepEqual(sharedCards(context([RTX3090, RTX4070])), []);
   assert.deepEqual(sharedCards(context([RTX3090, RTX4070], { place: 'cloud' }), choices), []);
   assert.match(shareTip(['RTX 3090 #1', 'RTX 3090 #2']), /partagent les cartes RTX 3090 #1 et RTX 3090 #2\./);
@@ -254,11 +256,13 @@ test('(Léo, 11/12) the generation in the cloud by default: no card kept for it,
     'LLM: Automatique[x] | RTX 3090 | RTX 4070 SUPER | Les deux[a] | Processeur',
   ]);
   assert.equal(rows[0].note.tip, REASONS.generationCloud);
-  // Still set by hand (a local model chosen for a creation): kept, and the sign of sharing when it meets the LLM.
+  // Still set by hand (a local model chosen for a creation): kept; the LLM in Automatique takes the other card, and the
+  // sign of sharing comes when the LLM is put on it by hand.
   assert.deepEqual(blockModel(cloudy, { generation: 'GPU-3090' }).map(said).slice(0, 2), [
     'Génération: Automatique | RTX 3090[x] | RTX 4070 SUPER | Les deux[g] | Processeur[g] {cloud}',
-    'LLM: Automatique[x] | RTX 3090 | RTX 4070 SUPER | Les deux[a] | Processeur {shared}',
+    'LLM: Automatique[x] | RTX 3090 | RTX 4070 SUPER[a] | Les deux | Processeur',
   ]);
+  assert.deepEqual(blockModel(cloudy, { generation: 'GPU-3090', llm: 'GPU-3090' }).map(said)[1], 'LLM: Automatique | RTX 3090[x] | RTX 4070 SUPER | Les deux | Processeur {shared}');
   assert.match(shareTip(['RTX 3090']), /Pendant une création sur cet ordinateur, Moodix AI s’arrête/);
 });
 
@@ -294,6 +298,32 @@ test('(D1) where each engine runs: the choice of its line when it can be taken, 
   // One card: it, for each; none: the processor.
   assert.deepEqual(placement(context([RTX4070])), { generation: ['GPU-4070'], llm: ['GPU-4070'], dictation: ['cpu'] });
   assert.deepEqual(placement(context([])), { generation: ['cpu'], llm: ['cpu'], dictation: ['cpu'] });
+});
+
+test('Automatique follows the choices made by hand: the LLM against the generation in effect, the dictation after the LLM in effect', () => {
+  const two = context([RTX3090, RTX4070], local(), { place: 'gpu', card: { available: true } });
+  // Every line in Automatique: what `automatic` takes, unchanged.
+  assert.deepEqual(placement(two), automatic(two));
+  assert.deepEqual(placement(two, gpuChoices({ generation: 'GPU-4070' })), { generation: ['GPU-4070'], llm: ['GPU-3090'], dictation: ['GPU-3090'] });
+  assert.deepEqual(placement(two, gpuChoices({ generation: 'GPU-4070', llm: 'GPU-3090' })), {
+    generation: ['GPU-4070'],
+    llm: ['GPU-3090'],
+    dictation: ['GPU-3090'],
+  });
+  // The LLM put by hand on the card the generation would take: the generation comes first, it keeps it.
+  assert.deepEqual(placement(two, gpuChoices({ llm: 'GPU-3090' })), { generation: ['GPU-3090'], llm: ['GPU-3090'], dictation: ['GPU-3090'] });
+  assert.deepEqual(placement(two, gpuChoices({ llm: 'cpu' })).dictation, ['GPU-4070']);
+  const cloudy = { ...two, generation: { place: 'cloud' } };
+  assert.deepEqual(placement(cloudy, gpuChoices({ generation: 'GPU-3090' })).llm, ['GPU-4070']);
+  assert.deepEqual(placement(cloudy).llm, ['GPU-3090', 'GPU-4070']);
+  assert.deepEqual(placement(two, gpuChoices({ generation: 'GPU-9999' })), automatic(two));
+  // What the block marks in Automatique is what is run.
+  const rows = blockModel(two, gpuChoices({ generation: 'GPU-4070' }));
+  assert.deepEqual(rows.map(said), [
+    'Génération: Automatique | RTX 3090 | RTX 4070 SUPER[x] | Les deux[g] | Processeur[g]',
+    'LLM: Automatique[x] | RTX 3090[a] | RTX 4070 SUPER | Les deux | Processeur',
+    'Dictée: Automatique[x] | RTX 3090[a] | RTX 4070 SUPER | Les deux[g] | Processeur',
+  ]);
 });
 
 /** A page of a few elements, enough for the block. */

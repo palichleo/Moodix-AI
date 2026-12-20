@@ -22,7 +22,7 @@ use futures_util::future::BoxFuture;
 use moodix_core::chemins::Dossiers;
 use moodix_core::file::{Acces, Demande, Genre, Lieu as Place, Politique};
 use moodix_engines::etat::EtatModele;
-use moodix_server::{ChoixCoffre, Lance, Options, lancer};
+use moodix_server::{ChoixCoffre, Lance, Options, ReglesControle, lancer};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -59,6 +59,12 @@ fn main() {
         }),
         ("l_arret_du_serveur_rend_tout", || {
             l_arret_du_serveur_rend_tout().boxed()
+        }),
+        ("deux_cartes_le_chat_entier_sur_l_autre_reste", || {
+            deux_cartes_le_chat_entier_sur_l_autre_reste().boxed()
+        }),
+        ("un_modele_distant_choisi_le_modele_local_ne_demarre_pas", || {
+            un_modele_distant_choisi_le_modele_local_ne_demarre_pas().boxed()
         }),
     ];
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -158,12 +164,16 @@ impl Lieu {
     }
 
     async fn lancer(&self) -> Lance {
+        self.lancer_avec(ChoixCoffre::Memoire, ReglesControle::default()).await
+    }
+
+    async fn lancer_avec(&self, coffre: ChoixCoffre, controle: ReglesControle) -> Lance {
         let dossiers = Dossiers::depuis(self.donnees.clone(), Some(self.modeles.clone()), self.page.clone());
         lancer(Options {
             port: 0,
             dossiers,
-            coffre: ChoixCoffre::Memoire,
-            controle: Default::default(),
+            coffre,
+            controle,
         })
         .await
         .unwrap()
@@ -563,6 +573,13 @@ async fn la_dictee_prete_sur_la_carte_ecrit_pendant_une_creation() {
     let carte = lieu.donnees.join("engines").join("llama.cpp").join("b13010-cuda-13.4");
     lieu.faux(&carte, json!({ "texte": "Stop." }));
     let lance = lieu.lancer().await;
+    // Une seule carte, quelles que soient celles de l'ordinateur qui fait l'essai : la création et la dictée sur la
+    // même (sur deux vraies cartes, la dictée irait sur l'autre, et y resterait à bon droit).
+    lance
+        .etat
+        .moteurs
+        .cartes
+        .poser_un_releve(vec![self::carte(RTX4070, "NVIDIA GeForce RTX 4070 SUPER", 12282.0)]);
     demander(
         &lance,
         "POST",
@@ -987,4 +1004,127 @@ async fn deux_cartes_chaque_moteur_la_sienne() {
     assert!(!cartes.creation_sur_la_carte_de_la_dictee(&lance.etat.file));
     drop(creation);
     arreter(lance).await;
+}
+
+/// Deux cartes : la génération sur la 3090, le modèle de chat sans profil sur la 4070, où llama.cpp dit avoir mis
+/// toutes ses couches (ses fichiers tenant dans la mémoire libre de sa carte). Le Studio qui s'ouvre le laisse, et il
+/// démarre pendant une création ; mis en partie seulement sur sa carte, le Studio le fait partir comme avant. Le
+/// moteur des créations et la mémoire de la carte sont posés : ni Python ni nvidia-smi dans les essais.
+async fn deux_cartes_le_chat_entier_sur_l_autre_reste() {
+    let lieu = Lieu::new("chat-a-part");
+    let lance = lieu.lancer().await;
+    let cartes = &lance.etat.moteurs.cartes;
+    cartes.poser_un_releve(vec![
+        carte(RTX3090, "NVIDIA GeForce RTX 3090", 24576.0),
+        carte(RTX4070, "NVIDIA GeForce RTX 4070 SUPER", 12282.0),
+    ]);
+    cartes.poser_les_moteurs(
+        Some(RTX3090.into()),
+        Some(moodix_engines::llama::carte::EtatCarte {
+            totale: 12282.0 * MIO,
+            libre: 11000.0 * MIO,
+            prise: 1282.0 * MIO,
+        }),
+    );
+    let choix = json!({ "gpus": { "generation": RTX3090, "llm": RTX4070 } });
+    assert_eq!(
+        demander(&lance, "POST", "/api/preferences", &choix.to_string())
+            .await
+            .statut,
+        200
+    );
+    let dossier = lieu.racine.join("chat");
+    let moteur = lieu.faux(&dossier, json!({ "couches": 33 }));
+    let modele = lieu.modeles.join("modele.gguf");
+    std::fs::write(&modele, b"GGUF\x03\0\0\0").unwrap();
+    let regler = |couches: u32| {
+        json!({ "enginePath": moteur, "modelPath": modele, "projectorPath": "", "contextSize": 8192, "gpuLayers": couches })
+            .to_string()
+    };
+    assert_eq!(demander(&lance, "POST", "/api/config", &regler(999)).await.statut, 200);
+    demander(&lance, "POST", "/api/start", "{}").await;
+    attendre(&lance, "ready").await;
+    let fin = Instant::now() + Duration::from_secs(5);
+    while !lance.etat.moteurs.chat.pose().unwrap().entier && Instant::now() < fin {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(Lieu::lancements(&dossier)[0]["env"]["CUDA_VISIBLE_DEVICES"], RTX4070);
+    assert!(lance.etat.moteurs.chat.pose().unwrap().entier);
+    // Le Studio s'ouvre : le chat reste sur la 4070.
+    let studio = demander(&lance, "POST", "/api/studio/release", "{}").await.json();
+    assert_eq!(
+        (studio["released"].clone(), studio["status"]["state"].clone()),
+        (json!(false), json!("ready"))
+    );
+    // Les courbes mesurent la 3090 : le chat sur la 4070 n'y est pas.
+    assert_eq!(lance.etat.moteurs.qui(&lance.etat.file), "");
+    // Une création sur la 3090 : le chat arrêté (à la main) redémarre pendant elle, sur sa carte.
+    lance.etat.moteurs.chat.arreter().await;
+    let creation = lance
+        .etat
+        .file
+        .prendre(
+            Demande::new(Genre::Creation, &[(Place::Carte(0), Acces::Seul)], true),
+            Politique::SiLibre,
+        )
+        .await
+        .unwrap();
+    let demarre = demander(&lance, "POST", "/api/start", "{}").await;
+    assert_eq!(demarre.statut, 202, "{}", demarre.texte());
+    attendre(&lance, "ready").await;
+    drop(creation);
+    // 20 couches sur 33 : il n'est pas entier sur sa carte, le Studio le fait partir comme avant.
+    lance.etat.moteurs.chat.arreter().await;
+    assert_eq!(demander(&lance, "POST", "/api/config", &regler(20)).await.statut, 200);
+    demander(&lance, "POST", "/api/start", "{}").await;
+    attendre(&lance, "ready").await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!lance.etat.moteurs.chat.pose().unwrap().entier);
+    let rendu = demander(&lance, "POST", "/api/studio/release", "{}").await.json();
+    assert_eq!(
+        (rendu["released"].clone(), rendu["status"]["state"].clone()),
+        (json!(true), json!("stopped"))
+    );
+    arreter(lance).await;
+    assert!(vivants(&dossier).is_empty());
+}
+
+/// Un modèle distant choisi pour le chat : lancé pour une fenêtre, Moodix ne démarre pas le modèle local (il prendrait
+/// sa carte pour rien) ; le modèle local choisi, il le démarre comme avant.
+async fn un_modele_distant_choisi_le_modele_local_ne_demarre_pas() {
+    let lieu = Lieu::new("distant-choisi");
+    // Un coffre dans le dossier d'essai : la clé de la connexion reste d'un lancement à l'autre.
+    let lance = lieu.lancer_avec(ChoixCoffre::Fichier, ReglesControle::default()).await;
+    let dossier = lieu.chat(&lance, json!({})).await;
+    let gardee = demander(
+        &lance,
+        "POST",
+        "/api/remote/save",
+        &json!({ "preset": "custom", "name": "Service d’essai", "baseUrl": "http://127.0.0.1:9/v1", "model": "m", "key": "sk-essai-0123456789" })
+            .to_string(),
+    )
+    .await;
+    assert_eq!(gardee.statut, 200, "{}", gardee.texte());
+    let id = gardee.json()["saved"]["id"].as_str().unwrap().to_string();
+    let choisie = demander(&lance, "POST", "/api/remote/select", &json!({ "id": id }).to_string()).await;
+    assert_eq!(choisie.statut, 200, "{}", choisie.texte());
+    arreter(lance).await;
+    let pour_une_fenetre = || ReglesControle {
+        pour_une_fenetre: true,
+        premiere_attente: Duration::from_secs(120),
+        ..ReglesControle::default()
+    };
+    let lance = lieu.lancer_avec(ChoixCoffre::Fichier, pour_une_fenetre()).await;
+    assert_eq!(etat(&lance).await["remote"]["id"], json!(id));
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(Lieu::lancements(&dossier).is_empty(), "le modèle local n'est pas lancé");
+    assert_eq!(lance.etat.moteurs.chat.etat_seul(), EtatModele::Stopped);
+    // Le modèle local choisi : il démarre avec l'application, comme avant.
+    demander(&lance, "POST", "/api/remote/select", &json!({ "id": null }).to_string()).await;
+    arreter(lance).await;
+    let lance = lieu.lancer_avec(ChoixCoffre::Fichier, pour_une_fenetre()).await;
+    attendre(&lance, "ready").await;
+    assert_eq!(Lieu::lancements(&dossier).len(), 1);
+    arreter(lance).await;
+    assert!(vivants(&dossier).is_empty());
 }

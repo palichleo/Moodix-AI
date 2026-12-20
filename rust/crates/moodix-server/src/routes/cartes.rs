@@ -27,10 +27,15 @@ const TABLE: Duration = Duration::from_secs(3);
 #[derive(Default)]
 pub struct Affectation {
     etat: OnceLock<Weak<Interieur>>,
-    /// Les cartes lues une fois par session (une carte ne vient ni ne part pendant que l'ordinateur tourne).
+    /// Les cartes lues une fois par session (une carte ne vient ni ne part pendant que l'ordinateur tourne) ; un
+    /// relevé raté n'est pas gardé.
     planificateur: RwLock<Option<Arc<Planificateur>>>,
     /// Lues une seule fois même demandées ensemble.
     lecture: tokio::sync::Mutex<()>,
+    /// Pour les essais seulement : la carte du moteur des créations, et la mémoire que les moteurs lisent sur leur
+    /// carte, posées (aucun moteur des créations ni nvidia-smi dans les essais).
+    #[cfg(debug_assertions)]
+    posees: RwLock<(Option<String>, Option<moodix_engines::llama::carte::EtatCarte>)>,
 }
 
 impl Affectation {
@@ -62,15 +67,53 @@ impl Affectation {
         if let Some(lu) = self.deja_lu() {
             return lu;
         }
-        let lues = etat.machine.direct.cartes().await;
+        let releve = etat.machine.direct.releve().await;
+        // Un relevé raté (nvidia-smi qui n'a pas répondu à temps) n'est pas gardé : le suivant le refera.
+        if !releve.definitif {
+            return planificateur(&releve.cartes);
+        }
         let mut garde = self.planificateur.write().unwrap_or_else(PoisonError::into_inner);
-        garde.get_or_insert_with(|| planificateur(&lues)).clone()
+        garde.get_or_insert_with(|| planificateur(&releve.cartes)).clone()
     }
 
-    /// Pour les essais seulement : ces cartes au lieu de celles que nvidia-smi dit (cette machine n'en a qu'une).
+    /// Pour les essais seulement : ces cartes au lieu de celles que nvidia-smi dit.
     #[cfg(debug_assertions)]
     pub fn poser_un_releve(&self, lues: Vec<CarteLue>) {
         *self.planificateur.write().unwrap_or_else(PoisonError::into_inner) = Some(planificateur(&lues));
+    }
+
+    /// Pour les essais seulement : la carte du moteur des créations démarré, et ce que les moteurs lisent de la
+    /// mémoire de leur carte.
+    #[cfg(debug_assertions)]
+    pub fn poser_les_moteurs(
+        &self,
+        generation: Option<String>,
+        memoire: Option<moodix_engines::llama::carte::EtatCarte>,
+    ) {
+        *self.posees.write().unwrap_or_else(PoisonError::into_inner) = (generation, memoire);
+    }
+
+    /// Ce qu'un moteur lit de la mémoire de sa carte (nvidia-smi ; posé dans les essais).
+    pub fn lecture_de_carte(self: &Arc<Self>) -> moodix_engines::llama::carte::LireCarte {
+        let systeme = moodix_engines::llama::carte::carte_systeme();
+        #[cfg(debug_assertions)]
+        {
+            let lui = Arc::downgrade(self);
+            Arc::new(move |carte| {
+                let posee = lui
+                    .upgrade()
+                    .and_then(|lui| lui.posees.read().unwrap_or_else(PoisonError::into_inner).1);
+                match posee {
+                    Some(memoire) => Box::pin(async move { Some(memoire) }),
+                    None => systeme(carte),
+                }
+            })
+        }
+        #[cfg(not(debug_assertions))]
+        {
+            let _ = self;
+            systeme
+        }
     }
 
     /// Le compte de maintenant ; rien avant que l'état soit assemblé.
@@ -154,6 +197,10 @@ impl Affectation {
 
     /// La carte que le moteur des créations qui tourne a reçue (`cardInUse`) : rien sur un ordinateur d'une carte.
     pub fn carte_de_la_generation(&self) -> Option<String> {
+        #[cfg(debug_assertions)]
+        if let Some(posee) = self.posees.read().unwrap_or_else(PoisonError::into_inner).0.clone() {
+            return Some(posee);
+        }
         self.etat()?.moteur_python.moteur().instantane().carte
     }
 
@@ -219,7 +266,8 @@ impl Affectation {
 
     /// Un autre choix gardé (`applyGpuChoices`) : chaque moteur le prend à son démarrage suivant ; celui des
     /// créations, démarré et sans rien à faire, redémarre aussitôt sur sa carte ; sous une création, une fois
-    /// celle-ci finie.
+    /// celle-ci finie ; pendant qu'il démarre (sa carte déjà lue), une fois démarré. Un démarrage raté : rien à
+    /// faire, le suivant lira le choix.
     pub async fn appliquer(&self) {
         if self.plan().await.is_none() {
             return;
@@ -230,7 +278,7 @@ impl Affectation {
                 return;
             }
             let creation = etat.file.vue().iter().any(|vue| vue.genre == Genre::Creation);
-            if !creation {
+            if !creation && !etat.moteur_python.demarre() {
                 etat.moteur_python.changer_de_carte().await;
                 return;
             }
@@ -289,6 +337,6 @@ pub async fn demarre_a_part(etat: &Etat, config: &moodix_engines::reglages::Conf
 }
 
 /// Le modèle de chat est celui de cet ordinateur (aucun modèle distant choisi).
-fn local(etat: &Etat) -> bool {
+pub fn local(etat: &Etat) -> bool {
     etat.distants.modele.statut(false).is_none()
 }

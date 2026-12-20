@@ -297,3 +297,45 @@ fn ou_tourne_chaque_moteur() {
         p(&["cpu"], &["cpu"], &["cpu"])
     );
 }
+
+/// Une ligne en Automatique suit ce que les lignes d'avant prennent vraiment, choisies à la main ou non (repris de
+/// tests/graphics-cards.mjs).
+#[test]
+fn l_automatique_suit_les_choix_faits_a_la_main() {
+    let deux = contexte(&[rtx3090(), rtx4070()], Llm::default(), true);
+    let c = |valeur: Value| choix(&valeur);
+    // Toutes les lignes en Automatique : ce que `automatique` prend, au même octet.
+    assert_eq!(placement(&deux, &Choix::default()), automatique(&deux));
+    // La génération mise sur la 4070 : le LLM en Automatique prend l'autre carte, la dictée le suit.
+    assert_eq!(
+        placement(&deux, &c(json!({ "generation": "GPU-4070" }))),
+        p(&["GPU-4070"], &["GPU-3090"], &["GPU-3090"])
+    );
+    // Le LLM mis sur la 3090, la génération sur la 4070 : la dictée suit le LLM où il est vraiment.
+    assert_eq!(
+        placement(&deux, &c(json!({ "generation": "GPU-4070", "llm": "GPU-3090" }))),
+        p(&["GPU-4070"], &["GPU-3090"], &["GPU-3090"])
+    );
+    // Le LLM mis à la main sur la carte que la génération prendrait : la génération passe d'abord, elle la garde.
+    assert_eq!(
+        placement(&deux, &c(json!({ "llm": "GPU-3090" }))),
+        p(&["GPU-3090"], &["GPU-3090"], &["GPU-3090"])
+    );
+    // Le LLM au processeur : la dictée en Automatique prend la plus petite carte.
+    assert_eq!(placement(&deux, &c(json!({ "llm": "cpu" }))).dictation, ["GPU-4070"]);
+    // La génération ailleurs par défaut mais mise à la main sur une carte : le LLM prend l'autre.
+    let nuage = Contexte {
+        generation_ailleurs: true,
+        ..deux.clone()
+    };
+    assert_eq!(
+        placement(&nuage, &c(json!({ "generation": "GPU-3090" }))).llm,
+        ["GPU-4070"]
+    );
+    assert_eq!(placement(&nuage, &Choix::default()).llm, ["GPU-3090", "GPU-4070"]);
+    // Une carte choisie qui n'est plus là : la génération fait comme en Automatique, le LLM aussi.
+    assert_eq!(
+        placement(&deux, &c(json!({ "generation": "GPU-9999" }))),
+        automatique(&deux)
+    );
+}
