@@ -58,6 +58,8 @@ const TABLES: &[(&str, Option<Passage>)] = &[
     // Ni un tour ni une création en cours ne viennent d'un ancien dossier.
     ("tours", None),
     ("creations_en_cours", None),
+    // Un accord est une permission donnée sur cet ordinateur : il ne vient jamais d'un autre dossier.
+    ("accords", None),
 ];
 
 /// Ce qui est nouveau, calculé avant tout ajout : `nouvelles_<parent>` tient les clés absentes de la base vivante.

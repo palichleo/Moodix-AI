@@ -23,10 +23,14 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 2,
         sql: include_str!("../migrations/0002.sql"),
     },
+    Migration {
+        version: 3,
+        sql: include_str!("../migrations/0003.sql"),
+    },
 ];
 
 /// Le format que ce programme écrit.
-pub const DERNIER: i64 = 2;
+pub const DERNIER: i64 = 3;
 
 /// La base ouverte, partagée par tout le serveur. Une connexion, gardée sous un verrou : SQLite écrit une chose
 /// à la fois de toute façon, et les lectures sont courtes.

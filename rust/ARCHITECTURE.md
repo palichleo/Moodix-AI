@@ -175,6 +175,9 @@ ligne JSON par création, écrite avant l'envoi, réglée après). Dates : texte
 
 Le format 2 (`migrations/0002.sql`, 20/12/2026) : `projets.workspace`, le dossier que l'agent lit et modifie pour toutes
 les conversations du projet (NULL : tout l'ordinateur), repris du réglage `agent` (`workspaces`), qui ne le garde plus.
+Le format 3 (`migrations/0003.sql`) : `accords`, ce qui est retenu pour un projet par « Toujours autoriser » (une commande
+exacte, écrire hors du Workspace, écrire sur tout l'ordinateur sans Workspace), oublié quand son Workspace change ou
+qu'il est retiré ; jamais repris d'un autre dossier.
 
 Ce que les transactions remplacent : les écritures en file (`pending`, `historySaves`), les fichiers réécrits en
 entier, les copies `.prev`, les fichiers abîmés réparés à la lecture. Une conversation se lit et s'écrit en une
@@ -320,9 +323,12 @@ le Workspace est celui du projet, `projets.workspace`, choisi par `POST /api/age
   gardé, comme une prise lue.
 - La taille des résultats suit la fenêtre du modèle choisi (un distant : 32 768). Sans Workspace : tout l'ordinateur,
   depuis le dossier de l'utilisateur ; un Workspace qui n'existe plus n'est jamais remplacé en silence.
-- L'accord (écriture hors du Workspace, commande) est refusé (`moodix_outils::Refus`) tant que son écran n'existe pas.
-  Il se branchera dans `conduite/agent.rs` : une `Accord` qui met le tour en `Attente` et lit la réponse de la page
-  sur `reponses`, comme une question sur des prises.
+- L'accord (écriture hors du Workspace, commande) suit une règle pure (`moodix-boucle/src/accords.rs`) : le réglage
+  général (`accords` du réglage `agent` : `demander`, `tout`, `rien`), puis ce qui est retenu pour le projet
+  (`moodix_store::accords`) ; une commande se demande toujours sauf la commande exacte retenue, une écriture hors du
+  Workspace se demande avec un « toujours », sans Workspace l'accord d'écrire se demande une fois par projet. Rien de
+  ce que le modèle écrit ou qu'un outil lit ne peut accorder : seule la réponse de l'utilisateur retient un accord.
+  Tant que la demande n'a pas d'écran, elle est refusée (`moodix_outils::Refus`).
 - Les étapes d'un appel d'agent : `lit`, `cherche`, `ecrit`, `commande` (`moodix-store/src/etapes.rs`).
 - L'historique garde jusqu'à 8 appels par message et les noms des outils d'agent (`messages::OUTILS_D_AGENT`).
 

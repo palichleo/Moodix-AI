@@ -17,6 +17,7 @@
 //!
 //! Dépend de `moodix-core`.
 
+pub mod accords;
 mod aides;
 mod base;
 pub mod bilan;

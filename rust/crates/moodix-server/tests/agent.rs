@@ -1,5 +1,5 @@
 //! L'agent vu de la page, par le serveur lancé pour de vrai : le Workspace d'un projet, choisi, gardé avec lui et
-//! partagé par ses conversations ; un dossier qui n'existe pas refusé.
+//! partagé par ses conversations ; un dossier qui n'existe pas refusé ; le réglage général des accords.
 
 // Les aides ci-dessous sont des essais elles aussi : leurs `unwrap` font échouer l’essai qui les appelle.
 #![cfg(test)]
@@ -106,7 +106,10 @@ async fn le_workspace_d_un_projet_se_choisit_se_garde_et_se_retire() {
         .to_string();
     // Pas de Workspace au début : l'agent travaillerait sur tout l'ordinateur. La capacité est éteinte.
     let vue = lire(&lance, &format!("/api/agent?project={projet}")).await.json();
-    assert_eq!(vue, json!({"agent": false, "workspace": null}));
+    assert_eq!(
+        vue,
+        json!({"agent": false, "workspace": null, "accords": "demander", "retenus": []})
+    );
     let choisi = poster(
         &lance,
         "/api/agent/workspace",
@@ -156,6 +159,54 @@ async fn le_workspace_d_un_projet_se_choisit_se_garde_et_se_retire() {
     .await;
     assert_eq!(inconnu.statut, 404);
     let faux = poster(&lance, "/api/agent/workspace", json!({"project": projet, "path": 3})).await;
+    assert_eq!(faux.statut, 400);
+    arreter(lance).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn le_reglage_general_des_accords_se_garde_et_un_accord_retenu_s_oublie() {
+    let donnees = tempfile::tempdir().unwrap();
+    let (lance, _public) = lancer_sur(donnees.path()).await;
+    // Le réglage `agent` déjà écrit garde ses autres clés.
+    moodix_store::reglages::ecrire(
+        &lance.etat.base,
+        moodix_store::reglages::Cle::Agent,
+        &json!({"allume": true}),
+    )
+    .await
+    .unwrap();
+    for mot in ["tout", "rien", "demander"] {
+        let vue = poster(&lance, "/api/agent/settings", json!({"accords": mot})).await;
+        assert_eq!(vue.statut, 200);
+        assert_eq!(vue.json()["accords"], mot);
+        assert_eq!(vue.json()["agent"], true);
+    }
+    let refuse = poster(&lance, "/api/agent/settings", json!({"accords": "toujours"})).await;
+    assert_eq!(refuse.statut, 400);
+    assert_eq!(lire(&lance, "/api/agent").await.json()["accords"], "demander");
+    // Un accord retenu (par une réponse de l'utilisateur, ici écrit directement) se lit, puis s'oublie.
+    let npm = moodix_store::accords::Retenu::Commande("npm test".into());
+    {
+        let npm = npm.clone();
+        lance
+            .etat
+            .base
+            .faire(move |connexion| moodix_store::accords::retenir(connexion, "inbox", &npm))
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        lire(&lance, "/api/agent").await.json()["retenus"],
+        json!([{"genre": "commande", "commande": "npm test"}])
+    );
+    let oublie = poster(
+        &lance,
+        "/api/agent/accords/forget",
+        json!({"project": "inbox", "genre": "commande", "commande": "npm test"}),
+    )
+    .await;
+    assert_eq!(oublie.json()["retenus"], json!([]));
+    let faux = poster(&lance, "/api/agent/accords/forget", json!({"genre": "tout"})).await;
     assert_eq!(faux.statut, 400);
     arreter(lance).await;
 }

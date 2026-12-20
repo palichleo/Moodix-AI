@@ -106,6 +106,7 @@ pub fn retirer(connexion: &Connection, id: &str) -> Result<(), Probleme> {
     {
         return Err(Probleme::new(Code::ProjetIntrouvable));
     }
+    crate::accords::oublier_tout(connexion, id)?;
     Ok(())
 }
 
@@ -123,7 +124,7 @@ pub fn workspace(connexion: &Connection, id: &str) -> Result<Option<String>, Pro
 }
 
 /// Choisit le Workspace du projet `id` (rien : tout l'ordinateur). Le dossier est vérifié avant, par qui sait lire
-/// le disque. Rend vrai s'il a changé.
+/// le disque. Rend vrai s'il a changé ; les accords retenus du projet sont alors oubliés : ils valaient pour l'autre dossier.
 pub fn choisir_workspace(connexion: &Connection, id: &str, dossier: Option<&str>) -> Result<bool, Probleme> {
     let dossier = dossier.map(str::trim).filter(|dossier| !dossier.is_empty());
     exiger(connexion, id)?;
@@ -134,6 +135,7 @@ pub fn choisir_workspace(connexion: &Connection, id: &str, dossier: Option<&str>
     connexion
         .execute("UPDATE projets SET workspace = ?1 WHERE id = ?2", params![dossier, id])
         .sql()?;
+    crate::accords::oublier_tout(connexion, id)?;
     Ok(true)
 }
 
@@ -209,11 +211,19 @@ mod essais {
         assert_eq!(workspace(&connexion, &id).unwrap(), None);
         assert!(choisir_workspace(&connexion, &id, Some("  F:\\phare ")).unwrap());
         assert_eq!(workspace(&connexion, &id).unwrap().as_deref(), Some("F:\\phare"));
-        // Le même dossier : rien ne change. « Sans projet » a le sien, à part.
+        // Le même dossier : rien ne change, l'accord retenu pour lui reste. « Sans projet » a le sien, à part.
+        crate::accords::retenir(&connexion, &id, &crate::accords::Retenu::EcritureDehors).unwrap();
         assert!(!choisir_workspace(&connexion, &id, Some("F:\\phare")).unwrap());
+        assert_eq!(crate::accords::liste(&connexion, &id).unwrap().len(), 1);
         assert_eq!(workspace(&connexion, INBOX).unwrap(), None);
+        // Un autre dossier (ici : aucun) : les accords retenus pour l'ancien sont oubliés.
         assert!(choisir_workspace(&connexion, &id, Some(" ")).unwrap());
         assert_eq!(workspace(&connexion, &id).unwrap(), None);
+        assert!(crate::accords::liste(&connexion, &id).unwrap().is_empty());
+        // Retirer le projet oublie aussi ses accords.
+        crate::accords::retenir(&connexion, &id, &crate::accords::Retenu::EcriturePartout).unwrap();
+        retirer(&connexion, &id).unwrap();
+        assert!(crate::accords::liste(&connexion, &id).unwrap().is_empty());
         // Un projet disparu n'a pas de Workspace, et ne peut pas en recevoir.
         assert_eq!(workspace(&connexion, "inconnu").unwrap(), None);
         assert_eq!(

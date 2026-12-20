@@ -1,0 +1,153 @@
+//! Les accords retenus pour un projet (« Toujours autoriser »), valables pour toutes ses conversations : une commande
+//! exacte, écrire hors du Workspace, ou écrire sur tout l'ordinateur quand le projet n'a pas de Workspace. Ils ne
+//! s'écrivent que sur une réponse de l'utilisateur (la zone de demande) ; ils se retirent un par un, et tous quand le
+//! Workspace du projet change ou que le projet est retiré.
+
+use moodix_core::Probleme;
+use rusqlite::{Connection, params};
+use serde_json::{Value, json};
+
+use crate::Sql;
+
+/// Un accord retenu.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Retenu {
+    /// Cette commande, au caractère près.
+    Commande(String),
+    /// Écrire hors du Workspace.
+    EcritureDehors,
+    /// Sans Workspace, écrire sur tout l'ordinateur.
+    EcriturePartout,
+}
+
+impl Retenu {
+    fn genre(&self) -> &'static str {
+        match self {
+            Retenu::Commande(_) => "commande",
+            Retenu::EcritureDehors => "ecriture-dehors",
+            Retenu::EcriturePartout => "ecriture-partout",
+        }
+    }
+
+    fn commande(&self) -> &str {
+        match self {
+            Retenu::Commande(commande) => commande,
+            Retenu::EcritureDehors | Retenu::EcriturePartout => "",
+        }
+    }
+
+    /// Lu tel que la page le dit (`{genre, commande}`) ; rien s'il n'en est pas un.
+    pub fn depuis(genre: &str, commande: &str) -> Option<Retenu> {
+        match genre {
+            "commande" if !commande.is_empty() => Some(Retenu::Commande(commande.to_string())),
+            "ecriture-dehors" => Some(Retenu::EcritureDehors),
+            "ecriture-partout" => Some(Retenu::EcriturePartout),
+            _ => None,
+        }
+    }
+
+    /// Ce que la page en lit.
+    pub fn json(&self) -> Value {
+        json!({ "genre": self.genre(), "commande": self.commande() })
+    }
+}
+
+/// Retient `retenu` pour le projet `projet`.
+pub fn retenir(connexion: &Connection, projet: &str, retenu: &Retenu) -> Result<(), Probleme> {
+    connexion
+        .execute(
+            "INSERT INTO accords (projet, genre, commande, retenu_le) VALUES (?1, ?2, ?3, ?4) \
+             ON CONFLICT (projet, genre, commande) DO NOTHING",
+            params![projet, retenu.genre(), retenu.commande(), crate::instants::maintenant()],
+        )
+        .sql()?;
+    Ok(())
+}
+
+/// Les accords retenus du projet, dans l'ordre où ils l'ont été.
+pub fn liste(connexion: &Connection, projet: &str) -> Result<Vec<Retenu>, Probleme> {
+    let mut requete = connexion
+        .prepare_cached("SELECT genre, commande FROM accords WHERE projet = ?1 ORDER BY retenu_le, rowid")
+        .sql()?;
+    let lignes = requete
+        .query_map(params![projet], |ligne| {
+            Ok((ligne.get::<_, String>(0)?, ligne.get::<_, String>(1)?))
+        })
+        .sql()?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .sql()?;
+    Ok(lignes
+        .iter()
+        .filter_map(|(genre, commande)| Retenu::depuis(genre, commande))
+        .collect())
+}
+
+/// Retire un accord retenu ; vrai s'il l'était.
+pub fn oublier(connexion: &Connection, projet: &str, retenu: &Retenu) -> Result<bool, Probleme> {
+    let retires = connexion
+        .execute(
+            "DELETE FROM accords WHERE projet = ?1 AND genre = ?2 AND commande = ?3",
+            params![projet, retenu.genre(), retenu.commande()],
+        )
+        .sql()?;
+    Ok(retires > 0)
+}
+
+/// Retire tous les accords du projet.
+pub fn oublier_tout(connexion: &Connection, projet: &str) -> Result<(), Probleme> {
+    connexion
+        .execute("DELETE FROM accords WHERE projet = ?1", params![projet])
+        .sql()?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+
+    fn base() -> (tempfile::TempDir, Connection) {
+        let dossier = tempfile::tempdir().unwrap();
+        let chemin = dossier.path().join("moodix.sqlite");
+        drop(crate::Base::ouvrir(&chemin).unwrap());
+        (dossier, Connection::open(chemin).unwrap())
+    }
+
+    #[test]
+    fn un_accord_retenu_vaut_pour_son_projet_seulement_et_se_retire() {
+        let (_dossier, connexion) = base();
+        let npm = Retenu::Commande("npm test".into());
+        retenir(&connexion, "inbox", &npm).unwrap();
+        retenir(&connexion, "inbox", &npm).unwrap();
+        retenir(&connexion, "inbox", &Retenu::EcritureDehors).unwrap();
+        assert_eq!(
+            liste(&connexion, "inbox").unwrap(),
+            vec![npm.clone(), Retenu::EcritureDehors]
+        );
+        assert!(liste(&connexion, "autre").unwrap().is_empty());
+        // Une autre commande n'est pas la même : « npm test -- a » n'est pas « npm test ».
+        assert!(
+            !liste(&connexion, "inbox")
+                .unwrap()
+                .contains(&Retenu::Commande("npm test -- a".into()))
+        );
+        assert!(oublier(&connexion, "inbox", &npm).unwrap());
+        assert!(!oublier(&connexion, "inbox", &npm).unwrap());
+        assert_eq!(liste(&connexion, "inbox").unwrap(), vec![Retenu::EcritureDehors]);
+        oublier_tout(&connexion, "inbox").unwrap();
+        assert!(liste(&connexion, "inbox").unwrap().is_empty());
+    }
+
+    #[test]
+    fn un_genre_inconnu_ou_une_commande_vide_n_est_pas_un_accord() {
+        assert_eq!(Retenu::depuis("commande", ""), None);
+        assert_eq!(Retenu::depuis("tout", ""), None);
+        assert_eq!(
+            Retenu::depuis("commande", "npm test"),
+            Some(Retenu::Commande("npm test".into()))
+        );
+        assert_eq!(
+            Retenu::EcriturePartout.json(),
+            json!({"genre": "ecriture-partout", "commande": ""})
+        );
+    }
+}
