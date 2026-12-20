@@ -109,7 +109,7 @@ async fn faux_service() -> (String, Arc<Mutex<Vec<String>>>) {
                 } else if chemin.ends_with("/models") {
                     (
                         200,
-                        json!({ "object": "list", "data": [{ "id": "essai-2" }, { "id": "essai-1" }] }),
+                        json!({ "object": "list", "data": [{ "id": "essai-2", "name": "Essai : Deux" }, { "id": "essai-1" }] }),
                     )
                 } else {
                     (
@@ -225,6 +225,26 @@ async fn les_connexions_par_le_serveur_et_la_cle_jamais_rendue() {
     assert_eq!(
         liste,
         json!({ "models": [{ "id": "essai-1", "name": "essai-1" }, { "id": "essai-2", "name": "essai-2" }] })
+    );
+    // (20/12) OpenRouter par les noms de sa liste, comme le service en usage : le menu du modèle ne montre plus
+    // l'identifiant d'un modèle quand son service a un nom pour lui.
+    let (statut, routeur) = poster(
+        &lance,
+        "/api/remote/models",
+        json!({ "preset": "openrouter", "baseUrl": adresse, "key": CLE }),
+    )
+    .await;
+    assert_eq!(statut, 200, "{routeur}");
+    let noms: Vec<(&str, &str)> = routeur["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|modele| (modele["id"].as_str().unwrap(), modele["name"].as_str().unwrap()))
+        .collect();
+    assert!(noms.contains(&("essai-2", "Essai : Deux")), "{noms:?}");
+    assert!(
+        noms.contains(&("essai-1", "essai-1")),
+        "sans nom, son identifiant : {noms:?}"
     );
 
     // Enregistrée : la clé gardée, jamais rendue.

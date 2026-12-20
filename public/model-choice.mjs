@@ -37,10 +37,13 @@ export const SHOWN = 200;
  * server with its models (`options.unusable`), the ones the list of the settings says on its line.
  */
 export const unusableOf = (status, options) => (status?.remote && options?.unusable) || '';
-/** What the pill says of the model: the remote model by its name in the listing, or the local one. */
-export function modelLabel(status, options, localName = '') {
+/**
+ * What the pill says of the model: the remote model by its name in the listing, else as last known (`known`: the
+ * recent ones, the list of its service), never its bare id when a name is known; or the local one.
+ */
+export function modelLabel(status, options, localName = '', known = '') {
   if (!status?.remote) return localName || 'Aucun LLM';
-  return options?.models?.find(item => item.id === status.remote.model)?.name ?? status.remote.model ?? '';
+  return options?.models?.find(item => item.id === status.remote.model)?.name ?? (known || status.remote.model || '');
 }
 /**
  * The reflection that goes with the next message, `{ label, off, why }`: the level kept for the connection (the
@@ -66,9 +69,23 @@ export function quantOf(path) {
   const file = String(path || '')
     .split(/[\\/]/)
     .pop()
-    .replace(/\.gguf$/i, '');
+    .replace(/\.gguf$/i, '')
+    // (20/12) A model in several files: « …-Q3_K_XL-00001-of-00003.gguf ».
+    .replace(/-\d{5}-of-\d{5}$/i, '');
   const found = /(?:^|[-_.])((?:I?Q\d(?:_[A-Z0-9]+)*)|BF16|F16|F32)$/i.exec(file);
   return found ? found[1].toUpperCase() : '';
+}
+/**
+ * (Léo le 20/12 : « le nom des modèles est un peu trop long […] avant, c'était plus clair ») The name of a local LLM as
+ * the menu and the pill say it: without the quantization at its end, which its file says and the menu shows at its
+ * right (« Qwen4-35B-A3B-Q4_K_M », Q4_K_M › « Qwen4-35B-A3B »). Its whole name stays in its bubble.
+ */
+export function shortName(name, quant = '') {
+  const whole = String(name || '').trim(),
+    end = whole.length - quant.length;
+  if (!quant || end < 2 || whole.slice(end).toUpperCase() !== quant.toUpperCase() || !/[-_. ]/.test(whole[end - 1]))
+    return whole;
+  return whole.slice(0, end - 1).replace(/[-_. ]+$/, '') || whole;
 }
 /** The same model: a local one by its profile, a remote one by its connection and its model. */
 const same = (a, b) => a?.kind === b?.kind && a?.id === b?.id && (a.kind === 'local' || a.model === b.model);
@@ -134,6 +151,21 @@ export function setupModelChoice({
   root.tabIndex = -1;
 
   const localList = () => locals ?? getLocals();
+  /**
+   * (20/12) A remote model by its name: in the list of its service read here, in the options of the one in use, as kept
+   * with the recent ones; its id only when none says a name (a recent one kept by its id: « ~recursive/flint… »).
+   */
+  function remoteName(id, model, stored = '') {
+    const named = models => models?.find(item => item.id === model)?.name,
+      kept = entry => (entry?.kind === 'remote' && entry.id === id && entry.model === model && entry.name !== model ? entry.name : '');
+    return (
+      named(listed.get(id)?.models) ||
+      (getStatus()?.remote?.id === id ? named(options?.models) : '') ||
+      (stored !== model ? stored : '') ||
+      (getRecents() ?? []).map(kept).find(Boolean) ||
+      model
+    );
+  }
   const localNow = () => (getStatus()?.remote ? null : localList().find(item => item.modelPath === getLocalPath()) ?? null);
   /** The model in use, as a recent one. */
   function current() {
@@ -145,7 +177,7 @@ export function setupModelChoice({
         kind: 'remote',
         id: status.remote.id,
         model,
-        name: options?.models?.find(item => item.id === model)?.name ?? model,
+        name: remoteName(status.remote.id, model),
         note: status.remote.name ?? '',
       };
     }
@@ -176,7 +208,7 @@ export function setupModelChoice({
   }
 
   /** One line of the list: a model (radio), or a service (opens its models). */
-  function line(label, { note = '', chosen = false, opens = false, off = '', key = '', onclick }) {
+  function line(label, { note = '', whole = label, chosen = false, opens = false, off = '', key = '', onclick }) {
     const element = node('button', 'model-menu-item' + (chosen ? ' is-chosen' : ''));
     element.type = 'button';
     element.setAttribute('role', opens ? 'menuitem' : 'menuitemradio');
@@ -191,7 +223,8 @@ export function setupModelChoice({
       chevron.append(icon('chevron'));
       element.append(chevron);
     }
-    element.dataset.tip = off || (note && !opens ? `${label} · ${note}` : label);
+    // Its whole name in its bubble (a local one with its quantization).
+    element.dataset.tip = off || (note && !opens ? `${whole} · ${note}` : whole);
     // Greyed with its reason (in its bubble), still reached by the keys; nothing while a choice is under way.
     if (off || working) element.setAttribute('aria-disabled', 'true');
     element.onclick = () => {
@@ -207,8 +240,10 @@ export function setupModelChoice({
   const busy = () => (getStatus()?.busy ? 'Attendez la fin de la réponse ou de la génération en cours.' : '');
 
   function recentLine(entry) {
-    const now = current();
-    return line(entry.name, {
+    const now = current(),
+      local = entry.kind === 'local';
+    return line(local ? shortName(entry.name, entry.note) : remoteName(entry.id, entry.model, entry.name), {
+      whole: local ? entry.name : remoteName(entry.id, entry.model, entry.name),
       note: entry.note,
       chosen: same(entry, now),
       off: busy(),
@@ -233,10 +268,12 @@ export function setupModelChoice({
     parts.push(heading('Local'));
     if (!locals.length) parts.push(said('Aucun LLM sur cet ordinateur : ajoutez-en un dans Paramètres › Moodix AI.'));
     for (const local of locals) {
-      const entry = { kind: 'local', id: local.id };
+      const entry = { kind: 'local', id: local.id },
+        quant = quantOf(local.modelPath);
       parts.push(
-        line(local.name, {
-          note: quantOf(local.modelPath),
+        line(shortName(local.name, quant), {
+          whole: local.name,
+          note: quant,
           chosen: same(entry, now),
           off: busy(),
           key: `local:${local.id}`,
@@ -326,7 +363,7 @@ export function setupModelChoice({
       first = words ? [] : mine.filter(entry => all.some(model => model.id === entry.model) || !read),
       rest = all.filter(model => matches(model) && !first.some(entry => entry.model === model.id));
     if (first.length) {
-      parts.push(...first.map(entry => lineOf(entry.model, entry.name)));
+      parts.push(...first.map(entry => lineOf(entry.model, remoteName(connection.id, entry.model, entry.name))));
       if (rest.length) parts.push(node('hr', 'model-menu-rule'));
     }
     parts.push(...rest.slice(0, SHOWN).map(model => lineOf(model.id, model.name || model.id)));
@@ -583,11 +620,14 @@ export function setupModelChoice({
     // A remote model whose models are not read yet (the page just opened): read now, for the name of its model and
     // its levels.
     if (status?.remote && options === null && !loading) void refresh();
-    const name = modelLabel(status, options, getLocalName()),
+    const localWhole = getLocalName(),
+      known = status?.remote?.model ? remoteName(status.remote.id, status.remote.model) : '',
+      name = modelLabel(status, options, shortName(localWhole, quantOf(getLocalPath())), known),
       reflection = effortState(status, options, getThinking()),
+      // Its whole name in its bubble and for whoever hears it.
       modelTip = status?.remote
         ? `Modèle : ${name}${status.remote.name ? ' · ' + status.remote.name : ''}`
-        : `Modèle local : ${name}`,
+        : `Modèle local : ${localWhole || name}`,
       effortTip = reflection.why || `Réflexion : ${reflection.label}`,
       // (0.6.842) It can no longer serve: the pill greyed, why in its bubble, in the place of its level.
       gone = unusableOf(status, options),

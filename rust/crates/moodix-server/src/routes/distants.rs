@@ -14,6 +14,7 @@ use moodix_distants::chatgpt;
 use moodix_distants::compatible::{self, Allegement};
 use moodix_distants::connexions::{self, FOURNISSEURS, presets_json};
 use moodix_distants::modele::brouillon;
+use moodix_distants::openrouter;
 use moodix_distants::reseau::TRENTE_SECONDES;
 use moodix_distants::{Echec, Reponse};
 use serde_json::{Map, Value, json};
@@ -280,8 +281,10 @@ async fn lister(State(etat): State<Etat>, requete: Request) -> Resultat {
     let entree = Value::Object(corps_objet(requete).await?);
     let brouillon = brouillon(&etat.distants.connexions, &entree, true).await?;
     let annulation = Annulation::new();
-    let modeles = if brouillon.connexion.champs.preset == "chatgpt" {
-        serde_json::to_value(
+    // (20/12) OpenRouter et Claude par les noms de leur liste, comme pour le service en usage (le menu du modèle les
+    // lit ainsi) : jamais l'identifiant seul, « ~recursive/flint-latest:free » pour « Recursive: Flint Latest (free) ».
+    let modeles = match brouillon.connexion.champs.preset.as_str() {
+        "chatgpt" => serde_json::to_value(
             etat.distants
                 .modele
                 .chatgpt
@@ -289,10 +292,26 @@ async fn lister(State(etat): State<Etat>, requete: Request) -> Resultat {
                 .await
                 .map_err(probleme_de)?,
         )
-        .map_err(Probleme::interne)?
-    } else {
-        let ids = compatible::lister(&brouillon, &annulation).await.map_err(probleme_de)?;
-        Value::Array(ids.into_iter().map(|id| json!({ "id": id, "name": id })).collect())
+        .map_err(Probleme::interne)?,
+        "openrouter" => serde_json::to_value(
+            openrouter::modeles(&brouillon, &annulation)
+                .await
+                .map_err(probleme_de)?,
+        )
+        .map_err(Probleme::interne)?,
+        "claude" => serde_json::to_value(
+            etat.distants
+                .modele
+                .claude
+                .modeles(&brouillon.cle, &annulation)
+                .await
+                .map_err(probleme_de)?,
+        )
+        .map_err(Probleme::interne)?,
+        _ => {
+            let ids = compatible::lister(&brouillon, &annulation).await.map_err(probleme_de)?;
+            Value::Array(ids.into_iter().map(|id| json!({ "id": id, "name": id })).collect())
+        }
     };
     Ok(json(StatusCode::OK, &json!({ "models": modeles })))
 }
