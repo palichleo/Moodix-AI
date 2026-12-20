@@ -42,7 +42,7 @@ function page() {
     node = (tag, className, text) => new El(tag, className, text),
     reflection = () => ({ element: node('div', 'reasoning'), label: node('span', 'reasoning-label'), content: node('div') }),
     // The frise of the turn (frise.mjs): one line under the signature, for all its steps.
-    frise = () => ({ element: node('div', 'turn-steps'), pli: node('button', 'turn-fold'), liste: node('ol', 'turn-list') }),
+    frise = () => ({ element: node('div', 'turn-steps'), carte: node('div', 'turn-card'), pli: node('button', 'turn-fold'), liste: node('ol', 'turn-list') }),
     // What the turn took (bilan.mjs): one line under its last step.
     pied = () => ({ element: node('div', 'turn-foot') });
   const made = new Function(
@@ -66,7 +66,7 @@ const names = article => article.children.map(child => child.className);
 test('the cards of a turn with one step are under its words', () => {
   const { assistantMessage, messages } = page(),
     view = assistantMessage();
-  assert.deepEqual(names(view.article), ['message-header', 'turn-steps', 'turn-list', 'reasoning', 'message-body', 'message-note', 'generation-grid', 'turn-foot']);
+  assert.deepEqual(names(view.article), ['message-header', 'turn-steps', 'turn-card', 'turn-list', 'reasoning', 'message-body', 'message-note', 'generation-grid', 'turn-foot']);
   assert.equal(messages.children[0], view.article);
 });
 
@@ -80,6 +80,7 @@ test('a later step that proposes has its card under its own words', () => {
   assert.deepEqual(names(first.article), [
     'message-header',
     'turn-steps',
+    'turn-card',
     'turn-list',
     'reasoning',
     'message-body',
@@ -100,7 +101,7 @@ test('a later step that proposes has its card under its own words', () => {
   // (Under them all, the line of what the turn took.)
   assert.equal(order.at(-2), third.generations);
   assert.equal(order.at(-1).className, 'turn-foot');
-  assert.equal(order.indexOf(second.generations), 10);
+  assert.equal(order.indexOf(second.generations), 11);
   assert.equal(order.filter(child => child.className === 'generation-grid').length, 2);
   assert.ok(order.indexOf(third.body) > order.indexOf(second.generations), 'the words that follow a card are under it');
 });

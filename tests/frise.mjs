@@ -1,7 +1,7 @@
 /** La frise d'un tour de Moodix (public/frise.mjs ; maquette « Moodix 2 », MdCreation, MdModele et MdFin). */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { avecLeursTextes, bulle, dureeDite, etapesDuTour, frise, penseesDuTour, regroupees } from '../public/frise.mjs';
+import { avecLeursTextes, bulle, cibleDite, dureeDite, etapesDuTour, frise, penseesDuTour, regroupees } from '../public/frise.mjs';
 
 class Element {
   constructor(tag = '', className = '', text = '') {
@@ -15,6 +15,9 @@ class Element {
   }
   setAttribute(name, value) {
     this.attributes[name] = String(value);
+  }
+  removeAttribute(name) {
+    delete this.attributes[name];
   }
 }
 const node = (...args) => new Element(...args);
@@ -219,6 +222,45 @@ test('pendant le tour : sous la ligne de « MOODIX », l’étape en cours bat e
   suite.finir([pense, attend, genere]);
   assert.ok(suite.element.hidden && !suite.pli.hidden);
   assert.deepEqual(replies().map(trait => trait[1]), ['pense', 'attend', 'genere']);
+});
+
+test('sous la frise, la carte de l’étape en cours : son signe, son verbe, ce qu’elle vise, son temps ; une pensée n’en a pas', () => {
+  const { suite, horloge } = monter();
+  const carte = () => {
+    const [signe, verbe, cible, temps] = suite.carte.children;
+    return [signe.children[0]?.className, verbe.textContent, cible.textContent, temps.textContent, 'data-current' in suite.carte.attributes];
+  };
+  assert.equal(suite.carte.hidden, true);
+  assert.equal(suite.carte.attributes['aria-label'], 'Étape en cours');
+  suite.montrer([], { genre: 'pense', ms: 0, resume: '' });
+  assert.equal(suite.carte.hidden, true, 'une pensée s’écrit sous la frise, sans carte');
+  // Il attend l'accord : qui est attendu d'abord, puis pour quoi.
+  horloge.a = 10_000;
+  suite.montrer([pense], { genre: 'attend', ms: 3000, resume: 'Krea 2' });
+  assert.equal(suite.carte.hidden, false);
+  assert.equal(suite.carte.attributes['data-kind'], 'attend');
+  assert.deepEqual(carte(), ['i-clock', 'Attend', 'votre réponse · Krea 2', '3 s', true]);
+  horloge.a = 16_000;
+  horloge.battre();
+  assert.equal(carte()[3], '9 s', 'son temps avance');
+  // L'accord donné : la création. La carte ne dit que son modèle et son temps, sa carte de création montre le reste.
+  suite.montrer([pense, attend], { genre: 'genere', ms: 0, resume: 'Krea 2' });
+  assert.deepEqual(carte(), ['i-image', 'Génère', 'Krea 2', '< 1 s', true]);
+  // Finie, elle reste là, immobile, pendant que Moodix pense : rien ne saute.
+  suite.montrer([pense, attend, genere], null);
+  assert.deepEqual(carte(), ['i-image', 'Génère', 'Krea 2', '48 s', false]);
+  suite.pense();
+  assert.deepEqual(carte(), ['i-image', 'Génère', 'Krea 2', '48 s', false]);
+  // L'étape suivante prend sa place.
+  suite.montrer([pense, attend, genere], { genre: 'lit', ms: 200, resume: 'PRISE 1, PRISE 2' });
+  assert.deepEqual(carte(), ['i-doc', 'Lit', 'PRISE 1, PRISE 2', '< 1 s', true]);
+  // Le tour fini : plus de carte, ses étapes sont dans la liste.
+  suite.finir([pense, attend, genere]);
+  assert.equal(suite.carte.hidden, true);
+  // Une question sans mots, une série : ce que la carte vise.
+  assert.equal(cibleDite({ genre: 'attend', resume: '' }), 'votre réponse');
+  assert.equal(cibleDite({ genre: 'attend', resume: 'Laquelle garder ?' }), 'votre réponse · Laquelle garder ?');
+  assert.equal(cibleDite({ genre: 'genere', resume: 'Krea 2', nombre: 3 }), '3 × Krea 2');
 });
 
 test('entre deux états, la page ouvre une pensée quand la réflexion commence et la ferme à ses mots', () => {

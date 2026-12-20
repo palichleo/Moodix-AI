@@ -2,7 +2,9 @@
  * La frise d'un tour de Moodix (maquette « Moodix 2 », écrans MdCreation, MdModele et MdFin) : un trait par étape du
  * tour (il pense, lit, attend, génère), large comme ce qu'elle a duré.
  * - Pendant le tour : sous la ligne de « MOODIX » ; l'étape en cours bat et s'allonge, un trait pâle dit qu'il reste à
- *   venir.
+ *   venir. Sous la frise, la carte de l'étape en cours : son signe, son verbe, ce qu'elle vise, son temps à droite.
+ *   Une pensée n'a pas de carte (son texte s'écrit sous la frise), et la carte ne redit pas ce qu'une carte de
+ *   création montre déjà plus bas. L'étape finie, sa carte reste jusqu'à la suivante : rien ne saute pendant le tour.
  * - À la fin, et dans une conversation rouverte : repliée sur la ligne de « MOODIX », après un chevron. Un clic déplie
  *   la liste des étapes (son signe, son nom, ce qu'elle fait, son temps) ; un autre la replie. Une pensée plus longue
  *   que sa première ligne se lit en entier par « … ».
@@ -13,6 +15,7 @@
  * Sans étape (une conversation d'avant), il n'y a pas de frise.
  */
 import { paragraphs } from './reflection.mjs';
+import { wholeWhenCut } from './help-tips.mjs';
 
 const NOMS = { pense: 'Pense', lit: 'Lit', attend: 'Attend', genere: 'Génère' };
 /** Le signe de chaque étape dans la liste (les symboles de index.html). */
@@ -76,6 +79,9 @@ export function regroupees(etapes) {
 /** Ce que l'étape fait, en peu de mots : « Krea 2 », « 4 × Krea 2 », « PRISE 1, PRISE 2 ». */
 export const resumeDit = etape => (etape.nombre > 1 ? `${etape.nombre} × ${etape.resume}`.trim() : etape.resume);
 
+/** Ce que vise l'étape montrée sur sa carte : une attente dit d'abord qui est attendu, « votre réponse · Krea 2 ». */
+export const cibleDite = etape => (etape.genre === 'attend' ? ['votre réponse', etape.resume].filter(Boolean).join(' · ') : resumeDit(etape));
+
 /** La bulle d'un trait : « Génère · Krea 2 · 48 s ». Une pensée ne dit que son temps : son texte est sous la frise. */
 export const bulle = etape =>
   [nomDeLEtape(etape.genre), etape.genre === 'pense' ? '' : resumeDit(etape), dureeDite(etape.ms)].filter(Boolean).join(' · ');
@@ -105,8 +111,8 @@ export const penseesDuTour = (messages, depuis) =>
     .filter(texte => typeof texte === 'string' && texte.trim());
 
 /**
- * La frise d'un tour. `element` va sous la ligne de « MOODIX » (pendant le tour), `pli` sur cette ligne (à la fin),
- * `liste` sous elle. `icon` dessine un signe par son nom ; `now` et `every` sont l'horloge (les essais donnent la
+ * La frise d'un tour. `element` va sous la ligne de « MOODIX » (pendant le tour) et `carte` sous lui, `pli` sur cette
+ * ligne (à la fin), `liste` sous elle. `icon` dessine un signe par son nom ; `now` et `every` sont l'horloge (les essais donnent la
  * leur) ; `onChange` : la liste s'est dépliée ou repliée.
  */
 export function frise({
@@ -130,12 +136,22 @@ export function frise({
     repliee = ligneDeTraits(),
     pli = node('button', 'turn-fold'),
     chevron = node('span', 'turn-fold-chevron'),
-    liste = node('ol', 'turn-list');
+    liste = node('ol', 'turn-list'),
+    carte = node('div', 'turn-card'),
+    carteSigne = node('span', 'turn-card-icon'),
+    carteVerbe = node('span', 'turn-card-verb'),
+    carteCible = node('span', 'turn-card-target'),
+    carteTemps = node('span', 'turn-card-time');
   pli.type = 'button';
   pli.setAttribute('aria-label', 'Réflexion');
   chevron.append(icon('chevron'));
   pli.append(chevron, repliee);
-  element.hidden = pli.hidden = liste.hidden = true;
+  carte.setAttribute('role', 'group');
+  carte.setAttribute('aria-label', 'Étape en cours');
+  carte.append(carteSigne, carteVerbe, carteCible, carteTemps);
+  // Une cible coupée par la largeur se lit en entier dans sa bulle.
+  wholeWhenCut(carteCible);
+  element.hidden = pli.hidden = liste.hidden = carte.hidden = true;
 
   let finies = [], // ce que le serveur a dit fini
     locales = [], // les pensées que la page a fermées depuis
@@ -144,7 +160,8 @@ export function frise({
     suivi = false, // le serveur dit les étapes de ce tour
     vivant = false,
     ouverte = false, // la liste est dépliée
-    arreter = null;
+    arreter = null,
+    signeDeLaCarte = '';
 
   const montrees = () => regroupees(avecLeursTextes([...finies, ...locales], textes));
 
@@ -188,6 +205,26 @@ export function frise({
     }
     return ligne;
   }
+  /**
+   * La carte de l'étape en cours ; entre deux étapes, celle qui vient de finir y reste, immobile, jusqu'à la suivante
+   * ou jusqu'à la fin du tour. Une pensée n'en a pas.
+   */
+  function montrerLaCarte() {
+    const courante = vivant && enCours && enCours.genre !== 'pense' ? { ...enCours, ms: Math.max(0, now() - enCours.depuis), nombre: 1 } : null,
+      etape = courante ?? (vivant ? montrees().findLast(faite => faite.genre !== 'pense') : null) ?? null;
+    carte.hidden = !etape;
+    if (!etape) return;
+    carte.setAttribute('data-kind', etape.genre);
+    if (courante) carte.setAttribute('data-current', '');
+    else carte.removeAttribute('data-current');
+    if (signeDeLaCarte !== etape.genre) {
+      signeDeLaCarte = etape.genre;
+      carteSigne.replaceChildren(icon(SIGNES[etape.genre]));
+    }
+    carteVerbe.textContent = nomDeLEtape(etape.genre);
+    carteCible.textContent = cibleDite(etape);
+    carteTemps.textContent = dureeDite(etape.ms);
+  }
   function plier() {
     const fini = !vivant && !pli.hidden;
     liste.hidden = !(fini && ouverte);
@@ -215,6 +252,7 @@ export function frise({
     element.hidden = !vivant || !traits.length;
     pli.hidden = vivant || !traits.length;
     liste.replaceChildren(...(vivant ? [] : etapes.map(rang)));
+    montrerLaCarte();
     plier();
   }
   /** L'étape en cours s'allonge chaque seconde ; sans étape en cours, rien ne bouge. */
@@ -233,6 +271,7 @@ export function frise({
 
   return {
     element,
+    carte,
     pli,
     liste,
     /** Ce que le serveur dit du tour : ses étapes finies, et celle en cours (`{genre, ms, resume}`) ou rien. */

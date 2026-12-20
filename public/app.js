@@ -3549,13 +3549,14 @@ function assistantMessage(parent = null, host = null) {
     header.append(avatar, node('span', 'message-name', 'Moodix'));
     article.append(header);
   }
-  // The steps of its turn (frise.mjs), for the whole turn: one line of strokes under the signature while it goes on;
-  // at its end, folded on the line of the signature after a chevron, and their list under it when unfolded.
+  // The steps of its turn (frise.mjs), for the whole turn: one line of strokes under the signature while it goes on,
+  // and under it the card of the step under way; at its end, folded on the line of the signature after a chevron,
+  // and their list under it when unfolded.
   // (Unfolded, the thread stays where it is: the line clicked must not leave the pointer.)
   const steps = parent?.steps ?? frise({ node, icon });
   if (!parent) {
     header.append(steps.pli);
-    article.append(steps.element, steps.liste);
+    article.append(steps.element, steps.carte, steps.liste);
   }
   // Its reflection (reflection.mjs; reflexion-maquette.md): « · RÉFLEXION 3 S » on the line of the
   // signature, its text under it. A later step of the same turn has its label on a line of its own.

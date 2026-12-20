@@ -15377,6 +15377,88 @@ button.glass-select::after {
   margin-top: 9px;
 }
 
+/* ------------------------------------------------------------------ la carte de l'étape en cours (20/12) */
+/* Maquette « Moodix 2 », MdCreation et MdPermEcran (public/frise.mjs). Sous la frise, à la marge de la réponse : un
+   cadre fin sur un fond à peine plus sombre, une seule ligne. Le signe de l'étape (15 px, à la couleur de l'accent),
+   son verbe (14 px, 600) où passe un reflet tant qu'elle se fait, ce qu'elle vise en gris (coupé à sa largeur, entier
+   dans sa bulle), son temps à droite en chiffres de même largeur. Finie, elle reste là sans reflet jusqu'à la
+   suivante. */
+#messages .turn-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0 0 32px;
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--text-1) 7%, transparent);
+  border-radius: 2px;
+  background: color-mix(in srgb, #000 22%, transparent);
+  font: 400 13.5px/22px var(--font-ui);
+}
+#messages .turn-card[hidden] {
+  display: none;
+}
+#messages .turn-card-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  color: var(--accent);
+}
+#messages .turn-card-icon svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#messages .turn-card-verb {
+  flex: none;
+  color: var(--text-1);
+  font-size: 14px;
+  font-weight: 600;
+}
+#messages .turn-card[data-current] .turn-card-verb {
+  background: linear-gradient(90deg, var(--text-2) 0%, var(--text-2) 40%, #fff 50%, var(--text-2) 60%, var(--text-2) 100%);
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: turn-card-shine 1.8s linear infinite;
+}
+#messages .turn-card-target {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#messages .turn-card-time {
+  flex: none;
+  margin-left: auto;
+  color: var(--text-3);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+@keyframes turn-card-shine {
+  from {
+    background-position: 120% 0;
+  }
+  to {
+    background-position: -20% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #messages .turn-card[data-current] .turn-card-verb {
+    animation: none;
+    background: none;
+    color: var(--text-1);
+  }
+}
+
 /* ------------------------------------------------------------------ le bilan d'un tour (20/12) */
 /* Maquette « Moodix 2 », MdFin (public/bilan.mjs). Sous la réponse, à sa marge, sur une ligne de 22 px : à gauche ce
    que le tour a pris (« 1 min 12 »), à droite les vitesses du modèle, chacune après sa flèche de 11 px (vers le bas :
