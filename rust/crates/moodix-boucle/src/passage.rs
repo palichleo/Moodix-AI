@@ -193,6 +193,19 @@ pub struct Sortie {
     pub retirees: Vec<Value>,
     /// Ce que le passage a coûté (jetons, cache repris, vitesses), tel que le modèle l'a dit.
     pub mesure: crate::compaction::mesure::Mesure,
+    /// La taille estimée de la demande (sans le modèle), et celle de ce qu'elle a de fixe (système, outils).
+    pub estime: u64,
+    pub fixe_estime: u64,
+    /// La demande dépassait le seuil : elle n'est pas partie, et voici sa taille. La conduite allège, puis recommence.
+    pub trop_plein: Option<u64>,
+}
+
+/// Le contrôle de la taille d'une demande avant qu'elle parte.
+pub struct Controle<'a> {
+    /// Ce que les comptes du modèle ont appris de la conversation (le facteur qui corrige l'estimation).
+    pub suivi: &'a moodix_agent::compaction::suivi::Suivi,
+    /// Le seuil (H) : au-delà, la demande ne part pas.
+    pub seuil: u64,
 }
 
 /// Ce qu'un passage reçoit de la boucle.
@@ -216,6 +229,8 @@ pub struct Entree<'a> {
     pub agent: Option<&'a Boite>,
     /// Le dernier appel du tour et combien de fois de suite (`repete`), augmenté ici pour un outil de Moodix.
     pub repete: &'a mut crate::repete::Repete,
+    /// Le contrôle de sa taille ; rien : la demande part telle quelle (fenêtre inconnue, ou rien à alléger).
+    pub controle: Option<Controle<'a>>,
 }
 
 /// Chaque morceau reçu du modèle, tel quel (le flux de `/api/chat`), et la demande de la boucle quand il y en a une.
@@ -311,6 +326,29 @@ pub async fn passer(entree: Entree<'_>, relais: &mut dyn Relais) -> Result<Sorti
         relais.morceau(&json!({"local_tool_request": demande.json()}));
         sortie.demande = Some(demande);
         return Ok(sortie);
+    }
+    // Sa taille : estimée, corrigée par ce que le modèle a compté jusque-là ; près du seuil, comptée par le modèle
+    // quand il sait compter. Au-delà, elle ne part pas : la conduite allège la conversation d'abord.
+    sortie.estime = moodix_agent::compaction::estimation::charge(&charge);
+    sortie.fixe_estime = moodix_agent::compaction::estimation::fixe(&charge);
+    if let Some(controle) = &entree.controle
+        && controle.suivi.corrige(sortie.estime) > controle.seuil
+    {
+        let corrigee = controle.suivi.corrige(sortie.estime);
+        // Le compte du moteur quand il est exact ; sans ses images, au moins l'estimation ; d'après la longueur
+        // seule (un service), l'estimation corrigée.
+        let taille = match entree.fournisseur.compter(&charge).await {
+            Ok(compte) => match compte.precision {
+                moodix_distants::Precision::Exact | moodix_distants::Precision::Estimated => compte.used,
+                moodix_distants::Precision::TextOnly => compte.used.max(corrigee),
+                moodix_distants::Precision::Rough => corrigee,
+            },
+            Err(_) => corrigee,
+        };
+        if taille > controle.seuil {
+            sortie.trop_plein = Some(taille);
+            return Ok(sortie);
+        }
     }
     let reponse = entree
         .fournisseur

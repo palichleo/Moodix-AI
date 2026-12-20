@@ -5,9 +5,15 @@
 //! - `suivi` : ce que les comptes du modèle apprennent d'une conversation (le facteur qui corrige l'estimation, le
 //!   fixe, le plus grand ajout d'un passage) ;
 //! - `budget` : la place, le seuil où l'on allège et la cible ;
-//! - `vue` : la conversation telle que le modèle la relit, ce que chaque message garde de son allègement appliqué.
+//! - `vue` : la conversation telle que le modèle la relit, ce que chaque message garde de son allègement appliqué ;
+//! - `alleger` : l'arbre d'un allègement, niveau par niveau (`niveau_un` : ce qui ne perd rien ; `niveau_deux` : les
+//!   vieux résultats d'outils), sur les appels de la conversation (`groupes`).
 
+pub mod alleger;
 pub mod budget;
 pub mod estimation;
+pub mod groupes;
+pub mod niveau_deux;
+pub mod niveau_un;
 pub mod suivi;
 pub mod vue;

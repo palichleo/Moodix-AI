@@ -599,6 +599,11 @@ codes! {
     ImagesVideoInvalides => "images-video-invalides", 400;
     BoucleModeleInterrompu => "boucle-modele-interrompu", 503;
     BouclePassagesAtteints => "boucle-passages-atteints", 409;
+    // L'allègement du contexte : la ligne de son étape, et ce qui a été retiré (compaction).
+    CompactionEtape => "compaction-etape", 200;
+    CompactionLectures => "compaction-lectures", 200;
+    CompactionImages => "compaction-images", 200;
+    CompactionResultats => "compaction-resultats", 200;
     // Le catalogue des workflows (lib/native-workflows.mjs) : un réglage refusé, dit sous le nom que Paramètres › Modèles lui donne.
     ReglageTexteAttendu => "reglage-texte-attendu", 400;
     ReglageTexteVide => "reglage-texte-vide", 400;

@@ -113,6 +113,7 @@ impl Modeles for FauxModeles {
                     local: true,
                     vision: false,
                     max_sortie: json!(4096),
+                    fenetre: None,
                 },
             ))
         }

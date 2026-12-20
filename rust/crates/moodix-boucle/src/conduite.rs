@@ -3,6 +3,7 @@
 //! dit sur le fil (`tour`). La page peut se fermer, se recharger ou s'ouvrir deux fois : le tour continue ici.
 
 mod agent;
+mod compaction;
 pub mod creation;
 mod personnage;
 
@@ -23,6 +24,7 @@ use crate::lectures;
 use crate::notes;
 use crate::passage::{self, Demande, Relais};
 use crate::tour::{Attente, Compteurs, DemandeDuTour, Donnees, Effet, EtatTour, Fin};
+use moodix_agent::compaction::suivi::Suivi;
 use moodix_agent::corps::LECTURES_PAR_TOUR;
 use moodix_agent::transcription;
 use moodix_core::evenements::{Fil, Genre as GenreEvenement};
@@ -310,6 +312,10 @@ struct Conduite {
     agent: Option<Arc<Boite>>,
     /// Les réponses demandées au modèle dans ce tour (`PASSAGES_MAX`).
     passages: u32,
+    /// Ce que les comptes du modèle apprennent de cette conversation, pour alléger son contexte au bon moment.
+    suivi: Suivi,
+    /// Le passage suivant part tel quel, sans contrôle de sa taille : l'allègement n'a rien trouvé à retirer.
+    sans_controle: bool,
 }
 
 /// Démarre un tour ; son identifiant. Le message est écrit avec le tour, dans une seule transaction.
@@ -503,6 +509,8 @@ pub async fn commencer(
         apres_creation: false,
         agent: None,
         passages: 0,
+        suivi: Suivi::default(),
+        sans_controle: false,
     };
     // Le message et le tour écrits ensemble : le tour existe dès que le message est gardé.
     conduite.ecrire(EtatTour::Recu, None, true).await?;
@@ -995,6 +1003,13 @@ impl Conduite {
                 self.cree_le.clone(),
                 assez.clone(),
             ));
+            // La taille de la demande est contrôlée avant qu'elle parte, quand la fenêtre du modèle est connue.
+            let budget = self.budget(&vue);
+            let controle = budget.filter(|_| !self.sans_controle).map(|budget| passage::Controle {
+                suivi: &self.suivi,
+                seuil: budget.seuil,
+            });
+            self.sans_controle = false;
             let resultat = passage::passer(
                 passage::Entree {
                     base: &self.services.base,
@@ -1011,6 +1026,7 @@ impl Conduite {
                     annulation: annulation.clone(),
                     agent: self.agent.as_deref(),
                     repete: &mut repete,
+                    controle,
                 },
                 &mut relais,
             )
@@ -1038,6 +1054,17 @@ impl Conduite {
                     });
                 }
             };
+            // La demande dépassait le seuil, elle n'est pas partie : la conversation est allégée, puis le passage
+            // recommence (il ne compte pas dans la limite des réponses).
+            if let Some(taille) = sortie.trop_plein {
+                self.passages -= 1;
+                if let Some(budget) = budget {
+                    self.alleger(taille, budget).await?;
+                }
+                continue;
+            }
+            self.suivi
+                .passage(sortie.estime, sortie.fixe_estime, sortie.mesure.entree);
             tracing::info!(
                 "Contexte, passage {} de la conversation {} : {}",
                 self.passages,
@@ -1973,6 +2000,8 @@ impl Boucle {
             apres_creation: false,
             agent: None,
             passages: 0,
+            suivi: Suivi::default(),
+            sans_controle: false,
         };
         let sans_suite = |messages: &mut Vec<Value>, appel: &str| {
             messages.retain(|message| {

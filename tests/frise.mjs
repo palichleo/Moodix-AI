@@ -403,3 +403,12 @@ test('les étapes et les pensées d’un tour relu : celles de ses messages de M
   assert.deepEqual(etapesDuTour(messages, 8), [], 'un tour sans étape');
   assert.deepEqual(penseesDuTour(messages, 8), []);
 });
+
+test('un allègement du contexte est une étape de la liste : son signe, « Allège », les tailles et ce qui est retiré', () => {
+  const { suite, rangs } = monter();
+  const allege = { genre: 'allege', ms: 400, resume: '42 k → 19 k jetons · 2 lectures déjà relues, 12 anciens résultats' };
+  suite.finir([pense, allege, { genre: 'lit', ms: 300, resume: 'a.rs' }]);
+  suite.pli.onclick();
+  assert.deepEqual(rangs()[1], ['i-fit', 'Allège', '42 k → 19 k jetons · 2 lectures déjà relues, 12 anciens résultats', '< 1 s']);
+  assert.equal(bulle(allege), 'Allège · 42 k → 19 k jetons · 2 lectures déjà relues, 12 anciens résultats · < 1 s');
+});

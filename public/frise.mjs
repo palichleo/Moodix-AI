@@ -29,9 +29,20 @@ const NOMS = {
   cherche: 'Cherche',
   ecrit: 'Écrit',
   commande: 'Lance',
+  // Moodix allège le contexte du modèle (21/12) : ce qu'il relit d'une longue conversation, rendu plus court.
+  allege: 'Allège',
 };
 /** Le signe de chaque étape dans la liste (les symboles de index.html). */
-const SIGNES = { pense: 'idea', lit: 'doc', attend: 'clock', genere: 'image', cherche: 'search', ecrit: 'edit', commande: 'terminal' };
+const SIGNES = {
+  pense: 'idea',
+  lit: 'doc',
+  attend: 'clock',
+  genere: 'image',
+  cherche: 'search',
+  ecrit: 'edit',
+  commande: 'terminal',
+  allege: 'fit',
+};
 
 /** Le nom d'une étape, comme la frise et la liste le disent. */
 export const nomDeLEtape = genre => NOMS[genre] ?? '';

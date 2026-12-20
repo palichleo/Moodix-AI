@@ -1,0 +1,117 @@
+use super::*;
+use serde_json::json;
+
+use crate::compaction::niveau_un::couverte;
+use crate::compaction::vue::vue;
+
+fn appelle(id: &str, nom: &str, arguments: Value) -> Value {
+    json!({"role": "assistant", "content": "", "tool_calls": [
+        {"id": id, "type": "function", "function": {"name": nom, "arguments": arguments.to_string()}}
+    ]})
+}
+
+fn rend(id: &str, contenu: &str) -> Value {
+    json!({"role": "tool", "tool_call_id": id, "content": contenu})
+}
+
+fn effacables() -> Vec<String> {
+    ["read", "grep", "shell"].map(String::from).to_vec()
+}
+
+fn tel_quel(n: u64) -> u64 {
+    n
+}
+
+/// Une longue tâche : le même fichier lu deux fois, des recherches, une commande en cours.
+fn tache() -> Vec<Value> {
+    let gros = "x".repeat(3_000);
+    vec![
+        json!({"role": "system", "content": "Consignes."}),
+        json!({"role": "user", "content": "Corrige a.rs, puis lance les essais."}),
+        appelle("a", "read", json!({"path": "a.rs"})),
+        rend("a", &gros),
+        appelle("b", "grep", json!({"pattern": "fn"})),
+        rend("b", &gros),
+        appelle("c", "read", json!({"path": "a.rs"})),
+        rend("c", &gros),
+        json!({"role": "assistant", "content": "Je lance les essais."}),
+        json!({"role": "user", "content": "Vas-y."}),
+        appelle("d", "shell", json!({"command": "cargo test"})),
+        rend("d", &gros),
+    ]
+}
+
+fn poser(messages: &[Value], fait: &Allegement) -> Vec<Value> {
+    let mut marques = messages.to_vec();
+    for (rang, marque) in &fait.marques {
+        marques[*rang]["allege"] = marque.json();
+    }
+    marques
+}
+
+#[test]
+fn le_niveau_1_suffit_alors_rien_d_autre_ne_part() {
+    let messages = tache();
+    let taille = estimation::messages(&messages);
+    // La cible est atteinte par le seul niveau 1 : la lecture couverte part, rien d'autre.
+    let fait = alleger(&Entree {
+        messages: &messages,
+        taille,
+        cible: taille - 500,
+        effacables: &effacables(),
+        corrige: &tel_quel,
+    });
+    assert_eq!(fait.marques.len(), 1);
+    assert_eq!(fait.marques[0].0, 3);
+    assert_eq!(fait.marques[0].1.texte.as_deref(), Some(couverte("a.rs").as_str()));
+    assert_eq!((fait.lectures, fait.resultats), (1, 0));
+    assert!(fait.apres <= taille - 500);
+}
+
+#[test]
+fn le_niveau_1_part_toujours_en_entier_puis_le_niveau_2_jusqu_a_la_cible() {
+    let messages = tache();
+    let taille = estimation::messages(&messages);
+    let fait = alleger(&Entree {
+        messages: &messages,
+        taille,
+        cible: taille - 1_500,
+        effacables: &effacables(),
+        corrige: &tel_quel,
+    });
+    let rangs: Vec<usize> = fait.marques.iter().map(|(rang, _)| *rang).collect();
+    // La lecture couverte (niveau 1), puis le plus vieux résultat qui reste (la recherche) ; jamais la commande en
+    // cours, jamais un message de l'utilisateur.
+    assert_eq!(rangs, vec![3, 5]);
+    assert_eq!((fait.lectures, fait.resultats), (1, 1));
+    assert!(fait.apres <= taille - 1_500);
+    let allegee = poser(&messages, &fait);
+    assert!(fait.marques.iter().all(|(rang, _)| messages[*rang]["role"] == "tool"));
+    // Le modèle relit autant de messages, chaque appel suivi de son résultat : la demande reste valable.
+    let vu = vue(&allegee);
+    assert_eq!(vu.len(), messages.len());
+    let demande = json!({"messages": vu});
+    let charge = crate::corps::charge(&demande, false, &json!(4096), false).expect("demande valable");
+    assert_eq!(charge["messages"].as_array().map(Vec::len), Some(messages.len()));
+    for rang in [1, 9] {
+        assert_eq!(vu[rang], messages[rang], "message de l'utilisateur {rang}");
+    }
+}
+
+#[test]
+fn rien_a_alleger_ne_pose_rien() {
+    let messages = vec![
+        json!({"role": "user", "content": "Bonjour."}),
+        json!({"role": "assistant", "content": "Bonjour !"}),
+        json!({"role": "user", "content": "Encore."}),
+    ];
+    let fait = alleger(&Entree {
+        messages: &messages,
+        taille: 50_000,
+        cible: 10,
+        effacables: &effacables(),
+        corrige: &tel_quel,
+    });
+    assert!(fait.vide());
+    assert_eq!(fait.apres, 50_000);
+}

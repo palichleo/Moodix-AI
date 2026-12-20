@@ -405,6 +405,7 @@ pub(crate) async fn modele_actuel(etat: &Etat) -> Result<(Arc<dyn Fournisseur>, 
                 local: false,
                 vision,
                 max_sortie,
+                fenetre: etat.distants.modele.capacite(),
             },
         ));
     }
@@ -419,6 +420,7 @@ pub(crate) async fn modele_actuel(etat: &Etat) -> Result<(Arc<dyn Fournisseur>, 
             local: true,
             vision,
             max_sortie,
+            fenetre: Some(u64::from(etat.moteurs.chat.contexte().unwrap_or(config.context_size))),
         },
     ))
 }
@@ -762,6 +764,7 @@ async fn chat(State(etat): State<Etat>, requete: Request) -> Resultat {
                 annulation: Annulation::new(),
                 agent: None,
                 repete: &mut moodix_boucle::repete::Repete::default(),
+                controle: None,
             },
             &mut relais,
         )

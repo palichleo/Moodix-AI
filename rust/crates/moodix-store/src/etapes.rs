@@ -31,10 +31,12 @@ pub enum Genre {
     Ecrit,
     /// L'agent lance une commande.
     Commande,
+    /// Moodix allège le contexte du modèle : ce qu'il relit d'une longue conversation, rendu plus court.
+    Allege,
 }
 
 impl Genre {
-    pub const TOUS: [Genre; 7] = [
+    pub const TOUS: [Genre; 8] = [
         Genre::Pense,
         Genre::Lit,
         Genre::Genere,
@@ -42,6 +44,7 @@ impl Genre {
         Genre::Cherche,
         Genre::Ecrit,
         Genre::Commande,
+        Genre::Allege,
     ];
 
     pub fn nom(self) -> &'static str {
@@ -53,6 +56,7 @@ impl Genre {
             Genre::Cherche => "cherche",
             Genre::Ecrit => "ecrit",
             Genre::Commande => "commande",
+            Genre::Allege => "allege",
         }
     }
 

@@ -97,11 +97,14 @@ struct ModelesAgent {
     familles: Arc<moodix_models::familles::Familles>,
     /// La capacité Agent allumée.
     allume: bool,
+    /// La fenêtre du modèle ; rien : jamais allégé à l'avance.
+    fenetre: Option<u64>,
 }
 
 impl Modeles for ModelesAgent {
     fn actuel(&self) -> BoxFuture<'_, Result<ModeleActuel, Probleme>> {
         let modele: Arc<dyn Fournisseur> = self.modele.clone();
+        let fenetre = self.fenetre;
         async move {
             Ok((
                 modele,
@@ -110,6 +113,7 @@ impl Modeles for ModelesAgent {
                     local: true,
                     vision: true,
                     max_sortie: json!(4096),
+                    fenetre,
                 },
             ))
         }
@@ -212,6 +216,7 @@ fn monde_avec(reponses: Vec<Vec<Value>>, workflows: Vec<Value>, creations: Arc<d
             workflows,
             familles,
             allume,
+            fenetre: None,
         }),
         creations,
     });
@@ -1253,4 +1258,133 @@ async fn agent_eteint_ni_la_vue_ni_la_conversation_ne_changent() {
         ]
     );
     assert!(messages(&monde).await.iter().all(|m| m.get("taches").is_none()));
+}
+
+/// Un monde dont le modèle a une petite fenêtre : sa conversation s'allège vite.
+fn monde_a_fenetre(reponses: Vec<Vec<Value>>, fenetre: Option<u64>, allume: bool) -> Monde {
+    let dossier = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    let base = Base::ouvrir(&dossier.path().join("moodix.sqlite")).unwrap();
+    let modele = Arc::new(FauxModele::default());
+    *modele.reponses.lock().unwrap() = reponses;
+    let fil = Fil::new(1024);
+    let services = Arc::new(Services {
+        base,
+        donnees: dossier.path().to_path_buf(),
+        historique_dossier: dossier.path().join("history"),
+        session: Arc::new(Session::default()),
+        file: File::new(Some(fil.clone())),
+        fil,
+        modeles: Arc::new(ModelesAgent {
+            modele: modele.clone(),
+            workspace: workspace.path().to_path_buf(),
+            workflows: Vec::new(),
+            familles: Arc::default(),
+            allume,
+            fenetre,
+        }),
+        creations: Arc::new(SansCreations),
+    });
+    Monde {
+        dossier,
+        workspace,
+        modele,
+        boucle: Boucle::new(services.clone()),
+        services,
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn une_longue_tache_allege_le_contexte_du_modele_sans_rien_perdre_a_l_ecran() {
+    let lire = |chemin: &str| vec![appels(&[("read", json!({"path": chemin}))]), fin("tool_calls")];
+    let monde = monde_a_fenetre(
+        vec![
+            lire("a.txt"),
+            lire("a.txt"),
+            lire("b.txt"),
+            lire("c.txt"),
+            lire("d.txt"),
+            vec![texte("Fini."), fin("stop")],
+        ],
+        Some(20_000),
+        true,
+    );
+    for nom in ["a.txt", "b.txt", "c.txt", "d.txt"] {
+        let lignes: String = (0..400)
+            .map(|i| format!("{nom} ligne {i} : du texte pour remplir\n"))
+            .collect();
+        std::fs::write(monde.workspace.path().join(nom), lignes).unwrap();
+    }
+    let fini = un_tour(&monde, "Lis les quatre fichiers.").await;
+    assert_eq!(fini["fin"]["complet"], true, "{fini}");
+    let recus = monde.modele.recus.lock().unwrap().clone();
+    assert_eq!(recus.len(), 6);
+    // Le dernier passage a relu une conversation allégée : la première lecture de a.txt, couverte par la seconde,
+    // n'y est plus ; les messages et les appels sont tous là, dans l'ordre.
+    let lus = recus[5]["messages"].as_array().unwrap();
+    let premiere = lus
+        .iter()
+        .find(|m| m["tool_call_id"] == "call_0" && m["role"] == "tool")
+        .unwrap();
+    assert_eq!(
+        premiere["content"],
+        moodix_agent::compaction::niveau_un::couverte("a.txt")
+    );
+    let premier_tour = recus[1]["messages"].as_array().unwrap().len();
+    assert!(lus.len() > premier_tour);
+    // La conversation gardée est entière : chaque lecture avec son texte, l'allègement noté à côté.
+    let gardes = messages(&monde).await;
+    let lecture = gardes.iter().find(|m| m["role"] == "tool").unwrap();
+    assert!(lecture["content"].as_str().unwrap().contains("a.txt ligne 0"));
+    assert!(lecture.get("allege").is_some());
+    assert_eq!(gardes[0]["content"], "Lis les quatre fichiers.");
+    assert!(gardes[0].get("allege").is_none());
+    // L'étape « allège » dit ce qui a été fait.
+    let etapes: Vec<&Value> = gardes
+        .iter()
+        .flat_map(|m| m.get("etapes").and_then(Value::as_array).into_iter().flatten())
+        .filter(|e| e["genre"] == "allege")
+        .collect();
+    assert_eq!(etapes.len(), 1, "{gardes:?}");
+    assert!(
+        etapes[0]["resume"].as_str().unwrap().contains("1 lecture déjà relue"),
+        "{}",
+        etapes[0]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn une_conversation_qui_ne_deborde_pas_est_envoyee_au_caractere_pres_comme_avant() {
+    // L'Agent allumé, une lecture puis une réponse ; éteint (une conversation de création), une réponse.
+    let reponses = |allume: bool| {
+        let mut reponses = vec![vec![texte("Lu."), fin("stop")]];
+        if allume {
+            reponses.insert(
+                0,
+                vec![appels(&[("read", json!({"path": "a.txt"}))]), fin("tool_calls")],
+            );
+        }
+        reponses
+    };
+    let mut recus = Vec::new();
+    for (fenetre, allume) in [
+        (None, true),
+        (Some(262_144), true),
+        (None, false),
+        (Some(32_768), false),
+    ] {
+        let monde = monde_a_fenetre(reponses(allume), fenetre, allume);
+        std::fs::write(monde.workspace.path().join("a.txt"), "un\ndeux\n").unwrap();
+        un_tour(&monde, "Lis a.txt.").await;
+        let gardes = messages(&monde).await;
+        assert!(gardes.iter().all(|m| m.get("allege").is_none()));
+        // Le Workspace de chaque monde est un dossier temporaire à lui : son chemin est remplacé avant de comparer.
+        let chemin = serde_json::to_string(&monde.workspace.path().display().to_string()).unwrap();
+        let recu = serde_json::to_string(&*monde.modele.recus.lock().unwrap()).unwrap();
+        recus.push(recu.replace(chemin.trim_matches('"'), "WORKSPACE"));
+    }
+    // Avec ou sans fenêtre connue, ce que le modèle reçoit est le même, octet pour octet.
+    assert_eq!(recus[0], recus[1]);
+    assert_eq!(recus[2], recus[3]);
+    assert!(recus[0].contains("WORKSPACE"));
 }

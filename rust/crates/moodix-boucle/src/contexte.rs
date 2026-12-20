@@ -40,6 +40,9 @@ pub struct VueDuModele {
     pub vision: bool,
     /// La plus longue réponse (`config.maxOutputTokens`).
     pub max_sortie: Value,
+    /// Sa fenêtre en jetons : local, celle du moteur chargé ; distant, celle de sa connexion. Rien quand elle n'est
+    /// pas connue : son contexte n'est alors jamais allégé à l'avance.
+    pub fenetre: Option<u64>,
 }
 
 /// Ce que `includeTools` a fait du passage.
