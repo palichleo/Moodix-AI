@@ -44,13 +44,14 @@ pub fn outil_vise(boite: &Boite, nom: &str) -> Option<String> {
     boite.trouver(nom).map(|outil| outil.spec().nom.clone())
 }
 
-/// L'étape d'un appel d'agent, d'après son outil.
-pub fn genre(outil: &str) -> Genre {
+/// L'étape d'un appel d'agent, d'après son outil ; rien pour le plan, qui se montre à part et n'est pas une étape.
+pub fn genre(outil: &str) -> Option<Genre> {
     match outil {
-        "glob" | "grep" => Genre::Cherche,
-        "write" | "edit" => Genre::Ecrit,
-        "shell" => Genre::Commande,
-        _ => Genre::Lit,
+        "glob" | "grep" => Some(Genre::Cherche),
+        "write" | "edit" => Some(Genre::Ecrit),
+        "shell" => Some(Genre::Commande),
+        moodix_outils::plan::NOM => None,
+        _ => Some(Genre::Lit),
     }
 }
 
@@ -76,13 +77,28 @@ mod essais {
         let dossier = tempfile::tempdir().expect("dossier");
         let boite = boite(dossier.path());
         let noms: Vec<String> = boite.outils().iter().map(|o| o.spec().nom.clone()).collect();
-        assert_eq!(noms, ["read", "glob", "grep", "edit", "write", "shell"]);
-        // L'historique les accepte tous (moodix-store, qui ne connaît pas cette crate).
+        assert_eq!(noms, ["read", "glob", "grep", "edit", "write", "shell", "todowrite"]);
+        // L'historique les accepte tous (moodix-store, qui ne connaît pas cette crate) ; le plan sous son nom à lui.
+        assert_eq!(moodix_store::messages::PLAN, moodix_outils::plan::NOM);
         for nom in &noms {
-            assert!(moodix_store::messages::OUTILS_D_AGENT.contains(&nom.as_str()), "{nom}");
+            assert!(
+                moodix_store::messages::OUTILS_D_AGENT.contains(&nom.as_str()) || nom == moodix_store::messages::PLAN,
+                "{nom}"
+            );
         }
-        let genres: Vec<&str> = noms.iter().map(|n| genre(n).nom()).collect();
-        assert_eq!(genres, ["lit", "cherche", "cherche", "ecrit", "ecrit", "commande"]);
+        let genres: Vec<Option<&str>> = noms.iter().map(|n| genre(n).map(Genre::nom)).collect();
+        assert_eq!(
+            genres,
+            [
+                Some("lit"),
+                Some("cherche"),
+                Some("cherche"),
+                Some("ecrit"),
+                Some("ecrit"),
+                Some("commande"),
+                None
+            ]
+        );
         assert_eq!(outil_vise(&boite, "bash").as_deref(), Some("shell"));
         assert_eq!(outil_vise(&boite, "create_image"), None);
     }
@@ -100,7 +116,7 @@ mod essais {
         });
         let mut definitions = vec![creation.clone()];
         ajouter(&mut charge, &mut definitions, &boite);
-        assert_eq!(definitions.len(), 7);
+        assert_eq!(definitions.len(), 8);
         assert_eq!(charge["tools"][0], creation);
         assert_eq!(charge["tools"][1]["function"]["name"], "read");
         assert_eq!(charge["parallel_tool_calls"], true);
@@ -111,7 +127,7 @@ mod essais {
         let mut seule = json!({"messages": [{"role": "system", "content": "Moodix."}]});
         let mut aucune = Vec::new();
         ajouter(&mut seule, &mut aucune, &boite);
-        assert_eq!(seule["tools"].as_array().map(Vec::len), Some(6));
+        assert_eq!(seule["tools"].as_array().map(Vec::len), Some(7));
         assert_eq!(seule["tool_choice"], "auto");
     }
 }

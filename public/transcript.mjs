@@ -244,6 +244,8 @@ function codeRanges(text, open) {
 
 /** (20/12) Les outils de l'agent (moodix-outils) : leur résultat est un texte pour le modèle, leurs étapes le disent. */
 export const AGENT_TOOLS = Object.freeze(['read', 'glob', 'grep', 'edit', 'write', 'shell']);
+/** (20/12) Le plan de travail du modèle (moodix-outils, `todowrite`) : montré à part, il ne laisse pas de ligne non plus. */
+export const PLAN_TOOL = 'todowrite';
 
 /**
  * One line for a tool call that left nothing to show, from the call and its saved result; empty
@@ -252,7 +254,7 @@ export const AGENT_TOOLS = Object.freeze(['read', 'glob', 'grep', 'edit', 'write
 export function callNote(call, result) {
   const name = call?.function?.name ?? '';
   // Un appel de l'agent ne laisse pas de ligne : ce n'est pas une génération, sa frise dit ce qu'il a fait.
-  if (AGENT_TOOLS.includes(name)) return '';
+  if (AGENT_TOOLS.includes(name) || name === PLAN_TOOL) return '';
   let data = null;
   try {
     if (result?.role === 'tool' && result.tool_call_id === call.id) data = JSON.parse(result.content);

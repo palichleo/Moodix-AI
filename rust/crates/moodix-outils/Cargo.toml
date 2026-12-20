@@ -1,6 +1,6 @@
 [package]
 name = "moodix-outils"
-description = "Moodix, les outils d'agent : lire, écrire, modifier et chercher des fichiers, lancer une commande."
+description = "Moodix, les outils d'agent : lire, écrire, modifier et chercher des fichiers, lancer une commande ; et le plan de travail du modèle."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

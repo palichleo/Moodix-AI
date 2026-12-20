@@ -675,7 +675,7 @@ async fn un_appel_mal_forme_revient_au_modele_avec_sa_raison_exacte() {
     let b = d.boite(8192, None);
     assert_eq!(
         appeler(&b, "lire_fichier", json!({"path":"a.txt"})).await.unwrap_err(),
-        "unknown tool \"lire_fichier\". Available tools: read, glob, grep, edit, write."
+        "unknown tool \"lire_fichier\". Available tools: read, glob, grep, edit, write, todowrite."
     );
     let annulation = Annulation::new();
     let contexte = Contexte {
@@ -722,7 +722,7 @@ async fn un_appel_mal_forme_revient_au_modele_avec_sa_raison_exacte() {
 }
 
 #[test]
-fn les_descriptions_et_les_schemas_sont_ceux_d_agentix_mot_pour_mot() {
+fn les_descriptions_et_les_schemas_sont_ceux_d_agentix_puis_d_opencode_mot_pour_mot() {
     let d = Dossier::new(&[]);
     let b = d.boite(8192, None);
     let partent: Vec<String> = b
@@ -736,6 +736,8 @@ fn les_descriptions_et_les_schemas_sont_ceux_d_agentix_mot_pour_mot() {
         r#"{"function":{"description":"Search file contents with a regular expression. Returns matching lines with their file and line number. Files ignored by .gitignore are skipped.","name":"grep","parameters":{"additionalProperties":false,"properties":{"caseSensitive":{"description":"Use case-sensitive matching (default: true)","type":"boolean"},"include":{"description":"Glob pattern to filter files (for example \"*.js\" or \"*.{ts,tsx}\")","type":"string"},"limit":{"description":"Maximum number of matching lines to return (default: 100)","type":"integer"},"path":{"description":"File or directory to search. Defaults to the working directory.","type":"string"},"pattern":{"description":"Regular expression or literal text to match in file contents","type":"string"}},"required":["pattern"],"type":"object"}},"type":"function"}"#,
         r#"{"function":{"description":"Edit a file by finding and replacing exact text. When editing text from read output, preserve the exact indentation and omit the line-number prefix, such as `12: `. The edit fails if oldString is not found. By default oldString must identify a UNIQUE location: add more surrounding context to disambiguate, or set replaceAll to true to replace every occurrence.","name":"edit","parameters":{"additionalProperties":false,"properties":{"newString":{"description":"Text to replace oldString with (must differ from oldString)","type":"string"},"oldString":{"description":"Exact text to find and replace","type":"string"},"path":{"description":"File to edit","type":"string"},"replaceAll":{"description":"Replace every occurrence of oldString. Defaults to false.","type":"boolean"}},"required":["path","oldString","newString"],"type":"object"}},"type":"function"}"#,
         r#"{"function":{"description":"Create a file or completely replace its content. Parent directories are created. Prefer edit for targeted changes to an existing file.","name":"write","parameters":{"additionalProperties":false,"properties":{"content":{"description":"Full content to write to the file","type":"string"},"path":{"description":"Path of the file to write","type":"string"}},"required":["path","content"],"type":"object"}},"type":"function"}"#,
+        // Le plan (`plan`) : la description de l'outil d'OpenCode 2.4.5, trois états et une ligne de plus.
+        r#"{"function":{"description":"Create and update a todo list for the current session. The user sees it as your working plan.\n\nUse it proactively when a task has 3 or more distinct steps, or when the user gives several tasks or asks for a todo list. Skip it for a single simple task or a purely conversational request. When in doubt, use it.\n\n- Send the full list on every call; it replaces the previous one.\n- Mark items `in_progress` when you start them and `completed` as soon as they're actually done.\n- Keep only one item `in_progress` at a time.\n- Only call it when the list changes.","name":"todowrite","parameters":{"additionalProperties":false,"properties":{"todos":{"description":"The updated todo list","items":{"additionalProperties":false,"properties":{"content":{"description":"Brief description of the task","type":"string"},"status":{"description":"Current status of the task: pending, in_progress, completed","enum":["pending","in_progress","completed"],"type":"string"}},"required":["content","status"],"type":"object"},"type":"array"}},"required":["todos"],"type":"object"}},"type":"function"}"#,
     ];
     assert_eq!(partent, attendus);
 }

@@ -37,6 +37,10 @@ pub const OUTILS: &[&str] = &[
 /// Les outils d'agent (`moodix-outils`) qu'une conversation enregistrée peut nommer aussi.
 pub const OUTILS_D_AGENT: &[&str] = &["read", "glob", "grep", "edit", "write", "shell"];
 
+/// Le plan de travail du modèle (`moodix_outils::plan`), qu'une conversation enregistrée peut nommer quelle que soit
+/// la capacité qui l'a offert.
+pub const PLAN: &str = "todowrite";
+
 /// Les appels d'une même réponse, au plus : une création reste seule, des outils d'agent se suivent.
 pub const APPELS_MAX: usize = 8;
 
@@ -108,7 +112,7 @@ pub fn champs_natifs(message: &Map<String, Value>) -> Result<Map<String, Value>,
             };
             if appel.get("type").and_then(Value::as_str) != Some("function")
                 || !motifs::appel_id().is_match(id)
-                || !(OUTILS.contains(&nom) || OUTILS_D_AGENT.contains(&nom))
+                || !(OUTILS.contains(&nom) || OUTILS_D_AGENT.contains(&nom) || nom == PLAN)
                 || longueur(arguments) > ARGUMENTS_MAX
             {
                 return Err(probleme(Code::AppelInvalide));

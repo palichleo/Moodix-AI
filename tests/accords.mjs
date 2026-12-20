@@ -152,6 +152,8 @@ test('un appel de l’agent relu ne se dit pas « génération interrompue »', 
   const appel = { id: 'call_0', function: { name: 'shell', arguments: '{"command":"npm test"}' } };
   assert.equal(callNote(appel, { role: 'tool', tool_call_id: 'call_0', content: '(no output, exit code 0, 0.1 s)' }), '');
   assert.equal(callNote({ ...appel, function: { name: 'write' } }, undefined), '');
+  // Le plan de travail du modèle non plus : il se montre à part.
+  assert.equal(callNote({ ...appel, function: { name: 'todowrite' } }, { role: 'tool', tool_call_id: 'call_0', content: 'Todos cleared' }), '');
   // Une création sans résultat le dit toujours.
   assert.equal(callNote({ id: 'c', function: { name: 'create_image' } }, undefined), 'Image : génération interrompue.');
 });

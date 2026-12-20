@@ -12,6 +12,9 @@
 //! - `appel` : un appel du modèle conduit jusqu'à son résultat, ou jusqu'à l'erreur exacte.
 //! - Les outils : `lire` (`read`, une image montrée comme une image par `image`), `ecrire` (`write`), `modifier`
 //!   (`edit`), `chercher` (`glob`, `grep`), `commande` (`shell`).
+//! - `plan` (`todowrite`) : le plan de travail du modèle, à part des autres. Il ne touche ni au disque ni au Workspace,
+//!   et ne parle pas que de fichiers : il pourra être offert à la création aussi. Aujourd'hui, il n'est donné qu'avec
+//!   les outils d'agent (`outils_d_agent`).
 //!
 //! Dépend de `moodix-core`, de `moodix-machine` (les processus liés à Moodix) et de `moodix-media` (la copie réduite
 //! d'une image).
@@ -27,6 +30,7 @@ pub mod image;
 pub mod lire;
 pub mod modifier;
 pub mod outil;
+pub mod plan;
 pub mod taille;
 pub mod workspace;
 
@@ -49,7 +53,7 @@ pub struct Options {
     pub interprete: Option<commande::Interprete>,
 }
 
-/// Les outils d'agent, dans l'ordre où Agentix les donnait au modèle.
+/// Les outils d'agent, dans l'ordre où Agentix les donnait au modèle, puis le plan.
 pub fn outils_d_agent(options: Options) -> Boite {
     let consignes = consignes::systeme(&options.workspace, options.interprete.as_ref());
     let workspace = Arc::new(options.workspace);
@@ -64,5 +68,6 @@ pub fn outils_d_agent(options: Options) -> Boite {
     if let Some(interprete) = options.interprete {
         outils.push(Box::new(commande::Lancer::new(workspace.clone(), interprete, limites)));
     }
+    outils.push(Box::new(plan::Plan::new()));
     Boite::new(workspace, outils).avec_consignes(consignes)
 }

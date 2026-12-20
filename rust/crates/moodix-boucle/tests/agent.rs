@@ -1048,14 +1048,110 @@ async fn apres_une_creation_ratee_l_agent_garde_ses_outils_et_perd_ceux_de_la_cr
     let (_monde, avant, apres) = apres_une_creation_ratee(true).await;
     assert!(avant.iter().any(|nom| nom == "create_image"), "{avant:?}");
     assert!(avant.iter().any(|nom| nom == "shell"), "{avant:?}");
-    assert_eq!(apres, ["read", "glob", "grep", "edit", "write", "shell"]);
+    assert_eq!(apres, ["read", "glob", "grep", "edit", "write", "shell", "todowrite"]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn apres_une_creation_ratee_sans_l_agent_tous_les_outils_partent_comme_avant() {
     let (monde, avant, apres) = apres_une_creation_ratee(false).await;
     assert!(avant.iter().any(|nom| nom == "create_image"), "{avant:?}");
-    assert!(!avant.iter().any(|nom| nom == "shell"), "{avant:?}");
+    assert!(
+        !avant.iter().any(|nom| nom == "shell" || nom == "todowrite"),
+        "{avant:?}"
+    );
     assert!(apres.is_empty(), "{apres:?}");
     assert!(monde.modele.recus.lock().unwrap()[1].get("tools").is_none());
+}
+
+/// Un plan de deux étapes, `etats` dans l'ordre (`pending`, `in_progress`, `completed`).
+fn plan(etats: [&str; 2]) -> Value {
+    json!({"todos": [{"content": "Lire notes.txt", "status": etats[0]}, {"content": "Répondre", "status": etats[1]}]})
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn un_plan_pose_puis_mis_a_jour_est_rendu_au_modele_sans_etape_ni_accord() {
+    let monde = monde(vec![
+        vec![
+            appels(&[("todowrite", plan(["in_progress", "pending"]))]),
+            fin("tool_calls"),
+        ],
+        vec![
+            appels(&[
+                ("read", json!({"path": "notes.txt"})),
+                ("todowrite", plan(["completed", "in_progress"])),
+            ]),
+            fin("tool_calls"),
+        ],
+        vec![texte("Il est écrit bonjour."), fin("stop")],
+    ]);
+    std::fs::write(monde.workspace.path().join("notes.txt"), "bonjour\n").unwrap();
+    // Tout refuser : le plan ne demande jamais d'accord, il passe quand même.
+    regler(&monde, "rien").await;
+    let fini = un_tour(&monde, "Lis notes.txt puis dis-moi ce qu'il dit.").await;
+    assert_eq!(fini["fin"]["complet"], true);
+    assert!(outils_offerts(&monde, 0).iter().any(|nom| nom == "todowrite"));
+    assert_eq!(
+        resultats_relus(&monde, 1),
+        ["Todos updated: 0/2 completed, 1 in progress, 1 pending. In progress: \"Lire notes.txt\""]
+    );
+    let seconds = resultats_relus(&monde, 2);
+    assert_eq!(seconds[1], "1: bonjour\n\n(End - 1 lines in total)");
+    assert_eq!(
+        seconds[2],
+        "Todos updated: 1/2 completed, 1 in progress. In progress: \"Répondre\""
+    );
+    // La conversation garde les appels au plan ; seule la lecture fait une étape.
+    let gardes = messages(&monde).await;
+    let noms: Vec<&str> = gardes
+        .iter()
+        .flat_map(|m| m["tool_calls"].as_array().into_iter().flatten())
+        .map(|a| a["function"]["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(noms, ["todowrite", "read", "todowrite"]);
+    let genres: Vec<&str> = gardes
+        .iter()
+        .flat_map(|m| m["etapes"].as_array().into_iter().flatten())
+        .map(|e| e["genre"].as_str().unwrap())
+        .collect();
+    assert_eq!(genres, ["lit"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn une_liste_refusee_rend_l_erreur_exacte_au_modele_qui_garde_ses_outils() {
+    let monde = monde(vec![
+        vec![
+            appels(&[("todowrite", plan(["in_progress", "in_progress"]))]),
+            fin("tool_calls"),
+        ],
+        vec![
+            appels(&[("todowrite", plan(["in_progress", "pending"]))]),
+            fin("tool_calls"),
+        ],
+        vec![texte("Voilà."), fin("stop")],
+    ]);
+    let fini = un_tour(&monde, "Fais un plan.").await;
+    assert_eq!(fini["fin"]["complet"], true);
+    assert_eq!(
+        resultats_relus(&monde, 1),
+        ["Error: only one item can be in_progress at a time, got 2: todos[0], todos[1]"]
+    );
+    assert!(outils_offerts(&monde, 1).iter().any(|nom| nom == "todowrite"));
+    assert_eq!(
+        resultats_relus(&monde, 2)[1],
+        "Todos updated: 0/2 completed, 1 in progress, 1 pending. In progress: \"Lire notes.txt\""
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn agent_eteint_le_plan_n_est_pas_offert() {
+    let monde = monde_avec(
+        vec![vec![texte("Bonjour."), fin("stop")]],
+        Vec::new(),
+        Arc::new(SansCreations),
+        false,
+    );
+    let fini = un_tour(&monde, "Bonjour.").await;
+    assert_eq!(fini["fin"]["complet"], true);
+    let recu = monde.modele.recus.lock().unwrap()[0].to_string();
+    assert!(!recu.contains("todowrite") && !recu.contains("todo list"), "{recu}");
 }

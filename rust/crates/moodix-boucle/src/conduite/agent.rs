@@ -63,7 +63,12 @@ impl Conduite {
                 self.resultat_texte(&id, message);
                 continue;
             }
-            self.vivant.etape_commence(crate::agent::genre(outil), "");
+            // Le plan n'est pas une étape : il se montre à part (son appel reste noté comme les autres).
+            let nom = crate::agent::outil_vise(&boite, outil).unwrap_or_else(|| outil.to_string());
+            let etape = crate::agent::genre(&nom);
+            if let Some(genre) = etape {
+                self.vivant.etape_commence(genre, "");
+            }
             let effet = Effet::Agent {
                 appel: id.clone(),
                 outil: outil.to_string(),
@@ -93,7 +98,9 @@ impl Conduite {
                 // Arrêté par l'utilisateur : l'appel reste sans résultat, le tour s'arrête.
                 Err(_) => return Err(Arret::Arrete),
             };
-            self.vivant.etape_finie(Some(&sortie.detail));
+            if etape.is_some() {
+                self.vivant.etape_finie(Some(&sortie.detail));
+            }
             match sortie.rendu {
                 Rendu::Texte(texte) => self.resultat_texte(&id, texte),
                 Rendu::Image { adresse, texte } => {
@@ -187,7 +194,9 @@ impl Conduite {
                 tracing::warn!("Accord non retenu : {probleme}");
             }
         }
-        self.vivant.etape_commence(crate::agent::genre(&demande.outil), "");
+        if let Some(genre) = crate::agent::genre(&demande.outil) {
+            self.vivant.etape_commence(genre, "");
+        }
         self.ecrire(EtatTour::Effet, Some(effet), false).await?;
         Ok(accorde)
     }

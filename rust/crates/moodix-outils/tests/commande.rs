@@ -282,7 +282,7 @@ fn la_description_de_la_commande_est_celle_d_agentix_mot_pour_mot() {
         )
     );
     let noms: Vec<String> = b.outils().iter().map(|outil| outil.spec().nom.clone()).collect();
-    assert_eq!(noms, ["read", "glob", "grep", "edit", "write", "shell"]);
+    assert_eq!(noms, ["read", "glob", "grep", "edit", "write", "shell", "todowrite"]);
 }
 
 #[test]
