@@ -6631,12 +6631,18 @@ try {
         await choose(other === 'High');
         const now = await js(`[document.getElementById('effort-choice-text').textContent,
           document.getElementById('model-choice-menu').hidden, document.body.dataset.chat,
-          document.getElementById('model-choice').dataset.tip].join(' | ')`);
-        // (Its level is not written in the small window: its bubble says it.)
-        if (!now.startsWith(other + ' | true | open | ') || !now.endsWith('Réflexion : ' + other))
+          document.getElementById('model-choice').getAttribute('aria-label')].join(' | ')`);
+        // (Its level is not written in the small window: its bubble and its label say it.) (Léo le 20/12) The window
+        // stays open after the choice.
+        if (!now.startsWith(other + ' | false | open | ') || !now.endsWith('Réflexion : ' + other))
           wrong.push('« ' + other + ' » choisi dans la fenêtre : ' + now);
         await choose(was === 'High');
         if ((await level()) !== was) wrong.push('la réflexion n’est pas remise à « ' + was + ' »');
+        // Closed again (Échap), the small window still open.
+        await key('Escape', 'Escape', 27);
+        await wait(100);
+        const after = await js(`document.getElementById('model-choice-menu').hidden + ' | ' + document.body.dataset.chat`);
+        if (after !== 'true | open') wrong.push('après Échap : ' + after);
         for (const what of wrong) problems.push([step, 'état', what]);
         return wrong.length === 0;
       },
@@ -9741,13 +9747,16 @@ try {
         box.bottom <= pill.getBoundingClientRect().top && box.top >= 0 && box.right <= innerWidth &&
         getComputedStyle(list).overflowY === 'auto' && document.getElementById('model-choice-text').textContent.length > 0;
     })()`), { soon: true });
-  await run('réflexion Instant', () => click('#model-choice-menu [data-key="thinking:false"]'), () =>
-    js(`document.getElementById('model-choice-menu').hidden &&
-      document.getElementById('effort-choice-text').textContent === 'Instant'`), { soon: true });
-  await run('réflexion Medium', () => click('#model-choice').then(() => wait(200)).then(() => click('#model-choice-menu [data-key="thinking:medium"]')), () =>
-    js(`document.getElementById('effort-choice-text').textContent === 'Medium'`), { soon: true });
-  await run('réflexion High', () => click('#model-choice').then(() => wait(200)).then(() => click('#model-choice-menu [data-key="thinking:true"]')), () =>
-    js(`document.getElementById('effort-choice-text').textContent === 'High'`), { soon: true });
+  // (Léo le 20/12) A level chosen by a click leaves the window open, the level marked; a click beside it closes it.
+  const levelShown = (label, on) =>
+    js(`!document.getElementById('model-choice-menu').hidden &&
+      document.getElementById('effort-choice-text').textContent === ${JSON.stringify(label)} &&
+      document.querySelector('#model-choice-menu [data-key="thinking:${on}"]')?.getAttribute('aria-checked') === 'true'`);
+  await run('réflexion Instant', () => tap('#model-choice-menu [data-key="thinking:false"]'), () => levelShown('Instant', false), { soon: true });
+  await run('réflexion Medium', () => tap('#model-choice-menu [data-key="thinking:medium"]'), () => levelShown('Medium', 'medium'), { soon: true });
+  await run('réflexion High', () => tap('#model-choice-menu [data-key="thinking:true"]'), () => levelShown('High', true), { soon: true });
+  await run('menu du modèle fermé par un clic à côté', () => tap('#chat-open'), () =>
+    js(`document.getElementById('model-choice-menu').hidden && document.getElementById('effort-choice-text').textContent === 'High'`), { soon: true });
   // The first letter typed: the examples stop and the icon folds up, the box where it was.
   await run('première lettre tapée', async () => {
     await js(`document.getElementById('prompt').focus()`);

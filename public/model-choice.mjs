@@ -84,6 +84,9 @@ const same = (a, b) => a?.kind === b?.kind && a?.id === b?.id && (a.kind === 'lo
  *   (POST /api/remote/select, the local model leaving the card), then its model (POST /api/remote/choice).
  * - The levels at the foot, centred, without a word before them: those the model in use takes, and only those.
  * - The list fades into the foot only while models remain below.
+ * - (Léo le 20/12 : « ça devrait se fermer uniquement si l'utilisateur clique à côté ») A model or a level chosen
+ *   leaves the window open, the choice shown on its line; it closes at a click beside it, Échap, Tab or the pill. The
+ *   lines stay where they were until it closes (RÉCENTS takes the new one at the next opening): nothing jumps.
  * Greyed with its reason, never hidden: a service that can no longer serve, a choice while a reply is written.
  */
 export function setupModelChoice({
@@ -122,6 +125,8 @@ export function setupModelChoice({
     shown = 'main',
     filter = '',
     working = false,
+    // (20/12) Since a choice in this opening: RÉCENTS as shown then, and the recent ones kept then; null before.
+    held = null,
     // The keys moved the focus since the window opened: what is read meanwhile leaves it where it is.
     moved = false,
     list = null,
@@ -149,6 +154,7 @@ export function setupModelChoice({
   }
   /** The recent ones that can still be chosen, the one in use first, five at most. */
   function recents() {
+    if (held) return held.main;
     const now = current(),
       connections = services?.connections ?? [],
       known = entry =>
@@ -208,12 +214,11 @@ export function setupModelChoice({
       off: busy(),
       // (Its own key: the same model is also in its section, and a key says one line.)
       key: entry.kind === 'local' ? `recent:local:${entry.id}` : `recent:remote:${entry.id}:${entry.model}`,
-      onclick: () =>
-        same(entry, now)
-          ? close({ refocus: true })
-          : entry.kind === 'local'
-            ? void chooseLocal(localList().find(item => item.id === entry.id))
-            : void chooseRemote(services.connections.find(item => item.id === entry.id), entry.model, entry.name),
+      onclick: () => {
+        if (same(entry, current())) return;
+        if (entry.kind === 'local') void chooseLocal(localList().find(item => item.id === entry.id));
+        else void chooseRemote(services.connections.find(item => item.id === entry.id), entry.model, entry.name);
+      },
     });
   }
   /** The main page: RÉCENTS, LOCAL, GRATUIT, CLOUD. */
@@ -235,7 +240,7 @@ export function setupModelChoice({
           chosen: same(entry, now),
           off: busy(),
           key: `local:${local.id}`,
-          onclick: () => (same(entry, now) ? close({ refocus: true }) : void chooseLocal(local)),
+          onclick: () => !same(entry, current()) && void chooseLocal(local),
         }),
       );
     }
@@ -254,8 +259,7 @@ export function setupModelChoice({
             chosen: same(entry, now),
             off: busy(),
             key: `remote:${router.id}:${model.id}`,
-            onclick: () =>
-              same(entry, now) ? close({ refocus: true }) : void chooseRemote(router, model.id, model.name || model.id),
+            onclick: () => !same(entry, current()) && void chooseRemote(router, model.id, model.name || model.id),
           }),
         );
       }
@@ -292,14 +296,14 @@ export function setupModelChoice({
     const all = read?.models ?? [],
       gone = getStatus()?.remote?.id === connection.id ? unusableOf(getStatus(), options) : '',
       off = gone || busy(),
-      mine = (getRecents() ?? []).filter(entry => entry.kind === 'remote' && entry.id === connection.id),
+      mine = (held?.stored ?? getRecents() ?? []).filter(entry => entry.kind === 'remote' && entry.id === connection.id),
       lineOf = (id, label) => {
         const entry = { kind: 'remote', id: connection.id, model: id };
         return line(label, {
           chosen: same(entry, now),
           off,
           key: `remote:${connection.id}:${id}`,
-          onclick: () => (same(entry, now) ? close({ refocus: true }) : void chooseRemote(connection, id, label)),
+          onclick: () => !same(entry, current()) && void chooseRemote(connection, id, label),
         });
       };
     if (all.length > 12) {
@@ -356,7 +360,7 @@ export function setupModelChoice({
         group.append(
           level(label, thinkingLevel(getThinking()) === on, `thinking:${on}`, () => {
             setThinking(on);
-            close({ refocus: true });
+            render();
           }),
         );
       return [group];
@@ -369,7 +373,7 @@ export function setupModelChoice({
           EFFORT_NAMES[value] ?? value,
           value === options.effort,
           `effort:${value}`,
-          () => (value === options.effort ? close({ refocus: true }) : void chooseEffort(value)),
+          () => value !== options.effort && void chooseEffort(value),
           gone || busy(),
         ),
       );
@@ -437,22 +441,19 @@ export function setupModelChoice({
     root.querySelector(`[data-key="service:${from}"]`)?.focus?.();
   }
 
-  /** A choice under way: everything greyed, then the menu closes (or stays, refused, said). */
+  /** A choice under way: everything greyed, then the menu shows it, open (or what refused it, said). */
   async function working_(task) {
     if (working) return;
+    held ??= { main: recents(), stored: [...(getRecents() ?? [])] };
     working = true;
     draw();
-    let done = false;
     try {
       await task();
-      done = true;
     } catch (error) {
       notice(error.message);
     } finally {
       working = false;
       render();
-      if (done) close({ refocus: true });
-      else draw();
     }
   }
   /** A local LLM, as Paramètres › Moodix AI chooses it: another one that ran leaves the card. */
@@ -523,6 +524,7 @@ export function setupModelChoice({
     list = foot = null;
     shown = 'main';
     filter = '';
+    held = null;
     button.setAttribute('aria-expanded', 'false');
     page.removeEventListener('pointerdown', beside, true);
     page.removeEventListener('keydown', keys, true);
@@ -534,6 +536,7 @@ export function setupModelChoice({
     shown = 'main';
     filter = '';
     moved = false;
+    held = null;
     listed = new Map();
     root.hidden = false;
     button.setAttribute('aria-expanded', 'true');

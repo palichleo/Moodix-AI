@@ -102,6 +102,10 @@ class FakeNode {
   }
   setSelectionRange() {}
 }
+/** Un clic (le pointeur pressé) sur `target` : la page d'abord (capture). */
+function pointer(page, target) {
+  for (const { listener, capture } of page.listeners.pointerdown ?? []) if (capture) listener({ target });
+}
 /** Une touche pressée là où est le focus : la page d'abord (capture). */
 function press(page, key) {
   const event = { key, target: page.activeElement ?? page.body, stopped: false, preventDefault() {}, stopPropagation() { this.stopped = true; } };
@@ -252,10 +256,12 @@ test('une seule fenêtre : RÉCENTS (celui en usage d’abord), LOCAL avec la qu
   assert.deepEqual(seul.texts().slice(-2), ['Cloud', 'Aucun service connecté : Paramètres › Moodix AI.']);
 });
 
-test('un LLM local choisi : comme dans les Paramètres, l’ancien quitte la carte, il devient récent, la fenêtre se ferme', async () => {
+test('un LLM local choisi : comme dans les Paramètres, l’ancien quitte la carte, il devient récent, la fenêtre reste ouverte', async () => {
   const ui = monter();
   ui.ids['model-choice'].onclick();
   await settled();
+  // Un clic donne le focus à la ligne, puis la choisit.
+  ui.key('local:p2').focus();
   ui.key('local:p2').onclick();
   await settled();
   assert.deepEqual(
@@ -264,22 +270,32 @@ test('un LLM local choisi : comme dans les Paramètres, l’ancien quitte la car
   );
   assert.equal(ui.path(), LOCALS[1].modelPath);
   assert.equal(ui.local.length, 1);
-  assert.equal(ui.root.hidden, true);
-  assert.equal(ui.page.activeElement, ui.ids['model-choice']);
+  // (Léo le 20/12) La fenêtre reste ouverte et montre le choix ; le focus reste sur la ligne choisie, et rien ne
+  // bouge : RÉCENTS reste tel qu'il était jusqu'à la fermeture.
+  assert.equal(ui.root.hidden, false);
+  assert.equal(ui.key('local:p2').getAttribute('aria-checked'), 'true');
+  assert.equal(ui.key('local:p1').getAttribute('aria-checked'), 'false');
+  assert.equal(ui.page.activeElement, ui.key('local:p2'));
+  assert.deepEqual(ui.texts().slice(0, 3), ['Récents', 'DeepSeek-V4-Pro-Qwen3.5-9B · Q6_K', 'Local']);
   assert.equal(ui.ids['model-choice-text'].textContent, 'MiMo 9B');
   // Il devient récent, et celui qu'il remplace aussi (il était utilisé).
   assert.deepEqual(ui.recents(), [
     { kind: 'local', id: 'p2', name: 'MiMo 9B', note: 'Q8_0' },
     { kind: 'local', id: 'p1', name: 'DeepSeek-V4-Pro-Qwen3.5-9B', note: 'Q6_K' },
   ]);
-  // Le même, choisi de nouveau : rien n'est demandé.
+  // Un clic à côté la ferme ; rouverte, RÉCENTS a le nouveau en tête.
+  pointer(ui.page, ui.page.body);
+  assert.equal(ui.root.hidden, true);
   ui.ids['model-choice'].onclick();
   await settled();
+  assert.deepEqual(ui.texts().slice(0, 4), ['Récents', 'MiMo 9B · Q8_0', 'DeepSeek-V4-Pro-Qwen3.5-9B · Q6_K', 'Local']);
+  // Le même, choisi de nouveau : rien n'est demandé, la fenêtre reste ouverte.
   const avant = ui.asked.length;
   ui.key('local:p2').onclick();
   await settled();
   assert.equal(ui.asked.filter(([route]) => route === 'models/select').length, 1);
   assert.ok(ui.asked.length >= avant);
+  assert.equal(ui.root.hidden, false);
   // Un modèle distant en usage : le chat revient d'abord au local.
   const distant = monter({ status: { state: 'ready', busy: false, remote: { id: 'c-claude', name: 'Claude', model: 'claude-sonnet-5-5', effort: 'high' } } });
   distant.ids['model-choice'].onclick();
@@ -319,26 +335,35 @@ test('un service s’ouvre dans la même fenêtre, ses récents d’abord, une f
     ui.asked.filter(([route]) => ['remote/select', 'remote/choice'].includes(route)),
     [['remote/select', { id: 'c-claude' }], ['remote/choice', { model: 'claude-opus-5-5' }]],
   );
-  assert.equal(ui.root.hidden, true);
+  // La fenêtre reste sur ce service, le modèle choisi coché, les lignes à leur place.
+  assert.equal(ui.root.hidden, false);
+  assert.deepEqual(ui.texts(), ['Claude', '', 'Claude Haiku 5.5', '', 'Claude Sonnet 5.5', 'Claude Opus 5.5']);
+  assert.equal(ui.key('remote:c-claude:claude-opus-5-5').getAttribute('aria-checked'), 'true');
   assert.equal(ui.ids['model-choice-text'].textContent, 'Claude Opus 5.5');
   assert.deepEqual(ui.recents()[0], { kind: 'remote', id: 'c-claude', model: 'claude-opus-5-5', name: 'Claude Opus 5.5', note: 'Claude' });
-  // Ouvert de nouveau : ses niveaux à lui, en pied, dans la langue du service.
-  ui.ids['model-choice'].onclick();
-  await settled();
+  // En pied, aussitôt : ses niveaux à lui, dans la langue du service ; un niveau choisi laisse la fenêtre ouverte.
   assert.deepEqual(ui.levels(), ['Low', 'Medium', 'High', 'Max']);
   ui.key('effort:max').onclick();
   await settled();
   assert.deepEqual(ui.asked.at(-1), ['remote/choice', { effort: 'max' }]);
   assert.equal(ui.ids['effort-choice-text'].textContent, 'Max');
+  assert.equal(ui.root.hidden, false);
+  assert.deepEqual(ui.levels(), ['Low', 'Medium', 'High', 'Max*']);
+  // Un clic dans la fenêtre ou sur la pastille ne la ferme pas par le pointeur ; à côté, si.
+  pointer(ui.page, ui.key('effort:max'));
+  assert.equal(ui.root.hidden, false);
+  pointer(ui.page, ui.page.body);
+  assert.equal(ui.root.hidden, true);
 });
 
-test('les niveaux du modèle local en pied ; un modèle distant sans réglage le dit, grisé', async () => {
+test('les niveaux du modèle local en pied, choisis sans fermer la fenêtre ; un modèle distant sans réglage le dit, grisé', async () => {
   const ui = monter();
   ui.ids['model-choice'].onclick();
   await settled();
   ui.key('thinking:false').onclick();
   assert.equal(ui.thinking(), false);
-  assert.equal(ui.root.hidden, true);
+  assert.equal(ui.root.hidden, false);
+  assert.deepEqual(ui.levels(), ['Instant*', 'Low', 'Medium', 'High']);
   assert.equal(ui.ids['effort-choice-text'].textContent, 'Instant');
   const haiku = monter({ status: { state: 'ready', busy: false, remote: { id: 'c-claude', name: 'Claude', model: 'claude-haiku-5-5', effort: '' } } });
   haiku.ids['model-choice'].onclick();
