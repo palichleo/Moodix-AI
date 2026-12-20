@@ -101,6 +101,10 @@ const same = (a, b) => a?.kind === b?.kind && a?.id === b?.id && (a.kind === 'lo
  *   (POST /api/remote/select, the local model leaving the card), then its model (POST /api/remote/choice).
  * - The levels at the foot, centred, without a word before them: those the model in use takes, and only those.
  * - The list fades into the foot only while models remain below.
+ * - (Léo le 20/12 : « quand on clique sur un fournisseur […] il charge. Alors qu'avant, ça ne chargeait pas ») The
+ *   models of each service are read once, as the window first opens (those of the service in use are its options,
+ *   read with the page), and kept as long as the page: a service opened shows them at once. A list that failed is
+ *   read again at the next opening. What is still read waits behind a fine line where a light slides.
  * - (Léo le 20/12 : « ça devrait se fermer uniquement si l'utilisateur clique à côté ») A model or a level chosen
  *   leaves the window open, the choice shown on its line; it closes at a click beside it, Échap, Tab or the pill. The
  *   lines stay where they were until it closes (RÉCENTS takes the new one at the next opening): nothing jumps.
@@ -133,7 +137,7 @@ export function setupModelChoice({
     // The connection the options are of: asked again when another is chosen.
     of = null,
     loading = null,
-    // The services connected (GET /api/remote), and the models of each one opened (or read for GRATUIT).
+    // The services connected (GET /api/remote), and the models of each one, read as the window first opens and kept.
     services = null,
     // The LLMs of this computer (GET /api/models), read as the window opens.
     locals = null,
@@ -235,6 +239,16 @@ export function setupModelChoice({
   }
   const heading = text => node('div', 'model-menu-heading', text);
   const said = (text, className = 'model-menu-empty') => node('p', className, text);
+  /** (20/12) What is being read: its words, small, over a fine line where a light slides (moodix.css). */
+  function waiting(text) {
+    const box = node('div', 'model-menu-loading'),
+      track = node('span', 'model-menu-loading-track');
+    box.setAttribute('role', 'progressbar');
+    box.setAttribute('aria-label', text);
+    track.setAttribute('aria-hidden', 'true');
+    box.append(node('span', 'model-menu-loading-words', text), track);
+    return box;
+  }
 
   /** Why nothing can be chosen now, '' when something can. */
   const busy = () => (getStatus()?.busy ? 'Attendez la fin de la réponse ou de la génération en cours.' : '');
@@ -285,7 +299,7 @@ export function setupModelChoice({
       const read = listed.get(router.id),
         free = (read?.models ?? []).filter(model => String(model.id).endsWith(':free'));
       parts.push(heading('Gratuit'));
-      if (!read || read.loading) parts.push(said('Lecture des modèles…'));
+      if (!read || read.loading) parts.push(waiting('Lecture des modèles'));
       else if (read.error) parts.push(said(read.error, 'model-menu-error'));
       else if (!free.length) parts.push(said('OpenRouter ne propose aucun modèle gratuit en ce moment.'));
       for (const model of free) {
@@ -312,7 +326,7 @@ export function setupModelChoice({
           }),
         );
     } else if (services) parts.push(heading('Cloud'), said('Aucun service connecté : Paramètres › Moodix AI.'));
-    else parts.push(heading('Cloud'), said('Lecture des services…'));
+    else parts.push(heading('Cloud'), waiting('Lecture des services'));
     return parts;
   }
   /** A service: its recent models first, then the others, a filter when they are many. */
@@ -368,7 +382,7 @@ export function setupModelChoice({
     }
     parts.push(...rest.slice(0, SHOWN).map(model => lineOf(model.id, model.name || model.id)));
     if (rest.length > SHOWN) parts.push(said(`${SHOWN} modèles montrés sur ${rest.length} : cherchez-en un par son nom.`));
-    if (!read || read.loading) parts.push(said('Lecture des modèles…'));
+    if (!read || read.loading) parts.push(waiting('Lecture des modèles'));
     else if (read.error) parts.push(said(read.error, 'model-menu-error'));
     else if (!all.length) parts.push(said('Aucun modèle trouvé.'));
     else if (!rest.length && !first.length) parts.push(said('Aucun modèle trouvé.'));
@@ -446,10 +460,18 @@ export function setupModelChoice({
     if (focused) root.querySelector(`[data-key="${focused}"]`)?.focus?.();
     fade();
   }
-  /** The models of a service, read once a menu opens (OpenRouter for GRATUIT, a service opened). */
+  /**
+   * The models of a service, read once and kept (a list that failed, read again); those of the service in use are
+   * its options, already read with the page.
+   */
   async function readService(connection, { again = false } = {}) {
-    if (listed.get(connection.id) && !again) return;
+    const known = listed.get(connection.id);
+    if (known && !known.error && !again) return;
     const active = getStatus()?.remote?.id === connection.id;
+    if (active && !again && options?.models?.length && of === connection.id) {
+      listed.set(connection.id, { models: options.models });
+      return draw();
+    }
     listed.set(connection.id, { loading: true, models: [] });
     try {
       // The service in use: its options (its models, its levels) ; another: its models alone.
@@ -574,7 +596,6 @@ export function setupModelChoice({
     filter = '';
     moved = false;
     held = null;
-    listed = new Map();
     root.hidden = false;
     button.setAttribute('aria-expanded', 'true');
     delete button.dataset.tip;
@@ -602,8 +623,8 @@ export function setupModelChoice({
       services = { connections: [] };
     }
     draw();
-    const router = services.connections?.find(item => item.preset === 'openrouter');
-    if (router) reading.push(readService(router));
+    // Each service's models, read now if they are not yet: a service opened shows them at once.
+    for (const connection of services.connections ?? []) reading.push(readService(connection));
     await Promise.all(reading);
     draw();
     // Read now: the model in use has the focus, unless the keys took it elsewhere meanwhile.

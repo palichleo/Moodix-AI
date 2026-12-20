@@ -16130,6 +16130,40 @@ body:not([data-view='chat']) .chat-plan {
 .model-menu-error {
   color: var(--danger);
 }
+/* (Léo le 20/12 : « une barre de chargement […] là c'est moche ») What is still read (model-choice.mjs, waiting): its
+   words, small, in the third grey, over a fine line where a light slides, as on the line of a take being made. */
+.model-menu-loading {
+  display: grid;
+  gap: 8px;
+  margin: 6px 10px 10px;
+}
+.model-menu-loading-words {
+  color: var(--text-3);
+  font: 400 12px/1 var(--font-ui);
+}
+.model-menu-loading-track {
+  position: relative;
+  height: 2px;
+  overflow: hidden;
+  background: rgba(238, 232, 222, 0.08);
+}
+.model-menu-loading-track::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 32%;
+  background: linear-gradient(90deg, transparent, rgba(238, 232, 222, 0.7), transparent);
+  animation: generation-progress-slide 1.3s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .model-menu-loading-track::after {
+    width: 100%;
+    opacity: 0.3;
+    animation: none;
+  }
+}
 /* The foot, fixed: the levels the model in use takes, centred, without a word before them; on two lines and more
    rather than cut when they are many (each segment as wide as its word). */
 .model-menu-foot {

@@ -133,7 +133,7 @@ const ROUTER_MODELS = [
 ];
 
 /** Le menu dans une page à lui ; `api` répond comme le serveur. */
-function monter({ status = { state: 'ready', remote: null, busy: false }, locals = LOCALS, localPath = locals[0].modelPath, recents = [], connections = CONNECTIONS, thinking = 'medium', unusable = '' } = {}) {
+function monter({ status = { state: 'ready', remote: null, busy: false }, locals = LOCALS, localPath = locals[0].modelPath, recents = [], connections = CONNECTIONS, thinking = 'medium', unusable = '', hold = null, refuse = 0 } = {}) {
   const page = new FakeNode(null, '#document');
   page.page = page;
   page.activeElement = null;
@@ -157,7 +157,15 @@ function monter({ status = { state: 'ready', remote: null, busy: false }, locals
     asked.push([route, body]);
     if (route === 'remote') return Response.json({ connections, active: current.remote?.id ?? null });
     if (route === 'models') return Response.json({ models: locals });
-    if (route === 'remote/models') return Response.json({ models: body.id === 'c-router' ? ROUTER_MODELS : CLAUDE_MODELS });
+    if (route === 'remote/models') {
+      // Un service lent (`hold` : ce qu'il attend), ou qui refuse ses `refuse` premières lectures.
+      await hold?.();
+      if (refuse > 0) {
+        refuse--;
+        throw Error('Le service ne répond pas.');
+      }
+      return Response.json({ models: body.id === 'c-router' ? ROUTER_MODELS : CLAUDE_MODELS });
+    }
     if (route.startsWith('remote/options')) {
       const model = current.remote.model;
       return Response.json({ options: { model, effort: current.remote.effort, efforts: CLAUDE_MODELS.find(item => item.id === model)?.efforts ?? [], models: current.remote.id === 'c-router' ? ROUTER_MODELS : CLAUDE_MODELS, ...(unusable ? { error: unusable, unusable } : {}) } });
@@ -484,4 +492,68 @@ test('au clavier : ↓ ↑ d’une ligne à l’autre, → ouvre un service, Éc
   press(ui.page, 'Escape');
   assert.equal(ui.root.hidden, true);
   assert.equal(ui.page.activeElement, ui.ids['model-choice']);
+});
+
+test('(Léo le 20/12) la liste de chaque service lue une fois, dès l’ouverture, et gardée : un service ouvert la montre aussitôt', async () => {
+  const ui = monter();
+  const lues = () => ui.asked.filter(([route]) => route === 'remote/models').map(([, body]) => body.id);
+  ui.ids['model-choice'].onclick();
+  await settled();
+  assert.deepEqual(lues().sort(), ['c-claude', 'c-router'], 'chaque service lu à l’ouverture');
+  ui.key('service:c-claude').onclick();
+  assert.equal(ui.root.querySelector('.model-menu-loading'), null, 'aucune attente : sa liste est déjà là');
+  assert.deepEqual(ui.texts().slice(2), ['Claude Sonnet 5.5', 'Claude Opus 5.5', 'Claude Haiku 5.5']);
+  press(ui.page, 'Escape');
+  press(ui.page, 'Escape');
+  assert.equal(ui.root.hidden, true);
+  // Rouverte : rien n'est relu.
+  ui.ids['model-choice'].onclick();
+  await settled();
+  ui.key('service:c-router').onclick();
+  await settled();
+  assert.deepEqual(lues().sort(), ['c-claude', 'c-router']);
+  // Le service en usage : sa liste est celle de ses options, lues avec la page, jamais redemandée.
+  const distant = monter({ status: { state: 'ready', busy: false, remote: { id: 'c-claude', name: 'Claude', model: 'claude-sonnet-5-5', effort: 'high' } } });
+  await settled();
+  distant.ids['model-choice'].onclick();
+  await settled();
+  assert.deepEqual(distant.asked.filter(([route]) => route === 'remote/models').map(([, body]) => body.id), ['c-router']);
+  distant.key('service:c-claude').onclick();
+  assert.deepEqual(distant.texts().slice(2), ['Claude Sonnet 5.5', 'Claude Opus 5.5', 'Claude Haiku 5.5']);
+});
+
+test('(Léo le 20/12) ce qui se lit encore attend derrière une fine barre ; un refus du service est dit, et relu à l’ouverture suivante', async () => {
+  let release;
+  const lent = new Promise(resolve => (release = resolve));
+  const ui = monter({ hold: () => lent });
+  ui.ids['model-choice'].onclick();
+  await settled();
+  const attente = () => ui.root.querySelector('.model-menu-loading');
+  // GRATUIT attend sa liste : une barre, nommée pour qui l'entend, et pas de texte nu.
+  assert.equal(attente()?.getAttribute('role'), 'progressbar');
+  assert.equal(attente().getAttribute('aria-label'), 'Lecture des modèles');
+  assert.equal(attente().querySelector('.model-menu-loading-track')?.getAttribute('aria-hidden'), 'true');
+  ui.key('service:c-claude').onclick();
+  await settled();
+  assert.equal(attente()?.getAttribute('aria-label'), 'Lecture des modèles');
+  release();
+  await settled();
+  assert.equal(attente(), null);
+  assert.deepEqual(ui.texts().slice(2), ['Claude Sonnet 5.5', 'Claude Opus 5.5', 'Claude Haiku 5.5']);
+  // Un service qui refuse (à l'ouverture, puis ouvert : il est relu aussitôt) : sa raison, en clair ; relu à
+  // l'ouverture suivante, sa liste vient.
+  const refus = monter({ connections: [CONNECTIONS[0]], refuse: 2 });
+  refus.ids['model-choice'].onclick();
+  await settled();
+  refus.key('service:c-claude').onclick();
+  await settled();
+  assert.equal(refus.root.querySelector('.model-menu-error')?.textContent, 'Le service ne répond pas.');
+  press(refus.page, 'Escape');
+  press(refus.page, 'Escape');
+  refus.ids['model-choice'].onclick();
+  await settled();
+  refus.key('service:c-claude').onclick();
+  await settled();
+  assert.equal(refus.root.querySelector('.model-menu-error'), null);
+  assert.deepEqual(refus.texts().slice(2), ['Claude Sonnet 5.5', 'Claude Opus 5.5', 'Claude Haiku 5.5']);
 });
