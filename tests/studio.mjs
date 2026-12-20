@@ -943,19 +943,24 @@ test('Image, Vidéo and Son at the top of the screen: icons named, there from th
     // Drawn before the Studio is ever opened: the sidebar shows them from the Chat too.
     const tabs = page['studio-kinds'].children;
     assert.deepEqual(
-      tabs.map(tab => [tab.attributes.role, tab.attributes['aria-label'], tab.title, tab.children.at(-1).textContent]),
+      tabs.map(tab => [tab.attributes.role, tab.attributes['aria-label'], tab.dataset.tip, tab.children.length]),
       [
         // (0.6.600, Studio et Bobine réunis) Vidéo first, at the top of the panel of creation: Vidéo · Image · Son ·
         // 3D.
-        ['tab', 'Vidéo', 'Vidéo', 'Vidéo'],
-        ['tab', 'Image', 'Image', 'Image'],
-        ['tab', 'Son', 'Son', 'Son'],
-        // (0.6.555) Objet 3D, after Son (capture 1a of objets-3d-30-11). (0.6.600) « 3D » on its tab, its whole name
-        // for screen readers and in its tooltip.
-        ['tab', 'Objet 3D', 'Objet 3D', '3D'],
+        ['tab', 'Vidéo', 'Vidéo', 1],
+        ['tab', 'Image', 'Image', 1],
+        ['tab', 'Son', 'Son', 1],
+        // (0.6.555) Objet 3D, after Son (capture 1a of objets-3d-30-11).
+        ['tab', 'Objet 3D', 'Objet 3D', 1],
       ],
-      'an icon each and its name (shown beside it for the one chosen), for screen readers and in its tooltip',
+      // (Léo le 20/12) Its icon alone, the one chosen too, whatever the width of the window.
+      'an icon each, its name for screen readers and in its tooltip',
     );
+    assert.deepEqual(
+      tabs.map(tab => tab.children[0].glyph),
+      ['video', 'image', 'wave', 'cube'],
+    );
+    assert.ok(tabs.every(tab => !tab.textContent), 'no word on the tab: the name in its bubble');
     assert.equal(tabs[1].attributes['aria-selected'], 'true');
     // From the Chat: the mode is chosen as the selector of the Studio did, and the Studio opens.
     tabs[0].onclick();

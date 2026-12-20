@@ -28139,8 +28139,8 @@ body:not([data-view='studio'], [data-view='library'], [data-take]) #top #top-age
 }
 
 /* ───────── (0.6.938) Vidéo · Image · Son · 3D : le même rail que Chat · Studio · Archives (maquette « la barre du
-   haut »). Quatre onglets de même largeur, leur pictogramme ; seul le média choisi dit son mot. Le fond clair est
-   sous lui (--kind) et glisse de l'un à l'autre (studio.mjs, kinds). ───────── */
+   haut »). Quatre onglets de même largeur, leur pictogramme seul (Léo le 20/12), le nom en bulle. Le fond clair est
+   sous le média choisi (--kind) et glisse de l'un à l'autre (studio.mjs, kinds). ───────── */
 #atelier #studio-view .studio-block.is-input #studio-kinds {
   position: relative;
   flex: none;
@@ -28198,13 +28198,6 @@ body:not([data-view='studio'], [data-view='library'], [data-take]) #top #top-age
 #atelier #studio-view #studio-kinds .kind-tab:focus-visible {
   outline: 2px solid #eee8de;
   outline-offset: -2px;
-}
-#atelier #studio-view #studio-kinds .kind-tab .kind-tab-name {
-  display: none;
-  white-space: nowrap;
-}
-#atelier #studio-view #studio-kinds .kind-tab[aria-selected='true'] .kind-tab-name {
-  display: inline;
 }
 /* Le modèle (« LTX 2.5 ⌄ ») et le filtre des prises (« Tout ⌄ ») : le dessin de la pastille de la barre. */
 #atelier #studio-view .studio-create-line button.glass-select.studio-model-pick,

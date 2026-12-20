@@ -106,8 +106,6 @@ const MODES = [
     id: 'object',
     verb: 'create_object',
     label: OBJECT_KIND,
-    // (0.6.600) Its name on its tab, the four always named: « 3D ».
-    name: '3D',
     icon: 'cube',
     output: 'Objets 3D',
     none: 'Aucun objet 3D pour l’instant',
@@ -9167,9 +9165,9 @@ export function setupStudio({
     if (!line.title) wholeWhenCut(line);
   }
   /**
-   * Vidéo · Image · Son · 3D, at the top of the panel of creation: (0.6.938) a rail of four tabs, their icons, the name of
-   * the one chosen beside its icon, every name in its tooltip and for screen readers. Each chooses its mode (chooseMode);
-   * from elsewhere, the Studio opens in that mode.
+   * Vidéo · Image · Son · 3D, at the top of the panel of creation: (0.6.938) a rail of four tabs. (Léo le 20/12) Their
+   * icons alone, whatever the width of the window, the one chosen too: each name in its tooltip and for screen readers.
+   * Each chooses its mode (chooseMode); from elsewhere, the Studio opens in that mode.
    */
   function kinds() {
     const bar = kindsBar();
@@ -9188,8 +9186,7 @@ export function setupStudio({
           // Its name in the one tooltip of the page (help-tips.mjs).
           tab.dataset.tip = item.label;
           tab.dataset.mode = item.id;
-          // Its name beside its icon when it is the one chosen (moodix.css).
-          tab.append(icon(item.icon), node('span', 'kind-tab-name', item.name ?? item.label));
+          tab.append(icon(item.icon));
           tab.onclick = () => {
             chooseMode(item.id);
             if (globalThis.document?.body?.dataset?.view !== 'studio') openStudio();
