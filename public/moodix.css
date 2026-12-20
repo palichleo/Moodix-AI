@@ -262,6 +262,17 @@ button svg {
   width: 13px;
   height: 13px;
 }
+/* (20/12) Un bouton d'une seule icône sous la réponse de Moodix : copier, régénérer ; carré, son nom dans sa bulle. */
+.message-action.is-icon {
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+}
+.message-action.is-icon svg {
+  width: 14px;
+  height: 14px;
+}
 .message-images {
   display: flex;
   flex-wrap: wrap;
@@ -7259,12 +7270,9 @@ body:not([data-view='chat']) .resume {
     #messages .missing-head,
     #messages .message-ref figcaption,
     #messages .message-cited-item:not(button:is(:hover, :focus-visible)) > .message-cited-label,
-    #messages .message.assistant > .message-note.is-time,
+    #messages .turn-side,
     .resume-date,
     #chat-form #model-choice :is(.model-choice-effort, .model-choice-chevron)) {
-  color: var(--grey-1);
-}
-:root:not([data-theme='light']) body[data-view='chat'] #messages .generation-grid[data-takes][data-time]::after {
   color: var(--grey-1);
 }
 
@@ -14964,25 +14972,6 @@ button.glass-select::after {
   margin-right: -14px;
   white-space: nowrap;
 }
-#messages .generation-grid[data-takes][data-time]::after {
-  content: attr(data-time);
-  position: absolute;
-  top: 0;
-  right: 0;
-  color: var(--text-3);
-  font: 400 12px/1 var(--font-mono);
-}
-#messages .message.assistant > .message-note.is-time {
-  position: absolute;
-  top: 4px;
-  right: 0;
-  margin: 0;
-  color: var(--text-3);
-  font: 400 12px/1 var(--font-mono);
-}
-#messages .message.assistant:has(> .generation-grid[data-takes][data-time]) > .message-note.is-time {
-  display: none;
-}
 
 /* ------------------------------------------------------------------ after the try of 0.6.26 (16/11) */
 /* The lists of the card of a proposal (glass-menu.mjs: a button and a menu of glass) look as its
@@ -15275,14 +15264,9 @@ button.glass-select::after {
 #messages .message.assistant:has(> .message-header > .turn-fold:not([hidden])) :is(.reasoning-label, .reasoning-line, .reasoning) {
   display: none;
 }
-#messages .message.assistant:has(> .message-note.is-time):not(:has(> .generation-grid[data-takes][data-time])):not(:has(> .turn-foot:not([hidden])))
-  .message-header:has(> .turn-fold:not([hidden])) {
-  padding-right: 60px;
-}
 /* Dépliée (MdFin) : la liste des étapes, sous la ligne de « MOODIX ». Sur chaque ligne de 22 px : son signe sous
    l'Éclipse, son nom (74 px), ce qu'elle fait, en gris, son temps à droite (52 px). Un filet de 1 px relie les signes.
-   Le signe d'une création a la couleur de l'accent. « … » donne en entier une pensée plus longue que sa première
-   ligne, sous son résumé, dans l'écriture de la réflexion. */
+   Le signe d'une création a la couleur de l'accent. Une pensée plus longue que sa ligne s'ouvre sur place (plus bas). */
 #messages .turn-list {
   margin: 8px 0 0;
   padding: 0;
@@ -15343,38 +15327,86 @@ button.glass-select::after {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
-#messages .turn-row-more {
+/* (20/12, Léo : « … » pas assez soigné, et la pensée redite en dessous) Une pensée plus longue que sa ligne : tout son
+   texte sur cette ligne, qui s'estompe sur ses 56 derniers pixels ; un clic l'ouvre sur place, un paragraphe par ligne
+   du modèle, 9 px entre eux, sans rien redire. */
+#messages .turn-row-words.is-more {
+  display: block;
   min-height: 0;
-  height: 18px;
-  margin: 0 0 0 6px;
-  padding: 0 6px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
   border: 0;
-  background: color-mix(in srgb, var(--text-1) 7%, transparent);
+  background: none;
   box-shadow: none;
   color: var(--text-2);
-  font: 400 12px/18px var(--font-ui);
-  vertical-align: 1px;
+  font: inherit;
+  text-align: left;
   cursor: pointer;
 }
-#messages .turn-row-more:is(:hover, :focus-visible, [aria-expanded='true']) {
-  outline: none;
-  background: color-mix(in srgb, var(--text-1) 13%, transparent);
-  color: var(--text-1);
+#messages .turn-row-words.is-more:not([aria-expanded='true']) {
+  overflow: hidden;
+  white-space: nowrap;
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 56px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 56px), transparent);
 }
-#messages .turn-thought {
-  grid-column: 3 / 5;
-  margin: 4px 0 6px;
-  color: #8b8891;
-  font: 400 13.5px/21px var(--font-ui);
-}
-#messages .turn-thought[hidden] {
-  display: none;
-}
-#messages .turn-thought p {
+#messages .turn-row-words.is-more p {
   margin: 0;
 }
-#messages .turn-thought p + p {
+#messages .turn-row-words.is-more:not([aria-expanded='true']) p {
+  display: inline;
+}
+#messages .turn-row-words.is-more:not([aria-expanded='true']) p + p::before {
+  content: ' ';
+}
+#messages .turn-row-words.is-more[aria-expanded='true'] p + p {
   margin-top: 9px;
+}
+#messages .turn-row-words.is-more:is(:hover, :focus-visible) {
+  outline: none;
+  color: var(--text-1);
+}
+
+/* ------------------------------------------------------------------ au bout de la ligne de « MOODIX » (20/12) */
+/* Corrigé par Léo le 20/12 (public/bilan.mjs). À droite de la frise, au bout de la ligne de « MOODIX » : pendant que
+   Moodix répond, les vitesses de son modèle, chacune après sa flèche de 11 px (vers le bas : ce qu'il lit ; vers le
+   haut : ce qu'il écrit) ; la réponse finie, le temps qu'elle a pris, à leur place. Chiffres de même largeur, 12 px, en
+   gris tertiaire. */
+#messages .turn-side {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 22px;
+  margin-left: auto;
+  padding-left: 12px;
+  color: var(--text-3);
+  font: 400 12px/22px var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+#messages .turn-side[hidden],
+#messages .turn-side [hidden] {
+  display: none;
+}
+#messages .turn-side-speed {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+#messages .turn-side-speed svg {
+  width: 11px;
+  height: 11px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.85;
+}
+#messages .turn-side-speed[data-way='in'] svg {
+  transform: rotate(180deg);
 }
 
 /* ------------------------------------------------------------------ la carte de l'étape en cours (20/12) */
@@ -15459,55 +15491,6 @@ button.glass-select::after {
   }
 }
 
-/* ------------------------------------------------------------------ le bilan d'un tour (20/12) */
-/* Maquette « Moodix 2 », MdFin (public/bilan.mjs). Sous la réponse, à sa marge, sur une ligne de 22 px : à gauche ce
-   que le tour a pris (« 1 min 12 »), à droite les vitesses du modèle, chacune après sa flèche de 11 px (vers le bas :
-   ce qu'il a lu ; vers le haut : ce qu'il a écrit), en chiffres de même largeur. La durée du tour n'est alors plus
-   dite en haut à droite du message ni sur la ligne de ses prises. */
-#messages .turn-foot {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  height: 22px;
-  margin: 10px 0 0 32px;
-  color: var(--text-3);
-  font: 400 12.5px/22px var(--font-ui);
-  font-variant-numeric: tabular-nums;
-}
-#messages .turn-foot[hidden],
-#messages .turn-foot [hidden] {
-  display: none;
-}
-#messages .turn-foot-speeds {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-left: auto;
-}
-#messages .turn-foot-speed {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-}
-#messages .turn-foot-speed svg {
-  width: 11px;
-  height: 11px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2.2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  opacity: 0.85;
-}
-#messages .turn-foot-speed[data-way='in'] svg {
-  transform: rotate(180deg);
-}
-#messages .message.assistant:has(> .turn-foot:not([hidden])) > .message-note.is-time {
-  display: none;
-}
-#messages .message.assistant:has(> .turn-foot:not([hidden])) .generation-grid[data-takes][data-time]::after {
-  content: none;
-}
 /* The length of a clip, in the Chat: at the top left of its picture (16/11). At the bottom it hid the
    bar of the player. */
 #messages .take-duration {
@@ -23461,7 +23444,8 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
 html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel #prompt {
   max-height: round(down, min(180px, 25cqh), 22px);
 }
-/* « MOODIX · RÉFLEXION · 2:12 » : la réflexion passe à la ligne plutôt que sous la durée du tour, gardée à droite. */
+/* « MOODIX · RÉFLEXION · 0:12 » : la réflexion passe à la ligne plutôt que sous les vitesses du modèle ou le temps du
+   tour, gardés à droite. */
 html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel #messages
   .message.assistant .message-header {
   flex-wrap: wrap;
@@ -23474,11 +23458,6 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
   .message.assistant .message-header > .message-avatar {
   margin-left: -32px;
 }
-html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel #messages
-  .message.assistant:has(> .message-note.is-time):not(:has(> .generation-grid[data-takes][data-time])):not(:has(> .turn-foot:not([hidden])))
-  .message-header {
-  padding-right: 52px;
-}
 /* (Le point un peu plus serré : à l'ouverture, les plus longues durées tiennent sur la ligne, 12:34 et 12:34.) */
 html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel #messages
   .reasoning-dot {
@@ -23487,6 +23466,7 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
 /* Plus étroite que son ouverture : la réflexion toujours sur sa ligne, sous « MOODIX », sans son point. */
 @container conv (width < 376px) {
   #messages .message-header > .reasoning-label {
+    order: 1;
     flex-basis: 100%;
   }
   #messages .message-header > .reasoning-label > .reasoning-dot {

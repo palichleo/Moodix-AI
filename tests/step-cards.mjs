@@ -43,22 +43,20 @@ function page() {
     reflection = () => ({ element: node('div', 'reasoning'), label: node('span', 'reasoning-label'), content: node('div') }),
     // The frise of the turn (frise.mjs): one line under the signature, for all its steps.
     frise = () => ({ element: node('div', 'turn-steps'), carte: node('div', 'turn-card'), pli: node('button', 'turn-fold'), liste: node('ol', 'turn-list') }),
-    // What the turn took (bilan.mjs): one line under its last step.
-    pied = () => ({ element: node('div', 'turn-foot') });
+    // The end of the line of « MOODIX » (bilan.mjs): the speeds of the model, then the time of the turn.
+    cote = () => ({ element: node('span', 'turn-side') });
   const made = new Function(
     'node',
     'reflection',
     'frise',
-    'pied',
+    'cote',
     'icon',
     'moodixMark',
     'scrollToBottom',
     '$',
-    'thoughtTime',
-    'performance',
     source.slice(source.indexOf('function assistantMessage('), source.indexOf('function userContent(')) +
-      '\nreturn { assistantMessage, turnTime };',
-  )(node, reflection, frise, pied, () => node('svg'), () => [], () => {}, () => messages, seconds => seconds + ' s', { now: () => 2000 });
+      '\nreturn { assistantMessage };',
+  )(node, reflection, frise, cote, () => node('svg'), () => [], () => {}, () => messages);
   return { ...made, messages, node };
 }
 const names = article => article.children.map(child => child.className);
@@ -66,7 +64,9 @@ const names = article => article.children.map(child => child.className);
 test('the cards of a turn with one step are under its words', () => {
   const { assistantMessage, messages } = page(),
     view = assistantMessage();
-  assert.deepEqual(names(view.article), ['message-header', 'turn-steps', 'turn-card', 'turn-list', 'reasoning', 'message-body', 'message-note', 'generation-grid', 'turn-foot']);
+  assert.deepEqual(names(view.article), ['message-header', 'turn-steps', 'turn-card', 'turn-list', 'reasoning', 'message-body', 'message-note', 'generation-grid']);
+  // The end of the line of « MOODIX »: after the folded frise and the label of the reflection.
+  assert.deepEqual(names(view.article.children[0]), ['message-avatar', 'message-name', 'turn-fold', 'reasoning-label', 'turn-side']);
   assert.equal(messages.children[0], view.article);
 });
 
@@ -90,7 +90,6 @@ test('a later step that proposes has its card under its own words', () => {
     'message-body',
     'message-note',
     'generation-grid',
-    'turn-foot',
   ]);
   // The second step makes an image; the third writes about it and proposes a video: a grid of its
   // own under its words, the image staying where it is.
@@ -98,27 +97,9 @@ test('a later step that proposes has its card under its own words', () => {
   const third = assistantMessage(second);
   assert.notEqual(third.generations, second.generations);
   const order = first.article.children;
-  // (Under them all, the line of what the turn took.)
-  assert.equal(order.at(-2), third.generations);
-  assert.equal(order.at(-1).className, 'turn-foot');
+  assert.equal(order.at(-1), third.generations);
   assert.equal(order.indexOf(second.generations), 11);
   assert.equal(order.filter(child => child.className === 'generation-grid').length, 2);
   assert.ok(order.indexOf(third.body) > order.indexOf(second.generations), 'the words that follow a card are under it');
 });
 
-test('the time of a turn is on the line of its last takes, whichever step made them', () => {
-  const { assistantMessage, turnTime, node } = page(),
-    first = assistantMessage();
-  first.generations.append(node('div', 'generation-card'));
-  first.generations.setAttribute('data-takes', '1');
-  // A last step that only writes: its own grid is empty, the time stays on the line of the takes.
-  const last = assistantMessage(first);
-  turnTime(last, 0);
-  assert.equal(first.generations.attributes['data-time'], '2.0 s');
-  assert.equal(last.generations.attributes['data-time'], undefined);
-  assert.ok(last.note.classes.has('is-time'));
-  // A turn that made nothing: on its own grid, as before (the note shows it).
-  const alone = assistantMessage();
-  turnTime(alone, 0);
-  assert.equal(alone.generations.attributes['data-time'], '2.0 s');
-});

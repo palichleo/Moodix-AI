@@ -55,7 +55,13 @@ const serveur = http.createServer(async (req, res) => {
     return res.end(JSON.stringify({ choices: [{ index: 0, message: { role: 'assistant', content: reponse }, finish_reason: 'stop' }] }));
   }
   res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-  res.write(evenement({ choices: [{ index: 0, delta: { reasoning_content: 'Je réfléchis. ' } }] }));
+  // Ses vitesses dans chaque morceau, quand elles sont demandées (`timings_per_token`), comme llama.cpp : l'écriture
+  // accélère un peu d'un mot à l'autre.
+  const vitesses = mots =>
+    corps.timings_per_token
+      ? { timings: { prompt_n: 321, prompt_ms: 182.4, prompt_per_second: 1759.9, predicted_n: mots, predicted_ms: mots * 18, predicted_per_second: 52 + mots } }
+      : {};
+  res.write(evenement({ choices: [{ index: 0, delta: { reasoning_content: 'Je réfléchis. ' } }], ...vitesses(1) }));
   const joue = script(corps);
   if (joue.appel) {
     const appel = { index: 0, id: 'call_juge' + recues, type: 'function', function: { name: joue.appel.nom, arguments: joue.appel.arguments } };
@@ -64,7 +70,7 @@ const serveur = http.createServer(async (req, res) => {
   } else if (joue.lent) {
     // Une réponse lente, mot à mot : de quoi couper la page ou le serveur au milieu.
     for (let mot = 0; mot < joue.lent && !res.destroyed; mot++) {
-      res.write(evenement({ choices: [{ index: 0, delta: { content: `mot${mot} ` } }] }));
+      res.write(evenement({ choices: [{ index: 0, delta: { content: `mot${mot} ` } }], ...vitesses(mot + 2) }));
       await new Promise(ok => setTimeout(ok, 250));
     }
     res.write(evenement({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }));

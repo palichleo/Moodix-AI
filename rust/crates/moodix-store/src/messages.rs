@@ -332,7 +332,7 @@ mod essais {
         let sortie = normaliser(Some(&entree), &mut *sans_image()).unwrap();
         assert_eq!(
             serde_json::to_string(&sortie).unwrap(),
-            r#"[{"role":"user","content":"Un phare."},{"role":"assistant","content":"","tool_calls":[{"id":"call_1","type":"function","function":{"name":"create_image","arguments":"{}"}}],"reasoning_seconds":4,"reasoning_content":"pensé","etapes":[{"genre":"pense","ms":4000,"resume":"Un phare."},{"genre":"genere","ms":48000,"resume":"Krea 2"}]},{"role":"tool","content":"{}","tool_call_id":"call_1"},{"role":"assistant","content":"Voilà.","bilan":{"ms":72000,"lus":1760,"ecrits":58}},{"role":"user","content":"Merci."}]"#
+            r#"[{"role":"user","content":"Un phare."},{"role":"assistant","content":"","tool_calls":[{"id":"call_1","type":"function","function":{"name":"create_image","arguments":"{}"}}],"reasoning_seconds":4,"reasoning_content":"pensé","etapes":[{"genre":"pense","ms":4000,"resume":"Un phare."},{"genre":"genere","ms":48000,"resume":"Krea 2"}]},{"role":"tool","content":"{}","tool_call_id":"call_1"},{"role":"assistant","content":"Voilà.","bilan":{"ms":72000}},{"role":"user","content":"Merci."}]"#
         );
     }
 

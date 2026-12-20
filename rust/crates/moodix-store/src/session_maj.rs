@@ -424,7 +424,7 @@ mod essais {
         );
         assert!(lue["messages"][0].get("etapes").is_none());
         // Le bilan de son tour aussi.
-        assert_eq!(lue["messages"][1]["bilan"], json!({ "ms": 3100, "ecrits": 58 }));
+        assert_eq!(lue["messages"][1]["bilan"], json!({ "ms": 3100 }));
         assert_eq!(lue["revision"], json!(4));
         assert!(lue.get("intrus").is_none());
         assert_eq!(lue["archiveSnapshot"], Value::Null);

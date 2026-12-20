@@ -351,30 +351,3 @@ test('the whole box of the chat is where one writes: a click outside its buttons
   assert.equal(focused, 1, 'a button keeps its own job');
 });
 
-test('the time of a turn is written at the top right of its message, on the line of its takes when it has some (16/11)', async () => {
-  const { readFile } = await import('node:fs/promises');
-  const { runInNewContext } = await import('node:vm');
-  const read = async name => (await readFile(new URL('../public/' + name, import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
-  const app = await read('app.js'),
-    from = app.indexOf('function turnTime(view, started)'),
-    source = app.slice(from, app.indexOf('\n}\n', from) + 3);
-  const classes = [],
-    attributes = {},
-    view = {
-      note: { textContent: '', classList: { add: name => classes.push(name) } },
-      generations: { setAttribute: (name, value) => (attributes[name] = value) },
-    };
-  const { thoughtTime } = await import('../public/reflection.mjs');
-  const context = { performance: { now: () => 118300 }, thoughtTime };
-  runInNewContext(source + '\nthis.turnTime = turnTime;', context);
-  context.turnTime(view, 2000);
-  // 116.3 s: past a minute, as the lengths are written (16/11).
-  assert.equal(view.note.textContent, '1:56');
-  assert.deepEqual(classes, ['is-time']);
-  assert.deepEqual(attributes, { 'data-time': '1:56' });
-  // Under a minute, in seconds as before.
-  context.turnTime(view, 101000);
-  assert.equal(view.note.textContent, '17.3 s');
-  context.turnTime(view, 58340);
-  assert.equal(view.note.textContent, '1:00', 'never « 60.0 s »');
-});

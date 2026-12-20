@@ -6911,7 +6911,7 @@ try {
           const clear = () => { for (const item of messages.querySelectorAll('.held-try')) item.remove(); };
           const bottom = () => { area.scrollTop = area.scrollHeight; };
           const write = text => { prompt.value = text; prompt.dispatchEvent(new Event('input', { bubbles: true })); };
-          // An answer of Moodix AI: « MOODIX · RÉFLEXION · 12:34 », the time of the turn at its right (their longest).
+          // An answer of Moodix AI: « MOODIX · RÉFLEXION · 12:34 », the time of the turn at the end of that line (their longest).
           const reply = (thought = '12:34', took = '12:34') => {
             clear();
             const article = node('article', 'message assistant held-try'), header = node('div', 'message-header'), avatar = node('span', 'message-avatar'),
@@ -6922,8 +6922,11 @@ try {
             label.append(node('span', 'reasoning-dot', '·'), node('span', 'reasoning-word', 'Réflexion'), node('span', 'reasoning-time', thought));
             header.append(avatar, node('span', 'message-name', 'Moodix'));
             if (thought) header.append(label);
+            const side = node('span', 'turn-side');
+            side.append(node('span', 'turn-side-time', took));
+            header.append(side);
             thoughts.hidden = true;
-            article.append(header, thoughts, body, node('div', 'message-note is-time', took), grid);
+            article.append(header, thoughts, body, grid);
             messages.append(article);
             return { article, body, grid };
           };

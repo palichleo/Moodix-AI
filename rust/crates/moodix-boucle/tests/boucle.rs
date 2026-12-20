@@ -904,7 +904,7 @@ async fn les_etapes_d_un_tour_de_creation_sont_gardees_avec_son_message_et_relue
                 dit(json!({"reasoning_content": "Un phare au crépuscule.\nJe prépare l'image."})).json(),
                 appel("create_image", &json!({"prompt": prompt})),
                 fin("tool_calls"),
-                // Ce que llama.cpp dit à la fin de sa réponse : ses vitesses, avec l'usage.
+                // Ce que llama.cpp dit à la fin de sa réponse : ses vitesses, avec l'usage (relayées, jamais gardées).
                 json!({"choices": [], "usage": {"prompt_tokens": 880, "completion_tokens": 29},
                     "timings": {"prompt_n": 880, "prompt_ms": 500.0, "predicted_n": 29, "predicted_ms": 500.0}}),
             ]),
@@ -953,10 +953,9 @@ async fn les_etapes_d_un_tour_de_creation_sont_gardees_avec_son_message_et_relue
     let fini = attendre_l_etat(&monde.boucle, &id, "fini").await;
     assert_eq!(genres_de(&fini), ["pense", "attend", "genere", "pense"]);
     assert!(fini["etape"].is_null(), "plus rien n'est en cours");
-    // Le bilan du tour : les vitesses que le moteur a dites, et son temps sans l'attente de l'accord.
+    // Le bilan du tour : son temps sans l'attente de l'accord ; les vitesses du modèle n'y sont pas.
     let ecoule = u64::try_from(depart.elapsed().as_millis()).unwrap();
-    assert_eq!(fini["bilan"]["lus"], 1760);
-    assert_eq!(fini["bilan"]["ecrits"], 58);
+    assert_eq!(fini["bilan"].as_object().unwrap().len(), 1);
     let (duree, attendu, creation) = (
         fini["bilan"]["ms"].as_u64().unwrap(),
         fini["etapes"][1]["ms"].as_u64().unwrap(),
@@ -1012,10 +1011,9 @@ async fn les_etapes_d_un_tour_de_creation_sont_gardees_avec_son_message_et_relue
     let (gardes, _) = messages(&monde).await;
     assert_eq!(gardes.len(), 5);
     assert_eq!(etapes_de(&gardes[1]), etapes);
-    // Le tour suivant a son bilan à lui, sur son message ; un modèle qui ne dit pas ses vitesses n'a que son temps.
-    assert_eq!(gardes[1]["bilan"]["lus"], 1760);
+    // Le tour suivant a son bilan à lui, sur son message.
     assert!(gardes[4]["bilan"]["ms"].is_u64());
-    assert!(gardes[4]["bilan"].get("lus").is_none() && gardes[4]["bilan"].get("ecrits").is_none());
+    assert_ne!(gardes[4]["bilan"], gardes[1]["bilan"]);
 }
 
 /// Un tour laissé par un arrêt du serveur pendant qu'il attendait une réponse : les étapes déjà gardées restent, et

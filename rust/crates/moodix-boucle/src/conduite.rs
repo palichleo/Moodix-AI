@@ -436,7 +436,6 @@ pub async fn commencer(
         plan: None,
         personnage: None,
         etapes: Vec::new(),
-        vitesses: crate::bilan::Vitesses::default(),
         bilan: None,
     };
     let (envoi, reception) = mpsc::channel(1);
@@ -622,10 +621,6 @@ impl Relais for RelaisDuFil {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             etat.1.texte.push_str(mots);
             etat.1.raisonnement.push_str(raison);
-            // Ce que le moteur dit de ses vitesses, à la fin de sa réponse.
-            if let Some(timings) = valeur.get("timings") {
-                etat.1.vitesses.compter(timings);
-            }
         }
         // Ses mots commencent : sa réflexion est une étape finie.
         if finie {
@@ -829,12 +824,8 @@ impl Conduite {
             fin.rendu = true;
             self.rendu = true;
         }
-        // Le bilan du tour : ce qu'il a duré, et les vitesses du modèle ; dit à la page, gardé avec son dernier message.
-        let bilan = crate::bilan::du_tour(
-            self.debut.map(|debut| debut.elapsed()),
-            &donnees.etapes,
-            &donnees.vitesses,
-        );
+        // Le bilan du tour : ce qu'il a duré ; dit à la page, gardé avec son dernier message.
+        let bilan = crate::bilan::du_tour(self.debut.map(|debut| debut.elapsed()), &donnees.etapes);
         crate::bilan::poser(&bilan, &mut self.messages);
         self.changer(|donnees| {
             donnees.fin = Some(fin.clone());

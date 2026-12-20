@@ -7,7 +7,7 @@
  *   création montre déjà plus bas. L'étape finie, sa carte reste jusqu'à la suivante : rien ne saute pendant le tour.
  * - À la fin, et dans une conversation rouverte : repliée sur la ligne de « MOODIX », après un chevron. Un clic déplie
  *   la liste des étapes (son signe, son nom, ce qu'elle fait, son temps) ; un autre la replie. Une pensée plus longue
- *   que sa première ligne se lit en entier par « … ».
+ *   que sa ligne s'y estompe à droite ; un clic l'ouvre sur place, en entier, sans rien redire de ce qui était lu.
  *
  * Les étapes viennent du serveur : la vue du tour pendant qu'il se fait (`etapes`, `etape`), puis `etapes` des messages
  * gardés quand la conversation est rouverte. Entre deux états du tour, la page ouvre elle-même une pensée quand la
@@ -178,30 +178,29 @@ export function frise({
   function rang(etape) {
     const ligne = node('li', 'turn-row'),
       signe = node('span', 'turn-row-icon'),
-      mots = node('span', 'turn-row-words', etape.genre === 'pense' ? etape.resume : resumeDit(etape));
+      // Une pensée dont le texte dit plus que son résumé (une suite, ou une première ligne que le résumé a dû couper).
+      parties = paragraphs(etape.texte),
+      plus = parties.length > 1 || (parties.length === 1 && parties[0].replace(/\s+/g, ' ') !== etape.resume),
+      mots = plus ? node('button', 'turn-row-words is-more') : node('span', 'turn-row-words', etape.genre === 'pense' ? etape.resume : resumeDit(etape));
     ligne.setAttribute('data-kind', etape.genre);
     signe.append(icon(SIGNES[etape.genre]));
     ligne.append(signe, node('span', 'turn-row-name', nomDeLEtape(etape.genre)), mots, node('span', 'turn-row-time', dureeDite(etape.ms)));
-    // Une pensée plus longue que sa première ligne : « … » donne la suite, sous son résumé (tout son texte, quand le
-    // résumé a dû couper cette première ligne).
-    const parties = paragraphs(etape.texte),
-      suite = parties.length && parties[0].replace(/\s+/g, ' ') === etape.resume ? parties.slice(1) : parties;
-    if (suite.length) {
-      const plus = node('button', 'turn-row-more', '…'),
-        entier = node('div', 'turn-thought');
-      plus.type = 'button';
-      plus.setAttribute('aria-label', 'Lire toute la réflexion');
-      plus.setAttribute('data-tip', 'Lire toute la réflexion');
-      plus.setAttribute('aria-expanded', 'false');
-      entier.hidden = true;
-      entier.append(...suite.map(part => node('p', '', part)));
-      plus.onclick = () => {
-        entier.hidden = !entier.hidden;
-        plus.setAttribute('aria-expanded', String(!entier.hidden));
+    if (plus) {
+      // Tout son texte, sur une ligne qui s'estompe à droite ; un clic l'ouvre sur place, paragraphe par paragraphe :
+      // ce qui était lu reste où il était, la suite se découvre dessous.
+      let ouverte = false;
+      const dire = () => {
+        mots.setAttribute('aria-expanded', String(ouverte));
+        mots.setAttribute('data-tip', ouverte ? 'Replier la réflexion' : 'Lire toute la réflexion');
+      };
+      mots.type = 'button';
+      mots.append(...parties.map(part => node('p', '', part)));
+      dire();
+      mots.onclick = () => {
+        ouverte = !ouverte;
+        dire();
         onChange();
       };
-      mots.append(plus);
-      ligne.append(entier);
     }
     return ligne;
   }

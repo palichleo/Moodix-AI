@@ -137,7 +137,7 @@ test('un clic sur la ligne repliée déplie la liste des étapes, un autre la re
   assert.ok(suite.pli.hidden && suite.liste.hidden);
 });
 
-test('une pensée plus longue que sa première ligne se lit en entier par « … », sous son résumé', () => {
+test('une pensée plus longue que sa ligne : tout son texte sur cette ligne, qui s’ouvre sur place sans rien redire', () => {
   const { suite, changements } = monter();
   const longue = 'Horizon bas, faisceau en aplat.\n\nJe cherche des exemples avant d’écrire le prompt.';
   suite.finir(
@@ -145,31 +145,37 @@ test('une pensée plus longue que sa première ligne se lit en entier par « …
     [longue, 'Courte.'],
   );
   const [premiere, , courte, jetee] = suite.liste.children,
-    mots = premiere.children[2],
-    plus = mots.children[0],
-    entier = premiere.children[4];
-  assert.equal(mots.textContent, 'Horizon bas, faisceau en aplat.');
-  assert.equal(plus.tag, 'button');
-  assert.equal(plus.textContent, '…');
-  assert.equal(plus.attributes['aria-label'], 'Lire toute la réflexion');
-  assert.equal(plus.attributes['data-tip'], 'Lire toute la réflexion');
-  assert.equal(entier.hidden, true);
-  plus.onclick();
-  assert.equal(entier.hidden, false);
-  assert.equal(plus.attributes['aria-expanded'], 'true');
-  // La suite seulement : sa première ligne est déjà là, c'est son résumé.
-  assert.deepEqual(entier.children.map(part => part.textContent), ['Je cherche des exemples avant d’écrire le prompt.']);
+    mots = premiere.children[2];
+  // Ses mots sont le bouton qui l'ouvre : chaque paragraphe une fois, le premier où il était (pas de « … »).
+  assert.equal(premiere.children.length, 4, 'rien sous la ligne');
+  assert.equal(mots.tag, 'button');
+  assert.equal(mots.type, 'button');
+  assert.equal(mots.className, 'turn-row-words is-more');
+  assert.deepEqual(mots.children.map(part => [part.tag, part.textContent]), [
+    ['p', 'Horizon bas, faisceau en aplat.'],
+    ['p', 'Je cherche des exemples avant d’écrire le prompt.'],
+  ]);
+  assert.equal(mots.attributes['aria-expanded'], 'false');
+  assert.equal(mots.attributes['data-tip'], 'Lire toute la réflexion');
+  mots.onclick();
+  assert.equal(mots.attributes['aria-expanded'], 'true');
+  assert.equal(mots.attributes['data-tip'], 'Replier la réflexion');
+  assert.equal(mots.children.length, 2, 'ouverte, rien n’est ajouté ni redit');
   assert.equal(changements.length, 1);
-  plus.onclick();
-  assert.equal(entier.hidden, true);
-  // Une pensée qui tient dans son résumé, ou dont le texte n'a pas été gardé : rien à déplier.
-  assert.equal(courte.children.length, 4);
-  assert.equal(courte.children[2].children.length, 0);
-  assert.equal(jetee.children.length, 4);
-  // Une première ligne que le résumé a dû couper : tout son texte.
+  mots.onclick();
+  assert.equal(mots.attributes['aria-expanded'], 'false');
+  // Une pensée qui tient dans son résumé, ou dont le texte n'a pas été gardé : une ligne simple, rien à ouvrir.
+  for (const simple of [courte, jetee]) {
+    assert.equal(simple.children[2].tag, 'span');
+    assert.equal(simple.children[2].children.length, 0);
+  }
+  assert.equal(courte.children[2].textContent, 'Courte.');
+  // Une première ligne que le résumé a dû couper : elle s'ouvre aussi, avec tout son texte.
   const coupee = 'a'.repeat(200) + '\nLa suite.';
   suite.finir([{ genre: 'pense', ms: 1, resume: 'a'.repeat(160) }], [coupee]);
-  assert.deepEqual(suite.liste.children[0].children[4].children.map(part => part.textContent), ['a'.repeat(200), 'La suite.']);
+  assert.deepEqual(suite.liste.children[0].children[2].children.map(part => part.textContent), ['a'.repeat(200), 'La suite.']);
+  suite.finir([{ genre: 'pense', ms: 1, resume: 'a'.repeat(160) }], ['a'.repeat(200)]);
+  assert.equal(suite.liste.children[0].children[2].tag, 'button');
 });
 
 test('chaque pensée retrouve son texte par son début, dans l’ordre du tour', () => {

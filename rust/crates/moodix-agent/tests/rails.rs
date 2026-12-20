@@ -217,6 +217,37 @@ fn article_de(item: &Value) -> moodix_store::references::Article {
     }
 }
 
+/// La seule chose ajoutée à la requête du modèle local pour la vue de la réflexion : `"timings_per_token": true`, à la
+/// fin, pour que llama.cpp dise ses vitesses dans chaque morceau. Un compte des jetons ne la porte
+/// pas, et aucun service distant ne la reçoit.
+#[test]
+fn le_moteur_local_dit_ses_vitesses_dans_chaque_morceau_et_rien_d_autre_ne_change() {
+    let demande = json!({ "messages": [{ "role": "user", "content": "Bonjour" }], "project": "inbox" });
+    let envoye = corps::charge(&demande, false, &json!(4096), false).unwrap();
+    let compte = corps::charge(&demande, false, &json!(4096), true).unwrap();
+    assert_eq!(envoye["timings_per_token"], true);
+    assert!(compte.get("timings_per_token").is_none());
+    let ecrit = moodix_agent::json::ecrire(&envoye);
+    assert!(ecrit.ends_with(r#""chat_template_kwargs":{"enable_thinking":true},"timings_per_token":true}"#));
+    // Sans elle, c'est exactement la requête d'avant.
+    let mut sans = envoye.clone();
+    sans.as_object_mut().unwrap().shift_remove("timings_per_token");
+    assert_eq!(
+        moodix_agent::json::ecrire(&sans),
+        r#"{"model":"local","messages":[{"role":"user","content":"Bonjour"}],"stream":true,"stream_options":{"include_usage":true},"temperature":0.7,"top_p":0.95,"top_k":20,"max_tokens":4096,"reasoning_format":"deepseek","chat_template_kwargs":{"enable_thinking":true}}"#
+    );
+    let connexion = corps::Connexion {
+        preset: "openrouter",
+        model: "m",
+        effort: "",
+    };
+    assert!(
+        corps::corps_distant(&envoye, &connexion, false)
+            .get("timings_per_token")
+            .is_none()
+    );
+}
+
 /// Les étapes d'un tour et son bilan, gardés avec un message de Moodix (`etapes`, `bilan`), ne partent jamais : le
 /// modèle, local ou distant, reçoit la même requête, au caractère près, que s'ils n'étaient pas là.
 #[test]

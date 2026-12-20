@@ -80,13 +80,21 @@ fn la_demande_laisse_ce_que_seul_llama_cpp_connait() {
         "max_tokens": 4096,
         "reasoning_format": "deepseek",
         "chat_template_kwargs": { "enable_thinking": true },
+        "timings_per_token": true,
         "tools": [{ "type": "function", "function": { "name": "create_image", "parameters": {} } }],
         "tool_choice": "auto",
         "parallel_tool_calls": false,
     });
     let envoye = corps_distant(&corps, &connexion("openrouter", "", "qwen/qwen3-235b", "", ""), false);
     assert_eq!(envoye["model"], "qwen/qwen3-235b");
-    for cle in ["top_k", "reasoning_format", "chat_template_kwargs", "max_tokens"] {
+    // Les vitesses de llama.cpp à chaque morceau ne sont demandées qu'au moteur local.
+    for cle in [
+        "top_k",
+        "reasoning_format",
+        "chat_template_kwargs",
+        "max_tokens",
+        "timings_per_token",
+    ] {
         assert!(envoye.get(cle).is_none(), "{cle}");
     }
     assert!(envoye["messages"][1].get("reasoning_content").is_none());

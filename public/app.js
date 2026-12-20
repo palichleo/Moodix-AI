@@ -27,7 +27,7 @@ import { shortDate } from './project-navigation.mjs';
 import { takeContent } from './generation-runtime.mjs';
 import { setupAssets } from './assets-ui.mjs';
 import { clipPlayer } from './take-player.mjs';
-import { setupCopy } from './copy.mjs';
+import { quoteText, setupCopy } from './copy.mjs';
 import { BOBINE_NOTE, STUDIO_LINE, STUDIO_NOTE, aboutTakes, callNote, closedCalls, conversationTitle, lastExchange, settledNotes, spokenText } from './transcript.mjs';
 // (0.6.477, his decision N11 of 21/11) A creation made with boxes is told to the chat model by its caption and how
 // many boxes, never by the JSON MOSS Image read (public/layout-boxes.mjs).
@@ -58,9 +58,9 @@ import { setupModelChoice, thinkingLevel } from './model-choice.mjs';
 import { setupPromptExamples } from './prompt-examples.mjs';
 import { missingFileCard } from './missing-file.mjs';
 import { askMenu, setupGlassSelects } from './glass-menu.mjs';
-import { reflection, thoughtTime } from './reflection.mjs';
+import { reflection } from './reflection.mjs';
 import { etapesDuTour, frise, penseesDuTour } from './frise.mjs';
-import { bilanDuTour, pied } from './bilan.mjs';
+import { bilanDuTour, cote } from './bilan.mjs';
 import { filmSummary, saysGo, saysYes } from './studio-explain.mjs';
 import { outputActions } from './output-actions.mjs';
 import { put } from './take-tile.mjs';
@@ -983,7 +983,7 @@ function renderTranscript(messages, incomplete = false, { waiting = null } = {})
       // The steps kept with the messages of its turn: its frise, as it was at its end. None for a turn of before.
       if (!reply) view.steps.finir(etapesDuTour(messages, index), penseesDuTour(messages, index));
       // What it took, kept with its last message: under its answer.
-      if (!reply) view.foot.montrer(bilanDuTour(messages, index));
+      if (!reply) view.side.montrer(bilanDuTour(messages, index));
       reply = view;
       views.set(index, view);
       const made = Boolean(waiting?.has(message.tool_calls?.find(isGeneration)?.id));
@@ -3446,9 +3446,9 @@ function userMessage(text, images, videos = []) {
 }
 
 /**
- * Under the last exchange: « Modifier » on what the user sent, « Régénérer » on the reply.
- * Drawn again whenever the conversation shown changes. Nothing copies a whole message: copying
- * belongs to the quotes and the code blocks of a reply (copy.mjs), and stays there.
+ * Under the last exchange: « Modifier » on what the user sent. Under each reply of Moodix (20/12, Léo: two buttons of
+ * one icon each, under the answer): copy its words, and on the last one « Régénérer ». Drawn again whenever the
+ * conversation shown changes; under the pointer or the keyboard, as before.
  */
 function turnActions() {
   for (const row of document.querySelectorAll('#messages .message-actions')) row.remove();
@@ -3470,6 +3470,16 @@ function turnActions() {
     row.append(control);
     return row;
   };
+  // A button of one icon: its name in its bubble (and for screen readers).
+  const iconAction = (glyph, tip, onclick) => {
+    const control = node('button', 'message-action is-icon');
+    control.type = 'button';
+    control.setAttribute('aria-label', tip);
+    control.dataset.tip = tip;
+    control.append(icon(glyph));
+    control.onclick = () => onclick(control);
+    return control;
+  };
   const sent = [...document.querySelectorAll('#messages .message.user')].at(-1),
     // The last message (0.6.99: the line said under the thread of takes no longer in it is none).
     reply = [...document.querySelectorAll('#messages > .message')].at(-1);
@@ -3478,12 +3488,41 @@ function turnActions() {
       takeBack(false),
     ),
   );
-  // Not under a reply whose takes are made and only the words of Moodix are to come (0.6.99: the chat
-  // model not back after a creation): « Régénérer » would only make them again.
-  if (reply?.classList.contains('assistant') && !reply.querySelector('.message-waiting.is-failed') && reply.dataset?.regenerate !== 'no')
-    reply.append(
-      action('Régénérer', 'update', 'Renvoyer le même message pour obtenir une autre réponse', () => takeBack(true)),
-    );
+  for (const answer of document.querySelectorAll('#messages > .message.assistant')) {
+    const row = node('div', 'message-actions'),
+      words = replyWords(answer);
+    if (words) row.append(iconAction('copy', 'Copier la réponse', control => void copyReply(control, words)));
+    // Not under a reply whose takes are made and only the words of Moodix are to come (0.6.99: the chat
+    // model not back after a creation): « Régénérer » would only make them again.
+    if (answer === reply && !reply.querySelector('.message-waiting.is-failed') && reply.dataset?.regenerate !== 'no')
+      row.append(iconAction('update', 'Régénérer la réponse', () => takeBack(true)));
+    if (row.children.length) answer.append(row);
+  }
+}
+/** The words of a reply of Moodix, every step of it, as they are read (copy.mjs). */
+function replyWords(article) {
+  return [...article.querySelectorAll(':scope > .message-body')]
+    .map(body => quoteText(body).trim())
+    .filter(Boolean)
+    .join('\n\n');
+}
+/** « Copier la réponse » : its words copied; « Copié » a moment in its bubble, its sign a check. */
+async function copyReply(control, words) {
+  try {
+    await navigator.clipboard.writeText(words);
+  } catch {
+    notice('Copie indisponible. Sélectionnez le texte pour le copier manuellement.');
+    return;
+  }
+  $('live-status').textContent = 'Réponse copiée.';
+  control.dataset.tip = 'Copié';
+  control.replaceChildren(icon('check'));
+  helpTips.refresh(control);
+  setTimeout(() => {
+    control.dataset.tip = 'Copier la réponse';
+    control.replaceChildren(icon('copy'));
+    helpTips.refresh(control);
+  }, 1600);
 }
 /** Takes back the last message the user wrote: to edit it, or to send it again as it is. */
 async function takeBack(resend) {
@@ -3565,6 +3604,10 @@ function assistantMessage(parent = null, host = null) {
     summary = thought.label,
     thoughts = thought.content;
   if (header) header.append(summary);
+  // At the end of that line, right of the frise (bilan.mjs): the speeds of the model while it answers, then the
+  // time the answer took.
+  const side = parent?.side ?? cote({ node, icon });
+  if (header) header.append(side.element);
   else {
     const line = node('div', 'reasoning-line');
     line.append(summary);
@@ -3579,25 +3622,8 @@ function assistantMessage(parent = null, host = null) {
     generations = kept || node('div', 'generation-grid');
   kept?.remove?.();
   article.append(reasoning, body, note, generations);
-  // What its turn took (bilan.mjs): one line for the whole turn, under its last step.
-  const foot = parent?.foot ?? pied({ node, icon });
-  article.append(foot.element);
   if (!parent) (host ?? $('messages')).append(article);
-  return { article, reasoning, summary, thoughts, thought, steps, foot, body, note, generations };
-}
-/**
- * How long a turn took (« 17.3 s », « 1:56 »): at the top right of its message (16/11), on the line of its
- * takes when it has some (moodix.css: `data-time` on their grid), else on the line of « MOODIX ».
- */
-function turnTime(view, started) {
-  // As the lengths are written (16/11): « 17.3 s » under a minute, « 1:56 » past it.
-  const took = (performance.now() - started) / 1000,
-    text = took >= 59.95 ? thoughtTime(took) : `${took.toFixed(1)} s`;
-  view.note.textContent = text;
-  view.note.classList?.add('is-time');
-  // On the line of the last takes of the turn: a step may have a grid of its own (assistantMessage).
-  const grids = [...(view.article?.querySelectorAll?.('.generation-grid[data-takes]') ?? [])];
-  (grids.at(-1) ?? view.generations)?.setAttribute?.('data-time', text);
+  return { article, reasoning, summary, thoughts, thought, steps, side, body, note, generations };
 }
 
 /** The creations of the project of the conversation open, the newest first (as the Studio reads them). */
@@ -4950,7 +4976,6 @@ const toursUI = {
   scrollToBottom: () => scrollToBottom(),
   shownHere: id => shownHere(id),
   notice: message => notice(message),
-  turnTime: (view, started) => turnTime(view, started),
   node: (...args) => node(...args),
   removedNotice: removed => removedNotice(removed),
   referencesChanged: () => void assetsUI.refresh().catch(() => {}),

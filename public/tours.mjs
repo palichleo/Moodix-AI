@@ -105,8 +105,8 @@ export async function tourParLeServeur(t) {
     if (evenement.quoi !== 'etat') return;
     if (FINIS.includes(evenement.etat)) {
       view.steps?.finir(evenement.tour?.etapes);
-      // Le bilan du tour (bilan.mjs) : son temps et les vitesses du modèle, sous sa réponse.
-      view.foot?.montrer(evenement.tour?.bilan);
+      // Le temps du tour (bilan.mjs), au bout de la ligne de « MOODIX », à la place des vitesses.
+      view.side?.montrer(evenement.tour?.bilan);
     } else view.steps?.montrer(evenement.tour?.etapes, evenement.tour?.etape);
   };
   const arret = fil.ecouter('tour', evenement => {
@@ -197,6 +197,8 @@ export async function tourParLeServeur(t) {
           }
         }
         reasoning += delta.reasoning_content || '';
+        // Les vitesses du modèle local, dans chaque morceau : au bout de la ligne de « MOODIX » (bilan.mjs).
+        if (chunk.timings) view.side?.vitesses(chunk.timings);
         // Sa réflexion commence, puis ses mots : une pensée de plus sur la frise, sans attendre l'état suivant.
         if (delta.reasoning_content) view.steps?.pense();
         if (delta.content) view.steps?.reponse();
@@ -234,7 +236,6 @@ export async function tourParLeServeur(t) {
         view.reasoning.hidden = true;
         view.thought?.hide();
         complete = true;
-        ui.turnTime(view, t.started);
         poser();
         return;
       case 'fin-de-reponse':
@@ -242,11 +243,8 @@ export async function tourParLeServeur(t) {
         ui.markThinking(view, false);
         render();
         complete = true;
-        if (evenement.fin === 'length') view.note.textContent = evenement.note;
-        else {
-          ui.turnTime(view, t.started);
-          if (reasked) view.note.textContent = evenement.note + view.note.textContent;
-        }
+        // (Son temps se dit au bout de la ligne de « MOODIX », à la fin du tour : bilan.mjs.)
+        if (evenement.fin === 'length' || reasked) view.note.textContent = evenement.note;
         poser();
         return;
       case 'appel': {
@@ -325,7 +323,6 @@ export async function tourParLeServeur(t) {
         modeleRevenu();
         ui.quietEnd(view);
         complete = true;
-        ui.turnTime(view, t.started);
         poser();
         return;
       case 'avertir':
@@ -490,6 +487,7 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
         const delta = evenement.morceau.choices?.[0]?.delta || {};
         output += delta.content || '';
         reasoning += delta.reasoning_content || '';
+        if (evenement.morceau.timings) view.side?.vitesses(evenement.morceau.timings);
         if (delta.reasoning_content) view.steps?.pense();
         if (delta.content) view.steps?.reponse();
         render();
@@ -519,8 +517,10 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
         void demander({ verifier: evenement.fiche });
         return;
       case 'etat':
-        if (FINIS.includes(evenement.etat)) view.steps?.finir(evenement.tour?.etapes);
-        else view.steps?.montrer(evenement.tour?.etapes, evenement.tour?.etape);
+        if (FINIS.includes(evenement.etat)) {
+          view.steps?.finir(evenement.tour?.etapes);
+          view.side?.montrer(evenement.tour?.bilan);
+        } else view.steps?.montrer(evenement.tour?.etapes, evenement.tour?.etape);
         // The verdict given elsewhere: the check here withdraws.
         if (evenement.etat !== 'attente') {
           verification?.abort();
