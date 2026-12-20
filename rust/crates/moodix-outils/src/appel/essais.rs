@@ -35,6 +35,7 @@ impl Outil for Ecrit {
                         detail: texte(arguments, "path"),
                         chemin: chemin.absolu,
                         lieu: chemin.lieu,
+                        lecture_seule: false,
                     })
                     .await?;
             }

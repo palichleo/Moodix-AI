@@ -187,6 +187,14 @@ async fn une_commande_demande_toujours_l_accord_et_un_refus_ne_lance_rien() {
         ("shell", Genre::Commande, "echo x > marque.txt", Lieu::Dedans)
     );
     assert_eq!(demandes[2].lieu, Lieu::Dehors);
+    assert!(demandes.iter().all(|demande| !demande.lecture_seule));
+    // Une commande qui ne fait que lire le dit à la règle des accords ; elle se demande quand même ici, où la pièce
+    // d'accord de l'essai répond à tout.
+    let lecture = Repond::new(false);
+    lancer_avec(&b, json!({"command":"ls 2>/dev/null | head -5"}), &lecture)
+        .await
+        .unwrap_err();
+    assert!(lecture.demandes.lock().unwrap()[0].lecture_seule);
     assert!(demandes[2].chemin.ends_with("ailleurs"));
 }
 

@@ -6,7 +6,9 @@
 //! - le réglage général, commun à tous les modèles : demander (le défaut), tout autoriser, tout refuser ; il couvre
 //!   les commandes et les écritures ;
 //! - dans le Workspace, lire et écrire sont libres (les outils ne demandent rien) ;
-//! - une commande se demande toujours ; « Toujours autoriser » retient cette commande exacte pour le projet ;
+//! - une commande se demande, sauf une commande qui ne fait que lire (21/12 : `find`, `ls`, `grep`… reconnue
+//!   prudemment par `moodix_outils::commande::ne_fait_que_lire`) ; « Toujours autoriser » retient cette commande
+//!   exacte pour le projet ;
 //! - hors du Workspace, une écriture se demande, avec un « toujours » pour le projet ;
 //! - sans Workspace, l'accord d'écrire se demande une seule fois par projet : « Autoriser » est retenu.
 
@@ -102,6 +104,8 @@ pub fn decider(reglage: Reglage, demande: &Demande, retenus: &[Retenu]) -> Decis
         Reglage::Demander => {}
     }
     match demande.genre {
+        // Elle ne fait que lire : rien à demander (« tout refuser » l'a refusée plus haut).
+        Genre::Commande if demande.lecture_seule => Decision::Accorde,
         Genre::Commande => {
             let retenu = Retenu::Commande(demande.detail.clone());
             if retenus.contains(&retenu) {
@@ -185,6 +189,7 @@ mod essais {
             detail: texte.into(),
             chemin: PathBuf::from("/projet"),
             lieu: Lieu::Dedans,
+            lecture_seule: false,
         }
     }
 
@@ -195,6 +200,7 @@ mod essais {
             detail: "notes.txt".into(),
             chemin: PathBuf::from("/ailleurs/notes.txt"),
             lieu,
+            lecture_seule: false,
         }
     }
 
@@ -249,6 +255,17 @@ mod essais {
                 Decision::Demander(_)
             ));
         }
+    }
+
+    #[test]
+    fn une_commande_qui_ne_fait_que_lire_part_sans_demande_sauf_si_tout_est_refuse() {
+        let lecture = Demande {
+            lecture_seule: true,
+            ..commande("find . -name x 2>/dev/null | head -20")
+        };
+        assert_eq!(decider(Reglage::Demander, &lecture, &[]), Decision::Accorde);
+        assert_eq!(decider(Reglage::ToutAutoriser, &lecture, &[]), Decision::Accorde);
+        assert_eq!(decider(Reglage::ToutRefuser, &lecture, &[]), Decision::Refuse);
     }
 
     #[test]

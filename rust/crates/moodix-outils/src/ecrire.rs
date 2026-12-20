@@ -52,6 +52,7 @@ impl Ecrire {
                     detail: saisie.path.clone(),
                     chemin: absolu.clone(),
                     lieu: chemin.lieu,
+                    lecture_seule: false,
                 })
                 .await?;
         }

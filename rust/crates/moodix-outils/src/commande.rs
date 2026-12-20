@@ -5,6 +5,7 @@
 //! comme ailleurs.
 
 mod interprete;
+mod lecture;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -22,6 +23,7 @@ use crate::taille::Limites;
 use crate::workspace::Workspace;
 
 pub use interprete::Interprete;
+pub use lecture::ne_fait_que_lire;
 
 pub const DELAI_MS: u64 = 120_000;
 pub const DELAI_MAX_MS: u64 = 600_000;
@@ -136,6 +138,7 @@ impl Lancer {
                 detail: saisie.command.clone(),
                 lieu: self.workspace.lieu(&dossier),
                 chemin: dossier.clone(),
+                lecture_seule: ne_fait_que_lire(&saisie.command, self.interprete.est_powershell()),
             })
             .await?;
         let mut commande = Commande::new(self.interprete.programme())

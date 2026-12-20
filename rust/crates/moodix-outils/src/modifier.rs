@@ -109,6 +109,7 @@ impl Modifier {
                     detail: saisie.path.clone(),
                     chemin: absolu.clone(),
                     lieu,
+                    lecture_seule: false,
                 })
                 .await?;
         }

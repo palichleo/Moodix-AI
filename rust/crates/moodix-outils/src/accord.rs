@@ -44,6 +44,9 @@ pub struct Demande {
     pub chemin: PathBuf,
     /// Où tombe `chemin`.
     pub lieu: Lieu,
+    /// Une commande qui ne fait que lire (`commande::ne_fait_que_lire`, d'après l'interprète qui la lancera) :
+    /// la règle des accords la laisse partir sans demande. Toujours faux pour une écriture.
+    pub lecture_seule: bool,
 }
 
 /// À qui un outil demande son accord. Vrai : accordé.
