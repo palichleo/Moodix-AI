@@ -42,11 +42,12 @@ function page() {
     node = (tag, className, text) => new El(tag, className, text),
     reflection = () => ({ element: node('div', 'reasoning'), label: node('span', 'reasoning-label'), content: node('div') }),
     // The frise of the turn (frise.mjs): one line under the signature, for all its steps.
-    frise = () => ({ element: node('div', 'turn-steps') });
+    frise = () => ({ element: node('div', 'turn-steps'), pli: node('button', 'turn-fold'), liste: node('ol', 'turn-list') });
   const made = new Function(
     'node',
     'reflection',
     'frise',
+    'icon',
     'moodixMark',
     'scrollToBottom',
     '$',
@@ -54,7 +55,7 @@ function page() {
     'performance',
     source.slice(source.indexOf('function assistantMessage('), source.indexOf('function userContent(')) +
       '\nreturn { assistantMessage, turnTime };',
-  )(node, reflection, frise, () => [], () => {}, () => messages, seconds => seconds + ' s', { now: () => 2000 });
+  )(node, reflection, frise, () => node('svg'), () => [], () => {}, () => messages, seconds => seconds + ' s', { now: () => 2000 });
   return { ...made, messages, node };
 }
 const names = article => article.children.map(child => child.className);
@@ -62,7 +63,7 @@ const names = article => article.children.map(child => child.className);
 test('the cards of a turn with one step are under its words', () => {
   const { assistantMessage, messages } = page(),
     view = assistantMessage();
-  assert.deepEqual(names(view.article), ['message-header', 'turn-steps', 'reasoning', 'message-body', 'message-note', 'generation-grid']);
+  assert.deepEqual(names(view.article), ['message-header', 'turn-steps', 'turn-list', 'reasoning', 'message-body', 'message-note', 'generation-grid']);
   assert.equal(messages.children[0], view.article);
 });
 
@@ -76,6 +77,7 @@ test('a later step that proposes has its card under its own words', () => {
   assert.deepEqual(names(first.article), [
     'message-header',
     'turn-steps',
+    'turn-list',
     'reasoning',
     'message-body',
     'message-note',
@@ -92,7 +94,7 @@ test('a later step that proposes has its card under its own words', () => {
   assert.notEqual(third.generations, second.generations);
   const order = first.article.children;
   assert.equal(order.at(-1), third.generations);
-  assert.equal(order.indexOf(second.generations), 9);
+  assert.equal(order.indexOf(second.generations), 10);
   assert.equal(order.filter(child => child.className === 'generation-grid').length, 2);
   assert.ok(order.indexOf(third.body) > order.indexOf(second.generations), 'the words that follow a card are under it');
 });

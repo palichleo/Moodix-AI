@@ -1,11 +1,14 @@
-/** La frise d'un tour de Moodix (public/frise.mjs ; maquette « Moodix 2 », MdCreation et MdFin). */
+/** La frise d'un tour de Moodix (public/frise.mjs ; maquette « Moodix 2 », MdCreation, MdModele et MdFin). */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { bulle, dureeDite, etapesDuTour, frise, regroupees } from '../public/frise.mjs';
+import { avecLeursTextes, bulle, dureeDite, etapesDuTour, frise, penseesDuTour, regroupees } from '../public/frise.mjs';
 
 class Element {
-  constructor(tag = '', className = '') {
-    Object.assign(this, { tag, className, children: [], attributes: {}, style: {}, hidden: false });
+  constructor(tag = '', className = '', text = '') {
+    Object.assign(this, { tag, className, textContent: text, children: [], attributes: {}, style: {}, hidden: false });
+  }
+  append(...items) {
+    this.children.push(...items);
   }
   replaceChildren(...items) {
     this.children = items;
@@ -17,9 +20,11 @@ class Element {
 const node = (...args) => new Element(...args);
 /** Une frise avec son horloge : `horloge.a` en ms, `horloge.battre()` la seconde qui passe. */
 function monter() {
-  const horloge = { a: 0, battre: null, arrets: 0 };
+  const horloge = { a: 0, battre: null, arrets: 0 },
+    changements = [];
   const suite = frise({
     node,
+    icon: nom => node('svg', 'i-' + nom),
     now: () => horloge.a,
     every: run => {
       horloge.battre = run;
@@ -28,9 +33,18 @@ function monter() {
         horloge.arrets++;
       };
     },
+    onChange: () => changements.push(true),
   });
-  const traits = () => suite.element.children.map(trait => [trait.className, trait.attributes['data-kind'] ?? '', trait.style.flexGrow]);
-  return { suite, horloge, traits };
+  const dits = ligne => ligne.children.map(trait => [trait.className, trait.attributes['data-kind'] ?? '', trait.style.flexGrow]),
+    // Pendant le tour, sous la ligne de « MOODIX » ; fini, sur cette ligne, après le chevron.
+    traits = () => dits(suite.element),
+    replies = () => dits(suite.pli.children[1]),
+    rangs = () =>
+      suite.liste.children.map(rang => {
+        const [signe, nom, mots, temps] = rang.children;
+        return [signe.children[0].className, nom.textContent, mots.textContent, temps.textContent];
+      });
+  return { suite, horloge, traits, replies, rangs, changements };
 }
 const pense = { genre: 'pense', ms: 4000, resume: 'Un phare.' },
   attend = { genre: 'attend', ms: 12000, resume: 'Krea 2' },
@@ -54,7 +68,7 @@ test('des créations qui se suivent avec le même modèle ne font qu’une étap
   );
   assert.equal(bulle(montrees[2]), 'Génère · 4 × Krea 2 · 3 min 14');
   assert.equal(bulle(montrees[1]), 'Attend · Krea 2 · 12 s');
-  // Une pensée ne dit que son temps : son texte est sous la frise.
+  // Une pensée ne dit que son temps : son texte est dans la liste.
   assert.equal(bulle(montrees[0]), 'Pense · 4 s');
   // Un autre modèle, ou une attente entre deux : des étapes à part. Ce qui n'a pas la forme d'une étape est laissé.
   assert.equal(regroupees([genere, { ...genere, resume: 'Autre' }, attend, genere]).length, 4);
@@ -62,33 +76,128 @@ test('des créations qui se suivent avec le même modèle ne font qu’une étap
   assert.deepEqual(regroupees(undefined), []);
 });
 
-test('sans étape il n’y a pas de frise ; relue, une conversation montre celles de son tour, immobiles', () => {
-  const { suite, horloge, traits } = monter();
-  assert.equal(suite.element.hidden, true);
+test('sans étape il n’y a pas de frise ; relue, une conversation montre celles de son tour repliées sur la ligne de « MOODIX »', () => {
+  const { suite, horloge, traits, replies } = monter();
+  assert.ok(suite.element.hidden && suite.pli.hidden && suite.liste.hidden);
   assert.equal(suite.element.attributes.role, 'img');
   assert.equal(suite.element.attributes['aria-label'], 'Déroulé de la réflexion');
+  assert.equal(suite.pli.tag, 'button');
+  assert.equal(suite.pli.type, 'button');
+  assert.equal(suite.pli.attributes['aria-label'], 'Réflexion');
+  assert.equal(suite.pli.children[0].children[0].className, 'i-chevron');
   suite.finir([]);
-  assert.equal(suite.element.hidden, true, 'une conversation d’avant');
+  assert.ok(suite.element.hidden && suite.pli.hidden && suite.liste.hidden, 'une conversation d’avant');
   suite.finir([pense, attend, genere]);
-  assert.equal(suite.element.hidden, false);
-  assert.deepEqual(traits(), [
+  assert.equal(suite.element.hidden, true, 'plus rien sous la ligne de « MOODIX »');
+  assert.deepEqual(traits(), []);
+  assert.equal(suite.pli.hidden, false);
+  assert.deepEqual(replies(), [
     ['turn-step', 'pense', '4000'],
     ['turn-step', 'attend', '12000'],
     ['turn-step', 'genere', '48000'],
   ]);
-  assert.equal(suite.element.children[2].attributes['data-tip'], 'Génère · Krea 2 · 48 s');
+  assert.equal(suite.pli.children[1].children[2].attributes['data-tip'], 'Génère · Krea 2 · 48 s');
   assert.equal(horloge.battre, null, 'rien ne bat');
-  assert.ok(suite.element.children.every(trait => !('data-current' in trait.attributes)));
+  assert.ok(suite.pli.children[1].children.every(trait => !('data-current' in trait.attributes)));
 });
 
-test('pendant le tour : l’étape en cours bat et s’allonge, un trait pâle dit ce qui reste à venir', () => {
-  const { suite, horloge, traits } = monter();
+test('un clic sur la ligne repliée déplie la liste des étapes, un autre la replie', () => {
+  const { suite, rangs, changements } = monter();
+  suite.finir([pense, { genre: 'lit', ms: 300, resume: 'PRISE 1, PRISE 2' }, attend, genere, genere, { genre: 'pense', ms: 2000, resume: 'Fini.' }]);
+  assert.equal(suite.liste.tag, 'ol');
+  assert.equal(suite.liste.hidden, true, 'repliée d’abord');
+  assert.equal(suite.pli.attributes['aria-expanded'], 'false');
+  assert.equal(suite.pli.attributes['data-tip'], 'Voir les étapes');
+  suite.pli.onclick();
+  assert.equal(suite.liste.hidden, false);
+  assert.equal(suite.pli.attributes['aria-expanded'], 'true');
+  assert.equal(suite.pli.attributes['data-tip'], 'Replier les étapes');
+  assert.equal(changements.length, 1);
+  // Son signe, son nom, ce qu'elle fait, son temps ; deux créations qui se suivent : une ligne.
+  assert.deepEqual(rangs(), [
+    ['i-idea', 'Pense', 'Un phare.', '4 s'],
+    ['i-doc', 'Lit', 'PRISE 1, PRISE 2', '< 1 s'],
+    ['i-clock', 'Attend', 'Krea 2', '12 s'],
+    ['i-image', 'Génère', '2 × Krea 2', '1 min 36'],
+    ['i-idea', 'Pense', 'Fini.', '2 s'],
+  ]);
+  assert.deepEqual(
+    suite.liste.children.map(rang => rang.attributes['data-kind']),
+    ['pense', 'lit', 'attend', 'genere', 'pense'],
+  );
+  suite.pli.onclick();
+  assert.equal(suite.liste.hidden, true);
+  assert.equal(suite.pli.attributes['aria-expanded'], 'false');
+  // Un tour sans étape n'a rien à déplier.
+  suite.pli.onclick();
+  suite.finir([]);
+  assert.ok(suite.pli.hidden && suite.liste.hidden);
+});
+
+test('une pensée plus longue que sa première ligne se lit en entier par « … », sous son résumé', () => {
+  const { suite, changements } = monter();
+  const longue = 'Horizon bas, faisceau en aplat.\n\nJe cherche des exemples avant d’écrire le prompt.';
+  suite.finir(
+    [{ genre: 'pense', ms: 4000, resume: 'Horizon bas, faisceau en aplat.' }, genere, { genre: 'pense', ms: 1000, resume: 'Courte.' }, { genre: 'pense', ms: 900, resume: 'Jetée.' }],
+    [longue, 'Courte.'],
+  );
+  const [premiere, , courte, jetee] = suite.liste.children,
+    mots = premiere.children[2],
+    plus = mots.children[0],
+    entier = premiere.children[4];
+  assert.equal(mots.textContent, 'Horizon bas, faisceau en aplat.');
+  assert.equal(plus.tag, 'button');
+  assert.equal(plus.textContent, '…');
+  assert.equal(plus.attributes['aria-label'], 'Lire toute la réflexion');
+  assert.equal(plus.attributes['data-tip'], 'Lire toute la réflexion');
+  assert.equal(entier.hidden, true);
+  plus.onclick();
+  assert.equal(entier.hidden, false);
+  assert.equal(plus.attributes['aria-expanded'], 'true');
+  // La suite seulement : sa première ligne est déjà là, c'est son résumé.
+  assert.deepEqual(entier.children.map(part => part.textContent), ['Je cherche des exemples avant d’écrire le prompt.']);
+  assert.equal(changements.length, 1);
+  plus.onclick();
+  assert.equal(entier.hidden, true);
+  // Une pensée qui tient dans son résumé, ou dont le texte n'a pas été gardé : rien à déplier.
+  assert.equal(courte.children.length, 4);
+  assert.equal(courte.children[2].children.length, 0);
+  assert.equal(jetee.children.length, 4);
+  // Une première ligne que le résumé a dû couper : tout son texte.
+  const coupee = 'a'.repeat(200) + '\nLa suite.';
+  suite.finir([{ genre: 'pense', ms: 1, resume: 'a'.repeat(160) }], [coupee]);
+  assert.deepEqual(suite.liste.children[0].children[4].children.map(part => part.textContent), ['a'.repeat(200), 'La suite.']);
+});
+
+test('chaque pensée retrouve son texte par son début, dans l’ordre du tour', () => {
+  const etapes = [
+      { genre: 'pense', ms: 1, resume: 'Je réfléchis.' },
+      genere,
+      { genre: 'pense', ms: 2, resume: 'Je réfléchis.' },
+      { genre: 'pense', ms: 3, resume: 'Autre chose.' },
+      { genre: 'pense', ms: 4, resume: '' },
+    ],
+    lies = avecLeursTextes(etapes, ['Je réfléchis.\nPremière.', 'Je   réfléchis.\nSeconde.', '   ', null]);
+  assert.deepEqual(
+    lies.map(etape => etape.texte),
+    ['Je réfléchis.\nPremière.', undefined, 'Je   réfléchis.\nSeconde.', undefined, undefined],
+  );
+  // Un résumé coupé à sa place (160) retrouve quand même son texte.
+  const long = 'a'.repeat(300);
+  assert.equal(avecLeursTextes([{ genre: 'pense', ms: 1, resume: 'a'.repeat(160) }], [long])[0].texte, long);
+  assert.deepEqual(avecLeursTextes([pense], undefined), [pense]);
+});
+
+test('pendant le tour : sous la ligne de « MOODIX », l’étape en cours bat et s’allonge, un trait pâle dit ce qui reste à venir', () => {
+  const { suite, horloge, traits, replies } = monter();
   // Le serveur dit le tour sans étape encore : rien à montrer.
   suite.montrer([], null);
   assert.equal(suite.element.hidden, true);
   // Il attend l'accord depuis trois secondes (la page arrive en cours de route).
   horloge.a = 10_000;
   suite.montrer([pense], { genre: 'attend', ms: 3000, resume: 'Krea 2' });
+  assert.equal(suite.element.hidden, false);
+  assert.ok(suite.pli.hidden && suite.liste.hidden, 'ni chevron ni liste tant qu’il se fait');
   assert.deepEqual(traits(), [
     ['turn-step', 'pense', '4000'],
     ['turn-step', 'attend', '3000'],
@@ -106,9 +215,10 @@ test('pendant le tour : l’étape en cours bat et s’allonge, un trait pâle d
   suite.montrer([pense, attend, genere], null);
   assert.equal(horloge.battre, null);
   assert.deepEqual(traits().map(trait => trait[0]), ['turn-step', 'turn-step', 'turn-step', 'turn-step-ahead']);
-  // La fin du tour : ses étapes, sans trait à venir.
+  // La fin du tour : ses étapes repliées sur la ligne de « MOODIX », sans trait à venir.
   suite.finir([pense, attend, genere]);
-  assert.deepEqual(traits().map(trait => trait[1]), ['pense', 'attend', 'genere']);
+  assert.ok(suite.element.hidden && !suite.pli.hidden);
+  assert.deepEqual(replies().map(trait => trait[1]), ['pense', 'attend', 'genere']);
 });
 
 test('entre deux états, la page ouvre une pensée quand la réflexion commence et la ferme à ses mots', () => {
@@ -141,21 +251,26 @@ test('entre deux états, la page ouvre une pensée quand la réflexion commence 
   assert.equal(horloge.battre, null);
   suite.pense();
   assert.equal(suite.etapes().length, 2, 'le tour fini, plus rien ne s’ouvre');
+  // Le texte de ses pensées, donné après sa fin, rejoint la liste.
+  suite.finir(undefined, ['Un phare.\nSur une falaise.']);
+  assert.equal(suite.etapes()[0].texte, 'Un phare.\nSur une falaise.');
 });
 
-test('les étapes d’un tour relu : celles de ses messages de Moodix, jusqu’au message suivant de l’utilisateur', () => {
+test('les étapes et les pensées d’un tour relu : celles de ses messages de Moodix, jusqu’au message suivant de l’utilisateur', () => {
   const messages = [
     { role: 'user', content: 'Avant.' },
-    { role: 'assistant', content: 'Réponse d’avant.', etapes: [{ genre: 'pense', ms: 1000, resume: '' }] },
+    { role: 'assistant', content: 'Réponse d’avant.', reasoning_content: 'Avant.', etapes: [{ genre: 'pense', ms: 1000, resume: '' }] },
     { role: 'user', content: 'Un phare.' },
-    { role: 'assistant', content: '', tool_calls: [{}], etapes: [pense, attend, genere] },
+    { role: 'assistant', content: '', tool_calls: [{}], reasoning_content: 'Un phare.\nSur une falaise.', etapes: [pense, attend, genere] },
     { role: 'tool', content: '{}' },
     { role: 'user', internal: true, content: 'Copies.' },
-    { role: 'assistant', content: 'Voilà.', etapes: [{ genre: 'pense', ms: 2000, resume: '' }] },
+    { role: 'assistant', content: 'Voilà.', reasoning_content: 'Fini.', etapes: [{ genre: 'pense', ms: 2000, resume: 'Fini.' }] },
     { role: 'user', content: 'Merci.' },
     { role: 'assistant', content: 'Avec plaisir.' },
   ];
   assert.deepEqual(etapesDuTour(messages, 3).map(etape => etape.genre), ['pense', 'attend', 'genere', 'pense']);
+  assert.deepEqual(penseesDuTour(messages, 3), ['Un phare.\nSur une falaise.', 'Fini.']);
   assert.deepEqual(etapesDuTour(messages, 1).map(etape => etape.ms), [1000]);
   assert.deepEqual(etapesDuTour(messages, 8), [], 'un tour sans étape');
+  assert.deepEqual(penseesDuTour(messages, 8), []);
 });

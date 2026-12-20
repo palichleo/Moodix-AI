@@ -15219,6 +15219,163 @@ button.glass-select::after {
     animation: none;
   }
 }
+/* Le tour fini (MdModele, MdFin) : la frise repliée sur la ligne de « MOODIX », après un chevron de 11 px ; ce bouton
+   tient le reste de la ligne. Les réflexions de chaque passage (« · RÉFLEXION 3 S ») laissent la place : elles sont
+   dans la liste. La durée du tour, en haut à droite, garde sa place au bout de la ligne. */
+#messages .turn-fold {
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+  height: 22px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-3);
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+#messages .turn-fold[hidden] {
+  display: none;
+}
+#messages .turn-fold:is(:hover, :focus-visible, [aria-expanded='true']) {
+  outline: none;
+  color: var(--text-2);
+}
+#messages .turn-fold-chevron {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 11px;
+  height: 11px;
+  transform: rotate(90deg);
+  transition: transform 0.15s ease;
+}
+#messages .turn-fold[aria-expanded='true'] .turn-fold-chevron {
+  transform: rotate(-90deg);
+}
+#messages .turn-fold-chevron svg {
+  width: 11px;
+  height: 11px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#messages .turn-fold > .turn-steps {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+}
+#messages .message.assistant:has(> .message-header > .turn-fold:not([hidden])) :is(.reasoning-label, .reasoning-line, .reasoning) {
+  display: none;
+}
+#messages .message.assistant:has(> .message-note.is-time):not(:has(> .generation-grid[data-takes][data-time]))
+  .message-header:has(> .turn-fold:not([hidden])) {
+  padding-right: 60px;
+}
+/* Dépliée (MdFin) : la liste des étapes, sous la ligne de « MOODIX ». Sur chaque ligne de 22 px : son signe sous
+   l'Éclipse, son nom (74 px), ce qu'elle fait, en gris, son temps à droite (52 px). Un filet de 1 px relie les signes.
+   Le signe d'une création a la couleur de l'accent. « … » donne en entier une pensée plus longue que sa première
+   ligne, sous son résumé, dans l'écriture de la réflexion. */
+#messages .turn-list {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+#messages .turn-list[hidden] {
+  display: none;
+}
+#messages .turn-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 22px 74px minmax(0, 1fr) 52px;
+  column-gap: 10px;
+  align-items: start;
+  padding: 5px 0;
+  font: 400 13.5px/22px var(--font-ui);
+}
+#messages .turn-row:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  top: 28px;
+  bottom: -4px;
+  left: 10.5px;
+  width: 1px;
+  background: color-mix(in srgb, var(--text-1) 9%, transparent);
+}
+#messages .turn-row-icon {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  color: var(--text-2);
+}
+#messages .turn-row[data-kind='genere'] .turn-row-icon {
+  color: var(--accent);
+}
+#messages .turn-row-icon svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#messages .turn-row-name {
+  color: var(--text-1);
+  font-weight: 500;
+}
+#messages .turn-row-words {
+  min-width: 0;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+#messages .turn-row-time {
+  color: var(--text-3);
+  font-size: 12.5px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+#messages .turn-row-more {
+  min-height: 0;
+  height: 18px;
+  margin: 0 0 0 6px;
+  padding: 0 6px;
+  border: 0;
+  background: color-mix(in srgb, var(--text-1) 7%, transparent);
+  box-shadow: none;
+  color: var(--text-2);
+  font: 400 12px/18px var(--font-ui);
+  vertical-align: 1px;
+  cursor: pointer;
+}
+#messages .turn-row-more:is(:hover, :focus-visible, [aria-expanded='true']) {
+  outline: none;
+  background: color-mix(in srgb, var(--text-1) 13%, transparent);
+  color: var(--text-1);
+}
+#messages .turn-thought {
+  grid-column: 3 / 5;
+  margin: 4px 0 6px;
+  color: #8b8891;
+  font: 400 13.5px/21px var(--font-ui);
+}
+#messages .turn-thought[hidden] {
+  display: none;
+}
+#messages .turn-thought p {
+  margin: 0;
+}
+#messages .turn-thought p + p {
+  margin-top: 9px;
+}
 /* The length of a clip, in the Chat: at the top left of its picture (16/11). At the bottom it hid the
    bar of the player. */
 #messages .take-duration {

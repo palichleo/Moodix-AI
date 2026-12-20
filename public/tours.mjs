@@ -67,6 +67,13 @@ export async function tourParLeServeur(t) {
     dernierePrise = null,
     // « Le modèle se charge » après une création : une seule ligne, quel que soit le nombre de fois où le serveur le dit.
     retour = null;
+  // Le texte de chaque réflexion du tour, dans l'ordre : la liste des étapes le donne en entier (frise.mjs).
+  const pensees = [];
+  let pensee = false;
+  const penseeFinie = () => {
+    if (reasoning && !pensee) pensees.push(reasoning);
+    pensee = Boolean(reasoning);
+  };
   const modeleRevenu = () => {
     retour?.stop();
     retour = null;
@@ -141,8 +148,10 @@ export async function tourParLeServeur(t) {
   signal.addEventListener('abort', stop, { once: true });
   const nouvelleVue = () => {
     modeleRevenu();
+    penseeFinie();
     view = ui.assistantMessage(view);
     output = reasoning = finishReason = '';
+    pensee = false;
     leaked = false;
     poser();
   };
@@ -205,6 +214,8 @@ export async function tourParLeServeur(t) {
         ui.referencesChanged();
         return;
       case 'redemande':
+        penseeFinie();
+        pensee = false;
         output = reasoning = finishReason = '';
         reasked = true;
         view.reasoning.hidden = true;
@@ -212,6 +223,8 @@ export async function tourParLeServeur(t) {
         view.note.textContent = evenement.note;
         return;
       case 'silence':
+        penseeFinie();
+        pensee = false;
         output = reasoning = '';
         view.silent = true;
         view.body.replaceChildren();
@@ -242,6 +255,8 @@ export async function tourParLeServeur(t) {
         view.thought?.end();
         motsDeLAppel = spokenText(output);
         if (!output) view.body.replaceChildren();
+        penseeFinie();
+        pensee = false;
         output = reasoning = '';
         const request = evenement.demande;
         if (['remarks', 'choice', 'mark', 'film'].includes(request.kind)) view.generation = true;
@@ -380,8 +395,9 @@ export async function tourParLeServeur(t) {
     verification?.abort();
     arret();
     arretTrou();
-    // Quelle que soit sa fin, plus rien ne bat sur la frise.
-    view.steps?.finir();
+    // Quelle que soit sa fin, plus rien ne bat sur la frise ; ses pensées ont leur texte entier.
+    penseeFinie();
+    view.steps?.finir(undefined, pensees);
     poser();
   }
 }

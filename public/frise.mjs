@@ -1,14 +1,22 @@
 /**
- * La frise d'un tour de Moodix (maquette « Moodix 2 », écrans MdCreation et MdFin) : un trait par étape du tour (il
- * pense, lit, attend, génère), large comme ce qu'elle a duré. Pendant le tour, l'étape en cours bat et s'allonge, et un
- * trait pâle dit qu'il reste à venir ; à la fin, la frise reste telle quelle.
+ * La frise d'un tour de Moodix (maquette « Moodix 2 », écrans MdCreation, MdModele et MdFin) : un trait par étape du
+ * tour (il pense, lit, attend, génère), large comme ce qu'elle a duré.
+ * - Pendant le tour : sous la ligne de « MOODIX » ; l'étape en cours bat et s'allonge, un trait pâle dit qu'il reste à
+ *   venir.
+ * - À la fin, et dans une conversation rouverte : repliée sur la ligne de « MOODIX », après un chevron. Un clic déplie
+ *   la liste des étapes (son signe, son nom, ce qu'elle fait, son temps) ; un autre la replie. Une pensée plus longue
+ *   que sa première ligne se lit en entier par « … ».
  *
  * Les étapes viennent du serveur : la vue du tour pendant qu'il se fait (`etapes`, `etape`), puis `etapes` des messages
  * gardés quand la conversation est rouverte. Entre deux états du tour, la page ouvre elle-même une pensée quand la
  * réflexion du modèle commence, et la ferme quand ses mots commencent ; l'état suivant dit ce qu'il en est vraiment.
  * Sans étape (une conversation d'avant), il n'y a pas de frise.
  */
+import { paragraphs } from './reflection.mjs';
+
 const NOMS = { pense: 'Pense', lit: 'Lit', attend: 'Attend', genere: 'Génère' };
+/** Le signe de chaque étape dans la liste (les symboles de index.html). */
+const SIGNES = { pense: 'idea', lit: 'doc', attend: 'clock', genere: 'image' };
 
 /** Le nom d'une étape, comme la frise et la liste le disent. */
 export const nomDeLEtape = genre => NOMS[genre] ?? '';
@@ -25,7 +33,29 @@ export function dureeDite(ms) {
 const lues = etapes =>
   (Array.isArray(etapes) ? etapes : [])
     .filter(etape => etape && NOMS[etape.genre] && Number.isFinite(etape.ms) && etape.ms >= 0)
-    .map(etape => ({ genre: etape.genre, ms: etape.ms, resume: typeof etape.resume === 'string' ? etape.resume : '' }));
+    .map(etape => ({
+      genre: etape.genre,
+      ms: etape.ms,
+      resume: typeof etape.resume === 'string' ? etape.resume : '',
+      ...(typeof etape.texte === 'string' ? { texte: etape.texte } : {}),
+    }));
+
+/** Le résumé qu'une réflexion a au serveur : sa première ligne, tenue sur une ligne, 160 caractères au plus. */
+const resumeDePensee = texte =>
+  (paragraphs(texte)[0] ?? '').replace(/\s+/g, ' ').slice(0, 160);
+
+/**
+ * Chaque pensée avec son texte entier, quand il est connu : celui, parmi `textes` (dans l'ordre du tour), qui commence
+ * par son résumé. Une pensée dont le texte n'a pas été gardé (un passage sans suite) n'a que son résumé.
+ */
+export function avecLeursTextes(etapes, textes) {
+  const restants = (Array.isArray(textes) ? textes : []).filter(texte => typeof texte === 'string' && texte.trim());
+  return lues(etapes).map(etape => {
+    if (etape.genre !== 'pense' || !etape.resume) return etape;
+    const rang = restants.findIndex(texte => resumeDePensee(texte).startsWith(etape.resume));
+    return rang < 0 ? etape : { ...etape, texte: restants.splice(rang, 1)[0] };
+  });
+}
 
 /**
  * Les étapes telles qu'on les montre : des créations qui se suivent avec le même modèle n'en font qu'une, avec leur
@@ -50,44 +80,73 @@ export const resumeDit = etape => (etape.nombre > 1 ? `${etape.nombre} × ${etap
 export const bulle = etape =>
   [nomDeLEtape(etape.genre), etape.genre === 'pense' ? '' : resumeDit(etape), dureeDite(etape.ms)].filter(Boolean).join(' · ');
 
+/** Les messages de Moodix du tour dont `depuis` est le premier, jusqu'au message suivant de l'utilisateur. */
+function messagesDuTour(messages, depuis) {
+  const siens = [];
+  for (let rang = depuis; rang < messages.length; rang++) {
+    const message = messages[rang];
+    if (rang > depuis && message?.role === 'user' && !message.internal) break;
+    if (message?.role === 'assistant') siens.push(message);
+  }
+  return siens;
+}
+
 /**
  * Les étapes du tour dont `depuis` est le premier message de Moodix, relues dans la conversation gardée : celles de
  * chacun de ses messages jusqu'au message suivant de l'utilisateur, dans l'ordre.
  */
-export function etapesDuTour(messages, depuis) {
-  const etapes = [];
-  for (let rang = depuis; rang < messages.length; rang++) {
-    const message = messages[rang];
-    if (rang > depuis && message?.role === 'user' && !message.internal) break;
-    if (message?.role === 'assistant' && Array.isArray(message.etapes)) etapes.push(...message.etapes);
-  }
-  return etapes;
-}
+export const etapesDuTour = (messages, depuis) =>
+  messagesDuTour(messages, depuis).flatMap(message => (Array.isArray(message.etapes) ? message.etapes : []));
+
+/** Les réflexions gardées de ce tour, dans l'ordre : le texte entier de ses pensées. */
+export const penseesDuTour = (messages, depuis) =>
+  messagesDuTour(messages, depuis)
+    .map(message => message.reasoning_content)
+    .filter(texte => typeof texte === 'string' && texte.trim());
 
 /**
- * La frise d'un tour. `element` va sous la ligne de « MOODIX ». `now` et `every` sont l'horloge (les essais donnent
- * la leur).
+ * La frise d'un tour. `element` va sous la ligne de « MOODIX » (pendant le tour), `pli` sur cette ligne (à la fin),
+ * `liste` sous elle. `icon` dessine un signe par son nom ; `now` et `every` sont l'horloge (les essais donnent la
+ * leur) ; `onChange` : la liste s'est dépliée ou repliée.
  */
 export function frise({
   node,
+  icon = () => node('span'),
   now = () => globalThis.performance?.now?.() ?? Date.now(),
   every = (run, ms) => {
     const timer = globalThis.setInterval?.(run, ms);
     timer?.unref?.();
     return () => globalThis.clearInterval?.(timer);
   },
+  onChange = () => {},
 }) {
-  const element = node('div', 'turn-steps');
-  element.setAttribute('role', 'img');
-  element.setAttribute('aria-label', 'Déroulé de la réflexion');
-  element.hidden = true;
+  const ligneDeTraits = () => {
+    const ligne = node('div', 'turn-steps');
+    ligne.setAttribute('role', 'img');
+    ligne.setAttribute('aria-label', 'Déroulé de la réflexion');
+    return ligne;
+  };
+  const element = ligneDeTraits(),
+    repliee = ligneDeTraits(),
+    pli = node('button', 'turn-fold'),
+    chevron = node('span', 'turn-fold-chevron'),
+    liste = node('ol', 'turn-list');
+  pli.type = 'button';
+  pli.setAttribute('aria-label', 'Réflexion');
+  chevron.append(icon('chevron'));
+  pli.append(chevron, repliee);
+  element.hidden = pli.hidden = liste.hidden = true;
 
   let finies = [], // ce que le serveur a dit fini
     locales = [], // les pensées que la page a fermées depuis
+    textes = [], // le texte entier des pensées du tour, quand il est connu
     enCours = null, // { genre, resume, depuis }
     suivi = false, // le serveur dit les étapes de ce tour
     vivant = false,
+    ouverte = false, // la liste est dépliée
     arreter = null;
+
+  const montrees = () => regroupees(avecLeursTextes([...finies, ...locales], textes));
 
   function trait(etape, courant) {
     const element = node('span', 'turn-step');
@@ -98,10 +157,47 @@ export function frise({
     element.style.flexGrow = String(Math.max(Math.round(etape.ms), 50));
     return element;
   }
+  /** Une étape dans la liste : son signe, son nom, ce qu'elle fait, son temps. */
+  function rang(etape) {
+    const ligne = node('li', 'turn-row'),
+      signe = node('span', 'turn-row-icon'),
+      mots = node('span', 'turn-row-words', etape.genre === 'pense' ? etape.resume : resumeDit(etape));
+    ligne.setAttribute('data-kind', etape.genre);
+    signe.append(icon(SIGNES[etape.genre]));
+    ligne.append(signe, node('span', 'turn-row-name', nomDeLEtape(etape.genre)), mots, node('span', 'turn-row-time', dureeDite(etape.ms)));
+    // Une pensée plus longue que sa première ligne : « … » donne la suite, sous son résumé (tout son texte, quand le
+    // résumé a dû couper cette première ligne).
+    const parties = paragraphs(etape.texte),
+      suite = parties.length && parties[0].replace(/\s+/g, ' ') === etape.resume ? parties.slice(1) : parties;
+    if (suite.length) {
+      const plus = node('button', 'turn-row-more', '…'),
+        entier = node('div', 'turn-thought');
+      plus.type = 'button';
+      plus.setAttribute('aria-label', 'Lire toute la réflexion');
+      plus.setAttribute('data-tip', 'Lire toute la réflexion');
+      plus.setAttribute('aria-expanded', 'false');
+      entier.hidden = true;
+      entier.append(...suite.map(part => node('p', '', part)));
+      plus.onclick = () => {
+        entier.hidden = !entier.hidden;
+        plus.setAttribute('aria-expanded', String(!entier.hidden));
+        onChange();
+      };
+      mots.append(plus);
+      ligne.append(entier);
+    }
+    return ligne;
+  }
+  function plier() {
+    const fini = !vivant && !pli.hidden;
+    liste.hidden = !(fini && ouverte);
+    pli.setAttribute('aria-expanded', String(!liste.hidden));
+    pli.setAttribute('data-tip', liste.hidden ? 'Voir les étapes' : 'Replier les étapes');
+  }
   function dessiner() {
-    const montrees = regroupees([...finies, ...locales]),
-      traits = montrees.map(etape => trait(etape, false));
-    let total = montrees.reduce((somme, etape) => somme + etape.ms, 0);
+    const etapes = montrees(),
+      traits = etapes.map(etape => trait(etape, false));
+    let total = etapes.reduce((somme, etape) => somme + etape.ms, 0);
     if (enCours) {
       const ms = Math.max(0, now() - enCours.depuis);
       total += ms;
@@ -113,8 +209,13 @@ export function frise({
       reste.style.flexGrow = String(Math.max(2000, Math.round(total / 4)));
       traits.push(reste);
     }
-    element.replaceChildren(...traits);
-    element.hidden = !traits.length;
+    // Pendant le tour, sous la ligne de « MOODIX » ; fini, repliée sur cette ligne, sa liste prête à se déplier.
+    element.replaceChildren(...(vivant ? traits : []));
+    repliee.replaceChildren(...(vivant ? [] : traits));
+    element.hidden = !vivant || !traits.length;
+    pli.hidden = vivant || !traits.length;
+    liste.replaceChildren(...(vivant ? [] : etapes.map(rang)));
+    plier();
   }
   /** L'étape en cours s'allonge chaque seconde ; sans étape en cours, rien ne bouge. */
   function battre() {
@@ -124,9 +225,16 @@ export function frise({
       arreter = null;
     }
   }
+  pli.onclick = () => {
+    ouverte = !ouverte;
+    plier();
+    onChange();
+  };
 
   return {
     element,
+    pli,
+    liste,
     /** Ce que le serveur dit du tour : ses étapes finies, et celle en cours (`{genre, ms, resume}`) ou rien. */
     montrer(etapes, etape) {
       if (!Array.isArray(etapes)) return;
@@ -152,12 +260,16 @@ export function frise({
       battre();
       dessiner();
     },
-    /** Le tour est fini, ou relu dans sa conversation : `etapes`, celles qu'il a gardées. */
-    finir(etapes) {
+    /**
+     * Le tour est fini, ou relu dans sa conversation : `etapes`, celles qu'il a gardées ; `pensees`, le texte entier
+     * de ses réflexions, dans l'ordre (chacun rejoint la pensée dont il est le début).
+     */
+    finir(etapes, pensees) {
       if (Array.isArray(etapes)) {
         finies = lues(etapes);
         locales = [];
       }
+      if (Array.isArray(pensees)) textes = pensees;
       vivant = false;
       // Arrêté pendant une pensée que le serveur n'a pas encore dite : elle reste, avec le temps qu'elle a pris.
       if (enCours?.genre === 'pense' && !Array.isArray(etapes)) locales.push({ genre: 'pense', ms: Math.max(0, now() - enCours.depuis), resume: '' });
@@ -165,7 +277,7 @@ export function frise({
       battre();
       dessiner();
     },
-    /** Les étapes montrées, regroupées (pour la liste, et pour les essais). */
-    etapes: () => regroupees([...finies, ...locales]),
+    /** Les étapes montrées, regroupées (pour les essais). */
+    etapes: montrees,
   };
 }

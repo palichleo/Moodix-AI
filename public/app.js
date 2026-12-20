@@ -59,7 +59,7 @@ import { setupPromptExamples } from './prompt-examples.mjs';
 import { missingFileCard } from './missing-file.mjs';
 import { askMenu, setupGlassSelects } from './glass-menu.mjs';
 import { reflection, thoughtTime } from './reflection.mjs';
-import { etapesDuTour, frise } from './frise.mjs';
+import { etapesDuTour, frise, penseesDuTour } from './frise.mjs';
 import { filmSummary, saysGo, saysYes } from './studio-explain.mjs';
 import { outputActions } from './output-actions.mjs';
 import { put } from './take-tile.mjs';
@@ -980,7 +980,7 @@ function renderTranscript(messages, incomplete = false, { waiting = null } = {})
     } else {
       const view = assistantMessage(reply);
       // The steps kept with the messages of its turn: its frise, as it was at its end. None for a turn of before.
-      if (!reply) view.steps.finir(etapesDuTour(messages, index));
+      if (!reply) view.steps.finir(etapesDuTour(messages, index), penseesDuTour(messages, index));
       reply = view;
       views.set(index, view);
       const made = Boolean(waiting?.has(message.tool_calls?.find(isGeneration)?.id));
@@ -3546,9 +3546,14 @@ function assistantMessage(parent = null, host = null) {
     header.append(avatar, node('span', 'message-name', 'Moodix'));
     article.append(header);
   }
-  // The steps of its turn (frise.mjs): one line of strokes under the signature, for the whole turn.
-  const steps = parent?.steps ?? frise({ node });
-  if (!parent) article.append(steps.element);
+  // The steps of its turn (frise.mjs), for the whole turn: one line of strokes under the signature while it goes on;
+  // at its end, folded on the line of the signature after a chevron, and their list under it when unfolded.
+  // (Unfolded, the thread stays where it is: the line clicked must not leave the pointer.)
+  const steps = parent?.steps ?? frise({ node, icon });
+  if (!parent) {
+    header.append(steps.pli);
+    article.append(steps.element, steps.liste);
+  }
   // Its reflection (reflection.mjs; reflexion-maquette.md): « · RÉFLEXION 3 S » on the line of the
   // signature, its text under it. A later step of the same turn has its label on a line of its own.
   const thought = reflection({ node, onChange: () => scrollToBottom() }),
