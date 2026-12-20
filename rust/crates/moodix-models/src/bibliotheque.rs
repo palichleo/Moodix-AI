@@ -19,6 +19,7 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::arbre;
+use crate::contexte;
 use crate::familles::Familles;
 
 /// Les trois réglages de mémoire et de calcul d'un LLM (ceux de config.json que le moteur lit).
@@ -108,8 +109,12 @@ pub fn valeurs_memoire(entree: &Value) -> Result<Memoire, Probleme> {
     let Value::Object(entree) = entree else {
         return Err(Probleme::new(Code::ReglagesLlmInvalides));
     };
-    let contexte =
-        entier(entree.get("contextSize"), 1024, 262_144).ok_or_else(|| Probleme::new(Code::LlmContexteHorsBornes))?;
+    let contexte = entier(
+        entree.get("contextSize"),
+        u64::from(contexte::MIN),
+        u64::from(contexte::MAX),
+    )
+    .ok_or_else(|| Probleme::new(Code::LlmContexteHorsBornes))?;
     let sortie = match entree.get("maxOutputTokens") {
         None | Some(Value::Null) => Some(4096.min(contexte)),
         donnee => entier(donnee, 128, 32_768.min(contexte)),
@@ -123,10 +128,17 @@ pub fn valeurs_memoire(entree: &Value) -> Result<Memoire, Probleme> {
     })
 }
 
-/// Les trois valeurs de config.json, telles qu'elles sont (`memoryOf`).
+/// Des valeurs gardées, relues : un contexte d'avant le minimum d'aujourd'hui y est monté, le reste est gardé.
+fn valeurs_gardees(gardees: &Value) -> Option<Memoire> {
+    let mut relues = gardees.as_object()?.clone();
+    relues.insert("contextSize".into(), contexte::releve(gardees.get("contextSize")));
+    valeurs_memoire(&Value::Object(relues)).ok()
+}
+
+/// Les trois valeurs de config.json, telles qu'elles sont (`memoryOf`), un contexte d'avant monté au minimum.
 pub fn memoire_de(config: &Value) -> Value {
     json!({
-        "contextSize": config.get("contextSize").cloned().unwrap_or(Value::Null),
+        "contextSize": contexte::releve(config.get("contextSize")),
         "maxOutputTokens": config.get("maxOutputTokens").cloned().unwrap_or(Value::Null),
         "gpuLayers": config.get("gpuLayers").cloned().unwrap_or(Value::Null),
     })
@@ -284,7 +296,7 @@ fn reglages_gardes(valeur: Option<&Value>) -> IndexMap<String, Memoire> {
     lus.iter()
         .take(10_000)
         .filter(|(id, _)| identifiant_valide(id))
-        .filter_map(|(id, valeurs)| Some((id.clone(), valeurs_memoire(valeurs).ok()?)))
+        .filter_map(|(id, valeurs)| Some((id.clone(), valeurs_gardees(valeurs)?)))
         .collect()
 }
 
@@ -314,7 +326,7 @@ impl Bibliotheque {
             return Ok(Donnees::default());
         };
         let settings = reglages_gardes(valeur.get("settings"));
-        let initial = valeur.get("initial").and_then(|initial| valeurs_memoire(initial).ok());
+        let initial = valeur.get("initial").and_then(valeurs_gardees);
         let modeles = match (valeur.get("version").and_then(Value::as_f64), valeur.get("models")) {
             (Some(version), Some(Value::Array(modeles))) if version == 1.0 && modeles.len() <= 1000 => modeles,
             _ => return Err(invalide()),

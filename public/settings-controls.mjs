@@ -1,4 +1,6 @@
-export const CONTEXT_SIZES = Object.freeze([4096, 8192, 16384, 32768, 65536, 131072, 262144]);
+// The context of a local LLM, the same bounds for every model (rust/crates/moodix-models/src/contexte.rs): never
+// under 32 K, the first choice, which is also the one of an LLM never set.
+export const CONTEXT_SIZES = Object.freeze([32768, 65536, 131072, 262144]);
 export const OUTPUT_LIMITS = Object.freeze([1024, 2048, 4096, 8192, 16384, 32768]);
 const format = value => `${new Intl.NumberFormat('fr-FR').format(value)} tokens`;
 // One scale for both (parametres-maquette.md, captures 41 and 42): 1 K · 2 K · … · 256 K, a column
@@ -79,11 +81,11 @@ export function setupTokenControls($) {
     drawScale(context, $('context-marks'), contexts, { selected: contexts.indexOf(size) });
     drawScale(output, $('output-marks'), outputs, { selected: outputs.indexOf(selected), usable: available.length });
   }
-  function setValues({ contextSize = 8192, maxOutputTokens = 4096 } = {}) {
+  function setValues({ contextSize = CONTEXT_SIZES[0], maxOutputTokens = 4096 } = {}) {
     if (
       !Number.isInteger(contextSize) ||
-      contextSize < 1024 ||
-      contextSize > 262144 ||
+      contextSize < CONTEXT_SIZES[0] ||
+      contextSize > CONTEXT_SIZES.at(-1) ||
       !Number.isInteger(maxOutputTokens) ||
       maxOutputTokens < 128 ||
       maxOutputTokens > Math.min(contextSize, 32768)

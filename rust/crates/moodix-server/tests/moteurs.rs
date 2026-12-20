@@ -185,7 +185,7 @@ impl Lieu {
         let moteur = self.faux(&dossier, reglage);
         let modele = self.modeles.join("modele.gguf");
         std::fs::write(&modele, b"GGUF\x03\0\0\0").unwrap();
-        let config = json!({ "enginePath": moteur, "modelPath": modele, "projectorPath": "", "contextSize": 8192, "gpuLayers": 0 });
+        let config = json!({ "enginePath": moteur, "modelPath": modele, "projectorPath": "", "contextSize": 32768, "gpuLayers": 0 });
         let reponse = demander(lance, "POST", "/api/config", &config.to_string()).await;
         assert_eq!(reponse.statut, 200, "{}", reponse.texte());
         dossier
@@ -329,7 +329,7 @@ async fn le_modele_de_chat_ses_refus_et_la_memoire() {
         &lance,
         "POST",
         "/api/config",
-        &json!({ "enginePath": "", "modelPath": "", "projectorPath": "", "contextSize": 4096, "gpuLayers": 0 })
+        &json!({ "enginePath": "", "modelPath": "", "projectorPath": "", "contextSize": 32768, "gpuLayers": 0 })
             .to_string(),
     )
     .await;
@@ -900,7 +900,7 @@ async fn chat_sur_la_carte(lance: &Lance, lieu: &Lieu) -> PathBuf {
     let moteur = lieu.faux(&dossier, json!({}));
     let modele = lieu.modeles.join("modele.gguf");
     std::fs::write(&modele, b"GGUF\x03\0\0\0").unwrap();
-    let config = json!({ "enginePath": moteur, "modelPath": modele, "projectorPath": "", "contextSize": 8192, "gpuLayers": 999 });
+    let config = json!({ "enginePath": moteur, "modelPath": modele, "projectorPath": "", "contextSize": 32768, "gpuLayers": 999 });
     assert_eq!(
         demander(lance, "POST", "/api/config", &config.to_string()).await.statut,
         200
@@ -1038,7 +1038,7 @@ async fn deux_cartes_le_chat_entier_sur_l_autre_reste() {
     let modele = lieu.modeles.join("modele.gguf");
     std::fs::write(&modele, b"GGUF\x03\0\0\0").unwrap();
     let regler = |couches: u32| {
-        json!({ "enginePath": moteur, "modelPath": modele, "projectorPath": "", "contextSize": 8192, "gpuLayers": couches })
+        json!({ "enginePath": moteur, "modelPath": modele, "projectorPath": "", "contextSize": 32768, "gpuLayers": couches })
             .to_string()
     };
     assert_eq!(demander(&lance, "POST", "/api/config", &regler(999)).await.statut, 200);

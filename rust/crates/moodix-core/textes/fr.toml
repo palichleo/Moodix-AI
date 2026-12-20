@@ -410,7 +410,7 @@
 "trop-de-llm" = "Trop de LLM à la fois."
 "reglages-llm-invalides" = "Réglages du LLM invalides."
 "reglages-des-llm-invalides" = "Réglages des LLM invalides."
-"llm-contexte-hors-bornes" = "Le contexte doit être compris entre 1 024 et 262 144 tokens."
+"llm-contexte-hors-bornes" = "Le contexte doit être compris entre 32 768 et 262 144 tokens."
 "llm-sortie-hors-bornes" = "La sortie doit être comprise entre 128 tokens et le minimum du contexte et de 32 768 tokens."
 "llm-couches-hors-bornes" = "Le nombre de couches GPU doit être compris entre 0 et 999."
 
@@ -577,7 +577,7 @@
 # Le modèle de chat local et ses llama-server (moodix-engines::llama, lib/engine.mjs).
 "moteur-configuration-invalide" = "Configuration invalide."
 "moteur-chemin-invalide" = "Chemin invalide : {cle}."
-"moteur-contexte-invalide" = "Le contexte doit être compris entre 1 024 et 262 144 tokens."
+"moteur-contexte-invalide" = "Le contexte doit être compris entre 32 768 et 262 144 tokens."
 "moteur-sortie-invalide" = "La sortie doit être comprise entre 128 tokens et le minimum du contexte et de 32 768 tokens."
 "moteur-couches-invalides" = "Le nombre de couches GPU doit être compris entre 0 et 999."
 "moteur-chemin-absolu" = "{etiquette} : indique un chemin absolu vers le fichier."

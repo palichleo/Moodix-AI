@@ -9,6 +9,7 @@
 //! (`--moe-cache-mib`), 62 à 75 ; le processeur seul, 18 à 20. Les estimations de mémoire (le contexte, les
 //! tampons) sont celles de llama.cpp pour cette architecture, retrouvées à 1 % près par le compte ci-dessous.
 
+use crate::contexte;
 use crate::gguf::Disposition;
 use crate::placement::{GIO, MIO, Materiel, Placement, arrondi, milliers};
 
@@ -59,8 +60,8 @@ impl TypeContexte {
 
 /// Ce que le moteur prend sur la carte à côté du modèle ; mesuré de 100 à 210 Mio avec CUDA.
 const MOTEUR: f64 = 256.0 * MIO;
-/// Le plus petit contexte où ce placement descend avant de quitter la carte.
-const PLUS_PETIT_CONTEXTE: f64 = 8192.0;
+/// Le plus petit contexte où ce placement descend avant de quitter la carte : celui de tous les LLM.
+const PLUS_PETIT_CONTEXTE: f64 = contexte::MIN as f64;
 
 /// Les parties du modèle, en octets.
 #[derive(Debug, Clone, PartialEq)]
@@ -311,7 +312,7 @@ pub fn placer(disposition: &Disposition, materiel: &Materiel) -> Placement {
         let fixe = |jetons: f64, genre: TypeContexte| {
             parties.base + octets_contexte(&parties, jetons, genre) + octets_calcul(&parties, jetons, genre)
         };
-        // Une carte trop petite pour le contexte demandé : il est divisé par deux, jusqu'à 8 K.
+        // Une carte trop petite pour le contexte demandé : il est divisé par deux, jusqu'au plus petit.
         while fixe(jetons, genre) > budget && jetons > PLUS_PETIT_CONTEXTE {
             jetons = PLUS_PETIT_CONTEXTE.max((jetons / 2.0 / 1024.0).floor() * 1024.0);
             genre = TypeContexte::Q4_0;

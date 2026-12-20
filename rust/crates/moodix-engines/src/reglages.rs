@@ -2,6 +2,7 @@
 //! `normalizeConfig`).
 
 use moodix_core::{Code, Probleme};
+use moodix_models::contexte;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -22,7 +23,7 @@ impl Default for ConfigLlm {
             engine_path: String::new(),
             model_path: String::new(),
             projector_path: String::new(),
-            context_size: 8192,
+            context_size: contexte::MIN,
             max_output_tokens: 4096,
             gpu_layers: 999,
         }
@@ -33,6 +34,11 @@ impl Default for ConfigLlm {
 fn entier(valeur: Option<&Value>) -> Option<i64> {
     let nombre = valeur?.as_f64()?;
     (nombre.fract() == 0.0 && nombre.abs() < 9_007_199_254_740_992.0).then_some(nombre as i64)
+}
+
+/// Un contexte dans les bornes de tous les LLM.
+fn contexte_permis(jetons: &i64) -> bool {
+    (i64::from(contexte::MIN)..=i64::from(contexte::MAX)).contains(jetons)
 }
 
 fn chemin(objet: &Map<String, Value>, cle: &'static str) -> Result<String, Probleme> {
@@ -58,7 +64,7 @@ pub fn normaliser(entree: &Value) -> Result<ConfigLlm, Probleme> {
     let model_path = chemin(objet, "modelPath")?;
     let projector_path = chemin(objet, "projectorPath")?;
     let contexte = entier(objet.get("contextSize"))
-        .filter(|contexte| (1024..=262_144).contains(contexte))
+        .filter(contexte_permis)
         .ok_or_else(|| Probleme::new(Code::MoteurContexteInvalide))?;
     let sortie = match objet.get("maxOutputTokens") {
         None | Some(Value::Null) => Some(contexte.min(4096)),
@@ -80,7 +86,8 @@ pub fn normaliser(entree: &Value) -> Result<ConfigLlm, Probleme> {
 }
 
 /// Les réglages gardés, relus : chaque valeur absente ou invalide prend celle par défaut, les autres restent. (Une
-/// seule valeur manquante faisait oublier le moteur et le modèle choisis avec elle.)
+/// seule valeur manquante faisait oublier le moteur et le modèle choisis avec elle.) Un contexte gardé par une
+/// version d'avant, sous le minimum d'aujourd'hui, y est monté.
 pub fn relire(garde: Option<&Value>) -> ConfigLlm {
     let defaut = ConfigLlm::default();
     let Some(Value::Object(objet)) = garde else {
@@ -91,7 +98,10 @@ pub fn relire(garde: Option<&Value>) -> ConfigLlm {
             .filter(|nombre| bornes.contains(nombre))
             .and_then(|nombre| u32::try_from(nombre).ok())
     };
-    let context_size = nombre("contextSize", 1024..=262_144).unwrap_or(defaut.context_size);
+    let context_size = entier(Some(&contexte::releve(objet.get("contextSize"))))
+        .filter(contexte_permis)
+        .and_then(|jetons| u32::try_from(jetons).ok())
+        .unwrap_or(defaut.context_size);
     ConfigLlm {
         engine_path: chemin(objet, "enginePath").unwrap_or_default(),
         model_path: chemin(objet, "modelPath").unwrap_or_default(),
@@ -115,30 +125,54 @@ mod essais {
     use super::*;
     use serde_json::json;
 
+    /// Ceux de l'ancien serveur, sauf le contexte : 32 K au lieu de 8 K.
     #[test]
-    fn les_reglages_par_defaut_sont_ceux_de_l_ancien_serveur() {
+    fn les_reglages_par_defaut() {
         assert_eq!(
             serde_json::to_string(&ConfigLlm::default()).unwrap(),
-            r#"{"enginePath":"","modelPath":"","projectorPath":"","contextSize":8192,"maxOutputTokens":4096,"gpuLayers":999}"#
+            r#"{"enginePath":"","modelPath":"","projectorPath":"","contextSize":32768,"maxOutputTokens":4096,"gpuLayers":999}"#
         );
     }
 
     fn base() -> Value {
-        json!({ "enginePath": " \"C:\\llama\\llama-server.exe\" ", "modelPath": "", "projectorPath": "", "contextSize": 8192.0, "gpuLayers": 0, "autre": 1 })
+        json!({ "enginePath": " \"C:\\llama\\llama-server.exe\" ", "modelPath": "", "projectorPath": "", "contextSize": 32768.0, "gpuLayers": 0, "autre": 1 })
     }
 
     #[test]
-    fn les_chemins_perdent_espaces_et_guillemets_la_sortie_suit_le_contexte() {
+    fn les_chemins_perdent_espaces_et_guillemets() {
         let lu = normaliser(&base()).unwrap();
         assert_eq!(lu.engine_path, "C:\\llama\\llama-server.exe");
         assert_eq!(lu.max_output_tokens, 4096);
-        let mut petit = base();
-        petit["contextSize"] = json!(2048);
-        assert_eq!(normaliser(&petit).unwrap().max_output_tokens, 2048);
         assert_eq!(
             normaliser(&base()).unwrap().en_json().to_string(),
-            r#"{"enginePath":"C:\\llama\\llama-server.exe","modelPath":"","projectorPath":"","contextSize":8192,"maxOutputTokens":4096,"gpuLayers":0}"#
+            r#"{"enginePath":"C:\\llama\\llama-server.exe","modelPath":"","projectorPath":"","contextSize":32768,"maxOutputTokens":4096,"gpuLayers":0}"#
         );
+    }
+
+    /// La règle de tous les LLM : rien sous 32 K. Demandé, un contexte plus petit est refusé ; gardé par une version
+    /// d'avant, il est monté à 32 K, et un contexte plus grand ne bouge pas.
+    #[test]
+    fn un_contexte_sous_le_minimum_est_refuse_a_la_demande_et_monte_a_la_relecture() {
+        for petit in [1024, 8192, 16384, 32767] {
+            let mut demande = base();
+            demande["contextSize"] = json!(petit);
+            assert_eq!(
+                normaliser(&demande).unwrap_err().texte(),
+                "Le contexte doit être compris entre 32 768 et 262 144 tokens.",
+                "{petit}"
+            );
+            let garde = json!({ "contextSize": petit, "maxOutputTokens": 2048, "gpuLayers": 12 });
+            let lu = relire(Some(&garde));
+            assert_eq!(
+                (lu.context_size, lu.max_output_tokens, lu.gpu_layers),
+                (32_768, 2048, 12),
+                "{petit}"
+            );
+        }
+        for grand in [32_768, 65_536, 262_144] {
+            let garde = json!({ "contextSize": grand, "maxOutputTokens": 8192, "gpuLayers": 0 });
+            assert_eq!(relire(Some(&garde)).context_size, grand);
+        }
     }
 
     /// Ce que l'installeur écrivait : le moteur seul, puis un modèle avec une mémoire vide.
@@ -152,12 +186,16 @@ mod essais {
         assert_eq!(lu.model_path, "C:\\m.gguf");
         assert_eq!(
             (lu.context_size, lu.max_output_tokens, lu.gpu_layers),
-            (8192, 4096, 999)
+            (32_768, 4096, 999)
         );
+        // Une sortie gardée plus grande que 32 K n'est pas lisible : elle prend celle par défaut, le reste est gardé.
         let lu = relire(Some(
-            &json!({ "contextSize": 2048, "maxOutputTokens": 4096, "gpuLayers": 12 }),
+            &json!({ "contextSize": 65536, "maxOutputTokens": 40000, "gpuLayers": 12 }),
         ));
-        assert_eq!((lu.context_size, lu.max_output_tokens, lu.gpu_layers), (2048, 2048, 12));
+        assert_eq!(
+            (lu.context_size, lu.max_output_tokens, lu.gpu_layers),
+            (65536, 4096, 12)
+        );
         assert_eq!(relire(None), ConfigLlm::default());
         assert_eq!(relire(Some(&json!([]))), ConfigLlm::default());
     }
@@ -176,11 +214,11 @@ mod essais {
         contexte["contextSize"] = json!(512);
         assert_eq!(
             texte(contexte),
-            "Le contexte doit être compris entre 1 024 et 262 144 tokens."
+            "Le contexte doit être compris entre 32 768 et 262 144 tokens."
         );
         let mut sortie = base();
-        sortie["maxOutputTokens"] = json!(9000);
-        sortie["contextSize"] = json!(8192);
+        sortie["maxOutputTokens"] = json!(40000);
+        sortie["contextSize"] = json!(65536);
         assert_eq!(
             texte(sortie),
             "La sortie doit être comprise entre 128 tokens et le minimum du contexte et de 32 768 tokens."

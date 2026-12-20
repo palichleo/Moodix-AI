@@ -32,7 +32,7 @@ function controls() {
 }
 test('range steps preserve every previous context and output choice', () => {
   const { $, ui } = controls();
-  assert.deepEqual(ui.values(), { contextSize: 8192, maxOutputTokens: 4096 });
+  assert.deepEqual(ui.values(), { contextSize: 32768, maxOutputTokens: 4096 });
   for (const [index, tokens] of CONTEXT_SIZES.entries()) {
     $('context-size').value = String(index);
     $('context-size').oninput();
@@ -46,24 +46,28 @@ test('range steps preserve every previous context and output choice', () => {
     assert.equal($('output-tokens').attributes['aria-valuetext'].replace(/\s/g, ''), `${tokens}tokens`);
   }
 });
-test('reducing context clamps the output without sending range indices as token counts', () => {
+test('reducing context to its smallest keeps the output, without sending range indices as token counts', () => {
   const { $, ui } = controls();
   ui.setValues({ contextSize: 262144, maxOutputTokens: 32768 });
   $('context-size').value = '0';
   $('context-size').oninput();
-  assert.deepEqual(ui.values(), { contextSize: 4096, maxOutputTokens: 4096 });
-  assert.equal($('output-tokens').max, '2');
+  // The smallest context (32 K) holds the largest output (32 K): nothing is taken from it.
+  assert.deepEqual(ui.values(), { contextSize: 32768, maxOutputTokens: 32768 });
+  assert.equal($('output-tokens').max, '5');
 });
 test('valid saved custom sizes remain selectable and invalid limits are rejected', () => {
   const { ui } = controls();
   for (const limits of [
-    { contextSize: 6144, maxOutputTokens: 6000 },
-    { contextSize: 1024, maxOutputTokens: 128 },
+    { contextSize: 49152, maxOutputTokens: 6000 },
+    { contextSize: 32768, maxOutputTokens: 128 },
   ]) {
     ui.setValues(limits);
     assert.deepEqual(ui.values(), limits);
   }
-  assert.throws(() => ui.setValues({ contextSize: 4096, maxOutputTokens: 8192 }));
+  assert.throws(() => ui.setValues({ contextSize: 65536, maxOutputTokens: 65536 }));
+  // The rule of every LLM: no context under 32 K, none over the largest choice.
+  for (const contextSize of [1024, 4096, 16384, 32767, 524288])
+    assert.throws(() => ui.setValues({ contextSize, maxOutputTokens: 1024 }), /Limites de tokens invalides/);
 });
 test('settings close on a backdrop click and stay open after inside clicks or slider drags', () => {
   const listeners = {};
@@ -290,10 +294,10 @@ test('empty and invalid custom GPU counts cannot silently become CPU mode', () =
   }
 });
 
-test('legacy minimum token counts survive a context reduction and later increase', () => {
+test('the smallest output of before survives a context increase and a later reduction', () => {
   const { $, ui } = controls();
-  ui.setValues({ contextSize: 1024, maxOutputTokens: 128 });
-  $('context-size').value = '7';
+  ui.setValues({ contextSize: 32768, maxOutputTokens: 128 });
+  $('context-size').value = '3';
   $('context-size').oninput();
   assert.deepEqual(ui.values(), { contextSize: 262144, maxOutputTokens: 128 });
   $('output-tokens').value = '6';
@@ -301,10 +305,6 @@ test('legacy minimum token counts survive a context reduction and later increase
   assert.deepEqual(ui.values(), { contextSize: 262144, maxOutputTokens: 32768 });
   $('context-size').value = '0';
   $('context-size').oninput();
-  assert.deepEqual(ui.values(), { contextSize: 1024, maxOutputTokens: 1024 });
-  assert.equal($('output-tokens').max, '1');
-  $('context-size').value = '7';
-  $('context-size').oninput();
-  assert.deepEqual(ui.values(), { contextSize: 262144, maxOutputTokens: 1024 });
+  assert.deepEqual(ui.values(), { contextSize: 32768, maxOutputTokens: 32768 });
   assert.equal($('output-tokens').max, '6');
 });

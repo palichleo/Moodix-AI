@@ -191,7 +191,7 @@ async fn les_reglages_s_enregistrent_une_partie_a_la_fois() {
     let dossier = tempfile::tempdir().unwrap();
     let mut lance = lancer_sur(dossier.path()).await;
     let modele = dossier.path().join("un.gguf").display().to_string();
-    let config = json!({ "enginePath": "", "modelPath": modele, "projectorPath": "", "contextSize": 16384,
+    let config = json!({ "enginePath": "", "modelPath": modele, "projectorPath": "", "contextSize": 32768,
         "maxOutputTokens": 2048, "gpuLayers": 999 });
 
     // Les consignes globales seules : gardées d'un lancement à l'autre ; trop longues, refusées sans rien écrire.
@@ -240,7 +240,7 @@ async fn les_reglages_s_enregistrent_une_partie_a_la_fois() {
     let (_, reponse) = demander(
         &lance,
         "POST /api/settings",
-        Some(json!({ "llms": { id(&autre): { "contextSize": 4096, "maxOutputTokens": 1024, "gpuLayers": 20 } } })),
+        Some(json!({ "llms": { id(&autre): { "contextSize": 131072, "maxOutputTokens": 1024, "gpuLayers": 20 } } })),
     )
     .await;
     assert_eq!(&reponse["config"], suivante);

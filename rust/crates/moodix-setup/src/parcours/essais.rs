@@ -60,7 +60,7 @@ async fn le_modele_choisi_pendant_l_installation_est_pris_et_le_journal_dit_les_
     // Une installation neuve donne une mémoire entière au modèle : vide, la page de ses réglages ne s'ouvrait pas.
     assert_eq!(
         (&config["contextSize"], &config["maxOutputTokens"], &config["gpuLayers"]),
-        (&json!(8192), &json!(4096), &json!(999))
+        (&json!(32768), &json!(4096), &json!(999))
     );
     // Choisi une fois tout fini, un autre se prend seul.
     let autre = ici.path().join("Modèles").join("autre.gguf");

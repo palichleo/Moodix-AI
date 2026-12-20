@@ -457,13 +457,13 @@ fn un_gguf_montre_par_l_utilisateur_est_ajoute_avec_le_projecteur_de_son_dossier
 
 #[test]
 fn la_memoire_de_chaque_llm_les_valeurs_d_avant_figees_par_le_premier_reglage() {
-    let config = json!({ "contextSize": 8192, "maxOutputTokens": 4096, "gpuLayers": 999 });
+    let config = json!({ "contextSize": 65536, "maxOutputTokens": 4096, "gpuLayers": 999 });
     let (a, b) = ("a".repeat(64), "b".repeat(64));
     let mut donnees = Donnees::default();
     assert_eq!(Bibliotheque::memoire(&donnees, &a, &config), memoire_de(&config));
     let (change, rendues) = Bibliotheque::retenir(
         &mut donnees,
-        &json!({ &a: { "contextSize": 8192, "maxOutputTokens": 4096, "gpuLayers": 999 } }),
+        &json!({ &a: { "contextSize": 65536, "maxOutputTokens": 4096, "gpuLayers": 999 } }),
         &config,
     )
     .unwrap();
@@ -481,7 +481,7 @@ fn la_memoire_de_chaque_llm_les_valeurs_d_avant_figees_par_le_premier_reglage() 
         json!({ "contextSize": 32768, "maxOutputTokens": 4096, "gpuLayers": 20 })
     );
     // Un autre LLM garde ce qu'il avait, même si config.json change ensuite.
-    let autre_config = json!({ "contextSize": 4096, "maxOutputTokens": 1024, "gpuLayers": 0 });
+    let autre_config = json!({ "contextSize": 131072, "maxOutputTokens": 1024, "gpuLayers": 0 });
     assert_eq!(Bibliotheque::memoire(&donnees, &b, &autre_config), config);
     let relu = Bibliotheque {
         dossier: PathBuf::from("/m"),
@@ -494,14 +494,18 @@ fn la_memoire_de_chaque_llm_les_valeurs_d_avant_figees_par_le_premier_reglage() 
     for (valeurs, texte) in [
         (
             json!({ "contextSize": 100, "gpuLayers": 0 }),
-            "Le contexte doit être compris entre 1 024 et 262 144 tokens.",
+            "Le contexte doit être compris entre 32 768 et 262 144 tokens.",
         ),
         (
-            json!({ "contextSize": 2048, "maxOutputTokens": 4096, "gpuLayers": 0 }),
+            json!({ "contextSize": 16384, "gpuLayers": 0 }),
+            "Le contexte doit être compris entre 32 768 et 262 144 tokens.",
+        ),
+        (
+            json!({ "contextSize": 65536, "maxOutputTokens": 40000, "gpuLayers": 0 }),
             "La sortie doit être comprise entre 128 tokens et le minimum du contexte et de 32 768 tokens.",
         ),
         (
-            json!({ "contextSize": 2048, "gpuLayers": 1000 }),
+            json!({ "contextSize": 32768, "gpuLayers": 1000 }),
             "Le nombre de couches GPU doit être compris entre 0 et 999.",
         ),
     ] {
@@ -513,6 +517,45 @@ fn la_memoire_de_chaque_llm_les_valeurs_d_avant_figees_par_le_premier_reglage() 
             .unwrap_err()
             .texte(),
         "Identifiant de modèle invalide."
+    );
+}
+
+/// La règle de tous les LLM : rien sous 32 K. Les valeurs gardées par une version d'avant y sont montées à la
+/// lecture, le reste de chaque réglage est gardé ; un contexte plus grand ne bouge pas.
+#[test]
+fn un_contexte_garde_sous_le_minimum_est_monte_a_la_lecture() {
+    let bibliotheque = Bibliotheque {
+        dossier: PathBuf::from("/m"),
+        autres: Vec::new(),
+    };
+    let (a, b) = ("a".repeat(64), "b".repeat(64));
+    let lue = bibliotheque
+        .lire(Some(&json!({
+            "version": 1, "models": [],
+            "settings": {
+                &a: { "contextSize": 8192, "maxOutputTokens": 2048, "gpuLayers": 12 },
+                &b: { "contextSize": 65536, "maxOutputTokens": 8192, "gpuLayers": 0 },
+            },
+            "initial": { "contextSize": 16384, "maxOutputTokens": 4096, "gpuLayers": 999 },
+        })))
+        .unwrap();
+    assert_eq!(
+        json!(lue.settings[&a]),
+        json!({ "contextSize": 32768, "maxOutputTokens": 2048, "gpuLayers": 12 })
+    );
+    assert_eq!(
+        json!(lue.settings[&b]),
+        json!({ "contextSize": 65536, "maxOutputTokens": 8192, "gpuLayers": 0 })
+    );
+    assert_eq!(
+        json!(lue.initial),
+        json!({ "contextSize": 32768, "maxOutputTokens": 4096, "gpuLayers": 999 })
+    );
+    // config.json d'avant, lu pour un LLM jamais réglé.
+    let ancien = json!({ "contextSize": 8192, "maxOutputTokens": 4096, "gpuLayers": 999 });
+    assert_eq!(
+        Bibliotheque::memoire(&Donnees::default(), &a, &ancien),
+        json!({ "contextSize": 32768, "maxOutputTokens": 4096, "gpuLayers": 999 })
     );
 }
 

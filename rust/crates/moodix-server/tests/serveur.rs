@@ -213,7 +213,7 @@ async fn bootstrap_et_status_ont_la_forme_d_avant_sur_un_dossier_vide() {
         ]
     );
     assert_eq!(complet["tours"], true);
-    assert_eq!(complet["config"]["contextSize"], 8192);
+    assert_eq!(complet["config"]["contextSize"], 32768);
     assert_eq!(complet["preferences"], json!({ "saveHistory": true }));
     assert_eq!(complet["generation"]["maxIterations"], 100);
     assert_eq!(complet["instructions"], "");

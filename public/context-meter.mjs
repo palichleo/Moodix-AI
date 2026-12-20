@@ -1,3 +1,5 @@
+import { CONTEXT_SIZES } from './settings-controls.mjs';
+
 const format = value => new Intl.NumberFormat('fr-FR').format(value);
 export function contextBudget({ used, capacity, precision }) {
   const known = Number.isSafeInteger(used) && used >= 0;
@@ -28,7 +30,7 @@ export function setupContextMeter({
   const box = $('context-meter');
   function render(result = last) {
     last = result;
-    const { contextSize: capacity = 8192 } = getConfig(),
+    const { contextSize: capacity = CONTEXT_SIZES[0] } = getConfig(),
       budget = contextBudget({ ...result, capacity });
     const qualifier =
       budget.precision === 'text-only' ? '≥ ' : ['estimated', 'rough'].includes(budget.precision) ? '≈ ' : '';

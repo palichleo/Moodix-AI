@@ -110,7 +110,7 @@ async fn choisir_un_llm_garde_les_reglages_du_moteur_et_survit_au_redemarrage() 
     );
     assert_eq!(
         vue["settings"][ajoute["profile"]["id"].as_str().unwrap()]["contextSize"],
-        8192
+        32768
     );
     assert_eq!(
         vue["folders"]["searched"][0],
