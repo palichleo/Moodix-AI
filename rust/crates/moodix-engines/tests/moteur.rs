@@ -65,6 +65,9 @@ fn main() {
         ("sans_profil_la_memoire_de_la_carte_manque", || {
             sans_profil_la_memoire_de_la_carte_manque().boxed()
         }),
+        ("deux_cartes_la_plus_libre_d_abord", || {
+            deux_cartes_la_plus_libre_d_abord().boxed()
+        }),
     ];
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -776,5 +779,84 @@ async fn sans_profil_la_memoire_de_la_carte_manque() {
         attendre_l_erreur(cpu).await,
         "Le moteur s’est arrêté (code 1). Consultez les journaux."
     );
+    plus_rien(&lieu);
+}
+
+const RTX3090: &str = "GPU-3090aaaa-0000-0000-0000-000000000000";
+
+/// Un mélange d'experts sur deux cartes inégales : chacune lue, la plus libre vue la première par llama.cpp
+/// (`CUDA_VISIBLE_DEVICES` dans cet ordre, quel que soit l'ordre du bloc des cartes), et les couches réparties par
+/// Moodix (`--tensor-split`), sans l'ajustement de llama.cpp.
+async fn deux_cartes_la_plus_libre_d_abord() {
+    let lieu = Lieu::new("deux-cartes", json!({ "version": "version: 13010 (faux)" }));
+    let modele = qwen4(&lieu.dossier);
+    let deux = Peripheriques {
+        cpu: false,
+        cards: vec![RTX4070.into(), RTX3090.into()],
+        env: Vec::new(),
+        card: None,
+        several: true,
+    };
+    let lues = Arc::new(AtomicUsize::new(0));
+    let compte = lues.clone();
+    let moteur = Moteur::new(Options {
+        cache: lieu.dossier.join("model-cache"),
+        cartes: Some(Arc::new(move || {
+            let deux = deux.clone();
+            Box::pin(async move { Some(deux) }) as BoxFuture<'static, _>
+        })),
+        lire_carte: Arc::new(move |carte: Option<String>| {
+            compte.fetch_add(1, Ordering::SeqCst);
+            let grande = carte.as_deref() == Some(RTX3090);
+            Box::pin(async move {
+                Some(if grande {
+                    EtatCarte {
+                        totale: 24576.0 * 1024.0 * 1024.0,
+                        libre: 22800.0 * 1024.0 * 1024.0,
+                        prise: 1776.0 * 1024.0 * 1024.0,
+                    }
+                } else {
+                    carte_de_12_go().unwrap()
+                })
+            })
+        }),
+        lire_memoire: Arc::new(|| Memoire {
+            totale: 32.0 * GIO,
+            libre: 24.0 * GIO,
+        }),
+        avertir: None,
+    });
+    let mut lancement = lieu.lancement();
+    lancement.modele = modele.to_string_lossy().into_owned();
+    lancement.couches_gpu = 999;
+    lancement.contexte = 65536;
+    moteur.demarrer(lancement).await.unwrap();
+    pret(&moteur).await;
+    let lance = &lieu.lancements()[0];
+    assert_eq!(lance["env"]["CUDA_VISIBLE_DEVICES"], format!("{RTX3090},{RTX4070}"));
+    assert_eq!(lance["env"]["LLAMA_ARG_FIT"], "off");
+    let args: Vec<&str> = lance["args"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a.as_str().unwrap())
+        .collect();
+    let split = args[args.iter().position(|a| *a == "--tensor-split").unwrap() + 1];
+    let comptes: Vec<usize> = split.split(',').map(|n| n.parse().unwrap()).collect();
+    assert_eq!(comptes.iter().sum::<usize>(), 42, "{args:?}");
+    assert!(
+        comptes[0] > comptes[1],
+        "la plus grande carte prend le plus de couches : {split}"
+    );
+    assert_eq!(lues.load(Ordering::SeqCst), 2, "chaque carte lue une fois");
+    assert!(
+        moteur
+            .journal()
+            .iter()
+            .any(|ligne| ligne.starts_with("Qwen4 : réparti sur 2 cartes")),
+        "{:?}",
+        moteur.journal()
+    );
+    moteur.arreter().await;
     plus_rien(&lieu);
 }

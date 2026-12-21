@@ -75,6 +75,12 @@ pub struct Parties {
     /// Les dernières couches, qui devinent les jetons suivants : le moteur les laisse de côté.
     pub a_part: f64,
     pub base: f64,
+    /// Ce que `base` tient de chaque couche calculée (hors experts), et ce qu'il tient hors des couches (la sortie :
+    /// `output.weight`, sur la carte de la dernière couche).
+    pub fixes: Vec<f64>,
+    pub sortie: f64,
+    /// Les couches qui gardent les valeurs de chaque jeton (une attention) ; les autres gardent un état.
+    pub attentions: Vec<bool>,
     /// Les valeurs d'un jeton gardé.
     pub valeurs: f64,
     /// L'état des couches sans attention, quelle que soit la longueur de la conversation.
@@ -106,6 +112,19 @@ fn d_experts(nom: &str) -> bool {
         .any(|(debut, _)| nom[debut + 5..].contains("_exps."))
 }
 
+/// Les têtes gardées de la couche `rang` : la valeur de sa couche quand l'en-tête en donne une par couche (un modèle
+/// hybride, où les couches sans tête ne gardent rien de chaque jeton), sinon celle de toutes (1 quand rien n'est dit).
+fn tetes_de(disposition: &Disposition, rang: usize) -> f64 {
+    let cle = format!("{}.attention.head_count_kv", disposition.architecture);
+    match disposition.metadonnees.get(&cle) {
+        Some(serde_json::Value::Array(liste)) => liste.get(rang).and_then(serde_json::Value::as_f64).unwrap_or(0.0),
+        Some(_) | None => match entier(disposition, "attention.head_count_kv") {
+            0.0 => 1.0,
+            tetes => tetes,
+        },
+    }
+}
+
 /// Les parties d'un modèle d'après sa disposition ; rien quand elle ne les dit pas (pas de couches, pas d'experts).
 pub fn parties(disposition: &Disposition) -> Option<Parties> {
     let blocs = entier(disposition, "block_count");
@@ -115,6 +134,9 @@ pub fn parties(disposition: &Disposition) -> Option<Parties> {
     }
     let nombre = couches as usize;
     let mut experts = vec![0.0; nombre];
+    let mut fixes = vec![0.0; nombre];
+    let mut attentions = vec![false; nombre];
+    let mut sortie = 0.0;
     let (mut table, mut jetons, mut a_part, mut base, mut attention) = (0.0, 0.0, 0.0, 0.0, 0.0);
     for (nom, &octets) in &disposition.tenseurs {
         let octets = octets as f64;
@@ -124,26 +146,32 @@ pub fn parties(disposition: &Disposition) -> Option<Parties> {
             Some(rang) if d_experts(nom) => experts[rang as usize] += octets,
             Some(_) | None if nom.starts_with("per_layer_token_embd.") => table += octets,
             Some(_) | None if nom.starts_with("token_embd.") => jetons += octets,
-            Some(_) | None => {
+            Some(rang) => {
                 base += octets;
-                if sienne.is_some() && nom.ends_with(".attn_k.weight") {
+                fixes[rang as usize] += octets;
+                if nom.ends_with(".attn_k.weight") && tetes_de(disposition, rang as usize) > 0.0 {
                     attention += 1.0;
+                    attentions[rang as usize] = true;
                 }
+            }
+            None => {
+                base += octets;
+                sortie += octets;
             }
         }
     }
     if experts.iter().sum::<f64>() == 0.0 {
         return None;
     }
-    let tetes = match entier(disposition, "attention.head_count_kv") {
-        0.0 => 1.0,
-        tetes => tetes,
-    };
     let cle = entier(disposition, "attention.key_length");
     let valeur = match entier(disposition, "attention.value_length") {
         0.0 => cle,
         valeur => valeur,
     };
+    let valeurs = (0..nombre)
+        .filter(|rang| attentions[*rang])
+        .map(|rang| tetes_de(disposition, rang) * (cle + valeur) + cle)
+        .sum();
     Some(Parties {
         couches: nombre,
         experts,
@@ -151,7 +179,10 @@ pub fn parties(disposition: &Disposition) -> Option<Parties> {
         jetons,
         a_part,
         base,
-        valeurs: attention * (tetes * (cle + valeur) + cle),
+        fixes,
+        sortie,
+        attentions,
+        valeurs,
         etat: (couches - attention)
             * entier(disposition, "ssm.inner_size")
             * entier(disposition, "ssm.state_size")
@@ -181,9 +212,14 @@ pub fn octets_calcul(parties: &Parties, jetons: f64, genre: TypeContexte) -> f64
     arrondi(large * 507.0 * MIO + jetons * 293.0 + au_dela)
 }
 
-/// Le projecteur sur la carte : son fichier et le tampon où il voit une image (248 Mio mesurés).
+/// Le projecteur sur la carte : son fichier et le tampon où il voit une image, qui grandit avec lui (248 Mio mesurés
+/// pour un projecteur de 858 Mio, 813 pour un de 3 219 Mio).
 fn octets_projecteur(taille: f64) -> f64 {
-    if taille > 0.0 { taille + 256.0 * MIO } else { 0.0 }
+    if taille > 0.0 {
+        taille + (256.0 * MIO).max(taille / 4.0)
+    } else {
+        0.0
+    }
 }
 
 /// Le type du contexte : 16 bits tant qu'il prend moins d'un cinquième de `place`, puis 8, puis 4.
@@ -235,13 +271,23 @@ struct Plan {
     manque: f64,
 }
 
+/// `--lazy-mode on` : la table d'un modèle qui en a une (`per_layer_token_embd`) est lue sur le disque, jamais
+/// chargée ; rien pour les autres (un llama.cpp plus ancien ne connaît pas cet argument).
+fn lecture_a_la_demande(parties: &Parties) -> Vec<String> {
+    if parties.table > 0.0 {
+        vec!["--lazy-mode".to_string(), "on".to_string()]
+    } else {
+        Vec::new()
+    }
+}
+
 /// Le placement (`moePlacement`). `essai` : après un lancement qui a manqué de mémoire, la moitié de la place des
 /// experts sur la carte, puis aucune.
 pub fn placer(disposition: &Disposition, materiel: &Materiel) -> Placement {
     let Some(parties) = parties(disposition) else {
         return Placement::vide();
     };
-    let toujours = || vec!["--lazy-mode".to_string(), "on".to_string()];
+    let toujours = || lecture_a_la_demande(&parties);
     let experts: f64 = parties.experts.iter().sum();
     let reserve = materiel.ram.map_or(0.0, |ram| (2.0 * GIO).max(ram.totale / 10.0));
     let hote_libre = materiel.ram.map_or(f64::INFINITY, |ram| ram.libre - reserve);
@@ -432,6 +478,8 @@ pub fn placer(disposition: &Disposition, materiel: &Materiel) -> Placement {
         ..Placement::default()
     }
 }
+
+pub mod cartes;
 
 #[cfg(test)]
 mod essais;

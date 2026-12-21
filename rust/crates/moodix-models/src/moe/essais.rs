@@ -13,6 +13,7 @@ enum Meta {
     Nombre(u32),
     Booleen(bool),
     Mots(Vec<String>),
+    Entiers(Vec<u32>),
 }
 
 fn mots(valeur: &str) -> Vec<u8> {
@@ -49,6 +50,14 @@ fn gguf(paires: &[(&str, Meta)], tenseurs: &[(String, u64)]) -> Vec<u8> {
             Meta::Nombre(nombre) => {
                 octets.extend(4u32.to_le_bytes());
                 octets.extend(nombre.to_le_bytes());
+            }
+            Meta::Entiers(liste) => {
+                octets.extend(9u32.to_le_bytes());
+                octets.extend(4u32.to_le_bytes());
+                octets.extend((liste.len() as u64).to_le_bytes());
+                for nombre in liste {
+                    octets.extend(nombre.to_le_bytes());
+                }
             }
         }
     }
@@ -426,4 +435,76 @@ fn le_placement_tient_sur_toute_carte_et_prend_moins_apres_un_manque_de_memoire(
     assert_eq!(reduit.contexte, Some(65536));
     assert!(reduit.dit.contains("contexte réduit à 65\u{202F}536 tokens en 4 bits"));
     assert!(parts.base + octets_contexte(&parts, 65536.0, TypeContexte::Q4_0) < 3500.0 * MIO);
+}
+
+/// Une architecture que la table des profils ne connaît pas : son placement est compté dès que ses tenseurs disent un
+/// mélange d'experts ; un modèle sans experts est lancé comme avant. Sans table à lire sur le disque, pas de
+/// `--lazy-mode` (un llama.cpp plus ancien ne le connaît pas).
+#[test]
+fn un_melange_d_experts_inconnu_de_la_table_est_compte() {
+    let dossier = tempfile::tempdir().unwrap();
+    let inconnue = |nom: &str, tenseurs: &[(String, u64)]| {
+        let chemin = dossier.path().join(nom);
+        let paires: Vec<(&str, Meta)> = meta()
+            .into_iter()
+            .map(|(cle, valeur)| match cle {
+                "general.architecture" => (cle, Meta::Texte("autre_moe")),
+                _ => (cle, valeur),
+            })
+            .map(|(cle, valeur)| (cle.replacen("qwen4exp.", "autre_moe.", 1).leak() as &str, valeur))
+            .collect();
+        fs::write(&chemin, gguf(&paires, tenseurs)).unwrap();
+        chemin
+    };
+    let sans_table: Vec<(String, u64)> = tenseurs()
+        .into_iter()
+        .filter(|(nom, _)| !nom.starts_with("per_layer_token_embd"))
+        .collect();
+    let moe = inconnue("moe.gguf", &sans_table);
+    assert!(crate::profils::profil(&moe).is_none());
+    let compte = crate::profils::disposition_comptee(&moe, None).unwrap();
+    let placement = placer(
+        &compte,
+        &Materiel {
+            carte: carte(24576.0, 23000.0),
+            ram: ram(32.0, 24.0),
+            contexte: 32768,
+            projecteur: 0.0,
+            couches_gpu: 999,
+            essai: 0,
+        },
+    );
+    assert!(
+        placement.attendu.is_some() && placement.args.contains(&"--cpu-moe".to_string()),
+        "{placement:?}"
+    );
+    assert!(!placement.args.contains(&"--lazy-mode".to_string()));
+    let dense: Vec<(String, u64)> = sans_table
+        .into_iter()
+        .filter(|(nom, _)| !nom.contains("_exps."))
+        .collect();
+    let dense = inconnue("dense.gguf", &dense);
+    assert!(crate::profils::disposition_comptee(&dense, None).is_none());
+}
+
+/// Une liste d'entiers de l'en-tête (une valeur par couche) est gardée dans la disposition ; les autres listes
+/// (les mots du vocabulaire) sont sautées.
+#[test]
+fn les_listes_d_entiers_par_couche_sont_gardees() {
+    let dossier = tempfile::tempdir().unwrap();
+    let chemin = modele(
+        dossier.path(),
+        "liste.gguf",
+        vec![
+            ("qwen4exp.feed_forward_length", Meta::Entiers(vec![0, 0, 512, 512])),
+            ("tokenizer.ggml.tokens", Meta::Mots(vec!["a".into(), "b".into()])),
+        ],
+    );
+    let lue = lire(&chemin).unwrap();
+    assert_eq!(
+        lue.metadonnees["qwen4exp.feed_forward_length"],
+        serde_json::json!([0, 0, 512, 512])
+    );
+    assert!(!lue.metadonnees.contains_key("tokenizer.ggml.tokens"));
+    assert_eq!(lue.metadonnees["qwen4exp.block_count"], 41);
 }

@@ -20,8 +20,10 @@ use std::time::{Duration, Instant};
 
 use futures_util::future::BoxFuture;
 use moodix_core::{Annulation, Code, Probleme};
-use moodix_machine::affectation::{Peripheriques, build_cuda};
+use moodix_machine::affectation::{Peripheriques, build_cuda, est_un_uuid};
 use moodix_machine::processus::{self, Commande, Enfant, Lignes};
+use moodix_models::gguf::Disposition;
+use moodix_models::placement::Memoire;
 use moodix_models::profils::{self, Architecture, Lancement as LancementProfil, Profil};
 use serde_json::Value;
 use tokio::sync::watch;
@@ -198,6 +200,8 @@ struct Contexte {
     modele: String,
     remplacement: String,
     profil: Option<Profil>,
+    /// Les tenseurs d'après lesquels Moodix compte son placement (`profils::disposition_comptee`).
+    compte: Option<Disposition>,
     projecteur: f64,
     /// Ce que pèsent ses fichiers : chaque morceau du modèle et le projecteur, en octets.
     fichiers: f64,
@@ -464,7 +468,7 @@ impl Moteur {
             .unwrap_or_else(|| PathBuf::from(&lancement.modele));
         let cache = self.options.cache.clone();
         let demande = lancement.contexte;
-        let (prepare, profil, dits) = tokio::task::spawn_blocking(move || {
+        let (prepare, profil, compte, dits) = tokio::task::spawn_blocking(move || {
             // Un contexte au-delà de ce que le modèle dit accepter : refusé avant toute copie.
             let accepte = profils::entete(&premier)
                 .as_ref()
@@ -472,7 +476,9 @@ impl Moteur {
             moodix_models::contexte::verifier(demande, accepte)?;
             let mut dits = Vec::new();
             let prepare = moodix_models::gguf::mtp::preparer(&premier, &cache, &mut |dit| dits.push(dit));
-            Ok::<_, Probleme>((prepare, profils::profil(&premier), dits))
+            let profil = profils::profil(&premier);
+            let compte = profils::disposition_comptee(&premier, profil.as_ref());
+            Ok::<_, Probleme>((prepare, profil, compte, dits))
         })
         .await
         .map_err(Probleme::interne)??;
@@ -480,11 +486,13 @@ impl Moteur {
             self.ecrire(&dit);
         }
         let prepare = prepare.map_err(|raison| Probleme::new(Code::MoteurRefus).avec("raison", raison))?;
-        let projecteur = match (&profil, lancement.projecteur.is_empty()) {
-            (Some(_), false) => std::fs::metadata(&lancement.projecteur)
+        // Le projecteur compte dans le placement de tout modèle que Moodix place lui-même.
+        let projecteur = if (profil.is_some() || compte.is_some()) && !lancement.projecteur.is_empty() {
+            std::fs::metadata(&lancement.projecteur)
                 .map(|infos| infos.len() as f64)
-                .unwrap_or(0.0),
-            (Some(_) | None, _) => 0.0,
+                .unwrap_or(0.0)
+        } else {
+            0.0
         };
         let mut variables = environnement::natif(Path::new(&lancement.moteur), lancement.couches_gpu, &lire_variable);
         // Les couches et le contexte sont toujours donnés ici : l'ajustement de llama.cpp (« --fit », qui ne change
@@ -530,6 +538,7 @@ impl Moteur {
             modele: prepare.chemin.to_string_lossy().into_owned(),
             remplacement: prepare.remplacement,
             profil,
+            compte,
             projecteur,
             fichiers,
             variables,
@@ -551,21 +560,28 @@ impl Moteur {
         // Un modèle sans profil, seul sur une carte de plusieurs : il sera dit entier si ses fichiers tiennent dans la
         // mémoire libre de sa carte, et que llama.cpp y met toutes ses couches. Sa carte n'est lue que dans ce cas ;
         // un ordinateur d'une carte ne reçoit pas de carte donnée.
-        let a_verifier = contexte.profil.is_none()
+        let compte = contexte.profil.is_some() || contexte.compte.is_some();
+        let a_verifier = !compte
             && lancement.couches_gpu > 0
             && contexte
                 .peripheriques
                 .as_ref()
                 .is_some_and(|p| !p.cpu && !p.several && p.card.is_some());
         // La carte telle qu'elle est maintenant : ce que le lancement d'avant en prenait est rendu.
-        let carte: Option<EtatCarte> =
-            if (contexte.profil.is_some() && lancement.couches_gpu > 0 && !plusieurs) || a_verifier {
-                (self.options.lire_carte)(carte_donnee.clone()).await
-            } else {
-                None
-            };
-        let placement = profils::placement(
+        let carte: Option<EtatCarte> = if (compte && lancement.couches_gpu > 0 && !plusieurs) || a_verifier {
+            (self.options.lire_carte)(carte_donnee.clone()).await
+        } else {
+            None
+        };
+        let (ordre, cartes) = if plusieurs && contexte.compte.is_some() && lancement.couches_gpu > 0 {
+            self.cartes_mesurees(contexte.peripheriques.as_ref()).await
+        } else {
+            (None, Vec::new())
+        };
+        let placement = profils::placer(
             contexte.profil.as_ref(),
+            contexte.compte.as_ref(),
+            &cartes,
             &LancementProfil {
                 carte: carte.map(|c| c.totale),
                 carte_libre: carte.map(|c| c.libre),
@@ -608,10 +624,15 @@ impl Moteur {
         if !contexte.remplacement.is_empty() {
             self.ecrire(DIT_QWEN35);
         }
-        if let Some(profil) = &contexte.profil
+        let nom = contexte
+            .profil
+            .as_ref()
+            .map(|profil| profil.architecture.nom().to_string())
+            .or_else(|| contexte.compte.as_ref().map(|compte| compte.architecture.clone()));
+        if let Some(nom) = nom
             && (!placement.args.is_empty() || (placement.ajuste && !placement.dit.is_empty()))
         {
-            self.ecrire(&format!("{} : {}.", profil.architecture.nom(), placement.dit));
+            self.ecrire(&format!("{nom} : {}.", placement.dit));
         }
         let cartes = contexte.peripheriques.as_ref().map(|p| p.cards.clone());
         let avis = placement.avis.clone().unwrap_or_default();
@@ -646,6 +667,10 @@ impl Moteur {
         }
         if placement.ajuste {
             commande = commande.variable("LLAMA_ARG_FIT", "on");
+        }
+        // Les cartes dans l'ordre que le placement a compté : la plus libre d'abord.
+        if let Some(ordre) = &ordre {
+            commande = commande.variable("CUDA_VISIBLE_DEVICES", ordre);
         }
         let mut enfant = match processus::lancer(commande).await {
             Ok(enfant) => enfant,
@@ -696,6 +721,32 @@ impl Moteur {
         }))
     }
 
+    /// La mémoire de chaque carte du modèle, la plus libre d'abord, et l'ordre où llama.cpp doit les voir
+    /// (`CUDA_VISIBLE_DEVICES`) ; rien quand une carte ne se lit pas ou ne se nomme pas par son UUID : llama.cpp les
+    /// remplit alors lui-même.
+    async fn cartes_mesurees(&self, peripheriques: Option<&Peripheriques>) -> (Option<String>, Vec<Memoire>) {
+        let Some(peripheriques) = peripheriques.filter(|p| p.cards.len() > 1) else {
+            return (None, Vec::new());
+        };
+        let mut lues = Vec::new();
+        for id in &peripheriques.cards {
+            match (est_un_uuid(id), (self.options.lire_carte)(Some(id.clone())).await) {
+                (true, Some(carte)) => lues.push((id.clone(), carte)),
+                _ => return (None, Vec::new()),
+            }
+        }
+        lues.sort_by(|a, b| b.1.libre.total_cmp(&a.1.libre));
+        let ordre = lues.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>().join(",");
+        let cartes = lues
+            .iter()
+            .map(|(_, carte)| Memoire {
+                totale: carte.totale,
+                libre: carte.libre,
+            })
+            .collect();
+        (Some(ordre), cartes)
+    }
+
     /// Ce que le programme `id` écrit, dans le journal ; lu au fil de l'eau pour ce qu'il dit de ses couches.
     fn lire<R: tokio::io::AsyncRead + Unpin + Send + 'static>(
         self: &Arc<Self>,
@@ -730,7 +781,7 @@ impl Moteur {
 
     /// Suit les programmes d'un démarrage jusqu'au dernier : relancé quand la mémoire manque ou que le port est pris.
     async fn suivre(self: Arc<Self>, contexte: Contexte, premier: Option<Lance>) {
-        let compte = contexte.profil.as_ref().is_some_and(|p| p.disposition.is_some());
+        let compte = contexte.compte.is_some();
         let (mut essai, mut ports) = (0, 0);
         let mut courant = premier;
         while let Some(mut lance) = courant.take() {

@@ -87,6 +87,9 @@ fn valeur_simple(curseur: &mut Curseur<'_>, genre: u32, booleens: bool) -> Resul
     })
 }
 
+/// La plus longue liste d'entiers gardée (une valeur par couche).
+const LISTE_GARDEE: u64 = 4096;
+
 /// Les métadonnées gardées et les octets de chaque tenseur d'un fichier.
 type Lue = (Map<String, Value>, BTreeMap<String, u64>);
 
@@ -129,7 +132,14 @@ fn lire_disposition(octets: &[u8], taille_fichier: u64) -> Result<Lue, Faute> {
         } else if genre == TABLEAU {
             let element = curseur.u32()?;
             let longueur = curseur.u64()?;
-            if let Some(taille) = largeur(element) {
+            // Une liste d'entiers par couche (les têtes gardées de chaque couche d'un modèle hybride) : gardée.
+            if matches!(element, 4 | 5) && longueur <= LISTE_GARDEE {
+                let mut liste = Vec::new();
+                for _ in 0..longueur {
+                    liste.extend(valeur_simple(&mut curseur, element, false)?);
+                }
+                metadonnees.insert(cle, Value::Array(liste));
+            } else if let Some(taille) = largeur(element) {
                 curseur.sauter(taille, longueur)?;
             } else if element == TEXTE {
                 for _ in 0..longueur {

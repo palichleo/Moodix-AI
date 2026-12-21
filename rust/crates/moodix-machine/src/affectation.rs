@@ -21,6 +21,11 @@ pub fn id_smi(id: &str) -> &str {
         .unwrap_or(id)
 }
 
+/// Une carte nommée par son UUID (`GPU-…`), que `CUDA_VISIBLE_DEVICES` prend sur tous les systèmes.
+pub fn est_un_uuid(id: &str) -> bool {
+    uuid(id)
+}
+
 fn uuid(id: &str) -> bool {
     id.len() > 4 && id[..4].eq_ignore_ascii_case("gpu-") && id[4..].bytes().all(|o| o.is_ascii_hexdigit() || o == b'-')
 }

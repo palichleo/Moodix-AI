@@ -155,59 +155,80 @@ pub struct Lancement {
     pub plusieurs: bool,
 }
 
-/// Les arguments de llama-server pour ce profil sur cette machine.
-pub fn placement(profil: Option<&Profil>, lancement: &Lancement) -> Placement {
-    let Some(profil) = profil else {
-        return Placement::vide();
-    };
-    if lancement.plusieurs && lancement.couches_gpu > 0 {
-        let reste = match profil.architecture.compte_les_tenseurs() {
-            true if profil.disposition.is_some() => placement(
-                Some(profil),
-                &Lancement {
-                    carte: None,
-                    carte_libre: None,
-                    plusieurs: false,
-                    ..*lancement
-                },
-            ),
-            true => Placement::vide(),
-            false => Placement {
-                ajuste: true,
-                ..Placement::vide()
-            },
-        };
-        return if reste.ajuste {
-            Placement {
-                dit: "placement laissé à llama.cpp (plusieurs cartes graphiques)".into(),
-                ..reste
-            }
-        } else {
-            reste
-        };
-    }
-    match profil.architecture {
-        Architecture::Inkling2 => inkling(&profil.entete, lancement),
-        Architecture::Qwen4 => match &profil.disposition {
-            // Un fichier dont les tenseurs ne se lisent pas : lancé comme un modèle sans profil.
-            None => Placement::vide(),
-            Some(disposition) => moe::placer(
-                disposition,
-                &Materiel {
-                    carte: lancement.carte.map(|totale| Memoire {
-                        totale,
-                        libre: lancement.carte_libre.unwrap_or(totale),
-                    }),
-                    ram: Some(lancement.ram),
-                    contexte: lancement.contexte,
-                    projecteur: lancement.projecteur,
-                    couches_gpu: lancement.couches_gpu,
-                    essai: lancement.essai,
-                },
-            ),
-        },
+/// La disposition d'après laquelle Moodix compte le placement d'un modèle : celle de son profil (Qwen4), ou, pour
+/// une architecture que la table ne connaît pas, celle de tout mélange d'experts dont les tenseurs se lisent (ses
+/// tenseurs `ffn_*_exps`). Rien pour les autres (lancés comme avant) et pour Inkling 2 (placé à part).
+pub fn disposition_comptee(chemin: &Path, profil: Option<&Profil>) -> Option<Disposition> {
+    match profil {
+        Some(profil) => profil.disposition.clone(),
+        None => gguf::disposition(chemin, LIMITE_DISPOSITION).filter(|disposition| moe::parties(disposition).is_some()),
     }
 }
+
+/// Les arguments de llama-server pour ce profil sur cette machine.
+pub fn placement(profil: Option<&Profil>, lancement: &Lancement) -> Placement {
+    placer(
+        profil,
+        profil.and_then(|profil| profil.disposition.as_ref()),
+        &[],
+        lancement,
+    )
+}
+
+/// Le placement d'un modèle, du plus particulier au plus général : Inkling 2 a le sien ; un modèle que Moodix compte
+/// (`compte`, `disposition_comptee`) est placé d'après ses tenseurs, sur une carte ou sur `cartes` (la mémoire de
+/// chacune, dans l'ordre où llama.cpp les voit, quand le modèle en a plusieurs) ; les autres sont lancés comme avant.
+pub fn placer(
+    profil: Option<&Profil>,
+    compte: Option<&Disposition>,
+    cartes: &[Memoire],
+    lancement: &Lancement,
+) -> Placement {
+    let plusieurs = lancement.plusieurs && lancement.couches_gpu > 0;
+    if let Some(profil) = profil.filter(|profil| profil.architecture == Architecture::Inkling2) {
+        return if plusieurs {
+            Placement {
+                ajuste: true,
+                dit: PLUSIEURS.into(),
+                ..Placement::vide()
+            }
+        } else {
+            inkling(&profil.entete, lancement)
+        };
+    }
+    let Some(disposition) = compte else {
+        return Placement::vide();
+    };
+    let materiel = |carte: Option<f64>| Materiel {
+        carte: carte.map(|totale| Memoire {
+            totale,
+            libre: lancement.carte_libre.unwrap_or(totale),
+        }),
+        ram: Some(lancement.ram),
+        contexte: lancement.contexte,
+        projecteur: lancement.projecteur,
+        couches_gpu: lancement.couches_gpu,
+        essai: lancement.essai,
+    };
+    if !plusieurs {
+        return moe::placer(disposition, &materiel(lancement.carte));
+    }
+    if cartes.len() > 1 {
+        return moe::cartes::placer(disposition, &materiel(None), cartes);
+    }
+    // Plusieurs cartes que personne n'a pu mesurer : llama.cpp les remplit lui-même.
+    let reste = moe::placer(disposition, &materiel(None));
+    if reste.ajuste {
+        Placement {
+            dit: PLUSIEURS.into(),
+            ..reste
+        }
+    } else {
+        reste
+    }
+}
+
+const PLUSIEURS: &str = "placement laissé à llama.cpp (plusieurs cartes graphiques)";
 
 /// Inkling 2 : mesuré sur une RTX 4070 SUPER 12 Go avec Inkling 2 Mini UD-Q4_K_M, 16,6 Go
 /// (F:\Programmation\essai-inkling\RAPPORT.md) : les experts des couches passées une fois sur le processeur, ceux
