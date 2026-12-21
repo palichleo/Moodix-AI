@@ -557,11 +557,9 @@ async fn le_troisieme_appel_identique_de_suite_n_est_pas_fait_meme_dans_une_seul
     assert_eq!(etapes, 2);
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn un_tour_qui_ne_finirait_pas_s_arrete_a_sa_limite_et_le_dit() {
-    let limite = LIMITE as usize;
-    // Un appel différent à chaque réponse : rien ne l'arrête, sauf la limite.
-    let reponses: Vec<Vec<Value>> = (0..=limite)
+/// Un modèle qui cherche sans fin (un appel différent à chaque réponse), puis `suite` réponses après la limite.
+fn sans_fin(suite: Vec<Vec<Value>>) -> Monde {
+    let mut reponses: Vec<Vec<Value>> = (0..LIMITE as usize)
         .map(|rang| {
             vec![
                 appels(&[("glob", json!({"pattern": format!("*{rang}")}))]),
@@ -569,25 +567,63 @@ async fn un_tour_qui_ne_finirait_pas_s_arrete_a_sa_limite_et_le_dit() {
             ]
         })
         .collect();
-    let monde = monde(reponses);
+    reponses.extend(suite);
+    monde(reponses)
+}
+
+/// Le tour arrive à la limite des réponses : la question « Continuer ? », et son identifiant.
+async fn a_la_limite(monde: &Monde) -> (String, String) {
     let vue = monde.boucle.commencer(nouveau("Cherche sans fin.")).await.unwrap();
-    let id = vue["id"].as_str().unwrap().to_string();
-    let mut fin_du_tour = Value::Null;
-    for _ in 0..6000 {
-        fin_du_tour = monde.boucle.lire(&id).await.unwrap();
-        if fin_du_tour["etat"] == "echec" || fin_du_tour["etat"] == "fini" {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    assert_eq!(fin_du_tour["etat"], "echec", "{fin_du_tour}");
-    assert_eq!(
-        fin_du_tour["fin"]["erreur"],
-        format!(
-            "Moodix AI s’est arrêté après {limite} réponses dans ce message, la limite. Renvoyez votre demande pour qu’il continue."
-        )
-    );
-    assert_eq!(monde.modele.recus.lock().unwrap().len(), limite);
+    let tour = vue["id"].as_str().unwrap().to_string();
+    let attente = attendre_l_etat(&monde.boucle, &tour, "attente").await;
+    assert_eq!(attente["attente"]["kind"], "continuer", "{attente}");
+    assert_eq!(attente["attente"]["reponses"], LIMITE, "{attente}");
+    assert_eq!(attente["etape"]["genre"], "attend", "{attente}");
+    // Rien n'est demandé au modèle au-delà de la limite avant la réponse.
+    assert_eq!(monde.modele.recus.lock().unwrap().len(), LIMITE as usize);
+    let id = attente["attente"]["id"].as_str().unwrap().to_string();
+    (tour, id)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_la_limite_des_reponses_le_tour_demande_s_il_faut_continuer() {
+    let monde = sans_fin(Vec::new());
+    let (tour, _) = a_la_limite(&monde).await;
+    // Une réponse à une autre question est refusée : la question attend encore.
+    assert!(repondre(&monde, &tour, "autre", Choix::Autoriser).await.is_err());
+    assert_eq!(monde.boucle.lire(&tour).await.unwrap()["etat"], "attente");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn continuer_ouvre_un_nouveau_bloc_de_reponses() {
+    let monde = sans_fin(vec![
+        vec![appels(&[("glob", json!({"pattern": "*fin"}))]), fin("tool_calls")],
+        vec![texte("Trouvé."), fin("stop")],
+    ]);
+    let (tour, id) = a_la_limite(&monde).await;
+    repondre(&monde, &tour, &id, Choix::Autoriser).await.unwrap();
+    let fini = attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    assert_eq!(fini["fin"]["complet"], true, "{fini}");
+    assert_eq!(fini["texte"], "Trouvé.");
+    assert_eq!(monde.modele.recus.lock().unwrap().len(), LIMITE as usize + 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn arreter_a_la_limite_finit_le_tour_sans_erreur_et_garde_ce_qui_est_fait() {
+    let monde = sans_fin(vec![vec![texte("Jamais demandé."), fin("stop")]]);
+    let (tour, id) = a_la_limite(&monde).await;
+    repondre(&monde, &tour, &id, Choix::Refuser).await.unwrap();
+    let fin_du_tour = attendre_l_etat(&monde.boucle, &tour, "interrompu").await;
+    assert_eq!(fin_du_tour["fin"]["erreur"], Value::Null, "{fin_du_tour}");
+    assert_eq!(fin_du_tour["attente"], Value::Null);
+    assert_eq!(monde.modele.recus.lock().unwrap().len(), LIMITE as usize);
+    // Les appels faits restent dans la conversation.
+    let gardes = messages(&monde).await;
+    let appels_gardes = gardes
+        .iter()
+        .flat_map(|m| m["tool_calls"].as_array().into_iter().flatten())
+        .count();
+    assert_eq!(appels_gardes, LIMITE as usize);
 }
 
 /// Le réglage général des accords (`demander`, `tout`, `rien`), écrit comme les Paramètres l'écrivent.

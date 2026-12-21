@@ -18,6 +18,13 @@ const FINIS = ['fini', 'interrompu', 'echec'];
 /** Le tour attend l'accord de l'utilisateur pour un outil d'agent (une commande, une écriture hors du Workspace). */
 const attendUnAccord = tour => tour?.etat === 'attente' && tour?.attente?.kind === 'accord';
 
+/**
+ * Ce que la zone au-dessus de la saisie demande : un accord, ou « Continuer ? » quand le message a fait un bloc de
+ * réponses du modèle (21/12).
+ */
+const ZONE = ['accord', 'continuer'];
+const attendLaZone = tour => tour?.etat === 'attente' && ZONE.includes(tour?.attente?.kind);
+
 /** L'étape en cours telle que la frise la montre : l'attente d'un accord le dit (« votre accord · npm test »). */
 export const etapeDite = tour =>
   attendUnAccord(tour) && tour.etape?.genre === 'attend' ? { ...tour.etape, accord: true } : (tour?.etape ?? null);
@@ -27,7 +34,7 @@ export const etapeDite = tour =>
  * plus (répondu ici ou dans un autre onglet, arrêté, fini).
  */
 function suivreLAccord(ui, { id, talkId, etat, tour }) {
-  ui.accord({ tourId: id, talkId, demande: attendUnAccord({ ...tour, etat }) ? tour.attente : null });
+  ui.accord({ tourId: id, talkId, demande: attendLaZone({ ...tour, etat }) ? tour.attente : null });
 }
 
 /** Le plan de travail du modèle (plan.mjs) suit chaque état du tour : montré pendant la réponse, retiré à sa fin. */
@@ -478,7 +485,7 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
     dernierePrise = null;
   const demander = async request => {
     // Un accord qui attend (la page rechargée, le serveur relancé) : la zone de demande, au-dessus de la saisie.
-    if (request?.kind === 'accord') {
+    if (ZONE.includes(request?.kind)) {
       ui.accord({ tourId: id, talkId: conversationId, demande: request });
       return;
     }

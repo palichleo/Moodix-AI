@@ -601,7 +601,6 @@ codes! {
     ResolutionsSortieInvalides => "resolutions-sortie-invalides", 400;
     ImagesVideoInvalides => "images-video-invalides", 400;
     BoucleModeleInterrompu => "boucle-modele-interrompu", 503;
-    BouclePassagesAtteints => "boucle-passages-atteints", 409;
     // L'allègement du contexte : la ligne de son étape, et ce qui a été retiré (compaction).
     CompactionEtape => "compaction-etape", 200;
     CompactionLectures => "compaction-lectures", 200;

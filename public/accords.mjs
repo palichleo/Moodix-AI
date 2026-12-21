@@ -2,7 +2,8 @@
  * La zone de demande d'accord (maquette « Moodix 2 », MdAsk, 20/12) : au-dessus de la saisie, quand Moodix AI veut
  * lancer une commande, ou écrire hors du Workspace (ou sur tout l'ordinateur sans Workspace). Fond un peu plus clair,
  * bord gauche ambre, la commande exacte en chasse fixe, coupée en fondu après 3 lignes (« … » la montre entière).
- * Dans l'ordre : « Toujours autoriser… » (quand il existe), Refuser, Autoriser.
+ * Dans l'ordre : « Toujours autoriser… » (quand il existe), Refuser, Autoriser. Elle pose aussi « Continuer ? » quand
+ * le message a fait un bloc de réponses du modèle (`kind: 'continuer'`, 21/12) : Arrêter, Continuer, sans commande.
  *
  * La demande vient du serveur (l'attente du tour, `kind: 'accord'`) ; la réponse y repart (`tours/{id}/reponse`,
  * `{accord: {id, choix}}`), et c'est le serveur seul qui retient un « toujours ». La saisie et « Arrêter » restent
@@ -11,13 +12,15 @@
 
 /** Le titre de la demande. */
 export function titreDe(demande) {
+  if (demande?.kind === 'continuer') return 'Continuer ?';
   if (demande?.genre === 'commande') return 'Autoriser cette commande ?';
   if (demande?.lieu === 'partout') return 'Autoriser l’écriture sur tout l’ordinateur ?';
   return 'Autoriser cette écriture ?';
 }
 
-/** Où la demande tombe, dit à côté du titre ; rien dans le Workspace. */
+/** Où la demande tombe, dit à côté du titre ; rien dans le Workspace. « Continuer ? » dit les réponses déjà faites. */
 export function lieuDit(demande) {
+  if (demande?.kind === 'continuer') return `${Number(demande.reponses) || 0} réponses dans ce message`;
   if (demande?.lieu === 'dehors') return 'Hors du Workspace';
   if (demande?.lieu === 'partout') return demande.genre === 'commande' ? 'Sans Workspace' : 'Pour tout ce projet';
   return '';
@@ -65,15 +68,21 @@ export function zoneDAccord({ racine, node, repondre, montree = () => true, noti
       lien.onclick = () => choisir('always');
       haut.append(lien);
     }
-    const refuser = node('button', 'secondary agent-ask-deny', 'Refuser');
+    const continuer = demande.kind === 'continuer';
+    const refuser = node('button', 'secondary agent-ask-deny', continuer ? 'Arrêter' : 'Refuser');
     refuser.type = 'button';
     refuser.onclick = () => choisir('deny');
-    const autoriser = node('button', 'primary agent-ask-allow', 'Autoriser');
+    const autoriser = node('button', 'primary agent-ask-allow', continuer ? 'Continuer' : 'Autoriser');
     autoriser.type = 'button';
     autoriser.onclick = () => choisir('allow');
     if (demande.unique) autoriser.title = 'Retenu pour ce projet, dans toutes ses conversations';
     haut.append(refuser, autoriser);
     for (const bouton of haut.querySelectorAll('button')) bouton.disabled = envoi;
+    // « Continuer ? » n'a pas de commande à montrer : la ligne seule.
+    if (continuer) {
+      racine.replaceChildren(haut);
+      return;
+    }
     const code = node('div', 'agent-ask-code');
     const texte = node('div', 'agent-ask-text', String(demande.detail ?? ''));
     code.append(texte);
@@ -113,7 +122,7 @@ export function zoneDAccord({ racine, node, repondre, montree = () => true, noti
   return {
     /** Le tour `tourId` attend l'accord `demande` (une même demande redite ne redessine rien). */
     montrer({ tourId, talkId, demande }) {
-      if (demande?.kind !== 'accord') return;
+      if (demande?.kind !== 'accord' && demande?.kind !== 'continuer') return;
       if (enCours?.tourId === tourId && enCours.demande.id === demande.id) return;
       enCours = { tourId, talkId, demande };
       envoi = false;

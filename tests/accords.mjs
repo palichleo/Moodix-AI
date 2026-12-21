@@ -130,6 +130,25 @@ test('une réponse refusée par le serveur est dite, et la zone se laisse clique
   assert.equal(racine.hidden, true);
 });
 
+test('« Continuer ? » après un bloc de réponses : Arrêter, Continuer, sans commande', async () => {
+  const racine = node('div');
+  const envoyes = [];
+  const zone = zoneDAccord({ racine, node, repondre: async (...dit) => envoyes.push(dit) });
+  const demande = { kind: 'continuer', id: 'q9', reponses: 400 };
+  assert.equal(titreDe(demande), 'Continuer ?');
+  assert.equal(lieuDit(demande), '400 réponses dans ce message');
+  assert.equal(toujoursDit(demande), '');
+  zone.montrer({ tourId: 't9', talkId: 'c1', demande });
+  assert.equal(racine.hidden, false);
+  assert.deepEqual(
+    boutons(racine).map(b => b.textContent),
+    ['Arrêter', 'Continuer'],
+  );
+  boutons(racine).at(-1).onclick();
+  await new Promise(fin => setTimeout(fin, 0));
+  assert.deepEqual(envoyes.at(-1), ['t9', 'q9', 'allow']);
+});
+
 test('la puce dit le dossier, et le menu chaque accord retenu', () => {
   assert.equal(puceDite({ workspace: { name: 'phare', path: 'F:\\phare' } }), 'phare');
   assert.equal(puceDite({ workspace: null }), 'Workspace');

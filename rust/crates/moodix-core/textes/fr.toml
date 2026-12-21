@@ -493,7 +493,6 @@
 "images-video-invalides" = "Images vidéo invalides."
 "boucle-creation-remplacee" = "La génération suivie a été remplacée par une autre tâche."
 "boucle-modele-interrompu" = "Le démarrage du modèle a été interrompu. Votre message a été conservé."
-"boucle-passages-atteints" = "Moodix AI s’est arrêté après {n} réponses dans ce message, la limite. Renvoyez votre demande pour qu’il continue."
 
 # L'allègement du contexte : la ligne de son étape « Compact » (« 118 k → 31 k »), puis ce que son bloc dit avoir
 # retiré, ce qu'il a gardé et, pour un résumé, ses rubriques.

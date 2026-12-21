@@ -7,6 +7,7 @@ mod compaction;
 pub use compaction::Suivis;
 pub mod creation;
 mod personnage;
+mod reponses;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -324,8 +325,8 @@ struct Conduite {
     apres_creation: bool,
     /// Les outils d'agent du tour (la capacité Agent allumée), lus au début de sa boucle.
     agent: Option<Arc<Boite>>,
-    /// Les réponses demandées au modèle dans ce tour (`PASSAGES_MAX`).
-    passages: u32,
+    /// Les réponses demandées au modèle pour ce message, comptées pour toute la famille du tour (`PASSAGES_MAX`).
+    reponses_du_tour: Arc<reponses::Reponses>,
     /// Ce que les comptes du modèle apprennent de cette conversation, pour alléger son contexte au bon moment.
     suivi: Suivi,
     /// Où ce suivi est gardé entre deux messages de la conversation.
@@ -534,7 +535,7 @@ pub async fn commencer(
         regardees: Vec::new(),
         apres_creation: false,
         agent: None,
-        passages: 0,
+        reponses_du_tour: Arc::new(reponses::Reponses::new(services.modeles.passages_max())),
         suivi: suivis.lire(&conversation),
         suivis,
         nettoyes: (0, 0),
@@ -970,11 +971,10 @@ impl Conduite {
             if annulation.est_annulee() {
                 return Err(Arret::Arrete);
             }
-            // Le garde-fou d'un tour qui ne finirait pas : passé la limite, il s'arrête et le dit.
-            self.passages += 1;
-            let limite = self.services.modeles.passages_max();
-            if self.passages > limite {
-                return Err(Probleme::new(Code::BouclePassagesAtteints).avec("n", limite).into());
+            // Le garde-fou d'un message qui ne finirait pas : passé chaque bloc de réponses, l'utilisateur dit s'il
+            // faut continuer.
+            if self.reponses_du_tour.compter() {
+                self.continuer_ou_arreter().await?;
             }
             // Après une création, le modèle de chat revient de la carte (5 minutes au plus) ; pas revenu, le tour
             // finit là sans un mot, ses prises gardées.
@@ -1087,7 +1087,7 @@ impl Conduite {
                 // un nouvel essai ; refusée de nouveau, ou rien à alléger, le tour s'arrête et le dit.
                 Err(probleme) if crate::compaction::depassement::depasse(&probleme) => {
                     tracing::warn!("Contexte dépassé : {}", probleme.texte());
-                    self.passages -= 1;
+                    self.reponses_du_tour.rendre();
                     if self.force
                         || !self
                             .alleger_de_force(
@@ -1117,7 +1117,7 @@ impl Conduite {
             // La demande dépassait le seuil, elle n'est pas partie : la conversation est allégée, puis le passage
             // recommence (il ne compte pas dans la limite des réponses).
             if let Some(taille) = sortie.trop_plein {
-                self.passages -= 1;
+                self.reponses_du_tour.rendre();
                 if let Some(budget) = budget {
                     self.alleger(
                         taille,
@@ -1146,7 +1146,7 @@ impl Conduite {
             self.garder_le_suivi();
             tracing::info!(
                 "Contexte, passage {} de la conversation {} : {}",
-                self.passages,
+                self.reponses_du_tour.faites(),
                 self.vivant.conversation,
                 sortie.mesure.ligne()
             );
@@ -2104,7 +2104,7 @@ impl Boucle {
             regardees: Vec::new(),
             apres_creation: false,
             agent: None,
-            passages: 0,
+            reponses_du_tour: Arc::new(reponses::Reponses::new(self.services.modeles.passages_max())),
             suivi: self.suivis.lire(&ligne.conversation),
             suivis: self.suivis.clone(),
             nettoyes: (0, 0),

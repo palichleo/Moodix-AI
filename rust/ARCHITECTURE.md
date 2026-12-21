@@ -360,8 +360,12 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
 - Le troisième appel identique de suite (même outil, mêmes arguments, clés dans n'importe quel ordre ; un autre appel
   entre deux remet le compte à un) n'est pas fait ; le modèle lit le texte d'Agentix, mot pour mot
   (`moodix-boucle/src/repete.rs`).
-- Le garde-fou : 400 réponses du modèle par tour au plus (`PASSAGES_MAX`, `Modeles::passages_max`) ; passé, le tour
-  finit en échec et le dit (`boucle-passages-atteints`). Le fusible des modèles payants s'y branchera.
+- Le garde-fou (21/12) : après chaque bloc de 400 réponses du modèle dans un message (`PASSAGES_MAX`,
+  `Modeles::passages_max`), le tour demande « Continuer ? » dans la zone des accords (`kind: continuer`, posée comme
+  un accord : `Attente::Accord` sans appel, même réponse `{accord: {id, choix}}`) : Continuer ouvre un nouveau bloc,
+  Arrêter finit le tour comme « Arrêter », sans erreur. Le compte (`conduite/reponses.rs`) est fait pour être partagé
+  par toute la famille d'un tour (les sous-agents) : un seul membre pose la question, les autres attendent sa
+  réponse. Après un redémarrage, la question finit le tour comme un accord en attente (interrompu).
 - Restent retirés, exprès : le temps d'un passage qui ne doit qu'écrire (les mots au-dessus d'une vidéo, le regard
   sur une création), après une création ratée ou arrêtée (sa consigne dit au modèle qu'il n'a plus d'outil, et la
   relancer seule pourrait coûter), à la limite des créations du message, et les lectures d'images après une lecture
