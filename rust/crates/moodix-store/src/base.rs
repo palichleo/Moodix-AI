@@ -31,10 +31,14 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 4,
         sql: include_str!("../migrations/0004.sql"),
     },
+    Migration {
+        version: 5,
+        sql: include_str!("../migrations/0005.sql"),
+    },
 ];
 
 /// Le format que ce programme écrit.
-pub const DERNIER: i64 = 4;
+pub const DERNIER: i64 = 5;
 
 /// La base ouverte, partagée par tout le serveur. Une connexion, gardée sous un verrou : SQLite écrit une chose
 /// à la fois de toute façon, et les lectures sont courtes.
@@ -339,7 +343,7 @@ mod essais {
             )
             .unwrap();
         let base = Base::ouvrir(&chemin).unwrap();
-        assert_eq!(base.format().await.unwrap(), 4);
+        assert_eq!(base.format().await.unwrap(), DERNIER);
         assert!(sauvegarde_de(&chemin, 3).exists());
         base.avec(|connexion| {
             assert_eq!(

@@ -228,6 +228,10 @@ fn un_message(message: &Value, image: &mut Image<'_>) -> Result<Value, Probleme>
     if let Some(allege) = crate::allege::garde(message) {
         forme.insert(crate::allege::CHAMP.into(), allege);
     }
+    // Déposé au nom d'un sous-agent : de qui il vient.
+    if let Some(origine) = crate::sous_agents::garde(message) {
+        forme.insert(crate::sous_agents::CHAMP.into(), origine);
+    }
     Ok(Value::Object(forme))
 }
 

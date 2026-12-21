@@ -161,7 +161,7 @@ fn resume(ligne: &Row<'_>) -> rusqlite::Result<Value> {
 pub fn liste(connexion: &Connection) -> Result<Vec<Value>, Probleme> {
     let mut requete = connexion
         .prepare_cached(&format!(
-            "SELECT {COLONNES_RESUME} FROM conversations WHERE corbeille_le IS NULL ORDER BY cree_le DESC, id ASC"
+            "SELECT {COLONNES_RESUME} FROM conversations WHERE corbeille_le IS NULL AND parent IS NULL ORDER BY cree_le DESC, id ASC"
         ))
         .sql()?;
     let lignes = requete.query_map([], resume).sql()?;
@@ -723,6 +723,14 @@ pub fn mettre_a_la_corbeille(connexion: &Connection, id: &str, raison: Raison, o
             params![instants::maintenant(), raison.nom(), onglet, id],
         )
         .sql()?;
+    // Les conversations de ses sous-agents la suivent.
+    connexion
+        .execute(
+            "UPDATE conversations SET corbeille_le = ?1, corbeille_raison = ?2, corbeille_onglet = ?3 \
+             WHERE parent = ?4 AND corbeille_le IS NULL",
+            params![instants::maintenant(), raison.nom(), onglet, id],
+        )
+        .sql()?;
     let prises = nombre_de_prises(connexion, id)?;
     noter(
         connexion,
@@ -741,7 +749,7 @@ pub fn tout_a_la_corbeille(connexion: &mut Connection, onglet: &str) -> Result<u
     let transaction = connexion.transaction().sql()?;
     let ids: Vec<String> = {
         let mut requete = transaction
-            .prepare("SELECT id FROM conversations WHERE corbeille_le IS NULL ORDER BY id")
+            .prepare("SELECT id FROM conversations WHERE corbeille_le IS NULL AND parent IS NULL ORDER BY id")
             .sql()?;
         let lignes = requete.query_map([], |ligne| ligne.get(0)).sql()?;
         lignes.collect::<rusqlite::Result<Vec<_>>>().sql()?
@@ -759,7 +767,7 @@ pub fn corbeille(connexion: &Connection) -> Result<Vec<Value>, Probleme> {
         .prepare(
             "SELECT c.id, c.titre, c.projet, c.corbeille_le, c.corbeille_raison, c.nombre_messages,
                 (SELECT COUNT(*) FROM creations WHERE conversation = c.id)
-             FROM conversations c WHERE c.corbeille_le IS NOT NULL ORDER BY c.corbeille_le DESC",
+             FROM conversations c WHERE c.corbeille_le IS NOT NULL AND c.parent IS NULL ORDER BY c.corbeille_le DESC",
         )
         .sql()?;
     let lignes = requete
@@ -799,7 +807,8 @@ pub fn rendre(connexion: &mut Connection, id: Option<&Value>, onglet: &str) -> R
     let garde = gardee(&transaction, &id)?.ok_or_else(|| Probleme::new(Code::PlusDansLaCorbeille))?;
     transaction
         .execute(
-            "UPDATE conversations SET corbeille_le = NULL, corbeille_raison = NULL, corbeille_onglet = NULL WHERE id = ?1",
+            "UPDATE conversations SET corbeille_le = NULL, corbeille_raison = NULL, corbeille_onglet = NULL \
+             WHERE id = ?1 OR parent = ?1",
             params![id],
         )
         .sql()?;
@@ -828,7 +837,9 @@ pub fn rendre(connexion: &mut Connection, id: Option<&Value>, onglet: &str) -> R
 /// Les conversations qui ont attendu plus de 30 jours dans la corbeille.
 pub fn expirees(connexion: &Connection, maintenant_ms: i64) -> Result<Vec<String>, Probleme> {
     let mut requete = connexion
-        .prepare("SELECT id, corbeille_le FROM conversations WHERE corbeille_le IS NOT NULL ORDER BY corbeille_le")
+        .prepare(
+            "SELECT id, corbeille_le FROM conversations WHERE corbeille_le IS NOT NULL AND parent IS NULL ORDER BY corbeille_le",
+        )
         .sql()?;
     let lignes = requete
         .query_map([], |ligne| Ok((ligne.get::<_, String>(0)?, ligne.get::<_, String>(1)?)))
@@ -873,6 +884,13 @@ pub fn effacer(
     connexion
         .execute("DELETE FROM conversations WHERE id = ?1", params![id])
         .sql()?;
+    // Les conversations de ses sous-agents partent avec elle (leurs dossiers, avec les jamais enregistrés).
+    for enfant in crate::sous_agents::enfants(connexion, id)? {
+        connexion
+            .execute("DELETE FROM conversations WHERE id = ?1", params![enfant])
+            .sql()?;
+        crate::arrivees::vider(connexion, &enfant)?;
+    }
     crate::journal::oublier(connexion, id).sql()?;
     // Ses messages en attente partent avec elle.
     crate::arrivees::vider(connexion, id)?;
@@ -1048,7 +1066,9 @@ pub fn elaguer_jamais_enregistrees(
 /// Les conversations de `projet` (hors corbeille), pour un projet supprimé.
 pub fn ids_du_projet(connexion: &Connection, projet: &str) -> Result<Vec<String>, Probleme> {
     let mut requete = connexion
-        .prepare("SELECT id FROM conversations WHERE projet = ?1 AND corbeille_le IS NULL ORDER BY cree_le, id")
+        .prepare(
+            "SELECT id FROM conversations WHERE projet = ?1 AND corbeille_le IS NULL AND parent IS NULL ORDER BY cree_le, id",
+        )
         .sql()?;
     let lignes = requete.query_map(params![projet], |ligne| ligne.get(0)).sql()?;
     lignes.collect::<rusqlite::Result<Vec<_>>>().sql()
@@ -1058,7 +1078,7 @@ pub fn ids_du_projet(connexion: &Connection, projet: &str) -> Result<Vec<String>
 pub fn changer_de_projet(connexion: &Connection, id: &str, projet: &str) -> Result<(), Probleme> {
     connexion
         .execute(
-            "UPDATE conversations SET projet = ?1, modifie_le = ?2 WHERE id = ?3",
+            "UPDATE conversations SET projet = ?1, modifie_le = ?2 WHERE id = ?3 OR parent = ?3",
             params![projet, instants::maintenant(), id],
         )
         .sql()?;

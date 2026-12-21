@@ -205,6 +205,9 @@ fn message(entree: &Value) -> Result<Value, Probleme> {
     if let Some(allege) = crate::allege::garde(objet) {
         sortie.insert(crate::allege::CHAMP.into(), allege);
     }
+    if let Some(origine) = crate::sous_agents::garde(objet) {
+        sortie.insert(crate::sous_agents::CHAMP.into(), origine);
+    }
     Ok(Value::Object(sortie))
 }
 
