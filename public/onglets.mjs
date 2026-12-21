@@ -4,7 +4,9 @@
  * à la fois : un onglet ne dit que quelle conversation il montre.
  *
  * Un onglet : `cle` (la sienne, jamais réutilisée), `id` (la conversation, ou null tant qu'elle n'est pas créée : au
- * premier message ou à la première prise), `projet` (son projet). Les fonctions rendent un nouvel état, jamais ne
+ * premier message ou à la première prise), `projet` (son projet), `vue` (ce qu'il montre de l'intérieur : null
+ * aujourd'hui ; demain la conversation d'un sous-agent, avec retour et Échap — sous-agents-plan.md, § 8.3). Un onglet
+ * est celui d'une conversation principale : jamais d'onglet pour une conversation qui a un parent. Les fonctions rendent un nouvel état, jamais ne
  * changent celui reçu.
  *
  * Les règles (maquette des onglets ; décisions du 21/12) :
@@ -25,7 +27,7 @@ const nouvelleCle = () => 'o' + Date.now().toString(36) + '-' + (++compte).toStr
 
 /** Un état : au moins un onglet, et l'ouvert parmi eux. */
 function sain(liste, ouvert, projet = 'inbox') {
-  if (!liste.length) liste = [{ cle: nouvelleCle(), id: null, projet }];
+  if (!liste.length) liste = [{ cle: nouvelleCle(), id: null, projet, vue: null }];
   if (!liste.some(onglet => onglet.cle === ouvert)) ouvert = liste[0].cle;
   return { liste, ouvert };
 }
@@ -50,7 +52,7 @@ export function suivre(etat, { id = null, projet = 'inbox', cree = false, vide =
     const sien = etat.liste.find(onglet => onglet.id === id);
     if (sien) return change(sien, { projet });
     if (ici && ici.id === null && (cree || vide)) return change(ici, { id, projet });
-    const neuf = { cle: nouvelleCle(), id, projet };
+    const neuf = { cle: nouvelleCle(), id, projet, vue: null };
     return { liste: [...etat.liste, neuf], ouvert: neuf.cle };
   }
   if (ici && ici.id === null) return change(ici, { projet });
@@ -61,7 +63,7 @@ export function suivre(etat, { id = null, projet = 'inbox', cree = false, vide =
 export function nouvelle(etat, projet = ouvert(etat)?.projet ?? 'inbox') {
   const vide = etat.liste.find(onglet => onglet.id === null && onglet.projet === projet);
   if (vide) return { liste: etat.liste, ouvert: vide.cle };
-  const neuf = { cle: nouvelleCle(), id: null, projet };
+  const neuf = { cle: nouvelleCle(), id: null, projet, vue: null };
   return { liste: [...etat.liste, neuf], ouvert: neuf.cle };
 }
 
@@ -142,10 +144,23 @@ export function selonLeTour(etat) {
   return { travaille: true, attend: false };
 }
 
+/**
+ * Ce que disent tous les tours d'une conversation et de sa descendance (`etats` : l'état de chacun) : elle travaille si
+ * l'un d'eux travaille, elle attend si l'un d'eux attend l'utilisateur. Plusieurs peuvent tourner à la fois (des
+ * sous-agents, demain) : l'onglet les compte tous.
+ */
+export function selonLesTours(etats = []) {
+  const vus = [...etats].map(selonLeTour);
+  return { travaille: vus.some(vu => vu.travaille), attend: vus.some(vu => vu.attend) };
+}
+
+/** L'onglet d'un tour : celui de sa conversation, ou de sa conversation principale quand le fil dit son `parent`. */
+export const ongletDuTour = evenement => evenement?.racine || evenement?.parent || evenement?.conversationId || null;
+
 /** Ce qui est gardé au redémarrage. */
 export function garder(etat, stockage = globalThis.localStorage) {
   try {
-    stockage?.setItem?.(CLE, JSON.stringify({ liste: etat.liste.map(({ cle, id, projet }) => ({ cle, id, projet })), ouvert: etat.ouvert }));
+    stockage?.setItem?.(CLE, JSON.stringify({ liste: etat.liste.map(({ cle, id, projet, vue = null }) => ({ cle, id, projet, vue })), ouvert: etat.ouvert }));
   } catch {
     // (Sans stockage : gardés pour cette page seulement.)
   }
@@ -163,7 +178,7 @@ export function relire(stockage = globalThis.localStorage) {
       const id = typeof o.id === 'string' && o.id ? o.id : null;
       if (id && liste.some(onglet => onglet.id === id)) continue;
       vus.add(o.cle);
-      liste.push({ cle: o.cle, id, projet: typeof o.projet === 'string' && o.projet ? o.projet : 'inbox' });
+      liste.push({ cle: o.cle, id, projet: typeof o.projet === 'string' && o.projet ? o.projet : 'inbox', vue: o.vue ?? null });
     }
     return liste.length ? sain(liste, garde.ouvert) : null;
   } catch {

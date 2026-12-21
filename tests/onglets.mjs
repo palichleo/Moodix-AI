@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { NOUVELLE, bulleDe, nomDe } from '../public/barre-onglets.mjs';
-import { CLE, apres, selonLeTour, sortie, aller, deplacee, depart, fermer, garder, nouvelle, ouvert, projetRetire, relire, retiree, suivre, voisin } from '../public/onglets.mjs';
+import { CLE, apres, ongletDuTour, selonLesTours, selonLeTour, sortie, aller, deplacee, depart, fermer, garder, nouvelle, ouvert, projetRetire, relire, retiree, suivre, voisin } from '../public/onglets.mjs';
 
 const ids = etat => etat.liste.map(onglet => onglet.id);
 const montre = etat => ouvert(etat).id;
@@ -78,7 +78,7 @@ test('gardés au redémarrage, et relus sans rien croire de ce qui est gardé', 
     assert.equal(relire({ getItem: () => abime }), null, abime);
   // Deux fois la même conversation : une seule ; l'ouvert perdu : le premier.
   memoire.set(CLE, JSON.stringify({ liste: [{ cle: 'x', id: 'a' }, { cle: 'y', id: 'a' }, { cle: 'z', id: null }], ouvert: 'q' }));
-  assert.deepEqual(relire(stockage), { liste: [{ cle: 'x', id: 'a', projet: 'inbox' }, { cle: 'z', id: null, projet: 'inbox' }], ouvert: 'x' });
+  assert.deepEqual(relire(stockage), { liste: [{ cle: 'x', id: 'a', projet: 'inbox', vue: null }, { cle: 'z', id: null, projet: 'inbox', vue: null }], ouvert: 'x' });
   assert.equal(relire({ getItem: () => { throw new Error('refusé'); } }), null);
 });
 
@@ -119,4 +119,23 @@ test('fini pendant que son onglet n’est pas ouvert : pas encore vu ; un tour q
   assert.equal(apres({ attend: true }, selonLeTour('fini'), false).nonVu, true);
   assert.equal(apres({}, selonLeTour('fini'), false).nonVu, undefined);
   assert.deepEqual(apres({ travaille: true }, { travaille: false, rate: true }, false), { travaille: false, rate: true, nonVu: true });
+});
+
+test('(sous-agents, § 8.3) les signes d’un onglet viennent de tous ses tours, rangés sous sa conversation principale', () => {
+  assert.deepEqual(selonLesTours([]), { travaille: false, attend: false });
+  assert.deepEqual(selonLesTours(['fini', 'outil']), { travaille: true, attend: false });
+  assert.deepEqual(selonLesTours(['attente', 'fini']), { travaille: false, attend: true });
+  assert.deepEqual(selonLesTours(['attente', 'modele']), { travaille: true, attend: true });
+  assert.equal(ongletDuTour({ conversationId: 'c' }), 'c');
+  assert.equal(ongletDuTour({ conversationId: 'sous', parent: 'c' }), 'c');
+  assert.equal(ongletDuTour({}), null);
+});
+
+test('(sous-agents, § 8.3) un onglet garde { conversation, vue } ; vue vide aujourd’hui, gardée au redémarrage', () => {
+  const memoire = new Map(),
+    stockage = { getItem: cle => memoire.get(cle) ?? null, setItem: (cle, valeur) => memoire.set(cle, valeur) };
+  const etat = suivre(depart('p1'), { id: 'a', projet: 'p1', cree: true });
+  assert.equal(etat.liste[0].vue, null);
+  garder(etat, stockage);
+  assert.equal(relire(stockage).liste[0].vue, null);
 });

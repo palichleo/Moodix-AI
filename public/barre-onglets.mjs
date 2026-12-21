@@ -7,7 +7,7 @@
  * #conversation-title, que la page tient à jour ; il passe d'un onglet à l'autre. Les autres onglets disent le nom que
  * l'historique leur connaît.
  */
-import { aller, apres, deplacee, depart, fermer, garder, nouvelle, ouvert, projetRetire, relire, retiree, selonLeTour, sortie, suivre, voisin } from './onglets.mjs';
+import { aller, apres, deplacee, depart, fermer, garder, nouvelle, ongletDuTour, ouvert, projetRetire, relire, retiree, selonLesTours, sortie, suivre, voisin } from './onglets.mjs';
 import { projectLabel } from './project-navigation.mjs';
 
 export const NOUVELLE = 'Nouvelle conversation';
@@ -79,6 +79,8 @@ export function setupTabs({
       dessiner();
     };
   // Rien n'est gardé avant que la liste gardée ait été relue (au lancement, la page se dessine avant de la relire).
+  // Les tours vus de chaque conversation principale : leur dernier état, par tour.
+  const toursDe = new Map();
   let relus = false,
     lue = false,
     job = null,
@@ -195,6 +197,9 @@ export function setupTabs({
   return {
     /** La page a changé de conversation, ou elle a été créée, renommée, déplacée : l'onglet ouvert la suit. */
     sync() {
+      // Jamais d'onglet pour une conversation qui a un parent (un sous-agent) : la page la montrera dans l'onglet de sa
+      // conversation principale (`vue`).
+      if (state.conversationId && (state.historyItems || []).some(item => item.id === state.conversationId && item.parent)) return;
       const id = state.conversationId || null,
         cree = Boolean(id) && state.createdHere === id;
       // Vu : son petit carré s'en va.
@@ -209,9 +214,14 @@ export function setupTabs({
      * conversation ; une prise faite, la vignette relue (`prises`).
      */
     suivre(fil, prises = () => {}) {
+      // Chaque tour par son identifiant, rangé sous l'onglet de sa conversation principale : plusieurs à la fois, ceux
+      // que la page n'a pas lancés aussi (un message en attente qui part seul).
       fil.ecouter('tour', evenement => {
-        if (evenement?.quoi !== 'etat' || !evenement.conversationId) return;
-        noter(evenement.conversationId, selonLeTour(evenement.etat));
+        const onglet = ongletDuTour(evenement);
+        if (evenement?.quoi !== 'etat' || !onglet) return;
+        const tours = (toursDe.get(onglet) ?? new Map()).set(evenement.id ?? evenement.conversationId, evenement.etat);
+        toursDe.set(onglet, tours);
+        noter(onglet, selonLesTours(tours.values()));
       });
       // (Le fil dit une prise changée par le serveur ; une prise faite, c'est la fin de sa création : `statut`.)
       relirePrises = prises;
@@ -241,7 +251,8 @@ export function setupTabs({
       relus = false;
       lue = true;
       if (!garde) return false;
-      const connues = new Map((state.historyItems || []).map(item => [item.id, item]));
+      // Ce que le serveur connaît encore, et seulement les conversations principales.
+      const connues = new Map((state.historyItems || []).filter(item => !item.parent).map(item => [item.id, item]));
       let repris = { ...garde, liste: garde.liste.filter(onglet => !onglet.id || connues.has(onglet.id)) };
       repris.liste = repris.liste.map(onglet => (onglet.id ? { ...onglet, projet: connues.get(onglet.id).projectId || 'inbox' } : onglet));
       if (!repris.liste.length) return false;
