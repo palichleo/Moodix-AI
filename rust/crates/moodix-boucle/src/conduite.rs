@@ -66,7 +66,7 @@ pub trait Modeles: Send + Sync {
     /// Les lieux qu'une réponse tient dans la file de travail.
     fn lieux_d_une_reponse(&self) -> Vec<(Lieu, Acces)>;
     /// Les outils d'agent d'un tour dans le projet `projet`, quand la capacité Agent est allumée : sur son
-    /// Workspace, leurs résultats à la taille de la fenêtre du modèle choisi. Rien : éteinte (par défaut).
+    /// Workspace, leurs résultats à la taille de la fenêtre du modèle choisi. Rien : éteinte (le défaut de ce trait, pour les essais).
     fn agent<'a>(&'a self, _projet: &'a str) -> BoxFuture<'a, Result<Option<Boite>, Probleme>> {
         Box::pin(async { Ok(None) })
     }

@@ -104,11 +104,11 @@ async fn le_workspace_d_un_projet_se_choisit_se_garde_et_se_retire() {
         .as_str()
         .unwrap()
         .to_string();
-    // Pas de Workspace au début : l'agent travaillerait sur tout l'ordinateur. La capacité est éteinte.
+    // Pas de Workspace au début : l'agent travaille sur tout l'ordinateur. La capacité est allumée par défaut.
     let vue = lire(&lance, &format!("/api/agent?project={projet}")).await.json();
     assert_eq!(
         vue,
-        json!({"agent": false, "creation": true, "workspace": null, "accords": "demander", "retenus": [], "avertis": []})
+        json!({"agent": true, "creation": true, "workspace": null, "accords": "demander", "retenus": [], "avertis": []})
     );
     let choisi = poster(
         &lance,
@@ -233,11 +233,11 @@ async fn une_reponse_d_accord_mal_formee_est_refusee_avant_d_aller_au_tour() {
 async fn creation_et_agent_s_allument_seuls_et_l_une_des_deux_reste_toujours() {
     let donnees = tempfile::tempdir().unwrap();
     let (lance, _public) = lancer_sur(donnees.path()).await;
-    // Par défaut : la Création allumée, l'Agent éteint.
+    // Par défaut : la Création et l'Agent allumés.
     let vue = lire(&lance, "/api/agent").await.json();
     assert_eq!(
         (vue["creation"].clone(), vue["agent"].clone()),
-        (json!(true), json!(false))
+        (json!(true), json!(true))
     );
     let vue = poster(&lance, "/api/agent/settings", json!({"agent": true}))
         .await
@@ -264,6 +264,8 @@ async fn creation_et_agent_s_allument_seuls_et_l_une_des_deux_reste_toujours() {
         (vue["creation"].clone(), vue["agent"].clone()),
         (json!(true), json!(false))
     );
+    // Éteint par l'utilisateur, l'Agent le reste (seul le défaut a changé).
+    assert_eq!(lire(&lance, "/api/agent").await.json()["agent"], false);
     // Le coût de l'Agent est estimé sur ses outils et ses consignes ; celui de la Création, sans modèle choisi, n'est
     // pas calculable ici.
     let couts = lire(&lance, "/api/agent/couts").await.json();

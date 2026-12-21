@@ -1,4 +1,4 @@
-//! La capacité Agent vue du serveur : son réglage (`agent`, éteinte tant qu'il n'est pas écrit), le Workspace du projet
+//! La capacité Agent vue du serveur : son réglage (`agent`, allumée tant que l'utilisateur ne l'a pas éteinte), le Workspace du projet
 //! (`moodix_store::projets::workspace`, partagé par ses conversations), et la boîte d'outils d'un tour, ses résultats à
 //! la taille de la fenêtre du modèle choisi. Sans Workspace, l'agent travaille sur tout l'ordinateur : toute écriture et
 //! toute commande demandent alors un accord.
@@ -18,9 +18,10 @@ use moodix_store::reglages::{self, Cle};
 
 use crate::etat::{Etat, Interieur};
 
-/// La capacité Agent est allumée : `{"allume": true}` dans le réglage `agent`.
+/// La capacité Agent est allumée : sauf `{"allume": false}` dans le réglage `agent`, écrit quand l'utilisateur l'éteint
+/// (allumée par défaut depuis le 21/12, à côté de la Création ; celui qui l'avait éteinte la garde éteinte).
 pub(crate) fn allumee(reglage: Option<&Value>) -> bool {
-    reglage.and_then(|reglage| reglage.get("allume")) == Some(&Value::Bool(true))
+    reglage.and_then(|reglage| reglage.get("allume")) != Some(&Value::Bool(false))
 }
 
 /// La capacité Création est allumée : sauf `{"creation": false}` dans le réglage `agent` (allumée par défaut).
@@ -98,12 +99,15 @@ mod essais {
     use serde_json::json;
 
     #[test]
-    fn eteinte_tant_que_le_reglage_ne_l_allume_pas() {
-        assert!(!allumee(None));
-        assert!(!allumee(Some(&json!({}))));
-        assert!(!allumee(Some(&json!({"allume": false}))));
-        assert!(!allumee(Some(&json!({"allume": "oui"}))));
+    fn allumee_tant_que_l_utilisateur_ne_l_a_pas_eteinte() {
+        // Jamais écrit, ou écrit sans l'interrupteur (les accords seuls) : allumée.
+        assert!(allumee(None));
+        assert!(allumee(Some(&json!({}))));
+        assert!(allumee(Some(&json!({"accords": "demander"}))));
         assert!(allumee(Some(&json!({"allume": true}))));
+        // Éteinte par l'utilisateur : elle le reste.
+        assert!(!allumee(Some(&json!({"allume": false}))));
+        assert!(!allumee(Some(&json!({"allume": false, "accords": "tout"}))));
         // La Création, elle, est allumée tant qu'elle n'est pas éteinte exprès.
         assert!(creation_allumee(None));
         assert!(creation_allumee(Some(&json!({"allume": true}))));

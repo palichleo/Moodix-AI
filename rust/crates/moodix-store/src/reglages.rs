@@ -47,7 +47,7 @@ pub enum Cle {
     Voix,
     /// Les modèles de chat distants (remote-llms.json) : les connexions et celle du chat, jamais leurs clés.
     Distants,
-    /// La capacité Agent (agent.json) : allumée ou non (éteinte s'il n'est pas écrit). Le Workspace est gardé avec
+    /// La capacité Agent (agent.json) : allumée ou non (allumée s'il n'est pas écrit). Le Workspace est gardé avec
     /// son projet (`projets::workspace`).
     Agent,
 }
