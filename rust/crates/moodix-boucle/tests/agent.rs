@@ -1065,10 +1065,13 @@ async fn apres_une_creation_ratee(allume: bool) -> (Monde, Vec<String>, Vec<Stri
 
 #[tokio::test(flavor = "multi_thread")]
 async fn apres_une_creation_ratee_l_agent_garde_ses_outils_et_perd_ceux_de_la_creation() {
-    let (_monde, avant, apres) = apres_une_creation_ratee(true).await;
+    let (monde, avant, apres) = apres_une_creation_ratee(true).await;
     assert!(avant.iter().any(|nom| nom == "create_image"), "{avant:?}");
     assert!(avant.iter().any(|nom| nom == "shell"), "{avant:?}");
     assert_eq!(apres, ["read", "glob", "grep", "edit", "write", "shell", "todowrite"]);
+    // La note dit que les outils de création sont partis et que les autres restent, jamais « aucun outil ».
+    let note = note_de_l_echec(&monde);
+    assert_eq!(note, moodix_agent::textes::consignes().echec_agent);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1081,6 +1084,26 @@ async fn apres_une_creation_ratee_sans_l_agent_tous_les_outils_partent_comme_ava
     );
     assert!(apres.is_empty(), "{apres:?}");
     assert!(monde.modele.recus.lock().unwrap()[1].get("tools").is_none());
+    assert_eq!(note_de_l_echec(&monde), moodix_agent::textes::consignes().echec);
+}
+
+/// La note que le modèle lit dans le résultat de la création ratée, à sa réponse suivante.
+fn note_de_l_echec(monde: &Monde) -> String {
+    let recus = monde.modele.recus.lock().unwrap();
+    let resultat = recus[1]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .rev()
+        .find(|m| m["role"] == "tool")
+        .unwrap()["content"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    serde_json::from_str::<Value>(&resultat).unwrap()["note"]
+        .as_str()
+        .unwrap()
+        .to_string()
 }
 
 /// Un plan de deux étapes, `etats` dans l'ordre (`pending`, `in_progress`, `completed`).

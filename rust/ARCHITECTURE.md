@@ -362,8 +362,10 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
   relancer seule pourrait coûter), à la limite des créations du message, et les lectures d'images après une lecture
   ratée (le budget d'images, à venir). L'Agent allumé, après une création ratée ou arrêtée et à la limite des
   créations, seuls les outils de création partent (`Compteurs::creations`, `agentTools` dans la demande) : ceux de
-  l'agent restent. La consigne `echec`, mesurée, dit encore « Aucun outil n'est disponible » : à mesurer avant de la
-  changer pour l'Agent.
+  l'agent restent. Le résultat d'une création qui n'a rien produit le dit au modèle : `echec` (« Aucun outil n'est
+  disponible… ») l'Agent éteint, `echec_agent` (les outils de création partis, les autres restent) l'Agent allumé ;
+  les deux deviennent `echec_passe` après un nouveau message. `echec_agent` n'est pas passé par le banc : Léo
+  l'essaie lui-même.
 
 ## 8. Erreurs, journal, arrêt, instance
 

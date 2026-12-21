@@ -27,7 +27,10 @@ pub struct Consignes {
     /// Les mots à écrire au-dessus de la carte d'une vidéo (cardBrief, studioBrief de lib/video-brief.mjs).
     pub carte: String,
     pub studio: String,
+    /// Après une création qui n'a rien produit, l'Agent éteint : plus aucun outil pour ce message.
     pub echec: String,
+    /// La même chose l'Agent allumé : seuls les outils de création sont partis, ceux de l'agent restent.
+    pub echec_agent: String,
     pub echec_passe: String,
     pub copies_passees: String,
     pub sans_reponse: String,

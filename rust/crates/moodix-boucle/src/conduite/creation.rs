@@ -766,7 +766,7 @@ impl Conduite {
         let Some(fiche) = fini.get("record").filter(|r| r.is_object()).cloned() else {
             let erreur = texte(&fini, "error");
             return Ok(Issue {
-                contenu: mots::echouee(&erreur),
+                contenu: mots::echouee(&erreur, self.agent.is_some()),
                 echouee: true,
                 erreur,
                 ..Issue::default()

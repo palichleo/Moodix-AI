@@ -49,7 +49,8 @@ fn mots(contenu: Option<&Value>) -> String {
 /// (`settledNotes`).
 pub fn notes_passees(messages: &[Value]) -> Vec<Value> {
     let dernier = messages.iter().rposition(ecrit_par_l_utilisateur);
-    let maintenant = dans_json(&consignes().echec);
+    // L'une ou l'autre note d'un échec, selon que l'Agent était allumé.
+    let maintenant = [dans_json(&consignes().echec), dans_json(&consignes().echec_agent)];
     let passe = dans_json(&consignes().echec_passe);
     messages
         .iter()
@@ -58,10 +59,11 @@ pub fn notes_passees(messages: &[Value]) -> Vec<Value> {
             let avant = dernier.is_some_and(|dernier| rang < dernier);
             if avant
                 && role_est(message, "tool")
-                && let Some(contenu) = texte(Some(message), "content").filter(|c| c.contains(&maintenant))
+                && let Some(contenu) = texte(Some(message), "content")
+                && let Some(note) = maintenant.iter().find(|note| contenu.contains(note.as_str()))
             {
                 let mut nouveau = message.as_object().cloned().unwrap_or_default();
-                nouveau.insert("content".into(), json!(contenu.replacen(&maintenant, &passe, 1)));
+                nouveau.insert("content".into(), json!(contenu.replacen(note.as_str(), &passe, 1)));
                 return Value::Object(nouveau);
             }
             if avant
@@ -176,3 +178,6 @@ pub fn messages_de_la_page(
     tous.extend(notes_passees(messages));
     tous
 }
+
+#[cfg(test)]
+mod essais;

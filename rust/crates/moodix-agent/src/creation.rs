@@ -61,9 +61,15 @@ pub fn arretee() -> String {
     moodix_core::json::ecrire(&json!({"status": "cancelled", "message": ARRETEE}))
 }
 
-/// Une génération qui n'a rien produit (`follow`, sans prise).
-pub fn echouee(erreur: &str) -> String {
-    moodix_core::json::ecrire(&json!({"status": "error", "message": erreur, "note": consignes().echec}))
+/// Une génération qui n'a rien produit (`follow`, sans prise). `agent` : la capacité Agent allumée, dont les outils
+/// restent offerts après l'échec ; la note le dit au modèle au lieu de lui dire qu'il n'a plus aucun outil.
+pub fn echouee(erreur: &str, agent: bool) -> String {
+    let note = if agent {
+        &consignes().echec_agent
+    } else {
+        &consignes().echec
+    };
+    moodix_core::json::ecrire(&json!({"status": "error", "message": erreur, "note": note}))
 }
 
 /// Une erreur dite telle quelle (`{ status: 'error', message }`).
