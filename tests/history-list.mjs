@@ -78,7 +78,6 @@ class Element {
 const walk = element => [element, ...element.children.flatMap(walk)];
 const find = (element, className) => walk(element).find(item => item.className === className);
 /** « Nouvelle conversation », at the foot of the panel. */
-const newTalk = panel => walk(panel).filter(element => element.className === 'thread-new')[1];
 function fixture(t, patch = {}) {
   const previous = globalThis.document,
     previousWindow = globalThis.window,
@@ -138,6 +137,8 @@ function fixture(t, patch = {}) {
     },
     openConversation: id => calls.push(['open', id]),
     newConversation: id => calls.push(['new', id]),
+    // (21/12) The « + » of a project: a new tab in it.
+    newTab: id => calls.push(['tab', id]),
     removeConversation: item => calls.push(['delete', item.id]),
     setTitle: title => calls.push(['title', title]),
   });
@@ -151,16 +152,20 @@ function fixture(t, patch = {}) {
   };
   /** The small window of a wheel (« Renommer ou déplacer »). */
   const pop = () => menus.filter(element => element.className === 'thread-pop').at(-1);
-  /** The lines of a column of the panel (`is-projects`, `is-talks`): their name, their button, their tools. */
-  const rows = (panel, column) =>
-    walk(walk(panel).find(element => element.className === 'thread-column ' + column))
-      .filter(element => /^thread-row(\s|$)/.test(element.className))
+  /**
+   * (21/12, one column) The lines of the panel: its projects (`is-projects`) or its conversations (`is-talks`), in its
+   * one list: their name (a conversation: its own, after « Projet / »), their button, their tools.
+   */
+  const rows = (panel, kind) =>
+    walk(panel)
+      .filter(element => /^thread-row(\s|$)/.test(element.className) && element.className.includes(kind === 'is-projects' ? 'is-project' : 'is-talk'))
       .map(row => {
         const pick = walk(row).find(element => /^thread-row-pick/.test(element.className));
         return {
           row,
           pick,
-          name: walk(row).find(element => /^thread-row-name/.test(element.className))?.textContent,
+          name: (walk(row).find(element => element.className === 'thread-row-talk') ?? walk(row).find(element => /^thread-row-name/.test(element.className)))?.textContent,
+          project: walk(row).find(element => element.className === 'thread-row-project')?.textContent,
           field: walk(row).find(element => element.className === 'thread-field'),
           tool: label => walk(row).find(element => element.attributes?.['aria-label'] === label),
           current: /\bis-on\b/.test(pick?.className ?? ''),
@@ -168,19 +173,20 @@ function fixture(t, patch = {}) {
       });
   return { ui, state, $, calls, open, rows, pop, menus };
 }
-test('(0.6.937) the panel of the bar: the projects at the left, the conversations of the one of the page at the right, the open one chosen; tools under the pointer, none for « Tous les projets » and « Projet par défaut »', async t => {
+test('(21/12) the panel in one column: each project a head, the default first; the project of the open tab open, its conversations « Projet / Conversation », the open one lit; tools under the pointer, none for the default project', async t => {
   const { calls, open, rows } = fixture(t);
   const panel = open();
   assert.deepEqual(
-    rows(panel, 'is-projects').map(row => [row.name, row.current, !!row.tool('Renommer'), !!row.tool('Supprimer')]),
+    rows(panel, 'is-projects').map(row => [row.name, row.row.className.includes('is-open'), !!row.tool('Renommer'), !!row.tool('Supprimer')]),
     [
-      ['Tous les projets', false, false, false],
       ['Projet par défaut', false, false, false],
       ['A project', true, true, true],
     ],
   );
-  assert.equal(walk(panel).find(element => element.className === 'thread-title' && element.textContent.startsWith('Conversations')).textContent, 'Conversations de A project');
+  // Each head its « + », the default project too.
+  assert.deepEqual(rows(panel, 'is-projects').map(row => !!row.tool('Nouvelle conversation dans ' + row.name)), [true, true]);
   const talks = rows(panel, 'is-talks');
+  assert.deepEqual(talks.map(row => row.project), ['A project', 'A project']);
   assert.deepEqual(
     talks.map(row => [row.name, row.current, !!row.tool('Renommer ou déplacer'), !!row.tool('Supprimer')]),
     [
@@ -211,30 +217,28 @@ test('history disabled still shows the current unsaved conversation only in its 
     [['Current conversation', true, false, false]],
   );
 });
-test('a project pressed shows its conversations, the panel open; « Nouvelle conversation » begins one there, the conversation begun staying where it is', t => {
+test('a project head opens or closes, several open at once; its « + » asks a new tab in it and closes the panel', t => {
   const { calls, open, rows, $ } = fixture(t);
-  const panel = open();
-  rows(panel, 'is-projects')
-    .find(row => row.name === 'Projet par défaut')
-    .pick.onclick();
+  const panel = open(),
+    head = name => rows(panel, 'is-projects').find(row => row.name === name);
+  head('Projet par défaut').pick.onclick();
   assert.equal(panel.removed, undefined);
-  assert.equal(walk(panel).find(element => element.className === 'thread-title' && element.textContent.startsWith('Conversations')).textContent, 'Conversations de Projet par défaut');
-  assert.deepEqual([rows(panel, 'is-talks'), find(panel, 'thread-empty').hidden], [[], false]);
+  assert.deepEqual([head('Projet par défaut').row.className.includes('is-open'), head('A project').row.className.includes('is-open')], [true, true]);
+  head('A project').pick.onclick();
+  assert.deepEqual(rows(panel, 'is-talks'), []);
   assert.equal($('thread-project-name').textContent, 'A project');
-  newTalk(panel).onclick();
-  assert.deepEqual(calls, [['new', 'inbox']]);
+  head('Projet par défaut').tool('Nouvelle conversation dans Projet par défaut').onclick();
+  assert.deepEqual(calls, [['tab', 'inbox']]);
   assert.equal(panel.removed, true);
 });
-test('a conversation not begun goes into the project where « Nouvelle conversation » is pressed, its draft kept, nothing saved', t => {
-  const { calls, open, rows, state, $ } = fixture(t, { conversationId: null, messages: [], historyItems: [] });
-  const panel = open();
-  rows(panel, 'is-projects')
+test('the « + » of a project leaves the page as it is: the tabs open the new conversation, nothing saved', t => {
+  const { calls, open, rows, state } = fixture(t, { conversationId: null, messages: [], historyItems: [] });
+  rows(open(), 'is-projects')
     .find(row => row.name === 'Projet par défaut')
-    .pick.onclick();
-  newTalk(panel).onclick();
-  assert.equal(state.projectId, 'inbox');
-  assert.equal($('thread-project-name').textContent, 'Projet par défaut');
-  assert.deepEqual(calls, []);
+    .tool('Nouvelle conversation dans Projet par défaut')
+    .onclick();
+  assert.equal(state.projectId, 'project');
+  assert.deepEqual(calls, [['tab', 'inbox']]);
 });
 test('a saved conversation is renamed or moved in the small window of its wheel: one request each, the open one renamed at once', async t => {
   const { calls, open, rows, pop, state } = fixture(t);
@@ -343,7 +347,7 @@ test('unknown old project associations stay visible in the default group and sor
   assert.equal(items[0].id, 'old');
 });
 
-test('opening or saving an older conversation keeps the order of the panel and of the projects', t => {
+test('(21/12, décision 18) the conversations by their last activity; opening an older one keeps the order of the projects', t => {
   const newer = { id: 'new', title: 'New', projectId: 'project', createdAt: '2026-11-08', updatedAt: '2026-11-08' },
     older = { id: 'old', title: 'Old', projectId: 'project', createdAt: '2026-11-07', updatedAt: '2026-11-07' };
   const { ui, state, calls, open, rows } = fixture(t, { conversationId: newer.id, historyItems: [newer, older] });
@@ -363,8 +367,8 @@ test('opening or saving an older conversation keeps the order of the panel and o
   assert.deepEqual(
     rows(again, 'is-talks').map(row => [row.name, row.current]),
     [
-      ['New', false],
       ['Old', true],
+      ['New', false],
     ],
   );
   assert.deepEqual(
@@ -408,11 +412,12 @@ test('a conversation not begun is not listed: « Nouvelle conversation » is tha
   $('conversation-title').textContent = 'Nouvelle conversation';
   const panel = open();
   assert.deepEqual(rows(panel, 'is-talks'), []);
+  // Its project is there, open, empty; « Aucune conversation » only when a search finds none.
   const empty = find(panel, 'thread-empty');
-  assert.deepEqual([empty.textContent, empty.hidden], ['Aucune conversation', false]);
+  assert.deepEqual([empty.textContent, empty.hidden], ['Aucune conversation', true]);
 });
 
-test('the search of the panel finds a project or a conversation by its words, case and accents aside', t => {
+test('the search of the panel finds only conversations, by their words, case and accents aside: their projects open, with them alone', t => {
   const items = [
     { id: 'a', title: 'Renard sous la neige', projectId: 'project', createdAt: '2026-11-08' },
     { id: 'b', title: 'Été à la plage', projectId: 'project', createdAt: '2026-11-07' },
@@ -420,20 +425,20 @@ test('the search of the panel finds a project or a conversation by its words, ca
   const { open, rows } = fixture(t, { conversationId: 'a', historyItems: items });
   const panel = open(),
     field = find(panel, 'thread-search-words');
-  assert.equal(field.placeholder, 'Chercher un projet ou une conversation');
+  assert.equal(field.placeholder, 'Chercher une conversation');
   field.value = 'ete';
   field.oninput();
-  // « Tous les projets » stays; the other projects as their names say.
   assert.deepEqual(
     [rows(panel, 'is-projects').map(row => row.name), rows(panel, 'is-talks').map(row => row.name)],
-    [['Tous les projets'], ['Été à la plage']],
+    [['A project'], ['Été à la plage']],
   );
   field.value = ' PLAGE ';
   field.oninput();
   assert.deepEqual(rows(panel, 'is-talks').map(row => row.name), ['Été à la plage']);
+  // The name of a project finds nothing: the search is for conversations.
   field.value = 'project';
   field.oninput();
-  assert.deepEqual(rows(panel, 'is-projects').map(row => row.name), ['Tous les projets', 'A project']);
+  assert.deepEqual(rows(panel, 'is-projects'), []);
   field.value = 'chat';
   field.oninput();
   assert.equal(find(panel, 'thread-empty').hidden, false);
@@ -514,7 +519,7 @@ test('the Pellicule keeps the current messages and draft', async () => {
 });
 
 // With the Pellicule attached, the fil heads it (tests/library.mjs).
-test('in the Pellicule without the choice of the Archives, the panel is theirs; the unsaved conversation is still there, not said open', t => {
+test('(21/12) in the Archives the panel is the same: the conversation of the open tab lit, a click opens it', t => {
   const { $, calls, open, rows } = fixture(t, {
     view: 'library',
     conversationId: null,
@@ -523,7 +528,7 @@ test('in the Pellicule without the choice of the Archives, the panel is theirs; 
     saveHistory: false,
   });
   const [row] = rows(open(), 'is-talks');
-  assert.equal(row.current, false);
+  assert.equal(row.current, true);
   row.pick.onclick();
   assert.deepEqual(calls, [['open', null]]);
 });
@@ -826,26 +831,26 @@ test('a renamed project keeps its place; the panel lists the projects the newest
   // Without takes, the newest made first.
   assert.deepEqual(
     rows(panel, 'is-projects').map(row => row.name),
-    ['Tous les projets', 'Projet par défaut', 'Charlie', 'Bravo', 'Alpha 2'],
+    ['Projet par défaut', 'Charlie', 'Bravo', 'Alpha 2'],
   );
 });
 
-test('a project made in the panel is the one of the page: the conversation begun stays, a new one starts in it', async t => {
+test('« + Nouveau projet », fixed at the foot: its field and « Créer » in its place; the project made is in the list, open, empty, the page as it was', async t => {
   const { calls, state, open, rows } = fixture(t);
   const panel = open();
   walk(panel)
     .find(element => element.className === 'thread-new')
     .onclick();
-  const field = rows(panel, 'is-projects').find(row => row.field).field;
-  assert.equal(field.attributes['aria-label'], 'Nom du nouveau projet');
+  const foot = find(panel, 'thread-foot'),
+    field = walk(foot).find(element => element.className === 'thread-field');
+  assert.deepEqual([field.attributes['aria-label'], field.placeholder, find(foot, 'thread-make').textContent], ['Nom du projet', 'Nom du projet', 'Créer']);
   field.value = 'A new idea';
   field.onkeydown({ key: 'Enter', preventDefault() {} });
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.ok(state.projects.some(item => item.name === 'A new idea'));
-  assert.deepEqual(calls.slice(-2), [
-    ['projects/save', { name: 'A new idea' }],
-    ['new', 'created'],
-  ]);
+  assert.deepEqual(calls, [['projects/save', { name: 'A new idea' }]]);
+  assert.equal(rows(panel, 'is-projects').find(row => row.name === 'A new idea')?.row.className.includes('is-open'), true);
+  assert.equal(state.projectId, 'project');
 });
 
 // The requests of the page, with what serverRestarted needs: the answers of a server started again.

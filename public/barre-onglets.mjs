@@ -257,7 +257,14 @@ export function setupTabs({
     },
     /** Ctrl+Tab, Ctrl+Maj+Tab ; Ctrl+T ; Ctrl+W. */
     voisin: pas => libre() && etat.liste.length > 1 && ((etat = voisin(etat, pas)), montrer(ouvert(etat))),
-    nouvel: () => plus.onclick(),
+    /** Ctrl+T ; le « + » d'un projet du panneau (`projet`). */
+    nouvel(projet) {
+      if (!libre()) return;
+      etat = projet ? nouvelle(etat, projet) : nouvelle(etat);
+      montrer(ouvert(etat));
+    },
+    /** Ce qui sort d'une conversation, comme dans son onglet (le panneau des projets). */
+    sortieDe: id => sortir({ id }),
     fermerOuvert: () => clore(etat.ouvert),
     /** Une conversation supprimée perd son onglet (null : toutes) ; déplacée, il la suit. */
     retiree(id) {

@@ -5554,6 +5554,8 @@ const projectUI = setupProjectNavigation({
   },
   onBusy: () => updateControls(),
   onRender: () => tabsUI?.sync(),
+  newTab: project => tabsUI.nouvel(project),
+  outOf: id => tabsUI.sortieDe(id),
 });
 tabsUI = setupTabs({
   $,
@@ -5561,7 +5563,8 @@ tabsUI = setupTabs({
   node,
   // In the face where one is (the Archives: the one before them).
   ouvrir: id => requestSettingsClose(() => loadConversation(id)),
-  commencer: project => requestSettingsClose(() => newConversation(project)),
+  // (From the Archives: the Chat, the face of a new conversation, as the « + » of the Archives did.)
+  commencer: project => requestSettingsClose(() => (state.view === 'library' ? goHome(project) : newConversation(project))),
   libre: () => !projectUI.held() && !state.loadingHistory && !state.studio?.settingUp?.(),
   vignette: id => projectUI.lastPicture(id),
 });

@@ -1722,24 +1722,37 @@ try {
   const view = name => () => js(`document.body.dataset.view === ${JSON.stringify(name)}`);
   const dialog = name => () => js(`[...document.querySelectorAll('dialog[open]')].map(d => d.id).includes(${JSON.stringify(name)})`);
   const noDialog = () => js(`!document.querySelector('dialog[open]')`);
-  // (0.6.937) The panel of the bar (thread-panel.mjs): the pastille opens it; a conversation of the project shown, a
-  // project, « Nouvelle conversation » pressed there.
+  // (21/12) The panel of the projects (thread-panel.mjs), one column: the folder opens it; a conversation (every project
+  // opened first: it is under the head of its own), a project opened, the « + » of a project.
   const panelOpen = () => js(`!!document.querySelector('.thread-panel')`);
   const panelClosed = () => js(`!document.querySelector('.thread-panel')`);
   const openPanel = async () => (await panelOpen()) || ((await click('#thread-pill')) && (await until(panelOpen, 2000)) === true);
   const pressIn = (column, test) =>
     js(`(() => {
-      const pick = [...document.querySelectorAll('.thread-panel .thread-column.${column} .thread-row-pick')]
-        .find(item => (${test})(item.querySelector('[class^="thread-row-name"]')?.textContent.trim() ?? ''));
-      pick?.click();
+      const kind = ${JSON.stringify(column)} === 'is-projects' ? 'is-project' : 'is-talk';
+      if (kind === 'is-talk')
+        for (const head of document.querySelectorAll('.thread-panel .thread-row.is-project:not(.is-open) > .thread-head')) head.click();
+      const pick = [...document.querySelectorAll('.thread-panel .thread-row.' + kind + ' > .thread-row-pick')]
+        .find(item => (${test})((item.querySelector('.thread-row-talk') ?? item.querySelector('[class^="thread-row-name"]'))?.textContent.trim() ?? ''));
+      // A project already open stays open.
+      if (pick && !(kind === 'is-project' && pick.parentElement.classList.contains('is-open'))) pick.click();
       return Boolean(pick);
     })()`);
   /** A conversation of the project shown, by words of its name: it opens, the panel closes. */
   const talkInPanel = async words => (await openPanel()) && pressIn('is-talks', `name => name.includes(${JSON.stringify(words)})`);
-  /** A project by the start of its name: its conversations at the right, the panel open. */
+  /** A project by the start of its name: open, its conversations under it, the panel open. */
   const projectInPanel = async name => (await openPanel()) && pressIn('is-projects', `shown => shown.startsWith(${JSON.stringify(name)})`);
-  /** « Nouvelle conversation », in the project shown by the panel. */
-  const newTalk = async () => (await openPanel()) && click('.thread-panel .thread-foot .thread-new:last-child');
+  /** (21/12) A new conversation in the project of the open tab: the « + » of the tabs (its empty tab, if it has one). */
+  const newTalk = () => click('#tab-new');
+  /** The « + » of a project, by the start of its name: a new conversation in it, in a new tab, the panel closed. */
+  const newTalkIn = async name =>
+    (await openPanel()) &&
+    js(`(() => {
+      const head = [...document.querySelectorAll('.thread-panel .thread-row.is-project')]
+        .find(row => row.querySelector('.thread-row-name')?.textContent.trim().startsWith(${JSON.stringify(name)}));
+      head?.querySelector('.thread-add')?.click();
+      return Boolean(head);
+    })()`);
   /** A key as a person presses it (its character too: a button takes Espace from it). */
   const press = async (name, code, keyCode, text) => {
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: name, code, windowsVirtualKeyCode: keyCode, ...(text ? { text, unmodifiedText: text } : {}) });
@@ -3758,13 +3771,8 @@ try {
     // there; FORMAT in three rows of chips at most, one without a take paler; « Tout remettre » puts everything back.
     // (0.6.937, maquette « la barre du haut ») The projects and their conversations are chosen in the panel of the bar.
     const lineOf = (section, value) => `#library-sections [data-section="${section}"] [data-value="${value}"]`,
-      /** A project shown alone, pressed in the panel of the bar (closed after). */
-      pickProject = async value => {
-        if (!(await openPanel())) return false;
-        const done = await click(`.thread-panel .thread-row[data-key="p:${value}"] > .thread-row-pick`);
-        await key('Escape', 'Escape', 27);
-        return done;
-      },
+      /** (21/12) A project shown alone, chosen in PROJETS of the filters. */
+      pickProject = value => click(lineOf('projects', value)),
       panelSeen = `(() => {
         const view = document.getElementById('library-view').getBoundingClientRect(),
           box = document.getElementById('library-filters'),
@@ -3777,17 +3785,16 @@ try {
             '#library-sections [data-section="' + section + '"] [data-value="' + value + '"] .library-choice-count',
           )?.textContent ?? null,
           chips = [...document.querySelectorAll('#library-sections [data-section="formats"] .library-chip')],
-          empty = chips.find(chip => chip.classList.contains('is-empty')),
-          project = document.getElementById('library-project-name').textContent;
+          empty = chips.find(chip => chip.classList.contains('is-empty'));
         return JSON.stringify({
           place: [panel.left - view.left, panel.width, view.bottom - panel.bottom, grid.left - panel.right]
             .map(Math.round),
           width: Math.round(Math.min(288, Math.max(216, 132 + view.width * 0.08))),
           radius: getComputedStyle(box).borderTopLeftRadius,
-          ticked: [...['kinds', 'opinions', 'formats'].map(ticked), project === 'Tous les projets' ? ['all'] : [project]],
+          ticked: ['kinds', 'opinions', 'formats', 'projects'].map(ticked),
           total: document.getElementById('library-total').textContent,
           reset: document.getElementById('library-reset').hidden,
-          shown: document.getElementById('library-project-name').textContent === 'Tous les projets',
+          shown: ticked('projects').join() === 'all',
           images: count('kinds', 'image'),
           videos: count('kinds', 'video'),
           dislikes: count('opinions', 'dislike'),
@@ -3914,10 +3921,12 @@ try {
       },
       { within: 8000 },
     );
-    // (0.6.937, maquette « la barre du haut ») The panel of the bar over the Archives: under the pastille, « Tous les
-    // projets » chosen at first, « Projet par défaut » hatched under it, every conversation at the right with its project.
+    // (21/12, les onglets en haut) The panel of the projects over the Archives: the same as elsewhere (they are no longer
+    // chosen there: PROJETS of the filters). Under the folder, on the left edge of its case, 4 px under the bar, 420 px
+    // wide; the default project first, without tools; the project of the open tab open, its conversations « Projet /
+    // Conversation » under intertitles; « + Nouveau projet » at the foot; the search for conversations.
     await run(
-      'Archives : le panneau de la barre, « Tous les projets » choisi, « Projet par défaut » hachuré, toutes les conversations',
+      'Archives : le panneau des projets, sous le dossier, une colonne, le projet par défaut en tête',
       () => openPanel(),
       async () => {
         const seen = JSON.parse(
@@ -3925,60 +3934,28 @@ try {
             const box = document.querySelector('.thread-panel');
             if (!box) return 'null';
             const at = box.getBoundingClientRect(), opener = document.getElementById('thread-pill').getBoundingClientRect(),
-              lines = [...box.querySelectorAll('.thread-column.is-projects .thread-row')], none = lines[1],
-              talks = [...box.querySelectorAll('.thread-column.is-talks .thread-row')];
+              bar = document.getElementById('window-bar').getBoundingClientRect(),
+              heads = [...box.querySelectorAll('.thread-list > .thread-row.is-project')],
+              talks = [...box.querySelectorAll('.thread-list > .thread-row.is-talk')];
             return JSON.stringify({
-              under: Math.abs(at.top - opener.bottom - 6) < 1 && Math.abs(at.left - opener.left) <= 1 && at.right <= innerWidth && at.bottom <= innerHeight,
-              first: lines[0]?.dataset.key + ':' + lines[0]?.querySelector('.thread-row-pick').classList.contains('is-on'),
-              none: none?.dataset.key,
-              hatched: none ? getComputedStyle(none.querySelector('.thread-picture')).backgroundImage : '',
-              names: [document.getElementById('library-project-name').textContent, document.getElementById('library-talk-name').textContent].join('|'),
-              title: box.querySelector('.thread-column.is-talks .thread-title').textContent,
-              talks: talks.length,
-              placed: talks.every(row => row.querySelector('.thread-row-place')?.textContent),
+              under: Math.abs(at.top - bar.bottom - 4) < 1 && Math.abs(at.left - opener.left) <= 1 && Math.round(at.width) === 420 &&
+                at.height <= 440.5 && at.bottom <= innerHeight,
+              first: heads[0]?.dataset.key,
+              bare: !heads[0]?.querySelector('[aria-label="Renommer"], [aria-label="Supprimer"]') && !!heads[0]?.querySelector('.thread-add'),
+              open: heads.filter(head => head.classList.contains('is-open')).length,
+              said: talks.every(row => row.querySelector('.thread-row-project')?.textContent && row.querySelector('.thread-row-slash')?.textContent === '/'),
+              groups: box.querySelectorAll('.thread-group').length,
+              search: box.querySelector('.thread-search-words')?.placeholder,
+              foot: box.querySelector('.thread-foot .thread-new')?.textContent.trim(),
             });
           })()`),
         );
         if (!seen) return false;
-        const fine = seen.under && seen.first === 'p:all:true' && seen.none === 'p:inbox' && /repeating-linear-gradient/.test(seen.hatched) &&
-          seen.names === 'Tous les projets|Toutes les conversations' && seen.title === 'Toutes les conversations' && seen.talks > 0 && seen.placed;
+        const fine = seen.under && seen.first === 'p:inbox' && seen.bare && seen.open >= 1 && seen.said &&
+          (seen.groups > 0) === (seen.said && seen.open > 0) && seen.search === 'Chercher une conversation' && seen.foot === 'Nouveau projet';
         if (!fine) problems.push([step, 'état', JSON.stringify(seen)]);
         await key('Escape', 'Escape', 27);
         return fine;
-      },
-      { within: 2000 },
-    );
-    await run(
-      'Archives : les conversations d’un projet dans le panneau, une pressée montrée seule, le panneau fermé',
-      async () => {
-        await pickProject('inbox');
-        await wait(300);
-        return openPanel();
-      },
-      async () => {
-        const seen = JSON.parse(
-          await js(`(() => {
-            const box = document.querySelector('.thread-panel');
-            if (!box) return 'null';
-            const talks = [...box.querySelectorAll('.thread-column.is-talks .thread-row')];
-            return JSON.stringify({
-              all: talks.length,
-              count: talks[0]?.querySelector('.thread-row-count')?.textContent,
-              focus: box.contains(document.activeElement),
-              project: document.getElementById('library-project-name').textContent,
-              title: box.querySelector('.thread-column.is-talks .thread-title').textContent,
-            });
-          })()`),
-        );
-        if (!seen) return false;
-        if (seen.all <= 7 || seen.project !== 'Projet par défaut' || seen.title !== 'Conversations de Projet par défaut' || !seen.focus) {
-          problems.push([step, 'état', JSON.stringify(seen)]);
-          return false;
-        }
-        await click('.thread-panel .thread-column.is-talks .thread-row-pick');
-        const total = (await seePanel()).total;
-        if (parseInt(total, 10) !== Number(seen.count)) problems.push([step, 'état', total + ' pour ' + seen.count]);
-        return js(`!document.querySelector('.thread-panel') && document.getElementById('library-talk-name').textContent !== 'Toutes les conversations'`);
       },
       { within: 2000 },
     );
@@ -4198,8 +4175,8 @@ try {
       inHand = () => js(`document.getElementById('thread-project-name')?.textContent.trim() ?? ''`),
       project = async name => {
         if ((await inHand()) === name) return true;
-        // (0.6.937) The project pressed in the panel of the bar, then « Nouvelle conversation » there.
-        if (!(await projectInPanel(name)) || !(await newTalk())) return false;
+        // (21/12) The « + » of the project in the panel: a new conversation there.
+        if (!(await newTalkIn(name))) return false;
         if (!(await until(async () => (await inHand()) === name, 4000))) return false;
         // (A project chosen may open its Chat. Just opened, the block has no size yet: until a tile has one.)
         if (!(await js(`document.body.dataset.view === 'studio'`))) await click('#studio-open');
@@ -7710,16 +7687,23 @@ try {
         await click('#studio-view .studio-more-pill');
         return set;
       },
-      // A project made in the panel of the bar, as the user makes one: the conversation goes into it.
-      project = async name => {
-        if (!(await openPanel()) || !(await click('.thread-panel .thread-foot .thread-new:first-child'))) return false;
-        return js(`(() => {
-          const field = document.querySelector('.thread-panel .thread-field');
+      // A project made in the panel, as the user makes one (« + Nouveau projet », its name, Entrée): it comes in the list,
+      // open, empty (21/12). `enter`: then a new conversation in it, by its « + ».
+      project = async (name, { enter = true } = {}) => {
+        if (!(await openPanel()) || !(await click('.thread-panel .thread-foot .thread-new'))) return false;
+        const made = await js(`(() => {
+          const field = document.querySelector('.thread-panel .thread-foot .thread-field');
           if (!field) return false;
           field.value = ${JSON.stringify(name)};
           field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
           return true;
         })()`);
+        if (!made) return false;
+        const listed = await until(() => js(`[...document.querySelectorAll('.thread-panel .thread-row.is-project.is-open .thread-row-name')]
+          .some(name => name.textContent.trim() === ${JSON.stringify(name)})`), 4000);
+        if (!listed) return false;
+        if (!enter) return key('Escape', 'Escape', 27).then(() => true);
+        return newTalkIn(name);
       };
     await run(
       'Studio : « Créer » et les Prises d’un projet plein (1280 × 720)',
@@ -7848,15 +7832,16 @@ try {
       },
       async () => kept(await place(), 'Prises vides'), { soon: true },
     );
+    // (21/12, maquette des onglets, capture 07) A project made in the panel comes in its list, open, empty: the
+    // conversation of the page, its project and its prompt, do not move.
     await run(
-      'Studio : le prompt d’une conversation pas commencée reste quand son projet change',
+      'Studio : un projet créé vient dans le panneau, la conversation de la page et son prompt restent',
       async () => {
         await write('Un phare dans la tempête, la nuit');
-        if (!(await project('Vérification autre'))) return false;
-        const moved = `document.getElementById('thread-project-name')?.textContent === 'Vérification autre'`;
-        return until(() => js(moved), 4000);
+        return project('Vérification autre', { enter: false });
       },
-      () => js(`document.getElementById('studio-prompt')?.value === 'Un phare dans la tempête, la nuit'`),
+      () => js(`document.getElementById('thread-project-name')?.textContent === 'Vérification vide' &&
+        document.getElementById('studio-prompt')?.value === 'Un phare dans la tempête, la nuit'`),
     );
   }
   /**
@@ -10705,14 +10690,14 @@ try {
     js(`document.querySelector('${line('kinds', 'video')}')?.getAttribute('aria-checked') === 'true'
       && document.querySelector('${line('kinds', 'all')}')?.getAttribute('aria-checked') === 'false'
       && !document.getElementById('library-reset').hidden`), { soon: true });
-  // (0.6.937) In the panel of the bar: « Projet par défaut » pressed there.
-  await run('projet dans les Archives', () => projectInPanel('Projet par défaut'), () =>
+  // (21/12) « Projet par défaut » chosen in PROJETS of the filters.
+  await run('projet dans les Archives', () => click('#library-sections [data-section="projects"] [data-value="inbox"]'), () =>
     js(`document.body.dataset.view === 'library'
-      && document.getElementById('library-project-name').textContent === 'Projet par défaut'
+      && document.querySelector('#library-sections [data-section="projects"] [data-value="inbox"]')?.getAttribute('aria-checked') === 'true'
 `), { soon: true });
   // (0.6.937) « Nouvelle conversation » of the panel over the Archives: the Chat, in the project chosen there (the logo
   // did it, before it left the bar).
-  await run('nouvelle conversation du projet des Archives', () => newTalk(), () =>
+  await run('nouvelle conversation du projet des Archives', () => newTalkIn('Projet par défaut'), () =>
     js(`document.body.dataset.view === 'chat' && !!document.querySelector('#window-bar .bar-tab.is-open')
       && !document.getElementById('conversation-title').hidden
       && document.getElementById('thread-project-name').textContent === 'Projet par défaut'`), { soon: true });
@@ -11640,7 +11625,7 @@ try {
   }, () => js(`${modelPage}.hidden && document.getElementById('settings-panel-workflows').dataset.page === ''`), { within: 1500 });
   await size(1280);
   await run('Échap (Configuration)', () => key('Escape', 'Escape', 27), noDialog, { soon: true });
-  await run('nouveau projet', () => openPanel().then(opened => opened && click('.thread-panel .thread-foot .thread-new:first-child')), () =>
+  await run('nouveau projet', () => openPanel().then(opened => opened && click('.thread-panel .thread-foot .thread-new')), () =>
     js(`document.activeElement?.matches('.thread-panel .thread-field') === true`), { soon: true });
   await run('Échap (nouveau projet, puis le panneau)', async () => {
     await key('Escape', 'Escape', 27);

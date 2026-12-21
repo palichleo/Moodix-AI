@@ -1,38 +1,32 @@
 /**
- * (0.6.937, maquette « la barre du haut », 14/12) Le panneau du projet et de la conversation : sous la pastille de la
- * barre, à 6 px, aligné sur son bord gauche ; 820 × 452, de hauteur fixe (il ne saute jamais quand on change de
- * projet). En haut la recherche, qui filtre les deux colonnes ; à gauche les projets (« Tous les projets », « Sans
- * projet », puis chacun, du plus récent), à droite les conversations du projet montré ; en bas, fixés sur une bande à
- * peine plus claire, « Nouveau projet » et « Nouvelle conversation ». Seules les listes défilent, et s'effacent en
- * fondu. Derrière, sous la barre, un voile : un clic dessus ferme, Échap aussi.
+ * (21/12, les onglets en haut, étape 3) Le panneau des projets, en une colonne (maquette des onglets, captures 02 à 08) :
+ * sous le dossier de la barre de la fenêtre, aligné sur sa case, 4 px sous la barre ; 420 × 440. En haut la recherche,
+ * qui ne cherche que les conversations ; la liste, qui défile seule : chaque projet est une tête (chevron, nom, « + »),
+ * le projet par défaut en tête ; sous un projet ouvert, ses conversations « Projet / Conversation », rangées sous des
+ * intertitres (AUJOURD'HUI, CETTE SEMAINE…), ce qui sort à droite comme dans leur onglet. En bas, fixé : « + Nouveau
+ * projet ». Plus de date ni de nombre. Derrière, sous la barre, un voile : un clic dessus ferme, Échap aussi.
  *
- * Au survol ou au clavier, des outils remplacent la date et le nombre d'une rangée : une conversation se renomme ou se
- * déplace (la roue, une petite fenêtre à droite du panneau : son nom, « DÉPLACER VERS », la ligne des nouveaux numéros,
- * Annuler · Enregistrer — la règle du 16/11) et se supprime ; un projet se renomme sur place (le crayon) et se
- * supprime. La corbeille remplace la rangée par sa question : Garder · Supprimer.
+ * Au survol ou au clavier, des outils : un projet se renomme sur place (le crayon) et se supprime ; une conversation se
+ * renomme ou se déplace (la roue, une petite fenêtre à droite du panneau : son nom, « DÉPLACER VERS », la ligne des
+ * nouveaux numéros, Annuler · Enregistrer — la règle du 16/11) et se supprime. La corbeille remplace la rangée par sa
+ * question : Garder · Supprimer.
  *
  * Ce qu'il montre et ce que fait un clic viennent de `host` (project-navigation.mjs) : la même pièce dans le Chat, le
  * Studio et les Archives.
  */
-const WIDTH = 820,
-  HEIGHT = 452,
-  POP = 300,
+import { parIntertitres } from './intertitres.mjs';
+
+const WIDTH = 420,
+  HEIGHT = 440,
+  POP = 260,
   MARGIN = 8,
-  GAP = 6;
+  GAP = 4;
 
 export function setupThreadPanel({ node, icon, host, view = globalThis }) {
-  /** Ce qui est ouvert : { box, veil, anchor, browsed, query, lists, pop, editing, asking }. */
+  /** Ce qui est ouvert : { box, veil, anchor, list, foot, open (les projets ouverts), query, pop, editing, asking, creating }. */
   let shown = null;
   const page = () => view.document;
 
-  function button(cls, label, run, symbol = '') {
-    const element = node('button', cls);
-    element.type = 'button';
-    if (symbol) element.append(icon(symbol));
-    if (label) element.append(node('span', 'thread-row-name', label));
-    element.onclick = run;
-    return element;
-  }
   /** Un outil de rangée : 28 × 28, son nom dans la bulle. */
   function tool(label, symbol, run, why = '') {
     const element = node('button', 'thread-tool');
@@ -93,32 +87,40 @@ export function setupThreadPanel({ node, icon, host, view = globalThis }) {
   const found = (text, query) => !query || plain(text).includes(plain(query).trim());
 
   // ------------------------------------------------------------------------------------------------ les rangées
-  /** Une rangée de projet : son image, son nom, son nombre ; le crayon et la corbeille, sauf « Tous » et « Projet par défaut ». */
-  function projectRow(project) {
+  /** Le chevron d'un projet (il tourne d'un quart quand le projet est ouvert, moodix.css). */
+  const CHEVRON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
+  /**
+   * La tête d'un projet, 32 px : le chevron, son nom ; à droite son « + », toujours là ; au survol, le crayon et la
+   * corbeille à sa gauche (pas pour le projet par défaut : on ne le renomme ni ne le supprime). Un clic l'ouvre ou le
+   * ferme ; plusieurs peuvent être ouverts.
+   */
+  function projectHead(project, open) {
     const key = 'p:' + project.id,
-      row = node('div', 'thread-row is-project');
+      row = node('div', 'thread-row is-project' + (open ? ' is-open' : ''));
     row.dataset.key = key;
     if (shown.asking?.key === key) return askRow(row, project.label, () => host.removeProject(project.id));
-    const on = project.id === shown.browsed || host.projectOn?.(project.id);
     if (shown.editing?.key === key) {
-      row.append(fieldRow(project, on));
+      row.append(fieldRow(project));
       row.classList.add('is-active');
       return row;
     }
-    const pick = node('button', 'thread-row-pick' + (on ? ' is-on' : ''));
+    const pick = node('button', 'thread-row-pick thread-head'),
+      chevron = node('span', 'thread-chevron');
     pick.type = 'button';
-    pick.append(
-      picture(project.kind, project.cover),
-      node('span', 'thread-row-name' + (project.kind === 'none' ? ' is-none' : ''), project.label),
-      node('span', 'thread-row-meta', project.count == null ? '' : String(project.count)),
-    );
-    pick.setAttribute('aria-pressed', String(Boolean(on)));
-    pick.disabled = host.locked();
-    pick.onclick = event => {
-      const browsed = host.pickProject(project.id, { add: Boolean(event?.ctrlKey || event?.metaKey) });
-      shown.browsed = browsed ?? project.id;
+    chevron.innerHTML = CHEVRON;
+    chevron.setAttribute('aria-hidden', 'true');
+    pick.append(chevron, node('span', 'thread-row-name', project.label));
+    pick.setAttribute('aria-expanded', String(open));
+    pick.onclick = () => {
+      if (shown.open.has(project.id)) shown.open.delete(project.id);
+      else shown.open.add(project.id);
       paint({ focus: key });
     };
+    const add = tool('Nouvelle conversation dans ' + project.label, 'plus', () => {
+      close();
+      host.newTalk(project.id);
+    });
+    add.classList.add('thread-add');
     row.append(pick);
     if (project.kind === 'project') {
       const tools = node('span', 'thread-row-tools');
@@ -131,37 +133,33 @@ export function setupThreadPanel({ node, icon, host, view = globalThis }) {
       );
       row.append(tools);
     }
+    row.append(add);
     return row;
   }
-  /** Le nom d'un projet dans un champ, sur place (le crayon), ou celui d'un projet nouveau : Entrée enregistre, Échap annule. */
-  function fieldRow(project, on = true) {
-    const box = node('div', 'thread-row-pick is-editing' + (on ? ' is-on' : '')),
+  /** Le nom d'un projet dans un champ, sur place (le crayon) : Entrée enregistre, Échap annule. */
+  function fieldRow(project) {
+    const box = node('div', 'thread-row-pick is-editing'),
       field = node('input', 'thread-field');
     field.type = 'text';
     field.maxLength = 80;
     field.autocomplete = 'off';
-    field.value = project?.name ?? '';
-    field.setAttribute('aria-label', project ? 'Nom du projet' : 'Nom du nouveau projet');
+    field.value = project.name ?? '';
+    field.setAttribute('aria-label', 'Nom du projet');
     let done = false;
     const finish = async keep => {
       if (done) return;
       done = true;
-      const name = field.value.trim().replace(/\s+/g, ' '),
-        editing = shown?.editing;
-      if (!editing) return;
+      const name = field.value.trim().replace(/\s+/g, ' ');
+      if (!shown?.editing) return;
       shown.editing = null;
-      if (keep && name && name !== (project?.name ?? '')) {
+      if (keep && name && name !== (project.name ?? '')) {
         try {
-          const made = await (project ? host.renameProject(project.id, name) : host.createProject(name));
-          if (!shown) return;
-          if (!project && made?.id) shown.browsed = made.id;
-          paint({ focus: 'p:' + (project?.id ?? made?.id) });
-          return;
+          await host.renameProject(project.id, name);
         } catch (error) {
           host.say?.(error.message);
         }
       }
-      if (shown) paint({ focus: project ? 'p:' + project.id : 'new-project' });
+      if (shown) paint({ focus: 'p:' + project.id });
     };
     field.onkeydown = event => {
       if (event.key === 'Enter') {
@@ -174,36 +172,37 @@ export function setupThreadPanel({ node, icon, host, view = globalThis }) {
       }
     };
     field.onblur = () => void finish(true);
-    box.append(picture(project ? project.kind : 'project', project?.cover ?? ''), field);
+    box.append(field);
     shown.field = field;
     return box;
   }
-  /** Une rangée de conversation : ses trois dernières prises, son nom, (« Tous les projets ») son projet, sa date, son nombre. */
-  function talkRow(talk, all) {
+  /**
+   * Une conversation, 32 px : « Projet / Conversation » (toujours, même sous la tête de son projet ; trop long, c'est la
+   * conversation qui se coupe), puis ce qui sort, comme dans son onglet. Au survol, la petite roue « Renommer ou
+   * déplacer » et la corbeille prennent la place de ce qui sort. Un clic l'ouvre dans un onglet (ou va au sien).
+   */
+  function talkRow(talk) {
     const key = 'c:' + talk.id,
       row = node('div', 'thread-row is-talk');
     row.dataset.key = key;
     if (shown.asking?.key === key) return askRow(row, talk.title, () => host.removeTalk(talk));
     const on = host.talkOn(talk.id),
       pick = node('button', 'thread-row-pick' + (on ? ' is-on' : '')),
-      trio = node('span', 'thread-trio'),
-      meta = node('span', 'thread-row-meta');
+      name = node('span', 'thread-row-name'),
+      own = node('span', 'thread-row-talk', talk.title);
     pick.type = 'button';
-    trio.setAttribute('aria-hidden', 'true');
-    for (const url of talk.thumbs.slice(0, 3)) trio.append(picture('take', url, 'thread-trio-picture'));
-    if (all) meta.append(node('span', 'thread-row-place', talk.projectLabel));
-    meta.append(node('span', 'thread-row-date', talk.date), node('span', 'thread-row-count', talk.count == null ? '' : String(talk.count)));
-    const name = node('span', 'thread-row-name', talk.title);
-    pick.append(trio, name, meta);
+    name.append(node('span', 'thread-row-project', talk.projectLabel), node('span', 'thread-row-slash', '/'), own);
+    pick.append(name);
+    const out = host.out?.(talk.id);
+    if (out) pick.append(out);
     if (on) pick.setAttribute('aria-current', 'true');
     pick.disabled = host.locked();
     pick.addEventListener('pointerover', () => {
-      if (name.scrollWidth > name.clientWidth + 1) pick.dataset.tip = talk.title;
+      if (own.scrollWidth > own.clientWidth + 1) pick.dataset.tip = `${talk.projectLabel} / ${talk.title}`;
       else delete pick.dataset.tip;
     });
-    pick.onclick = event => {
-      if (host.pickTalk(talk, { add: Boolean(event?.ctrlKey || event?.metaKey) })) close();
-      else paint({ focus: key });
+    pick.onclick = () => {
+      if (host.pickTalk(talk)) close();
     };
     row.append(pick);
     if (talk.editable) {
@@ -258,40 +257,106 @@ export function setupThreadPanel({ node, icon, host, view = globalThis }) {
   }
 
   // ------------------------------------------------------------------------------------------------ le dessin
-  /** Les deux listes, d'après la recherche et le projet montré ; le focus remis sur ce qui l'avait. */
+  /**
+   * La liste : chaque projet (le projet par défaut en tête), et sous chaque projet ouvert ses conversations rangées sous
+   * leurs intertitres (intertitres.mjs). La recherche ne cherche que les conversations : elle montre les projets qui en
+   * ont une trouvée, ouverts, avec seulement celles-là. Le focus remis sur ce qui l'avait.
+   */
   function paint({ focus = null, ask: asking = false } = {}) {
     if (!shown) return;
-    const { lists, title, query } = shown,
+    const { list, query } = shown,
       held = focus ?? page()?.activeElement?.closest?.('.thread-row')?.dataset.key ?? null,
-      tops = [lists.projects.scrollTop, lists.talks.scrollTop];
+      top = list.scrollTop,
+      rows = [];
     shown.field = null;
     taken = new Map();
-    const projects = host.projects();
-    if (!projects.some(project => project.id === shown.browsed)) shown.browsed = host.browsedAtFirst();
-    const rows = projects.filter(project => project.kind === 'all' || found(project.label, query)).map(projectRow);
-    if (shown.editing?.key === 'new-project') {
-      const row = node('div', 'thread-row is-project is-active');
-      row.dataset.key = 'new-project';
-      row.append(fieldRow(null));
-      // Sous « Projet par défaut », où viennent les projets du plus récent au plus ancien.
-      rows.splice(Math.min(2, rows.length), 0, row);
+    for (const project of host.projects()) {
+      const talks = host.conversations(project.id).filter(talk => found(talk.title, query));
+      if (query.trim() && !talks.length) continue;
+      const open = Boolean(query.trim()) || shown.open.has(project.id);
+      rows.push(projectHead(project, open));
+      if (!open) continue;
+      for (const group of parIntertitres(talks, talk => talk.when)) {
+        const title = node('div', 'thread-group', group.titre);
+        title.setAttribute('aria-hidden', 'true');
+        rows.push(title, ...group.conversations.map(talkRow));
+      }
     }
-    lists.projects.replaceChildren(...rows);
-    const all = shown.browsed === 'all',
-      talks = host.conversations(shown.browsed).filter(talk => found(talk.title, query));
-    title.textContent = all ? 'Toutes les conversations' : 'Conversations de ' + (projects.find(project => project.id === shown.browsed)?.label ?? '');
-    lists.talks.replaceChildren(...talks.map(talk => talkRow(talk, all)));
+    list.replaceChildren(...rows);
     taken = null;
-    shown.empty.hidden = talks.length > 0;
-    [lists.projects.scrollTop, lists.talks.scrollTop] = tops;
-    shown.foot.newProject.disabled = host.locked();
-    shown.foot.newTalk.disabled = host.locked();
+    shown.empty.hidden = rows.length > 0;
+    list.scrollTop = top;
+    paintFoot();
     if (shown.field) return void shown.field.focus({ preventScroll: false });
     if (!held) return;
-    const row = [...(shown.box.querySelectorAll?.('.thread-row') ?? [])].find(item => item.dataset.key === held);
+    if (held === 'new-project') return void shown.focusFoot();
+    const row = [...(list.querySelectorAll?.('.thread-row') ?? [])].find(item => item.dataset.key === held);
     const target = asking ? row?.querySelector('.thread-ask-keep') : row?.querySelector('.thread-row-pick');
-    if (held === 'new-project') shown.foot.newProject.focus();
-    else (target ?? null)?.focus({ preventScroll: false });
+    (target ?? null)?.focus({ preventScroll: false });
+  }
+  /**
+   * En bas, fixé hors de la liste qui défile : « + Nouveau projet » ; un clic le remplace, sur place, par le champ « Nom
+   * du projet » et « Créer ». Entrée crée, Échap annule ; le nouveau projet vient dans la liste, ouvert, vide.
+   */
+  function paintFoot() {
+    const { foot } = shown;
+    if (!shown.creating) {
+      const add = node('button', 'thread-new');
+      add.type = 'button';
+      add.innerHTML = '<span class="thread-new-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>';
+      add.append(node('span', 'thread-new-name', 'Nouveau projet'));
+      add.disabled = host.locked();
+      add.onclick = () => {
+        closePop();
+        shown.asking = null;
+        shown.creating = true;
+        paintFoot();
+      };
+      foot.replaceChildren(add);
+      shown.focusFoot = () => add.focus();
+      return;
+    }
+    const field = node('input', 'thread-field'),
+      make = node('button', 'thread-make', 'Créer');
+    field.type = 'text';
+    field.maxLength = 80;
+    field.autocomplete = 'off';
+    field.placeholder = 'Nom du projet';
+    field.setAttribute('aria-label', 'Nom du projet');
+    make.type = 'button';
+    const done = () => {
+      if (!shown) return;
+      shown.creating = false;
+      paintFoot();
+      shown.focusFoot();
+    };
+    make.onclick = async () => {
+      const name = field.value.trim().replace(/\s+/g, ' ');
+      if (!name || make.disabled) return void field.focus();
+      make.disabled = true;
+      try {
+        const made = await host.createProject(name);
+        if (!shown) return;
+        if (made?.id) shown.open.add(made.id);
+        shown.creating = false;
+        paint({ focus: made?.id ? 'p:' + made.id : null });
+      } catch (error) {
+        host.say?.(error.message);
+        make.disabled = false;
+      }
+    };
+    field.onkeydown = event => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        void make.onclick();
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        done();
+      }
+    };
+    foot.replaceChildren(field, make);
+    field.focus();
   }
 
   // ------------------------------------------------------------------------------------------------ la petite fenêtre
@@ -329,7 +394,6 @@ export function setupThreadPanel({ node, icon, host, view = globalThis }) {
       list.replaceChildren(
         ...host
           .projects()
-          .filter(project => project.kind !== 'all')
           .map(project => {
             const on = project.id === pop.project,
               choice = node('button', 'thread-row-pick' + (on ? ' is-on' : ''));
@@ -451,16 +515,19 @@ export function setupThreadPanel({ node, icon, host, view = globalThis }) {
       // Déjà hors de la couche du dessus.
     }
   }
-  /** Sous la pastille, à 6 px, sur son bord gauche ; 820 × 452, ou ce que la fenêtre laisse. */
+  /**
+   * Sous le dossier, aligné sur le bord gauche de sa case, 4 px sous la barre ; 420 × 440, ou ce que la fenêtre laisse
+   * (la liste défile seule, « Nouveau projet » reste en bas).
+   */
   function place() {
     const { box, veil, anchor } = shown,
       at = anchor.getBoundingClientRect(),
-      bar = page().getElementById?.('top')?.getBoundingClientRect?.() ?? at,
+      bar = page().getElementById?.('window-bar')?.getBoundingClientRect?.() ?? at,
       width = view.innerWidth ?? 1280,
       height = view.innerHeight ?? 800,
       wide = Math.min(WIDTH, width - 2 * MARGIN),
-      top = at.bottom + GAP,
-      high = Math.max(260, Math.min(HEIGHT, height - top - MARGIN));
+      top = bar.bottom + GAP,
+      high = Math.max(240, Math.min(HEIGHT, height - top - MARGIN));
     Object.assign(box.style, {
       left: Math.round(Math.max(MARGIN, Math.min(at.left, width - wide - MARGIN))) + 'px',
       top: Math.round(top) + 'px',
@@ -477,57 +544,34 @@ export function setupThreadPanel({ node, icon, host, view = globalThis }) {
       veil = node('div', 'thread-veil'),
       search = node('label', 'thread-search'),
       field = node('input', 'thread-search-words'),
-      columns = node('div', 'thread-columns'),
-      left = node('div', 'thread-column is-projects'),
-      right = node('div', 'thread-column is-talks'),
-      title = node('span', 'thread-title'),
-      lists = { projects: node('div', 'thread-list'), talks: node('div', 'thread-list') },
+      list = node('div', 'thread-list'),
       empty = node('p', 'thread-empty', 'Aucune conversation'),
-      band = node('div', 'thread-foot'),
-      newProject = button('thread-new', 'Nouveau projet', () => {
-        closePop();
-        shown.asking = null;
-        shown.editing = { key: 'new-project' };
-        paint();
-      }),
-      newTalk = button('thread-new', 'Nouvelle conversation', () => {
-        const project = shown.browsed;
-        close();
-        host.newTalk(project);
-      });
-    for (const add of [newProject, newTalk]) {
-      const mark = node('span', 'thread-new-box');
-      mark.setAttribute('aria-hidden', 'true');
-      mark.append(icon('plus'));
-      add.prepend(mark);
-    }
+      foot = node('div', 'thread-foot');
     box.setAttribute('role', 'dialog');
     box.setAttribute('aria-label', 'Projets et conversations');
     field.type = 'search';
     field.autocomplete = 'off';
-    field.placeholder = 'Chercher un projet ou une conversation';
-    field.setAttribute('aria-label', 'Chercher un projet ou une conversation');
+    field.placeholder = 'Chercher une conversation';
+    field.setAttribute('aria-label', 'Chercher une conversation');
     search.append(icon('search'), field);
-    left.append(node('span', 'thread-title', 'Projets'), lists.projects);
-    right.append(title, lists.talks, empty);
-    columns.append(left, right);
-    band.append(newProject, newTalk);
-    box.append(search, columns, band);
+    box.append(search, list, empty, foot);
     veil.setAttribute('aria-hidden', 'true');
     veil.onclick = () => close();
     shown = {
       box,
       veil,
       anchor,
-      title,
-      lists,
+      list,
       empty,
-      foot: { newProject, newTalk },
-      browsed: host.browsedAtFirst(),
+      foot,
+      focusFoot: () => {},
+      // Le projet de l'onglet ouvert est ouvert au départ.
+      open: new Set([host.openAtFirst()]),
       query: '',
       pop: null,
       editing: null,
       asking: null,
+      creating: false,
       field: null,
     };
     field.oninput = () => {
@@ -546,7 +590,7 @@ export function setupThreadPanel({ node, icon, host, view = globalThis }) {
     view.addEventListener?.('resize', place);
     host.opened?.();
   }
-  /** Un appui hors du panneau et de sa petite fenêtre (la barre comprise) ferme tout ; sur la pastille, elle s'en charge. */
+  /** Un appui hors du panneau et de sa petite fenêtre (la barre comprise) ferme tout ; sur le dossier, il s'en charge. */
   function beside(event) {
     if (!shown) return;
     const target = event.target;
@@ -554,7 +598,7 @@ export function setupThreadPanel({ node, icon, host, view = globalThis }) {
     if (target?.closest?.('.help-bubble')) return;
     close();
   }
-  /** Échap ferme ce qui est le plus haut ; les flèches vont d'une rangée à l'autre dans une colonne. */
+  /** Échap ferme ce qui est le plus haut ; les flèches vont d'une rangée à l'autre. */
   function keys(event) {
     if (!shown) return;
     if (event.key === 'Escape') {
@@ -599,7 +643,7 @@ export function setupThreadPanel({ node, icon, host, view = globalThis }) {
     isOpen: () => Boolean(shown),
     /** Ce qu'il montre a changé (une prise faite, un nom changé ailleurs) : redessiné, rien de ce qu'on y fait n'est perdu. */
     repaint: () => {
-      if (shown && !shown.editing && !shown.pop) paint();
+      if (shown && !shown.editing && !shown.pop && !shown.creating) paint();
     },
   };
 }

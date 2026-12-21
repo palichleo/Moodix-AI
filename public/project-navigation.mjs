@@ -82,6 +82,10 @@ export function setupProjectNavigation({
   onBusy = () => {},
   // (21/12) The bar drawn again: its tabs follow the conversation of the page (barre-onglets.mjs).
   onRender = () => {},
+  // (21/12) A new conversation in a project, in a new tab (barre-onglets.mjs) ; what comes out of a conversation, as in
+  // its tab.
+  newTab = () => {},
+  outOf = () => null,
   // Why a move or a deletion is refused now, said where it is refused (0.6.81).
   notice = () => {},
 }) {
@@ -215,15 +219,8 @@ export function setupProjectNavigation({
       // « Projet par défaut » is hatched, never a picture.
       cover: kind === 'none' ? '' : group.cover || coverOf(group.conversations),
     });
+    // (21/12, les onglets en haut) No « Tous les projets » any more: the default project first.
     return [
-      {
-        id: 'all',
-        kind: 'all',
-        name: '',
-        label: 'Tous les projets',
-        count: count('all', [...byId.values()].reduce((sum, group) => sum + group.count, 0)),
-        cover: '',
-      },
       ...(inbox ? [line(inbox, 'none')] : []),
       ...[...dated, ...empty].map(group => line(group, 'project')),
     ];
@@ -233,7 +230,6 @@ export function setupProjectNavigation({
     [...conversations].filter(item => item.previewUrl).sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''))[0]?.previewUrl ?? '';
   /** The conversations of a project (`all`: of every one, with the name of theirs), the newest first. */
   function panelTalks(project) {
-    if (inArchives()) return archivesTalks(project);
     const groups = projectGroups(projects(), entries()),
       list =
         project === 'all'
@@ -250,51 +246,15 @@ export function setupProjectNavigation({
           title: item.title,
           projectId: item.projectId || 'inbox',
           projectLabel: projectLabel(item.group),
-          date: item.temporary ? '' : shortDate(item.createdAt || item.updatedAt),
+          // (21/12, décision 18) Its last activity: the intertitles of the panel (intertitres.mjs).
+          // (The one of the page, not saved yet: active now.)
+          when: item.updatedAt || item.createdAt || (item.temporary ? new Date().toISOString() : ''),
           count: own ? own.count : takes.size ? 0 : null,
           thumbs: own?.thumbs ?? (item.previewUrl ? [item.previewUrl] : []),
           editable: !item.temporary && Boolean(state.saveHistory),
           item,
         };
       });
-  }
-  /**
-   * In the Archives, the conversations they know (those never saved and those of before too, as their panel listed
-   * them): those their other filters leave a take to, and those chosen, each with what it would show. Only a saved one
-   * has its tools.
-   */
-  function archivesTalks(project) {
-    const chosen = archives.chosen().conversations,
-      saved = new Map((state.saveHistory ? state.historyItems : []).map(item => [item.id, item]));
-    return archives
-      .talks(project)
-      .filter(talk => archives.count('conversations', talk.id) > 0 || chosen?.has(talk.id))
-      .map(talk => {
-        const item = saved.get(talk.id);
-        return {
-          id: talk.id,
-          title: talk.title,
-          projectId: talk.projectId,
-          projectLabel: projectLabel(projects().find(entry => entry.id === talk.projectId)),
-          date: shortDate(talk.createdAt),
-          count: archives.count('conversations', talk.id),
-          thumbs: talk.thumbs,
-          editable: Boolean(item),
-          item: item ?? { id: talk.id, title: talk.title, projectId: talk.projectId },
-        };
-      });
-  }
-  /** A project chosen in the Chat or the Studio: a new conversation in it, or the one not begun yet moved there. */
-  function startIn(project) {
-    if (moving()) return;
-    const begun = state.conversationId || state.messages?.length;
-    if (!begun) {
-      state.projectId = project;
-      render();
-      onChange();
-      return;
-    }
-    newConversation(project);
   }
   const panel = setupThreadPanel({
     node,
@@ -306,41 +266,20 @@ export function setupProjectNavigation({
       opened: () => void readTakes({ now: true }),
       projects: panelProjects,
       conversations: panelTalks,
-      /** The project shown at first: the one of the conversation (in the Archives: the one shown, else all). */
-      browsedAtFirst: () => {
-        if (!inArchives()) return state.projectId || 'inbox';
-        const chosen = archives.chosen().projects;
-        return chosen?.size === 1 ? [...chosen][0] : 'all';
-      },
-      projectOn: id => inArchives() && (id === 'all' ? !archives.chosen().projects : Boolean(archives.chosen().projects?.has(id))),
-      pickProject: (id, { add }) => {
-        if (!inArchives()) return id;
-        archives.chooseProject(id, add);
-        const chosen = archives.chosen().projects;
-        return add ? (chosen?.size === 1 ? [...chosen][0] : 'all') : id;
-      },
-      talkOn: id => (inArchives() ? Boolean(archives.chosen().conversations?.has(id)) : ['chat', 'studio'].includes(state.view) && id === state.conversationId),
-      pickTalk: (talk, { add }) => {
-        if (inArchives()) {
-          archives.chooseConversation(talk.id, talk.projectId, add);
-          return !add;
-        }
+      /** (21/12) The project of the open tab: open at first. */
+      openAtFirst: () => state.projectId || 'inbox',
+      // The conversation of the open tab, lit; a click opens one in its tab (or goes to it), from the Archives too.
+      talkOn: id => id === state.conversationId,
+      pickTalk: talk => {
         if (moving()) return false;
         openConversation(talk.id);
         return true;
       },
-      newTalk: project => {
-        const where = project === 'all' ? state.projectId || 'inbox' : project;
-        if (state.view === 'library') return newConversation(where);
-        startIn(where);
-      },
-      // A project made in the Chat or the Studio is the one of the page, as the fil made it: the conversation not begun
-      // goes into it, else a new one begins there.
-      createProject: async name => {
-        const project = await saveProject({ name });
-        if (project && state.view !== 'library') startIn(project.id);
-        return project;
-      },
+      // Its « + »: a new conversation in that project, in a new tab.
+      newTalk: project => newTab(project),
+      out: id => outOf(id),
+      // A project made: in the list, open, empty (maquette des onglets, capture 07).
+      createProject: name => saveProject({ name }),
       renameProject: (id, name) => saveProject({ id, name }),
       removeProject: id => deleteProject(id),
       removeTalk: talk => {

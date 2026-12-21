@@ -29245,3 +29245,241 @@ html[data-fenetre] .window-controls {
 .window-bar[data-etat='normale'] .window-icon-restore {
   display: none;
 }
+
+/* ═════════ (21/12, les onglets en haut, étape 3) Le panneau des projets, une colonne (maquette, .menu.p3) ═════════
+   420 × 440 sous le dossier, coins de 3, fond opaque #1a1a18, liseré ivoire à 10 %, 6 px de marge intérieure. La
+   recherche (32 px) ; la liste qui défile seule, fondu sur ses 20 derniers pixels ; « + Nouveau projet » fixé en bas. */
+.thread-panel {
+  padding: 6px;
+  border-radius: 3px;
+  background: #1a1a18;
+  font: 400 13.5px/1 var(--font-ui);
+}
+.thread-panel .thread-search {
+  flex: none;
+  gap: 9px;
+  height: 32px;
+  margin: 0 0 4px;
+  padding: 0 10px;
+  border-radius: 2px;
+  background: rgba(8, 8, 7, 0.6);
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.08);
+  color: #86837e;
+}
+.thread-panel .thread-search svg {
+  width: 14px;
+  height: 14px;
+}
+.thread-panel .thread-search-words {
+  font: 400 13px/1 var(--font-ui);
+}
+.thread-panel .thread-search-words::placeholder {
+  color: #86837e;
+}
+.thread-panel .thread-list {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  padding-bottom: 12px;
+  overflow-y: auto;
+  scrollbar-color: rgba(238, 232, 222, 0.22) transparent;
+  scrollbar-width: thin;
+  -webkit-mask-image: linear-gradient(#000 calc(100% - 20px), transparent);
+  mask-image: linear-gradient(#000 calc(100% - 20px), transparent);
+}
+.thread-panel .thread-row {
+  position: relative;
+  flex: none;
+}
+.thread-panel .thread-row-pick {
+  gap: 8px;
+  width: 100%;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 2px;
+  background: none;
+  color: #d9d4cc;
+  font: 400 13.5px/1 var(--font-ui);
+}
+.thread-panel .thread-row-pick:hover:enabled {
+  background: rgba(238, 232, 222, 0.05);
+}
+.thread-panel .thread-row-pick.is-on {
+  background: rgba(238, 232, 222, 0.08);
+  color: #ece6dd;
+}
+.thread-panel .thread-row.is-active > .thread-row-pick {
+  background: rgba(238, 232, 222, 0.06);
+}
+/* La tête d'un projet : le chevron de 12 px qui tourne d'un quart, le nom en Jost 500, le « + » toujours à droite. */
+.thread-panel .thread-head {
+  padding-right: 36px;
+  color: #cfcac2;
+  font-weight: 500;
+}
+.thread-chevron {
+  display: flex;
+  flex: none;
+  color: #6f6c67;
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.thread-chevron svg {
+  width: 12px;
+  height: 12px;
+}
+.thread-row.is-open .thread-chevron {
+  transform: rotate(90deg);
+}
+.thread-panel .thread-row-tools {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  display: none;
+  gap: 2px;
+  height: 24px;
+}
+.thread-panel .is-project .thread-row-tools {
+  right: 34px;
+}
+.thread-panel .thread-row:is(:hover, :focus-within) .thread-row-tools {
+  display: flex;
+}
+.thread-panel :is(.thread-row-tools, .thread-row) > .thread-tool,
+.thread-panel .thread-row-tools .thread-tool {
+  width: 24px;
+  height: 24px;
+  border-radius: 2px;
+  color: #a9a6a0;
+}
+.thread-panel .thread-tool svg {
+  width: 14px;
+  height: 14px;
+}
+.thread-panel .thread-tool:hover:enabled {
+  background: rgba(238, 232, 222, 0.1);
+  color: #ece6dd;
+}
+.thread-panel .thread-row > .thread-add {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  color: #77746f;
+}
+/* Les intertitres : mono, capitales espacées, en retrait de 30 px sous la tête, comme les conversations. 10,5 px
+   (--size-label, la règle du 16/11 des petites capitales) au lieu des 9,5 px de la maquette. */
+.thread-group {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 28px;
+  padding: 6px 8px 0 30px;
+  box-sizing: border-box;
+  color: #86837e;
+  font-family: var(--font-mono, 'JetBrains Mono', monospace);
+  font-size: var(--size-label);
+  line-height: 1;
+  letter-spacing: 0.16em;
+}
+/* « Projet / Conversation » : le projet gris, la barre oblique plus sombre (7 px de chaque côté) ; trop long, c'est la
+   conversation qui se coupe. Ce qui sort à droite ; au survol, la roue et la corbeille à sa place. */
+.thread-panel .is-talk .thread-row-pick {
+  padding-left: 30px;
+}
+.thread-panel .is-talk .thread-row-name {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+}
+.thread-row-project {
+  flex: none;
+  color: #86837e;
+}
+.thread-row-slash {
+  flex: none;
+  margin: 0 7px;
+  color: #5f5d58;
+}
+.thread-row-talk {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.thread-panel .thread-row:is(:hover, :focus-within, .is-active) .bar-tab-out {
+  visibility: hidden;
+}
+.thread-panel .bar-tab-ring {
+  display: block;
+  width: 14px;
+  height: 14px;
+  animation: bar-tab-turn 1.2s linear infinite;
+}
+/* En bas, fixé : « + Nouveau projet », sans trait (le fondu de la liste suffit) ; son champ et « Créer », sur place. */
+.thread-panel .thread-foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  margin: 0;
+  padding: 2px 0 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.thread-panel .thread-new {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  margin: 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 2px;
+  background: none;
+  color: #86837e;
+  font: 400 13.5px/1 var(--font-ui);
+  cursor: pointer;
+}
+.thread-panel .thread-new:hover:enabled {
+  background: none;
+  color: #d9d4cc;
+}
+.thread-new-mark {
+  display: flex;
+  justify-content: center;
+  width: 14px;
+}
+.thread-new-mark svg {
+  width: 13px;
+  height: 13px;
+}
+.thread-panel .thread-foot .thread-field {
+  flex: 1 1 auto;
+  height: 26px;
+  margin: 0 0 0 4px;
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.35);
+}
+.thread-make {
+  flex: none;
+  height: 26px;
+  margin: 0 4px 0 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 2px;
+  background: #ece6dd;
+  color: #141413;
+  font: 500 12.5px/1 var(--font-ui);
+  cursor: pointer;
+}
+/* « Renommer ou déplacer » : 260 px, à 8 px à droite du panneau, ses rangées de 32 px. */
+.thread-pop {
+  width: 260px;
+  padding: 6px;
+}
+.thread-pop .thread-row-pick {
+  height: 32px;
+  font-size: 13.5px;
+}
