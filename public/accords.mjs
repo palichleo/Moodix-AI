@@ -52,7 +52,7 @@ export function toujoursDit(demande) {
 
 /**
  * La zone. `racine` : l'élément vide posé au-dessus de la saisie ; `repondre(tourId, id, choix)` envoie la réponse ;
- * `montree(talkId)` dit si la conversation `talkId` est à l'écran ; `notice` dit une erreur.
+ * `montree(talkId, demande)` dit si la demande de la conversation `talkId` est à l'écran ; `notice` dit une erreur.
  */
 export function zoneDAccord({ racine, node, repondre, montree = () => true, notice = () => {} }) {
   /**
@@ -65,8 +65,11 @@ export function zoneDAccord({ racine, node, repondre, montree = () => true, noti
   racine.hidden = true;
   racine.setAttribute('role', 'alertdialog');
 
-  /** (21/12) La demande à montrer : la plus ancienne qui attend dans la conversation à l'écran. */
-  const aMontrer = () => [...attentes.values()].find(attente => montree(attente.talkId)) ?? null;
+  /**
+   * (21/12) La demande à montrer : la plus ancienne qui attend dans la conversation à l'écran. `montree` reçoit aussi la
+   * demande : la vue d'un sous-agent ne montre que les siennes.
+   */
+  const aMontrer = () => [...attentes.values()].find(attente => montree(attente.talkId, attente.demande)) ?? null;
 
   /**
    * (21/12) Redessinée seulement quand la demande à montrer change : celle d'une autre conversation qui arrive ne

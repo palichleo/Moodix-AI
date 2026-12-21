@@ -56,7 +56,9 @@ import { setupRemoteModels } from './remote-llm-ui.mjs';
 import { computeNames, linesThatHold, listPage, localLine } from './llm-lines.mjs';
 import { setupLlmAdd } from './llm-add.mjs';
 import { setupModelChoice, thinkingLevel } from './model-choice.mjs';
-import { zoneDAccord } from './accords.mjs';
+import { quiDemande, zoneDAccord } from './accords.mjs';
+import { estUnSousAgent, registreDesSousAgents } from './sous-agents.mjs';
+import { vueSousAgent } from './vue-sous-agent.mjs';
 import { pastillesEnAttente, texteDe as texteEnAttente } from './arrivees.mjs';
 import { setupWindowBar } from './fenetre.mjs';
 import { setupTabs } from './barre-onglets.mjs';
@@ -959,7 +961,7 @@ async function loadConversation(id, { behind = false } = {}) {
     // A call whose take the server is still making waits for its card (0.6.82). Its last message put back in
     // the box: the answer before it is whole, never « partielle » (0.6.329).
     const cut = record.incomplete && !asked && !live,
-      views = renderTranscript(messages, cut, { waiting: state.recovery?.waiting(id, messages) });
+      views = renderTranscript(messages, cut, { waiting: state.recovery?.waiting(id, messages), live });
     turnActions();
     // Its last message unsent, put back in the box: said where the thread ends (0.6.103), never the
     // welcome of a new conversation.
@@ -978,6 +980,8 @@ async function loadConversation(id, { behind = false } = {}) {
     void offerDetached(id);
     // A turn still going on in it at the server (the page reloaded, another tab): followed here.
     if (live) void followServerTurn(id, live, views);
+    // (21/12) Ses sous-agents : leur conversation et leur tour, relus au serveur (leurs blocs les suivent ensuite).
+    if (messages.some(message => message?.tool_calls?.some?.(estUnSousAgent))) void state.sousAgents?.relire(id);
   } catch (error) {
     // Not opened: the conversation set aside for it is the one on screen again, as it was.
     if (setNow && asideOf(state.conversationId)) takeBackAside(asideOf(state.conversationId));
@@ -998,7 +1002,7 @@ async function loadConversation(id, { behind = false } = {}) {
  * (take-recovery.mjs, 0.6.82): their card comes under them, nothing says « sans suite ». Gives the view
  * of each message of Moodix by its place in `messages`.
  */
-function renderTranscript(messages, incomplete = false, { waiting = null } = {}) {
+function renderTranscript(messages, incomplete = false, { waiting = null, live = null } = {}) {
   // Every tool other than the local readers is a generation verb, including names used by older versions.
   const isGeneration = call => Boolean(call.function?.name) && !call.function.name.startsWith('local_');
   const views = new Map();
@@ -1026,6 +1030,8 @@ function renderTranscript(messages, incomplete = false, { waiting = null } = {})
       const text = spokenText(message.content);
       if (text) renderText(view.body, text);
       else if (made) view.body.replaceChildren();
+      // (21/12) Des sous-agents lancés : leurs blocs le disent, pas de ligne en plus.
+      else if (message.tool_calls?.some(estUnSousAgent)) view.body.replaceChildren();
       else if (message.tool_calls?.length) {
         const told = callNote(message.tool_calls[0], messages[index + 1]),
           step = told ? node('div', 'message-step', told) : null;
@@ -1088,6 +1094,19 @@ function renderTranscript(messages, incomplete = false, { waiting = null } = {})
         block.dire({ commande: command, ms: step?.ms ?? null, arretee: !step });
         view.placer(block.element);
       }
+      // (21/12) Ses sous-agents, là où il les a lancés (sous-agents.mjs) : leur état dans le résultat de chaque appel,
+      // puis ce qu'ils ont écrit en route.
+      const tasks = (message.tool_calls ?? []).filter(estUnSousAgent);
+      if (tasks.length)
+        state.sousAgents?.depuisLesAppels({
+          view,
+          talkId: state.conversationId,
+          vivante: Boolean(live),
+          appels: tasks.map(call => ({
+            appel: call,
+            resultat: messages.find(other => other?.role === 'tool' && other.tool_call_id === call.id),
+          })),
+        });
       // (21/12) The context lightened in this answer (« Compact »), where it happened, as it was: from the steps kept
       // with this message (compaction.mjs). Folded, as at its end.
       for (const etape of Array.isArray(message.etapes) ? message.etapes : []) {
@@ -1388,6 +1407,8 @@ function updateControls() {
   projectUI.sync();
   // (20/12) L'agent : la demande d'accord suit la conversation montrée, la puce Workspace le projet montré (et la
   // marque du service, le modèle choisi).
+  // (21/12) La vue d'un sous-agent se ferme quand une autre conversation est montrée (avant la zone, qui la suit).
+  state.vueSousAgent?.suivre(state.conversationId);
   state.agentAsk?.suivre();
   state.arrivees?.suivre();
   state.plan?.suivre();
@@ -1649,6 +1670,8 @@ function updateControls() {
   // (Cartes graphiques) The LLM in use changed place (a service chosen, back here, « Où il tourne »): the block follows.
   // Never locked by a work under way (the prompt of 11/12, §9).
   state.paintGraphicsCards?.();
+  // (21/12) La vue d'un sous-agent ouverte : la saisie lui écrit, le modèle et « Joindre » grisés avec leur raison.
+  state.vueSousAgent?.peindre();
 }
 // What POST /api/settings keeps of the generation (native-workflow-ui.mjs, values): its switches, kept as they
 // change, and its folders, kept once their field is left (0.6.800).
@@ -4751,6 +4774,12 @@ async function sendMessage(event) {
   // after it. Sent from elsewhere (« Reprendre la demande »): nothing, as before, while its words are to come.
   if (answer === null && state.dictation?.busy('chat'))
     return event.submitter === $('send') ? sendAfterDictation() : undefined;
+  // (21/12) La vue d'un sous-agent ouverte : le message va à lui (sa boîte s'il travaille), jamais à Moodix AI.
+  if (answer === null && state.vueSousAgent?.ouverte()) {
+    const text = $('prompt').value.trim();
+    if (text) void state.vueSousAgent.envoyer(text);
+    return;
+  }
   // One work at a time (0.6.81): written in another conversation, the message waits for its end.
   // (21/12) Une création, ou la proposition d'une autre conversation qui attend dans le Studio ; jamais la réponse
   // d'une autre conversation : chacune la sienne.
@@ -5197,6 +5226,16 @@ const toursUI = {
       // Au-dessus du bloc que Moodix écrit ensuite, où que soit sa page (mise de côté, elle n'est pas « connected »).
       if (view?.article?.parentNode === host) view.article.before(article);
     }
+  },
+  // (21/12) Un sous-agent démarre dans la réponse : son bloc, là où elle en est (sous-agents.mjs).
+  sousAgent: ({ view, talkId, evenement }) => {
+    state.sousAgents?.annonce({ view, talkId, evenement });
+    if (shownHere(talkId)) scrollToBottom();
+  },
+  // (21/12) Un sous-agent écrit à Moodix AI pendant son travail : son message, aussitôt, sous ses blocs.
+  messageDuSousAgent: ({ view, talkId, evenement }) => {
+    state.sousAgents?.message({ view, evenement });
+    if (shownHere(talkId)) scrollToBottom();
   },
   /**
    * A step of the application itself in a turn (the image of a character, then the replacement with it), shown as
@@ -7089,6 +7128,8 @@ function followAway(event) {
 $('compose-state').onclick = followAway;
 $('compose-state').onkeydown = event => (event.key === 'Enter' || event.key === ' ' ? followAway(event) : undefined);
 $('cancel').onclick = () => {
+  // (21/12) Dans la vue d'un sous-agent : lui seul s'arrête, jamais la conversation principale d'ici.
+  if (state.vueSousAgent?.arreter()) return;
   // (21/12) Le tour de la conversation montrée d'abord (registre des tours) : jamais celui d'une autre conversation.
   const shownTurn = turnOf(state.conversationId)?.controller;
   if (shownTurn) shownTurn.abort();
@@ -7147,19 +7188,118 @@ state.agentAsk = zoneDAccord({
   racine: $('agent-ask'),
   node,
   repondre: (tourId, id, choix) => api(`tours/${tourId}/reponse`, { accord: { id, choix } }),
-  montree: talkId => shownHere(talkId),
+  // (21/12) La vue d'un sous-agent ouverte : seulement les demandes faites à son nom, et « Continuer ? », qui vaut pour
+  // toute la famille.
+  montree: (talkId, demande) =>
+    shownHere(talkId) &&
+    (!state.vueSousAgent?.ouverte() ||
+      demande?.kind === 'continuer' ||
+      quiDemande(demande) === state.vueSousAgent.nom()),
   notice,
 });
 // (21/12, maquette « Moodix 2 », écran 3) Les messages écrits pendant une réponse, en attente au serveur
-// (arrivees.mjs) : au-dessus de la zone des accords, qui reste collée à la saisie.
+// (arrivees.mjs) : au-dessus de la zone des accords, qui reste collée à la saisie. (21/12) La vue d'un sous-agent
+// ouverte : les siens seulement.
 state.arrivees = pastillesEnAttente({
   racine: $('arrivees'),
   node,
   icone: icon,
   api,
-  montree: talkId => shownHere(talkId),
+  montree: talkId => (state.vueSousAgent?.ouverte() ? talkId === state.vueSousAgent.conversation() : shownHere(talkId)),
   notice,
 });
+// (21/12, maquettes MdSousAgents, MdSousAgentConv) Les sous-agents : leurs blocs dans la réponse de Moodix AI
+// (sous-agents.mjs), et la vue de l'un d'eux dans l'onglet de la conversation principale (vue-sous-agent.mjs).
+state.sousAgents = registreDesSousAgents({
+  node,
+  icon,
+  api,
+  ouvrir: fiche => state.vueSousAgent.ouvrir(fiche),
+  rendre: (target, text) => renderText(target, text),
+});
+state.vueSousAgent = vueSousAgent({
+  racine: $('vue-sous-agent'),
+  principal: $('messages'),
+  zone: $('chat-area'),
+  panneau: $('chat-panel'),
+  node,
+  icon,
+  api,
+  notice,
+  saisie: {
+    prompt: $('prompt'),
+    modele: $('model-choice'),
+    joindre: $('attach'),
+    arret: $('cancel'),
+    envoi: $('send'),
+    vider: text => {
+      if ($('prompt').value.trim() === text) $('prompt').value = '';
+      resizePrompt();
+      updateControls();
+    },
+  },
+  // Où en était la conversation principale : collée à sa fin, elle y revient (elle a pu grandir entre-temps).
+  garder: () => ({ haut: $('chat-area').scrollTop, colle: state.stickToBottom }),
+  rendre: position => {
+    state.stickToBottom = position.colle;
+    if (position.colle) pinChat($('chat-area'));
+    else $('chat-area').scrollTop = position.haut;
+  },
+  quandChange: () => updateControls(),
+  ui: {
+    reponse: (host, parent, name) => reponseDuSousAgent(host, parent, name),
+    utilisateur: (text, host) => userMessage(text, [], [], host),
+    texte: (target, text) => renderText(target, text),
+    lire: async id => (await conversationGardee(api, id)).messages,
+    tourVivant: id => tourVivant(api, id),
+    suivre: args => suivreLeSousAgent(args),
+    enAttente: arrivee => state.arrivees.ajouter(arrivee),
+    charger: id => void state.arrivees.charger(id),
+    corps: () => ({ project: state.projectId || 'inbox', thinking: thinkingLevel(state.thinking) }),
+  },
+});
+/** (21/12) Une réponse d'un sous-agent dans sa vue : le bloc de Moodix AI, à son nom. */
+function reponseDuSousAgent(host, parent, name) {
+  const view = assistantMessage(parent, parent ? null : host);
+  if (!parent) {
+    view.article.setAttribute('aria-label', `Réponse du sous-agent ${name}`);
+    const said = view.article.querySelector('.message-name');
+    if (said) said.textContent = name;
+  }
+  return view;
+}
+/**
+ * (21/12) Le tour d'un sous-agent suivi dans sa vue (reprendreLeTour) : ses blocs dans la vue, ses messages en attente
+ * qui partent ; ni zone des accords (ses demandes passent par la conversation principale), ni plan. `quitter` : la vue
+ * fermée, il n'est plus suivi, sans s'arrêter.
+ */
+function suivreLeSousAgent({ conversationId, tour, hote, nom, quitter, relire }) {
+  const ui = {
+    ...toursUI,
+    assistantMessage: parent => reponseDuSousAgent(hote, parent, nom),
+    accord: () => {},
+    plan: () => {},
+    shownHere: () => false,
+    livres: ({ view, arrivees }) => {
+      state.arrivees?.partis(arrivees.map(arrivee => arrivee.id));
+      for (const arrivee of arrivees) {
+        const article = userMessage(texteEnAttente(arrivee.message), [], [], hote);
+        if (view?.article?.parentNode === hote) view.article.before(article);
+      }
+    },
+  };
+  return reprendreLeTour({
+    api,
+    fil: state.fil,
+    ui,
+    conversationId,
+    tour,
+    quitter,
+    relire: () => relire(),
+    debut: () => {},
+    fin: () => {},
+  });
+}
 state.workspace = setupWorkspace({
   $,
   api,
@@ -7699,6 +7839,8 @@ async function newConversation(projectId = state.projectId || 'inbox') {
 }
 document.addEventListener('keydown', event => {
   if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog:modal')) return;
+  // (21/12) La vue d'un sous-agent : Échap ramène à la conversation principale, là où vous étiez.
+  if (!mediaDialog.open && state.vueSousAgent?.touche(event)) return;
   // The small window of the chat folds back into Moodix AI; over a take, only with the focus in it.
   if (document.body.dataset.chat === 'open' && (!mediaDialog.open || $('chat-panel').contains(event.target)))
     void closeChat({ refocus: true });
@@ -8397,6 +8539,8 @@ try {
     if (!(state.historyItems ?? []).some(item => item.id === id)) void refreshHistory().catch(() => {});
   });
   suivreLesAvis(state.fil);
+  // (21/12) Les blocs des sous-agents suivent leurs tours, et la demande d'accord posée à leur nom.
+  state.sousAgents.brancher(state.fil);
   state.version = initial.version || '';
   tabLine();
   if (initial.version) $('settings-version').textContent = initial.version;

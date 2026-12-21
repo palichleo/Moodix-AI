@@ -314,6 +314,14 @@ export async function tourParLeServeur(t) {
         // de ce que Moodix écrit ensuite.
         ui.livres?.({ view, talkId, arrivees: evenement.arrivees ?? [] });
         return;
+      case 'sous-agent':
+        // (21/12) Un sous-agent démarre : son bloc, là où la réponse en est (sous-agents.mjs).
+        ui.sousAgent?.({ view, talkId, evenement });
+        return;
+      case 'message-du-sous-agent':
+        // (21/12) Un sous-agent écrit à Moodix AI pendant son travail : montré aussitôt, sous ses blocs.
+        ui.messageDuSousAgent?.({ view, talkId, evenement });
+        return;
       case 'suite':
         // After a creation, the line its card left (what its routing says, a model that does not see images).
         view.note.textContent = noteDeCreation ?? evenement.note;
@@ -469,9 +477,10 @@ export async function tourVivant(api, conversationId) {
  * Une conversation ouverte (ou la page rechargée) pendant que le tour `tour` (`tourVivant`) y tourne au serveur : sa
  * réponse suivie sous un bloc de Moodix, comme si la page ne l'avait jamais quittée ; une question qui attend est
  * posée de nouveau ; `signal` l'arrête, comme « Interrompre » sur la page qui l'a envoyé. À sa fin, `relire` montre
- * la conversation telle que le serveur l'a gardée (`arrete` : arrêtée ici).
+ * la conversation telle que le serveur l'a gardée (`arrete` : arrêtée ici). (21/12) `quitter` cesse de le suivre sans
+ * l'arrêter (la vue d'un sous-agent fermée) : rien n'est relu.
  */
-export async function reprendreLeTour({ api, fil, ui, conversationId, tour, signal, relire, debut, fin }) {
+export async function reprendreLeTour({ api, fil, ui, conversationId, tour, signal, quitter, relire, debut, fin }) {
   const id = tour.id;
   // (21/12) Dans la page de sa conversation, même mise de côté pendant qu'une autre est montrée.
   let view = ui.assistantMessage(null, conversationId),
@@ -555,6 +564,12 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
       case 'livres':
         ui.livres?.({ view, talkId: conversationId, arrivees: evenement.arrivees ?? [] });
         return;
+      case 'sous-agent':
+        ui.sousAgent?.({ view, talkId: conversationId, evenement });
+        return;
+      case 'message-du-sous-agent':
+        ui.messageDuSousAgent?.({ view, talkId: conversationId, evenement });
+        return;
       case 'appel':
         view.thought?.end();
         output = reasoning = '';
@@ -596,6 +611,14 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
   // « Interrompre » : le tour s'arrête au serveur, sa fin arrive par le fil.
   const stop = () => void api(`tours/${id}/arreter`, {}).catch(() => {});
   signal?.addEventListener('abort', stop, { once: true });
+  // (21/12) Plus suivi ici : le tour continue au serveur.
+  let quitte = false;
+  const lacher = () => {
+    quitte = true;
+    finir();
+  };
+  if (quitter?.aborted) lacher();
+  else quitter?.addEventListener('abort', lacher, { once: true });
   if (tour.etat === 'attente') void demander(tour.attente);
   // Une création se fait : sa carte, suivie jusqu'à sa fin.
   else if (tour.creation) void ui.suivre({ view, request: tour.creation, talkId: conversationId });
@@ -603,6 +626,7 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
     await termine;
   } finally {
     signal?.removeEventListener('abort', stop);
+    quitter?.removeEventListener('abort', lacher);
     verification?.abort();
     ui.accord({ tourId: id, demande: null });
     ui.plan?.({ tourId: id, taches: null });
@@ -611,6 +635,6 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
     view.steps?.finir();
     fin(id);
   }
-  await relire(conversationId, { arrete: Boolean(signal?.aborted) });
+  if (!quitte) await relire(conversationId, { arrete: Boolean(signal?.aborted) });
   return true;
 }

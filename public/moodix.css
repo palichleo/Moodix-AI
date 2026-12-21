@@ -5873,7 +5873,7 @@ body[data-view='library'] .chat-panel {
 /* The takes a reply names (« la prise 12 », « #ref4 »), small under its words (17/11): each at its
    format, 64 px high, in the filet of the takes, « PRISE 12 » under it as in the Sortie; a click
    opens a take. Under the words of the reply, at their left edge. */
-#messages .message.assistant > .message-cited {
+:is(#messages, #fil-sous-agent) .message.assistant > .message-cited {
   margin-left: 32px;
 }
 .message-cited {
@@ -7021,13 +7021,13 @@ body:not([data-view='chat']) .resume {
 /* La conversation (captures 10 à 14) : une colonne de 760 px ; vos messages en bulle à droite ;
    Moodix signe de l'Éclipse et de « MOODIX » en capitales espacées, sa réflexion repliée sur la
    même ligne (« ✧ Réflexion · 4 s › »), son texte en retrait de 32 px. */
-#messages .message.user {
+:is(#messages, #fil-sous-agent) .message.user {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   gap: 8px;
 }
-#messages .message.user .message-body {
+:is(#messages, #fil-sous-agent) .message.user .message-body {
   max-width: 78%;
   padding: 11px 16px;
   border: 0;
@@ -7035,80 +7035,80 @@ body:not([data-view='chat']) .resume {
   color: var(--text-1);
   font: 400 15px/1.6 var(--font-ui);
 }
-#messages .message-images {
+:is(#messages, #fil-sous-agent) .message-images {
   display: flex;
   justify-content: flex-end;
   gap: 10px;
 }
-#messages .message-ref {
+:is(#messages, #fil-sous-agent) .message-ref {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   gap: 5px;
   margin: 0;
 }
-#messages .message-ref img {
+:is(#messages, #fil-sous-agent) .message-ref img {
   width: 64px;
   height: 64px;
   object-fit: cover;
   outline: 1px solid rgba(238, 232, 222, 0.16);
   outline-offset: -1px;
 }
-#messages .message-ref figcaption {
+:is(#messages, #fil-sous-agent) .message-ref figcaption {
   color: var(--text-3);
   font: 400 var(--size-label)/1 var(--font-mono);
   letter-spacing: 0.1em;
 }
-#messages .message.assistant .message-header {
+:is(#messages, #fil-sous-agent) .message.assistant .message-header {
   display: flex;
   align-items: center;
   gap: 10px;
   height: 24px;
   margin: 0;
 }
-#messages .message.assistant .message-avatar {
+:is(#messages, #fil-sous-agent) .message.assistant .message-avatar {
   width: 22px;
   height: 22px;
 }
-#messages .message-name {
+:is(#messages, #fil-sous-agent) .message-name {
   color: var(--text-2);
   font: 500 var(--size-label)/1 var(--font-ui);
   letter-spacing: 0.3em;
   text-transform: uppercase;
 }
-#messages .message.assistant > :is(.message-body, .message-note, .generation-grid, .message-actions) {
+:is(#messages, #fil-sous-agent) .message.assistant > :is(.message-body, .message-note, .generation-grid, .message-actions) {
   margin-left: 32px;
 }
-#messages .message.assistant .message-body {
+:is(#messages, #fil-sous-agent) .message.assistant .message-body {
   margin-top: 12px;
   color: rgba(238, 232, 222, 0.92);
   font: 400 15.5px/1.75 var(--font-ui);
 }
 /* « Modifier » and « Régénérer » stay, under the pointer or the keyboard (not drawn in the captures). */
-#messages .message-actions {
+:is(#messages, #fil-sous-agent) .message-actions {
   opacity: 0;
   transition: opacity 0.15s ease;
 }
-#messages .message:has(> .message-actions) {
+:is(#messages, #fil-sous-agent) .message:has(> .message-actions) {
   position: relative;
 }
-#messages .message > .message-actions {
+:is(#messages, #fil-sous-agent) .message > .message-actions {
   position: absolute;
   top: 100%;
   z-index: 2;
 }
-#messages .message.user > .message-actions {
+:is(#messages, #fil-sous-agent) .message.user > .message-actions {
   right: 0;
 }
-#messages .message.assistant > .message-actions {
+:is(#messages, #fil-sous-agent) .message.assistant > .message-actions {
   left: 0;
 }
-#messages .message:hover .message-actions,
-#messages .message-actions:focus-within {
+:is(#messages, #fil-sous-agent) .message:hover .message-actions,
+:is(#messages, #fil-sous-agent) .message-actions:focus-within {
   opacity: 1;
 }
 @media (hover: none) {
-  #messages .message-actions {
+  :is(#messages, #fil-sous-agent) .message-actions {
     opacity: 1;
   }
 }
@@ -7226,7 +7226,7 @@ body:not([data-view='chat']) .resume {
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.24);
 }
 /* La bulle de l'utilisateur, un peu plus claire que la saisie pour qu'on ne les confonde pas. */
-:root:not([data-theme='light']) body[data-view='chat'] #messages .message.user .message-body {
+:root:not([data-theme='light']) body[data-view='chat'] :is(#messages, #fil-sous-agent) .message.user .message-body {
   background: var(--chat-bubble);
   box-shadow: var(--chat-glass-line);
 }
@@ -7266,13 +7266,13 @@ body:not([data-view='chat']) .resume {
 /* Les petites lignes et les étiquettes, au gris secondaire de la salle (l'invite de la saisie est déjà au gris
    tertiaire). L'état d'une carte échouée reste ambre, celui d'une proposition qui attend reste à l'accent. */
 :root:not([data-theme='light']) body[data-view='chat'] :is(
-    #messages .message-step,
+    :is(#messages, #fil-sous-agent) .message-step,
     #messages .generation-card.is-receipt:not(.is-failed) .card-status,
     #messages .proposal-card:not([data-phase='waiting']) .proposal-status,
     #messages .missing-head,
-    #messages .message-ref figcaption,
-    #messages .message-cited-item:not(button:is(:hover, :focus-visible)) > .message-cited-label,
-    #messages .turn-side,
+    :is(#messages, #fil-sous-agent) .message-ref figcaption,
+    :is(#messages, #fil-sous-agent) .message-cited-item:not(button:is(:hover, :focus-visible)) > .message-cited-label,
+    :is(#messages, #fil-sous-agent) .turn-side,
     .resume-date,
     #chat-form #model-choice :is(.model-choice-effort, .model-choice-chevron)) {
   color: var(--grey-1);
@@ -14052,26 +14052,26 @@ body[data-work-mini~='corner'] #library-view > .library-creations {
 
 /* 51 · The model loads under a message sent: « LE MODÈLE SE CHARGE · 0:42 » beside the name, the line
    under it; failed, the line in amber with « Réessayer ». The box: « EN ATTENTE » and « Annuler ». */
-#messages .message-loading {
+:is(#messages, #fil-sous-agent) .message-loading {
   margin-left: 14px;
   color: var(--text-3);
   font: 400 11px/1 var(--font-mono);
   letter-spacing: 0.12em;
   text-transform: uppercase;
 }
-#messages .message-waiting {
+:is(#messages, #fil-sous-agent) .message-waiting {
   margin: 0;
   color: var(--text-3);
   font: 400 15px/1.6 var(--font-ui);
 }
-#messages .message-waiting.is-failed {
+:is(#messages, #fil-sous-agent) .message-waiting.is-failed {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 6px 16px;
   color: var(--alert);
 }
-#messages .message-retry {
+:is(#messages, #fil-sous-agent) .message-retry {
   padding: 0;
   border: 0;
   background: none;
@@ -15011,7 +15011,7 @@ button.glass-select::after {
 }
 /* How long a turn took, at the top right of its message: on the line of its takes, at their right
    edge, when it has some; else on the line of « MOODIX ». */
-#messages .message.assistant {
+:is(#messages, #fil-sous-agent) .message.assistant {
   position: relative;
 }
 #messages .generation-grid[data-takes] {
@@ -15066,10 +15066,10 @@ button.glass-select::after {
    signature, in the writing of « MOODIX » (Jost 500, 10.5 px, capitals spaced .3em, a line of 22 px
    centred on the Éclipse); its time in mono. A discreet grey, lit under the pointer and while the
    reflection is open. Neither icon nor chevron. */
-#messages .message-name {
+:is(#messages, #fil-sous-agent) .message-name {
   line-height: 22px;
 }
-#messages .reasoning-label {
+:is(#messages, #fil-sous-agent) .reasoning-label {
   display: inline-flex;
   align-items: center;
   min-height: 0;
@@ -15087,34 +15087,34 @@ button.glass-select::after {
   cursor: pointer;
   transition: color 0.15s ease;
 }
-#messages .reasoning-label:is(:hover, :focus-visible, [aria-expanded='true']) {
+:is(#messages, #fil-sous-agent) .reasoning-label:is(:hover, :focus-visible, [aria-expanded='true']) {
   outline: none;
   color: #aaa7af;
 }
-#messages .reasoning-dot {
+:is(#messages, #fil-sous-agent) .reasoning-dot {
   margin: 0 12px 0 2px;
 }
-#messages .reasoning-time {
+:is(#messages, #fil-sous-agent) .reasoning-time {
   margin-left: 12px;
   font-family: var(--font-mono);
   font-weight: 400;
   letter-spacing: 0.12em;
 }
-#messages .reasoning-time:empty {
+:is(#messages, #fil-sous-agent) .reasoning-time:empty {
   display: none;
 }
 /* A later step of the turn: its label on a line of its own, at the margin of the answer. */
-#messages .reasoning-line {
+:is(#messages, #fil-sous-agent) .reasoning-line {
   height: 22px;
   margin: 10px 0 0 32px;
 }
-#messages .reasoning-line:has(> .reasoning-label[hidden]) {
+:is(#messages, #fil-sous-agent) .reasoning-line:has(> .reasoning-label[hidden]) {
   display: none;
 }
 /* Its text: at the margin of the answer (32 px), Jost 13.5 px on lines of 21 px, grey; a paragraph
    per line of the model, 9 px apart, never an empty line. A rule of 1 px comes down from the Éclipse
    in the margin, over its height: ivory at 22 % at the top, 6 % at the bottom. */
-#messages .reasoning {
+:is(#messages, #fil-sous-agent) .reasoning {
   position: relative;
   margin: 12px 0 0;
   padding: 0 0 0 32px;
@@ -15123,7 +15123,7 @@ button.glass-select::after {
   color: #8b8891;
   font: 400 13.5px/21px var(--font-ui);
 }
-#messages .reasoning::before {
+:is(#messages, #fil-sous-agent) .reasoning::before {
   content: '';
   position: absolute;
   top: 0;
@@ -15132,7 +15132,7 @@ button.glass-select::after {
   width: 1px;
   background: linear-gradient(rgba(238, 232, 222, 0.22), rgba(238, 232, 222, 0.06));
 }
-#messages .reasoning-content {
+:is(#messages, #fil-sous-agent) .reasoning-content {
   margin: 0;
   padding: 0;
   border: 0;
@@ -15142,19 +15142,19 @@ button.glass-select::after {
   color: inherit;
   font: inherit;
 }
-#messages .reasoning-content p {
+:is(#messages, #fil-sous-agent) .reasoning-content p {
   margin: 0;
 }
-#messages .reasoning-content p + p {
+:is(#messages, #fil-sous-agent) .reasoning-content p + p {
   margin-top: 9px;
 }
 /* The answer follows, 10 px lower. */
-#messages .message.assistant .reasoning:not([hidden]) + .message-body {
+:is(#messages, #fil-sous-agent) .message.assistant .reasoning:not([hidden]) + .message-body {
   margin-top: 10px;
 }
 /* While Moodix thinks (maquette « Moodix 2 », MdCreation, 20/12): two lines only (42 px), the text written at the
    bottom, the line above fading; a cursor of the accent pulses at the end of the text. */
-#messages .reasoning[data-state='live'] .reasoning-window {
+:is(#messages, #fil-sous-agent) .reasoning[data-state='live'] .reasoning-window {
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
@@ -15163,7 +15163,7 @@ button.glass-select::after {
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 45%);
   mask-image: linear-gradient(to bottom, transparent 0, #000 45%);
 }
-#messages .reasoning[data-state='live'] .reasoning-content p:last-child::after {
+:is(#messages, #fil-sous-agent) .reasoning[data-state='live'] .reasoning-content p:last-child::after {
   content: '';
   display: inline-block;
   width: 6px;
@@ -15179,13 +15179,13 @@ button.glass-select::after {
   }
 }
 /* Long (61): past eight lines (168 px) its foot fades, and « Tout lire » unfolds the rest. */
-#messages .reasoning[data-long]:not([data-whole]) .reasoning-window {
+:is(#messages, #fil-sous-agent) .reasoning[data-long]:not([data-whole]) .reasoning-window {
   max-height: 168px;
   overflow: hidden;
   -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 46px), transparent);
   mask-image: linear-gradient(to bottom, #000 calc(100% - 46px), transparent);
 }
-#messages .reasoning-more {
+:is(#messages, #fil-sous-agent) .reasoning-more {
   display: block;
   min-height: 0;
   margin: 6px 0 0;
@@ -15197,13 +15197,13 @@ button.glass-select::after {
   font: 400 13px/21px var(--font-ui);
   cursor: pointer;
 }
-#messages .reasoning-more:is(:hover, :focus-visible) {
+:is(#messages, #fil-sous-agent) .reasoning-more:is(:hover, :focus-visible) {
   outline: none;
   color: var(--text-1);
 }
 /* Less motion: no cursor that pulses (the fold is at once: reflection.mjs). */
 @media (prefers-reduced-motion: reduce) {
-  #messages .reasoning[data-state='live'] .reasoning-content p:last-child::after {
+  :is(#messages, #fil-sous-agent) .reasoning[data-state='live'] .reasoning-content p:last-child::after {
     animation: none;
   }
 }
@@ -15214,40 +15214,40 @@ button.glass-select::after {
    pense : ivoire à 24 % ; il lit : à 13 % ; il génère : l'accent ; il attend : des hachures grises. L'étape en cours
    bat ; un trait presque éteint dit ce qui reste à venir. Chaque trait a sa bulle (son nom, ce qu'il fait, son temps),
    prise sur 17 px de haut : 3 px ne se visent pas. */
-#messages .turn-steps {
+:is(#messages, #fil-sous-agent) .turn-steps {
   display: flex;
   gap: 3px;
   height: 3px;
   margin: 10px 0 0 32px;
 }
-#messages .turn-steps[hidden] {
+:is(#messages, #fil-sous-agent) .turn-steps[hidden] {
   display: none;
 }
-#messages .turn-step,
-#messages .turn-step-ahead {
+:is(#messages, #fil-sous-agent) .turn-step,
+:is(#messages, #fil-sous-agent) .turn-step-ahead {
   position: relative;
   flex: 0 1 0;
   min-width: 4px;
   background: color-mix(in srgb, var(--text-1) 24%, transparent);
 }
-#messages .turn-step::before {
+:is(#messages, #fil-sous-agent) .turn-step::before {
   content: '';
   position: absolute;
   inset: -7px 0;
 }
-#messages .turn-step[data-kind='lit'] {
+:is(#messages, #fil-sous-agent) .turn-step[data-kind='lit'] {
   background: color-mix(in srgb, var(--text-1) 13%, transparent);
 }
-#messages .turn-step[data-kind='genere'] {
+:is(#messages, #fil-sous-agent) .turn-step[data-kind='genere'] {
   background: var(--accent);
 }
-#messages .turn-step[data-kind='attend'] {
+:is(#messages, #fil-sous-agent) .turn-step[data-kind='attend'] {
   background: repeating-linear-gradient(90deg, var(--text-3) 0 2px, transparent 2px 4px);
 }
-#messages .turn-step[data-current] {
+:is(#messages, #fil-sous-agent) .turn-step[data-current] {
   animation: turn-step-pulse 1.4s ease-in-out infinite;
 }
-#messages .turn-step-ahead {
+:is(#messages, #fil-sous-agent) .turn-step-ahead {
   min-width: 0;
   background: color-mix(in srgb, var(--text-1) 4%, transparent);
 }
@@ -15261,14 +15261,14 @@ button.glass-select::after {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  #messages .turn-step[data-current] {
+  :is(#messages, #fil-sous-agent) .turn-step[data-current] {
     animation: none;
   }
 }
 /* Le tour fini (MdModele, MdFin) : la frise repliée sur la ligne de « MOODIX », après un chevron de 11 px ; ce bouton
    tient le reste de la ligne. Les réflexions de chaque passage (« · RÉFLEXION 3 S ») laissent la place : elles sont
    dans la liste. La durée du tour, en haut à droite, garde sa place au bout de la ligne. */
-#messages .turn-fold {
+:is(#messages, #fil-sous-agent) .turn-fold {
   flex: 1 1 0;
   display: flex;
   align-items: center;
@@ -15285,14 +15285,14 @@ button.glass-select::after {
   cursor: pointer;
   transition: color 0.15s ease;
 }
-#messages .turn-fold[hidden] {
+:is(#messages, #fil-sous-agent) .turn-fold[hidden] {
   display: none;
 }
-#messages .turn-fold:is(:hover, :focus-visible, [aria-expanded='true']) {
+:is(#messages, #fil-sous-agent) .turn-fold:is(:hover, :focus-visible, [aria-expanded='true']) {
   outline: none;
   color: var(--text-2);
 }
-#messages .turn-fold-chevron {
+:is(#messages, #fil-sous-agent) .turn-fold-chevron {
   flex: none;
   display: grid;
   place-items: center;
@@ -15301,10 +15301,10 @@ button.glass-select::after {
   transform: rotate(90deg);
   transition: transform 0.15s ease;
 }
-#messages .turn-fold[aria-expanded='true'] .turn-fold-chevron {
+:is(#messages, #fil-sous-agent) .turn-fold[aria-expanded='true'] .turn-fold-chevron {
   transform: rotate(-90deg);
 }
-#messages .turn-fold-chevron svg {
+:is(#messages, #fil-sous-agent) .turn-fold-chevron svg {
   width: 11px;
   height: 11px;
   fill: none;
@@ -15313,26 +15313,26 @@ button.glass-select::after {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-#messages .turn-fold > .turn-steps {
+:is(#messages, #fil-sous-agent) .turn-fold > .turn-steps {
   flex: 1 1 0;
   min-width: 0;
   margin: 0;
 }
-#messages .message.assistant:has(> .message-header > .turn-fold:not([hidden])) :is(.reasoning-label, .reasoning-line, .reasoning) {
+:is(#messages, #fil-sous-agent) .message.assistant:has(> .message-header > .turn-fold:not([hidden])) :is(.reasoning-label, .reasoning-line, .reasoning) {
   display: none;
 }
 /* Dépliée (MdFin) : la liste des étapes, sous la ligne de « MOODIX ». Sur chaque ligne de 22 px : son signe sous
    l'Éclipse, son nom (74 px), ce qu'elle fait, en gris, son temps à droite (52 px). Un filet de 1 px relie les signes.
    Le signe d'une création a la couleur de l'accent. Une pensée plus longue que sa ligne s'ouvre sur place (plus bas). */
-#messages .turn-list {
+:is(#messages, #fil-sous-agent) .turn-list {
   margin: 8px 0 0;
   padding: 0;
   list-style: none;
 }
-#messages .turn-list[hidden] {
+:is(#messages, #fil-sous-agent) .turn-list[hidden] {
   display: none;
 }
-#messages .turn-row {
+:is(#messages, #fil-sous-agent) .turn-row {
   position: relative;
   display: grid;
   grid-template-columns: 22px 74px minmax(0, 1fr) 52px;
@@ -15341,7 +15341,7 @@ button.glass-select::after {
   padding: 5px 0;
   font: 400 13.5px/22px var(--font-ui);
 }
-#messages .turn-row:not(:last-child)::after {
+:is(#messages, #fil-sous-agent) .turn-row:not(:last-child)::after {
   content: '';
   position: absolute;
   top: 28px;
@@ -15350,17 +15350,17 @@ button.glass-select::after {
   width: 1px;
   background: color-mix(in srgb, var(--text-1) 9%, transparent);
 }
-#messages .turn-row-icon {
+:is(#messages, #fil-sous-agent) .turn-row-icon {
   display: grid;
   place-items: center;
   width: 22px;
   height: 22px;
   color: var(--text-2);
 }
-#messages .turn-row[data-kind='genere'] .turn-row-icon {
+:is(#messages, #fil-sous-agent) .turn-row[data-kind='genere'] .turn-row-icon {
   color: var(--accent);
 }
-#messages .turn-row-icon svg {
+:is(#messages, #fil-sous-agent) .turn-row-icon svg {
   width: 14px;
   height: 14px;
   fill: none;
@@ -15369,16 +15369,16 @@ button.glass-select::after {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-#messages .turn-row-name {
+:is(#messages, #fil-sous-agent) .turn-row-name {
   color: var(--text-1);
   font-weight: 500;
 }
-#messages .turn-row-words {
+:is(#messages, #fil-sous-agent) .turn-row-words {
   min-width: 0;
   color: var(--text-2);
   overflow-wrap: anywhere;
 }
-#messages .turn-row-time {
+:is(#messages, #fil-sous-agent) .turn-row-time {
   color: var(--text-3);
   font-size: 12.5px;
   text-align: right;
@@ -15387,7 +15387,7 @@ button.glass-select::after {
 /* (20/12, Léo : « … » pas assez soigné, et la pensée redite en dessous) Une pensée plus longue que sa ligne : tout son
    texte sur cette ligne, qui s'estompe sur ses 56 derniers pixels ; un clic l'ouvre sur place, un paragraphe par ligne
    du modèle, 9 px entre eux, sans rien redire. */
-#messages .turn-row-words.is-more {
+:is(#messages, #fil-sous-agent) .turn-row-words.is-more {
   display: block;
   min-height: 0;
   width: 100%;
@@ -15401,25 +15401,25 @@ button.glass-select::after {
   text-align: left;
   cursor: pointer;
 }
-#messages .turn-row-words.is-more:not([aria-expanded='true']) {
+:is(#messages, #fil-sous-agent) .turn-row-words.is-more:not([aria-expanded='true']) {
   overflow: hidden;
   white-space: nowrap;
   -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 56px), transparent);
   mask-image: linear-gradient(to right, #000 calc(100% - 56px), transparent);
 }
-#messages .turn-row-words.is-more p {
+:is(#messages, #fil-sous-agent) .turn-row-words.is-more p {
   margin: 0;
 }
-#messages .turn-row-words.is-more:not([aria-expanded='true']) p {
+:is(#messages, #fil-sous-agent) .turn-row-words.is-more:not([aria-expanded='true']) p {
   display: inline;
 }
-#messages .turn-row-words.is-more:not([aria-expanded='true']) p + p::before {
+:is(#messages, #fil-sous-agent) .turn-row-words.is-more:not([aria-expanded='true']) p + p::before {
   content: ' ';
 }
-#messages .turn-row-words.is-more[aria-expanded='true'] p + p {
+:is(#messages, #fil-sous-agent) .turn-row-words.is-more[aria-expanded='true'] p + p {
   margin-top: 9px;
 }
-#messages .turn-row-words.is-more:is(:hover, :focus-visible) {
+:is(#messages, #fil-sous-agent) .turn-row-words.is-more:is(:hover, :focus-visible) {
   outline: none;
   color: var(--text-1);
 }
@@ -15579,7 +15579,7 @@ body:not([data-view='chat']) .chat-plan {
    Moodix répond, les vitesses de son modèle, chacune après sa flèche de 11 px (vers le bas : ce qu'il lit ; vers le
    haut : ce qu'il écrit) ; la réponse finie, le temps qu'elle a pris, à leur place. Chiffres de même largeur, 12 px, en
    gris tertiaire. */
-#messages .turn-side {
+:is(#messages, #fil-sous-agent) .turn-side {
   flex: none;
   display: flex;
   align-items: center;
@@ -15593,16 +15593,16 @@ body:not([data-view='chat']) .chat-plan {
   letter-spacing: 0;
   white-space: nowrap;
 }
-#messages .turn-side[hidden],
-#messages .turn-side [hidden] {
+:is(#messages, #fil-sous-agent) .turn-side[hidden],
+:is(#messages, #fil-sous-agent) .turn-side [hidden] {
   display: none;
 }
-#messages .turn-side-speed {
+:is(#messages, #fil-sous-agent) .turn-side-speed {
   display: flex;
   align-items: center;
   gap: 3px;
 }
-#messages .turn-side-speed svg {
+:is(#messages, #fil-sous-agent) .turn-side-speed svg {
   width: 11px;
   height: 11px;
   fill: none;
@@ -15612,7 +15612,7 @@ body:not([data-view='chat']) .chat-plan {
   stroke-linejoin: round;
   opacity: 0.85;
 }
-#messages .turn-side-speed[data-way='in'] svg {
+:is(#messages, #fil-sous-agent) .turn-side-speed[data-way='in'] svg {
   transform: rotate(180deg);
 }
 
@@ -15622,7 +15622,7 @@ body:not([data-view='chat']) .chat-plan {
    son verbe (14 px, 600) où passe un reflet tant qu'elle se fait, ce qu'elle vise en gris (coupé à sa largeur, entier
    dans sa bulle), son temps à droite en chiffres de même largeur. Finie, elle reste là sans reflet jusqu'à la
    suivante. */
-#messages .turn-card {
+:is(#messages, #fil-sous-agent) .turn-card {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -15633,10 +15633,10 @@ body:not([data-view='chat']) .chat-plan {
   background: color-mix(in srgb, #000 22%, transparent);
   font: 400 13.5px/22px var(--font-ui);
 }
-#messages .turn-card[hidden] {
+:is(#messages, #fil-sous-agent) .turn-card[hidden] {
   display: none;
 }
-#messages .turn-card-icon {
+:is(#messages, #fil-sous-agent) .turn-card-icon {
   flex: none;
   display: grid;
   place-items: center;
@@ -15644,7 +15644,7 @@ body:not([data-view='chat']) .chat-plan {
   height: 15px;
   color: var(--accent);
 }
-#messages .turn-card-icon svg {
+:is(#messages, #fil-sous-agent) .turn-card-icon svg {
   width: 15px;
   height: 15px;
   fill: none;
@@ -15653,13 +15653,13 @@ body:not([data-view='chat']) .chat-plan {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-#messages .turn-card-verb {
+:is(#messages, #fil-sous-agent) .turn-card-verb {
   flex: none;
   color: var(--text-1);
   font-size: 14px;
   font-weight: 600;
 }
-#messages .turn-card[data-current] .turn-card-verb {
+:is(#messages, #fil-sous-agent) .turn-card[data-current] .turn-card-verb {
   background: linear-gradient(90deg, var(--text-2) 0%, var(--text-2) 40%, #fff 50%, var(--text-2) 60%, var(--text-2) 100%);
   background-size: 250% 100%;
   -webkit-background-clip: text;
@@ -15667,7 +15667,7 @@ body:not([data-view='chat']) .chat-plan {
   color: transparent;
   animation: turn-card-shine 1.8s linear infinite;
 }
-#messages .turn-card-target {
+:is(#messages, #fil-sous-agent) .turn-card-target {
   flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
@@ -15675,7 +15675,7 @@ body:not([data-view='chat']) .chat-plan {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-#messages .turn-card-time {
+:is(#messages, #fil-sous-agent) .turn-card-time {
   flex: none;
   margin-left: auto;
   color: var(--text-3);
@@ -15691,7 +15691,7 @@ body:not([data-view='chat']) .chat-plan {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  #messages .turn-card[data-current] .turn-card-verb {
+  :is(#messages, #fil-sous-agent) .turn-card[data-current] .turn-card-verb {
     animation: none;
     background: none;
     color: var(--text-1);
@@ -15704,20 +15704,20 @@ body:not([data-view='chat']) .chat-plan {
    reflet tant qu'elle tourne), son temps à droite ; dessous, la commande en police fixe (12,5 px), trois lignes au
    plus, son pied estompé quand elle est plus longue (entière dans sa bulle). Il reste : c'est la trace de ce qui a été
    lancé. */
-#messages .command-block {
+:is(#messages, #fil-sous-agent) .command-block {
   margin: 12px 0 4px 32px;
   border: 1px solid color-mix(in srgb, var(--text-1) 7%, transparent);
   border-radius: 2px;
   background: color-mix(in srgb, #000 22%, transparent);
 }
-#messages .command-block-head {
+:is(#messages, #fil-sous-agent) .command-block-head {
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 9px 14px 0;
   font: 400 13.5px/22px var(--font-ui);
 }
-#messages .command-block-icon {
+:is(#messages, #fil-sous-agent) .command-block-icon {
   flex: none;
   display: grid;
   place-items: center;
@@ -15725,7 +15725,7 @@ body:not([data-view='chat']) .chat-plan {
   height: 15px;
   color: var(--accent);
 }
-#messages .command-block-icon svg {
+:is(#messages, #fil-sous-agent) .command-block-icon svg {
   width: 15px;
   height: 15px;
   fill: none;
@@ -15734,13 +15734,13 @@ body:not([data-view='chat']) .chat-plan {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-#messages .command-block-verb {
+:is(#messages, #fil-sous-agent) .command-block-verb {
   flex: none;
   color: var(--text-1);
   font-size: 14px;
   font-weight: 600;
 }
-#messages .command-block[data-current] .command-block-verb {
+:is(#messages, #fil-sous-agent) .command-block[data-current] .command-block-verb {
   background: linear-gradient(90deg, var(--text-2) 0%, var(--text-2) 40%, #fff 50%, var(--text-2) 60%, var(--text-2) 100%);
   background-size: 250% 100%;
   -webkit-background-clip: text;
@@ -15748,14 +15748,14 @@ body:not([data-view='chat']) .chat-plan {
   color: transparent;
   animation: turn-card-shine 1.8s linear infinite;
 }
-#messages .command-block-time {
+:is(#messages, #fil-sous-agent) .command-block-time {
   flex: none;
   margin-left: auto;
   color: var(--text-3);
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
 }
-#messages .command-block-line {
+:is(#messages, #fil-sous-agent) .command-block-line {
   max-height: calc(3 * 20px);
   margin: 4px 0 0;
   padding: 0 14px 10px;
@@ -15766,12 +15766,12 @@ body:not([data-view='chat']) .chat-plan {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-#messages .command-block-line[data-long] {
+:is(#messages, #fil-sous-agent) .command-block-line[data-long] {
   -webkit-mask: linear-gradient(180deg, #000 calc(100% - 22px), transparent);
   mask: linear-gradient(180deg, #000 calc(100% - 22px), transparent);
 }
 @media (prefers-reduced-motion: reduce) {
-  #messages .command-block[data-current] .command-block-verb {
+  :is(#messages, #fil-sous-agent) .command-block[data-current] .command-block-verb {
     animation: none;
     background: none;
     color: var(--text-1);
@@ -15784,7 +15784,7 @@ body:not([data-view='chat']) .chat-plan {
    droite les tailles et une petite flèche. Déplié : la jauge de la fenêtre (gardé plein et blanc, retiré hachuré, qui
    pulse seulement pendant un résumé), ses repères en petit, ce qui est gardé, ce qui est retiré (gris, barré, puce
    vide), et le résumé du modèle, qui défile dans son cadre. */
-#messages .compact-block-head {
+:is(#messages, #fil-sous-agent) .compact-block-head {
   width: 100%;
   margin: 0;
   padding: 9px 14px;
@@ -15794,14 +15794,14 @@ body:not([data-view='chat']) .chat-plan {
   text-align: left;
   cursor: pointer;
 }
-#messages .compact-block-head:focus-visible {
+:is(#messages, #fil-sous-agent) .compact-block-head:focus-visible {
   outline: 1px solid color-mix(in srgb, var(--text-1) 40%, transparent);
   outline-offset: -1px;
 }
-#messages .compact-block:not([data-current]) .compact-block-icon {
+:is(#messages, #fil-sous-agent) .compact-block:not([data-current]) .compact-block-icon {
   color: var(--text-3);
 }
-#messages .compact-block-chevron {
+:is(#messages, #fil-sous-agent) .compact-block-chevron {
   flex: none;
   display: grid;
   place-items: center;
@@ -15811,38 +15811,38 @@ body:not([data-view='chat']) .chat-plan {
   transform: rotate(90deg);
   transition: transform 0.15s ease;
 }
-#messages .compact-block-chevron svg {
+:is(#messages, #fil-sous-agent) .compact-block-chevron svg {
   width: 12px;
   height: 12px;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.8;
 }
-#messages .compact-block-head[aria-expanded='true'] .compact-block-chevron {
+:is(#messages, #fil-sous-agent) .compact-block-head[aria-expanded='true'] .compact-block-chevron {
   transform: rotate(-90deg);
 }
-#messages .compact-block-body {
+:is(#messages, #fil-sous-agent) .compact-block-body {
   padding: 2px 14px 12px;
 }
-#messages .compact-gauge {
+:is(#messages, #fil-sous-agent) .compact-gauge {
   display: flex;
   height: 4px;
   overflow: hidden;
   border-radius: 2px;
   background: color-mix(in srgb, var(--text-1) 8%, transparent);
 }
-#messages .compact-gauge-kept {
+:is(#messages, #fil-sous-agent) .compact-gauge-kept {
   flex: none;
   background: var(--text-1);
 }
-#messages .compact-gauge-removed {
+:is(#messages, #fil-sous-agent) .compact-gauge-removed {
   flex: none;
   background: repeating-linear-gradient(135deg, var(--text-3) 0 2px, transparent 2px 4px);
 }
-#messages .compact-block[data-current] .compact-gauge-removed {
+:is(#messages, #fil-sous-agent) .compact-block[data-current] .compact-gauge-removed {
   animation: turn-step-pulse 1.4s ease-in-out infinite;
 }
-#messages .compact-gauge-marks {
+:is(#messages, #fil-sous-agent) .compact-gauge-marks {
   position: relative;
   height: 18px;
   margin-top: 4px;
@@ -15850,34 +15850,34 @@ body:not([data-view='chat']) .chat-plan {
   font: 400 11px/18px var(--font-ui);
   font-variant-numeric: tabular-nums;
 }
-#messages .compact-gauge-mark {
+:is(#messages, #fil-sous-agent) .compact-gauge-mark {
   position: absolute;
   top: 0;
   transform: translateX(-50%);
   white-space: nowrap;
 }
-#messages .compact-gauge-mark.is-start {
+:is(#messages, #fil-sous-agent) .compact-gauge-mark.is-start {
   transform: none;
 }
-#messages .compact-gauge-mark.is-end {
+:is(#messages, #fil-sous-agent) .compact-gauge-mark.is-end {
   transform: translateX(-100%);
 }
-#messages .compact-gauge-mark.is-after {
+:is(#messages, #fil-sous-agent) .compact-gauge-mark.is-after {
   color: var(--text-1);
   font-weight: 600;
 }
-#messages .compact-block-list {
+:is(#messages, #fil-sous-agent) .compact-block-list {
   margin: 8px 0 0;
   padding: 0 0 0 18px;
   color: var(--text-1);
   font: 400 12.5px/21px var(--font-ui);
 }
-#messages .compact-block-list .is-removed {
+:is(#messages, #fil-sous-agent) .compact-block-list .is-removed {
   color: var(--text-3);
   text-decoration: line-through;
   list-style-type: circle;
 }
-#messages .compact-block-summary {
+:is(#messages, #fil-sous-agent) .compact-block-summary {
   max-height: 220px;
   margin-top: 8px;
   padding-top: 8px;
@@ -15888,22 +15888,22 @@ body:not([data-view='chat']) .chat-plan {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-#messages .compact-block-summary p {
+:is(#messages, #fil-sous-agent) .compact-block-summary p {
   margin: 0;
 }
-#messages .compact-block-summary .compact-summary-title {
+:is(#messages, #fil-sous-agent) .compact-block-summary .compact-summary-title {
   margin-top: 6px;
   color: var(--text-1);
   font-weight: 600;
 }
-#messages .compact-block-summary .compact-summary-title:first-child {
+:is(#messages, #fil-sous-agent) .compact-block-summary .compact-summary-title:first-child {
   margin-top: 0;
 }
-#messages .turn-step[data-kind='allege'] {
+:is(#messages, #fil-sous-agent) .turn-step[data-kind='allege'] {
   background: repeating-linear-gradient(90deg, var(--text-3) 0 1px, transparent 1px 3px);
 }
 @media (prefers-reduced-motion: reduce) {
-  #messages .compact-block[data-current] .compact-gauge-removed {
+  :is(#messages, #fil-sous-agent) .compact-block[data-current] .compact-gauge-removed {
     animation: none;
   }
 }
@@ -23723,7 +23723,7 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
   font: 400 14px/1.5 var(--font-ui);
 }
 /* (0.6.712) Une dictée dite par sa tête au-dessus de la bulle, à droite (« DICTÉE · 0:42 »), comme sur la planche. */
-#messages .message.user > .message-dictated {
+:is(#messages, #fil-sous-agent) .message.user > .message-dictated {
   margin: 0 2px -4px;
   color: var(--text-3);
 }
@@ -23773,11 +23773,11 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
 }
 /* Plus étroite que son ouverture : la réflexion toujours sur sa ligne, sous « MOODIX », sans son point. */
 @container conv (width < 376px) {
-  #messages .message-header > .reasoning-label {
+  :is(#messages, #fil-sous-agent) .message-header > .reasoning-label {
     order: 1;
     flex-basis: 100%;
   }
-  #messages .message-header > .reasoning-label > .reasoning-dot {
+  :is(#messages, #fil-sous-agent) .message-header > .reasoning-label > .reasoning-dot {
     display: none;
   }
 }
@@ -29704,5 +29704,282 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
   font: 400 13px/1.4 var(--font-ui);
 }
 .library-talks-none[hidden] {
+  display: none;
+}
+
+/* ------------------------------------------------------------------ les sous-agents (21/12) */
+/* Maquette MdSousAgents (public/sous-agents.mjs) : dans la réponse de Moodix AI, là où il les lance, un bloc par
+   sous-agent, les uns sous les autres (6 px entre eux) : son logo (15 px), son nom (14 px, coupé, entier dans sa bulle),
+   son état à droite dans une case de 24 px. Il travaille : un cercle qui tourne. Il attend votre accord : la pastille
+   jaune, son halo. Fini ou arrêté : la pastille blanche, le nom en gris. Échec ou interrompu : rouge, le nom en gris.
+   Il attend son tour : logo et nom en gris clair, rien à droite (la bulle le dit). */
+.sous-agents {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 12px 0 4px 32px;
+}
+.sous-agent {
+  box-sizing: border-box;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 10px 11px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.063);
+  border-radius: 2px;
+  background: rgba(19, 17, 15, 0.8);
+  color: #ecebe8;
+  font: 500 14px/1.4 var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+.sous-agent:is(:hover, :focus-visible) {
+  border-color: rgba(255, 255, 255, 0.16);
+  background: rgba(28, 25, 22, 0.9);
+}
+.sous-agent-logo,
+.sous-agent-barre-logo,
+.message-agent-logo {
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: #ecebe8;
+}
+.sous-agent-logo svg {
+  width: 15px;
+  height: 15px;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.sous-agent-nom {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: #ecebe8;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sous-agent-etat {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+}
+.sous-agent-etat::before {
+  content: '';
+  box-sizing: border-box;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+.sous-agent[data-etat='travaille'] .sous-agent-etat::before {
+  width: 10px;
+  height: 10px;
+  border: 2px solid #ecebe8;
+  border-right-color: transparent;
+  animation: bar-tab-turn 0.9s linear infinite;
+}
+.sous-agent[data-etat='accord'] .sous-agent-etat::before {
+  background: #e8c547;
+  box-shadow: 0 0 0 3px rgba(232, 197, 71, 0.15);
+}
+.sous-agent:is([data-etat='fini'], [data-etat='arrete']) .sous-agent-etat::before {
+  background: #ecebe8;
+}
+.sous-agent:is([data-etat='echec'], [data-etat='interrompu']) .sous-agent-etat::before {
+  background: #e0604f;
+}
+.sous-agent[data-etat='son-tour'] .sous-agent-etat::before {
+  display: none;
+}
+.sous-agent:is([data-etat='fini'], [data-etat='arrete'], [data-etat='echec'], [data-etat='interrompu']) .sous-agent-nom {
+  color: #a9a6a0;
+}
+.sous-agent:is([data-etat='fini'], [data-etat='arrete'], [data-etat='echec'], [data-etat='interrompu']) .sous-agent-logo {
+  color: #6d6a64;
+}
+.sous-agent[data-etat='son-tour'] :is(.sous-agent-nom, .sous-agent-logo) {
+  color: #8f8b84;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sous-agent[data-etat='travaille'] .sous-agent-etat::before {
+    animation: none;
+  }
+}
+
+/* Le message entre Moodix AI et un sous-agent (maquette MdSousAgentMsg, public/message-agent.mjs) : un trait gris de
+   2 px à gauche, « EXPÉDITEUR → DESTINATAIRE » en petites capitales espacées, le texte dessous (14,5 px). Un texte long
+   défile dans son cadre ; un nom long est coupé, entier dans sa bulle. */
+.message-agent {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0 4px 32px;
+  padding: 2px 0 2px 16px;
+  border-left: 2px solid rgba(255, 255, 255, 0.18);
+}
+.message-agent-tete {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  color: #8f8b84;
+  font: 600 12px/1.3 var(--font-ui);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+.message-agent-qui {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.message-agent-nom {
+  min-width: 0;
+  max-width: 280px;
+  overflow: hidden;
+  color: #cfccc6;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.message-agent-moodix {
+  flex: none;
+  box-sizing: border-box;
+  width: 9px;
+  height: 9px;
+  border: 2px solid #cfccc6;
+  border-radius: 50%;
+}
+.message-agent-logo svg {
+  width: 13px;
+  height: 13px;
+  color: #cfccc6;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.message-agent-fleche {
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: #77736c;
+}
+.message-agent-fleche svg {
+  width: 12px;
+  height: 12px;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.message-agent-texte {
+  max-height: 260px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  color: #dcd9d3;
+  font: 400 14.5px/1.6 var(--font-ui);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.message-agent-texte.markdown {
+  white-space: normal;
+}
+.message-agent-texte > :first-child {
+  margin-top: 0;
+}
+.message-agent-texte > :last-child {
+  margin-bottom: 0;
+}
+
+/* La vue d'un sous-agent (maquette MdSousAgentConv, public/vue-sous-agent.mjs) : dans la zone de la conversation, à
+   la place de la conversation principale (gardée, cachée) ; en haut, collée, une barre fine (46 px) « ← Conversation
+   principale › logo · nom ». Ses chapitres et son plan sont ceux de la conversation principale : retirés le temps de
+   la vue. Ses messages ont le dessin de ceux de la conversation : leurs règles disent `:is(#messages, #fil-sous-agent)`
+   (les blocs, la frise, la réflexion, les commandes, « Compact »). */
+.vue-sous-agent {
+  min-height: 100%;
+}
+.sous-agent-barre {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  box-sizing: border-box;
+  height: 46px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 20px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.047);
+  background: rgba(12, 11, 10, 0.92);
+}
+.sous-agent-retour {
+  flex: none;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px 0 6px;
+  border: 0;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #cfccc6;
+  font: 400 13.5px/1 var(--font-ui);
+  cursor: pointer;
+}
+.sous-agent-retour:is(:hover, :focus-visible) {
+  background: rgba(255, 255, 255, 0.08);
+  color: #ecebe8;
+}
+.sous-agent-retour-fleche {
+  display: grid;
+  place-items: center;
+  transform: scaleX(-1);
+}
+.sous-agent-retour-fleche svg {
+  width: 15px;
+  height: 15px;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.sous-agent-barre-chevron {
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: #5c5954;
+}
+.sous-agent-barre-chevron svg {
+  width: 10px;
+  height: 10px;
+  stroke-width: 2.4;
+}
+.sous-agent-barre-titre {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #ecebe8;
+  font: 500 14px/1 var(--font-ui);
+}
+.sous-agent-barre-logo svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.sous-agent-barre-nom {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sous-agent-fil > .message-agent {
+  margin: 0 0 30px;
+}
+.chat-panel[data-vue='sous-agent'] :is(.chat-chapters, .chat-plan) {
   display: none;
 }

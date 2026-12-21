@@ -180,6 +180,11 @@ async function settingsUI({
     // (21/12) The messages written during an answer, waiting (arrivees.mjs): nothing of these tests.
     pastillesEnAttente: () => ({ charger: async () => {}, ajouter() {}, partis: () => [], tousPartis: () => [], de: () => [], suivre() {} }),
     texteEnAttente: () => '',
+    // (21/12) The sub-agents: their blocks and their view (sous-agents.mjs, vue-sous-agent.mjs): nothing of these tests.
+    registreDesSousAgents: () => ({ brancher() {}, annonce() {}, message() {}, depuisLesAppels() {}, relire: async () => {} }),
+    vueSousAgent: () => ({ ouverte: () => false, suivre() {}, peindre() {}, touche: () => false, arreter: () => false }),
+    estUnSousAgent: () => false,
+    quiDemande: () => '',
     setupWorkspace: () => ({ lire: async () => {}, vue: () => null, fermer() {} }),
     // (21/12) The tabs of the bar of the window (barre-onglets.mjs): nothing of these tests.
     // (21/12) Moodix AI, the ball (boule.mjs): nothing of these tests.
