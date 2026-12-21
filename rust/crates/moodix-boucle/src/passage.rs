@@ -39,6 +39,10 @@ pub struct PriseDemandee {
 pub enum Demande {
     /// Refusé avant toute lecture ou création : le modèle apprend pourquoi.
     Invalide { appel: Value, message: String },
+    /// Un outil qui n'est pas offert dans cette demande (un autre nom, un outil inventé, une création retirée après
+    /// un échec) : pas fait, et pas gardé comme un appel (l'historique ne connaît que ses outils). Le modèle lit
+    /// l'erreur exacte (`message`) dans une note interne et peut se corriger ; la réponse continue.
+    Inconnu { nom: String, message: String },
     /// Une prise à lire.
     Sortie(Box<PriseDemandee>),
     /// Plusieurs prises, montrées ensemble sur une planche.
@@ -88,6 +92,7 @@ impl Demande {
             | Demande::Repete { appel, .. } => appel,
             Demande::Sortie(prise) => &prise.appel,
             Demande::Agent { appels, .. } => appels.first().unwrap_or(&Value::Null),
+            Demande::Inconnu { .. } => &Value::Null,
         }
     }
 
@@ -95,6 +100,7 @@ impl Demande {
     pub fn appels(&self) -> Vec<Value> {
         match self {
             Demande::Agent { appels, .. } => appels.clone(),
+            Demande::Inconnu { .. } => Vec::new(),
             Demande::Invalide { .. }
             | Demande::Sortie(_)
             | Demande::Sorties { .. }
@@ -123,6 +129,9 @@ impl Demande {
         match self {
             Demande::Invalide { appel, message } | Demande::Repete { appel, message } => {
                 json!({"kind": "invalid", "call": appel, "message": message})
+            }
+            Demande::Inconnu { nom, message } => {
+                json!({"kind": "invalid", "call": {"type": "function", "function": {"name": nom}}, "message": message})
             }
             Demande::Sortie(prise) => {
                 let PriseDemandee {
@@ -433,8 +442,18 @@ pub async fn passer(entree: Entree<'_>, relais: &mut dyn Relais) -> Result<Sorti
     if appels.len() > 1 && appels::premier_entier(&appels).is_some() {
         appels.truncate(1);
     }
-    if appels.len() != 1 || !definitions.iter().any(|d| nom_de(d) == appels[0].nom) {
+    if appels.len() != 1 || definitions.is_empty() {
         return Err(Probleme::new(Code::AgentOutilIndisponible));
+    }
+    // Un outil qui n'est pas offert : le modèle lit l'erreur exacte et peut se corriger, la réponse continue.
+    if !definitions.iter().any(|d| nom_de(d) == appels[0].nom) {
+        let demande = Demande::Inconnu {
+            nom: appels[0].nom.clone(),
+            message: inconnu(&appels[0].nom, &definitions),
+        };
+        relais.morceau(&json!({"local_tool_request": demande.json()}));
+        sortie.demande = Some(demande);
+        return Ok(sortie);
     }
     // Ses arguments réparés quand le schéma de l'outil ne laisse aucun doute, avant tout refus.
     let appel = reparer(&appels[0], &definitions);
@@ -559,6 +578,21 @@ fn reparer(appel: &Appel, definitions: &[Value]) -> Appel {
         },
         Ok(_) | Err(_) => appel.clone(),
     }
+}
+
+/// L'erreur qu'un appel d'un outil non offert rend au modèle : son nom exact, et les outils qu'il a. Une création
+/// retirée pour la suite du message (après un échec, à la limite des créations) le dit.
+pub fn inconnu(nom: &str, definitions: &[Value]) -> String {
+    let offerts: Vec<&str> = definitions.iter().map(nom_de).collect();
+    let raison = if moodix_store::messages::OUTILS.contains(&nom) {
+        "is not available for the rest of this message"
+    } else {
+        "does not exist"
+    };
+    format!(
+        "Error: the tool \"{nom}\" {raison}; this call was not run. Available tools: {}.",
+        offerts.join(", ")
+    )
 }
 
 fn nom_de(definition: &Value) -> &str {

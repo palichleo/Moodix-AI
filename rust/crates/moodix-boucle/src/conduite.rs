@@ -1250,7 +1250,11 @@ impl Conduite {
                     appelant.insert("reasoning_seconds".into(), json!(secondes));
                 }
             }
-            appelant.insert("tool_calls".into(), json!(demande.appels()));
+            // Un outil non offert n'est pas gardé comme un appel : sa réponse reste, sans appel.
+            let gardes = demande.appels();
+            if !gardes.is_empty() {
+                appelant.insert("tool_calls".into(), json!(gardes));
+            }
             self.messages.push(Value::Object(appelant));
             self.reflexion = None;
             self.appele = true;
@@ -1271,6 +1275,14 @@ impl Conduite {
                         &id,
                         json!({"status": "error", "message": message, "note": notes::NOTE_REFUS}),
                     );
+                    self.vue_suivante(EtatTour::Outil).await?;
+                }
+                Demande::Inconnu { message, .. } => {
+                    // Un outil non offert : pas fait ; le modèle lit l'erreur exacte dans une note interne, avec
+                    // ses outils, et peut se corriger.
+                    self.changer(|d| d.note = notes::ligne_de_refus(&message));
+                    self.messages
+                        .push(json!({"role": "user", "internal": true, "content": message}));
                     self.vue_suivante(EtatTour::Outil).await?;
                 }
                 Demande::Repete { message, .. } => {

@@ -350,6 +350,11 @@ le Workspace est celui du projet, `projets.workspace`, choisi par `POST /api/age
 Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil ») :
 - Un appel refusé rend son erreur exacte au modèle (pour un outil de Moodix : `{status: error, message, note}`, la note
   d'avant) ; ses outils ne lui sont plus retirés.
+- Un outil qui n'est pas offert dans la demande (un nom inventé, une création retirée après un échec ; 21/12) n'est
+  pas fait et ne finit plus le tour en échec : le modèle lit l'erreur exacte, avec ses outils, dans une note interne
+  (`Demande::Inconnu`, `passage::inconnu`), et la réponse continue. L'appel n'est pas gardé comme un appel :
+  l'historique ne nomme que ses outils (`moodix_store::messages`). La frise n'a pas d'étape pour lui
+  (`agent::genre`). Sans aucun outil offert, un appel finit encore le tour (`agent-outil-indisponible`).
 - Avant tout refus, les arguments d'un outil de Moodix sont réparés comme ceux de l'agent (`moodix_outils::arguments`)
   quand le schéma ne laisse aucun doute ; sinon il part tel quel.
 - Le troisième appel identique de suite (même outil, mêmes arguments, clés dans n'importe quel ordre ; un autre appel

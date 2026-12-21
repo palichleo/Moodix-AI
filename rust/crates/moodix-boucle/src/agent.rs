@@ -57,14 +57,15 @@ pub fn vise(boite: &Boite, nom: &str, ecrit: &str) -> String {
         .unwrap_or_default()
 }
 
-/// L'étape d'un appel d'agent, d'après son outil ; rien pour le plan, qui se montre à part et n'est pas une étape.
+/// L'étape d'un appel d'agent, d'après son outil ; rien pour le plan, qui se montre à part et n'est pas une étape,
+/// ni pour un outil que la frise ne connaît pas : elle ne dit jamais « Lit » pour un appel qui ne lit pas.
 pub fn genre(outil: &str) -> Option<Genre> {
     match outil {
+        "read" => Some(Genre::Lit),
         "glob" | "grep" => Some(Genre::Cherche),
         "write" | "edit" => Some(Genre::Ecrit),
         "shell" => Some(Genre::Commande),
-        moodix_outils::plan::NOM => None,
-        _ => Some(Genre::Lit),
+        _ => None,
     }
 }
 
@@ -114,6 +115,9 @@ mod essais {
         );
         assert_eq!(outil_vise(&boite, "bash").as_deref(), Some("shell"));
         assert_eq!(outil_vise(&boite, "create_image"), None);
+        // Un nom que la frise ne connaît pas n'y est jamais dit « Lit ».
+        assert_eq!(genre("lire_fichier"), None);
+        assert_eq!(genre("create_image"), None);
     }
 
     #[test]

@@ -1864,3 +1864,100 @@ async fn un_resume_vide_coupe_ou_un_appel_a_la_place_laisse_le_cadre_seul_et_la_
         assert!(bloc.contains("1. Demande 0"));
     }
 }
+
+/// Le dernier message interne que le modèle a relu dans sa demande `rang`.
+fn note_interne_relue(monde: &Monde, rang: usize) -> String {
+    monde.modele.recus.lock().unwrap()[rang]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .rev()
+        .find(|m| m["role"] == "user")
+        .map(|m| m["content"].as_str().unwrap_or_default().to_string())
+        .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn un_outil_inconnu_rend_l_erreur_exacte_au_modele_qui_se_corrige_et_la_reponse_finit() {
+    let monde = monde(vec![
+        vec![
+            appels(&[("lire_fichier", json!({"path": "notes.txt"}))]),
+            fin("tool_calls"),
+        ],
+        vec![appels(&[("read", json!({"filePath": "notes.txt"}))]), fin("tool_calls")],
+        vec![texte("Il dit bonjour."), fin("stop")],
+    ]);
+    std::fs::write(monde.workspace.path().join("notes.txt"), "bonjour\n").unwrap();
+    let fini = un_tour(&monde, "Que dit notes.txt ?").await;
+    assert_eq!(fini["etat"], "fini");
+    assert_eq!(fini["fin"]["complet"], true);
+    assert_eq!(fini["texte"], "Il dit bonjour.");
+    assert_eq!(
+        note_interne_relue(&monde, 1),
+        "Error: the tool \"lire_fichier\" does not exist; this call was not run. Available tools: read, glob, grep, edit, write, shell, todowrite."
+    );
+    assert_eq!(resultats_relus(&monde, 2), ["1: bonjour\n\n(End - 1 lines in total)"]);
+    // La conversation s'enregistre : l'appel inconnu n'y est pas gardé comme un appel, la frise ne dit que la lecture.
+    let gardes = messages(&monde).await;
+    let noms: Vec<&str> = gardes
+        .iter()
+        .flat_map(|m| m["tool_calls"].as_array().into_iter().flatten())
+        .map(|a| a["function"]["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(noms, ["read"]);
+    let genres: Vec<&str> = gardes
+        .iter()
+        .flat_map(|m| m["etapes"].as_array().into_iter().flatten())
+        .map(|e| e["genre"].as_str().unwrap())
+        .collect();
+    assert_eq!(genres, ["lit"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn apres_une_creation_ratee_un_nouvel_appel_de_creation_est_dit_indisponible_sans_finir_en_echec() {
+    let prompt = "A tall white lighthouse stands on a rocky cliff at dusk, its beam drawn as one flat shape across a warm orange sky. Below it a calm dark sea meets a very low horizon. Wide shot, soft film grain, flat warm colours, round lettering, in the style of a seventies travel poster.";
+    let monde = monde_avec(
+        vec![
+            vec![
+                appels(&[("create_image", json!({"prompt": prompt}))]),
+                fin("tool_calls"),
+            ],
+            vec![
+                appels(&[("create_image", json!({"prompt": prompt}))]),
+                fin("tool_calls"),
+            ],
+            vec![texte("La création a raté."), fin("stop")],
+        ],
+        livres(),
+        Arc::new(CreationRatee),
+        true,
+    );
+    let tour = monde
+        .boucle
+        .commencer(nouveau("Fais l'image d'un phare."))
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    attendre_l_etat(&monde.boucle, &tour, "attente").await;
+    let accord = AccordDeCreation {
+        proposition: PROPOSITION.into(),
+        permission: Some("once".into()),
+        jeton: Some("jeton".into()),
+        ..AccordDeCreation::default()
+    };
+    monde
+        .boucle
+        .decider(&tour, PROPOSITION.into(), Decision::Executer(Box::new(accord)))
+        .await
+        .unwrap();
+    let fini = attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    assert_eq!(fini["fin"]["complet"], true, "{fini}");
+    assert!(
+        note_interne_relue(&monde, 2)
+            .starts_with("Error: the tool \"create_image\" is not available for the rest of this message;"),
+        "{}",
+        note_interne_relue(&monde, 2)
+    );
+}
