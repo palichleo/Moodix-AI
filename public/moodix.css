@@ -23812,7 +23812,9 @@ html body .compris.is-asking {
 .compris-take-words {
   box-sizing: border-box;
   width: 100%;
-  min-height: 0;
+  /* (21/12) Three lines, and as many as its words need: a remark is read whole. */
+  min-height: calc(3lh + 10px);
+  field-sizing: content;
   padding: 4px 6px;
   border: 1px solid transparent;
   background: none;

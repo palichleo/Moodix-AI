@@ -12228,7 +12228,8 @@ try {
   // real ones: the blocks were only looked at drawn by hand, and the server kept no conversation that held such a call.
   const remarks = [
       { take: 1, understood: 'À garder.' },
-      { take: 2, understood: 'Plus sombre.' },
+      // (The longest it may be: read whole, 21/12.)
+      { take: 2, understood: ('Plus sombre, avec la lumière qui vient de la gauche et le ciel moins blanc derrière le phare ; garder le bateau où il est, sans rien changer aux vagues, et rendre la pierre un peu plus chaude vers le bas.').slice(0, 200) },
     ],
     remarksCall = {
       id: 'call-remarks-1',
@@ -12266,7 +12267,8 @@ try {
         const block = document.querySelector('${remarksBlock}'),
           lines = [...(block?.querySelectorAll('.compris-take') ?? [])].map(take =>
             take.querySelector('.compris-take-name').textContent + ' : ' + take.querySelector('textarea').value);
-        return block?.dataset.state === 'waiting' && lines.join(' | ') === 'Prise 1 : À garder. | Prise 2 : Plus sombre.' &&
+        return block?.dataset.state === 'waiting' && lines.join(' | ') === ${JSON.stringify(remarks.map(({ take, understood }) => `Prise ${take} : ${understood}`).join(' | '))} &&
+          [...block.querySelectorAll('textarea')].every(field => field.scrollHeight <= field.clientHeight + 1 && field.clientHeight >= 50) &&
           block.querySelector('.compris-validate').checkVisibility() && block.getBoundingClientRect().right <= innerWidth;
       })()`),
     { within: 8000 },
