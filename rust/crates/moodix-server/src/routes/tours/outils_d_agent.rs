@@ -56,12 +56,6 @@ pub(super) async fn boite(etat: &Etat, projet: &str) -> Result<Option<Boite>, Pr
     };
     let config = crate::routes::moteurs::config(etat).await?;
     let (_, vue) = super::modele_actuel(etat).await?;
-    // Un modèle distant ne dit pas sa fenêtre ici : la plus petite que Moodix accepte.
-    let fenetre = if vue.local {
-        config.context_size
-    } else {
-        moodix_models::contexte::MIN
-    };
     let images: Option<Arc<dyn Images>> = vue
         .vision
         .then(|| Arc::new(ImagesDuServeur { etat: etat.faible() }) as Arc<dyn Images>);
@@ -69,7 +63,7 @@ pub(super) async fn boite(etat: &Etat, projet: &str) -> Result<Option<Boite>, Pr
         workspace,
         creation: creation_allumee(reglage.as_ref()),
         limites: Limites {
-            octets: taille_pour(fenetre as usize, config.max_output_tokens as usize),
+            octets: taille_d_un_resultat(vue.fenetre, config.max_output_tokens),
             dossier: Some(etat.dossiers.donnees.join("tmp").join("agent")),
         },
         images,
@@ -83,6 +77,16 @@ pub(super) async fn boite(etat: &Etat, projet: &str) -> Result<Option<Boite>, Pr
             Err(_) => None,
         },
     })))
+}
+
+/// La taille d'un résultat d'outil, d'après la fenêtre du modèle qui répond (celle que l'allègement de la conversation
+/// lit), local ou distant ; inconnue : la plus petite que Moodix accepte.
+fn taille_d_un_resultat(fenetre: Option<u64>, reponse: u32) -> usize {
+    let fenetre = fenetre.unwrap_or(u64::from(moodix_models::contexte::MIN));
+    taille_pour(
+        usize::try_from(fenetre).unwrap_or(usize::MAX),
+        usize::try_from(reponse).unwrap_or(usize::MAX),
+    )
 }
 
 /// La copie réduite d'une image lue par l'agent, faite comme celle d'une image jointe.
@@ -106,6 +110,16 @@ impl Images for ImagesDuServeur {
 mod essais {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn un_resultat_suit_la_fenetre_du_modele_qui_repond_distant_compris() {
+        // Une grande fenêtre distante : les 50 Kio d'OpenCode, comme pour un modèle local de cette fenêtre.
+        assert_eq!(taille_d_un_resultat(Some(400_000), 8192), 50 * 1024);
+        // Une fenêtre moyenne : sa part.
+        assert_eq!(taille_d_un_resultat(Some(65_536), 4096), (65_536 - 4096) / 12 * 3);
+        // Un service qui ne dit pas la sienne : la plus petite que Moodix accepte.
+        assert_eq!(taille_d_un_resultat(None, 4096), 8 * 1024);
+    }
 
     #[test]
     fn allumee_tant_que_l_utilisateur_ne_l_a_pas_eteinte() {
