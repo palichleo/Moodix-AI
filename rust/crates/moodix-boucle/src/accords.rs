@@ -191,11 +191,7 @@ fn demander(demande: &Demande, raison: Raison, retenu: Retenu, unique: bool, ret
 
 /// Le site d'une page : son hôte, sans `www.` ; l'adresse telle quelle si elle n'en a pas.
 pub fn site(adresse: &str) -> String {
-    url::Url::parse(adresse.trim())
-        .ok()
-        .and_then(|url| url.host_str().map(str::to_ascii_lowercase))
-        .map(|hote| hote.trim_start_matches("www.").to_string())
-        .unwrap_or_else(|| adresse.trim().to_string())
+    moodix_outils::web::site(adresse)
 }
 
 /// La demande de lire une page : son site retenu, sinon la question qui montre le site.

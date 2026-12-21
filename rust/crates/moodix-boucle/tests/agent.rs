@@ -2892,4 +2892,19 @@ async fn dans_le_workspace_une_page_que_vous_avez_donnee_se_lit_seule_une_adress
             format!("http://site.test:{port}/encore")
         ]
     );
+    // Et chacune garde sa page pour son bloc : le site, le titre, le début du texte.
+    let pages: Vec<Value> = gardes
+        .iter()
+        .flat_map(|m| m["etapes"].as_array().cloned().unwrap_or_default())
+        .filter(|e| e["genre"] == "lit")
+        .map(|e| e["web"].clone())
+        .collect();
+    assert_eq!(
+        pages[0],
+        json!({"adresse": donnee, "site": "site.test", "titre": "Guide", "extrait": "Bonjour."})
+    );
+    assert!(
+        pages.iter().all(|p| p["site"] == "site.test" && p["titre"] == "Guide"),
+        "{pages:?}"
+    );
 }

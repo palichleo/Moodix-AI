@@ -27,6 +27,7 @@ mod reglage_agent;
 pub mod systeme;
 pub mod tours;
 mod vignettes;
+mod web;
 
 use axum::Router;
 use axum::middleware;
@@ -57,7 +58,8 @@ pub fn routeur(etat: Etat) -> Router {
         .merge(distants::routes())
         .merge(medias::routes())
         .merge(exports::routes())
-        .merge(installation::routes());
+        .merge(installation::routes())
+        .merge(web::routes());
     #[cfg(debug_assertions)]
     let routes = routes.merge(essai::routes());
     routes

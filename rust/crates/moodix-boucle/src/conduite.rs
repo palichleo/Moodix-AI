@@ -239,6 +239,18 @@ impl Vivant {
         }
     }
 
+    /// Ce que l'étape en cours (une page du web qui se lit) montre maintenant dans son bloc.
+    fn etape_web(&self, page: moodix_store::web::PageLue) {
+        if let Some(ouverte) = self
+            .etape
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_mut()
+        {
+            ouverte.web = Some(page.tenue());
+        }
+    }
+
     /// L'étape en cours n'a pas eu lieu (une création que le créateur n'a pas lancée) : rien n'en reste.
     fn etape_oubliee(&self) {
         self.etape

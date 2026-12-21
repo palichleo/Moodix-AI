@@ -78,6 +78,17 @@ impl Essai {
     }
 
     fn boite(&self, octets: usize, images: Option<Arc<dyn Images>>) -> Boite {
+        self.boite_avec(octets, images, &[])
+    }
+
+    /// Une boîte dont le faux annuaire connaît aussi `noms`.
+    fn boite_sur(&self, octets: usize, noms: &[(&str, IpAddr)]) -> Boite {
+        self.boite_avec(octets, None, noms)
+    }
+
+    fn boite_avec(&self, octets: usize, images: Option<Arc<dyn Images>>, noms: &[(&str, IpAddr)]) -> Boite {
+        let mut annuaire = vec![("site.test", ip("127.0.0.1")), ("maison.test", ip("192.168.1.9"))];
+        annuaire.extend_from_slice(noms);
         let travail = self.temp.path().join("travail");
         std::fs::create_dir_all(&travail).unwrap();
         outils_d_agent(Options {
@@ -88,13 +99,7 @@ impl Essai {
             },
             images,
             interprete: None,
-            web: Some(
-                Toile::pour_essais(
-                    &[("site.test", ip("127.0.0.1")), ("maison.test", ip("192.168.1.9"))],
-                    &[ip("127.0.0.1")],
-                )
-                .unwrap(),
-            ),
+            web: Some(Toile::pour_essais(&annuaire, &[ip("127.0.0.1")]).unwrap()),
         })
     }
 }
@@ -371,4 +376,44 @@ async fn l_outil_dit_au_modele_le_texte_et_les_arguments_d_opencode() {
         web: None,
     });
     assert!(sans.trouver("webfetch").is_none());
+}
+
+#[tokio::test]
+async fn l_icone_du_site_est_gardee_une_fois_et_jamais_un_svg() {
+    let png = b"\x89PNG\r\n\x1a\nicone".to_vec();
+    let (port, vues) = site(vec![
+        ("/a", 200, "text/html", PAGE.as_bytes().to_vec()),
+        ("/b", 200, "text/html", PAGE.as_bytes().to_vec()),
+        ("/i.png", 200, "image/png", png.clone()),
+    ])
+    .await;
+    let essai = Essai::new();
+    let boite = essai.boite(50 * 1024, None);
+    let accord = Repond::new(true);
+    texte(&boite, json!({"url": format!("http://site.test:{port}/a")}), &accord).await;
+    let icones = essai.temp.path().join("icones");
+    assert_eq!(std::fs::read(icones.join("site.test")).unwrap(), png);
+    // Une autre page du même site : l'icône n'est pas redemandée (une demande pour la page seulement).
+    let avant = *vues.lock().unwrap();
+    texte(&boite, json!({"url": format!("http://site.test:{port}/b")}), &accord).await;
+    assert_eq!(*vues.lock().unwrap(), avant + 1);
+
+    // Une icône en SVG : rien n'est gardé, et le site est noté sans icône pour ne pas la redemander.
+    let svg = r#"<html><head><link rel="icon" href="/i.svg"></head><body><p>x</p></body></html>"#;
+    let (autre, _) = site(vec![
+        ("/a", 200, "text/html", svg.as_bytes().to_vec()),
+        (
+            "/i.svg",
+            200,
+            "image/svg+xml",
+            b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>".to_vec(),
+        ),
+    ])
+    .await;
+    let essai = Essai::new();
+    let boite = Essai::boite_sur(&essai, 50 * 1024, &[("svg.test", ip("127.0.0.1"))]);
+    texte(&boite, json!({"url": format!("http://svg.test:{autre}/a")}), &accord).await;
+    let icones = essai.temp.path().join("icones");
+    assert!(!icones.join("svg.test").exists());
+    assert!(icones.join("svg.test.absente").exists());
 }

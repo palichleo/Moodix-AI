@@ -75,6 +75,8 @@ pub struct Etape {
     pub resume: String,
     /// Ce que montre le bloc d'un allègement du contexte (genre `allege` seulement).
     pub compact: Option<crate::compact::Compact>,
+    /// La page du web lue (genre `lit` seulement : l'outil `webfetch`).
+    pub web: Option<crate::web::PageLue>,
 }
 
 impl Etape {
@@ -85,6 +87,7 @@ impl Etape {
             ms,
             resume: debut(&espaces_reduits(resume), RESUME_MAX).to_string(),
             compact: None,
+            web: None,
         }
     }
 
@@ -94,11 +97,20 @@ impl Etape {
         self
     }
 
+    /// Avec la page du web lue ; laissée de côté pour une étape d'un autre genre.
+    pub fn avec_web(mut self, web: Option<crate::web::PageLue>) -> Etape {
+        self.web = web.filter(|_| self.genre == Genre::Lit);
+        self
+    }
+
     /// Telle qu'elle est gardée : `{genre, ms, resume}`.
     pub fn json(&self) -> Value {
         let mut json = json!({"genre": self.genre.nom(), "ms": self.ms, "resume": self.resume});
         if let (Some(compact), Some(objet)) = (&self.compact, json.as_object_mut()) {
             objet.insert("compact".into(), compact.json());
+        }
+        if let (Some(web), Some(objet)) = (&self.web, json.as_object_mut()) {
+            objet.insert("web".into(), web.json());
         }
         json
     }
@@ -109,7 +121,8 @@ impl Etape {
         let ms = valeur.get("ms")?.as_u64()?;
         let resume = valeur.get("resume").and_then(Value::as_str).unwrap_or_default();
         let compact = valeur.get("compact").and_then(crate::compact::Compact::lire);
-        Some(Etape::new(genre, ms, resume).avec_compact(compact))
+        let web = valeur.get("web").and_then(crate::web::PageLue::lire);
+        Some(Etape::new(genre, ms, resume).avec_compact(compact).avec_web(web))
     }
 }
 
@@ -197,5 +210,19 @@ mod essais {
         let message = json!({"etapes": trop});
         let gardees = super::gardees(message.as_object().unwrap()).unwrap();
         assert_eq!(gardees.as_array().unwrap().len(), ETAPES_MAX);
+    }
+
+    #[test]
+    fn une_etape_lit_garde_sa_page_du_web_et_aucune_autre() {
+        let page = json!({"adresse": "https://docs.rs/", "site": "docs.rs", "titre": "Docs.rs", "extrait": "# Docs"});
+        let lit = json!({"genre": "lit", "ms": 5, "resume": "https://docs.rs/", "web": page});
+        let relue = Etape::lire(&lit).unwrap();
+        assert_eq!(relue.web.as_ref().map(|p| p.site.as_str()), Some("docs.rs"));
+        assert_eq!(relue.json(), lit);
+        // Sur une autre étape, ou mal formée, la page est laissée de côté.
+        let cherche = json!({"genre": "cherche", "ms": 5, "resume": "x", "web": page});
+        assert_eq!(Etape::lire(&cherche).unwrap().web, None);
+        let sans_site = json!({"genre": "lit", "ms": 5, "resume": "x", "web": {"adresse": "https://a.test/"}});
+        assert_eq!(Etape::lire(&sans_site).unwrap().web, None);
     }
 }

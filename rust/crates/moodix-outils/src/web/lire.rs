@@ -6,8 +6,11 @@
 //! L'accord est demandé avant la requête (genre `Web`, l'adresse en détail) ; une adresse refusée d'office l'est
 //! avant même de vous demander quoi que ce soit. Ce qui revient est borné à la part de la fenêtre du modèle
 //! (`Limites`) ; au-delà, son début et sa fin, et le texte entier gardé dans un fichier que le modèle peut relire.
+//!
+//! Une page HTML lue, l'icône de son site est cherchée une fois pour son bloc à l'écran (`icone`), gardée à côté des
+//! sorties (`tmp/icones`).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -16,6 +19,7 @@ use moodix_net::toile::{self, Reponse, Toile};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::icone;
 use super::page::{Format, decoder, lire_html};
 use crate::accord::{Contexte, Demande, Genre};
 use crate::image::Images;
@@ -135,6 +139,15 @@ impl LirePage {
         self.rendre(reponse, format, contexte).await
     }
 
+    /// Le dossier des icônes : à côté de celui des sorties gardées ; rien sans lui.
+    fn icones(&self) -> Option<PathBuf> {
+        self.limites
+            .dossier
+            .as_deref()
+            .and_then(Path::parent)
+            .map(|dossier| dossier.join(icone::DOSSIER))
+    }
+
     async fn rendre(&self, reponse: Reponse, format: Format, contexte: &Contexte<'_>) -> Result<Rendu, Echec> {
         let genre = reponse.type_contenu.as_str();
         if genre.starts_with("image/") && genre != "image/svg+xml" {
@@ -150,6 +163,16 @@ impl LirePage {
         let mut lignes = vec![format!("URL: {}", reponse.adresse)];
         let corps = if est_html {
             let page = lire_html(&texte, &reponse.adresse, format);
+            if let Some(icones) = self.icones() {
+                icone::garder(
+                    &self.toile,
+                    &icones,
+                    &reponse.adresse,
+                    page.icone.as_ref(),
+                    contexte.annulation,
+                )
+                .await;
+            }
             if let Some(titre) = &page.titre {
                 lignes.push(format!("Title: {titre}"));
             }

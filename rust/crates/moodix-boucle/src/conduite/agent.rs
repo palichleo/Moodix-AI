@@ -97,8 +97,12 @@ impl Conduite {
             let nom = crate::agent::outil_vise(&boite, outil).unwrap_or_else(|| outil.to_string());
             let etape = crate::agent::genre(&nom);
             if let Some(genre) = etape {
-                self.vivant
-                    .etape_commence(genre, &crate::agent::vise(&boite, outil, ecrit));
+                let vise = crate::agent::vise(&boite, outil, ecrit);
+                self.vivant.etape_commence(genre, &vise);
+                // Une page du web : son bloc la montre pendant qu'elle se lit.
+                if nom == moodix_outils::web::lire::NOM {
+                    self.vivant.etape_web(crate::agent::page_en_cours(&vise));
+                }
             }
             let effet = Effet::Agent {
                 appel: id.clone(),
@@ -169,6 +173,10 @@ impl Conduite {
                 }
             };
             if etape.is_some() {
+                if nom == moodix_outils::web::lire::NOM {
+                    self.vivant
+                        .etape_web(crate::agent::page_lue(&sortie.detail, &sortie.rendu, sortie.echoue));
+                }
                 self.vivant.etape_finie(Some(&sortie.detail));
             }
             // Un plan accepté devient celui du tour : la page le montre, la conversation le garde.
@@ -341,6 +349,9 @@ impl Conduite {
         }
         if let Some(genre) = crate::agent::genre(&demande.outil) {
             self.vivant.etape_commence(genre, &demande.detail);
+            if demande.outil == moodix_outils::web::lire::NOM {
+                self.vivant.etape_web(crate::agent::page_en_cours(&demande.detail));
+            }
         }
         self.ecrire(EtatTour::Effet, Some(effet), false).await?;
         Ok(accorde)

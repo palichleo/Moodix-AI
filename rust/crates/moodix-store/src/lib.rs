@@ -45,6 +45,7 @@ pub mod taches;
 pub mod texte;
 pub mod tours;
 pub mod vignettes;
+pub mod web;
 
 // Les références, les bobines, la Distribution et les vignettes (étape 2, deuxième partie).
 pub mod bobines;

@@ -7,8 +7,9 @@
 
 use serde_json::{Value, json};
 
-use moodix_outils::Boite;
+use moodix_outils::{Boite, Rendu};
 use moodix_store::etapes::Genre;
+use moodix_store::web::PageLue;
 
 /// La clé du message, interne au tour, qui montre au modèle l'image lue par un appel : ses pixels ne sont jamais
 /// gardés avec la conversation, comme ceux d'une prise lue (`outputId`).
@@ -67,6 +68,41 @@ pub fn genre(outil: &str) -> Option<Genre> {
         "shell" => Some(Genre::Commande),
         _ => None,
     }
+}
+
+/// La page du web qui se lit (`webfetch`) : son adresse et son site.
+pub fn page_en_cours(adresse: &str) -> PageLue {
+    PageLue {
+        adresse: adresse.trim().to_string(),
+        site: moodix_outils::web::site(adresse),
+        ..PageLue::default()
+    }
+    .tenue()
+}
+
+/// La page lue, d'après ce que l'outil a rendu au modèle (`URL: …`, `Title: …`, une ligne vide, le texte) : son
+/// adresse finale, son titre, le début de son texte ; ou l'erreur exacte qu'il a lue. Une image n'a ni titre ni texte.
+pub fn page_lue(adresse: &str, rendu: &Rendu, echoue: bool) -> PageLue {
+    let mut page = page_en_cours(adresse);
+    match rendu {
+        Rendu::Texte(texte) if echoue => {
+            page.erreur = Some(texte.strip_prefix("Error: ").unwrap_or(texte).to_string());
+        }
+        Rendu::Texte(texte) => {
+            let (tete, corps) = texte.split_once("\n\n").unwrap_or((texte, ""));
+            for ligne in tete.lines() {
+                if let Some(finale) = ligne.strip_prefix("URL: ") {
+                    page.adresse = finale.to_string();
+                    page.site = moodix_outils::web::site(finale);
+                } else if let Some(titre) = ligne.strip_prefix("Title: ") {
+                    page.titre = Some(titre.to_string());
+                }
+            }
+            page.extrait = Some(corps.to_string());
+        }
+        Rendu::Image { .. } => {}
+    }
+    page.tenue()
 }
 
 #[cfg(test)]
@@ -132,6 +168,37 @@ mod essais {
         // Un nom que la frise ne connaît pas n'y est jamais dit « Lit ».
         assert_eq!(genre("lire_fichier"), None);
         assert_eq!(genre("create_image"), None);
+    }
+
+    #[test]
+    fn une_page_lue_dit_son_adresse_finale_son_titre_et_le_debut_de_son_texte_ou_son_erreur() {
+        let en_cours = page_en_cours(" https://www.docs.rs/reqwest ");
+        assert_eq!(
+            (en_cours.adresse.as_str(), en_cours.site.as_str()),
+            ("https://www.docs.rs/reqwest", "docs.rs")
+        );
+        assert_eq!((en_cours.titre, en_cours.extrait, en_cours.erreur), (None, None, None));
+        let rendu = Rendu::Texte(
+            "URL: https://docs.rs/reqwest/latest/\nTitle: reqwest - Rust\n\n# reqwest\n\nUn client.".into(),
+        );
+        let lue = page_lue("https://docs.rs/reqwest", &rendu, false);
+        assert_eq!(lue.adresse, "https://docs.rs/reqwest/latest/");
+        assert_eq!(lue.titre.as_deref(), Some("reqwest - Rust"));
+        assert_eq!(lue.extrait.as_deref(), Some("# reqwest\n\nUn client."));
+        assert_eq!(lue.erreur, None);
+        // Redirigée vers un autre site : le site est celui de la page lue.
+        let ailleurs = Rendu::Texte("URL: https://exemple.test/a\n\nTexte".into());
+        assert_eq!(page_lue("https://court.test/x", &ailleurs, false).site, "exemple.test");
+        let echec = Rendu::Texte("Error: Request timed out after 30 s".into());
+        let ratee = page_lue("https://lent.test/", &echec, true);
+        assert_eq!(ratee.erreur.as_deref(), Some("Request timed out after 30 s"));
+        assert_eq!((ratee.site.as_str(), ratee.extrait), ("lent.test", None));
+        let image = Rendu::Image {
+            adresse: "data:image/png;base64,AA".into(),
+            texte: "Image fetched from https://i.test/a.png".into(),
+        };
+        let vue = page_lue("https://i.test/a.png", &image, false);
+        assert_eq!((vue.titre, vue.extrait, vue.erreur), (None, None, None));
     }
 
     #[test]

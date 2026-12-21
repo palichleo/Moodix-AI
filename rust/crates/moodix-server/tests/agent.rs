@@ -385,3 +385,27 @@ async fn les_messages_en_attente_se_lisent_et_un_message_parti_ne_se_modifie_ni_
     );
     arreter(lance).await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn l_icone_d_un_site_lu_est_rendue_si_elle_est_gardee_et_rien_d_autre() {
+    let donnees = tempfile::tempdir().unwrap();
+    let icones = donnees.path().join("tmp").join("icones");
+    std::fs::create_dir_all(&icones).unwrap();
+    std::fs::write(icones.join("docs.rs"), b"\x89PNG\r\n\x1a\nicone").unwrap();
+    // Gardée par erreur avec un autre contenu : jamais rendue.
+    std::fs::write(icones.join("piege.test"), b"<svg><script>alert(1)</script></svg>").unwrap();
+    std::fs::write(donnees.path().join("secret.txt"), b"secret").unwrap();
+    let (lance, _public) = lancer_sur(donnees.path()).await;
+    let lue = demander(&lance, "GET /api/web/icone/docs.rs", &[], b"").await;
+    assert_eq!(lue.statut, 200);
+    assert_eq!(lue.corps, b"\x89PNG\r\n\x1a\nicone");
+    for chemin in [
+        "/api/web/icone/absente.test",
+        "/api/web/icone/piege.test",
+        "/api/web/icone/..%2F..%2Fsecret.txt",
+        "/api/web/icone/Docs.rs",
+    ] {
+        assert_eq!(lire(&lance, chemin).await.statut, 404, "{chemin}");
+    }
+    arreter(lance).await;
+}
