@@ -6484,8 +6484,8 @@ try {
         wrong = 'Chat · Studio n’est pas à 12 px des onglets';
       else if (controls?.getClientRects().length ? box(controls).left - box(faces[0]).right !== 18 : innerWidth - box(faces[0]).right !== 8)
         wrong = 'Chat · Studio n’est pas à sa place à droite';
-      else if (!pill || !k || Math.round(k.width) !== 203 || Math.round(k.height) !== 36)
-        wrong = 'Moodix AI n’est pas la capsule de 203 × 36';
+      else if (!pill || !k || Math.round(k.width) !== 54 || Math.round(k.height) !== 54 || getComputedStyle(pill).borderTopLeftRadius !== '50%')
+        wrong = 'Moodix AI n’est pas la boule de 54 px';
       else if (Math.abs(innerWidth - k.right - 20) > 0.5 || Math.abs(innerHeight - k.bottom - 20) > 0.5)
         wrong = 'Moodix AI n’est pas en bas à droite, à 20 px des bords';
       // (Their bubble takes their title: help-tips.mjs.)
@@ -6496,7 +6496,8 @@ try {
       return {
         wrong,
         face: faces[0]?.textContent.trim(),
-        look: Boolean(document.querySelector('#top-agent .conv-dictate > .conv-look img')),
+        // (21/12) What is looked at: beside the microphone of the input (the capsule and its microphone are gone).
+        look: Boolean(document.querySelector('#chat-form #dictate > .conv-look img')),
         // (The zone of the tabs ends 12 px before Chat · Studio, whose word changes: only its start is the same.)
         at: [...cases, k].map(b => [b.left, b.top, b.width, b.height].map(round).join(' ')).join(' · ') + ' · ' + round(tabs.left),
       };
@@ -6860,7 +6861,7 @@ try {
           return false;
         const said = await js(`(() => {
           const wrong = [];
-          for (const [name, host] of [['pastille', '#top-agent .conv-dictate'], ['saisie', '#chat-form #dictate']]) {
+          for (const [name, host] of [['saisie', '#chat-form #dictate']]) {
             const frame = document.querySelector(host + ' > .conv-look'), picture = frame?.querySelector('img.conv-dictate-picture');
             if (!frame?.getClientRects().length || !picture) { wrong.push(name + ' : pas d’image à côté du micro'); continue; }
             const box = frame.getBoundingClientRect(), style = getComputedStyle(picture);
@@ -7197,7 +7198,7 @@ try {
     // neutral halo at the top, its grain.
     const VEILED = `(() => {
       const wrong = [];
-      for (const [name, host] of [['pastille', '#top-agent .conv-dictate'], ['saisie', '#chat-form #dictate']]) {
+      for (const [name, host] of [['saisie', '#chat-form #dictate']]) {
         if (!document.querySelector(host)?.getClientRects().length) continue;
         const frame = document.querySelector(host + ' > .conv-look'), picture = frame?.querySelector('img.conv-dictate-picture');
         if (!frame?.getClientRects().length || !picture) { wrong.push(name + ' : l’image de la prise regardée n’a pas suivi'); continue; }
@@ -7285,7 +7286,7 @@ try {
         await arrived('studio');
         await wait(300);
         const back = await js(`(() => {
-          const frame = document.querySelector('#top-agent .conv-dictate > .conv-look'), said = frame?.dataset.tip || frame?.title || '';
+          const frame = document.querySelector('#chat-form #dictate > .conv-look'), said = frame?.dataset.tip || frame?.title || '';
           return !frame ? 'absente' : frame.classList.contains('is-before') ? 'encore sous son voile' : /^Vous regardez /.test(said) ? '' : 'en couleurs, sa bulle « ' + said + ' »';
         })()`);
         if (back) wrong.push('Studio, au retour : l’image ' + back);
@@ -8514,8 +8515,9 @@ try {
    * box, at its cursor; Échap lets it go, nothing written. Ends in the Studio, in Image, as it began.
    */
   async function dictationSteps() {
-    // (0.6.710) The dictation of the conversation, at the right of its pill (no field of the arrangeur in the fil).
-    const bobineMic = '.conv-corner > .conv-dictate',
+    // (21/12, décision 4) The dictation of the conversation in the Studio: the microphone of the input of the window of
+    // Moodix AI, the ball opened (the capsule and its microphone are gone).
+    const bobineMic = '#chat-panel #chat-form #dictate',
       chatStrip = '#chat-form .composer-options.is-dictating > .dictation-strip.in-chat';
     await run('Dictée : le micro du chat, à gauche de la flèche', () => click('#chat-open'), () =>
       js(`(() => {
@@ -8524,17 +8526,25 @@ try {
         const a = mic.getBoundingClientRect(), b = send.getBoundingClientRect();
         return Math.round(a.width) === 34 && Math.round(a.height) === 34 && ${beside('a', 'b')} && mic.getAttribute('aria-disabled') === 'true' && (mic.dataset.tip || mic.title) === ${said(UNAVAILABLE)};
       })()`), { within: 2000 });
-    await run('Dictée : le micro de la conversation, à droite de sa pastille, grisé', () => click('#studio-open'), () =>
+    await run('Dictée : le micro de la fenêtre de Moodix AI, dans sa saisie, grisé', async () => {
+      await click('#studio-open');
+      await until(() => js(`document.body.dataset.view === 'studio'`), 2500);
+      if ((await js(`document.body.dataset.chat`)) !== 'open') await click('#agent-open');
+      return true;
+    }, () =>
       js(`(() => {
-        const mic = document.querySelector(${said(bobineMic)}), pill = document.getElementById('agent-open');
-        if (document.body.dataset.view !== 'studio' || !mic || !pill) return false;
-        const a = pill.getBoundingClientRect(), b = mic.getBoundingClientRect();
+        const mic = document.querySelector(${said(bobineMic)}), send = document.getElementById('send');
+        if (document.body.dataset.chat !== 'open' || !mic || !send) return false;
+        const a = mic.getBoundingClientRect(), b = send.getBoundingClientRect();
         return ${beside('a', 'b')} && mic.getAttribute('aria-disabled') === 'true' && (mic.dataset.tip || mic.title) === ${said(UNAVAILABLE)};
       })()`), { within: 2500 });
     // Without its model, a click says why (its bubble).
     await run('Dictée : sans son modèle, elle dit pourquoi', () => click(bobineMic), () =>
       js(`document.getElementById('notice').hidden === false && document.getElementById('notice-text').textContent === ${said(UNAVAILABLE)}`), { within: 2000 });
     await click('#notice-close');
+    // (The window of Moodix AI folded again, as the steps after found the Studio.)
+    if ((await js(`document.body.dataset.chat`)) === 'open') await click('#conv-fold');
+    await until(() => js(`document.body.dataset.chat !== 'open' && document.getElementById('chat-panel').parentNode !== document.body`), 3000);
 
     // Its model simulated from here (paused): installed, the words it writes said before each place.
     dictationSaid = 'Un chat roux sur un toit.';
@@ -8567,6 +8577,8 @@ try {
       'Dictée (chat) : un clic écoute, sa bande à la place des choix',
       async () => {
         if (!(await click('#chat-open'))) return false;
+        // (The Chat there, its move over: the window of Moodix AI has just folded.)
+        await until(() => js(`document.body.dataset.view === 'chat' && !document.documentElement.dataset.viewMove`), 3000);
         await wait(300);
         if (!(await emptied('#prompt'))) return false;
         placeholder = await js(`document.getElementById('prompt').placeholder`);

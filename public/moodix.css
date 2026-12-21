@@ -26979,10 +26979,11 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
 }
 
 /* ───────── Un seul rayon, pour la page, ses menus et ses fenêtres. Ce qui est un cercle par nature le reste : la
-   salle derrière la page, les sphères et les anneaux, un bouton radio, la loupe, ce qui tourne sur lui-même. ───────── */
+   salle derrière la page, les sphères et les anneaux, un bouton radio, la loupe, ce qui tourne sur lui-même ; et
+   (21/12) la boule de Moodix AI, ronde par choix de Léo. ───────── */
 body
   *:not(
-    :is(.room, .room-dither, .grain-preview, [class*='globe'], [class*='orbit'], [class*='-ring'], .llm-radio, .studio-loupe),
+    :is(.room, .room-dither, .grain-preview, [class*='globe'], [class*='orbit'], [class*='-ring'], .llm-radio, .studio-loupe, #agent-open),
     :is(.room, .room-dither, .grain-preview, [class*='globe'], [class*='orbit'], [class*='-ring']) *,
     .pi-sun,
     .camera-block-ball,
@@ -27526,14 +27527,17 @@ body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='ope
 
 /* ═════════ (0.6.937) La barre du haut (maquette du 14/12), remplacée le 21/12 par la barre de la fenêtre (plus bas,
    « les onglets en haut ») : il en reste Moodix AI et le panneau des projets. ═════════ */
-/* (21/12, les onglets en haut) Plus de barre de l'appli : il ne reste que Moodix AI, posé en bas à droite, à 20 px
-   des bords, jusqu'à sa boule (étape 4). Au-dessus de la fenêtre d'une prise ouverte, comme avant. */
+/* (21/12, les onglets en haut, étape 4) Plus de barre de l'appli : Moodix AI est une boule posée sur la page, à la place
+   que lui donne app.js (boule.mjs : en bas à droite au départ, où on la pose ensuite). Au-dessus de la fenêtre d'une
+   prise ouverte, comme avant. */
 #top.top-corner {
   position: fixed;
-  right: 20px;
-  bottom: 20px;
+  right: clamp(8px, var(--ball-right, 20px), calc(100vw - 62px));
+  bottom: clamp(8px, var(--ball-bottom, 20px), calc(100vh - 102px));
   z-index: 8;
   display: flex;
+  width: 54px;
+  height: 54px;
   color: var(--text-1);
 }
 :is(#top, .thread-panel, .thread-pop, .bobine-menu) svg {
@@ -29482,4 +29486,82 @@ html[data-fenetre] .window-controls {
 .thread-pop .thread-row-pick {
   height: 32px;
   font-size: 13.5px;
+}
+
+/* ═════════ (21/12, les onglets en haut, étape 4) Moodix AI, la boule (maquette, .mxb) ═════════
+   54 px, ronde (la seule forme ronde, choisie par Léo), en verre avec le grain : fond rgba(24, 24, 22, .82), flou de
+   14 px, liseré ivoire à 16 %, ombre douce ; l'Éclipse de 24 px au milieu ; au survol, un voile ivoire à 6 % ; sa
+   fenêtre ouverte, le liseré à 34 %. Rien ne tourne quand Moodix AI réfléchit ; quand il attend votre réponse, un petit
+   carré ivoire de 5 px sur son bord (ambre : une prise ratée). */
+#top .conv-corner {
+  width: 54px;
+  height: 54px;
+  padding: 0;
+  border-radius: 50%;
+  background: none;
+  box-shadow: none;
+}
+#top .conv-corner > #agent-open.conv-pill {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  min-width: 0;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background-color: rgba(24, 24, 22, 0.82);
+  background-image: var(--grain);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  box-shadow:
+    inset 0 0 0 1px rgba(238, 232, 222, 0.16),
+    0 10px 28px rgba(0, 0, 0, 0.5);
+  color: #ece6dd;
+  cursor: pointer;
+  touch-action: none;
+}
+#top .conv-corner > #agent-open.conv-pill:hover {
+  background-color: rgba(24, 24, 22, 0.82);
+  background-image: linear-gradient(rgba(238, 232, 222, 0.06), rgba(238, 232, 222, 0.06)), var(--grain);
+}
+body[data-chat='open'] #top .conv-corner > #agent-open.conv-pill {
+  box-shadow:
+    inset 0 0 0 1px rgba(238, 232, 222, 0.34),
+    0 10px 28px rgba(0, 0, 0, 0.5);
+}
+#top .conv-corner > #agent-open.conv-pill:focus-visible {
+  outline: 2px solid #eee8de;
+  outline-offset: 2px;
+}
+#top #agent-open > :is(.conv-pill-name, .conv-pill-text, .conv-pill-ring, .conv-pill-ask, .conv-pill-tick) {
+  display: none;
+}
+#top #agent-open > .conv-pill-icon,
+#top #agent-open > .conv-pill-icon[hidden] {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+}
+#top #agent-open > .conv-pill-icon svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: none;
+}
+#top #agent-open:is([data-state='question'], [data-state='waiting'], [data-state='failed'])::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 5px;
+  height: 5px;
+  background: #ece6dd;
+}
+#top #agent-open[data-state='failed']::after {
+  background: var(--warning);
 }

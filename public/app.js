@@ -42,7 +42,8 @@ import { dataBlob, prepareImages } from './images.mjs';
 import { isVideo, splitVideos, withVideos } from './chat-videos.mjs';
 import { setupStudio } from './studio.mjs';
 import { DICTATING, setupDictation } from './dictation.mjs';
-import { DONE_MS, TIP, TIP_KEY, clock, dictatedText, lookedWords, markTakes, pillView, setupConvWindow, setupPill, takeMark } from './conversation-corner.mjs';
+import { DONE_MS, lookedWords, markTakes, pillView, setupConvWindow, setupPill, takeMark } from './conversation-corner.mjs';
+import { CLE_BOULE, auClavier, contenir, gardeDe, glisser, placeDeLaBoule } from './boule.mjs';
 import { lookedBubble, lookedOnScreen, lookedSent, sameLook } from './conversation-corner.mjs';
 import { doneLine, setupChoice, setupCompris, setupRemarks } from './compris.mjs';
 import { setupDictationSettings } from './dictation-settings.mjs';
@@ -7512,30 +7513,12 @@ const pill = setupPill({
   onOpen: () => void (document.body.dataset.chat === 'open' ? closeChat() : openChat()),
 });
 /**
- * (0.6.937, maquette « la barre du haut ») The chat Moodix AI is one capsule of one width: at the left « Moodix AI » (or
- * what it has to say, its left edge going out), a line, then the microphone and a fixed case for the picture of what is
- * looked at, empty when nothing is. While one dictates: the bin and the time at the left, the wave in the place of the
- * microphone; its width does not move.
+ * (21/12, les onglets en haut, étape 4) Moodix AI, la boule (boule.mjs) : la pastille seule, ronde, l'Éclipse au milieu.
+ * Rien ne tourne quand il réfléchit ; un petit carré sur son bord quand il attend votre réponse (ambre : une prise
+ * ratée, moodix.css). La dictée de la capsule est dans sa fenêtre : le micro de la saisie (décision 4).
  */
-const corner = node('div', 'conv-corner'),
-  atelierMic = node('button', 'conv-dictate'),
-  atelierTrash = node('button', 'conv-dictate-cancel'),
-  // (0.6.892) What the microphone shows, made once: its wave moves by its bars, never by being drawn again (drawn
-  // again a dozen times a second under the pointer, its bubble never had the time to come).
-  micIcon = icon('mic'),
-  micWave = node('span', 'conv-wave'),
-  dictateClock = node('span', 'conv-clock'),
-  emptyCase = node('span', 'conv-look is-empty'),
-  rule = node('span', 'conv-rule');
-for (let at = 0; at < 6; at++) micWave.append(node('i'));
-atelierMic.type = atelierTrash.type = 'button';
-atelierTrash.append(icon('trash'), dictateClock);
-atelierTrash.setAttribute('aria-label', 'Annuler la dictée');
-atelierTrash.title = 'Annuler la dictée';
-atelierTrash.hidden = true;
-emptyCase.setAttribute('aria-hidden', 'true');
-rule.setAttribute('aria-hidden', 'true');
-corner.append(atelierTrash, pill.element, rule, atelierMic);
+const corner = node('div', 'conv-corner');
+corner.append(pill.element);
 const convWindow = setupConvWindow({
   panel: $('chat-panel'),
   handle: $('conv-head'),
@@ -7548,6 +7531,78 @@ let done = null,
  * place: in the Chat unseen (moodix.css), its place kept, so that the wheel of the Paramètres never moves.
  */
 $('top-agent').replaceChildren(corner);
+// La boule se prend et se pose où l'on veut (un glisser au-delà de 4 px ; en deçà, un clic), au clavier aussi (les
+// flèches, 10 px) ; elle reste là où on l'a laissée, au redémarrage aussi, et toujours dans la page.
+const ball = $('top'),
+  ballPage = () => ({
+    largeur: globalThis.innerWidth ?? 1280,
+    hauteur: globalThis.innerHeight ?? 720,
+    haut: $('window-bar').getBoundingClientRect?.().bottom ?? 40,
+  }),
+  ballKept = () => {
+    try {
+      return JSON.parse(localStorage.getItem(CLE_BOULE) ?? 'null');
+    } catch {
+      return null;
+    }
+  };
+let ballAt = null,
+  ballDragged = false;
+// (Posée par ses distances aux bords droit et bas, bornées par la feuille : elle reste dans la page quand la fenêtre
+// change de taille, avant même que la page le sache.)
+function putBall(place, keep = false) {
+  ballAt = contenir(place, ballPage());
+  const garde = gardeDe(ballAt, ballPage());
+  ball.style.setProperty('--ball-right', garde.droite + 'px');
+  ball.style.setProperty('--ball-bottom', garde.bas + 'px');
+  if (!keep) return;
+  try {
+    localStorage.setItem(CLE_BOULE, JSON.stringify(garde));
+  } catch {
+    // (Gardée pour cette page seulement.)
+  }
+}
+/** Où elle est maintenant, lu de la page. */
+const ballHere = () => {
+  const at = ball.getBoundingClientRect?.();
+  return at ? { x: at.left, y: at.top } : ballAt;
+};
+putBall(placeDeLaBoule(ballPage(), ballKept()));
+pill.element.addEventListener('pointerdown', event => {
+  if (event.button !== 0) return;
+  const from = { x: event.clientX, y: event.clientY, at: ballHere() };
+  let moving = false;
+  ballDragged = false;
+  const move = next => {
+    const place = glisser(from.at, next.clientX - from.x, next.clientY - from.y, ballPage(), moving);
+    if (!place) return;
+    moving = ballDragged = true;
+    putBall(place);
+  };
+  const up = () => {
+    removeEventListener('pointermove', move);
+    removeEventListener('pointerup', up);
+    if (moving) putBall(ballAt, true);
+  };
+  addEventListener('pointermove', move);
+  addEventListener('pointerup', up);
+});
+// (Un glisser n'ouvre pas la fenêtre.)
+pill.element.addEventListener(
+  'click',
+  event => {
+    if (!ballDragged) return;
+    ballDragged = false;
+    event.stopImmediatePropagation();
+  },
+  true,
+);
+pill.element.addEventListener('keydown', event => {
+  const place = auClavier(ballHere(), event.key, ballPage());
+  if (!place) return;
+  event.preventDefault();
+  putBall(place, true);
+});
 /** (0.6.602) What the pill says now (conversation-corner.mjs, pillView): composed here, no model asked. */
 function sayPill() {
   sayCompris();
@@ -7635,7 +7690,6 @@ function lookedNow(next) {
   // (Said while one speaks: what follows is about it.)
   state.dictation?.atelier?.context?.(dictationContext());
   sayInput();
-  sayAtelierMic();
 }
 /** (0.6.811) The page shown or the screen of the Studio changed: what was looked at is on the screen, or no longer. */
 function sayLook() {
@@ -7644,7 +7698,6 @@ function sayLook() {
   lookedShown = now;
   state.dictation?.atelier?.context?.(dictationContext());
   sayInput();
-  sayAtelierMic();
 }
 /**
  * (0.6.811) The picture of what was looked at last, in a button of the dictation (`frame`: the pill's, the input's, one
@@ -7668,8 +7721,7 @@ function lookPicture(frame) {
       if (looked !== of) return;
       looked = { ...of, thumb: '' };
       sayInput();
-      sayAtelierMic();
-    };
+        };
     picture.src = looked.thumb;
     picture.alt = '';
     frame.replaceChildren(picture);
@@ -7677,8 +7729,7 @@ function lookPicture(frame) {
   frame.title = lookedBubble(looked, lookedShown);
   return frame;
 }
-const pillLook = node('span', 'conv-look'),
-  inputLook = node('span', 'conv-look');
+const inputLook = node('span', 'conv-look');
 /** (0.6.602) In the small window, « Joindre » is its « + » (the Chat keeps its picture). */
 function sayAttach(windowed) {
   $('attach').querySelector('use')?.setAttribute('href', windowed ? '#i-plus' : '#i-image');
@@ -7709,105 +7760,6 @@ function sayInput() {
   if (!picture) inputLook.remove();
   else if (picture.parentNode !== mic) mic.append(picture);
 }
-/**
- * (0.6.602) The dictation of the atelier: one button, the microphone and the case of what is looked at. (0.6.937) While
- * it listens, its wave of six bars in the place of the microphone; the bin and the time at the left of the capsule, in
- * the place of « Moodix AI »; nothing changes width. Clicked again, it sends; the bin cancels all. It never sends by
- * itself and never opens the conversation.
- */
-function sayAtelierMic() {
-  const atelier = state.dictation?.atelier,
-    phase = atelier?.state?.() ?? 'idle',
-    listening = phase === 'listening' || phase === 'starting',
-    writing = phase === 'writing';
-  if (listening) {
-    const levels = atelier.levels?.() ?? [];
-    for (let at = 0; at < 6; at++)
-      micWave.children[at].style.height = Math.round(4 + 14 * Math.min(1, levels.at(-1 - at) ?? 0)) + 'px';
-  }
-  if (listening || writing) {
-    const time = clock(atelier.seconds?.() ?? 0);
-    if (dictateClock.textContent !== time) dictateClock.textContent = time;
-  }
-  // (0.6.811) In colours while it is on the screen, under a grey veil once it no longer is; its own bubble. (0.6.937)
-  // An empty case when nothing is: the capsule keeps its width.
-  // (0.6.906) What leaves is taken away and what comes is put in its place, the rest untouched (`put`).
-  put(atelierMic, [listening ? micWave : micIcon, lookPicture(pillLook) ?? emptyCase]);
-  // (Greyed with why when it cannot start: no model of the dictation, another dictation under way.)
-  const why = !atelier ? 'La dictée n’est pas disponible ici.' : listening || writing ? '' : (atelier.why?.() ?? ''),
-    words = writing ? 'Transcription…' : listening ? 'Envoyer' : 'Dicter',
-    tip = writing ? words : listening ? 'Envoyer ce que vous venez de dire à Moodix AI' : 'Dicter à Moodix AI';
-  atelierMic.setAttribute('aria-label', words);
-  // (Its bubble: help-tips.mjs takes the title; written only when it changes.)
-  if (atelierMic.dataset.tip !== (why || tip)) atelierMic.title = why || tip;
-  atelierMic.setAttribute('aria-disabled', String(Boolean(why) || writing));
-  atelierMic.classList.toggle('is-listening', listening);
-  atelierTrash.hidden = !(listening || writing);
-  pill.element.hidden = listening || writing;
-  corner.classList.toggle('is-dictating', listening || writing);
-  // (Its wave moves while it listens.)
-  if (listening && !waving) {
-    waving = true;
-    requestAnimationFrame(function wave() {
-      if (state.dictation?.atelier?.state?.() !== 'listening') return void (waving = false);
-      sayAtelierMic();
-      setTimeout(() => requestAnimationFrame(wave), 80);
-    });
-  }
-}
-let waving = false;
-atelierMic.onclick = async () => {
-  const atelier = state.dictation?.atelier;
-  if (!atelier) return notice('La dictée n’est pas disponible ici.');
-  const phase = atelier.state(),
-    why = phase === 'idle' ? (atelier.why?.() ?? '') : '';
-  // (Greyed, it still answers: why, at its click.)
-  if (why) return notice(why);
-  if (phase === 'listening') {
-    const result = await atelier.send();
-    sayAtelierMic();
-    const text = dictatedText(result);
-    if (!text) return;
-    // (Sent as a message of the conversation; the small window is not opened.)
-    await sendMessage({ preventDefault() {}, answer: text });
-    return;
-  }
-  if (phase !== 'idle') return;
-  let seen = '';
-  try {
-    seen = localStorage.getItem(TIP_KEY) ?? '';
-  } catch {
-    // (Shown each time without the browser's storage.)
-  }
-  if (!seen) showAtelierTip();
-  await atelier.start(dictationContext());
-  sayAtelierMic();
-};
-atelierTrash.onclick = () => {
-  state.dictation?.atelier?.cancel?.();
-  sayAtelierMic();
-};
-state.dictation?.watch?.(() => sayAtelierMic());
-/** (0.6.602) The first time only: what the dictation of the atelier does, and « Compris ». */
-function showAtelierTip() {
-  const bubble = node('div', 'conv-tip glass-menu');
-  bubble.setAttribute('role', 'dialog');
-  bubble.setAttribute('aria-label', 'La dictée');
-  const ok = node('button', 'conv-tip-ok', 'Compris');
-  ok.type = 'button';
-  ok.onclick = () => {
-    try {
-      localStorage.setItem(TIP_KEY, 'seen');
-    } catch {
-      // (Shown again next time.)
-    }
-    bubble.remove();
-    atelierMic.focus?.({ preventScroll: true });
-  };
-  bubble.append(node('p', 'conv-tip-text', TIP), ok);
-  corner.append(bubble);
-}
-sayAtelierMic();
 // The head of the small window: « Ouvrir dans Chat », « Réduire »; (0.6.893) the name of the conversation is in the
 // bar, its head is all for moving it.
 // (0.6.841) « Ouvrir dans Chat » over the window of a media: that window closes first, the Chat is the page.

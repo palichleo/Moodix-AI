@@ -208,7 +208,8 @@ export function setupPill({ node, icon, onOpen }) {
   ask.setAttribute('aria-hidden', 'true');
   mark.setAttribute('aria-hidden', 'true');
   tick.setAttribute('aria-hidden', 'true');
-  mark.append(icon('bubble'));
+  // (21/12, étape 4) The ball: the Éclipse, the logo of Moodix (moodix.css).
+  mark.append(icon('eclipse'));
   tick.append(icon('check'));
   element.append(mark, name, ring, words, ask, tick);
   element.onclick = () => onOpen?.();

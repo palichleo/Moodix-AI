@@ -235,7 +235,7 @@ test('the pill: « Moodix AI » at rest, what it has to say otherwise (its ring,
   const pill = setupPill({ node: fakeNode, icon: name => fakeNode('svg', 'icon-' + name), onOpen: () => opened++ });
   const [mark, name, ring, words, ask, tick] = pill.element.childNodes;
   // (0.6.892) Its name, written: « Moodix AI »; (0.6.937) the bubble of the chat before it.
-  assert.deepEqual([mark.childNodes[0].className, name.textContent], ['icon-bubble', 'Moodix AI']);
+  assert.deepEqual([mark.childNodes[0].className, name.textContent], ['icon-eclipse', 'Moodix AI']);
   pill.show({ state: 'rest', text: 'space tiktok1', fraction: null });
   assert.equal(pill.element.id, 'agent-open');
   assert.equal(pill.element.dataset.state, 'rest');

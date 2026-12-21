@@ -183,6 +183,13 @@ async function settingsUI({
     zoneDAccord: () => ({ montrer() {}, retirer() {}, suivre() {} }),
     setupWorkspace: () => ({ lire: async () => {}, vue: () => null, fermer() {} }),
     // (21/12) The tabs of the bar of the window (barre-onglets.mjs): nothing of these tests.
+    // (21/12) Moodix AI, the ball (boule.mjs): nothing of these tests.
+    CLE_BOULE: 'moodix.boule',
+    placeDeLaBoule: () => ({ x: 0, y: 0 }),
+    contenir: place => place,
+    gardeDe: () => ({}),
+    glisser: () => null,
+    auClavier: () => null,
     setupTabs: () => ({ sync() {}, ecrit() {}, relire() {}, reprendre: () => false, retiree() {}, suivre() {}, statut() {} }),
     setupRemoteModels: () => ({
       load: async () => ({}),
