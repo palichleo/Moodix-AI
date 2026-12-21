@@ -2621,7 +2621,7 @@ try {
             cherche(true),
             lue,
             { genre: 'commande', ms: 2000, resume: 'npm test', issue: 'echec', code: 1 },
-            { genre: 'commande', ms: 120000, resume: 'npm run build', issue: 'delai' },
+            { genre: 'commande', ms: 120000, resume: 'npm run build\nnpm run start\n  --tout', issue: 'delai' },
             { genre: 'ecrit', ms: 0, resume: 'C:/Windows/essai.txt', issue: 'refuse' },
           ],
           { genre: 'pense', ms: 100, resume: '' },
@@ -2635,7 +2635,19 @@ try {
           voir('blocs ' + JSON.stringify(blocs), JSON.stringify(blocs) === JSON.stringify([['Échec', 'code 1 · 2 s'], ['Échec', 'délai dépassé · 2 min 00']]));
           const rangs = [...document.querySelectorAll('#messages .turn-list:not([hidden]) .turn-row')].slice(3, 6);
           const dits = rangs.map(rang => [rang.querySelector('.turn-row-name')?.textContent, rang.querySelector('.turn-row-words')?.textContent]);
-          voir('liste ' + JSON.stringify(dits), JSON.stringify(dits) === JSON.stringify([['Échec', 'code 1 · npm test'], ['Échec', 'délai dépassé · npm run build'], ['Refusé', 'C:/Windows/essai.txt']]));
+          voir('liste ' + JSON.stringify(dits), JSON.stringify(dits) === JSON.stringify([['Échec', 'code 1 · npm test'], ['Échec', 'délai dépassé · npm run build\\nnpm run start\\n  --tout'], ['Refusé', 'C:/Windows/essai.txt']]));
+          // Une commande sur trois lignes : trois lignes dans son bloc ; dans la liste, une seule, puis trois ouverte.
+          const lignes = [...document.querySelectorAll('#messages .command-block-line')].at(-1);
+          voir('ses lignes perdues dans le bloc (' + lignes?.clientHeight + ')', lignes?.clientHeight >= 60);
+          const mots = rangs[1]?.querySelector('button.turn-row-words'), hauteur = () => Math.round(mots.getBoundingClientRect().height);
+          voir('ne s’ouvre pas dans la liste', Boolean(mots));
+          if (mots) {
+            const fermee = hauteur();
+            mots.click();
+            const ouverte = hauteur();
+            mots.click();
+            voir('liste ' + fermee + ' px fermée, ' + ouverte + ' px ouverte', fermee <= 24 && ouverte >= 60);
+          }
           for (const partie of [...document.querySelectorAll('#messages .turn-row-name, #messages .command-block-verb, #messages .command-block-time')])
             voir('« ' + partie.textContent + ' » coupé', partie.scrollWidth <= partie.clientWidth + 1 && partie.getClientRects().length <= 1);
           voir('la page défile', document.documentElement.scrollHeight <= innerHeight);

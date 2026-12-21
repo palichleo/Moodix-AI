@@ -391,6 +391,32 @@ test('pendant le tour, le bloc d’une commande dit son échec ; une commande re
   assert.deepEqual(dits(), [['Échec', 'npm test', 'code 1 · 2 s'], ['Échec', 'npm run build', 'délai dépassé · 2 min 00']]);
 });
 
+test('une commande sur plusieurs lignes : entière dans son bloc, dépliée à la demande dans la liste, sa première ligne ailleurs', () => {
+  const { suite, changements } = monter();
+  const ecrite = 'cd outils\nfor f in *.png; do\n  echo "$f"\ndone',
+    etape = { genre: 'commande', ms: 2000, resume: ecrite, issue: 'echec', code: 2 };
+  suite.montrer([], { genre: 'commande', ms: 0, resume: ecrite });
+  suite.pli.onclick();
+  assert.equal(suite.blocs()[0].children[1].textContent, ecrite);
+  // Pendant qu'elle tourne, sa ligne est refaite chaque seconde : rien à ouvrir.
+  let mots = suite.liste.children[0].children[2];
+  assert.deepEqual([mots.tag, mots.textContent], ['span', 'cd outils …']);
+  suite.montrer([etape], null);
+  mots = suite.liste.children[0].children[2];
+  assert.equal(mots.tag, 'button');
+  assert.deepEqual(mots.children.map(part => part.textContent), ['code 2 · ' + ecrite]);
+  assert.equal(mots.attributes['data-tip'], 'Lire toute la commande');
+  const avant = changements.length;
+  mots.onclick();
+  assert.equal(mots.attributes['aria-expanded'], 'true');
+  assert.equal(mots.attributes['data-tip'], 'Replier la commande');
+  assert.equal(changements.length, avant + 1);
+  assert.equal(suite.pli.children[1].children[0].attributes['data-tip'], 'Échec · code 2 · cd outils … · 2 s');
+  // Très longue sur une ligne : elle s'ouvre aussi, au lieu de remplir la liste.
+  suite.finir([{ genre: 'commande', ms: 1, resume: 'a'.repeat(161) }]);
+  assert.equal(suite.liste.children[0].children[2].tag, 'button');
+});
+
 test('relue, une conversation donne à chaque commande son étape, jamais celle d’une autre', () => {
   const appel = (command, name = 'shell') => ({ function: { name, arguments: JSON.stringify({ command }) } }),
     refus = 'Error: the user did not allow this shell call (execute). Do not retry it unchanged.',

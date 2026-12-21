@@ -135,9 +135,15 @@ const objetDit = etape =>
 export const cibleDite = etape =>
   etape.genre === 'attend' ? [etape.accord ? 'votre accord' : 'votre réponse', etape.resume].filter(Boolean).join(' · ') : resumeDit(etape);
 
+/** Une commande sur plusieurs lignes tient sur une : la première, suivie de « … ». */
+const surUneLigne = texte => {
+  const [premiere, ...reste] = String(texte).trim().split('\n');
+  return reste.length ? `${premiere.trimEnd()} …` : premiere;
+};
+
 /** La bulle d'un trait : « Génère · Krea 2 · 48 s ». Une pensée ne dit que son temps : son texte est sous la frise. */
 export const bulle = etape =>
-  [nomDit(etape), etape.genre === 'pense' ? '' : resumeDit(etape), dureeDite(etape.ms)].filter(Boolean).join(' · ');
+  [nomDit(etape), etape.genre === 'pense' ? '' : surUneLigne(resumeDit(etape)), dureeDite(etape.ms)].filter(Boolean).join(' · ');
 
 /** Les messages de Moodix du tour dont `depuis` est le premier, jusqu'au message suivant de l'utilisateur. */
 function messagesDuTour(messages, depuis) {
@@ -243,14 +249,22 @@ export function frise({
     element.style.flexGrow = String(Math.max(Math.round(etape.ms), 50));
     return element;
   }
-  /** Une étape dans la liste : son signe, son nom, ce qu'elle fait, son temps. */
-  function rang(etape) {
+  /**
+   * Une étape dans la liste : son signe, son nom, ce qu'elle fait, son temps. `courante` : elle se fait encore, sa ligne
+   * est refaite chaque seconde, elle n'a rien à ouvrir.
+   */
+  function rang(etape, courante = false) {
     const ligne = node('li', 'turn-row'),
       signe = node('span', 'turn-row-icon'),
       // Une pensée dont le texte dit plus que son résumé (une suite, ou une première ligne que le résumé a dû couper).
-      parties = paragraphs(etape.texte),
-      plus = parties.length > 1 || (parties.length === 1 && parties[0].replace(/\s+/g, ' ') !== etape.resume),
-      mots = plus ? node('button', 'turn-row-words is-more') : node('span', 'turn-row-words', etape.genre === 'pense' ? etape.resume : resumeDit(etape));
+      // Une commande longue, ou sur plusieurs lignes, s'ouvre de même, telle qu'elle a été écrite.
+      commande = etape.genre === 'commande',
+      parties = commande ? [resumeDit(etape)] : paragraphs(etape.texte),
+      plus = commande
+        ? !courante && (etape.resume.includes('\n') || etape.resume.length > 160)
+        : parties.length > 1 || (parties.length === 1 && parties[0].replace(/\s+/g, ' ') !== etape.resume),
+      court = etape.genre === 'pense' ? etape.resume : surUneLigne(resumeDit(etape)),
+      mots = plus ? node('button', 'turn-row-words is-more') : node('span', 'turn-row-words', court);
     ligne.setAttribute('data-kind', etape.genre);
     signe.append(icon(SIGNES[etape.genre]));
     ligne.append(signe, node('span', 'turn-row-name', nomDit(etape)), mots, node('span', 'turn-row-time', dureeDite(etape.ms)));
@@ -260,7 +274,8 @@ export function frise({
       let ouverte = false;
       const dire = () => {
         mots.setAttribute('aria-expanded', String(ouverte));
-        mots.setAttribute('data-tip', ouverte ? 'Replier la réflexion' : 'Lire toute la réflexion');
+        const quoi = commande ? 'la commande' : 'la réflexion';
+        mots.setAttribute('data-tip', ouverte ? `Replier ${quoi}` : `Lire toute ${quoi}`);
       };
       mots.type = 'button';
       mots.append(...parties.map(part => node('p', '', part)));
@@ -393,7 +408,7 @@ export function frise({
     pli.hidden = !traits.length;
     // L'étape en cours a sa ligne aussi, au temps qui passe (refaite chaque seconde : elle n'a rien à ouvrir).
     const enListe = enCours ? [...etapes, { ...enCours, ms: Math.max(0, now() - enCours.depuis), nombre: 1 }] : etapes;
-    liste.replaceChildren(...enListe.map((etape, place) => (enCours && place === enListe.length - 1 ? rang(etape) : ligneDe(etape, place))));
+    liste.replaceChildren(...enListe.map((etape, place) => (enCours && place === enListe.length - 1 ? rang(etape, true) : ligneDe(etape, place))));
     suivreLesCommandes();
     suivreLesCompactions();
     suivreLesPages();

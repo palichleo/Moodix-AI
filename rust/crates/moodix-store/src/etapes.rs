@@ -13,6 +13,8 @@ pub const CHAMP: &str = "etapes";
 pub const ETAPES_MAX: usize = 400;
 /// Le résumé d'une étape, au plus (en unités UTF-16).
 pub const RESUME_MAX: usize = 160;
+/// Une commande se garde telle qu'elle a été écrite, avec ses lignes ; jusqu'ici au plus (en unités UTF-16).
+pub const COMMANDE_MAX: usize = 4000;
 
 /// Ce que Moodix fait pendant une étape.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -116,12 +118,17 @@ pub struct Etape {
 }
 
 impl Etape {
-    /// Une étape, son résumé tenu sur une ligne et coupé à sa place.
+    /// Une étape, son résumé tenu sur une ligne et coupé à sa place ; une commande garde ses lignes.
     pub fn new(genre: Genre, ms: u64, resume: &str) -> Etape {
+        let resume = if genre == Genre::Commande {
+            debut(resume.replace("\r\n", "\n").trim(), COMMANDE_MAX).to_string()
+        } else {
+            debut(&espaces_reduits(resume), RESUME_MAX).to_string()
+        };
         Etape {
             genre,
             ms,
-            resume: debut(&espaces_reduits(resume), RESUME_MAX).to_string(),
+            resume,
             compact: None,
             web: None,
             recherche: None,
@@ -251,6 +258,17 @@ mod essais {
         let longue = Etape::new(Genre::Pense, 1, &format!("Deux\n  lignes {}", "a".repeat(400)));
         assert!(longue.resume.starts_with("Deux lignes aaa"));
         assert_eq!(crate::js::longueur(&longue.resume), RESUME_MAX);
+    }
+
+    #[test]
+    fn une_commande_garde_ses_lignes_les_autres_etapes_tiennent_sur_une() {
+        let ecrite = "cd outils\r\nfor f in *.png; do\n  echo \"$f\"\ndone\n";
+        let commande = Etape::new(Genre::Commande, 1, ecrite);
+        assert_eq!(commande.resume, "cd outils\nfor f in *.png; do\n  echo \"$f\"\ndone");
+        assert_eq!(Etape::lire(&commande.json()), Some(commande));
+        let longue = Etape::new(Genre::Commande, 1, &"a".repeat(COMMANDE_MAX + 5));
+        assert_eq!(crate::js::longueur(&longue.resume), COMMANDE_MAX);
+        assert_eq!(Etape::new(Genre::Attend, 1, "un\n  deux").resume, "un deux");
     }
 
     #[test]

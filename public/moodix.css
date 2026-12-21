@@ -15404,6 +15404,10 @@ button.glass-select::after {
 :is(#messages, #fil-sous-agent) .turn-row-words.is-more[aria-expanded='true'] p + p {
   margin-top: 9px;
 }
+/* (21/12) Une commande dépliée : ses lignes et ses retraits, comme elle a été écrite. */
+:is(#messages, #fil-sous-agent) .turn-row[data-kind='commande'] .turn-row-words.is-more[aria-expanded='true'] p {
+  white-space: pre-wrap;
+}
 :is(#messages, #fil-sous-agent) .turn-row-words.is-more:is(:hover, :focus-visible) {
   outline: none;
   color: var(--text-1);

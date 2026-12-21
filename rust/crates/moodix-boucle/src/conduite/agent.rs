@@ -326,7 +326,8 @@ impl Conduite {
         qui: Option<&str>,
     ) -> Result<bool, Arret> {
         let id = uuid::Uuid::new_v4().to_string();
-        self.vivant.etape_commence(Genre::Attend, &question.detail);
+        self.vivant
+            .etape_commence(Genre::Attend, &crate::etapes::premiere_ligne(&question.detail));
         self.changer(|d| {
             d.attente = Some(Attente::Accord {
                 appel: effet.appel().to_string(),

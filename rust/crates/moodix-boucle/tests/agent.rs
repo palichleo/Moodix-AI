@@ -954,6 +954,27 @@ async fn chaque_etape_garde_comment_elle_a_fini() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn une_commande_sur_plusieurs_lignes_se_garde_avec_ses_lignes() {
+    let ecrite = "echo un > un.txt\n  echo deux > deux.txt";
+    let monde = monde(vec![
+        vec![appels(&[("shell", json!({"command": ecrite}))]), fin("tool_calls")],
+        vec![texte("Fait."), fin("stop")],
+    ]);
+    let tour = monde.boucle.commencer(nouveau("Lance.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (vue, id) = attendre_l_accord(&monde, &tour).await;
+    // La demande montre tout ; l'étape qui attend, sa première ligne.
+    assert_eq!(vue["attente"]["detail"], ecrite);
+    assert_eq!(vue["etape"]["resume"], "echo un > un.txt …");
+    repondre(&monde, &tour, &id, Choix::Autoriser).await.unwrap();
+    let fini = attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    assert!(monde.workspace.path().join("deux.txt").exists());
+    assert_eq!(fini["etapes"][1]["resume"], ecrite);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn une_commande_arretee_avec_le_tour_le_dit() {
     let monde = monde(vec![vec![
         appels(&[("shell", json!({"command": "echo parti > parti.txt; sleep 60"}))]),

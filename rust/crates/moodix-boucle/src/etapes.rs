@@ -110,6 +110,17 @@ pub(crate) fn debut_du_tour(messages: &[Value]) -> usize {
         .map_or(0, |rang| rang + 1)
 }
 
+/// Ce que l'attente d'un accord montre de ce qui est demandé : sa première ligne, suivie de « … » s'il y en a d'autres.
+pub fn premiere_ligne(demande: &str) -> String {
+    let (premiere, reste) = demande.trim().split_once('\n').unwrap_or((demande.trim(), ""));
+    let premiere = premiere.trim_end();
+    if reste.is_empty() {
+        premiere.to_string()
+    } else {
+        format!("{premiere} …")
+    }
+}
+
 /// Le résumé d'une réflexion : sa première ligne qui dit quelque chose.
 pub fn debut_de_pensee(reflexion: &str) -> &str {
     reflexion
@@ -181,6 +192,12 @@ mod essais {
         assert!(ouverte.json()["ms"].is_u64());
         assert_eq!(ouverte.finie(Some("PRISE 2")).resume, "PRISE 2");
         assert_eq!(Ouverte::new(Genre::Genere, "Krea 2").finie(None).resume, "Krea 2");
+    }
+
+    #[test]
+    fn une_demande_sur_plusieurs_lignes_se_montre_par_la_premiere() {
+        assert_eq!(premiere_ligne("npm test"), "npm test");
+        assert_eq!(premiere_ligne("cd outils\r\nnode a.mjs\n"), "cd outils …");
     }
 
     #[test]
