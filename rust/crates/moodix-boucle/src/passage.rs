@@ -198,6 +198,8 @@ pub struct Sortie {
     pub fixe_estime: u64,
     /// La demande dépassait le seuil : elle n'est pas partie, et voici sa taille. La conduite allège, puis recommence.
     pub trop_plein: Option<u64>,
+    /// L'empreinte de chaque partie de la demande (outils, messages) : le début a-t-il changé depuis la précédente ?
+    pub empreintes: Vec<u64>,
 }
 
 /// Le contrôle de la taille d'une demande avant qu'elle parte.
@@ -331,6 +333,7 @@ pub async fn passer(entree: Entree<'_>, relais: &mut dyn Relais) -> Result<Sorti
     // quand il sait compter. Au-delà, elle ne part pas : la conduite allège la conversation d'abord.
     sortie.estime = moodix_agent::compaction::estimation::charge(&charge);
     sortie.fixe_estime = moodix_agent::compaction::estimation::fixe(&charge);
+    sortie.empreintes = moodix_agent::compaction::rythme::empreintes(&charge);
     if let Some(controle) = &entree.controle
         && controle.suivi.corrige(sortie.estime) > controle.seuil
     {

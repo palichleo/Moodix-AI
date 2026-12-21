@@ -9,6 +9,7 @@
 //! - `alleger` : l'arbre d'un allègement, niveau par niveau (`niveau_un` : ce qui ne perd rien ; `niveau_deux` : les
 //!   vieux résultats d'outils ; `niveau_trois` : les réflexions des anciennes réponses), sur les appels de la
 //!   conversation (`groupes`).
+//! - `rythme` : par lots, ou le niveau 1 à chaque passage quand le moteur relit tout de toute façon.
 
 pub mod alleger;
 pub mod budget;
@@ -17,5 +18,6 @@ pub mod groupes;
 pub mod niveau_deux;
 pub mod niveau_trois;
 pub mod niveau_un;
+pub mod rythme;
 pub mod suivi;
 pub mod vue;

@@ -32,3 +32,22 @@ fn un_allegement_et_un_modele_muet_ne_faussent_pas_le_suivi() {
     assert_eq!(suivi.connu(None, 0, 0, 0).croissance, Some(1_500));
     assert_eq!(suivi.corrige(100), 100);
 }
+
+#[test]
+fn le_suivi_vaut_pour_un_modele_et_suit_son_cache() {
+    let mut suivi = Suivi::default();
+    suivi.pour("qwen");
+    suivi.passage(1_000, 500, Some(1_200));
+    // Deux passages qui n'ajoutent qu'à la fin, et que le moteur relit en entier : continu.
+    suivi.cache(vec![1, 2], Some(1_200), Some(0));
+    suivi.cache(vec![1, 2, 3], Some(1_400), Some(0));
+    suivi.cache(vec![1, 2, 3, 4], Some(1_600), Some(0));
+    assert!(suivi.continu());
+    // Le même modèle : rien ne change ; un autre : un suivi neuf.
+    suivi.pour("qwen");
+    assert!(suivi.continu());
+    assert_eq!(suivi.corrige(1_000), 1_200);
+    suivi.pour("claude");
+    assert!(!suivi.continu());
+    assert_eq!(suivi.corrige(1_000), 1_000);
+}

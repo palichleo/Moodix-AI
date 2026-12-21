@@ -406,6 +406,10 @@ pub(crate) async fn modele_actuel(etat: &Etat) -> Result<(Arc<dyn Fournisseur>, 
                 vision,
                 max_sortie,
                 fenetre: etat.distants.modele.capacite(),
+                nom: format!(
+                    "{}:{}",
+                    connexion.connexion.champs.nom, connexion.connexion.champs.modele
+                ),
             },
         ));
     }
@@ -421,6 +425,7 @@ pub(crate) async fn modele_actuel(etat: &Etat) -> Result<(Arc<dyn Fournisseur>, 
             vision,
             max_sortie,
             fenetre: Some(u64::from(etat.moteurs.chat.contexte().unwrap_or(config.context_size))),
+            nom: config.model_path.clone(),
         },
     ))
 }

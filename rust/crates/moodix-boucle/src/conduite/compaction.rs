@@ -2,9 +2,13 @@
 //! la conversation est allégée (`moodix_agent::compaction::alleger`), ses marques sont posées et gardées avec elle,
 //! une étape le dit dans la réflexion, puis le passage recommence. La conversation gardée et l'écran ne perdent rien.
 
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
 use moodix_agent::compaction::alleger::{self, Allegement};
 use moodix_agent::compaction::budget::{self, Budget};
 use moodix_agent::compaction::estimation::{self, OCTETS_PAR_JETON};
+use moodix_agent::compaction::suivi::Suivi;
 use moodix_agent::compaction::vue;
 use moodix_core::{Code, Probleme, textes};
 use moodix_store::etapes::Genre;
@@ -53,7 +57,60 @@ pub fn ligne(fait: &Allegement) -> String {
     }
 }
 
+/// Ce que l'allègement a appris de chaque conversation (le facteur qui corrige l'estimation, le rythme), gardé d'un
+/// message à l'autre tant que l'application tourne.
+#[derive(Clone, Default)]
+pub struct Suivis(Arc<Mutex<HashMap<String, Suivi>>>);
+
+impl Suivis {
+    /// Le suivi de `conversation` ; neuf s'il n'y en a pas.
+    pub fn lire(&self, conversation: &str) -> Suivi {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(conversation)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    fn garder(&self, conversation: &str, suivi: &Suivi) {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(conversation.to_string(), suivi.clone());
+    }
+}
+
 impl Conduite {
+    /// Le suivi de la conversation, gardé pour le message suivant.
+    pub(super) fn garder_le_suivi(&self) {
+        self.suivis.garder(&self.vivant.conversation, &self.suivi);
+    }
+
+    /// Le rythme continu (le moteur relit tout de toute façon) : le niveau 1, ce qui ne perd rien, appliqué avant
+    /// chaque passage. Pas d'étape à chaque fois : compté dans le journal et dans l'étape « Allège » suivante.
+    pub(super) fn nettoyer(&mut self) {
+        let protege = moodix_agent::compaction::groupes::passage_en_cours(&self.messages);
+        let fait = moodix_agent::compaction::niveau_un::niveau_un(&self.messages, protege);
+        if fait.marques.is_empty() {
+            return;
+        }
+        for (rang, marque) in &fait.marques {
+            if let Some(message) = self.messages.get_mut(*rang).and_then(|m| m.as_object_mut()) {
+                message.insert(moodix_store::allege::CHAMP.into(), marque.json());
+            }
+        }
+        self.nettoyes.0 += fait.lectures;
+        self.nettoyes.1 += fait.images;
+        self.suivi.allegee();
+        tracing::info!(
+            "Contexte de la conversation {} : le moteur relit tout, {} lecture(s) et {} image(s) retirées en passant.",
+            self.vivant.conversation,
+            fait.lectures,
+            fait.images
+        );
+    }
+
     /// Le budget du contexte pour ce modèle ; rien quand sa fenêtre n'est pas connue.
     pub(super) fn budget(&self, vue: &VueDuModele) -> Option<Budget> {
         let fenetre = vue.fenetre?;
@@ -105,7 +162,7 @@ impl Conduite {
         let effacables = self.effacables();
         let suivi = self.suivi.clone();
         let corrige = |jetons: u64| suivi.corrige(jetons);
-        let fait = alleger::alleger(&alleger::Entree {
+        let mut fait = alleger::alleger(&alleger::Entree {
             messages: &self.messages,
             taille,
             cible: budget.cible,
@@ -131,6 +188,11 @@ impl Conduite {
         }
         self.suivi.allegee();
         self.envoyes_depuis = Some(0);
+        // Ce que le rythme continu a retiré depuis la dernière étape est dit avec celle-ci.
+        fait.lectures += self.nettoyes.0;
+        fait.images += self.nettoyes.1;
+        self.nettoyes = (0, 0);
+        self.garder_le_suivi();
         let ligne = ligne(&fait);
         self.vivant.etape_finie(Some(&ligne));
         tracing::info!(

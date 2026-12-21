@@ -1,8 +1,10 @@
 //! Ce que Moodix apprend d'une conversation, passage après passage : combien l'estimation sans le modèle se trompe
 //! (le facteur qui la corrige), ce qui est fixe, et le plus grand ajout d'un passage (g). Tout vient du compte que le
-//! modèle donne de chaque demande ; rien ne dépend de la machine.
+//! modèle donne de chaque demande ; rien ne dépend de la machine. Et le rythme de l'allègement (`rythme`), d'après ce
+//! que le moteur reprend de son cache. Le suivi vaut pour un modèle : un autre modèle, et il repart de zéro.
 
 use super::budget::Connu;
+use super::rythme::{Rythme, ajout_seul};
 
 /// Le suivi d'une conversation.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -15,9 +17,36 @@ pub struct Suivi {
     derniere: Option<u64>,
     /// Le plus grand ajout d'un passage au suivant.
     croissance: Option<u64>,
+    /// Le modèle pour lequel ce suivi vaut.
+    modele: String,
+    /// Les empreintes de la dernière demande, et le rythme de l'allègement.
+    empreintes: Vec<u64>,
+    rythme: Rythme,
 }
 
 impl Suivi {
+    /// Le suivi de `modele` : celui-ci s'il est déjà pour lui, sinon un suivi neuf.
+    pub fn pour(&mut self, modele: &str) {
+        if self.modele != modele {
+            *self = Suivi {
+                modele: modele.to_string(),
+                ..Suivi::default()
+            };
+        }
+    }
+
+    /// Ce que le moteur a repris de son cache pour une demande (`empreintes`, `entree`, `repris`) : le rythme suit.
+    pub fn cache(&mut self, empreintes: Vec<u64>, entree: Option<u64>, repris: Option<u64>) {
+        let ajout = ajout_seul(&self.empreintes, &empreintes);
+        self.rythme.passage(ajout, entree, repris);
+        self.empreintes = empreintes;
+    }
+
+    /// Le niveau 1 est appliqué à chaque passage (le moteur relit tout de toute façon).
+    pub fn continu(&self) -> bool {
+        self.rythme.continu()
+    }
+
     /// Un passage fait : `estime` et `fixe_estime`, ses tailles estimées ; `entree`, ce que le modèle a compté.
     pub fn passage(&mut self, estime: u64, fixe_estime: u64, entree: Option<u64>) {
         if let Some(entree) = entree.filter(|e| *e > 0)

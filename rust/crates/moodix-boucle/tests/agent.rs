@@ -121,6 +121,7 @@ impl Modeles for ModelesAgent {
                     vision: true,
                     max_sortie: json!(4096),
                     fenetre,
+                    nom: "faux".into(),
                 },
             ))
         }
@@ -1571,4 +1572,61 @@ async fn les_reflexions_des_anciennes_reponses_partent_quand_il_ne_reste_qu_elle
         "{}",
         etapes[0]
     );
+}
+
+/// Ce que llama.cpp dit de sa lecture à la fin d'une réponse : `repris` jetons de son cache, `relus` lus de nouveau.
+fn lecture_du_moteur(repris: u64, relus: u64) -> Value {
+    json!({"choices": [], "timings": {"cache_n": repris, "prompt_n": relus, "predicted_n": 10}})
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn un_moteur_qui_relit_tout_a_chaque_passage_fait_retirer_ce_qui_ne_perd_rien_au_fil_de_l_eau() {
+    for reprend in [false, true] {
+        let lu = |chemin: &str| {
+            let (repris, relus) = if reprend { (4_900, 100) } else { (0, 5_000) };
+            vec![
+                appels(&[("read", json!({"path": chemin}))]),
+                lecture_du_moteur(repris, relus),
+                fin("tool_calls"),
+            ]
+        };
+        let monde = monde_a_fenetre(
+            vec![
+                lu("a.txt"),
+                lu("a.txt"),
+                lu("b.txt"),
+                lu("c.txt"),
+                vec![texte("Fini."), fin("stop")],
+            ],
+            None,
+            true,
+        );
+        ecrire_les_fichiers(&monde, &["a.txt", "b.txt", "c.txt"]);
+        let fini = un_tour_qui_finit(&monde, "Lis les fichiers.").await;
+        assert_eq!(fini["etat"], "fini", "{fini}");
+        let recus = monde.modele.recus.lock().unwrap().clone();
+        assert_eq!(recus.len(), 5);
+        let premiere = |rang: usize| {
+            recus[rang]["messages"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|m| m["tool_call_id"] == "call_0" && m["role"] == "tool")
+                .unwrap()["content"]
+                .clone()
+        };
+        // Les deux premiers passages qui n'ajoutent qu'à la fin sont relus en entier : la lecture couverte part dès
+        // le suivant, sans attendre que la fenêtre soit pleine, et sans étape.
+        assert!(premiere(2).as_str().unwrap().contains("a.txt ligne 0"));
+        let couverte = json!(moodix_agent::compaction::niveau_un::couverte("a.txt"));
+        if reprend {
+            // Le moteur reprend son cache : rien ne bouge (par lots), la demande ne fait qu'ajouter à la fin.
+            assert!(premiere(3).as_str().unwrap().contains("a.txt ligne 0"));
+            assert!(premiere(4).as_str().unwrap().contains("a.txt ligne 0"));
+        } else {
+            assert_eq!(premiere(3), couverte);
+            assert_eq!(premiere(4), couverte);
+        }
+        assert!(etapes_allege(&messages(&monde).await).is_empty());
+    }
 }

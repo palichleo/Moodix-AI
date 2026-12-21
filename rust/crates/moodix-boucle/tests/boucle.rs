@@ -114,6 +114,7 @@ impl Modeles for FauxModeles {
                     vision: false,
                     max_sortie: json!(4096),
                     fenetre: None,
+                    nom: "faux".into(),
                 },
             ))
         }

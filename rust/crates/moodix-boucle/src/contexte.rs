@@ -43,6 +43,9 @@ pub struct VueDuModele {
     /// Sa fenêtre en jetons : local, celle du moteur chargé ; distant, celle de sa connexion. Rien quand elle n'est
     /// pas connue : son contexte n'est alors jamais allégé à l'avance.
     pub fenetre: Option<u64>,
+    /// Ce qui le distingue d'un autre modèle (son fichier, ou son service et son nom) : ce que l'allègement a appris
+    /// d'une conversation vaut pour lui seul.
+    pub nom: String,
 }
 
 /// Ce que `includeTools` a fait du passage.

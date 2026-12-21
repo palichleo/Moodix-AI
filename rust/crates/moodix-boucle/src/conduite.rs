@@ -4,6 +4,7 @@
 
 mod agent;
 mod compaction;
+pub use compaction::Suivis;
 pub mod creation;
 mod personnage;
 
@@ -314,6 +315,11 @@ struct Conduite {
     passages: u32,
     /// Ce que les comptes du modèle apprennent de cette conversation, pour alléger son contexte au bon moment.
     suivi: Suivi,
+    /// Où ce suivi est gardé entre deux messages de la conversation.
+    suivis: Suivis,
+    /// Ce que le niveau 1 a retiré à chaque passage (rythme continu) depuis la dernière étape « Allège » : lectures,
+    /// images.
+    nettoyes: (usize, usize),
     /// Le passage suivant part tel quel, sans contrôle de sa taille : l'allègement n'a rien trouvé à retirer.
     sans_controle: bool,
     /// Un allègement forcé vient d'être fait après un refus du modèle (« contexte dépassé ») : un second refus arrête.
@@ -329,6 +335,7 @@ pub async fn commencer(
     services: Arc<Services>,
     nouveau: Nouveau,
     vivants: Arc<MutexAsync<Vec<Arc<Vivant>>>>,
+    suivis: Suivis,
 ) -> Result<Arc<Vivant>, Probleme> {
     let mut gardes = vivants.lock().await;
     gardes.retain(|vivant| !vivant.etat().fini());
@@ -515,7 +522,9 @@ pub async fn commencer(
         apres_creation: false,
         agent: None,
         passages: 0,
-        suivi: Suivi::default(),
+        suivi: suivis.lire(&conversation),
+        suivis,
+        nettoyes: (0, 0),
         sans_controle: false,
         force: false,
         envoyes_depuis: None,
@@ -962,6 +971,12 @@ impl Conduite {
             }
             let compteurs = self.donnees().compteurs;
             let (fournisseur, vue) = self.services.modeles.actuel().await?;
+            // Ce que l'allègement sait de cette conversation vaut pour ce modèle. Le moteur relit tout de toute façon
+            // (rythme continu) : ce qui ne fait rien perdre est retiré avant chaque passage.
+            self.suivi.pour(&vue.nom);
+            if self.suivi.continu() {
+                self.nettoyer();
+            }
             let distant = self.services.modeles.distant();
             let sans_reflexion = compteurs.sans_reflexion;
             let briefing = self.donnees().plan.is_some();
@@ -1087,6 +1102,12 @@ impl Conduite {
             self.envoyes_depuis = self.envoyes_depuis.map(|n| n + 1);
             self.suivi
                 .passage(sortie.estime, sortie.fixe_estime, sortie.mesure.entree);
+            self.suivi.cache(
+                std::mem::take(&mut sortie.empreintes),
+                sortie.mesure.entree,
+                sortie.mesure.repris,
+            );
+            self.garder_le_suivi();
             tracing::info!(
                 "Contexte, passage {} de la conversation {} : {}",
                 self.passages,
@@ -1814,6 +1835,8 @@ impl From<Probleme> for Arret {
 pub struct Boucle {
     services: Arc<Services>,
     vivants: Arc<MutexAsync<Vec<Arc<Vivant>>>>,
+    /// Ce que l'allègement du contexte a appris de chaque conversation, d'un message à l'autre.
+    suivis: Suivis,
 }
 
 impl Boucle {
@@ -1821,6 +1844,7 @@ impl Boucle {
         Boucle {
             services,
             vivants: Arc::default(),
+            suivis: Suivis::default(),
         }
     }
 
@@ -1830,7 +1854,13 @@ impl Boucle {
 
     /// Un tour neuf ; ce que la page en lit aussitôt.
     pub async fn commencer(&self, nouveau: Nouveau) -> Result<Value, Probleme> {
-        let vivant = commencer(self.services.clone(), nouveau, self.vivants.clone()).await?;
+        let vivant = commencer(
+            self.services.clone(),
+            nouveau,
+            self.vivants.clone(),
+            self.suivis.clone(),
+        )
+        .await?;
         Ok(vivant.vue())
     }
 
@@ -2022,7 +2052,9 @@ impl Boucle {
             apres_creation: false,
             agent: None,
             passages: 0,
-            suivi: Suivi::default(),
+            suivi: self.suivis.lire(&ligne.conversation),
+            suivis: self.suivis.clone(),
+            nettoyes: (0, 0),
             sans_controle: false,
             force: false,
             envoyes_depuis: None,
