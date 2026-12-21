@@ -33,7 +33,8 @@ pub fn ajouter(charge: &mut Value, definitions: &mut Vec<Value>, boite: &Boite) 
             && systeme["role"] == "system"
             && let Some(texte) = systeme["content"].as_str()
         {
-            systeme["content"] = json!(format!("{texte}\n\n{}", boite.consignes()));
+            let entre = if texte.is_empty() { "" } else { "\n\n" };
+            systeme["content"] = json!(format!("{texte}{entre}{}", boite.consignes()));
         }
     }
     definitions.extend(outils);
@@ -171,6 +172,7 @@ mod essais {
     fn boite(dossier: &std::path::Path) -> Boite {
         outils_d_agent(Options {
             workspace: Workspace::dossier(dossier).expect("workspace"),
+            creation: true,
             limites: Limites {
                 octets: 8 * 1024,
                 dossier: None,
@@ -338,7 +340,8 @@ mod essais {
         assert_eq!(charge["tools"][1]["function"]["name"], "read");
         assert_eq!(charge["parallel_tool_calls"], true);
         let systeme = charge["messages"][0]["content"].as_str().expect("texte");
-        assert!(systeme.starts_with("Moodix.\n\n# Environment\n"));
+        assert!(systeme.starts_with("Moodix.\n\nYou have two roles in Moodix: "));
+        assert!(systeme.contains("\n\n# Environment\n"));
         assert_eq!(charge["messages"][1]["content"], "Bonjour");
         // Sans outil de création (désactivés, ou plus offerts), les siens seulement.
         let mut seule = json!({"messages": [{"role": "system", "content": "Moodix."}]});
@@ -346,5 +349,13 @@ mod essais {
         ajouter(&mut seule, &mut aucune, &boite);
         assert_eq!(seule["tools"].as_array().map(Vec::len), Some(9));
         assert_eq!(seule["tool_choice"], "auto");
+        // Un sous-agent n'a pas d'autres consignes : rien devant les siennes.
+        let siennes = boite.consignes_d_un_sous_agent().to_string();
+        let boite = boite.avec_consignes(siennes);
+        let mut sienne = json!({"messages": [{"role": "system", "content": ""}]});
+        ajouter(&mut sienne, &mut Vec::new(), &boite);
+        let systeme = sienne["messages"][0]["content"].as_str().expect("texte");
+        assert!(systeme.starts_with("Answer in the user's language; "));
+        assert!(!systeme.contains("two roles") && !systeme.contains("creation"));
     }
 }

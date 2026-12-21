@@ -67,6 +67,7 @@ pub(super) async fn boite(etat: &Etat, projet: &str) -> Result<Option<Boite>, Pr
         .then(|| Arc::new(ImagesDuServeur { etat: etat.faible() }) as Arc<dyn Images>);
     Ok(Some(outils_d_agent(Options {
         workspace,
+        creation: creation_allumee(reglage.as_ref()),
         limites: Limites {
             octets: taille_pour(fenetre as usize, config.max_output_tokens as usize),
             dossier: Some(etat.dossiers.donnees.join("tmp").join("agent")),

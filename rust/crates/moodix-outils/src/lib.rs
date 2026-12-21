@@ -49,6 +49,8 @@ pub use workspace::{Chemin, Lieu, Workspace};
 /// Ce que la boîte d'outils reçoit.
 pub struct Options {
     pub workspace: Workspace,
+    /// Les outils de création sont offerts à côté de ceux-ci (la capacité Création, allumée).
+    pub creation: bool,
     /// La taille d'un résultat (`taille::taille_pour` la règle sur la fenêtre du modèle) et où garder ce qui dépasse.
     pub limites: Limites,
     /// De quoi montrer une image au modèle ; rien quand il ne voit pas les images.
@@ -81,11 +83,20 @@ pub fn avec_les_sous_agents(boite: Boite) -> Boite {
 }
 
 pub fn outils_d_agent(options: Options) -> Boite {
-    let consignes = consignes::systeme(
-        &options.workspace,
-        options.interprete.as_ref(),
-        options.web.is_some() || options.recherche.is_some(),
-    );
+    let aujourd_hui = jiff::ZonedDateTime::now().date();
+    let consignes_de = |pour| {
+        consignes::systeme(
+            &options.workspace,
+            options.interprete.as_ref(),
+            options.web.is_some() || options.recherche.is_some(),
+            pour,
+            aujourd_hui,
+        )
+    };
+    let consignes = consignes_de(consignes::Pour::Principale {
+        creation: options.creation,
+    });
+    let consignes_d_un_sous_agent = consignes_de(consignes::Pour::SousAgent);
     let workspace = Arc::new(options.workspace);
     let limites = options.limites;
     let mut outils: Vec<Box<dyn Outil>> = vec![
@@ -117,5 +128,7 @@ pub fn outils_d_agent(options: Options) -> Boite {
         outils.push(Box::new(web::chercher::Chercher::new(exa, limites)));
     }
     outils.push(Box::new(plan::Plan::new()));
-    Boite::new(workspace, outils).avec_consignes(consignes)
+    Boite::new(workspace, outils)
+        .avec_consignes(consignes)
+        .avec_consignes_d_un_sous_agent(consignes_d_un_sous_agent)
 }

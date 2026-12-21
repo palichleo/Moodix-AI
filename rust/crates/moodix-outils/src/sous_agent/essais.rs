@@ -93,6 +93,62 @@ fn l_outil_porte_le_texte_d_opencode_sans_l_arriere_plan_et_ses_deux_genres() {
     );
 }
 
+/// Chaque outil nommé dans un texte (« the grep tool », « Use grep for… ») existe chez Moodix, avec ce nom exact.
+#[test]
+fn les_textes_ne_nomment_que_des_outils_qui_existent() {
+    let dossier = tempfile::tempdir().expect("dossier");
+    let toile = || crate::web::Toile::pour_essais(&[], &[]).expect("toile");
+    let boite = crate::avec_les_sous_agents(crate::outils_d_agent(crate::Options {
+        workspace: crate::Workspace::dossier(dossier.path()).expect("workspace"),
+        creation: true,
+        limites: crate::Limites {
+            octets: 8 * 1024,
+            dossier: None,
+        },
+        images: None,
+        interprete: Some(crate::commande::Interprete::new(std::path::Path::new("bash"))),
+        web: Some(toile()),
+        recherche: Some(crate::web::Exa::pour_essais(toile(), "https://exa.test/mcp")),
+    }));
+    let noms: Vec<String> = boite
+        .outils()
+        .iter()
+        .map(|o| o.spec().nom.clone())
+        .chain([MESSAGE.to_string()])
+        .collect();
+    let mut textes: Vec<String> = boite
+        .outils()
+        .iter()
+        .map(|o| o.spec().pour_le_modele().to_string())
+        .collect();
+    textes.push(Message::new().spec().pour_le_modele().to_string());
+    textes.push(CONSIGNES_EXPLORE.to_string());
+    textes.push(boite.consignes().to_string());
+    textes.push(boite.consignes_d_un_sous_agent().to_string());
+    let nommes = [
+        regex::Regex::new(r"\b[Tt]he (\w+) tool\b").expect("motif"),
+        regex::Regex::new(r"\b[Uu]se (\w+) (?:for|when|to)\b").expect("motif"),
+    ];
+    let mut lus = 0;
+    for texte in &textes {
+        for motif in &nommes {
+            for trouve in motif.captures_iter(texte) {
+                let nom = trouve[1].to_string();
+                // « Use it to… », « Use this when… » : pas un nom d'outil.
+                if ["it", "this"].contains(&nom.as_str()) {
+                    continue;
+                }
+                assert!(noms.contains(&nom), "« {nom} » n'existe pas : {}", &trouve[0]);
+                lus += 1;
+            }
+        }
+        for ailleurs in ["Bash", "TodoWrite", "more targeted tool", "codebases"] {
+            assert!(!texte.contains(ailleurs), "« {ailleurs} » dans {texte}");
+        }
+    }
+    assert!(lus > 8, "les textes ne sont plus lus ({lus})");
+}
+
 #[tokio::test]
 async fn sans_lanceur_un_sous_agent_ne_lance_rien() {
     let outil = SousAgent::new();

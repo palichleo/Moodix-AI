@@ -54,6 +54,8 @@ struct FauxModele {
     /// Ce que la cadence a appris : refus pour trop de demandes, réponses reçues.
     trops: std::sync::atomic::AtomicU32,
     reussies: std::sync::atomic::AtomicU32,
+    /// Il lit les consignes d'un grand modèle (`Formulation::Capable`).
+    grand: std::sync::atomic::AtomicBool,
     /// Le compte par lequel il répond ; rien : vos LLM locaux.
     chez: Mutex<Option<moodix_boucle::accords::Fournisseur>>,
 }
@@ -145,6 +147,7 @@ impl Modeles for ModelesAgent {
     fn actuel(&self) -> BoxFuture<'_, Result<ModeleActuel, Probleme>> {
         let modele: Arc<dyn Fournisseur> = self.modele.clone();
         let fenetre = self.fenetre;
+        let grand = self.modele.grand.load(std::sync::atomic::Ordering::Relaxed);
         let fournisseur = self
             .modele
             .chez
@@ -156,7 +159,7 @@ impl Modeles for ModelesAgent {
             Ok((
                 modele,
                 VueDuModele {
-                    formulation: Formulation::de(None),
+                    formulation: Formulation::de(grand.then_some("claude")),
                     local: true,
                     vision: true,
                     max_sortie: json!(4096),
@@ -229,6 +232,7 @@ impl Modeles for ModelesAgent {
             }
             Ok(Some(outils_d_agent(Options {
                 workspace: Workspace::dossier(&self.workspace)?,
+                creation: true,
                 limites: Limites {
                     octets: 8 * 1024,
                     dossier: None,
@@ -2863,6 +2867,83 @@ async fn un_sous_agent_explore_travaille_puis_son_rapport_revient_dans_la_meme_r
         liste.iter().filter_map(|c| c["id"].as_str()).collect::<Vec<_>>(),
         [CONVERSATION]
     );
+}
+
+/// La création est l'affaire de la conversation principale : un sous-agent n'en reçoit ni les consignes, ni les
+/// références du projet, ni leurs outils, que le modèle soit petit ou grand.
+#[tokio::test(flavor = "multi_thread")]
+async fn un_sous_agent_ne_recoit_rien_de_la_creation() {
+    for grand in [false, true] {
+        let monde = monde(vec![
+            task("general", "Range les photos."),
+            vec![texte("C'est rangé."), fin("stop")],
+            vec![texte("Voilà."), fin("stop")],
+        ]);
+        monde.modele.grand.store(grand, std::sync::atomic::Ordering::Relaxed);
+        // Un PNG d'un point, gardé dans le projet : la première référence.
+        let octets = [
+            137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 31,
+            21, 196, 137,
+        ];
+        moodix_store::references::garder_image(
+            &monde.services.base,
+            &monde.services.donnees,
+            moodix_store::references::ImageFaite {
+                projet: "inbox",
+                nom: "phare.png",
+                origine: "essai",
+                octets: &octets,
+                apercu: "data:image/png;base64,iVBORw0KGgo=",
+                largeur: 1,
+                hauteur: 1,
+            },
+        )
+        .await
+        .unwrap();
+        un_tour(&monde, "Range mes photos.").await;
+        let recus = monde.modele.recus.lock().unwrap().clone();
+        assert_eq!(recus.len(), 3);
+        let consignes = |rang: usize| recus[rang]["messages"][0]["content"].as_str().unwrap().to_string();
+        // La conversation principale a ses deux rôles, et connaît la référence.
+        let debut = if grand {
+            "You are Moodix AI, "
+        } else {
+            "Tu es un assistant local"
+        };
+        assert!(consignes(0).starts_with(debut), "{}", consignes(0));
+        assert!(consignes(0).contains("\n\nYou have two roles in Moodix: "));
+        assert!(
+            recus[0]["messages"].to_string().contains("phare.png"),
+            "{}",
+            recus[0]["messages"]
+        );
+        // Le sous-agent : la langue, son dossier et ses outils ; rien d'autre.
+        assert!(
+            consignes(1)
+                .starts_with("Answer in the user's language; in French, address them as « vous ».\n\n# Environment\n"),
+            "{}",
+            consignes(1)
+        );
+        let messages = recus[1]["messages"].as_array().unwrap();
+        assert_eq!(messages.len(), 2, "{messages:#?}");
+        assert_eq!(
+            messages[1]["content"],
+            "You are a subagent spawned by another session.\nRange les photos."
+        );
+        assert_eq!(
+            outils_de(&monde, 1),
+            [
+                "read",
+                "glob",
+                "grep",
+                "edit",
+                "write",
+                "shell",
+                "todowrite",
+                "send_message"
+            ]
+        );
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

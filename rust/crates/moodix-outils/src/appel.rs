@@ -52,6 +52,7 @@ pub struct Boite {
     pub workspace: Arc<Workspace>,
     outils: Vec<Box<dyn Outil>>,
     consignes: String,
+    consignes_d_un_sous_agent: String,
 }
 
 impl Boite {
@@ -60,10 +61,10 @@ impl Boite {
             workspace,
             outils,
             consignes: String::new(),
+            consignes_d_un_sous_agent: String::new(),
         }
     }
 
-    /// Avec les consignes de l'agent (`consignes::systeme`).
     /// La même boîte avec un outil de plus.
     pub fn avec(mut self, outil: Box<dyn Outil>) -> Self {
         self.outils.push(outil);
@@ -76,9 +77,20 @@ impl Boite {
         self
     }
 
+    /// Avec les consignes de l'agent (`consignes::systeme`).
     pub fn avec_consignes(mut self, consignes: String) -> Self {
         self.consignes = consignes;
         self
+    }
+
+    /// Avec celles qu'un sous-agent recevra à leur place.
+    pub fn avec_consignes_d_un_sous_agent(mut self, consignes: String) -> Self {
+        self.consignes_d_un_sous_agent = consignes;
+        self
+    }
+
+    pub fn consignes_d_un_sous_agent(&self) -> &str {
+        &self.consignes_d_un_sous_agent
     }
 
     /// Ce que le modèle apprend de l'agent dans ses consignes ; vide quand la boîte n'en a pas.

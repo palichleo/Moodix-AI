@@ -87,7 +87,7 @@ impl Lancer {
             spec: spec(
                 "shell",
                 format!(
-                    "Execute a shell command and return its combined output and exit code. Commands run on {systeme} using {}, in the working directory unless workdir is given. Quote file paths containing spaces. Prefer the dedicated tools for reading, searching and editing files; use the shell to run programs, tests and builds. When output is large, a truncated preview is returned and the full output is saved to a file.",
+                    "Execute a shell command and return its combined output and exit code. Commands run on {systeme} using {}, in the working directory unless workdir is given. No console window is shown, and every process a command starts is ended when the command ends: nothing keeps running in the background. Quote file paths containing spaces. Prefer the dedicated tools for reading, searching and editing files; use the shell to run programs, tests and builds. When output is large, a truncated preview is returned and the full output is saved to a file.",
                     interprete.nom
                 ),
                 &[

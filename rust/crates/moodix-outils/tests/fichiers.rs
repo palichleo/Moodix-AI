@@ -43,6 +43,7 @@ impl Dossier {
 
     fn boite(&self, octets: usize, images: Option<Arc<dyn Images>>) -> Boite {
         outils_d_agent(Options {
+            creation: true,
             workspace: Workspace::dossier(&self.travail()).unwrap(),
             limites: Limites {
                 octets,
@@ -236,6 +237,7 @@ async fn lire_hors_du_workspace_demande_l_accord_et_un_refus_ne_lit_rien() {
     );
     // Sans Workspace : tout l'ordinateur, une recherche sans chemin se demande aussi.
     let sans = outils_d_agent(Options {
+        creation: true,
         workspace: Workspace::aucun(&d.travail()).unwrap(),
         limites: Limites {
             octets: 50 * 1024,
@@ -614,6 +616,7 @@ async fn ecrire_ou_modifier_demande_l_accord_partout_et_un_refus_ne_touche_a_rie
     assert_eq!(fs::read_to_string(&dehors).unwrap(), "deux\n");
     // Sans Workspace : tout l'ordinateur, chaque écriture se demande.
     let sans = outils_d_agent(Options {
+        creation: true,
         workspace: Workspace::aucun(&d.travail()).unwrap(),
         limites: Limites {
             octets: 50 * 1024,

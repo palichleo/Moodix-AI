@@ -1685,8 +1685,17 @@ impl Conduite {
         let consignes = self.consignes.clone().unwrap_or_default();
         // Ce que le modèle relit : la conversation, allégée là où elle l'a été (identique sinon).
         let vus = moodix_agent::compaction::vue::vue(messages);
-        let messages = transcription::messages_de_la_page(&vus, Some(&consignes), false, "");
         let mut demande = Map::new();
+        // Les consignes d'un sous-agent sont celles de l'agent et de son genre, ajoutées avec ses outils
+        // (`agent::ajouter`) : rien de celles de la création.
+        let messages = if self.famille.is_some() {
+            demande.insert("sousAgent".into(), json!(true));
+            let mut tous = vec![json!({"role": "system", "content": ""})];
+            tous.extend(vus.iter().cloned());
+            tous
+        } else {
+            transcription::messages_de_la_page(&vus, Some(&consignes), false, "")
+        };
         demande.insert("messages".into(), Value::Array(messages));
         // Un modèle distant a sa propre force (celle de sa connexion) : le niveau du modèle local ne le concerne pas.
         let reflexion = if distant {

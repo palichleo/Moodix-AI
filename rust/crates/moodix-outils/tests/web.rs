@@ -92,6 +92,7 @@ impl Essai {
         let travail = self.temp.path().join("travail");
         std::fs::create_dir_all(&travail).unwrap();
         outils_d_agent(Options {
+            creation: true,
             workspace: Workspace::dossier(&travail).unwrap(),
             limites: Limites {
                 octets,
@@ -358,7 +359,7 @@ async fn l_outil_dit_au_modele_le_texte_et_les_arguments_d_opencode() {
     let outil = boite.trouver("webfetch").unwrap();
     assert_eq!(
         outil.spec().description,
-        "Fetch content from an HTTP or HTTPS URL and return it as text, markdown, or HTML. Markdown is the default.\n\nUse a more targeted tool when one is available. This tool is read-only. Large text results may be replaced with a preview while the complete output is retained in managed storage."
+        "Fetch content from an HTTP or HTTPS URL and return it as text, markdown, or HTML. Markdown is the default.\n\nThis tool is read-only. Large text results may be replaced with a preview while the complete output is retained in managed storage."
     );
     assert_eq!(outil.spec().parametres["required"], json!(["url"]));
     assert_eq!(
@@ -367,6 +368,7 @@ async fn l_outil_dit_au_modele_le_texte_et_les_arguments_d_opencode() {
     );
     // Sans client du web, pas d'outil.
     let sans = outils_d_agent(Options {
+        creation: true,
         workspace: Workspace::dossier(essai.temp.path()).unwrap(),
         limites: Limites {
             octets: 8 * 1024,
@@ -429,6 +431,7 @@ async fn faux_exa(statut: u16, genre: &'static str, corps: String) -> moodix_out
 
 fn boite_de_recherche(essai: &Essai, exa: moodix_outils::web::Exa) -> Boite {
     outils_d_agent(Options {
+        creation: true,
         workspace: Workspace::dossier(essai.temp.path()).unwrap(),
         limites: Limites {
             octets: 50 * 1024,

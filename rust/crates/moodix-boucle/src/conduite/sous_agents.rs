@@ -84,8 +84,12 @@ impl Drop for ArretALaFin {
 /// La boîte d'outils d'un sous-agent : ceux de son genre, avec les consignes de l'agent (et celles d'`explore`).
 pub fn boite_du_genre(boite: Boite, genre: Genre) -> Boite {
     let consignes = match genre {
-        Genre::Explore => format!("{}\n\n{}", boite.consignes(), sous_agent::CONSIGNES_EXPLORE),
-        Genre::General => boite.consignes().to_string(),
+        Genre::Explore => format!(
+            "{}\n\n{}",
+            boite.consignes_d_un_sous_agent(),
+            sous_agent::CONSIGNES_EXPLORE
+        ),
+        Genre::General => boite.consignes_d_un_sous_agent().to_string(),
     };
     boite
         .seulement(genre.outils())

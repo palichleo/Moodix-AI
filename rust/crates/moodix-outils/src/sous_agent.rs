@@ -2,7 +2,9 @@
 //! deux genres, et lit son rapport comme le résultat de son appel (Moodix attend : plusieurs appels d'une même réponse
 //! travaillent ensemble et reviennent ensemble). Le texte est celui de l'ancien `task` d'OpenCode (v1.19.6, licence
 //! MIT, « Copyright (c) 2025 opencode », THIRD_PARTY_NOTICES.md), sans sa phrase sur l'arrière-plan : Moodix attend
-//! toujours. Écarts : pas d'argument `model` (un modèle pour tout Moodix), pas de `command`, deux genres seulement.
+//! toujours. Écarts : pas d'argument `model` (un modèle pour tout Moodix), pas de `command`, deux genres seulement ; les
+//! outils sont nommés comme ceux de Moodix (`read`, `glob`, `grep`, `shell`), et `explore` parle de fichiers et de
+//! dossiers, pas seulement de code.
 //!
 //! Ici, seulement ce qui se lit et s'écrit : le lancement, la conduite et l'attente sont à la boucle, qui donne son
 //! lanceur dans le contexte de l'appel (`Lanceur`), comme la pièce qui demande un accord.
@@ -57,7 +59,7 @@ impl Genre {
     pub fn description(self) -> &'static str {
         match self {
             Genre::Explore => {
-                "Fast agent specialized for exploring codebases. Use this when you need to quickly find files by patterns (eg. \"src/components/**/*.tsx\"), search code for keywords (eg. \"API endpoints\"), or answer questions about the codebase (eg. \"how do API endpoints work?\"). When calling this agent, specify the desired thoroughness level: \"quick\" for basic searches, \"medium\" for moderate exploration, or \"very thorough\" for comprehensive analysis across multiple locations and naming conventions."
+                "Fast agent specialized for exploring files and folders, code included. Use this when you need to quickly find files by patterns (eg. \"src/components/**/*.tsx\"), search their contents for keywords (eg. \"API endpoints\"), or answer questions about them (eg. \"how do API endpoints work?\"). When calling this agent, specify the desired thoroughness level: \"quick\" for basic searches, \"medium\" for moderate exploration, or \"very thorough\" for comprehensive analysis across multiple locations and naming conventions."
             }
             Genre::General => {
                 "General-purpose agent for researching complex questions and executing multi-step tasks. Use this agent to execute multiple units of work in parallel."

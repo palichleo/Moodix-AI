@@ -337,6 +337,13 @@ fn entree_de_sortie(creation: &Value) -> Value {
 pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
     let capable = contexte.formulation == Formulation::Capable;
     let demande = contexte.demande;
+    // Un sous-agent travaille avec les seuls outils de son genre : ni consignes de la création, ni références, ni
+    // prises, ni ce qui est à l'écran.
+    if champ(Some(demande), "sousAgent") == Some(&Value::Bool(true)) {
+        return Outils {
+            definitions: Vec::new(),
+        };
+    }
     let messages_page = liste(Some(demande), "messages");
     let citees = moodix_store::references::cites::numeros_cites(messages_page);
     let mut messages: Vec<Value> = liste(Some(charge), "messages").to_vec();

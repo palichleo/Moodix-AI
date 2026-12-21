@@ -13,6 +13,7 @@ moodix-media.workspace = true
 moodix-net.workspace = true
 dom_query.workspace = true
 futures-util.workspace = true
+jiff.workspace = true
 regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true

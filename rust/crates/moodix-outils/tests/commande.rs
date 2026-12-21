@@ -39,6 +39,7 @@ impl Dossier {
 
     fn boite(&self, octets: usize) -> Boite {
         outils_d_agent(Options {
+            creation: true,
             workspace: Workspace::dossier(&self.travail()).unwrap(),
             limites: Limites {
                 octets,
@@ -299,7 +300,7 @@ async fn une_sortie_trop_longue_garde_son_debut_et_sa_fin_et_reste_entiere_sur_l
 }
 
 #[test]
-fn la_description_de_la_commande_est_celle_d_agentix_mot_pour_mot() {
+fn la_description_de_la_commande_est_celle_d_agentix_et_dit_que_rien_ne_survit() {
     let d = Dossier::new();
     let b = d.boite(50 * 1024);
     let systeme = if cfg!(windows) {
@@ -313,7 +314,7 @@ fn la_description_de_la_commande_est_celle_d_agentix_mot_pour_mot() {
     assert_eq!(
         serde_json::to_string(&b.trouver("shell").unwrap().spec().pour_le_modele()).unwrap(),
         format!(
-            r#"{{"function":{{"description":"Execute a shell command and return its combined output and exit code. Commands run on {systeme} using {nom}, in the working directory unless workdir is given. Quote file paths containing spaces. Prefer the dedicated tools for reading, searching and editing files; use the shell to run programs, tests and builds. When output is large, a truncated preview is returned and the full output is saved to a file.","name":"shell","parameters":{{"additionalProperties":false,"properties":{{"command":{{"description":"Shell command to execute","type":"string"}},"timeout":{{"description":"Timeout in milliseconds (default 120000, max 600000). The command is stopped when it expires.","type":"integer"}},"workdir":{{"description":"Directory to run the command in. Defaults to the working directory.","type":"string"}}}},"required":["command"],"type":"object"}}}},"type":"function"}}"#
+            r#"{{"function":{{"description":"Execute a shell command and return its combined output and exit code. Commands run on {systeme} using {nom}, in the working directory unless workdir is given. No console window is shown, and every process a command starts is ended when the command ends: nothing keeps running in the background. Quote file paths containing spaces. Prefer the dedicated tools for reading, searching and editing files; use the shell to run programs, tests and builds. When output is large, a truncated preview is returned and the full output is saved to a file.","name":"shell","parameters":{{"additionalProperties":false,"properties":{{"command":{{"description":"Shell command to execute","type":"string"}},"timeout":{{"description":"Timeout in milliseconds (default 120000, max 600000). The command is stopped when it expires.","type":"integer"}},"workdir":{{"description":"Directory to run the command in. Defaults to the working directory.","type":"string"}}}},"required":["command"],"type":"object"}}}},"type":"function"}}"#
         )
     );
     let noms: Vec<String> = b.outils().iter().map(|outil| outil.spec().nom.clone()).collect();

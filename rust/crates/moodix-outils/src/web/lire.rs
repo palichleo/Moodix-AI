@@ -47,12 +47,12 @@ struct Saisie {
     timeout: Option<f64>,
 }
 
-/// Le texte d'OpenCode, mot pour mot.
+/// Le texte d'OpenCode, sans sa phrase « Use a more targeted tool when one is available. » : Moodix n'en a pas.
 fn spec() -> Spec {
     Spec {
         nom: NOM.into(),
         description: "Fetch content from an HTTP or HTTPS URL and return it as text, markdown, or HTML. Markdown is \
-                      the default.\n\nUse a more targeted tool when one is available. This tool is read-only. Large \
+                      the default.\n\nThis tool is read-only. Large \
                       text results may be replaced with a preview while the complete output is retained in managed \
                       storage."
             .into(),
