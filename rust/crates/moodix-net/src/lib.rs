@@ -7,7 +7,8 @@
 //!   était (`Range`), si le serveur le permet et que le fichier n'a pas changé entre-temps (`If-Range`) ; sinon il
 //!   repart de zéro. Ce qu'il faut pour reprendre est gardé à côté (`<nom>.partie.reprise`).
 //!
-//! Les demandes aux services distants (les créations cloud) : `service`.
+//! Les demandes aux services distants (les créations cloud) : `service`. Le web lu pour l'agent, gardé de cet
+//! ordinateur et du réseau de la maison : `toile`.
 //!
 //! Dépend de `moodix-core` seulement.
 
@@ -34,6 +35,7 @@ const REDIRECTIONS: usize = 10;
 const RENOMMAGE: u32 = 600;
 
 pub mod service;
+pub mod toile;
 
 /// Le calcul de rustls : ring. Déjà donné (par un autre appel du programme) : il reste.
 pub(crate) fn installer_ring() {
