@@ -851,6 +851,64 @@ test('(0.6.514) armed in one conversation, its words never leave in another one 
   assert.deepEqual(sent, []);
 });
 
+test('(21/12) sent in one conversation, another one shown meanwhile: its words leave in its own; gone, they are said', async () => {
+  const fake = dictationOn({ text: 'une vague' });
+  let conversation = 'a';
+  const away = [],
+    gone = new Set();
+  fake.dictation.adopt(fake.chatMic, 'chat', {
+    scope: () => conversation,
+    away: (id, words) => !gone.has(id) && away.push([id, words]) > 0,
+  });
+  await fake.dictation.refresh();
+  const { sent, then } = sender(fake);
+  const dictate = async (from, to) => {
+    conversation = from;
+    let answer;
+    fake.said.wait = new Promise(done => (answer = done));
+    await fake.dictation.toggle('chat');
+    hear(fake, 1);
+    fake.dictation.sendAfter('chat', then);
+    await settled(() => fake.asked('dictation/transcribe').length === dictated + 1);
+    dictated++;
+    // Another tab opened, or a new conversation (« + »): its words come there, after a moment of « Transcription… »
+    // there (the dictation looks at its place every 300 ms: a send let go then was never sent).
+    conversation = to;
+    await new Promise(done => setTimeout(done, 400));
+    answer();
+    await settled(() => !fake.dictation.busy());
+  };
+  let dictated = 0;
+  const notices = fake.notices.length;
+  await dictate('a', 'b');
+  assert.deepEqual(away, [['a', 'une vague']]);
+  assert.equal(fake.prompt.value, '');
+  assert.equal(fake.notices.length, notices);
+  assert.deepEqual(sent, []);
+  await dictate('a', '');
+  assert.deepEqual(away, [['a', 'une vague'], ['a', 'une vague']]);
+  // Its conversation gone (its tab closed before its first message, deleted): said with its words, as before.
+  gone.add('c');
+  await dictate('c', 'b');
+  assert.equal(away.length, 2);
+  assert.equal(fake.prompt.value, '');
+  assert.equal(fake.notices.at(-1), 'La case de la dictée n’est plus ouverte. Ce qui a été dit : « une vague »');
+  assert.deepEqual(sent, []);
+  // Not sent (its arrow not pressed): its words never leave by themselves, said as before.
+  conversation = 'a';
+  let answer;
+  fake.said.wait = new Promise(done => (answer = done));
+  await fake.dictation.toggle('chat');
+  hear(fake, 1);
+  const finishing = fake.dictation.finish();
+  await settled(() => fake.asked('dictation/transcribe').length === dictated + 1);
+  conversation = 'b';
+  answer();
+  await finishing;
+  assert.equal(away.length, 2);
+  assert.equal(fake.notices.at(-1), 'La case de la dictée n’est plus ouverte. Ce qui a été dit : « une vague »');
+});
+
 // ------------------------------------------------------------------ Paramètres › Moodix AI › Dictée
 function settingsOn({
   status,

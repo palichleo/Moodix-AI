@@ -9409,6 +9409,96 @@ try {
         })()`)),
       { within: 2000 },
     );
+    // (21/12, Léo : « ce serait bien que le message s'envoie même quand on change d'onglet, même si on commence une autre
+    // conversation ») « Envoyer » pressed while it listens, then a new conversation opened (« + ») during
+    // « Transcription… »: its words leave in their own conversation, asked of the server (answered here as it answers a
+    // turn begun), never in the one shown, nothing said in a notice; its tab stays. The page left in its conversation.
+    const sentAway = { id: crypto.randomUUID(), name: 'Essai dictée envoyée', kept: null };
+    await run(
+      'Dictée (chat) : envoyée, puis un nouvel onglet : ses mots partent dans sa conversation',
+      async () => {
+        // (Its conversation kept, as Léo has them: one not kept cannot be reached, and its words are said.)
+        sentAway.kept = await keptForAStep(true);
+        await development('history/save', {
+          id: sentAway.id,
+          title: sentAway.name,
+          messages: [
+            { role: 'user', content: sentAway.name },
+            { role: 'assistant', content: 'Réponse.' },
+          ],
+          incomplete: false,
+          projectId: 'inbox',
+        });
+        // (The server says nothing of a conversation written by another hand: the page reads them again, reloaded.)
+        if (!(await reloaded())) return false;
+        if (await js(`document.body.dataset.view !== 'chat'`)) await click('#chat-open');
+        const here = () => js(`document.getElementById('conversation-title').textContent === ${said(sentAway.name)} &&
+          document.body.dataset.view === 'chat' && !document.querySelector('#bar-tabs button:disabled')`);
+        if (!(await until(async () => (await talkInPanel(sentAway.name)) && (await until(here, 4000)), 8000))) return false;
+        await until(panelClosed, 2000);
+        await emptied('#prompt');
+        // What the page asks of the server for a turn, kept here and answered as the server answers one begun.
+        await js(`(() => {
+          window.__sentAway = { asked: [], notices: [], calls: [], real: window.fetch };
+          window.fetch = function (input, init) {
+            const url = typeof input === 'string' ? input : input?.url ?? '';
+            window.__sentAway.calls.push(String(init?.method ?? 'GET') + ' ' + url);
+            if (/\\/api\\/tours$/.test(url) && String(init?.method ?? 'GET').toUpperCase() === 'POST') {
+              const body = JSON.parse(init.body);
+              window.__sentAway.asked.push(body);
+              return Promise.resolve(new Response(JSON.stringify({ id: 'tour-essai-dictee', conversationId: body.conversationId, etat: 'recu',
+                texte: '', raisonnement: '', note: '', attente: null, creation: null, fin: null }), { status: 202, headers: { 'Content-Type': 'application/json' } }));
+            }
+            return window.__sentAway.real.apply(this, arguments);
+          };
+          const text = document.getElementById('notice-text');
+          new MutationObserver(() => window.__sentAway.notices.push(text.textContent)).observe(text, { childList: true, characterData: true, subtree: true });
+          return true;
+        })()`);
+        if (!(await tap('#dictate'))) return false;
+        if ((await until(() => js(`Boolean(document.querySelector(${said(chatStrip)})) && document.getElementById('dictate').classList.contains('is-listening')`), 4000)) !== true)
+          return false;
+        // (A second of sound: under 0,3 s heard, nothing is asked, nothing leaves.)
+        await pause(1000);
+        if (!(await tap('#send'))) return false;
+        // « Transcription… » (the engine takes 700 ms here): a new conversation opened meanwhile.
+        if (!(await until(() => js(`Boolean(document.querySelector('#chat-form .dictation-strip.is-writing'))`), 1500))) return false;
+        sentAway.arrow = await js(`document.getElementById('send').dataset.tip ?? ''`);
+        return tap('#tab-new');
+      },
+      async () => {
+        const wrong = [],
+          away = await until(() => js(`window.__sentAway?.asked.length ? true : false`), 5000);
+        if (!(await js(`Boolean(window.__sentAway)`))) {
+          problems.push([step, 'état', 'la dictée n’a pas pu commencer dans « ' + sentAway.name + ' »']);
+          if (sentAway.kept) await putBack(sentAway.kept);
+          return false;
+        }
+        await wait(300);
+        const seen = await js(`(() => ({ asked: window.__sentAway.asked, notices: window.__sentAway.notices, calls: window.__sentAway.calls,
+          title: document.getElementById('conversation-title').textContent, prompt: document.getElementById('prompt').value,
+          tabs: [...document.querySelectorAll('#bar-tabs .bar-tab-name')].map(name => name.textContent) }))()`);
+        if (!away)
+          wrong.push(`ses mots ne sont pas partis (la flèche disait « ${sentAway.arrow} » ; demandes : ${seen.calls.filter(call => !/thumb|vignette|\.(png|jpe?g|webp|mp4)/.test(call)).slice(-14).join(' | ')} ; avis : ${seen.notices.join(' | ')})`);
+        else {
+          const [asked] = seen.asked;
+          if (seen.asked.length !== 1) wrong.push(`${seen.asked.length} demandes au serveur`);
+          if (asked.conversationId !== sentAway.id) wrong.push(`partis dans « ${asked.conversationId} », pas dans sa conversation`);
+          if (asked.message?.role !== 'user' || asked.message?.content !== dictationSaid) wrong.push('partis avec « ' + JSON.stringify(asked.message) + ' »');
+          if (asked.project !== 'inbox') wrong.push(`dans le projet « ${asked.project} »`);
+        }
+        if (seen.title !== 'Nouvelle conversation') wrong.push(`la page montre « ${seen.title} »`);
+        if (seen.prompt) wrong.push(`la case de la nouvelle conversation dit « ${seen.prompt} »`);
+        if (seen.notices.some(text => /n’est plus ouverte/.test(text))) wrong.push('un avis : ' + seen.notices.join(' | '));
+        if (!seen.tabs.includes(sentAway.name)) wrong.push('l’onglet de sa conversation est parti');
+        // As it was: the fetch of the page, the conversations kept or not, the tabs.
+        await js(`(() => { window.fetch = window.__sentAway.real; return true; })()`);
+        if (!(await putBack(sentAway.kept))) wrong.push('la page ne s’est pas rouverte avec ses onglets');
+        if (await js(`document.body.dataset.view !== 'chat'`)) await click('#chat-open');
+        for (const what of wrong) problems.push([step, 'état', what]);
+        return wrong.length === 0;
+      },
+    );
     await emptied('#prompt');
     // (0.6.710) No field of the arrangeur in the fil any more, nor its dictation: a film or a suite is dictated with the
     // dictation of the conversation, at the right of its pill (tests/dictation-atelier.mjs).

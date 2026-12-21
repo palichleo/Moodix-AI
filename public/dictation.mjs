@@ -304,10 +304,12 @@ export function setupDictation({ api, icon, notice = () => {}, page = globalThis
    * The button of a place: made (`mic`), or one of the page (`adopt`, the chat's). `held()` says why it is greyed
    * for a reason of its place (its box closed for a moment), '' otherwise. A place drawn again during a dictation
    * gets its strip back (`place`). (0.6.455) `scope()` says whose text its box holds (the conversation, the mode of
-   * the Studio): another one there when the words come, they are not written in it.
+   * the Studio): another one there when the words come, they are not written in it. (21/12) `away(scope, words)`: the
+   * message sent (its arrow pressed), then another one there when its words come: they leave in its own (true), or
+   * cannot (false: said, as for a box gone).
    */
-  function adopt(button, where, { held = null, scope = null } = {}) {
-    const record = { button, where, held, scope };
+  function adopt(button, where, { held = null, scope = null, away = null } = {}) {
+    const record = { button, where, held, scope, away };
     mics.set(where, record);
     button.setAttribute('aria-keyshortcuts', 'Control+M');
     button.onclick = event => {
@@ -561,9 +563,28 @@ export function setupDictation({ api, icon, notice = () => {}, page = globalThis
     if (session !== mine) return;
     end(mine);
     if (!words) return notice(NOTHING);
+    // (21/12, Léo : « ce serait bien que le message s'envoie même quand on change d'onglet ») Sent, then another
+    // conversation shown: its words leave in its own, never in the one shown.
+    if (sentAway(mine, words)) return;
     // (0.6.514) The arrow pressed meanwhile: the message leaves with all its words, once. Not when they are said in
-    // the notice instead (another conversation), nor cut (the box full): what failed is said, and nothing leaves.
+    // the notice instead (another conversation gone), nor cut (the box full): what failed is said, and nothing leaves.
     if (write(mine, words) && mine.armed) sendNow(mine);
+  }
+  /** Whether another conversation (or mode) is shown in the place of `mine`, which can send its words to its own. */
+  function away(mine) {
+    const { scope, away: send } = mics.get(mine.where) ?? {};
+    return Boolean(scope && send && scope() !== mine.scope);
+  }
+  /** The send armed, another conversation (or mode) shown now: its words handed to its own (`away`); true if taken. */
+  function sentAway(mine, words) {
+    if (!mine.armed || !away(mine)) return false;
+    mine.armed = null;
+    try {
+      return mics.get(mine.where).away(mine.scope, words) === true;
+    } catch (error) {
+      notice(error?.message || String(error));
+      return false;
+    }
   }
   /**
    * (0.6.514) « Envoyer » pressed while the dictation listens or writes in `where` (its arrow, Entrée): the listening
@@ -776,8 +797,9 @@ export function setupDictation({ api, icon, notice = () => {}, page = globalThis
     if (!mine.strip?.isConnected || mine.strip.parentNode !== mine.host) place();
     if (mine.phase === 'listening' && !(mine.strip?.isConnected && mine.strip.getClientRects().length)) void finish();
     // (0.6.514) During « Transcription… », the send armed let go as soon as the user changes their mind (a key typed in
-    // the box, another page, another conversation): the arrow says so again, before the words come.
-    if (mine.phase === 'writing' && mine.armed && !(mine.strip?.getClientRects().length && armedNow(mine))) {
+    // the box, another page): the arrow says so again, before the words come. (21/12) Not for another conversation
+    // shown: sent, its words leave in their own (sentAway).
+    if (mine.phase === 'writing' && mine.armed && !away(mine) && !(mine.strip?.getClientRects().length && armedNow(mine))) {
       mine.armed = null;
       changed();
     }

@@ -4783,6 +4783,33 @@ function sendAfterDictation() {
   );
 }
 /**
+ * (21/12, Léo : « ce serait bien que le message s'envoie même quand on change d'onglet, même si on commence une autre
+ * conversation ») A dictation sent in the Chat is its conversation's: its words, come while another one is shown, leave
+ * in it all the same, at the server (its answer begins, or they wait in its box while it answers: their pill when it is
+ * shown again); its tab shows its ring. False when it is no more (never begun, deleted) or not kept (no history): the
+ * dictation says its words then.
+ */
+function dictatedAway(id, words) {
+  const item = (state.historyItems || []).find(entry => entry.id === id && !entry.parent);
+  if (!id || !item || !state.saveHistory) return false;
+  void (async () => {
+    try {
+      const read = await (
+        await api('tours', {
+          conversationId: id,
+          project: holderOf(id).projectId || item.projectId || 'inbox',
+          message: { role: 'user', content: words },
+          thinking: thinkingLevel(state.thinking),
+        })
+      ).json();
+      if (read?.enAttente) state.arrivees.ajouter(read.enAttente);
+    } catch (error) {
+      notice(`${error?.message || error} Votre dictée n’est pas partie : « ${words} ».`);
+    }
+  })();
+  return true;
+}
+/**
  * (0.6.552) The answer to the question of Moodix AI over « Générer »: a message of the conversation (it declines the proposal that waits, sendMessage; the model proposes again with it). (0.6.558, relecture B2)
  * Alone: the draft of the Chat (its words, its files) stays in its box. True once it has left, false when it could not:
  * its field keeps it then.
@@ -6341,7 +6368,7 @@ function showInStudio(record) {
 state.dictation = setupDictation({ api, icon, notice });
 // (0.6.455) Its box holds the draft of the conversation shown: another one opened during « Transcription… », the words
 // are said rather than written in its draft.
-state.dictation.adopt($('dictate'), 'chat', { scope: () => state.conversationId ?? '' });
+state.dictation.adopt($('dictate'), 'chat', { scope: () => state.conversationId ?? '', away: dictatedAway });
 state.dictation.watch(() => updateControls());
 // Paramètres › Moodix AI › Dictée: its model at once, and its settings too since 0.6.800 (dictation-settings.mjs).
 const dictationUI = setupDictationSettings({
