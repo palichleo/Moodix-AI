@@ -6765,6 +6765,10 @@ try {
           if (panel.backgroundColor !== 'rgba(22, 22, 20, 0.88)')
             wrong.push('fond de la fenêtre : ' + panel.backgroundColor + ' ' + panel.backdropFilter);
           if (look('#chat-panel #chat-form').backgroundColor !== 'rgba(8, 8, 7, 0.55)') wrong.push('saisie : ' + look('#chat-panel #chat-form').backgroundColor);
+          // (The maquette: 48 px high, 10 px from the edges and the foot of the window.)
+          const form = document.getElementById('chat-form').getBoundingClientRect(), win = document.getElementById('chat-panel').getBoundingClientRect();
+          if ([form.height, form.left - win.left, win.right - form.right, win.bottom - form.bottom].map(Math.round).join() !== '48,10,10,10')
+            wrong.push('saisie à ' + [form.height, form.left - win.left, win.right - form.right, win.bottom - form.bottom].map(Math.round).join(', '));
           send.disabled = false;
           await new Promise(done => setTimeout(done, 300));
           const box = send.getBoundingClientRect(), lit = getComputedStyle(send).backgroundColor;

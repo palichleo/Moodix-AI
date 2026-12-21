@@ -29658,7 +29658,16 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
   grid-column: 2;
   min-height: 32px;
   margin: 0;
-  padding: 7px 4px;
+  /* (5 + 22 + 5 : la rangée de 32 px, la saisie de 48 avec ses 8 px dessus et dessous.) */
+  padding: 5px 4px;
+}
+/* La saisie à 10 px des bords de la fenêtre, comme sur la maquette : la zone qui la porte n'ajoute rien autour. */
+html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel .composer-region {
+  width: auto;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  align-self: stretch;
 }
 html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel #chat-form .send-tools {
   grid-row: 1;

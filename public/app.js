@@ -7864,6 +7864,8 @@ function windowOpened(open) {
   $('conv-head').hidden = !open;
   sayAttach(open);
   hostChat();
+  // (Its box changes of place and of padding: its height measured again, not the one it had in the page.)
+  resizePrompt();
   if (open) {
     placeWindow();
     sayHead();
