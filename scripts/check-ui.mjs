@@ -2103,6 +2103,277 @@ try {
     laidOut = disposee;
   }
 
+  /**
+   * (21/12, maquettes MdSousAgents, MdSousAgentMsg, MdSousAgentConv) Les sous-agents dans la conversation principale, à
+   * 1280 × 720 : la réponse de Moodix AI (imitée, retenue) en lance un ; son bloc (logo, nom, état) passe d'« attend son
+   * tour » à « travaille » puis à « fini », comme son propre tour le dit sur le fil ; son message en route s'affiche
+   * aussitôt (« NOM → MOODIX ») ; un clic ouvre sa vue (la barre, sa consigne, sa réponse, la saisie qui lui écrit, le
+   * modèle grisé avec sa raison) ; Échap ramène à la conversation principale, là où elle était. Rien ne fait défiler la
+   * page. Les tours sont imités, sa conversation écrite au serveur ; la page est la vraie.
+   */
+  async function sousAgents() {
+    const disposee = laidOut;
+    laidOut = false;
+    const taille = await js(`({ largeur: innerWidth, hauteur: innerHeight })`);
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+    const NOM = 'Tests des exports',
+      enfant = randomUUID(),
+      TOUR_ENFANT = 'tour-verif-sous-agent',
+      appel = 'call_sousagent0000000000001';
+    let ouvrir,
+      principal = null,
+      vueAvant = null,
+      faux = [];
+    simulated = {
+      retenir: new Promise(resolve => (ouvrir = resolve)),
+      replies: [stream([{ choices: [{ delta: { content: 'Les deux exports sont trouvés.' } }] }, { choices: [{ delta: {}, finish_reason: 'stop' }] }])],
+      silence: stream([{ choices: [{ delta: {}, finish_reason: 'stop' }] }]),
+    };
+    await send('Fetch.enable', {
+      patterns: [
+        { urlPattern: '*/api/tours*', requestStage: 'Request' },
+        { urlPattern: '*/api/arrivees*', requestStage: 'Request' },
+        { urlPattern: '*/api/status*', requestStage: 'Response' },
+      ],
+    });
+    const dire = (tour, conversationId, evenement) => development('essai/fil', { tour, conversationId, evenement });
+    // Le tour du sous-agent, tel que le serveur le dit sur le fil (sa conversation, son id) : la page le suit par elle.
+    const etatEnfant = (etat, plus = {}) =>
+      dire(TOUR_ENFANT, enfant, {
+        quoi: 'etat',
+        etat,
+        tour: { id: TOUR_ENFANT, conversationId: enfant, etat, texte: '', raisonnement: '', note: '', attente: null, creation: null, fin: null, ...plus },
+      });
+    // Ce qui est faux quand l'étape abandonne (ses vérifications sont redemandées jusqu'à ce qu'elles tiennent).
+    const voir = async expression => {
+      const lus = await js(expression);
+      faux = Array.isArray(lus) ? lus : ['la page ne répond pas'];
+      return faux.length === 0;
+    };
+    const detail = nom => {
+      if (!results.at(-1)?.[1] && faux.length) problems.push([nom, 'détail', faux.join(', ')]);
+    };
+    // Le bloc dans la réponse de Moodix AI, à l'état `etat` et sa bulle ; `plus` : ce que cet état montre en plus.
+    const bloc = (etat, bulle, plus) => `(() => {
+      const faux = [], voir = (nom, vrai) => vrai || faux.push(nom);
+      const blocs = [...document.querySelectorAll('#messages .sous-agent')], bloc = blocs[0];
+      voir('un seul bloc (' + blocs.length + ')', blocs.length === 1);
+      if (!bloc) return faux;
+      const nom = bloc.querySelector('.sous-agent-nom'), signe = bloc.querySelector('.sous-agent-etat'),
+        avant = getComputedStyle(signe, '::before'), couleur = getComputedStyle(nom).color,
+        article = bloc.closest('#messages > article.message');
+      voir('dans la réponse de Moodix AI', article?.classList.contains('assistant') && bloc.parentElement.matches('.sous-agents[role="group"]'));
+      const boite = bloc.getBoundingClientRect(), zone = document.getElementById('chat-area').getBoundingClientRect();
+      voir('pas à l’écran (' + [boite.left, boite.top, boite.width, boite.height].map(Math.round).join(',') + ')', boite.width > 0 && boite.height > 0 && boite.top >= zone.top && boite.bottom <= zone.bottom);
+      voir('son logo', Boolean(bloc.querySelector('.sous-agent-logo svg')));
+      // Pas coupé ici : pas de bulle qui le redit (wholeWhenCut).
+      voir('son nom (' + nom?.textContent + ')', nom?.textContent === ${JSON.stringify(NOM)} && !nom.dataset.tip);
+      voir('son nom pour le lecteur', bloc.getAttribute('aria-label') === ${JSON.stringify('Ouvrir le sous-agent ' + NOM)});
+      voir('état ' + bloc.dataset.etat + ' au lieu de ${etat}', bloc.dataset.etat === ${JSON.stringify(etat)});
+      voir('bulle « ' + bloc.dataset.tip + ' » au lieu de « ${bulle} »', bloc.dataset.tip === ${JSON.stringify(bulle)} && signe.getAttribute('aria-label') === ${JSON.stringify(bulle)});
+      ${plus}
+      voir('la page défile', document.documentElement.scrollHeight <= innerHeight);
+      return faux;
+    })()`;
+    await run(
+      'sous-agents : son bloc dans la réponse de Moodix AI, en attente de son tour',
+      async () => {
+        // (Dans le Chat : les étapes d'avant laissent le Studio à l'écran.)
+        vueAvant = await js(`document.body.dataset.view`);
+        if (vueAvant !== 'chat') {
+          await click('#chat-open');
+          if ((await until(view('chat'), 3000)) !== true) return false;
+        }
+        await newTalkIn('Default project');
+        await wait(400);
+        await js(`(() => { const p = document.getElementById('prompt'); p.value = 'Vérifie les exports.'; p.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+        if (!(await click('#send'))) return false;
+        // La réponse imitée retenue (imitateTour) : la sienne est la dernière.
+        if (!(await until(async () => simulated.retenir === null && tours.size > 0, 8000))) return false;
+        const [id, { conversationId }] = [...tours.entries()].at(-1);
+        principal = { id, conversationId };
+        await development('history/save', {
+          id: enfant,
+          messages: [
+            { role: 'user', content: 'You are a subagent spawned by another session.\nTrouve les exports.' },
+            { role: 'assistant', content: 'Deux exports trouvés.' },
+          ],
+          incomplete: false,
+          projectId: 'inbox',
+        });
+        await dire(id, conversationId, { quoi: 'sous-agent', appel, conversation: enfant, nom: NOM, genre: 'explore' });
+        // (Son tour n'est suivi qu'une fois son bloc posé.)
+        if (!(await until(() => js(`Boolean(document.querySelector('#messages .sous-agent'))`), 5000))) return false;
+        await etatEnfant('contexte', { etape: { genre: 'attend', resume: 'son tour' } });
+        return true;
+      },
+      () =>
+        voir(
+          bloc(
+            'son-tour',
+            'En attente de son tour',
+            `voir('quelque chose à droite', avant.display === 'none');
+            voir('nom et logo pas en gris clair (' + couleur + ')', couleur === 'rgb(143, 139, 132)' && getComputedStyle(bloc.querySelector('.sous-agent-logo')).color === 'rgb(143, 139, 132)');`,
+          ),
+        ),
+      { within: 8000 },
+    );
+    detail('sous-agents : en attente de son tour');
+    await run(
+      'sous-agents : il travaille, un cercle qui tourne',
+      () => etatEnfant('modele', { etape: { genre: 'pense', resume: '' } }).then(() => true),
+      () =>
+        voir(
+          bloc(
+            'travaille',
+            'Travaille',
+            `voir('pas de cercle qui tourne (' + avant.animationName + ')', avant.animationName === 'bar-tab-turn' && avant.display !== 'none');
+            voir('nom pas en blanc (' + couleur + ')', couleur === 'rgb(236, 235, 232)');`,
+          ),
+        ),
+      { within: 5000 },
+    );
+    detail('sous-agents : il travaille');
+    await run(
+      'sous-agents : son message à Moodix AI aussitôt, « NOM → MOODIX »',
+      () => dire(principal.id, principal.conversationId, { quoi: 'message-du-sous-agent', qui: NOM, conversation: enfant, texte: 'Un export est cassé, je regarde pourquoi.' }).then(() => true),
+      () =>
+        voir(`(() => {
+          const faux = [], voir = (nom, vrai) => vrai || faux.push(nom);
+          const messages = [...document.querySelectorAll('#messages .message-agent')], message = messages[0],
+            groupe = document.querySelector('#messages .sous-agents');
+          voir('un seul message (' + messages.length + ')', messages.length === 1);
+          if (!message || !groupe) return faux;
+          const noms = [...message.querySelectorAll('.message-agent-tete .message-agent-nom')].map(nom => nom.textContent),
+            tete = message.querySelector('.message-agent-tete');
+          voir('dans la même réponse, sous les blocs', message.closest('article.message') === groupe.closest('article.message') && Boolean(groupe.compareDocumentPosition(message) & Node.DOCUMENT_POSITION_FOLLOWING));
+          voir('« ' + noms.join(' → ') + ' »', noms.join('→') === ${JSON.stringify(NOM + '→Moodix')});
+          voir('pas en capitales', getComputedStyle(tete).textTransform === 'uppercase');
+          voir('signes (logo, flèche, anneau)', Boolean(tete.querySelector('.message-agent-logo svg') && tete.querySelector('.message-agent-fleche svg') && tete.querySelector('.message-agent-moodix')));
+          voir('nom pour le lecteur (' + message.getAttribute('aria-label') + ')', message.getAttribute('role') === 'note' && message.getAttribute('aria-label') === ${JSON.stringify(NOM.toUpperCase() + ' à MOODIX')});
+          voir('son texte', message.querySelector('.message-agent-texte')?.textContent.trim() === 'Un export est cassé, je regarde pourquoi.');
+          voir('pas à l’écran', message.getBoundingClientRect().height > 0);
+          voir('la page défile', document.documentElement.scrollHeight <= innerHeight);
+          return faux;
+        })()`),
+      { within: 5000 },
+    );
+    detail('sous-agents : son message « NOM → MOODIX »');
+    await run(
+      'sous-agents : fini, la pastille blanche, le nom en gris',
+      () => etatEnfant('fini', { fin: { rendu: false, modeleAbsent: false, complet: true } }).then(() => true),
+      () =>
+        voir(
+          bloc(
+            'fini',
+            'Terminé',
+            `voir('pas de pastille blanche (' + avant.backgroundColor + ', ' + avant.animationName + ')', avant.backgroundColor === 'rgb(236, 235, 232)' && avant.animationName === 'none');
+            voir('nom pas en gris (' + couleur + ')', couleur === 'rgb(169, 166, 160)');`,
+          ),
+        ),
+      { within: 5000 },
+    );
+    detail('sous-agents : fini');
+    // Où en était la conversation principale avant la vue (rendue au retour).
+    let avant = null;
+    await run(
+      'sous-agents : un clic ouvre sa vue, la barre, sa consigne, la saisie qui lui écrit, le modèle grisé',
+      async () => {
+        await js(`document.querySelector('#messages .sous-agent')?.scrollIntoView({ block: 'center' })`);
+        await wait(200);
+        avant = await js(`(() => { const zone = document.getElementById('chat-area'); return { haut: zone.scrollTop, bas: zone.scrollHeight - zone.clientHeight - zone.scrollTop <= 2 }; })()`);
+        if (await tap('#messages .sous-agent')) return true;
+        // Pas cliquable : ce qui est à sa place, dit.
+        problems.push([step, 'détail', await js(`(() => {
+          const bloc = document.querySelector('#messages .sous-agent'), box = bloc?.getBoundingClientRect();
+          if (!box) return 'pas de bloc';
+          const dessus = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+          return 'bloc pas cliquable (' + [box.left, box.top, box.width, box.height].map(Math.round).join(',') + '), dessus : ' +
+            (dessus ? dessus.tagName + '#' + dessus.id + '.' + String(dessus.className) : 'rien');
+        })()`)]);
+        return false;
+      },
+      () =>
+        voir(`(() => {
+          const faux = [], voir = (nom, vrai) => vrai || faux.push(nom);
+          const vue = document.getElementById('vue-sous-agent'), zone = document.getElementById('chat-area'),
+            barre = vue.querySelector('.sous-agent-barre'), retour = barre?.querySelector('.sous-agent-retour'),
+            fil = document.getElementById('fil-sous-agent'), prompt = document.getElementById('prompt'),
+            modele = document.getElementById('model-choice'), joindre = document.getElementById('attach');
+          voir('vue cachée', !vue.hidden && vue.getClientRects().length > 0);
+          voir('conversation principale encore là', document.getElementById('messages').hidden);
+          voir('panneau pas en vue de sous-agent', document.getElementById('chat-panel').dataset.vue === 'sous-agent');
+          voir('barre « ← Conversation principale »', retour?.textContent.trim() === 'Conversation principale' && retour.getAttribute('aria-label') === 'Revenir à la conversation principale' && Boolean(retour.querySelector('.sous-agent-retour-fleche svg')));
+          voir('son nom dans la barre', barre?.querySelector('.sous-agent-barre-nom')?.textContent === ${JSON.stringify(NOM)});
+          voir('barre pas en haut', barre && Math.abs(barre.getBoundingClientRect().top - zone.getBoundingClientRect().top) <= 1);
+          const consigne = fil?.querySelector(':scope > .message-agent');
+          voir('sa consigne « MOODIX → NOM » (' + consigne?.getAttribute('aria-label') + ')', consigne?.getAttribute('aria-label') === ${JSON.stringify('MOODIX à ' + NOM.toUpperCase())} && consigne.querySelector('.message-agent-texte')?.textContent.trim() === 'Trouve les exports.');
+          const reponse = fil?.querySelector('article.message.assistant');
+          voir('sa réponse', reponse?.getAttribute('aria-label') === ${JSON.stringify('Réponse du sous-agent ' + NOM)} && reponse.textContent.includes('Deux exports trouvés.'));
+          voir('saisie « ' + prompt.placeholder + ' »', prompt.placeholder === 'Écrivez au sous-agent…');
+          voir('modèle pas grisé avec sa raison (' + modele.disabled + ', ' + modele.dataset.tip + ')', modele.disabled && modele.dataset.tip === 'Le même modèle que la conversation principale');
+          voir('joindre pas grisé avec sa raison', joindre.disabled && joindre.dataset.tip === 'Un sous-agent ne reçoit que du texte');
+          // Il a fini : Envoyer, pas « Interrompre » (qui n'arrêterait que lui).
+          voir('Interrompre au lieu d’Envoyer', document.getElementById('cancel').hidden && !document.getElementById('send').hidden);
+          voir('la page défile', document.documentElement.scrollHeight <= innerHeight);
+          return faux;
+        })()`),
+      { within: 6000 },
+    );
+    detail('sous-agents : sa vue');
+    await run(
+      'sous-agents : Échap ramène à la conversation principale, là où elle était',
+      async () => {
+        // (Sa vue ouverte d'abord : sans elle, rien à fermer.)
+        if (!(await js(`!document.getElementById('vue-sous-agent').hidden`))) return false;
+        await key('Escape', 'Escape', 27);
+        return true;
+      },
+      () =>
+        voir(`(() => {
+          const faux = [], voir = (nom, vrai) => vrai || faux.push(nom);
+          const avant = ${JSON.stringify(avant ?? {})}, zone = document.getElementById('chat-area'),
+            prompt = document.getElementById('prompt'), modele = document.getElementById('model-choice'),
+            joindre = document.getElementById('attach');
+          voir('vue encore ouverte', document.getElementById('vue-sous-agent').hidden);
+          voir('conversation principale cachée', !document.getElementById('messages').hidden);
+          voir('panneau encore en vue de sous-agent', !document.getElementById('chat-panel').dataset.vue);
+          voir('son bloc parti', Boolean(document.querySelector('#messages .sous-agent[data-etat="fini"]')));
+          voir('pas à sa place (' + zone.scrollTop + ' au lieu de ' + avant.haut + ')', avant.bas ? zone.scrollHeight - zone.clientHeight - zone.scrollTop <= 2 : Math.abs(zone.scrollTop - avant.haut) <= 1);
+          voir('saisie encore au sous-agent', prompt.placeholder !== 'Écrivez au sous-agent…');
+          voir('bulle du modèle encore celle du sous-agent', modele.dataset.tip !== 'Le même modèle que la conversation principale');
+          voir('bulle de joindre encore celle du sous-agent', joindre.dataset.tip !== 'Un sous-agent ne reçoit que du texte');
+          // La réponse principale tourne encore : « Interrompre » lui revient.
+          voir('pas d’Interrompre pour la réponse principale', !document.getElementById('cancel').hidden && document.documentElement.dataset.generating === 'true');
+          voir('la page défile', document.documentElement.scrollHeight <= innerHeight);
+          return faux;
+        })()`),
+      { within: 4000 },
+    );
+    detail('sous-agents : Échap');
+    await run(
+      'sous-agents : la réponse principale reprend et finit',
+      async () => {
+        ouvrir();
+        return true;
+      },
+      () =>
+        js(`(() => {
+          const reponses = [...document.querySelectorAll('#messages > article.message.assistant')];
+          return document.documentElement.dataset.generating !== 'true' && Boolean(reponses.at(-1)?.textContent.includes('Les deux exports sont trouvés.'));
+        })()`),
+      { within: 8000 },
+    );
+    simulated = null;
+    await send('Fetch.disable');
+    laidOut = disposee;
+    await send('Emulation.setDeviceMetricsOverride', { width: taille.largeur, height: taille.hauteur, deviceScaleFactor: 1, mobile: false });
+    // (L'écran d'avant rendu, pour les étapes suivantes.)
+    if (vueAvant && vueAvant !== 'chat' && (await click(`#${vueAvant}-open`))) await until(view(vueAvant), 3000);
+    // (Sa conversation, écrite pour l'étape, retirée : les étapes suivantes ne la voient pas.)
+    await development('history/delete', { id: enfant, confirm: true }).catch(error => problems.push(['sous-agents', 'nettoyage', String(error?.message ?? error)]));
+  }
+
   async function manyTabs() {
     const viewport = (width, height) =>
       send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
@@ -11918,6 +12189,8 @@ try {
   await emptyScreens();
   // (21/12) A message written while Moodix AI answers waits, is changed, withdrawn, then leaves.
   await messageEnAttente();
+  // (21/12) A sub-agent launched by Moodix AI: its block, its states, its message, its view, Échap.
+  await sousAgents();
   await send('Fetch.disable');
   laidOut = false;
   // (0.6.800) The settings save themselves: looked at before Moodix is left without a LLM. Each setting changed there

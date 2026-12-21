@@ -335,7 +335,15 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   sous-agent fini : refusé (`sous-agent-fini`), la conversation principale le reprend par `task_id`. Chaque sous-agent
   qui démarre est annoncé sur le fil du tour principal (`sous-agent` : `appel`, `conversation`, `nom`, `genre`) : la
   page dessine son bloc et suit son tour par sa conversation ; `GET /api/sous-agents?conversation=` rend
-  `{sousAgents: [{conversationId, appel, tour}]}` pour une page rechargée.
+  `{sousAgents: [{conversationId, appel, tour}]}` pour une page rechargée. Arrêté avec la réponse principale, l'appel
+  d'un sous-agent reçoit son résultat « arrêté » (jamais rien : à la relecture, ce serait « interrompu »).
+  La page (21/12, maquettes « Moodix 2 » MdSousAgents, MdSousAgentMsg, MdSousAgentConv) : `public/sous-agents.mjs`
+  (un bloc par appel `task` dans la réponse : logo, nom coupé avec sa bulle, état — travaille, son tour, accord jaune,
+  fini blanc, arrêté blanc nom gris, échec et interrompu rouges —, suivi par le tour de sa conversation ; redessiné à la
+  relecture depuis les résultats et `/api/sous-agents`), `public/message-agent.mjs` (« EXPÉDITEUR → DESTINATAIRE »,
+  dans les deux sens), `public/vue-sous-agent.mjs` (sa conversation dans l'onglet de la principale : barre « ←
+  Conversation principale », sa tâche, ses réponses, sa saisie qui dépose dans sa boîte ; Échap revient à l'endroit
+  quitté). Essais : `tests/sous-agents.mjs`.
 
 Ce que l'étape 6 a décidé en le codant (`moodix-boucle`, `routes/tours.rs`) :
 - `POST /api/tours` reçoit `{conversationId, project, message, copies, screen, lookedBefore, inStudio, thinking,
