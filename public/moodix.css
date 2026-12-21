@@ -6472,17 +6472,17 @@ html[data-fenetre='cadre']::after {
    la barre, Moodix AI et les Paramètres) et le fil quand il reste
    environ 1,3 s prévues ; la saisie 0,22 s après le départ de l'Éclipse (elle est dessous), puis les récentes. En
    0,5 s, de 8 px plus bas. Dans un navigateur, sans scène, rien n'attend. */
-html[data-scene] :is(.top-places, .top-side, #thread-pill, .composer-region, #resume) {
+html[data-scene] :is(.bar-icons, .bar-faces, #top, .bar-tabs, .composer-region, #resume) {
   transition:
     opacity 0.5s cubic-bezier(0.2, 0.8, 0.2, 1),
     translate 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-html[data-scene]:not([data-pret~='barre']) .top-places,
-html[data-scene]:not([data-montre~='barre']) .top-places,
-html[data-scene]:not([data-pret~='capsule']) .top-side,
-html[data-scene]:not([data-montre~='capsule']) .top-side,
-html[data-scene]:not([data-pret~='fil']) #thread-pill,
-html[data-scene]:not([data-montre~='fil']) #thread-pill,
+html[data-scene]:not([data-pret~='barre']) :is(.bar-icons, .bar-faces),
+html[data-scene]:not([data-montre~='barre']) :is(.bar-icons, .bar-faces),
+html[data-scene]:not([data-pret~='capsule']) #top,
+html[data-scene]:not([data-montre~='capsule']) #top,
+html[data-scene]:not([data-pret~='fil']) .bar-tabs,
+html[data-scene]:not([data-montre~='fil']) .bar-tabs,
 html[data-scene]:not([data-pret~='saisie']) .composer-region,
 html[data-scene]:not([data-montre~='saisie']) .composer-region,
 html[data-scene]:not([data-pret~='recentes']) #resume,
@@ -6496,7 +6496,7 @@ html[data-scene]:not([data-montre~='recentes']) .resume-item {
   pointer-events: none;
 }
 @media (prefers-reduced-motion: reduce) {
-  html[data-scene] :is(.top-places, .top-side, #thread-pill, .composer-region, #resume) {
+  html[data-scene] :is(.bar-icons, .bar-faces, #top, .bar-tabs, .composer-region, #resume) {
     translate: none;
   }
 }
@@ -9986,7 +9986,7 @@ body:not([data-view='studio']) > .library-bar.is-studio {
 #original-dialog {
   position: fixed;
   z-index: 7;
-  inset: calc(var(--window-bar, 0px) + var(--scope-bar)) 0 0;
+  inset: 40px 0 0;
   width: auto;
   height: auto;
   max-width: none;
@@ -23883,7 +23883,7 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
 /* (0.6.911, « voir une prise », étape 1) Une prise ouverte : la barre reste, tout y est éteint à 30 % et inactif
    (app.js, takeOpened) sauf Moodix AI. Le fil (projet, conversation, bobine, annuler, rétablir), les lieux, la roue ;
    en même temps que la page s'éteint dessous. */
-body[data-take] :is(#top-fil, .top-place, #top-line, #settings-open) {
+body[data-take] #window-bar :is(.bar-icons, .bar-tabs, .bar-faces) {
   opacity: 0.3;
 }
 /* Sous un « Compris » fini : une coche et ce qui a été fait (« 9 prises créées »), sans cadre ; en ambre, ce qui n'a
@@ -26955,7 +26955,6 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
 }
 :root {
   --scope-r: 2px;
-  --scope-bar: 52px;
   --scope-black: #000;
   /* Un filet ; un champ où l'on écrit ; une touche. Du blanc à peine posé : il prend la teinte de la salle. */
   --scope-edge: rgba(255, 255, 255, 0.075);
@@ -27525,28 +27524,16 @@ body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='ope
   padding: 0 6px;
 }
 
-/* ═════════ (0.6.937) La barre du haut (maquette du 14/12, « Le vôtre » : claude_design/maquette-barre-du-haut). À
-   gauche la pastille du projet et de la conversation, au milieu le rail Chat · Studio · Archives, à droite le chat
-   Moodix AI et la roue. 52 px de haut (la maquette en a 56) ; tout ce qu'elle porte fait 36 px, centré. Les deux parts
-   des bords ont la même largeur : le rail est au milieu de la fenêtre, et la pastille se coupe (« … ») à 24 px de lui
-   au plus près. Pas de marque : dans la fenêtre de Moodix, elle est dans la barre de titre. ═════════ */
-#top.top-bar {
-  --bar-ground: rgba(20, 20, 19, 0.6);
-  --bar-rim: rgba(238, 232, 222, 0.12);
-  --bar-glide: cubic-bezier(0.16, 1, 0.3, 1);
-  --tab: 100px;
-  position: relative;
+/* ═════════ (0.6.937) La barre du haut (maquette du 14/12), remplacée le 21/12 par la barre de la fenêtre (plus bas,
+   « les onglets en haut ») : il en reste Moodix AI et le panneau des projets. ═════════ */
+/* (21/12, les onglets en haut) Plus de barre de l'appli : il ne reste que Moodix AI, posé en bas à droite, à 20 px
+   des bords, jusqu'à sa boule (étape 4). Au-dessus de la fenêtre d'une prise ouverte, comme avant. */
+#top.top-corner {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
   z-index: 8;
-  flex: none;
-  box-sizing: border-box;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: center;
-  gap: 24px;
-  height: var(--scope-bar);
-  padding: 0 20px;
-  background: transparent;
-  box-shadow: inset 0 -1px 0 var(--scope-edge);
+  display: flex;
   color: var(--text-1);
 }
 :is(#top, .thread-panel, .thread-pop, .bobine-menu) svg {
@@ -27565,80 +27552,6 @@ body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='ope
 #top :focus-visible {
   outline: 2px solid #eee8de;
   outline-offset: 2px;
-}
-@media (max-width: 900px) {
-  #top.top-bar {
-    --tab: 84px;
-    gap: 12px;
-  }
-}
-
-/* La pastille : la vignette du projet, son nom en gris, ›, la conversation en ivoire, ⌄. Le nom de la conversation se
-   coupe le premier, puis celui du projet. */
-/* (À 16 px du bord, la roue à 20 : les deux parts des bords gardent la même largeur, le rail au milieu.) */
-#top .top-fil {
-  justify-self: start;
-  margin-left: -4px;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  max-width: 100%;
-  height: var(--scope-bar);
-  transition: opacity 0.24s ease;
-}
-.thread-pill {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  max-width: 100%;
-  height: 36px;
-  min-height: 0;
-  padding: 0 12px 0 8px;
-  border: 0;
-  background-color: var(--bar-ground);
-  box-shadow: inset 0 0 0 1px var(--bar-rim);
-  color: #8a8781;
-  font: 400 15px/16px var(--font-ui);
-  white-space: nowrap;
-  cursor: pointer;
-}
-.thread-pill:is(:hover:enabled, [aria-expanded='true']) {
-  background-image: linear-gradient(rgba(238, 232, 222, 0.05) 0 0);
-}
-.thread-pill-part {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-.thread-pill-project {
-  flex: 0 1 auto;
-  min-width: 2ch;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.thread-pill-talk {
-  flex: 0 1000 auto;
-  min-width: 3ch;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: #eee8de;
-  font-weight: 500;
-}
-.thread-pill svg {
-  flex: none;
-  width: 12px;
-  height: 12px;
-  stroke-width: 2;
-}
-.thread-pill-sep {
-  color: #5f5d58;
-}
-.thread-pill-open {
-  color: #8a8781;
-  transform: rotate(90deg);
 }
 /* La vignette d'un projet : sa dernière prise ; « Sans projet » hachuré ; « Tous les projets » une grille. */
 .thread-picture {
@@ -27671,62 +27584,6 @@ body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='ope
   height: 13px;
 }
 
-/* Le rail : un fond clair sous l'onglet choisi, qui glisse de l'un à l'autre (app.js, tabLine) ; plus de trait. */
-#top .top-places {
-  position: relative;
-  display: flex;
-  box-sizing: border-box;
-  height: 36px;
-  padding: 3px;
-  background: var(--bar-ground);
-  box-shadow: inset 0 0 0 1px var(--bar-rim);
-}
-#top .top-place {
-  position: relative;
-  z-index: 1;
-  width: var(--tab);
-  height: 30px;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: #807d77;
-  font: 400 14px/1 var(--font-ui);
-  cursor: pointer;
-  transition:
-    color 0.2s ease,
-    opacity 0.24s ease;
-}
-#top .top-place:hover:enabled:not([aria-current='page']) {
-  color: #cfcac2;
-}
-#top .top-place[aria-current='page'] {
-  color: #eee8de;
-  font-weight: 500;
-}
-#top .top-line {
-  position: absolute;
-  top: 3px;
-  left: 0;
-  width: var(--tab);
-  height: 30px;
-  background: rgba(236, 230, 221, 0.11);
-  box-shadow: inset 0 0 0 1px rgba(236, 230, 221, 0.1);
-  transition:
-    transform 0.42s var(--bar-glide),
-    opacity 0.24s ease;
-  pointer-events: none;
-}
-
-/* À droite : le chat Moodix AI, puis la roue, à 8 px. Le chat a sa place partout : caché dans le Chat (sauf sur une
-   prise ouverte), la roue ne bouge jamais. */
-#top .top-side {
-  justify-self: end;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
 #top #top-agent {
   display: flex;
   align-items: center;
@@ -27741,42 +27598,6 @@ body:not([data-view='studio'], [data-view='library'], [data-take]) #top #top-age
     opacity 0.12s linear,
     visibility 0s linear 0.12s;
 }
-#top .top-settings {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  min-height: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-  color: #a9a6a0;
-  cursor: pointer;
-  transition:
-    color 0.16s ease,
-    opacity 0.24s ease;
-}
-#top .top-settings svg {
-  width: 22px;
-  height: 22px;
-}
-#top .top-settings:hover:enabled {
-  color: #eee8de;
-}
-/* Un point d'accent de 7 px sur la roue quand une mise à jour est disponible. */
-#top .top-settings.has-update::after {
-  content: '';
-  position: absolute;
-  top: 5px;
-  right: 5px;
-  width: 7px;
-  height: 7px;
-  background: var(--accent);
-}
-
 /* Le chat Moodix AI : une capsule d'une seule largeur. À gauche « Moodix AI » (ou ce qu'il a à dire : son bord gauche
    s'allonge, puis revient), un trait, puis le micro et la case de ce qu'on regarde, vide quand rien ne l'est. Pendant
    la dictée : la corbeille et le temps à gauche, l'onde à la place du micro, le liseré plus clair. */
@@ -29073,18 +28894,12 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
   display: none;
 }
 
-/* ═════════ (21/12, les onglets en haut, étape 1) La barre de la fenêtre, dessinée par la page (fenetre.mjs) ═════════
-   Dans la fenêtre de Moodix seulement (html[data-fenetre]) : 40 px, fond #0b0b0a, un liseré ivoire à 5 % ; la zone
-   qui déplace la fenêtre ; Réduire · Agrandir · Fermer, 46 × 40, gris #8a8781, ivoire sur un fond ivoire à 6 % au
-   survol, au dessin et à la place de ceux de la barre de la fenêtre (dist/bar.html), 5 px du bord tant que la fenêtre
-   a son cadre (la page est posée dans ce cadre). */
+/* ═════════ (21/12, les onglets en haut, étape 1) La barre de la fenêtre, dessinée par la page ═════════
+   (maquette-onglets, .titre) 40 px, fond #0b0b0a, un liseré ivoire à 5 % ; de gauche à droite : la roue, le dossier,
+   les Archives (onglet épinglé) ; les onglets ; « + » ; le bouton Chat · Studio ; Réduire · Agrandir · Fermer (dans
+   la fenêtre de Moodix seulement, fenetre.mjs). Tout le vide déplace la fenêtre. Plus de barre de l'appli : la page
+   commence dessous. Dans un navigateur, la même barre, sans les boutons de la fenêtre. */
 .window-bar {
-  display: none;
-}
-html[data-fenetre] {
-  --window-bar: 40px;
-}
-html[data-fenetre] .window-bar {
   position: relative;
   z-index: 9;
   display: flex;
@@ -29094,16 +28909,181 @@ html[data-fenetre] .window-bar {
   box-sizing: border-box;
   background: #0b0b0a;
   box-shadow: inset 0 -1px 0 rgba(238, 232, 222, 0.05);
+  color: #8a8781;
+  font: 400 13px/1 var(--font-ui);
   user-select: none;
+  --focus: #eee8de;
 }
-.window-drag {
-  flex: 1 1 auto;
-  align-self: stretch;
+.window-bar :focus-visible {
+  outline: 2px solid #eee8de;
+  outline-offset: 2px;
 }
-.window-controls {
+.window-bar svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* Les trois icônes : des cases de 32 × 30, à 2 px l'une de l'autre, la première à 12 px du bord, et 12 px avant les
+   onglets ; des icônes de 16 px : 22 px de vide partout. Gris, ivoire sur un fond ivoire à 7 % au survol. */
+.bar-icons {
   display: flex;
   flex: none;
+  align-items: center;
+  gap: 2px;
+  margin-left: 12px;
+}
+.bar-icon {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 30px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: #8a8781;
+  cursor: pointer;
+}
+.bar-icon svg {
+  width: 16px;
+  height: 16px;
+}
+.bar-icon:hover:enabled,
+.bar-icon[aria-expanded='true'] {
+  background: rgba(238, 232, 222, 0.07);
+  color: #ece6dd;
+}
+/* Les Archives ouvertes : le style de l'onglet ouvert. */
+.bar-icon.bar-archives[aria-current='page'] {
+  background: rgba(238, 232, 222, 0.09);
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.1);
+  color: #ece6dd;
+}
+/* Un point de 7 px sur la roue quand une mise à jour est disponible. */
+.bar-icon.has-update::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  width: 7px;
+  height: 7px;
+  background: var(--accent);
+}
+/* Les onglets : 30 px, coins de 3, 2 px entre eux ; le nom à gauche, ce qui sort à droite, puis × (sa place réservée). */
+.bar-tabs {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  height: 40px;
+  margin-left: 12px;
+}
+.bar-tab {
+  position: relative;
+  flex: 0 1 210px;
+  min-width: 112px;
+  height: 30px;
+}
+.bar-tab-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  min-height: 0;
+  margin: 0;
+  padding: 0 28px 0 12px;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: #8a8781;
+  font: 400 13px/1 var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+.bar-tab-main:hover {
+  background: rgba(238, 232, 222, 0.04);
+  color: #cfcac2;
+}
+.bar-tab.is-open .bar-tab-main {
+  background: rgba(238, 232, 222, 0.09);
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.1);
+  color: #ece6dd;
+}
+.bar-tab-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bar-tab-out {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+}
+/* Le bouton Chat · Studio : un seul bouton, la face où l'on peut aller ; l'icône, 7 px, le mot. Pas de boîte. */
+.bar-faces {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  margin: 0 8px 0 12px;
+}
+.bar-face {
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 30px;
+  min-height: 0;
+  margin: 0;
+  padding: 0 11px 0 9px;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: #a9a6a0;
+  font: 400 13px/1 var(--font-ui);
+  cursor: pointer;
+  transition:
+    color 0.2s ease,
+    background 0.2s ease;
+}
+.bar-face svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.bar-face:hover:enabled {
+  background: rgba(238, 232, 222, 0.05);
+  color: #ece6dd;
+}
+.bar-face[aria-current='page'],
+body[data-view='library'] #chat-open {
+  display: none;
+}
+/* Réduire · Agrandir · Fermer : dans la fenêtre de Moodix seulement, au dessin et à la place de ceux de la barre de
+   la fenêtre (dist/bar.html), 10 px après Chat · Studio. */
+.window-controls {
+  display: none;
+  flex: none;
   align-self: stretch;
+  margin-left: 10px;
+}
+html[data-fenetre] .window-controls {
+  display: flex;
 }
 .window-button {
   display: grid;

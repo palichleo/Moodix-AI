@@ -1810,7 +1810,7 @@ try {
         const ready = (document.documentElement.dataset.pret || '').split(' ');
         return ['barre', 'capsule', 'fil', 'saisie'].every(piece => ready.includes(piece)) &&
           document.title.includes(' · utilisable') && performance.getEntriesByName('moodix:utilisable').length === 1 &&
-          ${shown('.top-places')} && ${shown('#settings-open')} && ${shown('#thread-pill')} && ${shown('.composer-region')};
+          ${shown('.bar-icons')} && ${shown('.bar-faces')} && ${shown('#top')} && ${shown('.bar-tabs')} && ${shown('.composer-region')};
       })()`),
       { within: 8000 },
     );
@@ -1885,7 +1885,7 @@ try {
       'démarrage : dans un navigateur, rien n’attend',
       () => send('Page.reload').then(() => wait(100)),
       asked(`document.documentElement.dataset.ready === 'true' && !document.documentElement.dataset.scene &&
-        !document.querySelector('moodix-scene') && ${shown('.top-places')} && ${shown('.composer-region')}`),
+        !document.querySelector('moodix-scene') && ${shown('.bar-icons')} && ${shown('.composer-region')}`),
       { within: 8000 },
     );
   }
@@ -4434,12 +4434,12 @@ try {
     })()`;
     /**
      * What is wrong in the places read by `geometry` for a page of `width` × `height`, the panel open (0.6.912,
-     * take-scene.mjs): the box of 1180 × 720 at the scale the room under the bar of 52 px leaves it (the fil, the bar
+     * take-scene.mjs): the box of 1180 × 720 at the scale the room under the bar of 40 px leaves it (the fil, the bar
      * and the opinion around it; the panel of 440 px beside it), gone 230 px to the left; the panel at 20 px of it, of
      * its height; the bar under it, of its width; no take beside it.
      */
     const misplaced = (read, width, height) => {
-      const scale = Math.max(0.35, Math.min(1, (height - 52 - 248) / 720, (width - 492) / 1180)),
+      const scale = Math.max(0.35, Math.min(1, (height - 40 - 248) / 720, (width - 492) / 1180)),
         near = (value, wanted) => Math.abs(value - wanted) <= 1.5,
         wanted = [];
       if (!read.scene || !read.panel) return ['pas de fenêtre'];
@@ -6404,56 +6404,58 @@ try {
     ];
     const viewport = (width, height) =>
       send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
-    // (0.6.937, maquette « la barre du haut ») The rail in the middle of the window, its three tabs of one width; at the
-    // right the chat Moodix AI, one capsule of 203 px at rest (« Moodix AI », a line, the microphone and the case of what is
-    // looked at), then the wheel, 8 px after it, 36 px square, 20 px from the edge; all of it on one row. In the Studio and
-    // the Archives the same to the pixel.
+    // (21/12, maquette des onglets, étape 1) The bar of the window, drawn by the page, 40 px at the top: the three
+    // icons in cases of 32 × 30, 2 px apart, the first 12 px from the edge and 12 px before the tabs (16 px icons:
+    // 22 px of ink-free space everywhere, measured on the drawing); the button Chat · Studio 12 px after the tabs,
+    // 8 px before the buttons of the window (10 more: their own margin), 8 px from the edge in a browser; the face where
+    // one can go only. Moodix AI (its capsule, until the ball of step 4) at the bottom right, 20 px from the edges, in the
+    // Studio and the Archives; hidden in the Chat. The same in the Studio and the Archives, to the pixel.
     const CORNER = `(() => {
-      const pill = document.querySelector('#top-agent .conv-corner > .conv-pill#agent-open'),
-        mic = pill?.parentElement.querySelector('.conv-dictate');
-      if (!pill || !mic || !pill.getClientRects().length) return { wrong: 'pas de pastille' };
-      const box = element => element.getBoundingClientRect(), a = box(pill), b = box(mic), key = pill.parentElement, k = box(key),
-        places = box(document.querySelector('.top-places')), settings = box(document.getElementById('settings-open')),
-        icon = box(mic.firstElementChild), look = box(mic.querySelector(':scope > .conv-look')),
-        middle = r => r.top + r.height / 2, centre = r => r.left + r.width / 2,
-        style = getComputedStyle(pill), micStyle = getComputedStyle(mic),
-        tabs = [...document.querySelectorAll('.top-place')].map(box);
+      const box = element => element.getBoundingClientRect(),
+        bar = box(document.getElementById('window-bar')),
+        icons = [...document.querySelectorAll('.bar-icons > .bar-icon')],
+        cases = icons.map(box), inks = icons.map(icon => box(icon.querySelector('svg'))),
+        tabs = box(document.querySelector('.bar-tabs')),
+        faces = [...document.querySelectorAll('.bar-face')].filter(face => face.getClientRects().length),
+        controls = document.querySelector('.window-controls'),
+        corner = document.querySelector('#top-agent .conv-corner'), k = corner && box(corner),
+        pill = document.querySelector('#top-agent .conv-corner > .conv-pill#agent-open');
       let wrong = '';
-      if (tabs.length !== 3 || tabs.some(tab => Math.abs(tab.width - tabs[0].width) > 0.5))
-        wrong = 'les trois lieux n’ont pas la même largeur';
-      else if (Math.abs(centre(tabs[1]) - innerWidth / 2) > 0.5)
-        wrong = 'Studio est à ' + (centre(tabs[1]) - innerWidth / 2) + ' px du milieu de la fenêtre';
-      else if (pill.querySelector('.conv-pill-name')?.textContent !== 'Moodix AI' || !pill.querySelector('.conv-pill-name').getClientRects().length)
-        wrong = 'la pastille ne dit pas « Moodix AI »';
-      else if (getComputedStyle(key).boxShadow === 'none' || Math.abs(k.left - a.left) > 0.5 || Math.abs(k.right - b.right) > 0.5)
-        wrong = 'la conversation et la dictée ne sont pas une seule capsule à liseré';
-      else if (Math.round(k.width) !== 203 || Math.round(k.height) !== 36) wrong = 'la capsule fait ' + k.width + ' × ' + k.height;
-      else if (a.left < places.right || Math.abs(settings.left - k.right - 8) > 0.5)
-        wrong = 'la capsule n’est pas à droite des lieux, à 8 px de la roue';
-      else if (Math.abs(innerWidth - settings.right - 20) > 0.5 || Math.round(settings.width) !== 36 || Math.round(settings.height) !== 36)
-        wrong = 'la roue n’est pas un carré de 36 px à 20 px du bord';
-      else if (Math.abs(middle(k) - middle(places)) > 1 || Math.abs(middle(k) - middle(settings)) > 1)
-        wrong = 'la capsule n’est pas dans la rangée du rail et de la roue';
-      else if (!pill.getAttribute('aria-label') || !mic.getAttribute('aria-label')) wrong = 'sans nom';
-      else if (Math.abs(middle(icon) - middle(b)) > 0.5 || Math.abs(icon.left - b.left - 12) > 0.5)
-        wrong = 'le micro n’est pas à sa place dans son bouton';
-      else if (Math.round(look.width) !== 24 || Math.abs(b.right - look.right - 8) > 0.5 || Math.abs(middle(look) - middle(b)) > 0.5)
-        wrong = 'la case de ce qu’on regarde n’est pas à sa place';
+      if (bar.top !== 0 || bar.height !== 40 || Math.abs(bar.width - innerWidth) > 0.5) wrong = 'la barre n’est pas en haut, sur 40 px';
+      else if (cases.length !== 3 || cases.some(c => c.width !== 32 || c.height !== 30 || Math.abs(c.top + 15 - 20) > 0.5))
+        wrong = 'les trois icônes ne sont pas dans des cases de 32 × 30';
+      else if (cases[0].left !== 12 || cases[1].left - cases[0].right !== 2 || cases[2].left - cases[1].right !== 2)
+        wrong = 'les cases ne sont pas à 12 px du bord et à 2 px l’une de l’autre';
+      else if (inks.some((ink, i) => ink.width !== 16 || ink.height !== 16 || ink.left - cases[i].left !== 8))
+        wrong = 'les icônes ne font pas 16 px au milieu de leur case';
+      else if (tabs.left - cases[2].right !== 12) wrong = 'les onglets ne sont pas à 12 px des Archives';
+      else if (faces.length !== 1) wrong = faces.length + ' faces montrées au lieu d’une';
+      else if (Math.abs(box(faces[0]).height - 30) > 0.5 || box(faces[0]).left - tabs.right !== 12)
+        wrong = 'Chat · Studio n’est pas à 12 px des onglets';
+      else if (controls?.getClientRects().length ? box(controls).left - box(faces[0]).right !== 18 : innerWidth - box(faces[0]).right !== 8)
+        wrong = 'Chat · Studio n’est pas à sa place à droite';
+      else if (!pill || !k || Math.round(k.width) !== 203 || Math.round(k.height) !== 36)
+        wrong = 'Moodix AI n’est pas la capsule de 203 × 36';
+      else if (Math.abs(innerWidth - k.right - 20) > 0.5 || Math.abs(innerHeight - k.bottom - 20) > 0.5)
+        wrong = 'Moodix AI n’est pas en bas à droite, à 20 px des bords';
+      // (Their bubble takes their title: help-tips.mjs.)
+      else if (icons.some(icon => !icon.getAttribute('aria-label') || !(icon.title || icon.dataset.tip)) || !faces[0].textContent.trim())
+        wrong = 'sans nom';
       else if (document.documentElement.scrollHeight > innerHeight + 1) wrong = 'la page défile';
       const round = value => Math.round(value * 100) / 100;
       return {
         wrong,
-        look: Boolean(mic.querySelector(':scope > .conv-look img')),
-        at: [a.left, a.top, a.width, a.height, b.left, b.top, b.width, b.height, icon.left, icon.top].map(round).join(' ') + ' · ' +
-          [style.fontSize, style.borderRadius, style.backgroundColor, style.borderTopColor, style.color, style.padding,
-            micStyle.backgroundColor, micStyle.borderRadius, micStyle.borderTopColor].join(' '),
+        face: faces[0]?.textContent.trim(),
+        look: Boolean(document.querySelector('#top-agent .conv-dictate > .conv-look img')),
+        // (The zone of the tabs ends 12 px before Chat · Studio, whose word changes: only its start is the same.)
+        at: [...cases, k].map(b => [b.left, b.top, b.width, b.height].map(round).join(' ')).join(' · ') + ' · ' + round(tabs.left),
       };
     })()`;
     /** The page shown is `name`, its move over. */
     const arrived = name =>
       until(() => js(`document.body.dataset.view === '${name}' && !document.documentElement.dataset.viewMove`), 4000);
     await run(
-      'Conversation : la capsule et la roue à la même place dans le Studio et les Archives ; dans le Chat la capsule cachée, sa place gardée',
+      'Barre : les trois icônes, les onglets, Chat · Studio et Moodix AI à leur place, dans le Studio et les Archives ; dans le Chat la capsule cachée',
       async () => {
         // (A window of a take left open by the steps before: closed, as Échap would.)
         await js(`[...document.querySelectorAll('dialog[open]')].forEach(dialog => dialog.close())`);
@@ -6465,17 +6467,15 @@ try {
       async () => {
         const wrong = [],
           framed = await js(`document.documentElement.dataset.fenetre ?? ''`);
-        // (The pointer away from the bar: under it, the pill is lighter.)
         await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 640, y: 400 });
-        // (0.6.942) From one view to another, the pastille and the tabs never go out, not even for an image: they were
-        // greyed (46 %) while the conversation was kept, each time the Archives opened.
+        // (0.6.942) From one view to another, the bar never goes out, not even for an image.
         await js(`(() => { const bar = window.__barre = { low: 1, on: true };
           (function seen() {
             if (!bar.on) return;
-            for (const part of document.querySelectorAll('#thread-pill, .top-place')) bar.low = Math.min(bar.low, Number(getComputedStyle(part).opacity));
+            for (const part of document.querySelectorAll('.bar-icons, .bar-tabs, .bar-faces')) bar.low = Math.min(bar.low, Number(getComputedStyle(part).opacity));
             requestAnimationFrame(seen);
           })(); })()`);
-        // In a browser, then in the window of Moodix (its logo hidden); at the sizes of the screens and of his window.
+        // In a browser, then in the window of Moodix; at the sizes of the screens and of his window.
         for (const frame of ['', 'cadre'])
           for (const [width, height] of [[1280, 720], [1270, 675], [1158, 675], [1912, 1020]]) {
             await js(`(() => { const root = document.documentElement;
@@ -6483,23 +6483,26 @@ try {
             await viewport(width, height);
             const where = `${frame ? 'fenêtre de Moodix, ' : ''}${width} × ${height}`,
               seen = {};
-            for (const [name, button] of [['studio', '#studio-open'], ['library', '#library-open']]) {
-              await click(button);
+            // (In the Studio already: its button is the Chat's.)
+            for (const [name, button] of [['studio', null], ['library', '#library-open']]) {
+              if (button) await tap(button);
               await arrived(name);
               await wait(200);
               seen[name] = await js(CORNER);
               if (seen[name].wrong) wrong.push(`${name === 'studio' ? 'Studio' : 'Archives'}, ${where} : ${seen[name].wrong}`);
             }
-            if (seen.studio.look === seen.library.look && seen.studio.at !== seen.library.at)
-              wrong.push(`${where} : la pastille et la dictée changent du Studio (${seen.studio.at}) aux Archives (${seen.library.at})`);
-            // The Archives under the bar: their panel of filters where the head was, whole in the page.
+            // The face where one can go: the Chat from the Studio; the Studio from the Archives.
+            if (seen.studio.face !== 'Chat' || seen.library.face !== 'Studio')
+              wrong.push(`${where} : le bouton dit « ${seen.studio.face} » dans le Studio et « ${seen.library.face} » dans les Archives`);
+            if (seen.studio.at !== seen.library.at)
+              wrong.push(`${where} : la barre change du Studio (${seen.studio.at}) aux Archives (${seen.library.at})`);
+            // The Archives under the bar: their panel of filters at the top of the page, whole in it.
             const filters = await js(`(() => { const box = document.getElementById('library-filters').getBoundingClientRect();
               return [box.top, innerHeight - box.bottom].map(Math.round); })()`);
-            // (0.6.875) From the bar (0.6.892: 52 px) down to the bottom of the window; (21/12) in the window of Moodix,
-            // under the bar of the window too (40 px), drawn by the page.
-            const above = frame ? 40 : 0;
-            if (filters[0] < 40 + above || filters[0] > 60 + above || filters[1] < 0)
+            if (filters[0] < 40 || filters[0] > 60 || filters[1] < 0)
               wrong.push(`Archives, ${where} : le panneau des filtres à ${filters[0]} px du haut, ${filters[1]} px du bas`);
+            await tap('#studio-open');
+            await arrived('studio');
           }
         await js(`(() => { const root = document.documentElement;
           if (${JSON.stringify(framed)}) root.dataset.fenetre = ${JSON.stringify(framed)}; else delete root.dataset.fenetre; })()`);
@@ -6507,15 +6510,11 @@ try {
         await tap('#chat-open');
         await arrived('chat');
         if (await js(`getComputedStyle(document.getElementById('top-agent')).visibility !== 'hidden'`)) wrong.push('la capsule se voit dans le Chat');
-        // (0.6.942) The tab chosen is ivory under the pointer too: it stayed dull until the pointer left.
-        if ((await until(() => js(`getComputedStyle(document.getElementById('chat-open')).color === 'rgb(238, 232, 222)'`), 1000)) === false)
-          wrong.push('l’onglet choisi est terne sous le pointeur');
+        if (await js(`document.getElementById('studio-open').textContent.trim() !== 'Studio' || !document.getElementById('studio-open').getClientRects().length || document.getElementById('chat-open').getClientRects().length > 0`))
+          wrong.push('dans le Chat, le bouton ne dit pas « Studio »');
         const low = await js(`(() => { window.__barre.on = false; return window.__barre.low; })()`);
-        if (low < 1) wrong.push('la barre s’atténue en changeant d’onglet (' + Math.round(low * 100) + ' %)');
+        if (low < 1) wrong.push('la barre s’atténue en changeant de lieu (' + Math.round(low * 100) + ' %)');
         await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 640, y: 400 });
-        if (await js(`Math.abs(innerWidth - document.getElementById('settings-open').getBoundingClientRect().right - 20) > 0.5 ||
-          Math.abs(document.getElementById('settings-open').getBoundingClientRect().left - document.getElementById('top-agent').getBoundingClientRect().right - 8) > 0.5`))
-          wrong.push('la roue a bougé dans le Chat');
         for (const what of wrong) problems.push([step, 'état', what]);
         return wrong.length === 0;
       },
@@ -6564,13 +6563,14 @@ try {
       async () => {
         const wrong = [];
         // (0.6.812, Léo le 05/12 : « elle s’ouvre un peu trop grande ») Opened a tenth smaller than the plate: 378 px
-        // wide (420), nine tenths of the way from under the pill to the foot of the page, 8 px under the pill.
+        // wide (420), nine tenths of the way from under the bar to the foot of the page, 8 px under the bar (21/12: the
+        // pill is at the bottom right until its ball).
         await until(() => js(`document.body.dataset.chat === 'open'`), 2000);
         const first = await js(`(() => { const box = document.getElementById('chat-panel').getBoundingClientRect(),
-          under = Math.round(document.getElementById('agent-open').getBoundingClientRect().bottom + 8);
+          under = Math.round(document.getElementById('window-bar').getBoundingClientRect().bottom + 8);
           return [box.width, box.height, (innerHeight - under - 24) * 0.9, box.top - under, box.left].map(Math.round); })()`);
         if (first[0] !== 378 || first[1] !== first[2] || first[3] !== 0 || first[4] !== 24)
-          wrong.push(`ouverte à ${first[0]} × ${first[1]} (378 × ${first[2]} attendu), ${first[3]} px sous la pastille, à ${first[4]} px du bord`);
+          wrong.push(`ouverte à ${first[0]} × ${first[1]} (378 × ${first[2]} attendu), ${first[3]} px sous la barre, à ${first[4]} px du bord`);
         for (const [width, height] of sizes) {
           await viewport(width, height);
           await wait(250);
@@ -6677,7 +6677,7 @@ try {
       CONV_BOX = `JSON.stringify((box => [box.left, box.top, box.width, box.height].map(Math.round))(
         document.getElementById('chat-panel').getBoundingClientRect()))`,
       PILL_BOX = CONV_BOX.replace("'chat-panel'", "'agent-open'"),
-      BAR = `['top-fil', 'settings-open'].map(id => document.getElementById(id)).concat(document.querySelector('.top-places'))`;
+      BAR = `[...document.querySelectorAll('#window-bar :is(.bar-icons, .bar-tabs, .bar-faces)')]`;
     let convBox = '',
       pillBox = '';
     await run(
@@ -6710,7 +6710,7 @@ try {
           if (pill.closest('[inert]') || document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2)?.closest('#agent-open') !== pill)
             wrong.push('Moodix AI n’est pas dans la main');
           if (${BAR}.some(part => !part.inert)) wrong.push('la barre reste active');
-          if (Math.abs(take.top - document.getElementById('top').getBoundingClientRect().bottom) > 0.5)
+          if (Math.abs(take.top - document.getElementById('window-bar').getBoundingClientRect().bottom) > 0.5)
             wrong.push('la fenêtre de la prise n’est pas sous la barre : ' + take.top);
           if (document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2) !== prompt)
             wrong.push('sa saisie est recouverte');
@@ -6725,7 +6725,7 @@ try {
           return wrong;
         })()`)));
         // (Dimmed once the 0.24 s of its fading are over.)
-        if (!(await until(() => js(`[...document.querySelectorAll('#top-fil, .top-place, #settings-open')].every(part =>
+        if (!(await until(() => js(`[...document.querySelectorAll('#window-bar :is(.bar-icons, .bar-tabs, .bar-faces)')].every(part =>
           getComputedStyle(part).opacity === '0.3') && getComputedStyle(document.getElementById('top-agent')).opacity === '1'`), 1500)))
           wrong.push('la barre n’est pas éteinte à 30 %, ou Moodix AI l’est');
         await js(`document.getElementById('original-dialog').close()`);
@@ -9782,7 +9782,8 @@ try {
   await run('réflexion Instant', () => tap('#model-choice-menu [data-key="thinking:false"]'), () => levelShown('Instant', false), { soon: true });
   await run('réflexion Medium', () => tap('#model-choice-menu [data-key="thinking:medium"]'), () => levelShown('Medium', 'medium'), { soon: true });
   await run('réflexion High', () => tap('#model-choice-menu [data-key="thinking:true"]'), () => levelShown('High', true), { soon: true });
-  await run('menu du modèle fermé par un clic à côté', () => tap('#chat-open'), () =>
+  // (21/12) Beside: the empty bar of the tabs (the button of the Chat is hidden in the Chat).
+  await run('menu du modèle fermé par un clic à côté', () => tap('#window-bar .bar-tabs'), () =>
     js(`document.getElementById('model-choice-menu').hidden && document.getElementById('effort-choice-text').textContent === 'High'`), { soon: true });
   // The first letter typed: the examples stop and the icon folds up, the box where it was.
   await run('première lettre tapée', async () => {
@@ -9803,7 +9804,7 @@ try {
   // the screen of a take, its timeline across the page; no « À créer » any more (a take to create is set in the panel
   // of creation); nothing to export yet, in the fil beside the project; the page not scrolling.
   await run('Studio : la bobine sous le Studio', () => click('#studio-open'), () =>
-    js(`(() => { const desk = document.querySelector('#bobine-view .bobine-desk'); if (document.body.dataset.view !== 'studio' || !desk) return false; const blocks = [...desk.querySelectorAll(':scope > .studio-block')], line = desk.querySelector('.montage-timeline')?.getBoundingClientRect(), panel = document.querySelector('#studio-view .studio-block.is-input')?.getBoundingClientRect(); return blocks.length === 3 && Boolean(panel) && panel.bottom <= line.top + 1 && blocks.every(block => { const box = block.getBoundingClientRect(); return box.width > 100 && box.height > 100 && box.bottom <= innerHeight + 1 && box.right <= innerWidth + 1; }) && desk.querySelectorAll('.montage-track').length === 3 && desk.dataset.audio === '1' && desk.querySelector('.montage-track').dataset.track === 'photos' && desk.querySelector('.montage-track[data-track="plans"] > .montage-track-name')?.textContent === 'Vidéo' && [...desk.querySelectorAll('.montage-track')].every(track => track.getBoundingClientRect().bottom <= line.bottom + 1) && Boolean(document.querySelector('#top-fil #thread:not([hidden])')) && document.getElementById('studio-open').getAttribute('aria-current') === 'page' && !document.getElementById('bobine-open') && document.documentElement.scrollHeight <= innerHeight + 1; })()`), { within: 2500 });
+    js(`(() => { const desk = document.querySelector('#bobine-view .bobine-desk'); if (document.body.dataset.view !== 'studio' || !desk) return false; const blocks = [...desk.querySelectorAll(':scope > .studio-block')], line = desk.querySelector('.montage-timeline')?.getBoundingClientRect(), panel = document.querySelector('#studio-view .studio-block.is-input')?.getBoundingClientRect(); return blocks.length === 3 && Boolean(panel) && panel.bottom <= line.top + 1 && blocks.every(block => { const box = block.getBoundingClientRect(); return box.width > 100 && box.height > 100 && box.bottom <= innerHeight + 1 && box.right <= innerWidth + 1; }) && desk.querySelectorAll('.montage-track').length === 3 && desk.dataset.audio === '1' && desk.querySelector('.montage-track').dataset.track === 'photos' && desk.querySelector('.montage-track[data-track="plans"] > .montage-track-name')?.textContent === 'Vidéo' && [...desk.querySelectorAll('.montage-track')].every(track => track.getBoundingClientRect().bottom <= line.bottom + 1) && Boolean(document.querySelector('#window-bar .bar-tab.is-open')) && document.getElementById('studio-open').getAttribute('aria-current') === 'page' && !document.getElementById('bobine-open') && document.documentElement.scrollHeight <= innerHeight + 1; })()`), { within: 2500 });
   // (0.6.517) A file of the computer dropped on the track « Audio »: a picture refused by a sentence; a file sent to
   // the server, said in the fil meanwhile, then refused by a sentence too (its 64 bytes are no sound, and this copy
   // may have no engine to read one); dropped on the track of the takes, nothing. No take, no sound laid.
@@ -10525,7 +10526,7 @@ try {
   // (0.6.604, l'atelier, étape 4) The bobine made in the steps before is put in the Archives by itself: they are not empty
   // any more here, its card is there.
   await run('Archives', () => click('#library-open'), () =>
-    js(`document.body.dataset.view === 'library' && document.getElementById('thread').hidden
+    js(`document.body.dataset.view === 'library' && document.getElementById('library-open').getAttribute('aria-current') === 'page'
       && !!document.querySelector('#library-view > .library-filters #library-search')
       && (!document.getElementById('library-empty').hidden
         || document.getElementById('library-grid').childElementCount > 0)`), { soon: true });
@@ -10572,7 +10573,7 @@ try {
   // (0.6.937) « Nouvelle conversation » of the panel over the Archives: the Chat, in the project chosen there (the logo
   // did it, before it left the bar).
   await run('nouvelle conversation du projet des Archives', () => newTalk(), () =>
-    js(`document.body.dataset.view === 'chat' && !!document.querySelector('#top-fil #thread:not([hidden])')
+    js(`document.body.dataset.view === 'chat' && !!document.querySelector('#window-bar .bar-tab.is-open')
       && !document.getElementById('conversation-title').hidden
       && document.getElementById('thread-project-name').textContent === 'Sans projet'`), { soon: true });
   // (0.6.510, maquette « du Chat à la Bobine »; 0.6.553, the mock-up of 1/12, f1) A film asked in the Chat goes

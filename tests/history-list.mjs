@@ -514,7 +514,7 @@ test('the Pellicule keeps the current messages and draft', async () => {
 });
 
 // With the Pellicule attached, the fil heads it (tests/library.mjs).
-test('in the Pellicule without the choice of the Archives, the pastille is theirs; the unsaved conversation is still there, not said open', t => {
+test('in the Pellicule without the choice of the Archives, the panel is theirs; the unsaved conversation is still there, not said open', t => {
   const { $, calls, open, rows } = fixture(t, {
     view: 'library',
     conversationId: null,
@@ -522,20 +522,21 @@ test('in the Pellicule without the choice of the Archives, the pastille is their
     messages: [{ role: 'user', content: 'Unsaved' }],
     saveHistory: false,
   });
-  assert.deepEqual([$('thread').hidden, $('library-thread').hidden], [true, false]);
   const [row] = rows(open(), 'is-talks');
   assert.equal(row.current, false);
   row.pick.onclick();
   assert.deepEqual(calls, [['open', null]]);
 });
 
-test('the Pellicule on screen: the pastille is theirs, the conversation unchanged', t => {
+// (21/12, les onglets en haut) No pastille any more: the tab of the conversation says « Projet / Conversation » in its
+// bubble, in the Archives too.
+test('the Pellicule on screen: the conversation unchanged, its tab says « Projet / Conversation »', t => {
   const { ui, state, $ } = fixture(t),
     before = JSON.stringify(state.historyItems);
-  assert.deepEqual([$('thread').hidden, $('library-thread').hidden], [false, true]);
   state.view = 'library';
   ui.render();
-  assert.deepEqual([$('thread').hidden, $('library-thread').hidden], [true, false]);
+  assert.equal($('tab-open').title, `${$('thread-project-name').textContent} / ${$('conversation-title').textContent}`);
+  assert.match($('tab-open').title, / \/ /);
   assert.equal(JSON.stringify(state.historyItems), before);
   assert.equal(state.conversationId, 'current');
 });

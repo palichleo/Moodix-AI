@@ -40,7 +40,7 @@ test('dans un navigateur, ou sans fenêtre de Moodix, la barre ne commande rien'
 
 test('la page y dessine la barre en haut : 40 px, ses trois boutons, et son cadre commence dessous', async () => {
   const [page, feuille] = await Promise.all([read('../public/index.html'), read('../public/moodix.css')]);
-  const barre = page.slice(page.indexOf('<div id="window-bar"'), page.indexOf('<header id="top"'));
+  const barre = page.slice(page.indexOf('<div id="window-bar"'), page.indexOf('<div id="top"'));
   for (const [id, nom] of [
     ['window-minimize', 'Réduire'],
     ['window-maximize', 'Agrandir'],
@@ -48,8 +48,10 @@ test('la page y dessine la barre en haut : 40 px, ses trois boutons, et son cadr
   ])
     assert.ok(barre.includes(`id="${id}" type="button" class="window-button" aria-label="${nom}" title="${nom}"`), id);
   const regle = selecteur => feuille.slice(feuille.indexOf(selecteur + ' {'), feuille.indexOf('}', feuille.indexOf(selecteur + ' {')));
-  assert.match(regle('html[data-fenetre] .window-bar'), /height: 40px;[\s\S]*background: #0b0b0a;[\s\S]*rgba\(238, 232, 222, 0\.05\)/);
+  assert.match(regle('.window-bar'), /height: 40px;[\s\S]*background: #0b0b0a;[\s\S]*rgba\(238, 232, 222, 0\.05\)/);
   assert.match(regle('.window-button'), /width: 46px;\s+height: 40px;[\s\S]*color: #8a8781;/);
-  assert.match(regle(".window-bar"), /display: none;/);
+  // Les boutons de la fenêtre : dans la fenêtre de Moodix seulement, 10 px après Chat · Studio.
+  assert.match(regle('.window-controls'), /display: none;[\s\S]*margin-left: 10px;/);
+  assert.match(regle('html[data-fenetre] .window-controls'), /display: flex;/);
   assert.match(regle("html[data-fenetre='cadre']::after"), /inset: 40px 0 0;/);
 });

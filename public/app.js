@@ -7017,18 +7017,12 @@ async function bobineFromArchives(records) {
   studioUI.bobine().bring(records);
   showBobine();
 }
-// (0.6.937) The light background of the rail under the tab of the view, which glides to the tab chosen (moodix.css,
-// top-line). (0.6.942) The word of the tab lights with it, at the press: it waited for the page to change (120 ms).
+// (21/12, les onglets en haut) The place of the page, said at the press on the bar of the window: the Archives lit as
+// the tab open, the button Chat · Studio showing the face where one can go (moodix.css, .bar-face).
 const TABS = { chat: 'chat-open', studio: 'studio-open', library: 'library-open' };
 function tabLine(kind = state.view || 'chat') {
   for (const [view, id] of Object.entries(TABS)) $(id)?.setAttribute('aria-current', view === kind ? 'page' : 'false');
-  const tab = $(TABS[kind]),
-    line = $('top-line');
-  if (!tab || !line || !tab.offsetWidth) return;
-  line.hidden = false;
-  line.style.transform = `translateX(${Math.round(tab.offsetLeft + (tab.offsetWidth - line.offsetWidth) / 2)}px)`;
 }
-globalThis.addEventListener?.('resize', () => tabLine());
 // The view that leaves fades (120 ms), then the one that comes appears (200 ms).
 const VIEW_OUT = 120,
   VIEW_IN = 200;
@@ -7827,8 +7821,8 @@ function takeOpened() {
   const open = mediaDialog.open;
   if (open) document.body.dataset.take = 'open';
   else delete document.body.dataset.take;
-  for (const part of [document.querySelector('.workspace'), $('top-fil'), document.querySelector('.top-places'), $('settings-open')])
-    part.inert = open;
+  // (21/12) The buttons of the window stay alive: Réduire, Agrandir, Fermer, and the bar that moves it.
+  for (const part of document.querySelectorAll('.workspace, #window-bar :is(.bar-icons, .bar-tabs, .bar-faces)')) part.inert = open;
   if (!open && state.view === 'chat') void closeChat();
 }
 if (typeof MutationObserver === 'function') {
@@ -7861,8 +7855,8 @@ function windowOpened(open) {
   sayAttach(open);
   hostChat();
   if (open) {
-    // (0.6.711, planche ConvPastille) 8 px under the pill.
-    convWindow.place(Math.round(($('agent-open')?.getBoundingClientRect?.().bottom ?? 54) + 8));
+    // (0.6.711, planche ConvPastille) 8 px under the bar (21/12: the pill is at the bottom right until its ball).
+    convWindow.place(48);
     seenFailure = state.studio?.activity?.()?.failure?.text ?? seenFailure;
   }
   sayInput();

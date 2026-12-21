@@ -422,37 +422,14 @@ export function setupProjectNavigation({
     if (moving() && !panel.isOpen()) return;
     panel.open($('thread-pill'));
   };
-  /** The picture of a project in the pastille: its newest take, the hatching of « Sans projet », the grid of all. */
-  function paintPicture(box, kind, url) {
-    const key = kind + '|' + url;
-    if (box.dataset.shows === key) return;
-    box.dataset.shows = key;
-    box.className = 'thread-picture' + (kind === 'none' ? ' is-none' : kind === 'all' ? ' is-all' : '');
-    if (kind === 'all') return box.replaceChildren(icon('grid'));
-    if (!url) return box.replaceChildren();
-    const image = node('img');
-    image.alt = '';
-    image.decoding = 'async';
-    image.onerror = () => image.remove();
-    image.src = url;
-    box.replaceChildren(image);
-  }
+  /** (21/12) The tab of the conversation open: its bubble says « Projet / Conversation » (maquette des onglets). */
   function paintPill() {
-    const lines = panelProjects(),
-      of = id => lines.find(line => line.id === id),
-      own = of(currentProject()?.id || 'inbox');
-    paintPicture($('thread-picture'), own?.kind ?? 'none', own?.cover ?? '');
-    const library = state.view === 'library';
-    if (library && archives) {
-      const chosen = archives.chosen().projects,
-        one = chosen?.size === 1 ? of([...chosen][0]) : null;
-      paintPicture($('library-picture'), one ? one.kind : 'all', one?.cover ?? '');
-    }
-    const words = library
-      ? `${$('library-project-name').textContent} › ${$('library-talk-name').textContent}`
-      : `${$('thread-project-name').textContent} › ${$('conversation-title').textContent}`;
-    $('thread-pill').setAttribute('aria-label', 'Projet et conversation : ' + words);
+    const tab = $('tab-open');
+    if (tab) tab.title = `${$('thread-project-name').textContent} / ${$('conversation-title').textContent}`;
   }
+  // (Its name changes without the bar drawn again: a conversation named by Moodix AI, renamed.)
+  if (typeof MutationObserver === 'function' && $('conversation-title'))
+    new MutationObserver(paintPill).observe($('conversation-title'), { childList: true, characterData: true, subtree: true });
 
   /**
    * The recent conversations, at the foot of the welcome (direction-artistique.md): up to three of the project.
@@ -528,10 +505,6 @@ export function setupProjectNavigation({
     // (0.6.600) The Studio and the Bobine are one page, « Studio » (#atelier): the creation at the left, the screen,
     // the takes at the right, the bobine under them.
     $('atelier').hidden = state.view !== 'studio';
-    // (0.6.937) One pastille: the conversation open in the Chat and the Studio, what the filters show in the Archives.
-    const library = state.view === 'library';
-    $('thread').hidden = library;
-    $('library-thread').hidden = !library;
     document.body.dataset.view = state.view || 'chat';
     paintPill();
     panel.repaint();
