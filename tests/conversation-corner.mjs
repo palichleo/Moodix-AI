@@ -4,8 +4,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   DONE_MS,
-  clock,
-  dictatedText,
   lookedBubble,
   lookedOnScreen,
   lookedSent,
@@ -126,27 +124,6 @@ test('(0.6.811) what was looked at last: on the screen now or no longer, its bub
   assert.deepEqual(lookedSent(null, false, { take: 4, media: 'video' }), { screen: { take: 4, media: 'video' }, before: null });
   assert.deepEqual(lookedSent({ todo: true, media: 'video', take: null }, true, null), { screen: null, before: null });
   assert.deepEqual(lookedSent(null, false), { screen: null, before: null });
-});
-
-test('a dictation of the atelier is sent as one message: its length, each piece after the take it is about', () => {
-  assert.equal(clock(42), '0:42');
-  assert.equal(clock(125.4), '2:05');
-  assert.equal(takeMark(183), '[Prise 183]');
-  assert.equal(takeMark(null), '');
-  assert.equal(
-    dictatedText({
-      seconds: 42,
-      parts: [
-        { context: { take: 183 }, text: 'Celle-là, j’aime bien.' },
-        { context: { take: 97 }, text: ' Trop forte sur la fin. ' },
-        { context: null, text: '' },
-        { context: null, text: 'Merci.' },
-      ],
-    }),
-    '[Dictée 0:42] [Prise 183] Celle-là, j’aime bien. [Prise 97] Trop forte sur la fin. Merci.',
-  );
-  assert.equal(dictatedText({ seconds: 3, parts: [{ context: null, text: '  ' }] }), '');
-  assert.equal(dictatedText(null), '');
 });
 
 /** A small DOM: elements with children, text nodes, classes, attributes. */

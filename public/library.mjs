@@ -590,30 +590,6 @@ export function setupLibrary({
     lists[id] = list;
     $('library-sections').append(box);
   }
-  /**
-   * (0.6.937) The pictures of the three newest takes of a conversation that have one. The takes of each conversation,
-   * grouped once for each list read (`runs`), not looked for among all of them for each line of the panel.
-   */
-  let ofTalk = new Map(),
-    takesFrom = null;
-  const picturesOf = id => {
-    if (takesFrom !== runs) {
-      takesFrom = runs;
-      ofTalk = new Map();
-      for (const record of runs) {
-        const own = ofTalk.get(record.conversationId);
-        if (own) own.push(record);
-        else ofTalk.set(record.conversationId, [record]);
-      }
-    }
-    const found = [];
-    for (const record of ofTalk.get(id) ?? []) {
-      const url = pictureOf(record, mediaOf(record));
-      if (url) found.push(url);
-      if (found.length === 3) break;
-    }
-    return found;
-  };
   /** (0.6.870) The name of a conversation in the panel: as everywhere, or why it has none. */
   const talkName = id => {
     const { record } = talks.get(id) ?? {};
@@ -639,54 +615,6 @@ export function setupLibrary({
     if (!filter.conversations?.size) filter.conversations = null;
     narrowed = new Set([...(filter.conversations ?? [])].map(id => talks.get(id)?.project));
   }
-  /**
-   * (0.6.937) What the panel of the bar chooses here (project-navigation.mjs, thread-panel.mjs): a project shown
-   * (`all`: every one), or with Ctrl added to those shown or taken away; a conversation shown alone, or with Ctrl added
-   * or taken away. `chosen()`: the projects and the conversations shown, each a Set or null (all of them).
-   */
-  const threadChoice = {
-    chosen: () => ({ projects: filter.projects, conversations: filter.conversations }),
-    /**
-     * The conversations the Archives know of a project (`all`: of every one), the newest take first, as their panel
-     * listed them: those never saved and those of before too, by their names here; each with the pictures of its three
-     * newest takes and the date of the first. { id, title, projectId, createdAt, thumbs }.
-     */
-    talks: project =>
-      (project === 'all' ? [...talks.keys()] : (talksIn.get(project) ?? [])).map(id => {
-        const { project: projectId, record } = talks.get(id);
-        return { id, title: talkName(id), projectId, createdAt: record.createdAt, thumbs: picturesOf(id) };
-      }),
-    /** What a project or a conversation would show with the other filters as they are (`all`: every project). */
-    count: (section, id) =>
-      id === 'all' ? [...(seenCounts?.projects?.values() ?? [])].reduce((sum, value) => sum + value, 0) : (seenCounts?.[section]?.get(id) ?? 0),
-    chooseProject(id, add) {
-      if (id === 'all') filter.projects = null;
-      else if (!add) filter.projects = new Set([id]);
-      else {
-        const chosen = new Set(filter.projects ?? []);
-        if (!chosen.delete(id)) chosen.add(id);
-        filter.projects = chosen.size ? chosen : null;
-      }
-      // (16/12) Let go all at once, what they narrowed goes with them: « Tous les projets » stopped the page.
-      if (!add) {
-        filter.conversations = null;
-        narrow();
-      }
-      dropTalks();
-      changed();
-    },
-    chooseConversation(id, project, add) {
-      const chosen = new Set(add ? (filter.conversations ?? []) : []);
-      if (add && chosen.has(id)) chosen.delete(id);
-      else {
-        chosen.add(id);
-        filter.projects = add ? new Set(filter.projects ?? []).add(project) : new Set([project]);
-      }
-      filter.conversations = chosen;
-      narrow();
-      changed();
-    },
-  };
   /**
    * A line of a section (a chip of FORMAT), made once: its icon, or the picture of a project, its name, its number. A
    * checkbox: chosen or not.
@@ -2441,7 +2369,6 @@ export function setupLibrary({
     row: () => row,
     zoom: next => zoomTo(next),
     /** Leaving the Pellicule: the sound that plays stops. */
-    threadChoice,
     /**
      * (0.6.907) The Distribution of a project changed, or is read: the tiles in the page say whose image they are.
      * (0.6.920) The sheet too, as DISTRIBUTION counts and filters them.

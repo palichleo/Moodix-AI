@@ -190,35 +190,21 @@ export function setupProjectNavigation({
     onRender();
   }
 
-  // ------------------------------------------------------------------------------------- the Archives
-  /**
-   * (0.6.937) In the Archives, the panel chooses what their sheet shows (library.mjs gives `archives`): a project
-   * pressed is shown, its conversations at the right; a conversation pressed is shown alone; Ctrl or ⌘ with the click
-   * adds it to those shown, or takes it away. `chosen()`: { projects, conversations }, each a Set or null (all); `count()`:
-   * what one would show with the other filters as they are; `talks()`: the conversations they know.
-   */
-  let archives = null;
-  const inArchives = () => state.view === 'library' && Boolean(archives);
-
   // ------------------------------------------------------------------------------------- the panel
-  /** The projects of the panel: « Tous les projets », « Default project », then the one with the newest take first. */
+  /** The projects of the panel: « Default project », then the one with the newest take first. */
   function panelProjects() {
     const groups = projectGroups(projects(), entries()),
       byId = new Map(groups.map(group => [group.id, { ...group, ...projectTakes(group.conversations, takes) }])),
-      known = takes.size > 0,
       others = [...byId.values()].filter(group => group.id !== 'inbox'),
       dated = others.filter(group => group.newest),
       empty = others.filter(group => !group.newest).reverse();
     dated.sort((a, b) => b.newest.localeCompare(a.newest));
     const inbox = byId.get('inbox');
-    // In the Archives, the numbers of their sheet: what each would show with their other filters as they are.
-    const count = (id, own) => (inArchives() ? archives.count('projects', id) : known ? own : null);
     const line = (group, kind) => ({
       id: group.id,
       kind,
       name: group.name,
       label: projectLabel(group),
-      count: count(group.id, group.count),
       // « Default project » is hatched, never a picture.
       cover: kind === 'none' ? '' : group.cover || coverOf(group.conversations),
     });
@@ -493,10 +479,6 @@ export function setupProjectNavigation({
     /** (0.6.942) Whether something holds the page now, be it for an instant (app.js, goTo). */
     held: () => Boolean(moving()),
     renderResume,
-    /** (0.6.937) The Archives choose with the panel (library.mjs, threadChoice). */
-    useArchives: choice => {
-      archives = choice;
-    },
     /** (0.6.937) The takes changed (one made, one deleted): read again for the pastille and the panel. */
     takesChanged: () => void readTakes({ now: true }),
     /** (21/12) The picture of the newest take of a conversation (its tab shows it), '' without one. */

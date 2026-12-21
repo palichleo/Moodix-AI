@@ -5718,8 +5718,6 @@ const citedTakes = setupCitedTakes({
   references: () => projectReferences(),
   viewOutput: (record, index, blob, around) => assetsUI.viewOutput(record, index, blob, around),
 });
-// (0.6.937) The panel of the bar chooses what the Archives show, there.
-projectUI.useArchives(libraryUI.threadChoice);
 // (0.6.623) A take shown in its window over the Archives: its star, its opinion, a take made from it (Refaire, Animer)
 // are said by the sheet once the window closes, read again.
 $('original-dialog').addEventListener('close', () => {
@@ -7714,8 +7712,6 @@ function lookedNow(next) {
     prompt.setSelectionRange?.(at + mark.length, at + mark.length);
     updateControls();
   }
-  // (Said while one speaks: what follows is about it.)
-  state.dictation?.atelier?.context?.(dictationContext());
   sayInput();
 }
 /** (0.6.811) The page shown or the screen of the Studio changed: what was looked at is on the screen, or no longer. */
@@ -7723,7 +7719,6 @@ function sayLook() {
   const now = lookedOn();
   if (now === lookedShown) return;
   lookedShown = now;
-  state.dictation?.atelier?.context?.(dictationContext());
   sayInput();
 }
 /**
@@ -7763,10 +7758,6 @@ function sayAttach(windowed) {
   // (0.6.712, planche ConvEtapes) Its name there: « Joindre un média ».
   $('attach').setAttribute('aria-label', windowed ? 'Joindre un média' : 'Joindre une image ou une vidéo');
 }
-const dictationContext = () =>
-  lookedShown && Number.isInteger(looked?.take)
-    ? { key: 'take:' + looked.take, label: `Prise ${looked.take}`, take: looked.take }
-    : null;
 /** (0.6.602) The words of the input of the small window follow what is looked at (« Et l’image 183 ? »). */
 let chatPlaceholder = null,
   // (0.6.711) The words the small window put there last.

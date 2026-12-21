@@ -7,13 +7,6 @@
 
 /** How long the pill says that a creation is done (« Prise 184 créée », lit, with a tick). */
 export const DONE_MS = 1000;
-/** Where the place and the size of the small window are kept (its header moves it, its edges size it). */
-/** The bubble shown the first time the dictation of the atelier starts, until « Compris ». */
-export const TIP_KEY = 'moodix.dictation.atelierTip';
-export const TIP =
-  'Naviguez et cliquez librement : Moodix AI garde chaque prise que vous regardez. Recliquez pour envoyer. ' +
-  'La corbeille annule tout.';
-/** The smallest window: its input and two messages. */
 
 const KIND_WORDS = { image: 'l’image', video: 'la vidéo', audio: 'le son', object: 'l’objet' };
 
@@ -83,28 +76,6 @@ export function lookedSent(looked, now, studioScreen = null) {
 export const takeMark = take => (Number.isInteger(take) ? `[Prise ${take}]` : '');
 const TAKE_MARK = /\[Prise (\d+)\]/g;
 const DICTATED = /^\[Dictée (\d+:\d\d)\]\s*/;
-
-/** « 0:42 » of a length in seconds. */
-export function clock(seconds) {
-  const whole = Math.max(0, Math.round(Number(seconds) || 0));
-  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
-}
-
-/**
- * The text a dictation of the atelier sends: its length first (« [Dictée 0:42] »), then each piece, the take it was
- * said about before it (« [Prise 183] Celle-là, j’aime bien. »). `result`: { seconds, parts: [{ context, text }] }.
- */
-export function dictatedText(result) {
-  const parts = (result?.parts ?? [])
-    .map(part => {
-      const words = String(part?.text ?? '').trim();
-      if (!words) return '';
-      const mark = Number.isInteger(part?.context?.take) ? takeMark(part.context.take) + ' ' : '';
-      return mark + words;
-    })
-    .filter(Boolean);
-  return parts.length ? `[Dictée ${clock(result.seconds)}] ` + parts.join(' ') : '';
-}
 
 /**
  * In a message of the user: « [Prise 183] » as its chip, and a dictation said by its head (« DICTÉE · 0:42 », its

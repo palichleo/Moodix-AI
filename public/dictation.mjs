@@ -12,11 +12,8 @@
  * press there ends the listening as a second click on the microphone does, and the message leaves once its words are
  * written (sendAfter), where the user had to click the microphone, then the arrow (his words: « Il appuierait une seule
  * fois au lieu de 2 »). Nothing else leaves by itself.
- * (0.6.602, l'atelier, étape 2) The dictation of the atelier (atelier): the button beside the pill of the conversation,
- * at the top left of the Studio and of the Archives (app.js), which writes in no box. It listens while the user goes
- * from page to page and from take to take, and the page tells it each take looked at: what was said of the one before
- * is written at once, behind the others, so that only the last piece is left to write when the button is clicked
- * again. Its words come back then, each said of its take; nothing leaves by itself, the bin beside it lets all go.
+ * (21/12, les onglets en haut, décision 4) The dictation of the atelier (the microphone of the capsule of Moodix AI,
+ * 0.6.602) is gone with the capsule: one dictates to Moodix AI by the microphone of the input of its window.
  */
 export const LISTEN_PLACEHOLDER = 'Parlez : le texte arrivera ici.';
 export const SHORTCUT = 'Ctrl+M';
@@ -46,10 +43,6 @@ const FULL = 'La case est pleine : la fin de la dictée n’y tient pas.';
 // (0.6.455) A box closed for a moment (the chat while its history is read, the Studio while Moodix AI sets it).
 const SHUT = 'Cette case est fermée pour le moment : la dictée ne peut pas y écrire.';
 const ENDED = 'Le micro s’est arrêté : ce qui a été dit jusque-là est écrit.';
-// (0.6.602) The microphone of the dictation of the atelier stopped by itself: what was said waits for its sending.
-const STOPPED = 'Le micro s’est arrêté : envoyez la dictée pour garder ce qui a été dit.';
-// (0.6.602) None of its pieces could be written (the reason of each failure said once, as it came).
-const LOST = 'La dictée n’a rien pu transcrire.';
 const RATE = 16000;
 // Shorter than this, nothing was said (a click and its second click): nothing is asked.
 const SHORTEST = 0.3;
@@ -93,10 +86,6 @@ const PLACES = {
 // Ctrl+M out of a box: the place on screen, the Studio before the chat it opens over. (0.6.552) The
 // answer to a question first: it is what the Studio waits for.
 const ORDER = ['ask', 'studio', 'chat'];
-// (0.6.602) The dictation of the atelier: no place of PLACES (no box, no strip), its words handed back (atelier).
-const ATELIER = 'atelier';
-// Its last levels heard, for the wave of its button (atelier.levels).
-const WAVE = 24;
 
 /**
  * The words said, put in the text at its cursor (`start` to `end`, what is selected replaced): a space between them
@@ -222,7 +211,6 @@ export function setupDictation({ api, icon, notice = () => {}, page = globalThis
         page.OfflineAudioContext &&
         (page.AudioContext || page.webkitAudioContext),
     );
-  // (0.6.602) None for the dictation of the atelier, which writes in no box.
   const fieldOf = where => (PLACES[where] ? (document?.querySelector?.(PLACES[where].field) ?? null) : null);
   const element = (tag, className = '', text = '') => {
     const made = document.createElement(tag);
@@ -435,7 +423,7 @@ export function setupDictation({ api, icon, notice = () => {}, page = globalThis
     if (microphones && !microphones.length) void countMicrophones();
   }
   /**
-   * (0.6.602) The microphone opened for `mine`, the dictation of a box or the atelier's, its sound handed by the
+   * (0.6.602) The microphone opened for `mine`, the dictation of a box, its sound handed by the
    * worklet (heard): true once it listens. Refused, or let go meanwhile: false, what was opened let go and why said.
    */
   async function hearing(mine) {
@@ -456,11 +444,10 @@ export function setupDictation({ api, icon, notice = () => {}, page = globalThis
     }
     mine.stream = stream;
     // (0.6.455) A microphone that stops while it listens (unplugged): what was said until then is written. The strip
-    // stood there before, its time stopped, until a click. (0.6.602) The atelier's: it waits for its sending.
+    // stood there before, its time stopped, until a click.
     for (const track of stream.getAudioTracks?.() ?? [])
       track.addEventListener?.('ended', () => {
         if (session !== mine || mine.phase !== 'listening') return;
-        if (mine.where === ATELIER) return unplugged(mine);
         notice(ENDED);
         void finish();
       });
@@ -519,8 +506,6 @@ export function setupDictation({ api, icon, notice = () => {}, page = globalThis
     if (session !== mine || !data) return;
     if (data.done) return mine.flushed?.();
     if (!data.samples?.length) return;
-    // (0.6.602) The dictation of the atelier: in the piece of the take looked at.
-    if (mine.where === ATELIER) return overheard(mine, data);
     mine.chunks.push(data.samples);
     mine.samples += data.samples.length;
     mine.loudest = Math.max(mine.loudest, Number(data.level) || 0);
@@ -532,10 +517,10 @@ export function setupDictation({ api, icon, notice = () => {}, page = globalThis
     if (mine.samples / mine.rate >= longest()) void finish();
   }
 
-  /** Ends the listening: what was said is written in the box. (0.6.602) Not the atelier's dictation (its send). */
+  /** Ends the listening: what was said is written in the box. */
   async function finish() {
     const mine = session;
-    if (!mine || mine.where === ATELIER || mine.phase !== 'listening') return;
+    if (!mine || mine.phase !== 'listening') return;
     mine.phase = 'writing';
     mine.strip?.remove();
     mine.strip = writing(mine.where);
@@ -627,12 +612,11 @@ export function setupDictation({ api, icon, notice = () => {}, page = globalThis
     }
   }
   /**
-   * Échap: nothing is written, the microphone is let go, the transcription asked is let go too. (0.6.602) The
-   * dictation of a box only: the atelier's is let go by its bin (atelier.cancel).
+   * Échap: nothing is written, the microphone is let go, the transcription asked is let go too.
    */
   function cancel() {
     const mine = session;
-    if (!mine || mine.where === ATELIER) return;
+    if (!mine) return;
     mine.controller?.abort();
     stopSound(mine);
     end(mine);
@@ -714,209 +698,6 @@ export function setupDictation({ api, icon, notice = () => {}, page = globalThis
       field.dispatchEvent(new Event('input', { bubbles: true }));
     }
     return whole;
-  }
-
-  // ------------------------------------------------------------------ (0.6.602) the dictation of the atelier
-  /** What a piece of it is said about: a take ({ key, label, … }, kept as the page gives it), or null for none. */
-  const taken = about => (about && typeof about === 'object' && about.key ? { ...about } : null),
-    keyOf = about => about?.key ?? null;
-  function refused(reason) {
-    notice(reason);
-    return false;
-  }
-  /**
-   * Its button clicked: the microphone opened as for a box (the one chosen, its worklet, the engine warmed while one
-   * speaks), `about` the take looked at. True once it listens; false when it cannot (said: refused, no model, another
-   * dictation under way) or was let go meanwhile. Clicked again while it opens: the same answer, one microphone.
-   */
-  async function startAtelier(about) {
-    // Read again when unknown or not installed: it may have been installed since (Paramètres, another tab).
-    if (!status?.installed) await refresh();
-    if (session?.where === ATELIER)
-      return session.phase === 'starting' ? (session.started ?? false) : session.phase === 'listening';
-    const reason = why({ where: ATELIER });
-    // Greyed for no microphone, it still asks the browser, as the dictation of a box does (toggle).
-    if (reason && reason !== NO_MIC) return refused(reason);
-    let context;
-    try {
-      // Made at the click itself: its sound is allowed by it. At 16 kHz: what the worklet hears is what is posted.
-      context = contextAt(RATE);
-    } catch (error) {
-      return refused(refusal(error));
-    }
-    const told = taken(about),
-      mine = (session = {
-        where: ATELIER,
-        phase: 'starting',
-        context,
-        stream: null,
-        sound: null,
-        rate: context.sampleRate,
-        timer: null,
-        flushed: null,
-        // The levels heard (atelier.levels); how long and how loud, all its pieces together (send).
-        levels: [],
-        heard: 0,
-        loudest: 0,
-        // The take the page said last (context), and the piece being heard: its take, its sound, how loud.
-        told,
-        piece: { about: told, chunks: [], samples: 0, loudest: 0 },
-        // Its pieces being written, in order ({ about, words }), what lets them go, the failures already said.
-        parts: [],
-        controllers: new Set(),
-        failures: new Set(),
-        started: null,
-        sending: null,
-      });
-    changed();
-    // The engine of the dictation starts while one speaks (lib/dictation.mjs, warm).
-    void api('dictation/warm', {}).catch(() => {});
-    mine.started = hearing(mine).then(open => {
-      if (!open || session !== mine) return false;
-      mine.phase = 'listening';
-      changed();
-      // One is open: the list is true now (a button greyed for none is lit again).
-      if (microphones && !microphones.length) void countMicrophones();
-      return true;
-    });
-    return mine.started;
-  }
-  /**
-   * Another take looked at while it listens (`about`, null for none): the piece said so far is cut (cut), the next
-   * one is said of that take. The same take told again: its words as they are now (its label), nothing cut.
-   */
-  function contextAtelier(about) {
-    const mine = session?.where === ATELIER ? session : null;
-    if (!mine || mine.phase === 'writing') return;
-    const next = taken(about),
-      same = keyOf(next) === keyOf(mine.told);
-    mine.told = next;
-    if (same) {
-      if (next) mine.piece.about = next;
-      return;
-    }
-    cut(mine, next);
-    changed();
-  }
-  /** A piece of sound heard: in the piece of the take looked at, cut at the length the server takes. */
-  function overheard(mine, data) {
-    const level = Number(data.level) || 0,
-      piece = mine.piece;
-    piece.chunks.push(data.samples);
-    piece.samples += data.samples.length;
-    piece.loudest = Math.max(piece.loudest, level);
-    mine.heard += data.samples.length;
-    mine.loudest = Math.max(mine.loudest, level);
-    mine.levels.push(level);
-    if (mine.levels.length > WAVE) mine.levels.splice(0, mine.levels.length - WAVE);
-    // As long as the server takes (two minutes): written now, and it goes on, said of the same take.
-    if (piece.samples / mine.rate >= longest()) cut(mine, piece.about);
-  }
-  /**
-   * A piece ends (another take looked at, the length the server takes, the sending): long and loud enough, it is
-   * written at once, behind those before it. Too short or silent, it is let go, and its take goes to the next piece
-   * when that one has none (a take clicked, then nothing looked at: what follows is said of it). `next`: the take of
-   * the next piece.
-   */
-  function cut(mine, next) {
-    const piece = mine.piece;
-    mine.piece = { about: next, chunks: [], samples: 0, loudest: 0 };
-    if (piece.samples / mine.rate >= SHORTEST && piece.loudest >= QUIET) mine.parts.push(written(mine, piece));
-    else if (!next) mine.piece.about = piece.about;
-  }
-  /** The words of a piece, asked of the server at once: '' for none, null when they failed (said) or were let go. */
-  function written(mine, piece) {
-    const controller = new AbortController();
-    let sound = joined(piece.chunks, piece.samples);
-    mine.controllers.add(controller);
-    const words = (async () => {
-      try {
-        const posted = wavOf(await resampled(sound, mine.rate, page.OfflineAudioContext));
-        sound = null;
-        controller.signal.throwIfAborted();
-        const response = await api('dictation/transcribe', posted, {
-          raw: true,
-          headers: { 'Content-Type': 'audio/wav' },
-          signal: controller.signal,
-        });
-        return String((await response.json())?.text ?? '').trim();
-      } catch (error) {
-        if (session === mine && !controller.signal.aborted) failed(mine, error);
-        return null;
-      } finally {
-        mine.controllers.delete(controller);
-      }
-    })();
-    return { about: piece.about, words };
-  }
-  /** A piece that could not be written: said at once, each reason once (a server that fails fails each piece). */
-  function failed(mine, error) {
-    const reason = error?.message || String(error);
-    if (mine.failures.has(reason)) return;
-    mine.failures.add(reason);
-    notice(reason);
-  }
-  /**
-   * Its microphone stopped by itself while it listens (unplugged): what was said is written at once, and it waits for
-   * its sending (or its bin), hearing nothing more.
-   */
-  function unplugged(mine) {
-    notice(STOPPED);
-    cut(mine, mine.piece.about);
-    stopSound(mine);
-    mine.levels = [];
-    changed();
-  }
-  /**
-   * Its button clicked again: the listening ends, its last piece is written, all its words are waited for and handed
-   * back, { seconds, parts: [{ context, text }] }: how long it listened, and what was said of each take in the order
-   * it was said (no part empty, those of one take said in a row put together). Null when it hands back nothing (said,
-   * unless nothing was said at all) or was let go meanwhile; while its microphone opens, it is let go.
-   */
-  function sendAtelier() {
-    const mine = session?.where === ATELIER ? session : null;
-    if (!mine) return Promise.resolve(null);
-    if (mine.phase === 'starting') {
-      cancelAtelier();
-      return Promise.resolve(null);
-    }
-    mine.sending ??= gathered(mine);
-    return mine.sending;
-  }
-  async function gathered(mine) {
-    mine.phase = 'writing';
-    changed();
-    // What the worklet still holds, then the microphone is let go.
-    await drained(mine);
-    stopSound(mine);
-    if (session !== mine) return null;
-    cut(mine, null);
-    const texts = await Promise.all(mine.parts.map(part => part.words));
-    if (session !== mine) return null;
-    end(mine);
-    const parts = [];
-    mine.parts.forEach(({ about }, index) => {
-      const text = texts[index],
-        last = parts.at(-1);
-      if (!text) return;
-      // Said of the same take in a row (cut at the server's length, another take passed over in silence): one part.
-      if (last && keyOf(last.context) === keyOf(about)) last.text += ' ' + text;
-      else parts.push({ context: about, text });
-    });
-    if (parts.length) return { seconds: Math.round((mine.heard / mine.rate) * 10) / 10, parts };
-    if (!mine.parts.length) {
-      // Nothing said (a click and its second click): nothing to say either.
-      if (mine.heard / mine.rate >= SHORTEST) notice(mine.loudest < QUIET ? SILENT : NOTHING);
-    } else notice(texts.every(text => text === null) ? LOST : NOTHING);
-    return null;
-  }
-  /** Its bin: the listening ends, every word asked is let go, nothing is handed back. */
-  function cancelAtelier() {
-    const mine = session?.where === ATELIER ? session : null;
-    if (!mine) return;
-    for (const controller of mine.controllers) controller.abort();
-    stopSound(mine);
-    end(mine);
   }
 
   // ------------------------------------------------------------------ the strip
@@ -1026,8 +807,6 @@ export function setupDictation({ api, icon, notice = () => {}, page = globalThis
    * it. Its place gone during « Transcription… », Échap took the words away, and the menu it was pressed for stayed.
    */
   function escapable(mine) {
-    // (0.6.602) Never the atelier's dictation: Échap closes what one looks at while it listens; its bin lets it go.
-    if (mine.where === ATELIER) return false;
     const open = document?.querySelector?.('dialog:modal');
     if (open && !open.contains(mine.strip ?? mine.field)) return false;
     return mine.phase === 'starting' || Boolean(mine.strip?.isConnected && mine.strip.getClientRects?.().length);
@@ -1042,8 +821,7 @@ export function setupDictation({ api, icon, notice = () => {}, page = globalThis
       }
       if (!event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || event.repeat) return;
       if (String(event.key).toLowerCase() !== 'm') return;
-      // (0.6.602) The atelier's dictation ends by its own button: Ctrl+M in a box says that a dictation is under way.
-      const where = (session?.where === ATELIER ? null : session?.where) ?? placeOfKeys(event.target);
+      const where = session?.where ?? placeOfKeys(event.target);
       if (!where) return;
       event.preventDefault();
       event.stopPropagation();
@@ -1062,7 +840,7 @@ export function setupDictation({ api, icon, notice = () => {}, page = globalThis
     finish,
     cancel,
     repaint: paintAll,
-    /** Whether a dictation listens or writes (in `where`, or anywhere). (0.6.602) 'atelier': the atelier's. */
+    /** Whether a dictation listens or writes (in `where`, or anywhere). */
     busy: where => Boolean(session && (!where || session.where === where)),
     sendAfter,
     /** (0.6.514) What the arrow of `where` does now, in its bubble: '' when no dictation is there. */
@@ -1072,34 +850,12 @@ export function setupDictation({ api, icon, notice = () => {}, page = globalThis
       return mine.armed ? SEND_ARMED : mine.phase === 'writing' ? SEND_LATER : SEND_NOW;
     },
     /**
-     * Follows the dictation: called when it begins, writes, ends. (0.6.602) The atelier's too, and when a take looked
-     * at cuts its piece; not at each level heard (atelier.levels, read as often as its wave is drawn).
+     * Follows the dictation: called when it begins, writes, ends; not at each level heard.
      */
     watch: watcher => {
       watchers.add(watcher);
       return () => watchers.delete(watcher);
     },
     status: () => status,
-    /**
-     * (0.6.602) The dictation of the atelier (app.js: its button beside the pill of the conversation), written in no
-     * box: `start(context)`, then `context(context)` at each take looked at ({ key, label, … }, null for none);
-     * `send()` → { seconds, parts: [{ context, text }] } or null; `cancel()`, its bin. `state()`: 'idle', 'starting',
-     * 'listening' or 'writing' (sent, its words on their way); `levels()`: how loud its last 24 pieces were (0 to 1,
-     * the last at the end), for its wave; (0.6.937) `seconds()`: how long it has heard, for its time in the bar;
-     * `why()`: why it cannot start now, '' when it can.
-     */
-    atelier: {
-      start: startAtelier,
-      context: contextAtelier,
-      send: sendAtelier,
-      cancel: cancelAtelier,
-      state: () => (session?.where === ATELIER ? session.phase : 'idle'),
-      levels: () => {
-        const heard = session?.where === ATELIER ? session.levels : [];
-        return Array.from({ length: WAVE }, (_, index) => loudness(heard[heard.length - WAVE + index] ?? 0));
-      },
-      seconds: () => (session?.where === ATELIER && session.rate ? session.heard / session.rate : 0),
-      why: () => why({ where: ATELIER }),
-    },
   };
 }

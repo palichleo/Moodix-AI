@@ -129,7 +129,7 @@ async function settingsUI({
     // (0.6.790) The mark of a line just added goes after a moment: never here.
     setTimeout: () => 0,
     crypto: { randomUUID: () => '11111111-1111-4111-8111-111111111111' },
-    setupProjectNavigation: () => ({ render() {}, sync() {}, refresh: async () => {}, useArchives() {}, takesChanged() {} }),
+    setupProjectNavigation: () => ({ render() {}, sync() {}, refresh: async () => {}, takesChanged() {} }),
     setupGenerationUI: () => ({ clear() {}, restore() {}, held() {} }),
     // (0.6.474) The words of the card held, and the bubble of « Libérer le GPU », in the Chat as in the Studio.
     HELD_TIP,
@@ -147,11 +147,8 @@ async function settingsUI({
     lookedSent: (looked, now, studioScreen = null) => ({ screen: studioScreen, before: null }),
     sameLook: (a, b) => a === b,
     markTakes: body => body,
-    dictatedText: () => '',
     takeMark: () => '',
     DONE_MS: 1000,
-    TIP: '',
-    TIP_KEY: 'moodix.dictation.atelierTip',
     setupCompris: () => ({ element: $('compris'), update() {}, state: 'waiting' }),
     setupRemarks: () => ({ element: $('remarks'), answer() {} }),
     setupChoice: () => ({ element: $('choice'), answer() {} }),
