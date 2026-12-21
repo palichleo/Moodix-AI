@@ -24,16 +24,20 @@ use moodix_outils::{Accord, Contexte, Demande, Rendu, plan};
 use moodix_store::etapes::Genre;
 use moodix_store::reglages::{self, Cle};
 
+/// Une demande d'accord en route vers la conduite qui la décide : la demande, le sous-agent qui la fait (son nom ;
+/// rien : la conversation elle-même), et où rendre la réponse.
+pub(super) type DemandeDAccord = (Demande, Option<String>, oneshot::Sender<bool>);
+
 /// L'accord qu'un outil demande, passé à la conduite qui le décide : la règle, puis la page.
 struct ParLaConduite {
-    envoi: mpsc::UnboundedSender<(Demande, oneshot::Sender<bool>)>,
+    envoi: mpsc::UnboundedSender<DemandeDAccord>,
 }
 
 impl Accord for ParLaConduite {
     fn demander<'a>(&'a self, demande: &'a Demande) -> BoxFuture<'a, bool> {
         Box::pin(async move {
             let (retour, recu) = oneshot::channel();
-            if self.envoi.send((demande.clone(), retour)).is_err() {
+            if self.envoi.send((demande.clone(), None, retour)).is_err() {
                 return false;
             }
             recu.await.unwrap_or(false)
@@ -49,6 +53,28 @@ impl Conduite {
         };
         let annulation = self.vivant.annulation.clone();
         let mut images: Vec<Value> = Vec::new();
+        // Les demandes d'accord de cette réponse : celles de ses outils, et celles que ses sous-agents relaient.
+        let (envoi, mut demandes) = mpsc::unbounded_channel::<DemandeDAccord>();
+        // Les sous-agents de cette réponse travaillent ensemble : tous lancés d'abord, chaque appel attend le sien.
+        // Ceux qui restent quand la réponse s'arrête en route s'arrêtent avec elle.
+        let fin_des_appels = moodix_core::Annulation::new();
+        let _garde = super::sous_agents::ArretALaFin(fin_des_appels.clone());
+        let mut prelances = std::collections::HashMap::new();
+        if self.famille.is_none() {
+            for (appel, ecrit) in appels.iter().zip(ecrits) {
+                let id = appel["id"].as_str().unwrap_or_default().to_string();
+                if appel.pointer("/function/name").and_then(Value::as_str) == Some(moodix_outils::sous_agent::NOM)
+                    && let Ok(lus) = moodix_outils::arguments::lire(ecrit)
+                    && let Ok(demande) = moodix_outils::sous_agent::lire(&Value::Object(lus))
+                {
+                    let lanceur = std::sync::Arc::new(self.lanceur(&id, &envoi, &fin_des_appels, None));
+                    let tache = tokio::spawn(async move {
+                        moodix_outils::sous_agent::Lanceur::lancer(lanceur.as_ref(), &demande).await
+                    });
+                    prelances.insert(id, tache);
+                }
+            }
+        }
         for (appel, ecrit) in appels.iter().zip(ecrits) {
             let id = appel["id"].as_str().unwrap_or_default().to_string();
             let outil = appel
@@ -75,12 +101,17 @@ impl Conduite {
                 outil: outil.to_string(),
             };
             self.ecrire(EtatTour::Effet, Some(&effet), true).await?;
-            let (envoi, mut demandes) = mpsc::unbounded_channel();
-            let accord = ParLaConduite { envoi };
+            let accord = ParLaConduite { envoi: envoi.clone() };
+            // Un appel de la conversation principale peut lancer un sous-agent (une seule profondeur) : lancé plus haut
+            // avec les autres de la réponse, il est attendu ici.
+            let lanceur = self
+                .famille
+                .is_none()
+                .then(|| self.lanceur(&id, &envoi, &fin_des_appels, prelances.remove(&id)));
             let contexte = Contexte {
                 accord: &accord,
                 annulation: &annulation,
-                lanceur: None,
+                lanceur: lanceur.as_ref().map(|l| l as &dyn moodix_outils::sous_agent::Lanceur),
             };
             let fait = {
                 let en_cours = boite.appeler(outil, ecrit, &contexte);
@@ -88,9 +119,22 @@ impl Conduite {
                 loop {
                     tokio::select! {
                         fait = &mut en_cours => break fait,
-                        Some((demande, retour)) = demandes.recv() => {
-                            let accorde = self.accord(&effet, &demande).await?;
-                            let _ = retour.send(accorde);
+                        Some((demande, qui, retour)) = demandes.recv() => {
+                            match self.famille.as_ref().and_then(|f| f.accords.clone().map(|a| (a, f.nom.clone()))) {
+                                // Un sous-agent : sa demande va à la conversation principale, qui la pose avec son nom
+                                // (`explore` refuse d'abord tout ce qui ne fait pas que lire).
+                                Some((principale, nom)) => {
+                                    if self.refuse_par_le_genre(&demande) {
+                                        let _ = retour.send(false);
+                                    } else if let Err(renvoi) = principale.send((demande, Some(nom), retour)) {
+                                        let _ = renvoi.0.2.send(false);
+                                    }
+                                }
+                                None => {
+                                    let accorde = self.accord(&effet, &demande, qui.as_deref()).await?;
+                                    let _ = retour.send(accorde);
+                                }
+                            }
                         }
                     }
                 }
@@ -132,7 +176,41 @@ impl Conduite {
 
     /// Ce que devient la demande d'accord d'un outil : la règle d'abord, puis l'utilisateur. Une erreur de lecture
     /// de la base vaut un refus.
-    async fn accord(&mut self, effet: &Effet, demande: &Demande) -> Result<bool, Arret> {
+    /// Un sous-agent `explore` ne fait que lire : toute autre commande, toute écriture, est refusée sans rien demander.
+    fn refuse_par_le_genre(&self, demande: &Demande) -> bool {
+        self.famille
+            .as_ref()
+            .is_some_and(|f| f.genre == moodix_outils::sous_agent::Genre::Explore)
+            && !(demande.genre == moodix_outils::accord::Genre::Commande && demande.lecture_seule)
+    }
+
+    /// Le lanceur d'un appel `task` de la conversation principale : ses accords passent par `envoi`, il s'arrête avec
+    /// la réponse ou à la fin de ses appels ; `prelance` : déjà lancé avec les autres de la réponse.
+    fn lanceur(
+        &self,
+        appel: &str,
+        envoi: &mpsc::UnboundedSender<DemandeDAccord>,
+        fin: &moodix_core::Annulation,
+        prelance: Option<tokio::task::JoinHandle<Result<String, moodix_outils::outil::Echec>>>,
+    ) -> super::sous_agents::LanceurDuTour {
+        super::sous_agents::LanceurDuTour {
+            services: self.services.clone(),
+            vivants: self.vivants.clone(),
+            suivis: self.suivis.clone(),
+            conversation: self.vivant.conversation.clone(),
+            projet: self.projet.clone(),
+            demande: self.donnees().demande,
+            historique: self.historique,
+            reponses: self.reponses_du_tour.clone(),
+            annulation: self.vivant.annulation.clone(),
+            fin: fin.clone(),
+            accords: envoi.clone(),
+            appel: appel.to_string(),
+            prelance: std::sync::Mutex::new(prelance),
+        }
+    }
+
+    async fn accord(&mut self, effet: &Effet, demande: &Demande, qui: Option<&str>) -> Result<bool, Arret> {
         let projet = self.projet.clone();
         let lu = self
             .services
@@ -151,22 +229,38 @@ impl Conduite {
                 return Ok(false);
             }
         };
+        if self.refuse_par_le_genre(demande) {
+            return Ok(false);
+        }
         match accords::decider(Reglage::lu(reglage.as_ref()), demande, &retenus) {
             Decision::Accorde => Ok(true),
             Decision::Refuse => Ok(false),
-            Decision::Demander(question) => self.demander_l_accord(effet, demande, question).await,
+            Decision::Demander(question) => self.demander_l_accord(effet, demande, question, qui).await,
         }
     }
 
     /// La demande posée à l'utilisateur, le tour en attente jusqu'à sa réponse. Arrêté : refusé (l'appel est ensuite
     /// dit arrêté).
-    async fn demander_l_accord(&mut self, effet: &Effet, demande: &Demande, question: Question) -> Result<bool, Arret> {
+    async fn demander_l_accord(
+        &mut self,
+        effet: &Effet,
+        demande: &Demande,
+        question: Question,
+        qui: Option<&str>,
+    ) -> Result<bool, Arret> {
         let id = uuid::Uuid::new_v4().to_string();
         self.vivant.etape_commence(Genre::Attend, &question.detail);
         self.changer(|d| {
             d.attente = Some(Attente::Accord {
                 appel: effet.appel().to_string(),
-                demande: question.json(&id, &demande.outil),
+                demande: {
+                    // Demandé par un sous-agent : son nom, que la zone dit devant la question.
+                    let mut json = question.json(&id, &demande.outil);
+                    if let (Some(qui), Some(objet)) = (qui, json.as_object_mut()) {
+                        objet.insert("qui".into(), json!(qui));
+                    }
+                    json
+                },
             });
         });
         self.ecrire(EtatTour::Attente, Some(effet), false).await?;
@@ -216,7 +310,15 @@ impl Conduite {
             return;
         }
         match self.services.modeles.agent(&self.projet).await {
-            Ok(boite) => self.agent = boite.map(std::sync::Arc::new),
+            // La conversation principale lance des sous-agents ; un sous-agent n'a que les outils de son genre.
+            Ok(boite) => {
+                self.agent = boite
+                    .map(|boite| match &self.famille {
+                        Some(famille) => super::sous_agents::boite_du_genre(boite, famille.genre),
+                        None => moodix_outils::avec_les_sous_agents(boite),
+                    })
+                    .map(std::sync::Arc::new)
+            }
             Err(probleme) => tracing::warn!("Outils d'agent non donnés : {probleme}"),
         }
     }

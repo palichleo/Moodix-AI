@@ -1140,7 +1140,10 @@ async fn apres_une_creation_ratee_l_agent_garde_ses_outils_et_perd_ceux_de_la_cr
     let (monde, avant, apres) = apres_une_creation_ratee(true).await;
     assert!(avant.iter().any(|nom| nom == "create_image"), "{avant:?}");
     assert!(avant.iter().any(|nom| nom == "shell"), "{avant:?}");
-    assert_eq!(apres, ["read", "glob", "grep", "edit", "write", "shell", "todowrite"]);
+    assert_eq!(
+        apres,
+        ["read", "glob", "grep", "edit", "write", "shell", "todowrite", "task"]
+    );
     // La note dit que les outils de création sont partis et que les autres restent, jamais « aucun outil ».
     let note = note_de_l_echec(&monde);
     assert_eq!(note, moodix_agent::textes::consignes().echec_agent);
@@ -1966,7 +1969,7 @@ async fn un_outil_inconnu_rend_l_erreur_exacte_au_modele_qui_se_corrige_et_la_re
     assert_eq!(fini["texte"], "Il dit bonjour.");
     assert_eq!(
         note_interne_relue(&monde, 1),
-        "Error: the tool \"lire_fichier\" does not exist; this call was not run. Available tools: read, glob, grep, edit, write, shell, todowrite."
+        "Error: the tool \"lire_fichier\" does not exist; this call was not run. Available tools: read, glob, grep, edit, write, shell, todowrite, task."
     );
     assert_eq!(resultats_relus(&monde, 2), ["1: bonjour\n\n(End - 1 lines in total)"]);
     // La conversation s'enregistre : l'appel inconnu n'y est pas gardé comme un appel, la frise ne dit que la lecture.
@@ -2308,4 +2311,215 @@ async fn refuse_encore_apres_trois_essais_le_tour_s_arrete_et_le_dit() {
     assert_eq!(monde.modele.recus.lock().unwrap().len(), 4);
     assert_eq!(monde.modele.trops.load(std::sync::atomic::Ordering::SeqCst), 4);
     assert!(fini["fin"]["erreur"].as_str().is_some_and(|e| !e.is_empty()), "{fini}");
+}
+
+/// Un appel `task` du modèle de la conversation principale.
+fn task(genre: &str, prompt: &str) -> Vec<Value> {
+    vec![
+        appels(&[(
+            "task",
+            json!({"description": "Trouver les exports", "prompt": prompt, "subagent_type": genre}),
+        )]),
+        fin("tool_calls"),
+    ]
+}
+
+/// Les noms des outils de la demande `rang`.
+fn outils_de(monde: &Monde, rang: usize) -> Vec<String> {
+    outils_offerts(monde, rang)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn un_sous_agent_explore_travaille_puis_son_rapport_revient_dans_la_meme_reponse() {
+    let monde = monde(vec![
+        task("explore", "Trouve les fichiers .txt."),
+        vec![appels(&[("glob", json!({"pattern": "*.txt"}))]), fin("tool_calls")],
+        vec![texte("Deux fichiers : a.txt et b.txt."), fin("stop")],
+        vec![texte("Le sous-agent a trouvé a.txt et b.txt."), fin("stop")],
+    ]);
+    ecrire_les_fichiers(&monde, &["a.txt", "b.txt"]);
+    let fini = un_tour(&monde, "Où sont les fichiers texte ?").await;
+    assert_eq!(fini["texte"], "Le sous-agent a trouvé a.txt et b.txt.");
+    assert_eq!(fini["fin"]["complet"], true);
+    let recus = monde.modele.recus.lock().unwrap().clone();
+    assert_eq!(recus.len(), 4);
+    // La conversation principale a l'outil ; le sous-agent, ceux de son genre seulement, jamais de création.
+    assert!(outils_de(&monde, 0).iter().any(|o| o == "task"));
+    assert_eq!(outils_de(&monde, 1), ["read", "glob", "grep", "shell"]);
+    let premier = recus[1]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["role"] == "user")
+        .unwrap()["content"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(
+        premier,
+        "You are a subagent spawned by another session.\nTrouve les fichiers .txt."
+    );
+    // Son rapport est le résultat de l'appel, lu par la réponse suivante de la conversation principale.
+    let rapport = resultats_relus(&monde, 3).pop().unwrap();
+    assert!(rapport.starts_with("<task id=\""), "{rapport}");
+    assert!(rapport.contains("state=\"completed\""), "{rapport}");
+    assert!(
+        rapport.contains("<task_result>\nDeux fichiers : a.txt et b.txt.\n</task_result>"),
+        "{rapport}"
+    );
+    // Sa conversation est celle d'un sous-agent : rattachée, jamais listée.
+    let id = rapport.split('"').nth(1).unwrap().to_string();
+    let parente = monde
+        .services
+        .base
+        .faire({
+            let id = id.clone();
+            move |c| moodix_store::sous_agents::parente(c, &id)
+        })
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(parente.parent, CONVERSATION);
+    let liste = monde
+        .services
+        .base
+        .faire(|c| moodix_store::conversations::liste(c))
+        .await
+        .unwrap();
+    assert_eq!(
+        liste.iter().filter_map(|c| c["id"].as_str()).collect::<Vec<_>>(),
+        [CONVERSATION]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn un_sous_agent_explore_ne_peut_pas_ecrire_et_rien_n_est_demande() {
+    let monde = monde(vec![
+        task("explore", "Crée un fichier."),
+        vec![
+            appels(&[("shell", json!({"command": "echo a > fait.txt"}))]),
+            fin("tool_calls"),
+        ],
+        vec![texte("Je ne peux pas écrire."), fin("stop")],
+        vec![texte("Il n'a rien écrit."), fin("stop")],
+    ]);
+    let fini = un_tour(&monde, "Essaie d'écrire.").await;
+    assert_eq!(fini["texte"], "Il n'a rien écrit.");
+    assert!(!monde.workspace.path().join("fait.txt").exists());
+    // La commande a été refusée au sous-agent, sans attendre un accord.
+    assert!(
+        resultats_relus(&monde, 2)[0].contains("rror"),
+        "{:?}",
+        resultats_relus(&monde, 2)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn arreter_la_conversation_principale_arrete_son_sous_agent() {
+    let monde = monde(vec![
+        task("general", "Un long travail."),
+        vec![attendre(), texte("Jamais."), fin("stop")],
+    ]);
+    let tour = monde.boucle.commencer(nouveau("Délègue.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    attendre_la_demande(&monde, 1).await;
+    monde.boucle.arreter(&tour).await.unwrap();
+    monde.modele.porte.notify_one();
+    attendre_l_etat(&monde.boucle, &tour, "interrompu").await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(monde.modele.recus.lock().unwrap().len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn agent_eteint_l_outil_des_sous_agents_n_est_jamais_offert() {
+    let monde = monde_avec(
+        vec![vec![texte("Bonjour."), fin("stop")]],
+        Vec::new(),
+        Arc::new(SansCreations),
+        false,
+    );
+    un_tour(&monde, "Bonjour.").await;
+    assert!(!outils_de(&monde, 0).iter().any(|o| o == "task"));
+}
+
+/// Les conversations de sous-agents de la conversation principale.
+async fn sous_agents(monde: &Monde) -> Vec<String> {
+    monde
+        .services
+        .base
+        .faire(|c| moodix_store::sous_agents::enfants(c, CONVERSATION))
+        .await
+        .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn deux_sous_agents_d_une_meme_reponse_partent_ensemble_et_leurs_rapports_reviennent_ensemble() {
+    let deux = |a: &str, b: &str| {
+        vec![
+            appels(&[
+                (
+                    "task",
+                    json!({"description": a, "prompt": "Cherche.", "subagent_type": "explore"}),
+                ),
+                (
+                    "task",
+                    json!({"description": b, "prompt": "Cherche aussi.", "subagent_type": "explore"}),
+                ),
+            ]),
+            fin("tool_calls"),
+        ]
+    };
+    let monde = monde(vec![
+        deux("Premier", "Second"),
+        vec![attendre(), texte("Rapport."), fin("stop")],
+        vec![texte("Rapport."), fin("stop")],
+        vec![texte("Les deux ont répondu."), fin("stop")],
+    ]);
+    let tour = monde.boucle.commencer(nouveau("Cherche en deux.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    attendre_la_demande(&monde, 1).await;
+    // Le premier répond encore : le second est déjà lancé (sa conversation existe).
+    for _ in 0..200 {
+        if sous_agents(&monde).await.len() == 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(sous_agents(&monde).await.len(), 2);
+    monde.modele.porte.notify_one();
+    let fini = attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    assert_eq!(fini["texte"], "Les deux ont répondu.");
+    let rapports = resultats_relus(&monde, 3);
+    assert_eq!(rapports.len(), 2);
+    assert!(
+        rapports
+            .iter()
+            .all(|r| r.contains("<task_result>\nRapport.\n</task_result>")),
+        "{rapports:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn l_accord_d_un_sous_agent_se_demande_dans_la_conversation_principale_avec_son_nom() {
+    let monde = monde(vec![
+        task("general", "Écris fait.txt."),
+        vec![appels(&[("shell", json!({"command": COMMANDE}))]), fin("tool_calls")],
+        vec![texte("Écrit."), fin("stop")],
+        vec![texte("Le sous-agent a écrit fait.txt."), fin("stop")],
+    ]);
+    let tour = monde.boucle.commencer(nouveau("Délègue l'écriture.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (vue, id) = attendre_l_accord(&monde, &tour).await;
+    assert_eq!(vue["attente"]["qui"], "Trouver les exports");
+    assert_eq!(vue["attente"]["detail"], COMMANDE);
+    repondre(&monde, &tour, &id, Choix::Autoriser).await.unwrap();
+    let fini = attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    assert_eq!(fini["texte"], "Le sous-agent a écrit fait.txt.");
+    assert!(monde.workspace.path().join("fait.txt").exists());
 }

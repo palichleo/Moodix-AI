@@ -144,7 +144,7 @@ pub(super) async fn relancer(
     let mut ids: Vec<i64> = pris.iter().map(|a| a.id).collect();
     ids.push(derniere.id);
     let boite = DeLaBoite { avant: pris, ids };
-    if let Err(probleme) = super::commencer_avec(services, nouveau, vivants, suivis, Some(boite)).await {
+    if let Err(probleme) = super::commencer_avec(services, nouveau, vivants, suivis, Some(boite), None).await {
         tracing::warn!("Réponse suivante non lancée : {probleme}");
     }
 }

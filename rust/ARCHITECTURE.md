@@ -313,6 +313,22 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   place : Entrée garde, Échap annule) et Retirer. `livres` : la pastille s'en va, le message rejoint la conversation
   au-dessus du bloc qui suit. Une réponse finie avec des messages en attente : la page suit celle qu'ils lancent
   (`suivreLaSuite`, `followServerTurn`). Contrôle d'interface : `messageEnAttente` (réponse imitée).
+- Les sous-agents (21/12, sous-agents-plan.md, option A ; `moodix-outils/src/sous_agent.rs`,
+  `moodix-boucle/src/conduite/sous_agents.rs`, base au format 5) : l'Agent allumé, la conversation principale reçoit
+  l'outil `task` (texte de l'ancien `task` d'OpenCode, genres `explore` et `general`). Un appel lance un tour dans une
+  conversation neuve, rattachée (`parent`, `appel`), cachée des listes ; Moodix attend sa fin (la réponse
+  principale reste ouverte, « Arrêter » l'arrête aussi), puis rend `<task id=… state=…><task_result>…` comme résultat.
+  `task_id` reprend un sous-agent fini de la même conversation. Le sous-agent : les outils de son genre seulement
+  (`explore` : lire, chercher, et une commande seulement si elle ne fait que lire, tout le reste refusé sans rien
+  demander), jamais la création ni `task` (une profondeur), le même modèle, la même réflexion, les mêmes accords
+  retenus ; le compte des réponses du message est partagé (« Continuer ? »). Un rapport de `task` n'est jamais effacé
+  par l'allègement (le relire voudrait tout relancer). Les `task` d'une même réponse sont tous lancés avant que ses
+  appels ne se suivent (ils travaillent ensemble, autant que les cases du modèle le permettent ; ce qui reste quand la
+  réponse s'arrête en route s'arrête avec elle, `ArretALaFin`). Les demandes d'accord d'un sous-agent passent par le
+  canal de la réponse principale (`DemandeDAccord`) : posées dans sa zone, une à la fois, avec son nom (`qui`),
+  répondues comme les autres ; `explore` refuse avant. Clé de cache : aucune n'est envoyée (Claude : `cache_control`
+  sans clé ; les autres, rien), chaque sous-agent a son propre début de conversation. Après un redémarrage, rien
+  n'est relancé : sous-agents et réponse principale finissent interrompus, comme tout tour.
 
 Ce que l'étape 6 a décidé en le codant (`moodix-boucle`, `routes/tours.rs`) :
 - `POST /api/tours` reçoit `{conversationId, project, message, copies, screen, lookedBefore, inStudio, thinking,

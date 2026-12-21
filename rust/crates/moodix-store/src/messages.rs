@@ -35,7 +35,7 @@ pub const OUTILS: &[&str] = &[
 ];
 
 /// Les outils d'agent (`moodix-outils`) qu'une conversation enregistrée peut nommer aussi.
-pub const OUTILS_D_AGENT: &[&str] = &["read", "glob", "grep", "edit", "write", "shell"];
+pub const OUTILS_D_AGENT: &[&str] = &["read", "glob", "grep", "edit", "write", "shell", "task"];
 
 /// Le plan de travail du modèle (`moodix_outils::plan`), qu'une conversation enregistrée peut nommer quelle que soit
 /// la capacité qui l'a offert.

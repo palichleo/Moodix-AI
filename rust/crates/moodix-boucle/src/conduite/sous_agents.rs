@@ -1,0 +1,182 @@
+//! Les sous-agents dans la boucle (sous-agents-plan.md, option A) : le modèle de la conversation principale appelle
+//! `task` ; Moodix lance un sous-agent dans une conversation à lui (rattachée à la principale, cachée des listes),
+//! attend sa fin en tenant la réponse principale ouverte, puis rend son rapport comme le résultat de l'appel. Le
+//! sous-agent a le même modèle, la même réflexion, le même Workspace, les mêmes accords retenus, jamais plus de
+//! droits ; il partage le compte des réponses du message (« Continuer ? ») et s'arrête avec la réponse principale.
+//! Une seule profondeur : un sous-agent ne lance pas de sous-agent.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use futures_util::future::BoxFuture;
+use serde_json::{Map, json};
+use tokio::sync::Mutex as MutexAsync;
+use tokio::sync::mpsc;
+
+use super::agent::DemandeDAccord;
+use super::reponses::Reponses;
+use super::{Commence, Nouveau, Services, Suivis, Vivant, commencer_avec};
+use crate::tour::DemandeDuTour;
+use moodix_core::Annulation;
+use moodix_outils::Boite;
+use moodix_outils::outil::Echec;
+use moodix_outils::sous_agent::{self, DEBUT, Demande, Fin, Genre, Lanceur, rendu};
+
+/// Le temps entre deux regards sur un sous-agent qui travaille.
+const REGARD: Duration = Duration::from_millis(100);
+
+/// Ce qu'une conduite de sous-agent sait de sa famille.
+#[derive(Clone)]
+pub struct Famille {
+    /// La conversation principale, et l'appel `task` qui l'a lancé.
+    pub parent: String,
+    pub appel: String,
+    pub genre: Genre,
+    /// Son nom montré (la `description` de l'appel).
+    pub nom: String,
+    /// Le compte des réponses du message, partagé avec la conversation principale.
+    pub reponses: Arc<Reponses>,
+    /// Où passent ses demandes d'accord : la conversation principale les pose dans sa zone, avec son nom.
+    pub accords: Option<mpsc::UnboundedSender<DemandeDAccord>>,
+}
+
+/// Arrête ce qui reste des sous-agents d'une réponse quand ses appels finissent, même en route.
+pub struct ArretALaFin(pub Annulation);
+
+impl Drop for ArretALaFin {
+    fn drop(&mut self) {
+        self.0.annuler();
+    }
+}
+
+/// La boîte d'outils d'un sous-agent : ceux de son genre, avec les consignes de l'agent (et celles d'`explore`).
+pub fn boite_du_genre(boite: Boite, genre: Genre) -> Boite {
+    let consignes = match genre {
+        Genre::Explore => format!("{}\n\n{}", boite.consignes(), sous_agent::CONSIGNES_EXPLORE),
+        Genre::General => boite.consignes().to_string(),
+    };
+    boite.seulement(genre.outils()).avec_consignes(consignes)
+}
+
+/// Le lanceur d'un appel `task` de la conversation principale.
+pub struct LanceurDuTour {
+    pub services: Arc<Services>,
+    pub vivants: Arc<MutexAsync<Vec<Arc<Vivant>>>>,
+    pub suivis: Suivis,
+    /// La conversation principale : la sienne, son projet, ce que sa page avait demandé, son historique gardé.
+    pub conversation: String,
+    pub projet: String,
+    pub demande: DemandeDuTour,
+    pub historique: bool,
+    pub reponses: Arc<Reponses>,
+    /// L'arrêt de la réponse principale : il arrête ses sous-agents ; et la fin de ses appels.
+    pub annulation: Annulation,
+    pub fin: Annulation,
+    /// Les demandes d'accord de la réponse principale.
+    pub accords: mpsc::UnboundedSender<DemandeDAccord>,
+    pub appel: String,
+    /// Déjà lancé avec les autres sous-agents de la réponse : il n'y a qu'à l'attendre.
+    pub prelance: std::sync::Mutex<Option<tokio::task::JoinHandle<Result<String, Echec>>>>,
+}
+
+impl LanceurDuTour {
+    /// La conversation du sous-agent : celle de `task_id` (un sous-agent de cette conversation, à reprendre), ou une
+    /// neuve.
+    async fn conversation(&self, demande: &Demande) -> Result<String, Echec> {
+        let Some(id) = &demande.task_id else {
+            return Ok(uuid::Uuid::new_v4().to_string());
+        };
+        let lu = {
+            let id = id.clone();
+            self.services
+                .base
+                .faire(move |connexion| moodix_store::sous_agents::parente(connexion, &id))
+                .await
+        };
+        match lu {
+            Ok(Some(parente)) if parente.parent == self.conversation => Ok(id.clone()),
+            _ => Err(Echec::new(format!(
+                "Unknown task_id: {id} is not a subagent of this conversation. Leave task_id empty to start a new one."
+            ))),
+        }
+    }
+}
+
+impl Lanceur for LanceurDuTour {
+    fn lancer<'a>(&'a self, demande: &'a Demande) -> BoxFuture<'a, Result<String, Echec>> {
+        Box::pin(async move {
+            let prelance = self
+                .prelance
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take();
+            if let Some(prelance) = prelance {
+                return prelance
+                    .await
+                    .unwrap_or_else(|erreur| Err(Echec::new(erreur.to_string())));
+            }
+            let conversation = self.conversation(demande).await?;
+            let nouveau = Nouveau {
+                conversation: conversation.clone(),
+                projet: self.projet.clone(),
+                message: json!({"role": "user", "content": format!("{DEBUT}{}", demande.prompt)}),
+                copies: Map::new(),
+                demande: self.demande.clone(),
+                consignes: Some(String::new()),
+                revision: None,
+                historique: self.historique,
+                consignes_globales: String::new(),
+                regenerer: false,
+            };
+            let famille = Famille {
+                parent: self.conversation.clone(),
+                appel: self.appel.clone(),
+                genre: demande.genre,
+                nom: demande.description.clone(),
+                reponses: self.reponses.clone(),
+                accords: Some(self.accords.clone()),
+            };
+            let commence = commencer_avec(
+                self.services.clone(),
+                nouveau,
+                self.vivants.clone(),
+                self.suivis.clone(),
+                None,
+                Some(famille),
+            )
+            .await;
+            let vivant = match commence {
+                Ok(Commence::Tour(vivant)) => vivant,
+                Ok(Commence::EnAttente(_)) | Err(_) => {
+                    return Err(Echec::new(format!(
+                        "This subagent is still working: wait for its result before resuming it (task_id: {conversation})."
+                    )));
+                }
+            };
+            // Moodix attend sa fin ; la réponse principale arrêtée l'arrête.
+            loop {
+                if vivant.etat().fini() {
+                    break;
+                }
+                tokio::select! {
+                    () = tokio::time::sleep(REGARD) => {}
+                    () = self.annulation.annulee() => vivant.annulation.annuler(),
+                    () = self.fin.annulee() => vivant.annulation.annuler(),
+                }
+            }
+            let vue = vivant.vue();
+            let fin = match vue["etat"].as_str() {
+                Some("fini") => Fin::Fini(vue["texte"].as_str().unwrap_or_default().trim().to_string()),
+                Some("interrompu") => Fin::Arrete,
+                _ => Fin::Echec(
+                    vue["fin"]["erreur"]
+                        .as_str()
+                        .filter(|e| !e.is_empty())
+                        .unwrap_or("The subagent failed.")
+                        .to_string(),
+                ),
+            };
+            Ok(rendu(&conversation, &fin))
+        })
+    }
+}

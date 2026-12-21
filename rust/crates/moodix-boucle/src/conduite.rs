@@ -11,6 +11,7 @@ pub mod creation;
 mod pause;
 mod personnage;
 mod reponses;
+mod sous_agents;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -362,6 +363,10 @@ struct Conduite {
     compact_a_corriger: bool,
     /// Les messages de la boîte d'arrivée écrits dans la conversation : effacés de la boîte dans la même écriture.
     a_effacer: Vec<i64>,
+    /// Un sous-agent : sa conversation principale, son genre, son nom ; rien pour une conversation de l'utilisateur.
+    famille: Option<sous_agents::Famille>,
+    /// Les tours vivants du serveur : un sous-agent y prend sa place comme tout tour.
+    vivants: Arc<MutexAsync<Vec<Arc<Vivant>>>>,
 }
 
 /// Démarre un tour, ou met le message en attente quand une réponse tourne déjà dans sa conversation. Le message est
@@ -372,7 +377,7 @@ pub async fn commencer(
     vivants: Arc<MutexAsync<Vec<Arc<Vivant>>>>,
     suivis: Suivis,
 ) -> Result<Commence, Probleme> {
-    commencer_avec(services, nouveau, vivants, suivis, None).await
+    commencer_avec(services, nouveau, vivants, suivis, None, None).await
 }
 
 /// `commencer`, avec les messages déjà pris dans la boîte quand c'est elle qui lance la réponse (`boite`). Une réponse
@@ -383,8 +388,9 @@ fn commencer_avec(
     vivants: Arc<MutexAsync<Vec<Arc<Vivant>>>>,
     suivis: Suivis,
     boite: Option<arrivees::DeLaBoite>,
+    famille: Option<sous_agents::Famille>,
 ) -> BoxFuture<'static, Result<Commence, Probleme>> {
-    Box::pin(commencer_dedans(services, nouveau, vivants, suivis, boite))
+    Box::pin(commencer_dedans(services, nouveau, vivants, suivis, boite, famille))
 }
 
 async fn commencer_dedans(
@@ -393,7 +399,16 @@ async fn commencer_dedans(
     vivants: Arc<MutexAsync<Vec<Arc<Vivant>>>>,
     suivis: Suivis,
     boite: Option<arrivees::DeLaBoite>,
+    famille: Option<sous_agents::Famille>,
 ) -> Result<Commence, Probleme> {
+    if let Some(famille) = &famille {
+        tracing::info!(
+            "Sous-agent « {} » ({}) de la conversation {}",
+            famille.nom,
+            famille.genre.nom(),
+            famille.parent
+        );
+    }
     let mut gardes = vivants.lock().await;
     gardes.retain(|vivant| !vivant.etat().fini());
     // Un message sur une conversation dont la proposition attend « Générer » : elle est refusée, son tour finit,
@@ -454,7 +469,8 @@ async fn commencer_dedans(
             arrivees::remettre(&services, boite.ids).await;
             return Err(Probleme::new(Code::BoucleTourEnCours));
         }
-        if nouveau.regenerer {
+        // Régénérer attend la fin ; un sous-agent qui travaille encore ne se reprend pas.
+        if nouveau.regenerer || famille.is_some() {
             return Err(Probleme::new(Code::BoucleTourEnCours));
         }
         let conversation = nouveau.conversation.clone();
@@ -567,7 +583,11 @@ async fn commencer_dedans(
     let donnees = Donnees {
         projet: nouveau.projet.clone(),
         demande: nouveau.demande.clone(),
-        compteurs: Compteurs::default(),
+        // Un sous-agent n'a jamais les outils de création : ceux de l'agent seuls.
+        compteurs: Compteurs {
+            creations: famille.is_none(),
+            ..Compteurs::default()
+        },
         texte: String::new(),
         raisonnement: String::new(),
         note: String::new(),
@@ -611,7 +631,11 @@ async fn commencer_dedans(
         regardees: Vec::new(),
         apres_creation: false,
         agent: None,
-        reponses_du_tour: Arc::new(reponses::Reponses::new(services.modeles.passages_max())),
+        // Le compte des réponses du message : celui de la conversation principale pour un sous-agent.
+        reponses_du_tour: famille
+            .as_ref()
+            .map(|f| f.reponses.clone())
+            .unwrap_or_else(|| Arc::new(reponses::Reponses::new(services.modeles.passages_max()))),
         suivi: suivis.lire(&conversation),
         suivis: suivis.clone(),
         nettoyes: (0, 0),
@@ -621,6 +645,8 @@ async fn commencer_dedans(
         envoyes_depuis: None,
         compact_a_corriger: false,
         a_effacer: Vec::new(),
+        famille,
+        vivants: vivants.clone(),
     };
     // Le message et le tour écrits ensemble : le tour existe dès que le message est gardé.
     conduite.a_effacer = boite.ids;
@@ -872,6 +898,9 @@ impl Conduite {
         } else {
             Vec::new()
         };
+        // La conversation d'un sous-agent dit sa parenté dès qu'elle est écrite : jamais montrée seule.
+        let parente = self.famille.as_ref().map(|f| (f.parent.clone(), f.appel.clone()));
+        let sous_agent = parente.is_some();
         let ecrite = self
             .services
             .base
@@ -896,6 +925,9 @@ impl Conduite {
                     }
                     None => None,
                 };
+                if let (Some((parent, appel)), Some(_)) = (&parente, &resume) {
+                    moodix_store::sous_agents::poser(connexion, &ligne.conversation, parent, appel)?;
+                }
                 tours::ecrire(connexion, &ligne)?;
                 moodix_store::arrivees::effacer(connexion, &effaces)?;
                 Ok(resume)
@@ -911,8 +943,10 @@ impl Conduite {
                 .0 = etat;
         }
         let ecrite = ecrite?;
-        if let Some(resume) = ecrite {
+        if let Some(resume) = &ecrite {
             self.revision = resume.get("revision").and_then(Value::as_i64);
+        }
+        if let Some(resume) = ecrite.as_ref().filter(|_| !sous_agent) {
             self.services.fil.publier(
                 GenreEvenement::Conversation,
                 json!({"id": self.vivant.conversation, "revision": self.revision, "title": resume.get("title")}),
@@ -2287,6 +2321,8 @@ impl Boucle {
             envoyes_depuis: None,
             compact_a_corriger: false,
             a_effacer: Vec::new(),
+            famille: None,
+            vivants: self.vivants.clone(),
         };
         let sans_suite = |messages: &mut Vec<Value>, appel: &str| {
             messages.retain(|message| {
