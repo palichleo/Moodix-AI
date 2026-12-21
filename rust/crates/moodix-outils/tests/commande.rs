@@ -76,6 +76,7 @@ async fn lancer_avec(boite: &Boite, arguments: Value, accord: &dyn Accord) -> Re
     let contexte = Contexte {
         accord,
         annulation: &annulation,
+        lanceur: None,
     };
     let sortie = boite.appeler("shell", &arguments.to_string(), &contexte).await.unwrap();
     let Rendu::Texte(texte) = sortie.rendu else {
@@ -215,6 +216,7 @@ async fn l_arret_de_l_utilisateur_arrete_la_commande_et_ce_qu_elle_a_lance() {
     let contexte = Contexte {
         accord: &accord,
         annulation: &annulation,
+        lanceur: None,
     };
     let fichier = d.travail().join("pid.txt");
     let arret = annulation.clone();

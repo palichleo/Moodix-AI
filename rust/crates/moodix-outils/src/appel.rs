@@ -64,6 +64,18 @@ impl Boite {
     }
 
     /// Avec les consignes de l'agent (`consignes::systeme`).
+    /// La même boîte avec un outil de plus.
+    pub fn avec(mut self, outil: Box<dyn Outil>) -> Self {
+        self.outils.push(outil);
+        self
+    }
+
+    /// La même boîte réduite aux outils `noms` (ceux d'un genre de sous-agent).
+    pub fn seulement(mut self, noms: &[&str]) -> Self {
+        self.outils.retain(|outil| noms.contains(&outil.spec().nom.as_str()));
+        self
+    }
+
     pub fn avec_consignes(mut self, consignes: String) -> Self {
         self.consignes = consignes;
         self

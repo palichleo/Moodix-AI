@@ -21,6 +21,7 @@ async fn appeler(boite: &Boite, nom: &str, arguments: &str) -> Sortie {
     let contexte = Contexte {
         accord: &Refus,
         annulation: &annulation,
+        lanceur: None,
     };
     boite.appeler(nom, arguments, &contexte).await.expect("pas arrêté")
 }

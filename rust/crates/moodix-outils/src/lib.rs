@@ -31,6 +31,7 @@ pub mod lire;
 pub mod modifier;
 pub mod outil;
 pub mod plan;
+pub mod sous_agent;
 pub mod taille;
 pub mod workspace;
 
@@ -58,6 +59,11 @@ pub struct Options {
 pub const NOMS: [&str; 6] = ["read", "glob", "grep", "edit", "write", "shell"];
 
 /// Les outils d'agent, dans l'ordre où Agentix les donnait au modèle, puis le plan.
+/// Les outils d'agent et l'outil des sous-agents (`task`), pour la conversation principale.
+pub fn avec_les_sous_agents(boite: Boite) -> Boite {
+    boite.avec(Box::new(sous_agent::SousAgent::new()))
+}
+
 pub fn outils_d_agent(options: Options) -> Boite {
     let consignes = consignes::systeme(&options.workspace, options.interprete.as_ref());
     let workspace = Arc::new(options.workspace);

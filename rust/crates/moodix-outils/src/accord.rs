@@ -76,6 +76,8 @@ pub fn ecriture_demandee(lieu: Lieu) -> bool {
 pub struct Contexte<'a> {
     pub accord: &'a dyn Accord,
     pub annulation: &'a Annulation,
+    /// Qui lance les sous-agents (`sous_agent`) : la boucle, pour la conversation principale seulement.
+    pub lanceur: Option<&'a dyn crate::sous_agent::Lanceur>,
 }
 
 impl Contexte<'_> {

@@ -80,6 +80,7 @@ impl Conduite {
             let contexte = Contexte {
                 accord: &accord,
                 annulation: &annulation,
+                lanceur: None,
             };
             let fait = {
                 let en_cours = boite.appeler(outil, ecrit, &contexte);
