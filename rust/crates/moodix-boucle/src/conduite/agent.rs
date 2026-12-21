@@ -5,9 +5,9 @@
 //! un résultat d'outil n'est que du texte pour les gabarits de llama.cpp, et les résultats d'une même réponse doivent
 //! se suivre.
 //!
-//! L'accord de l'utilisateur (une écriture hors du Workspace, une commande) : l'outil le demande (`Contexte::obtenir`),
-//! la demande arrive ici, qui applique la règle (`crate::accords` : le réglage général, ce qui est retenu pour le
-//! projet), puis, s'il le faut, la pose à la page : le tour attend (`Attente::Accord`, l'étape « attend »), l'effet en
+//! L'accord de l'utilisateur (une lecture hors du Workspace, une écriture, une commande) : l'outil le demande
+//! (`Contexte::obtenir`), la demande arrive ici, qui applique la règle (`crate::accords` : le niveau du fournisseur du
+//! modèle qui répond, ce qui est retenu pour le projet), puis, s'il le faut, la pose à la page : le tour attend (`Attente::Accord`, l'étape « attend »), l'effet en
 //! cours toujours noté, et lit sa réponse sur `reponses` (Autoriser, Refuser, Toujours autoriser). Un refus est rendu
 //! au modèle par l'outil, qui garde ses outils. Arrêté pendant l'attente, rien n'est lancé ; le serveur arrêté
 //! pendant l'attente, l'appel n'est jamais refait ; la page fermée, le tour attend sa réponse.
@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot};
 
 use super::{Arret, Conduite, Reponse};
-use crate::accords::{self, Decision, Question, Reglage};
+use crate::accords::{self, Decision, Niveau, Question};
 use crate::tour::{Attente, Effet, EtatTour};
 use moodix_core::{Code, Probleme};
 use moodix_outils::{Accord, Contexte, Demande, Rendu, plan};
@@ -234,6 +234,17 @@ impl Conduite {
     }
 
     async fn accord(&mut self, effet: &Effet, demande: &Demande, qui: Option<&str>) -> Result<bool, Arret> {
+        if self.refuse_par_le_genre(demande) {
+            return Ok(false);
+        }
+        // Le fournisseur du modèle qui répond (celui d'un sous-agent est le même : sa demande est décidée ici).
+        let fournisseur = match self.services.modeles.actuel().await {
+            Ok((_, vue)) => vue.fournisseur,
+            Err(probleme) => {
+                tracing::warn!("Accord refusé, modèle illisible : {probleme}");
+                return Ok(false);
+            }
+        };
         let projet = self.projet.clone();
         let lu = self
             .services
@@ -252,12 +263,8 @@ impl Conduite {
                 return Ok(false);
             }
         };
-        if self.refuse_par_le_genre(demande) {
-            return Ok(false);
-        }
-        match accords::decider(Reglage::lu(reglage.as_ref()), demande, &retenus) {
+        match accords::decider(Niveau::lu(reglage.as_ref(), &fournisseur), demande, &retenus) {
             Decision::Accorde => Ok(true),
-            Decision::Refuse => Ok(false),
             Decision::Demander(question) => self.demander_l_accord(effet, demande, question, qui).await,
         }
     }

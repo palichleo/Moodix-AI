@@ -101,6 +101,21 @@ impl Connexion {
         FOURNISSEURS.into_iter().find(|nom| *nom == self.champs.preset)
     }
 
+    /// Le fournisseur qu'elle est pour les Autorisations (ce que Moodix AI fait sans demander) : sa clé, et s'il est
+    /// sur cette machine ou le réseau de la maison. Un fournisseur de la liste par son nom (`openrouter` même quand il
+    /// sert un modèle de Claude) ; un autre service par son hôte (`service:192.168.1.20:8080`), si bien que deux
+    /// modèles d'un même service n'en font qu'un, et qu'une connexion refaite retrouve son niveau.
+    pub fn autorisation(&self) -> (String, bool) {
+        if let Some(nom) = self.fournisseur() {
+            return (nom.to_string(), false);
+        }
+        let proche = url::Url::parse(&self.champs.adresse)
+            .ok()
+            .and_then(|lue| lue.host_str().map(hote_proche))
+            .unwrap_or(false);
+        (format!("service:{}", hote_de(&self.champs.adresse)), proche)
+    }
+
     /// Où sa clé est gardée (ChatGPT : nulle part, son compte est à part).
     pub fn nom_de_cle(&self) -> Option<NomDeCle> {
         NomDeCle::de_connexion(&self.champs.preset, self.id)

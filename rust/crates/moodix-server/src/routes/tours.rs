@@ -413,6 +413,10 @@ pub(crate) async fn modele_actuel(etat: &Etat) -> Result<(Arc<dyn Fournisseur>, 
                     "{}:{}",
                     connexion.connexion.champs.nom, connexion.connexion.champs.modele
                 ),
+                fournisseur: {
+                    let (cle, proche) = connexion.connexion.autorisation();
+                    moodix_boucle::accords::Fournisseur { cle, proche }
+                },
             },
         ));
     }
@@ -429,6 +433,7 @@ pub(crate) async fn modele_actuel(etat: &Etat) -> Result<(Arc<dyn Fournisseur>, 
             max_sortie,
             fenetre: Some(u64::from(etat.moteurs.chat.contexte().unwrap_or(config.context_size))),
             nom: config.model_path.clone(),
+            fournisseur: moodix_boucle::accords::Fournisseur::local(),
         },
     ))
 }

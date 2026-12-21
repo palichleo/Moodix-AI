@@ -1,7 +1,7 @@
 /** La zone de demande d'accord de l'agent et la puce Workspace (public/accords.mjs, public/workspace.mjs ; 20/12). */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { lieuDit, quiDemande, titreDe, titreEntier, toujoursDit, zoneDAccord } from '../public/accords.mjs';
+import { raisonDite, quiDemande, titreDe, titreEntier, toujoursDit, zoneDAccord } from '../public/accords.mjs';
 import { accordDit, annonceDistante, puceDite } from '../public/workspace.mjs';
 import { cibleDite, nomDeLEtape } from '../public/frise.mjs';
 import { etapeDite } from '../public/tours.mjs';
@@ -53,23 +53,45 @@ const node = (tag, className = '', text = '') => new Element(tag, className, tex
 const boutons = racine => racine.querySelectorAll('button');
 const texteDe = element => [element.textContent, ...(element.children ?? []).map(texteDe)].join(' ');
 
-const COMMANDE = { kind: 'accord', id: 'q1', outil: 'shell', genre: 'commande', lieu: 'dedans', detail: 'npm test', toujours: true, unique: false };
+const COMMANDE = {
+  kind: 'accord',
+  id: 'q1',
+  outil: 'shell',
+  genre: 'commande',
+  lieu: 'dedans',
+  raison: 'commande',
+  detail: 'npm test',
+  toujours: 'commande',
+  unique: false,
+};
 
-test('la demande dit ce qui est demandé, où, et ce que « toujours » retiendrait', () => {
+test('la demande dit ce qui est demandé, pourquoi, et ce que « toujours » retiendrait', () => {
   assert.equal(titreDe(COMMANDE), 'Autoriser cette commande ?');
-  assert.equal(lieuDit(COMMANDE), '');
+  assert.equal(raisonDite(COMMANDE), 'Peut modifier des fichiers');
   assert.equal(toujoursDit(COMMANDE), 'Toujours autoriser « npm test »');
   // Une commande longue n'est pas répétée dans le lien.
   assert.equal(toujoursDit({ ...COMMANDE, detail: 'npm run build && npx vitest run src/archives --reporter=verbose' }), 'Toujours autoriser cette commande');
-  const dehors = { ...COMMANDE, genre: 'ecriture', lieu: 'dehors', detail: 'D:\\notes.txt' };
+  // Une commande qui ne fait que lire, demandée au niveau « Toujours demander » : le niveau est la raison.
+  assert.equal(raisonDite({ ...COMMANDE, detail: 'ls', raison: 'niveau' }), 'Toujours demander');
+  const dehors = { ...COMMANDE, genre: 'ecriture', lieu: 'dehors', raison: 'dehors', detail: 'D:\\notes.txt', toujours: 'ecriture-dehors' };
   assert.equal(titreDe(dehors), 'Autoriser cette écriture ?');
-  assert.equal(lieuDit(dehors), 'Hors du Workspace');
+  assert.equal(raisonDite(dehors), 'Hors du Workspace');
   assert.equal(toujoursDit(dehors), 'Toujours autoriser hors du Workspace');
+  // Écrire dans le Workspace, demandé au niveau « Toujours demander ».
+  const dedans = { ...dehors, lieu: 'dedans', raison: 'niveau', toujours: 'ecriture-dedans' };
+  assert.equal(raisonDite(dedans), 'Toujours demander');
+  assert.equal(toujoursDit(dedans), 'Toujours autoriser dans le Workspace');
+  // Lire hors du Workspace.
+  const lire = { ...dehors, genre: 'lecture', toujours: 'lecture-dehors' };
+  assert.equal(titreDe(lire), 'Autoriser cette lecture ?');
+  assert.equal(raisonDite(lire), 'Hors du Workspace');
+  assert.equal(toujoursDit(lire), 'Toujours autoriser hors du Workspace');
   // Sans Workspace : une seule demande pour le projet, pas de « toujours » (Autoriser vaut pour tout le projet).
-  const partout = { ...dehors, lieu: 'partout', toujours: false, unique: true };
+  const partout = { ...dehors, lieu: 'partout', raison: 'sans-workspace', toujours: null, unique: true };
   assert.equal(titreDe(partout), 'Autoriser l’écriture sur tout l’ordinateur ?');
-  assert.equal(lieuDit(partout), 'Pour tout ce projet');
+  assert.equal(raisonDite(partout), 'Pour tout ce projet');
   assert.equal(toujoursDit(partout), '');
+  assert.equal(titreDe({ ...partout, genre: 'lecture' }), 'Autoriser la lecture sur tout l’ordinateur ?');
 });
 
 test('la zone montre « Toujours autoriser… », Refuser, Autoriser, dans cet ordre, et rend le choix au tour', async () => {
@@ -140,7 +162,7 @@ test('« Continuer ? » après un bloc de réponses : Arrêter, Continuer, sans 
   const zone = zoneDAccord({ racine, node, repondre: async (...dit) => envoyes.push(dit) });
   const demande = { kind: 'continuer', id: 'q9', reponses: 400 };
   assert.equal(titreDe(demande), 'Continuer ?');
-  assert.equal(lieuDit(demande), '400 réponses dans ce message');
+  assert.equal(raisonDite(demande), '400 réponses dans ce message');
   assert.equal(toujoursDit(demande), '');
   zone.montrer({ tourId: 't9', talkId: 'c1', demande });
   assert.equal(racine.hidden, false);
@@ -260,6 +282,9 @@ test('la puce dit le dossier, et le menu chaque accord retenu', () => {
   assert.equal(accordDit({ genre: 'commande', commande: 'npm test' }), 'npm test');
   assert.equal(accordDit({ genre: 'ecriture-dehors', commande: '' }), 'Écrire hors du Workspace');
   assert.equal(accordDit({ genre: 'ecriture-partout', commande: '' }), 'Écrire sur tout l’ordinateur');
+  assert.equal(accordDit({ genre: 'ecriture-dedans', commande: '' }), 'Écrire dans le Workspace');
+  assert.equal(accordDit({ genre: 'lecture-dehors', commande: '' }), 'Lire hors du Workspace');
+  assert.equal(accordDit({ genre: 'lecture-partout', commande: '' }), 'Lire sur tout l’ordinateur');
   assert.equal(accordDit({ genre: 'inconnu' }), '');
 });
 

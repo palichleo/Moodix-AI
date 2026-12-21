@@ -12,9 +12,15 @@ import { closePopup, openPopup } from './glass-menu.mjs';
 /** Un accord retenu, comme le menu le dit. */
 export function accordDit(retenu) {
   if (retenu?.genre === 'commande') return retenu.commande;
-  if (retenu?.genre === 'ecriture-dehors') return 'Écrire hors du Workspace';
-  if (retenu?.genre === 'ecriture-partout') return 'Écrire sur tout l’ordinateur';
-  return '';
+  return (
+    {
+      'lecture-dehors': 'Lire hors du Workspace',
+      'lecture-partout': 'Lire sur tout l’ordinateur',
+      'ecriture-dedans': 'Écrire dans le Workspace',
+      'ecriture-dehors': 'Écrire hors du Workspace',
+      'ecriture-partout': 'Écrire sur tout l’ordinateur',
+    }[retenu?.genre] ?? ''
+  );
 }
 
 /** Ce que la puce dit : le nom du dossier, ou « Workspace » quand il n'y en a pas. */

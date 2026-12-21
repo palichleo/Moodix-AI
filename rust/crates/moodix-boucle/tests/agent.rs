@@ -1,7 +1,7 @@
 //! La capacité Agent dans la boucle, contre un faux modèle aux réponses écrites d'avance, sur une vraie base et dans
 //! un Workspace temporaire : plusieurs appels d'une réponse faits dans l'ordre et leurs résultats rendus tels quels,
 //! l'accord demandé à l'utilisateur (Autoriser, Refuser, Toujours autoriser, l'arrêt et le serveur arrêté pendant
-//! l'attente) et le réglage général, une image lue montrée à part, une création qui reste seule, et un appel en cours
+//! l'attente) et le niveau du fournisseur, une image lue montrée à part, une création qui reste seule, et un appel en cours
 //! quand le serveur s'arrête qui n'est jamais refait.
 
 // Les aides ci-dessous sont des essais elles aussi : leurs `unwrap` font échouer l’essai qui les appelle.
@@ -54,6 +54,8 @@ struct FauxModele {
     /// Ce que la cadence a appris : refus pour trop de demandes, réponses reçues.
     trops: std::sync::atomic::AtomicU32,
     reussies: std::sync::atomic::AtomicU32,
+    /// Le compte par lequel il répond ; rien : vos LLM locaux.
+    chez: Mutex<Option<moodix_boucle::accords::Fournisseur>>,
 }
 
 impl Fournisseur for FauxModele {
@@ -139,6 +141,13 @@ impl Modeles for ModelesAgent {
     fn actuel(&self) -> BoxFuture<'_, Result<ModeleActuel, Probleme>> {
         let modele: Arc<dyn Fournisseur> = self.modele.clone();
         let fenetre = self.fenetre;
+        let fournisseur = self
+            .modele
+            .chez
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap_or_else(moodix_boucle::accords::Fournisseur::local);
         async move {
             Ok((
                 modele,
@@ -149,6 +158,7 @@ impl Modeles for ModelesAgent {
                     max_sortie: json!(4096),
                     fenetre,
                     nom: "faux".into(),
+                    fournisseur,
                 },
             ))
         }
@@ -422,7 +432,7 @@ async fn les_appels_d_une_reponse_sont_faits_dans_l_ordre_et_leurs_resultats_ren
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn tout_refuser_refuse_une_commande_et_une_ecriture_hors_du_workspace_et_le_modele_lit_pourquoi() {
+async fn refuser_une_commande_et_une_ecriture_ne_lance_ni_n_ecrit_rien_et_le_modele_lit_pourquoi() {
     let ailleurs = tempfile::tempdir().unwrap();
     let dehors = ailleurs.path().join("dehors.txt");
     let monde = monde(vec![
@@ -435,8 +445,25 @@ async fn tout_refuser_refuse_une_commande_et_une_ecriture_hors_du_workspace_et_l
         ],
         vec![texte("Je n'ai pas l'accord."), fin("stop")],
     ]);
-    regler(&monde, "rien").await;
-    un_tour(&monde, "Lance la commande.").await;
+    regler(&monde, "toujours-demander").await;
+    let tour = monde.boucle.commencer(nouveau("Lance la commande.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    // Chaque demande dit pourquoi elle est posée.
+    let (vue, id) = attendre_l_accord(&monde, &tour).await;
+    assert_eq!(vue["attente"]["raison"], "commande");
+    repondre(&monde, &tour, &id, Choix::Refuser).await.unwrap();
+    let (vue, id) = loop {
+        let (vue, id) = attendre_l_accord(&monde, &tour).await;
+        if vue["attente"]["genre"] == "ecriture" {
+            break (vue, id);
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    };
+    assert_eq!(vue["attente"]["raison"], "dehors");
+    repondre(&monde, &tour, &id, Choix::Refuser).await.unwrap();
+    attendre_l_etat(&monde.boucle, &tour, "fini").await;
     assert!(!dehors.exists() && !monde.workspace.path().join("fait.txt").exists());
     let recus = monde.modele.recus.lock().unwrap().clone();
     let resultats: Vec<&Value> = recus[1]["messages"]
@@ -662,12 +689,13 @@ async fn arreter_a_la_limite_finit_le_tour_sans_erreur_et_garde_ce_qui_est_fait(
     assert_eq!(appels_gardes, LIMITE as usize);
 }
 
-/// Le réglage général des accords (`demander`, `tout`, `rien`), écrit comme les Paramètres l'écrivent.
-async fn regler(monde: &Monde, accords: &str) {
+/// Le niveau de vos LLM locaux (`toujours-demander`, `workspace`, `tout-autoriser`), écrit comme les Paramètres
+/// l'écrivent.
+async fn regler(monde: &Monde, niveau: &str) {
     moodix_store::reglages::ecrire(
         &monde.services.base,
         moodix_store::reglages::Cle::Agent,
-        &json!({"allume": true, "accords": accords}),
+        &json!({"allume": true, "niveaux": {"local": niveau}}),
     )
     .await
     .unwrap();
@@ -725,7 +753,8 @@ async fn une_commande_attend_votre_accord_et_autoriser_la_lance() {
     assert_eq!(vue["attente"]["genre"], "commande");
     assert_eq!(vue["attente"]["detail"], COMMANDE);
     assert_eq!(vue["attente"]["lieu"], "dedans");
-    assert_eq!(vue["attente"]["toujours"], true);
+    assert_eq!(vue["attente"]["toujours"], "commande");
+    assert_eq!(vue["attente"]["raison"], "commande");
     assert_eq!(vue["attente"]["outil"], "shell");
     // L'étape en cours dit qu'elle attend, la commande avec elle ; rien n'est lancé.
     assert_eq!(vue["etape"]["genre"], "attend");
@@ -948,9 +977,103 @@ async fn une_ecriture_hors_du_workspace_toujours_autorisee_ne_se_redemande_pas_d
 #[tokio::test(flavor = "multi_thread")]
 async fn tout_autoriser_ne_demande_rien() {
     let monde = monde(une_commande_puis_des_mots());
-    regler(&monde, "tout").await;
+    regler(&monde, "tout-autoriser").await;
     un_tour(&monde, "Lance la commande.").await;
     assert!(monde.workspace.path().join("fait.txt").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn en_toujours_demander_lire_hors_du_workspace_se_demande_mais_jamais_dedans() {
+    let ailleurs = tempfile::tempdir().unwrap();
+    std::fs::write(ailleurs.path().join("loin.txt"), "loin\n").unwrap();
+    let loin = ailleurs.path().join("loin.txt").to_string_lossy().into_owned();
+    let monde = monde(vec![
+        vec![
+            appels(&[("read", json!({"path": "notes.txt"})), ("read", json!({"path": loin}))]),
+            fin("tool_calls"),
+        ],
+        vec![texte("Lu."), fin("stop")],
+        // Au niveau « Dans le Workspace », la même lecture part sans demande.
+        vec![appels(&[("read", json!({"path": loin}))]), fin("tool_calls")],
+        vec![texte("Relu."), fin("stop")],
+    ]);
+    std::fs::write(monde.workspace.path().join("notes.txt"), "ici\n").unwrap();
+    regler(&monde, "toujours-demander").await;
+    let tour = monde.boucle.commencer(nouveau("Lis les deux.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (vue, id) = attendre_l_accord(&monde, &tour).await;
+    assert_eq!(
+        (
+            &vue["attente"]["genre"],
+            &vue["attente"]["lieu"],
+            &vue["attente"]["raison"]
+        ),
+        (&json!("lecture"), &json!("dehors"), &json!("dehors"))
+    );
+    assert_eq!(vue["attente"]["detail"], loin);
+    assert_eq!(vue["attente"]["toujours"], "lecture-dehors");
+    repondre(&monde, &tour, &id, Choix::Autoriser).await.unwrap();
+    attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    assert_eq!(
+        resultats_relus(&monde, 1),
+        [
+            "1: ici\n\n(End - 1 lines in total)",
+            "1: loin\n\n(End - 1 lines in total)"
+        ]
+    );
+    regler(&monde, "workspace").await;
+    let fini = un_tour(&monde, "Relis.").await;
+    assert_eq!(fini["texte"], "Relu.");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn le_meme_projet_ecrit_sans_demander_en_local_et_demande_avec_un_modele_du_cloud() {
+    let ecrire = |n: &str| {
+        vec![
+            appels(&[("write", json!({"path": "notes.txt", "content": n}))]),
+            fin("tool_calls"),
+        ]
+    };
+    let monde = monde(vec![
+        ecrire("1"),
+        vec![texte("Écrit."), fin("stop")],
+        ecrire("2"),
+        vec![texte("Écrit."), fin("stop")],
+        ecrire("3"),
+        vec![texte("Écrit."), fin("stop")],
+    ]);
+    let notes = monde.workspace.path().join("notes.txt");
+    // Vos LLM locaux, à leur défaut « Dans le Workspace » : rien n'est demandé.
+    un_tour(&monde, "Écris 1.").await;
+    assert_eq!(std::fs::read_to_string(&notes).unwrap(), "1");
+    // Le même projet avec Claude, à son défaut « Toujours demander » : demandé, avec la raison du niveau.
+    *monde.modele.chez.lock().unwrap() = Some(moodix_boucle::accords::Fournisseur {
+        cle: "claude".into(),
+        proche: false,
+    });
+    let tour = monde.boucle.commencer(nouveau("Écris 2.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (vue, id) = attendre_l_accord(&monde, &tour).await;
+    assert_eq!(
+        (
+            &vue["attente"]["genre"],
+            &vue["attente"]["lieu"],
+            &vue["attente"]["raison"]
+        ),
+        (&json!("ecriture"), &json!("dedans"), &json!("niveau"))
+    );
+    assert_eq!(vue["attente"]["toujours"], "ecriture-dedans");
+    assert_eq!(std::fs::read_to_string(&notes).unwrap(), "1");
+    repondre(&monde, &tour, &id, Choix::ToujoursAutoriser).await.unwrap();
+    attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    assert_eq!(std::fs::read_to_string(&notes).unwrap(), "2");
+    // Retenu pour le projet : la fois suivante, rien n'est demandé.
+    un_tour(&monde, "Écris 3.").await;
+    assert_eq!(std::fs::read_to_string(&notes).unwrap(), "3");
 }
 
 const PROPOSITION: &str = "proposition-1";
@@ -1203,8 +1326,8 @@ async fn un_plan_pose_puis_mis_a_jour_est_rendu_au_modele_sans_etape_ni_accord()
         vec![texte("Il est écrit bonjour."), fin("stop")],
     ]);
     std::fs::write(monde.workspace.path().join("notes.txt"), "bonjour\n").unwrap();
-    // Tout refuser : le plan ne demande jamais d'accord, il passe quand même.
-    regler(&monde, "rien").await;
+    // Au niveau le plus strict, le plan ne demande jamais d'accord, ni la lecture dans le Workspace.
+    regler(&monde, "toujours-demander").await;
     let fini = un_tour(&monde, "Lis notes.txt puis dis-moi ce qu'il dit.").await;
     assert_eq!(fini["fin"]["complet"], true);
     assert!(outils_offerts(&monde, 0).iter().any(|nom| nom == "todowrite"));
@@ -2412,6 +2535,31 @@ async fn un_sous_agent_explore_ne_peut_pas_ecrire_et_rien_n_est_demande() {
         "{:?}",
         resultats_relus(&monde, 2)
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn un_sous_agent_explore_qui_lit_hors_du_workspace_vous_le_demande_avec_son_nom() {
+    let ailleurs = tempfile::tempdir().unwrap();
+    std::fs::write(ailleurs.path().join("loin.txt"), "loin\n").unwrap();
+    let loin = ailleurs.path().join("loin.txt").to_string_lossy().into_owned();
+    let monde = monde(vec![
+        task("explore", "Lis loin.txt."),
+        vec![appels(&[("read", json!({"path": loin}))]), fin("tool_calls")],
+        vec![texte("Il dit loin."), fin("stop")],
+        vec![texte("Le sous-agent l'a lu."), fin("stop")],
+    ]);
+    regler(&monde, "toujours-demander").await;
+    let tour = monde.boucle.commencer(nouveau("Délègue la lecture.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (vue, id) = attendre_l_accord(&monde, &tour).await;
+    assert_eq!(vue["attente"]["qui"], "Trouver les exports");
+    assert_eq!(vue["attente"]["genre"], "lecture");
+    repondre(&monde, &tour, &id, Choix::Autoriser).await.unwrap();
+    let fini = attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    assert_eq!(fini["texte"], "Le sous-agent l'a lu.");
+    assert_eq!(resultats_relus(&monde, 2), ["1: loin\n\n(End - 1 lines in total)"]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

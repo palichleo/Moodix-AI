@@ -16,7 +16,9 @@ use uuid::Uuid;
 use super::faux::{Envoi, Faux, Recue};
 use crate::chatgpt::{self, CompteChatGpt};
 use crate::claude::AccesClaude;
-use crate::connexions::{Connexions, adresse_du_service, cle_d_api, connexion_de, hote_proche, sur_cette_machine};
+use crate::connexions::{
+    Connexion, Connexions, adresse_du_service, cle_d_api, connexion_de, hote_proche, sur_cette_machine,
+};
 use crate::modele::{ModeleDistant, brouillon};
 use crate::openrouter::{ConnexionOpenRouter, ROUTEUR_GRATUIT, refus_de_l_echange};
 use crate::{Demande, Fournisseur};
@@ -284,6 +286,42 @@ fn les_adresses_et_les_cles_ecrites() {
     }
     assert!(sur_cette_machine("http://127.0.0.1:11434/v1") && sur_cette_machine("http://[::1]:1/v1"));
     assert!(!sur_cette_machine("http://127.example.com/v1") && !sur_cette_machine("http://192.168.1.2/v1"));
+}
+
+#[test]
+fn le_fournisseur_d_une_connexion_est_son_compte_ou_l_hote_de_son_service() {
+    let fournisseur = |saisie: Value| {
+        let (_, champs) = connexion_de(&saisie).unwrap();
+        Connexion {
+            id: Uuid::new_v4(),
+            champs,
+        }
+        .autorisation()
+    };
+    // OpenRouter reste OpenRouter, même quand il sert un modèle de Claude.
+    assert_eq!(
+        fournisseur(json!({"preset": "openrouter", "model": "anthropic/claude-sonnet-4.5"})),
+        ("openrouter".to_string(), false)
+    );
+    assert_eq!(
+        fournisseur(json!({"preset": "claude", "model": "claude-sonnet-4-5"})),
+        ("claude".to_string(), false)
+    );
+    // Un service par son hôte (port compris s'il n'est pas celui d'usage), quel que soit son nom ou son modèle.
+    let mistral = json!({"preset": "mistral", "baseUrl": "https://api.mistral.ai/v1", "model": "mistral-large"});
+    assert_eq!(fournisseur(mistral), ("service:api.mistral.ai".to_string(), false));
+    let autre_modele =
+        json!({"preset": "custom", "name": "Le même", "baseUrl": "https://API.mistral.ai", "model": "x"});
+    assert_eq!(fournisseur(autre_modele).0, "service:api.mistral.ai");
+    // Un serveur de la maison ou de cette machine est proche.
+    assert_eq!(
+        fournisseur(json!({"preset": "custom", "baseUrl": "http://192.168.1.20:8080/v1", "model": "q"})),
+        ("service:192.168.1.20:8080".to_string(), true)
+    );
+    assert_eq!(
+        fournisseur(json!({"preset": "ollama", "baseUrl": "http://127.0.0.1:11434/v1", "model": "q"})),
+        ("service:127.0.0.1:11434".to_string(), true)
+    );
 }
 
 /// Un faux OpenRouter : l'échange du code, ses modèles, ses réponses.

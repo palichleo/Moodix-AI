@@ -46,6 +46,8 @@ pub struct VueDuModele {
     /// Ce qui le distingue d'un autre modèle (son fichier, ou son service et son nom) : ce que l'allègement a appris
     /// d'une conversation vaut pour lui seul.
     pub nom: String,
+    /// Le compte par lequel la demande part : son niveau d'Autorisations décide de ce que l'agent fait sans demander.
+    pub fournisseur: crate::accords::Fournisseur,
 }
 
 /// Ce que `includeTools` a fait du passage.

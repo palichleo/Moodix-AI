@@ -1,6 +1,7 @@
 /**
  * La zone de demande d'accord (maquette « Moodix 2 », MdAsk, 20/12) : au-dessus de la saisie, quand Moodix AI veut
- * lancer une commande, ou écrire hors du Workspace (ou sur tout l'ordinateur sans Workspace). Fond un peu plus clair,
+ * lancer une commande, lire hors du Workspace, ou écrire, selon le niveau des Autorisations du fournisseur qui répond
+ * (21/12). À côté du titre, en quelques mots, pourquoi elle est posée (`raison` du serveur). Fond un peu plus clair,
  * bord gauche ambre, la commande exacte en chasse fixe, coupée en fondu après 3 lignes (« … » la montre entière).
  * Dans l'ordre : « Toujours autoriser… » (quand il existe), Refuser, Autoriser. Elle pose aussi « Continuer ? » quand
  * le message a fait un bloc de réponses du modèle (`kind: 'continuer'`, 21/12) : Arrêter, Continuer, sans commande.
@@ -19,6 +20,8 @@ import { wholeWhenCut } from './help-tips.mjs';
 export function titreDe(demande) {
   if (demande?.kind === 'continuer') return 'Continuer ?';
   if (demande?.genre === 'commande') return 'Autoriser cette commande ?';
+  if (demande?.genre === 'lecture')
+    return demande.lieu === 'partout' ? 'Autoriser la lecture sur tout l’ordinateur ?' : 'Autoriser cette lecture ?';
   if (demande?.lieu === 'partout') return 'Autoriser l’écriture sur tout l’ordinateur ?';
   return 'Autoriser cette écriture ?';
 }
@@ -34,18 +37,36 @@ export function titreEntier(demande) {
   return qui ? `${qui} · ${titreDe(demande)}` : titreDe(demande);
 }
 
-/** Où la demande tombe, dit à côté du titre ; rien dans le Workspace. « Continuer ? » dit les réponses déjà faites. */
-export function lieuDit(demande) {
+/**
+ * Pourquoi la demande est posée, dit à côté du titre (`raison` du serveur) : hors du Workspace ; sans Workspace (la
+ * demande vaut alors pour tout le projet) ; une commande qui peut modifier des fichiers ; ou le niveau « Toujours
+ * demander » du fournisseur, pour ce qui serait libre au niveau « Dans le Workspace ». « Continuer ? » dit les réponses
+ * déjà faites.
+ */
+export function raisonDite(demande) {
   if (demande?.kind === 'continuer') return `${Number(demande.reponses) || 0} réponses dans ce message`;
-  if (demande?.lieu === 'dehors') return 'Hors du Workspace';
-  if (demande?.lieu === 'partout') return demande.genre === 'commande' ? 'Sans Workspace' : 'Pour tout ce projet';
-  return '';
+  switch (demande?.raison) {
+    case 'dehors':
+      return 'Hors du Workspace';
+    case 'sans-workspace':
+      return demande.unique ? 'Pour tout ce projet' : 'Sans Workspace';
+    case 'commande':
+      return 'Peut modifier des fichiers';
+    case 'niveau':
+      return 'Toujours demander';
+    default:
+      return '';
+  }
 }
 
-/** Le lien « Toujours autoriser… » : la commande courte nommée, une longue dite « cette commande ». */
+/**
+ * Le lien « Toujours autoriser… », d'après ce qu'il retiendrait (`toujours` : `commande`, `lecture-dehors`,
+ * `ecriture-dehors`, `ecriture-dedans`) : la commande courte nommée, une longue dite « cette commande ».
+ */
 export function toujoursDit(demande) {
   if (!demande?.toujours) return '';
-  if (demande.genre !== 'commande') return 'Toujours autoriser hors du Workspace';
+  if (demande.toujours === 'ecriture-dedans') return 'Toujours autoriser dans le Workspace';
+  if (demande.toujours !== 'commande') return 'Toujours autoriser hors du Workspace';
   const commande = String(demande.detail ?? '');
   return commande.length <= 32 && !commande.includes('\n') ? `Toujours autoriser « ${commande} »` : 'Toujours autoriser cette commande';
 }
@@ -98,7 +119,7 @@ export function zoneDAccord({ racine, node, repondre, montree = () => true, noti
     }
     haut.append(node('span', 'agent-ask-title', titreDe(demande)));
     racine.setAttribute('aria-label', titreEntier(demande));
-    const lieu = lieuDit(demande);
+    const lieu = raisonDite(demande);
     if (lieu) haut.append(node('span', 'agent-ask-place', lieu));
     haut.append(node('span', 'agent-ask-space'));
     const toujours = toujoursDit(demande);

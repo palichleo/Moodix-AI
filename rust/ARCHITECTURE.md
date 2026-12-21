@@ -182,6 +182,10 @@ qu'il est retiré ; jamais repris d'un autre dossier.
 Le format 4 (`migrations/0004.sql`, 21/12/2026) : `arrivees`, la boîte d'arrivée de chaque conversation (ci-dessous,
 § 7) ; jamais reprise d'un autre dossier, vidée avec sa conversation.
 
+Le format 6 (`migrations/0006.sql`, 21/12/2026) : les Autorisations. `accords` prend trois genres de plus (lire hors du
+Workspace, lire sur tout l'ordinateur, écrire dans le Workspace), ses lignes gardées ; l'ancien réglage général
+`accords` du réglage `agent` devient, une fois, un niveau par fournisseur connu (`niveaux`, § 7, l'agent).
+
 Ce que les transactions remplacent : les écritures en file (`pending`, `historySaves`), les fichiers réécrits en
 entier, les copies `.prev`, les fichiers abîmés réparés à la lecture. Une conversation se lit et s'écrit en une
 transaction ; la révision protège toujours contre l'onglet qui écrit sur une copie périmée (409 `stale`).
@@ -382,11 +386,20 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
 - Ce que les outils demandent (`moodix_outils::accord`) : une lecture (`read`, `glob`, `grep`) hors du Workspace ou
   sans Workspace (`Genre::Lecture`) ; toute écriture, dans le Workspace compris ; toute commande. L'outil ne décide
   jamais : la conduite applique la règle. Lire dans le Workspace ne se demande jamais.
-- L'accord (écriture hors du Workspace, commande) suit une règle pure (`moodix-boucle/src/accords.rs`) : le réglage
-  général (`accords` du réglage `agent` : `demander`, `tout`, `rien`), puis ce qui est retenu pour le projet
-  (`moodix_store::accords`) ; une commande se demande toujours sauf la commande exacte retenue, une écriture hors du
-  Workspace se demande avec un « toujours », sans Workspace l'accord d'écrire se demande une fois par projet. Rien de
-  ce que le modèle écrit ou qu'un outil lit ne peut accorder : seule la réponse de l'utilisateur retient un accord.
+- L'accord suit une règle pure (`moodix-boucle/src/accords.rs`) : le niveau du fournisseur qui répond, puis ce qui
+  est retenu pour le projet (`moodix_store::accords`). Le fournisseur (`accords::Fournisseur`, dans `VueDuModele`) est
+  le compte par lequel la demande part : `local` (vos LLM locaux), `chatgpt`, `claude`, `openrouter` (même quand il
+  sert le modèle d'un autre), ou `service:hôte[:port]` pour un autre service (`Connexion::autorisation`) ; « proche »
+  sur cette machine ou la maison. Son niveau (`niveaux` du réglage `agent`, écrit seulement quand l'utilisateur le
+  règle, gardé quand le compte se déconnecte) : « Toujours demander » (lire dans le Workspace seul est libre),
+  « Dans le Workspace » (lire partout, écrire dans le Workspace, une commande qui ne fait que lire sont libres),
+  « Tout autoriser » (rien ne se demande) ; par défaut, Dans le Workspace si proche, sinon Toujours demander. Un
+  sous-agent prend le niveau du fournisseur de la conversation principale, où sa demande est décidée. Chaque question
+  dit sa raison (`dehors`, `sans-workspace`, `commande`, `niveau`) ; « Toujours autoriser » retient une commande exacte,
+  lire ou écrire hors du Workspace, ou écrire dans le Workspace ; sans Workspace, lire ou écrire se demande une fois par
+  projet. Rien de ce que le modèle écrit ou qu'un outil lit ne peut accorder : seule la réponse de l'utilisateur
+  retient un accord. Le format 6 de la base (`migrations/0006.sql`) a repris l'ancien réglage général une fois :
+  « tout » à tous les fournisseurs connus en « Tout autoriser », « rien » en « Toujours demander ».
 - La demande en direct (`conduite/agent.rs`) : l'outil demande par `Contexte::obtenir`, la conduite reçoit la demande
   pendant que l'appel attend (un canal, l'appel et la demande dans un même `select!`), applique la règle, puis met le
   tour en `Attente::Accord` (`kind: accord`, un identifiant par demande ; l'effet `Agent` toujours noté) et lit

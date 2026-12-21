@@ -1,7 +1,8 @@
 //! L'agent vu de la page, hors d'un tour : `GET /api/agent?project=…` (la capacité allumée ou non, le Workspace du
-//! projet, le réglage général des accords et ceux retenus pour le projet), `POST /api/agent/workspace` (`{project,
-//! path}` : le dossier choisi, ou `null` pour tout l'ordinateur), `POST /api/agent/settings` (`{agent, creation,
-//! accords}` : les deux capacités, au moins une allumée ; `demander`, `tout`, `rien`), `POST
+//! projet, les niveaux réglés de chaque fournisseur et les accords retenus pour le projet), `POST /api/agent/workspace`
+//! (`{project, path}` : le dossier choisi, ou `null` pour tout l'ordinateur), `POST /api/agent/settings` (`{agent,
+//! creation}` : les deux capacités, au moins une allumée ; `{fournisseur, niveau}` : le niveau d'un fournisseur,
+//! `toujours-demander`, `workspace`, `tout-autoriser`), `POST
 //! /api/agent/accords/forget` (`{project, genre, commande}`) et `GET /api/agent/couts` (ce que chaque capacité ajoute
 //! à chaque demande au modèle, en jetons, estimé sur ce qui part vraiment). `POST /api/agent/averti` (`{service,
 //! path}`) retient qu'un modèle distant a été annoncé pour ce dossier : ce qu'il lit part chez ce service, dit une
@@ -18,7 +19,7 @@ use axum::http::StatusCode;
 use axum::routing::{get as route_get, post as route_post};
 use serde_json::{Map, Value, json};
 
-use moodix_boucle::accords::Reglage;
+use moodix_boucle::accords::Niveau;
 use moodix_core::{Code, Probleme};
 use moodix_outils::Workspace;
 use moodix_store::accords::{self, Retenu};
@@ -77,7 +78,13 @@ async fn vue(etat: &Etat, projet: String) -> Result<Value, Probleme> {
         "agent": allumee(reglage.as_ref()),
         "creation": creation_allumee(reglage.as_ref()),
         "workspace": workspace,
-        "accords": Reglage::lu(reglage.as_ref()).mot(),
+        // Les niveaux réglés ; un fournisseur absent est à son défaut (la page le sait : `autorisations.mjs`).
+        "niveaux": reglage
+            .as_ref()
+            .and_then(|reglage| reglage.get("niveaux"))
+            .filter(|niveaux| niveaux.is_object())
+            .cloned()
+            .unwrap_or_else(|| json!({})),
         "retenus": retenus.iter().map(Retenu::json).collect::<Vec<_>>(),
         "avertis": reglage
             .as_ref()
@@ -115,19 +122,39 @@ async fn choisir_workspace(State(etat): State<Etat>, requete: Request) -> Result
     Ok(json(StatusCode::OK, &vue(&etat, projet).await?))
 }
 
-/// Le réglage général des accords, écrit avec le reste du réglage `agent` (ses autres clés gardées).
+/// Les capacités, ou le niveau d'un fournisseur, écrits avec le reste du réglage `agent` (ses autres clés gardées).
+/// Un niveau reste écrit quand son compte se déconnecte : reconnecté, il le retrouve.
 async fn regler(State(etat): State<Etat>, requete: Request) -> Resultat {
     let entree = objet(requete).await?;
     let mut reglage = reglages::lire(&etat.base, Cle::Agent)
         .await?
         .and_then(|reglage| reglage.as_object().cloned())
         .unwrap_or_default();
-    if let Some(valeur) = entree.get("accords") {
-        let accords = valeur
-            .as_str()
-            .and_then(Reglage::depuis)
-            .ok_or_else(|| Probleme::new(Code::AgentReglageInvalide))?;
-        reglage.insert("accords".into(), json!(accords.mot()));
+    // L'ancien réglage général n'existe plus : le dire plutôt que l'ignorer.
+    if entree.contains_key("accords") {
+        return Err(Probleme::new(Code::AgentReglageInvalide).into());
+    }
+    match (entree.get("fournisseur"), entree.get("niveau")) {
+        (None, None) => {}
+        (Some(fournisseur), Some(niveau)) => {
+            let fournisseur = fournisseur
+                .as_str()
+                .map(str::trim)
+                .filter(|cle| !cle.is_empty() && cle.len() <= 300)
+                .ok_or_else(|| Probleme::new(Code::AgentReglageInvalide))?;
+            let niveau = niveau
+                .as_str()
+                .and_then(Niveau::depuis)
+                .ok_or_else(|| Probleme::new(Code::AgentReglageInvalide))?;
+            let mut niveaux = reglage
+                .get("niveaux")
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_default();
+            niveaux.insert(fournisseur.to_string(), json!(niveau.mot()));
+            reglage.insert("niveaux".into(), Value::Object(niveaux));
+        }
+        _ => return Err(Probleme::new(Code::AgentReglageInvalide).into()),
     }
     for (cle, nom) in [("agent", "allume"), ("creation", "creation")] {
         if let Some(valeur) = entree.get(cle) {

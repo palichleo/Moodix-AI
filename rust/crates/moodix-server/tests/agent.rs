@@ -1,5 +1,5 @@
 //! L'agent vu de la page, par le serveur lancé pour de vrai : le Workspace d'un projet, choisi, gardé avec lui et
-//! partagé par ses conversations ; un dossier qui n'existe pas refusé ; le réglage général des accords.
+//! partagé par ses conversations ; un dossier qui n'existe pas refusé ; le niveau de chaque fournisseur.
 
 // Les aides ci-dessous sont des essais elles aussi : leurs `unwrap` font échouer l’essai qui les appelle.
 #![cfg(test)]
@@ -108,7 +108,7 @@ async fn le_workspace_d_un_projet_se_choisit_se_garde_et_se_retire() {
     let vue = lire(&lance, &format!("/api/agent?project={projet}")).await.json();
     assert_eq!(
         vue,
-        json!({"agent": true, "creation": true, "workspace": null, "accords": "demander", "retenus": [], "avertis": []})
+        json!({"agent": true, "creation": true, "workspace": null, "niveaux": {}, "retenus": [], "avertis": []})
     );
     let choisi = poster(
         &lance,
@@ -164,7 +164,7 @@ async fn le_workspace_d_un_projet_se_choisit_se_garde_et_se_retire() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn le_reglage_general_des_accords_se_garde_et_un_accord_retenu_s_oublie() {
+async fn le_niveau_d_un_fournisseur_se_garde_meme_deconnecte_et_un_accord_retenu_s_oublie() {
     let donnees = tempfile::tempdir().unwrap();
     let (lance, _public) = lancer_sur(donnees.path()).await;
     // Le réglage `agent` déjà écrit garde ses autres clés.
@@ -175,15 +175,45 @@ async fn le_reglage_general_des_accords_se_garde_et_un_accord_retenu_s_oublie() 
     )
     .await
     .unwrap();
-    for mot in ["tout", "rien", "demander"] {
-        let vue = poster(&lance, "/api/agent/settings", json!({"accords": mot})).await;
+    for niveau in ["tout-autoriser", "workspace", "toujours-demander"] {
+        let vue = poster(
+            &lance,
+            "/api/agent/settings",
+            json!({"fournisseur": "claude", "niveau": niveau}),
+        )
+        .await;
         assert_eq!(vue.statut, 200);
-        assert_eq!(vue.json()["accords"], mot);
+        assert_eq!(vue.json()["niveaux"], json!({"claude": niveau}));
         assert_eq!(vue.json()["agent"], true);
     }
-    let refuse = poster(&lance, "/api/agent/settings", json!({"accords": "toujours"})).await;
-    assert_eq!(refuse.statut, 400);
-    assert_eq!(lire(&lance, "/api/agent").await.json()["accords"], "demander");
+    // Un autre fournisseur à côté ; aucun compte n'est connecté ici : le niveau est gardé pour quand il le sera.
+    poster(
+        &lance,
+        "/api/agent/settings",
+        json!({"fournisseur": "service:192.168.1.20:8080", "niveau": "tout-autoriser"}),
+    )
+    .await;
+    assert_eq!(
+        lire(&lance, "/api/agent").await.json()["niveaux"],
+        json!({"claude": "toujours-demander", "service:192.168.1.20:8080": "tout-autoriser"})
+    );
+    // L'ancien réglage général, un niveau inconnu, un fournisseur sans niveau : refusés, rien ne change.
+    for refuse in [
+        json!({"accords": "tout"}),
+        json!({"fournisseur": "claude", "niveau": "demander"}),
+        json!({"fournisseur": "claude"}),
+        json!({"fournisseur": "", "niveau": "workspace"}),
+    ] {
+        assert_eq!(
+            poster(&lance, "/api/agent/settings", refuse.clone()).await.statut,
+            400,
+            "{refuse}"
+        );
+    }
+    assert_eq!(
+        lire(&lance, "/api/agent").await.json()["niveaux"]["claude"],
+        "toujours-demander"
+    );
     // Un accord retenu (par une réponse de l'utilisateur, ici écrit directement) se lit, puis s'oublie.
     let npm = moodix_store::accords::Retenu::Commande("npm test".into());
     {

@@ -35,10 +35,14 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 5,
         sql: include_str!("../migrations/0005.sql"),
     },
+    Migration {
+        version: 6,
+        sql: include_str!("../migrations/0006.sql"),
+    },
 ];
 
 /// Le format que ce programme écrit.
-pub const DERNIER: i64 = 5;
+pub const DERNIER: i64 = 6;
 
 /// La base ouverte, partagée par tout le serveur. Une connexion, gardée sous un verrou : SQLite écrit une chose
 /// à la fois de toute façon, et les lectures sont courtes.
@@ -357,6 +361,84 @@ mod essais {
         })
         .await
         .unwrap();
+    }
+
+    /// Une base au format 5 avec `agent` réglé à `accords`, et ces connexions gardées : le réglage `agent` après.
+    async fn agent_apres_le_format_6(accords: &str) -> serde_json::Value {
+        let dossier = tempfile::tempdir().unwrap();
+        let chemin = dossier.path().join("moodix.sqlite");
+        drop(Base::ouvrir_avec(&chemin, &MIGRATIONS[..5]).unwrap());
+        {
+            let connexion = Connection::open(&chemin).unwrap();
+            let agent = serde_json::json!({"allume": true, "accords": accords, "avertis": []}).to_string();
+            let distants = serde_json::json!({"version": 1, "active": null, "connections": [
+                {"id": "1", "preset": "openrouter", "baseUrl": "https://openrouter.ai/api", "model": "anthropic/claude"},
+                {"id": "2", "preset": "claude", "baseUrl": "https://api.anthropic.com", "model": "c"},
+                {"id": "3", "preset": "mistral", "baseUrl": "https://api.mistral.ai", "model": "a"},
+                {"id": "4", "preset": "custom", "baseUrl": "https://API.Mistral.ai:443", "model": "b"},
+                {"id": "5", "preset": "custom", "baseUrl": "http://192.168.1.20:8080", "model": "q"},
+                {"id": "6", "preset": "ollama", "baseUrl": "http://localhost:80/x", "model": "q"}
+            ]})
+            .to_string();
+            connexion
+                .execute(
+                    "INSERT INTO reglages (cle, json) VALUES ('agent', ?1), ('remote-llms', ?2)",
+                    [agent, distants],
+                )
+                .unwrap();
+            connexion
+                .execute(
+                    "INSERT INTO accords (projet, genre, commande, retenu_le) VALUES ('inbox', 'ecriture-dehors', '', '2026-12-20T10:00:00.000Z')",
+                    [],
+                )
+                .unwrap();
+        }
+        let base = Base::ouvrir(&chemin).unwrap();
+        assert_eq!(base.format().await.unwrap(), DERNIER);
+        assert!(sauvegarde_de(&chemin, 5).exists());
+        base.avec(|connexion| {
+            // Les accords retenus sont gardés, et les nouveaux genres s'écrivent.
+            crate::accords::retenir(connexion, "inbox", &crate::accords::Retenu::LectureDehors).unwrap();
+            crate::accords::retenir(connexion, "inbox", &crate::accords::Retenu::EcritureDedans).unwrap();
+            assert_eq!(
+                crate::accords::liste(connexion, "inbox").unwrap(),
+                [
+                    crate::accords::Retenu::EcritureDehors,
+                    crate::accords::Retenu::LectureDehors,
+                    crate::accords::Retenu::EcritureDedans
+                ]
+            );
+            Ok(crate::reglages::lire_dans(connexion, crate::reglages::Cle::Agent)
+                .unwrap()
+                .unwrap())
+        })
+        .await
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn l_ancien_reglage_des_accords_est_repris_une_fois_pour_chaque_fournisseur_connu() {
+        // « Tout autoriser » choisi exprès : à tous les fournisseurs connus, un service par son hôte.
+        let tous = |niveau: &str| {
+            serde_json::json!({
+                "local": niveau, "openrouter": niveau, "claude": niveau, "service:api.mistral.ai": niveau,
+                "service:192.168.1.20:8080": niveau, "service:localhost": niveau
+            })
+        };
+        assert_eq!(
+            agent_apres_le_format_6("tout").await,
+            serde_json::json!({"allume": true, "avertis": [], "niveaux": tous("tout-autoriser")})
+        );
+        // « Tout refuser » n'existe plus : « Toujours demander » partout.
+        assert_eq!(
+            agent_apres_le_format_6("rien").await["niveaux"],
+            tous("toujours-demander")
+        );
+        // « Demander », le défaut : rien d'écrit, chacun garde son défaut.
+        assert_eq!(
+            agent_apres_le_format_6("demander").await,
+            serde_json::json!({"allume": true, "avertis": []})
+        );
     }
 
     #[tokio::test]

@@ -115,6 +115,7 @@ impl Modeles for FauxModeles {
                     max_sortie: json!(4096),
                     fenetre: None,
                     nom: "faux".into(),
+                    fournisseur: moodix_boucle::accords::Fournisseur::local(),
                 },
             ))
         }

@@ -7183,7 +7183,7 @@ state.modelChoice = setupModelChoice({
   notice,
 });
 // (20/12, maquette « Moodix 2 ») L'agent : la zone de demande d'accord, la puce Workspace de la saisie, les deux
-// capacités et le réglage général des accords dans Paramètres › Moodix AI. Le serveur garde tout (/api/agent).
+// capacités dans Paramètres › Moodix AI. Le serveur garde tout (/api/agent).
 state.agentAsk = zoneDAccord({
   racine: $('agent-ask'),
   node,
@@ -7334,12 +7334,6 @@ function paintCapacities() {
   $('capacity-agent').disabled = agent && !creation;
   $('capacity-creation-label').title = creation && !agent ? last : costWords(couts.creation);
   $('capacity-agent-label').title = agent && !creation ? last : costWords(couts.agent);
-  const accords = $('agent-accords');
-  accords.value = vue.accords ?? 'demander';
-  accords.disabled = !agent;
-  // (Le titre fait redessiner la liste de verre, sa valeur comprise.)
-  accords.title = agent ? '' : 'Allumez Agent pour vous en servir.';
-  accords.setAttribute('data-tip', accords.title);
 }
 async function changeAgent(body) {
   try {
@@ -7352,7 +7346,6 @@ async function changeAgent(body) {
 }
 $('capacity-creation').onchange = () => void changeAgent({ creation: $('capacity-creation').checked });
 $('capacity-agent').onchange = () => void changeAgent({ agent: $('capacity-agent').checked });
-$('agent-accords').onchange = () => void changeAgent({ accords: $('agent-accords').value });
 // Ce que chaque capacité coûte, et ce que le serveur garde de l'agent : relus à chaque ouverture des Paramètres (le
 // coût dépend du modèle choisi).
 globalThis.MutationObserver && new MutationObserver(() => {

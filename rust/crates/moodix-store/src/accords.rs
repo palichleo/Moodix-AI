@@ -1,5 +1,6 @@
-//! Les accords retenus pour un projet (« Toujours autoriser »), valables pour toutes ses conversations : une commande
-//! exacte, écrire hors du Workspace, ou écrire sur tout l'ordinateur quand le projet n'a pas de Workspace. Ils ne
+//! Les accords retenus pour un projet (« Toujours autoriser »), valables pour toutes ses conversations, quel que soit
+//! le fournisseur du modèle : une commande exacte, lire ou écrire hors du Workspace, écrire dans le Workspace, ou lire
+//! ou écrire sur tout l'ordinateur quand le projet n'a pas de Workspace. Ils ne
 //! s'écrivent que sur une réponse de l'utilisateur (la zone de demande) ; ils se retirent un par un, et tous quand le
 //! Workspace du projet change ou que le projet est retiré.
 
@@ -14,16 +15,35 @@ use crate::Sql;
 pub enum Retenu {
     /// Cette commande, au caractère près.
     Commande(String),
+    /// Lire hors du Workspace.
+    LectureDehors,
+    /// Sans Workspace, lire sur tout l'ordinateur.
+    LecturePartout,
+    /// Écrire dans le Workspace (demandé au niveau « Toujours demander »).
+    EcritureDedans,
     /// Écrire hors du Workspace.
     EcritureDehors,
     /// Sans Workspace, écrire sur tout l'ordinateur.
     EcriturePartout,
 }
 
+/// Les genres retenus sans commande.
+const SANS_COMMANDE: [Retenu; 5] = [
+    Retenu::LectureDehors,
+    Retenu::LecturePartout,
+    Retenu::EcritureDedans,
+    Retenu::EcritureDehors,
+    Retenu::EcriturePartout,
+];
+
 impl Retenu {
-    fn genre(&self) -> &'static str {
+    /// Son genre, tel que la base et la page le disent.
+    pub fn genre(&self) -> &'static str {
         match self {
             Retenu::Commande(_) => "commande",
+            Retenu::LectureDehors => "lecture-dehors",
+            Retenu::LecturePartout => "lecture-partout",
+            Retenu::EcritureDedans => "ecriture-dedans",
             Retenu::EcritureDehors => "ecriture-dehors",
             Retenu::EcriturePartout => "ecriture-partout",
         }
@@ -32,7 +52,11 @@ impl Retenu {
     fn commande(&self) -> &str {
         match self {
             Retenu::Commande(commande) => commande,
-            Retenu::EcritureDehors | Retenu::EcriturePartout => "",
+            Retenu::LectureDehors
+            | Retenu::LecturePartout
+            | Retenu::EcritureDedans
+            | Retenu::EcritureDehors
+            | Retenu::EcriturePartout => "",
         }
     }
 
@@ -40,9 +64,7 @@ impl Retenu {
     pub fn depuis(genre: &str, commande: &str) -> Option<Retenu> {
         match genre {
             "commande" if !commande.is_empty() => Some(Retenu::Commande(commande.to_string())),
-            "ecriture-dehors" => Some(Retenu::EcritureDehors),
-            "ecriture-partout" => Some(Retenu::EcriturePartout),
-            _ => None,
+            _ => SANS_COMMANDE.into_iter().find(|retenu| retenu.genre() == genre),
         }
     }
 
@@ -141,6 +163,10 @@ mod essais {
     fn un_genre_inconnu_ou_une_commande_vide_n_est_pas_un_accord() {
         assert_eq!(Retenu::depuis("commande", ""), None);
         assert_eq!(Retenu::depuis("tout", ""), None);
+        for retenu in SANS_COMMANDE {
+            assert_eq!(Retenu::depuis(retenu.genre(), ""), Some(retenu.clone()));
+        }
+        assert_eq!(Retenu::depuis("lecture-dehors", ""), Some(Retenu::LectureDehors));
         assert_eq!(
             Retenu::depuis("commande", "npm test"),
             Some(Retenu::Commande("npm test".into()))
