@@ -499,6 +499,7 @@
 # L'allègement du contexte : la ligne de son étape « Compact » (« 118 k → 31 k »), puis ce que son bloc dit avoir
 # retiré, ce qu'il a gardé et, pour un résumé, ses rubriques.
 "compaction-etape" = "{avant} → {apres}"
+"boucle-attend-creation" = "la fin de la création"
 "compaction-lectures" = "{n} lecture{s} déjà relue{s}"
 "compaction-images" = "{n} image{s} déjà vue{s}"
 "compaction-resultats" = "{n} ancien{s} résultat{s} d’outils"

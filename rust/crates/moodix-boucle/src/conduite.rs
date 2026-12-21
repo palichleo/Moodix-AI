@@ -8,6 +8,7 @@ pub use compaction::Suivis;
 mod arrivees;
 pub use arrivees::Commence;
 pub mod creation;
+mod pause;
 mod personnage;
 mod reponses;
 
@@ -76,6 +77,11 @@ pub trait Modeles: Send + Sync {
     /// au lieu de s'arrêter) se branchera ici, d'après le modèle choisi.
     fn passages_max(&self) -> u32 {
         PASSAGES_MAX
+    }
+    /// Une création tient la carte du modèle de chat local (elle l'a déchargé, ou va le faire) : les réponses
+    /// attendent sa fin (`conduite/pause.rs`). Faux pour un modèle distant ou tout entier sur une autre carte.
+    fn creation_tient_le_chat(&self) -> bool {
+        false
     }
 }
 
@@ -1033,6 +1039,8 @@ impl Conduite {
                 &EvenementTour::AttendModele { apres: false },
             );
         };
+        // Une création tient la carte du modèle : la réponse attend sa fin avant de le faire revenir.
+        self.attendre_la_creation().await?;
         if let Err(probleme) = self.services.modeles.attendre_pret(&annulation, &attend).await {
             if annulation.est_annulee() {
                 return Err(Arret::Arrete);
@@ -1086,6 +1094,8 @@ impl Conduite {
                 objet.insert(PLAFOND_DES_LECTURES.into(), json!(plafond));
             }
             let catalogue = self.services.modeles.catalogue().await?;
+            // Une création a pris la carte du modèle depuis le passage d'avant : la réponse attend qu'elle la rende.
+            self.attendre_la_creation().await?;
             self.ecrire(EtatTour::Modele, None, false).await?;
             // Sa place attendue derrière la réponse d'une autre conversation : « Arrêter » la quitte aussitôt.
             let place = tokio::select! {
@@ -1099,6 +1109,8 @@ impl Conduite {
                 ) => prise.map_err(|_| Arret::Arrete)?,
                 () = annulation.annulee() => return Err(Arret::Arrete),
             };
+            // Sa place venue juste après une création qui a pris la carte : le modèle revient d'abord.
+            self.modele_rendu().await?;
             let mut lectures = compteurs.lectures_comptees;
             let mut repete = compteurs.repete.clone();
             let mut relais = RelaisDuFil {

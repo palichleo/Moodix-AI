@@ -49,6 +49,8 @@ struct FauxModele {
     /// Une réponse qui commence par `{"attendre": true}` ne vient qu'une fois la porte ouverte : l'essai écrit
     /// pendant qu'elle s'écrit.
     porte: tokio::sync::Notify,
+    /// Une création tient la carte du modèle (`Modeles::creation_tient_le_chat`).
+    creation: std::sync::atomic::AtomicBool,
 }
 
 impl Fournisseur for FauxModele {
@@ -160,6 +162,10 @@ impl Modeles for ModelesAgent {
 
     fn pret(&self) -> bool {
         true
+    }
+
+    fn creation_tient_le_chat(&self) -> bool {
+        self.modele.creation.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     fn catalogue(&self) -> BoxFuture<'_, Result<CatalogueDuChat, Probleme>> {
@@ -2158,4 +2164,98 @@ async fn apres_arreter_le_message_reste_en_attente_et_part_avec_le_suivant() {
         .collect();
     assert_eq!(utilisateur, ["Cherche sans fin.", "Ajoute ceci.", "Et cela."]);
     assert!(en_attente(&monde).await.is_empty());
+}
+
+const AUTRE: &str = "22222222-2222-4222-8222-222222222222";
+
+/// Un message dans la conversation `conversation`.
+fn nouveau_dans(conversation: &str, mots: &str) -> Nouveau {
+    let mut n = nouveau(mots);
+    n.conversation = conversation.into();
+    n
+}
+
+/// Le tour attend la fin d'une création : son étape en cours le dit.
+async fn attend_la_creation(monde: &Monde, tour: &str) -> bool {
+    for _ in 0..300 {
+        let vue = monde.boucle.lire(tour).await.unwrap();
+        if vue["etape"]["genre"] == "attend" && vue["etape"]["resume"] == "la fin de la création" {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    false
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pendant_une_creation_qui_prend_la_carte_deux_conversations_attendent_puis_repartent_seules() {
+    let monde = monde(vec![
+        vec![texte("Réponse."), fin("stop")],
+        vec![texte("Réponse."), fin("stop")],
+    ]);
+    // Une création tient la carte du modèle de chat (lancée dans une troisième conversation).
+    monde.modele.creation.store(true, std::sync::atomic::Ordering::SeqCst);
+    let a = monde.boucle.commencer(nouveau("Premier.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let b = monde.boucle.commencer(nouveau_dans(AUTRE, "Second.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    // Les deux le disent, et rien n'est demandé au modèle.
+    assert!(attend_la_creation(&monde, &a).await);
+    assert!(attend_la_creation(&monde, &b).await);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(monde.modele.recus.lock().unwrap().is_empty());
+    // La création finie : elles reprennent seules et finissent, sans rien perdre.
+    monde.modele.creation.store(false, std::sync::atomic::Ordering::SeqCst);
+    for tour in [&a, &b] {
+        let fini = attendre_l_etat(&monde.boucle, tour, "fini").await;
+        assert_eq!(fini["texte"], "Réponse.");
+        assert_eq!(fini["fin"]["complet"], true);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn une_reponse_en_plein_travail_attend_la_fin_de_la_creation_a_son_passage_suivant() {
+    let monde = monde(vec![
+        vec![
+            attendre(),
+            appels(&[("glob", json!({"pattern": "*.txt"}))]),
+            fin("tool_calls"),
+        ],
+        vec![texte("Fini après la création."), fin("stop")],
+    ]);
+    let tour = monde.boucle.commencer(nouveau("Cherche.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    attendre_la_demande(&monde, 0).await;
+    // La création commence pendant que le modèle répond : sa réponse finit (jamais coupée), la suivante attend.
+    monde.modele.creation.store(true, std::sync::atomic::Ordering::SeqCst);
+    monde.modele.porte.notify_one();
+    assert!(attend_la_creation(&monde, &tour).await);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(monde.modele.recus.lock().unwrap().len(), 1);
+    assert_ne!(monde.boucle.lire(&tour).await.unwrap()["etat"], "fini");
+    monde.modele.creation.store(false, std::sync::atomic::Ordering::SeqCst);
+    let fini = attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    assert_eq!(fini["texte"], "Fini après la création.");
+    // Le résultat de l'outil, fait avant la pause, est relu après.
+    assert_eq!(resultats_relus(&monde, 1).len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn arreter_pendant_la_pause_arrete_la_reponse() {
+    let monde = monde(vec![vec![texte("Jamais."), fin("stop")]]);
+    monde.modele.creation.store(true, std::sync::atomic::Ordering::SeqCst);
+    let tour = monde.boucle.commencer(nouveau("Attends.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(attend_la_creation(&monde, &tour).await);
+    monde.boucle.arreter(&tour).await.unwrap();
+    attendre_l_etat(&monde.boucle, &tour, "interrompu").await;
+    assert!(monde.modele.recus.lock().unwrap().is_empty());
 }

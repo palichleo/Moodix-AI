@@ -213,7 +213,7 @@ Les verrous de server.mjs et ce qu'ils deviennent :
 | Aujourd'hui | Ce qu'il protège | Demain |
 |---|---|---|
 | `runtime.active`, `gpuBlocked` | la carte pendant une création (et rendue après) | `Creation` : `Carte(c)` seul + `MoteurCreation` seul, annulable ; la place est gardée jusqu'à la carte rendue |
-| `chat.busy`, `activeRequest`, `holdChat` | une réponse à la fois du modèle de chat (et la baguette, un plan, une bobine) | `ReponseChat`, `DemandeChat` : `ModeleChat` seul, et `Carte(c)` seul. Même un modèle distant tient la carte de la génération : aujourd'hui aucune réponse pendant une création ; l'ouvrir est une décision de l'étape 6 |
+| `chat.busy`, `activeRequest`, `holdChat` | une réponse à la fois du modèle de chat (et la baguette, un plan, une bobine) | `ReponseChat`, `DemandeChat` : `ModeleChat` seul. Pendant une création (21/12) : une création qui décharge le modèle de chat local prend aussi `ModeleChat` (après la réponse en cours, jamais coupée) jusqu'au modèle rendu ; les réponses attendent avant leur passage (`conduite/pause.rs`, étape « Attend · la fin de la création ») et reprennent seules ; un modèle distant ou à part répond |
 | `engine.state` loading/stopping, `modelOperation` | un modèle de chat qui change | `ChargementModeleChat` : `ModeleChat` seul |
 | `exporting` | un film assemblé par le moteur | `ExportBobine` : `Encodage` seul, annulable. FFmpeg écrit en fond, à la plus basse priorité ; les fichiers des bobines attendent la fin d'une création et s'arrêtent quand une commence (comme `ReelExports`) |
 | `filmTurn` | un film de prise lu à la fois | `LectureFilm` : `Processeur` seul. **Décidé à l'étape 7 : une lecture n'attend jamais derrière un export.** Elle dure quelques secondes et la piste de la Bobine l'attend pour se dessiner ; un export peut durer des minutes. Aujourd'hui déjà, `filmTurn` et le Python des exports (`cpuEncoder`) tournaient ensemble. D'où deux lieux : `Processeur` (les lectures) et `Encodage` (les exports) |
@@ -246,6 +246,12 @@ avant, à l'octet, sans un appel de plus à nvidia-smi) :
   lancement, et que llama.cpp dit l'y avoir mis en entier (« offloaded N/N layers to GPU », lu au fil du journal pour
   le programme qui tourne). Le Studio qui s'ouvre le laisse alors (`/api/studio/release`), et son redémarrage ne vide
   pas la carte de la génération (`demarrer_le_chat`).
+- **Les réponses pendant une création** (21/12) : `POST /api/tours` ne refuse plus (`boucle-generation-gpu` reste à
+  `/api/chat`). `Modeles::creation_tient_le_chat` (`cartes::creation_tient_le_chat` : une création, un modèle local,
+  pas à part) : vrai, la réponse attend sa fin au début et avant chaque passage, en le disant, puis attend le modèle
+  rendu (`modele_rendu`, comme après sa propre création). La création, elle, prend `ModeleChat` avant de décharger
+  le modèle (`place_du_chat`, `moodix-create`) : la réponse qui s'écrit finit d'abord. Une seconde création reste
+  refusée (`OperationGpuEnCours`) : la file des créations n'est pas faite.
 - La mémoire qui manque est dite pour tout modèle (`moteur-memoire-carte`, « choisissez une autre carte » avec
   plusieurs) ; la relance avec plus de modèle sur le processeur reste pour les modèles que Moodix compte.
 - **Automatique suit les choix faits à la main** (`moodix_machine::cartes::placement` et son jumeau

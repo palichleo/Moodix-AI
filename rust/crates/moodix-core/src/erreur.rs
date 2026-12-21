@@ -606,6 +606,8 @@ codes! {
     BoucleModeleInterrompu => "boucle-modele-interrompu", 503;
     // L'allègement du contexte : la ligne de son étape, et ce qui a été retiré (compaction).
     CompactionEtape => "compaction-etape", 200;
+    // L'étape d'une réponse qui attend qu'une création rende la carte de son modèle de chat.
+    BoucleAttendCreation => "boucle-attend-creation", 200;
     CompactionLectures => "compaction-lectures", 200;
     CompactionImages => "compaction-images", 200;
     CompactionResultats => "compaction-resultats", 200;

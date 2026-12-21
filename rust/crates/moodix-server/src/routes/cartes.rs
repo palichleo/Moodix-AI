@@ -337,6 +337,29 @@ pub async fn demarre_a_part(etat: &Etat, config: &moodix_engines::reglages::Conf
 }
 
 /// Le modèle de chat est celui de cet ordinateur (aucun modèle distant choisi).
+/// Une création tient-elle la carte du modèle de chat ? Seulement un modèle local qui n'est pas tout entier sur une
+/// autre carte (`chat_a_part`) : un modèle distant, ou à part, répond pendant la création.
+pub fn creation_tient_le_chat(creation: bool, local: bool, a_part: bool) -> bool {
+    creation && local && !a_part
+}
+
 pub fn local(etat: &Etat) -> bool {
     etat.distants.modele.statut(false).is_none()
+}
+
+#[cfg(test)]
+mod essais {
+    use super::creation_tient_le_chat;
+
+    #[test]
+    fn une_creation_ne_tient_le_chat_que_sur_la_carte_d_un_modele_local() {
+        // Le modèle local sur la carte de la création : ses réponses attendent la fin de la création.
+        assert!(creation_tient_le_chat(true, true, false));
+        // Tout entier sur une autre carte : il répond pendant la création.
+        assert!(!creation_tient_le_chat(true, true, true));
+        // Un modèle distant : il répond pendant la création.
+        assert!(!creation_tient_le_chat(true, false, false));
+        // Sans création, rien n'attend.
+        assert!(!creation_tient_le_chat(false, true, false));
+    }
 }

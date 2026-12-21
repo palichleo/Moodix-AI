@@ -602,6 +602,8 @@ async fn sur_deux_cartes_la_creation_tient_la_sienne_et_le_chat_reste() {
         .collect();
     assert!(tenues.contains(&Lieu::Carte(1)), "{tenues:?}");
     assert!(!tenues.contains(&Lieu::Carte(0)), "{tenues:?}");
+    // Le modèle de chat reste où il est : ses réponses ne s'arrêtent pas pendant la création.
+    assert!(!tenues.contains(&Lieu::ModeleChat), "{tenues:?}");
     // La carte de l'autre moteur reste libre pendant la création.
     let autre = banc
         .file
@@ -615,6 +617,54 @@ async fn sur_deux_cartes_la_creation_tient_la_sienne_et_le_chat_reste() {
     let fini = attendre(&banc).await;
     assert_eq!(fini["state"], "done", "{fini}");
     assert!(chat.journal().is_empty(), "{:?}", chat.journal());
+}
+
+/// La carte du modèle de chat va à une création : la réponse qui s'écrit finit d'abord, jamais coupée ; la place du
+/// modèle de chat reste tenue pendant toute la création (les réponses suivantes attendent), puis elle est rendue.
+#[tokio::test]
+async fn une_creation_attend_la_reponse_en_cours_et_tient_la_place_du_chat_jusqu_a_sa_fin() {
+    let dossier = tempfile::tempdir().unwrap();
+    let chat = std::sync::Arc::new(commun::ChatFaux::new(Duration::ZERO));
+    let banc = commun::banc_avec_chat(dossier.path(), chat.clone());
+    *banc.moteur.demarrage.lock().unwrap() = Duration::from_millis(300);
+    let place_du_chat = || Demande::new(Genre::ReponseChat, &[(Lieu::ModeleChat, Acces::Seul)], true);
+    // Une réponse du chat s'écrit quand la création est acceptée.
+    let reponse = banc.file.prendre(place_du_chat(), Politique::SiLibre).await.unwrap();
+    let proposee = proposer_une_image(&banc, 61).await;
+    banc.createur.accepter(accepter(&proposee, "")).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(
+        chat.journal().is_empty(),
+        "déchargé sous la réponse : {:?}",
+        chat.journal()
+    );
+    drop(reponse);
+    for _ in 0..200 {
+        if !chat.journal().is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(chat.journal(), vec!["cédé"]);
+    // Pendant la création, une réponse attend sa place.
+    let tenues: Vec<Lieu> = banc
+        .file
+        .vue()
+        .into_iter()
+        .filter(|vue| vue.genre == Genre::Creation)
+        .flat_map(|vue| vue.lieux)
+        .collect();
+    assert!(tenues.contains(&Lieu::ModeleChat), "{tenues:?}");
+    assert!(banc.file.prendre(place_du_chat(), Politique::SiLibre).await.is_err());
+    assert_eq!(attendre(&banc).await["state"], "done");
+    // Finie, le modèle de chat rendu : la place est libre.
+    for _ in 0..200 {
+        if banc.file.prendre(place_du_chat(), Politique::SiLibre).await.is_ok() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("la place du modèle de chat n'est jamais rendue");
 }
 
 /// « Arrêter » juste après « Toujours » (la création acceptée, son réglage gardé, la carte pas encore prise) : le modèle

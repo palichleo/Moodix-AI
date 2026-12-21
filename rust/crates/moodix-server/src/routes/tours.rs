@@ -487,6 +487,16 @@ impl Modeles for ModelesDuServeur {
         self.etat().is_ok_and(|etat| etat.distants.modele.connexion().is_some())
     }
 
+    fn creation_tient_le_chat(&self) -> bool {
+        self.etat().is_ok_and(|etat| {
+            crate::routes::cartes::creation_tient_le_chat(
+                etat.file.en_cours().iter().any(|(genre, _)| *genre == Genre::Creation),
+                crate::routes::cartes::local(&etat),
+                crate::routes::cartes::chat_a_part(&etat),
+            )
+        })
+    }
+
     fn pret(&self) -> bool {
         self.etat().is_ok_and(|etat| {
             etat.distants.modele.connexion().is_some() || etat.moteurs.chat.etat_seul() == EtatModele::Ready
@@ -600,12 +610,8 @@ async fn commencer(State(etat): State<Etat>, requete: Request) -> Resultat {
         consignes_globales,
         regenerer,
     };
-    // Aucune réponse pendant une création, comme `/api/chat` le refusait (le modèle local a rendu la carte, et ne la
-    // reprend pas sous elle). Une réponse tourne déjà dans la conversation : le message attend dans sa boîte, même
-    // pendant une création.
-    if etat.boucle().de_la_conversation(&nouveau.conversation).await.is_none() {
-        refuser_pendant_une_creation(&etat)?;
-    }
+    // Pendant une création, la réponse commence et attend qu'elle rende la carte du modèle de chat, s'il y est
+    // (`conduite/pause.rs`) ; un modèle distant ou sur une autre carte répond aussitôt.
     let vue = etat.boucle().commencer(nouveau).await?;
     Ok(json(StatusCode::ACCEPTED, &vue))
 }

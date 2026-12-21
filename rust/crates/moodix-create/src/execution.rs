@@ -598,6 +598,8 @@ impl Createur {
         let local = chat.local();
         let reste = local && chat.a_part();
         let mut etait = false;
+        // La place du modèle de chat local dans la file, tenue pendant la création quand elle lui prend sa carte.
+        let mut place_du_chat = None;
         let resultat: Result<Map<String, Value>, Probleme> = async {
             let lu = self
                 .monde()
@@ -614,6 +616,16 @@ impl Createur {
                 return Err(Probleme::new(Code::GenerationArretee));
             }
             if local && !reste {
+                // La carte du modèle de chat va à la création : la réponse qui s'écrit finit d'abord (jamais coupée),
+                // les suivantes de toutes les conversations attendent la fin de la création, puis reprennent seules.
+                let demande = Demande::new(Genre::Creation, &[(Lieu::ModeleChat, Acces::Seul)], false);
+                place_du_chat = tokio::select! {
+                    prise = self.options().file.prendre(demande, Politique::Attendre) => prise.ok(),
+                    () = arret.annulee() => None,
+                };
+                if arret.est_annulee() {
+                    return Err(Probleme::new(Code::GenerationArretee));
+                }
                 let depart = Instant::now();
                 etait = chat.ceder().await;
                 tracing::debug!("création : la carte cédée en {} ms", depart.elapsed().as_millis());
@@ -749,6 +761,8 @@ impl Createur {
         }
         self.rendre_apres(proposition.media, recharger && !entre, etait, &arret)
             .await;
+        // Le modèle de chat rendu (ou gardé à part) : les réponses qui attendaient reprennent.
+        drop(place_du_chat);
         let du = self.etat().du.clone();
         if let Some(du) = du {
             self.devoir(&du);
