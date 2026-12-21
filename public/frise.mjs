@@ -19,6 +19,7 @@
 import { paragraphs } from './reflection.mjs';
 import { wholeWhenCut } from './help-tips.mjs';
 import { blocDeCommande } from './commandes.mjs';
+import { blocDeCompaction } from './compaction.mjs';
 
 const NOMS = {
   pense: 'Pense',
@@ -29,8 +30,8 @@ const NOMS = {
   cherche: 'Cherche',
   ecrit: 'Écrit',
   commande: 'Lance',
-  // Moodix allège le contexte du modèle (21/12) : ce qu'il relit d'une longue conversation, rendu plus court.
-  allege: 'Allège',
+  // Moodix allège le contexte du modèle (21/12) : son bloc « Compact » dans le corps de la réponse (compaction.mjs).
+  allege: 'Compact',
 };
 /** Le signe de chaque étape dans la liste (les symboles de index.html). */
 const SIGNES = {
@@ -41,7 +42,7 @@ const SIGNES = {
   cherche: 'search',
   ecrit: 'edit',
   commande: 'terminal',
-  allege: 'fit',
+  allege: 'compact',
 };
 
 /** Le nom d'une étape, comme la frise et la liste le disent. */
@@ -64,6 +65,7 @@ const lues = etapes =>
       ms: etape.ms,
       resume: typeof etape.resume === 'string' ? etape.resume : '',
       ...(typeof etape.texte === 'string' ? { texte: etape.texte } : {}),
+      ...(etape.compact && typeof etape.compact === 'object' ? { compact: etape.compact } : {}),
     }));
 
 /** Le résumé qu'une réflexion a au serveur : sa première ligne, tenue sur une ligne, 160 caractères au plus. */
@@ -193,6 +195,8 @@ export function frise({
     signeDeLaCarte = '';
   // Les blocs des commandes de ce tour, dans l'ordre où elles ont été lancées (pendant le tour seulement).
   const blocs = [];
+  // Les blocs « Compact » de ce tour, un par allègement du contexte, dans l'ordre (pendant le tour seulement).
+  const compactions = [];
   // Les lignes de la liste déjà faites, par place : refaites chaque seconde, elles se replieraient sous le pointeur.
   const lignes = new Map();
 
@@ -242,10 +246,11 @@ export function frise({
    * ou jusqu'à la fin du tour. Une pensée n'en a pas.
    */
   function montrerLaCarte() {
-    const sansCarte = genre => genre === 'pense' || genre === 'commande',
+    const sansCarte = genre => genre === 'pense' || genre === 'commande' || genre === 'allege',
       courante = vivant && enCours && !sansCarte(enCours.genre) ? { ...enCours, ms: Math.max(0, now() - enCours.depuis), nombre: 1 } : null,
       // Une commande en cours a son bloc dans le corps : pas de carte en plus.
-      derniere = vivant && !courante && enCours?.genre !== 'commande' ? montrees().findLast(faite => faite.genre !== 'pense') : null,
+      derniere =
+        vivant && !courante && !['commande', 'allege'].includes(enCours?.genre) ? montrees().findLast(faite => faite.genre !== 'pense') : null,
       etape = courante ?? (derniere && !sansCarte(derniere.genre) ? derniere : null);
     carte.hidden = !etape;
     if (!etape) return;
@@ -275,6 +280,22 @@ export function frise({
         placer(blocs[rang].element);
       }
       blocs[rang].dire({ commande: etape.resume, ms: etape.ms, enCours: Boolean(etape.enCours) });
+    });
+  }
+  /**
+   * Les allègements du contexte du tour pendant qu'il se fait : un bloc « Compact » chacun, posé à sa place quand il
+   * commence (un résumé) ou quand il est dit fini (Moodix seul, en un instant).
+   */
+  function suivreLesCompactions() {
+    if (!vivant) return;
+    const faites = finies.filter(etape => etape.genre === 'allege' && etape.compact);
+    const toutes = enCours?.genre === 'allege' && enCours.compact ? [...faites, { ...enCours, enCours: true }] : faites;
+    toutes.forEach((etape, rang) => {
+      if (!compactions[rang]) {
+        compactions[rang] = blocDeCompaction({ node, icon });
+        placer(compactions[rang].element);
+      }
+      compactions[rang].dire(etape.compact, { enCours: Boolean(etape.enCours) });
     });
   }
   /** Une ligne de la liste, refaite seulement quand ce qu'elle dit change. */
@@ -314,6 +335,7 @@ export function frise({
     const enListe = enCours ? [...etapes, { ...enCours, ms: Math.max(0, now() - enCours.depuis), nombre: 1 }] : etapes;
     liste.replaceChildren(...enListe.map((etape, place) => (enCours && place === enListe.length - 1 ? rang(etape) : ligneDe(etape, place))));
     suivreLesCommandes();
+    suivreLesCompactions();
     montrerLaCarte();
     plier();
   }
@@ -345,7 +367,13 @@ export function frise({
       locales = [];
       enCours =
         etape && NOMS[etape.genre]
-          ? { genre: etape.genre, resume: etape.resume ?? '', accord: etape.accord === true, depuis: now() - (Number(etape.ms) || 0) }
+          ? {
+              genre: etape.genre,
+              resume: etape.resume ?? '',
+              accord: etape.accord === true,
+              ...(etape.compact && typeof etape.compact === 'object' ? { compact: etape.compact } : {}),
+              depuis: now() - (Number(etape.ms) || 0),
+            }
           : null;
       battre();
       dessiner();
@@ -382,6 +410,10 @@ export function frise({
         if (faite) bloc.dire({ commande: faite.resume, ms: faite.ms });
         else bloc.dire({ ms: enCours?.genre === 'commande' ? Math.max(0, now() - enCours.depuis) : null, arretee: true });
       });
+      // Les blocs « Compact » prennent ce que dit l'étape finie : un résumé arrêté garde ce qu'il avait.
+      finies
+        .filter(etape => etape.genre === 'allege' && etape.compact)
+        .forEach((etape, rang) => compactions[rang]?.dire(etape.compact));
       vivant = false;
       // Arrêté pendant une pensée que le serveur n'a pas encore dite : elle reste, avec le temps qu'elle a pris.
       if (enCours?.genre === 'pense' && !Array.isArray(etapes)) locales.push({ genre: 'pense', ms: Math.max(0, now() - enCours.depuis), resume: '' });
@@ -399,5 +431,7 @@ export function frise({
     etapes: montrees,
     /** Les blocs des commandes de ce tour (pour les essais). */
     blocs: () => blocs.map(bloc => bloc.element),
+    /** Les blocs « Compact » de ce tour (pour les essais). */
+    compactions: () => compactions,
   };
 }

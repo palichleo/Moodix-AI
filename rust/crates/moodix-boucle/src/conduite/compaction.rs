@@ -10,56 +10,21 @@ use moodix_agent::compaction::budget::{self, Budget};
 use moodix_agent::compaction::estimation::{self, OCTETS_PAR_JETON};
 use moodix_agent::compaction::suivi::Suivi;
 use moodix_agent::compaction::{cadre, niveau_quatre, resume, vue};
-use moodix_core::{Code, textes};
 use moodix_store::allege::Allege;
+use moodix_store::compact::Compact;
 use moodix_store::etapes::Genre;
 use moodix_store::taches::{self, Tache};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::{Arret, Conduite};
+use crate::compaction::bloc;
 use crate::contexte::{CatalogueDuChat, VueDuModele};
+use crate::evenement::EvenementTour;
 use crate::passage;
 use crate::tour::EtatTour;
 use futures_util::StreamExt;
 use moodix_core::file::Politique;
 use moodix_distants::{Demande as DemandeAuModele, Fournisseur, Morceau, Reponse};
-
-/// « 41 k » : des jetons en milliers.
-fn milliers(jetons: u64) -> String {
-    format!("{} k", jetons.div_ceil(1_000))
-}
-
-fn compte(code: Code, n: usize) -> Option<String> {
-    (n > 0).then(|| {
-        textes::texte(
-            code,
-            &[("n", n.to_string()), ("s", if n > 1 { "s" } else { "" }.to_string())],
-        )
-    })
-}
-
-/// La ligne de l'étape : « 41 k → 19 k jetons · 2 lectures déjà relues, 12 anciens résultats ».
-pub fn ligne(fait: &Allegement) -> String {
-    let tailles = textes::texte(
-        Code::CompactionEtape,
-        &[("avant", milliers(fait.avant)), ("apres", milliers(fait.apres))],
-    );
-    let retires: Vec<String> = [
-        compte(Code::CompactionLectures, fait.lectures),
-        compte(Code::CompactionImages, fait.images),
-        compte(Code::CompactionResultats, fait.resultats),
-        compte(Code::CompactionReflexions, fait.reflexions),
-        fait.resume.then(|| textes::texte(Code::CompactionResume, &[])),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
-    if retires.is_empty() {
-        tailles
-    } else {
-        format!("{tailles} · {}", retires.join(", "))
-    }
-}
 
 /// Ce que l'allègement a appris de chaque conversation (le facteur qui corrige l'estimation, le rythme), gardé d'un
 /// message à l'autre tant que l'application tourne.
@@ -192,11 +157,15 @@ impl Conduite {
                 message.insert(moodix_store::allege::CHAMP.into(), marque.json());
             }
         }
+        let mut texte = None;
         if fait.apres > budget.cible
-            && let Some(apres) = self.resumer_le_debut(&mut marquees, &budget, modele, &suivi).await
+            && let Some((apres, ecrit)) = self
+                .resumer_le_debut(&mut marquees, &budget, taille, &fait, modele, &suivi)
+                .await
         {
             fait.apres = apres;
             fait.resume = true;
+            texte = ecrit;
         }
         if fait.vide() && !fait.resume {
             // Rien à retirer : la demande part telle quelle.
@@ -217,8 +186,22 @@ impl Conduite {
         fait.images += self.nettoyes.1;
         self.nettoyes = (0, 0);
         self.garder_le_suivi();
-        let ligne = ligne(&fait);
-        self.vivant.etape_finie(Some(&ligne));
+        // Le bloc « Compact » : ce qui a été gardé et retiré, la taille d'après (estimée, puis corrigée par le compte du
+        // passage suivant), la fenêtre quand elle est connue.
+        let ligne = bloc::ligne(taille, Some(fait.apres));
+        let rubriques = texte.as_deref().map(resume::rubriques).unwrap_or_default();
+        let compact = Compact {
+            avant: taille,
+            apres: Some(fait.apres),
+            sur: None,
+            fenetre: modele.vue.fenetre,
+            gardes: bloc::gardes(&self.messages, !self.plan_en_cours().is_empty(), &rubriques),
+            retires: bloc::retires(&fait),
+            resume: texte,
+        };
+        self.vivant.etape_detail(&ligne, compact);
+        self.vivant.etape_finie(None);
+        self.compact_a_corriger = true;
         tracing::info!(
             "Contexte de la conversation {} allégé (seuil {}, cible {}) : {ligne}",
             self.vivant.conversation,
@@ -245,14 +228,17 @@ impl Conduite {
 
     /// Le niveau 4 : le début de `marquees` remplacé par un résumé, posé sur le premier message gardé : le cadre que
     /// Moodix recopie, et le texte que le modèle écrit quand il y a la place de le lui demander. Rend la taille
-    /// attendue après ; rien quand il n'y a rien de nouveau à résumer.
+    /// attendue après et le texte du modèle ; rien quand il n'y a rien de nouveau à résumer. Pendant que le modèle écrit,
+    /// le bloc « Compact » est en cours : la taille d'avant seule, ce qui est gardé à coup sûr, puis ses rubriques.
     async fn resumer_le_debut(
         &mut self,
         marquees: &mut [Value],
         budget: &Budget,
+        taille: u64,
+        fait: &Allegement,
         modele: &Modele<'_>,
         suivi: &Suivi,
-    ) -> Option<u64> {
+    ) -> Option<(u64, Option<String>)> {
         let corrige = |jetons: u64| suivi.corrige(jetons);
         let fixe = self.suivi.connu(None, 0, 0, 0).fixe;
         // Les messages de l'utilisateur ont un quart de la place ; le résumé, sa plus grande taille ; la suite, le reste.
@@ -267,9 +253,26 @@ impl Conduite {
         let lue = fixe + corrige(estimation::messages(&vue::vue(&self.messages[..avant])));
         let consigne = corrige(resume::CONSIGNE.len() as u64 / OCTETS_PAR_JETON);
         let texte = if modele.resumer && avant > 0 && lue + consigne + budget.resume_max <= budget.place {
-            self.vivant
-                .etape_commence(Genre::Allege, &textes::texte(Code::CompactionResumeEnCours, &[]));
-            self.demander_un_resume(modele, avant, budget.resume_max).await
+            let plan = !self.plan_en_cours().is_empty();
+            let en_cours = Compact {
+                avant: taille,
+                apres: None,
+                sur: Some(fixe + corrige(estimation::messages(&vue::vue(&marquees[debut..])))),
+                fenetre: modele.vue.fenetre,
+                gardes: bloc::gardes(marquees, plan, &[]),
+                retires: bloc::retires(&Allegement {
+                    resume: true,
+                    ..fait.clone()
+                }),
+                resume: None,
+            };
+            let apercu = Apercu {
+                messages: marquees.to_vec(),
+                plan,
+                compact: en_cours,
+            };
+            self.montrer_le_compact(&apercu.compact);
+            self.demander_un_resume(modele, avant, budget.resume_max, &apercu).await
         } else {
             None
         };
@@ -282,13 +285,19 @@ impl Conduite {
         message
             .as_object_mut()?
             .insert(moodix_store::allege::CHAMP.into(), marque.json());
-        Some(fixe + corrige(estimation::messages(&vue::vue(marquees))))
+        Some((fixe + corrige(estimation::messages(&vue::vue(marquees))), texte))
     }
 
     /// Le texte du résumé, demandé au modèle sur la conversation telle qu'il vient de la lire, la consigne à la fin,
     /// sans réflexion. Rien quand il ne répond pas, répond vide, est coupé, appelle un outil ou que l'utilisateur
     /// arrête : le cadre seul sert alors, et la tâche continue (ou s'arrête, si c'est ce qui a été demandé).
-    async fn demander_un_resume(&mut self, modele: &Modele<'_>, avant: usize, sortie_max: u64) -> Option<String> {
+    async fn demander_un_resume(
+        &mut self,
+        modele: &Modele<'_>,
+        avant: usize,
+        sortie_max: u64,
+        apercu: &Apercu,
+    ) -> Option<String> {
         let annulation = self.vivant.annulation.clone();
         let compteurs = self.donnees().compteurs;
         let demande = self.demande_sur(
@@ -347,18 +356,29 @@ impl Conduite {
             return None;
         };
         let (mut texte, mut appel, mut fin) = (String::new(), false, String::new());
+        let mut vues = 0;
         while let Some(morceau) = flux.next().await {
             let Ok(Morceau::Json(valeur)) = morceau else {
                 return None;
             };
             let choix = valeur.pointer("/choices/0");
             let delta = choix.and_then(|c| c.get("delta"));
-            texte.push_str(
-                delta
-                    .and_then(|d| d.get("content"))
-                    .and_then(Value::as_str)
-                    .unwrap_or_default(),
-            );
+            let mots = delta
+                .and_then(|d| d.get("content"))
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            texte.push_str(mots);
+            // Une rubrique de plus : le bloc en cours la montre.
+            if mots.contains('\n') {
+                let rubriques = resume::rubriques(&texte);
+                if rubriques.len() != vues {
+                    vues = rubriques.len();
+                    self.montrer_le_compact(&Compact {
+                        gardes: bloc::gardes(&apercu.messages, apercu.plan, &rubriques),
+                        ..apercu.compact.clone()
+                    });
+                }
+            }
             appel |= delta
                 .and_then(|d| d.get("tool_calls"))
                 .and_then(Value::as_array)
@@ -379,6 +399,74 @@ impl Conduite {
     }
 }
 
+/// Ce que le bloc « Compact » montre pendant qu'un résumé s'écrit : la conversation allégée (pour ce qui est gardé),
+/// s'il y a un plan, et le bloc tel qu'il est avant le texte du modèle.
+pub(super) struct Apercu {
+    messages: Vec<Value>,
+    plan: bool,
+    compact: Compact,
+}
+
+impl Conduite {
+    /// Le bloc « Compact » de l'étape en cours, dit à la page tout de suite.
+    fn montrer_le_compact(&self, compact: &Compact) {
+        self.vivant
+            .etape_detail(&bloc::ligne(compact.avant, compact.apres), compact.clone());
+        let etat = self.vivant.etat();
+        self.publier(EvenementTour::Etat {
+            etat,
+            tour: super::vue_du_tour(
+                &self.vivant.id,
+                &self.vivant.conversation,
+                etat,
+                &self.donnees(),
+                self.vivant.etape_en_cours(),
+            ),
+        });
+    }
+
+    /// Le passage d'après un allègement a été compté par le modèle : la taille d'après de son bloc (une estimation)
+    /// devient ce compte, dans les étapes du tour comme dans celles déjà gardées avec un message.
+    pub(super) fn corriger_le_compact(&mut self, entree: Option<u64>) {
+        if !std::mem::take(&mut self.compact_a_corriger) {
+            return;
+        }
+        let Some(entree) = entree else { return };
+        let corriger = |etape: &mut Value| -> bool {
+            let Some(mut compact) = etape
+                .get("compact")
+                .and_then(Compact::lire)
+                .filter(|_| etape.get("genre").and_then(Value::as_str) == Some(Genre::Allege.nom()))
+            else {
+                return false;
+            };
+            compact.apres = Some(entree);
+            if let Some(objet) = etape.as_object_mut() {
+                objet.insert("resume".into(), json!(bloc::ligne(compact.avant, Some(entree))));
+                objet.insert("compact".into(), compact.json());
+            }
+            true
+        };
+        self.changer(|d| {
+            if let Some(etape) = d.etapes.iter_mut().rev().find(|e| e.get("compact").is_some()) {
+                corriger(etape);
+            }
+        });
+        for message in self.messages.iter_mut().rev() {
+            let Some(etapes) = message
+                .get_mut(moodix_store::etapes::CHAMP)
+                .and_then(Value::as_array_mut)
+            else {
+                continue;
+            };
+            if let Some(etape) = etapes.iter_mut().rev().find(|e| e.get("compact").is_some()) {
+                corriger(etape);
+                break;
+            }
+        }
+    }
+}
+
 /// Le modèle qui répond, pour l'allègement : la réflexion qu'il relit (`vue.local`) et, quand `resumer`, le texte d'un
 /// résumé qu'on peut lui demander.
 #[derive(Clone, Copy)]
@@ -387,49 +475,4 @@ pub(super) struct Modele<'a> {
     pub vue: &'a VueDuModele,
     pub catalogue: &'a CatalogueDuChat,
     pub resumer: bool,
-}
-
-#[cfg(test)]
-mod essais {
-    use super::*;
-
-    #[test]
-    fn la_ligne_de_l_etape_dit_les_tailles_et_ce_qui_est_retire() {
-        let fait = Allegement {
-            avant: 41_200,
-            apres: 18_700,
-            lectures: 2,
-            images: 1,
-            resultats: 12,
-            ..Allegement::default()
-        };
-        assert_eq!(
-            ligne(&fait),
-            "42 k → 19 k jetons · 2 lectures déjà relues, 1 image déjà vue, 12 anciens résultats"
-        );
-        let seul = Allegement {
-            avant: 9_000,
-            apres: 8_000,
-            ..Allegement::default()
-        };
-        assert_eq!(ligne(&seul), "9 k → 8 k jetons");
-        let reflexions = Allegement {
-            avant: 30_000,
-            apres: 16_000,
-            reflexions: 3,
-            ..Allegement::default()
-        };
-        assert_eq!(ligne(&reflexions), "30 k → 16 k jetons · 3 anciennes réflexions");
-        let resume = Allegement {
-            avant: 30_000,
-            apres: 12_000,
-            resultats: 1,
-            resume: true,
-            ..Allegement::default()
-        };
-        assert_eq!(
-            ligne(&resume),
-            "30 k → 12 k jetons · 1 ancien résultat, le début résumé"
-        );
-    }
 }

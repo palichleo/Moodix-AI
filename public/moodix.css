@@ -15776,6 +15776,136 @@ body:not([data-view='chat']) .chat-plan {
   }
 }
 
+/* ------------------------------------------------------------------ le bloc « Compact » (21/12) */
+/* Maquette de Léo « Compaction terminée » (public/compaction.mjs) : le cadre du bloc d'une commande. Son en-tête est un
+   bouton sur une ligne : le signe, gris une fois fini ; « Compact » (le reflet de la commande tant qu'il travaille) ; à
+   droite les tailles et une petite flèche. Déplié : la jauge de la fenêtre (gardé plein et blanc, retiré hachuré, qui
+   pulse seulement pendant un résumé), ses repères en petit, ce qui est gardé, ce qui est retiré (gris, barré, puce
+   vide), et le résumé du modèle, qui défile dans son cadre. */
+#messages .compact-block-head {
+  width: 100%;
+  margin: 0;
+  padding: 9px 14px;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+#messages .compact-block-head:focus-visible {
+  outline: 1px solid color-mix(in srgb, var(--text-1) 40%, transparent);
+  outline-offset: -1px;
+}
+#messages .compact-block:not([data-current]) .compact-block-icon {
+  color: var(--text-3);
+}
+#messages .compact-block-chevron {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 12px;
+  height: 12px;
+  color: var(--text-3);
+  transform: rotate(90deg);
+  transition: transform 0.15s ease;
+}
+#messages .compact-block-chevron svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+}
+#messages .compact-block-head[aria-expanded='true'] .compact-block-chevron {
+  transform: rotate(-90deg);
+}
+#messages .compact-block-body {
+  padding: 2px 14px 12px;
+}
+#messages .compact-gauge {
+  display: flex;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--text-1) 8%, transparent);
+}
+#messages .compact-gauge-kept {
+  flex: none;
+  background: var(--text-1);
+}
+#messages .compact-gauge-removed {
+  flex: none;
+  background: repeating-linear-gradient(135deg, var(--text-3) 0 2px, transparent 2px 4px);
+}
+#messages .compact-block[data-current] .compact-gauge-removed {
+  animation: turn-step-pulse 1.4s ease-in-out infinite;
+}
+#messages .compact-gauge-marks {
+  position: relative;
+  height: 18px;
+  margin-top: 4px;
+  color: var(--text-3);
+  font: 400 11px/18px var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+#messages .compact-gauge-mark {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+#messages .compact-gauge-mark.is-start {
+  transform: none;
+}
+#messages .compact-gauge-mark.is-end {
+  transform: translateX(-100%);
+}
+#messages .compact-gauge-mark.is-after {
+  color: var(--text-1);
+  font-weight: 600;
+}
+#messages .compact-block-list {
+  margin: 8px 0 0;
+  padding: 0 0 0 18px;
+  color: var(--text-1);
+  font: 400 12.5px/21px var(--font-ui);
+}
+#messages .compact-block-list .is-removed {
+  color: var(--text-3);
+  text-decoration: line-through;
+  list-style-type: circle;
+}
+#messages .compact-block-summary {
+  max-height: 220px;
+  margin-top: 8px;
+  padding-top: 8px;
+  overflow-y: auto;
+  border-top: 1px solid color-mix(in srgb, var(--text-1) 7%, transparent);
+  color: var(--text-2);
+  font: 400 12.5px/19px var(--font-ui);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#messages .compact-block-summary p {
+  margin: 0;
+}
+#messages .compact-block-summary .compact-summary-title {
+  margin-top: 6px;
+  color: var(--text-1);
+  font-weight: 600;
+}
+#messages .compact-block-summary .compact-summary-title:first-child {
+  margin-top: 0;
+}
+#messages .turn-step[data-kind='allege'] {
+  background: repeating-linear-gradient(90deg, var(--text-3) 0 1px, transparent 1px 3px);
+}
+@media (prefers-reduced-motion: reduce) {
+  #messages .compact-block[data-current] .compact-gauge-removed {
+    animation: none;
+  }
+}
+
 /* The length of a clip, in the Chat: at the top left of its picture (16/11). At the bottom it hid the
    bar of the player. */
 #messages .take-duration {

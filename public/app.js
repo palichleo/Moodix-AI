@@ -63,6 +63,7 @@ import { askMenu, setupGlassSelects } from './glass-menu.mjs';
 import { reflection } from './reflection.mjs';
 import { etapesDuTour, frise, penseesDuTour } from './frise.mjs';
 import { blocDeCommande, commandeDeLAppel, pasLancee } from './commandes.mjs';
+import { blocDeCompaction } from './compaction.mjs';
 import { bilanDuTour, cote } from './bilan.mjs';
 import { chapitres } from './chapitres.mjs';
 import { panneauDuPlan } from './plan.mjs';
@@ -1060,6 +1061,14 @@ function renderTranscript(messages, incomplete = false, { waiting = null } = {})
         const step = commands.shift(),
           block = blocDeCommande({ node, icon });
         block.dire({ commande: command, ms: step?.ms ?? null, arretee: !step });
+        view.placer(block.element);
+      }
+      // (21/12) The context lightened in this answer (« Compact »), where it happened, as it was: from the steps kept
+      // with this message (compaction.mjs). Folded, as at its end.
+      for (const etape of Array.isArray(message.etapes) ? message.etapes : []) {
+        if (etape?.genre !== 'allege' || !etape.compact) continue;
+        const block = blocDeCompaction({ node, icon });
+        block.dire(etape.compact);
         view.placer(block.element);
       }
       if (view.thought) view.thought.restore(message.reasoning_content || '', message.reasoning_seconds);

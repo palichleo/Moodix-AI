@@ -492,14 +492,27 @@
 "boucle-modele-interrompu" = "Le démarrage du modèle a été interrompu. Votre message a été conservé."
 "boucle-passages-atteints" = "Moodix AI s’est arrêté après {n} réponses dans ce message, la limite. Renvoyez votre demande pour qu’il continue."
 
-# L'allègement du contexte : la ligne de son étape dans la réflexion (« 41 k → 19 k jetons · … »).
-"compaction-etape" = "{avant} → {apres} jetons"
+# L'allègement du contexte : la ligne de son étape « Compact » (« 118 k → 31 k »), puis ce que son bloc dit avoir
+# retiré, ce qu'il a gardé et, pour un résumé, ses rubriques.
+"compaction-etape" = "{avant} → {apres}"
 "compaction-lectures" = "{n} lecture{s} déjà relue{s}"
 "compaction-images" = "{n} image{s} déjà vue{s}"
-"compaction-resultats" = "{n} ancien{s} résultat{s}"
+"compaction-resultats" = "{n} ancien{s} résultat{s} d’outils"
 "compaction-reflexions" = "{n} ancienne{s} réflexion{s}"
-"compaction-resume" = "le début résumé"
-"compaction-resume-en-cours" = "résume le début de la conversation"
+"compaction-resume" = "Le début de la conversation, remplacé par un résumé"
+"compact-garde-messages" = "Vos {n} message{s}"
+"compact-garde-message" = "Votre message"
+"compact-garde-plan" = "Le plan et l’étape en cours"
+"compact-garde-etape" = "L’étape en cours"
+"compact-garde-resultats" = "Les {n} résultats d’outils les plus récents"
+"compact-garde-resultat" = "Le résultat d’outil le plus récent"
+"compact-garde-fichiers" = "Les modifications de {noms}"
+"compact-rubrique-objectif" = "L’objectif : {texte}"
+"compact-rubrique-appris" = "Ce qui a été appris"
+"compact-rubrique-decisions" = "Les décisions prises"
+"compact-rubrique-essais" = "Les essais et les erreurs"
+"compact-rubrique-etat" = "Où en est le travail"
+"compact-rubrique-suite" = "La prochaine étape : {texte}"
 "compaction-impossible" = "La conversation ne tient plus dans le contexte du modèle, même allégée. Augmentez sa taille de contexte dans les Paramètres, ou commencez une nouvelle conversation."
 
 # Le catalogue des workflows (lib/native-workflows.mjs) : un réglage refusé, dit sous le nom que Paramètres › Modèles lui donne.

@@ -208,6 +208,19 @@ impl Vivant {
         etat.1.etapes.push(finie.json());
     }
 
+    /// Ce que l'étape en cours (un allègement) montre maintenant dans son bloc, et sa ligne.
+    fn etape_detail(&self, resume: &str, compact: moodix_store::compact::Compact) {
+        if let Some(ouverte) = self
+            .etape
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_mut()
+        {
+            ouverte.resume = resume.to_string();
+            ouverte.compact = Some(compact);
+        }
+    }
+
     /// L'étape en cours n'a pas eu lieu (une création que le créateur n'a pas lancée) : rien n'en reste.
     fn etape_oubliee(&self) {
         self.etape
@@ -326,6 +339,8 @@ struct Conduite {
     force: bool,
     /// Les passages envoyés depuis le dernier allègement (deux allègements à un passage d'écart sont notés au journal).
     envoyes_depuis: Option<u32>,
+    /// La taille d'après du dernier bloc « Compact » est une estimation : le compte du passage suivant la corrige.
+    compact_a_corriger: bool,
 }
 
 /// Démarre un tour ; son identifiant. Le message est écrit avec le tour, dans une seule transaction.
@@ -526,6 +541,7 @@ pub async fn commencer(
         sans_controle: false,
         force: false,
         envoyes_depuis: None,
+        compact_a_corriger: false,
     };
     // Le message et le tour écrits ensemble : le tour existe dès que le message est gardé.
     conduite.ecrire(EtatTour::Recu, None, true).await?;
@@ -1121,6 +1137,7 @@ impl Conduite {
             self.envoyes_depuis = self.envoyes_depuis.map(|n| n + 1);
             self.suivi
                 .passage(sortie.estime, sortie.fixe_estime, sortie.mesure.entree);
+            self.corriger_le_compact(sortie.mesure.entree);
             self.suivi.cache(
                 std::mem::take(&mut sortie.empreintes),
                 sortie.mesure.entree,
@@ -2082,6 +2099,7 @@ impl Boucle {
             sans_controle: false,
             force: false,
             envoyes_depuis: None,
+            compact_a_corriger: false,
         };
         let sans_suite = |messages: &mut Vec<Value>, appel: &str| {
             messages.retain(|message| {

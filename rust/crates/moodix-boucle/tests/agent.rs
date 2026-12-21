@@ -44,6 +44,8 @@ const LIMITE: u32 = 12;
 struct FauxModele {
     reponses: Mutex<Vec<Vec<Value>>>,
     recus: Mutex<Vec<Value>>,
+    /// Il dit combien de jetons il a lus (l'estimation de la demande, comme un moteur qui compte).
+    compte: std::sync::atomic::AtomicBool,
 }
 
 impl Fournisseur for FauxModele {
@@ -67,6 +69,11 @@ impl Fournisseur for FauxModele {
                 .avec("statut", 400)
                 .avec("texte", texte);
             return async move { Err(Echec::dit(probleme)) }.boxed();
+        }
+        let mut morceaux = morceaux;
+        if self.compte.load(std::sync::atomic::Ordering::Relaxed) {
+            let lus = moodix_agent::compaction::estimation::charge(&demande.corps);
+            morceaux.push(json!({"choices": [], "usage": {"prompt_tokens": lus, "completion_tokens": 1}}));
         }
         async move {
             let flux: Flux = Box::pin(futures_util::stream::iter(
@@ -1323,6 +1330,7 @@ async fn une_longue_tache_allege_le_contexte_du_modele_sans_rien_perdre_a_l_ecra
             .collect();
         std::fs::write(monde.workspace.path().join(nom), lignes).unwrap();
     }
+    monde.modele.compte.store(true, std::sync::atomic::Ordering::Relaxed);
     let fini = un_tour(&monde, "Lis les quatre fichiers.").await;
     assert_eq!(fini["fin"]["complet"], true, "{fini}");
     let recus = monde.modele.recus.lock().unwrap().clone();
@@ -1355,7 +1363,30 @@ async fn une_longue_tache_allege_le_contexte_du_modele_sans_rien_perdre_a_l_ecra
         .collect();
     assert_eq!(etapes.len(), 1, "{gardes:?}");
     assert!(
-        etapes[0]["resume"].as_str().unwrap().contains("1 lecture déjà relue"),
+        etapes[0]["compact"]["retires"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|l| l == "1 lecture déjà relue"),
+        "{}",
+        etapes[0]
+    );
+    // Sa taille d'après, estimée sur le moment, est celle que le modèle a comptée au passage qui l'a suivi (ici, le
+    // faux modèle compte chaque demande) ; sa fenêtre est celle du modèle.
+    let suivant = recus
+        .iter()
+        .find(|recu| {
+            recu["messages"].as_array().unwrap().iter().any(|m| {
+                m["tool_call_id"] == "call_0" && m["content"] == moodix_agent::compaction::niveau_un::couverte("a.txt")
+            })
+        })
+        .unwrap();
+    let compte = moodix_agent::compaction::estimation::charge(suivant);
+    assert_eq!(etapes[0]["compact"]["apres"], compte);
+    assert_eq!(etapes[0]["compact"]["fenetre"], 20_000);
+    let fin_de_ligne = format!("→ {} k", compte.div_ceil(1_000));
+    assert!(
+        etapes[0]["resume"].as_str().unwrap().ends_with(&fin_de_ligne),
         "{}",
         etapes[0]
     );
@@ -1564,7 +1595,11 @@ async fn les_reflexions_des_anciennes_reponses_partent_quand_il_ne_reste_qu_elle
     let etapes = etapes_allege(&gardes);
     assert_eq!(etapes.len(), 1);
     assert!(
-        etapes[0]["resume"].as_str().unwrap().contains("réflexion"),
+        etapes[0]["compact"]["retires"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|l| l.as_str().unwrap().contains("réflexion")),
         "{}",
         etapes[0]
     );
@@ -1701,7 +1736,11 @@ async fn une_longue_conversation_sans_outil_voit_son_debut_remplace_par_un_resum
     let etapes = etapes_allege(&gardes);
     assert_eq!(etapes.len(), 1);
     assert!(
-        etapes[0]["resume"].as_str().unwrap().contains("le début résumé"),
+        etapes[0]["compact"]["retires"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|l| l == "Le début de la conversation, remplacé par un résumé"),
         "{}",
         etapes[0]
     );
@@ -1777,7 +1816,8 @@ async fn le_modele_ecrit_le_resume_sur_la_conversation_qu_il_vient_de_lire() {
     assert!(
         etapes
             .iter()
-            .any(|e| e["resume"].as_str().unwrap().contains("le début résumé")),
+            .any(|e| e["compact"]["gardes"][0] == "L’objectif : Un phare dans la nuit."
+                && e["compact"]["resume"] == "## Goal\nUn phare dans la nuit."),
         "{etapes:?}"
     );
 }

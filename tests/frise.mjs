@@ -404,11 +404,13 @@ test('les étapes et les pensées d’un tour relu : celles de ses messages de M
   assert.deepEqual(penseesDuTour(messages, 8), []);
 });
 
-test('un allègement du contexte est une étape de la liste : son signe, « Allège », les tailles et ce qui est retiré', () => {
+test('un allègement du contexte est une étape « Compact » de la liste et de la frise : son signe et ses tailles', () => {
   const { suite, rangs } = monter();
-  const allege = { genre: 'allege', ms: 400, resume: '42 k → 19 k jetons · 2 lectures déjà relues, 12 anciens résultats' };
-  suite.finir([pense, allege, { genre: 'lit', ms: 300, resume: 'a.rs' }]);
+  const compact = { genre: 'allege', ms: 400, resume: '118 k → 31 k', compact: { avant: 118_000, apres: 31_000, gardes: [], retires: [] } };
+  suite.finir([pense, compact, { genre: 'lit', ms: 300, resume: 'a.rs' }]);
   suite.pli.onclick();
-  assert.deepEqual(rangs()[1], ['i-fit', 'Allège', '42 k → 19 k jetons · 2 lectures déjà relues, 12 anciens résultats', '< 1 s']);
-  assert.equal(bulle(allege), 'Allège · 42 k → 19 k jetons · 2 lectures déjà relues, 12 anciens résultats · < 1 s');
+  assert.deepEqual(rangs()[1], ['i-compact', 'Compact', '118 k → 31 k', '< 1 s']);
+  assert.equal(bulle(compact), 'Compact · 118 k → 31 k · < 1 s');
+  // Il a son bloc dans le corps de la réponse : jamais de carte d'étape en cours.
+  assert.equal(suite.carte.hidden, true);
 });

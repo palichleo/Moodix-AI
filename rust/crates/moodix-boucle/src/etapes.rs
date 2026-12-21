@@ -16,6 +16,8 @@ pub struct Ouverte {
     pub genre: Genre,
     pub resume: String,
     pub depuis: Instant,
+    /// Ce que montre le bloc d'un allègement en cours.
+    pub compact: Option<moodix_store::compact::Compact>,
 }
 
 impl Ouverte {
@@ -24,13 +26,14 @@ impl Ouverte {
             genre,
             resume: resume.to_string(),
             depuis: Instant::now(),
+            compact: None,
         }
     }
 
     /// Finie maintenant ; `resume` : ce qu'elle était, quand on ne le sait qu'à sa fin.
     pub fn finie(&self, resume: Option<&str>) -> Etape {
         let ms = u64::try_from(self.depuis.elapsed().as_millis()).unwrap_or(u64::MAX);
-        Etape::new(self.genre, ms, resume.unwrap_or(&self.resume))
+        Etape::new(self.genre, ms, resume.unwrap_or(&self.resume)).avec_compact(self.compact.clone())
     }
 
     /// Ce que la page en lit : `{genre, ms, resume}`, le temps passé jusqu'ici.

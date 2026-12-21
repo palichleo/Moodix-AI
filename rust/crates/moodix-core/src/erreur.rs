@@ -606,7 +606,19 @@ codes! {
     CompactionResultats => "compaction-resultats", 200;
     CompactionReflexions => "compaction-reflexions", 200;
     CompactionResume => "compaction-resume", 200;
-    CompactionResumeEnCours => "compaction-resume-en-cours", 200;
+    CompactGardeMessages => "compact-garde-messages", 200;
+    CompactGardeMessage => "compact-garde-message", 200;
+    CompactGardePlan => "compact-garde-plan", 200;
+    CompactGardeEtape => "compact-garde-etape", 200;
+    CompactGardeResultats => "compact-garde-resultats", 200;
+    CompactGardeResultat => "compact-garde-resultat", 200;
+    CompactGardeFichiers => "compact-garde-fichiers", 200;
+    CompactRubriqueObjectif => "compact-rubrique-objectif", 200;
+    CompactRubriqueAppris => "compact-rubrique-appris", 200;
+    CompactRubriqueDecisions => "compact-rubrique-decisions", 200;
+    CompactRubriqueEssais => "compact-rubrique-essais", 200;
+    CompactRubriqueEtat => "compact-rubrique-etat", 200;
+    CompactRubriqueSuite => "compact-rubrique-suite", 200;
     CompactionImpossible => "compaction-impossible", 409;
     // Le catalogue des workflows (lib/native-workflows.mjs) : un réglage refusé, dit sous le nom que Paramètres › Modèles lui donne.
     ReglageTexteAttendu => "reglage-texte-attendu", 400;

@@ -23,6 +23,7 @@ mod aides;
 pub mod allege;
 mod base;
 pub mod bilan;
+pub mod compact;
 pub mod conversations;
 pub mod corbeille;
 pub mod couverture;

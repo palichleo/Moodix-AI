@@ -73,6 +73,8 @@ pub struct Etape {
     pub ms: u64,
     /// De quoi il s'agit, en peu de mots : le début de la pensée, le modèle qui crée, ce qui est lu ou attendu.
     pub resume: String,
+    /// Ce que montre le bloc d'un allègement du contexte (genre `allege` seulement).
+    pub compact: Option<crate::compact::Compact>,
 }
 
 impl Etape {
@@ -82,12 +84,23 @@ impl Etape {
             genre,
             ms,
             resume: debut(&espaces_reduits(resume), RESUME_MAX).to_string(),
+            compact: None,
         }
+    }
+
+    /// Avec ce que montre le bloc d'un allègement ; laissé de côté pour une étape d'un autre genre.
+    pub fn avec_compact(mut self, compact: Option<crate::compact::Compact>) -> Etape {
+        self.compact = compact.filter(|_| self.genre == Genre::Allege);
+        self
     }
 
     /// Telle qu'elle est gardée : `{genre, ms, resume}`.
     pub fn json(&self) -> Value {
-        json!({"genre": self.genre.nom(), "ms": self.ms, "resume": self.resume})
+        let mut json = json!({"genre": self.genre.nom(), "ms": self.ms, "resume": self.resume});
+        if let (Some(compact), Some(objet)) = (&self.compact, json.as_object_mut()) {
+            objet.insert("compact".into(), compact.json());
+        }
+        json
     }
 
     /// Relue ; rien quand elle n'a pas cette forme.
@@ -95,7 +108,8 @@ impl Etape {
         let genre = Genre::depuis(valeur.get("genre")?.as_str()?)?;
         let ms = valeur.get("ms")?.as_u64()?;
         let resume = valeur.get("resume").and_then(Value::as_str).unwrap_or_default();
-        Some(Etape::new(genre, ms, resume))
+        let compact = valeur.get("compact").and_then(crate::compact::Compact::lire);
+        Some(Etape::new(genre, ms, resume).avec_compact(compact))
     }
 }
 

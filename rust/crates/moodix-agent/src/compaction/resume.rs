@@ -36,6 +36,24 @@ pub fn lire(texte: &str, appel: bool, fin: &str) -> Option<String> {
     (!texte.is_empty()).then(|| texte.to_string())
 }
 
+/// Les rubriques d'un résumé, dans l'ordre : leur titre (`Goal`, `Findings`…) et leur première ligne. Le texte s'écrit
+/// encore : seules les rubriques commencées comptent.
+pub fn rubriques(texte: &str) -> Vec<(String, String)> {
+    let mut trouvees: Vec<(String, String)> = Vec::new();
+    for ligne in texte.lines() {
+        let ligne = ligne.trim();
+        if let Some(titre) = ligne.strip_prefix("## ") {
+            trouvees.push((titre.trim().to_string(), String::new()));
+        } else if let Some((_, premiere)) = trouvees.last_mut()
+            && premiere.is_empty()
+            && !ligne.is_empty()
+        {
+            *premiere = ligne.trim_start_matches(['-', '*', ' ']).to_string();
+        }
+    }
+    trouvees
+}
+
 #[cfg(test)]
 mod essais {
     use super::*;
@@ -54,6 +72,20 @@ mod essais {
         assert_eq!(lire("## Goal\nUn ph", false, "length"), None);
         assert_eq!(lire("", true, "tool_calls"), None);
         assert_eq!(lire("## Goal\nX", true, "tool_calls"), None);
+    }
+
+    #[test]
+    fn les_rubriques_se_lisent_avec_leur_premiere_ligne_meme_pendant_l_ecriture() {
+        let texte = "## Goal\n- Export WebP, PNG par défaut.\nDétail.\n\n## Findings\n\nLe fichier est a.rs.\n## State";
+        assert_eq!(
+            rubriques(texte),
+            vec![
+                ("Goal".to_string(), "Export WebP, PNG par défaut.".to_string()),
+                ("Findings".to_string(), "Le fichier est a.rs.".to_string()),
+                ("State".to_string(), String::new()),
+            ]
+        );
+        assert!(rubriques("Pas de rubrique.").is_empty());
     }
 
     #[test]
