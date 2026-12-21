@@ -95,7 +95,8 @@ pub fn repondre(ecoute: TcpListener, se_ferme: &dyn Fn() -> bool, rouvrir: &dyn 
 mod essais {
     use super::*;
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc;
 
     fn port_libre_par_paire() -> u16 {
         // Le port du serveur et celui d'à côté, libres tous deux.
@@ -115,24 +116,25 @@ mod essais {
         let Verrou::Tenu(ecoute) = reclamer(port) else {
             panic!("la première fenêtre tient le port");
         };
-        let rouverte = Arc::new(AtomicUsize::new(0));
+        let (rouvrir, rouverte) = mpsc::channel();
         let ferme = Arc::new(AtomicBool::new(false));
         {
-            let (rouverte, ferme) = (rouverte.clone(), ferme.clone());
+            let ferme = ferme.clone();
             std::thread::spawn(move || {
-                repondre(ecoute, &|| ferme.load(Ordering::SeqCst), &|| {
-                    rouverte.fetch_add(1, Ordering::SeqCst);
-                })
+                repondre(ecoute, &|| ferme.load(Ordering::SeqCst), &|| rouvrir.send(()).unwrap());
             });
         }
         assert!(matches!(reclamer(port), Verrou::Montree));
-        assert_eq!(rouverte.load(Ordering::SeqCst), 1);
+        // La première répond avant de se remettre devant : c'est ce rappel qui est attendu.
+        rouverte
+            .recv_timeout(DELAI)
+            .expect("la première fenêtre revient devant");
         // Elle se ferme : la suivante attend, puis démarre sans rien d'elle (ici, au bout de son attente).
         ferme.store(true, Ordering::SeqCst);
         let debut = Instant::now();
         assert!(matches!(reclamer_en(port, Duration::from_millis(700)), Verrou::Sans));
         assert!(debut.elapsed() >= Duration::from_millis(700));
-        assert_eq!(rouverte.load(Ordering::SeqCst), 1);
+        assert!(rouverte.try_recv().is_err(), "remise devant une seule fois");
     }
 
     #[test]

@@ -8,6 +8,7 @@
 // Les aides ci-dessous sont des essais elles aussi : leurs `unwrap` font échouer l’essai qui les appelle.
 #![cfg(test)]
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -246,8 +247,9 @@ fn nouveau(mots: &str) -> Nouveau {
     }
 }
 
+/// Le tour arrivé à cet état. Trente secondes au plus : un garde-fou pour un ordinateur chargé, jamais une mesure.
 async fn attendre_l_etat(boucle: &Boucle, id: &str, voulu: &str) -> Value {
-    for _ in 0..200 {
+    for _ in 0..3000 {
         let vue = boucle.lire(id).await.unwrap();
         if vue["etat"] == voulu {
             return vue;
@@ -357,9 +359,9 @@ async fn un_tour_ne_se_dit_fini_qu_une_fois_ecrit() {
     assert!(messages(&monde).await.1);
 }
 
-/// Le modèle a la demande du tour `id` (deux secondes au plus).
+/// Le modèle a la demande du tour `id` (trente secondes au plus).
 async fn demande_recue(monde: &Monde, id: &str) {
-    for _ in 0..400 {
+    for _ in 0..6000 {
         if !monde.modele.recus.lock().unwrap().is_empty() {
             return;
         }
@@ -766,11 +768,12 @@ const TRAVAIL: &str = "travail-1";
 const PRISE: &str = "44444444-4444-4444-8444-444444444444";
 static SANS: SansCreations = SansCreations;
 
-/// De fausses créations : chaque appel reçoit une proposition qui attend « Générer » ; acceptée, elle se fait en
-/// trois dixièmes de seconde et rend sa prise. Le reste est refusé comme sans créations.
+/// De fausses créations : chaque appel reçoit une proposition qui attend « Générer » ; acceptée, elle se fait
+/// jusqu'à ce que l'essai la dise faite (`finie`), et rend sa prise. Le reste est refusé comme sans créations.
 #[derive(Default)]
 struct FaussesCreations {
-    acceptee: Mutex<Option<std::time::Instant>>,
+    acceptee: AtomicBool,
+    finie: AtomicBool,
 }
 
 impl Creations for FaussesCreations {
@@ -781,7 +784,7 @@ impl Creations for FaussesCreations {
     }
 
     fn accepter(&self, _: Accord) -> BoxFuture<'_, Result<Value, Probleme>> {
-        *self.acceptee.lock().unwrap() = Some(std::time::Instant::now());
+        self.acceptee.store(true, Ordering::SeqCst);
         async { Ok(json!({"id": TRAVAIL, "state": "running"})) }.boxed()
     }
 
@@ -796,8 +799,10 @@ impl Creations for FaussesCreations {
     fn arreter(&self, _: &str) {}
 
     fn travail(&self) -> Option<Value> {
-        let depuis = (*self.acceptee.lock().unwrap())?;
-        if depuis.elapsed() < Duration::from_millis(300) {
+        if !self.acceptee.load(Ordering::SeqCst) {
+            return None;
+        }
+        if !self.finie.load(Ordering::SeqCst) {
             return Some(json!({"id": TRAVAIL, "state": "running"}));
         }
         let fiche = json!({"id": PRISE, "conversationId": CONVERSATION, "workflowName": "Krea 2", "prompt": "Un phare.",
@@ -919,6 +924,7 @@ fn genres_de(message: &Value) -> Vec<&'static str> {
 #[tokio::test(flavor = "multi_thread")]
 async fn les_etapes_d_un_tour_de_creation_sont_gardees_avec_son_message_et_relues() {
     // Assez de mots pour qu'il ne soit pas renvoyé comme trop mince.
+    let creations = Arc::new(FaussesCreations::default());
     let prompt = "A tall white lighthouse stands on a rocky cliff at dusk, its beam drawn as one flat shape across a warm orange sky. Below it a calm dark sea meets a very low horizon. Wide shot, soft film grain, flat warm colours, round lettering, in the style of a seventies travel poster.";
     let monde = monde_avec(
         tempfile::tempdir().unwrap(),
@@ -938,7 +944,7 @@ async fn les_etapes_d_un_tour_de_creation_sont_gardees_avec_son_message_et_relue
             ]),
         ],
         livres(),
-        Arc::new(FaussesCreations::default()),
+        creations.clone(),
     );
     let depart = std::time::Instant::now();
     let vue = monde
@@ -973,6 +979,9 @@ async fn les_etapes_d_un_tour_de_creation_sont_gardees_avec_son_message_et_relue
     let effet = attendre_l_etat(&monde.boucle, &id, "effet").await;
     assert_eq!(effet["etape"]["genre"], "genere");
     assert_eq!(genres_de(&effet), ["pense", "attend"]);
+    // Elle dure au moins ce temps-là, puis elle est faite.
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    creations.finie.store(true, Ordering::SeqCst);
     let fini = attendre_l_etat(&monde.boucle, &id, "fini").await;
     assert_eq!(genres_de(&fini), ["pense", "attend", "genere", "pense"]);
     assert!(fini["etape"].is_null(), "plus rien n'est en cours");

@@ -23,7 +23,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use futures_util::future::BoxFuture;
+use futures_util::future::{BoxFuture, Either};
 use moodix_core::file::File;
 use moodix_core::{Annulation, Code};
 use moodix_engines::python::environnement::{OptionsEnvironnement, Os, Sortie, Systeme};
@@ -367,30 +367,23 @@ async fn une_bibliotheque_qui_ne_s_importe_pas_est_dite() {
 async fn une_demande_derriere_une_longue_attend_son_tour() {
     let moteur = demarre("normal").await;
     let lui = pid(&moteur).await;
-    let film = {
-        let moteur = moteur.clone();
-        tokio::spawn(async move {
-            let options = OptionsDemande {
-                delai: Some(Duration::from_secs(5)),
-                ..OptionsDemande::default()
-            };
-            let reponse = moteur
-                .demander(Methode::Assemble, json!({ "attente": 700 }), options)
-                .await;
-            (reponse, std::time::Instant::now())
-        })
+    let film = Box::pin(moteur.demander(
+        Methode::Assemble,
+        json!({ "attente": 700 }),
+        OptionsDemande {
+            delai: Some(Duration::from_secs(30)),
+            ..OptionsDemande::default()
+        },
+    ));
+    // Une libération de 400 ms derrière un film de 700 ms : son délai court du moment où le moteur l'a.
+    let liberation = Box::pin(moteur.liberer(None, Some(Duration::from_millis(400))));
+    // Une même tâche les demande et les attend toutes deux, le film regardé en premier à chaque réveil : la
+    // libération ne passe devant que si sa réponse est vraiment venue avant celle du film.
+    let Either::Left((film, liberation)) = futures_util::future::select(film, liberation).await else {
+        panic!("le film d'abord, la libération ensuite");
     };
-    tokio::time::sleep(Duration::from_millis(50)).await;
-    // Une libération de 250 ms derrière un film de 700 ms : son délai court du moment où le moteur l'a.
-    let liberee = moteur.liberer(None, Some(Duration::from_millis(250))).await.unwrap();
-    let apres_liberation = std::time::Instant::now();
-    assert_eq!(liberee["released"], json!(true));
-    let (film, fin_du_film) = film.await.unwrap();
     assert_eq!(film.unwrap()["method"], "assemble");
-    assert!(
-        fin_du_film <= apres_liberation,
-        "le film d'abord, la libération ensuite"
-    );
+    assert_eq!(liberation.await.unwrap()["released"], json!(true));
     assert_eq!(pid(&moteur).await, lui, "le moteur n'a pas été arrêté");
     // Son tour venu, son délai tient : dépassé, le moteur est arrêté.
     let options = OptionsDemande {
@@ -750,13 +743,17 @@ async fn une_autre_carte_choisie_pendant_le_demarrage() {
             .avec_entree()
     }));
     options.moteur = Some(moteur);
-    // La carte est lue au démarrage, qui prend ensuite un moment.
+    // La carte est lue au démarrage, qui le dit et attend le feu vert de l'essai.
+    let (lue, mut est_lue) = mpsc::unbounded_channel();
+    let feu_vert = Arc::new(tokio::sync::Semaphore::new(0));
     options.cartes = Some({
-        let choisie = choisie.clone();
+        let (choisie, feu_vert) = (choisie.clone(), feu_vert.clone());
         Arc::new(move || {
             let carte = choisie.lock().unwrap().clone();
+            let (lue, feu_vert) = (lue.clone(), feu_vert.clone());
             Box::pin(async move {
-                tokio::time::sleep(Duration::from_millis(400)).await;
+                let _ = lue.send(());
+                let _passe = feu_vert.acquire().await.unwrap();
                 (vec![("CUDA_VISIBLE_DEVICES".to_string(), carte.clone())], Some(carte))
             })
         })
@@ -767,10 +764,11 @@ async fn une_autre_carte_choisie_pendant_le_demarrage() {
         let service = service.clone();
         tokio::spawn(async move { service.demarrer().await })
     };
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    est_lue.recv().await.unwrap();
     assert!(service.demarre());
     *choisie.lock().unwrap() = "GPU-b".into();
     assert!(!service.changer_de_carte().await, "pas prêt : rien à redémarrer");
+    feu_vert.add_permits(1);
     demarrage.await.unwrap().unwrap();
     assert!(!service.demarre());
     assert_eq!(service.moteur().instantane().carte.as_deref(), Some("GPU-a"));

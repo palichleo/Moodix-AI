@@ -2462,6 +2462,67 @@ async fn refuse_encore_apres_trois_essais_le_tour_s_arrete_et_le_dit() {
     assert!(fini["fin"]["erreur"].as_str().is_some_and(|e| !e.is_empty()), "{fini}");
 }
 
+/// Chaque passage d'une réponse relit chaque message de l'utilisateur une seule fois, à sa place : le dernier est
+/// celui du tour, ou celui qui est arrivé en route. Un vieux message ne revient jamais.
+#[tokio::test(flavor = "multi_thread")]
+async fn chaque_passage_garde_chaque_message_de_l_utilisateur_une_seule_fois() {
+    let passe = |n: usize| {
+        vec![
+            texte(&format!("Passage {n}.")),
+            appels(&[(
+                "write",
+                json!({"path": format!("carnet-{n}.md"), "content": format!("Page {n}\n")}),
+            )]),
+            fin("tool_calls"),
+        ]
+    };
+    let mut attendue = passe(3);
+    attendue.insert(0, attendre());
+    let monde = monde(vec![
+        vec![texte("Un carnet bleu."), fin("stop")],
+        passe(0),
+        vec![texte("Noté."), fin("stop")],
+        passe(1),
+        passe(2),
+        attendue,
+        passe(4),
+        vec![texte("Les quatre pages sont écrites."), fin("stop")],
+    ]);
+    regler(&monde, "tout-autoriser").await;
+    un_tour(&monde, "Quelle couleur pour le carnet ?").await;
+    un_tour(&monde, "Écris la page zéro.").await;
+    let tour = monde
+        .boucle
+        .commencer(nouveau("Écris les quatre autres pages."))
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    attendre_la_demande(&monde, 5).await;
+    monde.boucle.commencer(nouveau("La dernière en vert.")).await.unwrap();
+    monde.modele.porte.notify_one();
+    attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    let recus = monde.modele.recus.lock().unwrap().clone();
+    assert_eq!(recus.len(), 8);
+    let tous = [
+        "Quelle couleur pour le carnet ?",
+        "Écris la page zéro.",
+        "Écris les quatre autres pages.",
+        "La dernière en vert.",
+    ];
+    for (rang, (corps, combien)) in recus.iter().zip([1, 2, 2, 3, 3, 3, 4, 4]).enumerate() {
+        let relus: Vec<&str> = corps["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|m| m["role"] == "user")
+            .map(|m| m["content"].as_str().unwrap())
+            .collect();
+        assert_eq!(relus, tous[..combien], "demande {rang}");
+    }
+}
+
 /// Un appel `task` du modèle de la conversation principale.
 fn task(genre: &str, prompt: &str) -> Vec<Value> {
     vec![
