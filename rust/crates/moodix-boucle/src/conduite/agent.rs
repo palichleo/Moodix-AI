@@ -60,6 +60,7 @@ impl Conduite {
         let fin_des_appels = moodix_core::Annulation::new();
         let _garde = super::sous_agents::ArretALaFin(fin_des_appels.clone());
         let mut prelances = std::collections::HashMap::new();
+        let mut lances: std::collections::HashMap<String, super::sous_agents::Lance> = std::collections::HashMap::new();
         if self.famille.is_none() {
             for (appel, ecrit) in appels.iter().zip(ecrits) {
                 let id = appel["id"].as_str().unwrap_or_default().to_string();
@@ -67,7 +68,9 @@ impl Conduite {
                     && let Ok(lus) = moodix_outils::arguments::lire(ecrit)
                     && let Ok(demande) = moodix_outils::sous_agent::lire(&Value::Object(lus))
                 {
-                    let lanceur = std::sync::Arc::new(self.lanceur(&id, &envoi, &fin_des_appels, None));
+                    let lance = super::sous_agents::Lance::default();
+                    lances.insert(id.clone(), lance.clone());
+                    let lanceur = std::sync::Arc::new(self.lanceur(&id, &envoi, &fin_des_appels, None, lance));
                     let tache = tokio::spawn(async move {
                         moodix_outils::sous_agent::Lanceur::lancer(lanceur.as_ref(), &demande).await
                     });
@@ -104,10 +107,10 @@ impl Conduite {
             let accord = ParLaConduite { envoi: envoi.clone() };
             // Un appel de la conversation principale peut lancer un sous-agent (une seule profondeur) : lancé plus haut
             // avec les autres de la réponse, il est attendu ici.
-            let lanceur = self
-                .famille
-                .is_none()
-                .then(|| self.lanceur(&id, &envoi, &fin_des_appels, prelances.remove(&id)));
+            let lanceur = self.famille.is_none().then(|| {
+                let lance = lances.remove(&id).unwrap_or_default();
+                self.lanceur(&id, &envoi, &fin_des_appels, prelances.remove(&id), lance)
+            });
             // Un sous-agent écrit à la conversation principale (`send_message`).
             let messager = self
                 .famille
@@ -151,8 +154,14 @@ impl Conduite {
             };
             let sortie = match fait {
                 Ok(sortie) => sortie,
-                // Arrêté par l'utilisateur : l'appel reste sans résultat, le tour s'arrête.
-                Err(_) => return Err(Arret::Arrete),
+                // Arrêté par l'utilisateur : l'appel reste sans résultat, le tour s'arrête ; celui d'un sous-agent dit
+                // qu'il a été arrêté.
+                Err(_) => {
+                    if let Some(arrete) = lanceur.as_ref().and_then(super::sous_agents::LanceurDuTour::arrete) {
+                        self.resultat_texte(&id, arrete);
+                    }
+                    return Err(Arret::Arrete);
+                }
             };
             if etape.is_some() {
                 self.vivant.etape_finie(Some(&sortie.detail));
@@ -202,6 +211,7 @@ impl Conduite {
         envoi: &mpsc::UnboundedSender<DemandeDAccord>,
         fin: &moodix_core::Annulation,
         prelance: Option<tokio::task::JoinHandle<Result<String, moodix_outils::outil::Echec>>>,
+        lance: super::sous_agents::Lance,
     ) -> super::sous_agents::LanceurDuTour {
         super::sous_agents::LanceurDuTour {
             services: self.services.clone(),
@@ -218,6 +228,7 @@ impl Conduite {
             accords: envoi.clone(),
             appel: appel.to_string(),
             prelance: std::sync::Mutex::new(prelance),
+            lance,
         }
     }
 

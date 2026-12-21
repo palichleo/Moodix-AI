@@ -2430,6 +2430,15 @@ async fn arreter_la_conversation_principale_arrete_son_sous_agent() {
     attendre_l_etat(&monde.boucle, &tour, "interrompu").await;
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!(monde.modele.recus.lock().unwrap().len(), 2);
+    // L'appel garde « arrêté » (un bloc blanc après un rechargement), jamais rien.
+    let gardes = messages(&monde).await;
+    let resultat = gardes
+        .iter()
+        .find(|m| m["role"] == "tool")
+        .and_then(|m| m["content"].as_str())
+        .unwrap_or_default()
+        .to_string();
+    assert!(resultat.contains("The user stopped this subagent."), "{gardes:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -93,6 +93,9 @@ pub fn boite_du_genre(boite: Boite, genre: Genre) -> Boite {
         .avec_consignes(consignes)
 }
 
+/// Le sous-agent qu'un appel a lancé : sa conversation et les messages qu'il a écrits (pour dire « arrêté »).
+pub type Lance = Arc<std::sync::Mutex<Option<(String, Arc<std::sync::Mutex<Vec<String>>>)>>>;
+
 /// Le lanceur d'un appel `task` de la conversation principale.
 pub struct LanceurDuTour {
     pub services: Arc<Services>,
@@ -114,6 +117,27 @@ pub struct LanceurDuTour {
     pub appel: String,
     /// Déjà lancé avec les autres sous-agents de la réponse : il n'y a qu'à l'attendre.
     pub prelance: std::sync::Mutex<Option<tokio::task::JoinHandle<Result<String, Echec>>>>,
+    /// Le sous-agent lancé pour cet appel, une fois parti (partagé avec son lancement d'avance).
+    pub lance: Lance,
+}
+
+impl LanceurDuTour {
+    /// Le résultat d'un appel dont le sous-agent a été arrêté avec la réponse principale : « arrêté » (un bloc blanc à
+    /// l'écran, jamais un appel sans résultat, qui se lirait comme interrompu par un redémarrage).
+    pub fn arrete(&self) -> Option<String> {
+        let lance = self
+            .lance
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        lance.map(|(conversation, messages)| {
+            let ecrits = messages
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone();
+            rendu(&conversation, &Fin::Arrete, &ecrits)
+        })
+    }
 }
 
 impl LanceurDuTour {
@@ -176,6 +200,8 @@ impl Lanceur for LanceurDuTour {
                 tour_parent: self.tour.clone(),
             };
             let messages = famille.messages.clone();
+            *self.lance.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
+                Some((conversation.clone(), messages.clone()));
             let commence = commencer_avec(
                 self.services.clone(),
                 nouveau,
