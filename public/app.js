@@ -327,6 +327,12 @@ async function api(route, body, options = {}) {
  * per site; a site without an icon is asked again only after a reload.
  */
 const siteIcons = new Map();
+/** (21/12) Paramètres › Cloud, on the page of Exa, its key field ready (the free limit of Exa reached). */
+function openExaKey() {
+  openSettings();
+  settingsTabs.select('cloud', { focus: true });
+  void state.cloudUI?.open('exa', true);
+}
 function iconeDuSite(site) {
   if (!siteIcons.has(site))
     siteIcons.set(
@@ -3698,7 +3704,7 @@ function assistantMessage(parent = null, host = null) {
   // Where the answer is: at the end of its message, above the card of the step under way.
   const placer = bloc =>
     steps.carte.parentNode === article ? article.insertBefore(bloc, steps.carte) : article.append(bloc);
-  const steps = parent?.steps ?? frise({ node, icon, placer, icone: site => iconeDuSite(site) });
+  const steps = parent?.steps ?? frise({ node, icon, placer, icone: site => iconeDuSite(site), ouvrirExa: () => openExaKey() });
   if (!parent) {
     header.append(steps.pli);
     article.append(steps.liste);

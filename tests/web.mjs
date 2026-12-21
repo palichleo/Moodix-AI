@@ -224,13 +224,14 @@ test('(étape 2) une recherche commence un groupe : ses résultats, le premier l
   assert.equal(groupes[1].pages[1].extrait, 'Le décodage AVIF.');
   assert.equal(repliDuGroupe(groupes[1]), '2 sites · avif encode');
   assert.equal(repliDuGroupe(groupes[2]), 'Aucun résultat · webp');
-  assert.equal(repliDuGroupe(groupesDePages([cherche('x', { erreur: 'Web search rate limited (HTTP 429)' })])[0]), 'Exa refuse pour l’instant : trop de recherches · x');
+  assert.equal(repliDuGroupe(groupesDePages([cherche('x', { erreur: 'Web search rate limited (HTTP 429)' })])[0]), 'Limite gratuite d’Exa atteinte · x');
   assert.equal(repliDuGroupe(groupes[0]), 'avant.test');
   assert.equal(resumeDit({ ...cherche('avif encode', { resultats: trouves }), nombre: 1 }), '2 sites · avif encode');
 });
 
 test('(étape 2) chaque refus d’Exa se dit en quelques mots', () => {
-  assert.equal(raisonDite('Web search rate limited (HTTP 429)'), 'Exa refuse pour l’instant : trop de recherches');
+  assert.equal(raisonDite('Web search rate limited (HTTP 429)'), 'Limite gratuite d’Exa atteinte');
+  assert.equal(raisonDite('Web search rate limited: You’ve hit Exa’s free MCP rate limit.'), 'Limite gratuite d’Exa atteinte');
   assert.equal(raisonDite('Web search authentication failed (HTTP 401)'), 'Exa refuse cette connexion');
   assert.equal(raisonDite('Web search request failed (HTTP 403)'), 'Exa refuse cette connexion');
   assert.equal(raisonDite('Web search request failed (HTTP 502)'), 'Exa a répondu 502');
@@ -268,14 +269,33 @@ test('(étape 2) le bloc d’une recherche : « Cherche » et la requête, « Re
   p = parties(bloc);
   assert.equal(p.cible.textContent, '2 sites · avif encode');
   assert.equal(p.corps.hidden, true);
-  // Refusée par Exa : sa raison et l'erreur exacte, à la même place.
-  const refusee = blocDePages({ node, icon });
-  g = groupe([cherche('x', { erreur: 'Web search rate limited (HTTP 429)' })]);
+  // Refusée par la limite gratuite d'Exa : sa cause, ce que vous pouvez faire (le lien vers la clé), puis l'erreur exacte.
+  let ouvert = 0;
+  const refusee = blocDePages({ node, icon, ouvrirExa: () => ouvert++ });
+  const exacte = 'Web search rate limited: You’ve hit Exa’s free MCP rate limit. Create a free Exa account…';
+  g = groupe([cherche('x', { erreur: exacte })]);
   refusee.dire({ pages: g.pages, enCours: true, requete: g.requete, recherche: g.recherche });
   p = parties(refusee);
-  assert.equal(p.titre.textContent, 'Exa refuse pour l’instant : trop de recherches');
-  assert.deepEqual(p.texte.children.map(e => e.textContent), ['Web search rate limited (HTTP 429)']);
+  assert.equal(p.titre.textContent, 'Limite gratuite d’Exa atteinte');
+  assert.ok(p.cadre.classList.contains('is-failed'));
+  const [action, erreur] = p.texte.children;
+  assert.equal(action.className, 'web-page-action');
+  assert.deepEqual(action.children.map(e => [e.tag, e.textContent]), [
+    ['span', 'Ajoutez une clé d’Exa gratuite dans '],
+    ['button', 'Paramètres › Cloud'],
+    ['span', '.'],
+  ]);
+  action.children[1].onclick();
+  assert.equal(ouvert, 1);
+  assert.deepEqual([erreur.className, erreur.textContent], ['web-page-error', exacte]);
   assert.equal(p.chargement.hidden, true);
+  // Un autre refus : sa raison et l'erreur exacte, sans lien.
+  const autre = blocDePages({ node, icon });
+  g = groupe([cherche('x', { erreur: 'Web search request failed (HTTP 403)' })]);
+  autre.dire({ pages: g.pages, requete: g.requete, recherche: g.recherche });
+  p = parties(autre);
+  assert.equal(p.titre.textContent, 'Exa refuse cette connexion');
+  assert.deepEqual(p.texte.children.map(e => e.className), ['web-page-error']);
 });
 
 test('(étape 2) dans la frise, la recherche et les pages lues ensuite font un seul bloc, sans carte', () => {

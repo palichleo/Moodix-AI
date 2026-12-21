@@ -156,6 +156,60 @@ async fn chaque_refus_d_exa_est_rendu_avec_sa_raison() {
 }
 
 #[tokio::test]
+async fn la_limite_gratuite_se_reconnait_a_son_marqueur_et_le_modele_lit_le_message_entier() {
+    // La forme du serveur MCP d'Exa 3.7.0 (src/utils/errorHandler.ts) : un résultat `isError` marqué.
+    let message = "You've hit Exa's free MCP rate limit. Create a free Exa account to get your own usage allowance.";
+    let (adresse, _) = faux_exa(move |_| {
+        (
+            200,
+            "text/event-stream",
+            flux(json!({"content": [{"type": "text", "text": message}], "isError": true, "_meta": {"ai.exa/rateLimited": true}})),
+        )
+    })
+    .await;
+    let erreur = exa(&adresse).chercher("x", &Annulation::new()).await.unwrap_err();
+    assert_eq!(erreur, ErreurRecherche::LimiteGratuite(message.into()));
+    assert_eq!(erreur.pour_le_modele(), format!("Web search rate limited: {message}"));
+    assert_eq!(erreur.code(), "limite");
+    // La même phrase sans le marqueur n'est pas reconnue : seule la forme compte.
+    let (adresse, _) = faux_exa(move |_| {
+        (
+            200,
+            "text/event-stream",
+            flux(json!({"content": [{"type": "text", "text": message}], "isError": true})),
+        )
+    })
+    .await;
+    assert_eq!(
+        exa(&adresse).chercher("x", &Annulation::new()).await,
+        Err(ErreurRecherche::Service(message.into()))
+    );
+}
+
+#[tokio::test]
+async fn des_arguments_refuses_en_resultat_is_error_font_aussi_relire_le_schema() {
+    let (adresse, recues) = faux_exa(|corps| match corps["method"].as_str() {
+        Some("tools/list") => (
+            200,
+            "text/event-stream",
+            flux(json!({"tools": [{"name": "web_search_exa", "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}}}}]})),
+        ),
+        _ if corps["params"]["arguments"].get("objective").is_some() => (
+            200,
+            "text/event-stream",
+            flux(json!({"isError": true, "content": [{"type": "text", "text": "MCP error -32602: Input validation error: unknown key objective"}]})),
+        ),
+        _ => (200, "text/event-stream", flux(json!({"content": [{"type": "text", "text": TEXTE}]}))),
+    })
+    .await;
+    assert_eq!(
+        exa(&adresse).chercher("avif", &Annulation::new()).await.unwrap().len(),
+        2
+    );
+    assert_eq!(recues.lock().unwrap().len(), 3);
+}
+
+#[tokio::test]
 async fn aucun_resultat_est_une_liste_vide_que_l_outil_dira() {
     let (adresse, _) = faux_exa(|_| {
         (

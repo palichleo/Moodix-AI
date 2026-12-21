@@ -9,6 +9,11 @@
 //!   arguments (le schéma de l'outil a changé), sa liste d'outils (`tools/list`) est lue une fois et l'appel refait avec
 //!   les seuls arguments qu'elle connaît. Jamais d'autre nouvel essai.
 //! - Chaque refus d'Exa est rendu tel quel, avec sa raison (`ErreurRecherche`) : jamais un résultat vide en silence.
+//!   La limite gratuite (sans clé) est reconnue à la forme de la réponse, jamais à sa phrase (source du serveur MCP
+//!   d'Exa 3.7.0) : un statut 429 (son limiteur par adresse), ou un résultat `isError` marqué
+//!   `_meta["ai.exa/rateLimited"]` (l'API d'Exa qui refuse sa propre clé gratuite).
+//! - Des arguments refusés arrivent, eux, en résultat `isError` « MCP error -32602 … » (écrit par le SDK MCP) : ce
+//!   préfixe-là, du texte, relance aussi la relecture du schéma.
 //! - Une clé d'Exa, facultative (Paramètres › Cloud) : envoyée dans l'en-tête `x-api-key`, celui que le serveur d'Exa
 //!   recommande et lit en premier, jamais dans l'adresse (une adresse peut finir dans un message d'erreur, donc chez le
 //!   modèle ou à l'écran). Sans clé, rien ne change.
@@ -47,6 +52,8 @@ pub struct Resultat {
 pub enum ErreurRecherche {
     /// Trop de recherches (429) : la limite gratuite d'Exa.
     Limite,
+    /// La limite gratuite d'Exa, dite par Exa dans un résultat marqué `ai.exa/rateLimited` : son message entier.
+    LimiteGratuite(String),
     /// Exa refuse l'accès (401, 403) : connexion refusée, gratuité retirée.
     Refus(u16),
     /// Un autre statut.
@@ -65,6 +72,7 @@ impl ErreurRecherche {
     pub fn pour_le_modele(&self) -> String {
         match self {
             ErreurRecherche::Limite => "Web search rate limited (HTTP 429)".into(),
+            ErreurRecherche::LimiteGratuite(message) => format!("Web search rate limited: {message}"),
             ErreurRecherche::Refus(401) => "Web search authentication failed (HTTP 401)".into(),
             ErreurRecherche::Refus(code) | ErreurRecherche::Statut(code) => {
                 format!("Web search request failed (HTTP {code})")
@@ -83,7 +91,7 @@ impl ErreurRecherche {
     /// Le mot que la page lit.
     pub fn code(&self) -> &'static str {
         match self {
-            ErreurRecherche::Limite => "limite",
+            ErreurRecherche::Limite | ErreurRecherche::LimiteGratuite(_) => "limite",
             ErreurRecherche::Refus(_) => "refus",
             ErreurRecherche::Statut(_) => "statut",
             ErreurRecherche::Service(_) => "service",
@@ -164,6 +172,22 @@ pub fn resultats(texte: &str) -> Vec<Resultat> {
             })
         })
         .collect()
+}
+
+/// Exa a refusé les arguments : l'erreur JSON-RPC -32602, ou le résultat `isError` que le SDK MCP écrit pour elle
+/// (« MCP error -32602: … »).
+fn arguments_refuses(repondu: &Result<Value, (i64, String)>) -> bool {
+    match repondu {
+        Err((code, _)) => *code == -32602,
+        Ok(resultat) => {
+            resultat["isError"] == true
+                && resultat["content"]
+                    .as_array()
+                    .and_then(|parties| parties.first())
+                    .and_then(|partie| partie["text"].as_str())
+                    .is_some_and(|texte| texte.starts_with("MCP error -32602"))
+        }
+    }
 }
 
 /// Le client d'Exa.
@@ -272,8 +296,9 @@ impl Exa {
         let mut repondu = self
             .appeler("tools/call", json!({"name": OUTIL, "arguments": arguments}), annulation)
             .await?;
-        // Les arguments refusés (-32602) : le schéma a changé ; une fois, avec ceux que la liste connaît.
-        if matches!(repondu, Err((-32602, _))) {
+        // Les arguments refusés (-32602, en erreur JSON-RPC ou en résultat `isError`) : le schéma a changé ; une fois,
+        // avec ceux que la liste connaît.
+        if arguments_refuses(&repondu) {
             let arguments = self.arguments_connus(requete, annulation).await?;
             repondu = self
                 .appeler("tools/call", json!({"name": OUTIL, "arguments": arguments}), annulation)
@@ -289,11 +314,16 @@ impl Exa {
         // Une erreur de l'outil vient avec un statut 200 et `isError` (un quota sans clé épuisé, par exemple).
         if resultat["isError"] == true {
             let message = textes.join("\n");
-            return Err(ErreurRecherche::Service(if message.trim().is_empty() {
+            let message = if message.trim().is_empty() {
                 format!("{OUTIL} returned an error")
             } else {
                 message
-            }));
+            };
+            // La limite gratuite : le marqueur d'Exa, pas sa phrase.
+            if resultat["_meta"]["ai.exa/rateLimited"] == true {
+                return Err(ErreurRecherche::LimiteGratuite(message));
+            }
+            return Err(ErreurRecherche::Service(message));
         }
         Ok(textes.iter().flat_map(|texte| resultats(texte)).collect())
     }

@@ -35,12 +35,18 @@ export function siteDe(adresse) {
   }
 }
 
+/**
+ * La limite gratuite d'Exa : le début que Moodix écrit lui-même quand il la reconnaît à la forme de la réponse d'Exa
+ * (un 429, ou son marqueur `ai.exa/rateLimited`), jamais la phrase d'Exa.
+ */
+export const estUneLimite = erreur => /^Web search rate limited/.test(String(erreur ?? ''));
+
 /** Pourquoi une page n'a pas été lue, en quelques mots, d'après l'erreur exacte que le modèle a lue. */
 export function raisonDite(erreur) {
   const texte = String(erreur ?? '');
   if (!texte) return '';
   // (étape 2) Les refus d'Exa.
-  if (/^Web search rate limited/.test(texte)) return 'Exa refuse pour l’instant : trop de recherches';
+  if (estUneLimite(texte)) return 'Limite gratuite d’Exa atteinte';
   if (/^Web search authentication failed/.test(texte)) return 'Exa refuse cette connexion';
   const exa = /^Web search request failed \(HTTP (\d+)\)/.exec(texte);
   if (exa) return exa[1] === '403' ? 'Exa refuse cette connexion' : `Exa a répondu ${exa[1]}`;
@@ -251,7 +257,13 @@ function paragraphe(node, bloc) {
  * Le bloc. `icone(site)` rend l'adresse de l'icône d'un site (une promesse ; rien : son initiale). `dire({pages,
  * enCours})` le met à jour : pendant la lecture, il est déplié ; fini, il se replie une fois (puis suit vos clics).
  */
-export function blocDePages({ node, icon = () => node('span'), icone = () => Promise.resolve(null) }) {
+export function blocDePages({
+  node,
+  icon = () => node('span'),
+  icone = () => Promise.resolve(null),
+  // (21/12) Ouvre Paramètres › Cloud sur la clé d'Exa (la limite gratuite atteinte).
+  ouvrirExa = () => {},
+}) {
   const element = node('div', 'command-block web-block'),
     entete = node('button', 'command-block-head compact-block-head web-block-head'),
     signe = node('span', 'command-block-icon web-block-icon'),
@@ -397,7 +409,17 @@ export function blocDePages({ node, icon = () => node('span'), icone = () => Pro
         domaine.textContent = '';
         chargement.hidden = !cherche;
         cadre.classList.toggle('is-failed', Boolean(recherche?.erreur));
-        texte.replaceChildren(...(recherche?.erreur ? [node('p', 'web-page-error', recherche.erreur)] : []));
+        // Refusée : ce que vous pouvez faire (la limite gratuite : une clé d'Exa), puis l'erreur exacte, en petit.
+        const action = [];
+        if (estUneLimite(recherche?.erreur)) {
+          const ligne = node('p', 'web-page-action'),
+            lien = node('button', 'web-page-link', 'Paramètres › Cloud');
+          lien.type = 'button';
+          lien.onclick = () => ouvrirExa();
+          ligne.append(node('span', '', 'Ajoutez une clé d’Exa gratuite dans '), lien, node('span', '', '.'));
+          action.push(ligne);
+        }
+        texte.replaceChildren(...(recherche?.erreur ? [...action, node('p', 'web-page-error', recherche.erreur)] : []));
         plier();
         return;
       }

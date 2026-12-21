@@ -16075,8 +16075,33 @@ body:not([data-view='chat']) .chat-plan {
   font-weight: 600;
 }
 :is(#messages, #fil-sous-agent) .web-page-error {
+  margin: 0;
   color: var(--text-3);
-  font: 400 12.5px/1.6 var(--font-mono);
+  font: 400 11.5px/1.55 var(--font-mono);
+  overflow-wrap: anywhere;
+}
+/* (21/12) Une page ou une recherche refusée : le cadre n'a que la hauteur de ce qu'il dit, sans fondu. */
+:is(#messages, #fil-sous-agent) .web-page.is-failed .web-page-text {
+  height: auto;
+  -webkit-mask: none;
+  mask: none;
+}
+:is(#messages, #fil-sous-agent) .web-page-action {
+  color: var(--text-1);
+}
+:is(#messages, #fil-sous-agent) .web-page-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-1);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+:is(#messages, #fil-sous-agent) .web-page-link:focus-visible {
+  outline: 1px solid color-mix(in srgb, var(--text-1) 40%, transparent);
+  outline-offset: 2px;
 }
 :is(#messages, #fil-sous-agent) .web-page-mono {
   color: var(--text-1);

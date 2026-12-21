@@ -171,6 +171,8 @@ export function frise({
   onChange = () => {},
   placer = () => {},
   icone = () => Promise.resolve(null),
+  // (21/12) Paramètres › Cloud, sur la clé d'Exa : le lien du bloc d'une recherche arrêtée par la limite gratuite.
+  ouvrirExa = () => {},
 }) {
   const ligneDeTraits = () => {
     const ligne = node('div', 'turn-steps');
@@ -330,7 +332,7 @@ export function frise({
       enCours && (estUnePage(enCours) || estUneRecherche(enCours) || enCours.genre === 'pense' || enCours.genre === 'attend');
     groupes.forEach((groupe, rang) => {
       if (!pages[rang]) {
-        pages[rang] = blocDePages({ node, icon, icone });
+        pages[rang] = blocDePages({ node, icon, icone, ouvrirExa });
         placer(pages[rang].element);
       }
       pages[rang].dire({

@@ -2557,6 +2557,49 @@ try {
     );
     detail('pages du web : lue');
     await run(
+      'pages du web : une recherche arrêtée par la limite gratuite d’Exa la dit en clair, le lien vers la clé, à la hauteur de son contenu',
+      () =>
+        etat(
+          [
+            pense,
+            cherche(true),
+            lue,
+            {
+              genre: 'cherche',
+              ms: 300,
+              resume: 'avif webp',
+              recherche: {
+                requete: 'avif webp',
+                resultats: [],
+                finie: true,
+                erreur: 'Web search rate limited: You’ve hit Exa’s free MCP rate limit. Create a free Exa account to get your own usage allowance.',
+              },
+            },
+          ],
+          { genre: 'pense', ms: 100, resume: '' },
+        ).then(() => true),
+      () =>
+        voir(`(() => {
+          const faux = [], voir = (nom, vrai) => vrai || faux.push(nom);
+          const bloc = document.querySelectorAll('#messages .web-block')[1];
+          voir('pas de second bloc', Boolean(bloc));
+          if (!bloc) return faux;
+          const q = s => bloc.querySelector(s);
+          voir('titre « ' + q('.web-page-title')?.textContent + ' »', q('.web-page-title')?.textContent === 'Limite gratuite d’Exa atteinte');
+          const lien = q('.web-page-action .web-page-link');
+          voir('phrase « ' + q('.web-page-action')?.textContent + ' »', q('.web-page-action')?.textContent === 'Ajoutez une clé d’Exa gratuite dans Paramètres › Cloud.');
+          voir('pas de lien vers la clé', lien?.tagName === 'BUTTON' && lien.textContent === 'Paramètres › Cloud');
+          const erreur = q('.web-page-error');
+          voir('erreur exacte pas en petit', Boolean(erreur) && erreur.textContent.startsWith('Web search rate limited: ') && parseFloat(getComputedStyle(erreur).fontSize) < parseFloat(getComputedStyle(q('.web-page-action')).fontSize));
+          const texte = q('.web-page-text');
+          voir('le cadre garde sa hauteur fixe (' + Math.round(texte?.getBoundingClientRect().height ?? 0) + ')', Boolean(texte) && Math.abs(texte.getBoundingClientRect().height - texte.scrollHeight) <= 1 && texte.getBoundingClientRect().height < 190);
+          voir('la page défile', document.documentElement.scrollHeight <= innerHeight);
+          return faux;
+        })()`),
+      { within: 4000 },
+    );
+    detail('pages du web : la limite d’Exa');
+    await run(
       'pages du web : la réponse finit, le bloc se replie sur « 3 sites · requête », sans ligne de chargement',
       async () => {
         ouvrir();
