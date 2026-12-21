@@ -1710,3 +1710,98 @@ async fn une_longue_conversation_sans_outil_voit_son_debut_remplace_par_un_resum
         etapes[0]
     );
 }
+
+/// Un monde au modèle sans outil d'agent, dont la conversation gardée fait dix échanges, et une fenêtre où la
+/// demande du message suivant (très long) déborde alors que la conversation d'avant tient encore.
+async fn monde_a_resumer(reponses: Vec<Vec<Value>>) -> Monde {
+    let essai = monde_a_fenetre(vec![vec![texte("Oui."), fin("stop")]], None, false);
+    un_tour(&essai, "Bonjour.").await;
+    let fixe = moodix_agent::compaction::estimation::fixe(&essai.modele.recus.lock().unwrap()[0]);
+    let monde = monde_a_fenetre(reponses, Some(fixe + 20_000 + 4_096), false);
+    let mut gardee = Vec::new();
+    for rang in 0..10 {
+        gardee.push(json!({"role": "user", "content": format!("Demande {rang} : {}", "détail ".repeat(150))}));
+        gardee.push(json!({"role": "assistant", "content": format!("Réponse {rang} : {}", "texte ".repeat(150))}));
+    }
+    let dossier = monde.services.historique_dossier.clone();
+    monde
+        .services
+        .base
+        .faire(move |connexion| {
+            let mut entree = Map::new();
+            entree.insert("id".into(), json!(CONVERSATION));
+            entree.insert("messages".into(), Value::Array(gardee));
+            entree.insert("projectId".into(), json!("inbox"));
+            moodix_store::conversations::enregistrer(
+                connexion,
+                &dossier,
+                &entree,
+                &moodix_store::conversations::Options::default(),
+            )
+            .map(|_| ())
+        })
+        .await
+        .unwrap();
+    monde
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn le_modele_ecrit_le_resume_sur_la_conversation_qu_il_vient_de_lire() {
+    let monde = monde_a_resumer(vec![
+        vec![texte("## Goal\nUn phare dans la nuit."), fin("stop")],
+        vec![texte("Voilà."), fin("stop")],
+    ])
+    .await;
+    let long = format!("Voici le texte à relire : {}", "x".repeat(40_000));
+    let fini = un_tour_qui_finit(&monde, &long).await;
+    assert_eq!(fini["etat"], "fini", "{fini}");
+    let recus = monde.modele.recus.lock().unwrap().clone();
+    assert_eq!(recus.len(), 2);
+    // La demande du résumé : la conversation d'avant telle quelle, la consigne à la fin, sans réflexion.
+    let demande = recus[0]["messages"].as_array().unwrap();
+    assert_eq!(demande.len(), 1 + 20 + 1);
+    assert_eq!(
+        demande[1]["content"].as_str().unwrap(),
+        format!("Demande 0 : {}", "détail ".repeat(150))
+    );
+    assert_eq!(
+        demande.last().unwrap()["content"],
+        moodix_agent::compaction::resume::CONSIGNE
+    );
+    assert_eq!(recus[0]["chat_template_kwargs"]["enable_thinking"], false);
+    let sortie_max = recus[0]["max_tokens"].as_u64().unwrap();
+    assert!((1_000..=8_000).contains(&sortie_max), "{sortie_max}");
+    // Puis la réponse, sur la conversation allégée : le résumé (cadre et texte du modèle), puis votre message.
+    let lus = recus[1]["messages"].as_array().unwrap();
+    let bloc = lus[1]["content"].as_str().unwrap();
+    assert!(bloc.contains("## Summary\n## Goal\nUn phare dans la nuit."), "{bloc}");
+    assert!(bloc.contains("## User messages, word for word\n1. Demande 0"), "{bloc}");
+    assert_eq!(lus.last().unwrap()["content"], long);
+    let etapes = etapes_allege(&messages(&monde).await);
+    assert!(
+        etapes
+            .iter()
+            .any(|e| e["resume"].as_str().unwrap().contains("le début résumé")),
+        "{etapes:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn un_resume_vide_coupe_ou_un_appel_a_la_place_laisse_le_cadre_seul_et_la_tache_continue() {
+    for reponse in [
+        vec![texte("   "), fin("stop")],
+        vec![texte("## Goal\nUn ph"), fin("length")],
+        vec![appels(&[("read", json!({"path": "a.txt"}))]), fin("tool_calls")],
+    ] {
+        let monde = monde_a_resumer(vec![reponse, vec![texte("Voilà."), fin("stop")]]).await;
+        let long = format!("Voici le texte à relire : {}", "x".repeat(40_000));
+        let fini = un_tour_qui_finit(&monde, &long).await;
+        assert_eq!(fini["etat"], "fini", "{fini}");
+        let recus = monde.modele.recus.lock().unwrap().clone();
+        assert_eq!(recus.len(), 2);
+        let bloc = recus[1]["messages"][1]["content"].as_str().unwrap().to_string();
+        assert!(bloc.starts_with("<conversation-summary>"), "{bloc}");
+        assert!(!bloc.contains("## Summary"), "{bloc}");
+        assert!(bloc.contains("1. Demande 0"));
+    }
+}

@@ -467,6 +467,45 @@ pub async fn passer(entree: Entree<'_>, relais: &mut dyn Relais) -> Result<Sorti
     Ok(sortie)
 }
 
+/// La demande d'un résumé (l'allègement du contexte, niveau 4) : la même que celle d'un passage, sur la conversation
+/// telle que le modèle vient de la lire (le moteur en reprend le début de son cache), avec `consigne` ajoutée à la
+/// fin en message interne, sans réflexion, sa réponse bornée à `sortie_max` jetons. Les outils restent dans la
+/// demande (les retirer changerait son début) ; la consigne interdit de les appeler.
+pub async fn charge_du_resume(entree: Entree<'_>, consigne: &str, sortie_max: u64) -> Result<Value, Probleme> {
+    let mut demande = entree.demande.clone();
+    if let Some(messages) = demande.get_mut("messages").and_then(Value::as_array_mut) {
+        messages.push(json!({"role": "user", "internal": true, "content": consigne}));
+    }
+    if let Some(objet) = demande.as_object_mut() {
+        objet.insert("thinking".into(), json!(false));
+    }
+    let construit = contexte::construire(
+        entree.base,
+        entree.donnees,
+        entree.session,
+        entree.historique,
+        &demande,
+        entree.vue,
+        entree.catalogue,
+        entree.tours,
+        *entree.lectures,
+        false,
+        false,
+    )
+    .await?;
+    let mut charge = construit.charge;
+    let mut definitions = construit.definitions;
+    let outils_permis = demande.get("tools") != Some(&Value::Bool(false));
+    let agent_permis = outils_permis || demande.get("agentTools") == Some(&Value::Bool(true));
+    if let Some(boite) = entree.agent.filter(|_| agent_permis) {
+        crate::agent::ajouter(&mut charge, &mut definitions, boite);
+    }
+    if let Some(objet) = charge.as_object_mut() {
+        objet.insert("max_tokens".into(), json!(sortie_max));
+    }
+    Ok(charge)
+}
+
 /// Les appels d'agent en tête de la réponse, tels que la conversation les garde ; rien quand le premier appel n'en
 /// est pas un. Un nom d'un autre outil prend celui de l'outil visé ; des arguments qui ne sont pas du JSON sont
 /// gardés vides dans la conversation (l'outil rend au modèle l'erreur exacte sur ceux qu'il a écrits).

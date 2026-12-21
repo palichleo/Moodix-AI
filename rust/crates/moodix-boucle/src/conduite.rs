@@ -1075,7 +1075,19 @@ impl Conduite {
                 Err(probleme) if crate::compaction::depassement::depasse(&probleme) => {
                     tracing::warn!("Contexte dépassé : {}", probleme.texte());
                     self.passages -= 1;
-                    if self.force || !self.alleger_de_force(budget, vue.local).await? {
+                    if self.force
+                        || !self
+                            .alleger_de_force(
+                                budget,
+                                &compaction::Modele {
+                                    fournisseur: fournisseur.as_ref(),
+                                    vue: &vue,
+                                    catalogue: &catalogue,
+                                    resumer: false,
+                                },
+                            )
+                            .await?
+                    {
                         return Err(Probleme::new(Code::CompactionImpossible).into());
                     }
                     self.force = true;
@@ -1094,7 +1106,17 @@ impl Conduite {
             if let Some(taille) = sortie.trop_plein {
                 self.passages -= 1;
                 if let Some(budget) = budget {
-                    self.alleger(taille, budget, vue.local).await?;
+                    self.alleger(
+                        taille,
+                        budget,
+                        &compaction::Modele {
+                            fournisseur: fournisseur.as_ref(),
+                            vue: &vue,
+                            catalogue: &catalogue,
+                            resumer: true,
+                        },
+                    )
+                    .await?;
                 }
                 continue;
             }
@@ -1346,10 +1368,15 @@ impl Conduite {
 
     /// La demande comme la page l'envoyait à `/api/chat` : `chatRequest` et ce qui l'accompagne.
     fn demande_au_modele(&self, compteurs: &Compteurs, sans_reflexion: bool, distant: bool) -> Value {
+        self.demande_sur(&self.messages, compteurs, sans_reflexion, distant)
+    }
+
+    /// La même demande, sur `messages` (le début de la conversation, pour un résumé).
+    fn demande_sur(&self, messages: &[Value], compteurs: &Compteurs, sans_reflexion: bool, distant: bool) -> Value {
         let donnees = self.donnees();
         let consignes = self.consignes.clone().unwrap_or_default();
         // Ce que le modèle relit : la conversation, allégée là où elle l'a été (identique sinon).
-        let vus = moodix_agent::compaction::vue::vue(&self.messages);
+        let vus = moodix_agent::compaction::vue::vue(messages);
         let messages = transcription::messages_de_la_page(&vus, Some(&consignes), false, "");
         let mut demande = Map::new();
         demande.insert("messages".into(), Value::Array(messages));

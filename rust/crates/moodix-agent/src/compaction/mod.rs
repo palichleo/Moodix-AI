@@ -10,7 +10,7 @@
 //!   vieux résultats d'outils ; `niveau_trois` : les réflexions des anciennes réponses), sur les appels de la
 //!   conversation (`groupes`) ;
 //! - `niveau_quatre` et `cadre` : le début de la conversation remplacé par un résumé, ce que Moodix en recopie
-//!   lui-même, et le texte du modèle ;
+//!   lui-même, et le texte du modèle (`resume`, sa consigne et la lecture de sa réponse) ;
 //! - `rythme` : par lots, ou le niveau 1 à chaque passage quand le moteur relit tout de toute façon.
 
 pub mod alleger;
@@ -22,6 +22,7 @@ pub mod niveau_deux;
 pub mod niveau_quatre;
 pub mod niveau_trois;
 pub mod niveau_un;
+pub mod resume;
 pub mod rythme;
 pub mod suivi;
 pub mod vue;

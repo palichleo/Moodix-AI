@@ -9,7 +9,7 @@ use moodix_agent::compaction::alleger::{self, Allegement};
 use moodix_agent::compaction::budget::{self, Budget};
 use moodix_agent::compaction::estimation::{self, OCTETS_PAR_JETON};
 use moodix_agent::compaction::suivi::Suivi;
-use moodix_agent::compaction::{cadre, niveau_quatre, vue};
+use moodix_agent::compaction::{cadre, niveau_quatre, resume, vue};
 use moodix_core::{Code, Probleme, textes};
 use moodix_store::allege::Allege;
 use moodix_store::etapes::Genre;
@@ -17,8 +17,12 @@ use moodix_store::taches::{self, Tache};
 use serde_json::Value;
 
 use super::{Arret, Conduite};
-use crate::contexte::VueDuModele;
+use crate::contexte::{CatalogueDuChat, VueDuModele};
+use crate::passage;
 use crate::tour::EtatTour;
+use futures_util::StreamExt;
+use moodix_core::file::Politique;
+use moodix_distants::{Demande as DemandeAuModele, Fournisseur, Morceau, Reponse};
 
 /// Les outils de l'agent dont un vieux résultat peut partir, quand la capacité Agent est éteinte pour ce tour mais
 /// que la conversation garde leurs appels : leurs noms sont ceux de la conversation.
@@ -124,7 +128,9 @@ impl Conduite {
             usize::try_from(sortie).unwrap_or(usize::MAX),
         ) as u64
             / OCTETS_PAR_JETON;
-        budget::calculer(&self.suivi.connu(Some(fenetre), sortie, resultat_max, 0))
+        // La place d'un résumé : sa consigne, et sa plus grande taille (comptée par le budget).
+        let consigne = resume::CONSIGNE.len() as u64 / OCTETS_PAR_JETON;
+        budget::calculer(&self.suivi.connu(Some(fenetre), sortie, resultat_max, consigne))
     }
 
     /// Les outils dont un vieux résultat peut partir : ceux de l'agent, jamais le plan.
@@ -142,17 +148,26 @@ impl Conduite {
 
     /// Le modèle a refusé la demande (« contexte dépassé ») : un allègement forcé. Fenêtre connue, la demande la
     /// dépassait au moins ; inconnue, la cible est la moitié de la demande. Rend s'il a pu alléger.
-    pub(super) async fn alleger_de_force(&mut self, budget: Option<Budget>, local: bool) -> Result<bool, Arret> {
+    pub(super) async fn alleger_de_force(
+        &mut self,
+        budget: Option<Budget>,
+        modele: &Modele<'_>,
+    ) -> Result<bool, Arret> {
         let suivi = self.suivi.connu(None, 0, 0, 0);
         let estimee = self.suivi.corrige(estimation::messages(&vue::vue(&self.messages))) + suivi.fixe;
         let taille = budget.map_or(estimee, |budget| estimee.max(budget.place + 1));
         let budget = budget.unwrap_or_else(|| Budget::force(taille));
-        self.alleger(taille, budget, local).await
+        // La demande vient d'être refusée : un résumé demandé au modèle le serait aussi, le cadre seul sert.
+        let sans_resume = Modele {
+            resumer: false,
+            ..*modele
+        };
+        self.alleger(taille, budget, &sans_resume).await
     }
 
     /// Allège la conversation : la demande faisait `taille` jetons, au-delà du seuil de `budget`. Rend s'il y avait
     /// quelque chose à alléger. La place remplie de nouveau en un passage, deux fois de suite : le tour s'arrête.
-    pub(super) async fn alleger(&mut self, taille: u64, budget: Budget, local: bool) -> Result<bool, Arret> {
+    pub(super) async fn alleger(&mut self, taille: u64, budget: Budget, modele: &Modele<'_>) -> Result<bool, Arret> {
         let vite = matches!(self.envoyes_depuis, Some(envoyes) if envoyes <= 1);
         self.vite_plein = if vite { self.vite_plein + 1 } else { 0 };
         if self.vite_plein >= 2 {
@@ -172,7 +187,7 @@ impl Conduite {
             cible: budget.cible,
             effacables: &effacables,
             corrige: &corrige,
-            reflexions: local,
+            reflexions: modele.vue.local,
         });
         // Les marques des niveaux 1 à 3, posées sur une copie : le résumé (niveau 4) se décide sur ce qu'elle devient.
         let mut marquees = self.messages.clone();
@@ -182,7 +197,7 @@ impl Conduite {
             }
         }
         if fait.apres > budget.cible
-            && let Some(apres) = self.resumer_le_debut(&mut marquees, &budget, &corrige)
+            && let Some(apres) = self.resumer_le_debut(&mut marquees, &budget, modele, &suivi).await
         {
             fait.apres = apres;
             fait.resume = true;
@@ -232,21 +247,37 @@ impl Conduite {
             .unwrap_or_default()
     }
 
-    /// Le niveau 4 : le début de `marquees` remplacé par un résumé, posé sur le premier message gardé. Rend la taille
+    /// Le niveau 4 : le début de `marquees` remplacé par un résumé, posé sur le premier message gardé : le cadre que
+    /// Moodix recopie, et le texte que le modèle écrit quand il y a la place de le lui demander. Rend la taille
     /// attendue après ; rien quand il n'y a rien de nouveau à résumer.
-    fn resumer_le_debut(
+    async fn resumer_le_debut(
         &mut self,
         marquees: &mut [Value],
         budget: &Budget,
-        corrige: &dyn Fn(u64) -> u64,
+        modele: &Modele<'_>,
+        suivi: &Suivi,
     ) -> Option<u64> {
+        let corrige = |jetons: u64| suivi.corrige(jetons);
         let fixe = self.suivi.connu(None, 0, 0, 0).fixe;
         // Les messages de l'utilisateur ont un quart de la place ; le résumé, sa plus grande taille ; la suite, le reste.
         let part = budget.cible.saturating_sub(fixe) / 4;
         let place = budget.cible.saturating_sub(fixe + budget.resume_max + part);
-        let debut = niveau_quatre::coupe(marquees, place, corrige)?;
+        let debut = niveau_quatre::coupe(marquees, place, &corrige)?;
         let octets = usize::try_from(part.saturating_mul(OCTETS_PAR_JETON)).unwrap_or(usize::MAX);
-        let bloc = cadre::bloc(&marquees[..debut], &self.plan_en_cours(), None, octets);
+        // Le texte du modèle, demandé sur la demande du passage d'avant (tout ce qui précède le passage en cours :
+        // le moteur l'a déjà lue), sa consigne à la fin ; seulement si elle, la consigne et la réponse tiennent dans sa
+        // fenêtre.
+        let avant = moodix_agent::compaction::groupes::passage_en_cours(&self.messages);
+        let lue = fixe + corrige(estimation::messages(&vue::vue(&self.messages[..avant])));
+        let consigne = corrige(resume::CONSIGNE.len() as u64 / OCTETS_PAR_JETON);
+        let texte = if modele.resumer && avant > 0 && lue + consigne + budget.resume_max <= budget.place {
+            self.vivant
+                .etape_commence(Genre::Allege, &textes::texte(Code::CompactionResumeEnCours, &[]));
+            self.demander_un_resume(modele, avant, budget.resume_max).await
+        } else {
+            None
+        };
+        let bloc = cadre::bloc(&marquees[..debut], &self.plan_en_cours(), texte.as_deref(), octets);
         let message = marquees.get_mut(debut)?;
         let marque = Allege {
             resume: Some(bloc),
@@ -257,6 +288,109 @@ impl Conduite {
             .insert(moodix_store::allege::CHAMP.into(), marque.json());
         Some(fixe + corrige(estimation::messages(&vue::vue(marquees))))
     }
+
+    /// Le texte du résumé, demandé au modèle sur la conversation telle qu'il vient de la lire, la consigne à la fin,
+    /// sans réflexion. Rien quand il ne répond pas, répond vide, est coupé, appelle un outil ou que l'utilisateur
+    /// arrête : le cadre seul sert alors, et la tâche continue (ou s'arrête, si c'est ce qui a été demandé).
+    async fn demander_un_resume(&mut self, modele: &Modele<'_>, avant: usize, sortie_max: u64) -> Option<String> {
+        let annulation = self.vivant.annulation.clone();
+        let compteurs = self.donnees().compteurs;
+        let demande = self.demande_sur(
+            &self.messages[..avant],
+            &compteurs,
+            true,
+            self.services.modeles.distant(),
+        );
+        let mut lectures = compteurs.lectures_comptees;
+        let mut repete = compteurs.repete.clone();
+        let charge = passage::charge_du_resume(
+            passage::Entree {
+                base: &self.services.base,
+                donnees: &self.services.donnees,
+                session: &self.services.session,
+                historique: self.historique,
+                demande,
+                vue: modele.vue,
+                catalogue: modele.catalogue,
+                fournisseur: modele.fournisseur,
+                creations: self.services.creations.as_ref(),
+                tours: self.services.creations.tours(&self.vivant.id),
+                lectures: &mut lectures,
+                annulation: annulation.clone(),
+                agent: self.agent.as_deref(),
+                repete: &mut repete,
+                controle: None,
+            },
+            resume::CONSIGNE,
+            sortie_max,
+        )
+        .await
+        .ok()?;
+        // Une réponse du modèle à la fois : sa place, comme pour un passage.
+        let place = tokio::select! {
+            prise = self.services.file.prendre(
+                moodix_core::file::Demande::new(
+                    moodix_core::file::Genre::ReponseChat,
+                    &self.services.modeles.lieux_d_une_reponse(),
+                    true,
+                ),
+                Politique::Attendre,
+            ) => prise.ok()?,
+            () = annulation.annulee() => return None,
+        };
+        let reponse = modele
+            .fournisseur
+            .repondre(DemandeAuModele {
+                corps: charge,
+                breve: false,
+                annulation: annulation.clone(),
+            })
+            .await
+            .ok()?;
+        let Reponse::Flux(mut flux) = reponse else {
+            return None;
+        };
+        let (mut texte, mut appel, mut fin) = (String::new(), false, String::new());
+        while let Some(morceau) = flux.next().await {
+            let Ok(Morceau::Json(valeur)) = morceau else {
+                return None;
+            };
+            let choix = valeur.pointer("/choices/0");
+            let delta = choix.and_then(|c| c.get("delta"));
+            texte.push_str(
+                delta
+                    .and_then(|d| d.get("content"))
+                    .and_then(Value::as_str)
+                    .unwrap_or_default(),
+            );
+            appel |= delta
+                .and_then(|d| d.get("tool_calls"))
+                .and_then(Value::as_array)
+                .is_some_and(|appels| !appels.is_empty());
+            if let Some(raison) = choix.and_then(|c| c.get("finish_reason")).and_then(Value::as_str) {
+                fin = raison.to_string();
+            }
+        }
+        drop(place);
+        let lu = resume::lire(&texte, appel, &fin);
+        if lu.is_none() {
+            tracing::warn!(
+                "Contexte de la conversation {} : pas de résumé du modèle (fin « {fin} », appel : {appel}), le cadre seul.",
+                self.vivant.conversation
+            );
+        }
+        lu
+    }
+}
+
+/// Le modèle qui répond, pour l'allègement : la réflexion qu'il relit (`vue.local`) et, quand `resumer`, le texte d'un
+/// résumé qu'on peut lui demander.
+#[derive(Clone, Copy)]
+pub(super) struct Modele<'a> {
+    pub fournisseur: &'a dyn Fournisseur,
+    pub vue: &'a VueDuModele,
+    pub catalogue: &'a CatalogueDuChat,
+    pub resumer: bool,
 }
 
 #[cfg(test)]
