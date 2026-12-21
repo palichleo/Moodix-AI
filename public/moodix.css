@@ -16342,15 +16342,11 @@ body:not([data-view='chat']) .chat-plan {
   max-width: 150px;
 }
 /* The bar of the chat stays on one line, whatever it says (17/11): « Joindre », the pill, then what Moodix is
-   doing and « Envoyer », in the Studio too. What gives way: the name of the model (whole in its tip), then the
-   sentence at the right, each cut short; « Joindre », « Envoyer », « Interrompre » and « Libérer le GPU » never.
-   --bar-left is what the left side keeps at the least: « Joindre » (34 px), 4 px, and the pill down to 150 px
-   (188 px). The right side never takes that: its sentence is cut instead.
+   doing and « Envoyer », in the Studio too. (21/12) The left side keeps its width, the sentence takes what remains and
+   gives way first, whole in its bubble; then the names of the folder and of the model, whole in theirs; « Joindre »,
+   « Envoyer », « Interrompre » and « Libérer le GPU » never.
    A window of 520 px or less: the buttons go to a second line, as before. */
 @media (min-width: 521px) {
-  #chat-form .composer-tools {
-    --bar-left: 188px;
-  }
   #chat-form .composer-options {
     flex: 0 1 auto;
     flex-wrap: nowrap;
@@ -16360,16 +16356,28 @@ body:not([data-view='chat']) .chat-plan {
     flex: none;
   }
   #chat-form .send-tools {
-    max-width: calc(100% - 10px - var(--bar-left));
+    flex: 1 1 0;
+    justify-content: flex-end;
+    min-width: min-content;
+    margin-left: 10px;
   }
   /* (3 px above and under: the line is as tall as its letters, their accents and tails are not cut.) */
   #chat-form .compose-state {
-    flex: 0 1 auto;
+    flex: 1 1 0;
+    width: 0;
     min-width: 0;
+    max-width: max-content;
     padding: 3px 0;
     overflow: hidden;
+    text-align: right;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+}
+@media (min-width: 521px) {
+  /* Its first words at the least, to read the rest in its bubble. */
+  #chat-form .compose-state:not(:empty) {
+    min-width: 72px;
   }
 }
 @media (max-width: 520px) {
@@ -23947,11 +23955,6 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
 html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel .composer-region {
   width: min(760px, calc(100% - 2 * round(down, clamp(0px, (100cqw - 318px) * 0.2, 20px), 1px)));
   transform: none;
-}
-/* (« + » seul à gauche : la dictée, l'image regardée et l'envoi gardent leur place à 320 px ; ils sortaient.) */
-html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel #chat-form
-  .composer-tools {
-  --bar-left: 40px;
 }
 /* Une longue saisie laisse la conversation visible : au plus un quart de la hauteur de la fenêtre, en lignes
    entières (trois à 300 px, six à l'ouverture, huit au plus). */

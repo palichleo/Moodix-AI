@@ -7263,6 +7263,38 @@ try {
           return lit === 'rgb(238, 232, 222) rgb(17, 17, 15)' && dimmed === 'rgba(238, 232, 222, 0.05)';
         })()`),
     );
+    // (21/12) What Moodix is doing takes what the folder and the model leave it: they keep their width, the sentence is
+    // cut first, whole in its bubble; one line, nothing out of the box. (Written in the page, read at once, given back.)
+    await run(
+      'Chat : une longue phrase de la saisie laisse leur place au dossier et au modèle, entière dans sa bulle',
+      () => js(`Boolean(document.getElementById('compose-state'))`),
+      () =>
+        js(`(() => {
+          const by = id => document.getElementById(id), state = by('compose-state'), folder = by('workspace-choice'), cancel = by('cancel'), send = by('send'),
+            was = [state.textContent, folder.hidden, cancel.hidden, send.hidden, state.dataset.tip], box = id => by(id).getBoundingClientRect(),
+            width = id => Math.round(box(id).width), wide = () => [width('attach'), width('workspace-choice'), width('model-choice')].join();
+          folder.hidden = false; cancel.hidden = false; send.hidden = true; delete state.dataset.tip;
+          state.textContent = '';
+          const alone = wide(), high = Math.round(box('chat-form').height), said = [];
+          for (const text of ['Réponse en cours…', 'Proposition dans le Studio · un message la refuse', 'Génération en cours dans « Une conversation au nom assez long pour déborder de la saisie »']) {
+            state.textContent = text;
+            delete state.dataset.tip;
+            state.dispatchEvent(new PointerEvent('pointerover'));
+            const cut = state.scrollWidth > state.clientWidth + 1;
+            if (wide() !== alone) said.push(alone + ' devient ' + wide());
+            if (Math.round(box('chat-form').height) !== high) said.push('la saisie grandit');
+            if (box('compose-state').left < box('model-choice').right || box('compose-state').right > box('cancel').left) said.push('se chevauchent');
+            if (width('cancel') < 30 || box('dictate').right > box('chat-form').right) said.push('un bouton sort');
+            if (cut !== (state.dataset.tip === text)) said.push(cut ? 'coupée sans bulle' : 'une bulle pour rien');
+          }
+          [state.textContent, folder.hidden, cancel.hidden, send.hidden] = was;
+          if (was[4] === undefined) delete state.dataset.tip; else state.dataset.tip = was[4];
+          return said.length ? said.join(' ; ') : true;
+        })()`).then(wrong => {
+          if (wrong !== true) problems.push([step, 'état', String(wrong)]);
+          return wrong === true;
+        }),
+    );
     const film = '#prompt-icon:not([hidden]) > :is(.pi-film, .pi-picture)';
     await run(
       'Chat : l’accueil en Salle, Lavande et Velours, posé sur la salle (0.6.875)',

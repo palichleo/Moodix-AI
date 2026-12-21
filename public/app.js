@@ -7237,6 +7237,11 @@ function followAway(event) {
   event.stopPropagation?.();
   backToWork(work);
 }
+// (21/12) Cut short by what is at its left, it says itself whole in its bubble (updateControls gives the others theirs).
+$('compose-state').addEventListener?.('pointerover', () => {
+  const line = $('compose-state');
+  if (!line.dataset.tip && line.scrollWidth > line.clientWidth + 1) line.dataset.tip = line.textContent;
+});
 $('compose-state').onclick = followAway;
 $('compose-state').onkeydown = event => (event.key === 'Enter' || event.key === ' ' ? followAway(event) : undefined);
 $('cancel').onclick = () => {
