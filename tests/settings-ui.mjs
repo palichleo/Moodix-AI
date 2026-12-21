@@ -186,6 +186,8 @@ async function settingsUI({
     estUnSousAgent: () => false,
     quiDemande: () => '',
     setupWorkspace: () => ({ lire: async () => {}, vue: () => null, fermer() {} }),
+    // (21/12) Les Autorisations de Moodix AI (autorisations.mjs) : rien de ces essais.
+    setupAutorisations: () => ({ peindre() {}, mode: () => 'agent', menu: () => null, fermer() {} }),
     // (21/12) The tabs of the bar of the window (barre-onglets.mjs): nothing of these tests.
     // (21/12) Moodix AI, the ball (boule.mjs): nothing of these tests.
     CLE_BOULE: 'moodix.boule',

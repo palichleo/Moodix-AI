@@ -436,7 +436,8 @@ impl Connexions {
         .map_err(Probleme::interne)?
     }
 
-    /// Les connexions comme la page les voit : s'il y a une clé, jamais la clé.
+    /// Les connexions comme la page les voit : s'il y a une clé, jamais la clé ; et le fournisseur que chacune est pour
+    /// les Autorisations (`fournisseur`, `proche` : `Connexion::autorisation`), que la page ne recalcule pas.
     pub async fn liste(&self) -> Result<Value, Probleme> {
         let _tenu = self.ecriture.lock().await;
         let lues = self.lire(false).await?;
@@ -447,6 +448,9 @@ impl Connexions {
                 "hasKey".into(),
                 json!(!self.cle(connexion.nom_de_cle()).await?.is_empty()),
             );
+            let (fournisseur, proche) = connexion.autorisation();
+            vue.insert("fournisseur".into(), json!(fournisseur));
+            vue.insert("proche".into(), json!(proche));
             connexions.push(Value::Object(vue));
         }
         Ok(json!({ "connections": connexions, "active": lues.active.map(|id| id.to_string()) }))

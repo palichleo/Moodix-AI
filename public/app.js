@@ -63,6 +63,7 @@ import { pastillesEnAttente, texteDe as texteEnAttente } from './arrivees.mjs';
 import { setupWindowBar } from './fenetre.mjs';
 import { setupTabs } from './barre-onglets.mjs';
 import { setupWorkspace } from './workspace.mjs';
+import { setupAutorisations } from './autorisations.mjs';
 import { setupPromptExamples } from './prompt-examples.mjs';
 import { missingFileCard } from './missing-file.mjs';
 import { askMenu, setupGlassSelects } from './glass-menu.mjs';
@@ -2576,9 +2577,31 @@ function scheduleLLMFit() {
   llmFitting = requestAnimationFrame(() => {
     llmFitting = 0;
     fitLLMList();
+    tenirLesPastilles();
   });
 }
+/**
+ * (21/12) Les pastilles des Autorisations : à leur hauteur tant que la page a la place ; quand elle ne l'a plus (beaucoup
+ * de fournisseurs, une petite fenêtre) et que « Vos LLM » est déjà à ce qu'il peut, elles défilent dans leur bloc, une
+ * ligne au moins visible : la page, elle, ne défile jamais. Relâchées avant que « Vos LLM » mesure sa place.
+ */
+function relacherLesPastilles() {
+  const pastilles = document.querySelector?.('#autorisations .autorisations-pastilles');
+  if (pastilles?.style) Object.assign(pastilles.style, { maxHeight: '', overflowY: '' });
+  return pastilles;
+}
+function tenirLesPastilles() {
+  const pastilles = relacherLesPastilles(),
+    body = $('settings-body');
+  if (!pastilles || !$('settings').open || !body || !pastilles.getClientRects?.().length) return;
+  const trop = body.scrollHeight - body.clientHeight;
+  if (trop <= 0) return;
+  // Des lignes entières (40 px et 8 d'écart) : jamais une pastille coupée à mi-hauteur.
+  const lignes = Math.max(1, Math.floor((pastilles.offsetHeight - trop + 8) / 48));
+  Object.assign(pastilles.style, { maxHeight: lignes * 48 - 8 + 'px', overflowY: 'auto' });
+}
 function fitLLMList() {
+  relacherLesPastilles();
   const list = $('llm-list'),
     body = $('settings-body'),
     page = list?.closest?.('[data-settings-page]') || $('settings-panel-ai'),
@@ -6694,6 +6717,9 @@ state.remoteUI = setupRemoteModels({
     renderLLMList();
     // (0.6.685) The same cards, in the page of an account of Paramètres › Cloud; (0.6.730) its accounts follow.
     state.cloudUI?.changed?.();
+    // (21/12) Les Autorisations : une pastille par fournisseur connecté.
+    state.autorisations?.peindre();
+    scheduleLLMFit();
     // The editor of a server at an address added, given up or left: back where it was opened from.
     if (settingsPages?.page?.('ai') === 'adresse' && !state.remoteUI?.editing?.()) addressLeft();
     // (0.6.791) The page of an account of Moodix AI follows: its fiche drawn again, or left once it is connected.
@@ -6838,6 +6864,12 @@ state.cloudUI = setupCloudSettings({
   show: name => settingsPages.open('cloud', name, { way: false }),
   onAmount: (label, summary) => {
     $('settings-cloud-amount').textContent = label;
+    // (21/12) Les comptes qui créent, dans l'onglet Création des Autorisations.
+    if (summary) {
+      state.cloudSummary = summary;
+      state.autorisations?.peindre();
+      scheduleLLMFit();
+    }
     // The accounts that create changed (their switch, a key): Modèles reads its table and their catalogues again.
     const creating = (summary?.accounts ?? [])
       .filter(account => account.creations && account.connected)
@@ -7312,24 +7344,8 @@ function agentChanged(vue) {
   state.agent = vue;
   // Agent seul : le petit chat du Studio dit que Moodix AI ne peut pas créer (moodix.css).
   document.body.toggleAttribute('data-agent-only', vue.agent === true && vue.creation === false);
-  paintCapacities();
-}
-/** Le coût d'une capacité, dans sa bulle : « Environ 8 000 jetons à chaque message. » */
-const costWords = tokens => (Number.isFinite(tokens) && tokens > 0 ? `Environ ${tokens.toLocaleString('fr-FR')} jetons à chaque message.` : '');
-function paintCapacities() {
-  const vue = state.agent;
-  if (!vue) return;
-  const creation = vue.creation !== false,
-    agent = vue.agent === true,
-    couts = state.agentCosts ?? {};
-  $('capacity-creation').checked = creation;
-  $('capacity-agent').checked = agent;
-  // L'une des deux reste allumée : la seule allumée est grisée, avec sa raison.
-  const last = 'Gardez au moins une capacité allumée.';
-  $('capacity-creation').disabled = creation && !agent;
-  $('capacity-agent').disabled = agent && !creation;
-  $('capacity-creation-label').title = creation && !agent ? last : costWords(couts.creation);
-  $('capacity-agent-label').title = agent && !creation ? last : costWords(couts.agent);
+  state.autorisations?.peindre();
+  scheduleLLMFit();
 }
 async function changeAgent(body) {
   try {
@@ -7337,23 +7353,32 @@ async function changeAgent(body) {
     void state.workspace.lire();
   } catch (error) {
     notice(error.message);
-    paintCapacities();
+    state.autorisations?.peindre();
   }
 }
-$('capacity-creation').onchange = () => void changeAgent({ creation: $('capacity-creation').checked });
-$('capacity-agent').onchange = () => void changeAgent({ agent: $('capacity-agent').checked });
-// Ce que chaque capacité coûte, et ce que le serveur garde de l'agent : relus à chaque ouverture des Paramètres (le
-// coût dépend du modèle choisi).
+// (21/12) Les Autorisations (autorisations.mjs), à la place de la carte « Capacités » : un niveau par fournisseur
+// connecté, la Création locale, l'option cachée (clic droit) qui désactive une capacité. Les fournisseurs suivent les
+// comptes en direct : une connexion de Moodix AI (remote-llm-ui.mjs) ou un compte de Cloud (cloud-settings.mjs) qui
+// change redessine le bloc.
+state.autorisations = setupAutorisations({
+  racine: $('autorisations'),
+  node,
+  donnees: () => ({
+    vue: state.agent,
+    remote: state.remoteUI?.view?.() ?? null,
+    cloud: state.cloudSummary ?? null,
+    creationLocale: creationLocaleSeule() ? 'tout-autoriser' : 'toujours-demander',
+  }),
+  reglerAgent: (fournisseur, niveau) => void changeAgent({ fournisseur, niveau }),
+  reglerCreation: niveau => void setCreationLocale(niveau),
+  basculer: (capacite, active) => void changeAgent({ [capacite]: active }),
+});
+state.autorisations.peindre();
+// Ce que le serveur garde de l'agent : relu à chaque ouverture des Paramètres.
 globalThis.MutationObserver && new MutationObserver(() => {
   if (!$('settings').open) return;
   void state.workspace.lire();
-  void api('agent/couts')
-    .then(response => response.json())
-    .then(couts => {
-      state.agentCosts = couts;
-      paintCapacities();
-    })
-    .catch(() => {});
+  state.autorisations.peindre();
 }).observe($('settings'), { attributes: true, attributeFilter: ['open'] });
 /**
  * The library (the Pellicule since 0.6.0), a page of its own outside a conversation: every creation,
@@ -8284,7 +8309,9 @@ const comprisShown = new Set();
  * vidéos, « Tout autoriser » quand le serveur garde les deux à vrai (il les garde toujours égales), sinon « Toujours
  * demander ». Réglé dans Paramètres › Moodix AI, onglet Création, et par « Lancer directement » du bloc Compris.
  */
-const creationLocaleSeule = () => state.generation?.autoAllow === true && state.generation?.autoAllowVideos === true;
+function creationLocaleSeule() {
+  return state.generation?.autoAllow === true && state.generation?.autoAllowVideos === true;
+}
 /** Le niveau changé : gardé par le serveur ; il compte dès la création suivante, n'arrête jamais ce qui tourne. */
 async function setCreationLocale(niveau) {
   try {

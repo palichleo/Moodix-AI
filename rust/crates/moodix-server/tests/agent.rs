@@ -296,12 +296,9 @@ async fn creation_et_agent_s_allument_seuls_et_l_une_des_deux_reste_toujours() {
     );
     // Éteint par l'utilisateur, l'Agent le reste (seul le défaut a changé).
     assert_eq!(lire(&lance, "/api/agent").await.json()["agent"], false);
-    // Le coût de l'Agent est estimé sur ses outils et ses consignes ; celui de la Création, sans modèle choisi, n'est
-    // pas calculable ici.
-    let couts = lire(&lance, "/api/agent/couts").await.json();
-    let agent = couts["agent"].as_u64().unwrap();
-    assert!((500..=5000).contains(&agent), "{couts}");
-    assert_eq!(agent % 100, 0);
+    // Le coût des capacités n'est plus dit (la carte « Capacités » est partie) : sa route non plus.
+    let couts = lire(&lance, "/api/agent/couts").await.statut;
+    assert!(matches!(couts, 404 | 405), "{couts}");
     arreter(lance).await;
 }
 

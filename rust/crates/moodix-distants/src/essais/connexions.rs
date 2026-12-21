@@ -64,7 +64,16 @@ async fn une_cle_est_au_coffre_jamais_dans_la_base_ni_rendue() {
     );
     assert!(gardee.get("key").is_none());
     let id = Uuid::parse_str(gardee["id"].as_str().unwrap()).unwrap();
-    assert!(!lieu.connexions.liste().await.unwrap().to_string().contains("sk-secret"));
+    let liste = lieu.connexions.liste().await.unwrap();
+    assert!(!liste.to_string().contains("sk-secret"));
+    // La page lit le fournisseur de chaque connexion, tel que les Autorisations le règlent.
+    assert_eq!(
+        (
+            &liste["connections"][0]["fournisseur"],
+            &liste["connections"][0]["proche"]
+        ),
+        (&json!("service:api.mistral.ai"), &json!(false))
+    );
     assert!(!gardees(&lieu).await.to_string().contains("sk-secret"));
     assert_eq!(
         lieu.coffre.lire(NomDeCle::Connexion(id)).unwrap().as_deref(),

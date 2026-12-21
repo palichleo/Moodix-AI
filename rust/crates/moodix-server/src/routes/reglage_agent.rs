@@ -3,8 +3,7 @@
 //! (`{project, path}` : le dossier choisi, ou `null` pour tout l'ordinateur), `POST /api/agent/settings` (`{agent,
 //! creation}` : les deux capacités, au moins une allumée ; `{fournisseur, niveau}` : le niveau d'un fournisseur,
 //! `toujours-demander`, `workspace`, `tout-autoriser`), `POST
-//! /api/agent/accords/forget` (`{project, genre, commande}`) et `GET /api/agent/couts` (ce que chaque capacité ajoute
-//! à chaque demande au modèle, en jetons, estimé sur ce qui part vraiment). `POST /api/agent/averti` (`{service,
+//! /api/agent/accords/forget` (`{project, genre, commande}`). `POST /api/agent/averti` (`{service,
 //! path}`) retient qu'un modèle distant a été annoncé pour ce dossier : ce qu'il lit part chez ce service, dit une
 //! fois par dossier et par service (`avertis` dans la vue). Le Workspace et
 //! les accords retenus sont gardés avec le projet : toutes ses conversations les partagent. Aucune route ne retient un
@@ -37,7 +36,6 @@ pub fn routes() -> Router<Etat> {
         .route("/api/agent/workspace", route_post(choisir_workspace))
         .route("/api/agent/settings", route_post(regler))
         .route("/api/agent/accords/forget", route_post(oublier))
-        .route("/api/agent/couts", route_get(couts))
         .route("/api/agent/averti", route_post(averti))
 }
 
@@ -190,63 +188,6 @@ async fn oublier(State(etat): State<Etat>, requete: Request) -> Resultat {
             .await?;
     }
     Ok(json(StatusCode::OK, &vue(&etat, projet).await?))
-}
-
-/// Des octets de JSON en jetons, à la centaine : environ quatre caractères par jeton (aucun modèle n'est demandé).
-fn jetons(octets: usize) -> u64 {
-    (octets as u64 + 200) / 400 * 100
-}
-
-/// Ce que la Création ajoute à une demande au modèle choisi : ses outils, tels qu'ils partiraient maintenant.
-async fn cout_de_la_creation(etat: &Etat) -> Result<u64, Probleme> {
-    let (_, vue) = crate::routes::tours::modele_actuel(etat).await?;
-    let mut catalogue = crate::routes::tours::catalogue_du_chat(etat).await?;
-    let demande = json!({ "messages": [{ "role": "system", "content": "" }, { "role": "user", "content": "." }] });
-    let mut tailles = Vec::new();
-    for offertes in [true, false] {
-        catalogue.offertes = offertes;
-        let construit = moodix_boucle::contexte::construire(
-            &etat.base,
-            &etat.dossiers.donnees,
-            &etat.session,
-            false,
-            &demande,
-            &vue,
-            &catalogue,
-            0,
-            0,
-            false,
-            true,
-        )
-        .await?;
-        tailles.push(construit.charge.to_string().len());
-    }
-    Ok(jetons(tailles[0].saturating_sub(tailles[1])))
-}
-
-/// Ce que l'Agent ajoute : ses outils et ses consignes.
-fn cout_de_l_agent(etat: &Etat) -> Result<u64, Probleme> {
-    let boite = moodix_outils::outils_d_agent(moodix_outils::Options {
-        workspace: Workspace::aucun(&crate::routes::tours::outils_d_agent::depart(etat))?,
-        limites: moodix_outils::Limites {
-            octets: 8 * 1024,
-            dossier: None,
-        },
-        images: None,
-        interprete: Some(moodix_outils::commande::Interprete::detecter()),
-    });
-    let mut charge = json!({ "messages": [{ "role": "system", "content": "" }] });
-    let avant = charge.to_string().len();
-    moodix_boucle::agent::ajouter(&mut charge, &mut Vec::new(), &boite);
-    Ok(jetons(charge.to_string().len().saturating_sub(avant)))
-}
-
-/// Ce que chaque capacité ajoute à chaque demande au modèle, en jetons ; rien quand ce n'est pas calculable (aucun
-/// modèle choisi).
-async fn couts(State(etat): State<Etat>) -> Resultat {
-    let creation = cout_de_la_creation(&etat).await.ok();
-    let agent = cout_de_l_agent(&etat).ok();
-    Ok(json(StatusCode::OK, &json!({ "creation": creation, "agent": agent })))
 }
 
 /// Les annonces retenues, au plus : les plus anciennes partent.

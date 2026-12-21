@@ -11439,6 +11439,128 @@ try {
         row.querySelector('button.llm-settings[aria-label^="Réglages de "]')) &&
         document.querySelector('label[for="global-instructions"]')?.textContent === 'Consignes globales' && document.getElementById('llm-pages').hidden;
     })()`), { within: 2500 });
+  // (21/12) Les Autorisations (maquette « Autorisations », validée par Léo le 21/12) : à la place de la carte
+  // « Capacités », deux cartes-onglets (Création, Agent) et une pastille par fournisseur connecté ; le menu d'une
+  // pastille (le système de menus de la page), l'option cachée du clic droit, sept fournisseurs sur plusieurs lignes,
+  // et le mouvement : seule la vidéo de la carte choisie tourne, aucune quand moins d'animations est demandé.
+  const bloc = `document.getElementById('autorisations')`,
+    pastilles = `[...document.querySelectorAll('#autorisations .autorisations-pastille')]`,
+    menuOuvert = `document.querySelector('.autorisations-menu:popover-open')`,
+    dansLaFenetre = element => `(() => { const r = ${element}.getBoundingClientRect();
+      return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; })()`,
+    // Les connexions de l'essai, posées par l'API comme « Ajouter » le ferait (aucune clé, rien n'est appelé).
+    connexions = (quoi, saisies) => js(`(async () => {
+      const { token } = await (await fetch('/api/bootstrap?brief=1')).json(),
+        dire = (route, corps) => fetch('/api/remote/' + route, { method: 'POST', headers: { Authorization: 'Bearer ' + token,
+          'Content-Type': 'application/json' }, body: JSON.stringify(corps) }).then(r => r.json());
+      if (${JSON.stringify(quoi)} === 'poser') for (const saisie of ${JSON.stringify(saisies)}) await dire('save', saisie);
+      else for (const item of (await (await fetch('/api/remote', { headers: { Authorization: 'Bearer ' + token } })).json()).connections)
+        await dire('remove', { id: item.id });
+      document.getElementById('settings').close();
+      await new Promise(requestAnimationFrame);
+      document.getElementById('settings-open').click();
+      document.getElementById('settings-tab-ai').click();
+      return true;
+    })()`);
+  await run('Moodix AI : les Autorisations, deux cartes, vos LLM locaux seuls, le bloc entier', async () => true, () =>
+    js(`(() => {
+      const section = ${bloc}.closest('.settings-block'), cartes = [...${bloc}.querySelectorAll('[role="tab"]')],
+        boite = ${bloc}.getBoundingClientRect(), liste = ${pastilles};
+      return section.querySelector('h3').textContent === 'Autorisations' &&
+        section.querySelector('.help-tip').dataset.help === 'Ce que Moodix AI fait sans vous demander, service par service.' &&
+        !document.getElementById('capacity-agent') && !document.getElementById('agent-accords') &&
+        cartes.map(carte => carte.textContent).join('|') === 'Création|Agent' &&
+        cartes.every(carte => Math.round(carte.getBoundingClientRect().height) === 152) &&
+        cartes[1].getAttribute('aria-selected') === 'true' && cartes[0].getAttribute('aria-selected') === 'false' &&
+        liste.length === 1 && liste[0].textContent === 'Vos LLM locauxDans le Workspace' &&
+        Math.round(boite.height) === 14 + 152 + 14 + 40 + 16 &&
+        getComputedStyle(${bloc}.querySelector('.autorisations-code > span')).animationName === 'autorisations-ligne' &&
+        getComputedStyle(${bloc}.querySelector('.autorisations-mosaique > span')).animationName === 'none' &&
+        getComputedStyle(${bloc}).borderTopLeftRadius === '12px';
+    })()`), { within: 2500 });
+  await run('Moodix AI : le menu d’une pastille, trois choix, dans la fenêtre ; « Tout autoriser » se garde, en ambre', async () => {
+    await click('#autorisations .autorisations-choix');
+    await until(() => js(`Boolean(${menuOuvert})`), 1500);
+    const choix = await js(`[...${menuOuvert}.querySelectorAll('.autorisations-option')].map(o => o.textContent).join('|')`);
+    if (choix !== 'Toujours demanderIl demande, sauf pour lire le projet|Dans le WorkspaceLibre dans le projet, sauf les commandes|Tout autoriserIl ne demande plus rien') return false;
+    if (!(await js(dansLaFenetre(menuOuvert)))) return false;
+    // Au clavier : le choix actuel a le focus, la flèche descend, Entrée choisit.
+    await key('ArrowDown', 'ArrowDown', 40);
+    if (!(await js(`document.activeElement?.textContent.startsWith('Tout autoriser')`))) return false;
+    await press('Enter', 'Enter', 13, '\r');
+    return true;
+  }, () =>
+    js(`(() => {
+      const bouton = document.querySelector('#autorisations .autorisations-choix');
+      return !${menuOuvert} && bouton.textContent === 'Tout autoriser' && getComputedStyle(bouton).color === 'rgb(230, 184, 115)';
+    })()`), { within: 3000 });
+  await run('Moodix AI : le niveau remis « Dans le Workspace » ; Échap referme le menu sur son bouton', async () => {
+    await click('#autorisations .autorisations-choix');
+    await until(() => js(`Boolean(${menuOuvert})`), 1500);
+    await key('Escape', 'Escape', 27);
+    if (await js(`Boolean(${menuOuvert}) || !document.activeElement?.classList.contains('autorisations-choix')`)) return false;
+    await click('#autorisations .autorisations-choix');
+    await until(() => js(`Boolean(${menuOuvert})`), 1500);
+    return js(`(() => { [...${menuOuvert}.querySelectorAll('.autorisations-option')][1].click(); return true; })()`);
+  }, () => js(`document.querySelector('#autorisations .autorisations-choix').textContent === 'Dans le Workspace'`), { within: 3000 });
+  await run('Moodix AI : le clic droit sur une carte, « Désactiver », Échap', async () => {
+    await js(`${bloc}.querySelector('[role="tab"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))`);
+    await until(() => js(`Boolean(${menuOuvert})`), 1500);
+    if ((await js(`${menuOuvert}.textContent`)) !== 'Désactiver') return false;
+    await key('Escape', 'Escape', 27);
+    return true;
+  }, () => js(`!${menuOuvert} && !${bloc}.querySelector('.is-eteinte')`), { within: 2000 });
+  await run('Moodix AI : sept fournisseurs, sur plusieurs lignes, rien ne dépasse ; un menu près du bord droit reste dans la fenêtre', () =>
+    connexions('poser', [
+      { preset: 'custom', name: 'Serveur', baseUrl: 'http://192.168.1.20/v1', model: 'q' },
+      { preset: 'custom', name: 'Mistral', baseUrl: 'https://api.mistral.ai/v1', model: 'a' },
+      { preset: 'custom', name: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', model: 'b' },
+      { preset: 'custom', name: 'OpenAI', baseUrl: 'https://api.openai.com/v1', model: 'c' },
+      { preset: 'custom', name: 'Un service au nom assez long pour couper', baseUrl: 'https://exemple.example.com/v1', model: 'd' },
+      { preset: 'ollama', name: 'Ollama', baseUrl: 'http://127.0.0.1:11434/v1', model: 'e' },
+    ]), async () => {
+    // Trop haute pour la fenêtre, la zone des pastilles défile dans son bloc, par lignes entières : jamais la page.
+    const tient = await js(`(() => {
+      const liste = ${pastilles}, boite = ${bloc}.getBoundingClientRect(), body = document.getElementById('settings-body'),
+        zone = ${bloc}.querySelector('.autorisations-pastilles'),
+        lignes = new Set(liste.map(p => Math.round(p.getBoundingClientRect().top)));
+      return liste.length === 7 && lignes.size >= 2 && liste.every(p => { const r = p.getBoundingClientRect();
+        return r.left >= boite.left && r.right <= boite.right; }) && body.scrollHeight <= body.clientHeight + 1 &&
+        zone.getBoundingClientRect().bottom <= boite.bottom && (zone.clientHeight + 8) % 48 === 0 &&
+        liste[1].querySelector('.autorisations-adresse')?.textContent === '192.168.1.20' &&
+        liste.map(p => p.querySelector('.autorisations-choix').textContent).join('|') ===
+          'Dans le Workspace|Dans le Workspace|Toujours demander|Toujours demander|Toujours demander|Toujours demander|Dans le Workspace';
+    })()`);
+    if (!tient) return false;
+    // La dernière pastille de la première ligne, la plus à droite : son menu reste dans la fenêtre.
+    await js(`(() => { const liste = ${pastilles}, haut = Math.round(liste[0].getBoundingClientRect().top);
+      liste.filter(p => Math.round(p.getBoundingClientRect().top) === haut).at(-1).querySelector('.autorisations-choix').click(); return true; })()`);
+    await until(() => js(`Boolean(${menuOuvert})`), 1500);
+    const dedans = await js(dansLaFenetre(menuOuvert));
+    await key('Escape', 'Escape', 27);
+    return dedans;
+  }, { within: 4000 });
+  await run('Moodix AI : l’onglet Création, vos modèles locaux seuls, « Tout autoriser » ; sa vidéo tourne, l’autre est arrêtée', () =>
+    click('#autorisations-creation'), () =>
+    js(`(() => {
+      const liste = ${pastilles};
+      return document.getElementById('autorisations-creation').getAttribute('aria-selected') === 'true' && liste.length === 1 &&
+        liste[0].textContent === 'Vos modèles locauxTout autoriser' &&
+        getComputedStyle(${bloc}.querySelector('.autorisations-mosaique > span')).animationName === 'autorisations-pixel' &&
+        getComputedStyle(${bloc}.querySelector('.autorisations-code > span')).animationName === 'none';
+    })()`), { within: 2500 });
+  await run('Moodix AI : moins d’animations demandé, les deux vidéos sont fixes', async () => {
+    await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    return true;
+  }, async () => {
+    const fixes = await js(`[...${bloc}.querySelectorAll('.autorisations-mosaique > span, .autorisations-code > span')]
+      .every(element => getComputedStyle(element).animationName === 'none')`);
+    await send('Emulation.setEmulatedMedia', { features: [] });
+    await click('#autorisations-agent');
+    return fixes;
+  }, { within: 2000 });
+  await run('Moodix AI : les connexions de l’essai retirées, vos LLM locaux seuls', () => connexions('retirer'), () =>
+    js(`${pastilles}.length === 1`), { within: 4000 });
   await run('Moodix AI : « Arrêter » sur la ligne du LLM local choisi seulement, à gauche de ses réglages', async () => {}, () =>
     js(`(() => {
       const rows = [...document.querySelectorAll('#llm-list > .llm-row')];

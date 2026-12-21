@@ -406,10 +406,18 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   `Reponse::Accord` sur `reponses` (`POST /api/tours/{id}/reponse`, `{accord: {id, choix: allow | deny | always}}`).
   Une réponse à une autre demande est refusée (409). L'étape en cours devient « attend » (la commande, ou le
   fichier), puis reprend. Arrêté : rien n'est lancé ; le serveur arrêté : l'appel reçoit « resté sans suite ».
-- Les deux capacités (réglage `agent` : `allume`, `creation`, au moins une à vrai ; `POST /api/agent/settings`) : la
-  Création éteinte, aucun outil de création n'est offert au chat (`catalogue_du_chat`, `offertes`) ; le Studio reste.
-  `GET /api/agent/couts` estime ce que chacune ajoute à une demande (ses outils et consignes, quatre caractères par
-  jeton, à la centaine), sans modèle.
+- Les deux capacités (réglage `agent` : `allume`, `creation`, au moins une à vrai ; `POST /api/agent/settings`) :
+  toujours actives par défaut, sans interrupteur ; l'option cachée de Léo (un clic droit sur la carte Création ou
+  Agent des Autorisations) en désactive une, sa carte grisée. La Création éteinte, aucun outil de création n'est offert
+  au chat (`catalogue_du_chat`, `offertes`) ; le Studio reste.
+- Les Autorisations dans Paramètres › Moodix AI (`public/autorisations.mjs`, maquette du 21/12) : deux cartes-onglets
+  (Création, Agent) et une pastille par fournisseur connecté, dans l'ordre de l'onglet Cloud, puis les serveurs de cet
+  ordinateur ; la clé de chaque fournisseur vient du serveur (`fournisseur`, `proche` de chaque connexion dans
+  `GET /api/remote`), jamais recalculée par la page. Le bloc suit les comptes en direct (`remote-llm-ui.mjs`,
+  `cloud-settings.mjs`). Ses vidéos (CSS) ne tournent que l'onglet Moodix AI montré, celle de la carte choisie
+  seulement, aucune quand moins d'animations est demandé. Trop de fournisseurs pour la fenêtre : la zone des pastilles
+  défile dans son bloc, par lignes entières, « Vos LLM » déjà à son minimum (`tenirLesPastilles`) ; la page jamais.
+  Ses coins suivent `--autorisations-arrondi` (0 : le rayon de toute la page), une exception à « un seul rayon ».
 - Ce que Moodix AI lance seul sur cet ordinateur (les Autorisations, onglet Création) est un seul niveau, gardé dans
   les deux clés `autoAllow` et `autoAllowVideos` de la génération, toujours égales (`moodix_create::reglages::verifier`
   les rend égales à la lecture : différentes, « Toujours demander » ; absentes, « Tout autoriser », le défaut neuf).

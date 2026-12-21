@@ -26742,11 +26742,16 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
 
 /* ───────── Un seul rayon, pour la page, ses menus et ses fenêtres. Ce qui est un cercle par nature le reste : la
    salle derrière la page, les sphères et les anneaux, un bouton radio, la loupe, ce qui tourne sur lui-même ; et
-   (21/12) la boule de Moodix AI, ronde par choix de Léo. ───────── */
+   (21/12) la boule de Moodix AI, ronde par choix de Léo ; et (21/12) le bloc des Autorisations et son menu, arrondis
+   comme leur maquette (leurs coins : --autorisations-arrondi, plus bas). ───────── */
 body
   *:not(
     :is(.room, .room-dither, .grain-preview, [class*='globe'], [class*='orbit'], [class*='-ring'], .llm-radio, .studio-loupe, #agent-open),
     :is(.room, .room-dither, .grain-preview, [class*='globe'], [class*='orbit'], [class*='-ring']) *,
+    #autorisations,
+    #autorisations *,
+    .autorisations-menu,
+    .autorisations-menu *,
     .pi-sun,
     .camera-block-ball,
     .camera-scene-sun,
@@ -29976,4 +29981,387 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
 }
 .chat-panel[data-vue='sous-agent'] :is(.chat-chapters, .chat-plan) {
   display: none;
+}
+
+/* ------------------------------------------------------------------ (21/12) les Autorisations
+   Paramètres › Moodix AI, à la place de la carte « Capacités » (maquette « Autorisations » validée par Léo le 21/12,
+   Capacites.dc.html) : ses valeurs à la lettre, ses couleurs fixes quelle que soit la salle (l'ivoire, l'ambre de
+   « Tout autoriser », les couleurs des deux vidéos). Le seul bloc arrondi des Paramètres (une exception à « un seul
+   rayon ») : tous ses coins suivent --autorisations-arrondi (1 : ceux de la maquette, 12, 11, 10, 8 et 7 px ; 0 : le
+   rayon de toute la page, --scope-r). */
+#settings {
+  --autorisations-arrondi: 1;
+}
+#settings #autorisations {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 0;
+  padding: 14px 16px 16px;
+  border-radius: max(var(--scope-r), calc(12px * var(--autorisations-arrondi)));
+  background: #121115;
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.07);
+  color: #eee8de;
+  font-family: var(--font-ui);
+}
+#settings #autorisations button {
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  border: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+#settings #autorisations button:focus-visible,
+.autorisations-option:focus-visible {
+  outline: 2px solid #eee8de;
+  outline-offset: 2px;
+}
+#settings #autorisations :is(button, .autorisations-pastille):focus:not(:focus-visible) {
+  outline: none;
+}
+/* Les deux cartes : les onglets (elles choisissent ce qu'on règle, pas ce qui est actif). Leur taille ne change jamais. */
+#settings .autorisations-onglets {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+#settings #autorisations .autorisations-carte {
+  height: 152px;
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  border-radius: max(var(--scope-r), calc(11px * var(--autorisations-arrondi)));
+  background: #0a090c;
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.08);
+  transition: box-shadow 0.3s;
+}
+#settings #autorisations .autorisations-carte.is-choisie {
+  box-shadow:
+    inset 0 0 0 1px rgba(238, 232, 222, 0.34),
+    0 0 24px rgba(238, 232, 222, 0.06);
+}
+#settings .autorisations-video {
+  position: relative;
+  display: block;
+  flex: none;
+  width: 100%;
+  height: 112px;
+  overflow: hidden;
+  opacity: 0.4;
+  transition: opacity 0.3s;
+}
+#settings .autorisations-carte.is-choisie .autorisations-video {
+  opacity: 1;
+}
+/* L'autre carte : sa vidéo coupée (pas en pause), sur son image complète. */
+#settings .autorisations-carte:not(.is-choisie) .autorisations-video * {
+  animation: none !important;
+}
+#settings .autorisations-mosaique {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(36, minmax(0, 1fr));
+}
+#settings .autorisations-mosaique > span {
+  display: block;
+  height: 11.2px;
+  animation: autorisations-pixel 5.2s steps(3) infinite;
+}
+#settings .autorisations-balayage {
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.28) 0 1px, transparent 1px 3px);
+}
+#settings .autorisations-video.is-agent {
+  display: flex;
+  background: #0e0d12;
+}
+#settings .autorisations-arbre {
+  box-sizing: border-box;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+  width: 74px;
+  padding: 12px 0 0 10px;
+  background: rgba(238, 232, 222, 0.04);
+}
+#settings .autorisations-arbre > span {
+  display: flex;
+  gap: 3px;
+  transform-origin: left;
+  animation: autorisations-ligne 6s steps(3) infinite;
+}
+#settings .autorisations-arbre > span > span {
+  height: 5px;
+}
+#settings .autorisations-arbre > span > span:first-child {
+  width: 5px;
+}
+#settings .autorisations-arbre > span > span:last-child {
+  background: rgba(238, 232, 222, 0.32);
+}
+#settings .autorisations-code {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 0 0 12px;
+}
+#settings .autorisations-code > span {
+  display: flex;
+  gap: 4px;
+  height: 6px;
+  transform-origin: left;
+  animation: autorisations-ligne 6s steps(4) infinite;
+}
+#settings .autorisations-code > span > span {
+  height: 6px;
+}
+#settings .autorisations-construit {
+  position: absolute;
+  left: 74px;
+  right: 0;
+  bottom: 0;
+  height: 16px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-left: 12px;
+  background: rgba(0, 0, 0, 0.45);
+  transform-origin: left;
+  animation: autorisations-ligne 6s steps(3) infinite;
+  animation-delay: 3.4s;
+}
+#settings .autorisations-construit > span:first-child {
+  width: 6px;
+  height: 6px;
+  background: #8fc99a;
+}
+#settings .autorisations-construit > span:last-child {
+  width: 60px;
+  height: 5px;
+  background: rgba(143, 201, 154, 0.6);
+}
+#settings .autorisations-carte-nom {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 9px;
+  height: 40px;
+  padding: 0 14px;
+  color: #8c8882;
+  font-size: 14px;
+  transition: color 0.3s;
+}
+#settings .autorisations-carte.is-choisie .autorisations-carte-nom {
+  color: #eee8de;
+}
+#settings .autorisations-carte-icone,
+#settings .autorisations-carte-icone svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+/* Une capacité désactivée (l'option cachée du clic droit) : sa carte grisée, rien d'autre ne le dit. */
+#settings .autorisations-carte.is-eteinte .autorisations-video {
+  filter: grayscale(1);
+  opacity: 0.16;
+}
+#settings .autorisations-carte.is-eteinte .autorisations-carte-nom {
+  color: #5f5c57;
+}
+/* Les pastilles, une par fournisseur : chacune à la taille de ce qu'elle tient, à la ligne d'elle-même. */
+#settings .autorisations-pastilles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#settings .autorisations-pastille {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+  height: 40px;
+  padding: 4px 4px 4px 13px;
+  border-radius: max(var(--scope-r), calc(10px * var(--autorisations-arrondi)));
+  background: rgba(238, 232, 222, 0.045);
+}
+#settings .autorisations-nom {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+  font-size: 13.5px;
+  white-space: nowrap;
+}
+#settings .autorisations-nom-texte {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* (La maquette dit 10,5 px : jamais un texte sous 12 px dans Moodix.) */
+#settings .autorisations-adresse {
+  flex: none;
+  color: #85817b;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+#settings .autorisations-fixe {
+  box-sizing: border-box;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 10px 0 8px;
+  color: #a39f99;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+#settings #autorisations .autorisations-choix {
+  box-sizing: border-box;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 9px 0 8px;
+  border-radius: max(var(--scope-r), calc(7px * var(--autorisations-arrondi)));
+  background: rgba(0, 0, 0, 0.28);
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.14);
+  color: #eee8de;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+#settings #autorisations .autorisations-choix.is-ouvert {
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.3);
+}
+#settings #autorisations .autorisations-choix.is-tout,
+.autorisations-option.is-tout {
+  color: #e6b873;
+}
+:is(#settings .autorisations-picto, #settings .autorisations-cadenas),
+:is(#settings .autorisations-picto, #settings .autorisations-cadenas) svg {
+  display: block;
+  width: 15px;
+  height: 15px;
+}
+#settings .autorisations-chevron,
+#settings .autorisations-chevron svg {
+  display: block;
+  width: 9px;
+  height: 9px;
+  color: #a39f99;
+}
+/* Le menu ouvert (le système de menus de la page : il ne sort jamais de la fenêtre), sous la pastille. */
+.glass-menu.autorisations-menu {
+  gap: 0;
+  max-width: calc(100vw - 16px);
+  padding: 4px;
+  border: 0;
+  border-radius: max(var(--scope-r), calc(11px * var(--autorisations-arrondi, 1)));
+  background: #1e1d22;
+  box-shadow:
+    inset 0 0 0 1px rgba(238, 232, 222, 0.12),
+    0 18px 40px rgba(0, 0, 0, 0.6);
+  color: #eee8de;
+  font-family: var(--font-ui);
+}
+.autorisations-option {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  height: 48px;
+  margin: 0;
+  padding: 0 14px 0 10px;
+  border: 0;
+  border-radius: max(var(--scope-r), calc(8px * var(--autorisations-arrondi, 1)));
+  background: transparent;
+  color: #eee8de;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.autorisations-option:hover {
+  background: rgba(238, 232, 222, 0.06);
+}
+.autorisations-option.is-choisie {
+  background: rgba(238, 232, 222, 0.08);
+}
+.autorisations-option[aria-disabled='true'] {
+  color: #6f6b66;
+  cursor: default;
+}
+.autorisations-option-picto,
+.autorisations-option-picto svg {
+  display: block;
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+.autorisations-option-mots {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  white-space: nowrap;
+}
+.autorisations-option-nom {
+  font-size: 13.5px;
+}
+/* (La maquette dit 11,5 px : jamais un texte sous 12 px dans Moodix.) */
+.autorisations-option-aide {
+  color: #8c8882;
+  font-size: 12px;
+}
+@keyframes autorisations-pixel {
+  0% {
+    opacity: 0;
+  }
+  45% {
+    opacity: 1;
+  }
+  88% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes autorisations-ligne {
+  0% {
+    transform: scaleX(0);
+  }
+  6% {
+    transform: scaleX(1);
+  }
+  92% {
+    transform: scaleX(1);
+  }
+  100% {
+    transform: scaleX(0);
+  }
+}
+/* Les vidéos ne tournent que l'onglet Moodix AI montré ; moins d'animations demandé : aucune, image complète. */
+#settings:not([data-tab='ai']) #autorisations *,
+#settings:not([open]) #autorisations * {
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  #settings #autorisations *,
+  .autorisations-option {
+    animation: none !important;
+    transition: none !important;
+  }
 }
