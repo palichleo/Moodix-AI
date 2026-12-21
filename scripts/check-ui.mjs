@@ -1217,6 +1217,40 @@ try {
       throw new Error(`${route} : ${response.status} ${await response.text()}`);
     return response.ok ? response.json() : null;
   }
+  /**
+   * (21/12) The conversations kept (Paramètres) set to `on`, the tabs kept by the page read before: what they were, for
+   * `putBack`. A step that writes conversations by the server and opens them: the page reloaded reads them.
+   */
+  async function keptForAStep(on) {
+    const history = (await development('bootstrap'))?.preferences?.saveHistory === true,
+      tabs = await js(`localStorage.getItem('moodix.onglets.ouverts')`);
+    // What the page keeps of its tab as it goes (its conversation, its project, its view: take-recovery.mjs,
+    // rememberTab), at the reload that follows: given back at the last one (putBack).
+    await js(`(() => { addEventListener('pagehide', () => localStorage.setItem('essai.onglet', sessionStorage.getItem('moodix.onglet') ?? 'null'));
+      return true; })()`);
+    await development('preferences', { saveHistory: on });
+    return { history, tabs };
+  }
+  /** The page reloaded, ready with its open tab. */
+  async function reloaded() {
+    await send('Page.reload');
+    await wait(1000);
+    const ready = await until(() => js(`document.documentElement.dataset.ready === 'true' && !!document.querySelector('#bar-tabs .bar-tab.is-open')`).catch(() => false), 15000);
+    await wait(500);
+    return ready === true;
+  }
+  /** As before the step (keptForAStep): the conversations kept or not, the tabs, the page reloaded. */
+  async function putBack(kept) {
+    await js(`(() => { const tabs = ${JSON.stringify(kept.tabs)};
+      if (tabs === null) localStorage.removeItem('moodix.onglets.ouverts'); else localStorage.setItem('moodix.onglets.ouverts', tabs);
+      addEventListener('pagehide', () => {
+        sessionStorage.setItem('moodix.onglet', localStorage.getItem('essai.onglet') ?? 'null');
+        localStorage.removeItem('essai.onglet');
+      });
+      return true; })()`);
+    await development('preferences', { saveHistory: kept.history });
+    return reloaded();
+  }
   /** What the page answers a turn (`POST /api/tours/{id}/reponse`), in the form that route takes. */
   const answerOf = body =>
     body && typeof body === 'object' && !Array.isArray(body) &&
@@ -7364,6 +7398,79 @@ try {
             return seen.count === ${before.count} && seen.open === ${before.open} && seen.title === ${JSON.stringify(before.title)} ? seen : false; })()`), 4000);
           if (!closed) wrong.push('× sur l’onglet neuf ne l’a pas fermé sans toucher à l’onglet ouvert');
         }
+        for (const what of wrong) problems.push([step, 'état', what]);
+        return wrong.length === 0;
+      },
+    );
+    // (21/12, Léo : « ça nous propulse vers l'onglet à gauche et ça ferme pas l'onglet, il faut recliquer ») One click,
+    // with the mouse, on the × of a tab closes it at once: the open one, the one at its left opens and the closed one
+    // never comes back (the page saves the one it leaves before going, and draws its lists again meanwhile); another
+    // one, the open one stays. The page left as it was.
+    let tabsKept = null;
+    await run(
+      'Onglets : un clic sur × ferme l’onglet, ouvert ou non, et il ne revient pas',
+      async () => {
+        // (The conversations kept, as Léo has them: the page saves the one it leaves, and draws its lists again.)
+        tabsKept = await keptForAStep(true);
+        for (const name of ['Essai onglet un', 'Essai onglet deux', 'Essai onglet trois'])
+          await development('history/save', {
+            id: crypto.randomUUID(),
+            title: name,
+            messages: [
+              { role: 'user', content: name },
+              { role: 'assistant', content: 'Réponse à « ' + name + ' ».' },
+            ],
+            incomplete: false,
+            projectId: 'inbox',
+          });
+        // (The server says nothing of a conversation written by another hand: the page reads them again, reloaded.)
+        return reloaded();
+      },
+      async () => {
+        const wrong = [],
+          before = await js(TABS),
+          shown = name => js(`document.getElementById('conversation-title').textContent === ${JSON.stringify(name)} &&
+            !document.querySelector('#bar-tabs button:disabled')`),
+          indexOf = name => js(`[...document.querySelectorAll('#bar-tabs .bar-tab')].findIndex(tab =>
+            tab.querySelector('.bar-tab-name')?.textContent === ${JSON.stringify(name)})`),
+          // The mouse over the tab first (its × shows then), then a click on its ×, as a hand does.
+          closeByMouse = async name => {
+            const at = await indexOf(name);
+            if (at < 0) return false;
+            const box = await js(`(() => { const b = document.querySelectorAll('#bar-tabs .bar-tab')[${at}].getBoundingClientRect();
+              return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) }; })()`);
+            await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x, y: box.y });
+            await wait(150);
+            return tap(`#bar-tabs .bar-tab:nth-child(${at + 1}) .bar-tab-close`);
+          };
+        for (const name of ['Essai onglet un', 'Essai onglet deux', 'Essai onglet trois']) {
+          if (!(await until(async () => (await talkInPanel(name)) && (await until(() => shown(name), 4000)), 8000))) {
+            problems.push([step, 'état', `« ${name} » ne s’ouvre pas depuis le panneau`]);
+            return false;
+          }
+          await until(panelClosed, 2000);
+        }
+        // « deux » opened by its tab, then closed by its ×: « un » opens, « deux » is gone, and stays gone.
+        await tap(`#bar-tabs .bar-tab:nth-child(${(await indexOf('Essai onglet deux')) + 1}) .bar-tab-main`);
+        if (!(await until(() => shown('Essai onglet deux'), 6000))) wrong.push('un clic sur l’onglet « deux » ne l’ouvre pas');
+        const three = await js(TABS);
+        if (!(await closeByMouse('Essai onglet deux'))) wrong.push('le × de l’onglet ouvert ne se clique pas');
+        if (!(await until(() => shown('Essai onglet un'), 6000))) wrong.push('l’onglet de gauche ne s’est pas ouvert');
+        await wait(1500);
+        const after = await js(TABS);
+        if (after.names.includes('Essai onglet deux'))
+          wrong.push(`un clic sur le × de l’onglet ouvert ne l’a pas fermé : ${after.names.join(' | ')}`);
+        if (after.count !== three.count - 1) wrong.push(`${three.count} onglets, puis ${after.count} après un ×`);
+        if (after.names[after.open] !== 'Essai onglet un') wrong.push(`ouvert après le × : « ${after.names[after.open]} »`);
+        // « trois », not open, closed by its ×: at once, « un » stays open.
+        if (!(await closeByMouse('Essai onglet trois'))) wrong.push('le × d’un onglet non ouvert ne se clique pas');
+        const closed = await until(() => js(`(() => { const seen = ${TABS};
+          return !seen.names.includes('Essai onglet trois') && seen.names[seen.open] === 'Essai onglet un' ? seen : false; })()`), 1500);
+        if (!closed) wrong.push('un clic sur le × d’un onglet non ouvert ne l’a pas fermé, ou a changé l’onglet ouvert');
+        else if (closed.title !== 'Essai onglet un') wrong.push(`la page montre « ${closed.title} » après le × d’un autre onglet`);
+        // As it was: the conversations kept or not, the tabs.
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 640, y: 400 });
+        if (!(await putBack(tabsKept))) wrong.push('la page ne s’est pas rouverte avec ses onglets');
         for (const what of wrong) problems.push([step, 'état', what]);
         return wrong.length === 0;
       },

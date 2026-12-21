@@ -33,7 +33,7 @@ export function bulleDe(onglet, nom, projets = []) {
 
 /**
  * `ouvrir(id)` : la page montre la conversation `id` ; `commencer(projet)` : une nouvelle dans `projet` ; tous deux
- * dans la face où l'on est. `libre()` : faux tant que la page est tenue (un enregistrement, Moodix AI qui règle le
+ * dans la face où l'on est, et rendent ce que la page fait (une promesse : finie, elle y est, ou n'a pas pu y aller). `libre()` : faux tant que la page est tenue (un enregistrement, Moodix AI qui règle le
  * Studio) : un clic attend alors, comme ailleurs dans la barre.
  */
 export function setupTabs({
@@ -87,12 +87,26 @@ export function setupTabs({
     relirePrises = () => {};
 
   const enregistrer = () => lue && garder(etat, stockage);
+  /**
+   * (21/12, Léo : « ça ferme pas l'onglet, il faut recliquer ») La page en route vers l'onglet choisi : avant d'y
+   * aller, elle enregistre la conversation qu'elle quitte et redessine ses listes, les onglets avec (sync) ; elle la
+   * montre encore, et sync lui redonnait un onglet, à la fin : l'onglet fermé revenait. En route, la conversation
+   * quittée ne reprend pas d'onglet ; arrivée (ou restée où elle était), les onglets suivent la page.
+   */
+  let enRoute = null;
   /** Va à l'onglet de `cible` dans la page : sa conversation, ou une nouvelle dans son projet. */
   function montrer(cible) {
     enregistrer();
     dessiner();
-    if (cible.id) ouvrir(cible.id);
-    else commencer(cible.projet);
+    const route = (enRoute = { id: cible.id ?? null });
+    Promise.resolve()
+      .then(() => (cible.id ? ouvrir(cible.id) : commencer(cible.projet)))
+      .catch(() => {})
+      .finally(() => {
+        if (enRoute !== route) return;
+        enRoute = null;
+        controle.sync();
+      });
   }
   function choisir(cle) {
     if (!libre() || cle === etat.ouvert) return;
@@ -100,14 +114,16 @@ export function setupTabs({
     montrer(ouvert(etat));
   }
   function clore(cle) {
-    if (!libre()) return;
-    const avant = etat.ouvert;
-    etat = fermer(etat, cle);
-    if (etat.ouvert !== avant || cle === avant) montrer(ouvert(etat));
-    else {
+    // Un autre que l'ouvert : rien ne change dans la page, il se ferme tout de suite, même quand elle est tenue.
+    if (cle !== etat.ouvert) {
+      etat = fermer(etat, cle);
       enregistrer();
       dessiner();
+      return;
     }
+    if (!libre()) return;
+    etat = fermer(etat, cle);
+    montrer(ouvert(etat));
   }
   plus.onclick = () => {
     if (!libre()) return;
@@ -194,14 +210,16 @@ export function setupTabs({
     deborde();
   }
 
-  return {
+  const controle = {
     /** La page a changé de conversation, ou elle a été créée, renommée, déplacée : l'onglet ouvert la suit. */
     sync() {
       // Jamais d'onglet pour une conversation qui a un parent (un sous-agent) : la page la montrera dans l'onglet de sa
       // conversation principale (`vue`).
       if (state.conversationId && (state.historyItems || []).some(item => item.id === state.conversationId && item.parent)) return;
-      const id = state.conversationId || null,
-        cree = Boolean(id) && state.createdHere === id;
+      const id = state.conversationId || null;
+      // En route vers un autre onglet : la conversation que la page quitte ne reprend pas d'onglet (montrer).
+      if (enRoute && id !== enRoute.id) return dessiner();
+      const cree = Boolean(id) && state.createdHere === id;
       // Vu : son petit carré s'en va.
       if (id && (de(id).nonVu || de(id).rate)) activite.set(id, { ...de(id), nonVu: false, rate: false });
       etat = suivre(etat, { id, projet: state.projectId || 'inbox', cree, vide: videAvant });
@@ -297,4 +315,5 @@ export function setupTabs({
     dessiner,
     etat: () => etat,
   };
+  return controle;
 }

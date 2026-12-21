@@ -5908,14 +5908,27 @@ const projectUI = setupProjectNavigation({
   onMoved: (id, project) => tabsUI.deplacee(id, project),
   onProjectGone: id => tabsUI.projetRetire(id),
 });
+/**
+ * (21/12) What a tab asks of the page, its end said to the tabs (barre-onglets.mjs, montrer): once the page is there,
+ * or stayed where it was (the settings kept open, a conversation that could not be left).
+ */
+const inTab = act =>
+  new Promise(done => {
+    let asked = false;
+    const back = requestSettingsClose(() => {
+      asked = true;
+      done(act());
+    });
+    Promise.resolve(back).then(() => asked || done());
+  });
 tabsUI = setupTabs({
   $,
   state,
   node,
   // In the face where one is (the Archives: the one before them).
-  ouvrir: id => requestSettingsClose(() => loadConversation(id)),
+  ouvrir: id => inTab(() => loadConversation(id)),
   // (From the Archives: the Chat, the face of a new conversation, as the « + » of the Archives did.)
-  commencer: project => requestSettingsClose(() => (state.view === 'library' ? goHome(project) : newConversation(project))),
+  commencer: project => inTab(() => (state.view === 'library' ? goHome(project) : newConversation(project))),
   libre: () => !projectUI.held() && !state.loadingHistory && !state.studio?.settingUp?.(),
   vignette: id => projectUI.lastPicture(id),
 });
