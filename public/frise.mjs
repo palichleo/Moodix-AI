@@ -20,6 +20,7 @@ import { paragraphs } from './reflection.mjs';
 import { wholeWhenCut } from './help-tips.mjs';
 import { blocDeCommande } from './commandes.mjs';
 import { blocDeCompaction } from './compaction.mjs';
+import { blocDePages, estUnePage, groupesDePages } from './web.mjs';
 
 const NOMS = {
   pense: 'Pense',
@@ -66,6 +67,7 @@ const lues = etapes =>
       resume: typeof etape.resume === 'string' ? etape.resume : '',
       ...(typeof etape.texte === 'string' ? { texte: etape.texte } : {}),
       ...(etape.compact && typeof etape.compact === 'object' ? { compact: etape.compact } : {}),
+      ...(etape.web && typeof etape.web === 'object' ? { web: etape.web } : {}),
     }));
 
 /** Le résumé qu'une réflexion a au serveur : sa première ligne, tenue sur une ligne, 160 caractères au plus. */
@@ -102,7 +104,13 @@ export function regroupees(etapes) {
 }
 
 /** Ce que l'étape fait, en peu de mots : « Krea 2 », « 4 × Krea 2 », « PRISE 1, PRISE 2 ». */
-export const resumeDit = etape => (etape.nombre > 1 ? `${etape.nombre} × ${etape.resume}`.trim() : etape.resume);
+export const resumeDit = etape =>
+  // (21/12) Une page du web lue : son titre et son site plutôt que son adresse.
+  estUnePage(etape)
+    ? [etape.web.titre, etape.web.site].filter(Boolean).join(' · ')
+    : etape.nombre > 1
+      ? `${etape.nombre} × ${etape.resume}`.trim()
+      : etape.resume;
 
 /**
  * Ce que vise l'étape montrée sur sa carte : une attente dit d'abord qui est attendu, « votre réponse · Krea 2 » ;
@@ -156,6 +164,7 @@ export function frise({
   },
   onChange = () => {},
   placer = () => {},
+  icone = () => Promise.resolve(null),
 }) {
   const ligneDeTraits = () => {
     const ligne = node('div', 'turn-steps');
@@ -197,6 +206,8 @@ export function frise({
   const blocs = [];
   // Les blocs « Compact » de ce tour, un par allègement du contexte, dans l'ordre (pendant le tour seulement).
   const compactions = [];
+  // (21/12) Les blocs des pages du web de ce tour, un par suite de pages lues (pendant le tour seulement).
+  const pages = [];
   // Les lignes de la liste déjà faites, par place : refaites chaque seconde, elles se replieraient sous le pointeur.
   const lignes = new Map();
 
@@ -246,12 +257,15 @@ export function frise({
    * ou jusqu'à la fin du tour. Une pensée n'en a pas.
    */
   function montrerLaCarte() {
-    const sansCarte = genre => genre === 'pense' || genre === 'commande' || genre === 'allege',
-      courante = vivant && enCours && !sansCarte(enCours.genre) ? { ...enCours, ms: Math.max(0, now() - enCours.depuis), nombre: 1 } : null,
+    // (21/12) Une page du web a son bloc dans le corps, comme une commande : pas de carte.
+    const sansCarte = etape => ['pense', 'commande', 'allege'].includes(etape.genre) || estUnePage(etape),
+      courante = vivant && enCours && !sansCarte(enCours) ? { ...enCours, ms: Math.max(0, now() - enCours.depuis), nombre: 1 } : null,
       // Une commande en cours a son bloc dans le corps : pas de carte en plus.
       derniere =
-        vivant && !courante && !['commande', 'allege'].includes(enCours?.genre) ? montrees().findLast(faite => faite.genre !== 'pense') : null,
-      etape = courante ?? (derniere && !sansCarte(derniere.genre) ? derniere : null);
+        vivant && !courante && !(['commande', 'allege'].includes(enCours?.genre) || estUnePage(enCours))
+          ? montrees().findLast(faite => faite.genre !== 'pense')
+          : null,
+      etape = courante ?? (derniere && !sansCarte(derniere) ? derniere : null);
     carte.hidden = !etape;
     if (!etape) return;
     carte.setAttribute('data-kind', etape.genre);
@@ -298,6 +312,23 @@ export function frise({
       compactions[rang].dire(etape.compact, { enCours: Boolean(etape.enCours) });
     });
   }
+  /**
+   * (21/12) Les pages du web du tour pendant qu'il se fait : un bloc par suite de pages lues, posé à sa place quand la
+   * première commence. Il travaille tant que la dernière suite n'est pas suivie d'autre chose qu'une réflexion ou
+   * l'attente de votre accord.
+   */
+  function suivreLesPages() {
+    if (!vivant) return;
+    const groupes = groupesDePages([...finies, ...(enCours ? [{ ...enCours, enCours: true }] : [])]);
+    const toujours = enCours && (estUnePage(enCours) || enCours.genre === 'pense' || enCours.genre === 'attend');
+    groupes.forEach((groupe, rang) => {
+      if (!pages[rang]) {
+        pages[rang] = blocDePages({ node, icon, icone });
+        placer(pages[rang].element);
+      }
+      pages[rang].dire({ pages: groupe.pages, enCours: Boolean(toujours) && rang === groupes.length - 1 });
+    });
+  }
   /** Une ligne de la liste, refaite seulement quand ce qu'elle dit change. */
   function ligneDe(etape, place) {
     const cle = [etape.genre, etape.ms, etape.resume, etape.nombre, etape.texte ?? ''].join('\u0000'),
@@ -336,6 +367,7 @@ export function frise({
     liste.replaceChildren(...enListe.map((etape, place) => (enCours && place === enListe.length - 1 ? rang(etape) : ligneDe(etape, place))));
     suivreLesCommandes();
     suivreLesCompactions();
+    suivreLesPages();
     montrerLaCarte();
     plier();
   }
@@ -372,6 +404,7 @@ export function frise({
               resume: etape.resume ?? '',
               accord: etape.accord === true,
               ...(etape.compact && typeof etape.compact === 'object' ? { compact: etape.compact } : {}),
+              ...(etape.web && typeof etape.web === 'object' ? { web: etape.web } : {}),
               depuis: now() - (Number(etape.ms) || 0),
             }
           : null;
@@ -414,6 +447,9 @@ export function frise({
       finies
         .filter(etape => etape.genre === 'allege' && etape.compact)
         .forEach((etape, rang) => compactions[rang]?.dire(etape.compact));
+      // Les blocs des pages se replient sur ce qui a été lu ; arrêté sans ses étapes, chacun s'arrête où il en était.
+      const groupes = groupesDePages(finies);
+      pages.forEach((bloc, rang) => (groupes[rang] ? bloc.dire({ pages: groupes[rang].pages }) : bloc.arreter()));
       vivant = false;
       // Arrêté pendant une pensée que le serveur n'a pas encore dite : elle reste, avec le temps qu'elle a pris.
       if (enCours?.genre === 'pense' && !Array.isArray(etapes)) locales.push({ genre: 'pense', ms: Math.max(0, now() - enCours.depuis), resume: '' });
@@ -433,5 +469,7 @@ export function frise({
     blocs: () => blocs.map(bloc => bloc.element),
     /** Les blocs « Compact » de ce tour (pour les essais). */
     compactions: () => compactions,
+    /** Les blocs des pages du web de ce tour (pour les essais). */
+    pages: () => pages,
   };
 }

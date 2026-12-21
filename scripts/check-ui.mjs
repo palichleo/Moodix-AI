@@ -2374,6 +2374,178 @@ try {
     await development('history/delete', { id: enfant, confirm: true }).catch(error => problems.push(['sous-agents', 'nettoyage', String(error?.message ?? error)]));
   }
 
+  /**
+   * (21/12, maquette de Léo « MdRecherche ») Les pages du web lues par l'agent, à 1280 × 720 : pendant la lecture
+   * d'une page, son bloc dans la réponse de Moodix AI (« Lit », son site, sa pastille, la ligne de chargement), sans
+   * carte d'étape en plus ; lue, son titre et son texte (le code en police fixe), à la même hauteur ; une seconde page
+   * entre à gauche de la rangée, la première s'estompe ; fini, le bloc se replie sur « 2 sites ». Rien ne fait défiler
+   * la page, rien ne saute. Le tour est imité ; la page est la vraie.
+   */
+  async function pagesDuWeb() {
+    const disposee = laidOut;
+    laidOut = false;
+    const taille = await js(`({ largeur: innerWidth, hauteur: innerHeight })`);
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+    const PAGE = 'https://caniuse.com/avif',
+      AUTRE = 'https://learn.microsoft.com/microsoft-edge/webview2/';
+    let ouvrir,
+      principal = null,
+      vueAvant = null,
+      hauteur = 0,
+      faux = [];
+    simulated = {
+      retenir: new Promise(resolve => (ouvrir = resolve)),
+      replies: [stream([{ choices: [{ delta: { content: 'WebView2 décode l’AVIF.' } }] }, { choices: [{ delta: {}, finish_reason: 'stop' }] }])],
+      silence: stream([{ choices: [{ delta: {}, finish_reason: 'stop' }] }]),
+    };
+    await send('Fetch.enable', {
+      patterns: [
+        { urlPattern: '*/api/tours*', requestStage: 'Request' },
+        { urlPattern: '*/api/arrivees*', requestStage: 'Request' },
+        { urlPattern: '*/api/status*', requestStage: 'Response' },
+      ],
+    });
+    // L'état du tour de la réponse, tel que le serveur le dit sur le fil : ses étapes finies, celle en cours.
+    const etat = (etapes, etape) =>
+      development('essai/fil', {
+        tour: principal.id,
+        conversationId: principal.conversationId,
+        evenement: {
+          quoi: 'etat',
+          etat: 'modele',
+          tour: { id: principal.id, conversationId: principal.conversationId, etat: 'modele', texte: '', raisonnement: '', note: '', attente: null, creation: null, fin: null, etapes, etape },
+        },
+      });
+    const pense = { genre: 'pense', ms: 800, resume: 'Je vérifie ce que le navigateur intégré sait de l’AVIF.' },
+      lue = {
+        genre: 'lit',
+        ms: 900,
+        resume: PAGE,
+        web: {
+          adresse: PAGE,
+          site: 'caniuse.com',
+          titre: 'AVIF image format',
+          extrait: 'Le décodage AVIF est pris en charge par Edge depuis la version 121.\n\n```\ncanvas.toBlob(f, "image/avif")\n```',
+        },
+      };
+    const voir = async expression => {
+      const lus = await js(expression);
+      faux = Array.isArray(lus) ? lus : ['la page ne répond pas'];
+      return faux.length === 0;
+    };
+    const detail = nom => {
+      if (!results.at(-1)?.[1] && faux.length) problems.push([nom, 'détail', faux.join(', ')]);
+    };
+    // Le bloc dans la réponse de Moodix AI ; `plus` : ce que cet état montre en plus.
+    const bloc = plus => `(() => {
+      const faux = [], voir = (nom, vrai) => vrai || faux.push(nom);
+      const blocs = [...document.querySelectorAll('#messages .web-block')], bloc = blocs[0];
+      voir('un seul bloc (' + blocs.length + ')', blocs.length === 1);
+      if (!bloc) return faux;
+      const q = s => bloc.querySelector(s), vu = e => Boolean(e) && !e.hidden && e.getClientRects().length > 0;
+      voir('dans la réponse de Moodix AI', bloc.closest('#messages > article.message')?.classList.contains('assistant'));
+      const boite = bloc.getBoundingClientRect(), zone = document.getElementById('chat-area').getBoundingClientRect();
+      voir('pas à l’écran (' + [boite.top, boite.height].map(Math.round).join(',') + ')', boite.height > 0 && boite.top >= zone.top - 1 && boite.top < zone.bottom);
+      const sites = [...bloc.querySelectorAll('.web-site')].map(e => e.querySelector('.web-site-name')?.textContent ?? e.textContent);
+      ${plus}
+      voir('la page défile', document.documentElement.scrollHeight <= innerHeight);
+      return faux;
+    })()`;
+    await run(
+      'pages du web : une page qui se lit, son bloc dans la réponse, sa pastille et la ligne de chargement',
+      async () => {
+        vueAvant = await js(`document.body.dataset.view`);
+        if (vueAvant !== 'chat') {
+          await click('#chat-open');
+          if ((await until(view('chat'), 3000)) !== true) return false;
+        }
+        await newTalkIn('Default project');
+        await wait(400);
+        await js(`(() => { const p = document.getElementById('prompt'); p.value = 'WebView2 sait-il encoder en AVIF ?'; p.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+        if (!(await click('#send'))) return false;
+        if (!(await until(async () => simulated.retenir === null && tours.size > 0, 8000))) return false;
+        const [id, { conversationId }] = [...tours.entries()].at(-1);
+        principal = { id, conversationId };
+        await etat([pense], { genre: 'lit', ms: 200, resume: PAGE, web: { adresse: PAGE, site: 'caniuse.com' } });
+        return true;
+      },
+      () =>
+        voir(
+          bloc(`voir('pas en cours', bloc.hasAttribute('data-current'));
+          voir('« ' + q('.command-block-verb')?.textContent + ' » au lieu de « Lit »', q('.command-block-verb')?.textContent === 'Lit');
+          voir('vise « ' + q('.web-block-target')?.textContent + ' »', q('.web-block-target')?.textContent === 'caniuse.com');
+          voir('pastilles ' + JSON.stringify(sites), JSON.stringify(sites) === '["caniuse.com"]');
+          voir('pas de ligne de chargement', vu(q('.web-page-load')));
+          voir('titre « ' + q('.web-page-title')?.textContent + ' »', q('.web-page-title')?.textContent === ${JSON.stringify(PAGE)});
+          voir('pas de place pour le texte', vu(q('.web-page-text')) && q('.web-page-text').getBoundingClientRect().height >= 150);
+          voir('une carte d’étape en plus', ![...document.querySelectorAll('#messages .turn-card')].some(vu));`),
+        ),
+      { within: 6000 },
+    );
+    detail('pages du web : une page qui se lit');
+    hauteur = await js(`document.querySelector('#messages .web-block')?.getBoundingClientRect().height ?? 0`);
+    await run(
+      'pages du web : lue, son titre et son texte, le code en police fixe, à la même hauteur',
+      () => etat([pense, lue], { genre: 'pense', ms: 100, resume: '' }).then(() => true),
+      () =>
+        voir(
+          bloc(`voir('titre « ' + q('.web-page-title')?.textContent + ' »', q('.web-page-title')?.textContent === 'AVIF image format');
+          voir('texte « ' + q('.web-page-text')?.textContent.slice(0, 40) + ' »', q('.web-page-text')?.textContent.includes('Le décodage AVIF'));
+          const code = q('.web-page-code');
+          voir('code pas en police fixe', Boolean(code) && /mono|consolas|courier/i.test(getComputedStyle(code).fontFamily));
+          voir('ligne de chargement encore là', !vu(q('.web-page-load')));
+          voir('le bloc a sauté (' + Math.round(bloc.getBoundingClientRect().height) + ' au lieu de ${Math.round(hauteur)})', Math.abs(bloc.getBoundingClientRect().height - ${hauteur}) <= 1);`),
+        ),
+      { within: 4000 },
+    );
+    detail('pages du web : lue');
+    await run(
+      'pages du web : une seconde page entre à gauche de la rangée, la première s’estompe, rien ne saute',
+      () => etat([pense, lue], { genre: 'lit', ms: 100, resume: AUTRE, web: { adresse: AUTRE, site: 'learn.microsoft.com' } }).then(() => true),
+      () =>
+        voir(
+          bloc(`voir('pastilles ' + JSON.stringify(sites), JSON.stringify(sites) === '["learn.microsoft.com","caniuse.com"]');
+          const [neuve, vieille] = bloc.querySelectorAll('.web-site');
+          voir('la dernière pas la plus claire', neuve?.dataset.age === '0' && vieille?.dataset.age === '1' && getComputedStyle(neuve).color !== getComputedStyle(vieille).color);
+          voir('vise « ' + q('.web-block-target')?.textContent + ' »', q('.web-block-target')?.textContent === '2 sites');
+          voir('le bloc a sauté (' + Math.round(bloc.getBoundingClientRect().height) + ' au lieu de ${Math.round(hauteur)})', Math.abs(bloc.getBoundingClientRect().height - ${hauteur}) <= 1);`),
+        ),
+      { within: 4000 },
+    );
+    detail('pages du web : une seconde page');
+    await run(
+      'pages du web : la réponse finit, le bloc se replie sur « 2 sites », sans ligne de chargement',
+      async () => {
+        // La seconde page lue, puis la réponse.
+        const autre = { genre: 'lit', ms: 700, resume: AUTRE, web: { adresse: AUTRE, site: 'learn.microsoft.com', titre: 'WebView2', extrait: 'Microsoft Edge WebView2.' } };
+        await etat([pense, lue, autre], { genre: 'pense', ms: 100, resume: '' });
+        ouvrir();
+        return true;
+      },
+      () =>
+        voir(`(() => {
+          const faux = [], voir = (nom, vrai) => vrai || faux.push(nom);
+          const reponses = [...document.querySelectorAll('#messages > article.message.assistant')];
+          voir('pas finie', document.documentElement.dataset.generating !== 'true' && Boolean(reponses.at(-1)?.textContent.includes('WebView2 décode')));
+          const bloc = document.querySelector('#messages .web-block');
+          voir('plus de bloc', Boolean(bloc));
+          if (!bloc) return faux;
+          voir('encore en cours', !bloc.hasAttribute('data-current'));
+          voir('pas replié', bloc.querySelector('.web-block-body')?.hidden === true);
+          voir('vise « ' + bloc.querySelector('.web-block-target')?.textContent + ' »', bloc.querySelector('.web-block-target')?.textContent === '2 sites');
+          voir('la page défile', document.documentElement.scrollHeight <= innerHeight);
+          return faux;
+        })()`),
+      { within: 8000 },
+    );
+    detail('pages du web : fini');
+    simulated = null;
+    await send('Fetch.disable');
+    laidOut = disposee;
+    await send('Emulation.setDeviceMetricsOverride', { width: taille.largeur, height: taille.hauteur, deviceScaleFactor: 1, mobile: false });
+    if (vueAvant && vueAvant !== 'chat' && (await click(`#${vueAvant}-open`))) await until(view(vueAvant), 3000);
+  }
+
   async function manyTabs() {
     const viewport = (width, height) =>
       send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
@@ -12315,6 +12487,8 @@ try {
   await messageEnAttente();
   // (21/12) A sub-agent launched by Moodix AI: its block, its states, its message, its view, Échap.
   await sousAgents();
+  // (21/12) Pages of the web read by the agent: their block, its row of sites, the page being read, folded at the end.
+  await pagesDuWeb();
   await send('Fetch.disable');
   laidOut = false;
   // (0.6.800) The settings save themselves: looked at before Moodix is left without a LLM. Each setting changed there

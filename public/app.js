@@ -322,6 +322,24 @@ async function api(route, body, options = {}) {
 }
 
 /**
+ * (21/12) The icon of a site read by the agent (web.mjs), kept by the server once one of its pages was read: an
+ * address of this page (blob:), the image never fetched from the site itself; nothing when there is none. Asked once
+ * per site; a site without an icon is asked again only after a reload.
+ */
+const siteIcons = new Map();
+function iconeDuSite(site) {
+  if (!siteIcons.has(site))
+    siteIcons.set(
+      site,
+      api(`web/icone/${encodeURIComponent(site)}`)
+        .then(response => (response.status === 204 ? null : response.blob()))
+        .then(blob => (blob?.size ? URL.createObjectURL(blob) : null))
+        .catch(() => null),
+    );
+  return siteIcons.get(site);
+}
+
+/**
  * A request refused (401) with the key of this page: the server was started again with the page
  * open (the launcher, an update, a relaunch) and drew a new key (0.5.128). Of the same version, the
  * page takes the new key and goes on: the addresses of the media keep theirs (server.mjs). Of
@@ -3680,7 +3698,7 @@ function assistantMessage(parent = null, host = null) {
   // Where the answer is: at the end of its message, above the card of the step under way.
   const placer = bloc =>
     steps.carte.parentNode === article ? article.insertBefore(bloc, steps.carte) : article.append(bloc);
-  const steps = parent?.steps ?? frise({ node, icon, placer });
+  const steps = parent?.steps ?? frise({ node, icon, placer, icone: site => iconeDuSite(site) });
   if (!parent) {
     header.append(steps.pli);
     article.append(steps.liste);

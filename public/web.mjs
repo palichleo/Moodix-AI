@@ -1,0 +1,276 @@
+/**
+ * Le bloc des pages du web lues par l'agent (21/12, maquette de Léo « MdRecherche ») : sur le gabarit du bloc d'une
+ * commande et du bloc « Compact », dans le corps de la réponse, là où l'agent a commencé à lire.
+ * - En-tête sur une ligne : le signe du web, « Lit » (« Cherche » quand une recherche le commence, plus tard) avec le
+ *   reflet des étapes en cours, puis ce qu'il vise en discret (le site d'une page seule, la requête d'une recherche).
+ *   Fini, il est replié sur cette ligne, une petite flèche à droite ; un clic le déplie, un autre le replie.
+ * - La rangée des sites lus : une pastille chacun, son icône (sinon son initiale) et son domaine. Le dernier arrive à
+ *   gauche (une courte entrée) et reste le plus clair ; les précédents glissent à droite et s'estompent ; au-delà de
+ *   quatre, les plus anciens passent dans « +N ». Une page qui n'a pas été lue garde sa pastille, grisée, sa raison en
+ *   bulle. Pas de défilement : la rangée coupe ce qui ne tient pas.
+ * - La page en cours : un cadre avec son icône, son titre, son domaine à droite, et une fine ligne qui glisse sous
+ *   l'en-tête tant qu'elle se lit ; dessous, le début de son texte tel que le modèle l'a reçu, sans mise en forme du
+ *   site, sur une hauteur fixe qui se fond vers le bas ; le code en police fixe.
+ *
+ * Rien n'est inventé : le texte montré est celui de la page (souvent en anglais, parfois avec ses menus), et un site
+ * sans icône a son initiale. Les icônes viennent du serveur de Moodix (`/api/web/icone/{site}`), jamais du site.
+ * Réduction des animations : ni entrée, ni ligne qui glisse.
+ */
+
+/** Les pastilles montrées avant « +N ». */
+export const VISIBLES = 4;
+
+/** Le site d'une adresse : son hôte sans `www.`, en minuscules ; '' si ce n'en est pas une. */
+export function siteDe(adresse) {
+  try {
+    return new URL(String(adresse)).hostname.replace(/^www\./, '').toLowerCase();
+  } catch {
+    return '';
+  }
+}
+
+/** Pourquoi une page n'a pas été lue, en quelques mots, d'après l'erreur exacte que le modèle a lue. */
+export function raisonDite(erreur) {
+  const texte = String(erreur ?? '');
+  if (!texte) return '';
+  if (/^Refused: /.test(texte)) return 'Adresse de cet ordinateur ou de la maison';
+  if (/^URL must use http/.test(texte)) return 'Seules les adresses web sont lues';
+  if (/^URL must not include credentials/.test(texte)) return 'Adresse avec un mot de passe';
+  if (/^the user did not allow/.test(texte)) return 'Refusée par vous';
+  if (/^Request timed out/.test(texte)) return 'Le site n’a pas répondu à temps';
+  if (/bot check/.test(texte)) return 'Le site demande une vérification humaine';
+  const statut = /^Request failed with status code: (\d+)/.exec(texte);
+  if (statut) return statut[1] === '404' ? 'Page introuvable (404)' : `Le site a répondu ${statut[1]}`;
+  if (/^Response too large/.test(texte)) return 'Page trop grande';
+  if (/^Too many redirects/.test(texte)) return 'Trop de redirections';
+  if (/^Unsupported fetched image/.test(texte)) return 'Image que ce modèle ne voit pas';
+  if (/^Unsupported fetched file/.test(texte)) return 'Type de fichier non lu';
+  if (/^Unable to fetch the URL/.test(texte)) return 'Site injoignable';
+  return 'Page non lue';
+}
+
+/** Une page lue telle que l'étape la garde (`web`), ou rien. */
+const pageLue = web =>
+  web && typeof web === 'object' && typeof web.adresse === 'string' && typeof web.site === 'string' && web.site
+    ? {
+        adresse: web.adresse,
+        site: web.site,
+        ...(typeof web.titre === 'string' && web.titre ? { titre: web.titre } : {}),
+        ...(typeof web.extrait === 'string' && web.extrait ? { extrait: web.extrait } : {}),
+        ...(typeof web.erreur === 'string' && web.erreur ? { erreur: web.erreur } : {}),
+      }
+    : null;
+
+/** Une étape qui lit une page du web. */
+export const estUnePage = etape => etape?.genre === 'lit' && Boolean(pageLue(etape.web));
+
+/**
+ * Les groupes de pages d'un tour : les étapes qui lisent une page, à la suite les unes des autres ; une réflexion ou
+ * l'attente de votre accord entre deux ne coupe pas le groupe, toute autre étape le coupe. Chaque groupe :
+ * `{pages: [{adresse, site, titre?, extrait?, erreur?, enCours?}]}`, une page lue deux fois (avant et après votre
+ * accord) une seule fois, à sa dernière place.
+ */
+export function groupesDePages(etapes) {
+  const groupes = [];
+  let courant = null;
+  for (const etape of Array.isArray(etapes) ? etapes : []) {
+    if (estUnePage(etape)) {
+      if (!courant) groupes.push((courant = { pages: [] }));
+      const page = { ...pageLue(etape.web), ...(etape.enCours ? { enCours: true } : {}) };
+      const deja = courant.pages.findIndex(p => p.adresse === page.adresse && !p.titre && !p.extrait && !p.erreur);
+      if (deja >= 0) courant.pages.splice(deja, 1);
+      courant.pages.push(page);
+    } else if (etape?.genre !== 'pense' && etape?.genre !== 'attend') courant = null;
+  }
+  return groupes;
+}
+
+/** La ligne d'un bloc replié : « Lit · docs.rs » pour une page, « 3 sites » pour plusieurs. */
+export function repliDit(pages) {
+  const sites = [...new Set((Array.isArray(pages) ? pages : []).map(page => page.site))];
+  if (!sites.length) return '';
+  return sites.length === 1 ? sites[0] : `${sites.length} sites`;
+}
+
+/** Le début du texte d'une page, en blocs à montrer : `{code: true, texte}` pour un bloc de code, sinon un paragraphe. */
+export function blocsDuTexte(extrait) {
+  const blocs = [];
+  let code = null;
+  for (const ligne of String(extrait ?? '').split('\n')) {
+    if (/^\s*```/.test(ligne)) {
+      if (code) {
+        blocs.push({ code: true, texte: code.join('\n') });
+        code = null;
+      } else code = [];
+      continue;
+    }
+    if (code) {
+      code.push(ligne);
+      continue;
+    }
+    const propre = ligne.replace(/^#{1,6}\s+/, '').trim();
+    if (!propre) {
+      if (blocs.at(-1)?.texte) blocs.push({ texte: '' });
+      continue;
+    }
+    const dernier = blocs.at(-1);
+    if (dernier && !dernier.code && !dernier.titre && dernier.texte && !/^#{1,6}\s/.test(ligne)) dernier.texte += ` ${propre}`;
+    else blocs.push({ texte: propre, ...(/^#{1,6}\s/.test(ligne) ? { titre: true } : {}) });
+  }
+  if (code) blocs.push({ code: true, texte: code.join('\n') });
+  return blocs.filter(bloc => bloc.texte);
+}
+
+/**
+ * Le bloc. `icone(site)` rend l'adresse de l'icône d'un site (une promesse ; rien : son initiale). `dire({pages,
+ * enCours})` le met à jour : pendant la lecture, il est déplié ; fini, il se replie une fois (puis suit vos clics).
+ */
+export function blocDePages({ node, icon = () => node('span'), icone = () => Promise.resolve(null) }) {
+  const element = node('div', 'command-block web-block'),
+    entete = node('button', 'command-block-head compact-block-head web-block-head'),
+    signe = node('span', 'command-block-icon web-block-icon'),
+    verbe = node('span', 'command-block-verb', 'Lit'),
+    cible = node('span', 'web-block-target'),
+    fleche = node('span', 'compact-block-chevron web-block-chevron'),
+    corps = node('div', 'web-block-body'),
+    rangee = node('div', 'web-sites'),
+    cadre = node('section', 'web-page'),
+    tete = node('div', 'web-page-head'),
+    cadreIcone = node('span', 'web-site-icon'),
+    titre = node('span', 'web-page-title'),
+    domaine = node('span', 'web-page-site'),
+    chargement = node('span', 'web-page-load'),
+    texte = node('div', 'web-page-text');
+  element.setAttribute('role', 'group');
+  element.setAttribute('aria-label', 'Pages du web');
+  entete.type = 'button';
+  signe.append(icon('globe'));
+  fleche.append(icon('chevron'));
+  entete.append(signe, verbe, cible, fleche);
+  rangee.setAttribute('role', 'list');
+  rangee.setAttribute('aria-label', 'Sites lus');
+  cadre.setAttribute('aria-label', 'Page consultée');
+  chargement.append(node('span', 'web-page-load-bar'));
+  tete.append(cadreIcone, titre, domaine, chargement);
+  cadre.append(tete, texte);
+  corps.append(rangee, cadre);
+  element.append(entete, corps);
+  let ouvert = true,
+    enCours = false,
+    premiers = [],
+    // Ce qui est dessiné : la frise redit l'état chaque seconde, rien n'est refait s'il n'a pas changé.
+    dessine = '';
+  // Les icônes déjà demandées, par site (une promesse chacune).
+  const icones = new Map();
+  /**
+   * Le signe d'un site dans `place` : son initiale, puis son icône quand le serveur l'a. Elle n'est demandée qu'une
+   * fois une de ses pages lue (`lu`) : avant, le serveur ne l'a pas encore.
+   */
+  function signeDuSite(place, site, lu) {
+    place.replaceChildren(node('span', 'web-site-initial', site.slice(0, 1).toUpperCase()));
+    place.dataset.site = site;
+    if (!lu && !icones.has(site)) return;
+    if (!icones.has(site)) icones.set(site, Promise.resolve(icone(site)).catch(() => null));
+    icones.get(site).then(adresse => {
+      if (!adresse || place.dataset.site !== site) return;
+      const image = node('img', 'web-site-favicon');
+      image.alt = '';
+      image.src = adresse;
+      place.replaceChildren(image);
+    });
+  }
+  const plier = () => {
+    corps.hidden = !ouvert;
+    entete.setAttribute('aria-expanded', String(ouvert));
+    entete.setAttribute('data-tip', ouvert ? 'Replier' : 'Voir les pages lues');
+    fleche.hidden = enCours;
+  };
+  entete.onclick = () => {
+    if (enCours) return;
+    ouvert = !ouvert;
+    plier();
+  };
+  plier();
+  return {
+    element,
+    /** Le bloc déplié (pour les essais). */
+    ouvert: () => ouvert,
+    dire({ pages, enCours: travaille = false } = {}) {
+      const lues = Array.isArray(pages) ? pages.filter(page => page?.site) : [];
+      if (!lues.length) return;
+      const cle = JSON.stringify([lues, travaille]);
+      if (cle === dessine) return;
+      dessine = cle;
+      const luDe = site => lues.some(page => page.site === site && (page.titre || page.extrait));
+      if (travaille && !enCours) ouvert = true;
+      if (!travaille && enCours) ouvert = false;
+      enCours = travaille;
+      if (travaille) element.setAttribute('data-current', '');
+      else element.removeAttribute('data-current');
+      cible.textContent = repliDit(lues);
+      cible.title = lues.length === 1 ? lues[0].adresse : lues.map(page => page.site).join(', ');
+      // La rangée : la dernière page à gauche ; une même page relue n'y est qu'une fois.
+      const sites = [];
+      for (const page of [...lues].reverse()) if (!sites.some(vue => vue.site === page.site)) sites.push(page);
+      const montres = sites.length > VISIBLES ? sites.slice(0, VISIBLES - 1) : sites;
+      const nouveaux = montres.filter(page => !premiers.includes(page.site)).map(page => page.site);
+      rangee.replaceChildren(
+        ...montres.map((page, age) => {
+          const pastille = node('span', 'web-site'),
+            place = node('span', 'web-site-icon');
+          pastille.setAttribute('role', 'listitem');
+          pastille.dataset.age = String(age);
+          if (travaille && age === 0 && nouveaux.includes(page.site)) pastille.classList.add('is-new');
+          if (page.erreur) {
+            pastille.classList.add('is-failed');
+            pastille.dataset.tip = raisonDite(page.erreur);
+          } else pastille.dataset.tip = page.titre ? `${page.titre} · ${page.site}` : page.site;
+          signeDuSite(place, page.site, luDe(page.site));
+          pastille.append(place, node('span', 'web-site-name', page.site));
+          return pastille;
+        }),
+        ...(sites.length > montres.length
+          ? [
+              (() => {
+                const plus = node('span', 'web-site web-site-more', `+${sites.length - montres.length}`);
+                plus.setAttribute('role', 'listitem');
+                plus.dataset.tip = sites.slice(montres.length).map(page => page.site).join(', ');
+                return plus;
+              })(),
+            ]
+          : []),
+      );
+      premiers = montres.map(page => page.site);
+      // La page en cours : la dernière.
+      const page = lues.at(-1);
+      const charge = travaille && Boolean(page.enCours) && !page.titre && !page.extrait && !page.erreur;
+      signeDuSite(cadreIcone, page.site, luDe(page.site));
+      titre.textContent = page.titre ?? (page.erreur ? raisonDite(page.erreur) : page.adresse);
+      titre.title = page.adresse;
+      domaine.textContent = page.site;
+      chargement.hidden = !charge;
+      cadre.classList.toggle('is-failed', Boolean(page.erreur));
+      // Sa hauteur est fixe, vide pendant le chargement : rien ne saute quand le texte arrive.
+      texte.replaceChildren(
+        ...(page.erreur
+          ? [node('p', 'web-page-error', page.erreur)]
+          : blocsDuTexte(page.extrait).map(bloc =>
+              bloc.code
+                ? node('pre', 'web-page-code', bloc.texte)
+                : node('p', bloc.titre ? 'web-page-heading' : '', bloc.texte),
+            )),
+      );
+      plier();
+    },
+    /** Le tour s'est arrêté pendant la lecture : plus de chargement, replié sur ce qui a été lu. */
+    arreter() {
+      if (!enCours) return;
+      enCours = false;
+      ouvert = false;
+      dessine = '';
+      element.removeAttribute('data-current');
+      chargement.hidden = true;
+      plier();
+    },
+  };
+}

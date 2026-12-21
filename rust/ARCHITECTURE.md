@@ -351,6 +351,17 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   dans les deux sens), `public/vue-sous-agent.mjs` (sa conversation dans l'onglet de la principale : barre « ←
   Conversation principale », sa tâche, ses réponses, sa saisie qui dépose dans sa boîte ; Échap revient à l'endroit
   quitté). Essais : `tests/sous-agents.mjs`.
+- Lire une page du web (21/12, recherche-web-plan.md, étape 1) : l'outil `webfetch` (`moodix-outils/src/web/`, texte
+  d'OpenCode) passe par `moodix_net::toile`, le seul client qui joint un site choisi par le modèle : http(s) sans
+  identifiants, jamais cet ordinateur ni la maison (l'adresse écrite, puis les adresses du nom résolu, dans le
+  résolveur donné à reqwest, à chaque redirection suivie à la main), sans proxy, 5 Mio, 30 s. La page devient du
+  markdown par `dom_query` (déjà dans le programme). L'accord (genre `Web`) : « Dans le Workspace » lit seule une
+  adresse déjà dans la conversation (`moodix-boucle/src/vues.rs`) et demande une adresse écrite par le modèle ;
+  « Toujours autoriser » retient le site (`accords`, genre `site`, format 7). L'étape « Lit » garde la page lue
+  (`moodix-store/src/web.rs` : adresse, site, titre, début du texte, erreur) ; l'icône du site est gardée par l'outil
+  (`tmp/icones`) et rendue par `GET /api/web/icone/{site}`, jamais demandée au site par la page. La page :
+  `public/web.mjs` (un bloc par suite de pages lues, maquette MdRecherche). Essais : `moodix-net/tests/toile.rs`,
+  `moodix-outils/tests/web.rs`, `tests/web.mjs`, l'étape « pages du web » du contrôle d'interface.
 
 Ce que l'étape 6 a décidé en le codant (`moodix-boucle`, `routes/tours.rs`) :
 - `POST /api/tours` reçoit `{conversationId, project, message, copies, screen, lookedBefore, inStudio, thinking,

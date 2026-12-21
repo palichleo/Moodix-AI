@@ -15902,6 +15902,192 @@ body:not([data-view='chat']) .chat-plan {
   }
 }
 
+/* ------------------------------------------------------------------ le bloc des pages du web (21/12) */
+/* Maquette de Léo « MdRecherche » (public/web.mjs) : le cadre du bloc d'une commande, l'en-tête du bloc « Compact »
+   (« Lit », puis ce qu'il vise en discret, une petite flèche une fois fini). Dessous, la rangée des sites lus : une
+   pastille chacun (icône ou initiale, domaine), la dernière à gauche la plus claire, les autres de plus en plus
+   estompées, « +N » au bout, jamais de défilement. Puis la page en cours : son en-tête (icône, titre, domaine à
+   droite) avec une fine ligne qui glisse tant qu'elle se lit, et le début de son texte sur une hauteur fixe qui se
+   fond vers le bas, le code en police fixe. Blanc et gris, pas de jaune. */
+:is(#messages, #fil-sous-agent) .web-block:not([data-current]) .web-block-icon {
+  color: var(--text-3);
+}
+:is(#messages, #fil-sous-agent) .web-block-head[aria-expanded='true'] .compact-block-chevron {
+  transform: rotate(-90deg);
+}
+:is(#messages, #fil-sous-agent) .web-block-target {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 13.5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+:is(#messages, #fil-sous-agent) .web-block-chevron {
+  margin-left: auto;
+}
+:is(#messages, #fil-sous-agent) .web-block-body {
+  padding: 2px 14px 14px;
+}
+:is(#messages, #fil-sous-agent) .web-sites {
+  display: flex;
+  gap: 6px;
+  overflow: hidden;
+}
+:is(#messages, #fil-sous-agent) .web-site {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 11px 0 8px;
+  background: color-mix(in srgb, var(--text-1) 4%, transparent);
+  color: var(--text-3);
+  font: 400 12.5px/28px var(--font-ui);
+  white-space: nowrap;
+}
+:is(#messages, #fil-sous-agent) .web-site[data-age='0'] {
+  background: color-mix(in srgb, var(--text-1) 8%, transparent);
+  color: var(--text-1);
+}
+:is(#messages, #fil-sous-agent) .web-site[data-age='1'] {
+  color: var(--text-2);
+}
+:is(#messages, #fil-sous-agent) .web-site[data-age='3'] {
+  opacity: 0.7;
+}
+:is(#messages, #fil-sous-agent) .web-site.is-failed .web-site-name {
+  text-decoration: line-through;
+}
+:is(#messages, #fil-sous-agent) .web-site.is-failed {
+  opacity: 0.55;
+}
+:is(#messages, #fil-sous-agent) .web-site-more {
+  padding: 0 10px;
+}
+:is(#messages, #fil-sous-agent) .web-site.is-new {
+  animation: web-site-enter 0.25s ease-out both;
+}
+@keyframes web-site-enter {
+  from {
+    opacity: 0;
+    transform: translateX(-14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+:is(#messages, #fil-sous-agent) .web-site-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--text-1) 12%, transparent);
+}
+:is(#messages, #fil-sous-agent) .web-site-initial {
+  color: var(--text-2);
+  font: 600 9px/14px var(--font-ui);
+}
+:is(#messages, #fil-sous-agent) .web-site-favicon {
+  width: 14px;
+  height: 14px;
+  object-fit: contain;
+}
+:is(#messages, #fil-sous-agent) .web-page {
+  margin-top: 12px;
+  border: 1px solid color-mix(in srgb, var(--text-1) 7%, transparent);
+  background: color-mix(in srgb, #000 30%, transparent);
+}
+:is(#messages, #fil-sous-agent) .web-page-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-bottom: 1px solid color-mix(in srgb, var(--text-1) 5%, transparent);
+}
+:is(#messages, #fil-sous-agent) .web-page-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-1);
+  font: 600 13.5px/20px var(--font-ui);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+:is(#messages, #fil-sous-agent) .web-page.is-failed .web-page-title {
+  color: var(--text-3);
+  font-weight: 400;
+}
+:is(#messages, #fil-sous-agent) .web-page-site {
+  flex: none;
+  margin-left: auto;
+  color: var(--text-3);
+  font: 400 12px/20px var(--font-ui);
+}
+:is(#messages, #fil-sous-agent) .web-page-load {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1px;
+  overflow: hidden;
+}
+:is(#messages, #fil-sous-agent) .web-page-load-bar {
+  display: block;
+  width: 40%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--text-1), transparent);
+  animation: web-page-load 1.3s ease-in-out infinite;
+}
+@keyframes web-page-load {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+:is(#messages, #fil-sous-agent) .web-page-text {
+  height: 196px;
+  box-sizing: border-box;
+  overflow: hidden;
+  padding: 14px 18px;
+  color: var(--text-2);
+  font: 400 14px/1.7 var(--font-ui);
+  overflow-wrap: anywhere;
+  -webkit-mask: linear-gradient(180deg, #000 calc(100% - 64px), transparent);
+  mask: linear-gradient(180deg, #000 calc(100% - 64px), transparent);
+}
+:is(#messages, #fil-sous-agent) .web-page-text p {
+  margin: 0 0 10px;
+}
+:is(#messages, #fil-sous-agent) .web-page-text .web-page-heading {
+  color: var(--text-1);
+  font-weight: 600;
+}
+:is(#messages, #fil-sous-agent) .web-page-error {
+  color: var(--text-3);
+  font: 400 12.5px/1.6 var(--font-mono);
+}
+:is(#messages, #fil-sous-agent) .web-page-code {
+  margin: 0 0 10px;
+  color: var(--text-1);
+  font: 400 12.5px/1.6 var(--font-mono);
+  white-space: pre-wrap;
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(#messages, #fil-sous-agent) .web-site.is-new {
+    animation: none;
+  }
+  :is(#messages, #fil-sous-agent) .web-page-load-bar {
+    display: none;
+  }
+}
+
 /* The length of a clip, in the Chat: at the top left of its picture (16/11). At the bottom it hid the
    bar of the player. */
 #messages .take-duration {

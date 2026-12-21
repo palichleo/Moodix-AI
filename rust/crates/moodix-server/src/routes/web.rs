@@ -1,6 +1,7 @@
 //! L'icône d'un site lu par l'agent (`moodix_outils::web::icone`), rendue à la page pour le bloc d'une page lue :
-//! `GET /api/web/icone/{site}`. Rien n'est demandé au site ici : seule l'icône déjà gardée par l'outil est rendue,
-//! sinon 404 (la page montre alors l'initiale du site). Comme toute route sous `/api/`, elle demande la clé de la page.
+//! `GET /api/web/icone/{site}`. Rien n'est demandé au site ici : seule l'icône déjà gardée par l'outil est rendue ;
+//! sans icône, 204 sans rien (la page montre alors l'initiale du site, et le navigateur ne le compte pas comme une
+//! erreur) ; un nom qui n'est pas celui d'un site, 404. Comme toute route sous `/api/`, elle demande la clé de la page.
 
 use axum::Router;
 use axum::body::Body;
@@ -22,8 +23,12 @@ async fn servir(State(etat): State<Etat>, Path(site): Path<String>) -> Resultat 
     let dossier = etat.dossiers.donnees.join("tmp").join(icone::DOSSIER);
     let introuvable = || Probleme::new(Code::PageIntrouvable);
     let chemin = icone::fichier(&dossier, &site).ok_or_else(introuvable)?;
-    let octets = tokio::fs::read(&chemin).await.map_err(|_| introuvable())?;
-    let genre = icone::type_d_icone(&octets).ok_or_else(introuvable)?;
+    let octets = tokio::fs::read(&chemin).await.unwrap_or_default();
+    let Some(genre) = icone::type_d_icone(&octets) else {
+        let mut vide = Response::new(Body::empty());
+        *vide.status_mut() = StatusCode::NO_CONTENT;
+        return Ok(vide);
+    };
     let longueur = octets.len();
     let mut reponse = Response::new(Body::from(octets));
     *reponse.status_mut() = StatusCode::OK;

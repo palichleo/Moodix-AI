@@ -399,12 +399,13 @@ async fn l_icone_d_un_site_lu_est_rendue_si_elle_est_gardee_et_rien_d_autre() {
     let lue = demander(&lance, "GET /api/web/icone/docs.rs", &[], b"").await;
     assert_eq!(lue.statut, 200);
     assert_eq!(lue.corps, b"\x89PNG\r\n\x1a\nicone");
-    for chemin in [
-        "/api/web/icone/absente.test",
-        "/api/web/icone/piege.test",
-        "/api/web/icone/..%2F..%2Fsecret.txt",
-        "/api/web/icone/Docs.rs",
-    ] {
+    // Sans icône, ou une icône qui n'en est pas une : rien (204), sans erreur pour le navigateur.
+    for chemin in ["/api/web/icone/absente.test", "/api/web/icone/piege.test"] {
+        let vide = lire(&lance, chemin).await;
+        assert_eq!((vide.statut, vide.corps.len()), (204, 0), "{chemin}");
+    }
+    // Un nom qui n'est pas celui d'un site.
+    for chemin in ["/api/web/icone/..%2F..%2Fsecret.txt", "/api/web/icone/Docs.rs"] {
         assert_eq!(lire(&lance, chemin).await.statut, 404, "{chemin}");
     }
     arreter(lance).await;
