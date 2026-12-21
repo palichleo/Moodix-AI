@@ -29482,6 +29482,16 @@ html[data-fenetre] .window-controls {
   min-width: 0;
   white-space: nowrap;
 }
+/* « Tout voir », « Voir moins » : une rangée comme les conversations, grise, plus basse. */
+.thread-panel .is-more .thread-row-pick {
+  height: 28px;
+  padding-left: 30px;
+  color: #86837e;
+  font-size: 13px;
+}
+.thread-panel .is-more .thread-row-pick:hover:enabled {
+  color: #d9d4cc;
+}
 .thread-row-project {
   flex: none;
   color: #86837e;

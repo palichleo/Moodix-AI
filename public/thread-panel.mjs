@@ -3,7 +3,8 @@
  * sous le dossier de la barre de la fenêtre, aligné sur sa case, 4 px sous la barre ; 420 × 440. En haut la recherche,
  * qui ne cherche que les conversations ; la liste, qui défile seule : chaque projet est une tête (chevron, nom, « + »),
  * le projet par défaut en tête ; sous un projet ouvert, ses conversations « Projet / Conversation », rangées sous des
- * intertitres (AUJOURD'HUI, CETTE SEMAINE…), ce qui sort à droite comme dans leur onglet. En bas, fixé : « + Nouveau
+ * intertitres (AUJOURD'HUI, CETTE SEMAINE…), ce qui sort à droite comme dans leur onglet ; les trois dernières, puis
+ * « Tout voir » (21/12, Léo : « on ne devrait pas afficher toutes les conversations »). En bas, fixé : « + Nouveau
  * projet ». Plus de date ni de nombre. Derrière, sous la barre, un voile : un clic dessus ferme, Échap aussi.
  *
  * Au survol ou au clavier, des outils : un projet se renomme sur place (le crayon) et se supprime ; une conversation se
@@ -20,7 +21,9 @@ const WIDTH = 420,
   HEIGHT = 440,
   POP = 260,
   MARGIN = 8,
-  GAP = 4;
+  GAP = 4,
+  /** Les conversations montrées sous un projet ouvert, avant « Tout voir ». */
+  FIRST = 3;
 
 export function setupThreadPanel({ node, icon, host, view = globalThis }) {
   /** Ce qui est ouvert : { box, veil, anchor, list, foot, open (les projets ouverts), query, pop, editing, asking, creating }. */
@@ -216,6 +219,34 @@ export function setupThreadPanel({ node, icon, host, view = globalThis }) {
     if (shown.pop?.talk.id === talk.id) row.classList.add('is-active');
     return row;
   }
+  /**
+   * Ce qui se montre des conversations d'un projet ouvert : les trois dernières, et celle de l'onglet ouvert ; toutes
+   * après « Tout voir », ou quand la recherche les a trouvées. `more` : la rangée qui montre ou replie le reste, s'il y en a.
+   */
+  function talksOf(project, talks) {
+    const sorted = parIntertitres(talks, talk => talk.when).flatMap(group => group.conversations),
+      first = sorted.filter((talk, at) => at < FIRST || host.talkOn(talk.id));
+    if (shown.query.trim() || first.length === sorted.length) return { talks: sorted };
+    const all = shown.all.has(project.id);
+    return { talks: all ? sorted : first, more: moreRow(project, all, sorted.find(talk => !first.includes(talk))) };
+  }
+  /** « Tout voir », ou « Voir moins » ; `next` : la première que « Tout voir » découvre, où va le focus. */
+  function moreRow(project, all, next) {
+    const key = 'm:' + project.id,
+      row = node('div', 'thread-row is-more'),
+      pick = node('button', 'thread-row-pick', all ? 'Voir moins' : 'Tout voir');
+    row.dataset.key = key;
+    pick.type = 'button';
+    pick.setAttribute('aria-expanded', String(all));
+    pick.setAttribute('aria-label', (all ? 'Voir moins de conversations de ' : 'Voir toutes les conversations de ') + project.label);
+    pick.onclick = () => {
+      if (all) shown.all.delete(project.id);
+      else shown.all.add(project.id);
+      paint({ focus: all ? key : 'c:' + next.id });
+    };
+    row.append(pick);
+    return row;
+  }
   /** La rangée remplacée par sa question : « Supprimer « … » ? », Garder · Supprimer. */
   function askRow(row, name, run) {
     row.classList.add('is-asking');
@@ -259,7 +290,7 @@ export function setupThreadPanel({ node, icon, host, view = globalThis }) {
   // ------------------------------------------------------------------------------------------------ le dessin
   /**
    * La liste : chaque projet (le projet par défaut en tête), et sous chaque projet ouvert ses conversations rangées sous
-   * leurs intertitres (intertitres.mjs). La recherche ne cherche que les conversations : elle montre les projets qui en
+   * leurs intertitres (intertitres.mjs), les trois dernières d'abord (talksOf). La recherche ne cherche que les conversations : elle montre les projets qui en
    * ont une trouvée, ouverts, avec seulement celles-là. Le focus remis sur ce qui l'avait.
    */
   function paint({ focus = null, ask: asking = false } = {}) {
@@ -276,11 +307,13 @@ export function setupThreadPanel({ node, icon, host, view = globalThis }) {
       const open = Boolean(query.trim()) || shown.open.has(project.id);
       rows.push(projectHead(project, open));
       if (!open) continue;
-      for (const group of parIntertitres(talks, talk => talk.when)) {
+      const some = talksOf(project, talks);
+      for (const group of parIntertitres(some.talks, talk => talk.when)) {
         const title = node('div', 'thread-group', group.titre);
         title.setAttribute('aria-hidden', 'true');
         rows.push(title, ...group.conversations.map(talkRow));
       }
+      if (some.more) rows.push(some.more);
     }
     list.replaceChildren(...rows);
     taken = null;
@@ -568,6 +601,8 @@ export function setupThreadPanel({ node, icon, host, view = globalThis }) {
       focusFoot: () => {},
       // Le projet de l'onglet ouvert est ouvert au départ.
       open: new Set([host.openAtFirst()]),
+      // Ceux dont « Tout voir » montre toutes les conversations, jusqu'à la fermeture.
+      all: new Set(),
       query: '',
       pop: null,
       editing: null,

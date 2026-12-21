@@ -354,6 +354,37 @@ test('unknown old project associations stay visible in the default group and sor
   assert.equal(items[0].id, 'old');
 });
 
+test('(21/12) an open project shows its three last conversations and that of the open tab; « Tout voir » shows the others, « Voir moins » folds them; a search shows all it finds', t => {
+  const items = [1, 2, 3, 4, 5, 6].map(n => ({ id: 'c' + n, title: 'Talk ' + n, projectId: 'project', updatedAt: '2026-11-0' + n })),
+    { state, ui, open, rows } = fixture(t, { conversationId: 'c6', historyItems: items });
+  let panel = open();
+  const names = () => rows(panel, 'is-talks').map(row => row.name),
+    more = () => walk(panel).find(element => /is-more/.test(element.className ?? '')),
+    button = () => find(more(), 'thread-row-pick');
+  assert.deepEqual(names(), ['Talk 6', 'Talk 5', 'Talk 4']);
+  assert.deepEqual([button().textContent, button().attributes['aria-expanded']], ['Tout voir', 'false']);
+  button().onclick();
+  assert.equal(names().length, 6);
+  assert.deepEqual([button().textContent, button().attributes['aria-expanded']], ['Voir moins', 'true']);
+  button().onclick();
+  assert.equal(names().length, 3);
+  // Closed, the choice is forgotten; the open conversation always there, at its place.
+  button().onclick();
+  state.conversationId = 'c2';
+  ui.render();
+  panel = open();
+  assert.deepEqual(names(), ['Talk 6', 'Talk 5', 'Talk 4', 'Talk 2']);
+  const field = walk(panel).find(element => element.className === 'thread-search-words');
+  field.value = 'talk';
+  field.oninput();
+  assert.equal(names().length, 6);
+  assert.equal(more(), undefined);
+  // Four, one of them the open one beyond the three: nothing left to show, no button.
+  state.historyItems = items.slice(1, 5);
+  field.value = '';
+  field.oninput();
+  assert.deepEqual([names().length, more()], [4, undefined]);
+});
 test('(21/12, décision 18) the conversations by their last activity; opening an older one keeps the order of the projects', t => {
   const newer = { id: 'new', title: 'New', projectId: 'project', createdAt: '2026-11-08', updatedAt: '2026-11-08' },
     older = { id: 'old', title: 'Old', projectId: 'project', createdAt: '2026-11-07', updatedAt: '2026-11-07' };

@@ -1817,6 +1817,9 @@ try {
       const kind = ${JSON.stringify(column)} === 'is-projects' ? 'is-project' : 'is-talk';
       if (kind === 'is-talk')
         for (const head of document.querySelectorAll('.thread-panel .thread-row.is-project:not(.is-open) > .thread-head')) head.click();
+      // (21/12) And « Tout voir » of each: three conversations are shown first.
+      if (kind === 'is-talk')
+        for (const more of document.querySelectorAll('.thread-panel .is-more > .thread-row-pick[aria-expanded="false"]')) more.click();
       const pick = [...document.querySelectorAll('.thread-panel .thread-row.' + kind + ' > .thread-row-pick')]
         .find(item => (${test})((item.querySelector('.thread-row-talk') ?? item.querySelector('[class^="thread-row-name"]'))?.textContent.trim() ?? ''));
       // A project already open stays open.
@@ -7520,6 +7523,76 @@ try {
           await until(() => js(`${TABS}.count === ${before.count}`), 4000);
         }
         await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 640, y: 400 });
+        for (const what of wrong) problems.push([step, 'état', what]);
+        return wrong.length === 0;
+      },
+    );
+    // (21/12, Léo : « On devrait en afficher 3 […] Et on devrait pouvoir tout voir en appuyant sur un bouton ») Under a
+    // project open in the panel, its three last conversations and that of the open tab; « Tout voir » shows the others,
+    // « Voir moins » folds them; the next project in sight without scrolling; a search shows all it finds.
+    let talksKept = null,
+      talksProject = '';
+    await run(
+      'Projets : trois conversations sous un projet ouvert, « Tout voir », et celle de l’onglet ouvert toujours',
+      async () => {
+        talksKept = await keptForAStep(true);
+        talksProject = (await development('projects/save', { name: 'Essai après' })).project.id;
+        for (let n = 1; n <= 12; n++)
+          await development('history/save', {
+            id: crypto.randomUUID(),
+            title: 'Essai liste ' + n,
+            messages: [{ role: 'user', content: 'Essai liste ' + n }, { role: 'assistant', content: 'Réponse.' }],
+            incomplete: false,
+            projectId: 'inbox',
+          });
+        return reloaded();
+      },
+      async () => {
+        const wrong = [],
+          list = () => js(`(() => {
+            const box = document.querySelector('.thread-panel .thread-list'), view = box.getBoundingClientRect(),
+              rows = [...box.querySelectorAll('.thread-row')], next = rows.find(row => row.textContent.includes('Essai après')),
+              at = rows.findIndex(row => row.dataset.key === 'p:inbox'),
+              end = rows.findIndex((row, n) => n > at && row.classList.contains('is-project')),
+              own = rows.slice(at + 1, end), more = own.find(row => row.classList.contains('is-more')), b = next?.getBoundingClientRect();
+            return { talks: own.filter(row => row.classList.contains('is-talk')).map(row => row.querySelector('.thread-row-talk').textContent),
+              on: own.find(row => row.querySelector('.is-on'))?.querySelector('.thread-row-talk').textContent ?? '',
+              more: more?.textContent ?? '', next: !!b && b.top >= view.top && b.bottom <= view.bottom,
+              focus: document.activeElement?.closest('.thread-row')?.textContent ?? '' }; })()`),
+          press = () => tap('.thread-panel .is-more > .thread-row-pick');
+        await openPanel();
+        // (The project of the open tab may be another: the default one open.)
+        await js(`(() => { const head = document.querySelector('.thread-panel .is-project[data-key="p:inbox"]:not(.is-open) > .thread-head'); head?.click(); return true; })()`);
+        await wait(200);
+        const first = await list();
+        if (first.talks.filter(name => name !== first.on).slice(0, 3).join() !== 'Essai liste 12,Essai liste 11,Essai liste 10' || first.talks.length > 4)
+          wrong.push('montrées d’abord : ' + first.talks.join(' | '));
+        if (first.more !== 'Tout voir') wrong.push('le bouton dit « ' + first.more + ' »');
+        if (!first.next) wrong.push('le projet suivant ne se voit pas sans défiler');
+        await press();
+        await wait(200);
+        const all = await list();
+        if (all.talks.length < 12 || !all.talks.includes('Essai liste 1')) wrong.push('« Tout voir » n’en montre que ' + all.talks.length);
+        if (all.more !== 'Voir moins') wrong.push('déplié, le bouton dit « ' + all.more + ' »');
+        if (!all.focus.includes('Essai liste 9')) wrong.push('après « Tout voir », le focus est sur « ' + all.focus + ' »');
+        await js(`document.querySelector('.thread-panel .is-more > .thread-row-pick').click()`);
+        await wait(200);
+        if ((await list()).talks.join() !== first.talks.join()) wrong.push('« Voir moins » ne les replie pas');
+        // An old one opened: it stays in sight, the fourth.
+        if (!(await talkInPanel('Essai liste 2'))) wrong.push('une ancienne ne s’ouvre pas du panneau');
+        await until(() => js(`document.getElementById('conversation-title').textContent === 'Essai liste 2'`), 5000);
+        await openPanel();
+        await wait(200);
+        const old = await list();
+        if (old.on !== 'Essai liste 2' || old.talks.length !== 4) wrong.push('celle de l’onglet ouvert : ' + old.talks.join(' | '));
+        await js(`(() => { const field = document.querySelector('.thread-panel .thread-search-words'); field.value = 'essai liste'; field.dispatchEvent(new Event('input')); return true; })()`);
+        await wait(200);
+        const found = await js(`[document.querySelectorAll('.thread-panel .is-talk').length, document.querySelectorAll('.thread-panel .is-more').length].join()`);
+        if (found !== '12,0') wrong.push('la recherche montre ' + found);
+        await key('Escape', 'Escape', 27);
+        await until(panelClosed, 2000);
+        await development('projects/delete', { id: talksProject, confirm: true });
+        if (!(await putBack(talksKept))) wrong.push('la page ne s’est pas rouverte avec ses onglets');
         for (const what of wrong) problems.push([step, 'état', what]);
         return wrong.length === 0;
       },
