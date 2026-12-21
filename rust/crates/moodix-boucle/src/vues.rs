@@ -55,8 +55,25 @@ pub fn vue(messages: &[Value], adresse: &str) -> bool {
         .iter()
         .filter(|message| matches!(message["role"].as_str(), Some("user" | "tool")))
         .flat_map(textes)
-        .flat_map(|texte| motif.find_iter(texte))
-        .any(|trouvee| reduite(trouvee.as_str()).as_deref() == Some(cherchee.as_str()))
+        .flat_map(|texte| {
+            motif
+                .find_iter(texte)
+                .map(move |trouvee| avec_ses_parentheses(texte, trouvee.end(), trouvee.as_str()))
+        })
+        .any(|trouvee| reduite(trouvee).as_deref() == Some(cherchee.as_str()))
+}
+
+/// L'adresse trouvée, avec les « ) » qui ferment une « ( » de l'adresse elle-même (`…/wiki/Rust_(langage)`) : le
+/// motif s'arrête à la première, pour ne pas prendre celle qui ferme une phrase ou un lien markdown.
+fn avec_ses_parentheses<'a>(texte: &'a str, fin: usize, trouvee: &'a str) -> &'a str {
+    let debut = fin - trouvee.len();
+    let mut fin = fin;
+    while texte[fin..].starts_with(')')
+        && texte[debut..fin].matches('(').count() > texte[debut..fin].matches(')').count()
+    {
+        fin += 1;
+    }
+    &texte[debut..fin]
 }
 
 #[cfg(test)]

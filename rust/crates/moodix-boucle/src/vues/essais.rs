@@ -52,6 +52,24 @@ fn une_adresse_inventee_par_le_modele_n_est_pas_vue() {
 }
 
 #[test]
+fn une_adresse_avec_des_parentheses_est_vue_entiere() {
+    let messages = vec![json!({
+        "role": "tool",
+        "content": "## [Rust (programming language)](https://en.wikipedia.org/wiki/Rust_(programming_language))\n(voir https://exemple.test/a_(b).)"
+    })];
+    assert!(vue(
+        &messages,
+        "https://en.wikipedia.org/wiki/Rust_(programming_language)"
+    ));
+    assert!(vue(&messages, "https://exemple.test/a_(b)"));
+    // La « ) » du lien markdown n'est pas prise.
+    assert!(!vue(
+        &messages,
+        "https://en.wikipedia.org/wiki/Rust_(programming_language))"
+    ));
+}
+
+#[test]
 fn une_adresse_est_ramenee_a_ce_qui_la_designe() {
     assert_eq!(
         reduite("https://WWW.Exemple.test:8443/a/b/?q=1#x").as_deref(),
