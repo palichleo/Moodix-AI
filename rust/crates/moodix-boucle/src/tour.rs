@@ -180,8 +180,11 @@ pub struct Compteurs {
     /// Le dernier appel et combien de fois de suite : le troisième identique n'est pas fait.
     #[serde(default, skip_serializing_if = "crate::repete::Repete::vide")]
     pub repete: crate::repete::Repete,
-    /// Les lectures faites (`resourceReads`) : huit au plus.
-    pub lectures: i64,
+    /// Les lectures d'images coupées pour la suite du message (une lecture ratée, une création ratée, le temps d'un
+    /// passage qui ne doit qu'écrire). Sinon, le modèle lit autant d'images que la place sous le seuil de
+    /// l'allègement le permet (`plafond_des_lectures`).
+    #[serde(default, skip_serializing_if = "est_faux")]
+    pub lectures_coupees: bool,
     /// Les lectures comptées par le serveur pour ce tour (`readsOf(turnId)`).
     pub lectures_comptees: i64,
     /// La demande redemandée sans réflexion, une fois par tour (`reasked`), et la suivante à faire ainsi.
@@ -197,6 +200,10 @@ fn est_vrai(valeur: &bool) -> bool {
     *valeur
 }
 
+fn est_faux(valeur: &bool) -> bool {
+    !*valeur
+}
+
 impl Default for Compteurs {
     fn default() -> Self {
         Compteurs {
@@ -204,7 +211,7 @@ impl Default for Compteurs {
             creations: true,
             iterations: 0,
             repete: crate::repete::Repete::default(),
-            lectures: 0,
+            lectures_coupees: false,
             lectures_comptees: 0,
             redemande: false,
             sans_reflexion: false,

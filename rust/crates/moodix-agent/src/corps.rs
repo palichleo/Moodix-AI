@@ -18,8 +18,20 @@ use crate::sorties::{outil_sortie, outil_sortie_capable};
 use crate::valeur::{champ, ecrit_par_l_utilisateur, entier, liste, role_est, texte, vaut, vrai};
 use moodix_core::{Code, Probleme};
 
-/// Les lectures d'images qu'un tour peut faire (`READS_PER_TURN`).
+/// Les lectures d'images qu'un message peut faire quand la fenêtre du modèle n'est pas connue (`READS_PER_TURN`).
+/// Connue, la boucle donne le plafond selon la place (`PLAFOND_DES_LECTURES` dans la demande).
 pub const LECTURES_PAR_TOUR: i64 = 8;
+/// La clé de la demande qui porte le plafond des lectures d'images du message, celles déjà faites comprises.
+pub const PLAFOND_DES_LECTURES: &str = "resourcesMax";
+/// Les numéros qu'une même lecture de références peut demander, au plus (le schéma de l'outil).
+const LECTURES_PAR_APPEL: i64 = 8;
+
+/// Le plafond des lectures d'images du message, d'après la demande ; `LECTURES_PAR_TOUR` sans plafond donné.
+pub fn plafond_des_lectures(demande: &Value) -> i64 {
+    champ(Some(demande), PLAFOND_DES_LECTURES)
+        .and_then(Value::as_i64)
+        .unwrap_or(LECTURES_PAR_TOUR)
+}
 /// Un texte d'un message, au plus, en unités UTF-16.
 const TEXTE_MAX: usize = 200_000;
 
@@ -465,8 +477,9 @@ pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
             avec_images_demandees(&mut definitions, images_demandees(messages_page));
         }
     }
+    let plafond = plafond_des_lectures(demande);
     let lectures_permises =
-        champ(Some(demande), "resources") != Some(&Value::Bool(false)) && contexte.lectures < LECTURES_PAR_TOUR;
+        champ(Some(demande), "resources") != Some(&Value::Bool(false)) && contexte.lectures < plafond;
     if capable {
         if contexte.vision && lectures_permises {
             definitions.push(outil_references_capable());
@@ -475,7 +488,7 @@ pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
     } else if !contexte.references.is_empty() && contexte.vision && lectures_permises {
         definitions.push(outil_references_local(
             &crate::references::montres(contexte.references),
-            LECTURES_PAR_TOUR - contexte.lectures,
+            (plafond - contexte.lectures).min(LECTURES_PAR_APPEL),
         ));
     }
     if !capable
@@ -588,3 +601,6 @@ pub fn corps_allege(corps: &Value, niveau: u8) -> Value {
 pub fn corps_local(architecture: Option<moodix_models::profils::Architecture>, charge: &Value) -> Value {
     moodix_models::profils::requete_locale(architecture, charge)
 }
+
+#[cfg(test)]
+mod essais;

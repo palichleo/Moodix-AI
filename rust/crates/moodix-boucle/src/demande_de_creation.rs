@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use crate::creations::{Contexte, Creations};
 use crate::passage::Demande;
-use moodix_agent::corps::LECTURES_PAR_TOUR;
+use moodix_agent::corps::plafond_des_lectures;
 use moodix_agent::formulation::Formulation;
 use moodix_agent::passages::video;
 use moodix_agent::textes::consignes;
@@ -196,7 +196,8 @@ pub async fn lire(lu: Lecture<'_>, appel: &crate::appels::Appel) -> Result<Optio
                 .join(", "),
         )
     };
-    if !non_vues.is_empty() && *lu.lectures + non_vues.len() as i64 <= LECTURES_PAR_TOUR {
+    let plafond = plafond_des_lectures(lu.demande);
+    if !non_vues.is_empty() && *lu.lectures + non_vues.len() as i64 <= plafond {
         *lu.lectures += non_vues.len() as i64;
         let (ids, workflow) = montrees(&non_vues);
         return Ok(Some(Demande::Ressources {
@@ -215,7 +216,7 @@ pub async fn lire(lu: Lecture<'_>, appel: &crate::appels::Appel) -> Result<Optio
         } else {
             Vec::new()
         };
-        let place = tour_valide && *lu.lectures + passees.len() as i64 <= LECTURES_PAR_TOUR;
+        let place = tour_valide && *lu.lectures + passees.len() as i64 <= plafond;
         if !passees.is_empty() && place {
             *lu.lectures += passees.len() as i64;
             let (ids, workflow) = montrees(&passees);

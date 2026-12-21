@@ -83,7 +83,7 @@ pub fn outil_references_local(actives: &[Value], reste: i64) -> Value {
             .map(|item| champ(Some(item), "reference").cloned().unwrap_or(Value::Null))
             .collect();
         refs.insert("items".into(), json!({"type": "integer", "enum": numeros}));
-        refs.insert("maxItems".into(), json!(1.max(8.min(reste))));
+        refs.insert("maxItems".into(), json!(reste.clamp(1, 8)));
     }
     outil
 }

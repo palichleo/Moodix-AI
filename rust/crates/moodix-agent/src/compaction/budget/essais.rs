@@ -81,3 +81,17 @@ fn sans_fenetre_connue_un_refus_du_modele_vise_la_moitie_de_sa_demande() {
     assert_eq!(force.resume_max, 2_500);
     assert_eq!(Budget::force(0).resume_max, RESUME_MIN);
 }
+
+#[test]
+fn les_images_a_lire_suivent_la_place_sous_le_seuil() {
+    let petit = calculer(&connu(Some(32_768), 12_000, None)).expect("fenêtre connue");
+    // Presque au seuil : aucune image de plus.
+    assert_eq!(petit.images_en_place(petit.seuil - 1_000, 1_500), 0);
+    // Au-delà du seuil : aucune, jamais un nombre négatif.
+    assert_eq!(petit.images_en_place(petit.seuil + 5_000, 1_500), 0);
+    // Une grande fenêtre presque vide : bien plus que les huit d'avant.
+    let grand = calculer(&connu(Some(262_144), 12_000, None)).expect("connue");
+    assert!(grand.images_en_place(20_000, 1_500) > 100);
+    // Une image comptée plus cher par le modèle : moins d'images.
+    assert_eq!(petit.images_en_place(12_000, 3_000), (petit.seuil - 12_000) / 3_000);
+}

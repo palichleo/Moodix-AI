@@ -27,7 +27,7 @@ use crate::notes;
 use crate::passage::{self, Demande, Relais};
 use crate::tour::{Attente, Compteurs, DemandeDuTour, Donnees, Effet, EtatTour, Fin};
 use moodix_agent::compaction::suivi::Suivi;
-use moodix_agent::corps::LECTURES_PAR_TOUR;
+use moodix_agent::corps::{LECTURES_PAR_TOUR, PLAFOND_DES_LECTURES};
 use moodix_agent::transcription;
 use moodix_core::evenements::{Fil, Genre as GenreEvenement};
 use moodix_core::file::{Acces, File, Lieu, Politique};
@@ -1000,7 +1000,13 @@ impl Conduite {
                 d.texte.clear();
                 d.raisonnement.clear();
             });
-            let demande = self.demande_au_modele(&compteurs, muet, distant);
+            let mut demande = self.demande_au_modele(&compteurs, muet, distant);
+            // Les images que le modèle peut encore aller chercher dans ce message : autant que la place sous le seuil
+            // de l'allègement en laisse.
+            if let Some(objet) = demande.as_object_mut() {
+                let plafond = self.plafond_des_lectures(&compteurs, self.budget(&vue));
+                objet.insert(PLAFOND_DES_LECTURES.into(), json!(plafond));
+            }
             let catalogue = self.services.modeles.catalogue().await?;
             self.ecrire(EtatTour::Modele, None, false).await?;
             // Sa place attendue derrière la réponse d'une autre conversation : « Arrêter » la quitte aussitôt.
@@ -1345,17 +1351,14 @@ impl Conduite {
                         conversation,
                         ..
                     } = *prise;
-                    self.changer(|d| d.compteurs.lectures += 1);
                     self.lire_une_prise(&id, run_id, index, conversation).await?;
                     self.vue_suivante(EtatTour::Outil).await?;
                 }
                 Demande::Sorties { prises, .. } => {
-                    self.changer(|d| d.compteurs.lectures += 1);
                     self.lire_des_prises(&id, &prises).await?;
                     self.vue_suivante(EtatTour::Outil).await?;
                 }
                 Demande::Ressources { ids, note, .. } => {
-                    self.changer(|d| d.compteurs.lectures += ids.len() as i64);
                     self.lire_des_references(&id, &ids, note.as_deref()).await?;
                     self.vue_suivante(EtatTour::Outil).await?;
                 }
@@ -1392,6 +1395,32 @@ impl Conduite {
         }
     }
 
+    /// Les lectures d'images que ce message peut avoir faites au plus, celles déjà faites comprises
+    /// (`lectures_comptees`). Coupées : celles déjà faites. Fenêtre connue : autant d'images de plus que la place sous
+    /// le seuil de l'allègement en laisse (une image comptée comme le modèle l'a corrigée) ; le niveau 1 retire les
+    /// images déjà vues, ce qui en libère pour les suivantes. Fenêtre inconnue : `LECTURES_PAR_TOUR`, comme avant.
+    fn plafond_des_lectures(
+        &self,
+        compteurs: &Compteurs,
+        budget: Option<moodix_agent::compaction::budget::Budget>,
+    ) -> i64 {
+        let faites = compteurs.lectures_comptees;
+        if compteurs.lectures_coupees {
+            return faites;
+        }
+        let Some(budget) = budget else {
+            return LECTURES_PAR_TOUR;
+        };
+        let estimation = moodix_agent::compaction::estimation::messages(&self.messages);
+        let taille = self.suivi.corrige(estimation) + self.suivi.fixe();
+        let image = self
+            .suivi
+            .corrige(moodix_agent::compaction::estimation::JETONS_PAR_IMAGE)
+            .max(1);
+        let places = budget.images_en_place(taille, image);
+        faites.saturating_add(i64::try_from(places).unwrap_or(i64::MAX))
+    }
+
     /// La demande comme la page l'envoyait à `/api/chat` : `chatRequest` et ce qui l'accompagne.
     fn demande_au_modele(&self, compteurs: &Compteurs, sans_reflexion: bool, distant: bool) -> Value {
         self.demande_sur(&self.messages, compteurs, sans_reflexion, distant)
@@ -1418,7 +1447,7 @@ impl Conduite {
         if compteurs.outils && !compteurs.creations {
             demande.insert("agentTools".into(), json!(true));
         }
-        demande.insert("resources".into(), json!(compteurs.lectures < LECTURES_PAR_TOUR));
+        demande.insert("resources".into(), json!(!compteurs.lectures_coupees));
         demande.insert("project".into(), json!(self.projet));
         if sans_reflexion {
             demande.insert("thinking".into(), json!(false));
@@ -1545,7 +1574,7 @@ impl Conduite {
                 json!({"status": "already_loaded", "run_id": run_id, "output_index": index,
                     "note": "Les images de cette sortie sont déjà jointes à ce tour. Réponds à l’utilisateur à partir d’elles, sans la relire."}),
             );
-            self.changer(|d| d.compteurs.lectures = LECTURES_PAR_TOUR);
+            self.changer(|d| d.compteurs.lectures_coupees = true);
             return Ok(());
         }
         self.publier(EvenementTour::Note {
@@ -1598,7 +1627,7 @@ impl Conduite {
             Err(probleme) => {
                 self.resultat(appel, json!({"status": "error", "message": probleme.texte()}));
                 self.changer(|d| {
-                    d.compteurs.lectures = LECTURES_PAR_TOUR;
+                    d.compteurs.lectures_coupees = true;
                     d.note = probleme.texte();
                 });
             }
@@ -1653,7 +1682,7 @@ impl Conduite {
                 json!({"status": "already_loaded", "takes": numeros,
                     "note": "L’image de ces prises est déjà jointe à ce tour. Réponds à l’utilisateur à partir d’elle, sans les relire."}),
             );
-            self.changer(|d| d.compteurs.lectures = LECTURES_PAR_TOUR);
+            self.changer(|d| d.compteurs.lectures_coupees = true);
             return Ok(());
         }
         self.publier(EvenementTour::Note {
@@ -1772,7 +1801,7 @@ impl Conduite {
                     self.vivant.etape_finie(None);
                     self.resultat(appel, json!({"status": "error", "message": probleme.texte()}));
                     self.changer(|d| {
-                        d.compteurs.lectures = LECTURES_PAR_TOUR;
+                        d.compteurs.lectures_coupees = true;
                         d.note = probleme.texte();
                     });
                     return Ok(());

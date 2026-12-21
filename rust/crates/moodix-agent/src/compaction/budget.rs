@@ -75,6 +75,12 @@ impl Budget {
         taille > self.seuil
     }
 
+    /// Les images de `image` jetons qui tiennent encore sous le seuil dans une demande de `taille` jetons : ce que le
+    /// modèle peut aller chercher avant que l'allègement ne soit nécessaire.
+    pub fn images_en_place(&self, taille: u64, image: u64) -> u64 {
+        self.seuil.saturating_sub(taille) / image.max(1)
+    }
+
     /// Un allègement peut-il ramener la demande à la cible ? Non quand ce qui n'est jamais allégé la dépasse déjà.
     pub fn atteignable(&self, intouchable: u64) -> bool {
         intouchable <= self.cible

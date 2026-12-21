@@ -369,7 +369,11 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
 - Restent retirés, exprès : le temps d'un passage qui ne doit qu'écrire (les mots au-dessus d'une vidéo, le regard
   sur une création), après une création ratée ou arrêtée (sa consigne dit au modèle qu'il n'a plus d'outil, et la
   relancer seule pourrait coûter), à la limite des créations du message, et les lectures d'images après une lecture
-  ratée (le budget d'images, à venir). L'Agent allumé, après une création ratée ou arrêtée et à la limite des
+  ratée (`Compteurs::lectures_coupees`). Sinon (21/12), le modèle va chercher autant d'images de prises et de
+  références que la place sous le seuil de l'allègement en laisse (`Budget::images_en_place`, une image à 1 500 jetons
+  corrigés par le compte du modèle) : la boucle met ce plafond dans la demande (`resourcesMax`), au plus 8 par appel.
+  Fenêtre inconnue : 8 par message, comme avant. Les images jointes par l'utilisateur ne comptent pas (64 par message,
+  limite d'envoi). L'Agent allumé, après une création ratée ou arrêtée et à la limite des
   créations, seuls les outils de création partent (`Compteurs::creations`, `agentTools` dans la demande) : ceux de
   l'agent restent. Le résultat d'une création qui n'a rien produit le dit au modèle : `echec` (« Aucun outil n'est
   disponible… ») l'Agent éteint, `echec_agent` (les outils de création partis, les autres restent) l'Agent allumé ;

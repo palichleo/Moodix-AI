@@ -76,12 +76,18 @@ impl Suivi {
         }
     }
 
+    /// Ce qui n'est jamais allégé dans une demande (message système, outils), estimé puis corrigé ; 0 avant le premier
+    /// passage.
+    pub fn fixe(&self) -> u64 {
+        self.fixe.unwrap_or(0)
+    }
+
     /// Ce qu'il faut au budget : la fenêtre, la sortie et les autres valeurs viennent du modèle en usage.
     pub fn connu(&self, fenetre: Option<u64>, sortie: u64, resultat_max: u64, consigne_du_resume: u64) -> Connu {
         Connu {
             fenetre,
             sortie,
-            fixe: self.fixe.unwrap_or(0),
+            fixe: self.fixe(),
             croissance: self.croissance,
             resultat_max,
             consigne_du_resume: self.corrige(consigne_du_resume),

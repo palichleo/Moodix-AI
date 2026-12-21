@@ -14,7 +14,7 @@ use crate::contexte::{self, CatalogueDuChat, VueDuModele};
 use crate::ecrit::{Recherche, appel_ecrit_a};
 use crate::lectures;
 use moodix_agent::appel::Outil;
-use moodix_agent::corps::LECTURES_PAR_TOUR;
+use moodix_agent::corps::plafond_des_lectures;
 use moodix_agent::formulation::Formulation;
 use moodix_agent::{avis, film, references, remarques, sorties};
 use moodix_core::{Annulation, Code, Probleme};
@@ -678,7 +678,7 @@ async fn interpreter(lu: Lecture<'_>, appel: &Appel) -> Result<Option<Demande>, 
             let Some(arguments) = moodix_agent::json::lire(&texte_des_arguments(&natif)) else {
                 return Err(Probleme::new(Code::BoucleParametresSortie));
             };
-            if *lu.lectures >= LECTURES_PAR_TOUR {
+            if *lu.lectures >= plafond_des_lectures(lu.demande) {
                 return Err(Probleme::new(Code::BoucleLecturesAtteintes));
             }
             let session = lu.session.clone();
@@ -737,7 +737,7 @@ async fn interpreter(lu: Lecture<'_>, appel: &Appel) -> Result<Option<Demande>, 
                 Ok(ids) => ids,
                 Err(probleme) => return refuser(natif, probleme),
             };
-            let reste = LECTURES_PAR_TOUR - *lu.lectures;
+            let reste = plafond_des_lectures(lu.demande) - *lu.lectures;
             if ids.len() as i64 > reste {
                 let probleme = Probleme::new(Code::BoucleLecturesRestantes)
                     .avec("n", reste)

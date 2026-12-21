@@ -37,7 +37,8 @@ const ARRET_MAX: Duration = Duration::from_secs(120);
 pub struct Plan {
     pub demande: Value,
     pub outils: bool,
-    pub lectures: i64,
+    #[serde(default)]
+    pub lectures_coupees: bool,
     /// Ce qu'il avait écrit avec son appel (`lead`).
     pub avant: String,
 }
@@ -232,11 +233,11 @@ impl Conduite {
             d.plan = Some(Plan {
                 demande,
                 outils: compteurs.outils,
-                lectures: compteurs.lectures,
+                lectures_coupees: compteurs.lectures_coupees,
                 avant: avant.clone(),
             });
             d.compteurs.outils = false;
-            d.compteurs.lectures = moodix_agent::corps::LECTURES_PAR_TOUR;
+            d.compteurs.lectures_coupees = true;
         });
         self.ecrire(EtatTour::Outil, None, true).await?;
         self.publier(EvenementTour::Plan { avant });
@@ -248,7 +249,7 @@ impl Conduite {
         let appel = id_d_appel(&plan.demande);
         self.changer(|d| {
             d.compteurs.outils = plan.outils;
-            d.compteurs.lectures = plan.lectures;
+            d.compteurs.lectures_coupees = plan.lectures_coupees;
             d.texte.clear();
             d.raisonnement.clear();
         });
@@ -443,7 +444,7 @@ impl Conduite {
                 }
             }
             if issue.refusee || issue.echouee {
-                d.compteurs.lectures = moodix_agent::corps::LECTURES_PAR_TOUR;
+                d.compteurs.lectures_coupees = true;
             }
         });
         self.silencieux = issue.fiche.is_some() && !issue.echouee;
@@ -978,7 +979,7 @@ impl Conduite {
         self.silencieux = false;
         self.changer(|d| {
             d.compteurs.outils = false;
-            d.compteurs.lectures = moodix_agent::corps::LECTURES_PAR_TOUR;
+            d.compteurs.lectures_coupees = true;
             d.texte.clear();
             d.raisonnement.clear();
         });
