@@ -168,14 +168,14 @@ function fixture(t, patch = {}) {
       });
   return { ui, state, $, calls, open, rows, pop, menus };
 }
-test('(0.6.937) the panel of the bar: the projects at the left, the conversations of the one of the page at the right, the open one chosen; tools under the pointer, none for « Tous les projets » and « Sans projet »', async t => {
+test('(0.6.937) the panel of the bar: the projects at the left, the conversations of the one of the page at the right, the open one chosen; tools under the pointer, none for « Tous les projets » and « Projet par défaut »', async t => {
   const { calls, open, rows } = fixture(t);
   const panel = open();
   assert.deepEqual(
     rows(panel, 'is-projects').map(row => [row.name, row.current, !!row.tool('Renommer'), !!row.tool('Supprimer')]),
     [
       ['Tous les projets', false, false, false],
-      ['Sans projet', false, false, false],
+      ['Projet par défaut', false, false, false],
       ['A project', true, true, true],
     ],
   );
@@ -215,10 +215,10 @@ test('a project pressed shows its conversations, the panel open; « Nouvelle con
   const { calls, open, rows, $ } = fixture(t);
   const panel = open();
   rows(panel, 'is-projects')
-    .find(row => row.name === 'Sans projet')
+    .find(row => row.name === 'Projet par défaut')
     .pick.onclick();
   assert.equal(panel.removed, undefined);
-  assert.equal(walk(panel).find(element => element.className === 'thread-title' && element.textContent.startsWith('Conversations')).textContent, 'Conversations de Sans projet');
+  assert.equal(walk(panel).find(element => element.className === 'thread-title' && element.textContent.startsWith('Conversations')).textContent, 'Conversations de Projet par défaut');
   assert.deepEqual([rows(panel, 'is-talks'), find(panel, 'thread-empty').hidden], [[], false]);
   assert.equal($('thread-project-name').textContent, 'A project');
   newTalk(panel).onclick();
@@ -229,11 +229,11 @@ test('a conversation not begun goes into the project where « Nouvelle conversat
   const { calls, open, rows, state, $ } = fixture(t, { conversationId: null, messages: [], historyItems: [] });
   const panel = open();
   rows(panel, 'is-projects')
-    .find(row => row.name === 'Sans projet')
+    .find(row => row.name === 'Projet par défaut')
     .pick.onclick();
   newTalk(panel).onclick();
   assert.equal(state.projectId, 'inbox');
-  assert.equal($('thread-project-name').textContent, 'Sans projet');
+  assert.equal($('thread-project-name').textContent, 'Projet par défaut');
   assert.deepEqual(calls, []);
 });
 test('a saved conversation is renamed or moved in the small window of its wheel: one request each, the open one renamed at once', async t => {
@@ -252,7 +252,7 @@ test('a saved conversation is renamed or moved in the small window of its wheel:
   assert.deepEqual(
     choices().map(choice => [find(choice, 'thread-row-name')?.textContent ?? find(choice, 'thread-row-name is-none').textContent, choice.attributes['aria-checked']]),
     [
-      ['Sans projet', 'false'],
+      ['Projet par défaut', 'false'],
       ['A project', 'true'],
     ],
   );
@@ -290,7 +290,7 @@ test('the conversation set aside during a work, moved from the panel or left wit
   await find(pop(), 'thread-pop-save').onclick();
   assert.equal(state.aside.projectId, 'inbox');
   assert.equal(state.projectId, 'project', 'the one shown stays in its project');
-  // Its project deleted (the server moves its conversations to « Sans projet »).
+  // Its project deleted (the server moves its conversations to « Projet par défaut »).
   state.aside.projectId = 'project';
   const panel = open();
   rows(panel, 'is-projects')
@@ -311,19 +311,19 @@ test('before a move, the small window says the numbers its takes will take, so t
     choose = name => walk(box).find(element => element.attributes?.role === 'radio' && walk(element).some(part => part.textContent === name)).onclick(),
     settled = () => new Promise(resolve => setTimeout(resolve, 0));
   assert.equal(line.hidden, true, 'nothing said while the project is its own');
-  choose('Sans projet');
+  choose('Projet par défaut');
   await settled();
   assert.deepEqual(calls.at(-1), ['takes/preview?conversation=current&project=inbox', undefined]);
-  assert.deepEqual([line.textContent, line.hidden], ['Ses 4 prises prendront les numéros 33 à 36 dans « Sans projet ».', false]);
+  assert.deepEqual([line.textContent, line.hidden], ['Ses 4 prises prendront les numéros 33 à 36 dans « Projet par défaut ».', false]);
   // One take; none; back in its own project: said, then nothing.
   state.preview = { count: 1, first: 12, last: 12 };
   choose('A project');
-  choose('Sans projet');
+  choose('Projet par défaut');
   await settled();
-  assert.equal(line.textContent, 'Sa prise prendra le numéro 12 dans « Sans projet ».');
+  assert.equal(line.textContent, 'Sa prise prendra le numéro 12 dans « Projet par défaut ».');
   state.preview = { count: 0, first: 12, last: 11 };
   choose('A project');
-  choose('Sans projet');
+  choose('Projet par défaut');
   await settled();
   assert.equal(line.hidden, true);
   choose('A project');
@@ -451,10 +451,10 @@ test('the date of a conversation in the panel: minutes, hours, « hier », then 
   assert.equal(shortDate('pas une date', now), '');
 });
 
-test('outside any project, the conversations are « Sans projet », whatever the stored name of their group', () => {
-  assert.equal(projectLabel({ id: 'inbox', name: 'Conversations' }), 'Sans projet');
+test('outside any project, the conversations are « Projet par défaut », whatever the stored name of their group', () => {
+  assert.equal(projectLabel({ id: 'inbox', name: 'Conversations' }), 'Projet par défaut');
   assert.equal(projectLabel({ id: 'p1', name: 'Clips de Noël' }), 'Clips de Noël');
-  assert.equal(projectLabel(undefined), 'Sans projet');
+  assert.equal(projectLabel(undefined), 'Projet par défaut');
 });
 
 test('the Pellicule keeps the current messages and draft', async () => {
@@ -782,7 +782,7 @@ test('a project is renamed in its line with its pencil (Entrée keeps it, Échap
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.deepEqual(calls, [['projects/save', { id: 'project', name: 'Alpha 2' }]]);
   assert.equal($('thread-project-name').textContent, 'Alpha 2');
-  // Its bin: the question in its line, then deleted; its conversations go to « Sans projet ».
+  // Its bin: the question in its line, then deleted; its conversations go to « Projet par défaut ».
   rows(panel, 'is-projects')
     .find(row => row.name === 'Alpha 2')
     .tool('Supprimer')
@@ -796,7 +796,7 @@ test('a project is renamed in its line with its pencil (Entrée keeps it, Échap
     ['inbox'],
   );
   assert.equal(state.projectId, 'inbox');
-  assert.equal($('thread-project-name').textContent, 'Sans projet');
+  assert.equal($('thread-project-name').textContent, 'Projet par défaut');
 });
 
 test('a renamed project keeps its place; the panel lists the projects the newest first', async t => {
@@ -826,7 +826,7 @@ test('a renamed project keeps its place; the panel lists the projects the newest
   // Without takes, the newest made first.
   assert.deepEqual(
     rows(panel, 'is-projects').map(row => row.name),
-    ['Tous les projets', 'Sans projet', 'Charlie', 'Bravo', 'Alpha 2'],
+    ['Tous les projets', 'Projet par défaut', 'Charlie', 'Bravo', 'Alpha 2'],
   );
 });
 

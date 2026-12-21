@@ -3915,9 +3915,9 @@ try {
       { within: 8000 },
     );
     // (0.6.937, maquette « la barre du haut ») The panel of the bar over the Archives: under the pastille, « Tous les
-    // projets » chosen at first, « Sans projet » hatched under it, every conversation at the right with its project.
+    // projets » chosen at first, « Projet par défaut » hatched under it, every conversation at the right with its project.
     await run(
-      'Archives : le panneau de la barre, « Tous les projets » choisi, « Sans projet » hachuré, toutes les conversations',
+      'Archives : le panneau de la barre, « Tous les projets » choisi, « Projet par défaut » hachuré, toutes les conversations',
       () => openPanel(),
       async () => {
         const seen = JSON.parse(
@@ -3971,7 +3971,7 @@ try {
           })()`),
         );
         if (!seen) return false;
-        if (seen.all <= 7 || seen.project !== 'Sans projet' || seen.title !== 'Conversations de Sans projet' || !seen.focus) {
+        if (seen.all <= 7 || seen.project !== 'Projet par défaut' || seen.title !== 'Conversations de Projet par défaut' || !seen.focus) {
           problems.push([step, 'état', JSON.stringify(seen)]);
           return false;
         }
@@ -4192,7 +4192,7 @@ try {
     // (0.6.906, Léo le 13/12 : « vas-y, virtualise ») The Prises of the Studio with the takes of the planche: only the
     // rows near the screen are in the page, the room of the others kept (the block scrolls as far as before); scrolled
     // to their middle, the takes there are drawn, two to a row, from the top of the block to its foot.
-    // The planche is in « Sans projet »: put in hand for this step, the project of the steps before back after it.
+    // The planche is in « Projet par défaut »: put in hand for this step, the project of the steps before back after it.
     let takesSeen = '';
     const TILE = `document.querySelector('#bobine-view .montage-grid > .montage-take')`,
       inHand = () => js(`document.getElementById('thread-project-name')?.textContent.trim() ?? ''`),
@@ -4211,7 +4211,7 @@ try {
     await run(
       'Prises du Studio : des centaines de prises, seules les rangées proches dans la page',
       async () => {
-        return project('Sans projet');
+        return project('Projet par défaut');
       },
       async () => {
         // (The block is drawn again once the takes of the project are read, at its top: scrolled to its middle as often
@@ -10689,17 +10689,17 @@ try {
     js(`document.querySelector('${line('kinds', 'video')}')?.getAttribute('aria-checked') === 'true'
       && document.querySelector('${line('kinds', 'all')}')?.getAttribute('aria-checked') === 'false'
       && !document.getElementById('library-reset').hidden`), { soon: true });
-  // (0.6.937) In the panel of the bar: « Sans projet » pressed there.
-  await run('projet dans les Archives', () => projectInPanel('Sans projet'), () =>
+  // (0.6.937) In the panel of the bar: « Projet par défaut » pressed there.
+  await run('projet dans les Archives', () => projectInPanel('Projet par défaut'), () =>
     js(`document.body.dataset.view === 'library'
-      && document.getElementById('library-project-name').textContent === 'Sans projet'
+      && document.getElementById('library-project-name').textContent === 'Projet par défaut'
 `), { soon: true });
   // (0.6.937) « Nouvelle conversation » of the panel over the Archives: the Chat, in the project chosen there (the logo
   // did it, before it left the bar).
   await run('nouvelle conversation du projet des Archives', () => newTalk(), () =>
     js(`document.body.dataset.view === 'chat' && !!document.querySelector('#window-bar .bar-tab.is-open')
       && !document.getElementById('conversation-title').hidden
-      && document.getElementById('thread-project-name').textContent === 'Sans projet'`), { soon: true });
+      && document.getElementById('thread-project-name').textContent === 'Projet par défaut'`), { soon: true });
   // (0.6.510, maquette « du Chat à la Bobine »; 0.6.553, the mock-up of 1/12, f1) A film asked in the Chat goes
   // to the Bobine at once: a new bobine, its three plans laid in takes lit by Moodix AI, what it said of it over the
   // field, « ‹ Chat » to go back; « Créer » waits. Back in the Chat, a receipt of one line says where the bobine is
@@ -10811,7 +10811,7 @@ try {
         return document.body.dataset.view === 'chat' && !!receipt && !document.querySelector('#messages .film-card') &&
           receipt.querySelector('.proposal-title').textContent === 'Film · Dans la Bobine' &&
           receipt.querySelector('.proposal-status').textContent === '3 prises à créer' &&
-          where.startsWith('Sans projet › ') && where.endsWith(' · 3 plans · 30 s') &&
+          where.startsWith('Projet par défaut › ') && where.endsWith(' · 3 plans · 30 s') &&
           receipt.closest('article').querySelector('.message-body').textContent.trim() ===
             ${JSON.stringify(filmSaid)} &&
           receipt.querySelector('.film-go').textContent === 'Ouvrir la bobine' && box.right <= innerWidth && box.bottom <= innerHeight;

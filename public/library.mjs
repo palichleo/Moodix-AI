@@ -551,9 +551,9 @@ export function setupLibrary({
   // their pictures are not loaded again. (0.6.598) The last seen at the end: those out of the page beyond KEPT go.
   const cards = new Map();
   const projects = () => (state.projects?.length ? state.projects : [{ id: 'inbox', name: 'Conversations' }]);
-  // Outside any project: « Sans projet » (0.6.0), whatever the stored name of the group.
+  // Outside any project: « Projet par défaut » (0.6.0), whatever the stored name of the group.
   const projectName = id =>
-    (id || 'inbox') === 'inbox' ? 'Sans projet' : (projects().find(project => project.id === id)?.name ?? 'Sans projet');
+    (id || 'inbox') === 'inbox' ? 'Projet par défaut' : (projects().find(project => project.id === id)?.name ?? 'Projet par défaut');
   const titleOf = id =>
     (state.historyItems || []).find(item => item.id === id)?.title ?? (id === state.conversationId ? 'Nouvelle conversation' : 'Conversation');
 
@@ -738,7 +738,7 @@ export function setupLibrary({
     search.focus?.();
   };
   /**
-   * The projects in the order of the line above the sheet: « Sans projet » first, then the one with the newest take,
+   * The projects in the order of the line above the sheet: « Projet par défaut » first, then the one with the newest take,
    * down to those without any (the newest made first).
    */
   function projectOrder() {

@@ -69,7 +69,7 @@ test('a creation is of its media type, or of what its file says; (0.6.625) the f
   const runs = [
     { id: 'a', projectId: 'p1', conversationId: 'c1' },
     { id: 'b', projectId: 'inbox', conversationId: 'c2', mediaType: 'video' },
-    // Without a project: « Sans projet » (0.6.0).
+    // Without a project: « Projet par défaut » (0.6.0).
     { id: 'c', conversationId: 'c3', mediaType: 'audio' },
   ];
   // What the panel reads of each: its project and its kind.

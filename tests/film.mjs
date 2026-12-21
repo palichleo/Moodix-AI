@@ -107,7 +107,7 @@ test('the receipt says where its bobine is at, and opens it again; gone, its but
     host,
     node,
     data,
-    projectName: id => (id === 'p1' ? 'Space' : 'Sans projet'),
+    projectName: id => (id === 'p1' ? 'Space' : 'Projet par défaut'),
     making: () => step,
     read: async () => {
       reads++;

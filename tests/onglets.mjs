@@ -98,7 +98,7 @@ test('un onglet dit le nom de sa conversation, et « Projet / Conversation » da
   assert.equal(nomDe({ id: null }, historique), NOUVELLE);
   assert.equal(nomDe({ id: 'perdue' }, historique), NOUVELLE);
   assert.equal(bulleDe({ projet: 'p1' }, 'Astronaute', projets), 'Space / Astronaute');
-  assert.equal(bulleDe({ projet: 'inbox' }, NOUVELLE, projets), 'Sans projet / Nouvelle conversation');
+  assert.equal(bulleDe({ projet: 'inbox' }, NOUVELLE, projets), 'Projet par défaut / Nouvelle conversation');
 });
 
 test('ce qui sort : le rond cache la vignette ; quand Moodix AI attend, rien ne tourne, le carré ivoire ; ambre pour une prise ratée', () => {

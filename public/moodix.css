@@ -27553,7 +27553,7 @@ body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='ope
   outline: 2px solid #eee8de;
   outline-offset: 2px;
 }
-/* La vignette d'un projet : sa dernière prise ; « Sans projet » hachuré ; « Tous les projets » une grille. */
+/* La vignette d'un projet : sa dernière prise ; « Projet par défaut » hachuré ; « Tous les projets » une grille. */
 .thread-picture {
   flex: none;
   display: grid;
@@ -27926,7 +27926,7 @@ body:not([data-view='studio'], [data-view='library'], [data-take]) #top #top-age
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* « Sans projet » en italique : Jost n'a pas d'italique dans Moodix, le navigateur la penche. */
+/* « Projet par défaut » en italique : Jost n'a pas d'italique dans Moodix, le navigateur la penche. */
 .thread-row-name.is-none {
   color: #cfcac2;
   font-style: italic;

@@ -120,7 +120,7 @@
 "projet-introuvable" = "Projet introuvable."
 "limite-projets" = "La limite de projets est atteinte."
 "projet-conversations-garde" = "Le projet Conversations ne peut pas être supprimé."
-"sans-projet-garde" = "« Sans projet » ne peut pas être supprimé."
+"sans-projet-garde" = "« Projet par défaut » ne peut pas être supprimé."
 "confirmer-suppression-projet" = "Confirmez la suppression du projet."
 "galerie-id-invalide" = "Identifiant de galerie invalide."
 "galerie-entree-invalide" = "Entrée de galerie invalide."

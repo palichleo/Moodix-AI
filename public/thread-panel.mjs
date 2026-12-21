@@ -47,7 +47,7 @@ export function setupThreadPanel({ node, icon, host, view = globalThis }) {
     };
     return element;
   }
-  /** La petite image d'une rangée : une prise, les hachures de « Sans projet », la grille de « Tous les projets ». */
+  /** La petite image d'une rangée : une prise, les hachures de « Projet par défaut », la grille de « Tous les projets ». */
   function picture(kind, url, cls = 'thread-picture') {
     const box = node('span', cls + (kind === 'none' ? ' is-none' : kind === 'all' ? ' is-all' : ''));
     box.setAttribute('aria-hidden', 'true');
@@ -93,7 +93,7 @@ export function setupThreadPanel({ node, icon, host, view = globalThis }) {
   const found = (text, query) => !query || plain(text).includes(plain(query).trim());
 
   // ------------------------------------------------------------------------------------------------ les rangées
-  /** Une rangée de projet : son image, son nom, son nombre ; le crayon et la corbeille, sauf « Tous » et « Sans projet ». */
+  /** Une rangée de projet : son image, son nom, son nombre ; le crayon et la corbeille, sauf « Tous » et « Projet par défaut ». */
   function projectRow(project) {
     const key = 'p:' + project.id,
       row = node('div', 'thread-row is-project');
@@ -273,7 +273,7 @@ export function setupThreadPanel({ node, icon, host, view = globalThis }) {
       const row = node('div', 'thread-row is-project is-active');
       row.dataset.key = 'new-project';
       row.append(fieldRow(null));
-      // Sous « Sans projet », où viennent les projets du plus récent au plus ancien.
+      // Sous « Projet par défaut », où viennent les projets du plus récent au plus ancien.
       rows.splice(Math.min(2, rows.length), 0, row);
     }
     lists.projects.replaceChildren(...rows);

@@ -542,7 +542,7 @@ function rememberConversation(id) {
     if (id) localStorage.setItem(LAST_CONVERSATION, id);
     else localStorage.removeItem(LAST_CONVERSATION);
   } catch {
-    // Without the browser's storage, the next launch is in « Sans projet ».
+    // Without the browser's storage, the next launch is in « Projet par défaut ».
   }
 }
 /**
@@ -556,7 +556,7 @@ function welcomeInLastProject() {
   try {
     id = localStorage.getItem(LAST_CONVERSATION);
   } catch {
-    // Unreadable: « Sans projet ».
+    // Unreadable: « Projet par défaut ».
   }
   const project = state.historyItems.find(item => item.id === id)?.projectId;
   if (project && state.projects?.some(item => item.id === project)) state.projectId = project;
@@ -1255,7 +1255,7 @@ function restoreSession(saved) {
   setConversationTitle(saved.title || UNTITLED);
   const restored = state.historyItems.find(item => item.id === state.conversationId),
     // (0.6.293) Not kept yet (a new conversation, or without the history), it is in no list: the project the
-    // page before had it in, when it is still one. It came back in « Sans projet », its « #ref » read there.
+    // page before had it in, when it is still one. It came back in « Projet par défaut », its « #ref » read there.
     former = saved.projectId === 'inbox' || state.projects?.some(project => project.id === saved.projectId);
   state.projectId = restored?.projectId || (former ? saved.projectId : 'inbox');
   state.view = 'chat';
@@ -3735,7 +3735,7 @@ async function proposeInStudio(proposal, abort) {
 // they wait for and where their bobine is at.
 const filmsShown = new Set();
 const projectNamed = id =>
-  !id || id === 'inbox' ? 'Sans projet' : (state.projects || []).find(entry => entry.id === id)?.name || 'Sans projet';
+  !id || id === 'inbox' ? 'Projet par défaut' : (state.projects || []).find(entry => entry.id === id)?.name || 'Projet par défaut';
 /** The name of the new bobine of a film: the name of its conversation (his answer of 28/11). */
 const filmName = talkId => titleOf(talkId) || 'Film';
 /** What the cards of the films say again, without a request: their names, what they wait for (updateControls). */
@@ -5608,7 +5608,7 @@ const assetsUI = setupAssets({
     const item = (state.historyItems || []).find(entry => entry.id === record.conversationId);
     if (!item && record.conversationId !== state.conversationId) return null;
     const projectId = item?.projectId || state.projectId || 'inbox',
-      project = projectId === 'inbox' ? 'Sans projet' : (state.projects || []).find(entry => entry.id === projectId)?.name || 'Sans projet';
+      project = projectId === 'inbox' ? 'Projet par défaut' : (state.projects || []).find(entry => entry.id === projectId)?.name || 'Projet par défaut';
     // (0.6.611) Its parts apart too: the window of a take writes them each in its colour.
     return {
       conversation: project + ' / ' + (item?.title || 'Nouvelle conversation'),
