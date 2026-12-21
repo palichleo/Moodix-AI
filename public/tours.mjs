@@ -309,6 +309,11 @@ export async function tourParLeServeur(t) {
         }
         return;
       }
+      case 'livres':
+        // (21/12) Des messages écrits pendant la réponse partent au modèle : ils rejoignent la conversation, au-dessus
+        // de ce que Moodix écrit ensuite.
+        ui.livres?.({ view, talkId, arrivees: evenement.arrivees ?? [] });
+        return;
       case 'suite':
         // After a creation, the line its card left (what its routing says, a model that does not see images).
         view.note.textContent = noteDeCreation ?? evenement.note;
@@ -545,6 +550,9 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
         view.note.textContent = evenement.note;
         view = ui.assistantMessage(view);
         output = reasoning = '';
+        return;
+      case 'livres':
+        ui.livres?.({ view, talkId: conversationId, arrivees: evenement.arrivees ?? [] });
         return;
       case 'appel':
         view.thought?.end();

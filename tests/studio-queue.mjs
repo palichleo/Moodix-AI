@@ -293,6 +293,8 @@ async function chatOfPage() {
       piece('function workHeld(', /(?=\nfunction beginWork\()/),
       piece('function sendAfterDictation() {', /\n\}\r?\n/),
       piece('async function sendMessage(event) {', /\n\}\r?\n/),
+      // (21/12) Whether a message may wait at the server (written while Moodix AI answers here).
+      piece('function peutAttendre() {', /\n\}\r?\n/),
       // (0.6.514) Entrée in the box.
       piece("$('prompt').onkeydown = event => {", /\n\};\r?\n/),
       piece("$('cancel').onclick = () => {", /\n\};\r?\n/),

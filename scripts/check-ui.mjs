@@ -1202,6 +1202,10 @@ try {
    */
   const tours = new Map();
   let toursMade = 0;
+  // (21/12) The messages written while an imitated turn answers: they wait (rust/ARCHITECTURE.md § 7, la boîte
+  // d'arrivée), are changed or withdrawn by the page, and leave at the next answer of the model (`livres`).
+  const attentes = [];
+  let attentesFaites = 0;
   async function development(route, body) {
     const { token } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json(),
       response = await fetch(app.url + '/api/' + route, {
@@ -1247,6 +1251,20 @@ try {
       await etat('contexte');
       for (;;) {
         await etat('modele');
+        // (21/12) The answer held while the step writes beside it; then what waits leaves first, as the turn of the
+        // server delivers it before the model answers.
+        const porte = simulated?.retenir;
+        if (porte) {
+          simulated.retenir = null;
+          await porte;
+        }
+        const partis = attentes.filter(attente => attente.conversationId === conversationId);
+        if (partis.length) {
+          attentes.splice(0, attentes.length, ...attentes.filter(attente => attente.conversationId !== conversationId));
+          messages.push(...partis.map(attente => attente.message));
+          await save(true);
+          await say({ quoi: 'livres', arrivees: partis });
+        }
         const reply = simulated?.replies.shift() ?? simulated?.silence ?? 'data: [DONE]\n\n',
           chunks = reply.split('\n\n').map(frame => frame.replace(/^data: /, '')).filter(frame => frame && frame !== '[DONE]').map(frame => JSON.parse(frame));
         let words = '',
@@ -1335,9 +1353,33 @@ try {
       send('Fetch.fulfillRequest', { requestId, responseCode: code, responseHeaders: [{ name: 'Content-Type', value: 'application/json; charset=utf-8' }], body: Buffer.from(body).toString('base64') });
     const path = new URL(request.url).pathname,
       body = request.postData ? JSON.parse(request.postData) : null;
+    // (21/12) Written while a turn of its conversation answers: it waits.
+    if (request.method === 'POST' && path === '/api/tours' && [...tours.values()].some(tour => tour.conversationId === body.conversationId)) {
+      const attente = { id: ++attentesFaites, conversationId: body.conversationId, message: body.message, deposeLe: '' };
+      attentes.push(attente);
+      await answer(JSON.stringify({ enAttente: attente }), 202);
+      return true;
+    }
+    const [, numero, geste] = path.match(/^\/api\/arrivees\/(\d+)\/(modifier|retirer)$/) ?? [];
+    if (numero) {
+      const attente = attentes.find(a => a.id === Number(numero));
+      if (!attente) {
+        await answer('{"error":"Ce message est déjà parti à Moodix AI.","code":"arrivee-deja-partie"}', 409);
+        return true;
+      }
+      if (geste === 'retirer') attentes.splice(attentes.indexOf(attente), 1);
+      else attente.message = body.message;
+      await answer(JSON.stringify(geste === 'retirer' ? { retire: attente.id } : { arrivee: attente }), 200);
+      return true;
+    }
+    if (request.method === 'GET' && path === '/api/arrivees') {
+      const conversation = new URL(request.url).searchParams.get('conversation');
+      await answer(JSON.stringify({ arrivees: attentes.filter(a => a.conversationId === conversation) }), 200);
+      return true;
+    }
     if (request.method === 'POST' && path === '/api/tours') {
       const id = 'tour-verif-' + ++toursMade;
-      tours.set(id, { answer: null });
+      tours.set(id, { answer: null, conversationId: body.conversationId });
       await answer(JSON.stringify({ id, conversationId: body.conversationId, etat: 'recu', texte: '', raisonnement: '', note: '', attente: null, creation: null, fin: null }), 202);
       void imitateTour(id, body);
       return true;
@@ -1383,7 +1425,7 @@ try {
         );
       }
       if (!simulated) return await send('Fetch.continueRequest', { requestId });
-      if (responseStatusCode === undefined && /\/api\/tours(\/|\?|$)/.test(request.url))
+      if (responseStatusCode === undefined && /\/api\/(tours|arrivees)(\/|\?|$)/.test(request.url))
         return (await pausedTour({ requestId, request })) || (await send('Fetch.continueRequest', { requestId }));
       if (responseStatusCode !== undefined) {
         const { body, base64Encoded } = await send('Fetch.getResponseBody', { requestId });
@@ -1949,6 +1991,118 @@ try {
   /**
    * (21/12, les onglets en haut, étape 2) Many tabs at the sizes of the screens (the page reloaded: last of all).
    */
+  /**
+   * (21/12, maquette « Moodix 2 », écran 3) Written while Moodix AI answers here, a message waits above the box (« EN
+   * ATTENTE », its text on one line, Modifier, Retirer), above the zone of approvals; changed in place, withdrawn, then
+   * gone with the next answer of the model, into the conversation above what Moodix writes next. The model is imitated.
+   */
+  async function messageEnAttente() {
+    // (The tools of the Studio are answered by the steps that lay it out meanwhile: not the requests of this turn.)
+    const disposee = laidOut;
+    laidOut = false;
+    let ouvrir,
+      faux = [];
+    simulated = {
+      retenir: new Promise(resolve => (ouvrir = resolve)),
+      replies: [stream([{ choices: [{ delta: { content: 'Voici le phare, avec la mer.' } }] }, { choices: [{ delta: {}, finish_reason: 'stop' }] }])],
+      silence: stream([{ choices: [{ delta: {}, finish_reason: 'stop' }] }]),
+    };
+    await send('Fetch.enable', {
+      patterns: [
+        { urlPattern: '*/api/tours*', requestStage: 'Request' },
+        { urlPattern: '*/api/arrivees*', requestStage: 'Request' },
+        { urlPattern: '*/api/status*', requestStage: 'Response' },
+      ],
+    });
+    const ecrire = texte =>
+      js(`(() => { const p = document.getElementById('prompt'); p.value = ${JSON.stringify(texte)}; p.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    const entree = () => js(`document.getElementById('chat-form').requestSubmit()`);
+    await run(
+      'message en attente : écrit pendant la réponse, sa pastille au-dessus de la saisie',
+      async () => {
+        await newTalkIn('Default project');
+        await wait(400);
+        await ecrire('Dessine un phare.');
+        if (!(await click('#send'))) return false;
+        await until(() => js(`document.documentElement.dataset.generating === 'true'`), 5000);
+        await ecrire("Ajoute aussi l'AVIF si c'est simple");
+        await entree();
+        await wait(300);
+        await ecrire('Et un bateau.');
+        await entree();
+        return true;
+      },
+      async () => {
+        const wrong = await js(`(() => {
+          const zone = document.getElementById('arrivees'), lignes = [...zone.querySelectorAll('.arrivee')],
+            ask = document.getElementById('agent-ask'), form = document.getElementById('chat-form');
+          const premiere = lignes[0], texte = premiere?.querySelector('.arrivee-texte'), faux = [];
+          const voir = (nom, vrai) => vrai || faux.push(nom);
+          voir('montrée', !zone.hidden && lignes.length === 2);
+          voir('étiquette', premiere?.querySelector('.arrivee-etiquette')?.textContent === 'EN ATTENTE');
+          // Not cut here: no bubble saying it again (wholeWhenCut).
+          voir('texte', texte?.textContent === "Ajoute aussi l'AVIF si c'est simple" && !texte.dataset.tip);
+          voir('une ligne coupée', texte && getComputedStyle(texte).textOverflow === 'ellipsis' && getComputedStyle(texte).whiteSpace === 'nowrap');
+          voir('pointillés', premiere && getComputedStyle(premiere).borderTopStyle === 'dashed');
+          // Icons alone: their name in their bubble (help-tips.mjs takes the title).
+          voir('boutons', [...(premiere?.querySelectorAll('button') ?? [])].map(b => b.getAttribute('aria-label') + '|' + (b.dataset.tip || b.title)).join() === 'Modifier|Modifier,Retirer|Retirer');
+          // Above the zone of approvals, which stays against the box; the box emptied; nothing scrolls.
+          voir('au-dessus des accords', zone.nextElementSibling === ask && ask.nextElementSibling === form);
+          voir('au-dessus de la saisie', zone.getBoundingClientRect().bottom <= form.getBoundingClientRect().top + 1);
+          voir('saisie vidée', document.getElementById('prompt').value === '');
+          voir('rien ne défile', document.documentElement.scrollHeight <= innerHeight);
+          return faux;
+        })()`);
+        faux = wrong ?? [];
+        return Array.isArray(wrong) && wrong.length === 0;
+      },
+      { within: 8000 },
+    );
+    // What was still wrong when the step gave up (its checks are asked again until it holds).
+    if (!results.at(-1)?.[1] && faux.length) problems.push(['message en attente', 'détail', faux.join(', ')]);
+    await run(
+      'message en attente : modifié sur place, puis l’autre retiré',
+      async () => {
+        await js(`document.querySelector('#arrivees .arrivee .arrivee-modifier').click()`);
+        await wait(200);
+        await js(`(() => { const champ = document.querySelector('#arrivees .arrivee-champ'); champ.value = "Ajoute aussi l'AVIF."; champ.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()`);
+        await wait(400);
+        await js(`document.querySelectorAll('#arrivees .arrivee')[1]?.querySelector('.arrivee-retirer').click()`);
+        return true;
+      },
+      () =>
+        js(`(() => {
+          const lignes = [...document.querySelectorAll('#arrivees .arrivee')];
+          return lignes.length === 1 && lignes[0].querySelector('.arrivee-texte')?.textContent === "Ajoute aussi l'AVIF.";
+        })()`),
+      { within: 5000 },
+    );
+    await run(
+      'message en attente : parti avec la réponse suivante, dans la conversation au-dessus d’elle',
+      async () => {
+        ouvrir();
+        return true;
+      },
+      () =>
+        js(`(() => {
+          const zone = document.getElementById('arrivees'),
+            messages = [...document.querySelectorAll('#messages > article.message')],
+            dits = messages.map(m => (m.classList.contains('user') ? 'vous:' : 'moodix:') + m.textContent.replace(/\\s+/g, ' ').trim().slice(0, 40));
+          const vous = messages.filter(m => m.classList.contains('user')).map(m => m.textContent.replace(/\\s+/g, ' ').trim());
+          const dernierVous = messages.findLastIndex(m => m.classList.contains('user')),
+            dernierMoodix = messages.findLastIndex(m => !m.classList.contains('user'));
+          return zone.hidden && document.documentElement.dataset.generating !== 'true' &&
+            vous.some(t => t.includes('Dessine un phare.')) && vous.some(t => t.includes("Ajoute aussi l'AVIF.")) &&
+            !vous.some(t => t.includes('Et un bateau.')) && dernierVous < dernierMoodix &&
+            messages[dernierMoodix].textContent.includes('Voici le phare, avec la mer.');
+        })()`),
+      { within: 8000 },
+    );
+    simulated = null;
+    await send('Fetch.disable');
+    laidOut = disposee;
+  }
+
   async function manyTabs() {
     const viewport = (width, height) =>
       send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
@@ -11762,6 +11916,8 @@ try {
   await studioRetours();
   // (0.6.874) His captures of 12/12: the way back of the bobine to an empty Studio, and the two empty screens alike.
   await emptyScreens();
+  // (21/12) A message written while Moodix AI answers waits, is changed, withdrawn, then leaves.
+  await messageEnAttente();
   await send('Fetch.disable');
   laidOut = false;
   // (0.6.800) The settings save themselves: looked at before Moodix is left without a LLM. Each setting changed there

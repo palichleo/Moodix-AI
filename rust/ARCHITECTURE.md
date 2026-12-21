@@ -301,6 +301,12 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   lui, avec le message suivant. `GET /api/arrivees?conversation=`, `POST /api/arrivees/{id}/modifier`
   `{conversationId, message}` et `/retirer` `{conversationId}` ; parti : `arrivee-deja-partie` (409). Au lancement,
   un message pris mais jamais écrit redevient en attente. Pensée pour servir aussi aux sous-agents (`origine`).
+  La page (`public/arrivees.mjs`, maquette « Moodix 2 » écran 3) : écrit pendant que le serveur répond dans la
+  conversation montrée (texte seul, rien n'y étant proposé), le message part aussitôt et sa pastille « EN ATTENTE »
+  se pose au-dessus de la zone des accords (qui reste collée à la saisie) : son texte sur une ligne, Modifier (sur
+  place : Entrée garde, Échap annule) et Retirer. `livres` : la pastille s'en va, le message rejoint la conversation
+  au-dessus du bloc qui suit. Une réponse finie avec des messages en attente : la page suit celle qu'ils lancent
+  (`suivreLaSuite`, `followServerTurn`). Contrôle d'interface : `messageEnAttente` (réponse imitée).
 
 Ce que l'étape 6 a décidé en le codant (`moodix-boucle`, `routes/tours.rs`) :
 - `POST /api/tours` reçoit `{conversationId, project, message, copies, screen, lookedBefore, inStudio, thinking,

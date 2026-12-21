@@ -178,6 +178,9 @@ async function settingsUI({
     panneauDuPlan: ({ node }) => ({ element: node('ol', 'chat-plan'), montrer() {}, retirer() {}, suivre() {} }),
     // (20/12) The agent: its zone of approval and its Workspace chip (accords.mjs, workspace.mjs): nothing of these tests.
     zoneDAccord: () => ({ montrer() {}, retirer() {}, suivre() {} }),
+    // (21/12) The messages written during an answer, waiting (arrivees.mjs): nothing of these tests.
+    pastillesEnAttente: () => ({ charger: async () => {}, ajouter() {}, partis: () => [], tousPartis: () => [], de: () => [], suivre() {} }),
+    texteEnAttente: () => '',
     setupWorkspace: () => ({ lire: async () => {}, vue: () => null, fermer() {} }),
     // (21/12) The tabs of the bar of the window (barre-onglets.mjs): nothing of these tests.
     // (21/12) Moodix AI, the ball (boule.mjs): nothing of these tests.

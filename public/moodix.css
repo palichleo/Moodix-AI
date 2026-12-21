@@ -28609,6 +28609,75 @@ body:not([data-view='studio'], [data-view='library'], [data-take]) #top #top-age
 .agent-ask[hidden] {
   display: none;
 }
+/* (21/12, maquette « Moodix 2 », écran 3) Les messages écrits pendant une réponse, en attente (arrivees.mjs) : au-dessus
+   de la saisie et de la zone des accords, à droite, en pointillés ; le texte sur une ligne, Modifier et Retirer. */
+.arrivees {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  margin: 0 0 10px;
+}
+.arrivees[hidden] {
+  display: none;
+}
+.arrivee {
+  box-sizing: border-box;
+  max-width: min(440px, 100%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 8px 9px 14px;
+  background: rgba(36, 33, 30, 0.6);
+  border: 1px dashed rgba(255, 255, 255, 0.15);
+  color: #a9a6a0;
+  font: 400 14px/1.5 var(--font-ui);
+}
+.arrivee-etiquette {
+  flex: none;
+  font-size: 12px;
+  letter-spacing: 2px;
+  color: #77736c;
+}
+.arrivee-texte {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #cfccc6;
+}
+.arrivee-champ {
+  flex: 1;
+  min-width: 12em;
+  border: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.15);
+  background: none;
+  color: #cfccc6;
+  font: inherit;
+  outline: none;
+}
+.arrivee-bouton {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  background: none;
+  color: #8f8b84;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.arrivee-bouton svg {
+  width: 13px;
+  height: 13px;
+}
+.arrivee-bouton:is(:hover, :focus-visible):enabled {
+  color: #cfccc6;
+}
+.arrivee-bouton:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
 .agent-ask-head {
   display: flex;
   align-items: center;

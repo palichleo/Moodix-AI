@@ -57,6 +57,7 @@ import { computeNames, linesThatHold, listPage, localLine } from './llm-lines.mj
 import { setupLlmAdd } from './llm-add.mjs';
 import { setupModelChoice, thinkingLevel } from './model-choice.mjs';
 import { zoneDAccord } from './accords.mjs';
+import { pastillesEnAttente, texteDe as texteEnAttente } from './arrivees.mjs';
 import { setupWindowBar } from './fenetre.mjs';
 import { setupTabs } from './barre-onglets.mjs';
 import { setupWorkspace } from './workspace.mjs';
@@ -922,6 +923,8 @@ async function loadConversation(id, { behind = false } = {}) {
       draft = left ?? { text: asked?.text ?? '', images: asked?.images ?? [], videos: asked?.videos ?? [] };
     state.conversationId = id;
     rememberConversation(id);
+    // (21/12) Ses messages écrits pendant une réponse, encore en attente au serveur.
+    void state.arrivees?.charger(id);
     // The revision read (0.6.103): its saves go on from it, refused if another tab wrote it since.
     (state.revisions ??= new Map()).set(id, record.revision);
     state.conversationInstructions = record.instructions || '';
@@ -1370,6 +1373,7 @@ function updateControls() {
   // (20/12) L'agent : la demande d'accord suit la conversation montrée, la puce Workspace le projet montré (et la
   // marque du service, le modèle choisi).
   state.agentAsk?.suivre();
+  state.arrivees?.suivre();
   state.plan?.suivre();
   state.workspace?.peindre?.();
   if (state.workspace && state.agentReadFor !== (state.projectId || 'inbox')) {
@@ -4608,6 +4612,9 @@ async function sendMessage(event) {
     return event.submitter === $('send') ? sendAfterDictation() : undefined;
   // One work at a time (0.6.81): written in another conversation, the message waits for its end.
   if (state.work && !shownHere(state.work.conversationId)) return notice(workHeld());
+  // (21/12) Écrit pendant que Moodix AI répond ici : le message attend au serveur (« EN ATTENTE ») et part avant sa
+  // prochaine réponse, même en plein travail. Le texte seul : une image ou une vidéo attend la fin de la réponse.
+  if (answer === null && peutAttendre()) return void mettreEnAttente();
   if (answer === null ? $('send').disabled : state.sendHeld) {
     // (0.6.466, B3) Written while a creation is made here (a take, the queue of the Studio): the message waits, and
     // Entrée says why. It said nothing.
@@ -4837,7 +4844,71 @@ async function sendMessage(event) {
     if (shownHere(talkId)) $('prompt').focus();
     // Answered: its name in a few words, asked beside it (the pictures still in their copies here).
     if (complete) void nameConversation(history, answered);
+    // (21/12) Des messages restés en attente : la réponse qu'ils lancent au serveur est suivie ici.
+    if (state.arrivees?.de(answered).length) void suivreLaSuite(answered);
   }
+}
+
+/** (21/12) Un message peut-il attendre au serveur ? Moodix AI répond ici (le serveur conduit), rien n'est proposé. */
+function peutAttendre() {
+  const ici = state.conversationId;
+  return Boolean(
+    ici &&
+      state.generating &&
+      state.serverTurns?.has(ici) &&
+      !state.studio?.proposing?.() &&
+      !state.studio?.queueHolds?.() &&
+      $('prompt').value.trim() &&
+      !state.images.length &&
+      !state.videos.length,
+  );
+}
+
+/** (21/12) Le message de la saisie mis en attente au serveur : sa pastille au-dessus de la saisie, la saisie vidée. */
+async function mettreEnAttente() {
+  const talkId = state.conversationId,
+    text = $('prompt').value.trim();
+  let lu;
+  try {
+    lu = await (
+      await api('tours', {
+        conversationId: talkId,
+        project: holderOf(talkId).projectId || state.projectId || 'inbox',
+        message: { role: 'user', content: text },
+        thinking: thinkingLevel(state.thinking),
+        instructions: state.conversationInstructions ?? '',
+      })
+    ).json();
+  } catch (error) {
+    return notice(error.message);
+  }
+  if ($('prompt').value.trim() === text) $('prompt').value = '';
+  resizePrompt();
+  if (lu?.enAttente) state.arrivees.ajouter(lu.enAttente);
+  // La réponse a fini entre-temps : ce message en commence une, suivie comme celles que des messages en attente
+  // relancent.
+  else if (lu?.id) {
+    state.arrivees.ajouter({ id: `tour-${lu.id}`, conversationId: talkId, message: { role: 'user', content: text } });
+    if (!state.generating) void suivreLaSuite(talkId);
+  }
+  updateControls();
+}
+
+/**
+ * (21/12) Une réponse finie avec des messages en attente : le serveur en lance une nouvelle avec eux. Ils quittent leur
+ * pastille et rejoignent la conversation, et la réponse est suivie ici. Arrêtée ou en échec, rien n'est relancé : ils
+ * attendent encore.
+ */
+async function suivreLaSuite(talkId) {
+  let live = null;
+  for (let essai = 0; essai < 10 && !live; essai++) {
+    live = await tourVivant(api, talkId);
+    if (!live) await new Promise(fin => setTimeout(fin, 200));
+  }
+  if (!live) return void state.arrivees.charger(talkId);
+  const partis = state.arrivees.tousPartis(talkId);
+  if (shownHere(talkId)) for (const arrivee of partis) userMessage(texteEnAttente(arrivee.message), [], []);
+  await followServerTurn(talkId, live);
 }
 
 /** The verbs of a creation (lib/tasks.json): those the Studio takes are said with a turn. */
@@ -4958,6 +5029,16 @@ const toursUI = {
   // `tourId` pendant qu'elle se fait, retiré à sa fin (`taches` vide).
   plan: ({ tourId, talkId, taches }) =>
     taches?.length ? state.plan?.montrer({ tourId, talkId, taches }) : state.plan?.retirer(tourId),
+  // (21/12) Des messages en attente partis au modèle pendant la réponse : leur pastille s'en va, et ils rejoignent la
+  // conversation au-dessus du bloc que Moodix écrit ensuite.
+  livres: ({ view, talkId, arrivees }) => {
+    state.arrivees?.partis(arrivees.map(arrivee => arrivee.id));
+    if (!shownHere(talkId)) return;
+    for (const arrivee of arrivees) {
+      const article = userMessage(texteEnAttente(arrivee.message), [], []);
+      if (view?.article?.isConnected) view.article.before(article);
+    }
+  },
   /**
    * A step of the application itself in a turn (the image of a character, then the replacement with it), shown as
    * a new take. The server leads the turn and reports any failure.
@@ -6880,6 +6961,16 @@ state.agentAsk = zoneDAccord({
   racine: $('agent-ask'),
   node,
   repondre: (tourId, id, choix) => api(`tours/${tourId}/reponse`, { accord: { id, choix } }),
+  montree: talkId => shownHere(talkId),
+  notice,
+});
+// (21/12, maquette « Moodix 2 », écran 3) Les messages écrits pendant une réponse, en attente au serveur
+// (arrivees.mjs) : au-dessus de la zone des accords, qui reste collée à la saisie.
+state.arrivees = pastillesEnAttente({
+  racine: $('arrivees'),
+  node,
+  icone: icon,
+  api,
   montree: talkId => shownHere(talkId),
   notice,
 });
