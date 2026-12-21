@@ -21,6 +21,7 @@
 pub mod accords;
 mod aides;
 pub mod allege;
+pub mod arrivees;
 mod base;
 pub mod bilan;
 pub mod compact;

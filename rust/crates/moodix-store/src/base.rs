@@ -27,10 +27,14 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 3,
         sql: include_str!("../migrations/0003.sql"),
     },
+    Migration {
+        version: 4,
+        sql: include_str!("../migrations/0004.sql"),
+    },
 ];
 
 /// Le format que ce programme écrit.
-pub const DERNIER: i64 = 3;
+pub const DERNIER: i64 = 4;
 
 /// La base ouverte, partagée par tout le serveur. Une connexion, gardée sous un verrou : SQLite écrit une chose
 /// à la fois de toute façon, et les lectures sont courtes.
@@ -322,6 +326,35 @@ mod essais {
             b"ceci n'est pas une base, mais un texte assez long pour un en-tete"
         );
     }
+    #[tokio::test]
+    async fn une_base_au_format_3_passe_au_format_4_avec_sa_boite_d_arrivee_et_sans_rien_perdre() {
+        let dossier = tempfile::tempdir().unwrap();
+        let chemin = dossier.path().join("moodix.sqlite");
+        drop(Base::ouvrir_avec(&chemin, &MIGRATIONS[..3]).unwrap());
+        Connection::open(&chemin)
+            .unwrap()
+            .execute(
+                "INSERT INTO accords (projet, genre, commande, retenu_le) VALUES ('inbox', 'commande', 'npm test', 'x')",
+                [],
+            )
+            .unwrap();
+        let base = Base::ouvrir(&chemin).unwrap();
+        assert_eq!(base.format().await.unwrap(), 4);
+        assert!(sauvegarde_de(&chemin, 3).exists());
+        base.avec(|connexion| {
+            assert_eq!(
+                crate::accords::liste(connexion, "inbox").unwrap(),
+                [crate::accords::Retenu::Commande("npm test".into())]
+            );
+            let message = serde_json::json!({"message": {"role": "user", "content": "Après la migration."}});
+            crate::arrivees::deposer(connexion, "c", &message).unwrap();
+            assert_eq!(crate::arrivees::en_attente(connexion, "c").unwrap().len(), 1);
+            Ok(())
+        })
+        .await
+        .unwrap();
+    }
+
     #[tokio::test]
     async fn le_workspace_garde_par_le_reglage_agent_passe_au_projet() {
         assert_eq!(MIGRATIONS.last().map(|m| m.version), Some(DERNIER));

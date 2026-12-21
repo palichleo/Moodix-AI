@@ -452,6 +452,8 @@
 "agent-outil-indisponible" = "Le moteur a demandé un outil indisponible."
 "agent-reglage-invalide" = "Ce réglage de l’agent n’est pas valide."
 "capacites-toutes-eteintes" = "Gardez au moins une capacité allumée : Création ou Agent."
+"arrivee-deja-partie" = "Ce message est déjà parti à Moodix AI."
+"arrivee-invalide" = "Ce message en attente est vide."
 "agent-usage-inconnu" = "Usage inconnu."
 "agent-modele-inconnu" = "Modèle inconnu."
 "agent-mots-trop-longs" = "Le texte tient en {max} caractères."

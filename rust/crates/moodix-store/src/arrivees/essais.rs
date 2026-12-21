@@ -1,0 +1,126 @@
+use serde_json::json;
+
+use super::*;
+
+const UNE: &str = "11111111-1111-4111-8111-111111111111";
+const AUTRE: &str = "22222222-2222-4222-8222-222222222222";
+
+fn base() -> (tempfile::TempDir, Connection) {
+    let dossier = tempfile::tempdir().unwrap();
+    let chemin = dossier.path().join("moodix.sqlite");
+    drop(crate::Base::ouvrir(&chemin).unwrap());
+    (dossier, Connection::open(chemin).unwrap())
+}
+
+fn message(texte: &str) -> Value {
+    json!({"conversationId": UNE, "message": {"role": "user", "content": texte}, "thinking": "low"})
+}
+
+fn textes(arrivees: &[Arrivee]) -> Vec<String> {
+    arrivees
+        .iter()
+        .map(|a| a.nouveau["message"]["content"].as_str().unwrap_or_default().to_string())
+        .collect()
+}
+
+#[test]
+fn les_messages_attendent_dans_l_ordre_et_dans_leur_conversation() {
+    let (_dossier, connexion) = base();
+    deposer(&connexion, UNE, &message("Ajoute aussi l'AVIF.")).unwrap();
+    deposer(&connexion, AUTRE, &message("Ailleurs.")).unwrap();
+    deposer(&connexion, UNE, &message("Et le PNG.")).unwrap();
+    let attendent = en_attente(&connexion, UNE).unwrap();
+    assert_eq!(textes(&attendent), ["Ajoute aussi l'AVIF.", "Et le PNG."]);
+    // Le message entier est gardé, avec les réglages du tour.
+    assert_eq!(attendent[0].nouveau["thinking"], "low");
+    assert_eq!(attendent[0].json()["message"]["content"], "Ajoute aussi l'AVIF.");
+    assert_eq!(textes(&en_attente(&connexion, AUTRE).unwrap()), ["Ailleurs."]);
+}
+
+#[test]
+fn un_message_vide_ou_qui_n_est_pas_de_l_utilisateur_est_refuse() {
+    let (_dossier, connexion) = base();
+    for refuse in [
+        message("   "),
+        json!({"message": {"role": "assistant", "content": "Non."}}),
+        json!({"message": {"role": "user", "content": []}}),
+        json!({}),
+    ] {
+        assert_eq!(
+            deposer(&connexion, UNE, &refuse).unwrap_err().code,
+            Code::ArriveeInvalide,
+            "{refuse}"
+        );
+    }
+    assert!(en_attente(&connexion, UNE).unwrap().is_empty());
+}
+
+#[test]
+fn un_message_en_attente_se_modifie_et_se_retire_jusqu_a_ce_qu_il_parte() {
+    let (_dossier, connexion) = base();
+    let premier = deposer(&connexion, UNE, &message("Ajoute l'AVIF.")).unwrap();
+    let second = deposer(&connexion, UNE, &message("Et le PNG.")).unwrap();
+    let modifie = modifier(
+        &connexion,
+        UNE,
+        premier.id,
+        &json!({"role": "user", "content": "Ajoute aussi l'AVIF si c'est simple."}),
+    )
+    .unwrap();
+    assert_eq!(modifie.nouveau["thinking"], "low", "les réglages du tour restent");
+    // Vide : refusé, rien ne change.
+    assert_eq!(
+        modifier(&connexion, UNE, premier.id, &json!({"role": "user", "content": " "}))
+            .unwrap_err()
+            .code,
+        Code::ArriveeInvalide
+    );
+    // Dans une autre conversation : introuvable.
+    assert_eq!(
+        retirer(&connexion, AUTRE, second.id).unwrap_err().code,
+        Code::ArriveeDejaPartie
+    );
+    retirer(&connexion, UNE, second.id).unwrap();
+    assert_eq!(
+        textes(&en_attente(&connexion, UNE).unwrap()),
+        ["Ajoute aussi l'AVIF si c'est simple."]
+    );
+    // Pris par la boucle : il ne se modifie ni ne se retire plus.
+    let pris = prendre(&connexion, UNE, usize::MAX).unwrap();
+    assert_eq!(textes(&pris), ["Ajoute aussi l'AVIF si c'est simple."]);
+    assert_eq!(
+        modifier(
+            &connexion,
+            UNE,
+            premier.id,
+            &json!({"role": "user", "content": "Trop tard."})
+        )
+        .unwrap_err()
+        .code,
+        Code::ArriveeDejaPartie
+    );
+    assert_eq!(
+        retirer(&connexion, UNE, premier.id).unwrap_err().code,
+        Code::ArriveeDejaPartie
+    );
+}
+
+#[test]
+fn chaque_message_part_une_seule_fois_et_rien_n_est_perdu_apres_un_arret() {
+    let (_dossier, connexion) = base();
+    for texte in ["Un.", "Deux.", "Trois."] {
+        deposer(&connexion, UNE, &message(texte)).unwrap();
+    }
+    // Le premier seul (une réponse qui en lance une autre), puis le reste.
+    let premier = prendre(&connexion, UNE, 1).unwrap();
+    assert_eq!(textes(&premier), ["Un."]);
+    let reste = prendre(&connexion, UNE, usize::MAX).unwrap();
+    assert_eq!(textes(&reste), ["Deux.", "Trois."]);
+    assert!(prendre(&connexion, UNE, usize::MAX).unwrap().is_empty());
+    // Le premier écrit dans la conversation, puis le serveur coupé : les deux autres attendent de nouveau.
+    effacer(&connexion, &[premier[0].id]).unwrap();
+    assert_eq!(remettre(&connexion).unwrap(), 2);
+    assert_eq!(textes(&en_attente(&connexion, UNE).unwrap()), ["Deux.", "Trois."]);
+    vider(&connexion, UNE).unwrap();
+    assert!(en_attente(&connexion, UNE).unwrap().is_empty());
+}

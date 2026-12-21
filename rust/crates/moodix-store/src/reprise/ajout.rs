@@ -60,6 +60,8 @@ const TABLES: &[(&str, Option<Passage>)] = &[
     ("creations_en_cours", None),
     // Un accord est une permission donnée sur cet ordinateur : il ne vient jamais d'un autre dossier.
     ("accords", None),
+    // Un message en attente appartient à une réponse en cours sur cet ordinateur : il ne vient pas d'un ancien dossier.
+    ("arrivees", None),
 ];
 
 /// Ce qui est nouveau, calculé avant tout ajout : `nouvelles_<parent>` tient les clés absentes de la base vivante.

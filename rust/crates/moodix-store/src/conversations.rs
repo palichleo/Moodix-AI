@@ -874,6 +874,8 @@ pub fn effacer(
         .execute("DELETE FROM conversations WHERE id = ?1", params![id])
         .sql()?;
     crate::journal::oublier(connexion, id).sql()?;
+    // Ses messages en attente partent avec elle.
+    crate::arrivees::vider(connexion, id)?;
     noter(
         connexion,
         evenement,
