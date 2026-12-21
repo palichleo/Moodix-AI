@@ -16,7 +16,7 @@ import { texteDe } from './arrivees.mjs';
 import { etapesDuTour, penseesDuTour } from './frise.mjs';
 import { bilanDuTour } from './bilan.mjs';
 import { spokenText } from './transcript.mjs';
-import { blocDeCommande, commandeDeLAppel, pasLancee } from './commandes.mjs';
+import { blocDeCommande, commandesRelues } from './commandes.mjs';
 
 /** Le début du premier message d'un sous-agent, que Moodix ajoute à la consigne (moodix-outils, `sous_agent::DEBUT`). */
 export const DEBUT = 'You are a subagent spawned by another session.\n';
@@ -109,7 +109,8 @@ export function vueSousAgent({
   /** Sa conversation relue : chaque message, comme la conversation principale les dessine. Rend les réponses par rang. */
   function transcrire(messages, nom) {
     const vues = new Map();
-    let reponse = null;
+    let reponse = null,
+      relire = commandesRelues([]);
     for (const [rang, message] of messages.entries()) {
       if (!message || message.internal || message.role === 'tool' || message.role === 'system') continue;
       if (message.role === 'user') {
@@ -123,6 +124,7 @@ export function vueSousAgent({
       const vue = ui.reponse?.(fil, reponse, nom);
       if (!vue) continue;
       if (!reponse) {
+        relire = commandesRelues(etapesDuTour(messages, rang));
         vue.steps?.finir?.(etapesDuTour(messages, rang), penseesDuTour(messages, rang));
         vue.side?.montrer?.(bilanDuTour(messages, rang));
       }
@@ -132,11 +134,10 @@ export function vueSousAgent({
       if (texte) ui.texte?.(vue.body, texte);
       // Les commandes qu'il a lancées, à leur place (commandes.mjs) : pas celles qui lui ont été refusées.
       for (const appel of message.tool_calls ?? []) {
-        const commande = commandeDeLAppel(appel),
-          resultat = messages.find(autre => autre?.role === 'tool' && autre.tool_call_id === appel.id)?.content;
-        if (!commande || pasLancee(resultat)) continue;
+        const dite = relire(appel, messages.find(autre => autre?.role === 'tool' && autre.tool_call_id === appel.id)?.content);
+        if (!dite) continue;
         const bloc = blocDeCommande({ node, icon });
-        bloc.dire({ commande });
+        bloc.dire(dite);
         vue.placer?.(bloc.element);
       }
     }

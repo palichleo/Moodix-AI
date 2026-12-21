@@ -69,7 +69,7 @@ import { missingFileCard } from './missing-file.mjs';
 import { askMenu, setupGlassSelects } from './glass-menu.mjs';
 import { reflection } from './reflection.mjs';
 import { etapesDuTour, frise, penseesDuTour } from './frise.mjs';
-import { blocDeCommande, commandeDeLAppel, pasLancee } from './commandes.mjs';
+import { blocDeCommande, commandesRelues } from './commandes.mjs';
 import { blocDeCompaction } from './compaction.mjs';
 import { bilanDuTour, cote } from './bilan.mjs';
 import { chapitres } from './chapitres.mjs';
@@ -1032,8 +1032,8 @@ function renderTranscript(messages, incomplete = false, { waiting = null, live =
   const isGeneration = call => Boolean(call.function?.name) && !call.function.name.startsWith('local_');
   const views = new Map();
   let reply = null,
-    // The commands of the turn read back, in order: the time each took (the frise keeps it).
-    commands = [];
+    // The commands of the turn read back, in order: what each one's block says (commandes.mjs).
+    commandRead = commandesRelues([]);
   for (const [index, message] of messages.entries()) {
     if (message.internal || message.role === 'tool') continue;
     if (message.role === 'user') {
@@ -1044,7 +1044,7 @@ function renderTranscript(messages, incomplete = false, { waiting = null, live =
       const view = assistantMessage(reply);
       // The steps kept with the messages of its turn: its frise, as it was at its end. None for a turn of before.
       if (!reply) view.steps.finir(etapesDuTour(messages, index), penseesDuTour(messages, index));
-      if (!reply) commands = etapesDuTour(messages, index).filter(etape => etape?.genre === 'commande');
+      if (!reply) commandRead = commandesRelues(etapesDuTour(messages, index));
       // What it took, kept with its last message: under its answer.
       if (!reply) view.side.montrer(bilanDuTour(messages, index));
       reply = view;
@@ -1111,12 +1111,10 @@ function renderTranscript(messages, incomplete = false, { waiting = null, live =
       }
       // The commands it ran, under its words, as they were while it answered (commandes.mjs): not one it was refused.
       for (const call of message.tool_calls ?? []) {
-        const command = commandeDeLAppel(call),
-          result = messages.find(other => other?.role === 'tool' && other.tool_call_id === call.id)?.content;
-        if (!command || pasLancee(result)) continue;
-        const step = commands.shift(),
-          block = blocDeCommande({ node, icon });
-        block.dire({ commande: command, ms: step?.ms ?? null, arretee: !step });
+        const told = commandRead(call, messages.find(other => other?.role === 'tool' && other.tool_call_id === call.id)?.content);
+        if (!told) continue;
+        const block = blocDeCommande({ node, icon });
+        block.dire(told);
         view.placer(block.element);
       }
       // (21/12) Ses sous-agents, là où il les a lancés (sous-agents.mjs) : leur état dans le résultat de chaque appel,

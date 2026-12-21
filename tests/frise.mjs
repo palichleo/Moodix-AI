@@ -1,6 +1,7 @@
 /** La frise d'un tour de Moodix (public/frise.mjs ; maquette « Moodix 2 », MdCreation, MdModele et MdFin). */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { commandesRelues } from '../public/commandes.mjs';
 import { avecLeursTextes, bulle, cibleDite, dureeDite, etapesDuTour, frise, penseesDuTour, regroupees } from '../public/frise.mjs';
 
 class Element {
@@ -327,11 +328,92 @@ test('une commande de l’agent a son bloc dans le corps, posé à sa place quan
   suite.finir([pense, finie]);
   assert.equal(places.length, 3, 'rien de ce qui a été lancé ne disparaît');
   assert.deepEqual(bloc(0).slice(3), ['find . -name "*.png" | head', '3 s', false]);
-  assert.deepEqual(bloc(1).slice(3), ['ls', 'arrêtée · 2 s', false]);
+  assert.deepEqual(bloc(1).slice(1), ['Arrêté', 'pre', 'ls', '2 s', false]);
   // Relue dans sa conversation, la frise ne pose aucun bloc (la page les refait d'après les appels gardés).
   const relue = frise({ node, placer: bloc => places.push(bloc) });
   relue.finir([pense, finie]);
   assert.equal(relue.blocs().length, 0);
+});
+
+test('une étape dit comment elle a fini : dans la liste, dans la bulle, sur la carte et dans le bloc d’une commande', () => {
+  const { suite, rangs } = monter();
+  const etapes = [
+    { genre: 'ecrit', ms: 10, resume: 'C:/a.txt', issue: 'refuse' },
+    { genre: 'commande', ms: 2000, resume: 'npm test', issue: 'echec', code: 1 },
+    { genre: 'commande', ms: 120_000, resume: 'npm run build', issue: 'delai' },
+    { genre: 'commande', ms: 4000, resume: 'npm start', issue: 'arrete' },
+    { genre: 'commande', ms: 1000, resume: 'ls' },
+    { genre: 'lit', ms: 300, resume: 'https://a.test/x', issue: 'echec', web: { adresse: 'https://a.test/x', site: 'a.test', erreur: 'Request failed with status code: 404' } },
+    { genre: 'cherche', ms: 300, resume: '*.png', issue: 'danse' },
+  ];
+  suite.finir(etapes);
+  suite.pli.onclick();
+  assert.deepEqual(rangs().map(rang => rang.slice(1)), [
+    ['Refusé', 'C:/a.txt', '< 1 s'],
+    ['Échec', 'code 1 · npm test', '2 s'],
+    ['Échec', 'délai dépassé · npm run build', '2 min 00'],
+    ['Arrêté', 'npm start', '4 s'],
+    ['Lance', 'ls', '1 s'],
+    ['Échec', 'Page introuvable (404) · a.test', '< 1 s'],
+    ['Cherche', '*.png', '< 1 s'],
+  ]);
+  assert.equal(suite.pli.children[1].children[1].attributes['data-tip'], 'Échec · code 1 · npm test · 2 s');
+  // La carte, tant que l'étape suivante n'a pas commencé.
+  const { suite: vivante } = monter();
+  vivante.montrer([etapes[0]], null);
+  assert.deepEqual(vivante.carte.children.slice(1).map(partie => partie.textContent), ['Refusé', 'C:/a.txt', '< 1 s']);
+});
+
+test('pendant le tour, le bloc d’une commande dit son échec ; une commande refusée n’en laisse pas et ne décale pas les suivantes', () => {
+  const { suite } = monter(),
+    dits = () =>
+      suite.blocs().map(bloc => {
+        const [entete, ligne] = bloc.children;
+        return [entete.children[1].textContent, ligne.textContent, entete.children[2].textContent];
+      }),
+    ratee = { genre: 'commande', ms: 2000, resume: 'npm test', issue: 'echec', code: 1 },
+    refusee = { genre: 'commande', ms: 0, resume: 'rm a', issue: 'refuse' },
+    lente = { genre: 'commande', ms: 120_000, resume: 'npm run build', issue: 'delai' };
+  suite.montrer([], { genre: 'commande', ms: 0, resume: 'npm test' });
+  assert.deepEqual(dits(), [['Lance', 'npm test', '< 1 s']]);
+  suite.montrer([ratee], null);
+  assert.deepEqual(dits(), [['Échec', 'npm test', 'code 1 · 2 s']]);
+  // Refusée sans qu'une question vous ait été posée (un sous-agent qui ne fait que lire) : son bloc s'en va.
+  suite.montrer([ratee], { genre: 'commande', ms: 0, resume: 'rm a' });
+  const retires = [];
+  suite.blocs()[1].remove = () => retires.push('rm a');
+  suite.montrer([ratee, refusee], null);
+  assert.deepEqual(retires, ['rm a']);
+  assert.equal(suite.blocs().length, 1);
+  suite.montrer([ratee, refusee, lente], null);
+  assert.deepEqual(dits(), [['Échec', 'npm test', 'code 1 · 2 s'], ['Échec', 'npm run build', 'délai dépassé · 2 min 00']]);
+  suite.finir([ratee, refusee, lente]);
+  assert.deepEqual(dits(), [['Échec', 'npm test', 'code 1 · 2 s'], ['Échec', 'npm run build', 'délai dépassé · 2 min 00']]);
+});
+
+test('relue, une conversation donne à chaque commande son étape, jamais celle d’une autre', () => {
+  const appel = (command, name = 'shell') => ({ function: { name, arguments: JSON.stringify({ command }) } }),
+    refus = 'Error: the user did not allow this shell call (execute). Do not retry it unchanged.',
+    sans = JSON.stringify({ status: 'cancelled', unanswered: true }),
+    etapes = [
+      { genre: 'attend', ms: 9, resume: 'rm a' },
+      { genre: 'commande', ms: 1, resume: 'rm a', issue: 'refuse' },
+      { genre: 'commande', ms: 2000, resume: 'npm test', issue: 'echec', code: 1 },
+      { genre: 'commande', ms: 3000, resume: 'ls' },
+      { genre: 'commande', ms: 4000, resume: 'npm start' },
+    ];
+  const relire = commandesRelues(etapes);
+  assert.equal(relire(appel('rm a'), refus), null, 'refusée : pas de bloc');
+  assert.equal(relire({ function: { name: 'read', arguments: '{}' } }, ''), null);
+  assert.deepEqual(relire(appel('npm test'), 'sortie'), { commande: 'npm test', ms: 2000, issue: 'echec', code: 1 });
+  assert.deepEqual(relire(appel('ls', 'bash'), 'a.png'), { commande: 'ls', ms: 3000, issue: '', code: undefined });
+  // D'avant, une commande arrêtée n'avait pas d'issue : elle n'a rien rendu.
+  assert.deepEqual(relire(appel('npm start'), undefined), { commande: 'npm start', ms: 4000, issue: 'arrete', code: undefined });
+  assert.equal(commandesRelues(etapes.slice(4))(appel('npm start'), sans).issue, 'arrete');
+  // Arrêté pendant l'attente de votre accord : elle n'est jamais partie.
+  assert.equal(commandesRelues(etapes.slice(0, 1))(appel('rm a'), undefined), null);
+  // Sans étape gardée (une conversation d'avant), une commande qui a rendu quelque chose a été faite.
+  assert.deepEqual(commandesRelues([])(appel('ls'), 'a.png'), { commande: 'ls', ms: null, issue: '', code: undefined });
 });
 
 test('pendant le tour, la liste donne les réflexions entières, celle en cours comprise', () => {

@@ -38,7 +38,7 @@ use moodix_core::file::{Acces, File, Lieu, Politique};
 use moodix_core::{Annulation, Code, Probleme};
 use moodix_distants::Fournisseur;
 use moodix_outils::Boite;
-use moodix_store::etapes::Genre;
+use moodix_store::etapes::{Genre, Issue};
 use moodix_store::prises::Session;
 use moodix_store::{Base, conversations, tours};
 
@@ -260,6 +260,18 @@ impl Vivant {
             .as_mut()
         {
             ouverte.recherche = Some(recherche.tenue());
+        }
+    }
+
+    /// L'étape en cours finit sans avoir fait ce qu'elle devait ; `code` : celui d'une commande.
+    fn etape_issue(&self, issue: Issue, code: Option<i32>) {
+        if let Some(ouverte) = self
+            .etape
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_mut()
+        {
+            ouverte.issue = Some((issue, code));
         }
     }
 
@@ -1044,7 +1056,12 @@ impl Conduite {
 
     /// La fin d'un tour (`finally` de sendMessage) : ce qui a été reçu est gardé, sinon le message revient à la page.
     async fn finir(&mut self, etat: EtatTour, mut fin: Fin) {
-        // L'étape en cours quand le tour s'arrête (une attente, une lecture) finit avec lui.
+        // L'étape en cours quand le tour s'arrête (une attente, une lecture) finit avec lui, et le dit.
+        if etat == EtatTour::Interrompu {
+            self.vivant.etape_issue(Issue::Arrete, None);
+        } else if etat == EtatTour::Echec {
+            self.vivant.etape_issue(Issue::Echec, None);
+        }
         self.vivant.etape_finie(None);
         // Arrêtée pendant les mots de Moodix au-dessus d'une carte : la carte n'est jamais venue.
         self.plan_jamais_montre();

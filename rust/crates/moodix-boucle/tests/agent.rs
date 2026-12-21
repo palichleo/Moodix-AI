@@ -863,6 +863,14 @@ async fn refuser_est_dit_au_modele_qui_garde_ses_outils() {
         resultats_relus(&monde, 1),
         ["Error: the user did not allow this shell call (execute). Do not retry it unchanged."]
     );
+    // Son étape dit qu'elle a été refusée : elle ne paraît ni faite ni en cours.
+    assert_eq!(
+        issues(&messages(&monde).await),
+        [
+            ("attend".into(), Value::Null, Value::Null),
+            ("commande".into(), json!("refuse"), Value::Null)
+        ]
+    );
     let recus = monde.modele.recus.lock().unwrap().clone();
     let noms: Vec<&str> = recus[1]["tools"]
         .as_array()
@@ -871,6 +879,108 @@ async fn refuser_est_dit_au_modele_qui_garde_ses_outils() {
         .map(|t| t["function"]["name"].as_str().unwrap())
         .collect();
     assert!(noms.contains(&"shell"), "{noms:?}");
+}
+
+/// Les étapes gardées avec la conversation : leur genre, leur issue, leur code.
+fn issues(messages: &[Value]) -> Vec<(String, Value, Value)> {
+    messages
+        .iter()
+        .flat_map(|m| m["etapes"].as_array().cloned().unwrap_or_default())
+        .map(|e| {
+            (
+                e["genre"].as_str().unwrap().to_string(),
+                e["issue"].clone(),
+                e["code"].clone(),
+            )
+        })
+        .collect()
+}
+
+/// Ce que l'écran dit d'un outil vient des faits : une écriture refusée n'est pas écrite, une lecture d'un fichier
+/// absent et une commande qui rend 3 ont échoué, une commande trop longue a dépassé son délai.
+#[tokio::test(flavor = "multi_thread")]
+async fn chaque_etape_garde_comment_elle_a_fini() {
+    let ailleurs = tempfile::tempdir().unwrap();
+    let dehors = ailleurs.path().join("un.txt");
+    let monde = monde(vec![
+        vec![
+            appels(&[
+                ("write", json!({"path": dehors.to_string_lossy(), "content": "1"})),
+                ("read", json!({"path": "absent.txt"})),
+                ("write", json!({"path": "ici.txt", "content": "1"})),
+                ("shell", json!({"command": "echo boum; exit 3"})),
+                ("shell", json!({"command": "sleep 60", "timeout": 300})),
+            ]),
+            fin("tool_calls"),
+        ],
+        vec![texte("Voilà."), fin("stop")],
+    ]);
+    let tour = monde.boucle.commencer(nouveau("Essaie.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    // Trois demandes, l'une après l'autre : l'écriture dehors, puis chaque commande.
+    let mut repondues = Value::Null;
+    for choix in [Choix::Refuser, Choix::Autoriser, Choix::Autoriser] {
+        let debut = std::time::Instant::now();
+        let id = loop {
+            let id = monde.boucle.lire(&tour).await.unwrap()["attente"]["id"].clone();
+            if !id.is_null() && id != repondues {
+                break id;
+            }
+            assert!(debut.elapsed() < Duration::from_secs(30), "jamais demandé");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        };
+        repondre(&monde, &tour, id.as_str().unwrap(), choix).await.unwrap();
+        repondues = id;
+    }
+    attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    assert!(!dehors.exists());
+    let rien = Value::Null;
+    let gardees: Vec<_> = issues(&messages(&monde).await)
+        .into_iter()
+        .filter(|(genre, ..)| genre != "attend")
+        .collect();
+    assert_eq!(
+        gardees,
+        [
+            ("ecrit".into(), json!("refuse"), rien.clone()),
+            ("lit".into(), json!("echec"), rien.clone()),
+            ("ecrit".into(), rien.clone(), rien.clone()),
+            ("commande".into(), json!("echec"), json!(3)),
+            ("commande".into(), json!("delai"), rien),
+        ]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn une_commande_arretee_avec_le_tour_le_dit() {
+    let monde = monde(vec![vec![
+        appels(&[("shell", json!({"command": "echo parti > parti.txt; sleep 60"}))]),
+        fin("tool_calls"),
+    ]]);
+    let tour = monde.boucle.commencer(nouveau("Lance.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (_, id) = attendre_l_accord(&monde, &tour).await;
+    repondre(&monde, &tour, &id, Choix::Autoriser).await.unwrap();
+    let debut = std::time::Instant::now();
+    while !monde.workspace.path().join("parti.txt").exists() {
+        assert!(debut.elapsed() < Duration::from_secs(30), "jamais partie");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    monde.boucle.arreter(&tour).await.unwrap();
+    let fin = attendre_l_etat(&monde.boucle, &tour, "interrompu").await;
+    assert_eq!(fin["etapes"][1]["genre"], "commande");
+    assert_eq!(fin["etapes"][1]["issue"], "arrete");
+    assert_eq!(
+        issues(&messages(&monde).await),
+        [
+            ("attend".into(), Value::Null, Value::Null),
+            ("commande".into(), json!("arrete"), Value::Null)
+        ]
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

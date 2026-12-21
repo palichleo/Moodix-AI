@@ -7,8 +7,8 @@
 
 use serde_json::{Value, json};
 
-use moodix_outils::{Boite, Rendu};
-use moodix_store::etapes::Genre;
+use moodix_outils::{Boite, FinDeCommande, Rendu};
+use moodix_store::etapes::{Genre, Issue};
 use moodix_store::web::{PageLue, Recherche, Trouve};
 
 /// La clé du message, interne au tour, qui montre au modèle l'image lue par un appel : ses pixels ne sont jamais
@@ -100,9 +100,24 @@ pub fn page_lue(adresse: &str, rendu: &Rendu, echoue: bool) -> PageLue {
             }
             page.extrait = Some(corps.to_string());
         }
-        Rendu::Image { .. } => {}
+        Rendu::Image { .. } | Rendu::Commande { .. } => {}
     }
     page.tenue()
+}
+
+/// Comment l'étape d'un appel a fini, d'après ce que l'outil a rendu ; `refuse` : l'accord lui a été refusé. Rien
+/// quand il a fait ce qu'il devait.
+pub fn issue(rendu: &Rendu, echoue: bool, refuse: bool) -> Option<(Issue, Option<i32>)> {
+    match rendu {
+        _ if echoue && refuse => Some((Issue::Refuse, None)),
+        _ if echoue => Some((Issue::Echec, None)),
+        Rendu::Commande { fin, .. } => match fin {
+            FinDeCommande::Code(Some(0)) => None,
+            FinDeCommande::Code(code) => Some((Issue::Echec, *code)),
+            FinDeCommande::Delai => Some((Issue::Delai, None)),
+        },
+        Rendu::Texte(_) | Rendu::Image { .. } => None,
+    }
 }
 
 /// La recherche sur le web qui se fait (`websearch`) : sa requête.

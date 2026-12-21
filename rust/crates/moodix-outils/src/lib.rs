@@ -42,7 +42,7 @@ use std::sync::Arc;
 
 pub use accord::{Accord, Contexte, Demande, Genre, Refus};
 pub use appel::{Boite, Sortie};
-pub use outil::{Echec, Outil, Rendu, Spec};
+pub use outil::{Echec, FinDeCommande, Outil, Rendu, Spec};
 pub use taille::Limites;
 pub use workspace::{Chemin, Lieu, Workspace};
 

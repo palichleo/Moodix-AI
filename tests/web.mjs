@@ -82,7 +82,9 @@ test('les pages lues à la suite font un groupe ; une réflexion ou votre accord
   assert.deepEqual(groupes[0].pages.map(p => [p.site, p.titre]), [['a.test', 'A'], ['b.test', 'B']]);
   assert.deepEqual(groupes[1].pages.map(p => p.site), ['c.test']);
   assert.equal(repliDit(groupes[0].pages), '2 sites');
-  assert.equal(repliDit(groupes[1].pages), 'c.test');
+  // Une page qui n'a pas été lue le dit, repliée aussi : sa raison, ou leur nombre quand elles sont plusieurs.
+  assert.equal(repliDit(groupes[1].pages), 'Le site n’a pas répondu à temps · c.test');
+  assert.equal(repliDit([{ site: 'a.test' }, { site: 'b.test' }, ...groupes[1].pages]), '3 sites · 1 page non lue');
   // Dans la liste des étapes, une page dit son titre et son site.
   assert.equal(resumeDit({ ...page('docs.rs', { titre: 'reqwest' }), nombre: 1 }), 'reqwest · docs.rs');
   assert.equal(resumeDit({ ...page('docs.rs'), nombre: 1 }), 'docs.rs');

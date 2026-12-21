@@ -145,7 +145,7 @@ async fn lire(boite: &Boite, arguments: Value, accord: &dyn Accord) -> (Rendu, b
 async fn texte(boite: &Boite, arguments: Value, accord: &dyn Accord) -> String {
     match lire(boite, arguments, accord).await.0 {
         Rendu::Texte(texte) => texte,
-        Rendu::Image { .. } => panic!("une image"),
+        Rendu::Image { .. } | Rendu::Commande { .. } => panic!("pas un texte"),
     }
 }
 
@@ -455,7 +455,7 @@ async fn chercher(boite: &Boite, requete: &str, accord: &dyn Accord) -> (String,
         .unwrap();
     match sortie.rendu {
         Rendu::Texte(texte) => (texte, sortie.echoue),
-        Rendu::Image { .. } => panic!("une image"),
+        Rendu::Image { .. } | Rendu::Commande { .. } => panic!("pas un texte"),
     }
 }
 

@@ -96,7 +96,7 @@ async fn appeler_avec(boite: &Boite, nom: &str, arguments: Value, accord: &dyn A
     };
     let sortie = boite.appeler(nom, &arguments.to_string(), &contexte).await.unwrap();
     let texte = match sortie.rendu {
-        Rendu::Texte(texte) => texte,
+        Rendu::Texte(texte) | Rendu::Commande { texte, .. } => texte,
         Rendu::Image { texte, .. } => texte,
     };
     if sortie.echoue {

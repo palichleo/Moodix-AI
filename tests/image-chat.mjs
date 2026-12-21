@@ -9,7 +9,7 @@ import * as transcript from '../public/transcript.mjs';
 import { reflection, thoughtTime } from '../public/reflection.mjs';
 import { etapesDuTour, frise, penseesDuTour } from '../public/frise.mjs';
 import { bilanDuTour, cote } from '../public/bilan.mjs';
-import { blocDeCommande, commandeDeLAppel, pasLancee } from '../public/commandes.mjs';
+import { blocDeCommande, commandesRelues } from '../public/commandes.mjs';
 import { estUnSousAgent } from '../public/sous-agents.mjs';
 const call = {
   id: 'call_1',
@@ -29,8 +29,7 @@ test('restoring repeated model call IDs associates each generation with its foll
       penseesDuTour,
       bilanDuTour,
       blocDeCommande,
-      commandeDeLAppel,
-      pasLancee,
+      commandesRelues,
       estUnSousAgent,
       turnActions() {},
       state: { conversationId: 'selected' },
@@ -88,8 +87,7 @@ test('restored generations share a response until the next real user message', a
     bilanDuTour,
     cote,
     blocDeCommande,
-    commandeDeLAppel,
-    pasLancee,
+    commandesRelues,
     estUnSousAgent,
     scrollToBottom() {},
     turnActions() {},
@@ -237,8 +235,7 @@ test('(21/12) a conversation read back keeps the block of each command its agent
     bilanDuTour,
     cote,
     blocDeCommande,
-    commandeDeLAppel,
-    pasLancee,
+    commandesRelues,
     estUnSousAgent,
     scrollToBottom() {},
     turnActions() {},

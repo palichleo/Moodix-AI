@@ -20,7 +20,8 @@ import { paragraphs } from './reflection.mjs';
 import { wholeWhenCut } from './help-tips.mjs';
 import { blocDeCommande } from './commandes.mjs';
 import { blocDeCompaction } from './compaction.mjs';
-import { blocDePages, estUnePage, estUneRecherche, groupesDePages } from './web.mjs';
+import { motDeLIssue, motifDeLIssue } from './issue.mjs';
+import { blocDePages, estUnePage, estUneRecherche, groupesDePages, raisonDite } from './web.mjs';
 
 const NOMS = {
   pense: 'Pense',
@@ -49,6 +50,9 @@ const SIGNES = {
 /** Le nom d'une étape, comme la frise et la liste le disent. */
 export const nomDeLEtape = genre => NOMS[genre] ?? '';
 
+/** Le même pour une étape, ou le mot qui dit comment elle a fini : « Refusé », « Échec », « Arrêté » (issue.mjs). */
+const nomDit = etape => motDeLIssue(etape) || nomDeLEtape(etape.genre);
+
 /** Une durée comme la maquette l'écrit : « 4 s », « 48 s », « 1 min 12 » ; sous la seconde, « < 1 s ». */
 export function dureeDite(ms) {
   const secondes = Math.round((Number(ms) || 0) / 1000);
@@ -69,6 +73,7 @@ const lues = etapes =>
       ...(etape.compact && typeof etape.compact === 'object' ? { compact: etape.compact } : {}),
       ...(etape.web && typeof etape.web === 'object' ? { web: etape.web } : {}),
       ...(etape.recherche && typeof etape.recherche === 'object' ? { recherche: etape.recherche } : {}),
+      ...(motDeLIssue(etape) ? { issue: etape.issue, code: etape.code } : {}),
     }));
 
 /** Le résumé qu'une réflexion a au serveur : sa première ligne, tenue sur une ligne, 160 caractères au plus. */
@@ -104,8 +109,13 @@ export function regroupees(etapes) {
   return groupes;
 }
 
-/** Ce que l'étape fait, en peu de mots : « Krea 2 », « 4 × Krea 2 », « PRISE 1, PRISE 2 ». */
-export const resumeDit = etape =>
+/** Pourquoi elle n'a pas fait ce qu'elle devait : « code 1 », « délai dépassé », « Page introuvable (404) », ou rien. */
+const motifDit = etape =>
+  motifDeLIssue(etape) || (etape.issue === 'refuse' ? '' : raisonDite(etape.web?.erreur ?? etape.recherche?.erreur));
+
+/** Ce que l'étape fait, en peu de mots : « Krea 2 », « 4 × Krea 2 », « PRISE 1, PRISE 2 » ; son motif d'abord. */
+export const resumeDit = etape => [motifDit(etape), objetDit(etape)].filter(Boolean).join(' · ');
+const objetDit = etape =>
   // (21/12) Une page du web lue : son titre et son site plutôt que son adresse.
   estUnePage(etape)
     ? [etape.web.titre, etape.web.site].filter(Boolean).join(' · ')
@@ -127,7 +137,7 @@ export const cibleDite = etape =>
 
 /** La bulle d'un trait : « Génère · Krea 2 · 48 s ». Une pensée ne dit que son temps : son texte est sous la frise. */
 export const bulle = etape =>
-  [nomDeLEtape(etape.genre), etape.genre === 'pense' ? '' : resumeDit(etape), dureeDite(etape.ms)].filter(Boolean).join(' · ');
+  [nomDit(etape), etape.genre === 'pense' ? '' : resumeDit(etape), dureeDite(etape.ms)].filter(Boolean).join(' · ');
 
 /** Les messages de Moodix du tour dont `depuis` est le premier, jusqu'au message suivant de l'utilisateur. */
 function messagesDuTour(messages, depuis) {
@@ -212,6 +222,9 @@ export function frise({
     signeDeLaCarte = '';
   // Les blocs des commandes de ce tour, dans l'ordre où elles ont été lancées (pendant le tour seulement).
   const blocs = [];
+  // Celles qui ont été refusées : elles n'ont pas de bloc.
+  let refusees = 0;
+  const lancees = () => finies.filter(etape => etape.genre === 'commande' && etape.issue !== 'refuse');
   // Les blocs « Compact » de ce tour, un par allègement du contexte, dans l'ordre (pendant le tour seulement).
   const compactions = [];
   // (21/12) Les blocs des pages du web de ce tour, un par suite de pages lues (pendant le tour seulement).
@@ -240,7 +253,7 @@ export function frise({
       mots = plus ? node('button', 'turn-row-words is-more') : node('span', 'turn-row-words', etape.genre === 'pense' ? etape.resume : resumeDit(etape));
     ligne.setAttribute('data-kind', etape.genre);
     signe.append(icon(SIGNES[etape.genre]));
-    ligne.append(signe, node('span', 'turn-row-name', nomDeLEtape(etape.genre)), mots, node('span', 'turn-row-time', dureeDite(etape.ms)));
+    ligne.append(signe, node('span', 'turn-row-name', nomDit(etape)), mots, node('span', 'turn-row-time', dureeDite(etape.ms)));
     if (plus) {
       // Tout son texte, sur une ligne qui s'estompe à droite ; un clic l'ouvre sur place, paragraphe par paragraphe :
       // ce qui était lu reste où il était, la suite se découvre dessous.
@@ -283,25 +296,27 @@ export function frise({
       signeDeLaCarte = etape.genre;
       carteSigne.replaceChildren(icon(SIGNES[etape.genre]));
     }
-    carteVerbe.textContent = nomDeLEtape(etape.genre);
+    carteVerbe.textContent = nomDit(etape);
     carteCible.textContent = cibleDite(etape);
     carteTemps.textContent = dureeDite(etape.ms);
   }
   /** Les commandes du tour pendant qu'il se fait : un bloc chacune, posé à sa place quand elle commence. */
   function suivreLesCommandes() {
     if (!vivant) return;
-    const lancees = finies.filter(etape => etape.genre === 'commande');
-    const toutes = enCours?.genre === 'commande' ? [...lancees, { ...enCours, ms: Math.max(0, now() - enCours.depuis), enCours: true }] : lancees;
+    const toutes = enCours?.genre === 'commande' ? [...lancees(), { ...enCours, ms: Math.max(0, now() - enCours.depuis), enCours: true }] : lancees();
     // Une commande qui attend encore votre accord n'a pas été lancée : son bloc s'en va (il revient, à la même place,
     // une fois l'accord donné), et une commande refusée n'en laisse pas.
-    // Seulement pendant cette attente : arrêté, le tour garde le bloc de la commande qui tournait.
-    if (enCours?.genre === 'attend' && enCours.accord) for (const bloc of blocs.splice(toutes.length)) bloc.element.remove?.();
+    // Seulement pendant cette attente, ou quand un refus vient d'être dit : arrêté, le tour garde le bloc de la
+    // commande qui tournait.
+    const refus = finies.filter(etape => etape.genre === 'commande' && etape.issue === 'refuse').length;
+    if ((enCours?.genre === 'attend' && enCours.accord) || refus > refusees) for (const bloc of blocs.splice(toutes.length)) bloc.element.remove?.();
+    refusees = refus;
     toutes.forEach((etape, rang) => {
       if (!blocs[rang]) {
         blocs[rang] = blocDeCommande({ node, icon });
         placer(blocs[rang].element);
       }
-      blocs[rang].dire({ commande: etape.resume, ms: etape.ms, enCours: Boolean(etape.enCours) });
+      blocs[rang].dire({ commande: etape.resume, ms: etape.ms, enCours: Boolean(etape.enCours), issue: etape.issue, code: etape.code });
     });
   }
   /**
@@ -345,7 +360,7 @@ export function frise({
   }
   /** Une ligne de la liste, refaite seulement quand ce qu'elle dit change. */
   function ligneDe(etape, place) {
-    const cle = [etape.genre, etape.ms, etape.resume, etape.nombre, etape.texte ?? ''].join('\u0000'),
+    const cle = [etape.genre, etape.ms, etape.resume, etape.nombre, etape.texte ?? '', etape.issue ?? '', etape.code ?? ''].join('\u0000'),
       faite = lignes.get(place);
     if (faite?.cle === cle) return faite.ligne;
     const ligne = rang(etape);
@@ -451,12 +466,13 @@ export function frise({
         locales = [];
       }
       if (Array.isArray(pensees)) textes = pensees;
-      // Les blocs de ses commandes gardent leur temps ; celle qui tournait encore quand le tour s'est arrêté le dit.
-      const lancees = finies.filter(etape => etape.genre === 'commande');
+      // Les blocs de ses commandes gardent leur temps et leur issue ; une commande que le serveur n'a pas dite finie
+      // tournait encore quand le tour s'est arrêté.
+      const faites = lancees();
       blocs.forEach((bloc, rang) => {
-        const faite = lancees[rang];
-        if (faite) bloc.dire({ commande: faite.resume, ms: faite.ms });
-        else bloc.dire({ ms: enCours?.genre === 'commande' ? Math.max(0, now() - enCours.depuis) : null, arretee: true });
+        const faite = faites[rang];
+        if (faite) bloc.dire({ commande: faite.resume, ms: faite.ms, issue: faite.issue, code: faite.code });
+        else bloc.dire({ ms: enCours?.genre === 'commande' ? Math.max(0, now() - enCours.depuis) : null, issue: 'arrete' });
       });
       // Les blocs « Compact » prennent ce que dit l'étape finie : un résumé arrêté garde ce qu'il avait.
       finies

@@ -21,11 +21,25 @@ impl Echec {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Rendu {
     Texte(String),
+    /// Ce qu'une commande a écrit (le modèle ne lit que ce texte), et comment elle a fini, pour l'application.
+    Commande {
+        texte: String,
+        fin: FinDeCommande,
+    },
     /// Une image à montrer : sa copie réduite en adresse `data:` et une ligne qui la nomme.
     Image {
         adresse: String,
         texte: String,
     },
+}
+
+/// Comment une commande lancée a fini.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FinDeCommande {
+    /// D'elle-même, avec ce code (inconnu quand le système ne le dit pas).
+    Code(Option<i32>),
+    /// Arrêtée au bout de son délai.
+    Delai,
 }
 
 /// Ce que le modèle sait d'un outil.

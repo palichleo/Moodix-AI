@@ -65,6 +65,36 @@ impl Genre {
     }
 }
 
+/// Pourquoi une étape de l'agent n'a pas fait ce qu'elle devait.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Issue {
+    /// L'utilisateur (ou la règle des accords) a dit non : rien n'a été fait.
+    Refuse,
+    /// L'outil a rendu une erreur, ou la commande un code autre que zéro.
+    Echec,
+    /// La commande a dépassé son délai et a été arrêtée.
+    Delai,
+    /// Le tour s'est arrêté pendant qu'elle se faisait.
+    Arrete,
+}
+
+impl Issue {
+    pub fn nom(self) -> &'static str {
+        match self {
+            Issue::Refuse => "refuse",
+            Issue::Echec => "echec",
+            Issue::Delai => "delai",
+            Issue::Arrete => "arrete",
+        }
+    }
+
+    pub fn depuis(nom: &str) -> Option<Issue> {
+        [Issue::Refuse, Issue::Echec, Issue::Delai, Issue::Arrete]
+            .into_iter()
+            .find(|issue| issue.nom() == nom)
+    }
+}
+
 /// Une étape finie.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Etape {
@@ -79,6 +109,10 @@ pub struct Etape {
     pub web: Option<crate::web::PageLue>,
     /// La recherche sur le web (genre `cherche` seulement : l'outil `websearch`).
     pub recherche: Option<crate::web::Recherche>,
+    /// Ce qui l'a empêchée de faire ce qu'elle devait ; rien : elle l'a fait.
+    pub issue: Option<Issue>,
+    /// Le code rendu par une commande en échec, quand il est connu.
+    pub code: Option<i32>,
 }
 
 impl Etape {
@@ -91,7 +125,18 @@ impl Etape {
             compact: None,
             web: None,
             recherche: None,
+            issue: None,
+            code: None,
         }
+    }
+
+    /// Avec son issue, pour ce que fait l'agent (lire, chercher, écrire, une commande) ; les autres genres n'en ont
+    /// pas. Le code n'est gardé qu'avec une commande en échec.
+    pub fn avec_issue(mut self, issue: Option<Issue>, code: Option<i32>) -> Etape {
+        self.issue =
+            issue.filter(|_| matches!(self.genre, Genre::Lit | Genre::Cherche | Genre::Ecrit | Genre::Commande));
+        self.code = code.filter(|_| self.genre == Genre::Commande && self.issue == Some(Issue::Echec));
+        self
     }
 
     /// Avec ce que montre le bloc d'un allègement ; laissé de côté pour une étape d'un autre genre.
@@ -112,7 +157,7 @@ impl Etape {
         self
     }
 
-    /// Telle qu'elle est gardée : `{genre, ms, resume}`.
+    /// Telle qu'elle est gardée : `{genre, ms, resume}`, et ce qu'elle a en plus.
     pub fn json(&self) -> Value {
         let mut json = json!({"genre": self.genre.nom(), "ms": self.ms, "resume": self.resume});
         if let (Some(compact), Some(objet)) = (&self.compact, json.as_object_mut()) {
@@ -123,6 +168,12 @@ impl Etape {
         }
         if let (Some(recherche), Some(objet)) = (&self.recherche, json.as_object_mut()) {
             objet.insert("recherche".into(), recherche.json());
+        }
+        if let (Some(issue), Some(objet)) = (self.issue, json.as_object_mut()) {
+            objet.insert("issue".into(), json!(issue.nom()));
+            if let Some(code) = self.code {
+                objet.insert("code".into(), json!(code));
+            }
         }
         json
     }
@@ -135,11 +186,17 @@ impl Etape {
         let compact = valeur.get("compact").and_then(crate::compact::Compact::lire);
         let web = valeur.get("web").and_then(crate::web::PageLue::lire);
         let recherche = valeur.get("recherche").and_then(crate::web::Recherche::lire);
+        let issue = valeur.get("issue").and_then(Value::as_str).and_then(Issue::depuis);
+        let code = valeur
+            .get("code")
+            .and_then(Value::as_i64)
+            .and_then(|code| i32::try_from(code).ok());
         Some(
             Etape::new(genre, ms, resume)
                 .avec_compact(compact)
                 .avec_web(web)
-                .avec_recherche(recherche),
+                .avec_recherche(recherche)
+                .avec_issue(issue, code),
         )
     }
 }
@@ -228,6 +285,31 @@ mod essais {
         let message = json!({"etapes": trop});
         let gardees = super::gardees(message.as_object().unwrap()).unwrap();
         assert_eq!(gardees.as_array().unwrap().len(), ETAPES_MAX);
+    }
+
+    #[test]
+    fn une_etape_de_l_agent_garde_son_issue_et_une_commande_en_echec_son_code() {
+        for issue in [Issue::Refuse, Issue::Echec, Issue::Delai, Issue::Arrete] {
+            assert_eq!(Issue::depuis(issue.nom()), Some(issue));
+        }
+        let ratee = Etape::new(Genre::Commande, 900, "npm test").avec_issue(Some(Issue::Echec), Some(1));
+        assert_eq!(
+            moodix_core::json::ecrire(&ratee.json()),
+            r#"{"genre":"commande","ms":900,"resume":"npm test","issue":"echec","code":1}"#
+        );
+        assert_eq!(Etape::lire(&ratee.json()), Some(ratee));
+        // Un code n'a de sens qu'avec une commande en échec ; une création, une pensée n'ont pas d'issue.
+        let refusee = Etape::new(Genre::Ecrit, 1, "a.txt").avec_issue(Some(Issue::Refuse), Some(1));
+        assert_eq!((refusee.issue, refusee.code), (Some(Issue::Refuse), None));
+        for genre in [Genre::Pense, Genre::Genere, Genre::Attend, Genre::Allege] {
+            assert_eq!(
+                Etape::new(genre, 1, "x").avec_issue(Some(Issue::Arrete), None).issue,
+                None
+            );
+        }
+        // Une issue inconnue est laissée de côté, l'étape reste.
+        let inconnue = Etape::lire(&json!({"genre": "lit", "ms": 1, "resume": "x", "issue": "danse"})).unwrap();
+        assert_eq!(inconnue.issue, None);
     }
 
     #[test]

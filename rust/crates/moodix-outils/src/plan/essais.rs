@@ -29,7 +29,7 @@ async fn appeler(boite: &Boite, nom: &str, arguments: &str) -> Sortie {
 
 fn texte_de(sortie: &Sortie) -> &str {
     match &sortie.rendu {
-        Rendu::Texte(texte) | Rendu::Image { texte, .. } => texte,
+        Rendu::Texte(texte) | Rendu::Commande { texte, .. } | Rendu::Image { texte, .. } => texte,
     }
 }
 

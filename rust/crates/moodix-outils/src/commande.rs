@@ -18,7 +18,7 @@ use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::sync::Mutex;
 
 use crate::accord::{Contexte, Demande, Genre};
-use crate::outil::{Echec, Outil, Rendu, Spec, lire_arguments, spec, texte};
+use crate::outil::{Echec, FinDeCommande, Outil, Rendu, Spec, lire_arguments, spec, texte};
 use crate::taille::Limites;
 use crate::workspace::Workspace;
 
@@ -199,7 +199,13 @@ impl Lancer {
                 format!("{sortie}{ecart}[exit code {code}, {secondes:.1} s]")
             }
         };
-        Ok(Rendu::Texte(self.limites.borner(&resultat)))
+        Ok(Rendu::Commande {
+            texte: self.limites.borner(&resultat),
+            fin: match fin {
+                Fin::Delai => FinDeCommande::Delai,
+                Fin::Finie(_) | Fin::Arret => FinDeCommande::Code(code),
+            },
+        })
     }
 }
 

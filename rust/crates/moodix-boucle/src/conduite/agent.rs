@@ -12,6 +12,8 @@
 //! au modèle par l'outil, qui garde ses outils. Arrêté pendant l'attente, rien n'est lancé ; le serveur arrêté
 //! pendant l'attente, l'appel n'est jamais refait ; la page fermée, le tour attend sa réponse.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot};
@@ -32,16 +34,20 @@ pub(super) type DemandeDAccord = (Demande, Option<String>, bool, oneshot::Sender
 /// L'accord qu'un outil demande, passé à la conduite qui le décide : la règle, puis la page.
 struct ParLaConduite {
     envoi: mpsc::UnboundedSender<DemandeDAccord>,
+    /// Un accord a été refusé à cet appel : son étape le dit.
+    refuse: AtomicBool,
 }
 
 impl Accord for ParLaConduite {
     fn demander<'a>(&'a self, demande: &'a Demande) -> BoxFuture<'a, bool> {
         Box::pin(async move {
             let (retour, recu) = oneshot::channel();
-            if self.envoi.send((demande.clone(), None, false, retour)).is_err() {
-                return false;
+            let accorde =
+                self.envoi.send((demande.clone(), None, false, retour)).is_ok() && recu.await.unwrap_or(false);
+            if !accorde {
+                self.refuse.store(true, Ordering::Relaxed);
             }
-            recu.await.unwrap_or(false)
+            accorde
         })
     }
 }
@@ -112,7 +118,10 @@ impl Conduite {
                 outil: outil.to_string(),
             };
             self.ecrire(EtatTour::Effet, Some(&effet), true).await?;
-            let accord = ParLaConduite { envoi: envoi.clone() };
+            let accord = ParLaConduite {
+                envoi: envoi.clone(),
+                refuse: AtomicBool::new(false),
+            };
             // Un appel de la conversation principale peut lancer un sous-agent (une seule profondeur) : lancé plus haut
             // avec les autres de la réponse, il est attendu ici.
             let lanceur = self.famille.is_none().then(|| {
@@ -175,7 +184,11 @@ impl Conduite {
                     return Err(Arret::Arrete);
                 }
             };
-            if etape.is_some() {
+            if let Some(genre) = etape {
+                // Refusée : son étape s'est effacée devant l'attente de l'accord et n'a pas repris.
+                if !self.vivant.etape_ouverte() {
+                    self.vivant.etape_commence(genre, &sortie.detail);
+                }
                 if nom == moodix_outils::web::lire::NOM {
                     self.vivant
                         .etape_web(crate::agent::page_lue(&sortie.detail, &sortie.rendu, sortie.echoue));
@@ -187,6 +200,10 @@ impl Conduite {
                         sortie.echoue,
                     ));
                 }
+                let refuse = accord.refuse.load(Ordering::Relaxed);
+                if let Some((issue, code)) = crate::agent::issue(&sortie.rendu, sortie.echoue, refuse) {
+                    self.vivant.etape_issue(issue, code);
+                }
                 self.vivant.etape_finie(Some(&sortie.detail));
             }
             // Un plan accepté devient celui du tour : la page le montre, la conversation le garde.
@@ -197,7 +214,7 @@ impl Conduite {
                 self.changer(|d| d.taches = crate::taches::du_plan(&taches));
             }
             match sortie.rendu {
-                Rendu::Texte(texte) => self.resultat_texte(&id, texte),
+                Rendu::Texte(texte) | Rendu::Commande { texte, .. } => self.resultat_texte(&id, texte),
                 Rendu::Image { adresse, texte } => {
                     images.push(json!({
                         "role": "user",
@@ -357,7 +374,8 @@ impl Conduite {
                 tracing::warn!("Accord non retenu : {probleme}");
             }
         }
-        if let Some(genre) = crate::agent::genre(&demande.outil) {
+        // Accordé, l'outil fait maintenant ce qu'il a demandé ; refusé, il ne fait rien : son étape ne reprend pas.
+        if accorde && let Some(genre) = crate::agent::genre(&demande.outil) {
             self.vivant.etape_commence(genre, &demande.detail);
             if demande.outil == moodix_outils::web::lire::NOM {
                 self.vivant.etape_web(crate::agent::page_en_cours(&demande.detail));

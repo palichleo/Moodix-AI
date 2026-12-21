@@ -7,6 +7,8 @@
  * Seules les commandes ont un bloc : la maquette (« Moodix 2 », MdAgent) ne montre pour les autres appels que la carte
  * de l'étape en cours (frise.mjs).
  */
+import { motDeLIssue, motifDeLIssue } from './issue.mjs';
+
 /** Les noms qu'un appel de commande peut porter (l'outil, et ceux que les modèles gardent d'autres outils). */
 export const NOMS_DE_COMMANDE = ['shell', 'bash', 'run', 'exec'];
 
@@ -19,7 +21,7 @@ function duree(ms) {
 }
 
 /** La commande d'un appel gardé (`{function: {name, arguments}}`), ou rien si ce n'est pas une commande. */
-export function commandeDeLAppel(appel) {
+function commandeDeLAppel(appel) {
   const nom = String(appel?.function?.name ?? '').toLowerCase();
   if (!NOMS_DE_COMMANDE.includes(nom)) return null;
   try {
@@ -32,12 +34,44 @@ export function commandeDeLAppel(appel) {
 }
 
 /** Un résultat qui dit que la commande n'a pas été lancée : refusée, ou un appel refait à l'identique. */
-export const pasLancee = resultat =>
-  typeof resultat === 'string' && /^Error: (the user did not allow|this exact )/.test(resultat);
+const pasLancee = resultat => typeof resultat === 'string' && /^Error: (the user did not allow|this exact )/.test(resultat);
+
+/** L'appel n'a rien rendu : aucun résultat, ou celui que Moodix écrit pour un appel resté sans réponse. */
+function sansReponse(resultat) {
+  if (typeof resultat !== 'string') return true;
+  try {
+    return JSON.parse(resultat)?.unanswered === true;
+  } catch {
+    return false;
+  }
+}
 
 /**
- * Le bloc d'une commande. `dire({commande, ms, enCours, arretee})` le met à jour : le temps (qui s'allonge tant
- * qu'elle tourne), « arrêtée » quand le tour s'est arrêté pendant qu'elle tournait.
+ * Les commandes d'un tour relu dans sa conversation. `etapes` : celles que ses messages gardent. Rend, pour chaque appel
+ * du tour dans l'ordre et son résultat, ce que son bloc dit (`{commande, ms, issue, code}`), ou rien quand il n'a pas
+ * de bloc : pas une commande, ou une commande qui n'a pas été lancée. Chaque commande a l'étape qui porte sa ligne, pas
+ * celle d'une autre qui a été refusée avant elle.
+ */
+export function commandesRelues(etapes) {
+  const toutes = Array.isArray(etapes) ? etapes : [],
+    siennes = toutes.filter(etape => etape?.genre === 'commande'),
+    reduite = texte => String(texte ?? '').replace(/\s+/g, ' ').trim();
+  return (appel, resultat) => {
+    const commande = commandeDeLAppel(appel);
+    if (!commande) return null;
+    const place = siennes.findIndex(etape => etape.resume && reduite(commande).startsWith(reduite(etape.resume))),
+      etape = place < 0 ? null : siennes.splice(0, place + 1).at(-1);
+    if (etape?.issue === 'refuse' || pasLancee(resultat)) return null;
+    // Arrêté pendant qu'elle attendait votre accord : elle n'est jamais partie.
+    if (!etape && sansReponse(resultat) && toutes.at(-1)?.genre === 'attend') return null;
+    // Rien de rendu : le tour s'est arrêté pendant qu'elle tournait.
+    return { commande, ms: etape?.ms ?? null, issue: etape?.issue ?? (sansReponse(resultat) ? 'arrete' : ''), code: etape?.code };
+  };
+}
+
+/**
+ * Le bloc d'une commande. `dire({commande, ms, enCours, issue, code})` le met à jour : le temps (qui s'allonge tant
+ * qu'elle tourne) ; finie autrement que bien, son mot à la place de « Lance » et son motif devant le temps (issue.mjs).
  */
 export function blocDeCommande({ node, icon = () => node('span') }) {
   const element = node('div', 'command-block'),
@@ -57,11 +91,11 @@ export function blocDeCommande({ node, icon = () => node('span') }) {
     else delete ligne.dataset.tip;
   });
   let dite = null,
-    // Le dernier temps connu : arrêtée sans temps dit, elle garde celui qu'elle avait.
+    // Le dernier temps connu : arrêtée sans que son temps soit dit, elle garde celui qu'elle avait.
     connu = null;
   return {
     element,
-    dire({ commande, ms = null, enCours = false, arretee = false }) {
+    dire({ commande, ms = null, enCours = false, issue = '', code }) {
       if (typeof commande === 'string' && commande !== dite) {
         dite = commande;
         ligne.textContent = commande;
@@ -75,7 +109,8 @@ export function blocDeCommande({ node, icon = () => node('span') }) {
       else element.removeAttribute('data-current');
       if (ms !== null) connu = ms;
       const vu = ms ?? connu;
-      temps.textContent = arretee ? (vu === null ? 'arrêtée' : `arrêtée · ${duree(vu)}`) : ms === null ? '' : duree(ms);
+      verbe.textContent = motDeLIssue({ issue }) || 'Lance';
+      temps.textContent = [motifDeLIssue({ issue, code }), vu === null ? '' : duree(vu)].filter(Boolean).join(' · ');
     },
   };
 }

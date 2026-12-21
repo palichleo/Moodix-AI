@@ -17,7 +17,7 @@ use futures_util::future::BoxFuture;
 use moodix_core::{Annulation, Code};
 use moodix_outils::commande::Interprete;
 use moodix_outils::{
-    Accord, Boite, Contexte, Demande, Genre, Lieu, Limites, Options, Rendu, Workspace, outils_d_agent,
+    Accord, Boite, Contexte, Demande, FinDeCommande, Genre, Lieu, Limites, Options, Rendu, Workspace, outils_d_agent,
 };
 use serde_json::{Value, json};
 
@@ -76,7 +76,8 @@ impl Accord for Repond {
     }
 }
 
-async fn lancer_avec(boite: &Boite, arguments: Value, accord: &dyn Accord) -> Result<String, String> {
+/// Ce que rend une commande lancée : son texte et comment elle a fini ; ou l'échec de l'appel.
+async fn rendu(boite: &Boite, arguments: Value, accord: &dyn Accord) -> Result<(String, FinDeCommande), String> {
     let annulation = Annulation::new();
     let contexte = Contexte {
         accord,
@@ -85,14 +86,17 @@ async fn lancer_avec(boite: &Boite, arguments: Value, accord: &dyn Accord) -> Re
         messager: None,
     };
     let sortie = boite.appeler("shell", &arguments.to_string(), &contexte).await.unwrap();
-    let Rendu::Texte(texte) = sortie.rendu else {
-        panic!("un texte")
-    };
-    if sortie.echoue {
-        Err(texte.strip_prefix("Error: ").unwrap_or(&texte).to_owned())
-    } else {
-        Ok(texte)
+    match sortie.rendu {
+        Rendu::Texte(texte) if sortie.echoue => Err(texte.strip_prefix("Error: ").unwrap_or(&texte).to_owned()),
+        Rendu::Commande { texte, fin } if !sortie.echoue => Ok((texte, fin)),
+        autre @ (Rendu::Texte(_) | Rendu::Commande { .. } | Rendu::Image { .. }) => {
+            panic!("ni une commande finie ni un échec : {autre:?}")
+        }
     }
+}
+
+async fn lancer_avec(boite: &Boite, arguments: Value, accord: &dyn Accord) -> Result<String, String> {
+    rendu(boite, arguments, accord).await.map(|(texte, _)| texte)
 }
 
 async fn lancer(boite: &Boite, arguments: Value) -> Result<String, String> {
@@ -123,6 +127,20 @@ async fn une_commande_rend_sa_sortie_et_son_code_et_s_arrete_au_bout_de_son_dela
     let lente = lancer(&b, json!({"command":"sleep 60","timeout":500})).await.unwrap();
     assert!(lente.contains("timed out after 1 s and was stopped"), "{lente}");
     assert!(debut.elapsed().as_secs() < 20);
+}
+
+#[tokio::test]
+async fn une_commande_dit_a_l_application_comment_elle_a_fini() {
+    let d = Dossier::new();
+    let b = d.boite(50 * 1024);
+    let oui = Repond::new(true);
+    for (saisie, attendue) in [
+        (json!({"command":"echo 42"}), FinDeCommande::Code(Some(0))),
+        (json!({"command":"echo boum; exit 3"}), FinDeCommande::Code(Some(3))),
+        (json!({"command":"sleep 60","timeout":300}), FinDeCommande::Delai),
+    ] {
+        assert_eq!(rendu(&b, saisie, &oui).await.unwrap().1, attendue);
+    }
 }
 
 #[tokio::test]

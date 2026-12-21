@@ -746,7 +746,7 @@ test('une conversation relue dessine les blocs de ses appels task, sans la ligne
   const transcript = await import('../public/transcript.mjs');
   const { etapesDuTour, penseesDuTour } = await import('../public/frise.mjs');
   const { bilanDuTour } = await import('../public/bilan.mjs');
-  const { blocDeCommande, commandeDeLAppel, pasLancee } = await import('../public/commandes.mjs');
+  const { blocDeCommande, commandesRelues } = await import('../public/commandes.mjs');
   const dessines = [];
   const vues = [];
   const context = {
@@ -755,8 +755,7 @@ test('une conversation relue dessine les blocs de ses appels task, sans la ligne
     penseesDuTour,
     bilanDuTour,
     blocDeCommande,
-    commandeDeLAppel,
-    pasLancee,
+    commandesRelues,
     estUnSousAgent,
     turnActions() {},
     state: { conversationId: 'p', sousAgents: { depuisLesAppels: args => dessines.push(args) } },

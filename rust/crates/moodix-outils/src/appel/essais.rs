@@ -98,7 +98,7 @@ async fn appeler(boite: &Boite, nom: &str, arguments: Value, accord: &dyn Accord
 
 fn texte_de(sortie: &Sortie) -> &str {
     match &sortie.rendu {
-        Rendu::Texte(texte) => texte,
+        Rendu::Texte(texte) | Rendu::Commande { texte, .. } => texte,
         Rendu::Image { texte, .. } => texte,
     }
 }

@@ -8,7 +8,7 @@ use std::time::Instant;
 use serde_json::{Value, json};
 
 use moodix_agent::valeur::{ecrit_par_l_utilisateur, role_est};
-use moodix_store::etapes::{CHAMP, ETAPES_MAX, Etape, Genre};
+use moodix_store::etapes::{CHAMP, ETAPES_MAX, Etape, Genre, Issue};
 
 /// L'étape en cours d'un tour.
 #[derive(Debug, Clone)]
@@ -22,6 +22,8 @@ pub struct Ouverte {
     pub web: Option<moodix_store::web::PageLue>,
     /// La recherche sur le web qui se fait (`websearch`), puis ses résultats.
     pub recherche: Option<moodix_store::web::Recherche>,
+    /// Ce qui l'a empêchée de faire ce qu'elle devait, avec le code d'une commande ; dit juste avant sa fin.
+    pub issue: Option<(Issue, Option<i32>)>,
 }
 
 impl Ouverte {
@@ -33,6 +35,7 @@ impl Ouverte {
             compact: None,
             web: None,
             recherche: None,
+            issue: None,
         }
     }
 
@@ -43,6 +46,10 @@ impl Ouverte {
             .avec_compact(self.compact.clone())
             .avec_web(self.web.clone())
             .avec_recherche(self.recherche.clone())
+            .avec_issue(
+                self.issue.map(|(issue, _)| issue),
+                self.issue.and_then(|(_, code)| code),
+            )
     }
 
     /// Ce que la page en lit : `{genre, ms, resume}`, le temps passé jusqu'ici.

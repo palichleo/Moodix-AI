@@ -2611,6 +2611,40 @@ try {
       { within: 4000 },
     );
     detail('pages du web : la limite d’Exa');
+    // (21/12) Ce qui n'a pas marché se voit : le mot à la place du verbe, dans le bloc de la commande et dans la liste.
+    await run(
+      'étapes de l’agent : une commande ratée dit « Échec · code 1 », une écriture refusée « Refusé », dans leur colonne',
+      async () => {
+        await etat(
+          [
+            pense,
+            cherche(true),
+            lue,
+            { genre: 'commande', ms: 2000, resume: 'npm test', issue: 'echec', code: 1 },
+            { genre: 'commande', ms: 120000, resume: 'npm run build', issue: 'delai' },
+            { genre: 'ecrit', ms: 0, resume: 'C:/Windows/essai.txt', issue: 'refuse' },
+          ],
+          { genre: 'pense', ms: 100, resume: '' },
+        );
+        return js(`(() => { const pli = [...document.querySelectorAll('#messages .turn-fold')].at(-1); if (pli?.getAttribute('aria-expanded') !== 'true') pli?.click(); return Boolean(pli); })()`);
+      },
+      () =>
+        voir(`(() => {
+          const faux = [], voir = (nom, vrai) => vrai || faux.push(nom);
+          const blocs = [...document.querySelectorAll('#messages .command-block:not(.web-block)')].map(bloc => [bloc.querySelector('.command-block-verb')?.textContent, bloc.querySelector('.command-block-time')?.textContent]);
+          voir('blocs ' + JSON.stringify(blocs), JSON.stringify(blocs) === JSON.stringify([['Échec', 'code 1 · 2 s'], ['Échec', 'délai dépassé · 2 min 00']]));
+          const rangs = [...document.querySelectorAll('#messages .turn-list:not([hidden]) .turn-row')].slice(3, 6);
+          const dits = rangs.map(rang => [rang.querySelector('.turn-row-name')?.textContent, rang.querySelector('.turn-row-words')?.textContent]);
+          voir('liste ' + JSON.stringify(dits), JSON.stringify(dits) === JSON.stringify([['Échec', 'code 1 · npm test'], ['Échec', 'délai dépassé · npm run build'], ['Refusé', 'C:/Windows/essai.txt']]));
+          for (const partie of [...document.querySelectorAll('#messages .turn-row-name, #messages .command-block-verb, #messages .command-block-time')])
+            voir('« ' + partie.textContent + ' » coupé', partie.scrollWidth <= partie.clientWidth + 1 && partie.getClientRects().length <= 1);
+          voir('la page défile', document.documentElement.scrollHeight <= innerHeight);
+          return faux;
+        })()`),
+      { within: 4000 },
+    );
+    detail('étapes de l’agent : leur issue');
+    await js(`(() => { const pli = [...document.querySelectorAll('#messages .turn-fold')].at(-1); if (pli?.getAttribute('aria-expanded') === 'true') pli.click(); return true; })()`);
     await run(
       'pages du web : la réponse finit, le bloc se replie sur « 3 sites · requête », sans ligne de chargement',
       async () => {

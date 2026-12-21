@@ -147,11 +147,22 @@ export function groupesDePages(etapes) {
   return groupes;
 }
 
-/** La ligne d'un bloc replié : « Lit · docs.rs » pour une page, « 3 sites » pour plusieurs. */
+/**
+ * La ligne d'un bloc replié : « Lit · docs.rs » pour une page, « 3 sites » pour plusieurs. Une page qui n'a pas été lue
+ * le dit : sa raison quand elle est seule (« Page introuvable (404) · docs.rs »), sinon leur nombre.
+ */
 export function repliDit(pages) {
-  const sites = [...new Set((Array.isArray(pages) ? pages : []).map(page => page.site))];
+  const toutes = Array.isArray(pages) ? pages : [],
+    sites = [...new Set(toutes.map(page => page.site))];
   if (!sites.length) return '';
-  return sites.length === 1 ? sites[0] : `${sites.length} sites`;
+  if (toutes.length === 1 && toutes[0].erreur) return `${raisonDite(toutes[0].erreur)} · ${sites[0]}`;
+  return [sites.length === 1 ? sites[0] : `${sites.length} sites`, nonLues(toutes)].filter(Boolean).join(' · ');
+}
+
+/** « 1 page non lue », « 2 pages non lues », ou rien. */
+function nonLues(pages) {
+  const nombre = (pages ?? []).filter(page => page.erreur).length;
+  return nombre ? `${nombre} ${nombre > 1 ? 'pages non lues' : 'page non lue'}` : '';
 }
 
 /**
@@ -168,7 +179,7 @@ export function repliDuGroupe(groupe) {
       : groupe.recherche?.enCours || !groupe.recherche?.finie
         ? ''
         : 'Aucun résultat';
-  return [debut, groupe.requete].filter(Boolean).join(' · ');
+  return [debut, nonLues(groupe.pages), groupe.requete].filter(Boolean).join(' · ');
 }
 
 /** Le début du texte d'une page, en blocs à montrer : `{code: true, texte}` pour un bloc de code, sinon un paragraphe. */
