@@ -7524,6 +7524,158 @@ try {
         return wrong.length === 0;
       },
     );
+    // (21/12, Léo : « l'icône paramètres, on a l'impression qu'il est compressé […] Peut-être un peu pixelisé aussi »)
+    // The icons of the bar and of the panel of the projects, measured on the picture of the page at 100, 125 and 150 %:
+    // each keeps its proportions, in a box that is a whole number of pixels of the screen; those of a row have ink of
+    // the same height; at 100 % they are drawn on the pixels (three quarters of their ink at least 60 % covered: drawn
+    // for another size, their strokes fell between two pixels, pale and wide). At 125 and 150 %, the scale is played by
+    // the browser, which places a drawing half a pixel away from where a screen at that scale does: a pixel is allowed, and the
+    // buttons of the window, drawn for the pixels of each scale (fenetre.mjs), are compared at 100 % only.
+    let iconsKept = null,
+      iconsProject = '',
+      asWindow = '';
+    await run(
+      'Icônes : la barre et le panneau des projets, à leurs proportions, de même hauteur, nettes, à 100, 125 et 150 %',
+      async () => {
+        // (A project and a conversation of their own, for the tools of their rows: taken away or put back at the end.)
+        iconsKept = await keptForAStep(true);
+        iconsProject = (await development('projects/save', { name: 'Essai des icônes' })).project.id;
+        await development('history/save', {
+          id: crypto.randomUUID(),
+          title: 'Essai des icônes',
+          messages: [{ role: 'user', content: 'Icônes' }, { role: 'assistant', content: 'Réponse.' }],
+          incomplete: false,
+          projectId: 'inbox',
+        });
+        // (Reloaded as the window of Moodix: Réduire · Agrandir · Fermer are drawn there only, fenetre.mjs.)
+        asWindow = (await send('Page.addScriptToEvaluateOnNewDocument', { source: `new MutationObserver((seen, watch) => {
+          if (!document.documentElement) return;
+          document.documentElement.dataset.fenetre = 'plein';
+          watch.disconnect();
+        }).observe(document, { childList: true });` })).identifier;
+        return reloaded();
+      },
+      async () => {
+        const wrong = [],
+          // One icon: its box, and its ink in the pixels of the screen (the page reads its own picture).
+          measure = async (selector, scale) => {
+            const box = await js(`(() => { const svg = [...document.querySelectorAll(${JSON.stringify(selector)})].find(s => s.getClientRects().length);
+              if (!svg) return null;
+              const b = svg.getBoundingClientRect(), href = svg.querySelector('use')?.getAttribute('href'),
+                view = (svg.getAttribute('viewBox') || document.querySelector(href || 'none')?.getAttribute('viewBox') || '').split(' ').map(Number);
+              return { x: b.x, y: b.y, w: b.width, h: b.height, view, color: getComputedStyle(svg).color.match(/[\\d.]+/g).map(Number) }; })()`);
+            if (!box) return null;
+            // (Cut on multiples of 4 px: whole pixels of the screen at every scale; else the picture itself is blurred.)
+            const cut = v => Math.floor((v - 2) / 4) * 4,
+              clip = { x: cut(box.x), y: cut(box.y), width: 24, height: 24, scale: 1 },
+              { data } = await send('Page.captureScreenshot', { format: 'png', clip });
+            const ink = await js(`(async () => {
+              const bytes = Uint8Array.from(atob(${JSON.stringify(data)}), c => c.charCodeAt(0)),
+                picture = await createImageBitmap(new Blob([bytes], { type: 'image/png' })),
+                canvas = new OffscreenCanvas(picture.width, picture.height), pen = canvas.getContext('2d');
+              pen.drawImage(picture, 0, 0);
+              const { width, height, data } = pen.getImageData(0, 0, picture.width, picture.height),
+                color = ${JSON.stringify(box.color.slice(0, 3))}, ground = [data[0], data[1], data[2]],
+                reach = color.reduce((sum, c, i) => sum + (c - ground[i]) ** 2, 0);
+              let left = width, right = -1, top = height, bottom = -1, all = 0, full = 0;
+              // (Its box, a pixel more: not what stands beside it.)
+              const [x0, y0, x1, y1] = ${JSON.stringify([box.x - clip.x, box.y - clip.y, box.x + box.w - clip.x, box.y + box.h - clip.y].map((v, i) => Math.round(v * scale) + (i < 2 ? -1 : 1)))};
+              for (let y = Math.max(0, y0); y < Math.min(height, y1); y++) for (let x = Math.max(0, x0); x < Math.min(width, x1); x++) {
+                const at = (y * width + x) * 4,
+                  cover = color.reduce((sum, c, i) => sum + (data[at + i] - ground[i]) * (c - ground[i]), 0) / reach;
+                if (cover < 0.25) continue;
+                all++; if (cover >= 0.6) full++;
+                left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y);
+              }
+              return { w: right - left + 1, h: bottom - top + 1, sharp: all ? full / all : 0 };
+            })()`);
+            return { ...box, ink };
+          },
+          // The mouse over a row of the panel: its tools come.
+          over = async selector => {
+            const at = await js(`(() => { const b = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect();
+              return b ? { x: b.x + 60, y: b.y + b.height / 2 } : { x: 640, y: 600 }; })()`);
+            await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
+            await wait(250);
+          };
+        const PROJECT = '.thread-panel .is-project:has(.thread-row-tools)',
+          TALK = '.thread-panel .is-talk:has(.thread-row-tools)';
+        // [row, name, selector]: those of a row are compared.
+        const BAR = [
+            ['à gauche', 'Paramètres', '#settings-open svg'],
+            ['à gauche', 'Archives', '#library-open svg'],
+            ['à gauche', 'dossier', '#thread-pill svg'],
+            ['', '« + » des onglets', '#tab-new svg'],
+            ['fenêtre', 'Agrandir', '#window-maximize svg'],
+            ['fenêtre', 'Fermer', '#window-close svg'],
+            ['', 'Réduire', '#window-minimize svg'],
+          ],
+          PANEL = [
+            ['', 'loupe', '.thread-panel .thread-search svg'],
+            ['', 'chevron', '.thread-panel .thread-chevron svg'],
+            ['', '« + » d’un projet', '.thread-panel .thread-add svg'],
+            ['', '« + Nouveau projet »', '.thread-panel .thread-new-mark svg'],
+          ],
+          tools = (name, row, icons) => icons.map((icon, n) => [name, icon + ' (' + name + ')', `${row} .thread-row-tools .thread-tool:nth-child(${n + 1}) svg`]);
+        for (const scale of [1, 1.25, 1.5]) {
+          await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: scale, mobile: false });
+          const seen = [],
+            take = async list => {
+              for (const [row, name, selector] of list) seen.push([row, name, await measure(selector, scale)]);
+            },
+            rest = async () => {
+              await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 640, y: 600 });
+              await js(`document.activeElement?.blur()`);
+              await wait(250);
+            };
+          for (const [face, other] of [['studio', 'Chat'], ['chat', 'Studio']]) {
+            await click('#' + face + '-open');
+            await arrived(face);
+            await rest();
+            await take([['Chat · Studio', other, `.bar-face:not([aria-current="page"]) svg`]]);
+          }
+          await take(BAR);
+          await openPanel();
+          await rest();
+          await take(PANEL);
+          await over(PROJECT);
+          await take(tools('un projet', PROJECT, ['crayon', 'corbeille']));
+          await over(TALK);
+          await take(tools('une conversation', TALK, ['roue', 'corbeille']));
+          await key('Escape', 'Escape', 27);
+          await until(panelClosed, 2000);
+          const heights = new Map(),
+            at = `à ${Math.round(scale * 100)} %`;
+          for (const [row, name, icon] of seen) {
+            if (!icon) {
+              wrong.push(`${name}, ${at} : introuvable`);
+              continue;
+            }
+            const { w, h, view, ink } = icon,
+              own = /Réduire|Agrandir|Fermer/.test(name);
+            if (process.env.MOODIX_CHECK_DEBUG) console.log(at, name, `${w} × ${h}`, `encre ${ink.w} × ${ink.h}`, Math.round(ink.sharp * 100) + ' %');
+            if (Math.abs(w - h) > 0.02 || view[2] !== view[3]) wrong.push(`${name}, ${at} : déformée, ${w} × ${h} px pour un dessin de ${view[2]} × ${view[3]}`);
+            if (Math.abs(w * scale - Math.round(w * scale)) > 0.03) wrong.push(`${name}, ${at} : ${w * scale} pixels de l’écran, pas un nombre entier`);
+            if (!own && view[2] !== w) wrong.push(`${name}, ${at} : dessinée sur ${view[2]}, montrée sur ${w} px`);
+            if (row && (scale === 1 || row !== 'fenêtre')) {
+              const first = heights.get(row);
+              if (!first) heights.set(row, [name, ink.h]);
+              else if (Math.abs(first[1] - ink.h) > (scale === 1 ? 0 : 1)) wrong.push(`${name}, ${at} : ${ink.h} pixels de haut, ${first[0]} ${first[1]}`);
+            }
+            if (scale === 1 && ['à gauche', 'Chat · Studio'].includes(row) && (ink.w !== 12 || ink.h !== 12)) wrong.push(`${name}, ${at} : ${ink.w} × ${ink.h} px d’encre au lieu de 12 × 12`);
+            if (scale === 1 && ink.sharp < 0.75) wrong.push(`${name}, ${at} : floue, ${Math.round(ink.sharp * 100)} % de son encre nette`);
+          }
+        }
+        await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+        await development('projects/delete', { id: iconsProject, confirm: true });
+        await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: asWindow });
+        if (!(await putBack(iconsKept))) wrong.push('la page ne s’est pas rouverte avec ses onglets');
+        await click('#studio-open');
+        await arrived('studio');
+        for (const what of wrong) problems.push([step, 'état', what]);
+        return wrong.length === 0;
+      },
+    );
     // (21/12, Léo : « ça nous propulse vers l'onglet à gauche et ça ferme pas l'onglet, il faut recliquer ») One click,
     // with the mouse, on the × of a tab closes it at once: the open one, the one at its left opens and the closed one
     // never comes back (the page saves the one it leaves before going, and draws its lists again meanwhile); another

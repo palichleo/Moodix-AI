@@ -88,7 +88,7 @@ export function setupThreadPanel({ node, icon, host, view = globalThis }) {
 
   // ------------------------------------------------------------------------------------------------ les rangées
   /** Le chevron d'un projet (il tourne d'un quart quand le projet est ouvert, moodix.css). */
-  const CHEVRON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
+  const CHEVRON = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M4.5 2.5l3 3-3 3"/></svg>';
   /**
    * La tête d'un projet, 32 px : le chevron, son nom ; à droite son « + », toujours là ; au survol, le crayon et la
    * corbeille à sa gauche (pas pour le projet par défaut : on ne le renomme ni ne le supprime). Un clic l'ouvre ou le
@@ -116,7 +116,7 @@ export function setupThreadPanel({ node, icon, host, view = globalThis }) {
       else shown.open.add(project.id);
       paint({ focus: key });
     };
-    const add = tool('Nouvelle conversation dans ' + project.label, 'plus', () => {
+    const add = tool('Nouvelle conversation dans ' + project.label, 'bar-plus', () => {
       close();
       host.newTalk(project.id);
     });
@@ -125,11 +125,11 @@ export function setupThreadPanel({ node, icon, host, view = globalThis }) {
     if (project.kind === 'project') {
       const tools = node('span', 'thread-row-tools');
       tools.append(
-        tool('Renommer', 'edit', () => {
+        tool('Renommer', 'bar-crayon', () => {
           shown.editing = { key, id: project.id, name: project.name };
           paint({ focus: key });
         }),
-        tool('Supprimer', 'trash', () => ask(key), host.held()),
+        tool('Supprimer', 'bar-corbeille', () => ask(key), host.held()),
       );
       row.append(tools);
     }
@@ -208,8 +208,8 @@ export function setupThreadPanel({ node, icon, host, view = globalThis }) {
     if (talk.editable) {
       const tools = node('span', 'thread-row-tools');
       tools.append(
-        tool('Renommer ou déplacer', 'settings', () => openPop(talk)),
-        tool('Supprimer', 'trash', () => ask(key), host.held()),
+        tool('Renommer ou déplacer', 'bar-roue', () => openPop(talk)),
+        tool('Supprimer', 'bar-corbeille', () => ask(key), host.held()),
       );
       row.append(tools);
     }
@@ -303,8 +303,9 @@ export function setupThreadPanel({ node, icon, host, view = globalThis }) {
     if (!shown.creating) {
       const add = node('button', 'thread-new');
       add.type = 'button';
-      add.innerHTML = '<span class="thread-new-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>';
-      add.append(node('span', 'thread-new-name', 'Nouveau projet'));
+      const mark = node('span', 'thread-new-mark');
+      mark.append(icon('bar-plus'));
+      add.append(mark, node('span', 'thread-new-name', 'Nouveau projet'));
       add.disabled = host.locked();
       add.onclick = () => {
         closePop();
@@ -553,7 +554,7 @@ export function setupThreadPanel({ node, icon, host, view = globalThis }) {
     field.autocomplete = 'off';
     field.placeholder = 'Chercher une conversation';
     field.setAttribute('aria-label', 'Chercher une conversation');
-    search.append(icon('search'), field);
+    search.append(icon('bar-loupe'), field);
     box.append(search, list, empty, foot);
     veil.setAttribute('aria-hidden', 'true');
     veil.onclick = () => close();

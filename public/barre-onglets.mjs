@@ -59,7 +59,7 @@ export function setupTabs({
   plus.id = 'tab-new';
   plus.type = 'button';
   plus.setAttribute('aria-label', NOUVELLE);
-  plus.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+  plus.innerHTML = '<svg aria-hidden="true"><use href="#i-bar-plus"/></svg>';
   // La rangée des onglets : elle défile de côté quand ils ont rétréci jusqu'à 112 px ; « + » reste collé après elle.
   const rangee = node('div', 'bar-tabs-row');
   rangee.addEventListener(

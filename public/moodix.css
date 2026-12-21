@@ -27525,7 +27525,7 @@ body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='ope
   height: 54px;
   color: var(--text-1);
 }
-:is(#top, .thread-panel, .thread-pop, .bobine-menu) svg {
+:is(#top, .thread-pop, .bobine-menu) svg {
   fill: none;
   stroke: currentColor;
   stroke-width: 1.6;
@@ -29001,7 +29001,9 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
   stroke-linejoin: round;
 }
 /* Les trois icônes : des cases de 32 × 30, à 2 px l'une de l'autre, la première à 12 px du bord, et 12 px avant les
-   onglets ; des icônes de 16 px : 22 px de vide partout. Gris, ivoire sur un fond ivoire à 7 % au survol. */
+   onglets ; des icônes de 16 px, de 12 px d'encre : 22 px de vide partout.
+   (21/12, Léo : « compressé […] un peu pixelisé ») Dessinées pour 16 px, sur les pixels : un trait de 1 px, au milieu
+   d'un pixel ; sur une grille de 24, il tombait entre deux, pâle et large. Celles du panneau des projets aussi (i-bar-…). Gris, ivoire sur un fond ivoire à 7 % au survol. */
 .bar-icons {
   display: flex;
   flex: none;
@@ -29029,6 +29031,7 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
 .bar-icon svg {
   width: 16px;
   height: 16px;
+  stroke-width: 1;
 }
 .bar-icon:hover:enabled,
 .bar-icon[aria-expanded='true'] {
@@ -29223,8 +29226,9 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
   color: #ece6dd;
 }
 .bar-plus svg {
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
+  stroke-width: 1;
 }
 /* Le bouton Chat · Studio : un seul bouton, la face où l'on peut aller (dans les Archives, celle qu'il disait avant
    elles) ; l'icône, 7 px, le mot. Pas de boîte. */
@@ -29260,6 +29264,7 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
   flex: none;
   width: 16px;
   height: 16px;
+  stroke-width: 1;
 }
 .bar-face:hover:enabled {
   background: rgba(238, 232, 222, 0.05);
@@ -29331,20 +29336,23 @@ html[data-fenetre] .window-controls {
   background: #1a1a18;
   font: 400 13.5px/1 var(--font-ui);
 }
+.thread-panel svg {
+  stroke-width: 1;
+}
 .thread-panel .thread-search {
   flex: none;
-  gap: 9px;
+  gap: 8px;
   height: 32px;
   margin: 0 0 4px;
-  padding: 0 10px;
+  padding: 0 10px 0 9px;
   border-radius: 2px;
   background: rgba(8, 8, 7, 0.6);
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.08);
   color: #86837e;
 }
 .thread-panel .thread-search svg {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
 }
 .thread-panel .thread-search-words {
   font: 400 13px/1 var(--font-ui);
@@ -29429,8 +29437,8 @@ html[data-fenetre] .window-controls {
   color: #a9a6a0;
 }
 .thread-panel .thread-tool svg {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
 }
 .thread-panel .thread-tool:hover:enabled {
   background: rgba(238, 232, 222, 0.1);
@@ -29508,7 +29516,7 @@ html[data-fenetre] .window-controls {
   display: flex;
   flex: 1 1 auto;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   height: 32px;
   margin: 0;
   padding: 0 8px;
@@ -29526,11 +29534,11 @@ html[data-fenetre] .window-controls {
 .thread-new-mark {
   display: flex;
   justify-content: center;
-  width: 14px;
+  width: 16px;
 }
 .thread-new-mark svg {
-  width: 13px;
-  height: 13px;
+  width: 16px;
+  height: 16px;
 }
 .thread-panel .thread-foot .thread-field {
   flex: 1 1 auto;
