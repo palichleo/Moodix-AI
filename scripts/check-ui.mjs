@@ -1903,6 +1903,50 @@ try {
     );
   }
   /**
+   * (21/12, les onglets en haut, étape 5) Le clavier : la barre de la fenêtre, les onglets, « + », Chat · Studio, la
+   * boule et le panneau des projets s'atteignent avec Tab ; leur contour du focus est de 2 px ivoire (#eee8de) ; chaque
+   * bouton sans mot a son nom et sa bulle.
+   */
+  async function barKeyboard() {
+    await run(
+      'Clavier : la barre, les onglets, la boule et le panneau au Tab, contour ivoire de 2 px, une bulle à chaque bouton sans mot',
+      () => click('#studio-open'),
+      async () => {
+        const wrong = [];
+        await until(() => js(`document.body.dataset.view === 'studio' && !document.documentElement.dataset.viewMove`), 3000);
+        if ((await js(`document.body.dataset.chat`)) === 'open') await click('#conv-fold');
+        await js(`document.getElementById('settings-open').focus()`);
+        const reached = new Set();
+        for (let press = 0; press < 40; press++) {
+          const seen = JSON.parse(await js(`JSON.stringify((() => {
+            const at = document.activeElement, style = at ? getComputedStyle(at) : null;
+            return { id: at?.id || at?.className || '', in: Boolean(at?.closest('#window-bar, #top')),
+              outline: style ? style.outlineStyle + ' ' + style.outlineWidth + ' ' + style.outlineColor : '',
+              named: Boolean(at?.getAttribute('aria-label') || at?.textContent.trim()),
+              tip: Boolean(at?.dataset.tip || at?.title || at?.textContent.trim()) };
+          })())`));
+          if (seen.in) {
+            reached.add(seen.id);
+            if (seen.outline !== 'solid 2px rgb(238, 232, 222)') wrong.push(`${seen.id} : contour « ${seen.outline} »`);
+            if (!seen.named || !seen.tip) wrong.push(`${seen.id} : sans nom ou sans bulle`);
+          }
+          if (seen.id === 'agent-open') break;
+          await key('Tab', 'Tab', 9);
+        }
+        for (const id of ['settings-open', 'thread-pill', 'library-open', 'tab-open', 'tab-new', 'chat-open', 'agent-open'])
+          if (!reached.has(id)) wrong.push(`${id} pas atteint au Tab`);
+        // The panel of the projects: its buttons without words named too.
+        await click('#thread-pill');
+        await until(() => js(`!!document.querySelector('.thread-panel')`), 2000);
+        const bare = await js(`[...document.querySelectorAll('.thread-panel button')].filter(b => !b.textContent.trim() && !(b.getAttribute('aria-label') && (b.dataset.tip || b.title))).length`);
+        if (bare) wrong.push(bare + ' bouton(s) du panneau sans nom ou sans bulle');
+        await key('Escape', 'Escape', 27);
+        for (const what of [...new Set(wrong)]) problems.push([step, 'état', what]);
+        return wrong.length === 0;
+      },
+    );
+  }
+  /**
    * (21/12, les onglets en haut, étape 2) Many tabs at the sizes of the screens (the page reloaded: last of all).
    */
   async function manyTabs() {
@@ -11686,6 +11730,7 @@ try {
   // is put back.
   await settingsKept();
   // (0.6.601) The start in the window of Moodix, then Moodix without a LLM.
+  await barKeyboard();
   await startScene();
   await withoutModel();
   await manyTabs();
