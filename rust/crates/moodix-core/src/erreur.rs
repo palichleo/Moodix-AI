@@ -330,6 +330,9 @@ codes! {
     LlamaNeDemarrePas => "llama-ne-demarre-pas", 400;
     LlamaNeVoitPasLaCarte => "llama-ne-voit-pas-la-carte", 400;
     LlamaDecompression => "llama-decompression", 502;
+    LlamaBibliothequesIntrouvables => "llama-bibliotheques-introuvables", 502;
+    LlamaRechercheBibliotheques => "llama-recherche-bibliotheques", 200;
+    LlamaTelechargementBibliotheques => "llama-telechargement-bibliotheques", 200;
     // Le LLM conseillé pour cette carte (lib/llm-advice.mjs).
     ConseilAucun => "conseil-aucun", 404;
     ConseilLlamaTropAncien => "conseil-llama-trop-ancien", 409;

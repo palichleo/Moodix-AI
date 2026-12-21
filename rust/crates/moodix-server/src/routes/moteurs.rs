@@ -78,7 +78,12 @@ fn creation_en_cours(file: &File) -> bool {
 
 impl Moteurs {
     /// `cartes` : le bloc des cartes graphiques, qui dit à chaque moteur ses cartes à son démarrage.
-    pub fn new(dossiers: &Dossiers, file: Arc<File>, cartes: Arc<Affectation>) -> Moteurs {
+    pub fn new(
+        dossiers: &Dossiers,
+        file: Arc<File>,
+        cartes: Arc<Affectation>,
+        builds: Arc<moodix_models::llama::Builds>,
+    ) -> Moteurs {
         let change = Arc::new(Notify::new());
         let avertir = {
             let change = change.clone();
@@ -105,6 +110,15 @@ impl Moteurs {
                 lire_carte,
                 // Le chat choisit son llama.cpp parmi ceux que Moodix installe ; la dictée et la voix ont le leur.
                 builds: (ligne == Ligne::Llm && !voix).then(|| builds_du_chat.clone()),
+                // Un build incomplet est complété par le chemin des installations, dit dans les réglages.
+                completer: (ligne == Ligne::Llm && !voix).then(|| {
+                    let builds = builds.clone();
+                    Arc::new(move |serveur: PathBuf, en_usage: String| {
+                        let builds = builds.clone();
+                        Box::pin(async move { builds.completer(&serveur, &en_usage).await })
+                            as futures_util::future::BoxFuture<'static, _>
+                    }) as moodix_engines::llama::Completer
+                }),
                 ..Options::systeme(cache.clone())
             })
         };

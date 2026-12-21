@@ -500,3 +500,140 @@ async fn un_fichier_tenu_un_instant_prend_sa_place_une_fois_rendu() {
     assert_eq!(builds.etat()["step"], json!("Décompression (CUDA 13.4)…"));
     assert_eq!(std::fs::read(&vers).unwrap(), b"bibliotheque");
 }
+
+/// De faux outils où le build ne voit la carte CUDA que si ses bibliothèques sont à côté de lui.
+struct FauxCuda(Faux);
+
+impl Outils for FauxCuda {
+    fn essayer(
+        &self,
+        serveur: &Path,
+        _v: Vec<(String, String)>,
+    ) -> futures_util::future::BoxFuture<'static, Option<(Option<i32>, String)>> {
+        let voit = bibliotheques_presentes(serveur);
+        Box::pin(async move {
+            Some((
+                Some(0),
+                if voit {
+                    "Available devices:\n  CUDA0: NVIDIA GeForce RTX 4070 SUPER (12281 MiB, 11069 MiB free)\n".into()
+                } else {
+                    "Available devices:\n".into()
+                },
+            ))
+        })
+    }
+
+    fn decompresser(
+        &self,
+        archive: &Path,
+        vers: &Path,
+    ) -> futures_util::future::BoxFuture<'static, Result<(), Probleme>> {
+        self.0.decompresser(archive, vers)
+    }
+
+    fn appareil(&self) -> futures_util::future::BoxFuture<'static, Appareil> {
+        self.0.appareil()
+    }
+}
+
+fn faux_cuda() -> Arc<FauxCuda> {
+    Arc::new(FauxCuda(Faux {
+        appareil: appareil("win32", "x64", vec![nvidia(8.9, [13, 3])]),
+        essais: Verrou::new(Vec::new()),
+    }))
+}
+
+/// Un build CUDA posé sans ses bibliothèques (`racine/b12110-cuda-13.4`, le programme seul).
+fn build_sans_bibliotheques(racine: &Path) -> PathBuf {
+    let dossier = racine.join("b12110-cuda-13.4");
+    std::fs::create_dir_all(&dossier).unwrap();
+    std::fs::write(dossier.join(PROGRAMME), b"programme").unwrap();
+    dossier.join(PROGRAMME)
+}
+
+/// Un build CUDA sans ses bibliothèques n'est jamais pris pour complet : Moodix les prend sur la page officielle de
+/// sa version (l'empreinte vérifiée), les pose à côté de lui et l'essaie sur la carte ; le moteur réglé est rendu
+/// tel quel. Complet, il n'est plus touché.
+#[tokio::test]
+async fn un_build_incomplet_est_complete_par_ses_bibliotheques_officielles() {
+    let racine = tempfile::tempdir().unwrap();
+    let (base, demandes) = github(contenus(), false).await;
+    let builds = Builds::new(racine.path().to_path_buf(), base, faux_cuda());
+    let serveur = build_sans_bibliotheques(racine.path());
+    assert_eq!(builds.incomplet(&serveur), Some(("b12110".into(), "13.4".into())));
+    assert_eq!(builds.incomplet(Path::new("C:\\ailleurs\\llama-server.exe")), None);
+    builds.completer(&serveur, "C:\\regle\\llama-server.exe").await.unwrap();
+    assert!(bibliotheques_presentes(&serveur));
+    let etat = builds.etat();
+    assert_eq!(etat["state"], "done");
+    assert_eq!(etat["result"]["enginePath"], "C:\\regle\\llama-server.exe");
+    assert_eq!(etat["result"]["tag"], "b12110");
+    assert_eq!(etat["result"]["label"], "CUDA 13.4");
+    assert_eq!(
+        etat["result"]["devices"],
+        json!(["CUDA0: NVIDIA GeForce RTX 4070 SUPER (12281 MiB, 11069 MiB free)"])
+    );
+    let vues = demandes.lock().unwrap().clone();
+    assert!(vues.contains(&"/releases/tags/b12110".to_string()));
+    assert!(vues.contains(&"/files/cudart-llama-bin-win-cuda-13.4-x64.zip".to_string()));
+    assert!(
+        !vues.iter().any(|vue| vue.contains("llama-b12110")),
+        "le build lui-même n'est pas retéléchargé"
+    );
+    assert!(
+        std::fs::read_dir(racine.path().join("downloads"))
+            .unwrap()
+            .next()
+            .is_none()
+    );
+    assert_eq!(builds.incomplet(&serveur), None);
+    let avant = demandes.lock().unwrap().len();
+    builds.completer(&serveur, "C:\\regle\\llama-server.exe").await.unwrap();
+    assert_eq!(demandes.lock().unwrap().len(), avant);
+}
+
+/// Des bibliothèques dont l'empreinte ne correspond pas ne sont jamais posées ; une version qui n'en publie pas pour ce
+/// système le dit.
+#[tokio::test]
+async fn un_complement_douteux_ou_introuvable_ne_pose_rien() {
+    let racine = tempfile::tempdir().unwrap();
+    let (base, _) = github(contenus(), true).await;
+    let builds = Builds::new(racine.path().to_path_buf(), base, faux_cuda());
+    let serveur = build_sans_bibliotheques(racine.path());
+    assert!(builds.completer(&serveur, "").await.is_err());
+    assert!(!bibliotheques_presentes(&serveur));
+    assert_eq!(builds.etat()["state"], "error");
+    let sans: HashMap<String, Vec<u8>> = contenus()
+        .into_iter()
+        .filter(|(nom, _)| !nom.starts_with("cudart"))
+        .collect();
+    let (base, _) = github(sans, false).await;
+    let builds = Builds::new(racine.path().to_path_buf(), base, faux_cuda());
+    assert_eq!(
+        builds.completer(&serveur, "").await.unwrap_err().texte(),
+        "La page officielle de llama.cpp b12110 ne publie pas ses bibliothèques CUDA 13.4 pour ce système : mettez \
+         llama.cpp à jour."
+    );
+    assert_eq!(
+        builds.etat()["error"],
+        "La page officielle de llama.cpp b12110 ne publie pas ses bibliothèques CUDA 13.4 pour ce système : mettez \
+         llama.cpp à jour."
+    );
+}
+
+/// Installer la version d'un build déjà là sans ses bibliothèques : elles sont téléchargées et posées, le build gardé
+/// (avant : essayé tel quel, il ne voyait pas la carte et cédait sa place à Vulkan).
+#[tokio::test]
+async fn installer_complete_un_build_deja_la_sans_ses_bibliotheques() {
+    let racine = tempfile::tempdir().unwrap();
+    let (base, demandes) = github(contenus(), false).await;
+    let builds = Builds::new(racine.path().to_path_buf(), base, faux_cuda());
+    let serveur = build_sans_bibliotheques(racine.path());
+    let installe = builds.installer("").await.unwrap();
+    assert_eq!(installe.id, "cuda-13.4");
+    assert_eq!(installe.chemin, serveur);
+    assert!(bibliotheques_presentes(&serveur));
+    let vues = demandes.lock().unwrap().clone();
+    assert!(vues.contains(&"/files/cudart-llama-bin-win-cuda-13.4-x64.zip".to_string()));
+    assert!(!vues.contains(&"/files/llama-b12110-bin-win-cuda-13.4-x64.zip".to_string()));
+}

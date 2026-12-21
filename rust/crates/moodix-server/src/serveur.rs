@@ -205,7 +205,18 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         coffre.clone(),
         &moteur_python,
     ));
-    let moteurs = Arc::new(routes::moteurs::Moteurs::new(&dossiers, file.clone(), cartes.clone()));
+    // Les builds de llama.cpp du chat : installés par la page, complétés au lancement d'un modèle.
+    let builds = moodix_models::llama::Builds::new(
+        dossiers.donnees.join("engines").join("llama.cpp"),
+        moodix_models::llama::VERSIONS.into(),
+        Arc::new(moodix_models::llama::Systeme),
+    );
+    let moteurs = Arc::new(routes::moteurs::Moteurs::new(
+        &dossiers,
+        file.clone(),
+        cartes.clone(),
+        builds.clone(),
+    ));
     let (createur, monde) =
         routes::creation::construire(&dossiers, &base, session.clone(), file.clone(), cartes.clone());
     let qui = {
@@ -236,7 +247,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
             dossiers.donnees.join("engines").join("ffmpeg"),
         )),
         machine: routes::machine::Machine::new(qui, cartes.clone()),
-        llama: routes::llama::Llama::new(&dossiers.donnees, coffre.clone()),
+        llama: routes::llama::Llama::new(builds, coffre.clone()),
         catalogue,
         moteurs,
         createur,

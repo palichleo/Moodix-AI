@@ -279,6 +279,17 @@ async fn ligne_llama(entrees: &Entrees, lanceur: &impl Lanceur) -> Ligne {
             ..ligne
         };
     };
+    // Un build CUDA officiel sans ses bibliothèques ne voit aucune carte : jamais dit prêt.
+    if crate::affectation::build_cuda(&chemin.to_string_lossy(), None) == Some(true)
+        && !crate::affectation::bibliotheques_cuda(chemin)
+    {
+        return Ligne {
+            state: Etat::Error,
+            version: trouvee.version,
+            detail: "Ses bibliothèques CUDA manquent : Moodix les télécharge au prochain lancement du modèle.".into(),
+            ..ligne
+        };
+    }
     // La copie de llama-server d'Ollama se met à jour avec Ollama.
     let texte = chemin.to_string_lossy().to_ascii_lowercase();
     if texte.contains("/ollama/")

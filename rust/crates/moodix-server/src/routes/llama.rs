@@ -17,7 +17,7 @@ use moodix_engines::etat::EtatModele;
 use moodix_engines::llama::Lancement;
 use moodix_engines::reglages::ConfigLlm;
 use moodix_models::conseil::{self, Machine};
-use moodix_models::llama::{Builds, Installe, Systeme, VERSIONS};
+use moodix_models::llama::{Builds, Installe};
 use moodix_models::telechargements::{Etat as EtatTelechargement, EtatTache, Telechargements};
 use moodix_store::reglages::{self, Cle};
 use serde_json::{Map, Value, json};
@@ -55,13 +55,10 @@ impl Llama {
         self.en_cours.load(Ordering::SeqCst)
     }
 
-    pub fn new(donnees: &std::path::Path, coffre: Arc<dyn Coffre>) -> Self {
+    /// `builds` : ceux du chat (`engines/llama.cpp`), les mêmes que le lancement du modèle complète.
+    pub fn new(builds: Arc<Builds>, coffre: Arc<dyn Coffre>) -> Self {
         Llama {
-            builds: Builds::new(
-                donnees.join("engines").join("llama.cpp"),
-                VERSIONS.into(),
-                Arc::new(Systeme),
-            ),
+            builds,
             en_cours: AtomicBool::new(false),
             conseil: tokio::sync::Mutex::new(None),
             coffre,

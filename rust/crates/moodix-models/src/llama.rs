@@ -330,6 +330,28 @@ pub async fn derniere_version(base: &str) -> Result<(String, Vec<Fichier>), Prob
     Ok((tag, fichiers(&version).iter().map(fichier_de_github).collect()))
 }
 
+/// Les fichiers publiés avec une version (`tags/<tag>` de la page des versions).
+pub async fn publication(base: &str, tag: &str) -> Result<Vec<Fichier>, Probleme> {
+    let reponse = moodix_net::client()?
+        .get(format!("{base}/tags/{tag}"))
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .await
+        .map_err(|e| Probleme::new(Code::LlamaGithubRepond).avec("statut", "rien").cause(e))?;
+    if !reponse.status().is_success() {
+        return Err(Probleme::new(Code::LlamaGithubRepond).avec("statut", reponse.status().as_u16()));
+    }
+    let octets = reponse.bytes().await.map_err(Probleme::interne)?;
+    let version: Value = serde_json::from_slice(&octets).map_err(Probleme::interne)?;
+    Ok(version
+        .get("assets")
+        .and_then(Value::as_array)
+        .map(|fichiers| fichiers.iter().map(fichier_de_github).collect())
+        .unwrap_or_default())
+}
+
+pub use moodix_machine::affectation::bibliotheques_cuda as bibliotheques_presentes;
+
 /// Le programme d'un build, où que son archive l'ait mis (en haut, ou sous build/bin).
 pub fn serveur_dans(dossier: &Path, nom: &str, profondeur: u32) -> Option<PathBuf> {
     let entrees: Vec<_> = std::fs::read_dir(dossier).ok()?.flatten().collect();
@@ -475,6 +497,8 @@ pub struct Builds {
     travail: Mutex<Map<String, Value>>,
     annulation: Mutex<Option<Annulation>>,
     verifie: tokio::sync::Mutex<Option<Verifie>>,
+    /// Un build complété à la fois (`completer`).
+    completion: tokio::sync::Mutex<()>,
 }
 
 const PROGRAMME: &str = if cfg!(windows) {
@@ -494,6 +518,7 @@ impl Builds {
             travail: Mutex::new(travail),
             annulation: Mutex::new(None),
             verifie: tokio::sync::Mutex::new(None),
+            completion: tokio::sync::Mutex::new(()),
         })
     }
 
@@ -572,6 +597,137 @@ impl Builds {
             offerts,
         });
         Ok(valeur)
+    }
+
+    /// Un build de Moodix fait pour CUDA à qui manquent les bibliothèques que sa version publie à côté de lui
+    /// (cudart, cuBLAS) : son numéro et sa version de CUDA. Rien pour un autre : complet, d'un autre genre, ou qui
+    /// n'est pas à Moodix.
+    pub fn incomplet(&self, serveur: &Path) -> Option<(String, String)> {
+        let chemin = serveur.to_string_lossy();
+        if !self.possede(&chemin) || bibliotheques_presentes(serveur) {
+            return None;
+        }
+        let dossier = self.dossier_en_usage(&chemin);
+        let (numero, genre) = dossier.strip_prefix('b')?.split_once('-')?;
+        let version = genre.strip_prefix("cuda-")?;
+        (!numero.is_empty() && numero.bytes().all(|o| o.is_ascii_digit()) && version_numerotee(version))
+            .then(|| (format!("b{numero}"), version.to_string()))
+    }
+
+    /// Complète un build incomplet (`incomplet`) par le chemin des installations : les bibliothèques CUDA que la page
+    /// officielle de sa version publie, téléchargées, vérifiées par l'empreinte que GitHub donne, posées à côté de son
+    /// programme, puis le build essayé sur la carte. `etat()` dit où il en est ; fini, `en_usage` (le moteur du
+    /// chat, inchangé) est rendu comme celui à utiliser. Un build déjà complet n'est pas touché.
+    pub async fn completer(&self, serveur: &Path, en_usage: &str) -> Result<(), Probleme> {
+        let _seul = self.completion.lock().await;
+        let Some((tag, version)) = self.incomplet(serveur) else {
+            return Ok(());
+        };
+        if matches!(
+            self.travail().get("state").and_then(Value::as_str),
+            Some("checking" | "downloading" | "unpacking" | "trying")
+        ) {
+            return Err(Probleme::new(Code::LlamaInstallationEnCours));
+        }
+        let annulation = Annulation::new();
+        *self.annulation.lock().unwrap_or_else(PoisonError::into_inner) = Some(annulation.clone());
+        let resultat = self.completer_un(serveur, en_usage, &tag, &version, &annulation).await;
+        *self.annulation.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        if let Err(probleme) = &resultat {
+            let erreur = if annulation.est_annulee() {
+                Probleme::new(Code::LlamaAnnulee).texte()
+            } else {
+                probleme.texte()
+            };
+            self.dire(&[("state", json!("error")), ("step", json!("")), ("error", json!(erreur))]);
+        }
+        resultat
+    }
+
+    async fn completer_un(
+        &self,
+        serveur: &Path,
+        en_usage: &str,
+        tag: &str,
+        version: &str,
+        annulation: &Annulation,
+    ) -> Result<(), Probleme> {
+        let label = format!("CUDA {version}");
+        {
+            let mut travail = self.travail();
+            travail.clear();
+            travail.insert("state".into(), json!("checking"));
+            travail.insert(
+                "step".into(),
+                json!(
+                    Probleme::new(Code::LlamaRechercheBibliotheques)
+                        .avec("version", version)
+                        .avec("tag", tag)
+                        .texte()
+                ),
+            );
+            travail.insert("tried".into(), json!([]));
+        }
+        let (fichiers, appareil) = tokio::join!(publication(&self.github, tag), self.outils.appareil());
+        let bibliotheque = fichiers?
+            .into_iter()
+            .find(|fichier| {
+                fichier_de_version(&fichier.nom).is_some_and(|forme| {
+                    forme.genre == "cudart"
+                        && forme.systeme == appareil.platform
+                        && forme.arch == appareil.arch
+                        && forme.version == version
+                })
+            })
+            .ok_or_else(|| {
+                Probleme::new(Code::LlamaBibliothequesIntrouvables)
+                    .avec("tag", tag)
+                    .avec("version", version)
+            })?;
+        let bibliotheques = std::slice::from_ref(&bibliotheque);
+        self.telecharger(
+            bibliotheques,
+            &label,
+            Probleme::new(Code::LlamaTelechargementBibliotheques)
+                .avec("version", version)
+                .avec("tag", tag)
+                .texte(),
+            annulation,
+        )
+        .await?;
+        self.dire(&[
+            ("state", json!("unpacking")),
+            ("step", json!(format!("Décompression ({label})…"))),
+        ]);
+        let a_cote = serveur.parent().map(Path::to_path_buf).unwrap_or_default();
+        let passage = avec_suffixe(
+            &self.racine.join(self.dossier_en_usage(&serveur.to_string_lossy())),
+            ".libraries",
+        );
+        self.poser_a_cote(bibliotheques, &passage, &a_cote, annulation).await?;
+        self.dire(&[
+            ("state", json!("trying")),
+            ("step", json!(format!("Essai de llama.cpp {tag} ({label})…"))),
+        ]);
+        let Some((Some(0), sortie)) = self.essayer_le_serveur(serveur).await else {
+            return Err(Probleme::new(Code::LlamaNeDemarrePas));
+        };
+        if !voit(&sortie, "CUDA") {
+            return Err(Probleme::new(Code::LlamaNeVoitPasLaCarte).avec("genre", "CUDA"));
+        }
+        let fait = Installe {
+            chemin: PathBuf::from(en_usage),
+            tag: tag.into(),
+            id: format!("cuda-{version}"),
+            label,
+            appareils: appareils(&sortie),
+        };
+        self.dire(&[
+            ("state", json!("done")),
+            ("step", json!("")),
+            ("result", fait.en_json()),
+        ]);
+        Ok(())
     }
 
     pub fn annuler(&self) {
@@ -712,40 +868,14 @@ impl Builds {
                 return Err(Err(Inapte(Probleme::new(Code::LlamaEnUtilisation))));
             }
             let telechargements = self.racine.join("downloads");
-            std::fs::create_dir_all(&telechargements).map_err(|e| arretee(Probleme::interne(e)))?;
-            let total: u64 = candidat.fichiers.iter().map(|f| f.taille).sum();
-            self.dire(&[
-                ("state", json!("downloading")),
-                ("label", json!(candidat.label)),
-                ("received", json!(0)),
-                ("total", json!(total)),
-                (
-                    "step",
-                    json!(format!("Téléchargement de llama.cpp {tag} ({})…", candidat.label)),
-                ),
-            ]);
-            let mut avant = 0u64;
-            for fichier in &candidat.fichiers {
-                let demande = moodix_net::Demande {
-                    adresse: fichier.adresse.clone(),
-                    vers: telechargements.join(&fichier.nom),
-                    taille: (fichier.taille > 0).then_some(fichier.taille),
-                    sha256: (!fichier.sha256.is_empty()).then(|| fichier.sha256.clone()),
-                    ..moodix_net::Demande::default()
-                };
-                let base = avant;
-                let progression =
-                    |avancee: moodix_net::Avancee| self.dire(&[("received", json!(base + avancee.recus))]);
-                let mut fait = moodix_net::telecharger(&demande, progression, annulation).await;
-                // Une coupure en route : redemandé une fois, d'où il s'est arrêté.
-                if fait.as_ref().is_err_and(|p| p.code == Code::TelechargementCoupe) && !annulation.est_annulee() {
-                    let progression =
-                        |avancee: moodix_net::Avancee| self.dire(&[("received", json!(base + avancee.recus))]);
-                    fait = moodix_net::telecharger(&demande, progression, annulation).await;
-                }
-                let fait = fait.map_err(arretee)?;
-                avant += fait.octets;
-            }
+            self.telecharger(
+                &candidat.fichiers,
+                &candidat.label,
+                format!("Téléchargement de llama.cpp {tag} ({})…", candidat.label),
+                annulation,
+            )
+            .await
+            .map_err(arretee)?;
             self.dire(&[
                 ("state", json!("unpacking")),
                 ("step", json!(format!("Décompression ({})…", candidat.label))),
@@ -770,22 +900,9 @@ impl Builds {
                 ))
             })?;
             let a_cote = dedans.parent().map(Path::to_path_buf).unwrap_or_default();
-            // Les bibliothèques CUDA vont à côté du programme, où il les cherche, quels que soient leurs dossiers.
-            for bibliotheque in autres {
-                let _ = std::fs::remove_dir_all(&bibliotheques);
-                std::fs::create_dir_all(&bibliotheques).map_err(|e| arretee(Probleme::interne(e)))?;
-                self.outils
-                    .decompresser(&telechargements.join(&bibliotheque.nom), &bibliotheques)
-                    .await
-                    .map_err(arretee)?;
-                for fichier in fichiers_dans(&bibliotheques) {
-                    let nom = fichier.file_name().map(|n| n.to_os_string()).unwrap_or_default();
-                    self.deplacer(&fichier, &a_cote.join(nom), annulation)
-                        .await
-                        .map_err(arretee)?;
-                }
-                let _ = std::fs::remove_dir_all(&bibliotheques);
-            }
+            self.poser_a_cote(autres, &bibliotheques, &a_cote, annulation)
+                .await
+                .map_err(arretee)?;
             let _ = std::fs::remove_dir_all(&dossier);
             self.deplacer(&decompresse, &dossier, annulation)
                 .await
@@ -795,6 +912,28 @@ impl Builds {
             for fichier in &candidat.fichiers {
                 let _ = std::fs::remove_file(telechargements.join(&fichier.nom));
             }
+        } else if let Some(deja) = serveur.as_deref()
+            && candidat.fichiers.len() > 1
+            && !bibliotheques_presentes(deja)
+        {
+            // Un build déjà là sans les bibliothèques que sa version publie (posé à la main, ou coupé avant elles) :
+            // elles sont téléchargées et posées à côté de lui, jamais le build pris pour complet.
+            let autres = &candidat.fichiers[1..];
+            self.telecharger(
+                autres,
+                &candidat.label,
+                format!(
+                    "Téléchargement des bibliothèques de llama.cpp {tag} ({})…",
+                    candidat.label
+                ),
+                annulation,
+            )
+            .await
+            .map_err(arretee)?;
+            let a_cote = deja.parent().map(Path::to_path_buf).unwrap_or_default();
+            self.poser_a_cote(autres, &avec_suffixe(&dossier, ".libraries"), &a_cote, annulation)
+                .await
+                .map_err(arretee)?;
         }
         let serveur = serveur.ok_or_else(|| {
             Err(Inapte(
@@ -810,6 +949,28 @@ impl Builds {
             ("state", json!("trying")),
             ("step", json!(format!("Essai de llama.cpp {tag} ({})…", candidat.label))),
         ]);
+        let liste = self.essayer_le_serveur(&serveur).await;
+        let Some((Some(0), sortie)) = liste else {
+            return Err(Err(Inapte(Probleme::new(Code::LlamaNeDemarrePas))));
+        };
+        if let Some(attendu) = candidat.attendu
+            && !voit(&sortie, attendu)
+        {
+            return Err(Err(Inapte(
+                Probleme::new(Code::LlamaNeVoitPasLaCarte).avec("genre", attendu),
+            )));
+        }
+        Ok(Installe {
+            chemin: serveur,
+            tag: tag.into(),
+            id: candidat.id.clone(),
+            label: candidat.label.clone(),
+            appareils: appareils(&sortie),
+        })
+    }
+
+    /// Ce que `llama-server --list-devices` répond, son dossier en tête des chemins des bibliothèques.
+    async fn essayer_le_serveur(&self, serveur: &Path) -> Option<(Option<i32>, String)> {
         let dossier_serveur = serveur.parent().map(Path::to_path_buf).unwrap_or_default();
         let mut variables = Vec::new();
         let (nom_chemin, chemin) = std::env::vars_os()
@@ -830,24 +991,75 @@ impl Builds {
                 avec_dossier(std::env::var_os("LD_LIBRARY_PATH")),
             ));
         }
-        let liste = self.outils.essayer(&serveur, variables).await;
-        let Some((Some(0), sortie)) = liste else {
-            return Err(Err(Inapte(Probleme::new(Code::LlamaNeDemarrePas))));
-        };
-        if let Some(attendu) = candidat.attendu
-            && !voit(&sortie, attendu)
-        {
-            return Err(Err(Inapte(
-                Probleme::new(Code::LlamaNeVoitPasLaCarte).avec("genre", attendu),
-            )));
+        self.outils.essayer(serveur, variables).await
+    }
+
+    /// Télécharge `fichiers` dans `downloads` (l'empreinte vérifiée, une coupure reprise une fois d'où elle s'est
+    /// arrêtée), en disant ce qui arrive.
+    async fn telecharger(
+        &self,
+        fichiers: &[Fichier],
+        label: &str,
+        etape: String,
+        annulation: &Annulation,
+    ) -> Result<(), Probleme> {
+        let telechargements = self.racine.join("downloads");
+        std::fs::create_dir_all(&telechargements).map_err(Probleme::interne)?;
+        let total: u64 = fichiers.iter().map(|f| f.taille).sum();
+        self.dire(&[
+            ("state", json!("downloading")),
+            ("label", json!(label)),
+            ("received", json!(0)),
+            ("total", json!(total)),
+            ("step", json!(etape)),
+        ]);
+        let mut avant = 0u64;
+        for fichier in fichiers {
+            let demande = moodix_net::Demande {
+                adresse: fichier.adresse.clone(),
+                vers: telechargements.join(&fichier.nom),
+                taille: (fichier.taille > 0).then_some(fichier.taille),
+                sha256: (!fichier.sha256.is_empty()).then(|| fichier.sha256.clone()),
+                ..moodix_net::Demande::default()
+            };
+            let base = avant;
+            let progression = |avancee: moodix_net::Avancee| self.dire(&[("received", json!(base + avancee.recus))]);
+            let mut fait = moodix_net::telecharger(&demande, progression, annulation).await;
+            // Une coupure en route : redemandé une fois, d'où il s'est arrêté.
+            if fait.as_ref().is_err_and(|p| p.code == Code::TelechargementCoupe) && !annulation.est_annulee() {
+                let progression =
+                    |avancee: moodix_net::Avancee| self.dire(&[("received", json!(base + avancee.recus))]);
+                fait = moodix_net::telecharger(&demande, progression, annulation).await;
+            }
+            avant += fait?.octets;
         }
-        Ok(Installe {
-            chemin: serveur,
-            tag: tag.into(),
-            id: candidat.id.clone(),
-            label: candidat.label.clone(),
-            appareils: appareils(&sortie),
-        })
+        Ok(())
+    }
+
+    /// Les bibliothèques (CUDA) téléchargées vont à côté du programme, où il les cherche, quels que soient les
+    /// dossiers de leur archive ; `passage` : où elles sont décompressées d'abord.
+    async fn poser_a_cote(
+        &self,
+        bibliotheques: &[Fichier],
+        passage: &Path,
+        a_cote: &Path,
+        annulation: &Annulation,
+    ) -> Result<(), Probleme> {
+        let telechargements = self.racine.join("downloads");
+        for bibliotheque in bibliotheques {
+            let _ = std::fs::remove_dir_all(passage);
+            std::fs::create_dir_all(passage).map_err(Probleme::interne)?;
+            self.outils
+                .decompresser(&telechargements.join(&bibliotheque.nom), passage)
+                .await?;
+            for fichier in fichiers_dans(passage) {
+                let nom = fichier.file_name().map(|n| n.to_os_string()).unwrap_or_default();
+                self.deplacer(&fichier, &a_cote.join(nom), annulation).await?;
+            }
+            let _ = std::fs::remove_dir_all(passage);
+            let _ = std::fs::remove_file(telechargements.join(&bibliotheque.nom));
+        }
+        Ok(())
     }
 
     /// Met à sa place ce qui vient d'être décompressé ; attendu si Windows le tient (un antivirus le lit), et dit.

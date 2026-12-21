@@ -125,3 +125,35 @@ async fn les_lignes_disent_ce_qui_manque_ce_qui_echoue_et_ce_qui_ne_sert_pas() {
     assert_eq!(par_id("diffusers").version, "0.41.0");
     assert_eq!(par_id("transformers").state, Etat::Missing);
 }
+
+/// Un build CUDA officiel sans ses bibliothèques (cudart) ne voit aucune carte : sa ligne dit le problème, jamais
+/// « prêt » ; avec elles, elle est bonne.
+#[tokio::test]
+async fn un_build_cuda_sans_ses_bibliotheques_n_est_pas_dit_pret() {
+    let dossier = tempfile::tempdir().unwrap();
+    let build = dossier.path().join("b13465-cuda-13.5");
+    std::fs::create_dir_all(&build).unwrap();
+    let moteur = build.join("llama-server.exe");
+    std::fs::write(&moteur, "").unwrap();
+    let faux = Faux {
+        moteur: moteur.clone(),
+        appels: Mutex::new(Vec::new()),
+    };
+    let entrees = Entrees {
+        moteur: Some((moteur.clone(), Vec::new())),
+        python: None,
+        dossier_python: dossier.path().join("runtime"),
+        variables_python: Vec::new(),
+    };
+    let lignes = versions(&entrees, &faux).await;
+    assert_eq!(
+        (lignes[0].state, lignes[0].detail.as_str(), lignes[0].version.as_str()),
+        (
+            Etat::Error,
+            "Ses bibliothèques CUDA manquent : Moodix les télécharge au prochain lancement du modèle.",
+            "b7001"
+        )
+    );
+    std::fs::write(build.join("cudart64_13.dll"), "").unwrap();
+    assert_eq!(versions(&entrees, &faux).await[0].state, Etat::Ok);
+}
