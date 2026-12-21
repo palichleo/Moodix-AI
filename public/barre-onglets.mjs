@@ -7,7 +7,7 @@
  * #conversation-title, que la page tient à jour ; il passe d'un onglet à l'autre. Les autres onglets disent le nom que
  * l'historique leur connaît.
  */
-import { aller, apres, deplacee, depart, fermer, garder, nouvelle, ouvert, relire, retiree, selonLeTour, sortie, suivre, voisin } from './onglets.mjs';
+import { aller, apres, deplacee, depart, fermer, garder, nouvelle, ouvert, projetRetire, relire, retiree, selonLeTour, sortie, suivre, voisin } from './onglets.mjs';
 import { projectLabel } from './project-navigation.mjs';
 
 export const NOUVELLE = 'Nouvelle conversation';
@@ -274,6 +274,12 @@ export function setupTabs({
     },
     deplacee(id, projet) {
       etat = deplacee(etat, id, projet);
+      enregistrer();
+      dessiner();
+    },
+    /** Un projet supprimé : ses conversations, et leurs onglets, vont dans le projet par défaut. */
+    projetRetire(projet) {
+      etat = projetRetire(etat, projet);
       enregistrer();
       dessiner();
     },

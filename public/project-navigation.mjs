@@ -86,6 +86,9 @@ export function setupProjectNavigation({
   // its tab.
   newTab = () => {},
   outOf = () => null,
+  // (21/12) A conversation moved, a project deleted: the tabs follow (barre-onglets.mjs).
+  onMoved = () => {},
+  onProjectGone = () => {},
   // Why a move or a deletion is refused now, said where it is refused (0.6.81).
   notice = () => {},
 }) {
@@ -311,6 +314,7 @@ export function setupProjectNavigation({
       const { moved = [] } = await (await api('projects/delete', { id, confirm: true })).json();
       const updated = new Map(moved.map(item => [item.id, item]));
       state.projects = state.projects.filter(item => item.id !== id);
+      onProjectGone(id);
       state.historyItems = state.historyItems.map(item => updated.get(item.id) || item);
       if (state.projectId === id) state.projectId = 'inbox';
       // The conversation set aside too (0.6.87): taken back, its next save put it in a project gone.
@@ -342,6 +346,7 @@ export function setupProjectNavigation({
     return work(async () => {
       let saved = item;
       if (title && title !== item.title) saved = (await (await api('history/rename', { id: item.id, title })).json()).conversation;
+      if (projectId !== (item.projectId || 'inbox')) onMoved(item.id, projectId);
       if (projectId !== (item.projectId || 'inbox'))
         saved = (await (await api('projects/move', { id: item.id, projectId })).json()).conversation;
       state.historyItems = state.historyItems.map(entry => (entry.id === item.id ? saved : entry));

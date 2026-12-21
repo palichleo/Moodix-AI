@@ -5556,6 +5556,8 @@ const projectUI = setupProjectNavigation({
   onRender: () => tabsUI?.sync(),
   newTab: project => tabsUI.nouvel(project),
   outOf: id => tabsUI.sortieDe(id),
+  onMoved: (id, project) => tabsUI.deplacee(id, project),
+  onProjectGone: id => tabsUI.projetRetire(id),
 });
 tabsUI = setupTabs({
   $,

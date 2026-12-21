@@ -754,18 +754,6 @@ export function setupLibrary({
     dated.sort((a, b) => newest.get(b.id).localeCompare(newest.get(a.id)));
     return ['inbox', ...dated.map(project => project.id), ...empty.map(project => project.id)].map(id => ({ id }));
   }
-  /**
-   * What the pastille of the bar says of the filters (0.6.937, one button that opens the panel of the bar): « Tous les
-   * projets », a project, « 3 projets »; the same for its conversations.
-   */
-  function paintThread(order) {
-    const chosen = filter.projects ? order.filter(item => filter.projects.has(item.id)) : [],
-      picked = [...(filter.conversations ?? [])],
-      project = !chosen.length ? 'Tous les projets' : chosen.length === 1 ? projectName(chosen[0].id) : chosen.length + ' projets',
-      talk = !picked.length ? 'Toutes les conversations' : picked.length === 1 ? talkName(picked[0]) : picked.length + ' conversations';
-    if ($('library-project-name').textContent !== project) $('library-project-name').textContent = project;
-    if ($('library-talk-name').textContent !== talk) $('library-talk-name').textContent = talk;
-  }
   /** The panel as the filters and the takes are now: what is chosen, the numbers. */
   function paintPanel(counts, order) {
     seenCounts = counts;
@@ -821,7 +809,6 @@ export function setupLibrary({
         line('projects', item.id, { glyph: 'bar-dossier', label: projectName(item.id) }, counts.projects.get(item.id) ?? 0).button,
       ),
     ]);
-    paintThread(order);
     reset.hidden = !active();
     filtersFold?.paint();
   }
