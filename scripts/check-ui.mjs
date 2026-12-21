@@ -7252,6 +7252,71 @@ try {
         return wrong.length === 0;
       },
     );
+    // (21/12, Léo : « c'est pas responsive, là, c'est crop ») In the window not maximized, the frame of the page (its
+    // edge, its round corners) begins under the bar and paints nothing over it: the 40 px of the bar are the same, to
+    // the pixel, maximized (no frame) and not, at 100, 125 and 150 % and at several sizes (but Agrandir, which says
+    // Restaurer when maximized); the frame is drawn under it.
+    await run(
+      'Barre : entière dans la fenêtre non agrandie, le cadre de la page dessous, à 100, 125 et 150 %',
+      () => true,
+      async () => {
+        const wrong = [],
+          framed = await js(`document.documentElement.dataset.fenetre ?? ''`),
+          frame = on => js(`(() => { document.documentElement.dataset.fenetre = ${on} ? 'cadre' : 'plein'; return true; })()`),
+          shot = async (width, y, height) => {
+            await wait(120);
+            const { data } = await send('Page.captureScreenshot', {
+              format: 'png',
+              clip: { x: 0, y, width, height, scale: 1 },
+            });
+            return data;
+          };
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 640, y: 400 });
+        // (What moves in the bar stopped for the pictures, the same instant in both: its animations, a ring that turns;
+        // the pictures of the tabs hidden, a clip's is its film.)
+        await send('Animation.enable');
+        await send('Animation.setPlaybackRate', { playbackRate: 0 });
+        await js(`(() => { for (const out of document.querySelectorAll('#bar-tabs .bar-tab-out')) out.style.visibility = 'hidden'; return true; })()`);
+        for (const scale of [1, 1.25, 1.5])
+          for (const [width, height] of [[1158, 675], [1280, 720], [1912, 1020]]) {
+            await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: false });
+            const where = `${width} × ${height} à ${Math.round(scale * 100)} %`;
+            await frame(false);
+            const before = await js(`Math.floor(document.querySelector('#window-bar .window-controls').getBoundingClientRect().left)`);
+            let same = false,
+              under = false,
+              pair = [];
+            // (Three tries: what still changes between two pictures.)
+            for (let tour = 0; tour < 3 && !same; tour++) {
+              await frame(false);
+              const bare = await shot(before, 0, 40),
+                bareUnder = await shot(width, 40, 12);
+              await frame(true);
+              const framedShot = await shot(before, 0, 40);
+              same = framedShot === bare;
+              under = (await shot(width, 40, 12)) !== bareUnder;
+              pair = [bare, framedShot];
+            }
+            if (!same) wrong.push(`${where} : le cadre de la page recouvre la barre`);
+            // (MOODIX_CHECK_SHOTS=<folder>: the two pictures of the bar that differ, to look at.)
+            if (!same && process.env.MOODIX_CHECK_SHOTS)
+              for (const [index, data] of pair.entries())
+                await writeFile(join(process.env.MOODIX_CHECK_SHOTS, `barre ${index ? 'cadre' : 'plein'} ${width}x${height} ${scale}.png`), Buffer.from(data, 'base64'));
+            if (!under) wrong.push(`${where} : le cadre de la page ne se voit pas sous la barre`);
+            const bar = await js(`(() => { const box = document.getElementById('window-bar').getBoundingClientRect();
+              return [box.top, box.height]; })()`);
+            if (bar[0] !== 0 || bar[1] !== 40) wrong.push(`${where} : la barre à ${bar[0]} px du haut, sur ${bar[1]} px`);
+          }
+        await send('Animation.setPlaybackRate', { playbackRate: 1 });
+        await send('Animation.disable');
+        await js(`(() => { const root = document.documentElement;
+          for (const out of document.querySelectorAll('#bar-tabs .bar-tab-out')) out.style.visibility = '';
+          if (${JSON.stringify(framed)}) root.dataset.fenetre = ${JSON.stringify(framed)}; else delete root.dataset.fenetre; return true; })()`);
+        await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+        for (const what of wrong) problems.push([step, 'état', what]);
+        return wrong.length === 0;
+      },
+    );
     // (21/12, les onglets en haut, étape 1.3) The tabs: « + » opens a new conversation of the project in a new tab at
     // the end, open at once, in the face where one is; a click on another tab brings its conversation back; × closes a
     // tab. Never a second empty tab for one project. (The rest of the rules: tests/onglets.mjs.) The page left as it was.

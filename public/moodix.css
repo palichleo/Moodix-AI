@@ -6448,7 +6448,9 @@ body {
    tout, sans rien prendre de la souris ; pas quand la fenêtre est agrandie (la page va jusqu'aux bords).
    (0.6.592, piste C) Le cadre a la couleur du fond de la page, celle de la salle : seul le liseré, très léger, se voit. */
 /* (21/12, les onglets en haut) La page monte jusqu'en haut de la fenêtre et y dessine la barre de 40 px : le cadre
-   commence dessous, comme avant. */
+   commence dessous, comme avant. (21/12, Léo : « le bas de bonjour, là, c'est coupé ») Son ombre de 10 px, qui remplit
+   les coins hors de l'arrondi, débordait aussi de 10 px vers le haut, sur le bas de la barre, quand la fenêtre n'est
+   pas agrandie : elle est coupée au bord de son cadre ; les coins restent remplis. */
 html[data-fenetre='cadre']::after {
   content: '';
   position: fixed;
@@ -6458,6 +6460,7 @@ html[data-fenetre='cadre']::after {
   box-shadow:
     0 0 0 10px var(--room-bg),
     inset 0 0 0 1px rgba(238, 232, 222, 0.06);
+  clip-path: inset(0);
   pointer-events: none;
 }
 /* (0.6.601) Le démarrage dans la fenêtre de Moodix : la scène de son écran de démarrage est posée dans la page
