@@ -144,6 +144,8 @@ function page({ id = ID, messages = asked(), job = null, runs = [], skipped = 0,
     aside: null,
     work: null,
     controller: null,
+    // (21/12) The registry of turns (app.js): the answer of Moodix AI in each conversation, by its id.
+    turns: new Map(),
     view: 'chat',
     projectId: 'inbox',
     projects: [{ id: 'inbox' }, { id: 'space' }],
@@ -222,6 +224,9 @@ function page({ id = ID, messages = asked(), job = null, runs = [], skipped = 0,
       if (state.work === work) state.work = null;
       seen.works.push(['end', work.kind]);
     },
+    // (21/12) As app.js's: an answer holds its conversation as a work of the page does.
+    answering: which => Boolean(which && state.turns?.has(which)),
+    anyTurn: () => Boolean(state.turns?.size),
     rerender: () => {
       seen.rendered++;
       return views();
@@ -468,16 +473,19 @@ test('a creation of the Studio that made nothing never leaves a conversation wit
 
 test('a creation made while this page has a work of its own is not followed: its card waits, its « Interrompre » stays (0.6.87)', async () => {
   // A card of Moodix waiting in another conversation: the follow took its place (state.work) and its
-  // stop (state.controller).
-  const own = { kind: 'turn', conversationId: OTHER },
-    controller = new AbortController();
-  const { state, seen, recovery, views } = page({ job: running(), fresh: running(), state: { work: own, controller } });
-  await recovery.complete(ID, views());
-  await new Promise(resolve => setTimeout(resolve, 10));
-  assert.deepEqual([seen.started.length, seen.mounted.length], [0, 0]);
-  assert.equal(state.work, own);
-  assert.equal(state.controller, controller);
-  assert.deepEqual([...recovery.waiting(ID, state.messages)], ['call_1'], 'still drawn waiting, never « sans suite »');
+  // stop (state.controller). (21/12) An answer there (its turn in the registry, its own stop), or a creation of the page.
+  const answer = { turns: new Map([[OTHER, { controller: new AbortController() }]]) },
+    creation = { work: { kind: 'again', conversationId: OTHER }, controller: new AbortController() };
+  for (const own of [answer, creation]) {
+    const { state, seen, recovery, views } = page({ job: running(), fresh: running(), state: { ...own } });
+    await recovery.complete(ID, views());
+    await new Promise(resolve => setTimeout(resolve, 10));
+    assert.deepEqual([seen.started.length, seen.mounted.length], [0, 0]);
+    assert.equal(state.work, own.work ?? null);
+    assert.equal(state.controller, own.controller ?? null);
+    assert.equal(own.turns?.get(OTHER).controller.signal.aborted ?? false, false);
+    assert.deepEqual([...recovery.waiting(ID, state.messages)], ['call_1'], 'still drawn waiting, never « sans suite »');
+  }
 });
 
 test('followed from another tab than its own, a series is not ended there, and what that tab wrote meanwhile stays (0.6.87)', async () => {
@@ -573,9 +581,12 @@ test('a series followed again stops at the image it was making: every image made
 });
 
 test('a conversation a work of this page holds is left to it; a job of another call is not followed', async () => {
-  const held = page({ job: running(), state: { work: { kind: 'turn', conversationId: ID } } });
-  await held.recovery.complete(ID, held.views());
-  assert.deepEqual([held.seen.started.length, held.seen.api.length], [0, 0]);
+  // (21/12) Its answer (the registry of turns), or a creation of the page.
+  for (const own of [{ turns: new Map([[ID, {}]]) }, { work: { kind: 'again', conversationId: ID } }]) {
+    const held = page({ job: running(), state: own });
+    await held.recovery.complete(ID, held.views());
+    assert.deepEqual([held.seen.started.length, held.seen.api.length], [0, 0]);
+  }
   const other = page({ job: running({ callId: 'call_autre' }) });
   await other.recovery.complete(ID, other.views());
   assert.equal(other.seen.started.length, 0);
@@ -685,7 +696,8 @@ test('a call completed while a generation of its conversation runs is saved or l
       messages,
       job: running({ callId: 'call_2' }),
       runs: [take('r1', 'call_1')],
-      state: { work: { kind: 'turn', conversationId: OTHER } },
+      // (21/12) Its answer, in the registry of turns.
+      state: { turns: new Map([[OTHER, {}]]) },
     });
     seen.busy = 2;
     const task = recovery.complete(ID, views());
@@ -803,7 +815,8 @@ test('another tab\'s series kept in the page while its next image is awaited: a 
   const turn = page({ messages: asked(series), job, fresh, runs, status: () => null });
   await turn.recovery.complete(ID, turn.views());
   await new Promise(resolve => setTimeout(resolve, 10));
-  turn.state.work = { kind: 'turn', conversationId: ID };
+  // (21/12) Its answer, in the registry of turns.
+  turn.state.turns.set(ID, {});
   await new Promise(resolve => setTimeout(resolve, 300));
   assert.deepEqual(turn.seen.saves, [], 'left to the turn');
   assert.equal(JSON.parse(turn.state.messages[2].content).made, 2, 'which sends and saves what is made');
@@ -840,11 +853,13 @@ test('a turn begun in the conversation while its takes are read writes its own m
   // The user sends a message while the gallery answers (sendMessage): the turn holds the conversation,
   // its message drawn, its snapshot kept. Drawn again from the messages read before, that message left the page.
   const turn = { messages: [...state.messages, { role: 'user', content: 'Et en bleu ?' }], incomplete: true };
-  Object.assign(state, { generating: true, work: { kind: 'turn', conversationId: ID }, archiveSnapshot: turn });
+  // (21/12) Its turn in the registry of turns, as sendMessage puts it.
+  state.turns.set(ID, {});
+  Object.assign(state, { generating: true, archiveSnapshot: turn });
   await completing;
   assert.deepEqual([seen.rendered, seen.saves.length, state.archiveSnapshot === turn], [0, 0, true]);
   // The take is given to its call at the next opening, as for any work of this page (the guard before the wait).
-  state.work = null;
+  state.turns.delete(ID);
   await recovery.complete(ID, views());
   assert.equal(JSON.parse(state.messages[2].content).run_id, 'r1');
 });

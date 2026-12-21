@@ -392,7 +392,12 @@ test('the button that stops says what it stops: a generation, the answer of Mood
   ui.state.status.toolJob.blocked = true;
   ui.updateControls();
   assert.equal(says(), 'Interrompre la réponse');
-  ui.state.waitingForModel = true;
+  // (21/12) The model awaited by the turn of the conversation shown (the registry of turns), not by another one's.
+  ui.state.conversationId = 'c1';
+  ui.state.turns.set('c2', { waitingForModel: true });
+  ui.updateControls();
+  assert.equal(says(), 'Interrompre la réponse');
+  ui.state.turns.set('c1', { waitingForModel: true });
   ui.updateControls();
   assert.equal(says(), 'Annuler le message en attente');
 });

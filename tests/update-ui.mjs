@@ -109,6 +109,8 @@ test('download failure keeps configuration, file selection and composer controls
     source.indexOf('async function checkUpdates('),
   );
   const install = source.slice(source.indexOf('async function installUpdate('), source.indexOf('function updateControls()'));
+  // (21/12) What another conversation holds (workHeld) and the registry of turns (busyHere, turnOf…): none here.
+  const turns = source.slice(source.indexOf('function workHeld('), source.indexOf('function beginWork('));
   // What the session of an update keeps of the page (0.6.103: with its revision, and the conversation set aside).
   const session = source.slice(source.indexOf('function sessionOfPage('), source.indexOf('let historyWrite'));
   const nodes = new Map();
@@ -178,7 +180,7 @@ test('download failure keeps configuration, file selection and composer controls
     refreshStatus: async () => context.updateControls(),
   };
   runInNewContext(
-    controls + '\n' + session + '\n' + install + '\nthis.updateControls=updateControls;this.installUpdate=installUpdate;',
+    controls + '\n' + turns + '\n' + session + '\n' + install + '\nthis.updateControls=updateControls;this.installUpdate=installUpdate;',
     context,
   );
   await context.installUpdate();

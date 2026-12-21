@@ -929,7 +929,8 @@ test('any page opens while a work goes on (0.6.81): the places and the panel sta
   const { ui, state, $, calls, open, rows, pop } = fixture(t, {
     generating: true,
     status: { toolJob: { id: 'job', state: 'generating' } },
-    work: { kind: 'turn', conversationId: 'current' },
+    // (21/12) Moodix AI answers in it: its turn in the registry of turns (no work of the page any more).
+    turns: new Map([['current', {}]]),
   });
   // (0.6.600) No tab « Bobine » any more: the bobine is under the Studio.
   const places = ['chat-open', 'studio-open', 'library-open', 'thread-pill'].map(id => $(id));
@@ -982,7 +983,7 @@ test('any page opens while a work goes on (0.6.81): the places and the panel sta
   state.updating = false;
   ui.sync();
   // The work over: the bin as before.
-  Object.assign(state, { generating: false, status: {}, work: null });
+  Object.assign(state, { generating: false, status: {}, turns: new Map() });
   find(box, 'thread-pop-cancel').onclick();
   const after = past();
   assert.equal(after.tool('Supprimer').disabled, false);

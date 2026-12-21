@@ -290,13 +290,17 @@ async function chatOfPage() {
     engineControls() {},
     // (21/12) A turn begun without its own stop is given a new one (beginTurn).
     AbortController,
+    // (21/12) A message that leaves without a model chosen: what is missing said where it is set (model-ready.mjs).
+    beforeSending: () => ({ said: 'Choisissez un LLM.', tab: 'llm' }),
+    openSettings() {},
+    settingsTabs: { select: tab => calls.push(['onglet', tab]) },
   };
   runInNewContext(
     [
       piece('function updateControls()', /(?=\nasync function checkUpdates\()/),
-      piece('function workHeld(', /(?=\n\/\/ \(21\/12\) Le registre des tours)/),
-      // (21/12) The registry of turns: beginTurn, endTurn, turnOf, answering, anyTurn.
-      piece('function beginTurn(', /\nfunction anyTurn\(\) \{[\s\S]*?\n\}\r?\n/),
+      // What another conversation holds (workHeld, awayWork, proposalAway), then (21/12) the registry of turns:
+      // beginTurn, endTurn, turnOf, answering, anyTurn, busyHere, workIn, syncGenerating.
+      piece('function workHeld(', /(?=\/\*\*\r?\n \* A work begins in the conversation on screen)/),
       piece('function sendAfterDictation() {', /\n\}\r?\n/),
       piece('async function sendMessage(event) {', /\n\}\r?\n/),
       // (21/12) Whether a message may wait at the server (written while Moodix AI answers here).
@@ -307,7 +311,8 @@ async function chatOfPage() {
       piece("window.addEventListener('beforeunload', event => {", /\n\}\);\r?\n/),
       'this.updateControls = updateControls; this.workHeld = workHeld; this.sendMessage = sendMessage;',
       'this.beginTurn = beginTurn; this.endTurn = endTurn; this.turnOf = turnOf; this.answering = answering;',
-      'this.anyTurn = anyTurn; this.peutAttendre = peutAttendre;',
+      'this.anyTurn = anyTurn; this.peutAttendre = peutAttendre; this.busyHere = busyHere;',
+      'this.syncGenerating = syncGenerating; this.proposalAway = proposalAway;',
     ].join('\n'),
     context,
   );
@@ -403,6 +408,114 @@ test('(21/12) the registry of turns (app.js): one per conversation, ■ stops th
   assert.equal(page.turnOf('c2'), three);
   page.endTurn('c2');
   assert.equal(page.anyTurn(), false);
+});
+
+// (21/12) Several conversations answer at once: the box of each one is held by its own answer only.
+test('(21/12) Moodix AI answering in another conversation holds nothing here; in this one, as before', async () => {
+  const page = await chatOfPage();
+  const { get, state, studio, notices, calls } = page;
+  Object.assign(state, { work: null });
+  Object.assign(studio, { holds: false, queued: 0 });
+  // The model answers (the server says it busy): for c1, its model awaited first.
+  state.status = { ...state.status, toolJob: null, busy: true };
+  const one = page.beginTurn('c1');
+  one.waitingForModel = true;
+  page.syncGenerating();
+  assert.equal(state.generating, true, 'something runs, for what needs it globally');
+  const chat = () => [
+    state.sendHeld,
+    get('send').hidden,
+    get('cancel').hidden,
+    get('cancel').title,
+    get('compose-state').textContent,
+    Boolean(get('attach').disabled),
+  ];
+  // In c1, as before: the message waits for its end, ■ cancels it.
+  page.updateControls();
+  assert.deepEqual(chat(), [true, true, false, 'Annuler le message en attente', 'En attente', true]);
+  one.waitingForModel = false;
+  page.updateControls();
+  assert.deepEqual(chat(), [true, true, false, 'Interrompre la réponse', 'Réponse en cours…', true]);
+  // In c2: free, nothing said of c1 (its tab says it), nothing of it to stop from here.
+  state.conversationId = 'c2';
+  page.updateControls();
+  assert.deepEqual(chat(), [false, false, true, 'Interrompre la réponse', '', false]);
+  assert.deepEqual([page.workHeld(), page.busyHere(), get('send').disabled], ['', false, true]);
+  get('prompt').value = 'Et un chat roux ?';
+  page.updateControls();
+  assert.equal(get('send').disabled, false);
+  // Sent: it leaves at once, without waiting for c1 nor declining anything (here no LLM is chosen: said where it is set).
+  let declined = 0;
+  studio.decline = () => (declined++, true);
+  state.studio.decline = studio.decline;
+  await page.sendMessage({ preventDefault() {} });
+  assert.deepEqual([notices, calls, declined], [['Choisissez un LLM.'], [['onglet', 'llm']], 0]);
+  assert.equal(one.controller.signal.aborted, false);
+  // ■ is hidden here; pressed all the same, it stops nothing of c1.
+  get('cancel').onclick();
+  assert.equal(one.controller.signal.aborted, false);
+  // Its own turn too (the server takes both, each in its place): c2 held by it, c1 by its own.
+  const two = page.beginTurn('c2');
+  page.updateControls();
+  assert.deepEqual(chat(), [true, true, false, 'Interrompre la réponse', 'Réponse en cours…', true]);
+  get('cancel').onclick();
+  assert.deepEqual([one.controller.signal.aborted, two.controller.signal.aborted], [false, true]);
+  // Both over: nothing runs any more.
+  page.endTurn('c2');
+  page.endTurn('c1');
+  page.syncGenerating();
+  state.status.busy = false;
+  page.updateControls();
+  assert.deepEqual([state.generating, state.sendHeld], [false, false]);
+});
+
+test('(21/12) what still holds the box of another conversation: a creation of the page, a proposal waiting in the Studio, another tab', async () => {
+  const page = await chatOfPage();
+  const { get, state, studio, notices } = page;
+  Object.assign(studio, { holds: false, queued: 0 });
+  state.status = { ...state.status, toolJob: null };
+  const said = () => page.workHeld().replace(/ /g, ' ');
+  const chat = () => [state.sendHeld, get('send').hidden, get('cancel').hidden, get('compose-state').textContent];
+  get('prompt').value = 'Et un chat roux ?';
+  // A creation of the page in c1 (a take made again), c2 shown: one at a time, said with its reason, never « répond ».
+  Object.assign(state, { conversationId: 'c2', work: { kind: 'again', conversationId: 'c1' }, creating: true });
+  page.syncGenerating();
+  page.updateControls();
+  assert.deepEqual(chat(), [true, false, true, 'Génération en cours ailleurs']);
+  assert.equal(said(), 'Génération en cours dans « Un phare » : attendez sa fin.');
+  await page.sendMessage({ preventDefault() {} });
+  assert.deepEqual(notices.map(text => text.replace(/ /g, ' ')), [said()]);
+  // In c1 itself: held as before (Réponse en cours…, ■).
+  state.conversationId = 'c1';
+  page.updateControls();
+  assert.deepEqual(chat(), [true, true, false, 'Réponse en cours…']);
+  Object.assign(state, { work: null, creating: false });
+  page.syncGenerating();
+  // A take of c1 made on the card (its answer's creation), c2 shown: held, named.
+  state.conversationId = 'c2';
+  state.status.toolJob = { id: 'j', state: 'generating', fraction: 0.4, conversationId: 'c1' };
+  page.updateControls();
+  assert.deepEqual(chat(), [true, false, true, 'Génération en cours dans « Un phare »'.replace(/ (?=Un)|(?<=phare) /g, ' ')]);
+  state.status.toolJob = null;
+  // A proposal of an answer of c1 waiting in the Studio (it holds one at a time): c2 waits for the user's answer there.
+  const one = page.beginTurn('c1');
+  Object.assign(state.studio, { proposing: () => true, heldFor: () => 'c1' });
+  page.syncGenerating();
+  page.updateControls();
+  assert.deepEqual(chat(), [true, false, true, 'Moodix attend votre accord ailleurs']);
+  assert.deepEqual([page.proposalAway(), said()], ['c1', 'Moodix attend votre accord dans « Un phare » : répondez-lui d’abord.']);
+  // In c1, the proposal is its own: a message declines it.
+  state.conversationId = 'c1';
+  page.updateControls();
+  assert.deepEqual([state.sendHeld, page.proposalAway(), page.workHeld()], [false, null, '']);
+  Object.assign(state.studio, { proposing: () => false, heldFor: () => null });
+  page.endTurn('c1', one);
+  // The chat model busy for another tab, no answer of this page: held, as before.
+  state.conversationId = 'c2';
+  state.status.busy = true;
+  page.syncGenerating();
+  page.updateControls();
+  assert.equal(state.sendHeld, true);
 });
 
 test('(0.6.514) the Chat (app.js): « Envoyer » lit while the dictation listens, sent after it', async () => {

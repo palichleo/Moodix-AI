@@ -14812,6 +14812,8 @@ test('Animer ouvre le Studio, suit la vidéo sans confirmation et garde une nouv
     generationUI: { mount: () => ({ progress: noop, finish: noop }) }, archiveMessages: list => list,
     layoutCall: call => call, persistConversation: noop, conversationTitle: () => '', contextMeter: { schedule: noop },
     generationOver: noop, unsentNote: noop,
+    // (21/12) « Quelque chose tourne », recalculé à la fin d'une création : aucune réponse ici.
+    syncGenerating: () => (state.generating = Boolean(state.creating)),
   };
   try {
     const make = runInNewContext(part('async function runInStudio(', 'const tokenControls =') +

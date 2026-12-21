@@ -137,6 +137,8 @@ test('the last message the user wrote can be taken back, not one the application
   assert.equal(lastExchange([studio, { role: 'assistant', content: '' }, user('plus long'), reply]), 2);
 });
 
+// (21/12) `busy`: what runs — 'answer' (Moodix AI answers in this conversation, its turn in the registry), 'creation' (a
+// creation of the page, one at a time), 'elsewhere' (Moodix AI answers in another conversation only); false: nothing.
 async function page(messages, { prompt = '', busy = false, yes = true } = {}) {
   const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
   const fields = { prompt: { value: prompt, focus() {} }, welcome: {}, messages: { replaceChildren() {} } };
@@ -148,7 +150,16 @@ async function page(messages, { prompt = '', busy = false, yes = true } = {}) {
     // The takes of the exchange taken back are said first (0.6.99); `yes`: the user's answer.
     leavingQuestion,
     confirm: question => (done.push('question : ' + question), yes),
-    state: { messages, images: [], videos: [], status: {}, generating: busy },
+    state: {
+      conversationId: 'c1',
+      messages,
+      images: [],
+      videos: [],
+      status: {},
+      generating: Boolean(busy),
+      creating: busy === 'creation',
+      turns: new Map(busy === 'answer' ? [['c1', {}]] : busy === 'elsewhere' ? [['c2', {}]] : []),
+    },
     $: id => fields[id] ?? (fields[id] = { requestSubmit: () => done.push('envoi') }),
     notice: text => done.push('avis : ' + text),
     generationUI: { clear() {} },
@@ -169,6 +180,8 @@ async function page(messages, { prompt = '', busy = false, yes = true } = {}) {
   runInNewContext(
     source.slice(reader, source.indexOf('\n}', reader) + 2) +
       source.slice(source.indexOf('async function takeBack('), source.indexOf('function assistantMessage(')) +
+      // (21/12) The registry of turns (busyHere, answering…).
+      source.slice(source.indexOf('function beginTurn('), source.indexOf('function beginWork(')) +
       ';this.takeBack=takeBack;',
     context,
   );
@@ -222,10 +235,19 @@ test('« Régénérer » sends the same message again, unless another one is bei
 });
 
 test('nothing is taken back while a reply or a generation is running', async () => {
-  const { state, done, takeBack } = await page(exchange(), { busy: true });
+  for (const busy of ['answer', 'creation']) {
+    const { state, done, takeBack } = await page(exchange(), { busy });
+    await takeBack(true);
+    assert.equal(state.messages.length, 5, busy);
+    assert.match(done[0], /^avis : Attendez la fin/, busy);
+  }
+});
+
+test('(21/12) a reply of another conversation does not hold « Régénérer » here: each conversation its own', async () => {
+  const { state, done, takeBack } = await page(exchange(), { busy: 'elsewhere' });
   await takeBack(true);
-  assert.equal(state.messages.length, 5);
-  assert.match(done[0], /^avis : Attendez la fin/);
+  assert.equal(state.messages.length, 2);
+  assert.deepEqual(done.slice(1), ['affiche 2', 'enregistre', 'envoi']);
 });
 
 test('« Modifier » and « Régénérer » say first the takes that would leave with the reply; « Non » changes nothing (0.6.99)', async () => {

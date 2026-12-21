@@ -148,6 +148,8 @@ export function leftWithout(messages, callId, hasTakes) {
  * `loadConversation`, `newConversation`, `showStudio`, `showLibrary`: app.js's. `rerender(id)` draws
  * the conversation shown again and gives the views of its messages (by their place); `forget(id)`
  * takes a conversation left empty out of the history; `onChange` says the work is over.
+ * (21/12) `answering(id)`, `anyTurn()` : la réponse de Moodix AI dans la conversation `id`, dans n'importe laquelle
+ * (app.js, le registre des tours) : une réponse n'est plus un travail de la page (`state.work`), elle la tient pareil.
  */
 export function setupTakeRecovery({
   api,
@@ -159,6 +161,8 @@ export function setupTakeRecovery({
   workflowsUI,
   beginWork,
   endWork,
+  answering = () => false,
+  anyTurn = () => false,
   rerender = () => null,
   forget = async () => {},
   loadConversation = async () => {},
@@ -291,7 +295,7 @@ export function setupTakeRecovery({
     const task = (async () => {
       const talk = holderOf(id);
       // A work of this page holds it (its own creation): it writes its own result.
-      if (!id || (talk !== state && talk !== state.aside) || state.work?.conversationId === id) return;
+      if (!id || (talk !== state && talk !== state.aside) || state.work?.conversationId === id || answering(id)) return;
       const open = openCalls(talk.messages ?? []);
       if (!open.length) return;
       const job = runningJob(),
@@ -299,7 +303,9 @@ export function setupTakeRecovery({
         // conversation), whose place and « Interrompre » a follow would take: followed at the next
         // opening once it is over.
         live =
-          !state.work && job && job.conversationId === id && following !== job.id ? open.find(item => item.call.id === job.callId) : null;
+          !state.work && !anyTurn() && job && job.conversationId === id && following !== job.id
+            ? open.find(item => item.call.id === job.callId)
+            : null;
       const done = open.filter(item => item !== live);
       if (done.length) {
         let runs = null,
@@ -311,7 +317,7 @@ export function setupTakeRecovery({
         }
         // A work of this page begun in it meanwhile (a message sent, 0.6.334) writes its own messages, as
         // above: drawn again from these, its message left the page and its snapshot was replaced.
-        if (state.work?.conversationId === id) return;
+        if (state.work?.conversationId === id || answering(id)) return;
         let messages = holderOf(id).messages ?? [],
           changed = false;
         for (const item of runs ? done : []) {
@@ -361,7 +367,7 @@ export function setupTakeRecovery({
     // Over and gone meanwhile (another took its place): the next opening finds its take. Left before
     // it could be followed (another conversation opened meanwhile, not set aside: no work held it):
     // the next opening follows it.
-    if (fresh?.id !== job.id || (holderOf(id) !== state && holderOf(id) !== state.aside) || state.work) return;
+    if (fresh?.id !== job.id || (holderOf(id) !== state && holderOf(id) !== state.aside) || state.work || anyTurn()) return;
     // Started by this tab (reloaded since), or by one that is gone (`ownerAway`): only the first is
     // its page, which ends its series and writes over its conversation as it holds it (0.6.87). And
     // one whose tab was closed (`ownerLeft`, 0.6.90): no page makes its series any more, this one
@@ -520,7 +526,7 @@ export function setupTakeRecovery({
           .then(async on => {
             // That tab goes on, and writes it. A work of this page in its conversation saves it with what
             // is held; neither shown nor set aside, it is completed when it is opened next.
-            if (on || state.work?.conversationId === id) return;
+            if (on || state.work?.conversationId === id || answering(id)) return;
             const talk = holderOf(id);
             if (talk !== state && talk !== state.aside) return;
             // Its call taken out meanwhile (« Modifier » or « Régénérer » on its request): nothing to write

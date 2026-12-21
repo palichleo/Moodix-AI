@@ -275,14 +275,15 @@ export function setupGenerationUI({
     container.append(figure);
     return { figure, frame, caption, label, progress, title, meta, open, status, word };
   }
-  function mount(container, request = {}, { compact = false, live: made = false } = {}) {
+  function mount(container, request = {}, { compact = false, live: made = false, conversationId = null } = {}) {
     container.classList.add('generation-grid');
     // Said to the miniature for a take being made only; never fatal to the card. `compact`: a creation
     // of the Studio, which the Studio follows itself (0.6.96: it follows those of the Chat from this).
+    // (21/12) `conversationId` : la conversation de la réponse qui la fait (app.js, chatTake), dite avec elle.
     const tell = event => {
       if (!made || !onLive) return;
       try {
-        onLive({ request, compact, ...event });
+        onLive({ request, compact, ...(conversationId ? { conversationId } : {}), ...event });
       } catch {
         // The card goes on without it.
       }
