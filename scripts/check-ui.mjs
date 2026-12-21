@@ -6238,7 +6238,8 @@ try {
         creation.job?.state === 'generating' &&
         js(`(() => {
           const win = document.querySelector('.work-mini'), own = win?.getBoundingClientRect();
-          if (!win || win.hidden || !win.classList.contains('has-now')) return false;
+          // (21/12, décision 14) The queue alone: the take being made is its tab's (its ring), not the miniature's.
+          if (!win || win.hidden || win.classList.contains('has-now')) return false;
           return !win.querySelector('.work-mini-resume') &&
             win.querySelector('.work-mini-queue-head')?.textContent === 'En attente · 1' &&
             own.top >= 0 && own.bottom <= innerHeight && own.right <= innerWidth;

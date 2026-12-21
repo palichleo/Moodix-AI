@@ -16440,8 +16440,10 @@ body:not([data-view='chat']) .chat-plan {
   --mini-width: 232px;
   --mini-edge: 16px;
   position: fixed;
-  right: var(--mini-edge);
-  bottom: var(--mini-edge);
+  /* (21/12, décision 14) In the corner of the ball of Moodix AI, 8 px over it, on its right edge (app.js, putBall). At its
+     left, as decided, it lay over the screen of the Studio from 1280 px wide: never over it. */
+  right: clamp(8px, var(--ball-right, 20px), calc(100vw - 62px));
+  bottom: calc(clamp(8px, var(--ball-bottom, 20px), calc(100vh - 102px)) + 54px + 8px);
   z-index: 60;
   box-sizing: border-box;
   width: var(--mini-width);

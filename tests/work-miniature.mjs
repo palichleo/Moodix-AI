@@ -405,79 +405,40 @@ function shownPage({ studio = {}, elements = {}, page = { body: { dataset: {} } 
   return { mini, part, foot, settings, state, held, watched, sync: context.syncMiniature, chatTake: context.chatTake };
 }
 
-test('in the conversation of its work, its Chat as its Studio, the miniature never shows; elsewhere it does (0.6.96)', () => {
-  // Chat and Studio are two views of one conversation: it showed in the Studio whenever the Studio did
-  // not hold the take (one asked in the Chat, a video waiting on its card there), as for another one.
-  const { mini, part, foot, settings, state, held, sync } = shownPage();
+test('(21/12, décision 14) a work of a conversation, without a queue, never shows the miniature: its tab says it', () => {
+  const { mini, settings, state, sync } = shownPage();
   state.work = { ...WORK };
   mini.begin(WORK);
   mini.take({ type: 'start', request: { workflowName: 'Krea 2', autoAllow: true } });
   mini.take({ type: 'progress', text: 'Génération · 2/8', fraction: 0.25 });
-  for (const view of ['chat', 'studio']) {
+  for (const [conversation, view] of [
+    [WORK.conversationId, 'chat'],
+    [WORK.conversationId, 'studio'],
+    [WORK.conversationId, 'library'],
+    ['b2222222-2222-4222-8222-222222222222', 'chat'],
+    ['b2222222-2222-4222-8222-222222222222', 'studio'],
+  ]) {
+    state.conversationId = conversation;
     state.view = view;
     sync();
-    assert.equal(mini.element.hidden, true, 'in its ' + view);
+    assert.equal(mini.element.hidden, true, view + ' of ' + conversation);
   }
-  // A proposal of Moodix AI waiting in its Studio, a video waiting on its card in its Chat: the same.
-  held.waiting = true;
-  sync();
-  assert.equal(mini.element.hidden, true);
-  held.waiting = false;
-  mini.take({ type: 'start', request: video });
-  sync();
-  assert.equal(mini.element.hidden, true);
-  // The Pellicule, another conversation in its Chat or its Studio: it shows, in its corner.
-  mini.take({ type: 'progress', request: video, text: 'Génération · 3/8', fraction: 0.4 });
-  state.view = 'library';
-  sync();
-  assert.equal(mini.element.hidden, false);
-  state.conversationId = 'b2222222-2222-4222-8222-222222222222';
-  for (const view of ['chat', 'studio']) {
-    state.view = view;
-    sync();
-    assert.equal(mini.element.hidden, false, 'in the ' + view + ' of another');
-    assert.equal(part('work-mini-said').textContent, 'Génération · 3/8');
-  }
-  // The Paramètres, over its conversation: the pill in their left column.
-  state.conversationId = WORK.conversationId;
   settings.open = true;
   sync();
-  assert.equal(mini.element.parentNode, foot);
-  settings.open = false;
-  sync();
-  assert.equal(mini.element.hidden, true);
-  // A proposal waiting in its Studio, seen from another conversation: said so (0.6.88), as before.
-  mini.begin(WORK);
-  mini.take({ type: 'start', request: { mediaType: 'image', workflowName: 'Krea 2', requestId: 'r3' } });
-  held.waiting = true;
-  state.conversationId = 'b2222222-2222-4222-8222-222222222222';
-  sync();
-  assert.equal(part('work-mini-said').textContent, 'Moodix AI vous attend dans le Studio de cette conversation');
-  assert.equal(mini.element.hidden, false);
-  // Back in its conversation once it is over (in its Studio too): nothing more to say.
-  held.waiting = false;
-  mini.end();
-  state.conversationId = WORK.conversationId;
-  state.view = 'studio';
-  sync();
-  assert.equal(mini.work, null);
+  assert.equal(mini.element.hidden, true, 'the Paramètres');
 });
 
-test('(0.6.200) the page puts the miniature as its pill on the Bobine, as the user keeps it everywhere else', () => {
-  // (0.6.600) The Bobine is under the Studio, one page: the pill is the Studio's.
-  const { mini, state, sync } = shownPage(),
-    folded = () => mini.element.classList.contains('is-folded');
+test('(21/12, décision 14) a take of another conversation ended: nothing in the corner, its tab has its square', () => {
+  const { mini, state, sync } = shownPage();
   state.work = { ...WORK };
   mini.begin(WORK);
   mini.take({ type: 'start', request: { workflowName: 'Krea 2', autoAllow: true } });
+  mini.end();
   state.conversationId = 'b2222222-2222-4222-8222-222222222222';
-  state.view = 'studio';
-  sync();
-  assert.deepEqual([mini.element.hidden, folded()], [false, true]);
-  for (const view of ['library', 'chat']) {
+  for (const view of ['studio', 'library', 'chat']) {
     state.view = view;
     sync();
-    assert.deepEqual([mini.element.hidden, folded()], [false, false], view);
+    assert.equal(mini.element.hidden, true, view);
   }
 });
 
@@ -747,14 +708,14 @@ test('(0.6.478, 0.6.600) the page puts the queue as its pill in its Studio, over
   state.view = 'library';
   sync();
   assert.deepEqual([where(), part('work-mini-queue-name').textContent], [[false], 'Renard dans la neige']);
-  // A take of its conversation, seen from another one: the take, then the list.
+  // A take of its conversation, seen from another one: (21/12, décision 14) the list alone, the take is its tab's.
   state.work = { ...WORK };
   mini.begin(WORK);
   mini.take({ type: 'start', request: { workflowName: 'Krea 2', autoAllow: true } });
   state.conversationId = 'b2222222-2222-4222-8222-222222222222';
   state.view = 'chat';
   sync();
-  assert.deepEqual([where(), part('work-mini-back').hidden], [[false, 'has-now'], false]);
+  assert.deepEqual(where(), [false]);
   // Nothing waits, the take over and seen: nothing.
   parts = [];
   mini.end();

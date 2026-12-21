@@ -1723,7 +1723,10 @@ function syncMiniature() {
       );
     }
   }
-  if (seen && !parts.length) return mini.place(null);
+  // (21/12, décision 14) Only the queue « Générer ensuite » of the Studio, at the left of the ball, while it has one:
+  // what Moodix AI does in another conversation, its tab says (its ring, its square).
+  if (!parts.length) return mini.place(null);
+  seen = true;
   // (0.6.200) On the page of the Bobine, as its pill (open in its corner, it covered the end of the timeline);
   // its chevron opens it there, the choice kept for the other pages left as it was.
   // (0.6.800) In the Paramètres, as its pill at the bottom of their left column, over the update of Moodix (their
@@ -7548,8 +7551,9 @@ let ballAt = null,
 function putBall(place, keep = false) {
   ballAt = contenir(place, ballPage());
   const garde = gardeDe(ballAt, ballPage());
-  ball.style.setProperty?.('--ball-right', garde.droite + 'px');
-  ball.style.setProperty?.('--ball-bottom', garde.bas + 'px');
+  // (On the root: the miniature of the queue of the Studio sits at its left, moodix.css.)
+  document.documentElement?.style?.setProperty?.('--ball-right', garde.droite + 'px');
+  document.documentElement?.style?.setProperty?.('--ball-bottom', garde.bas + 'px');
   // Sa fenêtre ouverte la suit.
   if (document.body?.dataset?.chat === 'open') placeWindow();
   if (!keep) return;
