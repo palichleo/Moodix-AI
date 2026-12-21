@@ -89,7 +89,7 @@ pub fn alleger(entree: &Entree<'_>) -> Allegement {
         fait.marques.extend(deux.marques);
     }
     if fait.apres > entree.cible && entree.reflexions {
-        let trois = niveau_trois(messages, fait.apres - entree.cible, entree.corrige);
+        let trois = niveau_trois(messages, protege, fait.apres - entree.cible, entree.corrige);
         fait.apres = fait.apres.saturating_sub(trois.gagne);
         fait.reflexions = trois.marques.len();
         fait.marques.extend(trois.marques);

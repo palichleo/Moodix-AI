@@ -1493,28 +1493,24 @@ async fn rien_a_alleger_ou_un_second_refus_et_le_tour_s_arrete_en_le_disant() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn une_place_qui_se_remplit_en_un_passage_deux_fois_de_suite_arrete_le_tour() {
+async fn une_place_qui_se_remplit_a_chaque_passage_n_arrete_pas_le_tour_tant_qu_il_reste_a_alleger() {
     let lire = |chemin: &str| vec![appels(&[("read", json!({"path": chemin}))]), fin("tool_calls")];
-    let noms = ["a.txt", "b.txt", "c.txt", "d.txt", "e.txt", "f.txt"];
+    let noms: Vec<String> = (0..10).map(|rang| format!("f{rang}.txt")).collect();
     // Ce que la demande a de fixe (consignes et outils), mesuré sur un premier tour sans fenêtre connue.
     let essai = monde_a_fenetre(vec![vec![texte("Oui."), fin("stop")]], None, true);
     un_tour(&essai, "Bonjour.").await;
     let fixe = moodix_agent::compaction::estimation::fixe(&essai.modele.recus.lock().unwrap()[0]);
-    // Une fenêtre où chaque lecture remplit la moitié libre : chaque allègement est suivi d'un autre au passage suivant.
-    let monde = monde_a_fenetre(
-        noms.iter().map(|nom| lire(nom)).collect(),
-        Some(fixe + 8_000 + 4_096),
-        true,
-    );
-    ecrire_les_fichiers(&monde, &noms);
+    // Une fenêtre où chaque lecture ajoute plus que l'écart entre le seuil et la cible : un allègement à chaque passage.
+    let mut reponses: Vec<Vec<Value>> = noms.iter().map(|nom| lire(nom)).collect();
+    reponses.push(vec![texte("Fini."), fin("stop")]);
+    let monde = monde_a_fenetre(reponses, Some(fixe + 8_000 + 4_096), true);
+    let refs: Vec<&str> = noms.iter().map(String::as_str).collect();
+    ecrire_les_fichiers(&monde, &refs);
     let fini = un_tour_qui_finit(&monde, "Lis tous les fichiers.").await;
-    assert_eq!(fini["etat"], "echec", "{fini}");
-    assert_eq!(
-        fini["fin"]["erreur"],
-        moodix_core::textes::texte(moodix_core::Code::CompactionImpossible, &[])
-    );
-    // Deux allègements faits, le troisième ne l'est pas : le tour s'arrête et le dit.
-    assert_eq!(etapes_allege(&messages(&monde).await).len(), 2);
+    // Chaque allègement retire quelque chose : le tour va au bout, les dix lectures faites.
+    assert_eq!(fini["etat"], "fini", "{fini}");
+    assert_eq!(monde.modele.recus.lock().unwrap().len(), 11);
+    assert!(etapes_allege(&messages(&monde).await).len() >= 5);
 }
 
 #[tokio::test(flavor = "multi_thread")]

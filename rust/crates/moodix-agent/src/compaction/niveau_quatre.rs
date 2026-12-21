@@ -8,9 +8,9 @@ use serde_json::Value;
 use moodix_store::allege::Allege;
 
 use super::estimation;
-use super::groupes::passage_en_cours;
+use super::groupes::{de_l_utilisateur, passage_en_cours};
 use super::vue::vue;
-use crate::valeur::{ecrit_par_l_utilisateur, role_est};
+use crate::valeur::role_est;
 
 /// Le dernier message qui porte un résumé (tout ce qui le précède est déjà résumé) ; rien sans résumé.
 pub fn dernier_resume(messages: &[Value]) -> Option<usize> {
@@ -24,7 +24,7 @@ pub fn coupe(messages: &[Value], place: u64, corrige: &dyn Fn(u64) -> u64) -> Op
     let deja = dernier_resume(messages).unwrap_or(0);
     let borne = |rang: &usize| {
         let message = &messages[*rang];
-        ecrit_par_l_utilisateur(message) || role_est(message, "assistant")
+        de_l_utilisateur(message) || role_est(message, "assistant")
     };
     let bornes: Vec<usize> = (deja + 1..=protege.min(messages.len().saturating_sub(1)))
         .filter(borne)

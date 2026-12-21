@@ -74,15 +74,19 @@ pub fn appels(messages: &[Value]) -> Vec<Appel> {
 /// Le premier message du passage en cours, jamais allégé : le dernier message de Moodix et tout ce qui le suit.
 /// Sans message de Moodix après le dernier message de l'utilisateur, ce message-là et la suite.
 pub fn passage_en_cours(messages: &[Value]) -> usize {
-    let dernier_ecrit = messages
-        .iter()
-        .rposition(crate::valeur::ecrit_par_l_utilisateur)
-        .unwrap_or(0);
+    let dernier_ecrit = messages.iter().rposition(de_l_utilisateur).unwrap_or(0);
     messages
         .iter()
         .rposition(|m| role_est(m, "assistant"))
         .filter(|rang| *rang > dernier_ecrit)
         .unwrap_or(dernier_ecrit)
+}
+
+/// Ce message vient-il vraiment de l'utilisateur (ses mots, ses images) ? Le seul endroit où l'allègement le décide :
+/// un message de rôle utilisateur ajouté par Moodix (une image lue, une note interne, demain le rapport d'un
+/// sous-agent) n'en est pas un. Il n'est jamais recopié comme ses mots dans un résumé, et peut être allégé.
+pub fn de_l_utilisateur(message: &Value) -> bool {
+    crate::valeur::ecrit_par_l_utilisateur(message)
 }
 
 /// Un chemin tel que deux appels le comparent : barres obliques, sans `./` en tête ni espaces autour.

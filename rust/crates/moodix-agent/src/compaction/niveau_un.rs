@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use moodix_store::allege::Allege;
 
-use super::groupes::{Appel, appels, chemin};
+use super::groupes::{self, Appel, appels, chemin};
 use crate::valeur::role_est;
 
 /// La lecture d'un fichier, au sens de l'outil `read` : ses lignes de `offset` (1 par défaut) à `offset + limit`.
@@ -115,7 +115,7 @@ pub fn niveau_un(messages: &[Value], protege: usize) -> Niveau1 {
     }
     for (rang, message) in messages.iter().enumerate() {
         let lue = role_est(message, "user")
-            && message.get("internal") == Some(&Value::Bool(true))
+            && !groupes::de_l_utilisateur(message)
             && message.get("content").and_then(Value::as_array).is_some_and(|parties| {
                 parties
                     .iter()

@@ -302,3 +302,19 @@ fn sous_windows_git_bash_est_pris_quand_git_est_installe() {
     assert!(Interprete::new(std::path::Path::new("C:/x/pwsh.exe")).est_powershell());
     assert!(!Interprete::new(std::path::Path::new("/bin/bash")).est_powershell());
 }
+
+#[test]
+fn les_noms_des_outils_d_agent_sont_tous_dans_noms() {
+    let d = Dossier::new();
+    let mut noms: Vec<String> = d
+        .boite(8 * 1024)
+        .outils()
+        .iter()
+        .map(|outil| outil.spec().nom.clone())
+        .filter(|nom| nom != moodix_outils::plan::NOM)
+        .collect();
+    noms.sort();
+    let mut attendus: Vec<String> = moodix_outils::NOMS.iter().map(|nom| (*nom).to_string()).collect();
+    attendus.sort();
+    assert_eq!(noms, attendus);
+}

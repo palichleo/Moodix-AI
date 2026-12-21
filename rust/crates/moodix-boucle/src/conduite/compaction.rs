@@ -10,7 +10,7 @@ use moodix_agent::compaction::budget::{self, Budget};
 use moodix_agent::compaction::estimation::{self, OCTETS_PAR_JETON};
 use moodix_agent::compaction::suivi::Suivi;
 use moodix_agent::compaction::{cadre, niveau_quatre, resume, vue};
-use moodix_core::{Code, Probleme, textes};
+use moodix_core::{Code, textes};
 use moodix_store::allege::Allege;
 use moodix_store::etapes::Genre;
 use moodix_store::taches::{self, Tache};
@@ -23,10 +23,6 @@ use crate::tour::EtatTour;
 use futures_util::StreamExt;
 use moodix_core::file::Politique;
 use moodix_distants::{Demande as DemandeAuModele, Fournisseur, Morceau, Reponse};
-
-/// Les outils de l'agent dont un vieux résultat peut partir, quand la capacité Agent est éteinte pour ce tour mais
-/// que la conversation garde leurs appels : leurs noms sont ceux de la conversation.
-const OUTILS_D_AGENT: [&str; 6] = ["read", "glob", "grep", "edit", "write", "shell"];
 
 /// « 41 k » : des jetons en milliers.
 fn milliers(jetons: u64) -> String {
@@ -142,7 +138,8 @@ impl Conduite {
                 .map(|outil| outil.spec().nom.clone())
                 .filter(|nom| nom != moodix_outils::plan::NOM)
                 .collect(),
-            None => OUTILS_D_AGENT.map(String::from).to_vec(),
+            // La capacité Agent éteinte pour ce tour, la conversation garde peut-être leurs appels.
+            None => moodix_outils::NOMS.map(String::from).to_vec(),
         }
     }
 
@@ -166,16 +163,15 @@ impl Conduite {
     }
 
     /// Allège la conversation : la demande faisait `taille` jetons, au-delà du seuil de `budget`. Rend s'il y avait
-    /// quelque chose à alléger. La place remplie de nouveau en un passage, deux fois de suite : le tour s'arrête.
+    /// quelque chose à alléger. Tant qu'un allègement retire quelque chose, le tour avance (chaque boucle contient un
+    /// vrai passage du modèle, et la limite des réponses borne le tout) ; deux allègements à un passage d'écart sont
+    /// seulement notés au journal (une petite fenêtre, de gros passages).
     pub(super) async fn alleger(&mut self, taille: u64, budget: Budget, modele: &Modele<'_>) -> Result<bool, Arret> {
-        let vite = matches!(self.envoyes_depuis, Some(envoyes) if envoyes <= 1);
-        self.vite_plein = if vite { self.vite_plein + 1 } else { 0 };
-        if self.vite_plein >= 2 {
+        if matches!(self.envoyes_depuis, Some(envoyes) if envoyes <= 1) {
             tracing::warn!(
-                "Contexte de la conversation {} : plein de nouveau en un passage, deux fois de suite.",
+                "Contexte de la conversation {} : plein de nouveau en un passage (fenêtre petite pour ces passages).",
                 self.vivant.conversation
             );
-            return Err(Probleme::new(Code::CompactionImpossible).into());
         }
         self.vivant.etape_commence(Genre::Allege, "");
         let effacables = self.effacables();

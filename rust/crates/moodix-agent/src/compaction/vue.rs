@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 
 use moodix_store::allege::{self, Allege};
 
-use crate::valeur::ecrit_par_l_utilisateur;
+use super::groupes::de_l_utilisateur;
 
 /// Un message tel que le modèle le relit.
 fn allege(message: &Value) -> Value {
@@ -21,7 +21,7 @@ fn allege(message: &Value) -> Value {
     let mut vu: Map<String, Value> = objet.clone();
     vu.shift_remove(allege::CHAMP);
     // Un message de l'utilisateur ne perd jamais rien : seuls les résultats, les images lues et les réflexions.
-    if !ecrit_par_l_utilisateur(message) {
+    if !de_l_utilisateur(message) {
         if let Some(texte) = marque.texte {
             vu.insert("content".into(), Value::String(texte));
         }
@@ -44,7 +44,7 @@ pub fn vue(messages: &[Value]) -> Vec<Value> {
     let resume = Allege::de(&messages[debut]).resume.unwrap_or_default();
     let images: Vec<Value> = messages[..debut]
         .iter()
-        .filter(|m| ecrit_par_l_utilisateur(m))
+        .filter(|m| de_l_utilisateur(m))
         .filter_map(|m| m.get("content").and_then(Value::as_array))
         .flatten()
         .filter(|partie| partie.get("type").and_then(Value::as_str) == Some("image_url"))
@@ -58,7 +58,7 @@ pub fn vue(messages: &[Value]) -> Vec<Value> {
         Value::Array(parties)
     };
     let mut vus = vec![json!({"role": "user", "content": contenu})];
-    if ecrit_par_l_utilisateur(&messages[debut]) {
+    if de_l_utilisateur(&messages[debut]) {
         vus.push(json!({"role": "assistant", "content": ACCORD}));
     }
     vus.extend(messages[debut..].iter().map(allege));

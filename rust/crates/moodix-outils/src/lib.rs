@@ -53,6 +53,10 @@ pub struct Options {
     pub interprete: Option<commande::Interprete>,
 }
 
+/// Les noms des outils d'agent, sans le plan : ceux qu'une conversation garde dans ses appels (l'allègement du contexte
+/// peut retirer leurs vieux résultats même quand la capacité Agent est éteinte). Un essai vérifie qu'ils sont tous là.
+pub const NOMS: [&str; 6] = ["read", "glob", "grep", "edit", "write", "shell"];
+
 /// Les outils d'agent, dans l'ordre où Agentix les donnait au modèle, puis le plan.
 pub fn outils_d_agent(options: Options) -> Boite {
     let consignes = consignes::systeme(&options.workspace, options.interprete.as_ref());

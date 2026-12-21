@@ -8,9 +8,9 @@ use serde_json::Value;
 
 use moodix_store::taches::{Etat, Tache};
 
+use super::groupes::de_l_utilisateur;
 use super::groupes::{appels, chemin};
 use super::niveau_un::{ECRIRE, LIRE};
-use crate::valeur::ecrit_par_l_utilisateur;
 
 /// Ce qu'un message du milieu garde quand les messages de l'utilisateur dépassent leur part (en octets).
 const MILIEU: usize = 300;
@@ -43,11 +43,7 @@ fn mots(message: &Value) -> String {
 
 /// Les messages de l'utilisateur, numérotés ; `part` : leur taille au plus (en octets).
 fn messages_de_l_utilisateur(messages: &[Value], part: usize) -> String {
-    let ecrits: Vec<String> = messages
-        .iter()
-        .filter(|m| ecrit_par_l_utilisateur(m))
-        .map(mots)
-        .collect();
+    let ecrits: Vec<String> = messages.iter().filter(|m| de_l_utilisateur(m)).map(mots).collect();
     let total: usize = ecrits.iter().map(String::len).sum();
     let dernier = ecrits.len().saturating_sub(1);
     // Trop long : le premier et les plus récents entiers, tant qu'ils tiennent ; ceux du milieu raccourcis.

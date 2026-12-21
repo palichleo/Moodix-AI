@@ -1,14 +1,16 @@
-//! Le niveau 3 de l'allègement : les réflexions des anciennes réponses de Moodix, celles d'avant le dernier message
-//! de l'utilisateur, de la plus ancienne à la plus récente, jusqu'à la cible. Celles de la tâche en cours restent :
-//! le modèle en a besoin pour la suivre. Le gabarit de certains modèles locaux (Qwen 4) les renvoie toutes au modèle
-//! à chaque passage ; un service distant ne les reçoit jamais, d'où ce niveau pour le modèle local seulement.
+//! Le niveau 3 de l'allègement : les réflexions des réponses de Moodix, de la plus ancienne à la plus récente,
+//! jusqu'à la cible, en deux temps : (a) celles d'avant le dernier message de l'utilisateur ; (b) celles du tour en
+//! cours, sauf celles du passage en cours. Dans une seule longue tâche, ce sont elles qui s'accumulent le plus. Le texte
+//! visible des réponses reste toujours. Le gabarit de certains modèles locaux (Qwen 4) renvoie toutes les réflexions
+//! au modèle à chaque passage ; un service distant ne les reçoit jamais, d'où ce niveau pour le modèle local seulement.
 
 use serde_json::Value;
 
 use moodix_store::allege::Allege;
 
 use super::estimation;
-use crate::valeur::{ecrit_par_l_utilisateur, role_est};
+use super::groupes::de_l_utilisateur;
+use crate::valeur::role_est;
 
 /// Ce que le niveau 3 retire.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -18,16 +20,22 @@ pub struct Niveau3 {
     pub gagne: u64,
 }
 
-/// Le niveau 3 : de quoi gagner `a_gagner` jetons ; `corrige` : une estimation corrigée par le compte du modèle.
-pub fn niveau_trois(messages: &[Value], a_gagner: u64, corrige: &dyn Fn(u64) -> u64) -> Niveau3 {
+/// Le niveau 3 : de quoi gagner `a_gagner` jetons ; `protege` : le premier message du passage en cours ; `corrige` :
+/// une estimation corrigée par le compte du modèle.
+pub fn niveau_trois(messages: &[Value], protege: usize, a_gagner: u64, corrige: &dyn Fn(u64) -> u64) -> Niveau3 {
     let mut fait = Niveau3::default();
-    let Some(dernier) = messages.iter().rposition(ecrit_par_l_utilisateur) else {
-        return fait;
+    let fin = protege.min(messages.len());
+    let dernier = messages[..fin].iter().rposition(de_l_utilisateur);
+    // (a) avant le dernier message de l'utilisateur, puis (b) le tour en cours jusqu'au passage en cours.
+    let rangs = match dernier {
+        Some(dernier) => (0..dernier).chain(dernier + 1..fin),
+        None => (0..0).chain(0..fin),
     };
-    for (rang, message) in messages[..dernier].iter().enumerate() {
+    for rang in rangs {
         if fait.gagne >= a_gagner {
             break;
         }
+        let message = &messages[rang];
         let pense = message
             .get("reasoning_content")
             .and_then(Value::as_str)

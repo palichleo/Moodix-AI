@@ -324,10 +324,8 @@ struct Conduite {
     sans_controle: bool,
     /// Un allègement forcé vient d'être fait après un refus du modèle (« contexte dépassé ») : un second refus arrête.
     force: bool,
-    /// Les passages envoyés depuis le dernier allègement, et les allègements de suite où la place s'est remplie de
-    /// nouveau en un passage : deux, et le tour s'arrête au lieu de boucler.
+    /// Les passages envoyés depuis le dernier allègement (deux allègements à un passage d'écart sont notés au journal).
     envoyes_depuis: Option<u32>,
-    vite_plein: u32,
 }
 
 /// Démarre un tour ; son identifiant. Le message est écrit avec le tour, dans une seule transaction.
@@ -528,7 +526,6 @@ pub async fn commencer(
         sans_controle: false,
         force: false,
         envoyes_depuis: None,
-        vite_plein: 0,
     };
     // Le message et le tour écrits ensemble : le tour existe dès que le message est gardé.
     conduite.ecrire(EtatTour::Recu, None, true).await?;
@@ -2085,7 +2082,6 @@ impl Boucle {
             sans_controle: false,
             force: false,
             envoyes_depuis: None,
-            vite_plein: 0,
         };
         let sans_suite = |messages: &mut Vec<Value>, appel: &str| {
             messages.retain(|message| {
