@@ -6,7 +6,7 @@
  * Une pastille par message, au-dessus de la saisie et de la zone des accords (celle-ci reste collée à la saisie : c'est
  * elle qui demande un geste) : « EN ATTENTE », le texte sur une ligne (coupé, sa bulle le donne entier), Modifier
  * (le texte se modifie sur place : Entrée garde, Échap annule) et Retirer. Parti au modèle, il quitte la pastille et
- * rejoint la conversation.
+ * rejoint la conversation. La réponse interrompue par vous : il revient dans la saisie (`rendre`).
  */
 import { wholeWhenCut } from './help-tips.mjs';
 
@@ -160,6 +160,25 @@ export function pastillesEnAttente({ racine, node, icone = () => null, api, mont
     /** Tous ceux de `conversationId` partent ensemble (une réponse qu'ils relancent) : retirés ; eux, dans l'ordre. */
     tousPartis(conversationId) {
       return this.partis(liste.filter(a => a.conversationId === conversationId).map(a => a.id));
+    },
+    /**
+     * Sa réponse interrompue par vous : les messages de `conversationId` reviennent dans la saisie, dans l'ordre. Chacun
+     * est d'abord retiré du serveur ; le premier qui ne l'est pas, et ceux d'après, restent en attente : ni perdus, ni en
+     * double. (« tour-… » : le message d'une réponse déjà lancée.)
+     */
+    async rendre(conversationId) {
+      const rendus = [],
+        siens = liste.filter(a => a.conversationId === conversationId && !String(a.id).startsWith('tour-'));
+      if (!siens.length) return rendus;
+      edition = null;
+      await envoyer(async () => {
+        for (const arrivee of siens) {
+          await api(`arrivees/${arrivee.id}/retirer`, { conversationId });
+          liste = liste.filter(a => a.id !== arrivee.id);
+          rendus.push(arrivee.message);
+        }
+      });
+      return rendus;
     },
     /** Ceux de `conversationId`. */
     de: conversationId => liste.filter(a => a.conversationId === conversationId),

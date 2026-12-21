@@ -108,12 +108,17 @@ pub(super) async fn relancer(
     suivis: Suivis,
     conversation: String,
     etat: EtatTour,
+    arret: moodix_core::Annulation,
 ) {
     if etat != EtatTour::Fini {
         return;
     }
     let pris = {
         let mut gardes = vivants.lock().await;
+        // « Interrompre » pendant que la réponse finissait : elle est entière, mais rien ne repart seul.
+        if arret.est_annulee() {
+            return;
+        }
         gardes.retain(|vivant| !vivant.etat().fini());
         if gardes.iter().any(|vivant| vivant.conversation == conversation) {
             return;

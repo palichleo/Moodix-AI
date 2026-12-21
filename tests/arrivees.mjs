@@ -77,6 +77,38 @@ test('le texte d’un message en attente, et le même message modifié avec ses 
   assert.deepEqual(avecLeTexte({ role: 'user', content: 'Avant' }, 'Après'), { role: 'user', content: 'Après' });
 });
 
+test('interrompue, ses messages en attente reviennent à la saisie, dans l’ordre ; un retrait refusé les laisse en attente', async () => {
+  const racine = node('div'),
+    { api, demandes, boite } = serveur([UNE, DEUX, AILLEURS]),
+    dits = [];
+  let refuse = 2;
+  const pastilles = pastillesEnAttente({
+    racine,
+    node,
+    api: async (chemin, corps) => {
+      if (chemin === `arrivees/${refuse}/retirer`) throw new Error('Le serveur ne répond pas.');
+      return api(chemin, corps);
+    },
+    montree: id => id === 'c1',
+    notice: texte => dits.push(texte),
+  });
+  await pastilles.charger('c1');
+  await pastilles.charger('c2');
+  pastilles.ajouter({ id: 'tour-9', conversationId: 'c1', message: { role: 'user', content: 'Déjà lancé.' } });
+  // Le second n'est pas retiré : le premier seul revient, l'autre attend encore, au serveur comme à l'écran.
+  assert.deepEqual(await pastilles.rendre('c1'), [UNE.message]);
+  assert.deepEqual(dits, ['Le serveur ne répond pas.']);
+  assert.deepEqual(boite().map(a => a.id), [2, 3]);
+  assert.deepEqual(pastilles.de('c1').map(a => a.id), [2, 'tour-9']);
+  refuse = null;
+  assert.deepEqual(await pastilles.rendre('c1'), [DEUX.message]);
+  assert.deepEqual(boite().map(a => a.id), [3], 'l’autre conversation garde le sien');
+  // Rien n'attend : rien n'est demandé.
+  const avant = demandes.length;
+  assert.deepEqual(await pastilles.rendre('c1'), []);
+  assert.equal(demandes.length, avant);
+});
+
 test('la pastille dit EN ATTENTE, le texte entier dans sa bulle, Modifier et Retirer, pour la conversation montrée', async () => {
   const racine = node('div');
   const { api } = serveur([UNE, AILLEURS]);

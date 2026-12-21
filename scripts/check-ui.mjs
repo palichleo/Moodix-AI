@@ -1290,7 +1290,9 @@ try {
         const porte = simulated?.retenir;
         if (porte) {
           simulated.retenir = null;
-          await porte;
+          // (Interrupted meanwhile: it ends there, what waits stays.)
+          const said = await Promise.race([porte.then(() => null), answered()]);
+          if (said?.stop) throw said;
         }
         const partis = attentes.filter(attente => attente.conversationId === conversationId);
         if (partis.length) {
@@ -2144,6 +2146,25 @@ try {
         })()`),
       { within: 8000 },
     );
+    simulated.retenir = new Promise(() => {});
+    await run(
+      'message en attente : « Interrompre » le rend à la saisie, après le message pas parti et avant ce qui s’écrit',
+      async () => {
+        await ecrire('Dessine une île.');
+        if (!(await click('#send'))) return false;
+        await until(() => js(`document.documentElement.dataset.generating === 'true'`), 5000);
+        await ecrire('Avec un palmier.');
+        await entree();
+        await until(() => js(`document.querySelectorAll('#arrivees .arrivee').length === 1`), 5000);
+        await ecrire('Et du');
+        return click('#cancel');
+      },
+      () =>
+        js(`(() => document.getElementById('arrivees').hidden && document.documentElement.dataset.generating !== 'true' &&
+          document.getElementById('prompt').value === 'Dessine une île.\\n\\nAvec un palmier.\\n\\nEt du')()`),
+      { within: 8000 },
+    );
+    await ecrire('');
     simulated = null;
     await send('Fetch.disable');
     laidOut = disposee;

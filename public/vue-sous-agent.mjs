@@ -100,6 +100,8 @@ export function vueSousAgent({
     // Ce qui arrête de suivre cette vue (fermée, ou un autre sous-agent ouvert) ; le tour suivi.
     quitter = null,
     tourSuivi = null,
+    // Le tour que vous avez arrêté d'ici.
+    arrete = null,
     // Ce que la saisie avait avant la vue : ses mots, la bulle de « Joindre ».
     avant = null,
     joindreAvant;
@@ -162,8 +164,11 @@ export function vueSousAgent({
         hote: fil,
         nom: fiche.nom,
         quitter: signal,
-        relire: () => {
-          if (!signal.aborted && courante === fiche) void dessiner(fiche, signal);
+        relire: async () => {
+          const ici = () => !signal.aborted && courante === fiche;
+          // Arrêté d'ici : ce que vous lui aviez écrit et qui attendait revient dans la saisie.
+          if (ici() && arrete === tour.id) await ui.rendre?.(fiche.conversationId);
+          if (ici()) void dessiner(fiche, signal);
         },
       }),
     )
@@ -331,6 +336,7 @@ export function vueSousAgent({
     arreter() {
       if (!courante) return false;
       if (!tourSuivi) return true;
+      arrete = tourSuivi;
       void api(`tours/${tourSuivi}/arreter`, {}).catch(error => notice(error?.message ?? String(error)));
       return true;
     },

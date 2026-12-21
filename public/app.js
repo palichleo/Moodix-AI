@@ -4680,6 +4680,42 @@ function keepDraft(from = shownDraft()) {
   drafts.set(key, { text: from.text, images: from.images ?? [], videos: from.videos ?? [] });
   if (drafts.size > 20) drafts.delete(drafts.keys().next().value);
 }
+/**
+ * (21/12) Ce que vous aviez écrit, remis dans la saisie avant ce qui y est déjà : celle à l'écran (`ici`), sinon le
+ * brouillon de la conversation `talkId`, qui revient avec elle.
+ */
+function remettreDansLaSaisie(talkId, { text = '', images = [], videos = [] }, ici = shownHere(talkId)) {
+  const avant = typed => [text, typed].filter(Boolean).join('\n\n');
+  if (ici) {
+    $('prompt').value = avant($('prompt').value);
+    state.images = [...images, ...state.images];
+    state.videos = [...videos, ...state.videos];
+    renderAttachments();
+    resizePrompt();
+    return;
+  }
+  const aside = asideOf(talkId),
+    draft = aside?.draft ?? draftLeft(talkId) ?? {};
+  Object.assign(draft, { text: avant(draft.text), images: [...images, ...(draft.images ?? [])], videos: [...videos, ...(draft.videos ?? [])] });
+  if (!aside?.draft) keepDraft({ id: talkId, ...draft });
+}
+/**
+ * (21/12) La réponse de `talkId` interrompue par vous : les messages qui attendaient reviennent dans la saisie
+ * (arrivees.mjs, `rendre`). Après une erreur, un redémarrage ou la page fermée, ils attendent au serveur.
+ */
+async function rendreLesMessages(talkId, ici) {
+  const rendus = ((await state.arrivees?.rendre(talkId)) ?? []).map(message => savedUser(message));
+  if (!rendus.length) return;
+  remettreDansLaSaisie(
+    talkId,
+    {
+      text: rendus.map(asked => asked.text).filter(Boolean).join('\n\n'),
+      images: rendus.flatMap(asked => asked.images),
+      videos: rendus.flatMap(asked => asked.videos ?? []),
+    },
+    ici,
+  );
+}
 /** What the message box of the conversation shown holds, as keepDraft keeps it. */
 function shownDraft() {
   return { id: state.conversationId, projectId: state.projectId, text: $('prompt').value, images: state.images, videos: state.videos };
@@ -5043,6 +5079,8 @@ async function sendMessage(event) {
       // The model did not come (51): the message stays in the thread, the line says why.
       unloaded = !canceled && !stale && tour.waitingForModel && !(output || reasoning || usedTool);
     loading.stop();
+    // (21/12) Interrompu : ce qui attendait revient dans la saisie, puis, avant, le message lui-même s'il n'est pas parti.
+    if (canceled) await rendreLesMessages(talkId);
     if (unloaded) {
       loading.fail(error.message || 'Le modèle n’a pas démarré.', () => void takeBack(true));
       talk().messages = archiveMessages(history);
@@ -5053,11 +5091,8 @@ async function sendMessage(event) {
     } else if (shownHere(talkId)) {
       userView.remove();
       view.article.remove();
-      $('prompt').value = text + ($('prompt').value ? `\n\n${$('prompt').value}` : '');
-      state.images = images;
       // The videos joined come back with it (the text kept their « #ref », not their chip).
-      state.videos = videos;
-      renderAttachments();
+      remettreDansLaSaisie(talkId, { text, images, videos });
       // Kept on the disk as the last message of the conversation, said where its thread ends (0.6.103):
       // « Annuler le message en attente » on its first message brought the welcome back.
       unsentNote();
@@ -5065,8 +5100,7 @@ async function sendMessage(event) {
       // Its conversation set aside meanwhile (0.6.81): the draft goes back there, not in the one shown.
       userView.remove();
       view.article.remove();
-      const draft = talk().draft;
-      if (draft) Object.assign(draft, { text: text + (draft.text ? `\n\n${draft.text}` : ''), images, videos });
+      remettreDansLaSaisie(talkId, { text, images, videos });
     }
     if (!canceled && !unloaded) notice(error.message || 'La connexion a été interrompue.');
   } finally {
@@ -5097,6 +5131,8 @@ async function sendMessage(event) {
     if (shownHere(talkId)) $('prompt').focus();
     // Answered: its name in a few words, asked beside it (the pictures still in their copies here).
     if (complete) void nameConversation(history, answered);
+    // (21/12) Interrompue alors qu'elle finissait : ils reviennent aussi dans la saisie.
+    if (signal.aborted) await rendreLesMessages(answered);
     // (21/12) Des messages restés en attente : la réponse qu'ils lancent au serveur est suivie ici.
     if (state.arrivees?.de(answered).length) void suivreLaSuite(answered);
   }
@@ -5462,27 +5498,11 @@ async function followServerTurn(id, tour, views = null) {
         const talk = holderOf(conversationId),
           shown = talk === state;
         if (!shown && talk !== asideOf(conversationId)) return;
+        if (arrete) await rendreLesMessages(conversationId);
         // Stopped before a word: its message back in the box, not sent, as on the page that sent it.
         const last = kept.messages.at(-1),
           unsent = kept.incomplete && last?.role === 'user' && !last.internal;
-        if (unsent && shown) {
-          const asked = savedUser(last),
-            typed = $('prompt').value;
-          $('prompt').value = asked.text + (typed ? `\n\n${typed}` : '');
-          state.images = [...asked.images, ...state.images];
-          state.videos = [...asked.videos, ...state.videos];
-          renderAttachments();
-          resizePrompt();
-        } else if (unsent && talk.draft) {
-          // (21/12) Mise de côté : dans le brouillon de sa saisie, qui revient avec elle (comme sendMessage).
-          const asked = savedUser(last),
-            draft = talk.draft;
-          Object.assign(draft, {
-            text: asked.text + (draft.text ? `\n\n${draft.text}` : ''),
-            images: [...asked.images, ...(draft.images ?? [])],
-            videos: [...asked.videos, ...(draft.videos ?? [])],
-          });
-        }
+        if (unsent) remettreDansLaSaisie(conversationId, savedUser(last), shown);
         talk.messages = unsent ? kept.messages.slice(0, -1) : kept.messages;
         talk.archiveSnapshot = { messages: kept.messages, incomplete: kept.incomplete };
         // (21/12) Pas montrée : dessinée telle que le serveur l'a gardée à son retour (loadConversation).
@@ -7347,6 +7367,8 @@ state.vueSousAgent = vueSousAgent({
     suivre: args => suivreLeSousAgent(args),
     enAttente: arrivee => state.arrivees.ajouter(arrivee),
     charger: id => void state.arrivees.charger(id),
+    // Sa vue écrit dans la même saisie que la conversation principale.
+    rendre: id => rendreLesMessages(id, true),
     corps: () => ({ project: state.projectId || 'inbox', thinking: thinkingLevel(state.thinking) }),
   },
 });

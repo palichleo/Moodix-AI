@@ -722,11 +722,17 @@ async fn commencer_dedans(
     conduite.ecrire(EtatTour::Recu, None, true).await?;
     gardes.push(vivant.clone());
     drop(gardes);
-    let relance = (services, vivants.clone(), suivis, conversation);
+    let relance = (
+        services,
+        vivants.clone(),
+        suivis,
+        conversation,
+        vivant.annulation.clone(),
+    );
     tokio::spawn(async move {
         let etat = conduite.conduire().await;
-        let (services, vivants, suivis, conversation) = relance;
-        arrivees::relancer(services, vivants, suivis, conversation, etat).await;
+        let (services, vivants, suivis, conversation, arret) = relance;
+        arrivees::relancer(services, vivants, suivis, conversation, etat, arret).await;
     });
     Ok(Commence::Tour(vivant))
 }

@@ -2549,6 +2549,57 @@ async fn apres_arreter_le_message_reste_en_attente_et_part_avec_le_suivant() {
     assert!(en_attente(&monde).await.is_empty());
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn arreter_pendant_que_la_reponse_finit_ne_laisse_pas_partir_le_message_en_attente() {
+    let monde = monde(vec![
+        vec![attendre(), texte("Voici le phare."), fin("stop")],
+        vec![texte("Et voici la mer."), fin("stop")],
+    ]);
+    // La fin s'écrit le temps d'un long comptage : l'arrêt arrive pendant elle.
+    monde
+        .services
+        .base
+        .tenir()
+        .execute_batch(
+            "CREATE TABLE lenteur (n INTEGER);
+             CREATE TRIGGER fin_lente BEFORE UPDATE ON tours WHEN NEW.etat = 'fini' BEGIN
+               INSERT INTO lenteur WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM c WHERE n < 1500000)
+                 SELECT max(n) FROM c;
+             END;",
+        )
+        .unwrap();
+    let mut suite = monde.services.fil.suivre(None);
+    let tour = monde.boucle.commencer(nouveau("Dessine un phare.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    attendre_la_demande(&monde, 0).await;
+    monde.boucle.commencer(nouveau("Puis la mer.")).await.unwrap();
+    monde.modele.porte.notify_one();
+    loop {
+        let recu = tokio::time::timeout(Duration::from_secs(30), suite.prochain()).await;
+        let Ok(moodix_core::evenements::Recu::Evenement(evenement)) = recu else {
+            panic!("la réponse n'a jamais fini de s'écrire");
+        };
+        if evenement.donnees["quoi"] == "fin-de-reponse" {
+            break;
+        }
+    }
+    monde.boucle.arreter(&tour).await.unwrap();
+    let debut = std::time::Instant::now();
+    while !["fini", "interrompu"].contains(&monde.boucle.lire(&tour).await.unwrap()["etat"].as_str().unwrap()) {
+        assert!(debut.elapsed() < Duration::from_secs(30), "il ne finit pas");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(
+        monde.modele.recus.lock().unwrap().len(),
+        1,
+        "le message est parti tout seul"
+    );
+    assert_eq!(en_attente(&monde).await, ["Puis la mer."]);
+}
+
 const AUTRE: &str = "22222222-2222-4222-8222-222222222222";
 
 /// Un message dans la conversation `conversation`.
