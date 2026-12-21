@@ -46,6 +46,7 @@ impl Dossier {
             },
             images: None,
             interprete: Some(Interprete::detecter()),
+            web: Some(moodix_outils::web::Toile::pour_essais(&[], &[]).unwrap()),
         })
     }
 }
@@ -294,7 +295,20 @@ fn la_description_de_la_commande_est_celle_d_agentix_mot_pour_mot() {
         )
     );
     let noms: Vec<String> = b.outils().iter().map(|outil| outil.spec().nom.clone()).collect();
-    assert_eq!(noms, ["read", "glob", "grep", "edit", "write", "shell", "todowrite"]);
+    // Les outils d'Agentix dans son ordre, puis la lecture d'une page, puis le plan.
+    assert_eq!(
+        noms,
+        [
+            "read",
+            "glob",
+            "grep",
+            "edit",
+            "write",
+            "shell",
+            "webfetch",
+            "todowrite"
+        ]
+    );
 }
 
 #[test]

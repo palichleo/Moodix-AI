@@ -135,6 +135,8 @@ struct ModelesAgent {
     allume: bool,
     /// La fenêtre du modèle ; rien : jamais allégé à l'avance.
     fenetre: Option<u64>,
+    /// Le client du web (le faux Internet des essais) ; rien : pas de `webfetch`.
+    web: Option<moodix_outils::web::Toile>,
 }
 
 impl Modeles for ModelesAgent {
@@ -232,6 +234,7 @@ impl Modeles for ModelesAgent {
                 images: Some(Arc::new(FaussesImages)),
                 // Une commande ne part qu'après l'accord : celle des essais écrit un fichier, dans tous les shells.
                 interprete: Some(Interprete::detecter()),
+                web: self.web.clone(),
             })))
         }
         .boxed()
@@ -253,6 +256,17 @@ fn monde(reponses: Vec<Vec<Value>>) -> Monde {
 /// Un monde dont le modèle se voit offrir ces workflows (avec les familles livrées), ces créations, et l'Agent allumé
 /// ou non.
 fn monde_avec(reponses: Vec<Vec<Value>>, workflows: Vec<Value>, creations: Arc<dyn Creations>, allume: bool) -> Monde {
+    monde_complet(reponses, workflows, creations, allume, None)
+}
+
+/// Un monde, et le client du web de l'agent (`webfetch`).
+fn monde_complet(
+    reponses: Vec<Vec<Value>>,
+    workflows: Vec<Value>,
+    creations: Arc<dyn Creations>,
+    allume: bool,
+    web: Option<moodix_outils::web::Toile>,
+) -> Monde {
     let familles = if workflows.is_empty() {
         Arc::default()
     } else {
@@ -278,6 +292,7 @@ fn monde_avec(reponses: Vec<Vec<Value>>, workflows: Vec<Value>, creations: Arc<d
             familles,
             allume,
             fenetre: None,
+            web,
         }),
         creations,
     });
@@ -1522,6 +1537,7 @@ fn monde_a_fenetre(reponses: Vec<Vec<Value>>, fenetre: Option<u64>, allume: bool
             familles: Arc::default(),
             allume,
             fenetre,
+            web: None,
         }),
         creations: Arc::new(SansCreations),
     });
@@ -2763,5 +2779,117 @@ async fn un_sous_agent_qui_demarre_est_annonce_et_se_retrouve_apres_un_rechargem
     assert_eq!(
         liste,
         json!({"sousAgents": [{"conversationId": enfant, "appel": appel, "tour": null}]})
+    );
+}
+
+/// Un faux site sur 127.0.0.1 : la même petite page à toute adresse ; il compte les demandes.
+async fn faux_site() -> (u16, Arc<Mutex<usize>>) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let ecoute = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = ecoute.local_addr().unwrap().port();
+    let vues = Arc::new(Mutex::new(0));
+    let notees = vues.clone();
+    tokio::spawn(async move {
+        while let Ok((mut flux, _)) = ecoute.accept().await {
+            let notees = notees.clone();
+            tokio::spawn(async move {
+                let mut lu = Vec::new();
+                let mut tampon = [0u8; 4096];
+                while !lu.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match flux.read(&mut tampon).await {
+                        Ok(0) | Err(_) => return,
+                        Ok(n) => lu.extend_from_slice(&tampon[..n]),
+                    }
+                }
+                *notees.lock().unwrap() += 1;
+                let corps = "<html><head><title>Guide</title></head><body><p>Bonjour.</p></body></html>";
+                let reponse = format!(
+                    "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: text/html\r\nContent-Length: {}\r\n\r\n{corps}",
+                    corps.len()
+                );
+                let _ = flux.write_all(reponse.as_bytes()).await;
+                let _ = flux.shutdown().await;
+            });
+        }
+    });
+    (port, vues)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn dans_le_workspace_une_page_que_vous_avez_donnee_se_lit_seule_une_adresse_inventee_se_demande() {
+    let (port, vues) = faux_site().await;
+    let donnee = format!("http://site.test:{port}/guide");
+    let inventee = format!("http://site.test:{port}/autre?cle=1");
+    let toile = moodix_outils::web::Toile::pour_essais(
+        &[("site.test", "127.0.0.1".parse().unwrap())],
+        &["127.0.0.1".parse().unwrap()],
+    )
+    .unwrap();
+    let monde = monde_complet(
+        vec![
+            vec![appels(&[("webfetch", json!({"url": donnee}))]), fin("tool_calls")],
+            vec![appels(&[("webfetch", json!({"url": inventee}))]), fin("tool_calls")],
+            // Le site retenu, une autre de ses pages part sans demande.
+            vec![
+                appels(&[("webfetch", json!({"url": format!("http://site.test:{port}/encore")}))]),
+                fin("tool_calls"),
+            ],
+            vec![texte("Lu."), fin("stop")],
+        ],
+        Vec::new(),
+        Arc::new(SansCreations),
+        true,
+        Some(toile),
+    );
+    regler(&monde, "workspace").await;
+    let tour = monde
+        .boucle
+        .commencer(nouveau(&format!("Lis {donnee} s'il te plaît.")))
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    // La page que vous avez donnée est lue sans demande ; l'adresse écrite par le modèle attend votre accord.
+    let (vue, id) = attendre_l_accord(&monde, &tour).await;
+    assert_eq!(*vues.lock().unwrap(), 1);
+    assert_eq!(
+        (
+            &vue["attente"]["genre"],
+            &vue["attente"]["raison"],
+            &vue["attente"]["detail"],
+            &vue["attente"]["toujours"]
+        ),
+        (&json!("web"), &json!("adresse"), &json!("site.test"), &json!("site"))
+    );
+    assert_eq!(vue["attente"]["adresse"], json!(inventee));
+    repondre(&monde, &tour, &id, Choix::ToujoursAutoriser).await.unwrap();
+    attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    assert_eq!(*vues.lock().unwrap(), 3);
+    let resultats = resultats_relus(&monde, 3);
+    assert_eq!(resultats.len(), 3);
+    assert_eq!(resultats[0], format!("URL: {donnee}\nTitle: Guide\n\nBonjour."));
+    let retenus = monde
+        .services
+        .base
+        .faire(|connexion| moodix_store::accords::liste(connexion, "inbox"))
+        .await
+        .unwrap();
+    assert_eq!(retenus, [Retenu::Site("site.test".into())]);
+    // Chaque page lue est une étape « Lit » qui dit son adresse.
+    let gardes = messages(&monde).await;
+    let lit: Vec<String> = gardes
+        .iter()
+        .flat_map(|m| m["etapes"].as_array().cloned().unwrap_or_default())
+        .filter(|e| e["genre"] == "lit")
+        .map(|e| e["resume"].as_str().unwrap_or_default().to_string())
+        .collect();
+    assert_eq!(
+        lit,
+        [
+            donnee.clone(),
+            inventee.clone(),
+            format!("http://site.test:{port}/encore")
+        ]
     );
 }

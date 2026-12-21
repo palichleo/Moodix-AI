@@ -161,6 +161,14 @@ impl Toile {
         Ok(Toile { client, permises })
     }
 
+    /// `adresse` lue et vérifiée comme elle le serait avant sa requête (sans la résolution de son nom) : de quoi la
+    /// refuser avant même de demander l'accord de l'utilisateur.
+    pub fn verifier(&self, adresse: &str) -> Result<Url, ErreurWeb> {
+        let url = Url::parse(adresse.trim()).map_err(|erreur| ErreurWeb::AdresseInvalide(erreur.to_string()))?;
+        adresse::verifier(&url, &self.permises).map_err(ErreurWeb::Refus)?;
+        Ok(url)
+    }
+
     /// Lit `demande.adresse` (voir l'en-tête du module).
     pub async fn charger(
         &self,

@@ -5,8 +5,9 @@
 use crate::commande::Interprete;
 use crate::workspace::Workspace;
 
-/// Les consignes de l'agent, ajoutées à celles de Moodix quand la capacité Agent est allumée.
-pub fn systeme(workspace: &Workspace, interprete: Option<&Interprete>) -> String {
+/// Les consignes de l'agent, ajoutées à celles de Moodix quand la capacité Agent est allumée. `web` : l'outil
+/// `webfetch` est donné ; la ligne d'Agentix « Network: not available » est alors retirée, rien n'est ajouté.
+pub fn systeme(workspace: &Workspace, interprete: Option<&Interprete>, web: bool) -> String {
     let os = if cfg!(windows) {
         "Windows"
     } else if cfg!(target_os = "macos") {
@@ -27,12 +28,12 @@ pub fn systeme(workspace: &Workspace, interprete: Option<&Interprete>) -> String
     } else {
         ""
     };
+    let reseau = if web { "" } else { "- Network: not available\n" };
     format!(
         "# Environment
 - Working directory: {}
 - Platform: {os}
-{shell}- Network: not available
-
+{shell}{reseau}
 # Working with tools
 - Inspect before you act: use glob and grep to locate things, and read a file before changing it.
 - Keep your context small: search first, then read only the part of a file you need with offset and limit.
@@ -53,14 +54,18 @@ mod essais {
     fn les_consignes_disent_le_dossier_et_le_programme_des_commandes() {
         let dossier = tempfile::tempdir().expect("dossier");
         let workspace = Workspace::dossier(dossier.path()).expect("workspace");
-        let avec = systeme(&workspace, Some(&Interprete::new(std::path::Path::new("bash"))));
+        let avec = systeme(&workspace, Some(&Interprete::new(std::path::Path::new("bash"))), false);
         assert!(avec.starts_with("# Environment\n- Working directory: "));
         assert!(avec.contains("- The shell tool runs bash\n- Network: not available\n"));
         assert!(avec.contains("- Use the shell to run programs"));
         assert!(avec.ends_with("- When the task is done, stop calling tools and answer."));
         // Sans commande, rien ne parle du shell.
-        let sans = systeme(&workspace, None);
+        let sans = systeme(&workspace, None, false);
         assert!(!sans.contains("shell") && !sans.contains("run the tests"));
         assert!(sans.contains("- Platform: ") && sans.contains("\n- Network: not available\n"));
+        // Avec la lecture d'une page, la ligne du réseau est retirée, et rien d'autre ne change.
+        let web = systeme(&workspace, Some(&Interprete::new(std::path::Path::new("bash"))), true);
+        assert!(!web.contains("Network"));
+        assert_eq!(web, avec.replace("- Network: not available\n", ""));
     }
 }

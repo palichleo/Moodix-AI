@@ -1,0 +1,374 @@
+//! L'outil `webfetch` contre de faux sites sur cet ordinateur (le faux Internet : 127.0.0.1, permis pour ces essais
+//! seulement, et un faux annuaire) : ce qu'il rend au modèle, ce qu'il refuse avant même de demander, l'accord qu'il
+//! demande, les types qu'il lit et ceux qu'il refuse, avec leurs textes exacts. Rien ne sort sur le réseau.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "des aides d'essai, hors des fonctions d'essai où cfg(test) les permet"
+)]
+
+use std::net::IpAddr;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+use futures_util::future::BoxFuture;
+use moodix_core::{Annulation, Probleme};
+use moodix_outils::image::Images;
+use moodix_outils::web::Toile;
+use moodix_outils::{Accord, Boite, Contexte, Demande, Genre, Limites, Options, Rendu, Workspace, outils_d_agent};
+use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
+
+/// Un faux site : chaque chemin a son type et son corps.
+async fn site(pages: Vec<(&'static str, u16, &'static str, Vec<u8>)>) -> (u16, Arc<Mutex<usize>>) {
+    let ecoute = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = ecoute.local_addr().unwrap().port();
+    let vues = Arc::new(Mutex::new(0));
+    let notees = vues.clone();
+    let pages = Arc::new(pages);
+    tokio::spawn(async move {
+        while let Ok((mut flux, _)) = ecoute.accept().await {
+            let (pages, notees) = (pages.clone(), notees.clone());
+            tokio::spawn(async move {
+                let mut lu = Vec::new();
+                let mut tampon = [0u8; 4096];
+                while !lu.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match flux.read(&mut tampon).await {
+                        Ok(0) | Err(_) => return,
+                        Ok(n) => lu.extend_from_slice(&tampon[..n]),
+                    }
+                }
+                *notees.lock().unwrap() += 1;
+                let demande = String::from_utf8_lossy(&lu).to_string();
+                let chemin = demande.split(' ').nth(1).unwrap_or("/").to_string();
+                let (statut, genre, corps) = pages
+                    .iter()
+                    .find(|(c, ..)| *c == chemin)
+                    .map_or((404, "text/plain", b"absente".to_vec()), |(_, s, g, c)| {
+                        (*s, *g, c.clone())
+                    });
+                let tete = format!(
+                    "HTTP/1.1 {statut} X\r\nConnection: close\r\nContent-Type: {genre}\r\nContent-Length: {}\r\n\r\n",
+                    corps.len()
+                );
+                let _ = flux.write_all(tete.as_bytes()).await;
+                let _ = flux.write_all(&corps).await;
+                let _ = flux.shutdown().await;
+            });
+        }
+    });
+    (port, vues)
+}
+
+fn ip(texte: &str) -> IpAddr {
+    texte.parse().unwrap()
+}
+
+struct Essai {
+    temp: tempfile::TempDir,
+}
+
+impl Essai {
+    fn new() -> Self {
+        Self {
+            temp: tempfile::tempdir().unwrap(),
+        }
+    }
+
+    fn boite(&self, octets: usize, images: Option<Arc<dyn Images>>) -> Boite {
+        let travail = self.temp.path().join("travail");
+        std::fs::create_dir_all(&travail).unwrap();
+        outils_d_agent(Options {
+            workspace: Workspace::dossier(&travail).unwrap(),
+            limites: Limites {
+                octets,
+                dossier: Some(self.temp.path().join("sorties")),
+            },
+            images,
+            interprete: None,
+            web: Some(
+                Toile::pour_essais(
+                    &[("site.test", ip("127.0.0.1")), ("maison.test", ip("192.168.1.9"))],
+                    &[ip("127.0.0.1")],
+                )
+                .unwrap(),
+            ),
+        })
+    }
+}
+
+/// Retient chaque demande et répond `oui`.
+struct Repond {
+    oui: bool,
+    demandes: Mutex<Vec<Demande>>,
+}
+
+impl Repond {
+    fn new(oui: bool) -> Self {
+        Self {
+            oui,
+            demandes: Mutex::new(Vec::new()),
+        }
+    }
+}
+
+impl Accord for Repond {
+    fn demander<'a>(&'a self, demande: &'a Demande) -> BoxFuture<'a, bool> {
+        self.demandes.lock().unwrap().push(demande.clone());
+        Box::pin(async move { self.oui })
+    }
+}
+
+async fn lire(boite: &Boite, arguments: Value, accord: &dyn Accord) -> (Rendu, bool) {
+    let annulation = Annulation::new();
+    let contexte = Contexte {
+        accord,
+        annulation: &annulation,
+        lanceur: None,
+        messager: None,
+    };
+    let sortie = boite
+        .appeler("webfetch", &arguments.to_string(), &contexte)
+        .await
+        .unwrap();
+    (sortie.rendu, sortie.echoue)
+}
+
+async fn texte(boite: &Boite, arguments: Value, accord: &dyn Accord) -> String {
+    match lire(boite, arguments, accord).await.0 {
+        Rendu::Texte(texte) => texte,
+        Rendu::Image { .. } => panic!("une image"),
+    }
+}
+
+const PAGE: &str = r#"<html><head><title>Bonjour</title><link rel="icon" href="/i.png"></head>
+<body><nav>Menu</nav><main><h1>Titre</h1><p>Un <a href="/b">lien</a>.</p></main></body></html>"#;
+
+#[tokio::test]
+async fn une_page_est_rendue_en_markdown_avec_son_adresse_et_son_titre_apres_l_accord() {
+    let (port, _) = site(vec![("/a", 200, "text/html; charset=utf-8", PAGE.as_bytes().to_vec())]).await;
+    let essai = Essai::new();
+    let boite = essai.boite(50 * 1024, None);
+    let accord = Repond::new(true);
+    let adresse = format!("http://site.test:{port}/a");
+    let rendu = texte(&boite, json!({"url": adresse}), &accord).await;
+    assert_eq!(
+        rendu,
+        format!("URL: {adresse}\nTitle: Bonjour\n\n# Titre\n\nUn [lien](http://site.test:{port}/b).")
+    );
+    let demandes = accord.demandes.lock().unwrap().clone();
+    assert_eq!(demandes.len(), 1);
+    assert_eq!(
+        (
+            demandes[0].outil.as_str(),
+            demandes[0].genre,
+            demandes[0].detail.as_str()
+        ),
+        ("webfetch", Genre::Web, adresse.as_str())
+    );
+    assert!(demandes[0].lecture_seule);
+    // En texte, et telle quelle.
+    let brut = texte(&boite, json!({"url": adresse, "format": "html"}), &accord).await;
+    assert!(brut.ends_with(PAGE), "{brut}");
+    let simple = texte(&boite, json!({"url": adresse, "format": "text"}), &accord).await;
+    assert!(
+        simple.contains("Titre") && !simple.contains("# Titre") && !simple.contains("Menu"),
+        "{simple}"
+    );
+}
+
+#[tokio::test]
+async fn une_adresse_de_la_maison_est_refusee_sans_rien_demander() {
+    let essai = Essai::new();
+    let boite = essai.boite(50 * 1024, None);
+    let accord = Repond::new(true);
+    for (adresse, attendu) in [
+        (
+            "http://192.168.1.1/admin",
+            "Error: Refused: this address is on this computer or its local network (192.168.1.1). Only public web addresses can be fetched.",
+        ),
+        (
+            "http://localhost:8797/",
+            "Error: Refused: localhost is a name of this computer or its local network. Only public web addresses can be fetched.",
+        ),
+        ("file:///C:/Windows/win.ini", "Error: URL must use http:// or https://"),
+        (
+            "https://moi:secret@site.test/",
+            "Error: URL must not include credentials",
+        ),
+    ] {
+        let (rendu, echoue) = lire(&boite, json!({"url": adresse}), &accord).await;
+        assert!(echoue);
+        assert_eq!(rendu, Rendu::Texte(attendu.into()), "{adresse}");
+    }
+    assert!(
+        accord.demandes.lock().unwrap().is_empty(),
+        "rien n'est demandé pour une adresse refusée d'office"
+    );
+    // Un nom qui mène à la maison : demandé (son nom est public), puis refusé avant toute connexion.
+    let (rendu, _) = lire(&boite, json!({"url": "http://maison.test/"}), &accord).await;
+    assert_eq!(
+        rendu,
+        Rendu::Texte(
+            "Error: Refused: this address is on this computer or its local network (192.168.1.9). Only public web addresses can be fetched."
+                .into()
+        )
+    );
+}
+
+#[tokio::test]
+async fn refusee_par_vous_la_page_n_est_pas_demandee_au_site() {
+    let (port, vues) = site(vec![("/a", 200, "text/html", PAGE.as_bytes().to_vec())]).await;
+    let essai = Essai::new();
+    let boite = essai.boite(50 * 1024, None);
+    let (rendu, echoue) = lire(
+        &boite,
+        json!({"url": format!("http://site.test:{port}/a")}),
+        &Repond::new(false),
+    )
+    .await;
+    assert!(echoue);
+    assert_eq!(
+        rendu,
+        Rendu::Texte("Error: the user did not allow this webfetch call (fetch). Do not retry it unchanged.".into())
+    );
+    assert_eq!(*vues.lock().unwrap(), 0);
+}
+
+#[tokio::test]
+async fn chaque_type_est_lu_ou_refuse_avec_son_texte_exact() {
+    let latin =
+        b"<html><head><meta charset=\"iso-8859-1\"><title>Caf\xe9</title></head><body><p>d\xe9j\xe0</p></body></html>";
+    let (port, _) = site(vec![
+        ("/donnees", 200, "application/json", br#"{"nom":"moodix"}"#.to_vec()),
+        ("/notes.txt", 200, "text/plain; charset=utf-8", "ligne une\nligne deux".as_bytes().to_vec()),
+        ("/doc.pdf", 200, "application/pdf", b"%PDF-1.7".to_vec()),
+        ("/image.png", 200, "image/png", b"\x89PNG\r\n\x1a\n".to_vec()),
+        ("/latin", 200, "text/html", latin.to_vec()),
+        (
+            "/app",
+            200,
+            "text/html",
+            br#"<html><head><title>App</title><script src="/a.js"></script></head><body><div id="app"></div></body></html>"#
+                .to_vec(),
+        ),
+    ])
+    .await;
+    let essai = Essai::new();
+    let boite = essai.boite(50 * 1024, None);
+    let accord = Repond::new(true);
+    let base = format!("http://site.test:{port}");
+    let lu = |chemin: &str| json!({"url": format!("{base}{chemin}")});
+    assert_eq!(
+        texte(&boite, lu("/donnees"), &accord).await,
+        format!("URL: {base}/donnees\n\n{{\"nom\":\"moodix\"}}")
+    );
+    assert_eq!(
+        texte(&boite, lu("/notes.txt"), &accord).await,
+        format!("URL: {base}/notes.txt\n\nligne une\nligne deux")
+    );
+    assert_eq!(
+        texte(&boite, lu("/doc.pdf"), &accord).await,
+        "Error: Unsupported fetched file content type: application/pdf"
+    );
+    assert_eq!(
+        texte(&boite, lu("/image.png"), &accord).await,
+        "Error: Unsupported fetched image content type: image/png"
+    );
+    assert_eq!(
+        texte(&boite, lu("/latin"), &accord).await,
+        format!("URL: {base}/latin\nTitle: Café\n\ndéjà")
+    );
+    assert_eq!(
+        texte(&boite, lu("/app"), &accord).await,
+        format!("URL: {base}/app\nTitle: App\n\nThis page seems to need JavaScript; its text could not be read.")
+    );
+    assert_eq!(
+        texte(&boite, lu("/absente"), &accord).await,
+        "Error: Request failed with status code: 404 (Not Found)"
+    );
+}
+
+/// Une copie réduite d'essai : l'adresse `data:` dit la taille du fichier gardé.
+struct Copie;
+
+impl Images for Copie {
+    fn copie<'a>(&'a self, chemin: &'a Path, _: &'a Annulation) -> BoxFuture<'a, Result<String, Probleme>> {
+        let octets = std::fs::metadata(chemin).map(|m| m.len()).unwrap_or(0);
+        Box::pin(async move { Ok(format!("data:image/png;base64,{octets}")) })
+    }
+}
+
+#[tokio::test]
+async fn une_image_est_montree_au_modele_qui_les_voit() {
+    let (port, _) = site(vec![(
+        "/image.png",
+        200,
+        "image/png",
+        b"\x89PNG\r\n\x1a\n1234".to_vec(),
+    )])
+    .await;
+    let essai = Essai::new();
+    let boite = essai.boite(50 * 1024, Some(Arc::new(Copie)));
+    let adresse = format!("http://site.test:{port}/image.png");
+    let (rendu, echoue) = lire(&boite, json!({"url": adresse}), &Repond::new(true)).await;
+    assert!(!echoue);
+    assert_eq!(
+        rendu,
+        Rendu::Image {
+            adresse: "data:image/png;base64,12".into(),
+            texte: format!("Image fetched from {adresse}"),
+        }
+    );
+    // Le fichier de passage n'est pas gardé.
+    let restes: Vec<_> = std::fs::read_dir(essai.temp.path().join("sorties")).unwrap().collect();
+    assert!(restes.is_empty());
+}
+
+#[tokio::test]
+async fn une_longue_page_est_bornee_a_la_fenetre_et_gardee_entiere() {
+    let longue: String = (0..3000).map(|i| format!("<p>Ligne {i}</p>")).collect();
+    let corps = format!("<html><body><main>{longue}</main></body></html>");
+    let (port, _) = site(vec![("/longue", 200, "text/html", corps.into_bytes())]).await;
+    let essai = Essai::new();
+    let boite = essai.boite(8 * 1024, None);
+    let rendu = texte(
+        &boite,
+        json!({"url": format!("http://site.test:{port}/longue")}),
+        &Repond::new(true),
+    )
+    .await;
+    assert!(rendu.len() < 9 * 1024, "{}", rendu.len());
+    assert!(rendu.contains("Ligne 0") && rendu.contains("Ligne 2999"));
+    assert!(rendu.contains("full output saved to "), "{rendu}");
+}
+
+#[tokio::test]
+async fn l_outil_dit_au_modele_le_texte_et_les_arguments_d_opencode() {
+    let essai = Essai::new();
+    let boite = essai.boite(8 * 1024, None);
+    let outil = boite.trouver("webfetch").unwrap();
+    assert_eq!(
+        outil.spec().description,
+        "Fetch content from an HTTP or HTTPS URL and return it as text, markdown, or HTML. Markdown is the default.\n\nUse a more targeted tool when one is available. This tool is read-only. Large text results may be replaced with a preview while the complete output is retained in managed storage."
+    );
+    assert_eq!(outil.spec().parametres["required"], json!(["url"]));
+    assert_eq!(
+        outil.spec().parametres["properties"]["format"]["enum"],
+        json!(["text", "markdown", "html"])
+    );
+    // Sans client du web, pas d'outil.
+    let sans = outils_d_agent(Options {
+        workspace: Workspace::dossier(essai.temp.path()).unwrap(),
+        limites: Limites {
+            octets: 8 * 1024,
+            dossier: None,
+        },
+        images: None,
+        interprete: None,
+        web: None,
+    });
+    assert!(sans.trouver("webfetch").is_none());
+}

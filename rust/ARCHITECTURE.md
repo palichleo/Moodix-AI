@@ -186,6 +186,9 @@ Le format 6 (`migrations/0006.sql`, 21/12/2026) : les Autorisations. `accords` p
 Workspace, lire sur tout l'ordinateur, écrire dans le Workspace), ses lignes gardées ; l'ancien réglage général
 `accords` du réglage `agent` devient, une fois, un niveau par fournisseur connu (`niveaux`, § 7, l'agent).
 
+Le format 7 (`migrations/0007.sql`, 21/12/2026) : lire une page du web. `accords` prend le genre `site` (« Toujours
+autoriser » un site pour le projet, son hôte gardé dans `commande`), ses lignes gardées.
+
 Ce que les transactions remplacent : les écritures en file (`pending`, `historySaves`), les fichiers réécrits en
 entier, les copies `.prev`, les fichiers abîmés réparés à la lecture. Une conversation se lit et s'écrit en une
 transaction ; la révision protège toujours contre l'onglet qui écrit sur une copie périmée (409 `stale`).

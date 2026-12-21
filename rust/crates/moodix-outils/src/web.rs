@@ -1,5 +1,8 @@
 //! Le web pour l'agent. `page` : une page reçue devenue texte (son jeu de caractères, son titre, son icône, son
-//! contenu en markdown). La requête elle-même, gardée de cet ordinateur et du réseau de la maison, est celle de
-//! `moodix_net::toile`.
+//! contenu en markdown). `lire` : l'outil `webfetch`. La requête elle-même, gardée de cet ordinateur et du réseau de
+//! la maison, est celle de `moodix_net::toile`.
 
+pub mod lire;
 pub mod page;
+
+pub use moodix_net::toile::Toile;

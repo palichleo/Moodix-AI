@@ -145,6 +145,11 @@ mod essais {
         retenir(&connexion, "inbox", &npm).unwrap();
         retenir(&connexion, "inbox", &npm).unwrap();
         retenir(&connexion, "inbox", &Retenu::EcritureDehors).unwrap();
+        // Un site retenu (format 7) : son hôte à la place de la commande.
+        let site = Retenu::Site("docs.rs".into());
+        retenir(&connexion, "inbox", &site).unwrap();
+        assert!(liste(&connexion, "inbox").unwrap().contains(&site));
+        assert!(oublier(&connexion, "inbox", &site).unwrap());
         assert_eq!(
             liste(&connexion, "inbox").unwrap(),
             vec![npm.clone(), Retenu::EcritureDehors]

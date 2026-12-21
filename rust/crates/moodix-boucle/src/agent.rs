@@ -61,7 +61,7 @@ pub fn vise(boite: &Boite, nom: &str, ecrit: &str) -> String {
 /// ni pour un outil que la frise ne connaît pas : elle ne dit jamais « Lit » pour un appel qui ne lit pas.
 pub fn genre(outil: &str) -> Option<Genre> {
     match outil {
-        "read" => Some(Genre::Lit),
+        "read" | "webfetch" => Some(Genre::Lit),
         "glob" | "grep" => Some(Genre::Cherche),
         "write" | "edit" => Some(Genre::Ecrit),
         "shell" => Some(Genre::Commande),
@@ -83,6 +83,7 @@ mod essais {
             },
             images: None,
             interprete: Some(moodix_outils::commande::Interprete::new(std::path::Path::new("bash"))),
+            web: Some(moodix_outils::web::Toile::pour_essais(&[], &[]).expect("toile")),
         })
     }
 
@@ -91,7 +92,19 @@ mod essais {
         let dossier = tempfile::tempdir().expect("dossier");
         let boite = boite(dossier.path());
         let noms: Vec<String> = boite.outils().iter().map(|o| o.spec().nom.clone()).collect();
-        assert_eq!(noms, ["read", "glob", "grep", "edit", "write", "shell", "todowrite"]);
+        assert_eq!(
+            noms,
+            [
+                "read",
+                "glob",
+                "grep",
+                "edit",
+                "write",
+                "shell",
+                "webfetch",
+                "todowrite"
+            ]
+        );
         // L'historique les accepte tous (moodix-store, qui ne connaît pas cette crate) ; le plan sous son nom à lui.
         assert_eq!(moodix_store::messages::PLAN, moodix_outils::plan::NOM);
         for nom in &noms {
@@ -110,6 +123,7 @@ mod essais {
                 Some("ecrit"),
                 Some("ecrit"),
                 Some("commande"),
+                Some("lit"),
                 None
             ]
         );
@@ -149,7 +163,7 @@ mod essais {
         });
         let mut definitions = vec![creation.clone()];
         ajouter(&mut charge, &mut definitions, &boite);
-        assert_eq!(definitions.len(), 8);
+        assert_eq!(definitions.len(), 9);
         assert_eq!(charge["tools"][0], creation);
         assert_eq!(charge["tools"][1]["function"]["name"], "read");
         assert_eq!(charge["parallel_tool_calls"], true);
@@ -160,7 +174,7 @@ mod essais {
         let mut seule = json!({"messages": [{"role": "system", "content": "Moodix."}]});
         let mut aucune = Vec::new();
         ajouter(&mut seule, &mut aucune, &boite);
-        assert_eq!(seule["tools"].as_array().map(Vec::len), Some(7));
+        assert_eq!(seule["tools"].as_array().map(Vec::len), Some(8));
         assert_eq!(seule["tool_choice"], "auto");
     }
 }

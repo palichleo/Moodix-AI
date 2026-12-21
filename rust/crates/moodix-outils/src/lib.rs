@@ -15,7 +15,7 @@
 //! - `plan` (`todowrite`) : le plan de travail du modèle, à part des autres. Il ne touche ni au disque ni au Workspace,
 //!   et ne parle pas que de fichiers : il pourra être offert à la création aussi. Aujourd'hui, il n'est donné qu'avec
 //!   les outils d'agent (`outils_d_agent`).
-//! - `web` : le web lu pour l'agent (une page devenue texte).
+//! - `web` : le web lu pour l'agent : l'outil `webfetch` (`web::lire`), une page devenue texte (`web::page`).
 //!
 //! Dépend de `moodix-core`, de `moodix-machine` (les processus liés à Moodix) et de `moodix-media` (la copie réduite
 //! d'une image).
@@ -54,11 +54,13 @@ pub struct Options {
     pub images: Option<Arc<dyn image::Images>>,
     /// Le programme qui lance les commandes (`commande::Interprete::detecter`) ; rien : pas d'outil de commande.
     pub interprete: Option<commande::Interprete>,
+    /// Le client du web (`moodix_net::toile::Toile`) ; rien : pas de lecture de page (`webfetch`).
+    pub web: Option<moodix_net::toile::Toile>,
 }
 
 /// Les noms des outils d'agent, sans le plan : ceux qu'une conversation garde dans ses appels (l'allègement du contexte
 /// peut retirer leurs vieux résultats même quand la capacité Agent est éteinte). Un essai vérifie qu'ils sont tous là.
-pub const NOMS: [&str; 6] = ["read", "glob", "grep", "edit", "write", "shell"];
+pub const NOMS: [&str; 7] = ["read", "glob", "grep", "edit", "write", "shell", "webfetch"];
 
 /// Les outils d'agent, dans l'ordre où Agentix les donnait au modèle, puis le plan.
 /// Les outils d'agent et l'outil des sous-agents (`task`), pour la conversation principale.
@@ -67,18 +69,29 @@ pub fn avec_les_sous_agents(boite: Boite) -> Boite {
 }
 
 pub fn outils_d_agent(options: Options) -> Boite {
-    let consignes = consignes::systeme(&options.workspace, options.interprete.as_ref());
+    let consignes = consignes::systeme(&options.workspace, options.interprete.as_ref(), options.web.is_some());
     let workspace = Arc::new(options.workspace);
     let limites = options.limites;
     let mut outils: Vec<Box<dyn Outil>> = vec![
-        Box::new(lire::Lire::new(workspace.clone(), limites.octets, options.images)),
+        Box::new(lire::Lire::new(
+            workspace.clone(),
+            limites.octets,
+            options.images.clone(),
+        )),
         Box::new(chercher::Noms::new(workspace.clone(), limites.clone())),
         Box::new(chercher::Contenu::new(workspace.clone(), limites.clone())),
         Box::new(modifier::Modifier::new(workspace.clone())),
         Box::new(ecrire::Ecrire::new(workspace.clone())),
     ];
     if let Some(interprete) = options.interprete {
-        outils.push(Box::new(commande::Lancer::new(workspace.clone(), interprete, limites)));
+        outils.push(Box::new(commande::Lancer::new(
+            workspace.clone(),
+            interprete,
+            limites.clone(),
+        )));
+    }
+    if let Some(toile) = options.web {
+        outils.push(Box::new(web::lire::LirePage::new(toile, limites, options.images)));
     }
     outils.push(Box::new(plan::Plan::new()));
     Boite::new(workspace, outils).avec_consignes(consignes)

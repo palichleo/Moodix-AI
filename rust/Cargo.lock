@@ -2909,6 +2909,7 @@ dependencies = [
  "moodix-core",
  "moodix-machine",
  "moodix-media",
+ "moodix-net",
  "regex",
  "serde",
  "serde_json",
