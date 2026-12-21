@@ -10654,6 +10654,22 @@ try {
       && !!document.querySelector('#library-view > .library-filters #library-search')
       && (!document.getElementById('library-empty').hidden
         || document.getElementById('library-grid').childElementCount > 0)`), { soon: true });
+  // (21/12, les onglets en haut, décision 13) PROJETS in the column of the filters, as TYPE and AVIS: « Tout », then
+  // « Projet par défaut » first; a project chosen narrows the sheet, « Tout » puts it back. (The column unfolded for it.)
+  await run('Archives : le bloc PROJETS des filtres', async () => {
+    await js(`(() => { const panel = document.getElementById('library-filters');
+      if ('folded' in panel.dataset) document.getElementById('library-filters-fold')?.click(); return true; })()`);
+    return click('#library-sections [data-section="projects"] .library-choice[data-value="inbox"]');
+  }, () => js(`(() => {
+      const box = document.querySelector('#library-sections [data-section="projects"]'),
+        lines = [...(box?.querySelectorAll('.library-choice') ?? [])];
+      return box?.querySelector('.library-section-title')?.textContent === 'Projets' &&
+        lines[0]?.dataset.value === 'all' && lines[1]?.dataset.value === 'inbox' &&
+        lines[1].querySelector('.library-choice-name')?.textContent === 'Projet par défaut' &&
+        lines[1].getAttribute('aria-checked') === 'true' && lines[0].getAttribute('aria-checked') === 'false';
+    })()`), { soon: true });
+  await run('Archives : « Tout » dans PROJETS', () => click('#library-sections [data-section="projects"] .library-choice[data-value="all"]'), () =>
+    js(`document.querySelector('#library-sections [data-section="projects"] .library-choice[data-value="all"]')?.getAttribute('aria-checked') === 'true'`), { soon: true });
   // (Léo le 20/12) The column of the filters folds by its small button at the right of « FILTRES » and unfolds, kept
   // by the browser; folded, its head alone, and a dot on the button while a filter is on (here, words searched).
   const searched = words =>

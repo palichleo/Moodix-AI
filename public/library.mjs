@@ -104,9 +104,10 @@ const SECTIONS = [
   { id: 'projects', title: 'Projets' },
 ];
 const SECTION_IDS = SECTIONS.map(section => section.id);
-// (0.6.894, Léo le 13/12) The sections of the panel: the projects and their conversations are chosen in the bar of the
-// top, where the Chat and the Studio name theirs (« Tous les projets / Toutes les conversations »).
-const PANEL = SECTIONS.filter(section => section.id !== 'projects');
+// (0.6.894, Léo le 13/12) The projects and their conversations were chosen in the pastille of the bar. (21/12, les
+// onglets en haut, décision 13) The pastille is gone: PROJETS is back in the panel, as TYPE and AVIS; a conversation is
+// no longer chosen alone.
+const PANEL = SECTIONS;
 // (0.6.198) What a take is, as its filter says it (« Vidéos »): « Vidéo », no longer « Clip ».
 const NAMES = { image: 'Image', video: 'Vidéo', audio: 'Son', object: OBJECT_KIND };
 /**
@@ -812,6 +813,13 @@ export function setupLibrary({
         kept.button.classList.toggle('is-empty', !counts.formats.get(format.id));
         return kept.button;
       }),
+    ]);
+    // (21/12) PROJETS: « Tout », then each project in the order of the line above the sheet, each its number.
+    put(lists.projects, [
+      all('projects'),
+      ...order.map(item =>
+        line('projects', item.id, { glyph: 'bar-dossier', label: projectName(item.id) }, counts.projects.get(item.id) ?? 0).button,
+      ),
     ]);
     paintThread(order);
     reset.hidden = !active();
