@@ -20,7 +20,7 @@ import { paragraphs } from './reflection.mjs';
 import { wholeWhenCut } from './help-tips.mjs';
 import { blocDeCommande } from './commandes.mjs';
 import { blocDeCompaction } from './compaction.mjs';
-import { blocDePages, estUnePage, groupesDePages } from './web.mjs';
+import { blocDePages, estUnePage, estUneRecherche, groupesDePages } from './web.mjs';
 
 const NOMS = {
   pense: 'Pense',
@@ -68,6 +68,7 @@ const lues = etapes =>
       ...(typeof etape.texte === 'string' ? { texte: etape.texte } : {}),
       ...(etape.compact && typeof etape.compact === 'object' ? { compact: etape.compact } : {}),
       ...(etape.web && typeof etape.web === 'object' ? { web: etape.web } : {}),
+      ...(etape.recherche && typeof etape.recherche === 'object' ? { recherche: etape.recherche } : {}),
     }));
 
 /** Le résumé qu'une réflexion a au serveur : sa première ligne, tenue sur une ligne, 160 caractères au plus. */
@@ -108,7 +109,12 @@ export const resumeDit = etape =>
   // (21/12) Une page du web lue : son titre et son site plutôt que son adresse.
   estUnePage(etape)
     ? [etape.web.titre, etape.web.site].filter(Boolean).join(' · ')
-    : etape.nombre > 1
+    : // (étape 2) Une recherche : ses sites et sa requête, « 6 sites · webview2 avif ».
+      estUneRecherche(etape) && etape.recherche.resultats?.length
+      ? (sites => `${sites} ${sites > 1 ? 'sites' : 'site'} · ${etape.recherche.requete}`)(
+          new Set(etape.recherche.resultats.map(trouve => trouve.site)).size,
+        )
+      : etape.nombre > 1
       ? `${etape.nombre} × ${etape.resume}`.trim()
       : etape.resume;
 
@@ -258,11 +264,11 @@ export function frise({
    */
   function montrerLaCarte() {
     // (21/12) Une page du web a son bloc dans le corps, comme une commande : pas de carte.
-    const sansCarte = etape => ['pense', 'commande', 'allege'].includes(etape.genre) || estUnePage(etape),
+    const sansCarte = etape => ['pense', 'commande', 'allege'].includes(etape.genre) || estUnePage(etape) || estUneRecherche(etape),
       courante = vivant && enCours && !sansCarte(enCours) ? { ...enCours, ms: Math.max(0, now() - enCours.depuis), nombre: 1 } : null,
       // Une commande en cours a son bloc dans le corps : pas de carte en plus.
       derniere =
-        vivant && !courante && !(['commande', 'allege'].includes(enCours?.genre) || estUnePage(enCours))
+        vivant && !courante && !(['commande', 'allege'].includes(enCours?.genre) || estUnePage(enCours) || estUneRecherche(enCours))
           ? montrees().findLast(faite => faite.genre !== 'pense')
           : null,
       etape = courante ?? (derniere && !sansCarte(derniere) ? derniere : null);
@@ -320,13 +326,19 @@ export function frise({
   function suivreLesPages() {
     if (!vivant) return;
     const groupes = groupesDePages([...finies, ...(enCours ? [{ ...enCours, enCours: true }] : [])]);
-    const toujours = enCours && (estUnePage(enCours) || enCours.genre === 'pense' || enCours.genre === 'attend');
+    const toujours =
+      enCours && (estUnePage(enCours) || estUneRecherche(enCours) || enCours.genre === 'pense' || enCours.genre === 'attend');
     groupes.forEach((groupe, rang) => {
       if (!pages[rang]) {
         pages[rang] = blocDePages({ node, icon, icone });
         placer(pages[rang].element);
       }
-      pages[rang].dire({ pages: groupe.pages, enCours: Boolean(toujours) && rang === groupes.length - 1 });
+      pages[rang].dire({
+        pages: groupe.pages,
+        enCours: Boolean(toujours) && rang === groupes.length - 1,
+        requete: groupe.requete,
+        recherche: groupe.recherche,
+      });
     });
   }
   /** Une ligne de la liste, refaite seulement quand ce qu'elle dit change. */
@@ -405,6 +417,7 @@ export function frise({
               accord: etape.accord === true,
               ...(etape.compact && typeof etape.compact === 'object' ? { compact: etape.compact } : {}),
               ...(etape.web && typeof etape.web === 'object' ? { web: etape.web } : {}),
+              ...(etape.recherche && typeof etape.recherche === 'object' ? { recherche: etape.recherche } : {}),
               depuis: now() - (Number(etape.ms) || 0),
             }
           : null;
@@ -449,7 +462,11 @@ export function frise({
         .forEach((etape, rang) => compactions[rang]?.dire(etape.compact));
       // Les blocs des pages se replient sur ce qui a été lu ; arrêté sans ses étapes, chacun s'arrête où il en était.
       const groupes = groupesDePages(finies);
-      pages.forEach((bloc, rang) => (groupes[rang] ? bloc.dire({ pages: groupes[rang].pages }) : bloc.arreter()));
+      pages.forEach((bloc, rang) =>
+        groupes[rang]
+          ? bloc.dire({ pages: groupes[rang].pages, requete: groupes[rang].requete, recherche: groupes[rang].recherche })
+          : bloc.arreter(),
+      );
       vivant = false;
       // Arrêté pendant une pensée que le serveur n'a pas encore dite : elle reste, avec le temps qu'elle a pris.
       if (enCours?.genre === 'pense' && !Array.isArray(etapes)) locales.push({ genre: 'pense', ms: Math.max(0, now() - enCours.depuis), resume: '' });

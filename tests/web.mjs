@@ -1,7 +1,7 @@
 /** Le bloc des pages du web lues par l'agent (public/web.mjs ; maquette de Léo « MdRecherche »), et sa place dans la frise. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { VISIBLES, blocDePages, blocsDuTexte, groupesDePages, raisonDite, repliDit, siteDe } from '../public/web.mjs';
+import { VISIBLES, blocDePages, blocsDuTexte, groupesDePages, raisonDite, repliDit, repliDuGroupe, siteDe } from '../public/web.mjs';
 import { frise, resumeDit } from '../public/frise.mjs';
 
 class Element {
@@ -197,4 +197,102 @@ test('arrêté pendant une lecture, sans ses étapes : le bloc s’arrête, sans
   assert.equal(bloc.element.attributes['data-current'], undefined);
   assert.equal(parties(bloc).chargement.hidden, true);
   assert.equal(bloc.ouvert(), false);
+});
+
+// (21/12, étape 2) Chercher sur le web, par Exa.
+const cherche = (requete, plus = {}) => ({ genre: 'cherche', ms: 5, resume: requete, recherche: { requete, resultats: [], finie: true, ...plus } });
+const trouves = [
+  { adresse: 'https://caniuse.com/avif', site: 'caniuse.com', titre: 'AVIF image format' },
+  { adresse: 'https://web.dev/avif', site: 'web.dev', titre: 'AVIF' },
+];
+
+test('(étape 2) une recherche commence un groupe : ses résultats, le premier le plus récent, puis les pages lues', () => {
+  const page = (site, plus = {}) => ({ genre: 'lit', ms: 5, resume: `https://${site}/`, web: { adresse: `https://${site}/`, site, ...plus } });
+  const groupes = groupesDePages([
+    page('avant.test', { titre: 'Avant' }),
+    // Demandée : elle commence, attend votre accord, puis se fait ; un seul groupe.
+    cherche('avif encode', { finie: false }),
+    { genre: 'attend', ms: 5, resume: 'avif encode' },
+    cherche('avif encode', { resultats: trouves, extrait: 'Le décodage AVIF.' }),
+    { genre: 'pense', ms: 5, resume: '' },
+    page('caniuse.com', { titre: 'AVIF image format', extrait: 'Lu.' }),
+    cherche('webp'),
+  ]);
+  assert.equal(groupes.length, 3);
+  assert.equal(groupes[1].requete, 'avif encode');
+  assert.deepEqual(groupes[1].pages.map(p => [p.site, Boolean(p.resultat)]), [['web.dev', true], ['caniuse.com', true], ['caniuse.com', false]]);
+  assert.equal(groupes[1].pages[1].extrait, 'Le décodage AVIF.');
+  assert.equal(repliDuGroupe(groupes[1]), '2 sites · avif encode');
+  assert.equal(repliDuGroupe(groupes[2]), 'Aucun résultat · webp');
+  assert.equal(repliDuGroupe(groupesDePages([cherche('x', { erreur: 'Web search rate limited (HTTP 429)' })])[0]), 'Exa refuse pour l’instant : trop de recherches · x');
+  assert.equal(repliDuGroupe(groupes[0]), 'avant.test');
+  assert.equal(resumeDit({ ...cherche('avif encode', { resultats: trouves }), nombre: 1 }), '2 sites · avif encode');
+});
+
+test('(étape 2) chaque refus d’Exa se dit en quelques mots', () => {
+  assert.equal(raisonDite('Web search rate limited (HTTP 429)'), 'Exa refuse pour l’instant : trop de recherches');
+  assert.equal(raisonDite('Web search authentication failed (HTTP 401)'), 'Exa refuse cette connexion');
+  assert.equal(raisonDite('Web search request failed (HTTP 403)'), 'Exa refuse cette connexion');
+  assert.equal(raisonDite('Web search request failed (HTTP 502)'), 'Exa a répondu 502');
+  assert.equal(raisonDite('Web search failed: the search service answered in an unexpected form (tool web_search_exa not found)'), 'Le service de recherche a changé : Moodix doit être mis à jour');
+  assert.equal(raisonDite('Web search failed: Free tier limit reached'), 'Exa n’a pas pu chercher');
+  assert.equal(raisonDite('web_search_exa request timed out'), 'Exa n’a pas répondu à temps');
+  assert.equal(raisonDite('Unable to search the web: dns error'), 'Exa injoignable');
+  assert.equal(raisonDite('the user did not allow this websearch call (search). Do not retry it unchanged.'), 'Refusée par vous');
+});
+
+test('(étape 2) le bloc d’une recherche : « Cherche » et la requête, « Recherche par Exa… » ; ses résultats sans icône ; replié « 2 sites · requête »', async () => {
+  const demandees = [];
+  const bloc = blocDePages({ node, icon, icone: site => (demandees.push(site), Promise.resolve(`blob:${site}`)) });
+  const groupe = etapes => groupesDePages(etapes)[0];
+  let g = groupe([{ ...cherche('avif encode', { finie: false }), enCours: true }]);
+  bloc.dire({ pages: g.pages, enCours: true, requete: g.requete, recherche: g.recherche });
+  let p = parties(bloc);
+  assert.equal(p.verbe.textContent, 'Cherche');
+  assert.equal(p.cible.textContent, 'avif encode');
+  assert.equal(p.cible.dataset.tip, 'Recherche par Exa · avif encode');
+  assert.equal(p.titre.textContent, 'Recherche par Exa…');
+  assert.equal(p.chargement.hidden, false);
+  assert.deepEqual(p.rangee.children, []);
+  g = groupe([cherche('avif encode', { resultats: trouves, extrait: 'Le décodage AVIF.' })]);
+  bloc.dire({ pages: g.pages, enCours: true, requete: g.requete, recherche: g.recherche });
+  p = parties(bloc);
+  assert.deepEqual(noms(p.rangee), ['caniuse.com', 'web.dev']);
+  assert.equal(p.titre.textContent, 'AVIF image format');
+  assert.equal(p.chargement.hidden, true);
+  assert.deepEqual(p.texte.children.map(e => e.textContent), ['Le décodage AVIF.']);
+  await attendre();
+  // Un simple résultat n'a pas d'icône : rien n'est demandé.
+  assert.deepEqual(demandees, []);
+  bloc.dire({ pages: g.pages, requete: g.requete, recherche: g.recherche });
+  p = parties(bloc);
+  assert.equal(p.cible.textContent, '2 sites · avif encode');
+  assert.equal(p.corps.hidden, true);
+  // Refusée par Exa : sa raison et l'erreur exacte, à la même place.
+  const refusee = blocDePages({ node, icon });
+  g = groupe([cherche('x', { erreur: 'Web search rate limited (HTTP 429)' })]);
+  refusee.dire({ pages: g.pages, enCours: true, requete: g.requete, recherche: g.recherche });
+  p = parties(refusee);
+  assert.equal(p.titre.textContent, 'Exa refuse pour l’instant : trop de recherches');
+  assert.deepEqual(p.texte.children.map(e => e.textContent), ['Web search rate limited (HTTP 429)']);
+  assert.equal(p.chargement.hidden, true);
+});
+
+test('(étape 2) dans la frise, la recherche et les pages lues ensuite font un seul bloc, sans carte', () => {
+  const places = [];
+  const suite = frise({ node, icon, now: () => 0, every: () => () => {}, placer: element => places.push(element) });
+  suite.montrer([], cherche('avif encode', { finie: false }));
+  assert.equal(places.length, 1);
+  assert.equal(suite.carte.hidden, true);
+  const lue = { genre: 'lit', ms: 5, resume: 'https://caniuse.com/avif', web: { adresse: 'https://caniuse.com/avif', site: 'caniuse.com' } };
+  suite.montrer([cherche('avif encode', { resultats: trouves })], lue);
+  assert.equal(places.length, 1);
+  assert.equal(parties(suite.pages()[0]).verbe.textContent, 'Cherche');
+  suite.finir([cherche('avif encode', { resultats: trouves }), { ...lue, web: { ...lue.web, titre: 'AVIF image format' } }]);
+  assert.equal(parties(suite.pages()[0]).cible.textContent, '2 sites · avif encode');
+  // Arrêtée sans ses étapes : la ligne repliée dit ce qui avait été trouvé.
+  const arretee = frise({ node, icon, now: () => 0, every: () => () => {}, placer: () => {} });
+  arretee.montrer([cherche('avif', { resultats: trouves })], lue);
+  arretee.finir([]);
+  assert.equal(parties(arretee.pages()[0]).cible.textContent, '2 sites · avif');
 });

@@ -2375,11 +2375,11 @@ try {
   }
 
   /**
-   * (21/12, maquette de Léo « MdRecherche ») Les pages du web lues par l'agent, à 1280 × 720 : pendant la lecture
-   * d'une page, son bloc dans la réponse de Moodix AI (« Lit », son site, sa pastille, la ligne de chargement), sans
-   * carte d'étape en plus ; lue, son titre et son texte (le code en police fixe), à la même hauteur ; une seconde page
-   * entre à gauche de la rangée, la première s'estompe ; fini, le bloc se replie sur « 2 sites ». Rien ne fait défiler
-   * la page, rien ne saute. Le tour est imité ; la page est la vraie.
+   * (21/12, maquette de Léo « MdRecherche ») Chercher sur le web et lire une page, à 1280 × 720 : une recherche qui se
+   * fait, son bloc dans la réponse de Moodix AI (« Cherche », la requête, « Recherche par Exa » en bulle, la ligne de
+   * chargement), sans carte d'étape en plus ; ses résultats dans la rangée, puis une page qui se lit entre à gauche, à
+   * la même hauteur ; lue, son titre et son texte (le code en police fixe) ; fini, le bloc se replie sur « 3 sites ·
+   * requête ». Rien ne fait défiler la page, rien ne saute. Le tour est imité ; la page est la vraie.
    */
   async function pagesDuWeb() {
     const disposee = laidOut;
@@ -2451,8 +2451,15 @@ try {
       voir('la page défile', document.documentElement.scrollHeight <= innerHeight);
       return faux;
     })()`;
+    const REQUETE = 'webview2 avif encode canvas',
+      resultats = [
+        { adresse: PAGE, site: 'caniuse.com', titre: 'AVIF image format' },
+        { adresse: 'https://web.dev/articles/avif', site: 'web.dev', titre: 'AVIF' },
+        { adresse: AUTRE, site: 'learn.microsoft.com', titre: 'WebView2' },
+      ],
+      cherche = (finie, plus = {}) => ({ genre: 'cherche', ms: 400, resume: REQUETE, recherche: { requete: REQUETE, resultats: finie ? resultats : [], finie, ...plus } });
     await run(
-      'pages du web : une page qui se lit, son bloc dans la réponse, sa pastille et la ligne de chargement',
+      'pages du web : une recherche qui se fait, son bloc dans la réponse, « Recherche par Exa » et la ligne de chargement',
       async () => {
         vueAvant = await js(`document.body.dataset.view`);
         if (vueAvant !== 'chat') {
@@ -2466,27 +2473,43 @@ try {
         if (!(await until(async () => simulated.retenir === null && tours.size > 0, 8000))) return false;
         const [id, { conversationId }] = [...tours.entries()].at(-1);
         principal = { id, conversationId };
-        await etat([pense], { genre: 'lit', ms: 200, resume: PAGE, web: { adresse: PAGE, site: 'caniuse.com' } });
+        await etat([pense], cherche(false));
         return true;
       },
       () =>
         voir(
           bloc(`voir('pas en cours', bloc.hasAttribute('data-current'));
-          voir('« ' + q('.command-block-verb')?.textContent + ' » au lieu de « Lit »', q('.command-block-verb')?.textContent === 'Lit');
-          voir('vise « ' + q('.web-block-target')?.textContent + ' »', q('.web-block-target')?.textContent === 'caniuse.com');
-          voir('pastilles ' + JSON.stringify(sites), JSON.stringify(sites) === '["caniuse.com"]');
+          voir('« ' + q('.command-block-verb')?.textContent + ' » au lieu de « Cherche »', q('.command-block-verb')?.textContent === 'Cherche');
+          voir('vise « ' + q('.web-block-target')?.textContent + ' »', q('.web-block-target')?.textContent === ${JSON.stringify(REQUETE)});
+          voir('bulle « ' + q('.web-block-target')?.dataset.tip + ' »', q('.web-block-target')?.dataset.tip === ${JSON.stringify('Recherche par Exa · ' + REQUETE)});
+          voir('pastilles ' + JSON.stringify(sites), sites.length === 0);
           voir('pas de ligne de chargement', vu(q('.web-page-load')));
-          voir('titre « ' + q('.web-page-title')?.textContent + ' »', q('.web-page-title')?.textContent === ${JSON.stringify(PAGE)});
+          voir('titre « ' + q('.web-page-title')?.textContent + ' »', q('.web-page-title')?.textContent === 'Recherche par Exa…');
           voir('pas de place pour le texte', vu(q('.web-page-text')) && q('.web-page-text').getBoundingClientRect().height >= 150);
           voir('une carte d’étape en plus', ![...document.querySelectorAll('#messages .turn-card')].some(vu));`),
         ),
       { within: 6000 },
     );
-    detail('pages du web : une page qui se lit');
+    detail('pages du web : une recherche qui se fait');
     hauteur = await js(`document.querySelector('#messages .web-block')?.getBoundingClientRect().height ?? 0`);
     await run(
+      'pages du web : ses résultats dans la rangée, puis une page qui se lit entre à gauche, rien ne saute',
+      () => etat([pense, cherche(true, { extrait: 'Le décodage AVIF.' })], { genre: 'lit', ms: 200, resume: PAGE, web: { adresse: PAGE, site: 'caniuse.com' } }).then(() => true),
+      () =>
+        voir(
+          bloc(`voir('pastilles ' + JSON.stringify(sites), JSON.stringify(sites) === '["caniuse.com","web.dev","learn.microsoft.com"]');
+          const [neuve, vieille] = bloc.querySelectorAll('.web-site');
+          voir('la dernière pas la plus claire', neuve?.dataset.age === '0' && vieille?.dataset.age === '1' && getComputedStyle(neuve).color !== getComputedStyle(vieille).color);
+          voir('pas de ligne de chargement', vu(q('.web-page-load')));
+          voir('titre « ' + q('.web-page-title')?.textContent + ' »', q('.web-page-title')?.textContent === ${JSON.stringify(PAGE)});
+          voir('le bloc a sauté (' + Math.round(bloc.getBoundingClientRect().height) + ' au lieu de ${Math.round(hauteur)})', Math.abs(bloc.getBoundingClientRect().height - ${hauteur}) <= 1);`),
+        ),
+      { within: 4000 },
+    );
+    detail('pages du web : les résultats puis une page');
+    await run(
       'pages du web : lue, son titre et son texte, le code en police fixe, à la même hauteur',
-      () => etat([pense, lue], { genre: 'pense', ms: 100, resume: '' }).then(() => true),
+      () => etat([pense, cherche(true), lue], { genre: 'pense', ms: 100, resume: '' }).then(() => true),
       () =>
         voir(
           bloc(`voir('titre « ' + q('.web-page-title')?.textContent + ' »', q('.web-page-title')?.textContent === 'AVIF image format');
@@ -2500,25 +2523,8 @@ try {
     );
     detail('pages du web : lue');
     await run(
-      'pages du web : une seconde page entre à gauche de la rangée, la première s’estompe, rien ne saute',
-      () => etat([pense, lue], { genre: 'lit', ms: 100, resume: AUTRE, web: { adresse: AUTRE, site: 'learn.microsoft.com' } }).then(() => true),
-      () =>
-        voir(
-          bloc(`voir('pastilles ' + JSON.stringify(sites), JSON.stringify(sites) === '["learn.microsoft.com","caniuse.com"]');
-          const [neuve, vieille] = bloc.querySelectorAll('.web-site');
-          voir('la dernière pas la plus claire', neuve?.dataset.age === '0' && vieille?.dataset.age === '1' && getComputedStyle(neuve).color !== getComputedStyle(vieille).color);
-          voir('vise « ' + q('.web-block-target')?.textContent + ' »', q('.web-block-target')?.textContent === '2 sites');
-          voir('le bloc a sauté (' + Math.round(bloc.getBoundingClientRect().height) + ' au lieu de ${Math.round(hauteur)})', Math.abs(bloc.getBoundingClientRect().height - ${hauteur}) <= 1);`),
-        ),
-      { within: 4000 },
-    );
-    detail('pages du web : une seconde page');
-    await run(
-      'pages du web : la réponse finit, le bloc se replie sur « 2 sites », sans ligne de chargement',
+      'pages du web : la réponse finit, le bloc se replie sur « 3 sites · requête », sans ligne de chargement',
       async () => {
-        // La seconde page lue, puis la réponse.
-        const autre = { genre: 'lit', ms: 700, resume: AUTRE, web: { adresse: AUTRE, site: 'learn.microsoft.com', titre: 'WebView2', extrait: 'Microsoft Edge WebView2.' } };
-        await etat([pense, lue, autre], { genre: 'pense', ms: 100, resume: '' });
         ouvrir();
         return true;
       },
@@ -2532,7 +2538,7 @@ try {
           if (!bloc) return faux;
           voir('encore en cours', !bloc.hasAttribute('data-current'));
           voir('pas replié', bloc.querySelector('.web-block-body')?.hidden === true);
-          voir('vise « ' + bloc.querySelector('.web-block-target')?.textContent + ' »', bloc.querySelector('.web-block-target')?.textContent === '2 sites');
+          voir('vise « ' + bloc.querySelector('.web-block-target')?.textContent + ' »', bloc.querySelector('.web-block-target')?.textContent === ${JSON.stringify('3 sites · ' + REQUETE)});
           voir('la page défile', document.documentElement.scrollHeight <= innerHeight);
           return faux;
         })()`),

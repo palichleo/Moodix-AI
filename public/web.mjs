@@ -15,6 +15,12 @@
  * Rien n'est inventé : le texte montré est celui de la page (souvent en anglais, parfois avec ses menus), et un site
  * sans icône a son initiale. Les icônes viennent du serveur de Moodix (`/api/web/icone/{site}`), jamais du site.
  * Réduction des animations : ni entrée, ni ligne qui glisse.
+ *
+ * (21/12, étape 2) Une recherche (`websearch`, par Exa) commence un bloc : « Cherche » et la requête en en-tête,
+ * « Recherche par Exa » dans sa bulle ; ses résultats entrent dans la rangée (le premier à gauche, son début de texte
+ * dans le cadre) ; les pages lues ensuite les rejoignent. Pendant la recherche, le cadre dit « Recherche par Exa… »
+ * avec sa ligne de chargement ; refusée, sa raison et l'erreur exacte ; rien trouvé, « Aucun résultat ». Replié :
+ * « 6 sites · requête ». Une icône n'est demandée que pour un site lu, jamais pour un simple résultat.
  */
 
 /** Les pastilles montrées avant « +N ». */
@@ -33,6 +39,16 @@ export function siteDe(adresse) {
 export function raisonDite(erreur) {
   const texte = String(erreur ?? '');
   if (!texte) return '';
+  // (étape 2) Les refus d'Exa.
+  if (/^Web search rate limited/.test(texte)) return 'Exa refuse pour l’instant : trop de recherches';
+  if (/^Web search authentication failed/.test(texte)) return 'Exa refuse cette connexion';
+  const exa = /^Web search request failed \(HTTP (\d+)\)/.exec(texte);
+  if (exa) return exa[1] === '403' ? 'Exa refuse cette connexion' : `Exa a répondu ${exa[1]}`;
+  if (/answered in an unexpected form/.test(texte)) return 'Le service de recherche a changé : Moodix doit être mis à jour';
+  if (/^Web search failed: /.test(texte)) return 'Exa n’a pas pu chercher';
+  if (/^web_search_exa request timed out/.test(texte)) return 'Exa n’a pas répondu à temps';
+  if (/^web_search_exa response exceeded/.test(texte)) return 'Réponse d’Exa trop grande';
+  if (/^Unable to search the web/.test(texte)) return 'Exa injoignable';
   if (/^Refused: /.test(texte)) return 'Adresse de cet ordinateur ou de la maison';
   if (/^URL must use http/.test(texte)) return 'Seules les adresses web sont lues';
   if (/^URL must not include credentials/.test(texte)) return 'Adresse avec un mot de passe';
@@ -64,17 +80,57 @@ const pageLue = web =>
 /** Une étape qui lit une page du web. */
 export const estUnePage = etape => etape?.genre === 'lit' && Boolean(pageLue(etape.web));
 
+/** Une recherche telle que l'étape la garde (`recherche`), ou rien. */
+const rechercheLue = recherche =>
+  recherche && typeof recherche === 'object' && typeof recherche.requete === 'string' && recherche.requete
+    ? {
+        requete: recherche.requete,
+        resultats: (Array.isArray(recherche.resultats) ? recherche.resultats : []).filter(
+          trouve => typeof trouve?.adresse === 'string' && typeof trouve?.site === 'string' && trouve.site,
+        ),
+        ...(typeof recherche.extrait === 'string' && recherche.extrait ? { extrait: recherche.extrait } : {}),
+        ...(typeof recherche.erreur === 'string' && recherche.erreur ? { erreur: recherche.erreur } : {}),
+        finie: recherche.finie !== false,
+      }
+    : null;
+
+/** (étape 2) Une étape qui cherche sur le web. */
+export const estUneRecherche = etape => etape?.genre === 'cherche' && Boolean(rechercheLue(etape.recherche));
+
 /**
  * Les groupes de pages d'un tour : les étapes qui lisent une page, à la suite les unes des autres ; une réflexion ou
  * l'attente de votre accord entre deux ne coupe pas le groupe, toute autre étape le coupe. Chaque groupe :
  * `{pages: [{adresse, site, titre?, extrait?, erreur?, enCours?}]}`, une page lue deux fois (avant et après votre
  * accord) une seule fois, à sa dernière place.
+ *
+ * (étape 2) Une recherche commence toujours un groupe : `{requete, recherche: {enCours?, erreur?, finie}, pages}`, ses
+ * résultats d'abord (`resultat: true`, rangés pour que le premier soit le plus récent : à gauche, dans le cadre).
+ * Demandée, une recherche commence, attend votre accord, puis se fait : un seul groupe.
  */
 export function groupesDePages(etapes) {
   const groupes = [];
   let courant = null;
   for (const etape of Array.isArray(etapes) ? etapes : []) {
-    if (estUnePage(etape)) {
+    if (estUneRecherche(etape)) {
+      const recherche = rechercheLue(etape.recherche);
+      const reprise = courant?.recherche && !courant.recherche.finie && !courant.pages.length && courant.requete === recherche.requete;
+      if (!reprise) groupes.push((courant = { pages: [] }));
+      courant.requete = recherche.requete;
+      courant.recherche = {
+        finie: recherche.finie,
+        ...(etape.enCours && !recherche.finie ? { enCours: true } : {}),
+        ...(recherche.erreur ? { erreur: recherche.erreur } : {}),
+      };
+      courant.pages = recherche.resultats
+        .map((trouve, rang) => ({
+          adresse: trouve.adresse,
+          site: trouve.site,
+          ...(trouve.titre ? { titre: trouve.titre } : {}),
+          ...(rang === 0 && recherche.extrait ? { extrait: recherche.extrait } : {}),
+          resultat: true,
+        }))
+        .reverse();
+    } else if (estUnePage(etape)) {
       if (!courant) groupes.push((courant = { pages: [] }));
       const page = { ...pageLue(etape.web), ...(etape.enCours ? { enCours: true } : {}) };
       const deja = courant.pages.findIndex(p => p.adresse === page.adresse && !p.titre && !p.extrait && !p.erreur);
@@ -90,6 +146,23 @@ export function repliDit(pages) {
   const sites = [...new Set((Array.isArray(pages) ? pages : []).map(page => page.site))];
   if (!sites.length) return '';
   return sites.length === 1 ? sites[0] : `${sites.length} sites`;
+}
+
+/**
+ * (étape 2) La ligne d'un groupe replié : « 6 sites · requête » après une recherche (« Aucun résultat · requête », ou
+ * sa raison quand elle a été refusée), sinon celle des pages (`repliDit`).
+ */
+export function repliDuGroupe(groupe) {
+  if (!groupe?.requete) return repliDit(groupe?.pages);
+  const sites = new Set((groupe.pages ?? []).map(page => page.site)).size;
+  const debut = sites
+    ? `${sites} ${sites > 1 ? 'sites' : 'site'}`
+    : groupe.recherche?.erreur
+      ? raisonDite(groupe.recherche.erreur)
+      : groupe.recherche?.enCours || !groupe.recherche?.finie
+        ? ''
+        : 'Aucun résultat';
+  return [debut, groupe.requete].filter(Boolean).join(' · ');
 }
 
 /** Le début du texte d'une page, en blocs à montrer : `{code: true, texte}` pour un bloc de code, sinon un paragraphe. */
@@ -159,7 +232,9 @@ export function blocDePages({ node, icon = () => node('span'), icone = () => Pro
     enCours = false,
     premiers = [],
     // Ce qui est dessiné : la frise redit l'état chaque seconde, rien n'est refait s'il n'a pas changé.
-    dessine = '';
+    dessine = '',
+    // Ce qu'il montre : de quoi dire sa ligne repliée quand le tour s'arrête.
+    montre = { pages: [] };
   // Les icônes déjà demandées, par site (une promesse chacune).
   const icones = new Map();
   /**
@@ -195,20 +270,32 @@ export function blocDePages({ node, icon = () => node('span'), icone = () => Pro
     element,
     /** Le bloc déplié (pour les essais). */
     ouvert: () => ouvert,
-    dire({ pages, enCours: travaille = false } = {}) {
+    dire({ pages, enCours: travaille = false, requete = '', recherche = null } = {}) {
       const lues = Array.isArray(pages) ? pages.filter(page => page?.site) : [];
-      if (!lues.length) return;
-      const cle = JSON.stringify([lues, travaille]);
+      if (!lues.length && !requete) return;
+      const cle = JSON.stringify([lues, travaille, requete, recherche]);
       if (cle === dessine) return;
       dessine = cle;
-      const luDe = site => lues.some(page => page.site === site && (page.titre || page.extrait));
+      montre = { pages: lues, requete, recherche };
+      // Une icône seulement pour un site lu, jamais pour un simple résultat d'une recherche.
+      const luDe = site => lues.some(page => page.site === site && !page.resultat && (page.titre || page.extrait));
       if (travaille && !enCours) ouvert = true;
       if (!travaille && enCours) ouvert = false;
       enCours = travaille;
       if (travaille) element.setAttribute('data-current', '');
       else element.removeAttribute('data-current');
-      cible.textContent = repliDit(lues);
-      cible.title = lues.length === 1 ? lues[0].adresse : lues.map(page => page.site).join(', ');
+      // Une recherche : « Cherche », sa requête tant qu'elle travaille, et qui cherche dans la bulle.
+      if (signe.dataset.signe !== (requete ? 'search' : 'globe')) {
+        signe.dataset.signe = requete ? 'search' : 'globe';
+        signe.replaceChildren(icon(signe.dataset.signe));
+      }
+      verbe.textContent = requete ? 'Cherche' : 'Lit';
+      cible.textContent = requete && travaille ? requete : repliDuGroupe({ requete, recherche, pages: lues });
+      if (requete) cible.dataset.tip = `Recherche par Exa · ${requete}`;
+      else {
+        delete cible.dataset.tip;
+        cible.title = lues.length === 1 ? lues[0].adresse : lues.map(page => page.site).join(', ');
+      }
       // La rangée : la dernière page à gauche ; une même page relue n'y est qu'une fois.
       const sites = [];
       for (const page of [...lues].reverse()) if (!sites.some(vue => vue.site === page.site)) sites.push(page);
@@ -241,6 +328,26 @@ export function blocDePages({ node, icon = () => node('span'), icone = () => Pro
           : []),
       );
       premiers = montres.map(page => page.site);
+      // Une recherche sans résultat encore (en cours), refusée ou vide : le cadre le dit, à la même hauteur.
+      if (!lues.length) {
+        // Elle se fait, ou attend votre accord.
+        const cherche = travaille && !recherche?.finie;
+        cadreIcone.replaceChildren();
+        titre.textContent = cherche
+          ? 'Recherche par Exa…'
+          : recherche?.erreur
+            ? raisonDite(recherche.erreur)
+            : recherche?.finie
+              ? 'Aucun résultat'
+              : 'Recherche arrêtée';
+        titre.title = requete;
+        domaine.textContent = '';
+        chargement.hidden = !cherche;
+        cadre.classList.toggle('is-failed', Boolean(recherche?.erreur));
+        texte.replaceChildren(...(recherche?.erreur ? [node('p', 'web-page-error', recherche.erreur)] : []));
+        plier();
+        return;
+      }
       // La page en cours : la dernière.
       const page = lues.at(-1);
       const charge = travaille && Boolean(page.enCours) && !page.titre && !page.extrait && !page.erreur;
@@ -270,6 +377,7 @@ export function blocDePages({ node, icon = () => node('span'), icone = () => Pro
       dessine = '';
       element.removeAttribute('data-current');
       chargement.hidden = true;
+      cible.textContent = repliDuGroupe(montre);
       plier();
     },
   };

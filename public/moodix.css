@@ -15931,6 +15931,8 @@ body:not([data-view='chat']) .chat-plan {
 }
 :is(#messages, #fil-sous-agent) .web-sites {
   display: flex;
+  /* Sa hauteur, vide aussi (une recherche qui se fait) : rien ne saute quand les résultats arrivent. */
+  min-height: 28px;
   gap: 6px;
   overflow: hidden;
 }
