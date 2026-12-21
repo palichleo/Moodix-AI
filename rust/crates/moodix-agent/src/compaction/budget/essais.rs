@@ -75,11 +75,17 @@ fn on_allege_seulement_au_dela_du_seuil() {
 }
 
 #[test]
-fn sans_fenetre_connue_un_refus_du_modele_vise_la_moitie_de_sa_demande() {
-    let force = Budget::force(40_000);
+fn sans_fenetre_connue_un_refus_du_modele_vise_le_fixe_et_la_moitie_du_reste() {
+    let force = Budget::force(40_000, 0);
     assert_eq!((force.place, force.seuil, force.cible), (40_000, 20_000, 20_000));
     assert_eq!(force.resume_max, 2_500);
-    assert_eq!(Budget::force(0).resume_max, RESUME_MIN);
+    assert_eq!(Budget::force(0, 0).resume_max, RESUME_MIN);
+    // Ce qui ne s'allège jamais reste en entier dans la cible : seule la conversation est coupée en deux.
+    let avec_outils = Budget::force(40_000, 8_000);
+    assert_eq!((avec_outils.seuil, avec_outils.cible), (24_000, 24_000));
+    assert_eq!(avec_outils.resume_max, 2_000);
+    // Un fixe plus grand que la demande (une estimation) ne la dépasse pas.
+    assert_eq!(Budget::force(1_000, 5_000).cible, 1_000);
 }
 
 #[test]

@@ -101,7 +101,8 @@ impl Conduite {
                 .outils()
                 .iter()
                 .map(|outil| outil.spec().nom.clone())
-                .filter(|nom| nom != moodix_outils::plan::NOM)
+                // Ni le plan, ni le rapport d'un sous-agent : le relire voudrait relancer tout son travail.
+                .filter(|nom| nom != moodix_outils::plan::NOM && nom != moodix_outils::sous_agent::NOM)
                 .collect(),
             // La capacité Agent éteinte pour ce tour, la conversation garde peut-être leurs appels.
             None => moodix_outils::NOMS.map(String::from).to_vec(),
@@ -118,7 +119,7 @@ impl Conduite {
         let suivi = self.suivi.connu(None, 0, 0, 0);
         let estimee = self.suivi.corrige(estimation::messages(&vue::vue(&self.messages))) + suivi.fixe;
         let taille = budget.map_or(estimee, |budget| estimee.max(budget.place + 1));
-        let budget = budget.unwrap_or_else(|| Budget::force(taille));
+        let budget = budget.unwrap_or_else(|| Budget::force(taille, suivi.fixe));
         // La demande vient d'être refusée : un résumé demandé au modèle le serait aussi, le cadre seul sert.
         let sans_resume = Modele {
             resumer: false,

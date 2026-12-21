@@ -60,13 +60,16 @@ pub fn calculer(connu: &Connu) -> Option<Budget> {
 
 impl Budget {
     /// Le budget d'un allègement forcé quand la fenêtre n'est pas connue : le modèle a refusé une demande de `taille`
-    /// jetons ; la cible en est la moitié.
-    pub fn force(taille: u64) -> Budget {
+    /// jetons, dont `fixe` ne s'allège jamais (consignes, outils) ; la cible garde le fixe et la moitié du reste, comme
+    /// C (21/12 : la moitié de toute la demande obligeait à tout résumer dès que les outils grossissaient).
+    pub fn force(taille: u64, fixe: u64) -> Budget {
+        let fixe = fixe.min(taille);
+        let cible = fixe + (taille - fixe) / 2;
         Budget {
             place: taille,
-            seuil: taille / 2,
-            cible: taille / 2,
-            resume_max: (taille / 16).clamp(RESUME_MIN, RESUME_MAX),
+            seuil: cible,
+            cible,
+            resume_max: ((taille - fixe) / 16).clamp(RESUME_MIN, RESUME_MAX),
         }
     }
 
