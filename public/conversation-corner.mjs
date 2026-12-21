@@ -8,15 +8,12 @@
 /** How long the pill says that a creation is done (« Prise 184 créée », lit, with a tick). */
 export const DONE_MS = 1000;
 /** Where the place and the size of the small window are kept (its header moves it, its edges size it). */
-export const WINDOW_KEY = 'moodix.conversation.window';
 /** The bubble shown the first time the dictation of the atelier starts, until « Compris ». */
 export const TIP_KEY = 'moodix.dictation.atelierTip';
 export const TIP =
   'Naviguez et cliquez librement : Moodix AI garde chaque prise que vous regardez. Recliquez pour envoyer. ' +
   'La corbeille annule tout.';
 /** The smallest window: its input and two messages. */
-const LEAST = { width: 320, height: 300 };
-const MARGIN = 8;
 
 const KIND_WORDS = { image: 'l’image', video: 'la vidéo', audio: 'le son', object: 'l’objet' };
 
@@ -27,7 +24,8 @@ const KIND_WORDS = { image: 'l’image', video: 'la vidéo', audio: 'le son', ob
  * `view`: the page (studio, library…).
  */
 export function lookedWords(looked, view = 'studio') {
-  if (!looked) return view === 'studio' ? 'Que créer ?' : 'Que voulez-vous faire ?';
+  // (21/12, décision 17) Nothing looked at on the screen: the words of the maquette of the ball.
+  if (!looked) return 'Écrivez à Moodix AI…';
   if (looked.todo) {
     if (looked.media === 'audio') return Number.isInteger(looked.after) ? `Et le son après la ${looked.after} ?` : 'Et le son à créer ?';
     if (Number.isInteger(looked.suite)) return `Et la suite de la ${looked.suite} ?`;
@@ -235,116 +233,3 @@ export function setupPill({ node, icon, onOpen }) {
   return { element, show };
 }
 
-/** The window kept on the page: its place and size inside the window of the browser, never out of it. */
-export function fitWindow(box, room) {
-  const width = Math.max(LEAST.width, Math.min(Number(box?.width) || 420, room.width - 2 * MARGIN)),
-    height = Math.max(LEAST.height, Math.min(Number(box?.height) || 560, room.height - 2 * MARGIN)),
-    x = Math.max(MARGIN, Math.min(Number.isFinite(box?.x) ? box.x : 24, room.width - width - MARGIN)),
-    y = Math.max(MARGIN, Math.min(Number.isFinite(box?.y) ? box.y : 104, room.height - height - MARGIN));
-  return { x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) };
-}
-
-/**
- * The first place of the window: under the pill, at the left (ConvPastille). (0.6.812, Léo le 05/12: « elle s’ouvre
- * un peu trop grande ») A tenth less than the plate in width (378 for 420) and in height (nine tenths of the way
- * down to the foot of the page). A size the user gave it is kept as it is (setupConvWindow).
- */
-export const FIRST = { width: 378, share: 0.9 };
-export function firstWindow(room, under = 108) {
-  const height = Math.round((room.height - under - 24) * FIRST.share);
-  return fitWindow({ x: 24, y: under, width: FIRST.width, height }, room);
-}
-
-/** Where `box` goes when its edge `edge` (n, s, e, w, ne, nw, se, sw) is pulled by `dx`, `dy`. */
-export function resized(box, edge, dx, dy) {
-  let { x, y, width, height } = box;
-  if (edge.includes('e')) width += dx;
-  if (edge.includes('s')) height += dy;
-  if (edge.includes('w')) {
-    const next = Math.max(LEAST.width, width - dx);
-    x += width - next;
-    width = next;
-  }
-  if (edge.includes('n')) {
-    const next = Math.max(LEAST.height, height - dy);
-    y += height - next;
-    height = next;
-  }
-  return { x, y, width: Math.max(LEAST.width, width), height: Math.max(LEAST.height, height) };
-}
-
-/**
- * The small window: `panel` (#chat-panel) placed by its CSS variables, moved by `handle` (its header), sized by its
- * `edges` ([data-edge]); its place and size kept in `storage` and fitted to the page when it changes.
- */
-export function setupConvWindow({ panel, handle, edges = [], storage = globalThis.localStorage, page = globalThis.window }) {
-  let box = null;
-  const room = () => ({ width: page?.innerWidth || 1280, height: page?.innerHeight || 720 });
-  function read() {
-    try {
-      const kept = JSON.parse(storage?.getItem?.(WINDOW_KEY) ?? 'null');
-      return kept && typeof kept === 'object' ? kept : null;
-    } catch {
-      return null;
-    }
-  }
-  function keep() {
-    try {
-      storage?.setItem?.(WINDOW_KEY, JSON.stringify(box));
-    } catch {
-      // (Kept for this page only.)
-    }
-  }
-  function apply() {
-    panel.style.setProperty('--conv-x', box.x + 'px');
-    panel.style.setProperty('--conv-y', box.y + 'px');
-    panel.style.setProperty('--conv-w', box.width + 'px');
-    panel.style.setProperty('--conv-h', box.height + 'px');
-  }
-  // (0.6.711) The top of the pill's foot when the window was placed: what it is kept under.
-  let pillFoot = null;
-  /** `next` fitted to the page; (0.6.711) one that was under the pill stays under it (shorter), never over it. */
-  function fitted(next) {
-    const fit = fitWindow(next, room());
-    if (!Number.isFinite(pillFoot) || next.y < pillFoot || fit.y >= pillFoot) return fit;
-    return fitWindow({ ...fit, y: pillFoot, height: room().height - pillFoot - 24 }, room());
-  }
-  /** Placed where it was (or under the pill the first time), inside the page. */
-  function place(under) {
-    const kept = read();
-    pillFoot = Number.isFinite(under) ? under : null;
-    box = kept ? fitted(kept) : firstWindow(room(), under);
-    apply();
-  }
-  function drag(start, move) {
-    return event => {
-      if (event.button !== undefined && event.button !== 0) return;
-      if (event.target?.closest?.('button') && event.currentTarget === handle) return;
-      event.preventDefault?.();
-      const from = { x: event.clientX, y: event.clientY, box: { ...box } };
-      start?.();
-      const moved = next => {
-        box = fitWindow(move(from.box, next.clientX - from.x, next.clientY - from.y), room());
-        apply();
-      };
-      const up = () => {
-        page.removeEventListener('pointermove', moved);
-        page.removeEventListener('pointerup', up);
-        panel.classList.remove('is-moving');
-        keep();
-      };
-      panel.classList.add('is-moving');
-      page.addEventListener('pointermove', moved);
-      page.addEventListener('pointerup', up);
-    };
-  }
-  if (handle) handle.onpointerdown = drag(null, (from, dx, dy) => ({ ...from, x: from.x + dx, y: from.y + dy }));
-  for (const edge of edges) edge.onpointerdown = drag(null, (from, dx, dy) => resized(from, edge.dataset.edge, dx, dy));
-  page?.addEventListener?.('resize', () => {
-    if (!box) return;
-    // (0.6.712) A lower page: the window under the pill stays under it (1440 × 900 to 1295 × 733 put it over the pill).
-    box = fitted(box);
-    apply();
-  });
-  return { place, box: () => box };
-}

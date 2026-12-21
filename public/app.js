@@ -42,8 +42,8 @@ import { dataBlob, prepareImages } from './images.mjs';
 import { isVideo, splitVideos, withVideos } from './chat-videos.mjs';
 import { setupStudio } from './studio.mjs';
 import { DICTATING, setupDictation } from './dictation.mjs';
-import { DONE_MS, lookedWords, markTakes, pillView, setupConvWindow, setupPill, takeMark } from './conversation-corner.mjs';
-import { CLE_BOULE, auClavier, contenir, gardeDe, glisser, placeDeLaBoule } from './boule.mjs';
+import { DONE_MS, lookedWords, markTakes, pillView, setupPill, takeMark } from './conversation-corner.mjs';
+import { CLE_BOULE, auClavier, contenir, gardeDe, glisser, placeDeLaBoule, placeDeLaFenetre } from './boule.mjs';
 import { lookedBubble, lookedOnScreen, lookedSent, sameLook } from './conversation-corner.mjs';
 import { doneLine, setupChoice, setupCompris, setupRemarks } from './compris.mjs';
 import { setupDictationSettings } from './dictation-settings.mjs';
@@ -7519,11 +7519,6 @@ const pill = setupPill({
  */
 const corner = node('div', 'conv-corner');
 corner.append(pill.element);
-const convWindow = setupConvWindow({
-  panel: $('chat-panel'),
-  handle: $('conv-head'),
-  edges: [...document.querySelectorAll('#chat-panel .conv-edge')],
-});
 let done = null,
   seenFailure = '';
 /**
@@ -7553,8 +7548,10 @@ let ballAt = null,
 function putBall(place, keep = false) {
   ballAt = contenir(place, ballPage());
   const garde = gardeDe(ballAt, ballPage());
-  ball.style.setProperty('--ball-right', garde.droite + 'px');
-  ball.style.setProperty('--ball-bottom', garde.bas + 'px');
+  ball.style.setProperty?.('--ball-right', garde.droite + 'px');
+  ball.style.setProperty?.('--ball-bottom', garde.bas + 'px');
+  // Sa fenêtre ouverte la suit.
+  if (document.body?.dataset?.chat === 'open') placeWindow();
   if (!keep) return;
   try {
     localStorage.setItem(CLE_BOULE, JSON.stringify(garde));
@@ -7567,6 +7564,32 @@ const ballHere = () => {
   const at = ball.getBoundingClientRect?.();
   return at ? { x: at.left, y: at.top } : ballAt;
 };
+/**
+ * (21/12, étape 4) Sa fenêtre : 384 × 470, au-dessus d'elle, alignée sur son bord droit, à 10 px ; sinon dessous ; sinon
+ * sur son bord gauche ; dans la page (boule.mjs). Elle ne se déplace ni ne se retaille : elle suit la boule.
+ */
+function placeWindow() {
+  const panel = $('chat-panel'),
+    at = placeDeLaFenetre(ballHere(), ballPage());
+  panel.style.setProperty('--conv-x', at.x + 'px');
+  panel.style.setProperty('--conv-y', at.y + 'px');
+  panel.style.setProperty('--conv-w', at.largeur + 'px');
+  panel.style.setProperty('--conv-h', at.hauteur + 'px');
+}
+/** En haut de la fenêtre : « Projet / Conversation » de l'onglet ouvert, comme dans le panneau des projets. */
+function sayHead() {
+  // (Coupé, son nom entier dans sa bulle : help-tips.mjs prend le titre.)
+  $('conv-head-title').title = `${$('thread-project-name').textContent} / ${$('conversation-title').textContent}`;
+  $('conv-head-title').replaceChildren(
+    node('span', 'conv-head-project', $('thread-project-name').textContent),
+    node('span', 'conv-head-slash', '/'),
+    node('span', 'conv-head-talk', $('conversation-title').textContent),
+  );
+}
+if (typeof MutationObserver === 'function')
+  for (const id of ['conversation-title', 'thread-project-name'])
+    new MutationObserver(sayHead).observe($(id), { childList: true, characterData: true, subtree: true });
+globalThis.addEventListener?.('resize', () => document.body.dataset.chat === 'open' && placeWindow());
 putBall(placeDeLaBoule(ballPage(), ballKept()));
 pill.element.addEventListener('pointerdown', event => {
   if (event.button !== 0) return;
@@ -7760,13 +7783,8 @@ function sayInput() {
   if (!picture) inputLook.remove();
   else if (picture.parentNode !== mic) mic.append(picture);
 }
-// The head of the small window: « Ouvrir dans Chat », « Réduire »; (0.6.893) the name of the conversation is in the
-// bar, its head is all for moving it.
-// (0.6.841) « Ouvrir dans Chat » over the window of a media: that window closes first, the Chat is the page.
-$('conv-to-chat').onclick = () => {
-  assetsUI.closeWindow();
-  void closeChat().then(() => showChat());
-};
+// (21/12, étape 4) The head of the window of the ball: « Projet / Conversation », « Réduire » (the Chat is the button
+// Chat · Studio of the bar).
 $('conv-fold').onclick = () => void closeChat({ refocus: true });
 /**
  * (0.6.841, Léo le 05/12) The small window follows everywhere: from the Studio to the Archives, and over the window
@@ -7843,8 +7861,8 @@ function windowOpened(open) {
   sayAttach(open);
   hostChat();
   if (open) {
-    // (0.6.711, planche ConvPastille) 8 px under the bar (21/12: the pill is at the bottom right until its ball).
-    convWindow.place(48);
+    placeWindow();
+    sayHead();
     seenFailure = state.studio?.activity?.()?.failure?.text ?? seenFailure;
   }
   sayInput();

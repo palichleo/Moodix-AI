@@ -4,20 +4,15 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   DONE_MS,
-  WINDOW_KEY,
   clock,
   dictatedText,
-  firstWindow,
-  fitWindow,
   lookedBubble,
   lookedOnScreen,
   lookedSent,
   lookedWords,
   markTakes,
   pillView,
-  resized,
   sameLook,
-  setupConvWindow,
   setupPill,
   takeMark,
 } from '../public/conversation-corner.mjs';
@@ -61,8 +56,9 @@ test('the pill says what Moodix AI does, composed from the page: rest, working, 
 });
 
 test('the words of the input follow what is looked at (planche Invites)', () => {
-  assert.equal(lookedWords(null, 'library'), 'Que voulez-vous faire ?');
-  assert.equal(lookedWords(null, 'studio'), 'Que créer ?');
+  // (21/12, décision 17) Nothing looked at on the screen: the words of the maquette of the ball, in every page.
+  assert.equal(lookedWords(null, 'library'), 'Écrivez à Moodix AI…');
+  assert.equal(lookedWords(null, 'studio'), 'Écrivez à Moodix AI…');
   assert.equal(lookedWords({ media: 'image', take: 183 }), 'Et l’image 183 ?');
   assert.equal(lookedWords({ media: 'video', take: 65 }), 'Et la vidéo 65 ?');
   assert.equal(lookedWords({ media: 'audio', take: 97 }), 'Et le son 97 ?');
@@ -256,55 +252,10 @@ test('the pill: « Moodix AI » at rest, what it has to say otherwise (its ring,
   assert.equal(opened, 1);
 });
 
-test('the small window keeps its place and its size, inside the page, never smaller than its input', () => {
-  const room = { width: 1280, height: 720 };
-  // (0.6.812, Léo le 05/12 : « un peu trop grande ») A tenth less than the plate: 378 for 420, 518 for 576.
-  assert.deepEqual(firstWindow(room, 120), { x: 24, y: 120, width: 378, height: 518 });
-  assert.deepEqual(firstWindow({ width: 1270, height: 675 }, 62), { x: 24, y: 62, width: 378, height: 530 });
-  // (Never smaller than what it holds, in a page too low for it.)
-  assert.deepEqual(firstWindow({ width: 1270, height: 380 }, 62), { x: 24, y: 62, width: 378, height: 300 });
-  assert.deepEqual(fitWindow({ x: 2000, y: -50, width: 5000, height: 100 }, room), { x: 8, y: 8, width: 1264, height: 300 });
-  assert.deepEqual(fitWindow({ x: 900, y: 500, width: 420, height: 560 }, room), { x: 852, y: 152, width: 420, height: 560 });
-  // Its edges: the left one moves its left side, the corner its size.
-  const box = { x: 100, y: 100, width: 420, height: 500 };
-  assert.deepEqual(resized(box, 'w', -40, 0), { x: 60, y: 100, width: 460, height: 500 });
-  assert.deepEqual(resized(box, 'se', 30, 20), { x: 100, y: 100, width: 450, height: 520 });
-  assert.deepEqual(resized(box, 'n', 0, 400), { x: 100, y: 300, width: 420, height: 300 });
-  // Kept in the browser, placed again where it was.
-  const store = new Map([[WINDOW_KEY, JSON.stringify({ x: 300, y: 200, width: 500, height: 400 })]]);
-  const panel = { style: { values: {}, setProperty(name, value) { this.values[name] = value; } }, classList: { add() {}, remove() {} } };
-  const page = { innerWidth: 1280, innerHeight: 720, addEventListener() {}, removeEventListener() {} };
-  const win = setupConvWindow({ panel, storage: { getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, value) }, page });
-  win.place(120);
-  assert.deepEqual(panel.style.values, { '--conv-x': '300px', '--conv-y': '200px', '--conv-w': '500px', '--conv-h': '400px' });
-  // (0.6.711) Kept under the pill at 1440 × 900, opened at 1295 × 733: under it still, shorter, never over it.
-  store.set(WINDOW_KEY, JSON.stringify({ x: 24, y: 62, width: 420, height: 814 }));
-  Object.assign(page, { innerWidth: 1295, innerHeight: 733 });
-  win.place(62);
-  assert.deepEqual(panel.style.values, { '--conv-x': '24px', '--conv-y': '62px', '--conv-w': '420px', '--conv-h': '647px' });
-  // (0.6.712) The same when the page is made lower while it is open.
-  const heard = {},
-    resizing = { innerWidth: 1440, innerHeight: 900, addEventListener: (name, run) => (heard[name] = run), removeEventListener() {} };
-  store.set(WINDOW_KEY, JSON.stringify({ x: 24, y: 62, width: 420, height: 814 }));
-  const open = setupConvWindow({ panel, storage: { getItem: key => store.get(key) ?? null, setItem() {} }, page: resizing });
-  open.place(62);
-  Object.assign(resizing, { innerWidth: 1295, innerHeight: 733 });
-  heard.resize();
-  assert.deepEqual(open.box(), { x: 24, y: 62, width: 420, height: 647 });
-});
-
+// (21/12, décision 16) The window of the ball is no longer moved nor resized: its place follows the ball (tests/boule.mjs).
 test('(0.6.712, planches ConvPastille, ConvEtapes) the small window: its head, its input, a dictation said above its bubble', async () => {
   // The name of a conversation begun in it: its words, not the marks of the page.
   const { conversationTitle } = await import('../public/transcript.mjs');
   assert.equal(conversationTitle('[Dictée 0:42] [Prise 183] Celle-là, j’aime bien.'), 'Prise 183 Celle-là, j’aime bien.');
 });
 
-test('(0.6.812, Léo le 05/12) the small window opens a tenth smaller and holds from 320 × 300 to the whole page', async () => {
-  const { FIRST } = await import('../public/conversation-corner.mjs');
-  // Opened a tenth smaller than the plate; a size the user gave it is read first and kept (setupConvWindow, above).
-  assert.deepEqual(FIRST, { width: 378, share: 0.9 });
-  // The smallest it takes is unchanged: 320 × 300, by its edges as by a size kept.
-  assert.deepEqual(resized({ x: 24, y: 62, width: 378, height: 530 }, 'se', -900, -900), { x: 24, y: 62, width: 320, height: 300 });
-  assert.deepEqual(fitWindow({ x: 24, y: 62, width: 10, height: 10 }, { width: 1270, height: 675 }), { x: 24, y: 62, width: 320, height: 300 });
-  assert.deepEqual(fitWindow({ x: 0, y: 0, width: 9000, height: 9000 }, { width: 1270, height: 675 }), { x: 8, y: 8, width: 1254, height: 659 });
-});

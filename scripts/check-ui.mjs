@@ -6627,36 +6627,26 @@ try {
       const box = panel.getBoundingClientRect();
       if (box.left < 0 || box.top < 0 || box.right > innerWidth + 0.5 || box.bottom > innerHeight + 0.5) return 'hors de la fenêtre';
       if (box.width < 319 || box.height < 299) return 'trop petite';
-      // (0.6.893) Its head no longer says the name of the conversation (it is in the bar): its grip, then its two keys.
-      const names = ['conv-to-chat', 'conv-fold'].map(id => document.getElementById(id)?.getAttribute('aria-label') ||
-        document.getElementById(id)?.textContent.trim());
-      if (names.join('|') !== 'Ouvrir dans Chat|Réduire' || document.getElementById('conv-title')) return 'en-tête : ' + names.join(', ');
-      // (0.6.842, Léo le 05/12 : « très minimaliste ») Le modèle dans la fenêtre : la pastille du Chat, réduite à son
-      // nom (26 px de haut, sans sa réflexion), entre « + » et la dictée, sans rien toucher ; son nom entier dans sa
-      // bulle.
-      const pill = document.getElementById('model-choice'), at = pill.getBoundingClientRect(),
-        form = document.getElementById('chat-form').getBoundingClientRect(),
-        left = document.getElementById('attach').getBoundingClientRect(),
-        right = document.getElementById('dictate').getBoundingClientRect(),
-        named = document.getElementById('model-choice-text').textContent,
-        level = document.getElementById('effort-choice-text');
-      if (getComputedStyle(pill).display === 'none' || !at.width) return 'pas de choix du modèle dans la fenêtre';
-      if (Math.round(at.height) !== 26 || at.width > 132.5)
-        return 'le choix du modèle fait ' + Math.round(at.width) + ' × ' + Math.round(at.height);
-      if (at.left < left.right || at.right > right.left || at.left < form.left || at.bottom > form.bottom)
-        return 'le choix du modèle touche ses voisins';
-      if (getComputedStyle(level).display !== 'none') return 'la réflexion écrite dans la fenêtre';
-      if (!(pill.dataset.tip || '').includes(named)) return 'le choix du modèle sans sa bulle';
+      // (21/12, étape 4) Its head: the Éclipse, « Projet / Conversation », « Réduire » alone; nothing to move it by.
+      const title = document.getElementById('conv-head-title'), fold = document.getElementById('conv-fold');
+      if (!head.querySelector('.conv-head-mark use[href="#i-eclipse"]') || !title?.querySelector('.conv-head-slash') ||
+        title.textContent !== document.getElementById('thread-project-name').textContent + '/' + document.getElementById('conversation-title').textContent)
+        return 'en-tête : ' + (title?.textContent ?? '');
+      if (fold?.getAttribute('aria-label') !== 'Réduire' || document.getElementById('conv-to-chat') || document.querySelector('#chat-panel .conv-edge'))
+        return 'en-tête : ses touches';
+      if (Math.round(head.getBoundingClientRect().height) !== 40) return 'en-tête de ' + head.getBoundingClientRect().height + ' px';
+      // (Décision 17) No choice of the model in its input.
+      if (getComputedStyle(document.getElementById('model-choice')).display !== 'none') return 'un choix du modèle dans la fenêtre';
       if (document.querySelector('#attach use')?.getAttribute('href') !== '#i-plus') return 'pas de « + »';
-      // (0.6.712, planches ConvEtapes) « Joindre un média », « Ouvrir dans Chat » en deux flèches, la saisie basse.
       if (document.getElementById('attach').getAttribute('aria-label') !== 'Joindre un média') return 'le nom du « + »';
-      if (document.querySelector('#conv-to-chat use')?.getAttribute('href') !== '#i-expand') return 'l’icône d’« Ouvrir dans Chat »';
       if (document.getElementById('chat-form').getBoundingClientRect().height > 110) return 'la saisie trop haute';
       if (document.documentElement.scrollHeight > innerHeight + 1) return 'la page défile';
       return '';
     })()`;
+    // (21/12, étape 4) A click on the ball opens its window: 384 × 470, over it, on its right edge, 10 px above; whole
+    // at the four sizes; « Écrivez à Moodix AI… » while nothing looked at is on the screen.
     await run(
-      'Conversation : la pastille ouvre la petite fenêtre, entière aux quatre tailles, « Que créer ? »',
+      'Conversation : la boule ouvre sa fenêtre, 384 × 470 au-dessus d’elle, entière aux quatre tailles, « Écrivez à Moodix AI… »',
       async () => {
         await click('#studio-open');
         await wait(600);
@@ -6664,15 +6654,11 @@ try {
       },
       async () => {
         const wrong = [];
-        // (0.6.812, Léo le 05/12 : « elle s’ouvre un peu trop grande ») Opened a tenth smaller than the plate: 378 px
-        // wide (420), nine tenths of the way from under the bar to the foot of the page, 8 px under the bar (21/12: the
-        // pill is at the bottom right until its ball).
         await until(() => js(`document.body.dataset.chat === 'open'`), 2000);
         const first = await js(`(() => { const box = document.getElementById('chat-panel').getBoundingClientRect(),
-          under = Math.round(document.getElementById('window-bar').getBoundingClientRect().bottom + 8);
-          return [box.width, box.height, (innerHeight - under - 24) * 0.9, box.top - under, box.left].map(Math.round); })()`);
-        if (first[0] !== 378 || first[1] !== first[2] || first[3] !== 0 || first[4] !== 24)
-          wrong.push(`ouverte à ${first[0]} × ${first[1]} (378 × ${first[2]} attendu), ${first[3]} px sous la barre, à ${first[4]} px du bord`);
+          ball = document.getElementById('agent-open').getBoundingClientRect();
+          return [box.width, box.height, ball.right - box.right, ball.top - box.bottom].map(Math.round); })()`);
+        if (first.join() !== '384,470,0,10') wrong.push(`ouverte à ${first[0]} × ${first[1]}, à ${first[2]} px de son bord droit, ${first[3]} px au-dessus d’elle`);
         for (const [width, height] of sizes) {
           await viewport(width, height);
           await wait(250);
@@ -6680,94 +6666,37 @@ try {
           if (said) wrong.push(`${width} × ${height} : ${said}`);
         }
         await viewport(1280, 720);
-        if ((await js(`document.getElementById('prompt').placeholder`)) !== 'Que créer ?') wrong.push('le texte de la saisie');
+        if ((await js(`document.getElementById('prompt').placeholder`)) !== 'Écrivez à Moodix AI…') wrong.push('le texte de la saisie');
         for (const what of wrong) problems.push([step, 'état', what]);
         return wrong.length === 0;
       },
       { within: 0 },
     );
-    // (0.6.640) The dark glass is the Chat's alone: the small window keeps its own ground and its box, and Envoyer is
-    // not the ivory of the Chat (claude_design/chat-contraste-plan.md, question 3). The capsule of the engine, in the
-    // bar of the top, is the same as in the Chat.
+    // (21/12, étape 4, maquette .mxp) The window of the ball is of glass with its grain: rgba(22, 22, 20, .88) (without
+    // the blur of the maquette: « Aucun flou » in the sheet); its input rgba(8, 8, 7, .55) at 10 px of its edges; Envoyer ivory, 32 × 32. (Décision 17: no choice of the
+    // model in it: the Chat has it.)
     await run(
-      'Conversation : la petite fenêtre garde son fond, sans le verre sombre du Chat (0.6.640)',
+      'Conversation : la fenêtre de la boule en verre, sa saisie, Envoyer ivoire',
       () => js(`document.body.dataset.chat === 'open'`),
       async () => {
         const said = await js(`(async () => {
           const look = selector => getComputedStyle(document.querySelector(selector)), wrong = [],
-            panel = look('#chat-panel'), send = document.getElementById('send'), was = send.disabled,
-            // (0.6.875) The colour of a menu of the room in hand, nothing blurred under it. (0.6.893, Léo le 13/12) At
-            // 94 %: what is behind it is barely guessed; its input of the matter of every field of the page.
-            hex = getComputedStyle(document.documentElement).getPropertyValue('--room-menu').trim().slice(1),
-            menu = [0, 2, 4].map(at => parseInt(hex.slice(at, at + 2), 16)).join(' '),
-            ground = panel.backgroundColor.match(/^color\\(srgb ([\\d.]+) ([\\d.]+) ([\\d.]+) \\/ 0\\.94\\)$/);
-          if (!ground || ground.slice(1).map(part => Math.round(part * 255)).join(' ') !== menu || panel.backdropFilter !== 'none')
+            panel = look('#chat-panel'), send = document.getElementById('send'), was = send.disabled;
+          // (No blur: the sheet puts none anywhere, « Aucun flou ».)
+          if (panel.backgroundColor !== 'rgba(22, 22, 20, 0.88)')
             wrong.push('fond de la fenêtre : ' + panel.backgroundColor + ' ' + panel.backdropFilter);
-          // (0.6.896) Its input lit a little while the cursor is in it, as in the Chat.
-          if (!['rgba(255, 255, 255, 0.04)', 'rgba(255, 255, 255, 0.063)'].includes(look('#chat-form.composer').backgroundColor))
-            wrong.push('saisie : ' + look('#chat-form.composer').backgroundColor);
+          if (look('#chat-panel #chat-form').backgroundColor !== 'rgba(8, 8, 7, 0.55)') wrong.push('saisie : ' + look('#chat-panel #chat-form').backgroundColor);
           send.disabled = false;
           await new Promise(done => setTimeout(done, 300));
-          const lit = getComputedStyle(send).backgroundColor;
+          const box = send.getBoundingClientRect(), lit = getComputedStyle(send).backgroundColor;
           send.disabled = was;
-          if (lit === 'rgba(238, 232, 222, 0.14)') wrong.push('Envoyer en ivoire comme dans le Chat');
+          if (lit !== 'rgb(236, 230, 221)' || Math.round(box.width) !== 32 || Math.round(box.height) !== 32) wrong.push('Envoyer : ' + lit + ' ' + box.width + ' × ' + box.height);
+          if (getComputedStyle(document.getElementById('model-choice')).display !== 'none') wrong.push('un choix du modèle dans la fenêtre');
           return wrong;
         })()`);
         for (const what of said) problems.push([step, 'état', what]);
         return said.length === 0;
       },
-    );
-    // (0.6.842, Léo le 05/12) The model is chosen in the small window too, by the pill and the menu of the Chat (the
-    // same ones): the window over the pill, whole in the page (20/12: one window, its list and its levels at its foot);
-    // a choice made there is the choice of the Chat (here the reflection of the local model, changed then put back),
-    // the small window still open.
-    await run(
-      'Conversation : le modèle se choisit dans la petite fenêtre, par le menu du Chat (0.6.842)',
-      () => click('#model-choice'),
-      async () => {
-        const wrong = [],
-          level = () => js(`document.getElementById('effort-choice-text').textContent`),
-          choose = async on => {
-            if (await js(`document.getElementById('model-choice-menu').hidden`)) {
-              await click('#model-choice');
-              await wait(200);
-            }
-            await click(`#model-choice-menu [data-key="thinking:${on}"]`);
-            await wait(200);
-          };
-        await wait(200);
-        const menu = await js(`(() => {
-          const menu = document.getElementById('model-choice-menu'), box = menu.getBoundingClientRect(),
-            pill = document.getElementById('model-choice').getBoundingClientRect();
-          if (menu.hidden || !menu.querySelector('.model-menu-list') || menu.querySelectorAll('.model-menu-level').length !== 4)
-            return 'pas de menu sur la pastille';
-          if (box.bottom > pill.top + 0.5) return 'le menu couvre la pastille';
-          if (!box.width || box.left < 0 || box.top < 0 || box.right > innerWidth || box.bottom > innerHeight)
-            return 'le menu sort de la page';
-          return '';
-        })()`);
-        if (menu) wrong.push(menu);
-        const was = await level(),
-          other = was === 'High' ? 'Instant' : 'High';
-        await choose(other === 'High');
-        const now = await js(`[document.getElementById('effort-choice-text').textContent,
-          document.getElementById('model-choice-menu').hidden, document.body.dataset.chat,
-          document.getElementById('model-choice').getAttribute('aria-label')].join(' | ')`);
-        // (Its level is not written in the small window: its bubble and its label say it.) (Léo le 20/12) The window
-        // stays open after the choice.
-        if (!now.startsWith(other + ' | false | open | ') || !now.endsWith('Réflexion : ' + other))
-          wrong.push('« ' + other + ' » choisi dans la fenêtre : ' + now);
-        await choose(was === 'High');
-        if ((await level()) !== was) wrong.push('la réflexion n’est pas remise à « ' + was + ' »');
-        // Closed again (Échap), the small window still open.
-        await key('Escape', 'Escape', 27);
-        await wait(100);
-        const after = await js(`document.getElementById('model-choice-menu').hidden + ' | ' + document.body.dataset.chat`);
-        if (after !== 'true | open') wrong.push('après Échap : ' + after);
-        for (const what of wrong) problems.push([step, 'état', what]);
-        return wrong.length === 0;
-      },
-      { within: 0 },
     );
     // (0.6.841, Léo le 05/12) A take of the Prises clicked opens in the window of a media, as in the Archives, and
     // counts as looked at there (« Et l’image n ? », its picture in colours beside the microphone of the input). The
@@ -6967,7 +6896,7 @@ try {
         return Boolean(hit && (element === hit || element.contains(hit) || hit.contains(element)));
       };
       const strip = Boolean(document.querySelector('#chat-form .dictation-strip'));
-      for (const id of ['conv-to-chat', 'conv-fold', 'attach', 'dictate', 'prompt'])
+      for (const id of ['conv-fold', 'attach', 'dictate', 'prompt'])
         if (reach(id) === false) found.push('#' + id + ' hors de portée');
         else if (reach(id) === null && !(strip && ['attach', 'dictate'].includes(id))) found.push('#' + id + ' absent');
       if (reach('send') !== true && reach('cancel') !== true && !strip) found.push('ni Envoyer ni Interrompre à portée');
@@ -6990,7 +6919,7 @@ try {
         x = Math.max(8, Math.min(24, innerWidth - ${width} - 8)), y = Math.max(8, Math.min(62, innerHeight - ${height} - 8));
         for (const [name, value] of [['x', x], ['y', y], ['w', ${width}], ['h', ${height}]]) panel.style.setProperty('--conv-' + name, value + 'px'); })()`);
     await run(
-      'Petite fenêtre : de 320 × 300 à la page entière, rien ne sort, ne se coupe ni ne se chevauche, dans chacun de ses états',
+      'Fenêtre de Moodix AI : à sa taille et plus petite, rien ne sort, ne se coupe ni ne se chevauche, dans chacun de ses états',
       // Its states, written in the page as app.js writes them: the blocks « Compris » are those of compris.mjs, the
       // long answer is drawn by markdown.mjs.
       () =>
@@ -7000,7 +6929,7 @@ try {
           const icon = name => { const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'), use = document.createElementNS(NS, 'use');
             svg.setAttribute('aria-hidden', 'true'); use.setAttribute('href', '#i-' + name); svg.append(use); return svg; };
           const messages = document.getElementById('messages'), area = document.querySelector('#chat-panel .chat-area'), prompt = document.getElementById('prompt'),
-            picture = document.querySelector('#top-agent .conv-look img')?.src || '', by = id => document.getElementById(id),
+            picture = document.querySelector('#chat-form #dictate .conv-look img')?.src || '', by = id => document.getElementById(id),
             was = { title: by('conversation-title').textContent, prompt: prompt.value },
             SHOWN = ['send', 'cancel', 'composer-recover'];
           // (The page hides and shows those again at each state of the engine, by their attribute: shown here by their
@@ -7124,27 +7053,12 @@ try {
           names = await js(`Object.keys(window.__held?.states ?? {})`),
           box = () => js(`(() => { const at = document.getElementById('chat-panel').getBoundingClientRect(); return [at.left, at.top, at.width, at.height].map(Math.round); })()`),
           opening = await box(),
-          page = await js(`[innerWidth, innerHeight]`),
-          // Its corner at the bottom right pulled by hand, as a person does.
-          pull = async (dx, dy) => {
-            const from = await js(`(() => { const at = document.querySelector('#chat-panel > .conv-edge[data-edge="se"]').getBoundingClientRect();
-                return { x: Math.round(at.left + at.width / 2), y: Math.round(at.top + at.height / 2) }; })()`),
-              mouse = (type, x, y, buttons) =>
-                send('Input.dispatchMouseEvent', { type, x: Math.round(x), y: Math.round(y), button: buttons || type !== 'mouseMoved' ? 'left' : 'none', buttons, clickCount: type === 'mouseMoved' ? 0 : 1 });
-            await mouse('mouseMoved', from.x, from.y, 0);
-            await mouse('mousePressed', from.x, from.y, 1);
-            for (let part = 1; part <= 4; part++) await mouse('mouseMoved', from.x + (dx * part) / 4, from.y + (dy * part) / 4, 1);
-            await mouse('mouseReleased', from.x + dx, from.y + dy, 0);
-            // (The pointer out of the window: « Régénérer », shown under a message it is over, is not one of its states.)
-            await mouse('mouseMoved', page[0] - 4, page[1] - 4, 0);
-            await wait(150);
-          };
+          page = await js(`[innerWidth, innerHeight]`);
         if (names.length < 19) wrong.push('les états de la fenêtre n’ont pas été écrits');
-        // Pulled far up and left, it stops at 320 × 300, where it stood: the smallest it takes.
-        await pull(-(opening[2] - 120), -(opening[3] - 100));
-        const least = await box();
-        if (least.join(' × ') !== [opening[0], opening[1], 320, 300].join(' × ')) wrong.push('tirée au plus petit, la fenêtre est à ' + least.join(', '));
-        const sizes = [['à 320 × 300', 320, 300], ['à l’ouverture', opening[2], opening[3]], ['sur toute la page', page[0] - 16, page[1] - 16]];
+        // (21/12, décision 16) Its own size, 384 × 470, and smaller, as a small page leaves it (boule.mjs); never moved nor
+        // resized by hand any more.
+        if (opening[2] !== 384 || opening[3] !== 470) wrong.push('ouverte à ' + opening.join(', '));
+        const sizes = [['à l’ouverture', opening[2], opening[3]], ['dans une petite page', 320, 300]];
         for (const name of names) {
           const stands = await js(`window.__held.states[${JSON.stringify(name)}]()`);
           await wait(120);
@@ -7157,15 +7071,8 @@ try {
           }
         }
         await js(`window.__held?.restore()`);
-        // Back to the size it opened at, by hand too, and nothing kept: the next opening is the first one again.
-        await windowTo(320, 300);
-        await js(`(() => { const panel = document.getElementById('chat-panel');
-          panel.style.setProperty('--conv-x', '${opening[0]}px'); panel.style.setProperty('--conv-y', '${opening[1]}px'); })()`);
-        await wait(100);
-        await pull(opening[2] - 320, opening[3] - 300);
-        const back = await box();
-        if (back.join(' × ') !== opening.join(' × ')) wrong.push('ramenée à sa taille d’ouverture, la fenêtre est à ' + back.join(', '));
-        await js(`localStorage.removeItem('moodix.conversation.window')`);
+        // Back to its own size.
+        await windowTo(opening[2], opening[3]);
         for (const what of wrong) problems.push([step, 'état', what]);
         return wrong.length === 0;
       },
@@ -7187,11 +7094,11 @@ try {
       },
       () =>
         js(`document.body.dataset.chat !== 'open' && document.getElementById('conv-head').hidden &&
-          document.activeElement?.id === 'agent-open' && document.getElementById('prompt').placeholder !== 'Que créer ?'`),
+          document.activeElement?.id === 'agent-open' && document.getElementById('prompt').placeholder !== 'Écrivez à Moodix AI…'`),
       { within: 1500 },
     );
     // (0.6.620) A take was clicked in the Studio: in the Archives, nothing is clicked as one arrives. The small window
-    // says so (« Que voulez-vous faire ? »). (0.6.811, Léo le 05/12) Its picture follows all the same beside both
+    // says so (21/12, décision 17: « Écrivez à Moodix AI… »). (0.6.811, Léo le 05/12) Its picture follows all the same beside both
     // microphones, under its grey veil, its bubble « Vous regardiez l’image n » (the dictation was the microphone
     // alone, the take forgotten); the pill and the dictation at the same place as in the Studio with it. The room has
     // neither the light of the last take, nor the iridescent one (even chosen), nor its halos and its vignette: its
@@ -7214,7 +7121,7 @@ try {
     await run(
       // (0.6.875, his word of 12/12: « le fond disparaît quand on va dans Archives, c'est un bug ») The light of the room
       // stays in the Archives: the one of the last take, or the irisée when it is chosen; no neutral halo of their own.
-      'Archives : la prise regardée dans le Studio suit sous son voile, « Que voulez-vous faire ? », la lumière de la salle',
+      'Archives : la prise regardée dans le Studio suit sous son voile, « Écrivez à Moodix AI… », la lumière de la salle',
       async () => {
         studioCorner = await js(CORNER);
         if (!(await click('#library-open'))) return false;
@@ -7233,7 +7140,7 @@ try {
               root.dataset.lighting = 'prise';
               const take = shown('.room-veil') && shown('.room-glow') && !shown('.room-iris');
               if (before === undefined) delete root.dataset.lighting; else root.dataset.lighting = before;
-              return document.body.dataset.chat === 'open' && document.getElementById('prompt').placeholder === 'Que voulez-vous faire ?'
+              return document.body.dataset.chat === 'open' && document.getElementById('prompt').placeholder === 'Écrivez à Moodix AI…'
                 && iris && take && shown('.room-vignette') && !shown('.room-reel') && !shown('.room-archives') && shown('.room-grain');
             })()`),
           1500,
@@ -10494,6 +10401,15 @@ try {
               rings: graph?.querySelectorAll('.polar-ring').length ?? 0, traces: graph?.querySelectorAll('.polar-trace').length ?? 0,
               focus: document.activeElement === graph, ring: Boolean(graph?.matches(':focus-visible')), face: f?.width };
           })())`).then(JSON.parse);
+      // (21/12) The window of Moodix AI, left open by the steps before, opens over the ball at the bottom right: folded,
+      // as a person would to reach what is under it.
+      if ((await js(`document.body.dataset.chat`)) === 'open') {
+        await click('#conv-fold');
+        await until(() => js(`document.body.dataset.chat !== 'open'`), 2000);
+      }
+      // (Its fold over: the Studio is out of reach while it moves.)
+      await until(() => js(`!document.documentElement.dataset.viewMove && !document.documentElement.dataset.switch && !document.body.dataset.switch`), 2000);
+      await wait(300);
       const face = await point('#studio-view .studio-tools .polar-face');
       if (face) {
         await mouseAt(face, true);
