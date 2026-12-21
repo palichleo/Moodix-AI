@@ -46,6 +46,9 @@ struct FauxModele {
     recus: Mutex<Vec<Value>>,
     /// Il dit combien de jetons il a lus (l'estimation de la demande, comme un moteur qui compte).
     compte: std::sync::atomic::AtomicBool,
+    /// Une réponse qui commence par `{"attendre": true}` ne vient qu'une fois la porte ouverte : l'essai écrit
+    /// pendant qu'elle s'écrit.
+    porte: tokio::sync::Notify,
 }
 
 impl Fournisseur for FauxModele {
@@ -71,11 +74,19 @@ impl Fournisseur for FauxModele {
             return async move { Err(Echec::dit(probleme)) }.boxed();
         }
         let mut morceaux = morceaux;
+        let attendre = morceaux.first().is_some_and(|m| m.get("attendre").is_some());
+        if attendre {
+            morceaux.remove(0);
+        }
+        let porte = &self.porte;
         if self.compte.load(std::sync::atomic::Ordering::Relaxed) {
             let lus = moodix_agent::compaction::estimation::charge(&demande.corps);
             morceaux.push(json!({"choices": [], "usage": {"prompt_tokens": lus, "completion_tokens": 1}}));
         }
         async move {
+            if attendre {
+                porte.notified().await;
+            }
             let flux: Flux = Box::pin(futures_util::stream::iter(
                 morceaux.into_iter().map(|m| Ok(Morceau::Json(m))).collect::<Vec<_>>(),
             ));
@@ -1996,4 +2007,155 @@ async fn apres_une_creation_ratee_un_nouvel_appel_de_creation_est_dit_indisponib
         "{}",
         note_interne_relue(&monde, 2)
     );
+}
+
+/// Une réponse du faux modèle qui ne vient qu'une fois la porte ouverte.
+fn attendre() -> Value {
+    json!({"attendre": true})
+}
+
+/// Les messages qui attendent dans la boîte de la conversation.
+async fn en_attente(monde: &Monde) -> Vec<String> {
+    let lus = monde
+        .services
+        .base
+        .faire(|connexion| moodix_store::arrivees::en_attente(connexion, CONVERSATION))
+        .await
+        .unwrap();
+    lus.iter()
+        .map(|a| a.nouveau["message"]["content"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// Ce que la conversation garde des messages de l'utilisateur et des mots de Moodix, dans l'ordre.
+async fn echanges(monde: &Monde) -> Vec<String> {
+    messages(monde)
+        .await
+        .iter()
+        .filter(|m| {
+            (m["role"] == "user" || m["role"] == "assistant")
+                && m.get("internal").is_none()
+                && m["content"].as_str().is_some_and(|t| !t.is_empty())
+        })
+        .map(|m| format!("{} : {}", m["role"].as_str().unwrap(), m["content"].as_str().unwrap()))
+        .collect()
+}
+
+/// Le faux modèle a reçu sa demande `rang` (la réponse en cours attend la porte).
+async fn attendre_la_demande(monde: &Monde, rang: usize) {
+    for _ in 0..500 {
+        if monde.modele.recus.lock().unwrap().len() > rang {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("le modèle n'a jamais reçu sa demande {rang}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn un_message_ecrit_pendant_le_travail_part_avant_la_reponse_suivante_du_modele() {
+    let monde = monde(vec![
+        vec![
+            attendre(),
+            appels(&[("glob", json!({"pattern": "*.txt"}))]),
+            fin("tool_calls"),
+        ],
+        vec![texte("C'est fait, avec l'AVIF."), fin("stop")],
+    ]);
+    let tour = monde.boucle.commencer(nouveau("Convertis les images.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    attendre_la_demande(&monde, 0).await;
+    // Écrit pendant que le modèle répond : il attend, au lieu d'être refusé.
+    let depose = monde
+        .boucle
+        .commencer(nouveau("Ajoute aussi l'AVIF si c'est simple."))
+        .await
+        .unwrap();
+    assert_eq!(
+        depose["enAttente"]["message"]["content"], "Ajoute aussi l'AVIF si c'est simple.",
+        "{depose}"
+    );
+    assert_eq!(en_attente(&monde).await, ["Ajoute aussi l'AVIF si c'est simple."]);
+    monde.modele.porte.notify_one();
+    let fini = attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    assert_eq!(fini["texte"], "C'est fait, avec l'AVIF.");
+    // Il est parti avant la réponse suivante, après le résultat de l'outil, dans la même réponse.
+    let recus = monde.modele.recus.lock().unwrap().clone();
+    assert_eq!(recus.len(), 2);
+    let derniers: Vec<&Value> = recus[1]["messages"].as_array().unwrap().iter().rev().take(2).collect();
+    assert_eq!(derniers[0]["role"], "user");
+    assert_eq!(derniers[0]["content"], "Ajoute aussi l'AVIF si c'est simple.");
+    assert_eq!(derniers[1]["role"], "tool");
+    assert!(en_attente(&monde).await.is_empty());
+    assert_eq!(
+        echanges(&monde).await,
+        [
+            "user : Convertis les images.",
+            "user : Ajoute aussi l'AVIF si c'est simple.",
+            "assistant : C'est fait, avec l'AVIF.",
+        ]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn un_message_ecrit_pendant_la_derniere_reponse_en_lance_une_nouvelle_a_la_fin() {
+    let monde = monde(vec![
+        vec![attendre(), texte("Voici le phare."), fin("stop")],
+        vec![texte("Et voici la mer."), fin("stop")],
+    ]);
+    let tour = monde.boucle.commencer(nouveau("Dessine un phare.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    attendre_la_demande(&monde, 0).await;
+    monde.boucle.commencer(nouveau("Puis la mer.")).await.unwrap();
+    monde.modele.porte.notify_one();
+    attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    // La réponse suivante part seule, avec le message en attente.
+    attendre_la_demande(&monde, 1).await;
+    for _ in 0..500 {
+        if echanges(&monde).await.len() == 4 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(
+        echanges(&monde).await,
+        [
+            "user : Dessine un phare.",
+            "assistant : Voici le phare.",
+            "user : Puis la mer.",
+            "assistant : Et voici la mer.",
+        ]
+    );
+    assert!(en_attente(&monde).await.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn apres_arreter_le_message_reste_en_attente_et_part_avec_le_suivant() {
+    let monde = sans_fin(vec![vec![texte("D'accord pour les deux."), fin("stop")]]);
+    let (tour, question) = a_la_limite(&monde).await;
+    // Écrit pendant que le tour attend votre réponse : il attend aussi.
+    monde.boucle.commencer(nouveau("Ajoute ceci.")).await.unwrap();
+    repondre(&monde, &tour, &question, Choix::Refuser).await.unwrap();
+    attendre_l_etat(&monde.boucle, &tour, "interrompu").await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    // Rien n'est relancé seul : il attend encore, modifiable et retirable.
+    assert_eq!(monde.modele.recus.lock().unwrap().len(), LIMITE as usize);
+    assert_eq!(en_attente(&monde).await, ["Ajoute ceci."]);
+    // Le message suivant l'emmène avec lui, dans l'ordre où ils ont été écrits.
+    let suivant = un_tour(&monde, "Et cela.").await;
+    assert_eq!(suivant["texte"], "D'accord pour les deux.");
+    let recus = monde.modele.recus.lock().unwrap().clone();
+    let utilisateur: Vec<&str> = recus[LIMITE as usize]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| m["role"] == "user")
+        .filter_map(|m| m["content"].as_str())
+        .collect();
+    assert_eq!(utilisateur, ["Cherche sans fin.", "Ajoute ceci.", "Et cela."]);
+    assert!(en_attente(&monde).await.is_empty());
 }

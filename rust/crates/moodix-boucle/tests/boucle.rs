@@ -307,7 +307,15 @@ async fn un_seul_tour_par_conversation_et_l_arret_rend_le_message() {
     let vue = monde.boucle.commencer(nouveau("Réponds lentement.")).await.unwrap();
     let id = vue["id"].as_str().unwrap().to_string();
     attendre_l_etat(&monde.boucle, &id, "modele").await;
-    let refus = monde.boucle.commencer(nouveau("Encore ?")).await.unwrap_err();
+    // Un second message pendant la réponse ne lance pas un second tour : il attend dans la boîte de la conversation.
+    let attend = monde.boucle.commencer(nouveau("Encore ?")).await.unwrap();
+    assert_eq!(attend["enAttente"]["message"]["content"], "Encore ?", "{attend}");
+    assert!(attend.get("id").is_none(), "{attend}");
+    assert_eq!(monde.boucle.de_la_conversation(CONVERSATION).await.unwrap()["id"], id);
+    // « Régénérer » pendant la réponse reste refusé.
+    let mut regenerer = nouveau("");
+    regenerer.regenerer = true;
+    let refus = monde.boucle.commencer(regenerer).await.unwrap_err();
     assert_eq!(refus.code, moodix_core::Code::BoucleTourEnCours);
     monde.boucle.arreter(&id).await.unwrap();
     let fin = attendre_l_etat(&monde.boucle, &id, "interrompu").await;

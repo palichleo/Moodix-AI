@@ -179,6 +179,9 @@ Le format 3 (`migrations/0003.sql`) : `accords`, ce qui est retenu pour un proje
 exacte, écrire hors du Workspace, écrire sur tout l'ordinateur sans Workspace), oublié quand son Workspace change ou
 qu'il est retiré ; jamais repris d'un autre dossier.
 
+Le format 4 (`migrations/0004.sql`, 21/12/2026) : `arrivees`, la boîte d'arrivée de chaque conversation (ci-dessous,
+§ 7) ; jamais reprise d'un autre dossier, vidée avec sa conversation.
+
 Ce que les transactions remplacent : les écritures en file (`pending`, `historySaves`), les fichiers réécrits en
 entier, les copies `.prev`, les fichiers abîmés réparés à la lecture. Une conversation se lit et s'écrit en une
 transaction ; la révision protège toujours contre l'onglet qui écrit sur une copie périmée (409 `stale`).
@@ -288,6 +291,16 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   « interrompu ». Une proposition en attente reste proposée. Fermer la page ne change rien : le tour continue.
 - Une conversation n'a qu'un tour à la fois ; les tours prennent leur place dans la file (`ReponseChat`,
   `Creation`) comme tout travail.
+- La boîte d'arrivée (21/12, `moodix-store/src/arrivees.rs`, `moodix-boucle/src/conduite/arrivees.rs`) : un message
+  envoyé pendant qu'un tour tourne dans sa conversation n'est plus refusé (`boucle-tour-en-cours`, qui ne reste que
+  pour « Régénérer ») ; `POST /api/tours` répond `{enAttente: {id, conversationId, message, deposeLe}}`, même pendant
+  une création. Il part avant la prochaine réponse du modèle (`Conduite::livrer`, en tête de chaque passage, après
+  « Continuer ? ») : écrit à la suite de la conversation, effacé de la boîte dans la même écriture, dit par le fil
+  (`livres`). Un tour qui finit (`fini`) avec des messages en attente en lance un nouveau (`relancer`), le dernier
+  comme son message ; arrêté, en échec ou après un redémarrage, rien n'est relancé : ils attendent et partent, avant
+  lui, avec le message suivant. `GET /api/arrivees?conversation=`, `POST /api/arrivees/{id}/modifier`
+  `{conversationId, message}` et `/retirer` `{conversationId}` ; parti : `arrivee-deja-partie` (409). Au lancement,
+  un message pris mais jamais écrit redevient en attente. Pensée pour servir aussi aux sous-agents (`origine`).
 
 Ce que l'étape 6 a décidé en le codant (`moodix-boucle`, `routes/tours.rs`) :
 - `POST /api/tours` reçoit `{conversationId, project, message, copies, screen, lookedBefore, inStudio, thinking,

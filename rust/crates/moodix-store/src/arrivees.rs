@@ -161,6 +161,16 @@ pub fn effacer(connexion: &Connection, ids: &[i64]) -> Result<(), Probleme> {
     Ok(())
 }
 
+/// Remet en attente les messages `ids`, pris pour une réponse qui n'a pas commencé.
+pub fn rendre(connexion: &Connection, ids: &[i64]) -> Result<(), Probleme> {
+    for id in ids {
+        connexion
+            .execute("UPDATE arrivees SET etat = 'attente' WHERE id = ?1", params![id])
+            .sql()?;
+    }
+    Ok(())
+}
+
 /// Au lancement du serveur : un message pris mais jamais écrit (le serveur coupé entre les deux) attend de nouveau.
 pub fn remettre(connexion: &Connection) -> Result<usize, Probleme> {
     connexion

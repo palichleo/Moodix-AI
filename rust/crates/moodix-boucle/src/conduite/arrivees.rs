@@ -1,0 +1,161 @@
+//! La boîte d'arrivée dans la boucle (`moodix_store::arrivees`) : un message écrit pendant que Moodix répond attend
+//! dans la boîte de sa conversation au lieu d'être refusé ; il part avant la prochaine réponse du modèle, même en plein
+//! travail (`livrer`), et une réponse qui finit avec des messages en attente en lance une nouvelle (`relancer`). Un
+//! message part une seule fois : il est pris (marqué parti), puis effacé dans l'écriture même de la conversation.
+//! « Arrêter », une erreur ou un redémarrage ne relancent rien : les messages restent en attente, à modifier ou
+//! retirer, et partent avec le message suivant.
+
+use std::sync::Arc;
+
+use serde_json::{Value, json};
+use tokio::sync::Mutex as MutexAsync;
+
+use super::{Arret, Conduite, Nouveau, Services, Suivis, Vivant, remettre_les_copies};
+use crate::evenement::EvenementTour;
+use crate::tour::EtatTour;
+use moodix_core::Probleme;
+use moodix_store::arrivees::{self, Arrivee};
+
+/// Ce que donne un message envoyé : une réponse qui commence, ou un message mis en attente (une réponse tourne déjà
+/// dans sa conversation).
+pub enum Commence {
+    Tour(Arc<Vivant>),
+    EnAttente(Arrivee),
+}
+
+/// Des messages pris dans la boîte pour une réponse qui commence : ceux d'avant son message, et tous ceux à effacer
+/// une fois la conversation écrite.
+pub(super) struct DeLaBoite {
+    pub avant: Vec<Arrivee>,
+    pub ids: Vec<i64>,
+}
+
+/// Le message d'une arrivée, ses images avec leurs copies, comme la conversation le garde.
+pub(super) fn message_de(arrivee: &Arrivee) -> Value {
+    let mut message = vec![arrivee.nouveau.get("message").cloned().unwrap_or(Value::Null)];
+    if let Some(copies) = arrivee.nouveau.get("copies").and_then(Value::as_object) {
+        remettre_les_copies(&mut message, copies);
+    }
+    message.pop().unwrap_or(Value::Null)
+}
+
+/// La demande gardée dans la boîte pour `nouveau`.
+pub(super) fn a_deposer(nouveau: &Nouveau) -> Value {
+    json!({
+        "conversation": nouveau.conversation,
+        "projet": nouveau.projet,
+        "message": nouveau.message,
+        "copies": nouveau.copies,
+        "demande": nouveau.demande,
+        "consignes": nouveau.consignes,
+        "historique": nouveau.historique,
+        "consignes_globales": nouveau.consignes_globales,
+    })
+}
+
+/// La demande d'une réponse lancée depuis la boîte : celle du message `arrivee`, sans révision tenue.
+fn nouveau_de(arrivee: &Arrivee) -> Result<Nouveau, Probleme> {
+    let n = &arrivee.nouveau;
+    Ok(Nouveau {
+        conversation: arrivee.conversation.clone(),
+        projet: n.get("projet").and_then(Value::as_str).unwrap_or("inbox").to_string(),
+        message: n.get("message").cloned().unwrap_or(Value::Null),
+        copies: n.get("copies").and_then(Value::as_object).cloned().unwrap_or_default(),
+        demande: serde_json::from_value(n.get("demande").cloned().unwrap_or(Value::Null)).unwrap_or_default(),
+        consignes: n.get("consignes").and_then(Value::as_str).map(str::to_string),
+        revision: None,
+        historique: n.get("historique") != Some(&Value::Bool(false)),
+        consignes_globales: n
+            .get("consignes_globales")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
+        regenerer: false,
+    })
+}
+
+impl Conduite {
+    /// Avant la prochaine réponse du modèle : les messages qui attendent dans la boîte de la conversation partent,
+    /// dans l'ordre, à la suite de la conversation ; la page les montre (`Livres`).
+    pub(super) async fn livrer(&mut self) -> Result<(), Arret> {
+        let conversation = self.vivant.conversation.clone();
+        let pris = self
+            .services
+            .base
+            .faire(move |connexion| arrivees::prendre(connexion, &conversation, usize::MAX))
+            .await?;
+        if pris.is_empty() {
+            return Ok(());
+        }
+        for arrivee in &pris {
+            self.messages.push(message_de(arrivee));
+            self.a_effacer.push(arrivee.id);
+        }
+        self.publier(EvenementTour::Livres {
+            arrivees: pris.iter().map(Arrivee::json).collect(),
+        });
+        self.ecrire(EtatTour::Contexte, None, true).await?;
+        Ok(())
+    }
+}
+
+/// Une réponse finie (`etat`) : si des messages attendent dans la boîte de sa conversation, ils lancent la
+/// suivante, le dernier comme son message, les autres avant lui. Seulement après une réponse finie : arrêtée ou en
+/// échec, ils restent en attente.
+pub(super) async fn relancer(
+    services: Arc<Services>,
+    vivants: Arc<MutexAsync<Vec<Arc<Vivant>>>>,
+    suivis: Suivis,
+    conversation: String,
+    etat: EtatTour,
+) {
+    if etat != EtatTour::Fini {
+        return;
+    }
+    let pris = {
+        let mut gardes = vivants.lock().await;
+        gardes.retain(|vivant| !vivant.etat().fini());
+        if gardes.iter().any(|vivant| vivant.conversation == conversation) {
+            return;
+        }
+        let conversation = conversation.clone();
+        services
+            .base
+            .faire(move |connexion| arrivees::prendre(connexion, &conversation, usize::MAX))
+            .await
+    };
+    let mut pris = match pris {
+        Ok(pris) => pris,
+        Err(probleme) => {
+            tracing::warn!("Boîte d'arrivée illisible : {probleme}");
+            return;
+        }
+    };
+    let Some(derniere) = pris.pop() else {
+        return;
+    };
+    let nouveau = match nouveau_de(&derniere) {
+        Ok(nouveau) => nouveau,
+        Err(probleme) => {
+            tracing::warn!("Message en attente illisible : {probleme}");
+            return;
+        }
+    };
+    let mut ids: Vec<i64> = pris.iter().map(|a| a.id).collect();
+    ids.push(derniere.id);
+    let boite = DeLaBoite { avant: pris, ids };
+    if let Err(probleme) = super::commencer_avec(services, nouveau, vivants, suivis, Some(boite)).await {
+        tracing::warn!("Réponse suivante non lancée : {probleme}");
+    }
+}
+
+/// Remet en attente des messages pris pour une réponse qui n'a pas commencé.
+pub(super) async fn remettre(services: &Services, ids: Vec<i64>) {
+    let remis = services
+        .base
+        .faire(move |connexion| arrivees::rendre(connexion, &ids))
+        .await;
+    if let Err(probleme) = remis {
+        tracing::warn!("Messages en attente non remis : {probleme}");
+    }
+}

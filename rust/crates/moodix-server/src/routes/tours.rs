@@ -32,6 +32,7 @@ use moodix_distants::{Demande as DemandeAuModele, Fournisseur, Reponse as Repons
 use moodix_engines::etat::EtatModele;
 use moodix_store::reglages::{self, Cle};
 
+mod arrivees;
 pub(crate) mod outils_d_agent;
 
 use crate::corps;
@@ -48,6 +49,7 @@ pub fn routes() -> Router<Etat> {
         .route("/api/context", route_post(compter))
         .route("/api/history/title", route_post(nommer))
         .route("/api/montages/arrange", route_post(arranger))
+        .merge(arrivees::routes())
 }
 
 /// La boucle du serveur, avec ce qu'elle partage avec lui.
@@ -599,8 +601,11 @@ async fn commencer(State(etat): State<Etat>, requete: Request) -> Resultat {
         regenerer,
     };
     // Aucune réponse pendant une création, comme `/api/chat` le refusait (le modèle local a rendu la carte, et ne la
-    // reprend pas sous elle).
-    refuser_pendant_une_creation(&etat)?;
+    // reprend pas sous elle). Une réponse tourne déjà dans la conversation : le message attend dans sa boîte, même
+    // pendant une création.
+    if etat.boucle().de_la_conversation(&nouveau.conversation).await.is_none() {
+        refuser_pendant_une_creation(&etat)?;
+    }
     let vue = etat.boucle().commencer(nouveau).await?;
     Ok(json(StatusCode::ACCEPTED, &vue))
 }

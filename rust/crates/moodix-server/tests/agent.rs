@@ -323,3 +323,38 @@ async fn un_modele_distant_s_annonce_une_fois_par_dossier_et_par_service() {
     );
     arreter(lance).await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn les_messages_en_attente_se_lisent_et_un_message_parti_ne_se_modifie_ni_ne_se_retire() {
+    let donnees = tempfile::tempdir().unwrap();
+    let (lance, _public) = lancer_sur(donnees.path()).await;
+    let conversation = "aaaaaaaa-0000-4000-8000-000000000011";
+    let liste = lire(&lance, &format!("/api/arrivees?conversation={conversation}")).await;
+    assert_eq!(liste.statut, 200);
+    assert_eq!(liste.json(), json!({"arrivees": []}));
+    // Une conversation mal nommée : refusé.
+    assert_eq!(lire(&lance, "/api/arrivees?conversation=x").await.statut, 400);
+    // Un message qui n'attend pas (parti, retiré, jamais déposé) : ni modifié ni retiré, et la page le sait.
+    let modifie = poster(
+        &lance,
+        "/api/arrivees/7/modifier",
+        json!({"conversationId": conversation, "message": {"role": "user", "content": "Autre."}}),
+    )
+    .await;
+    assert_eq!(modifie.statut, 409);
+    assert_eq!(modifie.json()["code"], "arrivee-deja-partie");
+    let retire = poster(
+        &lance,
+        "/api/arrivees/7/retirer",
+        json!({"conversationId": conversation}),
+    )
+    .await;
+    assert_eq!(retire.statut, 409);
+    assert_eq!(
+        poster(&lance, "/api/arrivees/7/retirer", json!({"conversationId": "x"}))
+            .await
+            .statut,
+        400
+    );
+    arreter(lance).await;
+}

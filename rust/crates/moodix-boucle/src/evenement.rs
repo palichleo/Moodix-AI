@@ -54,6 +54,8 @@ pub enum EvenementTour {
     VerifierPersonnage { fiche: Value },
     /// Le tour finit sur ce que l'application a fait, sans un mot de Moodix (le remplacement d'un personnage).
     Complet {},
+    /// Des messages écrits pendant la réponse partent au modèle (la boîte d'arrivée) : la page les montre à la suite.
+    Livres { arrivees: Vec<Value> },
 }
 
 impl EvenementTour {

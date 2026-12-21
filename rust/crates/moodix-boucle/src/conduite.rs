@@ -5,6 +5,8 @@
 mod agent;
 mod compaction;
 pub use compaction::Suivis;
+mod arrivees;
+pub use arrivees::Commence;
 pub mod creation;
 mod personnage;
 mod reponses;
@@ -342,15 +344,40 @@ struct Conduite {
     envoyes_depuis: Option<u32>,
     /// La taille d'après du dernier bloc « Compact » est une estimation : le compte du passage suivant la corrige.
     compact_a_corriger: bool,
+    /// Les messages de la boîte d'arrivée écrits dans la conversation : effacés de la boîte dans la même écriture.
+    a_effacer: Vec<i64>,
 }
 
-/// Démarre un tour ; son identifiant. Le message est écrit avec le tour, dans une seule transaction.
+/// Démarre un tour, ou met le message en attente quand une réponse tourne déjà dans sa conversation. Le message est
+/// écrit avec le tour, dans une seule transaction.
 pub async fn commencer(
     services: Arc<Services>,
     nouveau: Nouveau,
     vivants: Arc<MutexAsync<Vec<Arc<Vivant>>>>,
     suivis: Suivis,
-) -> Result<Arc<Vivant>, Probleme> {
+) -> Result<Commence, Probleme> {
+    commencer_avec(services, nouveau, vivants, suivis, None).await
+}
+
+/// `commencer`, avec les messages déjà pris dans la boîte quand c'est elle qui lance la réponse (`boite`). Une réponse
+/// qui finit peut en lancer une autre par ici : le type nommé rompt ce cercle.
+fn commencer_avec(
+    services: Arc<Services>,
+    nouveau: Nouveau,
+    vivants: Arc<MutexAsync<Vec<Arc<Vivant>>>>,
+    suivis: Suivis,
+    boite: Option<arrivees::DeLaBoite>,
+) -> BoxFuture<'static, Result<Commence, Probleme>> {
+    Box::pin(commencer_dedans(services, nouveau, vivants, suivis, boite))
+}
+
+async fn commencer_dedans(
+    services: Arc<Services>,
+    nouveau: Nouveau,
+    vivants: Arc<MutexAsync<Vec<Arc<Vivant>>>>,
+    suivis: Suivis,
+    boite: Option<arrivees::DeLaBoite>,
+) -> Result<Commence, Probleme> {
     let mut gardes = vivants.lock().await;
     gardes.retain(|vivant| !vivant.etat().fini());
     // Un message sur une conversation dont la proposition attend « Générer » : elle est refusée, son tour finit,
@@ -405,7 +432,22 @@ pub async fn commencer(
         gardes.retain(|vivant| !vivant.etat().fini());
     }
     if gardes.iter().any(|vivant| vivant.conversation == nouveau.conversation) {
-        return Err(Probleme::new(Code::BoucleTourEnCours));
+        // Une réponse tourne : le message attend dans la boîte de la conversation (la régénération, elle, attend la
+        // fin). Lancée par la boîte et devancée par un autre message : ses messages y retournent.
+        if let Some(boite) = boite {
+            arrivees::remettre(&services, boite.ids).await;
+            return Err(Probleme::new(Code::BoucleTourEnCours));
+        }
+        if nouveau.regenerer {
+            return Err(Probleme::new(Code::BoucleTourEnCours));
+        }
+        let conversation = nouveau.conversation.clone();
+        let depose = arrivees::a_deposer(&nouveau);
+        let arrivee = services
+            .base
+            .faire(move |connexion| moodix_store::arrivees::deposer(connexion, &conversation, &depose))
+            .await?;
+        return Ok(Commence::EnAttente(arrivee));
     }
     let id = uuid::Uuid::new_v4().to_string();
     let conversation = nouveau.conversation.clone();
@@ -486,6 +528,24 @@ pub async fn commencer(
             None
         }
     });
+    // Les messages qui attendaient dans la boîte (écrits pendant la réponse d'avant) passent avant celui-ci.
+    let boite = match boite {
+        Some(boite) => boite,
+        None if nouveau.regenerer => arrivees::DeLaBoite {
+            avant: Vec::new(),
+            ids: Vec::new(),
+        },
+        None => {
+            let conversation = conversation.clone();
+            let avant = services
+                .base
+                .faire(move |connexion| moodix_store::arrivees::prendre(connexion, &conversation, usize::MAX))
+                .await?;
+            let ids = avant.iter().map(|a| a.id).collect();
+            arrivees::DeLaBoite { avant, ids }
+        }
+    };
+    messages.extend(boite.avant.iter().map(arrivees::message_de));
     messages.push(message);
     remettre_les_copies(&mut messages, &nouveau.copies);
     let donnees = Donnees {
@@ -537,19 +597,26 @@ pub async fn commencer(
         agent: None,
         reponses_du_tour: Arc::new(reponses::Reponses::new(services.modeles.passages_max())),
         suivi: suivis.lire(&conversation),
-        suivis,
+        suivis: suivis.clone(),
         nettoyes: (0, 0),
         sans_controle: false,
         force: false,
         envoyes_depuis: None,
         compact_a_corriger: false,
+        a_effacer: Vec::new(),
     };
     // Le message et le tour écrits ensemble : le tour existe dès que le message est gardé.
+    conduite.a_effacer = boite.ids;
     conduite.ecrire(EtatTour::Recu, None, true).await?;
     gardes.push(vivant.clone());
     drop(gardes);
-    tokio::spawn(async move { conduite.conduire().await });
-    Ok(vivant)
+    let relance = (services, vivants.clone(), suivis, conversation);
+    tokio::spawn(async move {
+        let etat = conduite.conduire().await;
+        let (services, vivants, suivis, conversation) = relance;
+        arrivees::relancer(services, vivants, suivis, conversation, etat).await;
+    });
+    Ok(Commence::Tour(vivant))
 }
 
 /// Les copies réduites données par la page, posées sur les images qui n'en ont pas.
@@ -782,6 +849,12 @@ impl Conduite {
             entree
         });
         let dossier = self.services.historique_dossier.clone();
+        // Les messages de la boîte que cette écriture met dans la conversation : ils partent de la boîte avec elle.
+        let effaces = if conversation {
+            std::mem::take(&mut self.a_effacer)
+        } else {
+            Vec::new()
+        };
         let ecrite = self
             .services
             .base
@@ -807,6 +880,7 @@ impl Conduite {
                     None => None,
                 };
                 tours::ecrire(connexion, &ligne)?;
+                moodix_store::arrivees::effacer(connexion, &effaces)?;
                 Ok(resume)
             })
             .await;
@@ -841,7 +915,8 @@ impl Conduite {
     }
 
     /// Le tour entier ; ce qui ne s'est pas fait est dit sur le fil.
-    async fn conduire(mut self) {
+    /// Conduit le tour jusqu'à sa fin ; l'état où il finit.
+    async fn conduire(mut self) -> EtatTour {
         let fin = self.boucle().await;
         let (etat, fin) = match fin {
             Ok(()) => (
@@ -876,6 +951,7 @@ impl Conduite {
             ),
         };
         self.finir(etat, fin).await;
+        etat
     }
 
     /// La fin d'un tour (`finally` de sendMessage) : ce qui a été reçu est gardé, sinon le message revient à la page.
@@ -971,6 +1047,8 @@ impl Conduite {
             if annulation.est_annulee() {
                 return Err(Arret::Arrete);
             }
+            // Ce que l'utilisateur a écrit pendant la réponse part avant la prochaine réponse du modèle.
+            self.livrer().await?;
             // Le garde-fou d'un message qui ne finirait pas : passé chaque bloc de réponses, l'utilisateur dit s'il
             // faut continuer.
             if self.reponses_du_tour.compter() {
@@ -1935,15 +2013,20 @@ impl Boucle {
     }
 
     /// Un tour neuf ; ce que la page en lit aussitôt.
+    /// La vue du tour qui commence ; ou, une réponse tournant déjà dans la conversation, le message mis en attente
+    /// (`{enAttente: {id, conversationId, message, deposeLe}}`).
     pub async fn commencer(&self, nouveau: Nouveau) -> Result<Value, Probleme> {
-        let vivant = commencer(
+        let commence = commencer(
             self.services.clone(),
             nouveau,
             self.vivants.clone(),
             self.suivis.clone(),
         )
         .await?;
-        Ok(vivant.vue())
+        Ok(match commence {
+            Commence::Tour(vivant) => vivant.vue(),
+            Commence::EnAttente(arrivee) => json!({ "enAttente": arrivee.json() }),
+        })
     }
 
     async fn vivant(&self, id: &str) -> Option<Arc<Vivant>> {
@@ -2061,6 +2144,11 @@ impl Boucle {
     /// (sinon son appel reçoit « restée sans suite »), ce qui avait été reçu gardé, le tour dit interrompu. Une
     /// question qui attendait l'utilisateur attend encore. Rend le nombre de tours repris.
     pub async fn au_lancement(&self) -> Result<usize, Probleme> {
+        // Un message pris dans la boîte mais jamais écrit (le serveur coupé entre les deux) attend de nouveau.
+        self.services
+            .base
+            .faire(|connexion| moodix_store::arrivees::remettre(connexion))
+            .await?;
         let lignes = self.services.base.faire(|connexion| tours::ouverts(connexion)).await?;
         let nombre = lignes.len();
         for ligne in lignes {
@@ -2141,6 +2229,7 @@ impl Boucle {
             force: false,
             envoyes_depuis: None,
             compact_a_corriger: false,
+            a_effacer: Vec::new(),
         };
         let sans_suite = |messages: &mut Vec<Value>, appel: &str| {
             messages.retain(|message| {
