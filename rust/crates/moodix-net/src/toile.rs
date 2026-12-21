@@ -23,7 +23,7 @@ use moodix_core::Probleme;
 use reqwest::Url;
 
 pub use adresse::{Refus, ip_interdite, nom_local, verifier};
-pub use annuaire::{Annuaire, Faux, Systeme};
+pub use annuaire::{Annuaire, Faux, Ipv4Seulement, Systeme};
 
 /// La plus grande page lue, comme OpenCode : 5 Mio.
 pub const MAX_OCTETS: usize = 5 * 1024 * 1024;
@@ -41,6 +41,17 @@ pub struct Demande<'a> {
     pub adresse: &'a str,
     /// L'en-tête `Accept` : ce que l'outil préfère recevoir.
     pub accept: &'a str,
+    pub delai: Duration,
+    pub max_octets: usize,
+}
+
+/// Une demande envoyée (`POST`) à un service du web, comme le service de recherche : jamais redirigée.
+#[derive(Debug, Clone)]
+pub struct Envoi<'a> {
+    pub adresse: &'a str,
+    pub accept: &'a str,
+    pub content_type: &'a str,
+    pub corps: &'a [u8],
     pub delai: Duration,
     pub max_octets: usize,
 }
@@ -133,6 +144,17 @@ impl Toile {
             .map_err(Probleme::interne)
     }
 
+    /// Le client du web qui ne joint un nom que par ses adresses IPv4 (le service de recherche sans clé).
+    pub fn ipv4() -> Result<Toile, Probleme> {
+        static TOILE: OnceLock<Result<Toile, String>> = OnceLock::new();
+        TOILE
+            .get_or_init(|| {
+                Toile::construire(Arc::new(Ipv4Seulement(Arc::new(Systeme))), Vec::new()).map_err(|p| p.texte())
+            })
+            .clone()
+            .map_err(Probleme::interne)
+    }
+
     /// Pour les essais : un faux annuaire, et les adresses de cet ordinateur tenues pour publiques (le faux
     /// Internet où écoutent les faux sites). Jamais employé par Moodix lui-même.
     pub fn pour_essais(noms: &[(&str, IpAddr)], permises: &[IpAddr]) -> Result<Toile, Probleme> {
@@ -167,6 +189,18 @@ impl Toile {
         let url = Url::parse(adresse.trim()).map_err(|erreur| ErreurWeb::AdresseInvalide(erreur.to_string()))?;
         adresse::verifier(&url, &self.permises).map_err(ErreurWeb::Refus)?;
         Ok(url)
+    }
+
+    /// Envoie `envoi` (un `POST`), aux mêmes refus qu'une page lue ; une redirection n'est pas suivie.
+    pub async fn envoyer(&self, envoi: &Envoi<'_>, annulation: &moodix_core::Annulation) -> Result<Reponse, ErreurWeb> {
+        let delai = envoi.delai;
+        tokio::select! {
+            biased;
+            () = annulation.annulee() => Err(ErreurWeb::Arrete),
+            fini = tokio::time::timeout(delai, charge::envoyer(&self.client, &self.permises, envoi)) => {
+                fini.unwrap_or(Err(ErreurWeb::Delai(delai)))
+            }
+        }
     }
 
     /// Lit `demande.adresse` (voir l'en-tête du module).

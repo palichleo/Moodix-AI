@@ -8,7 +8,7 @@ use reqwest::header::{ACCEPT, ACCEPT_LANGUAGE, CONTENT_LENGTH, CONTENT_TYPE, LOC
 use reqwest::{StatusCode, Url};
 
 use super::adresse::{Refus, verifier};
-use super::{Demande, ErreurWeb, REDIRECTIONS, Reponse};
+use super::{Demande, Envoi, ErreurWeb, REDIRECTIONS, Reponse};
 
 /// Ce qu'on lit d'une réponse en erreur pour savoir si c'est un défi anti-robot.
 const DEBUT_D_ERREUR: usize = 64 * 1024;
@@ -72,6 +72,37 @@ pub(super) async fn charger(
         });
     }
     Err(ErreurWeb::TropDeRedirections)
+}
+
+/// Un `POST` : une seule demande, jamais redirigée ; un statut qui n'est pas un succès est dit tel quel.
+pub(super) async fn envoyer(
+    client: &reqwest::Client,
+    permises: &[IpAddr],
+    envoi: &Envoi<'_>,
+) -> Result<Reponse, ErreurWeb> {
+    let adresse = Url::parse(envoi.adresse.trim()).map_err(|erreur| ErreurWeb::AdresseInvalide(erreur.to_string()))?;
+    verifier(&adresse, permises).map_err(ErreurWeb::Refus)?;
+    let mut reponse = client
+        .post(adresse.clone())
+        .header(ACCEPT, envoi.accept)
+        .header(CONTENT_TYPE, envoi.content_type)
+        .body(envoi.corps.to_vec())
+        .send()
+        .await
+        .map_err(reseau)?;
+    let statut = reponse.status();
+    if !statut.is_success() {
+        return Err(ErreurWeb::Statut(statut.as_u16()));
+    }
+    let (type_contenu, jeu) = type_de(&reponse);
+    let corps = lire(&mut reponse, envoi.max_octets, true).await?;
+    Ok(Reponse {
+        adresse,
+        statut: statut.as_u16(),
+        type_contenu,
+        jeu,
+        corps,
+    })
 }
 
 /// Le corps, jusqu'à `max` octets ; au-delà : trop gros (`strict`), ou simplement coupé.

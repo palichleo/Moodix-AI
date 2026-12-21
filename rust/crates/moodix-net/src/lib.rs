@@ -8,7 +8,7 @@
 //!   repart de zéro. Ce qu'il faut pour reprendre est gardé à côté (`<nom>.partie.reprise`).
 //!
 //! Les demandes aux services distants (les créations cloud) : `service`. Le web lu pour l'agent, gardé de cet
-//! ordinateur et du réseau de la maison : `toile`.
+//! ordinateur et du réseau de la maison : `toile`. Chercher sur le web par Exa, sans clé : `exa`.
 //!
 //! Dépend de `moodix-core` seulement.
 
@@ -34,6 +34,7 @@ const REDIRECTIONS: usize = 10;
 /// Les réessais du renommage final : un antivirus lit parfois un fichier qui vient d'arriver (une minute).
 const RENOMMAGE: u32 = 600;
 
+pub mod exa;
 pub mod service;
 pub mod toile;
 

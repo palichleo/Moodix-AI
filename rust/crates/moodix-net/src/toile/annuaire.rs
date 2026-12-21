@@ -40,6 +40,23 @@ impl Annuaire for Faux {
     }
 }
 
+/// Un annuaire qui ne rend que les adresses IPv4 d'un nom (Exa refuse une recherche sans clé venue d'IPv6).
+pub struct Ipv4Seulement(pub Arc<dyn Annuaire>);
+
+impl Annuaire for Ipv4Seulement {
+    fn chercher<'a>(&'a self, nom: &'a str) -> BoxFuture<'a, io::Result<Vec<IpAddr>>> {
+        Box::pin(async move {
+            Ok(self
+                .0
+                .chercher(nom)
+                .await?
+                .into_iter()
+                .filter(IpAddr::is_ipv4)
+                .collect())
+        })
+    }
+}
+
 /// Le résolveur donné à reqwest : l'annuaire, puis le refus de toute adresse locale (sauf `permises`, le faux
 /// Internet des essais).
 pub(super) struct Garde {
