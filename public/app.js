@@ -5913,7 +5913,7 @@ const projectUI = setupProjectNavigation({
   icon,
   api,
   openConversation: id => {
-    requestSettingsClose(() => loadConversation(id));
+    requestSettingsClose(() => openInFace(id));
   },
   // From the Pellicule, the welcome in that project, with the passage of the views (as the logo).
   newConversation: id => {
@@ -5958,10 +5958,12 @@ tabsUI = setupTabs({
   $,
   state,
   node,
-  // In the face where one is (the Archives: the one before them).
-  ouvrir: id => inTab(() => loadConversation(id)),
-  // (From the Archives: the Chat, the face of a new conversation, as the « + » of the Archives did.)
-  commencer: project => inTab(() => (state.view === 'library' ? goHome(project) : newConversation(project))),
+  // In the face where one is (the Archives: the one before them, openInFace).
+  ouvrir: id => inTab(() => openInFace(id)),
+  // (« + » from the Archives: the Chat, the face of a new conversation, as the « + » of the Archives did.)
+  commencer: (project, asked) => inTab(() => (asked && state.view === 'library' ? goHome(project) : openInFace(null, project))),
+  // The open tab pressed in the Archives: back to it.
+  revenir: () => backFromLibrary(),
   libre: () => !projectUI.held() && !state.loadingHistory && !state.studio?.settingUp?.(),
   vignette: id => projectUI.lastPicture(id),
 });
@@ -7475,6 +7477,8 @@ function showLibrary({ project } = {}) {
         // (0.6.841, Léo le 05/12) The small window open over the Studio stays open over the Archives, where it was
         // (hostChat): it was folded on the way. From the Chat, there is none.
         if (!['studio', 'library'].includes(state.view)) delete document.body.dataset.chat;
+        // (21/12) The face left: the word of the button Chat · Studio and the way back follow from it (faceLeft).
+        if (state.view !== 'library') state.face = state.view;
         state.view = 'library';
         // (0.6.907) Whose image each take is: read again as its tiles are drawn (castOfTake).
         state.castRead?.clear();
@@ -7552,9 +7556,37 @@ async function bobineFromArchives(records) {
 }
 // (21/12, les onglets en haut) The place of the page, said at the press on the bar of the window: the Archives lit as
 // the tab open, the button Chat · Studio showing the face where one can go (moodix.css, .bar-face).
+// (21/12, Léo : « on doit pouvoir recliquer sur l'icône pour revenir là où on était avant ») In the Archives, the button
+// keeps the word it had, the other face than the one left (`data-left`), and the icon of the Archives, which says so,
+// goes back to that one.
 const TABS = { chat: 'chat-open', studio: 'studio-open', library: 'library-open' };
 function tabLine(kind = state.view || 'chat') {
-  for (const [view, id] of Object.entries(TABS)) $(id)?.setAttribute('aria-current', view === kind ? 'page' : 'false');
+  const left = kind === 'library' ? faceLeft() : null;
+  for (const [view, id] of Object.entries(TABS)) {
+    $(id)?.setAttribute('aria-current', view === kind ? 'page' : 'false');
+    if (view !== 'library') $(id)?.setAttribute('data-left', String(view === left));
+  }
+  $('library-open')?.setAttribute('title', !left ? 'Archives' : left === 'studio' ? 'Revenir au Studio' : 'Revenir au Chat');
+}
+/** The face of the conversation: the one on screen; in the Archives, the one left for them (`state.face`, showLibrary). */
+function faceLeft() {
+  return (state.view === 'library' ? state.face : state.view) === 'studio' ? 'studio' : 'chat';
+}
+/** From the Archives, back to the face left for them, on the open tab. */
+function backFromLibrary() {
+  if (state.view !== 'library') return;
+  if (faceLeft() === 'studio') goTo('studio', showStudio);
+  else goTo('chat', showChat);
+}
+/**
+ * A tab pressed in the Archives opens in the face left for them. The Studio: straight from the Archives, never through
+ * the Chat (`behind`: the conversation changes, the page stays in the Archives until the Studio comes).
+ */
+async function openInFace(id, project) {
+  if (state.view !== 'library' || faceLeft() !== 'studio')
+    return id ? loadConversation(id) : state.view === 'library' ? goHome(project) : newConversation(project);
+  await (id ? loadConversation(id, { behind: true }) : newConversation(project, { behind: true }));
+  if (state.view === 'library' && (state.conversationId ?? null) === (id ?? null)) await revealStudio();
 }
 // The view that leaves fades (120 ms), then the one that comes appears (200 ms).
 const VIEW_OUT = 120,
@@ -7813,7 +7845,7 @@ function goAsked() {
   });
 }
 $('studio-open').onclick = () => goTo('studio', clickStudio);
-$('library-open').onclick = () => goTo('library', () => showLibrary());
+$('library-open').onclick = () => (state.view === 'library' ? backFromLibrary() : goTo('library', () => showLibrary()));
 /**
  * The logo, from any view (16/11): the accueil, a new conversation in the project in hand (the one
  * the Pellicule shows, when it shows one), or in `chosen` (« + Nouvelle conversation » of the
@@ -7853,7 +7885,7 @@ globalThis.moodixCreations = () => {
   );
 };
 $('chat-open').onclick = () => goTo('chat', showChat);
-async function newConversation(projectId = state.projectId || 'inbox') {
+async function newConversation(projectId = state.projectId || 'inbox', { behind = false } = {}) {
   // Begun while a work goes on too (0.6.81): the conversation it goes on in is set aside, alive.
   if (state.projectWorking || state.preparing || state.loadingHistory) return;
   state.loadingHistory = true;
@@ -7880,7 +7912,8 @@ async function newConversation(projectId = state.projectId || 'inbox') {
     // (One not begun yet is begun again: « Nouvelle conversation » empties it, as it always did.)
     if (!setAside() && state.conversationId) keepDraft();
     state.projectId = typeof projectId === 'string' ? projectId : 'inbox';
-    leaveLibrary();
+    // (`behind`: openInFace, as loadConversation.)
+    if (!behind) leaveLibrary();
     state.messages = [];
     state.images = [];
     state.videos = [];

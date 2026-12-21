@@ -116,6 +116,86 @@ test('(0.6.942) a tab lights at the press, not once the page has changed; one pr
   assert.deepEqual([current(), state.view], [['chat'], 'chat']);
 });
 
+test('(21/12) in the Archives, the button keeps its word, their icon and the tabs lead back to the face left', async () => {
+  const source = await read('app.js'),
+    parts = {},
+    $ = id =>
+      (parts[id] ??= {
+        attributes: {},
+        setAttribute(name, value) {
+          this.attributes[name] = value;
+        },
+        focus() {},
+        scrollTo() {},
+        replaceChildren() {},
+      }),
+    // The face the button shows (moodix.css: neither the one on screen nor the one left).
+    word = () => ['chat', 'studio'].filter(view => $(view + '-open').attributes['aria-current'] !== 'page' && $(view + '-open').attributes['data-left'] !== 'true').join(),
+    tip = () => $('library-open').attributes.title,
+    tick = () => new Promise(resolve => setTimeout(resolve, 0)),
+    state = { status: {}, view: 'studio', screensRead: true, conversationId: 'a' },
+    asked = [];
+  const context = {
+    ...sessionCopies,
+    state,
+    $,
+    document: { body: { dataset: {} }, documentElement: { dataset: {} }, visibilityState: 'hidden' },
+    libraryUI: { show() {} },
+    studioUI: { bobine: () => ({ desk: () => null }), open: async () => {} },
+    queueMicrotask,
+    updateControls() {},
+    notice() {},
+    sayInput() {},
+    refreshFilms() {},
+    assetsUI: { flush: async () => true },
+    persistConversation: async () => true,
+    requestSettingsClose: action => action(),
+    projectUI: { render() {}, held: () => false },
+    loadConversation: async (id, { behind = false } = {}) => {
+      asked.push([id, behind]);
+      state.conversationId = id;
+      if (!behind) state.view = 'chat';
+    },
+    goHome: project => asked.push(['accueil', project]),
+    newConversation: async (project, { behind = false } = {}) => {
+      asked.push([project, behind]);
+      state.conversationId = null;
+    },
+  };
+  // (Up to the logo, whose goHome is told here.)
+  runInNewContext(
+    source.slice(source.indexOf('function showLibrary('), source.indexOf('/**\n * The logo, from any view')) + ';this.open=openInFace;this.back=backFromLibrary;',
+    context,
+  );
+  const archives = async () => {
+    $('library-open').onclick();
+    await tick();
+  };
+  await archives();
+  assert.deepEqual([state.view, word(), tip()], ['library', 'chat', 'Revenir au Studio']);
+  await archives();
+  assert.deepEqual([state.view, word(), tip()], ['studio', 'chat', 'Archives']);
+  state.view = 'chat';
+  await archives();
+  assert.deepEqual([state.view, word(), tip()], ['library', 'studio', 'Revenir au Chat']);
+  // A tab, from the Archives left for from the Chat: as before.
+  await context.open('b');
+  assert.deepEqual(asked.splice(0), [['b', false]]);
+  // Left from the Studio: the conversation changes behind the Archives, then the Studio comes; a new one too.
+  state.view = 'studio';
+  await archives();
+  await context.open('c');
+  assert.deepEqual([asked.splice(0), state.view], [[['c', true]], 'studio']);
+  await archives();
+  await context.open(null, 'p1');
+  assert.deepEqual([asked.splice(0), state.view], [[['p1', true]], 'studio']);
+  // Opened straight in the Archives, no face left: the Chat.
+  Object.assign(state, { view: 'library', face: undefined });
+  context.back();
+  await tick();
+  assert.equal(state.view, 'chat');
+});
+
 test('the accueil is a new conversation in the project in hand, from any view (16/11)', async () => {
   const app = await read('app.js'),
     source = app.slice(app.indexOf('function goHome('), app.indexOf('// (0.6.588) Asked by the window of Moodix'));

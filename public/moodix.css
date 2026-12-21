@@ -28970,8 +28970,8 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
 }
 
 /* ═════════ (21/12, les onglets en haut, étape 1) La barre de la fenêtre, dessinée par la page ═════════
-   (maquette-onglets, .titre) 40 px, fond #0b0b0a, un liseré ivoire à 5 % ; de gauche à droite : la roue, le dossier,
-   les Archives (onglet épinglé) ; les onglets ; « + » ; le bouton Chat · Studio ; Réduire · Agrandir · Fermer (dans
+   (maquette-onglets, .titre) 40 px, fond #0b0b0a, un liseré ivoire à 5 % ; de gauche à droite : la roue, les
+   Archives (onglet épinglé), le dossier ; les onglets ; « + » ; le bouton Chat · Studio ; Réduire · Agrandir · Fermer (dans
    la fenêtre de Moodix seulement, fenetre.mjs). Tout le vide déplace la fenêtre. Plus de barre de l'appli : la page
    commence dessous. Dans un navigateur, la même barre, sans les boutons de la fenêtre. */
 .window-bar {
@@ -29226,7 +29226,8 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
   width: 15px;
   height: 15px;
 }
-/* Le bouton Chat · Studio : un seul bouton, la face où l'on peut aller ; l'icône, 7 px, le mot. Pas de boîte. */
+/* Le bouton Chat · Studio : un seul bouton, la face où l'on peut aller (dans les Archives, celle qu'il disait avant
+   elles) ; l'icône, 7 px, le mot. Pas de boîte. */
 .bar-faces {
   position: relative;
   display: flex;
@@ -29265,7 +29266,7 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
   color: #ece6dd;
 }
 .bar-face[aria-current='page'],
-body[data-view='library'] #chat-open {
+.bar-face[data-left='true'] {
   display: none;
 }
 /* Réduire · Agrandir · Fermer : dans la fenêtre de Moodix seulement, au dessin et à la place de ceux de la barre de

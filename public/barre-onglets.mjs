@@ -34,7 +34,8 @@ export function bulleDe(onglet, nom, projets = []) {
 /**
  * `ouvrir(id)` : la page montre la conversation `id` ; `commencer(projet)` : une nouvelle dans `projet` ; tous deux
  * dans la face où l'on est, et rendent ce que la page fait (une promesse : finie, elle y est, ou n'a pas pu y aller). `libre()` : faux tant que la page est tenue (un enregistrement, Moodix AI qui règle le
- * Studio) : un clic attend alors, comme ailleurs dans la barre.
+ * Studio) : un clic attend alors, comme ailleurs dans la barre. `revenir()` : l'onglet ouvert choisi, la page y revient
+ * depuis les Archives.
  */
 export function setupTabs({
   $,
@@ -42,6 +43,7 @@ export function setupTabs({
   node,
   ouvrir,
   commencer,
+  revenir = () => {},
   libre = () => true,
   vignette = () => '',
   stockage = globalThis.localStorage,
@@ -94,13 +96,13 @@ export function setupTabs({
    * quittée ne reprend pas d'onglet ; arrivée (ou restée où elle était), les onglets suivent la page.
    */
   let enRoute = null;
-  /** Va à l'onglet de `cible` dans la page : sa conversation, ou une nouvelle dans son projet. */
-  function montrer(cible) {
+  /** Va à l'onglet de `cible` dans la page : sa conversation, ou une nouvelle dans son projet (`neuf` : demandée par « + »). */
+  function montrer(cible, neuf = false) {
     enregistrer();
     dessiner();
     const route = (enRoute = { id: cible.id ?? null });
     Promise.resolve()
-      .then(() => (cible.id ? ouvrir(cible.id) : commencer(cible.projet)))
+      .then(() => (cible.id ? ouvrir(cible.id) : commencer(cible.projet, neuf)))
       .catch(() => {})
       .finally(() => {
         if (enRoute !== route) return;
@@ -109,7 +111,8 @@ export function setupTabs({
       });
   }
   function choisir(cle) {
-    if (!libre() || cle === etat.ouvert) return;
+    if (cle === etat.ouvert) return revenir();
+    if (!libre()) return;
     etat = aller(etat, cle);
     montrer(ouvert(etat));
   }
@@ -128,7 +131,7 @@ export function setupTabs({
   plus.onclick = () => {
     if (!libre()) return;
     etat = nouvelle(etat);
-    montrer(ouvert(etat));
+    montrer(ouvert(etat), true);
   };
 
   /**
@@ -290,7 +293,7 @@ export function setupTabs({
     nouvel(projet) {
       if (!libre()) return;
       etat = projet ? nouvelle(etat, projet) : nouvelle(etat);
-      montrer(ouvert(etat));
+      montrer(ouvert(etat), true);
     },
     /** Ce qui sort d'une conversation, comme dans son onglet (le panneau des projets). */
     sortieDe: id => sortir({ id }),

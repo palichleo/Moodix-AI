@@ -1570,6 +1570,15 @@ try {
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: name, code, windowsVirtualKeyCode: keyCode, modifiers });
   };
   const click = selector => js(`(() => { const element = document.querySelector(${JSON.stringify(selector)}); if (!element) return false; element.click(); return true; })()`);
+  // (21/12) The Archives opened, their takes read again: from the Archives themselves, their icon leads back first to the
+  // face left for them.
+  const openArchives = async () => {
+    if (await js(`document.body.dataset.view === 'library' && !document.documentElement.dataset.viewMove`)) {
+      await click('#library-open');
+      await until(() => js(`document.body.dataset.view !== 'library' && !document.documentElement.dataset.viewMove`), 3000);
+    }
+    return click('#library-open');
+  };
   /**
    * (0.6.452) A click of a person at the middle of an element, which the browser counts as one (the sound of the
    * dictation is allowed by it); false when the element is not in sight, or something else is over its middle.
@@ -2872,7 +2881,7 @@ try {
       js(`${card()}.querySelector('video').paused === true && !${card()}.querySelector('video').controls`), { within: 5000 });
     // (0.6.568) A click anywhere on the card of a clip leads to the Studio, its take on the screen.
     await run('clip : un clic sur sa carte mène au Studio', () => js(`${receipts}[0].querySelector('.card-text').click()`), view('studio'), { within: 3000 });
-    await run('Archives : clips', () => click('#library-open'), () =>
+    await run('Archives : clips', () => openArchives(), () =>
       js(`document.querySelectorAll('#library-view .library-tile[data-media="video"]').length === 2 && ![...document.querySelectorAll('#library-view video')].some(video => video.controls)`), { within: 2000 });
     // (0.6.830, « je ne veux plus ça en bas à gauche ») A clip in the sheet: no « ▶ 05.04 S » at its foot; its length
     // is in its fiche. (0.6.923, maquette « les boutons d'une prise ») The full pictogram of a clip before its number.
@@ -3193,7 +3202,7 @@ try {
     let characterWrong = [];
     await run(
       'Archives : la vignette d’un personnage porte son pictogramme devant son numéro, comme dans le Studio (0.6.923)',
-      () => click('#library-open'),
+      () => openArchives(),
       async () => {
         const seen = JSON.parse(await js(kindsSeen('#library-grid .library-tile[data-cast="character"]'))),
           veiled = await js(`[...document.querySelectorAll('#library-grid .library-tile[data-cast] .library-pick img')].some(picture => Number(getComputedStyle(picture).opacity) !== 1)`);
@@ -3355,7 +3364,7 @@ try {
     let objectWrong = [];
     await run(
       'Archives : un objet 3D, sa miniature faite de son image, son pictogramme devant son numéro',
-      () => click('#library-open'),
+      () => openArchives(),
       async () => {
         const shown = await js(`(() => {
           const tile = document.querySelector('#library-view .library-tile[data-media="object"]'),
@@ -3387,7 +3396,7 @@ try {
     await run('Archives : filtre 3D', () => click(three), () =>
       js(`document.querySelector('${three}').getAttribute('aria-checked') === 'true'`), { soon: true });
     await run('Chat depuis les Archives (objet 3D)', () => click('#chat-open'), view('chat'), { soon: true });
-    await run('Retour dans les Archives avec la recherche et le filtre', () => click('#library-open'), () =>
+    await run('Retour dans les Archives avec la recherche et le filtre', () => openArchives(), () =>
       js(`document.body.dataset.view === 'library' && document.getElementById('library-search').value === '2 trellis' &&
         document.querySelector('${three}').getAttribute('aria-checked') === 'true'`));
     // Every filter back (« Tout remettre »).
@@ -3509,7 +3518,7 @@ try {
     await run(
       'Archives : 400 prises de plus, seules les rangées proches dans la page',
       async () => {
-        if (!(await click('#library-open'))) return false;
+        if (!(await openArchives())) return false;
         await wait(300);
         // Every project, every kind, no search: (0.6.625) « Tout remettre » when a filter is on.
         await click('#library-reset:not([hidden])');
@@ -4825,7 +4834,7 @@ try {
       async () => {
         await click('#chat-open');
         await wait(300);
-        await click('#library-open');
+        await openArchives();
         await wait(300);
         if ((await seeAvis()).lit !== 'favorite') return false;
         return click('#library-reset');
@@ -5045,7 +5054,7 @@ try {
     if (zoomedSeen) problems.push([step, 'état', 'la piste zoomée : ' + zoomedSeen]);
     // The page as the steps after expect it: the project it had, in the Archives.
     await project(before);
-    await click('#library-open');
+    await openArchives();
     await until(() => js(`document.body.dataset.view === 'library'`), 3000);
   }
   /**
@@ -5288,7 +5297,7 @@ try {
       async () => {
         await screen(1280, 720);
         await wait(200);
-        if (!(await click('#library-open'))) return false;
+        if (!(await openArchives())) return false;
         await wait(300);
         await click('#library-reset:not([hidden])');
         // The newest take of all: at the top of the sheet, once it is laid out there.
@@ -5609,7 +5618,7 @@ try {
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
     /** Opens the window on take `id` from the Archives (its tile at the head of the sheet). */
     const openTile = async id => {
-      if (!(await click('#library-open'))) return false;
+      if (!(await openArchives())) return false;
       await wait(300);
       await click('#library-reset:not([hidden])');
       await js(`document.querySelector('#library-view > .library-creations').scrollTop = 0`);
@@ -6986,7 +6995,7 @@ try {
       'Archives : la file en pause dans la fenêtre, son « Reprendre · 2 », la demande suivante partie',
       async () => {
         await sized(1440, 900);
-        if (!(await click('#library-open'))) return false;
+        if (!(await openArchives())) return false;
         const shown = `document.querySelector('.work-mini:not([hidden]) .work-mini-resume')?.textContent`;
         if ((await until(async () => (await js(shown)) === 'Reprendre · 2', 3000)) === false) return false;
         return tap('.work-mini .work-mini-resume');
@@ -7231,13 +7240,15 @@ try {
         pill = document.querySelector('#top-agent .conv-corner > .conv-pill#agent-open');
       let wrong = '';
       if (bar.top !== 0 || bar.height !== 40 || Math.abs(bar.width - innerWidth) > 0.5) wrong = 'la barre n’est pas en haut, sur 40 px';
+      else if (icons.map(icon => icon.id).join() !== 'settings-open,library-open,thread-pill')
+        wrong = 'les icônes ne sont pas dans l’ordre Paramètres, Archives, dossier';
       else if (cases.length !== 3 || cases.some(c => c.width !== 32 || c.height !== 30 || Math.abs(c.top + 15 - 20) > 0.5))
         wrong = 'les trois icônes ne sont pas dans des cases de 32 × 30';
       else if (cases[0].left !== 12 || cases[1].left - cases[0].right !== 2 || cases[2].left - cases[1].right !== 2)
         wrong = 'les cases ne sont pas à 12 px du bord et à 2 px l’une de l’autre';
       else if (inks.some((ink, i) => ink.width !== 16 || ink.height !== 16 || ink.left - cases[i].left !== 8))
         wrong = 'les icônes ne font pas 16 px au milieu de leur case';
-      else if (tabs.left - cases[2].right !== 12) wrong = 'les onglets ne sont pas à 12 px des Archives';
+      else if (tabs.left - cases[2].right !== 12) wrong = 'les onglets ne sont pas à 12 px du dossier';
       else if (faces.length !== 1) wrong = faces.length + ' faces montrées au lieu d’une';
       else if (Math.abs(box(faces[0]).height - 30) > 0.5 || box(faces[0]).left - tabs.right !== 12)
         wrong = 'Chat · Studio n’est pas à 12 px des onglets';
@@ -7301,8 +7312,8 @@ try {
               seen[name] = await js(CORNER);
               if (seen[name].wrong) wrong.push(`${name === 'studio' ? 'Studio' : 'Archives'}, ${where} : ${seen[name].wrong}`);
             }
-            // The face where one can go: the Chat from the Studio; the Studio from the Archives.
-            if (seen.studio.face !== 'Chat' || seen.library.face !== 'Studio')
+            // The face where one can go: the Chat from the Studio; in the Archives, the word it had.
+            if (seen.studio.face !== 'Chat' || seen.library.face !== 'Chat')
               wrong.push(`${where} : le bouton dit « ${seen.studio.face} » dans le Studio et « ${seen.library.face} » dans les Archives`);
             if (seen.studio.at !== seen.library.at)
               wrong.push(`${where} : la barre change du Studio (${seen.studio.at}) aux Archives (${seen.library.at})`);
@@ -7311,7 +7322,8 @@ try {
               return [box.top, innerHeight - box.bottom].map(Math.round); })()`);
             if (filters[0] < 40 || filters[0] > 60 || filters[1] < 0)
               wrong.push(`Archives, ${where} : le panneau des filtres à ${filters[0]} px du haut, ${filters[1]} px du bas`);
-            await tap('#studio-open');
+            // Their icon again: back to the Studio, left for them.
+            await tap('#library-open');
             await arrived('studio');
           }
         await js(`(() => { const root = document.documentElement;
@@ -7441,6 +7453,73 @@ try {
             return seen.count === ${before.count} && seen.open === ${before.open} && seen.title === ${JSON.stringify(before.title)} ? seen : false; })()`), 4000);
           if (!closed) wrong.push('× sur l’onglet neuf ne l’a pas fermé sans toucher à l’onglet ouvert');
         }
+        for (const what of wrong) problems.push([step, 'état', what]);
+        return wrong.length === 0;
+      },
+    );
+    // (21/12, Léo : « on doit pouvoir recliquer sur l'icône pour revenir là où on était avant ») In the Archives, the
+    // button Chat · Studio keeps the word it had and leads there; their icon, whose bubble says so, leads back to the
+    // face left for them; a tab pressed there, the open one too, opens in that face, never through the other.
+    await run(
+      'Archives : l’icône ramène à la face d’où l’on vient, le bouton mène à l’autre, un onglet s’ouvre dans celle d’avant',
+      () => true,
+      async () => {
+        const wrong = [],
+          names = { chat: 'Chat', studio: 'Studio' },
+          // From `face` to the Archives, by the mouse: the word of the button and the bubble of the icon.
+          leave = async face => {
+            await tap('#library-open');
+            if (!(await arrived('library'))) return wrong.push(`les Archives ne s’ouvrent pas depuis le ${names[face]}`);
+            const said = await js(`(() => { const icon = document.getElementById('library-open');
+              return { word: [...document.querySelectorAll('.bar-face')].filter(f => f.getClientRects().length).map(f => f.textContent.trim()).join(),
+                tip: icon.dataset.tip || icon.title }; })()`),
+              other = face === 'chat' ? 'Studio' : 'Chat';
+            if (said.word !== other || said.tip !== 'Revenir au ' + names[face])
+              wrong.push(`depuis le ${names[face]}, le bouton dit « ${said.word} » et l’icône « ${said.tip} »`);
+          },
+          reach = async (press, face, what) => {
+            await tap(press);
+            if (!(await arrived(face))) wrong.push(`${what} ne mène pas au ${names[face]}`);
+          };
+        await click('#studio-open');
+        await arrived('studio');
+        await leave('studio');
+        await reach('#library-open', 'studio', 'l’icône des Archives, venu du Studio,');
+        await leave('studio');
+        await reach('.bar-face#chat-open', 'chat', 'le bouton « Chat » des Archives');
+        await leave('chat');
+        await reach('#library-open', 'chat', 'l’icône des Archives, venu du Chat,');
+        await leave('chat');
+        await reach('#tab-open', 'chat', 'l’onglet ouvert, venu du Chat,');
+        await leave('chat');
+        await reach('#studio-open', 'studio', 'le bouton « Studio » des Archives');
+        await leave('studio');
+        await reach('#tab-open', 'studio', 'l’onglet ouvert, venu du Studio,');
+        const tip = await js(`(() => { const icon = document.getElementById('library-open'); return icon.dataset.tip || icon.title; })()`);
+        if (tip !== 'Archives') wrong.push('hors des Archives, leur icône dit « ' + tip + ' »');
+        // Another tab, from the Archives: its conversation, in the Studio, the Chat never shown on the way.
+        const before = await js(TABS);
+        await tap('#tab-new');
+        const added = await until(() => js(`(() => { const seen = ${TABS};
+          return seen.open === seen.count - 1 && seen.count > ${before.count} ? seen : false; })()`), 4000);
+        if (!added) wrong.push('« + » n’a pas ouvert d’onglet');
+        else {
+          await until(() => js(`!document.querySelector('#bar-tabs button:disabled')`), 4000);
+          await leave('studio');
+          await js(`(() => { const seen = window.__faces = [];
+            (window.__facesSeen = new MutationObserver(() => seen.push(document.body.dataset.view))).observe(document.body, { attributes: true, attributeFilter: ['data-view'] });
+            return true; })()`);
+          await tap(`#bar-tabs .bar-tab:nth-child(${before.open + 1}) .bar-tab-main`);
+          const back = await until(() => js(`(() => { const seen = ${TABS};
+            return seen.open === ${before.open} && seen.view === 'studio' && seen.title === ${JSON.stringify(before.title)} ? seen : false; })()`), 6000);
+          if (!back) wrong.push(`un autre onglet, depuis les Archives, n’a pas ouvert « ${before.title} » dans le Studio`);
+          const faces = await js(`(() => { window.__facesSeen.disconnect(); return window.__faces.join(); })()`);
+          if (faces.includes('chat')) wrong.push('le Chat est passé à l’écran entre les Archives et le Studio');
+          await until(() => js(`!document.querySelector('#bar-tabs button:disabled')`), 4000);
+          await js(`[...document.querySelectorAll('#bar-tabs .bar-tab')].at(-1).querySelector('.bar-tab-close').click()`);
+          await until(() => js(`${TABS}.count === ${before.count}`), 4000);
+        }
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 640, y: 400 });
         for (const what of wrong) problems.push([step, 'état', what]);
         return wrong.length === 0;
       },
@@ -8025,7 +8104,7 @@ try {
       'Archives : la prise regardée dans le Studio suit sous son voile, « Écrivez à Moodix AI… », la lumière de la salle',
       async () => {
         studioCorner = await js(CORNER);
-        if (!(await click('#library-open'))) return false;
+        if (!(await openArchives())) return false;
         await arrived('library');
         return click('#agent-open');
       },
@@ -8098,7 +8177,7 @@ try {
           return !frame ? 'absente' : frame.classList.contains('is-before') ? 'encore sous son voile' : /^Vous regardez /.test(said) ? '' : 'en couleurs, sa bulle « ' + said + ' »';
         })()`);
         if (back) wrong.push('Studio, au retour : l’image ' + back);
-        await click('#library-open');
+        await openArchives();
         await arrived('library');
         for (const what of wrong) problems.push([step, 'état', what]);
         return wrong.length === 0;
@@ -8595,7 +8674,7 @@ try {
       async () => {
         await seed('');
         await viewport(1280, 380);
-        await click('#library-open');
+        await openArchives();
         // Les vignettes de la visite précédente peuvent encore être là pendant le changement de vue.
         return until(() => js(`(() => {
           const sheet = document.querySelector('#library-view > .library-creations');
@@ -11555,7 +11634,7 @@ try {
   // project in PROJETS (the line above the sheet names it); the logo opens a conversation in it.
   // (0.6.604, l'atelier, étape 4) The bobine made in the steps before is put in the Archives by itself: they are not empty
   // any more here, its card is there.
-  await run('Archives', () => click('#library-open'), () =>
+  await run('Archives', () => openArchives(), () =>
     js(`document.body.dataset.view === 'library' && document.getElementById('library-open').getAttribute('aria-current') === 'page'
       && !!document.querySelector('#library-view > .library-filters #library-search')
       && (!document.getElementById('library-empty').hidden
@@ -12677,7 +12756,7 @@ try {
   }, panelClosed, { soon: true });
   await size(900);
   await wait(400);
-  await run('Archives à 900 px', () => click('#library-open'), view('library'), { soon: true });
+  await run('Archives à 900 px', () => openArchives(), view('library'), { soon: true });
   await run('Chat à 900 px', () => click('#chat-open'), view('chat'), { soon: true });
   await size(1280);
   await clips();
