@@ -10,6 +10,8 @@
 //! - `refuseCarte` : avec des couches sur la carte, il dit que la mémoire de la carte manque et s'arrête ;
 //! - `couches` : le nombre de couches du modèle ; il dit en chargeant combien il en met sur la carte, comme
 //!   llama.cpp (« load_tensors: offloaded 20/33 layers to GPU ») ;
+//! - `lit` : faux, son `llama-tokenize` (le même programme sous ce nom) ne lit pas le modèle (« unknown model
+//!   architecture ») ; `appareils` : les cartes que `--list-devices` liste (une fausse carte sinon ; `[]` : aucune) ;
 //! - `texte` : ce que la dictée écrit (« Un chat roux  sur un toit. » sinon), `delai` : après combien de ms.
 //!
 //! À une réponse demandée, il répond en flux ; « lent » ne finit jamais, « plante » s'arrête au milieu (code 3).
@@ -32,7 +34,14 @@ pub fn est_le_faux() -> bool {
     std::env::current_exe()
         .ok()
         .and_then(|chemin| chemin.file_stem().map(|nom| nom.to_string_lossy().into_owned()))
-        .is_some_and(|nom| nom == "llama-server")
+        .is_some_and(|nom| nom == "llama-server" || nom == "llama-tokenize")
+}
+
+fn nom_du_programme() -> String {
+    std::env::current_exe()
+        .ok()
+        .and_then(|chemin| chemin.file_stem().map(|nom| nom.to_string_lossy().into_owned()))
+        .unwrap_or_default()
 }
 
 fn reglage() -> (PathBuf, Value) {
@@ -45,6 +54,31 @@ fn reglage() -> (PathBuf, Value) {
 pub fn principal() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let (_, reglage) = reglage();
+    if nom_du_programme() == "llama-tokenize" {
+        if reglage["lit"] == false {
+            eprintln!("llama_model_load: error loading model: unknown model architecture: 'faux_moe'");
+            std::process::exit(1);
+        }
+        println!("[1, 2]");
+        std::process::exit(0);
+    }
+    if args.first().map(String::as_str) == Some("--list-devices") {
+        let defaut = json!(["CUDA0: Fausse carte (12288 MiB, 11000 MiB free)"]);
+        let appareils = reglage
+            .get("appareils")
+            .unwrap_or(&defaut)
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        println!("Available devices:");
+        if appareils.is_empty() {
+            println!("  (none)");
+        }
+        for appareil in appareils {
+            println!("  {}", appareil.as_str().unwrap_or_default());
+        }
+        std::process::exit(0);
+    }
     if args.first().map(String::as_str) == Some("--version") {
         std::thread::sleep(Duration::from_millis(reglage["versionDelai"].as_u64().unwrap_or(0)));
         // Comme llama-server le dit, sur sa sortie d'erreur.

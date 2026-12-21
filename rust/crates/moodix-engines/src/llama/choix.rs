@@ -1,0 +1,243 @@
+//! Le llama.cpp qui lance le modèle de chat, choisi avant chaque lancement d'après ce que chaque moteur installé dit
+//! de lui-même sur cette machine (sonde.rs), jamais d'après le nom d'un modèle ou d'une carte :
+//!
+//! 1. le moteur réglé ouvre-t-il ce modèle ? Voit-il une carte, quand le modèle est prévu pour elle ? Un build CUDA de
+//!    Moodix à qui manquent ses bibliothèques (cudart, cuBLAS) est d'abord complété par Moodix (`Completer` : celles
+//!    que la page officielle de sa version publie, téléchargées et vérifiées), en le disant pendant le chargement ;
+//! 2. sinon, un autre build installé par Moodix qui le peut, du plus récent au plus ancien :
+//!    - le moteur réglé est un build de Moodix (« llama.cpp de Moodix AI ») : le modèle est lancé avec l'autre, et
+//!      c'est dit (le réglage ne change pas) ;
+//!    - c'est le llama-server de l'utilisateur (« Localiser le mien ») : son choix reste ; le lancement est refusé, en
+//!      nommant le build qui le peut ;
+//! 3. aucun : refusé, avec la raison. Un modèle prévu pour la carte n'est jamais lancé en silence sur le processeur.
+//!
+//! Ce qu'un moteur ne peut pas dire (pas de `llama-tokenize`, pas de `--list-devices`) ne l'écarte pas : il est lancé
+//! comme avant.
+
+use std::path::{Path, PathBuf};
+
+use futures_util::future::BoxFuture;
+use moodix_core::{Code, Probleme};
+
+use super::environnement::Variables;
+use super::sonde::Ouverture;
+use crate::builds::{Build, Genres, builds_dans};
+
+/// Ce que les moteurs disent d'eux-mêmes (sonde.rs ; remplacé dans les essais).
+pub trait Sondes: Send + Sync {
+    /// `architecture` : celle que l'en-tête du modèle déclare.
+    fn ouvre<'a>(
+        &'a self,
+        moteur: &'a Path,
+        modele: &'a Path,
+        architecture: Option<&'a str>,
+        variables: &'a Variables,
+    ) -> BoxFuture<'a, Ouverture>;
+    fn appareils<'a>(&'a self, moteur: &'a Path, variables: &'a Variables) -> BoxFuture<'a, Option<Vec<String>>>;
+}
+
+/// Les vrais moteurs.
+pub struct Systeme;
+
+impl Sondes for Systeme {
+    fn ouvre<'a>(
+        &'a self,
+        moteur: &'a Path,
+        modele: &'a Path,
+        architecture: Option<&'a str>,
+        variables: &'a Variables,
+    ) -> BoxFuture<'a, Ouverture> {
+        Box::pin(super::sonde::ouvre(moteur, modele, architecture, variables))
+    }
+
+    fn appareils<'a>(&'a self, moteur: &'a Path, variables: &'a Variables) -> BoxFuture<'a, Option<Vec<String>>> {
+        Box::pin(super::sonde::appareils(moteur, variables))
+    }
+}
+
+/// Ce que le choix demande.
+pub struct Demande<'a> {
+    /// Le moteur réglé.
+    pub moteur: &'a Path,
+    /// Le fichier que llama.cpp lit (le premier morceau d'un modèle coupé).
+    pub modele: &'a Path,
+    /// L'architecture que son en-tête déclare.
+    pub architecture: Option<&'a str>,
+    /// Où Moodix installe ses builds.
+    pub racine: &'a Path,
+    /// Le modèle est prévu pour la carte : des couches y vont, et l'ordinateur en a une.
+    pub carte: bool,
+    /// L'environnement d'un moteur (environnement.rs).
+    pub variables: &'a (dyn Fn(&Path) -> Variables + Send + Sync),
+    /// Complète un build de Moodix à qui manquent ses bibliothèques de carte ; rien : personne ne le peut ici.
+    pub completer: Option<&'a super::Completer>,
+    /// Dit à l'utilisateur ce qui se fait pendant une attente (un téléchargement).
+    pub annoncer: &'a (dyn Fn(&str) + Send + Sync),
+}
+
+/// Le moteur choisi, et ce qui en est dit.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Choisi {
+    pub moteur: PathBuf,
+    pub variables: Variables,
+    /// Les lignes du journal du moteur.
+    pub dits: Vec<String>,
+    /// Ce que l'utilisateur voit pendant le chargement (un autre build que celui réglé).
+    pub avis: Option<String>,
+}
+
+/// Pourquoi un moteur ne convient pas, en mots, à placer après son nom.
+#[derive(Debug, Clone, PartialEq)]
+enum Ecart {
+    /// Il ne lit pas le modèle : ce qui lui manque (« architecture « nemochonk » »).
+    Lit(String),
+    /// Il ne voit aucune carte : pourquoi.
+    Carte(String),
+}
+
+impl Ecart {
+    fn pourquoi(&self) -> String {
+        match self {
+            Ecart::Lit(raison) => Probleme::new(Code::MoteurNeLitPas).avec("raison", raison).texte(),
+            Ecart::Carte(pourquoi) => pourquoi.clone(),
+        }
+    }
+}
+
+/// Le build de Moodix où est `moteur` (son dossier `b<numéro>-<genre>` juste sous `racine`) : son numéro, son genre,
+/// son dossier.
+fn build_de(moteur: &Path, racine: &Path) -> Option<(String, String, PathBuf)> {
+    let reste = moteur.strip_prefix(racine).ok()?;
+    let dossier = reste.components().next()?.as_os_str().to_string_lossy().into_owned();
+    let (numero, genre) = dossier.strip_prefix(['b', 'B'])?.split_once('-')?;
+    (!numero.is_empty() && numero.bytes().all(|o| o.is_ascii_digit()) && !genre.is_empty())
+        .then(|| (format!("b{numero}"), genre.to_string(), racine.join(&dossier)))
+}
+
+/// Le nom d'un moteur dans une phrase : son build (`b13465`), sinon son chemin.
+fn nom(moteur: &Path, racine: &Path) -> String {
+    build_de(moteur, racine).map_or_else(|| moteur.display().to_string(), |(tag, _, _)| tag)
+}
+
+/// La version de CUDA d'un genre (`cuda-13.5` : « CUDA 13.5 »).
+fn cuda(genre: &str) -> String {
+    genre.to_ascii_uppercase().replacen('-', " ", 1)
+}
+
+/// Le moteur convient-il ? Ses variables et ce qui en est dit.
+async fn essayer(sondes: &dyn Sondes, demande: &Demande<'_>, moteur: &Path) -> Result<(Variables, Vec<String>), Ecart> {
+    let variables = (demande.variables)(moteur);
+    if let Ouverture::Non(raison) = sondes
+        .ouvre(moteur, demande.modele, demande.architecture, &variables)
+        .await
+    {
+        return Err(Ecart::Lit(raison));
+    }
+    if !demande.carte {
+        return Ok((variables, Vec::new()));
+    }
+    // Personne ne peut le dire (Some(vide) seulement : il a répondu, sans carte).
+    if !sondes
+        .appareils(moteur, &variables)
+        .await
+        .is_some_and(|vus| vus.is_empty())
+    {
+        return Ok((variables, Vec::new()));
+    }
+    // Un build CUDA de Moodix sans ses bibliothèques : complété, puis demandé de nouveau.
+    let incomplet = build_de(moteur, demande.racine)
+        .filter(|(_, genre, _)| genre.to_ascii_lowercase().starts_with("cuda-"))
+        .filter(|_| !moodix_machine::affectation::bibliotheques_cuda(moteur));
+    let Some((tag, genre, _)) = incomplet else {
+        return Err(Ecart::Carte(Probleme::new(Code::MoteurSansCarte).texte()));
+    };
+    let manquent = || {
+        Probleme::new(Code::MoteurSansCarteBibliotheques)
+            .avec("genre", cuda(&genre))
+            .texte()
+    };
+    let Some(completer) = demande.completer else {
+        return Err(Ecart::Carte(manquent()));
+    };
+    (demande.annoncer)(
+        &Probleme::new(Code::MoteurBibliothequesEnTelechargement)
+            .avec("choisi", &tag)
+            .avec("genre", cuda(&genre))
+            .texte(),
+    );
+    if let Err(probleme) = completer(moteur.to_path_buf(), demande.moteur.to_string_lossy().into_owned()).await {
+        return Err(Ecart::Carte(format!(
+            "{} ({})",
+            manquent(),
+            probleme.texte().trim_end_matches('.')
+        )));
+    }
+    if sondes
+        .appareils(moteur, &variables)
+        .await
+        .is_some_and(|vus| vus.is_empty())
+    {
+        return Err(Ecart::Carte(Probleme::new(Code::MoteurSansCarte).texte()));
+    }
+    let dit = Probleme::new(Code::MoteurBibliothequesTelechargees)
+        .avec("choisi", &tag)
+        .avec("genre", cuda(&genre))
+        .texte();
+    Ok((variables, vec![dit]))
+}
+
+/// Le moteur qui lance le modèle, ou pourquoi aucun ne le peut.
+pub async fn choisir(sondes: &dyn Sondes, demande: &Demande<'_>) -> Result<Choisi, Probleme> {
+    let ecart = match essayer(sondes, demande, demande.moteur).await {
+        Ok((variables, dits)) => {
+            return Ok(Choisi {
+                moteur: demande.moteur.to_path_buf(),
+                variables,
+                dits,
+                avis: None,
+            });
+        }
+        Err(ecart) => ecart,
+    };
+    let choisi = nom(demande.moteur, demande.racine);
+    let a_nous = build_de(demande.moteur, demande.racine).is_some();
+    let autres: Vec<Build> = builds_dans(demande.racine, Genres::Tous)
+        .into_iter()
+        .filter(|build| build.chemin != demande.moteur)
+        .collect();
+    for autre in autres {
+        let Ok((variables, mut dits)) = essayer(sondes, demande, &autre.chemin).await else {
+            continue;
+        };
+        if !a_nous {
+            return Err(Probleme::new(Code::MoteurLeVotre)
+                .avec("pourquoi", ecart.pourquoi())
+                .avec("autre", &autre.tag)
+                .avec("chemin", autre.chemin.display()));
+        }
+        let avis = Probleme::new(Code::MoteurAutreBuild)
+            .avec("choisi", &choisi)
+            .avec("pourquoi", ecart.pourquoi())
+            .avec("autre", &autre.tag)
+            .texte();
+        dits.insert(0, avis.clone());
+        return Ok(Choisi {
+            moteur: autre.chemin,
+            variables,
+            dits,
+            avis: Some(avis),
+        });
+    }
+    Err(match ecart {
+        // Le moteur ne lit pas le modèle, et aucun build installé non plus : en installer un plus récent.
+        Ecart::Lit(raison) => {
+            Probleme::new(Code::MoteurRefus).avec("raison", moodix_models::profils::modele_illisible_par(&raison))
+        }
+        Ecart::Carte(pourquoi) => Probleme::new(Code::MoteurPasSurLeProcesseur)
+            .avec("choisi", choisi)
+            .avec("pourquoi", pourquoi),
+    })
+}
+
+#[cfg(test)]
+mod essais;

@@ -32,6 +32,8 @@ pub enum Genres {
     Carte,
     /// Une carte, ou `metal`.
     CarteOuMetal,
+    /// Tous : les moteurs du chat qu'un modèle peut demander (choix.rs).
+    Tous,
 }
 
 impl Genres {
@@ -52,6 +54,7 @@ impl Genres {
             Genres::Metal => genre == "metal",
             Genres::Carte => carte(),
             Genres::CarteOuMetal => carte() || genre == "metal",
+            Genres::Tous => true,
         }
     }
 }
@@ -59,8 +62,16 @@ impl Genres {
 /// Le plus récent build de `racine` (`b<numéro>-<genre>`) dont le genre convient et qui a son programme ; à numéro
 /// égal, CUDA avant Vulkan.
 pub fn build_dans(racine: &Path, genres: Genres) -> Option<Build> {
-    let mut trouves: Vec<(u64, String, String)> = std::fs::read_dir(racine)
-        .ok()?
+    builds_dans(racine, genres).into_iter().next()
+}
+
+/// Les builds de `racine` dont le genre convient et qui ont leur programme, du plus récent au plus ancien ; à numéro
+/// égal, CUDA avant Vulkan.
+pub fn builds_dans(racine: &Path, genres: Genres) -> Vec<Build> {
+    let Ok(entrees) = std::fs::read_dir(racine) else {
+        return Vec::new();
+    };
+    let mut trouves: Vec<(u64, String, String)> = entrees
         .flatten()
         .filter(|entree| entree.file_type().is_ok_and(|genre| genre.is_dir()))
         .filter_map(|entree| {
@@ -76,13 +87,16 @@ pub fn build_dans(racine: &Path, genres: Genres) -> Option<Build> {
         .collect();
     let cuda = |genre: &str| genre.to_ascii_lowercase().starts_with("cuda");
     trouves.sort_by(|a, b| b.0.cmp(&a.0).then(cuda(&b.1).cmp(&cuda(&a.1))));
-    trouves.into_iter().find_map(|(numero, genre, nom)| {
-        serveur_dans(&racine.join(nom), nom_du_programme(), 3).map(|chemin| Build {
-            chemin,
-            tag: format!("b{numero}"),
-            genre,
+    trouves
+        .into_iter()
+        .filter_map(|(numero, genre, nom)| {
+            serveur_dans(&racine.join(nom), nom_du_programme(), 3).map(|chemin| Build {
+                chemin,
+                tag: format!("b{numero}"),
+                genre,
+            })
         })
-    })
+        .collect()
 }
 
 /// Les outils de l'installation des builds de la dictée : ceux du système, sur un ordinateur vu sans carte (le build
@@ -141,5 +155,13 @@ mod essais {
         assert_eq!(processeur.tag, "b12000");
         assert!(build_dans(racine.path(), Genres::Metal).is_none());
         assert!(build_dans(&racine.path().join("absent"), Genres::Carte).is_none());
+        let tous: Vec<String> = builds_dans(racine.path(), Genres::Tous)
+            .into_iter()
+            .map(|build| format!("{}-{}", build.tag, build.genre))
+            .collect();
+        assert_eq!(
+            tous,
+            ["b12774-cuda-13.5", "b12774-vulkan", "b12000-cpu", "b11000-cuda-12.4"]
+        );
     }
 }

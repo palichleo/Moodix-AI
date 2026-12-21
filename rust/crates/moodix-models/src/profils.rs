@@ -379,8 +379,16 @@ pub fn moteur_trop_ancien(architecture: Option<Architecture>, sortie_version: &s
     )
 }
 
-/// Ce que llama.cpp dit quand il ne connaît pas l'architecture d'un modèle, dit à l'utilisateur : quoi faire.
-pub fn modele_illisible(journal: &[String]) -> String {
+/// Ce qu'un llama.cpp ne connaît pas d'un modèle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Inconnu {
+    Architecture,
+    /// Son découpage du texte (« pre-tokenizer »).
+    Decoupage,
+}
+
+/// Ce que llama.cpp dit, en chargeant un modèle, ne pas connaître de lui, et son nom : la dernière ligne qui le dit.
+pub fn inconnu_du_moteur(journal: &[String]) -> Option<(Inconnu, String)> {
     static ARCHITECTURE: LazyLock<Option<Regex>> =
         LazyLock::new(|| Regex::new(r"(?i)unknown (?:model )?architecture:?\s*'?([A-Za-z0-9_.-]+)'?").ok());
     static DECOUPAGE: LazyLock<Option<Regex>> =
@@ -392,19 +400,25 @@ pub fn modele_illisible(journal: &[String]) -> String {
             .and_then(|trouve| trouve.get(1))
             .map(|nom| nom.as_str().to_string())
     };
-    for ligne in journal.iter().rev() {
-        if let Some(nom) = trouve(&ARCHITECTURE, ligne) {
-            return format!(
-                "Ce moteur llama.cpp ne sait pas lire ce modèle (architecture « {nom} »). Installez la version récente : {INSTALLER}."
-            );
-        }
-        if let Some(nom) = trouve(&DECOUPAGE, ligne) {
-            return format!(
-                "Ce moteur llama.cpp ne sait pas lire ce modèle (découpage du texte « {nom} »). Installez la version récente : {INSTALLER}."
-            );
-        }
+    journal.iter().rev().find_map(|ligne| {
+        trouve(&ARCHITECTURE, ligne)
+            .map(|nom| (Inconnu::Architecture, nom))
+            .or_else(|| trouve(&DECOUPAGE, ligne).map(|nom| (Inconnu::Decoupage, nom)))
+    })
+}
+
+/// Ce que llama.cpp dit quand il ne connaît pas l'architecture d'un modèle, dit à l'utilisateur : quoi faire.
+pub fn modele_illisible(journal: &[String]) -> String {
+    match inconnu_du_moteur(journal) {
+        Some((Inconnu::Architecture, nom)) => modele_illisible_par(&format!("architecture « {nom} »")),
+        Some((Inconnu::Decoupage, nom)) => modele_illisible_par(&format!("découpage du texte « {nom} »")),
+        None => String::new(),
     }
-    String::new()
+}
+
+/// La même phrase, pour ce qui manque au moteur déjà dit en mots (« architecture « nemochonk » »).
+pub fn modele_illisible_par(raison: &str) -> String {
+    format!("Ce moteur llama.cpp ne sait pas lire ce modèle ({raison}). Installez la version récente : {INSTALLER}.")
 }
 
 /// Une requête au modèle local telle que son profil la veut : `corps` tel quel, sans profil. Avec un : son mot

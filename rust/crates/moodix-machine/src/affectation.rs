@@ -79,6 +79,22 @@ pub fn build_cuda(chemin: &str, ggml_backend_path: Option<&str>) -> Option<bool>
     None
 }
 
+/// Les bibliothèques CUDA (cudart) sont-elles à côté du programme `serveur` ? Un build CUDA officiel les reçoit d'une
+/// archive à part (`cudart-llama-…`) ; sans elles, il ne voit aucune carte.
+pub fn bibliotheques_cuda(serveur: &std::path::Path) -> bool {
+    let Some(dossier) = serveur.parent() else {
+        return false;
+    };
+    std::fs::read_dir(dossier)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|entree| {
+            let nom = entree.file_name().to_string_lossy().to_ascii_lowercase();
+            nom.starts_with("cudart") || nom.starts_with("libcudart")
+        })
+}
+
 /// Ce avec quoi un processus de llama.cpp est lancé pour les ressources `prises` (une ligne de `placement`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Peripheriques {

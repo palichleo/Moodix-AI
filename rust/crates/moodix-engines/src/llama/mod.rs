@@ -8,7 +8,9 @@
 
 mod arguments;
 pub mod carte;
+pub mod choix;
 pub mod environnement;
+pub mod sonde;
 pub mod verifier;
 
 use std::collections::VecDeque;
@@ -84,6 +86,10 @@ impl Lancement {
     }
 }
 
+/// Complète un build de Moodix à qui manquent ses bibliothèques de carte (`Builds::completer`).
+/// Reçoit le build à compléter et le moteur réglé (qui reste celui du chat).
+pub type Completer = Arc<dyn Fn(PathBuf, String) -> BoxFuture<'static, Result<(), Probleme>> + Send + Sync>;
+
 /// Les cartes que ce llama-server reçoit, demandées à chaque démarrage (rien : lancé comme avant).
 pub type Cartes = Arc<dyn Fn() -> BoxFuture<'static, Option<Peripheriques>> + Send + Sync>;
 
@@ -97,6 +103,13 @@ pub struct Options {
     pub lire_memoire: LireMemoire,
     /// Dit à qui écoute que l'état a changé (le fil d'événements).
     pub avertir: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// Où Moodix installe les builds de llama.cpp du chat : le moteur est choisi parmi eux avant chaque lancement
+    /// (choix.rs). Rien pour la dictée et la voix, lancées avec le leur.
+    pub builds: Option<PathBuf>,
+    /// Ce que les moteurs disent d'eux-mêmes (remplacé dans les essais).
+    pub sondes: Arc<dyn choix::Sondes>,
+    /// Complète un build incomplet ; rien : un build incomplet est refusé, avec sa raison.
+    pub completer: Option<Completer>,
 }
 
 impl Options {
@@ -107,6 +120,9 @@ impl Options {
             lire_carte: carte::carte_systeme(),
             lire_memoire: carte::memoire_systeme(),
             avertir: None,
+            builds: None,
+            sondes: Arc::new(choix::Systeme),
+            completer: None,
         }
     }
 }
@@ -202,6 +218,8 @@ struct Contexte {
     profil: Option<Profil>,
     /// Les tenseurs d'après lesquels Moodix compte son placement (`profils::disposition_comptee`).
     compte: Option<Disposition>,
+    /// Ce qui est dit d'un moteur choisi à la place de celui réglé.
+    avis_moteur: Option<String>,
     projecteur: f64,
     /// Ce que pèsent ses fichiers : chaque morceau du modèle et le projecteur, en octets.
     fichiers: f64,
@@ -466,6 +484,49 @@ impl Moteur {
             .first()
             .cloned()
             .unwrap_or_else(|| PathBuf::from(&lancement.modele));
+        // Le llama.cpp qui ouvre ce modèle et voit la carte quand il est prévu pour elle (choix.rs).
+        let mut avis_moteur = None;
+        let mut choisies = None;
+        if let Some(racine) = &self.options.builds {
+            let couches = lancement.couches_gpu;
+            let variables = move |moteur: &Path| environnement::natif(moteur, couches, &lire_variable);
+            // Pendant un téléchargement des bibliothèques d'un build : dit dans le journal et sous le modèle.
+            let annoncer = |texte: &str| {
+                self.ecrire(texte);
+                self.verrou().avis = texte.to_string();
+                self.avertir();
+            };
+            let carte = couches > 0 && peripheriques.as_ref().is_some_and(|p| !p.cpu && !p.cards.is_empty());
+            let lu = premier.clone();
+            let architecture =
+                tokio::task::spawn_blocking(move || profils::entete(&lu).map(|entete| entete.architecture))
+                    .await
+                    .ok()
+                    .flatten();
+            let choisi = choix::choisir(
+                &*self.options.sondes,
+                &choix::Demande {
+                    moteur: Path::new(&lancement.moteur),
+                    modele: &premier,
+                    architecture: architecture.as_deref(),
+                    racine,
+                    carte,
+                    variables: &variables,
+                    completer: self.options.completer.as_ref(),
+                    annoncer: &annoncer,
+                },
+            )
+            .await?;
+            for dit in &choisi.dits {
+                self.ecrire(dit);
+            }
+            lancement.moteur = choisi.moteur.to_string_lossy().into_owned();
+            avis_moteur = choisi.avis;
+            choisies = Some(choisi.variables);
+        }
+        if arret.est_annulee() {
+            return Err(Probleme::new(Code::MoteurDemarrageInterrompu));
+        }
         let cache = self.options.cache.clone();
         let demande = lancement.contexte;
         let (prepare, profil, compte, dits) = tokio::task::spawn_blocking(move || {
@@ -494,7 +555,9 @@ impl Moteur {
         } else {
             0.0
         };
-        let mut variables = environnement::natif(Path::new(&lancement.moteur), lancement.couches_gpu, &lire_variable);
+        let mut variables = choisies.unwrap_or_else(|| {
+            environnement::natif(Path::new(&lancement.moteur), lancement.couches_gpu, &lire_variable)
+        });
         // Les couches et le contexte sont toujours donnés ici : l'ajustement de llama.cpp (« --fit », qui ne change
         // que ce qui n'est pas donné) n'a rien à faire, et mesurait la carte à chaque démarrage. Dit par sa
         // variable, qu'un build sans elle ignore ; celle de l'utilisateur reste.
@@ -539,6 +602,7 @@ impl Moteur {
             remplacement: prepare.remplacement,
             profil,
             compte,
+            avis_moteur,
             projecteur,
             fichiers,
             variables,
@@ -635,7 +699,12 @@ impl Moteur {
             self.ecrire(&format!("{nom} : {}.", placement.dit));
         }
         let cartes = contexte.peripheriques.as_ref().map(|p| p.cards.clone());
-        let avis = placement.avis.clone().unwrap_or_default();
+        let avis = [contexte.avis_moteur.clone(), placement.avis.clone()]
+            .into_iter()
+            .flatten()
+            .filter(|avis| !avis.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ");
         {
             let mut interieur = self.verrou();
             interieur.adresse = Some((port, cle));
@@ -657,8 +726,8 @@ impl Moteur {
             interieur.progression = None;
             interieur.entier_si_dit = None;
         }
-        if !avis.is_empty() {
-            self.ecrire(&avis);
+        if let Some(avis) = placement.avis.as_ref().filter(|avis| !avis.is_empty()) {
+            self.ecrire(avis);
         }
         let depuis = self.verrou().ecrites;
         let mut commande = Commande::new(&lancement.moteur).arguments(&args);

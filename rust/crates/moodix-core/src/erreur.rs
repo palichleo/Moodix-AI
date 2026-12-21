@@ -744,6 +744,17 @@ codes! {
     MoteurProjecteurIdentique => "moteur-projecteur-identique", 400;
     MoteurDemarrageInterrompu => "moteur-demarrage-interrompu", 400;
     MoteurRefus => "moteur-refus", 400;
+    MoteurArchitectureInconnue => "moteur-architecture-inconnue", 400;
+    MoteurDecoupageInconnu => "moteur-decoupage-inconnu", 400;
+    MoteurLectureEchouee => "moteur-lecture-echouee", 400;
+    MoteurNeLitPas => "moteur-ne-lit-pas", 400;
+    MoteurSansCarte => "moteur-sans-carte", 400;
+    MoteurSansCarteBibliotheques => "moteur-sans-carte-bibliotheques", 400;
+    MoteurAutreBuild => "moteur-autre-build", 400;
+    MoteurLeVotre => "moteur-le-votre", 400;
+    MoteurPasSurLeProcesseur => "moteur-pas-sur-le-processeur", 400;
+    MoteurBibliothequesEnTelechargement => "moteur-bibliotheques-en-telechargement", 200;
+    MoteurBibliothequesTelechargees => "moteur-bibliotheques-telechargees", 200;
     MoteurLancementImpossible => "moteur-lancement-impossible", 500;
     MoteurChargementTropLong => "moteur-chargement-trop-long", 500;
     MoteurMemoireManque => "moteur-memoire-manque", 500;

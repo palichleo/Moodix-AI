@@ -65,6 +65,12 @@ fn main() {
         ("sans_profil_la_memoire_de_la_carte_manque", || {
             sans_profil_la_memoire_de_la_carte_manque().boxed()
         }),
+        ("le_chat_choisit_un_build_qui_lit_le_modele", || {
+            le_chat_choisit_un_build_qui_lit_le_modele().boxed()
+        }),
+        ("un_build_sans_carte_n_est_pas_lance", || {
+            un_build_sans_carte_n_est_pas_lance().boxed()
+        }),
         ("deux_cartes_la_plus_libre_d_abord", || {
             deux_cartes_la_plus_libre_d_abord().boxed()
         }),
@@ -180,6 +186,9 @@ impl Lieu {
                 libre: 24.0 * GIO,
             }),
             avertir: None,
+            builds: None,
+            sondes: Arc::new(moodix_engines::llama::choix::Systeme),
+            completer: None,
         })
     }
 }
@@ -782,6 +791,122 @@ async fn sans_profil_la_memoire_de_la_carte_manque() {
     plus_rien(&lieu);
 }
 
+/// Les builds que Moodix installe (`engines/llama.cpp/b<numéro>-<genre>`), chacun avec le faux llama-server et son
+/// faux llama-tokenize, réglés par `reglage`.
+fn builds(nom: &str, liste: &[(&str, Value)]) -> (PathBuf, Vec<Lieu>) {
+    let racine = Path::new(env!("CARGO_TARGET_TMPDIR")).join("moteur");
+    std::fs::create_dir_all(&racine).unwrap();
+    let racine = tempfile::Builder::new().prefix(nom).tempdir_in(&racine).unwrap().keep();
+    let ici = std::env::current_exe().unwrap();
+    let exe = |nom: &str| {
+        if cfg!(windows) {
+            format!("{nom}.exe")
+        } else {
+            nom.to_string()
+        }
+    };
+    let lieux = liste
+        .iter()
+        .map(|(build, reglage)| {
+            let dossier = racine.join(build);
+            std::fs::create_dir_all(&dossier).unwrap();
+            for programme in ["llama-server", "llama-tokenize"] {
+                let chemin = dossier.join(exe(programme));
+                if std::fs::hard_link(&ici, &chemin).is_err() {
+                    std::fs::copy(&ici, &chemin).unwrap();
+                }
+            }
+            let mut reglage = reglage.clone();
+            reglage["journal"] = json!(dossier.join("lancements.jsonl"));
+            std::fs::write(dossier.join("llama-server.json"), reglage.to_string()).unwrap();
+            let modele = racine.join("modele.gguf");
+            std::fs::write(&modele, b"GGUF\x03\0\0\0").unwrap();
+            Lieu {
+                moteur: dossier.join(exe("llama-server")),
+                dossier,
+                modele,
+            }
+        })
+        .collect();
+    (racine, lieux)
+}
+
+/// Le moteur du chat, avec les builds de `racine` et une carte (un ordinateur d'une carte : rien n'est posé).
+fn moteur_du_chat(racine: &Path) -> Arc<Moteur> {
+    let une = Peripheriques {
+        cpu: false,
+        cards: vec![RTX4070.into()],
+        env: Vec::new(),
+        card: None,
+        several: false,
+    };
+    Moteur::new(Options {
+        cache: racine.join("model-cache"),
+        cartes: Some(Arc::new(move || {
+            let une = une.clone();
+            Box::pin(async move { Some(une) }) as BoxFuture<'static, _>
+        })),
+        lire_carte: Arc::new(|_| Box::pin(async { carte_de_12_go() })),
+        lire_memoire: Arc::new(|| Memoire {
+            totale: 32.0 * GIO,
+            libre: 24.0 * GIO,
+        }),
+        avertir: None,
+        builds: Some(racine.to_path_buf()),
+        sondes: Arc::new(moodix_engines::llama::choix::Systeme),
+        completer: None,
+    })
+}
+
+/// Le build réglé ne lit pas le modèle, un autre build installé le lit : le modèle est lancé avec l'autre, c'est dit
+/// pendant le chargement, et le réglage n'est pas touché.
+async fn le_chat_choisit_un_build_qui_lit_le_modele() {
+    let (racine, lieux) = builds(
+        "choix",
+        &[
+            ("b100-cuda-13.5", json!({ "lit": false })),
+            ("b200-cuda-13.5", json!({})),
+        ],
+    );
+    let moteur = moteur_du_chat(&racine);
+    let mut lancement = lieux[0].lancement();
+    lancement.couches_gpu = 999;
+    moteur.demarrer(lancement.clone()).await.unwrap();
+    pret(&moteur).await;
+    let avis = "llama.cpp b100 ne sait pas ouvrir ce modèle (architecture « faux_moe ») : le modèle est lancé avec \
+                llama.cpp b200, déjà installé.";
+    assert_eq!(moteur.etat().notice, avis);
+    assert!(moteur.journal().iter().any(|ligne| ligne == avis));
+    assert!(lieux[0].lancements().is_empty(), "le build réglé n'est pas lancé");
+    assert_eq!(lieux[1].lancements().len(), 1);
+    moteur.arreter().await;
+    assert_eq!(lancement.moteur, lieux[0].moteur.to_string_lossy());
+    plus_rien(&lieux[1]);
+}
+
+/// Un build CUDA qui ne voit aucune carte : le modèle prévu pour la carte n'est pas lancé sur le processeur, et la
+/// raison est dite ; choisi sur le processeur, il est lancé.
+async fn un_build_sans_carte_n_est_pas_lance() {
+    let (racine, lieux) = builds("sans-carte", &[("b200-cuda-13.5", json!({ "appareils": [] }))]);
+    let moteur = moteur_du_chat(&racine);
+    let mut lancement = lieux[0].lancement();
+    lancement.couches_gpu = 999;
+    let refus = moteur.demarrer(lancement.clone()).await.unwrap_err();
+    assert_eq!(
+        refus.texte(),
+        "llama.cpp b200 ne voit aucune carte graphique : ses bibliothèques CUDA 13.5 manquent dans son dossier. Le \
+         modèle n’est pas lancé sur le processeur sans votre accord : mettez llama.cpp à jour dans Paramètres › \
+         Application › Ordinateur et moteurs, ou choisissez « Processeur » pour le modèle de chat."
+    );
+    assert_eq!(moteur.etat_seul(), EtatModele::Error);
+    assert!(lieux[0].lancements().is_empty());
+    lancement.couches_gpu = 0;
+    moteur.demarrer(lancement).await.unwrap();
+    pret(&moteur).await;
+    moteur.arreter().await;
+    plus_rien(&lieux[0]);
+}
+
 const RTX3090: &str = "GPU-3090aaaa-0000-0000-0000-000000000000";
 
 /// Un mélange d'experts sur deux cartes inégales : chacune lue, la plus libre vue la première par llama.cpp
@@ -825,6 +950,9 @@ async fn deux_cartes_la_plus_libre_d_abord() {
             libre: 24.0 * GIO,
         }),
         avertir: None,
+        builds: None,
+        sondes: Arc::new(moodix_engines::llama::choix::Systeme),
+        completer: None,
     });
     let mut lancement = lieu.lancement();
     lancement.modele = modele.to_string_lossy().into_owned();

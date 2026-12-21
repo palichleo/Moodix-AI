@@ -85,6 +85,7 @@ impl Moteurs {
             Arc::new(move || change.notify_one()) as Arc<dyn Fn() + Send + Sync>
         };
         let cache = dossiers.donnees.join("model-cache");
+        let builds_du_chat = dossiers.donnees.join("engines").join("llama.cpp");
         let moteur = |ligne: Ligne, voix: bool| {
             let cartes = cartes.clone();
             let lire_carte = cartes.lecture_de_carte();
@@ -102,6 +103,8 @@ impl Moteurs {
                 avertir: Some(avertir.clone()),
                 cartes: Some(donnees),
                 lire_carte,
+                // Le chat choisit son llama.cpp parmi ceux que Moodix installe ; la dictée et la voix ont le leur.
+                builds: (ligne == Ligne::Llm && !voix).then(|| builds_du_chat.clone()),
                 ..Options::systeme(cache.clone())
             })
         };
@@ -119,7 +122,6 @@ impl Moteurs {
                 .map_or_else(|| PathBuf::from("runner"), |racine| racine.join("runner"))
                 .join("downloads.json"),
         ));
-        let builds_du_chat = dossiers.donnees.join("engines").join("llama.cpp");
         let builds_de_la_dictee = dossiers.donnees.join("engines").join("dictation");
         // La dictée et la voix ne prennent leur carte que le temps de s'y charger : la dictée la sienne, la voix celle
         // de la génération.
@@ -169,7 +171,7 @@ impl Moteurs {
             donnees: dossiers.donnees.clone(),
             modeles: lire_modeles,
             catalogue,
-            builds_du_chat,
+            builds_du_chat: builds_du_chat.clone(),
             builds_de_la_dictee,
             carte_occupee: {
                 let file = file.clone();
