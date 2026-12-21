@@ -2373,12 +2373,6 @@ p.video-intention {
   justify-content: space-between;
 }
 
-/* Generation: the toggles as a tight list, the limit on one row. (0.6.771) Without a margin of their own: the lines of
-   a card follow one another as in every other card (7 and 10 px under two of them made their cards uneven). */
-#settings .native-settings .history-toggle {
-  font-size: var(--size-1);
-}
-
 #settings #generation-status {
   margin: 6px 0 0;
 }

@@ -454,13 +454,17 @@ async fn refuser_une_commande_et_une_ecriture_ne_lance_ni_n_ecrit_rien_et_le_mod
     let (vue, id) = attendre_l_accord(&monde, &tour).await;
     assert_eq!(vue["attente"]["raison"], "commande");
     repondre(&monde, &tour, &id, Choix::Refuser).await.unwrap();
-    let (vue, id) = loop {
-        let (vue, id) = attendre_l_accord(&monde, &tour).await;
-        if vue["attente"]["genre"] == "ecriture" {
-            break (vue, id);
+    // La réponse partie, le tour reste un instant « en attente » sans demande, puis montre la suivante un instant avant
+    // de l'attendre : elle est attendue dans les deux.
+    let mut vue = monde.boucle.lire(&tour).await.unwrap();
+    for _ in 0..300 {
+        if vue["etat"] == "attente" && vue["attente"]["genre"] == "ecriture" {
+            break;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
-    };
+        vue = monde.boucle.lire(&tour).await.unwrap();
+    }
+    let id = vue["attente"]["id"].as_str().unwrap_or_default().to_string();
     assert_eq!(vue["attente"]["raison"], "dehors");
     repondre(&monde, &tour, &id, Choix::Refuser).await.unwrap();
     attendre_l_etat(&monde.boucle, &tour, "fini").await;

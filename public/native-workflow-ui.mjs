@@ -242,8 +242,6 @@ export function setupNativeWorkflows(options) {
         if (
           root === $('settings-form') &&
           ![
-            'generation-auto',
-            'generation-auto-video',
             'generation-review-images',
             // (0.6.589) « Enrichissement intelligent »: the wand only, nothing of the engine.
             'generation-smart-enrich',
@@ -342,9 +340,9 @@ export function setupNativeWorkflows(options) {
     return {
       // (0.6.664) No longer settings (the server keeps them so): local generation on, no question before a
       // character is replaced.
+      // (21/12) Ce que Moodix AI lance seul n'est plus ici (Paramètres › Moodix AI, Autorisations) : le serveur garde
+      // ce qu'il a quand ces deux clés ne viennent pas.
       enabled: true,
-      autoAllow: $('generation-auto').checked,
-      autoAllowVideos: $('generation-auto-video').checked,
       confirmReplacements: false,
       reviewImages: $('generation-review-images').checked,
       // (0.6.589) On unless its box is there and unticked.
@@ -723,8 +721,6 @@ export function setupNativeWorkflows(options) {
     if (config) {
       state.generation = config;
       if (settings) {
-        $('generation-auto').checked = config.autoAllow;
-        $('generation-auto-video').checked = config.autoAllowVideos !== false;
         $('generation-review-images').checked = config.reviewImages === true;
         if ($('generation-smart-enrich')) $('generation-smart-enrich').checked = config.smartEnrich !== false;
         $('generation-review').checked = config.reviewVideos === true;

@@ -220,10 +220,9 @@ test('invalid server save preserves editor and last valid workflow', async t => 
 
 test('settings read native generation values and descriptions come from workflow records', async t => {
   const f = await setup(t);
+  // (21/12) Ce que Moodix AI lance seul n'est plus envoyé d'ici : le serveur garde ce qu'il a.
   assert.deepEqual(f.ui.values(), {
     enabled: true,
-    autoAllow: false,
-    autoAllowVideos: true,
     confirmReplacements: false,
     reviewImages: false,
     smartEnrich: true,
@@ -313,7 +312,7 @@ for (const later of [undefined, { settings: false }])
     setTimeout(open, 20);
     await first;
     // (0.6.664) « Activer la génération locale » is no longer a field: another one says the settings were read.
-    assert.equal(f.$('generation-auto-video').checked, true);
+    assert.equal(f.$('generation-review-images').checked, false);
     assert.equal(f.$('generation-vae-root').value, 'C:/atelier/models/VAE');
     await second;
   });
@@ -321,8 +320,9 @@ for (const later of [undefined, { settings: false }])
 test('every static control used during settings initialization exists in the shipped HTML', async t => {
   const f = await setup(t);
   assert.ok(f.ui);
-  // (0.6.664) Génération in the groups of the maquette.
-  assert.match(html, /data-settings-section="Ce que Moodix AI lance seul"/);
+  // (0.6.664) Génération in the groups of the maquette. (21/12) « Ce que Moodix AI lance seul » l'a quittée pour les
+  // Autorisations de Moodix AI, avec la ligne « Une création cloud ».
+  assert.doesNotMatch(html, /data-settings-section="Ce que Moodix AI lance seul"|id="generation-auto|id="generation-cloud"/);
   assert.match(html, /class="settings-block workflow-settings models-page" data-settings-section="Modèles"/);
   // (0.6.119) The page « Modèles »: its tab, no word of help, the buttons of before never shown,
   // and at its foot « Fichiers »: the folder of the models and the token.

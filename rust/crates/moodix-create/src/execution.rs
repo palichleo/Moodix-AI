@@ -396,7 +396,9 @@ impl Createur {
         }
         if toujours {
             let mut nouveaux = reglages.clone();
+            // « Toujours autoriser » : la Création locale passe à « Tout autoriser » (images et vidéos ensemble).
             nouveaux.auto_allow = true;
+            nouveaux.auto_allow_videos = true;
             self.garder_reglages(&nouveaux).await?;
         }
         // Arrêtée pendant que « Toujours » se gardait : rien ne part, le modèle de chat reste.

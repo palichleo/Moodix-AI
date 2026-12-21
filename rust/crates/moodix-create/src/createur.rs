@@ -202,7 +202,7 @@ impl Createur {
             .unwrap_or_default()
     }
 
-    /// Garde les réglages de la génération (« Toujours » d'une image : `autoAllow`).
+    /// Garde les réglages de la génération (« Toujours » d'une image : la Création locale à « Tout autoriser »).
     pub(crate) async fn garder_reglages(&self, reglages: &ReglagesGeneration) -> Result<(), Probleme> {
         let valeur = serde_json::to_value(reglages).map_err(Probleme::interne)?;
         let ancienne = moodix_store::reglages::lire(&self.options().base, moodix_store::reglages::Cle::Generation)

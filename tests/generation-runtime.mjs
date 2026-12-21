@@ -53,7 +53,7 @@ class Element {
     delete (this.events ??= {})[name];
   }
 }
-async function fixture(fn, { confirmDelay = 0, isShown } = {}) {
+async function fixture(fn, { confirmDelay = 0, isShown, seule = false } = {}) {
   const previousDocument = globalThis.document,
     previousOption = globalThis.Option;
   const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
@@ -86,7 +86,8 @@ async function fixture(fn, { confirmDelay = 0, isShown } = {}) {
     if (intercepted !== undefined) return intercepted;
     throw Error(`Unexpected route ${route}`);
   };
-  const state = { conversationId: null };
+  // `seule` : la Création locale à « Tout autoriser » (les deux clés du serveur à vrai).
+  const state = { conversationId: null, ...(seule ? { generation: { autoAllow: true, autoAllowVideos: true } } : {}) };
   const ui = setupGenerationRuntime({
     api,
     state,
@@ -562,7 +563,7 @@ test('changing the version asks for the new profile at once and shows it', async
     nodes.get('tool-deny').onclick();
     await pending;
   }));
-test('an untouched video proposal starts by itself; touching the window stops the countdown', async () => {
+test('an untouched video proposal starts by itself in « Tout autoriser »; touching the window stops the countdown', async () => {
   await fixture(
     async ({ ui, nodes, calls, setIntercept }) => {
       setIntercept(route =>
@@ -571,6 +572,20 @@ test('an untouched video proposal starts by itself; touching the window stops th
       await ui.requestTool(videoProposal(), new AbortController().signal, () => {});
       assert.equal(calls.find(call => call.route === 'tools/execute').body.requestId, 'proposal');
       assert.equal(nodes.get('tool-dialog').open, false);
+    },
+    { confirmDelay: 20, seule: true },
+  );
+  // (21/12) « Toujours demander » : jamais de départ tout seul, ni compte à rebours.
+  await fixture(
+    async ({ ui, nodes, calls, setIntercept }) => {
+      setIntercept(route => (route === 'tools/cancel' ? Response.json({}) : undefined));
+      const pending = ui.requestTool(videoProposal(), new AbortController().signal, () => {});
+      await new Promise(resolve => setTimeout(resolve, 60));
+      assert.ok(!calls.some(call => call.route === 'tools/execute'), 'never started alone');
+      assert.equal(nodes.get('tool-dialog').open, true);
+      assert.equal(nodes.get('tool-once').title, '');
+      nodes.get('tool-deny').onclick();
+      await pending;
     },
     { confirmDelay: 20 },
   );
@@ -586,7 +601,7 @@ test('an untouched video proposal starts by itself; touching the window stops th
       nodes.get('tool-deny').onclick();
       await pending;
     },
-    { confirmDelay: 20 },
+    { confirmDelay: 20, seule: true },
   );
 });
 test('a video allowed in the settings starts at once, with its token, without its window', async () =>

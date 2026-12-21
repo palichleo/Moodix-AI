@@ -39,10 +39,13 @@ export function setupGenerationRuntime({
   node,
   notice,
   onChange = () => {},
-  // A video proposal left untouched starts by itself after this delay (0: never).
+  // A video proposal left untouched starts by itself after this delay (0: never), only when the user lets Moodix AI
+  // launch alone on this computer (21/12, les Autorisations : « Tout autoriser » de la Création locale).
   confirmDelay = 30000,
 }) {
   const $ = id => document.getElementById(id);
+  const decompte = () =>
+    confirmDelay > 0 && state?.generation?.autoAllow === true && state?.generation?.autoAllowVideos === true;
   async function original(record, index, signal) {
     return (await api(`gallery/${record.conversationId}/${record.id}/${index}`, undefined, { signal })).blob();
   }
@@ -82,7 +85,7 @@ export function setupGenerationRuntime({
         ? 'Confirmer et créer'
         : 'Cette fois';
     $('tool-once').title =
-      video && confirmDelay > 0 && !cloud
+      video && decompte() && !cloud
         ? `Se lance seul après ${Math.round(confirmDelay / 1000)} s, sauf si vous touchez à la fenêtre`
         : '';
     let form = null,
@@ -183,7 +186,7 @@ export function setupGenerationRuntime({
       for (const [id, action] of buttons) $(id).onclick = action;
       $('tool-dialog').addEventListener('cancel', cancel);
       signal.addEventListener('abort', abort, { once: true });
-      if (video && confirmDelay > 0 && !cloud) {
+      if (video && decompte() && !cloud) {
         $('tool-once').style?.setProperty('--countdown', confirmDelay + 'ms');
         $('tool-once').classList?.add('is-counting');
         $('tool-dialog').addEventListener('pointerdown', stopCountdown, true);

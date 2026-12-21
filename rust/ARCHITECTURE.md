@@ -410,6 +410,14 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   Création éteinte, aucun outil de création n'est offert au chat (`catalogue_du_chat`, `offertes`) ; le Studio reste.
   `GET /api/agent/couts` estime ce que chacune ajoute à une demande (ses outils et consignes, quatre caractères par
   jeton, à la centaine), sans modèle.
+- Ce que Moodix AI lance seul sur cet ordinateur (les Autorisations, onglet Création) est un seul niveau, gardé dans
+  les deux clés `autoAllow` et `autoAllowVideos` de la génération, toujours égales (`moodix_create::reglages::verifier`
+  les rend égales à la lecture : différentes, « Toujours demander » ; absentes, « Tout autoriser », le défaut neuf).
+  « Tout autoriser » : une image part seule, une vidéo déjà vue et répondue aussi ; une vidéo nouvelle, un son, un
+  objet 3D attendent toujours « Générer » (`demande_de_creation`, `part_seule`). Réglé par `POST /api/auto-launch`
+  (`{niveau}`), « Toujours autoriser » d'une proposition, « Lancer directement » du bloc Compris ; `POST /api/settings`
+  ne l'envoie plus et garde ce qui est gardé. La fenêtre « Autoriser la génération ? » ne lance seule une vidéo après
+  30 s qu'en « Tout autoriser ». Une création cloud demande toujours, avec son prix.
 - La page (`public/accords.mjs`, `public/workspace.mjs`, `tours.mjs`) : la zone de demande au-dessus de la saisie suit
   l'attente du tour (`etat`, `attente.kind === 'accord'`) ; la puce Workspace n'est montrée qu'Agent allumé, jamais
   grisée ; Agent seul, le petit chat du Studio le dit (`body[data-agent-only]`).

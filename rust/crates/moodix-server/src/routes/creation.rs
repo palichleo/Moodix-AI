@@ -1051,16 +1051,15 @@ async fn partir(State(etat): State<Etat>, entetes: HeaderMap) -> Resultat {
     ok(&json!({ "left": true }))
 }
 
-/// `POST /api/auto-launch` : « Lancer directement » des images ou des vidéos.
+/// `POST /api/auto-launch` (`{niveau}`) : ce que Moodix AI lance seul sur cet ordinateur, les images et les vidéos
+/// ensemble (les Autorisations, onglet Création ; « Lancer directement » du bloc Compris) : `tout-autoriser` ou
+/// `toujours-demander`.
 async fn lancer_seules(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     let demande = corps::objet(&entetes, corps, corps::LIMITE).await?;
-    let cle = match demande.get("media").and_then(Value::as_str) {
-        Some("image") => "autoAllow",
-        Some("video") => "autoAllowVideos",
+    let allume = match demande.get("niveau").and_then(Value::as_str) {
+        Some("tout-autoriser") => true,
+        Some("toujours-demander") => false,
         Some(_) | None => return Err(Probleme::new(Code::ReglageInvalide).into()),
-    };
-    let Some(allume) = demande.get("on").and_then(Value::as_bool) else {
-        return Err(Probleme::new(Code::ReglageInvalide).into());
     };
     if etat
         .file
@@ -1071,11 +1070,8 @@ async fn lancer_seules(State(etat): State<Etat>, entetes: HeaderMap, corps: Body
         return Err(Probleme::new(Code::OperationEnCours).into());
     }
     let mut reglages_generation = etat.createur.reglages().await;
-    if cle == "autoAllow" {
-        reglages_generation.auto_allow = allume;
-    } else {
-        reglages_generation.auto_allow_videos = allume;
-    }
+    reglages_generation.auto_allow = allume;
+    reglages_generation.auto_allow_videos = allume;
     super::catalogue::garder_les_reglages(
         &etat,
         &serde_json::to_value(&reglages_generation).map_err(Probleme::interne)?,

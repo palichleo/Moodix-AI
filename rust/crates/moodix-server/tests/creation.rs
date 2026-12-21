@@ -256,21 +256,59 @@ async fn les_reglages_s_enregistrent_une_partie_a_la_fois() {
     let (_, refus) = demander(&lance, "POST /api/settings", Some(json!({ "llms": [] }))).await;
     assert_eq!(refus["error"], "Réglages des LLM invalides.");
 
-    // La génération envoyée seule (telle que la page la tient, changée) : gardée, le reste tel quel.
+    // La génération envoyée seule (telle que la page la tient, changée) : gardée, le reste tel quel. Ce que Moodix AI
+    // lance seul n'y est plus : la page ne l'envoie pas, il est gardé tel quel ; il se règle ensemble, images et
+    // vidéos, par `/api/auto-launch` (« Tout autoriser » pour une installation neuve).
     let (_, depart) = demander(&lance, "GET /api/bootstrap", None).await;
-    let mut generation = depart["generation"].clone();
-    generation["autoAllowVideos"] = json!(false);
-    generation["autoAllow"] = json!(true);
+    assert_eq!(
+        (
+            &depart["generation"]["autoAllow"],
+            &depart["generation"]["autoAllowVideos"]
+        ),
+        (&json!(true), &json!(true))
+    );
+    let (statut, reponse) = demander(
+        &lance,
+        "POST /api/auto-launch",
+        Some(json!({ "niveau": "toujours-demander" })),
+    )
+    .await;
+    assert_eq!(statut, 200, "{reponse}");
+    let mut generation = reponse["generation"].clone();
+    generation.as_object_mut().unwrap().remove("autoAllow");
+    generation.as_object_mut().unwrap().remove("autoAllowVideos");
+    generation["reviewImages"] = json!(true);
     let (statut, reponse) = demander(&lance, "POST /api/settings", Some(json!({ "generation": generation }))).await;
     assert_eq!(statut, 200, "{reponse}");
     assert_eq!(
         (
             &reponse["generation"]["autoAllowVideos"],
-            &reponse["generation"]["autoAllow"]
+            &reponse["generation"]["autoAllow"],
+            &reponse["generation"]["reviewImages"]
         ),
-        (&json!(false), &json!(true))
+        (&json!(false), &json!(false), &json!(true))
     );
     assert_eq!(&reponse["config"], suivante);
+    for faux in [
+        json!({ "niveau": "workspace" }),
+        json!({ "media": "image", "on": true }),
+    ] {
+        let (statut, _) = demander(&lance, "POST /api/auto-launch", Some(faux.clone())).await;
+        assert_eq!(statut, 400, "{faux}");
+    }
+    let (_, reponse) = demander(
+        &lance,
+        "POST /api/auto-launch",
+        Some(json!({ "niveau": "tout-autoriser" })),
+    )
+    .await;
+    assert_eq!(
+        (
+            &reponse["generation"]["autoAllow"],
+            &reponse["generation"]["autoAllowVideos"]
+        ),
+        (&json!(true), &json!(true))
+    );
 
     // « Libérer la mémoire » sans rien laissé par une création : la carte n'avait rien à rendre.
     let (statut, rendu) = demander(&lance, "POST /api/memory/free", Some(json!({}))).await;

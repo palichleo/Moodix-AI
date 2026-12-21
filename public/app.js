@@ -1676,8 +1676,6 @@ function updateControls() {
 // What POST /api/settings keeps of the generation (native-workflow-ui.mjs, values): its switches, kept as they
 // change, and its folders, kept once their field is left (0.6.800).
 const GENERATION_SWITCHES = [
-  'generation-auto',
-  'generation-auto-video',
   'generation-review-images',
   'generation-smart-enrich',
   'generation-review',
@@ -6840,8 +6838,6 @@ state.cloudUI = setupCloudSettings({
   show: name => settingsPages.open('cloud', name, { way: false }),
   onAmount: (label, summary) => {
     $('settings-cloud-amount').textContent = label;
-    // (0.6.730) Génération: « Une création cloud · Jamais sans votre accord », only while an account creates.
-    $('generation-cloud').hidden = !summary?.creating;
     // The accounts that create changed (their switch, a key): Modèles reads its table and their catalogues again.
     const creating = (summary?.accounts ?? [])
       .filter(account => account.creations && account.connected)
@@ -8283,25 +8279,30 @@ function windowOpened(open) {
 // What Moodix AI understood before a creation it set in the Studio, in the small window, in place of its receipt
 // (compris.mjs; the page Chat keeps its receipt, moodix.css). Its settings are those of the Studio, which it changes.
 const comprisShown = new Set();
-/** « Lancer directement »: the setting « lancer seules » of Paramètres for that kind; a sound always asks. */
-function autoOf(kind) {
-  if (kind === 'image') return { on: state.generation?.autoAllow === true, tip: 'Pour toutes vos créations' };
-  if (kind === 'video') return { on: state.generation?.autoAllowVideos !== false, tip: 'Pour toutes vos créations' };
-  const off = kind === 'audio' ? 'Un son demande toujours votre accord.' : 'Elle demande toujours votre accord.';
-  return { on: false, off };
-}
-/** Switched in a block: the same data as Paramètres; it counts from the next creation, never stops what runs. */
-async function setAuto(kind, on) {
+/**
+ * (21/12, les Autorisations) Ce que Moodix AI lance seul sur cet ordinateur : un seul niveau pour les images et les
+ * vidéos, « Tout autoriser » quand le serveur garde les deux à vrai (il les garde toujours égales), sinon « Toujours
+ * demander ». Réglé dans Paramètres › Moodix AI, onglet Création, et par « Lancer directement » du bloc Compris.
+ */
+const creationLocaleSeule = () => state.generation?.autoAllow === true && state.generation?.autoAllowVideos === true;
+/** Le niveau changé : gardé par le serveur ; il compte dès la création suivante, n'arrête jamais ce qui tourne. */
+async function setCreationLocale(niveau) {
   try {
-    const saved = await (await api('auto-launch', { media: kind, on })).json();
+    const saved = await (await api('auto-launch', { niveau })).json();
     if (saved.generation) state.generation = saved.generation;
-    if ($('generation-auto')) $('generation-auto').checked = state.generation?.autoAllow === true;
-    if ($('generation-auto-video')) $('generation-auto-video').checked = state.generation?.autoAllowVideos !== false;
   } catch (error) {
     notice(error.message);
   }
   for (const entry of comprisShown) entry.block.update({ auto: autoOf(entry.kind) });
+  state.autorisations?.peindre?.();
 }
+/** « Lancer directement » : le niveau de la Création locale pour une image ou une vidéo ; un son demande toujours. */
+function autoOf(kind) {
+  if (kind === 'image' || kind === 'video') return { on: creationLocaleSeule(), tip: 'Pour toutes vos créations' };
+  const off = kind === 'audio' ? 'Un son demande toujours votre accord.' : 'Elle demande toujours votre accord.';
+  return { on: false, off };
+}
+const setAuto = (_kind, on) => setCreationLocale(on ? 'tout-autoriser' : 'toujours-demander');
 function comprisFor({ view, request, words }) {
   const kind = request.mediaType || 'image',
     entry = { kind, live: true, said: '' };

@@ -9911,8 +9911,10 @@ try {
         const titles = [...document.querySelectorAll('#settings-panel-generation .settings-block > h3')].map(h => h.textContent),
           toggles = [...document.querySelectorAll('#settings-panel-generation .history-toggle')],
           marks = [...document.querySelectorAll('#watermark-choices > [role="radio"]')];
-        return titles.join('|') === 'Ce que Moodix AI lance seul|Les prompts|Après chaque création|Ce qui sort de Moodix' &&
-          toggles.length === 5 && toggles.every(toggle => toggle.dataset.tip || toggle.title) &&
+        // (21/12) « Ce que Moodix AI lance seul » est parti dans les Autorisations de Moodix AI.
+        return titles.join('|') === 'Les prompts|Après chaque création|Ce qui sort de Moodix' &&
+          toggles.length === 3 && toggles.every(toggle => toggle.dataset.tip || toggle.title) &&
+          !document.getElementById('generation-auto') && !document.getElementById('generation-cloud') &&
           // (0.6.771) The lines of a card one under the other, without a margin of their own, as in the other cards.
           toggles.every(toggle => parseFloat(getComputedStyle(toggle).marginBottom) === 0) &&
           !document.getElementById('generation-enabled') && !document.getElementById('generation-confirm-replace') &&

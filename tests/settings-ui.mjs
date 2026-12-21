@@ -502,7 +502,7 @@ test('settings fields remain locked until every settings load succeeds', async (
   );
   await ui.leave('global-instructions', 'Typed over settings never read');
   await ui.leave('engine-path', 'D:/llama/llama-server.exe');
-  ui.$('generation-auto').listeners.change[0]();
+  ui.$('generation-review-images').listeners.change[0]();
   await ui.settingsAutosave.flush();
   assert.deepEqual(ui.kept(), []);
 });
@@ -617,20 +617,19 @@ test('(0.6.800) a switch of Génération is kept as it changes, by the settings 
     },
   });
   await ui.open();
-  ui.generationFields.autoAllow = true;
-  ui.$('generation-auto').listeners.change[0]();
+  ui.generationFields.reviewImages = true;
+  ui.$('generation-review-images').listeners.change[0]();
   await ui.settingsAutosave.flush();
   // Its part alone: the LLM, its engine and the consignes are left as they are.
-  assert.deepEqual(ui.kept(), [{ generation: { ...savedGeneration, autoAllow: true } }]);
+  assert.deepEqual(ui.kept(), [{ generation: { ...savedGeneration, reviewImages: true } }]);
   assert.equal(result.config.modelPath, 'saved.gguf');
   assert.equal(ui.$('settings').open, true);
   assert.equal(ui.$('config-error').hidden, true);
 });
 
 test('(0.6.800) every switch and every folder of Génération keeps itself, one save for one change', async () => {
+  // (21/12) Ce que Moodix AI lance seul a quitté Génération pour les Autorisations de Moodix AI.
   const switches = [
-      'generation-auto',
-      'generation-auto-video',
       'generation-review-images',
       'generation-smart-enrich',
       'generation-review',
@@ -687,8 +686,8 @@ test('(0.6.800) a setting refused is said and goes back to what is kept: Génér
   });
   await ui.open();
   ui.state.generation = { ...savedGeneration };
-  ui.generationFields.autoAllow = true;
-  ui.$('generation-auto').listeners.change[0]();
+  ui.generationFields.reviewImages = true;
+  ui.$('generation-review-images').listeners.change[0]();
   await ui.settingsAutosave.flush();
   assert.equal(ui.$('config-error').hidden, false);
   assert.equal(ui.$('config-error').textContent, 'Attendez la fin de l’opération en cours.');

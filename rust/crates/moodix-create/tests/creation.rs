@@ -690,7 +690,11 @@ async fn arreter_avant_la_carte_ne_decharge_jamais_le_modele_de_chat() {
     assert_eq!(fini["state"], "cancelled", "{fini}");
     assert!(chat.journal().is_empty(), "{:?}", chat.journal());
     assert!(banc.moteur.recus().is_empty());
-    assert!(banc.createur.reglages().await.auto_allow, "« Toujours » est gardé");
+    let gardes = banc.createur.reglages().await;
+    assert!(
+        gardes.auto_allow && gardes.auto_allow_videos,
+        "« Toujours » est gardé : la Création locale passe à « Tout autoriser »"
+    );
 }
 
 // Repris des essais de ToolRuntime (tests/tool-runtime.mjs, tests/native-tool-runtime.mjs, tests/proposal-start.mjs),
@@ -783,12 +787,26 @@ async fn une_creation_d_une_conversation_effacee_ne_se_relance_plus() {
     );
 }
 
-/// Un son se confirme toujours avec le jeton de sa proposition, jamais par « Toujours » ni seul ; une vidéo ne prend
-/// pas l'autorisation globale des images.
+/// Un son se confirme toujours avec le jeton de sa proposition, jamais par « Toujours » ni seul, même en « Tout
+/// autoriser » ; un mélange d'avant (les images seules, pas les vidéos) se lit « Toujours demander » : une vidéo ne
+/// prend jamais l'autorisation des images.
 #[tokio::test]
 async fn un_son_et_une_video_demandent_chacun_leur_confirmation() {
     let dossier = tempfile::tempdir().unwrap();
     let banc = banc_dans(dossier.path());
+    let son_en_tout_autoriser = banc
+        .createur
+        .proposer(
+            &[appel(
+                "create_audio",
+                json!({ "prompt": "Le vent", "workflow": workflow_de("moss_sfx"), "seed": 1 }),
+            )],
+            a_la_main(),
+        )
+        .await
+        .unwrap();
+    assert!(banc.createur.reglages().await.auto_allow_videos);
+    assert_eq!(son_en_tout_autoriser["autoAllow"], false);
     let mut reglages = banc.createur.reglages().await;
     reglages.auto_allow = true;
     reglages.auto_allow_videos = false;
