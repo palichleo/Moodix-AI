@@ -37,6 +37,8 @@ pub enum NomDeCle {
     ChatGpt,
     /// La clé d'une autre connexion du chat (« Autre service » : un serveur « compatible OpenAI »).
     Connexion(Uuid),
+    /// La clé d'Exa, facultative : la recherche sur le web de l'agent sans la limite gratuite partagée.
+    Exa,
 }
 
 impl NomDeCle {
@@ -49,6 +51,7 @@ impl NomDeCle {
             NomDeCle::Runware => "runware".into(),
             NomDeCle::ChatGpt => "chatgpt".into(),
             NomDeCle::Connexion(id) => format!("connexion-{id}"),
+            NomDeCle::Exa => "exa".into(),
         }
     }
 
@@ -509,6 +512,7 @@ mod essais {
             NomDeCle::ChatGpt,
             NomDeCle::Connexion(Uuid::nil()),
             NomDeCle::Connexion(Uuid::from_u128(1)),
+            NomDeCle::Exa,
         ]
         .map(NomDeCle::nom);
         let mut uniques = noms.to_vec();

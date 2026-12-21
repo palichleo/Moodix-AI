@@ -80,13 +80,11 @@ fn chaque_refus_d_exa_se_dit_au_modele_avec_le_texte_d_opencode() {
 }
 
 #[test]
-fn une_cle_pourra_s_ajouter_a_l_adresse_sans_rien_refaire() {
+fn une_cle_vide_n_est_pas_une_cle() {
     let toile = Toile::pour_essais(&[], &[]).unwrap();
     let exa = Exa::pour_essais(toile, ADRESSE);
-    assert_eq!(exa.adresse(), ADRESSE);
-    assert_eq!(exa.clone().avec_cle("  ".into()).adresse(), ADRESSE);
-    assert_eq!(
-        exa.avec_cle("ma-cle".into()).adresse(),
-        "https://mcp.exa.ai/mcp?exaApiKey=ma-cle"
-    );
+    assert!(!exa.a_une_cle());
+    assert!(!exa.clone().avec_cle(Some("  ".into())).a_une_cle());
+    assert!(exa.clone().avec_cle(Some(" ma-cle ".into())).a_une_cle());
+    assert!(!exa.avec_cle(None).a_une_cle());
 }

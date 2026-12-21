@@ -51,6 +51,8 @@ pub struct Envoi<'a> {
     pub adresse: &'a str,
     pub accept: &'a str,
     pub content_type: &'a str,
+    /// Des en-têtes en plus (la clé d'un service : jamais dans l'adresse, qui peut finir dans un message d'erreur).
+    pub entetes: &'a [(&'a str, &'a str)],
     pub corps: &'a [u8],
     pub delai: Duration,
     pub max_octets: usize,

@@ -27,7 +27,7 @@ mod reglage_agent;
 pub mod systeme;
 pub mod tours;
 mod vignettes;
-mod web;
+pub mod web;
 
 use axum::Router;
 use axum::middleware;

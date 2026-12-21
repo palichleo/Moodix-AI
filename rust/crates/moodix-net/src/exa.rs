@@ -9,8 +9,9 @@
 //!   arguments (le schéma de l'outil a changé), sa liste d'outils (`tools/list`) est lue une fois et l'appel refait avec
 //!   les seuls arguments qu'elle connaît. Jamais d'autre nouvel essai.
 //! - Chaque refus d'Exa est rendu tel quel, avec sa raison (`ErreurRecherche`) : jamais un résultat vide en silence.
-//! - Une clé d'Exa pourra s'ajouter plus tard (`avec_cle`, le paramètre `exaApiKey` d'OpenCode) ; rien ne la demande
-//!   aujourd'hui.
+//! - Une clé d'Exa, facultative (Paramètres › Cloud) : envoyée dans l'en-tête `x-api-key`, celui que le serveur d'Exa
+//!   recommande et lit en premier, jamais dans l'adresse (une adresse peut finir dans un message d'erreur, donc chez le
+//!   modèle ou à l'écran). Sans clé, rien ne change.
 
 use moodix_core::{Annulation, Probleme};
 use serde_json::{Map, Value, json};
@@ -192,23 +193,15 @@ impl Exa {
         }
     }
 
-    /// Avec une clé d'Exa de l'utilisateur (le paramètre `exaApiKey`, comme OpenCode). Pas encore employé.
-    pub fn avec_cle(mut self, cle: String) -> Exa {
-        self.cle = Some(cle).filter(|cle| !cle.trim().is_empty());
+    /// Avec la clé d'Exa de l'utilisateur, envoyée dans l'en-tête `x-api-key` ; vide : sans clé.
+    pub fn avec_cle(mut self, cle: Option<String>) -> Exa {
+        self.cle = cle.map(|cle| cle.trim().to_string()).filter(|cle| !cle.is_empty());
         self
     }
 
-    fn adresse(&self) -> String {
-        match &self.cle {
-            Some(cle) => match url::Url::parse(&self.adresse) {
-                Ok(mut url) => {
-                    url.query_pairs_mut().append_pair("exaApiKey", cle);
-                    url.to_string()
-                }
-                Err(_) => self.adresse.clone(),
-            },
-            None => self.adresse.clone(),
-        }
+    /// La recherche part avec une clé.
+    pub fn a_une_cle(&self) -> bool {
+        self.cle.is_some()
     }
 
     /// Un appel JSON-RPC ; son résultat, ou son erreur (`Err(Ok(..))` : l'erreur JSON-RPC, code et message).
@@ -219,14 +212,15 @@ impl Exa {
         annulation: &Annulation,
     ) -> Result<Result<Value, (i64, String)>, ErreurRecherche> {
         let corps = json!({"jsonrpc": "2.0", "id": 1, "method": methode, "params": params}).to_string();
-        let adresse = self.adresse();
+        let entetes: Vec<(&str, &str)> = self.cle.iter().map(|cle| ("x-api-key", cle.as_str())).collect();
         let recue = self
             .toile
             .envoyer(
                 &Envoi {
-                    adresse: &adresse,
+                    adresse: &self.adresse,
                     accept: "application/json, text/event-stream",
                     content_type: "application/json",
+                    entetes: &entetes,
                     corps: corps.as_bytes(),
                     delai: DELAI,
                     max_octets: MAX_OCTETS,

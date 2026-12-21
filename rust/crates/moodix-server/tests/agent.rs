@@ -410,3 +410,38 @@ async fn l_icone_d_un_site_lu_est_rendue_si_elle_est_gardee_et_rien_d_autre() {
     }
     arreter(lance).await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn la_cle_d_exa_se_garde_dans_le_coffre_se_dit_gardee_et_ne_se_rend_jamais() {
+    let donnees = tempfile::tempdir().unwrap();
+    let (lance, _public) = lancer_sur(donnees.path()).await;
+    assert_eq!(lire(&lance, "/api/web/exa").await.json(), json!({"hasKey": false}));
+    let cle = "exa-cle-secrete-42";
+    let gardee = poster(&lance, "/api/web/exa/cle", json!({"key": format!("  {cle} ")})).await;
+    assert_eq!((gardee.statut, gardee.json()), (200, json!({"hasKey": true})));
+    let lue = lire(&lance, "/api/web/exa").await;
+    assert_eq!(lue.json(), json!({"hasKey": true}));
+    assert!(!String::from_utf8_lossy(&lue.corps).contains(cle));
+    // Dans le coffre, pas ailleurs dans les données.
+    assert_eq!(
+        lance
+            .etat
+            .coffre
+            .lire(moodix_core::coffre::NomDeCle::Exa)
+            .unwrap()
+            .as_deref(),
+        Some(cle)
+    );
+    // Une clé avec un blanc dedans est refusée ; vide, elle est retirée.
+    assert_ne!(
+        poster(&lance, "/api/web/exa/cle", json!({"key": "a b"})).await.statut,
+        200
+    );
+    let retiree = poster(&lance, "/api/web/exa/cle", json!({"key": ""})).await;
+    assert_eq!(retiree.json(), json!({"hasKey": false}));
+    assert_eq!(
+        lance.etat.coffre.lire(moodix_core::coffre::NomDeCle::Exa).unwrap(),
+        None
+    );
+    arreter(lance).await;
+}

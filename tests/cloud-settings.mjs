@@ -57,7 +57,7 @@ test('sans aucun compte : aucune ligne à soi, tout est à ajouter, et « 0,00 $
   assert.deepEqual(mine, []);
   assert.deepEqual(
     offers.map(item => item.id),
-    ['chatgpt', 'claude', 'openrouter', 'runware', 'huggingface'],
+    ['chatgpt', 'claude', 'openrouter', 'exa', 'runware', 'huggingface'],
   );
   assert.equal(amountOf(emptyCloud()), '0,00 $');
   // Le serveur muet : le montant reste « 0,00 $ ».
@@ -102,10 +102,14 @@ test('chaque compte dit à quoi il sert et son état, jamais une adresse e-mail'
   assert.equal(by.huggingface.state, 'Jeton · enregistré');
   assert.deepEqual(
     offers.map(item => item.id),
-    ['claude', 'runware'],
+    ['claude', 'exa', 'runware'],
   );
+  // (21/12) Exa : après les comptes de Moodix AI, gratuit et facultatif.
+  assert.deepEqual(offers[1].badges, [{ text: 'MOODIX AI', on: true }]);
+  assert.equal(offers[1].state, 'Clé · aucune');
+  assert.equal(offers[1].offer, 'Gratuit, facultatif. La recherche web, sans la limite partagée');
   // Runware ne crée pas encore : son badge est éteint.
-  assert.deepEqual(offers[1].badges, [{ text: 'CRÉATIONS', on: false }]);
+  assert.deepEqual(offers[2].badges, [{ text: 'CRÉATIONS', on: false }]);
   // Les dépenses du mois : une ligne par compte payant connecté ; leur total est le montant de l'onglet.
   assert.deepEqual(spendingOf(cloud), [
     { id: 'openrouter', name: 'OpenRouter', month: '6,60 $', share: 0.33, rest: 'il reste 13,40 $ sur 20 $' },
@@ -567,4 +571,38 @@ test('(0.6.784) amené depuis Modèles : la liste, la raison dite, la ligne du c
   await none.ui.light('add', account2);
   assert.equal(note(none.pages.home).text, account2);
   assert.match(none.pages.home.textContent, /Aucun compte connecté/);
+});
+
+test('(21/12) Exa : coller une clé facultative, la voir enregistrée, la retirer ; jamais rendue', async () => {
+  let gardee = false;
+  const routes = {
+    'web/exa': () => Response.json({ hasKey: gardee }),
+    'web/exa/cle': body => {
+      gardee = Boolean(body.key);
+      return Response.json({ hasKey: gardee });
+    },
+  };
+  const { ui, pages, calls } = page({ cloud: emptyCloud(), routes });
+  await ui.load();
+  assert.ok(accountsOf({ cloud: emptyCloud(), exa: true }).mine.some(item => item.id === 'exa' && item.state === 'Clé · enregistrée'));
+  const coller = pages.home.all.find(item => item.dataset?.opens === 'exa');
+  assert.equal(coller.text, 'Coller une clé');
+  coller.click();
+  assert.equal(ui.page(), 'account');
+  assert.match(pages.account.textContent, /La recherche web, sans la limite partagée/);
+  const champ = pages.account.all.find(item => item.attributes['aria-label'] === 'Clé d’API Exa');
+  assert.equal(champ.type, 'password');
+  const lien = pages.account.all.find(item => item.tagName === 'A' && item.text === 'Créer une clé');
+  assert.equal(lien.href, 'https://dashboard.exa.ai/api-keys');
+  assert.equal(lien.title, 'Exa › API keys : gratuit, sans moyen de paiement');
+  champ.value = ' exa-cle ';
+  find(pages.account, 'Enregistrer').click();
+  await settle();
+  assert.deepEqual(calls.filter(call => call.route === 'web/exa/cle').map(call => call.body), [{ key: 'exa-cle' }]);
+  assert.match(pages.account.textContent, /Clé · enregistrée/);
+  assert.ok(!pages.account.textContent.includes('exa-cle'), 'la clé n’est jamais montrée');
+  find(pages.account, 'Se déconnecter').click();
+  await settle();
+  assert.deepEqual(calls.filter(call => call.route === 'web/exa/cle').at(-1).body, { key: '' });
+  assert.equal(gardee, false);
 });

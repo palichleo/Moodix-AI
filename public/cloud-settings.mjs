@@ -18,6 +18,8 @@ export const BADGE = Object.freeze({ chat: 'MOODIX AI', create: 'CRÉATIONS', do
 /** Où l'on voit soi-même ses dépenses chez un service (« Voir chez OpenRouter »). */
 const ACTIVITY = { openrouter: 'https://openrouter.ai/activity' };
 const HF_TOKENS = 'https://huggingface.co/settings/tokens';
+/** (21/12) Où l'on crée une clé d'Exa, gratuite. */
+const EXA_KEYS = 'https://dashboard.exa.ai/api-keys';
 /** (0.6.746) Quand une création perdue de vue est partie : « 5 déc., 14:02 ». */
 const WHEN = { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' };
 
@@ -47,9 +49,10 @@ const restOf = creator =>
  * Hugging Face est gardé). Rend `{ mine, offers }` : les comptes connectés (VOS COMPTES), et ceux qu'on peut ajouter
  * (CE QU'UN COMPTE APPORTE). Un compte : `{ id, name, kind, badges: [{ text, on }], state, offer, connected, paid,
  * cloud, fiche, service }`. `kind` : 'provider' (une fiche de Moodix AI), 'service' (un service par adresse),
- * 'create' (un compte qui ne fait que créer), 'download' (Hugging Face).
+ * 'create' (un compte qui ne fait que créer), 'download' (Hugging Face), 'search' (Exa : `exa`, une clé d'Exa est
+ * gardée ; facultative, la recherche web de Moodix AI marche sans).
  */
-export function accountsOf({ cloud = null, remote = null, hf = false } = {}) {
+export function accountsOf({ cloud = null, remote = null, hf = false, exa = false } = {}) {
   const creators = new Map((cloud?.accounts ?? []).map(account => [account.id, account])),
     connections = remote?.connections ?? [],
     ofPreset = id => connections.find(item => item.preset === id),
@@ -121,6 +124,20 @@ export function accountsOf({ cloud = null, remote = null, hf = false } = {}) {
       service: item,
     });
   }
+  // (21/12) Exa : la recherche web de Moodix AI, sans la limite gratuite partagée. Facultatif, gratuit.
+  list.push({
+    id: 'exa',
+    name: 'Exa',
+    kind: 'search',
+    fiche: null,
+    badges: [{ text: BADGE.chat, on: true }],
+    state: exa ? 'Clé · enregistrée' : 'Clé · aucune',
+    offer: 'Gratuit, facultatif. La recherche web, sans la limite partagée',
+    connected: Boolean(exa),
+    paid: false,
+    cloud: null,
+    service: null,
+  });
   // Les comptes qui ne font que créer (Runware), dans l'ordre du serveur.
   for (const account of creators.values()) {
     if (PROVIDER_LINES.some(line => line.id === account.id)) continue;
@@ -234,6 +251,8 @@ export function setupCloudSettings({
   let cloud = null,
     remote = null,
     hf = false,
+    // (21/12) Une clé d'Exa est gardée.
+    exa = false,
     current = '',
     page = '',
     working = false,
@@ -259,16 +278,18 @@ export function setupCloudSettings({
     const answer = await api(route, body);
     return answer.json();
   }
-  /** Tout relu : les comptes, les connexions de Moodix AI, le jeton Hugging Face. */
+  /** Tout relu : les comptes, les connexions de Moodix AI, le jeton Hugging Face, la clé d'Exa. */
   async function load() {
-    const [given, connections, downloads] = await Promise.all([
+    const [given, connections, downloads, search] = await Promise.all([
       json('cloud'),
       json('remote').catch(() => remote),
       json('downloads').catch(() => null),
+      json('web/exa').catch(() => null),
     ]);
     cloud = given;
     remote = connections ?? remote;
     if (downloads) hf = Boolean(downloads.hasToken);
+    if (search) exa = Boolean(search.hasKey);
     onAmount(amountOf(cloud), cloud);
     render();
     return cloud;
@@ -488,7 +509,7 @@ export function setupCloudSettings({
     return line;
   }
   function offersCard() {
-    const { offers } = accountsOf({ cloud, remote, hf });
+    const { offers } = accountsOf({ cloud, remote, hf, exa });
     const rows = offers.map(offerRow);
     // Un service à une adresse (Mistral, OpenAI, Groq…) : son éditeur est dans Moodix AI.
     const address = button('Ajouter', () => {
@@ -505,7 +526,7 @@ export function setupCloudSettings({
       ),
     );
     return card(
-      'cloud compte comptes ajouter connecter openrouter chatgpt claude mistral runware hugging face jeton clé ' +
+      'cloud compte comptes ajouter connecter openrouter chatgpt claude mistral runware hugging face exa recherche web jeton clé ' +
         'abonnement',
       ...rows,
     );
@@ -567,7 +588,7 @@ export function setupCloudSettings({
       onAmount(amountOf(cloud), cloud);
     });
   function renderHome() {
-    const { mine, offers } = accountsOf({ cloud, remote, hf }),
+    const { mine, offers } = accountsOf({ cloud, remote, hf, exa }),
       box = pages.home;
     const parts = [
       head('Cloud', {
@@ -624,7 +645,7 @@ export function setupCloudSettings({
           'Tout ce qui sort de cet ordinateur passe par un de ces comptes. Sans compte, rien ne sort.',
         ),
         card(
-          'cloud compte comptes vos comptes réglages état connecté openrouter chatgpt claude runware hugging face',
+          'cloud compte comptes vos comptes réglages état connecté openrouter chatgpt claude runware hugging face exa',
           ...rows,
         ),
       );
@@ -913,8 +934,9 @@ export function setupCloudSettings({
     return box;
   }
   function keyRow(account) {
-    // La clé d'un compte qui ne fait que créer (Runware), ou le jeton de Hugging Face : un champ, Enregistrer.
+    // La clé d'un compte qui ne fait que créer (Runware), le jeton de Hugging Face, la clé d'Exa : un champ, Enregistrer.
     const download = account.kind === 'download',
+      search = account.kind === 'search',
       noun = download ? 'jeton' : 'clé',
       title = download ? 'Jeton Hugging Face' : `Clé d’API ${account.name}`;
     if (account.connected && !keyDraft.open)
@@ -936,7 +958,11 @@ export function setupCloudSettings({
     const keep = () => {
       const value = input.value.trim();
       if (!value) return;
-      const done = download ? saveToken(value) : post('cloud/key', { account: account.id, key: value });
+      const done = download
+        ? saveToken(value)
+        : search
+          ? post('web/exa/cle', { key: value })
+          : post('cloud/key', { account: account.id, key: value });
       void Promise.resolve(done).then(ok => {
         if (ok) {
           input.value = '';
@@ -970,6 +996,14 @@ export function setupCloudSettings({
       link.title = 'Hugging Face › Settings › Access Tokens, en lecture';
       box.append(link);
     }
+    if (search) {
+      const link = node('a', 'cloud-link', 'Créer une clé');
+      link.href = EXA_KEYS;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.title = 'Exa › API keys : gratuit, sans moyen de paiement';
+      box.append(link);
+    }
     if (keyDraft.focus) {
       keyDraft.focus = false;
       queueMicrotask(() => input.focus?.());
@@ -988,6 +1022,11 @@ export function setupCloudSettings({
       if (!confirmFn('Retirer le jeton Hugging Face de cet ordinateur ? Il reste valable sur huggingface.co.')) return;
       return void saveToken('').then(done => done && go(''));
     }
+    if (account.kind === 'search') {
+      if (!confirmFn('Retirer la clé Exa de cet ordinateur ? La recherche web continue sans clé, avec la limite gratuite d’Exa.'))
+        return;
+      return void post('web/exa/cle', { key: '' }).then(done => done && go(''));
+    }
     if (
       !confirmFn(
         `Retirer la clé ${account.name} de cet ordinateur ? Ses créations s’éteignent ; la clé reste valable ` +
@@ -998,7 +1037,7 @@ export function setupCloudSettings({
     void post('cloud/key', { account: account.id, key: '' }).then(done => done && go(''));
   }
   function renderAccount() {
-    const account = [...Object.values(accountsOf({ cloud, remote, hf })).flat()].find(item => item.id === current);
+    const account = [...Object.values(accountsOf({ cloud, remote, hf, exa })).flat()].find(item => item.id === current);
     if (!account) return void go('');
     // Un compte connecté, déconnecté depuis sa page (ses boutons, ceux de sa fiche) : retour à la liste, comme Runware.
     openedConnected ??= account.connected;
@@ -1053,11 +1092,12 @@ export function setupCloudSettings({
     if (account.cloud) serves.push(creationsRow(account));
     if (account.kind === 'download')
       serves.push(row('Télécharger les modèles qui demandent un compte', 'LTX 2.5, et les modèles à accès restreint'));
+    if (account.kind === 'search') serves.push(row('Moodix AI', 'La recherche web, sans la limite partagée'));
     parts.push(
       section('Ce compte sert à'),
       card('compte sert moodix ai chat créer images vidéos sons créations interrupteur activer', ...serves),
     );
-    if (account.kind === 'create' || account.kind === 'download')
+    if (account.kind === 'create' || account.kind === 'download' || account.kind === 'search')
       parts.push(
         section(account.kind === 'download' ? 'Le jeton' : 'La clé'),
         card('clé jeton coller enregistrer token', keyRow(account)),
@@ -1135,7 +1175,7 @@ export function setupCloudSettings({
       footHeight = foot ? foot.offsetHeight : 0,
       line = rows[0].offsetHeight,
       room = rows.reduce((sum, item) => sum + item.offsetHeight, 0) + footHeight + inner - pages.home.offsetHeight,
-      total = accountsOf({ cloud, remote, hf }).mine.length,
+      total = accountsOf({ cloud, remote, hf, exa }).mine.length,
       per = linesThatHold(total, room, line, footHeight || 36);
     if (per !== homePer && !(per >= total && homePer >= total)) {
       homePer = per >= total ? Infinity : per;
@@ -1235,7 +1275,7 @@ export function setupCloudSettings({
      */
     async reveal(kind) {
       if (!cloud) await load().catch(() => null);
-      const { mine } = accountsOf({ cloud, remote, hf }),
+      const { mine } = accountsOf({ cloud, remote, hf, exa }),
         first = test => mine.find(account => account.cloud && test(account.cloud));
       const account =
         kind === 'token'

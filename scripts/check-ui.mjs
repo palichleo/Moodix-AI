@@ -9856,7 +9856,7 @@ try {
         return document.getElementById('settings-cloud-amount').textContent === '0,00 $' && /Aucun compte connecté/.test(text) &&
           /Ce qu’un compte apporte/i.test(text) && !/Dépenses/i.test(text) &&
           [...home.querySelectorAll('.cloud-row')].map(row => row.querySelector('.cloud-row-title > span')?.textContent).join('|') ===
-            'ChatGPT|Claude|OpenRouter|Runware|Hugging Face|Mistral, OpenAI, Groq…';
+            'ChatGPT|Claude|OpenRouter|Exa|Runware|Hugging Face|Mistral, OpenAI, Groq…';
       })()`), { within: 2500 });
     await run('Cloud : sans compte, aucun mot « cloud » hors de son onglet', async () => {
       for (const tab of ['ai', 'generation', 'workflows', 'interface', 'application']) {

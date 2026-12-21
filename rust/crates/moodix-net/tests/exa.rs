@@ -261,3 +261,52 @@ async fn un_envoi_vers_la_maison_est_refuse_comme_une_page() {
         ))
     );
 }
+
+#[tokio::test]
+async fn la_cle_d_exa_part_dans_son_en_tete_jamais_dans_l_adresse_ni_dans_une_erreur() {
+    let ecoute = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = ecoute.local_addr().unwrap().port();
+    let demandes = Arc::new(Mutex::new(Vec::<String>::new()));
+    let notees = demandes.clone();
+    tokio::spawn(async move {
+        while let Ok((mut flux, _)) = ecoute.accept().await {
+            let mut lu = Vec::new();
+            let mut tampon = [0u8; 8192];
+            while !lu.windows(4).any(|w| w == b"\r\n\r\n") {
+                match flux.read(&mut tampon).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => lu.extend_from_slice(&tampon[..n]),
+                }
+            }
+            notees.lock().unwrap().push(String::from_utf8_lossy(&lu).to_lowercase());
+            // Une clé refusée : le serveur répond 401.
+            let _ = flux
+                .write_all(b"HTTP/1.1 401 X\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")
+                .await;
+            let _ = flux.shutdown().await;
+        }
+    });
+    let cle = "cle-secrete-0123456789";
+    let erreur = exa(&format!("http://exa.test:{port}/mcp"))
+        .avec_cle(Some(cle.into()))
+        .chercher("x", &Annulation::new())
+        .await
+        .unwrap_err();
+    assert_eq!(erreur, ErreurRecherche::Refus(401));
+    assert!(!erreur.pour_le_modele().contains(cle));
+    let vue = demandes.lock().unwrap()[0].clone();
+    assert!(vue.starts_with("post /mcp http/1.1"), "{vue}");
+    assert!(vue.contains(&format!("x-api-key: {cle}")), "{vue}");
+    // Injoignable : le message de réseau ne dit pas la clé non plus.
+    let injoignable = exa("http://inconnu.test/mcp")
+        .avec_cle(Some(cle.into()))
+        .chercher("x", &Annulation::new())
+        .await
+        .unwrap_err();
+    assert!(!format!("{injoignable:?}").contains(cle));
+    // Sans clé, pas d'en-tête.
+    let _ = exa(&format!("http://exa.test:{port}/mcp"))
+        .chercher("x", &Annulation::new())
+        .await;
+    assert!(!demandes.lock().unwrap()[1].contains("x-api-key"));
+}

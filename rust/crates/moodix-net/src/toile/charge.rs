@@ -82,14 +82,14 @@ pub(super) async fn envoyer(
 ) -> Result<Reponse, ErreurWeb> {
     let adresse = Url::parse(envoi.adresse.trim()).map_err(|erreur| ErreurWeb::AdresseInvalide(erreur.to_string()))?;
     verifier(&adresse, permises).map_err(ErreurWeb::Refus)?;
-    let mut reponse = client
+    let mut requete = client
         .post(adresse.clone())
         .header(ACCEPT, envoi.accept)
-        .header(CONTENT_TYPE, envoi.content_type)
-        .body(envoi.corps.to_vec())
-        .send()
-        .await
-        .map_err(reseau)?;
+        .header(CONTENT_TYPE, envoi.content_type);
+    for (nom, valeur) in envoi.entetes {
+        requete = requete.header(*nom, *valeur);
+    }
+    let mut reponse = requete.body(envoi.corps.to_vec()).send().await.map_err(reseau)?;
     let statut = reponse.status();
     if !statut.is_success() {
         return Err(ErreurWeb::Statut(statut.as_u16()));
