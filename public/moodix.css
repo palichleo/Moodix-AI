@@ -8787,8 +8787,8 @@ body[data-view='library'] .library-view {
 }
 /* (0.6.625, maquette « Deux projets choisis ») The panel of filters, at the left of the Archives, always there.
    (0.6.870, « on a l'impression que c'est tout collé, peut-être trop arrondi aussi ») No card any more: it stands on the
-   page, a hairline between it and the sheet, its words under the logo. Its width follows that of the page (216 to
-   288 px), its air that of its height. « FILTRES », « Tout remettre » and the search stay at its top; TYPE, AVIS, FORMAT
+   page, a hairline between it and the sheet, its words under the logo. Its air follows the height of the page; (21/12)
+   its width is 216 px in every window, the one it had in a small one. « FILTRES », « Tout remettre » and the search stay at its top; TYPE, AVIS, FORMAT
    and PROJETS scroll under them. AVIS: three drawings side by side with their numbers; FORMAT: three columns, each
    format with its shape; PROJETS: the newest take of each, its conversations under the one chosen. (0.6.936, Léo le
    15/12 : « tout est sélectionné par défaut […] ça doit se voir ») A line chosen is ivory on a ground, « Tout »
@@ -8835,9 +8835,10 @@ body[data-view='library'] .library-view {
   display: none;
 }
 /* (Léo le 20/12 : « qu'on puisse replier la petite barre des filtres […] par défaut, elle soit repliée ») Its small
-   button at the right of « FILTRES » (library.mjs, setupFiltersFold): its chevron to the left when it is unfolded, to
-   the right when folded. Folded, the column keeps its head alone, as narrow as it, and the sheet takes the room; a dot
-   on the button says that a filter is on. */
+   button at the right of « FILTRES » (library.mjs, setupFiltersFold), a funnel, lit when the column is unfolded.
+   (21/12 : « on a encore une bande noire à gauche, alors que […] elle devrait pas du tout être là ») Folded, no column:
+   the button alone, on the page, before the line of the sheet, which takes the whole width; a dot on it says that a
+   filter is on. */
 .library-filters-fold {
   position: relative;
   flex: none;
@@ -8855,39 +8856,29 @@ body[data-view='library'] .library-view {
   color: var(--text-3);
 }
 .library-filters-fold:hover {
+  background: rgba(238, 232, 222, 0.07);
   color: var(--text-1);
 }
-.library-filters-fold svg {
-  width: 12px;
-  height: 12px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2.2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  transform: rotate(180deg);
+.library-filters-fold[aria-expanded='true'] {
+  background: rgba(238, 232, 222, 0.09);
+  color: #ece6dd;
 }
-.library-filters[data-folded] .library-filters-fold svg {
-  transform: none;
+.library-filters-fold svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1;
 }
 .library-filters[data-folded] .library-filters-fold[data-active]::after {
   content: '';
   position: absolute;
-  top: 3px;
-  right: 2px;
+  top: 1px;
+  right: 1px;
   width: 5px;
   height: 5px;
-  border-radius: 50%;
   background: #eee8de;
 }
-.library-filters[data-folded] :is(.library-find, .library-sections, .library-reset) {
+.library-filters[data-folded] :is(.library-find, .library-sections, .library-reset, .library-filters-title) {
   display: none;
-}
-.library-filters[data-folded] .library-filters-title {
-  flex: none;
-}
-#library-view:has(> .library-filters[data-folded]) {
-  grid-template-columns: max-content minmax(0, 1fr);
 }
 .library-find {
   flex: none;
@@ -11836,13 +11827,10 @@ body[data-view='library'] #library-view {
   padding: 18px 0 0 20px;
   /* (0.6.625, maquette « Deux projets choisis ») Two columns under the head: the panel of filters at the left, 20 px
      from the edges of the page and down to 20 px from its foot; the line and the sheet at its right, 32 px from it.
-     (0.6.870) As wide as the page lets it: 216 px in a small window, 234 at 1280, 285 at 1920. */
+     (21/12, Léo : « beaucoup plus beaux quand […] cette vue des filtres est […] moins large ») 216 px in every window. */
   display: grid;
-  grid-template-columns: 248px minmax(0, 1fr);
-  /* (0.6.871) On whole pixels: a fraction of one blurred every take of the sheet. */
-  grid-template-columns: round(clamp(216px, 132px + 8vw, 288px), 1px) minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr);
   grid-template-rows: auto auto minmax(0, 1fr);
-  column-gap: 32px;
 }
 /* (0.6.841) Its first row held the head of the page (the pill of the conversation until 0.6.810): the head is gone,
    the row stays, empty. */
@@ -27379,13 +27367,31 @@ body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='ope
 }
 .workspace #library-filters {
   align-self: stretch;
-  margin: 0;
+  width: 216px;
+  margin: 0 32px 0 0;
   padding: 14px 12px 0;
   border: 0;
   box-shadow: inset -1px 0 0 var(--scope-edge);
 }
 .workspace #library-view .library-line {
   margin-top: 14px;
+}
+/* Repliés, plus de colonne : le bouton seul, son entonnoir à l'aplomb de la première prise, sur la ligne de la planche ;
+   la planche dessous, sur toute la largeur. (Sans `:has` : chaque changement de la page en redemandait le style.) */
+.workspace #library-filters[data-folded] {
+  grid-row: 2;
+  align-self: start;
+  width: auto;
+  margin-right: 8px;
+  padding: 14px 0 0 14px;
+  box-shadow: none;
+}
+#library-filters[data-folded] .library-filters-head {
+  padding: 0;
+}
+#library-filters[data-folded] ~ .library-creations {
+  grid-column: 1 / -1;
+  padding-left: 20px;
 }
 .workspace #library-view .library-tile.is-sound .library-pick {
   background: var(--scope-deep);

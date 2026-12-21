@@ -4499,7 +4499,7 @@ try {
       return !seen.chosen.length && !seen.choosing && !seen.shown;
     }, { soon: true });
     // (0.6.625, maquette « Deux projets choisis ») The panel of filters, 20 px from the edges of the page and from its
-    // foot, the sheet 32 px at its right; (0.6.870) as wide as the page lets it (216 to 288 px), no card. TYPE: a line
+    // foot, the sheet 32 px at its right; (21/12) 216 px wide in every window, no card. TYPE: a line
     // alone, then two, then « Tout » again, the number at the top following; the number of « Je n'aime pas » always
     // there; FORMAT in three rows of chips at most, one without a take paler; « Tout remettre » puts everything back.
     // (0.6.937, maquette « la barre du haut ») The projects and their conversations are chosen in the panel of the bar.
@@ -4522,7 +4522,7 @@ try {
         return JSON.stringify({
           place: [panel.left - view.left, panel.width, view.bottom - panel.bottom, grid.left - panel.right]
             .map(Math.round),
-          width: Math.round(Math.min(288, Math.max(216, 132 + view.width * 0.08))),
+          width: 216,
           radius: getComputedStyle(box).borderTopLeftRadius,
           ticked: ['kinds', 'opinions', 'formats', 'projects'].map(ticked),
           total: document.getElementById('library-total').textContent,
@@ -11808,7 +11808,8 @@ try {
   await run('Archives : « Tout » dans PROJETS', () => click('#library-sections [data-section="projects"] .library-choice[data-value="all"]'), () =>
     js(`document.querySelector('#library-sections [data-section="projects"] .library-choice[data-value="all"]')?.getAttribute('aria-checked') === 'true'`), { soon: true });
   // (Léo le 20/12) The column of the filters folds by its small button at the right of « FILTRES » and unfolds, kept
-  // by the browser; folded, its head alone, and a dot on the button while a filter is on (here, words searched).
+  // by the browser; (21/12) folded, this button alone, a funnel, without a word, a band nor a line, the sheet on the
+  // whole width under it; and a dot on the button while a filter is on (here, words searched).
   const searched = words =>
     js(`(() => { const field = document.getElementById('library-search'); field.value = ${JSON.stringify(words)};
       field.dispatchEvent(new Event('input')); return true; })()`);
@@ -11818,14 +11819,17 @@ try {
   }, () =>
     js(`(() => {
       const panel = document.getElementById('library-filters'), button = document.getElementById('library-filters-fold'),
-        head = panel.querySelector('.library-filters-head').getBoundingClientRect(), title = document.getElementById('library-filters-title').getBoundingClientRect(),
-        mark = button.getBoundingClientRect();
+        mark = button.getBoundingClientRect(), line = document.querySelector('#library-view > .library-line').getBoundingClientRect(),
+        box = panel.getBoundingClientRect(), sheet = document.querySelector('#library-view > .library-creations').getBoundingClientRect();
       return panel.hasAttribute('data-folded') && button.getAttribute('aria-expanded') === 'false' &&
         button.getAttribute('aria-label') === 'Déplier les filtres : un filtre est actif' &&
         getComputedStyle(button, '::after').content !== 'none' &&
         getComputedStyle(document.getElementById('library-sections')).display === 'none' &&
         getComputedStyle(panel.querySelector('.library-find')).display === 'none' &&
-        panel.getBoundingClientRect().width < 200 && mark.left >= title.right && mark.right <= head.right + 0.5 &&
+        !document.getElementById('library-filters-title').getClientRects().length && getComputedStyle(panel).boxShadow === 'none' &&
+        getComputedStyle(panel).borderRightWidth === '0px' && box.width < 48 && box.bottom <= line.bottom + 1 &&
+        !!button.querySelector('use[href="#i-bar-filtre"]') && mark.width === 24 &&
+        Math.abs(mark.top + mark.height / 2 - line.top - line.height / 2) <= 0.5 && mark.right <= line.left && sheet.left <= 1 &&
         localStorage.getItem('moodix.archives.filtres') === null && document.documentElement.scrollWidth <= innerWidth + 1;
     })()`), { soon: true });
   await run('Archives : les filtres se déplient', async () => {
@@ -11835,6 +11839,8 @@ try {
     js(`!document.getElementById('library-filters').hasAttribute('data-folded') &&
       document.getElementById('library-filters-fold').getAttribute('aria-expanded') === 'true' &&
       document.getElementById('library-filters-fold').getAttribute('aria-label') === 'Replier les filtres' &&
+      (() => { const title = document.getElementById('library-filters-title').getBoundingClientRect(), mark = document.getElementById('library-filters-fold').getBoundingClientRect();
+        return title.width > 0 && mark.left >= title.right && document.getElementById('library-filters').getBoundingClientRect().width === 216; })() &&
       getComputedStyle(document.getElementById('library-sections')).display !== 'none' &&
       localStorage.getItem('moodix.archives.filtres') === 'ouverts'`), { soon: true });
   const line = (section, value) => `#library-sections [data-section="${section}"] [data-value="${value}"]`;

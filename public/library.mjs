@@ -424,8 +424,9 @@ export function layoutSheet(items, width, row = ROW) {
  * (Léo le 20/12 : « qu'on puisse replier la petite barre des filtres […] Et que par défaut, elle soit repliée. Avec un
  * petit bouton à droite de filtre ») The column of the filters of the Archives folds and unfolds by the small button
  * at the right of « FILTRES » (`button`): folded at first, then as it was left, kept by the browser (FOLD_KEY) as the
- * height of the rows is. Folded, only its head stays (moodix.css, `data-folded` on `panel`), and a dot on the
- * button says that a filter is on (`active()`). `paint()`: what it says, again, after a filter changed.
+ * height of the rows is. (21/12, Léo : « on devrait pas marquer filtre, on devrait juste mettre un icône filtre qui fait
+ * office de bouton ») Folded, only this button stays (moodix.css, `data-folded` on `panel`), and a dot on it says that a
+ * filter is on (`active()`). `paint()`: what it says, again, after a filter changed.
  */
 export const FOLD_KEY = 'moodix.archives.filtres';
 export function setupFiltersFold({ panel, button, storage = globalThis.localStorage, active = () => false }) {
