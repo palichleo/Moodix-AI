@@ -338,6 +338,9 @@ test('la frise dit les étapes de l’agent, et « votre accord » pendant l’a
   // Une question sur des prises attend « votre réponse », comme avant.
   assert.equal(cibleDite(etapeDite({ ...tour, attente: { kind: 'remarks' } })), 'votre réponse · npm test');
   assert.equal(etapeDite({ etat: 'modele', etape: null }), null);
+  // Une réponse qui attend sa place n'attend rien de vous ; un sous-agent dont la demande vous est posée, si.
+  assert.equal(cibleDite(etapeDite({ etat: 'modele', etape: { genre: 'attend', ms: 9, resume: 'son tour' } })), 'son tour');
+  assert.equal(cibleDite(etapeDite({ etat: 'effet', etape: { genre: 'attend', ms: 9, resume: 'npm test', accord: true } })), 'votre accord · npm test');
 });
 
 test('un appel de l’agent relu ne se dit pas « génération interrompue »', () => {

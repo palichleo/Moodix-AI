@@ -248,13 +248,19 @@ test('sous la frise, la carte de l’étape en cours : son signe, son verbe, ce 
   assert.equal(suite.carte.hidden, true, 'une pensée s’écrit sous la frise, sans carte');
   // Il attend l'accord : qui est attendu d'abord, puis pour quoi.
   horloge.a = 10_000;
-  suite.montrer([pense], { genre: 'attend', ms: 3000, resume: 'Krea 2' });
+  suite.montrer([pense], { genre: 'attend', ms: 3000, resume: 'Krea 2', reponse: true });
   assert.equal(suite.carte.hidden, false);
   assert.equal(suite.carte.attributes['data-kind'], 'attend');
   assert.deepEqual(carte(), ['i-clock', 'Attend', 'votre réponse · Krea 2', '3 s', true]);
   horloge.a = 16_000;
   horloge.battre();
   assert.equal(carte()[3], '9 s', 'son temps avance');
+  // Répondu, avant que la suite ne commence : les mêmes mots, rien ne saute.
+  suite.montrer([pense, attend], null);
+  assert.deepEqual(carte(), ['i-clock', 'Attend', 'votre réponse · Krea 2', '12 s', false]);
+  // Il attend sa place, ou une création : pas vous.
+  suite.montrer([pense], { genre: 'attend', ms: 3000, resume: 'son tour' });
+  assert.deepEqual(carte(), ['i-clock', 'Attend', 'son tour', '3 s', true]);
   // L'accord donné : la création. La carte ne dit que son modèle et son temps, sa carte de création montre le reste.
   suite.montrer([pense, attend], { genre: 'genere', ms: 0, resume: 'Krea 2' });
   assert.deepEqual(carte(), ['i-image', 'Génère', 'Krea 2', '< 1 s', true]);
@@ -270,8 +276,9 @@ test('sous la frise, la carte de l’étape en cours : son signe, son verbe, ce 
   suite.finir([pense, attend, genere]);
   assert.equal(suite.carte.hidden, true);
   // Une question sans mots, une série : ce que la carte vise.
-  assert.equal(cibleDite({ genre: 'attend', resume: '' }), 'votre réponse');
-  assert.equal(cibleDite({ genre: 'attend', resume: 'Laquelle garder ?' }), 'votre réponse · Laquelle garder ?');
+  assert.equal(cibleDite({ genre: 'attend', resume: '', reponse: true }), 'votre réponse');
+  assert.equal(cibleDite({ genre: 'attend', resume: 'Laquelle garder ?', reponse: true }), 'votre réponse · Laquelle garder ?');
+  assert.equal(cibleDite({ genre: 'attend', resume: 'la fin de la création' }), 'la fin de la création');
   assert.equal(cibleDite({ genre: 'genere', resume: 'Krea 2', nombre: 3 }), '3 × Krea 2');
 });
 

@@ -25,9 +25,15 @@ const attendUnAccord = tour => tour?.etat === 'attente' && tour?.attente?.kind =
 const ZONE = ['accord', 'continuer'];
 const attendLaZone = tour => tour?.etat === 'attente' && ZONE.includes(tour?.attente?.kind);
 
-/** L'étape en cours telle que la frise la montre : l'attente d'un accord le dit (« votre accord · npm test »). */
+/**
+ * L'étape en cours telle que la frise la montre. Une attente dit qui est attendu : vous, seulement quand le tour attend
+ * vraiment (« votre accord · npm test », « votre réponse · Krea 2 ») ; sinon ce qu'il attend (« son tour », « la fin de
+ * la création »).
+ */
 export const etapeDite = tour =>
-  attendUnAccord(tour) && tour.etape?.genre === 'attend' ? { ...tour.etape, accord: true } : (tour?.etape ?? null);
+  tour?.etat === 'attente' && tour.etape?.genre === 'attend'
+    ? { ...tour.etape, [attendUnAccord(tour) ? 'accord' : 'reponse']: true }
+    : (tour?.etape ?? null);
 
 /**
  * La zone de demande d'accord suit chaque état du tour : montrée tant qu'il attend un accord, retirée dès qu'il n'attend

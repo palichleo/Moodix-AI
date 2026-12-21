@@ -129,11 +129,14 @@ const objetDit = etape =>
       : etape.resume;
 
 /**
- * Ce que vise l'étape montrée sur sa carte : une attente dit d'abord qui est attendu, « votre réponse · Krea 2 » ;
- * l'attente d'un accord de l'agent (`accord`), « votre accord · npm test ».
+ * Ce que vise l'étape montrée sur sa carte. Une attente dit d'abord qui est attendu quand c'est vous (tours.mjs,
+ * `etapeDite`) : « votre réponse · Krea 2 », l'accord d'un outil de l'agent, « votre accord · npm test ». Sinon
+ * seulement ce qui est attendu : « son tour ».
  */
 export const cibleDite = etape =>
-  etape.genre === 'attend' ? [etape.accord ? 'votre accord' : 'votre réponse', etape.resume].filter(Boolean).join(' · ') : resumeDit(etape);
+  etape.genre === 'attend'
+    ? [etape.accord ? 'votre accord' : etape.reponse ? 'votre réponse' : '', etape.resume].filter(Boolean).join(' · ')
+    : resumeDit(etape);
 
 /** Une commande sur plusieurs lignes tient sur une : la première, suivie de « … ». */
 const surUneLigne = texte => {
@@ -221,6 +224,7 @@ export function frise({
     locales = [], // les pensées que la page a fermées depuis
     textes = [], // le texte entier des pensées du tour, quand il est connu
     enCours = null, // { genre, resume, depuis }
+    attendu = null, // la dernière attente de l'utilisateur : finie, la carte garde ses mots
     suivi = false, // le serveur dit les étapes de ce tour
     vivant = false,
     ouverte = false, // la liste est dépliée
@@ -299,10 +303,11 @@ export function frise({
     const sansCarte = etape => ['pense', 'commande', 'allege'].includes(etape.genre) || estUnePage(etape) || estUneRecherche(etape),
       courante = vivant && enCours && !sansCarte(enCours) ? { ...enCours, ms: Math.max(0, now() - enCours.depuis), nombre: 1 } : null,
       // Une commande en cours a son bloc dans le corps : pas de carte en plus.
-      derniere =
+      faite =
         vivant && !courante && !(['commande', 'allege'].includes(enCours?.genre) || estUnePage(enCours) || estUneRecherche(enCours))
           ? montrees().findLast(faite => faite.genre !== 'pense')
           : null,
+      derniere = faite?.genre === 'attend' && faite.resume === attendu?.resume ? { ...attendu, ...faite } : faite,
       etape = courante ?? (derniere && !sansCarte(derniere) ? derniere : null);
     carte.hidden = !etape;
     if (!etape) return;
@@ -450,12 +455,14 @@ export function frise({
               genre: etape.genre,
               resume: etape.resume ?? '',
               accord: etape.accord === true,
+              reponse: etape.reponse === true,
               ...(etape.compact && typeof etape.compact === 'object' ? { compact: etape.compact } : {}),
               ...(etape.web && typeof etape.web === 'object' ? { web: etape.web } : {}),
               ...(etape.recherche && typeof etape.recherche === 'object' ? { recherche: etape.recherche } : {}),
               depuis: now() - (Number(etape.ms) || 0),
             }
           : null;
+      if (enCours?.genre === 'attend') attendu = { resume: enCours.resume, accord: enCours.accord, reponse: enCours.reponse };
       battre();
       dessiner();
     },

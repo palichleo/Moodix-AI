@@ -1237,7 +1237,11 @@ impl Conduite {
                         () = annulation.annulee() => Err(Arret::Arrete),
                     };
                     self.vivant.etape_finie(None);
-                    prise?
+                    let prise = prise?;
+                    // La page garde ce qu'on lui a dit en dernier : elle apprend que l'attente est finie dès que la place
+                    // est prise, sans attendre les premiers mots du modèle.
+                    self.ecrire(EtatTour::Modele, None, false).await?;
+                    prise
                 }
             };
             // Sa place venue juste après une création qui a pris la carte : le modèle revient d'abord.

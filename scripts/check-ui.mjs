@@ -7247,7 +7247,9 @@ try {
       'Chat : l’accueil en Salle, Lavande et Velours, posé sur la salle (0.6.875)',
       () => newTalk(),
       async () => {
-        const recent = () => js(`document.querySelectorAll('#resume-list .resume-item').length > 0`);
+        // (On screen, not only drawn: the list of the welcome before stays in the page while a conversation is shown, and
+        // a busy computer takes its time to bring the new one.)
+        const recent = () => js(`Boolean(document.querySelector('#resume-list .resume-item')?.getClientRects().length)`);
         if (!(await until(recent, 3000))) return false;
         // (The icon under the box changes with the example: its box is looked at when the film or the image shows.)
         const icon = (await js(`Boolean(document.querySelector(${JSON.stringify(film)}))`))

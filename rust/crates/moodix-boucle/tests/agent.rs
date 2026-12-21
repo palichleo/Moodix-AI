@@ -974,6 +974,49 @@ async fn une_commande_sur_plusieurs_lignes_se_garde_avec_ses_lignes() {
     assert_eq!(fini["etapes"][1]["resume"], ecrite);
 }
 
+/// Une réponse qui attendait sa place derrière une autre conversation : la place prise, la page l'apprend avant le
+/// premier mot du modèle. Un grand modèle peut mettre une minute à lire : l'écran disait encore « son tour ».
+#[tokio::test(flavor = "multi_thread")]
+async fn la_place_prise_la_page_ne_dit_plus_qu_elle_est_attendue() {
+    let monde = monde(vec![vec![texte("Voilà."), fin("stop")]]);
+    let lieux = monde.services.modeles.lieux_d_une_reponse();
+    let place = monde
+        .services
+        .file
+        .prendre(
+            moodix_core::file::Demande::new(moodix_core::file::Genre::ReponseChat, &lieux, true),
+            moodix_core::file::Politique::SiLibre,
+        )
+        .await
+        .unwrap();
+    let tour = monde.boucle.commencer(nouveau("Bonjour.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let debut = std::time::Instant::now();
+    while monde.boucle.lire(&tour).await.unwrap()["etape"]["resume"] != "son tour" {
+        assert!(debut.elapsed() < Duration::from_secs(30), "il n'attend pas");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    drop(place);
+    attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    let mut suite = monde.services.fil.suivre(Some(0));
+    let mut attendait = false;
+    let mut dit = Vec::new();
+    while let Ok(moodix_core::evenements::Recu::Evenement(evenement)) =
+        tokio::time::timeout(Duration::from_millis(50), suite.prochain()).await
+    {
+        let quoi = evenement.donnees["quoi"].as_str().unwrap_or_default().to_string();
+        let attend = evenement.donnees["tour"]["etape"]["resume"] == "son tour";
+        if attendait && !attend && !quoi.is_empty() {
+            dit.push(quoi.clone());
+        }
+        attendait |= attend;
+    }
+    assert_eq!(dit.first().map(String::as_str), Some("etat"), "{dit:?}");
+    assert!(dit.contains(&"morceau".to_string()), "{dit:?}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn une_commande_arretee_avec_le_tour_le_dit() {
     let monde = monde(vec![vec![
