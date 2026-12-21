@@ -6527,6 +6527,8 @@ try {
       return { count: tabs.length, open: tabs.findIndex(tab => tab.classList.contains('is-open')),
         names: tabs.map(tab => tab.querySelector('.bar-tab-name')?.textContent || ''),
         title: document.getElementById('conversation-title').textContent, view: document.body.dataset.view,
+        // The name of the open tab, seen in it (the name the page keeps).
+        shown: (() => { const name = document.querySelector('#tab-open > .bar-tab-name'); return name?.getClientRects().length ? name.textContent : ''; })(),
         plus: document.getElementById('tab-new')?.getAttribute('aria-label') || '',
         tip: (() => { const plus = document.getElementById('tab-new'); return plus?.dataset.tip || plus?.title || ''; })(),
         bubble: (() => { const open = document.getElementById('tab-open'); return open?.dataset.tip || open?.title || ''; })(),
@@ -6539,6 +6541,7 @@ try {
         const wrong = [];
         await until(() => js(`document.body.dataset.view === 'studio' && !document.documentElement.dataset.viewMove`), 4000);
         const before = await js(TABS);
+        if (!before.shown || before.shown !== before.title) wrong.push(`l’onglet ouvert ne montre pas son nom (« ${before.shown} »)`);
         await tap('#tab-new');
         const added = await until(() => js(`(() => { const seen = ${TABS};
           return seen.open === seen.count - 1 && seen.title === 'Nouvelle conversation' && seen.view === 'studio' ? seen : false; })()`), 4000);

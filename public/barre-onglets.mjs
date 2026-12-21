@@ -99,7 +99,7 @@ export function setupTabs({ $, state, node, ouvrir, commencer, libre = () => tru
       });
     const ici = ouvert(etat);
     plus.title = `${NOUVELLE} dans ${bulleDe(ici, '', projets).slice(0, -3)}`;
-    if (!nom.isConnected || !onglets.some(boite => boite.contains(nom))) garde.replaceChildren(nom);
+    if (!onglets.some(boite => boite.contains(nom))) garde.replaceChildren(nom);
     zone.replaceChildren(...onglets, plus, garde);
   }
 
