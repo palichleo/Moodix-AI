@@ -68,6 +68,8 @@ fn l_outil_porte_le_texte_d_opencode_sans_l_arriere_plan_et_ses_deux_genres() {
             .starts_with("Launch a new agent to handle complex, multistep tasks autonomously.")
     );
     assert!(!spec.description.contains("background"));
+    // Les textes partent au modèle sans retour chariot, quelle que soit la machine qui compile (.gitattributes).
+    assert!(!spec.description.contains('\r') && !CONSIGNES_EXPLORE.contains('\r'));
     assert_eq!(
         spec.parametres["properties"]["subagent_type"]["enum"],
         json!(["explore", "general"])
