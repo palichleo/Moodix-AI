@@ -141,7 +141,8 @@ function page({ id = ID, messages = asked(), job = null, runs = [], skipped = 0,
     conversationId: id,
     messages,
     archiveSnapshot: null,
-    aside: null,
+    // (21/12) The conversations set aside (app.js, state.asides): several at once, by their id.
+    asides: new Map(),
     work: null,
     controller: null,
     // (21/12) The registry of turns (app.js): the answer of Moodix AI in each conversation, by its id.
@@ -170,7 +171,7 @@ function page({ id = ID, messages = asked(), job = null, runs = [], skipped = 0,
         { article: { remove() {} }, generations: { index, children: [], append: function (...items) { this.children.push(...items); } } },
       ]),
     );
-  const holderOf = which => (which === state.conversationId ? state : state.aside?.conversationId === which ? state.aside : { conversationId: which });
+  const holderOf = which => state.asides?.get(which) ?? (which === state.conversationId ? state : { conversationId: which });
   const recovery = setupTakeRecovery({
     api: async (route, body) => {
       seen.api.push(body === undefined ? route : [route, body]);

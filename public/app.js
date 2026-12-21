@@ -135,6 +135,8 @@ const state = {
   studio: null,
   // (21/12) Le registre des tours (beginTurn) : la réponse de Moodix AI en cours dans chaque conversation, par son id.
   turns: new Map(),
+  // (21/12) Les conversations mises de côté, par leur id (setAside) : plusieurs à la fois, une par conversation.
+  asides: new Map(),
 };
 const labels = {
   stopped: 'Moteur arrêté',
@@ -391,9 +393,10 @@ function keepForReload() {
  * The conversation shown and its draft as an update or « Redémarrer » keeps them for the page that comes
  * back (restoreUpdate): with the revision it read (0.6.103), and without the history the conversation
  * set aside too, found nowhere else (it was lost there without a word).
+ * (21/12) Plusieurs mises de côté : la dernière qui a des messages (le serveur n'en garde qu'une).
  */
 function sessionOfPage() {
-  const aside = state.aside,
+  const aside = [...(state.asides?.values() ?? [])].findLast(kept => kept.messages?.length),
     revision = state.revisions?.get(state.conversationId);
   return {
     messages: state.messages,
@@ -489,7 +492,8 @@ async function nameConversation(messages, conversationId) {
     if (!named?.title) return;
     state.historyItems = (state.historyItems || []).map(item => (item.id === named.id ? { ...item, title: named.title } : item));
     // Set aside meanwhile, or followed by the miniature (0.6.81): its name there too.
-    if (state.aside?.conversationId === named.id) state.aside.title = named.title;
+    const aside = asideOf(named.id);
+    if (aside) aside.title = named.title;
     if (state.miniature?.work?.conversationId === named.id) state.miniature.rename(named.title);
     // Its name in the bar, the panel open says it too (projectUI.render: what is typed in it stays).
     if (state.conversationId === named.id) $('conversation-title').textContent = named.title;
@@ -623,7 +627,8 @@ function persistConversation(conversationId = state.conversationId) {
       // The bar says the name the history keeps (the one given by the user, else its first message).
       if (state.conversationId === id && typeof conversation.title === 'string' && conversation.title)
         $('conversation-title').textContent = conversation.title;
-      else if (now === state.aside && typeof conversation.title === 'string' && conversation.title) now.title = conversation.title;
+      else if (now !== state && now === asideOf(id) && typeof conversation.title === 'string' && conversation.title)
+        now.title = conversation.title;
       // The panel of the bar open meanwhile stays open (any page may be opened during a work, 0.6.81).
       renderHistory();
       return true;
@@ -656,7 +661,7 @@ async function readAgain(id) {
     (state.staleIds ??= new Set()).add(id);
     return;
   }
-  if (state.aside?.conversationId === id) dropAside();
+  if (asideOf(id)) dropAside(id);
   if (!shownHere(id)) {
     notice('Cette conversation a changé dans un autre onglet : ce que cet onglet y a fait n’a pas été enregistré. Rouvrez-la pour voir sa dernière version.');
     return;
@@ -744,7 +749,7 @@ async function forgetConversation(id, reason = 'studio-empty') {
     await api('history/delete', { confirm: true, id, reason });
     state.historyItems = state.historyItems.filter(item => item.id !== id);
     const talk = holderOf(id);
-    if (talk === state || talk === state.aside) talk.archiveSnapshot = null;
+    if (talk === state || talk === asideOf(id)) talk.archiveSnapshot = null;
     renderHistory();
   } catch {
     // Left in the history: deleted by hand like any other.
@@ -781,7 +786,8 @@ async function putInBin(target) {
     // (21/12) Its tab closes (the page's: a new conversation in its place, as the page).
     tabsUI.retiree(target?.id ?? null);
     // The conversation set aside goes with it (its work is over: deleting one is refused during a work).
-    if (state.aside && (!target || target.id === state.aside.conversationId)) dropAside();
+    // (21/12) Toutes sans `target`, sinon la sienne.
+    dropAside(target?.id ?? null);
     // And the miniature of a work over in a conversation deleted, wherever it was (0.6.87: of the one
     // shown, « Prise prête » stayed after « Effacer l'historique », and its click could not read it).
     const shown = state.miniature?.work?.conversationId;
@@ -792,7 +798,7 @@ async function putInBin(target) {
       state.conversationInstructions = null;
       state.archiveSnapshot = null;
       state.historyDirty = false;
-      generationUI.clear(state.aside?.nodes);
+      generationUI.clear(asidesSpared());
       $('messages').replaceChildren();
       $('welcome').hidden = false;
       setConversationTitle(UNTITLED);
@@ -889,18 +895,23 @@ async function loadConversation(id, { behind = false } = {}) {
     )
       return;
     // The one set aside comes back as it was left; the one left while its work goes on is set aside.
-    const returning = state.aside?.conversationId === id ? state.aside : null;
-    // Set aside in place of another, without the history: that one is lost, asked first (0.6.87).
-    // (21/12) Sa réponse aussi (workIn) : un tour n'est plus state.work.
-    if (!returning && workIn(state.conversationId) && !asideMayGo()) return;
-    if (returning) state.aside = null;
+    const returning = asideOf(id);
     // Without the history, the one shown takes the place of the one coming back (0.6.103): left, it was
     // lost without a word, found nowhere else.
-    setNow = setAside(Boolean(returning) && !state.saveHistory && state.messages.length > 0);
+    const force = Boolean(returning) && !state.saveHistory && state.messages.length > 0;
+    // Set aside in place of another, without the history: that one is lost, asked first (0.6.87).
+    // (21/12) Sa réponse aussi (workIn) : un tour n'est plus state.work. Plusieurs mises de côté : seules celles que
+    // plus rien ne retient partiraient (lostAsides), jamais celle qui revient.
+    if ((force || workIn(state.conversationId)) && !asideMayGo(lostAsides(id))) return;
+    if (returning) state.asides.delete(id);
+    setNow = setAside(force);
     // What was written in the one left, when it is not set aside with it: back when it is opened again.
     if (!setNow) keepDraft();
     if (returning) {
       takeBackAside(returning);
+      // (21/12) Sa réponse finie et relue pendant qu'elle était de côté (followServerTurn) : dessinée telle que le
+      // serveur l'a gardée.
+      if (returning.redraw) rerender(id);
       leave();
       // Drawn again for the Chat, as the one shown is (0.6.335): drawn last while the Archives were the view
       // (takeBackAside, its title), the screen stayed on them, the line of the tabs under « Chat ».
@@ -916,7 +927,9 @@ async function loadConversation(id, { behind = false } = {}) {
     }
     // A turn the server still leads in it (the page reloaded, another tab): its last message has left, its answer is
     // being written under it. Asked before the conversation is read: a turn that ends meanwhile is read at its end.
-    const live = state.generating ? null : await tourVivant(api, id);
+    // (21/12) Même quand une autre conversation répond : seule une réponse que cette page suit déjà dans celle-ci
+    // (son tour au registre) ne l'est pas deux fois.
+    const live = answering(id) ? null : await tourVivant(api, id);
     const record = await (await api(`history/${id}`)).json();
     // One saved with a call left without its result (before 0.6.31) is read with one.
     const messages = closedCalls(record.messages);
@@ -944,7 +957,7 @@ async function loadConversation(id, { behind = false } = {}) {
     state.images = draft.images;
     state.videos = draft.videos;
     $('prompt').value = draft.text;
-    generationUI.clear(state.aside?.nodes);
+    generationUI.clear(asidesSpared());
     $('messages').replaceChildren();
     // A take deleted since (in the Pellicule, in the Studio) is not drawn from what was read before.
     citedTakes.forget();
@@ -972,7 +985,7 @@ async function loadConversation(id, { behind = false } = {}) {
     if (live) void followServerTurn(id, live, views);
   } catch (error) {
     // Not opened: the conversation set aside for it is the one on screen again, as it was.
-    if (setNow && state.aside?.conversationId === state.conversationId) takeBackAside();
+    if (setNow && asideOf(state.conversationId)) takeBackAside(asideOf(state.conversationId));
     // Not left either: what keepDraft kept of it is still in its box, and is not to come back once
     // sent (0.6.88).
     else if (!setNow && leftKey(state.conversationId, state.projectId) === from) state.draftsLeft?.delete(from);
@@ -1183,7 +1196,8 @@ function restoreAside(saved) {
   restoreSession(saved);
   const nodes = document.createDocumentFragment();
   nodes.append(...$('messages').childNodes);
-  state.aside = {
+  // (21/12) Parmi les conversations mises de côté (state.asides).
+  (state.asides ??= new Map()).set(saved.conversationId, {
     conversationId: saved.conversationId,
     projectId: saved.projectId || 'inbox',
     conversationInstructions: state.conversationInstructions,
@@ -1193,7 +1207,7 @@ function restoreAside(saved) {
     title: saved.title || '',
     draft: { text: saved.prompt || '', images: saved.images || [], videos: saved.videos || [] },
     nodes,
-  };
+  });
   state.messages = [];
   state.conversationId = null;
   state.archiveSnapshot = null;
@@ -1254,7 +1268,7 @@ function restoreSession(saved) {
   state.videos = saved.videos || [];
   state.thinking = saved.thinking;
   $('prompt').value = saved.prompt;
-  generationUI.clear(state.aside?.nodes);
+  generationUI.clear(asidesSpared());
   $('messages').replaceChildren();
   // Its last message waits in the box (unsentNote): the answer before it is whole, never « partielle » (0.6.329).
   const last = saved.archiveSnapshot?.messages?.at(-1),
@@ -3456,7 +3470,8 @@ function renderText(target, text) {
   markReferences(target, node);
 }
 
-function userMessage(text, images, videos = []) {
+/** (21/12) `host` : où il va (la page de sa conversation, montrée ou mise de côté), par défaut celle montrée. */
+function userMessage(text, images, videos = [], host = null) {
   const article = node('article', 'message user');
   article.setAttribute('aria-label', 'Votre message');
   if (videos.length) {
@@ -3503,7 +3518,7 @@ function userMessage(text, images, videos = []) {
     if (said) article.append(said);
     article.append(marked);
   }
-  $('messages').append(article);
+  (host ?? $('messages')).append(article);
   return article;
 }
 
@@ -3620,7 +3635,7 @@ async function takeBack(resend) {
   state.images = [...draft.images, ...state.images];
   state.videos = [...draft.videos, ...state.videos];
   $('prompt').value = draft.text + (waiting ? '\n\n' + waiting : '');
-  generationUI.clear(state.aside?.nodes);
+  generationUI.clear(asidesSpared());
   $('messages').replaceChildren();
   renderTranscript(state.messages);
   turnActions();
@@ -4302,20 +4317,26 @@ async function storeAttachments(images, conversationId) {
 /**
  * A work of the page (0.6.81): a turn of Moodix, a creation of the Studio, an action on a take, a
  * take made again. One at a time (`state.work`). The user may open any page meanwhile: its
- * conversation, left, is set aside (`state.aside`) with its page alive, its messages and its draft;
+ * conversation, left, is set aside (`state.asides`, (21/12) une par conversation) with its page alive, its
+ * messages and its draft;
  * opened again, it comes back as it was, and the miniature of the chat shows the work everywhere
  * else (work-miniature.mjs). What a work writes goes to its own conversation, on screen or set
  * aside, never to the one the user looks at.
  */
 /** Who holds the fields of conversation `id` now (conversationId, projectId, messages, archiveSnapshot…). */
 function holderOf(id) {
-  if (id && state.aside?.conversationId === id) return state.aside;
+  // (21/12) Celle mise de côté parmi plusieurs (state.asides).
+  const aside = asideOf(id);
+  if (aside) return aside;
   if (!id || state.conversationId === id) return state;
   // Neither (gone meanwhile): nothing of it is written.
   return { conversationId: id };
 }
-/** Where the messages of conversation `id` are: the page's, or those set aside with it. */
-const messagesOf = id => (id && state.aside?.conversationId === id ? state.aside.nodes : $('messages'));
+/**
+ * Where the messages of conversation `id` are: the page's, or those set aside with it. (21/12) Ni montrée ni mise de
+ * côté (sa page a quitté celle-ci) : une page à part que personne ne voit, jamais celle de la conversation montrée.
+ */
+const messagesOf = id => asideOf(id)?.nodes ?? (shownHere(id) ? $('messages') : document.createDocumentFragment());
 /** Whether conversation `id` is the one on screen. */
 const shownHere = id => !id || state.conversationId === id;
 /**
@@ -4327,7 +4348,7 @@ function titleOf(id) {
   const named = title => (title && title !== 'Nouvelle conversation' && title !== 'Nouveau chat' ? title : '');
   return (
     named(shownHere(id) ? $('conversation-title').textContent : '') ||
-    named(state.aside?.conversationId === id ? state.aside.title : '') ||
+    named(asideOf(id)?.title ?? '') ||
     named((state.historyItems || []).find(item => item.id === id)?.title) ||
     (state.work?.conversationId === id ? state.work.title : '') ||
     // (21/12) Le nom que lui donne la réponse en cours (son premier message), un tour n'étant plus state.work.
@@ -4441,6 +4462,34 @@ function workIn(id) {
 function syncGenerating() {
   state.generating = anyTurn() || Boolean(state.creating);
 }
+// (21/12) Les conversations mises de côté, plusieurs à la fois (state.asides, leur id → ce qui en est gardé) : une
+// conversation quittée pendant sa réponse ou sa création garde sa page vivante, même quand une autre répond aussi.
+/** (21/12) Ce qui est gardé de la conversation `id` mise de côté, sinon null. */
+function asideOf(id) {
+  return (id && state.asides?.get(id)) || null;
+}
+/** (21/12) Toutes les conversations mises de côté, de la plus ancienne à la dernière. */
+function allAsides() {
+  return [...(state.asides?.values() ?? [])];
+}
+/** (21/12) Les pages des conversations mises de côté, pour generationUI.clear : leurs cartes restent avec elles. */
+function asidesSpared() {
+  return { contains: element => allAsides().some(aside => aside.nodes?.contains?.(element)) };
+}
+/**
+ * (21/12) Sans l'historique, une conversation mise de côté que rien ne retient plus (ni réponse ni création) est
+ * effacée de la page quand elle la quitte : rien d'autre ne la garde. Celle où un travail continue ne la quitte jamais.
+ */
+function lostIfGone(aside) {
+  return Boolean(aside) && !state.saveHistory && aside.messages?.length > 0 && !retainsAside(aside.conversationId);
+}
+/**
+ * (21/12) Ce qui retient la conversation `id` mise de côté : sa réponse ou sa création (workIn), ou des messages qui
+ * y attendent au serveur (la réponse qu'ils lancent s'écrit dans sa page).
+ */
+function retainsAside(id) {
+  return workIn(id) || Boolean(state.arrivees?.de?.(id)?.length);
+}
 /**
  * A work begins in the conversation on screen (or in `conversationId`, the Studio's). `title`: the
  * name it will have, for a conversation that has none yet (its first message).
@@ -4461,6 +4510,8 @@ function endWork(work) {
 }
 /** (21/12) Une création ou une réponse finie : les commandes le disent, et ce qu'un autre onglet a écrit est relu. */
 function worksOver() {
+  // (21/12) Celles mises de côté dont le travail est fini quittent la page (avec l'historique).
+  pruneAsides();
   updateControls();
   // Written by another tab while this work went on (0.6.103): its conversation read again now, and any
   // other whose save was refused meanwhile. (21/12) Encore occupée par un autre travail : relue à la fin de celui-ci.
@@ -4503,9 +4554,11 @@ function chatTake(event) {
 /** The name a work gives its conversation (« named once, by its first message »), wherever it is. */
 function nameHere(id, title) {
   if (shownHere(id)) return setConversationTitle(title, { unnamed: true });
-  if (state.aside?.conversationId === id && untitled(state.aside.title)) {
-    state.aside.title = title;
-    state.miniature?.rename(title);
+  const aside = asideOf(id);
+  if (aside && untitled(aside.title)) {
+    aside.title = title;
+    // (21/12) Seulement si la miniature la suit : plusieurs conversations travaillent à la fois.
+    if (state.miniature?.work?.conversationId === id) state.miniature.rename(title);
   }
 }
 /** Resolves once conversation `id` is on screen: a step that needs its Studio waits for the user. */
@@ -4541,14 +4594,14 @@ function backHere(id, signal) {
  */
 function setAside(force = false) {
   // (21/12) Sa création, ou la réponse que Moodix AI y écrit (workIn).
-  if (!force && !workIn(state.conversationId)) return false;
-  // One at a time: one set aside before (its work over) leaves the page, saved as it was; what was
-  // being written in it comes back when it is opened again (0.6.88: it went with it).
-  if (state.aside) keepDraft({ id: state.aside.conversationId, projectId: state.aside.projectId, ...state.aside.draft });
-  dropAside();
+  if (!state.conversationId || (!force && !workIn(state.conversationId))) return false;
+  // One set aside before (its work over) leaves the page, saved as it was; what was being written in it comes back
+  // when it is opened again (0.6.88: it went with it). (21/12) Plusieurs à la fois : seules celles que plus rien ne
+  // retient partent ; celle où Moodix AI répond encore, ou une création se fait, reste avec sa page vivante.
+  leaveIdleAsides();
   const nodes = document.createDocumentFragment();
   nodes.append(...$('messages').childNodes);
-  state.aside = {
+  (state.asides ??= new Map()).set(state.conversationId, {
     conversationId: state.conversationId,
     projectId: state.projectId,
     conversationInstructions: state.conversationInstructions,
@@ -4559,8 +4612,34 @@ function setAside(force = false) {
     // What was being written in it, and joined to it.
     draft: { text: $('prompt').value, images: state.images, videos: state.videos },
     nodes,
-  };
+  });
   return true;
+}
+/**
+ * (21/12) Les conversations mises de côté que plus rien ne retient (ni réponse ni création) quittent la page, leur
+ * brouillon gardé pour leur retour (keepDraft). Sans l'historique, demandé avant par asideMayGo.
+ */
+function leaveIdleAsides() {
+  for (const aside of allAsides()) {
+    if (retainsAside(aside.conversationId)) continue;
+    keepDraft({ id: aside.conversationId, projectId: aside.projectId, ...aside.draft });
+    dropAside(aside.conversationId);
+  }
+}
+/**
+ * (21/12) Une réponse ou une création finie pendant que sa conversation est mise de côté : avec l'historique, elle
+ * quitte la page (rouverte, elle est relue sur le disque), son brouillon gardé. Sans l'historique, elle reste : rien
+ * d'autre ne la garde. Pas tant que des messages y attendent au serveur : la réponse qu'ils lancent la suit.
+ */
+function pruneAsides() {
+  if (!state.saveHistory) return;
+  for (const aside of allAsides()) {
+    const id = aside.conversationId;
+    // Ni ce qu'elle n'a pas pu enregistrer (historyDirty) : gardée jusqu'à son retour, ou une autre mise de côté.
+    if (shownHere(id) || retainsAside(id) || aside.historyDirty) continue;
+    keepDraft({ id, projectId: aside.projectId, ...aside.draft });
+    dropAside(id);
+  }
 }
 /**
  * What the user was writing in the conversation shown, kept when they open another (0.6.87): opened
@@ -4603,41 +4682,55 @@ function draftLeft(id) {
  * or the miniature that leads back to it is closed. Without the history it cannot be opened again:
  * asked first, as « Recommencer » asks; it left without a word before.
  */
-function asideMayGo() {
-  const aside = state.aside;
-  if (!aside || state.saveHistory || !aside.messages?.length) return true;
+function asideMayGo(goes = lostAsides()) {
+  // (21/12) Celles qui seraient vraiment perdues (lostIfGone) : jamais celle où un travail continue, qui reste.
+  const lost = goes.filter(lostIfGone);
+  if (!lost.length) return true;
+  const names = lost.map(aside => `« ${titleOf(aside.conversationId) || UNTITLED} »`).join(', ');
   return confirm(
-    `« ${titleOf(aside.conversationId) || UNTITLED} » n’est pas enregistrée (historique désactivé) : elle sera effacée de la page. Continuer ?`,
+    lost.length > 1
+      ? `${names} ne sont pas enregistrées (historique désactivé) : elles seront effacées de la page. Continuer ?`
+      : `${names} n’est pas enregistrée (historique désactivé) : elle sera effacée de la page. Continuer ?`,
   );
+}
+/** (21/12) Les conversations mises de côté qu'une autre mise de côté effacerait (sauf `except`, celle qui revient). */
+function lostAsides(except = null) {
+  return allAsides().filter(aside => aside.conversationId !== except && lostIfGone(aside));
 }
 /**
  * A work begins in the conversation shown while the one set aside, without the history, waits there
  * (0.6.90): the miniature that led back to it goes to the new work, and nothing else leads to it.
  * Asked first, as when another is set aside in its place; it leaves the page once the user says so.
+ * (21/12) Seulement celles que plus rien ne retient : une conversation où Moodix AI répond encore reste.
  */
 function mayBeginBeside() {
   if (!asideAtStake()) return true;
-  const aside = state.aside;
-  if (!asideMayGo()) return false;
-  dropAside();
-  // Nor the miniature that led to it (its click read a conversation the history does not keep).
-  if (state.miniature?.work?.conversationId === aside.conversationId) state.miniature.forget();
+  const lost = lostAsides(state.conversationId);
+  if (!asideMayGo(lost)) return false;
+  for (const aside of lost) {
+    dropAside(aside.conversationId);
+    // Nor the miniature that led to it (its click read a conversation the history does not keep).
+    if (state.miniature?.work?.conversationId === aside.conversationId) state.miniature.forget();
+  }
   return true;
 }
-/** Whether a work begun in the conversation shown would leave the one set aside out of reach (0.6.90). */
+/** Whether a work begun in the conversation shown would leave one set aside out of reach (0.6.90). */
 function asideAtStake() {
-  const aside = state.aside;
-  return Boolean(aside) && aside.conversationId !== state.conversationId && !state.saveHistory && aside.messages?.length > 0;
+  return lostAsides(state.conversationId).length > 0;
 }
-/** The conversation set aside leaves the page (another set aside, deleted, the history cleared). */
-function dropAside() {
-  if (!state.aside) return;
-  generationUI.drop?.(state.aside.nodes);
-  state.aside = null;
+/**
+ * The conversation set aside leaves the page (another set aside, deleted, the history cleared). (21/12) Celle de
+ * `id` ; sans `id`, toutes.
+ */
+function dropAside(id = null) {
+  for (const aside of id ? [asideOf(id)].filter(Boolean) : allAsides()) {
+    generationUI.drop?.(aside.nodes);
+    state.asides.delete(aside.conversationId);
+  }
 }
 /** Back to the conversation set aside: its page, its messages and its draft, as they were left. */
-function takeBackAside(kept = state.aside) {
-  if (state.aside === kept) state.aside = null;
+function takeBackAside(kept) {
+  if (asideOf(kept.conversationId) === kept) state.asides.delete(kept.conversationId);
   // The cards of the page left go (those of a conversation set aside meanwhile stay with it); those
   // set aside come back with their page.
   generationUI.drop?.($('messages'));
@@ -5018,7 +5111,9 @@ async function suivreLaSuite(talkId) {
   }
   if (!live) return void state.arrivees.charger(talkId);
   const partis = state.arrivees.tousPartis(talkId);
-  if (shownHere(talkId)) for (const arrivee of partis) userMessage(texteEnAttente(arrivee.message), [], []);
+  // (21/12) Dans la page de sa conversation, montrée ou mise de côté (une autre répond peut-être à l'écran).
+  if (shownHere(talkId) || asideOf(talkId))
+    for (const arrivee of partis) userMessage(texteEnAttente(arrivee.message), [], [], messagesOf(talkId));
   await followServerTurn(talkId, live);
 }
 
@@ -5145,10 +5240,13 @@ const toursUI = {
   // conversation au-dessus du bloc que Moodix écrit ensuite.
   livres: ({ view, talkId, arrivees }) => {
     state.arrivees?.partis(arrivees.map(arrivee => arrivee.id));
-    if (!shownHere(talkId)) return;
+    // (21/12) Dans la page de sa conversation, montrée ou mise de côté ; ni l'une ni l'autre : relue à son retour.
+    if (!shownHere(talkId) && !asideOf(talkId)) return;
+    const host = messagesOf(talkId);
     for (const arrivee of arrivees) {
-      const article = userMessage(texteEnAttente(arrivee.message), [], []);
-      if (view?.article?.isConnected) view.article.before(article);
+      const article = userMessage(texteEnAttente(arrivee.message), [], [], host);
+      // Au-dessus du bloc que Moodix écrit ensuite, où que soit sa page (mise de côté, elle n'est pas « connected »).
+      if (view?.article?.parentNode === host) view.article.before(article);
     }
   },
   /**
@@ -5217,7 +5315,9 @@ const toursUI = {
     view.body.replaceChildren(node('div', 'message-step', 'Moodix répondra à votre prochain message.'));
     if (view.article?.dataset) view.article.dataset.regenerate = 'no';
   },
-  assistantMessage: parent => assistantMessage(parent),
+  // (21/12) Un nouveau bloc va dans la page de sa conversation `talkId` (montrée ou mise de côté) ; la suite d'un bloc,
+  // après lui.
+  assistantMessage: (parent, talkId) => assistantMessage(parent, parent ? null : messagesOf(talkId)),
   renderText: (target, text) => renderText(target, text),
   markThinking: (view, thinking) => markThinking(view, thinking),
   scrollToBottom: () => scrollToBottom(),
@@ -5263,7 +5363,7 @@ const toursUI = {
 async function followServerTurn(id, tour, views = null) {
   // What the conversation already keeps of this turn is drawn above the block that follows it: its steps are told
   // once, by the frise of that block (the whole turn, as the server tells it), not twice.
-  const asked = state.messages.findLastIndex(message => message.role === 'user' && !message.internal);
+  const asked = (holderOf(id).messages ?? []).findLastIndex(message => message.role === 'user' && !message.internal);
   for (const [index, view] of views ?? []) if (index > asked) view.steps.finir([]);
   // (21/12) Ce tour dans le registre des tours, de `debut` à `fin` : plus un travail de la page (state.work), ni
   // son arrêt state.controller (« Interrompre » prend celui du tour de la conversation montrée).
@@ -5292,11 +5392,15 @@ async function followServerTurn(id, tour, views = null) {
       relire: async (conversationId, { arrete = false } = {}) => {
         const kept = await conversationGardee(api, conversationId);
         (state.revisions ??= new Map()).set(conversationId, kept.revision);
-        if (!shownHere(conversationId)) return;
+        // (21/12) Montrée, ou mise de côté pendant qu'une autre est à l'écran : ses messages sont ceux du serveur. Ni
+        // l'une ni l'autre : relue à son ouverture.
+        const talk = holderOf(conversationId),
+          shown = talk === state;
+        if (!shown && talk !== asideOf(conversationId)) return;
         // Stopped before a word: its message back in the box, not sent, as on the page that sent it.
         const last = kept.messages.at(-1),
           unsent = kept.incomplete && last?.role === 'user' && !last.internal;
-        if (unsent) {
+        if (unsent && shown) {
           const asked = savedUser(last),
             typed = $('prompt').value;
           $('prompt').value = asked.text + (typed ? `\n\n${typed}` : '');
@@ -5304,9 +5408,23 @@ async function followServerTurn(id, tour, views = null) {
           state.videos = [...asked.videos, ...state.videos];
           renderAttachments();
           resizePrompt();
+        } else if (unsent && talk.draft) {
+          // (21/12) Mise de côté : dans le brouillon de sa saisie, qui revient avec elle (comme sendMessage).
+          const asked = savedUser(last),
+            draft = talk.draft;
+          Object.assign(draft, {
+            text: asked.text + (draft.text ? `\n\n${draft.text}` : ''),
+            images: [...asked.images, ...(draft.images ?? [])],
+            videos: [...asked.videos, ...(draft.videos ?? [])],
+          });
         }
-        state.messages = unsent ? kept.messages.slice(0, -1) : kept.messages;
-        state.archiveSnapshot = { messages: kept.messages, incomplete: kept.incomplete };
+        talk.messages = unsent ? kept.messages.slice(0, -1) : kept.messages;
+        talk.archiveSnapshot = { messages: kept.messages, incomplete: kept.incomplete };
+        // (21/12) Pas montrée : dessinée telle que le serveur l'a gardée à son retour (loadConversation).
+        if (!shown) {
+          talk.redraw = true;
+          return;
+        }
         const views = rerender(conversationId);
         // Stopped here: said under what Moodix had written, as on the page that sent it.
         const said = views && [...views.values()].at(-1);
@@ -6352,9 +6470,11 @@ const miniature = setupMiniature({
   open: work => backToWork(work),
   // Closed while it leads to the conversation set aside, without the history: that one goes with it,
   // once the user said so (it cannot be opened again from anywhere).
-  mayClose: work => state.aside?.conversationId !== work?.conversationId || asideMayGo(),
+  // (21/12) La sienne parmi celles mises de côté ; jamais tant qu'un travail y continue (lostIfGone).
+  mayClose: work => asideMayGo([asideOf(work?.conversationId)].filter(Boolean)),
   onClosed: work => {
-    if (!state.saveHistory && state.aside?.conversationId === work?.conversationId) dropAside();
+    const id = work?.conversationId;
+    if (!state.saveHistory && asideOf(id) && !workIn(id)) dropAside(id);
   },
   // (0.6.478) Its list of the queue of the Studio, from any page: a line taken out, « Reprendre », « Vider la file »,
   // « Libérer le GPU »; the name of its conversation and a request that failed lead to the Studio of that conversation
@@ -6407,7 +6527,7 @@ workflowsReady = true;
 /** The conversation shown, drawn again from its messages (a result written meanwhile): its views by place. */
 function rerender(id) {
   if (!shownHere(id)) return null;
-  generationUI.clear(state.aside?.nodes);
+  generationUI.clear(asidesSpared());
   $('messages').replaceChildren();
   citedTakes.forget();
   // A call whose take the server still makes keeps waiting for its card, as at the opening.
@@ -7609,7 +7729,7 @@ async function newConversation(projectId = state.projectId || 'inbox') {
     state.archiveSnapshot = null;
     state.historyDirty = false;
     $('prompt').value = '';
-    generationUI.clear(state.aside?.nodes);
+    generationUI.clear(asidesSpared());
     $('messages').replaceChildren();
     $('welcome').hidden = false;
     setConversationTitle(UNTITLED);
@@ -7711,7 +7831,8 @@ window.addEventListener('beforeunload', event => {
     state.videos.length ||
     (!state.saveHistory && state.messages.length) ||
     // The one set aside too (0.6.88): it is found nowhere else either.
-    (!state.saveHistory && state.aside?.messages?.length)
+    // (21/12) Toutes celles mises de côté.
+    (!state.saveHistory && [...(state.asides?.values() ?? [])].some(aside => aside.messages?.length))
   ) {
     event.preventDefault();
     event.returnValue = '';

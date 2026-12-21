@@ -225,13 +225,23 @@ test('what an update or « Redémarrer » keeps of the page: the revision read, 
     images: [],
     thinking: true,
     revisions: new Map([['a1111111-1111-4111-8111-111111111111', 3]]),
-    aside,
+    // (21/12) Several set aside at once (state.asides): the last one with messages is the one kept (the server keeps
+    // one); one set aside after it with nothing in it yet does not take its place.
+    asides: new Map([
+      [aside.conversationId, aside],
+      ['c3333333-3333-4333-8333-333333333333', { conversationId: 'c3333333-3333-4333-8333-333333333333', messages: [], draft: { text: '' } }],
+    ]),
   };
   const context = { state, $: id => fields[id], compactSession: module.compactSession };
   runInNewContext(source.slice(source.indexOf('function sessionOfPage('), source.indexOf('let historyWrite')) + ';this.sessionOfPage=sessionOfPage;', context);
   const kept = context.sessionOfPage();
   assert.equal(kept.revision, 3);
   assert.deepEqual([kept.aside.conversationId, kept.aside.prompt, kept.aside.title], [aside.conversationId, 'et un loup', 'Un renard']);
+  // (21/12) One set aside later with messages: that one, the last.
+  const later = { ...aside, conversationId: 'd4444444-4444-4444-8444-444444444444', title: 'Un loup', draft: { text: 'gris', images: [], videos: [] } };
+  state.asides.set(later.conversationId, later);
+  assert.deepEqual([context.sessionOfPage().aside.conversationId, context.sessionOfPage().aside.prompt], [later.conversationId, 'gris']);
+  state.asides.delete(later.conversationId);
   // With the history, the one set aside is on the disk: not kept twice.
   state.saveHistory = true;
   assert.equal(context.sessionOfPage().aside, undefined);

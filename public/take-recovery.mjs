@@ -185,6 +185,11 @@ export function setupTakeRecovery({
   // The job followed here (one at a time, as the server makes them), and each conversation being completed.
   let following = null;
   const completing = new Map();
+  /**
+   * (21/12) Ce qui tient une conversation dans la page : celle montrée (`state`), ou une de celles mises de côté
+   * (`state.asides`, plusieurs à la fois) ; pas ce que holderOf donne d'une conversation partie.
+   */
+  const held = talk => talk === state || [...(state.asides?.values() ?? [])].includes(talk);
   /** The creation the server makes now: its conversation and its call known. */
   const makingJob = () => {
     const job = state.status?.toolJob;
@@ -265,7 +270,7 @@ export function setupTakeRecovery({
   function hold(id, messages) {
     const talk = holderOf(id);
     // Neither shown nor set aside any more: completed when it is opened next.
-    if (talk !== state && talk !== state.aside) return false;
+    if (!held(talk)) return false;
     // Its last message, left without an answer, was put back in the message box when it was opened
     // (app.js, loadConversation): saved with it as before, not lost if it is not sent again.
     const kept = talk.archiveSnapshot,
@@ -282,7 +287,7 @@ export function setupTakeRecovery({
     // `talk` with it. Decided on that one, an empty one had this one forgotten (deleted when it had no
     // take), a new one threw. Neither shown nor set aside any more: completed when it is opened next.
     const now = holderOf(id);
-    if (now !== state && now !== state.aside) return;
+    if (!held(now)) return;
     // Left empty: out of the history (app.js keeps one that has takes); its unsent message keeps it.
     if (now.archiveSnapshot?.messages?.length) await persistConversation(id);
     else await forget(id);
@@ -295,7 +300,7 @@ export function setupTakeRecovery({
     const task = (async () => {
       const talk = holderOf(id);
       // A work of this page holds it (its own creation): it writes its own result.
-      if (!id || (talk !== state && talk !== state.aside) || state.work?.conversationId === id || answering(id)) return;
+      if (!id || !held(talk) || state.work?.conversationId === id || answering(id)) return;
       const open = openCalls(talk.messages ?? []);
       if (!open.length) return;
       const job = runningJob(),
@@ -367,7 +372,7 @@ export function setupTakeRecovery({
     // Over and gone meanwhile (another took its place): the next opening finds its take. Left before
     // it could be followed (another conversation opened meanwhile, not set aside: no work held it):
     // the next opening follows it.
-    if (fresh?.id !== job.id || (holderOf(id) !== state && holderOf(id) !== state.aside) || state.work || anyTurn()) return;
+    if (fresh?.id !== job.id || !held(holderOf(id)) || state.work || anyTurn()) return;
     // Started by this tab (reloaded since), or by one that is gone (`ownerAway`): only the first is
     // its page, which ends its series and writes over its conversation as it holds it (0.6.87). And
     // one whose tab was closed (`ownerLeft`, 0.6.90): no page makes its series any more, this one
@@ -492,7 +497,7 @@ export function setupTakeRecovery({
             saved = record?.messages ?? [];
           if (!saved.length || openCalls(closedCalls(saved)).some(open => open.call.id === item.call.id)) return false;
           const talk = holderOf(id);
-          if (talk === state || talk === state.aside) {
+          if (held(talk)) {
             talk.messages = closedCalls(saved);
             // As that tab left it: an answer it stopped midway still said so (0.6.90: said complete).
             talk.archiveSnapshot = { messages: [...saved], incomplete: record.incomplete === true };
@@ -528,7 +533,7 @@ export function setupTakeRecovery({
             // is held; neither shown nor set aside, it is completed when it is opened next.
             if (on || state.work?.conversationId === id || answering(id)) return;
             const talk = holderOf(id);
-            if (talk !== state && talk !== state.aside) return;
+            if (!held(talk)) return;
             // Its call taken out meanwhile (« Modifier » or « Régénérer » on its request): nothing to write
             // of it, and the copy saved since is this page's own, not that tab's (writtenThere).
             if (placeOf(talk.messages ?? [], item.call.id).at < 0 || (await writtenThere())) return;

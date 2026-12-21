@@ -146,9 +146,15 @@ export function setupProjectNavigation({
       });
     // Without the history, the one set aside too (0.6.103): only its miniature led back to it, none
     // after an update or « Redémarrer ».
-    const aside = state.aside;
-    if (aside?.conversationId && !result.some(item => item.id === aside.conversationId))
-      result.push({ id: aside.conversationId, title: aside.title || 'Conversation mise de côté', projectId: aside.projectId || 'inbox', temporary: true });
+    // (21/12) Toutes celles mises de côté (state.asides, plusieurs à la fois).
+    for (const aside of state.asides?.values() ?? [])
+      if (aside?.conversationId && !result.some(item => item.id === aside.conversationId))
+        result.push({
+          id: aside.conversationId,
+          title: aside.title || 'Conversation mise de côté',
+          projectId: aside.projectId || 'inbox',
+          temporary: true,
+        });
     return result;
   }
 
@@ -304,7 +310,9 @@ export function setupProjectNavigation({
       state.historyItems = state.historyItems.map(item => updated.get(item.id) || item);
       if (state.projectId === id) state.projectId = 'inbox';
       // The conversation set aside too (0.6.87): taken back, its next save put it in a project gone.
-      if (state.aside?.projectId === id) state.aside.projectId = updated.get(state.aside.conversationId)?.projectId || 'inbox';
+      // (21/12) Chacune de celles mises de côté.
+      for (const aside of state.asides?.values() ?? [])
+        if (aside.projectId === id) aside.projectId = updated.get(aside.conversationId)?.projectId || 'inbox';
       render();
       onChange();
     });
@@ -342,9 +350,11 @@ export function setupProjectNavigation({
       }
       // The conversation set aside, moved while another is shown (0.6.87): taken back, its next save put it back in
       // the project it had left.
-      if (item.id === state.aside?.conversationId) {
-        state.aside.projectId = saved.projectId || 'inbox';
-        state.aside.title = saved.title;
+      // (21/12) Celle-ci parmi celles mises de côté.
+      const aside = state.asides?.get(item.id);
+      if (aside) {
+        aside.projectId = saved.projectId || 'inbox';
+        aside.title = saved.title;
       }
       render();
       onChange();

@@ -285,24 +285,31 @@ test('the conversation set aside during a work, moved from the panel or left wit
   // Taken back, its next save put it back in the project it had left (a save names its project), or
   // failed for good in one deleted.
   const { open, rows, pop, state } = fixture(t);
-  state.aside = { conversationId: 'past', projectId: 'project', title: 'Past' };
+  // (21/12) Several set aside at once (state.asides): each follows its own conversation, not another's.
+  const aside = { conversationId: 'past', projectId: 'project', title: 'Past' },
+    other = { conversationId: 'elsewhere', projectId: 'project', title: 'Ailleurs' };
+  state.asides = new Map([
+    ['past', aside],
+    ['elsewhere', other],
+  ]);
   rows(open(), 'is-talks')
     .find(row => row.name === 'Past')
     .tool('Renommer ou déplacer')
     .onclick();
   walk(pop()).filter(element => element.attributes?.role === 'radio')[0].onclick();
   await find(pop(), 'thread-pop-save').onclick();
-  assert.equal(state.aside.projectId, 'inbox');
+  assert.equal(aside.projectId, 'inbox');
+  assert.equal(other.projectId, 'project', 'another set aside stays in its project');
   assert.equal(state.projectId, 'project', 'the one shown stays in its project');
-  // Its project deleted (the server moves its conversations to « Default project »).
-  state.aside.projectId = 'project';
+  // Its project deleted (the server moves its conversations to « Default project »): every one set aside in it.
+  aside.projectId = 'project';
   const panel = open();
   rows(panel, 'is-projects')
     .find(row => row.name === 'A project')
     .tool('Supprimer')
     .onclick();
   await find(walk(panel).find(element => element.className?.includes?.('is-asking')), 'thread-ask-go').onclick();
-  assert.equal(state.aside.projectId, 'inbox');
+  assert.deepEqual([aside.projectId, other.projectId], ['inbox', 'inbox']);
 });
 test('before a move, the small window says the numbers its takes will take, so that they do not surprise', async t => {
   const { calls, open, rows, pop, state } = fixture(t);

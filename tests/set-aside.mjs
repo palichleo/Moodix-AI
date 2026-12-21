@@ -1,0 +1,336 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { runInNewContext } from 'node:vm';
+
+/**
+ * (21/12) A node of the page as the conversations set aside move them: appended, it leaves its parent; a fragment
+ * appended gives its children (as a DocumentFragment does).
+ */
+class Box {
+  constructor(name = '', fragment = false) {
+    Object.assign(this, { name, fragment, childNodes: [], parentNode: null });
+  }
+  append(...items) {
+    for (const item of items) {
+      if (item.fragment) {
+        this.append(...[...item.childNodes]);
+        continue;
+      }
+      if (item.parentNode) item.parentNode.childNodes.splice(item.parentNode.childNodes.indexOf(item), 1);
+      item.parentNode = this;
+      this.childNodes.push(item);
+    }
+  }
+  replaceChildren(...items) {
+    for (const child of this.childNodes) child.parentNode = null;
+    this.childNodes = [];
+    this.append(...items);
+  }
+  before(item) {
+    if (item.parentNode) item.parentNode.childNodes.splice(item.parentNode.childNodes.indexOf(item), 1);
+    item.parentNode = this.parentNode;
+    this.parentNode.childNodes.splice(this.parentNode.childNodes.indexOf(this), 0, item);
+  }
+  setAttribute() {}
+  get childElementCount() {
+    return this.childNodes.length;
+  }
+  contains(other) {
+    return other === this || this.childNodes.some(child => child.contains(other));
+  }
+  names() {
+    return this.childNodes.map(child => child.name);
+  }
+}
+
+/**
+ * (21/12) The page around the conversations set aside (public/app.js), run as the page runs it: where each one's
+ * messages are (holderOf, messagesOf), the registry of turns, setAside and its kin, the end of a work (worksOver),
+ * loadConversation and followServerTurn. `stored`: what the history gives of each conversation; `lives`: the turns
+ * the server leads in them (tourVivant); `reprendre`: what follows one (reprendreLeTour).
+ */
+async function pageOfAsides({ saveHistory = true, stored = {}, lives = {}, reprendre = null, kept = {} } = {}) {
+  const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const piece = (from, end) => {
+    const rest = source.slice(source.indexOf(from)),
+      found = rest.match(end);
+    assert.ok(source.includes(from) && found, from);
+    return rest.slice(0, found.index);
+  };
+  const fields = {
+    messages: new Box('messages'),
+    prompt: { value: '', focus() {} },
+    settings: { close() {} },
+    welcome: { hidden: false },
+    'conversation-title': { textContent: 'A' },
+  };
+  const seen = { asked: [], followed: [], confirms: [], rerendered: [], spared: [], dropped: [], notices: [] };
+  const state = {
+    view: 'chat',
+    conversationId: 'A',
+    projectId: 'inbox',
+    messages: [{ role: 'user', content: 'a' }],
+    images: [],
+    videos: [],
+    saveHistory,
+    historyItems: [],
+    turns: new Map(),
+    asides: new Map(),
+    arrivees: {
+      waiting: new Set(),
+      de: id => (state.arrivees.waiting.has(id) ? [{ id }] : []),
+      charger() {},
+      partis: ids => (seen.left ??= []).push(...ids),
+      tousPartis: id => [{ id: 'm-' + id, message: { role: 'user', content: 'Parti de ' + id } }],
+    },
+  };
+  fields.messages.append(new Box('a1'));
+  let answer = true;
+  const context = {
+    state,
+    $: id => fields[id],
+    document: { createDocumentFragment: () => new Box('', true) },
+    AbortController,
+    api: async route => ({ json: async () => stored[decodeURIComponent(route.replace('history/', ''))] }),
+    tourVivant: async (api, id) => (seen.asked.push(id), lives[id] ?? null),
+    reprendreLeTour: reprendre ?? (async () => {}),
+    conversationGardee: async (api, id) => kept[id],
+    followServerTurn: null,
+    confirm: question => (seen.confirms.push(question), answer),
+    saveBeforeLeaving: async () => true,
+    leaveLibrary() {},
+    projectUI: { render() {} },
+    turnActions() {},
+    renderAttachments() {},
+    resizePrompt() {},
+    scrollToBottom() {},
+    updateControls() {},
+    unsentNote() {},
+    offerDetached: async () => {},
+    notice: text => text && seen.notices.push(text),
+    rememberConversation() {},
+    contextMeter: { schedule() {} },
+    citedTakes: { forget() {} },
+    closedCalls: messages => [...messages],
+    savedUser: message => ({ text: message.content, images: [], videos: [] }),
+    setConversationTitle: title => (fields['conversation-title'].textContent = title),
+    generationUI: { clear: spare => seen.spared.push(spare), drop: root => seen.dropped.push(root) },
+    // The messages read back, drawn in the page: one node each.
+    renderTranscript: messages => {
+      for (const message of messages) fields.messages.append(new Box(message.content));
+      return new Map();
+    },
+    rerender: id => (seen.rerendered.push(id), new Map()),
+    UNTITLED: 'Nouvelle conversation',
+    // A message of the user drawn (userMessage): its words as the name of its node.
+    node: (tag, className, text) => new Box(text ?? tag),
+    markReferences: body => body,
+    texteEnAttente: message => message.content,
+  };
+  runInNewContext(
+    [
+      piece('/** Who holds the fields of conversation', /\nfunction workHeld\(/),
+      piece('function workHeld(', /\/\*\*\r?\n \* A work begins in the conversation on screen/),
+      piece('function beginWork(', /\/\*\*\r?\n \* The take of the Chat being made/),
+      piece('function setAside(', /\/\*\*\r?\n \* \(0\.6\.514\) « Envoyer » or Entrée/),
+      piece('async function loadConversation(', /\/\*\*\r?\n \* The messages of a conversation read back/),
+      piece('async function followServerTurn(', /\/\*\*\r?\n \* The end of a turn the server led/),
+      // A message of the user, those that waited at the server (toursUI.livres, suivreLaSuite).
+      piece('function userMessage(', /\/\*\*\r?\n \* Under the last exchange/),
+      piece('async function suivreLaSuite(', /\/\*\* The verbs of a creation/),
+      piece('const toursUI = {', /\/\*\*\r?\n \* The turn `tour` of conversation/),
+      'this.toursUI = toursUI; this.suivreLaSuite = suivreLaSuite;',
+      'this.loadConversation = loadConversation; this.followServerTurn = followServerTurn; this.holderOf = holderOf;',
+      'this.messagesOf = messagesOf; this.beginTurn = beginTurn; this.endTurn = endTurn; this.worksOver = worksOver;',
+      'this.syncGenerating = syncGenerating; this.asideAtStake = asideAtStake; this.mayBeginBeside = mayBeginBeside;',
+    ].join('\n'),
+    context,
+  );
+  const follow = context.followServerTurn;
+  // What loadConversation follows (a turn of the opened conversation), noted; the real one kept for those that ask it.
+  context.followServerTurn = async (...args) => seen.followed.push(args);
+  return { ...context, follow, fields, seen, state, refuse: () => (answer = false), accept: () => (answer = true) };
+}
+// Made in the page's own realm: compared as plain values.
+const plain = value => JSON.parse(JSON.stringify(value));
+const record = (title, content) => ({ messages: [{ role: 'user', content }], revision: 1, instructions: '', projectId: 'inbox', title });
+
+test('(21/12) two conversations answering, the user goes to a third: both stay set aside, their pages alive', async () => {
+  const page = await pageOfAsides({ stored: { B: record('B', 'b1'), C: record('C', 'c1') } });
+  const { fields, seen, state } = page;
+  // Moodix AI answers in A; the user opens B, and writes there: B answers too.
+  page.beginTurn('A');
+  await page.loadConversation('B');
+  assert.deepEqual([state.conversationId, [...state.asides.keys()], fields.messages.names()], ['B', ['A'], ['b1']]);
+  page.beginTurn('B');
+  fields.prompt.value = 'et en bleu ?';
+  fields.messages.append(new Box('b-live'));
+  // Then C: B set aside beside A, never in its place (A's answer was lost on screen).
+  await page.loadConversation('C');
+  assert.deepEqual([state.conversationId, [...state.asides.keys()], fields.messages.names()], ['C', ['A', 'B'], ['c1']]);
+  const [a, b] = [state.asides.get('A'), state.asides.get('B')];
+  assert.deepEqual([a.nodes.names(), b.nodes.names(), b.draft.text], [['a1'], ['b1', 'b-live'], 'et en bleu ?']);
+  // What each answer writes goes to its own page, never to the one shown; a conversation gone, to none of them.
+  assert.deepEqual([page.holderOf('A'), page.holderOf('B'), page.messagesOf('A'), page.messagesOf('B')], [a, b, a.nodes, b.nodes]);
+  assert.notEqual(page.messagesOf('Z'), fields.messages);
+  // The cards of both pages set aside are spared when the page shown is drawn again.
+  const spare = seen.spared.at(-1);
+  assert.deepEqual([spare.contains(a.nodes.childNodes[0]), spare.contains(b.nodes.childNodes[1]), spare.contains(fields.messages)], [true, true, false]);
+  // A goes on writing meanwhile; back to it, its page comes back as it is now, B still aside, C (no work) not set aside.
+  page.messagesOf('A').append(new Box('a-more'));
+  await page.loadConversation('A');
+  assert.deepEqual([state.conversationId, fields.messages.names(), [...state.asides.keys()]], ['A', ['a1', 'a-more'], ['B']]);
+  // Neither was asked at the server again: their turns are followed here already.
+  assert.deepEqual([seen.asked, seen.followed], [['B', 'C'], []]);
+});
+
+test('(21/12) a conversation set aside whose answer ends while it is not shown leaves the page (history on), its draft kept', async () => {
+  const page = await pageOfAsides({ stored: { B: record('B', 'b1'), C: record('C', 'c1') } });
+  const { state } = page;
+  page.beginTurn('A');
+  page.beginTurn('B');
+  await page.loadConversation('B');
+  await page.loadConversation('C');
+  state.asides.get('A').draft.text = 'la suite';
+  // A's answer ends while C is shown: A leaves the page (opened again, it is read from the disk), its draft kept.
+  page.endTurn('A');
+  page.worksOver();
+  assert.deepEqual([...state.asides.keys()], ['B']);
+  assert.deepEqual(plain(state.draftsLeft.get('A')), { text: 'la suite', images: [], videos: [] });
+  // Messages wait at the server in B: its next answer follows, B stays until it is over.
+  state.arrivees.waiting.add('B');
+  page.endTurn('B');
+  page.worksOver();
+  assert.deepEqual([...state.asides.keys()], ['B']);
+  state.arrivees.waiting.delete('B');
+  page.worksOver();
+  assert.deepEqual([...state.asides.keys()], []);
+
+  // Without the history it stays: nothing else keeps it.
+  const off = await pageOfAsides({ saveHistory: false, stored: { B: record('B', 'b1') } });
+  off.beginTurn('A');
+  await off.loadConversation('B');
+  off.endTurn('A');
+  off.worksOver();
+  assert.deepEqual([...off.state.asides.keys()], ['A']);
+});
+
+test('(21/12) without the history, only a conversation set aside that nothing holds any more is asked about, never one that answers', async () => {
+  const page = await pageOfAsides({ saveHistory: false, stored: { B: record('B', 'b1'), C: record('C', 'c1') } });
+  const { seen, state } = page;
+  // A answers, B answers: set aside one after the other, nothing asked (nothing is lost).
+  page.beginTurn('A');
+  await page.loadConversation('B');
+  page.beginTurn('B');
+  await page.loadConversation('C');
+  assert.deepEqual([seen.confirms, [...state.asides.keys()], page.asideAtStake()], [[], ['A', 'B'], false]);
+  // A's answer over: A is the only one a work begun here would leave out of reach.
+  page.endTurn('A');
+  page.worksOver();
+  assert.equal(page.asideAtStake(), true);
+  page.refuse();
+  assert.equal(page.mayBeginBeside(), false);
+  assert.equal(seen.confirms.length, 1);
+  assert.match(seen.confirms[0], /^« A » n’est pas enregistrée/);
+  assert.deepEqual([...state.asides.keys()], ['A', 'B'], 'refused: nothing goes');
+  page.accept();
+  assert.equal(page.mayBeginBeside(), true);
+  assert.deepEqual([...state.asides.keys()], ['B'], 'B answers still: it stays');
+});
+
+test('(21/12) a conversation opened while another answers: a turn the server leads in it is followed here', async () => {
+  const live = { id: 't-D', etat: 'genere' };
+  const page = await pageOfAsides({ stored: { D: record('D', 'd1') }, lives: { D: live } });
+  const { seen, state } = page;
+  page.beginTurn('A');
+  page.syncGenerating();
+  assert.equal(state.generating, true);
+  await page.loadConversation('D');
+  // Asked and followed, A's answer notwithstanding (it was not: « state.generating ? null »).
+  assert.deepEqual(seen.asked, ['D']);
+  assert.deepEqual(
+    seen.followed.map(([id, tour]) => [id, tour]),
+    [['D', live]],
+  );
+  assert.deepEqual([state.conversationId, [...state.asides.keys()]], ['D', ['A']]);
+});
+
+test('(21/12) an answer followed in a conversation set aside is read again there at its end, and drawn once it is shown', async () => {
+  const finished = [
+    { role: 'user', content: 'a' },
+    { role: 'assistant', content: 'Voilà.' },
+    { role: 'user', content: 'Et en rouge ?' },
+  ];
+  for (const saveHistory of [false, true]) {
+    // The turn goes on at the server until `open`.
+    let open;
+    const gate = new Promise(resolve => (open = resolve));
+    const reprendre = async ({ conversationId, debut, fin, relire }) => {
+      debut();
+      await gate;
+      fin();
+      await relire(conversationId, { arrete: false });
+    };
+    const page = await pageOfAsides({
+      saveHistory,
+      stored: { C: record('C', 'c1'), A: record('A', 'a') },
+      reprendre,
+      kept: { A: { messages: finished, incomplete: true, revision: 7 } },
+    });
+    const { seen, state } = page;
+    const followed = page.follow('A', { id: 't-A' });
+    // Its turn in the registry: the user leaves A for C, A is set aside.
+    await page.loadConversation('C');
+    assert.deepEqual(seen.notices, []);
+    state.asides.get('A').draft.text = 'plutôt';
+    open();
+    await followed;
+    assert.equal(state.revisions.get('A'), 7);
+    if (saveHistory) {
+      // History on: its answer over, it left the page; opened again it is read from the disk.
+      assert.deepEqual([...state.asides.keys()], []);
+      continue;
+    }
+    // Without the history it stays aside: its messages are the server's, its last message unsent back in its draft.
+    const a = state.asides.get('A');
+    assert.deepEqual(plain([a.messages, a.archiveSnapshot, a.draft.text, a.redraw]), [
+      finished.slice(0, -1),
+      { messages: finished, incomplete: true },
+      'Et en rouge ?\n\nplutôt',
+      true,
+    ]);
+    assert.deepEqual(seen.rerendered, [], 'not drawn over the conversation shown');
+    // Back to it: drawn as the server kept it.
+    await page.loadConversation('A');
+    assert.deepEqual(plain([state.conversationId, state.messages, seen.rerendered]), ['A', finished.slice(0, -1), ['A']]);
+  }
+});
+
+test('(21/12) the messages that waited at the server go into the page of their conversation, shown or set aside, never into the one shown', async () => {
+  const live = { id: 't-A2', etat: 'genere' };
+  const page = await pageOfAsides({ stored: { C: record('C', 'c1') }, lives: { A: live } });
+  const { fields, seen, state } = page;
+  const said = box => box.names().map((name, index) => (name === 'article' ? box.childNodes[index].childNodes[0].name : name));
+  // A answers, its block being written; the user goes to C.
+  page.beginTurn('A');
+  const block = new Box('a-block');
+  fields.messages.append(block);
+  await page.loadConversation('C');
+  // A message waiting in A leaves to the model: drawn above A's block, in A's page set aside.
+  const waited = (id, content) => [{ id, message: { role: 'user', content } }];
+  page.toursUI.livres({ view: { article: block }, talkId: 'A', arrivees: waited('m1', 'Et la nuit ?') });
+  assert.deepEqual(
+    [said(state.asides.get('A').nodes), said(fields.messages), seen.left],
+    [['a1', 'Et la nuit ?', 'a-block'], ['c1'], ['m1']],
+  );
+  // A's answer over, those still waiting begin the next: drawn in A's page, the answer followed there.
+  await page.suivreLaSuite('A');
+  assert.deepEqual(
+    [said(state.asides.get('A').nodes).at(-1), said(fields.messages), seen.followed.map(([id]) => id)],
+    ['Parti de A', ['c1'], ['A']],
+  );
+  // A conversation neither shown nor set aside: drawn nowhere here (read again once it is opened).
+  page.toursUI.livres({ view: null, talkId: 'Z', arrivees: waited('m2', 'Ailleurs') });
+  assert.deepEqual([said(fields.messages), seen.left], [['c1'], ['m1', 'm2']]);
+});

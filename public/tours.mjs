@@ -473,7 +473,8 @@ export async function tourVivant(api, conversationId) {
  */
 export async function reprendreLeTour({ api, fil, ui, conversationId, tour, signal, relire, debut, fin }) {
   const id = tour.id;
-  let view = ui.assistantMessage(),
+  // (21/12) Dans la page de sa conversation, même mise de côté pendant qu'une autre est montrée.
+  let view = ui.assistantMessage(null, conversationId),
     output = tour.texte ?? '',
     reasoning = tour.raisonnement ?? '';
   debut(id);
