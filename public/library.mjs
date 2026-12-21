@@ -42,6 +42,7 @@ import { OBJECT_KIND } from './objects.mjs';
 import { dateWord, hasPrompt, shortModel } from './media-details.mjs';
 import { cloudTake } from './studio-cloud.mjs';
 import { FORMATS, nearestFormat } from './formats.mjs';
+import { closePopup, openPopup } from './glass-menu.mjs';
 import {
   castKind,
   keepMark,
@@ -104,6 +105,14 @@ const SECTIONS = [
   { id: 'projects', title: 'Projets' },
 ];
 const SECTION_IDS = SECTIONS.map(section => section.id);
+/**
+ * (0.6.870) The conversations shown under a project chosen: (0.6.871, « uniquement les 3 dernières ») the three with the
+ * newest takes; the others in their window, opened by three dots. (21/12, Léo : « un début des conversations et 3 petits
+ * points pour afficher les autres » : back from before the pastille.)
+ */
+const TALKS = 3,
+  // How long they take to unfold (moodix.css, .library-talks), and a little more.
+  UNFOLD_MS = 240;
 // (0.6.894, Léo le 13/12) The projects and their conversations were chosen in the pastille of the bar. (21/12, les
 // onglets en haut, décision 13) The pastille is gone: PROJETS is back in the panel, as TYPE and AVIS; a conversation is
 // no longer chosen alone.
@@ -610,6 +619,21 @@ export function setupLibrary({
     const { record } = talks.get(id) ?? {};
     return record?.legacy ? 'Sans conversation' : record?.unsaved ? 'Non enregistrée' : titleOf(id);
   };
+  /** (0.6.870) A name that may be cut by « … »: whole under the pointer. */
+  const tipped = (element, name) => {
+    if (name.length > 20) element.dataset.tip = name;
+    else delete element.dataset.tip;
+  };
+  /** (0.6.870) A conversation chosen or let go, in its line of the panel or in the window of them all. */
+  function pickTalk(id) {
+    const chosen = new Set(filter.conversations ?? []);
+    if (!chosen.delete(id)) {
+      chosen.add(id);
+      filter.projects = new Set(filter.projects ?? []).add(talks.get(id).project);
+    }
+    filter.conversations = chosen;
+    changed();
+  }
   /** (0.6.870) The projects the conversations chosen narrow, read again after each change of them. */
   function narrow() {
     if (!filter.conversations?.size) filter.conversations = null;
@@ -667,7 +691,7 @@ export function setupLibrary({
    * A line of a section (a chip of FORMAT), made once: its icon, or the picture of a project, its name, its number. A
    * checkbox: chosen or not.
    */
-  function choiceOf(section, value, { glyph = 'grid', label = 'Tout' } = {}) {
+  function choiceOf(section, value, { glyph = 'grid', label = 'Tout', cover = false } = {}) {
     const key = section + ' ' + value;
     let kept = choices.get(key);
     if (kept) return kept;
@@ -687,9 +711,10 @@ export function setupLibrary({
         setVar(button, '--chip-h', Math.round(Math.min(1, 1 / ratio) * 12) + 'px');
       }
     } else {
-      const mark = node('span', 'library-choice-icon');
+      const mark = node('span', cover ? 'library-cover' + (none ? ' is-none' : '') : 'library-choice-icon');
       mark.setAttribute('aria-hidden', 'true');
-      mark.append(icon(glyph));
+      if (!cover) mark.append(icon(glyph));
+      kept.cover = cover ? mark : null;
       kept.name = node('span', 'library-choice-name', label);
       kept.count = node('span', 'library-choice-count');
       button.append(mark, kept.name, kept.count);
@@ -716,6 +741,14 @@ export function setupLibrary({
     }
     if (section === 'projects') dropTalks();
     changed();
+    // (0.6.870) What unfolds under a project low in the panel: in sight.
+    if (section === 'projects' && filter.projects?.has(value)) {
+      const box = branches.get(value)?.box;
+      if (box?.scrollIntoView)
+        setTimeout(() => {
+          if (filter.projects?.has(value)) box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        }, UNFOLD_MS);
+    }
   }
   /** (0.6.870) The conversations chosen of a project that is not chosen any more, or that have no take left, let go. */
   function dropTalks() {
@@ -743,17 +776,165 @@ export function setupLibrary({
    * down to those without any (the newest made first).
    */
   function projectOrder() {
-    const newest = new Map();
+    const newest = new Map(),
+      covers = new Map();
     for (const record of runs) {
       const id = record.projectId || 'inbox';
       if (!newest.has(id)) newest.set(id, String(record.createdAt ?? ''));
+      if (!covers.has(id)) {
+        const url = pictureOf(record, mediaOf(record));
+        if (url) covers.set(id, url);
+      }
     }
     const others = projects().filter(project => project.id !== 'inbox'),
       dated = others.filter(project => newest.has(project.id)),
       empty = others.filter(project => !newest.has(project.id)).reverse();
     dated.sort((a, b) => newest.get(b.id).localeCompare(newest.get(a.id)));
-    return ['inbox', ...dated.map(project => project.id), ...empty.map(project => project.id)].map(id => ({ id }));
+    return ['inbox', ...dated.map(project => project.id), ...empty.map(project => project.id)].map(id => ({
+      id,
+      cover: covers.get(id) ?? '',
+    }));
   }
+
+  // (0.6.870) ------------------------------------------------------------- the conversations of a project
+  /** The conversations of a project the other filters leave a take to, and those chosen; the newest first. */
+  const talksShown = (project, counts) =>
+    (talksIn.get(project) ?? []).filter(id => counts.conversations.get(id) || filter.conversations?.has(id));
+  /** The line of a conversation, under its project or in their window (`date`): its name, its number. */
+  function talkLine(lines, id, counts, date = false) {
+    let kept = lines.get(id);
+    if (!kept) {
+      const button = node('button', 'library-choice is-talk');
+      button.type = 'button';
+      button.dataset.value = id;
+      button.setAttribute('role', 'checkbox');
+      kept = { button, name: node('span', 'library-choice-name'), count: node('span', 'library-choice-count') };
+      button.append(
+        kept.name,
+        ...(date ? [node('span', 'library-choice-date', shortDate(talks.get(id)?.record.createdAt))] : []),
+        kept.count,
+      );
+      button.onclick = () => pickTalk(id);
+      lines.set(id, kept);
+    }
+    const name = talkName(id);
+    if (kept.name.textContent !== name) {
+      kept.name.textContent = name;
+      tipped(kept.button, name);
+    }
+    markChoice(kept, filter.conversations?.has(id) ?? false, counts.conversations.get(id) ?? 0);
+    return kept.button;
+  }
+  const branches = new Map();
+  /**
+   * What unfolds under a project chosen: its conversations with the newest takes and those chosen, then three dots for
+   * the others. Nothing for a project with a single one: it would show the same takes. (0.6.871) Once made, it stays
+   * under its project, folded: it folds as it unfolded.
+   */
+  function branchOf(project, counts) {
+    const all =
+      filter.projects?.has(project) && talksIn.get(project)?.length > 1 ? talksShown(project, counts) : [];
+    let kept = branches.get(project);
+    if (kept) {
+      kept.box.classList.toggle('is-open', all.length > 0);
+      kept.box.inert = !all.length;
+    }
+    if (!all.length) {
+      // (0.6.873) Folded, its lines are no longer drawn again: none of them keeps saying « chosen » a conversation the
+      // filters let go (« Tout remettre », its project put out).
+      for (const [id, line] of kept?.lines ?? [])
+        if (!filter.conversations?.has(id)) line.button.setAttribute('aria-checked', 'false');
+      return kept ? [kept.box] : [];
+    }
+    if (!kept) {
+      kept = {
+        box: node('div', 'library-talks'),
+        list: node('div', 'library-talks-lines'),
+        lines: new Map(),
+        more: node('button', 'library-talks-more'),
+      };
+      kept.box.classList.toggle('is-open', true);
+      kept.box.setAttribute('role', 'group');
+      kept.box.append(kept.list);
+      kept.more.type = 'button';
+      kept.more.append(node('i'), node('i'), node('i'));
+      kept.more.setAttribute('aria-haspopup', 'dialog');
+      kept.more.onclick = () => (talksOpen?.project === project ? closeTalks() : openTalks(project, kept.more));
+      branches.set(project, kept);
+    }
+    kept.box.setAttribute('aria-label', 'Conversations de ' + projectName(project));
+    const few = all.filter((id, at) => at < TALKS || filter.conversations?.has(id)),
+      left = all.length - few.length,
+      said = left > 1 ? `Voir les ${left} autres` : 'Voir l’autre';
+    kept.more.setAttribute('aria-label', said);
+    kept.more.dataset.tip = said;
+    kept.more.setAttribute('aria-expanded', String(talksOpen?.project === project));
+    put(kept.list, [...few.map(id => talkLine(kept.lines, id, counts)), ...(left ? [kept.more] : [])]);
+    return [kept.box];
+  }
+  /**
+   * The window of all the conversations of a project, at the right of the panel: a search, then each with the date of
+   * its newest take and its number. A click chooses or lets go, the window stays; Échap or a click elsewhere closes it.
+   */
+  let talksOpen = null;
+  function openTalks(project, opener) {
+    closeTalks();
+    const box = node('div', 'library-talks-window'),
+      field = node('label', 'library-find'),
+      words = node('input', 'library-find-words'),
+      list = node('div', 'library-talks-list'),
+      none = node('p', 'library-talks-none', 'Aucune conversation à ce nom.');
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-label', 'Conversations de ' + projectName(project));
+    Object.assign(words, { type: 'search', placeholder: 'Chercher une conversation…', autocomplete: 'off' });
+    words.setAttribute('aria-label', 'Chercher une conversation de ' + projectName(project));
+    field.append(icon('search'), words);
+    box.append(field, list, none);
+    talksOpen = { project, opener, box, words, list, none, lines: new Map() };
+    words.oninput = () => paintTalks();
+    box.addEventListener?.('keydown', event => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeTalks({ refocus: true });
+    });
+    $('library-view').append(box);
+    opener.setAttribute('aria-expanded', 'true');
+    paintTalks();
+    openPopup(box, opener, { beside: opener });
+    // Its height stays while its search leaves fewer lines.
+    if (box.offsetHeight) box.style.height = box.offsetHeight + 'px';
+    words.focus?.();
+    globalThis.document?.addEventListener?.('pointerdown', besideTalks, true);
+  }
+  function besideTalks(event) {
+    if (talksOpen && !talksOpen.box.contains(event.target) && !talksOpen.opener.contains(event.target)) closeTalks();
+  }
+  function closeTalks({ refocus = false } = {}) {
+    if (!talksOpen) return;
+    const { box, opener } = talksOpen;
+    talksOpen = null;
+    globalThis.document?.removeEventListener?.('pointerdown', besideTalks, true);
+    closePopup(box);
+    box.remove();
+    opener.setAttribute('aria-expanded', 'false');
+    if (refocus) opener.focus?.();
+  }
+  /** Its lines, as the filters and its own search leave them; it closes with its project. */
+  function paintTalks() {
+    if (!talksOpen) return;
+    const { project, words, list, none, lines } = talksOpen;
+    if (!filter.projects?.has(project) || !talksIn.has(project)) return closeTalks();
+    const asked = plain(words.value.trim()),
+      found = talksShown(project, seenCounts).filter(id => !asked || plain(talkName(id)).includes(asked));
+    put(
+      list,
+      found.map(id => talkLine(lines, id, seenCounts, true)),
+    );
+    none.hidden = found.length > 0;
+  }
+  /** Words without their accents nor their capitals: « foret » finds « Forêt brumeuse ». */
+  const plain = text => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
   /** The panel as the filters and the takes are now: what is chosen, the numbers. */
   function paintPanel(counts, order) {
     seenCounts = counts;
@@ -802,13 +983,27 @@ export function setupLibrary({
         return kept.button;
       }),
     ]);
-    // (21/12) PROJETS: « Tout », then each project in the order of the line above the sheet, each its number.
+    // (21/12) PROJETS: « Tout », then each project in the order of the line above the sheet, its picture and its number;
+    // under a project chosen, the start of its conversations, then « … » for the others (0.6.870).
     put(lists.projects, [
       all('projects'),
-      ...order.map(item =>
-        line('projects', item.id, { glyph: 'bar-dossier', label: projectName(item.id) }, counts.projects.get(item.id) ?? 0).button,
-      ),
+      ...order.flatMap(({ id, cover }) => {
+        const name = projectName(id),
+          kept = line('projects', id, { cover: true, label: name }, counts.projects.get(id) ?? 0),
+          url = id === 'inbox' || !cover ? 'none' : `url(${JSON.stringify(cover)})`;
+        // Its name as it was typed (renamed since), its newest picture.
+        if (kept.name.textContent !== name) kept.name.textContent = name;
+        tipped(kept.button, name);
+        // (0.6.870) Some of its conversations chosen: not the whole of it.
+        if (narrowed.has(id)) kept.button.setAttribute('aria-checked', 'mixed');
+        if (kept.url !== url) {
+          kept.url = url;
+          setVar(kept.cover, '--cover', url);
+        }
+        return [kept.button, ...branchOf(id, counts)];
+      }),
     ]);
+    paintTalks();
     reset.hidden = !active();
     filtersFold?.paint();
   }

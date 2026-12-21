@@ -29693,3 +29693,157 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
 html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel #model-choice {
   display: none;
 }
+
+/* ═════════ (21/12, Léo) Les Archives : le projet et ses conversations reviennent dans PROJETS, comme avant la pastille
+   (0.6.870–0.6.893). ═════════ */
+.library-cover {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: 0 -2px;
+  background: #1a1a18 var(--cover, none) center / cover no-repeat;
+  opacity: 0.7;
+  transition: opacity 0.15s ease;
+}
+.library-choice:is(:hover, [aria-checked='true'], [aria-checked='mixed']) .library-cover {
+  opacity: 1;
+}
+/* The takes without a project: a hatched square for a picture. */
+.library-cover.is-none {
+  background: repeating-linear-gradient(135deg, rgba(238, 232, 222, 0.08) 0 2px, transparent 2px 5px);
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.22);
+}
+/* (0.6.870) The conversations of a project chosen, under it: a hairline from its picture, their names, their numbers;
+   then three dots for the others. (0.6.871, « c'est trop brusque ») It unfolds and folds, what is under it pushed. */
+.library-talks {
+  scroll-margin-bottom: 16px;
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-rows 0.22s cubic-bezier(0.2, 0.7, 0.2, 1),
+    opacity 0.18s ease,
+    visibility 0s 0.22s;
+}
+.library-talks.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transition-delay: 0s;
+}
+@starting-style {
+  .library-talks.is-open {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+.library-talks-lines {
+  min-height: 0;
+  margin-left: 17px;
+  padding-left: 10px;
+  overflow: hidden;
+  border-left: 1px solid rgba(238, 232, 222, 0.12);
+}
+@media (prefers-reduced-motion: reduce) {
+  .library-talks {
+    transition: none;
+  }
+}
+.library-section[data-section='projects'] .library-choice.is-talk {
+  height: calc(var(--row) - 2px);
+  font-size: 13px;
+}
+.library-talks-more {
+  width: 100%;
+  height: 24px;
+  min-height: 0;
+  margin: 0 0 8px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 0;
+  background: none;
+  color: #86837e;
+}
+.library-talks-more > i {
+  width: 5px;
+  height: 5px;
+  background: currentColor;
+}
+.library-talks-more:is(:hover, [aria-expanded='true']) {
+  background: rgba(238, 232, 222, 0.04);
+  color: #eee8de;
+}
+/* (0.6.870) The window of all the conversations of a project, at the right of the panel: a search, then each
+   with the date of its newest take and its number; it scrolls by itself. (0.6.871, « trop brusque », « trop gros »)
+   Small, it slides in from the dots. */
+.library-talks-window {
+  --row: 30px;
+  box-sizing: border-box;
+  width: min(288px, calc(100vw - 16px));
+  max-height: min(300px, calc(100vh - 16px));
+  padding: 10px 10px 6px;
+  display: flex;
+  flex-direction: column;
+  border: 0;
+  background: #1a1a18;
+  box-shadow:
+    inset 0 0 0 1px rgba(238, 232, 222, 0.1),
+    0 24px 60px rgba(0, 0, 0, 0.55);
+  color: #eee8de;
+  transition:
+    opacity 0.16s ease,
+    translate 0.2s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+@starting-style {
+  .library-talks-window {
+    opacity: 0;
+    translate: -8px 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .library-talks-window {
+    transition: none;
+  }
+}
+.library-talks-window:not(:popover-open) {
+  display: none;
+}
+.library-talks-window .library-find {
+  height: 32px;
+  margin: 0;
+}
+.library-talks-list {
+  flex: 1;
+  min-height: 0;
+  margin: 6px -8px 0 0;
+  padding-right: 8px;
+  overflow: hidden auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(238, 232, 222, 0.14) transparent;
+}
+.library-talks-list .library-choice {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 30px;
+}
+.library-choice-date {
+  flex: none;
+  color: #86837e;
+  font: 400 12px/1 var(--font-ui);
+}
+.library-talks-list .library-choice-count {
+  min-width: 22px;
+  text-align: right;
+}
+.library-talks-none {
+  flex: 1;
+  margin: 10px 8px;
+  color: #86837e;
+  font: 400 13px/1.4 var(--font-ui);
+}
+.library-talks-none[hidden] {
+  display: none;
+}

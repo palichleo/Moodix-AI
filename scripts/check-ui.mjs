@@ -4003,6 +4003,40 @@ try {
       },
       { within: 2000 },
     );
+    // (21/12, Léo : « un début des conversations et 3 petits points ») PROJETS: under a project chosen, the start of
+    // its conversations (three at most), then « … » that opens the window of all of them, its search; one pressed narrows
+    // the sheet to its takes.
+    await run(
+      'Archives : sous un projet choisi, ses premières conversations, « … » et leur fenêtre',
+      async () => {
+        await pickProject('inbox');
+        return until(() => js(`!!document.querySelector('#library-sections .library-talks.is-open .library-choice.is-talk')`), 3000);
+      },
+      async () => {
+        const seen = JSON.parse(await js(`JSON.stringify((() => {
+          const box = document.querySelector('#library-sections [data-section="projects"] .library-talks.is-open'),
+            lines = [...(box?.querySelectorAll('.library-talks-lines > .library-choice.is-talk') ?? [])];
+          return { lines: lines.length, more: !!box?.querySelector('.library-talks-more') };
+        })())`));
+        if (seen.lines !== 3 || !seen.more) {
+          problems.push([step, 'état', JSON.stringify(seen)]);
+          return false;
+        }
+        await click('#library-sections .library-talks.is-open .library-talks-more');
+        const open = await until(() => js(`(() => { const win = document.querySelector('.library-talks-window');
+          return Boolean(win?.matches(':popover-open') && win.querySelectorAll('.library-choice.is-talk').length > 3 &&
+            win.querySelector('.library-find-words')); })()`), 2000);
+        await key('Escape', 'Escape', 27);
+        if (!open) return false;
+        await click('#library-sections .library-talks.is-open .library-choice.is-talk');
+        const total = (await seePanel()).total;
+        return until(() => js(`document.querySelector('#library-sections .library-talks.is-open .library-choice.is-talk')?.getAttribute('aria-checked') === 'true'`), 2000).then(on => {
+          if (!on) problems.push([step, 'état', 'la conversation pressée n’est pas choisie (' + total + ')']);
+          return on;
+        });
+      },
+      { within: 2000 },
+    );
     await run(
       'Archives : Échap ferme le panneau de la barre, « Tout remettre » remet tout',
       async () => {
