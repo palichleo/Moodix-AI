@@ -26,3 +26,4 @@ pub mod passage;
 pub mod repete;
 pub mod taches;
 pub mod tour;
+pub mod vues;

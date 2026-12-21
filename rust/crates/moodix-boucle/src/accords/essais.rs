@@ -285,3 +285,89 @@ fn la_page_dit_trois_reponses_et_rien_d_autre() {
     assert_eq!(Choix::depuis("always"), Some(Choix::ToujoursAutoriser));
     assert_eq!(Choix::depuis("yes"), None);
 }
+
+fn page_web(adresse: &str) -> Demande {
+    Demande {
+        outil: "webfetch".into(),
+        genre: Genre::Web,
+        detail: adresse.into(),
+        chemin: PathBuf::new(),
+        lieu: Lieu::Dehors,
+        lecture_seule: true,
+    }
+}
+
+#[test]
+fn une_page_vue_dans_la_conversation_se_lit_seule_dans_le_workspace_une_inventee_se_demande() {
+    let page = page_web("https://www.docs.rs/reqwest/latest/reqwest/");
+    // (Toujours demander, Dans le Workspace, Tout autoriser), l'adresse vue puis non vue.
+    let demandee = |niveau, vue| matches!(decider_vu(niveau, &page, &[], vue), Decision::Demander(_));
+    assert_eq!(NIVEAUX.map(|n| demandee(n, true)), [true, false, false]);
+    assert_eq!(NIVEAUX.map(|n| demandee(n, false)), [true, true, false]);
+    // Sans savoir, l'adresse est tenue pour non vue.
+    assert!(matches!(decider(Niveau::Workspace, &page, &[]), Decision::Demander(_)));
+}
+
+#[test]
+fn la_question_d_une_page_montre_le_site_et_toujours_retient_le_site() {
+    let page = page_web("https://www.docs.rs/reqwest/latest/reqwest/?cle=1");
+    let Decision::Demander(question) = decider_vu(Niveau::Workspace, &page, &[], false) else {
+        panic!("une page inventée se demande");
+    };
+    assert_eq!(question.detail, "docs.rs");
+    assert_eq!(question.raison, Raison::Adresse);
+    let site = Retenu::Site("docs.rs".into());
+    assert_eq!(question.toujours, Some(site.clone()));
+    let json = question.json("q", "webfetch");
+    assert_eq!(
+        (json["genre"].clone(), json["raison"].clone(), json["detail"].clone()),
+        (json!("web"), json!("adresse"), json!("docs.rs"))
+    );
+    assert_eq!(json["toujours"], json!("site"));
+    assert_eq!(
+        json["adresse"],
+        json!("https://www.docs.rs/reqwest/latest/reqwest/?cle=1")
+    );
+    assert_eq!(
+        repondre(&question, Choix::ToujoursAutoriser),
+        (true, Some(site.clone()))
+    );
+    assert_eq!(repondre(&question, Choix::Autoriser), (true, None));
+    // Le site retenu : toute page de ce site se lit seule, même à « Toujours demander » ; un autre site se demande.
+    for niveau in NIVEAUX {
+        assert_eq!(
+            decider_vu(niveau, &page, std::slice::from_ref(&site), false),
+            Decision::Accorde
+        );
+    }
+    let autre = page_web("https://crates.io/");
+    assert!(matches!(
+        decider_vu(Niveau::Workspace, &autre, std::slice::from_ref(&site), false),
+        Decision::Demander(_)
+    ));
+    // À « Toujours demander », la raison est le niveau.
+    let Decision::Demander(question) = decider_vu(Niveau::ToujoursDemander, &autre, &[], true) else {
+        panic!("toujours demander");
+    };
+    assert_eq!(
+        (question.raison, question.detail.as_str()),
+        (Raison::Niveau, "crates.io")
+    );
+    // Une autre question n'a pas d'adresse.
+    assert_eq!(
+        decider(Niveau::ToujoursDemander, &lecture(Lieu::Dehors), &[]),
+        decider(Niveau::ToujoursDemander, &lecture(Lieu::Dehors), &[])
+    );
+    let Decision::Demander(lire) = decider(Niveau::ToujoursDemander, &lecture(Lieu::Dehors), &[]) else {
+        panic!("lire dehors");
+    };
+    assert_eq!(lire.adresse, None);
+    assert_eq!(lire.json("q", "read").get("adresse"), None);
+}
+
+#[test]
+fn le_site_d_une_page_est_son_hote_sans_www() {
+    assert_eq!(site("https://WWW.Exemple.test:8443/a?b#c"), "exemple.test");
+    assert_eq!(site("http://docs.rs"), "docs.rs");
+    assert_eq!(site(" pas une adresse "), "pas une adresse");
+}

@@ -12,6 +12,7 @@ import { closePopup, openPopup } from './glass-menu.mjs';
 /** Un accord retenu, comme le menu le dit. */
 export function accordDit(retenu) {
   if (retenu?.genre === 'commande') return retenu.commande;
+  if (retenu?.genre === 'site') return retenu.commande ? `Pages de ${retenu.commande}` : '';
   return (
     {
       'lecture-dehors': 'Lire hors du Workspace',

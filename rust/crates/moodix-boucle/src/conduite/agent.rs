@@ -25,8 +25,9 @@ use moodix_store::etapes::Genre;
 use moodix_store::reglages::{self, Cle};
 
 /// Une demande d'accord en route vers la conduite qui la décide : la demande, le sous-agent qui la fait (son nom ;
-/// rien : la conversation elle-même), et où rendre la réponse.
-pub(super) type DemandeDAccord = (Demande, Option<String>, oneshot::Sender<bool>);
+/// rien : la conversation elle-même), si l'adresse d'une page est déjà dans la conversation du sous-agent
+/// (`vues::vue`), et où rendre la réponse.
+pub(super) type DemandeDAccord = (Demande, Option<String>, bool, oneshot::Sender<bool>);
 
 /// L'accord qu'un outil demande, passé à la conduite qui le décide : la règle, puis la page.
 struct ParLaConduite {
@@ -37,7 +38,7 @@ impl Accord for ParLaConduite {
     fn demander<'a>(&'a self, demande: &'a Demande) -> BoxFuture<'a, bool> {
         Box::pin(async move {
             let (retour, recu) = oneshot::channel();
-            if self.envoi.send((demande.clone(), None, retour)).is_err() {
+            if self.envoi.send((demande.clone(), None, false, retour)).is_err() {
                 return false;
             }
             recu.await.unwrap_or(false)
@@ -132,19 +133,23 @@ impl Conduite {
                 loop {
                     tokio::select! {
                         fait = &mut en_cours => break fait,
-                        Some((demande, qui, retour)) = demandes.recv() => {
+                        Some((demande, qui, vue, retour)) = demandes.recv() => {
                             match self.famille.as_ref().and_then(|f| f.accords.clone().map(|a| (a, f.nom.clone()))) {
                                 // Un sous-agent : sa demande va à la conversation principale, qui la pose avec son nom
                                 // (`explore` refuse d'abord tout ce qui ne fait pas que lire).
                                 Some((principale, nom)) => {
                                     if self.refuse_par_le_genre(&demande) {
                                         let _ = retour.send(false);
-                                    } else if let Err(renvoi) = principale.send((demande, Some(nom), retour)) {
-                                        let _ = renvoi.0.2.send(false);
+                                    } else {
+                                        // Une page que le sous-agent a vue (rendue par ses outils) l'est pour lui.
+                                        let vue = vue || self.adresse_vue(&demande);
+                                        if let Err(renvoi) = principale.send((demande, Some(nom), vue, retour)) {
+                                            let _ = renvoi.0.3.send(false);
+                                        }
                                     }
                                 }
                                 None => {
-                                    let accorde = self.accord(&effet, &demande, qui.as_deref()).await?;
+                                    let accorde = self.accord(&effet, &demande, qui.as_deref(), vue).await?;
                                     let _ = retour.send(accorde);
                                 }
                             }
@@ -233,7 +238,13 @@ impl Conduite {
         }
     }
 
-    async fn accord(&mut self, effet: &Effet, demande: &Demande, qui: Option<&str>) -> Result<bool, Arret> {
+    /// L'adresse de la page que `demande` veut lire est-elle déjà dans cette conversation ?
+    fn adresse_vue(&self, demande: &Demande) -> bool {
+        demande.genre == moodix_outils::Genre::Web && crate::vues::vue(&self.messages, &demande.detail)
+    }
+
+    /// `vue` : l'adresse de la page est déjà dans la conversation du sous-agent qui demande.
+    async fn accord(&mut self, effet: &Effet, demande: &Demande, qui: Option<&str>, vue: bool) -> Result<bool, Arret> {
         if self.refuse_par_le_genre(demande) {
             return Ok(false);
         }
@@ -263,7 +274,8 @@ impl Conduite {
                 return Ok(false);
             }
         };
-        match accords::decider(Niveau::lu(reglage.as_ref(), &fournisseur), demande, &retenus) {
+        let vue = vue || self.adresse_vue(demande);
+        match accords::decider_vu(Niveau::lu(reglage.as_ref(), &fournisseur), demande, &retenus, vue) {
             Decision::Accorde => Ok(true),
             Decision::Demander(question) => self.demander_l_accord(effet, demande, question, qui).await,
         }

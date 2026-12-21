@@ -3,8 +3,8 @@
 //! l'écran. Sans elle (`Refus`), tout ce qui demande un accord est refusé.
 //!
 //! Ce que les outils demandent (21/12, les Autorisations) : une lecture hors du Workspace (ou sans Workspace) ; toute
-//! écriture, dans le Workspace compris ; toute commande. Lire dans le Workspace ne se demande jamais : le choisir,
-//! c'est l'autoriser.
+//! écriture, dans le Workspace compris ; toute commande ; toute page du web lue. Lire dans le Workspace ne se demande
+//! jamais : le choisir, c'est l'autoriser.
 
 use std::path::PathBuf;
 
@@ -23,6 +23,8 @@ pub enum Genre {
     Ecriture,
     /// Lancer une commande.
     Commande,
+    /// Lire une page du web (`webfetch`) : `detail` est son adresse.
+    Web,
 }
 
 impl Genre {
@@ -32,6 +34,7 @@ impl Genre {
             Genre::Lecture => "read",
             Genre::Ecriture => "write",
             Genre::Commande => "execute",
+            Genre::Web => "fetch",
         }
     }
 }
@@ -39,17 +42,17 @@ impl Genre {
 /// Une demande d'accord : de quel outil, pour quoi, sur quoi.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Demande {
-    /// Le nom de l'outil (`write`, `edit`, `shell`).
+    /// Le nom de l'outil (`write`, `edit`, `shell`, `webfetch`).
     pub outil: String,
     pub genre: Genre,
-    /// Une ligne pour la demande : le chemin du fichier, ou la commande exacte.
+    /// Une ligne pour la demande : le chemin du fichier, la commande exacte, ou l'adresse de la page.
     pub detail: String,
     /// Le fichier écrit, ou le dossier où la commande tourne.
     pub chemin: PathBuf,
     /// Où tombe `chemin`.
     pub lieu: Lieu,
     /// Une commande qui ne fait que lire (`commande::ne_fait_que_lire`, d'après l'interprète qui la lancera) :
-    /// ou une lecture. Toujours faux pour une écriture.
+    /// ou une lecture, d'un fichier ou d'une page. Toujours faux pour une écriture.
     pub lecture_seule: bool,
 }
 

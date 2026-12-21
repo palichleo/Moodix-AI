@@ -11,6 +11,11 @@
 //!   demandent ;
 //! - « Tout autoriser » : rien ne se demande.
 //!
+//! Une page du web (`webfetch`) : jamais libre à « Toujours demander » ; à « Dans le Workspace », libre si son adresse
+//! est déjà dans la conversation (écrite par l'utilisateur ou rendue par un outil, `vues`), demandée sinon : la parade
+//! contre un modèle trompé qui glisserait un secret dans une adresse inventée. La question montre le site, et
+//! « Toujours autoriser » retient le site pour le projet.
+//!
 //! Par défaut : « Dans le Workspace » pour vos LLM locaux et un serveur de la maison ou de cet ordinateur, « Toujours
 //! demander » pour un service sur Internet. « Toujours autoriser » retient pour le projet, quel que soit le
 //! fournisseur, ce que la demande dit (une commande exacte, lire ou écrire hors du Workspace, écrire dans le
@@ -98,6 +103,8 @@ pub enum Raison {
     Commande,
     /// Libre au niveau « Dans le Workspace », demandée parce que le fournisseur est à « Toujours demander ».
     Niveau,
+    /// Une page dont l'adresse n'est pas dans la conversation : le modèle l'a écrite lui-même.
+    Adresse,
 }
 
 impl Raison {
@@ -107,6 +114,7 @@ impl Raison {
             Raison::SansWorkspace => "sans-workspace",
             Raison::Commande => "commande",
             Raison::Niveau => "niveau",
+            Raison::Adresse => "adresse",
         }
     }
 }
@@ -116,8 +124,10 @@ impl Raison {
 pub struct Question {
     pub genre: Genre,
     pub lieu: Lieu,
-    /// La commande exacte, ou le fichier lu ou écrit (son chemin tel que le modèle l'a écrit).
+    /// La commande exacte, le fichier lu ou écrit (son chemin tel que le modèle l'a écrit), ou le site d'une page.
     pub detail: String,
+    /// L'adresse entière d'une page, montrée dans sa bulle ; rien pour un autre genre.
+    pub adresse: Option<String>,
     pub raison: Raison,
     /// Ce que « Toujours autoriser… » retiendrait ; rien : pas de « toujours ».
     pub toujours: Option<Retenu>,
@@ -129,7 +139,7 @@ impl Question {
     /// Ce que la page lit dans l'attente du tour (`kind: "accord"`), sous l'identifiant `id`. `toujours` : le genre
     /// de ce que « Toujours autoriser » retiendrait (`commande`, `lecture-dehors`…), ou rien.
     pub fn json(&self, id: &str, outil: &str) -> Value {
-        json!({
+        let mut json = json!({
             "kind": "accord",
             "id": id,
             "outil": outil,
@@ -137,6 +147,7 @@ impl Question {
                 Genre::Lecture => "lecture",
                 Genre::Commande => "commande",
                 Genre::Ecriture => "ecriture",
+                Genre::Web => "web",
             },
             "lieu": match self.lieu {
                 Lieu::Dedans => "dedans",
@@ -147,7 +158,11 @@ impl Question {
             "detail": self.detail,
             "toujours": self.toujours.as_ref().map(Retenu::genre),
             "unique": self.retenu_par_autoriser.is_some(),
-        })
+        });
+        if let (Some(adresse), Some(objet)) = (&self.adresse, json.as_object_mut()) {
+            objet.insert("adresse".into(), json!(adresse));
+        }
+        json
     }
 }
 
@@ -167,19 +182,52 @@ fn demander(demande: &Demande, raison: Raison, retenu: Retenu, unique: bool, ret
         genre: demande.genre,
         lieu: demande.lieu,
         detail: demande.detail.clone(),
+        adresse: None,
         raison,
         toujours: (!unique).then(|| retenu.clone()),
         retenu_par_autoriser: unique.then_some(retenu),
     })
 }
 
-/// La règle : le `niveau` du fournisseur, puis ce qui est `retenus` pour le projet.
+/// Le site d'une page : son hôte, sans `www.` ; l'adresse telle quelle si elle n'en a pas.
+pub fn site(adresse: &str) -> String {
+    url::Url::parse(adresse.trim())
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_ascii_lowercase))
+        .map(|hote| hote.trim_start_matches("www.").to_string())
+        .unwrap_or_else(|| adresse.trim().to_string())
+}
+
+/// La demande de lire une page : son site retenu, sinon la question qui montre le site.
+fn page(demande: &Demande, raison: Raison, retenus: &[Retenu]) -> Decision {
+    let site = site(&demande.detail);
+    let retenu = Retenu::Site(site.clone());
+    match demander(demande, raison, retenu, false, retenus) {
+        Decision::Demander(question) => Decision::Demander(Question {
+            detail: site,
+            adresse: Some(demande.detail.clone()),
+            ..question
+        }),
+        Decision::Accorde => Decision::Accorde,
+    }
+}
+
+/// La règle : le `niveau` du fournisseur, puis ce qui est `retenus` pour le projet. Une page lue y est tenue pour
+/// une adresse que la conversation n'a pas vue (`decider_vu`).
 pub fn decider(niveau: Niveau, demande: &Demande, retenus: &[Retenu]) -> Decision {
+    decider_vu(niveau, demande, retenus, false)
+}
+
+/// La règle, et pour une page : `vue`, son adresse est déjà dans la conversation (`vues::vue`).
+pub fn decider_vu(niveau: Niveau, demande: &Demande, retenus: &[Retenu], vue: bool) -> Decision {
     if niveau == Niveau::ToutAutoriser {
         return Decision::Accorde;
     }
     let toujours_demander = niveau == Niveau::ToujoursDemander;
     match (demande.genre, demande.lieu) {
+        (Genre::Web, _) if toujours_demander => page(demande, Raison::Niveau, retenus),
+        (Genre::Web, _) if vue => Decision::Accorde,
+        (Genre::Web, _) => page(demande, Raison::Adresse, retenus),
         // Le Workspace choisi est autorisé à la lecture : rien ne s'y demande, à aucun niveau.
         (Genre::Lecture, Lieu::Dedans) => Decision::Accorde,
         (Genre::Lecture, _) if !toujours_demander => Decision::Accorde,

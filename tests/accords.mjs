@@ -94,6 +94,38 @@ test('la demande dit ce qui est demandé, pourquoi, et ce que « toujours » ret
   assert.equal(titreDe({ ...partout, genre: 'lecture' }), 'Autoriser la lecture sur tout l’ordinateur ?');
 });
 
+test('(21/12) lire une page du web : la zone montre le site, l’adresse entière dans sa bulle, et retient le site', () => {
+  const page = {
+    kind: 'accord',
+    id: 'q9',
+    outil: 'webfetch',
+    genre: 'web',
+    lieu: 'dehors',
+    raison: 'adresse',
+    detail: 'docs.rs',
+    adresse: 'https://docs.rs/reqwest/latest/reqwest/struct.Client.html?recherche=longue',
+    toujours: 'site',
+    unique: false,
+  };
+  assert.equal(titreDe(page), 'Autoriser cette page ?');
+  assert.equal(raisonDite(page), 'Adresse écrite par le modèle');
+  assert.equal(raisonDite({ ...page, raison: 'niveau' }), 'Toujours demander');
+  assert.equal(toujoursDit(page), 'Toujours autoriser docs.rs');
+  const racine = node('div');
+  const zone = zoneDAccord({ racine, node, repondre: async () => {} });
+  zone.montrer({ tourId: 't9', talkId: 'c9', demande: page });
+  assert.deepEqual(
+    boutons(racine).map(b => b.textContent),
+    ['Toujours autoriser docs.rs', 'Refuser', 'Autoriser'],
+  );
+  const texte = racine.children[1].children[0];
+  assert.equal(texte.textContent, 'docs.rs');
+  assert.equal(texte.title, page.adresse);
+  // Retenu, le site se dit dans le menu de la puce Workspace.
+  assert.equal(accordDit({ genre: 'site', commande: 'docs.rs' }), 'Pages de docs.rs');
+  assert.equal(accordDit({ genre: 'site', commande: '' }), '');
+});
+
 test('la zone montre « Toujours autoriser… », Refuser, Autoriser, dans cet ordre, et rend le choix au tour', async () => {
   const racine = node('div');
   const envoyes = [];

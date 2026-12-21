@@ -25,6 +25,8 @@ pub enum Retenu {
     EcritureDehors,
     /// Sans Workspace, écrire sur tout l'ordinateur.
     EcriturePartout,
+    /// Lire les pages de ce site (son hôte, gardé à la place de la commande).
+    Site(String),
 }
 
 /// Les genres retenus sans commande.
@@ -46,12 +48,13 @@ impl Retenu {
             Retenu::EcritureDedans => "ecriture-dedans",
             Retenu::EcritureDehors => "ecriture-dehors",
             Retenu::EcriturePartout => "ecriture-partout",
+            Retenu::Site(_) => "site",
         }
     }
 
     fn commande(&self) -> &str {
         match self {
-            Retenu::Commande(commande) => commande,
+            Retenu::Commande(commande) | Retenu::Site(commande) => commande,
             Retenu::LectureDehors
             | Retenu::LecturePartout
             | Retenu::EcritureDedans
@@ -64,6 +67,7 @@ impl Retenu {
     pub fn depuis(genre: &str, commande: &str) -> Option<Retenu> {
         match genre {
             "commande" if !commande.is_empty() => Some(Retenu::Commande(commande.to_string())),
+            "site" if !commande.is_empty() => Some(Retenu::Site(commande.to_string())),
             _ => SANS_COMMANDE.into_iter().find(|retenu| retenu.genre() == genre),
         }
     }
@@ -162,6 +166,12 @@ mod essais {
     #[test]
     fn un_genre_inconnu_ou_une_commande_vide_n_est_pas_un_accord() {
         assert_eq!(Retenu::depuis("commande", ""), None);
+        assert_eq!(Retenu::depuis("site", ""), None);
+        assert_eq!(Retenu::depuis("site", "docs.rs"), Some(Retenu::Site("docs.rs".into())));
+        assert_eq!(
+            Retenu::Site("docs.rs".into()).json(),
+            json!({"genre": "site", "commande": "docs.rs"})
+        );
         assert_eq!(Retenu::depuis("tout", ""), None);
         for retenu in SANS_COMMANDE {
             assert_eq!(Retenu::depuis(retenu.genre(), ""), Some(retenu.clone()));
