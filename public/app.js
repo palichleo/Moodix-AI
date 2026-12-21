@@ -5563,6 +5563,18 @@ tabsUI = setupTabs({
   ouvrir: id => requestSettingsClose(() => loadConversation(id)),
   commencer: project => requestSettingsClose(() => newConversation(project)),
   libre: () => !projectUI.held() && !state.loadingHistory && !state.studio?.settingUp?.(),
+  vignette: id => projectUI.lastPicture(id),
+});
+// (21/12, décision 10) In the window of Moodix: Ctrl+T a new tab, Ctrl+W closes the open one, Ctrl+Tab and
+// Ctrl+Maj+Tab the next and the one before. In a browser, its own keys stay its own (the middle click closes there too).
+document.addEventListener?.('keydown', event => {
+  if (!document.documentElement.dataset.fenetre || !event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return;
+  const key = event.key.toLowerCase();
+  if (key === 'tab') tabsUI.voisin(event.shiftKey ? -1 : 1);
+  else if (key === 't' && !event.shiftKey) tabsUI.nouvel();
+  else if (key === 'w' && !event.shiftKey) tabsUI.fermerOuvert();
+  else return;
+  event.preventDefault();
 });
 // What is written in a new conversation: its tab no longer gives its place to a conversation opened from the panel.
 $('prompt').addEventListener('input', () => tabsUI.ecrit($('prompt').value));
@@ -8124,6 +8136,10 @@ try {
     onRefus: () => (state.updating || state.closingApp ? Promise.resolve(false) : serverRestarted()),
   });
   state.fil.ecouter('etat', status => void refreshStatus(status));
+  // (21/12) The tabs: what Moodix AI does in each conversation, and its newest take (barre-onglets.mjs).
+  state.fil.ecouter('etat', status => tabsUI.statut(status));
+  tabsUI.suivre(state.fil, () => projectUI.takesChanged());
+  tabsUI.statut(initial.status);
   state.fil.ecouter('conversation', ({ id, revision }) => {
     if (Number.isInteger(revision)) (state.revisions ??= new Map()).set(id, revision);
     // Written by the server, not by this page: the list learns of it (a reload comes back to it, rememberTab).
@@ -8153,7 +8169,9 @@ try {
   await resumeAfterRestart();
   // A tab reloaded: its conversation and its view again (0.6.82); at launch, the welcome in the
   // project used last (0.6.5).
-  // (21/12) Else the tabs kept: their open one again.
+  // (21/12) The tabs kept, read first; a page reloaded takes its conversation back (its tab open), else the open tab
+  // kept is shown again.
+  tabsUI.relire();
   if (!(await state.recovery.resumeTab()) && !tabsUI.reprendre()) welcomeInLastProject();
   // A creation being made in another conversation: followed there, the miniature shows it (0.6.82).
   await state.recovery.followElsewhere();

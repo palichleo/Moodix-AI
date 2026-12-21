@@ -1890,6 +1890,79 @@ try {
     );
   }
   /**
+   * (21/12, les onglets en haut, étape 2) Many tabs at the sizes of the screens (the page reloaded: last of all).
+   */
+  async function manyTabs() {
+    const viewport = (width, height) =>
+      send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+    // (21/12, étape 2) 1, 3, 8, 17 and 40 tabs, at 1280 × 720 and 2560 × 1440: 210 px wide when they fit, narrower
+    // down to 112 px, then the row scrolls sideways with its fade of 28 px; « + » always whole right after it; the open
+    // tab always seen; nothing touches the button Chat · Studio. (Tabs of new conversations, kept as at a launch.)
+    await run(
+      'Onglets : 1, 3, 8, 17 et 40, de 210 à 112 px puis ils défilent ; « + » et l’onglet ouvert toujours visibles',
+      () => true,
+      async () => {
+        const wrong = [],
+          kept = await js(`localStorage.getItem('moodix.onglets.ouverts')`),
+          // (The tabs come back only while the conversations are kept, Paramètres: on for the step, then as they were.)
+          keep = on => js(`(async () => { const { token, preferences } = await (await fetch('/api/bootstrap')).json();
+            const before = preferences?.saveHistory === true;
+            await fetch('/api/preferences', { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+              body: JSON.stringify({ saveHistory: ${on} }) });
+            return before; })()`),
+          history = await keep(true),
+          reload = async () => {
+            await send('Page.reload');
+            await wait(300);
+            return until(() => js(`document.documentElement.dataset.ready === 'true' && !!document.querySelector('#bar-tabs .bar-tab.is-open')`), 15000);
+          };
+        for (const count of [1, 3, 8, 17, 40]) {
+          await js(`localStorage.setItem('moodix.onglets.ouverts', JSON.stringify({
+            liste: Array.from({ length: ${count} }, (_, i) => ({ cle: 'essai' + i, id: null, projet: 'inbox' })),
+            ouvert: 'essai${count - 1}' }))`);
+          if (!(await reload())) {
+            wrong.push(`${count} onglets : la page ne s’est pas rouverte`);
+            continue;
+          }
+          for (const [width, height] of [[1280, 720], [2560, 1440]]) {
+            await viewport(width, height);
+            await wait(250);
+            const seen = await js(`(() => {
+              const box = element => element.getBoundingClientRect(),
+                tabs = [...document.querySelectorAll('#bar-tabs .bar-tab')].map(box),
+                row = document.querySelector('#bar-tabs .bar-tabs-row'), r = box(row),
+                plus = box(document.getElementById('tab-new')),
+                face = [...document.querySelectorAll('.bar-face')].find(b => b.getClientRects().length),
+                open = box(document.querySelector('#bar-tabs .bar-tab.is-open')),
+                fits = (210 + 2) * tabs.length <= box(document.getElementById('bar-tabs')).width - 34;
+              const wrong = [];
+              if (tabs.some(t => t.width < 111.5 || t.width > 210.5)) wrong.push('des onglets hors de 112 à 210 px');
+              if (fits && tabs.some(t => Math.abs(t.width - 210) > 0.5)) wrong.push('des onglets rétrécis alors qu’ils tiennent');
+              if (plus.left < r.right - 0.5 || plus.right > (face ? box(face).left - 12 + 0.5 : innerWidth)) wrong.push('« + » pas entier après les onglets');
+              if (face && Math.max(...tabs.map(t => t.right), r.right) > box(face).left - 12 + 0.5 && row.scrollWidth <= row.clientWidth)
+                wrong.push('les onglets touchent Chat · Studio');
+              const fade = row.scrollWidth > row.clientWidth + 1;
+              if (fade !== row.classList.contains('is-overflowing') || (fade && getComputedStyle(row).maskImage === 'none'))
+                wrong.push('le fondu ne suit pas le défilement');
+              if (open.left < r.left - 0.5 || open.right > r.right - (fade ? 28 : 0) + 0.5) wrong.push('l’onglet ouvert n’est pas visible');
+              if (document.documentElement.scrollWidth > innerWidth + 1) wrong.push('la page défile de côté');
+              return { count: tabs.length, wrong };
+            })()`);
+            if (seen.count !== count) wrong.push(`${count} onglets gardés, ${seen.count} montrés`);
+            for (const what of seen.wrong) wrong.push(`${count} onglets, ${width} × ${height} : ${what}`);
+          }
+        }
+        await js(`(() => { const kept = ${JSON.stringify(kept)};
+          if (kept === null) localStorage.removeItem('moodix.onglets.ouverts'); else localStorage.setItem('moodix.onglets.ouverts', kept); })()`);
+        await keep(history);
+        await viewport(1280, 720);
+        if (!(await reload())) wrong.push('la page ne s’est pas rouverte avec ses onglets');
+        for (const what of wrong) problems.push([step, 'état', what]);
+        return wrong.length === 0;
+      },
+    );
+  }
+  /**
    * Moodix without a model of chat (the installer chooses it now, the page has no first launch): its model removed in
    * the settings, they stay open; loaded again, the page opens as every day, without that model.
    */
@@ -6523,7 +6596,7 @@ try {
     // the end, open at once, in the face where one is; a click on another tab brings its conversation back; × closes a
     // tab. Never a second empty tab for one project. (The rest of the rules: tests/onglets.mjs.) The page left as it was.
     const TABS = `(() => {
-      const tabs = [...document.querySelectorAll('#bar-tabs > .bar-tab')];
+      const tabs = [...document.querySelectorAll('#bar-tabs .bar-tab')];
       return { count: tabs.length, open: tabs.findIndex(tab => tab.classList.contains('is-open')),
         names: tabs.map(tab => tab.querySelector('.bar-tab-name')?.textContent || ''),
         title: document.getElementById('conversation-title').textContent, view: document.body.dataset.view,
@@ -6556,12 +6629,12 @@ try {
           await wait(400);
           if ((await js(TABS)).count !== added.count) wrong.push('« + » une seconde fois a ouvert un autre onglet vide');
           // Back to the tab before (its conversation, whole); then the new one closed by its ×: the page as it was.
-          await tap(`#bar-tabs > .bar-tab:nth-child(${before.open + 1}) .bar-tab-main`);
+          await tap(`#bar-tabs .bar-tab:nth-child(${before.open + 1}) .bar-tab-main`);
           const back = await until(() => js(`(() => { const seen = ${TABS};
             return seen.open === ${before.open} && seen.view === 'studio' && seen.title === ${JSON.stringify(before.title)} ? seen : false; })()`), 6000);
           if (!back) wrong.push(`un clic sur l’onglet d’avant n’a pas rouvert « ${before.title} » dans le Studio`);
           await until(() => js(`!document.querySelector('#bar-tabs button:disabled')`), 4000);
-          await js(`[...document.querySelectorAll('#bar-tabs > .bar-tab')].at(-1).querySelector('.bar-tab-close').click()`);
+          await js(`[...document.querySelectorAll('#bar-tabs .bar-tab')].at(-1).querySelector('.bar-tab-close').click()`);
           const closed = await until(() => js(`(() => { const seen = ${TABS};
             return seen.count === ${before.count} && seen.open === ${before.open} && seen.title === ${JSON.stringify(before.title)} ? seen : false; })()`), 4000);
           if (!closed) wrong.push('× sur l’onglet neuf ne l’a pas fermé sans toucher à l’onglet ouvert');
@@ -11685,6 +11758,7 @@ try {
   // (0.6.601) The start in the window of Moodix, then Moodix without a LLM.
   await startScene();
   await withoutModel();
+  await manyTabs();
   console.log(`Vérification de l’interface (${browser.split(/[\\/]/).pop()}) : ${results.filter(([, ok]) => ok).length}/${results.length} étapes.`);
   if (refused)
     console.log(`  (${refused} chargement${refused > 1 ? 's' : ''} refusé${refused > 1 ? 's' : ''} par Windows faute de place, ERR_NO_BUFFER_SPACE : ignoré${refused > 1 ? 's' : ''}.)`);

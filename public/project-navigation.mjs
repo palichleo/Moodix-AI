@@ -179,6 +179,8 @@ export function setupProjectNavigation({
     if (!changed) return;
     paintPill();
     panel.repaint();
+    // (21/12) The pictures of the tabs too.
+    onRender();
   }
 
   // ------------------------------------------------------------------------------------- the Archives
@@ -553,6 +555,8 @@ export function setupProjectNavigation({
     },
     /** (0.6.937) The takes changed (one made, one deleted): read again for the pastille and the panel. */
     takesChanged: () => void readTakes({ now: true }),
+    /** (21/12) The picture of the newest take of a conversation (its tab shows it), '' without one. */
+    lastPicture: id => takes.get(id)?.thumbs?.[0] ?? '',
     closePanel: () => panel.close(),
   };
 }

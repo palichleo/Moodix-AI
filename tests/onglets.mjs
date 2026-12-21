@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { NOUVELLE, bulleDe, nomDe } from '../public/barre-onglets.mjs';
-import { CLE, aller, deplacee, depart, fermer, garder, nouvelle, ouvert, projetRetire, relire, retiree, suivre, voisin } from '../public/onglets.mjs';
+import { CLE, apres, selonLeTour, sortie, aller, deplacee, depart, fermer, garder, nouvelle, ouvert, projetRetire, relire, retiree, suivre, voisin } from '../public/onglets.mjs';
 
 const ids = etat => etat.liste.map(onglet => onglet.id);
 const montre = etat => ouvert(etat).id;
@@ -99,4 +99,24 @@ test('un onglet dit le nom de sa conversation, et « Projet / Conversation » da
   assert.equal(nomDe({ id: 'perdue' }, historique), NOUVELLE);
   assert.equal(bulleDe({ projet: 'p1' }, 'Astronaute', projets), 'Space / Astronaute');
   assert.equal(bulleDe({ projet: 'inbox' }, NOUVELLE, projets), 'Sans projet / Nouvelle conversation');
+});
+
+test('ce qui sort : le rond cache la vignette ; quand Moodix AI attend, rien ne tourne, le carré ivoire ; ambre pour une prise ratée', () => {
+  assert.deepEqual(sortie(), { rond: false, vignette: '', carre: '' });
+  assert.deepEqual(sortie({ vignette: 'v.jpg' }), { rond: false, vignette: 'v.jpg', carre: '' });
+  assert.deepEqual(sortie({ travaille: true, vignette: 'v.jpg' }), { rond: true, vignette: '', carre: '' });
+  assert.deepEqual(sortie({ travaille: true, attend: true, vignette: 'v.jpg' }), { rond: false, vignette: 'v.jpg', carre: 'ivoire' });
+  assert.deepEqual(sortie({ nonVu: true, vignette: 'v.jpg' }), { rond: false, vignette: 'v.jpg', carre: 'ivoire' });
+  assert.deepEqual(sortie({ nonVu: true, rate: true }), { rond: false, vignette: '', carre: 'ambre' });
+});
+
+test('fini pendant que son onglet n’est pas ouvert : pas encore vu ; un tour qui attend ne tourne plus', () => {
+  assert.deepEqual(selonLeTour('outil'), { travaille: true, attend: false });
+  assert.deepEqual(selonLeTour('attente'), { travaille: false, attend: true });
+  for (const fin of ['fini', 'interrompu', 'echec']) assert.deepEqual(selonLeTour(fin), { travaille: false, attend: false });
+  assert.equal(apres({ travaille: true }, selonLeTour('fini'), false).nonVu, true);
+  assert.equal(apres({ travaille: true }, selonLeTour('fini'), true).nonVu, undefined);
+  assert.equal(apres({ attend: true }, selonLeTour('fini'), false).nonVu, true);
+  assert.equal(apres({}, selonLeTour('fini'), false).nonVu, undefined);
+  assert.deepEqual(apres({ travaille: true }, { travaille: false, rate: true }, false), { travaille: false, rate: true, nonVu: true });
 });

@@ -7,10 +7,17 @@
  * #conversation-title, que la page tient à jour ; il passe d'un onglet à l'autre. Les autres onglets disent le nom que
  * l'historique leur connaît.
  */
-import { aller, depart, fermer, garder, nouvelle, ouvert, relire, retiree, deplacee, suivre, voisin } from './onglets.mjs';
+import { aller, apres, deplacee, depart, fermer, garder, nouvelle, ouvert, relire, retiree, selonLeTour, sortie, suivre, voisin } from './onglets.mjs';
 import { projectLabel } from './project-navigation.mjs';
 
 export const NOUVELLE = 'Nouvelle conversation';
+/** Une création qui n'est plus en cours (app.js, moodixCreations). */
+const ARRETEES = ['done', 'error', 'cancelled'];
+/** Le petit rond qui tourne : un anneau ivoire à 20 % et un arc ivoire, un tour en 1,2 s (moodix.css). */
+const ROND =
+  '<svg class="bar-tab-ring" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" ' +
+  'stroke="rgba(236,230,221,.2)" stroke-width="2"/><circle cx="8" cy="8" r="6" fill="none" stroke="#ece6dd" ' +
+  'stroke-width="2" stroke-dasharray="37.7" stroke-dashoffset="22" transform="rotate(-90 8 8)" stroke-linecap="round"/></svg>';
 
 /** Le nom d'un onglet : celui de sa conversation, ou « Nouvelle conversation ». */
 export function nomDe(onglet, conversations = []) {
@@ -29,7 +36,16 @@ export function bulleDe(onglet, nom, projets = []) {
  * dans la face où l'on est. `libre()` : faux tant que la page est tenue (un enregistrement, Moodix AI qui règle le
  * Studio) : un clic attend alors, comme ailleurs dans la barre.
  */
-export function setupTabs({ $, state, node, ouvrir, commencer, libre = () => true, stockage = globalThis.localStorage }) {
+export function setupTabs({
+  $,
+  state,
+  node,
+  ouvrir,
+  commencer,
+  libre = () => true,
+  vignette = () => '',
+  stockage = globalThis.localStorage,
+}) {
   const zone = $('bar-tabs'),
     nom = $('conversation-title'),
     // Le nom que la page tient, gardé hors de la vue tant que l'onglet ouvert attend sa conversation.
@@ -42,10 +58,36 @@ export function setupTabs({ $, state, node, ouvrir, commencer, libre = () => tru
   plus.type = 'button';
   plus.setAttribute('aria-label', NOUVELLE);
   plus.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+  // La rangée des onglets : elle défile de côté quand ils ont rétréci jusqu'à 112 px ; « + » reste collé après elle.
+  const rangee = node('div', 'bar-tabs-row');
+  rangee.addEventListener(
+    'wheel',
+    event => {
+      if (!event.deltaY || rangee.scrollWidth <= rangee.clientWidth) return;
+      event.preventDefault();
+      rangee.scrollLeft += event.deltaY;
+    },
+    { passive: false },
+  );
+  // Ce que la page sait de chaque conversation : Moodix AI y travaille, il attend, fini pas encore vu, prise ratée.
+  const activite = new Map(),
+    de = id => activite.get(id) ?? {},
+    noter = (id, champs) => {
+      if (!id) return;
+      // Fini (ou raté) pendant que son onglet n'est pas ouvert : le petit carré, jusqu'à ce qu'on y aille.
+      activite.set(id, apres(de(id), champs, id === (state.conversationId || null)));
+      dessiner();
+    };
+  // Rien n'est gardé avant que la liste gardée ait été relue (au lancement, la page se dessine avant de la relire).
+  let relus = false,
+    lue = false,
+    job = null,
+    relirePrises = () => {};
 
+  const enregistrer = () => lue && garder(etat, stockage);
   /** Va à l'onglet de `cible` dans la page : sa conversation, ou une nouvelle dans son projet. */
   function montrer(cible) {
-    garder(etat, stockage);
+    enregistrer();
     dessiner();
     if (cible.id) ouvrir(cible.id);
     else commencer(cible.projet);
@@ -61,7 +103,7 @@ export function setupTabs({ $, state, node, ouvrir, commencer, libre = () => tru
     etat = fermer(etat, cle);
     if (etat.ouvert !== avant || cle === avant) montrer(ouvert(etat));
     else {
-      garder(etat, stockage);
+      enregistrer();
       dessiner();
     }
   }
@@ -71,6 +113,51 @@ export function setupTabs({ $, state, node, ouvrir, commencer, libre = () => tru
     montrer(ouvert(etat));
   };
 
+  /**
+   * Les vignettes, gardées d'un dessin à l'autre : jamais redemandées au serveur à chaque événement (celle d'un clip
+   * est son film : la redemander gênait sa lecture). Une image illisible n'est plus remise.
+   */
+  const images = new Map(),
+    cassees = new Set();
+  function imageDe(adresse) {
+    let image = images.get(adresse);
+    if (image) return image;
+    image = node('img', 'bar-tab-picture');
+    image.alt = '';
+    image.decoding = 'async';
+    image.onerror = () => {
+      cassees.add(adresse);
+      images.delete(adresse);
+      image.remove();
+    };
+    image.src = adresse;
+    images.set(adresse, image);
+    return image;
+  }
+  /** Ce qui sort à droite de l'onglet : le rond, la vignette de la dernière prise, le petit carré. */
+  function sortir(onglet) {
+    const boite = node('span', 'bar-tab-out'),
+      vue = sortie({ ...de(onglet.id), vignette: onglet.id ? vignette(onglet.id) : '' });
+    if (vue.vignette && !cassees.has(vue.vignette)) boite.append(imageDe(vue.vignette));
+    if (vue.rond) boite.insertAdjacentHTML('beforeend', ROND);
+    if (vue.carre) boite.append(node('i', 'bar-tab-dot' + (vue.carre === 'ambre' ? ' is-failed' : '')));
+    return boite;
+  }
+  /** L'onglet ouvert toujours visible : la rangée défile jusqu'à lui. */
+  function montrerOuvert() {
+    const boite = rangee.querySelector('.bar-tab.is-open');
+    if (!boite || rangee.scrollWidth <= rangee.clientWidth) return;
+    const gauche = boite.offsetLeft - rangee.offsetLeft,
+      droite = gauche + boite.offsetWidth,
+      vu = rangee.clientWidth - 28;
+    if (gauche < rangee.scrollLeft) rangee.scrollLeft = gauche;
+    else if (droite > rangee.scrollLeft + vu) rangee.scrollLeft = droite - vu;
+  }
+  function deborde() {
+    rangee.classList.toggle('is-overflowing', rangee.scrollWidth > rangee.clientWidth + 1);
+    montrerOuvert();
+  }
+  globalThis.addEventListener?.('resize', deborde);
   function dessiner() {
     const conversations = state.historyItems || [],
       projets = state.projects || [],
@@ -86,7 +173,7 @@ export function setupTabs({ $, state, node, ouvrir, commencer, libre = () => tru
         bouton.type = croix.type = 'button';
         if (ici) bouton.id = 'tab-open';
         bouton.title = bulleDe(onglet, dit.textContent, projets);
-        bouton.append(dit, node('span', 'bar-tab-out'));
+        bouton.append(dit, sortir(onglet));
         bouton.onclick = () => choisir(onglet.cle);
         // Le clic du milieu ferme, comme dans un navigateur.
         bouton.onauxclick = event => event.button === 1 && clore(onglet.cle);
@@ -100,7 +187,9 @@ export function setupTabs({ $, state, node, ouvrir, commencer, libre = () => tru
     const ici = ouvert(etat);
     plus.title = `${NOUVELLE} dans ${bulleDe(ici, '', projets).slice(0, -3)}`;
     if (!onglets.some(boite => boite.contains(nom))) garde.replaceChildren(nom);
-    zone.replaceChildren(...onglets, plus, garde);
+    rangee.replaceChildren(...onglets);
+    if (rangee.parentNode !== zone) zone.replaceChildren(rangee, plus, garde);
+    deborde();
   }
 
   return {
@@ -108,18 +197,49 @@ export function setupTabs({ $, state, node, ouvrir, commencer, libre = () => tru
     sync() {
       const id = state.conversationId || null,
         cree = Boolean(id) && state.createdHere === id;
+      // Vu : son petit carré s'en va.
+      if (id && (de(id).nonVu || de(id).rate)) activite.set(id, { ...de(id), nonVu: false, rate: false });
       etat = suivre(etat, { id, projet: state.projectId || 'inbox', cree, vide: videAvant });
       videAvant = !id && !state.messages?.length;
-      garder(etat, stockage);
+      enregistrer();
       dessiner();
+    },
+    /**
+     * Le fil du serveur (fil.mjs) : chaque tour de Moodix AI dit s'il travaille, attend ou a fini, dans quelle
+     * conversation ; une prise faite, la vignette relue (`prises`).
+     */
+    suivre(fil, prises = () => {}) {
+      fil.ecouter('tour', evenement => {
+        if (evenement?.quoi !== 'etat' || !evenement.conversationId) return;
+        noter(evenement.conversationId, selonLeTour(evenement.etat));
+      });
+      // (Le fil dit une prise changée par le serveur ; une prise faite, c'est la fin de sa création : `statut`.)
+      relirePrises = prises;
+      fil.ecouter('prise', () => prises());
+    },
+    /** L'état du serveur : la création en cours (une seule à la fois aujourd'hui), dans sa conversation. */
+    statut(status) {
+      const suivant = status?.toolJob ?? null,
+        enCours = suivant && !ARRETEES.includes(suivant.state) ? suivant : null;
+      if (job && (!enCours || enCours.conversationId !== job.conversationId)) {
+        noter(job.conversationId, { travaille: false, rate: suivant?.state === 'error' && suivant.conversationId === job.conversationId });
+        relirePrises();
+      }
+      if (enCours && (!job || job.conversationId !== enCours.conversationId)) noter(enCours.conversationId, { travaille: true });
+      job = enCours;
     },
     /** Ce qui est écrit dans la saisie d'une nouvelle conversation : elle ne laisse plus sa place. */
     ecrit(texte) {
       if (!ouvert(etat)?.id) videAvant = !state.messages?.length && !String(texte || '').trim();
     },
-    /** Au lancement : les onglets gardés, l'ouvert remis dans la page. Rien de gardé (ou rien à rouvrir) : faux. */
-    reprendre() {
+    /**
+     * Au lancement : les onglets gardés (`relire`), ceux dont la conversation existe encore ; puis l'ouvert remis dans la
+     * page (`reprendre`), si elle ne reprend pas déjà la sienne. Rien de gardé, ou rien à rouvrir : faux.
+     */
+    relire() {
       const garde = state.saveHistory ? relire(stockage) : null;
+      relus = false;
+      lue = true;
       if (!garde) return false;
       const connues = new Map((state.historyItems || []).map(item => [item.id, item]));
       let repris = { ...garde, liste: garde.liste.filter(onglet => !onglet.id || connues.has(onglet.id)) };
@@ -127,6 +247,11 @@ export function setupTabs({ $, state, node, ouvrir, commencer, libre = () => tru
       if (!repris.liste.length) return false;
       if (!repris.liste.some(onglet => onglet.cle === repris.ouvert)) repris = { ...repris, ouvert: repris.liste[0].cle };
       etat = repris;
+      dessiner();
+      return (relus = true);
+    },
+    reprendre() {
+      if (!relus) return false;
       montrer(ouvert(etat));
       return true;
     },
@@ -137,12 +262,12 @@ export function setupTabs({ $, state, node, ouvrir, commencer, libre = () => tru
     /** Une conversation supprimée perd son onglet (null : toutes) ; déplacée, il la suit. */
     retiree(id) {
       etat = id ? retiree(etat, id) : depart(state.projectId || 'inbox');
-      garder(etat, stockage);
+      enregistrer();
       dessiner();
     },
     deplacee(id, projet) {
       etat = deplacee(etat, id, projet);
-      garder(etat, stockage);
+      enregistrer();
       dessiner();
     },
     dessiner,

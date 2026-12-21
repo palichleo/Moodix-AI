@@ -109,6 +109,39 @@ export function projetRetire(etat, projet) {
   return { liste: etat.liste.map(o => (o.projet === projet ? { ...o, projet: 'inbox' } : o)), ouvert: etat.ouvert };
 }
 
+/**
+ * Ce qui sort à droite d'un onglet (maquette des onglets ; décision 3 du 21/12), de ce que la page sait de sa
+ * conversation : `travaille` (Moodix AI y travaille : un tour, une création), `attend` (il attend une réponse : une
+ * question, une proposition, un accord), `nonVu` (fini pendant que l'onglet n'était pas ouvert), `rate` (une prise
+ * ratée), `vignette` (l'adresse de la dernière prise). Le rond qui tourne cache la vignette ; quand il attend, rien ne
+ * tourne : le petit carré ivoire, comme pour ce qui est fini et pas encore vu ; ambre pour une prise ratée seulement.
+ */
+export function sortie({ travaille = false, attend = false, nonVu = false, rate = false, vignette = '' } = {}) {
+  const rond = travaille && !attend;
+  return {
+    rond,
+    vignette: rond ? '' : vignette || '',
+    carre: rate ? 'ambre' : attend || nonVu ? 'ivoire' : '',
+  };
+}
+
+/**
+ * L'activité d'une conversation après `champs` (travaille, attend, rate) : finie, ou ratée, pendant que son onglet n'est
+ * pas ouvert (`ouverte` faux), elle n'est pas encore vue.
+ */
+export function apres(avant = {}, champs = {}, ouverte = false) {
+  const suite = { ...avant, ...champs };
+  if ((avant.travaille || avant.attend) && !suite.travaille && !suite.attend && !ouverte) suite.nonVu = true;
+  return suite;
+}
+
+/** Ce que dit un tour de Moodix AI de son état (tours.mjs) : il travaille, il attend l'utilisateur, ou il a fini. */
+export function selonLeTour(etat) {
+  if (['fini', 'interrompu', 'echec'].includes(etat)) return { travaille: false, attend: false };
+  if (etat === 'attente') return { travaille: false, attend: true };
+  return { travaille: true, attend: false };
+}
+
 /** Ce qui est gardé au redémarrage. */
 export function garder(etat, stockage = globalThis.localStorage) {
   try {

@@ -183,7 +183,7 @@ async function settingsUI({
     zoneDAccord: () => ({ montrer() {}, retirer() {}, suivre() {} }),
     setupWorkspace: () => ({ lire: async () => {}, vue: () => null, fermer() {} }),
     // (21/12) The tabs of the bar of the window (barre-onglets.mjs): nothing of these tests.
-    setupTabs: () => ({ sync() {}, ecrit() {}, reprendre: () => false, retiree() {} }),
+    setupTabs: () => ({ sync() {}, ecrit() {}, relire() {}, reprendre: () => false, retiree() {}, suivre() {}, statut() {} }),
     setupRemoteModels: () => ({
       load: async () => ({}),
       rows: () => [],
