@@ -4213,7 +4213,7 @@ try {
     // (0.6.906, Léo le 13/12 : « vas-y, virtualise ») The Prises of the Studio with the takes of the planche: only the
     // rows near the screen are in the page, the room of the others kept (the block scrolls as far as before); scrolled
     // to their middle, the takes there are drawn, two to a row, from the top of the block to its foot.
-    // The planche is in « Projet par défaut »: put in hand for this step, the project of the steps before back after it.
+    // The planche is in « Default project »: put in hand for this step, the project of the steps before back after it.
     let takesSeen = '';
     const TILE = `document.querySelector('#bobine-view .montage-grid > .montage-take')`,
       inHand = () => js(`document.getElementById('thread-project-name')?.textContent.trim() ?? ''`),
@@ -4232,7 +4232,7 @@ try {
     await run(
       'Prises du Studio : des centaines de prises, seules les rangées proches dans la page',
       async () => {
-        return project('Projet par défaut');
+        return project('Default project');
       },
       async () => {
         // (The block is drawn again once the takes of the project are read, at its top: scrolled to its middle as often
@@ -10613,7 +10613,7 @@ try {
       && (!document.getElementById('library-empty').hidden
         || document.getElementById('library-grid').childElementCount > 0)`), { soon: true });
   // (21/12, les onglets en haut, décision 13) PROJETS in the column of the filters, as TYPE and AVIS: « Tout », then
-  // « Projet par défaut » first; a project chosen narrows the sheet, « Tout » puts it back. (The column unfolded for it.)
+  // « Default project » first; a project chosen narrows the sheet, « Tout » puts it back. (The column unfolded for it.)
   await run('Archives : le bloc PROJETS des filtres', async () => {
     await js(`(() => { const panel = document.getElementById('library-filters');
       if ('folded' in panel.dataset) document.getElementById('library-filters-fold')?.click(); return true; })()`);
@@ -10623,7 +10623,7 @@ try {
         lines = [...(box?.querySelectorAll('.library-choice') ?? [])];
       return box?.querySelector('.library-section-title')?.textContent === 'Projets' &&
         lines[0]?.dataset.value === 'all' && lines[1]?.dataset.value === 'inbox' &&
-        lines[1].querySelector('.library-choice-name')?.textContent === 'Projet par défaut' &&
+        lines[1].querySelector('.library-choice-name')?.textContent === 'Default project' &&
         lines[1].getAttribute('aria-checked') === 'true' && lines[0].getAttribute('aria-checked') === 'false';
     })()`), { soon: true });
   await run('Archives : « Tout » dans PROJETS', () => click('#library-sections [data-section="projects"] .library-choice[data-value="all"]'), () =>
@@ -10663,17 +10663,17 @@ try {
     js(`document.querySelector('${line('kinds', 'video')}')?.getAttribute('aria-checked') === 'true'
       && document.querySelector('${line('kinds', 'all')}')?.getAttribute('aria-checked') === 'false'
       && !document.getElementById('library-reset').hidden`), { soon: true });
-  // (21/12) « Projet par défaut » chosen in PROJETS of the filters.
+  // (21/12) « Default project » chosen in PROJETS of the filters.
   await run('projet dans les Archives', () => click('#library-sections [data-section="projects"] [data-value="inbox"]'), () =>
     js(`document.body.dataset.view === 'library'
       && document.querySelector('#library-sections [data-section="projects"] [data-value="inbox"]')?.getAttribute('aria-checked') === 'true'
 `), { soon: true });
   // (0.6.937) « Nouvelle conversation » of the panel over the Archives: the Chat, in the project chosen there (the logo
   // did it, before it left the bar).
-  await run('nouvelle conversation du projet des Archives', () => newTalkIn('Projet par défaut'), () =>
+  await run('nouvelle conversation du projet des Archives', () => newTalkIn('Default project'), () =>
     js(`document.body.dataset.view === 'chat' && !!document.querySelector('#window-bar .bar-tab.is-open')
       && !document.getElementById('conversation-title').hidden
-      && document.getElementById('thread-project-name').textContent === 'Projet par défaut'`), { soon: true });
+      && document.getElementById('thread-project-name').textContent === 'Default project'`), { soon: true });
   // (0.6.510, maquette « du Chat à la Bobine »; 0.6.553, the mock-up of 1/12, f1) A film asked in the Chat goes
   // to the Bobine at once: a new bobine, its three plans laid in takes lit by Moodix AI, what it said of it over the
   // field, « ‹ Chat » to go back; « Créer » waits. Back in the Chat, a receipt of one line says where the bobine is
@@ -10785,7 +10785,7 @@ try {
         return document.body.dataset.view === 'chat' && !!receipt && !document.querySelector('#messages .film-card') &&
           receipt.querySelector('.proposal-title').textContent === 'Film · Dans la Bobine' &&
           receipt.querySelector('.proposal-status').textContent === '3 prises à créer' &&
-          where.startsWith('Projet par défaut › ') && where.endsWith(' · 3 plans · 30 s') &&
+          where.startsWith('Default project › ') && where.endsWith(' · 3 plans · 30 s') &&
           receipt.closest('article').querySelector('.message-body').textContent.trim() ===
             ${JSON.stringify(filmSaid)} &&
           receipt.querySelector('.film-go').textContent === 'Ouvrir la bobine' && box.right <= innerWidth && box.bottom <= innerHeight;

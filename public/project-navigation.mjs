@@ -1,11 +1,11 @@
 import { setupThreadPanel } from './thread-panel.mjs';
 
 /**
- * The name a project is shown with. The conversations outside any project are « Projet par défaut »
+ * The name a project is shown with. The conversations outside any project are « Default project »
  * (0.6.0), whatever the stored name of their group (« Conversations » before): nothing is renamed
  * in the data.
  */
-export const projectLabel = project => (!project || project.id === 'inbox' ? 'Projet par défaut' : project.name);
+export const projectLabel = project => (!project || project.id === 'inbox' ? 'Default project' : project.name);
 
 export function projectGroups(projects, conversations) {
   const groups = projects.map(project => ({ ...project, conversations: [] })),
@@ -62,7 +62,7 @@ export function projectTakes(conversations, takes) {
 /**
  * The pastille « projet › conversation » of the bar and its panel (0.6.937, maquette « la barre du haut », 14/12):
  * one button at the left of the bar, in the Chat, the Studio and the Archives, that opens the panel of the projects and
- * the conversations (thread-panel.mjs). The picture of the project (its newest take; hatched for « Projet par défaut »), its
+ * the conversations (thread-panel.mjs). The picture of the project (its newest take; hatched for « Default project »), its
  * name in grey, ›, the conversation in ivory, ⌄; in the Archives, what their filters show (« Toutes les
  * conversations »). The panel lists the projects and their conversations with their takes; a conversation chosen opens
  * (in the Archives: is shown alone); it renames and moves a conversation (the numbers its takes would take said first,
@@ -201,7 +201,7 @@ export function setupProjectNavigation({
   const inArchives = () => state.view === 'library' && Boolean(archives);
 
   // ------------------------------------------------------------------------------------- the panel
-  /** The projects of the panel: « Tous les projets », « Projet par défaut », then the one with the newest take first. */
+  /** The projects of the panel: « Tous les projets », « Default project », then the one with the newest take first. */
   function panelProjects() {
     const groups = projectGroups(projects(), entries()),
       byId = new Map(groups.map(group => [group.id, { ...group, ...projectTakes(group.conversations, takes) }])),
@@ -219,7 +219,7 @@ export function setupProjectNavigation({
       name: group.name,
       label: projectLabel(group),
       count: count(group.id, group.count),
-      // « Projet par défaut » is hatched, never a picture.
+      // « Default project » is hatched, never a picture.
       cover: kind === 'none' ? '' : group.cover || coverOf(group.conversations),
     });
     // (21/12, les onglets en haut) No « Tous les projets » any more: the default project first.
@@ -306,7 +306,7 @@ export function setupProjectNavigation({
       return project;
     });
   }
-  /** Deleting a project keeps its conversations: they go to « Projet par défaut », and its bobines with them (0.6.289). */
+  /** Deleting a project keeps its conversations: they go to « Default project », and its bobines with them (0.6.289). */
   function deleteProject(id) {
     if (id === 'inbox') return;
     if (busy()) throw new Error(HELD);

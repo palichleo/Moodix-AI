@@ -1294,7 +1294,7 @@ export function setupMediaWindow({
   function conversationLine(list, record) {
     const where = describe(record);
     if (!where?.title) return;
-    const name = `${where.project || 'Projet par défaut'} / ${where.title}`,
+    const name = `${where.project || 'Default project'} / ${where.title}`,
       link = node('button', 'media-line-link', name),
       value = node('dd', 'media-value');
     link.type = 'button';

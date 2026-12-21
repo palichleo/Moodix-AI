@@ -41,7 +41,7 @@ export function setupThreadPanel({ node, icon, host, view = globalThis }) {
     };
     return element;
   }
-  /** La petite image d'une rangée : une prise, les hachures de « Projet par défaut », la grille de « Tous les projets ». */
+  /** La petite image d'une rangée : une prise, les hachures de « Default project », la grille de « Tous les projets ». */
   function picture(kind, url, cls = 'thread-picture') {
     const box = node('span', cls + (kind === 'none' ? ' is-none' : kind === 'all' ? ' is-all' : ''));
     box.setAttribute('aria-hidden', 'true');
