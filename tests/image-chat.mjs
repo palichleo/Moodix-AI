@@ -195,6 +195,28 @@ test('(0.6.551) in the Chat a proposal is set in the Studio', async () => {
     assert.match(planWords(wrong, true), /^Voici ce que je propose : le Studio montre/);
 });
 
+test('(21/12) a picture sent says its number in the project, never its place in the message', async () => {
+  const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8'),
+    node = (tag, className = '', textContent = '') => ({
+      tag,
+      className,
+      textContent,
+      children: [],
+      append(...items) {
+        this.children.push(...items);
+      },
+      setAttribute() {},
+    }),
+    context = { node, state: {}, $: () => node('div'), markReferences: body => body };
+  const from = source.indexOf('function userMessage(');
+  runInNewContext(source.slice(from, source.indexOf('/**', from)) + '\nthis.userMessage = userMessage;', context);
+  const article = context.userMessage('Mélange #ref5 et #ref2.', [{ url: 'a', ref: '#ref5' }, { url: 'b', ref: '#ref2' }, { url: 'c' }]);
+  assert.deepEqual(
+    article.children[0].children.map(figure => figure.children.map(child => child.textContent || child.tag)),
+    [['img', '#ref5'], ['img', '#ref2'], ['img']],
+  );
+});
+
 test('(21/12) a conversation read back keeps the block of each command its agent ran, under the words that ran it', async () => {
   const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8'),
     roots = [];

@@ -3524,16 +3524,17 @@ function userMessage(text, images, videos = [], host = null) {
   }
   if (images.length) {
     const previews = node('div', 'message-images');
-    for (const [index, image] of images.entries()) {
+    for (const image of images) {
       const img = node('img');
       // The stored original when there is one; the model's copy is not what the user attached.
       img.src = image.view || image.url;
       img.alt = image.name;
       img.decoding = 'async';
-      // Each under its label, « RÉF. 1 »: a file joined to a message is a reference of the project (the subjects
-      // of a proposal say « SUJET 1 » since 0.6.190).
+      // Each under its label, « #ref5 »: a file joined to a message is a reference of the project, and this is the
+      // number the message and the box write (21/12; its place in the message said another's). Not kept: none said.
       const figure = node('figure', 'message-ref');
-      figure.append(img, node('figcaption', '', `RÉF. ${index + 1}`));
+      figure.append(img);
+      if (image.ref) figure.append(node('figcaption', '', image.ref));
       previews.append(figure);
     }
     article.append(previews);
