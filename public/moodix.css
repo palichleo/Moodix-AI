@@ -29032,6 +29032,66 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
   align-items: center;
   gap: 5px;
 }
+/* (21/12, étape 1.3) × : 18 × 18, à 5 px du bord droit de l'onglet ; seulement au survol et sur l'onglet ouvert, mais
+   sa place (28 px) toujours réservée : rien ne bouge quand il vient. « + » : 30 × 30, juste après le dernier onglet. */
+.bar-tab-close {
+  position: absolute;
+  top: 6px;
+  right: 5px;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: none;
+  color: #8a8781;
+  cursor: pointer;
+}
+.bar-tab:hover .bar-tab-close,
+.bar-tab.is-open .bar-tab-close,
+.bar-tab-close:focus-visible {
+  display: flex;
+}
+.bar-tab-close:hover {
+  background: rgba(238, 232, 222, 0.1);
+  color: #ece6dd;
+}
+.bar-tab-close svg {
+  width: 12px;
+  height: 12px;
+  stroke-width: 1.8;
+}
+.bar-plus {
+  position: sticky;
+  right: 0;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  min-height: 0;
+  margin: 0 0 0 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: #0b0b0a;
+  color: #8a8781;
+  cursor: pointer;
+}
+.bar-plus:hover:enabled {
+  background: #1a1a18;
+  color: #ece6dd;
+}
+.bar-plus svg {
+  width: 15px;
+  height: 15px;
+}
 /* Le bouton Chat · Studio : un seul bouton, la face où l'on peut aller ; l'icône, 7 px, le mot. Pas de boîte. */
 .bar-faces {
   position: relative;

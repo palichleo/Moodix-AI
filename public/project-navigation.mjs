@@ -80,6 +80,8 @@ export function setupProjectNavigation({
   setTitle = () => {},
   onChange = () => {},
   onBusy = () => {},
+  // (21/12) The bar drawn again: its tabs follow the conversation of the page (barre-onglets.mjs).
+  onRender = () => {},
   // Why a move or a deletion is refused now, said where it is refused (0.6.81).
   notice = () => {},
 }) {
@@ -506,6 +508,7 @@ export function setupProjectNavigation({
     // the takes at the right, the bobine under them.
     $('atelier').hidden = state.view !== 'studio';
     document.body.dataset.view = state.view || 'chat';
+    onRender();
     paintPill();
     panel.repaint();
     void readTakes();
@@ -520,7 +523,7 @@ export function setupProjectNavigation({
   function sync() {
     const setting = Boolean(state.studio?.settingUp?.()),
       held = setting || Boolean(state.updating || state.closingApp);
-    for (const control of document.querySelectorAll('#thread-pill,#chat-open,#studio-open,#library-open')) {
+    for (const control of document.querySelectorAll('#thread-pill,#chat-open,#studio-open,#library-open,#bar-tabs button')) {
       control.disabled = held;
       if (!control.dataset) continue;
       if (setting) control.dataset.heldTip ??= control.dataset.tip ?? '';

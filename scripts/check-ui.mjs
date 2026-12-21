@@ -6519,6 +6519,54 @@ try {
         return wrong.length === 0;
       },
     );
+    // (21/12, les onglets en haut, étape 1.3) The tabs: « + » opens a new conversation of the project in a new tab at
+    // the end, open at once, in the face where one is; a click on another tab brings its conversation back; × closes a
+    // tab. Never a second empty tab for one project. (The rest of the rules: tests/onglets.mjs.) The page left as it was.
+    const TABS = `(() => {
+      const tabs = [...document.querySelectorAll('#bar-tabs > .bar-tab')];
+      return { count: tabs.length, open: tabs.findIndex(tab => tab.classList.contains('is-open')),
+        names: tabs.map(tab => tab.querySelector('.bar-tab-name')?.textContent || ''),
+        title: document.getElementById('conversation-title').textContent, view: document.body.dataset.view,
+        plus: document.getElementById('tab-new')?.getAttribute('aria-label') || '',
+        tip: (() => { const plus = document.getElementById('tab-new'); return plus?.dataset.tip || plus?.title || ''; })(),
+        bubble: (() => { const open = document.getElementById('tab-open'); return open?.dataset.tip || open?.title || ''; })(),
+        conversation: window.moodixState?.conversationId ?? null };
+    })()`;
+    await run(
+      'Onglets : « + » dans la face où l’on est, un clic revient, × ferme',
+      () => click('#studio-open'),
+      async () => {
+        const wrong = [];
+        await until(() => js(`document.body.dataset.view === 'studio' && !document.documentElement.dataset.viewMove`), 4000);
+        const before = await js(TABS);
+        await tap('#tab-new');
+        const added = await until(() => js(`(() => { const seen = ${TABS};
+          return seen.open === seen.count - 1 && seen.title === 'Nouvelle conversation' && seen.view === 'studio' ? seen : false; })()`), 4000);
+        if (!added) wrong.push('« + » n’a pas ouvert une nouvelle conversation dans un onglet à la fin, dans le Studio');
+        else {
+          if (added.count > before.count + 1) wrong.push('« + » a ouvert plus d’un onglet');
+          if (added.plus !== 'Nouvelle conversation' || !/^Nouvelle conversation dans \S/.test(added.tip))
+            wrong.push('la bulle de « + » dit « ' + added.tip + ' »');
+          if (!/ \/ Nouvelle conversation$/.test(added.bubble)) wrong.push('la bulle de l’onglet dit « ' + added.bubble + ' »');
+          // « + » again in the same project: the same tab, never a second empty one.
+          await tap('#tab-new');
+          await wait(400);
+          if ((await js(TABS)).count !== added.count) wrong.push('« + » une seconde fois a ouvert un autre onglet vide');
+          // Back to the tab before (its conversation, whole); then the new one closed by its ×: the page as it was.
+          await tap(`#bar-tabs > .bar-tab:nth-child(${before.open + 1}) .bar-tab-main`);
+          const back = await until(() => js(`(() => { const seen = ${TABS};
+            return seen.open === ${before.open} && seen.view === 'studio' && seen.title === ${JSON.stringify(before.title)} ? seen : false; })()`), 6000);
+          if (!back) wrong.push(`un clic sur l’onglet d’avant n’a pas rouvert « ${before.title} » dans le Studio`);
+          await until(() => js(`!document.querySelector('#bar-tabs button:disabled')`), 4000);
+          await js(`[...document.querySelectorAll('#bar-tabs > .bar-tab')].at(-1).querySelector('.bar-tab-close').click()`);
+          const closed = await until(() => js(`(() => { const seen = ${TABS};
+            return seen.count === ${before.count} && seen.open === ${before.open} && seen.title === ${JSON.stringify(before.title)} ? seen : false; })()`), 4000);
+          if (!closed) wrong.push('× sur l’onglet neuf ne l’a pas fermé sans toucher à l’onglet ouvert');
+        }
+        for (const what of wrong) problems.push([step, 'état', what]);
+        return wrong.length === 0;
+      },
+    );
     const opened = `(() => {
       const panel = document.getElementById('chat-panel'), head = document.getElementById('conv-head');
       if (document.body.dataset.chat !== 'open' || head.hidden) return 'fermée';

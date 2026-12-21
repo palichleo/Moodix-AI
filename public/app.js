@@ -57,6 +57,7 @@ import { setupLlmAdd } from './llm-add.mjs';
 import { setupModelChoice, thinkingLevel } from './model-choice.mjs';
 import { zoneDAccord } from './accords.mjs';
 import { setupWindowBar } from './fenetre.mjs';
+import { setupTabs } from './barre-onglets.mjs';
 import { setupWorkspace } from './workspace.mjs';
 import { setupPromptExamples } from './prompt-examples.mjs';
 import { missingFileCard } from './missing-file.mjs';
@@ -568,6 +569,8 @@ function persistConversation(conversationId = state.conversationId) {
     snapshot = talk.archiveSnapshot || { messages: talk.messages ?? [], incomplete: false };
   if (!state.saveHistory || state.disablingHistory || !snapshot.messages.length) return Promise.resolve(true);
   const projectId = talk.projectId || 'inbox';
+  // (21/12) Created here: the tab open is its own (barre-onglets.mjs).
+  if (!talk.conversationId && talk === state) state.createdHere = talk.conversationId = crypto.randomUUID();
   const id = (talk.conversationId ||= crypto.randomUUID());
   // Taken up by another tab (0.6.103: a save refused, or found so after a wait): nothing more of this
   // page's older copy is written until it is read again (readAgain, once its work is over).
@@ -766,6 +769,8 @@ async function putInBin(target) {
     // (0.6.466) What its queue of the Studio had to make goes with it.
     state.studio?.forgetQueue?.(target?.id ?? null);
     state.historyItems = target ? state.historyItems.filter(item => item.id !== target.id) : [];
+    // (21/12) Its tab closes (the page's: a new conversation in its place, as the page).
+    tabsUI.retiree(target?.id ?? null);
     // The conversation set aside goes with it (its work is over: deleting one is refused during a work).
     if (state.aside && (!target || target.id === state.aside.conversationId)) dropAside();
     // And the miniature of a work over in a conversation deleted, wherever it was (0.6.87: of the one
@@ -4663,7 +4668,7 @@ async function sendMessage(event) {
   if (!mayBeginBeside()) return unsent();
   // (0.6.595) The shortcuts under the box went, and the label they put at its start with them.
   const text = answer ?? $('prompt').value.trim();
-  state.conversationId ||= crypto.randomUUID();
+  state.conversationId ||= state.createdHere = crypto.randomUUID();
   // The conversation of this turn: the user may open another page meanwhile (0.6.81); what the turn
   // writes goes to it, on screen or set aside (`talk()`), never to the one shown.
   const talkId = state.conversationId,
@@ -5517,6 +5522,8 @@ const interfaceUI = setupInterfaceSettings({ $, node, api, onChange: () => void 
 $('settings').addEventListener('close', () => state.miniature && syncMiniature());
 // (0.6.663) Closed: the computer is no longer measured.
 $('settings').addEventListener('close', () => computerLive.close());
+// (21/12, les onglets en haut) The tabs of the bar of the window: made just after the navigation of the projects.
+let tabsUI = null;
 const projectUI = setupProjectNavigation({
   $,
   state,
@@ -5546,7 +5553,19 @@ const projectUI = setupProjectNavigation({
     state.studio?.conversationChanged?.({ moved: true });
   },
   onBusy: () => updateControls(),
+  onRender: () => tabsUI?.sync(),
 });
+tabsUI = setupTabs({
+  $,
+  state,
+  node,
+  // In the face where one is (the Archives: the one before them).
+  ouvrir: id => requestSettingsClose(() => loadConversation(id)),
+  commencer: project => requestSettingsClose(() => newConversation(project)),
+  libre: () => !projectUI.held() && !state.loadingHistory && !state.studio?.settingUp?.(),
+});
+// What is written in a new conversation: its tab no longer gives its place to a conversation opened from the panel.
+$('prompt').addEventListener('input', () => tabsUI.ecrit($('prompt').value));
 const assetsUI = setupAssets({
   api,
   state,
@@ -6036,7 +6055,7 @@ const studioUI = setupStudio({
   conversation: () => state.conversationId,
   // The Sortie of the Studio shows the creations of the whole project.
   project: () => state.projectId || 'inbox',
-  ensureConversation: async () => (state.conversationId ||= crypto.randomUUID()),
+  ensureConversation: async () => (state.conversationId ||= state.createdHere = crypto.randomUUID()),
   run: runInStudio,
   // (0.6.602) Over the Studio, the small window stays open: the Studio is seen beside it.
   reveal: () =>
@@ -8134,7 +8153,8 @@ try {
   await resumeAfterRestart();
   // A tab reloaded: its conversation and its view again (0.6.82); at launch, the welcome in the
   // project used last (0.6.5).
-  if (!(await state.recovery.resumeTab())) welcomeInLastProject();
+  // (21/12) Else the tabs kept: their open one again.
+  if (!(await state.recovery.resumeTab()) && !tabsUI.reprendre()) welcomeInLastProject();
   // A creation being made in another conversation: followed there, the miniature shows it (0.6.82).
   await state.recovery.followElsewhere();
   if (initial.warning) notice(initial.warning);

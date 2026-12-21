@@ -182,6 +182,8 @@ async function settingsUI({
     // (20/12) The agent: its zone of approval and its Workspace chip (accords.mjs, workspace.mjs): nothing of these tests.
     zoneDAccord: () => ({ montrer() {}, retirer() {}, suivre() {} }),
     setupWorkspace: () => ({ lire: async () => {}, vue: () => null, fermer() {} }),
+    // (21/12) The tabs of the bar of the window (barre-onglets.mjs): nothing of these tests.
+    setupTabs: () => ({ sync() {}, ecrit() {}, reprendre: () => false, retiree() {} }),
     setupRemoteModels: () => ({
       load: async () => ({}),
       rows: () => [],

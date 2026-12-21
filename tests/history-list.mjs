@@ -928,7 +928,9 @@ test('any page opens while a work goes on (0.6.81): the places and the panel sta
   });
   // (0.6.600) No tab « Bobine » any more: the bobine is under the Studio.
   const places = ['chat-open', 'studio-open', 'library-open', 'thread-pill'].map(id => $(id));
-  globalThis.document.querySelectorAll = selector => (selector === '#thread-pill,#chat-open,#studio-open,#library-open' ? places : []);
+  // (21/12) The buttons of the tabs too (none in this page).
+  globalThis.document.querySelectorAll = selector =>
+    selector === '#thread-pill,#chat-open,#studio-open,#library-open,#bar-tabs button' ? places : [];
   ui.sync();
   // Until 0.6.80 they were greyed, without a word, as long as Moodix worked.
   assert.deepEqual(places.map(place => place.disabled), [false, false, false, false]);
