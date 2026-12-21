@@ -56,6 +56,7 @@ import { computeNames, linesThatHold, listPage, localLine } from './llm-lines.mj
 import { setupLlmAdd } from './llm-add.mjs';
 import { setupModelChoice, thinkingLevel } from './model-choice.mjs';
 import { zoneDAccord } from './accords.mjs';
+import { setupWindowBar } from './fenetre.mjs';
 import { setupWorkspace } from './workspace.mjs';
 import { setupPromptExamples } from './prompt-examples.mjs';
 import { missingFileCard } from './missing-file.mjs';
@@ -7310,9 +7311,6 @@ function goHome(chosen = null) {
     await newConversation(project);
   });
 }
-// (0.6.584) The Éclipse of the title bar of the window of Moodix (desktop/dist/bar.html): the bar does not command
-// the page, the window asks it here (desktop/src/main.rs, accueil: `window.moodixAccueil`).
-globalThis.moodixAccueil = () => goHome();
 // (0.6.588) Asked by the window of Moodix when it is closed (desktop/src/main.rs, making): whether a creation is being
 // made or waits for its turn in this page, to go by itself. Closed then, the window stays near the clock until its end,
 // and closes after it; otherwise it closes at once. A take being made (the server says it too), the queue of the
@@ -8089,6 +8087,9 @@ state.corner = {
 };
 
 try {
+  // (21/12) The bar of the window, drawn by the page in the window of Moodix (fenetre.mjs): its buttons work before
+  // the server answers.
+  setupWindowBar();
   const response = await fetch('/api/bootstrap');
   if (!response.ok) throw new Error('Impossible de joindre le serveur local.');
   const initial = await response.json();

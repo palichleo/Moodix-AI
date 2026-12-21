@@ -8,7 +8,8 @@
  * - dans l'écran de démarrage (index.html), dès sa première image ;
  * - dans la page de Moodix (main.rs, script d'initialisation : dansLaPage), dès sa première image : au même instant,
  *   elle y est identique à celle de l'écran de démarrage, qui se ferme alors sans que rien ne change (le relais) ;
- * - dans la barre (bar.html), qui dessine la fin du vol de l'Éclipse jusqu'à son icône.
+ * Dans la page, elle se pose sous la barre de 40 px que la page dessine (`haut`) : à la même place que dans l'écran de
+ * démarrage, qui est sous la barre de la fenêtre.
  * Rien n'y suit une durée fixe : les durées prévues sont les médianes des derniers lancements de cet ordinateur
  * (data/demarrage.json, notés par la fenêtre ; estimer). Les morceaux de l'accueil viennent quand il reste SEUIL
  * prévues ; la page utilisable, l'ombre finit en FIN au plus, l'Éclipse part : l'animation ne fait jamais attendre.
@@ -20,9 +21,9 @@
   if (globalThis.moodixScene) return;
 
   // ---------------------------------------------------------------- les réglages, chacun en un seul endroit
-  // Décision de Léo (4/12) : à la fin, l'Éclipse rejoint la barre. 'place' : elle s'efface sur place (ce qu'elle
-  // fait toujours après une mise à jour, « Redémarrer » ou F5). À confirmer après l'essai réel.
-  const SORTIE = 'barre';
+  // Décision de Léo (4/12) : à la fin, l'Éclipse rejoint la barre ('barre'). Depuis les onglets en haut (21/12,
+  // décision 12), la barre n'a plus de logo : elle s'efface sur place, comme après une mise à jour, « Redémarrer » ou F5.
+  const SORTIE = 'place';
   // Sa décision (4/12) : les morceaux de l'accueil viennent quand il reste environ 1,3 s prévues (plus tôt si la page
   // est utilisable avant).
   const SEUIL = 1300;
@@ -429,7 +430,8 @@
    * La scène dans `o.document` (ce document par défaut), sous deux calques sans souris : derrière (le fond, les
    * lumières, la lueur et le tramage) et devant (l'Éclipse, la ligne, l'échec). `o` : depart (ms depuis 1970),
    * historique et sorte (ou prevu), court, fond, calques ('ecran' : l'écran de démarrage, qui reprend aussi le tramage
-   * de la page), tuile et police (leurs adresses ici), faites, bord, barre et cible (le vol), limite, et ce qu'elle
+   * de la page), haut (la place laissée en haut, en px : la barre que la page dessine), tuile et police (leurs adresses
+   * ici), faites, bord, barre et cible (le vol), limite, et ce qu'elle
    * dit : dessinee(quand), montrer(morceaux), envol(vol), calme(), fin().
    */
   function poser(o = {}) {
@@ -440,6 +442,7 @@
       depart = Number.isFinite(o.depart) ? o.depart : horloge(),
       prevu = o.prevu ?? estimer(o.historique, court ? 'recharge' : o.sorte),
       sortie = court || reduit ? 'place' : (o.sortie ?? SORTIE),
+      haut = Math.max(0, Number(o.haut) || 0),
       faites = { ...o.faites },
       nom = 'moodix-scene-' + ++numero;
     let enPlace = sortie === 'place',
@@ -458,6 +461,8 @@
     feuille.replaceSync(STYLE(o.tuile ?? 'tramage-64.png'));
     const calque = nomCalque => {
       const hote = doc.createElement('moodix-scene');
+      // Sous la barre : la règle de la page passe devant celle du calque (:host).
+      if (haut) hote.style.top = haut + 'px';
       // Les lumières ne disent rien ; devant, la ligne d'une étape et l'échec se lisent.
       if (nomCalque === 'fond') hote.setAttribute('aria-hidden', 'true');
       hote.setAttribute('data-calque', nomCalque);
@@ -541,7 +546,7 @@
       const debut = depart + envol,
         largeur = vue.innerWidth,
         cx = largeur / 2,
-        cy = Math.round(vue.innerHeight * HAUTEUR);
+        cy = Math.round((vue.innerHeight - haut) * HAUTEUR);
       dessin.poser(1);
       montree = 1;
       if (!enPlace && Array.isArray(o.cible)) {
@@ -592,7 +597,7 @@
     function dessiner(maintenant) {
       const t = maintenant - depart,
         cx = vue.innerWidth / 2,
-        cy = Math.round(vue.innerHeight * HAUTEUR),
+        cy = Math.round((vue.innerHeight - haut) * HAUTEUR),
         toutes = utilisable === null ? faites : { ...faites, utilisable };
       regarderMontres(t);
       if (!parti) {
@@ -795,6 +800,8 @@
             court,
             fond,
             calques: 'page',
+            // La barre de la fenêtre, dessinée par la page au-dessus de la scène (public/fenetre.mjs).
+            haut: o.barre,
             tuile: '/assets/tramage-64.png',
             police: '/fonts/JetBrainsMono-Variable.ttf',
             // Le serveur a répondu avant que la page soit demandée.

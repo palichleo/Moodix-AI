@@ -1,16 +1,18 @@
 //! La fenêtre de Moodix : une fenêtre du système, sans son cadre.
 //!
-//! - En haut, 40 px : la barre de titre (dist/bar.html), seule à commander la fenêtre. Elle fait le tour de la
-//!   fenêtre : sa vue est au fond, toute la fenêtre, et continue sur 5 px à gauche, à droite et en bas (le cadre, où
-//!   l'on attrape le bord). Agrandie, la fenêtre n'a plus que la barre du haut.
-//! - Dans le cadre : la page de Moodix, servie par son serveur comme dans le navigateur. Sa hauteur est celle de sa
-//!   vue : rien ne change dans les pages (elles se mesurent à 100vh). Ses coins arrondis et son liseré sont dessinés
-//!   dans la page (public/moodix.css, `html[data-fenetre='cadre']`), car une vue ne s'arrondit pas. La barre et le
-//!   cadre ont la couleur du fond de la page, celle de la salle choisie : seul le liseré se voit.
+//! - Au fond, toute la fenêtre : la barre de titre (dist/bar.html). Son haut, 40 px, n'a que Réduire · Agrandir ·
+//!   Fermer et se voit pendant le démarrage et la panne ; le reste est le cadre de 5 px à gauche, à droite et en bas,
+//!   où l'on attrape le bord. Agrandie, la fenêtre n'a plus de cadre.
+//! - Dans le cadre, depuis le haut de la fenêtre : la page de Moodix, servie par son serveur comme dans le navigateur.
+//!   Elle dessine elle-même la barre de 40 px (les onglets, Réduire · Agrandir · Fermer, la zone qui déplace la
+//!   fenêtre) : elle a pour cela cinq droits sur la fenêtre, et rien d'autre (`droits_de_la_page`). Sa hauteur est
+//!   celle de sa vue : rien ne change dans les pages (elles se mesurent à 100vh). Ses coins arrondis et son liseré,
+//!   sous la barre, sont dessinés dans la page (public/moodix.css, `html[data-fenetre='cadre']`), car une vue ne
+//!   s'arrondit pas. Le cadre a la couleur du fond de la page, celle de la salle choisie : seul le liseré se voit.
 //! - Devant elle, l'écran de démarrage (dist/index.html) : la scène du démarrage (dist/scene.js), réglée sur l'horloge
 //!   du lancement de ce programme. La page pose aussi la scène dès sa première image (scene.js, dansLaPage), et quand
 //!   elle l'a dessinée, l'écran de démarrage se ferme sans que rien ne change (`relayer`). La page montre ensuite ses
-//!   morceaux quand ils sont prêts, puis l'Éclipse rejoint la barre (`voler`). Une page qui ne pose pas la scène
+//!   morceaux quand ils sont prêts, puis l'Éclipse s'efface sur place. Une page qui ne pose pas la scène
 //!   garde l'écran jusqu'à ce qu'elle se dise prête. Les temps de chaque lancement sont notés (demarrage.json des
 //!   données) : la scène prévoit sur ceux de cet ordinateur.
 //! - Le serveur : un processus à part (`moodix serve --controle`), lancé avant même la fenêtre si rien n'écoute sur
@@ -67,8 +69,16 @@ const BARRE: f64 = 40.0;
 const BORD: f64 = 5.0;
 /// Les vues qui prennent la couleur de la salle : la barre (et le cadre), la page, l'écran de démarrage, la panne.
 const TEINTEES: [&str; 4] = ["bar", "page", "splash", "panne"];
-/// Les vues posées dans le cadre, sous la barre.
+/// Les vues posées dans le cadre : la page depuis le haut de la fenêtre, les deux autres sous la barre.
 const DESSOUS: [&str; 3] = ["page", "splash", "panne"];
+/// Ce que la page peut faire de la fenêtre, et rien d'autre : la barre qu'elle dessine (public/fenetre.mjs).
+const DROITS_DE_LA_PAGE: [&str; 5] = [
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-close",
+    "core:window:allow-start-dragging",
+    "core:window:allow-is-maximized",
+];
 /// Ce que le serveur peut mettre à répondre ; puis ce que la page peut mettre à se dire prête.
 const ATTENTE_SERVEUR: Duration = Duration::from_secs(90);
 const PRETE_EN: Duration = Duration::from_secs(25);
@@ -80,9 +90,6 @@ const SCENE: &str = include_str!("../../dist/scene.js");
 /// Ce que la page dit à la fenêtre par son titre, et le cadre qu'elle sait (voir ces deux fichiers).
 const VEILLE: &str = include_str!("veille.js");
 const CADRE: &str = include_str!("cadre.js");
-/// L'Éclipse de la barre (dist/bar.html : la barre de 40 px, son bouton de 40 px à 3 px du bord, l'icône de 18 px),
-/// dans la fenêtre : son centre et sa taille, la cible du vol de l'Éclipse de la page.
-const ECLIPSE: (f64, f64, f64) = (23.0, 20.0, 18.0);
 /// Les temps des derniers lancements, gardés pour les prévoir : la scène en prend les médianes.
 const LANCEMENTS: &str = "demarrage.json";
 const GARDES: usize = 40;
@@ -101,7 +108,6 @@ const NOTICE_FIN: &str = "window.moodixFin = true;";
 const PRET: &str = "prêt";
 const MONTREE: &str = "scène";
 const UTILISABLE: &str = "utilisable";
-const VOL: &str = "vol ";
 /// « Fermer l'application » (Paramètres) : le serveur est arrêté, la fenêtre se ferme aussi.
 const FERME: &str = "Moodix · fermé";
 /// Le serveur parti proprement sans dire « restarting » (un serveur lancé à la main, relancé) : le temps laissé au
@@ -132,8 +138,6 @@ struct Demarrage {
     echec: Option<String>,
     /// L'écran de démarrage a laissé la place à la page.
     relaye: bool,
-    /// Le dernier vol transmis à la barre (le titre le redit à chaque changement).
-    vol: String,
     /// Ce lancement est noté.
     note: bool,
 }
@@ -236,6 +240,31 @@ fn dessous(interieur: PhysicalSize<u32>, echelle: f64, pleine: bool) -> Place {
             interieur.height.saturating_sub(barre + bord),
         ),
     }
+}
+
+/// La place de la page : depuis le haut de la fenêtre (elle dessine la barre), dans le cadre à gauche, à droite et en
+/// bas, ou jusqu'aux bords de la fenêtre agrandie.
+fn sur_la_page(interieur: PhysicalSize<u32>, echelle: f64, pleine: bool) -> Place {
+    let bord = if pleine { 0 } else { (BORD * echelle).round() as u32 };
+    Place {
+        position: PhysicalPosition::new(bord as i32, 0),
+        taille: PhysicalSize::new(
+            interieur.width.saturating_sub(2 * bord),
+            interieur.height.saturating_sub(bord),
+        ),
+    }
+}
+
+/// La règle qui donne à la page ses droits sur la fenêtre (`DROITS_DE_LA_PAGE`) : sa vue seulement, servie par le
+/// serveur de Moodix sur ce port seulement, jamais une page des fichiers du programme.
+fn droits_de_la_page(port: u16) -> tauri::ipc::CapabilityBuilder {
+    DROITS_DE_LA_PAGE.iter().fold(
+        tauri::ipc::CapabilityBuilder::new("page")
+            .remote(format!("http://127.0.0.1:{port}/*"))
+            .local(false)
+            .webview("page"),
+        |regle, droit| regle.permission(*droit),
+    )
 }
 
 /// La place d'une vue dans la fenêtre, en pixels de l'écran.
@@ -406,9 +435,13 @@ fn disposer(fenetre: &Window) {
     if let Some(barre) = fenetre.get_webview("bar") {
         placer(&barre, Place::toute(interieur));
     }
-    let place = dessous(interieur, echelle, pleine);
     for nom in DESSOUS {
         if let Some(vue) = fenetre.get_webview(nom) {
+            let place = if nom == "page" {
+                sur_la_page(interieur, echelle, pleine)
+            } else {
+                dessous(interieur, echelle, pleine)
+            };
             placer(&vue, place);
             if changee {
                 cadrer(&vue, pleine);
@@ -425,20 +458,6 @@ fn disposer_bientot(handle: &AppHandle) {
             disposer(&fenetre);
         }
     });
-}
-
-/// L'Éclipse de la barre : l'accueil de la page, comme son logo dans le navigateur (public/app.js, moodixAccueil).
-/// La barre ne commande pas la page : elle le demande ici, et rien d'autre ne le peut.
-#[tauri::command]
-fn accueil(webview: Webview) {
-    if webview.label() != "bar" {
-        return;
-    }
-    let Some(page) = webview.app_handle().get_webview("page") else {
-        return;
-    };
-    let _ = page.set_focus();
-    let _ = page.eval("window.moodixAccueil?.()");
 }
 
 /// « Relancer Moodix », de la vue de la panne seulement.
@@ -529,7 +548,7 @@ fn fermer_l_ecran_de_demarrage(handle: &AppHandle) {
 }
 
 /// Une page qui ne pose pas la scène est prête, ou une page a trop tardé : l'Éclipse de l'écran de démarrage
-/// s'efface sur place, puis il laisse la place ; l'icône de la barre revient. Rien après le relais.
+/// s'efface sur place, puis il laisse la place. Rien après le relais.
 fn devoiler(handle: &AppHandle) {
     {
         let etat = etat(handle);
@@ -539,7 +558,6 @@ fn devoiler(handle: &AppHandle) {
         }
         demarrage.relaye = true;
     }
-    montrer_icone(handle);
     let Some(ecran) = handle.get_webview("splash") else {
         return;
     };
@@ -548,41 +566,6 @@ fn devoiler(handle: &AppHandle) {
         std::thread::sleep(EFFACEMENT);
         let _ = ecran.close();
     });
-}
-
-/// L'icône de l'Éclipse revient dans la barre, sans vol (dist/bar.html).
-fn montrer_icone(handle: &AppHandle) {
-    if let Some(barre) = handle.get_webview("bar") {
-        let _ = barre.eval("window.moodixIcone?.()");
-    }
-}
-
-/// Le vol de l'Éclipse tel que la page le dit (« vol » et sept nombres : son départ en ms depuis 1970, son centre et
-/// sa taille au départ, puis à l'arrivée), en script pour la barre ; « vol place » ou autre chose : l'icône revient.
-pub fn vol_dit(mots: &str) -> String {
-    let nombres: Vec<f64> = mots.split(' ').filter_map(|mot| mot.parse::<f64>().ok()).collect();
-    let &[depart, x0, y0, s0, x1, y1, s1] = nombres.as_slice() else {
-        return "window.moodixIcone?.()".into();
-    };
-    if nombres.iter().any(|nombre| !nombre.is_finite()) {
-        return "window.moodixIcone?.()".into();
-    }
-    format!("window.moodixVol?.({{ depart: {depart}, x0: {x0}, y0: {y0}, s0: {s0}, x1: {x1}, y1: {y1}, s1: {s1} }})")
-}
-
-/// Le vol transmis à la barre, qui en dessine la fin au même instant (dist/bar.html, moodixVol).
-fn voler(handle: &AppHandle, mots: &str) {
-    {
-        let etat = etat(handle);
-        let mut demarrage = etat.demarrage();
-        if demarrage.vol == mots {
-            return;
-        }
-        demarrage.vol = mots.to_string();
-    }
-    if let Some(barre) = handle.get_webview("bar") {
-        let _ = barre.eval(vol_dit(mots));
-    }
 }
 
 /// La petite fenêtre de la fermeture, fermée si elle est encore là.
@@ -819,13 +802,11 @@ fn aller_a_la_page(handle: &AppHandle) {
     }
 }
 
-/// L'échec du lancement, dit par l'écran de démarrage (gardé pour lui s'il se charge après) ; l'icône de la barre
-/// revient, aucun vol ne viendra.
+/// L'échec du lancement, dit par l'écran de démarrage (gardé pour lui s'il se charge après).
 fn echouer(handle: &AppHandle, echec: &Echec) {
     tracing::error!("la fenêtre n'a pas pu ouvrir Moodix : {}", echec.texte());
     let script = echec_dit(&echec.texte());
     etat(handle).demarrage().echec = Some(script.clone());
-    montrer_icone(handle);
     if let Some(ecran) = handle.get_webview("splash") {
         let _ = ecran.eval(&script);
     }
@@ -1063,7 +1044,7 @@ fn refaire_les_vues(handle: &AppHandle) {
     let (Ok(interieur), Ok(echelle)) = (fenetre.inner_size(), fenetre.scale_factor()) else {
         return;
     };
-    let place = dessous(interieur, echelle, etat(handle).pleine.load(Ordering::SeqCst));
+    let place = sur_la_page(interieur, echelle, etat(handle).pleine.load(Ordering::SeqCst));
     if let Err(erreur) = poser_la_barre(&fenetre, interieur).and_then(|()| poser_la_page(&fenetre, place)) {
         tracing::error!("les vues de la fenêtre n'ont pas pu être refaites : {erreur}");
         return;
@@ -1119,7 +1100,7 @@ pub fn ouvrir(options: Options) -> Result<(), Echec> {
     };
     let (salle, fond) = salle_enregistree(&cible.donnees);
     // Ce que la scène du démarrage doit savoir, la même partout (dist/scene.js) : l'horloge, la sorte de ce
-    // lancement et les précédents (ses durées prévues), la salle, et la cible du vol de l'Éclipse.
+    // lancement et les précédents (ses durées prévues), la salle, et la barre au-dessus de la page.
     let reglages = json!({
         "depart": depart,
         "sorte": sorte,
@@ -1128,7 +1109,6 @@ pub fn ouvrir(options: Options) -> Result<(), Echec> {
         "salle": salle,
         "bord": BORD,
         "barre": BARRE,
-        "cible": [ECLIPSE.0, ECLIPSE.1, ECLIPSE.2],
     });
     let vues = format!(
         "window.moodixFondDepart = '{}';\nwindow.moodixDepart = {reglages};",
@@ -1170,7 +1150,7 @@ pub fn ouvrir(options: Options) -> Result<(), Echec> {
     };
     let construite = tauri::Builder::default()
         .manage(partage)
-        .invoke_handler(tauri::generate_handler![accueil, relancer])
+        .invoke_handler(tauri::generate_handler![relancer])
         .setup(move |app| {
             let ici = app.state::<Etat>();
             // À l'ouverture, la fenêtre prend la plus grande part de l'écran, au milieu : 78 % de sa largeur, 81,5 %
@@ -1245,10 +1225,12 @@ pub fn ouvrir(options: Options) -> Result<(), Echec> {
                     std::thread::spawn(move || fermer(handle));
                 }
             });
-            let interieur = fenetre.inner_size()?;
-            let place = dessous(interieur, fenetre.scale_factor()?, false);
+            let (interieur, echelle) = (fenetre.inner_size()?, fenetre.scale_factor()?);
+            let place = dessous(interieur, echelle, false);
+            // La page, servie par le serveur de ce port, reçoit ses droits sur la fenêtre avant d'exister.
+            app.add_capability(droits_de_la_page(ici.port()))?;
             poser_la_barre(&fenetre, interieur)?;
-            poser_la_page(&fenetre, place)?;
+            poser_la_page(&fenetre, sur_la_page(interieur, echelle, false))?;
             // Devant elle, l'écran de démarrage.
             fenetre.add_child(
                 vue(
@@ -1312,7 +1294,6 @@ pub fn ouvrir(options: Options) -> Result<(), Echec> {
             let deja = ici.demarrage().echec.clone();
             std::thread::spawn(move || match deja {
                 Some(script) => {
-                    montrer_icone(&handle);
                     if let Some(ecran) = handle.get_webview("splash") {
                         let _ = ecran.eval(&script);
                     }
@@ -1378,7 +1359,7 @@ fn fin_du_programme(handle: &AppHandle) {
     etat.conduite.couper();
 }
 
-/// Ce que la page dit par son titre (veille.js) : la scène dessinée, utilisable, son vol, prête dans sa salle, ou
+/// Ce que la page dit par son titre (veille.js) : la scène dessinée, utilisable, prête dans sa salle, ou
 /// « Fermer l'application ».
 fn titre_de_la_page(vue: Webview, titre: String) {
     let handle = vue.app_handle();
@@ -1400,9 +1381,6 @@ fn titre_de_la_page(vue: Webview, titre: String) {
     if mots.contains(&UTILISABLE) {
         let instant = ecoule(handle);
         etat(handle).demarrage().utilisable.get_or_insert(instant);
-    }
-    if let Some(vol) = mots.iter().find_map(|mot| mot.strip_prefix(VOL)) {
-        voler(handle, vol);
     }
     let Some(ou) = mots.iter().position(|mot| *mot == PRET) else {
         return;

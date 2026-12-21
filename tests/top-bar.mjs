@@ -116,9 +116,9 @@ test('(0.6.942) a tab lights at the press, not once the page has changed; one pr
   assert.deepEqual([current(), state.view], [['chat'], 'chat']);
 });
 
-test('the Éclipse of the window opens the accueil, a new conversation in the project in hand, from any view (16/11)', async () => {
+test('the accueil is a new conversation in the project in hand, from any view (16/11)', async () => {
   const app = await read('app.js'),
-    source = app.slice(app.indexOf('function goHome('), app.indexOf('globalThis.moodixAccueil'));
+    source = app.slice(app.indexOf('function goHome('), app.indexOf('// (0.6.588) Asked by the window of Moodix'));
   for (const [view, libraryProject, project] of [
     ['studio', undefined, 'p1'],
     ['chat', undefined, 'p1'],

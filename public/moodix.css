@@ -6453,10 +6453,12 @@ body {
    des coins arrondis de 10 px et un liseré tout autour, dessinés ici car une vue ne s'arrondit pas. Au-dessus de
    tout, sans rien prendre de la souris ; pas quand la fenêtre est agrandie (la page va jusqu'aux bords).
    (0.6.592, piste C) Le cadre a la couleur du fond de la page, celle de la salle : seul le liseré, très léger, se voit. */
+/* (21/12, les onglets en haut) La page monte jusqu'en haut de la fenêtre et y dessine la barre de 40 px : le cadre
+   commence dessous, comme avant. */
 html[data-fenetre='cadre']::after {
   content: '';
   position: fixed;
-  inset: 0;
+  inset: 40px 0 0;
   z-index: 2147483647;
   border-radius: 10px;
   box-shadow:
@@ -9984,7 +9986,7 @@ body:not([data-view='studio']) > .library-bar.is-studio {
 #original-dialog {
   position: fixed;
   z-index: 7;
-  inset: var(--scope-bar) 0 0;
+  inset: calc(var(--window-bar, 0px) + var(--scope-bar)) 0 0;
   width: auto;
   height: auto;
   max-width: none;
@@ -29068,5 +29070,79 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
   color: var(--grey-2, #8b8891);
 }
 #chat-form #workspace-choice .workspace-choice-remote[hidden] {
+  display: none;
+}
+
+/* ═════════ (21/12, les onglets en haut, étape 1) La barre de la fenêtre, dessinée par la page (fenetre.mjs) ═════════
+   Dans la fenêtre de Moodix seulement (html[data-fenetre]) : 40 px, fond #0b0b0a, un liseré ivoire à 5 % ; la zone
+   qui déplace la fenêtre ; Réduire · Agrandir · Fermer, 46 × 40, gris #8a8781, ivoire sur un fond ivoire à 6 % au
+   survol, au dessin et à la place de ceux de la barre de la fenêtre (dist/bar.html), 5 px du bord tant que la fenêtre
+   a son cadre (la page est posée dans ce cadre). */
+.window-bar {
+  display: none;
+}
+html[data-fenetre] {
+  --window-bar: 40px;
+}
+html[data-fenetre] .window-bar {
+  position: relative;
+  z-index: 9;
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 40px;
+  box-sizing: border-box;
+  background: #0b0b0a;
+  box-shadow: inset 0 -1px 0 rgba(238, 232, 222, 0.05);
+  user-select: none;
+}
+.window-drag {
+  flex: 1 1 auto;
+  align-self: stretch;
+}
+.window-controls {
+  display: flex;
+  flex: none;
+  align-self: stretch;
+}
+.window-button {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #8a8781;
+}
+.window-button:hover {
+  background: rgba(238, 232, 222, 0.06);
+  color: #ece6dd;
+}
+.window-button:focus-visible {
+  outline: 2px solid #eee8de;
+  outline-offset: -2px;
+}
+.window-button svg {
+  width: var(--window-icon, 10px);
+  height: var(--window-icon, 10px);
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1;
+  stroke-linecap: butt;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+/* Les traits droits tombent sur les pixels ; la croix, en diagonale, garde son lissage. */
+.window-button svg.is-droit {
+  shape-rendering: crispEdges;
+}
+.window-bar[data-active='false'] .window-button {
+  color: #615e67;
+}
+.window-bar[data-etat='agrandie'] .window-icon-maximize,
+.window-bar[data-etat='normale'] .window-icon-restore {
   display: none;
 }

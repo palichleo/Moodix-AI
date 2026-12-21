@@ -1,5 +1,5 @@
 //! Ce que la fenêtre calcule (tests/desktop-window.mjs) : la couleur de chaque salle, celle enregistrée, la place des
-//! vues, le vol de l'Éclipse, les lancements notés, l'échec dit à l'écran de démarrage.
+//! vues, les droits de la page sur la fenêtre, les lancements notés, l'échec dit à l'écran de démarrage.
 
 use std::path::Path;
 
@@ -88,6 +88,20 @@ fn la_salle_enregistree_vient_de_la_base_et_sans_elle_c_est_la_salle() {
 
 #[test]
 fn les_vues_sont_dans_le_cadre_de_5_px_ou_jusqu_aux_bords_agrandie() {
+    // La page part du haut de la fenêtre : elle dessine la barre de 40 px.
+    let fenetre = PhysicalSize::new(1498, 880);
+    let page = sur_la_page(fenetre, 1.0, false);
+    assert_eq!((page.position.x, page.position.y), (5, 0));
+    assert_eq!((page.taille.width, page.taille.height), (1488, 875));
+    let page = sur_la_page(fenetre, 1.0, true);
+    assert_eq!((page.position.x, page.position.y), (0, 0));
+    assert_eq!(page.taille, fenetre);
+    let page = sur_la_page(PhysicalSize::new(1872, 1100), 1.25, false);
+    assert_eq!((page.position.x, page.position.y), (6, 0));
+    assert_eq!((page.taille.width, page.taille.height), (1860, 1094));
+    let minuscule = sur_la_page(PhysicalSize::new(4, 3), 1.0, false);
+    assert_eq!((minuscule.taille.width, minuscule.taille.height), (0, 0));
+    // L'écran de démarrage et la panne, sous la barre, où la scène de la page les rejoint (dist/scene.js, haut).
     let fenetre = PhysicalSize::new(1498, 880);
     let place = dessous(fenetre, 1.0, false);
     assert_eq!((place.position.x, place.position.y), (5, 40));
@@ -104,15 +118,37 @@ fn les_vues_sont_dans_le_cadre_de_5_px_ou_jusqu_aux_bords_agrandie() {
     assert_eq!(Place::toute(fenetre).taille, fenetre);
 }
 
+/// (21/12, décision 11) La page dessine la barre : elle peut réduire, agrandir, fermer et déplacer la fenêtre, et
+/// savoir si elle est agrandie. Ces cinq droits, sa vue seule, servie par le serveur de ce port seul, et rien d'autre.
 #[test]
-fn le_vol_dit_par_la_page_passe_a_la_barre_et_sinon_l_icone_revient() {
+fn la_page_a_cinq_droits_sur_la_fenetre_sa_vue_et_son_adresse_et_rien_d_autre() {
+    use tauri::ipc::RuntimeCapability;
+    use tauri::utils::acl::capability::CapabilityFile;
+    let CapabilityFile::Capability(regle) = droits_de_la_page(43217).build() else {
+        panic!("une seule règle");
+    };
+    let regle = serde_json::to_value(regle).unwrap();
     assert_eq!(
-        vol_dit("1764972000123.4 640 351 104 23 20 18"),
-        "window.moodixVol?.({ depart: 1764972000123.4, x0: 640, y0: 351, s0: 104, x1: 23, y1: 20, s1: 18 })"
+        regle,
+        json!({
+            "identifier": "page",
+            "description": "",
+            "remote": { "urls": ["http://127.0.0.1:43217/*"] },
+            "local": false,
+            "webviews": ["page"],
+            "permissions": [
+                "core:window:allow-minimize",
+                "core:window:allow-toggle-maximize",
+                "core:window:allow-close",
+                "core:window:allow-start-dragging",
+                "core:window:allow-is-maximized",
+            ],
+        })
     );
-    for sans in ["place", "1 2 3", "1 2 3 4 5 6 NaN", ""] {
-        assert_eq!(vol_dit(sans), "window.moodixIcone?.()", "{sans}");
-    }
+    // La règle des fichiers du programme reste celle de la barre seule.
+    let defaut: serde_json::Value = serde_json::from_str(include_str!("../../capabilities/default.json")).unwrap();
+    assert_eq!(defaut["webviews"], json!(["bar"]));
+    assert!(defaut.get("remote").is_none());
 }
 
 #[test]
@@ -147,18 +183,20 @@ fn la_page_dit_ses_mots_par_son_titre_ceux_que_la_scene_dit() {
     let scene = SCENE;
     assert!(scene.contains("dire('scene', 'scène');"));
     assert!(scene.contains("dire('utilisable', 'utilisable');"));
-    assert!(scene.contains("'vol ' + [vol.depart, vol.x0, vol.y0, vol.s0, vol.x1, vol.y1, vol.s1]"));
+    // (21/12, décision 12) L'Éclipse s'efface sur place : la barre n'a plus de logo à rejoindre.
+    assert!(scene.contains("const SORTIE = 'place';"));
     assert_eq!(
-        (MONTREE, UTILISABLE, VOL, PRET, FERME),
-        ("scène", "utilisable", "vol ", "prêt", "Moodix · fermé")
+        (MONTREE, UTILISABLE, PRET, FERME),
+        ("scène", "utilisable", "prêt", "Moodix · fermé")
     );
     assert!(VEILLE.contains("document.title = 'Moodix · fermé';"));
     assert!(VEILLE.contains("words.pret = 'prêt'"));
-    // La cible du vol : l'Éclipse de la barre, à 3 px du bord dans un bouton de 40 px, son icône de 18 px.
+    // La barre de la fenêtre, derrière la page : 40 px, sans l'Éclipse ni accueil, ses boutons à 5 px du bord comme
+    // ceux de la page (public/fenetre.mjs) tant que la fenêtre a son cadre.
     let barre = include_str!("../../dist/bar.html");
-    assert!(barre.contains(".barre { display: flex; align-items: center; height: 40px; padding: 0 0 0 3px;"));
-    assert!(barre.contains(".barre-accueil svg { width: 18px; height: 18px; }"));
-    assert_eq!(ECLIPSE, (23.0, 20.0, 18.0));
+    assert!(barre.contains(".barre { display: flex; align-items: center; height: 40px;"));
+    assert!(barre.contains(".barre[data-etat='normale'] .barre-boutons { margin-right: 5px; }"));
+    assert!(!barre.contains("accueil") && !barre.contains("moodixVol"));
     assert_eq!((BARRE, BORD), (40.0, 5.0));
 }
 

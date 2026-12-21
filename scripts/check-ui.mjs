@@ -1764,7 +1764,6 @@ try {
         salle: 'salle',
         bord: 5,
         barre: 40,
-        cible: [23, 20, 18],
       },
       sources = [watch, framed, `${scene}\n;window.moodixScene?.dansLaPage(${JSON.stringify(options)});`],
       set = [];
@@ -1786,6 +1785,23 @@ try {
         document.querySelectorAll('body ~ moodix-scene').length === 2 && document.title.startsWith('Moodix · scène')`),
       { within: 4000 },
     );
+    // (21/12, les onglets en haut) In the window, the page draws the bar of 40 px at its top, its three buttons of
+    // 46 × 40 at its right edge, from the first frame; the scene is under it, where the starting screen is.
+    await run(
+      'démarrage : la barre de la fenêtre en haut, la scène dessous',
+      () => true,
+      asked(`(() => {
+        const bar = document.getElementById('window-bar').getBoundingClientRect(),
+          buttons = [...document.querySelectorAll('#window-bar .window-button')].map(b => b.getBoundingClientRect()),
+          hosts = [...document.querySelectorAll('body ~ moodix-scene')].map(h => h.getBoundingClientRect());
+        return bar.top === 0 && bar.height === 40 && bar.width === innerWidth && buttons.length === 3 &&
+          buttons.every(b => b.width === 46 && b.height === 40 && b.top === 0) &&
+          buttons[2].right === innerWidth && hosts.length === 2 &&
+          hosts.every(h => h.top === 40 && h.height === innerHeight - 40) &&
+          document.querySelector('#window-bar svg[data-forme="reduire"] path') !== null;
+      })()`),
+      { within: 4000 },
+    );
     // The pieces of the home as they are ready; usable without the Studio read ahead.
     await run(
       'démarrage : l’accueil utilisable, ses morceaux montrés',
@@ -1798,11 +1814,12 @@ try {
       })()`),
       { within: 8000 },
     );
-    // The Éclipse to the bar (seven numbers for the window, main.rs), then the page of every day: no layer, no mark.
+    // (21/12, décision 12) The Éclipse fades in place (the bar has no logo any more), then the page of every day: no
+    // layer, no mark.
     await run(
-      'démarrage : l’Éclipse vers la barre, puis la page de tous les jours',
+      'démarrage : l’Éclipse effacée sur place, puis la page de tous les jours',
       () => true,
-      asked(`/ · vol (-?[\\d.]+ ){6}-?[\\d.]+( · |$)/.test(document.title) && !document.querySelector('moodix-scene') &&
+      asked(`document.title.includes(' · vol place') && !document.querySelector('moodix-scene') &&
         !document.documentElement.dataset.scene && document.documentElement.dataset.ready === 'true'`),
       { within: 9000 },
     );
@@ -6478,8 +6495,10 @@ try {
             // The Archives under the bar: their panel of filters where the head was, whole in the page.
             const filters = await js(`(() => { const box = document.getElementById('library-filters').getBoundingClientRect();
               return [box.top, innerHeight - box.bottom].map(Math.round); })()`);
-            // (0.6.875) From the bar (0.6.892: 52 px) down to the bottom of the window.
-            if (filters[0] < 40 || filters[0] > 60 || filters[1] < 0)
+            // (0.6.875) From the bar (0.6.892: 52 px) down to the bottom of the window; (21/12) in the window of Moodix,
+            // under the bar of the window too (40 px), drawn by the page.
+            const above = frame ? 40 : 0;
+            if (filters[0] < 40 + above || filters[0] > 60 + above || filters[1] < 0)
               wrong.push(`Archives, ${where} : le panneau des filtres à ${filters[0]} px du haut, ${filters[1]} px du bas`);
           }
         await js(`(() => { const root = document.documentElement;
