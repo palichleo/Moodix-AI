@@ -605,6 +605,7 @@ codes! {
     CompactionImages => "compaction-images", 200;
     CompactionResultats => "compaction-resultats", 200;
     CompactionReflexions => "compaction-reflexions", 200;
+    CompactionResume => "compaction-resume", 200;
     CompactionImpossible => "compaction-impossible", 409;
     // Le catalogue des workflows (lib/native-workflows.mjs) : un réglage refusé, dit sous le nom que Paramètres › Modèles lui donne.
     ReglageTexteAttendu => "reglage-texte-attendu", 400;

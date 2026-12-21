@@ -9,9 +9,12 @@ use moodix_agent::compaction::alleger::{self, Allegement};
 use moodix_agent::compaction::budget::{self, Budget};
 use moodix_agent::compaction::estimation::{self, OCTETS_PAR_JETON};
 use moodix_agent::compaction::suivi::Suivi;
-use moodix_agent::compaction::vue;
+use moodix_agent::compaction::{cadre, niveau_quatre, vue};
 use moodix_core::{Code, Probleme, textes};
+use moodix_store::allege::Allege;
 use moodix_store::etapes::Genre;
+use moodix_store::taches::{self, Tache};
+use serde_json::Value;
 
 use super::{Arret, Conduite};
 use crate::contexte::VueDuModele;
@@ -46,6 +49,7 @@ pub fn ligne(fait: &Allegement) -> String {
         compte(Code::CompactionImages, fait.images),
         compte(Code::CompactionResultats, fait.resultats),
         compte(Code::CompactionReflexions, fait.reflexions),
+        fait.resume.then(|| textes::texte(Code::CompactionResume, &[])),
     ]
     .into_iter()
     .flatten()
@@ -170,7 +174,20 @@ impl Conduite {
             corrige: &corrige,
             reflexions: local,
         });
-        if fait.vide() {
+        // Les marques des niveaux 1 à 3, posées sur une copie : le résumé (niveau 4) se décide sur ce qu'elle devient.
+        let mut marquees = self.messages.clone();
+        for (rang, marque) in &fait.marques {
+            if let Some(message) = marquees.get_mut(*rang).and_then(|m| m.as_object_mut()) {
+                message.insert(moodix_store::allege::CHAMP.into(), marque.json());
+            }
+        }
+        if fait.apres > budget.cible
+            && let Some(apres) = self.resumer_le_debut(&mut marquees, &budget, &corrige)
+        {
+            fait.apres = apres;
+            fait.resume = true;
+        }
+        if fait.vide() && !fait.resume {
             // Rien à retirer : la demande part telle quelle.
             self.vivant.etape_oubliee();
             self.sans_controle = true;
@@ -181,11 +198,7 @@ impl Conduite {
             );
             return Ok(false);
         }
-        for (rang, marque) in &fait.marques {
-            if let Some(message) = self.messages.get_mut(*rang).and_then(|m| m.as_object_mut()) {
-                message.insert(moodix_store::allege::CHAMP.into(), marque.json());
-            }
-        }
+        self.messages = marquees;
         self.suivi.allegee();
         self.envoyes_depuis = Some(0);
         // Ce que le rythme continu a retiré depuis la dernière étape est dit avec celle-ci.
@@ -203,6 +216,46 @@ impl Conduite {
         );
         self.ecrire(EtatTour::Modele, None, true).await?;
         Ok(true)
+    }
+
+    /// Le plan en cours : celui de ce tour, sinon le dernier gardé dans la conversation.
+    fn plan_en_cours(&self) -> Vec<Tache> {
+        let du_tour = taches::lire(&Value::Array(self.donnees().taches));
+        if !du_tour.is_empty() {
+            return du_tour;
+        }
+        self.messages
+            .iter()
+            .rev()
+            .find_map(|m| m.get(taches::CHAMP))
+            .map(taches::lire)
+            .unwrap_or_default()
+    }
+
+    /// Le niveau 4 : le début de `marquees` remplacé par un résumé, posé sur le premier message gardé. Rend la taille
+    /// attendue après ; rien quand il n'y a rien de nouveau à résumer.
+    fn resumer_le_debut(
+        &mut self,
+        marquees: &mut [Value],
+        budget: &Budget,
+        corrige: &dyn Fn(u64) -> u64,
+    ) -> Option<u64> {
+        let fixe = self.suivi.connu(None, 0, 0, 0).fixe;
+        // Les messages de l'utilisateur ont un quart de la place ; le résumé, sa plus grande taille ; la suite, le reste.
+        let part = budget.cible.saturating_sub(fixe) / 4;
+        let place = budget.cible.saturating_sub(fixe + budget.resume_max + part);
+        let debut = niveau_quatre::coupe(marquees, place, corrige)?;
+        let octets = usize::try_from(part.saturating_mul(OCTETS_PAR_JETON)).unwrap_or(usize::MAX);
+        let bloc = cadre::bloc(&marquees[..debut], &self.plan_en_cours(), None, octets);
+        let message = marquees.get_mut(debut)?;
+        let marque = Allege {
+            resume: Some(bloc),
+            ..Allege::de(message)
+        };
+        message
+            .as_object_mut()?
+            .insert(moodix_store::allege::CHAMP.into(), marque.json());
+        Some(fixe + corrige(estimation::messages(&vue::vue(marquees))))
     }
 }
 
@@ -237,5 +290,16 @@ mod essais {
             ..Allegement::default()
         };
         assert_eq!(ligne(&reflexions), "30 k → 16 k jetons · 3 anciennes réflexions");
+        let resume = Allegement {
+            avant: 30_000,
+            apres: 12_000,
+            resultats: 1,
+            resume: true,
+            ..Allegement::default()
+        };
+        assert_eq!(
+            ligne(&resume),
+            "30 k → 12 k jetons · 1 ancien résultat, le début résumé"
+        );
     }
 }

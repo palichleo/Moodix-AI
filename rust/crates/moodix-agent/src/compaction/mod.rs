@@ -8,14 +8,18 @@
 //! - `vue` : la conversation telle que le modèle la relit, ce que chaque message garde de son allègement appliqué ;
 //! - `alleger` : l'arbre d'un allègement, niveau par niveau (`niveau_un` : ce qui ne perd rien ; `niveau_deux` : les
 //!   vieux résultats d'outils ; `niveau_trois` : les réflexions des anciennes réponses), sur les appels de la
-//!   conversation (`groupes`).
+//!   conversation (`groupes`) ;
+//! - `niveau_quatre` et `cadre` : le début de la conversation remplacé par un résumé, ce que Moodix en recopie
+//!   lui-même, et le texte du modèle ;
 //! - `rythme` : par lots, ou le niveau 1 à chaque passage quand le moteur relit tout de toute façon.
 
 pub mod alleger;
 pub mod budget;
+pub mod cadre;
 pub mod estimation;
 pub mod groupes;
 pub mod niveau_deux;
+pub mod niveau_quatre;
 pub mod niveau_trois;
 pub mod niveau_un;
 pub mod rythme;

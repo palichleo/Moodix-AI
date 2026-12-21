@@ -8,7 +8,7 @@ fn conversation() -> Vec<Value> {
     vec![
         json!({"role": "user", "content": [
             {"type": "text", "text": "Corrige le test."},
-            {"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}},
+            {"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw0KGgo="}},
         ]}),
         json!({"role": "assistant", "content": "", "reasoning_content": "Je lis d'abord.",
             "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "read", "arguments": "{\"path\":\"a.rs\"}"}}]}),
@@ -86,4 +86,41 @@ fn la_vue_est_la_meme_apres_rechargement() {
     let relue = moodix_store::messages::normaliser(Some(&Value::Array(messages.clone())), &mut image).unwrap();
     assert_eq!(relue[1]["allege"], json!({"reflexion": false}));
     assert_eq!(vue(&relue), vue(&messages));
+}
+
+#[test]
+fn un_resume_remplace_le_debut_et_garde_les_images_jointes_et_leur_numero() {
+    let mut messages = conversation();
+    // Le résumé porté par le dernier message de l'utilisateur : tout ce qui le précède est remplacé.
+    messages[5]["allege"] = json!({"resume": "<conversation-summary>Résumé.</conversation-summary>"});
+    let vu = vue(&messages);
+    assert_eq!(vu.len(), 3);
+    assert_eq!(vu[0]["role"], "user");
+    assert_eq!(
+        vu[0]["content"][0]["text"],
+        "<conversation-summary>Résumé.</conversation-summary>"
+    );
+    // L'image jointe par l'utilisateur au début est toujours là, avec son numéro ; pas l'image lue par le modèle.
+    assert_eq!(vu[0]["content"][1], messages[0]["content"][1]);
+    assert_eq!(images_jointes(&vu), images_jointes(&messages));
+    // Deux messages de l'utilisateur ne se suivent pas : Moodix répond au bloc.
+    assert_eq!(vu[1], json!({"role": "assistant", "content": ACCORD}));
+    assert_eq!(vu[2], conversation()[5]);
+    // La conversation gardée n'a pas changé ; la demande reste valable.
+    assert_eq!(messages[0], conversation()[0]);
+    let demande = json!({"messages": vu});
+    crate::corps::charge(&demande, true, &json!(4096), false).expect("demande valable");
+}
+
+#[test]
+fn un_second_resume_remplace_le_premier_et_un_resume_sans_image_est_du_texte() {
+    let mut messages = conversation();
+    messages[0]["content"] = json!("Corrige le test.");
+    messages[1]["allege"] = json!({"resume": "Premier."});
+    messages[4]["allege"] = json!({"resume": "Second."});
+    let vu = vue(&messages);
+    // Le résumé le plus récent compte seul ; la suite commence par une réponse de Moodix : pas d'accord ajouté.
+    assert_eq!(vu[0], json!({"role": "user", "content": "Second."}));
+    assert_eq!(vu[1]["content"], "C'est corrigé.");
+    assert_eq!(vu.len(), 3);
 }

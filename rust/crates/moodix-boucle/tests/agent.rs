@@ -1630,3 +1630,83 @@ async fn un_moteur_qui_relit_tout_a_chaque_passage_fait_retirer_ce_qui_ne_perd_r
         assert!(etapes_allege(&messages(&monde).await).is_empty());
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn une_longue_conversation_sans_outil_voit_son_debut_remplace_par_un_resume() {
+    let essai = monde_a_fenetre(vec![vec![texte("Oui."), fin("stop")]], None, false);
+    un_tour(&essai, "Bonjour.").await;
+    let fixe = moodix_agent::compaction::estimation::fixe(&essai.modele.recus.lock().unwrap()[0]);
+    let monde = monde_a_fenetre(
+        vec![vec![texte("Voilà."), fin("stop")]],
+        Some(fixe + 6_000 + 4_096),
+        false,
+    );
+    let mut gardee = Vec::new();
+    for rang in 0..10 {
+        gardee.push(json!({"role": "user", "content": format!("Demande {rang} : {}", "détail ".repeat(150))}));
+        gardee.push(json!({"role": "assistant", "content": format!("Réponse {rang} : {}", "texte ".repeat(150))}));
+    }
+    let dossier = monde.services.historique_dossier.clone();
+    let a_garder = Value::Array(gardee.clone());
+    monde
+        .services
+        .base
+        .faire(move |connexion| {
+            let mut entree = Map::new();
+            entree.insert("id".into(), json!(CONVERSATION));
+            entree.insert("messages".into(), a_garder);
+            entree.insert("projectId".into(), json!("inbox"));
+            moodix_store::conversations::enregistrer(
+                connexion,
+                &dossier,
+                &entree,
+                &moodix_store::conversations::Options::default(),
+            )
+            .map(|_| ())
+        })
+        .await
+        .unwrap();
+    let fini = un_tour_qui_finit(&monde, "Et maintenant ?").await;
+    assert_eq!(fini["etat"], "fini", "{fini}");
+    let recus = monde.modele.recus.lock().unwrap().clone();
+    assert_eq!(recus.len(), 1);
+    let lus = recus[0]["messages"].as_array().unwrap();
+    // Le modèle lit : les consignes, le résumé du début, l'accord de Moodix, puis la suite telle quelle.
+    let bloc = lus[1]["content"].as_str().unwrap();
+    assert!(bloc.starts_with("<conversation-summary>"), "{bloc}");
+    // Vos messages y sont recopiés : le premier entier, et chacun avec son numéro.
+    assert!(
+        bloc.contains(&format!("1. {}", gardee[0]["content"].as_str().unwrap())),
+        "{bloc}"
+    );
+    // Chacun de vos messages est là : dans le résumé, ou dans la suite gardée telle quelle.
+    for rang in 0..10 {
+        let debut = format!("Demande {rang} :");
+        let dans_la_suite = lus
+            .iter()
+            .skip(2)
+            .any(|m| m["content"].as_str().is_some_and(|t| t.starts_with(&debut)));
+        assert!(bloc.contains(&debut) || dans_la_suite, "{debut}");
+    }
+    // Après le résumé vient une réponse de Moodix (l'accord, ou la suite) : deux messages de l'utilisateur ne se
+    // suivent jamais.
+    assert_eq!(lus[2]["role"], "assistant");
+    assert!(
+        lus.windows(2)
+            .all(|deux| !(deux[0]["role"] == "user" && deux[1]["role"] == "user"))
+    );
+    assert_eq!(lus.last().unwrap()["content"], "Et maintenant ?");
+    assert!(lus.len() < gardee.len());
+    // À l'écran, la conversation est entière ; le résumé est gardé avec le premier message qui suit.
+    let gardes = messages(&monde).await;
+    assert_eq!(gardes.len(), 22);
+    assert_eq!(gardes[0]["content"], gardee[0]["content"]);
+    assert!(gardes.iter().any(|m| m["allege"]["resume"].is_string()));
+    let etapes = etapes_allege(&gardes);
+    assert_eq!(etapes.len(), 1);
+    assert!(
+        etapes[0]["resume"].as_str().unwrap().contains("le début résumé"),
+        "{}",
+        etapes[0]
+    );
+}

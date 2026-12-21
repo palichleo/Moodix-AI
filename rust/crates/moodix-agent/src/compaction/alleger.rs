@@ -37,6 +37,8 @@ pub struct Allegement {
     pub images: usize,
     pub resultats: usize,
     pub reflexions: usize,
+    /// Le début de la conversation a été remplacé par un résumé (niveau 4, fait par la boucle).
+    pub resume: bool,
 }
 
 impl Allegement {
