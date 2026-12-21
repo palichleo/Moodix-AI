@@ -195,12 +195,13 @@ impl Conduite {
 
     /// Ce que devient la demande d'accord d'un outil : la règle d'abord, puis l'utilisateur. Une erreur de lecture
     /// de la base vaut un refus.
-    /// Un sous-agent `explore` ne fait que lire : toute autre commande, toute écriture, est refusée sans rien demander.
+    /// Un sous-agent `explore` ne fait que lire : une écriture, une commande qui ne fait pas que lire, est refusée sans
+    /// rien demander ; une lecture suit la règle comme celle de la conversation principale.
     fn refuse_par_le_genre(&self, demande: &Demande) -> bool {
         self.famille
             .as_ref()
             .is_some_and(|f| f.genre == moodix_outils::sous_agent::Genre::Explore)
-            && !(demande.genre == moodix_outils::accord::Genre::Commande && demande.lecture_seule)
+            && !demande.lecture_seule
     }
 
     /// Le lanceur d'un appel `task` de la conversation principale : ses accords passent par `envoi`, il s'arrête avec

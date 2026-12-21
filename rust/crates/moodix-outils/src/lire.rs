@@ -1,6 +1,6 @@
 //! Lire un fichier ou la liste d'un dossier (Agentix, `tools/read.rs`) : des lignes numérotées, par pages. Une image
-//! est montrée au modèle comme une image quand il les voit (`image`). Lire est libre partout, dans le Workspace et
-//! hors de lui.
+//! est montrée au modèle comme une image quand il les voit (`image`). Lire est libre dans le Workspace ; hors de lui,
+//! l'outil demande l'accord (le niveau du fournisseur décide s'il faut vous le demander).
 
 use std::fs;
 use std::io::Read as _;
@@ -11,7 +11,7 @@ use futures_util::future::BoxFuture;
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::accord::Contexte;
+use crate::accord::{Contexte, Demande, Genre, lecture_demandee};
 use crate::image::{Images, est_une_image};
 use crate::outil::{Echec, Outil, Rendu, Spec, lire_arguments, spec, texte};
 use crate::taille::{MAX_LIGNES, taille_dite};
@@ -231,7 +231,21 @@ impl Lire {
     }
 
     async fn lire(&self, saisie: Saisie, contexte: &Contexte<'_>) -> Result<Rendu, Echec> {
-        let absolu = self.workspace.resoudre(&saisie.path)?.absolu;
+        let chemin = self.workspace.resoudre(&saisie.path)?;
+        // Hors du Workspace, l'accord d'abord : rien n'est lu avant, pas même la liste du dossier d'un fichier absent.
+        if lecture_demandee(chemin.lieu) {
+            contexte
+                .obtenir(Demande {
+                    outil: self.spec.nom.clone(),
+                    genre: Genre::Lecture,
+                    detail: saisie.path.clone(),
+                    chemin: chemin.absolu.clone(),
+                    lieu: chemin.lieu,
+                    lecture_seule: true,
+                })
+                .await?;
+        }
+        let absolu = chemin.absolu;
         if absolu.is_dir() {
             return lister(&absolu, &saisie, self.octets).map(Rendu::Texte);
         }

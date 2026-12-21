@@ -166,6 +166,7 @@ impl Outil for Contenu {
     fn executer<'a>(&'a self, arguments: &'a Value, contexte: &'a Contexte<'a>) -> BoxFuture<'a, Result<Rendu, Echec>> {
         Box::pin(async move {
             let saisie: Saisie = lire_arguments(arguments)?;
+            super::accord_de_lecture(&self.workspace, &self.spec.nom, saisie.path.as_deref(), contexte).await?;
             let (workspace, limites, annulation) = (
                 self.workspace.clone(),
                 self.limites.clone(),

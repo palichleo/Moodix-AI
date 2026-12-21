@@ -6,7 +6,7 @@ use moodix_core::Annulation;
 use serde_json::json;
 
 use super::*;
-use crate::accord::{Accord, Demande, Genre, Refus, ecriture_demandee};
+use crate::accord::{Accord, Demande, Genre, Refus};
 use crate::outil::{Echec, Spec, spec, texte};
 use crate::workspace::Lieu;
 
@@ -27,18 +27,16 @@ impl Outil for Ecrit {
     fn executer<'a>(&'a self, arguments: &'a Value, contexte: &'a Contexte<'a>) -> BoxFuture<'a, Result<Rendu, Echec>> {
         Box::pin(async move {
             let chemin = self.workspace.resoudre(&texte(arguments, "path"))?;
-            if ecriture_demandee(chemin.lieu) {
-                contexte
-                    .obtenir(Demande {
-                        outil: self.spec.nom.clone(),
-                        genre: Genre::Ecriture,
-                        detail: texte(arguments, "path"),
-                        chemin: chemin.absolu,
-                        lieu: chemin.lieu,
-                        lecture_seule: false,
-                    })
-                    .await?;
-            }
+            contexte
+                .obtenir(Demande {
+                    outil: self.spec.nom.clone(),
+                    genre: Genre::Ecriture,
+                    detail: texte(arguments, "path"),
+                    chemin: chemin.absolu,
+                    lieu: chemin.lieu,
+                    lecture_seule: false,
+                })
+                .await?;
             self.rend.clone().map(Rendu::Texte).map_err(Echec)
         })
     }
@@ -134,11 +132,15 @@ async fn un_outil_inconnu_ou_mal_appele_dit_au_modele_quoi_faire() {
 #[tokio::test]
 async fn un_resultat_vide_ou_un_echec_est_dit_tel_quel() {
     let (_temp, vide) = boite(Ok(""));
-    let sortie = appeler(&vide, "write", json!({"path": "a.txt"}), &Refus).await;
+    let oui = Repond {
+        oui: true,
+        demandes: Mutex::new(Vec::new()),
+    };
+    let sortie = appeler(&vide, "write", json!({"path": "a.txt"}), &oui).await;
     assert_eq!((texte_de(&sortie), sortie.echoue), ("(empty result)", false));
     assert_eq!(sortie.detail, "a.txt");
     let (_temp, rate) = boite(Err("File not found: a.txt"));
-    let sortie = appeler(&rate, "write", json!({"path": "a.txt"}), &Refus).await;
+    let sortie = appeler(&rate, "write", json!({"path": "a.txt"}), &oui).await;
     assert_eq!(
         (texte_de(&sortie), sortie.echoue),
         ("Error: File not found: a.txt", true)
@@ -146,7 +148,7 @@ async fn un_resultat_vide_ou_un_echec_est_dit_tel_quel() {
 }
 
 #[tokio::test]
-async fn ecrire_dans_le_workspace_ne_demande_rien_ecrire_dehors_demande_et_le_refus_est_dit() {
+async fn une_ecriture_demande_toujours_l_accord_avec_son_lieu_et_le_refus_est_dit() {
     let (_temp, boite) = boite(Ok("écrit"));
     let oui = Repond {
         oui: true,
@@ -156,16 +158,18 @@ async fn ecrire_dans_le_workspace_ne_demande_rien_ecrire_dehors_demande_et_le_re
         texte_de(&appeler(&boite, "write", json!({"path": "a.txt"}), &oui).await),
         "écrit"
     );
-    assert!(oui.demandes.lock().unwrap().is_empty());
     assert_eq!(
         texte_de(&appeler(&boite, "write", json!({"path": "../b.txt"}), &oui).await),
         "écrit"
     );
+    // Dans le Workspace comme dehors, la demande part avec son lieu : le niveau du fournisseur décide.
     let demandes = oui.demandes.lock().unwrap().clone();
-    assert_eq!(demandes.len(), 1);
-    assert_eq!((demandes[0].genre, demandes[0].lieu), (Genre::Ecriture, Lieu::Dehors));
-    assert_eq!(demandes[0].detail, "../b.txt");
-    assert!(demandes[0].chemin.ends_with("b.txt"));
+    assert_eq!(demandes.len(), 2);
+    assert_eq!((demandes[0].genre, demandes[0].lieu), (Genre::Ecriture, Lieu::Dedans));
+    assert_eq!((demandes[1].genre, demandes[1].lieu), (Genre::Ecriture, Lieu::Dehors));
+    assert_eq!(demandes[1].detail, "../b.txt");
+    assert!(demandes[1].chemin.ends_with("b.txt"));
+    assert!(!demandes[1].lecture_seule);
     let non = Repond {
         oui: false,
         demandes: Mutex::new(Vec::new()),

@@ -73,6 +73,7 @@ impl Question {
             "id": id,
             "outil": outil,
             "genre": match self.genre {
+                Genre::Lecture => "lecture",
                 Genre::Commande => "commande",
                 Genre::Ecriture => "ecriture",
             },
@@ -98,6 +99,10 @@ pub enum Decision {
 
 /// La règle : `reglage` général, `retenus` pour le projet.
 pub fn decider(reglage: Reglage, demande: &Demande, retenus: &[Retenu]) -> Decision {
+    // Lire reste libre partout, quel que soit le réglage.
+    if demande.genre == Genre::Lecture {
+        return Decision::Accorde;
+    }
     match reglage {
         Reglage::ToutAutoriser => return Decision::Accorde,
         Reglage::ToutRefuser => return Decision::Refuse,
@@ -105,6 +110,7 @@ pub fn decider(reglage: Reglage, demande: &Demande, retenus: &[Retenu]) -> Decis
     }
     match demande.genre {
         // Elle ne fait que lire : rien à demander (« tout refuser » l'a refusée plus haut).
+        Genre::Lecture => Decision::Accorde,
         Genre::Commande if demande.lecture_seule => Decision::Accorde,
         Genre::Commande => {
             let retenu = Retenu::Commande(demande.detail.clone());

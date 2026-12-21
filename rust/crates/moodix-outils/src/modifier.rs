@@ -1,6 +1,6 @@
 //! Modifier un fichier en remplaçant un passage (Agentix, `tools/edit.rs`). Le modèle voit et écrit des fins de
-//! ligne `\n` ; le fichier garde les siennes. Libre dans le Workspace ; ailleurs, l'accord est demandé une fois la
-//! modification trouvée, juste avant d'écrire (un passage manqué ne dérange personne).
+//! ligne `\n` ; le fichier garde les siennes. L'accord est demandé une fois la modification trouvée, juste avant
+//! d'écrire (un passage manqué ne dérange personne) ; le niveau du fournisseur dit s'il faut vous le demander.
 
 mod correspondances;
 
@@ -11,7 +11,7 @@ use futures_util::future::BoxFuture;
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::accord::{Contexte, Demande, Genre, ecriture_demandee};
+use crate::accord::{Contexte, Demande, Genre};
 use crate::lire::lire_texte;
 use crate::outil::{Echec, Outil, Rendu, Spec, lire_arguments, spec, texte};
 use crate::workspace::Workspace;
@@ -100,19 +100,17 @@ impl Modifier {
                 saisie.path
             )));
         }
-        let lieu = self.workspace.lieu(&absolu);
-        if ecriture_demandee(lieu) {
-            contexte
-                .obtenir(Demande {
-                    outil: self.spec.nom.clone(),
-                    genre: Genre::Ecriture,
-                    detail: saisie.path.clone(),
-                    chemin: absolu.clone(),
-                    lieu,
-                    lecture_seule: false,
-                })
-                .await?;
-        }
+        // Demandée une fois le passage trouvé (un passage manqué ne dérange personne), dans le Workspace aussi.
+        contexte
+            .obtenir(Demande {
+                outil: self.spec.nom.clone(),
+                genre: Genre::Ecriture,
+                detail: saisie.path.clone(),
+                chemin: absolu.clone(),
+                lieu: self.workspace.lieu(&absolu),
+                lecture_seule: false,
+            })
+            .await?;
         let ecrit = if crlf {
             resultat.replace('\n', "\r\n")
         } else {

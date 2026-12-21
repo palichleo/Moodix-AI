@@ -1,5 +1,5 @@
-//! Écrire un fichier entier (Agentix, `tools/write.rs`). Libre dans le Workspace ; ailleurs, ou sans Workspace,
-//! l'accord est demandé avant d'écrire.
+//! Écrire un fichier entier (Agentix, `tools/write.rs`). L'accord est demandé avant d'écrire, où que ce soit : le
+//! niveau du fournisseur dit s'il faut vous le demander.
 
 use std::fs;
 use std::sync::Arc;
@@ -8,7 +8,7 @@ use futures_util::future::BoxFuture;
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::accord::{Contexte, Demande, Genre, ecriture_demandee};
+use crate::accord::{Contexte, Demande, Genre};
 use crate::outil::{Echec, Outil, Rendu, Spec, lire_arguments, spec, texte};
 use crate::workspace::Workspace;
 
@@ -44,18 +44,17 @@ impl Ecrire {
         if absolu.is_dir() {
             return Err(Echec(format!("Path is a directory, not a file: {}", saisie.path)));
         }
-        if ecriture_demandee(chemin.lieu) {
-            contexte
-                .obtenir(Demande {
-                    outil: self.spec.nom.clone(),
-                    genre: Genre::Ecriture,
-                    detail: saisie.path.clone(),
-                    chemin: absolu.clone(),
-                    lieu: chemin.lieu,
-                    lecture_seule: false,
-                })
-                .await?;
-        }
+        // Toujours demandée : dans le Workspace aussi, le niveau « Toujours demander » vous la pose.
+        contexte
+            .obtenir(Demande {
+                outil: self.spec.nom.clone(),
+                genre: Genre::Ecriture,
+                detail: saisie.path.clone(),
+                chemin: absolu.clone(),
+                lieu: chemin.lieu,
+                lecture_seule: false,
+            })
+            .await?;
         let existait = absolu.exists();
         let rate = |erreur| Echec(format!("Unable to write {}: {erreur}", saisie.path));
         if let Some(parent) = absolu.parent() {

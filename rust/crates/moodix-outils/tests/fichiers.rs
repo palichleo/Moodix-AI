@@ -104,8 +104,17 @@ async fn appeler_avec(boite: &Boite, nom: &str, arguments: Value, accord: &dyn A
     }
 }
 
+/// Le niveau « Dans le Workspace » sans personne pour demander : accordé dans le Workspace, refusé ailleurs.
+struct DansLeWorkspace;
+
+impl Accord for DansLeWorkspace {
+    fn demander<'a>(&'a self, demande: &'a Demande) -> BoxFuture<'a, bool> {
+        Box::pin(async move { demande.lieu == Lieu::Dedans && demande.genre != Genre::Commande })
+    }
+}
+
 async fn appeler(boite: &Boite, nom: &str, arguments: Value) -> Result<String, String> {
-    appeler_avec(boite, nom, arguments, &Refus).await
+    appeler_avec(boite, nom, arguments, &DansLeWorkspace).await
 }
 
 fn lignes(nombre: usize) -> String {
@@ -175,25 +184,72 @@ async fn lire_numerote_pagine_et_explique_chaque_refus() {
 }
 
 #[tokio::test]
-async fn lire_hors_du_workspace_est_libre_et_ne_demande_rien() {
-    // Agentix refusait (« Path is outside the workspace ») ; Moodix lit partout, sans accord.
-    let d = Dossier::new(&[]);
+async fn lire_hors_du_workspace_demande_l_accord_et_un_refus_ne_lit_rien() {
+    // Agentix refusait (« Path is outside the workspace ») ; Moodix lit partout, avec l'accord hors du Workspace (le
+    // niveau du fournisseur dit s'il faut vous le demander). Dans le Workspace, rien n'est demandé.
+    let d = Dossier::new(&[("dedans.txt", b"ici\n")]);
     fs::write(d.temp.path().join("ailleurs/note.txt"), "dehors\n").unwrap();
     let b = d.boite(50 * 1024, None);
-    let accord = Repond::new(false);
+    let non = Repond::new(false);
+    appeler_avec(&b, "read", json!({"path":"dedans.txt"}), &non)
+        .await
+        .unwrap();
+    appeler_avec(&b, "glob", json!({"pattern":"*.txt"}), &non)
+        .await
+        .unwrap();
+    appeler_avec(&b, "grep", json!({"pattern":"ici"}), &non).await.unwrap();
+    assert!(non.demandes().is_empty());
+    // Dehors, refusé : rien n'est lu, le modèle lit pourquoi.
+    for (outil, arguments) in [
+        ("read", json!({"path":"../ailleurs/note.txt"})),
+        ("glob", json!({"pattern":"*.txt","path":"../ailleurs"})),
+        ("grep", json!({"pattern":"dehors","path":"../ailleurs"})),
+    ] {
+        assert_eq!(
+            appeler_avec(&b, outil, arguments, &non).await.unwrap_err(),
+            format!("the user did not allow this {outil} call (read). Do not retry it unchanged.")
+        );
+    }
+    let demandes = non.demandes();
+    assert_eq!(demandes.len(), 3);
+    for demande in &demandes {
+        assert_eq!((demande.genre, demande.lieu), (Genre::Lecture, Lieu::Dehors));
+        assert!(demande.lecture_seule);
+    }
+    assert_eq!(demandes[0].detail, "../ailleurs/note.txt");
+    assert!(demandes[0].chemin.ends_with("note.txt"));
+    // Accordé : lu.
+    let oui = Repond::new(true);
     assert_eq!(
-        appeler_avec(&b, "read", json!({"path":"../ailleurs/note.txt"}), &accord)
+        appeler_avec(&b, "read", json!({"path":"../ailleurs/note.txt"}), &oui)
             .await
             .unwrap(),
         "1: dehors\n\n(End - 1 lines in total)"
     );
     assert!(
-        appeler_avec(&b, "grep", json!({"pattern":"dehors","path":"../ailleurs"}), &accord)
+        appeler_avec(&b, "grep", json!({"pattern":"dehors","path":"../ailleurs"}), &oui)
             .await
             .unwrap()
             .ends_with("/ailleurs/note.txt:\n  1: dehors")
     );
-    assert!(accord.demandes().is_empty());
+    // Sans Workspace : tout l'ordinateur, une recherche sans chemin se demande aussi.
+    let sans = outils_d_agent(Options {
+        workspace: Workspace::aucun(&d.travail()).unwrap(),
+        limites: Limites {
+            octets: 50 * 1024,
+            dossier: None,
+        },
+        images: None,
+        interprete: None,
+    });
+    let oui = Repond::new(true);
+    appeler_avec(&sans, "glob", json!({"pattern":"*.txt"}), &oui)
+        .await
+        .unwrap();
+    assert_eq!(
+        (oui.demandes()[0].genre, oui.demandes()[0].lieu),
+        (Genre::Lecture, Lieu::SansWorkspace)
+    );
 }
 
 #[tokio::test]
@@ -466,26 +522,37 @@ async fn modifier_accepte_les_variantes_sures_refuse_l_ambiguite_et_guide_apres_
 }
 
 #[tokio::test]
-async fn ecrire_ou_modifier_hors_du_workspace_demande_l_accord_et_un_refus_ne_touche_a_rien() {
+async fn ecrire_ou_modifier_demande_l_accord_partout_et_un_refus_ne_touche_a_rien() {
     let d = Dossier::new(&[("dedans.txt", b"a\n")]);
     let dehors = d.temp.path().join("ailleurs/note.txt");
     fs::write(&dehors, "un\n").unwrap();
     let b = d.boite(50 * 1024, None);
-    // Dans le Workspace : rien n'est demandé.
-    let non = Repond::new(false);
-    appeler_avec(&b, "write", json!({"path":"dedans.txt","content":"b\n"}), &non)
+    // Dans le Workspace : demandé aussi (le niveau décide) ; accordé, écrit ; refusé, rien ne change.
+    let oui = Repond::new(true);
+    appeler_avec(&b, "write", json!({"path":"dedans.txt","content":"b\n"}), &oui)
         .await
         .unwrap();
     appeler_avec(
         &b,
         "edit",
         json!({"path":"dedans.txt","oldString":"b","newString":"c"}),
-        &non,
+        &oui,
     )
     .await
     .unwrap();
-    assert!(non.demandes().is_empty());
+    assert_eq!(
+        oui.demandes().iter().map(|d| (d.genre, d.lieu)).collect::<Vec<_>>(),
+        vec![(Genre::Ecriture, Lieu::Dedans); 2]
+    );
     assert_eq!(d.lire("dedans.txt"), "c\n");
+    let non = Repond::new(false);
+    assert!(
+        appeler_avec(&b, "write", json!({"path":"dedans.txt","content":"z\n"}), &non)
+            .await
+            .is_err()
+    );
+    assert_eq!(d.lire("dedans.txt"), "c\n");
+    let non = Repond::new(false);
     // Dehors : demandé, refusé, rien n'est écrit.
     assert_eq!(
         appeler_avec(

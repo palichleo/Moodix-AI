@@ -1,9 +1,10 @@
-//! L'accord de l'utilisateur. Un outil ne montre rien : il demande à la pièce qu'on lui donne (`Accord`), qui
-//! posera la question à l'écran, retiendra un « toujours », ou appliquera le réglage général. Sans elle (`Refus`),
-//! tout ce qui demande un accord est refusé.
+//! L'accord de l'utilisateur. Un outil ne montre rien et ne décide rien : il demande à la pièce qu'on lui donne
+//! (`Accord`), qui appliquera le niveau du fournisseur et ce qui est retenu pour le projet, ou posera la question à
+//! l'écran. Sans elle (`Refus`), tout ce qui demande un accord est refusé.
 //!
-//! Ce qui se demande (décisions de Léo, 20/12) : dans le Workspace, lire et écrire sont libres ; une écriture hors
-//! du Workspace, ou sans Workspace, se demande ; une commande se demande toujours. Lire ne se demande jamais.
+//! Ce que les outils demandent (21/12, les Autorisations) : une lecture hors du Workspace (ou sans Workspace) ; toute
+//! écriture, dans le Workspace compris ; toute commande. Lire dans le Workspace ne se demande jamais : le choisir,
+//! c'est l'autoriser.
 
 use std::path::PathBuf;
 
@@ -16,6 +17,8 @@ use crate::workspace::Lieu;
 /// Ce qu'un outil demande la permission de faire.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Genre {
+    /// Lire un fichier ou la liste d'un dossier, ou y chercher.
+    Lecture,
     /// Créer, remplacer ou modifier un fichier.
     Ecriture,
     /// Lancer une commande.
@@ -26,6 +29,7 @@ impl Genre {
     /// Le mot qu'Agentix disait au modèle pour ce genre (`Permission`, en minuscules).
     pub fn mot(self) -> &'static str {
         match self {
+            Genre::Lecture => "read",
             Genre::Ecriture => "write",
             Genre::Commande => "execute",
         }
@@ -45,7 +49,7 @@ pub struct Demande {
     /// Où tombe `chemin`.
     pub lieu: Lieu,
     /// Une commande qui ne fait que lire (`commande::ne_fait_que_lire`, d'après l'interprète qui la lancera) :
-    /// la règle des accords la laisse partir sans demande. Toujours faux pour une écriture.
+    /// ou une lecture. Toujours faux pour une écriture.
     pub lecture_seule: bool,
 }
 
@@ -64,12 +68,9 @@ impl Accord for Refus {
     }
 }
 
-/// Une écriture à `lieu` se demande-t-elle ?
-pub fn ecriture_demandee(lieu: Lieu) -> bool {
-    match lieu {
-        Lieu::Dedans => false,
-        Lieu::Dehors | Lieu::SansWorkspace => true,
-    }
+/// Une lecture à `lieu` se demande-t-elle ? Jamais dans le Workspace.
+pub fn lecture_demandee(lieu: Lieu) -> bool {
+    lieu != Lieu::Dedans
 }
 
 /// Ce que l'outil reçoit pour un appel : à qui demander, et le signal d'arrêt de l'utilisateur.

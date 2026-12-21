@@ -1,6 +1,7 @@
 //! Trouver des fichiers et du texte (Agentix, `tools/search`) : par motif de nom (`glob`) et dans le contenu
 //! (`grep`). Les entrées cachées et ce que nomme le `.gitignore` du dossier sont laissés de côté, comme ripgrep le
-//! ferait. Chercher est libre partout ; un arrêt de l'utilisateur arrête le parcours entre deux fichiers.
+//! ferait. Chercher est libre dans le Workspace ; hors de lui, l'accord est demandé avant de parcourir quoi que ce
+//! soit. Un arrêt de l'utilisateur arrête le parcours entre deux fichiers.
 
 mod contenu;
 mod motif;
@@ -11,6 +12,7 @@ use std::path::{Path, PathBuf};
 
 use moodix_core::Annulation;
 
+use crate::accord::{Contexte, Demande, Genre, lecture_demandee};
 use crate::outil::Echec;
 use crate::workspace::Workspace;
 use motif::Motif;
@@ -39,6 +41,40 @@ fn depart(workspace: &Workspace, chemin: Option<&str>, fichier_permis: bool) -> 
     } else {
         Err(Echec(format!("Search path is not a directory: {saisi}")))
     }
+}
+
+/// L'accord d'une recherche hors du Workspace (ou sans Workspace), demandé avant de parcourir quoi que ce soit. Un
+/// chemin que le Workspace ne sait pas lire est laissé à la recherche, qui dit pourquoi.
+async fn accord_de_lecture(
+    workspace: &Workspace,
+    outil: &str,
+    chemin: Option<&str>,
+    contexte: &Contexte<'_>,
+) -> Result<(), Echec> {
+    let (absolu, detail, lieu) = match chemin {
+        Some(saisi) => match workspace.resoudre(saisi) {
+            Ok(resolu) => (resolu.absolu, saisi.to_owned(), resolu.lieu),
+            Err(_) => return Ok(()),
+        },
+        None => {
+            let depart = workspace.depart().to_owned();
+            let lieu = workspace.lieu(&depart);
+            (depart.clone(), depart.display().to_string(), lieu)
+        }
+    };
+    if !lecture_demandee(lieu) {
+        return Ok(());
+    }
+    contexte
+        .obtenir(Demande {
+            outil: outil.to_owned(),
+            genre: Genre::Lecture,
+            detail,
+            chemin: absolu,
+            lieu,
+            lecture_seule: true,
+        })
+        .await
 }
 
 /// La part simple d'un `.gitignore` : des noms, des motifs et des chemins ancrés. Les négations et les

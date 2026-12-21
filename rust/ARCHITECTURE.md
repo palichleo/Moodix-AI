@@ -379,6 +379,9 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   gardé, comme une prise lue.
 - La taille des résultats suit la fenêtre du modèle choisi (un distant : 32 768). Sans Workspace : tout l'ordinateur,
   depuis le dossier de l'utilisateur ; un Workspace qui n'existe plus n'est jamais remplacé en silence.
+- Ce que les outils demandent (`moodix_outils::accord`) : une lecture (`read`, `glob`, `grep`) hors du Workspace ou
+  sans Workspace (`Genre::Lecture`) ; toute écriture, dans le Workspace compris ; toute commande. L'outil ne décide
+  jamais : la conduite applique la règle. Lire dans le Workspace ne se demande jamais.
 - L'accord (écriture hors du Workspace, commande) suit une règle pure (`moodix-boucle/src/accords.rs`) : le réglage
   général (`accords` du réglage `agent` : `demander`, `tout`, `rien`), puis ce qui est retenu pour le projet
   (`moodix_store::accords`) ; une commande se demande toujours sauf la commande exacte retenue, une écriture hors du
