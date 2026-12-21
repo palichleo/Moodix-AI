@@ -1,7 +1,7 @@
 /** Un tour conduit par le serveur, montré par la page (public/tours.mjs) : ce que le fil dit, et ce qu'il en reste. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { reprendreLeTour, tourParLeServeur, tourVivant } from '../public/tours.mjs';
+import { reprendreLeTour, tourParLeServeur, tourVivant, vueDuTourEnCours } from '../public/tours.mjs';
 
 /** Le fil du serveur : `dire` envoie un événement du tour à la page. */
 function fauxFil() {
@@ -158,6 +158,40 @@ test('un tour repris fini avant que la page n’écoute est relu à sa fin, sans
   const { demandes, relus } = await repris('fini');
   assert.ok(demandes.includes('tours/t1'));
   assert.deepEqual(relus, [{ id: 'c1', arrete: false }]);
+});
+
+test('un tour repris continue dans la réponse où ce qu’il a déjà fait est dessiné, sans second en-tête', async () => {
+  const messages = [
+      { role: 'user', content: 'Avant.' },
+      { role: 'assistant', content: 'Réponse d’avant.' },
+      { role: 'user', content: 'Lance.' },
+      { role: 'assistant', content: 'Je lance.', tool_calls: [] },
+      { role: 'tool', content: 'ok' },
+      { role: 'user', internal: true, content: 'Copies.' },
+      { role: 'assistant', content: 'Encore.', tool_calls: [] },
+    ],
+    vues = new Map([[1, 'avant'], [3, 'premiere'], [6, 'derniere']]);
+  assert.equal(vueDuTourEnCours(vues, messages), 'derniere');
+  // Rien d'écrit encore dans ce tour : une réponse neuve, jamais celle d'avant.
+  assert.equal(vueDuTourEnCours(new Map([[1, 'avant']]), messages.slice(0, 3)), null);
+  assert.equal(vueDuTourEnCours(null, undefined), null);
+  const fil = fauxFil(),
+    { ui, vue } = page(),
+    parents = [];
+  const fini = reprendreLeTour({
+    api: async () => ({ json: async () => ({ etat: 'modele' }) }),
+    fil,
+    ui: new Proxy(ui, { get: (moi, nom) => (nom === 'assistantMessage' ? parent => (parents.push(parent), vue()) : moi[nom]) }),
+    conversationId: 'c1',
+    tour: { id: 't1', etat: 'modele' },
+    vue: 'derniere',
+    debut() {},
+    fin() {},
+    relire: async () => {},
+  });
+  fil.dire({ quoi: 'etat', etat: 'fini', tour: { etat: 'fini', fin: {} } });
+  await fini;
+  assert.deepEqual(parents, ['derniere']);
 });
 
 test('un tour fini ou un serveur muet ne se reprend pas', async () => {

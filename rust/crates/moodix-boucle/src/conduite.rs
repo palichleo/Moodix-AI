@@ -24,7 +24,7 @@ use tokio::sync::{Mutex as MutexAsync, mpsc};
 use crate::contexte::{CatalogueDuChat, VueDuModele};
 use crate::creations::Creations;
 use crate::ecrit::texte_dit;
-use crate::etapes::{Carnet, Ouverte, debut_de_pensee};
+use crate::etapes::{Carnet, Ouverte, debut_de_pensee, premiere_ligne};
 use crate::evenement::EvenementTour;
 use crate::lectures;
 use crate::notes;
@@ -206,6 +206,26 @@ impl Vivant {
     /// Une étape commence maintenant.
     fn etape_commence(&self, genre: Genre, resume: &str) {
         *self.etape.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Ouverte::new(genre, resume));
+    }
+
+    /// L'attente de l'accord de l'utilisateur commence ; `demande` : ce qui est demandé.
+    fn etape_attend_l_accord(&self, demande: &str) {
+        let mut ouverte = Ouverte::new(Genre::Attend, &premiere_ligne(demande));
+        ouverte.accord = true;
+        *self.etape.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(ouverte);
+    }
+
+    /// L'étape en cours, mise de côté le temps d'une autre (`etape_reprise`) ; son temps court toujours.
+    fn etape_suspendue(&self) -> Option<Ouverte> {
+        self.etape
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+    }
+
+    /// L'étape mise de côté redevient celle en cours.
+    fn etape_reprise(&self, suspendue: Option<Ouverte>) {
+        *self.etape.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = suspendue;
     }
 
     /// L'étape en cours finit : elle rejoint celles du tour. `resume` : ce qu'elle était, quand on ne le sait qu'à

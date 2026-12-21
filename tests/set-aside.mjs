@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
+import { vueDuTourEnCours } from '../public/tours.mjs';
 
 /**
  * (21/12) A node of the page as the conversations set aside move them: appended, it leaves its parent; a fragment
@@ -95,6 +96,7 @@ async function pageOfAsides({ saveHistory = true, stored = {}, lives = {}, repre
     api: async route => ({ json: async () => stored[decodeURIComponent(route.replace('history/', ''))] }),
     tourVivant: async (api, id) => (seen.asked.push(id), lives[id] ?? null),
     reprendreLeTour: reprendre ?? (async () => {}),
+    vueDuTourEnCours,
     conversationGardee: async (api, id) => kept[id],
     followServerTurn: null,
     confirm: question => (seen.confirms.push(question), answer),

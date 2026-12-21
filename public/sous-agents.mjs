@@ -123,7 +123,7 @@ export function etatDuSousAgent({ tour = null, rapport = null, accord = false, v
     if (tour.etat === 'interrompu') return dit('arrete');
     return dit('echec', erreurDite(tour.fin?.erreur));
   }
-  if (accord || (tour?.etat === 'attente' && tour.attente?.kind === 'accord')) return dit('accord');
+  if (accord || tour?.etape?.accord === true || (tour?.etat === 'attente' && tour.attente?.kind === 'accord')) return dit('accord');
   if (tour) {
     const etape = tour.etape;
     if (etape?.genre === 'attend' && etape.resume === SON_TOUR) return dit('son-tour');

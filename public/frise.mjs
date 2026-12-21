@@ -235,6 +235,8 @@ export function frise({
   const compactions = [];
   // (21/12) Les blocs des pages du web de ce tour, un par suite de pages lues (pendant le tour seulement).
   const pages = [];
+  // Des blocs relus lui ont été confiés (`tenir`) : au prochain état, ceux qui n'ont pas commencé s'en vont.
+  let confies = false;
   // Les lignes de la liste déjà faites, par place : refaites chaque seconde, elles se replieraient sous le pointeur.
   const lignes = new Map();
 
@@ -324,8 +326,9 @@ export function frise({
     // Seulement pendant cette attente, ou quand un refus vient d'être dit : arrêté, le tour garde le bloc de la
     // commande qui tournait.
     const refus = finies.filter(etape => etape.genre === 'commande' && etape.issue === 'refuse').length;
-    if ((enCours?.genre === 'attend' && enCours.accord) || refus > refusees) for (const bloc of blocs.splice(toutes.length)) bloc.element.remove?.();
+    if (confies || (enCours?.genre === 'attend' && enCours.accord) || refus > refusees) for (const bloc of blocs.splice(toutes.length)) bloc.element.remove?.();
     refusees = refus;
+    confies = false;
     toutes.forEach((etape, rang) => {
       if (!blocs[rang]) {
         blocs[rang] = blocDeCommande({ node, icon });
@@ -455,6 +458,15 @@ export function frise({
           : null;
       battre();
       dessiner();
+    },
+    /**
+     * Le bloc d'une commande (`commande`) ou d'un allègement (`allege`) que la page a dessiné en relisant la
+     * conversation d'un tour qui se fait encore, dans l'ordre : la frise le tient comme si elle l'avait posé, au lieu
+     * d'en faire un second quand le tour est repris.
+     */
+    tenir(genre, bloc) {
+      (genre === 'allege' ? compactions : blocs).push(bloc);
+      confies = true;
     },
     /** La réflexion du modèle commence : une pensée est en cours, jusqu'à ses mots ou jusqu'à l'état suivant. */
     pense() {

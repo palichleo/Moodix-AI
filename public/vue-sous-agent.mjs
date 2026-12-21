@@ -15,6 +15,7 @@ import { MOODIX, messageDAgent } from './message-agent.mjs';
 import { texteDe } from './arrivees.mjs';
 import { etapesDuTour, penseesDuTour } from './frise.mjs';
 import { bilanDuTour } from './bilan.mjs';
+import { vueDuTourEnCours } from './tours.mjs';
 import { spokenText } from './transcript.mjs';
 import { blocDeCommande, commandesRelues } from './commandes.mjs';
 
@@ -138,6 +139,7 @@ export function vueSousAgent({
         if (!dite) continue;
         const bloc = blocDeCommande({ node, icon });
         bloc.dire(dite);
+        vue.steps?.tenir?.('commande', bloc);
         vue.placer?.(bloc.element);
       }
     }
@@ -151,13 +153,12 @@ export function vueSousAgent({
     // « Interrompre » l'arrête maintenant : la saisie le dit.
     peindre();
     quandChange();
-    // Ce que sa conversation garde déjà de ce tour est dessiné au-dessus : ses étapes, la frise du tour les dit.
-    const demande = messages.findLastIndex(message => message?.role === 'user' && !message.internal);
-    for (const [rang, vue] of vues) if (rang > demande) vue.steps?.finir?.([]);
     void Promise.resolve(
       ui.suivre?.({
         conversationId: fiche.conversationId,
         tour,
+        // Ce que sa conversation garde déjà de ce tour est dessiné : la suite continue là.
+        vue: vueDuTourEnCours(vues, messages),
         hote: fil,
         nom: fiche.nom,
         quitter: signal,

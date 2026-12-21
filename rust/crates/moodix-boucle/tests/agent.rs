@@ -2931,9 +2931,48 @@ async fn l_accord_d_un_sous_agent_se_demande_dans_la_conversation_principale_ave
     let (vue, id) = attendre_l_accord(&monde, &tour).await;
     assert_eq!(vue["attente"]["qui"], "Trouver les exports");
     assert_eq!(vue["attente"]["detail"], COMMANDE);
+    // Dans sa vue, le sous-agent attend votre accord lui aussi : sa commande ne paraît pas lancée.
+    let enfant = sous_agents(&monde).await.pop().unwrap();
+    let debut = std::time::Instant::now();
+    let sien = loop {
+        let sien = monde.boucle.de_la_conversation(&enfant).await.unwrap();
+        if sien["etape"]["genre"] == "attend" {
+            break sien;
+        }
+        assert!(debut.elapsed() < Duration::from_secs(30), "il ne le dit pas : {sien}");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    };
+    assert_eq!(sien["etape"]["accord"], true);
+    assert_eq!(sien["etape"]["resume"], COMMANDE);
     repondre(&monde, &tour, &id, Choix::Autoriser).await.unwrap();
     let fini = attendre_l_etat(&monde.boucle, &tour, "fini").await;
     assert_eq!(fini["texte"], "Le sous-agent a écrit fait.txt.");
+    // La commande est une étape du sous-agent, jamais de la conversation principale, à aucun moment.
+    let genres = |tour: &Value| -> Vec<String> {
+        tour["etapes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .chain([&tour["etape"]])
+            .filter_map(|e| e["genre"].as_str().map(str::to_string))
+            .collect()
+    };
+    let mut suite = monde.services.fil.suivre(Some(0));
+    let mut du_sous_agent = Vec::new();
+    while let Ok(moodix_core::evenements::Recu::Evenement(evenement)) =
+        tokio::time::timeout(Duration::from_millis(50), suite.prochain()).await
+    {
+        let dit = &evenement.donnees;
+        if dit["quoi"] != "etat" {
+            continue;
+        }
+        if dit["conversationId"] == CONVERSATION {
+            assert!(!genres(&dit["tour"]).contains(&"commande".to_string()), "{dit}");
+        } else {
+            du_sous_agent = genres(&dit["tour"]);
+        }
+    }
+    assert_eq!(du_sous_agent, ["attend", "commande"]);
     assert!(monde.workspace.path().join("fait.txt").exists());
 }
 

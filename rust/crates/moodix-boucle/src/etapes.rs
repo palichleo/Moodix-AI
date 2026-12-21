@@ -24,6 +24,9 @@ pub struct Ouverte {
     pub recherche: Option<moodix_store::web::Recherche>,
     /// Ce qui l'a empêchée de faire ce qu'elle devait, avec le code d'une commande ; dit juste avant sa fin.
     pub issue: Option<(Issue, Option<i32>)>,
+    /// Elle attend votre accord (posé ici, ou dans la conversation principale pour un sous-agent) : dit à la page
+    /// pendant qu'elle dure, jamais gardé.
+    pub accord: bool,
 }
 
 impl Ouverte {
@@ -36,6 +39,7 @@ impl Ouverte {
             web: None,
             recherche: None,
             issue: None,
+            accord: false,
         }
     }
 
@@ -52,9 +56,15 @@ impl Ouverte {
             )
     }
 
-    /// Ce que la page en lit : `{genre, ms, resume}`, le temps passé jusqu'ici.
+    /// Ce que la page en lit : `{genre, ms, resume}`, le temps passé jusqu'ici ; `accord` quand elle attend le vôtre.
     pub fn json(&self) -> Value {
-        self.finie(None).json()
+        let mut json = self.finie(None).json();
+        if self.accord
+            && let Some(objet) = json.as_object_mut()
+        {
+            objet.insert("accord".into(), json!(true));
+        }
+        json
     }
 }
 

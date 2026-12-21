@@ -82,7 +82,7 @@ import { setupExternalLinks } from './external-links.mjs';
 import { fillCopies, forgetCopies, needsCopies, rememberCopy, withoutCopies } from './session-copies.mjs';
 // Le serveur conduit chaque tour du chat. La page écoute ses événements.
 import { setupFil } from './fil.mjs';
-import { conversationGardee, reprendreLeTour, suivreLesAvis, tourParLeServeur, tourVivant } from './tours.mjs';
+import { conversationGardee, reprendreLeTour, suivreLesAvis, tourParLeServeur, tourVivant, vueDuTourEnCours } from './tours.mjs';
 
 const $ = id => document.getElementById(id);
 const state = {
@@ -1115,6 +1115,7 @@ function renderTranscript(messages, incomplete = false, { waiting = null, live =
         if (!told) continue;
         const block = blocDeCommande({ node, icon });
         block.dire(told);
+        view.steps.tenir?.('commande', block);
         view.placer(block.element);
       }
       // (21/12) Ses sous-agents, là où il les a lancés (sous-agents.mjs) : leur état dans le résultat de chaque appel,
@@ -1136,6 +1137,7 @@ function renderTranscript(messages, incomplete = false, { waiting = null, live =
         if (etape?.genre !== 'allege' || !etape.compact) continue;
         const block = blocDeCompaction({ node, icon });
         block.dire(etape.compact);
+        view.steps.tenir?.('allege', block);
         view.placer(block.element);
       }
       if (view.thought) view.thought.restore(message.reasoning_content || '', message.reasoning_seconds);
@@ -5426,10 +5428,6 @@ function garderLeFilm(talkId, kept) {
  * followed, stopped by « Interrompre » as on the page that sent it, then read again.
  */
 async function followServerTurn(id, tour, views = null) {
-  // What the conversation already keeps of this turn is drawn above the block that follows it: its steps are told
-  // once, by the frise of that block (the whole turn, as the server tells it), not twice.
-  const asked = (holderOf(id).messages ?? []).findLastIndex(message => message.role === 'user' && !message.internal);
-  for (const [index, view] of views ?? []) if (index > asked) view.steps.finir([]);
   // (21/12) Ce tour dans le registre des tours, de `debut` à `fin` : plus un travail de la page (state.work), ni
   // son arrêt state.controller (« Interrompre » prend celui du tour de la conversation montrée).
   let registered = null;
@@ -5441,6 +5439,8 @@ async function followServerTurn(id, tour, views = null) {
       ui: toursUI,
       conversationId: id,
       tour,
+      // What the conversation already keeps of this turn is drawn: it goes on there, under the same name.
+      vue: vueDuTourEnCours(views, holderOf(id).messages),
       signal: controller.signal,
       debut: () => {
         registered = beginTurn(id, controller);
@@ -7365,7 +7365,7 @@ function reponseDuSousAgent(host, parent, name) {
  * qui partent ; ni zone des accords (ses demandes passent par la conversation principale), ni plan. `quitter` : la vue
  * fermée, il n'est plus suivi, sans s'arrêter.
  */
-function suivreLeSousAgent({ conversationId, tour, hote, nom, quitter, relire }) {
+function suivreLeSousAgent({ conversationId, tour, hote, nom, quitter, relire, vue }) {
   const ui = {
     ...toursUI,
     assistantMessage: parent => reponseDuSousAgent(hote, parent, nom),
@@ -7386,6 +7386,7 @@ function suivreLeSousAgent({ conversationId, tour, hote, nom, quitter, relire })
     ui,
     conversationId,
     tour,
+    vue,
     quitter,
     relire: () => relire(),
     debut: () => {},

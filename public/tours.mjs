@@ -474,16 +474,26 @@ export async function tourVivant(api, conversationId) {
 }
 
 /**
+ * La dernière réponse dessinée du tour en cours, parmi celles d'une conversation relue (`vues` : leur rang dans
+ * `messages`), ou rien quand il n'a encore rien écrit : c'est là que sa suite continue.
+ */
+export function vueDuTourEnCours(vues, messages) {
+  const demande = (messages ?? []).findLastIndex(message => message?.role === 'user' && !message.internal);
+  return [...(vues ?? [])].filter(([rang]) => rang > demande).at(-1)?.[1] ?? null;
+}
+
+/**
  * Une conversation ouverte (ou la page rechargée) pendant que le tour `tour` (`tourVivant`) y tourne au serveur : sa
  * réponse suivie sous un bloc de Moodix, comme si la page ne l'avait jamais quittée ; une question qui attend est
  * posée de nouveau ; `signal` l'arrête, comme « Interrompre » sur la page qui l'a envoyé. À sa fin, `relire` montre
  * la conversation telle que le serveur l'a gardée (`arrete` : arrêtée ici). (21/12) `quitter` cesse de le suivre sans
- * l'arrêter (la vue d'un sous-agent fermée) : rien n'est relu.
+ * l'arrêter (la vue d'un sous-agent fermée) : rien n'est relu. `vue` (`vueDuTourEnCours`) : la réponse où ce qu'il a
+ * déjà fait est dessiné ; la suite y va, sous le même nom, avec la même frise.
  */
-export async function reprendreLeTour({ api, fil, ui, conversationId, tour, signal, quitter, relire, debut, fin }) {
+export async function reprendreLeTour({ api, fil, ui, conversationId, tour, signal, quitter, relire, debut, fin, vue = null }) {
   const id = tour.id;
   // (21/12) Dans la page de sa conversation, même mise de côté pendant qu'une autre est montrée.
-  let view = ui.assistantMessage(null, conversationId),
+  let view = ui.assistantMessage(vue, conversationId),
     output = tour.texte ?? '',
     reasoning = tour.raisonnement ?? '';
   debut(id);

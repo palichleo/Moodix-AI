@@ -210,7 +210,11 @@ test('(21/12) a conversation read back keeps the block of each command its agent
         const at = this.children.indexOf(item);
         if (at >= 0) this.children.splice(at, 1);
         this.children.push(item);
+        if (typeof item === 'object') item.parent = this;
       }
+    },
+    remove() {
+      this.parent?.children.splice(this.parent.children.indexOf(this), 1);
     },
     replaceChildren(...items) {
       this.children = items;
@@ -279,4 +283,18 @@ test('(21/12) a conversation read back keeps the block of each command its agent
   );
   // In order: its words, the block of the command they ran, the next words… The command refused has no block.
   assert.deepEqual(shown.filter(Boolean), ['mots Je cherche.', 'bloc find . -name "*.png" 3 s', 'mots Encore une.', 'bloc ls < 1 s', 'mots Fini.']);
+  // Read back while its turn goes on (the page reloaded): the turn goes on in that very answer, one block a command.
+  roots.length = 0;
+  const views = context.draw([...messages.slice(0, 2), { role: 'assistant', content: 'Encore.', tool_calls: [shell('b', 'npm test'), shell('c', 'ls')] }]),
+    steps = [...views.values()].at(-1).steps,
+    blocks = () =>
+      roots[0].children
+        .filter(child => child.className === 'command-block')
+        .map(child => [child.children[0].children[1].textContent, child.children[1].textContent, 'data-current' in child.attributes]);
+  const found = { genre: 'commande', ms: 3200, resume: 'find . -name "*.png"' };
+  steps.montrer([found], { genre: 'commande', ms: 500, resume: 'npm test' });
+  assert.equal(roots.length, 1);
+  assert.deepEqual(blocks(), [['Lance', 'find . -name "*.png"', false], ['Lance', 'npm test', true]], 'the next command has not started');
+  steps.montrer([found, { genre: 'commande', ms: 900, resume: 'npm test' }], { genre: 'commande', ms: 0, resume: 'ls' });
+  assert.deepEqual(blocks().map(block => block[1]), ['find . -name "*.png"', 'npm test', 'ls']);
 });

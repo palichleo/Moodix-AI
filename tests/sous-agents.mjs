@@ -160,6 +160,8 @@ test('chaque état du sous-agent : ce que son bloc montre, et sa bulle', () => {
     bulle: 'Attend votre accord',
   });
   // Fini, arrêté (par vous ou avec la réponse principale), en échec : comme le fil le dit à sa fin.
+  // Sa demande vous est posée : son étape le dit elle-même.
+  assert.equal(etatDuSousAgent({ tour: tour('effet', { etape: { genre: 'attend', resume: 'npm test', accord: true } }) }).etat, 'accord');
   assert.deepEqual(etatDuSousAgent({ tour: tour('fini') }), { etat: 'fini', bulle: 'Terminé' });
   assert.deepEqual(etatDuSousAgent({ tour: tour('interrompu') }), { etat: 'arrete', bulle: 'Arrêté' });
   assert.deepEqual(etatDuSousAgent({ tour: tour('echec', { fin: { erreur: 'Le modèle ne répond plus.' } }) }), {
@@ -558,6 +560,8 @@ test('un clic sur un bloc ouvre la vue du sous-agent dans l’onglet de la princ
   assert.equal(v.suivis.length, 1);
   assert.equal(v.suivis[0].conversationId, 'c1');
   assert.equal(v.suivis[0].hote, fil);
+  // Votre message est le dernier : la suite commence une réponse neuve.
+  assert.equal(v.suivis[0].vue, null);
   // Échap : la conversation principale revient, à sa place ; le suivi du sous-agent cesse sans l'arrêter.
   v.zone.scrollTop = 0;
   let empeche = false;
