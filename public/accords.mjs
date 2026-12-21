@@ -8,7 +8,12 @@
  * La demande vient du serveur (l'attente du tour, `kind: 'accord'`) ; la réponse y repart (`tours/{id}/reponse`,
  * `{accord: {id, choix}}`), et c'est le serveur seul qui retient un « toujours ». La saisie et « Arrêter » restent
  * utilisables pendant l'attente : la zone ne prend jamais la main.
+ *
+ * (21/12) Plusieurs conversations répondent à la fois : chaque tour garde sa demande, et la zone ne dessine que celle
+ * de la conversation à l'écran, la plus ancienne qui attend d'abord ; répondue, la suivante vient. Une demande d'un
+ * sous-agent dit son nom avant le titre (`qui`), coupé quand il est long et entier dans sa bulle.
  */
+import { wholeWhenCut } from './help-tips.mjs';
 
 /** Le titre de la demande. */
 export function titreDe(demande) {
@@ -16,6 +21,17 @@ export function titreDe(demande) {
   if (demande?.genre === 'commande') return 'Autoriser cette commande ?';
   if (demande?.lieu === 'partout') return 'Autoriser l’écriture sur tout l’ordinateur ?';
   return 'Autoriser cette écriture ?';
+}
+
+/** (21/12) Qui demande : le nom du sous-agent qui pose la question, sinon '' (Moodix AI lui-même). */
+export function quiDemande(demande) {
+  return typeof demande?.qui === 'string' ? demande.qui.trim() : '';
+}
+
+/** (21/12) Le titre entier, tel que le lecteur d'écran le dit : « {qui} · {titre} » pour un sous-agent. */
+export function titreEntier(demande) {
+  const qui = quiDemande(demande);
+  return qui ? `${qui} · ${titreDe(demande)}` : titreDe(demande);
 }
 
 /** Où la demande tombe, dit à côté du titre ; rien dans le Workspace. « Continuer ? » dit les réponses déjà faites. */
@@ -39,24 +55,46 @@ export function toujoursDit(demande) {
  * `montree(talkId)` dit si la conversation `talkId` est à l'écran ; `notice` dit une erreur.
  */
 export function zoneDAccord({ racine, node, repondre, montree = () => true, notice = () => {} }) {
-  /** La demande en cours : `{tourId, talkId, demande}` ; rien quand le tour n'attend pas d'accord. */
-  let enCours = null,
-    envoi = false;
+  /**
+   * (21/12) Les demandes qui attendent, une par tour, dans l'ordre de leur arrivée : `tourId → {tourId, talkId,
+   * demande, envoi}` (`envoi` : la réponse est partie, la zone ne se laisse pas cliquer deux fois).
+   */
+  const attentes = new Map();
+  /** Celle qui est dessinée, sinon null. */
+  let dessinee = null;
   racine.hidden = true;
   racine.setAttribute('role', 'alertdialog');
 
+  /** (21/12) La demande à montrer : la plus ancienne qui attend dans la conversation à l'écran. */
+  const aMontrer = () => [...attentes.values()].find(attente => montree(attente.talkId)) ?? null;
+
+  /**
+   * (21/12) Redessinée seulement quand la demande à montrer change : celle d'une autre conversation qui arrive ne
+   * referme pas la commande ouverte par « … » de celle à l'écran.
+   */
+  function suivre() {
+    if (aMontrer() !== dessinee) dessiner();
+  }
+
   function dessiner() {
-    const voir = Boolean(enCours) && montree(enCours.talkId);
-    racine.hidden = !voir;
-    if (!voir) {
+    const attente = aMontrer();
+    dessinee = attente;
+    racine.hidden = !attente;
+    if (!attente) {
       racine.replaceChildren();
       return;
     }
-    const { demande } = enCours;
-    const titre = node('span', 'agent-ask-title', titreDe(demande));
-    racine.setAttribute('aria-label', titreDe(demande));
+    const { demande } = attente;
     const haut = node('div', 'agent-ask-head');
-    haut.append(titre);
+    // (21/12) Un sous-agent qui demande : son nom d'abord, coupé quand il est long, entier dans sa bulle.
+    const qui = quiDemande(demande);
+    if (qui) {
+      const nom = node('span', 'agent-ask-who', qui);
+      wholeWhenCut(nom);
+      haut.append(nom, node('span', 'agent-ask-dot', '·'));
+    }
+    haut.append(node('span', 'agent-ask-title', titreDe(demande)));
+    racine.setAttribute('aria-label', titreEntier(demande));
     const lieu = lieuDit(demande);
     if (lieu) haut.append(node('span', 'agent-ask-place', lieu));
     haut.append(node('span', 'agent-ask-space'));
@@ -65,19 +103,19 @@ export function zoneDAccord({ racine, node, repondre, montree = () => true, noti
       const lien = node('button', 'agent-ask-always', toujours);
       lien.type = 'button';
       lien.title = 'Retenu pour ce projet, dans toutes ses conversations';
-      lien.onclick = () => choisir('always');
+      lien.onclick = () => choisir(attente, 'always');
       haut.append(lien);
     }
     const continuer = demande.kind === 'continuer';
     const refuser = node('button', 'secondary agent-ask-deny', continuer ? 'Arrêter' : 'Refuser');
     refuser.type = 'button';
-    refuser.onclick = () => choisir('deny');
+    refuser.onclick = () => choisir(attente, 'deny');
     const autoriser = node('button', 'primary agent-ask-allow', continuer ? 'Continuer' : 'Autoriser');
     autoriser.type = 'button';
-    autoriser.onclick = () => choisir('allow');
+    autoriser.onclick = () => choisir(attente, 'allow');
     if (demande.unique) autoriser.title = 'Retenu pour ce projet, dans toutes ses conversations';
     haut.append(refuser, autoriser);
-    for (const bouton of haut.querySelectorAll('button')) bouton.disabled = envoi;
+    for (const bouton of haut.querySelectorAll('button')) bouton.disabled = attente.envoi;
     // « Continuer ? » n'a pas de commande à montrer : la ligne seule.
     if (continuer) {
       racine.replaceChildren(haut);
@@ -105,41 +143,42 @@ export function zoneDAccord({ racine, node, repondre, montree = () => true, noti
     globalThis.requestAnimationFrame?.(entiere) ?? entiere();
   }
 
-  async function choisir(choix) {
-    if (!enCours || envoi) return;
-    const { tourId, demande } = enCours;
-    envoi = true;
-    dessiner();
+  /** La réponse `choix` à la demande `attente` ; refusée par le serveur, elle est dite, la zone de nouveau libre. */
+  async function choisir(attente, choix) {
+    if (attente.envoi || attentes.get(attente.tourId) !== attente) return;
+    attente.envoi = true;
+    if (attente === dessinee) dessiner();
     try {
-      await repondre(tourId, demande.id, choix);
+      await repondre(attente.tourId, attente.demande.id, choix);
     } catch (error) {
-      envoi = false;
+      attente.envoi = false;
       notice(error?.message ?? String(error));
-      dessiner();
+      if (attente === dessinee) dessiner();
     }
   }
 
   return {
-    /** Le tour `tourId` attend l'accord `demande` (une même demande redite ne redessine rien). */
+    /** Le tour `tourId` attend l'accord `demande` (une même demande redite ne change rien). */
     montrer({ tourId, talkId, demande }) {
       if (demande?.kind !== 'accord' && demande?.kind !== 'continuer') return;
-      if (enCours?.tourId === tourId && enCours.demande.id === demande.id) return;
-      enCours = { tourId, talkId, demande };
-      envoi = false;
-      dessiner();
+      const deja = attentes.get(tourId);
+      if (deja?.demande.id === demande.id) return;
+      // Une nouvelle demande du même tour prend la place de l'ancienne, à la fin de la file : elle arrive maintenant.
+      attentes.delete(tourId);
+      attentes.set(tourId, { tourId, talkId, demande, envoi: false });
+      suivre();
     },
     /** Le tour `tourId` n'attend plus d'accord (répondu ici ou ailleurs, arrêté, fini) ; sans tour : toute demande. */
     retirer(tourId) {
-      if (!enCours || (tourId && enCours.tourId !== tourId)) return;
-      enCours = null;
-      envoi = false;
-      dessiner();
+      if (tourId) attentes.delete(tourId);
+      else attentes.clear();
+      suivre();
     },
     /** La conversation à l'écran a changé : la zone suit. */
-    suivre() {
-      if (enCours) dessiner();
-    },
-    /** Ce qui est demandé maintenant (les essais). */
-    enCours: () => enCours,
+    suivre,
+    /** Ce qui est demandé à l'écran maintenant (les essais). */
+    enCours: () => dessinee,
+    /** (21/12) Toutes les demandes qui attendent, de la plus ancienne à la dernière (les essais). */
+    attentes: () => [...attentes.values()],
   };
 }

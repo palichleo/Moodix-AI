@@ -1,7 +1,7 @@
 /** La zone de demande d'accord de l'agent et la puce Workspace (public/accords.mjs, public/workspace.mjs ; 20/12). */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { lieuDit, titreDe, toujoursDit, zoneDAccord } from '../public/accords.mjs';
+import { lieuDit, quiDemande, titreDe, titreEntier, toujoursDit, zoneDAccord } from '../public/accords.mjs';
 import { accordDit, annonceDistante, puceDite } from '../public/workspace.mjs';
 import { cibleDite, nomDeLEtape } from '../public/frise.mjs';
 import { etapeDite } from '../public/tours.mjs';
@@ -10,7 +10,11 @@ import { callNote } from '../public/transcript.mjs';
 class Element {
   constructor(tag = '', className = '', text = '') {
     Object.assign(this, { tag, className, textContent: text, children: [], attributes: {}, hidden: false, disabled: false });
-    Object.assign(this, { scrollHeight: 0, clientHeight: 0, title: '', type: '', onclick: null });
+    Object.assign(this, { scrollHeight: 0, clientHeight: 0, scrollWidth: 0, clientWidth: 0, title: '', type: '', onclick: null });
+    Object.assign(this, { dataset: {}, listeners: {} });
+  }
+  addEventListener(type, listener) {
+    (this.listeners[type] ??= []).push(listener);
   }
   get classList() {
     const self = this;
@@ -147,6 +151,107 @@ test('« Continuer ? » après un bloc de réponses : Arrêter, Continuer, sans 
   boutons(racine).at(-1).onclick();
   await new Promise(fin => setTimeout(fin, 0));
   assert.deepEqual(envoyes.at(-1), ['t9', 'q9', 'allow']);
+});
+
+test('(21/12) deux conversations attendent chacune un accord : seule celle à l’écran est dessinée, l’autre attend', async () => {
+  const racine = node('div');
+  const envoyes = [];
+  let ecran = 'c1';
+  const zone = zoneDAccord({ racine, node, repondre: async (...dit) => envoyes.push(dit), montree: talkId => talkId === ecran });
+  zone.montrer({ tourId: 't1', talkId: 'c1', demande: COMMANDE });
+  // La demande d'une autre conversation arrive : elle ne prend pas la place de celle à l'écran, ni ne la redessine.
+  const dessinee = racine.children;
+  zone.montrer({ tourId: 't2', talkId: 'c2', demande: { ...COMMANDE, id: 'q2', detail: 'cargo build' } });
+  assert.equal(racine.children, dessinee);
+  assert.match(texteDe(racine), /npm test/);
+  assert.doesNotMatch(texteDe(racine), /cargo build/);
+  assert.deepEqual(
+    zone.attentes().map(attente => attente.tourId),
+    ['t1', 't2'],
+  );
+  // L'autre conversation à l'écran : sa demande à elle.
+  ecran = 'c2';
+  zone.suivre();
+  assert.equal(racine.hidden, false);
+  assert.match(texteDe(racine), /cargo build/);
+  assert.equal(zone.enCours().tourId, 't2');
+  // Une troisième, sans demande : rien.
+  ecran = 'c3';
+  zone.suivre();
+  assert.equal(racine.hidden, true);
+  // Répondre à l'une laisse l'autre attendre, avec ses boutons libres.
+  ecran = 'c2';
+  zone.suivre();
+  boutons(racine).at(-1).onclick();
+  await new Promise(fin => setTimeout(fin, 0));
+  assert.deepEqual(envoyes, [['t2', 'q2', 'allow']]);
+  zone.retirer('t2');
+  assert.equal(racine.hidden, true);
+  ecran = 'c1';
+  zone.suivre();
+  assert.equal(racine.hidden, false);
+  assert.match(texteDe(racine), /npm test/);
+  assert.ok(boutons(racine).every(b => !b.disabled));
+  boutons(racine).at(-2).onclick();
+  await new Promise(fin => setTimeout(fin, 0));
+  assert.deepEqual(envoyes.at(-1), ['t1', 'q1', 'deny']);
+  // Retirer sans tour : toutes les demandes s'en vont.
+  zone.montrer({ tourId: 't3', talkId: 'c2', demande: { ...COMMANDE, id: 'q3' } });
+  zone.retirer();
+  assert.deepEqual(zone.attentes(), []);
+  assert.equal(racine.hidden, true);
+});
+
+test('(21/12) deux demandes dans la même conversation : la plus ancienne d’abord, puis la suivante', () => {
+  const racine = node('div');
+  const zone = zoneDAccord({ racine, node, repondre: async () => {} });
+  zone.montrer({ tourId: 't1', talkId: 'c1', demande: COMMANDE });
+  zone.montrer({ tourId: 't2', talkId: 'c1', demande: { ...COMMANDE, id: 'q2', detail: 'cargo build', qui: 'Tests des exports' } });
+  assert.equal(zone.enCours().tourId, 't1');
+  // La même demande redite ne change rien ; une nouvelle du premier tour passe après celle qui attendait déjà.
+  zone.montrer({ tourId: 't1', talkId: 'c1', demande: COMMANDE });
+  assert.equal(zone.enCours().tourId, 't1');
+  zone.montrer({ tourId: 't1', talkId: 'c1', demande: { ...COMMANDE, id: 'q3', detail: 'npm run lint' } });
+  assert.equal(zone.enCours().tourId, 't2');
+  assert.match(texteDe(racine), /cargo build/);
+  zone.retirer('t2');
+  assert.equal(zone.enCours().demande.id, 'q3');
+  assert.match(texteDe(racine), /npm run lint/);
+});
+
+test('(21/12) la demande d’un sous-agent dit son nom avant le titre, entier dans sa bulle quand il est coupé', () => {
+  const racine = node('div');
+  const zone = zoneDAccord({ racine, node, repondre: async () => {} });
+  const demande = { ...COMMANDE, qui: 'Tests des exports' };
+  assert.equal(quiDemande(demande), 'Tests des exports');
+  assert.equal(titreEntier(demande), 'Tests des exports · Autoriser cette commande ?');
+  assert.equal(titreEntier(COMMANDE), 'Autoriser cette commande ?');
+  assert.equal(quiDemande({ ...COMMANDE, qui: '   ' }), '');
+  zone.montrer({ tourId: 't1', talkId: 'c1', demande });
+  const [haut] = racine.children;
+  // Son nom, le point, puis le titre ; le lecteur d'écran entend le tout.
+  assert.deepEqual(
+    haut.children.slice(0, 3).map(enfant => [enfant.className, enfant.textContent]),
+    [
+      ['agent-ask-who', 'Tests des exports'],
+      ['agent-ask-dot', '·'],
+      ['agent-ask-title', 'Autoriser cette commande ?'],
+    ],
+  );
+  assert.equal(racine.attributes['aria-label'], 'Tests des exports · Autoriser cette commande ?');
+  // Coupé (la ligne trop étroite) : entier dans sa bulle, seulement alors (help-tips.mjs, wholeWhenCut).
+  const nom = haut.children[0];
+  nom.scrollWidth = 90;
+  nom.clientWidth = 240;
+  nom.listeners.pointerover.forEach(ecoute => ecoute());
+  assert.equal(nom.dataset.tip, undefined);
+  nom.scrollWidth = 400;
+  nom.listeners.pointerover.forEach(ecoute => ecoute());
+  assert.equal(nom.dataset.tip, 'Tests des exports');
+  // Sans nom : le titre seul, comme avant.
+  zone.retirer('t1');
+  zone.montrer({ tourId: 't2', talkId: 'c1', demande: COMMANDE });
+  assert.equal(racine.children[0].children[0].className, 'agent-ask-title');
 });
 
 test('la puce dit le dossier, et le menu chaque accord retenu', () => {

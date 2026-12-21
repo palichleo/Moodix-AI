@@ -41,7 +41,6 @@ async function settingsUI({
   refresh = async () => {},
   saved = () => {},
   confirm = () => true,
-  miniature = null,
   // (0.6.791) A test's own pieces of the page, in place of those below (the sub-pages, the remote models).
   pieces = {},
 } = {}) {
@@ -134,8 +133,8 @@ async function settingsUI({
     // (0.6.474) The words of the card held, and the bubble of « Libérer le GPU », in the Chat as in the Studio.
     HELD_TIP,
     HELD_WORDS,
-    // The miniature of the chat (0.6.81): no work here, it shows nothing (unless a test gives its own).
-    setupMiniature: () => miniature ?? { element: null, work: null, running: false, begin() {}, end() {}, take() {}, place() {}, forget() {} },
+    // The window of the queue of the Studio (work-miniature.mjs): nothing waits here, it shows nothing.
+    setupMiniature: () => ({ element: null, queue() {}, place() {} }),
     // (0.6.602) The pill of the conversation and its small window (conversation-corner.mjs).
     setupPill: () => ({ element: $('agent-open'), show() {} }),
     setupConvWindow: () => ({ place() {}, box: () => null }),
@@ -1573,42 +1572,6 @@ test('saving an older conversation never moves it ahead of a newer creation', as
   assert.equal(await ui.persistConversation(), true);
   assert.equal(ui.state.historyItems[0].id, recent.id);
   assert.equal(ui.state.historyItems[1].id, old.id);
-});
-
-test('the miniature of a work over leaves with its conversation when the history is cleared (0.6.87)', async () => {
-  // Over in the conversation shown, the Paramètres open: « Effacer l'historique » left its « Prise
-  // prête », whose click could not read the conversation any more.
-  const shown = '22222222-2222-4222-8222-222222222222',
-    forgotten = [],
-    miniature = {
-      element: null,
-      work: { conversationId: shown, title: 'Un phare' },
-      running: false,
-      begin() {},
-      end() {},
-      take() {},
-      place() {},
-      answer() {},
-      forget() {
-        forgotten.push(this.work?.conversationId);
-        this.work = null;
-      },
-    };
-  const ui = await settingsUI({
-    miniature,
-    request: async call => (call.route === 'history/clear' ? Response.json({ removed: 1 }) : null),
-  });
-  Object.assign(ui.state, { conversationId: shown, historyItems: [{ id: shown, title: 'Un phare' }], messages: [{ role: 'user', content: 'Un phare' }] });
-  // In the Paramètres, where the history is cleared: its conversation is not seen, the miniature stays.
-  ui.$('settings').open = true;
-  await ui.clearHistory();
-  assert.deepEqual(forgotten, [shown]);
-  assert.equal(ui.calls.some(call => call.route === 'history/clear'), true);
-  // One still running is kept (deleting is refused during a work; the page never asks it then).
-  miniature.work = { conversationId: shown };
-  miniature.running = true;
-  await ui.clearHistory();
-  assert.deepEqual(forgotten, [shown]);
 });
 
 test('(Léo, 12/12) the bin of « Corbeille » asks first; « Supprimer définitivement » erases in one click', async () => {

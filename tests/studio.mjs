@@ -9554,7 +9554,8 @@ test('the Studio stays the conversation’s whose take it makes: another one sho
     assert.equal(held.find('studio-away-kicker')[0].textContent, 'Studio occupé');
     // (Non-breaking spaces inside the guillemets: a line never begins with « » ».)
     assert.equal(held.find('studio-away-text')[0].textContent, 'La génération de « Renard dans la neige » occupe le Studio jusqu’à sa fin.');
-    assert.match(held.find('studio-away-hint')[0].textContent, /La miniature, en bas à droite, vous ramène à « Renard dans la neige »\./);
+    // (21/12) The way back is the tab of that conversation, the miniature gone.
+    assert.equal(held.find('studio-away-hint')[0].textContent, 'L’onglet de « Renard dans la neige » vous y ramène.');
     assert.equal(body.find('studio-go').length, 0, 'nothing of c1 is drawn in c2');
     // Back in c1 meanwhile: as it was, the take in progress under « Générer ensuite » (0.6.466: the form free).
     shown = 'c1';

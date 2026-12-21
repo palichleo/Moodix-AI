@@ -5,9 +5,10 @@ import { runInNewContext } from 'node:vm';
 import { FOLDED_KEY, setupMiniature } from '../public/work-miniature.mjs';
 
 /**
- * The miniature of the chat (0.6.81, public/work-miniature.mjs): while a work goes on and the user
- * looks elsewhere, a small window shows it as the conversation does, brings back to it in one click,
- * and says how it ended. A page of elements enough for it: their classes, their words, their parent.
+ * The window of the queue of the Studio (0.6.478, public/work-miniature.mjs): what waits, in its order, from any page,
+ * folded into a pill the browser keeps. (21/12, décision 14) Once the miniature of the chat too (0.6.81): that half is
+ * gone, the tab of a conversation says its work. A page of elements enough for it: their classes, their words, their
+ * parent.
  */
 class Element {
   constructor(tag = '', className = '', text = '') {
@@ -68,20 +69,15 @@ class Element {
 }
 const node = (tag, className, text) => new Element(tag, className, text);
 
-/** A miniature on a page, with what its Flux and its picture so far were told. */
-function miniature({ storage = null, mayClose, onClosed } = {}) {
-  const drawn = { fluxes: [], shown: [] },
-    opened = [],
-    // (0.6.478) What the gestures of its list of the queue asked the page.
-    asked = [];
+/** A window on a page, with what the gestures of its list asked the page. */
+function miniature({ storage = null } = {}) {
+  // (0.6.478) What the gestures of its list of the queue asked the page.
+  const asked = [];
   const page = node('body');
   const mini = setupMiniature({
     node,
     icon: name => node('svg', 'icon-' + name),
     mark: () => node('svg', 'mark'),
-    open: work => opened.push(work),
-    ...(mayClose ? { mayClose } : {}),
-    ...(onClosed ? { onClosed } : {}),
     ...Object.fromEntries(
       ['onRemove', 'onResume', 'onClear', 'onTakeBack', 'onOpenQueue', 'onRecover'].map(name => [
         name,
@@ -89,272 +85,12 @@ function miniature({ storage = null, mayClose, onClosed } = {}) {
       ]),
     ),
     storage,
-    makeFlux: () => {
-      const flux = { told: [], stopped: false, visible: null };
-      for (const name of ['source', 'neutral', 'progress']) flux[name] = value => flux.told.push([name, value]);
-      flux.visible = value => (flux.seen = value);
-      flux.stop = () => (flux.stopped = true);
-      drawn.fluxes.push(flux);
-      return flux;
-    },
-    makePreview: () => ({ show: url => drawn.shown.push(url), clear() {} }),
   });
   page.append(mini.element);
   const part = name => mini.element.find(name);
-  // (The words of its stage, beside its time since 0.6.93.)
-  return { mini, page, drawn, opened, asked, part, said: () => part('work-mini-said').textContent };
+  return { mini, page, asked, part };
 }
 const WORK = { conversationId: 'a1111111-1111-4111-8111-111111111111', title: 'Renard dans la neige', kind: 'turn' };
-const video = { mediaType: 'video', workflowName: 'LTX 2.5', requestId: 'r1' };
-
-test('the miniature shows the take in progress as the conversation does, and brings back to it in one click', () => {
-  const { mini, drawn, opened, part, said } = miniature();
-  // Nothing to show before a work.
-  mini.place('corner');
-  assert.equal(mini.element.hidden, true);
-  mini.begin(WORK);
-  mini.place('corner');
-  assert.equal(mini.element.hidden, false);
-  assert.equal(part('work-mini-title').textContent, 'Renard dans la neige');
-  // Signed by the Éclipse of Moodix, beside the name of the conversation.
-  assert.ok(part('work-mini-mark').find('mark'));
-  // Moodix answers: its words, no take yet.
-  assert.equal(said(), 'Moodix répond…');
-  assert.equal(mini.element.classList.contains('has-take'), false);
-  mini.answer('Le modèle se charge…');
-  assert.equal(said(), 'Le modèle se charge…');
-  // A video waits for the user on its card.
-  mini.take({ type: 'start', request: video });
-  assert.equal(mini.phase, 'waiting');
-  assert.equal(said(), 'En attente de votre accord');
-  assert.equal(part('work-mini-kind').textContent, 'Vidéo · LTX 2.5');
-  // Made: its stage, its percentage, its line, the Flux of the picture so far.
-  mini.take({ type: 'progress', request: video, text: 'Génération · 5/8', fraction: 0.42, preview: '/media/job-preview/j/3' });
-  assert.equal(mini.phase, 'making');
-  assert.equal(said(), 'Génération · 5/8');
-  assert.equal(part('work-mini-percent').textContent, '42 %');
-  assert.equal(part('work-mini-fill').style.values['--mini-progress'], '0.42');
-  assert.equal(part('work-mini-bar').classList.contains('is-determinate'), true);
-  assert.deepEqual(drawn.shown, ['/media/job-preview/j/3']);
-  const flux = drawn.fluxes.at(-1);
-  assert.deepEqual(flux.told.at(-1), ['progress', 0.42]);
-  assert.equal(flux.seen, true, 'it draws while it is in sight');
-  assert.match(part('work-mini-back').getAttribute('aria-label'), /^Revenir à la conversation « Renard dans la neige » : Vidéo · LTX 2\.5 · Génération · 5\/8 · 42/);
-  // The take is there: its picture, its number.
-  const record = { mediaType: 'video', outputs: [{ thumbUrl: '/media/thumbs/a/b/0', take: 14 }] };
-  mini.take({ type: 'image', request: video, record, index: 0 });
-  mini.take({ type: 'done', request: video, record, failed: false });
-  assert.equal(mini.phase, 'done');
-  assert.equal(said(), 'Prise 14 prête');
-  assert.equal(part('work-mini-still').src, '/media/thumbs/a/b/0');
-  assert.equal(part('work-mini-still').hidden, false);
-  assert.equal(flux.stopped, true, 'its Flux ends with the take');
-  // No × while the work goes on (Moodix may still answer); once it is over, the ×.
-  assert.equal(part('work-mini-close').hidden, true);
-  mini.end();
-  assert.equal(mini.running, false);
-  assert.equal(part('work-mini-close').hidden, false);
-  // One click: back to its conversation.
-  part('work-mini-back').onclick();
-  assert.deepEqual(opened.map(work => work.conversationId), [WORK.conversationId]);
-  // Closed: nothing left of it.
-  part('work-mini-close').onclick();
-  assert.equal(mini.element.hidden, true);
-  assert.equal(mini.work, null);
-});
-
-test('(0.6.943) an image just made, its thumbnail not there yet, shows itself in the miniature', () => {
-  const { mini, part } = miniature(),
-    request = { workflowName: 'Krea 2', autoAllow: true },
-    // As the server keeps it: the record of an image has no `mediaType`.
-    record = { outputs: [{ originalUrl: '/media/generated/a/b/0', take: 15 }] };
-  for (const events of [['image', 'done'], ['done']]) {
-    mini.begin(WORK);
-    mini.place('corner');
-    mini.take({ type: 'start', request });
-    for (const type of events) mini.take({ type, request, record, index: 0, failed: false });
-    assert.deepEqual([part('work-mini-still').src, part('work-mini-still').hidden], ['/media/generated/a/b/0', false]);
-  }
-  // Never the file of a video in the place of a picture.
-  mini.begin(WORK);
-  mini.take({ type: 'start', request: video });
-  mini.take({ type: 'done', request: video, record: { mediaType: 'video', outputs: [{ originalUrl: '/media/generated/a/c/0' }] } });
-  assert.equal(part('work-mini-still').hidden, true);
-});
-
-test('the miniature says how long the take has been in the making, as its card does, then how long it took (0.6.93)', () => {
-  const { mini, part, said } = miniature();
-  mini.begin(WORK);
-  mini.place('corner');
-  const time = () => part('work-mini-time');
-  // Waiting for the user: nothing counted yet.
-  mini.take({ type: 'start', request: video });
-  assert.equal(time().textContent, '');
-  // Its card heard the server: the same count, at the right of its stage.
-  mini.take({ type: 'progress', request: video, text: 'Génération · 5/8', fraction: 0.42 });
-  mini.take({ type: 'time', text: '1 min 12 s' });
-  assert.deepEqual([said(), time().textContent], ['Génération · 5/8', '1 min 12 s']);
-  assert.equal(time().parentNode, part('work-mini-stage'), 'on the line of its stage');
-  assert.match(part('work-mini-back').getAttribute('aria-label'), /Génération · 5\/8 · 42 % · 1 min 12 s$/);
-  // Made: how long it took, as its record says it.
-  const record = { mediaType: 'video', parameters: { generation_time: { total_ms: 73400 } }, outputs: [{ take: 14 }] };
-  mini.take({ type: 'image', request: video, record, index: 0 });
-  mini.take({ type: 'done', request: video, record, failed: false });
-  assert.deepEqual([said(), time().textContent], ['Prise 14 prête', '1 min 13 s']);
-  // Made before 0.6.93 (the engine's time alone), or failed: no time.
-  mini.begin(WORK);
-  mini.take({ type: 'start', request: video });
-  mini.take({ type: 'time', text: '12 s' });
-  mini.take({ type: 'done', request: video, record: { ...record, parameters: { generation_duration_ms: 70000 } } });
-  assert.equal(time().textContent, '');
-  mini.begin(WORK);
-  mini.take({ type: 'start', request: video });
-  mini.take({ type: 'progress', request: video, text: 'Génération · 1/8', fraction: 0.1 });
-  mini.take({ type: 'time', text: '12 s' });
-  mini.take({ type: 'failed', message: 'La mémoire a manqué.' });
-  assert.equal(time().textContent, '');
-});
-
-test('the miniature says a failure, a cancellation, and an answer made of words alone', () => {
-  const { mini, part, said } = miniature();
-  mini.begin(WORK);
-  mini.place('corner');
-  // An image is made at once (no card).
-  mini.take({ type: 'start', request: { workflowName: 'Krea 2', autoAllow: true } });
-  assert.equal(mini.phase, 'making');
-  assert.equal(part('work-mini-kind').textContent, 'Image · Krea 2');
-  mini.take({ type: 'failed', message: 'La carte graphique manque de mémoire.' });
-  assert.equal(mini.phase, 'failed');
-  assert.equal(said(), 'Échec · La carte graphique manque de mémoire.');
-  assert.equal(mini.element.dataset.phase, 'failed');
-
-  mini.begin(WORK);
-  mini.take({ type: 'start', request: video });
-  mini.take({ type: 'progress', request: video, text: 'Génération · 1/8', fraction: 0.1 });
-  mini.take({ type: 'stopped' });
-  // (0.6.198) With its full stop, as the Studio, the Chat and the server say it.
-  assert.equal(said(), 'Génération arrêtée.');
-
-  // A turn of words alone, over while the user was away.
-  mini.begin(WORK);
-  mini.end();
-  assert.equal(mini.phase, 'answered');
-  assert.equal(said(), 'Moodix a répondu');
-  assert.equal(mini.taking, false);
-  // A card answered (declined) where it was shown leaves nothing to say of a take.
-  mini.begin(WORK);
-  mini.take({ type: 'start', request: video });
-  mini.end();
-  assert.equal(mini.phase, 'answered');
-  // Over, it hears nothing more of takes.
-  mini.take({ type: 'start', request: video });
-  assert.equal(mini.phase, 'answered');
-});
-
-test('the miniature folds into a pill the browser keeps; in the Paramètres it is that pill, then back in its corner', () => {
-  const kept = new Map(),
-    storage = { getItem: key => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value) };
-  const { mini, page, drawn, part } = miniature({ storage });
-  mini.begin(WORK);
-  mini.place('corner');
-  assert.equal(mini.folded, false);
-  part('work-mini-fold').onclick();
-  assert.equal(mini.element.classList.contains('is-folded'), true);
-  assert.equal(kept.get(FOLDED_KEY), 'pill');
-  assert.equal(part('work-mini-fold').getAttribute('aria-label'), 'Agrandir la miniature');
-  // The next page opens it folded, as it was left.
-  assert.equal(miniature({ storage }).mini.folded, true);
-  // In the Paramètres (a window above the page; since 0.6.800 at the bottom of their left column, their foot gone
-  // with « Enregistrer »), then back in the page.
-  const foot = node('div', 'settings-work');
-  mini.take({ type: 'start', request: { workflowName: 'Krea 2', autoAllow: true } });
-  mini.place(foot);
-  assert.equal(mini.element.parentNode, foot);
-  assert.equal(foot.children[0], mini.element, 'the first thing of its place');
-  assert.equal(mini.element.classList.contains('is-foot'), true);
-  mini.place('corner');
-  assert.equal(mini.element.parentNode, page);
-  assert.equal(mini.element.classList.contains('is-foot'), false);
-  // Out of sight, its Flux does not draw.
-  mini.place(null);
-  assert.equal(mini.element.hidden, true);
-  assert.equal(drawn.fluxes.at(-1).seen, false);
-});
-
-test('(0.6.200) on the page of the Bobine it comes as its pill, opened there by its chevron; the choice kept for the other pages is left as it was', () => {
-  // (Check of 21/11, overload, problem 7: open in its corner, 232 × 224, it covered the end of the timeline.)
-  const kept = new Map(),
-    storage = { getItem: key => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value) };
-  const { mini, part } = miniature({ storage }),
-    folded = () => mini.element.classList.contains('is-folded');
-  mini.begin(WORK);
-  mini.place('corner', { pill: true });
-  assert.deepEqual([folded(), part('work-mini-fold').getAttribute('aria-label')], [true, 'Agrandir la miniature']);
-  // Opened there as anywhere; put again there (the page follows its work), it stays open.
-  part('work-mini-fold').onclick();
-  mini.place('corner', { pill: true });
-  assert.deepEqual([folded(), part('work-mini-fold').getAttribute('aria-label'), kept.get(FOLDED_KEY)], [false, 'Réduire la miniature', undefined]);
-  // Another page, left open: as the user keeps it (open). Back on the Bobine: its pill again.
-  mini.place('corner');
-  assert.equal(folded(), false);
-  mini.place('corner', { pill: true });
-  assert.equal(folded(), true);
-  // Opened and folded again there by its chevron: nothing kept.
-  part('work-mini-fold').onclick();
-  part('work-mini-fold').onclick();
-  assert.deepEqual([folded(), kept.get(FOLDED_KEY)], [true, undefined]);
-  // Folded by the user on another page: kept, and folded on the Bobine too.
-  mini.place('corner');
-  part('work-mini-fold').onclick();
-  mini.place('corner', { pill: true });
-  assert.deepEqual([kept.get(FOLDED_KEY), folded(), mini.folded], ['pill', true, true]);
-});
-
-test('« × » asks the page first: kept when it says no, and the page told what went with it (0.6.87)', () => {
-  // Without the history, the conversation it leads back to can be opened from nowhere else: the page
-  // asks before, and lets it go with it.
-  let allowed = false;
-  const closed = [];
-  const { mini, part } = miniature({ mayClose: () => allowed, onClosed: work => closed.push(work) });
-  mini.begin(WORK);
-  mini.take({ type: 'start', request: video });
-  mini.take({ type: 'done', record: { id: 'r', outputs: [{ take: 3 }] } });
-  mini.end();
-  mini.place('corner');
-  part('work-mini-close').onclick();
-  assert.equal(mini.element.hidden, false, 'kept');
-  assert.equal(mini.work?.conversationId, WORK.conversationId);
-  assert.deepEqual(closed, []);
-  allowed = true;
-  part('work-mini-close').onclick();
-  assert.equal(mini.element.hidden, true);
-  assert.deepEqual(closed.map(work => work.conversationId), [WORK.conversationId]);
-});
-
-test('a take waiting for the user in the Studio of its conversation says so, without a Flux, until it begins (0.6.88)', () => {
-  // « Préparation… » over a Flux that moved for nothing while Moodix AI waited there.
-  const { mini, drawn, said } = miniature();
-  mini.begin(WORK);
-  mini.place('corner');
-  mini.take({ type: 'start', request: { mediaType: 'image', workflowName: 'Krea 2', requestId: 'r2' } });
-  assert.equal([mini.phase, said()].join(' · '), 'making · Préparation…');
-  const flux = drawn.fluxes.at(-1);
-  mini.waitFor('Moodix AI vous attend dans le Studio de cette conversation');
-  assert.equal([mini.phase, said()].join(' · '), 'waiting · Moodix AI vous attend dans le Studio de cette conversation');
-  assert.equal(flux.stopped, true, 'no Flux for nothing');
-  // It begins: made as any take.
-  mini.take({ type: 'progress', text: 'Génération · 1/8', fraction: 0.1 });
-  assert.equal([mini.phase, said()].join(' · '), 'making · Génération · 1/8');
-  mini.waitFor('Moodix AI vous attend dans le Studio de cette conversation');
-  assert.equal(mini.phase, 'making', 'once begun, nothing to wait for');
-  // A video waiting on its card says what it always said.
-  mini.take({ type: 'start', request: video });
-  assert.equal(said(), 'En attente de votre accord');
-  // (0.6.180) One of the Studio or of the Bobine (a compact card) was accepted by its click: it is being
-  // prepared, nothing waits for the user. It said « En attente de votre accord » until its first step.
-  mini.take({ type: 'start', compact: true, request: video });
-  assert.deepEqual([mini.phase, said()], ['making', 'Préparation…']);
-});
 
 /**
  * The page's side (app.js): where it puts the miniature (syncMiniature), and what it keeps of the take
@@ -407,12 +143,9 @@ function shownPage({ studio = {}, elements = {}, page = { body: { dataset: {} } 
   return { mini, part, foot, settings, state, held, watched, sync: context.syncMiniature, chatTake: context.chatTake };
 }
 
-test('(21/12, décision 14) a work of a conversation, without a queue, never shows the miniature: its tab says it', () => {
+test('(21/12, décision 14) a work of a conversation, without a queue, never shows the window: its tab says it', () => {
   const { mini, settings, state, sync } = shownPage();
   state.work = { ...WORK };
-  mini.begin(WORK);
-  mini.take({ type: 'start', request: { workflowName: 'Krea 2', autoAllow: true } });
-  mini.take({ type: 'progress', text: 'Génération · 2/8', fraction: 0.25 });
   for (const [conversation, view] of [
     [WORK.conversationId, 'chat'],
     [WORK.conversationId, 'studio'],
@@ -428,20 +161,11 @@ test('(21/12, décision 14) a work of a conversation, without a queue, never sho
   settings.open = true;
   sync();
   assert.equal(mini.element.hidden, true, 'the Paramètres');
-});
-
-test('(21/12, décision 14) a take of another conversation ended: nothing in the corner, its tab has its square', () => {
-  const { mini, state, sync } = shownPage();
-  state.work = { ...WORK };
-  mini.begin(WORK);
-  mini.take({ type: 'start', request: { workflowName: 'Krea 2', autoAllow: true } });
-  mini.end();
-  state.conversationId = 'b2222222-2222-4222-8222-222222222222';
-  for (const view of ['studio', 'library', 'chat']) {
-    state.view = view;
-    sync();
-    assert.equal(mini.element.hidden, true, view);
-  }
+  // (21/12) The window has no take to show any more, nor a way back to a work: its list and its chevron alone.
+  assert.deepEqual(
+    mini.element.children.map(child => child.className),
+    ['work-mini-file', 'work-mini-fold'],
+  );
 });
 
 test('the page keeps the take of the Chat being made for the Studio of its conversation, not one of the Studio (0.6.96)', () => {
@@ -557,19 +281,20 @@ const textOf = element =>
     .filter(Boolean)
     .join('');
 
-test('(0.6.478) under the take, what waits in its order: a line each, its cross; folded, « 2 en attente »', () => {
+test('(0.6.478) what waits in its order: a line each, its cross; drawn again only when what it says changes', () => {
   const { mini, asked, part } = miniature(),
     lines = () => mini.element.findAll('work-mini-row');
-  mini.begin(WORK);
-  mini.take({ type: 'start', request: { workflowName: 'Krea 2', autoAllow: true } });
-  mini.take({ type: 'progress', text: 'Génération · 5/8', fraction: 0.46 });
-  mini.queue([queuePart()]);
+  // Nothing waits: nothing to show.
+  mini.queue([]);
   mini.place('corner');
+  assert.equal(mini.element.hidden, true);
+  mini.queue([queuePart()]);
+  mini.place('corner', { home: WORK.conversationId });
   assert.deepEqual(
     [mini.element.hidden, part('work-mini-file').hidden, mini.element.classList.contains('has-queue')],
     [false, false, true],
   );
-  // The take is its conversation's: its name is not said twice. Its title, then a line per request, the next first.
+  // Its Chat or its Studio on screen: its name is not said twice. Its title, then a line per request, the next first.
   assert.equal(part('work-mini-queue-back'), null);
   assert.equal(textOf(part('work-mini-queue-title')), 'En attente · 2');
   assert.deepEqual(
@@ -588,24 +313,74 @@ test('(0.6.478) under the take, what waits in its order: a line each, its cross;
   );
   lines()[1].find('work-mini-row-del').onclick();
   assert.deepEqual(asked, [['onRemove', 'q2', WORK.conversationId]]);
-  // The take draws the window each second: the list is drawn again only when what it says changes.
+  // Put again with the same queue (the page follows each change of its own): the list is not drawn again.
   const drawnLine = lines()[0];
-  mini.take({ type: 'progress', text: 'Génération · 6/8', fraction: 0.6 });
+  mini.queue([queuePart()]);
+  mini.place('corner', { home: WORK.conversationId });
   assert.equal(lines()[0], drawnLine);
-  // Folded, the pill says what waits beside the percentage (moodix.css hides its list).
-  part('work-mini-fold').onclick();
-  const kind = part('work-mini-kind');
-  assert.deepEqual(
-    [kind.textContent, kind.classList.contains('is-count'), part('work-mini-percent').textContent],
-    ['2 en attente', true, '60 %'],
-  );
-  part('work-mini-fold').onclick();
-  assert.deepEqual([kind.textContent, kind.classList.contains('is-count')], ['Image · Krea 2', false]);
-  // In the foot of the Paramètres it is the pill too (the maquette's 6d): it says so there, its corner left open.
-  mini.place(node('div', 'settings-work'));
-  assert.deepEqual([kind.textContent, mini.element.classList.contains('has-count')], ['2 en attente', true]);
+  // Elsewhere: the name of its conversation above it, drawn anew.
   mini.place('corner');
-  assert.deepEqual([kind.textContent, mini.folded], ['Image · Krea 2', false]);
+  assert.equal(part('work-mini-queue-name').textContent, 'Renard dans la neige');
+  assert.notEqual(lines()[0], drawnLine);
+});
+
+test('the window folds into a pill the browser keeps; in the Paramètres it is that pill, then back in its corner', () => {
+  const kept = new Map(),
+    storage = { getItem: key => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value) };
+  const { mini, page, part } = miniature({ storage });
+  mini.queue([queuePart()]);
+  mini.place('corner');
+  assert.equal(mini.folded, false);
+  assert.equal(part('work-mini-fold').getAttribute('aria-label'), 'Réduire la miniature');
+  part('work-mini-fold').onclick();
+  assert.equal(mini.element.classList.contains('is-folded'), true);
+  assert.equal(kept.get(FOLDED_KEY), 'pill');
+  assert.equal(part('work-mini-fold').getAttribute('aria-label'), 'Agrandir la miniature');
+  assert.equal(part('work-mini-fold').getAttribute('aria-pressed'), 'true');
+  // The next page opens it folded, as it was left.
+  assert.equal(miniature({ storage }).mini.folded, true);
+  // In the Paramètres (a window above the page; since 0.6.800 at the bottom of their left column, their foot gone
+  // with « Enregistrer »), then back in the page.
+  const foot = node('div', 'settings-work');
+  mini.place(foot);
+  assert.equal(mini.element.parentNode, foot);
+  assert.equal(foot.children[0], mini.element, 'the first thing of its place');
+  assert.equal(mini.element.classList.contains('is-foot'), true);
+  mini.place('corner');
+  assert.equal(mini.element.parentNode, page);
+  assert.equal(mini.element.classList.contains('is-foot'), false);
+  // Out of sight: hidden.
+  mini.place(null);
+  assert.equal(mini.element.hidden, true);
+});
+
+test('(0.6.200) on the page of the Bobine it comes as its pill, opened there by its chevron; the choice kept for the other pages is left as it was', () => {
+  // (Check of 21/11, overload, problem 7: open in its corner, 232 × 224, it covered the end of the timeline.)
+  const kept = new Map(),
+    storage = { getItem: key => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value) };
+  const { mini, part } = miniature({ storage }),
+    folded = () => mini.element.classList.contains('is-folded');
+  mini.queue([queuePart()]);
+  mini.place('corner', { pill: true });
+  assert.deepEqual([folded(), part('work-mini-fold').getAttribute('aria-label')], [true, 'Agrandir la miniature']);
+  // Opened there as anywhere; put again there (the page follows its queue), it stays open.
+  part('work-mini-fold').onclick();
+  mini.place('corner', { pill: true });
+  assert.deepEqual([folded(), part('work-mini-fold').getAttribute('aria-label'), kept.get(FOLDED_KEY)], [false, 'Réduire la miniature', undefined]);
+  // Another page, left open: as the user keeps it (open). Back on the Bobine: its pill again.
+  mini.place('corner');
+  assert.equal(folded(), false);
+  mini.place('corner', { pill: true });
+  assert.equal(folded(), true);
+  // Opened and folded again there by its chevron: nothing kept.
+  part('work-mini-fold').onclick();
+  part('work-mini-fold').onclick();
+  assert.deepEqual([folded(), kept.get(FOLDED_KEY)], [true, undefined]);
+  // Folded by the user on another page: kept, and folded on the Bobine too.
+  mini.place('corner');
+  part('work-mini-fold').onclick();
+  mini.place('corner', { pill: true });
+  assert.deepEqual([kept.get(FOLDED_KEY), folded(), mini.folded], ['pill', true, true]);
 });
 
 test('(0.6.478) a queue paused stays, no ×: why, « Reprendre · 2 », « Vider la file »; a failure given back', () => {
@@ -619,18 +394,10 @@ test('(0.6.478) a queue paused stays, no ×: why, « Reprendre · 2 », « Vider
     stopped: true,
     foot: RESUME,
   });
-  // No work: the list alone, under the name of its conversation (a click on it opens its Studio).
+  // The list alone, under the name of its conversation (a click on it opens its Studio); no × (a queue stays).
   mini.queue([paused]);
-  mini.place('corner', { alone: true });
-  assert.deepEqual(
-    [
-      mini.element.hidden,
-      part('work-mini-back').hidden,
-      part('work-mini-close').hidden,
-      mini.element.classList.contains('has-now'),
-    ],
-    [false, true, true, false],
-  );
+  mini.place('corner');
+  assert.deepEqual([mini.element.hidden, part('work-mini-back'), part('work-mini-close')], [false, null, null]);
   assert.equal(part('work-mini-queue-name').textContent, 'Renard dans la neige');
   part('work-mini-queue-back').onclick();
   assert.equal(part('work-mini-queue-why').textContent, 'Génération arrêtée.');
@@ -656,46 +423,28 @@ test('(0.6.478) a queue paused stays, no ×: why, « Reprendre · 2 », « Vider
   // Greyed (a take of the Bobine): why above it, and it does nothing. The card held: « Libérer le GPU ».
   const held = 'Attendez la fin de la prise de la Bobine.';
   mini.queue([{ ...paused, held, foot: { ...RESUME, held: true, tip: held } }]);
-  mini.place('corner', { alone: true });
+  mini.place('corner');
   assert.deepEqual(
     [part('work-mini-held').textContent, part('work-mini-resume').getAttribute('aria-disabled')],
     [held, 'true'],
   );
   part('work-mini-resume').onclick();
   mini.queue([{ ...paused, foot: { ...RESUME, label: 'Libérer le GPU', icon: 'chip', recover: true } }]);
-  mini.place('corner', { alone: true });
+  mini.place('corner');
   assert.ok(part('work-mini-resume').find('icon-chip'));
   part('work-mini-resume').onclick();
   assert.deepEqual(asked.slice(4), [['onRecover', WORK.conversationId]]);
-  // In the Chat or the Studio of its conversation, its name is not said; « Génération arrêtée. » is not said twice,
-  // under the take of its conversation that says it.
-  mini.place('corner', { alone: true, home: WORK.conversationId });
-  assert.equal(part('work-mini-queue-back'), null);
-  mini.begin(WORK);
-  mini.take({ type: 'start', request: { workflowName: 'Krea 2', autoAllow: true } });
-  mini.take({ type: 'stopped' });
-  mini.end();
-  mini.place('corner');
-  assert.deepEqual([part('work-mini-said').textContent, part('work-mini-queue-why')], ['Génération arrêtée.', null]);
-  // Folded with nothing else, the pill is its title alone; under a work (Moodix answers), « 2 en pause ».
-  mini.forget();
+  // In the Chat or the Studio of its conversation, its name is not said; (21/12) « Génération arrêtée. » is said in its
+  // list, no take above it saying it any more.
+  mini.place('corner', { home: WORK.conversationId });
+  assert.deepEqual([part('work-mini-queue-back'), part('work-mini-queue-why').textContent], [null, 'Génération arrêtée.']);
+  // Folded, the pill is its title alone (moodix.css).
   part('work-mini-fold').onclick();
-  mini.place('corner', { alone: true });
-  assert.deepEqual(
-    [mini.element.hidden, mini.folded, mini.element.classList.contains('has-count')],
-    [false, true, false],
-  );
-  mini.begin({ ...WORK, conversationId: 'b2222222-2222-4222-8222-222222222222', title: 'Affiche du festival' });
   mini.place('corner');
-  const kind = part('work-mini-kind');
-  assert.deepEqual(
-    [kind.textContent, kind.classList.contains('is-paused'), mini.element.classList.contains('has-count')],
-    ['2 en pause', true, true],
-  );
+  assert.deepEqual([mini.element.hidden, mini.folded, mini.element.classList.contains('is-folded')], [false, true, true]);
   // Nothing waits any more: the window goes with the queue.
-  mini.forget();
   mini.queue([]);
-  mini.place('corner', { alone: true });
+  mini.place('corner');
   assert.equal(mini.element.hidden, true);
 });
 
@@ -732,21 +481,13 @@ test('(0.6.478, 0.6.600) the page puts the queue as its pill in its Studio, over
   state.view = 'library';
   sync();
   assert.deepEqual([where(), part('work-mini-queue-name').textContent], [[false], 'Renard dans la neige']);
-  // A take of its conversation, seen from another one: (21/12, décision 14) the list alone, the take is its tab's.
-  state.work = { ...WORK };
-  mini.begin(WORK);
-  mini.take({ type: 'start', request: { workflowName: 'Krea 2', autoAllow: true } });
-  state.conversationId = 'b2222222-2222-4222-8222-222222222222';
-  state.view = 'chat';
-  sync();
-  assert.deepEqual(where(), [false]);
-  // Nothing waits, the take over and seen: nothing.
+  // Nothing waits: nothing, wherever the page is.
   parts = [];
-  mini.end();
-  state.conversationId = WORK.conversationId;
-  state.view = 'studio';
-  sync();
-  assert.deepEqual([mini.element.hidden, mini.work], [true, null]);
+  for (const view of ['studio', 'chat', 'library']) {
+    state.view = view;
+    sync();
+    assert.equal(mini.element.hidden, true, view);
+  }
 });
 
 // ---- (0.6.505) Petits défauts du 27/11

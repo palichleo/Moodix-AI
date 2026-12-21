@@ -491,10 +491,9 @@ async function nameConversation(messages, conversationId) {
     const named = answer.conversation;
     if (!named?.title) return;
     state.historyItems = (state.historyItems || []).map(item => (item.id === named.id ? { ...item, title: named.title } : item));
-    // Set aside meanwhile, or followed by the miniature (0.6.81): its name there too.
+    // Set aside meanwhile: its name there too.
     const aside = asideOf(named.id);
     if (aside) aside.title = named.title;
-    if (state.miniature?.work?.conversationId === named.id) state.miniature.rename(named.title);
     // Its name in the bar, the panel open says it too (projectUI.render: what is typed in it stays).
     if (state.conversationId === named.id) $('conversation-title').textContent = named.title;
     projectUI.render();
@@ -788,10 +787,6 @@ async function putInBin(target) {
     // The conversation set aside goes with it (its work is over: deleting one is refused during a work).
     // (21/12) Toutes sans `target`, sinon la sienne.
     dropAside(target?.id ?? null);
-    // And the miniature of a work over in a conversation deleted, wherever it was (0.6.87: of the one
-    // shown, « Prise prête » stayed after « Effacer l'historique », and its click could not read it).
-    const shown = state.miniature?.work?.conversationId;
-    if (shown && !state.miniature.running && (!target || target.id === shown)) state.miniature.forget();
     if (!target || target.id === state.conversationId) {
       state.messages = [];
       state.conversationId = null;
@@ -1636,7 +1631,7 @@ function updateControls() {
     !state.detectedModels?.some(item => item.id === state.llmPageId && item.id !== 'current');
   if (state.llmListKey && state.llmListKey !== llmListKey()) renderLLMList();
   // While a work goes on (0.6.81): the Paramètres say what they lock, the takes that failed elsewhere
-  // wait to be made again, and the miniature shows the work wherever it is not seen.
+  // wait to be made again, and the window of the queue of the Studio follows (syncMiniature).
   const working = Boolean(state.work || state.generating || toolBusy);
   if ($('settings-held')) $('settings-held').hidden = !working || held;
   // (The creations' UI is made after the page's first run, the miniature with it.)
@@ -1709,65 +1704,31 @@ function holdGenerationSettings(busy, reason) {
 }
 
 /**
- * Where the miniature of the chat shows (0.6.81): wherever the work in hand, or the one that ended
- * while the user was away, is not seen (another conversation, the Pellicule, the Paramètres, as a pill
- * in their left column); nowhere once the user is back in its conversation after its end.
+ * Where the window of the queue of the Studio shows (0.6.478, work-miniature.mjs): (21/12, décision 14) only while
+ * the queue « Générer ensuite » has something, at the left of the ball; what Moodix AI does in another conversation,
+ * its tab says (its ring, its square), never this window.
  */
 function syncMiniature() {
   const mini = state.miniature;
   if (!mini) return;
   const settings = $('settings'),
     open = Boolean(settings?.open),
-    // (0.6.478, variante A) What waits in the queue of the Studio: in its window, under the take; in the Studio, the
-    // list alone, under its settings (studio.mjs, queueView: no « Reprendre » there, its button says it).
+    // (0.6.478, variante A) What waits in the queue of the Studio; in the Studio, the list alone, under its settings
+    // (studio.mjs, queueView: no « Reprendre » there, its button says it).
     parts = state.studio?.queueView?.({ inStudio: state.view === 'studio' && !open }) ?? [];
   mini.queue?.(parts);
-  const work = mini.work;
-  // (0.6.478) Whether its take is seen by the page (or there is none): the list alone, when a queue waits.
-  let seen = true;
-  if (work) {
-    const here = shownHere(work.conversationId) && !open;
-    // Its Chat and its Studio are two views of one conversation (0.6.96): either shows its work, the
-    // Studio a take of its Chat too (studio.mjs, watch). It showed in the Studio when the Studio did not
-    // hold the take (one asked in the Chat, a card waiting there), as if it were another conversation.
-    seen =
-      here &&
-      (state.view === 'chat' || state.view === 'studio');
-    // Back in its conversation once it is over: nothing more to say.
-    if (here && !mini.running && state.view !== 'library') {
-      mini.forget();
-      seen = true;
-    } else if (!seen) {
-      // A take in hand waiting for the user in the Studio of its conversation (0.6.88): its proposal not
-      // set there yet, or set and resting on « Générer », a character to check. Said so, not
-      // « Préparation… » over a Flux that moved for nothing.
-      const held = Boolean(state.studio?.proposing?.()) && state.studio?.heldFor?.() === work.conversationId;
-      if (state.work?.waits || held) mini.waitFor?.('Moodix AI vous attend dans le Studio de cette conversation');
-      mini.answer(
-        state.work?.waits
-          ? 'Moodix AI vous attend dans le Studio de cette conversation'
-          : turnOf(work.conversationId)?.waitingForModel
-            ? 'Le modèle se charge…'
-            : 'Moodix répond…',
-      );
-    }
-  }
-  // (21/12, décision 14) Only the queue « Générer ensuite » of the Studio, at the left of the ball, while it has one:
-  // what Moodix AI does in another conversation, its tab says (its ring, its square).
   if (!parts.length) return mini.place(null);
-  seen = true;
   // (0.6.200) On the page of the Bobine, as its pill (open in its corner, it covered the end of the timeline);
   // its chevron opens it there, the choice kept for the other pages left as it was.
   // (0.6.800) In the Paramètres, as its pill at the bottom of their left column, over the update of Moodix (their
   // foot went with « Enregistrer »).
-  if (open) return mini.place(settings.querySelector?.('.settings-work') ?? 'corner', { alone: seen });
+  if (open) return mini.place(settings.querySelector?.('.settings-work') ?? 'corner');
   // (0.6.478) In the Chat, where its window would cover the end of the input (1168 px), its pill rises over it. The
   // name of the conversation on screen is not said in its list. (0.6.600) In the Studio, a pill too, as on the page of
   // the Bobine before: open in its corner, it covered the end of the bobine (the settings it lay under are gone).
   const raise = state.view === 'chat' ? raisedOver($('chat-form')) : 0;
   mini.place('corner', {
     pill: (state.view === 'studio' && !open) || raise > 0,
-    alone: seen,
     home: state.view === 'chat' || state.view === 'studio' ? state.conversationId : null,
     raise,
   });
@@ -4319,9 +4280,8 @@ async function storeAttachments(images, conversationId) {
  * take made again. One at a time (`state.work`). The user may open any page meanwhile: its
  * conversation, left, is set aside (`state.asides`, (21/12) une par conversation) with its page alive, its
  * messages and its draft;
- * opened again, it comes back as it was, and the miniature of the chat shows the work everywhere
- * else (work-miniature.mjs). What a work writes goes to its own conversation, on screen or set
- * aside, never to the one the user looks at.
+ * opened again, it comes back as it was; (21/12) its tab says the work meanwhile (onglets.mjs). What a
+ * work writes goes to its own conversation, on screen or set aside, never to the one the user looks at.
  */
 /** Who holds the fields of conversation `id` now (conversationId, projectId, messages, archiveSnapshot…). */
 function holderOf(id) {
@@ -4353,7 +4313,6 @@ function titleOf(id) {
     (state.work?.conversationId === id ? state.work.title : '') ||
     // (21/12) Le nom que lui donne la réponse en cours (son premier message), un tour n'étant plus state.work.
     turnOf(id)?.title ||
-    (state.miniature?.work?.conversationId === id ? state.miniature.work.title : '') ||
     ''
   );
 }
@@ -4368,7 +4327,7 @@ function workHeld({ short = false } = {}) {
   const work = state.work,
     job = state.status?.toolJob,
     // `short`: the line of the message box, whose name of the model would give way to a long one
-    // (moodix.css, « The bar of the chat stays on one line »); the miniature names the conversation.
+    // (moodix.css, « The bar of the chat stays on one line »); (21/12) the tab names the conversation.
     // (Non-breaking spaces inside the guillemets: a line never begins with « » ».)
     named = id => `« ${titleOf(id) || 'Nouvelle conversation'} »`,
     waits = id =>
@@ -4497,15 +4456,13 @@ function retainsAside(id) {
 function beginWork(kind, conversationId = state.conversationId, title = '') {
   const work = { kind, conversationId, title: titleOf(conversationId) || title };
   state.work = work;
-  state.miniature?.begin(work);
   updateControls();
   return work;
 }
-/** It ends: the page is free for the next one; the miniature keeps its end while the user is away. */
+/** It ends: the page is free for the next one. */
 function endWork(work) {
   if (!work || state.work !== work) return;
   state.work = null;
-  state.miniature?.end();
   worksOver();
 }
 /** (21/12) Une création ou une réponse finie : les commandes le disent, et ce qu'un autre onglet a écrit est relu. */
@@ -4555,11 +4512,7 @@ function chatTake(event) {
 function nameHere(id, title) {
   if (shownHere(id)) return setConversationTitle(title, { unnamed: true });
   const aside = asideOf(id);
-  if (aside && untitled(aside.title)) {
-    aside.title = title;
-    // (21/12) Seulement si la miniature la suit : plusieurs conversations travaillent à la fois.
-    if (state.miniature?.work?.conversationId === id) state.miniature.rename(title);
-  }
+  if (aside && untitled(aside.title)) aside.title = title;
 }
 /** Resolves once conversation `id` is on screen: a step that needs its Studio waits for the user. */
 function backHere(id, signal) {
@@ -4699,7 +4652,7 @@ function lostAsides(except = null) {
 }
 /**
  * A work begins in the conversation shown while the one set aside, without the history, waits there
- * (0.6.90): the miniature that led back to it goes to the new work, and nothing else leads to it.
+ * (0.6.90): the history keeps nothing of it to lead back to it. (21/12) La miniature qui y ramenait n'est plus.
  * Asked first, as when another is set aside in its place; it leaves the page once the user says so.
  * (21/12) Seulement celles que plus rien ne retient : une conversation où Moodix AI répond encore reste.
  */
@@ -4707,11 +4660,7 @@ function mayBeginBeside() {
   if (!asideAtStake()) return true;
   const lost = lostAsides(state.conversationId);
   if (!asideMayGo(lost)) return false;
-  for (const aside of lost) {
-    dropAside(aside.conversationId);
-    // Nor the miniature that led to it (its click read a conversation the history does not keep).
-    if (state.miniature?.work?.conversationId === aside.conversationId) state.miniature.forget();
-  }
+  for (const aside of lost) dropAside(aside.conversationId);
   return true;
 }
 /** Whether a work begun in the conversation shown would leave one set aside out of reach (0.6.90). */
@@ -5343,7 +5292,7 @@ const toursUI = {
         notice(error.message);
       }
       scrollToBottom();
-      state.filmGarde = { talkId, kept };
+      garderLeFilm(talkId, kept);
       return;
     }
     try {
@@ -5353,9 +5302,16 @@ const toursUI = {
     }
     showFilm(view, kept, talkId);
     scrollToBottom();
-    state.filmGarde = { talkId, kept };
+    garderLeFilm(talkId, kept);
   },
 };
+/**
+ * (21/12) Le film posé pendant la réponse de la conversation `talkId`, gardé pour sa fin (keptByServer) : un par
+ * conversation, plusieurs répondant à la fois (state.filmsGardes, son id → ce que le film a rendu).
+ */
+function garderLeFilm(talkId, kept) {
+  (state.filmsGardes ??= new Map()).set(talkId, kept);
+}
 /**
  * The turn `tour` of conversation `id` the server leads without this page (the page reloaded, another tab):
  * followed, stopped by « Interrompre » as on the page that sent it, then read again.
@@ -5463,8 +5419,9 @@ async function keptByServer(talkId, { output, reasoning, usedTool, nothing, comp
     last = messages.at(-1),
     waits = kept.incomplete && last?.role === 'user' && !last.internal;
   (state.revisions ??= new Map()).set(talkId, kept.revision);
-  const film = state.filmGarde?.talkId === talkId ? state.filmGarde.kept : null;
-  state.filmGarde = null;
+  // (21/12) Celui de sa conversation seulement : celui d'une autre qui répond encore reste pour sa fin.
+  const film = state.filmsGardes?.get(talkId) ?? null;
+  state.filmsGardes?.delete(talkId);
   const sent = film && filmOf(film.content)?.status === 'film_sent';
   if (sent) for (const message of messages) if (message.role === 'tool' && message.tool_call_id === film.tool_call_id) message.content = film.content;
   holderOf(talkId).messages = waits ? messages.slice(0, -1) : messages;
@@ -6440,17 +6397,12 @@ const generationUI = setupGenerationUI({
   onOpen: record => showInStudio(record),
   // A take that failed: « Relancer », « Modifier la proposition » (etats-maquette.md, 52).
   onAgain: (request, options) => void againTake(request, options),
-  // Each take being made, as it goes: the miniature of the chat follows it (0.6.81), the Studio of its
-  // conversation one of its Chat (0.6.96).
-  onLive: event => {
-    state.miniature?.take(event);
-    chatTake(event);
-  },
+  // Each take being made, as it goes: the Studio of its conversation follows one of its Chat (0.6.96).
+  onLive: event => chatTake(event),
 });
 /**
- * The miniature of the chat (0.6.81): while a work goes on, in the corner of every page where it is
- * not seen; a click brings back to its conversation, where it is followed: its Studio when the
- * Studio holds it (a take made there), else its Chat.
+ * Back to the conversation of a work (0.6.81; (21/12) the line of the box that names it, followAway), where it is
+ * followed: its Studio when the Studio holds it (a take made there), else its Chat.
  */
 function backToWork(work) {
   if (!work?.conversationId) return;
@@ -6467,15 +6419,6 @@ const miniature = setupMiniature({
   node,
   icon,
   mark: () => moodixMark()[0],
-  open: work => backToWork(work),
-  // Closed while it leads to the conversation set aside, without the history: that one goes with it,
-  // once the user said so (it cannot be opened again from anywhere).
-  // (21/12) La sienne parmi celles mises de côté ; jamais tant qu'un travail y continue (lostIfGone).
-  mayClose: work => asideMayGo([asideOf(work?.conversationId)].filter(Boolean)),
-  onClosed: work => {
-    const id = work?.conversationId;
-    if (!state.saveHistory && asideOf(id) && !workIn(id)) dropAside(id);
-  },
   // (0.6.478) Its list of the queue of the Studio, from any page: a line taken out, « Reprendre », « Vider la file »,
   // « Libérer le GPU »; the name of its conversation and a request that failed lead to the Studio of that conversation
   // (the failed one with its settings given back there).

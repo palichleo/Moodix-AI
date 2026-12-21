@@ -16430,12 +16430,9 @@ body:not([data-view='chat']) .chat-plan {
 }
 
 /* ------------------------------------------------------------------ the miniature of the chat (0.6.81) */
-/* While a work goes on and the user is elsewhere (work-miniature.mjs): at the bottom right of the
-   page, a small window of smoked glass, a message of the chat in small: the mark and « MOODIX », the
-   name of the conversation, the take in progress as the conversation shows it (its Flux, « VIDÉO ·
-   LTX 2.5 » and its percentage, an accent point and its stage, the fine line of progress). The whole
-   is one button, back to the conversation. Folded, a pill; in the foot of the Paramètres that pill,
-   without glass (no glass in glass). Nothing in it moves but the Flux and the line. */
+/* (0.6.81; 21/12, décision 14) The window of the queue « Générer ensuite » of the Studio (work-miniature.mjs), at the
+   left of the ball, a small window of smoked glass. Folded, a pill; in the foot of the Paramètres that pill, without
+   glass (no glass in glass). */
 .work-mini {
   --mini-width: 232px;
   --mini-edge: 16px;
@@ -16454,41 +16451,6 @@ body:not([data-view='chat']) .chat-plan {
   color: var(--text-1);
   font-family: var(--font-ui);
 }
-.work-mini-back {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 0;
-  margin: 0;
-  padding: 10px 12px 12px;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.work-mini-back:hover {
-  background: rgba(238, 232, 222, 0.04);
-}
-.work-mini-back:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
-}
-.work-mini-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  height: 22px;
-  /* Room for the chevron at its right, and for the × once the work is over. */
-  padding-right: 30px;
-}
-.work-mini:has(> .work-mini-close:not([hidden])) .work-mini-head {
-  padding-right: 58px;
-}
 .work-mini-mark {
   display: grid;
   flex: none;
@@ -16499,139 +16461,10 @@ body:not([data-view='chat']) .chat-plan {
   width: 15px;
   height: 15px;
 }
-.work-mini-title {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--text-1);
-  font: 400 13px/1.2 var(--font-ui);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.work-mini-frame {
-  position: relative;
-  z-index: 0;
-  display: block;
-  overflow: hidden;
-  aspect-ratio: 16 / 9;
-  background: #0e0e0d;
-}
-.work-mini:not(.has-take) .work-mini-frame {
-  display: none;
-}
-.work-mini-frame.has-flux > .live-preview {
-  visibility: hidden;
-}
-.work-mini-still {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-.work-mini-line {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-width: 0;
-}
-.work-mini:not(.has-take) .work-mini-line {
-  display: none;
-}
-.work-mini-kind {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--text-3);
-  font: 500 var(--size-label)/1.2 var(--font-ui);
-  letter-spacing: 0.25em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.work-mini-percent {
-  flex: none;
-  color: var(--text-1);
-  font: 400 var(--size-1)/1 var(--font-mono);
-}
-.work-mini-stage {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--text-2);
-  font: 400 13px/1.3 var(--font-ui);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.work-mini-stage::before {
-  content: '';
-  flex: none;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--accent);
-}
-/* Its words give way (an ellipsis), the time of the take stays whole at their right (0.6.93): how
-   long it has been in the making, then how long it took, as its card says it. */
-.work-mini-said {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.work-mini-time {
-  flex: none;
-  margin-left: auto;
-  color: var(--text-3);
-  font: 400 12px/1 var(--font-mono);
-}
-.work-mini-time:empty {
-  display: none;
-}
-.work-mini[data-phase='failed'] .work-mini-stage {
-  color: var(--alert, var(--danger));
-}
-.work-mini[data-phase='failed'] .work-mini-stage::before {
-  background: var(--alert, var(--danger));
-}
-.work-mini:is([data-phase='stopped'], [data-phase='answered']) .work-mini-stage::before {
-  background: var(--text-3);
-}
-.work-mini-bar {
-  position: relative;
-  display: block;
-  height: 2px;
-  overflow: hidden;
-  background: rgba(255, 255, 255, 0.12);
-}
-.work-mini-fill {
-  position: absolute;
-  inset: 0;
-  background: var(--accent);
-  transform: scaleX(var(--mini-progress, 0));
-  transform-origin: left center;
-  transition: transform 0.7s linear;
-}
-/* Before a real fraction: a light that runs along it, as on the take in the conversation. */
-.work-mini-bar:not(.is-determinate) .work-mini-fill {
-  right: auto;
-  width: 30%;
-  background: linear-gradient(90deg, transparent, var(--accent), transparent);
-  transform: none;
-  animation: work-mini-wait 1.6s ease-in-out infinite;
-}
-@keyframes work-mini-wait {
-  from {
-    translate: -100% 0;
-  }
-  to {
-    translate: 340% 0;
-  }
-}
-.work-mini-fold,
-.work-mini-close {
+.work-mini-fold {
   position: absolute;
   top: 8px;
+  right: 8px;
   display: grid;
   place-items: center;
   width: 26px;
@@ -16643,64 +16476,21 @@ body:not([data-view='chat']) .chat-plan {
   color: var(--text-3);
   cursor: pointer;
 }
-.work-mini-fold {
-  right: 8px;
-}
-.work-mini-close {
-  right: 36px;
-}
-.work-mini-fold:is(:hover, :focus-visible),
-.work-mini-close:is(:hover, :focus-visible) {
+.work-mini-fold:is(:hover, :focus-visible) {
   outline: none;
   background: rgba(238, 232, 222, 0.08);
   color: var(--text-1);
 }
-.work-mini-fold svg,
-.work-mini-close svg {
-  width: 14px;
-  height: 14px;
-}
 /* The chevron (›) points down to fold it, up to open it again. */
 .work-mini-fold svg {
+  width: 14px;
+  height: 14px;
   transform: rotate(90deg);
 }
 .work-mini.is-folded .work-mini-fold svg {
   transform: rotate(-90deg);
 }
-/* The pill (folded, or in the foot of the Paramètres): the take small at its left, its kind, its
-   percentage and its line beside it; the words of Moodix alone when there is no take. */
-.work-mini:is(.is-folded, .is-foot) .work-mini-back {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  grid-template-areas:
-    'frame line'
-    'frame bar';
-  align-items: center;
-  column-gap: 10px;
-  row-gap: 6px;
-  min-height: 44px;
-  padding: 8px 64px 8px 8px;
-}
-.work-mini:is(.is-folded, .is-foot) .work-mini-head {
-  display: none;
-}
-.work-mini:is(.is-folded, .is-foot) .work-mini-frame {
-  grid-area: frame;
-  width: 48px;
-}
-.work-mini:is(.is-folded, .is-foot) .work-mini-line {
-  grid-area: line;
-}
-.work-mini:is(.is-folded, .is-foot) .work-mini-bar {
-  grid-area: bar;
-}
-.work-mini:is(.is-folded, .is-foot).has-take .work-mini-stage {
-  display: none;
-}
-.work-mini:is(.is-folded, .is-foot):not(.has-take) .work-mini-stage {
-  grid-area: line;
-}
-.work-mini.is-folded :is(.work-mini-fold, .work-mini-close) {
+.work-mini.is-folded .work-mini-fold {
   top: 50%;
   translate: 0 -50%;
 }
@@ -16716,10 +16506,7 @@ body:not([data-view='chat']) .chat-plan {
   background: transparent;
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.08);
 }
-.work-mini.is-foot .work-mini-back {
-  padding-right: 12px;
-}
-.work-mini.is-foot :is(.work-mini-fold, .work-mini-close) {
+.work-mini.is-foot .work-mini-fold {
   display: none;
 }
 /* The Pellicule scrolls under it: its last row can come out from under it. (0.6.478) However tall it is with its
@@ -21667,17 +21454,14 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   height: 14px;
 }
 /* ------------------------------------------------------------------ the queue in the window at the bottom right */
-/* (0.6.478, variante A of claude_design/maquette-file-bas-droite) The miniature is the place of the queue: under the
-   take in progress, what waits, in its order, a line per request (work-miniature.mjs); the Sortie keeps the take
-   under way and the takes made. The window never taller than the page (under the top bar, 16 px from its foot): the
-   list scrolls in it, never the page. Nothing in it moves but the Flux and the line of the take. */
+/* (0.6.478, variante A of claude_design/maquette-file-bas-droite) The miniature is the place of the queue: what
+   waits, in its order, a line per request (work-miniature.mjs); the Sortie keeps the take under way and the takes
+   made. The window never taller than the page (under the top bar, 16 px from its foot): the
+   list scrolls in it, never the page. */
 .work-mini {
   display: flex;
   flex-direction: column;
   max-height: calc(100vh - 88px);
-}
-.work-mini-back {
-  flex: none;
 }
 /* Where the window has no more room (the page too low, the Studio at 1168 × 788), the list scrolls as one, never each
    of its groups cut to a sliver. */
@@ -21689,7 +21473,6 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-.work-mini.has-now:not(.is-folded, .is-foot) .work-mini-file,
 .work-mini-queue + .work-mini-queue {
   border-top: 1px solid rgba(238, 232, 222, 0.08);
 }
@@ -21700,11 +21483,11 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   padding: 8px 6px 6px;
 }
 /* The list alone: its first line leaves the chevron its place. */
-.work-mini:not(.has-now) .work-mini-queue:first-child > :first-child {
+.work-mini-queue:first-child > :first-child {
   margin-right: 28px;
 }
-/* The name of its conversation, when the take above is another one (or there is none): the Éclipse and the name, a
-   button back to its Studio, as the head of the take. */
+/* The name of its conversation, when its Chat or its Studio is not on screen: the Éclipse and the name, a button back
+   to its Studio. */
 .work-mini-queue-back {
   display: flex;
   flex: none;
@@ -21991,33 +21774,16 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   background: rgba(238, 232, 222, 0.06);
   color: var(--text-1);
 }
-/* Folded (and in the foot of the Paramètres), the pill: what waits beside the percentage (« 3 en attente »), or
-   under the words of Moodix (« 3 en pause »); the list alone, its first title alone (44 px, as the pill). */
-.work-mini .work-mini-kind.is-count {
-  color: var(--text-2);
-  font: 400 12px/1.2 var(--font-ui);
-  letter-spacing: 0;
-  text-transform: none;
-}
-.work-mini .work-mini-kind.is-count.is-paused {
-  color: var(--warning);
-}
-.work-mini:is(.is-folded, .is-foot).has-count:not(.has-take) .work-mini-line {
-  display: flex;
-  grid-area: bar;
-}
-.work-mini:is(.is-folded, .is-foot).has-now .work-mini-file {
-  display: none;
-}
-.work-mini:is(.is-folded, .is-foot):not(.has-now) .work-mini-queue {
+/* Folded (and in the foot of the Paramètres), the pill: the list alone, its first title alone (44 px). */
+.work-mini:is(.is-folded, .is-foot) .work-mini-queue {
   padding: 9px 6px;
 }
-.work-mini:is(.is-folded, .is-foot):not(.has-now) .work-mini-queue-head {
+.work-mini:is(.is-folded, .is-foot) .work-mini-queue-head {
   min-height: 26px;
 }
-.work-mini:is(.is-folded, .is-foot):not(.has-now) .work-mini-queue:not(:first-child),
-.work-mini:is(.is-folded, .is-foot):not(.has-now) .work-mini-queue > :not(.work-mini-queue-head),
-.work-mini:is(.is-folded, .is-foot):not(.has-now) .work-mini-queue-head ~ .work-mini-queue-head {
+.work-mini:is(.is-folded, .is-foot) .work-mini-queue:not(:first-child),
+.work-mini:is(.is-folded, .is-foot) .work-mini-queue > :not(.work-mini-queue-head),
+.work-mini:is(.is-folded, .is-foot) .work-mini-queue-head ~ .work-mini-queue-head {
   display: none;
 }
 /* In a Chat of 1168 px, its pill over the input, 12 px above it: in its corner, it covered the end of the input and
@@ -22026,7 +21792,7 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   bottom: var(--work-mini-raise);
 }
 /* (0.6.505) Risen over the welcome of a new conversation too (app.js, raisedOver): opened, never above the foot of the
-   top bar (72 px); its list scrolls in it, and with a take above it the window does. Opened over the input alone, it
+   top bar (72 px); its list scrolls in it. Opened over the input alone, it
    covered the end of « Racontez-moi votre idée. » (1168 × 788). */
 .work-mini.is-raised {
   max-height: calc(100vh - var(--work-mini-raise) - 72px);
@@ -27000,8 +26766,7 @@ body
     :is(.room, .room-dither, .grain-preview, [class*='globe'], [class*='orbit'], [class*='-ring']) *,
     .studio-enrich-go,
     .studio-progress,
-    .bobine-line-writing,
-    .work-mini-stage
+    .bobine-line-writing
   )::before,
 body
   *:not(
@@ -27009,8 +26774,7 @@ body
     :is(.room, .room-dither, .grain-preview, [class*='globe'], [class*='orbit'], [class*='-ring']) *,
     .studio-enrich-go,
     .studio-progress,
-    .bobine-line-writing,
-    .work-mini-stage
+    .bobine-line-writing
   )::after {
   border-radius: var(--scope-r) !important;
 }
@@ -28687,6 +28451,23 @@ body:not([data-view='studio'], [data-view='library'], [data-take]) #top #top-age
 .agent-ask-title {
   flex: none;
   color: #cfccc6;
+  font-size: 13px;
+}
+/* (21/12) Le nom du sous-agent qui demande, avant le titre : coupé quand il est long, entier dans sa bulle
+   (accords.mjs, wholeWhenCut). */
+.agent-ask-who {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 240px;
+  overflow: hidden;
+  color: #ecebe8;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agent-ask-dot {
+  flex: none;
+  color: #8f8b84;
   font-size: 13px;
 }
 .agent-ask-place {

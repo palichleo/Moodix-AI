@@ -11122,7 +11122,7 @@ export function setupStudio({
   }
   /**
    * The Studio held by a work of another conversation (0.6.81), in place of its blocks: what holds it,
-   * and the way back (the miniature). It is this conversation's again at the end of that work.
+   * and the way back ((21/12) its tab). It is this conversation's again at the end of that work.
    */
   function awayPanel() {
     const panel = node('div', 'studio-away'),
@@ -11148,7 +11148,8 @@ export function setupStudio({
             ? `L’image d’un personnage attend votre avis dans le Studio de ${name}.`
             : `Une proposition de Moodix AI attend votre accord dans le Studio de ${name}.`,
       ),
-      node('p', 'studio-away-hint', `La miniature, en bas à droite, vous ramène à ${name}.`),
+      // (21/12) Plus de miniature : l'onglet de la conversation y ramène.
+      node('p', 'studio-away-hint', `L’onglet de ${name} vous y ramène.`),
     );
     return panel;
   }

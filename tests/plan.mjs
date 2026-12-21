@@ -122,6 +122,46 @@ test('une liste vidée par le modèle retire le plan', () => {
   assert.equal(panneau.element.hidden, true);
 });
 
+test('(21/12) deux conversations répondent chacune avec son plan : seul celui de la conversation à l’écran est dessiné', () => {
+  let ecran = 'c1';
+  const { panneau } = monter({ montree: talkId => talkId === ecran });
+  const AUTRE = [{ texte: 'Lancer les essais', etat: 'en-cours' }];
+  panneau.montrer({ tourId: 't1', talkId: 'c1', taches: PLAN });
+  // Le plan de l'autre conversation arrive, puis avance : le cadre à l'écran n'est pas redessiné.
+  const dessinees = panneau.element.children;
+  panneau.montrer({ tourId: 't2', talkId: 'c2', taches: AUTRE });
+  panneau.montrer({ tourId: 't2', talkId: 'c2', taches: [{ ...AUTRE[0], etat: 'faite' }] });
+  assert.equal(panneau.element.children, dessinees);
+  assert.equal(lignes(panneau).length, 3);
+  assert.deepEqual(
+    panneau.plans().map(plan => plan.tourId),
+    ['t1', 't2'],
+  );
+  // L'autre conversation à l'écran : son plan à elle, où il en est.
+  ecran = 'c2';
+  panneau.suivre();
+  assert.equal(panneau.element.hidden, false);
+  assert.deepEqual(lignes(panneau), [['faite', 'Lancer les essais']]);
+  // Une conversation sans plan : rien.
+  ecran = 'c3';
+  panneau.suivre();
+  assert.equal(panneau.element.hidden, true);
+  // La fin d'une réponse laisse le plan de l'autre.
+  panneau.retirer('t2');
+  ecran = 'c2';
+  panneau.suivre();
+  assert.equal(panneau.element.hidden, true);
+  ecran = 'c1';
+  panneau.suivre();
+  assert.equal(panneau.element.hidden, false);
+  assert.equal(lignes(panneau).length, 3);
+  // Retirer sans réponse : tous s'en vont.
+  panneau.montrer({ tourId: 't3', talkId: 'c2', taches: AUTRE });
+  panneau.retirer();
+  assert.deepEqual(panneau.plans(), []);
+  assert.equal(panneau.element.hidden, true);
+});
+
 test('le plan suit la conversation à l’écran, et se met de côté quand la place manque', () => {
   let ecran = 'c1';
   const { panneau } = monter({ montree: talkId => talkId === ecran });
