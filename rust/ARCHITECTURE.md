@@ -328,7 +328,14 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   canal de la réponse principale (`DemandeDAccord`) : posées dans sa zone, une à la fois, avec son nom (`qui`),
   répondues comme les autres ; `explore` refuse avant. Clé de cache : aucune n'est envoyée (Claude : `cache_control`
   sans clé ; les autres, rien), chaque sous-agent a son propre début de conversation. Après un redémarrage, rien
-  n'est relancé : sous-agents et réponse principale finissent interrompus, comme tout tour.
+  n'est relancé : sous-agents et réponse principale finissent interrompus, comme tout tour. Un sous-agent écrit en
+  route à la conversation principale par `send_message` (texte de Moodix) : dit aussitôt sur le fil du tour principal
+  (`message-du-sous-agent` : `qui`, `conversation`, `texte`) et rendu avec son rapport (`<task_messages>`). Vous
+  écrivez à un sous-agent qui travaille : son message attend dans sa boîte et part avant sa réponse suivante ; à un
+  sous-agent fini : refusé (`sous-agent-fini`), la conversation principale le reprend par `task_id`. Chaque sous-agent
+  qui démarre est annoncé sur le fil du tour principal (`sous-agent` : `appel`, `conversation`, `nom`, `genre`) : la
+  page dessine son bloc et suit son tour par sa conversation ; `GET /api/sous-agents?conversation=` rend
+  `{sousAgents: [{conversationId, appel, tour}]}` pour une page rechargée.
 
 Ce que l'étape 6 a décidé en le codant (`moodix-boucle`, `routes/tours.rs`) :
 - `POST /api/tours` reçoit `{conversationId, project, message, copies, screen, lookedBefore, inStudio, thinking,

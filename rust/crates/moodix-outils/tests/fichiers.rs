@@ -90,6 +90,7 @@ async fn appeler_avec(boite: &Boite, nom: &str, arguments: Value, accord: &dyn A
         accord,
         annulation: &annulation,
         lanceur: None,
+        messager: None,
     };
     let sortie = boite.appeler(nom, &arguments.to_string(), &contexte).await.unwrap();
     let texte = match sortie.rendu {
@@ -254,6 +255,7 @@ async fn une_image_lue_est_montree_au_modele_quand_il_voit_les_images() {
         accord: &Refus,
         annulation: &annulation,
         lanceur: None,
+        messager: None,
     };
     let sortie = b
         .appeler("read", r#"{"path":"photos/chat.png"}"#, &contexte)
@@ -307,6 +309,7 @@ async fn une_vraie_image_passe_par_la_copie_reduite_que_moodix_fait_deja() {
         accord: &Refus,
         annulation: &annulation,
         lanceur: None,
+        messager: None,
     };
     let sortie = b.appeler("read", r#"{"path":"point.png"}"#, &contexte).await.unwrap();
     let Rendu::Image { adresse, texte } = sortie.rendu else {
@@ -659,6 +662,7 @@ async fn un_arret_pendant_une_recherche_l_arrete_et_n_est_pas_rendu_au_modele() 
         accord: &Refus,
         annulation: &annulation,
         lanceur: None,
+        messager: None,
     };
     for (nom, arguments) in [
         ("grep", r#"{"pattern":"x"}"#),
@@ -686,6 +690,7 @@ async fn un_appel_mal_forme_revient_au_modele_avec_sa_raison_exacte() {
         accord: &Refus,
         annulation: &annulation,
         lanceur: None,
+        messager: None,
     };
     let coupe = b.appeler("read", "{\"path\": \"a.txt\"", &contexte).await.unwrap();
     let Rendu::Texte(coupe) = coupe.rendu else {

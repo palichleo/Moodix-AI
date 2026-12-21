@@ -562,6 +562,7 @@ codes! {
     // Un message en attente (la boîte d'arrivée) : déjà parti au modèle, ou retiré.
     ArriveeDejaPartie => "arrivee-deja-partie", 409;
     ArriveeInvalide => "arrivee-invalide", 400;
+    SousAgentFini => "sous-agent-fini", 409;
     // La table des modèles, les choix de l'utilisateur et le garde-fou (lib/model-*.mjs).
     AgentUsageInconnu => "agent-usage-inconnu", 400;
     AgentModeleInconnu => "agent-modele-inconnu", 404;
@@ -608,6 +609,8 @@ codes! {
     CompactionEtape => "compaction-etape", 200;
     // L'étape d'une réponse qui attend qu'une création rende la carte de son modèle de chat.
     BoucleAttendCreation => "boucle-attend-creation", 200;
+    // L'étape d'une réponse qui attend sa place derrière celle d'une autre conversation (ou d'un autre sous-agent).
+    BoucleAttendSonTour => "boucle-attend-son-tour", 200;
     CompactionLectures => "compaction-lectures", 200;
     CompactionImages => "compaction-images", 200;
     CompactionResultats => "compaction-resultats", 200;

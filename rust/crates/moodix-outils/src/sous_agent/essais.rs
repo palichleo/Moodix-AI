@@ -48,14 +48,19 @@ fn un_appel_mal_forme_rend_l_erreur_exacte() {
 #[test]
 fn le_resultat_a_la_forme_d_opencode() {
     assert_eq!(
-        rendu("c1", &Fin::Fini("Tout passe.".into())),
+        rendu("c1", &Fin::Fini("Tout passe.".into()), &[]),
         "<task id=\"c1\" state=\"completed\">\n<task_result>\nTout passe.\n</task_result>\n</task>"
     );
     assert_eq!(
-        rendu("c1", &Fin::Echec("Le modèle n'est pas prêt.".into())),
+        rendu("c1", &Fin::Echec("Le modèle n'est pas prêt.".into()), &[]),
         "<task id=\"c1\" state=\"error\">\n<task_error>\nLe modèle n'est pas prêt.\n</task_error>\n</task>"
     );
-    assert!(rendu("c1", &Fin::Arrete).contains("The user stopped this subagent."));
+    assert!(rendu("c1", &Fin::Arrete, &[]).contains("The user stopped this subagent."));
+    // Les messages écrits en route viennent d'abord, dans l'ordre.
+    assert_eq!(
+        rendu("c1", &Fin::Fini("Fini.".into()), &["Un.".into(), "Deux.".into()]),
+        "<task id=\"c1\" state=\"completed\">\n<task_messages>\nUn.\n\nDeux.\n</task_messages>\n<task_result>\nFini.\n</task_result>\n</task>"
+    );
 }
 
 #[test]
@@ -96,6 +101,7 @@ async fn sans_lanceur_un_sous_agent_ne_lance_rien() {
         accord: &crate::accord::Refus,
         annulation: &annulation,
         lanceur: None,
+        messager: None,
     };
     let rendu = outil
         .executer(

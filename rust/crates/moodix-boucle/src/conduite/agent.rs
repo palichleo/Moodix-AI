@@ -108,10 +108,20 @@ impl Conduite {
                 .famille
                 .is_none()
                 .then(|| self.lanceur(&id, &envoi, &fin_des_appels, prelances.remove(&id)));
+            // Un sous-agent écrit à la conversation principale (`send_message`).
+            let messager = self
+                .famille
+                .clone()
+                .map(|famille| super::sous_agents::MessagerDuSousAgent {
+                    services: self.services.clone(),
+                    famille,
+                    conversation: self.vivant.conversation.clone(),
+                });
             let contexte = Contexte {
                 accord: &accord,
                 annulation: &annulation,
                 lanceur: lanceur.as_ref().map(|l| l as &dyn moodix_outils::sous_agent::Lanceur),
+                messager: messager.as_ref().map(|m| m as &dyn moodix_outils::sous_agent::Messager),
             };
             let fait = {
                 let en_cours = boite.appeler(outil, ecrit, &contexte);
@@ -198,6 +208,7 @@ impl Conduite {
             vivants: self.vivants.clone(),
             suivis: self.suivis.clone(),
             conversation: self.vivant.conversation.clone(),
+            tour: self.vivant.id.clone(),
             projet: self.projet.clone(),
             demande: self.donnees().demande,
             historique: self.historique,

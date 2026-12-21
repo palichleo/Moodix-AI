@@ -2345,7 +2345,7 @@ async fn un_sous_agent_explore_travaille_puis_son_rapport_revient_dans_la_meme_r
     assert_eq!(recus.len(), 4);
     // La conversation principale a l'outil ; le sous-agent, ceux de son genre seulement, jamais de création.
     assert!(outils_de(&monde, 0).iter().any(|o| o == "task"));
-    assert_eq!(outils_de(&monde, 1), ["read", "glob", "grep", "shell"]);
+    assert_eq!(outils_de(&monde, 1), ["read", "glob", "grep", "shell", "send_message"]);
     let premier = recus[1]["messages"]
         .as_array()
         .unwrap()
@@ -2522,4 +2522,85 @@ async fn l_accord_d_un_sous_agent_se_demande_dans_la_conversation_principale_ave
     let fini = attendre_l_etat(&monde.boucle, &tour, "fini").await;
     assert_eq!(fini["texte"], "Le sous-agent a écrit fait.txt.");
     assert!(monde.workspace.path().join("fait.txt").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn un_sous_agent_ecrit_en_route_et_son_message_vient_avec_son_rapport() {
+    let monde = monde(vec![
+        task("explore", "Cherche."),
+        vec![
+            appels(&[("send_message", json!({"message": "J'ai trouvé un export en double."}))]),
+            fin("tool_calls"),
+        ],
+        vec![texte("Fini."), fin("stop")],
+        vec![texte("Noté."), fin("stop")],
+    ]);
+    un_tour(&monde, "Cherche les exports.").await;
+    let rapport = resultats_relus(&monde, 3).pop().unwrap();
+    assert!(
+        rapport.contains("<task_messages>\nJ'ai trouvé un export en double.\n</task_messages>\n<task_result>\nFini."),
+        "{rapport}"
+    );
+    // Montré aussitôt dans la conversation principale, avec son nom.
+    let mut suite = monde.services.fil.suivre(Some(0));
+    let mut vu = None;
+    while let Ok(moodix_core::evenements::Recu::Evenement(evenement)) =
+        tokio::time::timeout(Duration::from_millis(50), suite.prochain()).await
+    {
+        if evenement.donnees["quoi"] == "message-du-sous-agent" {
+            vu = Some(evenement.donnees.clone());
+        }
+    }
+    let vu = vu.expect("le message est dit sur le fil");
+    assert_eq!(vu["conversationId"], CONVERSATION);
+    assert_eq!(vu["qui"], "Trouver les exports");
+    assert_eq!(vu["texte"], "J'ai trouvé un export en double.");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn un_message_a_un_sous_agent_qui_a_fini_est_refuse_clairement() {
+    let monde = monde(vec![
+        task("explore", "Cherche."),
+        vec![texte("Fini."), fin("stop")],
+        vec![texte("Noté."), fin("stop")],
+    ]);
+    un_tour(&monde, "Cherche.").await;
+    let enfant = sous_agents(&monde).await.pop().unwrap();
+    let refus = monde
+        .boucle
+        .commencer(nouveau_dans(&enfant, "Continue."))
+        .await
+        .unwrap_err();
+    assert_eq!(refus.code, moodix_core::Code::SousAgentFini);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn un_sous_agent_qui_demarre_est_annonce_et_se_retrouve_apres_un_rechargement() {
+    let monde = monde(vec![
+        task("explore", "Cherche."),
+        vec![texte("Fini."), fin("stop")],
+        vec![texte("Noté."), fin("stop")],
+    ]);
+    un_tour(&monde, "Cherche.").await;
+    let enfant = sous_agents(&monde).await.pop().unwrap();
+    let mut suite = monde.services.fil.suivre(Some(0));
+    let mut annonce = None;
+    while let Ok(moodix_core::evenements::Recu::Evenement(evenement)) =
+        tokio::time::timeout(Duration::from_millis(50), suite.prochain()).await
+    {
+        if evenement.donnees["quoi"] == "sous-agent" {
+            annonce = Some(evenement.donnees.clone());
+        }
+    }
+    let annonce = annonce.expect("annoncé sur le fil de la conversation principale");
+    assert_eq!(annonce["conversationId"], CONVERSATION);
+    assert_eq!(annonce["conversation"], enfant.as_str());
+    assert_eq!(annonce["nom"], "Trouver les exports");
+    assert_eq!(annonce["genre"], "explore");
+    let appel = annonce["appel"].as_str().unwrap().to_string();
+    let liste = monde.boucle.sous_agents(CONVERSATION).await.unwrap();
+    assert_eq!(
+        liste,
+        json!({"sousAgents": [{"conversationId": enfant, "appel": appel, "tour": null}]})
+    );
 }

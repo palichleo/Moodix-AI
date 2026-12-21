@@ -43,6 +43,7 @@ pub fn routes() -> Router<Etat> {
     Router::new()
         .route("/api/tours", route_post(commencer).get(de_la_conversation))
         .route("/api/tours/{id}", route_get(lire))
+        .route("/api/sous-agents", route_get(sous_agents))
         .route("/api/tours/{id}/arreter", route_post(arreter))
         .route("/api/tours/{id}/reponse", route_post(repondre))
         .route("/api/chat", route_post(chat))
@@ -654,6 +655,12 @@ async fn de_la_conversation(State(etat): State<Etat>, Query(question): Query<Has
     let conversation = uuid_de(question.get("conversation").map(|c| json!(c)).as_ref())?;
     let tour = etat.boucle().de_la_conversation(&conversation).await;
     Ok(json(StatusCode::OK, &json!({ "tour": tour })))
+}
+
+/// Les sous-agents de la conversation `?conversation=` (une page rechargée redessine leurs blocs).
+async fn sous_agents(State(etat): State<Etat>, Query(question): Query<HashMap<String, String>>) -> Resultat {
+    let conversation = uuid_de(question.get("conversation").map(|c| json!(c)).as_ref())?;
+    Ok(json(StatusCode::OK, &etat.boucle().sous_agents(&conversation).await?))
 }
 
 async fn lire(State(etat): State<Etat>, Path(id): Path<String>) -> Resultat {

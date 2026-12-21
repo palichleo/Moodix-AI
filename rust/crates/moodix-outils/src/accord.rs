@@ -78,6 +78,8 @@ pub struct Contexte<'a> {
     pub annulation: &'a Annulation,
     /// Qui lance les sous-agents (`sous_agent`) : la boucle, pour la conversation principale seulement.
     pub lanceur: Option<&'a dyn crate::sous_agent::Lanceur>,
+    /// Où va le message d'un sous-agent (`sous_agent::Message`) : la boucle, pour un sous-agent seulement.
+    pub messager: Option<&'a dyn crate::sous_agent::Messager>,
 }
 
 impl Contexte<'_> {

@@ -21,6 +21,10 @@ pub const DEBUT: &str = "You are a subagent spawned by another session.\n";
 const DESCRIPTION: &str = include_str!("sous_agent/task.txt");
 /// Les consignes du genre `explore`, celles d'OpenCode.
 pub const CONSIGNES_EXPLORE: &str = include_str!("sous_agent/explore.txt");
+/// L'outil d'un sous-agent pour écrire à la conversation qui l'a lancé, sans s'arrêter.
+pub const MESSAGE: &str = "send_message";
+/// Un message d'un sous-agent, au plus (en caractères).
+const MESSAGE_MAX: usize = 2_000;
 /// Le nom montré d'un sous-agent, au plus (en caractères).
 const NOM_MAX: usize = 120;
 
@@ -65,8 +69,8 @@ impl Genre {
     /// lance de sous-agent : une seule profondeur).
     pub fn outils(self) -> &'static [&'static str] {
         match self {
-            Genre::Explore => &["read", "glob", "grep", "shell"],
-            Genre::General => &["read", "glob", "grep", "edit", "write", "shell", "todowrite"],
+            Genre::Explore => &["read", "glob", "grep", "shell", MESSAGE],
+            Genre::General => &["read", "glob", "grep", "edit", "write", "shell", "todowrite", MESSAGE],
         }
     }
 }
@@ -93,14 +97,90 @@ pub enum Fin {
     Arrete,
 }
 
-/// Le résultat que le modèle lit, au format d'OpenCode : `<task id="…" state="…"><task_result>…</task_result></task>`.
-pub fn rendu(id: &str, fin: &Fin) -> String {
+/// Le résultat que le modèle lit, au format d'OpenCode : `<task id="…" state="…"><task_result>…</task_result></task>`,
+/// précédé des messages que le sous-agent a écrits en route (`<task_messages>`), dans l'ordre.
+pub fn rendu(id: &str, fin: &Fin, messages: &[String]) -> String {
     let (etat, balise, texte) = match fin {
         Fin::Fini(texte) => ("completed", "task_result", texte.as_str()),
         Fin::Echec(erreur) => ("error", "task_error", erreur.as_str()),
         Fin::Arrete => ("error", "task_error", "The user stopped this subagent."),
     };
-    format!("<task id=\"{id}\" state=\"{etat}\">\n<{balise}>\n{texte}\n</{balise}>\n</task>")
+    let ecrits = if messages.is_empty() {
+        String::new()
+    } else {
+        format!("<task_messages>\n{}\n</task_messages>\n", messages.join("\n\n"))
+    };
+    format!("<task id=\"{id}\" state=\"{etat}\">\n{ecrits}<{balise}>\n{texte}\n</{balise}>\n</task>")
+}
+
+/// Où va le message d'un sous-agent : la boucle le montre aussitôt dans la conversation principale et le garde pour
+/// son rapport.
+pub trait Messager: Send + Sync {
+    fn envoyer(&self, texte: &str);
+}
+
+/// L'outil d'un sous-agent pour écrire à la conversation qui l'a lancé, sans s'arrêter.
+pub struct Message {
+    spec: Spec,
+}
+
+impl Message {
+    pub fn new() -> Self {
+        Message {
+            spec: Spec {
+                nom: MESSAGE.into(),
+                description: "Send a short message to the agent that launched you, without stopping your work. The user sees it at once, and that agent reads it together with your final report. Use it only for something it should know before you finish: an important finding, a problem, a change of plan. Your final answer is still your report.".into(),
+                parametres: json!({
+                    "type": "object",
+                    "properties": {
+                        "message": {"type": "string", "description": "The message, in a few sentences."},
+                    },
+                    "required": ["message"],
+                    "additionalProperties": false,
+                }),
+            },
+        }
+    }
+}
+
+impl Default for Message {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Outil for Message {
+    fn spec(&self) -> &Spec {
+        &self.spec
+    }
+
+    fn decrire(&self, arguments: &Value) -> String {
+        arguments
+            .get("message")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .chars()
+            .take(80)
+            .collect()
+    }
+
+    fn executer<'a>(&'a self, arguments: &'a Value, contexte: &'a Contexte<'a>) -> BoxFuture<'a, Result<Rendu, Echec>> {
+        Box::pin(async move {
+            let texte = arguments
+                .get("message")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .unwrap_or_default();
+            if texte.is_empty() {
+                return Err(Echec::new("message must be a non-empty text"));
+            }
+            let messager = contexte
+                .messager
+                .ok_or_else(|| Echec::new("Only a subagent can send a message to the agent that launched it."))?;
+            messager.envoyer(&texte.chars().take(MESSAGE_MAX).collect::<String>());
+            Ok(Rendu::Texte("Message sent. Continue your task.".into()))
+        })
+    }
 }
 
 /// Qui lance et attend les sous-agents : la boucle, pour la conversation principale seulement, un par appel (il sait

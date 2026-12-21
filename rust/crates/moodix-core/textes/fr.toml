@@ -454,6 +454,7 @@
 "capacites-toutes-eteintes" = "Gardez au moins une capacité allumée : Création ou Agent."
 "arrivee-deja-partie" = "Ce message est déjà parti à Moodix AI."
 "arrivee-invalide" = "Ce message en attente est vide."
+"sous-agent-fini" = "Ce sous-agent a fini. Écrivez à la conversation principale : Moodix AI peut le reprendre."
 "agent-usage-inconnu" = "Usage inconnu."
 "agent-modele-inconnu" = "Modèle inconnu."
 "agent-mots-trop-longs" = "Le texte tient en {max} caractères."
@@ -500,6 +501,7 @@
 # retiré, ce qu'il a gardé et, pour un résumé, ses rubriques.
 "compaction-etape" = "{avant} → {apres}"
 "boucle-attend-creation" = "la fin de la création"
+"boucle-attend-son-tour" = "son tour"
 "compaction-lectures" = "{n} lecture{s} déjà relue{s}"
 "compaction-images" = "{n} image{s} déjà vue{s}"
 "compaction-resultats" = "{n} ancien{s} résultat{s} d’outils"

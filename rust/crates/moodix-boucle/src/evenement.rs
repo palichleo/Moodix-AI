@@ -56,6 +56,20 @@ pub enum EvenementTour {
     Complet {},
     /// Des messages écrits pendant la réponse partent au modèle (la boîte d'arrivée) : la page les montre à la suite.
     Livres { arrivees: Vec<Value> },
+    /// Un sous-agent de cette réponse démarre : l'appel `task` qui l'a lancé, sa conversation (dont la page suit le tour),
+    /// son nom et son genre.
+    SousAgent {
+        appel: String,
+        conversation: String,
+        nom: String,
+        genre: String,
+    },
+    /// Un sous-agent de cette réponse écrit à la conversation principale (`send_message`) : la page le montre aussitôt.
+    MessageDuSousAgent {
+        qui: String,
+        conversation: String,
+        texte: String,
+    },
 }
 
 impl EvenementTour {

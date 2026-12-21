@@ -481,6 +481,18 @@ async fn commencer_dedans(
             .await?;
         return Ok(Commence::EnAttente(arrivee));
     }
+    // La conversation d'un sous-agent qui a fini ne repart pas seule (son genre et ses outils sont ceux que la
+    // conversation principale lui a donnés) : la principale peut le reprendre par `task_id`.
+    if famille.is_none() && !nouveau.regenerer {
+        let conversation = nouveau.conversation.clone();
+        let parente = services
+            .base
+            .faire(move |connexion| moodix_store::sous_agents::parente(connexion, &conversation))
+            .await?;
+        if parente.is_some() {
+            return Err(Probleme::new(Code::SousAgentFini));
+        }
+    }
     let id = uuid::Uuid::new_v4().to_string();
     let conversation = nouveau.conversation.clone();
     let historique = nouveau.historique;
@@ -1142,17 +1154,29 @@ impl Conduite {
             // Une création a pris la carte du modèle depuis le passage d'avant : la réponse attend qu'elle la rende.
             self.attendre_la_creation().await?;
             self.ecrire(EtatTour::Modele, None, false).await?;
-            // Sa place attendue derrière la réponse d'une autre conversation : « Arrêter » la quitte aussitôt.
-            let place = tokio::select! {
-                prise = self.services.file.prendre(
-                    moodix_core::file::Demande::new(
-                        moodix_core::file::Genre::ReponseChat,
-                        &self.services.modeles.lieux_d_une_reponse(),
-                        true,
-                    ),
-                    Politique::Attendre,
-                ) => prise.map_err(|_| Arret::Arrete)?,
-                () = annulation.annulee() => return Err(Arret::Arrete),
+            // Sa place attendue derrière la réponse d'une autre conversation : « Arrêter » la quitte aussitôt. Pas libre
+            // tout de suite, l'étape le dit (« Attend · son tour ») : la page le montre sur le bloc d'un sous-agent.
+            let lieux = self.services.modeles.lieux_d_une_reponse();
+            let demande_de_place =
+                || moodix_core::file::Demande::new(moodix_core::file::Genre::ReponseChat, &lieux, true);
+            let place = match self.services.file.prendre(demande_de_place(), Politique::SiLibre).await {
+                Ok(place) => place,
+                Err(_) => {
+                    self.vivant.etape_commence(
+                        Genre::Attend,
+                        &moodix_core::textes::texte(Code::BoucleAttendSonTour, &[]),
+                    );
+                    self.ecrire(EtatTour::Modele, None, false).await?;
+                    let file = self.services.file.clone();
+                    let prise = tokio::select! {
+                        prise = file.prendre(demande_de_place(), Politique::Attendre) => {
+                            prise.map_err(|_| Arret::Arrete)
+                        }
+                        () = annulation.annulee() => Err(Arret::Arrete),
+                    };
+                    self.vivant.etape_finie(None);
+                    prise?
+                }
             };
             // Sa place venue juste après une création qui a pris la carte : le modèle revient d'abord.
             self.modele_rendu().await?;
@@ -2121,6 +2145,30 @@ impl Boucle {
 
     async fn vivant(&self, id: &str) -> Option<Arc<Vivant>> {
         self.vivants.lock().await.iter().find(|v| v.id == id).cloned()
+    }
+
+    /// Les sous-agents d'une conversation : leur conversation, l'appel qui les a lancés, et leur tour s'il tourne.
+    pub async fn sous_agents(&self, conversation: &str) -> Result<Value, Probleme> {
+        let parent = conversation.to_string();
+        let enfants = self
+            .services
+            .base
+            .faire(move |connexion| {
+                moodix_store::sous_agents::enfants(connexion, &parent)?
+                    .into_iter()
+                    .map(|id| {
+                        let parente = moodix_store::sous_agents::parente(connexion, &id)?;
+                        Ok((id, parente.map(|p| p.appel).unwrap_or_default()))
+                    })
+                    .collect::<Result<Vec<_>, Probleme>>()
+            })
+            .await?;
+        let mut liste = Vec::with_capacity(enfants.len());
+        for (id, appel) in enfants {
+            let tour = self.de_la_conversation(&id).await;
+            liste.push(json!({ "conversationId": id, "appel": appel, "tour": tour }));
+        }
+        Ok(json!({ "sousAgents": liste }))
     }
 
     /// Le tour qui tourne dans une conversation, s'il y en a un.

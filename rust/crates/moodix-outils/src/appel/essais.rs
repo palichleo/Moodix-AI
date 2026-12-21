@@ -93,6 +93,7 @@ async fn appeler(boite: &Boite, nom: &str, arguments: Value, accord: &dyn Accord
         accord,
         annulation: &annulation,
         lanceur: None,
+        messager: None,
     };
     boite.appeler(nom, &arguments.to_string(), &contexte).await.unwrap()
 }
@@ -189,6 +190,7 @@ async fn un_arret_avant_l_appel_ou_pendant_l_attente_de_l_accord_n_est_pas_rendu
         accord: &Refus,
         annulation: &annulation,
         lanceur: None,
+        messager: None,
     };
     let arrete = boite
         .appeler("write", r#"{"path":"a.txt"}"#, &contexte)
@@ -202,6 +204,7 @@ async fn un_arret_avant_l_appel_ou_pendant_l_attente_de_l_accord_n_est_pas_rendu
         accord: &muet,
         annulation: &annulation,
         lanceur: None,
+        messager: None,
     };
     let arret = annulation.clone();
     let (fait, ()) = tokio::join!(

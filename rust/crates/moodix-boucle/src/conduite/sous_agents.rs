@@ -20,7 +20,7 @@ use crate::tour::DemandeDuTour;
 use moodix_core::Annulation;
 use moodix_outils::Boite;
 use moodix_outils::outil::Echec;
-use moodix_outils::sous_agent::{self, DEBUT, Demande, Fin, Genre, Lanceur, rendu};
+use moodix_outils::sous_agent::{self, DEBUT, Demande, Fin, Genre, Lanceur, Messager, rendu};
 
 /// Le temps entre deux regards sur un sous-agent qui travaille.
 const REGARD: Duration = Duration::from_millis(100);
@@ -38,6 +38,38 @@ pub struct Famille {
     pub reponses: Arc<Reponses>,
     /// Où passent ses demandes d'accord : la conversation principale les pose dans sa zone, avec son nom.
     pub accords: Option<mpsc::UnboundedSender<DemandeDAccord>>,
+    /// Les messages qu'il écrit en route (`send_message`), et le tour principal qui les montre aussitôt.
+    pub messages: Arc<std::sync::Mutex<Vec<String>>>,
+    pub tour_parent: String,
+}
+
+/// Le message d'un sous-agent : montré aussitôt dans la conversation principale (`message-du-sous-agent`), et gardé
+/// pour son rapport.
+pub struct MessagerDuSousAgent {
+    pub services: Arc<Services>,
+    pub famille: Famille,
+    /// Sa conversation à lui.
+    pub conversation: String,
+}
+
+impl Messager for MessagerDuSousAgent {
+    fn envoyer(&self, texte: &str) {
+        self.famille
+            .messages
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(texte.to_string());
+        crate::evenement::publier(
+            &self.services.fil,
+            &self.famille.tour_parent,
+            &self.famille.parent,
+            &crate::evenement::EvenementTour::MessageDuSousAgent {
+                qui: self.famille.nom.clone(),
+                conversation: self.conversation.clone(),
+                texte: texte.to_string(),
+            },
+        );
+    }
 }
 
 /// Arrête ce qui reste des sous-agents d'une réponse quand ses appels finissent, même en route.
@@ -55,7 +87,10 @@ pub fn boite_du_genre(boite: Boite, genre: Genre) -> Boite {
         Genre::Explore => format!("{}\n\n{}", boite.consignes(), sous_agent::CONSIGNES_EXPLORE),
         Genre::General => boite.consignes().to_string(),
     };
-    boite.seulement(genre.outils()).avec_consignes(consignes)
+    boite
+        .seulement(genre.outils())
+        .avec(Box::new(sous_agent::Message::new()))
+        .avec_consignes(consignes)
 }
 
 /// Le lanceur d'un appel `task` de la conversation principale.
@@ -69,6 +104,8 @@ pub struct LanceurDuTour {
     pub demande: DemandeDuTour,
     pub historique: bool,
     pub reponses: Arc<Reponses>,
+    /// Le tour de la conversation principale : il montre les messages de ses sous-agents.
+    pub tour: String,
     /// L'arrêt de la réponse principale : il arrête ses sous-agents ; et la fin de ses appels.
     pub annulation: Annulation,
     pub fin: Annulation,
@@ -135,7 +172,10 @@ impl Lanceur for LanceurDuTour {
                 nom: demande.description.clone(),
                 reponses: self.reponses.clone(),
                 accords: Some(self.accords.clone()),
+                messages: Arc::default(),
+                tour_parent: self.tour.clone(),
             };
+            let messages = famille.messages.clone();
             let commence = commencer_avec(
                 self.services.clone(),
                 nouveau,
@@ -146,7 +186,21 @@ impl Lanceur for LanceurDuTour {
             )
             .await;
             let vivant = match commence {
-                Ok(Commence::Tour(vivant)) => vivant,
+                Ok(Commence::Tour(vivant)) => {
+                    // La page de la conversation principale dessine son bloc et suit son tour.
+                    crate::evenement::publier(
+                        &self.services.fil,
+                        &self.tour,
+                        &self.conversation,
+                        &crate::evenement::EvenementTour::SousAgent {
+                            appel: self.appel.clone(),
+                            conversation: conversation.clone(),
+                            nom: demande.description.clone(),
+                            genre: demande.genre.nom().to_string(),
+                        },
+                    );
+                    vivant
+                }
                 Ok(Commence::EnAttente(_)) | Err(_) => {
                     return Err(Echec::new(format!(
                         "This subagent is still working: wait for its result before resuming it (task_id: {conversation})."
@@ -176,7 +230,11 @@ impl Lanceur for LanceurDuTour {
                         .to_string(),
                 ),
             };
-            Ok(rendu(&conversation, &fin))
+            let ecrits = messages
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone();
+            Ok(rendu(&conversation, &fin, &ecrits))
         })
     }
 }
