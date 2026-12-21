@@ -130,6 +130,8 @@ const state = {
   studio: null,
   // The end of the turn in progress: a message sent over a proposal of the Studio waits for it.
   turnEnded: Promise.resolve(),
+  // (21/12) Le registre des tours (beginTurn) : la réponse de Moodix AI en cours dans chaque conversation, par son id.
+  turns: new Map(),
 };
 const labels = {
   stopped: 'Moteur arrêté',
@@ -580,7 +582,8 @@ function persistConversation(conversationId = state.conversationId) {
   if (talk === state) rememberConversation(id);
   // A turn the server leads in it writes it, its message and its answer, its instructions and its project: this
   // page's copy, older, would take their place (a conversation left during the answer lost it).
-  if (state.serverTurns?.has(id)) return Promise.resolve(true);
+  // (21/12) Lu dans le registre des tours (answering), à la place de l'ancien state.serverTurns.
+  if (answering(id)) return Promise.resolve(true);
   const instructions = talk.conversationInstructions || '';
   talk.historyDirty = true;
   historyWrite = historyWrite.then(async () => {
@@ -4349,6 +4352,40 @@ function awayWork() {
   if (!job?.conversationId || shownHere(job.conversationId)) return null;
   return { conversationId: job.conversationId, studio: job.studio === true };
 }
+// (21/12) Le registre des tours : la réponse que Moodix AI écrit dans une conversation, une au plus par
+// conversation (le serveur en conduit plusieurs à la fois). Posé à côté de state.generating, state.controller,
+// state.waitingForModel et state.turnEnded, qui gardent leur sens d'avant pour tous leurs lecteurs : rien ne
+// change encore à l'écran.
+/**
+ * (21/12) Un tour commence dans la conversation `id` : son arrêt (`controller`, celui donné, sinon un nouveau),
+ * sa fin (`ended`, tenue par `finir`), le modèle attendu (`waitingForModel`). Rendu, pour être fini par endTurn.
+ */
+function beginTurn(id, controller = new AbortController()) {
+  let finir;
+  const ended = new Promise(resolve => (finir = resolve)),
+    tour = { controller, ended, finir, waitingForModel: false };
+  (state.turns ??= new Map()).set(id, tour);
+  return tour;
+}
+/** (21/12) Le tour `tour` de la conversation `id` (par défaut le sien) finit : sa fin tenue, il sort du registre. */
+function endTurn(id, tour = turnOf(id)) {
+  if (!tour) return;
+  tour.finir();
+  // Un tour plus récent de la même conversation reste.
+  if (state.turns?.get(id) === tour) state.turns.delete(id);
+}
+/** (21/12) Le tour en cours dans la conversation `id`, sinon null. */
+function turnOf(id) {
+  return (id && state.turns?.get(id)) || null;
+}
+/** (21/12) Moodix AI répond-il dans la conversation `id` (par défaut celle montrée) ? */
+function answering(id = state.conversationId) {
+  return Boolean(turnOf(id));
+}
+/** (21/12) Un tour en cours, dans n'importe quelle conversation. */
+function anyTurn() {
+  return Boolean(state.turns?.size);
+}
 /**
  * A work begins in the conversation on screen (or in `conversationId`, the Studio's). `title`: the
  * name it will have, for a conversation that has none yet (its first message).
@@ -4722,9 +4759,10 @@ async function sendMessage(event) {
   state.generating = true;
   // A conversation begun with this message is named after it in the miniature, as it will be.
   const work = beginWork('turn', talkId, state.messages.length ? '' : conversationTitle(text).slice(0, 120));
-  let endTurn;
+  // (21/12) Renommé (était `endTurn`) : endTurn est maintenant celui du registre des tours.
+  let resolveTurnEnded;
   state.turnEnded = new Promise(resolve => {
-    endTurn = resolve;
+    resolveTurnEnded = resolve;
   });
   turnActions();
   $('welcome').hidden = true;
@@ -4740,6 +4778,8 @@ async function sendMessage(event) {
   state.controller = new AbortController();
   state.stickToBottom = true;
   const signal = state.controller.signal;
+  // (21/12) Le tour de cette conversation dans le registre, posé où l'était state.serverTurns (plus bas).
+  let tour = null;
   contextMeter.pause();
   resizePrompt();
   notice('');
@@ -4751,7 +4791,9 @@ async function sendMessage(event) {
     // Moodix waits: its Éclipse breathes; the model loading, its line says so (etats-maquette.md, 51).
     view.body.replaceChildren();
     markThinking(view, true);
-    (state.serverTurns ??= new Set()).add(talkId);
+    // (21/12) Son arrêt est celui de state.controller : « Interrompre » arrête l'un ou l'autre, c'est le même.
+    tour = beginTurn(talkId, state.controller);
+    tour.waitingForModel = state.waitingForModel;
     // (20/12) Un modèle distant avec l'agent : ce qu'il lit part chez son service, dit une fois par dossier et service.
     await state.workspace?.avertir?.();
     await tourParLeServeur({
@@ -4779,6 +4821,8 @@ async function sendMessage(event) {
         // « En attente · Annuler » gives way to « Réponse en cours… » once the model answers, not at the next key.
         if ('waitingForModel' in changed && state.waitingForModel !== changed.waitingForModel) {
           state.waitingForModel = changed.waitingForModel;
+          // (21/12) Le tour de cette conversation le sait aussi (registre des tours).
+          if (tour) tour.waitingForModel = changed.waitingForModel;
           updateControls();
         }
       },
@@ -4819,7 +4863,8 @@ async function sendMessage(event) {
     if (!canceled && !unloaded) notice(error.message || 'La connexion a été interrompue.');
   } finally {
     // The turn is over at the server: this page writes its conversation again.
-    state.serverTurns?.delete(talkId);
+    // (21/12) Il sort du registre des tours ici, où sortait state.serverTurns : persistConversation écrit de nouveau.
+    endTurn(talkId, tour);
     const nothing = complete && !output && !reasoning && !usedTool;
     await keptByServer(talkId, { output, reasoning, usedTool, nothing, complete, view, text, images, videos });
     // The turn is over, answered, failed or stopped: the mark is at rest, its thought timed.
@@ -4832,7 +4877,7 @@ async function sendMessage(event) {
     state.generating = false;
     state.waitingForModel = false;
     state.controller = null;
-    endTurn();
+    resolveTurnEnded();
     endWork(work);
     turnActions();
     resizePrompt();
@@ -4855,7 +4900,8 @@ function peutAttendre() {
   return Boolean(
     ici &&
       state.generating &&
-      state.serverTurns?.has(ici) &&
+      // (21/12) Le registre des tours, à la place de state.serverTurns.
+      answering(ici) &&
       !state.studio?.proposing?.() &&
       !state.studio?.queueHolds?.() &&
       $('prompt').value.trim() &&
@@ -5153,7 +5199,9 @@ async function followServerTurn(id, tour, views = null) {
   // once, by the frise of that block (the whole turn, as the server tells it), not twice.
   const asked = state.messages.findLastIndex(message => message.role === 'user' && !message.internal);
   for (const [index, view] of views ?? []) if (index > asked) view.steps.finir([]);
-  let work = null;
+  let work = null,
+    // (21/12) Ce tour dans le registre des tours, de `debut` à `fin`.
+    registered = null;
   const controller = new AbortController();
   try {
     await reprendreLeTour({
@@ -5166,7 +5214,7 @@ async function followServerTurn(id, tour, views = null) {
       debut: () => {
         state.generating = true;
         state.controller = controller;
-        (state.serverTurns ??= new Set()).add(id);
+        registered = beginTurn(id, controller);
         work = beginWork('turn', id);
         turnActions();
         updateControls();
@@ -5174,7 +5222,7 @@ async function followServerTurn(id, tour, views = null) {
       fin: () => {
         state.generating = false;
         if (state.controller === controller) state.controller = null;
-        state.serverTurns?.delete(id);
+        endTurn(id, registered);
         if (work) endWork(work);
         updateControls();
       },
@@ -6162,7 +6210,8 @@ const studioUI = setupStudio({
     state.view === 'studio' && document.body.dataset.chat === 'open'
       ? Promise.resolve()
       : closeChat().then(() => revealStudio()),
-  stopTurn: () => state.controller?.abort(),
+  // (21/12) Le tour de la conversation montrée d'abord (registre des tours), sinon comme avant.
+  stopTurn: () => (turnOf(state.conversationId)?.controller ?? state.controller)?.abort(),
   afterMove,
   // (0.6.602, l'atelier, étape 2) A take made, said by the pill of the conversation in the bar; what the user looks at,
   // the context of what is said.
@@ -6906,7 +6955,10 @@ function followAway(event) {
 $('compose-state').onclick = followAway;
 $('compose-state').onkeydown = event => (event.key === 'Enter' || event.key === ' ' ? followAway(event) : undefined);
 $('cancel').onclick = () => {
-  if (state.controller) state.controller.abort();
+  // (21/12) Le tour de la conversation montrée d'abord (registre des tours) : jamais celui d'une autre conversation.
+  const shownTurn = turnOf(state.conversationId)?.controller;
+  if (shownTurn) shownTurn.abort();
+  else if (state.controller) state.controller.abort();
   // (0.6.466) Between two requests of the queue of the Studio, no take on the server: the Studio stops it (all pause).
   else if (!state.status.toolJob && state.studio?.queueHolds?.()) state.studio.stopQueue();
   else api('tools/cancel', { jobId: state.status.toolJob?.id }).catch(error => notice(error.message));

@@ -252,6 +252,8 @@ async function chatOfPage() {
     saveHistory: true,
     conversationId: 'c1',
     work: { kind: 'studio', conversationId: 'c1' },
+    // (21/12) The registry of turns (beginTurn): none yet.
+    turns: new Map(),
     studio: {
       queueHolds: () => studio.holds,
       queued: () => studio.queued,
@@ -286,11 +288,15 @@ async function chatOfPage() {
     llmPageIsActive: () => false,
     // (0.6.802) The buttons of « Ordinateur et moteurs », greyed with their reason: not what is checked here.
     engineControls() {},
+    // (21/12) A turn begun without its own stop is given a new one (beginTurn).
+    AbortController,
   };
   runInNewContext(
     [
       piece('function updateControls()', /(?=\nasync function checkUpdates\()/),
-      piece('function workHeld(', /(?=\nfunction beginWork\()/),
+      piece('function workHeld(', /(?=\n\/\/ \(21\/12\) Le registre des tours)/),
+      // (21/12) The registry of turns: beginTurn, endTurn, turnOf, answering, anyTurn.
+      piece('function beginTurn(', /\nfunction anyTurn\(\) \{[\s\S]*?\n\}\r?\n/),
       piece('function sendAfterDictation() {', /\n\}\r?\n/),
       piece('async function sendMessage(event) {', /\n\}\r?\n/),
       // (21/12) Whether a message may wait at the server (written while Moodix AI answers here).
@@ -300,6 +306,8 @@ async function chatOfPage() {
       piece("$('cancel').onclick = () => {", /\n\};\r?\n/),
       piece("window.addEventListener('beforeunload', event => {", /\n\}\);\r?\n/),
       'this.updateControls = updateControls; this.workHeld = workHeld; this.sendMessage = sendMessage;',
+      'this.beginTurn = beginTurn; this.endTurn = endTurn; this.turnOf = turnOf; this.answering = answering;',
+      'this.anyTurn = anyTurn; this.peutAttendre = peutAttendre;',
     ].join('\n'),
     context,
   );
@@ -350,6 +358,51 @@ test('(0.6.466) the Chat during the queue of the Studio (app.js): held from one 
   Object.assign(studio, { holds: false, queued: 0 });
   page.updateControls();
   assert.deepEqual(chat(), [false, false, true, 'Interrompre la réponse', '']);
+});
+
+// (21/12) Several conversations answer at once at the server: each its own turn in the registry.
+test('(21/12) the registry of turns (app.js): one per conversation, ■ stops the shown one', async () => {
+  const page = await chatOfPage();
+  const { get, state, studio, calls } = page;
+  Object.assign(state, { work: null, generating: true });
+  Object.assign(studio, { holds: false, queued: 0 });
+  state.status.toolJob = null;
+  assert.deepEqual([page.answering(), page.anyTurn(), page.turnOf('c1')], [false, false, null]);
+  const one = page.beginTurn('c1'),
+    two = page.beginTurn('c2');
+  // Per conversation: the one shown by default, any other by its id.
+  assert.deepEqual(
+    [page.answering(), page.answering('c1'), page.answering('c2'), page.answering('c3'), page.anyTurn()],
+    [true, true, true, false, true],
+  );
+  assert.equal(page.turnOf('c2'), two);
+  // A message written in c1 may wait at the server; in c3, where nothing answers, it may not.
+  get('prompt').value = 'Et en bleu ?';
+  assert.equal(page.peutAttendre(), true);
+  state.conversationId = 'c3';
+  assert.equal(page.peutAttendre(), false);
+  // ■ in c1: its turn stops, not c2's, even when state.controller holds c2's (the last begun).
+  state.conversationId = 'c1';
+  state.controller = two.controller;
+  get('cancel').onclick();
+  assert.deepEqual([one.controller.signal.aborted, two.controller.signal.aborted], [true, false]);
+  // Over: its end kept, out of the registry; c2 answers still.
+  let over = false;
+  one.ended.then(() => (over = true));
+  page.endTurn('c1');
+  await one.ended;
+  assert.deepEqual([over, page.answering('c1'), page.answering('c2'), page.anyTurn()], [true, false, true, true]);
+  // No turn in c1 now: ■ stops state.controller, as before (another work of the page).
+  const work = new AbortController();
+  state.controller = work;
+  get('cancel').onclick();
+  assert.deepEqual([work.signal.aborted, two.controller.signal.aborted, calls], [true, false, []]);
+  // An older turn of c2 ended late leaves the newer one in the registry.
+  const three = page.beginTurn('c2', new AbortController());
+  page.endTurn('c2', two);
+  assert.equal(page.turnOf('c2'), three);
+  page.endTurn('c2');
+  assert.equal(page.anyTurn(), false);
 });
 
 test('(0.6.514) the Chat (app.js): « Envoyer » lit while the dictation listens, sent after it', async () => {
