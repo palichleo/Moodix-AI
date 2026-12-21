@@ -137,6 +137,8 @@ struct ModelesAgent {
     fenetre: Option<u64>,
     /// Le client du web (le faux Internet des essais) ; rien : pas de `webfetch`.
     web: Option<moodix_outils::web::Toile>,
+    /// Le faux Exa ; rien : pas de `websearch`.
+    recherche: Option<moodix_outils::web::Exa>,
 }
 
 impl Modeles for ModelesAgent {
@@ -235,6 +237,7 @@ impl Modeles for ModelesAgent {
                 // Une commande ne part qu'après l'accord : celle des essais écrit un fichier, dans tous les shells.
                 interprete: Some(Interprete::detecter()),
                 web: self.web.clone(),
+                recherche: self.recherche.clone(),
             })))
         }
         .boxed()
@@ -256,7 +259,7 @@ fn monde(reponses: Vec<Vec<Value>>) -> Monde {
 /// Un monde dont le modèle se voit offrir ces workflows (avec les familles livrées), ces créations, et l'Agent allumé
 /// ou non.
 fn monde_avec(reponses: Vec<Vec<Value>>, workflows: Vec<Value>, creations: Arc<dyn Creations>, allume: bool) -> Monde {
-    monde_complet(reponses, workflows, creations, allume, None)
+    monde_complet(reponses, workflows, creations, allume, None, None)
 }
 
 /// Un monde, et le client du web de l'agent (`webfetch`).
@@ -266,6 +269,7 @@ fn monde_complet(
     creations: Arc<dyn Creations>,
     allume: bool,
     web: Option<moodix_outils::web::Toile>,
+    recherche: Option<moodix_outils::web::Exa>,
 ) -> Monde {
     let familles = if workflows.is_empty() {
         Arc::default()
@@ -293,6 +297,7 @@ fn monde_complet(
             allume,
             fenetre: None,
             web,
+            recherche,
         }),
         creations,
     });
@@ -1538,6 +1543,7 @@ fn monde_a_fenetre(reponses: Vec<Vec<Value>>, fenetre: Option<u64>, allume: bool
             allume,
             fenetre,
             web: None,
+            recherche: None,
         }),
         creations: Arc::new(SansCreations),
     });
@@ -2840,6 +2846,7 @@ async fn dans_le_workspace_une_page_que_vous_avez_donnee_se_lit_seule_une_adress
         Arc::new(SansCreations),
         true,
         Some(toile),
+        None,
     );
     regler(&monde, "workspace").await;
     let tour = monde
@@ -2907,4 +2914,155 @@ async fn dans_le_workspace_une_page_que_vous_avez_donnee_se_lit_seule_une_adress
         pages.iter().all(|p| p["site"] == "site.test" && p["titre"] == "Guide"),
         "{pages:?}"
     );
+}
+
+/// Un faux Exa sur 127.0.0.1 : à toute recherche, deux résultats sur `site.test` (le faux site sur `port_du_site`).
+async fn faux_exa(port_du_site: u16) -> (u16, Arc<Mutex<usize>>) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let ecoute = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = ecoute.local_addr().unwrap().port();
+    let vues = Arc::new(Mutex::new(0));
+    let notees = vues.clone();
+    tokio::spawn(async move {
+        while let Ok((mut flux, _)) = ecoute.accept().await {
+            let notees = notees.clone();
+            tokio::spawn(async move {
+                let mut lu = Vec::new();
+                let mut tampon = [0u8; 8192];
+                while !lu.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match flux.read(&mut tampon).await {
+                        Ok(0) | Err(_) => return,
+                        Ok(n) => lu.extend_from_slice(&tampon[..n]),
+                    }
+                }
+                *notees.lock().unwrap() += 1;
+                let texte = format!(
+                    "Title: Guide\nURL: http://site.test:{port_du_site}/guide\nPublished: N/A\nAuthor: N/A\nHighlights:\nBonjour.\n\n---\n\nTitle: Autre\nURL: http://site.test:{port_du_site}/autre\nPublished: N/A\nAuthor: N/A\nHighlights:\nAutre."
+                );
+                let corps = format!(
+                    "event: message\ndata: {}\n\n",
+                    json!({"jsonrpc": "2.0", "id": 1, "result": {"content": [{"type": "text", "text": texte}]}})
+                );
+                let reponse = format!(
+                    "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\n\r\n{corps}",
+                    corps.len()
+                );
+                let _ = flux.write_all(reponse.as_bytes()).await;
+                let _ = flux.shutdown().await;
+            });
+        }
+    });
+    (port, vues)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn une_page_trouvee_par_une_recherche_se_lit_sans_demande_et_l_etape_cherche_garde_ses_resultats() {
+    let (port, vues) = faux_site().await;
+    let (port_exa, recherches) = faux_exa(port).await;
+    let local = || -> std::net::IpAddr { "127.0.0.1".parse().unwrap() };
+    let toile = || {
+        moodix_outils::web::Toile::pour_essais(&[("site.test", local()), ("exa.test", local())], &[local()]).unwrap()
+    };
+    let exa = moodix_outils::web::Exa::pour_essais(toile(), &format!("http://exa.test:{port_exa}/mcp"));
+    let monde = monde_complet(
+        vec![
+            vec![
+                appels(&[("websearch", json!({"query": "guide du site"}))]),
+                fin("tool_calls"),
+            ],
+            vec![
+                appels(&[("webfetch", json!({"url": format!("http://site.test:{port}/guide")}))]),
+                fin("tool_calls"),
+            ],
+            vec![texte("Trouvé."), fin("stop")],
+        ],
+        Vec::new(),
+        Arc::new(SansCreations),
+        true,
+        Some(toile()),
+        Some(exa),
+    );
+    regler(&monde, "workspace").await;
+    let fini = un_tour(&monde, "Cherche le guide.").await;
+    assert_eq!(fini["texte"], "Trouvé.");
+    // Ni la recherche ni la page trouvée par elle ne se sont demandées.
+    assert_eq!((*recherches.lock().unwrap(), *vues.lock().unwrap()), (1, 1));
+    let resultats = resultats_relus(&monde, 2);
+    assert_eq!(
+        resultats[0],
+        format!(
+            "## [Guide](http://site.test:{port}/guide)\n\nBonjour.\n\n## [Autre](http://site.test:{port}/autre)\n\nAutre."
+        )
+    );
+    let gardes = messages(&monde).await;
+    let cherche: Vec<Value> = gardes
+        .iter()
+        .flat_map(|m| m["etapes"].as_array().cloned().unwrap_or_default())
+        .filter(|e| e["genre"] == "cherche")
+        .collect();
+    assert_eq!(cherche.len(), 1);
+    assert_eq!(cherche[0]["resume"], "guide du site");
+    assert_eq!(cherche[0]["recherche"]["requete"], "guide du site");
+    assert_eq!(cherche[0]["recherche"]["finie"], true);
+    assert_eq!(
+        cherche[0]["recherche"]["resultats"],
+        json!([
+            {"adresse": format!("http://site.test:{port}/guide"), "site": "site.test", "titre": "Guide"},
+            {"adresse": format!("http://site.test:{port}/autre"), "site": "site.test", "titre": "Autre"},
+        ])
+    );
+    assert_eq!(cherche[0]["recherche"]["extrait"], "Bonjour.");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn en_toujours_demander_une_recherche_se_demande_et_toujours_la_retient() {
+    let (port, _) = faux_site().await;
+    let (port_exa, recherches) = faux_exa(port).await;
+    let local: std::net::IpAddr = "127.0.0.1".parse().unwrap();
+    let toile = moodix_outils::web::Toile::pour_essais(&[("exa.test", local)], &[local]).unwrap();
+    let exa = moodix_outils::web::Exa::pour_essais(toile, &format!("http://exa.test:{port_exa}/mcp"));
+    let monde = monde_complet(
+        vec![
+            vec![appels(&[("websearch", json!({"query": "avif"}))]), fin("tool_calls")],
+            vec![appels(&[("websearch", json!({"query": "webp"}))]), fin("tool_calls")],
+            vec![texte("Cherché."), fin("stop")],
+        ],
+        Vec::new(),
+        Arc::new(SansCreations),
+        true,
+        None,
+        Some(exa),
+    );
+    regler(&monde, "toujours-demander").await;
+    let tour = monde.boucle.commencer(nouveau("Cherche.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (vue, id) = attendre_l_accord(&monde, &tour).await;
+    assert_eq!(
+        (
+            &vue["attente"]["genre"],
+            &vue["attente"]["raison"],
+            &vue["attente"]["detail"],
+            &vue["attente"]["toujours"]
+        ),
+        (
+            &json!("recherche"),
+            &json!("niveau"),
+            &json!("avif"),
+            &json!("recherche")
+        )
+    );
+    assert_eq!(*recherches.lock().unwrap(), 0);
+    repondre(&monde, &tour, &id, Choix::ToujoursAutoriser).await.unwrap();
+    // La seconde recherche ne se redemande pas.
+    attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    assert_eq!(*recherches.lock().unwrap(), 2);
+    let retenus = monde
+        .services
+        .base
+        .faire(|connexion| moodix_store::accords::liste(connexion, "inbox"))
+        .await
+        .unwrap();
+    assert_eq!(retenus, [Retenu::Recherche]);
 }

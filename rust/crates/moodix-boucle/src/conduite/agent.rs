@@ -103,6 +103,9 @@ impl Conduite {
                 if nom == moodix_outils::web::lire::NOM {
                     self.vivant.etape_web(crate::agent::page_en_cours(&vise));
                 }
+                if nom == moodix_outils::web::chercher::NOM {
+                    self.vivant.etape_recherche(crate::agent::recherche_en_cours(&vise));
+                }
             }
             let effet = Effet::Agent {
                 appel: id.clone(),
@@ -176,6 +179,13 @@ impl Conduite {
                 if nom == moodix_outils::web::lire::NOM {
                     self.vivant
                         .etape_web(crate::agent::page_lue(&sortie.detail, &sortie.rendu, sortie.echoue));
+                }
+                if nom == moodix_outils::web::chercher::NOM {
+                    self.vivant.etape_recherche(crate::agent::recherche_faite(
+                        &sortie.detail,
+                        &sortie.rendu,
+                        sortie.echoue,
+                    ));
                 }
                 self.vivant.etape_finie(Some(&sortie.detail));
             }
@@ -351,6 +361,10 @@ impl Conduite {
             self.vivant.etape_commence(genre, &demande.detail);
             if demande.outil == moodix_outils::web::lire::NOM {
                 self.vivant.etape_web(crate::agent::page_en_cours(&demande.detail));
+            }
+            if demande.outil == moodix_outils::web::chercher::NOM {
+                self.vivant
+                    .etape_recherche(crate::agent::recherche_en_cours(&demande.detail));
             }
         }
         self.ecrire(EtatTour::Effet, Some(effet), false).await?;

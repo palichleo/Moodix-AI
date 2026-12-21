@@ -3,7 +3,7 @@
 //! l'écran. Sans elle (`Refus`), tout ce qui demande un accord est refusé.
 //!
 //! Ce que les outils demandent (21/12, les Autorisations) : une lecture hors du Workspace (ou sans Workspace) ; toute
-//! écriture, dans le Workspace compris ; toute commande ; toute page du web lue. Lire dans le Workspace ne se demande
+//! écriture, dans le Workspace compris ; toute commande ; toute page du web lue ; toute recherche sur le web. Lire dans le Workspace ne se demande
 //! jamais : le choisir, c'est l'autoriser.
 
 use std::path::PathBuf;
@@ -25,6 +25,8 @@ pub enum Genre {
     Commande,
     /// Lire une page du web (`webfetch`) : `detail` est son adresse.
     Web,
+    /// Chercher sur le web (`websearch`) : `detail` est la requête, qui part chez le service de recherche.
+    Recherche,
 }
 
 impl Genre {
@@ -35,6 +37,7 @@ impl Genre {
             Genre::Ecriture => "write",
             Genre::Commande => "execute",
             Genre::Web => "fetch",
+            Genre::Recherche => "search",
         }
     }
 }

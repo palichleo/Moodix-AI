@@ -77,6 +77,8 @@ pub struct Etape {
     pub compact: Option<crate::compact::Compact>,
     /// La page du web lue (genre `lit` seulement : l'outil `webfetch`).
     pub web: Option<crate::web::PageLue>,
+    /// La recherche sur le web (genre `cherche` seulement : l'outil `websearch`).
+    pub recherche: Option<crate::web::Recherche>,
 }
 
 impl Etape {
@@ -88,6 +90,7 @@ impl Etape {
             resume: debut(&espaces_reduits(resume), RESUME_MAX).to_string(),
             compact: None,
             web: None,
+            recherche: None,
         }
     }
 
@@ -103,6 +106,12 @@ impl Etape {
         self
     }
 
+    /// Avec la recherche sur le web ; laissée de côté pour une étape d'un autre genre.
+    pub fn avec_recherche(mut self, recherche: Option<crate::web::Recherche>) -> Etape {
+        self.recherche = recherche.filter(|_| self.genre == Genre::Cherche);
+        self
+    }
+
     /// Telle qu'elle est gardée : `{genre, ms, resume}`.
     pub fn json(&self) -> Value {
         let mut json = json!({"genre": self.genre.nom(), "ms": self.ms, "resume": self.resume});
@@ -111,6 +120,9 @@ impl Etape {
         }
         if let (Some(web), Some(objet)) = (&self.web, json.as_object_mut()) {
             objet.insert("web".into(), web.json());
+        }
+        if let (Some(recherche), Some(objet)) = (&self.recherche, json.as_object_mut()) {
+            objet.insert("recherche".into(), recherche.json());
         }
         json
     }
@@ -122,7 +134,13 @@ impl Etape {
         let resume = valeur.get("resume").and_then(Value::as_str).unwrap_or_default();
         let compact = valeur.get("compact").and_then(crate::compact::Compact::lire);
         let web = valeur.get("web").and_then(crate::web::PageLue::lire);
-        Some(Etape::new(genre, ms, resume).avec_compact(compact).avec_web(web))
+        let recherche = valeur.get("recherche").and_then(crate::web::Recherche::lire);
+        Some(
+            Etape::new(genre, ms, resume)
+                .avec_compact(compact)
+                .avec_web(web)
+                .avec_recherche(recherche),
+        )
     }
 }
 

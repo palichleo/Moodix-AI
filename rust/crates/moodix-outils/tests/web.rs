@@ -100,6 +100,7 @@ impl Essai {
             images,
             interprete: None,
             web: Some(Toile::pour_essais(&annuaire, &[ip("127.0.0.1")]).unwrap()),
+            recherche: None,
         })
     }
 }
@@ -374,6 +375,7 @@ async fn l_outil_dit_au_modele_le_texte_et_les_arguments_d_opencode() {
         images: None,
         interprete: None,
         web: None,
+        recherche: None,
     });
     assert!(sans.trouver("webfetch").is_none());
 }
@@ -416,4 +418,115 @@ async fn l_icone_du_site_est_gardee_une_fois_et_jamais_un_svg() {
     let icones = essai.temp.path().join("icones");
     assert!(!icones.join("svg.test").exists());
     assert!(icones.join("svg.test.absente").exists());
+}
+
+/// Un faux Exa sur le faux Internet : la même réponse à toute recherche.
+async fn faux_exa(statut: u16, genre: &'static str, corps: String) -> moodix_outils::web::Exa {
+    let (port, _) = site(vec![("/mcp", statut, genre, corps.into_bytes())]).await;
+    let toile = Toile::pour_essais(&[("exa.test", ip("127.0.0.1"))], &[ip("127.0.0.1")]).unwrap();
+    moodix_outils::web::Exa::pour_essais(toile, &format!("http://exa.test:{port}/mcp"))
+}
+
+fn boite_de_recherche(essai: &Essai, exa: moodix_outils::web::Exa) -> Boite {
+    outils_d_agent(Options {
+        workspace: Workspace::dossier(essai.temp.path()).unwrap(),
+        limites: Limites {
+            octets: 50 * 1024,
+            dossier: Some(essai.temp.path().join("sorties")),
+        },
+        images: None,
+        interprete: None,
+        web: None,
+        recherche: Some(exa),
+    })
+}
+
+async fn chercher(boite: &Boite, requete: &str, accord: &dyn Accord) -> (String, bool) {
+    let annulation = Annulation::new();
+    let contexte = Contexte {
+        accord,
+        annulation: &annulation,
+        lanceur: None,
+        messager: None,
+    };
+    let sortie = boite
+        .appeler("websearch", &json!({"query": requete}).to_string(), &contexte)
+        .await
+        .unwrap();
+    match sortie.rendu {
+        Rendu::Texte(texte) => (texte, sortie.echoue),
+        Rendu::Image { .. } => panic!("une image"),
+    }
+}
+
+#[tokio::test]
+async fn une_recherche_rend_les_resultats_comme_opencode_apres_l_accord() {
+    let texte = "Title: AVIF image format\nURL: https://caniuse.com/avif\nPublished: N/A\nAuthor: N/A\nHighlights:\nLe décodage AVIF.";
+    let flux = format!(
+        "event: message\ndata: {}\n\n",
+        json!({"jsonrpc": "2.0", "id": 1, "result": {"content": [{"type": "text", "text": texte}]}})
+    );
+    let essai = Essai::new();
+    let boite = boite_de_recherche(&essai, faux_exa(200, "text/event-stream", flux).await);
+    let accord = Repond::new(true);
+    let (rendu, echoue) = chercher(&boite, " webview2 avif ", &accord).await;
+    assert!(!echoue);
+    assert_eq!(
+        rendu,
+        "## [AVIF image format](https://caniuse.com/avif)\n\nLe décodage AVIF."
+    );
+    let demandes = accord.demandes.lock().unwrap().clone();
+    assert_eq!(
+        (
+            demandes[0].outil.as_str(),
+            demandes[0].genre,
+            demandes[0].detail.as_str()
+        ),
+        ("websearch", Genre::Recherche, "webview2 avif")
+    );
+    // Le texte d'OpenCode, sans le choix d'un service qui n'existe pas ici, avec l'année.
+    let outil = boite.trouver("websearch").unwrap();
+    assert!(outil.spec().description.starts_with(
+        "Search the web. Use this for current information beyond knowledge cutoff.\n\nThe current year is "
+    ));
+    assert_eq!(outil.spec().parametres["required"], json!(["query"]));
+}
+
+#[tokio::test]
+async fn une_recherche_refusee_ou_vide_le_dit_jamais_en_silence() {
+    let essai = Essai::new();
+    let oui = Repond::new(true);
+    let limite = boite_de_recherche(&essai, faux_exa(429, "text/plain", "Too many".into()).await);
+    assert_eq!(
+        chercher(&limite, "x", &oui).await,
+        ("Error: Web search rate limited (HTTP 429)".into(), true)
+    );
+    let refuse = boite_de_recherche(&essai, faux_exa(403, "text/plain", "Forbidden".into()).await);
+    assert_eq!(
+        chercher(&refuse, "x", &oui).await,
+        ("Error: Web search request failed (HTTP 403)".into(), true)
+    );
+    let vide = json!({"jsonrpc": "2.0", "id": 1, "result": {"content": [{"type": "text", "text": ""}]}}).to_string();
+    let rien = boite_de_recherche(&essai, faux_exa(200, "application/json", vide).await);
+    assert_eq!(
+        chercher(&rien, "x", &oui).await,
+        ("No search results found. Please try a different query.".into(), false)
+    );
+    // Refusée par vous : Exa n'est pas joint.
+    let (port, vues) = site(vec![("/mcp", 200, "application/json", b"{}".to_vec())]).await;
+    let toile = Toile::pour_essais(&[("exa.test", ip("127.0.0.1"))], &[ip("127.0.0.1")]).unwrap();
+    let exa = moodix_outils::web::Exa::pour_essais(toile, &format!("http://exa.test:{port}/mcp"));
+    let boite = boite_de_recherche(&essai, exa);
+    assert_eq!(
+        chercher(&boite, "x", &Repond::new(false)).await,
+        (
+            "Error: the user did not allow this websearch call (search). Do not retry it unchanged.".into(),
+            true
+        )
+    );
+    assert_eq!(*vues.lock().unwrap(), 0);
+    assert_eq!(
+        chercher(&boite, "  ", &oui).await,
+        ("Error: Websearch query is empty".into(), true)
+    );
 }

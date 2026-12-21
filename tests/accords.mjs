@@ -126,6 +126,17 @@ test('(21/12) lire une page du web : la zone montre le site, l’adresse entièr
   assert.equal(accordDit({ genre: 'site', commande: '' }), '');
 });
 
+test('(21/12) chercher sur le web, à « Toujours demander » : la requête, et « Toujours autoriser les recherches »', () => {
+  const recherche = { kind: 'accord', id: 'q10', outil: 'websearch', genre: 'recherche', lieu: 'dehors', raison: 'niveau', detail: 'webview2 avif', toujours: 'recherche', unique: false };
+  assert.equal(titreDe(recherche), 'Autoriser cette recherche ?');
+  assert.equal(raisonDite(recherche), 'Toujours demander');
+  assert.equal(toujoursDit(recherche), 'Toujours autoriser les recherches');
+  const racine = node('div');
+  zoneDAccord({ racine, node, repondre: async () => {} }).montrer({ tourId: 't10', talkId: 'c10', demande: recherche });
+  assert.equal(racine.children[1].children[0].textContent, 'webview2 avif');
+  assert.equal(accordDit({ genre: 'recherche', commande: '' }), 'Chercher sur le web');
+});
+
 test('la zone montre « Toujours autoriser… », Refuser, Autoriser, dans cet ordre, et rend le choix au tour', async () => {
   const racine = node('div');
   const envoyes = [];

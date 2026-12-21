@@ -90,6 +90,123 @@ impl PageLue {
     }
 }
 
+/// Les résultats d'une recherche gardés, au plus.
+pub const RESULTATS_MAX: usize = 25;
+
+/// Un résultat d'une recherche : son adresse, son site, son titre.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Trouve {
+    pub adresse: String,
+    pub site: String,
+    pub titre: Option<String>,
+}
+
+/// Une recherche sur le web (`websearch`), gardée avec son étape « Cherche » (son champ `recherche`) : la requête, ses
+/// résultats, le début du texte du premier ; ou l'erreur exacte du service de recherche. Pendant la recherche, la
+/// requête seule.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Recherche {
+    pub requete: String,
+    pub resultats: Vec<Trouve>,
+    pub extrait: Option<String>,
+    pub erreur: Option<String>,
+    /// Finie (rien trouvé compris) ; faux pendant qu'elle se fait.
+    pub finie: bool,
+}
+
+impl Recherche {
+    /// Tenue dans ses tailles.
+    pub fn tenue(self) -> Recherche {
+        let page = |adresse: String, titre: Option<String>| {
+            PageLue {
+                adresse: adresse.clone(),
+                site: String::new(),
+                titre,
+                ..PageLue::default()
+            }
+            .tenue()
+        };
+        Recherche {
+            requete: debut(&espaces_reduits(&self.requete), TITRE_MAX).to_string(),
+            resultats: self
+                .resultats
+                .into_iter()
+                .filter(|trouve| !trouve.adresse.is_empty() && !trouve.site.is_empty())
+                .take(RESULTATS_MAX)
+                .map(|trouve| {
+                    let tenue = page(trouve.adresse, trouve.titre);
+                    Trouve {
+                        adresse: tenue.adresse,
+                        site: debut(&trouve.site, ADRESSE_MAX).to_string(),
+                        titre: tenue.titre,
+                    }
+                })
+                .collect(),
+            extrait: self
+                .extrait
+                .map(|e| debut(e.trim(), EXTRAIT_MAX).to_string())
+                .filter(|e| !e.is_empty()),
+            erreur: self
+                .erreur
+                .map(|e| debut(e.trim(), ERREUR_MAX).to_string())
+                .filter(|e| !e.is_empty()),
+            finie: self.finie,
+        }
+    }
+
+    /// Telle qu'elle se garde.
+    pub fn json(&self) -> Value {
+        let mut objet = Map::new();
+        objet.insert("requete".into(), json!(self.requete));
+        let resultats: Vec<Value> = self
+            .resultats
+            .iter()
+            .map(|trouve| {
+                let mut un = json!({"adresse": trouve.adresse, "site": trouve.site});
+                if let (Some(titre), Some(objet)) = (&trouve.titre, un.as_object_mut()) {
+                    objet.insert("titre".into(), json!(titre));
+                }
+                un
+            })
+            .collect();
+        objet.insert("resultats".into(), Value::Array(resultats));
+        for (cle, valeur) in [("extrait", &self.extrait), ("erreur", &self.erreur)] {
+            if let Some(valeur) = valeur {
+                objet.insert(cle.into(), json!(valeur));
+            }
+        }
+        objet.insert("finie".into(), json!(self.finie));
+        Value::Object(objet)
+    }
+
+    /// Relue ; rien sans requête.
+    pub fn lire(valeur: &Value) -> Option<Recherche> {
+        let resultats = valeur
+            .get("resultats")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|un| {
+                Some(Trouve {
+                    adresse: texte(un.get("adresse"), ADRESSE_MAX)?,
+                    site: texte(un.get("site"), ADRESSE_MAX)?,
+                    titre: texte(un.get("titre"), TITRE_MAX),
+                })
+            })
+            .collect();
+        Some(
+            Recherche {
+                requete: texte(valeur.get("requete"), TITRE_MAX)?,
+                resultats,
+                extrait: texte(valeur.get("extrait"), EXTRAIT_MAX),
+                erreur: texte(valeur.get("erreur"), ERREUR_MAX),
+                finie: valeur.get("finie").and_then(Value::as_bool).unwrap_or(true),
+            }
+            .tenue(),
+        )
+    }
+}
+
 #[cfg(test)]
 mod essais {
     use super::*;
@@ -125,5 +242,29 @@ mod essais {
         // Sans adresse ou sans site, ce n'en est pas une.
         assert_eq!(PageLue::lire(&json!({"site": "c.test"})), None);
         assert_eq!(PageLue::lire(&json!({"adresse": "https://c.test/", "site": ""})), None);
+    }
+
+    #[test]
+    fn une_recherche_se_garde_avec_ses_resultats_et_se_relit() {
+        let recherche = Recherche {
+            requete: "webview2  avif".into(),
+            resultats: (0..30)
+                .map(|i| Trouve {
+                    adresse: format!("https://s{i}.test/"),
+                    site: format!("s{i}.test"),
+                    titre: Some(format!("T{i}")),
+                })
+                .collect(),
+            extrait: Some("Le début.".into()),
+            erreur: None,
+            finie: true,
+        }
+        .tenue();
+        assert_eq!(recherche.requete, "webview2 avif");
+        assert_eq!(recherche.resultats.len(), RESULTATS_MAX);
+        assert_eq!(Recherche::lire(&recherche.json()), Some(recherche));
+        let en_cours = json!({"requete": "x", "resultats": [], "finie": false});
+        assert_eq!(Recherche::lire(&en_cours).map(|r| r.json()), Some(en_cours));
+        assert_eq!(Recherche::lire(&json!({"resultats": []})), None);
     }
 }

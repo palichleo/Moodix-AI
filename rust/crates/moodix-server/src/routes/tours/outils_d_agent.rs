@@ -75,6 +75,8 @@ pub(super) async fn boite(etat: &Etat, projet: &str) -> Result<Option<Boite>, Pr
         interprete: Some(Interprete::detecter()),
         // Le client du web, gardé de cet ordinateur et du réseau de la maison ; sans lui, pas de `webfetch`.
         web: moodix_outils::web::Toile::new().ok(),
+        // La recherche par Exa, sans clé ; sans elle, pas de `websearch`.
+        recherche: moodix_outils::web::Exa::new().ok(),
     })))
 }
 

@@ -251,6 +251,18 @@ impl Vivant {
         }
     }
 
+    /// Ce que l'étape en cours (une recherche sur le web) montre maintenant dans son bloc.
+    fn etape_recherche(&self, recherche: moodix_store::web::Recherche) {
+        if let Some(ouverte) = self
+            .etape
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_mut()
+        {
+            ouverte.recherche = Some(recherche.tenue());
+        }
+    }
+
     /// L'étape en cours n'a pas eu lieu (une création que le créateur n'a pas lancée) : rien n'en reste.
     fn etape_oubliee(&self) {
         self.etape

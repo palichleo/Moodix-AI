@@ -27,10 +27,13 @@ pub enum Retenu {
     EcriturePartout,
     /// Lire les pages de ce site (son hôte, gardé à la place de la commande).
     Site(String),
+    /// Chercher sur le web (demandé au niveau « Toujours demander »).
+    Recherche,
 }
 
 /// Les genres retenus sans commande.
-const SANS_COMMANDE: [Retenu; 5] = [
+const SANS_COMMANDE: [Retenu; 6] = [
+    Retenu::Recherche,
     Retenu::LectureDehors,
     Retenu::LecturePartout,
     Retenu::EcritureDedans,
@@ -49,6 +52,7 @@ impl Retenu {
             Retenu::EcritureDehors => "ecriture-dehors",
             Retenu::EcriturePartout => "ecriture-partout",
             Retenu::Site(_) => "site",
+            Retenu::Recherche => "recherche",
         }
     }
 
@@ -59,7 +63,8 @@ impl Retenu {
             | Retenu::LecturePartout
             | Retenu::EcritureDedans
             | Retenu::EcritureDehors
-            | Retenu::EcriturePartout => "",
+            | Retenu::EcriturePartout
+            | Retenu::Recherche => "",
         }
     }
 

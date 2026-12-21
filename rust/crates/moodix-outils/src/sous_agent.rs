@@ -69,7 +69,7 @@ impl Genre {
     /// lance de sous-agent : une seule profondeur).
     pub fn outils(self) -> &'static [&'static str] {
         match self {
-            Genre::Explore => &["read", "glob", "grep", "shell", "webfetch", MESSAGE],
+            Genre::Explore => &["read", "glob", "grep", "shell", "webfetch", "websearch", MESSAGE],
             Genre::General => &[
                 "read",
                 "glob",
@@ -78,6 +78,7 @@ impl Genre {
                 "write",
                 "shell",
                 "webfetch",
+                "websearch",
                 "todowrite",
                 MESSAGE,
             ],

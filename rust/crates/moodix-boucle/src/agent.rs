@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use moodix_outils::{Boite, Rendu};
 use moodix_store::etapes::Genre;
-use moodix_store::web::PageLue;
+use moodix_store::web::{PageLue, Recherche, Trouve};
 
 /// La clé du message, interne au tour, qui montre au modèle l'image lue par un appel : ses pixels ne sont jamais
 /// gardés avec la conversation, comme ceux d'une prise lue (`outputId`).
@@ -63,7 +63,7 @@ pub fn vise(boite: &Boite, nom: &str, ecrit: &str) -> String {
 pub fn genre(outil: &str) -> Option<Genre> {
     match outil {
         "read" | "webfetch" => Some(Genre::Lit),
-        "glob" | "grep" => Some(Genre::Cherche),
+        "glob" | "grep" | "websearch" => Some(Genre::Cherche),
         "write" | "edit" => Some(Genre::Ecrit),
         "shell" => Some(Genre::Commande),
         _ => None,
@@ -105,6 +105,49 @@ pub fn page_lue(adresse: &str, rendu: &Rendu, echoue: bool) -> PageLue {
     page.tenue()
 }
 
+/// La recherche sur le web qui se fait (`websearch`) : sa requête.
+pub fn recherche_en_cours(requete: &str) -> Recherche {
+    Recherche {
+        requete: requete.trim().to_string(),
+        ..Recherche::default()
+    }
+    .tenue()
+}
+
+/// La recherche faite, d'après ce que l'outil a rendu au modèle (`## [titre](adresse)`, puis les extraits) : ses
+/// résultats et le début des extraits du premier ; ou l'erreur exacte qu'il a lue. Rien trouvé : aucun résultat.
+pub fn recherche_faite(requete: &str, rendu: &Rendu, echoue: bool) -> Recherche {
+    let mut recherche = Recherche {
+        finie: true,
+        ..recherche_en_cours(requete)
+    };
+    let Rendu::Texte(texte) = rendu else {
+        return recherche;
+    };
+    if echoue {
+        recherche.erreur = Some(texte.strip_prefix("Error: ").unwrap_or(texte).to_string());
+        return recherche.tenue();
+    }
+    let mut extrait: Vec<&str> = Vec::new();
+    for ligne in texte.lines() {
+        let titre = ligne
+            .strip_prefix("## [")
+            .and_then(|reste| reste.strip_suffix(')'))
+            .and_then(|reste| reste.rsplit_once("]( ").or_else(|| reste.rsplit_once("](")));
+        if let Some((titre, adresse)) = titre {
+            recherche.resultats.push(Trouve {
+                adresse: adresse.to_string(),
+                site: moodix_outils::web::site(adresse),
+                titre: Some(titre.to_string()).filter(|titre| titre != adresse),
+            });
+        } else if recherche.resultats.len() == 1 && !ligne.starts_with("Published: ") {
+            extrait.push(ligne);
+        }
+    }
+    recherche.extrait = Some(extrait.join("\n"));
+    recherche.tenue()
+}
+
 #[cfg(test)]
 mod essais {
     use super::*;
@@ -120,6 +163,10 @@ mod essais {
             images: None,
             interprete: Some(moodix_outils::commande::Interprete::new(std::path::Path::new("bash"))),
             web: Some(moodix_outils::web::Toile::pour_essais(&[], &[]).expect("toile")),
+            recherche: Some(moodix_outils::web::Exa::pour_essais(
+                moodix_outils::web::Toile::pour_essais(&[], &[]).expect("toile"),
+                "https://exa.test/mcp",
+            )),
         })
     }
 
@@ -138,6 +185,7 @@ mod essais {
                 "write",
                 "shell",
                 "webfetch",
+                "websearch",
                 "todowrite"
             ]
         );
@@ -160,6 +208,7 @@ mod essais {
                 Some("ecrit"),
                 Some("commande"),
                 Some("lit"),
+                Some("cherche"),
                 None
             ]
         );
@@ -202,6 +251,45 @@ mod essais {
     }
 
     #[test]
+    fn une_recherche_faite_dit_ses_resultats_et_le_debut_du_premier_ou_son_erreur() {
+        let en_cours = recherche_en_cours(" webview2 avif ");
+        assert_eq!((en_cours.requete.as_str(), en_cours.finie), ("webview2 avif", false));
+        let rendu = Rendu::Texte(
+            "## [AVIF image format](https://caniuse.com/avif)\nPublished: 2026-03-01T00:00:00.000Z\n\nLe décodage AVIF.\n\nEncore.\n\n## [https://www.web.dev/a](https://www.web.dev/a)\n\nAutre.".into(),
+        );
+        let faite = recherche_faite("webview2 avif", &rendu, false);
+        assert!(faite.finie);
+        assert_eq!(
+            faite.resultats,
+            [
+                Trouve {
+                    adresse: "https://caniuse.com/avif".into(),
+                    site: "caniuse.com".into(),
+                    titre: Some("AVIF image format".into())
+                },
+                Trouve {
+                    adresse: "https://www.web.dev/a".into(),
+                    site: "web.dev".into(),
+                    titre: None
+                },
+            ]
+        );
+        assert_eq!(faite.extrait.as_deref(), Some("Le décodage AVIF.\n\nEncore."));
+        let rien = recherche_faite(
+            "x",
+            &Rendu::Texte("No search results found. Please try a different query.".into()),
+            false,
+        );
+        assert!(rien.finie && rien.resultats.is_empty() && rien.erreur.is_none());
+        let ratee = recherche_faite(
+            "x",
+            &Rendu::Texte("Error: Web search rate limited (HTTP 429)".into()),
+            true,
+        );
+        assert_eq!(ratee.erreur.as_deref(), Some("Web search rate limited (HTTP 429)"));
+    }
+
+    #[test]
     fn ce_que_vise_un_appel_se_dit_avant_qu_il_parte() {
         let dossier = tempfile::tempdir().expect("dossier");
         let boite = boite(dossier.path());
@@ -230,7 +318,7 @@ mod essais {
         });
         let mut definitions = vec![creation.clone()];
         ajouter(&mut charge, &mut definitions, &boite);
-        assert_eq!(definitions.len(), 9);
+        assert_eq!(definitions.len(), 10);
         assert_eq!(charge["tools"][0], creation);
         assert_eq!(charge["tools"][1]["function"]["name"], "read");
         assert_eq!(charge["parallel_tool_calls"], true);
@@ -241,7 +329,7 @@ mod essais {
         let mut seule = json!({"messages": [{"role": "system", "content": "Moodix."}]});
         let mut aucune = Vec::new();
         ajouter(&mut seule, &mut aucune, &boite);
-        assert_eq!(seule["tools"].as_array().map(Vec::len), Some(8));
+        assert_eq!(seule["tools"].as_array().map(Vec::len), Some(9));
         assert_eq!(seule["tool_choice"], "auto");
     }
 }

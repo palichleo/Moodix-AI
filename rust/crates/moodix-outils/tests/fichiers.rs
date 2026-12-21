@@ -51,6 +51,7 @@ impl Dossier {
             images,
             interprete: None,
             web: None,
+            recherche: None,
         })
     }
 
@@ -243,6 +244,7 @@ async fn lire_hors_du_workspace_demande_l_accord_et_un_refus_ne_lit_rien() {
         images: None,
         interprete: None,
         web: None,
+        recherche: None,
     });
     let oui = Repond::new(true);
     appeler_avec(&sans, "glob", json!({"pattern":"*.txt"}), &oui)
@@ -620,6 +622,7 @@ async fn ecrire_ou_modifier_demande_l_accord_partout_et_un_refus_ne_touche_a_rie
         images: None,
         interprete: None,
         web: None,
+        recherche: None,
     });
     let oui = Repond::new(true);
     appeler_avec(&sans, "write", json!({"path":"neuf.txt","content":"x"}), &oui)

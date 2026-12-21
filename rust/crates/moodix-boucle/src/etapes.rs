@@ -20,6 +20,8 @@ pub struct Ouverte {
     pub compact: Option<moodix_store::compact::Compact>,
     /// La page du web qui se lit (`webfetch`), puis celle qui a été lue.
     pub web: Option<moodix_store::web::PageLue>,
+    /// La recherche sur le web qui se fait (`websearch`), puis ses résultats.
+    pub recherche: Option<moodix_store::web::Recherche>,
 }
 
 impl Ouverte {
@@ -30,6 +32,7 @@ impl Ouverte {
             depuis: Instant::now(),
             compact: None,
             web: None,
+            recherche: None,
         }
     }
 
@@ -39,6 +42,7 @@ impl Ouverte {
         Etape::new(self.genre, ms, resume.unwrap_or(&self.resume))
             .avec_compact(self.compact.clone())
             .avec_web(self.web.clone())
+            .avec_recherche(self.recherche.clone())
     }
 
     /// Ce que la page en lit : `{genre, ms, resume}`, le temps passé jusqu'ici.

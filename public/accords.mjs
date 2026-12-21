@@ -11,7 +11,8 @@
  * utilisables pendant l'attente : la zone ne prend jamais la main.
  *
  * (21/12) Lire une page du web (`genre: 'web'`) : la zone montre le site, l'adresse entière dans sa bulle ; « Toujours
- * autoriser » retient le site pour le projet.
+ * autoriser » retient le site pour le projet. Chercher sur le web (`genre: 'recherche'`, à « Toujours demander »
+ * seulement) : la requête, qui part chez Exa ; « Toujours autoriser les recherches » le retient pour le projet.
  *
  * (21/12) Plusieurs conversations répondent à la fois : chaque tour garde sa demande, et la zone ne dessine que celle
  * de la conversation à l'écran, la plus ancienne qui attend d'abord ; répondue, la suivante vient. Une demande d'un
@@ -24,6 +25,7 @@ export function titreDe(demande) {
   if (demande?.kind === 'continuer') return 'Continuer ?';
   if (demande?.genre === 'commande') return 'Autoriser cette commande ?';
   if (demande?.genre === 'web') return 'Autoriser cette page ?';
+  if (demande?.genre === 'recherche') return 'Autoriser cette recherche ?';
   if (demande?.genre === 'lecture')
     return demande.lieu === 'partout' ? 'Autoriser la lecture sur tout l’ordinateur ?' : 'Autoriser cette lecture ?';
   if (demande?.lieu === 'partout') return 'Autoriser l’écriture sur tout l’ordinateur ?';
@@ -73,6 +75,7 @@ export function toujoursDit(demande) {
   if (!demande?.toujours) return '';
   if (demande.toujours === 'ecriture-dedans') return 'Toujours autoriser dans le Workspace';
   if (demande.toujours === 'site') return `Toujours autoriser ${String(demande.detail ?? '')}`;
+  if (demande.toujours === 'recherche') return 'Toujours autoriser les recherches';
   if (demande.toujours !== 'commande') return 'Toujours autoriser hors du Workspace';
   const commande = String(demande.detail ?? '');
   return commande.length <= 32 && !commande.includes('\n') ? `Toujours autoriser « ${commande} »` : 'Toujours autoriser cette commande';

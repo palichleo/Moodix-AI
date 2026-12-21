@@ -47,6 +47,10 @@ impl Dossier {
             images: None,
             interprete: Some(Interprete::detecter()),
             web: Some(moodix_outils::web::Toile::pour_essais(&[], &[]).unwrap()),
+            recherche: Some(moodix_outils::web::Exa::pour_essais(
+                moodix_outils::web::Toile::pour_essais(&[], &[]).unwrap(),
+                "https://exa.test/mcp",
+            )),
         })
     }
 }
@@ -295,7 +299,7 @@ fn la_description_de_la_commande_est_celle_d_agentix_mot_pour_mot() {
         )
     );
     let noms: Vec<String> = b.outils().iter().map(|outil| outil.spec().nom.clone()).collect();
-    // Les outils d'Agentix dans son ordre, puis la lecture d'une page, puis le plan.
+    // Les outils d'Agentix dans son ordre, puis lire une page et chercher sur le web, puis le plan.
     assert_eq!(
         noms,
         [
@@ -306,6 +310,7 @@ fn la_description_de_la_commande_est_celle_d_agentix_mot_pour_mot() {
             "write",
             "shell",
             "webfetch",
+            "websearch",
             "todowrite"
         ]
     );

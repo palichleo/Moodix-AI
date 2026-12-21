@@ -16,6 +16,9 @@
 //! contre un modèle trompé qui glisserait un secret dans une adresse inventée. La question montre le site, et
 //! « Toujours autoriser » retient le site pour le projet.
 //!
+//! Une recherche sur le web (`websearch`) : la requête part chez le service de recherche, pas chez un site choisi par
+//! une page. Libre, sauf à « Toujours demander », où « Toujours autoriser » retient « chercher » pour le projet.
+//!
 //! Par défaut : « Dans le Workspace » pour vos LLM locaux et un serveur de la maison ou de cet ordinateur, « Toujours
 //! demander » pour un service sur Internet. « Toujours autoriser » retient pour le projet, quel que soit le
 //! fournisseur, ce que la demande dit (une commande exacte, lire ou écrire hors du Workspace, écrire dans le
@@ -148,6 +151,7 @@ impl Question {
                 Genre::Commande => "commande",
                 Genre::Ecriture => "ecriture",
                 Genre::Web => "web",
+                Genre::Recherche => "recherche",
             },
             "lieu": match self.lieu {
                 Lieu::Dedans => "dedans",
@@ -224,6 +228,10 @@ pub fn decider_vu(niveau: Niveau, demande: &Demande, retenus: &[Retenu], vue: bo
         (Genre::Web, _) if toujours_demander => page(demande, Raison::Niveau, retenus),
         (Genre::Web, _) if vue => Decision::Accorde,
         (Genre::Web, _) => page(demande, Raison::Adresse, retenus),
+        (Genre::Recherche, _) if toujours_demander => {
+            demander(demande, Raison::Niveau, Retenu::Recherche, false, retenus)
+        }
+        (Genre::Recherche, _) => Decision::Accorde,
         // Le Workspace choisi est autorisé à la lecture : rien ne s'y demande, à aucun niveau.
         (Genre::Lecture, Lieu::Dedans) => Decision::Accorde,
         (Genre::Lecture, _) if !toujours_demander => Decision::Accorde,

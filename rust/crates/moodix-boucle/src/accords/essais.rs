@@ -366,6 +366,37 @@ fn la_question_d_une_page_montre_le_site_et_toujours_retient_le_site() {
 }
 
 #[test]
+fn une_recherche_ne_se_demande_qu_a_toujours_demander_et_s_y_retient() {
+    let recherche = Demande {
+        outil: "websearch".into(),
+        genre: Genre::Recherche,
+        detail: "webview2 avif".into(),
+        chemin: PathBuf::new(),
+        lieu: Lieu::Dehors,
+        lecture_seule: true,
+    };
+    let demandee = |niveau| matches!(decider(niveau, &recherche, &[]), Decision::Demander(_));
+    assert_eq!(NIVEAUX.map(demandee), [true, false, false]);
+    let Decision::Demander(question) = decider(Niveau::ToujoursDemander, &recherche, &[]) else {
+        panic!("demandée");
+    };
+    assert_eq!(
+        (question.raison, question.detail.as_str()),
+        (Raison::Niveau, "webview2 avif")
+    );
+    assert_eq!(question.toujours, Some(Retenu::Recherche));
+    let json = question.json("q", "websearch");
+    assert_eq!(
+        (json["genre"].clone(), json["toujours"].clone()),
+        (json!("recherche"), json!("recherche"))
+    );
+    assert_eq!(
+        decider(Niveau::ToujoursDemander, &recherche, &[Retenu::Recherche]),
+        Decision::Accorde
+    );
+}
+
+#[test]
 fn le_site_d_une_page_est_son_hote_sans_www() {
     assert_eq!(site("https://WWW.Exemple.test:8443/a?b#c"), "exemple.test");
     assert_eq!(site("http://docs.rs"), "docs.rs");
