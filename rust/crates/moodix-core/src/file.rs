@@ -45,6 +45,9 @@ pub enum Lieu {
 pub enum Acces {
     Partage,
     Seul,
+    /// Une case parmi `n` : jusqu'à `n` travaux tiennent le lieu ensemble (les réponses d'un modèle distant qui en
+    /// accepte plusieurs à la fois) ; un travail qui le veut seul attend qu'ils aient tous fini.
+    Parmi(u16),
 }
 
 /// Ce qu'est un travail : ce que la page en montre, et ce que les refus disent de qui tient la place.
@@ -154,12 +157,27 @@ pub struct File {
     fil: Option<Arc<Fil>>,
 }
 
-/// Deux travaux se gênent s'ils tiennent un même lieu et que l'un des deux le veut seul.
+/// Deux travaux se gênent s'ils tiennent un même lieu et que l'un des deux le veut seul (une case parmi `n` se partage
+/// avec les autres cases : `cases_prises` compte).
 fn genent(un: &[(Lieu, Acces)], autre: &[(Lieu, Acces)]) -> bool {
     un.iter().any(|(lieu, acces)| {
         autre
             .iter()
             .any(|(sien, son_acces)| sien == lieu && (*acces == Acces::Seul || *son_acces == Acces::Seul))
+    })
+}
+
+/// Les cases d'un lieu que `lieux` veut parmi `n` sont toutes tenues par `devant`.
+fn cases_prises<'a>(devant: impl Iterator<Item = &'a [(Lieu, Acces)]> + Clone, lieux: &[(Lieu, Acces)]) -> bool {
+    lieux.iter().any(|(lieu, acces)| match acces {
+        Acces::Parmi(n) => {
+            devant
+                .clone()
+                .filter(|siens| siens.iter().any(|(sien, _)| sien == lieu))
+                .count()
+                >= usize::from(*n).max(1)
+        }
+        Acces::Partage | Acces::Seul => false,
     })
 }
 
@@ -199,7 +217,18 @@ impl File {
                 .filter(|entree| genent(&entree.lieux, &lieux))
                 // Ce qui tourne est nommé avant ce qui attend.
                 .min_by_key(|entree| (!entree.en_cours(), entree.id))
-                .map(|entree| entree.genre);
+                .map(|entree| entree.genre)
+                .or_else(|| {
+                    // Toutes les cases tenues : le premier qui en tient une est nommé.
+                    cases_prises(etat.entrees.iter().map(|e| e.lieux.as_slice()), &lieux)
+                        .then(|| {
+                            etat.entrees
+                                .iter()
+                                .find(|e| e.lieux.iter().any(|(l, _)| lieux.iter().any(|(m, _)| m == l)))
+                                .map(|e| e.genre)
+                        })
+                        .flatten()
+                });
             let id = etat.suivant;
             etat.suivant += 1;
             let mut entree = Entree {
@@ -325,7 +354,9 @@ impl File {
             }
             let (avant, apres) = etat.entrees.split_at_mut(position);
             let Some(entree) = apres.first_mut() else { continue };
-            if avant.iter().any(|autre| genent(&autre.lieux, &entree.lieux)) {
+            if avant.iter().any(|autre| genent(&autre.lieux, &entree.lieux))
+                || cases_prises(avant.iter().map(|autre| autre.lieux.as_slice()), &entree.lieux)
+            {
                 continue;
             }
             if let Some(reveil) = entree.reveil.take() {
@@ -452,6 +483,73 @@ mod essais {
         assert!(libre(&file, carte(Genre::Dictee, 1)).await.is_ok());
         drop(creation);
         assert!(libre(&file, carte(Genre::Dictee, 0)).await.is_ok());
+    }
+
+    /// Une réponse d'un modèle qui accepte `n` réponses à la fois.
+    fn case(n: u16) -> Demande {
+        Demande::new(Genre::ReponseChat, &[(Lieu::ModeleChat, Acces::Parmi(n))], true)
+    }
+
+    #[tokio::test]
+    async fn deux_reponses_sur_deux_cases_tournent_ensemble_et_la_troisieme_attend() {
+        let file = File::new(None);
+        let une = libre(&file, case(2)).await.unwrap();
+        let deux = libre(&file, case(2)).await.unwrap();
+        assert_eq!(
+            libre(&file, case(2)).await.unwrap_err(),
+            Refus::Occupe {
+                par: Genre::ReponseChat
+            }
+        );
+        let troisieme = attendre(&file, case(2));
+        laisser_tourner().await;
+        assert!(!troisieme.is_finished());
+        drop(une);
+        let troisieme = bientot(troisieme).await.unwrap();
+        assert_eq!(file.vue().len(), 2);
+        drop((deux, troisieme));
+        assert!(file.vue().is_empty());
+    }
+
+    #[tokio::test]
+    async fn une_seule_case_garde_l_ordre_d_aujourd_hui() {
+        let file = File::new(None);
+        let une = libre(&file, case(1)).await.unwrap();
+        let seconde = attendre(&file, case(1));
+        let troisieme = attendre(&file, case(1));
+        laisser_tourner().await;
+        assert!(!seconde.is_finished() && !troisieme.is_finished());
+        drop(une);
+        let seconde = bientot(seconde).await.unwrap();
+        laisser_tourner().await;
+        assert!(!troisieme.is_finished());
+        drop(seconde);
+        drop(bientot(troisieme).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn changer_de_modele_attend_toutes_les_cases_et_passe_avant_les_suivantes() {
+        let file = File::new(None);
+        let une = libre(&file, case(4)).await.unwrap();
+        let deux = libre(&file, case(4)).await.unwrap();
+        let changer = attendre(
+            &file,
+            Demande::new(Genre::ChargementModeleChat, &[(Lieu::ModeleChat, Acces::Seul)], false),
+        );
+        laisser_tourner().await;
+        // Arrivée après le changement : elle attend derrière lui, même avec des cases libres.
+        let apres = attendre(&file, case(4));
+        laisser_tourner().await;
+        assert!(!changer.is_finished() && !apres.is_finished());
+        drop(une);
+        laisser_tourner().await;
+        assert!(!changer.is_finished());
+        drop(deux);
+        let changer = bientot(changer).await.unwrap();
+        laisser_tourner().await;
+        assert!(!apres.is_finished());
+        drop(changer);
+        drop(bientot(apres).await.unwrap());
     }
 
     #[tokio::test]

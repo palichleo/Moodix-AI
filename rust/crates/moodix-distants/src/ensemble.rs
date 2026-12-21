@@ -20,9 +20,25 @@ pub struct Ensemble {
     pub connexions: Arc<Connexions>,
     pub modele: Arc<ModeleDistant>,
     pub openrouter: Arc<ConnexionOpenRouter>,
+    /// Combien de réponses le modèle distant choisi reçoit à la fois (`cadence`).
+    pub cadence: crate::cadence::Cadence,
 }
 
 impl Ensemble {
+    /// Ce qui nomme le modèle distant choisi pour sa cadence (sa connexion et son modèle) ; rien : un modèle local.
+    pub fn modele_de_la_cadence(&self) -> Option<String> {
+        self.modele.connexion().map(|avec| {
+            let modele = avec
+                .connexion
+                .json()
+                .get("model")
+                .and_then(|m| m.as_str())
+                .unwrap_or_default()
+                .to_string();
+            format!("{}/{modele}", avec.connexion.id)
+        })
+    }
+
     /// Les fournisseurs à leurs vraies adresses, sauf le faux d'une compilation de mise au point
     /// (`MOODIX_FOURNISSEURS`) : alors aucun navigateur ne s'ouvre, l'adresse va au journal. `ouvrir_lien` : le navigateur du
     /// système (moodix-machine).
@@ -75,6 +91,7 @@ impl Ensemble {
             connexions,
             modele,
             openrouter,
+            cadence: crate::cadence::Cadence::default(),
         }
     }
 

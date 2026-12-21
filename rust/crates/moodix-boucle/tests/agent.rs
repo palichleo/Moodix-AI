@@ -51,6 +51,9 @@ struct FauxModele {
     porte: tokio::sync::Notify,
     /// Une création tient la carte du modèle (`Modeles::creation_tient_le_chat`).
     creation: std::sync::atomic::AtomicBool,
+    /// Ce que la cadence a appris : refus pour trop de demandes, réponses reçues.
+    trops: std::sync::atomic::AtomicU32,
+    reussies: std::sync::atomic::AtomicU32,
 }
 
 impl Fournisseur for FauxModele {
@@ -74,6 +77,10 @@ impl Fournisseur for FauxModele {
                 .avec("statut", 400)
                 .avec("texte", texte);
             return async move { Err(Echec::dit(probleme)) }.boxed();
+        }
+        // Une réponse `{"trop": true}` : le service refuse pour trop de demandes à la fois (429).
+        if morceaux.first().is_some_and(|m| m.get("trop").is_some()) {
+            return async { Err(Echec::dit(Probleme::new(moodix_core::Code::DistantLimiteAtteinte))) }.boxed();
         }
         let mut morceaux = morceaux;
         let attendre = morceaux.first().is_some_and(|m| m.get("attendre").is_some());
@@ -166,6 +173,18 @@ impl Modeles for ModelesAgent {
 
     fn creation_tient_le_chat(&self) -> bool {
         self.modele.creation.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn trop_de_demandes(&self) {
+        self.modele.trops.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    fn reponse_reussie(&self) {
+        self.modele.reussies.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    fn attente_apres_trop(&self) -> Duration {
+        Duration::from_millis(10)
     }
 
     fn catalogue(&self) -> BoxFuture<'_, Result<CatalogueDuChat, Probleme>> {
@@ -2258,4 +2277,35 @@ async fn arreter_pendant_la_pause_arrete_la_reponse() {
     monde.boucle.arreter(&tour).await.unwrap();
     attendre_l_etat(&monde.boucle, &tour, "interrompu").await;
     assert!(monde.modele.recus.lock().unwrap().is_empty());
+}
+
+fn trop() -> Vec<Value> {
+    vec![json!({"trop": true})]
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn trop_de_demandes_retire_une_case_et_la_meme_reponse_est_redemandee() {
+    let monde = monde(vec![trop(), trop(), vec![texte("Enfin."), fin("stop")]]);
+    let fini = un_tour(&monde, "Bonjour.").await;
+    assert_eq!(fini["texte"], "Enfin.");
+    assert_eq!(fini["fin"]["complet"], true);
+    assert_eq!(monde.modele.recus.lock().unwrap().len(), 3);
+    assert_eq!(monde.modele.trops.load(std::sync::atomic::Ordering::SeqCst), 2);
+    assert_eq!(monde.modele.reussies.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn refuse_encore_apres_trois_essais_le_tour_s_arrete_et_le_dit() {
+    let monde = monde(vec![
+        trop(),
+        trop(),
+        trop(),
+        trop(),
+        vec![texte("Jamais."), fin("stop")],
+    ]);
+    let vue = monde.boucle.commencer(nouveau("Bonjour.")).await.unwrap();
+    let fini = attendre_l_etat(&monde.boucle, vue["id"].as_str().unwrap(), "echec").await;
+    assert_eq!(monde.modele.recus.lock().unwrap().len(), 4);
+    assert_eq!(monde.modele.trops.load(std::sync::atomic::Ordering::SeqCst), 4);
+    assert!(fini["fin"]["erreur"].as_str().is_some_and(|e| !e.is_empty()), "{fini}");
 }

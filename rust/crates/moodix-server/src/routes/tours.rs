@@ -512,7 +512,33 @@ impl Modeles for ModelesDuServeur {
     }
 
     fn lieux_d_une_reponse(&self) -> Vec<(Lieu, Acces)> {
-        vec![(Lieu::ModeleChat, Acces::Seul)]
+        // Un modèle distant reçoit plusieurs réponses à la fois, autant que sa cadence le dit ; le modèle de cet
+        // ordinateur, une (llama.cpp lancé avec une case).
+        let cases = self.etat().ok().and_then(|etat| {
+            etat.distants
+                .modele_de_la_cadence()
+                .map(|m| etat.distants.cadence.cases(&m))
+        });
+        match cases {
+            Some(cases) => vec![(Lieu::ModeleChat, Acces::Parmi(cases))],
+            None => vec![(Lieu::ModeleChat, Acces::Seul)],
+        }
+    }
+
+    fn trop_de_demandes(&self) {
+        if let Ok(etat) = self.etat()
+            && let Some(modele) = etat.distants.modele_de_la_cadence()
+        {
+            etat.distants.cadence.trop(&modele);
+        }
+    }
+
+    fn reponse_reussie(&self) {
+        if let Ok(etat) = self.etat()
+            && let Some(modele) = etat.distants.modele_de_la_cadence()
+        {
+            etat.distants.cadence.reussie(&modele);
+        }
     }
 
     fn agent<'a>(&'a self, projet: &'a str) -> BoxFuture<'a, Result<Option<moodix_outils::Boite>, Probleme>> {

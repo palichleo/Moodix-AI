@@ -83,6 +83,14 @@ pub trait Modeles: Send + Sync {
     fn creation_tient_le_chat(&self) -> bool {
         false
     }
+    /// Le modèle distant a refusé une réponse pour trop de demandes (429) : une case de moins (`moodix_distants::cadence`).
+    fn trop_de_demandes(&self) {}
+    /// Une réponse du modèle reçue : assez de suite, une case de plus.
+    fn reponse_reussie(&self) {}
+    /// L'attente avant de redemander une réponse refusée pour trop de demandes, multipliée par les refus de suite.
+    fn attente_apres_trop(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(2)
+    }
 }
 
 /// Ce que la boucle partage avec le serveur.
@@ -346,6 +354,8 @@ struct Conduite {
     sans_controle: bool,
     /// Un allègement forcé vient d'être fait après un refus du modèle (« contexte dépassé ») : un second refus arrête.
     force: bool,
+    /// Les refus de suite du modèle distant pour trop de demandes (429) : la réponse est redemandée, trois fois au plus.
+    trop: u32,
     /// Les passages envoyés depuis le dernier allègement (deux allègements à un passage d'écart sont notés au journal).
     envoyes_depuis: Option<u32>,
     /// La taille d'après du dernier bloc « Compact » est une estimation : le compte du passage suivant la corrige.
@@ -607,6 +617,7 @@ async fn commencer_dedans(
         nettoyes: (0, 0),
         sans_controle: false,
         force: false,
+        trop: 0,
         envoyes_depuis: None,
         compact_a_corriger: false,
         a_effacer: Vec::new(),
@@ -1176,9 +1187,31 @@ impl Conduite {
                 // Comme la page la comptait (reflection.mjs) : en secondes entières, une au moins.
                 secondes.round().max(1.0)
             });
+            // La cadence du modèle distant : une case de moins à chaque refus pour trop de demandes, une de plus après
+            // assez de réponses (moodix_distants::cadence).
+            match &resultat {
+                Ok(_) => {
+                    self.trop = 0;
+                    self.services.modeles.reponse_reussie();
+                }
+                Err(probleme) if trop_de_demandes(probleme) => self.services.modeles.trop_de_demandes(),
+                Err(_) => {}
+            }
             let mut sortie = match resultat {
                 Ok(sortie) => sortie,
                 Err(_) if annulation.est_annulee() => return Err(Arret::Arrete),
+                // Trop de demandes à la fois pour le service : la même réponse est redemandée un peu plus tard, avec
+                // une case de moins ; refusée encore après trois essais, le tour s'arrête et le dit.
+                Err(probleme) if trop_de_demandes(&probleme) && self.trop < TROP_MAX => {
+                    tracing::warn!("Trop de demandes au modèle : {}", probleme.texte());
+                    self.trop += 1;
+                    self.reponses_du_tour.rendre();
+                    tokio::select! {
+                        () = tokio::time::sleep(self.services.modeles.attente_apres_trop() * self.trop) => {}
+                        () = annulation.annulee() => return Err(Arret::Arrete),
+                    }
+                    continue;
+                }
                 // Le modèle dit que la demande ne tient pas dans sa fenêtre : un allègement forcé, une fois, puis
                 // un nouvel essai ; refusée de nouveau, ou rien à alléger, le tour s'arrête et le dit.
                 Err(probleme) if crate::compaction::depassement::depasse(&probleme) => {
@@ -2002,6 +2035,17 @@ impl From<Probleme> for Arret {
     }
 }
 
+/// Les refus de suite pour trop de demandes après lesquels le tour s'arrête.
+const TROP_MAX: u32 = 3;
+
+/// Un refus d'un service distant pour trop de demandes à la fois (429).
+fn trop_de_demandes(probleme: &Probleme) -> bool {
+    matches!(
+        probleme.code,
+        Code::ClaudeLimiteAtteinte | Code::ChatgptLimiteAtteinte | Code::DistantLimiteAtteinte
+    )
+}
+
 /// Les tours vivants du serveur : un par conversation au plus.
 #[derive(Clone)]
 pub struct Boucle {
@@ -2239,6 +2283,7 @@ impl Boucle {
             nettoyes: (0, 0),
             sans_controle: false,
             force: false,
+            trop: 0,
             envoyes_depuis: None,
             compact_a_corriger: false,
             a_effacer: Vec::new(),

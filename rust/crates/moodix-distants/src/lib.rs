@@ -12,6 +12,7 @@
 //! `moodix-agent` reste sans réseau ni base ouverte.
 
 pub mod adresses;
+pub mod cadence;
 pub mod chatgpt;
 pub mod claude;
 pub mod compatible;
