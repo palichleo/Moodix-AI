@@ -1,7 +1,7 @@
 /** Le bloc des pages du web lues par l'agent (public/web.mjs ; maquette de Léo « MdRecherche »), et sa place dans la frise. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { VISIBLES, blocDePages, blocsDuTexte, groupesDePages, raisonDite, repliDit, repliDuGroupe, siteDe } from '../public/web.mjs';
+import { VISIBLES, blocDePages, blocsDuTexte, enLigne, groupesDePages, raisonDite, repliDit, repliDuGroupe, siteDe } from '../public/web.mjs';
 import { frise, resumeDit } from '../public/frise.mjs';
 
 class Element {
@@ -295,4 +295,37 @@ test('(étape 2) dans la frise, la recherche et les pages lues ensuite font un s
   arretee.montrer([cherche('avif', { resultats: trouves })], lue);
   arretee.finir([]);
   assert.equal(parties(arretee.pages()[0]).cible.textContent, '2 sites · avif');
+});
+
+test('(21/12) le texte d’une page se lit à l’écran : un lien par son texte, sans adresse, ni crochets, ni entités', () => {
+  // La ligne de la capture de Léo (une page de DuckDuckGo lue par Moodix AI).
+  const ligne =
+    '[GitHub - gefydev/spotifust: Lightweight Spotify client built from ...](https://duckduckgo.com/l/?uddg=https%3A%2F%2Fgithub.com%2Fgefydev%2Fspotifust&amp;rut=01f0553389)';
+  assert.deepEqual(enLigne(ligne), [{ texte: 'GitHub - gefydev/spotifust: Lightweight Spotify client built from ...' }]);
+  assert.deepEqual(enLigne('Voir [Rust](https://en.wikipedia.org/wiki/Rust_(programming_language) "Rust – English") et Tom &amp; Jerry.'), [
+    { texte: 'Voir Rust et Tom & Jerry.' },
+  ]);
+  assert.deepEqual(enLigne('Le **client** appelle `canvas.toBlob()` puis \\<b\\>.'), [
+    { texte: 'Le client appelle ' },
+    { texte: 'canvas.toBlob()', code: true },
+    { texte: ' puis <b>.' },
+  ]);
+  assert.deepEqual(enLigne('![logo](/i.png) a * b * c'), [{ texte: 'logo a * b * c' }]);
+  // Une liste : un élément par ligne.
+  assert.deepEqual(blocsDuTexte('- [un](https://a.test/)\n- deux\nsuite'), [
+    { texte: '• [un](https://a.test/)', element: true },
+    { texte: '• deux', element: true },
+    { texte: 'suite' },
+  ]);
+  // Dans le cadre : le texte seul, le code en police fixe ; les titres gardent leur forme.
+  const bloc = blocDePages({ node, icon });
+  bloc.dire({ pages: [lue('html.duckduckgo.com', 'spotify client', `## ${ligne}\n\nAvec \`cargo\` &amp; Rust.`)] });
+  const { texte } = parties(bloc);
+  assert.equal(texte.children[0].className, 'web-page-heading');
+  assert.equal(texte.children[0].textContent, 'GitHub - gefydev/spotifust: Lightweight Spotify client built from ...');
+  assert.deepEqual(texte.children[1].children.map(e => [e.tag, e.className, e.textContent]), [
+    ['span', '', 'Avec '],
+    ['code', 'web-page-mono', 'cargo'],
+    ['span', '', ' & Rust.'],
+  ]);
 });

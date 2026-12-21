@@ -16078,6 +16078,10 @@ body:not([data-view='chat']) .chat-plan {
   color: var(--text-3);
   font: 400 12.5px/1.6 var(--font-mono);
 }
+:is(#messages, #fil-sous-agent) .web-page-mono {
+  color: var(--text-1);
+  font: 400 12.5px/1 var(--font-mono);
+}
 :is(#messages, #fil-sous-agent) .web-page-code {
   margin: 0 0 10px;
   color: var(--text-1);

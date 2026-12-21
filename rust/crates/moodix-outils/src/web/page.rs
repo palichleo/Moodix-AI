@@ -6,7 +6,10 @@
 //! images, les formulaires, ni les menus et pieds de page (`nav`, `footer`, `aside`, et l'en-tête du site quand on lit
 //! tout le corps). Les liens deviennent absolus, pour que le modèle puisse les suivre.
 
+use std::sync::LazyLock;
+
 use dom_query::Document;
+use regex::Regex;
 use url::Url;
 
 /// Ce que le modèle demande : `markdown` (par défaut), `text` ou `html` (l'argument `format` d'OpenCode).
@@ -118,7 +121,7 @@ pub fn lire_html(html: &str, base: &Url, format: Format) -> Page {
         document.select("body").first()
     });
     let texte = match racine.nodes().first() {
-        Some(noeud) if format == Format::Markdown => noeud.md(Some(&[])).to_string(),
+        Some(noeud) if format == Format::Markdown => adresses_des_liens(&noeud.md(Some(&[]))),
         Some(noeud) => noeud.formatted_text().to_string(),
         None => String::new(),
     };
@@ -128,6 +131,22 @@ pub fn lire_html(html: &str, base: &Url, format: Format) -> Page {
         icone,
         javascript_seul: avait_des_scripts && texte.chars().count() < PRESQUE_RIEN,
         texte,
+    }
+}
+
+/// L'adresse d'un lien markdown (`](…)`).
+static ADRESSE_DE_LIEN: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"\]\(([^)\s]*)\)").ok());
+
+/// `dom_query` remet `&amp;` dans l'adresse d'un lien qu'il écrit en markdown (l'attribut lu vaut bien `&`) : les
+/// adresses retrouvent leur `&`, le texte de la page n'est pas touché.
+fn adresses_des_liens(markdown: &str) -> String {
+    match ADRESSE_DE_LIEN.as_ref() {
+        Some(motif) => motif
+            .replace_all(markdown, |lien: &regex::Captures<'_>| {
+                format!("]({})", lien[1].replace("&amp;", "&"))
+            })
+            .into_owned(),
+        None => markdown.to_string(),
     }
 }
 

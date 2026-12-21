@@ -66,6 +66,22 @@ fn une_page_garde_son_titre_son_icone_et_son_contenu_principal() {
 }
 
 #[test]
+fn l_adresse_d_un_lien_garde_son_esperluette_et_le_texte_la_sienne() {
+    // Un résultat de DuckDuckGo réduit : l'adresse a un `&` (écrit `&amp;` dans le HTML), le texte aussi.
+    let page = markdown(
+        r#"<body><a href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fgithub.com%2Fa&amp;rut=01f">GitHub - a &amp; b</a><p>Tom &amp; Jerry</p></body>"#,
+    );
+    assert_eq!(
+        page.texte,
+        "[GitHub - a & b](https://duckduckgo.com/l/?uddg=https%3A%2F%2Fgithub.com%2Fa&rut=01f)\n\nTom & Jerry"
+    );
+    assert_eq!(
+        adresses_des_liens("a &amp; b [x](/y?a=1&amp;b=2)"),
+        "a &amp; b [x](/y?a=1&b=2)"
+    );
+}
+
+#[test]
 fn sans_main_l_article_puis_le_corps_sans_les_menus_du_site() {
     let article = markdown("<body><header>Le site</header><article><p>Le texte.</p></article><p>Autour</p></body>");
     assert_eq!(article.texte, "Le texte.");

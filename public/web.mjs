@@ -186,12 +186,65 @@ export function blocsDuTexte(extrait) {
       if (blocs.at(-1)?.texte) blocs.push({ texte: '' });
       continue;
     }
-    const dernier = blocs.at(-1);
-    if (dernier && !dernier.code && !dernier.titre && dernier.texte && !/^#{1,6}\s/.test(ligne)) dernier.texte += ` ${propre}`;
+    const dernier = blocs.at(-1),
+      // Un élément de liste a sa ligne à lui.
+      element = /^\s*(?:[-*+]|\d+[.)])\s+/.test(ligne);
+    if (element) blocs.push({ texte: `• ${propre.replace(/^(?:[-*+]|\d+[.)])\s+/, '')}`, element: true });
+    else if (dernier && !dernier.code && !dernier.titre && !dernier.element && dernier.texte && !/^#{1,6}\s/.test(ligne))
+      dernier.texte += ` ${propre}`;
     else blocs.push({ texte: propre, ...(/^#{1,6}\s/.test(ligne) ? { titre: true } : {}) });
   }
   if (code) blocs.push({ code: true, texte: code.join('\n') });
   return blocs.filter(bloc => bloc.texte);
+}
+
+/** Les entités HTML que le texte d'une page peut encore porter. */
+const ENTITES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: '’', nbsp: '\u00a0', '#39': '’' };
+const decode = texte =>
+  texte.replace(/&(#\d+|#x[0-9a-f]+|[a-z]+);/gi, (tout, nom) => {
+    if (ENTITES[nom.toLowerCase()]) return ENTITES[nom.toLowerCase()];
+    const code = nom[0] === '#' ? (nom[1]?.toLowerCase() === 'x' ? parseInt(nom.slice(2), 16) : parseInt(nom.slice(1), 10)) : NaN;
+    return Number.isFinite(code) && code > 0 && code < 0x110000 ? String.fromCodePoint(code) : tout;
+  });
+/** L'adresse d'un lien markdown, parenthèses comprises (`…/wiki/Rust_(langage)`), et son titre éventuel. */
+const LIEN = /(!?)\[([^\]]*)\]\((?:[^()\s]|\([^()\s]*\))*(?:\s+"[^"]*")?\)/g;
+
+/**
+ * Une ligne de markdown telle qu'elle se montre dans le cadre de la page, à l'écran seulement : un lien par son texte
+ * (sans son adresse), une image par son texte, le gras sans ses marques, les échappements retirés, les entités
+ * décodées ; le code (`` `x` ``) à part, en police fixe. Des morceaux `{texte, code?}`.
+ */
+export function enLigne(texte) {
+  const morceaux = [];
+  String(texte ?? '')
+    .split(/(`[^`]+`)/)
+    .forEach((partie, rang) => {
+      if (!partie) return;
+      if (rang % 2) {
+        morceaux.push({ texte: decode(partie.slice(1, -1)), code: true });
+        return;
+      }
+      const propre = decode(
+        partie
+          .replace(LIEN, (_, image, libelle) => libelle)
+          .replace(/\*\*(.+?)\*\*/g, '$1')
+          .replace(/__(.+?)__/g, '$1')
+          .replace(/(^|[\s(])\*(\S(?:.*?\S)?)\*(?=[\s).,;:!?]|$)/g, '$1$2')
+          .replace(/\\([\\`*_{}[\]()#+\-.!<>|~])/g, '$1'),
+      );
+      if (propre) morceaux.push({ texte: propre });
+    });
+  return morceaux;
+}
+
+/** Un paragraphe du cadre : son texte en ligne (`enLigne`), le code en police fixe. */
+function paragraphe(node, bloc) {
+  const morceaux = enLigne(bloc.texte),
+    classe = bloc.titre ? 'web-page-heading' : '';
+  if (!morceaux.some(morceau => morceau.code)) return node('p', classe, morceaux.map(morceau => morceau.texte).join(''));
+  const p = node('p', classe);
+  p.append(...morceaux.map(morceau => node(morceau.code ? 'code' : 'span', morceau.code ? 'web-page-mono' : '', morceau.texte)));
+  return p;
 }
 
 /**
@@ -362,9 +415,7 @@ export function blocDePages({ node, icon = () => node('span'), icone = () => Pro
         ...(page.erreur
           ? [node('p', 'web-page-error', page.erreur)]
           : blocsDuTexte(page.extrait).map(bloc =>
-              bloc.code
-                ? node('pre', 'web-page-code', bloc.texte)
-                : node('p', bloc.titre ? 'web-page-heading' : '', bloc.texte),
+              bloc.code ? node('pre', 'web-page-code', decode(bloc.texte)) : paragraphe(node, bloc),
             )),
       );
       plier();
