@@ -15,6 +15,7 @@
 //! - `plan` (`todowrite`) : le plan de travail du modèle, à part des autres. Il ne touche ni au disque ni au Workspace,
 //!   et ne parle pas que de fichiers : il pourra être offert à la création aussi. Aujourd'hui, il n'est donné qu'avec
 //!   les outils d'agent (`outils_d_agent`).
+//! - `web` : le web lu pour l'agent (une page devenue texte).
 //!
 //! Dépend de `moodix-core`, de `moodix-machine` (les processus liés à Moodix) et de `moodix-media` (la copie réduite
 //! d'une image).
@@ -33,6 +34,7 @@ pub mod outil;
 pub mod plan;
 pub mod sous_agent;
 pub mod taille;
+pub mod web;
 pub mod workspace;
 
 use std::sync::Arc;

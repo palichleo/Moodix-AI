@@ -44,6 +44,10 @@ keyring = "4"
 # en arrière (lookbehind), que la bibliothèque regex n'a pas.
 fancy-regex = "0.21"
 
+# Le web lu par l'agent (moodix-outils::web) : une page HTML lue et écrite en markdown. Déjà dans le programme,
+# tiré par tauri-utils (BIBLIOTHEQUES.txt) ; licence MIT. « markdown » ne tire que memchr, déjà présent.
+dom_query = { version = "0.30", default-features = false, features = ["markdown"] }
+
 # Les références, les bobines, la Distribution et les vignettes (étape 2).
 base64 = "0.22"
 tokio-util = { version = "0.7", features = ["io", "rt"] }
