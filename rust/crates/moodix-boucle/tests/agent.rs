@@ -766,6 +766,44 @@ fn une_commande_puis_des_mots() -> Vec<Vec<Value>> {
     ]
 }
 
+/// La demande se prépare, puis se pose : entre les deux, la base est lente à écrire l'attente. La page qui lit le tour
+/// à ce moment ne voit pas une question à laquelle sa réponse serait refusée.
+#[tokio::test(flavor = "multi_thread")]
+async fn une_demande_d_accord_ne_se_montre_que_quand_on_peut_y_repondre() {
+    let monde = monde(une_commande_puis_des_mots());
+    // L'écriture de l'attente prend le temps d'un long comptage ; les autres écritures sont immédiates.
+    monde
+        .services
+        .base
+        .tenir()
+        .execute_batch(
+            "CREATE TABLE lenteur (n INTEGER);
+             CREATE TRIGGER attente_lente BEFORE UPDATE ON tours WHEN NEW.etat = 'attente' BEGIN
+               INSERT INTO lenteur WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM c WHERE n < 1500000)
+                 SELECT max(n) FROM c;
+             END;",
+        )
+        .unwrap();
+    let tour = monde.boucle.commencer(nouveau("Lance la commande.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let debut = std::time::Instant::now();
+    let vue = loop {
+        let vue = monde.boucle.lire(&tour).await.unwrap();
+        if !vue["attente"].is_null() {
+            break vue;
+        }
+        assert!(debut.elapsed() < Duration::from_secs(30), "jamais demandé : {vue}");
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    };
+    assert_eq!(vue["etat"], "attente", "montrée avant d'être posée");
+    let id = vue["attente"]["id"].as_str().unwrap().to_string();
+    repondre(&monde, &tour, &id, Choix::Autoriser).await.unwrap();
+    attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    assert!(monde.workspace.path().join("fait.txt").exists());
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn une_commande_attend_votre_accord_et_autoriser_la_lance() {
     let monde = monde(une_commande_puis_des_mots());

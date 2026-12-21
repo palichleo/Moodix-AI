@@ -297,7 +297,8 @@ impl Vivant {
 }
 
 /// Ce que la page lit d'un tour ; `en_cours` : son étape en cours (`{genre, ms, resume}`), s'il est vivant. Son plan
-/// (`taches`) n'y est que s'il en a un : un tour sans plan se lit comme avant.
+/// (`taches`) n'y est que s'il en a un : un tour sans plan se lit comme avant. Ce qu'il attend n'y est que dans l'état
+/// où l'on peut y répondre (`Vivant::repondre`) : préparée, la demande n'est pas encore posée.
 pub fn vue_du_tour(id: &str, conversation: &str, etat: EtatTour, donnees: &Donnees, en_cours: Option<Value>) -> Value {
     let mut vue = json!({
         "id": id,
@@ -306,7 +307,7 @@ pub fn vue_du_tour(id: &str, conversation: &str, etat: EtatTour, donnees: &Donne
         "texte": donnees.texte,
         "raisonnement": donnees.raisonnement,
         "note": donnees.note,
-        "attente": donnees.attente.as_ref().map(attente_json),
+        "attente": donnees.attente.as_ref().filter(|_| etat == EtatTour::Attente).map(attente_json),
         "creation": donnees.creation,
         "fin": donnees.fin,
         "etapes": donnees.etapes,
