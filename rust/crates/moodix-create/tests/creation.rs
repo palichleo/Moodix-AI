@@ -764,6 +764,26 @@ async fn relancer_une_image_de_serie_ratee_la_fait_seule_et_modifier_attend_gene
         .await
         .unwrap_err();
     assert_eq!(seule.statut, 403, "elle attend « Générer » : {}", seule.texte());
+    // Retrouvée par son appel, comme une conversation rouverte la demande : les mêmes réglages.
+    let appel = premiere["call"]["id"].as_str().unwrap();
+    let relue = banc
+        .createur
+        .relancer_l_appel(CONVERSATION, appel, false)
+        .await
+        .unwrap();
+    assert_eq!(relue["plan"]["parameters"]["seed"], 3);
+    assert_ne!(relue["call"]["id"], premiere["call"]["id"]);
+    for (conversation, appel) in [
+        (CONVERSATION, "inconnu"),
+        ("99999999-2222-4333-8444-555555555555", appel),
+    ] {
+        let refus = banc
+            .createur
+            .relancer_l_appel(conversation, appel, false)
+            .await
+            .unwrap_err();
+        assert_eq!(refus.code, moodix_core::Code::NePeutPlusEtreRelancee);
+    }
 }
 
 /// (0.6.403) La conversation effacée : ce qui y a été fait ne se relance plus depuis une page restée ouverte.

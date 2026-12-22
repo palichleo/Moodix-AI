@@ -180,6 +180,41 @@ async fn la_maquette_dit_ce_qui_lui_manque_et_refuse_en_mots() {
     arreter(lance).await;
 }
 
+/// « Relancer » une création ratée relue dans sa conversation après un redémarrage : proposée de nouveau d'après son
+/// appel gardé, et jamais lancée sans que l'utilisateur l'ait vue. Un appel que la conversation n'a pas : refusé.
+#[tokio::test]
+async fn une_creation_ratee_se_relance_par_son_appel_apres_un_redemarrage() {
+    const CONVERSATION: &str = "11111111-2222-4333-8444-555555555555";
+    let dossier = tempfile::tempdir().unwrap();
+    let lance = lancer_sur(dossier.path()).await;
+    let messages = json!([
+        { "role": "user", "content": "Un phare dans la nuit" },
+        { "role": "assistant", "content": "Je le fais.", "tool_calls": [{ "id": "a", "type": "function",
+            "function": { "name": "create_image", "arguments": "{\"prompt\":\"A lighthouse at night\"}" } }] },
+        { "role": "tool", "tool_call_id": "a", "content": json!({ "status": "error", "message": "La mémoire a manqué." }).to_string() },
+    ]);
+    let corps = json!({ "id": CONVERSATION, "projectId": "inbox", "messages": messages });
+    let (statut, dite) = demander(&lance, "POST /api/history/save", Some(corps)).await;
+    assert_eq!(statut, 200, "{dite}");
+    let lance = relancer(lance, dossier.path()).await;
+    let relance = |conversation: &str, appel: &str| json!({ "conversationId": conversation, "callId": appel });
+    let (statut, proposee) = demander(&lance, "POST /api/tools/again", Some(relance(CONVERSATION, "a"))).await;
+    assert_eq!(statut, 200, "{proposee}");
+    assert_eq!(
+        (&proposee["reproposed"], &proposee["autoAllow"]),
+        (&json!(true), &json!(false))
+    );
+    // (Aucun modèle ici : ce que l’utilisateur avait demandé est dans l’appel.)
+    assert_eq!(proposee["call"]["function"]["name"], "create_image");
+    let arguments = proposee["call"]["function"]["arguments"].as_str().unwrap();
+    assert_eq!(arguments, "{\"prompt\":\"A lighthouse at night\"}");
+    for (conversation, appel) in [(CONVERSATION, "b"), ("pas-une-conversation", "a")] {
+        let (statut, _) = demander(&lance, "POST /api/tools/again", Some(relance(conversation, appel))).await;
+        assert_eq!(statut, 409);
+    }
+    arreter(lance).await;
+}
+
 /// Un dossier de données où le serveur a déjà tourné une fois : ses réglages relus au lancement suivant.
 async fn relancer(lance: Lance, dossier: &Path) -> Lance {
     arreter(lance).await;

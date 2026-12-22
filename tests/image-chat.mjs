@@ -219,7 +219,8 @@ test('(21/12) a picture sent says its number in the project, never its place in 
 
 test('(21/12) a conversation read back keeps the block of each command its agent ran, under the words that ran it', async () => {
   const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8'),
-    roots = [];
+    roots = [],
+    echecs = [];
   const node = (tag = '', className = '', textContent = '') => ({
     tag,
     className,
@@ -276,7 +277,7 @@ test('(21/12) a conversation read back keeps the block of each command its agent
       container.textContent = text;
     },
     citedTakes: { show() {} },
-    generationUI: { restore() {} },
+    generationUI: { restore() {}, failure: (container, request, message) => (echecs.push([request, message]), {}) },
   };
   const shell = (id, command) => ({ id, type: 'function', function: { name: 'shell', arguments: JSON.stringify({ command }) } });
   const messages = [
@@ -289,11 +290,14 @@ test('(21/12) a conversation read back keeps the block of each command its agent
     {
       role: 'assistant',
       content: 'Fini.',
+      // (Une création ratée dans la même réponse, avec des mots : sa carte d'échec quand même.)
+      tool_calls: [{ id: 'd', type: 'function', function: { name: 'create_video', arguments: '{}' } }],
       etapes: [
         { genre: 'commande', ms: 3200, resume: 'find . -name "*.png"' },
         { genre: 'commande', ms: 400, resume: 'ls' },
       ],
     },
+    { role: 'tool', tool_call_id: 'd', content: JSON.stringify({ status: 'error', message: 'La mémoire a manqué.' }) },
   ];
   const assistant = source.slice(source.indexOf('function assistantMessage('), source.indexOf('function userContent(')),
     render = source.slice(source.indexOf('function renderTranscript('), source.indexOf('async function restoreUpdate('));
@@ -305,6 +309,8 @@ test('(21/12) a conversation read back keeps the block of each command its agent
   );
   // In order: its words, the block of the command they ran, the next words… The command refused has no block.
   assert.deepEqual(shown.filter(Boolean), ['mots Je cherche.', 'bloc find . -name "*.png" 3 s', 'mots Encore une.', 'bloc ls < 1 s', 'mots Fini.']);
+  // Sa création ratée : sa carte, ce qui a raté, et l'appel que « Relancer » redemandera.
+  assert.deepEqual(JSON.parse(JSON.stringify(echecs)), [[{ callId: 'd', mediaType: 'video' }, 'La mémoire a manqué.']]);
   // Read back while its turn goes on (the page reloaded): the turn goes on in that very answer, one block a command.
   roots.length = 0;
   const views = context.draw([...messages.slice(0, 2), { role: 'assistant', content: 'Encore.', tool_calls: [shell('b', 'npm test'), shell('c', 'ls')] }]),

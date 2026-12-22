@@ -1396,6 +1396,23 @@ impl Createur {
         Ok(vue)
     }
 
+    /// « Relancer » une création ratée relue dans sa conversation (rouverte, la page rechargée) : retrouvée par son
+    /// appel, avec les réglages qu'elle avait. Le créateur ne la connaît plus (Moodix relancé) : refusé, à celui qui
+    /// demande de la proposer de nouveau.
+    pub async fn relancer_l_appel(&self, conversation: &str, appel: &str, modifier: bool) -> Result<Value, Probleme> {
+        let faite = self
+            .etat()
+            .faites
+            .iter()
+            .rev()
+            .find(|p| p.conversation == conversation && p.appel.get("id").and_then(Value::as_str) == Some(appel))
+            .map(|p| p.id.clone());
+        match faite {
+            Some(id) => self.relancer(&id, modifier).await,
+            None => Err(Probleme::new(Code::NePeutPlusEtreRelancee)),
+        }
+    }
+
     /// « Refaire » d'une prise (`remake`) : la même création proposée de nouveau d'après sa fiche, avec une nouvelle
     /// graine.
     pub async fn refaire(&self, conversation: &str, id: &str, rang: usize) -> Result<Value, Probleme> {

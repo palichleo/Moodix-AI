@@ -10,6 +10,8 @@ import {
   STUDIO_LINE,
   STUDIO_NOTE,
   callNote,
+  creationFailed,
+  mediaOfCall,
   conversationTitle,
   lastExchange,
   refusedLine,
@@ -83,6 +85,27 @@ test('a generation that left no media is told in the user’s words, not the mod
   assert.equal(callNote(call('old_verb'), result({ status: 'error' })), 'Génération : génération non aboutie.');
 });
 
+test('a creation that failed is told apart, read back: not one stopped, declined, made, or sent back to the model', () => {
+  const ratee = result({ status: 'error', message: 'La mémoire vidéo a manqué.', note: 'La génération a échoué.' });
+  assert.equal(creationFailed(call('create_image'), ratee), 'La mémoire vidéo a manqué.');
+  assert.equal(creationFailed(call('refilm_video'), result({ status: 'error' })), 'La génération a échoué.');
+  assert.equal(creationFailed(call('generate_image'), ratee), 'La mémoire vidéo a manqué.');
+  for (const other of [
+    result({ status: 'cancelled', message: 'Génération arrêtée.' }),
+    result({ status: 'error', message: 'Génération arrêtée.' }),
+    result({ status: 'denied' }),
+    result({ status: 'success', run_id: 'r1' }),
+    result({ status: 'error', message: '…', note: 'Appel refusé avant toute génération. Corrige les arguments.' }),
+    result({ status: 'error' }, 'other'),
+    undefined,
+  ])
+    assert.equal(creationFailed(call('create_image'), other), null);
+  for (const name of ['shell', 'make_film', 'mark_takes', 'local_read_output']) assert.equal(creationFailed(call(name), ratee), null, name);
+  assert.deepEqual(
+    ['create_image', 'create_video', 'refilm_video', 'create_audio', 'create_object', 'upscale'].map(name => mediaOfCall(call(name))),
+    [undefined, 'video', 'video', 'audio', 'object', undefined],
+  );
+});
 test('nothing is said of a call whose result is shown or explained right after', () => {
   // The media itself is shown.
   assert.equal(callNote(call('create_image'), result({ status: 'success', run_id: 'r1' })), '');

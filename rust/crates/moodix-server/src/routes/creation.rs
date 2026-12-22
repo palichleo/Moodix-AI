@@ -973,17 +973,84 @@ async fn reviser(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> R
     ok(&etat.createur.reviser(&Value::Object(demande)).await?)
 }
 
-/// `POST /api/tools/again` : « Relancer » une création qui a échoué.
+/// Une création ratée relue dans sa conversation, que le créateur ne connaît plus (Moodix relancé depuis) : son appel
+/// gardé, proposé de nouveau. L'appel est celui du modèle, sans ce que l'utilisateur avait changé sur la proposition :
+/// elle attend donc toujours « Générer », ses réglages sous les yeux (`reproposed`).
+async fn reproposer(etat: &Etat, conversation: &str, appel: &str) -> Result<Value, Probleme> {
+    let id = conversation.to_string();
+    let messages = etat
+        .base
+        .faire(move |connexion| moodix_store::conversations::messages_de(connexion, &id))
+        .await?;
+    let garde = messages.iter().enumerate().find_map(|(rang, message)| {
+        message
+            .get("tool_calls")
+            .and_then(Value::as_array)?
+            .iter()
+            .find(|a| a.get("id").and_then(Value::as_str) == Some(appel))
+            .map(|a| (rang, a.clone()))
+    });
+    let Some((rang, garde)) = garde else {
+        return Err(Probleme::new(Code::NePeutPlusEtreRelancee));
+    };
+    let nom = garde
+        .pointer("/function/name")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let mut arguments = garde
+        .pointer("/function/arguments")
+        .and_then(Value::as_str)
+        .and_then(moodix_agent::json::lire)
+        .unwrap_or(Value::Null);
+    // Une image d'une série : refaite seule, comme « Relancer » le fait.
+    if let Some(arguments) = arguments.as_object_mut() {
+        arguments.shift_remove("series");
+    }
+    let mut proposee = etat
+        .createur
+        .proposer(
+            &[appel_a_la_main(nom, &arguments)],
+            moodix_create::demande::Contexte {
+                conversation: conversation.to_string(),
+                tour: uuid::Uuid::new_v4().to_string(),
+                messages: moodix_agent::transcription::messages_de_la_page(&messages[..rang], None, false, ""),
+                ..moodix_create::demande::Contexte::default()
+            },
+        )
+        .await?;
+    let demande = proposee
+        .get("requestId")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    etat.createur.retenir(&demande);
+    proposee["autoAllow"] = json!(false);
+    proposee["reproposed"] = json!(true);
+    Ok(proposee)
+}
+
+/// `POST /api/tools/again` : « Relancer » une création qui a échoué, par sa proposition (`requestId`), ou par son appel
+/// dans sa conversation (`conversationId`, `callId`) quand la page la relit.
 async fn relancer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     let demande = corps::objet(&entetes, corps, corps::LIMITE).await?;
     if chat_occupe(&etat) {
         return Err(Probleme::new(Code::ReponseEnCoursAttendre).into());
     }
-    let id = demande.get("requestId").and_then(Value::as_str).unwrap_or_default();
-    ok(&etat
-        .createur
-        .relancer(id, demande.get("edit") == Some(&Value::Bool(true)))
-        .await?)
+    let dit = |cle: &str| demande.get(cle).and_then(Value::as_str).unwrap_or_default();
+    let modifier = demande.get("edit") == Some(&Value::Bool(true));
+    if dit("callId").is_empty() {
+        return ok(&etat.createur.relancer(dit("requestId"), modifier).await?);
+    }
+    let (conversation, appel) = (dit("conversationId"), dit("callId"));
+    if !est_uuid(conversation) {
+        return Err(Probleme::new(Code::NePeutPlusEtreRelancee).into());
+    }
+    match etat.createur.relancer_l_appel(conversation, appel, modifier).await {
+        Err(probleme) if probleme.code == Code::NePeutPlusEtreRelancee => {
+            ok(&reproposer(&etat, conversation, appel).await?)
+        }
+        rendue => ok(&rendue?),
+    }
 }
 
 /// `POST /api/tools/series` : l'image suivante d'une série, ou sa fin (`end`).

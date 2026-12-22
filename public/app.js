@@ -28,7 +28,7 @@ import { takeContent } from './generation-runtime.mjs';
 import { setupAssets } from './assets-ui.mjs';
 import { clipPlayer } from './take-player.mjs';
 import { quoteText, setupCopy } from './copy.mjs';
-import { BOBINE_NOTE, STUDIO_LINE, STUDIO_NOTE, aboutTakes, callNote, closedCalls, conversationTitle, lastExchange, settledNotes, spokenText } from './transcript.mjs';
+import { BOBINE_NOTE, STUDIO_LINE, STUDIO_NOTE, aboutTakes, callNote, closedCalls, conversationTitle, creationFailed, lastExchange, mediaOfCall, settledNotes, spokenText } from './transcript.mjs';
 // (0.6.477, his decision N11 of 21/11) A creation made with boxes is told to the chat model by its caption and how
 // many boxes, never by the JSON MOSS Image read (public/layout-boxes.mjs).
 import { layoutCall, layoutSaid } from './layout-boxes.mjs';
@@ -1052,13 +1052,16 @@ function renderTranscript(messages, incomplete = false, { waiting = null, live =
       const made = Boolean(waiting?.has(message.tool_calls?.find(isGeneration)?.id));
       // A call the model wrote as text is not shown, as while a reply arrives; a call that left
       // no media is told in a line of its own words, not the result kept for the model.
-      const text = spokenText(message.content);
+      const text = spokenText(message.content),
+        creation = message.tool_calls?.find(isGeneration),
+        failure = creation && !made ? creationFailed(creation, messages[index + 1]) : null;
       if (text) renderText(view.body, text);
       else if (made) view.body.replaceChildren();
       // (21/12) Des sous-agents lancés : leurs blocs le disent, pas de ligne en plus.
       else if (message.tool_calls?.some(estUnSousAgent)) view.body.replaceChildren();
       else if (message.tool_calls?.length) {
-        const told = callNote(message.tool_calls[0], messages[index + 1]),
+        // (A creation that failed: its card says it, below.)
+        const told = failure === null ? callNote(message.tool_calls[0], messages[index + 1]) : '',
           step = told ? node('div', 'message-step', told) : null;
         view.body.replaceChildren(...(step ? [step] : []));
         if (step) lostCloud(message.tool_calls[0].id, step);
@@ -1068,6 +1071,12 @@ function renderTranscript(messages, incomplete = false, { waiting = null, live =
           : 'Aucune réponse finale reçue.';
       // The takes it names, small under its words.
       if (text) citedTakes.show(view, text);
+      // A creation that failed: its card, what failed and « Relancer », as when it failed.
+      if (failure !== null)
+        lostCloud(
+          creation.id,
+          generationUI.failure(view.generations, { callId: creation.id, mediaType: mediaOfCall(creation) }, failure),
+        );
       if (message.tool_calls?.some(isGeneration)) {
         const call = message.tool_calls.find(isGeneration),
           result = messages[index + 1];
@@ -4026,8 +4035,15 @@ async function againTake(failed, { edit = false, figure = null, container }) {
     history = [...state.messages];
   updateControls();
   try {
-    const asked = { requestId: failed.requestId, ...(edit ? { edit: true } : {}) },
+    // Read back in its conversation, it is known by its call.
+    const which = failed.requestId ? { requestId: failed.requestId } : { conversationId: talkId, callId: failed.callId },
+      asked = { ...which, ...(edit ? { edit: true } : {}) },
       request = await (await api('tools/again', asked, { signal })).json();
+    // Moodix started again since: its exact settings are gone, never made without the user seeing them first.
+    if (request.reproposed) {
+      edit = true;
+      notice('Vérifiez les réglages avant de créer : ceux que vous aviez changés sur la proposition ne sont plus connus.');
+    }
     // (0.6.558, relecture A2) To be changed first: it waits for « Générer » whatever the settings (held by the server).
     if (edit) request.autoAllow = false;
     figure?.remove();

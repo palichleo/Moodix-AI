@@ -54,6 +54,29 @@ const ABOUT_TAKES = {
   },
 };
 /** Whether `call` was about takes, not a creation: its line goes under the words written with it. */
+/**
+ * A creation that failed with nothing made, read back in its conversation: what failed (its card says it, « Relancer »
+ * under it). Null for anything else: stopped by the user, declined, sent back to the model before anything ran, made.
+ */
+export function creationFailed(call, result) {
+  const name = call?.function?.name ?? '';
+  if (name === 'make_film' || !(name in MADE || /^(?:comfy_)?generate_(?:image|video)$|^refilm_video$/.test(name))) return null;
+  let data = null;
+  try {
+    if (result?.role === 'tool' && result.tool_call_id === call.id) data = JSON.parse(result.content);
+  } catch {}
+  if (data?.status !== 'error' || data.run_id || String(data.note ?? '').startsWith(REFUSED)) return null;
+  // (Before 22/12, the page wrote a stopped « Upscale » so.)
+  if (data.message === 'Génération arrêtée.') return null;
+  return String(data.message || 'La génération a échoué.');
+}
+/** What a call makes, for its card (`mediaType`): nothing for an image, as in a proposal. */
+export function mediaOfCall(call) {
+  const name = call?.function?.name ?? '';
+  if (/audio/.test(name)) return 'audio';
+  if (/object/.test(name)) return 'object';
+  return /video|replace_character|interpolate/.test(name) ? 'video' : undefined;
+}
 export const aboutTakes = call => Object.hasOwn(ABOUT_TAKES, call?.function?.name ?? '');
 
 /**

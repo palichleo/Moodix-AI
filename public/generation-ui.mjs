@@ -853,7 +853,7 @@ export function setupGenerationUI({
           target.progress.classList.add('is-complete');
           target.progress.setAttribute('aria-hidden', 'true');
           target.open.disabled = true;
-          if (onAgain && request.requestId) target.figure.append(againRow(target));
+          if (onAgain && (request.requestId || request.callId)) target.figure.append(againRow(target));
           continue;
         }
         target.figure.classList.remove('is-warned');
@@ -1015,6 +1015,21 @@ export function setupGenerationUI({
         void card.load(conversationId, runId);
       });
       return card;
+    },
+    /**
+     * A creation that failed, read back in its conversation: its card as it was, what failed, « Relancer » and
+     * « Modifier la proposition ». `textContent` written on what it gives says something else in its place
+     * (a cloud creation lost from view, lostCloud).
+     */
+    failure(container, request, message) {
+      const { card, figure } = mount(container, request, { compact: true });
+      card.failed(message);
+      const said = figure.querySelector?.('.card-meta');
+      return {
+        set textContent(words) {
+          if (said) said.textContent = said.title = words;
+        },
+      };
     },
     /**
      * The cards of the conversation left go. `spare`: those under it stay (a conversation set aside
