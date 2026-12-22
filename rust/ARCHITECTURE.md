@@ -470,7 +470,7 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
 - Avant tout refus, les arguments d'un outil de Moodix sont réparés comme ceux de l'agent (`moodix_outils::arguments`)
   quand le schéma ne laisse aucun doute ; sinon il part tel quel.
 - Le troisième appel identique de suite (même outil, mêmes arguments, clés dans n'importe quel ordre ; un autre appel
-  entre deux remet le compte à un) n'est pas fait ; le modèle lit le texte d'Agentix, mot pour mot
+  entre deux remet le compte à un) n'est pas fait, sous-agents compris ; le modèle lit le texte d'Agentix, mot pour mot
   (`moodix-boucle/src/repete.rs`).
 - Le garde-fou (21/12) : après chaque bloc de 400 réponses du modèle dans un message (`PASSAGES_MAX`,
   `Modeles::passages_max`), le tour demande « Continuer ? » dans la zone des accords (`kind: continuer`, posée comme

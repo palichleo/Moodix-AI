@@ -74,6 +74,14 @@ impl Accord for ParLaConduite {
     }
 }
 
+/// L'outil qu'un appel nomme.
+fn nom_de_l_appel(appel: &Value) -> &str {
+    appel
+        .pointer("/function/name")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+}
+
 impl Conduite {
     /// Les appels d'agent, dans l'ordre ; `ecrits` : les arguments que le modèle a écrits pour chacun. Coupés en route :
     /// chaque sous-agent lancé dit ce qu'il est devenu, pas seulement celui qui était attendu.
@@ -117,10 +125,20 @@ impl Conduite {
         let fin_des_appels = moodix_core::Annulation::new();
         let _garde = super::sous_agents::ArretALaFin(fin_des_appels.clone());
         let mut prelances = HashMap::new();
+        // Le même appel une troisième fois de suite : pas fait, le modèle lit pourquoi. Compté avant de lancer quoi que
+        // ce soit : un sous-agent répété ne part pas.
+        let mut repete = self.donnees().compteurs.repete;
+        let refaits: Vec<Option<String>> = appels
+            .iter()
+            .zip(ecrits)
+            .map(|(appel, ecrit)| repete.compter(nom_de_l_appel(appel), ecrit))
+            .collect();
+        self.changer(|d| d.compteurs.repete = repete);
         if self.famille.is_none() {
-            for (appel, ecrit) in appels.iter().zip(ecrits) {
+            for ((appel, ecrit), refait) in appels.iter().zip(ecrits).zip(&refaits) {
                 let id = appel["id"].as_str().unwrap_or_default().to_string();
-                if appel.pointer("/function/name").and_then(Value::as_str) == Some(moodix_outils::sous_agent::NOM)
+                if refait.is_none()
+                    && nom_de_l_appel(appel) == moodix_outils::sous_agent::NOM
                     && let Ok(lus) = moodix_outils::arguments::lire(ecrit)
                     && let Ok(demande) = moodix_outils::sous_agent::lire(&Value::Object(lus))
                 {
@@ -134,16 +152,9 @@ impl Conduite {
                 }
             }
         }
-        for (appel, ecrit) in appels.iter().zip(ecrits) {
+        for ((appel, ecrit), refait) in appels.iter().zip(ecrits).zip(refaits) {
             let id = appel["id"].as_str().unwrap_or_default().to_string();
-            let outil = appel
-                .pointer("/function/name")
-                .and_then(Value::as_str)
-                .unwrap_or_default();
-            // Le même appel une troisième fois de suite : pas fait, le modèle lit pourquoi.
-            let mut repete = self.donnees().compteurs.repete;
-            let refait = repete.compter(outil, ecrit);
-            self.changer(|d| d.compteurs.repete = repete);
+            let outil = nom_de_l_appel(appel);
             if let Some(message) = refait {
                 self.resultat_texte(&id, message);
                 continue;

@@ -3184,6 +3184,49 @@ async fn apres_un_redemarrage_chaque_sous_agent_dit_ce_qu_il_est_devenu() {
     );
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn un_sous_agent_demande_trois_fois_de_suite_n_est_lance_que_deux_fois() {
+    let monde = monde(vec![
+        plusieurs_task(&["un", "un", "un"]),
+        vec![texte("Rapport."), fin("stop")],
+        vec![texte("Rapport."), fin("stop")],
+        vec![texte("Fait."), fin("stop")],
+    ]);
+    let fini = un_tour(&monde, "Délègue.").await;
+    assert_eq!(fini["texte"], "Fait.");
+    assert_eq!(sous_agents(&monde).await.len(), 2);
+    let gardes = resultats_gardes(&monde).await;
+    assert!(
+        gardes[0].contains("Rapport.") && gardes[1].contains("Rapport."),
+        "{gardes:?}"
+    );
+    assert!(gardes[2].contains("was not run again"), "{gardes:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn un_sous_agent_qui_ne_peut_pas_partir_dit_pourquoi() {
+    let monde = monde(vec![
+        task("general", "Un travail."),
+        vec![texte("Il n'est pas parti."), fin("stop")],
+    ]);
+    monde
+        .services
+        .base
+        .tenir()
+        .execute_batch(
+            "CREATE TRIGGER plein BEFORE UPDATE OF parent ON conversations WHEN NEW.parent IS NOT NULL \
+             BEGIN SELECT RAISE(ABORT, 'disque plein'); END;",
+        )
+        .unwrap();
+    un_tour(&monde, "Délègue.").await;
+    assert!(sous_agents(&monde).await.is_empty());
+    let gardes = resultats_gardes(&monde).await;
+    assert!(
+        gardes[0].starts_with("Error: This subagent could not start: "),
+        "{gardes:?}"
+    );
+}
+
 /// Une réponse qui lance un sous-agent par nom.
 fn plusieurs_task(noms: &[&str]) -> Vec<Value> {
     let liste: Vec<(&str, Value)> = noms

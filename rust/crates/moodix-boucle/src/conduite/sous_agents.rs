@@ -18,7 +18,7 @@ use super::agent::DemandeALaConduite;
 use super::reponses::Reponses;
 use super::{Commence, Nouveau, Services, Suivis, Vivant, commencer_avec};
 use crate::tour::DemandeDuTour;
-use moodix_core::{Annulation, Probleme};
+use moodix_core::{Annulation, Code, Probleme};
 use moodix_outils::Boite;
 use moodix_outils::outil::Echec;
 use moodix_outils::sous_agent::{self, DEBUT, Demande, Fin, Genre, Lanceur, Messager, rendu};
@@ -295,11 +295,16 @@ impl Lanceur for LanceurDuTour {
                     self.lance.poser(Some(parti.clone()));
                     vivant
                 }
-                Ok(Commence::EnAttente(_)) | Err(_) => {
+                autre => {
                     self.lance.poser(None);
-                    return Err(Echec::new(format!(
-                        "This subagent is still working: wait for its result before resuming it (task_id: {conversation})."
-                    )));
+                    return Err(Echec::new(match autre {
+                        Err(probleme) if probleme.code != Code::BoucleTourEnCours => {
+                            format!("This subagent could not start: {}", probleme.texte())
+                        }
+                        _ => format!(
+                            "This subagent is still working: wait for its result before resuming it (task_id: {conversation})."
+                        ),
+                    }));
                 }
             };
             // Moodix attend sa fin ; la réponse principale arrêtée l'arrête, une seule fois : un arrêt donné le reste, et

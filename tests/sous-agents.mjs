@@ -377,6 +377,11 @@ test('le résultat d’un appel task, relu avec et sans les messages écrits en 
   );
   // Ce qui n'en est pas un (un appel resté sans résultat, refermé par la page) : rien.
   assert.equal(lireLeRapport('{"status":"cancelled","unanswered":true}'), null);
+  // Jamais parti (un appel répété, un lancement refusé) : en échec, avec sa raison.
+  assert.deepEqual(etatDuSousAgent({ rapport: lireLeRapport('Error: This subagent could not start: Plein.') }), {
+    etat: 'echec',
+    bulle: 'Échec · This subagent could not start: Plein.',
+  });
   assert.equal(lireLeRapport(undefined), null);
   // Ses arguments : la description est son nom.
   const appel = appelTask('a', '  Tests des exports ', { task_id: 'c-1' });

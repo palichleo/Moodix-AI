@@ -73,12 +73,16 @@ function entre(texte, balise, depuis = 0) {
 /**
  * Le résultat d'un appel `task` (`<task id="…" state="completed|error">[<task_messages>…]<task_result|task_error>…`),
  * lu : `{conversationId, fini, arrete, erreur, resultat, messages}` ; `messages` : ce que le sous-agent a écrit en
- * route, tel quel ('' sans). Rien d'autre (un appel resté sans résultat) : null.
+ * route, tel quel ('' sans). Un sous-agent jamais parti (`Error: …`) : en échec, sans conversation. Rien d'autre (un
+ * appel resté sans résultat) : null.
  */
 export function lireLeRapport(contenu) {
   const texte = typeof contenu === 'string' ? contenu : '';
   const tete = /^\s*<task id="([^"]*)" state="([^"]*)">/.exec(texte);
-  if (!tete) return null;
+  if (!tete) {
+    if (!texte.startsWith('Error: ')) return null;
+    return { conversationId: '', fini: false, arrete: false, erreur: texte.slice(7).trim(), resultat: '', messages: '' };
+  }
   let messages = '',
     suite = tete[0].length;
   const ouverts = texte.indexOf('<task_messages>', suite);
