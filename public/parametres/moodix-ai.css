@@ -1259,3 +1259,125 @@
   opacity: 0.45;
   cursor: default;
 }
+
+/* ------------------------------------------------------------------------------- « Un compte » : ses cartes */
+#settings .llm-account-cards {
+  padding: 2px 16px;
+  background: var(--set-well);
+  box-shadow: inset 0 0 0 1px var(--set-rule);
+}
+#settings .llm-fiche {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 18px;
+  min-height: 50px;
+  padding: 7px 0;
+}
+#settings .llm-fiche + .llm-fiche {
+  border-top: 1px solid var(--set-rule);
+}
+#settings .llm-fiche-text {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+#settings .llm-fiche-name {
+  font: 400 14px / 1.3 var(--font-ui);
+}
+#settings .llm-fiche-said {
+  overflow: hidden;
+  color: var(--text-3);
+  font: 400 12.5px / 1.3 var(--font-ui);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Un seul compte (le sien, pour le relier) : son nom est déjà au titre. */
+#settings .llm-account-cards.is-one .llm-fiche-name {
+  display: none;
+}
+#settings .llm-account-cards.is-one .llm-fiche-said {
+  color: var(--text-1);
+  font-size: 14px;
+}
+#settings .llm-fiche .provider-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+#settings .llm-fiche .provider-actions :is(button, a),
+#settings .llm-fiche .provider-key button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--r-petit);
+  box-shadow: inset 0 0 0 1px var(--set-button);
+  color: var(--text-1);
+  font: 400 13px / 1 var(--font-ui);
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+#settings .llm-fiche :is(button, a):disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+#settings .llm-fiche :is(.provider-actions button:hover:enabled, .provider-actions a:hover, .provider-key button:hover:enabled) {
+  background: var(--set-pick);
+}
+#settings .llm-fiche :is(button, a, input):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+#settings .llm-fiche :is(.provider-key, .provider-error) {
+  flex: 0 0 100%;
+}
+#settings .llm-fiche .provider-key {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0 4px;
+}
+#settings .llm-fiche .provider-key input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 38px;
+  padding: 0 10px;
+  border: 1px solid rgba(238, 232, 222, 0.1);
+  border-radius: var(--r-petit);
+  background: rgba(0, 0, 0, 0.22);
+  color: var(--ink);
+  font: 400 13px / 1 var(--font-mono);
+}
+#settings .llm-fiche .provider-key input::placeholder {
+  color: var(--text-3);
+}
+#settings .llm-fiche .provider-key button {
+  height: 34px;
+}
+#settings .llm-fiche .provider-key .primary {
+  padding: 10px 15px;
+  font: 700 15px / 22.5px var(--font-ui);
+  border: 1px solid var(--button);
+  background: var(--button);
+  color: var(--on-accent);
+  box-shadow: none;
+}
+#settings .llm-fiche .provider-key .primary:hover:enabled {
+  background: var(--button-hover);
+}
+#settings .llm-fiche .provider-working {
+  color: var(--text-3);
+  font: 400 13px / 1 var(--font-ui);
+}
+#settings .llm-fiche .provider-error {
+  margin: 6px 0 4px;
+  color: var(--danger);
+}

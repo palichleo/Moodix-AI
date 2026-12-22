@@ -41,6 +41,8 @@
 @import url('../fenetre/mise-a-jour.css') layer(lieux);
 @import url('../parametres/moodix-ai.css') layer(lieux);
 @import url('../parametres/creation.css') layer(lieux);
+@import url('../parametres/localiser.css') layer(lieux);
+@import url('../parametres/interface.css') layer(lieux);
 @import url('../parametres/cloud.css') layer(lieux);
 @import url('../chat/chat.css') layer(lieux);
 @import url('../chat/petit.css') layer(lieux);

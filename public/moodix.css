@@ -187,12 +187,6 @@ dialog {
   margin: 0 0 0 auto;
   padding: 0;
 }
-.settings-content {
-  padding: 32px 33px 26px;
-  min-height: 100%;
-  display: flex;
-  flex-direction: column;
-}
 .settings-header {
   display: flex;
   justify-content: space-between;
@@ -271,22 +265,9 @@ fieldset {
   margin-left: auto;
 }
 
-.settings-footer button {
-  font-size: var(--size-1);
-}
-.settings-footer svg {
-  width: 14px;
-  height: 14px;
-}
 @keyframes pulse {
   50% {
     opacity: 0.35;
-  }
-}
-@media (max-width: 640px) {
-  .settings-footer button {
-    font-size: var(--size-1);
-    padding: 10px;
   }
 }
 
@@ -470,9 +451,6 @@ fieldset {
     transform: translateY(0) scale(1);
   }
 }
-#settings .settings-content {
-  min-height: 0;
-}
 #settings .settings-header {
   align-items: center;
 }
@@ -632,10 +610,6 @@ dialog::backdrop {
 }
 
 /* Settings are grouped by task; the search and save controls stay within reach. */
-#settings .settings-content {
-  padding: 0;
-  display: block;
-}
 #settings .settings-header {
   position: sticky;
   top: 0;
@@ -679,9 +653,6 @@ dialog::backdrop {
   font: inherit;
   font-size: var(--size-1);
   outline: 0;
-}
-.settings-body > .settings-block:last-child {
-  margin-bottom: 0;
 }
 .settings-block .field-group input,
 .settings-block .field-group select,
@@ -729,12 +700,6 @@ dialog::backdrop {
   padding: 28px 0;
   font-size: var(--size-1);
 }
-#settings .settings-footer {
-  position: sticky;
-  bottom: 0;
-  z-index: 4;
-  margin: 0;
-}
 .settings-block .runtime-status {
   margin: 0;
   padding: 0;
@@ -761,12 +726,6 @@ dialog::backdrop {
   line-height: 1.7;
 }
 
-@media (max-width: 640px) {
-  #settings .settings-content {
-    padding: 0;
-  }
-}
-
 #tool-dialog {
   width: min(640px, calc(100vw - 32px));
   overflow: auto;
@@ -780,64 +739,9 @@ dialog::backdrop {
   line-height: 1.7;
   margin: 22px 0;
 }
-#workflow-editor {
-  animation: native-panel-in 0.16s ease-out;
-}
-#settings #workflow-editor .settings-header {
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: 12px;
-}
-#workflow-editor .settings-header h2 {
-  font-size: 19px;
-  letter-spacing: -0.4px;
-}
-#native-workflow-back svg {
-  transform: rotate(180deg);
-}
-#workflow-editor .history-toggle {
-  font-size: var(--size-1);
-  gap: 9px;
-}
-#workflow-editor textarea {
-  width: 100%;
-  display: block;
-  resize: vertical;
-  border: 1px solid var(--line);
-  background: var(--bg);
-  color: var(--ink);
-  font: inherit;
-  font-size: var(--size-1);
-  line-height: 1.6;
-  padding: 11px;
-  min-height: 84px;
-}
 /* (0.6.784, retour du 05/12) Two windows for a model: « Localiser », its files alone (found or not, where, one
    « Localiser » a file); « Modifier », its settings and its LoRA alone. Each change is saved as it is made: no
    « Enregistrer », and « Rétablir » where there are settings to give back to Moodix. */
-#workflow-editor[data-part='files'] :is(#native-settings-section, #native-lora-section, #native-workflow-footer),
-#workflow-editor[data-part='settings'] #native-files-section {
-  display: none;
-}
-@keyframes native-panel-in {
-  from {
-    opacity: 0.4;
-    transform: translateY(4px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  #workflow-editor {
-    animation: none;
-  }
-}
-@media (max-width: 480px) {
-  #workflow-editor .settings-footer {
-    flex-wrap: wrap;
-  }
-}
 
 /* The buttons stay in view while the advanced settings are open. */
 #tool-dialog .dialog-actions {
@@ -1052,16 +956,6 @@ dialog::backdrop {
   border-top: 0;
 }
 /* Workflow editor, at the same density. */
-#settings #workflow-editor .settings-header {
-  padding-block: 12px;
-}
-#settings #workflow-editor .settings-header h2 {
-  font-size: var(--size-4);
-}
-#settings #workflow-editor textarea {
-  min-height: 60px;
-  padding: 8px 10px;
-}
 
 /* Settings in tabs: a wide window of one size whatever the tab, the tabs in a column on the
    left, each tab's blocks side by side. Only the tab's area scrolls; the header (search) and
@@ -1159,15 +1053,6 @@ dialog::backdrop {
   background: var(--update-light);
   flex-shrink: 0;
 }
-#settings-form .settings-body {
-  min-height: 0;
-  overflow-y: auto;
-  padding: 18px 22px;
-  scrollbar-width: thin;
-}
-.settings-panel:focus {
-  outline: none;
-}
 #settings .models-folder-settings .field-help:first-child {
   margin-top: 0;
 }
@@ -1246,36 +1131,9 @@ dialog::backdrop {
    scrolls (17/11). The window itself never scrolls since « Salle obscure » (overflow: hidden), and
    the editor, taller than it, could be neither scrolled nor saved. One column of a readable width
    in the middle, the scroll bar at the edge of the window. */
-#settings #workflow-editor:not([hidden]) {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
-}
-#settings #workflow-editor > :is(.settings-header, .settings-footer) {
-  flex: none;
-  position: static;
-}
-#settings #workflow-editor > .settings-body {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-#settings #workflow-editor > .settings-body > * {
-  max-width: 880px;
-  margin-inline: auto;
-}
 /* Clicked between two fields, the body takes the focus (tabindex -1): the keys then scroll it, as
    in a tab of the settings. Without it the window had the focus, and it does not scroll. */
-#native-workflow-body:focus {
-  outline: none;
-}
 /* A setting that changes nothing is greyed; the line under it says why (native-workflow-ui.mjs). */
-#settings #workflow-editor [data-unavailable='true']:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
 /* A list of the settings (glass-menu.mjs: a button and a menu of glass) is a field as the others,
    never the grey button of the browser (17/11, « Type de génération »). */
 #settings button.glass-select {
@@ -1314,9 +1172,6 @@ dialog::backdrop {
     width: auto;
     min-height: 34px;
     padding: 6px 10px;
-  }
-  #settings-form .settings-body {
-    padding: 12px;
   }
   .components-list {
     grid-template-columns: minmax(0, 1fr);
@@ -1680,8 +1535,7 @@ select:focus-visible {
 }
 /* Brighter under the pointer, on the areas that scroll: a rule on every element (`*:hover`)
    would make the page recompute its styles at each move of the pointer. */
-#studio-view:hover,
-.settings-body:hover {
+#studio-view:hover {
   scrollbar-color: var(--scroll-thumb-hover) transparent;
 }
 /* Brave, Chrome, Edge: their thin bars have an arrow at each end. The bar is drawn here instead,
@@ -1710,7 +1564,6 @@ select:focus-visible {
     background: var(--scroll-thumb) padding-box;
   }
   #studio-view:hover::-webkit-scrollbar-thumb,
-.settings-body:hover::-webkit-scrollbar-thumb,
 ::-webkit-scrollbar-thumb:hover {
     background-color: var(--scroll-thumb-hover);
   }
@@ -3498,36 +3351,16 @@ body:not([data-view='studio']) > .library-bar.is-studio {
   margin-left: auto;
   background: var(--accent);
 }
-#settings.is-searching .settings-tab[aria-selected='true'] {
-  background: transparent;
-}
-#settings.is-searching .settings-tab-amount,
-#settings.is-searching .settings-tab.has-news::after {
-  display: none;
-}
 #settings .settings-tab.is-empty {
   opacity: 0.35;
 }
 /* La page : son titre, « ‹ onglet » devant celui d'une sous-page, ses boutons à droite. */
-#settings .settings-body {
-  grid-area: body;
-  min-height: 0;
-  padding: var(--set-pad);
-  overflow-y: auto;
-  scrollbar-width: thin;
-}
 #settings .settings-page-head {
   display: flex;
   align-items: center;
   gap: 12px;
   min-height: var(--set-head);
   margin-bottom: 6px;
-}
-.settings-panel-title {
-  margin: 0;
-  color: var(--text-1);
-  font: 400 30px/1.1 'Gloock', var(--font-display, serif);
-  letter-spacing: -0.01em;
 }
 #settings .settings-head-actions {
   display: flex;
@@ -4095,363 +3928,22 @@ body:not([data-view='studio']) > .library-bar.is-studio {
 /* (0.6.653) Les pièces de la salle (room-pieces.mjs), les mêmes dans Paramètres › Interface et au premier
    lancement. FOND : chaque salle est un petit écran de Moodix dans ses couleurs, celles de la salle elle-même
    (`.room-sample`, avec les règles de la page) ; celle choisie cernée d'ivoire. */
-.room-screens {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 10px;
-  padding: 12px 0 10px;
-}
-.room-screen,
-.light-choice {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 7px;
-  min-width: 0;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--text-2);
-  font: 400 12.5px/1.2 var(--font-ui);
-  text-align: left;
-}
-.room-screen[aria-checked='true'],
-.light-choice[aria-checked='true'] {
-  color: var(--text-1);
-}
-.room-piece-name {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.room-mini {
-  position: relative;
-  display: block;
-  height: 54px;
-  overflow: hidden;
-  border-radius: 9px;
-  background: var(--room-bg);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ivory) 12%, transparent);
-}
-.room-screen[aria-checked='true'] .room-mini {
-  box-shadow: inset 0 0 0 2px var(--ivory);
-}
-.room-mini i,
-.light-scene i,
-.grain-preview i {
-  position: absolute;
-  display: block;
-}
-.room-mini-bar {
-  top: 7px;
-  right: 38%;
-  left: 38%;
-  height: 3px;
-  border-radius: 3px;
-  background: color-mix(in srgb, var(--ivory) 35%, transparent);
-}
-.room-mini-bubble {
-  top: 17px;
-  right: 14px;
-  width: 40%;
-  height: 9px;
-  border-radius: 3px;
-  background: rgba(var(--room-glass), 0.9);
-}
-.room-mini-box {
-  right: 14px;
-  bottom: 8px;
-  left: 14px;
-  height: 13px;
-  border-radius: 3px;
-  background: rgba(var(--room-glass), 0.9);
-}
-.room-mini-box b {
-  position: absolute;
-  top: 3px;
-  right: 3px;
-  width: 7px;
-  height: 7px;
-  border-radius: 2px;
-  background: var(--accent);
-}
 /* ÉCLAIRAGE : la même petite scène, éclairée de chaque façon ; les sources estompées avec l'irisée. */
-.light-choices {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 12px 18px;
-  padding: 12px 0;
-}
-.light-group-name {
-  margin: 0 0 8px;
-  color: var(--text-2);
-  font: 400 12.5px/1.2 var(--font-ui);
-}
-.light-group-scenes {
-  display: flex;
-  gap: 10px;
-}
-.light-group-rule {
-  flex: none;
-  align-self: stretch;
-  width: 1px;
-  background: var(--set-split, color-mix(in srgb, var(--ivory) 7%, transparent));
-}
-.light-group.is-faded {
-  opacity: 0.38;
-}
-.light-scene,
-.grain-preview {
-  position: relative;
-  display: block;
-  overflow: hidden;
-  border-radius: 9px;
-  background: var(--room-bg);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ivory) 10%, transparent);
-  isolation: isolate;
-}
-.light-scene {
-  width: 96px;
-  height: 54px;
-}
-.light-choice[aria-checked='true'] .light-scene {
-  box-shadow: 0 0 0 2px var(--ivory);
-}
-.light-scene-take {
-  position: absolute;
-  top: -30%;
-  left: -20%;
-  width: 140%;
-  height: 160%;
-  object-fit: cover;
-  filter: blur(14px) saturate(1.3);
-  mix-blend-mode: screen;
-  opacity: calc(0.62 * var(--scene-strength, 1));
-}
-.light-scene-halo {
-  top: -40%;
-  left: -25%;
-  width: 70%;
-  height: 110%;
-  background: radial-gradient(
-    closest-side,
-    color-mix(in srgb, var(--accent) 28%, transparent),
-    color-mix(in srgb, var(--accent) 10%, transparent) 50%,
-    transparent
-  );
-  mix-blend-mode: screen;
-  opacity: var(--scene-strength, 1);
-}
-.light-scene-beam {
-  top: -10%;
-  left: 20%;
-  width: 26%;
-  height: 120%;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 16%, transparent), transparent);
-  transform: skewX(-18deg);
-  mix-blend-mode: screen;
-  opacity: var(--scene-strength, 1);
-}
-.light-scene-vignette {
-  inset: 0;
-  background: radial-gradient(ellipse 75% 75% at 50% 45%, transparent 45%, rgba(0, 0, 0, 0.9) 100%);
-  opacity: var(--scene-vignette, 0.55);
-}
 /* Les forces de room.mjs (STRENGTH) : plusieurs 1 et 0,55, une 0,7 et 0,32, discret 0,4 et 0,18. */
-.light-scene[data-light='une'] {
-  --scene-strength: 0.7;
-  --scene-vignette: 0.32;
-}
-.light-scene[data-light='discret'] {
-  --scene-strength: 0.4;
-  --scene-vignette: 0.18;
-}
-.light-scene-iris {
-  inset: -10%;
-  /* Le spectre de la lumière irisée de la page (.room-iris), à l'échelle de la scène. */
-  background: linear-gradient(
-    90deg,
-    transparent 4%,
-    rgba(120, 26, 22, 0.55) 15%,
-    rgba(60, 40, 22, 0.25) 22%,
-    rgba(38, 150, 40, 0.9) 31%,
-    rgba(110, 140, 30, 0.7) 39%,
-    rgba(165, 140, 34, 0.75) 45%,
-    rgba(70, 60, 70, 0.3) 51%,
-    rgba(40, 48, 200, 0.9) 57%,
-    rgba(86, 34, 196, 0.85) 64%,
-    rgba(70, 24, 110, 0.35) 70%,
-    rgba(170, 34, 170, 0.75) 77%,
-    rgba(130, 22, 48, 0.5) 86%,
-    transparent 95%
-  );
-  filter: blur(8px);
-  mix-blend-mode: screen;
-  opacity: 0.5;
-  -webkit-mask-image: radial-gradient(ellipse 62% 58% at 50% 44%, #000 0%, rgba(0, 0, 0, 0.7) 42%, transparent 92%);
-  mask-image: radial-gradient(ellipse 62% 58% at 50% 44%, #000 0%, rgba(0, 0, 0, 0.7) 42%, transparent 92%);
-}
-.light-scene-bubble {
-  top: 30%;
-  right: 12%;
-  width: 34%;
-  height: 12%;
-  border-radius: 4px;
-  background: rgba(var(--room-glass), 0.55);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ivory) 12%, transparent);
-}
-.light-scene-box {
-  right: 12%;
-  bottom: 12%;
-  left: 12%;
-  height: 20%;
-  border-radius: 5px;
-  background: color-mix(in srgb, var(--room-shade) 45%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ivory) 12%, transparent);
-}
-.light-scene-box b {
-  position: absolute;
-  top: 24%;
-  right: 4%;
-  width: 9%;
-  height: 52%;
-  border-radius: 3px;
-  background: color-mix(in srgb, var(--ivory) 14%, transparent);
-}
 /* GRAIN ET FILTRES : l'aperçu vivant (300 × 172, 220 × 126 sous 760 px de haut) ; la lumière de la page (celle de
    la prise, ou l'irisée), puis le calque de grain de la page, qui suit Grain, Dose, Mouvement et Filtres. */
-.grain-settings {
-  display: flex;
-  align-items: center;
-  gap: 22px;
-  padding: 12px 0;
-}
-.grain-preview {
-  flex: none;
-  width: 300px;
-  height: 172px;
-}
-.grain-preview-light {
-  inset: 0;
-  background: radial-gradient(
-      ellipse 55% 70% at 30% 35%,
-      color-mix(in srgb, var(--accent) 22%, transparent),
-      transparent 70%
-    ),
-    radial-gradient(ellipse 50% 60% at 80% 85%, color-mix(in srgb, var(--ivory) 10%, transparent), transparent 70%);
-}
-.grain-preview .light-scene-iris {
-  display: none;
-  filter: blur(16px);
-}
-:root[data-lighting='essence'] .grain-preview-light {
-  background: url('assets/matiere/essence.webp') 50% 50% / cover;
-}
-:root[data-lighting='anodisee'] .grain-preview-light {
-  background: url('assets/matiere/anodisee.webp') 50% 50% / cover;
-}
-:root[data-lighting='irisee'] .grain-preview .light-scene-iris {
-  display: block;
-}
-:root[data-lighting='irisee'] .grain-preview-light {
-  display: none;
-}
-.grain-preview-grain {
-  inset: -160px;
-  background-image: var(--grain-image);
-  background-size: 256px 256px;
-  opacity: var(--grain-opacity, 0.2);
-  mix-blend-mode: var(--grain-blend, overlay);
-  animation: room-grain 0.4167s steps(1, end) infinite;
-  pointer-events: none;
-}
-:root[data-grain='aucun'] .grain-preview-grain {
-  display: none;
-}
-:root[data-motion='fige'] .grain-preview-grain {
-  animation: none;
-}
-:root[data-filters~='centre'] .grain-preview-grain {
-  -webkit-mask-image: radial-gradient(ellipse 58% 54% at 50% 46%, transparent 30%, #000 82%);
-  mask-image: radial-gradient(ellipse 58% 54% at 50% 46%, transparent 30%, #000 82%);
-}
-@media (prefers-reduced-motion: reduce) {
-  .grain-preview-grain {
-    animation: none;
-  }
-}
 .grain-settings-rows {
   flex: 1;
   min-width: 0;
 }
-.grain-preview-slot {
-  display: contents;
-}
 /* L'aperçu s'arrête quand la page s'arrête : onglet caché, génération en cours. */
-:root[data-page-hidden='true'] .grain-preview-grain,
-:root[data-generating='true'] .grain-preview-grain {
-  animation-play-state: paused;
-}
 /* Interface : la dose et les choix à droite de leur ligne. */
 #settings .grain-settings-rows .settings-row {
   min-height: 43px;
 }
-#settings .room-dose {
-  justify-content: flex-end;
-  width: min(330px, 62%);
-}
-@media (max-height: 760px) {
-  .room-screens {
-    padding: 8px 0 6px;
-  }
-  .room-mini {
-    height: 44px;
-  }
-  .light-choices {
-    padding: 8px 0;
-  }
-  .light-scene {
-    width: 104px;
-    height: 58px;
-  }
-  .grain-settings {
-    padding: 8px 0;
-  }
-  .grain-preview {
-    width: 220px;
-    height: 126px;
-  }
-}
 
-.room-dose {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  width: min(360px, 60%);
-}
-.room-dose input[type='range'] {
-  flex: 1 1 auto;
-  accent-color: var(--text-1);
-}
-.room-dose output {
-  min-width: 4ch;
-  color: var(--text-1);
-  font: 400 13px/1 var(--font-mono);
-  text-align: right;
-}
 /* The foot of the page of a model (« Remettre les valeurs de base », « Enregistrer »). (0.6.800) The settings have
    none any more: they save themselves. */
-#settings .settings-footer {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 14px;
-  padding: 16px 34px;
-  border-top: 1px solid rgba(238, 232, 222, 0.07);
-  background: transparent;
-}
 .settings-reset {
   display: inline-flex;
   align-items: center;
@@ -4546,62 +4038,6 @@ body:not([data-view='studio']) > .library-bar.is-studio {
 }
 /* (0.6.652) La recherche (planche « La recherche ») : « 4 réglages pour « localiser » », une carte, une ligne par
    endroit : son chemin en mono, son nom et le mot souligné de l'accent, ce qu'il fait, « Ouvrir ». */
-#settings.is-searching .settings-panel {
-  display: none;
-}
-#settings .settings-found {
-  margin: 0;
-  padding: 2px 16px;
-  list-style: none;
-}
-#settings .settings-found-row {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  min-height: 64px;
-  padding: 7px 0;
-}
-#settings .settings-found-row + .settings-found-row {
-  border-top: 1px solid var(--set-rule);
-}
-#settings .settings-found-words {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-}
-#settings .settings-found-path {
-  margin-bottom: 3px;
-  color: var(--text-3);
-  font: 400 var(--size-label)/1.2 var(--font-mono);
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
-#settings .settings-found-name {
-  color: var(--text-1);
-  font: 400 14px/1.35 var(--font-ui);
-}
-#settings .settings-found-words small {
-  margin-top: 2px;
-  overflow: hidden;
-  color: var(--text-3);
-  font: 400 12.5px/1.35 var(--font-ui);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-#settings .settings-found mark.settings-hit {
-  background: none;
-  color: inherit;
-  box-shadow: inset 0 -2px 0 var(--accent);
-}
-#settings .settings-neighbours {
-  margin: 10px 4px 0;
-  color: var(--text-3);
-  font: 400 12.5px/1.4 var(--font-ui);
-}
-#settings .settings-search-results .settings-empty {
-  padding: 28px 0;
-}
 /* « Ouvrir » : l'endroit trouvé est cerné un instant de l'accent. */
 #settings .is-found {
   box-shadow: 0 0 0 2px var(--accent);
@@ -4625,15 +4061,8 @@ body:not([data-view='studio']) > .library-bar.is-studio {
   #settings .settings-tab {
     height: 34px;
   }
-  .settings-panel-title {
-    font-size: 26px;
-  }
   #settings .settings-block > h3 {
     margin-bottom: 2px;
-  }
-  #settings .settings-found-row {
-    min-height: 54px;
-    padding: 4px 0;
   }
 }
 @media (max-width: 760px) {
@@ -5025,21 +4454,6 @@ body:not([data-view='studio']) > .library-bar.is-studio {
 /* The search of the settings (16/11, capture 49): « 2 réglages pour « lora » » in place of the title
    of a tab, the settings found in every tab together, each line on its own, the word marked; the
    titles of the tabs and the summaries of the folded parts go while it lasts. */
-#settings.is-searching .settings-panel > .settings-panel-title,
-#settings.is-searching details > summary {
-  display: none;
-}
-#settings.is-searching .settings-panel + .settings-panel {
-  margin-top: 8px;
-}
-.settings-hit {
-  padding: 0 2px;
-  background: rgba(238, 232, 222, 0.16);
-  color: inherit;
-  text-decoration: underline;
-  text-decoration-color: rgba(238, 232, 222, 0.5);
-  text-underline-offset: 3px;
-}
 
 /* ------------------------------------------------------------------ the states (etats-maquette.md, 16/11) */
 /* One colour of alert, the amber of the missing file of the Workflows; never red. */
@@ -5391,21 +4805,7 @@ button.glass-select::after {
 
 /* ------------------------------------------------------------------ the Paramètres during a work (0.6.81) */
 /* What they lock while a generation runs, said at their top (the engine, the models, the history). */
-.settings-held {
-  margin: 0 0 18px;
-  padding: 10px 14px;
-  background: rgba(238, 232, 222, 0.05);
-  color: var(--text-2);
-  font: 400 13px/1.5 var(--font-ui);
-}
 
-.model-group-title {
-  margin: 0 0 12px 12px;
-  color: var(--text-3);
-  font: 500 var(--size-label)/1 var(--font-ui);
-  letter-spacing: 0.3em;
-  text-transform: uppercase;
-}
 #settings .model-download {
   display: inline-flex;
   align-items: center;
@@ -5502,241 +4902,15 @@ button.glass-select::after {
    « Modèles » : « Proposé à Moodix AI » en tête, dans son cadre ; puis une ligne par fichier (son
    nom, le fichier, « Parcourir », « Détecter », « ? ») et une ligne par réglage (son nom, sa valeur,
    « ? »), toutes de 46 px. Rien n'est écrit sous une ligne : ce qu'il y a à en dire est dans sa bulle. */
-#settings #native-workflow-fields {
-  display: block;
-  min-width: 0;
-  padding: 6px 0 30px;
-  border: 0;
-}
-.model-hero {
-  display: grid;
-  grid-template-columns: 46px minmax(0, 1fr) auto;
-  align-items: center;
-  column-gap: 18px;
-  padding: 22px 24px 0;
-  border: 1px solid color-mix(in srgb, var(--accent) 36%, transparent);
-  background: linear-gradient(
-    120deg,
-    color-mix(in srgb, var(--accent) 15%, transparent),
-    color-mix(in srgb, var(--accent) 4%, transparent) 62%
-  );
-  transition:
-    border-color 0.15s ease,
-    background-color 0.15s ease;
-}
 /* Not offered: the frame goes out, the model stays the user's in the Studio. */
-.model-hero[data-off='true'] {
-  border-color: rgba(238, 232, 222, 0.1);
-  background: rgba(238, 232, 222, 0.03);
-}
-.model-hero-mark {
-  display: grid;
-  place-items: center;
-  width: 46px;
-  height: 46px;
-  background: color-mix(in srgb, var(--accent) 24%, transparent);
-  color: var(--accent);
-}
-.model-hero[data-off='true'] .model-hero-mark {
-  background: rgba(238, 232, 222, 0.07);
-  color: var(--text-3);
-}
-.model-hero-mark svg {
-  width: 24px;
-  height: 24px;
-}
-#settings .model-hero-title {
-  display: block;
-  margin: 0;
-  color: var(--text-1);
-  font: 500 20px/1.2 var(--font-ui);
-  letter-spacing: -0.01em;
-  cursor: pointer;
-}
-#settings .model-hero-text {
-  margin: 6px 0 0;
-  color: var(--text-2);
-  font: 400 14px/1.45 var(--font-ui);
-}
-#settings .model-hero-text:is(.is-next, .is-second) {
-  margin-top: 1px;
-}
-#settings .model-hero-text.is-second {
-  color: var(--text-3);
-}
-#settings .model-hero-text.is-warning {
-  color: var(--warning);
-}
-#settings .model-hero-switch {
-  min-height: 0;
-  border: 0;
-}
-#settings .model-hero-switch input[type='checkbox'] {
-  width: 56px;
-  height: 30px;
-}
-#settings .model-hero-switch input[type='checkbox']::after {
-  top: 4px;
-  left: 4px;
-  width: 22px;
-  height: 22px;
-}
-#settings .model-hero-switch input[type='checkbox']:checked::after {
-  transform: translateX(26px);
-}
 /* « Il le choisit pour » : ce que Moodix AI sait du modèle, à écrire sur place. */
-.model-hero-when {
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) 28px;
-  align-items: center;
-  column-gap: 14px;
-  min-height: 52px;
-  margin-top: 20px;
-  border-top: 1px solid color-mix(in srgb, var(--accent) 18%, transparent);
-}
-.model-hero[data-off='true'] .model-hero-when {
-  border-top-color: rgba(238, 232, 222, 0.07);
-}
-#settings .model-hero-when .model-group-title {
-  margin: 0;
-}
-#settings #workflow-editor .model-hero-when textarea {
-  field-sizing: content;
-  min-height: 0;
-  margin: 9px 0;
-  padding: 6px 8px;
-  border: 1px solid transparent;
-  background: none;
-  color: var(--text-1);
-  font: 400 14px/1.4 var(--font-ui);
-  resize: none;
-}
-#settings #workflow-editor .model-hero-when textarea:hover {
-  border-color: rgba(238, 232, 222, 0.1);
-}
-#settings #workflow-editor .model-hero-when textarea:focus {
-  border-color: rgba(238, 232, 222, 0.22);
-  background: rgba(0, 0, 0, 0.26);
-  outline: none;
-}
-.model-hero-pen {
-  justify-self: center;
-  width: 15px;
-  height: 15px;
-  color: var(--text-3);
-  pointer-events: none;
-}
 /* Les groupes : « Fichiers », « Réglages », « LoRA », titrés comme ceux de la page « Modèles ». */
-.set-group {
-  margin-top: 28px;
-}
-#settings .set-group .model-group-title {
-  margin: 0 0 8px 12px;
-}
-.set-group-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin: 0 4px 8px 0;
-}
-#settings .set-group-head .model-group-title {
-  margin-bottom: 0;
-}
 /* Ce que le modèle ne prend pas (un LoRA) : grisé, et dit. */
-.set-group[data-off='true'] {
-  opacity: 0.55;
-}
-.set-line {
-  display: grid;
-  align-items: center;
-  column-gap: 8px;
-  min-height: 46px;
-  padding: 0 4px 0 12px;
-}
-.set-line:is(:hover, :focus-within) {
-  background: rgba(238, 232, 222, 0.04);
-}
-.set-file {
-  grid-template-columns: 212px minmax(0, 1fr) auto auto 30px;
-}
-.set-file.is-optional {
-  grid-template-columns: 212px minmax(0, 1fr) auto auto auto 30px;
-}
-.set-value {
-  grid-template-columns: minmax(0, 1fr) auto 30px;
-}
 /* Un LoRA ajouté : son fichier, « Parcourir », son intensité, quand il sert, ce qui le retire. */
-.set-file.set-lora {
-  grid-template-columns: minmax(0, 1fr) auto auto auto 30px;
-}
-.set-line.set-told {
-  grid-template-columns: minmax(0, 1fr);
-  min-height: 0;
-  padding: 0 38px 8px 12px;
-}
-.set-line.set-told:is(:hover, :focus-within) {
-  background: none;
-}
-#settings .set-name {
-  overflow: hidden;
-  margin: 0;
-  color: var(--text-1);
-  font: 400 15px/1.2 var(--font-ui);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 /* Un nom plus long que sa colonne passe sur deux lignes : il n'est jamais coupé. */
-#settings .set-file > .set-name {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  white-space: normal;
-}
 /* Un fichier qui n'est pas sur cet ordinateur : dit, à la couleur d'un avertissement. */
-#settings #workflow-editor .set-file > input[data-missing='true']:not(:focus) {
-  color: var(--warning);
-  font-family: var(--font-ui);
-}
-.set-line[data-held='true'] .set-name,
-.set-file[data-off='true'] .set-name {
-  opacity: 0.5;
-}
 /* Le fichier : son nom en mono, comme une donnée ; un champ dès qu'on y vient. */
-#settings :is(#workflow-editor, #settings-form) .set-file > input:not([type='hidden'], [type='checkbox']),
-#settings #workflow-editor .set-told > input {
-  width: 100%;
-  min-width: 0;
-  min-height: 32px;
-  height: 32px;
-  margin-left: -9px;
-  padding: 0 8px;
-  border: 1px solid transparent;
-  background: none;
-  color: var(--text-2);
-  font: 400 13px/1.3 var(--font-mono);
-  text-overflow: ellipsis;
-}
-#settings #workflow-editor .set-told > input {
-  font-family: var(--font-ui);
-}
-#settings :is(#workflow-editor, #settings-form) :is(.set-file, .set-told) > input:hover:enabled {
-  border-color: rgba(238, 232, 222, 0.1);
-}
-#settings :is(#workflow-editor, #settings-form) :is(.set-file, .set-told) > input:focus {
-  border-color: rgba(238, 232, 222, 0.22);
-  background: rgba(0, 0, 0, 0.26);
-  color: var(--text-1);
-  outline: none;
-}
-#settings :is(#workflow-editor, #settings-form) .set-file > input::placeholder,
-#settings #workflow-editor .set-told > input::placeholder {
-  color: var(--text-3);
-}
 /* Trouvé seul dans le dossier des modèles : son nom se lit comme celui d'un fichier choisi. */
-#settings #workflow-editor .set-file > input[data-automatic='true']::placeholder {
-  color: var(--text-2);
-}
 /* 0.6.131 (maquette D1). « Dossiers à part » : un dossier par ligne, comme un fichier d'un modèle.
    Un chemin plus long que son champ montre sa fin (le dossier lui-même, pas le disque) tant qu'on
    n'y écrit pas : native-workflow-ui.mjs le mesure (showFolder). */
@@ -5749,178 +4923,13 @@ button.glass-select::after {
   text-align: left;
 }
 /* « Parcourir », « Détecter », « Ajouter » : du texte, sans cadre. */
-#settings .set-act {
-  min-height: 0;
-  padding: 8px 10px;
-  border: 0;
-  background: none;
-  color: var(--text-1);
-  font: 400 14px/1 var(--font-ui);
-  cursor: pointer;
-}
-#settings .set-act:hover:enabled {
-  background: rgba(238, 232, 222, 0.07);
-}
-#settings .set-act:disabled {
-  opacity: 0.38;
-  cursor: default;
-}
-#settings .set-add {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--text-2);
-}
-#settings .set-add svg {
-  width: 13px;
-  height: 13px;
-}
 /* « ? » : au bout de la ligne, sa bulle au survol et au focus (help-tips.mjs). */
-#settings .set-line > .help-tip {
-  position: static;
-  justify-self: center;
-}
 /* La valeur d'un réglage, à droite : ce qui la précède (« Valeur de base : 9 », pourquoi elle est
    grisée), puis elle. */
-.set-side {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 12px;
-  min-width: 0;
-}
-#settings #workflow-editor .set-side > :is(input, select) {
-  box-sizing: border-box;
-  width: 86px;
-  min-height: 32px;
-  height: 32px;
-  padding: 0 12px;
-  border: 1px solid rgba(238, 232, 222, 0.1);
-  background-color: rgba(0, 0, 0, 0.26);
-  color: var(--text-1);
-  font: 400 13px/30px var(--font-mono);
-  text-align: right;
-}
-#settings #workflow-editor .set-side > input[type='text'] {
-  width: 300px;
-  font-family: var(--font-ui);
-  text-align: left;
-}
-#settings #workflow-editor .set-side > select {
-  width: auto;
-  min-width: 86px;
-  padding-right: 30px;
-  font-family: var(--font-ui);
-  text-align: left;
-}
-#settings #workflow-editor .set-side > :is(input, select):focus {
-  border-color: rgba(238, 232, 222, 0.3);
-  outline: none;
-}
-#settings #workflow-editor .set-side > input::placeholder {
-  color: var(--text-3);
-}
-#settings #workflow-editor .set-side > input[type='number']::-webkit-inner-spin-button,
-#settings #workflow-editor .set-side > input[type='number']::-webkit-outer-spin-button {
-  appearance: none;
-  margin: 0;
-}
 /* Changée : son cadre le dit, et « Valeur de base » la précède. */
-#settings #workflow-editor .set-side[data-changed='true'] > :is(input, select) {
-  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
-}
-#settings #workflow-editor .set-size > input {
-  width: 74px;
-}
-.set-times {
-  margin: 0 -4px;
-  color: var(--text-3);
-  font: 400 13px/1 var(--font-mono);
-}
-#settings .set-switch {
-  min-height: 0;
-  border: 0;
-}
-.set-reason {
-  color: var(--text-3);
-  font: 400 13px/1.2 var(--font-ui);
-  white-space: nowrap;
-}
-#settings .set-base {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 0;
-  padding: 6px 8px;
-  border: 0;
-  background: none;
-  color: var(--text-3);
-  font: 400 13px/1 var(--font-ui);
-  white-space: nowrap;
-  cursor: pointer;
-}
-#settings .set-base:hover:enabled {
-  background: rgba(238, 232, 222, 0.07);
-  color: var(--text-1);
-}
-#settings .set-base svg {
-  width: 13px;
-  height: 13px;
-}
 /* Ce qu'un réglage fait d'inattendu (un débruitage de 1 ignore l'image à modifier), sous sa ligne. */
-#settings #native-workflow-warning {
-  margin-top: 4px;
-}
-#settings .set-note {
-  margin: 0 38px 8px 12px;
-  color: var(--warning);
-  font: 400 13px/1.45 var(--font-ui);
-}
 /* La consigne d'enrichissement du prompt, sous sa ligne (son nom depuis 0.6.198). */
-#settings #workflow-editor .set-more {
-  display: block;
-  margin: 0 38px 10px 12px;
-}
-.set-more > summary {
-  padding: 4px 0 8px;
-  color: var(--text-2);
-  font: 400 13px/1.2 var(--font-ui);
-  cursor: pointer;
-}
-#settings .set-empty {
-  margin: 0;
-  padding: 13px 12px;
-  color: var(--text-3);
-  font: 400 14px/1.3 var(--font-ui);
-}
-#settings .set-remove {
-  width: 28px;
-  height: 28px;
-  min-height: 0;
-  justify-self: center;
-  color: var(--text-3);
-}
-#settings .set-remove svg {
-  width: 13px;
-  height: 13px;
-}
 /* « Remettre les valeurs de base », au pied : grisé tant que tout y est. */
-#settings #native-workflow-reset:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-#settings #native-workflow-reset:hover:enabled {
-  color: var(--text-1);
-}
-@media (max-width: 900px) {
-  .set-file,
-  .set-file.is-optional {
-    grid-template-columns: 150px minmax(0, 1fr) auto auto 30px;
-  }
-  #settings #workflow-editor .set-side > input[type='text'] {
-    width: 180px;
-  }
-}
 
 /* ------------------------------------------------------------------ Montage, étape 2 (0.6.142) */
 
@@ -6616,99 +5625,7 @@ button.glass-select::after {
 /* (0.6.791) La fiche d'un compte dans une page de Moodix AI (« Un compte », « Réglages » d'un LLM cloud) : son nom,
    ce qu'il dit en petit, ses boutons au bout ; le champ de sa clé et ce qui l'a arrêté, sous la ligne. Seule dans sa
    page, son nom est le titre : la ligne ne dit plus que son état. */
-#settings .llm-fiche {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  column-gap: 18px;
-  min-height: 50px;
-  padding: 7px 0;
-}
-#settings .llm-fiche + .llm-fiche {
-  border-top: 1px solid var(--set-rule);
-}
-#settings .llm-fiche-text {
-  display: flex;
-  flex: 1 1 0;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-}
-#settings .llm-fiche-name {
-  font: 400 14px/1.3 var(--font-ui);
-}
-#settings .llm-fiche-said {
-  overflow: hidden;
-  color: var(--text-3);
-  font: 400 12.5px/1.3 var(--font-ui);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-#settings .llm-account-cards.is-one .llm-fiche-name {
-  display: none;
-}
-#settings .llm-account-cards.is-one .llm-fiche-said {
-  color: var(--text-1);
-  font-size: 14px;
-}
-#settings .llm-fiche .provider-actions {
-  flex: none;
-  flex-wrap: nowrap;
-  gap: 8px;
-}
-#settings .llm-fiche .provider-actions :is(button, a) {
-  display: inline-flex;
-  align-items: center;
-  height: 32px;
-  min-height: 0;
-  margin: 0;
-  padding: 0 12px;
-  border: 0;
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--set-button);
-  color: var(--text-1);
-  font: 400 13px/1 var(--font-ui);
-  text-decoration: none;
-}
-#settings .llm-fiche .provider-actions :is(button:hover:enabled, a:hover) {
-  background: var(--set-pick);
-}
-#settings .llm-fiche :is(.provider-key, .provider-error) {
-  flex: 0 0 100%;
-}
-#settings .llm-fiche .provider-key {
-  display: flex;
-  gap: 8px;
-  padding: 8px 0 4px;
-}
-#settings .llm-fiche .provider-key {
-  align-items: center;
-}
-#settings .llm-fiche .provider-key input {
-  height: 34px;
-  min-height: 34px;
-  padding: 0 10px;
-  font: 400 13px/1 var(--font-mono);
-}
-#settings .llm-fiche .provider-key button {
-  flex: none;
-  height: 34px;
-  min-height: 34px;
-}
 /* « Annuler » de la clé : un bouton discret des Paramètres (le rouge de .text-button est celui de ce qui retire). */
-#settings .llm-fiche .provider-key .text-button {
-  margin: 0;
-  padding: 0 12px;
-  box-shadow: inset 0 0 0 1px var(--set-button);
-  color: var(--text-1);
-  font: 400 13px/1 var(--font-ui);
-}
-#settings .llm-fiche .provider-key .text-button:hover:enabled {
-  background: var(--set-pick);
-}
-#settings .llm-fiche .provider-error {
-  margin: 6px 0 4px;
-}
 /* (0.6.790) Une ligne de « Vos LLM » dont le choix est refusé : la raison à la place de sa ligne en mono, là où l'on a
    cliqué (entière dans sa bulle) ; un compte dont la session a expiré reste, grisé, avec sa raison. */
 #settings .llm-row:is(.is-refused, .is-off) .llm-path {
@@ -6994,20 +5911,6 @@ button.glass-select::after {
 /* L'onglet Application et ses sous-pages prennent la hauteur des Paramètres : la page en colonne, pour que
    « Redémarrer · Fermer » se pose en bas du panneau quand la page est plus courte que lui, et que la liste de la
    Corbeille aille jusqu'en bas. Pendant une recherche, rien de cela (les panneaux sont cachés). */
-#settings:not(.is-searching) .settings-body:has(> #settings-panel-application:not([hidden])) {
-  display: flex;
-  flex-direction: column;
-}
-#settings:not(.is-searching) #settings-panel-application:not([hidden]) {
-  display: flex;
-  flex: 1 0 auto;
-  flex-direction: column;
-}
-#settings #settings-panel-application > .settings-page[data-settings-page='']:not([hidden]) {
-  display: flex;
-  flex: 1 0 auto;
-  flex-direction: column;
-}
 /* (« Pourquoi on met pas juste deux boutons en bas à droite, Redémarrer et Fermer, plutôt que de mettre du texte comme
    ça inutilement ? ») Plus de titre ni de carte : les deux boutons, côte à côte, à droite, au pied de la page. */
 #settings .app-actions {
@@ -7044,16 +5947,6 @@ button.glass-select::after {
 }
 /* La Corbeille : sa section ne prend que ce que ses conversations demandent, jusqu'au bas de la page ; au-delà, la liste
    défile en elle-même, jamais la page. Le titre et son « ? » sur une ligne, la carte dessous. */
-#settings:not(.is-searching) #settings-panel-application:has(> [data-settings-page='corbeille']:not([hidden])) {
-  flex: 1 1 0;
-  min-height: 0;
-}
-#settings #settings-panel-application > [data-settings-page='corbeille']:not([hidden]) {
-  display: flex;
-  flex: 1 1 0;
-  flex-direction: column;
-  min-height: 0;
-}
 /* (0.6.871, l'air des Paramètres : « hyper serré, pas assez aérien ») Une ligne de la Corbeille a l'air d'une ligne de
    réglage : ses boutons à la hauteur des autres (--set-ctl), --set-air au-dessus et au-dessous, un filet entre deux
    lignes ; la première ne colle plus au haut de la carte. La carte garde son bord, la liste défile seule. */

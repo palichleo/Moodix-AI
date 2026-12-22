@@ -12,7 +12,7 @@
  */
 import { lineOf, sizeText } from './models-page.mjs';
 import { kindOf } from './model-sections.mjs';
-import { ASKED, CHOICE_NAMES, SETTING_NAMES, VALUE_NAMES } from './setting-names.mjs';
+import { CHOICE_NAMES, SETTING_NAMES, VALUE_NAMES } from './setting-names.mjs';
 
 /** The icon of each usage in the sprite of index.html (#i-…). */
 export const USAGE_ICONS = Object.freeze({
@@ -228,42 +228,6 @@ function valueText(name, value) {
   if (VALUE_NAMES[name]?.[value] !== undefined) return VALUE_NAMES[name][value];
   if (CHOICE_NAMES[value]) return CHOICE_NAMES[value];
   return typeof value === 'number' ? String(value).replace('.', ',') : String(value);
-}
-
-/**
- * « Ses réglages de départ » on one line (planche « Krea 2 »: « Étapes 8 · Guidage 1 · Aucun LoRA »): the first
- * settings of the model that are figures or choices, at most `most`, then its LoRA when it takes some. A setting is
- * what the user alone changes (setting-names.mjs, ASKED: never the prompt, the size, the length); a value its
- * versions (draft, final) replace is that of the final one. `family`: its manifest (`families` of /api/generation).
- */
-export function settingsSummary(record, family, most = 3) {
-  if (!record) return '';
-  const said = [],
-    profiled = name =>
-      Object.values(record.profiles ?? {}).some(profile => Object.hasOwn(profile?.parameters ?? {}, name));
-  // (The figures that say most first, as the maquette: « Étapes 8 · Guidage 1 ».)
-  const FIRST = ['steps', 'cfg', 'guidance_scale', 'shift'],
-    order = Object.entries(record.parameters ?? {}).sort(
-      ([a], [b]) => (FIRST.indexOf(a) + 1 || 99) - (FIRST.indexOf(b) + 1 || 99),
-    );
-  for (const [name, policy] of order) {
-    if (said.length >= most) break;
-    if (ASKED.has(name) || family?.parameters?.[name]?.unused) continue;
-    // A value its versions replace: that of its final version (« Vidéo finale »), the one a creation keeps.
-    const value = profiled(name)
-      ? record.profiles?.final?.parameters?.[name]
-      : policy?.policy === 'fixed'
-        ? policy.value
-        : policy?.default;
-    if (typeof value !== 'number' && !(typeof value === 'string' && value && CHOICE_NAMES[value])) continue;
-    said.push(`${SETTING_NAMES[name] ?? name} ${valueText(name, value)}`);
-  }
-  if ((family?.loras?.max ?? 0) > 0) {
-    // The LoRA the user added (a LoRA Moodix ships with the model names its file).
-    const own = (record.loras ?? []).filter(lora => !lora.file).length;
-    said.push(own ? `${own} LoRA` : 'Aucun LoRA');
-  }
-  return said.join(' · ');
 }
 
 /**

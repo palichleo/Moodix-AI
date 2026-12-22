@@ -24,7 +24,6 @@ import {
   nameOf,
   purposesOf,
   rowsOf,
-  settingsSummary,
   stateOf,
 } from './models-table.mjs';
 import { closePopup, openPopup } from './glass-menu.mjs';
@@ -597,41 +596,40 @@ export function setupModelsUI(kit) {
     block.append(headline, area);
     return block;
   }
-  /** « Pour quoi »: each of its usages, PAR DÉFAUT or the model taken today and « Prendre par défaut ». */
-  function purposeBlock(entry) {
-    const block = node('div', 'mx-purposes');
-    block.append(node('div', 'mx-label', 'Pour quoi'), ...purposeRows(entry, 'mx-purpose'));
-    return block;
-  }
-  /** The rows of « Pour quoi », a usage each. `className`: a row of the great block, or a line of a card. */
+  /** Les lignes de « Il sert à », une par usage. */
   function purposeRows(entry, className) {
-    const rows = [];
+    const rows = [],
+      rows_icons = new Map((capabilities ? rowsOf(capabilities, context()) : []).map(row => [row.id, row.icon]));
     for (const purpose of purposesOf(capabilities, entry, context())) {
       const row = node('div', className),
         about = node('div', 'mx-about'),
         name = node('div', 'mx-name', purpose.label);
       row.dataset.usage = purpose.id;
       if (purpose.said) name.title = purpose.said;
+      name.prepend?.(icon(rows_icons.get(purpose.id) ?? 'image'));
       about.append(name);
       if (purpose.isDefault) {
-        about.append(node('div', 'mx-sub', purpose.explicit ? 'Choisi par vous' : 'Choix de Moodix'));
-        const badge = node('span', 'mx-badge is-accent', 'Par défaut');
-        row.append(about, badge);
+        const said = node('span', 'mx-sr', purpose.explicit ? 'Choisi par vous' : 'Choix de Moodix'),
+          badge = node('span', 'mx-used', 'Utilisé');
+        badge.title = said.textContent;
+        row.append(about, said, badge);
         if (purpose.explicit) {
           const give = button('Rendre à Moodix', () => takeDefault(purpose.id, null), 'mx-btn is-text');
           give.title = 'Moodix reprend son propre choix pour cet usage.';
           row.append(give);
         }
       } else {
-        about.append(node('div', 'mx-sub', 'Aujourd’hui : ' + (purpose.today || 'aucun')));
-        const take = button('Prendre par défaut', () => takeDefault(purpose.id, entry.id), 'mx-btn');
+        const today = node('span', 'mx-today', purpose.today || 'aucun');
+        today.title = 'Aujourd’hui : ' + (purpose.today || 'aucun');
+        const take = button('L’utiliser', () => takeDefault(purpose.id, entry.id), 'mx-btn');
         take.dataset.usage = purpose.id;
+        take.setAttribute('aria-label', 'Prendre par défaut : ' + purpose.label);
         if (purpose.refusal) {
           take.disabled = true;
           take.dataset.unavailable = 'true';
           take.title = purpose.refusal;
         }
-        row.append(about, take);
+        row.append(about, today, take);
       }
       rows.push(row);
     }
@@ -639,13 +637,11 @@ export function setupModelsUI(kit) {
   }
   /** The great block: « Proposé à Moodix AI », then « Quand il le choisit » and « Pour quoi » side by side. */
   function aiBlock(entry, record, state) {
-    const block = node('section', 'mx-ai'),
+    const block = node('div', 'mx-card mx-ai'),
       head = node('div', 'mx-ai-head'),
-      mark = node('span', 'mx-ai-mark'),
       words = node('div', 'mx-about'),
       body = node('div', 'mx-ai-body'),
       held = offerHeld(entry, state);
-    mark.append(icon('spark'));
     const title = node('label', 'mx-ai-title', 'Proposé à Moodix AI');
     title.htmlFor = 'model-offered';
     words.append(title);
@@ -653,32 +649,27 @@ export function setupModelsUI(kit) {
       const why = node('div', 'mx-sub', held);
       words.append(why);
     }
-    head.append(mark, words, record || entry.where === 'cloud' ? offerSwitch(entry, record, held) : node('span'));
-    body.append(whenBlock(entry), purposeBlock(entry));
+    head.append(words, record || entry.where === 'cloud' ? offerSwitch(entry, record, held) : node('span'));
+    body.append(whenBlock(entry));
     block.append(head, body);
     block.dataset.off = String(Boolean(held) || entry.offered === false);
-    return block;
+    const section = node('section', 'mx-group mx-offer');
+    section.append(node('h3', 'mx-group-title', 'Moodix AI'), block);
+    return section;
   }
 
-  /** « Ses réglages de départ » on one line; « Modifier » opens those of before, « Rétablir » Moodix's. */
+  /** « Ses réglages de départ » : réglés dans la page, enregistrés à chaque changement ; « Rétablir » ceux de Moodix. */
   function settingsGroup(entry, record) {
-    const summary = settingsSummary(record, familyOf(record?.pipeline)),
-      edit = button('Modifier', () => kit.edit(record, nameOf(entry, kit.get().lines)), 'mx-btn');
-    edit.id = 'model-settings-edit';
-    edit.dataset.nativeControl = 'true';
-    edit.title = 'Ses réglages et ses LoRA';
-    const actions = [edit];
+    const name = nameOf(entry, kit.get().lines),
+      section = node('section', 'mx-group mx-starting'),
+      title = node('h3', 'mx-group-title', 'Ses réglages de départ');
     if (record?.customized) {
-      const reset = kit.resetControl(record, nameOf(entry, kit.get().lines));
+      const reset = kit.resetControl(record, name);
       reset.className = 'mx-btn is-text model-reset';
-      actions.unshift(reset);
+      title.append(reset);
     }
-    return group(
-      'Réglages',
-      line('Ses réglages de départ', summary || 'Aucun réglage : tout se choisit à chaque création.', actions, {
-        mono: Boolean(summary),
-      }),
-    );
+    section.append(title, kit.settings(record, name));
+    return section;
   }
   /** The version used: its name in mono, UTILISÉE, and « Changer » when there are others. */
   function versionLine(entry, record, parts) {
@@ -728,7 +719,7 @@ export function setupModelsUI(kit) {
       if (license.limits) row.sub.dataset.limits = 'true';
       lines.push(row);
     }
-    return lines.length ? group('Fichiers', ...lines) : null;
+    return lines.length ? group('Ses fichiers', ...lines) : null;
   }
 
   /**
@@ -990,7 +981,14 @@ export function setupModelsUI(kit) {
       title = kit.el.modelTitle(),
       badge = kit.el.modelBadge(),
       does = kit.el.modelDoes(),
-      body = kit.el.modelBody();
+      body = kit.el.modelBody(),
+      // Lu avant de rien redessiner : déplacer un bloc lui fait perdre la main.
+      typing = globalThis.document?.activeElement,
+      kept =
+        typing?.id === 'model-when'
+          ? { value: typing.value, start: typing.selectionStart, end: typing.selectionEnd }
+          : null,
+      held = typing?.closest?.('.mx-regs') ? typing : null;
     if (!entry) {
       // Gone since (a model removed, an account cut): back to the table.
       opened = '';
@@ -1007,15 +1005,16 @@ export function setupModelsUI(kit) {
         : null,
       parts = own ? partsOf(own, kit.get().workflows, downloads) : [];
     title.textContent = versions ? `Versions de ${name}` : name;
+    // (Maquette : « Création / LTX 2.5 » seul ; le badge reste pour ce qui est payant.)
     badge.textContent = entry.where === 'cloud' ? 'CLOUD' : 'LOCAL';
     badge.title =
       entry.where === 'cloud' ? 'Payant, par votre compte ' + accountNames(entry) : 'Gratuit, sur votre carte';
-    badge.hidden = versions;
+    badge.hidden = versions || entry.where !== 'cloud';
     does.textContent = (entry.usages ?? [])
       .map(id => usageOf(id)?.label)
       .filter(Boolean)
       .join(' · ');
-    does.hidden = versions;
+    does.hidden = true;
     const origin = versions ? name : back.from?.page === 'ajouter' ? 'Modèles cloud' : 'Création';
     kit.el.modelBack().replaceChildren(icon('chevron'), node('span', '', origin));
     kit.el.modelBack().setAttribute('aria-label', 'Revenir à ' + origin);
@@ -1025,27 +1024,20 @@ export function setupModelsUI(kit) {
     if (versions) shown.push(versionsView(entry, record, parts));
     else {
       const offer = downloads?.offers?.[entry.id] ?? null;
-      if (['download', 'downloading'].includes(state.state) && record) {
-        shown.push(downloadBlock(entry, record, state, offer));
-        const rows = purposeRows(entry, 'mx-line mx-purpose-line');
-        if (rows.length) {
-          const purposes = group('Pour quoi', ...rows);
-          purposes.children[1].className += ' mx-purpose-grid';
-          shown.push(purposes);
-        }
-      } else shown.push(aiBlock(entry, record, state));
+      const rows = purposeRows(entry, 'mx-line mx-purpose-line'),
+        purposes = rows.length ? group('Il sert à', ...rows) : null,
+        lacking = ['download', 'downloading'].includes(state.state) && record;
+      if (purposes) purposes.children[1].className += ' mx-purpose-grid';
+      if (lacking) shown.push(downloadBlock(entry, record, state, offer), purposes);
+      else shown.push(purposes, aiBlock(entry, record, state));
       if (record) shown.push(settingsGroup(entry, record));
       if (record) shown.push(filesGroup(entry, record, state, parts));
       if (entry.where === 'cloud') shown.push(accountGroup(entry), knowGroup(entry));
     }
     // (Drawn again while « Quand il le choisit » is being written, a download ending: what is typed stays, and so does
-    // the cursor.)
-    const typing = globalThis.document?.activeElement,
-      kept =
-        typing?.id === 'model-when'
-          ? { value: typing.value, start: typing.selectionStart, end: typing.selectionEnd }
-          : null;
+    // the cursor. Un réglage qu'on règle au clavier garde la main de même.)
     body.replaceChildren(...shown.filter(Boolean));
+    if (held) (held.isConnected ? held : document.getElementById(held.id))?.focus?.({ preventScroll: true });
     const area = kept ? descendants(body).find(item => item.id === 'model-when') : null;
     if (area) {
       area.value = kept.value;

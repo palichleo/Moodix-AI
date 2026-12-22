@@ -11,7 +11,6 @@ import {
   purposesOf,
   rowsOf,
   saidSentence,
-  settingsSummary,
   stateOf,
 } from '../public/models-table.mjs';
 
@@ -91,34 +90,6 @@ test('names: a line of several models says what each makes; a chip leaves out th
   assert.equal(nameOf({ id: 'z', where: 'local', name: 'Mon modèle' }, lines), 'Mon modèle');
   assert.equal(chipNameOf('Changer d’angle (LTX 2.5)'), 'LTX 2.5');
   assert.equal(chipNameOf('Krea 2'), 'Krea 2');
-});
-
-test('its settings on one line: figures and choices of the user, then its LoRA', () => {
-  const families = familyCatalog(),
-    family = name => families.find(item => item.family === name);
-  const krea = {
-    parameters: {
-      prompt: { policy: 'model' },
-      seed: { policy: 'random' },
-      width: { policy: 'model', default: 1024 },
-      steps: { policy: 'fixed', value: 8 },
-      cfg: { policy: 'fixed', value: 1 },
-      denoise: { policy: 'model', default: 0.6 },
-      expandPrompt: { policy: 'fixed', value: false },
-    },
-    loras: [],
-  };
-  assert.equal(settingsSummary(krea, family('krea2')), 'Étapes 8 · Guidage 1 · Aucun LoRA');
-  assert.equal(
-    settingsSummary({ ...krea, loras: [{ id: 'a' }, { id: 'b' }, { id: 'c', file: 'shipped.safetensors' }] }, family('krea2')),
-    'Étapes 8 · Guidage 1 · 2 LoRA',
-  );
-  // A value its versions replace: that of the final one; a family that takes no LoRA says nothing of them.
-  assert.equal(
-    settingsSummary({ parameters: { steps: { policy: 'fixed', value: 30 }, shift: { policy: 'fixed', value: 5 } }, profiles: { final: { parameters: { steps: 20 } } } }, { loras: { max: 0 } }),
-    'Étapes 20 · Décalage (shift) 5',
-  );
-  assert.equal(settingsSummary(null), '');
 });
 
 test('its files: how many are found, by what they are', () => {

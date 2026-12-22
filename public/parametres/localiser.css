@@ -1,0 +1,216 @@
+/*
+ * « Localiser » : la fenêtre des fichiers d'un modèle, une ligne par fichier (son nom, son chemin ou « Introuvable »,
+ * « Localiser », « Détecter », son « ? »). Les réglages d'un modèle, eux, sont dans sa page (creation.css).
+ */
+#settings #workflow-editor:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  animation: native-panel-in 0.16s ease-out;
+}
+@keyframes native-panel-in {
+  from {
+    opacity: 0.4;
+    transform: translateY(4px);
+  }
+}
+#settings #workflow-editor .settings-header {
+  flex-shrink: 0;
+  justify-content: space-between;
+  z-index: 4;
+}
+#settings #workflow-editor .settings-header h2 {
+  margin: 0;
+  font: 600 16px / 24px var(--jost);
+  letter-spacing: -0.4px;
+}
+#settings #workflow-editor .icon-button {
+  display: grid;
+  grid-template: 30px / 20px;
+  place-items: center;
+  padding: 1px 6px;
+  color: var(--muted);
+  text-align: center;
+}
+#settings #workflow-editor #native-workflow-back svg {
+  transform: rotate(180deg);
+}
+#settings #workflow-editor .icon-button:hover {
+  color: var(--ivoire);
+}
+#settings #workflow-editor .icon-button svg {
+  width: 17px;
+  height: 17px;
+}
+#settings #workflow-editor > .settings-body {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  padding: 26px 44px 20px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+#settings #workflow-editor #native-workflow-fields {
+  min-width: 0;
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 6px 0 30px;
+}
+#settings #workflow-editor :is(#native-settings-section, #native-lora-section, #native-workflow-footer),
+#settings #workflow-editor[data-part='settings'] #native-files-section {
+  display: none;
+}
+#settings #workflow-editor[data-part='settings'] :is(#native-settings-section, #native-lora-section) {
+  display: block;
+}
+#settings #workflow-editor .set-group {
+  margin-top: 28px;
+}
+#settings #workflow-editor .model-group-title {
+  margin: 0 0 8px 12px;
+  color: var(--text-3);
+  font: 500 10.5px / 10.5px var(--font-ui);
+  letter-spacing: 3.15px;
+  text-transform: uppercase;
+}
+
+#settings #workflow-editor .set-file {
+  display: grid;
+  grid-template-columns: 212px minmax(0, 1fr) auto auto 30px;
+  grid-template-rows: 46px;
+  align-items: center;
+  column-gap: 8px;
+  min-height: 46px;
+  padding: 0 4px 0 12px;
+}
+#settings #workflow-editor .set-file.is-optional {
+  grid-template-columns: 212px minmax(0, 1fr) auto auto auto 30px;
+}
+#settings #workflow-editor .set-line:is(:hover, :focus-within) {
+  background: rgba(238, 232, 222, 0.04);
+}
+#settings #workflow-editor .set-name {
+  display: flow-root;
+  overflow: hidden;
+  font-family: var(--font-ui);
+  line-height: 18px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#settings #workflow-editor .set-file[data-off='true'] .set-name {
+  opacity: 0.5;
+}
+#settings #workflow-editor .set-file > input:not([type='hidden'], [type='checkbox']) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  min-height: 32px;
+  margin-left: -9px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--r-petit);
+  color: var(--gris-1);
+  font: 400 13px / 1.3 var(--mono);
+  text-overflow: ellipsis;
+}
+#settings #workflow-editor .set-file > input[data-missing='true']:not(:focus) {
+  color: var(--warning);
+  font-family: var(--font-ui);
+}
+#settings #workflow-editor .set-file > input:hover:enabled {
+  border-color: rgba(238, 232, 222, 0.1);
+}
+#settings #workflow-editor .set-file > input:focus {
+  border-color: rgba(238, 232, 222, 0.22);
+}
+#settings #workflow-editor .set-file > input::placeholder {
+  color: var(--gris-2);
+}
+#settings #workflow-editor .set-act {
+  display: block;
+  padding: 8px 10px;
+  border-radius: var(--r-petit);
+  font: 400 14px / 14px var(--font-ui);
+  text-align: center;
+}
+#settings #workflow-editor .set-act:hover:enabled {
+  background: rgba(238, 232, 222, 0.08);
+}
+#settings #workflow-editor .set-act:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+#settings #workflow-editor .set-act:focus-visible,
+#settings #workflow-editor .icon-button:focus-visible {
+  outline: 2px solid var(--ivoire);
+  outline-offset: 1px;
+}
+#settings #workflow-editor .help-tip {
+  display: grid;
+  place-items: center;
+  justify-self: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-petit);
+  background: var(--bg);
+  color: var(--muted);
+  font: 600 12px / 1 var(--font-ui);
+  cursor: help;
+  user-select: none;
+}
+#settings #workflow-editor .help-tip:is(:hover, :focus-visible) {
+  border-color: rgba(238, 232, 222, 0.22);
+  color: var(--ivoire);
+}
+#settings #workflow-editor .set-switch {
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  font: 400 var(--size-1) / 20.25px var(--font-ui);
+  cursor: pointer;
+}
+#settings #workflow-editor .set-switch input {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 36px;
+  height: 21px;
+  margin: 0;
+  background: rgba(238, 232, 222, 0.12);
+  cursor: pointer;
+}
+#settings #workflow-editor .set-switch input::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 15px;
+  height: 15px;
+  background: var(--gris-1);
+}
+#settings #workflow-editor .set-switch input:checked {
+  background: var(--accent);
+}
+#settings #workflow-editor .set-switch input:checked::after {
+  background: var(--on-accent);
+  transform: translateX(15px);
+}
+#settings #workflow-editor .set-switch input:focus-visible {
+  outline: 2px solid var(--ivoire);
+  outline-offset: 2px;
+}
+
+/* Ce qu'un champ dit de lui : trouvé tout seul, ou sans effet ici (grisé, sa raison dans sa bulle). */
+#settings #workflow-editor .set-file > input[data-automatic='true']::placeholder {
+  color: var(--text-2);
+}
+#settings #workflow-editor [data-unavailable='true']:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

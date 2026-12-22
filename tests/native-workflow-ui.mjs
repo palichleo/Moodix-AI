@@ -621,9 +621,9 @@ test('the page of a model: « Proposé à Moodix AI » first, its words, what it
   });
   f.chip('image', 'Krea 2').onclick();
   const body = f.body();
-  // Its blocks, in the order of the maquette: Moodix AI, its settings, its files.
-  assert.deepEqual(body.children.map(item => item.className), ['mx-ai', 'mx-group', 'mx-group']);
-  assert.deepEqual(find(body, 'mx-group-title').map(item => item.textContent), ['Réglages', 'Fichiers']);
+  // Its blocks, in the order of the maquette: what it is used for, Moodix AI, its starting settings, its files.
+  assert.deepEqual(body.children.map(item => item.className), ['mx-group', 'mx-group mx-offer', 'mx-group mx-starting', 'mx-group']);
+  assert.deepEqual(find(body, 'mx-group-title').map(item => item.textContent), ['Il sert à', 'Moodix AI', 'Ses réglages de départ', 'Ses fichiers']);
   // « Proposé à Moodix AI »: on, a switch the keys reach, saved at once (each workflow of the model, as before).
   const box = () => f.$('model-offered');
   assert.deepEqual([box().type, box().checked, box().attributes.role, box().attributes['aria-label']], ['checkbox', true, 'switch', 'Proposer Krea 2 à Moodix AI']);
@@ -654,29 +654,37 @@ test('the page of a model: « Proposé à Moodix AI » first, its words, what it
   await reset.onclick();
   assert.deepEqual(f.calls.filter(call => call.route === 'capabilities/words').at(-1).body, { model: 'krea', text: null });
   assert.deepEqual([area().value, reset.hidden], ['Krea 2 : ce que Moodix AI lit.', true]);
-  // « Pour quoi »: default of one usage (Moodix's choice), today Qwen-Image-Edit for the other, which it can take.
-  const purposes = () => find(f.body(), 'mx-purpose');
+  // « Il sert à » : default of one usage (Moodix's choice), today Qwen-Image-Edit for the other, which it can take.
+  const purposes = () => find(f.body(), 'mx-purpose-line');
   assert.deepEqual(purposes().map(row => words(row).join(' | ')), [
-    'Créer une image | Choix de Moodix | Par défaut',
-    'Retoucher une image | Aujourd’hui : Qwen-Image-Edit | Prendre par défaut',
+    'Créer une image | Choix de Moodix | Utilisé',
+    'Retoucher une image | Qwen-Image-Edit | L’utiliser',
   ]);
   // What it takes there, under the pointer.
   assert.equal(find(purposes()[1], 'mx-name')[0].title, 'Prend une image à modifier. Ne prend pas des sujets.');
-  await f.button(purposes()[1], 'Prendre par défaut').onclick();
+  await f.button(purposes()[1], 'L’utiliser').onclick();
   assert.deepEqual(f.calls.filter(call => call.route === 'capabilities/default').map(call => call.body), [{ usage: 'image_edit', model: 'krea' }]);
   assert.deepEqual(purposes().map(row => words(row).join(' | ')), [
-    'Créer une image | Choix de Moodix | Par défaut',
-    'Retoucher une image | Choisi par vous | Par défaut | Rendre à Moodix',
+    'Créer une image | Choix de Moodix | Utilisé',
+    'Retoucher une image | Choisi par vous | Utilisé | Rendre à Moodix',
   ]);
   // Given back to Moodix.
   f.table.usages[1].moodix = 'qwen';
   await f.button(purposes()[1], 'Rendre à Moodix').onclick();
   assert.deepEqual(f.calls.filter(call => call.route === 'capabilities/default').at(-1).body, { usage: 'image_edit', model: null });
-  // Its settings on one line; « Modifier » opens those of before, named after it.
-  const [settings] = find(f.body(), 'mx-line');
-  assert.deepEqual(words(settings).slice(0, 3), ['Ses réglages de départ', 'Étapes 8 · Aucun LoRA', 'Modifier']);
+  // Its starting settings, set in the page itself: a change is saved as it is made, the window never opens.
+  const regs = find(f.body(), 'mx-regs')[0];
+  assert.ok(under(regs).includes(f.$('native-settings-section')) && under(regs).includes(f.$('native-lora-section')));
+  const saves = () => f.calls.filter(call => call.route === 'generation/workflows' && call.body);
+  const before = saves().length;
+  typed(f.$('native-value-steps'), 12);
+  for (const listener of regs.listeners.change) listener({ type: 'change', target: f.$('native-value-steps') });
+  await new Promise(done => setTimeout(done, 30));
+  assert.equal(saves().length, before + 1);
+  assert.equal(saves().at(-1).body.parameters.steps.value, 12);
+  assert.equal(f.ui.isEditing(), false, 'the settings in the page are no window to leave');
   // Its files: the version, how many are found, its licence (the limits under the pointer, « Lire » its text).
-  const files = find(f.body(), 'mx-group')[1],
+  const files = find(f.body(), 'mx-group').at(-1),
     rows = find(files, 'mx-line');
   assert.deepEqual(rows.map(row => words(find(row, 'mx-name')[0])[0]), ['Version', '4 fichiers trouvés', 'Licence']);
   assert.equal(find(rows[0], 'mx-sub')[0].textContent, 'Turbo');
@@ -687,9 +695,6 @@ test('the page of a model: « Proposé à Moodix AI » first, its words, what it
   );
   const read = under(licence).find(item => item.tagName === 'A');
   assert.deepEqual([read.href, read.target, words(read).join('')], ['https://krea.ai/license', '_blank', 'Lire']);
-  await f.button(settings, 'Modifier').onclick();
-  assert.equal(f.$('workflow-editor').hidden, false);
-  assert.equal(f.$('native-workflow-title').textContent, 'Réglages de Krea 2');
 });
 
 test('greyed, with why: a model to download first, one this computer cannot run, one Moodix AI never makes', async t => {
@@ -736,7 +741,7 @@ test('greyed, with why: a model to download first, one this computer cannot run,
   f.table.models.find(item => item.id === 'moss').offered = false;
   await f.ui.refresh();
   f.chip('image', 'MOSS Image').onclick();
-  const take = f.button(f.body(), 'Prendre par défaut');
+  const take = f.button(f.body(), 'L’utiliser');
   assert.deepEqual([take.disabled, take.dataset.unavailable, take.title], [true, 'true', 'MOSS Image n’est pas proposé à Moodix AI : allumez-le dans sa page d’abord.']);
 });
 
@@ -797,7 +802,7 @@ test('its versions in the place of its page: « Utiliser », its own « Proposé
   };
   await f.ui.refresh();
   f.chip('video', 'LTX 2.5').onclick();
-  const files = find(f.body(), 'mx-group')[1],
+  const files = find(f.body(), 'mx-group').at(-1),
     [versionLine] = find(files, 'mx-line');
   assert.deepEqual(words(versionLine), ['Version', 'Distillé · INT8', 'Utilisée', 'Changer']);
   // « Rétablir les réglages de Moodix » where its settings were changed, on the line of its settings.
@@ -861,7 +866,7 @@ test('its versions in the place of its page: « Utiliser », its own « Proposé
   // Back: the page of the model; back again: the table.
   f.$('model-page-back').onclick();
   assert.equal(f.$('model-page-title').textContent, 'LTX 2.5');
-  assert.deepEqual(words(find(find(f.body(), 'mx-group')[1], 'mx-line')[0]).slice(0, 2), ['Version', 'Uncensored v1.1 · INT8 · 8 étapes']);
+  assert.deepEqual(words(find(find(f.body(), 'mx-group').at(-1), 'mx-line')[0]).slice(0, 2), ['Version', 'Uncensored v1.1 · INT8 · 8 étapes']);
   f.$('model-page-back').onclick();
   assert.equal(f.pages.at(-1), '');
 });
@@ -1158,7 +1163,7 @@ test('a model of an account: its chip with its cloud and its price, its page wit
   chip.onclick();
   assert.deepEqual([f.$('model-page-badge').textContent, f.$('model-page-title').textContent], ['CLOUD', 'Seedance 2.0 Mini']);
   // Its page: Moodix AI first, then its account and its price, then what to know. No settings, no files.
-  assert.deepEqual(find(f.body(), 'mx-group-title').map(item => words(item)[0]), ['Son compte et son prix', 'À savoir']);
+  assert.deepEqual(find(f.body(), 'mx-group-title').map(item => words(item)[0]), ['Il sert à', 'Moodix AI', 'Son compte et son prix', 'À savoir']);
   const box = f.$('model-offered');
   box.checked = false;
   await box.onchange();

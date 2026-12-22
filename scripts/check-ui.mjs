@@ -12619,7 +12619,7 @@ try {
         rows.every(row => Math.round(row.getBoundingClientRect().height) <= 48) && ${fits};
     })()`), { within: 4000 });
   // A chip opens the page of its model, « ‹ Modèles » before its name, the focus on it; this one is to download: what it
-  // lacks leads, then « Pour quoi » (« Prendre par défaut » at the click and at the keys), its settings, its files.
+  // lacks leads, then « Il sert à » (« L’utiliser » at the click and at the keys), its settings, its files.
   await run('Modèles : un modèle de « Vos modèles » ouvre sa page', () => tap(listed('Krea 2')), () =>
     js(`(() => {
       const page = ${modelPage}, body = ${modelBody};
@@ -12627,7 +12627,7 @@ try {
         document.getElementById('model-page-badge').textContent === 'LOCAL' &&
         document.getElementById('model-page-does').textContent === 'Créer une image · Retoucher une image' &&
         document.activeElement?.id === 'model-page-back' && Boolean(body.querySelector('.mx-get .model-download')) &&
-        [...body.querySelectorAll('.mx-group-title')].map(item => item.textContent).join('|') === 'Pour quoi|Réglages|Fichiers' &&
+        [...body.querySelectorAll('.mx-group-title')].map(item => item.textContent).join('|') === 'Il sert à|Ses réglages de départ|Ses fichiers' &&
         [...body.querySelectorAll('.mx-purpose-line')].map(row => row.querySelector('.mx-name').textContent).join('|') === 'Créer une image|Retoucher une image' &&
         (body.querySelector('.mx-license .mx-sub')?.dataset.tip || body.querySelector('.mx-license .mx-sub')?.title || '').length > 10 && Boolean(body.querySelector('.mx-license a[target="_blank"]')) && ${fits};
     })()`), { within: 2500 });
@@ -12842,7 +12842,7 @@ try {
         line('folder').querySelector('#voice-folder-locate')?.textContent.trim() === 'Localiser' &&
         /Apache/.test(body.querySelector('.mx-license .mx-sub')?.textContent ?? '') &&
         Boolean(body.querySelector('.mx-license a[target="_blank"]')) &&
-        !body.querySelector('#model-offered, #model-settings-edit, #model-when') && ${fits};
+        !body.querySelector('#model-offered, .mx-regs, #model-when') && ${fits};
     })()`), { within: 2500 });
   await run('Modèles : la voix, « ‹ Modèles » ramène au tableau', () => click('#model-page-back'), () =>
     js(`${modelPage}.hidden && document.activeElement?.closest('.mx-row')?.dataset.usage === 'voice'`), { within: 2500 });
@@ -12854,41 +12854,27 @@ try {
     await ofKind('video');
     return tap('#workflow-list .mx-row[data-usage="video"] .mx-default .mx-chip');
   }, () => js(`!${modelPage}.hidden && document.getElementById('model-page-title').textContent === 'LTX 2.5'`), { within: 2500 });
-  // « Modifier »: the settings of before (17/11: taller than the window, its body scrolls, its foot stays in sight),
-  // named after the model; its block « Proposé à Moodix AI » is the page's now. (0.6.784, retour du 05/12) Its settings
-  // and its LoRA alone: its files are the window of « Localiser »; neither « Enregistrer » nor a question at leaving.
-  await run('éditeur de modèle', async () => {
-    // (Focused first, as a click of a person leaves it: « Retour » gives it back.)
-    await js(`document.getElementById('model-settings-edit').focus()`);
-    return click('#model-settings-edit');
-  }, () =>
+  // « Ses réglages de départ » (maquette du modèle) : réglés dans la page, sans fenêtre ni bouton à presser ; ses
+  // fichiers restent la fenêtre de « Localiser » (0.6.784).
+  await run('Modèles : les réglages de départ, dans la page', async () => {}, () =>
     js(`(() => {
-      const editor = document.getElementById('workflow-editor'), shown = id => document.getElementById(id).getClientRects().length > 0;
-      return !editor.hidden && editor.dataset.part === 'settings' &&
-        document.getElementById('native-workflow-title').textContent === 'Réglages de LTX 2.5' &&
-        document.getElementById('native-workflow-hero').hidden &&
-        document.getElementById('native-workflow-back').getAttribute('aria-label') === 'Revenir à LTX 2.5' &&
+      const regs = ${modelBody}.querySelector('.mx-regs'), shown = id => document.getElementById(id).getClientRects().length > 0;
+      return document.getElementById('workflow-editor').hidden && !document.getElementById('model-settings-edit') &&
+        !document.querySelector('#settings .ancien') &&
+        regs.contains(document.getElementById('native-settings-section')) && regs.contains(document.getElementById('native-lora-section')) &&
         shown('native-settings-section') && shown('native-lora-section') && !shown('native-files-section') &&
         !document.getElementById('native-workflow-save') && !document.getElementById('native-workflow-unsaved') &&
-        ${editorBody}.scrollHeight > ${editorBody}.clientHeight + 100;
+        regs.querySelectorAll('input[type="range"]').length >= 3 && ${fits};
     })()`), { within: 1500 });
-  await run('éditeur : une ligne par réglage', async () => {}, () =>
-    js(`(() => { const lines = [...document.querySelectorAll('#native-workflow-parameters .set-line')], body = ${editorBody}; return lines.length >= 9 && lines.every(line => Math.round(line.getBoundingClientRect().height) === 46) && document.getElementById('native-workflow-enabled').checked && body.scrollWidth <= body.clientWidth + 1 && /choisit le format, la durée/.test(document.getElementById('native-workflow-chosen').textContent) && document.querySelector('#native-value-steps').disabled && document.querySelectorAll('#native-workflow-parameters .set-line > .help-tip').length >= 9; })()`), { within: 700 });
-  await run('éditeur : molette', async () => {
+  await run('Modèles : une ligne par réglage', async () => {}, () =>
+    js(`(() => { const lines = [...document.querySelectorAll('#native-workflow-parameters .set-line')]; return lines.length >= 9 && lines.every(line => { const tall = line.getBoundingClientRect().height; return tall >= 40 && tall <= 52 && line.scrollWidth <= line.clientWidth + 1; }) && document.getElementById('native-workflow-enabled').checked && /choisit le format, la durée/.test(document.getElementById('native-workflow-chosen').textContent) && document.querySelector('#native-value-steps').disabled && document.querySelectorAll('#native-workflow-parameters .set-line > .help-tip').length >= 9; })()`), { within: 700 });
+  await run('Modèles : la page défile à la molette', async () => {
+    await js(`document.getElementById('settings-body').scrollTop = 0; true`);
     await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 640, y: 400, deltaX: 0, deltaY: 600 });
-  }, () => js(`${editorBody}.scrollTop > 100`), { within: 700 });
-  await run('éditeur : touche Fin', async () => {
-    await js(`${editorBody}.focus()`);
-    await key('End', 'End', 35);
-  }, () => js(`${editorBody}.scrollTop >= ${editorBody}.scrollHeight - ${editorBody}.clientHeight - 2`), { within: 1500 });
-  await run('éditeur : touche Début, pied en vue', async () => {
-    await wait(400);
-    await key('Home', 'Home', 36);
-  }, () =>
-    js(`(() => { const reset = document.getElementById('native-workflow-reset'), box = reset.getBoundingClientRect(), frame = document.getElementById('settings').getBoundingClientRect(); return ${editorBody}.scrollTop === 0 && reset.textContent.trim() === 'Rétablir' && box.height > 0 && box.bottom <= frame.bottom && box.bottom <= innerHeight; })()`), { within: 1500 });
+  }, () => js(`document.getElementById('settings-body').scrollTop > 100 && document.documentElement.scrollTop === 0`), { within: 1500 });
   // (0.6.784) Each change is saved as it is made: a switch turned sends the model at once, with no button; turned back,
   // again. (The server of this check has no file of the model and would refuse it: `fetch` answers in its place.)
-  await run('éditeur : un changement s’enregistre seul', () =>
+  await run('Modèles : un réglage changé s’enregistre seul', () =>
     js(`(() => {
       const real = window.fetch, sent = (window.__saves = []);
       window.fetch = (url, options) => String(url).endsWith('/api/generation/workflows') && options?.method === 'POST'
@@ -12898,14 +12884,23 @@ try {
       const toggle = [...document.querySelectorAll('#native-workflow-parameters input[type="checkbox"]')].find(item => !item.disabled);
       if (!toggle) return false;
       window.__toggle = toggle;
+      toggle.focus();
       toggle.click();
       return true;
-    })()`), () => js(`window.__saves.length === 1 && !document.getElementById('workflow-editor').hidden && document.getElementById('native-workflow-error').hidden`), { within: 1500 });
-  await run('éditeur : remis, enregistré de nouveau', () => js(`window.__toggle.click(); true`), () =>
+    })()`), () => js(`window.__saves.length === 1 && document.getElementById('workflow-editor').hidden && document.getElementById('native-workflow-error').hidden && document.activeElement === window.__toggle`), { within: 1500 });
+  await run('Modèles : remis, enregistré de nouveau', () => js(`window.__toggle.click(); true`), () =>
     js(`window.__saves.length === 2 && JSON.stringify(window.__saves[0]) !== JSON.stringify(window.__saves[1])`), { within: 1500 });
-  // « Retour » : nothing is asked, the page of the model is there again, the focus on « Modifier ».
-  await run('quitter l’éditeur', () => click('#native-workflow-back'), () =>
-    js(`(() => { window.__unsave?.(); return document.getElementById('workflow-editor').hidden && !document.getElementById('settings-form').hidden && !${modelPage}.hidden && document.getElementById('model-page-title').textContent === 'LTX 2.5' && document.activeElement?.id === 'model-settings-edit'; })()`), { within: 1500 });
+  // Un curseur au clavier : sa valeur écrite suit, et elle est enregistrée comme le reste.
+  await run('Modèles : un curseur, au clavier, s’enregistre', async () => {
+    await js(`(() => { const range = document.querySelector('#native-workflow-parameters input[type="range"]:not(:disabled)'); window.__range = range; window.__was = range.value; range.focus(); return true; })()`);
+    const up = await js(`Number(window.__range.value) < Number(window.__range.max)`),
+      arrow = up ? 'ArrowRight' : 'ArrowLeft';
+    await key(arrow, arrow, up ? 39 : 37);
+  }, () =>
+    js(`window.__saves.length === 3 && window.__range.value !== window.__was && window.__range.closest('.set-side').querySelector('.set-figure').textContent === String(+window.__range.value).replace('.', ',') && document.activeElement === window.__range`), { within: 1500 });
+  await js(`window.__range && (window.__range.value = window.__was, window.__range.dispatchEvent(new Event('input', { bubbles: true })), window.__range.dispatchEvent(new Event('change', { bubbles: true }))); true`);
+  await until(() => js(`window.__saves?.length === 4`), 1500);
+  await js(`window.__unsave?.(); true`);
   // (0.6.784, retour du 05/12 : « Localiser ouvre la même page que Modifier ») « Localiser »: the files of the model
   // alone, a line each (found or not, « Localiser », « Détecter », where it is under its « ? »), nothing that scrolls;
   // back to the page of the model, the focus on « Localiser ».
@@ -12924,12 +12919,12 @@ try {
         ${editorBody}.scrollHeight <= ${editorBody}.clientHeight + 1 && ${editorBody}.scrollWidth <= ${editorBody}.clientWidth + 1;
     })()`), { within: 1500 });
   await run('quitter « Localiser »', () => click('#native-workflow-back'), () =>
-    js(`document.getElementById('workflow-editor').hidden && !${modelPage}.hidden && document.getElementById('model-page-title').textContent === 'LTX 2.5' && document.activeElement?.id === 'model-files-locate'`), { within: 1500 });
+    js(`document.getElementById('workflow-editor').hidden && !${modelPage}.hidden && document.getElementById('model-page-title').textContent === 'LTX 2.5' && document.activeElement?.id === 'model-files-locate' && Boolean(${modelBody}.querySelector('.mx-regs #native-settings-section'))`), { within: 1500 });
   // (0.6.771, relecture de l'interface) Échap in the editor: back to the page of the model, as its « ‹ », the focus
-  // on « Modifier ». The page under the editor took it before (back to the table, the editor left on screen).
+  // on « Localiser ». The page under the editor took it before (back to the table, the editor left on screen).
   await run('éditeur : Échap revient à la page du modèle', async () => {
-    await js(`document.getElementById('model-settings-edit').focus()`);
-    if (!(await click('#model-settings-edit'))) return false;
+    await js(`document.getElementById('model-files-locate').focus()`);
+    if (!(await click('#model-files-locate'))) return false;
     if ((await until(() => js(`!document.getElementById('workflow-editor').hidden`), 1500)) === false) return false;
     // (A bubble shown at the focus takes the first Échap: help-tips.mjs ; it comes 150 ms after the focus. The editor
     // leaves once what it holds is kept, a moment later: Échap is pressed again for a bubble only. It was pressed again
@@ -12947,7 +12942,7 @@ try {
     js(`document.getElementById('workflow-editor').hidden && !${modelPage}.hidden &&
       document.getElementById('settings').open &&
       document.getElementById('model-page-title').textContent === 'LTX 2.5' &&
-      document.activeElement?.id === 'model-settings-edit'`), { within: 1500 });
+      document.activeElement?.id === 'model-files-locate'`), { within: 1500 });
   // Its versions (MiniMax H3: Omni and De base, both to download): in the place of its page, « ‹ MiniMax H3 ».
   await run('Modèles : les versions d’un modèle', async () => {
     await click('#model-page-back');

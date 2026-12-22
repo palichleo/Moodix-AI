@@ -622,16 +622,7 @@
   white-space: normal;
 }
 #settings .mx-ai-body {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 330px;
-  gap: 24px;
   margin-top: 14px;
-  padding-top: 14px;
-  border-top: 1px solid var(--mx-rule);
-}
-#settings .mx-ai[data-off='true'] .mx-ai-mark {
-  background: color-mix(in srgb, var(--ivory) 6%, transparent);
-  color: var(--text-3);
 }
 #settings .mx-label {
   display: flex;
@@ -673,15 +664,6 @@
   outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
-#settings .mx-purpose {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: var(--mx-purpose);
-}
-#settings .mx-purpose + .mx-purpose {
-  border-top: 1px solid var(--mx-rule);
-}
 /* « Pour quoi » d'un modèle à télécharger : deux colonnes. */
 #settings .mx-purpose-grid {
   display: grid;
@@ -693,12 +675,6 @@
 }
 #settings .mx-get .mx-ai-head > .mx-btn {
   margin-left: auto;
-}
-#settings .mx-purpose .mx-name {
-  cursor: default;
-}
-#settings .mx-purpose .mx-sub {
-  margin: 0;
 }
 /* L'interrupteur : celui des Paramètres, en grand dans le bloc. */
 #settings .mx-switch {
@@ -908,7 +884,7 @@
   gap: 6px;
   margin: 0 0 10px;
   color: var(--gris-2);
-  font: 400 var(--t-petit) var(--police);
+  font: 400 var(--t-petit) var(--jost);
   letter-spacing: 0;
   text-transform: none;
 }
@@ -1143,4 +1119,362 @@
 #settings .reg-creation .mx-convert-ask {
   color: var(--gris-2);
   font-size: var(--t-petit);
+}
+
+/* ------------------------------------------------------------------ La page d'un modèle (maquette) */
+/* « Il sert à » : deux colonnes, une ligne par usage ; « ■ Utilisé », ou le modèle d'aujourd'hui et « L'utiliser ». */
+#settings .model-page .mx-purpose-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+#settings .model-page .mx-purpose-line {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-height: 50px;
+  padding: 0 18px;
+}
+#settings .model-page .mx-purpose-line .mx-about {
+  flex: 1;
+  min-width: 0;
+}
+#settings .model-page .mx-purpose-line .mx-name {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#settings .model-page .mx-purpose-line .mx-name > svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--gris-2);
+}
+#settings .model-page .mx-used {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--t-petit);
+  white-space: nowrap;
+}
+#settings .model-page .mx-used::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  background: currentColor;
+}
+#settings .model-page .mx-today {
+  color: var(--gris-2);
+  font-size: var(--t-petit);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* « L'utiliser » apparaît au survol et au clavier, à la place du nom d'aujourd'hui. */
+#settings .model-page .mx-purpose-line .mx-btn[data-usage] {
+  opacity: 0;
+  position: absolute;
+  pointer-events: none;
+}
+#settings .model-page .mx-purpose-line:hover .mx-btn[data-usage]:not(:disabled),
+#settings .model-page .mx-purpose-line:focus-within .mx-btn[data-usage],
+#settings .model-page .mx-purpose-line .mx-btn[data-usage]:disabled {
+  opacity: 1;
+  position: static;
+  pointer-events: auto;
+}
+#settings .model-page .mx-purpose-line:hover .mx-today:has(+ .mx-btn:not(:disabled)),
+#settings .model-page .mx-purpose-line:focus-within .mx-today,
+#settings .model-page .mx-today:has(+ .mx-btn:disabled) {
+  display: none;
+}
+#settings .model-page .mx-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* « Ses réglages de départ » : deux colonnes ; un texte, la consigne et l'avertissement prennent les deux. */
+#settings .model-page .mx-starting > .mx-group-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+#settings .model-page .mx-regs .set-group {
+  margin: 0;
+}
+#settings .model-page .mx-regs .set-group > .model-group-title {
+  display: none;
+}
+#settings .model-page .mx-regs #native-workflow-parameters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 20px;
+  padding: 8px 18px;
+}
+#settings .model-page .mx-regs .set-line.set-value {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
+}
+#settings .model-page .mx-regs .set-name {
+  flex: 1;
+  min-width: 0;
+}
+#settings .model-page .mx-regs .set-side {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#settings .model-page .mx-regs #native-workflow-parameters > :is(.set-note, .set-more, .native-enhance-template),
+#settings .model-page .mx-regs #native-workflow-parameters > .set-line:has(input[type='text']) {
+  grid-column: 1 / -1;
+}
+#settings .model-page .mx-regs input[type='range'] {
+  appearance: none;
+  width: 108px;
+  height: 14px;
+  background: linear-gradient(var(--fil), var(--fil)) center / 100% 2px no-repeat;
+}
+#settings .model-page .mx-regs input[type='range']::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border: 0;
+  border-radius: 0;
+  background: var(--ivoire);
+}
+#settings .model-page .mx-regs input[type='range']:focus-visible {
+  outline: 2px solid var(--ivoire);
+  outline-offset: 2px;
+}
+#settings .model-page .mx-regs input[type='range']:disabled {
+  opacity: 0.45;
+}
+#settings .model-page .mx-regs .set-figure {
+  min-width: 38px;
+  text-align: right;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+#settings .model-page .mx-regs #native-lora-section {
+  border-top: 1px solid var(--fil);
+  padding: 8px 18px;
+}
+#settings .model-page .mx-regs > .config-error {
+  margin: 0;
+  padding: 10px 18px;
+}
+
+/* « Moodix AI » : l'interrupteur, puis « Quand il le choisit ». */
+#settings .model-page .mx-offer .mx-ai {
+  padding: 18px;
+  background: var(--noir);
+  box-shadow: none;
+}
+#settings .model-page .mx-offer .mx-label {
+  font: 400 var(--t-petit) var(--jost);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* Ses champs, ses interrupteurs, ses tailles et ses LoRA. */
+#settings .model-page .mx-regs :is(input[type='number'], input[type='text'], textarea, select) {
+  box-sizing: border-box;
+  min-height: 28px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--r-petit);
+  background: var(--creux);
+  box-shadow: inset 0 0 0 1px var(--bord-champ);
+  color: var(--ivoire);
+  font: 400 12.5px var(--mono);
+}
+#settings .model-page .mx-regs input[type='number'] {
+  width: 72px;
+  text-align: right;
+}
+#settings .model-page .mx-regs input[type='text'],
+#settings .model-page .mx-regs textarea {
+  width: 100%;
+  font-family: var(--jost);
+}
+#settings .model-page .mx-regs :is(input, textarea, select):focus-visible {
+  outline: 2px solid var(--ivoire);
+  outline-offset: 1px;
+}
+#settings .model-page .mx-regs :is(input, textarea, select):disabled {
+  opacity: 0.45;
+}
+#settings .model-page .mx-regs input[type='checkbox'],
+#settings .model-page .mx-offer .mx-switch {
+  transform: none;
+}
+#settings .model-page .mx-regs input[type='checkbox'] {
+  appearance: none;
+  position: relative;
+  display: block;
+  width: 32px;
+  height: 18px;
+  margin: 0;
+  border-radius: var(--r-petit);
+  background: rgba(238, 232, 222, 0.12);
+  cursor: pointer;
+}
+#settings .model-page .mx-regs input[type='checkbox']::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 12px;
+  height: 12px;
+  background: #aba8a1;
+}
+#settings .model-page .mx-regs input[type='checkbox']:checked {
+  background: var(--ivoire);
+}
+#settings .model-page .mx-regs input[type='checkbox']:checked::after {
+  left: 17px;
+  /* La place est dite par `left` : sans le décalage commun aux interrupteurs, qui le sortait de sa boîte. */
+  transform: none;
+  background: var(--encre);
+}
+#settings .model-page .mx-offer .mx-switch input:checked + .mx-switch-track {
+  background: var(--ivoire);
+}
+#settings .model-page .mx-offer .mx-switch input:checked + .mx-switch-track::after {
+  background: var(--encre);
+}
+#settings .model-page .mx-regs .set-line:has(.set-size),
+#settings .model-page .mx-regs .set-line:has(textarea) {
+  grid-column: 1 / -1;
+}
+#settings .model-page .mx-regs .set-name {
+  font-size: 14px;
+}
+#settings .model-page .mx-regs .set-reason {
+  max-width: 150px;
+  color: var(--gris-2);
+  font-size: 11.5px;
+  line-height: 1.25;
+  text-align: right;
+}
+#settings .model-page .mx-regs .set-times {
+  color: var(--gris-2);
+}
+#settings .model-page .mx-regs .set-base {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border: 0;
+  background: none;
+  color: var(--gris-2);
+  cursor: pointer;
+}
+#settings .model-page .mx-regs .set-base span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+#settings .model-page .mx-regs .set-base[hidden] {
+  display: none;
+}
+#settings .model-page .mx-regs .set-base svg {
+  width: 13px;
+  height: 13px;
+}
+#settings .model-page .mx-regs .set-note {
+  margin: 0 0 8px;
+  color: var(--gris-2);
+  font-size: var(--t-petit);
+}
+#settings .model-page .mx-regs #native-lora-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+#settings .model-page .mx-regs #native-lora-section .set-group-head {
+  order: 2;
+}
+#settings .model-page .mx-regs #native-lora-section h3 {
+  display: none;
+}
+#settings .model-page .mx-regs .set-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--gris-2);
+  cursor: pointer;
+}
+#settings .model-page .mx-regs .set-add:hover,
+#settings .model-page .mx-regs .set-add:focus-visible {
+  color: var(--ivoire);
+}
+#settings .model-page .mx-regs .set-add svg {
+  width: 14px;
+  height: 14px;
+}
+/* Un LoRA sur une ligne : son fichier, « Localiser », son intensité, quand il agit, ✕ ; sa description dessous. */
+#settings .model-page .mx-regs .set-lora {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+}
+#settings .model-page .mx-regs .set-lora > input[type='text'] {
+  flex: 1;
+  min-width: 180px;
+  width: auto;
+}
+#settings .model-page .mx-regs :is(.set-lora, #native-workflow-loras) :is(.set-act, .set-remove) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-petit);
+  background: rgba(238, 232, 222, 0.08);
+  color: var(--ivoire);
+  font: 400 12.5px var(--jost);
+  cursor: pointer;
+}
+#settings .model-page .mx-regs .set-lora .set-remove {
+  width: 28px;
+  padding: 0;
+  background: none;
+  color: var(--gris-2);
+}
+#settings .model-page .mx-regs .set-remove svg {
+  width: 13px;
+  height: 13px;
+}
+#settings .model-page .mx-regs .set-lora input[type='range'] {
+  width: 90px;
+}
+#settings .model-page .mx-regs .set-told input {
+  width: 100%;
+}
+#settings .model-page .mx-regs #native-lora-note {
+  margin: 0;
+  color: var(--gris-2);
+  font-size: var(--t-petit);
+}
+
+/* Un réglage changé se voit, comme avant. */
+#settings .model-page .mx-regs .set-side[data-changed='true'] > :is(input[type='number'], input[type='text'], textarea, select) {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
 }

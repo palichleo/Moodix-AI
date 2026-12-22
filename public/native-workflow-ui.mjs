@@ -251,7 +251,8 @@ export function setupNativeWorkflows(options) {
             // (« Détecter » of each folder: greyed while its folder is the one of the models folder.)
             ...Object.values(folderControls).map(([id]) => id + '-detect'),
           ].includes(control.id) &&
-          !control.dataset.nativeControl
+          !control.dataset.nativeControl &&
+          !pageBox?.contains?.(control)
         )
           continue;
         control.disabled = disabled || control.dataset.unavailable === 'true';
@@ -666,7 +667,7 @@ export function setupNativeWorkflows(options) {
     setBusy: () => setBusy(busy),
     refresh: () => refresh({ settings: false }),
     // (0.6.784) Two windows: « Modifier », the settings and the LoRA of the model; « Localiser », its files.
-    edit: (record, name) => edit(record, { name, part: 'settings' }),
+    settings: (record, name) => settingsInPage(record, name),
     locate: (record, name) => edit(record, { name, part: 'files' }),
     // (0.6.785) A folder chosen in the window of the system (the files of the voice); '' : nothing chosen.
     pickFolder: async initial => {
@@ -1095,6 +1096,7 @@ export function setupNativeWorkflows(options) {
     held = '',
     lead = '',
     changed = () => {},
+    range = null,
   }) {
     const side = node('div', 'set-side');
     // `control`: what holds the value; `shown`: what stands on the line (a switch is in its label).
@@ -1127,8 +1129,17 @@ export function setupNativeWorkflows(options) {
         control.value = value ?? '';
       };
     } else {
-      control = shown = input(id, initial ?? '', 'number');
+      control = shown = input(id, initial ?? '', range ? 'range' : 'number');
       control.step = type === 'integer' ? '1' : 'any';
+      // Un curseur quand le réglage a des bornes (maquette) : ses crans ne déplacent jamais la valeur gardée.
+      if (range) {
+        const step = type === 'integer' ? 1 : range.max - range.min <= 2 ? 0.05 : 0.1,
+          notches = (Number(initial) - range.min) / step;
+        control.min = String(range.min);
+        control.max = String(range.max);
+        control.step = Math.abs(notches - Math.round(notches)) < 1e-6 ? String(step) : 'any';
+        control.value = initial ?? range.min;
+      }
       get = () => {
         if (control.value === '') throw Error(title + ' : ajoutez une valeur.');
         const value = Number(control.value);
@@ -1168,7 +1179,11 @@ export function setupNativeWorkflows(options) {
       unavailable(control, true);
     } else if (base !== undefined) side.append(back);
     side.append(shown);
+    // La valeur d'un curseur, écrite à côté de lui.
+    const read = range && !choices && type !== 'boolean' && type !== 'string' ? node('span', 'set-figure') : null;
+    if (read) side.append(read);
     function sync() {
+      if (read) read.textContent = String(Math.round(Number(control.value) * 1000) / 1000).replace('.', ',');
       back.hidden = !differs();
       side.dataset.changed = String(differs());
     }
@@ -1223,6 +1238,10 @@ export function setupNativeWorkflows(options) {
           refreshInert();
           syncReset();
         },
+        range:
+          !single && !choices && spec.max - spec.min > 0 && spec.max - spec.min <= 200
+            ? { min: spec.min, max: spec.max }
+            : null,
       });
     caption.setAttribute('for', id);
     caption.title = title;
@@ -1491,6 +1510,8 @@ export function setupNativeWorkflows(options) {
         type: 'number',
         initial: baseValue(lora.strength) ?? 1,
         lead: 'Intensité',
+        // (Maquette : un curseur ; une valeur écrite hors de ses bornes garde son champ.)
+        range: (baseValue(lora.strength) ?? 1) >= 0 && (baseValue(lora.strength) ?? 1) <= 2 ? { min: 0, max: 2 } : null,
       }),
       description = input('native-lora-description-' + lora.id, lora.description || ''),
       told = node('div', 'set-line set-told'),
@@ -1857,8 +1878,54 @@ export function setupNativeWorkflows(options) {
    * Opens the page of a model: `record`, its workflow as the list has it; `name`, the model as
    * the page « Modèles » calls it (« RIFE », where its workflow is « Interpoler (RIFE 4.26) »).
    */
+  // ------------------------------------------------ Les réglages de départ, dans la page d'un modèle (maquette)
+  // Les mêmes lignes que la fenêtre et le même enregistrement : ses blocs « Réglages » et « LoRA » sont posés dans la
+  // page, et lui reviennent quand on la quitte ou qu'on ouvre « Localiser ».
+  let pageBox = null,
+    inPage = '';
+  const stampOf = record =>
+    JSON.stringify([record.id, record.parameters, record.loras, record.profiles, record.promptExpansion, record.customized]);
+  function settingsInPage(record, name) {
+    if (!pageBox) {
+      pageBox = node('div', 'mx-card mx-regs');
+      for (const type of ['change', 'click'])
+        pageBox.addEventListener?.(type, event => {
+          if (type === 'click' && !event.target?.closest?.('button')) return;
+          changedSoon();
+        });
+    }
+    // (La fenêtre « Localiser » est ouverte : la page reprendra ses blocs à sa fermeture.)
+    if (draft && !inPage) return pageBox;
+    if (!(inPage && draft?.id === record.id && stampOf(record) === inPage)) {
+      leavePage();
+      draft = structuredClone(record);
+      shownName = name || record.name || '';
+      shownPart = 'settings';
+      unsaved = warned = '';
+      opened = { parameters: structuredClone(record.parameters), profiles: structuredClone(record.profiles ?? null) };
+      inPage = stampOf(record);
+      renderEditor();
+      baseline = JSON.stringify(readEditor());
+    }
+    pageBox.append($('native-workflow-error'), $('native-settings-section'), $('native-lora-section'));
+    return pageBox;
+  }
+  function leavePage() {
+    if (!inPage) return;
+    clearTimeout(saveTimer);
+    // (Ce qui était en train de s'écrire part avant de changer de modèle.)
+    if (editorDirty())
+      void commit().then(done => {
+        if (!done) importStatus(unsaved, true);
+      });
+    inPage = '';
+    draft = null;
+    $('native-workflow-fields').append($('native-settings-section'), $('native-lora-section'));
+    $('native-workflow-body').append($('native-workflow-error'));
+  }
   async function edit(record, { name = '', part = 'settings' } = {}) {
     if (busy || working || !record) return false;
+    leavePage();
     draft = structuredClone(record);
     shownName = name || record.name || '';
     shownPart = part === 'files' ? 'files' : 'settings';
@@ -1890,6 +1957,7 @@ export function setupNativeWorkflows(options) {
     if ($('settings-body')) $('settings-body').scrollTop = parentScroll;
     // (0.6.784) A change saved drew the page behind again: its button of before is gone, the one in its place takes
     // the focus (« Modifier », « Localiser »: found by its name).
+    renderList();
     const opener = returnFocus?.isConnected === false && returnFocus.id ? $(returnFocus.id) : returnFocus;
     if (opener?.isConnected !== false) opener?.focus();
   }
@@ -1942,6 +2010,8 @@ export function setupNativeWorkflows(options) {
         baseline = text;
         if (unsaved) error('', { quiet: true });
         unsaved = '';
+        // La page du modèle n'est pas redessinée pour ce qu'elle vient d'enregistrer.
+        if (inPage) inPage = stampOf(saved);
       }
       renderList();
       return true;
@@ -1982,7 +2052,7 @@ export function setupNativeWorkflows(options) {
       error(unsaved);
       return;
     }
-    if (draft === target) leaveEditor();
+    if (draft === target && !inPage) leaveEditor();
     after?.();
   }
   /** What the window holds, sent as it is even with nothing changed (what « Enregistrer » did; the tests read it). */
@@ -1991,7 +2061,8 @@ export function setupNativeWorkflows(options) {
     version++;
     controller.abort();
     controller = new AbortController();
-    if (draft) leaveEditor();
+    if (inPage) leavePage();
+    else if (draft) leaveEditor();
     importStatus('');
     // A licence left unconfirmed is asked again from the start the next time.
     licenseAsked = '';
@@ -2024,7 +2095,7 @@ export function setupNativeWorkflows(options) {
   $('settings').addEventListener(
     'cancel',
     event => {
-      if (draft) {
+      if (draft && !inPage) {
         event.preventDefault();
         event.stopImmediatePropagation();
         void requestBack();
@@ -2039,7 +2110,7 @@ export function setupNativeWorkflows(options) {
   // editor (a list of glass stops it), before the guard of the settings (on the window), and with the
   // focus lost too (the key then goes to the page, not to the settings).
   document.addEventListener?.('keydown', event => {
-    if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || !draft || !$('settings').open) return;
+    if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || !draft || inPage || !$('settings').open) return;
     // Another window open over the settings: the key is its own.
     const within = event.target?.closest?.('dialog[open]');
     if (within && within !== $('settings')) return;
@@ -2129,7 +2200,7 @@ export function setupNativeWorkflows(options) {
     edit,
     saveEditor,
     requestBack,
-    isEditing: () => draft !== null,
+    isEditing: () => draft !== null && !inPage,
     editorDirty,
     /**
      * (Cartes graphiques) The table of the usages as the last reading of the settings gave it (GET /api/capabilities,
