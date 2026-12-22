@@ -95,6 +95,46 @@ class WeightPoolTest(unittest.TestCase):
         pool, _ = self.pool(sizes, limit=0)
         self.assertEqual(pool.staying(), {})
 
+    def test_the_share_is_read_from_its_file_in_pieces_each_laid_before_the_next(self):
+        # Read through its mapping, the share of LTX 2.5 took 9.8 s on a card of 12 GiB; read whole beforehand
+        # (test above), it asked for as much free RAM as the share: refused on a computer that has little.
+        sizes = {'a.weight': 60, 'a.bias': 5, 'b.weight': 30, 'c.weight': 80, 'd.weight': 50, 'e.weight': 5}
+        for gathered in (None, object()):
+            pool, module = self.pool(sizes, limit=200)
+            pool.order = [('model', key, None) for key in sizes if key.endswith('.weight')]
+            store, done = pool.stores['model'], []
+            store.gathered, store.measure = gathered, lambda key: (sizes[key], 2)
+            store.gather = lambda keys, reserve: done.append((sorted(keys), reserve))
+            store.scatter = lambda: done.append('let go')
+            real, reserve = store.get_tensor, module.PIECE_RESERVE
+            store.get_tensor = lambda key: done.append(key) or real(key)
+            with patch.object(module, 'PIECE', 100):
+                pool.preload()
+            read = [step for step in done if isinstance(step, str) and step.endswith('.weight')]
+            self.assertEqual(read, ['a.weight', 'b.weight', 'c.weight', 'd.weight'])
+            pieces = [(place, step) for place, step in enumerate(done) if step == 'let go' or isinstance(step, tuple)]
+            if gathered:
+                self.assertEqual(pieces, [], 'what a family gathered itself is not read twice')
+                continue
+            # (d does not fit beside the others: it is not laid, nor read ahead.)
+            expected = [(['a.bias', 'a.weight', 'b.weight'], reserve), (['c.weight'], reserve), 'let go']
+            self.assertEqual([step for _, step in pieces], expected)
+            self.assertLess(done.index('b.weight'), pieces[1][0])
+            self.assertLess(pieces[1][0], done.index('c.weight'))
+
+    def test_what_the_steps_copy_goes_to_locked_ram_once_the_share_is_laid(self):
+        # Krea 2 and MOSS, whose file is kept whole in RAM or not at all: without room for it, their steps
+        # copied from its mapping.
+        sizes = {'a.weight': 60, 'b.weight': 30, 'c.weight': 50}
+        pool, _ = self.pool(sizes, limit=100)
+        kept = []
+        pool.stores['model'].keep = lambda keys, reserve, spare: kept.append((keys, reserve, spare)) or 50
+        self.assertEqual(pool.lay(7, 0), 50)
+        self.assertEqual(kept, [({'c.weight'}, 7, {'c.weight'})])
+        self.assertEqual(([key for _, key, _ in pool.gpu], pool.host), (['a.weight', 'b.weight'], {}))
+        pool, _ = self.pool(sizes, limit=1000)
+        self.assertEqual(pool.lay(7, 0), 0, 'a model that stays whole has nothing to lock')
+
     def test_a_layer_read_before_the_locked_ram_was_there_is_taken_from_it_again(self):
         # (0.6.174) The share is filled before the streamed weights go to page-locked RAM: the layer
         # that did not fit was taken from the file's mapping, and would be copied from there at every step.

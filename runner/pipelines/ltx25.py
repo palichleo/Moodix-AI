@@ -306,7 +306,7 @@ def _generate(job, config, progress, key, holder, finish=None, read=None):
         spread,
     )
     from runner.models.ltx25_block import fuse
-    from runner.models.residency import RESIDENCY, open_store, prefetch, use_order
+    from runner.models.residency import RESIDENCY, open_store, prefetch
     from runner.models.ltx25_text import encode
     from runner.video.export import save_video
     from diffusers import LTX2Pipeline, LTX2ConditionPipeline, FlowMatchEulerDiscreteScheduler
@@ -530,16 +530,15 @@ def _generate(job, config, progress, key, holder, finish=None, read=None):
             loaded.locked = not copied or stores['model'].pinned
             timed('weights locked in RAM')
             # From here to the end of the first step, the disk reads in sequence what is not
-            # locked (the share that stays on the GPU, the connectors): the layers then find
+            # locked (the share that stays on the GPU, in the order it is laid): the layers then find
             # their weights in RAM instead of faulting them in one by one. What is locked was
             # read once; read again here, it pushed everything else out of the system's cache.
             held = stores['model'].part.header if stores['model'].part else {}
-            # In the order they are asked for: the connectors, then the share of the model.
-            order = [*(use_order(names['connectors']) if text is None else ()), *(() if ready else hot.order)]
+            unread = () if ready else hot.order
             ahead = prefetch(
                 job['components'],
                 stores,
-                [location for location in order if location[0] != 'model' or location[1] not in held],
+                [location for location in unread if location[0] != 'model' or location[1] not in held],
                 lead=lambda: hot.used() + cold.used(),
             )
             # The share is filled when the model first runs, not here: what the pipeline computes
@@ -558,6 +557,9 @@ def _generate(job, config, progress, key, holder, finish=None, read=None):
                     torch.cuda.empty_cache()
                 if due:
                     began = time.perf_counter()
+                    if ahead:
+                        # The share is read in pieces from here (WeightPool.preload), faster than ahead of it.
+                        ahead.stop()
                     hot.resize(due.pop())
                     spent = setup.get('weights kept on the GPU', 0) + time.perf_counter() - began
                     setup['weights kept on the GPU'] = round(spent, 2)
@@ -575,7 +577,14 @@ def _generate(job, config, progress, key, holder, finish=None, read=None):
                 # on the GPU (their first layer is one weight of 1.4 GiB), and their result is kept
                 # in the place of the encoder's, thirty times larger (385 MiB a prompt): another
                 # seed or size then reads 12 MiB instead of running them again.
+                before = len(cold.order)
                 connectors = load_streamed(models.pop('connectors'), names['connectors'], cold)
+                # Their 4 GiB come from the disk a little ahead of their use, whole weights at a time: through
+                # the mapping of their two files they took 5.4 s, for a text of one line.
+                followed = {}
+                for location in cold.order[before:]:
+                    followed.setdefault(location[0], []).extend(sorted(cold.sized(location)[1]))
+                followed = [stores[role] for role, keys in followed.items() if stores[role].follow(keys)]
 
                 def connect():
                     return connectors(embeds.to('cuda'), mask.to('cuda'), padding_side='left')
@@ -588,7 +597,11 @@ def _generate(job, config, progress, key, holder, finish=None, read=None):
                     due[:] = [budget]
                     return connect()
 
-                found = smaller([connect, *([unshared] if hot.gpu else [])], torch)
+                try:
+                    found = smaller([connect, *([unshared] if hot.gpu else [])], torch)
+                finally:
+                    for store in followed:
+                        store.unfollow()
                 text = dict(zip(('video', 'audio', 'mask'), found))
                 del connectors, found
                 cold.clear()

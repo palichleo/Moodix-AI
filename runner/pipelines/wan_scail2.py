@@ -501,14 +501,8 @@ class _Model:
         fused, fast = wan_block.fuse(self.model)
         if not fused:
             fast = wan_scail2.use_int8_attention(self.model)
-        # What will not stay on the GPU goes to page-locked RAM once, for every step and the
-        # next segments; what stays is read from the file as it is loaded.
-        locked = stores['model'].keep(
-            self.pool.streamed().get('model', ()),
-            int(RAM_RESERVE_GIB * 1024**3),
-            spare=self.pool.streamed(LOCK_MARGIN_GIB, onward=True).get('model', ()),
-        )
-        self.pool.preload()
+        # What will not stay on the GPU goes to page-locked RAM once, for every step and the next segments.
+        locked = self.pool.lay(int(RAM_RESERVE_GIB * 1024**3), LOCK_MARGIN_GIB)
         self.facts = dict(
             gpu_cache_gib=round(self.pool.bytes / 1024**3, 3),
             gpu_cache_limit_gib=round(budget, 3),

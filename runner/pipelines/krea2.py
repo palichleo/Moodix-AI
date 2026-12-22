@@ -32,6 +32,8 @@ RESERVE_PER_MEGAPIXEL_GIB = 0.5
 RAM_RESERVE_GIB = 4
 # Weights copied to the GPU in advance, while it computes the layers before them (WeightPool).
 AHEAD_GIB = 0.5
+# Locked beyond the need of the moment (runner.models.pool, streamed).
+LOCK_MARGIN_GIB = 0.5
 
 EXPANSION_LIMITS = (
     ('maxTokens', 1, 4096, True),
@@ -272,9 +274,15 @@ def _generate(args, plan, files, job, config, progress_callback, cleanup):
             set_module_tensor_to_device(transformer, key, device, value=value, dtype=dtype)
         transformer = load_streamed(transformer, names, pool)
         progress('transformer layers prepared', budget_gib=round(budget, 2))
-        # The share that stays goes to the GPU now, in layer order, before the first step.
-        pool.preload()
-        progress('transformer weights on the GPU', gpu_gib=round(pool.bytes / 1024**3, 2))
+        # The share that stays goes to the GPU now, in layer order, before the first step. What the steps copy goes
+        # to locked RAM when the file found no room there whole: read through its mapping, the first step waited
+        # for the disk (5 to 11 s of a picture of 26), and the others copied from unlocked memory.
+        locked = pool.lay(ram_reserve, LOCK_MARGIN_GIB)
+        progress(
+            'transformer weights on the GPU',
+            gpu_gib=round(pool.bytes / 1024**3, 2),
+            locked_ram_gib=round(locked / 1024**3, 2),
+        )
         from runner.models.krea2_kernels import install
 
         install(transformer)

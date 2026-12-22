@@ -33,6 +33,12 @@ def room(reserve_gib):
 # job is never asked for more than then, so none that ran is refused now.
 FLOOR_GIB = 9
 
+# The share that stays on the card is read from its file in pieces of this size, each laid there before the next
+# is read (see WeightPool.preload), and what a piece must leave of the RAM. A piece is small so that every
+# computer has the room: read whole, 7 GiB found none on 16 GiB of RAM, nor on 32 beside the locked part.
+PIECE = GiB
+PIECE_RESERVE = GiB
+
 
 def require(label, working_gib, smaller, measured=None):
     """Refuses, in the user's words, a job whose own tensors would not find their place in the
@@ -524,11 +530,56 @@ class WeightPool:
         # The LoRAs first: they are small and every step needs them; the model takes what is left.
         for location, adapters in self.adapted.items():
             self.adapter(location, adapters)
-        for location in self.order:
-            self.bundle(location)
-            if location not in self.gpu:
-                break
+        pieces = self._pieces()
+        try:
+            for location in self.order:
+                for name, keys in pieces.get(location, {}).items():
+                    self.stores[name].gather(keys, PIECE_RESERVE)
+                self.bundle(location)
+                if location not in self.gpu:
+                    break
+        finally:
+            for name in {name for piece in pieces.values() for name in piece}:
+                self.stores[name].scatter()
         self.lent = 0
+
+    def _pieces(self):
+        """{first layer of a piece: {store: file keys}} of what `preload` is about to lay, for each piece to be
+        read together (Store.gather) when its first layer comes. Through the mapping of the file they came page
+        by page: 9.8 s for the share of an LTX 2.5 on a 12 GiB card, 1.4 GiB/s where the disk gives 5.5.
+        A store that gathered its share already, or that has nothing to gather, is left as it is."""
+        able = {
+            name
+            for name, store in self.stores.items()
+            if hasattr(store, 'gather') and getattr(store, 'gathered', None) is None
+        }
+        pieces, piece, size, held = {}, None, 0, self.bytes
+        for location in self.order:
+            if location in self.gpu:
+                continue
+            own, names = self.sized(location)
+            if held + own > self.limit:
+                break
+            held += own
+            if location[0] not in able:
+                continue
+            if piece is None or size + own > PIECE:
+                piece, size = pieces.setdefault(location, {}), 0
+            size += own
+            piece.setdefault(location[0], set()).update(names)
+        return pieces
+
+    def lay(self, reserve, margin_gib, source='model'):
+        """A model just built is put where its steps read it: the share that stays on the card, then what every
+        step copies in page-locked RAM, once (Store.keep; `margin_gib`: see `streamed`), above `reserve` bytes.
+        Returns the bytes kept there: 0 for a file whole in RAM already, or when nothing is streamed."""
+        # Named before anything is laid: both lists are those of the share as it is given.
+        streamed = self.streamed().get(source, ())
+        spare = self.streamed(margin_gib, onward=True).get(source, ())
+        self.preload()
+        kept = self.stores[source].keep(streamed, reserve, spare=spare) if streamed else 0
+        self.unhold()
+        return kept
 
     def unhold(self):
         """Lets go of what was taken from the files for the layers that are not on the GPU:

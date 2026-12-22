@@ -995,6 +995,10 @@ class Store:
         1.1 s (measured 21/11)."""
         if self.arena is not None:
             return 0
+        if self.part is not None:
+            keys = [key for key in keys if key not in self.part.header]
+        # (The piece before leaves first: two of them were never needed in RAM at once.)
+        self.gathered = None
         self.gathered = _gathered(self.path, keys, reserve)
         return self.gathered.size if self.gathered else 0
 
@@ -1029,10 +1033,14 @@ class Store:
         self.reader = Reader(self.path, keys, ahead)
         return True
 
-    def close(self):
+    def unfollow(self):
+        """What `follow` started ends: the file is read as before it."""
         if self.reader is not None:
             self.reader.close()
             self.reader = None
+
+    def close(self):
+        self.unfollow()
         if self.mapping is not None:
             self.mapping.__exit__(None, None, None)
             self.mapping = None

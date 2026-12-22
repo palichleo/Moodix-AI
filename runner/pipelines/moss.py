@@ -30,6 +30,8 @@ RESERVE_PER_MEGAPIXEL_GIB = 0.5
 RAM_RESERVE_GIB = 4
 # Weights copied to the GPU in advance, while it computes the layers before them (WeightPool).
 AHEAD_GIB = 0.5
+# Locked beyond the need of the moment (runner.models.pool, streamed).
+LOCK_MARGIN_GIB = 0.5
 # The share of the steps whose negative prediction leaves block 22 out: the first half, as the
 # workflow published for ComfyUI does (the model's own pipeline leaves it out to the last step).
 SKIP_UNTIL = 0.5
@@ -256,8 +258,13 @@ def _generate(job, config, progress_callback, cleanup):
         model = load_streamed(model, moss_image.names(model, described, prefix), pool)
         progress('transformer layers prepared', budget_gib=round(budget, 2))
         # The share that stays goes to the GPU now, in layer order, before the first step.
-        pool.preload()
-        progress('transformer weights on the GPU', gpu_gib=round(pool.bytes / 1024**3, 2))
+        # What the steps copy goes to locked RAM when the file found no room there whole (runner.pipelines.krea2).
+        locked = pool.lay(ram_reserve, LOCK_MARGIN_GIB)
+        progress(
+            'transformer weights on the GPU',
+            gpu_gib=round(pool.bytes / 1024**3, 2),
+            locked_ram_gib=round(locked / 1024**3, 2),
+        )
         sigmas, shift = schedule(parameters)
         total = len(sigmas) - 1
         release()

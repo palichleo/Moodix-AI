@@ -221,10 +221,12 @@ def latent_upscaler(header, source=None):
     import torch
     from diffusers.pipelines.ltx2.latent_upsampler import LTX2LatentUpsamplerModel
 
-    model = LTX2LatentUpsamplerModel(
-        **settings, dims=3, spatial_upsample=True, temporal_upsample=False, use_rational_resampler=False
-    )
-    model.load_state_dict({key: source.get_tensor(key) for key in source.keys()}, strict=True)
+    # Built without values: those PyTorch draws for a new layer (1.6 s) were replaced by the file's at once.
+    with torch.device('meta'):
+        model = LTX2LatentUpsamplerModel(
+            **settings, dims=3, spatial_upsample=True, temporal_upsample=False, use_rational_resampler=False
+        )
+    model.load_state_dict({key: source.get_tensor(key) for key in source.keys()}, strict=True, assign=True)
     return model.eval().to('cuda', dtype=torch.bfloat16)
 
 
