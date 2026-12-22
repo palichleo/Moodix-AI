@@ -636,6 +636,36 @@ async fn ecrire_ou_modifier_demande_l_accord_partout_et_un_refus_ne_touche_a_rie
 }
 
 #[tokio::test]
+async fn grep_dit_les_textes_trop_gros_qu_il_n_a_pas_cherches() {
+    let gros = "ligne\n".repeat(2 * 1024 * 1024 / 6 + 1);
+    let mut film = vec![0u8; 2 * 1024 * 1024 + 1];
+    film[0] = b'x';
+    let d = Dossier::new(&[
+        ("a.txt", b"cherche ici\n"),
+        ("journal.log", gros.as_bytes()),
+        // Une vidéo, un modèle : jamais du texte, grep les a toujours passés ; rien à dire.
+        ("film.mp4", &film),
+    ]);
+    let b = d.boite(50 * 1024, None);
+    let dit = "\n\n[Not searched, larger than 2.0 MB: journal.log. Read them in sections with offset and limit.]";
+    assert_eq!(
+        appeler(&b, "grep", json!({"pattern":"cherche"})).await.unwrap(),
+        format!("a.txt:\n  1: cherche ici{dit}")
+    );
+    // Rien trouvé ailleurs : le modèle ne doit pas croire que tout a été cherché.
+    assert_eq!(
+        appeler(&b, "grep", json!({"pattern":"absent"})).await.unwrap(),
+        format!("No matches for absent{dit}")
+    );
+    assert_eq!(
+        appeler(&b, "grep", json!({"pattern":"cherche","include":"*.txt"}))
+            .await
+            .unwrap(),
+        "a.txt:\n  1: cherche ici"
+    );
+}
+
+#[tokio::test]
 async fn glob_et_grep_suivent_le_gitignore_et_tolerent_un_motif_non_echappe() {
     // `glob_and_grep_respect_gitignore_and_tolerate_an_unescaped_pattern` d'Agentix.
     let d = Dossier::new(&[

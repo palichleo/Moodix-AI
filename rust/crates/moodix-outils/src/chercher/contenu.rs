@@ -1,6 +1,7 @@
 //! Chercher dans le contenu des fichiers par expression régulière (Agentix, `search/grep.rs`).
 
 use std::fs;
+use std::io::Read;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -13,11 +14,13 @@ use serde_json::Value;
 use super::{depart, limite, motif::Motif, parcourir};
 use crate::accord::Contexte;
 use crate::outil::{Echec, Outil, Rendu, Spec, lire_arguments, spec, texte};
-use crate::taille::{Limites, coupure_avant};
+use crate::taille::{Limites, coupure_avant, taille_dite};
 use crate::workspace::Workspace;
 
 const MAX_OCTETS_DU_FICHIER: u64 = 2 * 1024 * 1024;
 const MAX_CARACTERES_MONTRES: usize = 300;
+/// Les fichiers trop gros nommés, au plus ; les autres sont comptés.
+const MAX_NOMMES: usize = 3;
 
 pub struct Contenu {
     spec: Spec,
@@ -47,6 +50,35 @@ fn extrait(ligne: &str, a: usize) -> String {
         "{}{montre}{}",
         if de > 0 { "…" } else { "" },
         if coupee { "…" } else { "" }
+    )
+}
+
+/// Un fichier dont le début a un octet nul n'est pas du texte.
+fn est_binaire(debut: &[u8]) -> bool {
+    debut.iter().take(8192).any(|octet| *octet == 0)
+}
+
+/// Le début d'un gros fichier dit si c'est du texte ; illisible, il est passé comme les autres.
+fn gros_texte(chemin: &Path) -> bool {
+    let mut debut = Vec::new();
+    fs::File::open(chemin)
+        .and_then(|fichier| fichier.take(8192).read_to_end(&mut debut))
+        .is_ok_and(|_| !est_binaire(&debut))
+}
+
+/// Les textes trop gros pour être cherchés : combien, lesquels, et comment les lire quand même.
+fn passes_dits(passes: &[String]) -> String {
+    if passes.is_empty() {
+        return String::new();
+    }
+    let nommes = passes.iter().take(MAX_NOMMES).cloned().collect::<Vec<_>>().join(", ");
+    let reste = match passes.len().saturating_sub(MAX_NOMMES) {
+        0 => String::new(),
+        n => format!(" and {n} more"),
+    };
+    format!(
+        "\n\n[Not searched, larger than {}: {nommes}{reste}. Read them in sections with offset and limit.]",
+        taille_dite(MAX_OCTETS_DU_FICHIER as usize)
     )
 }
 
@@ -99,17 +131,24 @@ fn chercher(
     let mut sortie: Vec<String> = Vec::new();
     let mut compte = 0;
     let mut plus = false;
+    let mut passes: Vec<String> = Vec::new();
     let mut fouiller = |affiche: &str, filtre: &str, chemin: &Path| {
         if inclus.as_ref().is_some_and(|motif| !motif.correspond(filtre)) {
             return true;
         }
-        if fs::metadata(chemin).map_or(true, |meta| meta.len() > MAX_OCTETS_DU_FICHIER) {
+        let Ok(meta) = fs::metadata(chemin) else {
+            return true;
+        };
+        if meta.len() > MAX_OCTETS_DU_FICHIER {
+            if gros_texte(chemin) {
+                passes.push(affiche.to_owned());
+            }
             return true;
         }
         let Ok(octets) = fs::read(chemin) else {
             return true;
         };
-        if octets.iter().take(8192).any(|octet| *octet == 0) {
+        if est_binaire(&octets) {
             return true;
         }
         let mut entete = false;
@@ -138,19 +177,20 @@ fn chercher(
             fouiller(trouve.affiche, trouve.depuis_base, trouve.chemin)
         });
     }
+    let passes = passes_dits(&passes);
     if compte == 0 {
         let filtre = saisie
             .include
             .map(|motif| format!(" in files matching {motif}"))
             .unwrap_or_default();
-        return Ok(format!("{note}No matches for {}{filtre}", saisie.pattern));
+        return Ok(format!("{note}No matches for {}{filtre}{passes}", saisie.pattern));
     }
     let queue = if plus {
         format!("\n\n[More than {limite} matching lines. Narrow the pattern, add include, or raise limit.]")
     } else {
         String::new()
     };
-    Ok(limites.borner(&format!("{note}{}{queue}", sortie.join("\n"))))
+    Ok(limites.borner(&format!("{note}{}{queue}{passes}", sortie.join("\n"))))
 }
 
 impl Outil for Contenu {
