@@ -56,6 +56,9 @@ pub struct Confiee {
     /// Les résultats des images déjà faites de sa série.
     #[serde(default)]
     pub contenus: Vec<String>,
+    /// Combien de fois elle se fait en tout, celles d'avant une reprise comprises ; 0 : ce que dit sa série.
+    #[serde(default)]
+    pub total: usize,
 }
 
 /// La place d'une création dans la file, rendue quand elle est lâchée.

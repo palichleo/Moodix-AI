@@ -643,6 +643,58 @@ else {
     const finie = await fileFinie();
     verifier('… « Refaire » aussi', remise.statut === 202 && finie && (await prises(montree)) === 2, `${remise.statut} ${await prises(montree)}`);
   }
+  // Une création du Chat refusée, puis une série arrêtée en route : reprises avec leurs réglages, sans le modèle, le serveur
+  // tué entre-temps ; leur résultat prend la place de l'ancien.
+  {
+    const conversation = numero(37);
+    const dernier = async conversation => [...((await api.lire(`/api/history/${conversation}`)).corps?.messages ?? [])].reverse().find(m => m.role === 'tool');
+    const recu = await recus(dossiers);
+    const { corps: tour } = await api.tour(conversation, 'Une image. ' + image('A stone well'));
+    const { attente } = await api.attendre(tour.id, ['attente', 'fini', 'echec']);
+    const autre = attente?.choix?.find(ligne => ligne.cle === 'format')?.liste.find(choix => choix.change && !choix.choisi);
+    const { corps: revue } = await api.lire('/api/tools/revise', { requestId: attente?.requestId, approvalToken: attente?.approvalToken, edits: autre?.change });
+    const taille = p => [p?.cadre?.largeur, p?.cadre?.hauteur].join('x');
+    await api.lire(`/api/tours/${tour.id}/reponse`, { decision: 'deny', requestId: revue?.requestId });
+    await api.attendre(tour.id, ['fini', 'echec', 'interrompu']);
+    const gardee = await dernier(conversation);
+    await tuer();
+    await api.lire('/api/start', {});
+    await pret();
+    const reprendre = async (conversation, callId, plus = {}) => (await api.lire('/api/tools/again', { conversationId: conversation, callId, remplace: true, edit: true, ...plus })).corps;
+    const revenue = await reprendre(conversation, gardee?.tool_call_id);
+    verifier('une création refusée revient avec ses réglages, le serveur tué entre-temps', Boolean(gardee?.reprise) && revenue?.call?.id === gardee.tool_call_id && taille(revenue) === taille(revue) && !revenue.reproposed && revenue.autoAllow === false, `${taille(revenue)} ${taille(revue)} ${JSON.stringify(gardee?.reprise)} ${revenue?.error ?? ''}`);
+    // Quittée encore, un réglage changé : il reste.
+    const { corps: plus } = await api.lire('/api/tools/revise', { requestId: revenue?.requestId, approvalToken: revenue?.approvalToken, edits: { seed: 4242 } });
+    await api.lire('/api/tools/cancel', { requestId: plus?.requestId });
+    const encore = await reprendre(conversation, gardee?.tool_call_id);
+    verifier('… quittée de nouveau, ce que l’utilisateur y a changé reste', taille(encore) === taille(revue) && encore?.plan?.parameters?.seed === 4242, `${taille(encore)} ${encore?.plan?.parameters?.seed}`);
+    const lancee = await api.lire('/api/file', { requestId: encore?.requestId, approvalToken: encore?.approvalToken, conversationId: conversation, project: 'inbox' });
+    const deux = await api.lire('/api/tools/again', { conversationId: conversation, callId: gardee?.tool_call_id, remplace: true });
+    await fileFinie();
+    for (let essai = 0; essai < 50 && (await resultat(conversation)).status !== 'success'; essai++) await pause(100);
+    const { corps: lue } = await api.lire(`/api/history/${conversation}`);
+    const faite = await dernier(conversation);
+    verifier('… lancée sans le modèle, une fois : son résultat prend la place du refus', lancee.statut === 202 && deux.statut === 409 && (await prises(conversation)) === 1 && lue.messages.filter(m => m.role === 'tool').length === 1 && JSON.parse(faite.content).status === 'success' && !faite.reprise, `${lancee.statut} ${lancee.corps?.error ?? ''} ${deux.statut} ${await prises(conversation)} ${faite?.content?.slice(0, 120)}`);
+    verifier('… le modèle de chat n’a rien reçu de plus', (await recus(dossiers)) - recu <= 2, String((await recus(dossiers)) - recu));
+
+    const serie = numero(39);
+    const { corps: trois } = await api.tour(serie, 'Trois images. ' + image('A copper bell', ['LENT-JUGE A silver bell, ' + DETAILS, 'A golden bell, ' + DETAILS]));
+    const { attente: premiere } = await api.attendre(trois.id, ['attente', 'fini', 'echec']);
+    await api.lire(`/api/tours/${trois.id}/reponse`, { decision: 'execute', requestId: premiere?.requestId, permission: 'once' });
+    for (let essai = 0; essai < 300 && (await prises(serie)) < 1; essai++) await pause(200);
+    await seCree();
+    await pause(2500);
+    await api.lire(`/api/tours/${trois.id}/arreter`, {});
+    await api.attendre(trois.id, ['fini', 'echec', 'interrompu'], 60000);
+    const coupee = await dernier(serie);
+    const suite = await reprendre(serie, coupee?.tool_call_id);
+    verifier('une série arrêtée en route dit où elle en était, et reprend celles qui manquent', coupee?.reprise?.faites === 1 && coupee.reprise.total === 3 && coupee.part > 0 && coupee.part < 1 && suite?.series?.total === 2, `${JSON.stringify(coupee?.reprise)} ${coupee?.part} ${JSON.stringify(suite?.series)} ${suite?.error ?? ''}`);
+    await api.lire('/api/file', { requestId: suite?.requestId, approvalToken: suite?.approvalToken, conversationId: serie, project: 'inbox' });
+    await fileFinie();
+    for (let essai = 0; essai < 50 && (await resultat(serie)).made !== 3; essai++) await pause(100);
+    const dit = await resultat(serie);
+    verifier('… les trois sont là, aucune refaite', dit.made === 3 && dit.asked === 3 && (await prises(serie)) === 3 && !(await dernier(serie)).reprise, `${dit.made}/${dit.asked} ${await prises(serie)}`);
+  }
   // 38-43. Un film écrit par le serveur (`film: true`) : ses plans se posent un à un dans une bobine ; coupé, mal écrit,
   // le serveur tué : ceux déjà écrits restent, et c'est dit ; ses créations partent dans la file en une seule demande.
   {

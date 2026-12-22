@@ -18,6 +18,7 @@
 //!
 //! Dépend de `moodix-core`.
 
+pub mod a_reprendre;
 pub mod accords;
 mod aides;
 pub mod allege;

@@ -98,11 +98,11 @@ async fn un_programme_de_travail_ne_se_met_pas_a_jour() {
     let installer = demander(&lance, "POST /api/updates/install", &entetes, r#"{"session":{}}"#).await;
     assert_eq!(installer.statut, 409);
     assert_eq!(installer.json()["code"], "mise-a-jour-non-installe");
-    // Rien ne se prépare : rien à redémarrer, rien à annuler.
-    let redemarrer = demander(&lance, "POST /api/updates/restart", &entetes, r#"{"session":{}}"#).await;
-    assert_eq!(redemarrer.statut, 409);
-    let annuler = demander(&lance, "POST /api/updates/cancel", &entetes, "{}").await;
-    assert_eq!(annuler.json(), json!({ "cancelled": false }));
+    let session = r#"{"session":{"conversationId":null,"prompt":"","title":"","images":[],"messages":[]}}"#;
+    let relance = demander(&lance, "POST /api/updates/restart", &entetes, session).await;
+    assert_eq!(relance.json()["code"], "mise-a-jour-non-installe");
+    let annulee = demander(&lance, "POST /api/updates/cancel", &entetes, "{}").await;
+    assert_eq!((annulee.statut, annulee.json()), (200, json!({ "cancelled": false })));
     let bref = demander(&lance, "GET /api/bootstrap?brief=1", &[], "").await;
     assert_eq!(bref.json()["updating"], json!(false));
     assert_eq!(bref.json()["updateNonce"], json!(""));
@@ -134,6 +134,24 @@ async fn la_session_gardee_se_relit_puis_s_efface() {
         "{vue}"
     );
     assert!(lue["messages"][0]["content"][1]["view"].is_string());
+    // Ce qui a été écrit pendant que Moodix redémarrait la remplace ; les autres brouillons ont leurs images.
+    let derniere = json!({ "session": {
+        "conversationId": id, "prompt": "suite et fin", "title": "Titre", "images": [], "messages": [],
+        "brouillons": [{ "conversationId": id, "projectId": "inbox", "prompt": "ailleurs", "images": [{ "name": "a.png", "file": fichier }] }],
+        "page": { "vue": "studio" }
+    } });
+    let gardee = demander(&lance, "POST /api/updates/session", &entetes, &derniere.to_string()).await;
+    assert_eq!(gardee.json(), json!({ "kept": true }));
+    let relue = demander(&lance, "GET /api/updates/session", &entetes, "").await.json();
+    assert_eq!(
+        (&relue["prompt"], &relue["page"]["vue"]),
+        (&json!("suite et fin"), &json!("studio"))
+    );
+    let vue = relue["brouillons"][0]["images"][0]["view"].as_str().unwrap();
+    assert!(
+        vue.starts_with(&format!("/media/attachments/{id}/{fichier}?key=")),
+        "{vue}"
+    );
     let efface = demander(&lance, "POST /api/updates/session/clear", &entetes, "{}").await;
     assert_eq!(efface.json(), json!({ "cleared": true }));
     let apres = demander(&lance, "GET /api/updates/session", &entetes, "").await;

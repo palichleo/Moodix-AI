@@ -11,6 +11,7 @@ use moodix_store::reglages::{self, Cle};
 use moodix_store::traces::{self, Lieu, Rangement, Trace};
 use serde_json::{Map, Value, json};
 
+use super::a_reprendre;
 use crate::etat::Etat;
 
 /// Le pas du suivi.
@@ -21,20 +22,43 @@ pub struct Depart {
     lieu: Lieu,
     /// Une création cloud : son appel et ce qu'elle fait ; celle de cet ordinateur les a dans son travail.
     cloud: Option<Value>,
+    /// Une création du Chat relancée de sa carte revenue : son résultat prend la place de l'ancien.
+    du_chat: bool,
 }
 
 impl Depart {
     /// Celle d'une création de la file, toujours de cet ordinateur.
     pub(super) fn de_la_file(lieu: Lieu) -> Depart {
-        Depart { lieu, cloud: None }
+        Depart {
+            lieu,
+            cloud: None,
+            du_chat: false,
+        }
     }
 }
 
-/// La trace demandée avec une création (`studio`, `bobine`), rien sinon.
-pub fn preparer(etat: &Etat, demandee: Option<&Value>, requete: &str) -> Result<Option<Depart>, Probleme> {
+/// La trace demandée avec une création (`studio`, `bobine`), rien sinon. `chat` : une création payante du Chat, relancée de
+/// sa carte revenue.
+pub async fn preparer(etat: &Etat, demandee: Option<&Value>, requete: &str) -> Result<Option<Depart>, Probleme> {
     let Some(lieu) = demandee else {
         return Ok(None);
     };
+    if lieu == "chat" {
+        let invalide = || Probleme::new(Code::ActionInvalide);
+        let payante = etat.distant.proposition(requete).ok_or_else(invalide)?;
+        let appel = payante.appel["id"].as_str().unwrap_or_default();
+        a_reprendre::du_chat(etat, &payante.conversation, appel)
+            .await?
+            .ok_or_else(invalide)?;
+        if let Some((conversation, vue)) = a_reprendre::montree(etat, requete) {
+            a_reprendre::garder(etat, &conversation, &vue).await;
+        }
+        return Ok(Some(Depart {
+            lieu: Lieu::Studio,
+            cloud: Some(payante.appel),
+            du_chat: true,
+        }));
+    }
     let lieu = lieu
         .as_str()
         .and_then(Lieu::lire)
@@ -42,6 +66,7 @@ pub fn preparer(etat: &Etat, demandee: Option<&Value>, requete: &str) -> Result<
     Ok(Some(Depart {
         lieu,
         cloud: etat.distant.proposition(requete).map(|p| p.appel),
+        du_chat: false,
     }))
 }
 
@@ -94,7 +119,7 @@ async fn suivre(etat: &Etat, depart: Depart, vue: &Value) -> Result<(), Probleme
         media: dit("media"),
         prompt: mots::prompt_dit(&prompt),
         appel: mots::appel_dit(&appel),
-        du_chat: false,
+        du_chat: depart.du_chat,
     };
     if historique_garde(etat).await? {
         let session = etat.session.clone();
@@ -124,7 +149,7 @@ async fn suivre(etat: &Etat, depart: Depart, vue: &Value) -> Result<(), Probleme
         let Some(etat) = Etat::depuis(&faible) else { return };
         let resultat = resultat_de(&etat, &trace, fin.as_ref()).await;
         drop(etat);
-        ecrire(&faible, trace, resultat.map(Resultat::from)).await;
+        ecrire(&faible, trace, resultat).await;
     });
     Ok(())
 }
@@ -167,7 +192,7 @@ pub async fn au_lancement(etat: &Etat) {
             let Ok(trace) = reconnue else { return };
             let resultat = resultat_de(&etat, &trace, None).await;
             drop(etat);
-            ecrire(&faible, trace, resultat.map(Resultat::from)).await;
+            ecrire(&faible, trace, resultat).await;
         }
     });
 }
@@ -188,7 +213,7 @@ pub(super) fn travail_de(etat: &Etat, id: &str) -> Option<Value> {
 }
 
 /// Le résultat que la conversation garde ; rien pour une création arrêtée.
-async fn resultat_de(etat: &Etat, trace: &Trace, fin: Option<&Value>) -> Option<String> {
+async fn resultat_de(etat: &Etat, trace: &Trace, fin: Option<&Value>) -> Option<Resultat> {
     let dit = |cle: &str| {
         fin.and_then(|vue| vue.get(cle))
             .and_then(Value::as_str)
@@ -205,7 +230,7 @@ async fn resultat_de(etat: &Etat, trace: &Trace, fin: Option<&Value>) -> Option<
             .into_iter()
             .map(|fiche| mots::contenu_de_prise(&Value::Object(fiche), verbe, false, ""))
             .collect();
-        return Some(moodix_agent::serie::contenu_de_serie(&contenus, contenus.len(), ""));
+        return Some(moodix_agent::serie::contenu_de_serie(&contenus, contenus.len(), "").into());
     }
     let rangee = rangees
         .pop()
@@ -213,15 +238,19 @@ async fn resultat_de(etat: &Etat, trace: &Trace, fin: Option<&Value>) -> Option<
         .or_else(|| fin.and_then(|vue| vue.get("record")).filter(|r| r.is_object()).cloned());
     if let Some(fiche) = rangee {
         let erreur = if dit("state") == "error" { dit("error") } else { "" };
-        return Some(mots::contenu_de_prise(&fiche, verbe, !trace.du_chat, erreur));
+        return Some(mots::contenu_de_prise(&fiche, verbe, !trace.du_chat, erreur).into());
     }
     if dit("state") == "cancelled" {
         return None;
     }
-    Some(mots::echouee_avant(&match dit("error") {
-        "" => Probleme::new(Code::CreationInterrompue).texte(),
-        erreur => erreur.to_string(),
-    }))
+    Some(Resultat {
+        garder: true,
+        ..mots::echouee_avant(&match dit("error") {
+            "" => Probleme::new(Code::CreationInterrompue).texte(),
+            erreur => erreur.to_string(),
+        })
+        .into()
+    })
 }
 
 /// Écrit la trace, une réponse en cours dans sa conversation finie d'abord, et le dit à la page.

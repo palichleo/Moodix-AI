@@ -167,6 +167,27 @@ test('(0.6.466) kept in its tab: a reload of that tab finds it paused, with the 
   assert.equal(storage.items.has(QUEUE_KEY), false);
 });
 
+test('(22/12) Moodix redémarré de lui-même (une mise à jour) : ce qui attendait attend encore, sans « Reprendre »', () => {
+  const kept = new Map(),
+    storage = { getItem: key => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value), removeItem: key => kept.delete(key) },
+    queue = createQueue({ storage, tab: 'onglet' }),
+    entry = (prompt, tries = 1) => ({ prompt, tries, conversation: 'k', mode: 'image' });
+  // Une série de quatre, retenue après son deuxième essai ; une qui attend ; une que l'utilisateur avait arrêtée.
+  const series = queue.begin(entry('A', 4));
+  queue.tried(series.id, 2);
+  queue.add(entry('B'));
+  queue.pause('stopped');
+  queue.add(entry('C'));
+  queue.suivra();
+  queue.leaving();
+  const back = createQueue({ storage, tab: 'onglet' }),
+    said = one => one.entries().map(({ prompt, state, reason, tries }) => [prompt, state, reason, tries]);
+  assert.deepEqual(said(back), [['A', 'waiting', '', 2], ['B', 'paused', 'stopped', 1], ['C', 'waiting', '', 1]]);
+  assert.equal(back.next().prompt, 'A');
+  // Pour cette fois seulement : rechargée ensuite par l'utilisateur, la file revient en pause comme avant.
+  assert.deepEqual(new Set(createQueue({ storage, tab: 'onglet' }).entries().map(({ state, reason }) => state + ' ' + reason)), new Set(['paused reload']));
+});
+
 test('(0.6.466) a take of one try made when the page was reloaded leaves nothing to make', () => {
   const storage = tabStorage(),
     queue = createQueue({ storage, tab: 'onglet-1' });
@@ -300,7 +321,7 @@ async function chatOfPage() {
   };
   runInNewContext(
     [
-      piece('function updateControls()', /(?=\nasync function checkUpdates\()/),
+      piece('function updateControls()', /(?=\/\*\* \(0\.6\.650\) The amount spent)/),
       // What another conversation holds (workHeld, awayWork, proposalAway), then (21/12) the registry of turns:
       // beginTurn, endTurn, turnOf, answering, anyTurn, busyHere, workIn, syncGenerating.
       piece('function workHeld(', /(?=\/\*\*\r?\n \* A work begins in the conversation on screen)/),

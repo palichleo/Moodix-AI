@@ -7,6 +7,7 @@ mod compaction;
 pub use compaction::Suivis;
 mod arrivees;
 pub use arrivees::Commence;
+mod a_reprendre;
 pub mod creation;
 mod film;
 mod pause;
@@ -43,6 +44,7 @@ use moodix_core::file::{Acces, File, Lieu, Politique};
 use moodix_core::{Annulation, Code, Probleme};
 use moodix_distants::Fournisseur;
 use moodix_outils::Boite;
+use moodix_store::a_reprendre::Reprise;
 use moodix_store::etapes::{Genre, Issue, Lignes};
 use moodix_store::prises::Session;
 use moodix_store::{Base, Sql, conversations, tours};
@@ -197,6 +199,9 @@ pub struct Vivant {
     /// Ses appels d'outil et ce que le modèle en a lu, pour qui les relit pendant qu'il tourne.
     appels: std::sync::Mutex<crate::relire::Appels>,
 }
+
+/// Le temps qu'un réglage changé sur une carte attend que le tour prenne celui d'avant.
+const REVUE_MAX: std::time::Duration = std::time::Duration::from_secs(5);
 
 impl Vivant {
     /// Où il en est, pour une page qui revient (`GET /api/tours/{id}`).
@@ -493,6 +498,8 @@ struct Conduite {
     revu: Option<Arc<moodix_outils::Workspace>>,
     /// Une création faite dans ce tour : le modèle de chat revient de la carte avant ses mots suivants.
     apres_creation: bool,
+    /// Où en était la création que l'utilisateur vient d'arrêter, de 0 à 1.
+    part: Option<f64>,
     /// La création qui se demande peut être laissée à la file (`Confiee`) : rien ne la suit dans ce tour.
     confiable: bool,
     /// Les outils d'agent du tour (la capacité Agent allumée), lus au début de sa boucle.
@@ -830,6 +837,7 @@ async fn commencer_dedans(
         revu: None,
         regardees: Vec::new(),
         apres_creation: false,
+        part: None,
         confiable: false,
         agent: None,
         // Le compte des réponses du message : celui de la conversation principale pour un sous-agent.
@@ -2590,15 +2598,19 @@ impl Boucle {
     /// Une proposition changée sur sa carte : le tour qui l'attend prend celle qui la remplace (sa taille, son nombre,
     /// son modèle), et la garde. Rien à faire quand aucun ne l'attend (le Studio).
     pub async fn revue(&self, revue: &Value) {
-        let ids: Vec<String> = self.vivants.lock().await.iter().map(|v| v.id.clone()).collect();
-        for id in ids {
-            if self
-                .repondre(&id, Reponse::Revue(Box::new(revue.clone())))
-                .await
-                .is_ok()
-            {
-                return;
-            }
+        let appel = revue.pointer("/call/id").and_then(Value::as_str);
+        let vivants = self.vivants.lock().await.clone();
+        let attend = |vivant: &Vivant| {
+            vivant.etat() == EtatTour::Attente
+                && matches!(vivant.attente(), Some(Attente::Creation { appel: sien, .. }) if Some(sien.as_str()) == appel)
+        };
+        let Some(vivant) = vivants.iter().find(|vivant| attend(vivant)) else {
+            return;
+        };
+        // Deux réglages changés coup sur coup : le second attend que le tour ait pris le premier, il ne se perd pas.
+        let prise = vivant.reponses.send(Reponse::Revue(Box::new(revue.clone())));
+        if tokio::time::timeout(REVUE_MAX, prise).await.is_err() {
+            tracing::warn!("réglage changé que le tour n'a pas pris : {}", vivant.id);
         }
     }
 
@@ -2738,6 +2750,7 @@ impl Boucle {
             revu: None,
             regardees: Vec::new(),
             apres_creation: false,
+            part: None,
             confiable: false,
             agent: None,
             reponses_du_tour: Arc::new(reponses::Reponses::new(self.services.modeles.passages_max())),
@@ -2804,7 +2817,10 @@ impl Boucle {
                         Ok(creation::Apres::Fin) => Ok(()),
                         Err(arret) => Err(arret),
                     },
-                    None => Err(Arret::Arrete),
+                    None => {
+                        conduite.sans_reponse(&appel, &demande);
+                        Err(Arret::Arrete)
+                    }
                 };
                 conduite.finir_par(fin).await;
             });
@@ -2832,6 +2848,11 @@ impl Boucle {
             if !prises.is_empty() {
                 sans_suite(&mut conduite.messages, &appel);
                 conduite.repondre_a(&appel, creation::contenu_retrouve(&demande, &prises, false));
+                let mut reprise = Reprise::de(&demande, true);
+                reprise.faites = prises.len();
+                if reprise.faites < reprise.total {
+                    conduite.laisser_a_reprendre(&appel, &reprise, None);
+                }
                 conduite.changer(|d| d.attente = None);
                 conduite
                     .finir(
@@ -2844,6 +2865,7 @@ impl Boucle {
                     .await;
                 return Ok(());
             }
+            conduite.sans_reponse(&appel, &demande);
         }
         // Une question qui attendait l'utilisateur attend encore : le tour reprend à sa réponse.
         if etat == EtatTour::Attente

@@ -158,6 +158,8 @@ pub struct Proposition {
     pub citees: Vec<Value>,
     pub cite: Option<Map<String, Value>>,
     pub a_la_main: bool,
+    /// Son prompt part tel quel (`Options::tel_quel`).
+    pub tel_quel: bool,
     pub camera: Option<Camera>,
     pub distribution: String,
     pub refilm: Option<Refilm>,

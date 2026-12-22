@@ -3,7 +3,8 @@
  * other once it is (studio.mjs, generate). One creation at a time, as the server makes them. The queue is the page's:
  * kept in its tab (sessionStorage, `moodix.file`) with the identity of that tab (app.js, TAB), it is found again only
  * when that same tab is reloaded, never by a tab duplicated from it (which has an identity of its own). Nothing goes
- * again by itself after a reload: what waited comes back paused (« EN PAUSE »), and waits for « Reprendre ».
+ * again by itself after a reload: what waited comes back paused (« EN PAUSE »), and waits for « Reprendre ». (22/12) Sauf
+ * quand c'est Moodix qui a redémarré (une mise à jour, « Redémarrer » : `suivra`) : ce qui attendait attend encore.
  *
  * An entry: { id, state, reason, tries, at, conversation, project, ...what the Studio keeps of it (its mode, its
  * request, its draft, its label) }. `state`: 'waiting' (it goes in its turn), 'paused' (it waits for « Reprendre »,
@@ -57,7 +58,9 @@ export function createQueue({ storage = null, tab = '' } = {}) {
   let entries = [],
     made = 0,
     // (0.6.470) The page goes away (`leaving`): nothing more is kept from here.
-    frozen = false;
+    frozen = false,
+    // (22/12) La page suivante reprend la file où elle en était.
+    suite = false;
   const newId = () => globalThis.crypto?.randomUUID?.() ?? `q${Date.now().toString(36)}${(made += 1)}`;
   const find = id => entries.find(entry => entry.id === id) ?? null;
   const of = (conversation, states) =>
@@ -69,7 +72,7 @@ export function createQueue({ storage = null, tab = '' } = {}) {
   function save() {
     if (!storage || !tab || frozen) return;
     try {
-      if (entries.length) storage.setItem(QUEUE_KEY, JSON.stringify({ tab, entries }));
+      if (entries.length) storage.setItem(QUEUE_KEY, JSON.stringify({ tab, entries, ...(suite ? { suite } : {}) }));
       else storage.removeItem(QUEUE_KEY);
     } catch {
       // Full or refused: the queue goes on in the page, and is lost with a reload.
@@ -89,14 +92,16 @@ export function createQueue({ storage = null, tab = '' } = {}) {
       kept = null;
     }
     if (!kept || kept.tab !== tab || !Array.isArray(kept.entries)) return;
+    const repart = { state: kept.suite ? 'waiting' : 'paused', reason: kept.suite ? '' : 'reload' };
     for (const entry of kept.entries) {
       if (!entry || typeof entry !== 'object' || typeof entry.id !== 'string') continue;
       const tries = Math.max(1, Number(entry.tries) || 1);
       if (entry.state === 'failed') entries.push({ ...entry, tries });
       else if (entry.state === 'running') {
         const left = tries - Math.max(1, Number(entry.at) || 1);
-        if (left > 0) entries.push({ ...entry, state: 'paused', reason: 'reload', tries: left, at: 0, later: true });
-      } else if (WAITS.has(entry.state)) entries.push({ ...entry, state: 'paused', reason: 'reload', tries, at: 0 });
+        if (left > 0) entries.push({ ...entry, ...repart, tries: left, at: 0, later: true });
+      } else if (kept.suite && entry.state === 'paused') entries.push({ ...entry, tries, at: 0 });
+      else if (WAITS.has(entry.state)) entries.push({ ...entry, ...repart, tries, at: 0 });
     }
     save();
   }
@@ -112,6 +117,11 @@ export function createQueue({ storage = null, tab = '' } = {}) {
     leaving(on = true) {
       frozen = Boolean(on);
       if (!frozen) save();
+    },
+    /** (22/12) Moodix redémarre de lui-même : la page suivante reprend la file, sans « Reprendre ». */
+    suivra() {
+      suite = true;
+      save();
     },
     /** Every entry, in the order they were asked. */
     entries: () => [...entries],

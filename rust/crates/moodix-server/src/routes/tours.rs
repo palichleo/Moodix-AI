@@ -187,7 +187,7 @@ impl Creations for CreationsDuServeur {
     fn reprendre_les_modifs<'a>(&'a self, refaite: Value, avant: &'a Value) -> BoxFuture<'a, (Value, bool)> {
         async move {
             match self.etat() {
-                Ok(etat) => etat.createur.reprendre_les_modifs(refaite, avant).await,
+                Ok(etat) => crate::routes::a_reprendre::reprendre_les_modifs(&etat, refaite, avant).await,
                 Err(_) => (refaite, false),
             }
         }

@@ -37,6 +37,30 @@ pub struct Billet {
 }
 
 impl Billet {
+    /// Celui de cette proposition.
+    pub(super) fn de(demande: &Value, conversation: &str, projet: &str) -> Billet {
+        let dit = |cle: &str| demande.get(cle).and_then(Value::as_str).unwrap_or_default().to_string();
+        Billet {
+            id: uuid::Uuid::new_v4().to_string(),
+            conversation: conversation.into(),
+            projet: projet.into(),
+            appel: demande
+                .pointer("/call/id")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .into(),
+            media: super::media_de(demande),
+            modele: dit("workflowName"),
+            prompt: super::prompt_de(demande, &Value::Null),
+            cree_le: instants::maintenant(),
+            passe: false,
+            suite: demande
+                .pointer("/series/index")
+                .and_then(Value::as_u64)
+                .is_some_and(|rang| rang > 1),
+        }
+    }
+
     pub(super) fn element(&self, travail: Option<&Value>) -> Value {
         let mut element = json!({
             "id": self.id,
@@ -107,26 +131,7 @@ pub struct Place {
 
 /// Donne sa place à la création du Chat que `demande` propose.
 pub async fn prendre(etat: &Etat, demande: &Value, conversation: &str, projet: &str) -> Place {
-    let dit = |cle: &str| demande.get(cle).and_then(Value::as_str).unwrap_or_default().to_string();
-    let billet = Billet {
-        id: uuid::Uuid::new_v4().to_string(),
-        conversation: conversation.into(),
-        projet: projet.into(),
-        appel: demande
-            .pointer("/call/id")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .into(),
-        media: super::media_de(demande),
-        modele: dit("workflowName"),
-        prompt: super::prompt_de(demande, &Value::Null),
-        cree_le: instants::maintenant(),
-        passe: false,
-        suite: demande
-            .pointer("/series/index")
-            .and_then(Value::as_u64)
-            .is_some_and(|rang| rang > 1),
-    };
+    let billet = Billet::de(demande, conversation, projet);
     let place = Place {
         etat: etat.faible(),
         id: billet.id.clone(),
@@ -188,10 +193,12 @@ impl Place {
             return false;
         }
         let (cree_le, suite, conversation) = (moi.cree_le.clone(), moi.suite, moi.conversation.clone());
+        // Une file que l'annonce d'une mise à jour retient non plus : la réponse en cours finit.
+        let annoncee = etat.mises_a_jour.annoncee();
         let retenue = etat
             .base
             .faire(move |connexion| {
-                let pause = file_creations::en_pause(connexion)?;
+                let pause = annoncee || file_creations::en_pause(connexion)?;
                 Ok(file_creations::toutes(connexion)?.iter().any(|l| match l.etat {
                     EtatDeLigne::EnCours => true,
                     EtatDeLigne::Attend => !suite && !pause && l.cree_le <= cree_le,

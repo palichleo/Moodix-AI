@@ -1,0 +1,204 @@
+/* La mise à jour de Moodix (mise-a-jour.mjs). */
+.maj-titre {
+  color: var(--ivoire);
+  font-size: var(--t-bouton);
+  font-weight: 500;
+}
+.maj-mot {
+  color: var(--gris-1);
+  font-size: var(--t-petit);
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.maj-piste {
+  height: 2px;
+  background: var(--fil);
+}
+.maj-piste > i {
+  display: block;
+  height: 100%;
+  background: var(--ivoire);
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  transition: transform 0.5s linear;
+}
+[data-etat='redemarrage'] > .maj-piste > i {
+  animation: maj-redemarre 1.6s ease-in-out infinite;
+}
+@keyframes maj-redemarre {
+  50% {
+    opacity: 0.3;
+  }
+}
+.maj-gestes {
+  display: flex;
+  align-items: center;
+}
+.maj-gestes > .bouton.doux {
+  height: 24px;
+  padding: 0;
+  font-size: var(--t-petit);
+}
+.maj-gestes > .bouton.doux::after {
+  right: 0;
+  bottom: 1px;
+  left: 0;
+}
+.maj-gestes > .bouton.creux {
+  height: 30px;
+  margin-right: 12px;
+  padding: 0 12px;
+  font-size: var(--t-petit);
+}
+
+/* ---------- dans les Paramètres : la même place et la même hauteur, quoi qu'il dise */
+.maj-bloc {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  height: 104px;
+  padding: 0 12px 10px;
+}
+.maj-bloc > .maj-piste {
+  margin: 14px 0 6px;
+}
+.maj-bloc[data-etat='disponible'] > .maj-gestes {
+  margin-top: 12px;
+}
+.maj-bloc[data-etat='echec'] > .maj-titre {
+  display: none;
+}
+.maj-bloc[data-etat='echec'] > .maj-gestes {
+  margin-top: 10px;
+}
+.maj-bloc:is([data-etat='repos'], [data-etat='cherche']) > .maj-mot {
+  min-height: 18px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.maj-bloc[data-etat='repos'] > .maj-gestes {
+  position: absolute;
+  right: 4px;
+  bottom: 18px;
+}
+
+/* ---------- en bas à gauche de la fenêtre : à gauche de la saisie, au-dessus de la bande d'une prise */
+.maj-barre {
+  position: fixed;
+  z-index: 65;
+  bottom: 12px;
+  left: 10px;
+  width: clamp(172px, calc((100vw - var(--saisie)) / 2 - 20px), 236px);
+  padding: 10px 12px 7px;
+  background: var(--panneau);
+  box-shadow: inset 0 0 0 1px var(--fil);
+  animation: maj-arrive var(--d-petit) var(--arrive);
+}
+.maj-barre[hidden],
+.maj-piste[hidden],
+.maj-retour[hidden],
+.maj-barre > .maj-titre {
+  display: none;
+}
+.maj-barre > .maj-piste {
+  margin: 8px 0 3px;
+}
+.maj-barre[data-etat='redemarrage'] {
+  padding-bottom: 12px;
+}
+.maj-barre[data-etat='echec'] > .maj-gestes {
+  margin-top: 8px;
+}
+.maj-barre > .maj-mot {
+  text-wrap: balance;
+}
+body[data-take] .maj-barre,
+body[data-maj][data-view='library']:has(.library-bar:not([hidden])) .maj-barre {
+  bottom: 76px;
+}
+/* La page des Paramètres a le bloc, à cette même place. */
+body[data-reglages] .maj-barre {
+  display: none;
+}
+/* Dans le Studio, tout le bas est pris : une ligne à elle, sous la bobine. */
+body[data-maj][data-view='studio'] #atelier {
+  padding-bottom: 38px;
+}
+body[data-view='studio']:not([data-take]) .maj-barre {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  bottom: 0;
+  left: 0;
+  width: auto;
+  height: 38px;
+  padding: 0 16px;
+  background: none;
+  box-shadow: none;
+}
+body[data-view='studio']:not([data-take]) .maj-barre[hidden],
+body[data-reglages][data-view='studio']:not([data-take]) .maj-barre {
+  display: none;
+}
+body[data-view='studio']:not([data-take]) .maj-barre > .maj-piste {
+  flex: none;
+  width: 140px;
+  margin: 0;
+}
+body[data-view='studio']:not([data-take]) .maj-barre > .maj-gestes {
+  margin: 0;
+}
+
+/* ---------- la notification, en haut à droite */
+.maj-avis {
+  position: fixed;
+  inset: calc(var(--barre) + 12px) 12px auto auto;
+  width: 308px;
+  margin: 0;
+  padding: 14px 18px 16px;
+  border: 0;
+  background: var(--panneau);
+  box-shadow:
+    inset 0 0 0 1px var(--bord),
+    var(--ombre);
+  color: var(--gris-1);
+  font-size: var(--t-bouton);
+  line-height: 1.45;
+}
+.maj-avis:popover-open {
+  animation: maj-arrive var(--d-moyen) var(--arrive);
+}
+.maj-avis.la {
+  animation: none;
+}
+.maj-avis.part,
+.maj-retour.part {
+  opacity: 0;
+  transition: opacity 0.25s;
+}
+.maj-avis-titre {
+  margin-bottom: 3px;
+  color: var(--ivoire);
+  font-weight: 500;
+}
+@keyframes maj-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* ---------- au retour, sous la roue */
+.maj-retour {
+  position: fixed;
+  z-index: 70;
+  top: calc(var(--barre) + 8px);
+  left: 12px;
+  padding: 9px 14px;
+  background: var(--panneau);
+  box-shadow: inset 0 0 0 1px var(--bord);
+  font-size: var(--t-bouton);
+  animation: maj-arrive var(--d-moyen) var(--arrive);
+}

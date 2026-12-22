@@ -160,6 +160,9 @@ pub struct Personnage {
     /// L'image gardée (« OK ») : le remplacement se fait avec elle.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<String>,
+    /// Le remplacement proposé, pas encore fait : de quoi le proposer de nouveau s'il est refusé ou arrêté.
+    #[serde(skip)]
+    pub reprise: Option<moodix_store::a_reprendre::Reprise>,
 }
 
 /// Les compteurs et les drapeaux de la boucle (`allowTools`, `iterations`, `resourceReads`…).

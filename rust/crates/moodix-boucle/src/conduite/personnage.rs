@@ -11,6 +11,7 @@ use crate::evenement::EvenementTour;
 use crate::tour::{Attente, Effet, EtatTour, Personnage};
 use moodix_agent::creation as mots;
 use moodix_core::{Code, Probleme};
+use moodix_store::a_reprendre::Reprise;
 use moodix_store::etapes::Genre;
 
 /// Les images d'un même personnage, au plus.
@@ -61,6 +62,7 @@ impl Conduite {
             demande,
             essais: 0,
             image: None,
+            reprise: None,
         };
         self.personnage(personnage, Pas::Image).await
     }
@@ -115,15 +117,20 @@ impl Conduite {
     /// Le personnage de son étape à sa fin ; son résultat écrit pour l'appel du modèle, et le tour finit là.
     async fn personnage(&mut self, mut personnage: Personnage, pas: Pas) -> Result<(), Arret> {
         let appel = personnage.appel.clone();
+        self.part = None;
         let fait = self.etapes(&mut personnage, pas).await;
         self.changer(|d| {
             d.personnage = None;
             d.attente = None;
             d.creation = None;
         });
+        let (reprise, part) = (personnage.reprise.take(), self.part.take());
         match fait {
             Ok(contenu) => {
                 self.repondre_a(&appel, contenu);
+                if let Some(reprise) = &reprise {
+                    self.laisser_a_reprendre(&appel, reprise, None);
+                }
                 self.ecrire(EtatTour::Outil, None, true).await?;
                 self.publier(EvenementTour::Complet {});
                 Ok(())
@@ -134,6 +141,9 @@ impl Conduite {
                     &appel,
                     moodix_core::json::ecrire(&json!({"status": "cancelled", "message": ARRETE})),
                 );
+                if let Some(reprise) = &reprise {
+                    self.laisser_a_reprendre(&appel, reprise, part);
+                }
                 Err(Arret::Arrete)
             }
             Err(Rate::Echec(probleme)) => {
@@ -141,6 +151,9 @@ impl Conduite {
                     &appel,
                     moodix_core::json::ecrire(&json!({"status": "error", "message": probleme.texte()})),
                 );
+                if let Some(reprise) = &reprise {
+                    self.laisser_a_reprendre(&appel, reprise, None);
+                }
                 Err(Arret::Probleme {
                     probleme,
                     modele_absent: false,
@@ -276,7 +289,16 @@ impl Conduite {
                     if let (Some(vue), Some(objet)) = (&ecrite, proposee.as_object_mut()) {
                         crate::demande_de_creation::dire_la_scene(objet, vue);
                     }
-                    let issue = self.une_creation(&mut proposee, true, lancee).await?;
+                    // Son image choisie, le remplacement peut revenir seul : c'est lui qui se repropose.
+                    let issue = self.une_creation(&mut proposee, true, lancee).await;
+                    personnage.reprise = Some(Reprise {
+                        appel: proposee.pointer("/call/function").cloned(),
+                        ..Reprise::de(&proposee, false)
+                    });
+                    let issue = issue?;
+                    if issue.fiche.is_some() {
+                        personnage.reprise = None;
+                    }
                     if issue.fiche.is_none() {
                         return Ok(issue.contenu);
                     }

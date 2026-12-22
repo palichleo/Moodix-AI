@@ -1,6 +1,7 @@
 //! L'assemblage des routes : celles de chaque domaine, puis ce qu'aucune ne prend (la page, les routes pas encore
 //! portées, les refus de l'ancien serveur), le tout derrière le garde de sécurité.
 
+mod a_reprendre;
 mod agent;
 mod bobines;
 pub mod capacites;

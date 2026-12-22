@@ -8,6 +8,7 @@ use moodix_core::Probleme;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Map, Value, json};
 
+use crate::a_reprendre::{self, Reprise};
 use crate::refaire::Resultat;
 use crate::texte::{NOTE_BOBINE, NOTE_STUDIO, debut};
 use crate::{Sql, conversations, projets, tours};
@@ -271,6 +272,57 @@ pub fn ranger(
     oublier(&transaction, trace.id)?;
     transaction.commit().sql()?;
     Ok(Rangement::Ecrite(resume))
+}
+
+/// Les réglages à reprendre d'une création du Chat, changés sur une carte que l'utilisateur vient de quitter : gardés à
+/// côté de son résultat. Rien pour un appel que la conversation n'a pas, ou pendant une réponse.
+pub fn noter_la_reprise(
+    connexion: &mut Connection,
+    historique: &Path,
+    conversation: &str,
+    appel: &str,
+    neuve: Reprise,
+) -> Result<(), Probleme> {
+    let transaction = connexion.transaction().sql()?;
+    if tours::ouvert_de(&transaction, conversation)?.is_some()
+        || a_la_corbeille(&transaction, conversation)? != Some(false)
+    {
+        return Ok(());
+    }
+    let lue = conversations::lire(&transaction, historique, conversation)?;
+    let mut messages = lue
+        .get("messages")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let Some(sien) = resultat_de(&mut messages, appel) else {
+        return Ok(());
+    };
+    // Sa carte ne parlait que de ce qui manquait.
+    let avant = Reprise::lire(sien);
+    let (faites, total) = (avant.faites, avant.faites + neuve.total);
+    let reprise = Reprise {
+        appel: avant.appel,
+        ..neuve.dans(faites, total)
+    };
+    let Some(sien) = sien.as_object_mut() else {
+        return Ok(());
+    };
+    sien.insert(a_reprendre::CHAMP.into(), reprise.json());
+    let mut entree = Map::new();
+    entree.insert("id".into(), json!(conversation));
+    for cle in ["instructions", "incomplete"] {
+        if let Some(valeur) = lue.get(cle) {
+            entree.insert(cle.into(), valeur.clone());
+        }
+    }
+    entree.insert("messages".into(), Value::Array(messages));
+    let options = conversations::Options {
+        onglet: "serveur".into(),
+        ..conversations::Options::default()
+    };
+    conversations::enregistrer_dans(&transaction, historique, &entree, &options)?;
+    transaction.commit().sql()
 }
 
 #[cfg(test)]

@@ -753,6 +753,18 @@ async fn revue_une_proposition_cloud_change_de_prompt_et_de_duree_avec_un_nouvel
     assert!(rapport > 1.0, "plus longue, plus chère : {rapport}");
     let trop = Map::from_iter([("duration".to_owned(), json!(4000))]);
     assert!(monde.distant.reviser(id, &trop).unwrap().is_err());
+    // Proposée de nouveau après un refus, elle reprend ce qui y avait été changé, à son prix.
+    let neuve = monde.video(json!({})).await.unwrap();
+    let (reprise, entiere) = monde.distant.reprendre_les_modifs(neuve, &derniere);
+    assert!(entiere);
+    assert_eq!(
+        (&reprise["args"], &reprise["cadre"], &reprise["cloud"]["price"]),
+        (&derniere["args"], &derniere["cadre"], &derniere["cloud"]["price"])
+    );
+    let (_, entiere) = monde
+        .distant
+        .reprendre_les_modifs(reprise, &json!({ "modifs": [trop] }));
+    assert!(!entiere);
     // L'ancien accord ne vaut plus.
     assert_eq!(monde.generer(&proposition).await.unwrap_err().statut, 403);
     monde.generer(&derniere).await.unwrap();

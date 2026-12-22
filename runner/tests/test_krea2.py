@@ -173,29 +173,40 @@ class KeptPromptTests(unittest.TestCase):
         self.text.KEPT.clear()
         self.folder.cleanup()
 
-    def encode(self, prompt, refine=False, dtype='bf16'):
+    def encode(self, prompt, refine=False, dtype='bf16', expansion=None):
         stages = []
-        plan = dict(prompt=prompt, refine_enabled=refine)
+        plan = self.plan = dict(prompt=prompt, refine_enabled=refine, promptExpansion=expansion)
         with patch.dict(sys.modules, torch=SimpleNamespace()):
             result = self.text.encode_prompt(
                 plan, self.files, self.folder.name, None, 'cuda', dtype, lambda stage, **_: stages.append(stage)
             )
         return result, stages
 
-    def kept(self, prompt):
+    def kept(self, prompt, expansion=None):
         from runner.models.conditioning import stamp
 
-        return (self.text._identity(self.encoder), repr(stamp(self.folder.name)), prompt, 'bf16')
+        rewriting = repr(expansion) if expansion else None
+        return (self.text._identity(self.encoder), repr(stamp(self.folder.name)), prompt, 'bf16', rewriting)
 
     def test_the_same_prompt_does_not_bring_the_encoder_back(self):
         moved = SimpleNamespace(to=lambda **where: ('on', where['device'], where['dtype']))
-        self.text.KEPT[self.kept('a fox')] = moved
+        self.text.KEPT[self.kept('a fox')] = moved, 'a fox'
         result, stages = self.encode('a fox')
         self.assertEqual(result, ('on', 'cuda', 'bf16'))
         self.assertEqual(stages, ['prompt already encoded'])
 
+    def test_a_rewritten_prompt_is_written_once_for_every_version_of_an_image(self):
+        asked = dict(template='Rewrite {{prompt}}', seed=0)
+        self.text.KEPT[self.kept('a fox', asked)] = SimpleNamespace(to=lambda **_: 'kept'), 'A red fox at dawn'
+        self.assertEqual(self.encode('a fox', True, expansion=asked), ('kept', ['prompt already encoded']))
+        # The words really drawn are those of the image, the second time as the first.
+        self.assertEqual(self.plan['prompt'], 'A red fox at dawn')
+        # Another instruction writes other words.
+        with self.assertRaises(Exception):
+            self.encode('a fox', True, expansion=dict(asked, template='Shorten {{prompt}}'))
+
     def test_another_prompt_another_encoder_or_a_rewritten_prompt_is_encoded_again(self):
-        self.text.KEPT[self.kept('a fox')] = SimpleNamespace(to=lambda **_: 'kept')
+        self.text.KEPT[self.kept('a fox')] = SimpleNamespace(to=lambda **_: 'kept'), 'a fox'
         # Anything else goes on to load the encoder (which this fake environment does not have).
         for prompt, refine in (('a wolf', False), ('a fox', True)):
             with self.assertRaises(Exception):

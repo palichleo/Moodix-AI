@@ -135,7 +135,10 @@ pub async fn preparer(
         }
         Ok(())
     })();
-    let _ = fs::remove_file(&telechargement);
+    // Annulée : gardé, il est déjà vérifié ; « Mettre à jour » de nouveau ne le télécharge pas une seconde fois.
+    if !annulation.est_annulee() {
+        let _ = fs::remove_file(&telechargement);
+    }
     resultat
 }
 
@@ -454,5 +457,74 @@ fn revenir(plan: &Plan, disposition: &Disposition, sauvegarde: Option<&Path>, ra
             format!("La mise à jour a échoué ({raison}), et la version précédente ne redémarre pas ({autre})."),
             None,
         ),
+    }
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+    use std::io::{Read, Write};
+
+    /// Sert `octets` à `fois` demandes, puis plus rien n'écoute.
+    fn servir(octets: Vec<u8>, fois: usize) -> String {
+        let porte = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let adresse = format!("http://{}/p.zip", porte.local_addr().unwrap());
+        thread::spawn(move || {
+            for flux in porte.incoming().take(fois) {
+                let mut flux = flux.unwrap();
+                let mut demande = [0u8; 2048];
+                let _ = flux.read(&mut demande);
+                let tete = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    octets.len()
+                );
+                let _ = flux.write_all(tete.as_bytes()).and_then(|()| flux.write_all(&octets));
+            }
+        });
+        adresse
+    }
+
+    #[tokio::test]
+    async fn la_nouvelle_version_se_prepare_a_cote_en_disant_son_avancee_et_ne_se_telecharge_qu_une_fois() {
+        let ici = tempfile::tempdir().unwrap();
+        let paquet = crate::essais_communs::faux_paquet(ici.path(), "0.9.9");
+        let (sha256, taille) = paquet::empreinte(&paquet).unwrap();
+        let disposition = Disposition {
+            racine: ici.path().join("racine"),
+        };
+        let decrit = Telechargeable {
+            systeme: std::env::consts::OS.into(),
+            processeur: std::env::consts::ARCH.into(),
+            adresse: servir(fs::read(&paquet).unwrap(), 1),
+            taille,
+            sha256,
+        };
+        let version = Version::lire("0.9.9").unwrap();
+        let annulation = Annulation::new();
+        let mut dites = Vec::new();
+        preparer(&disposition, &version, &decrit, &annulation, |pas, fait, total| {
+            dites.push((pas, fait, total))
+        })
+        .await
+        .unwrap();
+        let place = disposition.version("0.9.9");
+        assert!(place.join(disposition::nom_programme()).is_file());
+        assert!(disposition.actuelle().is_none(), "rien n'est basculé");
+        assert!(dites.contains(&(Pas::Telechargement, taille, taille)), "{dites:?}");
+        assert!(matches!(dites.last(), Some((Pas::Installation, fait, total)) if fait == total && *total > 0));
+        let installe = dites.iter().position(|(pas, ..)| *pas == Pas::Installation).unwrap();
+        assert!(dites[installe..].iter().all(|(pas, ..)| *pas == Pas::Installation));
+
+        // Annulée au dernier moment puis redemandée : plus rien n'écoute, et elle est prête quand même.
+        preparer(&disposition, &version, &decrit, &annulation, |_, _, _| {})
+            .await
+            .unwrap();
+        // Abîmée depuis : elle n'est pas prise telle quelle.
+        fs::write(place.join(disposition::nom_programme()), "autre chose").unwrap();
+        assert!(
+            preparer(&disposition, &version, &decrit, &annulation, |_, _, _| {})
+                .await
+                .is_err()
+        );
     }
 }

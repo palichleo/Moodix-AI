@@ -825,14 +825,16 @@ impl Creations for FaussesCreations {
 
     fn retenir(&self, _: &str) {}
 
-    fn arreter(&self, _: &str) {}
+    fn arreter(&self, _: &str) {
+        self.finie.store(true, Ordering::SeqCst);
+    }
 
     fn travail(&self) -> Option<Value> {
         if !self.acceptee.load(Ordering::SeqCst) {
             return None;
         }
         if !self.finie.load(Ordering::SeqCst) {
-            return Some(json!({"id": TRAVAIL, "state": "running"}));
+            return Some(json!({"id": TRAVAIL, "state": "running", "fraction": 0.42}));
         }
         if self.sans_memoire {
             return Some(
@@ -1485,4 +1487,89 @@ async fn une_taille_plus_petite_se_garde_a_cote_du_resultat_jamais_pour_le_model
         recus.iter().all(|recu| !recu.to_string().contains("refaire")),
         "jamais lue"
     );
+}
+
+/// Refusée : ce que l'utilisateur avait changé sur la carte reste à côté du résultat, jamais lu par le
+/// modèle.
+#[tokio::test(flavor = "multi_thread")]
+async fn une_creation_refusee_garde_ses_reglages() {
+    let creations = Arc::new(FaussesCreations::default());
+    let (monde, id) = un_tour_qui_propose(creations).await;
+    let revue = json!({"requestId": "proposition-2", "approvalToken": "jeton", "call": {"id": APPEL}, "tool": "create_image",
+        "workflowName": "Krea 2", "autoAllow": false, "modifs": [{"width": 768, "height": 448}, {"nombre": 2}],
+        "series": {"id": "serie-1", "index": 1, "total": 2}});
+    monde.boucle.revue(&revue).await;
+    for _ in 0..200 {
+        let vue = attendre_l_etat(&monde.boucle, &id, "attente").await;
+        if vue["attente"]["requestId"] == "proposition-2" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    monde
+        .boucle
+        .decider(&id, "proposition-2".into(), Decision::Refuser { carte: false })
+        .await
+        .unwrap();
+    attendre_l_etat(&monde.boucle, &id, "fini").await;
+    let (gardes, _) = messages(&monde).await;
+    assert_eq!(
+        gardes[2]["reprise"],
+        json!({"modifs": [{"width": 768, "height": 448}, {"nombre": 2}], "faites": 0, "total": 2})
+    );
+    assert!(gardes[2]["content"].as_str().unwrap().contains("denied"));
+    assert!(gardes[2].get("part").is_none());
+    monde
+        .modele
+        .reponses
+        .lock()
+        .unwrap()
+        .insert(0, Ecrite::Morceaux(vec![texte("D’accord."), fin("stop")]));
+    let vue = monde.boucle.commencer(nouveau("Merci.")).await.unwrap();
+    attendre_l_etat(&monde.boucle, vue["id"].as_str().unwrap(), "fini").await;
+    let recus = monde.modele.recus.lock().unwrap();
+    assert!(
+        recus.iter().all(|recu| !recu.to_string().contains("reprise")),
+        "jamais lue"
+    );
+}
+
+/// Arrêtée en route : où elle en était se garde aussi.
+#[tokio::test(flavor = "multi_thread")]
+async fn une_creation_arretee_garde_ou_elle_en_etait() {
+    let creations = Arc::new(FaussesCreations::default());
+    let (monde, id) = un_tour_qui_propose(creations).await;
+    generer(&monde, &id, PROPOSITION).await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    monde.boucle.arreter(&id).await.unwrap();
+    attendre_l_etat(&monde.boucle, &id, "interrompu").await;
+    let (gardes, _) = messages(&monde).await;
+    assert_eq!(
+        (&gardes[2]["part"], &gardes[2]["reprise"]),
+        (&json!(0.42), &json!({})),
+        "{gardes:?}"
+    );
+}
+
+/// Moodix fermé pendant qu'elle se faisait, sans prise : restée sans réponse, elle garde de quoi revenir.
+#[tokio::test(flavor = "multi_thread")]
+async fn une_creation_restee_sans_reponse_garde_ses_reglages() {
+    let monde = monde(vec![]);
+    let appel = json!({"id": APPEL, "type": "function", "function": {"name": "create_image", "arguments": "{\"prompt\":\"Un phare\"}"}});
+    let demande = json!({"requestId": PROPOSITION, "call": appel, "modifs": [{"seed": 7}]});
+    laisse(
+        &monde,
+        json!([{"role": "user", "content": "Un phare."}, {"role": "assistant", "content": "", "tool_calls": [appel]}]),
+        "effet",
+        donnees_du_tour("", None),
+        Some(json!({"genre": "creation", "appel": APPEL, "proposition": PROPOSITION, "demande": demande})),
+    )
+    .await;
+    monde.boucle.au_lancement().await.unwrap();
+    let (gardes, _) = messages(&monde).await;
+    assert!(
+        gardes[2]["content"].as_str().unwrap().contains("\"unanswered\":true"),
+        "{gardes:?}"
+    );
+    assert_eq!(gardes[2]["reprise"], json!({"modifs": [{"seed": 7}]}));
 }

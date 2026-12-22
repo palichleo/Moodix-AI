@@ -319,6 +319,52 @@ fn l_enrichissement_garde_ses_reglages_et_un_modele_de_prompt_se_fait_une_fois()
 }
 
 #[test]
+fn un_prompt_n_est_enrichi_qu_une_fois_et_seulement_pour_creer() {
+    let mut workflow = fixture();
+    workflow["parameters"]["expandPrompt"] = json!({ "policy": "fixed", "value": true });
+    workflow["promptExpansion"] = json!(familles().get("krea2").unwrap())["promptExpansionDefault"].clone();
+    workflow["references"] = json!([{ "id": "source", "role": "img2img", "required": false, "name": "Source" }]);
+    let enrichi = |arguments: Value, options: &Options| {
+        let fait = job(&workflow, arguments, options).unwrap();
+        // Le moteur reçoit la consigne quand il réécrit, et jamais autrement.
+        assert_eq!(
+            fait.get("promptExpansion").is_some(),
+            fait["parameters"]["expandPrompt"] == json!(true)
+        );
+        fait["parameters"]["expandPrompt"].clone()
+    };
+    // Tapé en quelques mots : enrichi.
+    assert_eq!(
+        enrichi(json!({ "prompt": "un phare la nuit" }), &graine(5)),
+        json!(true)
+    );
+    // Déjà détaillé à la main : il part tel quel, même en français (compté en lettres, pas en octets).
+    assert_eq!(enrichi(json!({ "prompt": "é".repeat(140) }), &graine(5)), json!(false));
+    assert_eq!(enrichi(json!({ "prompt": "é".repeat(139) }), &graine(5)), json!(true));
+    // Écrit par Moodix AI : déjà enrichi, même court.
+    let tel_quel = Options {
+        tel_quel: true,
+        ..graine(5)
+    };
+    assert_eq!(
+        enrichi(json!({ "prompt": "un phare la nuit" }), &tel_quel),
+        json!(false)
+    );
+    // Une image à modifier garde les mots de l'utilisateur.
+    let a_venir = Options {
+        entrees_a_venir: true,
+        ..graine(5)
+    };
+    let modifier = json!({ "prompt": "en rouge", "references": [{ "input": "source", "image": 0 }] });
+    assert_eq!(enrichi(modifier, &a_venir), json!(false));
+    // Éteint dans le modèle : il le reste.
+    let mut eteint = workflow.clone();
+    eteint["parameters"]["expandPrompt"]["value"] = json!(false);
+    let fait = job(&eteint, json!({ "prompt": "un phare la nuit" }), &graine(5)).unwrap();
+    assert_eq!(fait["parameters"]["expandPrompt"], json!(false));
+}
+
+#[test]
 fn les_reglages_implicites_de_krea_font_un_travail_complet() {
     let mut workflow = fixture();
     let parametres = workflow["parameters"].as_object_mut().unwrap();

@@ -21,6 +21,7 @@ use crate::tour::{Attente, Effet, EtatTour};
 use moodix_agent::creation as mots;
 use moodix_agent::serie;
 use moodix_core::{Code, Probleme};
+use moodix_store::a_reprendre::Reprise;
 use moodix_store::etapes::Genre;
 
 /// Le temps qu'une proposition qui part seule attend la page avant que le serveur ne la lance lui-même, quand le Studio
@@ -93,6 +94,8 @@ pub(super) struct Issue {
     pub tard: String,
     /// Ratée faute de mémoire : la taille plus petite à proposer (`{mot, change}`), à côté du résultat, jamais dedans.
     pub refaire: Option<Value>,
+    /// D'une série arrêtée en chemin : ce qui manque, pour la reprendre.
+    pub reprise: Option<Reprise>,
 }
 
 /// Pourquoi une création n'a pas donné d'issue.
@@ -350,6 +353,7 @@ impl Conduite {
             appelant["content"] = json!(dit);
         }
         self.resultat(&appel, json!({"status": "cancelled", "message": mots::JAMAIS_MONTREE}));
+        self.laisser_a_reprendre(&appel, &Reprise::de(&plan.demande, false), None);
         self.services.creations.refuser(&texte(&plan.demande, "requestId"));
         self.changer(|d| {
             d.plan = None;
@@ -382,6 +386,7 @@ impl Conduite {
             mots::avec_question(&dans, &question)
         };
         self.confiable = true;
+        self.part = None;
         let premiere = self.une_creation(&mut demande, gardee, Seule::Reglages).await;
         // Lue après son accord : l'utilisateur a pu en changer le nombre sur sa carte.
         let serie = demande.get("series").filter(|s| s.is_object()).cloned();
@@ -394,7 +399,10 @@ impl Conduite {
                         .finir_serie(serie.get("id").and_then(Value::as_str).unwrap_or_default())
                         .await;
                 }
-                return Err(self.rate(&appel, rate));
+                let arret = self.rate(&appel, rate);
+                let part = self.part.take();
+                self.laisser_a_reprendre(&appel, &Reprise::de(&demande, false), part);
+                return Err(arret);
             }
         };
         if issue.confiee {
@@ -406,8 +414,10 @@ impl Conduite {
             if issue.fiche.is_some() && !issue.refusee && !issue.echouee {
                 issue = match self.suite_de_serie(&demande, serie, issue, gardee, &mettre).await {
                     Ok(issue) => issue,
-                    Err((rate, contenu)) => {
+                    Err((rate, contenu, reprise)) => {
                         self.repondre_a(&appel, mettre(contenu));
+                        let part = self.part.take();
+                        self.laisser_a_reprendre(&appel, &reprise, part);
                         return Err(match rate {
                             Rate::Arretee => Arret::Arrete,
                             Rate::Echec(probleme) => Arret::Probleme {
@@ -422,10 +432,20 @@ impl Conduite {
                     .creations
                     .finir_serie(serie.get("id").and_then(Value::as_str).unwrap_or_default())
                     .await;
+                // Faite, mais une erreur a suivi : les autres manquent.
+                issue.reprise = issue.fiche.is_some().then(|| Reprise::de(&demande, true));
             }
         }
         self.repondre_a(&appel, mettre(issue.contenu.clone()));
         self.proposer_de_refaire(&appel, issue.refaire.as_ref());
+        let reprise = issue
+            .reprise
+            .take()
+            .or_else(|| (issue.refusee || issue.fiche.is_none()).then(|| Reprise::de(&demande, false)));
+        if let Some(reprise) = reprise {
+            let part = self.part.take();
+            self.laisser_a_reprendre(&appel, &reprise, part);
+        }
         if gardee && !issue.refusee {
             // La création est à l'écran du Studio ; le modèle de chat attend le message suivant.
             self.changer(|d| d.note.clear());
@@ -524,7 +544,7 @@ impl Conduite {
         premiere: Issue,
         gardee: bool,
         mettre: &(dyn Fn(String) -> String + Send + Sync),
-    ) -> Result<Issue, (Rate, String)> {
+    ) -> Result<Issue, (Rate, String, Box<Reprise>)> {
         let appel = id_d_appel(demande);
         let id = serie_dite
             .get("id")
@@ -536,6 +556,8 @@ impl Conduite {
         let video = est_une_video(demande);
         let la_prise = serie::la_prise(video);
         let mut refaire = None;
+        // Ce qui manque si la série s'arrête : d'après la dernière proposition, faite ou non.
+        let mut reprise = Reprise::de(demande, true);
         let mut contenus = vec![premiere.contenu.clone()];
         let mut derniere = premiere;
         let mut faites = 1;
@@ -552,8 +574,14 @@ impl Conduite {
             } else {
                 self.services.creations.suivante(&id).await.map_err(Rate::Echec)
             };
+            let mut faite = None;
             let issue = match suivante {
-                Ok(mut proposee) => self.une_creation(&mut proposee, gardee, Seule::Reglages).await,
+                Ok(mut proposee) => {
+                    let issue = self.une_creation(&mut proposee, gardee, Seule::Reglages).await;
+                    reprise = Reprise::de(&proposee, false);
+                    faite = Some(Reprise::de(&proposee, true));
+                    issue
+                }
                 Err(rate) => Err(rate),
             };
             let issue = match issue {
@@ -564,10 +592,15 @@ impl Conduite {
                         Rate::Arretee => serie::arretee_dit(faites, total, video),
                         Rate::Echec(probleme) => serie::arretee_a(rang, &probleme.texte(), video),
                     };
-                    return Err((rate, serie::contenu_de_serie(&contenus, total, &dit)));
+                    return Err((rate, serie::contenu_de_serie(&contenus, total, &dit), Box::new(reprise)));
                 }
             };
             contenus.push(issue.contenu.clone());
+            if issue.fiche.is_some()
+                && let Some(faite) = faite
+            {
+                reprise = faite;
+            }
             if issue.refusee {
                 arret = format!("{la_prise} {rang} a été refusée : la série s’arrête là.");
                 break;
@@ -616,6 +649,7 @@ impl Conduite {
             arretee: !arret.is_empty(),
             tard,
             refaire,
+            reprise: (!arret.is_empty()).then_some(reprise),
             ..derniere
         })
     }
@@ -952,6 +986,7 @@ impl Conduite {
                                 studio: self.dans_le_studio(demande),
                                 gardee,
                                 contenus: Vec::new(),
+                                total: 0,
                             };
                             if rang_en_serie(demande) <= 1 && place.confier(confiee).await {
                                 self.vivant.etape_finie(None);
@@ -1044,11 +1079,18 @@ impl Conduite {
             let vue = self.services.creations.travail();
             match vue {
                 Some(vue) if texte(&vue, "id") == id => {
-                    if matches!(texte(&vue, "state").as_str(), "done" | "error" | "cancelled") {
+                    let etat = texte(&vue, "state");
+                    if matches!(etat.as_str(), "done" | "error" | "cancelled") {
                         if arretee.is_some() {
                             return Err(Rate::Arretee);
                         }
+                        if etat != "cancelled" {
+                            self.part = None;
+                        }
                         return Ok(vue);
+                    }
+                    if arretee.is_none() {
+                        self.part = vue.get("fraction").and_then(Value::as_f64);
                     }
                 }
                 Some(_) | None => {

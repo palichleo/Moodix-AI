@@ -102,6 +102,10 @@ async fn avancer(faible: Weak<Interieur>) {
 
 /// Quelque chose attend dans la file, et elle n'est pas en pause.
 async fn a_faire(etat: &Etat) -> bool {
+    // Moodix va redémarrer pour une mise à jour : « Annuler » la réveille, sinon elle repart au retour.
+    if etat.mises_a_jour.annoncee() {
+        return false;
+    }
     etat.base
         .faire(|connexion| {
             Ok(!file_creations::en_pause(connexion)?
@@ -115,6 +119,9 @@ async fn a_faire(etat: &Etat) -> bool {
 
 /// La première qui attend, quand la carte ne fait rien d'autre et qu'aucune création du Chat n'est avant elle.
 async fn suivante(etat: &Etat) -> Result<Option<Ligne>, Probleme> {
+    if etat.mises_a_jour.annoncee() {
+        return Ok(None);
+    }
     let premiere = etat
         .base
         .faire(|connexion| {
@@ -154,7 +161,7 @@ async fn libre(etat: &Etat, ligne: &Ligne) -> bool {
 
 /// L'appel sous lequel cette création se range : connu dès la file pour celles du Chat et pour une proposition déjà
 /// montrée ; pour une autre, à son départ.
-pub(super) fn appel_de(ligne: &Ligne) -> Option<String> {
+pub(in crate::routes) fn appel_de(ligne: &Ligne) -> Option<String> {
     if let Some(confiee) = chat::de(ligne) {
         return Some(chat::id_d_appel(&confiee));
     }
@@ -268,6 +275,7 @@ async fn reproposer(etat: &Etat, conversation: &str, demande: &Value, montree: &
                     styles: demande.get("styles").cloned(),
                     versions: demande.get("versions").and_then(Value::as_str).map(str::to_string),
                     a_la_main: true,
+                    tel_quel: montree["plan"]["parameters"]["expandPrompt"] == json!(false),
                     ..moodix_create::demande::Contexte::default()
                 },
             )
@@ -528,12 +536,19 @@ async fn ranger_du_chat(etat: &Etat, ligne: &Ligne, fin: &Value, fiche: Option<&
 
 /// Suit la création jusqu'à sa fin, puis range sa ligne ; toujours vrai : la suivante peut partir.
 async fn suivre(etat: &Etat, ligne: &Ligne, appel: &str, travail: &str) -> bool {
+    // Où elle en est, retenu pour la dire si l'utilisateur l'arrête.
+    let mut part = Value::Null;
     let fin = loop {
         // Remplacée par une autre avant d'être vue finie : sa prise dit si elle a réussi.
-        let Some(vue) = traces::travail_de(etat, travail) else {
+        let Some(mut vue) = traces::travail_de(etat, travail) else {
             break Value::Null;
         };
-        if matches!(vue["state"].as_str(), Some("done" | "error" | "cancelled")) {
+        if !matches!(vue["state"].as_str(), Some("done" | "error" | "cancelled")) {
+            part = vue["fraction"].clone();
+        } else {
+            if vue["state"] == "cancelled" {
+                vue["part"] = part;
+            }
             break vue;
         }
         tokio::time::sleep(PAS).await;
@@ -692,4 +707,83 @@ async fn ecrire(etat: &Etat, id: &str, suite: Suite) -> bool {
 async fn echouer(etat: &Etat, ligne: &Ligne, probleme: &Probleme) -> bool {
     chat::echouee(etat, ligne, &probleme.texte()).await;
     ecrire(etat, &ligne.id, Suite::Echouee(probleme.texte())).await
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+    use crate::serveur::{ChoixCoffre, Options, lancer};
+    use moodix_core::chemins::Dossiers;
+    use moodix_store::traces::Lieu;
+
+    #[tokio::test]
+    async fn rien_de_la_file_ne_part_tant_qu_une_mise_a_jour_annonce_le_redemarrage() {
+        let (donnees, public) = (moodix_essais::dossier().unwrap(), moodix_essais::dossier().unwrap());
+        std::fs::write(public.path().join("index.html"), "<!doctype html>").unwrap();
+        let lance = lancer(Options {
+            port: 0,
+            dossiers: Dossiers::depuis(donnees.path().to_path_buf(), None, public.path().to_path_buf()),
+            coffre: ChoixCoffre::Memoire,
+            controle: Default::default(),
+        })
+        .await
+        .unwrap();
+        let etat = &lance.etat;
+        // Annoncée avant qu'elle n'arrive : la file, qui tourne ici aussi, ne la prend pas.
+        etat.mises_a_jour.annoncer(true);
+        let ligne = Ligne {
+            id: uuid::Uuid::new_v4().to_string(),
+            conversation: uuid::Uuid::new_v4().to_string(),
+            projet: "inbox".into(),
+            lieu: Lieu::Studio,
+            etat: EtatDeLigne::Attend,
+            media: "image".into(),
+            modele: "Krea 2".into(),
+            prompt: "un phare".into(),
+            demande: json!({ "name": "create_image", "arguments": { "prompt": "un phare" } }),
+            plan: None,
+            appel: None,
+            essais: 0,
+            erreur: None,
+            cree_le: instants::maintenant(),
+        };
+        etat.base
+            .faire(move |connexion| file_creations::recevoir(connexion, &ligne))
+            .await
+            .unwrap();
+        etat.a_creer.reveiller();
+        tokio::time::sleep(PAS * 3).await;
+        assert!(suivante(etat).await.unwrap().is_none());
+        assert!(!a_faire(etat).await, "rien ne la réveille pour rien");
+        let gardees = etat
+            .base
+            .faire(|connexion| file_creations::toutes(connexion))
+            .await
+            .unwrap();
+        assert_eq!(
+            (gardees.len(), gardees[0].essais, gardees[0].etat),
+            (1, 0, EtatDeLigne::Attend)
+        );
+
+        // « Annuler » : elle repart (ici sans moteur : elle ne va pas loin, mais elle est partie).
+        etat.mises_a_jour.annoncer(false);
+        assert!(a_faire(etat).await);
+        etat.a_creer.reveiller();
+        let mut partie = false;
+        for _ in 0..40 {
+            tokio::time::sleep(PAS).await;
+            let restent = etat
+                .base
+                .faire(|connexion| file_creations::toutes(connexion))
+                .await
+                .unwrap();
+            partie = !matches!(restent.as_slice(), [l] if l.etat == EtatDeLigne::Attend && l.essais == 0);
+            if partie {
+                break;
+            }
+        }
+        assert!(partie, "elle attend encore");
+        lance.etat.arret.annuler();
+        lance.fini.await.unwrap();
+    }
 }

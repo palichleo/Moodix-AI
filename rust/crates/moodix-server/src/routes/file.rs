@@ -21,6 +21,7 @@ use serde_json::{Map, Value, json};
 use crate::corps;
 use crate::etat::Etat;
 use crate::reponse::{Resultat, json as reponse};
+use crate::routes::a_reprendre;
 
 pub fn routes() -> Router<Etat> {
     Router::new()
@@ -184,9 +185,20 @@ async fn ajouter(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> R
         if etat.distant.proposition(&id).is_some() {
             return Err(Probleme::new(Code::FileSansCloud).into());
         }
-        let montree = etat
-            .createur
-            .laisser_a_la_file(&id, &texte(&recue, "approvalToken"), &conversation)?;
+        // Une création du Chat revenue après un refus ou un arrêt : son résultat y prendra la place de l'ancien.
+        let jeton = texte(&recue, "approvalToken");
+        let appel = etat.createur.montree(&id).and_then(|(sa_conversation, vue)| {
+            let appel = vue.pointer("/call/id")?.as_str()?.to_string();
+            (sa_conversation == conversation).then_some(appel)
+        });
+        if let Some(appel) = appel
+            && a_reprendre::du_chat(&etat, &conversation, &appel).await?.is_some()
+        {
+            let ligne = chat::reprendre(&etat, (&id, &jeton), (conversation, projet)).await?;
+            dire(&etat).await;
+            return dite(&etat, &ligne.id).await;
+        }
+        let montree = etat.createur.laisser_a_la_file(&id, &jeton, &conversation)?;
         let ligne = Ligne {
             media: montree.media,
             modele: montree.modele,
@@ -254,9 +266,14 @@ async fn ranger(etat: &Etat, ligne: Ligne) -> Resultat {
         .faire(move |connexion| file_creations::ajouter(connexion, vec![ligne]))
         .await?;
     dire(etat).await;
+    dite(etat, &id).await
+}
+
+/// La réponse d'une création mise dans la file : son élément.
+async fn dite(etat: &Etat, id: &str) -> Resultat {
     let element = vue(etat).await?["elements"]
         .as_array()
-        .and_then(|elements| elements.iter().find(|e| e["id"] == id.as_str()).cloned());
+        .and_then(|elements| elements.iter().find(|e| e["id"] == id).cloned());
     Ok(reponse(StatusCode::ACCEPTED, &json!({ "element": element })))
 }
 

@@ -33,7 +33,8 @@ import { STUDIO_LINE, aboutTakes, callNote, closedCalls, conversationTitle, isCr
 import { setupSettingsGuard } from './settings-guard.mjs';
 import { setupSettingsAutosave, watchSettingsFields } from './settings-autosave.mjs';
 import { setupContextMeter } from './context-meter.mjs';
-import { installFromButton, compactSession, updateCheckLine } from './update-ui.mjs';
+import { setupMiseAJour } from './fenetre/mise-a-jour.mjs';
+import { brouillonsAilleurs, brouillonsDeRetour, compactSession, placeDuFil, remettreLaPlace } from './fenetre/reprise.mjs';
 import { markdownToHtml } from './markdown.mjs';
 import { setupNativeWorkflows } from './native-workflow-ui.mjs';
 import { dataBlob, prepareImages } from './images.mjs';
@@ -297,7 +298,7 @@ async function api(route, body, options = {}) {
     const data = await response.json().catch(() => ({}));
     throw Object.assign(new Error(data.error || `La requête a échoué (${response.status}).`), {
       status: response.status,
-      // Busy for a moment: worth asking again (see installFromButton).
+      // Busy for a moment: worth asking again (fenetre/mise-a-jour.mjs).
       busy: data.busy === true,
       // A save on a copy older than the disk's (0.6.103): the conversation is read again.
       stale: data.stale === true,
@@ -405,43 +406,83 @@ function keepForReload() {
 
 /**
  * The conversation shown and its draft as an update or « Redémarrer » keeps them for the page that comes
- * back (restoreUpdate): with the revision it read (0.6.103), and without the history the conversation
- * set aside too, found nowhere else (it was lost there without a word).
- * (21/12) Plusieurs mises de côté : la dernière qui a des messages (le serveur n'en garde qu'une).
+ * back (restoreUpdate): with the revision it read (0.6.103), and without the history the conversations
+ * set aside too, found nowhere else (they were lost there without a word).
+ * (22/12) Et les brouillons des autres conversations, et l'endroit où l'on en était : la vue, la place dans le fil, la
+ * prise ou les Paramètres ouverts, le Studio tel que chaque conversation l'a laissé.
  */
 function sessionOfPage() {
-  const aside = [...(state.asides?.values() ?? [])].findLast(kept => kept.messages?.length),
-    revision = state.revisions?.get(state.conversationId);
+  const aCote = allAsides(),
+    seules = state.saveHistory ? [] : aCote.filter(kept => kept.conversationId && kept.messages?.length),
+    revision = state.revisions?.get(state.conversationId),
+    prise = assetsUI.shownTake();
   return {
     messages: state.messages,
     archiveSnapshot: state.archiveSnapshot,
     conversationId: state.conversationId,
     conversationInstructions: state.conversationInstructions,
     prompt: $('prompt').value,
-    images: state.images,
+    images: (state.images || []).map(({ source, ...image }) => image),
     // (0.6.293) The videos joined and the project too: the draft came back with its « #ref » and neither.
     videos: state.videos || [],
     projectId: state.projectId || 'inbox',
     thinking: state.thinking,
     title: $('conversation-title').textContent,
     ...(Number.isInteger(revision) ? { revision } : {}),
-    ...(!state.saveHistory && aside?.conversationId && aside.messages?.length
-      ? {
-          aside: compactSession({
-            messages: aside.messages,
-            archiveSnapshot: aside.archiveSnapshot,
-            conversationId: aside.conversationId,
-            conversationInstructions: aside.conversationInstructions,
-            projectId: aside.projectId || 'inbox',
-            prompt: aside.draft?.text ?? '',
-            images: (aside.draft?.images ?? []).map(({ source, ...image }) => image),
-            videos: aside.draft?.videos ?? [],
-            thinking: state.thinking,
-            title: aside.title || '',
-          }),
-        }
-      : {}),
+    asides: seules.map(aside =>
+      compactSession({
+        messages: aside.messages,
+        archiveSnapshot: aside.archiveSnapshot,
+        conversationId: aside.conversationId,
+        conversationInstructions: aside.conversationInstructions,
+        projectId: aside.projectId || 'inbox',
+        prompt: aside.draft?.text ?? '',
+        images: (aside.draft?.images ?? []).map(({ source, ...image }) => image),
+        videos: aside.draft?.videos ?? [],
+        thinking: state.thinking,
+        title: aside.title || '',
+      }),
+    ),
+    brouillons: brouillonsAilleurs(state.draftsLeft, aCote.filter(kept => !seules.includes(kept))),
+    page: {
+      vue: state.view,
+      chat: document.body.dataset.chat === 'open',
+      place: state.view === 'chat' ? placeDuFil($('chat-area'), $('messages'), state.stickToBottom) : null,
+      prise: prise && { conversation: prise.record.conversationId, id: prise.record.id, index: prise.index },
+      reglages: $('settings').open ? { onglet: $('settings').dataset.tab, page: $('settings').dataset.page || '' } : null,
+      studio: state.studio?.garder?.() ?? null,
+    },
   };
+}
+/**
+ * (22/12) De retour : l'endroit où l'on en était. Rien de tout cela n'est nécessaire à la page : ce qui ne se retrouve
+ * plus (une prise mise à la corbeille entre-temps) reste fermé, sans un mot.
+ */
+async function reprendreLEndroit(page) {
+  if (!page) return;
+  const vueLa = async vue => {
+    for (const fin = Date.now() + 4000; state.view !== vue && Date.now() < fin; ) await new Promise(suite => setTimeout(suite, 40));
+  };
+  try {
+    state.studio?.reprendre?.(page.studio);
+    if (page.vue === 'studio' || page.vue === 'bobine') showStudio();
+    else if (page.vue === 'library') showLibrary();
+    await vueLa(page.vue === 'bobine' ? 'studio' : page.vue);
+    if (state.view === 'chat' && remettreLaPlace($('chat-area'), $('messages'), page.place)) state.stickToBottom = false;
+    if (page.prise?.conversation) {
+      const { runs = [] } = await (await api('gallery/' + encodeURIComponent(page.prise.conversation))).json(),
+        record = runs.find(run => run.id === page.prise.id);
+      if (record) await assetsUI.viewOutput(record, page.prise.index ?? 0);
+    }
+    if (page.chat) openChat();
+    if (page.reglages) {
+      openSettings();
+      settingsTabs.select(page.reglages.onglet);
+      settingsPages.open(page.reglages.onglet, page.reglages.page);
+    }
+  } catch {
+    // La conversation et les brouillons sont déjà là.
+  }
 }
 
 let historyWrite = Promise.resolve();
@@ -1153,7 +1194,11 @@ async function restoreUpdate() {
   try {
     const saved = await (await api('updates/session')).json();
     if (!saved) return;
-    if (saved.aside) restoreAside(saved.aside);
+    // (`aside` : la session gardée par un Moodix d'avant, qui n'en gardait qu'une.)
+    for (const aside of saved.asides ?? [saved.aside].filter(Boolean)) restoreAside(aside);
+    state.draftsLeft = brouillonsDeRetour(saved.brouillons);
+    state.endroit = saved.page ?? null;
+    state.reprise = true;
     restoreSession(saved);
     await api('updates/session/clear', {});
     if (saved.restarted) {
@@ -1161,33 +1206,12 @@ async function restoreUpdate() {
       return;
     }
     const result = await (await api('updates/install')).json();
-    if (result.state === 'rolled-back' || result.state === 'error') notice(result.error);
-    else returnBand();
+    if (result.state === 'rolled-back' || result.state === 'error') state.miseAJour.revenue(result.error);
+    else void state.miseAJour.installeeDite();
   } catch (error) {
     notice('Reprise de la conversation interrompue : ' + error.message);
   }
 }
-/**
- * Back after an update (etats-maquette.md, 57): a band of glass under the top bar, a green dot
- * and what came back; it fades after 4 s. The only band of the application.
- */
-function returnBand() {
-  const band = $('return-band');
-  $('return-text').replaceChildren(
-    node('strong', '', 'Moodix ' + state.version),
-    node('span', 'return-what', ' · conversation et brouillon restaurés'),
-  );
-  band.hidden = false;
-  band.classList.remove('is-leaving');
-  clearTimeout(state.returnTimer);
-  state.returnTimer = setTimeout(() => {
-    band.classList.add('is-leaving');
-    state.returnTimer = setTimeout(() => {
-      band.hidden = true;
-    }, 400);
-  }, 4000);
-}
-
 /** A conversation and its draft as a page kept them (an update, « Redémarrer », another version). */
 function restoreSession(saved) {
   state.messages = closedCalls(saved.messages);
@@ -1253,72 +1277,10 @@ async function resumeAfterRestart() {
   state.thinking = thinkingLevel(kept.thinking);
   renderAttachments();
   updateControls();
-  returnBand();
+  void state.miseAJour.installeeDite();
   // (0.6.600) A view « bobine » kept before 0.6.600: the Studio, where the bobine is now.
   if (kept.view === 'studio' || kept.view === 'bobine') showStudio();
   else if (kept.view === 'library') showLibrary();
-}
-
-async function installUpdate({ confirmed = false } = {}) {
-  if (state.updating || state.closingApp || (!confirmed && $('settings-update-install').disabled)) return;
-  state.updating = true;
-  updateControls();
-  // (0.6.800) The settings save themselves: the field in hand first, and what was being kept before Moodix restarts.
-  const kept = leaveSettings();
-  updatePanel('download');
-  if (!$('update-dialog').open) $('update-dialog').showModal();
-  try {
-    await kept;
-    if (!(await persistConversation()))
-      throw new Error('La sauvegarde de la conversation a échoué. La mise à jour n’a pas commencé.');
-    await historyWrite;
-    await installFromButton({
-      api,
-      token: state.token,
-      session: compactSession(sessionOfPage()),
-      onProgress: (text, step) => updatePanel(step, text),
-      reload: () => {
-        state.updateReload = true;
-        location.reload();
-      },
-    });
-  } catch (error) {
-    state.updating = false;
-    state.updateReload = false;
-    // In the same panel (56): what failed in amber, and « Réessayer »; Échap or a click beside closes it.
-    updatePanel('failed', error.message);
-    await refreshStatus();
-  }
-}
-/**
- * The panel of an update (etats-maquette.md, 56): the Éclipse that breathes, « Mise à jour vers
- * 0.6.20 », three steps (download, install, restart) and a line; nothing to press while it
- * installs. `step`: the one under way, or 'failed' with the reason (`text`).
- */
-function updatePanel(step, text = '') {
-  const panel = $('update-dialog'),
-    order = ['download', 'install', 'restart'],
-    at = order.indexOf(step),
-    failed = step === 'failed';
-  panel.dataset.mode = 'update';
-  panel.classList.toggle('is-failed', failed);
-  $('update-title').textContent = state.updateVersion ? 'Mise à jour vers ' + state.updateVersion : 'Mise à jour';
-  if (!$('update-mark').firstChild) $('update-mark').append(...moodixMark());
-  $('update-mark').classList.toggle('is-thinking', !failed);
-  if (!failed) panel.dataset.step = String(Math.max(0, at));
-  for (const item of $('update-steps').children) {
-    const place = order.indexOf(item.dataset.step),
-      now = Number(panel.dataset.step || 0);
-    // Failed: the step it stopped at in amber, none « en cours » (56).
-    item.className = place < now ? 'is-done' : place === now ? (failed ? 'is-failed' : 'is-current') : '';
-  }
-  // A server busy for a moment says so in place of the sentence; the sentence otherwise.
-  $('update-progress').textContent = /démarrera ensuite\.$/.test(text)
-    ? text
-    : 'Votre conversation et votre brouillon seront restaurés. Moodix revient tout seul dans un instant.';
-  $('update-progress').hidden = failed;
-  $('update-failure').hidden = !failed;
-  $('update-failure-text').textContent = failed ? text : '';
 }
 
 function updateControls() {
@@ -1340,9 +1302,6 @@ function updateControls() {
   state.corner?.say();
   // (0.6.510) The cards of the films say what they wait for now.
   tuneFilms();
-  // Never held by what the page believes: a flag left set by mistake must not lock updates for
-  // good. The server refuses while it is busy, and the page asks again (installFromButton).
-  $('settings-update-install').disabled = state.updating || state.closingApp || !state.connected;
   const toolBusy = !!s.toolJob;
   // A generation runs (the model's answer or a take): the room stops its grain, so that the page
   // takes nothing from the GPU while it works (moodix.css, part 4).
@@ -1632,86 +1591,11 @@ function raisedOver(form) {
   return box.right > page.clientWidth - 16 - 232 - 8 ? Math.ceil(page.clientHeight - top + 12) : 0;
 }
 
-/**
- * Whether `version` (x.y.z) is newer than the one installed: an update is offered only then. (Réécriture en Rust) The
- * program of development says x.y.z-dev: before x.y.z, never newer than another of its kind.
- */
-function newerThanInstalled(version) {
-  const parts = value => {
-      const found = /^(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?$/.exec(String(value ?? ''));
-      return found ? [Number(found[1]), Number(found[2]), Number(found[3]), found[4] ? 0 : 1] : null;
-    },
-    next = parts(version),
-    installed = parts(state.version);
-  if (!next || !installed) return false;
-  for (let index = 0; index < 4; index++) if (next[index] !== installed[index]) return next[index] > installed[index];
-  return false;
-}
-
 /** (0.6.650) The amount spent this month on the cloud, at the right of its tab (cloud-spending.mjs). */
 async function showCloudAmount() {
   // (0.6.685) Read in the register of the cloud (GET /api/cloud, cloud-settings.mjs): « 0,00 $ » without any.
   if (state.cloudUI) await state.cloudUI.amount();
   else $('settings-cloud-amount').textContent = await cloudAmount();
-}
-
-/**
- * (0.6.651) The update of Moodix, at the bottom left of the settings, and nothing else there (Léo, 05/12):
- * « Moodix 0.6.650 · À jour · vérifié à 06:40 » with its round button to look again, or « Moodix 0.6.660 est
- * disponible » and « Mettre à jour Moodix ». Nothing is downloaded before the click: « disponible », never « prête ».
- * The server looks at the launch; the settings button wears a dot when one is there.
- */
-async function checkUpdates({ refresh = false } = {}) {
-  const box = $('settings-update');
-  // (0.6.803) Its second row is one line, whatever it says: a few words, the whole sentence in its bubble.
-  const say = (words, whole = '') => {
-    const line = $('settings-update-checked');
-    line.textContent = words;
-    if (whole && line.dataset) line.dataset.tip = whole;
-    else if (line.dataset) delete line.dataset.tip;
-  };
-  if (refresh) {
-    box.dataset.state = 'checking';
-    say('Recherche…', 'Recherche d’une mise à jour de Moodix…');
-    $('settings-update-check').disabled = true;
-  }
-  try {
-    const update = await (await api(refresh ? 'updates?refresh=1' : 'updates')).json();
-    // Offered only when newer than the version installed (16/11): no box, no dot otherwise.
-    state.updateAvailable = update.available === true && newerThanInstalled(update.version);
-    state.updateVersion = state.updateAvailable ? update.version : '';
-    const at = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-    // Never « À jour » for a look that failed or has not answered yet (update-ui.mjs, updateCheckLine).
-    const line = updateCheckLine({ ...update, available: state.updateAvailable }, at);
-    if (line.checked) state.updatesChecked = Date.now();
-    box.dataset.state = state.updateAvailable ? 'available' : 'current';
-    say(line.words, line.whole);
-    $('settings-update-status').textContent = state.updateAvailable ? ' est disponible' : '';
-    $('settings-version').textContent = state.updateAvailable ? update.version : state.version || '';
-    $('settings-update-offer').hidden = !state.updateAvailable;
-    $('settings-update-install').hidden = !state.updateAvailable;
-    $('settings-update-install').setAttribute(
-      'aria-label',
-      state.updateAvailable ? 'Mettre à jour Moodix vers la version ' + update.version : 'Mettre à jour Moodix',
-    );
-    const opener = $('settings-open');
-    opener.classList.toggle('has-update', state.updateAvailable);
-    const label = state.updateAvailable ? 'Paramètres · une mise à jour est disponible' : 'Paramètres';
-    opener.setAttribute('aria-label', label);
-    opener.title = label;
-    if (refresh)
-      $('live-status').textContent = state.updateAvailable
-        ? 'Mise à jour disponible.'
-        : update.error
-          ? 'Vérification impossible.'
-          : 'Aucune mise à jour trouvée.';
-  } catch {
-    // Offline: said under the version, quietly (nothing else changes).
-    box.dataset.state = state.updateAvailable ? 'available' : 'current';
-    say('Vérification impossible', 'Vérification impossible (hors ligne ?)');
-  } finally {
-    $('settings-update-check').disabled = false;
-  }
 }
 
 /**
@@ -2067,7 +1951,6 @@ async function checkComponents({ again = false } = {}) {
     // Versions read for an earlier opening are still true: they are shown all the same.
     const result = await (await api('components')).json(),
       rows = (state.components = Object.fromEntries(result.components.map(row => [row.id, row])));
-    if (!state.updateAvailable) $('settings-version').textContent = result.version;
     // (0.6.802) A line: its name, its version, its state in one word; the rest in the bubble of its name.
     // llama.cpp: « Localiser le mien » and « Mettre à jour » on its line.
     $('llama-version').textContent = rows.llama?.version || '';
@@ -3001,7 +2884,7 @@ function openSettings() {
   // (0.6.650) The amount of the month at the right of « Cloud », and the update of Moodix at the bottom left: looked
   // for at the launch, and again here when the last look is ten minutes old.
   void showCloudAmount();
-  if (Date.now() - (state.updatesChecked || 0) > 600000) void checkUpdates({ refresh: true });
+  state.miseAJour.ouverts();
   // (0.6.662) A llama.cpp more recent: a dot at the right of Application, its button on the line of the engines.
   void checkLlamaNews();
   // The bin of the history, read each time (0.6.103).
@@ -3105,12 +2988,8 @@ async function restartApplication({ confirmed = false } = {}) {
       throw Error('La conversation n’a pas été sauvegardée. L’application reste ouverte.');
     await historyWrite;
     $('settings').close();
-    $('update-title').textContent = 'Redémarrage';
-    $('update-dialog').dataset.mode = 'restart';
-    $('update-failure').hidden = true;
-    $('update-progress').hidden = false;
-    $('update-progress').textContent = 'Redémarrage de l’application…';
-    $('update-dialog').showModal();
+    // (22/12) La barre en bas à gauche le dit, comme pour une mise à jour.
+    state.miseAJour.redemarre(true);
     await api('relaunch', {
       always: true,
       session: compactSession(sessionOfPage()),
@@ -3125,9 +3004,9 @@ async function restartApplication({ confirmed = false } = {}) {
           await fetch('/api/bootstrap?brief=1', { cache: 'no-store', signal: AbortSignal.timeout(2000) })
         ).json();
         if (next?.token && next.token !== token) {
-          state.updateReload = true;
-          location.reload();
-          return;
+          // Ce qui a été écrit pendant ce temps.
+          await rendreLaSession(next.token, compactSession(sessionOfPage()), true).catch(() => {});
+          return rechargerApres();
         }
         same = next?.token === token;
       } catch {
@@ -3139,11 +3018,10 @@ async function restartApplication({ confirmed = false } = {}) {
     // next loading of the page took back an older conversation and its draft, « Application redémarrée.
     // Conversation restaurée. », for a restart that never was.
     if (same) await api('updates/session/clear', {}).catch(() => {});
-    throw Error('Redémarrage non confirmé. Si Moodix ne revient pas, relancez-le avec Lancer-Windows.cmd.');
+    throw Error('Moodix n’a pas redémarré. Fermez-le, puis rouvrez-le.');
   } catch (error) {
     state.closingApp = false;
-    $('update-dialog').close();
-    $('update-title').textContent = 'Mise à jour';
+    state.miseAJour.redemarre(false);
     notice(error.message);
   } finally {
     updateControls();
@@ -5855,6 +5733,8 @@ const studioUI = setupStudio({
   sayTip: element => helpTips.show(element),
   // (0.6.478) Drawn again: the window at the bottom right says its queue, and lies under its settings.
   onQueue: () => syncMiniature(),
+  // (22/12) Moodix va redémarrer pour une mise à jour : la suivante de la file attend son retour.
+  retenue: () => Boolean(state.miseAJour?.annoncee()),
   // (0.6.466) Its queue, kept in this tab with its identity (studio-queue.mjs): found again by this tab reloaded only.
   queueStorage: (() => {
     try {
@@ -6463,9 +6343,68 @@ $('api-remove').onclick = async () => {
   if (!item || (await state.remoteUI?.remove(item.id)) === false) return;
   if (!state.remoteUI?.editing?.()) settingsPages?.open?.('ai', '');
 };
-$('settings-update-install').onclick = installUpdate;
-// (0.6.651) The round button of the bottom left: Moodix looks for a version at once (16/11 removed it; 05/12 wants it).
-$('settings-update-check').onclick = () => void checkUpdates({ refresh: true });
+/**
+ * (22/12) La mise à jour (fenetre/mise-a-jour.mjs) : le bloc en bas à gauche des Paramètres, la barre en bas à gauche de la
+ * fenêtre, la notification avant de redémarrer. Ce que la page tient lui est donné ici.
+ */
+state.miseAJour = setupMiseAJour({
+  bloc: $('settings-update'),
+  api,
+  jeton: () => state.token,
+  installee: () => state.version,
+  suivant: async () =>
+    (await fetch('/api/bootstrap?brief=1', { cache: 'no-store', signal: AbortSignal.timeout(2000) })).json(),
+  // Une version plus récente est proposée, ou ne l'est plus : le point sur la roue, la ligne « Moodix » des moteurs.
+  trouvee: version => {
+    state.updateAvailable = Boolean(version);
+    state.updateVersion = version;
+    const nom = version ? 'Paramètres · une mise à jour est disponible' : 'Paramètres';
+    $('settings-open').classList.toggle('has-update', Boolean(version));
+    $('settings-open').setAttribute('aria-label', nom);
+    $('settings-open').title = nom;
+  },
+  // Ce que la page fait et que le serveur ne voit pas encore. Une file du Studio que l'annonce retient n'en est pas.
+  occupeIci: () =>
+    state.creating || (state.work && !(state.work.kind === 'studio' && state.studio?.fileTenue?.()))
+      ? 'creation'
+      : state.generating
+        ? 'reponse'
+        : state.preparing || state.loadingHistory || state.operation || state.resourceWorking || state.projectWorking || state.dictation?.busy()
+          ? 'travail'
+          : '',
+  figer: oui => {
+    state.updating = oui;
+    updateControls();
+    if (!oui) void refreshStatus();
+  },
+  enregistrer: async () => {
+    await settingsKept();
+    await state.studio?.bobine?.().garder?.();
+    const kept = await persistConversation();
+    await historyWrite;
+    return kept;
+  },
+  session: () => compactSession(sessionOfPage()),
+  rendre: rendreLaSession,
+  recharger: rechargerApres,
+  // La file du Studio repart d'elle-même : sur « Annuler », ou au retour (studio-queue.mjs).
+  annoncee: oui => oui || state.studio?.repartir?.(),
+  dire: mots => ($('live-status').textContent = mots),
+});
+/** La session telle qu'elle est à l'instant, donnée au serveur qui vient de prendre la suite. */
+function rendreLaSession(token, session, restarted = false) {
+  return fetch('/api/updates/session', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'X-Moodix-Tab': TAB },
+    body: JSON.stringify({ session, restarted }),
+  });
+}
+/** La page suivante vient à la place de celle-ci : ce qui attendait dans la file du Studio y repart tout seul. */
+function rechargerApres() {
+  state.studio?.fileSuivra?.();
+  state.updateReload = true;
+  location.reload();
+}
 /** « Libérer le GPU » (the thread, the Studio): the engine of the last generation lets the card go. */
 async function recoverGPU() {
   try {
@@ -6475,14 +6414,6 @@ async function recoverGPU() {
   }
   await refreshStatus();
 }
-// Nothing stops an update while it installs; failed, Échap or a click beside the panel closes it (56).
-$('update-dialog').addEventListener('cancel', event => {
-  if (!$('update-dialog').classList.contains('is-failed')) event.preventDefault();
-});
-$('update-dialog').addEventListener('click', event => {
-  if (event.target === $('update-dialog') && $('update-dialog').classList.contains('is-failed')) $('update-dialog').close();
-});
-$('update-retry').onclick = () => void installUpdate({ confirmed: true });
 $('shutdown-app').onclick = shutdownApplication;
 $('restart-app').onclick = restartApplication;
 // (0.6.800) No « Enregistrer »: nothing is submitted (Entrée in a field keeps that field, settings-autosave.mjs).
@@ -7663,8 +7594,7 @@ try {
   state.sousAgents.brancher(state.fil);
   state.version = initial.version || '';
   tabLine();
-  if (initial.version) $('settings-version').textContent = initial.version;
-  void checkUpdates();
+  void state.miseAJour.chercher();
   // The room and the watermark kept (Paramètres › Interface), on the page from the start.
   interfaceUI.load(initial.preferences?.room, initial.preferences?.watermark);
   state.saveHistory = initial.preferences?.saveHistory === true;
@@ -7687,7 +7617,14 @@ try {
   // (21/12) The tabs kept, read first; a page reloaded takes its conversation back (its tab open), else the open tab
   // kept is shown again.
   tabsUI.relire();
-  if (!(await retour.reprendre()) && !tabsUI.reprendre()) welcomeInLastProject();
+  // (22/12) Reprise d'une mise à jour ou de « Redémarrer » : elle est déjà là, avec son brouillon ; rouverte par son
+  // onglet, elle revenait à ses dernières lignes, et une nouvelle conversation perdait ce qui y était écrit.
+  if (!(await retour.reprendre()) && !state.reprise && !tabsUI.reprendre()) welcomeInLastProject();
+  // (22/12) Après une mise à jour ou « Redémarrer » : la vue, la place dans le fil, le Studio (sessionOfPage). Puis une
+  // mise à jour que cette page, rechargée, avait commencée ; et la file du Studio, une fois le Studio lu.
+  await reprendreLEndroit(state.endroit);
+  void state.miseAJour.reprendre();
+  void screensDone.then(() => state.studio?.repartir?.());
   if (initial.warning) notice(initial.warning);
   contextMeter.schedule();
   updateControls();

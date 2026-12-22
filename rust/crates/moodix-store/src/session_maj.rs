@@ -1,5 +1,6 @@
 //! La session gardée pour la page par une mise à jour ou « Redémarrer » (lib/update-session.mjs) : la conversation
-//! ouverte, son brouillon, ses images et ses vidéos jointes, la conversation mise de côté sans l'historique. Ce que
+//! ouverte, son brouillon, ses images et ses vidéos jointes, les conversations mises de côté sans l'historique, les
+//! brouillons des autres conversations, et l'endroit où l'utilisateur en était (`page`, que la page seule lit). Ce que
 //! la page envoie est normalisé (rien d'autre n'est gardé), écrit dans `update-session.json`, relu au lancement
 //! suivant, puis effacé par la page. Une copie illisible est mise de côté (`update-session.rejected.json`), jamais
 //! effacée : sans l'historique, c'est la seule copie de la conversation.
@@ -20,6 +21,8 @@ pub const FICHIER: &str = "update-session.json";
 pub const REFUSEE: &str = "update-session.rejected.json";
 /// La taille d'une session gardée, au plus (40 Mo).
 pub const TAILLE_MAX: usize = 40 * 1024 * 1024;
+/// Les conversations mises de côté, ou les autres brouillons, au plus.
+const AUTRES_MAX: usize = 100;
 
 fn probleme(code: Code) -> Probleme {
     Probleme::new(code)
@@ -123,6 +126,42 @@ fn videos(valeur: Option<&Value>) -> Vec<Value> {
         .collect()
 }
 
+/// Les images d'une saisie : leurs pixels ou leur fichier, leur nom, leur « #ref ».
+fn images_jointes(images: &[Value]) -> Result<Vec<Value>, Probleme> {
+    images
+        .iter()
+        .map(|item| {
+            let mut image = Map::new();
+            image.insert("name".into(), json!(texte(item.get("name"), 255)?));
+            image.extend(image_de(item.get("url"), item.get("file"))?);
+            if let Some(o) = item.as_object() {
+                image.extend(reference_d_image(o));
+            }
+            Ok(Value::Object(image))
+        })
+        .collect()
+}
+
+/// Le brouillon d'une autre conversation, ou de la nouvelle d'un projet (`conversationId` nul).
+fn brouillon(entree: &Value) -> Result<Value, Probleme> {
+    let conversation = entree.get("conversationId").unwrap_or(&Value::Null);
+    let images = entree
+        .get("images")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    if !(conversation.is_null() || conversation.as_str().is_some_and(est_uuid)) || images.len() > 64 {
+        return Err(probleme(Code::SessionMajInvalide));
+    }
+    Ok(json!({
+        "conversationId": conversation,
+        "projectId": projet(entree.get("projectId")).unwrap_or_else(|| "inbox".into()),
+        "prompt": texte(entree.get("prompt"), 100_000)?,
+        "images": images_jointes(&images)?,
+        "videos": videos(entree.get("videos")),
+    }))
+}
+
 fn message(entree: &Value) -> Result<Value, Probleme> {
     let Some(objet) = entree.as_object() else {
         return Err(probleme(Code::SessionMajMessage));
@@ -208,6 +247,13 @@ fn message(entree: &Value) -> Result<Value, Probleme> {
     if let Some(refaire) = crate::refaire::garde(objet) {
         sortie.insert(crate::refaire::CHAMP.into(), refaire);
     }
+    // Une création qui n'est pas allée au bout : ses réglages, et où elle en était.
+    if let Some(reprise) = crate::a_reprendre::garde(objet) {
+        sortie.insert(crate::a_reprendre::CHAMP.into(), reprise);
+    }
+    if let Some(part) = crate::a_reprendre::part(objet) {
+        sortie.insert(crate::a_reprendre::PART.into(), part);
+    }
     if let Some(origine) = crate::sous_agents::garde(objet) {
         sortie.insert(crate::sous_agents::CHAMP.into(), origine);
     }
@@ -270,17 +316,7 @@ pub fn normaliser(entree: &Value) -> Result<Value, Probleme> {
         "thinking".into(),
         json!(objet.get("thinking") == Some(&Value::Bool(true))),
     );
-    let mut lues = Vec::new();
-    for item in images {
-        let mut image = Map::new();
-        image.insert("name".into(), json!(texte(item.get("name"), 255)?));
-        image.extend(image_de(item.get("url"), item.get("file"))?);
-        if let Some(o) = item.as_object() {
-            image.extend(reference_d_image(o));
-        }
-        lues.push(Value::Object(image));
-    }
-    sortie.insert("images".into(), Value::Array(lues));
+    sortie.insert("images".into(), Value::Array(images_jointes(images)?));
     sortie.insert("videos".into(), Value::Array(videos(objet.get("videos"))));
     let normalises = messages.iter().map(message).collect::<Result<Vec<_>, _>>()?;
     if queue && let Some(a) = archive.as_mut() {
@@ -308,25 +344,48 @@ pub fn normaliser(entree: &Value) -> Result<Value, Probleme> {
     if let Some(projet) = projet(objet.get("projectId")) {
         sortie.insert("projectId".into(), json!(projet));
     }
-    match objet.get("aside") {
-        None | Some(Value::Null) => {}
-        Some(Value::Object(cote)) if cote.get("conversationId").is_some_and(|c| !c.is_null() && c != "") => {
-            let mut garde = cote.clone();
-            garde.remove("revision");
-            let projet_cote = projet(garde.get("projectId")).unwrap_or_else(|| "inbox".into());
-            garde.insert("aside".into(), Value::Null);
-            let mut lu = normaliser(&Value::Object(garde))?;
-            if let Some(o) = lu.as_object_mut() {
-                o.insert("projectId".into(), json!(projet_cote));
+    // (`aside`, une seule : la session d'un Moodix d'avant, relue par celui-ci.)
+    if let Some(cote) = objet.get("aside").filter(|cote| !cote.is_null()) {
+        sortie.insert("aside".into(), mise_de_cote(cote)?);
+    }
+    for (cle, lire) in [
+        ("asides", mise_de_cote as fn(&Value) -> Result<Value, Probleme>),
+        ("brouillons", brouillon),
+    ] {
+        match objet.get(cle) {
+            None | Some(Value::Null) => {}
+            Some(Value::Array(liste)) if liste.len() <= AUTRES_MAX => {
+                sortie.insert(
+                    cle.into(),
+                    liste.iter().map(lire).collect::<Result<Vec<_>, _>>()?.into(),
+                );
             }
-            sortie.insert("aside".into(), lu);
+            Some(_) => return Err(invalide()),
         }
-        Some(_) => return Err(invalide()),
+    }
+    if let Some(page @ Value::Object(_)) = objet.get("page") {
+        sortie.insert("page".into(), page.clone());
     }
     Ok(Value::Object(sortie))
 }
 
-/// `compactSession` (public/update-ui.mjs) : la fin de l'archive seulement, quand son début est la conversation.
+/// Une conversation mise de côté : une session comme l'autre, dans son projet, sans rien à côté d'elle.
+fn mise_de_cote(cote: &Value) -> Result<Value, Probleme> {
+    let mut garde = cote
+        .as_object()
+        .filter(|cote| cote.get("conversationId").is_some_and(|c| !c.is_null() && c != ""))
+        .cloned()
+        .ok_or_else(|| probleme(Code::SessionMajInvalide))?;
+    for cle in ["revision", "aside", "asides", "brouillons", "page"] {
+        garde.remove(cle);
+    }
+    let son_projet = projet(garde.get("projectId")).unwrap_or_else(|| "inbox".into());
+    let mut lu = normaliser(&Value::Object(garde))?;
+    lu["projectId"] = json!(son_projet);
+    Ok(lu)
+}
+
+/// `compactSession` (public/fenetre/reprise.mjs) : la fin de l'archive seulement, quand son début est la conversation.
 pub fn compacter(mut session: Value) -> Value {
     let messages = session["messages"].as_array().cloned().unwrap_or_default();
     let Some(instantane) = session.get("archiveSnapshot").and_then(Value::as_object) else {
@@ -344,6 +403,20 @@ pub fn compacter(mut session: Value) -> Value {
     session
 }
 
+/// Un fichier qui vient d'être écrit peut être tenu un instant par un autre programme (un antivirus) : redemandé, il n'est
+/// jamais pris pour une copie illisible, mise de côté.
+fn patiemment<T>(lire: impl Fn() -> io::Result<T>) -> io::Result<T> {
+    for essai in 1..moodix_core::fichiers::ESSAIS_DONNEES {
+        match lire() {
+            Err(erreur) if moodix_core::fichiers::refus_passager(&erreur) => {
+                std::thread::sleep(std::time::Duration::from_millis(u64::from(essai) * 20));
+            }
+            autre => return autre,
+        }
+    }
+    lire()
+}
+
 /// La session gardée, relue (`readUpdateSession`) ; rien s'il n'y en a pas.
 pub fn lire(donnees: &Path) -> Result<Option<Value>, Probleme> {
     let chemin = donnees.join(FICHIER);
@@ -352,11 +425,11 @@ pub fn lire(donnees: &Path) -> Result<Option<Value>, Probleme> {
         Err(erreur) if erreur.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(erreur) => return Err(Probleme::interne(erreur)),
     };
-    let unique = moodix_core::fichiers::nombre_de_noms(&chemin).is_ok_and(|n| n == 1);
+    let unique = patiemment(|| moodix_core::fichiers::nombre_de_noms(&chemin)).map_err(Probleme::interne)? == 1;
     if !info.is_file() || info.file_type().is_symlink() || !unique || info.len() > TAILLE_MAX as u64 {
         return Err(probleme(Code::SessionMajCopieInvalide));
     }
-    let octets = fs::read(&chemin).map_err(Probleme::interne)?;
+    let octets = patiemment(|| fs::read(&chemin)).map_err(Probleme::interne)?;
     let gardee: Value = serde_json::from_slice(&octets).map_err(|_| probleme(Code::SessionMajCopieInvalide))?;
     let mut lue = normaliser(&gardee)?;
     if let Some(o) = lue.as_object_mut() {
@@ -451,6 +524,39 @@ mod essais {
     }
 
     #[test]
+    fn les_autres_brouillons_et_l_endroit_ou_on_en_etait_reviennent() {
+        let entree = json!({
+            "conversationId": ID, "prompt": "ici", "title": "", "images": [], "messages": [],
+            "brouillons": [
+                { "conversationId": "123e4567-e89b-42d3-a456-426614174001", "projectId": "phare", "prompt": "ailleurs",
+                  "images": [{ "name": "a.png", "url": "data:image/png;base64,AAAA", "intrus": 1 }],
+                  "videos": [{ "id": ID, "label": "#ref3", "name": "v.mp4" }] },
+                { "conversationId": null, "projectId": "inbox", "prompt": "une nouvelle" }
+            ],
+            "asides": [{ "conversationId": "123e4567-e89b-42d3-a456-426614174002", "projectId": "phare", "prompt": "",
+                         "title": "De côté", "images": [], "messages": [{ "role": "user", "content": "a" }], "revision": 3 }],
+            "page": { "vue": "studio", "studio": { "mode": "video" } },
+        });
+        let lue = normaliser(&entree).unwrap();
+        assert_eq!(
+            lue["brouillons"][0],
+            json!({ "conversationId": "123e4567-e89b-42d3-a456-426614174001", "projectId": "phare", "prompt": "ailleurs",
+                    "images": [{ "name": "a.png", "url": "data:image/png;base64,AAAA" }],
+                    "videos": [{ "id": ID, "label": "#ref3", "name": "v.mp4" }] })
+        );
+        assert_eq!(lue["brouillons"][1]["prompt"], "une nouvelle");
+        assert_eq!(lue["asides"][0]["title"], "De côté");
+        assert_eq!(lue["asides"][0]["projectId"], "phare");
+        assert!(lue["asides"][0].get("revision").is_none());
+        assert_eq!(lue["page"], entree["page"]);
+        // Relue au retour, elle est la même.
+        assert_eq!(normaliser(&lue).unwrap(), lue);
+        let mut mauvaise = entree;
+        mauvaise["brouillons"][0]["conversationId"] = json!("../ailleurs");
+        assert_eq!(normaliser(&mauvaise).unwrap_err().code, Code::SessionMajInvalide);
+    }
+
+    #[test]
     fn une_session_douteuse_est_refusee_avec_sa_phrase() {
         let base = json!({ "conversationId": null, "prompt": "", "title": "", "images": [], "messages": [] });
         assert!(normaliser(&base).is_ok());
@@ -477,6 +583,27 @@ mod essais {
         let relue = normaliser(&compacte).unwrap();
         assert_eq!(relue["archiveSnapshot"]["messages"].as_array().unwrap().len(), 2);
         assert!(relue["archiveSnapshot"].get("tail").is_none());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn une_copie_tenue_un_instant_par_un_autre_programme_est_attendue() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let ici = tempfile::tempdir().unwrap();
+        let session = json!({ "conversationId": ID, "prompt": "gardé", "title": "", "images": [], "messages": [] });
+        ecrire(ici.path(), &normaliser(&session).unwrap()).unwrap();
+        let tenu = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(ici.path().join(FICHIER))
+            .unwrap();
+        let lacher = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            drop(tenu);
+        });
+        assert_eq!(gardee(ici.path()).unwrap()["prompt"], "gardé");
+        assert!(!ici.path().join(REFUSEE).exists());
+        lacher.join().unwrap();
     }
 
     #[test]

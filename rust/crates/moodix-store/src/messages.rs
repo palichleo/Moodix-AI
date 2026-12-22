@@ -264,6 +264,13 @@ fn un_message(message: &Value, image: &mut Image<'_>) -> Result<Value, Probleme>
     if let Some(refaire) = crate::refaire::garde(message) {
         forme.insert(crate::refaire::CHAMP.into(), refaire);
     }
+    // Une création qui n'est pas allée au bout : ses réglages, et où elle en était.
+    if let Some(reprise) = crate::a_reprendre::garde(message) {
+        forme.insert(crate::a_reprendre::CHAMP.into(), reprise);
+    }
+    if let Some(part) = crate::a_reprendre::part(message) {
+        forme.insert(crate::a_reprendre::PART.into(), part);
+    }
     // Déposé au nom d'un sous-agent : de qui il vient.
     if let Some(origine) = crate::sous_agents::garde(message) {
         forme.insert(crate::sous_agents::CHAMP.into(), origine);

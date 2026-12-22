@@ -543,6 +543,8 @@ export function setupStudio({
   waitForModel,
   blocked,
   onChange,
+  // (22/12) Moodix va redémarrer pour une mise à jour : rien de la file ne part plus, jusqu'à « Annuler » ou au retour.
+  retenue = () => false,
   // Called with the conversation whose creations were read again.
   onRuns = () => {},
   // The conversation the page shows: its id, or null before its first message or creation. The
@@ -738,6 +740,8 @@ export function setupStudio({
   // (`cardWait`: what stops the wait between two of them, freeAgain.)
   let chaining = false,
     cardWait = null,
+    // (22/12) Entre deux essais, l'annonce d'une mise à jour retient le suivant (`retenue`).
+    tenue = false,
     // (0.6.478) The window at the bottom right is to be told the queue once this drawing is over (render).
     queueTold = false;
   /** Whether the Studio holds a work: a take being made, a proposal waiting, a character checked. */
@@ -5371,7 +5375,7 @@ export function setupStudio({
    */
   function goOn(stopped = false) {
     const next = working || chaining || settling ? null : queue.next();
-    if (!next) return;
+    if (!next || (retenue() && !stopped)) return;
     if (stopped) {
       queue.pause('stopped');
       return render();
@@ -6398,9 +6402,11 @@ export function setupStudio({
           if (job && !['done', 'error', 'cancelled'].includes(job.state)) continue;
           card = cardWait.card = false;
         }
-        if (!blocked(true)) return '';
+        tenue = retenue();
+        if (!tenue && !blocked(true)) return '';
       }
     } finally {
+      tenue = false;
       cardWait = null;
     }
   }
@@ -11725,7 +11731,8 @@ export function setupStudio({
      * Whether the queue holds the page: requests wait for their turn, or the next one is about to go (between two of
      * them no take is made for a second, and a message would take the card from it). Paused, it holds nothing.
      */
-    queueHolds: () => chaining || queueLeft() > 0,
+    // (22/12) Pas quand l'annonce d'une mise à jour la retient : un message du Chat l'attendrait, et elle l'attendrait.
+    queueHolds: () => !retenue() && (chaining || queueLeft() > 0),
     /** Why a message of the Chat waits for the queue, in the user's words; '' when no request waits. */
     queueReason: () => {
       const left = queueLeft();
@@ -11736,6 +11743,30 @@ export function setupStudio({
     queueWaits: () => {
       const running = queue.running();
       return queue.waits() + (running && running.at < running.tries ? running.tries - running.at : 0);
+    },
+    /** (22/12) Une mise à jour : plus rien ne se crée ici, la suite attend le retour de Moodix (elle, ou `repartir`). */
+    fileTenue: () => !working && (!chaining || tenue),
+    fileSuivra: () => queue.suivra(),
+    repartir: () => goOn(),
+    /** (22/12) Ce que Moodix redémarré remettra (`reprendre`) : le Studio de chaque conversation, tel qu'il est. */
+    garder() {
+      // Une prise regardée pour ce qui l'a faite : le Studio d'avant, pas celui de cette prise.
+      const { mode: ici, drafts: siens } = looked ?? { mode, drafts },
+        laisses = [...leftDrafts];
+      if (draftsKey !== null) laisses.push([draftsKey, { mode: ici, drafts: siens, newest: lastSeen.get(draftsKey) ?? null }]);
+      // L'adresse d'un fichier de cette page ne mène nulle part dans la suivante.
+      return { laisses: JSON.parse(JSON.stringify(laisses, (_, valeur) => (typeof valeur === 'string' && valeur.startsWith('blob:') ? '' : valeur))) };
+    },
+    reprendre(garde) {
+      for (const [cle, laisse] of garde?.laisses ?? []) leftDrafts.set(cle, laisse);
+      const ici = leftDrafts.get(draftKey());
+      if (!ici) return;
+      leftDrafts.delete(draftKey());
+      for (const item of MODES) Object.assign(drafts[item.id], ici.drafts?.[item.id]);
+      mode = ici.mode ?? mode;
+      draftsKey = draftKey();
+      lastSeen.set(draftsKey, ici.newest ?? null);
+      if (info) render();
     },
     /** A conversation deleted (`id`; null, all of them): what it had to make goes with it. */
     forgetQueue: id => {

@@ -219,8 +219,19 @@
       },
       "expandPrompt": {
         "policy": "fixed",
-        "value": false
+        "value": true
       }
+    },
+    "promptExpansion": {
+      "template": "Rewrite the following image request as one detailed English prompt for the Krea 2 image model. Keep every subject, object, text, style and constraint that is asked for, and only add fitting concrete details: composition, framing, lighting, colors, materials, setting and atmosphere. Answer with the prompt paragraph only, without title, list or commentary.\n\nRequest: {{prompt}}",
+      "maxTokens": 320,
+      "temperature": 0.5,
+      "topK": 64,
+      "topP": 0.95,
+      "minP": 0.05,
+      "repetitionPenalty": 1.05,
+      "seed": 0,
+      "suffix": ""
     },
     "loras": [],
     "references": [

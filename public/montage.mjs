@@ -5965,6 +5965,8 @@ export function setupMontage({
     hush() {
       stop();
     },
+    /** (22/12) Moodix va redémarrer : ce qui n'est pas encore gardé l'est, sans rien quitter. */
+    garder: () => keep(),
     /** (0.6.600) The take being made by the page began, went on (its picture), or ended: the Prises say it. */
     comingChanged() {
       if (!root || !live.grid?.isConnected || !live.sheet || (sought ?? '').trim()) return;

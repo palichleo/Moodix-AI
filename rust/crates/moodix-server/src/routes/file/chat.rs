@@ -6,15 +6,16 @@ use moodix_agent::creation as mots;
 use moodix_agent::serie;
 use moodix_boucle::creations::{Accord, Confiee};
 use moodix_core::{Code, Probleme};
+use moodix_store::a_reprendre::Reprise;
 use moodix_store::file_creations::{self, EtatDeLigne, Ligne};
 use moodix_store::refaire::Resultat;
 use moodix_store::traces::{Lieu, Trace};
 use serde_json::{Value, json};
 
 use super::billets::Billet;
-use super::dit;
+use super::{dit, ligne_neuve};
 use crate::etat::Etat;
-use crate::routes::traces;
+use crate::routes::{a_reprendre, traces};
 
 const CHAT: &str = "chat";
 
@@ -83,27 +84,7 @@ pub(super) async fn proposer(etat: &Etat, ligne: &Ligne, mut confiee: Confiee) -
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
-    let rang = messages
-        .iter()
-        .position(|m| {
-            m.get("tool_calls")
-                .and_then(Value::as_array)
-                .is_some_and(|appels| appels.iter().any(|a| a.get("id") == appel.get("id")))
-        })
-        .unwrap_or(messages.len());
-    let refaite = etat
-        .createur
-        .proposer(
-            &[appel],
-            moodix_create::demande::Contexte {
-                conversation: ligne.conversation.clone(),
-                tour: uuid::Uuid::new_v4().to_string(),
-                messages: moodix_agent::transcription::messages_de_la_page(&messages[..rang], None, false, ""),
-                gardes: !confiee.gardee,
-                ..moodix_create::demande::Contexte::default()
-            },
-        )
-        .await?;
+    let refaite = a_reprendre::proposer(etat, &ligne.conversation, &messages, appel, !confiee.gardee).await?;
     let (refaite, entiere) = etat.createur.reprendre_les_modifs(refaite, &confiee.demande).await;
     if !entiere {
         let _ = etat.createur.arreter(Some(&dit(&refaite, "requestId")), None);
@@ -119,6 +100,109 @@ pub(super) async fn proposer(etat: &Etat, ligne: &Ligne, mut confiee: Confiee) -
     etat.createur.garder_pour_la_file(&confiee.accord.proposition);
     redemander(etat, &ligne.id, &confiee).await?;
     Ok(confiee)
+}
+
+/// Une création refusée, arrêtée ou ratée que l'utilisateur relance de sa carte revenue (`a_reprendre.rs`), avec ce que sa
+/// série avait déjà. La conversation dit aussitôt qu'elle attend.
+pub(super) async fn reprendre(
+    etat: &Etat,
+    (id, jeton): (&str, &str),
+    (conversation, projet): (String, String),
+) -> Result<Ligne, Probleme> {
+    let demande = etat.createur.laisser_du_chat(id, jeton, &conversation)?;
+    let appel = demande
+        .pointer("/call/id")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let verbe = demande.pointer("/call/function/name").and_then(Value::as_str);
+    let contenus: Vec<String> = etat
+        .createur
+        .prises_de_l_appel_rangees(&conversation, &appel)
+        .await
+        .into_iter()
+        .map(|fiche| mots::contenu_de_prise(&Value::Object(fiche), verbe, false, ""))
+        .collect();
+    let billet = Billet::de(&demande, &conversation, &projet);
+    let confiee = Confiee {
+        accord: Accord {
+            proposition: id.into(),
+            permission: Some("once".into()),
+            jeton: Some(jeton.into()),
+            ..Accord::default()
+        },
+        total: contenus.len() + en_serie(&demande),
+        contenus,
+        demande,
+        ..Confiee::default()
+    };
+    let ligne = Ligne {
+        media: billet.media,
+        modele: billet.modele,
+        prompt: billet.prompt,
+        demande: garde(&confiee)?,
+        ..ligne_neuve(conversation, projet, Lieu::Studio)
+    };
+    let gardee = ligne.clone();
+    let rangee = etat
+        .base
+        .faire(move |connexion| {
+            // Son échec, resté dans la file : elle le remplace.
+            for ancienne in file_creations::toutes(connexion)? {
+                if ancienne.etat == EtatDeLigne::Echec && de(&ancienne).is_some_and(|c| id_d_appel(&c) == appel) {
+                    file_creations::retirer(connexion, &ancienne.id)?;
+                }
+            }
+            file_creations::ajouter(connexion, vec![gardee])
+        })
+        .await;
+    if let Err(probleme) = rangee {
+        etat.createur.reprendre_a_la_file(id);
+        return Err(probleme);
+    }
+    let contenu = if confiee.contenus.is_empty() {
+        mots::en_file()
+    } else {
+        let (faites, total) = (confiee.contenus.len(), confiee.total);
+        serie::contenu_de_serie(
+            &confiee.contenus,
+            total,
+            &serie::interrompue_dit(faites, total, est_une_video(&confiee)),
+        )
+    };
+    let reprise = reprise_de(&confiee, false);
+    repondre(
+        etat,
+        &ligne,
+        &confiee,
+        Resultat {
+            reprise,
+            ..contenu.into()
+        },
+    )
+    .await;
+    Ok(ligne)
+}
+
+/// Combien de créations cette proposition fait, elle comprise.
+fn en_serie(demande: &Value) -> usize {
+    let total = demande.pointer("/series/total").and_then(Value::as_u64);
+    total.map_or(1, |total| total as usize)
+}
+
+fn total_de(confiee: &Confiee) -> usize {
+    if confiee.total > 0 {
+        confiee.total
+    } else {
+        en_serie(&confiee.demande).max(confiee.contenus.len())
+    }
+}
+
+/// De quoi reprendre ce qui manque. `faite` : sa dernière proposition l'est (son résultat est déjà dans `contenus`).
+fn reprise_de(confiee: &Confiee, faite: bool) -> Option<Reprise> {
+    let (faites, total) = (confiee.contenus.len(), total_de(confiee));
+    let reprise = Reprise::de(&confiee.demande, faite).dans(faites, total);
+    (faites < total).then_some(reprise)
 }
 
 async fn redemander(etat: &Etat, id: &str, confiee: &Confiee) -> Result<(), Probleme> {
@@ -158,13 +242,28 @@ pub(super) async fn finir(etat: &Etat, ligne: &Ligne, fin: &Value, fiche: Option
     };
     // La mémoire de la carte n'a pas suffi : la conversation garde la taille plus petite à proposer.
     let refaire = fin.get("refaire").filter(|r| fiche.is_none() && r.is_object()).cloned();
-    confiee.contenus.push(contenu);
+    let part = fin.get("part").and_then(Value::as_f64);
     let serie = confiee.demande.get("series").cloned().unwrap_or(Value::Null);
-    let total = serie.get("total").and_then(Value::as_u64).unwrap_or(1) as usize;
+    let total = total_de(&confiee);
+    let mut reprise = if fiche.is_some() {
+        None
+    } else {
+        reprise_de(&confiee, false)
+    };
     if total <= 1 {
-        let contenu = confiee.contenus.pop().unwrap_or_default();
-        repondre(etat, ligne, &confiee, Resultat { contenu, refaire }).await;
+        let resultat = Resultat {
+            contenu,
+            refaire,
+            reprise,
+            part,
+            ..Resultat::default()
+        };
+        repondre(etat, ligne, &confiee, resultat).await;
         return Ok(false);
+    }
+    confiee.contenus.push(contenu);
+    if fiche.is_some() {
+        reprise = reprise_de(&confiee, true);
     }
     let faites = confiee.contenus.len();
     let video = est_une_video(&confiee);
@@ -195,8 +294,14 @@ pub(super) async fn finir(etat: &Etat, ligne: &Ligne, fin: &Value, fiche: Option
         ),
         Err(probleme) => (serie::arretee_a(faites + 1, &probleme.texte(), video), false),
     };
-    let contenu = serie::contenu_de_serie(&confiee.contenus, total, &arret);
-    repondre(etat, ligne, &confiee, Resultat { contenu, refaire }).await;
+    let resultat = Resultat {
+        contenu: serie::contenu_de_serie(&confiee.contenus, total, &arret),
+        refaire,
+        reprise,
+        part,
+        ..Resultat::default()
+    };
+    repondre(etat, ligne, &confiee, resultat).await;
     if !encore {
         let createur = etat.createur.clone();
         tokio::spawn(async move { createur.finir_serie(&numero).await });
@@ -211,7 +316,21 @@ fn erreur_vide(fin: &Value) -> bool {
 /// Elle n'a pas pu partir : la conversation le dit, la file la garde avec sa raison.
 pub(super) async fn echouee(etat: &Etat, ligne: &Ligne, raison: &str) {
     if let Some(confiee) = de(ligne) {
-        repondre(etat, ligne, &confiee, mots::echouee_avant(raison).into()).await;
+        let contenu = if confiee.contenus.is_empty() {
+            mots::echouee_avant(raison)
+        } else {
+            let (faites, total) = (confiee.contenus.len(), total_de(&confiee));
+            serie::contenu_de_serie(
+                &confiee.contenus,
+                total,
+                &serie::arretee_a(faites + 1, raison, est_une_video(&confiee)),
+            )
+        };
+        let resultat = Resultat {
+            reprise: reprise_de(&confiee, false),
+            ..contenu.into()
+        };
+        repondre(etat, ligne, &confiee, resultat).await;
     }
 }
 
@@ -226,25 +345,24 @@ pub(super) async fn retiree(etat: &Etat, ligne: &Ligne) {
     let contenu = if confiee.contenus.is_empty() {
         mots::refusee(true)
     } else {
-        let total = confiee.demande.pointer("/series/total").and_then(Value::as_u64);
-        let faites = confiee.contenus.len();
-        let total = total.map_or(faites, |total| total as usize);
+        let (faites, total) = (confiee.contenus.len(), total_de(&confiee));
         serie::contenu_de_serie(
             &confiee.contenus,
             total,
             &serie::arretee_dit(faites, total, est_une_video(&confiee)),
         )
     };
-    repondre(etat, ligne, &confiee, contenu.into()).await;
+    let resultat = Resultat {
+        reprise: reprise_de(&confiee, false),
+        ..contenu.into()
+    };
+    repondre(etat, ligne, &confiee, resultat).await;
 }
 
-async fn repondre(etat: &Etat, ligne: &Ligne, confiee: &Confiee, resultat: Resultat) {
-    let Resultat { contenu, refaire } = resultat;
-    let contenu = if confiee.studio && !confiee.gardee {
-        mots::resultat_studio(&contenu)
-    } else {
-        contenu
-    };
+async fn repondre(etat: &Etat, ligne: &Ligne, confiee: &Confiee, mut resultat: Resultat) {
+    if confiee.studio && !confiee.gardee {
+        resultat.contenu = mots::resultat_studio(&resultat.contenu);
+    }
     let trace = Trace {
         id: 0,
         conversation: ligne.conversation.clone(),
@@ -256,8 +374,8 @@ async fn repondre(etat: &Etat, ligne: &Ligne, confiee: &Confiee, resultat: Resul
         appel: appel(confiee),
         du_chat: true,
     };
-    let contenu = mots::avec_question(&contenu, &dit(&confiee.demande, "question"));
-    if let Err(probleme) = traces::repondre_au_chat(etat, trace, Resultat { contenu, refaire }).await {
+    resultat.contenu = mots::avec_question(&resultat.contenu, &dit(&confiee.demande, "question"));
+    if let Err(probleme) = traces::repondre_au_chat(etat, trace, resultat).await {
         tracing::warn!("résultat d’une création du Chat non gardé : {probleme}");
     }
 }

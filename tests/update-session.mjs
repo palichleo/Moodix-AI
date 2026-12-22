@@ -8,7 +8,7 @@ test('the page goes on when the conversation of before cannot be taken back, and
     from = source.indexOf('async function restoreUpdate()'),
     body = source.slice(from, source.indexOf('/**', from));
   const page = routes => {
-    const seen = { notices: [], calls: [], restored: [], band: 0, live: { textContent: '' } };
+    const seen = { notices: [], calls: [], restored: [], revenues: [], band: 0, live: { textContent: '' } };
     const context = {
       api: async route => {
         seen.calls.push(route);
@@ -18,7 +18,8 @@ test('the page goes on when the conversation of before cannot be taken back, and
       restoreAside: aside => seen.restored.push('aside ' + aside.prompt),
       restoreSession: saved => seen.restored.push('session ' + saved.prompt),
       notice: text => seen.notices.push(text),
-      returnBand: () => seen.band++,
+      brouillonsDeRetour: brouillons => brouillons,
+      state: { miseAJour: { installeeDite: () => seen.band++, revenue: raison => seen.revenues.push(raison) } },
       $: () => seen.live,
     };
     runInNewContext(body, context);
@@ -55,7 +56,11 @@ test('the page goes on when the conversation of before cannot be taken back, and
     'updates/install': { state: 'rolled-back', error: 'La version précédente a été restaurée.' },
   });
   await back.restore();
-  assert.deepEqual([back.seen.band, back.seen.notices], [0, ['La version précédente a été restaurée.']]);
+  assert.deepEqual([back.seen.band, back.seen.revenues], [0, ['La version précédente a été restaurée.']]);
+  // (22/12) Sans l'historique, toutes celles mises de côté reviennent (`aside` : la session d'un Moodix d'avant).
+  const several = page({ 'updates/session': { prompt: 'ici', asides: [{ prompt: 'une' }, { prompt: 'deux' }], restarted: true }, 'updates/session/clear': {} });
+  await several.restore();
+  assert.deepEqual(several.seen.restored, ['aside une', 'aside deux', 'session ici']);
 });
 
 test('a restart that never happened gives up the copy it kept for the page (0.6.357)', async () => {
@@ -64,11 +69,11 @@ test('a restart that never happened gives up the copy it kept for the page (0.6.
     body = source.slice(from, source.indexOf('\n}\n', from) + 3);
   // `answers`: what /api/bootstrap says at each look (a token, or nothing: no instance answers then).
   const page = answers => {
-    const seen = { calls: [], notices: [], reloaded: 0, looks: 0 },
+    const seen = { calls: [], notices: [], barre: [], rendues: [], reloaded: 0, looks: 0 },
       node = { textContent: '', hidden: false, dataset: {}, disabled: false, close() {}, showModal() {} };
     let now = 0;
     const context = {
-      state: { token: 'jeton-a', closingApp: false },
+      state: { token: 'jeton-a', closingApp: false, miseAJour: { redemarre: oui => seen.barre.push(oui) } },
       $: () => node,
       // (0.6.800) What the settings hold in hand is kept before the restart: nothing here.
       settingsKept: async () => {},
@@ -82,7 +87,8 @@ test('a restart that never happened gives up the copy it kept for the page (0.6.
         return { json: async () => ({}) };
       },
       notice: text => seen.notices.push(text),
-      location: { reload: () => seen.reloaded++ },
+      rendreLaSession: async (token, session, restarted) => seen.rendues.push([token, session.prompt, restarted]),
+      rechargerApres: () => seen.reloaded++,
       // Each wait of the page is 30 s of its clock: four looks before its two minutes are over.
       setTimeout: done => {
         now += 30000;
@@ -105,14 +111,17 @@ test('a restart that never happened gives up the copy it kept for the page (0.6.
   await stayed.restart();
   assert.deepEqual(stayed.seen.calls, ['relaunch', 'updates/session/clear']);
   assert.deepEqual([stayed.seen.reloaded, stayed.seen.notices.length], [0, 1]);
-  assert.match(stayed.seen.notices[0], /^Redémarrage non confirmé/);
+  assert.match(stayed.seen.notices[0], /^Moodix n’a pas redémarré/);
+  assert.deepEqual(stayed.seen.barre, [true, false]);
   // It left and nothing came back: no instance to ask, and its copy is what the next one gives the page.
   const gone = page(['jeton-a', null]);
   await gone.restart();
   assert.deepEqual(gone.seen.calls, ['relaunch']);
-  assert.match(gone.seen.notices[0], /^Redémarrage non confirmé/);
+  assert.match(gone.seen.notices[0], /^Moodix n’a pas redémarré/);
   // Started again: the page loads again from the new instance, which holds the copy.
   const back = page(['jeton-a', null, 'jeton-b']);
   await back.restart();
   assert.deepEqual([back.seen.calls, back.seen.reloaded, back.seen.notices], [['relaunch'], 1, []]);
+  // (22/12) Ce qui a été écrit pendant ce temps lui est donné.
+  assert.deepEqual(back.seen.rendues, [['jeton-b', 'brouillon', true]]);
 });

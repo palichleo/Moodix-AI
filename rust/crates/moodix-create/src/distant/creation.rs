@@ -132,6 +132,8 @@ pub struct Proposition {
     pub notes: Vec<String>,
     /// Celles qui disent un format ou une durée pas faits : elles partent quand l'utilisateur les change.
     pub ecarts: Vec<String>,
+    /// Ce que l'utilisateur a changé sur sa carte, dans l'ordre.
+    pub modifs: Vec<Value>,
 }
 
 /// Ce qu'on demande d'une proposition.
@@ -639,6 +641,7 @@ impl Distant {
             jeton: uuid::Uuid::new_v4().to_string(),
             notes,
             ecarts: dits,
+            modifs: Vec::new(),
         };
         let vue = vue_de(&requete_id, &proposition, Some(entree));
         let mut etat = tenir(&self.etat);
@@ -699,10 +702,28 @@ impl Distant {
         }
         revu.empreinte = revu.empreinte();
         proposition.nuage = revu;
+        proposition.modifs.push(Value::Object(changements.clone()));
+        if proposition.modifs.len() > crate::revision::MODIFS_MAX {
+            proposition.modifs.remove(0);
+        }
         proposition.jeton = uuid::Uuid::new_v4().to_string();
         proposition.nuage.accord = uuid::Uuid::new_v4().to_string();
         proposition.cree = Instant::now();
         Some(Ok(vue_de(requete, proposition, None)))
+    }
+
+    /// Une proposition refaite de son appel reprend ce que l'utilisateur avait changé sur la carte d'`avant` ; faux : l'un
+    /// d'eux ne se fait plus, elle est rendue telle qu'avant lui.
+    pub fn reprendre_les_modifs(&self, mut refaite: Value, avant: &Value) -> (Value, bool) {
+        let id = chaine(refaite.get("requestId"));
+        for modif in avant.get("modifs").and_then(Value::as_array).into_iter().flatten() {
+            let modif = modif.as_object().cloned().unwrap_or_default();
+            match self.reviser(&id, &modif) {
+                Some(Ok(revue)) => refaite = revue,
+                Some(Err(_)) | None => return (refaite, false),
+            }
+        }
+        (refaite, true)
     }
 
     /// La création cloud en cours ou la dernière, comme la page la suit.
@@ -1677,6 +1698,9 @@ pub fn vue_de(requete: &str, proposition: &Proposition, entree: Option<&Entree>)
         );
     }
     vue.insert("cloud".into(), Value::Object(cloud));
+    if !proposition.modifs.is_empty() {
+        vue.insert("modifs".into(), json!(proposition.modifs));
+    }
     vue.insert("cadre".into(), choix::cadre(nuage));
     vue.insert("choix".into(), choix::choix(nuage, &proposition.modele));
     Value::Object(vue)

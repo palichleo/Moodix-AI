@@ -1013,6 +1013,46 @@ async fn refaire_une_video_guidee_garde_sa_camera() {
     assert_eq!(refus.code, moodix_core::Code::RefaireMaquette);
 }
 
+/// Ce que le Studio demande est enrichi ; ce que Moodix AI a écrit ne l'est pas, ni sur sa carte modifiée, ni refait.
+#[tokio::test]
+async fn un_prompt_ecrit_par_moodix_ai_n_est_pas_enrichi_une_seconde_fois() {
+    let dossier = moodix_essais::dossier().unwrap();
+    let banc = banc_dans(dossier.path());
+    let enrichi = |proposee: &Value| proposee["plan"]["parameters"]["expandPrompt"].clone();
+    for a_la_main in [true, false] {
+        let proposee = banc
+            .createur
+            .proposer(
+                &[appel(
+                    "create_image",
+                    json!({ "prompt": "Un phare la nuit", "workflow": workflow_de("krea2") }),
+                )],
+                Contexte {
+                    a_la_main,
+                    ..self::a_la_main()
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(enrichi(&proposee), json!(a_la_main));
+        let revue = banc
+            .createur
+            .reviser(&json!({
+                "requestId": proposee["requestId"], "approvalToken": proposee["approvalToken"], "edits": { "width": 768 },
+            }))
+            .await
+            .unwrap();
+        assert_eq!(enrichi(&revue), json!(a_la_main));
+        banc.createur.accepter(accepter(&revue, "")).await.unwrap();
+        let fini = attendre(&banc).await;
+        assert_eq!(fini["state"], "done", "{fini}");
+        assert_eq!(fini["record"]["parameters"]["expandPrompt"], json!(a_la_main));
+        let prise = fini["record"]["id"].as_str().unwrap().to_string();
+        let refaite = banc.createur.refaire(CONVERSATION, &prise, 0).await.unwrap();
+        assert_eq!(enrichi(&refaite), json!(a_la_main));
+    }
+}
+
 #[tokio::test]
 async fn refaire_une_prise_partie_d_une_image_jointe_reprend_son_original() {
     let dossier = moodix_essais::dossier().unwrap();

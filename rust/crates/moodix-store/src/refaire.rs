@@ -3,6 +3,8 @@
 
 use serde_json::{Map, Value, json};
 
+use crate::a_reprendre::{self, Reprise};
+
 /// Le champ du message.
 pub const CHAMP: &str = "refaire";
 /// Ce qu'un changement peut porter.
@@ -16,11 +18,20 @@ pub struct Resultat {
     pub contenu: String,
     /// Ce que la page propose (`{mot, change}`).
     pub refaire: Option<Value>,
+    /// Pas allée au bout : de quoi la proposer de nouveau.
+    pub reprise: Option<Reprise>,
+    /// Arrêtée en route : où elle en était.
+    pub part: Option<f64>,
+    /// Ratée sans rien savoir de ses réglages : ceux que le message garde déjà y restent.
+    pub garder: bool,
 }
 
 impl From<String> for Resultat {
     fn from(contenu: String) -> Self {
-        Resultat { contenu, refaire: None }
+        Resultat {
+            contenu,
+            ..Resultat::default()
+        }
     }
 }
 
@@ -28,9 +39,18 @@ impl Resultat {
     /// Le résultat posé dans son message ; celui d'avant n'y laisse rien.
     pub fn poser(&self, message: &mut Map<String, Value>) {
         message.insert("content".into(), json!(self.contenu));
-        message.shift_remove(CHAMP);
-        if let Some(refaire) = &self.refaire {
-            message.insert(CHAMP.into(), refaire.clone());
+        let mut mettre = |cle: &str, valeur: Option<Value>| match valeur {
+            Some(valeur) => {
+                message.insert(cle.into(), valeur);
+            }
+            None => {
+                message.shift_remove(cle);
+            }
+        };
+        mettre(CHAMP, self.refaire.clone());
+        mettre(a_reprendre::PART, self.part.map(|part| json!(part.clamp(0.0, 1.0))));
+        if self.reprise.is_some() || !self.garder {
+            mettre(a_reprendre::CHAMP, self.reprise.as_ref().map(Reprise::json));
         }
     }
 }

@@ -60,16 +60,17 @@ def stream_weights(model, load, device):
 
 
 def encode_prompt(plan, files, tokenizer_path, tensor, device, dtype, progress, ram_reserve=None):
-    # A prompt the model rewrites first is drawn each time: only a prompt taken as written is kept.
-    kept = None
-    if not plan['refine_enabled']:
-        from runner.models.conditioning import stamp
+    from runner.models.conditioning import stamp
 
-        kept = (_identity(files['encoder']), repr(stamp(tokenizer_path)), plan['prompt'], str(dtype))
-        if kept in KEPT:
-            KEPT.move_to_end(kept)
-            progress('prompt already encoded')
-            return KEPT[kept].to(device=device, dtype=dtype)
+    # Rewritten first or taken as written, the same prompt gives the same words (its rewriting has a seed of its own):
+    # the next version of an image does not wait for them again.
+    rewriting = repr(plan['promptExpansion']) if plan['refine_enabled'] else None
+    kept = (_identity(files['encoder']), repr(stamp(tokenizer_path)), plan['prompt'], str(dtype), rewriting)
+    if kept in KEPT:
+        KEPT.move_to_end(kept)
+        conditioning, plan['prompt'] = KEPT[kept]
+        progress('prompt already encoded')
+        return conditioning.to(device=device, dtype=dtype)
     import torch
     from accelerate import init_empty_weights
     from accelerate.utils import set_module_tensor_to_device
@@ -170,8 +171,7 @@ def encode_prompt(plan, files, tokenizer_path, tensor, device, dtype, progress, 
             gc.collect()
             torch.cuda.empty_cache()
             progress('prompt encoded')
-        if kept is not None:
-            KEPT[kept] = conditioning.cpu()
-            while len(KEPT) > KEEP:
-                KEPT.popitem(last=False)
+        KEPT[kept] = conditioning.cpu(), plan['prompt']
+        while len(KEPT) > KEEP:
+            KEPT.popitem(last=False)
         return conditioning

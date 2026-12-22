@@ -19,7 +19,7 @@ use crate::proposition::{
 };
 
 /// Les changements gardés d'une proposition, les derniers.
-const MODIFS_MAX: usize = 60;
+pub(crate) const MODIFS_MAX: usize = 60;
 /// Ce que l'utilisateur a choisi sur la carte et qui suit un changement de modèle.
 const CHOIX_GARDES: [&str; 5] = ["width", "height", "audio", "detail", "seconds"];
 
@@ -514,6 +514,7 @@ impl Createur {
             }),
             format: aspect.clone(),
             a_la_main: proposition.a_la_main,
+            tel_quel: proposition.tel_quel,
             ..Options::default()
         };
         let base = self
@@ -881,6 +882,7 @@ impl Createur {
             }),
             format: aspect.clone(),
             a_la_main: proposition.a_la_main,
+            tel_quel: proposition.tel_quel,
             ..Options::default()
         };
         let travail = self

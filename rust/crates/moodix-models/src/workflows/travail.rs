@@ -89,7 +89,13 @@ pub struct Options {
     /// Demandé de la main de l'utilisateur (le Studio, les boutons d'une prise) : un workflow que Moodix AI n'a
     /// pas dans ses outils reste à lui.
     pub a_la_main: bool,
+    /// Le prompt est déjà écrit en entier (par Moodix AI, ou celui d'une prise refaite) : le modèle ne le réécrit pas.
+    pub tel_quel: bool,
 }
+
+/// À partir de cette longueur, un prompt tapé est déjà détaillé : réécrit, il n'y gagne rien, et peut perdre un détail
+/// demandé (mesuré avec Krea 2 : gagné jusqu'à 76 caractères, plus rien à 155, un tabouret perdu à 262).
+const PROMPT_DETAILLE: usize = 140;
 
 /// Le format demandé (`{ format: '9:16' }`), ou la taille dont le prendre (`aspect`).
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -571,6 +577,17 @@ pub fn travail(
     {
         return Err(Probleme::new(Code::LargeurEtHauteur));
     }
+    let demandees = entrees_demandees(&workflow, &arguments_valeur, familles)?;
+    // Un prompt n'est enrichi qu'une fois, et seulement pour créer : une image à modifier garde les mots de l'utilisateur.
+    if vrai(parametres.get("expandPrompt")) {
+        let long = parametres
+            .get("prompt")
+            .and_then(Value::as_str)
+            .is_some_and(|prompt| prompt.trim().chars().count() >= PROMPT_DETAILLE);
+        if options.tel_quel || long || !demandees.is_empty() {
+            parametres.insert("expandPrompt".into(), Value::Bool(false));
+        }
+    }
     if !vrai(parametres.get("expandPrompt"))
         && let Some(modele) = workflow.objet().get("promptTemplate").and_then(Value::as_str)
         && !modele.is_empty()
@@ -696,7 +713,6 @@ pub fn travail(
         None | Some(Value::Null) => Map::new(),
         Some(_) => cles(arguments.get("loras"), &ids_loras, "LoRA arguments")?.clone(),
     };
-    let demandees = entrees_demandees(&workflow, &arguments_valeur, familles)?;
     // Des entrées ne marchent qu'avec leur LoRA (les images de sujet de LTX) : en donner une l'allume, et lui
     // seul. L'utilisateur donne une image, pas un réglage, et le modèle non plus.
     let roles = objet_de(manifeste.get("roles"));

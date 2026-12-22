@@ -52,8 +52,12 @@ pub struct Contexte {
     pub gardes: bool,
     /// L'image suivante d'une série : le même appel.
     pub suite_de_serie: bool,
+    /// Un appel du Chat proposé de nouveau : il garde son identifiant, même quand une partie de sa série est déjà faite.
+    pub meme_appel: bool,
     /// De la main de l'utilisateur (le Studio, les boutons d'une prise).
     pub a_la_main: bool,
+    /// Demandée à la main, avec un prompt déjà écrit en entier (une création du Chat reproposée) : il n'est pas enrichi.
+    pub tel_quel: bool,
     /// « Refaire » d'une prise : sa fiche et le rang de sa sortie.
     pub refaite: Option<(Map<String, Value>, usize)>,
     /// La demande du Studio dont cette prise est une version (« − 1 + »).
@@ -220,7 +224,9 @@ impl Createur {
                 })
         });
         if dans_les_messages
-            || (!contexte.suite_de_serie && self.prise_de_l_appel(&contexte.conversation, &id_d_appel).await)
+            || (!contexte.suite_de_serie
+                && !contexte.meme_appel
+                && self.prise_de_l_appel(&contexte.conversation, &id_d_appel).await)
         {
             appel["id"] = json!(appel_neuf());
         }
@@ -633,6 +639,14 @@ impl Createur {
                 .cloned()
                 .unwrap_or_default()
         });
+        // Moodix AI a déjà détaillé ce qu'elle demande ; une prise refaite garde ce qu'elle était.
+        let tel_quel = match &refaire {
+            Some((fiche, _)) => !fiche
+                .get("parameters")
+                .and_then(|p| p.get("expandPrompt"))
+                .is_some_and(|enrichi| moodix_store::js::vrai(Some(enrichi))),
+            None => contexte.tel_quel || !contexte.a_la_main,
+        };
         let mut options = Options {
             entrees_a_venir: true,
             taille_source: taille_source.map(|(l, h)| moodix_core::formats::Taille {
@@ -641,6 +655,7 @@ impl Createur {
             }),
             format: aspect.clone(),
             a_la_main: contexte.a_la_main,
+            tel_quel,
             ..Options::default()
         };
         if let Some(brouillon) = &reprise {
@@ -828,6 +843,7 @@ impl Createur {
             citees,
             cite,
             a_la_main: contexte.a_la_main,
+            tel_quel,
             camera: camera_choisie,
             distribution,
             refilm,

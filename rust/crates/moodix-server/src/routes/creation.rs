@@ -896,7 +896,7 @@ async fn executer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> 
     let permission = demande.get("permission").and_then(Value::as_str).map(str::to_string);
     let jeton = demande.get("approvalToken").and_then(Value::as_str).map(str::to_string);
     let tab = onglet(&entetes);
-    let trace = super::traces::preparer(&etat, demande.get("trace"), &id)?;
+    let trace = super::traces::preparer(&etat, demande.get("trace"), &id).await?;
     if etat.distant.proposition(&id).is_some() {
         let vue = etat
             .createur
@@ -943,6 +943,12 @@ async fn arreter(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> R
     }
     let requete = lu("requestId").and_then(Value::as_str);
     let travail = lu("jobId").and_then(Value::as_str);
+    // Une création du Chat revenue, quittée encore : ce que l'utilisateur vient d'y changer reste.
+    if let (Some(id), None) = (requete, travail)
+        && let Some((conversation, proposee)) = super::a_reprendre::montree(&etat, id)
+    {
+        super::a_reprendre::garder(&etat, &conversation, &proposee).await;
+    }
     // Une proposition cloud refusée part ; la création cloud ne s'arrête que visée elle-même (une vidéo partie est
     // payée : un « Annuler » d'une autre carte ne la perd pas).
     if let (Some(id), None) = (requete, travail)
@@ -1042,7 +1048,9 @@ async fn reproposer(etat: &Etat, conversation: &str, appel: &str) -> Result<Valu
 
 /// `POST /api/tools/again` : « Relancer » une création qui a échoué, par sa proposition (`requestId`), ou par son appel
 /// dans sa conversation (`conversationId`, `callId`) quand la page la relit. `edit` : vrai, elle attend « Générer » ;
-/// des changements (celui de `refaire`), ils y sont faits d'abord.
+/// des changements (celui de `refaire`), ils y sont faits d'abord. `remplace` : la création du Chat telle qu'elle était,
+/// avec ses réglages, qu'elle ait été refusée, arrêtée ou ratée ; son résultat prendra la place de l'ancien
+/// (`a_reprendre.rs`).
 async fn relancer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     let demande = corps::objet(&entetes, corps, corps::LIMITE).await?;
     if chat_occupe(&etat) {
@@ -1052,7 +1060,12 @@ async fn relancer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> 
     let changements = demande.get("edit").filter(|edit| edit.is_object());
     let modifier = changements.is_some() || demande.get("edit") == Some(&Value::Bool(true));
     let (conversation, appel) = (dit("conversationId"), dit("callId"));
-    let rendue = if appel.is_empty() {
+    let rendue = if demande.get("remplace") == Some(&Value::Bool(true)) {
+        if !est_uuid(conversation) {
+            return Err(Probleme::new(Code::NePeutPlusEtreRelancee).into());
+        }
+        super::a_reprendre::reproposer(&etat, conversation, appel).await?
+    } else if appel.is_empty() {
         etat.createur.relancer(dit("requestId"), modifier).await?
     } else if !est_uuid(conversation) {
         return Err(Probleme::new(Code::NePeutPlusEtreRelancee).into());
@@ -1068,16 +1081,23 @@ async fn relancer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> 
     let Some(changements) = changements.filter(|_| rendue.get("requestId").is_some_and(Value::is_string)) else {
         return ok(&rendue);
     };
-    let mut revue = etat
-        .createur
-        .reviser(&json!({
-            "requestId": rendue.get("requestId"),
-            "approvalToken": rendue.get("approvalToken"),
-            "edits": changements,
-        }))
-        .await?;
-    if let Some(refaite) = rendue.get("reproposed") {
-        revue["reproposed"] = refaite.clone();
+    let revision = json!({
+        "requestId": rendue.get("requestId"),
+        "approvalToken": rendue.get("approvalToken"),
+        "edits": changements,
+    });
+    let requete = rendue.get("requestId").and_then(Value::as_str).unwrap_or_default();
+    let mut revue = match etat
+        .distant
+        .reviser(requete, changements.as_object().unwrap_or(&Map::new()))
+    {
+        Some(revue) => revue?,
+        None => etat.createur.reviser(&revision).await?,
+    };
+    for cle in ["reproposed", "remplace"] {
+        if let Some(valeur) = rendue.get(cle) {
+            revue[cle] = valeur.clone();
+        }
     }
     ok(&revue)
 }

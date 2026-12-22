@@ -10033,7 +10033,7 @@ try {
           box = document.getElementById('settings-update'),
           frame = document.getElementById('settings').getBoundingClientRect(),
           at = box.getBoundingClientRect(),
-          check = document.getElementById('settings-update-check');
+          check = box.querySelector('button');
         return names.join('|') === 'Moodix AI|Création|Cloud|Interface|Application' &&
           document.getElementById('settings-cloud-amount').textContent === '0,00 $' &&
           document.getElementById('settings-tab-cloud').contains(document.getElementById('settings-cloud-amount')) &&
@@ -10104,76 +10104,102 @@ try {
         return true;
       });
     // (0.6.803) The block of the update keeps its size and its place in every state (Léo, 05/12: « rien autour ne
-    // bouge »): up to date, looking, available, installing (its button greyed), a look that failed. Measured: the
-    // block, its two rows and the last tab above it, to the pixel. `/api/updates` answered by the page for each state.
+    // bouge »): up to date, a look that failed, looking, available, being fetched, cut. Measured: the block and the last
+    // tab above it, to the pixel. `/api/updates` and `/api/updates/install` answered by the page for each state.
+    // (22/12) Pendant qu'elle se prépare, la barre en bas à gauche de la fenêtre dit la même chose que lui.
     {
       const measure = `(() => {
           const box = document.getElementById('settings-update'), at = box.getBoundingClientRect(),
             tab = document.getElementById('settings-tab-application').getBoundingClientRect(),
-            name = box.querySelector('.settings-update-name').getBoundingClientRect(),
-            seen = [...box.querySelectorAll('small, button')].filter(item => item.getClientRects().length && getComputedStyle(item).visibility !== 'hidden'),
+            seen = [...box.querySelectorAll('p, button, [role="progressbar"]')].filter(item => item.checkVisibility()),
             inside = seen.every(item => { const r = item.getBoundingClientRect();
               return r.left >= at.left - 0.5 && r.right <= at.right + 0.5 && r.top >= at.top - 0.5 && r.bottom <= at.bottom + 0.5; }),
+            bar = document.querySelector('.maj-barre'),
             side = document.querySelector('#settings .settings-side');
-          return { state: box.dataset.state, box: [at.left, at.top, at.width, at.height].map(Math.round).join(' '),
-            tab: Math.round(tab.bottom), name: Math.round(name.top), inside, lines: Math.round(name.height),
-            still: side.scrollHeight <= side.clientHeight + 1, said: document.getElementById('settings-update-checked').textContent,
-            shown: seen.map(item => item.id).join(' ') };
+          return { box: [at.left, at.top, at.width, at.height].map(Math.round).join(' '), tab: Math.round(tab.bottom), inside,
+            still: side.scrollHeight <= side.clientHeight + 1, said: box.innerText.replace(/\\s+/g, ' ').trim(),
+            bar: bar.hidden ? '' : bar.querySelector('.maj-mot').textContent };
         })()`,
-        answer = body => js(`(() => {
+        stateOf = `document.querySelector('#settings-update > .maj-bloc').dataset.etat`,
+        // What the server says from now on: `updates` (null: it does not answer yet), `install`.
+        answer = (updates, install = { state: 'idle' }) => js(`(() => {
           window.__updatesReach ??= window.fetch;
-          const reach = window.__updatesReach, body = ${JSON.stringify(body)};
-          window.fetch = (address, options) => !/\\/api\\/updates(\\?|$)/.test(String(address?.url ?? address))
-            ? reach(address, options)
-            : body === 'wait' ? new Promise(() => {})
-            : body === 'fail' ? Promise.reject(new TypeError('hors ligne'))
-            : Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }));
-          const check = document.getElementById('settings-update-check');
-          check.disabled = false;
-          check.click();
+          const reach = window.__updatesReach, updates = ${JSON.stringify(updates)}, install = ${JSON.stringify(install)},
+            say = body => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+          window.fetch = (address, options) => {
+            const at = String(address?.url ?? address);
+            if (/\\/api\\/updates\\/(install|cancel)$/.test(at)) return Promise.resolve(say(install));
+            if (!/\\/api\\/updates(\\?|$)/.test(at)) return reach(address, options);
+            if (updates === 'fail') return Promise.reject(new TypeError('hors ligne'));
+            return updates ? Promise.resolve(say(updates)) : new Promise(done => (window.__updatesSay = body => done(say(body))));
+          };
           return true;
         })()`),
-        seen = {};
-      const states = [
-        ['à jour', { available: false }, 'current'],
-        ['recherche', 'wait', 'checking'],
-        ['échec', 'fail', 'current'],
-        ['disponible', { available: true, version: '9.9.999' }, 'available'],
-      ];
+        // Looked for again as by the user: its round button, or the settings opened ten minutes later when it offers one.
+        look = () => js(`(() => {
+          const round = document.querySelector('#settings-update .bouton-icone');
+          if (round) return round.click(), true;
+          const now = Date.now;
+          Date.now = () => now() + 660000;
+          document.getElementById('settings').close();
+          document.getElementById('settings-open').click();
+          Date.now = now;
+          return true;
+        })()`),
+        press = word => js(`(() => { const button = [...document.querySelectorAll('#settings-update button')].find(item => item.textContent === '${word}'); button?.click(); return Boolean(button); })()`),
+        MO = 1024 ** 2,
+        there = { available: true, version: '9.9.999', date: '2026-12-21', size: 84 * MO };
+      let seen = {};
+      const see = async (name, state) => {
+        if (!(await until(() => js(`${stateOf} === '${state}'`), 3000))) problems.push([step, 'état', `le bloc de la mise à jour n'est jamais « ${state} »`]);
+        // (Les Paramètres rouverts arrivent encore : mesurés une fois posés.)
+        await js(`Promise.all(document.getElementById('settings').getAnimations().map(moves => moves.finished.catch(() => {}))).then(() => true)`);
+        await wait(120);
+        seen[name] = await js(measure);
+      };
       for (const [width, height] of [[1270, 675], [1158, 675], [1912, 1020]])
         await run(`Paramètres : le bloc de la mise à jour garde sa taille et sa place dans tous ses états (${width} × ${height})`, async () => {
+          seen = {};
           await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+          await answer({ available: false });
+          await look();
+          await until(() => js(`/À jour/.test(document.getElementById('settings-update').textContent)`), 3000);
           await js(`document.getElementById('settings-tab-ai').click()`);
-          for (const [name, body, state] of states) {
-            await answer(body);
-            await until(() => js(`document.getElementById('settings-update').dataset.state === '${state}' &&
-              (${JSON.stringify(body)} !== 'fail' || /impossible/.test(document.getElementById('settings-update-checked').textContent + (document.getElementById('settings-update-checked').dataset.tip || '')))`), 2000);
-            await wait(120);
-            seen[name] = await js(measure);
-            if (name === 'disponible') {
-              // Installing: its button greyed, as the page greys it while the update is fetched.
-              await js(`(() => { document.getElementById('settings-update-install').disabled = true; return true; })()`);
-              seen['téléchargement'] = await js(measure);
-              await js(`(() => { document.getElementById('settings-update-install').disabled = false; return true; })()`);
-            }
-          }
-          return true;
+          await see('à jour', 'repos');
+          await answer('fail');
+          await look();
+          await until(() => js(`/impossible/.test(document.getElementById('settings-update').textContent)`), 3000);
+          await see('échec', 'repos');
+          await answer(null);
+          await look();
+          await see('recherche', 'cherche');
+          await js(`(window.__updatesSay(${JSON.stringify(there)}), true)`);
+          await see('disponible', 'disponible');
+          await answer(there, { state: 'preparing', version: '9.9.999', step: 'download', received: 52 * MO, total: 84 * MO });
+          await press('Mettre à jour');
+          await until(() => js(`/52 Mo/.test(document.getElementById('settings-update').textContent)`), 3000);
+          await see('téléchargement', 'telechargement');
+          await answer(there, { state: 'error', version: '9.9.999', error: 'La connexion a été coupée.' });
+          await see('coupée', 'echec');
+          await press('Plus tard');
+          return until(() => js(`${stateOf} === 'disponible'`), 3000);
         }, async () => {
           const all = Object.entries(seen),
-            first = all[0][1];
-          const wrong = all.filter(([, at]) => at.box !== first.box || at.tab !== first.tab || at.name !== first.name ||
-            at.lines !== first.lines || !at.inside || !at.still);
+            first = all[0][1],
+            wrong = all.filter(([, at]) => at.box !== first.box || at.tab !== first.tab || !at.inside || !at.still);
           for (const [name, at] of wrong)
             problems.push([step, 'état', `le bloc de la mise à jour change (${name}) : ${JSON.stringify(at)} au lieu de ${JSON.stringify(first)}`]);
-          return all.length === 5 && wrong.length === 0 && /^\d+ \d+ \d+ \d+$/.test(first.box) &&
-            seen['disponible'].shown === 'settings-update-install' && seen['téléchargement'].shown === 'settings-update-install' &&
-            ['à jour', 'recherche', 'échec'].every(name => seen[name].shown === 'settings-update-checked settings-update-check') &&
-            seen['recherche'].said === 'Recherche…' && seen['échec'].said === 'Vérification impossible' && /^À jour · vérifié à /.test(seen['à jour'].said);
+          const said = name => seen[name].said;
+          return all.length === 6 && wrong.length === 0 && /^\d+ \d+ \d+ \d+$/.test(first.box) &&
+            /À jour · vérifié à /.test(said('à jour')) && /Vérification impossible/.test(said('échec')) && /Recherche…/.test(said('recherche')) &&
+            said('disponible') === 'Moodix 9.9.999 est disponible 21 décembre · 84 Mo Mettre à jour' &&
+            said('téléchargement') === 'Moodix 9.9.999 Téléchargement, 52 Mo sur 84 Annuler' && seen['téléchargement'].bar === 'Téléchargement, 52 Mo sur 84' &&
+            /^Le téléchargement s’est coupé\. Moodix \S+ continue de fonctionner\. Réessayer Plus tard$/.test(said('coupée')) && !seen['disponible'].bar;
         });
       // As it was: the real answer of the server again, the window at its size.
-      await js(`(() => { if (window.__updatesReach) window.fetch = window.__updatesReach; delete window.__updatesReach;
-        const check = document.getElementById('settings-update-check'); check.disabled = false; check.click(); return true; })()`);
-      await until(() => js(`document.getElementById('settings-update').dataset.state === 'current'`), 4000);
+      await js(`(() => { if (window.__updatesReach) window.fetch = window.__updatesReach; delete window.__updatesReach; return true; })()`);
+      await look();
+      await until(() => js(`${stateOf} === 'repos'`), 4000);
       await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
     }
     await settingsInterface();

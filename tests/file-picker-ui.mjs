@@ -35,7 +35,7 @@ async function pickerUI() {
   const context = {
     ...sessionCopies,
     $,
-    state,
+    state: Object.assign(state, { miseAJour: { ouverts() {} } }),
     // (0.6.800) The settings save themselves: nothing waits here, and a file chosen is kept at once.
     settingsAutosave: { flush: () => Promise.resolve() },
     keepSetting: name => kept.push(name),
@@ -66,7 +66,6 @@ async function pickerUI() {
     refreshToken: async () => {},
     // (0.6.650) The amount of the cloud and the update of Moodix, read as the settings open: nor are they.
     showCloudAmount: async () => {},
-    checkUpdates: async () => {},
     // (0.6.662) Nor whether a llama.cpp more recent is out.
     checkLlamaNews: async () => {},
     document: { querySelectorAll: () => buttons },

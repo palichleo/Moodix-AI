@@ -150,6 +150,8 @@ async function settingsUI({
     markTakes: body => body,
     takeMark: () => '',
     DONE_MS: 1000,
+    // (22/12) La mise à jour (fenetre/mise-a-jour.mjs) : ses propres essais, tests/mise-a-jour.mjs.
+    setupMiseAJour: () => ({ chercher: async () => {}, ouverts() {}, reprendre: async () => {}, annoncee: () => false, redemarre() {}, installeeDite: async () => {}, revenue() {} }),
     setupCompris: () => ({ element: $('compris'), update() {}, state: 'waiting' }),
     outputActions: () => () => null,
     // (0.6.906) What the microphone of the bar holds, put by the tiles' own piece (take-tile.mjs).
@@ -677,8 +679,6 @@ test('a generation settings operation locks the model fields and the engine star
     [ui.$('settings-stop').getAttribute('aria-disabled'), ui.$('settings-stop').dataset.tip],
     ['true', 'Une autre opération est en cours. Attendez un instant.'],
   );
-  // An update is never held by the page: the server refuses while busy, and the page asks again.
-  assert.equal(ui.$('settings-update-install').disabled, false);
   // (« Détecter » looks for a folder: its field is written when it is over.)
   ui.generationFields.modelRoot = 'D:/models';
   await tick();

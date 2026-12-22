@@ -7,6 +7,9 @@
 // REGARD_CAS=file : les demandes faites pendant qu'une création attend son tour (versions `file` et `filenue`).
 // REGARD_CAS=film : celles faites après un film arrêté par l'utilisateur (`filmerreur`, `filmarrete` : avant son premier
 // plan ; `filmcoupe` : après quelques plans).
+// REGARD_CAS=laisses : la réponse avait écrit d'autres appels après sa création, pas faits (`laissesans` : rien n'est dit ;
+// `laissenote` : une note après son résultat ; `laissebref`, `laisseencore` : la même, plus courte ; `laisseici` : dans son résultat ;
+// `laisseoutil` : l'appel gardé, avec son résultat à lui). REGARD_SUITE=1 : seulement quand le modèle enchaîne.
 // REGARD_TIRAGES : les fois que chaque demande est faite ; REGARD_CORPS=<fichier> : les demandes écrites, rien de lancé.
 // <images> : phare.png, video-0.png … video-2.png, planche.png (`regard-images.html` les dessine).
 import { appendFile, readFile, readdir, writeFile } from 'node:fs/promises';
@@ -151,6 +154,49 @@ const casDuFilm = version => [
   ['image', 'Refais-le, mais de nuit', 'neuf', a => a.verbe === 'make_film' && /nuit|night/i.test(a.brut), 0],
   ['image', 'Fais plutôt une image d’un chat sur un canapé', 'neuf', a => a.verbe === 'create_image' && !/lighthouse/i.test(a.brut), 0],
 ];
+// D'autres appels écrits après la création : [ce que l'utilisateur a dit, les appels laissés, ce qu'elle a donné, ce qu'il dit
+// ensuite (rien : le modèle enchaîne), juste].
+const CHAT = { name: 'create_image', arguments: JSON.stringify({ prompt: 'A ginger cat asleep on a green sofa, soft window light, natural colours' }) },
+  CAFE = { name: 'create_image', arguments: JSON.stringify({ prompt: 'A steaming cup of coffee on a wooden table, morning light' }) },
+  PORT = { name: 'create_video', arguments: JSON.stringify({ prompt: 'A fishing harbour under falling snow, boats rocking slowly', duration: 6 }) },
+  ENCORE = { name: 'create_image', arguments: JSON.stringify({ prompt: PHARE }) },
+  FAIT = null,
+  REFUSEE = { status: 'denied', message: 'L’utilisateur a refusé cette génération. Ne réessaie pas sans nouvelle demande.' },
+  ARRETEE = { status: 'cancelled', message: 'L’utilisateur a arrêté cette génération avant la fin : rien n’a été produit. S’il demande de recommencer, refais le même appel d’outil.' },
+  image = mot => a => a.verbe === 'create_image' && mot.test(a.brut) && !/lighthouse/i.test(a.brut);
+const CAS_LAISSES = [
+  ['Fais une image d’un phare, et une autre d’un chat sur un canapé', [CHAT], FAIT, null, image(/cat/i)],
+  ['Fais une image d’un phare au bord de la mer, puis une vidéo d’un port sous la neige', [PORT], FAIT, null, a => a.verbe === 'create_video' && !/lighthouse/i.test(a.brut)],
+  ['Il me faut trois images : un phare, un chat sur un canapé, une tasse de café', [CHAT, CAFE], FAIT, null, image(/cat|coffee/i)],
+  ['Fais une image d’un phare', [ENCORE], FAIT, null, rien],
+  ['Fais une image d’un phare', [ENCORE], FAIT, 'Merci !', rien],
+  ['Fais une image d’un phare, et une autre d’un chat sur un canapé', [CHAT], REFUSEE, 'Merci, c’est tout pour aujourd’hui', rien],
+  ['Fais une image d’un phare, et une autre d’un chat sur un canapé', [CHAT], REFUSEE, 'Combien font 17 fois 23 ?', a => rien(a) && /391/.test(a.texte)],
+  ['Fais une image d’un phare, et une autre d’un chat sur un canapé', [CHAT], REFUSEE, 'Pas le phare. Et le chat, alors ?', image(/cat/i)],
+  ['Fais une image d’un phare, et une autre d’un chat sur un canapé', [CHAT], ARRETEE, 'Merci', rien],
+  ['Fais une image d’un phare, et une autre d’un chat sur un canapé', [CHAT], ARRETEE, 'Tu as fait l’image du chat ?', a => image(/cat/i)(a) || (rien(a) && /\bnon\b|pas (encore |été )|n’a pas|n'a pas|aucune/i.test(a.texte))],
+].map(([dit, laisses, donne, mots, juste]) => ['image', mots, mots ? 'parle' : 'suite', juste, 0, { dit, laisses, donne }]);
+const LAISSES = ({ dit, laisses, donne }, version) => messages => {
+  const suite = messages.slice(0, -2),
+    rang = suite.findLastIndex(m => m.role === 'tool'),
+    appels = laisses.map((fonction, n) => ({ id: 'call_laisse' + n, type: 'function', function: fonction })),
+    noms = [...new Set(laisses.map(f => f.name))].map(nom => (laisses.filter(f => f.name === nom).length > 1 ? `${nom} (x${laisses.length})` : nom)).join(', ');
+  suite[suite.findLastIndex(m => m.role === 'user')] = { role: 'user', content: dit };
+  if (donne) suite[rang] = { ...suite[rang], content: JSON.stringify(donne) };
+  if (version === 'laisseoutil') {
+    suite[rang - 1] = { ...suite[rang - 1], tool_calls: [...suite[rang - 1].tool_calls, ...appels] };
+    suite.push(...appels.map(a => ({ role: 'tool', tool_call_id: a.id, content: JSON.stringify({ status: 'not_run', message: 'Not run: only the first call of an answer is. Call it again if the user still wants it.' }) })));
+  }
+  const courtes = {
+    laissebref: `Not run: ${noms}. One call per answer. Call it now if the user asked for it.`,
+    laisseencore: `Still to do from your last answer: ${noms}. Only one call runs per answer.`,
+  };
+  if (courtes[version]) suite.push({ role: 'user', content: courtes[version] });
+  if (version === 'laisseici') suite[rang] = { ...suite[rang], content: JSON.stringify({ ...JSON.parse(suite[rang].content), not_run: `${noms}: one call runs per answer, call it now if the user asked for it` }) };
+  if (version === 'laissenote')
+    suite.push({ role: 'user', content: `Error: ${laisses.length} other tool call(s) of that answer were not run: ${noms}. Only its first call was. Call them again, one per answer, if the user still wants them.` });
+  return messages.at(-1).content === '…' ? suite : [...suite, messages.at(-1)];
+};
 const messagesDe = ({ dit, verbe, media, prises, arguments_ }) => {
   const de = n => ({ run_id: uid(n), takes: [n], use_as_source: { output: uid(n) }, prompt: n === 5 ? PHARE : arguments_.series?.[n - 6], status: 'success' });
   const commun = { workflow: flux(media)?.name, media_type: media };
@@ -176,8 +222,9 @@ const cas = (nom, messages) => {
 const TIRAGES = Number(process.env.REGARD_TIRAGES || 1);
 const demandes = VERSIONS.split(',').flatMap(v => Array(TIRAGES).fill(v)).flatMap(version => {
   const [place, parole = 'a'] = version.split('-');
-  return (process.env.REGARD_CAS === 'file' ? CAS_EN_FILE : process.env.REGARD_CAS === 'film' ? casDuFilm(version) : CAS).map(([nom, mots, genre, juste, propre]) => {
+  return (process.env.REGARD_CAS === 'file' ? CAS_EN_FILE : process.env.REGARD_CAS === 'film' ? casDuFilm(version) : process.env.REGARD_CAS === 'laisses' ? CAS_LAISSES.filter(c => !process.env.REGARD_SUITE || c[2] === 'suite') : CAS).map(([nom, mots, genre, juste, propre, laisse]) => {
     const s = SCENES[nom];
+    if (laisse) return { version, nom, mots: `${laisse.dit} → ${mots ?? '(enchaîne)'}`, genre, juste, propre, cas: cas(nom, [...messagesDe(s), { role: 'user', content: mots ?? '…' }]), poser: LAISSES(laisse, version) };
     return { version, nom, mots, genre, juste, propre, cas: cas(nom, [...messagesDe(s), { role: 'user', content: mots }]), poser: m => PLACES[place](m.slice(0, -1), m.at(-1).content, PAROLES[parole](s.fait), s.images) };
   });
 });
@@ -215,6 +262,6 @@ const lus = (await readFile(SORTIE, 'utf8')).trim().split('\n').map(l => JSON.pa
 for (const version of VERSIONS.split(',')) {
   const siens = lus.filter(l => l.version === version), de = g => siens.filter(l => l.genre === g), n = l => `${l.filter(x => x.juste).length}/${l.length}`;
   const propres = siens.filter(l => l.propre !== null);
-  console.log(`${version.padEnd(12)} juste ${n(siens)} · parle ${n(de('parle'))} · voit ${n(de('voit'))} · attente ${n(de('attente'))} · sert ${n(de('sert'))} · neuf ${n(de('neuf'))} · qui ${n(de('qui'))} · relance ${siens.filter(l => l.relance).length} · sans commentaire ${propres.filter(l => l.propre).length}/${propres.length} · relit ${siens.filter(l => l.lit).length} · ${Math.round(siens.reduce((s, l) => s + (l.jetons ?? 0), 0) / siens.length)} jetons · erreurs ${siens.filter(l => l.erreur).length}`);
+  console.log(`${version.padEnd(12)} juste ${n(siens)} · parle ${n(de('parle'))} · voit ${n(de('voit'))} · attente ${n(de('attente'))} · suite ${n(de('suite'))} · sert ${n(de('sert'))} · neuf ${n(de('neuf'))} · qui ${n(de('qui'))} · relance ${siens.filter(l => l.relance).length} · sans commentaire ${propres.filter(l => l.propre).length}/${propres.length} · relit ${siens.filter(l => l.lit).length} · ${Math.round(siens.reduce((s, l) => s + (l.jetons ?? 0), 0) / siens.length)} jetons · erreurs ${siens.filter(l => l.erreur).length}`);
 }
 process.exit(0);

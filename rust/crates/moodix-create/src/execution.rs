@@ -1325,6 +1325,42 @@ impl Createur {
         }
     }
 
+    /// Une proposition encore là, telle que sa carte la montre, et sa conversation.
+    pub fn montree(&self, id: &str) -> Option<(String, Value)> {
+        let mut proposition = self.etat().proposition(id).cloned()?;
+        let vue = proposition::vue(&mut proposition, self.monde(), &self.monde().familles(), false);
+        Some((proposition.conversation, vue))
+    }
+
+    /// Une proposition du Chat revenue après un refus ou un arrêt, laissée à la file : elle n'expire plus. Rend sa vue.
+    pub fn laisser_du_chat(&self, id: &str, jeton: &str, conversation: &str) -> Result<Value, Probleme> {
+        let gardee = {
+            let mut etat = self.etat();
+            let maintenant = Instant::now();
+            let Some(p) = etat.proposition(id).filter(|p| p.vivante(maintenant)) else {
+                return Err(Probleme::new(Code::AppelExpire));
+            };
+            if p.jeton != jeton || p.conversation != conversation {
+                return Err(Probleme::new(Code::ActionInvalide));
+            }
+            match p.vie {
+                Vie::Proposee => p.vie = Vie::DansLaFile,
+                Vie::DansLaFile => return Err(Probleme::new(Code::AppelExpire)),
+                Vie::AttendUnTelechargement(_) => {
+                    return Err(Probleme::new(Code::ModeleAbsentIci).avec("nom", p.workflow.nom()));
+                }
+            }
+            p.clone()
+        };
+        let mut gardee = gardee;
+        Ok(proposition::vue(
+            &mut gardee,
+            self.monde(),
+            &self.monde().familles(),
+            false,
+        ))
+    }
+
     /// Une proposition déjà montrée, laissée à la file (`POST /api/file`) : elle n'expire plus. Rend de quoi la refaire
     /// si Moodix s'arrête avant son tour.
     pub fn laisser_a_la_file(&self, id: &str, jeton: &str, conversation: &str) -> Result<PourLaFile, Probleme> {

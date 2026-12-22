@@ -136,7 +136,7 @@ function shownPage({ studio = {}, elements = {}, page = { body: { dataset: {} } 
     document: page,
   };
   runInNewContext(
-    appPart('function syncMiniature(', 'function newerThanInstalled(') +
+    appPart('function syncMiniature(', '/** (0.6.650) The amount spent') +
       appPart('function chatTake(', '/** The name a work gives') +
       '\nthis.syncMiniature = syncMiniature;\nthis.chatTake = chatTake;',
     context,

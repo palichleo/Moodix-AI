@@ -1,13 +1,13 @@
 //! L'installation et les mises à jour (étape 9, `moodix-setup`) : les mises à jour et la session gardée pour elles. Les formes lues par la page sont celles de l'ancien serveur.
 //!
 //! Un Moodix installé par l'installeur (`versions/<v>/moodix` sous une racine qui a `installation.json`) se met à
-//! jour : le manifeste signé du canal est lu au lancement, la nouvelle version est préparée à côté pendant que Moodix
-//! continue, puis, quand plus rien ne tourne, le lanceur de la racine bascule, relance et revient en arrière si elle ne
-//! démarre pas. Un programme de travail (le dépôt) ne se met pas à jour : `/api/updates` dit `available: false`.
+//! jour : le manifeste signé du canal est lu au lancement ; sur « Mettre à jour », la nouvelle version est préparée à
+//! côté pendant que l'utilisateur continue ; une fois prête, et plus rien en cours, la page donne sa session et le
+//! lanceur de la racine bascule, relance et revient en arrière si elle ne démarre pas. Un programme de travail (le
+//! dépôt) ne se met pas à jour : `/api/updates` dit `available: false`.
 //!
-//! Ce que la page lit pendant ce temps (`GET /api/updates/install`), dans l'ordre : `preparing` (`step` :
-//! `download`, puis `install`, avec `received` et `total`), `waiting` (une création ou une réponse finit), `ready` (elle
-//! envoie ce qui est ouvert, `POST /api/updates/restart`), `restarting`. `cancel` jusque-là : ce qui est téléchargé reste.
+//! Dès que le téléchargement est fini, le redémarrage est annoncé (`annoncee`) : la file des créations ne lance plus
+//! rien (`file/pompe.rs`), et repart au retour ou sur « Annuler ».
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
@@ -18,6 +18,7 @@ use axum::body::Body;
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get as route_get, post as route_post};
+use moodix_core::file::Genre;
 use moodix_core::{Annulation, Code, Drapeaux, Probleme};
 use moodix_setup::canal::{Offre, Telechargeable};
 use moodix_setup::disposition::Disposition;
@@ -36,14 +37,15 @@ pub fn routes() -> Router<Etat> {
         .route("/api/updates", route_get(mises_a_jour))
         .route("/api/updates/install", route_get(installation_etat))
         .route("/api/updates/install", route_post(installer))
+        .route("/api/updates/cancel", route_post(annuler))
         .route("/api/updates/restart", route_post(redemarrer))
-        .route("/api/updates/cancel", route_post(renoncer))
         .route("/api/updates/session", route_get(session))
+        .route("/api/updates/session", route_post(session_garder))
         .route("/api/updates/session/clear", route_post(session_effacer))
 }
 
-/// Le corps de `POST /api/updates/install` : la session de la page (40 Mo, comme avant).
-const LIMITE_INSTALLATION: usize = 40 * 1024 * 1024;
+/// Le corps de `POST /api/updates/restart` et `/session` : la session de la page (40 Mo).
+const LIMITE_SESSION: usize = 40 * 1024 * 1024;
 
 /// Ce que le serveur sait des mises à jour.
 pub struct Installation {
@@ -51,21 +53,15 @@ pub struct Installation {
     pub disposition: Option<Disposition>,
     canal: String,
     adresses: (String, String),
-    /// La dernière version proposée.
+    /// La dernière version proposée, son paquet et son jour de publication.
     offre: Mutex<Option<Proposee>>,
     /// Ce que la dernière recherche a dit : la page ne dit jamais « À jour » d'une recherche qui a échoué.
     recherche: Mutex<Recherche>,
-    /// `{ state, error }` tant que ce lancement prépare une mise à jour.
-    etat: Mutex<Value>,
-    /// Une mise à jour est en cours : la page ne reprend pas de session.
+    suivi: Mutex<Suivi>,
+    /// Moodix redémarre pour la nouvelle version : la page ne reprend pas de session.
     applique: AtomicBool,
-    /// Ce qui arrête la mise à jour en cours, tant qu'elle peut l'être.
-    renonce: Mutex<Option<Annulation>>,
-    /// La page a envoyé ce qui est ouvert : le redémarrage n'attend plus qu'elle.
-    session_recue: tokio::sync::Notify,
 }
 
-/// Une version proposée : son paquet, et le jour de sa publication.
 #[derive(Debug, Clone)]
 struct Proposee {
     version: Version,
@@ -73,9 +69,67 @@ struct Proposee {
     publie: String,
 }
 
-/// Le temps laissé à la page pour envoyer ce qui est ouvert avant de redémarrer ; fermée ou bloquée, ce qu'elle avait au
-/// début de la mise à jour sert.
-const DERNIERE_SESSION: Duration = Duration::from_secs(8);
+/// Où en est la mise à jour demandée dans ce lancement.
+#[derive(Debug, Clone)]
+enum Suivi {
+    Rien,
+    /// Téléchargée puis extraite, à côté de la version en place.
+    Preparation {
+        version: String,
+        pas: Pas,
+        fait: u64,
+        total: u64,
+        annulation: Annulation,
+    },
+    /// Elle attend que plus rien ne soit en cours, et la session de la page.
+    Prete {
+        version: String,
+    },
+    Relance {
+        version: String,
+    },
+    Echec {
+        version: String,
+        erreur: String,
+    },
+}
+
+impl Suivi {
+    fn vue(&self) -> Value {
+        match self {
+            Suivi::Rien => json!({ "state": "idle", "error": "" }),
+            Suivi::Preparation {
+                version,
+                pas,
+                fait,
+                total,
+                ..
+            } => json!({
+                "state": "preparing",
+                "version": version,
+                "step": match pas {
+                    Pas::Telechargement => "download",
+                    Pas::Installation => "install",
+                },
+                "received": fait,
+                "total": total,
+                "error": "",
+            }),
+            Suivi::Prete { version } => json!({ "state": "ready", "version": version, "error": "" }),
+            Suivi::Relance { version } => json!({ "state": "restarting", "version": version, "error": "" }),
+            Suivi::Echec { version, erreur } => json!({ "state": "error", "version": version, "error": erreur }),
+        }
+    }
+
+    /// Le téléchargement est fini : Moodix va redémarrer.
+    fn annonce(&self) -> bool {
+        match self {
+            Suivi::Preparation { pas, .. } => *pas == Pas::Installation,
+            Suivi::Prete { .. } | Suivi::Relance { .. } => true,
+            Suivi::Rien | Suivi::Echec { .. } => false,
+        }
+    }
+}
 
 /// Où en est la recherche des mises à jour de ce lancement.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -115,24 +169,37 @@ impl Installation {
             adresses,
             offre: Mutex::new(None),
             recherche: Mutex::new(recherche),
-            etat: Mutex::new(json!({ "state": "idle", "error": "" })),
+            suivi: Mutex::new(Suivi::Rien),
             applique: AtomicBool::new(false),
-            renonce: Mutex::new(None),
-            session_recue: tokio::sync::Notify::new(),
         }
     }
 
-    fn dire(&self, etat: Value) {
-        *garde(&self.etat) = etat;
+    /// Le redémarrage est annoncé : la file des créations ne lance plus rien.
+    pub fn annoncee(&self) -> bool {
+        garde(&self.suivi).annonce()
     }
 
-    /// `{ available, version, date, size }` (`date` vide : pas dite ; `size` en octets) ; sans version proposée, `checked: false` tant que la recherche du lancement n'a pas
+    /// Comme si le téléchargement venait de finir, ou d'être annulé (l'essai de la file, `file/pompe.rs`).
+    #[cfg(test)]
+    pub fn annoncer(&self, oui: bool) {
+        *garde(&self.suivi) = if oui {
+            Suivi::Prete {
+                version: "9.9.9".into(),
+            }
+        } else {
+            Suivi::Rien
+        };
+    }
+
+    /// `{ available, version, date, size }` (`date` : `2026-12-22`, vide : pas dite ; `size` en octets) ; sans version proposée, `checked: false` tant que la recherche du lancement n'a pas
     /// répondu, et `error` (sa phrase) quand la dernière a échoué : la page dit alors « Vérification impossible ».
     fn vue(&self) -> Value {
-        if let Some(offre) = garde(&self.offre).as_ref() {
+        if let Some(proposee) = garde(&self.offre).as_ref() {
             return json!({
-                "available": true, "version": offre.version.to_string(),
-                "date": offre.publie, "size": offre.paquet.taille,
+                "available": true,
+                "version": proposee.version.to_string(),
+                "date": proposee.publie,
+                "size": proposee.paquet.taille,
             });
         }
         match &*garde(&self.recherche) {
@@ -184,7 +251,7 @@ pub async fn au_lancement(etat: &Etat) {
     tokio::spawn(async move { pour.mises_a_jour.chercher(&pour.dossiers.donnees).await });
 }
 
-/// `{ available, version }` ; `?refresh=1` (le bouton) demande de nouveau.
+/// Ce qui est proposé ; `?refresh=1` (le bouton) demande de nouveau.
 async fn mises_a_jour(
     State(etat): State<Etat>,
     Query(question): Query<std::collections::HashMap<String, String>>,
@@ -195,10 +262,18 @@ async fn mises_a_jour(
     Ok(json(StatusCode::OK, &etat.mises_a_jour.vue()))
 }
 
-/// Où en est la mise à jour : celle de ce lancement, sinon celle d'avant (`update-status.json`).
+/// Où en est la mise à jour : celle de ce lancement, sinon celle d'avant (`update-status.json`). Prête,
+/// `waiting` et `for` disent ce qui doit finir d'abord ; plus rien : `ready`.
 async fn installation_etat(State(etat): State<Etat>) -> Resultat {
-    let courant = garde(&etat.mises_a_jour.etat).clone();
-    if !etat.mises_a_jour.applique.load(Ordering::SeqCst) && courant["state"] == "idle" {
+    let suivi = garde(&etat.mises_a_jour.suivi).clone();
+    let mut courant = suivi.vue();
+    if matches!(suivi, Suivi::Prete { .. })
+        && let Some(quoi) = ce_qui_finit(&etat).await
+    {
+        courant["state"] = json!("waiting");
+        courant["for"] = json!(quoi);
+    }
+    if matches!(suivi, Suivi::Rien) {
         let fichier = etat.dossiers.donnees.join(mise_a_jour::STATUT);
         if let Some(statut) = moodix_setup::disposition::lire_json::<Value>(&fichier) {
             return Ok(json(StatusCode::OK, &statut));
@@ -247,6 +322,17 @@ fn vue_de_session(etat: &Etat, session: Value) -> Value {
     vue
 }
 
+/// Les adresses des images d'une session reprise, de ses conversations mises de côté et de ses autres brouillons.
+fn vue_entiere(etat: &Etat, session: Value) -> Value {
+    let mut vue = vue_de_session(etat, session);
+    for liste in ["asides", "brouillons"] {
+        for autre in vue[liste].as_array_mut().into_iter().flatten() {
+            *autre = vue_de_session(etat, autre.take());
+        }
+    }
+    vue
+}
+
 async fn session(State(etat): State<Etat>) -> Resultat {
     if etat.mises_a_jour.applique.load(Ordering::SeqCst) {
         return Ok(json(StatusCode::OK, &Value::Null));
@@ -257,7 +343,7 @@ async fn session(State(etat): State<Etat>) -> Resultat {
         .map_err(Probleme::interne)?;
     Ok(json(
         StatusCode::OK,
-        &lue.map_or(Value::Null, |s| vue_de_session(&etat, s)),
+        &lue.map_or(Value::Null, |s| vue_entiere(&etat, s)),
     ))
 }
 
@@ -266,143 +352,175 @@ async fn session_effacer(State(etat): State<Etat>) -> Resultat {
     Ok(json(StatusCode::OK, &json!({ "cleared": true })))
 }
 
-/// « Mettre à jour » : tout de suite, même pendant une création ; le redémarrage seul attend qu'elle finisse. Jamais en
-/// arrière, jamais deux fois à la fois.
-async fn installer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
-    let demande = corps::objet(&entetes, corps, LIMITE_INSTALLATION).await?;
+/// La page garde sa session une dernière fois : ce qui a été écrit pendant que Moodix redémarrait.
+async fn session_garder(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
+    let demande = corps::objet(&entetes, corps, LIMITE_SESSION).await?;
+    let session = session_maj::normaliser(demande.get("session").unwrap_or(&Value::Null))?;
+    garder_la_session(&etat, session, demande.get("restarted") == Some(&Value::Bool(true))).await?;
+    Ok(json(StatusCode::OK, &json!({ "kept": true })))
+}
+
+/// Ce qui est en cours et que le redémarrage couperait, dans le mot que la page traduit ; rien : il peut partir.
+async fn ce_qui_finit(etat: &Etat) -> Option<&'static str> {
+    let genres: Vec<Genre> = etat.file.en_cours().into_iter().map(|(genre, _)| genre).collect();
+    if etat.createur.active()
+        || genres.contains(&Genre::Creation)
+        || etat.a_creer.billets().iter().any(|billet| billet.passe)
+    {
+        return Some("creation");
+    }
+    let tours = etat.boucle().en_cours().await;
+    let tours = tours["tours"].as_array().map(Vec::as_slice).unwrap_or_default();
+    if !tours.is_empty() {
+        // Tous à l'attendre : c'est lui qui les fait finir.
+        let a_vous = tours.iter().all(|tour| tour["etat"] == "attente");
+        return Some(if a_vous { "vous" } else { "reponse" });
+    }
+    if etat.moteurs.chat.occupe() {
+        return Some("reponse");
+    }
+    if genres.contains(&Genre::Telechargement) || etat.llama.installation_en_cours() {
+        return Some("telechargement");
+    }
+    crate::routes::systeme::occupe(etat).then_some("travail")
+}
+
+fn occupee() -> Probleme {
+    Probleme::new(Code::MiseAJourOccupe).drapeaux(Drapeaux {
+        occupe: true,
+        ..Drapeaux::default()
+    })
+}
+
+/// « Mettre à jour » : la nouvelle version se prépare à côté, même pendant une création. Déjà demandée : où elle en est.
+async fn installer(State(etat): State<Etat>) -> Resultat {
     let Some(disposition) = etat.mises_a_jour.disposition.clone() else {
         return Err(Probleme::new(Code::MiseAJourNonInstalle).into());
     };
-    let Some(offre) = garde(&etat.mises_a_jour.offre).clone() else {
+    let Some(proposee) = garde(&etat.mises_a_jour.offre).clone() else {
         return Err(Probleme::new(Code::MiseAJourAucune).into());
     };
-    let session = session_maj::normaliser(demande.get("session").unwrap_or(&Value::Null))?;
-    if etat.mises_a_jour.applique.swap(true, Ordering::SeqCst) {
-        return Err(Probleme::new(Code::MiseAJourOccupe)
-            .drapeaux(Drapeaux {
-                occupe: true,
-                ..Drapeaux::default()
-            })
-            .into());
-    }
-    let version = offre.version.to_string();
-    etat.mises_a_jour
-        .dire(json!({ "state": "preparing", "step": "download", "version": version,
-        "received": 0, "total": offre.paquet.taille, "error": "" }));
     let annulation = Annulation::new();
-    *garde(&etat.mises_a_jour.renonce) = Some(annulation.clone());
-    let pour = etat.clone();
-    tokio::spawn(async move {
-        let fait = preparer_et_relancer(&pour, &disposition, &offre, session, &annulation).await;
-        let ici = &pour.mises_a_jour;
-        *garde(&ici.renonce) = None;
-        if let Err(probleme) = fait {
-            ici.applique.store(false, Ordering::SeqCst);
-            // Arrêtée par l'utilisateur : ce n'est pas un échec.
-            ici.dire(if annulation.est_annulee() {
-                json!({ "state": "idle", "error": "" })
-            } else {
-                json!({ "state": "error", "version": version, "error": probleme.texte() })
-            });
-            session_maj::effacer(&pour.dossiers.donnees);
+    {
+        let mut suivi = garde(&etat.mises_a_jour.suivi);
+        if !matches!(&*suivi, Suivi::Rien | Suivi::Echec { .. }) {
+            return Ok(json(StatusCode::ACCEPTED, &suivi.vue()));
         }
-    });
-    Ok(json(StatusCode::ACCEPTED, &json!({ "state": "preparing" })))
-}
-
-/// La page, à `ready` : ce qui est ouvert maintenant (la conversation, le brouillon). Moodix redémarre aussitôt.
-async fn redemarrer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
-    let demande = corps::objet(&entetes, corps, LIMITE_INSTALLATION).await?;
-    if garde(&etat.mises_a_jour.etat)["state"] != "ready" {
-        return Err(Probleme::new(Code::MiseAJourAucune).into());
-    }
-    let session = session_maj::normaliser(demande.get("session").unwrap_or(&Value::Null))?;
-    garder_la_session(&etat, session, false).await?;
-    etat.mises_a_jour.session_recue.notify_one();
-    Ok(json(StatusCode::ACCEPTED, &json!({ "state": "restarting" })))
-}
-
-/// « Annuler », tant que Moodix ne redémarre pas. Ce qui est téléchargé reste, pour la fois suivante.
-async fn renoncer(State(etat): State<Etat>) -> Resultat {
-    let annulation = garde(&etat.mises_a_jour.renonce).take();
-    if let Some(annulation) = &annulation {
-        annulation.annuler();
-    }
-    Ok(json(StatusCode::OK, &json!({ "cancelled": annulation.is_some() })))
-}
-
-/// Une création, une réponse, un modèle qui s'ouvre, un moteur qui s'installe : un redémarrage les couperait.
-fn occupe(etat: &Etat) -> bool {
-    crate::routes::systeme::occupe(etat) || etat.llama.installation_en_cours()
-}
-
-/// Attend que plus rien ne tourne, puis ce que la page a d'ouvert. Ce qui commence entre-temps est attendu aussi.
-async fn attendre_le_moment(etat: &Etat, version: &str, annulation: &Annulation) -> Result<(), Probleme> {
-    let ici = &etat.mises_a_jour;
-    let arrete = || Probleme::new(Code::InstallationArretee);
-    loop {
-        while occupe(etat) {
-            ici.dire(json!({ "state": "waiting", "version": version, "error": "" }));
-            tokio::select! {
-                () = tokio::time::sleep(Duration::from_millis(500)) => {}
-                () = annulation.annulee() => return Err(arrete()),
-            }
-        }
-        ici.dire(json!({ "state": "ready", "version": version, "error": "" }));
-        tokio::select! {
-            () = ici.session_recue.notified() => {}
-            () = tokio::time::sleep(DERNIERE_SESSION) => {}
-            () = annulation.annulee() => return Err(arrete()),
-        }
-        if annulation.est_annulee() {
-            return Err(arrete());
-        }
-        if !occupe(etat) {
-            return Ok(());
-        }
-    }
-}
-
-async fn preparer_et_relancer(
-    etat: &Etat,
-    disposition: &Disposition,
-    offre: &Proposee,
-    session: Value,
-    annulation: &Annulation,
-) -> Result<(), Probleme> {
-    let version = &offre.version;
-    let nom = version.to_string();
-    garder_la_session(etat, session, false).await?;
-    let suivre = {
-        let (annulation, arret) = (annulation.clone(), etat.arret.clone());
-        tokio::spawn(async move {
-            arret.annulee().await;
-            annulation.annuler();
-        })
-    };
-    let avancee = |pas, fait: u64, total: u64| {
-        let pas = match pas {
-            Pas::Telechargement => "download",
-            Pas::Installation => "install",
+        *suivi = Suivi::Preparation {
+            version: proposee.version.to_string(),
+            pas: Pas::Telechargement,
+            fait: 0,
+            total: proposee.paquet.taille,
+            annulation: annulation.clone(),
         };
-        etat.mises_a_jour
-            .dire(json!({ "state": "preparing", "step": pas, "version": nom,
-            "received": fait, "total": total, "error": "" }));
+    }
+    let vue = garde(&etat.mises_a_jour.suivi).vue();
+    tokio::spawn(preparer(etat.clone(), disposition, proposee, annulation));
+    Ok(json(StatusCode::ACCEPTED, &vue))
+}
+
+async fn preparer(etat: Etat, disposition: Disposition, proposee: Proposee, annulation: Annulation) {
+    let (arret, coupee) = (etat.arret.clone(), annulation.clone());
+    let suivre = tokio::spawn(async move {
+        arret.annulee().await;
+        coupee.annuler();
+    });
+    let avancee = |quoi: Pas, combien: u64, sur: u64| {
+        // Annulée, puis redemandée : celle d'avant ne dit plus rien.
+        if annulation.est_annulee() {
+            return;
+        }
+        if let Suivi::Preparation { pas, fait, total, .. } = &mut *garde(&etat.mises_a_jour.suivi) {
+            (*pas, *fait, *total) = (quoi, combien, sur);
+        }
     };
-    let prete = match mise_a_jour::preparer(disposition, version, &offre.paquet, annulation, avancee).await {
-        Ok(()) => attendre_le_moment(etat, &nom, annulation).await,
-        Err(probleme) => Err(probleme),
-    };
+    let prete = mise_a_jour::preparer(&disposition, &proposee.version, &proposee.paquet, &annulation, avancee).await;
     suivre.abort();
-    prete?;
-    // À partir d'ici, plus de retour : l'assistant attend l'arrêt de ce serveur.
-    *garde(&etat.mises_a_jour.renonce) = None;
+    let version = proposee.version.to_string();
+    {
+        let mut suivi = garde(&etat.mises_a_jour.suivi);
+        if annulation.est_annulee() {
+            return;
+        }
+        *suivi = match prete {
+            Ok(()) => Suivi::Prete { version },
+            Err(probleme) => {
+                tracing::warn!("mise à jour non préparée : {probleme}");
+                Suivi::Echec {
+                    version,
+                    erreur: probleme.texte(),
+                }
+            }
+        };
+    }
+    etat.a_creer.reveiller();
+}
+
+/// « Annuler », tant que Moodix ne redémarre pas : la file des créations repart. Vaut aussi pour un échec lu
+/// (« Plus tard »).
+async fn annuler(State(etat): State<Etat>) -> Resultat {
+    let annulee = {
+        let mut suivi = garde(&etat.mises_a_jour.suivi);
+        let annulee = matches!(&*suivi, Suivi::Preparation { .. } | Suivi::Prete { .. });
+        if let Suivi::Preparation { annulation, .. } = &*suivi {
+            annulation.annuler();
+        }
+        if !matches!(&*suivi, Suivi::Relance { .. }) {
+            *suivi = Suivi::Rien;
+        }
+        annulee
+    };
+    etat.a_creer.reveiller();
+    Ok(json(StatusCode::OK, &json!({ "cancelled": annulee })))
+}
+
+/// Tout est prêt et la page l'a annoncé : sa session est gardée, puis Moodix redémarre. Refusé (`busy`) tant que quelque
+/// chose est en cours.
+async fn redemarrer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
+    let demande = corps::objet(&entetes, corps, LIMITE_SESSION).await?;
+    let Some(disposition) = etat.mises_a_jour.disposition.clone() else {
+        return Err(Probleme::new(Code::MiseAJourNonInstalle).into());
+    };
+    let session = session_maj::normaliser(demande.get("session").unwrap_or(&Value::Null))?;
+    if ce_qui_finit(&etat).await.is_some() {
+        return Err(occupee().into());
+    }
+    let version = {
+        let mut suivi = garde(&etat.mises_a_jour.suivi);
+        let Suivi::Prete { version } = &*suivi else {
+            return Err(Probleme::new(Code::MiseAJourAucune).into());
+        };
+        let version = version.clone();
+        *suivi = Suivi::Relance {
+            version: version.clone(),
+        };
+        version
+    };
+    etat.mises_a_jour.applique.store(true, Ordering::SeqCst);
+    if let Err(probleme) = relancer(&etat, &disposition, &version, session).await {
+        etat.mises_a_jour.applique.store(false, Ordering::SeqCst);
+        *garde(&etat.mises_a_jour.suivi) = Suivi::Echec {
+            version,
+            erreur: probleme.texte(),
+        };
+        session_maj::effacer(&etat.dossiers.donnees);
+        etat.a_creer.reveiller();
+        return Err(probleme.into());
+    }
+    Ok(json(
+        StatusCode::ACCEPTED,
+        &json!({ "state": "restarting", "version": version }),
+    ))
+}
+
+async fn relancer(etat: &Etat, disposition: &Disposition, version: &str, session: Value) -> Result<(), Probleme> {
+    garder_la_session(etat, session, false).await?;
     let precedente = disposition
         .actuelle()
         .map(|a| a.version)
         .ok_or_else(|| moodix_setup::disposition::non_installe(&disposition.racine))?;
     let configuration = disposition.installation().and_then(|i| i.configuration);
-    mise_a_jour::ecrire_statut(&etat.dossiers.donnees, "installing", &version.to_string(), "", None);
+    mise_a_jour::ecrire_statut(&etat.dossiers.donnees, "installing", version, "", None);
     mise_a_jour::lancer_l_assistant(
         disposition,
         &Plan {
@@ -417,8 +535,6 @@ async fn preparer_et_relancer(
             delai: delai(),
         },
     )?;
-    etat.mises_a_jour
-        .dire(json!({ "state": "restarting", "version": nom, "error": "" }));
     // La fenêtre attend le serveur suivant sur le même port (« restarting »), sans rien relancer elle-même. La réponse
     // a le temps de partir ; puis l'arrêt propre, que l'assistant attend avant de basculer.
     etat.controle.annoncer_relance();
@@ -435,8 +551,9 @@ async fn preparer_et_relancer(
 pub async fn garder_la_session(etat: &Etat, session: Value, redemarrage: bool) -> Result<(), Probleme> {
     let mut session = session;
     let mut galerie = Vec::new();
-    for id in [&session["conversationId"], &session["aside"]["conversationId"]] {
-        if let Some(id) = id.as_str() {
+    let cotes = session["asides"].as_array().map(Vec::as_slice).unwrap_or_default();
+    for conversation in [&session, &session["aside"]].into_iter().chain(cotes) {
+        if let Some(id) = conversation["conversationId"].as_str() {
             galerie.extend(crate::routes::donnees::vues_de_la_conversation(etat, id).await?);
         }
     }
@@ -467,7 +584,7 @@ pub fn jeton_de_relance() -> String {
     std::env::var("MOODIX_MAJ_JETON").unwrap_or_default()
 }
 
-/// Une mise à jour est en cours (`updating` de `/api/bootstrap`).
+/// Moodix redémarre pour une mise à jour (`updating` de `/api/bootstrap`).
 pub fn en_cours(etat: &Etat) -> bool {
     etat.mises_a_jour.applique.load(Ordering::SeqCst)
 }
@@ -486,10 +603,8 @@ mod essais {
             adresses: (String::new(), String::new()),
             offre: Mutex::new(None),
             recherche: Mutex::new(recherche),
-            etat: Mutex::new(Value::Null),
+            suivi: Mutex::new(Suivi::Rien),
             applique: AtomicBool::new(false),
-            renonce: Mutex::new(None),
-            session_recue: tokio::sync::Notify::new(),
         }
     }
 
@@ -513,14 +628,51 @@ mod essais {
                 systeme: "windows".into(),
                 processeur: "x86_64".into(),
                 adresse: "https://exemple/p.zip".into(),
-                taille: 84,
+                taille: 84_000_000,
                 sha256: String::new(),
             },
-            publie: "2026-12-22".into(),
+            publie: "2026-12-21".into(),
         });
         assert_eq!(
             connue.vue(),
-            json!({ "available": true, "version": "0.7.9", "date": "2026-12-22", "size": 84 })
+            json!({ "available": true, "version": "0.7.9", "date": "2026-12-21", "size": 84_000_000 })
+        );
+    }
+
+    #[test]
+    fn le_redemarrage_est_annonce_des_que_le_telechargement_est_fini() {
+        let installation = installee(Recherche::Faite);
+        let preparation = |pas| Suivi::Preparation {
+            version: "0.7.9".into(),
+            pas,
+            fait: 52,
+            total: 84,
+            annulation: Annulation::new(),
+        };
+        for (suivi, annoncee) in [
+            (Suivi::Rien, false),
+            (preparation(Pas::Telechargement), false),
+            (preparation(Pas::Installation), true),
+            (
+                Suivi::Prete {
+                    version: "0.7.9".into(),
+                },
+                true,
+            ),
+            (
+                Suivi::Echec {
+                    version: "0.7.9".into(),
+                    erreur: "coupée".into(),
+                },
+                false,
+            ),
+        ] {
+            *garde(&installation.suivi) = suivi;
+            assert_eq!(installation.annoncee(), annoncee);
+        }
+        assert_eq!(
+            preparation(Pas::Telechargement).vue(),
+            json!({ "state": "preparing", "version": "0.7.9", "step": "download", "received": 52, "total": 84, "error": "" })
         );
     }
 }
