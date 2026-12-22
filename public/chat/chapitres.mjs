@@ -100,13 +100,14 @@ export function chapitres({
   }
   /** Placée à gauche de la zone (28 px de son bord), à sa hauteur ; cachée quand la conversation n'en laisse pas la place. */
   function placer() {
+    // Tout est lu d'abord, puis écrit : une lecture après une écriture referait la mise en page de la conversation.
     const cadre = boite(zone),
       ecartGauche = boite(messages).left - cadre.left,
-      place = ecartGauche >= 64 && cadre.width > 0;
-    element.hidden = echanges.length < 2 || !place;
+      place = ecartGauche >= 64 && cadre.width > 0,
+      hauteur = Math.max(0, zone.clientHeight - 32);
+    if (element.hidden !== (echanges.length < 2 || !place)) element.hidden = !element.hidden;
     if (element.hidden) return;
-    const hauteur = Math.max(0, zone.clientHeight - 32),
-      { ecart, defile } = espacement(echanges.length, hauteur);
+    const { ecart, defile } = espacement(echanges.length, hauteur);
     element.style.left = `${Math.round(cadre.left + 28)}px`;
     element.style.top = `${Math.round(cadre.top + 16)}px`;
     element.style.height = `${hauteur}px`;
@@ -119,9 +120,11 @@ export function chapitres({
     traits = echanges.map(trait);
     courant = -1;
     voulu = null;
+    // (Où sont les échanges, avant que la colonne ne change la page.)
+    suivre();
     element.replaceChildren(...traits);
     placer();
-    suivre();
+    if (element.classList.contains('is-scrolling')) traits[courant]?.scrollIntoView?.({ block: 'nearest' });
   }
   zone.addEventListener?.('scroll', bientot, { passive: true });
   // Ce que l'utilisateur fait défiler lui-même rend la main à la règle (un clic sur un trait fait défiler aussi).
@@ -133,6 +136,7 @@ export function chapitres({
   for (const geste of ['wheel', 'touchstart', 'keydown', 'pointerdown']) zone.addEventListener?.(geste, libre, { passive: true });
   const changements = view.MutationObserver ? new view.MutationObserver(() => lire()) : null;
   changements?.observe(messages, { childList: true });
+  // Où en est la lecture : la mise en page est faite à cet instant, la lire ne coûte rien.
   const tailles = view.ResizeObserver ? new view.ResizeObserver(() => placer()) : null;
   tailles?.observe(zone);
   view.addEventListener?.('resize', placer);

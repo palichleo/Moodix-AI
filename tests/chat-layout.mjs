@@ -4,7 +4,6 @@ import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 import { quoteText } from '../public/copy.mjs';
 import { markdownToHtml } from '../public/markdown.mjs';
-import * as sessionCopies from '../public/session-copies.mjs';
 
 test('copy actions belong to quotes and fenced code, while ordinary prose and lists have none', () => {
   assert.doesNotMatch(
@@ -38,43 +37,4 @@ test('quoted text retains paragraphs and line breaks without copying labels or M
     element('SPAN', [text('javascript')], true),
   ]);
   assert.equal(quoteText(content).trim(), 'Un prompt complet.\n\nLigne deux\nLigne trois');
-});
-
-test('conversation alignment follows scrollbar changes and handles the hidden welcome scroller', async () => {
-  const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
-  const start = source.indexOf('function alignConversation()'),
-    end = source.indexOf('\nalignConversation();', start) + '\nalignConversation();'.length;
-  let update, observed;
-  const values = [];
-  const area = { offsetWidth: 900, clientWidth: 890 };
-  const context = {
-    ...sessionCopies,
-    $: id => {
-      assert.equal(id, 'chat-area');
-      return area;
-    },
-    document: { documentElement: { style: { setProperty: (key, value) => values.push([key, value]) } } },
-    ResizeObserver: class {
-      constructor(callback) {
-        update = callback;
-      }
-      observe(target) {
-        observed = target;
-      }
-    },
-  };
-  runInNewContext(source.slice(start, end), context);
-  assert.equal(observed, area);
-  assert.deepEqual(values.at(-1), ['--chat-scrollbar', '10px']);
-  area.clientWidth = 900;
-  update();
-  assert.deepEqual(values.at(-1), ['--chat-scrollbar', '0px']);
-  area.offsetWidth = 0;
-  area.clientWidth = 0;
-  update();
-  assert.deepEqual(values.at(-1), ['--chat-scrollbar', '0px']);
-  area.offsetWidth = 420;
-  area.clientWidth = 414;
-  update();
-  assert.deepEqual(values.at(-1), ['--chat-scrollbar', '6px']);
 });

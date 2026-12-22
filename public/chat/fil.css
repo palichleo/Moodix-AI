@@ -33,6 +33,17 @@
   position: relative;
   min-width: 0;
 }
+/* Loin de l'écran, un message n'est ni calculé ni dessiné ; sa hauteur est retenue (fil-leger.mjs). Les gestes sous une
+   réponse et les ombres dépassent de sa boîte : ils se dessinent quand même. */
+.messages > .message {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 240px;
+  overflow-clip-margin: 60px;
+}
+.messages > .message.se-mesure {
+  content-visibility: visible;
+  contain: layout style paint;
+}
 .message.user {
   display: flex;
   flex-direction: column;

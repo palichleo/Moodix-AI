@@ -1,0 +1,57 @@
+/* La page « Création » des Paramètres et ses sous-pages. */
+/* Le titre et son « ? » sur une ligne, le reste dessous. */
+#settings .settings-page.reg-creation:not(.ancien) .settings-block {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 6px;
+}
+#settings .settings-page.reg-creation:not(.ancien) .settings-block > * {
+  grid-column: 1 / -1;
+}
+#settings .settings-page.reg-creation:not(.ancien) .settings-block > h3 {
+  grid-column: 1;
+  grid-row: 1;
+}
+#settings .settings-page.reg-creation:not(.ancien) .settings-block > .help-tip {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: start;
+}
+
+/* ----------------------------------------------------------------------------------------------- « Mes dossiers » */
+/* Le dossier des modèles en un champ ; les dossiers à part sur deux colonnes, un champ chacun. */
+#settings .reg-creation .models-folder [data-settings-item] {
+  padding: 18px;
+}
+#settings .reg-creation .models-folder-settings [data-settings-item] {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  padding: 18px;
+}
+#settings .reg-creation .set-folder:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+#settings .reg-creation .champ-tete {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#settings .reg-creation .set-folder > .champ-creux > input[data-long='true']:not(:focus) {
+  direction: rtl;
+  text-align: left;
+}
+#settings .reg-creation .champ-bout:disabled {
+  color: var(--gris-3, var(--gris-2));
+  opacity: 0.55;
+  cursor: default;
+}
+/* Le nom du champ pour les lecteurs d'écran : le titre du bloc le dit déjà à l'œil. */
+#settings .reg-creation .models-file-row > label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

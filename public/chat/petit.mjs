@@ -93,10 +93,7 @@ export function petitChat({ hote, panneau, barre, ouvert, basculer, agrandir, fe
     return { la, p };
   }
   function garder() {
-    const { la } = poser();
-    // (La petite fenêtre des créations se range à côté d'elle.)
-    document.documentElement.style.setProperty('--ball-right', la.droite + 'px');
-    document.documentElement.style.setProperty('--ball-bottom', la.bas + 'px');
+    poser();
     if (!garde) return;
     try {
       localStorage.setItem(places.CLE, JSON.stringify(garde));

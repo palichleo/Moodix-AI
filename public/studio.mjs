@@ -6842,6 +6842,8 @@ export function setupStudio({
     // (0.6.175) The Bobine greys « Créer » by the same works: it is told too, wherever the Studio is.
     montage.busyChanged();
     if (away() || !info || !$('studio-body')) return;
+    // (22/12) Il n'est pas à l'écran : il se dessine à son ouverture (open), pas deux fois par conversation ouverte.
+    if ($('atelier')?.hidden) return;
     const free = !working && !(gpuBlocked() && !working) && !answering() && !checking,
       elsewhereNow = free ? elseHeld() : '',
       now = elsewhereNow + '|' + (free && !ai && !elsewhereNow ? pageHeld() : '');
@@ -9911,7 +9913,8 @@ export function setupStudio({
     moreWatches.delete(key);
     if (!zone?.classList) return;
     const say = () => zone.classList.toggle('is-more', zone.scrollTop + zone.clientHeight < zone.scrollHeight - 1);
-    say();
+    // (22/12) La surveillance le dit elle-même, avant que l'image ne soit dessinée : le demander ici referait la mise en page.
+    if (typeof ResizeObserver !== 'function') say();
     zone.addEventListener?.('scroll', say, { passive: true });
     if (key === 'prompt') zone.addEventListener?.('input', say);
     if (typeof ResizeObserver === 'function') {

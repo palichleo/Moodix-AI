@@ -8,6 +8,8 @@
     width: var(--tile-w);
     height: var(--tile-h);
     overflow: hidden;
+    /* Hors de l'écran, sa place seule compte : ni calculée ni dessinée. */
+    content-visibility: auto;
     border-radius: var(--r-bloc);
     background:
       linear-gradient(135deg, var(--tint-1, transparent), var(--tint-2, transparent) 40%, var(--tint-3, transparent) 70%, var(--tint-4, transparent)),

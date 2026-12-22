@@ -313,10 +313,23 @@ export function setupNativeWorkflows(options) {
     help.dataset.help = said;
     onHelpChange(help);
     field.dataset.long = String(field.scrollWidth > field.clientWidth + 1);
+    showDetectAll();
+  }
+  // « Tout détecter », en haut de « Mes dossiers » : grisé, avec sa raison, quand aucun dossier n'est à part.
+  function showDetectAll() {
+    const all = $('generation-folders-detect');
+    if (!all) return;
+    all.disabled = Object.values(folderControls).every(([id]) => $(id + '-detect')?.disabled !== false);
+    all.title = all.disabled
+      ? 'Chaque dossier est déjà celui du dossier des modèles.'
+      : 'Reprendre, pour chaque dossier à part, celui du dossier des modèles.';
   }
   const showFolders = () => {
     for (const key of Object.keys(folderControls)) showFolder(key);
   };
+  $('generation-folders-detect')?.addEventListener?.('click', () => {
+    for (const [id] of Object.values(folderControls)) if (!$(id + '-detect')?.disabled) $(id + '-detect')?.click?.();
+  });
   function componentFolder(role) {
     // « upscaler » is an image model for Real-ESRGAN and a latent one for LTX: each has its folder.
     const kind =

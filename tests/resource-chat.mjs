@@ -34,7 +34,7 @@ test('a failed description save keeps the composer intact and never sends a chat
     },
   };
   const fn =
-    source.slice(source.indexOf('async function sendMessage('), source.indexOf('function alignConversation()')) +
+    source.slice(source.indexOf('async function sendMessage('), source.indexOf('// (0.6.92: no « ● Studio »')) +
     // (21/12) What another conversation holds (workHeld, proposalAway) and the registry of turns (busyHere…): none here.
     source.slice(source.indexOf('function workHeld('), source.indexOf('function beginWork('));
   runInNewContext(fn + '\nthis.send=sendMessage;', context);

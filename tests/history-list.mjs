@@ -415,6 +415,7 @@ test('the Pellicule keeps the current messages and draft', async () => {
     document,
     $: id => (id === 'prompt' ? prompt : { setAttribute: (name, value) => (attributes[name] = value) }),
     assetsUI: { flush: async () => true },
+    dejaGardee: () => false,
     persistConversation: async () => {
       saves++;
       return true;
@@ -493,6 +494,7 @@ test('the library locks navigation while pending descriptions and saves complete
       updateControls() {},
       notice() {},
       assetsUI: { flush: () => gate },
+      dejaGardee: () => false,
       persistConversation: async () => true,
       settingsGuard: {
         requestClose: action => {
@@ -568,6 +570,7 @@ test('Chat and Studio are two views of one conversation: switching is immediate,
       scrollToBottom() {},
       notice() {},
       assetsUI: { flush: async () => true },
+      dejaGardee: () => false,
       persistConversation: async () => assert.fail('nothing to save: it is the same conversation'),
       projectUI: { render() {} },
       // (0.6.510) The receipts of the films read their bobine again when the Chat comes back.
@@ -629,6 +632,7 @@ test('a deferred library action opens the Pellicule though an answer began meanw
           return true;
         },
       },
+      dejaGardee: () => false,
       persistConversation: async () => true,
       settingsGuard: {
         requestClose: action => {
@@ -674,6 +678,7 @@ test('failed library preparation keeps the chat visible and releases navigation 
           return false;
         },
       },
+      dejaGardee: () => false,
       persistConversation: async () => {
         throw Error('Must not save');
       },

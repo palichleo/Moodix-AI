@@ -77,6 +77,7 @@ import { partir } from './chat/passage.mjs';
 import { missingFileCard } from './missing-file.mjs';
 import { askMenu, setupGlassSelects } from './glass-menu.mjs';
 import { chapitres } from './chat/chapitres.mjs';
+import { filLeger } from './chat/fil-leger.mjs';
 import { panneauDuPlan } from './chat/plan.mjs';
 import { saysGo, saysYes } from './studio-explain.mjs';
 import { placeVide } from './chat/creations/cadres.mjs';
@@ -630,6 +631,24 @@ function welcomeInLastProject() {
   projectUI.render();
 }
 
+/**
+ * Ce que l'historique a déjà, par la liste de messages qu'il a prise ou donnée : rien n'est enregistré de nouveau quand
+ * rien n'a changé. Les tailles de chaque message disent aussi celui qu'on aurait complété sur place.
+ */
+const dejaGardes = new WeakMap(),
+  empreinte = (id, { messages, incomplete }, instructions, projet) =>
+    JSON.stringify([id, Boolean(incomplete), instructions || '', projet || 'inbox', messages.map(({ content, ...reste }) => [content?.length ?? 0, JSON.stringify(reste).length])]),
+  noterGardee = (id, snapshot, instructions, projet) => dejaGardes.set(snapshot.messages, empreinte(id, snapshot, instructions, projet));
+/** La conversation montrée est dans l'historique telle quelle. */
+function dejaGardee() {
+  const snapshot = state.archiveSnapshot || { messages: state.messages, incomplete: false };
+  return (
+    !state.historyDirty &&
+    dejaGardes.has(snapshot.messages) &&
+    dejaGardes.get(snapshot.messages) === empreinte(state.conversationId, snapshot, state.conversationInstructions, state.projectId)
+  );
+}
+
 function persistConversation(conversationId = state.conversationId) {
   // A work saves its own conversation, on screen or set aside while the user looks elsewhere (0.6.81).
   const talk = holderOf(conversationId),
@@ -669,6 +688,7 @@ function persistConversation(conversationId = state.conversationId) {
         })
       ).json();
       if (Number.isInteger(conversation.revision)) revisions.set(id, conversation.revision);
+      noterGardee(id, snapshot, instructions, projectId);
       state.historyItems = [conversation, ...state.historyItems.filter(item => item.id !== id)].sort(
         (a, b) => (b.createdAt || b.updatedAt).localeCompare(a.createdAt || a.updatedAt) || a.id.localeCompare(b.id),
       );
@@ -860,7 +880,7 @@ function leaveLibrary() {
  * the Pellicule did not open.
  */
 function saveBeforeLeaving() {
-  if (state.status?.toolJob && (!state.historyDirty || workIn(state.conversationId))) return Promise.resolve(true);
+  if (dejaGardee() || (state.status?.toolJob && (!state.historyDirty || workIn(state.conversationId)))) return Promise.resolve(true);
   return persistConversation();
 }
 
@@ -887,21 +907,21 @@ async function loadConversation(id, { behind = false } = {}) {
   // Where what is written in the one shown is kept, if it is left (keepDraft).
   const from = leftKey(state.conversationId, state.projectId);
   try {
-    // A conversation that cannot be saved must not trap the user in it.
-    if (
-      !(await saveBeforeLeaving()) &&
-      !confirm('Cette conversation n’a pas pu être enregistrée. Ouvrir l’autre conversation quand même ?')
-    )
-      return;
+    // (22/12) L'autre s'ouvre sans attendre que celle-ci soit enregistrée : elle reste de côté, entière, jusqu'à ce qu'elle
+    // le soit (retainsAside). Si elle ne peut pas l'être, l'avis le dit, et elle est toujours là quand on y revient.
+    const quittee = state.conversationId,
+      enregistree = saveBeforeLeaving(),
+      attendue = Boolean(quittee) && state.historyDirty;
+    void enregistree.then(() => attendue && pruneAsides());
     // The one set aside comes back as it was left; the one left while its work goes on is set aside.
     const returning = asideOf(id);
     // Without the history, the one shown takes the place of the one coming back (0.6.103): left, it was
     // lost without a word, found nowhere else.
-    const force = Boolean(returning) && !state.saveHistory && state.messages.length > 0;
+    const force = attendue || (Boolean(returning) && !state.saveHistory && state.messages.length > 0);
     // Set aside in place of another, without the history: that one is lost, asked first (0.6.87).
     // (21/12) Sa réponse aussi (workIn) : un tour n'est plus state.work. Plusieurs mises de côté : seules celles que
     // plus rien ne retient partiraient (lostAsides), jamais celle qui revient.
-    if ((force || workIn(state.conversationId)) && !asideMayGo(lostAsides(id))) return;
+    if (((force && !attendue) || workIn(state.conversationId)) && !asideMayGo(lostAsides(id))) return;
     if (returning) state.asides.delete(id);
     setNow = setAside(force);
     // What was written in the one left, when it is not set aside with it: back when it is opened again.
@@ -953,6 +973,7 @@ async function loadConversation(id, { behind = false } = {}) {
     leave();
     state.archiveSnapshot = { messages: record.messages, incomplete: record.incomplete };
     state.historyDirty = false;
+    noterGardee(id, state.archiveSnapshot, state.conversationInstructions, state.projectId);
     state.images = draft.images;
     state.videos = draft.videos;
     $('prompt').value = draft.text;
@@ -3709,7 +3730,8 @@ function lostIfGone(aside) {
  * y attendent au serveur (la réponse qu'ils lancent s'écrit dans sa page).
  */
 function retainsAside(id) {
-  return workIn(id) || Boolean(state.arrivees?.de?.(id)?.length);
+  // (22/12) Ni celle que l'historique n'a pas encore : elle n'est entière que dans la page.
+  return Boolean(state.saveHistory && asideOf(id)?.historyDirty) || workIn(id) || Boolean(state.arrivees?.de?.(id)?.length);
 }
 /**
  * A work begins in the conversation on screen (or in `conversationId`, the Studio's). `title`: the
@@ -4641,20 +4663,6 @@ async function keptByServer(talkId, { output, reasoning, usedTool, nothing, comp
     nameHere(talkId, conversationTitle(text).slice(0, 120) || joined);
   }
 }
-
-function alignConversation() {
-  if (typeof ResizeObserver !== 'function') return;
-  const area = $('chat-area');
-  const sync = () =>
-    document.documentElement.style.setProperty(
-      '--chat-scrollbar',
-      Math.max(0, area.offsetWidth - area.clientWidth) + 'px',
-    );
-  new ResizeObserver(sync).observe(area);
-  sync();
-}
-
-alignConversation();
 
 // (0.6.92: no « ● Studio » in the message box of the Studio's chat any more, nor what showed it.)
 
@@ -5919,6 +5927,7 @@ const contextMeter = setupContextMeter({
   getConversation: () => state.conversationId,
 });
 // À gauche du fil, un trait par échange ; à droite, le plan que Moodix s'est donné, pendant sa réponse.
+filLeger({ messages: $('messages') });
 $('chat-panel').append(chapitres({ node, zone: $('chat-area'), messages: $('messages') }).element);
 state.plan = panneauDuPlan({
   zone: $('chat-area'),
@@ -6455,7 +6464,7 @@ function showLibrary({ project, signal = false } = {}) {
     try {
       // Saved first, unless a generation runs and nothing new waits in it (saveBeforeLeaving, 0.6.82):
       // the server keeps saves for its end, and the Pellicule did not open during one.
-      const held = state.status?.toolJob && (!state.historyDirty || workIn(state.conversationId));
+      const held = dejaGardee() || (state.status?.toolJob && (!state.historyDirty || workIn(state.conversationId)));
       if (!(await assetsUI.flush()) || !(held || (await persistConversation()))) return;
       await switchView('library', () => {
         // (0.6.841, Léo le 05/12) The small window open over the Studio stays open over the Archives, where it was

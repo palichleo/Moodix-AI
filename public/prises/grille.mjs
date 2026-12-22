@@ -89,7 +89,8 @@ export function setupGrille(a) {
       under = a.band && (a.band.to >= a.sheet.height || top + (reach + 1 - STEP) * height <= a.band.to);
     if (!force && above && under) return;
     a.band = { from: top - reach * height, to: top + (reach + 1) * height };
-    if (reach < AROUND && !widening) widening = requestAnimationFrame(widen);
+    // (Une image passe d'abord : la demande de la suivante arrive avant que celle-ci ne soit dessinée.)
+    if (reach < AROUND && !widening) widening = requestAnimationFrame(() => (widening = requestAnimationFrame(widen)));
     const pinned = [a.focused],
       rows = new Set(pinned.map(key => key && a.sheet.byKey.get(key)?.line.index).filter(Number.isInteger)),
       now = new Map(),
@@ -265,7 +266,8 @@ export function setupGrille(a) {
     }
     // La grille reposée de zéro (ouverture, filtre, taille) : l’écran d’abord, le reste aux images suivantes, comme
     // après un saut. À grande fenêtre, ses cinq écrans d’un coup coûtaient trois fois plus à l’ouverture.
-    if (!keep && globalThis.requestAnimationFrame) reach = STEP;
+    // (Les prises tout juste lues aussi : la page n'en avait encore aucune.)
+    if ((!keep || !inPage.size) && globalThis.requestAnimationFrame) reach = STEP;
     a.sheet = layoutSheet(a.model, widthOf(), a.row);
     setVar(grid, '--sheet-height', px(a.sheet.height));
     const found = anchor && a.sheet.byKey.get(anchor.key);

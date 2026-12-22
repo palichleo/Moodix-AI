@@ -932,3 +932,320 @@
   color: var(--ivoire);
   font: 400 var(--t-mono) var(--mono);
 }
+
+/* Ajouter un LLM, le serveur et la dictée (venus de moodix.css) */
+#settings .api-editor .field-group {
+  margin-bottom: 12px;
+}
+.api-privacy {
+  color: var(--text-2);
+}
+#api-status.is-error {
+  color: var(--danger);
+}
+#settings .api-editor .path-input .text-button {
+  margin-left: 8px;
+  white-space: nowrap;
+}
+/* The fields of an API waiting for words are not something missing: their hint in grey. */
+#settings .api-editor .path-input input::placeholder {
+  color: var(--text-3);
+}
+/* ------------------------------------------------------------------ (0.6.480) A model not on this computer */
+
+.dictation-pick {
+  width: 280px;
+}
+#settings textarea.dictation-words {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 60px;
+  margin-top: 2px;
+  padding: 9px 11px;
+  line-height: 1.55;
+  resize: vertical;
+}
+.dictation-settings .dictation-state {
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+/* Ce qui ne peut pas se choisir (la carte graphique sans llama.cpp fait pour elle) : grisé, sa raison en bulle. */
+#settings .dictation-page .settings-segment[aria-disabled='true'] {
+  opacity: 0.38;
+  cursor: default;
+}
+/* (0.6.771, relecture de l'interface) The fields of 38 px of every page of Paramètres (`#settings :is(input…)`) won
+   over the lines above: fields of 38 px in lines of 36, their text against their edge. The form named, they keep the
+   30 px and the fine edge of the maquette, with room for their text. */
+#settings #settings-form :is(.llm-file-row, .api-editor) input:not([type='checkbox']) {
+  height: 30px;
+  min-height: 0;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--set-button);
+}
+#settings :is(.llm-file-row, .api-editor) .path-input input {
+  flex: 1 1 auto;
+  text-align: right;
+}
+#settings :is(.llm-file-row, .api-editor) .secondary {
+  flex: none;
+  min-height: 0;
+  height: 30px;
+  padding: 0 11px;
+  font-size: 13px;
+}
+/* Ajouter un LLM (0.6.790) : trois gestes, une ligne chacun, la ligne entière se clique (son icône, son nom, ce
+   qu'elle ajoute en petit, un chevron). Avant : cinq lignes de réglage, un bouton au bout de chacune. */
+#settings .llm-ways-card {
+  padding: 4px;
+}
+#settings .llm-ways-card > [data-settings-item] + [data-settings-item]:not([hidden]) {
+  border-top: 0;
+}
+#settings .llm-way {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+#settings .llm-way-go {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  min-height: 50px;
+  padding: 7px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--text-1);
+  text-align: left;
+}
+#settings .llm-way-go:hover:enabled:not([aria-disabled='true']) {
+  background: color-mix(in srgb, var(--text-1) 6%, transparent);
+}
+#settings .llm-way-go:is(:disabled, [aria-disabled='true']) {
+  opacity: 0.45;
+  cursor: default;
+}
+#settings .llm-way-icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--text-2);
+}
+#settings .llm-way-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+#settings .llm-way-name {
+  font: 400 14px/1.3 var(--font-ui);
+}
+#settings .llm-way-sub {
+  overflow: hidden;
+  color: var(--text-3);
+  font: 400 12.5px/1.3 var(--font-ui);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#settings .llm-way-end {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--text-3);
+}
+/* L'icône du dossier des LLM, au bout de la ligne du fichier : son centre sous celui des chevrons. */
+#settings .llm-way-side {
+  flex: none;
+  margin-right: 2px;
+}
+#settings .llm-way-side[aria-disabled='true'] {
+  opacity: 0.35;
+  cursor: default;
+}
+#settings .llm-way-error {
+  margin: 0 12px 8px 44px;
+}
+#settings .llm-advice-card {
+  padding: 14px 16px;
+}
+#settings .llm-advice-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+#settings .llm-advice-logo {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+}
+#settings .llm-advice-logo svg {
+  width: 18px;
+  height: 18px;
+}
+#settings .llm-advice-text {
+  flex: 1;
+  min-width: 0;
+}
+#settings .llm-advice-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-1);
+  font: 500 16px/1.2 var(--font-ui);
+}
+#settings .llm-advice-sub {
+  margin-top: 3px;
+  overflow: hidden;
+  color: var(--text-3);
+  font: 400 13px/1.3 var(--font-ui);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#settings .llm-advice-mono {
+  font: 400 12px/1.3 var(--font-mono);
+}
+#settings .llm-advice-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+  min-height: 0;
+  height: 32px;
+  padding: 0 12px;
+}
+#settings .llm-advice-go svg {
+  width: 14px;
+  height: 14px;
+}
+#settings .llm-advice-done {
+  color: var(--text-2);
+  font: 400 13px/1 var(--font-ui);
+}
+#settings .llm-advice-progress {
+  width: 200px;
+  color: var(--text-2);
+  text-align: right;
+}
+#settings .llm-advice-bar {
+  height: 3px;
+  margin-top: 6px;
+  background: var(--set-button);
+}
+#settings .llm-advice-bar span {
+  display: block;
+  height: 3px;
+  background: var(--accent);
+}
+#settings .llm-advice-warn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--set-rule);
+  color: var(--text-1);
+  font: 400 13px/1.4 var(--font-ui);
+}
+#settings .llm-advice-warn svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--warning);
+}
+#settings .llm-advice-error {
+  margin: 10px 0 0;
+}
+/* Le serveur à une adresse. */
+/* (0.6.790) Les modèles que le serveur liste : un menu à la place de « Voir les modèles », de sa taille (il prenait
+   la ligne). Sa première ligne ne sert qu'à nommer le bouton (« 3 modèles ») : elle n'est pas dans le menu. */
+#settings .api-editor .path-input > button.api-model-pick {
+  flex: none;
+  width: auto;
+  min-width: 0;
+  height: 30px;
+}
+#settings .api-editor .path-input > .api-model-pick ~ .glass-menu > .glass-menu-item.is-off {
+  display: none;
+}
+#settings .api-editor .api-privacy:empty,
+#settings .api-editor #api-status:empty {
+  display: none;
+}
+#settings .dictation-page .dictation-words {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin-bottom: 12px;
+}
+
+/* ------------------------------------------------------------------------- les lignes des sous-pages de Moodix AI */
+#settings .reg-ai .api-editor > fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+#settings .reg-ai .settings-row :is(input[type='text'], input[type='url'], input[type='password'], select),
+#settings .reg-ai .dictation-words {
+  box-sizing: border-box;
+  height: 38px;
+  min-width: 0;
+  padding: 0 12px;
+  border: 1px solid var(--fil);
+  border-radius: var(--r-bouton);
+  background: none;
+  color: var(--ivoire);
+  font: inherit;
+}
+#settings .reg-ai .settings-row select option {
+  background: var(--noir);
+}
+#settings .reg-ai .settings-row > :is(input[type='text'], input[type='url'], input[type='password'], select),
+#settings .reg-ai .settings-row > .path-input {
+  flex: 0 1 440px;
+}
+#settings .reg-ai .settings-row > .path-input {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#settings .reg-ai .path-input > input {
+  flex: 1;
+}
+#settings .reg-ai .settings-row input:focus-visible,
+#settings .reg-ai .dictation-words:focus-visible {
+  border-color: var(--bord-champ-ecrit);
+  outline: none;
+}
+#settings .reg-ai .api-privacy,
+#settings .reg-ai .api-status {
+  margin: 0;
+  padding: 10px 18px 0;
+  border-top: 1px solid var(--fil);
+}
+#settings .reg-ai .api-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 0;
+  padding: 14px 18px;
+}
+#settings .reg-ai .dictation-words {
+  display: block;
+  width: calc(100% - 36px);
+  height: auto;
+  margin: 0 18px 18px;
+  padding: 10px 12px;
+  resize: none;
+}

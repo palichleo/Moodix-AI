@@ -753,3 +753,109 @@ body[data-reglages] .barre-ou[aria-current='page'] {
   font: 400 var(--t-mono) / 1.6 var(--mono);
   white-space: pre-wrap;
 }
+
+/* ------------------------------------------------------------- les listes déroulantes des pages au nouveau dessin */
+#settings [class*='reg-'] select.glass-select-native {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+#settings [class*='reg-'] button.glass-select {
+  display: inline-flex;
+  flex: 0 1 440px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  box-sizing: border-box;
+  min-width: 0;
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--fil);
+  border-radius: var(--r-bouton);
+  background: none;
+  color: var(--ivoire);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+#settings [class*='reg-'] button.glass-select::after {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-top: -3px;
+  border-right: 1.5px solid var(--gris-2);
+  border-bottom: 1.5px solid var(--gris-2);
+  transform: rotate(45deg);
+}
+#settings [class*='reg-'] button.glass-select:disabled {
+  color: var(--gris-2);
+  cursor: default;
+}
+#settings [class*='reg-'] .glass-select-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#settings [class*='reg-'] .dictation-pick {
+  display: flex;
+  flex: 0 1 440px;
+  justify-content: flex-end;
+  min-width: 0;
+}
+#settings [class*='reg-'] .dictation-pick > button.glass-select {
+  flex: 1;
+}
+#settings [class*='reg-'] .glass-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(420px, calc(100vw - 16px));
+  max-height: min(60vh, 420px);
+  margin: 0;
+  padding: 6px;
+  overflow: auto;
+  border: 1px solid var(--fil);
+  border-radius: var(--r-bloc);
+  background: #161615;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+  color: var(--ivoire);
+}
+#settings [class*='reg-'] .glass-menu[hidden] {
+  display: none;
+}
+#settings [class*='reg-'] .glass-menu-item {
+  flex: none;
+  min-height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: max(2px, calc(var(--r-bloc) - 7px));
+  background: none;
+  color: var(--gris-2);
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+#settings [class*='reg-'] .glass-menu-item:is(:hover, :focus-visible):not(.is-off) {
+  background: rgba(238, 232, 222, 0.08);
+  color: var(--ivoire);
+}
+#settings [class*='reg-'] .glass-menu-item.is-chosen {
+  background: rgba(238, 232, 222, 0.1);
+  color: var(--ivoire);
+}
+#settings [class*='reg-'] .glass-menu-item::before {
+  content: none;
+}
+#settings [class*='reg-'] .glass-menu-item.is-off {
+  opacity: 0.55;
+  cursor: default;
+}

@@ -170,6 +170,7 @@ async function settingsUI({
     setupModelChoice: () => ({ render() {}, refresh: async () => {} }),
     // (20/12) The chapters of the conversation (chat/chapitres.mjs): nothing of these tests.
     chapitres: ({ node }) => ({ element: node('nav', 'chat-chapters') }),
+    filLeger() {},
     // (20/12) The work plan of the model (chat/plan.mjs): nothing of these tests.
     panneauDuPlan: () => ({ element: $('chat-plan'), montrer() {}, retirer() {}, suivre() {} }),
     // Ce que Moodix demande dans le fil (chat/demandes/) : la carte restée prise seulement, comme la page la dit.
@@ -328,7 +329,7 @@ async function settingsUI({
   runInNewContext(
     application +
       '\nthis.app = { state, tokenKnown, openSettings, keepSetting, keepLLMMemory, settingsAutosave, settingsKept,' +
-      ' leaveSettings, requestSettingsClose, changePreferences, persistConversation, refreshHistory, updateControls,' +
+      ' leaveSettings, requestSettingsClose, changePreferences, persistConversation, saveBeforeLeaving, refreshHistory, updateControls,' +
       ' refreshStatus, checkComponents, applyModelLibrary, addLLM, chooseLLM, removeLLM, modelDraft,' +
       ' modelEditorDirty, chooseDetectedModel, openLLMPage, openAccountPage, clearHistory, shutdownApplication, refreshTrash };',
     context,
@@ -770,6 +771,32 @@ test('enabling history saves the current conversation even when listing history 
   assert.equal(ui.state.saveHistory, true);
   assert.equal(ui.calls.filter(call => call.route === 'history/save').length, 1);
   assert.equal(ui.calls.filter(call => call.route === 'gallery/persist').length, 1);
+});
+
+test('(22/12) une conversation quittée ne s’enregistre que si elle a changé depuis', async () => {
+  const ui = await settingsUI({
+    request: call =>
+      call.route === 'history/save'
+        ? Response.json({ conversation: { id: call.body.id, title: 'Le phare', revision: 4, updatedAt: '2026-12-22T00:00:00.000Z' } })
+        : undefined,
+  });
+  Object.assign(ui.state, { saveHistory: true, messages: [{ role: 'user', content: 'Le phare' }] });
+  const saves = () => ui.calls.filter(call => call.route === 'history/save').length;
+  assert.equal(await ui.saveBeforeLeaving(), true);
+  assert.equal(await ui.saveBeforeLeaving(), true);
+  assert.equal(saves(), 1, 'quittée deux fois sans rien y changer');
+  // Un message de plus, un message complété sur place, d'autres consignes, un autre projet : enregistrée.
+  ui.state.messages.push({ role: 'assistant', content: 'Voilà.' });
+  await ui.saveBeforeLeaving();
+  ui.state.messages[1].etapes = [{ genre: 'pense', ms: 1000 }];
+  await ui.saveBeforeLeaving();
+  ui.state.conversationInstructions = 'Réponds court';
+  await ui.saveBeforeLeaving();
+  assert.equal(saves(), 4);
+  // Un enregistrement qui avait échoué est toujours refait.
+  ui.state.historyDirty = true;
+  await ui.saveBeforeLeaving();
+  assert.equal(saves(), 5);
 });
 
 test('disabling history waits for accepted queued writes before changing the preference', async () => {

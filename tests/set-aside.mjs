@@ -51,7 +51,7 @@ class Box {
  * loadConversation and followServerTurn. `stored`: what the history gives of each conversation; `lives`: the turns
  * the server leads in them (tourVivant); `reprendre`: what follows one (reprendreLeTour).
  */
-async function pageOfAsides({ saveHistory = true, stored = {}, lives = {}, reprendre = null, kept = {} } = {}) {
+async function pageOfAsides({ enregistrer = null, saveHistory = true, stored = {}, lives = {}, reprendre = null, kept = {} } = {}) {
   const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
   const piece = (from, end) => {
     const rest = source.slice(source.indexOf(from)),
@@ -100,7 +100,9 @@ async function pageOfAsides({ saveHistory = true, stored = {}, lives = {}, repre
     conversationGardee: async (api, id) => kept[id],
     followServerTurn: null,
     confirm: question => (seen.confirms.push(question), answer),
-    saveBeforeLeaving: async () => true,
+    // `enregistrer` : la conversation quittée n'est pas encore dans l'historique, et quand elle y est.
+    saveBeforeLeaving: () => (enregistrer ? ((state.historyDirty = true), enregistrer()) : Promise.resolve(true)),
+    noterGardee() {},
     leaveLibrary() {},
     projectUI: { render() {} },
     turnActions() {},
@@ -185,6 +187,32 @@ test('(21/12) two conversations answering, the user goes to a third: both stay s
   assert.deepEqual([state.conversationId, fields.messages.names(), [...state.asides.keys()]], ['A', ['a1', 'a-more'], ['B']]);
   // Neither was asked at the server again: their turns are followed here already.
   assert.deepEqual([seen.asked, seen.followed], [['B', 'C'], []]);
+});
+
+test('(22/12) une autre conversation s’ouvre sans attendre que la première soit enregistrée ; rien n’en est perdu', async () => {
+  let fini;
+  const page = await pageOfAsides({ stored: { B: record('B', 'b1'), C: record('C', 'c1') }, enregistrer: () => new Promise(suite => (fini = suite)) }),
+    { fields, state, seen } = page;
+  fields.prompt.value = 'un brouillon';
+  await page.loadConversation('B');
+  assert.deepEqual([state.conversationId, fields.messages.names()], ['B', ['b1']], 'ouverte, l’enregistrement encore en route');
+  assert.deepEqual([[...state.asides.keys()], state.asides.get('A').historyDirty], [['A'], true]);
+  // Enregistrée : elle quitte la page, son brouillon gardé.
+  state.asides.get('A').historyDirty = false;
+  fini(true);
+  await new Promise(setImmediate);
+  assert.equal(state.asides.size, 0);
+  assert.equal(state.draftsLeft.get('A').text, 'un brouillon');
+  // Elle ne peut pas l'être : aucune question, elle reste entière, même quand on en ouvre une autre encore.
+  await page.loadConversation('C');
+  fini(false);
+  await new Promise(setImmediate);
+  assert.deepEqual([...state.asides.keys()], ['B']);
+  state.historyDirty = false;
+  await page.loadConversation('A');
+  assert.ok(state.asides.has('B'));
+  await page.loadConversation('B');
+  assert.deepEqual([state.conversationId, fields.messages.names(), seen.confirms], ['B', ['b1'], []]);
 });
 
 test('(21/12) a conversation set aside whose answer ends while it is not shown leaves the page (history on), its draft kept', async () => {
