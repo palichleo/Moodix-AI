@@ -82,6 +82,7 @@ async function monter(t, { lieu = {} } = {}) {
     lues = [],
     fil = new Map(),
     ouvertes = [];
+  let arrivees = 0;
   document.addEventListener = (nom, geste) => visibles.push(geste);
   let minuteur = null;
   hote.append(boule);
@@ -89,10 +90,11 @@ async function monter(t, { lieu = {} } = {}) {
     hote,
     boule,
     fil: { ecouter: (genre, rappel) => fil.set(genre, rappel) },
-    api: async route => (lues.push(route), { json: async () => (route === 'file' ? { elements: [] } : { runs: [...runs] }) }),
+    api: async route => (lues.push(route), { json: async () => (route === 'file' ? { elements: [] } : route.startsWith('gallery/conv/') ? { outputs: [{ thumbUrl: '/tard' }] } : { runs: [...runs] }) }),
     projetDe: () => 'inbox',
     lieu: () => ici,
     ouvrir: (run, rang) => ouvertes.push([run.id, rang]),
+    faites: () => arrivees++,
     minuterie: { dans: (rappel, ms) => (minuteur = { rappel, ms }), oublier: un => un === minuteur && (minuteur = null) },
   });
   await attendre();
@@ -119,9 +121,11 @@ async function monter(t, { lieu = {} } = {}) {
       for (const geste of visibles) geste();
     },
     file: (...ids) => fil.get('creations')({ elements: ids.map(id => ({ id, etat: 'attend', conversationId: 'conv' })) }),
-    async cree({ rate = false } = {}) {
+    arrivees: () => arrivees,
+    async cree({ rate = false, video = false } = {}) {
       annonce.etat({ toolJob: { id: 'travail' + numero, conversationId: 'conv' } });
       if (!rate) runs.unshift({ id: 'run' + ++numero, conversationId: 'conv', createdAt: new Date().toISOString(), mediaType: 'image', outputs: [{ take: numero, thumbUrl: '/' + numero }] });
+      if (video) Object.assign(runs[0], { mediaType: 'video', outputs: [{ take: numero }] });
       annonce.etat({ toolJob: null });
       await attendre(2);
     },
@@ -209,4 +213,24 @@ test('moins d’animations : un simple fondu, pas d’ondes (annonce.css)', asyn
     calme = style.slice(style.indexOf('prefers-reduced-motion: reduce'));
   assert.match(calme, /animation: annonce-fondu/);
   assert.match(calme, /\.boule\.annonce[^{]*::after \{\s*content: none;/);
+});
+
+test('une prise arrivée se dit à la page, même sans annonce : les Archives ouvertes la montrent', async t => {
+  const page = await monter(t);
+  await page.cree();
+  assert.equal(page.arrivees(), 1);
+  page.ici.chat = true;
+  await page.cree();
+  assert.equal(page.arrivees(), 2);
+  await page.cree({ rate: true });
+  assert.equal(page.arrivees(), 2, 'rien de neuf : rien à relire');
+});
+
+test('une vidéo sans vignette : la bulle attend celle que les Archives font, et la montre', async t => {
+  const page = await monter(t);
+  await page.cree({ video: true });
+  assert.equal(page.bulle.querySelector('img'), null);
+  page.sonne();
+  await attendre(2);
+  assert.equal(page.bulle.querySelector('img').getAttribute('src'), '/tard');
 });

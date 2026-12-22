@@ -1231,7 +1231,7 @@ export function setupStudio({
     // (0.6.182) With its step and how long it has been, as for a take the Bobine asked itself.
     followed: () =>
       working?.place && !working.chat
-        ? { ...working.place, fraction: working.fraction, label: working.label, time: working.time }
+        ? { ...working.place, fraction: working.fraction, label: working.label, time: working.time, preview: working.preview }
         : null,
     inputOf: record => outputSource(record),
     // (0.6.151) Every take of the Bobine, new or suite, is asked to LTX 2.5 by its name when it is

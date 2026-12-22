@@ -3864,6 +3864,9 @@ test('its take found being made after a reload says « En cours » on its take a
   f.ui.busyChanged();
   // (0.6.200) How far it is, once: in its line (no button of the Bobine makes it); « En cours » on its take.
   assert.deepEqual(shown(), ['montage-piece is-todo is-making', ['En cours'], 'En cours · 40 %', ['40%']]);
+  // (22/12) La scène, la tête sur lui, le montre aussi : elle disait « À créer ».
+  const scene = () => find(find(f.root, 'montage-frame')[0], 'en-cours').map(vue => vue.vu.fraction);
+  assert.deepEqual(scene(), [0.4]);
   // As it goes on its words follow it, nothing drawn again: a text being typed keeps its field.
   const [piece] = f.plans();
   going = { ...going, fraction: 0.6 };

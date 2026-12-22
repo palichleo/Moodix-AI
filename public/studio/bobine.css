@@ -324,6 +324,11 @@
 .montage-piece-model {
   display: none;
 }
+/* Son état est sous son texte : jamais l'un sur l'autre. */
+.montage-piece:is(.is-failed, .is-making, .is-waiting, .is-replacing) > .montage-piece-kind {
+  top: calc(50% - 11px);
+  -webkit-line-clamp: 2;
+}
 /* Sous le métal, son pourcentage dit déjà qu'il se fait ; « En cours » reste pour un lecteur d'écran. */
 .montage-piece.is-making:has(> .en-cours) > .montage-piece-name {
   opacity: 0;

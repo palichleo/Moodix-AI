@@ -7280,6 +7280,8 @@ try {
     api,
     fil: state.fil,
     projetDe: id => holderOf(id).projectId || state.projectId || 'inbox',
+    // Les Archives ouvertes montrent la prise qui vient d'arriver.
+    faites: () => state.view === 'library' && void libraryUI.refresh(),
     lieu: () => ({ vue: state.view, projet: state.projectId || 'inbox', chat: document.body.dataset.chat === 'open', prise: Boolean(document.body.dataset.take) }),
     // (Les Paramètres ouverts se ferment d'abord : la prise s'ouvrirait dessous.)
     ouvrir: (record, index) => {

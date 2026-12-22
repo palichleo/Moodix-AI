@@ -6,6 +6,10 @@
 .demandes[hidden] {
   display: none;
 }
+/* Copier et Régénérer viennent juste sous la dernière réponse : pas par-dessus ce qu'elle demande. */
+#messages:has(~ .demandes:not([hidden])) > .message:last-child > .message-actions {
+  display: none;
+}
 .demande {
   display: grid;
   grid-template-columns: var(--signes) minmax(0, 1fr);

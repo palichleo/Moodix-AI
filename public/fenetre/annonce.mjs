@@ -4,6 +4,7 @@
  */
 import { boutonIcone } from '../composants/bouton.mjs';
 import { icone, noeud } from '../composants/noeud.mjs';
+import { missingThumbnail } from '../thumbnails.mjs';
 
 export const DUREE = 9000;
 
@@ -58,9 +59,9 @@ export const mots = (nombre, numero) =>
 // ---------- le dessin et ce qui l'alimente
 /**
  * `hote` : là où est la boule (#top) ; `lieu()` : `{ vue, projet, chat, prise }` ; `ouvrir(run, rang)` : la vue des
- * prises ; `projetDe(id)` : le projet d’une conversation. Rend `{ etat(status), voir() }`.
+ * prises ; `faites()` : des prises viennent d’arriver, annoncées ou non ; `projetDe(id)` : le projet d’une conversation. Rend `{ etat(status), voir() }`.
  */
-export function annonceDesCreations({ hote, boule, api, fil, lieu, ouvrir, projetDe = () => 'inbox', minuterie = { dans: (f, ms) => setTimeout(f, ms), oublier: id => clearTimeout(id) } }) {
+export function annonceDesCreations({ hote, boule, api, fil, lieu, ouvrir, faites = () => {}, projetDe = () => 'inbox', minuterie = { dans: (f, ms) => setTimeout(f, ms), oublier: id => clearTimeout(id) } }) {
   const image = noeud('span', { classe: 'annonce-image' }), titre = noeud('b'), suite = noeud('span'),
     voir = noeud('button', { classe: 'annonce-voir', type: 'button' }, image, noeud('span', { classe: 'annonce-mots' }, titre, suite)),
     croix = boutonIcone({ icone: 'x', nom: 'Fermer', taille: 'petite', action: () => passer(fermee(vide())) }),
@@ -76,6 +77,17 @@ export function annonceDesCreations({ hote, boule, api, fil, lieu, ouvrir, proje
     // (Fenêtre cachée : les 9 secondes ne comptent qu'une fois la page revue.)
     attente = etat.bulle && !document.hidden ? minuterie.dans(() => passer(rentre(etat, vide())), DUREE) : null;
   }
+  /** Une vidéo qui vient de finir n'a pas encore sa vignette : faite ici, ou par les Archives ouvertes ; mise si la bulle la dit toujours. */
+  async function premiereImage(prise) {
+    const { run, rang } = prise;
+    prise.image = (await missingThumbnail(api, run, rang).catch(() => null)) ?? '';
+    for (let essai = 0; !prise.image && essai < 4 && etat.derniere === prise; essai++) {
+      await new Promise(suite => minuterie.dans(suite, 700));
+      const lue = await api(`gallery/${encodeURIComponent(run.conversationId)}/${encodeURIComponent(run.id)}`).then(r => r.json()).catch(() => null);
+      prise.image = lue?.outputs?.[rang]?.thumbUrl ?? '';
+    }
+    if (prise.image && etat.derniere === prise) image.replaceChildren(noeud('img', { src: prise.image, alt: '' }));
+  }
   function peindre(avant) {
     boule.classList.toggle('nonvu', etat.point);
     hote.classList.toggle('annonce-la', Boolean(etat.bulle));
@@ -84,6 +96,7 @@ export function annonceDesCreations({ hote, boule, api, fil, lieu, ouvrir, proje
     const { numero, image: source } = etat.derniere,
       [haut, bas, geste] = mots(etat.bulle.nombre, numero);
     image.replaceChildren(source ? noeud('img', { src: source, alt: '' }) : icone(etat.derniere.son ? 'son' : 'cree'));
+    if (!source && !etat.derniere.son) void premiereImage(etat.derniere);
     titre.textContent = haut;
     suite.textContent = bas;
     voir.setAttribute('aria-label', `${haut} ${bas}, ${geste}`);
@@ -115,6 +128,7 @@ export function annonceDesCreations({ hote, boule, api, fil, lieu, ouvrir, proje
         const { runs } = await (await api(`gallery/${encodeURIComponent(conversation)}?images=0`)).json();
         const neuves = prisesDe(runs, arrivee, projetDe).filter(p => !vues.has(p.cle)).sort((a, b) => a.numero - b.numero);
         for (const p of neuves) vues.add(p.cle);
+        if (neuves.length) faites();
         const ou = lieu();
         passer(arrivent(etat, neuves.filter(p => aAnnoncer(p, ou))));
         if (vide()) passer(videe(etat));

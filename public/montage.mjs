@@ -276,7 +276,7 @@ export function setupMontage({
   // marked `refused`, its message that reason ('': nothing to say, the user said no himself).
   busyWith = () => '',
   // (0.6.181) A take to create of a bobine being made though this page did not ask for it (asked before a
-  // reload, the Studio follows it again): `followed()` gives { id, plan, fraction, label, time }, its bobine,
+  // reload, the Studio follows it again): `followed()` gives { id, plan, fraction, label, time, preview }, its bobine,
   // its take to create, how far it is, the step the engine is at and how long it has been (0.6.182), or null.
   // `busyChanged` tells it changed.
   followed = () => null,
@@ -1493,18 +1493,18 @@ export function setupMontage({
     spare.hidden = true;
   }
   /** Une prise de la bobine qui se fait, sur la scène : le métal, de l'image dont elle part à celle qui vient. */
-  function fluxOf(frame, from) {
-    if (!making || !frame) {
+  function fluxOf(frame, fait = null, id = '', from = '') {
+    if (!fait) {
       media?.flux?.arreter();
       if (media) media.flux = null;
       return;
     }
-    if (media.flux?.of !== making.id) {
+    if (media.flux?.of !== id) {
       media.flux?.arreter();
-      media.flux = Object.assign(enCours({ depart: from ?? '' }), { of: making.id });
+      media.flux = Object.assign(enCours({ depart: from ?? '' }), { of: id });
     }
     media.flux.poser(frame);
-    media.flux.dire({ fraction: making.fraction, mot: making.label, apercu: making.preview });
+    media.flux.dire({ fraction: fait.fraction ?? null, mot: fait.label, apercu: fait.preview });
   }
   /**
    * Puts in the preview what the film shows at `head`, the clip and the sounds at their place. `tick`: a
@@ -1519,15 +1519,17 @@ export function setupMontage({
       todo = Boolean(at) && isTodo(at.plan),
       link = todo ? linkOf(montage, at.plan.id, lengthOf) : null,
       before = todo ? montage.plans[at.index - 1] : null,
-      busy = todo && making?.id === at.plan.id,
+      // (Demandé d'ici, ou suivi dans la file du serveur.)
+      fait = todo ? beingMade(at.plan.id) : null,
+      busy = Boolean(fait),
       // (0.6.148, capture 83) A take to create shows where it starts from, veiled: its start photo, or
       // the last picture of the video it continues; being made, what the engine shows of it, blurred.
       seen = !at
         ? null
         : !todo
           ? at.plan
-          : busy && making.preview
-            ? { kind: 'image', url: making.preview }
+          : fait?.preview
+            ? { kind: 'image', url: fait.preview }
             : at.plan.photos?.start
               ? { source: at.plan.photos.start, kind: 'image' }
               : (link.kind === 'suite' || link.kind === 'last') && before?.source
@@ -1640,15 +1642,17 @@ export function setupMontage({
     // (Its colours until the engine shows something: its start photo; or else the clip it goes on from, or
     // the photo it arrives on, rather than grey.)
     fluxOf(
-      busy ? frame : null,
+      frame,
+      fait,
+      at?.plan.id,
       busy
-        ? making.preview ||
+        ? fait.preview ||
             // (0.6.179) By the rule of every screen (fluxStart): where it starts from, else where it arrives.
             imageDeDepart([
               { role: 'start_image', preview: seen?.kind === 'image' ? url : seen?.last ? pictureOf(recordOf(before.source)) : null },
               { role: 'end_image', preview: end ? pictureOf(end) : null },
             ])
-        : null,
+        : '',
     );
     for (const sound of montage.sounds) {
       const url = outputOf(sound.source)?.originalUrl,
@@ -5887,7 +5891,10 @@ export function setupMontage({
       if (going !== shownGoing) {
         shownGoing = going;
         draw();
-      } else if (going) sayMaking(going);
+      } else if (going) {
+        sayMaking(going);
+        show({ sync: false });
+      }
       sayGo();
       // (0.6.510) A film of the Chat that waited for the end of a work outside; (0.6.710) a request of the conversation
       startFilm();
