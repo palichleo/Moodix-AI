@@ -86,7 +86,9 @@ export default {
     await video(a);
     await facon(a, 'tour');
     await pousser(a, 'ArrowRight', 6);
-    await verifier(a, `document.querySelector('.camera-block-name').textContent.startsWith('Orbite droite')`, 'l’orbite n’est pas dite sur la ligne');
+    // (Sans 3D, « Autour » est éteint et dit pourquoi : la caméra reste sur ses rails, et la ligne le dit.)
+    const mouvement = (await a.js(`document.querySelector('.plateau [data-id="tour"]').getAttribute('aria-disabled')`)) === 'true' ? 'Travelling latéral droit' : 'Orbite droite';
+    await verifier(a, `document.querySelector('.camera-block-name').textContent.startsWith('${mouvement}') && document.querySelector('.plateau-nom').textContent.startsWith('${mouvement}')`, 'la ligne ne dit pas le mouvement réglé');
   },
   'l-angle': async a => {
     await studio(a, { mode: 'Image', famille: 'Qwen-Image-Edit', case_: 'source-0' });

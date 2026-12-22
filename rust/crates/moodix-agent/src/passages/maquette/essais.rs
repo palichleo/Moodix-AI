@@ -40,7 +40,7 @@ fn les_images_d_un_guide_chacune_sa_longueur_et_un_png_toutes_d_une_taille() {
     ] {
         assert_eq!(
             lire_images(&mauvais).unwrap_err().texte(),
-            "Les images de la maquette sont illisibles."
+            "Les images du relief sont illisibles."
         );
     }
 }
@@ -184,7 +184,7 @@ async fn la_scene_d_une_image_de_debut_une_copie_de_son_original_le_moteur_deman
             .scene(&json!({ "source": source, "width": largeur, "height": hauteur }))
             .await
             .unwrap_err();
-        assert_eq!(refus.texte(), "Taille de maquette invalide.");
+        assert_eq!(refus.texte(), "Taille de relief invalide.");
     }
     let faite = m
         .scene(&json!({ "source": source, "conversationId": "c", "width": 960, "height": 544 }))
@@ -217,10 +217,7 @@ async fn la_scene_d_une_image_de_debut_une_copie_de_son_original_le_moteur_deman
         .unwrap_err();
     assert_eq!(
         (refus.statut, refus.texte().as_str()),
-        (
-            503,
-            "Le moteur de Moodix n’est pas prêt : la maquette viendra avec lui."
-        )
+        (503, "Le moteur de Moodix n’est pas prêt : le relief viendra avec lui.")
     );
 }
 
@@ -247,7 +244,7 @@ async fn le_guide_ses_images_ecrites_une_a_une_faites_video_le_dossier_parti() {
         .collect();
     assert_eq!(restes, std::slice::from_ref(&guide.chemin));
     let refus = m.guide(&corps(&[png(960, 544)]), None).await.unwrap_err();
-    assert_eq!(refus.texte(), "Les images de la maquette sont illisibles.");
+    assert_eq!(refus.texte(), "Les images du relief sont illisibles.");
 }
 
 #[tokio::test]
@@ -277,6 +274,6 @@ async fn ce_qui_manque_au_cube_le_lora_le_modele_de_profondeur_chacun_avec_ou_le
         Probleme::new(Code::IcloraRefuse)
             .avec("nom", "Layout to Render")
             .texte(),
-        "« Layout to Render » guide une vidéo par sa maquette : retirez-le de vos LoRA."
+        "« Layout to Render » guide une vidéo par le relief de son image : retirez-le de vos LoRA."
     );
 }

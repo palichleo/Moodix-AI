@@ -1421,26 +1421,30 @@ test('(0.6.612) the bar of the actions: (0.6.914) icon and name each, Refaire at
   // An image: Refaire at the left edge; in the middle Changer d’angle · Upscale · Animer, a small grey square, then
   // (0.6.843) its role, Personnage · Lieu. Their bubble says their name, and why when greyed.
   let buttons = actionsOf($);
-  assert.deepEqual(buttons.map(nameOf), ['Refaire', 'Changer d’angle', 'Upscale', 'Animer', 'Personnage', 'Lieu']);
-  assert.deepEqual($('media-bar-start').children.map(item => item.className), ['media-edge is-start']);
+  assert.deepEqual(buttons.map(nameOf), ['Refaire', 'Ouvrir dans le Studio', 'Changer d’angle', 'Upscale', 'Animer', 'Personnage', 'Lieu']);
+  assert.deepEqual($('media-bar-start').children.map(item => item.className), ['media-edge is-start', 'media-edge is-start']);
   assert.deepEqual($('media-bar-middle').children.map(item => item.className), ['media-bar-group', 'media-bar-dot', 'media-bar-group']);
   assert.deepEqual(
     buttons.map(button => button.title),
-    ['Refaire', 'Changer d’angle\nAucun modèle ne sait montrer une image sous un autre angle.', 'Upscale', 'Animer', 'Personnage', 'Lieu'],
+    ['Refaire', 'Ouvrir dans le Studio', 'Changer d’angle\nAucun modèle ne sait montrer une image sous un autre angle.', 'Upscale', 'Animer', 'Personnage', 'Lieu'],
   );
   // Greyed, not hidden: still a button the keys reach, which says why when pressed.
   assert.deepEqual(
     buttons.map(button => button.attributes['aria-disabled']),
-    ['false', 'true', 'false', 'false', 'false', 'false'],
+    ['false', 'false', 'true', 'false', 'false', 'false', 'false'],
   );
-  assert.equal(buttons[1].marks.has('is-off'), true);
-  buttons[1].onclick();
+  assert.equal(buttons[2].marks.has('is-off'), true);
+  buttons[2].onclick();
   await tick();
   assert.equal(notices.at(-1), 'Aucun modèle ne sait montrer une image sous un autre angle.');
   // Upscale opens its page (the Studio): the window gives the take, its output and the action.
-  buttons[2].onclick();
+  buttons[3].onclick();
   await tick();
   assert.deepEqual(acted, [['image', 0, 'upscale']]);
+  // (22/12, maquette) « Ouvrir dans le Studio », à côté de Refaire : la page l'y pose.
+  buttons[1].onclick();
+  await tick();
+  assert.deepEqual(acted.at(-1), ['image', 0, 'studio']);
   // A clip: Refaire, then Prolonger · Changer d’angle · Upscale · Interpoler; no model here to upscale a clip.
   await ui.viewOutput(
     native('clip', {
@@ -1451,18 +1455,18 @@ test('(0.6.612) the bar of the actions: (0.6.914) icon and name each, Refaire at
   );
   await tick();
   buttons = actionsOf($);
-  assert.deepEqual(buttons.map(nameOf), ['Refaire', 'Prolonger', 'Changer d’angle', 'Upscale', 'Interpoler']);
+  assert.deepEqual(buttons.map(nameOf), ['Refaire', 'Ouvrir dans le Studio', 'Prolonger', 'Changer d’angle', 'Upscale', 'Interpoler']);
   assert.deepEqual(
     buttons.filter(button => button.attributes['aria-disabled'] === 'true').map(button => button.title.split('\n')[1]),
     ['Aucun modèle ne sait changer l’angle d’une vidéo.', 'Aucun modèle ne sait agrandir une vidéo.'],
   );
-  assert.deepEqual([buttons[1].title, buttons[4].title], ['Prolonger', 'Interpoler']);
+  assert.deepEqual([buttons[2].title, buttons[5].title], ['Prolonger', 'Interpoler']);
   // An object in 3D: Refaire, then Recentrer la vue · Tourner tout seul (they were on the object), greyed until it is
   // drawn.
   const object = native('object', { mediaType: 'object', outputs: [{ source: { filename: 'o.glb' }, take: 5 }] });
   await ui.viewOutput(object, 0);
-  assert.deepEqual(actionsOf($).map(nameOf), ['Refaire', 'Recentrer la vue', 'Tourner tout seul']);
-  // A sound: Refaire alone (0.6.913: its time and its ▶ are those of its reading, on its box).
+  assert.deepEqual(actionsOf($).map(nameOf), ['Refaire', 'Ouvrir dans le Studio', 'Recentrer la vue', 'Tourner tout seul']);
+  // A sound: Refaire and the Studio alone (0.6.913: its time and its ▶ are those of its reading, on its box).
   await ui.viewOutput(
     native('sound', {
       mediaType: 'audio',
@@ -1470,7 +1474,7 @@ test('(0.6.612) the bar of the actions: (0.6.914) icon and name each, Refaire at
     }),
     0,
   );
-  assert.deepEqual([actionsOf($).map(nameOf), $('media-bar-middle').children], [['Refaire'], []]);
+  assert.deepEqual([actionsOf($).map(nameOf), $('media-bar-middle').children], [['Refaire', 'Ouvrir dans le Studio'], []]);
   // Refaire greyed with why: a take of before (its settings not all kept), one guided by the maquette of the Studio.
   const again = async record => {
     await ui.viewOutput(record, 0, blob());
@@ -1482,7 +1486,7 @@ test('(0.6.612) the bar of the actions: (0.6.914) icon and name each, Refaire at
     ['true', 'Cette prise est trop ancienne : ses réglages n’ont pas tous été gardés.'],
   );
   remake = await again(native('guided', { parameters: { ...native('x').parameters, maquette: true } }));
-  assert.equal(remake.title.split('\n')[1], 'Refaites-la dans le Studio : la maquette qui l’a guidée se dessine là.');
+  assert.equal(remake.title.split('\n')[1], 'Refaites-la dans le Studio : le relief qui l’a guidée se dessine là.');
   // Its guide kept with it (22/12): made again with the same movement of the camera.
   remake = await again(native('guided', { parameters: { ...native('x').parameters, maquette: true, guide: 'clip-1' } }));
   assert.equal(remake.attributes['aria-disabled'], 'false');
@@ -1493,10 +1497,10 @@ test('(0.6.612) the bar of the actions: (0.6.914) icon and name each, Refaire at
   buttons = actionsOf($);
   assert.deepEqual(
     buttons.map(button => button.attributes['aria-disabled']),
-    ['true', 'true', 'false', 'true', 'false', 'false'],
+    ['true', 'false', 'true', 'false', 'true', 'false', 'false'],
   );
   assert.deepEqual(
-    [buttons[0], buttons[3]].map(button => button.title),
+    [buttons[0], buttons[4]].map(button => button.title),
     ['Refaire\nMoodix AI répond : attendez la fin de sa réponse.', 'Animer\nMoodix AI répond : attendez la fin de sa réponse.'],
   );
   $('original-dialog').close();

@@ -7,7 +7,7 @@ const FINIS = new Set(['done', 'error', 'cancelled']);
 
 /**
  * `run(proposition, suivi)` met une proposition au bout de la file, ou, sans elle, suit `suivi.element` qui y est déjà.
- * `suivi` : { element, signal, conversationId, project, bobine, bobinePlace, onQueued, onStart, onProgress(mot, fraction,
+ * `suivi` : { element, signal, conversationId, project, bobine, bobinePlace, onQueued(id), onStart, onProgress(mot, fraction,
  * apercu, temps), onForme(cadre) : { media, largeur, hauteur } de ce qui se crée, dit une fois }. Rend { record }, { failed, error }, { cancelled }, ou { made: true } quand la prise est faite sans que
  * son travail se lise encore (la suivante est déjà partie). `inconnue()` : la création en cours que personne ne suit ici.
  */
@@ -47,7 +47,7 @@ export function parLaFile({ api, file, pause = ms => new Promise(suite => setTim
     const { signal, onQueued, onStart, onProgress = () => {}, onForme } = suivi,
       { id, callId } = proposition ? await laisser(proposition, suivi) : suivi.element;
     suivies.add(id);
-    onQueued?.();
+    onQueued?.(id);
     let job = null,
       parti = false,
       forme = null,

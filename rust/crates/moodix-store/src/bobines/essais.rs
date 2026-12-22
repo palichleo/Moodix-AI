@@ -297,6 +297,43 @@ async fn une_bobine_illisible_est_listee_par_son_nom() {
 }
 
 #[tokio::test]
+async fn la_corbeille_dit_ses_bobines_et_en_efface_une_sans_toucher_l_ouverte() {
+    let (_dossier, base) = ouvrir();
+    assert!(a_la_corbeille(&base).await.unwrap().is_empty());
+    // Supprimée deux fois : une seule ligne, sa dernière copie, celle que « Restaurer » rend.
+    for nom in ["Première", "Seconde"] {
+        enregistrer(&base, P, &change(&film(), "name", json!(nom)), false)
+            .await
+            .unwrap();
+        retirer(&base, P, &id(900)).await.unwrap();
+    }
+    // Illisible, dans un autre projet : dite aussi.
+    poser_texte(&base, "inbox", &id(901), "{ not json").await;
+    retirer(&base, "inbox", &id(901)).await.unwrap();
+    let dites = a_la_corbeille(&base).await.unwrap();
+    assert!(dites.iter().all(|b| b["deletedAt"].is_string()));
+    let mut noms: Vec<(&str, &str)> = dites
+        .iter()
+        .map(|b| (b["project"].as_str().unwrap(), b["name"].as_str().unwrap()))
+        .collect();
+    noms.sort();
+    let mut attendus = [("inbox", "Bobine illisible"), (P, "Seconde")];
+    attendus.sort();
+    assert_eq!(noms, attendus);
+    // Une bobine ouverte depuis sous le même identifiant : l'effacer de la corbeille n'y touche pas.
+    enregistrer(&base, P, &change(&film(), "name", json!("Gardée depuis")), false)
+        .await
+        .unwrap();
+    assert_eq!(effacer(&base, P, &id(900)).await.unwrap(), json!({ "erased": id(900) }));
+    assert_eq!(lire(&base, P, &id(900)).await.unwrap()["name"], "Gardée depuis");
+    assert_eq!(a_la_corbeille(&base).await.unwrap().len(), 1);
+    assert_eq!(
+        effacer(&base, P, &id(900)).await.unwrap_err().code,
+        Code::BobineHorsCorbeille
+    );
+}
+
+#[tokio::test]
 async fn une_bobine_mise_de_cote_revient_et_part_apres_30_jours() {
     let (_dossier, base) = ouvrir();
     let gardee = enregistrer(&base, P, &film(), true).await.unwrap();
@@ -547,6 +584,19 @@ async fn le_serveur_change_une_bobine_sans_perdre_ce_que_la_page_y_ecrit() {
         ecrite["updatedAt"].as_str().unwrap() > revision.as_str(),
         "sa révision avance toujours"
     );
+    // Ce qu'il y écrit la met dans les Archives, comme un changement fait dans la page ; vide, elle n'y entre pas.
+    let mut attendue = Map::new();
+    attendue.insert("at".into(), ecrite["updatedAt"].clone());
+    attendue.extend(modele::contenu(ecrite.as_object().unwrap()));
+    assert_eq!(ecrite["archived"], Value::Object(attendue));
+    enregistrer(&base, "inbox", &neuve(903, "Vide"), false).await.unwrap();
+    let vide = changer(&base, "inbox", &id(903), |b| {
+        Some(change(b, "name", json!("Encore vide")))
+    })
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(vide.get("archived").is_none());
     // La page enregistre la sienne : refusée, elle relit d'abord ; relue, elle passe.
     let refus = enregistrer_depuis(&base, P, &change(&lue, "name", json!("Aube")), false, Some(&revision))
         .await

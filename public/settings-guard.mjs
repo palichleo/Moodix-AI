@@ -20,6 +20,8 @@ export function setupSettingsGuard({ dialog, close = () => dialog.close() }) {
   (page?.defaultView ?? dialog).addEventListener?.('keydown', event => {
     if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || !dialog.open) return;
     const within = event.target?.closest?.('dialog[open]');
+    // (Le petit chat ouvert par-dessus : Échap est à lui, app.js.)
+    if (!within && event.target?.closest?.('#chat-panel')) return;
     // Another window open over them (the history to delete, an update): the key is its own.
     const others = () => [...(page?.querySelectorAll?.('dialog:modal') ?? [])].some(other => other !== dialog);
     if (within ? within !== dialog : others()) return;

@@ -37,7 +37,8 @@ menuChoix({ nom: 'Autorisations', choix: [{ id, mot }], choisi, change });
 ouvrirMenu(ancre, [{ mot, icone, note, action }, null, { mot, eteint: 'La raison' }, { intitule: 'Un groupe' }]);
 const p = panneau({ nom, titre, parties: [bloc] });  bouton.onclick = () => basculer(p, bouton, { aligne: 'end' });
 signe('en-cours');                                         // a-vous, a-venir, fait, non-vu, rate, arrete, refuse
-// Une question avant tout le reste : <dialog class="neuf question">, son <h2>, ses mots, <div class="question-gestes"> (panneau.css).
+// Une question avant tout le reste (jamais celle du navigateur) : la suite attend, Entrée répond oui, Échap non.
+if (!(await demander('Retirer la clé Exa ?', { mots: 'La recherche continue sans clé.', oui: 'Retirer' }))) return;
 ```
 
 Chacun rend son élément ; `.mettre(valeur)` pour une valeur venue d'ailleurs. Une seule façon d'éteindre :

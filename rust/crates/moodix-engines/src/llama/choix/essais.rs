@@ -262,7 +262,7 @@ async fn aucun_moteur_ne_lit_le_modele() {
     assert_eq!(
         refus.texte(),
         "Ce moteur llama.cpp ne sait pas lire ce modèle (architecture « nemochonk »). Installez la version récente : \
-         Paramètres › Application › Ordinateur et moteurs, « Installer » sur la ligne llama.cpp."
+         Paramètres › Application › Ce qui fait tourner Moodix, « Mettre à jour » sur la ligne llama.cpp."
     );
 }
 
@@ -282,7 +282,7 @@ async fn un_moteur_sans_carte_n_est_pas_lance_sur_le_processeur() {
         refus.texte(),
         "llama.cpp b13465 ne voit aucune carte graphique : ses bibliothèques CUDA 13.5 manquent dans son dossier. Le \
          modèle n’est pas lancé sur le processeur sans votre accord : mettez llama.cpp à jour dans Paramètres › \
-         Application › Ordinateur et moteurs, ou choisissez « Processeur » pour le modèle de chat."
+         Application › Ce qui fait tourner Moodix, ou choisissez « Processeur » pour le modèle de chat."
     );
     let echoue = complement(false, Arc::default());
     let refus = choisir(

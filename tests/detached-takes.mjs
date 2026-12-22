@@ -103,12 +103,12 @@ test('before an exchange leaves, its takes are said in the user’s words; words
   const image = id => result(id, { status: 'success', run_id: runOf(id.length), media_type: 'image' });
   assert.equal(
     leavingQuestion([image('c')]),
-    'Cette réponse a 1 image : elle quittera la conversation et restera dans les Archives. Continuer ?',
+    'Cette réponse a 1 image : elle quittera la conversation et restera dans les Archives.',
   );
   const ten = result('call_serie', { status: 'success', images: series(10).map(record => ({ status: 'success', run_id: record.id })) });
   assert.equal(
     leavingQuestion([{ role: 'assistant', content: '', tool_calls: [call('call_serie')] }, ten]),
-    'Cette réponse a 10 images : elles quitteront la conversation et resteront dans les Archives. Continuer ?',
+    'Cette réponse a 10 images : elles quitteront la conversation et resteront dans les Archives.',
   );
   assert.match(leavingQuestion([result('v', { run_id: runOf(1), media_type: 'video' })]), /^Cette réponse a 1 vidéo : elle quittera/);
   assert.match(

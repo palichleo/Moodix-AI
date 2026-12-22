@@ -69,7 +69,13 @@ export function setupHelpTips(root, { id = 'help-bubble', host = root, delay = 1
     // Son panneau est ouvert : il dit tout.
     if (target.getAttribute?.('aria-haspopup') && target.getAttribute('aria-expanded') === 'true') return '';
     if (target.dataset.help) return target.dataset.help;
-    return target.dataset.tip || '';
+    const dit = target.dataset.tip || '';
+    return dit && dejaEcrit(target, dit) ? '' : dit;
+  }
+  /** Ce mot est écrit sur l'élément, en entier : la bulle ne ferait que le redire. */
+  function dejaEcrit(target, dit) {
+    if (target.innerText?.trim() !== dit) return false;
+    return ![target, ...target.querySelectorAll('*')].some(un => un.scrollWidth > un.clientWidth + 1 && view.getComputedStyle(un).overflowX !== 'visible');
   }
   /**
    * What holds `target` above the page: an open dialog, or (0.6.189) a list or a small window shown as

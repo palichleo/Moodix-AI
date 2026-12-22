@@ -196,7 +196,7 @@ mod essais {
             json!({ "provider": "native", "parameters": { "replay_args": { "workflow_id": "w" }, "maquette": true } });
         assert_eq!(
             retenue(&guidee).unwrap().texte(),
-            "Refaites-la dans le Studio : la maquette qui l’a guidée se dessine là."
+            "Refaites-la dans le Studio : le relief qui l’a guidée se dessine là."
         );
         // Son guide gardé avec elle, elle se refait.
         let mut gardee = guidee;

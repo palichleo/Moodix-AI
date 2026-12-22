@@ -2388,7 +2388,7 @@ test('(0.6.785) the model of the voice of a character: its row, its chip with it
   ]);
   assert.equal(words(lineOf('folder'))[1], 'D:/voix');
   // Its files here and nothing to say them with (llama.cpp missing): greyed, with why; nothing is hidden.
-  voice = { ...voice, installed: false, reason: 'Voix indisponible : installez llama.cpp dans Paramètres › Application › Ordinateur et moteurs.' };
+  voice = { ...voice, installed: false, reason: 'Voix indisponible : installez llama.cpp dans Paramètres › Application › Ce qui fait tourner Moodix.' };
   await f.ui.refresh();
   chip = f.chip('voice', 'ZONOS3 Mini');
   assert.deepEqual([chip.dataset.state, chip.dataset.held, chip.title], ['unavailable', 'true', voice.reason]);

@@ -340,10 +340,7 @@ pub async fn enregistrer_depuis(
             );
         }
         if archiver {
-            let mut archivee = Map::new();
-            archivee.insert("at".into(), json!(maintenant));
-            archivee.extend(modele::contenu(&bobine));
-            bobine.insert("archived".into(), Value::Object(archivee));
+            mettre_aux_archives(&mut bobine, &maintenant);
         } else if let Some(archivee) = avant.as_ref().and_then(|avant| avant.get("archived")) {
             bobine.insert("archived".into(), archivee.clone());
         }
@@ -352,6 +349,14 @@ pub async fn enregistrer_depuis(
         Ok(Value::Object(bobine))
     })
     .await
+}
+
+/// La bobine mise dans les Archives telle qu'elle est, à cet instant.
+fn mettre_aux_archives(bobine: &mut Map<String, Value>, maintenant: &str) {
+    let mut archivee = Map::new();
+    archivee.insert("at".into(), json!(maintenant));
+    archivee.extend(modele::contenu(bobine));
+    bobine.insert("archived".into(), Value::Object(archivee));
 }
 
 /// L'instant d'une écriture, toujours après celui de la précédente : il est la révision de la bobine.
@@ -367,7 +372,9 @@ fn apres(maintenant: &str, avant: Option<&Map<String, Value>>) -> String {
 }
 
 /// Change une bobine telle qu'elle est maintenant, d'un seul geste : ce que la page a enregistré entre-temps reste.
-/// `changer` rend la bobine changée, ou rien quand il n'y a rien à y faire. Rend la bobine écrite.
+/// `changer` rend la bobine changée, ou rien quand il n'y a rien à y faire. Rend la bobine écrite. Ce que le serveur y
+/// écrit (un plan du Chat, une prise faite) la met dans les Archives, comme un changement fait dans la page ; vide, elle
+/// n'y entre pas.
 pub async fn changer(
     base: &Base,
     projet_choisi: &str,
@@ -392,7 +399,9 @@ pub async fn changer(
         };
         changee["updatedAt"] = json!(maintenant);
         let mut bobine = modele::verifier(&changee, &maintenant)?;
-        if let Some(archivee) = archivee {
+        if nombre_de(&bobine, "plans") + nombre_de(&bobine, "sounds") > 0 {
+            mettre_aux_archives(&mut bobine, &maintenant);
+        } else if let Some(archivee) = archivee {
             bobine.insert("archived".into(), archivee);
         }
         ecrire(&transaction, &projet_choisi, &bobine)?;
@@ -479,6 +488,59 @@ pub async fn restaurer(base: &Base, projet_choisi: &str, id: &str) -> Result<Val
             .sql()?;
         transaction.commit().sql()?;
         Ok(json!({ "restored": id }))
+    })
+    .await
+}
+
+/// Les bobines de la corbeille, tous projets confondus, la dernière supprimée d'abord : ce que la Corbeille des
+/// Paramètres en montre. D'une bobine supprimée plusieurs fois, la dernière copie : celle que `restaurer` rend.
+pub async fn a_la_corbeille(base: &Base) -> Result<Vec<Value>, Probleme> {
+    base.faire(|connexion| {
+        let mut requete = connexion
+            .prepare(
+                "SELECT projet, id, texte, corbeille_le FROM bobines WHERE corbeille_le IS NOT NULL \
+                 ORDER BY corbeille_le DESC, rang DESC",
+            )
+            .sql()?;
+        let mises: Vec<(String, String, String, String)> = requete
+            .query_map([], |rangee| {
+                Ok((rangee.get(0)?, rangee.get(1)?, rangee.get(2)?, rangee.get(3)?))
+            })
+            .sql()?
+            .collect::<rusqlite::Result<_>>()
+            .sql()?;
+        let mut vues = BTreeSet::new();
+        Ok(mises
+            .into_iter()
+            .filter(|(projet, id, ..)| vues.insert((projet.clone(), id.clone())))
+            .map(|(projet, id, texte, le)| {
+                let nom = match lire_texte(&texte) {
+                    Lue::Bonne(bobine) => bobine.get("name").cloned().unwrap_or(Value::Null),
+                    Lue::Illisible(_) => json!(nom_illisible(&texte)),
+                };
+                json!({ "project": projet, "id": id, "name": nom, "deletedAt": le })
+            })
+            .collect())
+    })
+    .await
+}
+
+/// Une bobine de la corbeille effacée tout de suite, avec ses copies plus anciennes. Une bobine ouverte du même
+/// identifiant n'y perd rien.
+pub async fn effacer(base: &Base, projet_choisi: &str, id: &str) -> Result<Value, Probleme> {
+    let projet_choisi = projet(projet_choisi)?.to_string();
+    let id = identifiant(id)?.to_string();
+    base.faire(move |connexion| {
+        let parties = connexion
+            .execute(
+                "DELETE FROM bobines WHERE projet = ?1 AND id = ?2 AND corbeille_le IS NOT NULL",
+                params![projet_choisi, id],
+            )
+            .sql()?;
+        if parties == 0 {
+            return Err(Probleme::new(Code::BobineHorsCorbeille));
+        }
+        Ok(json!({ "erased": id }))
     })
     .await
 }

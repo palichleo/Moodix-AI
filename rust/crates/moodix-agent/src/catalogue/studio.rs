@@ -397,7 +397,7 @@ impl<'a> Catalogue<'a> {
                             format!("{etiquette} : {}", dit(e.get("unavailable")))
                         }
                         Some(e) if e.get("offered") == Some(&Value::Bool(false)) => format!(
-                            "{etiquette} n’est pas proposé à Moodix AI : activez « Proposé à Moodix AI » sur sa page (Paramètres › Modèles)."
+                            "{etiquette} n’est pas proposé à Moodix AI : activez « Proposé à Moodix AI » sur sa page (Paramètres › Création)."
                         ),
                         Some(_) => match (place_manquante, workflow) {
                             (Some(place), Some(w)) => {

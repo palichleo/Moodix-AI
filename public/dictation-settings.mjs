@@ -6,6 +6,7 @@
  * well. (0.6.800) Those four are kept as they change (`onChange`: the settings save themselves): a choice at once,
  * the words once their field is left.
  */
+import { demander as poser } from './composants/question.mjs';
 import { MIC_KEY, WORKLET, loudness } from './dictation.mjs';
 import { sizeText } from './missing-file.mjs';
 
@@ -22,8 +23,8 @@ const PLACES = [
 export const CARD_TIP =
   'Une phrase en 0,3 s au lieu de 2 s, mais 3,6 Go de la carte en moins pour le chat et les générations.';
 const FIRST_INSTALL = 'Installez d’abord le modèle.';
-const REMOVE_QUESTION = size =>
-  `Retirer la dictée de cet ordinateur ? Son modèle (${size}) et sa version de llama.cpp sont effacés : il faudra les télécharger à nouveau pour dicter.`;
+const REMOVE_WORDS = size =>
+  `Son modèle (${size}) et sa version de llama.cpp sont effacés : il faudra les télécharger à nouveau pour dicter.`;
 const licenseName = license => String(license?.name || 'Apache-2.0').replace(/^Apache-2\.0$/, 'Apache 2.0');
 const licenseTip = license =>
   licenseName(license) === 'Apache 2.0'
@@ -73,7 +74,7 @@ export function setupDictationSettings({
   node,
   api,
   dictation = null,
-  confirmFn = text => globalThis.confirm(text),
+  demander = poser,
   // (0.6.800) Told when one of its settings changed (the words: once their field is left): kept at once.
   onChange = () => {},
   page = globalThis.window,
@@ -267,8 +268,9 @@ export function setupDictationSettings({
   async function act() {
     if (!status || acting) return;
     const running = status.job?.state === 'running';
-    if (status.installed && !running && !confirmFn(REMOVE_QUESTION(sizeText(status.model?.bytes)))) return;
     acting = true;
+    if (status.installed && !running && !(await demander('Retirer la dictée de cet ordinateur ?', { mots: REMOVE_WORDS(sizeText(status.model?.bytes)), oui: 'Retirer' })))
+      return void (acting = false);
     said = '';
     paint();
     try {

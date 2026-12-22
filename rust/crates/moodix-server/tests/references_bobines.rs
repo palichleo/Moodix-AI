@@ -551,6 +551,14 @@ async fn les_routes_des_bobines() {
         essai.get(&format!("/api/montages/inbox/{id}")).await.erreur(),
         (404, "Cette bobine n’existe plus.".into())
     );
+    // Elle attend dans la Corbeille des Paramètres, à côté des conversations et des prises.
+    let corbeille = essai.get("/api/history/trash").await.json();
+    let mise = &corbeille["montages"][0];
+    assert_eq!(
+        (&mise["project"], &mise["id"], &mise["name"]),
+        (&json!("inbox"), &json!(id), &json!("Le port"))
+    );
+    assert!(mise["deletedAt"].is_string());
     assert_eq!(
         essai
             .post("/api/montages/restore", json!({ "project": "inbox", "id": id }))
@@ -561,6 +569,28 @@ async fn les_routes_des_bobines() {
     assert_eq!(
         essai.get(&format!("/api/montages/inbox/{id}")).await.json()["name"],
         "Le port"
+    );
+    assert_eq!(essai.get("/api/history/trash").await.json()["montages"], json!([]));
+    // Supprimée de nouveau, puis effacée pour de bon : elle ne revient plus.
+    essai
+        .post("/api/montages/remove", json!({ "project": "inbox", "id": id }))
+        .await;
+    let effacer = |confirm: bool| json!({ "project": "inbox", "id": id, "confirm": confirm });
+    assert_eq!(
+        essai.post("/api/montages/erase", effacer(false)).await.erreur(),
+        (400, "Confirmez l’effacement définitif de la bobine.".into())
+    );
+    assert_eq!(
+        essai.post("/api/montages/erase", effacer(true)).await.json(),
+        json!({ "erased": id })
+    );
+    assert_eq!(essai.get("/api/history/trash").await.json()["montages"], json!([]));
+    assert_eq!(
+        essai
+            .post("/api/montages/restore", json!({ "project": "inbox", "id": id }))
+            .await
+            .erreur(),
+        (404, "Cette bobine n’est plus dans la corbeille.".into())
     );
     assert_eq!(
         essai.get("/api/montages/save").await.erreur(),
@@ -713,6 +743,9 @@ async fn le_film_se_lit_et_se_change_du_chat() {
     assert_ne!(changee["revision"], vue["revision"]);
     let relue = essai.get(&format!("/api/montages/inbox/{id}")).await.json();
     assert_eq!((&relue["format"], &relue["width"]), (&json!("9:16"), &json!(768)));
+    // Changé du Chat, il est dans les Archives, comme une bobine changée dans le Studio.
+    let archives = essai.get("/api/library?images=0").await.json();
+    assert_eq!(archives["bobines"][0]["id"], json!(id));
     assert_eq!(
         essai.get(&format!("/api/film?projet=inbox&id={id}")).await.json(),
         changee

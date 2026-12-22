@@ -353,10 +353,10 @@ def check_subject(job, header):
         and 'reference_image' in roles
         and model_path(job) != job['components'].get('referenceModel')
     ):
-        # (0.6.198) In the words of the page: « sujet », and the field as Paramètres › Modèles names it.
+        # (0.6.198) In the words of the page: « sujet », and the field as Paramètres › Création names it.
         raise ValueError(
             'Ce modèle MiniMax H3 ne prend pas de sujet : utilisez FastH3 Omni, ou donnez-lui son '
-            '« Modèle pour les sujets » (Ref2VA) dans Paramètres › Modèles.'
+            '« Modèle pour les sujets » (Ref2VA) dans Paramètres › Création.'
         )
 
 
@@ -377,7 +377,7 @@ def check_adapter(job, model):
         raise ValueError(
             'pi H3 est fait pour le modèle MiniMax H3 de base (FL2VA) : le modèle choisi en est un autre '
             '(Ref2VA ou une variante), avec lequel il ne donne que du bruit. Choisissez le fichier FL2VA '
-            'dans Paramètres › Modèles.'
+            'dans Paramètres › Création.'
         )
     return adapter
 

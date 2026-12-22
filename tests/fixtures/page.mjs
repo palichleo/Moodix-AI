@@ -115,6 +115,18 @@ class Element {
   scrollIntoView() {}
   getContext() { return null; }
   showPopover() { this.montre = true; }
+  // (Un <dialog> : devant la page ; refermé, le clavier revient où il était, et la page l'apprend ensuite.)
+  showModal() {
+    this.setAttribute('open', '');
+    this.avant = document.activeElement;
+    this.querySelector('[autofocus]')?.focus();
+  }
+  close() {
+    if (!this.hasAttribute('open')) return;
+    this.removeAttribute('open');
+    if (this.avant?.isConnected) this.avant.focus();
+    queueMicrotask(() => this.dire('close'));
+  }
   hidePopover() {
     for (const geste of [...(this.gestes.beforetoggle ?? [])]) geste({ newState: 'closed' });
     this.montre = false;

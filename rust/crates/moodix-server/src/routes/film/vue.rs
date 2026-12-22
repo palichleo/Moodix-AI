@@ -152,7 +152,8 @@ async fn changer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> R
     }
     let changee = lu.film(&etat).changer(change)?;
     if changee != lu.bobine {
-        lu.bobine = bobines::enregistrer_depuis(&etat.base, projet, &changee, false, Some(revision)).await?;
+        let pleine = changee["plans"].as_array().is_some_and(|plans| !plans.is_empty());
+        lu.bobine = bobines::enregistrer_depuis(&etat.base, projet, &changee, pleine, Some(revision)).await?;
         exports::apres_un_changement(&etat, projet, &lu.bobine, &[]);
         crate::routes::bobines::dire(&etat, projet, &lu.bobine);
     }

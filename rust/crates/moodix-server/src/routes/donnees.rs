@@ -543,7 +543,13 @@ async fn corbeille_historique(State(etat): State<Etat>) -> Resultat {
             ))
         })
         .await?;
-    ok(&json!({ "conversations": conversations, "takes": prises, "days": conversations::JOURS_CORBEILLE }))
+    let montages = bobines::a_la_corbeille(&etat.base).await?;
+    ok(&json!({
+        "conversations": conversations,
+        "takes": prises,
+        "montages": montages,
+        "days": conversations::JOURS_CORBEILLE,
+    }))
 }
 
 async fn lire_corps(requete: Request) -> Result<(HeaderMap, Map<String, Value>), Probleme> {

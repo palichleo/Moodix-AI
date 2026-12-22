@@ -212,7 +212,7 @@ function page({ cloud, remote = emptyRemote(), hf = false, remoteUI = null, onGo
     onAmount: label => amounts.push(label),
     remoteUI,
     onGo,
-    confirmFn: () => true,
+    demander: async () => true,
     api: async (route, body) => {
       calls.push({ route, body });
       if (route === 'cloud') return Response.json(state.cloud);

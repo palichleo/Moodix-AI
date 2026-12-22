@@ -1439,7 +1439,7 @@ export function setupMontage({
     retiree = montage.id;
     try {
       if (stored) await api('montages/remove', { project: project(), id: montage.id });
-      notice('Bobine mise de côté.');
+      notice('Bobine mise à la corbeille.');
     } catch (error) {
       retiree = '';
       status = 'Suppression impossible : ' + error.message;
@@ -1461,7 +1461,7 @@ export function setupMontage({
     try {
       await api('montages/remove', { project: place, id });
       if (status.startsWith('Bobine illisible')) status = '';
-      notice('Bobine mise de côté.');
+      notice('Bobine mise à la corbeille.');
     } catch (error) {
       if (readFor === place && !list.some(item => item.id === id)) list = [...list, known];
       status = 'Suppression impossible : ' + error.message;

@@ -44,10 +44,18 @@
   min-width: 0;
 }
 .file-ligne > .bouton-icone {
+  width: 26px;
   opacity: 0;
+}
+/* Modifier et Retirer, côte à côte. */
+.file-ligne > .bouton-icone + .bouton-icone {
+  margin-left: -9px;
 }
 .file-ligne:is(:hover, :focus-within) > .bouton-icone {
   opacity: 1;
+}
+.file-ligne:is(:hover, :focus-within) > .bouton-icone[aria-disabled='true'] {
+  opacity: 0.45;
 }
 .file-ligne > .bouton.doux {
   height: 28px;

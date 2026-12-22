@@ -94,7 +94,8 @@ export function setupSettingsPages({ root, onChange = () => {}, onGo = () => {} 
     const target =
       panel.querySelector(`[data-settings-page="${name}"] [data-settings-open="${from}"]`) ||
       (name ? panel.querySelector(`[data-settings-page="${name}"] [data-settings-back]`) : opener(panel, name));
-    target?.focus?.();
+    // (Ce qui l'avait ouverte n'est plus là, un LLM retiré : son onglet, jamais nulle part.)
+    (target ?? (name ? null : root.querySelector?.('[role="tab"][aria-selected="true"]')))?.focus?.();
   }
 
   root.addEventListener('click', event => {
@@ -115,7 +116,8 @@ export function setupSettingsPages({ root, onChange = () => {}, onGo = () => {} 
   const dialog = root.closest?.('dialog');
   (root.ownerDocument ?? root).addEventListener?.('keydown', event => {
     if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
-    if (dialog && !dialog.open) return;
+    // (Nor from the small chat open over them: the key is its own, app.js.)
+    if ((dialog && !dialog.open) || event.target?.closest?.('#chat-panel')) return;
     // Another window over the settings (a question, the history to delete): the key is its own.
     const over = [...(root.ownerDocument?.querySelectorAll?.('dialog:modal') ?? [])].some(other => other !== dialog);
     // (0.6.771) The editor of a model is beside the form, not in it (index.html): looked for in the whole dialog.

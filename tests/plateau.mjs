@@ -55,6 +55,9 @@ test('guidée par le relief, tout se combine ; ailleurs, le nouveau mouvement re
 
 test('ce que le modèle ne sait pas est éteint, avec sa raison', () => {
   assert.match(mots.raisons.tour, /LTX 2\.5 avec une image de début/);
+  // LTX 2.5 et son image sont là, le relief non (pas de 3D ici) : la vraie raison, jamais « prenez LTX 2.5 ».
+  const sans3D = capacites({ modele: 'LTX 2.5', pourquoi: 'La 3D n’est pas disponible ici.' });
+  assert.deepEqual([sans3D.tour, sans3D.raisons.tour], [false, 'Tourner autour du sujet demande le relief de l’image. La 3D n’est pas disponible ici.']);
   assert.deepEqual(tire(null, 'tour', 200, 0, mots).end, tire(null, 'pied', 0, 0, mots).end);
   assert.equal(tire(null, 'rails', 0, -200, mots).shift.y, 0, 'pas de grue par les mots');
   assert.equal(wan.raisons.tour, '');

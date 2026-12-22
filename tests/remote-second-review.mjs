@@ -226,7 +226,7 @@ test('1 · a key of Claude typed, then « Enregistrer » of the settings: it is 
     }
     throw Error('unexpected ' + path);
   };
-  const remote = setupRemoteModels({ $, api, node, icon, confirmFn: () => true });
+  const remote = setupRemoteModels({ $, api, node, icon, demander: async () => true });
   await remote.load();
   remote.rows(false)[1].children[0].onclick();
   const keyField = () => remote.rows(false)[1].children[2]?.children[0];
@@ -262,7 +262,7 @@ test('2 · a key being typed stays when the list is drawn again, or « Autre ser
     },
     node,
     icon,
-    confirmFn: () => true,
+    demander: async () => true,
     onChange: () => drawn++,
   });
   await remote.load();
@@ -316,7 +316,7 @@ test('7 · « Autre service »: another service chosen takes its own address; op
     api: async (path, body) => (sent.push([path, body?.baseUrl]), Response.json(server)),
     node,
     icon,
-    confirmFn: () => assert.fail('nothing is asked'),
+    demander: () => assert.fail('nothing is asked'),
   });
   await remote.load();
   // Its pencil: the editor opens on Groq, with nothing changed yet.

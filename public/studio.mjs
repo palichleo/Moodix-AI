@@ -5492,7 +5492,9 @@ export function setupStudio({
     // Asked once the creation can go (0.6.90): asked before, a « yes » cost the conversation set aside
     // for a creation that then did not go (an image missing, a seed refused).
     // (The user said no to what it costs: nothing to say again in the Bobine.)
-    if (!mayBegin()) return refuse('');
+    // (Rien à demander : elle part dans le même geste.)
+    const may = mayBegin();
+    if (may !== true && !(await may)) return refuse('');
     // (0.6.554) A creation that is not the proposal's (a proposal goes by approve): what Moodix AI set and its summary
     // go. Stopped, they stayed (the mock-up, c4), and stayed on during a take of the user's own, for good if it failed.
     lit = null;
@@ -5669,8 +5671,9 @@ export function setupStudio({
         // (0.6.181) Where it goes there: found again by the Bobine when the page is reloaded meanwhile.
         ...(reel && wanted.place ? { bobinePlace: wanted.place } : {}),
         // Dans la file : la suivante peut s'y mettre à son tour.
-        onQueued: () => {
+        onQueued: id => {
           work.queued = true;
+          if (look && id) demandees.set(id, look);
           queued();
           if (working === work && !work.started) {
             work.label = 'En attente';
@@ -5794,9 +5797,38 @@ export function setupStudio({
     if (reel && !result) throw Object.assign(new Error(refused || 'La génération a échoué.'), halted ? { stopped: true } : {});
     return result;
   }
+  // Ce que chaque création de la file a demandé (lookNow), tant que sa ligne y est : ratée, « Modifier » le remet ici.
+  const demandees = new Map();
+  /** Pourquoi une création ratée de la file ne peut pas revenir dans le panneau ; '' quand elle le peut. */
+  function empecheReprise({ id, origine, bobine }) {
+    if (origine === 'chat') return 'Demandée dans le Chat : elle se modifie là, sous sa demande.';
+    if (bobine) return 'Un plan se change sur sa bobine.';
+    return demandees.has(id) ? '' : 'Ses réglages ne sont pas dans cette page : « Relancer » la refait telle quelle.';
+  }
+  /**
+   * « Modifier » une création ratée de la file (elle l'était d'un clic avant la refonte) : ses réglages reviennent dans le
+   * panneau, tels qu'elle les avait, avec ce qui l'a fait rater ; sa ligne s'en va. « Revenir » rend le panneau d'avant.
+   */
+  function reprendre(element) {
+    if (locked() || proposal || checking || ai) return notice(whyNot() || BUSY_HERE);
+    const look = demandees.get(element.id);
+    if (!look) return notice(empecheReprise(element));
+    looked ??= { mode, drafts: structuredClone(drafts), advanced, kept: { ...kept }, pinned, extending, refilmId };
+    mode = look.mode;
+    const draft = drafts[mode];
+    for (const key of Object.keys(draft)) if (!(key in look.draft)) delete draft[key];
+    Object.assign(draft, structuredClone(look.draft));
+    ({ extending, refilmId, finishing, animated } = look);
+    formatsOpen = sizesOpen = cameraOpen = false;
+    pieceOpen = null;
+    failure = element.erreur || '';
+    render();
+    void file.retirer(element.id).catch(error => notice(error.message));
+  }
   /** La file a changé : le bouton suit, et une création que personne ne suit ici l'est maintenant. */
   function fileChanged() {
     montage.fileChanged?.();
+    for (const id of demandees.keys()) if (!file?.elements().some(une => une.id === id)) demandees.delete(id);
     const element = unknown();
     if (element && info && element.projet === project()) void sendOne({ element });
     else if (info && !away() && !locked()) render();
@@ -10998,6 +11030,8 @@ export function setupStudio({
       render();
     },
     busyChanged,
+    // « Modifier » une création ratée de la file (studio/file.mjs).
+    reprise: { faire: reprendre, empeche: empecheReprise },
     follow,
     settled,
     watch,

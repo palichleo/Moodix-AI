@@ -221,6 +221,6 @@ export function leavingQuestion(messages) {
     named = same === 'object' ? (one ? 'objet 3D' : 'objets 3D') : `${noun}${one ? '' : 's'}`;
   return (
     `Cette réponse a ${count} ${named} : ${pronoun} ${one ? 'quittera' : 'quitteront'} la conversation ` +
-    `et ${one ? 'restera' : 'resteront'} dans les Archives. Continuer ?`
+    `et ${one ? 'restera' : 'resteront'} dans les Archives.`
   );
 }

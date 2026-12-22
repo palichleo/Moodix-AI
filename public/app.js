@@ -46,6 +46,7 @@ import { setupStudio } from './studio.mjs';
 import { DICTATING, setupDictation } from './dictation.mjs';
 import { DONE_MS, lookedWords, markTakes, pillView, takeMark } from './conversation-corner.mjs';
 import { petitChat } from './chat/petit.mjs';
+import { demander } from './composants/question.mjs';
 import { bouton, boutonIcone } from './composants/bouton.mjs';
 import { icone, noeud } from './composants/noeud.mjs';
 import { avancer, vif } from './vivant/vif.mjs';
@@ -933,7 +934,7 @@ async function loadConversation(id, { behind = false } = {}) {
     // Set aside in place of another, without the history: that one is lost, asked first (0.6.87).
     // (21/12) Sa réponse aussi (workIn) : un tour n'est plus state.work. Plusieurs mises de côté : seules celles que
     // plus rien ne retient partiraient (lostAsides), jamais celle qui revient.
-    if (((force && !attendue) || workIn(state.conversationId)) && !asideMayGo(lostAsides(id))) return;
+    if (((force && !attendue) || workIn(state.conversationId)) && !(await asideMayGo(lostAsides(id)))) return;
     if (returning) state.asides.delete(id);
     setNow = setAside(force);
     // What was written in the one left, when it is not set aside with it: back when it is opened again.
@@ -1956,7 +1957,7 @@ async function showDictationEngine() {
             [place ? 'En marche sur le ' + place : 'Arrêté : il démarre au clic sur le micro'],
             [said.engine?.error, 'warn'],
           ]
-        : [['Pas encore installé : Paramètres › Moodix AI › Dictée']],
+        : [['Pas encore installé : Paramètres › Moodix AI › La dictée']],
     );
     engineWord(
       'dictation-engine-state',
@@ -2490,15 +2491,10 @@ async function removeLLM(id = state.llmPageId) {
   if ($('remove-llm').disabled || state.operation || !id || id === 'current') return;
   const item = state.detectedModels.find(item => item.id === id);
   if (!item) return;
-  if (
-    !confirm(
-      'Retirer « ' +
-        item.name +
-        ' » de la liste ? Les fichiers sont conservés.' +
-        (item.modelPath === state.config.modelPath ? ' Le modèle actif sera arrêté.' : ''),
-    )
-  )
-    return;
+  const actif = item.modelPath === state.config.modelPath ? ' Le modèle actif sera arrêté.' : '';
+  if (!(await demander(`Retirer « ${item.name} » de la liste ?`, { mots: 'Les fichiers sont conservés.' + actif, oui: 'Retirer' }))) return;
+  // (La page a continué sous la question.)
+  if (state.operation || !state.detectedModels.some(one => one.id === id)) return;
   // What was being kept first: the server takes one change at a time.
   await settingsAutosave.flush();
   const session = state.settingsSession;
@@ -2764,6 +2760,15 @@ const TRASH_REASONS = {
   'recovery-empty': 'Création sans résultat, retrouvée après un rechargement',
   prune: 'Jamais enregistrée',
 };
+/** Sous le nom d'une ligne de la Corbeille : d'où elle vient, ou qui l'a supprimée. */
+const binnedWhy = item =>
+  item.kind === 'take'
+    ? item.from
+      ? `De « ${item.from} »`
+      : 'Prise supprimée'
+    : item.kind === 'reel'
+      ? 'Bobine supprimée par vous'
+      : (TRASH_REASONS[item.reason] ?? 'Supprimée');
 /** (0.6.871) The name of a take of the bin: « Prise 65 », « Prises 65, 66 », its model when it has no number. */
 const binnedTakeName = item =>
   item.takes?.length ? (item.takes.length > 1 ? 'Prises ' : 'Prise ') + item.takes.join(', ') : item.workflowName || 'Prise';
@@ -2777,6 +2782,8 @@ async function refreshTrash() {
     items = [
       ...(answer.conversations ?? []),
       ...(answer.takes ?? []).map(item => ({ ...item, kind: 'take', title: binnedTakeName(item) })),
+      // (22/12) Les bobines aussi : supprimées, elles ne revenaient de nulle part.
+      ...(answer.montages ?? []).map(item => ({ ...item, kind: 'reel', title: item.name })),
     ].sort((a, b) => String(b.deletedAt).localeCompare(String(a.deletedAt)));
   } catch {
     return;
@@ -2787,16 +2794,10 @@ async function refreshTrash() {
         what = node('span', 'history-trash-what'),
         back = node('button', 'bouton creux history-trash-restore', 'Restaurer'),
         erase = node('button', 'bouton doux history-trash-erase', 'Supprimer définitivement');
-      if (item.kind === 'take') row.dataset.kind = 'take';
+      if (item.kind) row.dataset.kind = item.kind;
       what.append(
         node('span', 'history-trash-title', item.title || 'Sans titre'),
-        node(
-          'span',
-          'history-trash-why',
-          item.kind === 'take'
-            ? `${item.from ? `De « ${item.from} »` : 'Prise supprimée'} · ${shortDate(item.deletedAt)}`
-            : `${TRASH_REASONS[item.reason] ?? 'Supprimée'} · ${shortDate(item.deletedAt)}`,
-        ),
+        node('span', 'history-trash-why', `${binnedWhy(item)} · ${shortDate(item.deletedAt)}`),
       );
       back.type = 'button';
       erase.type = 'button';
@@ -2807,13 +2808,15 @@ async function refreshTrash() {
     }),
   );
   $('history-trash-empty').hidden = items.length > 0;
-  // (0.6.661) On its line of Application, how many wait there. (0.6.871) The takes counted apart.
-  const conversations = items.filter(item => item.kind !== 'take').length,
-    takes = items.length - conversations,
-    said = [
-      conversations ? `${conversations} ${conversations > 1 ? 'conversations' : 'conversation'}` : '',
-      takes ? `${takes} ${takes > 1 ? 'prises' : 'prise'}` : '',
-    ].filter(Boolean);
+  // (0.6.661) On its line of Application, how many wait there. (0.6.871) Each kind counted apart.
+  const said = [
+    [undefined, 'conversation'],
+    ['take', 'prise'],
+    ['reel', 'bobine'],
+  ].flatMap(([kind, word]) => {
+    const count = items.filter(item => item.kind === kind).length;
+    return count ? `${count} ${word}${count > 1 ? 's' : ''}` : [];
+  });
   $('history-trash-count').textContent = items.length ? `${said.join(', ')} · vidées après 30 jours` : 'Vide';
 }
 async function restoreFromTrash(item) {
@@ -2821,6 +2824,10 @@ async function restoreFromTrash(item) {
     if (item.kind === 'take') {
       await api('takes/restore', { conversationId: item.conversationId, id: item.id });
       $('live-status').textContent = `${item.title} restaurée.`;
+      if (state.view === 'library') void libraryUI.refresh();
+    } else if (item.kind === 'reel') {
+      await api('montages/restore', { project: item.project, id: item.id });
+      $('live-status').textContent = `« ${item.title} » restaurée.`;
       if (state.view === 'library') void libraryUI.refresh();
     } else {
       await api('history/restore', { id: item.id });
@@ -2839,6 +2846,9 @@ async function eraseFromTrash(item, row = null) {
     if (item.kind === 'take') {
       await api('takes/erase', { conversationId: item.conversationId, id: item.id, confirm: true });
       $('live-status').textContent = `${item.title} effacée définitivement.`;
+    } else if (item.kind === 'reel') {
+      await api('montages/erase', { project: item.project, id: item.id, confirm: true });
+      $('live-status').textContent = `« ${item.title} » effacée définitivement.`;
     } else {
       await api('history/erase', { id: item.id, confirm: true });
       $('live-status').textContent = `« ${item.title || 'Sans titre'} » effacée définitivement.`;
@@ -3313,15 +3323,21 @@ async function takeBack(resend) {
   // The takes of the exchange that leaves, asked first (0.6.99): « Régénérer » after « Le moteur n’est
   // pas prêt » took the ten images of a series out of their conversation without a word (they stayed in
   // the Pellicule and in `output`). « Non »: nothing changes.
-  const question = leavingQuestion(state.messages.slice(index + 1));
-  if (question && !confirm(question)) return;
+  const partent = leavingQuestion(state.messages.slice(index + 1));
+  if (partent) {
+    const talkId = state.conversationId;
+    if (!(await demander('Continuer ?', { mots: partent }))) return;
+    // (La page a continué sous la question.)
+    if (busyHere() || state.preparing || state.loadingHistory || state.status.toolJob || !shownHere(talkId) || lastExchange(state.messages) !== index)
+      return notice('Attendez la fin de la réponse ou de la génération en cours.');
+  }
   // « Régénérer » begins a work (0.6.90): asked once nothing here stops it, before its last exchange
   // leaves the page. Not when its message would not leave (« Envoyer » greyed, no model chosen): a
   // « oui » let the conversation set aside go for nothing; the message waits in the box, as before,
   // and asks once it is sent.
   const leaves =
     !state.sendHeld && Boolean(state.status?.remote || (state.config?.enginePath && state.config?.modelPath));
-  if (resend && leaves && !mayBeginBeside()) return;
+  if (resend && leaves && !(await mayBeginBeside())) return;
   state.demandes.debloquer(state.conversationId);
   // Kept as a conversation whose last message is still being written: opened again, that
   // message comes back in the message box.
@@ -4039,16 +4055,17 @@ function draftLeft(id) {
  * or the miniature that leads back to it is closed. Without the history it cannot be opened again:
  * asked first, as « Recommencer » asks; it left without a word before.
  */
-function asideMayGo(goes = lostAsides()) {
+async function asideMayGo(goes = lostAsides()) {
   // (21/12) Celles qui seraient vraiment perdues (lostIfGone) : jamais celle où un travail continue, qui reste.
   const lost = goes.filter(lostIfGone);
   if (!lost.length) return true;
   const names = lost.map(aside => `« ${titleOf(aside.conversationId) || UNTITLED} »`).join(', ');
-  return confirm(
-    lost.length > 1
-      ? `${names} ne sont pas enregistrées (historique désactivé) : elles seront effacées de la page. Continuer ?`
-      : `${names} n’est pas enregistrée (historique désactivé) : elle sera effacée de la page. Continuer ?`,
-  );
+  return demander('Continuer ?', {
+    mots:
+      lost.length > 1
+        ? `${names} ne sont pas enregistrées (historique désactivé) : elles seront effacées de la page.`
+        : `${names} n’est pas enregistrée (historique désactivé) : elle sera effacée de la page.`,
+  });
 }
 /** (21/12) Les conversations mises de côté qu'une autre mise de côté effacerait (sauf `except`, celle qui revient). */
 function lostAsides(except = null) {
@@ -4061,9 +4078,12 @@ function lostAsides(except = null) {
  * (21/12) Seulement celles que plus rien ne retient : une conversation où Moodix AI répond encore reste.
  */
 function mayBeginBeside() {
-  if (!asideAtStake()) return true;
+  // (Rien en jeu : vrai, tout de suite. Sinon, la réponse à attendre.)
+  return asideAtStake() ? askAside() : true;
+}
+async function askAside() {
   const lost = lostAsides(state.conversationId);
-  if (!asideMayGo(lost)) return false;
+  if (!(await asideMayGo(lost))) return false;
   for (const aside of lost) dropAside(aside.conversationId);
   return true;
 }
@@ -4249,14 +4269,14 @@ async function sendMessage(event) {
       notice('La description de ressource n’a pas été enregistrée. Réessayez avant l’envoi.');
       return;
     }
+    // Without the history, the conversation set aside would be reached no more (0.6.90): asked before
+    // anything of the message is kept or shown, so that a « non » leaves nothing (its images copied, the
+    // identifier of a conversation not begun, under which its draft was kept then).
+    if (!(await mayBeginBeside())) return unsent();
   } finally {
     state.preparing = false;
     updateControls();
   }
-  // Without the history, the conversation set aside would be reached no more (0.6.90): asked before
-  // anything of the message is kept or shown, so that a « non » leaves nothing (its images copied, the
-  // identifier of a conversation not begun, under which its draft was kept then).
-  if (!mayBeginBeside()) return unsent();
   // (0.6.595) The shortcuts under the box went, and the label they put at its start with them.
   const text = answer ?? $('prompt').value.trim();
   state.conversationId ||= state.createdHere = crypto.randomUUID();
@@ -4832,7 +4852,7 @@ async function runInStudio(proposal, { signal, onProgress, conversationId: talkI
 // conversation. Une création payante part tout de suite, à son prix.
 state.file = fileDesCreations({ api });
 const parFile = parLaFile({ api, file: state.file }),
-  fileBlock = blocDeLaFile({ file: state.file, titreDe: id => titleOf(id), rater: error => notice(error.message) });
+  fileBlock = blocDeLaFile({ file: state.file, titreDe: id => titleOf(id), rater: error => notice(error.message), reprise: () => state.studio?.reprise });
 const creerParLaFile = (proposal, options) => (proposal?.cloud ? runInStudio(proposal, options) : parFile.run(proposal, options));
 
 const tokenControls = setupTokenControls($);
@@ -5103,6 +5123,7 @@ const assetsUI = setupAssets({
     act: (record, index, id) => {
       $('original-dialog').close();
       if (id === 'turn') turnInStudio(record, index);
+      else if (id === 'studio') prendreAuStudio(record, index);
       else actOnTake(record, index, id);
     },
     held: kind => windowMakeHeld(kind),
@@ -5180,6 +5201,8 @@ function castOfTake(record) {
   }
   return castWord(memberOfTake(read.members, record));
 }
+/** « Ouvrir dans le Studio » : la prise sur son écran, avec ce qui l'a faite. */
+const prendreAuStudio = (record, index) => inStudioOf(record, () => studioUI.show(indexed(record, index)));
 // Une prise dans le fil (chat/creations/) : son image, son nom dedans, ses gestes dessous.
 const poserLaPrise = prisesDuFil({
   api,
@@ -5189,7 +5212,7 @@ const poserLaPrise = prisesDuFil({
   poserLesGestes: gestesDesPrises({
     api,
     agir: gesteDuFil,
-    versStudio: (record, index) => inStudioOf(record, () => studioUI.show(indexed(record, index))),
+    versStudio: prendreAuStudio,
     empeche: id => (id === 'animate' ? windowMakeHeld('animate') : ''),
   }),
 });
@@ -5385,7 +5408,7 @@ async function makeFromWindow(kind, record, index, { onProgress = () => {} } = {
     await loadConversation(talkId);
     if (!shownHere(talkId)) throw Error('Ouvrez d’abord la conversation de cette prise.');
   }
-  if (!mayBeginBeside()) return null;
+  if (!(await mayBeginBeside())) return null;
   // (21/12) Une création : une à la fois (state.creating).
   state.creating = state.generating = true;
   const project = state.projectId || 'inbox';
@@ -6842,10 +6865,11 @@ function showChat() {
     });
   });
 }
-/** Le petit chat s'ouvre sur le Studio, les Archives ou une prise, sur ses dernières lignes. */
+/** Ce qui couvre la page, Chat compris : une prise ouverte, les Paramètres. Moodix AI est alors dans la boule. */
+const couverte = () => $('original-dialog').open || $('settings').open;
+/** Le petit chat s'ouvre sur le Studio, les Archives, une prise ou les Paramètres, sur ses dernières lignes. */
 function openChat() {
-  // (0.6.911) In the Chat too, over a take open there (takeOpened).
-  if (document.body.dataset.chat === 'open' || !(['studio', 'library'].includes(state.view) || mediaDialog.open)) return;
+  if (document.body.dataset.chat === 'open' || !(['studio', 'library'].includes(state.view) || couverte())) return;
   document.body.dataset.chat = 'open';
   state.corner?.opened(true);
   const area = $('chat-area');
@@ -6864,12 +6888,13 @@ function closeChat({ refocus = false } = {}) {
 // small window of the chat dims behind it (moodix.css). The sheets read it by `body:has(dialog:modal…)`, and whatever
 // changed in the page then had the style of all of it computed again (16 000 elements, 95 ms, with 400 takes).
 if (typeof MutationObserver === 'function') {
-  const dialogs = [...document.querySelectorAll('dialog')],
-    watcher = new MutationObserver(() => {
-      if (dialogs.some(dialog => dialog.id !== 'original-dialog' && dialog.matches(':modal'))) document.body.dataset.behind = 'window';
-      else delete document.body.dataset.behind;
-    });
-  for (const dialog of dialogs) watcher.observe(dialog, { attributes: true, attributeFilter: ['open'] });
+  const watcher = new MutationObserver(() => {
+    if (document.querySelector('dialog:modal:not(#original-dialog)')) document.body.dataset.behind = 'window';
+    else delete document.body.dataset.behind;
+  });
+  for (const dialog of document.querySelectorAll('dialog')) watcher.observe(dialog, { attributes: true, attributeFilter: ['open'] });
+  // (Une question est posée dans la page, puis retirée : composants/question.mjs.)
+  watcher.observe(document.body, { childList: true });
 }
 /**
  * (0.6.942) A place of the bar pressed: opened at once, or at the end of what holds the page for an instant (the
@@ -6942,7 +6967,7 @@ async function newConversation(projectId = state.projectId || 'inbox', { behind 
     // A conversation that cannot be saved must not trap the user in it.
     if (
       !(await saveBeforeLeaving()) &&
-      !confirm('Cette conversation n’a pas pu être enregistrée. En commencer une nouvelle quand même ?')
+      !(await demander('En commencer une nouvelle quand même ?', { mots: 'Cette conversation n’a pas pu être enregistrée.', oui: 'Commencer' }))
     )
       return;
     // Its work going on, it is set aside, not erased: the miniature brings it back.
@@ -6951,11 +6976,11 @@ async function newConversation(projectId = state.projectId || 'inbox', { behind 
       !state.saveHistory &&
       state.messages.length &&
       !going &&
-      !confirm('Recommencer effacera cette conversation de la page. Continuer ?')
+      !(await demander('Continuer ?', { mots: 'Recommencer effacera cette conversation de la page.', oui: 'Recommencer' }))
     )
       return;
     // Set aside in place of another, without the history: that one is lost, asked first (0.6.87).
-    if (going && !asideMayGo()) return;
+    if (going && !(await asideMayGo())) return;
     // What was written in the one left, when it is not set aside with it: back when it is opened again.
     // (One not begun yet is begun again: « Nouvelle conversation » empties it, as it always did.)
     if (!setAside() && state.conversationId) keepDraft();
@@ -6997,7 +7022,9 @@ async function newConversation(projectId = state.projectId || 'inbox', { behind 
   }
 }
 document.addEventListener('keydown', event => {
-  if (event.key !== 'Escape' || event.defaultPrevented || $('settings').open || document.querySelector('dialog:modal')) return;
+  if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog:modal')) return;
+  // (Les Paramètres répondent eux-mêmes à Échap, sauf depuis le petit chat ouvert sur eux : il se replie d'abord.)
+  if ($('settings').open && !$('chat-panel').contains(event.target)) return;
   // (21/12) La vue d'un sous-agent : Échap ramène à la conversation principale, là où vous étiez.
   if (!mediaDialog.open && state.vueSousAgent?.touche(event)) return;
   // The small window of the chat folds back into Moodix AI; over a take, only with the focus in it.
@@ -7079,7 +7106,7 @@ const petit = petitChat({
   // Vers le Chat ; une prise ouverte se ferme.
   agrandir() {
     if (mediaDialog.open) mediaDialog.close();
-    if (state.view !== 'chat') goTo('chat', showChat);
+    if (state.view !== 'chat' || $('settings').open) goTo('chat', showChat);
   },
   fermer: () => void closeChat({ refocus: true }),
 });
@@ -7098,8 +7125,8 @@ function sayPill() {
   // Chat said « Que créer ? » after the Studio; planche Invites: « Que voulez-vous faire ? » there).
   if (document.body?.dataset?.chat !== 'open' && windowWords && $('prompt')?.placeholder === windowWords) sayInput();
   if (asksYou() !== invited) sayInput();
-  // (0.6.911) In the Chat, only over a take open there (takeOpened).
-  if (state.view === 'chat' && !$('original-dialog').open) return;
+  // Dans le Chat, seulement par-dessus lui (une prise, les Paramètres).
+  if (state.view === 'chat' && !couverte()) return;
   petit.dire(
     pillView({
       title: $('conversation-title')?.textContent || '',
@@ -7273,7 +7300,7 @@ function takeOpened() {
   else delete document.body.dataset.take;
   // (21/12) The buttons of the window stay alive: Réduire, Agrandir, Fermer, and the bar that moves it.
   for (const part of document.querySelectorAll('.workspace, #window-bar > :is(.barre-lieux, .onglets, .barre-vers)')) part.inert = open;
-  if (!open && state.view === 'chat') void closeChat();
+  if (state.view === 'chat' && !couverte()) void closeChat();
 }
 if (typeof MutationObserver === 'function') {
   new MutationObserver(() => {
@@ -7282,6 +7309,11 @@ if (typeof MutationObserver === 'function') {
     // Moodix AI itself comes and goes with it.)
     sayPill();
   }).observe(mediaDialog, { attributes: true, attributeFilter: ['open'] });
+  // Les Paramètres de même : ouverts sur le Chat, la boule vient ; refermés, la conversation reprend sa page.
+  new MutationObserver(() => {
+    if (state.view === 'chat' && !couverte()) void closeChat();
+    sayPill();
+  }).observe($('settings'), { attributes: true, attributeFilter: ['open'] });
   // (The Chat made the page, the small window folded by any way: back in the page.)
   new MutationObserver(hostChat).observe(document.body, { attributes: true, attributeFilter: ['data-chat'] });
 }
@@ -7394,7 +7426,7 @@ try {
       if (state.view === 'library') void libraryUI.refresh();
       state.studio.arrivees();
     },
-    lieu: () => ({ vue: state.view, projet: state.projectId || 'inbox', chat: document.body.dataset.chat === 'open', prise: Boolean(document.body.dataset.take) }),
+    lieu: () => ({ vue: state.view, projet: state.projectId || 'inbox', chat: document.body.dataset.chat === 'open', prise: Boolean(document.body.dataset.take), reglages: $('settings').open }),
     // (Les Paramètres ouverts se ferment d'abord : la prise s'ouvrirait dessous.)
     ouvrir: (record, index) => {
       const voir = () => assetsUI.viewOutput(record, index);
@@ -7445,7 +7477,8 @@ try {
   void recentReady();
   // The Studio read ahead: drawn whole the first time it comes on screen.
   void firstScreens();
-  void llmsAhead().catch(() => {});
+  // (Une fois la page dessinée et au repos : ni l'ouverture ni un premier geste ne l'attendent.)
+  void screensDone.then(atRest).then(llmsAhead).catch(() => {});
 } catch (error) {
   // Nothing is left waiting: each action then says itself what it could not do.
   tokenKnown();
@@ -7453,11 +7486,16 @@ try {
   updateControls();
   screensReady();
 }
+/** Le prochain instant où la page n'a rien à faire, deux secondes au plus. */
+function atRest() {
+  return new Promise(done => (globalThis.requestIdleCallback ? requestIdleCallback(done, { timeout: 2000 }) : setTimeout(done, 200)));
+}
 /**
  * (22/12) « Vos LLM » lue d'avance, elle aussi : à la première ouverture des Paramètres, la liste arrivait après la page et
  * poussait tout ce qui est dessous. Ouverts entre-temps, ils la lisent eux-mêmes.
  */
 async function llmsAhead() {
+  if (state.settingsSession) return;
   const library = await (await api('models')).json();
   if (!state.settingsSession) applyModelLibrary(library);
 }
@@ -7562,7 +7600,8 @@ const promptExamples = setupPromptExamples({
   layer: $('prompt-example'),
   words: $('prompt-example-text'),
   icon: $('prompt-icon'),
-  shown: () => !$('welcome').hidden && document.body.dataset.view === 'chat',
+  // (L'accueil seul : jamais le petit chat ouvert par-dessus les Paramètres.)
+  shown: () => !$('welcome').hidden && document.body.dataset.view === 'chat' && document.body.dataset.chat !== 'open',
   // (0.6.601) In the window of Moodix, the scene of its start lets the example come 0.5 s after the message box
   // (desktop/dist/scene.js: « exemple » in `data-montre`); in a browser, at once.
   held: () => {
@@ -7578,7 +7617,7 @@ const followWelcome = () => {
 new MutationObserver(followWelcome).observe($('welcome'), { attributes: true, attributeFilter: ['hidden'] });
 new MutationObserver(() => promptExamples.refresh()).observe(document.body, {
   attributes: true,
-  attributeFilter: ['data-view'],
+  attributeFilter: ['data-view', 'data-chat'],
 });
 new MutationObserver(() => promptExamples.refresh()).observe(document.documentElement, {
   attributes: true,

@@ -101,7 +101,7 @@ test('« Vos LLM »: a choice refused is said on its line, where the click was; 
     }
     throw Error('unexpected ' + path);
   };
-  const remote = setupRemoteModels({ $, api, node, icon, confirmFn: () => true, onChange: () => drawn++ });
+  const remote = setupRemoteModels({ $, api, node, icon, demander: async () => true, onChange: () => drawn++ });
   await remote.load();
   assert.deepEqual(
     remote.lines(false).map(row => row.dataset.line),
@@ -168,7 +168,7 @@ test('« Vos LLM »: a session of ChatGPT that expired keeps its line, greyed wi
     }
     throw Error('unexpected ' + path);
   };
-  const remote = setupRemoteModels({ $, api, node, icon, confirmFn: () => true, onAccount: id => opened.push(id) });
+  const remote = setupRemoteModels({ $, api, node, icon, demander: async () => true, onAccount: id => opened.push(id) });
   await remote.load();
   lineOf(remote, 'chatgpt').pick.onclick();
   await settled();
@@ -230,7 +230,7 @@ test('the fiches of the accounts in Moodix AI: those still to connect, or one by
     }
     throw Error('unexpected ' + path);
   };
-  const remote = setupRemoteModels({ $, api, node, icon, confirmFn: () => true, onChange: () => drawn++ });
+  const remote = setupRemoteModels({ $, api, node, icon, demander: async () => true, onChange: () => drawn++ });
   await remote.load();
   const names = list => list.map(row => row.dataset.account),
     buttons = row => row.children.find(part => part.className === 'provider-actions').children,
@@ -337,7 +337,7 @@ test('a server at an address: « Ajouter » adds and chooses it; one of the list
     api,
     node,
     icon,
-    confirmFn: () => assert.fail('nothing is asked'),
+    demander: () => assert.fail('nothing is asked'),
     onAddress: item => events.push(['page', item?.id ?? null]),
     onAdded: item => events.push(['added', item.id, remote.editing()]),
     onChange: () => events.at(-1)?.[0] === 'added' && !remote.editing() && events.push(['closed']),

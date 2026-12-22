@@ -37,6 +37,7 @@ pub fn routes() -> Router<Etat> {
         .route("/api/montages/remove", route_post(retirer).get(lire_bobines))
         .route("/api/montages/rename", route_post(renommer).get(lire_bobines))
         .route("/api/montages/restore", route_post(restaurer).get(lire_bobines))
+        .route("/api/montages/erase", route_post(effacer).get(lire_bobines))
         .route(
             "/api/distribution/{projet}",
             route_get(lire_distribution).fallback(ailleurs),
@@ -135,8 +136,23 @@ async fn restaurer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) ->
     let corps = lire_corps(&entetes, corps).await?;
     let projet = texte(&corps, "project");
     bobines::projet_requis(&etat.base, projet).await?;
-    let revenue = bobines::restaurer(&etat.base, projet, texte(&corps, "id")).await?;
+    let id = texte(&corps, "id");
+    let revenue = bobines::restaurer(&etat.base, projet, id).await?;
+    // (Une illisible revient aussi : elle n'a rien à dire aux pages ouvertes.)
+    if let Ok(bobine) = bobines::lire(&etat.base, projet, id).await {
+        dire(&etat, projet, &bobine);
+    }
     Ok(json(StatusCode::OK, &revenue))
+}
+
+/// Une bobine de la corbeille effacée pour de bon, sans attendre ses 30 jours. Ses prises ne sont pas touchées.
+async fn effacer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
+    let corps = lire_corps(&entetes, corps).await?;
+    if corps.get("confirm") != Some(&Value::Bool(true)) {
+        return Err(Probleme::new(Code::ConfirmerEffacementBobine).into());
+    }
+    let effacee = bobines::effacer(&etat.base, texte(&corps, "project"), texte(&corps, "id")).await?;
+    Ok(json(StatusCode::OK, &effacee))
 }
 
 async fn lire_distribution(State(etat): State<Etat>, uri: Uri) -> Resultat {

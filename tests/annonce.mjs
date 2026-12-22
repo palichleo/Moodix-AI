@@ -52,6 +52,9 @@ test('seulement là où la boule se voit, le petit chat fermé, et pas sous les 
   assert.equal(aAnnoncer(prise(1), lieu('studio')), false, 'le Studio du même projet');
   assert.equal(aAnnoncer(prise(1), lieu('studio', { projet: 'autre' })), true);
   assert.equal(aAnnoncer(prise(1), lieu('studio', { prise: true })), true);
+  // Les Paramètres couvrent le Chat comme le Studio : la boule y est, elle le dit.
+  for (const vue of ['chat', 'studio']) assert.equal(aAnnoncer(prise(1), lieu(vue, { reglages: true })), true, vue);
+  assert.equal(aAnnoncer(prise(1), lieu('chat', { reglages: true, chat: true })), false);
 });
 
 test('les prises lues : les retirées et celles sans numéro ne comptent pas ; un son n’a pas de vignette', () => {

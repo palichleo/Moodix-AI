@@ -1048,7 +1048,7 @@ test('the bobine of the project is found again; renamed and taken out from the m
   await settle();
   await settle();
   assert.deepEqual(f.calls.find(call => call.route === 'montages/remove').body, { project: 'inbox', id: id(900) });
-  assert.deepEqual([f.notices, f.ui.state().stored, f.ui.state().montage.plans.length], [['Bobine mise de côté.'], false, 0]);
+  assert.deepEqual([f.notices, f.ui.state().stored, f.ui.state().montage.plans.length], [['Bobine mise à la corbeille.'], false, 0]);
 });
 
 test('leaving the page stops the film and keeps what was not kept yet (0.6.137)', async () => {
@@ -3019,7 +3019,7 @@ test('what a bobine could not keep is not kept in the name of the one that takes
   g.get('bobine-ask-go')[0].onclick();
   for (let turn = 0; turn < 4; turn++) await settle();
   // (0.6.939) What it could not keep said first by the notice of the page, then its setting aside.
-  assert.deepEqual([g.notices, g.ui.state().montage.plans.length], [['Non gardée : Disque plein.', 'Bobine mise de côté.'], 0]);
+  assert.deepEqual([g.notices, g.ui.state().montage.plans.length], [['Non gardée : Disque plein.', 'Bobine mise à la corbeille.'], 0]);
   delete refused['montages/save'];
   await g.later();
   await g.ui.leave();
@@ -3675,7 +3675,7 @@ test('la bobine ouverte est supprimée dans une autre fenêtre : la page la quit
   g.get('bobine-ask-go')[0].onclick();
   await g.ui.changedThere({ projet: 'inbox', id: sienne, retiree: true });
   await settle();
-  assert.deepEqual(g.notices, ['Bobine mise de côté.']);
+  assert.deepEqual(g.notices, ['Bobine mise à la corbeille.']);
 });
 
 test('le menu des bobines les relit : un film fait dans le Chat y est ; celle qu’on vient de quitter garde sa longueur', async () => {
@@ -4523,7 +4523,7 @@ test('an unreadable bobine is in the menu, never opened on its own, set aside if
   );
   assert.deepEqual(
     [f.notices, f.ui.state().montage.id, f.ui.state().stored],
-    [['Bobine mise de côté.'], id(900), true],
+    [['Bobine mise à la corbeille.'], id(900), true],
   );
   assert.deepEqual(names(f), ['Le pêcheur à l’aube']);
   assert.deepEqual([lues(), f.ui.state().status], [avant, '']);

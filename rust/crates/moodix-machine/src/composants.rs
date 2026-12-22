@@ -320,7 +320,7 @@ async fn lignes_python(entrees: &Entrees, lanceur: &impl Lanceur) -> Vec<Ligne> 
     if prive && !python.exists() {
         return vec![Ligne {
             state: Etat::Missing,
-            detail: "Pas encore installé : il vient avec le premier « Télécharger » d’un modèle (Paramètres › Modèles), ou avec « Vérifier l’environnement ».".into(),
+            detail: "Pas encore installé : il vient avec le premier « Télécharger » d’un modèle (Paramètres › Création), ou avec « Vérifier l’environnement ».".into(),
             ..ligne
         }];
     }

@@ -949,7 +949,7 @@ test('(21/12) sent in one conversation, another one shown meanwhile: its words l
 // ------------------------------------------------------------------ Paramètres › Moodix AI › Dictée
 function settingsOn({
   status,
-  confirm = true,
+  oui = true,
   devices = [
     { kind: 'audioinput', deviceId: 'default' },
     { kind: 'audioinput', deviceId: 'usb', label: 'Micro USB' },
@@ -987,7 +987,7 @@ function settingsOn({
     node,
     api,
     dictation: { refresh: async () => calls.push({ route: 'refresh' }) },
-    confirmFn: question => (asked.push(question), confirm),
+    demander: async (titre, { mots }) => (asked.push(`${titre} ${mots}`), oui),
     page,
   });
   return { ui, elements, calls, asked, said, fake, told };
@@ -1071,7 +1071,7 @@ test('Paramètres › Dictée: « Retirer » asks first, and « Carte graphique 
   };
   t.after(() => (globalThis.Option = previous));
   const installed = { ...STATUS, installed: true, model: { ...STATUS.model, left: 0 }, card: { available: true, label: 'CUDA 13.4' } };
-  let { ui, elements, calls, asked } = settingsOn({ status: installed, confirm: false });
+  let { ui, elements, calls, asked } = settingsOn({ status: installed, oui: false });
   await ui.load();
   assert.equal(elements['dictation-model'].textContent, 'Qwen3-ASR 1.7B · installé · 2,6 Go');
   assert.equal(elements['dictation-get'].textContent, 'Retirer');
@@ -1083,7 +1083,7 @@ test('Paramètres › Dictée: « Retirer » asks first, and « Carte graphique 
   await settled(() => asked.length === 1);
   assert.match(asked[0], /^Retirer la dictée de cet ordinateur \? Son modèle \(2,6 Go\)/);
   assert.equal(calls.some(call => call.route === 'dictation/remove'), false);
-  ({ ui, elements, calls, asked } = settingsOn({ status: installed, confirm: true }));
+  ({ ui, elements, calls, asked } = settingsOn({ status: installed, oui: true }));
   await ui.load();
   elements['dictation-get'].onclick();
   await settled(() => calls.some(call => call.route === 'refresh'));

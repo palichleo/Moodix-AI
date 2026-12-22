@@ -41,7 +41,7 @@ async function settingsUI({
   request,
   refresh = async () => {},
   saved = () => {},
-  confirm = () => true,
+  demander = async () => true,
   // (0.6.791) A test's own pieces of the page, in place of those below (the sub-pages, the remote models).
   pieces = {},
 } = {}) {
@@ -161,7 +161,7 @@ async function settingsUI({
     put: (parent, elements) => parent.replaceChildren(...elements),
     setupAssets: () => ({ setBusy() {}, pause() {}, hasDraft: () => false }),
     setupStudio: () => ({ open: async () => {}, render() {}, busy: () => false, fileChanged() {}, letGo() {}, watch() {}, busyChanged() {} }),
-    confirm,
+    demander,
     setupSettingsSearch: () => ({ reset() {}, refresh() {} }),
     setupHelpTips: () => ({ hide() {}, refresh() {} }),
     // (22/12) Un nom coupé se lit dans sa bulle.
@@ -1083,7 +1083,7 @@ test('(0.6.824) « Un fichier .gguf » asks nothing: what the page of a LLM was 
     renamed = deferred();
   const order = [];
   const ui = await settingsUI({
-    confirm: () => (asked++, false),
+    demander: async () => (asked++, false),
     request: async call => {
       if (call.route === 'models')
         return Response.json({ models: located ? [added, active] : [active], detected: [], errors: [] });
@@ -1460,7 +1460,7 @@ test('removing an active LLM refreshes selectors without losing conversations or
 test('removal is blocked while working and confirmation cancellation preserves the model', async () => {
   const profile = { id: 'active', name: 'Active', modelPath: 'saved.gguf', projectorPath: '' };
   const ui = await settingsUI({
-    confirm: () => false,
+    demander: async () => false,
     request: call =>
       call.route === 'models' ? Response.json({ models: [profile], detected: [], errors: [] }) : undefined,
   });
@@ -1583,7 +1583,7 @@ test('(Léo, 12/12) the bin of « Corbeille » asks first; « Supprimer définit
       { id: 'b', title: 'Une forêt', reason: 'user-all', deletedAt: '2026-12-12T08:00:00.000Z' },
     ];
   const ui = await settingsUI({
-    confirm: () => (asked++, true),
+    demander: async () => (asked++, true),
     pieces: { shortDate: () => 'à l’instant' },
     request: async call => {
       if (call.route === 'history/trash') return Response.json({ conversations: trash });
@@ -1657,6 +1657,48 @@ test('(0.6.871) the bin lists the takes deleted alone beside the conversations, 
   for (let turn = 0; turn < 5; turn++) await tick();
   assert.deepEqual(ui.calls.filter(call => call.route === 'takes/erase').map(call => call.body), [{ conversationId: 'c', id: 't2', confirm: true }]);
   assert.deepEqual(titles(), ['Un phare']);
+});
+
+test('(22/12) une bobine supprimée attend dans la Corbeille, avec les conversations et les prises : elle revient, ou part pour de bon', async () => {
+  const bobine = (id, name, heure) => ({ id, project: 'phare', name, deletedAt: `2026-12-12T${heure}:00:00.000Z` });
+  let trash = {
+    conversations: [{ id: 'a', title: 'Un phare', reason: 'user', deletedAt: '2026-12-12T08:00:00.000Z' }],
+    takes: [{ id: 't1', conversationId: 'c', from: 'Le renard', takes: [65], deletedAt: '2026-12-12T07:00:00.000Z' }],
+    montages: [bobine('b1', 'Le gardien', '09'), bobine('b2', 'Le port', '06')],
+  };
+  const ui = await settingsUI({
+    pieces: { shortDate: () => 'à l’instant' },
+    request: async call => {
+      if (call.route === 'history/trash') return Response.json(trash);
+      if (call.route.startsWith('montages/')) {
+        trash = { ...trash, montages: trash.montages.filter(item => item.id !== call.body.id) };
+        return Response.json({});
+      }
+      return null;
+    },
+  });
+  await ui.refreshTrash();
+  const list = ui.$('history-trash-list'),
+    lignes = () => list.children.map(row => row.children[0].children.map(item => item.textContent));
+  assert.deepEqual(lignes(), [
+    ['Le gardien', 'Bobine supprimée par vous · à l’instant'],
+    ['Un phare', 'Supprimée par vous · à l’instant'],
+    ['Prise 65', 'De « Le renard » · à l’instant'],
+    ['Le port', 'Bobine supprimée par vous · à l’instant'],
+  ]);
+  // Le même dessin, les mêmes gestes.
+  assert.deepEqual(list.children.map(row => row.children.slice(1).map(item => item.textContent)), Array(4).fill(['Restaurer', 'Supprimer définitivement']));
+  assert.equal(ui.$('history-trash-count').textContent, '1 conversation, 1 prise, 2 bobines · vidées après 30 jours');
+  const demandes = route => ui.calls.filter(call => call.route === route).map(call => call.body);
+  list.children[0].children[1].onclick();
+  for (let turn = 0; turn < 5; turn++) await tick();
+  assert.deepEqual(demandes('montages/restore'), [{ project: 'phare', id: 'b1' }]);
+  const derniere = list.children.at(-1);
+  derniere.remove = () => {};
+  derniere.children[2].onclick();
+  for (let turn = 0; turn < 5; turn++) await tick();
+  assert.deepEqual(demandes('montages/erase'), [{ project: 'phare', id: 'b2', confirm: true }]);
+  assert.deepEqual(lignes().map(([nom]) => nom), ['Un phare', 'Prise 65']);
 });
 
 test('(0.6.802) « Arrêter » is in reach while the LLM runs, (0.6.911) « Démarrer » once stopped; a button greyed in « Ordinateur et moteurs » says why', async () => {

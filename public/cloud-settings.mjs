@@ -1,3 +1,4 @@
+import { demander as poser } from './composants/question.mjs';
 import { PROVIDER_LINES } from './remote-llm-ui.mjs';
 import { linesThatHold, listPage } from './llm-lines.mjs';
 
@@ -245,7 +246,7 @@ export function setupCloudSettings({
   onGo = () => {},
   // (0.6.730) The token of Hugging Face saved or taken off here, its one field: said to the rest of the page.
   onToken = () => {},
-  confirmFn = text => confirm(text),
+  demander = poser,
   visible = () => true,
 }) {
   let cloud = null,
@@ -1005,23 +1006,18 @@ export function setupCloudSettings({
       onToken(hf);
       await load();
     });
-  function disconnect(account) {
+  async function disconnect(account) {
     if (account.kind === 'download') {
-      if (!confirmFn('Retirer le jeton Hugging Face de cet ordinateur ? Il reste valable sur huggingface.co.')) return;
+      if (!(await demander('Retirer le jeton Hugging Face de cet ordinateur ?', { mots: 'Il reste valable sur huggingface.co.', oui: 'Retirer' }))) return;
       return void saveToken('').then(done => done && go(''));
     }
     if (account.kind === 'search') {
-      if (!confirmFn('Retirer la clé Exa de cet ordinateur ? La recherche web continue sans clé, avec la limite gratuite d’Exa.'))
-        return;
+      const mots = 'La recherche web continue sans clé, avec la limite gratuite d’Exa.';
+      if (!(await demander('Retirer la clé Exa de cet ordinateur ?', { mots, oui: 'Retirer' }))) return;
       return void post('web/exa/cle', { key: '' }).then(done => done && go(''));
     }
-    if (
-      !confirmFn(
-        `Retirer la clé ${account.name} de cet ordinateur ? Ses créations s’éteignent ; la clé reste valable ` +
-          `chez ${account.name}.`,
-      )
-    )
-      return;
+    const mots = `Ses créations s’éteignent ; la clé reste valable chez ${account.name}.`;
+    if (!(await demander(`Retirer la clé ${account.name} de cet ordinateur ?`, { mots, oui: 'Retirer' }))) return;
     void post('cloud/key', { account: account.id, key: '' }).then(done => done && go(''));
   }
   function renderAccount() {

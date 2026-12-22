@@ -99,7 +99,7 @@ async function pageOfAsides({ enregistrer = null, saveHistory = true, stored = {
     vueDuTourEnCours,
     conversationGardee: async (api, id) => kept[id],
     followServerTurn: null,
-    confirm: question => (seen.confirms.push(question), answer),
+    demander: async (titre, { mots }) => (seen.confirms.push(mots), answer),
     // `enregistrer` : la conversation quittée n'est pas encore dans l'historique, et quand elle y est.
     saveBeforeLeaving: () => (enregistrer ? ((state.historyDirty = true), enregistrer()) : Promise.resolve(true)),
     noterGardee() {},
@@ -260,12 +260,12 @@ test('(21/12) without the history, only a conversation set aside that nothing ho
   page.worksOver();
   assert.equal(page.asideAtStake(), true);
   page.refuse();
-  assert.equal(page.mayBeginBeside(), false);
+  assert.equal(await page.mayBeginBeside(), false);
   assert.equal(seen.confirms.length, 1);
   assert.match(seen.confirms[0], /^« A » n’est pas enregistrée/);
   assert.deepEqual([...state.asides.keys()], ['A', 'B'], 'refused: nothing goes');
   page.accept();
-  assert.equal(page.mayBeginBeside(), true);
+  assert.equal(await page.mayBeginBeside(), true);
   assert.deepEqual([...state.asides.keys()], ['B'], 'B answers still: it stays');
 });
 

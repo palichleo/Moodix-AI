@@ -162,7 +162,7 @@ test('the last message the user wrote can be taken back, not one the application
 
 // (21/12) `busy`: what runs — 'answer' (Moodix AI answers in this conversation, its turn in the registry), 'creation' (a
 // creation of the page, one at a time), 'elsewhere' (Moodix AI answers in another conversation only); false: nothing.
-async function page(messages, { prompt = '', busy = false, yes = true, bloque } = {}) {
+async function page(messages, { prompt = '', busy = false, yes = true, pendant = () => {}, bloque } = {}) {
   const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
   const fields = { prompt: { value: prompt, focus() {} }, welcome: {}, messages: { replaceChildren() {} } };
   const done = [],
@@ -174,7 +174,8 @@ async function page(messages, { prompt = '', busy = false, yes = true, bloque } 
     lastExchange,
     // The takes of the exchange taken back are said first (0.6.99); `yes`: the user's answer.
     leavingQuestion,
-    confirm: question => (done.push('question : ' + question), yes),
+    // (`pendant` : ce qui arrive dans la page pendant que la question attend.)
+    demander: async (titre, { mots }) => (done.push('question : ' + mots), pendant(context.state), yes),
     state: {
       conversationId: 'c1',
       messages,
@@ -262,7 +263,7 @@ test('« Modifier » puts the last message back in the message box and removes i
   assert.equal(state.archiveSnapshot.messages.at(-1).role, 'user');
   // Its reply had an image: said first, in the user's words (0.6.99).
   assert.deepEqual(done, [
-    'question : Cette réponse a 1 image : elle quittera la conversation et restera dans les Archives. Continuer ?',
+    'question : Cette réponse a 1 image : elle quittera la conversation et restera dans les Archives.',
     'affiche 2',
     'enregistre',
   ]);
@@ -305,9 +306,14 @@ test('« Modifier » and « Régénérer » say first the takes that would leave
     assert.equal(kept.state.archiveSnapshot, undefined, 'nothing is saved');
     assert.equal(kept.fields.prompt.value, resend ? '' : 'déjà écrit');
     assert.deepEqual(kept.done, [
-      'question : Cette réponse a 1 image : elle quittera la conversation et restera dans les Archives. Continuer ?',
+      'question : Cette réponse a 1 image : elle quittera la conversation et restera dans les Archives.',
     ]);
   }
+  // Une réponse commencée pendant que la question attendait : « oui » n'enlève plus rien.
+  const tard = await page(exchange(), { pendant: state => state.turns.set('c1', {}) });
+  await tard.takeBack(false);
+  assert.equal(tard.state.messages.length, 5);
+  assert.match(tard.done.at(-1), /^avis : Attendez la fin/);
   // A reply of words alone leaves without a question.
   const words = await page([
     { role: 'user', content: 'premier' },

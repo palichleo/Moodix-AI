@@ -5,7 +5,7 @@
  */
 export const REMAKE_SAID = {
   old: 'Cette prise est trop ancienne : ses réglages n’ont pas tous été gardés.',
-  maquette: 'Refaites-la dans le Studio : la maquette qui l’a guidée se dessine là.',
+  maquette: 'Refaites-la dans le Studio : le relief qui l’a guidée se dessine là.',
   gone: 'Cette prise n’est plus là.',
   hand: 'Refaire se fait depuis la fenêtre d’une prise.',
   model: name => `${name} n’est plus là : cette prise ne peut pas être refaite.`,

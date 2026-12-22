@@ -9,9 +9,9 @@ use crate::textes::consignes;
 use crate::valeur::{champ, entier, texte};
 
 /// Ce qui se tenait au-dessus de la carte quand le modèle n'avait rien écrit (`PLAN_FALLBACK`).
-pub const PLAN_PAR_DEFAUT: &str = "Voici ce que je propose : la carte ci-dessous montre la durée, le format et le prompt. Modifiez ce que vous voulez, puis appuyez sur « Générer » si cela vous convient ; rien ne part sans votre accord.";
+pub const PLAN_PAR_DEFAUT: &str = "Voici ce que je propose : la carte ci-dessous montre la durée, le format et le prompt. Modifiez ce que vous voulez, puis appuyez sur « Créer » si cela vous convient ; rien ne part sans votre accord.";
 /// Le même quand la proposition est posée dans le Studio (`PLAN_FALLBACK_STUDIO`).
-pub const PLAN_PAR_DEFAUT_STUDIO: &str = "Voici ce que je propose : le Studio montre la durée, le format et le prompt. Modifiez ce que vous voulez, puis appuyez sur « Générer » si cela vous convient ; rien ne part sans votre accord.";
+pub const PLAN_PAR_DEFAUT_STUDIO: &str = "Voici ce que je propose : le Studio montre la durée, le format et le prompt. Modifiez ce que vous voulez, puis appuyez sur « Créer » si cela vous convient ; rien ne part sans votre accord.";
 /// Le résultat d'une proposition jamais montrée, la réponse arrêtée pendant les mots du modèle.
 pub const JAMAIS_MONTREE: &str = "La réponse a été interrompue avant que cette proposition soit montrée à l’utilisateur : rien n’a été produit. S’il la redemande, refais le même appel d’outil.";
 /// Le résultat d'une génération arrêtée par l'utilisateur.

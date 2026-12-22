@@ -405,7 +405,8 @@ pub fn version_moteur(sortie: &str) -> Option<u64> {
     chiffres?.parse::<u64>().ok().filter(|version| *version > 1)
 }
 
-const INSTALLER: &str = "Paramètres › Application › Ordinateur et moteurs, « Installer » sur la ligne llama.cpp";
+const INSTALLER: &str =
+    "Paramètres › Application › Ce qui fait tourner Moodix, « Mettre à jour » sur la ligne llama.cpp";
 
 /// Le refus dit avant de lancer une version trop ancienne pour ce profil, ou rien (une version sans numéro).
 pub fn moteur_trop_ancien(architecture: Option<Architecture>, sortie_version: &str) -> String {

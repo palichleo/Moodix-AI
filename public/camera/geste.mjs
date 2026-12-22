@@ -52,7 +52,8 @@ export function capacites({ cas = 'video', camera = true, guide = false, modele 
     tour,
     monte,
     raisons: {
-      tour: tour ? '' : 'Pour tourner autour du sujet : ' + AILLEURS + '.',
+      // (`pourquoi` : LTX 2.5 a son image, et pas son relief ; lui dire de prendre LTX 2.5 serait faux.)
+      tour: tour ? '' : pourquoi ? 'Tourner autour du sujet demande le relief de l’image. ' + pourquoi : 'Pour tourner autour du sujet : ' + AILLEURS + '.',
       zoom: guide ? '' : effectOff(camera, 'zoom', modele),
       handheld: guide ? '' : effectOff(camera, 'handheld', modele),
       // (Essayé le 22/12 : le guide ne bouge pas, la caméra non plus.)

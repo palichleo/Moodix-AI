@@ -63,7 +63,7 @@ body > #chat-panel.tenu {
   color: var(--gris-2);
 }
 
-/* La boule : dans le Studio, les Archives, une prise ouverte. Dans le Chat, elle n'est pas là. */
+/* La boule : dans le Studio, les Archives, une prise ouverte, les Paramètres. Dans le Chat, elle n'est pas là. */
 #top {
   position: fixed;
   z-index: 8;
@@ -79,10 +79,14 @@ body > #chat-panel.tenu {
 #top.tenu {
   transition: none;
 }
+/* Les Paramètres couvrent la page : la boule est devant eux. */
+body[data-reglages] #top {
+  z-index: 41;
+}
 body[data-take] #top {
   z-index: 67;
 }
-body:not([data-view='studio'], [data-view='library'], [data-take]) #top {
+body:not([data-view='studio'], [data-view='library'], [data-take], [data-reglages]) #top {
   visibility: hidden;
   opacity: 0;
   transition:

@@ -76,9 +76,10 @@ export function motsDeLaFile({ pause, elements }) {
 
 /**
  * Le bloc de la file (file.css), caché quand rien n'attend ni n'a raté. `rater(erreur)` : une demande refusée.
- * `titreDe(conversation)` : son nom, dans la bulle d'une ligne.
+ * `titreDe(conversation)` : son nom, dans la bulle d'une ligne. `reprise()` : `{ faire(un), empeche(un) }`, « Modifier » une
+ * création ratée, ou pourquoi elle ne se modifie pas d'ici.
  */
-export function blocDeLaFile({ file, titreDe = () => '', rater = () => {} }) {
+export function blocDeLaFile({ file, titreDe = () => '', rater = () => {}, reprise = () => null }) {
   const mots = noeud('span', { role: 'status' }),
     pauser = boutonIcone({ icone: 'pause', nom: 'Mettre en pause', action: () => faire(file.pauser(!file.pause)) }),
     vider = boutonIcone({ icone: 'x', nom: 'Vider la file', action: () => faire(file.vider()) }),
@@ -89,13 +90,15 @@ export function blocDeLaFile({ file, titreDe = () => '', rater = () => {} }) {
   function ligne(un) {
     const rate = un.etat === 'echec',
       prompt = un.prompt?.trim() || un.workflowName || '',
-      dite = [prompt, [un.workflowName, un.origine === 'chat' && titreDe(un.conversationId)].filter(Boolean).join(' · ')];
+      dite = [prompt, [un.workflowName, un.origine === 'chat' && titreDe(un.conversationId)].filter(Boolean).join(' · ')],
+      modifier = rate ? reprise() : null;
     return noeud(
       'div',
       { classe: 'file-ligne', role: 'listitem', data: { id: un.id, etat: un.etat } },
       rate ? signe('rate') : icone(ICONES[un.media] ?? 'cree', 'petite'),
       noeud('span', { classe: 'coupe', texte: prompt, 'data-tip': (rate ? [un.erreur, ...dite] : dite).filter(Boolean).join('\n') }),
       rate && bouton({ mot: 'Relancer', sorte: 'doux', action: () => faire(file.relancer(un.id)) }),
+      modifier && boutonIcone({ icone: 'ecrit', nom: 'Modifier', action: () => modifier.faire(un), eteint: modifier.empeche(un) }),
       // Celle d'une réponse en cours s'arrête avec sa réponse.
       !(un.origine === 'chat' && un.tour) && boutonIcone({ icone: 'x', nom: 'Retirer', action: () => faire(file.retirer(un.id)) }),
     );

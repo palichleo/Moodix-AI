@@ -518,7 +518,7 @@ async fn modele_illisible() {
     assert_eq!(
         moteur.erreur(),
         "Ce moteur llama.cpp ne sait pas lire ce modèle (architecture « zorglub »). Installez la version récente : \
-         Paramètres › Application › Ordinateur et moteurs, « Installer » sur la ligne llama.cpp."
+         Paramètres › Application › Ce qui fait tourner Moodix, « Mettre à jour » sur la ligne llama.cpp."
     );
     plus_rien(&lieu);
 }
@@ -617,8 +617,8 @@ async fn le_refus_dit_ce_qu_est_le_fichier() {
         (
             "wrong number of tensors; expected 400, got 399",
             "Ce moteur llama.cpp ne sait pas lire ce modèle (il dit : « wrong number of tensors; expected 400, got 399 \
-             »). Installez la version récente : Paramètres › Application › Ordinateur et moteurs, « Installer » sur la \
-             ligne llama.cpp.",
+             »). Installez la version récente : Paramètres › Application › Ce qui fait tourner Moodix, « Mettre à \
+             jour » sur la ligne llama.cpp.",
         ),
     ] {
         let dit = format!("llama_model_load: error loading model: {dit}");
@@ -1338,7 +1338,7 @@ async fn un_build_sans_carte_n_est_pas_lance() {
         refus.texte(),
         "llama.cpp b200 ne voit aucune carte graphique : ses bibliothèques CUDA 13.5 manquent dans son dossier. Le \
          modèle n’est pas lancé sur le processeur sans votre accord : mettez llama.cpp à jour dans Paramètres › \
-         Application › Ordinateur et moteurs, ou choisissez « Processeur » pour le modèle de chat."
+         Application › Ce qui fait tourner Moodix, ou choisissez « Processeur » pour le modèle de chat."
     );
     assert_eq!(moteur.etat_seul(), EtatModele::Error);
     assert!(lieux[0].lancements().is_empty());

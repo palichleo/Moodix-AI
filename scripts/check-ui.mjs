@@ -1572,6 +1572,12 @@ try {
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: name, code, windowsVirtualKeyCode: keyCode, modifiers });
   };
   const click = selector => js(`(() => { const element = document.querySelector(${JSON.stringify(selector)}); if (!element) return false; element.click(); return true; })()`);
+  /** (22/12) La question de Moodix à l'écran (composants/question.mjs) : le clavier est sur `mot`, Entrée y répond, elle s'en va. */
+  const accepter = async mot => {
+    if (!(await until(() => js(`document.activeElement?.matches('dialog.question:modal .bouton.clair') && document.activeElement.textContent === ${JSON.stringify(mot)}`), 1500))) return false;
+    for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
+    return until(() => js(`!document.querySelector('dialog.question:not([id])')`), 1500);
+  };
   // (21/12) The Archives opened, their takes read again: from the Archives themselves, their icon leads back first to the
   // face left for them.
   const openArchives = async () => {
@@ -2761,17 +2767,16 @@ try {
     );
     await run(
       'Retirer le LLM actif',
-      () =>
-        js(`(() => {
+      async () =>
+        (await js(`(() => {
           const button = document.querySelector(${JSON.stringify(removeLLM)});
           if (!button || button.disabled) return false;
           button.click();
           const remove = document.getElementById('remove-llm');
           if (remove.hidden || remove.disabled) return false;
-          const confirm = window.confirm;
-          try { window.confirm = () => true; remove.click(); } finally { window.confirm = confirm; }
+          remove.click();
           return true;
-        })()`),
+        })()`)) && accepter('Retirer'),
       () =>
         js(`document.getElementById('settings').open && !document.querySelector(${JSON.stringify(removeLLM)})`),
       { within: 2500 },
@@ -3177,7 +3182,7 @@ try {
           const wrong = [], bar = document.getElementById('media-take-actions'), at = bar.getBoundingClientRect(),
             buttons = [...bar.querySelectorAll('[data-action]')],
             names = buttons.map(button => button.dataset.action + ':' + button.textContent.trim()).join(' ');
-          if (names !== 'turn:Changer d’angle upscale:Upscale animate:Animer person:Personnage place:Lieu remake:Refaire')
+          if (names !== 'turn:Changer d’angle upscale:Upscale animate:Animer person:Personnage place:Lieu remake:Refaire studio:Ouvrir dans le Studio')
             wrong.push('la barre : ' + names);
           buttons.forEach((button, index) => {
             const box = button.getBoundingClientRect();
@@ -5346,17 +5351,19 @@ try {
         wanted.push(`la bande des actions n’est pas au pied de la page : ${JSON.stringify(read.bar)}`);
       if (read.sides) wanted.push('une prise voisine se voit, le panneau ouvert');
       if (read.scrolled !== 0) wanted.push('la fenêtre a défilé de ' + -read.scrolled + ' px');
-      // (0.6.914) Each action in the bar, 40 px high; (maquette « l-prise ») Refaire and Télécharger at its right, to
-      // its end (Moodix AI rises above the bar), the middle in the middle; the star and the opinions at its left. In the
-      // keys as they are seen: Refaire after the actions of the middle.
+      // (0.6.914) Each action in the bar, 40 px high; (maquette « l-prise ») Refaire, « Ouvrir dans le Studio » and
+      // Télécharger at its right, to its end (Moodix AI rises above the bar), the middle in the middle; the star and the
+      // opinions at its left. In the keys as they are seen: Refaire and the Studio after the actions of the middle.
       for (const action of read.actions ?? []) {
         if (action.left < read.bar.left - 0.5 || action.right > read.bar.right + 0.5)
           wanted.push(`« ${action.name} » sort de la barre des actions`);
         if (!near(action.height, 40)) wanted.push(`« ${action.name} » mesure ${action.height} px de haut`);
       }
-      const again = read.actions?.at(-1);
-      if (!again?.edge || again.name !== 'Refaire') wanted.push('« Refaire » n’est pas le dernier des actions, à droite');
-      else if (!read.download || again.right > read.download.left + 0.5) wanted.push('« Refaire » n’est pas avant « Télécharger »');
+      const [again, atStudio] = read.actions?.slice(-2) ?? [];
+      if (!again?.edge || again.name !== 'Refaire' || !atStudio?.edge || atStudio.name !== 'Ouvrir dans le Studio')
+        wanted.push('« Refaire » et « Ouvrir dans le Studio » ne sont pas les derniers des actions, à droite');
+      else if (again.right > atStudio.left + 0.5 || !read.download || atStudio.right > read.download.left + 0.5)
+        wanted.push('« Refaire », « Ouvrir dans le Studio » et « Télécharger » ne se suivent pas');
       if (!read.download || !near(read.bar.right - 24, read.download.right)) wanted.push('« Télécharger » n’est pas au bout de la bande');
       if (!read.middle || !near(read.middle.left + read.middle.width / 2, read.bar.left + read.bar.width / 2))
         wanted.push('le milieu de la barre n’est pas au milieu');
@@ -5405,13 +5412,13 @@ try {
         names = read.map(item => item.name).join(' · '),
         wanted = [];
       const rows = [
-        'Prolonger · Changer d’angle · Upscale · Interpoler · Refaire',
-        'Changer d’angle · Upscale · Animer · Personnage · Lieu · Refaire',
+        'Prolonger · Changer d’angle · Upscale · Interpoler · Refaire · Ouvrir dans le Studio',
+        'Changer d’angle · Upscale · Animer · Personnage · Lieu · Refaire · Ouvrir dans le Studio',
       ];
       if (!rows.includes(names)) wanted.push('les actions : ' + names);
       if (read.some(item => !item.icon || !item.title.startsWith(item.name) || item.disabled))
         wanted.push('une action sans icône, sans son nom dans sa bulle, ou hors d’atteinte du clavier');
-      const again = read.at(-1);
+      const again = read.find(item => item.name === 'Refaire');
       if (again?.greyed !== 'true' || !again.title.endsWith('ses réglages n’ont pas tous été gardés.'))
         wanted.push('« Refaire » d’une prise sans ses réglages : ' + JSON.stringify(again));
       for (const what of wanted) problems.push([step, 'état', what]);
@@ -5592,7 +5599,7 @@ try {
     await writeFile(join(data, 'output', 'son', 'verification-son.wav'), toneWav());
     // The newest first. `frame`: the size of the take in its box of 1180 × 720 (0.6.912, boxFit; an object: 560 × 560),
     // at the scale of the window at 1440 × 900; `actions`: its bar.
-    const image = ['Changer d’angle', 'Upscale', 'Animer', 'Personnage', 'Lieu', 'Refaire'];
+    const image = ['Changer d’angle', 'Upscale', 'Animer', 'Personnage', 'Lieu', 'Refaire', 'Ouvrir dans le Studio'];
     const kinds = [
       {
         name: 'image carrée',
@@ -5614,17 +5621,17 @@ try {
       ...(existsSync(join(data, 'output', 'video', 'verification-tall.webm'))
         ? [{ name: 'vidéo 9:16', mediaType: 'video', size: [432, 768], fps: 12,
             output: file('verification-tall.webm', 'video'), frame: [374, 664],
-            actions: ['Prolonger', 'Changer d’angle', 'Upscale', 'Interpoler', 'Refaire'], prompt: true }]
+            actions: ['Prolonger', 'Changer d’angle', 'Upscale', 'Interpoler', 'Refaire', 'Ouvrir dans le Studio'], prompt: true }]
         : []),
       ...(existsSync(join(data, 'output', 'objet', 'verification-cube.glb'))
         ? [{ name: 'objet 3D', mediaType: 'object', output: file('verification-cube.glb', 'objet'), frame: [560, 560],
-            actions: ['Recentrer la vue', 'Tourner tout seul', 'Refaire'], prompt: false }]
+            actions: ['Recentrer la vue', 'Tourner tout seul', 'Refaire', 'Ouvrir dans le Studio'], prompt: false }]
         : []),
       {
         name: 'son',
         mediaType: 'audio',
         output: file('verification-son.wav', 'son'),
-        actions: ['Refaire'],
+        actions: ['Refaire', 'Ouvrir dans le Studio'],
         prompt: true,
       },
       { name: 'sans prompt', size: [320, 180], output: file('verification-large.png', 'image'), frame: [1124, 632],
@@ -10452,15 +10459,14 @@ try {
       }, { within: 4000 });
     let erased = '';
     await run('Corbeille : « Supprimer définitivement » efface d’un clic, sans question', async () => {
-      await js(`(() => { window.__asked = 0; window.__confirm ??= window.confirm; window.confirm = () => (window.__asked++, false); return true; })()`);
-      erased = await js(`(() => { const first = document.querySelector('#history-trash-list .history-trash-item:not([data-kind="take"])');
+      erased = await js(`(() => { const first = document.querySelector('#history-trash-list .history-trash-item:not([data-kind])');
         const title = first.querySelector('.history-trash-title').textContent; first.querySelector('.history-trash-erase').click(); return title; })()`);
       return true;
     }, async () => {
       const titles = await js(`[...document.querySelectorAll('#history-trash-list .history-trash-title')].map(item => item.textContent)`),
         left = (await (await fetch(app.url + '/api/history/trash', { headers: { Authorization: 'Bearer ' + token } })).json()).conversations ?? [];
       return /^Corbeille de vérification /.test(erased) && !titles.includes(erased) && titles.length >= 39 && !left.some(item => item.title === erased) &&
-        (await js(`window.__asked === 0 && document.getElementById('notice').hidden !== false`));
+        (await js(`!document.querySelector('dialog:modal') && document.getElementById('notice').hidden !== false`));
     }, { within: 3000 });
     // (0.6.871) A take of the bin, erased the same way: its line goes, the server no longer lists it.
     let erasedTake = '';
@@ -10471,9 +10477,30 @@ try {
     }, async () => {
       const listed = (await (await fetch(app.url + '/api/history/trash', { headers: { Authorization: 'Bearer ' + token } })).json()).takes ?? [];
       return /^Prise \d+$/.test(erasedTake) && listed.length === 2 && !listed.some(item => 'Prise ' + item.takes.join(', ') === erasedTake) &&
-        (await js(`document.querySelectorAll('#history-trash-list .history-trash-item[data-kind="take"]').length === 2 && window.__asked === 0`));
+        (await js(`document.querySelectorAll('#history-trash-list .history-trash-item[data-kind="take"]').length === 2 && !document.querySelector('dialog:modal')`));
     }, { within: 3000 });
-    await js(`(() => { window.confirm = window.__confirm ?? window.confirm; return true; })()`);
+    // (22/12) Une bobine supprimée y attend aussi, du même dessin ; « Restaurer » la rend à son projet.
+    const reel = { schemaVersion: 1, id: crypto.randomUUID(), name: 'Bobine de vérification', format: '16:9', width: 1344, height: 768, fps: 24, plans: [], sounds: [] },
+      itsRow = `[...document.querySelectorAll('#history-trash-list .history-trash-item[data-kind="reel"]')].find(row => row.querySelector('.history-trash-title').textContent === 'Bobine de vérification')`;
+    await run('Corbeille : une bobine supprimée y est, « Restaurer » la rend', async () => {
+      await post('montages/save', { project: 'inbox', montage: reel });
+      await post('montages/remove', { project: 'inbox', id: reel.id });
+      await js(`(async () => {
+        document.getElementById('settings').close();
+        await new Promise(requestAnimationFrame);
+        document.getElementById('settings-open').click();
+        await new Promise(requestAnimationFrame);
+        document.getElementById('settings-tab-application').click();
+        document.querySelector('#settings-panel-application [data-settings-page=""] [data-settings-open="corbeille"]').click();
+      })()`);
+      if ((await until(() => js(`${itsRow}?.querySelector('.history-trash-why').textContent.startsWith('Bobine supprimée par vous · ') ?? false`), 2500)) === false) return false;
+      return js(`(${itsRow}.querySelector('.history-trash-restore').click(), true)`);
+    }, async () => {
+      const kept = (await (await fetch(app.url + '/api/montages/inbox', { headers: { Authorization: 'Bearer ' + token } })).json()).montages ?? [];
+      return kept.some(item => item.id === reel.id) && js(`!${itsRow} && document.getElementById('notice').hidden !== false`);
+    }, { within: 3000 });
+    await post('montages/remove', { project: 'inbox', id: reel.id });
+    await post('montages/erase', { project: 'inbox', id: reel.id, confirm: true });
     for (const id of seeded) await post('history/erase', { id, confirm: true });
     for (const item of (await (await fetch(app.url + '/api/history/trash', { headers: { Authorization: 'Bearer ' + token } })).json()).takes ?? [])
       await post('takes/erase', { conversationId: item.conversationId, id: item.id, confirm: true });
@@ -12158,6 +12185,22 @@ try {
     return js(`document.getElementById('prompt').value === '#'`);
   });
   await run('Configuration', () => click('#settings-open'), dialog('settings'), { soon: true });
+  // (22/12, maquette) La boule est là aussi, devant la page des Paramètres ; son petit chat s'y ouvre, Échap le replie d'abord.
+  const surLaBoule = `(() => { const b = document.getElementById('agent-open').getBoundingClientRect();
+    return document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)?.closest('#agent-open') !== null; })()`;
+  await run('Configuration : la boule y est, ouverte depuis le Chat', async () => true, () =>
+    js(`document.body.dataset.view === 'chat' && document.getElementById('agent-open').checkVisibility({ visibilityProperty: true }) && ${surLaBoule}`), { within: 1500 });
+  await run('Configuration : le petit chat s’ouvre par-dessus, Échap le replie, la page des Paramètres reste', async () => {
+    await click('#agent-open');
+    if (!(await until(() => js(`document.body.dataset.chat === 'open' && document.activeElement?.id === 'prompt' && document.getElementById('chat-panel').parentNode === document.body &&
+      document.getElementById('prompt').placeholder === 'Écrivez à Moodix…'`), 1500))) return false;
+    // (Une bulle à l'écran, ou la liste du « # » écrit plus haut, prennent le premier Échap.)
+    for (let fois = 0; fois < 3 && (await js(`document.body.dataset.chat === 'open'`)); fois++) {
+      await key('Escape', 'Escape', 27);
+      await wait(150);
+    }
+    return true;
+  }, () => js(`document.body.dataset.chat !== 'open' && document.getElementById('settings').open && document.activeElement?.id === 'agent-open'`), { within: 1500 });
   // (0.6.452, D12) Paramètres › Moodix AI › Dictée: its model to download with its licence, « Essayer » greyed until it is
   // there, the microphone in one of our lists (every step checks them all), Français and Processeur chosen, « Carte
   // graphique » greyed (this copy has no build of llama.cpp for a card), the ten segments of the level.
@@ -12484,12 +12527,7 @@ try {
     })()`);
   }, () => js(`document.getElementById('api-status').textContent === 'Enregistré.' && document.getElementById('api-back').textContent.trim() === 'Moodix AI'`),
   { within: 3000 });
-  await run('Moodix AI : le serveur retiré, « Vos LLM » comme avant lui', () =>
-    js(`(() => {
-      const confirm = window.confirm;
-      try { window.confirm = () => true; document.getElementById('api-remove').click(); } finally { window.confirm = confirm; }
-      return true;
-    })()`), () =>
+  await run('Moodix AI : le serveur retiré, « Vos LLM » comme avant lui', async () => (await click('#api-remove')) && accepter('Retirer'), () =>
     js(`${aiPage('')} && !document.querySelector('#llm-list > .llm-row[data-line^="service:"]')`), { within: 3000 });
   // « Avancé » : deviner les mots suivants et la mémoire de la conversation, gardés pour ce LLM (ici aucune
   // création ne tourne : pendant une création, toute sa page est verrouillée).
@@ -12509,13 +12547,12 @@ try {
   await click('#settings-panel-ai [data-settings-page="llm"] [data-settings-back]');
   await run('Moodix AI : le LLM de l’essai retiré', async () => {
     await click('#llm-list button[aria-label="Réglages de Essai-Q4"]');
-    return js(`(() => {
+    return (await js(`(() => {
       const remove = document.getElementById('remove-llm');
       if (remove.hidden || remove.disabled) return false;
-      const confirm = window.confirm;
-      try { window.confirm = () => true; remove.click(); } finally { window.confirm = confirm; }
+      remove.click();
       return true;
-    })()`);
+    })()`)) && accepter('Retirer');
   }, () => js(`${llmNames} === ${JSON.stringify(llmsBefore)}`), { within: 4000 });
   await js(`document.getElementById('settings-tab-ai').click()`);
   const AI_PAGES = [

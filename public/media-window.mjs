@@ -224,10 +224,12 @@ export const TAKE_ACTIONS = {
     made: true,
     busy: 'Nouvelle prise en cours',
   },
+  // (22/12, maquette) Son écran du Studio, avec ce qui l'a faite : le même geste que sous une prise du Chat.
+  studio: { name: 'Ouvrir dans le Studio', glyph: 'studio' },
 };
 /**
- * The actions in the middle of the bar for each kind of take, in their order (a sound has none); Refaire at the left
- * edge of the bar, Télécharger at its right.
+ * The actions in the middle of the bar for each kind of take, in their order (a sound has none); Refaire, « Ouvrir dans le
+ * Studio » and Télécharger at its right.
  */
 export const ACTION_ROWS = {
   image: ['turn', 'upscale', 'animate', 'person', 'place'],
@@ -305,8 +307,10 @@ export function setupMediaWindow({
   // window): measured once the page has laid the bar out (its width, the actions of the take shown), never mid-turn.
   const fitEdges = () => {
     const bar = $('media-take-actions'),
+      { right } = bar.getBoundingClientRect(),
+      // (Du bout de la bande jusqu'où va chaque mot déroulé : « Ouvrir dans le Studio » part de plus loin.)
       words = [...bar.querySelectorAll('.media-edge')].map(
-        edge => edge.offsetWidth + (edge.querySelector('.media-edge-word')?.scrollWidth ?? 0),
+        edge => right - edge.getBoundingClientRect().left + (edge.querySelector('.media-edge-word')?.scrollWidth ?? 0),
       );
     bar.classList.toggle('is-tight', (bar.clientWidth - $('media-bar-middle').offsetWidth) / 2 < Math.max(0, ...words) + 12);
   };
@@ -1856,6 +1860,7 @@ export function setupMediaWindow({
     person: 'perso',
     place: 'lieu',
     remake: 'refaire',
+    studio: 'studio',
   };
   /** The drawing of a button; an empty mark in a page that draws none. */
   function glyph(name) {
@@ -2103,7 +2108,7 @@ export function setupMediaWindow({
       dot.setAttribute('aria-hidden', 'true');
       middle.append(dot, group(row.slice(roleAt)));
     }
-    if (actions) start.append(actionButton('remake', record, index, media));
+    if (actions) start.append(...['remake', 'studio'].map(id => actionButton(id, record, index, media)));
     paintActions();
     paintCast();
     if (!actions) return;
@@ -2113,7 +2118,7 @@ export function setupMediaWindow({
   }
   function actionButton(id, record, index, media) {
     const action = TAKE_ACTIONS[id],
-      edge = id === 'remake',
+      edge = id === 'remake' || id === 'studio',
       button = node('button', edge ? 'media-edge is-start' : 'media-action'),
       mark = node('span', 'media-action-mark'),
       name = node('span', 'media-action-name media-word', action.name);

@@ -22,7 +22,7 @@ export const SHORTCUT = 'Ctrl+M';
 export const MIC_KEY = 'moodix.dictation.mic';
 // As lib/dictation.mjs says it (tests/dictation.mjs checks they are the same).
 export const UNAVAILABLE =
-  'Dictée indisponible : son modèle n’est pas installé. Installez-le dans Paramètres › Moodix AI › Dictée.';
+  'Dictée indisponible : son modèle n’est pas installé. Installez-le dans Paramètres › Moodix AI › La dictée.';
 export const BLOCKED =
   'Le micro est bloqué pour cette page. Autorisez-le dans le navigateur (le cadenas à gauche de l’adresse), puis réessayez.';
 export const NO_MIC = 'Aucun micro trouvé sur cet ordinateur.';
@@ -38,7 +38,7 @@ const WRITING = 'La dictée écrit ce que vous avez dit.',
 const UNSUPPORTED = 'Ce navigateur ne donne pas le micro à cette page.';
 const TAKEN = 'Le micro est pris par un autre programme. Fermez-le, puis réessayez.';
 const ELSEWHERE = 'Une dictée est déjà en cours.';
-const SILENT = 'Le micro n’a rien entendu. Vérifiez qu’il n’est pas coupé (Paramètres › Moodix AI › Dictée › Essayer).';
+const SILENT = 'Le micro n’a rien entendu. Vérifiez qu’il n’est pas coupé (Paramètres › Moodix AI › La dictée › Essayer).';
 const NOTHING = 'La dictée n’a reconnu aucun mot.';
 const CLOSED = 'La case de la dictée n’est plus ouverte. Ce qui a été dit : « ';
 const FULL = 'La case est pleine : la fin de la dictée n’y tient pas.';

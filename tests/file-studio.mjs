@@ -97,3 +97,16 @@ test('une création ratée reste, avec sa raison, jusqu’à « Relancer » ou s
   assert.deepEqual(s.demandes.at(-1), ['file/relancer', { id: 'r' }]);
   assert.equal(motsDeLaFile(file.pause ? {} : { pause: false, elements: file.elements() }), '2 en attente');
 });
+
+test('« Modifier » une ratée : au Studio de la reprendre ; quand il ne peut pas, grisé avec sa raison', async t => {
+  poserPage(t);
+  const s = serveur([un('a', { etat: 'echec', erreur: 'Trop grande.' }), un('b', { etat: 'echec', erreur: 'Trop grande.' }), un('c')]),
+    file = fileDesCreations(s),
+    reprises = [];
+  await file.suivre(s.fil);
+  const bloc = blocDeLaFile({ file, reprise: () => ({ faire: une => reprises.push(une.id), empeche: une => (une.id === 'b' ? 'Demandée dans le Chat.' : '') }) }),
+    crayons = [...bloc.querySelectorAll('.file-ligne')].map(ligne => ligne.querySelector('[aria-label="Modifier"]'));
+  assert.deepEqual(crayons.map(un => un && [un.dataset.tip, un.getAttribute('aria-disabled')]), [['Modifier', null], ['Demandée dans le Chat.', 'true'], null]);
+  for (const crayon of crayons) crayon?.onclick();
+  assert.deepEqual(reprises, ['a']);
+});

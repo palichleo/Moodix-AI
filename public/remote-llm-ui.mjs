@@ -17,6 +17,7 @@
  * compte » de Ajouter un LLM et celle de « Réglages » d'un LLM CLOUD : plus aucun geste de Moodix AI ne change
  * d'onglet. Un serveur à une adresse porte LOCAL ou CLOUD selon son adresse.
  */
+import { demander as poser } from './composants/question.mjs';
 import { wholeWhenCut } from './help-tips.mjs';
 import { addressBadge } from './llm-lines.mjs';
 
@@ -24,8 +25,8 @@ const POLL_MS = 1500;
 /** Said before the page of OpenRouter opens: what the key is, where it stays, what it may spend. */
 export const OPENROUTER_NOTICE =
   'Moodix va ouvrir OpenRouter dans votre navigateur. Si vous acceptez, OpenRouter crée une clé d’API de votre compte pour Moodix : ' +
-  'cette clé sera gardée sur cet ordinateur (dans le dossier de données de Moodix). Elle dépense vos crédits OpenRouter si vous choisissez un modèle payant ; ' +
-  'les modèles gratuits n’en demandent pas. Vous pourrez la supprimer à tout moment dans votre compte OpenRouter (Keys). Continuer ?';
+  'cette clé sera gardée sur cet ordinateur (dans le coffre de votre système). Elle dépense vos crédits OpenRouter si vous choisissez un modèle payant ; ' +
+  'les modèles gratuits n’en demandent pas. Vous pourrez la supprimer à tout moment dans votre compte OpenRouter (Keys).';
 /** The providers of the list, in their order. */
 export const PROVIDER_LINES = Object.freeze([
   { id: 'chatgpt', name: 'ChatGPT', tag: 'Abonnement' },
@@ -46,7 +47,7 @@ export function setupRemoteModels({
   api,
   node,
   icon,
-  confirmFn = text => confirm(text),
+  demander = poser,
   onStatus = () => {},
   onChange = () => {},
   // (0.6.656) The icon Réglages of a line of « Vos LLM »: the account of a service (`onAccount(id)`), the editor of a
@@ -369,7 +370,7 @@ export function setupRemoteModels({
   }
   async function remove(id) {
     const item = view.connections.find(connection => connection.id === id);
-    if (!item || !confirmFn(`Retirer « ${item.name} » de la liste ? Sa clé est effacée de cet ordinateur.`)) return;
+    if (!item || !(await demander(`Retirer « ${item.name} » de la liste ?`, { mots: 'Sa clé est effacée de cet ordinateur.', oui: 'Retirer' }))) return;
     await act(async () => {
       take(await (await api('remote/remove', { id })).json());
       if (editing?.id === id) close();
@@ -416,7 +417,7 @@ export function setupRemoteModels({
     void poll();
   }
   async function signInOpenRouter() {
-    if (off || !confirmFn(OPENROUTER_NOTICE)) return;
+    if (off || !(await demander('Continuer ?', { mots: OPENROUTER_NOTICE })) || off) return;
     await act(
       async () => {
         const { url } = await (await api('remote/openrouter/start', {})).json();
@@ -440,14 +441,15 @@ export function setupRemoteModels({
     );
   async function forget(id) {
     const question = {
-      chatgpt:
-        'Se déconnecter de ChatGPT ? Moodix ne pourra plus utiliser votre abonnement jusqu’à la prochaine connexion.',
-      claude:
-        'Retirer la clé de Claude de cet ordinateur ? Elle reste valable dans votre Claude Console tant que vous ne l’y supprimez pas.',
-      openrouter:
-        'Se déconnecter d’OpenRouter ? La clé est effacée de cet ordinateur ; elle reste valable dans votre compte OpenRouter tant que vous ne l’y supprimez pas (Keys).',
+      chatgpt: ['Se déconnecter de ChatGPT ?', 'Moodix ne pourra plus utiliser votre abonnement jusqu’à la prochaine connexion.', 'Se déconnecter'],
+      claude: ['Retirer la clé de Claude de cet ordinateur ?', 'Elle reste valable dans votre Claude Console tant que vous ne l’y supprimez pas.', 'Retirer'],
+      openrouter: [
+        'Se déconnecter d’OpenRouter ?',
+        'La clé est effacée de cet ordinateur ; elle reste valable dans votre compte OpenRouter tant que vous ne l’y supprimez pas (Keys).',
+        'Se déconnecter',
+      ],
     }[id];
-    if (!confirmFn(question)) return;
+    if (!(await demander(question[0], { mots: question[1], oui: question[2] }))) return;
     await act(
       async () => {
         const result = await (await api('remote/forget', { provider: id })).json();

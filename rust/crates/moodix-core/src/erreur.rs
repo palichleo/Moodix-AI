@@ -396,6 +396,7 @@ codes! {
     BobineAbimee => "bobine-abimee", 400;
     BobineIllisibleGardee => "bobine-illisible-gardee", 409;
     BobineHorsCorbeille => "bobine-hors-corbeille", 404;
+    ConfirmerEffacementBobine => "confirmer-effacement-bobine", 400;
     BobineMemeIdentifiant => "bobine-meme-identifiant", 409;
     BobineIntrouvable => "bobine-introuvable", 404;
     // La Distribution d'un projet (lib/distribution.mjs) : {champ} est « Nom », « Autre mot », « Image »…

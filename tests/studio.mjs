@@ -10020,7 +10020,7 @@ test('a take to create of the bobine is made as a take of the Studio is, which f
   let take = null,
     elsewhere = '',
     allowed = true;
-  studio = await page({ record: clip }, { making: () => take, elsewhere: () => elsewhere, mayBegin: () => allowed });
+  studio = await page({ record: clip }, { making: () => take, elsewhere: () => elsewhere, mayBegin: () => (allowed ? true : Promise.resolve(false)) });
   try {
     const { notices, actions, choose, go } = studio,
       shown = () => [go().disabled, go().title];
@@ -11949,6 +11949,8 @@ test('(0.6.450) a size the card of this computer cannot make is greyed on the pa
 async function queueStudio(options = {}, routes = () => undefined) {
   const takes = [],
     line = [],
+    // Les ratées, qui gardent leur ligne.
+    ratees = [],
     runs = options.runs ?? [],
     media = { create_video: 'video', create_audio: 'audio' };
   let made = 0,
@@ -11970,6 +11972,7 @@ async function queueStudio(options = {}, routes = () => undefined) {
     if (take.over) return;
     take.over = true;
     if (line.includes(take)) line.splice(line.indexOf(take), 1);
+    if (outcome.failed) ratees.push({ id: take.id, etat: 'echec', erreur: outcome.error });
     take.resolve(outcome);
     queueMicrotask(next);
   };
@@ -11977,7 +11980,8 @@ async function queueStudio(options = {}, routes = () => undefined) {
     max: 20,
     enCours: () => takes.find(take => !take.over) ?? null,
     attendent: () => line,
-    elements: () => [...takes.filter(take => !take.over), ...line],
+    elements: () => [...takes.filter(take => !take.over), ...line, ...ratees],
+    retirer: async id => void ratees.splice(ratees.findIndex(une => une.id === id), 1),
     pleine: () => line.length >= 20,
   };
   const page = await studioPage(options.tools ?? lookModels(), table, {
@@ -11987,6 +11991,7 @@ async function queueStudio(options = {}, routes = () => undefined) {
     run: (proposed, hooks) =>
       new Promise(resolve => {
         const take = {
+          id: hooks.element?.id ?? 'f' + (takes.length + line.length + 1),
           verb: proposed?.asked.name,
           args: proposed?.asked.arguments,
           element: hooks.element ?? null,
@@ -11997,7 +12002,7 @@ async function queueStudio(options = {}, routes = () => undefined) {
           says: (...said) => hooks.onProgress(...said),
         };
         line.push(take);
-        hooks.onQueued?.();
+        hooks.onQueued?.(take.id);
         hooks.signal.addEventListener('abort', () => over(take, { record: null, cancelled: true }));
         next();
       }),
@@ -12194,6 +12199,36 @@ test('une création ratée le dit sous la scène, celle d’après se fait ; arr
     await until(() => page.label() === 'Créer');
   } finally {
     page.restore();
+  }
+});
+
+test('« Modifier » une création ratée de la file : ses réglages reviennent, avec ce qui l’a fait rater ; « Revenir » rend les autres', async () => {
+  const page = await queueStudio();
+  const { body, restore } = page,
+    { reprise } = page.studio;
+  try {
+    page.type('une image trop grande');
+    page.press();
+    await until(() => page.takes.length === 1);
+    page.type('mon brouillon');
+    page.finish({ error: 'Mémoire vidéo insuffisante.' });
+    await until(() => page.label() === 'Créer');
+    const [ratee] = page.file.elements();
+    assert.equal(ratee.etat, 'echec');
+    assert.equal(reprise.empeche(ratee), '');
+    reprise.faire(ratee);
+    await settle();
+    assert.deepEqual([page.prompt().value, page.line(), page.file.elements()], ['une image trop grande', 'Mémoire vidéo insuffisante.', []]);
+    body.find('studio-look-back')[0].onclick();
+    await settle();
+    assert.equal(page.prompt().value, 'mon brouillon');
+    // Sa ligne partie, plus rien n'en est gardé. Du Chat, d'un plan, d'une page rechargée : la raison, jamais un geste muet.
+    page.studio.fileChanged();
+    assert.match(reprise.empeche(ratee), /^Ses réglages ne sont pas dans cette page/);
+    assert.match(reprise.empeche({ id: 'x', origine: 'chat' }), /^Demandée dans le Chat/);
+    assert.match(reprise.empeche({ id: 'x', bobine: { id: 'b' } }), /^Un plan se change sur sa bobine/);
+  } finally {
+    restore();
   }
 });
 

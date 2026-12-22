@@ -614,7 +614,7 @@ async fn la_dictee_ecrite_par_son_moteur() {
     assert_eq!(refusee.statut, 409);
     assert_eq!(
         refusee.json()["error"],
-        "Dictée indisponible : son modèle n’est pas installé. Installez-le dans Paramètres › Moodix AI › Dictée."
+        "Dictée indisponible : son modèle n’est pas installé. Installez-le dans Paramètres › Moodix AI › La dictée."
     );
     arreter(lance).await;
 }

@@ -154,7 +154,7 @@ fn la_version_du_moteur_son_numero_ou_rien() {
     assert_eq!(version_moteur(""), None);
     let trop = moteur_trop_ancien(Some(Architecture::Inkling2), "version: 6912 (a1b2c3d)");
     assert!(trop.contains("b12611 ou plus ; ce moteur est la b6912)"));
-    assert!(trop.contains("Paramètres › Application › Ordinateur et moteurs"));
+    assert!(trop.contains("Paramètres › Application › Ce qui fait tourner Moodix"));
     assert_eq!(
         moteur_trop_ancien(
             Some(Architecture::Inkling2),

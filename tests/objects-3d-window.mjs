@@ -238,7 +238,7 @@ test('a reply that leaves with an object: « un objet 3D », masculine', () => {
   assert.deepEqual(takesIn([result('a', 'object')]), ['object']);
   assert.equal(
     leavingQuestion([result('a', 'object')]),
-    'Cette réponse a 1 objet 3D : il quittera la conversation et restera dans les Archives. Continuer ?',
+    'Cette réponse a 1 objet 3D : il quittera la conversation et restera dans les Archives.',
   );
   assert.match(leavingQuestion([result('a', 'object'), result('b', 'object')]), /^Cette réponse a 2 objets 3D : ils /);
   assert.match(leavingQuestion([result('a', 'object'), result('b', 'image')]), /^Cette réponse a 2 prises : elles /);

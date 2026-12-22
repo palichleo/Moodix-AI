@@ -32,10 +32,11 @@ export function videe(etat) {
 /** Fermée par la croix : pas de point ; s'il reste à créer, la suite attendra la fin. */
 export const fermee = fileVide => ({ ...AU_REPOS, muet: !fileVide });
 
-/** La boule se voit (Studio, Archives, une prise), petit chat fermé, et la prise n'est pas déjà à l'écran. */
-export function aAnnoncer(prise, { vue, projet, chat, prise: ouverte }) {
-  if (chat || !(ouverte || vue === 'studio' || vue === 'library')) return false;
-  return ouverte || vue !== 'studio' || prise.projet !== projet;
+/** La boule se voit (Studio, Archives, une prise, les Paramètres), petit chat fermé, et la prise n'est pas déjà à l'écran. */
+export function aAnnoncer(prise, { vue, projet, chat, prise: ouverte, reglages = false }) {
+  const couverte = ouverte || reglages;
+  if (chat || !(couverte || vue === 'studio' || vue === 'library')) return false;
+  return couverte || vue !== 'studio' || prise.projet !== projet;
 }
 
 /** Les prises d'une conversation faites depuis `depuis` (l'arrivée de la page), chacune avec sa clé. */
@@ -58,7 +59,7 @@ export const mots = (nombre, numero) =>
 
 // ---------- le dessin et ce qui l'alimente
 /**
- * `hote` : là où est la boule (#top) ; `lieu()` : `{ vue, projet, chat, prise }` ; `ouvrir(run, rang)` : la vue des
+ * `hote` : là où est la boule (#top) ; `lieu()` : `{ vue, projet, chat, prise, reglages }` ; `ouvrir(run, rang)` : la vue des
  * prises ; `faites()` : des prises viennent d’arriver, annoncées ou non ; `projetDe(id)` : le projet d’une conversation. Rend `{ etat(status), voir() }`.
  */
 export function annonceDesCreations({ hote, boule, api, fil, lieu, ouvrir, faites = () => {}, projetDe = () => 'inbox', minuterie = { dans: (f, ms) => setTimeout(f, ms), oublier: id => clearTimeout(id) } }) {

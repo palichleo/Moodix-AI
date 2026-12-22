@@ -189,6 +189,12 @@ body[data-reglages] .barre-ou[aria-current='page'] {
   margin: 0 auto;
   padding: 44px 0 70px;
 }
+/* Une fenêtre étroite : la boule touche le bord de la page, dont la dernière ligne remonte au-dessus d'elle. */
+@media (max-width: 1264px) {
+  #settings #settings-form .settings-page:not(.ancien) {
+    padding-bottom: 96px;
+  }
+}
 /* Caché reste caché, quelle que soit la mise en page de l'élément. */
 #settings [hidden]:not(#_):not(#_) {
   display: none;

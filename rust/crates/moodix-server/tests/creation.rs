@@ -130,7 +130,7 @@ async fn la_maquette_dit_ce_qui_lui_manque_et_refuse_en_mots() {
     for (corps, attendu) in [
         (
             json!({ "source": { "output": "x" }, "width": 100, "height": 512 }),
-            "Taille de maquette invalide.",
+            "Taille de relief invalide.",
         ),
         (
             json!({ "source": {}, "width": 768, "height": 512 }),
@@ -148,7 +148,7 @@ async fn la_maquette_dit_ce_qui_lui_manque_et_refuse_en_mots() {
         "GET /api/studio/scene/abc".to_string(),
     ] {
         let (statut, refus) = demander(&lance, &ligne, None).await;
-        assert_eq!((statut, refus["error"].as_str()), (404, Some("Maquette introuvable.")));
+        assert_eq!((statut, refus["error"].as_str()), (404, Some("Relief introuvable.")));
     }
     // Faite : lue telle quelle.
     let scene = dossier.path().join("generation-cache").join("scenes").join(&cle);
@@ -176,7 +176,7 @@ async fn la_maquette_dit_ce_qui_lui_manque_et_refuse_en_mots() {
     )
     .await;
     let refus: Value = serde_json::from_slice(&octets).unwrap();
-    assert_eq!((statut, refus["error"].as_str()), (413, Some("Maquette trop lourde.")));
+    assert_eq!((statut, refus["error"].as_str()), (413, Some("Relief trop lourd.")));
     arreter(lance).await;
 }
 

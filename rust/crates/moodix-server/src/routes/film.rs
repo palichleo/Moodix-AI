@@ -259,7 +259,8 @@ impl EnTrain<'_> {
             None => {
                 let vide = self.nouvelle().await?;
                 match plans::poser_l_ecrit(&vide, ajout, projet, &neuf) {
-                    Some(film) => bobines::enregistrer(&self.etat.base, &self.film.projet, &film, false).await?,
+                    // (Le film est dans les Archives dès son premier plan, comme une bobine changée dans le Studio.)
+                    Some(film) => bobines::enregistrer(&self.etat.base, &self.film.projet, &film, true).await?,
                     None => return Ok(()),
                 }
             }
