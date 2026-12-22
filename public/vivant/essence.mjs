@@ -56,6 +56,7 @@ export function poserEssence(toile, peinte, vue = globalThis) {
   const page = vue.document,
     calme = vue.matchMedia?.('(prefers-reduced-motion: reduce)') ?? { matches: false };
   let dessin = null,
+    attend = false, // elle se prépare (gl.mjs)
     mise = false,
     fige = false,
     but = allure({ vide: true }),
@@ -111,13 +112,27 @@ export function poserEssence(toile, peinte, vue = globalThis) {
   }
   function peindre() {
     if (!peinte) return;
-    peinte.hidden = !mise || Boolean(dessin);
+    // Pendant qu'elle se prépare : rien. Elle monte ensuite du noir, comme à chaque ouverture.
+    peinte.hidden = !mise || attend || Boolean(dessin);
     peinte.style.opacity = but.lumiere ? String(Math.min(1, but.lumiere / 0.085)) : '0';
   }
   function ouvrir() {
-    dessin = preparer(toile, DESSIN, VALEURS, { alpha: false });
-    toile.hidden = !dessin;
-    peindre();
+    attend = true;
+    toile.hidden = true;
+    preparer(
+      toile,
+      DESSIN,
+      VALEURS,
+      { alpha: false },
+      prete => {
+        attend = false;
+        dessin = prete;
+        toile.hidden = !dessin || !mise;
+        peindre();
+        reveiller();
+      },
+      vue,
+    );
   }
   toile.addEventListener('webglcontextlost', evenement => {
     evenement.preventDefault();
@@ -126,9 +141,7 @@ export function poserEssence(toile, peinte, vue = globalThis) {
     peindre();
   });
   toile.addEventListener('webglcontextrestored', () => {
-    if (!mise) return;
-    ouvrir();
-    reveiller();
+    if (mise) ouvrir();
   });
   page.addEventListener('visibilitychange', reveiller);
   calme.addEventListener?.('change', reveiller);
@@ -143,7 +156,7 @@ export function poserEssence(toile, peinte, vue = globalThis) {
     mettre(oui) {
       if (oui === mise) return;
       mise = oui;
-      if (mise && !dessin) ouvrir();
+      if (mise && !dessin && !attend) ouvrir();
       else if (!mise) toile.hidden = true;
       peindre();
       if (mise && dessin) toile.hidden = false;

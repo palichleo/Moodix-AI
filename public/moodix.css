@@ -17476,22 +17476,6 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
 /* La pastille de la conversation et la dictée, en haut à gauche du Studio et des Archives (jamais dans le Chat) ; la
    petite fenêtre qu'elle ouvre est le chat de la conversation posé sur la page (planches ConvPastille, PastilleEtats,
    DicteeSimple, Invites). */
-/* (0.6.841) Ouverte, elle est tenue à côté de la page, par le body (app.js, hostChat) : la page s'efface et revient
-   du Studio aux Archives, elle ne bouge pas ; (0.6.911) au-dessus de la fenêtre d'une prise, nette et utilisable, de
-   même. Dans le Chat, seulement au-dessus d'une prise ouverte (`data-take`). */
-.conv-grip {
-  display: inline-flex;
-  color: var(--text-3);
-}
-.conv-grip svg {
-  width: 14px;
-  height: 14px;
-}
-/* (0.6.893) L'en-tête ne porte plus le nom de la conversation (il est dans la barre, entre le projet et la bobine) :
-   toute sa largeur sert à déplacer la fenêtre ; ses deux touches à droite. */
-.conv-grip {
-  margin-right: auto;
-}
 /* ---------------------------------------------------------------- (0.6.603) l'atelier, étape 3 : les blocs « Compris » */
 /* Ce que Moodix AI a compris avant une création, dans la petite fenêtre, à la place du reçu de sa proposition (planches
    ConvEtapes, CompriscCase, DicteeSimple). La page Chat ne change pas : elle garde son reçu, sans ce bloc. */
@@ -21201,13 +21185,6 @@ body input[type='range']::-webkit-slider-thumb {
   padding: 0 6px;
 }
 
-/* ═════════ (0.6.937) La barre du haut (maquette du 14/12), remplacée le 21/12 par la barre de la fenêtre (plus bas,
-   « les onglets en haut ») : il en reste Moodix AI et le panneau des projets. ═════════ */
-/* L'accord et la question s'allument en clair ; un échec en ambre, la seule couleur d'alerte. */
-.conv-clock {
-  font: 400 13px/1 var(--font-mono);
-  color: #eee8de;
-}
 .bobine-menu {
   position: fixed;
   inset: auto;

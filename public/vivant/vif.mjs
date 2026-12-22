@@ -8,7 +8,8 @@
  *
  * Rien à arrêter ni à défaire : une toile retirée de la page, cachée ou hors de l'écran n'est plus dessinée, et quand
  * il n'en reste aucune, ou que la fenêtre est cachée, tout s'arrête. Avec « moins d'animations », ou sans WebGL : une
- * belle image fixe, redessinée seulement quand une avancée change.
+ * belle image fixe, redessinée seulement quand une avancée change. La même en attendant que la nappe soit prête ;
+ * `preparerLeVif` la prépare d'avance, une fois la page ouverte (fond.mjs).
  */
 import { BRUIT, preparer } from './gl.mjs';
 import * as dessins from './formes.mjs';
@@ -51,6 +52,7 @@ export function creerMoteur(vue = globalThis) {
     visibles = new Set();
   let nappe = null, // { toile, gl, u }
     image = null, // la matière fixe
+    demandee = false,
     essaye = false,
     demande = 0,
     dernier = 0,
@@ -63,23 +65,32 @@ export function creerMoteur(vue = globalThis) {
     const toile = page.createElement('canvas');
     toile.width = LARGE;
     toile.height = HAUT;
-    const prete = preparer(toile, DESSIN, ['R', 'T', 'P', 'Z', 'S'], { alpha: true, premultipliedAlpha: true });
-    if (!prete) return void chargerImage();
-    nappe = { toile, ...prete };
+    const lancer = () =>
+      preparer(
+        toile,
+        DESSIN,
+        ['R', 'T', 'P', 'Z', 'S'],
+        { alpha: true, premultipliedAlpha: true },
+        prete => {
+          if (!prete) return;
+          nappe = { toile, ...prete };
+          reveiller();
+        },
+        vue,
+      );
     // La carte graphique reprise par Windows ou par une création : l'image fixe, puis la nappe dès qu'elle revient.
     toile.addEventListener('webglcontextlost', evenement => {
       evenement.preventDefault();
       nappe = null;
       chargerImage();
     });
-    toile.addEventListener('webglcontextrestored', () => {
-      const rendue = preparer(toile, DESSIN, ['R', 'T', 'P', 'Z', 'S'], { alpha: true, premultipliedAlpha: true });
-      if (rendue) nappe = { toile, ...rendue };
-      reveiller();
-    });
+    toile.addEventListener('webglcontextrestored', lancer);
+    lancer();
   }
   function chargerImage() {
     if (image) return reveiller();
+    if (demandee) return;
+    demandee = true;
     const chargee = new vue.Image();
     chargee.onload = () => {
       image = chargee;
@@ -143,7 +154,7 @@ export function creerMoteur(vue = globalThis) {
   }
   function dessiner(dt) {
     if (!essaye) ouvrir();
-    if (!nappe && !image) return;
+    if (!nappe && !image) return void chargerImage();
     const px = Math.min(2, vue.devicePixelRatio || 1),
       metal = [],
       autres = [];
@@ -186,6 +197,10 @@ export function creerMoteur(vue = globalThis) {
   calme.addEventListener?.('change', reveiller);
 
   return {
+    /** Prépare la nappe avant le premier signe. */
+    preparer() {
+      if (!essaye) ouvrir();
+    },
     vif(forme, { p = 0, classe = '' } = {}) {
       if (!formes.has(forme)) throw new Error(`Forme inconnue : ${forme}`);
       const toile = page.createElement('canvas');
@@ -213,4 +228,5 @@ let moteur = null;
 const leMoteur = () => (moteur ??= creerMoteur());
 export const vif = (forme, options) => leMoteur().vif(forme, options);
 export const avancer = (toile, p, options) => leMoteur().avancer(toile, p, options);
+export const preparerLeVif = () => leMoteur().preparer();
 export const etatDuVif = () => moteur?.etat() ?? { visibles: 0, tourne: false, webgl: false };

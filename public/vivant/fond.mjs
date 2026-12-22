@@ -3,6 +3,7 @@
  * ce que la page dit déjà d'elle-même (ses attributs) ; `dire` lui donne le reste.
  */
 import { poserEssence } from './essence.mjs';
+import { preparerLeVif } from './vif.mjs';
 
 /** Où l'on est : chat, archives, studio, prise, reglages, interface. */
 export function lieuDeLaPage(corps, reglages) {
@@ -30,6 +31,8 @@ export function setupFond({ page = document, vue = globalThis } = {}) {
   regard.observe(corps, { attributes: true, attributeFilter: ['data-view', 'data-take'] });
   if (reglages) regard.observe(reglages, { attributes: true, attributeFilter: ['open', 'data-tab'] });
   suivre();
+  // La matière des signes, une fois la page ouverte et au repos : le premier message n'attend rien.
+  vue.setTimeout(() => (vue.requestIdleCallback ?? vue.setTimeout)(preparerLeVif), 1500);
   return {
     /** Ce que fait la conversation montrée : `etat` (travail, demande, repos) et si elle est encore vide. */
     dire({ etat, vide }) {

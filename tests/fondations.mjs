@@ -7,18 +7,24 @@ import { lieuDeLaPage } from '../public/vivant/fond.mjs';
 
 const lire = nom => readFile(new URL('../public/' + nom, import.meta.url), 'utf8');
 
-/** Une fausse fenêtre : ses images avancent quand l'essai le dit ; `webgl` : elle a une carte graphique ou non. */
-function fausseFenetre({ webgl = true, calme = false } = {}) {
+/**
+ * Une fausse fenêtre : ses images avancent quand l'essai le dit ; `webgl` : elle a une carte graphique ou non ;
+ * `lente` : la carte dit quand un dessin est prêt, et ne l'est qu'une fois `vue.prete` vrai.
+ */
+function fausseFenetre({ webgl = true, calme = false, lente = false } = {}) {
   const demandes = [],
     attentes = [],
     observes = new Map(),
     ecoutes = {},
-    vue = { contextes: 0, traces: 0, dessins: 0 };
+    vue = { contextes: 0, traces: 0, dessins: 0, prete: false, attendues: 0 };
+  const FINI = 7,
+    // Demander autre chose que « est-ce fini ? » avant la fin fait attendre toute la page.
+    demander = (_, quoi) => (quoi === FINI ? vue.prete : (vue.prete || vue.attendues++, true));
   // Tout ce qu'on demande au contexte existe : une fonction qui ne fait rien.
   const contexte = () =>
     new Proxy({}, {
       get: (_, nom) =>
-        nom === 'drawArrays' ? () => void vue.traces++ : nom === 'drawImage' ? () => void vue.dessins++ : /^[A-Z_\d]+$/.test(nom) ? 1 : nom === 'isContextLost' ? () => false : () => ({ addColorStop() {} }),
+        lente && nom === 'getExtension' ? () => ({ COMPLETION_STATUS_KHR: FINI }) : lente && nom === 'getProgramParameter' ? demander : nom === 'drawArrays' ? () => void vue.traces++ : nom === 'drawImage' ? () => void vue.dessins++ : /^[A-Z_\d]+$/.test(nom) ? 1 : nom === 'isContextLost' ? () => false : () => ({ addColorStop() {} }),
       set: () => true,
     });
   const toile = () => {
@@ -77,6 +83,41 @@ test('ce qui vit : un seul contexte WebGL pour tous les signes, arrêté quand p
   vue.cacher(false);
   assert.equal(moteur.etat().tourne, true);
   assert.throws(() => moteur.vif('étoile'), /inconnue/);
+});
+
+test('ce qui vit : la carte prépare son dessin sans que la page l’attende, une image fixe est là, puis tout s’anime', async () => {
+  const vue = fausseFenetre({ lente: true }),
+    moteur = creerMoteur(vue);
+  moteur.preparer();
+  assert.deepEqual([vue.contextes, vue.dessins], [1, 0], 'préparée avant le premier signe');
+  const toile = moteur.vif('goutte');
+  vue.voir(toile, true);
+  vue.passer(3);
+  await Promise.resolve();
+  vue.passer(60);
+  assert.ok(vue.dessins > 0, 'l’image fixe');
+  assert.deepEqual([moteur.etat().webgl, moteur.etat().tourne, vue.traces, vue.attendues], [false, false, 0, 0]);
+  vue.prete = true;
+  vue.passer(120);
+  assert.deepEqual([moteur.etat().webgl, moteur.etat().tourne, vue.contextes], [true, true, 1]);
+  assert.ok(vue.traces > 0, 'elle s’anime');
+});
+
+test('l’essence : rien à l’écran pendant qu’elle se prépare, pas même l’image peinte, puis elle monte', () => {
+  const vue = fausseFenetre({ lente: true }),
+    toile = vue.toile(), peinte = vue.toile(),
+    essence = poserEssence(toile, peinte, vue);
+  essence.mettre(true);
+  essence.suivre({ vide: true });
+  vue.passer(60);
+  assert.deepEqual([toile.hidden, peinte.hidden, essence.etat().images, vue.attendues], [true, true, 0, 0]);
+  // Éteinte puis rallumée pendant ce temps : une seule préparation.
+  essence.mettre(false);
+  essence.mettre(true);
+  assert.equal(vue.contextes, 1);
+  vue.prete = true;
+  vue.passer(180);
+  assert.ok(!toile.hidden && peinte.hidden && essence.etat().images > 0);
 });
 
 for (const [cas, options] of [['sans WebGL', { webgl: false }], ['avec « moins d’animations »', { calme: true }]])

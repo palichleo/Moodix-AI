@@ -59,10 +59,14 @@ mix(mix(dot(h(i+vec3(0,0,1)),f-vec3(0,0,1)),dot(h(i+vec3(1,0,1)),f-vec3(1,0,1)),
 float b(vec3 p){return n(p)*.62+n(p*2.03+7.1)*.27;}`;
 
 /**
- * Prépare `toile` : le dessin `fragment`, son triangle, la rampe. Rend { gl, u } (u : l'adresse de chaque valeur de
- * `noms`), ou null quand la carte graphique ne le peut pas : à l'appelant de montrer son image fixe.
+ * Prépare `toile` : le dessin `fragment`, son triangle, la rampe. `suite` reçoit { gl, u } (u : l'adresse de chaque
+ * valeur de `noms`), ou null quand la carte graphique ne le peut pas : à l'appelant de montrer son image fixe.
+ *
+ * La première fois sur un ordinateur, la carte met un quart de seconde ou plus à traduire un dessin (elle le garde
+ * ensuite). La page ne l'attend pas : elle demande plus tard si c'est fini. `suite` vient tout de suite quand le
+ * navigateur ne sait pas le dire.
  */
-export function preparer(toile, fragment, noms, options = {}) {
+export function preparer(toile, fragment, noms, options, suite, vue = globalThis) {
   let gl = null;
   try {
     // Sans carte graphique utilisable, le navigateur ferait tout calculer au processeur : autant dire non.
@@ -70,7 +74,7 @@ export function preparer(toile, fragment, noms, options = {}) {
   } catch {
     // Refusé : comme s'il n'existait pas.
   }
-  if (!gl || gl.isContextLost()) return null;
+  if (!gl || gl.isContextLost()) return void suite(null);
   const morceau = (genre, source) => {
     const objet = gl.createShader(genre);
     gl.shaderSource(objet, source);
@@ -81,7 +85,14 @@ export function preparer(toile, fragment, noms, options = {}) {
   gl.attachShader(programme, morceau(gl.VERTEX_SHADER, 'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}'));
   gl.attachShader(programme, morceau(gl.FRAGMENT_SHADER, fragment));
   gl.linkProgram(programme);
-  if (!gl.getProgramParameter(programme, gl.LINK_STATUS)) return null;
+  const fini = gl.getExtension('KHR_parallel_shader_compile')?.COMPLETION_STATUS_KHR;
+  // Chaque question attend la carte si elle travaille encore : on la pose peu, de moins en moins souvent.
+  const demander = delai => vue.setTimeout(() => (gl.isContextLost() || gl.getProgramParameter(programme, fini) ? conclure() : demander(delai * 2)), delai);
+  const conclure = () => suite(!gl.isContextLost() && gl.getProgramParameter(programme, gl.LINK_STATUS) ? finir(gl, programme, noms) : null);
+  if (fini) demander(100);
+  else conclure();
+}
+function finir(gl, programme, noms) {
   gl.useProgram(programme);
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
