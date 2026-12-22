@@ -116,6 +116,41 @@ export function gestureMove(value) {
   };
 }
 
+/** Every movement a ball makes, the largest first: `[{ kind, move, amount }]` (`arc`: raised around the subject). */
+export const gesturesOf = value =>
+  amounts(ballOf(value))
+    .filter(item => Math.abs(item.amount) >= STILL)
+    .sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount));
+
+/** How far the movement gestureMove names goes against a normal one (2: twice as far); 0 for what has no measure. */
+export function gestureAmount(value) {
+  const ball = ballOf(value);
+  if (ball.effect === 'handheld' || ball.effect === 'follow') return 0;
+  const most = Math.max(...amounts(ball).map(item => Math.abs(item.amount)));
+  return most >= STILL ? most : 0;
+}
+/**
+ * A ball as it is played and drawn: what gestureMove takes for no movement goes back to nothing, and the zoom switched
+ * on alone is the normal zoom forwards it names. What the screen says and what the guide shows are then one.
+ */
+export function ballPlayed(value) {
+  const ball = ballOf(value),
+    still = Object.fromEntries(amounts(ball).map(({ kind, amount }) => [kind, Math.abs(amount) < STILL]));
+  const played = {
+    ...ball,
+    end: {
+      azimuth: still.orbit ? ball.start.azimuth : ball.end.azimuth,
+      elevation: still.arc ? ball.start.elevation : ball.end.elevation,
+      distance: still.dolly ? ball.start.distance : ball.end.distance,
+    },
+    aim: { x: still.pan ? 0 : ball.aim.x, y: still.tilt ? 0 : ball.aim.y },
+    shift: { x: still.truck ? 0 : ball.shift.x, y: still.crane ? 0 : ball.shift.y },
+  };
+  if (ball.effect === 'zoom' && Object.values(still).every(Boolean))
+    played.end.distance = pose({ distance: ball.start.distance * Math.exp(-NORMAL.dolly) }).distance;
+  return played;
+}
+
 // Where each movement of the list is on the ball: its kind, and which way.
 const WAYS = {
   orbit_left: ['orbit', -1],
@@ -214,7 +249,7 @@ export function cameraFor(camera, value, model = '') {
     // Seen as it is: nothing to say to the model (the image as it was asked, or as it was given).
     if (at.view === 'front' && at.height === 'level' && at.shot === 'medium')
       return { name, state: 'ok', why: '', choice: null };
-    return { name, state: 'warn', why: `Jamais essayé avec ${model}.`, choice: { move, speed: 'normal' } };
+    return { name, state: 'warn', why: `Pas toujours suivi par ${model}.`, choice: { move, speed: 'normal' } };
   }
   const made = gestureMove(ball),
     choice = { move: made.move, speed: made.speed },
@@ -283,13 +318,17 @@ export function effectOff(camera, effect, model = '') {
 // The pointer and the keys on the ball. A pixel of a sphere `radius` pixels wide turns 180 / (π × radius) degrees:
 // along its equator, the camera follows the pointer.
 const perPixel = radius => 180 / (Math.PI * Math.max(1, radius));
-/** The camera dragged by (dx, dy) pixels on a sphere of that radius: around the subject, raised or lowered. */
-export function dragPose(value, dx, dy, radius) {
+/**
+ * The camera dragged by (dx, dy) pixels on a sphere of that radius: around the subject, raised or lowered. `round`:
+ * past the back it comes round from the other side (an image has one pose); a video stops at the back, or its movement
+ * would leave the other way.
+ */
+export function dragPose(value, dx, dy, radius, round = true) {
   const at = pose(value);
   let azimuth = at.azimuth + dx * perPixel(radius);
   // Past the back, round again from the other side: the whole turn.
-  if (azimuth > 180) azimuth -= 360;
-  if (azimuth < -180) azimuth += 360;
+  if (round && azimuth > 180) azimuth -= 360;
+  if (round && azimuth < -180) azimuth += 360;
   return pose({ azimuth, elevation: at.elevation - dy * perPixel(radius), distance: at.distance });
 }
 /** An aim or a shift dragged by (dx, dy) pixels on a sphere of that radius (up is positive). */

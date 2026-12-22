@@ -60,7 +60,7 @@ export const CAMERA_SPEEDS = [
 // eight sides, at one of four heights, from one of three distances (the words the LoRA « Multiple-Angles » of
 // Qwen-Image-Edit was taught with; it is not shipped: they go as a sentence of the prompt). For an image to make
 // (Krea 2, MOSS Image: `angle`) it says the angle of the shot; for one to modify (Qwen-Image-Edit: `turn`), the
-// angle to show it again from. No take was ever made with them: the Studio says « jamais essayé ». Its id is
+// angle to show it again from (`turned`). Not always followed (tried on 22/12): the Studio says so. Its id is
 // `kind:view:height:shot`, a movement of no speed for everything else of this table (`whole`).
 export const ANGLE_FAMILIES = { krea2: 'angle', moss: 'angle', qwen_image_edit: 'turn' };
 export const ANGLE_VERBS = ['create_image'];
@@ -88,6 +88,25 @@ const SHOTS = {
   medium: ['', 'medium shot', 1],
   wide: ['plan large', 'wide shot', 1.6],
 };
+/**
+ * What Qwen-Image-Edit is told to show an image again from there. (Tried on 22/12) « right side view » turns the subject,
+ * always to the same side, and « close-up » changes nothing: the camera is told how far to turn, in the words it knows,
+ * and the scene turns with it. From the front, higher or further, the words of the angle are enough.
+ */
+function turned(view, height, shot, words) {
+  const degrees = VIEWS[view][2],
+    said = text => text[0].toUpperCase() + text.slice(1) + '.';
+  if (!degrees && shot !== 'close') return `Show the same scene from another camera angle: ${words}. Keep everything else unchanged.`;
+  return [
+    degrees &&
+      `将镜头向${degrees > 0 ? '右' : '左'}旋转${Math.abs(degrees)}度 Rotate the camera ${Math.abs(degrees)} degrees to the ${degrees > 0 ? 'right' : 'left'}.`,
+    height !== 'level' && said(HEIGHTS[height][1]),
+    shot === 'close' && '将镜头转为特写镜头 Turn the camera to a close-up of the subject.',
+    shot === 'wide' && said(SHOTS.wide[1]),
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
 /** The id of an angle of an image. */
 export const angleId = (kind, { view, height, shot }) => `${kind}:${view}:${height}:${shot}`;
 /**
@@ -113,7 +132,7 @@ export function angleMove(id) {
     whole:
       kind === 'angle'
         ? `Camera angle: ${words}.`
-        : `Show the same scene from another camera angle: ${words}. Keep everything else unchanged.`,
+        : turned(view, height, shot, words),
     azimuth,
     elevation,
     distance,
@@ -163,6 +182,17 @@ export function cameraChoice(value) {
 const SPEED_VALUES = { slow: 0.5, normal: 1, fast: 2 };
 /** The speed of the window as the number such a model reads. */
 export const cameraSpeedValue = speed => (Object.hasOwn(SPEED_VALUES, speed) ? SPEED_VALUES[speed] : 1);
+// The frames a movement takes at a speed of 1 (SPAN of runner/video/camera.py), and the bounds of that number.
+const SPEED_SPAN = 81;
+const SPEED_BOUNDS = { min: 0.25, max: 4 };
+/**
+ * The number such a model reads to go `amount` times a normal movement in a take of that many frames: whole at its last
+ * frame, whatever its length (a take of two seconds stopped at two fifths of what was set).
+ */
+export const cameraSpeedOver = (amount, frames) =>
+  Math.round(
+    Math.min(SPEED_BOUNDS.max, Math.max(SPEED_BOUNDS.min, (amount * SPEED_SPAN) / (Number(frames) || SPEED_SPAN))) * 100,
+  ) / 100;
 /** The number a take was made with, as the speed the window names: the nearest of the three. */
 export const cameraSpeedName = value => (Number(value) < 0.75 ? 'slow' : Number(value) > 1.5 ? 'fast' : 'normal');
 /**
@@ -173,7 +203,7 @@ export const cameraSpeedName = value => (Number(value) < 0.75 ? 'slow' : Number(
 export function cameraOf(parameters) {
   const value = parameters?.camera;
   if (typeof value !== 'string') return cameraMade(value);
-  return cameraMade({ move: value, speed: cameraSpeedName(parameters.camera_speed ?? 1) });
+  return cameraMade({ move: value, speed: cameraSpeedName(((parameters.camera_speed ?? 1) * (Number(parameters.frames) || SPEED_SPAN)) / SPEED_SPAN) });
 }
 
 /** The English sentence added to the prompt for a choice: « The camera slowly dollies in. »; '' for none. */

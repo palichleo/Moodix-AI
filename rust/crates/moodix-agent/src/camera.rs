@@ -147,6 +147,43 @@ const PLANS: [(&str, &str, &str); 3] = [
     ("wide", "plan large", "wide shot"),
 ];
 
+/// Ce que reçoit Qwen-Image-Edit pour remontrer une image de là (`turned` de public/camera.mjs). Essayé le 22/12 :
+/// « right side view » tourne le sujet, toujours du même côté, et « close-up » ne change rien ; dite en degrés, dans
+/// les mots qu'il connaît, c'est la caméra qui tourne, décor compris.
+fn tournee(vue: &str, hauteur: &str, plan: &str, mots: &str) -> String {
+    let tour = match vue {
+        "front_right" => Some(("右", "right", 45)),
+        "right" => Some(("右", "right", 90)),
+        "back_right" => Some(("右", "right", 135)),
+        "back" => Some(("右", "right", 180)),
+        "back_left" => Some(("左", "left", 135)),
+        "left" => Some(("左", "left", 90)),
+        "front_left" => Some(("左", "left", 45)),
+        _ => None,
+    };
+    if tour.is_none() && plan != "close" {
+        return format!("Show the same scene from another camera angle: {mots}. Keep everything else unchanged.");
+    }
+    let mut phrases = Vec::new();
+    if let Some((cote, side, degres)) = tour {
+        phrases.push(format!(
+            "将镜头向{cote}旋转{degres}度 Rotate the camera {degres} degrees to the {side}."
+        ));
+    }
+    match hauteur {
+        "low" => phrases.push("Low-angle shot.".to_owned()),
+        "elevated" => phrases.push("Elevated shot.".to_owned()),
+        "high" => phrases.push("High-angle shot.".to_owned()),
+        _ => {}
+    }
+    match plan {
+        "close" => phrases.push("将镜头转为特写镜头 Turn the camera to a close-up of the subject.".to_owned()),
+        "wide" => phrases.push("Wide shot.".to_owned()),
+        _ => {}
+    }
+    phrases.join(" ")
+}
+
 /// L'angle d'une image, lu de son identifiant (`angle:front:level:medium`) : son genre, son nom, sa phrase.
 struct Angle {
     genre: &'static str,
@@ -172,7 +209,7 @@ fn angle(id: &str) -> Option<Angle> {
     let phrase = if genre == "angle" {
         format!("Camera angle: {mots}.")
     } else {
-        format!("Show the same scene from another camera angle: {mots}. Keep everything else unchanged.")
+        tournee(vue, hauteur, plan, &mots)
     };
     Some(Angle { genre, nom, phrase })
 }
@@ -374,7 +411,16 @@ mod essais {
         assert_eq!(nom(&tourne), "Dos, plongée forte, plan large");
         assert_eq!(
             phrase(&tourne),
-            "Show the same scene from another camera angle: back view, high-angle shot, wide shot. Keep everything else unchanged."
+            "将镜头向右旋转180度 Rotate the camera 180 degrees to the right. High-angle shot. Wide shot."
+        );
+        assert_eq!(
+            phrase(&camera("turn:left:level:close", "normal")),
+            "将镜头向左旋转90度 Rotate the camera 90 degrees to the left. 将镜头转为特写镜头 Turn the camera to a close-up of the subject."
+        );
+        // De face, plus haut ou plus loin : les mots de l'angle suffisent.
+        assert_eq!(
+            phrase(&camera("turn:front:high:medium", "normal")),
+            "Show the same scene from another camera angle: front view, high-angle shot, medium shot. Keep everything else unchanged."
         );
         assert!(prend("qwen_image_edit", "create_image", "turn:back:high:wide"));
         assert!(!prend("krea2", "create_image", "turn:back:high:wide"));

@@ -33,7 +33,7 @@ from pathlib import Path
 import shutil
 import time
 
-VERSION = '2'  # change it when what a scene holds changes
+VERSION = '3'  # change it when what a scene holds changes
 # What the camera is assumed to see of the long side of an image, in degrees (the fisherman's mock-up).
 LONG_SIDE_FOV = 63.0
 # The distance of the pivot (any: see above), what lies beyond FAR times it, and the sky.
@@ -109,8 +109,18 @@ def drop():
     _model.clear()
 
 
+def framed(image, width, height):
+    """The part of an image a video of this shape shows: its middle, what overflows cut equally on both
+    sides, as the video model frames its first image. Stretched instead, the scene was not the one filmed."""
+    scale = max(width / image.width, height / image.height)
+    across, down = min(image.width, width / scale), min(image.height, height / scale)
+    left, top = (image.width - across) / 2, (image.height - down) / 2
+    box = tuple(round(side) for side in (left, top, left + across, top + down))
+    return image if box == (0, 0, image.width, image.height) else image.crop(box)
+
+
 def disparity(image_path, width, height, folder):
-    """The relative disparity of an image at this size, [height, width] float32 (large = near)."""
+    """The relative disparity of an image framed at this size, [height, width] float32 (large = near)."""
     import numpy as np
     import torch
 
@@ -118,7 +128,7 @@ def disparity(image_path, width, height, folder):
 
     processor, model = _depth_model(folder)
     with open_image(image_path) as image:
-        inputs = processor(images=image.convert('RGB'), return_tensors='pt')
+        inputs = processor(images=framed(image.convert('RGB'), width, height), return_tensors='pt')
     with torch.inference_mode():
         predicted = model(**inputs).predicted_depth
     resized = torch.nn.functional.interpolate(

@@ -162,16 +162,16 @@ test('the angle of an image: eight sides, four heights, three distances; named i
   assert.deepEqual(turned, {
     name: '3/4 droit, plongée',
     state: 'warn',
-    why: 'Jamais essayé avec Qwen-Image-Edit.',
+    why: 'Pas toujours suivi par Qwen-Image-Edit.',
     choice: { move: 'turn:front_right:elevated:medium', speed: 'normal' },
   });
   assert.equal(
     withCamera('Vue de trois quarts', turned.choice),
-    'Vue de trois quarts. Show the same scene from another camera angle: front-right quarter view, elevated shot, medium shot. Keep everything else unchanged.',
+    'Vue de trois quarts. 将镜头向右旋转45度 Rotate the camera 45 degrees to the right. Elevated shot.',
   );
   // An image to make (Krea 2, MOSS Image): its one pose at the start.
   const made = cameraFor('angle', { start: { azimuth: -45, elevation: -20, distance: 1 } }, 'Krea 2');
-  assert.deepEqual([made.name, made.state, made.why], ['3/4 gauche, contre-plongée', 'warn', 'Jamais essayé avec Krea 2.']);
+  assert.deepEqual([made.name, made.state, made.why], ['3/4 gauche, contre-plongée', 'warn', 'Pas toujours suivi par Krea 2.']);
   assert.equal(cameraSentence(made.choice), 'Camera angle: front-left quarter view, low-angle shot, medium shot.');
   assert.equal(cameraLabel(made.choice), '3/4 gauche, contre-plongée');
   // Seen as it is: named, nothing given.

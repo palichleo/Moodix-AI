@@ -25,6 +25,8 @@ export const MAQUETTE_SAID = {
   other: 'La maquette part de l’image de début d’une nouvelle vidéo.',
   proposed: 'La vidéo proposée par Moodix AI ne suit pas la maquette.',
   preparing: 'Moodix prépare la maquette',
+  subjects: 'La maquette ne va pas avec des sujets : la vidéo suit les mots de la caméra.',
+  follow: 'Suivre le sujet : la maquette ne bouge pas, la vidéo suit les mots de la caméra.',
   noCamera: 'Allumez la caméra : la maquette en joue le mouvement.',
   noWebgl: 'Ce navigateur ne dessine pas la maquette en 3D.',
   failed: 'La maquette de cette image n’a pas pu être faite.',
@@ -65,12 +67,12 @@ function rotateAround(v, axis, angle) {
 }
 
 /**
- * The poses of the camera along a ball `{ start, end, aim, shift, effect }` (degrees, multiples of the distance), the
- * camera of the image at `eye` looking at `subject`: [{ position, target, fov }], `frames` of them, eased at both
- * ends. A zoom narrows the field instead of moving; a camera in the hand trembles a little; nothing more for one that
- * follows its subject (the scene does not move).
+ * Where the camera is along a ball `{ start, end, aim, shift, effect }` (degrees, multiples of the distance) once it
+ * has gone `gone` of its way, `at` seconds after its start, the camera of the image at `eye` looking at `subject`:
+ * `{ position, target, fov }`. A zoom narrows the field instead of moving; a camera in the hand trembles a little;
+ * nothing more for one that follows its subject (the scene does not move). The plateau (public/camera/) draws with it.
  */
-export function trajectory(ball, { eye, subject, frames = 121, fov }) {
+export function poseAlong(ball, { eye, subject, fov, gone, at = 0 }) {
   const start = ball?.start ?? { azimuth: 0, elevation: 0, distance: 1 },
     end = ball?.end ?? start,
     aim = ball?.aim ?? { x: 0, y: 0 },
@@ -80,37 +82,40 @@ export function trajectory(ball, { eye, subject, frames = 121, fov }) {
     az0 = Math.atan2(from[0], from[2]),
     el0 = Math.asin(from[1] / d0);
   const up = [0, 1, 0],
-    right0 = unit(cross(unit(sub(subject, eye)), up));
-  const poses = [];
-  for (let i = 0; i < frames; i++) {
-    const t = frames > 1 ? i / (frames - 1) : 0,
-      e = ease(t);
-    const az = az0 + rad(start.azimuth + (end.azimuth - start.azimuth) * e),
-      el = el0 + rad(start.elevation + (end.elevation - start.elevation) * e),
-      scale = start.distance + (end.distance - start.distance) * e;
-    const zoom = ball?.effect === 'zoom',
-      distance = d0 * (zoom ? start.distance : scale);
-    const around = [Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)];
-    let position = add(subject, mul(around, distance));
-    let look = unit(sub(subject, position));
-    // The aim: to the right (around the vertical), then up (around the right of the camera).
-    look = rotateAround(look, up, -rad(aim.x * e));
-    look = rotateAround(look, cross(look, up), rad(aim.y * e));
-    const carried = add(mul(right0, d0 * rad(shift.x * e)), mul(up, d0 * rad(shift.y * e)));
-    position = add(position, carried);
-    let target = add(position, mul(look, distance));
-    const field = zoom ? (2 * Math.atan(Math.tan(rad(fov) / 2) * (scale / start.distance)) * 180) / Math.PI : fov;
-    if (ball?.effect === 'handheld') {
-      const wobble = (f, p) =>
-        Math.sin(2 * Math.PI * f * t * 5 + p) + 0.5 * Math.sin(2 * Math.PI * f * 2.7 * t * 5 + 2 * p);
-      position = add(position, mul([wobble(0.6, 0.3), wobble(0.5, 1.1), wobble(0.4, 2.0)], 0.0067 * d0));
-      const sway = rotateAround(sub(target, position), up, rad(0.33 * wobble(0.7, 0.9)));
-      target = add(position, rotateAround(sway, cross(unit(sway), up), rad(0.33 * wobble(0.8, 1.7))));
-    }
-    poses.push({ position, target, fov: field });
+    right0 = unit(cross(unit(sub(subject, eye)), up)),
+    e = gone;
+  const az = az0 + rad(start.azimuth + (end.azimuth - start.azimuth) * e),
+    el = el0 + rad(start.elevation + (end.elevation - start.elevation) * e),
+    scale = start.distance + (end.distance - start.distance) * e;
+  const zoom = ball?.effect === 'zoom',
+    distance = d0 * (zoom ? start.distance : scale);
+  const around = [Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)];
+  let position = add(subject, mul(around, distance));
+  let look = unit(sub(subject, position));
+  // The aim: to the right (around the vertical), then up (around the right of the camera).
+  look = rotateAround(look, up, -rad(aim.x * e));
+  look = rotateAround(look, cross(look, up), rad(aim.y * e));
+  const carried = add(mul(right0, d0 * rad(shift.x * e)), mul(up, d0 * rad(shift.y * e)));
+  position = add(position, carried);
+  let target = add(position, mul(look, distance));
+  const field = zoom ? (2 * Math.atan(Math.tan(rad(fov) / 2) * (scale / start.distance)) * 180) / Math.PI : fov;
+  if (ball?.effect === 'handheld') {
+    // In seconds (the same hand whatever the length), and from the very image it starts on.
+    const shake = (f, p, s) =>
+        Math.sin(2 * Math.PI * f * s + p) + 0.5 * Math.sin(2 * Math.PI * f * 2.7 * s + 2 * p),
+      wobble = (f, p) => shake(f, p, at) - shake(f, p, 0);
+    position = add(position, mul([wobble(0.6, 0.3), wobble(0.5, 1.1), wobble(0.4, 2.0)], 0.0067 * d0));
+    const sway = rotateAround(sub(target, position), up, rad(0.33 * wobble(0.7, 0.9)));
+    target = add(position, rotateAround(sway, cross(unit(sway), up), rad(0.33 * wobble(0.8, 1.7))));
   }
-  return poses;
+  return { position, target, fov: field };
 }
+
+/** The poses of the camera along a ball, `frames` of them, eased at both ends (poseAlong). */
+export const trajectory = (ball, { eye, subject, frames = 121, fov }) =>
+  Array.from({ length: frames }, (_, i) =>
+    poseAlong(ball, { eye, subject, fov, gone: ease(frames > 1 ? i / (frames - 1) : 0), at: i / FPS }),
+  );
 
 /** The poses of a ball over a scene (its `info`): the camera of the image at the origin, looking along -Z. */
 export function posesOf(ball, info, frames) {
@@ -138,6 +143,10 @@ export function maquetteReason(context, status, scene = null) {
   // (0.6.558, relecture B6) Its video is made without a guide (approve sends none): nothing is made for it.
   if (context.proposed) return MAQUETTE_SAID.proposed;
   if (!context.start) return MAQUETTE_SAID.noStart;
+  // The engine refuses a guide with images of subjects (runner/pipelines/ltx25.py, check).
+  if (context.subjects) return MAQUETTE_SAID.subjects;
+  // Nothing moves in the scene: its guide would hold the camera still while the subject leaves.
+  if (context.ball?.effect === 'follow') return MAQUETTE_SAID.follow;
   if (status?.lora) return status.lora;
   if (status?.depth) return status.depth;
   if (!context.ball) return MAQUETTE_SAID.noCamera;

@@ -11212,19 +11212,19 @@ test('(0.6.521) the camera of an image: the same ball, its one pose, its angle n
     assert.deepEqual([sent().prompt, 'camera' in sent()], ['Un phare dans la brume', false]);
     // The camera dragged to the right of the subject, raised, taken back: its angle, amber, why in its bubble.
     drag(45 * DEG, 0);
-    assert.deepEqual(said(), ['3/4 droit', 'warn', 'Jamais essayé avec Krea 2.']);
+    assert.deepEqual(said(), ['3/4 droit', 'warn', 'Pas toujours suivi par Krea 2.']);
     assert.equal(block().className.includes('is-warn'), true);
     keys('ArrowUp', 6);
     // (Maj on an image turns the camera as the arrows alone: it has no aim.)
     keys('ArrowRight', 1, { shiftKey: true });
     keys('ArrowLeft', 1);
     for (let turn = 0; turn < 5; turn++) ball().onwheel({ deltaY: 100, preventDefault() {} });
-    assert.deepEqual(said(), ['3/4 droit, plongée, plan large', 'warn', 'Jamais essayé avec Krea 2.']);
+    assert.deepEqual(said(), ['3/4 droit, plongée, plan large', 'warn', 'Pas toujours suivi par Krea 2.']);
     await generate();
     assert.deepEqual([sent().prompt, sent().camera, 'camera_speed' in sent()], ['Un phare dans la brume', 'angle:front_right:elevated:wide', false]);
     // Qwen-Image-Edit: the same angle, now the one to show its image from; « Début » is the image, « Fin » the angle.
     model('q');
-    assert.deepEqual(said(), ['3/4 droit, plongée, plan large', 'warn', 'Jamais essayé avec Qwen-Image-Edit.']);
+    assert.deepEqual(said(), ['3/4 droit, plongée, plan large', 'warn', 'Pas toujours suivi par Qwen-Image-Edit.']);
     assert.deepEqual([ends().map(end => end.attributes['aria-pressed']), ends()[0].disabled, ends()[0].dataset.tip], [
       ['false', 'true'],
       false,

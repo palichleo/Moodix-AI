@@ -21,7 +21,7 @@ import * as cloudStudio from './studio-cloud.mjs';
 // (0.6.477) The boxes of MOSS Image: their editor, and their prompt shown as a person reads it.
 import { layoutCaption, readLayoutPrompt } from './layout-boxes.mjs';
 import { setupLayoutEditor } from './layout-editor.mjs';
-import { angleMove, cameraChoice, cameraHasSpeed, cameraOf, cameraSpeedValue } from './camera.mjs';
+import { angleMove, cameraChoice, cameraHasSpeed, cameraOf, cameraSpeedOver } from './camera.mjs';
 import {
   BALL_BOUNDS,
   ballAs,
@@ -29,6 +29,8 @@ import {
   ballMove,
   ballOf,
   cameraFor,
+  gestureAmount,
+  ballPlayed,
   distanceAt,
   dragOffset,
   dragPose,
@@ -648,7 +650,8 @@ export function setupStudio({
       // (0.6.558, relecture B6) A proposal of Moodix AI on the screen: the cube greyed, its reason in its bubble.
       proposed: answering(),
       start: start?.source ? { source: start.source } : null,
-      ball: workflow?.camera && draft.camera ? ballAs(ballIn(draft.camera), true) : null,
+      subjects: Boolean(draft.inputs.reference?.some(item => item?.source)),
+      ball: workflow?.camera && draft.camera ? ballPlayed(ballAs(ballIn(draft.camera), true)) : null,
       size: width && height ? { width, height } : null,
       seconds: draft.length,
       busy: Boolean(working),
@@ -2583,6 +2586,12 @@ export function setupStudio({
     element.style.left = ((x - SQUARE.left) / SQUARE.side) * 100 + '%';
     element.style.top = ((y - SQUARE.top) / SQUARE.side) * 100 + '%';
   };
+  /** How far a model that reads the camera itself is asked to go: the gesture, whole at the end of the take. */
+  const ownSpeed = (workflow, draft) =>
+    cameraSpeedOver(
+      gestureAmount(ballIn(draft.camera)),
+      Number(draft.length) > 0 ? Math.round(draft.length * 4) * 4 + 1 : 0,
+    );
   /** (0.6.521) What the model in hand takes of the camera: a movement (true, or its own list), or an image angle. */
   const cameraKind = workflow => (workflow?.camera ? workflow.camera : mode === 'image' ? 'angle' : true);
   /**
@@ -2868,7 +2877,7 @@ export function setupStudio({
       change(() => {
         if (part === 'aim') return { ...from, aim: dragOffset(from.aim, dx, dy, GLOBE.radius, BALL_BOUNDS.aim) };
         if (part === 'line') return { ...from, shift: dragOffset(from.shift, dx, dy, GLOBE.radius, BALL_BOUNDS.shift) };
-        return { ...from, [active]: dragPose(from[active], dx, dy, GLOBE.radius) };
+        return { ...from, [active]: dragPose(from[active], dx, dy, GLOBE.radius, kind === 'angle' || kind === 'turn') };
       });
     };
     ball.onpointerup = ball.onpointercancel = () => (grab = null);
@@ -6224,7 +6233,7 @@ export function setupStudio({
     if (camera) {
       if (workflow.camera.moves) {
         edits.camera = camera.move;
-        if (workflow.camera.speed && cameraHasSpeed(camera.move)) edits.camera_speed = cameraSpeedValue(camera.speed);
+        if (workflow.camera.speed && cameraHasSpeed(camera.move)) edits.camera_speed = ownSpeed(workflow, draft);
       } else {
         args.camera = camera.move;
         if (cameraHasSpeed(camera.move)) args.camera_speed = camera.speed;
@@ -9611,7 +9620,7 @@ export function setupStudio({
     if (camera) {
       if (workflow.camera.moves) {
         edits.camera = camera.move;
-        if (workflow.camera.speed && cameraHasSpeed(camera.move)) edits.camera_speed = cameraSpeedValue(camera.speed);
+        if (workflow.camera.speed && cameraHasSpeed(camera.move)) edits.camera_speed = ownSpeed(workflow, draft);
       } else {
         args.camera = camera.move;
         if (cameraHasSpeed(camera.move)) args.camera_speed = camera.speed;

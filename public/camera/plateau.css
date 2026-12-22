@@ -1,0 +1,277 @@
+/* Le plateau de la caméra : la scène, le retour en haut à droite, et les commandes en bas. */
+.plateau {
+  container-type: inline-size;
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.plateau-scene {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.plateau-toile {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  outline: none;
+  cursor: grab;
+  touch-action: none;
+}
+.plateau-toile:focus-visible {
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.4);
+}
+.plateau.tire .plateau-toile,
+.plateau.tire .plateau-voit {
+  cursor: grabbing;
+}
+.plateau-titre,
+.plateau-attente {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 26px;
+  padding: 0 10px 0 8px;
+  border-radius: var(--r-petit);
+  background: var(--etiquette);
+  color: var(--ivoire);
+  font-weight: 500;
+  font-size: var(--t-petit);
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.plateau-attente {
+  top: auto;
+  bottom: 10px;
+  color: var(--gris-1);
+  font-weight: 400;
+}
+.plateau-attente[hidden],
+.plateau-note[hidden] {
+  display: none;
+}
+
+/* ---------- le retour */
+.plateau-retour {
+  position: absolute;
+  top: 18px;
+  right: 18px;
+  width: min-content;
+  min-width: 190px;
+  background: rgba(9, 9, 8, 0.86);
+  border-radius: var(--r-petit);
+  box-shadow:
+    0 0 0 1px rgba(238, 232, 222, 0.42),
+    0 18px 50px rgba(0, 0, 0, 0.65);
+}
+.plateau-retour[data-cote='gauche'] {
+  right: auto;
+  left: 18px;
+}
+.plateau-titre ~ .plateau-retour[data-cote='gauche'] {
+  top: 46px;
+}
+.plateau-voit {
+  display: block;
+  margin: 0 auto;
+  border-radius: 2px 2px 0 0;
+  background: var(--panneau);
+  cursor: grab;
+  touch-action: none;
+}
+.plateau-nom {
+  display: block;
+  overflow: hidden;
+  padding: 8px 13px;
+  font-size: var(--t-base);
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.plateau-nom > b {
+  color: var(--ivoire);
+  font-weight: 500;
+}
+.plateau-nom > span {
+  color: var(--gris-1);
+  white-space: pre;
+}
+.plateau-note {
+  padding: 9px 13px 11px;
+  border-top: 1px solid var(--fil);
+  color: var(--gris-1);
+  font-size: var(--t-petit);
+  line-height: 1.45;
+}
+
+/* ---------- les commandes */
+.plateau-commandes {
+  flex: none;
+  border-top: 1px solid var(--fil);
+  background: var(--noir);
+}
+.plateau-rang {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 52px;
+  padding: 0 14px 0 10px;
+}
+.plateau-rang + .plateau-rang {
+  border-top: 1px solid var(--fil);
+}
+.plateau-rang .choix > button,
+.plateau-effet {
+  height: 36px;
+  padding: 0 12px;
+}
+.plateau-pres {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 0 6px;
+  color: var(--gris-1);
+  font-size: var(--t-bouton);
+}
+.plateau-pres > span:first-child {
+  width: 68px;
+  text-align: right;
+}
+.plateau-pres input {
+  background: linear-gradient(rgba(238, 232, 222, 0.55), rgba(238, 232, 222, 0.55)) 50% 50% / 1px 10px no-repeat;
+}
+.plateau-effets {
+  display: flex;
+  flex: none;
+  gap: 2px;
+}
+.plateau-effet {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--gris-1);
+  font-size: var(--t-bouton);
+  white-space: nowrap;
+  transition: color var(--d-couleur);
+}
+.plateau-effet:hover:not([aria-disabled='true']) {
+  color: var(--ivoire);
+}
+.plateau-effet[aria-pressed='true'] {
+  background: var(--choisi);
+  color: var(--ivoire);
+}
+.plateau-effet[aria-disabled='true'] {
+  opacity: 0.45;
+}
+.plateau-vignette {
+  position: relative;
+  flex: none;
+  min-width: 40px;
+  height: 36px;
+  overflow: hidden;
+  border-radius: var(--r-petit);
+  box-shadow: 0 0 0 1px rgba(238, 232, 222, 0.42);
+}
+.plateau-vignette[aria-pressed='true'] {
+  box-shadow: 0 0 0 1.5px var(--ivoire);
+}
+.plateau-vignette > canvas {
+  display: block;
+  margin: 0 auto;
+  height: 100%;
+}
+.plateau-vignette > span {
+  position: absolute;
+  right: 0;
+  bottom: 2px;
+  left: 0;
+  color: var(--ivoire);
+  font-size: 12px;
+  line-height: 1;
+  text-align: center;
+  text-shadow: 0 0 4px #000, 0 0 2px #000;
+}
+.plateau-file {
+  position: relative;
+  flex: 1;
+  height: 36px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.plateau-file > i {
+  position: absolute;
+  top: 17px;
+  right: 0;
+  left: 0;
+  height: 2px;
+  background: linear-gradient(90deg, #7a6bff, #c15be0 50%, #3fd0b8);
+  opacity: 0.75;
+}
+.plateau-file > b {
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--ivoire);
+}
+.plateau-file > b::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -4px;
+  width: 10px;
+  height: 7px;
+  background: var(--ivoire);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+.plateau-duree {
+  color: var(--gris-1);
+  white-space: nowrap;
+}
+.plateau-barre {
+  flex: none;
+  width: 1px;
+  height: 14px;
+  margin: 0 8px;
+  background: rgba(238, 232, 222, 0.14);
+}
+.plateau-vide {
+  flex: 1;
+}
+
+/* ---------- à l'étroit : les mots s'effacent, leur bulle les dit ; les angles passent sur deux lignes. */
+@container (max-width: 760px) {
+  .plateau-effet > span {
+    display: none;
+  }
+  .plateau-rang {
+    gap: 8px;
+  }
+}
+@container (max-width: 580px) {
+  .plateau-rang .choix > button[aria-checked='false'] > svg + span {
+    display: none;
+  }
+}
+@container (max-width: 830px) {
+  .plateau-rang:has(> .plateau-barre) {
+    flex-wrap: wrap;
+    gap: 2px 8px;
+    height: auto;
+    padding-block: 7px;
+  }
+  .plateau-rang > .plateau-barre {
+    display: none;
+  }
+}

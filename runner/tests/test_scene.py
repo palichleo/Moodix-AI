@@ -121,6 +121,39 @@ class RequestTests(unittest.TestCase):
                 scene._checked(dict(image=str(image), width=960, height=544, depth=str(folder)))
 
 
+class FrameTests(unittest.TestCase):
+    def test_the_scene_is_of_what_the_video_shows_of_its_image_never_of_a_stretched_one(self):
+        from types import SimpleNamespace
+
+        import torch
+        from PIL import Image, ImageDraw
+
+        def processor(images, return_tensors):
+            return dict(seen=torch.from_numpy(np.asarray(images.convert('L')).copy()).float()[None])
+
+        def model(seen):
+            return SimpleNamespace(predicted_depth=seen)
+
+        for size in ((900, 900), (600, 1000), (1600, 500), (960, 544)):
+            with self.subTest(size=size), tempfile.TemporaryDirectory() as root:
+                image, path = Image.new('RGB', size, (20, 20, 20)), Path(root) / 'round.png'
+                across, down = size
+                ImageDraw.Draw(image).ellipse(
+                    (across // 2 - 60, down // 2 - 60, across // 2 + 60, down // 2 + 60), fill=(255, 255, 255)
+                )
+                image.save(path)
+                with mock.patch.object(scene, '_depth_model', return_value=(processor, model)):
+                    found = scene.disparity(path, 960, 544, '')
+                self.assertEqual(found.shape, (544, 960))
+                rows, columns = np.where(found > 150)
+                scale = max(960 / across, 544 / down)
+                # As the video model frames it: enlarged to cover, cut in its middle.
+                self.assertAlmostEqual(np.ptp(rows) + 1, 121 * scale, delta=4)
+                self.assertAlmostEqual(np.ptp(columns) + 1, 121 * scale, delta=4)
+                self.assertAlmostEqual(float(columns.mean()), 480, delta=2)
+                self.assertAlmostEqual(float(rows.mean()), 272, delta=2)
+
+
 class CacheTests(unittest.TestCase):
     def test_a_failed_metadata_replace_leaves_no_partial_scene_and_can_be_retried(self):
         with tempfile.TemporaryDirectory() as root:
