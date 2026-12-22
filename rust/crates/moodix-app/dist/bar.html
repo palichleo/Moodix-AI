@@ -5,15 +5,15 @@
 <!-- La barre de titre : la zone qui déplace la fenêtre, Réduire · Agrandir · Fermer. 40 px (0.6.591 : boutons de
      46 × 40) ; Fermer sans rouge (l'ambre est la seule couleur d'alerte).
      (21/12, les onglets en haut) La page monte jusqu'en haut de la fenêtre et dessine elle-même la barre, avec les
-     mêmes boutons à la même place (public/fenetre.mjs) : celle-ci ne se voit plus que pendant le démarrage et la
+     mêmes boutons à la même place (public/fenetre/fenetre.mjs) : celle-ci ne se voit plus que pendant le démarrage et la
      panne, au-dessus de leurs écrans, et par son cadre. Plus d'Éclipse : la maquette n'a pas de logo en haut. Son haut
      a les couleurs de la barre de la maquette (#0b0b0a, un liseré ivoire à 5 %), ses boutons à 5 px du bord tant que
      la fenêtre a son cadre, comme ceux de la page posée dans ce cadre.
      (0.6.584) Elle fait le tour de la fenêtre : cette vue est au fond, toute la fenêtre, et la page est posée dessus
      avec un cadre de 5 px à gauche, à droite et en bas (main.rs, EDGE ; 10 px avant la 0.6.592), où l'on attrape le bord pour redimensionner.
      (0.6.592) Son fond est celui de la page, la couleur de la salle (main.rs, tint) : la barre, le cadre et la page ne
-     font qu'un. Réduire, Agrandir, Restaurer et Fermer comme les icônes de Windows (dessin A) : 10 px, un trait de
-     1 px posé sur les pixels, à toute échelle de Windows (icones, plus bas). -->
+     font qu'un. Réduire, Agrandir, Restaurer et Fermer : les icônes de la page (index.html, k-min, k-max, k-rest,
+     k-x), à la même taille. -->
 <style>
   :root { --bg: #0c0b0e; --text-1: #eee8de; --text-4: #615e67; }
   html, body { height: 100%; margin: 0; overflow: hidden; background: var(--bg); }
@@ -23,14 +23,12 @@
   .barre-boutons { display: flex; align-self: stretch; }
   .barre[data-etat='normale'] .barre-boutons { margin-right: 5px; }
   .barre-bouton { display: grid; place-items: center; width: 46px; height: 40px; padding: 0; border: 0;
-    border-radius: 0; background: transparent; color: #8a8781; }
-  .barre-bouton svg { width: 10px; height: 10px; overflow: visible; fill: none; stroke: currentColor; stroke-width: 1;
-    stroke-linecap: butt; stroke-linejoin: round; pointer-events: none; }
-  .barre-boutons svg { width: var(--icone, 10px); height: var(--icone, 10px); }
-  /* Les traits droits tombent sur les pixels ; la croix, en diagonale, garde son lissage. */
-  .barre-bouton svg.is-droit { shape-rendering: crispEdges; }
-  .barre-bouton:hover { background: rgba(238, 232, 222, 0.06); color: #ece6dd; }
-  [data-active='false'] .barre-bouton { color: var(--text-4); }
+    border-radius: 0; background: transparent; color: #c2beb6; }
+  .barre-bouton svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5;
+    stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+  .barre-bouton:hover { background: rgba(238, 232, 222, 0.09); color: #eee8de; }
+  .barre-bouton.is-fermer:hover { background: #eee8de; color: #0b0b0a; }
+  [data-active='false'] .barre-bouton:not(:hover) { opacity: 0.5; }
   [data-etat='agrandie'] .icone-agrandir, [data-etat='normale'] .icone-restaurer { display: none; }
   /* Le cadre : ses bords et ses deux coins du bas redimensionnent la fenêtre. Agrandie, elle n'en a plus. */
   .bord { position: fixed; }
@@ -52,12 +50,12 @@
 <header class="barre" data-etat="normale" data-active="true" data-tauri-drag-region>
   <div class="barre-zone" data-tauri-drag-region></div>
   <div class="barre-boutons">
-    <button type="button" class="barre-bouton" id="reduire" aria-label="Réduire" title="Réduire"><svg class="is-droit" viewBox="0 0 10 10" aria-hidden="true"><path vector-effect="non-scaling-stroke" d="M0 5.5h10"/></svg></button>
+    <button type="button" class="barre-bouton" id="reduire" aria-label="Réduire" title="Réduire"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12h13"/></svg></button>
     <button type="button" class="barre-bouton" id="agrandir" aria-label="Agrandir" title="Agrandir">
-      <svg class="icone-agrandir is-droit" viewBox="0 0 10 10" aria-hidden="true"><rect vector-effect="non-scaling-stroke" x=".5" y=".5" width="9" height="9" rx="1"/></svg>
-      <svg class="icone-restaurer is-droit" viewBox="0 0 10 10" aria-hidden="true"><rect vector-effect="non-scaling-stroke" x=".5" y="2.5" width="7" height="7" rx="1"/><path vector-effect="non-scaling-stroke" d="M2.5 2.5V2A1.5 1.5 0 0 1 4 .5H8A1.5 1.5 0 0 1 9.5 2V6A1.5 1.5 0 0 1 8 7.5"/></svg>
+      <svg class="icone-agrandir" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>
+      <svg class="icone-restaurer" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="8" width="11" height="11" rx="1.8"/><path d="M8.5 8V6.8A1.8 1.8 0 0 1 10.3 5H17.2A1.8 1.8 0 0 1 19 6.8v6.9a1.8 1.8 0 0 1-1.8 1.8H16"/></svg>
     </button>
-    <button type="button" class="barre-bouton is-fermer" id="fermer" aria-label="Fermer" title="Fermer"><svg viewBox="0 0 10 10" aria-hidden="true"><path vector-effect="non-scaling-stroke" d="M.5 .5l9 9M9.5 .5l-9 9"/></svg></button>
+    <button type="button" class="barre-bouton is-fermer" id="fermer" aria-label="Fermer" title="Fermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6.5 6.5 11 11M6.5 17.5l11-11"/></svg></button>
   </div>
 </header>
 <div class="bord is-gauche" data-sens="West"></div>
@@ -84,41 +82,6 @@
   fenetre.onFocusChanged(({ payload }) => (barre.dataset.active = String(payload)));
   addEventListener('contextmenu', event => event.preventDefault());
   etat();
-  // (0.6.592) Les icônes nettes à toute échelle de Windows (100, 125, 150 %) : dessinées en pixels de l'écran, sur
-  // 10 px fois l'échelle (arrondi), un trait d'un pixel (deux à 200 %), et posées sur la grille des pixels. Le dessin
-  // de la maquette à 100 % ; le carré de derrière de Restaurer rentré d'un demi-pixel, pour ne pas tomber à cheval.
-  function icones() {
-    const e = devicePixelRatio || 1, n = Math.round(10 * e), t = Math.max(1, Math.floor(e)), h = t / 2,
-      o = Math.round(2 * e), f = n - o, r = e, q = 1.5 * e,
-      arc = (x, y) => `A${q} ${q} 0 0 1 ${x} ${y}`;
-    const formes = {
-      reduire: `<path d="M0 ${Math.floor(n / 2) + h}h${n}"/>`,
-      agrandir: `<rect x="${h}" y="${h}" width="${n - t}" height="${n - t}" rx="${r}"/>`,
-      restaurer:
-        `<rect x="${h}" y="${o + h}" width="${f - t}" height="${f - t}" rx="${r}"/>` +
-        `<path d="M${o + h} ${o + h}V${h + q}${arc(o + h + q, h)}H${n - h - q}${arc(n - h, h + q)}` +
-        `V${f - h - q}${arc(n - h - q, f - h)}"/>`,
-      fermer: `<path d="M${h} ${h}L${n - h} ${n - h}M${n - h} ${h}L${h} ${n - h}"/>`,
-    };
-    document.documentElement.style.setProperty('--icone', n / e + 'px');
-    for (const svg of document.querySelectorAll('.barre-boutons svg')) {
-      const bouton = svg.closest('button'),
-        forme = svg.classList.contains('icone-agrandir') ? 'agrandir'
-          : svg.classList.contains('icone-restaurer') ? 'restaurer' : bouton.id;
-      svg.setAttribute('viewBox', `0 0 ${n} ${n}`);
-      svg.style.strokeWidth = t;
-      // (Centrée dans son bouton, le navigateur la pose déjà sur un pixel entier : rien à déplacer. Mesuré le 2/12,
-      // un décalage d'un demi-pixel ajouté la mettait à cheval sur deux.)
-      svg.innerHTML = formes[forme];
-    }
-    // Suivi de l'échelle (la fenêtre menée sur un autre écran, l'échelle de Windows changée).
-    echelle?.removeEventListener('change', icones);
-    echelle = matchMedia(`(resolution: ${e}dppx)`);
-    echelle.addEventListener('change', icones);
-  }
-  let echelle;
-  icones();
-  addEventListener('resize', icones);
 </script>
 </body>
 </html>

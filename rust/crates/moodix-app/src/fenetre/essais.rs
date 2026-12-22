@@ -192,7 +192,7 @@ fn la_page_dit_ses_mots_par_son_titre_ceux_que_la_scene_dit() {
     assert!(VEILLE.contains("document.title = 'Moodix · fermé';"));
     assert!(VEILLE.contains("words.pret = 'prêt'"));
     // La barre de la fenêtre, derrière la page : 40 px, sans l'Éclipse ni accueil, ses boutons à 5 px du bord comme
-    // ceux de la page (public/fenetre.mjs) tant que la fenêtre a son cadre.
+    // ceux de la page (public/fenetre/fenetre.mjs) tant que la fenêtre a son cadre.
     let barre = include_str!("../../dist/bar.html");
     assert!(barre.contains(".barre { display: flex; align-items: center; height: 40px;"));
     assert!(barre.contains(".barre[data-etat='normale'] .barre-boutons { margin-right: 5px; }"));

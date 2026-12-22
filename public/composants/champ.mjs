@@ -6,11 +6,12 @@
  *   champ({ invite: 'Chercher un réglage', icone: 'cherche', ecrit })          sans étiquette : l'invite est son nom
  *
  * `ecrit` à chaque lettre ; `garde` quand on a fini (Entrée, ou en quittant le champ) et que la valeur a changé.
- * Échap rend la valeur d'avant. Rend le bloc entier ; `.saisie` est le champ lui-même.
+ * Échap rend la valeur d'avant (`recherche` : il n'y a rien à rendre, Échap ferme ce qui est autour).
+ * Rend le bloc entier ; `.saisie` est le champ lui-même.
  */
 import { icone as dessin, noeud } from './noeud.mjs';
 
-export function champ({ nom = '', valeur = '', invite = '', icone = '', lignes = false, mono = false, petit = false, bout = null, ecrit, garde, traits = {} }) {
+export function champ({ nom = '', valeur = '', invite = '', icone = '', lignes = false, mono = false, petit = false, bout = null, recherche = false, ecrit, garde, traits = {} }) {
   if (!nom && !invite && !traits['aria-label']) throw new Error('Un champ a toujours un nom.');
   const saisie = noeud(lignes ? 'textarea' : 'input', {
     ...(lignes ? { rows: 1 } : { type: 'text' }),
@@ -34,7 +35,7 @@ export function champ({ nom = '', valeur = '', invite = '', icone = '', lignes =
     if (evenement.key === 'Enter' && (!lignes || evenement.ctrlKey)) {
       evenement.preventDefault();
       finir();
-    } else if (evenement.key === 'Escape' && saisie.value !== avant) {
+    } else if (evenement.key === 'Escape' && !recherche && saisie.value !== avant) {
       // Pris ici : la fenêtre autour ne se ferme pas.
       evenement.preventDefault();
       evenement.stopPropagation();

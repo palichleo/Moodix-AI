@@ -1,8 +1,8 @@
-/** Les onglets de la barre de la fenêtre (public/onglets.mjs ; les onglets en haut, 21/12). */
+/** Les onglets de la barre de la fenêtre (public/fenetre/onglets.mjs ; les onglets en haut, 21/12). */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { NOUVELLE, bulleDe, nomDe } from '../public/barre-onglets.mjs';
-import { CLE, apres, ongletDuTour, selonLesTours, selonLeTour, sortie, aller, deplacee, depart, fermer, garder, nouvelle, ouvert, projetRetire, relire, retiree, suivre, voisin } from '../public/onglets.mjs';
+import { NOUVELLE, bulleDe, nomDe } from '../public/fenetre/barre.mjs';
+import { CLE, apres, ongletDuTour, selonLesTours, signeDe, ranger, aller, deplacee, depart, fermer, garder, nouvelle, ouvert, projetRetire, relire, retiree, suivre, voisin } from '../public/fenetre/onglets.mjs';
 
 const ids = etat => etat.liste.map(onglet => onglet.id);
 const montre = etat => ouvert(etat).id;
@@ -101,29 +101,47 @@ test('un onglet dit le nom de sa conversation, et « Projet / Conversation » da
   assert.equal(bulleDe({ projet: 'inbox' }, NOUVELLE, projets), 'Default project / Nouvelle conversation');
 });
 
-test('ce qui sort : le rond cache la vignette ; quand Moodix AI attend, rien ne tourne, le carré ivoire ; ambre pour une prise ratée', () => {
-  assert.deepEqual(sortie(), { rond: false, vignette: '', carre: '' });
-  assert.deepEqual(sortie({ vignette: 'v.jpg' }), { rond: false, vignette: 'v.jpg', carre: '' });
-  assert.deepEqual(sortie({ travaille: true, vignette: 'v.jpg' }), { rond: true, vignette: '', carre: '' });
-  assert.deepEqual(sortie({ travaille: true, attend: true, vignette: 'v.jpg' }), { rond: false, vignette: 'v.jpg', carre: 'ivoire' });
-  assert.deepEqual(sortie({ nonVu: true, vignette: 'v.jpg' }), { rond: false, vignette: 'v.jpg', carre: 'ivoire' });
-  assert.deepEqual(sortie({ nonVu: true, rate: true }), { rond: false, vignette: '', carre: 'ambre' });
+test('un onglet tiré se range à une autre place ; l’ouvert reste l’ouvert, et l’ordre est gardé', () => {
+  const etat = ['a', 'b', 'c'].reduce((e, id) => suivre(e, { id, projet: 'p1', cree: id === 'a' }), depart('p1')),
+    [a, , c] = etat.liste.map(onglet => onglet.cle);
+  assert.deepEqual([ids(ranger(etat, a, 2)), montre(ranger(etat, a, 2))], [['b', 'c', 'a'], 'c']);
+  assert.deepEqual(ids(ranger(etat, c, 0)), ['c', 'a', 'b']);
+  // Au-delà des bouts : au bout ; un onglet inconnu : rien.
+  assert.deepEqual([ids(ranger(etat, a, 99)), ids(ranger(etat, c, -5))], [['b', 'c', 'a'], ['c', 'a', 'b']]);
+  assert.equal(ranger(etat, 'perdu', 0), etat);
+  assert.deepEqual(ids(etat), ['a', 'b', 'c']);
 });
 
-test('fini pendant que son onglet n’est pas ouvert : pas encore vu ; un tour qui attend ne tourne plus', () => {
-  assert.deepEqual(selonLeTour('outil'), { travaille: true, attend: false });
-  assert.deepEqual(selonLeTour('attente'), { travaille: false, attend: true });
-  for (const fin of ['fini', 'interrompu', 'echec']) assert.deepEqual(selonLeTour(fin), { travaille: false, attend: false });
-  assert.equal(apres({ travaille: true }, selonLeTour('fini'), false).nonVu, true);
-  assert.equal(apres({ travaille: true }, selonLeTour('fini'), true).nonVu, undefined);
-  assert.equal(apres({ attend: true }, selonLeTour('fini'), false).nonVu, true);
-  assert.equal(apres({}, selonLeTour('fini'), false).nonVu, undefined);
+test('le signe : ce qui vous attend d’abord, puis ce qui travaille, puis ce que vous n’avez pas vu', () => {
+  assert.equal(signeDe(), '');
+  assert.equal(signeDe({ travaille: true }), 'en-cours');
+  assert.equal(signeDe({ travaille: true, attend: true }), 'a-vous');
+  assert.equal(signeDe({ nonVu: true }), 'non-vu');
+  assert.equal(signeDe({ nonVu: true, rate: true }), 'rate');
+  assert.equal(signeDe({ nonVu: 'arrete' }), 'arrete');
+  // Une création de plus après un échec : elle travaille.
+  assert.equal(signeDe({ travaille: true, rate: true }), 'en-cours');
+});
+
+test('fini pendant que son onglet n’est pas ouvert : pas encore vu, et comment il a fini ; ouvert, rien à dire', () => {
+  const fin = (avant, etat, ouverte = false) => signeDe(apres(avant, selonLesTours([etat]), ouverte));
+  assert.equal(fin({ travaille: true }, 'fini'), 'non-vu');
+  assert.equal(fin({ attend: true }, 'fini'), 'non-vu');
+  assert.equal(fin({ travaille: true }, 'interrompu'), 'arrete');
+  assert.equal(fin({ travaille: true }, 'echec'), 'rate');
+  for (const etat of ['fini', 'interrompu', 'echec']) {
+    assert.equal(fin({ travaille: true }, etat, true), '', etat);
+    assert.equal(fin({}, etat), '', 'il ne travaillait pas : ' + etat);
+  }
   assert.deepEqual(apres({ travaille: true }, { travaille: false, rate: true }, false), { travaille: false, rate: true, nonVu: true });
 });
 
 test('(sous-agents, § 8.3) les signes d’un onglet viennent de tous ses tours, rangés sous sa conversation principale', () => {
   assert.deepEqual(selonLesTours([]), { travaille: false, attend: false });
+  assert.deepEqual(selonLesTours(['outil']), { travaille: true, attend: false });
+  assert.deepEqual(selonLesTours(['attente']), { travaille: false, attend: true });
   assert.deepEqual(selonLesTours(['fini', 'outil']), { travaille: true, attend: false });
+  assert.deepEqual(selonLesTours(['echec', 'fini']), { travaille: false, attend: false, fin: 'fini' });
   assert.deepEqual(selonLesTours(['attente', 'fini']), { travaille: false, attend: true });
   assert.deepEqual(selonLesTours(['attente', 'modele']), { travaille: true, attend: true });
   assert.equal(ongletDuTour({ conversationId: 'c' }), 'c');

@@ -1,0 +1,220 @@
+/* Les projets : le panneau sous le dossier de la barre. Trois colonnes : le nom, la dernière prise, le signe. */
+.panneau.projets {
+  width: 420px;
+  padding: 6px;
+}
+.panneau.projets:popover-open {
+  display: flex;
+  flex-direction: column;
+}
+/* La recherche, sans creux : un filet dessous quand on écrit. */
+.projets > .champ {
+  flex: none;
+}
+.projets > .champ > .champ-creux,
+.projets > .champ > .champ-creux:hover {
+  background: none;
+  box-shadow: none;
+}
+.projets > .champ > .champ-creux:focus-within {
+  box-shadow: inset 0 -1px 0 var(--bord-champ-ecrit);
+}
+.projets > .champ > .champ-creux > .icone {
+  margin-left: 10px;
+}
+.projets > .champ input {
+  height: 40px;
+}
+.projets-liste {
+  /* (À 88 px du haut, un multiple de 4 : à 125 %, ce qui défile tombe sur des pixels entiers, ses icônes restent nettes.) */
+  margin-top: -2px;
+  padding-top: 2px;
+  max-height: min(642px, calc(100vh - 158px));
+}
+.projets-groupe {
+  padding: 6px 0;
+}
+.projets-ligne {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 34px 30px;
+  align-items: center;
+  height: 36px;
+}
+.projets-ligne.projet {
+  padding: 0 6px 0 10px;
+}
+.projets-tete {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+.projet > .projets-tete > :first-child {
+  flex: 0 1 auto;
+  font-weight: 500;
+}
+.projets-chemin {
+  flex: 1 1 0;
+  color: var(--gris-2);
+  font-size: var(--t-petit);
+}
+.projets-ligne .bouton-icone {
+  width: 30px;
+}
+.projets-ligne > .projets-plus {
+  grid-column: 3;
+  color: var(--gris-1);
+}
+.projets-ligne .bouton-icone:hover:not([aria-disabled='true']) {
+  background: var(--choisi);
+  color: var(--ivoire);
+}
+/* Une conversation : « / », son nom ; sa dernière prise ; son signe. */
+.projets-corps {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: auto minmax(0, 1fr) 34px 30px;
+  align-items: center;
+  width: 100%;
+  height: 36px;
+  padding: 0 6px 0 22px;
+  color: var(--texte);
+}
+.projets-corps:focus-visible {
+  outline-offset: -2px;
+}
+.projets-dans {
+  padding-right: 0.62em;
+  color: rgba(238, 232, 222, 0.42);
+  transition: color var(--d-couleur);
+}
+.projets-ligne:hover > .projets-corps {
+  background: var(--survol);
+}
+.projets-corps[aria-current] {
+  background: var(--choisi);
+  color: var(--ivoire);
+}
+.projets-ligne:hover .projets-dans,
+.projets-corps[aria-current] > .projets-dans {
+  color: rgba(238, 232, 222, 0.75);
+}
+.projets-case {
+  display: grid;
+  place-items: center;
+}
+.projets-vignette {
+  width: 26px;
+  height: 18px;
+  border-radius: 1px;
+  object-fit: cover;
+}
+/* « … » prend la place du signe, au survol de la ligne ; dans la tête d'un projet, à gauche du « + ». */
+.projets-ligne > .projets-gestes {
+  position: absolute;
+  top: 3px;
+  right: 6px;
+  opacity: 0;
+}
+.projet > .projets-gestes {
+  right: 38px;
+}
+.projets-ligne:hover > .projets-gestes,
+.projets-gestes:is(:focus-visible, [aria-expanded='true']) {
+  opacity: 1;
+}
+.projets-ligne:is(:hover, :has(> .projets-gestes:is(:focus-visible, [aria-expanded='true']))) .projets-signe {
+  visibility: hidden;
+}
+/* « Voir les autres », « Réduire ». */
+.autres > .projets-corps {
+  grid-template-columns: minmax(0, 1fr) 30px;
+  padding-left: 39px;
+  color: var(--gris-2);
+  font-size: var(--t-bouton);
+}
+.autres > .projets-corps:hover {
+  color: var(--ivoire);
+}
+.autres .icone {
+  justify-self: center;
+  transition: transform var(--d-petit) var(--arrive);
+}
+.autres > [aria-expanded='true'] .icone {
+  transform: rotate(180deg);
+}
+/* Un dossier où l'agent a travaillé sans projet. */
+.projets-ligne.travail {
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  padding-left: 19px;
+  color: var(--texte);
+}
+.travail > .icone {
+  color: var(--gris-2);
+}
+.travail > .bouton {
+  display: none;
+  height: 34px;
+}
+.travail:is(:hover, :focus-within) {
+  background: var(--survol);
+}
+.travail:is(:hover, :focus-within) > .bouton {
+  display: flex;
+}
+/* Une question, à la place de la ligne. */
+.projets-ligne.question {
+  display: flex;
+  gap: 4px;
+  height: auto;
+  min-height: 36px;
+  padding: 3px 4px 3px 10px;
+  background: var(--survol);
+  color: var(--ivoire);
+  font-size: var(--t-bouton);
+  line-height: 1.35;
+}
+.question > :first-child {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.question > .bouton {
+  height: 30px;
+  padding: 0 11px;
+}
+.question > .bouton.doux::after {
+  right: 11px;
+  bottom: 3px;
+  left: 11px;
+}
+.projets-ligne.s-ecrit {
+  display: block;
+}
+.projets-vide {
+  padding: 8px 10px 12px;
+  color: var(--gris-2);
+}
+/* En bas : un projet de plus. */
+.projets-pied {
+  flex: none;
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--fil);
+}
+.projets-nouveau {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 40px;
+  padding: 0 10px;
+  color: var(--gris-1);
+}
+.projets-nouveau:hover {
+  color: var(--ivoire);
+}
+.projets-nouveau:focus-visible {
+  outline-offset: -2px;
+}

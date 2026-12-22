@@ -3,101 +3,12 @@ import { runInNewContext } from 'node:vm';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setupProjectNavigation, projectGroups, projectLabel, shortDate } from '../public/project-navigation.mjs';
+import { bulleDe } from '../public/fenetre/barre.mjs';
 import * as sessionCopies from '../public/session-copies.mjs';
-class Element {
-  constructor(tag = '', className = '', textContent = '') {
-    Object.assign(this, {
-      tag,
-      className,
-      textContent,
-      children: [],
-      dataset: {},
-      attributes: {},
-      hidden: false,
-      disabled: false,
-      value: '',
-      scrollTop: 0,
-      style: {},
-      offsetWidth: 268,
-      offsetHeight: 200,
-    });
-    const element = this;
-    this.classList = {
-      add: name => (element.className = `${element.className} ${name}`.trim()),
-      remove() {},
-      // (0.6.582) « Reprendre » marks its short titles (project-navigation.mjs, renderResume).
-      toggle(name, on) {
-        const names = element.className.split(' ').filter(item => item && item !== name);
-        element.className = [...names, ...(on ? [name] : [])].join(' ');
-      },
-    };
-  }
-  get lastChild() {
-    return this.children.at(-1);
-  }
-  append(...items) {
-    this.children.push(...items);
-  }
-  prepend(...items) {
-    this.children.unshift(...items);
-  }
-  select() {
-    this.selected = true;
-  }
-  replaceChildren(...items) {
-    this.children = items;
-    this.scrollTop = 0;
-  }
-  setAttribute(name, value) {
-    this.attributes[name] = value;
-  }
-  getAttribute(name) {
-    return this.attributes[name] ?? null;
-  }
-  addEventListener() {}
-  querySelector() {
-    return null;
-  }
-  contains(other) {
-    return walk(this).includes(other);
-  }
-  getBoundingClientRect() {
-    return { left: 36, top: 81, right: 144, bottom: 114, width: 108, height: 33 };
-  }
-  remove() {
-    this.removed = true;
-  }
-  focus() {}
-  close() {
-    this.open = false;
-  }
-  showModal() {
-    this.open = true;
-  }
-}
-const walk = element => [element, ...element.children.flatMap(walk)];
-const find = (element, className) => walk(element).find(item => item.className === className);
-/** « Nouvelle conversation », at the foot of the panel. */
+import { attendre, leBouton, poserPage } from './fixtures/page.mjs';
+
 function fixture(t, patch = {}) {
-  const previous = globalThis.document,
-    previousWindow = globalThis.window,
-    nodes = new Map(),
-    menus = [],
-    $ = id => {
-      if (!nodes.has(id)) nodes.set(id, new Element());
-      return nodes.get(id);
-    };
-  globalThis.document = {
-    body: { dataset: {}, append: element => menus.push(element) },
-    querySelectorAll: () => [],
-    addEventListener() {},
-    removeEventListener() {},
-  };
-  globalThis.window = { innerWidth: 1440, innerHeight: 900, addEventListener() {}, removeEventListener() {} };
-  t.after(() => {
-    globalThis.document = previous;
-    globalThis.window = previousWindow;
-  });
+  const { $, corps, passer } = poserPage(t);
   $('conversation-title').textContent = 'Current conversation';
   const state = {
       projects: [
@@ -120,9 +31,11 @@ function fixture(t, patch = {}) {
   const ui = setupProjectNavigation({
     $,
     state,
-    node: (...args) => new Element(...args),
-    icon: name => new Element('svg', name),
+    node: (tag, className = '', text = '') => Object.assign(document.createElement(tag), { className, textContent: text }),
+    icon: name => Object.assign(document.createElement('svg'), { className: name }),
     api: async (route, body) => {
+      if (route === 'projects') return Response.json({ projects: state.projects });
+      if (route === 'agent/travaux') return Response.json(state.works ?? { path: '', travaux: [] });
       // (0.6.937) The takes of each conversation, read for the panel: what it shows, not what is done.
       if (route === 'takes/conversations') return Response.json({ conversations: state.takes ?? [] });
       calls.push([route, body]);
@@ -141,150 +54,129 @@ function fixture(t, patch = {}) {
     newTab: id => calls.push(['tab', id]),
     removeConversation: item => calls.push(['delete', item.id]),
     setTitle: title => calls.push(['title', title]),
+    notice: text => calls.push(['notice', text]),
+    says: id => state.says?.[id] ?? { signe: '', vignette: '' },
   });
   ui.render();
-  // (0.6.937) The panel of the bar opened by the pastille (opened again when it already is: the pastille closes it).
-  const panels = () => menus.filter(element => element.className === 'thread-panel');
-  const open = () => {
-    $('thread-pill').onclick();
-    if (panels().at(-1)?.removed) $('thread-pill').onclick();
-    return panels().at(-1);
-  };
-  /** The small window of a wheel (« Renommer ou déplacer »). */
-  const pop = () => menus.filter(element => element.className === 'thread-pop').at(-1);
-  /**
-   * (21/12, one column) The lines of the panel: its projects (`is-projects`) or its conversations (`is-talks`), in its
-   * one list: their name (a conversation: its own, after « Projet / »), their button, their tools.
-   */
-  const rows = (panel, kind) =>
-    walk(panel)
-      .filter(element => /^thread-row(\s|$)/.test(element.className) && element.className.includes(kind === 'is-projects' ? 'is-project' : 'is-talk'))
-      .map(row => {
-        const pick = walk(row).find(element => /^thread-row-pick/.test(element.className));
-        return {
-          row,
-          pick,
-          name: (walk(row).find(element => element.className === 'thread-row-talk') ?? walk(row).find(element => /^thread-row-name/.test(element.className)))?.textContent,
-          project: walk(row).find(element => element.className === 'thread-row-project')?.textContent,
-          field: walk(row).find(element => element.className === 'thread-field'),
-          tool: label => walk(row).find(element => element.attributes?.['aria-label'] === label),
-          current: /\bis-on\b/.test(pick?.className ?? ''),
-        };
-      });
-  return { ui, state, $, calls, open, rows, pop, menus };
+  /** The panel, opened by the folder of the bar (closed first when it already is). */
+  const shown = () => corps.querySelector('.projets'),
+    open = () => {
+      for (;;) {
+        passer(200);
+        $('thread-pill').onclick();
+        if (shown()) return shown();
+      }
+    };
+  /** The projects of the panel, and their conversations: what is read, what is pressed. */
+  const row = element => ({
+      row: element,
+      name: element.querySelector('.coupe')?.textContent,
+      pick: element.querySelector('.projets-corps'),
+      more: element.querySelector('.projets-gestes'),
+      plus: element.querySelector('.projets-plus'),
+      current: element.querySelector('.projets-corps')?.getAttribute('aria-current') === 'true',
+      field: element.querySelector('input'),
+    }),
+    projects = () => shown().querySelectorAll('.projets-ligne.projet').map(row),
+    talks = (project = '') =>
+      shown()
+        .querySelectorAll('.projets-groupe')
+        .filter(group => !project || group.getAttribute('aria-label') === project)
+        .flatMap(group => group.querySelectorAll('.projets-ligne.une').map(row)),
+    /** « … » of a line: its menu, each choice by its words. */
+    menu = line => {
+      passer(200);
+      line.more.click();
+      const box = corps.querySelectorAll('[role="menu"]').at(-1);
+      return { box, choices: box.querySelectorAll('button').map(choice => choice.querySelector('.menu-mot').textContent), choice: name => box.querySelectorAll('button').find(choice => choice.querySelector('.menu-mot').textContent === name) };
+    },
+    asking = () => shown().querySelector('.projets-ligne.question'),
+    press = async button => (button.click(), await attendre(), await attendre()),
+    search = async words => {
+      const field = shown().querySelector('.champ input');
+      field.value = words;
+      field.oninput();
+    },
+    /** Written in the field open in the panel, then Entrée or Échap. */
+    write = async (field, words, key = 'Enter') => (assert.ok(field), (field.value = words), field.dire('keydown', { key }), await attendre(), await attendre());
+  return { ui, state, $, calls, open, shown, projects, talks, menu, asking, press, search, write };
 }
-test('(21/12) the panel in one column: each project a head, the default first; the project of the open tab open, its conversations « Projet / Conversation », the open one lit; tools under the pointer, none for the default project', async t => {
-  const { calls, open, rows } = fixture(t);
-  const panel = open();
-  assert.deepEqual(
-    rows(panel, 'is-projects').map(row => [row.name, row.row.className.includes('is-open'), !!row.tool('Renommer'), !!row.tool('Supprimer')]),
-    [
-      ['Default project', false, false, false],
-      ['A project', true, true, true],
-    ],
-  );
-  // Each head its « + », the default project too.
-  assert.deepEqual(rows(panel, 'is-projects').map(row => !!row.tool('Nouvelle conversation dans ' + row.name)), [true, true]);
-  const talks = rows(panel, 'is-talks');
-  assert.deepEqual(talks.map(row => row.project), ['A project', 'A project']);
-  assert.deepEqual(
-    talks.map(row => [row.name, row.current, !!row.tool('Renommer ou déplacer'), !!row.tool('Supprimer')]),
-    [
-      ['Current', true, true, true],
-      ['Past', false, true, true],
-    ],
-  );
-  // Its wheel renames or moves: its tooltip says both.
-  assert.equal(talks[0].tool('Renommer ou déplacer').dataset.tip, 'Renommer ou déplacer');
-  // Its bin asks in its line first: « Garder » leaves it, « Supprimer » deletes it.
-  talks[0].tool('Supprimer').onclick();
-  const asking = () => walk(panel).find(element => element.className?.includes?.('is-asking'));
-  assert.equal(find(asking(), 'thread-ask-words').textContent, 'Supprimer « Current » ?');
-  find(asking(), 'thread-ask-keep').onclick();
-  assert.equal(asking(), undefined);
-  rows(panel, 'is-talks')[0].tool('Supprimer').onclick();
-  await find(asking(), 'thread-ask-go').onclick();
+test('the panel: each project and its conversations, the open one lit; « + » on each project, « … » on what can change', async t => {
+  const { calls, open, shown, projects, talks, menu, asking, press } = fixture(t, { historyItems: [
+    { id: 'past', title: 'Past', projectId: 'project', updatedAt: '2026-11-07' },
+    { id: 'current', title: 'Current', projectId: 'project', updatedAt: '2026-11-08' },
+    { id: 'alone', title: 'Alone', projectId: 'inbox', updatedAt: '2026-11-08' },
+  ] });
+  open();
+  // The default project first; it is neither renamed nor deleted.
+  assert.deepEqual(projects().map(line => [line.name, Boolean(line.more), line.plus.getAttribute('aria-label')]), [
+    ['Default project', false, 'Nouvelle conversation dans Default project'],
+    ['A project', true, 'Nouvelle conversation dans A project'],
+  ]);
+  assert.deepEqual(talks('A project').map(line => [line.name, line.current]), [['Current', true], ['Past', false]]);
+  assert.ok(talks().every(line => line.row.querySelector('.projets-dans').textContent === '/' && line.more));
+  assert.deepEqual(menu(talks('A project')[0]).choices, ['Renommer', 'Supprimer', 'Default project', 'A project']);
+  // Deleting asks in its line first: « Garder » leaves it, « Supprimer » deletes it.
+  await press(menu(talks('A project')[0]).choice('Supprimer'));
+  assert.match(asking().textContent, /^Supprimer « Current » \?/);
+  assert.deepEqual(calls, []);
+  await press(leBouton(asking(), 'Garder'));
+  assert.equal(asking(), null);
+  assert.deepEqual(calls, []);
+  await press(menu(talks('A project')[0]).choice('Supprimer'));
+  await press(leBouton(asking(), 'Supprimer'));
   assert.deepEqual(calls, [['delete', 'current']]);
   // A conversation pressed opens; the panel closes.
-  rows(panel, 'is-talks')[1].pick.onclick();
+  await press(talks('A project')[1].pick);
   assert.deepEqual(calls.at(-1), ['open', 'past']);
-  assert.equal(panel.removed, true);
+  assert.equal(shown(), null);
 });
-test('history disabled still shows the current unsaved conversation only in its project, without tools', t => {
-  const { open, rows } = fixture(t, { saveHistory: false, historyItems: [], conversationId: null });
-  assert.deepEqual(
-    rows(open(), 'is-talks').map(row => [row.name, row.current, !!row.tool('Supprimer'), !!row.tool('Renommer ou déplacer')]),
-    [['Current conversation', true, false, false]],
-  );
+test('history disabled still shows the current unsaved conversation only in its project, with nothing to change', t => {
+  const { open, talks } = fixture(t, { saveHistory: false, historyItems: [], conversationId: null });
+  open();
+  assert.deepEqual(talks().map(line => [line.name, line.current, Boolean(line.more)]), [['Current conversation', true, false]]);
+  assert.equal(talks('A project').length, 1);
 });
-test('a project head opens or closes, several open at once; its « + » asks a new tab in it and closes the panel', t => {
-  const { calls, open, rows, $ } = fixture(t);
-  const panel = open(),
-    head = name => rows(panel, 'is-projects').find(row => row.name === name);
-  head('Default project').pick.onclick();
-  assert.equal(panel.removed, undefined);
-  assert.deepEqual([head('Default project').row.className.includes('is-open'), head('A project').row.className.includes('is-open')], [true, true]);
-  head('A project').pick.onclick();
-  assert.deepEqual(rows(panel, 'is-talks'), []);
-  assert.equal($('thread-project-name').textContent, 'A project');
-  head('Default project').tool('Nouvelle conversation dans Default project').onclick();
-  assert.deepEqual(calls, [['tab', 'inbox']]);
-  assert.equal(panel.removed, true);
-});
-test('the « + » of a project leaves the page as it is: the tabs open the new conversation, nothing saved', t => {
-  const { calls, open, rows, state } = fixture(t, { conversationId: null, messages: [], historyItems: [] });
-  rows(open(), 'is-projects')
-    .find(row => row.name === 'Default project')
-    .tool('Nouvelle conversation dans Default project')
-    .onclick();
+test('the « + » of a project asks a new tab in it and closes the panel; the page is left as it is', async t => {
+  const { calls, open, projects, press, shown, state, $ } = fixture(t, { conversationId: null, messages: [], historyItems: [] });
+  open();
+  await press(projects().find(line => line.name === 'Default project').plus);
   assert.equal(state.projectId, 'project');
+  assert.equal($('thread-project-name').textContent, 'A project');
   assert.deepEqual(calls, [['tab', 'inbox']]);
+  assert.equal(shown(), null);
 });
-test('a saved conversation is renamed or moved in the small window of its wheel: one request each, the open one renamed at once', async t => {
-  const { calls, open, rows, pop, state } = fixture(t);
-  const wheel = name =>
-    rows(open(), 'is-talks')
-      .find(row => row.name === name)
-      .tool('Renommer ou déplacer')
-      .onclick();
-  wheel('Current');
-  const box = pop(),
-    field = find(box, 'thread-field is-large'),
-    choices = () => walk(box).filter(element => element.attributes?.role === 'radio');
-  assert.equal(field.value, 'Current');
-  // « DÉPLACER VERS »: the projects, the one of the conversation ticked; nothing to keep yet.
-  assert.deepEqual(
-    choices().map(choice => [find(choice, 'thread-row-name')?.textContent ?? find(choice, 'thread-row-name is-none').textContent, choice.attributes['aria-checked']]),
-    [
-      ['Default project', 'false'],
-      ['A project', 'true'],
-    ],
-  );
-  assert.equal(find(box, 'thread-pop-foot').hidden, true);
-  // Its name only: Annuler · Enregistrer come with the change.
-  field.value = '  Un   renard  ';
-  field.oninput();
-  assert.equal(find(box, 'thread-pop-foot').hidden, false);
-  await find(box, 'thread-pop-save').onclick();
+test('a saved conversation is renamed in its line, or moved from its menu: one request each, the open one renamed at once', async t => {
+  const { calls, open, talks, menu, press, write, shown, state } = fixture(t, { preview: { count: 0 } });
+  open();
+  const line = name => talks().find(item => item.name === name);
+  await press(menu(line('Current')).choice('Renommer'));
+  const field = () => shown().querySelector('.s-ecrit input');
+  assert.equal(field().value, 'Current');
+  // Échap leaves it.
+  await write(field(), 'Autre', 'Escape');
+  assert.deepEqual([calls, field()], [[], null]);
+  await press(menu(line('Current')).choice('Renommer'));
+  await write(field(), '  Un   renard  ');
   assert.deepEqual(calls, [
     ['history/rename', { id: 'current', title: 'Un renard' }],
     ['title', 'Un renard'],
   ]);
-  assert.equal(box.removed, true);
-  // Its project only: moved, its name unchanged.
+  assert.ok(line('Un renard'));
+  // Its project only: the menu ticks its own; moved, its name unchanged.
   calls.length = 0;
-  wheel('Past');
-  walk(pop()).filter(element => element.attributes?.role === 'radio')[0].onclick();
-  await new Promise(resolve => setTimeout(resolve, 0));
-  await find(pop(), 'thread-pop-save').onclick();
+  const choices = menu(line('Past'));
+  assert.deepEqual(['Default project', 'A project'].map(name => choices.choice(name).getAttribute('aria-checked')), ['false', 'true']);
+  await press(choices.choice('Default project'));
   assert.deepEqual(calls.filter(([route]) => !route.startsWith('takes/preview')), [['projects/move', { id: 'past', projectId: 'inbox' }]]);
   assert.equal(state.historyItems.find(item => item.id === 'past').projectId, 'inbox');
+  assert.deepEqual(talks('Default project').map(item => item.name), ['Past']);
   assert.equal(state.projectId, 'project', 'the open conversation stays in its project');
 });
 test('the conversation set aside during a work, moved from the panel or left without its project, follows it (0.6.87)', async t => {
   // Taken back, its next save put it back in the project it had left (a save names its project), or
   // failed for good in one deleted.
-  const { open, rows, pop, state } = fixture(t);
+  const { open, projects, talks, menu, press, asking, state } = fixture(t, { preview: { count: 0 } });
   // (21/12) Several set aside at once (state.asides): each follows its own conversation, not another's.
   const aside = { conversationId: 'past', projectId: 'project', title: 'Past' },
     other = { conversationId: 'elsewhere', projectId: 'project', title: 'Ailleurs' };
@@ -292,53 +184,37 @@ test('the conversation set aside during a work, moved from the panel or left wit
     ['past', aside],
     ['elsewhere', other],
   ]);
-  rows(open(), 'is-talks')
-    .find(row => row.name === 'Past')
-    .tool('Renommer ou déplacer')
-    .onclick();
-  walk(pop()).filter(element => element.attributes?.role === 'radio')[0].onclick();
-  await find(pop(), 'thread-pop-save').onclick();
+  open();
+  await press(menu(talks().find(line => line.name === 'Past')).choice('Default project'));
   assert.equal(aside.projectId, 'inbox');
   assert.equal(other.projectId, 'project', 'another set aside stays in its project');
   assert.equal(state.projectId, 'project', 'the one shown stays in its project');
   // Its project deleted (the server moves its conversations to « Default project »): every one set aside in it.
   aside.projectId = 'project';
-  const panel = open();
-  rows(panel, 'is-projects')
-    .find(row => row.name === 'A project')
-    .tool('Supprimer')
-    .onclick();
-  await find(walk(panel).find(element => element.className?.includes?.('is-asking')), 'thread-ask-go').onclick();
+  await press(menu(projects().find(line => line.name === 'A project')).choice('Supprimer'));
+  await press(leBouton(asking(), 'Supprimer'));
   assert.deepEqual([aside.projectId, other.projectId], ['inbox', 'inbox']);
 });
-test('before a move, the small window says the numbers its takes will take, so that they do not surprise', async t => {
-  const { calls, open, rows, pop, state } = fixture(t);
-  rows(open(), 'is-talks')
-    .find(row => row.name === 'Current')
-    .tool('Renommer ou déplacer')
-    .onclick();
-  const box = pop(),
-    line = find(box, 'thread-pop-line'),
-    choose = name => walk(box).find(element => element.attributes?.role === 'radio' && walk(element).some(part => part.textContent === name)).onclick(),
-    settled = () => new Promise(resolve => setTimeout(resolve, 0));
-  assert.equal(line.hidden, true, 'nothing said while the project is its own');
-  choose('Default project');
-  await settled();
+test('before a move, the panel says the numbers its takes will take, and waits for « Déplacer »; nothing to say, it moves at once', async t => {
+  const { calls, open, talks, menu, asking, press, state } = fixture(t),
+    move = () => press(menu(talks().find(line => line.name === 'Current')).choice('Default project')),
+    moved = () => calls.some(([route]) => route === 'projects/move');
+  open();
+  await move();
   assert.deepEqual(calls.at(-1), ['takes/preview?conversation=current&project=inbox', undefined]);
-  assert.deepEqual([line.textContent, line.hidden], ['Ses 4 prises prendront les numéros 33 à 36 dans « Default project ».', false]);
-  // One take; none; back in its own project: said, then nothing.
+  assert.equal(asking().querySelector('span').textContent, 'Ses 4 prises prendront les numéros 33 à 36 dans « Default project ».');
+  // « Garder »: it stays. One take: said for one.
+  await press(leBouton(asking(), 'Garder'));
+  assert.deepEqual([asking(), moved()], [null, false]);
   state.preview = { count: 1, first: 12, last: 12 };
-  choose('A project');
-  choose('Default project');
-  await settled();
-  assert.equal(line.textContent, 'Sa prise prendra le numéro 12 dans « Default project ».');
+  await move();
+  assert.equal(asking().querySelector('span').textContent, 'Sa prise prendra le numéro 12 dans « Default project ».');
+  await press(leBouton(asking(), 'Déplacer'));
+  assert.deepEqual([asking(), moved(), state.historyItems.find(item => item.id === 'current').projectId], [null, true, 'inbox']);
+  // None: nothing asked.
   state.preview = { count: 0, first: 12, last: 11 };
-  choose('A project');
-  choose('Default project');
-  await settled();
-  assert.equal(line.hidden, true);
-  choose('A project');
-  assert.equal(line.hidden, true);
+  await press(menu(talks().find(line => line.name === 'Past')).choice('Default project'));
+  assert.deepEqual([asking(), state.historyItems.find(item => item.id === 'past').projectId], [null, 'inbox']);
 });
 
 test('unknown old project associations stay visible in the default group and sorting does not mutate history', () => {
@@ -354,72 +230,60 @@ test('unknown old project associations stay visible in the default group and sor
   assert.equal(items[0].id, 'old');
 });
 
-test('(21/12) an open project shows its three last conversations and that of the open tab; « Tout voir » shows the others, « Voir moins » folds them; a search shows all it finds', t => {
+test('a project shows its three last conversations and that of the open tab; « Voir les 3 autres » shows the others, « Réduire » folds them; a search shows all it finds', async t => {
   const items = [1, 2, 3, 4, 5, 6].map(n => ({ id: 'c' + n, title: 'Talk ' + n, projectId: 'project', updatedAt: '2026-11-0' + n })),
-    { state, ui, open, rows } = fixture(t, { conversationId: 'c6', historyItems: items });
-  let panel = open();
-  const names = () => rows(panel, 'is-talks').map(row => row.name),
-    more = () => walk(panel).find(element => /is-more/.test(element.className ?? '')),
-    button = () => find(more(), 'thread-row-pick');
+    { state, ui, open, shown, talks, press, search } = fixture(t, { conversationId: 'c6', historyItems: items });
+  open();
+  const names = () => talks().map(line => line.name),
+    more = () => shown().querySelector('.projets-ligne.autres button');
   assert.deepEqual(names(), ['Talk 6', 'Talk 5', 'Talk 4']);
-  assert.deepEqual([button().textContent, button().attributes['aria-expanded']], ['Tout voir', 'false']);
-  button().onclick();
+  assert.deepEqual([more().textContent, more().getAttribute('aria-expanded')], ['Voir les 3 autres', 'false']);
+  await press(more());
   assert.equal(names().length, 6);
-  assert.deepEqual([button().textContent, button().attributes['aria-expanded']], ['Voir moins', 'true']);
-  button().onclick();
+  // The keyboard goes to the first one it uncovers.
+  assert.equal(document.activeElement.closest('.projets-ligne').dataset.cle, 'c:c3');
+  assert.deepEqual([more().textContent, more().getAttribute('aria-expanded')], ['Réduire', 'true']);
+  await press(more());
   assert.equal(names().length, 3);
   // Closed, the choice is forgotten; the open conversation always there, at its place.
-  button().onclick();
+  await press(more());
   state.conversationId = 'c2';
   ui.render();
-  panel = open();
+  await attendre();
+  open();
   assert.deepEqual(names(), ['Talk 6', 'Talk 5', 'Talk 4', 'Talk 2']);
-  const field = walk(panel).find(element => element.className === 'thread-search-words');
-  field.value = 'talk';
-  field.oninput();
+  await search('talk');
   assert.equal(names().length, 6);
-  assert.equal(more(), undefined);
+  assert.equal(more(), null);
   // Four, one of them the open one beyond the three: nothing left to show, no button.
   state.historyItems = items.slice(1, 5);
-  field.value = '';
-  field.oninput();
-  assert.deepEqual([names().length, more()], [4, undefined]);
+  await search('');
+  assert.deepEqual([names().length, more()], [4, null]);
 });
-test('(21/12, décision 18) the conversations by their last activity; opening an older one keeps the order of the projects', t => {
+test('(21/12, décision 18) the conversations by their last activity; opening an older one keeps the order of the projects', async t => {
   const newer = { id: 'new', title: 'New', projectId: 'project', createdAt: '2026-11-08', updatedAt: '2026-11-08' },
     older = { id: 'old', title: 'Old', projectId: 'project', createdAt: '2026-11-07', updatedAt: '2026-11-07' };
-  const { ui, state, calls, open, rows } = fixture(t, { conversationId: newer.id, historyItems: [newer, older] });
-  const panel = open(),
-    projects = rows(panel, 'is-projects').map(row => row.name);
-  assert.deepEqual(
-    rows(panel, 'is-talks').map(row => row.name),
-    ['New', 'Old'],
-  );
-  rows(panel, 'is-talks')[1].pick.onclick();
+  const { ui, state, calls, open, projects, talks, press } = fixture(t, { conversationId: newer.id, historyItems: [newer, older] });
+  open();
+  const order = projects().map(line => line.name);
+  assert.deepEqual(talks().map(line => line.name), ['New', 'Old']);
+  await press(talks()[1].pick);
   assert.deepEqual(calls, [['open', 'old']]);
   state.conversationId = older.id;
   older.updatedAt = '2026-11-09';
   state.historyItems = [older, newer];
   ui.render();
-  const again = open();
-  assert.deepEqual(
-    rows(again, 'is-talks').map(row => [row.name, row.current]),
-    [
-      ['Old', true],
-      ['New', false],
-    ],
-  );
-  assert.deepEqual(
-    rows(again, 'is-projects').map(row => row.name),
-    projects,
-  );
+  await attendre();
+  open();
+  assert.deepEqual(talks().map(line => [line.name, line.current]), [['Old', true], ['New', false]]);
+  assert.deepEqual(projects().map(line => line.name), order);
 });
 
 test('a new unsaved conversation is first under its project and stays first after saving', t => {
   const past = { id: 'past', title: 'Past', projectId: 'project', createdAt: '2026-11-07', updatedAt: '2026-11-09' },
     other = { id: 'other', title: 'Other', projectId: 'inbox', createdAt: '2026-11-08', updatedAt: '2026-11-08' };
-  const { ui, state, open, rows } = fixture(t, { conversationId: null, historyItems: [past, other] });
-  const names = () => rows(open(), 'is-talks').map(row => row.name);
+  const { ui, state, open, talks } = fixture(t, { conversationId: null, historyItems: [past, other] });
+  const names = () => (open(), talks('A project').map(line => line.name));
   assert.deepEqual(names(), ['Current conversation', 'Past']);
   state.conversationId = 'created';
   state.historyItems.push({
@@ -446,40 +310,67 @@ test('a new unsaved conversation is first under its project and stays first afte
 });
 
 test('a conversation not begun is not listed: « Nouvelle conversation » is that one already', t => {
-  const { open, rows, $ } = fixture(t, { conversationId: null, historyItems: [] });
+  const { open, talks, projects, shown, $ } = fixture(t, { conversationId: null, historyItems: [] });
   $('conversation-title').textContent = 'Nouvelle conversation';
-  const panel = open();
-  assert.deepEqual(rows(panel, 'is-talks'), []);
-  // Its project is there, open, empty; « Aucune conversation » only when a search finds none.
-  const empty = find(panel, 'thread-empty');
+  open();
+  assert.deepEqual(talks(), []);
+  // Its project is there, empty; the default one, empty too, goes last. « Aucune conversation » only when a search finds none.
+  assert.deepEqual(projects().map(line => line.name), ['A project', 'Default project']);
+  const empty = shown().querySelector('.projets-vide');
   assert.deepEqual([empty.textContent, empty.hidden], ['Aucune conversation', true]);
 });
 
-test('the search of the panel finds only conversations, by their words, case and accents aside: their projects open, with them alone', t => {
+test('the search of the panel finds only conversations, by their words, case and accents aside: their projects, with them alone', async t => {
   const items = [
     { id: 'a', title: 'Renard sous la neige', projectId: 'project', createdAt: '2026-11-08' },
     { id: 'b', title: 'Été à la plage', projectId: 'project', createdAt: '2026-11-07' },
   ];
-  const { open, rows } = fixture(t, { conversationId: 'a', historyItems: items });
-  const panel = open(),
-    field = find(panel, 'thread-search-words');
-  assert.equal(field.placeholder, 'Chercher une conversation');
-  field.value = 'ete';
-  field.oninput();
-  assert.deepEqual(
-    [rows(panel, 'is-projects').map(row => row.name), rows(panel, 'is-talks').map(row => row.name)],
-    [['A project'], ['Été à la plage']],
-  );
-  field.value = ' PLAGE ';
-  field.oninput();
-  assert.deepEqual(rows(panel, 'is-talks').map(row => row.name), ['Été à la plage']);
+  const { open, shown, projects, talks, search } = fixture(t, { conversationId: 'a', historyItems: items });
+  open();
+  // The keyboard is in it as the panel opens.
+  assert.equal(document.activeElement, shown().querySelector('.champ input'));
+  assert.equal(document.activeElement.placeholder, 'Chercher une conversation');
+  await search('ete');
+  assert.deepEqual([projects().map(line => line.name), talks().map(line => line.name)], [['A project'], ['Été à la plage']]);
+  await search(' PLAGE ');
+  assert.deepEqual(talks().map(line => line.name), ['Été à la plage']);
   // The name of a project finds nothing: the search is for conversations.
-  field.value = 'project';
-  field.oninput();
-  assert.deepEqual(rows(panel, 'is-projects'), []);
-  field.value = 'chat';
-  field.oninput();
-  assert.equal(find(panel, 'thread-empty').hidden, false);
+  await search('project');
+  assert.deepEqual(projects(), []);
+  await search('chat');
+  assert.equal(shown().querySelector('.projets-vide').hidden, false);
+});
+
+test('a conversation says in the panel what its tab says: its sign, its last picture; the folder of a project beside its name', t => {
+  const { open, projects, talks } = fixture(t, {
+    projects: [{ id: 'inbox', name: 'Conversations' }, { id: 'project', name: 'A project', workspace: 'F:\\Projets\\site' }],
+    says: { past: { signe: 'a-vous', vignette: '/v.webp' } },
+  });
+  open();
+  const past = talks().find(line => line.name === 'Past').row;
+  assert.equal(past.querySelector('.signe').getAttribute('aria-label'), 'À vous');
+  assert.equal(past.querySelector('img').getAttribute('src'), '/v.webp');
+  assert.equal(talks().find(line => line.name === 'Current').row.querySelector('.signe, img'), null);
+  assert.equal(projects().find(line => line.name === 'A project').row.querySelector('.projets-chemin').textContent, 'F:\\Projets\\site');
+});
+
+test('the folders where the agent worked in no project: under the default one, « En faire un projet » makes one of its own', async t => {
+  const travaux = [
+      { folder: 'compteur', path: 'D:\\travaux\\compteur', about: 'Un compteur', project: null },
+      { folder: 'site', path: 'D:\\travaux\\site', about: '', project: null },
+      { folder: 'fait', path: 'D:\\travaux\\fait', about: '', project: 'project' },
+    ],
+    { open, shown, calls, press } = fixture(t, { works: { path: 'D:\\travaux', travaux } });
+  open();
+  await attendre();
+  const more = () => shown().querySelectorAll('.projets-ligne.autres button').at(-1),
+    folders = () => shown().querySelectorAll('.projets-ligne.travail');
+  // Folded; the one made a project is no longer there.
+  assert.deepEqual([more().textContent, folders().length], ['Voir ses 2 dossiers', 0]);
+  await press(more());
+  assert.deepEqual(folders().map(line => line.querySelector('.coupe').textContent), ['compteur', 'site']);
+  await press(leBouton(folders()[0], 'En faire un projet'));
+  assert.deepEqual(calls.filter(([route]) => route === 'agent/travaux/projet'), [['agent/travaux/projet', { folder: 'compteur' }]]);
 });
 
 test('the date of a conversation in the panel: minutes, hours, « hier », then the day', () => {
@@ -557,17 +448,18 @@ test('the Pellicule keeps the current messages and draft', async () => {
 });
 
 // With the Pellicule attached, the fil heads it (tests/library.mjs).
-test('(21/12) in the Archives the panel is the same: the conversation of the open tab lit, a click opens it', t => {
-  const { $, calls, open, rows } = fixture(t, {
+test('(21/12) in the Archives the panel is the same: the conversation of the open tab lit, a click opens it', async t => {
+  const { calls, open, talks, press } = fixture(t, {
     view: 'library',
     conversationId: null,
     historyItems: [],
     messages: [{ role: 'user', content: 'Unsaved' }],
     saveHistory: false,
   });
-  const [row] = rows(open(), 'is-talks');
-  assert.equal(row.current, true);
-  row.pick.onclick();
+  open();
+  const [line] = talks();
+  assert.equal(line.current, true);
+  await press(line.pick);
   assert.deepEqual(calls, [['open', null]]);
 });
 
@@ -578,8 +470,8 @@ test('the Pellicule on screen: the conversation unchanged, its tab says « Proje
     before = JSON.stringify(state.historyItems);
   state.view = 'library';
   ui.render();
-  assert.equal($('tab-open').title, `${$('thread-project-name').textContent} / ${$('conversation-title').textContent}`);
-  assert.match($('tab-open').title, / \/ /);
+  assert.equal(bulleDe({ projet: state.projectId }, $('conversation-title').textContent, state.projects), 'A project / Current conversation');
+  assert.equal($('thread-project-name').textContent, 'A project');
   assert.equal(JSON.stringify(state.historyItems), before);
   assert.equal(state.conversationId, 'current');
 });
@@ -807,32 +699,25 @@ test('failed library preparation keeps the chat visible and releases navigation 
   }
 });
 
-test('a project is renamed in its line with its pencil (Entrée keeps it, Échap leaves it) and deleted after the question of its bin', async t => {
-  const { $, calls, state, open, rows } = fixture(t);
-  const panel = open(),
-    project = () => rows(panel, 'is-projects').find(row => row.name === 'A project' || row.field);
-  project().tool('Renommer').onclick();
-  let field = project().field;
-  assert.equal(field.value, 'A project');
-  field.value = 'Autre nom';
-  field.onkeydown({ key: 'Escape', preventDefault() {}, stopPropagation() {} });
-  await new Promise(resolve => setTimeout(resolve, 0));
+test('a project is renamed in its line (Entrée keeps it, Échap leaves it) and deleted after its question', async t => {
+  const { $, calls, state, open, shown, projects, menu, asking, press, write } = fixture(t);
+  open();
+  const field = () => shown().querySelector('.s-ecrit input'),
+    project = name => projects().find(line => line.name === name);
+  assert.deepEqual(menu(project('A project')).choices, ['Renommer', 'Supprimer']);
+  project('A project').more.click();
+  await press(menu(project('A project')).choice('Renommer'));
+  assert.equal(field().value, 'A project');
+  await write(field(), 'Autre nom', 'Escape');
   assert.deepEqual(calls, []);
-  project().tool('Renommer').onclick();
-  field = project().field;
-  field.value = '  Alpha   2 ';
-  field.onkeydown({ key: 'Enter', preventDefault() {} });
-  await new Promise(resolve => setTimeout(resolve, 0));
+  await press(menu(project('A project')).choice('Renommer'));
+  await write(field(), '  Alpha   2 ');
   assert.deepEqual(calls, [['projects/save', { id: 'project', name: 'Alpha 2' }]]);
   assert.equal($('thread-project-name').textContent, 'Alpha 2');
-  // Its bin: the question in its line, then deleted; its conversations go to « Default project ».
-  rows(panel, 'is-projects')
-    .find(row => row.name === 'Alpha 2')
-    .tool('Supprimer')
-    .onclick();
-  const asking = walk(panel).find(element => element.className?.includes?.('is-asking'));
-  assert.equal(find(asking, 'thread-ask-words').textContent, 'Supprimer « Alpha 2 » ?');
-  await find(asking, 'thread-ask-go').onclick();
+  // The question in its line, then deleted; its conversations go to « Default project ».
+  await press(menu(project('Alpha 2')).choice('Supprimer'));
+  assert.match(asking().textContent, /^Supprimer « Alpha 2 » \?/);
+  await press(leBouton(asking(), 'Supprimer'));
   assert.deepEqual(calls.at(-1), ['projects/delete', { id: 'project', confirm: true }]);
   assert.deepEqual(
     state.projects.map(item => item.id),
@@ -843,23 +728,18 @@ test('a project is renamed in its line with its pencil (Entrée keeps it, Échap
 });
 
 test('a renamed project keeps its place; the panel lists the projects the newest first', async t => {
-  const { calls, state, open, rows } = fixture(t, {
+  const { calls, state, open, shown, projects, menu, press, write } = fixture(t, {
     projects: [
       { id: 'inbox', name: 'Conversations' },
       { id: 'project', name: 'Alpha' },
       { id: 'second', name: 'Bravo' },
       { id: 'third', name: 'Charlie' },
     ],
+    historyItems: [{ id: 'current', title: 'Current', projectId: 'inbox', updatedAt: '2026-11-08' }],
   });
-  const panel = open();
-  rows(panel, 'is-projects')
-    .find(row => row.name === 'Alpha')
-    .tool('Renommer')
-    .onclick();
-  const field = rows(panel, 'is-projects').find(row => row.field).field;
-  field.value = 'Alpha 2';
-  field.onkeydown({ key: 'Enter', preventDefault() {} });
-  await new Promise(resolve => setTimeout(resolve, 0));
+  open();
+  await press(menu(projects().find(line => line.name === 'Alpha')).choice('Renommer'));
+  await write(shown().querySelector('.s-ecrit input'), 'Alpha 2');
   assert.deepEqual(calls.at(-1), ['projects/save', { id: 'project', name: 'Alpha 2' }]);
   // The server renames it where it is: put last here, it went back to its place at the next launch.
   assert.deepEqual(
@@ -867,27 +747,21 @@ test('a renamed project keeps its place; the panel lists the projects the newest
     ['Conversations', 'Alpha 2', 'Bravo', 'Charlie'],
   );
   // Without takes, the newest made first.
-  assert.deepEqual(
-    rows(panel, 'is-projects').map(row => row.name),
-    ['Default project', 'Charlie', 'Bravo', 'Alpha 2'],
-  );
+  assert.deepEqual(projects().map(line => line.name), ['Default project', 'Charlie', 'Bravo', 'Alpha 2']);
 });
 
-test('« + Nouveau projet », fixed at the foot: its field and « Créer » in its place; the project made is in the list, open, empty, the page as it was', async t => {
-  const { calls, state, open, rows } = fixture(t);
-  const panel = open();
-  walk(panel)
-    .find(element => element.className === 'thread-new')
-    .onclick();
-  const foot = find(panel, 'thread-foot'),
-    field = walk(foot).find(element => element.className === 'thread-field');
-  assert.deepEqual([field.attributes['aria-label'], field.placeholder, find(foot, 'thread-make').textContent], ['Nom du projet', 'Nom du projet', 'Créer']);
-  field.value = 'A new idea';
-  field.onkeydown({ key: 'Enter', preventDefault() {} });
-  await new Promise(resolve => setTimeout(resolve, 0));
+test('« Nouveau projet », at the foot: its name in its place; the project made is in the list, empty, the page as it was', async t => {
+  const { calls, state, open, shown, projects, press, write } = fixture(t);
+  open();
+  const foot = shown().querySelector('.projets-pied');
+  await press(leBouton(foot, 'Nouveau projet'));
+  const field = foot.querySelector('input');
+  assert.deepEqual([field.getAttribute('aria-label'), field.placeholder, document.activeElement === field], ['Nom du projet', 'Nom du projet', true]);
+  await write(field, 'A new idea');
   assert.ok(state.projects.some(item => item.name === 'A new idea'));
   assert.deepEqual(calls, [['projects/save', { name: 'A new idea' }]]);
-  assert.equal(rows(panel, 'is-projects').find(row => row.name === 'A new idea')?.row.className.includes('is-open'), true);
+  assert.ok(projects().some(line => line.name === 'A new idea'));
+  assert.ok(leBouton(foot, 'Nouveau projet'), 'the button is back');
   assert.equal(state.projectId, 'project');
 });
 
@@ -963,8 +837,8 @@ test('a page of an older version reloads, its draft kept in its tab for the page
   assert.deepEqual(kept.messages, []);
 });
 
-test('any page opens while a work goes on (0.6.81): the places and the panel stay open; moving or deleting waits, and says why', t => {
-  const { ui, state, $, calls, open, rows, pop } = fixture(t, {
+test('any page opens while a work goes on (0.6.81): the places and the panel stay open; moving or deleting waits, and says why', async t => {
+  const { ui, state, $, calls, open, talks, menu, press, shown } = fixture(t, {
     generating: true,
     status: { toolJob: { id: 'job', state: 'generating' } },
     // (21/12) Moodix AI answers in it: its turn in the registry of turns (no work of the page any more).
@@ -979,23 +853,20 @@ test('any page opens while a work goes on (0.6.81): the places and the panel sta
   // Until 0.6.80 they were greyed, without a word, as long as Moodix worked.
   assert.deepEqual(places.map(place => place.disabled), [false, false, false, false]);
   // The panel opens; a conversation pressed opens it.
-  const past = () => rows(open(), 'is-talks').find(item => item.name === 'Past');
-  assert.equal(past().pick.disabled, false);
-  past().pick.onclick();
+  const past = () => (shown() || open(), talks().find(line => line.name === 'Past'));
+  await press(past().pick);
   assert.deepEqual(calls.at(-1), ['open', 'past']);
-  // Its bin waits for the end of the work, and says why under the pointer.
-  const bin = past().tool('Supprimer');
-  assert.equal(bin.disabled, true);
-  assert.match(bin.dataset.tip, /ne peut être ni déplacé ni supprimé : attendez sa fin\.$/);
-  // Its wheel renames it; its project stays, the line under the projects says why.
-  const wheel = past().tool('Renommer ou déplacer');
-  assert.equal(wheel.disabled, false);
-  wheel.onclick();
-  const box = pop(),
-    line = find(box, 'thread-pop-line');
-  assert.ok(walk(box).filter(element => element.attributes?.role === 'radio').every(choice => choice.disabled));
-  assert.equal(line.hidden, false);
-  assert.match(line.textContent, /ne peut être ni déplacé ni supprimé : attendez sa fin\.$/);
+  // Deleting it or moving it waits for the end of the work, and says why under the pointer; its name may change.
+  const choices = menu(past()),
+    held = name => [choices.choice(name).getAttribute('aria-disabled'), choices.choice(name).dataset.tip];
+  assert.equal(held('Renommer')[0], null);
+  for (const name of ['Supprimer', 'Default project']) {
+    assert.equal(held(name)[0], 'true');
+    assert.match(held(name)[1], /ne peut être ni déplacé ni supprimé : attendez sa fin\.$/);
+    choices.choice(name).click();
+  }
+  assert.deepEqual(calls.at(-1), ['open', 'past'], 'pressed, it does nothing');
+  await press(past().more);
   // While Moodix AI sets the Studio on screen (2 to 3 s, 0.6.19), the places wait for it, and say why.
   state.studio = { settingUp: () => true };
   ui.sync();
@@ -1022,9 +893,7 @@ test('any page opens while a work goes on (0.6.81): the places and the panel sta
   ui.sync();
   // The work over: the bin as before.
   Object.assign(state, { generating: false, status: {}, turns: new Map() });
-  find(box, 'thread-pop-cancel').onclick();
-  const after = past();
-  assert.equal(after.tool('Supprimer').disabled, false);
-  assert.equal(after.tool('Supprimer').dataset.tip, 'Supprimer');
+  const after = menu(past());
+  for (const name of ['Supprimer', 'Default project']) assert.equal(after.choice(name).getAttribute('aria-disabled'), null);
 });
 

@@ -10,7 +10,8 @@
  *
  * Ce que reçoit une situation (`a`) :
  *   js(code)               évalue dans la page, attend une promesse, rend sa valeur
- *   clic(sélecteur)        presse un élément visible ; `survol(sélecteur)` y mène la souris ; `touche('Escape')`
+ *   clic(sélecteur)        presse un élément visible (`clicDroit`, `clicMilieu`) ; `survol(sélecteur)` y mène la souris ;
+ *                          `tirer(sélecteur, vers)` le prend et le lâche sur un autre ; `touche('Escape')`
  *   attendre(code, ms)     attend que `code` soit vrai
  *   poster(chemin, corps)  une demande au serveur d'essai, avec la clé de la page ('/api/…')
  *   dire(tour, conversation, evenement)   un événement de la boucle, sur le fil (`/api/essai/fil`)
@@ -239,19 +240,33 @@ async function ouvrirOnglet(cible) {
         js(`(async () => { const { token } = await (await fetch('/api/bootstrap?brief=1')).json().catch(() => ({}));
           const r = await fetch(${JSON.stringify(chemin)}, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: ${JSON.stringify(JSON.stringify(corps ?? {}))} });
           if (!r.ok) throw new Error(${JSON.stringify(chemin)} + ' : ' + r.status + ' ' + (await r.text()).slice(0, 200)); return r.json().catch(() => null); })()`);
+      const presser = async (selecteur, button) => {
+        const ou = await milieu(selecteur);
+        await souris('mouseMoved', ou);
+        await souris('mousePressed', ou, { button, clickCount: 1 });
+        await souris('mouseReleased', ou, { button, clickCount: 1 });
+        await pause(350);
+      };
       return {
         adresse, js, attendre, pause, poster,
         dire: (tour, conversationId, evenement) => poster('/api/essai/fil', { tour, conversationId, evenement }),
         survol: async selecteur => souris('mouseMoved', await milieu(selecteur)),
-        clic: async selecteur => {
-          const ou = await milieu(selecteur);
-          await souris('mouseMoved', ou);
-          await souris('mousePressed', ou, { button: 'left', clickCount: 1 });
-          await souris('mouseReleased', ou, { button: 'left', clickCount: 1 });
-          await pause(350);
+        clic: selecteur => presser(selecteur, 'left'),
+        clicDroit: selecteur => presser(selecteur, 'right'),
+        clicMilieu: selecteur => presser(selecteur, 'middle'),
+        /** Prend un élément à la souris et le lâche sur un autre. */
+        tirer: async (selecteur, vers) => {
+          const de = await milieu(selecteur),
+            la = await milieu(vers);
+          await envoyer('Page.bringToFront');
+          await souris('mouseMoved', de);
+          await souris('mousePressed', de, { button: 'left', buttons: 1, clickCount: 1 });
+          for (let i = 1; i <= 12; i++) await souris('mouseMoved', { x: de.x + ((la.x - de.x) * i) / 12, y: de.y }, { button: 'left', buttons: 1 });
+          await souris('mouseReleased', la, { button: 'left', clickCount: 1 });
+          await pause(200);
         },
         touche: async touche => {
-          const code = { Tab: 9, Enter: 13, Escape: 27, ' ': 32, End: 35, Home: 36, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40 }[touche] ?? 0,
+          const code = { Backspace: 8, Tab: 9, Enter: 13, Escape: 27, ' ': 32, End: 35, Home: 36, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40 }[touche] ?? 0,
             texte = touche === 'Enter' ? '\r' : touche.length === 1 ? touche : undefined;
           for (const type of ['keyDown', 'keyUp'])
             await envoyer('Input.dispatchKeyEvent', { type: type === 'keyDown' && !texte ? 'rawKeyDown' : type, key: touche, code: touche, windowsVirtualKeyCode: code, ...(type === 'keyDown' && texte ? { text: texte } : {}) });

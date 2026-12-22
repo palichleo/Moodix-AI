@@ -1,4 +1,4 @@
-import { setupThreadPanel } from './thread-panel.mjs';
+import { poserProjets } from './fenetre/projets.mjs';
 
 /**
  * The name a project is shown with. The conversations outside any project are « Default project »
@@ -42,31 +42,13 @@ export function shortDate(iso, now = new Date()) {
     .replace(/\s+/g, ' ');
 }
 
-/** (0.6.937) What the takes of a project give its line, from those of its conversations (`/api/takes/conversations`). */
-export function projectTakes(conversations, takes) {
-  let count = 0,
-    newest = '',
-    cover = '';
-  for (const item of conversations) {
-    const own = takes.get(item.id);
-    if (!own) continue;
-    count += own.count;
-    if (own.thumbs[0] && own.last > newest) {
-      newest = own.last;
-      cover = own.thumbs[0];
-    }
-  }
-  return { count, newest, cover };
-}
+/** (0.6.937) The newest take of a project, among those of its conversations (`/api/takes/conversations`). */
+export const newestTake = (conversations, takes) => conversations.map(item => takes.get(item.id)?.last ?? '').reduce((a, b) => (b > a ? b : a), '');
 
 /**
- * The pastille « projet › conversation » of the bar and its panel (0.6.937, maquette « la barre du haut », 14/12):
- * one button at the left of the bar, in the Chat, the Studio and the Archives, that opens the panel of the projects and
- * the conversations (thread-panel.mjs). The picture of the project (its newest take; hatched for « Default project »), its
- * name in grey, ›, the conversation in ivory, ⌄; in the Archives, what their filters show (« Toutes les
- * conversations »). The panel lists the projects and their conversations with their takes; a conversation chosen opens
- * (in the Archives: is shown alone); it renames and moves a conversation (the numbers its takes would take said first,
- * 16/11), renames a project in place, deletes either after its question, makes a project or a conversation.
+ * What the page knows and does of its projects and its conversations, for the panel under the folder of the bar
+ * (fenetre/projets.mjs): their lists, rename, move (the numbers its takes would take said first, 16/11), delete, make.
+ * And the three recent conversations of the welcome.
  */
 export function setupProjectNavigation({
   $,
@@ -80,13 +62,12 @@ export function setupProjectNavigation({
   setTitle = () => {},
   onChange = () => {},
   onBusy = () => {},
-  // (21/12) The bar drawn again: its tabs follow the conversation of the page (barre-onglets.mjs).
+  // (21/12) The bar drawn again: its tabs follow the conversation of the page (fenetre/barre.mjs).
   onRender = () => {},
-  // (21/12) A new conversation in a project, in a new tab (barre-onglets.mjs) ; what comes out of a conversation, as in
-  // its tab.
+  // (21/12) A new conversation in a project, in a new tab (fenetre/barre.mjs); what a conversation says, as in its tab.
   newTab = () => {},
-  outOf = () => null,
-  // (21/12) A conversation moved, a project deleted: the tabs follow (barre-onglets.mjs).
+  says = () => ({ signe: '', vignette: '' }),
+  // (21/12) A conversation moved, a project deleted: the tabs follow (fenetre/barre.mjs).
   onMoved = () => {},
   onProjectGone = () => {},
   // Why a move or a deletion is refused now, said where it is refused (0.6.81).
@@ -190,8 +171,7 @@ export function setupProjectNavigation({
     })();
     await takesAsked;
     if (!changed) return;
-    paintPill();
-    panel.repaint();
+    panel.redessiner();
     // (21/12) The pictures of the tabs too.
     onRender();
   }
@@ -199,99 +179,99 @@ export function setupProjectNavigation({
   // ------------------------------------------------------------------------------------- the panel
   /** The projects of the panel: « Default project », then the one with the newest take first. */
   function panelProjects() {
-    const groups = projectGroups(projects(), entries()),
-      byId = new Map(groups.map(group => [group.id, { ...group, ...projectTakes(group.conversations, takes) }])),
-      others = [...byId.values()].filter(group => group.id !== 'inbox'),
-      dated = others.filter(group => group.newest),
-      empty = others.filter(group => !group.newest).reverse();
-    dated.sort((a, b) => b.newest.localeCompare(a.newest));
-    const inbox = byId.get('inbox');
-    const line = (group, kind) => ({
-      id: group.id,
-      kind,
-      name: group.name,
-      label: projectLabel(group),
-      // « Default project » is hatched, never a picture.
-      cover: kind === 'none' ? '' : group.cover || coverOf(group.conversations),
-    });
-    // (21/12, les onglets en haut) No « Tous les projets » any more: the default project first.
+    const groups = projectGroups(projects(), entries()).map(group => ({ ...group, newest: newestTake(group.conversations, takes) })),
+      others = groups.filter(group => group.id !== 'inbox');
+    const own = groups.filter(group => group.id === 'inbox'),
+      // Empty, it goes last: its « + » stays, not a bare name on top.
+      full = own[0]?.conversations.length || works.travaux.length;
     return [
-      ...(inbox ? [line(inbox, 'none')] : []),
-      ...[...dated, ...empty].map(group => line(group, 'project')),
-    ];
+      ...(full ? own : []),
+      ...others.filter(group => group.newest).sort((a, b) => b.newest.localeCompare(a.newest)),
+      ...others.filter(group => !group.newest).reverse(),
+      ...(full ? [] : own),
+    ].map(group => ({ id: group.id, nom: projectLabel(group), defaut: group.id === 'inbox', dossier: group.id === 'inbox' ? (works.travaux.length ? works.path : '') : group.workspace || '' }));
   }
-  /** Without the takes read: the cover of its conversation changed last (the picture of its newest take). */
-  const coverOf = conversations =>
-    [...conversations].filter(item => item.previewUrl).sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''))[0]?.previewUrl ?? '';
-  /** The conversations of a project (`all`: of every one, with the name of theirs), the newest first. */
+  /** The conversations of a project. */
   function panelTalks(project) {
-    const groups = projectGroups(projects(), entries()),
-      list =
-        project === 'all'
-          ? groups
-              .flatMap(group => group.conversations.map(item => ({ ...item, projectId: group.id, group })))
-              .sort((a, b) => (b.createdAt || b.updatedAt || '').localeCompare(a.createdAt || a.updatedAt || ''))
-          : (groups.find(group => group.id === project)?.conversations ?? []).map(item => ({ ...item, projectId: project, group: groups.find(group => group.id === project) }));
-    return list
+    return (projectGroups(projects(), entries()).find(group => group.id === project)?.conversations ?? [])
       .filter(item => !item.temporary || (item.title && item.title !== 'Nouvelle conversation' && item.title !== 'Nouveau chat'))
-      .map(item => {
-        const own = takes.get(item.id);
-        return {
-          id: item.id,
-          title: item.title,
-          projectId: item.projectId || 'inbox',
-          projectLabel: projectLabel(item.group),
-          // (21/12, décision 18) Its last activity: the intertitles of the panel (intertitres.mjs).
-          // (The one of the page, not saved yet: active now.)
-          when: item.updatedAt || item.createdAt || (item.temporary ? new Date().toISOString() : ''),
-          count: own ? own.count : takes.size ? 0 : null,
-          thumbs: own?.thumbs ?? (item.previewUrl ? [item.previewUrl] : []),
-          editable: !item.temporary && Boolean(state.saveHistory),
-          item,
-        };
-      });
+      .map(item => ({
+        id: item.id,
+        nom: item.title,
+        projet: project,
+        // (21/12, décision 18) Its last activity. (The one of the page, not saved yet: active now.)
+        quand: item.updatedAt || item.createdAt || (item.temporary ? new Date().toISOString() : ''),
+        tenue: Boolean(item.temporary) || !state.saveHistory,
+      }));
   }
-  const panel = setupThreadPanel({
-    node,
-    icon,
-    host: {
-      locked: () => Boolean(moving()),
-      held: () => (busy() ? HELD : ''),
-      say: text => notice(text),
-      opened: () => void readTakes({ now: true }),
-      projects: panelProjects,
-      conversations: panelTalks,
-      /** (21/12) The project of the open tab: open at first. */
-      openAtFirst: () => state.projectId || 'inbox',
-      // The conversation of the open tab, lit; a click opens one in its tab (or goes to it), from the Archives too.
-      talkOn: id => id === state.conversationId,
-      pickTalk: talk => {
-        if (moving()) return false;
-        openConversation(talk.id);
-        return true;
-      },
-      // Its « + »: a new conversation in that project, in a new tab.
-      newTalk: project => newTab(project),
-      out: id => outOf(id),
-      // A project made: in the list, open, empty (maquette des onglets, capture 07).
-      createProject: name => saveProject({ name }),
-      renameProject: (id, name) => saveProject({ id, name }),
-      removeProject: id => deleteProject(id),
-      removeTalk: talk => {
-        if (busy()) throw new Error(HELD);
-        return removeConversation(talk.item);
-      },
-      saveTalk: (talk, change) => saveConversation(talk.item, change),
-      previewMove: (talk, project) => previewTakes(talk.item, project),
+  const listed = id => state.historyItems.find(item => item.id === id);
+  /** The folders where the agent worked in no project (/api/agent/travaux), those not made a project yet. */
+  let works = { path: '', travaux: [] };
+  async function readWorks() {
+    try {
+      const { path = '', travaux = [] } = await (await api('agent/travaux')).json();
+      works = { path, travaux: travaux.filter(item => !item.project) };
+      panel.redessiner();
+    } catch {
+      // Without them, the panel shows no folder there.
+    }
+  }
+  /** The folder of each project, as it is now: it is chosen in the Chat, not here. */
+  async function readFolders() {
+    const known = state.projects;
+    try {
+      const { projects: now } = await (await api('projects')).json();
+      // (Changed meanwhile: this answer is older than what is shown.)
+      if (!Array.isArray(now) || state.projects !== known || JSON.stringify(now) === JSON.stringify(known)) return;
+      state.projects = now;
+      panel.redessiner();
+    } catch {
+      // Those known until then.
+    }
+  }
+  const panel = poserProjets({
+    tenu: () => Boolean(moving()),
+    refus: () => (busy() ? HELD : ''),
+    dire: text => notice(text),
+    montre: () => (void readTakes({ now: true }), void readWorks(), void readFolders()),
+    projets: panelProjects,
+    conversations: panelTalks,
+    travaux: () => works.travaux.map(item => ({ dossier: item.folder, dit: item.about || '', chemin: item.path })),
+    dit: id => {
+      const said = says(id);
+      return { ...said, vignette: said.vignette || listed(id)?.previewUrl || '' };
     },
+    // The conversation of the open tab, lit; a click opens one in its tab (or goes to it), from the Archives too.
+    ouverte: id => id === state.conversationId,
+    ouvrir: id => openConversation(id),
+    commencer: project => newTab(project),
+    creer: name => saveProject({ name }),
+    nommerProjet: (id, name) => saveProject({ id, name }),
+    supprimerProjet: id => deleteProject(id),
+    enProjet: async folder => {
+      const { project } = await work(async () => (await api('agent/travaux/projet', { folder })).json());
+      await Promise.all([refresh(), readWorks()]);
+      return project;
+    },
+    supprimer: id => {
+      if (busy()) throw new Error(HELD);
+      return removeConversation(listed(id));
+    },
+    nommer: rename,
+    deplacer: (id, project) => saveConversation(listed(id), { projectId: project }),
+    numeros: (id, project) => previewTakes(listed(id), project),
   });
+  function rename(id, title) {
+    const item = listed(id);
+    return item ? saveConversation(item, { title }) : Promise.resolve();
+  }
 
   /** A project made or renamed (projects/save). Renamed, it keeps its place, as on the server. */
   function saveProject({ id = null, name }) {
     return work(async () => {
       const { project } = await (await api('projects/save', { ...(id ? { id } : {}), name })).json();
       state.projects = state.projects.some(item => item.id === project.id)
-        ? state.projects.map(item => (item.id === project.id ? project : item))
+        ? state.projects.map(item => (item.id === project.id ? { ...item, ...project } : item))
         : state.projects.concat(project);
       render();
       onChange();
@@ -333,9 +313,9 @@ export function setupProjectNavigation({
       return '';
     }
   }
-  /** Its name and its project, as the small window of the panel leaves them. */
-  function saveConversation(item, { title, projectId }) {
-    // A work began since the window opened (0.6.81): the name is kept, not the move.
+  /** Its new name, its new project. */
+  function saveConversation(item, { title = item.title, projectId = item.projectId || 'inbox' }) {
+    // A work began since the menu opened (0.6.81): the name is kept, not the move.
     if (projectId !== (item.projectId || 'inbox') && busy()) throw new Error(HELD);
     return work(async () => {
       let saved = item;
@@ -361,19 +341,7 @@ export function setupProjectNavigation({
     });
   }
 
-  // ------------------------------------------------------------------------------------- the pastille
-  $('thread-pill').onclick = () => {
-    if (moving() && !panel.isOpen()) return;
-    panel.open($('thread-pill'));
-  };
-  /** (21/12) The tab of the conversation open: its bubble says « Projet / Conversation » (maquette des onglets). */
-  function paintPill() {
-    const tab = $('tab-open');
-    if (tab) tab.title = `${$('thread-project-name').textContent} / ${$('conversation-title').textContent}`;
-  }
-  // (Its name changes without the bar drawn again: a conversation named by Moodix AI, renamed.)
-  if (typeof MutationObserver === 'function' && $('conversation-title'))
-    new MutationObserver(paintPill).observe($('conversation-title'), { childList: true, characterData: true, subtree: true });
+  $('thread-pill').onclick = () => panel.ouvrir($('thread-pill'));
 
   /**
    * The recent conversations, at the foot of the welcome (direction-artistique.md): up to three of the project.
@@ -441,7 +409,7 @@ export function setupProjectNavigation({
     const now = (state.view || 'chat') + '|' + (state.conversationId || '');
     if (now !== seen) {
       seen = now;
-      panel.close();
+      panel.fermer();
     }
     renderResume();
     const name = projectLabel(currentProject());
@@ -451,8 +419,7 @@ export function setupProjectNavigation({
     $('atelier').hidden = state.view !== 'studio';
     document.body.dataset.view = state.view || 'chat';
     onRender();
-    paintPill();
-    panel.repaint();
+    panel.redessiner();
     void readTakes();
     sync();
   }
@@ -493,6 +460,7 @@ export function setupProjectNavigation({
     takesChanged: () => void readTakes({ now: true }),
     /** (21/12) The picture of the newest take of a conversation (its tab shows it), '' without one. */
     lastPicture: id => takes.get(id)?.thumbs?.[0] ?? '',
-    closePanel: () => panel.close(),
+    rename,
+    closePanel: () => panel.fermer(),
   };
 }

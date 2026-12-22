@@ -31,8 +31,9 @@ export function panneau({ nom, titre = '', parties = [], classe = '', role = 'di
 }
 
 // Un clic sur le bouton d'un panneau ouvert le ferme (un clic à côté du panneau), puis arrive au bouton : sans cela, il
-// se rouvrait aussitôt.
-const fermes = new WeakMap();
+// se rouvrait aussitôt. Fermé par la page (`fermer`), il peut se rouvrir tout de suite.
+const fermes = new WeakMap(),
+  parLaPage = new WeakSet();
 export const vientDeFermer = ancre => performance.now() - (fermes.get(ancre) ?? -Infinity) < 150;
 export const ouvertIci = element => element.isConnected && element.matches(':popover-open');
 
@@ -44,16 +45,20 @@ export function ouvrir(element, ancre, { aligne = 'start', ecart = 6, prefere = 
   element.addEventListener('beforetoggle', function suivi(evenement) {
     if (evenement.newState !== 'closed') return;
     element.removeEventListener('beforetoggle', suivi);
-    fermes.set(ancre, performance.now());
+    if (!parLaPage.delete(element)) fermes.set(ancre, performance.now());
     ancre.setAttribute('aria-expanded', 'false');
     // Une fois vraiment fermé : le clavier est alors revenu d'où il venait.
     if (ferme) queueMicrotask(ferme);
   });
   ancre.setAttribute('aria-expanded', 'true');
+  // Le navigateur rend le clavier à qui l'avait : au bouton, même ouvert sans la souris.
+  ancre.focus?.({ preventScroll: true });
   openPopup(element, ancre, { align: aligne, gap: ecart, prefer: prefere });
 }
 export function fermer(element) {
-  if (ouvertIci(element)) closePopup(element);
+  if (!ouvertIci(element)) return;
+  parLaPage.add(element);
+  closePopup(element);
 }
 export function basculer(element, ancre, options) {
   if (ouvertIci(element)) fermer(element);

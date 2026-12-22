@@ -61,8 +61,8 @@ import { quiDemande, zoneDAccord } from './accords.mjs';
 import { estUnSousAgent, registreDesSousAgents } from './sous-agents.mjs';
 import { vueSousAgent } from './vue-sous-agent.mjs';
 import { pastillesEnAttente, texteDe as texteEnAttente } from './arrivees.mjs';
-import { setupWindowBar } from './fenetre.mjs';
-import { setupTabs } from './barre-onglets.mjs';
+import { setupWindowBar } from './fenetre/fenetre.mjs';
+import { setupTabs } from './fenetre/barre.mjs';
 import { setupWorkspace } from './workspace.mjs';
 import { setupAutorisations } from './autorisations.mjs';
 import { setupPromptExamples } from './prompt-examples.mjs';
@@ -607,7 +607,7 @@ function persistConversation(conversationId = state.conversationId) {
     snapshot = talk.archiveSnapshot || { messages: talk.messages ?? [], incomplete: false };
   if (!state.saveHistory || state.disablingHistory || !snapshot.messages.length) return Promise.resolve(true);
   const projectId = talk.projectId || 'inbox';
-  // (21/12) Created here: the tab open is its own (barre-onglets.mjs).
+  // (21/12) Created here: the tab open is its own (fenetre/barre.mjs).
   if (!talk.conversationId && talk === state) state.createdHere = talk.conversationId = crypto.randomUUID();
   const id = (talk.conversationId ||= crypto.randomUUID());
   // Taken up by another tab (0.6.103: a save refused, or found so after a wait): nothing more of this
@@ -1019,7 +1019,8 @@ async function loadConversation(id, { behind = false } = {}) {
     state.loadingHistory = false;
     updateControls();
     contextMeter.schedule();
-    $('prompt').focus();
+    // (Not from a panel opened meanwhile: the projects.)
+    if (!document.activeElement?.closest?.('.panneau')) $('prompt').focus();
   }
 }
 
@@ -4364,7 +4365,7 @@ async function storeAttachments(images, conversationId) {
  * take made again. One at a time (`state.work`). The user may open any page meanwhile: its
  * conversation, left, is set aside (`state.asides`, (21/12) une par conversation) with its page alive, its
  * messages and its draft;
- * opened again, it comes back as it was; (21/12) its tab says the work meanwhile (onglets.mjs). What a
+ * opened again, it comes back as it was; (21/12) its tab says the work meanwhile (fenetre/onglets.mjs). What a
  * work writes goes to its own conversation, on screen or set aside, never to the one the user looks at.
  */
 /** Who holds the fields of conversation `id` now (conversationId, projectId, messages, archiveSnapshot…). */
@@ -5970,12 +5971,12 @@ const projectUI = setupProjectNavigation({
   onBusy: () => updateControls(),
   onRender: () => tabsUI?.sync(),
   newTab: project => tabsUI.nouvel(project),
-  outOf: id => tabsUI.sortieDe(id),
+  says: id => tabsUI.ditDe(id),
   onMoved: (id, project) => tabsUI.deplacee(id, project),
   onProjectGone: id => tabsUI.projetRetire(id),
 });
 /**
- * (21/12) What a tab asks of the page, its end said to the tabs (barre-onglets.mjs, montrer): once the page is there,
+ * (21/12) What a tab asks of the page, its end said to the tabs (fenetre/barre.mjs, montrer): once the page is there,
  * or stayed where it was (the settings kept open, a conversation that could not be left).
  */
 const inTab = act =>
@@ -5990,11 +5991,11 @@ const inTab = act =>
 tabsUI = setupTabs({
   $,
   state,
-  node,
   // In the face where one is (the Archives: the one before them, openInFace).
   ouvrir: id => inTab(() => openInFace(id)),
   // (« + » from the Archives: the Chat, the face of a new conversation, as the « + » of the Archives did.)
   commencer: (project, asked) => inTab(() => (asked && state.view === 'library' ? goHome(project) : openInFace(null, project))),
+  renommer: (id, name) => projectUI.rename(id, name).catch(error => notice(error.message)),
   // The open tab pressed in the Archives: back to it.
   revenir: () => backFromLibrary(),
   libre: () => !projectUI.held() && !state.loadingHistory && !state.studio?.settingUp?.(),
@@ -7596,7 +7597,7 @@ async function bobineFromArchives(records) {
   showBobine();
 }
 // (21/12, les onglets en haut) The place of the page, said at the press on the bar of the window: the Archives lit as
-// the tab open, the button Chat · Studio showing the face where one can go (moodix.css, .bar-face).
+// the tab open, the button Chat · Studio showing the face where one can go (fenetre.css, .barre-ou).
 // (21/12, Léo : « on doit pouvoir recliquer sur l'icône pour revenir là où on était avant ») In the Archives, the button
 // keeps the word it had, the other face than the one left (`data-left`), and the icon of the Archives, which says so,
 // goes back to that one.
@@ -7986,7 +7987,8 @@ async function newConversation(projectId = state.projectId || 'inbox', { behind 
     state.loadingHistory = false;
     updateControls();
     contextMeter.schedule();
-    $('prompt').focus();
+    // (Not from a panel opened meanwhile: the projects.)
+    if (!document.activeElement?.closest?.('.panneau')) $('prompt').focus();
   }
 }
 document.addEventListener('keydown', event => {
@@ -8396,7 +8398,7 @@ function takeOpened() {
   if (open) document.body.dataset.take = 'open';
   else delete document.body.dataset.take;
   // (21/12) The buttons of the window stay alive: Réduire, Agrandir, Fermer, and the bar that moves it.
-  for (const part of document.querySelectorAll('.workspace, #window-bar :is(.bar-icons, .bar-tabs, .bar-faces)')) part.inert = open;
+  for (const part of document.querySelectorAll('.workspace, #window-bar > :is(.barre-lieux, .onglets, .barre-vers)')) part.inert = open;
   if (!open && state.view === 'chat') void closeChat();
 }
 if (typeof MutationObserver === 'function') {
@@ -8688,7 +8690,7 @@ try {
     onRefus: () => (state.updating || state.closingApp ? Promise.resolve(false) : serverRestarted()),
   });
   state.fil.ecouter('etat', status => void refreshStatus(status));
-  // (21/12) The tabs: what Moodix AI does in each conversation, and its newest take (barre-onglets.mjs).
+  // (21/12) The tabs: what Moodix AI does in each conversation, and its newest take (fenetre/barre.mjs).
   state.fil.ecouter('etat', status => tabsUI.statut(status));
   tabsUI.suivre(state.fil, () => projectUI.takesChanged());
   tabsUI.statut(initial.status);

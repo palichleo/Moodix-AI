@@ -71,7 +71,7 @@ const BORD: f64 = 5.0;
 const TEINTEES: [&str; 4] = ["bar", "page", "splash", "panne"];
 /// Les vues posées dans le cadre : la page depuis le haut de la fenêtre, les deux autres sous la barre.
 const DESSOUS: [&str; 3] = ["page", "splash", "panne"];
-/// Ce que la page peut faire de la fenêtre, et rien d'autre : la barre qu'elle dessine (public/fenetre.mjs).
+/// Ce que la page peut faire de la fenêtre, et rien d'autre : la barre qu'elle dessine (public/fenetre/fenetre.mjs).
 const DROITS_DE_LA_PAGE: [&str; 5] = [
     "core:window:allow-minimize",
     "core:window:allow-toggle-maximize",

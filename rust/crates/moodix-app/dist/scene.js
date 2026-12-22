@@ -800,7 +800,7 @@
             court,
             fond,
             calques: 'page',
-            // La barre de la fenêtre, dessinée par la page au-dessus de la scène (public/fenetre.mjs).
+            // La barre de la fenêtre, dessinée par la page au-dessus de la scène (public/fenetre/fenetre.mjs).
             haut: o.barre,
             tuile: '/assets/tramage-64.png',
             police: '/fonts/JetBrainsMono-Variable.ttf',

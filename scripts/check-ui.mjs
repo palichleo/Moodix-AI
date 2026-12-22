@@ -1237,7 +1237,7 @@ try {
   async function reloaded() {
     await send('Page.reload');
     await wait(1000);
-    const ready = await until(() => js(`document.documentElement.dataset.ready === 'true' && !!document.querySelector('#bar-tabs .bar-tab.is-open')`).catch(() => false), 15000);
+    const ready = await until(() => js(`document.documentElement.dataset.ready === 'true' && !!document.querySelector('#bar-tabs .onglet.ouvert')`).catch(() => false), 15000);
     await wait(500);
     return ready === true;
   }
@@ -1820,38 +1820,33 @@ try {
   const view = name => () => js(`document.body.dataset.view === ${JSON.stringify(name)}`);
   const dialog = name => () => js(`[...document.querySelectorAll('dialog[open]')].map(d => d.id).includes(${JSON.stringify(name)})`);
   const noDialog = () => js(`!document.querySelector('dialog[open]')`);
-  // (21/12) The panel of the projects (thread-panel.mjs), one column: the folder opens it; a conversation (every project
-  // opened first: it is under the head of its own), a project opened, the « + » of a project.
-  const panelOpen = () => js(`!!document.querySelector('.thread-panel')`);
-  const panelClosed = () => js(`!document.querySelector('.thread-panel')`);
+  // (21/12) The panel of the projects (fenetre/projets.mjs), one column: the folder opens it; a conversation (« Voir les
+  // autres » of every project pressed first: three are shown), a project, the « + » of a project.
+  const panelOpen = () => js(`!!document.querySelector('.projets')`);
+  const panelClosed = () => js(`!document.querySelector('.projets')`);
   const openPanel = async () => (await panelOpen()) || ((await click('#thread-pill')) && (await until(panelOpen, 2000)) === true);
-  const pressIn = (column, test) =>
+  const pressIn = test =>
     js(`(() => {
-      const kind = ${JSON.stringify(column)} === 'is-projects' ? 'is-project' : 'is-talk';
-      if (kind === 'is-talk')
-        for (const head of document.querySelectorAll('.thread-panel .thread-row.is-project:not(.is-open) > .thread-head')) head.click();
-      // (21/12) And « Tout voir » of each: three conversations are shown first.
-      if (kind === 'is-talk')
-        for (const more of document.querySelectorAll('.thread-panel .is-more > .thread-row-pick[aria-expanded="false"]')) more.click();
-      const pick = [...document.querySelectorAll('.thread-panel .thread-row.' + kind + ' > .thread-row-pick')]
-        .find(item => (${test})((item.querySelector('.thread-row-talk') ?? item.querySelector('[class^="thread-row-name"]'))?.textContent.trim() ?? ''));
-      // A project already open stays open.
-      if (pick && !(kind === 'is-project' && pick.parentElement.classList.contains('is-open'))) pick.click();
+      for (;;) {
+        const more = document.querySelector('.projets .autres > button[aria-expanded="false"]');
+        if (!more) break;
+        more.click();
+      }
+      const pick = [...document.querySelectorAll('.projets-ligne.une > .projets-corps')].find(item => (${test})(item.querySelector('.coupe')?.textContent.trim() ?? ''));
+      pick?.click();
       return Boolean(pick);
     })()`);
   /** A conversation of the project shown, by words of its name: it opens, the panel closes. */
-  const talkInPanel = async words => (await openPanel()) && pressIn('is-talks', `name => name.includes(${JSON.stringify(words)})`);
-  /** A project by the start of its name: open, its conversations under it, the panel open. */
-  const projectInPanel = async name => (await openPanel()) && pressIn('is-projects', `shown => shown.startsWith(${JSON.stringify(name)})`);
+  const talkInPanel = async words => (await openPanel()) && pressIn(`name => name.includes(${JSON.stringify(words)})`);
   /** (21/12) A new conversation in the project of the open tab: the « + » of the tabs (its empty tab, if it has one). */
   const newTalk = () => click('#tab-new');
   /** The « + » of a project, by the start of its name: a new conversation in it, in a new tab, the panel closed. */
   const newTalkIn = async name =>
     (await openPanel()) &&
     js(`(() => {
-      const head = [...document.querySelectorAll('.thread-panel .thread-row.is-project')]
-        .find(row => row.querySelector('.thread-row-name')?.textContent.trim().startsWith(${JSON.stringify(name)}));
-      head?.querySelector('.thread-add')?.click();
+      const head = [...document.querySelectorAll('.projets-ligne.projet')]
+        .find(row => row.querySelector('.coupe')?.textContent.trim().startsWith(${JSON.stringify(name)}));
+      head?.querySelector('.projets-plus')?.click();
       return Boolean(head);
     })()`);
   /** A key as a person presses it (its character too: a button takes Espace from it). */
@@ -1906,13 +1901,13 @@ try {
       () => true,
       asked(`(() => {
         const bar = document.getElementById('window-bar').getBoundingClientRect(),
-          buttons = [...document.querySelectorAll('#window-bar .window-button')].map(b => b.getBoundingClientRect()),
+          buttons = [...document.querySelectorAll('.barre-fenetre > button')].map(b => b.getBoundingClientRect()),
           hosts = [...document.querySelectorAll('body ~ moodix-scene')].map(h => h.getBoundingClientRect());
         return bar.top === 0 && bar.height === 40 && bar.width === innerWidth && buttons.length === 3 &&
           buttons.every(b => b.width === 46 && b.height === 40 && b.top === 0) &&
           buttons[2].right === innerWidth && hosts.length === 2 &&
           hosts.every(h => h.top === 40 && h.height === innerHeight - 40) &&
-          document.querySelector('#window-bar svg[data-forme="reduire"] path') !== null;
+          document.querySelector('#window-minimize use[href="#k-min"]')?.getBoundingClientRect().width > 0;
       })()`),
       { within: 4000 },
     );
@@ -1924,7 +1919,7 @@ try {
         const ready = (document.documentElement.dataset.pret || '').split(' ');
         return ['barre', 'capsule', 'fil', 'saisie'].every(piece => ready.includes(piece)) &&
           document.title.includes(' · utilisable') && performance.getEntriesByName('moodix:utilisable').length === 1 &&
-          ${shown('.bar-icons')} && ${shown('.bar-faces')} && ${shown('#top')} && ${shown('.bar-tabs')} && ${shown('.composer-region')};
+          ${shown('.barre-lieux')} && ${shown('.barre-vers')} && ${shown('#top')} && ${shown('.onglets')} && ${shown('.composer-region')};
       })()`),
       { within: 8000 },
     );
@@ -1999,7 +1994,7 @@ try {
       'démarrage : dans un navigateur, rien n’attend',
       () => send('Page.reload').then(() => wait(100)),
       asked(`document.documentElement.dataset.ready === 'true' && !document.documentElement.dataset.scene &&
-        !document.querySelector('moodix-scene') && ${shown('.bar-icons')} && ${shown('.composer-region')}`),
+        !document.querySelector('moodix-scene') && ${shown('.barre-lieux')} && ${shown('.composer-region')}`),
       { within: 8000 },
     );
   }
@@ -2021,7 +2016,7 @@ try {
         for (let press = 0; press < 40; press++) {
           const seen = JSON.parse(await js(`JSON.stringify((() => {
             const at = document.activeElement, style = at ? getComputedStyle(at) : null;
-            return { id: at?.id || at?.className || '', in: Boolean(at?.closest('#window-bar, #top')),
+            return { id: at?.matches('.onglet.ouvert > .onglet-corps') ? 'tab-open' : at?.id || at?.className || '', in: Boolean(at?.closest('#window-bar, #top')),
               outline: style ? style.outlineStyle + ' ' + style.outlineWidth + ' ' + style.outlineColor : '',
               named: Boolean(at?.getAttribute('aria-label') || at?.textContent.trim()),
               tip: Boolean(at?.dataset.tip || at?.title || at?.textContent.trim()) };
@@ -2038,8 +2033,8 @@ try {
           if (!reached.has(id)) wrong.push(`${id} pas atteint au Tab`);
         // The panel of the projects: its buttons without words named too.
         await click('#thread-pill');
-        await until(() => js(`!!document.querySelector('.thread-panel')`), 2000);
-        const bare = await js(`[...document.querySelectorAll('.thread-panel button')].filter(b => !b.textContent.trim() && !(b.getAttribute('aria-label') && (b.dataset.tip || b.title))).length`);
+        await until(panelOpen, 2000);
+        const bare = await js(`[...document.querySelectorAll('.projets button')].filter(b => !b.textContent.trim() && !(b.getAttribute('aria-label') && (b.dataset.tip || b.title))).length`);
         if (bare) wrong.push(bare + ' bouton(s) du panneau sans nom ou sans bulle');
         await key('Escape', 'Escape', 27);
         for (const what of [...new Set(wrong)]) problems.push([step, 'état', what]);
@@ -2305,7 +2300,7 @@ try {
           bloc(
             'travaille',
             'Travaille',
-            `voir('pas de cercle qui tourne (' + avant.animationName + ')', avant.animationName === 'bar-tab-turn' && avant.display !== 'none');
+            `voir('pas de cercle qui tourne (' + avant.animationName + ')', avant.animationName === 'un-tour' && avant.display !== 'none');
             voir('nom pas en blanc (' + couleur + ')', couleur === 'rgb(236, 235, 232)');`,
           ),
         ),
@@ -2741,7 +2736,7 @@ try {
           reload = async () => {
             await send('Page.reload');
             await wait(300);
-            return until(() => js(`document.documentElement.dataset.ready === 'true' && !!document.querySelector('#bar-tabs .bar-tab.is-open')`), 15000);
+            return until(() => js(`document.documentElement.dataset.ready === 'true' && !!document.querySelector('#bar-tabs .onglet.ouvert')`), 15000);
           };
         for (const count of [1, 3, 8, 17, 40]) {
           await js(`localStorage.setItem('moodix.onglets.ouverts', JSON.stringify({
@@ -2756,11 +2751,11 @@ try {
             await wait(250);
             const seen = await js(`(() => {
               const box = element => element.getBoundingClientRect(),
-                tabs = [...document.querySelectorAll('#bar-tabs .bar-tab')].map(box),
-                row = document.querySelector('#bar-tabs .bar-tabs-row'), r = box(row),
+                tabs = [...document.querySelectorAll('#bar-tabs .onglet')].map(box),
+                row = document.querySelector('#bar-tabs .onglets-rangee'), r = box(row),
                 plus = box(document.getElementById('tab-new')),
-                face = [...document.querySelectorAll('.bar-face')].find(b => b.getClientRects().length),
-                open = box(document.querySelector('#bar-tabs .bar-tab.is-open')),
+                face = [...document.querySelectorAll('.barre-ou')].find(b => b.getClientRects().length),
+                open = box(document.querySelector('#bar-tabs .onglet.ouvert')),
                 fits = (210 + 2) * tabs.length <= box(document.getElementById('bar-tabs')).width - 34;
               const wrong = [];
               if (tabs.some(t => t.width < 111.5 || t.width > 210.5)) wrong.push('des onglets hors de 112 à 210 px');
@@ -2769,7 +2764,7 @@ try {
               if (face && Math.max(...tabs.map(t => t.right), r.right) > box(face).left - 12 + 0.5 && row.scrollWidth <= row.clientWidth)
                 wrong.push('les onglets touchent Chat · Studio');
               const fade = row.scrollWidth > row.clientWidth + 1;
-              if (fade !== row.classList.contains('is-overflowing') || (fade && getComputedStyle(row).maskImage === 'none'))
+              if (fade !== row.classList.contains('deborde') || (fade && getComputedStyle(row).maskImage === 'none'))
                 wrong.push('le fondu ne suit pas le défilement');
               if (open.left < r.left - 0.5 || open.right > r.right - (fade ? 28 : 0) + 0.5) wrong.push('l’onglet ouvert n’est pas visible');
               if (document.documentElement.scrollWidth > innerWidth + 1) wrong.push('la page défile de côté');
@@ -4737,36 +4732,40 @@ try {
     );
     // (21/12, les onglets en haut) The panel of the projects over the Archives: the same as elsewhere (they are no longer
     // chosen there: PROJETS of the filters). Under the folder, on the left edge of its case, 4 px under the bar, 420 px
-    // wide; the default project first, without tools; the project of the open tab open, its conversations « Projet /
-    // Conversation » under intertitles; « + Nouveau projet » at the foot; the search for conversations.
+    // wide; the default project first, neither renamed nor deleted; « / » before each conversation, three of them, then
+    // « Voir les autres »; « Nouveau projet » at the foot; the search for conversations, the keyboard in it.
     await run(
       'Archives : le panneau des projets, sous le dossier, une colonne, le projet par défaut en tête',
       () => openPanel(),
       async () => {
         const seen = JSON.parse(
-          await js(`(() => {
-            const box = document.querySelector('.thread-panel');
+          await js(`(async () => {
+            const box = document.querySelector('.projets');
             if (!box) return 'null';
+            // (Once it has arrived: it slides a few pixels.)
+            await Promise.all(box.getAnimations().map(one => one.finished.catch(() => {})));
             const at = box.getBoundingClientRect(), opener = document.getElementById('thread-pill').getBoundingClientRect(),
               bar = document.getElementById('window-bar').getBoundingClientRect(),
-              heads = [...box.querySelectorAll('.thread-list > .thread-row.is-project')],
-              talks = [...box.querySelectorAll('.thread-list > .thread-row.is-talk')];
+              heads = [...box.querySelectorAll('.projets-ligne.projet')],
+              talks = [...box.querySelectorAll('.projets-ligne.une')];
             return JSON.stringify({
-              under: Math.abs(at.top - bar.bottom - 4) < 1 && Math.abs(at.left - opener.left) <= 1 && Math.round(at.width) === 420 &&
-                at.height <= 440.5 && at.bottom <= innerHeight,
-              first: heads[0]?.dataset.key,
-              bare: !heads[0]?.querySelector('[aria-label="Renommer"], [aria-label="Supprimer"]') && !!heads[0]?.querySelector('.thread-add'),
-              open: heads.filter(head => head.classList.contains('is-open')).length,
-              said: talks.every(row => row.querySelector('.thread-row-project')?.textContent && row.querySelector('.thread-row-slash')?.textContent === '/'),
-              groups: box.querySelectorAll('.thread-group').length,
-              search: box.querySelector('.thread-search-words')?.placeholder,
-              foot: box.querySelector('.thread-foot .thread-new')?.textContent.trim(),
+              under: Math.abs(at.top - bar.bottom - 4) <= 1 && Math.abs(at.left - opener.left) <= 1 && Math.round(at.width) === 420 &&
+                at.bottom <= innerHeight - 8,
+              first: heads[0]?.dataset.cle,
+              bare: !heads[0]?.querySelector('.projets-gestes') && !!heads[0]?.querySelector('.projets-plus'),
+              named: heads.slice(1).every(head => head.querySelector('.projets-gestes')),
+              talks: talks.length,
+              said: talks.every(row => row.querySelector('.projets-dans')?.textContent === '/' && row.querySelector('.coupe')?.textContent),
+              three: [...box.querySelectorAll('.projets-groupe')].every(group => group.querySelectorAll('.une').length <= 4),
+              search: box.querySelector('.champ input')?.placeholder,
+              keyboard: document.activeElement === box.querySelector('.champ input'),
+              foot: box.querySelector('.projets-nouveau')?.textContent.trim(),
             });
           })()`),
         );
         if (!seen) return false;
-        const fine = seen.under && seen.first === 'p:inbox' && seen.bare && seen.open >= 1 && seen.said &&
-          (seen.groups > 0) === (seen.said && seen.open > 0) && seen.search === 'Chercher une conversation' && seen.foot === 'Nouveau projet';
+        const fine = seen.under && seen.first === 'p:inbox' && seen.bare && seen.named && seen.talks > 0 && seen.said && seen.three &&
+          seen.search === 'Chercher une conversation' && seen.keyboard && seen.foot === 'Nouveau projet';
         if (!fine) problems.push([step, 'état', JSON.stringify(seen)]);
         await key('Escape', 'Escape', 27);
         return fine;
@@ -4812,7 +4811,7 @@ try {
       async () => {
         await openPanel();
         await key('Escape', 'Escape', 27);
-        const shut = await js(`!document.querySelector('.thread-panel') && document.activeElement?.id === 'thread-pill'`);
+        const shut = await js(`!document.querySelector('.projets') && document.activeElement?.id === 'thread-pill'`);
         return shut && click('#library-reset');
       },
       async () => {
@@ -7337,37 +7336,36 @@ try {
     ];
     const viewport = (width, height) =>
       send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
-    // (21/12, maquette des onglets, étape 1) The bar of the window, drawn by the page, 40 px at the top: the three
-    // icons in cases of 32 × 30, 2 px apart, the first 12 px from the edge and 12 px before the tabs (16 px icons:
-    // 22 px of ink-free space everywhere, measured on the drawing); the button Chat · Studio 12 px after the tabs,
-    // 8 px before the buttons of the window (10 more: their own margin), 8 px from the edge in a browser; the face where
-    // one can go only. Moodix AI (its capsule, until the ball of step 4) at the bottom right, 20 px from the edges, in the
-    // Studio and the Archives; hidden in the Chat. The same in the Studio and the Archives, to the pixel.
+    // (21/12, maquette) The bar of the window, drawn by the page, 40 px at the top: the three icons (18 px) in cases of
+    // 32 × 30, 2 px apart, the first 12 px from the edge and 8 px before the tabs; the button Chat · Studio 12 px after the
+    // tabs, 10 px before the buttons of the window, or before the edge in a browser; the face where one can go only.
+    // Moodix AI (its capsule, until the ball of step 4) at the bottom right, 20 px from the edges, in the Studio and the
+    // Archives; hidden in the Chat. The same in the Studio and the Archives, to the pixel.
     const CORNER = `(() => {
       const box = element => element.getBoundingClientRect(),
         bar = box(document.getElementById('window-bar')),
-        icons = [...document.querySelectorAll('.bar-icons > .bar-icon')],
+        icons = [...document.querySelectorAll('.barre-lieux > .bouton-icone')],
         cases = icons.map(box), inks = icons.map(icon => box(icon.querySelector('svg'))),
-        tabs = box(document.querySelector('.bar-tabs')),
-        faces = [...document.querySelectorAll('.bar-face')].filter(face => face.getClientRects().length),
-        controls = document.querySelector('.window-controls'),
+        tabs = box(document.getElementById('bar-tabs')),
+        faces = [...document.querySelectorAll('.barre-ou')].filter(face => face.getClientRects().length),
+        controls = document.querySelector('.barre-fenetre'),
         corner = document.querySelector('#top-agent .conv-corner'), k = corner && box(corner),
         pill = document.querySelector('#top-agent .conv-corner > .conv-pill#agent-open');
       let wrong = '';
       if (bar.top !== 0 || bar.height !== 40 || Math.abs(bar.width - innerWidth) > 0.5) wrong = 'la barre n’est pas en haut, sur 40 px';
-      else if (icons.map(icon => icon.id).join() !== 'settings-open,library-open,thread-pill')
-        wrong = 'les icônes ne sont pas dans l’ordre Paramètres, Archives, dossier';
+      else if (icons.map(icon => icon.id).join() !== 'settings-open,thread-pill,library-open')
+        wrong = 'les icônes ne sont pas dans l’ordre Paramètres, dossier, Archives';
       else if (cases.length !== 3 || cases.some(c => c.width !== 32 || c.height !== 30 || Math.abs(c.top + 15 - 20) > 0.5))
         wrong = 'les trois icônes ne sont pas dans des cases de 32 × 30';
       else if (cases[0].left !== 12 || cases[1].left - cases[0].right !== 2 || cases[2].left - cases[1].right !== 2)
         wrong = 'les cases ne sont pas à 12 px du bord et à 2 px l’une de l’autre';
-      else if (inks.some((ink, i) => ink.width !== 16 || ink.height !== 16 || ink.left - cases[i].left !== 8))
-        wrong = 'les icônes ne font pas 16 px au milieu de leur case';
-      else if (tabs.left - cases[2].right !== 12) wrong = 'les onglets ne sont pas à 12 px du dossier';
+      else if (inks.some((ink, i) => ink.width !== 18 || ink.height !== 18 || ink.left - cases[i].left !== 7))
+        wrong = 'les icônes ne font pas 18 px au milieu de leur case';
+      else if (tabs.left - cases[2].right !== 8) wrong = 'les onglets ne sont pas à 8 px des Archives';
       else if (faces.length !== 1) wrong = faces.length + ' faces montrées au lieu d’une';
-      else if (Math.abs(box(faces[0]).height - 30) > 0.5 || box(faces[0]).left - tabs.right !== 12)
+      else if (Math.abs(box(faces[0]).height - 34) > 0.5 || box(faces[0]).left - tabs.right !== 12)
         wrong = 'Chat · Studio n’est pas à 12 px des onglets';
-      else if (controls?.getClientRects().length ? box(controls).left - box(faces[0]).right !== 18 : innerWidth - box(faces[0]).right !== 8)
+      else if (controls?.getClientRects().length ? box(controls).left - box(faces[0]).right !== 10 : innerWidth - box(faces[0]).right !== 10)
         wrong = 'Chat · Studio n’est pas à sa place à droite';
       else if (!pill || !k || Math.round(k.width) !== 54 || Math.round(k.height) !== 54 || getComputedStyle(pill).borderTopLeftRadius !== '50%')
         wrong = 'Moodix AI n’est pas la boule de 54 px';
@@ -7408,7 +7406,7 @@ try {
         await js(`(() => { const bar = window.__barre = { low: 1, on: true };
           (function seen() {
             if (!bar.on) return;
-            for (const part of document.querySelectorAll('.bar-icons, .bar-tabs, .bar-faces')) bar.low = Math.min(bar.low, Number(getComputedStyle(part).opacity));
+            for (const part of document.querySelectorAll('.barre-lieux, .onglets, .barre-vers')) bar.low = Math.min(bar.low, Number(getComputedStyle(part).opacity));
             requestAnimationFrame(seen);
           })(); })()`);
         // In a browser, then in the window of Moodix; at the sizes of the screens and of his window.
@@ -7480,13 +7478,13 @@ try {
         // the pictures of the tabs hidden, a clip's is its film.)
         await send('Animation.enable');
         await send('Animation.setPlaybackRate', { playbackRate: 0 });
-        await js(`(() => { for (const out of document.querySelectorAll('#bar-tabs .bar-tab-out')) out.style.visibility = 'hidden'; return true; })()`);
+        await js(`(() => { for (const out of document.querySelectorAll('#bar-tabs .onglet-dit')) out.style.visibility = 'hidden'; return true; })()`);
         for (const scale of [1, 1.25, 1.5])
           for (const [width, height] of [[1158, 675], [1280, 720], [1912, 1020]]) {
             await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: false });
             const where = `${width} × ${height} à ${Math.round(scale * 100)} %`;
             await frame(false);
-            const before = await js(`Math.floor(document.querySelector('#window-bar .window-controls').getBoundingClientRect().left)`);
+            const before = await js(`Math.floor(document.querySelector('.barre-fenetre').getBoundingClientRect().left)`);
             let same = false,
               under = false,
               pair = [];
@@ -7514,7 +7512,7 @@ try {
         await send('Animation.setPlaybackRate', { playbackRate: 1 });
         await send('Animation.disable');
         await js(`(() => { const root = document.documentElement;
-          for (const out of document.querySelectorAll('#bar-tabs .bar-tab-out')) out.style.visibility = '';
+          for (const out of document.querySelectorAll('#bar-tabs .onglet-dit')) out.style.visibility = '';
           if (${JSON.stringify(framed)}) root.dataset.fenetre = ${JSON.stringify(framed)}; else delete root.dataset.fenetre; return true; })()`);
         await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
         for (const what of wrong) problems.push([step, 'état', what]);
@@ -7525,15 +7523,15 @@ try {
     // the end, open at once, in the face where one is; a click on another tab brings its conversation back; × closes a
     // tab. Never a second empty tab for one project. (The rest of the rules: tests/onglets.mjs.) The page left as it was.
     const TABS = `(() => {
-      const tabs = [...document.querySelectorAll('#bar-tabs .bar-tab')];
-      return { count: tabs.length, open: tabs.findIndex(tab => tab.classList.contains('is-open')),
-        names: tabs.map(tab => tab.querySelector('.bar-tab-name')?.textContent || ''),
+      const tabs = [...document.querySelectorAll('#bar-tabs .onglet')];
+      return { count: tabs.length, open: tabs.findIndex(tab => tab.classList.contains('ouvert')),
+        names: tabs.map(tab => tab.querySelector('.coupe')?.textContent || ''),
         title: document.getElementById('conversation-title').textContent, view: document.body.dataset.view,
         // The name of the open tab, seen in it (the name the page keeps).
-        shown: (() => { const name = document.querySelector('#tab-open > .bar-tab-name'); return name?.getClientRects().length ? name.textContent : ''; })(),
+        shown: (() => { const name = document.querySelector('.onglet.ouvert .coupe'); return name?.getClientRects().length ? name.textContent : ''; })(),
         plus: document.getElementById('tab-new')?.getAttribute('aria-label') || '',
         tip: (() => { const plus = document.getElementById('tab-new'); return plus?.dataset.tip || plus?.title || ''; })(),
-        bubble: (() => { const open = document.getElementById('tab-open'); return open?.dataset.tip || open?.title || ''; })(),
+        bubble: (() => { const open = document.querySelector('.onglet.ouvert > .onglet-corps'); return open?.dataset.tip || open?.title || ''; })(),
         conversation: window.moodixState?.conversationId ?? null };
     })()`;
     await run(
@@ -7558,12 +7556,12 @@ try {
           await wait(400);
           if ((await js(TABS)).count !== added.count) wrong.push('« + » une seconde fois a ouvert un autre onglet vide');
           // Back to the tab before (its conversation, whole); then the new one closed by its ×: the page as it was.
-          await tap(`#bar-tabs .bar-tab:nth-child(${before.open + 1}) .bar-tab-main`);
+          await tap(`#bar-tabs .onglet:nth-child(${before.open + 1}) .onglet-corps`);
           const back = await until(() => js(`(() => { const seen = ${TABS};
             return seen.open === ${before.open} && seen.view === 'studio' && seen.title === ${JSON.stringify(before.title)} ? seen : false; })()`), 6000);
           if (!back) wrong.push(`un clic sur l’onglet d’avant n’a pas rouvert « ${before.title} » dans le Studio`);
           await until(() => js(`!document.querySelector('#bar-tabs button:disabled')`), 4000);
-          await js(`[...document.querySelectorAll('#bar-tabs .bar-tab')].at(-1).querySelector('.bar-tab-close').click()`);
+          await js(`[...document.querySelectorAll('#bar-tabs .onglet')].at(-1).querySelector('.onglet-x').click()`);
           const closed = await until(() => js(`(() => { const seen = ${TABS};
             return seen.count === ${before.count} && seen.open === ${before.open} && seen.title === ${JSON.stringify(before.title)} ? seen : false; })()`), 4000);
           if (!closed) wrong.push('× sur l’onglet neuf ne l’a pas fermé sans toucher à l’onglet ouvert');
@@ -7586,7 +7584,7 @@ try {
             await tap('#library-open');
             if (!(await arrived('library'))) return wrong.push(`les Archives ne s’ouvrent pas depuis le ${names[face]}`);
             const said = await js(`(() => { const icon = document.getElementById('library-open');
-              return { word: [...document.querySelectorAll('.bar-face')].filter(f => f.getClientRects().length).map(f => f.textContent.trim()).join(),
+              return { word: [...document.querySelectorAll('.barre-ou')].filter(f => f.getClientRects().length).map(f => f.textContent.trim()).join(),
                 tip: icon.dataset.tip || icon.title }; })()`),
               other = face === 'chat' ? 'Studio' : 'Chat';
             if (said.word !== other || said.tip !== 'Revenir au ' + names[face])
@@ -7601,15 +7599,15 @@ try {
         await leave('studio');
         await reach('#library-open', 'studio', 'l’icône des Archives, venu du Studio,');
         await leave('studio');
-        await reach('.bar-face#chat-open', 'chat', 'le bouton « Chat » des Archives');
+        await reach('.barre-ou#chat-open', 'chat', 'le bouton « Chat » des Archives');
         await leave('chat');
         await reach('#library-open', 'chat', 'l’icône des Archives, venu du Chat,');
         await leave('chat');
-        await reach('#tab-open', 'chat', 'l’onglet ouvert, venu du Chat,');
+        await reach('.onglet.ouvert > .onglet-corps', 'chat', 'l’onglet ouvert, venu du Chat,');
         await leave('chat');
         await reach('#studio-open', 'studio', 'le bouton « Studio » des Archives');
         await leave('studio');
-        await reach('#tab-open', 'studio', 'l’onglet ouvert, venu du Studio,');
+        await reach('.onglet.ouvert > .onglet-corps', 'studio', 'l’onglet ouvert, venu du Studio,');
         const tip = await js(`(() => { const icon = document.getElementById('library-open'); return icon.dataset.tip || icon.title; })()`);
         if (tip !== 'Archives') wrong.push('hors des Archives, leur icône dit « ' + tip + ' »');
         // Another tab, from the Archives: its conversation, in the Studio, the Chat never shown on the way.
@@ -7624,14 +7622,14 @@ try {
           await js(`(() => { const seen = window.__faces = [];
             (window.__facesSeen = new MutationObserver(() => seen.push(document.body.dataset.view))).observe(document.body, { attributes: true, attributeFilter: ['data-view'] });
             return true; })()`);
-          await tap(`#bar-tabs .bar-tab:nth-child(${before.open + 1}) .bar-tab-main`);
+          await tap(`#bar-tabs .onglet:nth-child(${before.open + 1}) .onglet-corps`);
           const back = await until(() => js(`(() => { const seen = ${TABS};
             return seen.open === ${before.open} && seen.view === 'studio' && seen.title === ${JSON.stringify(before.title)} ? seen : false; })()`), 6000);
           if (!back) wrong.push(`un autre onglet, depuis les Archives, n’a pas ouvert « ${before.title} » dans le Studio`);
           const faces = await js(`(() => { window.__facesSeen.disconnect(); return window.__faces.join(); })()`);
           if (faces.includes('chat')) wrong.push('le Chat est passé à l’écran entre les Archives et le Studio');
           await until(() => js(`!document.querySelector('#bar-tabs button:disabled')`), 4000);
-          await js(`[...document.querySelectorAll('#bar-tabs .bar-tab')].at(-1).querySelector('.bar-tab-close').click()`);
+          await js(`[...document.querySelectorAll('#bar-tabs .onglet')].at(-1).querySelector('.onglet-x').click()`);
           await until(() => js(`${TABS}.count === ${before.count}`), 4000);
         }
         await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 640, y: 400 });
@@ -7639,13 +7637,13 @@ try {
         return wrong.length === 0;
       },
     );
-    // (21/12, Léo : « On devrait en afficher 3 […] Et on devrait pouvoir tout voir en appuyant sur un bouton ») Under a
-    // project open in the panel, its three last conversations and that of the open tab; « Tout voir » shows the others,
-    // « Voir moins » folds them; the next project in sight without scrolling; a search shows all it finds.
+    // (21/12, Léo : « On devrait en afficher 3 […] Et on devrait pouvoir tout voir en appuyant sur un bouton ») Under each
+    // project of the panel, its three last conversations and that of the open tab; « Voir les 9 autres » shows them,
+    // « Réduire » folds them; the next project in sight without scrolling; a search shows all it finds.
     let talksKept = null,
       talksProject = '';
     await run(
-      'Projets : trois conversations sous un projet ouvert, « Tout voir », et celle de l’onglet ouvert toujours',
+      'Projets : trois conversations sous un projet, « Voir les autres », et celle de l’onglet ouvert toujours',
       async () => {
         talksKept = await keptForAStep(true);
         talksProject = (await development('projects/save', { name: 'Essai après' })).project.id;
@@ -7662,34 +7660,31 @@ try {
       async () => {
         const wrong = [],
           list = () => js(`(() => {
-            const box = document.querySelector('.thread-panel .thread-list'), view = box.getBoundingClientRect(),
-              rows = [...box.querySelectorAll('.thread-row')], next = rows.find(row => row.textContent.includes('Essai après')),
-              at = rows.findIndex(row => row.dataset.key === 'p:inbox'),
-              end = rows.findIndex((row, n) => n > at && row.classList.contains('is-project')),
-              own = rows.slice(at + 1, end), more = own.find(row => row.classList.contains('is-more')), b = next?.getBoundingClientRect();
-            return { talks: own.filter(row => row.classList.contains('is-talk')).map(row => row.querySelector('.thread-row-talk').textContent),
-              on: own.find(row => row.querySelector('.is-on'))?.querySelector('.thread-row-talk').textContent ?? '',
-              more: more?.textContent ?? '', next: !!b && b.top >= view.top && b.bottom <= view.bottom,
-              focus: document.activeElement?.closest('.thread-row')?.textContent ?? '' }; })()`),
-          press = () => tap('.thread-panel .is-more > .thread-row-pick');
+            const box = document.querySelector('.projets-liste'), view = box.getBoundingClientRect(),
+              groups = [...box.querySelectorAll('.projets-groupe')], own = groups.find(group => group.querySelector('[data-cle="p:inbox"]')),
+              name = row => row?.querySelector('.coupe').textContent ?? '', b = groups.find(group => group !== own)?.firstElementChild.getBoundingClientRect();
+            return { talks: [...own.querySelectorAll('.une')].map(name),
+              on: name(own.querySelector('.projets-corps[aria-current]')),
+              more: own.querySelector('.autres')?.textContent ?? '', next: !!b && b.top >= view.top && b.bottom <= view.bottom,
+              focus: document.activeElement?.closest('.projets-ligne')?.textContent ?? '' }; })()`),
+          MORE = '.projets-ligne[data-cle="v:inbox"] > button',
+          press = () => tap(MORE);
         await openPanel();
-        // (The project of the open tab may be another: the default one open.)
-        await js(`(() => { const head = document.querySelector('.thread-panel .is-project[data-key="p:inbox"]:not(.is-open) > .thread-head'); head?.click(); return true; })()`);
         await wait(200);
         const first = await list();
         if (first.talks.filter(name => name !== first.on).slice(0, 3).join() !== 'Essai liste 12,Essai liste 11,Essai liste 10' || first.talks.length > 4)
           wrong.push('montrées d’abord : ' + first.talks.join(' | '));
-        if (first.more !== 'Tout voir') wrong.push('le bouton dit « ' + first.more + ' »');
+        if (!/^Voir les \d+ autres$/.test(first.more)) wrong.push('le bouton dit « ' + first.more + ' »');
         if (!first.next) wrong.push('le projet suivant ne se voit pas sans défiler');
         await press();
         await wait(200);
         const all = await list();
-        if (all.talks.length < 12 || !all.talks.includes('Essai liste 1')) wrong.push('« Tout voir » n’en montre que ' + all.talks.length);
-        if (all.more !== 'Voir moins') wrong.push('déplié, le bouton dit « ' + all.more + ' »');
-        if (!all.focus.includes('Essai liste 9')) wrong.push('après « Tout voir », le focus est sur « ' + all.focus + ' »');
-        await js(`document.querySelector('.thread-panel .is-more > .thread-row-pick').click()`);
+        if (all.talks.length < 12 || !all.talks.includes('Essai liste 1')) wrong.push('« Voir les autres » n’en montre que ' + all.talks.length);
+        if (all.more !== 'Réduire') wrong.push('déplié, le bouton dit « ' + all.more + ' »');
+        if (!all.focus.includes('Essai liste 9')) wrong.push('après « Voir les autres », le focus est sur « ' + all.focus + ' »');
+        await js(`document.querySelector('.projets-ligne[data-cle="v:inbox"] > button').click()`);
         await wait(200);
-        if ((await list()).talks.join() !== first.talks.join()) wrong.push('« Voir moins » ne les replie pas');
+        if ((await list()).talks.join() !== first.talks.join()) wrong.push('« Réduire » ne les replie pas');
         // An old one opened: it stays in sight, the fourth.
         if (!(await talkInPanel('Essai liste 2'))) wrong.push('une ancienne ne s’ouvre pas du panneau');
         await until(() => js(`document.getElementById('conversation-title').textContent === 'Essai liste 2'`), 5000);
@@ -7697,9 +7692,9 @@ try {
         await wait(200);
         const old = await list();
         if (old.on !== 'Essai liste 2' || old.talks.length !== 4) wrong.push('celle de l’onglet ouvert : ' + old.talks.join(' | '));
-        await js(`(() => { const field = document.querySelector('.thread-panel .thread-search-words'); field.value = 'essai liste'; field.dispatchEvent(new Event('input')); return true; })()`);
+        await js(`(() => { const field = document.querySelector('.projets .champ input'); field.value = 'essai liste'; field.dispatchEvent(new Event('input')); return true; })()`);
         await wait(200);
-        const found = await js(`[document.querySelectorAll('.thread-panel .is-talk').length, document.querySelectorAll('.thread-panel .is-more').length].join()`);
+        const found = await js(`[document.querySelectorAll('.projets-ligne.une').length, document.querySelectorAll('.projets-ligne.autres').length].join()`);
         if (found !== '12,0') wrong.push('la recherche montre ' + found);
         await key('Escape', 'Escape', 27);
         await until(panelClosed, 2000);
@@ -7711,16 +7706,14 @@ try {
     );
     // (21/12, Léo : « l'icône paramètres, on a l'impression qu'il est compressé […] Peut-être un peu pixelisé aussi »)
     // The icons of the bar and of the panel of the projects, measured on the picture of the page at 100, 125 and 150 %:
-    // each keeps its proportions, in a box that is a whole number of pixels of the screen; those of a row have ink of
-    // the same height; at 100 % they are drawn on the pixels (three quarters of their ink at least 60 % covered: drawn
-    // for another size, their strokes fell between two pixels, pale and wide). At 125 and 150 %, the scale is played by
-    // the browser, which places a drawing half a pixel away from where a screen at that scale does: a pixel is allowed, and the
-    // buttons of the window, drawn for the pixels of each scale (fenetre.mjs), are compared at 100 % only.
+    // those of the mock-up (index.html, « k-… »), 18 px, or 14 beside a word and for the buttons of the window; each keeps
+    // its proportions, in a box that is a whole number of pixels of the screen (at 125 % it cannot be: 22.5), its drawing
+    // whole in it, and as sharp as the same drawing made clean (blurred: 10 % of it apart at most).
     let iconsKept = null,
       iconsProject = '',
       asWindow = '';
     await run(
-      'Icônes : la barre et le panneau des projets, à leurs proportions, de même hauteur, nettes, à 100, 125 et 150 %',
+      'Icônes : la barre et le panneau des projets, à leurs proportions, de même taille, entières, à 100, 125 et 150 %',
       async () => {
         // (A project and a conversation of their own, for the tools of their rows: taken away or put back at the end.)
         iconsKept = await keptForAStep(true);
@@ -7762,19 +7755,62 @@ try {
               const { width, height, data } = pen.getImageData(0, 0, picture.width, picture.height),
                 color = ${JSON.stringify(box.color.slice(0, 3))}, ground = [data[0], data[1], data[2]],
                 reach = color.reduce((sum, c, i) => sum + (c - ground[i]) ** 2, 0);
-              let left = width, right = -1, top = height, bottom = -1, all = 0, full = 0;
+              let left = width, right = -1, top = height, bottom = -1;
               // (Its box, a pixel more: not what stands beside it.)
               const [x0, y0, x1, y1] = ${JSON.stringify([box.x - clip.x, box.y - clip.y, box.x + box.w - clip.x, box.y + box.h - clip.y].map((v, i) => Math.round(v * scale) + (i < 2 ? -1 : 1)))};
               for (let y = Math.max(0, y0); y < Math.min(height, y1); y++) for (let x = Math.max(0, x0); x < Math.min(width, x1); x++) {
                 const at = (y * width + x) * 4,
                   cover = color.reduce((sum, c, i) => sum + (data[at + i] - ground[i]) * (c - ground[i]), 0) / reach;
                 if (cover < 0.25) continue;
-                all++; if (cover >= 0.6) full++;
                 left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y);
               }
-              return { w: right - left + 1, h: bottom - top + 1, sharp: all ? full / all : 0 };
+              return { w: right - left + 1, h: bottom - top + 1 };
             })()`);
             return { ...box, ink };
+          },
+          // How far the icon shown is from the same drawing made clean: a copy, at the same size and on whole pixels of the
+          // screen, over the page, with nothing of what surrounds it (no layer, no scale, no filter). 0: the same picture;
+          // 1: nothing in common. A blurred icon, moved by a part of a pixel or drawn at another size then stretched, shows.
+          blurred = async (selector, scale) => {
+            const spot = await js(`(() => { const svg = [...document.querySelectorAll(${JSON.stringify(selector)})].find(s => s.getClientRects().length),
+              b = svg.getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height, color: getComputedStyle(svg).color.match(/[\\d.]+/g).slice(0, 3).map(Number) }; })()`);
+            const cut = v => Math.floor((v - 2) / 4) * 4,
+              clip = { x: cut(spot.x), y: cut(spot.y), width: 24, height: 24, scale: 1 },
+              shot = async () => (await send('Page.captureScreenshot', { format: 'png', clip })).data,
+              shown = await shot();
+            await js(`(async () => {
+              const picture = await createImageBitmap(new Blob([Uint8Array.from(atob(${JSON.stringify(shown)}), c => c.charCodeAt(0))], { type: 'image/png' })),
+                pen = new OffscreenCanvas(1, 1).getContext('2d'); pen.drawImage(picture, 0, 0);
+              const svg = [...document.querySelectorAll(${JSON.stringify(selector)})].find(s => s.getClientRects().length), as = getComputedStyle(svg),
+                box = document.createElement('div'), copy = svg.cloneNode(true), whole = v => Math.round(v * ${scale}) / ${scale};
+              box.id = 'clean-icon'; box.popover = 'manual'; copy.removeAttribute('class'); copy.removeAttribute('style');
+              Object.assign(box.style, { all: 'initial', position: 'fixed', inset: 'auto', left: '${clip.x}px', top: '${clip.y}px', width: '24px', height: '24px',
+                margin: '0', padding: '0', border: '0', overflow: 'hidden', background: 'rgb(' + [...pen.getImageData(0, 0, 1, 1).data].slice(0, 3).join() + ')' });
+              for (const name of ['stroke', 'strokeWidth', 'strokeLinecap', 'strokeLinejoin', 'fill', 'color', 'shapeRendering']) copy.style[name] = as[name];
+              Object.assign(copy.style, { position: 'absolute', transition: 'none', left: whole(${spot.x}) - ${clip.x} + 'px', top: whole(${spot.y}) - ${clip.y} + 'px',
+                width: '${spot.w}px', height: '${spot.h}px' });
+              box.append(copy); document.body.append(box); box.showPopover();
+              await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+            })()`);
+            const clean = await shot();
+            await js(`document.getElementById('clean-icon').remove()`);
+            return js(`(async () => {
+              const read = async data => {
+                  const picture = await createImageBitmap(new Blob([Uint8Array.from(atob(data), c => c.charCodeAt(0))], { type: 'image/png' })),
+                    canvas = new OffscreenCanvas(picture.width, picture.height), pen = canvas.getContext('2d');
+                  pen.drawImage(picture, 0, 0);
+                  const { width, data: dots } = pen.getImageData(0, 0, picture.width, picture.height), color = ${JSON.stringify(spot.color)}, ground = [dots[0], dots[1], dots[2]],
+                    reach = color.reduce((sum, c, i) => sum + (c - ground[i]) ** 2, 0), cover = [];
+                  for (let y = Math.max(0, y0); y < Math.min(picture.height, y1); y++) for (let x = Math.max(0, x0); x < Math.min(width, x1); x++)
+                    cover.push(color.reduce((sum, c, i) => sum + (dots[(y * width + x) * 4 + i] - ground[i]) * (c - ground[i]), 0) / reach);
+                  // (The grain of the room behind the bar is not ink.)
+                  return cover.map(v => (Math.abs(v) < 0.12 ? 0 : v));
+                },
+                [x0, y0, x1, y1] = ${JSON.stringify([spot.x - clip.x, spot.y - clip.y, spot.x + spot.w - clip.x, spot.y + spot.h - clip.y].map((v, i) => Math.round(v * scale) + (i < 2 ? -1 : 1)))},
+                seen = await read(${JSON.stringify(shown)}), clean = await read(${JSON.stringify(clean)}),
+                sum = list => list.reduce((all, v) => all + Math.abs(v), 0);
+              return sum(seen.map((v, i) => v - clean[i])) / (sum(seen) + sum(clean));
+            })()`);
           },
           // The mouse over a row of the panel: its tools come.
           over = async selector => {
@@ -7783,30 +7819,31 @@ try {
             await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
             await wait(250);
           };
-        const PROJECT = '.thread-panel .is-project:has(.thread-row-tools)',
-          TALK = '.thread-panel .is-talk:has(.thread-row-tools)';
-        // [row, name, selector]: those of a row are compared.
+        const PROJECT = '.projets-ligne.projet:has(.projets-gestes)',
+          TALK = '.projets-ligne.une:has(.projets-gestes)';
+        // [size, name, selector]
         const BAR = [
-            ['à gauche', 'Paramètres', '#settings-open svg'],
-            ['à gauche', 'Archives', '#library-open svg'],
-            ['à gauche', 'dossier', '#thread-pill svg'],
-            ['', '« + » des onglets', '#tab-new svg'],
-            ['fenêtre', 'Agrandir', '#window-maximize svg'],
-            ['fenêtre', 'Fermer', '#window-close svg'],
-            ['', 'Réduire', '#window-minimize svg'],
+            [18, 'Paramètres', '#settings-open svg'],
+            [18, 'dossier', '#thread-pill svg'],
+            [18, 'Archives', '#library-open svg'],
+            [18, '« + » des onglets', '#tab-new svg'],
+            [14, 'Réduire', '#window-minimize svg'],
+            [14, 'Agrandir', '#window-maximize svg'],
+            [14, 'Fermer', '#window-close svg'],
           ],
           PANEL = [
-            ['', 'loupe', '.thread-panel .thread-search svg'],
-            ['', 'chevron', '.thread-panel .thread-chevron svg'],
-            ['', '« + » d’un projet', '.thread-panel .thread-add svg'],
-            ['', '« + Nouveau projet »', '.thread-panel .thread-new-mark svg'],
-          ],
-          tools = (name, row, icons) => icons.map((icon, n) => [name, icon + ' (' + name + ')', `${row} .thread-row-tools .thread-tool:nth-child(${n + 1}) svg`]);
+            [18, 'loupe', '.projets .champ svg'],
+            [14, '« + » d’un projet', '.projets-plus svg'],
+            [14, '« Nouveau projet »', '.projets-nouveau svg'],
+          ];
         for (const scale of [1, 1.25, 1.5]) {
           await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: scale, mobile: false });
           const seen = [],
             take = async list => {
-              for (const [row, name, selector] of list) seen.push([row, name, await measure(selector, scale)]);
+              for (const [row, name, selector] of list) {
+                const icon = await measure(selector, scale);
+                seen.push([row, name, icon && { ...icon, far: await blurred(selector, scale) }]);
+              }
             },
             rest = async () => {
               await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 640, y: 600 });
@@ -7817,38 +7854,33 @@ try {
             await click('#' + face + '-open');
             await arrived(face);
             await rest();
-            await take([['Chat · Studio', other, `.bar-face:not([aria-current="page"]) svg`]]);
+            await take([[18, other, `.barre-ou:not([aria-current="page"]) svg`]]);
           }
           await take(BAR);
           await openPanel();
           await rest();
+          // (Once it has arrived: it slides for 0.3 s.)
+          await js(`Promise.all(document.querySelector('.projets').getAnimations({ subtree: true }).filter(one => one.effect.getTiming().iterations !== Infinity).map(one => one.finished.catch(() => {}))).then(() => true)`);
           await take(PANEL);
           await over(PROJECT);
-          await take(tools('un projet', PROJECT, ['crayon', 'corbeille']));
+          await take([[18, '« … » d’un projet', `${PROJECT} .projets-gestes svg`]]);
           await over(TALK);
-          await take(tools('une conversation', TALK, ['roue', 'corbeille']));
+          await take([[18, '« … » d’une conversation', `${TALK} .projets-gestes svg`]]);
           await key('Escape', 'Escape', 27);
           await until(panelClosed, 2000);
-          const heights = new Map(),
-            at = `à ${Math.round(scale * 100)} %`;
-          for (const [row, name, icon] of seen) {
+          const at = `à ${Math.round(scale * 100)} %`;
+          for (const [size, name, icon] of seen) {
             if (!icon) {
               wrong.push(`${name}, ${at} : introuvable`);
               continue;
             }
-            const { w, h, view, ink } = icon,
-              own = /Réduire|Agrandir|Fermer/.test(name);
-            if (process.env.MOODIX_CHECK_DEBUG) console.log(at, name, `${w} × ${h}`, `encre ${ink.w} × ${ink.h}`, Math.round(ink.sharp * 100) + ' %');
-            if (Math.abs(w - h) > 0.02 || view[2] !== view[3]) wrong.push(`${name}, ${at} : déformée, ${w} × ${h} px pour un dessin de ${view[2]} × ${view[3]}`);
-            if (Math.abs(w * scale - Math.round(w * scale)) > 0.03) wrong.push(`${name}, ${at} : ${w * scale} pixels de l’écran, pas un nombre entier`);
-            if (!own && view[2] !== w) wrong.push(`${name}, ${at} : dessinée sur ${view[2]}, montrée sur ${w} px`);
-            if (row && (scale === 1 || row !== 'fenêtre')) {
-              const first = heights.get(row);
-              if (!first) heights.set(row, [name, ink.h]);
-              else if (Math.abs(first[1] - ink.h) > (scale === 1 ? 0 : 1)) wrong.push(`${name}, ${at} : ${ink.h} pixels de haut, ${first[0]} ${first[1]}`);
-            }
-            if (scale === 1 && ['à gauche', 'Chat · Studio'].includes(row) && (ink.w !== 12 || ink.h !== 12)) wrong.push(`${name}, ${at} : ${ink.w} × ${ink.h} px d’encre au lieu de 12 × 12`);
-            if (scale === 1 && ink.sharp < 0.75) wrong.push(`${name}, ${at} : floue, ${Math.round(ink.sharp * 100)} % de son encre nette`);
+            const { w, h, view, ink, far } = icon;
+            if (process.env.MOODIX_CHECK_DEBUG) console.log(at, name, `${w} × ${h}`, `encre ${ink.w} × ${ink.h}`, `${Math.round(far * 100)} % loin du dessin net`);
+            if (far > 0.1) wrong.push(`${name}, ${at} : floue ou décalée, ${Math.round(far * 100)} % loin du même dessin net`);
+            if (Math.abs(w - h) > 0.02 || view[2] !== 24 || view[3] !== 24) wrong.push(`${name}, ${at} : déformée, ${w} × ${h} px pour un dessin de ${view[2]} × ${view[3]}`);
+            if (Math.abs(w - size) > 0.02) wrong.push(`${name}, ${at} : ${w} px au lieu de ${size}`);
+            if (Math.abs(w * scale - Math.round(w * scale)) > 0.03 && scale !== 1.25) wrong.push(`${name}, ${at} : ${w * scale} pixels de l’écran, pas un nombre entier`);
+            if (ink.w > Math.ceil(size * scale) + 1 || ink.h > Math.ceil(size * scale) + 1 || Math.max(ink.w, ink.h) < size * scale * 0.45) wrong.push(`${name}, ${at} : ${ink.w} × ${ink.h} pixels d’encre`);
           }
         }
         await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
@@ -7890,17 +7922,26 @@ try {
           before = await js(TABS),
           shown = name => js(`document.getElementById('conversation-title').textContent === ${JSON.stringify(name)} &&
             !document.querySelector('#bar-tabs button:disabled')`),
-          indexOf = name => js(`[...document.querySelectorAll('#bar-tabs .bar-tab')].findIndex(tab =>
-            tab.querySelector('.bar-tab-name')?.textContent === ${JSON.stringify(name)})`),
+          indexOf = name => js(`[...document.querySelectorAll('#bar-tabs .onglet')].findIndex(tab =>
+            tab.querySelector('.coupe')?.textContent === ${JSON.stringify(name)})`),
           // The mouse over the tab first (its × shows then), then a click on its ×, as a hand does.
           closeByMouse = async name => {
             const at = await indexOf(name);
             if (at < 0) return false;
-            const box = await js(`(() => { const b = document.querySelectorAll('#bar-tabs .bar-tab')[${at}].getBoundingClientRect();
+            // (Many tabs: their row scrolls. The wheel brings this one in sight, as a hand does.)
+            const row = await js(`(() => { const r = document.querySelector('.onglets-rangee').getBoundingClientRect(),
+              b = document.querySelectorAll('#bar-tabs .onglet')[${at}].getBoundingClientRect();
+              return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2),
+                turn: b.right > r.right - 28 ? Math.ceil(b.right - r.right + 28) : b.left < r.left ? Math.floor(b.left - r.left) : 0 }; })()`);
+            if (row.turn) {
+              await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: row.x, y: row.y, deltaX: 0, deltaY: row.turn });
+              await wait(200);
+            }
+            const box = await js(`(() => { const b = document.querySelectorAll('#bar-tabs .onglet')[${at}].getBoundingClientRect();
               return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) }; })()`);
             await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x, y: box.y });
             await wait(150);
-            return tap(`#bar-tabs .bar-tab:nth-child(${at + 1}) .bar-tab-close`);
+            return tap(`#bar-tabs .onglet:nth-child(${at + 1}) .onglet-x`);
           };
         for (const name of ['Essai onglet un', 'Essai onglet deux', 'Essai onglet trois']) {
           if (!(await until(async () => (await talkInPanel(name)) && (await until(() => shown(name), 4000)), 8000))) {
@@ -7910,7 +7951,7 @@ try {
           await until(panelClosed, 2000);
         }
         // « deux » opened by its tab, then closed by its ×: « un » opens, « deux » is gone, and stays gone.
-        await tap(`#bar-tabs .bar-tab:nth-child(${(await indexOf('Essai onglet deux')) + 1}) .bar-tab-main`);
+        await tap(`#bar-tabs .onglet:nth-child(${(await indexOf('Essai onglet deux')) + 1}) .onglet-corps`);
         if (!(await until(() => shown('Essai onglet deux'), 6000))) wrong.push('un clic sur l’onglet « deux » ne l’ouvre pas');
         const three = await js(TABS);
         if (!(await closeByMouse('Essai onglet deux'))) wrong.push('le × de l’onglet ouvert ne se clique pas');
@@ -8019,13 +8060,13 @@ try {
     // counts as looked at there (« Et l’image n ? », its picture in colours beside the microphone of the input). The
     // small window stays over it, where it was, of the same size, and takes what is written; the window of the media
     // closed, it is still there, the take under its veil (« Vous regardiez… »). (0.6.911, « voir une prise », étape 1)
-    // The window under the bar, which stays: all of it dimmed to 30 % and out of reach, but Moodix AI, at its place.
+    // The window under the bar, which stays: all of it dimmed to 62 % and out of reach, but Moodix AI, at its place.
     const IMAGE_TILE = `[...document.querySelectorAll('#bobine-view .montage-take')].find(item =>
       /, image$/.test(item.querySelector('.library-pick')?.getAttribute('aria-label') || ''))`,
       CONV_BOX = `JSON.stringify((box => [box.left, box.top, box.width, box.height].map(Math.round))(
         document.getElementById('chat-panel').getBoundingClientRect()))`,
       PILL_BOX = CONV_BOX.replace("'chat-panel'", "'agent-open'"),
-      BAR = `[...document.querySelectorAll('#window-bar :is(.bar-icons, .bar-tabs, .bar-faces)')]`;
+      BAR = `[...document.querySelectorAll('#window-bar > :is(.barre-lieux, .onglets, .barre-vers)')]`;
     let convBox = '',
       pillBox = '';
     await run(
@@ -8073,9 +8114,9 @@ try {
           return wrong;
         })()`)));
         // (Dimmed once the 0.24 s of its fading are over.)
-        if (!(await until(() => js(`[...document.querySelectorAll('#window-bar :is(.bar-icons, .bar-tabs, .bar-faces)')].every(part =>
-          getComputedStyle(part).opacity === '0.3') && getComputedStyle(document.getElementById('top-agent')).opacity === '1'`), 1500)))
-          wrong.push('la barre n’est pas éteinte à 30 %, ou Moodix AI l’est');
+        if (!(await until(() => js(`[...document.querySelectorAll('#window-bar > :is(.barre-lieux, .onglets, .barre-vers)')].every(part =>
+          getComputedStyle(part).opacity === '0.62') && getComputedStyle(document.getElementById('top-agent')).opacity === '1'`), 1500)))
+          wrong.push('la barre n’est pas éteinte à 62 %, ou Moodix AI l’est');
         await js(`document.getElementById('original-dialog').close()`);
         const back = await until(() => js(`document.getElementById('chat-panel').parentNode === document.body &&
           document.querySelector('#chat-form #dictate > .conv-look')?.classList.contains('is-before') &&
@@ -8914,19 +8955,19 @@ try {
         await click('#studio-view .studio-more-pill');
         return set;
       },
-      // A project made in the panel, as the user makes one (« + Nouveau projet », its name, Entrée): it comes in the list,
-      // open, empty (21/12). `enter`: then a new conversation in it, by its « + ».
+      // A project made in the panel, as the user makes one (« Nouveau projet », its name, Entrée): it comes in the list,
+      // empty (21/12). `enter`: then a new conversation in it, by its « + ».
       project = async (name, { enter = true } = {}) => {
-        if (!(await openPanel()) || !(await click('.thread-panel .thread-foot .thread-new'))) return false;
+        if (!(await openPanel()) || !(await click('.projets-nouveau'))) return false;
         const made = await js(`(() => {
-          const field = document.querySelector('.thread-panel .thread-foot .thread-field');
+          const field = document.querySelector('.projets-pied input');
           if (!field) return false;
           field.value = ${JSON.stringify(name)};
           field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
           return true;
         })()`);
         if (!made) return false;
-        const listed = await until(() => js(`[...document.querySelectorAll('.thread-panel .thread-row.is-project.is-open .thread-row-name')]
+        const listed = await until(() => js(`[...document.querySelectorAll('.projets-ligne.projet .projets-tete > .coupe:first-child')]
           .some(name => name.textContent.trim() === ${JSON.stringify(name)})`), 4000);
         if (!listed) return false;
         if (!enter) return key('Escape', 'Escape', 27).then(() => true);
@@ -9938,7 +9979,7 @@ try {
         await wait(300);
         const seen = await js(`(() => ({ asked: window.__sentAway.asked, notices: window.__sentAway.notices, calls: window.__sentAway.calls,
           title: document.getElementById('conversation-title').textContent, prompt: document.getElementById('prompt').value,
-          tabs: [...document.querySelectorAll('#bar-tabs .bar-tab-name')].map(name => name.textContent) }))()`);
+          tabs: [...document.querySelectorAll('#bar-tabs .onglet .coupe')].map(name => name.textContent) }))()`);
         if (!away)
           wrong.push(`ses mots ne sont pas partis (la flèche disait « ${sentAway.arrow} » ; demandes : ${seen.calls.filter(call => !/thumb|vignette|\.(png|jpe?g|webp|mp4)/.test(call)).slice(-14).join(' | ')} ; avis : ${seen.notices.join(' | ')})`);
         else {
@@ -11219,7 +11260,7 @@ try {
   await run('réflexion Medium', () => tap('#model-choice-menu [data-key="thinking:medium"]'), () => levelShown('Medium', 'medium'), { soon: true });
   await run('réflexion High', () => tap('#model-choice-menu [data-key="thinking:true"]'), () => levelShown('High', true), { soon: true });
   // (21/12) Beside: the empty bar of the tabs (the button of the Chat is hidden in the Chat).
-  await run('menu du modèle fermé par un clic à côté', () => tap('#window-bar .bar-tabs'), () =>
+  await run('menu du modèle fermé par un clic à côté', () => tap('#window-bar .onglets'), () =>
     js(`document.getElementById('model-choice-menu').hidden && document.getElementById('effort-choice-text').textContent === 'High'`), { soon: true });
   // The first letter typed: the examples stop and the icon folds up, the box where it was.
   await run('première lettre tapée', async () => {
@@ -11240,7 +11281,7 @@ try {
   // the screen of a take, its timeline across the page; no « À créer » any more (a take to create is set in the panel
   // of creation); nothing to export yet, in the fil beside the project; the page not scrolling.
   await run('Studio : la bobine sous le Studio', () => click('#studio-open'), () =>
-    js(`(() => { const desk = document.querySelector('#bobine-view .bobine-desk'); if (document.body.dataset.view !== 'studio' || !desk) return false; const blocks = [...desk.querySelectorAll(':scope > .studio-block')], line = desk.querySelector('.montage-timeline')?.getBoundingClientRect(), panel = document.querySelector('#studio-view .studio-block.is-input')?.getBoundingClientRect(); return blocks.length === 3 && Boolean(panel) && panel.bottom <= line.top + 1 && blocks.every(block => { const box = block.getBoundingClientRect(); return box.width > 100 && box.height > 100 && box.bottom <= innerHeight + 1 && box.right <= innerWidth + 1; }) && desk.querySelectorAll('.montage-track').length === 3 && desk.dataset.audio === '1' && desk.querySelector('.montage-track').dataset.track === 'photos' && desk.querySelector('.montage-track[data-track="plans"] > .montage-track-name')?.textContent === 'Vidéo' && [...desk.querySelectorAll('.montage-track')].every(track => track.getBoundingClientRect().bottom <= line.bottom + 1) && Boolean(document.querySelector('#window-bar .bar-tab.is-open')) && document.getElementById('studio-open').getAttribute('aria-current') === 'page' && !document.getElementById('bobine-open') && document.documentElement.scrollHeight <= innerHeight + 1; })()`), { within: 2500 });
+    js(`(() => { const desk = document.querySelector('#bobine-view .bobine-desk'); if (document.body.dataset.view !== 'studio' || !desk) return false; const blocks = [...desk.querySelectorAll(':scope > .studio-block')], line = desk.querySelector('.montage-timeline')?.getBoundingClientRect(), panel = document.querySelector('#studio-view .studio-block.is-input')?.getBoundingClientRect(); return blocks.length === 3 && Boolean(panel) && panel.bottom <= line.top + 1 && blocks.every(block => { const box = block.getBoundingClientRect(); return box.width > 100 && box.height > 100 && box.bottom <= innerHeight + 1 && box.right <= innerWidth + 1; }) && desk.querySelectorAll('.montage-track').length === 3 && desk.dataset.audio === '1' && desk.querySelector('.montage-track').dataset.track === 'photos' && desk.querySelector('.montage-track[data-track="plans"] > .montage-track-name')?.textContent === 'Vidéo' && [...desk.querySelectorAll('.montage-track')].every(track => track.getBoundingClientRect().bottom <= line.bottom + 1) && Boolean(document.querySelector('#window-bar .onglet.ouvert')) && document.getElementById('studio-open').getAttribute('aria-current') === 'page' && !document.getElementById('bobine-open') && document.documentElement.scrollHeight <= innerHeight + 1; })()`), { within: 2500 });
   // (0.6.517) A file of the computer dropped on the track « Audio »: a picture refused by a sentence; a file sent to
   // the server, said in the fil meanwhile, then refused by a sentence too (its 64 bytes are no sound, and this copy
   // may have no engine to read one); dropped on the track of the takes, nothing. No take, no sound laid.
@@ -11963,8 +12004,8 @@ try {
   await run('panneau du projet et de la conversation', () => click('#thread-pill'), panelOpen, { soon: true });
   await run('Échap (panneau)', () => key('Escape', 'Escape', 27), panelClosed, { soon: true });
   await run('recherche du panneau', () =>
-    openPanel().then(() => js(`(() => { const f = document.querySelector('.thread-panel .thread-search-words'); if (!f) return false; f.value = 'renard'; f.dispatchEvent(new Event('input')); return true; })()`)),
-  () => js(`!document.querySelector('.thread-panel .thread-empty')?.hidden`));
+    openPanel().then(() => js(`(() => { const f = document.querySelector('.projets .champ input'); if (!f) return false; f.value = 'renard'; f.dispatchEvent(new Event('input')); return true; })()`)),
+  () => js(`document.querySelector('.projets-vide')?.hidden === false`));
   await run('Échap (recherche)', () => key('Escape', 'Escape', 27), panelClosed, { soon: true });
   // (0.6.625) The Archives: the panel of filters at their left, the fil no longer in their head; TYPE › Vidéos, then a
   // project in PROJETS (the line above the sheet names it); the logo opens a conversation in it.
@@ -12040,8 +12081,8 @@ try {
   // (0.6.937) « Nouvelle conversation » of the panel over the Archives: the Chat, in the project chosen there (the logo
   // did it, before it left the bar).
   await run('nouvelle conversation du projet des Archives', () => newTalkIn('Default project'), () =>
-    js(`document.body.dataset.view === 'chat' && !!document.querySelector('#window-bar .bar-tab.is-open')
-      && !document.getElementById('conversation-title').hidden
+    js(`document.body.dataset.view === 'chat' && !!document.querySelector('#window-bar .onglet.ouvert')
+      && document.querySelector('#window-bar .onglet.ouvert .coupe').textContent === 'Nouvelle conversation'
       && document.getElementById('thread-project-name').textContent === 'Default project'`), { soon: true });
   // (0.6.510, maquette « du Chat à la Bobine »; 0.6.553, the mock-up of 1/12, f1) A film asked in the Chat goes
   // to the Bobine at once: a new bobine, its three plans laid in takes lit by Moodix AI, what it said of it over the
@@ -13091,11 +13132,11 @@ try {
   }, () => js(`${modelPage}.hidden && document.getElementById('settings-panel-workflows').dataset.page === ''`), { within: 1500 });
   await size(1280);
   await run('Échap (Configuration)', () => key('Escape', 'Escape', 27), noDialog, { soon: true });
-  await run('nouveau projet', () => openPanel().then(opened => opened && click('.thread-panel .thread-foot .thread-new')), () =>
-    js(`document.activeElement?.matches('.thread-panel .thread-field') === true`), { soon: true });
+  await run('nouveau projet', () => openPanel().then(opened => opened && click('.projets-nouveau')), () =>
+    js(`document.activeElement?.matches('.projets-pied input') === true`), { soon: true });
   await run('Échap (nouveau projet, puis le panneau)', async () => {
     await key('Escape', 'Escape', 27);
-    if (!(await js(`Boolean(document.querySelector('.thread-panel')) && !document.querySelector('.thread-panel .thread-field')`))) return false;
+    if (!(await js(`Boolean(document.querySelector('.projets')) && !document.querySelector('.projets-pied input')`))) return false;
     return key('Escape', 'Escape', 27);
   }, panelClosed, { soon: true });
   await size(900);

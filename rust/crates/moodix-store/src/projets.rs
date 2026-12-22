@@ -28,14 +28,21 @@ fn nom(valeur: Option<&Value>) -> Result<String, Probleme> {
     }
 }
 
-/// Les projets, dans l'ordre de la liste : `[{id, name}]`.
+/// Les projets, dans l'ordre de la liste : `[{id, name, workspace?}]`, `workspace` seulement pour qui a un dossier.
 pub fn liste(connexion: &Connection) -> Result<Vec<Value>, Probleme> {
     let mut requete = connexion
-        .prepare_cached("SELECT id, nom FROM projets ORDER BY rang, rowid")
+        .prepare_cached("SELECT id, nom, workspace FROM projets ORDER BY rang, rowid")
         .sql()?;
     let lignes = requete
         .query_map([], |ligne| {
-            Ok(json!({ "id": ligne.get::<_, String>(0)?, "name": ligne.get::<_, String>(1)? }))
+            let mut projet = json!({ "id": ligne.get::<_, String>(0)?, "name": ligne.get::<_, String>(1)? });
+            if let Some(dossier) = ligne
+                .get::<_, Option<String>>(2)?
+                .filter(|dossier| !dossier.trim().is_empty())
+            {
+                projet["workspace"] = json!(dossier);
+            }
+            Ok(projet)
         })
         .sql()?;
     lignes.collect::<rusqlite::Result<Vec<_>>>().sql()
@@ -223,6 +230,13 @@ mod essais {
         assert_eq!(workspace(&connexion, &id).unwrap(), None);
         assert!(choisir_workspace(&connexion, &id, Some("  F:\\phare ")).unwrap());
         assert_eq!(workspace(&connexion, &id).unwrap().as_deref(), Some("F:\\phare"));
+        // La liste le dit avec lui, et rien pour un projet sans dossier.
+        let dits = liste(&connexion).unwrap();
+        for projet in &dits {
+            let attendu = (projet["id"] == json!(id)).then_some("F:\\phare");
+            assert_eq!(projet.get("workspace").and_then(Value::as_str), attendu);
+        }
+        assert!(dits.len() > 1);
         assert_eq!(par_workspace(&connexion, "F:\\phare").unwrap(), Some(id.clone()));
         assert_eq!(par_workspace(&connexion, "F:\\autre").unwrap(), None);
         // Le même dossier : rien ne change, l'accord retenu pour lui reste. « Sans projet » a le sien, à part.

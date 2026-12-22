@@ -15,6 +15,7 @@
  *   fermé, une nouvelle conversation dans son projet le remplace ;
  * - « + » ouvre une nouvelle conversation dans le projet de l'onglet ouvert, dans un nouvel onglet à la fin ; s'il y a
  *   déjà un onglet de nouvelle conversation dans ce projet, il va à lui ;
+ * - un onglet se tire à une autre place de la rangée ;
  * - une conversation ouverte d'ailleurs (le panneau) va à son onglet, ou en prend un nouveau, à la fin ; l'onglet ouvert
  *   d'une nouvelle conversation encore vide lui laisse sa place.
  */
@@ -90,6 +91,15 @@ export function voisin(etat, pas = 1) {
   return { liste: etat.liste, ouvert: etat.liste[(((ou + pas) % n) + n) % n].cle };
 }
 
+/** L'onglet `cle` tiré à la place `vers` de la rangée. */
+export function ranger(etat, cle, vers) {
+  const tire = etat.liste.find(onglet => onglet.cle === cle);
+  if (!tire) return etat;
+  const liste = etat.liste.filter(onglet => onglet !== tire);
+  liste.splice(Math.max(0, Math.min(liste.length, vers)), 0, tire);
+  return { liste, ouvert: etat.ouvert };
+}
+
 /**
  * La conversation `id` supprimée : son onglet se ferme ; celui de la page (elle devient une nouvelle conversation, à
  * sa place : app.js, putInBin) devient celui d'une nouvelle conversation.
@@ -112,46 +122,44 @@ export function projetRetire(etat, projet) {
 }
 
 /**
- * Ce qui sort à droite d'un onglet (maquette des onglets ; décision 3 du 21/12), de ce que la page sait de sa
- * conversation : `travaille` (Moodix AI y travaille : un tour, une création), `attend` (il attend une réponse : une
- * question, une proposition, un accord), `nonVu` (fini pendant que l'onglet n'était pas ouvert), `rate` (une prise
- * ratée), `vignette` (l'adresse de la dernière prise). Le rond qui tourne cache la vignette ; quand il attend, rien ne
- * tourne : le petit carré ivoire, comme pour ce qui est fini et pas encore vu ; ambre pour une prise ratée seulement.
+ * Le signe d'une conversation (composants/signe.mjs), de ce que la page sait d'elle : `travaille` (un tour, une
+ * création), `attend` (une question, une proposition, un accord), `nonVu` (fini pendant que son onglet n'était pas
+ * ouvert ; 'arrete' : arrêté), `rate` (raté, pas encore vu). '' : rien à dire, sa dernière prise prend la place.
  */
-export function sortie({ travaille = false, attend = false, nonVu = false, rate = false, vignette = '' } = {}) {
-  const rond = travaille && !attend;
-  return {
-    rond,
-    vignette: rond ? '' : vignette || '',
-    carre: rate ? 'ambre' : attend || nonVu ? 'ivoire' : '',
-  };
+export function signeDe({ travaille = false, attend = false, nonVu = false, rate = false } = {}) {
+  if (attend) return 'a-vous';
+  if (travaille) return 'en-cours';
+  if (rate) return 'rate';
+  return nonVu === 'arrete' ? 'arrete' : nonVu ? 'non-vu' : '';
 }
 
 /**
- * L'activité d'une conversation après `champs` (travaille, attend, rate) : finie, ou ratée, pendant que son onglet n'est
- * pas ouvert (`ouverte` faux), elle n'est pas encore vue.
+ * L'activité d'une conversation après `champs` (travaille, attend, rate, et `fin` : comment elle s'est arrêtée) : finie
+ * pendant que son onglet n'est pas ouvert (`ouverte` faux), elle n'est pas encore vue.
  */
-export function apres(avant = {}, champs = {}, ouverte = false) {
+export function apres(avant = {}, { fin = '', ...champs } = {}, ouverte = false) {
   const suite = { ...avant, ...champs };
-  if ((avant.travaille || avant.attend) && !suite.travaille && !suite.attend && !ouverte) suite.nonVu = true;
+  if ((avant.travaille || avant.attend) && !suite.travaille && !suite.attend && !ouverte) {
+    suite.nonVu = fin === 'interrompu' ? 'arrete' : true;
+    if (fin === 'echec') suite.rate = true;
+  }
   return suite;
 }
 
-/** Ce que dit un tour de Moodix AI de son état (tours.mjs) : il travaille, il attend l'utilisateur, ou il a fini. */
-export function selonLeTour(etat) {
-  if (['fini', 'interrompu', 'echec'].includes(etat)) return { travaille: false, attend: false };
-  if (etat === 'attente') return { travaille: false, attend: true };
-  return { travaille: true, attend: false };
-}
-
+const FINIS = ['fini', 'interrompu', 'echec'];
 /**
- * Ce que disent tous les tours d'une conversation et de sa descendance (`etats` : l'état de chacun) : elle travaille si
- * l'un d'eux travaille, elle attend si l'un d'eux attend l'utilisateur. Plusieurs peuvent tourner à la fois (des
- * sous-agents, demain) : l'onglet les compte tous.
+ * Ce que disent tous les tours d'une conversation et de sa descendance (`etats` : l'état de chacun, le dernier changé à
+ * la fin) : elle travaille si l'un d'eux travaille, elle attend si l'un d'eux attend l'utilisateur ; `fin` : comment le
+ * dernier s'est arrêté, une fois tous arrêtés.
  */
 export function selonLesTours(etats = []) {
-  const vus = [...etats].map(selonLeTour);
-  return { travaille: vus.some(vu => vu.travaille), attend: vus.some(vu => vu.attend) };
+  const tous = [...etats],
+    vivants = tous.filter(etat => !FINIS.includes(etat));
+  return {
+    travaille: vivants.some(etat => etat !== 'attente'),
+    attend: vivants.includes('attente'),
+    ...(tous.length && !vivants.length ? { fin: tous.at(-1) } : {}),
+  };
 }
 
 /** L'onglet d'un tour : celui de sa conversation, ou de sa conversation principale quand le fil dit son `parent`. */
