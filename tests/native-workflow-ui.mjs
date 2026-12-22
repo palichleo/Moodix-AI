@@ -317,9 +317,9 @@ test('every static control used during settings initialization exists in the shi
   // Autorisations de Moodix AI, avec la ligne « Une création cloud ».
   assert.doesNotMatch(html, /data-settings-section="Ce que Moodix AI lance seul"|id="generation-auto|id="generation-cloud"/);
   assert.match(html, /class="settings-block workflow-settings models-page" data-settings-section="Modèles"/);
-  // (0.6.119) The page « Modèles »: its tab, no word of help, the buttons of before never shown,
+  // (0.6.119) The page « Création »: its tab, no word of help, the buttons of before never shown,
   // and at its foot « Fichiers »: the folder of the models and the token.
-  assert.match(html, /<span class="settings-tab-label">Modèles<\/span>/);
+  assert.match(html, /<span class="settings-tab-label">Création<\/span>/);
   assert.doesNotMatch(html, /<span class="settings-tab-label">Workflows<\/span>|<h2 class="settings-panel-title">Workflows<\/h2>/);
   const page = html.slice(html.indexOf('id="settings-panel-workflows"'), html.indexOf('id="settings-panel-interface"'));
   // (0.6.650) Its own page without a word of help; « Localiser mes modèles », a sub-page of it, has the folders.
@@ -329,7 +329,7 @@ test('every static control used during settings initialization exists in the shi
   // asked for by the download that needs it (Paramètres › Cloud), and the button of the head is « Modèles cloud ».
   const tab = page.slice(0, page.indexOf('id="settings-panel-cloud"'));
   assert.doesNotMatch(tab, /Hugging Face|hf-token|Coller un jeton|Ajouter un modèle|Un fichier sur cet ordinateur|Un LoRA/);
-  assert.match(page, /<button type="button" id="models-cloud-open" class="settings-head-button" data-settings-open="ajouter">.*<\/svg>Modèles cloud<\/button>/);
+  assert.match(page, /<button type="button" id="models-cloud-open" class="bouton creux settings-head-button" data-settings-open="ajouter">.*<\/svg>Modèles cloud<\/button>/);
   assert.match(page, /data-settings-page="ajouter"[^>]*>.*<h2 class="settings-panel-title">Modèles cloud<\/h2>/s);
   assert.match(html, /<symbol id="i-sliders"/);
   assert.doesNotMatch(
@@ -556,7 +556,7 @@ test('the table: a row a usage, its model by default and the others, each a chip
     ['Krea 2', 'LOCAL', 'Créer une image · Retoucher une image'],
   );
   assert.equal(f.$('model-page-back').focused, true);
-  assert.deepEqual(words(f.$('model-page-back')), ['Modèles']);
+  assert.deepEqual(words(f.$('model-page-back')), ['Création']);
   // Back: the table, the focus on the chip that had opened it.
   f.$('model-page-back').onclick();
   assert.deepEqual(f.pages, ['modele', '']);

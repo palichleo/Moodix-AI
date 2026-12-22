@@ -684,30 +684,10 @@ dialog::backdrop {
   margin: 12px 0 20px;
   align-items: start;
 }
-.generation-card {
-  margin: 0;
-  min-width: 0;
-}
-.generation-frame {
-  position: relative;
-  isolation: isolate;
-  width: 100%;
-  aspect-ratio: 1;
-  border: 1px solid var(--line-strong);
-  overflow: hidden;
-  background: #10171e;
-  box-shadow:
-    inset 0 1px 0 #e9faff40,
-    inset 0 -10px 25px #0005,
-    0 5px 15px var(--shadow);
-}
-.generation-frame::before,
-.generation-frame::after,
 .studio-frame.is-busy:not(.is-audio)::before,
 .studio-frame.is-busy:not(.is-audio)::after,
 .montage-piece.is-todo.is-making::before,
-.montage-piece.is-todo.is-making::after,
-.generation-original[aria-busy='true']::before {
+.montage-piece.is-todo.is-making::after {
   content: '';
   position: absolute;
   z-index: -1;
@@ -728,7 +708,6 @@ dialog::backdrop {
   will-change: transform;
   transition: opacity 0.9s ease;
 }
-.generation-frame::after,
 .studio-frame.is-busy:not(.is-audio)::after,
 .montage-piece.is-todo.is-making::after {
   opacity: 0.7;
@@ -756,81 +735,14 @@ dialog::backdrop {
 .has-preview > .live-preview {
   opacity: 1;
 }
-.generation-frame.has-preview::before,
 .studio-frame.is-busy.has-preview::before {
   opacity: 0.4;
 }
-.generation-frame.has-preview::after,
 .studio-frame.is-busy.has-preview::after {
   opacity: 0.26;
 }
-
-.generation-frame.has-image,
-.generation-frame.is-finished {
-  background: var(--bg);
-}
-.generation-frame.has-image::before,
-.generation-frame.has-image::after,
-.generation-frame.is-finished::before,
-.generation-frame.is-finished::after {
-  display: none;
-  animation: none;
-  will-change: auto;
-}
-.generation-frame.has-image {
-  background: transparent;
-  border: 0;
-  box-shadow: none;
-}
-.generation-original {
-  display: block;
-  padding: 0;
-  border: 0;
-  overflow: hidden;
-  background: var(--bg);
-  width: 100%;
-  height: 100%;
-  cursor: zoom-in;
-}
-.generation-original img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  border: 1px solid var(--line);
-}
 /* The original is on its way and no small picture stands in for it: the tile shows the same
    moving background as a generation (the rule of .generation-frame::before above), not black. */
-.generation-original {
-  position: relative;
-  isolation: isolate;
-}
-.generation-card.is-video .generation-frame.has-image {
-  aspect-ratio: auto !important;
-}
-.generation-caption {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  font-size: var(--size-1);
-  line-height: 1.6;
-  color: var(--muted);
-  padding: 7px 1px 0;
-  min-width: 0;
-}
-.generation-caption > span:not(.sr-only) {
-  width: 100%;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-html[data-page-hidden='true'] .generation-frame::before,
-html[data-page-hidden='true'] .generation-frame::after,
-.generation-frame.is-paused::before,
-.generation-frame.is-paused::after {
-  animation-play-state: paused;
-  will-change: auto;
-}
 @keyframes generation-flow {
   0% {
     transform: translate(-12%, -9%) rotate(-24deg) scale(1.12) skew(-8deg, 5deg);
@@ -840,13 +752,6 @@ html[data-page-hidden='true'] .generation-frame::after,
   }
   100% {
     transform: translate(-3%, 12%) rotate(57deg) scale(0.99, 1.22) skew(-5deg, 10deg);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .generation-frame::before,
-  .generation-frame::after {
-    animation: none;
-    will-change: auto;
   }
 }
 
@@ -863,173 +768,7 @@ html[data-page-hidden='true'] .generation-frame::after,
   inherits: true;
   initial-value: 0;
 }
-.generation-progress {
-  --progress-track: color-mix(in srgb, var(--line) 75%, transparent);
-  --progress-fill: linear-gradient(90deg, #4f7f99, #a8c9cd 28%, #c3bcda 56%, #e6f1f8 78%, #a8c9cd 100%);
-  --progress-head: #f1f8ff;
-  --progress-glow: #a8c9cdcc;
-  --progress-halo: #c3bcda59;
-  position: relative;
-  height: 2px;
-  flex-shrink: 0;
-  /* Exactly the preview's width: the bar measures the image it is producing. */
-  width: 100%;
-  margin: 8px 0 6px;
-  background: var(--progress-track);
-  overflow: hidden;
-  opacity: 1;
-  transform-origin: left center;
-  transition:
-    opacity 0.45s ease 0.55s,
-    transform 0.5s ease 0.55s,
-    filter 0.5s ease 0.55s,
-    height 0.4s ease 0.6s,
-    margin 0.4s ease 0.6s,
-    visibility 0s 1s;
-}
-.generation-progress > span {
-  position: relative;
-  display: block;
-  width: 42%;
-  height: 100%;
-  background: linear-gradient(90deg, transparent, #a8c9cd, #c3bcda, transparent);
-  animation: generation-progress-slide 1.35s ease-in-out infinite;
-}
-.generation-progress.is-determinate {
-  overflow: visible;
-  transition:
-    --generation-progress 0.7s linear,
-    --generation-percent 0.7s linear,
-    opacity 0.45s ease 0.55s,
-    transform 0.5s ease 0.55s,
-    filter 0.5s ease 0.55s,
-    height 0.4s ease 0.6s,
-    margin 0.4s ease 0.6s,
-    visibility 0s 1s;
-}
-.generation-progress.is-determinate > span {
-  width: calc(var(--generation-progress) * 100%);
-  min-width: 2px;
-  animation: generation-progress-drift 2.6s linear infinite;
-  transform: none;
-  background: var(--progress-fill);
-  background-size: 220% 100%;
-  box-shadow: 0 0 6px var(--progress-halo);
-}
-/* The comet: a bright point with a soft halo riding the leading edge. */
-.generation-progress.is-determinate > span::after {
-  content: '';
-  position: absolute;
-  top: 50%;
-  right: -2px;
-  width: 5px;
-  height: 5px;
-  background: var(--progress-head);
-  box-shadow:
-    0 0 4px 1px var(--progress-glow),
-    0 0 12px 3px var(--progress-halo);
-  transform: translateY(-50%);
-  animation: generation-progress-pulse 1.8s ease-in-out infinite;
-}
-/* The percentage counts up smoothly between polls (animated integer custom property),
-   right-aligned under the bar's end, on the status line. */
-.generation-progress.is-determinate::after {
-  counter-reset: generation-percent var(--generation-percent);
-  content: counter(generation-percent) '\202F%';
-  position: absolute;
-  right: 0;
-  top: calc(100% + 6px);
-  font-size: var(--size-1);
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.02em;
-  color: var(--muted);
-  white-space: nowrap;
-}
-/* Completion: fill, one light sweep, then the hairline folds away. */
-.generation-progress.is-determinate + span {
-  padding-right: 38px;
-}
-.generation-progress.is-complete {
-  --generation-progress: 1;
-  --generation-percent: 100;
-  opacity: 0;
-  transform: scaleX(0.92);
-  filter: blur(2px);
-  height: 0;
-  margin: 0;
-  visibility: hidden;
-}
-.generation-progress.is-complete > span {
-  animation: generation-progress-flash 0.9s ease-out forwards;
-}
-.generation-progress.is-complete > span::after {
-  animation: none;
-  opacity: 0;
-  transition: opacity 0.3s ease 0.4s;
-}
 /* Out of sight, the line rests: under its picture, or in it for a card of the Studio (0.6.96). */
-html[data-page-hidden='true'] .generation-progress > span,
-html[data-page-hidden='true'] .generation-progress > span::after,
-.generation-frame.is-paused + .generation-caption .generation-progress > span,
-.generation-frame.is-paused + .generation-caption .generation-progress > span::after,
-.generation-frame.is-paused > .generation-progress > span,
-.generation-frame.is-paused > .generation-progress > span::after {
-  animation-play-state: paused;
-}
-@keyframes generation-progress-slide {
-  from {
-    transform: translateX(-110%);
-  }
-  to {
-    transform: translateX(350%);
-  }
-}
-@keyframes generation-progress-drift {
-  from {
-    background-position: 100% 0;
-  }
-  to {
-    background-position: -120% 0;
-  }
-}
-@keyframes generation-progress-pulse {
-  0%,
-  100% {
-    opacity: 0.75;
-    transform: translateY(-50%) scale(0.85);
-  }
-  50% {
-    opacity: 1;
-    transform: translateY(-50%) scale(1.15);
-  }
-}
-@keyframes generation-progress-flash {
-  0% {
-    filter: brightness(1);
-  }
-  35% {
-    filter: brightness(1.9) saturate(1.2);
-    box-shadow: 0 0 10px var(--progress-glow);
-  }
-  100% {
-    filter: brightness(1);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .generation-progress,
-  .generation-progress.is-determinate {
-    transition: none;
-  }
-  .generation-progress > span,
-  .generation-progress.is-determinate > span,
-  .generation-progress.is-determinate > span::after {
-    animation: none;
-  }
-  .generation-progress > span {
-    transform: translateX(70%);
-  }
-}
 
 .model-library {
   margin: 24px 0;
@@ -1191,31 +930,9 @@ html[data-page-hidden='true'] .generation-progress > span::after,
   }
 }
 
-/* Video proposals use the same surface as settings, with readable effective inputs. */
 #tool-dialog {
   width: min(640px, calc(100vw - 32px));
   overflow: auto;
-}
-#tool-plan {
-  margin: 18px 0;
-}
-/* (0.6.887) `p.` : as heavy as « .field-group p », and after it. */
-p.video-intention {
-  font-size: var(--size-2);
-  color: var(--ink);
-  white-space: pre-wrap;
-}
-
-.generation-frame video {
-  display: block;
-  width: 100%;
-  max-height: 65dvh;
-}
-.video-original {
-  width: 100%;
-}
-.video-original .secondary {
-  margin-top: 8px;
 }
 /* Workflow controls share the settings surfaces and expose complexity on demand. */
 .workflow-settings .secondary {
@@ -1290,188 +1007,6 @@ p.video-intention {
   }
 }
 
-.video-edit-error {
-  color: var(--danger, #c0392b);
-  font-size: var(--size-1);
-}
-
-/* Generation proposal: the summary card of before (label on the left, value on the right,
-   small text on a light grey card), whose values can be changed in place. */
-.proposal-grid {
-  display: grid;
-  gap: 2px;
-  padding: 8px 10px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-}
-.proposal-field {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 2px 16px;
-  min-width: 0;
-  min-height: 32px;
-  padding: 0 6px;
-  font-size: var(--size-1);
-  color: var(--muted);
-}
-.proposal-field > .field-help {
-  grid-column: 1 / -1;
-  margin: 0 0 6px;
-  font-size: var(--size-1);
-  line-height: 1.5;
-}
-.proposal-input-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--ink);
-}
-.proposal-grid select,
-.proposal-grid input[type='number'] {
-  appearance: none;
-  max-width: 240px;
-  min-height: 28px;
-  padding: 3px 8px;
-  font-size: var(--size-1);
-  color: var(--ink);
-  text-align: right;
-  background-color: transparent;
-  border: 1px solid transparent;
-  transition:
-    border-color 0.15s,
-    background-color 0.15s;
-}
-.proposal-grid select {
-  text-align-last: right;
-  padding-right: 26px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='m3 4.5 3 3 3-3' fill='none' stroke='%23929b9c' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  background-position: right 8px center;
-  background-repeat: no-repeat;
-  background-size: 11px 11px;
-  cursor: pointer;
-}
-.proposal-grid select option {
-  color: var(--ink);
-  background: var(--surface);
-  text-align: left;
-}
-.proposal-grid input[type='number'] {
-  width: 130px;
-  -moz-appearance: textfield;
-}
-.proposal-grid input[type='number']::-webkit-inner-spin-button,
-.proposal-grid input[type='number']::-webkit-outer-spin-button {
-  margin: 0;
-  -webkit-appearance: none;
-}
-.proposal-grid select:not(:disabled):hover,
-.proposal-grid input[type='number']:hover {
-  border-color: var(--line);
-}
-.proposal-grid select:focus-visible,
-.proposal-grid input[type='number']:focus-visible {
-  outline: none;
-  border-color: var(--line-strong);
-  background-color: var(--input);
-}
-.proposal-grid select:disabled {
-  opacity: 1;
-  cursor: default;
-  background-image: none;
-  padding-right: 8px;
-}
-.proposal-grid input[type='checkbox'] {
-  justify-self: end;
-  margin: 0 8px 0 0;
-  accent-color: var(--accent);
-}
-.proposal-fixed {
-  padding: 0 8px;
-  font-size: var(--size-1);
-  color: var(--ink);
-  text-align: right;
-  overflow-wrap: anywhere;
-}
-.proposal-field.is-wide {
-  grid-template-columns: minmax(0, 1fr);
-  gap: 6px;
-  margin: 14px 0;
-  padding: 0;
-}
-.proposal-field.is-wide .proposal-fixed {
-  text-align: left;
-  padding: 0;
-  white-space: pre-wrap;
-}
-.proposal-prompt {
-  width: 100%;
-  min-height: 84px;
-  max-height: 40dvh;
-  resize: vertical;
-  font: inherit;
-  font-size: var(--size-1);
-  line-height: 1.6;
-  color: var(--ink);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  padding: 10px 14px;
-}
-.proposal-prompt:hover {
-  border-color: var(--line-strong);
-}
-.proposal-prompt:focus-visible {
-  border-color: var(--line-strong);
-  outline: none;
-}
-.proposal-seed {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-.proposal-seed input[type='number'] {
-  width: 120px;
-}
-.proposal-roll {
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--muted);
-}
-.proposal-roll:hover {
-  color: var(--ink);
-  background: var(--hover);
-}
-.proposal-dice {
-  width: 15px;
-  height: 15px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.6;
-}
-.proposal-advanced {
-  margin-top: 12px;
-}
-.proposal-advanced > summary {
-  width: fit-content;
-  font-size: var(--size-1);
-  color: var(--muted);
-  cursor: pointer;
-  margin-bottom: 8px;
-}
-.proposal-advanced > summary:hover {
-  color: var(--ink);
-}
-/* (0.6.887) With `.field-help`: as heavy as « .proposal-field > .field-help », and after it. */
-.field-help.proposal-note {
-  margin: 10px 0 0;
-}
-
 /* The buttons stay in view while the advanced settings are open. */
 #tool-dialog .dialog-actions {
   position: sticky;
@@ -1483,28 +1018,6 @@ p.video-intention {
 }
 
 /* A video proposal starts by itself: its button fills up until then. */
-#tool-once.is-counting {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-}
-#tool-once.is-counting::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: color-mix(in srgb, var(--on-accent) 30%, transparent);
-  transform-origin: left center;
-  animation: tool-countdown var(--countdown, 30s) linear forwards;
-}
-@keyframes tool-countdown {
-  from {
-    transform: scaleX(0);
-  }
-  to {
-    transform: scaleX(1);
-  }
-}
 
 /* Output buttons (Détails, Upscale, Interpoler, Prolonger) under each result. */
 .output-actions {
@@ -1632,9 +1145,6 @@ p.video-intention {
 .image-compare.is-comparing.has-before .compare-line,
 .image-compare.is-comparing.has-before .compare-tag {
   opacity: 1;
-}
-.generation-original.image-compare {
-  cursor: zoom-in;
 }
 @media (prefers-reduced-motion: reduce) {
   .image-compare .compare-before,
@@ -1829,10 +1339,6 @@ p.video-intention {
 }
 .settings-panel:focus {
   outline: none;
-}
-
-#settings .is-single > .settings-block:last-child {
-  margin-bottom: 0;
 }
 #settings .models-folder-settings .field-help:first-child {
   margin-top: 0;
@@ -3204,15 +2710,6 @@ select:focus-visible {
 }
 
 /* The output: a row of results, newest last for a timeline. */
-.studio-thumb-wave {
-  position: absolute;
-  left: 12px;
-  right: 12px;
-  top: 30%;
-  bottom: 30%;
-  opacity: 0.8;
-  background: repeating-linear-gradient(90deg, var(--fn-output) 0 3px, transparent 3px 7px);
-}
 
 .studio-empty {
   margin: 0;
@@ -3264,8 +2761,7 @@ select:focus-visible {
 }
 /* The screen, the message box and the cards keep the layer of their own the former grain gave
    them: what they hold stays placed as it was. */
-.studio-screen,
-.generation-card.is-compact {
+.studio-screen {
   position: relative;
   isolation: isolate;
 }
@@ -3277,248 +2773,9 @@ select:focus-visible {
 }
 
 /* ------------------------------------------------------------------ cards in the chat */
-/* What is made in the Studio shows in the conversation as a card: its picture, what it is,
-   and « Ouvrir », which shows it on the Studio's screen. */
-.generation-card.is-compact {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  grid-template-areas: 'thumb text open' 'thumb actions actions';
-  align-items: center;
-  column-gap: 12px;
-  row-gap: 4px;
-  width: 100%;
-  max-width: 460px;
-  margin: 0;
-  padding: 8px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-}
 /* (0.6.551, the mock-up of 1/12, g1 and g2) The receipt of a creation set in the Studio, the width of the message, in
    the glass of the receipt of a film: « IMAGE · KREA 2 » over « Dans le Studio », what it waits for at its right in
    small capitals, « ▶ Ouvrir dans le Studio »; once made, its picture at its left. Nothing to set in it. */
-/* (0.6.568, his words of 2/12) Every creation of the Chat is this card. On one row, so that « Ouvrir » is in its
-   middle (it sat 2.5 px high: its row was that of the words, shorter than the picture beside it); its picture a
-   square of 56 px with corners of 10, whatever its format; the whole card leads to the Studio, and says so under
-   the pointer (its line lighter). What can be pressed in it (a sound, « Relancer ») goes on rows of its own. */
-#messages .generation-grid > .generation-card.is-compact.is-receipt {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
-  grid-template-areas: 'thumb text status open';
-  align-items: center;
-  gap: 0 14px;
-  box-sizing: border-box;
-  width: 100%;
-  max-width: none;
-  padding: 10px 14px 10px 10px;
-  border: 0;
-  background: var(--glass, var(--surface));
-  box-shadow: inset 0 0 0 1px var(--glass-line, var(--line));
-  cursor: pointer;
-  transition: box-shadow 0.15s ease;
-}
-#messages .generation-grid > .generation-card.is-compact.is-receipt:hover {
-  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.24);
-}
-/* Nothing under way yet (g1): no picture, its words from its left. */
-#messages .generation-grid > .generation-card.is-compact.is-receipt:has(> .generation-frame[hidden]) {
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  grid-template-areas: 'text status open';
-  padding-left: 16px;
-}
-#messages .generation-grid > .generation-card.is-compact.is-receipt > .generation-frame[hidden] {
-  display: none;
-}
-#messages .generation-grid > .generation-card.is-compact.is-receipt > .generation-frame {
-  grid-area: thumb;
-  width: 56px;
-  min-width: 0;
-  max-width: none;
-  height: 56px;
-  aspect-ratio: auto;
-}
-#messages .generation-grid > .generation-card.is-compact.is-receipt .card-text {
-  display: flex;
-  gap: 8px;
-}
-#messages .generation-card.is-receipt .card-title,
-#messages .generation-card.is-receipt .card-status {
-  margin: 0;
-  color: var(--text-2);
-  font: 500 var(--size-label)/1 var(--font-ui);
-  letter-spacing: 0.24em;
-  text-transform: uppercase;
-}
-#messages .generation-card.is-receipt .card-status {
-  grid-area: status;
-  color: var(--text-3);
-  white-space: nowrap;
-}
-#messages .generation-card.is-receipt .card-status:empty {
-  display: none;
-}
-#messages .generation-card.is-receipt.is-failed .card-status {
-  color: var(--alert);
-}
-#messages .generation-card.is-receipt .card-meta {
-  color: var(--text-1);
-  font: 400 14px/1.25 var(--font-ui);
-}
-#messages .generation-grid > .generation-card.is-compact.is-receipt > .card-open.proposal-go {
-  display: inline-flex;
-  height: 36px;
-  min-height: 0;
-  padding: 0 16px 0 14px;
-  font-size: 14px;
-}
-/* Under way, its picture so far and its fine line of progress in its frame (« EN COURS » at its right says the
-   rest); failed, what failed in its words. Nothing to set: the actions on a take are in the Studio. */
-#messages .generation-grid > .generation-card.is-compact.is-receipt > :is(.generation-caption, .output-actions) {
-  display: none;
-}
-/* (0.6.843, « Pas assez mis en valeur ») The receipt of an image made, in the Chat: of its actions, « En faire un
-   personnage » and « En faire un lieu » alone (the others are in the Studio), two icons at the left of « Ouvrir », in
-   the room of what it waited for (said no more once made), each its bubble. Not in the small window, over the Studio
-   or the Archives: the tile of the image has them there. */
-body[data-view='chat'] #messages .generation-grid > .generation-card.is-compact.is-receipt >
-  .output-actions:has(> .output-action-person) {
-  grid-area: status;
-  position: static;
-  display: flex;
-  flex-wrap: nowrap;
-  gap: 2px;
-  padding: 0;
-  background: none;
-  opacity: 1;
-}
-body[data-view='chat'] #messages .generation-grid > .generation-card.is-compact.is-receipt >
-  .output-actions > .output-action {
-  flex: none;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  color: var(--text-2);
-}
-body[data-view='chat'] #messages .generation-grid > .generation-card.is-compact.is-receipt >
-  .output-actions > .output-action:not(.output-action-person, .output-action-place) {
-  display: none;
-}
-#messages .generation-grid > .generation-card.is-compact.is-receipt > :is(audio, .generation-failure-actions) {
-  grid-column: 1 / -1;
-  margin-top: 12px;
-}
-#messages .generation-grid > .generation-card.is-compact.is-receipt > .generation-failure-actions {
-  justify-content: flex-start;
-}
-.generation-grid:has(.is-compact) {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  grid-template-columns: none;
-}
-.generation-card.is-compact > .generation-frame {
-  grid-area: thumb;
-  position: relative;
-  width: auto;
-  height: 56px;
-  min-width: 56px;
-  max-width: 100px;
-  aspect-ratio: 3 / 2;
-  overflow: hidden;
-  isolation: isolate;
-  background: var(--surface-raised);
-}
-.generation-card.is-compact.is-audio > .generation-frame {
-  aspect-ratio: 3 / 2;
-}
-.generation-card.is-compact > .generation-frame img,
-.generation-card.is-compact > .generation-frame video,
-.generation-card.is-compact .generation-original {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-.generation-card.is-compact .generation-original {
-  padding: 0;
-  border: 0;
-  background: none;
-  aspect-ratio: auto !important;
-}
-.generation-card.is-compact .video-original,
-.generation-card.is-compact .video-original video {
-  width: 100%;
-  height: 100%;
-}
-.generation-card.is-compact .card-text {
-  grid-area: text;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.card-title {
-  font-weight: 700;
-  font-size: var(--size-3);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.card-meta {
-  font-family: var(--font-mono);
-  font-size: var(--size-1);
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.card-open {
-  grid-area: open;
-  min-height: 40px;
-  padding: 0 12px;
-  border: 1px solid #2c2c2b;
-  background: transparent;
-  color: var(--ink);
-  font-weight: 700;
-  white-space: nowrap;
-}
-.card-open:hover:enabled {
-  background: var(--hover);
-}
-.generation-card.is-compact > .generation-caption {
-  grid-area: actions;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  font-size: var(--size-1);
-  min-width: 0;
-}
-.generation-card.is-compact > .generation-caption > span {
-  font-family: var(--font-mono);
-  font-size: var(--size-1);
-  color: var(--muted);
-}
-.generation-card.is-compact > .output-actions,
-.generation-card.is-compact > audio,
-.generation-card.is-compact > .secondary {
-  grid-column: 2 / 4;
-}
-.generation-card.is-compact .output-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin: 0;
-}
-.generation-card.is-compact .output-action {
-  min-height: 32px;
-  padding: 0 8px;
-  font-size: var(--size-1);
-}
-.generation-card.is-compact .output-action svg {
-  width: 14px;
-  height: 14px;
-}
 
 /* ------------------------------------------------------------------ the light of Moodix AI (0.6.539) */
 /* What Moodix AI set has its name a little clearer, nothing laid over it; what is lit is where the answer is
@@ -3840,15 +3097,11 @@ body[data-view='chat'] #messages .generation-grid > .generation-card.is-compact.
    the graphics card, as the layer turned, its straight edges showed as a dark square moving over
    the frame. Same shapes, same colours, same movement; the light layer a little stronger, as
    « screen » made it. */
-.generation-frame::before,
-.generation-frame::after,
 .studio-frame.is-busy:not(.is-audio)::before,
-.studio-frame.is-busy:not(.is-audio)::after,
-.generation-original[aria-busy='true']::before {
+.studio-frame.is-busy:not(.is-audio)::after {
   filter: none;
   mix-blend-mode: normal;
 }
-.generation-frame:not(.has-preview)::after,
 .studio-frame.is-busy:not(.is-audio):not(.has-preview)::after {
   opacity: 0.8;
 }
@@ -4773,27 +4026,6 @@ html[data-fenetre='cadre']::after {
 /* (0.6.640) Les surfaces du Chat en verre sombre (claude_design/chat-contraste-plan.md) : la lumière passe encore à
    travers, assombrie, et chaque surface se détache comme une vitre teintée posée dessus. La lumière ne change pas.
    Seulement dans la page Chat (la petite fenêtre du Studio et des Archives garde son fond) et hors du mode Jour. */
-/* Les cartes des prises, la carte d'une proposition (et le reçu d'un film), celle d'un modèle à télécharger (pas
-   celle qui est dans une proposition : pas de verre dans le verre). */
-:root:not([data-theme='light']) body[data-view='chat'] :is(
-    #messages .generation-grid > .generation-card.is-compact.is-receipt,
-    #messages .proposal-card,
-    #messages .missing-card:not(.proposal-offer .missing-card)) {
-  background: var(--chat-glass);
-  box-shadow: var(--chat-glass-line);
-}
-:root:not([data-theme='light']) body[data-view='chat'] #messages .generation-grid >
-  .generation-card.is-compact.is-receipt:hover {
-  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.24);
-}
-/* Les petites lignes et les étiquettes, au gris secondaire de la salle (l'invite de la saisie est déjà au gris
-   tertiaire). L'état d'une carte échouée reste ambre, celui d'une proposition qui attend reste à l'accent. */
-:root:not([data-theme='light']) body[data-view='chat'] :is(
-    #messages .generation-card.is-receipt:not(.is-failed) .card-status,
-    #messages .proposal-card:not([data-phase='waiting']) .proposal-status,
-    #messages .missing-head) {
-  color: var(--grey-1);
-}
 
 /* ------------------------------------------------------------------ the takes in the chat (phase 2) */
 /* Les prises d'un message (captures 10 et 14) : « IMAGE · 3 PRISES · KREA 2 » au-dessus, chaque
@@ -4819,109 +4051,8 @@ html[data-fenetre='cadre']::after {
   letter-spacing: 0.25em;
   text-transform: uppercase;
 }
-#messages .generation-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 9px;
-  width: 212px;
-  max-width: 100%;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-}
-#messages .generation-card.is-audio {
-  width: min(420px, 100%);
-}
-#messages .generation-card .generation-frame {
-  order: 0;
-  width: 100%;
-  min-width: 0;
-  max-width: none;
-  height: auto;
-  aspect-ratio: auto;
-  background: rgba(238, 232, 222, 0.04);
-  margin: 0;
-  border: 0;
-  overflow: hidden;
-  outline: 1px solid rgba(238, 232, 222, 0.16);
-  outline-offset: -1px;
-  transition: outline-color 0.15s ease;
-}
-#messages .generation-card:is(:hover, :focus-within) .generation-frame {
-  outline: 1.5px solid var(--text-1);
-}
-#messages .generation-card .generation-frame :is(img, video) {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-/* A creation of the Studio is a take like the others: its card words are said by its line. */
-#messages .generation-card.has-take :is(.card-text, .card-open) {
-  display: none;
-}
-#messages .generation-card.has-take .generation-caption {
-  order: 2;
-}
-#messages .generation-card.has-take:has(.generation-frame.is-finished) .generation-caption {
-  display: none;
-}
-#messages .take-caption {
-  order: 1;
-  display: flex;
-  justify-content: space-between;
-  gap: 10px;
-  color: var(--text-3);
-  font: 400 var(--size-label)/1 var(--font-mono);
-  letter-spacing: 0.08em;
-}
-#messages .take-number {
-  color: var(--text-2);
-}
 /* How long it took to make (0.6.93), on a line of its own under « PRISE n » and its format: on
    theirs, it was cut on a narrow take (an upright clip, 202 px) and read as one more length. */
-#messages .take-caption:has(> .take-time) {
-  flex-wrap: wrap;
-  row-gap: 7px;
-}
-#messages .take-time {
-  flex: 0 0 100%;
-}
-#messages .take-duration {
-  position: absolute;
-  padding: 5px 7px;
-  background: rgba(12, 11, 14, 0.72);
-  color: var(--text-1);
-  font: 400 var(--size-label)/1 var(--font-mono);
-  letter-spacing: 0.06em;
-  pointer-events: none;
-}
-#messages .generation-card .output-actions {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  z-index: 2;
-  display: flex;
-  gap: 2px;
-  margin: 0;
-  padding: 3px;
-  border: 0;
-  background: rgba(18, 18, 17, 0.86);
-  opacity: 0;
-  transition: opacity 0.15s ease;
-}
-#messages .generation-card:is(:hover, :focus-within) .output-actions {
-  opacity: 1;
-}
-@media (hover: none) {
-  #messages .generation-card .output-actions {
-    opacity: 1;
-  }
-}
 #messages .output-action {
   display: grid;
   place-items: center;
@@ -4944,93 +4075,7 @@ html[data-fenetre='cadre']::after {
 #messages .output-action:disabled {
   opacity: 0.38;
 }
-/* The take in progress (capture 13): « VIDÉO · LTX 2.5 » over it, an accent point and its stage
-   (« Génération · 5/8 ») ; in its frame the Flux (take-flux.mjs) once there is a picture to draw from,
-   the moving background until then; a fine line of progress at its foot. The percentage is in the
-   message box. */
-#messages .generation-card:has(> .generation-frame[aria-busy='true']) > .generation-caption {
-  order: -1;
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  min-height: 14px;
-  padding: 0;
-}
-#messages .generation-card:has(> .generation-frame[aria-busy='true']) > .generation-caption::before {
-  content: attr(data-kind);
-  flex: none;
-  color: var(--text-3);
-  font: 500 var(--size-label)/1 var(--font-ui);
-  letter-spacing: 0.25em;
-  text-transform: uppercase;
-}
-#messages .generation-card > .generation-frame[aria-busy='true'] ~ .generation-caption > span:not(.sr-only) {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  width: auto;
-  min-width: 0;
-  max-width: 100%;
-  padding: 0;
-  color: var(--text-2);
-  font: 400 13px/1 var(--font-ui);
-}
-#messages .generation-card > .generation-frame[aria-busy='true'] ~ .generation-caption > span:not(.sr-only)::before {
-  content: '';
-  flex: none;
-  width: 5px;
-  height: 5px;
-  background: var(--accent);
-}
-/* How long the take has been in the making (0.6.93): at the right end of the line of its stage, in
-   mono, as the server counts it from the go (generation-ui.mjs). Empty (before the go, once the take
-   is there: its time is under it), nothing. */
-#messages .generation-card:has(> .generation-frame[aria-busy='true']) .generation-caption > .generation-elapsed {
-  flex: none;
-  margin-left: auto;
-  color: var(--text-3);
-  font: 400 12px/1 var(--font-mono);
-  white-space: nowrap;
-}
-.generation-elapsed:empty {
-  display: none;
-}
-#messages .generation-card:has(> .generation-frame[aria-busy='true']) .generation-progress {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  z-index: 3;
-  width: auto;
-  height: 2px;
-  margin: 0;
-  overflow: hidden;
-  background: rgba(255, 255, 255, 0.12);
-}
-#messages .generation-card > .generation-frame[aria-busy='true'] .generation-progress > span,
-#messages .generation-card > .generation-frame[aria-busy='true'] ~ :where(.generation-caption) .generation-progress > span {
-  background: linear-gradient(90deg, transparent, var(--accent), transparent);
-}
-#messages .generation-card > .generation-frame[aria-busy='true'] .generation-progress.is-determinate > span,
-#messages .generation-card > .generation-frame[aria-busy='true'] ~ :where(.generation-caption) .generation-progress.is-determinate > span {
-  background: var(--accent);
-  box-shadow: none;
-  animation: none;
-}
-#messages .generation-card > .generation-frame[aria-busy='true'] .generation-progress.is-determinate > span::after,
-#messages .generation-card > .generation-frame[aria-busy='true'] ~ :where(.generation-caption) .generation-progress.is-determinate > span::after,
-#messages .generation-card:has(> .generation-frame[aria-busy='true']) .generation-progress.is-determinate::after {
-  display: none;
-}
-#messages .generation-card > .generation-frame[aria-busy='true'] .generation-progress.is-determinate + span,
-#messages .generation-card > .generation-frame[aria-busy='true'] ~ :where(.generation-caption) .generation-progress.is-determinate + span {
-  padding-right: 0;
-}
 /* A clip at the size of its format: 560 × 315 in 16:9, 360 × 360 square, 202 × 360 upright. */
-#messages .generation-card.is-video {
-  width: min(560px, 100%, calc(360px * var(--take-ratio, 1.7778)));
-}
 .take-flux {
   position: absolute;
   inset: 0;
@@ -5039,24 +4084,8 @@ html[data-fenetre='cadre']::after {
   height: 100%;
   pointer-events: none;
 }
-.generation-frame.has-flux::before,
-.generation-frame.has-flux::after {
-  display: none;
-  animation: none;
-  will-change: auto;
-}
-.generation-frame.has-flux > .live-preview {
-  visibility: hidden;
-}
 /* The clip finished (capture 14): its picture and a round play button; the player of a take over it
    (0.6.97), as large as its frame from the start (its file is read once played). */
-#messages .video-original {
-  position: relative;
-  height: 100%;
-}
-#messages .video-original > video {
-  cursor: pointer;
-}
 .take-play {
   position: absolute;
   top: 50%;
@@ -5089,9 +4118,6 @@ html[data-fenetre='cadre']::after {
    VIDÉO · LTX 2.5 » et « DÉPART DANS 18 S » en tête, les réglages modifiables en place, Annuler et
    Générer en verre ; le compte de 30 s remplit le verre de Générer d'accent léger (24 %), de
    gauche à droite. La tuile qui attend sa génération se cache tant que la carte est là. */
-#messages .generation-grid:has(> .proposal-card) > .generation-card:not(.has-take) {
-  display: none;
-}
 #messages .proposal-card {
   flex: 0 0 100%;
   box-sizing: border-box;
@@ -5121,222 +4147,6 @@ html[data-fenetre='cadre']::after {
 .proposal-card[data-phase='waiting'] .proposal-status {
   color: var(--accent);
 }
-/* The plan is said in the message above: the line of intention would say it twice. */
-#messages .proposal-card .proposal-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-}
-/* Under « Paramètres avancés », the lines in two columns. */
-#messages .proposal-card .proposal-field {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  min-height: 37px;
-  margin: 0;
-  padding: 0;
-  border-bottom: 1px solid rgba(238, 232, 222, 0.07);
-  color: var(--text-2);
-  font: 400 14px/1.3 var(--font-ui);
-}
-#messages .proposal-card .proposal-field.is-wide {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 8px;
-  padding: 4px 0 8px;
-  border-bottom: 0;
-}
-#messages .proposal-card .proposal-field :is(select, input[type='number'], output) {
-  max-width: 220px;
-  min-height: 28px;
-  padding: 4px 10px;
-  border: 0;
-  background-color: rgba(0, 0, 0, 0.22);
-  color: var(--text-1);
-  font: 400 13px/1.4 var(--font-mono);
-  text-align: right;
-}
-#messages .proposal-card .proposal-field select {
-  padding-right: 26px;
-}
-#messages .proposal-card .proposal-field output {
-  background-color: transparent;
-}
-#messages .proposal-card .proposal-field textarea {
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 76px;
-  padding: 10px 12px;
-  border: 1px solid rgba(238, 232, 222, 0.1);
-  background: rgba(0, 0, 0, 0.22);
-  color: var(--text-1);
-  font: 400 14px/1.5 var(--font-ui);
-  resize: vertical;
-}
-/* A value changed turns to the accent; Moodix's again, it goes back. */
-#messages .proposal-card .proposal-field :is(select, input, textarea).is-changed,
-#messages .proposal-card .proposal-field.is-changed .proposal-length[aria-checked='true'] {
-  color: var(--accent);
-}
-/* DÉBUT and FIN in the shape of the format, 50 px high; a rule; the references in their own shape;
-   « + » where the workflow takes one more. */
-.proposal-media {
-  display: flex;
-  /* (0.6.209) More pieces than its column is wide (a start, an end, subjects, what is left out): they go on
-     a second row. They ran over the settings beside them. */
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 10px 8px;
-  min-width: 0;
-  padding-top: 2px;
-}
-.proposal-input {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 0;
-}
-.proposal-input-frame {
-  display: grid;
-  place-items: center;
-  box-sizing: border-box;
-  width: calc(50px * var(--ratio, 1));
-  min-width: 28px;
-  max-width: 90px;
-  height: 50px;
-  min-height: 0;
-  overflow: hidden;
-  padding: 0;
-  border: 0;
-  background: rgba(0, 0, 0, 0.25);
-}
-.proposal-input.is-reference .proposal-input-frame {
-  width: auto;
-  min-width: 50px;
-}
-.proposal-input-frame img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.proposal-input.is-reference img {
-  width: auto;
-  height: 50px;
-  max-width: 90px;
-}
-.proposal-input-file {
-  padding: 0 6px;
-  overflow: hidden;
-  color: var(--text-3);
-  font: 400 12px/1.2 var(--font-ui);
-  text-align: center;
-  text-overflow: ellipsis;
-}
-.proposal-input.is-empty .proposal-input-frame {
-  border: 1px dashed rgba(238, 232, 222, 0.16);
-  background: transparent;
-  color: var(--text-3);
-  font: 300 18px/1 var(--font-ui);
-  cursor: pointer;
-}
-.proposal-input.is-empty .proposal-input-frame:hover:enabled {
-  border-color: rgba(238, 232, 222, 0.32);
-  color: var(--text-1);
-}
-.proposal-input.is-empty .proposal-input-frame:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-/* The word under an image of the card names it (« DÉBUT », « SUJET 1 »): 12 px, as every word that
-   names a piece (21/11); not a label of 10,5 px. */
-.proposal-input figcaption {
-  min-height: 12px;
-  color: var(--text-3);
-  font: 400 var(--size-1)/1 var(--font-mono);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
-/* (0.6.209, capture 106) A reference of the project named under its word, as it is typed in a message
-   (« #ref3 »): a name, not a word in capitals. Alone under an image left out, it is all it has. */
-.proposal-input .proposal-input-ref {
-  min-height: 12px;
-  color: var(--text-3);
-  font: 400 12px/1 var(--font-mono);
-  letter-spacing: 0;
-  text-transform: none;
-}
-.proposal-input > span.proposal-input-ref {
-  margin-top: -4px;
-}
-/* (0.6.209, capture 105) An image the user named that the proposal leaves out stays on the card, greyed as
-   a piece the model does not take on the plateau of the Studio; its bubble says why. */
-.proposal-input.is-off .proposal-input-frame {
-  opacity: 0.38;
-  filter: grayscale(1);
-}
-.proposal-input.is-off figcaption {
-  color: var(--text-4);
-}
-.proposal-media-rule {
-  flex: 0 0 1px;
-  height: 50px;
-  margin: 0 6px;
-  background: rgba(238, 232, 222, 0.12);
-}
-/* (0.6.476) Une image que le modèle choisi ne prend pas : gardée à sa place, grisée (pas son ×), sa raison dans sa
-   bulle ; elle n'est pas envoyée. Le × d'une image la retire de la carte, la proposition refaite sans elle : un rond
-   sombre de 18 px dans son coin, sous le pointeur ou au clavier, toujours là sur une image grisée et sur un écran
-   tactile. Il paraît d'un coup, sans fondu. */
-.proposal-input.is-held .proposal-input-frame > :is(img, .proposal-input-file) {
-  opacity: 0.38;
-  filter: grayscale(1);
-}
-.proposal-input.is-held figcaption {
-  color: var(--text-4);
-}
-.proposal-input-frame:has(> .proposal-input-remove) {
-  position: relative;
-}
-.proposal-input-remove {
-  position: absolute;
-  top: 3px;
-  right: 3px;
-  display: grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  min-height: 0;
-  padding: 0;
-  border: 1px solid #2c2c2b;
-  background: #0c0c0b;
-  color: var(--text-2);
-  opacity: 0;
-}
-.proposal-input-remove > svg {
-  width: 9px;
-  height: 9px;
-  stroke-width: 2.2;
-}
-.proposal-input:is(:hover, :focus-within, .is-held) .proposal-input-remove {
-  opacity: 1;
-}
-.proposal-input-remove:hover {
-  color: var(--text-1);
-}
-@media (hover: none) {
-  .proposal-input-remove {
-    opacity: 1;
-  }
-}
-/* (0.6.476) La ligne qui dit ce que le modèle choisi n'envoie pas, et quoi faire : en ambre, comme une raison. */
-.proposal-note.proposal-warning {
-  color: var(--warning);
-}
 /* (0.6.493) « Générer » grisé quand la proposition n'est plus valable (expirée, refaite dans un autre onglet) : sa
    raison dans sa bulle, jamais allumé pour être refusé. */
 #messages .proposal-card .proposal-go[aria-disabled='true'],
@@ -5345,9 +4155,6 @@ html[data-fenetre='cadre']::after {
   background: rgba(238, 232, 222, 0.04);
   color: var(--text-4);
   cursor: default;
-}
-#messages .proposal-card .proposal-go[aria-disabled='true'] .proposal-go-play {
-  border-left-color: var(--text-4);
 }
 /* Générer, en verre : ▶ dans la couleur d'accent, le mot en ivoire, 40 px, coins de 10. */
 .proposal-go {
@@ -5373,34 +4180,14 @@ html[data-fenetre='cadre']::after {
   transform: scaleX(0);
   transform-origin: left center;
 }
-.proposal-go.is-counting::before {
-  animation: proposal-fill var(--left, 30000ms) linear forwards;
-}
 .proposal-go.is-held::before {
   animation-play-state: paused;
-}
-@keyframes proposal-fill {
-  to {
-    transform: scaleX(1);
-  }
 }
 .proposal-go > span {
   position: relative;
 }
-.proposal-go-play {
-  width: 0;
-  height: 0;
-  border-top: 5px solid transparent;
-  border-bottom: 5px solid transparent;
-  border-left: 8px solid var(--accent);
-}
 .proposal-go:hover:enabled {
   border-color: rgba(238, 232, 222, 0.34);
-}
-@media (prefers-reduced-motion: reduce) {
-  .proposal-go.is-counting::before {
-    animation: none;
-  }
 }
 #messages .proposal-cancelled {
   flex: 0 0 100%;
@@ -5414,21 +4201,6 @@ html[data-fenetre='cadre']::after {
 .film-receipt-where em {
   font-style: normal;
   color: var(--text-3);
-}
-#messages .proposal-card .proposal-go .film-go-icon {
-  position: relative;
-  flex: none;
-  width: 17px;
-  height: 17px;
-  fill: none;
-  stroke: var(--accent);
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-#messages .proposal-card .film-go[aria-disabled='true'] .film-go-icon,
-#messages .proposal-card .proposal-go:disabled .film-go-icon {
-  stroke: var(--text-3);
 }
 #messages .proposal-card .film-go:disabled {
   cursor: default;
@@ -5462,52 +4234,6 @@ html[data-fenetre='cadre']::after {
   height: 36px;
   padding: 0 16px 0 14px;
   font-size: 14px;
-}
-/* The card in the form of the captures: « Durée » in one click (2 · 4 · 6 · 8 · 10 s), the choice of
-   Moodix marked; « Paramètres avancés › » and « Prompt › » at the foot, their panel under it. */
-.proposal-lengths {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px;
-  background: rgba(0, 0, 0, 0.22);
-}
-.proposal-length {
-  min-width: 28px;
-  height: 26px;
-  min-height: 0;
-  padding: 0 6px;
-  border: 0;
-  background: transparent;
-  color: var(--text-3);
-  font: 400 12px/1 var(--font-mono);
-  cursor: pointer;
-}
-.proposal-length:hover {
-  color: var(--text-1);
-}
-.proposal-length[aria-checked='true'] {
-  background: rgba(238, 232, 222, 0.12);
-  color: var(--text-1);
-}
-.proposal-length-row {
-  display: inline-flex;
-  align-items: center;
-}
-.proposal-unit {
-  margin: 0 0 0 8px;
-  color: var(--text-3);
-  font: 400 12px/1 var(--font-mono);
-}
-.proposal-back {
-  min-height: 0;
-  margin-top: 8px;
-  padding: 4px 0;
-  border: 0;
-  background: transparent;
-  color: var(--accent);
-  font: 400 13px/1 var(--font-ui);
-  cursor: pointer;
 }
 
 /* ------------------------------------------------------------------ the Studio (phase 3) */
@@ -8982,13 +7708,6 @@ body:not([data-view='studio']) > .library-bar.is-studio {
   letter-spacing: 0.12em;
 }
 
-/* « Créations du projet » in a card (16/11): under the cases, at the left of the settings, as in
-   the Studio; the image taken goes in its case. A file over the card: the empty cases in the accent. */
-#messages .proposal-card.is-dropping .proposal-input.is-empty .proposal-input-frame {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
 /* The Studio (16/11). While a take is made, the number it will have, in the accent. */
 #studio-view .studio-frame-label.is-coming {
   color: var(--accent);
@@ -9740,17 +8459,6 @@ body:not([data-view='studio']) > .library-bar.is-studio {
    and dark), ringed in amber, « ÉCHEC » in place of its number; in the middle what failed, « ▶
    Relancer » (the glass of Générer) and « Modifier la proposition »; over it, the stage it stopped at
    with an amber point. While the video memory runs short and it tries again, the point is amber. */
-#messages .generation-card.is-failed > .generation-frame {
-  position: relative;
-  overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--alert) 55%, transparent);
-  background: #0e0d11;
-}
-#messages .generation-card.is-failed > .generation-frame > :is(img, video, canvas, .live-preview, .take-flux) {
-  filter: blur(22px) saturate(0.35) brightness(0.38);
-  transform: scale(1.08);
-}
-#messages .generation-card.is-failed > .generation-caption,
 #studio-view .studio-progress.is-alert {
   order: -1;
   display: flex;
@@ -9760,15 +8468,6 @@ body:not([data-view='studio']) > .library-bar.is-studio {
   gap: 8px 12px;
   padding: 0;
 }
-#messages .generation-card.is-failed > .generation-caption::before {
-  content: attr(data-kind);
-  flex: none;
-  color: var(--text-3);
-  font: 500 var(--size-label)/1 var(--font-ui);
-  letter-spacing: 0.25em;
-  text-transform: uppercase;
-}
-#messages .generation-card.is-failed .generation-caption > span:not(.sr-only),
 #studio-view .studio-progress.is-alert {
   display: inline-flex;
   align-items: center;
@@ -9776,7 +8475,6 @@ body:not([data-view='studio']) > .library-bar.is-studio {
   color: var(--text-2);
   font: 400 13px/1 var(--font-ui);
 }
-#messages .generation-card.is-failed .generation-caption > span:not(.sr-only)::before,
 #studio-view .studio-progress.is-alert::before {
   content: '';
   flex: none;
@@ -9785,25 +8483,6 @@ body:not([data-view='studio']) > .library-bar.is-studio {
   border-radius: 50%;
   background: var(--alert);
 }
-#messages .generation-card.is-warned .generation-caption > span:not(.sr-only)::before {
-  background: var(--alert);
-}
-#messages .generation-card.is-failed .generation-progress {
-  display: none;
-}
-:is(.generation-failed-chip, .studio-failed-chip) {
-  position: absolute;
-  top: 10px;
-  left: 10px;
-  z-index: 4;
-  padding: 4px 7px;
-  background: rgba(10, 9, 12, 0.72);
-  color: var(--alert);
-  font: 500 10.5px/1 var(--font-mono);
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
-.generation-failure,
 #studio-view .studio-held-veil {
   position: absolute;
   inset: 0;
@@ -9815,59 +8494,6 @@ body:not([data-view='studio']) > .library-bar.is-studio {
   gap: 10px;
   padding: 24px 32px;
   text-align: center;
-}
-:is(.generation-failure-kicker, .studio-held-kicker) {
-  margin: 0;
-  color: var(--alert);
-  font: 600 var(--size-label)/1.5 var(--font-ui);
-  letter-spacing: 0.25em;
-  text-transform: uppercase;
-}
-:is(.generation-failure-reason, .studio-held-text) {
-  max-width: 420px;
-  margin: 0;
-  text-wrap: balance;
-  color: var(--text-1);
-  font: 400 15px/1.55 var(--font-ui);
-}
-.generation-failure-actions {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  margin-top: 8px;
-}
-.generation-again {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 38px;
-  padding: 0 16px;
-  border: 1px solid rgba(238, 232, 222, 0.2);
-  background: rgba(238, 232, 222, 0.1);
-  color: var(--text-1);
-  font: 500 14px/1 var(--font-ui);
-  cursor: pointer;
-}
-.generation-again:hover {
-  background: rgba(238, 232, 222, 0.16);
-}
-.generation-again-play {
-  width: 0;
-  height: 0;
-  border-top: 4px solid transparent;
-  border-bottom: 4px solid transparent;
-  border-left: 6px solid currentColor;
-}
-.generation-edit {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--text-2);
-  font: 400 14px/1 var(--font-ui);
-  cursor: pointer;
-}
-.generation-edit:hover {
-  color: var(--text-1);
 }
 
 /* 54 · The card stays held: the take veiled on the screen, « ÉCHEC » and « ARRÊTÉE », « Carte graphique
@@ -10117,23 +8743,10 @@ body:not([data-view='studio']) > .library-bar.is-studio {
 .license-block[data-confirm] .license-limits {
   color: var(--text-1);
 }
-
-/* The picture of a take that failed, under its veil (52): the frame no longer hides it. */
-#messages .generation-card.is-failed > .generation-frame > .live-preview {
-  z-index: 0;
-  opacity: 1;
-}
-#messages .generation-card.is-failed .generation-caption > span:not(.sr-only) {
-  white-space: normal;
-  line-height: 1.4;
-}
 /* The panels of the states take no ring of focus: nothing in them is to type. */
 #update-dialog:focus,
 #update-dialog:focus-visible {
   outline: none;
-}
-#messages .generation-card.is-failed > .generation-frame::before {
-  opacity: 0;
 }
 
 /* 56 · Failed: the step it stopped at takes the amber ring, as the point of 52; none stays « en cours ». */
@@ -10143,17 +8756,6 @@ body:not([data-view='studio']) > .library-bar.is-studio {
 .update-steps li.is-failed .update-ring {
   border-color: var(--alert);
   box-shadow: inset 0 0 0 3px rgba(21, 21, 20, 0.9), inset 0 0 0 8px var(--alert);
-}
-/* 54 · The card held: « Libérer le GPU » is the only action; a take that failed waits for it. */
-:root[data-gpu-held='true'] #messages .generation-failure-actions {
-  display: none;
-}
-#messages .generation-failure-reason > span {
-  display: block;
-}
-/* (0.6.456) The card held: why the take failed, a little apart from what holds the card. */
-:root[data-gpu-held='true'] #messages .generation-failure-cause {
-  margin-bottom: 8px;
 }
 
 /* One colour of alert (etats-maquette.md): what went wrong is said in amber, never in red (the red
@@ -10384,45 +8986,6 @@ button.glass-select::after {
   white-space: nowrap;
 }
 
-/* ------------------------------------------------------------------ after the try of 0.6.26 (16/11) */
-/* The lists of the card of a proposal (glass-menu.mjs: a button and a menu of glass) look as its
-   lists did: a dark field of mono figures, at the right of its line, as wide as what it says; never
-   the button of the browser. A value changed turns to the accent. */
-#messages .proposal-card .proposal-field button.glass-select {
-  flex: none;
-  gap: 8px;
-  max-width: 240px;
-  min-height: 28px;
-  padding: 4px 10px;
-  border: 0;
-  background: rgba(0, 0, 0, 0.22);
-  box-shadow: none;
-  color: var(--text-1);
-  font: 400 13px/1.4 var(--font-mono);
-}
-#messages .proposal-card .proposal-field button.glass-select:is(:hover, :focus-visible):enabled {
-  outline: none;
-  background: rgba(238, 232, 222, 0.08);
-}
-#messages .proposal-card .proposal-field button.glass-select:disabled {
-  background: transparent;
-  color: var(--text-2);
-}
-#messages .proposal-card .proposal-field button.glass-select:disabled::after {
-  display: none;
-}
-#messages .proposal-card .proposal-field button.glass-select.is-changed {
-  color: var(--accent);
-}
-
-/* The length of a clip, in the Chat: at the top left of its picture (16/11). At the bottom it hid the
-   bar of the player. */
-#messages .take-duration {
-  top: 10px;
-  bottom: auto;
-  left: 10px;
-}
-
 /* ------------------------------------------------------------------ a creation looked at (16/11) */
 /* « Revenir », at the right of the line of « Image · Vidéo · Son »: the creation put on the screen
    leaves it and the Studio is as it was before (studio.mjs, inspect and lookBack). */
@@ -10587,26 +9150,6 @@ button.glass-select::after {
   margin: 6px 4px;
   border: 0;
   background: rgba(238, 232, 222, 0.08);
-}
-
-/* ------------------------------------------------------------------ a failed take, wide enough for its words (17/11) */
-/* A take that failed says why in its frame (52). An upright clip (202 px wide) or a still (212 px)
-   is too narrow for these words: their title ran under « ÉCHEC » and the second action was cut.
-   Failed, a take is as wide as 340 px at least, its frame no taller than an upright clip (360 px);
-   the two actions go on two lines where one does not hold them. */
-#messages .generation-card.is-failed:not(.is-audio) {
-  width: min(560px, 100%, calc(360px * max(var(--take-ratio, 1), 0.9444)));
-}
-#messages .generation-card.is-failed:not(.is-audio) > .generation-frame {
-  aspect-ratio: max(var(--take-ratio, 1), 0.9444) !important;
-}
-#messages .generation-failure {
-  padding: 38px 22px 22px;
-}
-#messages .generation-failure-actions {
-  flex-wrap: wrap;
-  justify-content: center;
-  row-gap: 12px;
 }
 
 /* ------------------------------------------------------------------ the miniature of the chat (0.6.81) */
@@ -10784,11 +9327,6 @@ button.glass-select::after {
   font: 400 14px/1 var(--font-ui);
 }
 /* The versions of a model, unfolded: aligned on its description. */
-.model-versions {
-  display: grid;
-  gap: 2px;
-  padding: 0 4px 12px 194px;
-}
 #settings .model-reset {
   justify-self: start;
   margin: 4px 0 0 12px;
@@ -10840,9 +9378,6 @@ button.glass-select::after {
   font: 400 14px/1 var(--font-ui);
 }
 @media (max-width: 1320px) {
-  .model-versions {
-    padding-left: 170px;
-  }
   .model-license {
     padding-left: 182px;
   }
@@ -12644,9 +11179,6 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
    pointeur). À la place je veux juste que les zones d'intérêt s'illuminent, sans abuser, en restant pro »): the
    pointer stays the hand of what is pressed; what can be enriched wears a fine light, and what is under the
    pointer a clearer one, both sides at once. Nothing moves, nothing blinks. */
-.bobine-desk[data-wand='true'] :is(.bobine-line[data-enrichable='true'], .bobine-line[data-enrichable='true'] *, .montage-piece[data-enrichable='true'], .montage-piece[data-enrichable='true'] *) {
-  cursor: pointer;
-}
 .bobine-desk[data-wand='true'] .montage-piece[data-enrichable='true'] {
   outline: 1px solid rgba(255, 255, 255, 0.3);
   outline-offset: 2px;
@@ -12672,16 +11204,6 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
 }
 
 /* ------------------------------------------------------------------ La Bobine, lot 5 (0.6.154) */
-#bobine-view .montage-export > svg:last-child {
-  width: 12px;
-  height: 12px;
-  margin-left: 2px;
-  opacity: 0.7;
-  transform: rotate(90deg);
-}
-#bobine-view .montage-export[aria-expanded='true'] {
-  border-color: rgba(238, 232, 222, 0.4);
-}
 
 .bobine-menu-strip {
   display: flex;
@@ -16480,10 +15002,6 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
 html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel .compris {
   display: block;
 }
-html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel
-  .generation-grid:has(> .compris) > .generation-card.is-receipt:not(.has-take) {
-  display: none;
-}
 .compris {
   box-sizing: border-box;
   width: 100%;
@@ -16731,12 +15249,6 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
 /* Plus étroite que son ouverture : la réflexion toujours sur sa ligne, sous « MOODIX », sans son point. */
 html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel
   :is(.compris-words, .compris-question, .compris-done) {
-  overflow-wrap: anywhere;
-}
-/* Les mots d'un reçu passent à la ligne plutôt que d'être coupés sans bulle (« Objet 3D · TRELLIS » l'était). */
-html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel #messages
-  .generation-card.is-receipt :is(.card-title, .card-meta) {
-  white-space: normal;
   overflow-wrap: anywhere;
 }
 /* Le pied d'un « Compris » : « Lancer directement » sur sa ligne (il se pliait en deux), les boutons dessous. */
@@ -19959,16 +18471,6 @@ body input[type='range']::-webkit-slider-thumb {
 
 /* ═════════ Le Chat : la conversation posée sur la salle, sans colonne ni cadre. ═════════ */
 
-/* Les prises d'une réponse : des lignes, un filet entre elles. */
-.workspace .generation-card.is-compact {
-  background: transparent;
-  box-shadow: inset 0 -1px 0 var(--scope-edge);
-}
-.workspace .generation-card .card-open {
-  border-color: transparent;
-  background: var(--scope-key);
-}
-
 /* Repliés, plus de colonne : le bouton seul, son entonnoir à l'aplomb de la première prise, sur la ligne de la planche ;
    la planche dessous, sur toute la largeur. (Sans `:has` : chaque changement de la page en redemandait le style.) */
 
@@ -20514,33 +19016,6 @@ body input[type='range']::-webkit-slider-thumb {
   padding: 5px 9px;
   background: rgba(12, 12, 11, 0.72);
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.12);
-}
-/* Le reçu d'une prise dans la petite fenêtre : sa vignette, ses mots et « EN COURS » dessous, « Ouvrir » réduit à son
-   triangle. Sur une seule rangée, il restait zéro pixel à ses mots : coupés lettre par lettre, ils faisaient une carte
-   haute comme la fenêtre. */
-@container conv (width < 440px) {
-  #messages#messages .generation-grid > .generation-card.is-compact.is-receipt {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-areas: 'thumb text open' 'thumb status open';
-    gap: 4px 12px;
-  }
-  #messages#messages .generation-grid > .generation-card.is-compact.is-receipt:has(> .generation-frame[hidden]) {
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: 'text open' 'status open';
-  }
-  #messages#messages .generation-grid > .generation-card.is-compact.is-receipt > .card-open.proposal-go {
-    justify-content: center;
-    width: 36px;
-    padding: 0;
-  }
-  #messages#messages .generation-card.is-receipt > .card-open > .card-open-word {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
 }
 
 /* ------------------------------------------------------------------ l'agent (20/12, maquette « Moodix 2 ») */

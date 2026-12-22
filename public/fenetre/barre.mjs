@@ -51,6 +51,8 @@ export function setupTabs({
   vignette = () => '',
   // La dernière création du serveur, finie comprise (`tools/job`) : son état ne dit plus rien d'elle une fois finie.
   derniere = async () => null,
+  // Les tours que le serveur conduit : `[{ id, conversationId, racine, etat }]`.
+  toursEnCours = null,
   stockage = globalThis.localStorage,
 }) {
   const zone = $('bar-tabs'),
@@ -102,6 +104,19 @@ export function setupTabs({
       const dit = selonLesTours(toursDe.get(id)?.values() ?? []);
       return job?.conversationId === id ? { ...dit, travaille: true } : dit;
     };
+  async function relireLesTours() {
+    const tours = await Promise.resolve(toursEnCours?.()).catch(() => null);
+    if (!tours) return;
+    const vus = new Map();
+    for (const { id, conversationId, racine = conversationId, etat } of tours) vus.set(racine, (vus.get(racine) ?? new Map()).set(id, etat));
+    for (const onglet of new Set([...toursDe.keys(), ...vus.keys()])) {
+      const avant = travailDe(onglet);
+      if (vus.has(onglet)) toursDe.set(onglet, vus.get(onglet));
+      else toursDe.delete(onglet);
+      const ici = travailDe(onglet);
+      if (ici.travaille !== avant.travaille || ici.attend !== avant.attend) noter(onglet, ici);
+    }
+  }
   let relus = false,
     // Rien n'est gardé avant que la liste gardée ait été relue (au lancement, la page se dessine avant de la relire).
     lue = false,
@@ -364,6 +379,9 @@ export function setupTabs({
         toursDe.set(onglet, tours.set(tour, evenement.etat));
         noter(onglet, travailDe(onglet));
       });
+      // Au lancement, et quand le fil a manqué des événements : ce que le serveur conduit, et rien d'autre.
+      fil.ecouter('trou', () => void relireLesTours());
+      void relireLesTours();
       // (Le fil dit une prise changée par le serveur ; une prise faite, c'est la fin de sa création : `statut`.)
       relirePrises = prises;
       fil.ecouter('prise', () => prises());

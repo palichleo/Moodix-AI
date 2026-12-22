@@ -48,7 +48,8 @@ function raisonDite(demande) {
   if (demande.genre === 'recherche') return 'Ces mots partent chez Exa.';
   switch (demande.raison) {
     case 'commande':
-      return objetDe(demande).lignes.length > 1 ? 'Peuvent modifier des fichiers.' : 'Peut modifier des fichiers.';
+      // (Quand le serveur ne voit pas d'effacement, il peut y en avoir un : rien ne dit le contraire.)
+      return `${objetDe(demande).lignes.length > 1 ? 'Peuvent' : 'Peut'} ${demande.supprime ? 'effacer' : 'modifier'} des fichiers.`;
     case 'dehors':
       return 'Il est hors du Workspace.';
     case 'sans-workspace':
@@ -93,25 +94,27 @@ export function toujoursDit(demande) {
 
 /**
  * `file` : ce qui vous attend, au bout du fil (file.mjs) ; `repondre(tourId, id, choix)` envoie la réponse (`allow`,
- * `deny`, `always`) ; `notice` dit une erreur.
+ * `deny`, `always`, `revoir` : la juger de nouveau) ; `choisirUnDossier()` : vrai, le projet a maintenant un Workspace ;
+ * `notice` dit une erreur.
  */
-export function demandesDAccord({ file, repondre, notice = () => {} }) {
+export function demandesDAccord({ file, repondre, choisirUnDossier = null, notice = () => {} }) {
   /** Chaque tour a au plus une demande : `tourId → l'identifiant de la sienne`. */
   const posees = new Map();
 
   function blocDe(tourId, demande) {
     let parti = false;
-    const choisir = choix => async () => {
+    /** `avant()` : ce qui se fait d'abord ; faux, rien ne part. */
+    const choisir = (choix, avant = null) => async () => {
       if (parti) return;
       parti = true;
       bloc.occuper(true);
       try {
-        await repondre(tourId, demande.id, choix);
+        if (!avant || (await avant())) return void (await repondre(tourId, demande.id, choix));
       } catch (erreur) {
-        parti = false;
-        bloc.occuper(false);
         notice(erreur?.message ?? String(erreur));
       }
+      parti = false;
+      bloc.occuper(false);
     };
     const continuer = demande.kind === 'continuer',
       toujours = continuer ? '' : toujoursDit(demande),
@@ -126,6 +129,9 @@ export function demandesDAccord({ file, repondre, notice = () => {} }) {
         { mot: continuer ? 'Arrêter' : 'Refuser', sorte: 'creux', action: choisir('deny') },
         ...(toujours
           ? [{ mot: toujours, sorte: 'doux', action: choisir('always'), bulle: retenuDit(demande.toujours === 'site' ? demande.detail : demande.dossier) }]
+          : []),
+        ...(demande.raison === 'sans-workspace' && choisirUnDossier
+          ? [{ mot: 'Choisir un dossier à la place', sorte: 'doux', action: choisir('revoir', choisirUnDossier) }]
           : []),
       ],
     });

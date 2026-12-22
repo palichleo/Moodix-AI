@@ -5,7 +5,7 @@
  * - FOND: each room is a small screen of Moodix in its colours (its bar, a bubble, the box and its accent), drawn
  *   with the room's own colours (moodix.css, `.room-sample[data-room]`, the same rules as the page's).
  * - ÉCLAIRAGE: each choice is the same small scene lit its way: the last take (its light, the one of the page, and
- *   its sources: several, one, discreet), the iridescent light, or the two that flow (vivant/fond.css).
+ *   its sources), the iridescent light, or the two that flow (vivant/fond.css).
  * - GRAIN ET FILTRES: a live preview, the grain layer of the page over it (the same tile, dose, blend, motion and
  *   centre); still when the system asks for less motion (moodix.css).
  *
@@ -20,7 +20,6 @@ const ROOM_NAMES = {
   lavande: 'Lavande',
 };
 const LIGHTING_NAMES = { essence: 'Essence', anodisee: 'Anodisée', irisee: 'Irisée', prise: 'Dernière prise' };
-export const LIGHT_NAMES = { plusieurs: 'Plusieurs sources', une: 'Une source', discret: 'Discret' };
 
 /** The light of the last take on the page (room.mjs, `.room-glow`): what « Dernière prise » shows, or nothing. */
 function takeLight(doc = globalThis.document) {
@@ -82,33 +81,4 @@ export function lightingScenes(node, lightings, current, pick, tips = {}) {
     button.onclick = () => pick(id);
     return button;
   });
-}
-
-/** The scenes of « Sources »: Plusieurs · Une · Discret, faded and out of reach with the iridescent light. */
-export function sourceScenes(node, lights, current, pick, off) {
-  return lights.map(id => {
-    const button = lightScene(node, { lighting: 'prise', light: id, name: LIGHT_NAMES[id], chosen: current === id });
-    button.disabled = off;
-    button.onclick = () => pick(id);
-    return button;
-  });
-}
-
-/**
- * The live preview of the grain: the room and its light, a bubble and the box, and over them the grain layer of the
- * page (its tile, dose, blend, motion and centre are those `applyRoom` puts on the page).
- */
-export function grainPreview(node) {
-  const preview = node('span', 'grain-preview'),
-    box = node('i', 'light-scene-box');
-  preview.setAttribute('aria-hidden', 'true');
-  box.append(node('b'));
-  preview.append(
-    node('i', 'grain-preview-light'),
-    node('i', 'light-scene-iris'),
-    node('i', 'light-scene-bubble'),
-    box,
-    node('i', 'grain-preview-grain'),
-  );
-  return preview;
 }

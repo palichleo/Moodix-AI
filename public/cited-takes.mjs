@@ -5,10 +5,9 @@
  * them), a reference among those of the project; a click on a take opens it as in the Pellicule.
  * A number the project does not have shows nothing.
  */
-import { icone } from './composants/noeud.mjs';
-import { stillClip } from './take-player.mjs';
-import { layoutCaption } from './layout-boxes.mjs';
-import { OBJECT_KIND, objectPicture } from './objects.mjs';
+import { cadreDeCreation } from './chat/creations/cadre.mjs';
+import { formeDe } from './chat/creations/prise.mjs';
+import { noeud } from './composants/noeud.mjs';
 
 /** At most this many pictures under one reply. */
 export const MOST = 8;
@@ -104,9 +103,10 @@ export function citedIn(text) {
 /**
  * `load()` gives the creations of the project of the conversation open (as the Sortie reads them),
  * `references()` those of the project by their number, `viewOutput(record, index, blob, around)`
- * opens a take. `show(view, text)` draws, under `view.body`, what `text` names.
+ * opens a take, `poserLaPrise` draws it in its frame (chat/creations/prise.mjs). `show(view, text)` draws, under
+ * `view.body`, what `text` names.
  */
-export function setupCitedTakes({ node, load, project, references, viewOutput }) {
+export function setupCitedTakes({ poserLaPrise, load, project, references, viewOutput }) {
   let known = { project: null, takes: new Map() },
     loading = null;
   // Numbers asked for in vain, with when: not asked again at each piece of a reply being written.
@@ -141,62 +141,23 @@ export function setupCitedTakes({ node, load, project, references, viewOutput })
     loading = read;
     return read.promise;
   }
-  function tile(item, records) {
-    const kind = item.kind,
-      label = kind === 'take' ? 'Prise ' + item.number : '#ref' + item.number;
+  /** Petite, avec son nom dedans : « Prise 12 », « #ref4 ». */
+  function tile({ kind, number, found }, records) {
     if (kind === 'ref') {
-      const reference = item.found,
-        figure = node('figure', 'message-cited-item is-ref'),
-        frame = node('span', 'message-cited-picture');
-      figure.title = `#ref${item.number} · ${reference.name}`;
-      if (reference.previewUrl) {
-        const picture = node('img');
-        Object.assign(picture, { src: reference.previewUrl, alt: '', loading: 'lazy', decoding: 'async' });
-        frame.append(picture);
-      } else frame.append(icone(reference.kind === 'video' ? 'anime' : 'cree'));
-      figure.append(frame, node('figcaption', 'message-cited-label', label));
-      return figure;
+      const cadre = cadreDeCreation({ media: 'image', largeur: 16, hauteur: 9 });
+      cadre.etat('faite');
+      cadre.image.hidden = !found.previewUrl;
+      if (found.previewUrl) Object.assign(cadre.image, { src: found.previewUrl, loading: 'lazy' });
+      cadre.nommer({ nom: `#ref${number}`, dessin: found.kind === 'video' ? 'video' : 'image' });
+      cadre.element.setAttribute('aria-label', `#ref${number} · ${found.name}`);
+      return cadre.element;
     }
-    const { record, index: at } = item.found,
-      output = record.outputs[at] ?? {},
-      media = ['video', 'audio', 'object'].includes(record.mediaType) ? record.mediaType : 'image',
-      open = node('button', 'message-cited-item'),
-      // The picture, « Prise 12 » in its corner.
-      frame = node('span', 'message-cited-picture');
-    open.type = 'button';
-    const what = { image: 'Image', video: 'Vidéo', audio: 'Son', object: OBJECT_KIND }[media],
-      // (0.6.477) A take made with boxes (MOSS Image) by its caption, never by their JSON.
-      said = layoutCaption(record.prompt);
-    open.setAttribute('aria-label', `Ouvrir la prise ${item.number} · ${what}${said ? ' · ' + said : ''}`);
-    open.title = `Prise ${item.number}${said ? ' · ' + said : ''}`;
-    // At its format, as in the Sortie: its file's size, its settings', else that of its kind.
-    const width = output.width ?? record.parameters?.width,
-      height = output.height ?? record.parameters?.height,
-      ratio = width > 0 && height > 0 ? width / height : media === 'video' ? 16 / 9 : 1;
-    open.style?.setProperty?.('--ratio', ratio.toFixed(4));
-    if (media === 'audio') {
-      open.classList.add('is-sound');
-      frame.append(icone('son'));
-    } else if (media === 'object') {
-      // (0.6.528) An object in 3D: its picture, never its GLB.
-      const picture = node('img');
-      Object.assign(picture, { src: objectPicture(output), alt: '', loading: 'lazy', decoding: 'async' });
-      frame.append(picture);
-    } else if (output.thumbUrl || media === 'image') {
-      const picture = node('img');
-      Object.assign(picture, { src: output.thumbUrl || output.originalUrl || '', alt: '', loading: 'lazy', decoding: 'async' });
-      frame.append(picture);
-    } else {
-      // Its first picture only; never a player of the browser, not even from its menu (0.6.97).
-      const clip = stillClip(node('video'));
-      Object.assign(clip, { muted: true, preload: 'metadata', playsInline: true, src: (output.originalUrl || '') + '#t=0.1' });
-      frame.append(clip);
-    }
-    open.append(frame, node('span', 'message-cited-label', label));
+    const { record, index: at } = found,
+      cadre = cadreDeCreation(formeDe(record, at));
     // ‹ › of the take opened go through the takes of this reply.
-    open.onclick = () =>
-      viewOutput(record, at, undefined, { list: () => records, at: () => records.indexOf(record) });
-    return open;
+    const citee = () => viewOutput(record, at, undefined, { list: () => records, at: () => records.indexOf(record) });
+    poserLaPrise(cadre, record, at, { relue: true, citee });
+    return cadre.element;
   }
   /** Under the words of `view` (a reply), what `text` names; nothing when it names nothing found. */
   function show(view, text) {
@@ -239,9 +200,7 @@ export function setupCitedTakes({ node, load, project, references, viewOutput })
       return;
     }
     if (!view.cited) {
-      view.cited = node('div', 'message-cited');
-      view.cited.setAttribute('role', 'group');
-      view.cited.setAttribute('aria-label', 'Prises citées dans cette réponse');
+      view.cited = noeud('div', { classe: 'creations citees', role: 'group', 'aria-label': 'Prises citées dans cette réponse' });
       view.body.after(view.cited);
     }
     const records = found.filter(item => item.kind === 'take').map(item => item.found.record);

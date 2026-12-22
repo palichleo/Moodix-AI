@@ -46,7 +46,7 @@ import { icone } from './composants/noeud.mjs';
 import { clipSeconds } from './take-length.mjs';
 import { setupMontage } from './montage.mjs';
 import { DICTATING } from './dictation.mjs';
-import { heldCause } from './generation-ui.mjs';
+import { heldCause } from './creation-mots.mjs';
 import { QUEUE_MOST, createQueue, queueParts } from './studio-queue.mjs';
 import { engineOnly, engineText, sizeText, withEngine } from './missing-file.mjs';
 import { licenseBlock, restrictedOf } from './model-licenses.mjs';
@@ -5823,6 +5823,7 @@ export function setupStudio({
     // (0.6.600) The page takes the take: the screen shows what it makes of it, no longer the take looked at. A take of
     // the bobine set in the panel is let go first.
     newTakeScreen();
+    if (id === 'edit') return editImage(record);
     if (id === 'reangle') return reangleImage(record);
     if (id === 'animate') return animateImage(record);
     if (id === 'object') return objectFrom(record);

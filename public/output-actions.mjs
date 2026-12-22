@@ -15,7 +15,7 @@
  * (0.6.528) An object in 3D (objects.mjs): Ouvrir, and « Afficher dans le Studio » greyed with its reason; never
  * Agrandir nor Animer, as a sound has neither. (0.6.555) « Afficher dans le Studio » lit: its page shows it.
  */
-const ACTIONS = [
+export const ACTIONS = [
   {
     id: 'details',
     label: 'Ouvrir',
@@ -132,7 +132,7 @@ const tipOf = (action, reason = '') => (reason ? `${action.tip}\n${reason}` : ac
  * (0.6.506) Its model there, waiting only for the engine of a new installation (`engine` of GET /api/tools/actions):
  * the button is lit, its page of the Studio offers « Télécharger » for the engine. Said as that page says it.
  */
-const lacksEngine = name => `Les fichiers de ${name} sont là : il manque le moteur de génération.`;
+export const lacksEngine = name => `Les fichiers de ${name} sont là : il manque le moteur de génération.`;
 
 /**
  * `actions(record, index)` builds the row of one take. `onAction(record, index, id)` receives

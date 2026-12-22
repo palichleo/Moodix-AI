@@ -48,7 +48,8 @@ export async function enCours(a, messages, tour = {}, { titre = SITE, pendant } 
   await ouvrir(a);
   return { id, vue, dire: evenement => a.dire(TOUR, id, evenement), etat: plus => a.dire(TOUR, id, { quoi: 'etat', etat: 'modele', tour: { ...vue, ...plus } }) };
 }
-async function ouvrir(a, combien = 1) {
+/** La page relancée, puis la conversation la plus récente ouverte. */
+export async function ouvrir(a, combien = 1) {
   await recharger(a);
   // La page revient d'elle-même à la conversation qu'elle montrait : l'accueil d'abord, puis la plus récente.
   await a.attendre(`document.querySelector('.resume-item, #messages > *')`, 12_000);

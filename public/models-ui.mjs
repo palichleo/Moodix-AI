@@ -394,7 +394,7 @@ export function setupModelsUI(kit) {
   }
 
   // ------------------------------------------------------------------------------------- the page of a model
-  /** Opens the page of a model, from its chip (the focus comes back to that chip with « ‹ Modèles »). */
+  /** Opens the page of a model, from its chip (the focus comes back to that chip with « ‹ Création »). */
   function openModel(id, from = null, page = '') {
     opened = id;
     versions = false;
@@ -949,7 +949,7 @@ export function setupModelsUI(kit) {
       .filter(Boolean)
       .join(' · ');
     does.hidden = versions;
-    const origin = versions ? name : back.from?.page === 'ajouter' ? 'Modèles cloud' : 'Modèles';
+    const origin = versions ? name : back.from?.page === 'ajouter' ? 'Modèles cloud' : 'Création';
     kit.el.modelBack().replaceChildren(icon('chevron'), node('span', '', origin));
     kit.el.modelBack().setAttribute('aria-label', 'Revenir à ' + origin);
     page.dataset.model = entry.id;
@@ -1156,8 +1156,8 @@ export function setupModelsUI(kit) {
     badge.hidden = false;
     does.textContent = VOICE_USAGE;
     does.hidden = false;
-    kit.el.modelBack().replaceChildren(icon('chevron'), node('span', '', 'Modèles'));
-    kit.el.modelBack().setAttribute('aria-label', 'Revenir à Modèles');
+    kit.el.modelBack().replaceChildren(icon('chevron'), node('span', '', 'Création'));
+    kit.el.modelBack().setAttribute('aria-label', 'Revenir à Création');
     page.dataset.model = VOICE + model.id;
     page.dataset.state = state;
     const shown = [];

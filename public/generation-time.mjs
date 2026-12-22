@@ -49,7 +49,7 @@ export function madeIn(record) {
 
 /**
  * How long a take has been in the making, on a page: `update({ ms, running })` with what the server
- * says of it (the fourth value of a progress, generation-runtime.mjs). Between two of its answers
+ * says of it (the time of a progress, chat/creations/suivi.mjs). Between two of its answers
  * (0.7 s) the count goes on by itself, a second at a time; once `running` is false (its file is
  * written), it says that time and stops. Counted from the earliest start the answers imply: one that
  * took longer to come says a later one, and the count never goes back. `write(text)` gets each new text.

@@ -162,7 +162,7 @@ test('the last message the user wrote can be taken back, not one the application
 
 // (21/12) `busy`: what runs — 'answer' (Moodix AI answers in this conversation, its turn in the registry), 'creation' (a
 // creation of the page, one at a time), 'elsewhere' (Moodix AI answers in another conversation only); false: nothing.
-async function page(messages, { prompt = '', busy = false, yes = true } = {}) {
+async function page(messages, { prompt = '', busy = false, yes = true, bloque } = {}) {
   const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
   const fields = { prompt: { value: prompt, focus() {} }, welcome: {}, messages: { replaceChildren() {} } };
   const done = [],
@@ -180,20 +180,20 @@ async function page(messages, { prompt = '', busy = false, yes = true } = {}) {
       messages,
       images: [],
       videos: [],
-      status: {},
+      status: { toolJob: busy === 'creation' ? { id: 'j1' } : null },
       generating: Boolean(busy),
-      creating: busy === 'creation',
       turns: new Map(busy === 'answer' ? [['c1', {}]] : busy === 'elsewhere' ? [['c2', {}]] : []),
       // Le bloc d'un message resté sans réponse s'en va avec lui (chat/demandes/).
-      demandes: { debloquer: id => debloquees.push(id), bloquee: id => bloques.includes(id) },
+      demandes: { debloquer: id => debloquees.push(id), bloquee: id => bloques.some(([une]) => une === id) },
     },
     $: id => fields[id] ?? (fields[id] = { requestSubmit: () => done.push('envoi') }),
     notice: text => done.push('avis : ' + text),
-    generationUI: { clear() {} },
     renderTranscript: shown => done.push('affiche ' + shown.length),
     // Nothing set aside beside it (0.6.90): « Régénérer » may begin.
     mayBeginBeside: () => true,
-    bloquer: id => bloques.push(id),
+    bloquer: (id, raison) => bloques.push([id, raison.erreur]),
+    api: async route => (done.push(route), { json: async () => ({ tour: null, bloque }) }),
+    shownHere: id => id === 'c1',
     // The line of a message waiting in the box (0.6.103), drawn by the page.
     unsentNote() {},
     turnActions() {},
@@ -206,7 +206,8 @@ async function page(messages, { prompt = '', busy = false, yes = true } = {}) {
   const whole = name => source.slice(source.indexOf(name), source.indexOf('\n}', source.indexOf(name)) + 2);
   runInNewContext(
     whole('function savedUser(') +
-      whole('function sansReponse(') +
+      whole('const resteSeul =').split('\n')[0] + '\n' +
+      whole('async function sansReponse(') +
       source.slice(source.indexOf('async function takeBack('), source.indexOf('function assistantMessage(')) +
       // (21/12) The registry of turns (busyHere, answering…).
       source.slice(source.indexOf('function beginTurn('), source.indexOf('function beginWork(')) +
@@ -233,11 +234,12 @@ test('un message resté sans réponse est dit une fois ; pas celui d’un bouton
   const seul = [{ role: 'user', content: 'Améliore le titre.' }],
     dits = async (messages, options) => {
       const { sansReponse, bloques } = await page(messages, options);
-      sansReponse('c1');
-      sansReponse('c1');
-      return bloques;
+      await Promise.all([sansReponse('c1'), sansReponse('c1')]);
+      return JSON.parse(JSON.stringify(bloques));
     };
-  assert.deepEqual(await dits(seul), ['c1']);
+  assert.deepEqual(await dits(seul), [['c1', 'Moodix n’a pas répondu.']]);
+  // La raison que le serveur a gardée, même après un redémarrage.
+  assert.deepEqual(await dits(seul, { bloque: { fin: { erreur: 'ChatGPT refuse la clé.', code: 'cle-refusee' } } }), [['c1', 'ChatGPT refuse la clé.']]);
   assert.deepEqual(await dits(seul, { busy: 'answer' }), []);
   assert.deepEqual(await dits([]), []);
   assert.deepEqual(await dits(exchange()), []);

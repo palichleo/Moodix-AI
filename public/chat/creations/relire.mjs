@@ -1,0 +1,91 @@
+/** Les créations d'une conversation rouverte, telles qu'elles étaient : leurs prises, ou ce qui leur est arrivé. */
+import { DELETED } from '../../creation-mots.mjs';
+import { ajouter, placer } from './cadres.mjs';
+import { poserLEchec } from './echec.mjs';
+import { finDite, serieDite } from './mots.mjs';
+import { creationGardee } from './relecture.mjs';
+import { suivreLaVue } from './vue.mjs';
+
+/** Ce qui se dit d'une prise que la conversation nomme et qui n'est plus là. */
+const absente = erreur => (/^Cette prise /.test(erreur) ? erreur : `Original indisponible : ${erreur}`);
+
+/**
+ * `api` ; `poserLaPrise` (prise.mjs) ; `noter(place, phrase, sur)`, `rater(place, cadre, erreur, sur)` (creations.mjs) ;
+ * `attendre({ view, appel, forme, nombre, talkId })` : elle attend dans la file, on l'y suit ; `perdues()` : `Map(appel →
+ * phrase)`, les créations payantes perdues de vue quand Moodix s'est arrêté.
+ */
+export function relecture({ api, poserLaPrise, noter, rater, attendre, perdues = async () => new Map() }) {
+  /** Les prises de chaque conversation qui se dessine : lues une fois pour toutes ses créations. */
+  const lectures = new Map();
+  function prisesDe(talkId) {
+    if (!lectures.has(talkId)) {
+      const lecture = api(`gallery/${encodeURIComponent(talkId)}?images=0`)
+        .then(reponse => reponse.json())
+        .then(({ runs = [] }) => runs)
+        .catch(() => []);
+      lectures.set(talkId, lecture);
+      void lecture.then(() => lectures.delete(talkId));
+    }
+    return lectures.get(talkId);
+  }
+  /** Les sorties d'une prise encore là ; une prise effacée le dit. */
+  function poser(place, cadre, record) {
+    const sorties = (record.outputs ?? []).map((sortie, rang) => ({ ...sortie, rang })).filter(sortie => !sortie.gone && !sortie.removed);
+    if (record.gone || !sorties.length) return poserLEchec(cadre, DELETED, [], 'arrete');
+    sorties.forEach(({ rang }, numero) => poserLaPrise(numero ? ajouter(place) : cadre, record, rang, { relue: true }));
+  }
+  /** Rien n'est lu ni dessiné pour un cadre qu'on ne voit pas encore. */
+  function quandVu(cadre, faire) {
+    let fait = false;
+    suivreLaVue(cadre.element, vu => {
+      if (!vu || fait) return;
+      fait = true;
+      void faire();
+    });
+  }
+  const montrer = (place, cadre, talkId, id, prises) =>
+    quandVu(cadre, async () => {
+      const connue = (await prises).find(prise => prise.id === id);
+      if (connue) return poser(place, cadre, connue);
+      try {
+        poser(place, cadre, await (await api(`gallery/${encodeURIComponent(talkId)}/${encodeURIComponent(id)}`)).json());
+      } catch (erreur) {
+        poserLEchec(cadre, absente(erreur.message), [], 'arrete');
+      }
+    });
+
+  /** Dessine sous les mots de `view` ce que `appel` a donné ; faux : il n'y avait rien à montrer. */
+  return function relire({ view, talkId, appel, resultat }) {
+    const place = view.generations,
+      { etat, forme, prises, personnage, nombre, erreur, refaire, part } = creationGardee(appel, resultat),
+      sur = { appel: appel.id, talkId };
+    // L'image du personnage, faite d'abord ; elle se montre aussi quand il a été refusé.
+    if (personnage) montrer(place, ajouter(place), talkId, personnage, prisesDe(talkId));
+    if (prises.length) {
+      const lues = prisesDe(talkId);
+      placer(place, appel.id, { forme, nombre: prises.length }).forEach((cadre, rang) => montrer(place, cadre, talkId, prises[rang], lues));
+    }
+    if (etat === 'partie') {
+      if (erreur) rater(place, ajouter(place, forme), erreur, { ...sur, plus: refaire });
+      else noter(place, serieDite(forme.media, prises.length, nombre), sur);
+    } else if (etat === 'ratee') {
+      const dite = rater(place, ajouter(place, forme), erreur, { ...sur, plus: refaire });
+      void perdues().then(dites => dites.has(appel.id) && dite.redire(dites.get(appel.id)));
+    } else if (etat === 'refusee') noter(place, finDite(forme.media, 'refusé', { nombre }), { ...sur, refusee: true });
+    else if (etat === 'arretee') {
+      view.arretDit = true;
+      noter(place, finDite(forme.media, 'arrêté', { part }), sur);
+    } else if (etat === 'attend') attendre({ view, appel, forme, nombre, talkId });
+    else if (etat === 'sans-reponse') {
+      // D'une version d'avant, elle a pu se faire sans que sa conversation le sache.
+      void prisesDe(talkId).then(async lues => {
+        const siennes = lues.filter(prise => prise.callId === appel.id);
+        for (const record of siennes) poser(place, ajouter(place, forme), record);
+        if (siennes.length) return;
+        const perdue = (await perdues()).get(appel.id);
+        noter(place, perdue ?? 'Proposition restée sans réponse.', { ...sur, refusee: true });
+      });
+    }
+    return Boolean(etat || personnage);
+  };
+}

@@ -1,0 +1,527 @@
+/*
+ * Les créations dans le fil. Chaque cadre est à la forme de ce qui se fait (cadre.mjs : --ratio, --large) ; il ne dépasse
+ * jamais la largeur de la conversation, ni 356 px de haut.
+ */
+.creations {
+  --rang: 1;
+  --entre: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--entre);
+  padding: 10px 0 12px var(--signes);
+}
+.creations:is([hidden], :empty) {
+  display: none;
+}
+.creations[data-rang='2'] {
+  --rang: 2;
+}
+.creations[data-rang='3'] {
+  --rang: 3;
+}
+.creation {
+  --part: calc((100% - var(--entre) * (var(--rang) - 1)) / var(--rang));
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  width: min(var(--large), 356px * var(--ratio), 100%);
+  container: creation / inline-size;
+  transition: width var(--d-moyen) var(--arrive);
+}
+.creations:is([data-rang='2'], [data-rang='3']) > .creation {
+  width: min(var(--part), 356px * var(--ratio));
+}
+.creation-cadre {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--r-bloc);
+  background: #060606;
+  aspect-ratio: var(--ratio);
+  transition: aspect-ratio var(--d-moyen) var(--arrive);
+}
+/* Le tour d'une image : posé dessus, il ne la rogne pas. */
+.creation-cadre::after {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--bord-champ);
+  content: '';
+  pointer-events: none;
+}
+.creation[data-etat='vide'] > .creation-cadre {
+  background: rgba(12, 12, 11, 0.8) radial-gradient(ellipse at 50% 42%, rgba(238, 232, 222, 0.05), transparent 62%);
+}
+
+/* L'image. Un bouton : un clic l'ouvre en grand, et elle se glisse ailleurs. */
+.creation-image {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  outline-offset: -3px;
+}
+.creation-image:not(:disabled) {
+  cursor: zoom-in;
+}
+.creation-image > :is(img, video) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.creation-image > img[hidden] {
+  display: none;
+}
+/* Celle dont la vidéo partira, dans la demande. */
+.creation[data-etat='vide'] .creation-image > img {
+  opacity: 0.34;
+  filter: saturate(0.6);
+}
+.creation-mot {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  padding: 0 14px;
+  color: var(--gris-1);
+  text-align: center;
+  place-items: center;
+  pointer-events: none;
+}
+.creation-mot:empty {
+  display: none;
+}
+/* Derrière une autre : là où sera son pourcentage. */
+.creation-mot.derriere {
+  padding-bottom: 20px;
+  color: var(--ivoire);
+  place-items: end center;
+}
+@container creation (width < 150px) {
+  .creation-mot.taille {
+    display: none;
+  }
+}
+
+/* L'étiquette arrive une fois le métal parti. */
+.creation-nom {
+  color: var(--gris-1);
+  font-weight: 400;
+  animation: creation-parait 0.4s ease-out;
+}
+@container creation (width < 300px) {
+  .creation-modele {
+    display: none;
+  }
+}
+@keyframes creation-parait {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Dessous : des boutons, et rien d'autre. Ils arrivent un à un, le Studio en dernier. */
+.creation-gestes {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 36px;
+}
+.creation-gestes[hidden] {
+  display: none;
+}
+.creation-actes {
+  display: flex;
+  margin-left: -8px;
+}
+.bouton.creation-geste {
+  gap: 0;
+  height: 34px;
+  padding: 0 8px;
+  color: var(--gris-1);
+  font-weight: 400;
+  animation: creation-parait 0.5s ease-out both;
+}
+.creation-geste:nth-child(2) {
+  animation-delay: 0.05s;
+}
+.creation-geste:nth-child(3) {
+  animation-delay: 0.1s;
+}
+.creation-geste:nth-child(4) {
+  animation-delay: 0.15s;
+}
+.creation-geste:nth-child(5) {
+  animation-delay: 0.2s;
+}
+.creation-gestes > .creation-geste.studio {
+  flex-direction: row-reverse;
+  margin: 0 -8px 0 auto;
+  animation-delay: 0.25s;
+}
+.creation-geste > span {
+  position: relative;
+  max-width: 0;
+  overflow: hidden;
+  opacity: 0;
+  transition:
+    max-width var(--d-moyen) var(--arrive),
+    margin var(--d-moyen) var(--arrive),
+    opacity var(--d-couleur);
+}
+.creation-geste:is(:hover, :focus-visible) > span {
+  max-width: 200px;
+  margin-left: 10px;
+  opacity: 1;
+}
+.creation-geste.studio:is(:hover, :focus-visible) > span {
+  margin: 0 10px 0 0;
+}
+/* Le trait sous un mot nu ne passerait pas sous l'icône. */
+.bouton.creation-geste::after {
+  content: none;
+}
+/* Trop étroit pour les noms : la bulle les dit (gestes.mjs). */
+@container creation (width < 400px) {
+  .creation-geste > span {
+    display: none;
+  }
+}
+
+/* Une vidéo : ▶ au milieu, sa durée ; pendant qu'on la lit ou qu'on la survole, sa ligne au pied. */
+.creation .take-player {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.creation .take-player svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.creation .take-player-play {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: rgba(8, 8, 7, 0.62);
+  color: #fff;
+  transform: translate(-50%, -50%);
+  transition: opacity var(--d-couleur);
+  place-items: center;
+  pointer-events: auto;
+}
+/* (Le triangle de l'ancien lecteur.) */
+.creation .take-player-play::before {
+  content: none;
+}
+.creation .take-player-play svg {
+  width: 22px;
+  height: 22px;
+}
+/* En lecture, ▶ s'efface ; la main ou le clavier le retrouvent, pour mettre en pause. */
+.creation .take-player-play.is-playing:not(:hover, :focus-visible) {
+  opacity: 0;
+}
+.creation .take-player-bar {
+  position: absolute;
+  right: 13px;
+  bottom: 0;
+  left: 14px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 34px;
+  color: #fff;
+}
+.creation .take-player-time {
+  order: 1;
+  margin-left: auto;
+  color: #fff;
+  font: 400 var(--t-mono) / 1 var(--mono);
+  text-shadow:
+    0 1px 4px #000,
+    0 0 10px #000;
+}
+.creation :is(.take-player-seek, .take-player-sound, .take-player-passed) {
+  opacity: 0;
+  transition: opacity var(--d-couleur);
+}
+.creation .take-player-seek {
+  --progress: 0%;
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  appearance: none;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.creation .take-player-seek::-webkit-slider-runnable-track {
+  height: 2px;
+  background: linear-gradient(to right, var(--ivoire) var(--progress), rgba(238, 232, 222, 0.32) var(--progress));
+}
+.creation .take-player-seek::-webkit-slider-thumb {
+  width: 8px;
+  height: 8px;
+  margin-top: -3px;
+  border-radius: 50%;
+  appearance: none;
+  background: var(--ivoire);
+  opacity: 1;
+}
+.creation .take-player-sound {
+  position: relative;
+  display: grid;
+  width: 24px;
+  height: 30px;
+  place-items: center;
+  pointer-events: auto;
+}
+.creation .take-player-sound.is-muted::after {
+  position: absolute;
+  width: 20px;
+  height: 1.5px;
+  background: currentColor;
+  content: '';
+  rotate: -45deg;
+}
+.creation :is(.creation-cadre:hover, .take-player.is-playing, .take-player:focus-within) :is(.take-player-seek, .take-player-sound, .take-player-passed) {
+  opacity: 1;
+}
+
+/* Un son. */
+.creation[data-media='audio'] {
+  width: min(440px, 100%);
+}
+.creation[data-media='audio'] > .creation-cadre {
+  height: 112px;
+  aspect-ratio: auto;
+}
+.creation[data-media='audio'] .creation-image {
+  display: none;
+}
+.creation-son {
+  display: flex;
+  align-items: flex-end;
+  gap: 16px;
+  height: 100%;
+  padding: 0 18px 16px 14px;
+  animation: creation-parait 0.4s ease-out;
+}
+.creation-lire {
+  display: grid;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--choisi);
+  color: var(--ivoire);
+  place-items: center;
+}
+.creation-onde {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+  height: 44px;
+  cursor: pointer;
+}
+.creation-onde > span {
+  width: 2px;
+  background: rgba(238, 232, 222, 0.4);
+}
+.creation-onde > .lu {
+  background: var(--ivoire);
+}
+.creation-temps {
+  flex: none;
+  min-width: 46px;
+  color: var(--ivoire);
+  line-height: 44px;
+  text-align: right;
+}
+
+/* Un objet : pris à la main, il se tourne. */
+.creation[data-media='object'] {
+  width: min(300px, 100%);
+}
+.creation[data-media='object'] .creation-image:not(:disabled) {
+  cursor: grab;
+  touch-action: none;
+}
+.creation[data-media='object'] .creation-image:not(:disabled):active {
+  cursor: grabbing;
+}
+.creation-cadre > .object-viewer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.creation-cadre.tourne .creation-image > img {
+  opacity: 0;
+}
+
+/* Un upscale : l'image d'avant à gauche du pointeur. */
+.creation-image .compare-before {
+  opacity: 0;
+  clip-path: inset(0 calc(100% - var(--compare-split, 50%)) 0 0);
+  transition: opacity var(--d-couleur);
+}
+.creation-image .compare-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--compare-split, 50%);
+  width: 1px;
+  background: var(--ivoire);
+  opacity: 0;
+  transition: opacity var(--d-couleur);
+}
+.creation-image .compare-handle {
+  display: none;
+}
+.creation-image .compare-tag {
+  position: absolute;
+  bottom: 10px;
+  padding: 3px 9px;
+  border-radius: var(--r-petit);
+  background: var(--etiquette);
+  color: var(--ivoire);
+  font-size: var(--t-petit);
+  opacity: 0;
+  transition: opacity var(--d-couleur);
+}
+.creation-image .compare-tag-before {
+  left: 10px;
+}
+.creation-image .compare-tag-after {
+  right: 10px;
+}
+.creation-image.is-comparing.has-before > :is(.compare-before, .compare-line, .compare-tag) {
+  opacity: 1;
+}
+
+/* La demande : ses réglages, et « Lancer directement », là seulement quand on y vient. */
+.creation-reglages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  padding-top: 4px;
+}
+.creation-reglage {
+  color: var(--ivoire);
+  font-size: var(--t-base);
+  font-weight: 500;
+  line-height: 1.35;
+}
+.creation-reglage.change {
+  border-bottom: 1px dashed rgba(238, 232, 222, 0.45);
+  border-radius: 0;
+  transition: border-color var(--d-couleur);
+}
+.creation-reglage.change:is(:hover, [aria-expanded='true']) {
+  border-bottom-color: var(--ivoire);
+}
+.demande-gestes > .demande-discret {
+  margin-left: auto;
+  opacity: 0;
+  transition: opacity var(--d-couleur);
+}
+.demande:is(:hover, :focus-within) .demande-discret {
+  opacity: 1;
+}
+.demande:is(:hover, :focus-within) .demande-discret[aria-disabled='true'] {
+  opacity: 0.45;
+}
+
+/* Ratée : le cadre reste, et dit pourquoi. */
+.creation[data-etat='ratee'] {
+  width: min(max(var(--large), 340px), 100%);
+}
+.creation[data-etat='ratee'] > .creation-cadre {
+  min-height: min-content;
+}
+.creation-echec {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 14px;
+  height: 100%;
+  padding: 20px 27px;
+}
+.creation-echec > .signe {
+  width: 14px;
+  height: 14px;
+}
+.creation-echec p {
+  color: var(--ivoire);
+  font-size: var(--t-base);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.creation-echec-gestes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 14px;
+}
+
+/* Refusée ou arrêtée : une ligne grise, et de quoi la reprendre. */
+.creation-dite {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 18px;
+}
+.creation-dite > .bouton {
+  height: 28px;
+  padding: 0;
+}
+
+/* Sa croix : là quand on y vient, tant qu'elle peut s'arrêter seule. */
+.bouton-icone.creation-arret {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 5;
+  background: var(--etiquette);
+  opacity: 0;
+  transition: opacity var(--d-couleur);
+}
+.creation-cadre:is(:hover, :focus-within) > .creation-arret {
+  opacity: 1;
+}
+
+/* Les prises qu'une réponse nomme : petites, au plus trois de front. */
+.creations.citees > .creation {
+  width: min(var(--large), 132px * var(--ratio), 100%);
+}
+.creations.citees > .creation[data-media='audio'] {
+  width: 234px;
+}
+.creations.citees .creation-cadre {
+  min-height: 60px;
+}
+.creations.citees .take-player-play {
+  width: 40px;
+  height: 40px;
+}
+
+/* Le petit chat. */
+body > #chat-panel .creations[data-rang='3'] {
+  --rang: 2;
+}

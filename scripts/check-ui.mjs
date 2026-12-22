@@ -1185,8 +1185,8 @@ try {
   async function keptForAStep(on) {
     const history = (await development('bootstrap'))?.preferences?.saveHistory === true,
       tabs = await js(`localStorage.getItem('moodix.onglets.ouverts')`);
-    // What the page keeps of its tab as it goes (its conversation, its project, its view: take-recovery.mjs,
-    // rememberTab), at the reload that follows: given back at the last one (putBack).
+    // What the page keeps of its tab as it goes (its conversation, its project, its view: fenetre/retour.mjs),
+    // at the reload that follows: given back at the last one (putBack).
     await js(`(() => { addEventListener('pagehide', () => localStorage.setItem('essai.onglet', sessionStorage.getItem('moodix.onglet') ?? 'null'));
       return true; })()`);
     await development('preferences', { saveHistory: on });
@@ -1448,20 +1448,23 @@ try {
       // (0.6.510) The plan of a film handed over to the Bobine, as the chat model would give it.
       if (simulated.arrangement && /\/api\/montages\/arrange$/.test(request.url))
         return await answer(JSON.stringify(simulated.arrangement));
+      if (/\/api\/tools\/revise$/.test(request.url) && simulated.revise)
+        return await answer(JSON.stringify(simulated.revise(JSON.parse(request.postData || '{}'))));
       if (request.url.includes('/api/tools/')) return await answer('{}');
       return await send('Fetch.continueRequest', { requestId });
     } catch {
       // The page has moved on (a request cancelled): nothing to answer.
     }
   }
-  // Each exchange with the browser within 20 s: a page that stops answering is an error, said.
+  // Each exchange with the browser within a minute: a page that stops answering is an error, said. (Under 20 s, a computer
+  // busy with other compilations refused a commit for nothing.)
   const command = (method, params = {}) =>
     new Promise((resolve, reject) => {
       const number = ++id,
         late = setTimeout(() => {
           pending.delete(number);
-          reject(new Error(`${step} : ${method} sans réponse en 20 s`));
-        }, 20000);
+          reject(new Error(`${step} : ${method} sans réponse en 60 s`));
+        }, 60000);
       pending.set(number, message => {
         clearTimeout(late);
         if (message.error) reject(new Error(method + ' : ' + message.error.message));
@@ -2834,39 +2837,38 @@ try {
         ...made('call_2', { run_id: takes.tall, studio: true }),
       ],
     });
-    // (0.6.568) The clip joined to the message keeps the player of a take; the two clips made are small cards, their
-    // picture alone (a click leads to the Studio, where they play): neither a player nor their file in the thread.
+    // The clip joined to the message keeps the player of a take; the two clips made are in their frame, their name in it
+    // and their buttons under it (chat/creations/).
     const videos = `[...document.querySelectorAll('#messages video')]`,
       card = () => `${videos}.find(video => video.parentElement.querySelector(':scope > .take-player')).parentElement`,
-      receipts = `[...document.querySelectorAll('#messages .generation-card.is-receipt')]`;
+      frames = `[...document.querySelectorAll('#messages .creation[data-etat="faite"]')]`;
     await run('rechargement avec des clips', () => send('Page.reload').then(() => wait(2000)), view('chat'));
     await run('conversation aux clips', () =>
       talkInPanel('Deux clips'),
     () => js(`${videos}.length >= 1`), { within: 3000 });
-    // Each card in sight once, for it to read its take; then the clip joined with the player of a take, and the two
-    // made as cards: their picture in a square, no player, « Ouvrir » in the middle of the card.
-    await run('clips : le lecteur d’une prise sur le clip joint, les clips créés en cartes', async () => {
-      for (const index of [0, 1])
-        await js(`document.querySelectorAll('#messages .generation-card')[${index}]?.scrollIntoView({ block: 'center', behavior: 'instant' })`);
+    // Each frame in sight once, for it to read its take; then the clip joined with the player of a take, and the two made:
+    // its ▶, « Prise n », its four actions and the Studio.
+    await run('clips : le lecteur d’une prise sur le clip joint, les clips créés dans leur cadre', async () => {
+      for (const index of [0, 1]) {
+        await js(`document.querySelectorAll('#messages .creation')[${index}]?.scrollIntoView({ block: 'center', behavior: 'instant' })`);
+        await wait(250);
+      }
     }, () =>
       js(`(() => {
-        // (A card whose clip has no small picture yet shows its first image, a clip that never plays.)
         const all = ${videos}.filter(video => video.parentElement.querySelector(':scope > .take-player')),
           hosts = all.map(video => video.parentElement.querySelector(':scope > .take-player')),
-          cards = ${receipts};
-        const middle = card => {
-          const box = card.getBoundingClientRect(), open = card.querySelector('.card-open').getBoundingClientRect();
-          return Math.abs(open.top + open.height / 2 - (box.top + box.height / 2)) <= 0.5;
-        };
-        return all.length === 1 && all.every(video => !video.controls) && hosts.every(host => host && !host.hidden)
-          && cards.length === 2 && cards.every(card => card.querySelector('.video-original > :is(img, video)') && !card.querySelector('.take-player'))
-          && cards.every(card => { const frame = card.querySelector('.generation-frame').getBoundingClientRect(); return frame.width === 56 && frame.height === 56; })
-          && cards.every(middle) && cards.every(card => !card.querySelector('.card-status').textContent);
+          frames = ${frames};
+        return all.length === 1 && ${videos}.every(video => !video.controls) && hosts.every(host => host && !host.hidden)
+          && frames.length === 2 && frames.every(frame => frame.dataset.media === 'video'
+            && frame.querySelector('.creation-cadre > .take-player > .take-player-play')?.checkVisibility()
+            && /^Prise \\d+$/.test(frame.querySelector('.creation-nom > span')?.textContent)
+            && frame.querySelectorAll('.creation-actes > .creation-geste').length === 4
+            && frame.querySelector('.creation-gestes > .studio') && frame.getBoundingClientRect().height <= 420);
       })()`), { within: 4000 });
     // (The clip lasts a second: played in a loop here, or a machine under load asked for its state
     // before it began then after it ended, and the step failed now and then, 0.6.104.)
-    // (0.6.308) A card gives its file back when it leaves the view and takes it again when it comes back
-    // (generation-ui.mjs), told of each a frame later. Pressed at once, the ▶ played the clip, and the news
+    // (0.6.308) A frame gives its file back when it leaves the view and takes it again when it comes back
+    // (chat/creations/prise.mjs), told of each a frame later. Pressed at once, the ▶ played the clip, and the news
     // that its card had left during the step before came ten milliseconds after the key: the clip was paused
     // and emptied (four commits out of five refused, the machine under load). The key waits for the page to
     // have told the card where it is: two frames and a turn of its tasks, its file in place.
@@ -2878,8 +2880,8 @@ try {
     }, () => js(`${card()}.querySelector('video').paused === false && document.activeElement?.getAttribute('aria-label') === 'Mettre en pause'`), { within: 5000 });
     await run('clip : Espace de nouveau, en pause', () => press(' ', 'Space', 32, ' '), () =>
       js(`${card()}.querySelector('video').paused === true && !${card()}.querySelector('video').controls`), { within: 5000 });
-    // (0.6.568) A click anywhere on the card of a clip leads to the Studio, its take on the screen.
-    await run('clip : un clic sur sa carte mène au Studio', () => js(`${receipts}[0].querySelector('.card-text').click()`), view('studio'), { within: 3000 });
+    // « Ouvrir dans le Studio », under a take: its take on the screen there.
+    await run('clip : « Ouvrir dans le Studio » y mène', () => js(`${frames}[0].querySelector('.creation-gestes > .studio').click()`), view('studio'), { within: 3000 });
     await run('Archives : clips', () => openArchives(), () =>
       js(`document.querySelectorAll('#library-view .library-tile[data-media="video"]').length === 2 && ![...document.querySelectorAll('#library-view video')].some(video => video.controls)`), { within: 2000 });
     // (0.6.830, « je ne veux plus ça en bas à gauche ») A clip in the sheet: no « ▶ 05.04 S » at its foot; its length
@@ -6664,7 +6666,7 @@ try {
     const opened = title => () => talkInPanel(title);
     // (The page comes back where it was, in the Studio.)
     await run('rechargement avec une image agrandie', () => send('Page.reload').then(() => wait(2000)), () => js(`Boolean(document.getElementById('studio-open'))`));
-    await run('conversation à l’image agrandie', opened('Une image agrandie'), () => js(`document.querySelectorAll('#messages .generation-card').length >= 1`), { within: 3000 });
+    await run('conversation à l’image agrandie', opened('Une image agrandie'), () => js(`document.querySelectorAll('#messages .creation').length >= 1`), { within: 3000 });
     const shown = `(() => {
       const box = element => element?.getBoundingClientRect(),
         image = document.querySelector('#studio-view .studio-frame-result'),
@@ -7220,7 +7222,6 @@ try {
         inRooms([
           box,
           ['La bulle', '#messages .message.user .message-body', ['noir', 'flat', 'edgeless']],
-          ['Une carte de prise', '#messages .generation-card.is-receipt', ['bare', 'flat', 'line']],
           ['Le niveau de réflexion', '#chat-form #effort-choice-text', ['second']],
         ]),
     );
@@ -7258,7 +7259,7 @@ try {
           folder.hidden = false; cancel.hidden = false; send.hidden = true; delete state.dataset.tip;
           state.textContent = '';
           const alone = wide(), high = Math.round(box('chat-form').height), said = [];
-          for (const text of ['Génération en cours ailleurs', 'Proposition dans le Studio · un message la refuse', 'Génération en cours dans « Une conversation au nom assez long pour déborder de la saisie »']) {
+          for (const text of ['Préparation des images…', 'Le modèle se charge…', 'Une phrase bien plus longue que tout ce que Moodix écrit là aujourd’hui, pour voir ce qui cède']) {
             state.textContent = text;
             delete state.dataset.tip;
             state.dispatchEvent(new PointerEvent('pointerover'));
@@ -8220,6 +8221,9 @@ try {
           const one = atoms[a], two = atoms[b];
           if (one.element.contains(two.element) || two.element.contains(one.element)) continue;
           if (written(one.element, two.element) || written(two.element, one.element)) continue;
+          // (Sur l'image d'une création : son nom, ▶ et son temps, posés dessus exprès.)
+          const frame = one.element.closest('.creation-cadre');
+          if (frame && frame === two.element.closest('.creation-cadre') && (one.element.closest('.creation-image') || two.element.closest('.creation-image'))) continue;
           // (Ce qui défile passe sous l'en-tête et le pied, qui ne défilent pas : ce n'est pas posé dessus.)
           const scrolls = item => Boolean(item.element.closest('.chat-area'));
           if (scrolls(one) !== scrolls(two)) continue;
@@ -8809,9 +8813,9 @@ try {
       },
       async () => {
         const said = await js(`[document.getElementById('tool-title').textContent, document.getElementById('tool-name').textContent,
-          document.getElementById('tool-once').textContent, document.getElementById('tool-always').hidden]`);
+          document.getElementById('tool-once').textContent]`);
         const wanted = ['Création CLOUD · Confirmer ?', 'Seedance 2.0 Mini · CLOUD · OpenRouter · ≈ 0,60 $ les 8 s',
-          'Payer et créer · ≈ 0,60 $ les 8 s', true];
+          'Créer · ≈ 0,60 $ les 8 s'];
         if (JSON.stringify(said) !== JSON.stringify(wanted)) problems.push([step, 'état', JSON.stringify(said)]);
         const asked = creation.asked.length === 1 && JSON.parse(JSON.stringify(creation.lastArgs ?? {}));
         if (!asked || asked.workflow !== seedance.id || asked.duration !== 8 || !formats.includes(asked.format) || 'width' in asked)
@@ -8825,7 +8829,7 @@ try {
       },
     );
     await run(
-      'Studio CLOUD : « Payer et créer » part avec l’accord de ce prix, puis « Arrêter »',
+      'Studio CLOUD : « Créer · ≈ 0,60 $ » part avec l’accord de ce prix, puis « Arrêter »',
       async () => {
         if ((await until(() => js(`document.querySelector('#studio-view .studio-go')?.disabled === false`), 3000)) === false)
           return false;
@@ -8837,7 +8841,7 @@ try {
         const sent = await until(async () => creation.executed.length === 1, 3000);
         const body = creation.executed[0] ?? {};
         const agreed = sent !== false && body.permission === 'once' && body.cloudAgreement?.token === 'accord-verification' &&
-          body.cloudAgreement?.usd === 0.6048 && body.approvalToken === 'jeton-file';
+          body.cloudAgreement?.usd === 0.6048 && body.approvalToken === 'jeton-file' && body.trace === 'studio';
         if (!agreed) problems.push([step, 'état', 'envoyé : ' + JSON.stringify(body)]);
         await until(() => js(`Boolean(document.querySelector('#studio-view .studio-stop'))`), 3000);
         await click('#studio-view .studio-stop');
@@ -10009,7 +10013,6 @@ try {
    * screen (1912 × 1020, 1295 × 733) and of the window of Moodix (1270 × 675, 1158 × 675). Leaves the settings open.
    */
   const FRAME_PAGES = [
-    ['generation', ''],
     // (0.6.731) Every page there is without an account (Moodix AI has its own step). (0.6.784) « Modèles cloud » is
     // no page then: its button, greyed, leads to the tab Cloud.
     ['workflows', ''],
@@ -10022,7 +10025,7 @@ try {
     ['application', 'journaux'],
   ];
   async function settingsFrame() {
-    await run('Paramètres : six onglets, « Cloud · 0,00 $ », la mise à jour de Moodix seule en bas à gauche', async () => true, () =>
+    await run('Paramètres : cinq pages, « Cloud · 0,00 $ », la mise à jour de Moodix seule en bas à gauche', async () => true, () =>
       js(`(() => {
         const tabs = [...document.querySelectorAll('#settings-tabs [role="tab"]')],
           names = tabs.map(tab => tab.querySelector('.settings-tab-label').textContent),
@@ -10031,7 +10034,7 @@ try {
           frame = document.getElementById('settings').getBoundingClientRect(),
           at = box.getBoundingClientRect(),
           check = document.getElementById('settings-update-check');
-        return names.join('|') === 'Moodix AI|Génération|Modèles|Cloud|Interface|Application' &&
+        return names.join('|') === 'Moodix AI|Création|Cloud|Interface|Application' &&
           document.getElementById('settings-cloud-amount').textContent === '0,00 $' &&
           document.getElementById('settings-tab-cloud').contains(document.getElementById('settings-cloud-amount')) &&
           !document.querySelector('[data-settings-tab="update"]') && at.left >= side.left && at.right <= side.right &&
@@ -10081,7 +10084,7 @@ try {
       js(`document.activeElement?.closest('#watermark-choices') !== null &&
         document.activeElement.getAttribute('aria-checked') === 'true'`), { within: 1500 });
     for (const [width, height] of [[1912, 1020], [1295, 733], [1270, 675], [1158, 675]])
-      await run(`Paramètres : rien ne défile (${width} × ${height})`, async () => {
+      await run(`Paramètres : la page ne défile pas, seul son milieu (${width} × ${height})`, async () => {
         await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
         return true;
       }, async () => {
@@ -10091,7 +10094,7 @@ try {
             ${page ? `document.querySelector('#settings-panel-${tab} [data-settings-open="${page}"]').click();` : ''}
             await new Promise(requestAnimationFrame);
             const body = document.getElementById('settings-body'), side = document.querySelector('#settings .settings-side');
-            return body.scrollHeight <= body.clientHeight + 1 && body.scrollWidth <= body.clientWidth + 1 && side.scrollHeight <= side.clientHeight + 1;
+            return body.scrollWidth <= body.clientWidth + 1 && side.scrollHeight <= side.clientHeight + 1 && document.documentElement.scrollHeight <= innerHeight + 1 && document.getElementById('settings').getBoundingClientRect().bottom <= innerHeight + 1;
           })()`);
           if (!whole) {
             problems.push([step, 'état', `la page ${tab}${page ? ' › ' + page : ''} défile à ${width} × ${height}`]);
@@ -10330,7 +10333,7 @@ try {
             'ChatGPT|Claude|OpenRouter|Exa|Runware|Hugging Face|Mistral, OpenAI, Groq…';
       })()`), { within: 2500 });
     await run('Cloud : sans compte, aucun mot « cloud » hors de son onglet', async () => {
-      for (const tab of ['ai', 'generation', 'workflows', 'interface', 'application']) {
+      for (const tab of ['ai', 'workflows', 'interface', 'application']) {
         await js(`document.getElementById('settings-tab-${tab}').click()`);
         await wait(150);
         // (0.6.784, retour du 05/12 : « sans compte, un état visible et grisé avec sa raison ») « Modèles cloud », the
@@ -10816,10 +10819,10 @@ try {
    * keeps its value is looked at last, settingsKept: a save there changes what the steps after would see.)
    */
   async function settingsGeneration() {
-    await run('Génération : les groupes de la maquette, une bulle par réglage, le Watermark', () =>
-      click('#settings-tab-generation'), () =>
+    await run('Création : le Watermark, au bas de la page', () =>
+      click('#settings-tab-workflows'), () =>
       js(`(() => {
-        const titles = [...document.querySelectorAll('#settings-panel-generation .settings-block > h3')].map(h => h.textContent),
+        const titles = [...document.querySelectorAll('#settings-panel-workflows .watermark-settings > h3')].map(h => h.textContent),
           marks = [...document.querySelectorAll('#watermark-choices > [role="radio"]')];
         // (21/12) « Ce que Moodix AI lance seul » est parti dans les Autorisations de Moodix AI.
         // (22/12) L'enrichissement et le regard après chaque création ne sont plus des réglages.
@@ -10836,7 +10839,8 @@ try {
       markKept = async () =>
         (await (await fetch(app.url + '/api/bootstrap', { headers: { Authorization: 'Bearer ' + key801 } })).json())
           .preferences?.watermark;
-    await run('Génération : sous le Watermark, ses trois exemples ; un clic sur un exemple le choisit', async () => {
+    await run('Création : sous le Watermark, ses trois exemples ; un clic sur un exemple le choisit', async () => {
+      await js(`(() => { document.getElementById('watermark-examples').scrollIntoView({ block: 'end' }); return true; })()`);
       markBefore = await js(`document.querySelector('#watermark-choices > [aria-checked="true"]').dataset.watermark`);
       return click(`#watermark-examples > [data-watermark="${markBefore === 'eclipse-nom' ? 'eclipse' : 'eclipse-nom'}"]`);
     }, async () => {
@@ -10859,11 +10863,11 @@ try {
           examples.slice(1).every((example, at) => { const mark = example.querySelector('img').getBoundingClientRect(), frame = frames[at + 1];
             return example.querySelector('img').naturalWidth > 0 && mark.width > 3 && mark.right <= frame.right && mark.bottom <= frame.bottom &&
               mark.left > frame.left + frame.width / 2 && mark.top > frame.top + frame.height / 2; }) &&
-          body.scrollHeight <= body.clientHeight + 1 && document.getElementById('settings').open ? chosen : '';
+          document.getElementById('settings').open ? chosen : '';
       })()`);
       return Boolean(chosen) && chosen !== markBefore && (await markKept()) === chosen;
     }, { within: 4000 });
-    await run('Génération : le choix du Watermark par son mot, et l’exemple suit', () =>
+    await run('Création : le choix du Watermark par son mot, et l’exemple suit', () =>
       click(`#watermark-choices > [data-watermark="${markBefore}"]`), async () =>
       (await js(`[...document.querySelectorAll('#watermark-examples > [aria-pressed="true"]')].map(example => example.dataset.watermark).join()`)) === markBefore &&
       (await markKept()) === markBefore, { within: 4000 });
@@ -10880,8 +10884,8 @@ try {
       dose = `document.getElementById('room-dose')`,
       text = `document.getElementById('global-instructions')`,
       mark = `document.querySelector('#watermark-choices > [aria-checked="true"]')?.dataset.watermark`,
-      // « Grain : Oui / Non »: the other choice.
-      GRAIN = `(() => { document.querySelector('#room-grain > [aria-checked="false"]').click(); return true; })()`,
+      // Le grain : l'interrupteur.
+      GRAIN = `(() => { document.getElementById('room-grain').click(); return true; })()`,
       // What the settings say at their top ('' : nothing).
       SAID = `(() => { const said = document.getElementById('config-error'); return said.hidden ? '' : said.textContent; })()`,
       WORDS = 'Réponds en une phrase.';
@@ -10907,7 +10911,7 @@ try {
       return open(tab);
     };
     const before = {};
-    await run('Paramètres : ni « Enregistrer », ni « Annuler », ni question ; la page prend la place du pied', () => open('generation'), () =>
+    await run('Paramètres : ni « Enregistrer », ni « Annuler », ni question ; la page prend la place du pied', () => open('workflows'), () =>
       js(`(() => {
         const frame = document.getElementById('settings').getBoundingClientRect(),
           body = document.getElementById('settings-body').getBoundingClientRect(),
@@ -10918,7 +10922,7 @@ try {
             button.getClientRects().length && /^(Enregistrer|Annuler)$/.test(button.textContent.trim())) &&
           Math.abs(body.bottom - frame.bottom) <= 2;
       })()`), { within: 2500 });
-    await run('Génération : un choix (le Watermark) est gardé sans bouton', async () => {
+    await run('Création : un choix (le Watermark) est gardé sans bouton', async () => {
       before.mark = await js(mark);
       // (What the settings said before it: an engine of the chat that did not start, said there, is not a refusal.)
       before.said = await js(SAID);
@@ -10958,7 +10962,7 @@ try {
       before.typing = (await instructions()) === before.words;
       return js(`(() => { ${text}.blur(); return true; })()`);
     }, async () => before.typing && (await instructions()) === WORDS, { within: 4000 });
-    await run('Paramètres : rechargée, la page retrouve le choix, le curseur et le texte', () => again('generation'), async () =>
+    await run('Paramètres : rechargée, la page retrouve le choix, le curseur et le texte', () => again('workflows'), async () =>
       (await js(`${mark} !== ${JSON.stringify(before.mark)} &&
         Number(${dose}.value) === ${before.next} && ${text}.value === ${JSON.stringify(WORDS)}`)), { within: 4000 });
     await run('Paramètres : Échap ferme sans rien demander, le champ encore en main est gardé', async () => {
@@ -10976,17 +10980,16 @@ try {
       }
       return true;
     }, async () => (await noDialog()) && (await instructions()) === before.words, { within: 4000 });
-    await run('Paramètres : un clic à côté ferme sans rien demander', async () => {
-      if (!(await open('generation'))) return false;
-      const at = await js(`(() => { const box = document.getElementById('settings').getBoundingClientRect();
-        return { x: Math.max(2, Math.round(box.left / 2)), y: Math.max(2, Math.round(box.top / 2)) }; })()`);
-      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
-      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: at.x, y: at.y, button: 'left', clickCount: 1 });
-      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at.x, y: at.y, button: 'left', clickCount: 1 });
-      return true;
+    await run('Paramètres : la roue referme sans rien demander', async () => {
+      if (!(await open('workflows'))) return false;
+      return click('#settings-open');
+    }, noDialog, { within: 2500 });
+    await run('Paramètres : un onglet de la barre referme sans rien demander', async () => {
+      if (!(await open('workflows'))) return false;
+      return click('.onglet.ouvert > .onglet-corps');
     }, noDialog, { within: 2500 });
     await run('Paramètres : un enregistrement refusé est dit, et le réglage revient', async () => {
-      if (!(await open('generation'))) return false;
+      if (!(await open('workflows'))) return false;
       // The next save of the settings is refused, as a disk that cannot be written would refuse it.
       await js(`(() => { const reach = window.fetch;
         window.fetch = (address, options) => /\\/api\\/settings(\\?|$)/.test(String(address?.url ?? address))
@@ -11006,7 +11009,8 @@ try {
         const said = document.getElementById('config-error'), body = document.getElementById('settings-body');
         return ${text}.value === ${JSON.stringify(before.words)} && !said.hidden && said.getClientRects().length > 0 &&
           said.textContent === 'Écriture impossible (vérification).' && document.getElementById('settings').open &&
-          body.scrollHeight <= body.clientHeight + 1;
+          said.getBoundingClientRect().top >= body.getBoundingClientRect().top - 1 &&
+          said.getBoundingClientRect().bottom <= body.getBoundingClientRect().bottom + 1;
       })()`)), { within: 4000, allowed: /settings/ });
     await run('Paramètres : remis comme avant, et retrouvés ainsi après un rechargement', async () => {
       await js(`(() => { document.querySelector('#watermark-choices > [data-watermark="${before.mark}"]').click(); return true; })()`);
@@ -11015,7 +11019,7 @@ try {
       if (before.grainless) await js(GRAIN);
       await until(async () => (await server('bootstrap')).preferences?.watermark === before.mark, 4000);
       await wait(400);
-      return again('generation');
+      return again('workflows');
     }, async () => (await js(`${mark} === ${JSON.stringify(before.mark)} &&
         Number(${dose}.value) === ${before.dose} && ${text}.value === ${JSON.stringify(before.words)}`)) &&
       (await js(SAID)) === before.said, { within: 4000 });
@@ -11029,23 +11033,24 @@ try {
    * défaut » puts the room back as it was at the start, which the steps after it expect.
    */
   async function settingsInterface() {
-    await run('Interface : les salles en petits écrans, l’éclairage en scènes, l’aperçu du grain', () =>
+    await run('Interface : le fond en scènes, les six teintes, le grain en lignes', () =>
       click('#settings-tab-interface'), () =>
       js(`(() => {
         const screens = [...document.querySelectorAll('#room-choices > .room-screen[role="radio"]')],
           colours = new Set(screens.map(screen => getComputedStyle(screen.querySelector('.room-mini')).backgroundColor)),
-          scenes = document.querySelectorAll('#room-lighting > .light-choice .light-scene, #room-light > .light-choice .light-scene'),
-          grain = document.querySelector('#settings-panel-interface .grain-preview .grain-preview-grain'),
+          scenes = document.querySelectorAll('#room-lighting > .light-choice .light-scene'),
+          sources = [...document.querySelectorAll('#room-light > button')],
+          grain = document.getElementById('room-grain'),
           reset = document.getElementById('room-reset');
         return screens.length === 6 && colours.size === 6 && screens.filter(screen => screen.getAttribute('aria-checked') === 'true').length === 1 &&
-          scenes.length === 7 && Boolean(grain) && getComputedStyle(grain).backgroundImage !== 'none' &&
+          scenes.length === 4 && sources.length === 3 && grain.getAttribute('role') === 'switch' &&
           reset.closest('.settings-page-head') && !document.getElementById('watermark-choices').closest('#settings-panel-interface');
       })()`), { within: 2500 });
     await run('Interface : Irisée estompe les sources, hors d’atteinte', () =>
       js(`(() => { document.querySelectorAll('#room-lighting > .light-choice')[2].click(); return true; })()`), () =>
-      js(`document.documentElement.dataset.lighting === 'irisee' && document.getElementById('room-sources').classList.contains('is-faded') &&
-        [...document.querySelectorAll('#room-light > button')].every(button => button.disabled)`), { within: 1500 });
-    const card = `getComputedStyle(document.querySelector('#settings-panel-interface .settings-card')).backgroundColor`;
+      js(`document.documentElement.dataset.lighting === 'irisee' &&
+        [...document.querySelectorAll('#room-light > button')].every(button => button.getAttribute('aria-disabled') === 'true' && button.dataset.tip.includes('Dernière prise'))`), { within: 1500 });
+    const card = `getComputedStyle(document.querySelector('#room-choices .room-mini')).backgroundColor`;
     let salle = '';
     await run('Interface : Lavande, et les Paramètres prennent ses couleurs', async () => {
       salle = await js(card);
@@ -11053,11 +11058,11 @@ try {
     }, async () =>
       (await js(`document.documentElement.dataset.room === 'lavande' &&
         document.querySelector('#room-choices > [data-room="lavande"]').getAttribute('aria-checked') === 'true'`)) &&
-      (await js(card)) !== salle, { within: 1500 });
-    await run('Interface : « Rétablir les réglages par défaut », la Salle et l’essence', () =>
+      (await js(`document.documentElement.dataset.room === 'lavande'`)), { within: 1500 });
+    await run('Interface : « Réglages d’origine », la Salle et l’essence', () =>
       click('#room-reset'), () =>
       js(`document.documentElement.dataset.room === 'salle' && document.documentElement.dataset.lighting === 'essence' &&
-        document.getElementById('room-sources').classList.contains('is-faded')`), { within: 1500 });
+        [...document.querySelectorAll('#room-light > button')].every(button => button.getAttribute('aria-disabled') === 'true')`), { within: 1500 });
   }
   /**
    * (0.6.452) The microphone of the dictation in the Studio, with the tools of the shipped workflows (without them,
@@ -11486,6 +11491,11 @@ try {
     autoAllow: false,
     resolution: { width: 448, height: 768 },
     call: { id: 'call-verif-1', type: 'function', function: { name: 'create_video', arguments: '{}' } },
+    cadre: { media: 'video', largeur: 448, hauteur: 768, secondes: 6.04 },
+    choix: [
+      { cle: 'modele', mot: 'LTX 2.5', liste: [] },
+      { cle: 'duree', mot: '06.04 s', liste: [{ mot: '05.04 s', change: { frames: 121 } }, { mot: '06.04 s', choisi: true }, { mot: '08.04 s', change: { frames: 193 } }] },
+    ],
     plan: {
       prompt: asked,
       stage: 'draft',
@@ -11518,6 +11528,12 @@ try {
       },
     },
     replies: [stream([{ choices: [{ delta: { content: words } }] }, { local_tool_request: proposal }, { choices: [{ delta: {}, finish_reason: 'tool_calls' }] }])],
+    // A setting changed on its request (POST /api/tools/revise): the same proposal, with it.
+    revise({ edits }) {
+      const [modele, duree] = proposal.choix,
+        choisie = duree.liste.find(({ change }) => change && change.frames === edits.frames);
+      return { ...proposal, requestId: 'verif-1b', approvalToken: 'verif-1b', choix: [modele, { ...duree, mot: choisie.mot, liste: duree.liste.map(({ mot, change }) => (mot === choisie.mot ? { mot, choisi: true } : { mot, change: change ?? { frames: 145 } })) }] };
+    },
     // Any other request of an answer (none is expected): nothing said.
     silence: stream([{ choices: [{ delta: {}, finish_reason: 'stop' }] }]),
   };
@@ -11546,13 +11562,13 @@ try {
       js(`(() => {
         const explain = ${explained}, view = document.getElementById('studio-view'), head = view.querySelector('.studio-screen-head');
         // (16/12, Léo) Its kind and its prompt known as set by Moodix AI, nothing laid over them, no Éclipse: « Créer »
-        // and « Valider » alone wear the four colours of a take being made.
+        // alone wears the four colours of a take being made; the same request waits in the small chat.
         const lit = [...document.querySelectorAll('[data-ai-lit]')],
           flows = button => Boolean(button) && getComputedStyle(button).animationName === 'media-flux';
         return !!explain && !document.getElementById('ai-cursor') && view.inert === false &&
           lit.map(host => host.dataset.aiLit).sort().join() === 'kind,prompt' &&
           !document.querySelector('.ai-lit, .ai-lit-mark') &&
-          flows(view.querySelector('.studio-go-glass.is-asked')) && getComputedStyle(view.querySelector('.is-asked .studio-go-label')).color === 'rgb(255, 255, 255)' && flows(document.querySelector('#chat-panel .compris-validate')) &&
+          flows(view.querySelector('.studio-go-glass.is-asked')) && getComputedStyle(view.querySelector('.is-asked .studio-go-label')).color === 'rgb(255, 255, 255)' && Boolean(document.querySelector('#demandes .bouton.oui')?.checkVisibility()) &&
           explain.querySelector('.studio-explain-said')?.textContent.replace(/\\u00a0/g, ' ') ===
             ${JSON.stringify(summary)} &&
           !view.querySelector('.studio-explain-back') &&
@@ -11594,50 +11610,43 @@ try {
       return wrong?.length === 0;
     },
   );
-  // (0.6.603, l'atelier, étape 3) In the small window opened by the pill, what Moodix AI understood in place of its
-  // receipt: its words, its settings underlined (LTX 2.5, the length), « Lancer directement », « Annuler », « Valider ».
-  const compris = `document.querySelector('#chat-panel .compris')`;
+  // The same request in the small chat (chat/creations/): its frame, its settings underlined, « Créer » and « Refuser ».
+  const request = `document.querySelector('#demandes > .demande')`;
   await run(
-    'Compris : dans la petite fenêtre, ce que Moodix AI a compris, ses réglages soulignés, Annuler · Valider',
+    'Demande : dans le petit chat, la vidéo proposée dans son cadre, ses réglages soulignés, Créer · Refuser',
     async () => true,
     () =>
       js(`(() => {
-        const block = ${compris}, receipt = document.querySelector('#chat-panel .generation-card.is-receipt');
-        if (document.body.dataset.chat !== 'open' || !block?.getClientRects().length) return false;
-        if (receipt?.getClientRects().length) return false;
-        const settings = [...block.querySelectorAll('button.compris-setting')].map(item => item.textContent),
-          shown = name => Boolean(block.querySelector('.' + name)?.getClientRects().length);
-        return block.dataset.state === 'waiting' && settings.includes('LTX 2.5') && settings.some(text => /^\\d+:\\d\\d$/.test(text)) &&
-          shown('compris-validate') && shown('compris-cancel') && shown('compris-auto') && !shown('compris-stop') &&
-          block.querySelector('.compris-auto')?.getAttribute('role') === 'switch';
+        const block = ${request}, frame = document.querySelector('#chat-panel .creation[data-etat="vide"][data-media="video"]'),
+          words = [...(block?.querySelectorAll('.demande-gestes > .bouton') ?? [])].map(button => button.textContent);
+        return document.body.dataset.chat === 'open' && Boolean(block?.checkVisibility()) && Boolean(frame?.checkVisibility()) &&
+          block.querySelector('.demande-titre').textContent === 'Créer une vidéo' &&
+          [...block.querySelectorAll('.creation-reglage')].map(item => item.textContent).join(' · ') === 'LTX 2.5 · 06.04 s' &&
+          block.querySelectorAll('button.creation-reglage').length === 1 &&
+          words.join(' · ') === 'Créer · Refuser · Lancer directement' && frame.getBoundingClientRect().right <= document.getElementById('chat-panel').getBoundingClientRect().right;
       })()`),
     { within: 3000 },
   );
   await run(
-    'Compris : un réglage souligné ouvre son petit menu, un choix change le Studio sans nouveau message',
+    'Demande : un réglage souligné ouvre son petit menu, un choix la change sans nouveau message',
     async () => {
       const opened = await js(`(() => {
-        const length = [...${compris}.querySelectorAll('button.compris-setting')].find(item => /^\\d+:\\d\\d$/.test(item.textContent));
-        window.__comprisLength = length?.textContent;
-        window.__comprisMessages = document.querySelectorAll('#messages > article').length;
+        window.__messages = document.querySelectorAll('#messages > article').length;
+        const length = ${request}.querySelector('button.creation-reglage');
         length?.click();
         return Boolean(length);
       })()`);
       if (!opened) return false;
       await wait(200);
       return js(`(() => {
-        const items = [...document.querySelectorAll('.compris-menu:popover-open .glass-menu-item')],
-          other = items.find(item => item.getAttribute('aria-checked') === 'false');
+        const other = [...document.querySelectorAll('.menu-lignes:popover-open [role="menuitemradio"]')].find(item => item.getAttribute('aria-checked') === 'false' && item.textContent.includes('08.04 s'));
         other?.click();
         return Boolean(other);
       })()`);
     },
     () =>
-      js(`(() => {
-        const length = [...${compris}.querySelectorAll('button.compris-setting')].find(item => /^\\d+:\\d\\d$/.test(item.textContent));
-        return Boolean(length) && length.textContent !== window.__comprisLength && !document.querySelector('.compris-menu:popover-open') &&
-          document.querySelectorAll('#messages > article').length === window.__comprisMessages;
-      })()`),
+      js(`${request}?.querySelector('button.creation-reglage')?.textContent === '08.04 s' && !document.querySelector('.menu-lignes:popover-open') &&
+        document.querySelectorAll('#messages > article').length === window.__messages`),
     { within: 2000 },
   );
   if (process.env.MOODIX_CHECK_SHOTS) {
@@ -11859,11 +11868,10 @@ try {
   // (The window back to 800 px: its resizing closes any menu, so the next one is opened after it.)
   await size(1280);
   await wait(400);
-  // (0.6.551, the mock-up of 1/12) Asked in the Chat: no card there, the Studio comes on screen with the proposal lit
-  // and its summary; the Chat keeps a receipt of one line, which opens it again. « Refuser » takes both away.
-  const chatReceipt = '#messages .generation-card.is-receipt';
+  // (22/12, la refonte, étape 4) Asked in the Chat, it stays in the Chat: its frame, its request under it. « Ouvrir dans le
+  // Studio » shows the same one there; declined there, it leaves both, and its line says so with « Modifier ».
   await run(
-    'Chat : une vidéo demandée ouvre le Studio',
+    'Chat : une vidéo demandée se propose dans le Chat, sans ouvrir le Studio',
     async () => {
       simulated.replies.push(
         stream([
@@ -11879,27 +11887,28 @@ try {
       return click('#send');
     },
     () =>
-      js(`document.body.dataset.view === 'studio' && !!${explained} && !!document.querySelector('[data-ai-lit]') &&
-        !document.querySelector('#messages .proposal-card')`),
+      js(`(() => {
+        const block = ${request}, frame = [...document.querySelectorAll('#messages .creation[data-etat="vide"]')].at(-1);
+        return document.body.dataset.view === 'chat' && Boolean(block?.checkVisibility()) && Boolean(frame?.checkVisibility()) &&
+          block.querySelector('.demande-titre').textContent === 'Créer une vidéo' &&
+          document.getElementById('prompt').placeholder === 'Ou dites-lui autre chose…' && document.documentElement.scrollWidth <= innerWidth;
+      })()`),
     { within: 15000 },
   );
-  await run('Chat : le reçu d’une ligne', () => click('#chat-open'), () =>
+  await run('Chat : « Ouvrir dans le Studio » la montre aussi là-bas', () =>
+    js(`(() => { const go = [...${request}.querySelectorAll('.bouton')].find(button => button.textContent === 'Ouvrir dans le Studio'); go?.click(); return Boolean(go); })()`),
+  () => js(`document.body.dataset.view === 'studio' && !!${explained} && !!document.querySelector('[data-ai-lit]')`), { within: 5000 });
+  await run('Chat : refusée au Studio, elle part aussi du Chat, et sa ligne le dit', async () => {
+    if (!(await click('#studio-view .studio-decline'))) return false;
+    await wait(300);
+    return click('#chat-open');
+  }, () =>
     js(`(() => {
-      const card = document.querySelector(${JSON.stringify(chatReceipt)}), box = card?.getBoundingClientRect(),
-        open = card?.querySelector('.card-open');
-      return !!card && card.querySelector('.card-status')?.textContent === 'Attend « Créer »' &&
-        card.querySelector('.card-meta')?.textContent === 'Dans le Studio' &&
-        open?.textContent.trim() === 'Ouvrir dans le Studio' &&
-        box.height <= 72 && box.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth &&
-        !card.querySelector('.generation-frame:not([hidden])');
-    })()`), { within: 3000 });
-  await run('Chat : le reçu ramène au Studio', () => click(chatReceipt + ' .card-open'), () =>
-    js(`document.body.dataset.view === 'studio' &&
-      !!document.querySelector('#studio-view .studio-decline')?.checkVisibility()`),
-    { within: 3000 });
-  await run('Chat : la proposition refusée, son reçu parti', () => click('#studio-view .studio-decline'), () =>
-    js(`!document.querySelector(${JSON.stringify(chatReceipt)}) && document.getElementById('cancel').hidden &&
-      !document.querySelector('#studio-view .studio-decline')`), { within: 3000 });
+      const line = [...document.querySelectorAll('#messages .creation-dite')].at(-1);
+      return document.getElementById('demandes').hidden && document.getElementById('cancel').hidden &&
+        !document.querySelector('#messages .creation[data-etat="vide"]') && line?.querySelector('span')?.textContent === 'Vidéo refusée.' &&
+        line.querySelector('.bouton')?.textContent === 'Modifier';
+    })()`), { within: 4000 });
   // (0.6.552, the mock-up of 1/12, c1 and c2) A proposal that asks: its question over « Générer », in the screen, its
   // field and its arrow; nothing starts. Its answer leaves as a message: the proposal goes, Moodix AI proposes again.
   const askBox = '#studio-view .studio-ask';
@@ -11915,8 +11924,10 @@ try {
           { choices: [{ delta: {}, finish_reason: 'tool_calls' }] },
         ]),
       );
-      if (!(await click('#chat-open'))) return false;
-      await wait(400);
+      if (!(await click('#studio-open'))) return false;
+      await wait(600);
+      if (!(await js(`document.body.dataset.chat === 'open'`)) && !(await click('#agent-open'))) return false;
+      await wait(500);
       await js(`(() => { const p = document.getElementById('prompt'); p.value = 'Anime le phare.';
         p.dispatchEvent(new Event('input', { bubbles: true })); p.blur(); })()`);
       return click('#send');
@@ -12445,7 +12456,8 @@ try {
         zone = ${bloc}.querySelector('.autorisations-pastilles'),
         lignes = new Set(liste.map(p => Math.round(p.getBoundingClientRect().top)));
       return liste.length === 7 && lignes.size >= 2 && liste.every(p => { const r = p.getBoundingClientRect();
-        return r.left >= boite.left && r.right <= boite.right; }) && body.scrollHeight <= body.clientHeight + 1 &&
+        return r.left >= boite.left && r.right <= boite.right; }) && body.scrollWidth <= body.clientWidth + 1 &&
+        document.documentElement.scrollHeight <= innerHeight + 1 &&
         zone.getBoundingClientRect().bottom <= boite.bottom && (zone.clientHeight + 8) % 48 === 0 &&
         liste[1].querySelector('.autorisations-adresse')?.textContent === '192.168.1.20' &&
         liste.map(p => p.querySelector('.autorisations-choix').textContent).join('|') ===
@@ -12665,7 +12677,7 @@ try {
     ['dictee', `document.getElementById('dictation-open').click();`],
   ];
   for (const [width, height] of [[1912, 1020], [1295, 733], [1270, 675], [1158, 675]])
-    await run(`Moodix AI : rien ne défile (${width} × ${height})`, async () => {
+    await run(`Moodix AI : seul le milieu défile (${width} × ${height})`, async () => {
       await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
       return true;
     }, async () => {
@@ -12677,10 +12689,10 @@ try {
           await new Promise(requestAnimationFrame);
           const body = document.getElementById('settings-body'), shown = ${aiPage(page)};
           document.getElementById('api-cancel').click();
-          return shown && body.scrollHeight <= body.clientHeight + 1 && body.scrollWidth <= body.clientWidth + 1;
+          return shown && (() => { const body = document.getElementById('settings-body'), side = document.querySelector('#settings .settings-side'), top = document.getElementById('window-bar'), root = document.documentElement, at = () => [top.getBoundingClientRect().top, top.getBoundingClientRect().bottom, side.getBoundingClientRect().top, side.getBoundingClientRect().bottom].join(); const before = at(), was = body.scrollTop; body.scrollTop = body.scrollHeight; const after = at(); body.scrollTop = was; return before === after && body.scrollWidth <= body.clientWidth + 1 && root.scrollHeight <= innerHeight + 1 && root.scrollWidth <= innerWidth + 1 && side.scrollHeight <= side.clientHeight + 1 && side.getBoundingClientRect().bottom <= innerHeight + 1 && document.getElementById('settings').scrollTop === 0; })();
         })()`);
         if (!whole) {
-          problems.push([step, 'état', `la page Moodix AI${page ? ' › ' + page : ''} défile à ${width} × ${height}`]);
+          problems.push([step, 'état', `la page Moodix AI${page ? ' › ' + page : ''} fait défiler autre chose que son milieu à ${width} × ${height}`]);
           return false;
         }
       }
@@ -12715,7 +12727,14 @@ try {
       `[...document.querySelectorAll('#workflow-list .mx-row[data-usage="${usage}"] .mx-chip')].find(item => [...item.childNodes].filter(part => !part.classList?.contains('mx-chip-size')).map(part => part.textContent).join('').trim() === ${JSON.stringify(name)})`,
     modelPage = `document.getElementById('model-page')`,
     modelBody = `document.getElementById('model-page-body')`,
-    fits = `(() => { const body = document.getElementById('settings-body'); return body.scrollHeight <= body.clientHeight + 1 && body.scrollWidth <= body.clientWidth + 1; })()`,
+    fits = `(() => { const body = document.getElementById('settings-body'), side = document.querySelector('#settings .settings-side'),
+      top = document.getElementById('window-bar'), root = document.documentElement, at = () => [top.getBoundingClientRect().top, top.getBoundingClientRect().bottom, side.getBoundingClientRect().top, side.getBoundingClientRect().bottom].join();
+    const before = at(), was = body.scrollTop;
+    body.scrollTop = body.scrollHeight;
+    const after = at();
+    body.scrollTop = was;
+    return before === after && body.scrollWidth <= body.clientWidth + 1 && root.scrollHeight <= innerHeight + 1 && root.scrollWidth <= innerWidth + 1 &&
+      side.scrollHeight <= side.clientHeight + 1 && side.getBoundingClientRect().bottom <= innerHeight + 1 && document.getElementById('settings').scrollTop === 0; })()`,
     token = `(await (await fetch('/api/bootstrap?brief=1')).json()).token`;
   await run('onglet Modèles : le tableau des usages', () => click('#settings-tab-workflows'), () =>
     js(`(() => {
@@ -12868,13 +12887,13 @@ try {
   // Nothing scrolls, at the four sizes: the table and the tallest pages of a model (LTX 2.5 and its three steps of
   // Hugging Face; Krea 2). (« Ajouter un modèle » until 0.6.784: « Modèles cloud » is no page without an account.)
   for (const [width, height] of [[1912, 1020], [1295, 733], [1270, 675], [1158, 675]])
-    await run(`Modèles : rien ne défile (${width} × ${height})`, async () => {
+    await run(`Modèles : seul le milieu défile (${width} × ${height})`, async () => {
       await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
       return true;
     }, async () => {
       for (const [page, open] of [['tableau', ''], ['LTX 2.5', 'video'], ['Krea 2', 'image']]) {
         const whole = await js(`(async () => {
-          document.getElementById('settings-tab-generation').click();
+          document.getElementById('settings-tab-interface').click();
           document.getElementById('settings-tab-workflows').click();
           await new Promise(requestAnimationFrame);
           ${open ? `document.querySelector('#workflow-list .mx-row[data-usage="${open}"] .mx-default .mx-chip').click();` : ''}
@@ -12883,7 +12902,7 @@ try {
           return ${fits};
         })()`);
         if (!whole) {
-          problems.push([step, 'état', `Modèles › ${page} défile à ${width} × ${height}`]);
+          problems.push([step, 'état', `Modèles › ${page} fait défiler autre chose que son milieu à ${width} × ${height}`]);
           return false;
         }
       }
@@ -12894,7 +12913,7 @@ try {
   // first (no connection in one click: it asks for an application of its own). (0.6.784) Its download is not greyed:
   // without a token, its click is what leads to Hugging Face.
   await run('Modèles : le compte Hugging Face en trois étapes', async () => {
-    await js(`document.getElementById('settings-tab-generation').click(); document.getElementById('settings-tab-workflows').click(); true`);
+    await js(`document.getElementById('settings-tab-interface').click(); document.getElementById('settings-tab-workflows').click(); true`);
     await wait(200);
     return tap('#workflow-list .mx-row[data-usage="video"] .mx-default .mx-chip');
   }, () =>

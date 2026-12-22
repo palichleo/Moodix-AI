@@ -3752,7 +3752,7 @@ test('only what is its own, and still wanted: a take made before the bobine was 
 });
 
 test('its take found being made after a reload says « En cours » on its take and in its line, then is laid at its place (0.6.181)', async () => {
-  // (The Studio follows the work again, take-recovery.mjs, and says which take of which bobine it is for.)
+  // (The Studio follows the work again, and says which take of which bobine it is for.)
   // (0.6.600) What its line said is what the panel of creation is told (element.state).
   let going = null;
   const f = await setup({ stored: [waiting()], followed: () => going }).open();

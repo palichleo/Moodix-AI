@@ -66,7 +66,7 @@ async function pageOfAsides({ saveHistory = true, stored = {}, lives = {}, repre
     welcome: { hidden: false },
     'conversation-title': { textContent: 'A' },
   };
-  const seen = { asked: [], followed: [], confirms: [], rerendered: [], spared: [], dropped: [], notices: [], bloques: [] };
+  const seen = { asked: [], followed: [], confirms: [], rerendered: [], notices: [], bloques: [] };
   const state = {
     view: 'chat',
     conversationId: 'A',
@@ -119,7 +119,8 @@ async function pageOfAsides({ saveHistory = true, stored = {}, lives = {}, repre
     closedCalls: messages => [...messages],
     savedUser: message => ({ text: message.content, images: [], videos: [] }),
     setConversationTitle: title => (fields['conversation-title'].textContent = title),
-    generationUI: { clear: spare => seen.spared.push(spare), drop: root => seen.dropped.push(root) },
+    // Une création lancée à la main qui se fait encore dans la conversation ouverte : son cadre (app.js).
+    suivreCelleQuiSeFait: async () => {},
     // The messages read back, drawn in the page: one node each.
     renderTranscript: messages => {
       for (const message of messages) fields.messages.append(new Box(message.content));
@@ -138,7 +139,7 @@ async function pageOfAsides({ saveHistory = true, stored = {}, lives = {}, repre
       piece('function workHeld(', /\/\*\*\r?\n \* A work begins in the conversation on screen/),
       piece('function beginWork(', /\/\*\*\r?\n \* The take of the Chat being made/),
       piece('function setAside(', /\/\*\*\r?\n \* \(0\.6\.514\) « Envoyer » or Entrée/),
-      piece('async function loadConversation(', /\/\*\*\r?\n \* The messages of a conversation read back/),
+      piece('async function loadConversation(', /\/\*\* Les appels dont la création se fait encore/),
       piece('async function followServerTurn(', /\/\*\*\r?\n \* The end of a turn the server led/),
       // A message of the user, those that waited at the server (toursUI.livres, suivreLaSuite).
       piece('function userMessage(', /\/\*\*\r?\n \* Under the last exchange/),
@@ -178,9 +179,6 @@ test('(21/12) two conversations answering, the user goes to a third: both stay s
   // What each answer writes goes to its own page, never to the one shown; a conversation gone, to none of them.
   assert.deepEqual([page.holderOf('A'), page.holderOf('B'), page.messagesOf('A'), page.messagesOf('B')], [a, b, a.nodes, b.nodes]);
   assert.notEqual(page.messagesOf('Z'), fields.messages);
-  // The cards of both pages set aside are spared when the page shown is drawn again.
-  const spare = seen.spared.at(-1);
-  assert.deepEqual([spare.contains(a.nodes.childNodes[0]), spare.contains(b.nodes.childNodes[1]), spare.contains(fields.messages)], [true, true, false]);
   // A goes on writing meanwhile; back to it, its page comes back as it is now, B still aside, C (no work) not set aside.
   page.messagesOf('A').append(new Box('a-more'));
   await page.loadConversation('A');

@@ -1,5 +1,5 @@
+import { icone } from './composants/noeud.mjs';
 import { isTodo, montageSeconds } from './montage-model.mjs';
-import { symbol } from './video-plan.mjs';
 
 /**
  * (0.6.510, maquette « du Chat à la Bobine » du 28/11, variantes A) A film asked in the Chat, in the Chat: its
@@ -76,7 +76,7 @@ function reelButton(node, said) {
     word = node('span', 'proposal-go-word', said);
   go.type = 'button';
   go.setAttribute('aria-label', said);
-  go.append(symbol(node, 'reel', 'film-go-icon'), word);
+  go.append(icone('film', 'petite'), word);
   return { go, word };
 }
 

@@ -4,7 +4,7 @@ import test from 'node:test';
 import { setupTabs } from '../public/fenetre/barre.mjs';
 import { attendre, leBouton, poserPage } from './fixtures/page.mjs';
 
-function laBarre(t, { historyItems = [], ouverte = null, derniere, garde = new Map(), vignette } = {}) {
+function laBarre(t, { historyItems = [], ouverte = null, derniere, garde = new Map(), vignette, toursEnCours } = {}) {
   const { $, corps } = poserPage(t),
     state = { historyItems, conversationId: ouverte, projectId: 'inbox', messages: [], saveHistory: true },
     stockage = { getItem: cle => garde.get(cle) ?? null, setItem: (cle, valeur) => garde.set(cle, valeur) },
@@ -18,6 +18,7 @@ function laBarre(t, { historyItems = [], ouverte = null, derniere, garde = new M
       derniere,
       stockage,
       vignette,
+      toursEnCours,
     });
   // Ce que disent l'onglet et le panneau des projets (la même fonction) : « ambre » (raté), « ivoire » (pas vu) ou rien.
   const carre = id => ({ rate: 'ambre', 'non-vu': 'ivoire' })[barre.ditDe(id).signe] ?? barre.ditDe(id).signe;
@@ -120,6 +121,22 @@ test('chaque onglet dit son nom et son signe, sinon sa dernière prise ; redessi
   // Fini : pas encore vu, jusqu'à ce qu'on y aille.
   entendre({ quoi: 'etat', id: 't1', conversationId: 'b', etat: 'fini' });
   assert.equal(port.querySelector('.signe').getAttribute('aria-label'), 'Fini, pas vu');
+});
+
+test('au lancement, et après un trou du fil, chaque onglet dit ce que le serveur conduit vraiment', async t => {
+  let tours = [{ id: 't1', conversationId: 'aide', racine: 'b', etat: 'attente' }];
+  const { barre } = ouvertes(t, { toursEnCours: async () => tours }),
+    dits = () => ['a', 'b', 'c'].map(id => barre.ditDe(id).signe),
+    ecoutes = {};
+  barre.suivre({ ecouter: (nom, geste) => (ecoutes[nom] = geste) });
+  await attendre();
+  // La question d'un sous-agent est celle de sa conversation principale.
+  assert.deepEqual(dits(), ['', 'a-vous', '']);
+  // Finie pendant que le fil était coupé : pas encore vue ; une autre a commencé.
+  tours = [{ id: 't2', conversationId: 'a', racine: 'a', etat: 'modele' }];
+  ecoutes.trou();
+  await attendre();
+  assert.deepEqual(dits(), ['en-cours', 'non-vu', '']);
 });
 
 test('un clic ouvre, × et le clic du milieu ferment, « + » commence une conversation dans le même projet', async t => {

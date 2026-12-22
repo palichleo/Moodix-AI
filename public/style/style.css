@@ -48,4 +48,6 @@
 @import url('../chat/trace/puits.css') layer(lieux);
 @import url('../chat/sous-agents.css') layer(lieux);
 @import url('../chat/demandes/demandes.css') layer(lieux);
+@import url('../chat/creations/creations.css') layer(lieux);
 @import url('../chat/reperes.css') layer(lieux);
+@import url('../parametres/parametres.css') layer(lieux);

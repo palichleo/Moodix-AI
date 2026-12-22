@@ -1,6 +1,6 @@
 Put image and video GENERATION MODEL files here (.safetensors): Krea 2, LTX 2.5, MiniMax H3, MOSS Image, SeedVR2...
 Subfolders are allowed. A model that fixes no file takes the one here that fits it, whatever its name;
-a file chosen on the page of the model (Paramètres > Modèles) always comes first.
-This folder has the same name as in ComfyUI: Paramètres > Modèles > "Dossier des modèles"
+a file chosen on the page of the model (Paramètres > Création) always comes first.
+This folder has the same name as in ComfyUI: Paramètres > Création > "Dossier des modèles"
 can point to ComfyUI's own models folder instead, and both are read the same way.
 Weights are local only and ignored by Git.

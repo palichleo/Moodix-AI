@@ -14,25 +14,22 @@ import { setupProjectNavigation } from './project-navigation.mjs';
 import { setupSettingsSearch } from './settings-search.mjs';
 import { setupSettingsTabs } from './settings-tabs.mjs';
 import { setupSettingsPages } from './settings-pages.mjs';
+import { setupCoquille } from './parametres/coquille.mjs';
 import { cloudAmount } from './cloud-spending.mjs';
 import { setupCloudSettings } from './cloud-settings.mjs';
 import { setupComputerLive } from './computer-live.mjs';
-import { setupInterfaceSettings } from './interface-settings.mjs';
+import { setupInterfaceSettings } from './parametres/interface.mjs';
 import { setupHelpTips } from './help-tips.mjs';
-import { HELD_WORDS, madeHeld, setupGenerationUI } from './generation-ui.mjs';
+import { HELD_WORDS } from './creation-mots.mjs';
 import { setupMiniature } from './work-miniature.mjs';
-import { setupTakeRecovery, takesOf } from './take-recovery.mjs';
+import { retourALOnglet } from './fenetre/retour.mjs';
 import { detachedTakes, leavingQuestion, reattached, takesWord } from './detached-takes.mjs';
 // When a conversation went to the bin of the history, as the fil says its dates (0.6.103).
 import { shortDate } from './project-navigation.mjs';
-import { takeContent } from './generation-runtime.mjs';
 import { setupAssets } from './assets-ui.mjs';
 import { clipPlayer } from './take-player.mjs';
 import { quoteText, setupCopy } from './copy.mjs';
-import { BOBINE_NOTE, STUDIO_LINE, STUDIO_NOTE, aboutTakes, callNote, closedCalls, conversationTitle, creationFailed, isCreation, lastExchange, mediaOfCall, settledNotes, spokenText } from './transcript.mjs';
-// (0.6.477, his decision N11 of 21/11) A creation made with boxes is told to the chat model by its caption and how
-// many boxes, never by the JSON MOSS Image read (public/layout-boxes.mjs).
-import { layoutCall, layoutSaid } from './layout-boxes.mjs';
+import { STUDIO_LINE, aboutTakes, callNote, closedCalls, conversationTitle, isCreation, lastExchange, settledNotes, spokenText } from './transcript.mjs';
 import { setupSettingsGuard } from './settings-guard.mjs';
 import { setupSettingsAutosave, watchSettingsFields } from './settings-autosave.mjs';
 import { setupContextMeter } from './context-meter.mjs';
@@ -54,7 +51,7 @@ import { setupDictationSettings } from './dictation-settings.mjs';
 import { setupGraphicsCards } from './graphics-cards-ui.mjs';
 import { generationPlace, namedCards } from './graphics-cards.mjs';
 import { filmOf, filmReceipt, filmSent, filmUnplaced } from './film-card.mjs';
-import { setupTokenControls, setupComputeControls, dismissSettingsOnOutsideClick } from './settings-controls.mjs';
+import { setupTokenControls, setupComputeControls } from './settings-controls.mjs';
 import { beforeSending, waitForModel } from './model-ready.mjs';
 import { setupRemoteModels } from './remote-llm-ui.mjs';
 import { computeNames, linesThatHold, listPage, localLine } from './llm-lines.mjs';
@@ -79,8 +76,11 @@ import { askMenu, setupGlassSelects } from './glass-menu.mjs';
 import { chapitres } from './chat/chapitres.mjs';
 import { panneauDuPlan } from './chat/plan.mjs';
 import { filmSummary, saysGo, saysYes } from './studio-explain.mjs';
-import { outputActions } from './output-actions.mjs';
-import { put } from './take-tile.mjs';
+import { placeVide } from './chat/creations/cadres.mjs';
+import { creationsDuChat } from './chat/creations/creations.mjs';
+import { gestesDesPrises } from './chat/creations/gestes.mjs';
+import { formeDe, petiteImage, prisesDuFil } from './chat/creations/prise.mjs';
+import { accepterLePrix } from './prix.mjs';
 import { castWord, memberOfTake } from './distribution-model.mjs';
 import { setupExternalLinks } from './external-links.mjs';
 import { fillCopies, forgetCopies, needsCopies, rememberCopy, withoutCopies } from './session-copies.mjs';
@@ -250,7 +250,7 @@ const screensDone = new Promise(resolve => {
 /**
  * This tab, for the server (0.6.86): the page that starts a generation is the one that follows it
  * again once reloaded (the same tab, its storage kept); a page of another tab follows it only once
- * that one is gone (take-recovery.mjs). Each opening but a reload is a tab of its own (a tab
+ * that one is gone. Each opening but a reload is a tab of its own (a tab
  * duplicated copies the storage of the first).
  */
 const TAB = (() => {
@@ -301,7 +301,7 @@ async function api(route, body, options = {}) {
       busy: data.busy === true,
       // A save on a copy older than the disk's (0.6.103): the conversation is read again.
       stale: data.stale === true,
-      // (0.6.554) A proposal held for « Générer », a setting changed since (generation-runtime.mjs, requestTool).
+      // (0.6.554) A proposal held for « Créer », a setting changed since (chat/creations/suivi.mjs).
       held: data.held === true,
     });
   }
@@ -712,63 +712,13 @@ async function readAgain(id) {
       'Cette conversation a changé dans un autre onglet : elle a été rechargée.' +
         (written ? ' Ce que vous écriviez est resté dans la zone de saisie.' : ''),
     );
-    // As when it is opened: what its calls made, written in it (take-recovery.mjs); the takes of this tab
-    // that the copy of the other no longer names, said with « Les remettre ».
-    void state.recovery?.complete(id, views);
+    // As when it is opened: the takes of this tab that the copy of the other no longer names, said with « Les remettre ».
+    void suivreCelleQuiSeFait(id);
     void offerDetached(id);
   } catch (error) {
     notice(error.message);
   }
 }
-/**
- * The end of the generation the server is making, if any (0.6.84): it keeps every save of the
- * history until then (/api/history/save), and one stopped still hands the card back for a few
- * seconds, the chat model coming back after it (a take made to its end is waited for so already).
- * Saved before, a stop said « Historique non enregistré : Attendez la fin de la génération. » and was
- * not kept. Not waited for when the card is held (54): only « Libérer le GPU » ends that. Only for
- * conversation `id`, the one whose take is being made (0.6.86: the server saves the others); ten
- * minutes at most, as long as the server may take to hand the card back and bring a local chat
- * model back (three minutes before 0.6.86: past them, the save was still refused).
- */
-async function generationOver(id = state.conversationId) {
-  for (const until = Date.now() + 600000; Date.now() < until; ) {
-    let job;
-    try {
-      job = (await (await api('status')).json())?.toolJob;
-    } catch {
-      return;
-    }
-    if (!job || job.blocked || (job.conversationId && job.conversationId !== id)) return;
-    await new Promise(resolve => setTimeout(resolve, 700));
-  }
-}
-/**
- * A conversation begun for a creation of the Studio that made nothing (0.6.82: it is saved as the
- * creation starts): it leaves the history again, as it never came before. Kept when it cannot go: its
- * call reads « demande restée sans suite ».
- */
-async function forgetConversation(id, reason = 'studio-empty') {
-  // (0.6.469) Never by a page that goes away (`leaving`): what failed there is its own requests.
-  if (state.leaving || !state.saveHistory || !state.historyItems.some(item => item.id === id)) return;
-  try {
-    await historyWrite;
-    // Never with a take (0.6.87): deleted, a conversation takes its takes with it (their records are
-    // in its folder). Kept when that cannot be read: in doubt, nothing is deleted. A record the gallery
-    // cannot read is one too (0.6.89: `skipped`, it counted as none).
-    const { runs = [], skipped = 0 } = await (await api(`gallery/${encodeURIComponent(id)}?images=0`)).json();
-    if (runs.length || Number(skipped) > 0) return;
-    // Its `reason` said (0.6.103): the server looks at the disk (nothing of the user, no take) before it
-    // goes, to the bin, with a line in its journal; nothing on screen changes.
-    await api('history/delete', { confirm: true, id, reason });
-    state.historyItems = state.historyItems.filter(item => item.id !== id);
-    const talk = holderOf(id);
-    if (talk === state || talk === asideOf(id)) talk.archiveSnapshot = null;
-    renderHistory();
-  } catch {
-    // Left in the history: deleted by hand like any other.
-  }
-}
-
 /** « Mettre à la corbeille » of the question of Paramètres › Application: every conversation. */
 async function clearHistory() {
   $('history-delete-error').hidden = true;
@@ -807,7 +757,6 @@ async function putInBin(target) {
       state.conversationInstructions = null;
       state.archiveSnapshot = null;
       state.historyDirty = false;
-      generationUI.clear(asidesSpared());
       $('messages').replaceChildren();
       $('welcome').hidden = false;
       setConversationTitle(UNTITLED);
@@ -966,14 +915,12 @@ async function loadConversation(id, { behind = false } = {}) {
     state.images = draft.images;
     state.videos = draft.videos;
     $('prompt').value = draft.text;
-    generationUI.clear(asidesSpared());
     $('messages').replaceChildren();
     // A take deleted since (in the Pellicule, in the Studio) is not drawn from what was read before.
     citedTakes.forget();
-    // A call whose take the server is still making waits for its card (0.6.82). Its last message put back in
-    // the box: the answer before it is whole, never « partielle » (0.6.329).
+    // Its last message put back in the box: the answer before it is whole, never « partielle » (0.6.329).
     const cut = record.incomplete && !asked && !live,
-      views = renderTranscript(messages, cut, { waiting: state.recovery?.waiting(id, messages), live });
+      views = renderTranscript(messages, cut, { live });
     turnActions();
     // Its last message unsent, put back in the box: said where the thread ends (0.6.103), never the
     // welcome of a new conversation.
@@ -987,8 +934,8 @@ async function loadConversation(id, { behind = false } = {}) {
     scrollToBottom();
     state.studio?.conversationChanged?.();
     $('prompt').focus();
-    // What its calls made while no page followed them: written, shown, or followed (take-recovery.mjs).
-    void state.recovery?.complete(id, views);
+    // Une création lancée à la main s'y fait encore : son cadre, suivi jusqu'à sa fin.
+    void suivreCelleQuiSeFait(id);
     // Takes of it that no message shows any more: said, and put back on a click (0.6.99).
     void offerDetached(id);
     // A turn still going on in it at the server (the page reloaded, another tab): followed here.
@@ -1011,13 +958,15 @@ async function loadConversation(id, { behind = false } = {}) {
   }
 }
 
+/** Les appels dont la création se fait encore, ou attend votre réponse : leur cadre vient, rien ne les dit restés sans suite. */
+const quiSeFont = tour => [tour?.creation?.call?.id, tour?.attente?.call?.id, state.status?.toolJob?.callId].filter(Boolean);
 /**
- * The messages of a conversation read back. `waiting`: the calls whose take the server is still making
- * (take-recovery.mjs, 0.6.82): their card comes under them, nothing says « sans suite ». Gives the view
- * of each message of Moodix by its place in `messages`.
+ * Les messages d'une conversation, tels que la page les relit ; `live` : le tour que le serveur y conduit encore. Rend la vue
+ * de chaque message de Moodix, par sa place dans `messages`.
  */
-function renderTranscript(messages, incomplete = false, { waiting = null, live = null } = {}) {
+function renderTranscript(messages, incomplete = false, { live = null } = {}) {
   const views = new Map(),
+    enCours = quiSeFont(live),
     demande = messages.findLastIndex(message => message.role === 'user' && !message.internal);
   let reply = null;
   for (const [index, message] of messages.entries()) {
@@ -1032,77 +981,23 @@ function renderTranscript(messages, incomplete = false, { waiting = null, live =
       if (!reply) view.trace.relire(tourGarde(messages, index));
       reply = view;
       views.set(index, view);
-      const made = Boolean(waiting?.has(message.tool_calls?.find(isCreation)?.id));
-      // A call the model wrote as text is not shown, as while a reply arrives; a call that left
-      // no media is told in a line of its own words, not the result kept for the model.
+      // A call the model wrote as text is not shown, as while a reply arrives.
       const text = spokenText(message.content),
         creation = message.tool_calls?.find(isCreation),
-        failure = creation && !made ? creationFailed(creation, messages[index + 1]) : null;
+        // (21/12) Ses sous-agents, là où il les a lancés (chat/sous-agents.mjs) : leurs blocs le disent, pas de ligne en plus.
+        tasks = (message.tool_calls ?? []).filter(estUnSousAgent);
       if (text) renderText(view.body, text);
-      else if (made) view.body.replaceChildren();
-      // (21/12) Des sous-agents lancés : leurs blocs le disent, pas de ligne en plus.
-      else if (message.tool_calls?.some(estUnSousAgent)) view.body.replaceChildren();
       else if (message.tool_calls?.length) {
-        // (A creation that failed: its card says it, below.)
-        const told = failure === null ? callNote(message.tool_calls[0], messages[index + 1]) : '',
-          step = told ? node('div', 'message-step', told) : null;
-        view.body.replaceChildren(...(step ? [step] : []));
-        if (step) lostCloud(message.tool_calls[0].id, step);
+        const told = creation || tasks.length ? '' : callNote(message.tool_calls[0], messages[index + 1]);
+        view.body.replaceChildren(...(told ? [node('div', 'message-step', told)] : []));
       } else
         view.body.textContent = message.content
           ? 'Le modèle a écrit un appel d’outil au lieu de le lancer : rien n’a été généré.'
           : 'Aucune réponse finale reçue.';
       // The takes it names, small under its words.
       if (text) citedTakes.show(view, text);
-      // A creation that failed: its card, what failed and « Relancer », as when it failed.
-      if (failure !== null)
-        lostCloud(
-          creation.id,
-          generationUI.failure(view.generations, { callId: creation.id, mediaType: mediaOfCall(creation) }, failure),
-        );
-      if (creation) {
-        const call = creation,
-          result = messages[index + 1];
-        try {
-          const data = result?.role === 'tool' && result.tool_call_id === call.id ? JSON.parse(result.content) : null;
-          // The character Moodix AI made for a replacement: its image first, as it was shown.
-          if (typeof data?.character_image?.output === 'string')
-            generationUI.restore(view.generations, state.conversationId, data.character_image.output, { compact: true });
-          // (0.6.568, his word of 2/12: « il faut que ces cartes-là apparaissent tout le temps ») Every creation of a
-          // conversation read again is its small card, which opens it in the Studio: those made before the 0.6.551
-          // (no `studio` in their result) were still large pictures in the thread.
-          if (data?.run_id) {
-            if (!text) view.body.replaceChildren();
-            generationUI.restore(view.generations, state.conversationId, data.run_id, { compact: true });
-          }
-          // Several images made in one call (its `series`): each of them, in their order.
-          else if (Array.isArray(data?.images) && data.images.some(image => typeof image?.run_id === 'string')) {
-            if (!text) view.body.replaceChildren();
-            for (const image of data.images) if (typeof image?.run_id === 'string') generationUI.restore(view.generations, state.conversationId, image.run_id, { compact: true });
-            // Fewer images than asked: where it stopped, under them (« Série interrompue avant sa fin :
-            // 1 image sur 3 a été faite. », a reload, 0.6.82; stopped by the user; an image refused).
-            // (Not while its next image is still being made: its card says it.)
-            if (data.status === 'partial' && typeof data.message === 'string' && data.message && !made)
-              view.generations.append(node('p', 'proposal-cancelled', data.message));
-          }
-          // (0.6.510) A film proposed, or sent to the Bobine: its card, or its receipt, as it was.
-          showFilm(view, result);
-          // « Annuler » of a card: its line, where the card was (16/11); declined otherwise, nothing.
-          if (data?.status === 'denied' && data.cancelled === 'card')
-            view.generations.append(node('p', 'proposal-cancelled', 'Proposition annulée.'));
-          // (0.6.552) A question of Moodix AI answered by the next message: said in its message, as it was.
-          if (data?.status === 'denied' && typeof data.question === 'string' && data.question && !text)
-            view.body.textContent = data.question;
-          // (0.6.943) What Moodix AI asked about takes, and the answer, under its words.
-          if (text && aboutTakes(call)) view.placer(noeud('p', { classe: 'message-note', texte: callNote(call, result) }));
-          // A card left without an answer (the page closed while it waited): said where it was.
-          else if (data?.status === 'cancelled' && data.unanswered === true && text && !made)
-            view.generations.append(node('p', 'proposal-cancelled', 'Proposition restée sans réponse.'));
-        } catch {}
-      }
-      // (21/12) Ses sous-agents, là où il les a lancés (chat/sous-agents.mjs) : leur état dans le résultat de chaque appel,
-      // puis ce qu'ils ont écrit en route.
-      const tasks = (message.tool_calls ?? []).filter(estUnSousAgent);
+      if (creation && !enCours.includes(creation.id)) relireLaCreation({ view, text, appel: creation, resultat: messages[index + 1] });
+      // Leur état dans le résultat de chaque appel, puis ce qu'ils ont écrit en route.
       if (tasks.length)
         state.sousAgents?.depuisLesAppels({
           view,
@@ -1118,25 +1013,56 @@ function renderTranscript(messages, incomplete = false, { waiting = null, live =
   }
   return views;
 }
+/** Ce que `appel` a donné, sous les mots de sa réponse : une création, un film, ou ce que Moodix a demandé de vos prises. */
+function relireLaCreation({ view, text, appel, resultat }) {
+  if (showFilm(view, resultat)) return;
+  const montree = !aboutTakes(appel) && state.creations.relire({ view, talkId: state.conversationId, appel, resultat });
+  if (montree) return;
+  let question = '';
+  try {
+    // (0.6.552) A question of Moodix AI answered by the next message: said in its message, as it was.
+    question = JSON.parse(resultat?.content ?? '').question ?? '';
+  } catch {}
+  const dit = callNote(appel, resultat);
+  if (!text) view.body.replaceChildren(...(question || dit ? [node('div', question ? 'text-block' : 'message-step', question || dit)] : []));
+  else if (dit && aboutTakes(appel)) view.placer(noeud('p', { classe: 'message-note', texte: dit }));
+}
 
 /**
  * (0.6.746, relecture 2, D-2) A CLOUD creation that went to its service and was lost from view when Moodix stopped
- * (GET /api/cloud, `lostCalls`): its call says so, as Paramètres › Cloud does, in place of « génération interrompue ».
- * Never what stops a conversation from being drawn: without an answer, the line stays as it was.
+ * (GET /api/cloud, `lostCalls`): its call says so, as Paramètres › Cloud does. Never what stops a conversation from being
+ * drawn. `Map(appel → phrase)`.
  */
-function lostCloud(callId, element) {
-  if (typeof callId !== 'string' || !callId) return;
-  try {
-    state.cloudLost ??= api('cloud')
-      .then(answer => answer.json())
-      .then(summary => summary?.lostCalls ?? {})
-      .catch(() => ({}));
-    void state.cloudLost.then(calls => {
-      if (typeof calls?.[callId] === 'string') element.textContent = calls[callId];
-    });
-  } catch {
-    // The line of the call stays as callNote said it.
+const creationsPerdues = () =>
+  (state.cloudLost ??= Promise.resolve()
+    .then(() => api('cloud'))
+    .then(answer => answer.json())
+    .then(summary => new Map(Object.entries(summary?.lostCalls ?? {})))
+    .catch(() => new Map()));
+
+/**
+ * Une création lancée à la main qui se fait encore dans la conversation `id`, ou y attend dans la file, et que cette page ne
+ * suit pas (rechargée, ou lancée d'un autre onglet) : son cadre au bout du fil. Celle d'une réponse est suivie par son tour.
+ */
+async function suivreCelleQuiSeFait(id) {
+  if (!id || answering(id)) return;
+  const lire = adresse => api(adresse).then(reponse => reponse.json()).catch(() => null),
+    [travail, file] = await Promise.all([lire('tools/job'), lire('file')]);
+  if (!shownHere(id) || answering(id)) return;
+  const ecrits = new Set(state.messages.flatMap(message => message.tool_calls ?? []).map(appel => appel.id)),
+    demandes = (file?.elements ?? [])
+      .filter(({ conversationId, callId, etat, bobine }) => conversationId === id && callId && etat !== 'echec' && !bobine)
+      .map(({ callId, media }) => ({ call: { id: callId }, cadre: { media } }));
+  if (travail?.callId && travail.conversationId === id && !['done', 'error', 'cancelled'].includes(travail.state)) {
+    const rang = demandes.findIndex(({ call }) => call.id === travail.callId),
+      sienne = { ...travail.proposal, call: travail.proposal?.call ?? { id: travail.callId } };
+    if (rang < 0) demandes.unshift(sienne);
+    else demandes[rang] = sienne;
   }
+  for (const request of demandes)
+    if (!ecrits.has(request.call.id) && !state.creations.suit(request.call.id))
+      void state.creations.suivre({ view: assistantMessage(), request, talkId: id, seule: true, auStudio: request.studio === true });
+  if (demandes.length) scrollToBottom();
 }
 
 /**
@@ -1147,7 +1073,7 @@ function lostCloud(callId, element) {
  * « Les remettre » writes their call and its result back from their records (detached-takes.mjs).
  * Not while a creation of this conversation is being made (its take is there before its result) or a
  * reply is written, here or in another tab; never for takes made by hand in the Studio, deleted, or
- * of a call still open (take-recovery.mjs completes those).
+ * of a call still open (chat/creations/relire.mjs shows those).
  */
 async function offerDetached(id = state.conversationId) {
   if (!id || !state.saveHistory) return;
@@ -1276,7 +1202,6 @@ function restoreSession(saved) {
   state.videos = saved.videos || [];
   state.thinking = saved.thinking;
   $('prompt').value = saved.prompt;
-  generationUI.clear(asidesSpared());
   $('messages').replaceChildren();
   // Its last message waits in the box (unsentNote): the answer before it is whole, never « partielle » (0.6.329).
   const last = saved.archiveSnapshot?.messages?.at(-1),
@@ -1299,8 +1224,7 @@ function restoreSession(saved) {
   renderHistory();
   scrollToBottom();
   contextMeter.schedule();
-  // A take made just before the server stopped: its call is given it (0.6.82).
-  void state.recovery?.complete(state.conversationId, views);
+  void suivreCelleQuiSeFait(state.conversationId);
   // Takes of it that no message shows any more (0.6.99): said after an update too.
   void offerDetached(state.conversationId);
 }
@@ -1426,7 +1350,7 @@ function updateControls() {
   // Le fond (vivant/fond.mjs) : il coule quand Moodix travaille ici, ralentit quand il vous attend.
   document.documentElement.dataset.creation = String(toolBusy);
   state.fond?.dire({
-    etat: state.demandes?.enCours() || state.studio?.proposing?.() ? 'demande' : busyHere() ? 'travail' : 'repos',
+    etat: state.demandes?.enCours() || state.studio?.proposing?.() ? 'demande' : busyHere() || state.creating ? 'travail' : 'repos',
     vide: !$('welcome').hidden,
   });
   // The card held by the last generation: « Libérer le GPU » where it is seen (the thread, the
@@ -1437,9 +1361,6 @@ function updateControls() {
   document.documentElement.dataset.gpuHeld = String(held);
   if (held !== Boolean(state.gpuHeld)) {
     state.gpuHeld = held;
-    // The takes that failed in the conversation say it too (after the page's first run: the UI
-    // of the creations is made by then).
-    queueMicrotask(() => generationUI.held(held));
     state.studio?.render?.();
   }
   const running = ['loading', 'ready', 'stopping'].includes(s.state);
@@ -1496,29 +1417,21 @@ function updateControls() {
   // (0.6.661) The line « Ordinateur et moteurs » follows what the engines say.
   if ($('settings').open) showEngines();
   engineControls({ running });
-  // A work goes on in another conversation than the one shown (0.6.81): this one is read and written
-  // in, its message waits for the end of that one (greyed, the reason said), and nothing of it is
-  // stopped or declined from here. (0.6.474) A generation this page did not begin (another tab, before a reload)
-  // too, as workHeld says it: the Chat of another conversation showed « 40 % » and a ■ that stopped it, unnamed.
-  // (21/12) Plus la réponse de Moodix AI dans une autre conversation : la boîte de celle-ci reste libre (busyHere). Sa
-  // proposition qui attend dans le Studio, si (workHeld, proposalAway).
-  const away = workHeld();
-  // (21/12) La conversation montrée : Moodix AI y répond (son tour, son modèle attendu), ou une création de la page tourne.
+  // (22/12) La saisie est libre tant que Moodix ne répond pas dans cette conversation : une création qui se fait, ici ou
+  // ailleurs, ne la retient pas, le serveur donne la carte à chacun à son tour. La file du Studio, que la page conduit
+  // encore, la garde jusqu'à sa fin.
   const busy = busyHere(),
-    waiting = Boolean(turnOf(state.conversationId)?.waitingForModel);
-  // A proposal waits (in the Studio, or in a card of the conversation): a new message declines it.
-  const proposing = !away && Boolean(state.studio?.proposing?.());
-  // (0.6.466) The queue of the Studio holds the chat until its end, from one of its requests to the next too (no take
-  // is made for a second between two: a message would take the card from the next one). Never queued itself.
-  const queueHolds = !away && Boolean(state.studio?.queueHolds?.()),
+    waiting = Boolean(turnOf(state.conversationId)?.waitingForModel),
+    // A proposal waits in the Studio: a new message declines it.
+    proposing = Boolean(state.studio?.proposing?.()) && !proposalAway(),
+    queueHolds = Boolean(state.studio?.queueHolds?.()),
     queued = state.studio?.queued?.() || 0;
   // Whether a message would not leave now, whatever it says (0.6.90): « Régénérer » asks nothing then
   // (takeBack), its question would let the conversation set aside go for a message that stays.
   state.sendHeld = Boolean(
     state.projectWorking ||
-      toolBusy ||
+      held ||
       queueHolds ||
-      away ||
       !state.connected ||
       s.state === 'stopping' ||
       // (21/12) Le modèle occupé par les réponses de cette page n'attend pas : le serveur les reçoit, chacune à sa
@@ -1541,24 +1454,20 @@ function updateControls() {
     !attendra && (state.sendHeld || (!dictating && !$('prompt').value.trim() && !state.images.length && !state.videos.length));
   const sendName = dictating && !state.sendHeld ? dictating : 'Envoyer le message';
   if ($('send').getAttribute?.('aria-label') !== sendName) $('send').setAttribute?.('aria-label', sendName);
-  $('send').hidden = !attendra && !away && ((busy && !proposing) || (toolBusy && !held) || queueHolds);
-  const sendWhy = away || dictating || (held && HELD_WORDS);
+  $('send').hidden = !attendra && ((busy && !proposing) || queueHolds);
+  const sendWhy = dictating || (held && HELD_WORDS);
   if (sendWhy && $('send').dataset) $('send').dataset.tip = sendWhy;
   else if ($('send').dataset?.tip) delete $('send').dataset.tip;
-  // Interrompre only while something runs: Moodix thinking or writing, a generation (16/11). A
-  // proposal waiting for the user (a card, the Studio) runs nothing: a new message declines it.
-  $('cancel').hidden =
-    Boolean(away) || proposing || (!busy && !queueHolds && (!toolBusy || s.toolJob.blocked));
-  // (0.6.180) A generation under way: the button stops it, and says so, as the Studio's « Arrêter » does. It
-  // said « Interrompre la réponse » all the same, for a take of the Bobine too.
-  // (0.6.466) With requests of the Studio after it: what it does to them (they wait for « Reprendre »).
+  // Interrompre only while Moodix answers here (16/11). A proposal waiting for the user runs nothing: a new message
+  // declines it. (0.6.466) With requests of the Studio after it: what it does to them (they wait for « Reprendre »).
+  $('cancel').hidden = proposing || (!busy && !queueHolds);
   const cancelLabel = waiting
     ? 'Annuler le message en attente'
-    : (toolBusy && !s.toolJob.blocked) || queueHolds
-      ? queued
+    : !queueHolds
+      ? 'Interrompre la réponse'
+      : queued
         ? 'Arrêter la génération : la file du Studio se met en pause'
-        : 'Arrêter la génération'
-      : 'Interrompre la réponse';
+        : 'Arrêter la génération';
   $('cancel').setAttribute('aria-label', cancelLabel);
   $('cancel').title = cancelLabel;
   // The model and its reflection, chosen in the bar of the chat (model-choice.mjs): never while it answers.
@@ -1566,50 +1475,16 @@ function updateControls() {
   if ($('model-choice').disabled) state.modelChoice?.close?.();
   state.modelChoice?.render();
   // A proposal of Moodix waits: an image may go with the message that answers it (in its conversation).
-  $('attach').disabled = Boolean(away) || (busy && !proposing) || state.preparing || state.loadingHistory;
-  // Its usual words come back once the work is over.
-  const attach = $('attach');
-  if (away && attach.dataset) {
-    attach.dataset.idleTip ??= attach.dataset.tip || '';
-    attach.dataset.tip = 'Joindre un fichier à la fin de la génération en cours';
-  } else if (attach.dataset?.idleTip !== undefined) {
-    attach.dataset.tip = attach.dataset.idleTip;
-    delete attach.dataset.idleTip;
-  }
+  $('attach').disabled = (busy && !proposing) || state.preparing || state.loadingHistory;
   $('prompt').disabled = state.loadingHistory;
-  $('compose-state').textContent = away
-    ? workHeld({ short: true })
-    : held
-    ? '' // (Le fil le dit, avec de quoi la libérer.)
-    : proposing
-    ? 'Proposition dans le Studio · un message la refuse'
-    : toolBusy
-    ? (Number.isFinite(s.toolJob.fraction)
-        ? Math.floor(Math.min(1, Math.max(0, s.toolJob.fraction)) * 100) + '\u202f%'
-        : s.toolJob.progress || 'Génération en cours…') + (queued ? ` · ${queued} en attente` : '')
-    : queueHolds
-    ? // (0.6.466) Between two requests of the queue of the Studio: « Génération en cours… · 3 en attente ».
-      'Génération en cours…' + (queued ? ` · ${queued} en attente` : '')
+  // (Moodix répond ici : sa ligne, dans le fil, dit ce qu'il fait ; la carte restée prise aussi, avec de quoi la libérer.)
+  $('compose-state').textContent = held
+    ? ''
     : state.preparing
       ? 'Préparation des images…'
-      : // (Moodix répond ici : sa ligne, dans le fil, dit ce qu'il fait et si son modèle se charge.)
-        !busy && s.state === 'loading'
+      : !busy && s.state === 'loading'
         ? 'Le modèle se charge…'
         : '';
-  // (0.6.474) Said of another conversation, the line leads there (awayWork), as the miniature does: a generation this
-  // page did not begin has none.
-  const stateLine = $('compose-state'),
-    goTo = away ? awayWork() : null;
-  stateLine.classList.toggle('is-link', Boolean(goTo));
-  if (goTo) {
-    stateLine.setAttribute('role', 'link');
-    stateLine.tabIndex = 0;
-  } else {
-    stateLine.removeAttribute?.('role');
-    stateLine.removeAttribute?.('tabindex');
-  }
-  if (goTo) stateLine.dataset.tip = `Aller à « ${titleOf(goTo.conversationId) || 'Nouvelle conversation'} »`;
-  else delete stateLine.dataset.tip;
   const generationHeld =
     s.busy || toolBusy || state.generating || state.operation || state.settingsLoading || !state.connected;
   workflowsUI.setBusy(generationHeld);
@@ -1646,13 +1521,12 @@ function updateControls() {
     $('detected-model').disabled ||
     !state.detectedModels?.some(item => item.id === state.llmPageId && item.id !== 'current');
   if (state.llmListKey && state.llmListKey !== llmListKey()) renderLLMList();
-  // While a work goes on (0.6.81): the Paramètres say what they lock, the takes that failed elsewhere
-  // wait to be made again, and the window of the queue of the Studio follows (syncMiniature).
+  // While a work goes on (0.6.81): the Paramètres say what they lock, and the window of the queue of the Studio follows
+  // (syncMiniature).
   const working = Boolean(state.work || state.generating || toolBusy);
   if ($('settings-held')) $('settings-held').hidden = !working || held;
   // (The creations' UI is made after the page's first run, the miniature with it.)
   if (state.miniature) {
-    generationUI.busy?.(workHeld() || (working ? 'Attendez la fin de la génération en cours pour relancer.' : ''));
     // A work the Studio held, over: left meanwhile, the Studio follows the page (it says it itself
     // at each end; asked again here, it changes nothing).
     state.studio?.letGo?.();
@@ -3118,7 +2992,8 @@ function openSettings() {
   state.environmentAsked = false;
   $('config-error').hidden = true;
   settingsSearch.reset();
-  $('settings').showModal();
+  if (mediaDialog.open) assetsUI.closeWindow();
+  coquille.montrer();
   $('settings').scrollTop = 0;
   $('settings-body').scrollTop = 0;
   settingsTabs.opened();
@@ -3367,19 +3242,8 @@ function unwriteReference(label) {
  */
 async function addFiles(files) {
   if (!files.length) return;
-  // A work goes on in another conversation (0.6.81): joined at its end, said so.
-  if (state.work && !shownHere(state.work.conversationId)) return notice(workHeld());
-  // Dropped or pasted while a creation is made (the « + » stays within reach): said, not lost in silence.
-  // (21/12) Celle d'une réponse d'une autre conversation aussi : seule la conversation montrée compte (busyHere).
-  if (state.status.toolJob && !busyHere())
-    return notice(
-      state.status.toolJob.blocked
-        ? 'Libérez d’abord la carte graphique pour joindre un fichier.'
-        : 'Attendez la fin de la génération en cours pour joindre un fichier.',
-    );
   if (
     state.projectWorking ||
-    state.status.toolJob ||
     (busyHere() && !state.studio?.proposing?.()) ||
     state.preparing ||
     state.loadingHistory
@@ -3604,7 +3468,6 @@ async function takeBack(resend) {
   state.images = [...draft.images, ...state.images];
   state.videos = [...draft.videos, ...state.videos];
   $('prompt').value = draft.text + (waiting ? '\n\n' + waiting : '');
-  generationUI.clear(asidesSpared());
   $('messages').replaceChildren();
   renderTranscript(state.messages);
   turnActions();
@@ -3653,13 +3516,19 @@ function assistantMessage(parent = null, { host = null, nom = 'Moodix', talkId =
     // The cards of a step go under its words (17/11: a video proposed after a reference was read stood above the text
     // that proposed it). A later step of the turn takes the grid of the turn while it is empty, moved under its words;
     // a grid of its own once that one holds a card.
-    generations = parent && !parent.generations.children?.length ? parent.generations : noeud('div', { classe: 'generation-grid ancien' });
+    generations = parent && !parent.generations.children?.length ? parent.generations : placeVide();
   if (!parent) {
     article.append(trace.tete, trace.bloc, trace.seule);
     (host ?? $('messages')).append(article);
   }
   trace.seule.before(body, note, generations);
   return { article, trace, body, note, generations, placer: bloc => trace.seule.before(bloc) };
+}
+
+/** Sous les mots de `view`, ce qui se dessine encore avec les éléments d'avant : un film, un fichier qui manque. */
+function placeDAvant(view) {
+  if (!view.avant) view.generations.after((view.avant = node('div', 'generation-grid ancien')));
+  return view.avant;
 }
 
 /** The creations of the project of the conversation open, the newest first (as the Studio reads them). */
@@ -3669,14 +3538,6 @@ async function projectTakes(talkId = state.conversationId) {
     (talkId ? '&conversation=' + encodeURIComponent(talkId) : '');
   return (await (await api(route)).json()).runs ?? [];
 }
-/**
- * Whether a creation asked in this turn is set in the Studio of its conversation. (0.6.551, the mock-up of 1/12)
- * Asked in the Chat too: no card in the Chat any more, the Studio is where it is set, lit, and answered; the Chat
- * keeps its receipt (generation-ui.mjs, a card of the Studio). Where the page may go for it: mayLead.
- */
-// (0.6.677, cloud-moteur) Une création CLOUD attend son accord dans la fenêtre de confirmation, avec son prix.
-const setInStudio = request =>
-  !request.cloud && Boolean(state.studio?.accepts?.(request.tool || request.call?.function?.name));
 /**
  * (0.6.551) Whether a proposal of this turn may bring the Studio on screen (PLAN.md, part 3: the view is never
  * stolen): only from the Chat or the Studio of its own conversation, the settings closed, nothing being typed in a
@@ -3690,41 +3551,6 @@ function mayLead(talkId) {
   );
   return !(typed && String(field.value ?? field.textContent ?? '').trim());
 }
-// What stood over the card when the model wrote nothing (before 0.6.551): taken out of what the Studio says.
-const PLAN_FALLBACK =
-  'Voici ce que je propose : la carte ci-dessous montre la durée, le format et le prompt. Modifiez ce que vous ' +
-  'voulez, puis appuyez sur « Générer » si cela vous convient ; rien ne part sans votre accord.';
-// The same when the proposal is set in the Studio: there is no card under those words.
-const PLAN_FALLBACK_STUDIO =
-  'Voici ce que je propose : le Studio montre la durée, le format et le prompt. Modifiez ce que vous ' +
-  'voulez, puis appuyez sur « Générer » si cela vous convient ; rien ne part sans votre accord.';
-/**
- * The words Moodix AI wrote for a proposal it sets in the Studio, said there at the top of the screen
- * while its pointer works and while it waits (0.6.95): its message with the call, as the chat shows
- * it, without the line the page puts in place of nothing. '' when it wrote nothing of its
- * own: the Studio then says the proposal in a sentence of the application (studio-explain.mjs).
- */
-function saidFor(messages, call) {
-  if (!call?.id) return '';
-  const message = messages.findLast(item => item?.role === 'assistant' && item.tool_calls?.some(made => made?.id === call.id));
-  let said = spokenText(typeof message?.content === 'string' ? message.content : '');
-  for (const line of [PLAN_FALLBACK_STUDIO, PLAN_FALLBACK]) said = said.replace(line, '');
-  return said.trim();
-}
-/**
- * (0.6.551) « Modifier la proposition » of a take that failed: its proposal set in the Studio, as any proposal now
- * (the card of the Chat is gone), the Studio brought on screen as it was asked by a click. Resolves the decision.
- */
-async function proposeInStudio(proposal, abort) {
-  const answer = state.studio.propose(proposal, abort, { show: true });
-  updateControls();
-  try {
-    return await answer;
-  } finally {
-    updateControls();
-  }
-}
-
 // (0.6.510, maquette « du Chat à la Bobine » du 28/11) A film asked in the Chat is handed over to the Bobine: its
 // receipt (public/film-card.mjs), drawn from the result of its call, which the conversation keeps; « Film · non
 // posé » until it is laid (0.6.553: the card « Proposition · Film » before). Those on the page, to say again what
@@ -3810,7 +3636,7 @@ function filmQueued(bobine) {
  */
 function showFilm(view, message, talkId = state.conversationId) {
   if (!filmOf(message?.content)) return false;
-  const host = view.generations;
+  const host = placeDAvant(view);
   let shown = null;
   const drop = () => {
     if (!shown) return;
@@ -3872,6 +3698,7 @@ const MISSING_FOR = {
  * same message is sent again, if it is still the last one of this conversation and nothing runs.
  */
 function missingFile(view, request, history, conversationId = state.conversationId) {
+  const place = placeDAvant(view);
   // (`conversationId`: the one of the turn, 0.6.87; the one shown when the answer came, which the
   // user may have left meanwhile, said « Ouvrez la conversation de cette demande » back in it.)
   const many = request.missing.files.length > 1,
@@ -3882,9 +3709,9 @@ function missingFile(view, request, history, conversationId = state.conversation
       `${lacks}. Dès qu’${many ? 'ils sont' : 'il est'} là, je reprends votre demande.`,
     original = history.findLast(message => message.role === 'user' && !message.internal),
     asked = JSON.stringify(original?.content ?? '');
-  view.generations.append(node('p', 'missing-say', sentence));
+  place.append(node('p', 'missing-say', sentence));
   missingFileCard({
-    host: view.generations,
+    host: place,
     request,
     node,
     icon,
@@ -3930,241 +3757,50 @@ function missingFile(view, request, history, conversationId = state.conversation
   });
   scrollToBottom();
 }
-/**
- * A take that failed, made again (etats-maquette.md, 52): « Relancer » runs its proposal again with
- * the same settings at once (the click confirms it); « Modifier la proposition » shows its card first,
- * without a count. In the message where it failed; the conversation keeps the call and its result.
- */
-async function againTake(failed, { edit = false, figure = null, container }) {
-  if (state.generating || state.preparing || state.loadingHistory || state.status.toolJob)
-    return notice(workHeld() || 'Attendez la fin de la réponse ou de la génération en cours.');
-  if (!mayBeginBeside()) return;
-  // (21/12) Une création : une à la fois (state.creating).
-  state.creating = state.generating = true;
-  // Its conversation, wherever the user is when it ends (0.6.81).
-  const talkId = state.conversationId,
-    work = beginWork('again', talkId);
-  // (21/12) Sa fin, sur son travail (était state.turnEnded) : un message envoyé sur sa proposition l'attend (sendMessage).
-  let endTurn;
-  work.ended = new Promise(resolve => {
-    endTurn = resolve;
-  });
-  turnActions();
-  state.controller = new AbortController();
-  const signal = state.controller.signal,
-    history = [...state.messages];
-  updateControls();
-  try {
-    // Read back in its conversation, it is known by its call.
-    const which = failed.requestId ? { requestId: failed.requestId } : { conversationId: talkId, callId: failed.callId },
-      asked = { ...which, ...(edit ? { edit: true } : {}) },
-      request = await (await api('tools/again', asked, { signal })).json();
-    // Moodix started again since: its exact settings are gone, never made without the user seeing them first. Asked in
-    // the window of confirmation: only « Modifier la proposition » opens the Studio.
-    if (request.reproposed)
-      notice('Vérifiez les réglages avant de créer : ceux que vous aviez changés sur la proposition ne sont plus connus.');
-    // (0.6.558, relecture A2) To be changed first: it waits for « Générer » whatever the settings (held by the server).
-    if (edit) request.autoAllow = false;
-    figure?.remove();
-    // (0.6.551) « Modifier la proposition »: set in the Studio, followed there; a model the Studio has not (an
-    // action on a take) asks in the window of confirmation.
-    const inStudio = edit && setInStudio(request);
-    const generation = generationUI.mount(container, request);
-    // Its call is kept before its take is made (0.6.82, take-recovery.mjs).
-    const begun = holderOf(talkId);
-    begun.archiveSnapshot = {
-      messages: archiveMessages([...history, { role: 'assistant', content: '', tool_calls: [request.call] }]),
-      incomplete: false,
-    };
-    await persistConversation(talkId);
-    let result;
-    try {
-      result = await workflowsUI.requestTool(
-        request,
-        signal,
-        (progress, fraction, preview, time) => {
-          generation.progress(progress, fraction, preview, time);
-          if (inStudio) state.studio.follow(progress, fraction, preview, time);
-          scrollToBottom();
-        },
-        image => generation.image(image),
-        {
-          conversationId: talkId,
-          ...(inStudio ? { approve: proposeInStudio } : edit || request.reproposed ? {} : { confirmed: true }),
-        },
-      );
-      generation.finish(result);
-      if (inStudio) void state.studio.settled(result);
-    } catch (error) {
-      if (inStudio) void state.studio.settled({ error: signal.aborted ? 'Génération arrêtée.' : error.message });
-      if (signal.aborted) generation.withdraw();
-      else generation.failed(error.message);
-      throw error;
-    }
-    history.push(
-      { role: 'assistant', content: '', tool_calls: [request.call] },
-      { role: 'tool', tool_call_id: request.call.id, content: result.content },
-    );
-    if (result.record || result.failed) state.status = await (await api('status')).json();
-  } catch (error) {
-    if (!signal.aborted) notice(error.message);
-  } finally {
-    // Stopped: kept once the server has handed the card back (generationOver, 0.6.84); where its
-    // conversation is then (the user may have opened another meanwhile).
-    await generationOver(talkId);
-    const talk = holderOf(talkId);
-    if (history.length > (talk.messages?.length ?? 0)) {
-      talk.messages = archiveMessages(history);
-      talk.archiveSnapshot = { messages: [...talk.messages], incomplete: false };
-      await persistConversation(talkId);
-    } else if (talk.archiveSnapshot && talk.archiveSnapshot.messages.length !== (talk.messages?.length ?? 0)) {
-      // Stopped or failed: its call kept as it started goes again, as before (nothing was made of it).
-      talk.archiveSnapshot = { messages: [...(talk.messages ?? [])], incomplete: false };
-      await persistConversation(talkId);
-    }
-    state.creating = false;
-    syncGenerating();
-    state.controller = null;
-    endTurn();
-    endWork(work);
-    state.studio?.invalidate?.();
-    turnActions();
-    updateControls();
-  }
+/** Une création que vous lancez d'une prise du Chat, et dont le modèle n'est pas sur cet ordinateur : de quoi le télécharger. */
+function modeleQuiManque(place, request) {
+  const zone = node('div', 'generation-grid ancien');
+  place.after(zone);
+  missingFileCard({ host: zone, request, node, icon, api, onReady: () => (state.studio?.invalidate?.({ tools: true }), true), onResume: () => zone.remove() });
 }
-
 /**
- * Output buttons. Prolonger writes a line the model understands in the composer, for the user to
- * finish. Upscale and Interpoler run the same proposal a model call would, without a model reply:
- * the user confirms it, the result joins the conversation as an ordinary tool call. (0.6.256) Since the
- * lot 4 of the Studio, the buttons of a take send those two to their page there instead (actOnOutput);
- * this way is kept as it was, to come back to it by sending them here again.
+ * « Animer », « Upscale », « Interpoler » une prise du Chat : la création se fait là, au bout du fil ; sa demande dit ses
+ * réglages, et vous la lancez.
  */
-async function runOutputAction(record, index, action) {
-  // The take by its number when it has one (the model finds it by it: « la prise 12 »).
-  const take = record.outputs?.[index]?.take,
-    reference = Number.isInteger(take) ? `la prise ${take}` : `la sortie ${record.id}` + (index ? ` (sortie ${index + 1})` : '');
-  // (0.6.240) « Changer la caméra » is set by hand in the Studio: the take goes there, its tool open.
-  if (action === 'refilm')
-    return void closeChat()
-      .then(() => revealStudio())
-      .then(() => studioUI.refilm(record));
-  // Prolonger and Animer write the start of a request, for the user to finish.
-  if (action === 'extend' || action === 'animate') {
-    const line =
-      action === 'extend' ? `Prolonge ${reference} : ` : `Anime ${reference} : `,
-      prompt = $('prompt');
-    prompt.value = line + (prompt.value.trim() ? '\n\n' + prompt.value : '');
-    updateControls();
-    prompt.focus();
-    prompt.setSelectionRange(line.length, line.length);
-    return;
-  }
-  if (state.generating || state.preparing || state.loadingHistory || state.status.toolJob)
-    return notice(workHeld() || 'Attendez la fin de la réponse ou de la génération en cours.');
-  if (record.conversationId !== state.conversationId) return notice('Ouvrez la conversation de ce résultat.');
-  if (!mayBeginBeside()) return;
-  const video = record.mediaType === 'video',
-    text =
-      action === 'upscale'
-        ? `Upscale de ${reference}.`
-        : `Interpoler ${reference} pour une vidéo plus fluide.`,
-    history = [...state.messages, { role: 'user', content: text }];
-  // (21/12) Une création : une à la fois (state.creating).
-  state.creating = state.generating = true;
-  // Its conversation, wherever the user is when it ends (0.6.81).
-  const talkId = state.conversationId,
-    work = beginWork('action', talkId);
-  turnActions();
-  state.controller = new AbortController();
-  const signal = state.controller.signal;
-  updateControls();
-  $('welcome').hidden = true;
-  userMessage(text, []);
+async function creerDeLaPrise(record, index, action) {
+  const talkId = record.conversationId,
+    source = { output: record.id, ...(index ? { index } : {}) },
+    commun = { conversationId: talkId, project: holderOf(talkId).projectId || state.projectId || 'inbox' },
+    anime = action === 'animate',
+    forme = { ...formeDe(record, index), image: petiteImage(record, index), ...(anime ? { media: 'video', secondes: 0 } : {}) };
+  if (!shownHere(talkId)) return notice('Ouvrez la conversation de ce résultat.');
   const view = assistantMessage();
-  view.body.replaceChildren();
   state.stickToBottom = true;
-  scrollToBottom();
-  try {
-    const request = await (
-      await api(
-        'tools/action',
-        {
-          conversationId: state.conversationId,
-          name: action,
-          arguments: {
-            source: { output: record.id, ...(index ? { index } : {}) },
-            intention:
-              action === 'upscale' ? `Agrandir ${video ? 'la vidéo' : 'l’image'}.` : 'Rendre la vidéo plus fluide.',
-          },
-        },
-        { signal },
-      )
-    ).json();
-    history.push({ role: 'assistant', content: '', tool_calls: [request.call] });
-    view.generation = true;
-    const generation = generationUI.mount(view.generations, request);
-    // Its line and its call are kept before its take is made (0.6.82, take-recovery.mjs).
-    const begun = holderOf(talkId);
-    begun.archiveSnapshot = { messages: archiveMessages(history), incomplete: false };
-    await persistConversation(talkId);
-    let result;
-    try {
-      result = await workflowsUI.requestTool(
-        request,
-        signal,
-        (progress, fraction, preview, time) => {
-          generation.progress(progress, fraction, preview, time);
-          scrollToBottom();
-        },
-        image => generation.image(image),
-        // The click on Upscale or Interpoler is the confirmation: no second question. No model
-        // runs here, so the result does not say that images of the output are attached.
-        { confirmed: true, review: false, conversationId: talkId },
-      );
-      generation.finish(result);
-    } catch (error) {
-      // Stopped by the user: said once, by the line of the message (not again by the take, in the
-      // browser's words).
-      if (signal.aborted) generation.withdraw();
-      else generation.fail(error.message);
-      history.push({
-        role: 'tool',
-        tool_call_id: request.call.id,
-        content: JSON.stringify({ status: signal.aborted ? 'cancelled' : 'error', message: signal.aborted ? 'Génération arrêtée.' : error.message }),
+  const fin = await state.creations.dUnePrise({
+    view,
+    talkId,
+    forme,
+    mot: anime ? 'Moodix AI regarde l’image…' : '',
+    async proposer(signal) {
+      if (!anime) {
+        const intention = action === 'upscale' ? `Agrandir ${record.mediaType === 'video' ? 'la vidéo' : 'l’image'}.` : 'Rendre la vidéo plus fluide.';
+        return (await api('tools/action', { ...commun, name: action, arguments: { source, intention } }, { signal })).json();
+      }
+      await waitForModel(api, signal, status => {
+        state.status = status;
+        updateControls();
       });
-      throw error;
-    }
-    history.push({ role: 'tool', tool_call_id: request.call.id, content: result.content });
-    if (result.record || result.failed) state.status = await (await api('status')).json();
-    // (0.6.464) Made, the card alone held after it: its take says so (madeHeld), not the engine's words here.
-    view.note.textContent = result.denied ? 'Action annulée.' : result.failed && !madeHeld(result.error) ? result.error || '' : '';
-  } catch (error) {
-    view.note.textContent = signal.aborted ? 'Interrompu.' : error.message;
-    if (!signal.aborted) {
-      view.note.classList.add('error');
-      notice(error.message);
-    }
-  } finally {
-    // Stopped: kept once the server has handed the card back (generationOver, 0.6.84); where its
-    // conversation is then.
-    await generationOver(talkId);
-    const talk = holderOf(talkId);
-    if (history.length > (talk.messages?.length ?? 0) + 1) {
-      talk.messages = archiveMessages(history);
-      talk.archiveSnapshot = { messages: [...talk.messages], incomplete: false };
-      await persistConversation(talkId);
-    }
-    state.creating = false;
-    syncGenerating();
-    // Its controller ends with it: kept, « Interrompre » aborted it again in place of cancelling
-    // the next creation of the Studio.
-    state.controller = null;
-    endWork(work);
-    state.studio?.invalidate?.();
-    turnActions();
-    updateControls();
-  }
+      return (await api('tools/animate', { ...commun, id: record.id, ...(index ? { index } : {}) }, { signal })).json();
+    },
+  });
+  if (fin.refusee) view.article.remove();
+}
+/** Un geste d'une prise du Chat : ce qui se crée sans rien écrire se fait dans le Chat ; le reste ouvre le Studio, où l'on règle. */
+function gesteDuFil(record, index, id) {
+  if (['animate', 'upscale', 'interpolate'].includes(id)) return void creerDeLaPrise(record, index, id);
+  if (id === 'reangle') return turnInStudio(record, index);
+  const prise = indexed(record, index);
+  inStudioOf(prise, () => (id === 'refilm' ? studioUI.refilm(prise) : studioUI.act(prise, id)));
 }
 
 function userContent(text, images) {
@@ -4330,42 +3966,26 @@ function titleOf(id) {
  * (21/12) Plus la réponse de Moodix AI dans une autre conversation : chacune a la sienne (le registre des tours), et
  * son onglet la dit. Sa proposition qui attend dans le Studio, si : le Studio n'en tient qu'une (proposalAway).
  */
-function workHeld({ short = false } = {}) {
+function workHeld() {
   const work = state.work,
     job = state.status?.toolJob,
-    // `short`: the line of the message box, whose name of the model would give way to a long one
-    // (moodix.css, « The bar of the chat stays on one line »); (21/12) the tab names the conversation.
     // (Non-breaking spaces inside the guillemets: a line never begins with « » ».)
     named = id => `« ${titleOf(id) || 'Nouvelle conversation'} »`,
-    waits = id =>
-      short ? 'Moodix attend votre accord ailleurs' : `Moodix attend votre accord dans ${named(id)} : répondez-lui d’abord.`;
+    waits = id => `Moodix attend votre accord dans ${named(id)} : répondez-lui d’abord.`;
   if (work && !shownHere(work.conversationId)) {
     const name = named(work.conversationId);
     if (state.studio?.proposing?.()) return waits(work.conversationId);
     // (21/12) Une création : « Génération en cours », jamais plus « Moodix répond » (un tour n'est plus state.work).
     // (0.6.466) Between two requests of the queue of the Studio too: no take on the server for a second.
-    return short ? 'Génération en cours ailleurs' : `Génération en cours dans ${name} : attendez sa fin.`;
+    return `Génération en cours dans ${name} : attendez sa fin.`;
   }
   const away = proposalAway();
   if (away) return waits(away);
   if (!work && job && !job.blocked && job.conversationId && !shownHere(job.conversationId)) {
     const name = titleOf(job.conversationId);
-    return (name ? `Génération en cours dans « ${name} »` : 'Génération en cours') + (short ? '' : ' : attendez sa fin.');
+    return (name ? `Génération en cours dans « ${name} »` : 'Génération en cours') + ' : attendez sa fin.';
   }
   return '';
-}
-/**
- * (0.6.474) Where the work workHeld says is, for the line of the message box to lead there (backToWork): the page's
- * own, else the generation of the server it does not follow (its Studio when the Studio makes it); null when none.
- */
-function awayWork() {
-  if (state.work && !shownHere(state.work.conversationId)) return state.work;
-  // (21/12) Une proposition d'une réponse d'une autre conversation : son Studio.
-  const away = proposalAway();
-  if (away) return { conversationId: away, studio: true };
-  const job = state.status?.toolJob;
-  if (!job?.conversationId || shownHere(job.conversationId)) return null;
-  return { conversationId: job.conversationId, studio: job.studio === true };
 }
 /**
  * (21/12) La conversation dont une proposition attend dans le Studio quand ce n'est pas celle montrée (le Studio n'en
@@ -4415,12 +4035,11 @@ function anyTurn() {
   return Boolean(state.turns?.size);
 }
 /**
- * (21/12) La boîte du chat de la conversation montrée attend-elle : Moodix AI y répond, ou une création de la page
- * tourne (une à la fois ; celle d'une autre conversation est dite par workHeld). La réponse d'une autre conversation,
- * non.
+ * (21/12) La boîte du chat de la conversation montrée attend-elle : Moodix AI y répond. Ni la réponse d'une autre
+ * conversation, ni une création, ici ou ailleurs : le serveur donne la carte à chacun à son tour.
  */
 function busyHere() {
-  return answering() || Boolean(state.creating);
+  return answering();
 }
 /** (21/12) Un travail de la page dans la conversation `id` : sa création (state.work), ou la réponse qu'elle reçoit. */
 function workIn(id) {
@@ -4439,10 +4058,6 @@ function asideOf(id) {
 /** (21/12) Toutes les conversations mises de côté, de la plus ancienne à la dernière. */
 function allAsides() {
   return [...(state.asides?.values() ?? [])];
-}
-/** (21/12) Les pages des conversations mises de côté, pour generationUI.clear : leurs cartes restent avec elles. */
-function asidesSpared() {
-  return { contains: element => allAsides().some(aside => aside.nodes?.contains?.(element)) };
 }
 /**
  * (21/12) Sans l'historique, une conversation mise de côté que rien ne retient plus (ni réponse ni création) est
@@ -4487,17 +4102,15 @@ function worksOver() {
   }
 }
 /**
- * The take of the Chat being made in the conversation of the work (0.6.96), as its card tells it
- * (generation-ui.mjs, onLive): its request, its step, its fraction, its picture so far, how long it has
+ * The take of the Chat being made in the conversation of the work (0.6.96), as its frame tells it
+ * (chat/creations/): its request, its step, its fraction, its picture so far, how long it has
  * been in the making as the server counts it (`time`, 0.6.93); `running` once the generator has it,
  * `ended` once over. The Studio of that conversation, its other view, shows it (studio.mjs, watch).
- * Not a creation of the Studio (its card `compact`): the Studio follows those itself.
  */
 function chatTake(event) {
-  // (21/12) Celle d'une création de la page, sinon celle d'une réponse : dans le tour de sa conversation
-  // (`conversationId`, donné par sa carte), un tour n'étant plus state.work.
-  const work = state.work ?? turnOf(event.conversationId);
-  if (!work || event.compact) return;
+  // (21/12) Celle d'une réponse : dans le tour de sa conversation.
+  const work = turnOf(event.conversationId);
+  if (!work) return;
   if (event.type === 'start')
     work.take = { request: event.request, running: false, label: '', fraction: null, preview: null, time: null, ended: null };
   else if (work.take?.request !== event.request) return;
@@ -4718,16 +4331,12 @@ function asideAtStake() {
  */
 function dropAside(id = null) {
   for (const aside of id ? [asideOf(id)].filter(Boolean) : allAsides()) {
-    generationUI.drop?.(aside.nodes);
     state.asides.delete(aside.conversationId);
   }
 }
 /** Back to the conversation set aside: its page, its messages and its draft, as they were left. */
 function takeBackAside(kept) {
   if (asideOf(kept.conversationId) === kept) state.asides.delete(kept.conversationId);
-  // The cards of the page left go (those of a conversation set aside meanwhile stay with it); those
-  // set aside come back with their page.
-  generationUI.drop?.($('messages'));
   Object.assign(state, {
     conversationId: kept.conversationId,
     projectId: kept.projectId,
@@ -4829,19 +4438,25 @@ async function sendMessage(event) {
     if (text) void state.vueSousAgent.envoyer(text);
     return;
   }
-  // One work at a time (0.6.81): written in another conversation, the message waits for its end.
-  // (21/12) Une création, ou la proposition d'une autre conversation qui attend dans le Studio ; jamais la réponse
-  // d'une autre conversation : chacune la sienne.
-  if ((state.work && !shownHere(state.work.conversationId)) || proposalAway()) return notice(workHeld());
+  // « Vas-y », « oui » : la création que Moodix propose part, comme par son bouton. Payante, elle ne part que de lui.
+  const proposee = state.demandes.enCours();
+  if (answer === null && proposee?.demande.kind === 'creation' && !state.images.length && !state.videos.length) {
+    const mots = $('prompt').value;
+    if (saysGo(mots) || (saysYes(mots) && !proposee.demande.question)) {
+      if (proposee.demande.payante) return notice('Une création payante part de son bouton, qui dit son prix.');
+      $('prompt').value = '';
+      updateControls();
+      return proposee.bloc.accepter();
+    }
+  }
   // (21/12) Écrit pendant que Moodix AI répond ici : le message attend au serveur (« EN ATTENTE ») et part avant sa
   // prochaine réponse, même en plein travail. Le texte seul : une image ou une vidéo attend la fin de la réponse.
   if (answer === null && peutAttendre()) return void mettreEnAttente();
   if (answer === null ? $('send').disabled : state.sendHeld) {
     // (0.6.466, B3) Written while a creation is made here (a take, the queue of the Studio): the message waits, and
     // Entrée says why. It said nothing.
-    const written = answer || $('prompt').value.trim() || state.images.length || state.videos.length,
-      making = (state.status?.toolJob && !state.status.toolJob.blocked) || state.studio?.queueHolds?.();
-    if (written && making) notice(state.studio?.queueReason?.() || 'Le chat attend la fin de la génération en cours.');
+    const written = answer || $('prompt').value.trim() || state.images.length || state.videos.length;
+    if (written && state.studio?.queueHolds?.()) notice(state.studio.queueReason?.() || 'Le chat attend la fin de la génération en cours.');
     return;
   }
   // (21/12) Moodix AI répond ici, ou une création de la page tourne (busyHere) : la réponse d'une autre conversation
@@ -4868,9 +4483,8 @@ async function sendMessage(event) {
       if (!pressed.gone) return notice(pressed.why || 'La proposition ne peut pas partir maintenant.');
     }
     if (!state.studio?.decline?.()) return;
-    // (21/12) La fin de la réponse de cette conversation (son tour), sinon celle de la création qui proposait
-    // (againTake) ; jamais celle d'une autre conversation.
-    await (turnOf(written)?.ended ?? state.work?.ended);
+    // (21/12) La fin de la réponse de cette conversation (son tour) ; jamais celle d'une autre conversation.
+    await turnOf(written)?.ended;
     if (busyHere()) return unsent();
     // Another conversation opened while that turn ended, or the box emptied (0.6.332): what the box holds now
     // is not this message (the draft of the other one left in it). Its own waits in the draft of its conversation.
@@ -5001,8 +4615,8 @@ async function sendMessage(event) {
       thinking: state.thinking,
       instructions: state.conversationInstructions,
       revision: state.revisions?.get(talkId),
-      // The verbs its Studio takes now: a proposal of this turn is set there (setInStudio).
-      studio: CREATION_VERBS.filter(verb => state.studio?.accepts?.(verb)),
+      // Demandée du Studio : les verbes qu'il prend, pour y préparer ce que Moodix propose. Du Chat, tout se fait dans le Chat.
+      studio: fromStudio ? CREATION_VERBS.filter(verb => state.studio?.accepts?.(verb)) : null,
       started,
       loading,
       poser: changed => {
@@ -5030,7 +4644,8 @@ async function sendMessage(event) {
       talk().messages = archiveMessages(history);
       talk().archiveSnapshot = { messages: [...talk().messages], incomplete: false };
     } else if (output || reasoning || usedTool) {
-      view.note.textContent = canceled ? 'Interrompu.' : error.message;
+      // (Une création arrêtée le dit elle-même.)
+      view.note.textContent = !canceled ? error.message : view.arretDit ? '' : 'Interrompu.';
       if (!canceled) view.note.classList.add('error');
     } else if (shownHere(talkId)) {
       userView.remove();
@@ -5054,8 +4669,6 @@ async function sendMessage(event) {
     tour.atServer = false;
     const nothing = complete && !output && !reasoning && !usedTool;
     await keptByServer(talkId, { output, reasoning, usedTool, nothing, complete, reste: Boolean(blocage), view, text, images, videos });
-    // A creation stopped: kept once the server has handed the card back (generationOver, 0.6.84).
-    if (usedTool) await generationOver(talkId);
     // The conversation this turn was in: another may be opened before its name is asked.
     const answered = talkId;
     // (21/12) Sa fin : hors du registre, `ended` tenu (un message envoyé sur sa proposition l'attendait).
@@ -5089,6 +4702,7 @@ function bloquer(talkId, raison) {
   state.demandes.bloquer(talkId, dit, {
     relancer: () => void takeBack(true),
     retirer: () => void takeBack(false),
+    agrandir: ({ contexte }) => void agrandirLeContexte(contexte),
     modele: () => void state.modelChoice?.open?.(),
     journaux: () => {
       openSettings();
@@ -5098,11 +4712,31 @@ function bloquer(talkId, raison) {
     nouvelle: () => void autreConversation(),
   });
 }
-/** Le dernier message de la conversation montrée n'a jamais eu de réponse (un échec d'avant) : dit, s'il ne l'est pas déjà. */
-function sansReponse(id) {
-  const seul = state.messages.length > 0 && lastExchange(state.messages) === state.messages.length - 1;
-  if (!seul || answering(id)) return state.demandes?.debloquer(id);
-  if (!state.demandes?.bloquee(id)) bloquer(id, { erreur: 'Moodix n’a pas répondu.' });
+/** Une fenêtre de `contexte` jetons pour le modèle d'ici en usage, gardée comme dans ses réglages ; puis le message repart. */
+async function agrandirLeContexte(contexte) {
+  const id = llmServerId(activeModel() ?? { id: 'current' }),
+    valeurs = { ...(state.llmValues?.[id] ?? memoryOf(state.config)), contextSize: contexte };
+  try {
+    // (Ses réglages ne changent pas pendant qu'il tourne ; le message le relance.)
+    if (['loading', 'ready'].includes(state.status?.state)) await api('stop', {});
+    await keepSettings({ llms: { [id]: valeurs } });
+    state.llmValues = { ...(state.llmValues || {}), [id]: valeurs };
+    await refreshStatus();
+  } catch (error) {
+    return notice(error.message);
+  }
+  await takeBack(true);
+}
+/** Le dernier message de la conversation montrée est seul, et rien n'y répond. */
+const resteSeul = id => shownHere(id) && !answering(id) && state.messages.length > 0 && lastExchange(state.messages) === state.messages.length - 1;
+/** Il n'a jamais eu de réponse (un échec d'avant) : dit, avec la raison que le serveur en garde, s'il ne l'est pas déjà. */
+async function sansReponse(id) {
+  if (!resteSeul(id)) return state.demandes?.debloquer(id);
+  if (state.demandes?.bloquee(id)) return;
+  const { tour = null, bloque = null } = await api(`tours?conversation=${encodeURIComponent(id)}`)
+    .then(reponse => reponse.json())
+    .catch(() => ({}));
+  if (!tour && resteSeul(id) && !state.demandes?.bloquee(id)) bloquer(id, bloque?.fin ?? { erreur: 'Moodix n’a pas répondu.' });
 }
 /** Le message resté sans réponse, dans la saisie d'une nouvelle conversation : l'ancienne reste comme elle est. */
 async function autreConversation() {
@@ -5192,100 +4826,15 @@ const CREATION_VERBS = [
   'create_object',
 ];
 /**
- * A proposal of a turn the server leads, shown and decided as sendMessage did (its card, the Studio, the
- * window of confirmation, its question), its creation followed to its end. The server writes its result in the
- * conversation and goes on with the model: the page only shows. Resolves with what the line under the message says.
- */
-async function creationOfTurn({ view, request, tourId, talkId, signal, fromStudio, words = '' }) {
-  view.generation = true;
-  const viaStudio = setInStudio(request, talkId);
-  // (21/12) `conversationId` : sa prise suivie dans le tour de sa conversation (chatTake).
-  const generation = generationUI.mount(view.generations, request, { compact: viaStudio, conversationId: talkId });
-  const history = [{ role: 'assistant', content: words, tool_calls: [request.call] }];
-  const compris = viaStudio ? (state.corner?.compris({ view, request, words: saidFor(history, request.call) }) ?? null) : null;
-  // (22/12) Plus rien n'est regardé après une création.
-  const kept = fromStudio && viaStudio;
-  const decide = body => api(`tours/${tourId}/reponse`, body);
-  let result,
-    away = false;
-  const settle = outcome => {
-    if (viaStudio && (!away || (shownHere(talkId) && state.view === 'studio'))) void state.studio.settled(outcome);
-    else if (outcome.record) state.studio?.invalidate?.();
-  };
-  try {
-    result = await workflowsUI.requestTool(
-      request,
-      signal,
-      (progress, fraction, preview, time) => {
-        generation.progress(progress, fraction, preview, time);
-        compris?.progress(progress, fraction);
-        if (viaStudio && away && shownHere(talkId) && state.view === 'studio' && state.studio.followAgain?.(request))
-          away = false;
-        if (viaStudio && !away) state.studio.follow(progress, fraction, preview, time);
-        scrollToBottom();
-      },
-      image => generation.image(image),
-      {
-        review: false,
-        reviewImages: false,
-        conversationId: talkId,
-        execute: body => decide({ decision: 'execute', ...body }),
-        decline: decision => decide({ decision, requestId: request.requestId }),
-        ...(viaStudio
-          ? {
-              approve: async (proposal, abort) => {
-                const lead = (shownHere(talkId) && state.view === 'studio') || mayLead(talkId);
-                away = !lead && !proposal.scene && proposal.autoAllow === true;
-                if (away) return 'auto';
-                generation.waiting?.(proposal.autoAllow !== true, proposal.question || request.question || '');
-                await backHere(talkId, abort);
-                const said = saidFor(history, request.call),
-                  answer = state.studio.propose(proposal, abort, { said, show: lead });
-                compris?.waiting(proposal);
-                updateControls();
-                try {
-                  const decision = await answer;
-                  if (decision === 'deny') compris?.finished({ denied: true });
-                  else compris?.running();
-                  return decision;
-                } finally {
-                  generation.waiting?.(false);
-                  updateControls();
-                }
-              },
-              studio: kept,
-            }
-          : request.mediaType
-            ? {}
-            : { confirmed: true }),
-      },
-    );
-  } catch (error) {
-    if (viaStudio && (!away || (shownHere(talkId) && state.view === 'studio')))
-      void state.studio.settled({ error: signal.aborted ? 'Génération arrêtée.' : error.message });
-    if (signal.aborted) generation.withdraw();
-    else generation.failed(error.message);
-    compris?.failed(signal.aborted ? '' : error.message);
-    return { failed: true, error: error.message, note: '' };
-  }
-  generation.finish(result);
-  compris?.finished(result);
-  settle(result);
-  if (result.denied && request.question && !view.body.textContent.trim()) view.body.textContent = request.question;
-  const routed =
-    result.record && !result.failed && !request.mediaType && (!viaStudio || away) ? (request.notes ?? []).join(' ') : '';
-  const note =
-    result.failed && result.record && !madeHeld(result.error)
-      ? result.error || 'Analyse indisponible.'
-      : routed;
-  return { ...result, note };
-}
-/**
  * What a turn of the server needs of the page to show it as sendMessage showed it (tours.mjs): the
  * same blocks, lines and cards.
  */
 const toursUI = {
-  creation: args => creationOfTurn(args),
+  /** Une création proposée par la réponse : dans le fil, et dans le Studio quand c'est de là qu'on l'a demandée. */
+  creation: ({ request, fromStudio, ...args }) =>
+    state.creations.duTour({ ...args, request, fromStudio: fromStudio || Boolean(request.scene), purpose: request.purpose ?? '' }),
+  suivre: args => state.creations.suivre(args),
+  creationsFinies: view => state.creations.finir(view),
   // Ce que le tour `tourId` demande, au bout du fil (chat/demandes/) ; `demande` vide : plus rien.
   accord: args => state.demandes.accord(args),
   // (20/12) Le plan de travail du modèle, en haut à droite de la zone de lecture (chat/plan.mjs) : celui de la réponse
@@ -5315,64 +4864,11 @@ const toursUI = {
     state.sousAgents?.message({ view, evenement });
     if (shownHere(talkId)) scrollToBottom();
   },
-  /**
-   * A step of the application itself in a turn (the image of a character, then the replacement with it), shown as
-   * a new take. The server leads the turn and reports any failure.
-   */
-  async etape({ view, request, tourId, talkId, signal, words = '' }) {
-    const character = request.purpose === 'character';
-    try {
-      return await runForTurn(request, {
-        view,
-        signal,
-        auto: character,
-        talkId,
-        said: character ? '' : words,
-        purpose: character ? 'character' : '',
-        decide: body => api(`tours/${tourId}/reponse`, body),
-      });
-    } catch (error) {
-      return { failed: true, error: error.message };
-    }
-  },
-  /** The image of a character checked in the Studio of its conversation (« OK », « Autre image », « Annuler »). */
-  async verifierPersonnage({ record, talkId, signal }) {
+  /** L'image d'un personnage, vérifiée avant la vidéo : dans le Studio quand c'est lui qui l'a préparée, sinon dans le Chat. */
+  async verifierPersonnage({ record, talkId, signal, fromStudio }) {
+    if (!fromStudio) return state.creations.verifierPersonnage({ talkId, signal });
     await backHere(talkId, signal);
     return state.studio.checkCharacter(record, signal);
-  },
-  /** The creation of a turn made while this page was away (reloaded): its card, followed to its end, as take-recovery did. */
-  async suivre({ view, request, talkId }) {
-    view.generation = true;
-    const viaStudio = setInStudio(request, talkId);
-    const card = generationUI.mount(view.generations, request, { compact: viaStudio, conversationId: talkId });
-    // Acceptée, elle peut mettre un moment à partir (le moteur démarre) : attendue.
-    let job = null;
-    for (let essai = 0; essai < 240 && !(job?.id && job.callId === request.call?.id); essai++) {
-      if (essai) await new Promise(resolve => setTimeout(resolve, 500));
-      job = await (await api('tools/job')).json().catch(() => null);
-    }
-    if (!job?.id || job.callId !== request.call?.id) return card.withdraw();
-    if (viaStudio && shownHere(talkId)) state.studio?.followAgain?.(request);
-    try {
-      const result = await workflowsUI.followTool(
-        job,
-        request,
-        new AbortController().signal,
-        (progress, fraction, preview, time) => {
-          card.progress(progress, fraction, preview, time);
-          if (viaStudio) state.studio?.follow?.(progress, fraction, preview, time);
-          scrollToBottom();
-        },
-        image => card.image(image),
-        { review: false, reviewImages: false, studio: viaStudio, conversationId: talkId },
-      );
-      card.finish(result);
-      if (viaStudio) void state.studio?.settled?.(result);
-      else if (result.record) state.studio?.invalidate?.();
-    } catch (error) {
-      card.failed(error.message);
-      if (viaStudio) void state.studio?.settled?.({ error: error.message });
-    }
   },
   modelLoading: (view, text) => modelLoading(view, text),
   missingFile: (view, request, history, talkId) => missingFile(view, request, history, talkId),
@@ -5495,7 +4991,7 @@ async function followServerTurn(id, tour, views = null) {
         const views = rerender(conversationId);
         // Stopped here: said under what Moodix had written, as on the page that sent it.
         const said = views && [...views.values()].at(-1);
-        if (arrete && !unsent && said) said.note.textContent = 'Interrompu.';
+        if (arrete && !unsent && said && !said.arretDit) said.note.textContent = 'Interrompu.';
       },
     });
   } catch (error) {
@@ -5557,201 +5053,55 @@ alignConversation();
 // (0.6.92: no « ● Studio » in the message box of the Studio's chat any more, nor what showed it.)
 
 /**
- * A proposal of the application itself in a chat turn (the image of a character, then its
- * replacement): set in the Studio by the pointer and started at once, followed by a card in the
- * conversation. Returns the result, as for a creation of the chat. `said`, `purpose`: what the Studio
- * says of it at the top of its screen meanwhile (0.6.95, studio.mjs propose). `decide`: the turn the
- * server leads decides it (`/api/tours/{id}/reponse`), as tours.mjs does for any proposal.
+ * Une création lancée du Studio ou d'une bobine (`bobine`) : faite tout de suite, montrée aussi dans la conversation où
+ * elle a été demandée. Le serveur l'y écrit lui-même quand elle finit, réussie ou ratée ; arrêtée, il n'en reste rien.
  */
-async function runForTurn(proposal, { view, signal, auto = false, talkId = state.conversationId, said = '', purpose = '', decide }) {
-  // The image of a character starts at once (the user checks it right after); the video itself
-  // starts alone only as the settings of the Studio's agent say (16/11), else on « Générer ».
-  if (auto) proposal.autoAllow = true;
-  // The pointer sets it in the Studio of its conversation: left meanwhile, it waits for the user to
-  // come back there (0.6.81), the miniature says so.
-  await backHere(talkId, signal);
-  view.generation = true;
-  const generation = generationUI.mount(view.generations, proposal, { compact: true });
-  try {
-    const result = await workflowsUI.requestTool(
-      proposal,
-      signal,
-      (progress, fraction, preview, time) => {
-        generation.progress(progress, fraction, preview, time);
-        state.studio.follow(progress, fraction, preview, time);
-        scrollToBottom();
-      },
-      image => generation.image(image),
-      {
-        review: false,
-        reviewImages: false,
-        conversationId: talkId,
-        execute: body => decide({ decision: 'execute', ...body }),
-        decline: decision => decide({ decision, requestId: proposal.requestId }),
-        approve: async (asked, abort) => {
-          // Left again before its answer: set when the user is back in its conversation.
-          await backHere(talkId, abort);
-          const answer = state.studio.propose(asked, abort, { said, purpose });
-          updateControls();
-          try {
-            // (0.6.538) The image of a character is the application's own step, started at once (16/11): not
-            // left to the settings of the agent (« auto »).
-            const decision = await answer;
-            return auto && decision === 'auto' ? 'once' : decision;
-          } finally {
-            updateControls();
-          }
-        },
-        studio: true,
-      },
-    );
-    generation.finish(result);
-    void state.studio.settled(result);
-    return result;
-  } catch (error) {
-    void state.studio.settled({ error: signal.aborted ? 'Génération arrêtée.' : error.message });
-    // Stopped by the user: said once, by the message (not again by the take, in the browser's words).
-    if (signal.aborted) generation.withdraw();
-    else generation.fail(error.message);
-    throw error;
+async function runInStudio(proposal, { signal, onProgress, conversationId: talkId = state.conversationId, bobine = false, bobinePlace = null }) {
+  const { requestId, approvalToken, cloud } = proposal,
+    arreter = () => void api('tools/cancel', { requestId }).catch(() => {});
+  if (cloud && !(await accepterLePrix(proposal, signal))) {
+    arreter();
+    return { record: null, denied: true };
   }
-}
-
-/**
- * A creation made in the Studio, followed like those of the chat and written in the
- * conversation: a line for the model (the user made it by hand), its call and its result. The
- * conversation shows it as a card.
- */
-async function runInStudio(proposal, { signal, onProgress, conversationId = state.conversationId, bobine = false, bobinePlace = null }) {
-  // (0.6.180) Where it was asked, as the model reads it: « Studio · Vidéo : … », or « Bobine · Vidéo : … ».
-  const [place, note] = bobine ? ['Bobine', BOBINE_NOTE] : ['Studio', STUDIO_NOTE];
-  // The conversation the Studio asked it in: written there wherever the user is meanwhile (0.6.81).
-  const talkId = conversationId;
   if (shownHere(talkId)) $('welcome').hidden = true;
-  const view = assistantMessage(null, { host: messagesOf(talkId), talkId });
-  view.body.replaceChildren();
-  view.generation = true;
-  const generation = generationUI.mount(view.generations, proposal, { compact: true });
-  const kinds = { image: 'Image', video: 'Vidéo', audio: 'Son' };
-  // (0.6.528) An object in 3D is said as what it is, never « Image ».
-  kinds.object = 'Objet 3D';
-  // Its line and its call are kept as it starts (0.6.82): the page reloaded meanwhile, the conversation
-  // exists, in its project, and the page that shows it next finds its take (take-recovery.mjs). Taken
-  // back when it is stopped or never starts.
-  const begun = holderOf(talkId),
-    before = [...(begun.messages ?? [])],
-    // As it was before (0.6.87): what it kept saved (a message taken back into the box with
-    // « Modifier » leaves no message in the page, but one in the history), and whether it existed.
-    // Only a conversation begun for this very creation leaves the history when it makes nothing:
-    // one emptied by « Modifier » was deleted with its takes.
-    previous = begun.archiveSnapshot,
-    existed = state.historyItems.some(item => item.id === talkId),
-    // Its last message, put back in the message box (« Modifier », a conversation opened again): kept
-    // on the disk after the creation, as take-recovery keeps it (0.6.88). Left out, it was only in the
-    // box from the start of the creation: lost with a page reloaded meanwhile, or once it was made.
-    pending = previous?.incomplete ? previous.messages?.at(-1) : null,
-    unsent = pending?.role === 'user' && !pending.internal && before.at(-1)?.role !== 'user' ? [pending] : [];
-  if (!before.length) begun.conversationInstructions ??= state.globalInstructions || '';
-  // (0.6.477, N11) A prompt of boxes (MOSS Image) is said by its caption and how many boxes, never by their JSON.
-  const told = layoutSaid(String(proposal.plan?.prompt || proposal.args?.prompt || ''));
-  begun.archiveSnapshot = {
-    messages: [
-      ...archiveMessages([
-        ...before,
-        {
-          role: 'user',
-          internal: true,
-          content:
-            `${place} · ${kinds[proposal.mediaType || 'image'] ?? 'Image'} : ${told}`.slice(0, 4000) +
-            '\n\n' +
-            note,
-        },
-        { role: 'assistant', content: '', tool_calls: [layoutCall(proposal.call)] },
-      ]),
-      ...unsent,
-    ],
-    incomplete: unsent.length > 0,
-  };
-  await persistConversation(talkId);
-  const takeBack = async () => {
-    // (0.6.469) Not by a page that goes away: its requests fail, the creation goes on at the server, and its
-    // conversation, begun for it, must be there for the page found again (take-recovery.mjs).
-    if (state.leaving) return;
-    // Stopped: once the server has handed the card back, it allows the save (generationOver, 0.6.84).
-    await generationOver(talkId);
-    const talk = holderOf(talkId);
-    talk.archiveSnapshot = previous?.messages?.length ? previous : { messages: [...before], incomplete: false };
-    if (talk.archiveSnapshot.messages.length) await persistConversation(talkId);
-    else if (!existed) await forgetConversation(talkId);
-    // Shown, its thread ends as before it (0.6.333): a new one had lost its welcome, the page left empty.
-    if (shownHere(talkId)) unsentNote();
-  };
-  let result,
-    found = false;
+  const view = assistantMessage(null, { host: messagesOf(talkId), talkId }),
+    // (La page qui s'en va ne l'arrête pas : elle continue au serveur.)
+    couper = () => state.leaving || arreter();
+  signal.addEventListener('abort', couper, { once: true });
   try {
-    result = await workflowsUI.requestTool(
-      proposal,
+    const fin = await state.creations.duStudio({
+      view,
+      request: proposal,
+      talkId,
       signal,
-      (progress, fraction, preview, time) => {
-        generation.progress(progress, fraction, preview, time);
-        onProgress(progress, fraction, preview, time);
-      },
-      image => generation.image(image),
-      // (0.6.181) `bobinePlace`: its place in its bobine, kept by the server with its job and its take.
-      { confirmed: true, review: false, studio: true, conversationId: talkId, ...(bobinePlace ? { bobine: bobinePlace } : {}) },
-    );
-    generation.finish(result);
-  } catch (error) {
+      dire: ({ texte, fraction, apercu, temps }) => onProgress(texte, fraction, apercu, temps),
+      partir: async () =>
+        (
+          await api(
+            'tools/execute',
+            {
+              requestId,
+              approvalToken,
+              permission: 'once',
+              studio: true,
+              trace: bobine ? 'bobine' : 'studio',
+              ...(bobinePlace ? { bobine: bobinePlace } : {}),
+              ...(cloud ? { cloudAgreement: cloud.agreement } : {}),
+            },
+            { signal },
+          )
+        ).json(),
+    });
+    if (!fin.stopped) return { record: fin.record ?? null, failed: Boolean(fin.failed), error: fin.error ?? '' };
     view.article.remove();
-    // A stop (or a fault) that came once its take was saved, the server still handing the card back:
-    // the take is kept and shown (0.6.86). Taken back with its line before, a conversation begun for
-    // it left the history with the take, which left the Pellicule.
-    await generationOver(talkId);
-    let made = null;
-    try {
-      made = takesOf((await (await api(`gallery/${encodeURIComponent(talkId)}?images=0`)).json()).runs, proposal.call.id).at(-1) ?? null;
-    } catch {}
-    if (!made) {
-      await takeBack();
-      throw error;
-    }
-    result = { record: made, content: takeContent(made, { request: proposal, studio: true }), images: [], failed: false, error: '' };
-    found = true;
+    // Son fil finit comme avant elle : une conversation neuve retrouve son accueil.
+    if (shownHere(talkId)) unsentNote();
+    return { record: null, cancelled: true };
+  } finally {
+    signal.removeEventListener('abort', couper);
+    if (shownHere(talkId)) turnActions();
+    contextMeter.schedule();
   }
-  if (!result.record) {
-    view.article.remove();
-    // Arrêtée : rien à garder. (22/12) Ratée : la conversation garde son appel et l'erreur, et la dit.
-    if (!result.failed || result.cancelled) {
-      await takeBack();
-      return result;
-    }
-    found = true;
-  }
-  const prompt = layoutSaid(String(proposal.plan?.prompt || proposal.args?.prompt || result.record?.prompt || '')),
-    said = `${place} · ${kinds[(result.record ?? proposal).mediaType || 'image'] ?? 'Image'} : ${prompt}`.slice(0, 4000);
-  const talk = holderOf(talkId);
-  // A conversation begun in the Studio still gets the global instructions with its first message.
-  if (!talk.messages?.length) talk.conversationInstructions ??= state.globalInstructions || '';
-  talk.messages = archiveMessages([
-    ...(talk.messages ?? []),
-    {
-      role: 'user',
-      internal: true,
-      content: said + '\n\n' + note,
-    },
-    { role: 'assistant', content: '', tool_calls: [layoutCall(proposal.call)] },
-    { role: 'tool', tool_call_id: proposal.call.id, content: result.content },
-  ]);
-  talk.archiveSnapshot = { messages: [...talk.messages, ...unsent], incomplete: unsent.length > 0 };
-  // Named by its prompt alone, as the server names it (the pill of the title bar says the mode).
-  const named = conversationTitle(said).slice(0, 120);
-  if (named) nameHere(talkId, named);
-  // A take found after its stop, or a failure: drawn from the conversation, its card having gone.
-  if (found) rerender(talkId);
-  if (shownHere(talkId)) turnActions();
-  await persistConversation(talkId);
-  contextMeter.schedule();
-  return result;
 }
 
 const tokenControls = setupTokenControls($);
@@ -5882,7 +5232,6 @@ function openFound({ item, line, panel }) {
       target.querySelector?.('button:not(:disabled)');
   (control || $('settings-tab-' + tab))?.focus?.({ preventScroll: true });
 }
-dismissSettingsOnOutsideClick($('settings'), () => requestSettingsClose());
 /**
  * (0.6.800) The settings save themselves (settings-autosave.mjs; their parts are given further down, once what they
  * keep is set up). A save refused is said in their notice, which a save begun again clears.
@@ -5966,6 +5315,7 @@ tabsUI = setupTabs({
   libre: () => !projectUI.held() && !state.loadingHistory && !state.studio?.settingUp?.(),
   vignette: id => projectUI.lastPicture(id),
   derniere: async () => (await api('tools/job')).json(),
+  toursEnCours: async () => (await (await api('tours')).json()).tours ?? [],
 });
 // (21/12, décision 10) In the window of Moodix: Ctrl+T a new tab, Ctrl+W closes the open one, Ctrl+Tab and
 // Ctrl+Maj+Tab the next and the one before. In a browser, its own keys stay its own (the middle click closes there too).
@@ -6102,9 +5452,22 @@ function castOfTake(record) {
   }
   return castWord(memberOfTake(read.members, record));
 }
+// Une prise dans le fil (chat/creations/) : son image, son nom dedans, ses gestes dessous.
+const poserLaPrise = prisesDuFil({
+  api,
+  ouvrir: (record, index) => assetsUI.viewOutput(record, index),
+  menu: (record, index, anchor) =>
+    state.studio?.takeMenu?.(indexed(record, index), anchor, anchor, { act: run => inStudioOf(record, run), gone: () => rerender(state.conversationId) }),
+  poserLesGestes: gestesDesPrises({
+    api,
+    agir: gesteDuFil,
+    versStudio: (record, index) => inStudioOf(record, () => studioUI.show(indexed(record, index))),
+    empeche: id => (id === 'animate' ? windowMakeHeld('animate') : ''),
+  }),
+});
 // The takes a reply names (« la prise 12 », « #ref4 »), small under its words; a click opens one.
 const citedTakes = setupCitedTakes({
-  node,
+  poserLaPrise,
   load: () => projectTakes(),
   project: () => state.projectId || 'inbox',
   references: () => projectReferences(),
@@ -6124,12 +5487,11 @@ function animateTake(record, index = record.outputIndex ?? 0) {
 }
 /**
  * (0.6.256, lot 4 of the Studio) A button of a take: Agrandir and Interpoler prepare their page in the Studio, as
- * « Changer la caméra » does (the take in hand, its button waits there); the others as before (runOutputAction).
+ * « Changer la caméra » does (the take in hand, its button waits there); the others as in the thread (gesteDuFil).
  */
 function actOnOutput(record, index, action) {
-  if (action === 'animate' && animateTake(record, index)) return;
   if (CAST_KINDS[action]) return castInWindow(record, index, CAST_KINDS[action]);
-  if (action !== 'upscale' && action !== 'interpolate') return runOutputAction(record, index, action);
+  if (action !== 'upscale' && action !== 'interpolate') return gesteDuFil(record, index, action);
   // (0.6.260) The Studio making a take: said where the button was pressed, and the page stays (it went to the
   // Studio, where nothing happened and nothing said why).
   const busy = studioUI.finishBlocked?.();
@@ -6140,6 +5502,11 @@ function actOnOutput(record, index, action) {
 }
 /** An action on a take of the Pellicule: in its conversation, opened first (as from the chat). */
 function actOnTake(record, index, action) {
+  // (22/12) Au-dessus du Chat, comme sous la prise dans le fil.
+  if (state.view === 'chat' && shownHere(record.conversationId) && !CAST_KINDS[action]) {
+    if (mediaDialog.open) mediaDialog.close();
+    return void gesteDuFil(record, index, action);
+  }
   // (0.6.474) Animer and Prolonger pressed in the Studio (the viewer of its Sortie) or in the Archives: the gesture
   // of the Studio, as the buttons of its screen make it (actInStudio). From the Studio in the conversation shown, as
   // its screen (its Sortie shows the takes of the whole project); from the Archives in the take's, opened first, as
@@ -6349,26 +5716,12 @@ async function makeFromWindow(kind, record, index, { onProgress = () => {} } = {
   } finally {
     state.creating = false;
     syncGenerating();
-    // Its controller ends with it, as after an action on a take (runOutputAction).
     state.controller = null;
     endWork(work);
     if (!animate) state.studio?.invalidate?.();
     turnActions();
     updateControls();
   }
-}
-const actionButtons = outputActions({
-  api,
-  node,
-  onDetails: (record, index) => assetsUI.viewOutput(record, index),
-  onAction: (record, index, action) => actOnOutput(record, index, action),
-  // « Afficher dans le Studio »: the take on the Studio's screen; the prompt and the settings stay.
-  onShow: record => showInStudio(record),
-});
-function showInStudio(record) {
-  void closeChat()
-    .then(() => revealStudio())
-    .then(() => record && studioUI.show(record));
 }
 // (0.6.452) The dictation (public/dictation.mjs): its microphone at the left of « Envoyer », and in the Studio and
 // the Bobine, which it is handed to. While it listens or writes, nothing is sent (updateControls).
@@ -6496,9 +5849,8 @@ const studioUI = setupStudio({
   // A mode chosen while the Studio is not on screen: the Studio opens, in that mode.
   openStudio: () => showStudio(),
   // A take of its Chat being made (0.6.96): in the Studio of that conversation, its screen and its settings.
-  // (21/12) Celle d'une création de la page, sinon celle de la réponse de la conversation montrée (son tour).
-  making: () =>
-    (state.work?.take && shownHere(state.work.conversationId) ? state.work.take : turnOf(state.conversationId)?.take) ?? null,
+  // (21/12) Celle de la réponse de la conversation montrée (son tour).
+  making: () => turnOf(state.conversationId)?.take ?? null,
   // (0.6.253) « Générer » greyed and pressed: its bubble at once.
   sayTip: element => helpTips.show(element),
   // (0.6.478) Drawn again: the window at the bottom right says its queue, and lies under its settings.
@@ -6514,34 +5866,6 @@ const studioUI = setupStudio({
   tab: TAB,
 });
 state.studio = studioUI;
-const generationUI = setupGenerationUI({
-  api,
-  node,
-  actions: actionButtons,
-  openOutput: (record, index, blob) => assetsUI.viewOutput(record, index, blob),
-  onResize: scrollToBottom,
-  // « Ouvrir » on a card: the creation on the Studio's screen.
-  onOpen: record => showInStudio(record),
-  // A take that failed: « Relancer », « Modifier la proposition » (etats-maquette.md, 52).
-  onAgain: (request, options) => void againTake(request, options),
-  // Each take being made, as it goes: the Studio of its conversation follows one of its Chat (0.6.96).
-  onLive: event => chatTake(event),
-});
-/**
- * Back to the conversation of a work (0.6.81; (21/12) the line of the box that names it, followAway), where it is
- * followed: its Studio when the Studio holds it (a take made there), else its Chat.
- */
-function backToWork(work) {
-  if (!work?.conversationId) return;
-  // (A creation of the Studio followed again after a reload too, 0.6.86: `studio`.)
-  const toStudio = Boolean(state.studio?.holds?.()) || work.kind === 'studio' || work.studio === true;
-  requestSettingsClose(async () => {
-    if (!shownHere(work.conversationId)) await loadConversation(work.conversationId);
-    if (!shownHere(work.conversationId)) return;
-    if (toStudio) showStudio();
-    else showChat();
-  });
-}
 const miniature = setupMiniature({
   node,
   icon,
@@ -6594,14 +5918,36 @@ const workflowsUI = setupNativeWorkflows({
   onGoAccounts: why => openCloudLit('add', why),
 });
 workflowsReady = true;
+/**
+ * Le serveur a écrit une création dans la conversation `id` : `ajoutes`, celle qu'on a lancée à la main, à la fin ;
+ * `remplace`, le résultat d'un appel qui attendait dans la file, ou refait. Redessinée quand son cadre n'est pas déjà là.
+ */
+function ecriteAuServeur(id, { ajoutes, remplace }) {
+  const talk = holderOf(id);
+  if (talk !== state && talk !== asideOf(id)) return;
+  const appel = remplace?.tool_call_id ?? ajoutes.findLast(message => message.tool_call_id)?.tool_call_id,
+    deja = (talk.messages ?? []).some(message => message.role === 'tool' && message.tool_call_id === appel);
+  // (Lue entre-temps au serveur, elle l'a déjà.)
+  if (!remplace && deja) return;
+  const avec = messages => {
+    if (remplace) return messages.map(message => (message.role === 'tool' && message.tool_call_id === appel ? { ...message, ...remplace } : message));
+    // Le dernier message, revenu dans la saisie sans être parti, reste le dernier.
+    const seul = messages.at(-1)?.role === 'user' && !messages.at(-1).internal && messages.length > (talk.messages?.length ?? 0) ? messages.slice(-1) : [];
+    return [...messages.slice(0, messages.length - seul.length), ...ajoutes, ...seul];
+  };
+  const garde = talk.archiveSnapshot && { ...talk.archiveSnapshot, messages: avec(talk.archiveSnapshot.messages) };
+  talk.messages = avec(talk.messages ?? []);
+  if (garde) talk.archiveSnapshot = garde;
+  if (state.creations.recu(appel, remplace ?? ajoutes.at(-1)) || answering(id)) return;
+  if (talk === state) rerender(id);
+  else talk.redraw = true;
+}
 /** The conversation shown, drawn again from its messages (a result written meanwhile): its views by place. */
 function rerender(id) {
   if (!shownHere(id)) return null;
-  generationUI.clear(asidesSpared());
   $('messages').replaceChildren();
   citedTakes.forget();
-  // A call whose take the server still makes keeps waiting for its card, as at the opening.
-  const views = renderTranscript(state.messages, false, { waiting: state.recovery?.waiting(id, state.messages) });
+  const views = renderTranscript(state.messages);
   turnActions();
   // (Its message unsent said where the thread ends, 0.6.103.)
   unsentNote();
@@ -6609,40 +5955,17 @@ function rerender(id) {
   scrollToBottom();
   return views;
 }
-/**
- * A creation made while no page followed it (0.6.82): its call gets what it made when its
- * conversation is shown, or its card follows it there; a reload comes back where the tab was.
- */
-state.recovery = setupTakeRecovery({
-  api,
-  state,
-  holderOf,
-  shownHere,
-  // The server writes what the calls of its turns made: the page only shows them.
-  persistConversation: async () => true,
-  generationUI,
-  workflowsUI,
-  beginWork,
-  endWork,
-  // (21/12) Les réponses en cours (le registre des tours) tiennent leur conversation comme un travail de la page.
-  answering: id => answering(id),
-  anyTurn: () => anyTurn(),
-  rerender,
-  // (Found after a reload: said so to the server and its journal, 0.6.103.)
-  forget: id => forgetConversation(id, 'recovery-empty'),
-  loadConversation,
-  newConversation,
-  showStudio,
-  showLibrary,
-  showBobine,
-  renderNavigation: () => projectUI.render(),
-  scrollToBottom,
-  node,
-  tab: TAB,
-  onChange: () => {
-    turnActions();
-    void refreshStatus();
+// La page rechargée revient où elle était (fenetre/retour.mjs).
+const retour = retourALOnglet({
+  etat: () => ({ conversationId: state.conversationId, projectId: state.projectId || 'inbox', view: state.view }),
+  connue: id => (state.historyItems ?? []).some(item => item.id === id),
+  projetConnu: id => (state.projects ?? []).some(project => project.id === id),
+  ouvrir: id => loadConversation(id),
+  choisirLeProjet: id => {
+    state.projectId = id;
+    projectUI.render();
   },
+  montrer: lieu => ({ studio: showStudio, bobine: showBobine, library: showLibrary })[lieu]?.(),
 });
 // (0.6.469) Shown again as it was left (the browser kept it): it is here again, its requests are its own again.
 window.addEventListener('pageshow', event => {
@@ -6652,11 +5975,11 @@ window.addEventListener('pageshow', event => {
 });
 window.addEventListener('pagehide', () => {
   // (0.6.469) The page goes away (reloaded, closed): from here its requests fail by themselves. What they asked for
-  // goes on at the server: nothing is cancelled nor taken back for it (generation-runtime.mjs, takeBack).
+  // goes on at the server: nothing is cancelled nor taken back for it.
   state.leaving = true;
   // (0.6.470) The queue of the Studio kept in this tab stays as it is now (studio-queue.mjs, leaving).
   state.studio?.leaving?.(true);
-  state.recovery.rememberTab();
+  retour.garder();
   // The generation this tab started: another tab may follow it at once (0.6.86); reloaded, this
   // same tab follows it again.
   if (state.token && state.status?.toolJob?.owner === TAB)
@@ -7103,7 +6426,9 @@ for (const button of document.querySelectorAll('[data-file-kind]'))
       }
     }
   };
-$('settings-open').onclick = openSettings;
+const coquille = setupCoquille({ $, fermer: () => requestSettingsClose() });
+// La roue ouvre les Paramètres, et les referme.
+$('settings-open').onclick = () => ($('settings').open ? requestSettingsClose() : openSettings());
 $('detected-model').onchange = chooseDetectedModel;
 $('add-llm').onclick = addLLM;
 $('remove-llm').onclick = removeLLM;
@@ -7160,7 +6485,6 @@ $('update-dialog').addEventListener('click', event => {
 $('update-retry').onclick = () => void installUpdate({ confirmed: true });
 $('shutdown-app').onclick = shutdownApplication;
 $('restart-app').onclick = restartApplication;
-$('settings-close').onclick = () => requestSettingsClose();
 // (0.6.800) No « Enregistrer »: nothing is submitted (Entrée in a field keeps that field, settings-autosave.mjs).
 $('settings-form').onsubmit = event => event.preventDefault();
 // (0.6.802) Greyed, a button of « Ordinateur et moteurs » only says why (its bubble).
@@ -7211,22 +6535,11 @@ $('chat-form').addEventListener('click', event => {
   if (event.target?.closest?.('button, a, input, select, textarea, label, .attachments > *')) return;
   $('prompt').focus();
 });
-// (0.6.474) The line of the box that names a work of another conversation (updateControls): a click on it, or Entrée,
-// opens that conversation, its Studio when the Studio makes it (backToWork), not the text of the box.
-function followAway(event) {
-  const work = workHeld() ? awayWork() : null;
-  if (!work) return;
-  event.preventDefault?.();
-  event.stopPropagation?.();
-  backToWork(work);
-}
 // (21/12) Cut short by what is at its left, it says itself whole in its bubble (updateControls gives the others theirs).
 $('compose-state').addEventListener?.('pointerover', () => {
   const line = $('compose-state');
   if (!line.dataset.tip && line.scrollWidth > line.clientWidth + 1) line.dataset.tip = line.textContent;
 });
-$('compose-state').onclick = followAway;
-$('compose-state').onkeydown = event => (event.key === 'Enter' || event.key === ' ' ? followAway(event) : undefined);
 $('cancel').onclick = () => {
   // (21/12) Dans la vue d'un sous-agent : lui seul s'arrête, jamais la conversation principale d'ici.
   if (state.vueSousAgent?.arreter()) return;
@@ -7236,7 +6549,7 @@ $('cancel').onclick = () => {
   else if (state.controller) state.controller.abort();
   // (0.6.466) Between two requests of the queue of the Studio, no take on the server: the Studio stops it (all pause).
   else if (!state.status.toolJob && state.studio?.queueHolds?.()) state.studio.stopQueue();
-  else api('tools/cancel', { jobId: state.status.toolJob?.id }).catch(error => notice(error.message));
+  else if (state.status.toolJob) api('tools/cancel', { jobId: state.status.toolJob.id }).catch(error => notice(error.message));
 };
 // The model and its reflection in the bar of the chat (17/11): the reflection of the local model,
 // or the model and the effort of a remote one, kept by the server as the last choice.
@@ -7288,6 +6601,7 @@ state.demandes = demandesDuChat({
   zone: $('chat-area'),
   ou: $('chat-form').parentElement,
   repondre: (tourId, id, choix) => api(`tours/${tourId}/reponse`, { accord: { id, choix } }),
+  choisirUnDossier: () => state.workspace.choisir(),
   // (21/12) La vue d'un sous-agent ouverte : seulement les demandes faites à son nom, et « Continuer ? », qui vaut pour
   // toute la famille. (La carte restée prise retient toutes les conversations.)
   montree: (talkId, demande) =>
@@ -7310,6 +6624,24 @@ state.demandes = demandesDuChat({
     updateControls();
   },
   quandBloque: (talkId, oui) => tabsUI?.bloquee(talkId, oui),
+});
+// Les créations du Chat (chat/creations/) : leur demande, leur cadre, leur prise.
+state.creations = creationsDuChat({
+  api,
+  demandes: state.demandes,
+  poserLaPrise,
+  studio: () => state.studio,
+  ouvrirLeStudio: () => closeChat().then(() => revealStudio()),
+  revenir: backHere,
+  titreDe: titleOf,
+  projetDe: id => holderOf(id).projectId || state.projectId || 'inbox',
+  lancerSeul: () => setCreationLocale('tout-autoriser'),
+  manque: modeleQuiManque,
+  perdues: creationsPerdues,
+  // Each take being made, as it goes: the Studio of its conversation follows one of its Chat (0.6.96).
+  quandAvance: chatTake,
+  quandBouge: () => scrollToBottom(),
+  notice,
 });
 // Les messages écrits pendant une réponse, au bout du fil ; la conversation d'un sous-agent ouverte, les siens seulement.
 state.arrivees = messagesEnAttente({
@@ -7852,7 +7184,6 @@ async function newConversation(projectId = state.projectId || 'inbox', { behind 
     state.archiveSnapshot = null;
     state.historyDirty = false;
     $('prompt').value = '';
-    generationUI.clear(asidesSpared());
     $('messages').replaceChildren();
     $('welcome').hidden = false;
     setConversationTitle(UNTITLED);
@@ -7879,7 +7210,7 @@ async function newConversation(projectId = state.projectId || 'inbox', { behind 
   }
 }
 document.addEventListener('keydown', event => {
-  if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog:modal')) return;
+  if (event.key !== 'Escape' || event.defaultPrevented || $('settings').open || document.querySelector('dialog:modal')) return;
   // (21/12) La vue d'un sous-agent : Échap ramène à la conversation principale, là où vous étiez.
   if (!mediaDialog.open && state.vueSousAgent?.touche(event)) return;
   // The small window of the chat folds back into Moodix AI; over a take, only with the focus in it.
@@ -7988,7 +7319,6 @@ if (typeof MutationObserver === 'function')
     new MutationObserver(sayHead).observe($(id), { childList: true, characterData: true, subtree: true });
 /** (0.6.602) What the pill says now (conversation-corner.mjs, pillView): composed here, no model asked. */
 function sayPill() {
-  sayCompris();
   // (0.6.811) The page changed, perhaps: what was looked at is on the screen or no longer, in the Chat too.
   sayLook();
   // (0.6.711) The window folded by going to the Chat or the Archives: the input has the words of the page again (the
@@ -8195,14 +7525,10 @@ function windowOpened(open) {
   sayInput();
   sayPill();
 }
-// ------------------------------------------------------------------ (0.6.603) l'atelier, étape 3: « Compris »
-// What Moodix AI understood before a creation it set in the Studio, in the small window, in place of its receipt
-// (compris.mjs; the page Chat keeps its receipt, moodix.css). Its settings are those of the Studio, which it changes.
-const comprisShown = new Set();
 /**
  * (21/12, les Autorisations) Ce que Moodix AI lance seul sur cet ordinateur : un seul niveau pour les images et les
  * vidéos, « Tout autoriser » quand le serveur garde les deux à vrai (il les garde toujours égales), sinon « Toujours
- * demander ». Réglé dans Paramètres › Moodix AI, onglet Création, et par « Lancer directement » du bloc Compris.
+ * demander ». Réglé dans Paramètres › Moodix AI, onglet Création, et par « Lancer directement » d'une demande.
  */
 function creationLocaleSeule() {
   return state.generation?.autoAllow === true && state.generation?.autoAllowVideos === true;
@@ -8215,79 +7541,7 @@ async function setCreationLocale(niveau) {
   } catch (error) {
     notice(error.message);
   }
-  for (const entry of comprisShown) entry.block.update({ auto: autoOf(entry.kind) });
   state.autorisations?.peindre?.();
-}
-/** « Lancer directement » : le niveau de la Création locale pour une image ou une vidéo ; un son demande toujours. */
-function autoOf(kind) {
-  if (kind === 'image' || kind === 'video') return { on: creationLocaleSeule(), tip: 'Pour toutes vos créations' };
-  const off = kind === 'audio' ? 'Un son demande toujours votre accord.' : 'Elle demande toujours votre accord.';
-  return { on: false, off };
-}
-const setAuto = (_kind, on) => setCreationLocale(on ? 'tout-autoriser' : 'toujours-demander');
-function comprisFor({ view, request, words }) {
-  const kind = request.mediaType || 'image',
-    entry = { kind, live: true, said: '' };
-  entry.block = setupCompris({
-    node,
-    icon,
-    words: words || request.call?.function?.arguments?.prompt || 'Une création dans le Studio',
-    question: request.question || '',
-    auto: autoOf(kind),
-    onSetting: (key, value) => {
-      state.studio?.setProposalSetting?.(key, value);
-      sayCompris();
-    },
-    onAuto: on => void setAuto(kind, on),
-    onCancel: () => state.studio?.decline?.(),
-    onValidate: () => void state.studio?.go?.(),
-    onStop: () => state.studio?.stopQueue?.(),
-  });
-  const receipt = view.generations.lastElementChild;
-  view.generations.insertBefore(entry.block.element, receipt ?? null);
-  comprisShown.add(entry);
-  const done = () => {
-    entry.live = false;
-    comprisShown.delete(entry);
-  };
-  return {
-    waiting: proposal => {
-      entry.block.update({
-        state: proposal?.question || request.question ? 'question' : 'waiting',
-        settings: state.studio?.proposalSettings?.() ?? [],
-        auto: autoOf(kind),
-      });
-      entry.said = '';
-    },
-    running: () => entry.block.update({ state: 'running', fraction: null, step: '' }),
-    progress: (step, fraction) =>
-      entry.block.update({
-        state: 'running',
-        step: [step, Number.isFinite(fraction) ? Math.round(fraction * 100) + ' %' : ''].filter(Boolean).join(' · '),
-        fraction,
-      }),
-    finished: result => {
-      entry.block.update({
-        state: result?.denied ? 'declined' : result?.record ? 'done' : 'failed',
-        why: result?.failed ? String(result.failed) : '',
-      });
-      done();
-    },
-    failed: why => {
-      entry.block.update({ state: why ? 'failed' : 'stopped', why });
-      done();
-    },
-  };
-}
-/** The settings of the blocks that wait follow the Studio (a choice made there, or in their menu). */
-function sayCompris() {
-  const settings = state.studio?.proposalSettings?.() ?? [],
-    said = JSON.stringify(settings);
-  for (const entry of comprisShown) {
-    if (!['waiting', 'question'].includes(entry.block.state) || entry.said === said) continue;
-    entry.said = said;
-    entry.block.update({ settings });
-  }
 }
 /**
  * (0.6.710, Léo le 05/12 : « ça n'a rien à faire dans le studio », planches ConvPastille, ConvEtapes) A film or a suite
@@ -8312,7 +7566,7 @@ function filmHere({ view, request, kept, talkId }) {
   kept.content = JSON.stringify(
     filmSent(request, { project: state.projectId || 'inbox', id: bobine.id, name: bobine.name }),
   );
-  view.generations.append(block.element);
+  placeDAvant(view).append(block.element);
   step('Écrit les prises');
   const after = line => {
     block.element.after(line);
@@ -8355,7 +7609,6 @@ function filmHere({ view, request, kept, talkId }) {
 /** The first sentence of `text`, for a line. */
 const firstWords = text => String(text ?? '').trim().split(/(?<=[.!?…])\s/)[0] ?? '';
 state.corner = {
-  compris: comprisFor,
   film: filmHere,
   made: madeNow,
   looked: lookedNow,
@@ -8397,9 +7650,11 @@ try {
   state.fil.ecouter('etat', status => tabsUI.statut(status));
   tabsUI.suivre(state.fil, () => projectUI.takesChanged());
   tabsUI.statut(initial.status);
-  state.fil.ecouter('conversation', ({ id, revision, echec }) => {
+  state.fil.ecouter('conversation', ({ id, revision, title, echec, ajoutes, remplace }) => {
     if (Number.isInteger(revision)) (state.revisions ??= new Map()).set(id, revision);
     tabsUI.echec(id, echec);
+    if (title) nameHere(id, title);
+    if (ajoutes?.length || remplace) ecriteAuServeur(id, { ajoutes: ajoutes ?? [], remplace });
     // Written by the server, not by this page: the list learns of it (a reload comes back to it, rememberTab).
     if (!(state.historyItems ?? []).some(item => item.id === id)) void refreshHistory().catch(() => {});
   });
@@ -8432,9 +7687,7 @@ try {
   // (21/12) The tabs kept, read first; a page reloaded takes its conversation back (its tab open), else the open tab
   // kept is shown again.
   tabsUI.relire();
-  if (!(await state.recovery.resumeTab()) && !tabsUI.reprendre()) welcomeInLastProject();
-  // A creation being made in another conversation: followed there, the miniature shows it (0.6.82).
-  await state.recovery.followElsewhere();
+  if (!(await retour.reprendre()) && !tabsUI.reprendre()) welcomeInLastProject();
   if (initial.warning) notice(initial.warning);
   contextMeter.schedule();
   updateControls();

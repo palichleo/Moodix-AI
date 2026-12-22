@@ -7415,7 +7415,7 @@ test('(0.6.554) a creation by hand after a proposal stopped: the summary and the
 
 test('(0.6.554) a proposal held by the server after « Générer » waits on screen for « Générer » again', async () => {
   // (Review of 1/12, point 5) A setting changed between the proposal and its start: the server holds it (409,
-  // `held`), the page proposes it again (generation-runtime.mjs). The Studio still said « Préparation… » of the
+  // `held`), the page proposes it again. The Studio still said « Préparation… » of the
   // first « Générer », which answered nothing any more.
   const recorded = await recordedProposal(),
     { tools, runs } = replayStudio();
@@ -10312,7 +10312,7 @@ test('a take to create of the bobine is made as a take of the Studio is, which f
     studio.restore();
   }
   // (0.6.181, audit of 21/11, A5) The page reloaded while a take of the Bobine is made: the server kept
-  // where it goes with its job, and the page follows that job again (take-recovery.mjs hands the Studio its
+  // where it goes with its job, and the page follows that job again (the page reloaded hands the Studio its
   // proposal). The Bobine says « En cours » on that take as the Studio counts; made, the take is laid at its place. It
   // stayed « à créer », its take in « Prises ».
   studio = await page({ record: clip });
@@ -14306,11 +14306,15 @@ test('the resolution chosen for Animer: the size of that step in the format of t
   }
 });
 
-test('Animer ouvre le Studio, suit la vidéo sans confirmation et garde une nouvelle prise dans la conversation', async () => {
+test('Animer ouvre le Studio et suit la vidéo sans confirmation ; la conversation, elle, est écrite par le serveur', async () => {
   const { readFile } = await import('node:fs/promises');
   const { runInNewContext } = await import('node:vm');
   const app = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
-  const part = (start, end) => app.slice(app.indexOf(start), app.indexOf(end, app.indexOf(start)));
+  const fonction = debut => {
+    const de = app.indexOf(debut);
+    assert.ok(de >= 0, debut);
+    return app.slice(de, app.indexOf('\n}', de) + 2);
+  };
   const { clip, request } = proposalOf({ prompt: lighthouse.prompt });
   const source = {
     id: 'image', conversationId: 'c1', mediaType: 'image',
@@ -14325,8 +14329,8 @@ test('Animer ouvre le Studio, suit la vidéo sans confirmation et garde une nouv
   studio.lookAtBobine();
   const dialog = { open: true, close() { this.open = false; } };
   const state = { studio, view: 'archives', historyItems: [{ id: 'c1' }], messages: [{ role: 'user', content: 'Une image' }] };
-  let resolution = null, made = 0, fail = false, ratee = false, size, waiting = false;
-  const notices = [], redraws = [];
+  let resolution = null, made = 0, fail = false, ratee = false, size, waiting = false, retirees = 0;
+  const notices = [], accueils = [], parties = [];
   const noop = () => {};
   const context = {
     AbortController, state, studioUI: studio, windowMakeHeld: () => '', windowMakeWaits: () => waiting,
@@ -14355,18 +14359,28 @@ test('Animer ouvre le Studio, suit la vidéo sans confirmation et garde une nouv
         assert.deepEqual([data.conversationId, data.id, data.index], ['c1', 'image', 2]);
         return { json: () => request };
       }
+      if (route === 'tools/execute') {
+        parties.push({ ...data });
+        return { json: () => ({}) };
+      }
       assert.equal(route, 'tools/revise');
       const { stage, width, height } = data.edits;
       assert.equal(stage, 'final');
       size = { width, height };
       return { json: () => ({ ...request, resolution: size, plan: { ...request.plan, stage, parameters: { ...request.plan.parameters, ...size } } }) };
     },
-    workflowsUI: { requestTool: async (proposal, signal, progress, image, options) => {
+  };
+  // La création elle-même est menée comme celles du Chat (chat/creations/, tests/creations.mjs) : ici, ce que la page
+  // lui donne à envoyer et à dire.
+  state.creations = {
+    duStudio: async ({ talkId, request: proposal, signal, partir, dire }) => {
       made++;
-      assert.equal(options.confirmed, true);
-      assert.equal(options.review, false);
-      assert.equal(options.studio, true);
-      if (ratee) return { content: '{"status":"error","message":"Mémoire insuffisante"}', images: [], failed: true, error: 'Mémoire insuffisante', cancelled: ratee === 'stop' };
+      assert.equal(talkId, 'c1');
+      await partir();
+      // Sans confirmation : partie d'un seul accord, du Studio.
+      assert.deepEqual(parties.at(-1), { requestId: proposal.requestId, approvalToken: proposal.approvalToken, permission: 'once', studio: true, trace: 'studio' });
+      if (ratee) return ratee === 'stop' ? { stopped: true } : { failed: true, error: 'Mémoire insuffisante' };
+      assert.equal(signal.aborted, false);
       assert.equal(studio.proposing(), false);
       assert.equal(body.dataset.mode, 'video');
       assert.equal(page.prompt().value, lighthouse.prompt);
@@ -14375,29 +14389,29 @@ test('Animer ouvre le Studio, suit la vidéo sans confirmation et garde une nouv
       assert.equal(resolutionShown(body).size, size.width + ' × ' + size.height);
       const grid = studio.bobine().desk().find('montage-grid')[0];
       grid.isConnected = true;
-      progress('Étape 3 sur 8', 0.375, '/premiere.png');
+      dire({ texte: 'Étape 3 sur 8', fraction: 0.375, apercu: '/premiere.png' });
       const tile = grid.find('montage-take')[0];
       assert.equal(tile.find('live-preview')[0]?.src, '/premiere.png');
-      progress('Étape 4 sur 8', 0.5, '/suivante.png', { ms: 12000, running: true });
+      dire({ texte: 'Étape 4 sur 8', fraction: 0.5, apercu: '/suivante.png', temps: { ms: 12000, running: true } });
       assert.equal(grid.find('montage-take')[0] === tile, true, 'la vignette reste en place');
       assert.equal(tile.find('live-preview')[0]?.src, '/suivante.png');
       assert.equal(body.find('studio-progress')[0].textContent, 'Étape 4 sur 8');
       assert.equal(body.find('studio-elapsed')[0].textContent, '12 s');
       const record = { ...lighthouse, parameters: { ...lighthouse.parameters, ...size } };
       page.runs.push(record);
-      return { record, content: 'Vidéo' };
-    } },
-    STUDIO_NOTE: '', messagesOf: noop, holderOf: () => state, layoutSaid: value => value,
-    assistantMessage: () => ({ body: { replaceChildren: noop }, article: { remove: noop } }),
-    generationUI: { mount: () => ({ progress: noop, finish: noop }) }, archiveMessages: list => list,
-    layoutCall: call => call, persistConversation: noop, conversationTitle: () => '', contextMeter: { schedule: noop },
-    generationOver: noop, unsentNote: noop, rerender: id => redraws.push(id),
+      return { record };
+    },
+  };
+  Object.assign(context, {
+    messagesOf: noop,
+    assistantMessage: () => ({ article: { remove: () => retirees++ } }),
+    unsentNote: () => accueils.push('accueil'),
+    contextMeter: { schedule: noop },
     // (21/12) « Quelque chose tourne », recalculé à la fin d'une création : aucune réponse ici.
     syncGenerating: () => (state.generating = Boolean(state.creating)),
-  };
+  });
   try {
-    const make = runInNewContext(part('async function runInStudio(', 'const tokenControls =') +
-      part('async function makeFromWindow(', 'const actionButtons =') + '\nmakeFromWindow', context);
+    const make = runInNewContext(fonction('async function runInStudio(') + '\n' + fonction('async function makeFromWindow(') + '\nmakeFromWindow', context);
     assert.equal(await make('animate', source, 2), null);
     assert.equal(dialog.open, true, 'fermer le menu laisse la prise ouverte');
     assert.equal(made, 0);
@@ -14409,9 +14423,8 @@ test('Animer ouvre le Studio, suit la vidéo sans confirmation et garde une nouv
     assert.equal(startImage(), '/4.png', 'image conservée à la fin');
     assert.equal(made, 1);
     assert.deepEqual(studio.screenTake(), { take: 3, media: 'video' });
-    assert.equal(state.messages.length, 4);
-    assert.equal(state.messages[0].content, 'Une image');
-    assert.equal(state.messages[3].content, 'Vidéo');
+    // La page n'écrit rien dans la conversation : le serveur le fait, et le dit sur son fil (ecriteAuServeur).
+    assert.deepEqual(state.messages, [{ role: 'user', content: 'Une image' }]);
     assert.equal(studio.holds(), false);
     page.prompt().value = 'Texte à conserver';
     page.prompt().oninput();
@@ -14426,23 +14439,18 @@ test('Animer ouvre le Studio, suit la vidéo sans confirmation et garde une nouv
     assert.equal(studio.holds(), false);
     assert.equal(state.controller, null);
     assert.equal(page.prompt().value, 'Texte à conserver');
-    assert.equal(state.messages.length, 4);
     assert.equal(made, 1);
-    // (22/12) Partie puis ratée : la conversation garde sa ligne, son appel et l'erreur. Arrêtée : rien.
+    assert.equal(retirees, 0);
+    // (22/12) Partie puis arrêtée : sa réponse s'en va du fil, qui finit comme avant elle. Ratée : elle reste, et la
+    // page dit pourquoi (au Studio, qui la suivait).
     fail = false;
     ratee = 'stop';
-    await make('animate', source, 2).catch(() => null);
-    assert.equal(made, 2);
-    assert.equal(state.messages.length, 4);
+    assert.equal(await make('animate', source, 2), null);
+    assert.deepEqual([made, retirees, accueils.length], [2, 1, 1]);
     ratee = true;
-    await make('animate', source, 2).catch(() => null);
-    assert.equal(made, 3);
-    assert.deepEqual(Array.from(state.messages.slice(4), message => message.role), ['user', 'assistant', 'tool']);
-    assert.equal(state.messages[4].internal, true);
-    assert.match(state.messages[4].content, /^Studio · Vidéo : /);
-    assert.equal(state.messages[6].tool_call_id, state.messages[5].tool_calls[0].id);
-    assert.equal(JSON.parse(state.messages[6].content).status, 'error');
-    assert.deepEqual(redraws, ['c1']);
+    await assert.rejects(make('animate', source, 2), error => error.message === 'Mémoire insuffisante' && error.shown === true);
+    assert.deepEqual([made, retirees, accueils.length], [3, 1, 1]);
+    assert.equal(studio.holds(), false);
   } finally {
     page.restore();
   }

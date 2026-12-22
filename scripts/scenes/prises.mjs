@@ -3,7 +3,7 @@ import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 
-const IMAGES = join(process.env.MOODIX_MAQUETTE || 'F:/Programmation/local-UI/claude_design/maquette-toute-l-interface/maquette-toute-l-interface', 'page', 'images');
+export const IMAGES = join(process.env.MOODIX_MAQUETTE || 'F:/Programmation/local-UI/claude_design/maquette-toute-l-interface/maquette-toute-l-interface', 'page', 'images');
 /** Numéro, image, largeur, hauteur, mots, favori ou avis (la maquette, page/lieux.js). */
 const PRISES = [
   [12, 'aurore', 1152, 768, 'Le phare tout petit sous une immense aurore, longue pose, ciel vert et violet.', { favorite: true }],
@@ -77,9 +77,10 @@ async function film(a) {
 }
 
 /** Les prises dans le serveur d'essai, par la reprise d'un ancien dossier (comme le contrôle d'interface). */
-async function poser(a, nombre = 0) {
+export async function poser(a, nombre = 0) {
   const ancien = join(a.donnees, 'ancien'),
     conversation = randomUUID(),
+    ids = {},
     at = Date.now() - 3600_000;
   await mkdir(join(a.donnees, 'output', 'image'), { recursive: true });
   await mkdir(join(a.donnees, 'output', 'son'), { recursive: true });
@@ -104,7 +105,7 @@ async function poser(a, nombre = 0) {
     ? Array.from({ length: nombre }, (_, n) => [nombre - n, ...PRISES[n % PRISES.length].slice(1)])
     : PRISES;
   for (const [rang, [numero, image, width, height, prompt, avis]] of liste.entries()) {
-    const id = randomUUID(),
+    const id = (ids[numero] = randomUUID()),
       dossier = join(ancien, 'history', conversation, 'generated', id);
     await mkdir(dossier, { recursive: true });
     const media = image === 'video' ? 'video' : image === 'objet3d' ? 'object' : image ? 'image' : 'audio',
@@ -130,6 +131,7 @@ async function poser(a, nombre = 0) {
   }
   await a.poster('/api/essai/reprendre', { dossier: ancien });
   await a.poster('/api/history/save', { id: conversation, messages: [{ role: 'user', content: 'Le phare, de nuit' }] });
+  return { conversation, ids };
 }
 
 async function archives(a) {

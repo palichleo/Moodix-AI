@@ -5,7 +5,7 @@
  *
  * Réglé seulement dans Paramètres › Interface (décision du 21/11 : « réglable uniquement dans
  * paramètres › interface », L'Éclipse par défaut). Lu par le serveur à chaque export (server.mjs) et
- * par la page (interface-settings.mjs) ; le moteur le pose (runner/video/montage.py).
+ * par la page (parametres/interface.mjs) ; le moteur le pose (runner/video/montage.py).
  */
 export const WATERMARKS = ['aucun', 'eclipse', 'eclipse-nom'];
 export const WATERMARK_NAMES = { aucun: 'Aucun', eclipse: 'L’Éclipse', 'eclipse-nom': 'L’Éclipse et le nom' };

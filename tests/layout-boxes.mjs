@@ -610,7 +610,7 @@ test('no screen shows the JSON of a prompt of boxes: a prompt read raw in the pa
     // (0.6.843) Whether a take is the planche of a character (its prompt begins as one): never shown from here.
     ['distribution-model.mjs', "String(record?.prompt ?? '').startsWith(SHEET_PROMPT)"],
     // takeContent: the take is told by its caption on the line before (layoutRecord).
-    ['generation-runtime.mjs', 'prompt: record.prompt,'],
+    ['take-content.mjs', 'prompt: record.prompt,'],
     ['montage.mjs', "if (id !== 'plans' && record?.prompt)"],
     // (0.6.520) A sound brought from the computer (0.6.517): what stands for its prompt is the name of its file.
     ['montage.mjs', "(item.source?.file ? record?.prompt || 'Son importé introuvable' : 'Son')"],
@@ -625,13 +625,12 @@ test('no screen shows the JSON of a prompt of boxes: a prompt read raw in the pa
     ['studio.mjs', 'if (laid) args.prompt = laid;'],
     // The name of the conversation: conversationTitle (transcript.mjs) reads its caption.
     ['studio.mjs', "onWork(conversationId, wanted.args?.prompt ?? '')"],
-    // The card of a proposal shows what Moodix AI wrote, which is never a layout: it is told of none (N11).
-    ['video-plan.mjs', 'plan.prompt'],
   ];
   const helpers = /\blayout(?:Caption|Said|Title|Count|Of|Record|Call)\(|\breadLayoutPrompt\(|\btakeBoxes\(/,
     folder = new URL('../public/', import.meta.url),
     raw = [];
-  for (const name of ['', 'prises/'].flatMap(sous => readdirSync(new URL(sous, folder)).filter(file => /\.(mjs|js)$/.test(file)).map(file => sous + file)))
+  // (Every folder of it: the Chat draws its takes from chat/.)
+  for (const name of readdirSync(folder, { recursive: true }).map(file => file.replaceAll('\\', '/')).filter(file => /\.(mjs|js)$/.test(file)))
     readFileSync(new URL(name, folder), 'utf8')
       .split(/\r?\n/)
       .forEach((line, at) => {

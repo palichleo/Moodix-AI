@@ -22,6 +22,7 @@
  *
  * Un serveur d'essai neuf (données jetées à la fin), un navigateur sans fenêtre, rien sur la carte graphique.
  *   --sans-webgl       comme sur une machine sans carte utilisable : les images fixes
+ *   --sans-carte       le processeur dessine tout (lent, et il occupe toute la machine)
  *   MOODIX_PROGRAMME   le programme compilé (sinon CARGO_TARGET_DIR/debug/moodix.exe)
  *   MOODIX_MAQUETTE    le dossier de la maquette
  */
@@ -45,6 +46,8 @@ const RACINE = fileURLToPath(new URL('..', import.meta.url)),
     'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
   ].find(chemin => chemin && existsSync(chemin));
 const pause = ms => new Promise(fini => setTimeout(fini, ms));
+/** Le fond et le métal se dessinent sur la carte, comme chez l'utilisateur ; par le processeur, ils prennent six cœurs. */
+const CARTE = ['--use-angle=d3d11', '--ignore-gpu-blocklist'];
 
 const options = process.argv.slice(2),
   valeur = nom => (options.includes(nom) ? options.splice(options.indexOf(nom), 2)[1] : ''),
@@ -53,6 +56,7 @@ const options = process.argv.slice(2),
   mouvement = drapeau('--mouvement'),
   sansMaquette = drapeau('--sans-maquette'),
   sansWebgl = drapeau('--sans-webgl'),
+  DESSIN = sansWebgl ? ['--disable-gpu', '--disable-3d-apis'] : drapeau('--sans-carte') ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : CARTE,
   [etape, ...voulues] = options;
 if (!etape) {
   console.error('Usage : node scripts/cote-a-cote.mjs <étape> [situation…]');
@@ -102,7 +106,7 @@ try {
     spawn(
       NAVIGATEUR,
       [
-        '--headless=new', ...(sansWebgl ? ['--disable-gpu', '--disable-3d-apis'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']), '--mute-audio', '--hide-scrollbars',
+        '--headless=new', ...DESSIN, '--mute-audio', '--hide-scrollbars',
         '--remote-debugging-port=0', `--user-data-dir=${profil}`, '--no-first-run', '--no-default-browser-check',
         '--allow-file-access-from-files', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', 'about:blank',
       ],
@@ -167,7 +171,7 @@ async function ouvrirOnglet(cible) {
   const envoyer = (method, params = {}) =>
     new Promise((oui, non) => {
       // Rien n'attend sans fin : une demande restée sans réponse le dit.
-      const garde = setTimeout(() => non(new Error(`${method} : aucune réponse en 20 s`)), 20_000);
+      const garde = setTimeout(() => non(new Error(`${method} : aucune réponse en 60 s`)), 60_000);
       attendus.set(++numero, reponse => (clearTimeout(garde), reponse.error ? non(new Error(`${method} : ${reponse.error.message}`)) : oui(reponse.result)));
       prise.send(JSON.stringify({ id: numero, method, params }));
     });

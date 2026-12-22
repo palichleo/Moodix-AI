@@ -1,8 +1,7 @@
 /**
  * The pieces of a creation: what is given to the model beside its prompt (an image to start from, one to end
  * on, a subject, a video to follow…). (0.6.209) One table of their words for the three screens that show them:
- * the plateau of the Studio (studio.mjs), the card of a proposal in the Chat (video-plan.mjs) and the line of a
- * take to create in the Bobine (montage.mjs). The same piece has the same word everywhere (study of 21/11,
+ * the plateau of the Studio (studio.mjs) and the line of a take to create in the Bobine (montage.mjs). The same piece has the same word everywhere (study of 21/11,
  * « interface simple », § 6, step 3; LOTS.md, lots 12 and 13).
  */
 
@@ -40,6 +39,3 @@ export const PIECES = {
   boxes: { name: 'Boîtes', given: 'déjà posées', serves: 'Les boîtes servent' },
   image: { name: 'Image', given: 'déjà donnée', serves: 'Une image sert' },
 };
-
-/** A reference of the project as it is written in a message and named on a piece: « #ref3 »; else ''. */
-export const refOf = label => (/^#ref\d{1,4}$/i.test(String(label ?? '').trim()) ? String(label).trim().toLowerCase() : '');

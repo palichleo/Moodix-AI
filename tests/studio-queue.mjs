@@ -4,6 +4,7 @@ import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { QUEUE_KEY, QUEUE_MOST, createQueue, queueParts } from '../public/studio-queue.mjs';
 import { DICTATING, SEND_NOW } from '../public/dictation.mjs';
+import { HELD_WORDS } from '../public/creation-mots.mjs';
 
 /** A sessionStorage of the page: what it holds, and whether it refuses. */
 function tabStorage(held = {}) {
@@ -254,6 +255,8 @@ async function chatOfPage() {
     work: { kind: 'studio', conversationId: 'c1' },
     // (21/12) The registry of turns (beginTurn): none yet.
     turns: new Map(),
+    // Ce que Moodix demande dans le fil (chat/demandes/) : rien ici.
+    demandes: { enCours: () => null, suivre() {}, carte() {}, debloquer() {} },
     studio: {
       queueHolds: () => studio.holds,
       queued: () => studio.queued,
@@ -277,8 +280,8 @@ async function chatOfPage() {
     // (0.6.510) The cards of the films say what they wait for (public/film-card.mjs).
     tuneFilms() {},
     workflowsUI: { setBusy() {} },
-    generationUI: { held() {} },
     labels: { ready: 'Prêt' },
+    HELD_WORDS,
     icon: () => ({}),
     document: { documentElement: { dataset: {} }, body: { dataset: {} }, querySelectorAll: () => [] },
     queueMicrotask,
@@ -319,7 +322,8 @@ async function chatOfPage() {
   return { ...context, get, state, studio, notices, stops, calls, listeners };
 }
 
-// « 46 % · 2 en attente », ■ says what it does, Entrée says why it waits (B3).
+// ■ says what it does, Entrée says why it waits (B3). (22/12) Ce que la file fait se lit au Studio et dans les cadres
+// du fil : la saisie n'en dit plus rien.
 test('(0.6.466) the Chat during the queue of the Studio (app.js): held from one request to the next', async () => {
   const page = await chatOfPage();
   const { get, state, studio, notices, stops, calls } = page;
@@ -333,12 +337,12 @@ test('(0.6.466) the Chat during the queue of the Studio (app.js): held from one 
     halt = 'Arrêter la génération : la file du Studio se met en pause';
   // A take of the Studio, two requests after it.
   page.updateControls();
-  assert.deepEqual(chat(), [true, true, false, halt, '46 % · 2 en attente']);
+  assert.deepEqual(chat(), [true, true, false, halt, '']);
   // Between two requests no take is on the server: the Chat is held all the same (a message would take the card).
   state.status.toolJob = null;
   studio.queued = 1;
   page.updateControls();
-  assert.deepEqual(chat(), [true, true, false, halt, 'Génération en cours… · 1 en attente']);
+  assert.deepEqual(chat(), [true, true, false, halt, '']);
   // ■ then: the Studio pauses its queue, there is no take on the server to cancel.
   get('cancel').onclick();
   assert.deepEqual([stops, calls], [['stop'], []]);
@@ -350,13 +354,13 @@ test('(0.6.466) the Chat during the queue of the Studio (app.js): held from one 
   page.updateControls();
   await page.sendMessage({ preventDefault() {} });
   assert.deepEqual(notices, ['Le chat attend la fin de la file du Studio.']);
-  // Another conversation shown meanwhile: the work said held there, as for a take being made.
+  // Another conversation shown meanwhile: the queue holds its box too, and ■ there says what it stops.
   state.conversationId = 'c2';
   page.updateControls();
   const said = page.workHeld().replace(/ /g, ' ');
   assert.deepEqual(
-    [state.sendHeld, get('cancel').hidden, get('compose-state').textContent, said],
-    [true, true, 'Génération en cours ailleurs', 'Génération en cours dans « Un phare » : attendez sa fin.'],
+    [state.sendHeld, get('send').hidden, get('cancel').hidden, get('cancel').title, get('compose-state').textContent, said],
+    [true, true, false, halt, '', 'Génération en cours dans « Un phare » : attendez sa fin.'],
   );
   // Paused: it holds nothing.
   Object.assign(state, { conversationId: 'c1', work: null });
@@ -473,40 +477,29 @@ test('(21/12) Moodix AI answering in another conversation holds nothing here; in
   assert.deepEqual([state.generating, state.sendHeld], [false, false]);
 });
 
-test('(21/12) what still holds the box of another conversation: a creation of the page, a proposal waiting in the Studio, another tab', async () => {
+test('(21/12) the box of another conversation: free of a creation on the card and of a proposal waiting elsewhere; held by another tab', async () => {
   const page = await chatOfPage();
-  const { get, state, studio, notices } = page;
+  const { get, state, studio } = page;
   Object.assign(studio, { holds: false, queued: 0 });
+  Object.assign(state, { work: null, creating: false });
   state.status = { ...state.status, toolJob: null };
-  const said = () => page.workHeld().replace(/ /g, ' ');
+  const said = () => page.workHeld().replace(/\u00a0/g, ' ');
   const chat = () => [state.sendHeld, get('send').hidden, get('cancel').hidden, get('compose-state').textContent];
   get('prompt').value = 'Et un chat roux ?';
-  // A creation of the page in c1 (a take made again), c2 shown: one at a time, said with its reason, never « répond ».
-  Object.assign(state, { conversationId: 'c2', work: { kind: 'again', conversationId: 'c1' }, creating: true });
-  page.syncGenerating();
-  page.updateControls();
-  assert.deepEqual(chat(), [true, false, true, 'Génération en cours ailleurs']);
-  assert.equal(said(), 'Génération en cours dans « Un phare » : attendez sa fin.');
-  await page.sendMessage({ preventDefault() {} });
-  assert.deepEqual(notices.map(text => text.replace(/ /g, ' ')), [said()]);
-  // In c1 itself: held as before, ■ in place of « Envoyer ».
-  state.conversationId = 'c1';
-  page.updateControls();
-  assert.deepEqual(chat(), [true, true, false, '']);
-  Object.assign(state, { work: null, creating: false });
-  page.syncGenerating();
-  // A take of c1 made on the card (its answer's creation), c2 shown: held, named.
+  // A take of c1 made on the card (its answer's creation), c2 shown: free (the server gives the card to each in turn),
+  // nothing to stop from here. The Studio, which makes one at a time, still says where it is.
   state.conversationId = 'c2';
   state.status.toolJob = { id: 'j', state: 'generating', fraction: 0.4, conversationId: 'c1' };
   page.updateControls();
-  assert.deepEqual(chat(), [true, false, true, 'Génération en cours dans « Un phare »'.replace(/ (?=Un)|(?<=phare) /g, ' ')]);
+  assert.deepEqual(chat(), [false, false, true, '']);
+  assert.equal(said(), 'Génération en cours dans « Un phare » : attendez sa fin.');
   state.status.toolJob = null;
-  // A proposal of an answer of c1 waiting in the Studio (it holds one at a time): c2 waits for the user's answer there.
+  // A proposal of an answer of c1 waiting in the Studio (it holds one at a time): c2 is free; the Studio says where.
   const one = page.beginTurn('c1');
   Object.assign(state.studio, { proposing: () => true, heldFor: () => 'c1' });
   page.syncGenerating();
   page.updateControls();
-  assert.deepEqual(chat(), [true, false, true, 'Moodix attend votre accord ailleurs']);
+  assert.deepEqual(chat(), [false, false, true, '']);
   assert.deepEqual([page.proposalAway(), said()], ['c1', 'Moodix attend votre accord dans « Un phare » : répondez-lui d’abord.']);
   // In c1, the proposal is its own: a message declines it.
   state.conversationId = 'c1';
@@ -520,6 +513,25 @@ test('(21/12) what still holds the box of another conversation: a creation of th
   page.syncGenerating();
   page.updateControls();
   assert.equal(state.sendHeld, true);
+});
+
+test('(22/12) a take made again from its window holds the box of no conversation: a message leaves beside it', async () => {
+  const page = await chatOfPage();
+  const { get, state, studio } = page;
+  Object.assign(studio, { holds: false, queued: 0 });
+  state.status = { ...state.status, toolJob: null };
+  const chat = () => [state.sendHeld, get('send').hidden, get('cancel').hidden, get('compose-state').textContent];
+  get('prompt').value = 'Et un chat roux ?';
+  // (app.js, makeFromWindow: a creation of the page, state.creating, followed wherever the user goes.)
+  state.controller = new AbortController();
+  Object.assign(state, { conversationId: 'c1', work: { kind: 'action', conversationId: 'c1' }, creating: true });
+  page.syncGenerating();
+  page.updateControls();
+  // No « ■ » either, here or in c2: it stops an answer, never a creation.
+  assert.deepEqual(chat(), [false, false, true, '']);
+  state.conversationId = 'c2';
+  page.updateControls();
+  assert.deepEqual(chat(), [false, false, true, '']);
 });
 
 test('(0.6.514) the Chat (app.js): « Envoyer » lit while the dictation listens, sent after it', async () => {

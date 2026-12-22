@@ -9,12 +9,12 @@ const GARDE = 'Votre message est gardé.';
 const enK = tokens => `${Math.round(tokens / 1024)} k`;
 
 /**
- * Ce que dit le bloc : `{titre, phrase, gestes}`. `code` : la raison du serveur, quand il la donne ; `erreur` : sa
+ * Ce que dit le bloc : `{titre, phrase, gestes}`. `code` : la raison du serveur (fr.toml), quand il la donne ; `erreur` : sa
  * phrase ; `modele` : le nom de celui qui devait répondre ; `ici` : il tourne sur cet ordinateur ; `contexte`, `maximum` :
  * la fenêtre réglée, et la plus grande que ce modèle accepte.
  */
 export function blocageDit({ code = '', erreur = '', modele = '', ici = false, contexte = 0, maximum = 0 } = {}) {
-  if (code === 'contexte') {
+  if (code === 'compaction-impossible') {
     const suivant = Math.min(contexte * 2, maximum);
     return {
       titre: 'La conversation ne tient plus dans le modèle.',
@@ -27,7 +27,7 @@ export function blocageDit({ code = '', erreur = '', modele = '', ici = false, c
       ],
     };
   }
-  if (code === 'moteur')
+  if (code === 'moteur-arrete')
     return {
       titre: modele ? `Le moteur de ${modele} s’est arrêté.` : 'Le moteur s’est arrêté.',
       phrase: `${GARDE} Il repartira avec le moteur.`,

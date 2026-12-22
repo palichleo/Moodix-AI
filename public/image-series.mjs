@@ -7,7 +7,7 @@
  */
 /**
  * The statuses of a result that say its take was made. « generated »: made, then something failed after it
- * (takeContent, generation-runtime.mjs: the engine not confirmed free, the chat model that does not start
+ * (takeContent, take-content.mjs: the engine not confirmed free, the chat model that does not start
  * again, its copies for the analysis missing). (0.6.312) Read here by all who ask whether a creation was
  * made: four of them knew « success » alone, and took a take that exists for one that was never made.
  */
@@ -85,7 +85,7 @@ const stoppedAfter = (made, total) =>
   `Série arrêtée par l’utilisateur : ${made} image${made > 1 ? 's' : ''} sur ${total} ${made > 1 ? 'ont été faites' : 'a été faite'}.`;
 // What the conversation keeps while the series is made: read only if nothing came after it (the
 // application closed or the page reloaded between two images). The same once a page finds the
-// images made while none followed it (take-recovery.mjs, 0.6.82).
+// images made while none followed it (0.6.82).
 export const interrupted = (made, total) =>
   `Série interrompue avant sa fin : ${made} image${made > 1 ? 's' : ''} sur ${total} ${made > 1 ? 'ont été faites' : 'a été faite'}.`;
 /** A result kept so: the series may have more images made than it says. */

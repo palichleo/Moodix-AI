@@ -1,92 +1,72 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DELETED, setupGenerationUI } from '../public/generation-ui.mjs';
+import test from 'node:test';
+import { DELETED } from '../public/creation-mots.mjs';
+import { poserPage } from './fixtures/page.mjs';
 
-class Element {
-  constructor(tag = '', cls = '', text = '') {
-    const classes = new Set(cls.split(' '));
-    Object.assign(this, {
-      tag,
-      textContent: text,
-      children: [],
-      style: { setProperty() {}, removeProperty() {} },
-      attributes: {},
-      classList: {
-        add: (...names) => names.forEach(name => classes.add(name)),
-        remove: (...names) => names.forEach(name => classes.delete(name)),
-        toggle: (name, value) => (value ? classes.add(name) : classes.delete(name)),
-        contains: name => classes.has(name),
+// Une prise relue n'est dessinée que vue (chat/creations/vue.mjs) : ici tout l'est, dès qu'on le regarde.
+globalThis.IntersectionObserver = class {
+  constructor(change) {
+    this.change = change;
+  }
+  observe(element) {
+    queueMicrotask(() => this.change([{ target: element, isIntersecting: true }]));
+  }
+};
+const { placeVide } = await import('../public/chat/creations/cadres.mjs');
+const { relecture } = await import('../public/chat/creations/relire.mjs');
+
+/** Une conversation rouverte dont la création a donné la prise `record`, lue par le serveur. */
+async function relue(t, record) {
+  poserPage(t);
+  const requests = [],
+    posees = [],
+    view = { generations: placeVide() },
+    relire = relecture({
+      api: async route => {
+        requests.push(route);
+        return { json: async () => (route.endsWith('?images=0') ? { runs: [] } : record) };
       },
+      poserLaPrise: (cadre, prise, index) => {
+        cadre.etat('faite');
+        posees.push([prise.id, index, prise.outputs[index].take]);
+      },
+      noter: () => assert.fail('rien à noter'),
+      rater: () => assert.fail('rien n’a échoué'),
+      attendre: () => assert.fail('elle n’attend pas'),
     });
-  }
-  append(...items) {
-    this.children.push(...items);
-  }
-  prepend(...items) {
-    this.children.unshift(...items);
-  }
-  replaceChildren(...items) {
-    this.children = items;
-  }
-  remove() {}
-  setAttribute(key, value) {
-    this.attributes[key] = value;
-  }
-  removeAttribute(key) {
-    delete this.attributes[key];
-  }
-}
-const texts = item => [
-  item.textContent,
-  ...(item.children ?? []).flatMap(child => (child instanceof Element ? texts(child) : [])),
-];
-
-test('(0.6.583) in a message of the Chat, a take whose file was deleted says so: no broken picture', async () => {
-  const container = new Element(),
-    requests = [];
-  const ui = setupGenerationUI({
-    node: (...args) => new Element(...args),
-    openOutput() {},
-    api: async route => {
-      requests.push(route);
-      return Response.json({
-        id: 'run',
-        conversationId: 'conversation',
-        provider: 'native',
-        mediaType: 'object',
-        workflowName: 'TRELLIS.2',
-        prompt: 'Une table',
-        parameters: {},
-        gone: true,
-        outputs: [{ source: { filename: 'table.glb', subfolder: 'objet' }, originalUrl: '/media/generated/x' }],
-      });
-    },
+  relire({
+    view,
+    talkId: 'conversation',
+    appel: { id: 'appel', function: { name: 'create_image', arguments: '{}' } },
+    resultat: { role: 'tool', tool_call_id: 'appel', content: JSON.stringify({ status: 'success', run_id: 'run' }) },
   });
-  ui.restore(container, 'conversation', 'run');
   await new Promise(setImmediate);
-  assert.deepEqual(requests, ['gallery/conversation/run'], 'its file is never asked for');
-  assert.ok(texts(container).includes(DELETED));
-  ui.clear();
+  return { view, requests, posees };
+}
+
+test('(0.6.583) in a message of the Chat, a take whose file was deleted says so: no broken picture', async t => {
+  const { view, requests, posees } = await relue(t, {
+    id: 'run',
+    conversationId: 'conversation',
+    mediaType: 'object',
+    workflowName: 'TRELLIS.2',
+    parameters: {},
+    gone: true,
+    outputs: [{ source: { filename: 'table.glb', subfolder: 'objet' }, originalUrl: '/media/generated/x' }],
+  });
+  assert.deepEqual(requests, ['gallery/conversation?images=0', 'gallery/conversation/run'], 'its file is never asked for');
+  assert.equal(view.generations.querySelector('.creation-echec p').textContent, DELETED);
+  assert.deepEqual(posees, []);
 });
 
-test('a restored Chat batch shows only the outputs still present, with their original indices', async () => {
-  const container = new Element();
-  const ui = setupGenerationUI({
-    node: (...args) => new Element(...args),
-    openOutput() {},
-    api: async () => Response.json({
-      id: 'run', conversationId: 'conversation', provider: 'native', workflowName: 'Batch', parameters: {},
-      outputs: [
-        { gone: true },
-        { take: 123, originalUrl: '/media/generated/kept' },
-        { removed: true },
-      ],
-    }),
+test('a restored Chat batch shows only the outputs still present, with their original indices', async t => {
+  const { view, posees } = await relue(t, {
+    id: 'run',
+    conversationId: 'conversation',
+    workflowName: 'Batch',
+    parameters: {},
+    outputs: [{ gone: true }, { take: 123, originalUrl: '/media/generated/kept' }, { removed: true }],
   });
-  const card = ui.restore(container, 'conversation', 'run');
-  await card.load('conversation', 'run');
-  assert.equal(card.finished, true);
-  assert.equal(container.children.length, 1);
-  assert.ok(texts(container).some(text => /123/.test(text)));
-  ui.clear();
+  assert.deepEqual(posees, [['run', 1, 123]]);
+  assert.equal(view.generations.children.length, 1);
 });

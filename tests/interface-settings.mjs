@@ -1,168 +1,113 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { setupInterfaceSettings } from '../public/interface-settings.mjs';
+import { setupInterfaceSettings } from '../public/parametres/interface.mjs';
+import { fausseLaPage } from './faux/page.mjs';
 
-// The Interface tab of the settings (interface-settings.mjs): the room, its light and its grain.
-class Element {
-  constructor(tag = 'div', className = '', text = '') {
-    Object.assign(this, { tag, className, textContent: text, children: [], attributes: {}, dataset: {}, style: {}, value: '' });
-    // The classes it has (« is-faded » on a row that cannot be used).
-    const marks = (this.marks = new Set());
-    this.classList = { toggle: (name, on) => (on ? marks.add(name) : marks.delete(name)) };
-  }
-  append(...items) {
-    this.children.push(...items);
-  }
-  replaceChildren(...items) {
-    this.children = items;
-  }
-  setAttribute(name, value) {
-    this.attributes[name] = String(value);
-  }
-  // As in a page: the one focused is the page's active element.
-  focus() {
-    page.activeElement = this;
-  }
-}
-const page = { activeElement: null };
+// Paramètres, Interface (parametres/interface.mjs) : le fond, la teinte, le grain et ses filtres, les sources.
 function fixture(t) {
-  const previous = globalThis.document,
-    nodes = new Map(),
-    $ = id => {
-      if (!nodes.has(id)) nodes.set(id, new Element('div', id));
-      return nodes.get(id);
-    },
-    applied = [];
-  globalThis.document = page;
-  page.activeElement = null;
-  t.after(() => {
-    globalThis.document = previous;
-  });
-  const sent = [],
-    // (0.6.800) What the settings are told to keep: each choice at once, the dose once its slider is let go.
+  const { page, $, node, dit } = fausseLaPage(t),
+    applied = [],
+    sent = [],
+    // (0.6.800) Ce que les Paramètres doivent garder : chaque choix tout de suite, la dose une fois la glissière lâchée.
     told = [],
-    root = { dataset: {}, style: { setProperty: (name, value) => applied.push([name, value]) } },
+    root = { dataset: {}, style: { setProperty: (nom, valeur) => applied.push([nom, valeur]) } },
     ui = setupInterfaceSettings({
-      onChange: () => told.push(root.dataset.room + ' ' + $('room-dose').value),
+      onChange: () => told.push(root.dataset.room + ' ' + pieces().dose.value),
       $,
-      node: (...args) => new Element(...args),
+      node,
       api: async (route, body) => (sent.push([route, body]), Response.json({ preferences: body ?? {} })),
       root,
     });
+  const pieces = () => ({
+    grain: $('room-grain-slot').children[0],
+    dose: $('room-dose-slot').children[0].children[0],
+    ecrite: $('room-dose-slot').children[0].children[1],
+    motion: $('room-motion-slot').children[0],
+    light: $('room-light-slot').children[0],
+    filters: $('room-filters').children,
+  });
   ui.load({});
-  // (0.6.653) A choice says its name in its own words (a scene or a small screen, the name under it).
-  const named = item => item.textContent || item.children.map(named).join(''),
-    chosen = id => named($(id).children.find(item => item.attributes['aria-checked'] === 'true') ?? { children: [] });
-  return { ui, $, root, chosen, named, sent, told };
+  const coche = liste => dit(liste.find(item => item.attributes['aria-checked'] === 'true') ?? { textContent: '', children: [] }),
+    eteint = item => item.attributes['aria-disabled'] === 'true';
+  return { ui, page, $, root, pieces, coche, eteint, dit, sent, told };
 }
 
-test('Éclairage: « Lumière » is « Dernière prise » unless the user chooses « Irisée »; with it, « Sources » fades and cannot be used', async t => {
-  const { ui, $, root, chosen, named, sent } = fixture(t);
-  // Nothing saved (a first launch): the essence. The sources are those of the last take: faded with any other light.
-  assert.equal(chosen('room-lighting'), 'Essence');
+test('le fond : l’essence au départ ; les sources ne valent que pour la « Dernière prise », grisées avec leur raison sinon', async t => {
+  const { ui, $, root, pieces, coche, eteint, dit, sent } = fixture(t);
+  assert.equal(coche($('room-lighting').children), 'Essence');
   assert.equal(root.dataset.lighting, 'essence');
-  assert.equal($('room-sources').marks.has('is-faded'), true);
-  assert.deepEqual($('room-lighting').children.map(named), ['Essence', 'Anodisée', 'Irisée', 'Dernière prise']);
+  assert.deepEqual($('room-lighting').children.map(dit), ['Essence', 'Anodisée', 'Irisée', 'Dernière prise']);
+  assert.deepEqual(pieces().light.children.map(dit), ['Plusieurs', 'Une', 'Discret']);
+  assert.ok(pieces().light.children.every(eteint));
+  assert.ok(pieces().light.children[0].dataset.tip.includes('Dernière prise'));
   $('room-lighting').children[3].onclick();
   assert.equal(root.dataset.lighting, 'prise');
-  assert.equal(chosen('room-light'), 'Plusieurs sources');
-  assert.equal($('room-sources').marks.has('is-faded'), false);
-  assert.equal($('room-light').children.some(item => item.disabled), false);
-  // Chosen: on the page at once, the sources faded, out of reach of the pointer and of the keyboard.
+  assert.equal(coche(pieces().light.children), 'Plusieurs');
+  assert.equal(pieces().light.children.some(eteint), false);
+  // Choisi : sur la page tout de suite, les sources grisées, gardées pour le retour.
   $('room-lighting').children[2].onclick();
   assert.equal(root.dataset.lighting, 'irisee');
-  assert.equal(chosen('room-lighting'), 'Irisée');
-  assert.equal($('room-sources').marks.has('is-faded'), true);
-  assert.equal($('room-light').children.every(item => item.disabled), true);
-  assert.equal($('room-light').attributes['aria-disabled'], 'true');
-  assert.equal(chosen('room-light'), 'Plusieurs sources', 'the sources kept, for the way back');
-  // Kept with the other settings of the interface.
+  assert.equal(coche($('room-lighting').children), 'Irisée');
+  assert.ok(pieces().light.children.every(eteint));
+  assert.equal(coche(pieces().light.children), 'Plusieurs');
   assert.equal(ui.dirty(), true);
   await ui.save();
   assert.deepEqual(sent.at(-1), ['preferences', { room: { room: 'salle', lighting: 'irisee', light: 'plusieurs', grain: 'poudre', dose: 70, motion: '24', filters: ['diffusion', 'lumiere'], fond: 2 } }]);
   assert.equal(ui.dirty(), false);
-  // « Rétablir les réglages par défaut »: the essence again.
+  // « Réglages d'origine » : de nouveau l'essence.
   $('room-reset').onclick();
   assert.equal(root.dataset.lighting, 'essence');
-  assert.equal($('room-sources').marks.has('is-faded'), true);
-  // Its save refused (0.6.800: no « Enregistrer », the settings take it back): what was kept.
+  // Un enregistrement refusé (0.6.800) : ce qui était gardé.
   ui.revert();
   assert.equal(root.dataset.lighting, 'irisee');
 });
 
-test('(0.6.800) each choice of the room is told at once; the dose of the grain follows its slider and is told once let go', t => {
-  const { ui, $, root, told } = fixture(t);
+test('(0.6.800) chaque choix est dit tout de suite ; la dose du grain suit sa glissière et n’est dite qu’une fois lâchée', t => {
+  const { ui, $, root, pieces, told } = fixture(t);
   $('room-choices').children[1].onclick();
   const room = root.dataset.room;
   assert.deepEqual(told, [room + ' 70']);
-  // The slider moves: the page follows it, nothing is told yet.
-  for (const dose of ['45', '52', '60']) {
-    $('room-dose').value = dose;
-    $('room-dose').oninput();
+  const { dose, ecrite } = pieces();
+  for (const valeur of ['45', '52', '60']) {
+    dose.value = valeur;
+    dose.oninput();
   }
-  assert.equal($('room-dose-value').textContent, '60 %');
+  assert.equal(ecrite.textContent, '60 %');
   assert.equal(told.length, 1);
   assert.equal(ui.dirty(), true);
-  // Let go: told once, with where it stopped.
-  $('room-dose').onchange();
+  dose.onchange();
   assert.deepEqual(told, [room + ' 70', room + ' 60']);
-  // « Rétablir les réglages par défaut »: a choice as another.
   $('room-reset').onclick();
   assert.equal(told.length, 3);
-  // Read again from the server, or taken back after a refusal: nothing to keep, nothing told.
   ui.revert();
   ui.load({});
   assert.equal(told.length, 3);
 });
 
-test('a choice made on the keyboard keeps the focus, on the button drawn in its place', t => {
-  const { ui, $, root, chosen } = fixture(t);
-  assert.equal(chosen('room-grain'), 'Oui');
-  // The choices are drawn again at each change: the button in hand was replaced, the focus fell on
-  // the page, and the next key started again from the top of the settings.
-  const none = $('room-grain').children[1];
-  assert.equal(none.textContent, 'Non');
-  none.focus();
-  none.onclick();
-  assert.equal(chosen('room-grain'), 'Non');
+test('sans grain, sa dose, son mouvement et ses filtres sont grisés et ne font plus rien ; avec lui, ils reviennent', async t => {
+  const { ui, pieces, coche, eteint, root } = fixture(t);
+  await pieces().grain.onclick();
   assert.equal(root.dataset.grain, 'aucun');
-  assert.notEqual($('room-grain').children[1], none, 'drawn again');
-  assert.equal(page.activeElement, $('room-grain').children[1]);
-  assert.equal(page.activeElement.textContent, 'Non');
-  // (0.6.591) Grain « Non »: Dose, Mouvement and Filtres are greyed and out of reach; « Oui » gives them back.
-  assert.equal($('room-dose').disabled, true);
-  assert.ok($('room-motion').children.every(item => item.disabled));
-  assert.ok($('room-filters').children.every(item => item.disabled));
-  $('room-grain').children[0].onclick();
-  assert.equal($('room-dose').disabled, false);
-  assert.ok($('room-motion').children.every(item => !item.disabled));
-  assert.ok($('room-filters').children.every(item => !item.disabled));
-  // A room, a filter (several may be on): the same.
-  const night = $('room-choices').children[2];
-  night.focus();
-  night.onclick();
-  assert.equal(root.dataset.room, 'nuit');
-  assert.equal(page.activeElement, $('room-choices').children[2]);
-  const centre = $('room-filters').children[2];
-  centre.focus();
-  centre.onclick();
-  assert.equal(page.activeElement, $('room-filters').children[2]);
-  assert.equal(page.activeElement.attributes['aria-pressed'], 'true');
+  assert.equal(pieces().dose.disabled, true);
+  assert.ok(pieces().motion.children.every(eteint));
+  assert.ok(pieces().filters.every(eteint));
+  // Grisé, un filtre ne change rien.
+  pieces().filters[2].onclick();
+  assert.deepEqual(pieces().filters.map(item => item.attributes['aria-pressed']), ['true', 'true', 'false']);
+  await pieces().grain.onclick();
+  assert.equal(pieces().dose.disabled, false);
+  assert.equal(pieces().motion.children.some(eteint), false);
+  assert.equal(coche(pieces().motion.children), '24 i/s');
+  pieces().filters[2].onclick();
+  assert.equal(pieces().filters[2].attributes['aria-pressed'], 'true');
   assert.equal(ui.dirty(), true);
 });
 
-test('the focus elsewhere stays where it is: the dose moved, the defaults put back', t => {
-  const { $, chosen } = fixture(t);
-  const dose = $('room-dose');
-  dose.focus();
-  dose.value = '65';
-  dose.oninput();
-  assert.equal($('room-dose-value').textContent, '65 %');
-  assert.equal(page.activeElement, dose);
-  const reset = $('room-reset');
-  $('room-grain').children[1].onclick();
-  reset.focus();
-  reset.onclick();
-  assert.equal(chosen('room-grain'), 'Oui');
-  assert.equal(page.activeElement, reset);
+test('une vignette choisie au clavier garde le clavier, sur celle redessinée à sa place', t => {
+  const { page, $ } = fixture(t);
+  const nuit = $('room-choices').children[2];
+  nuit.focus();
+  nuit.onclick();
+  assert.notEqual($('room-choices').children[2], nuit);
+  assert.equal(page.activeElement, $('room-choices').children[2]);
 });

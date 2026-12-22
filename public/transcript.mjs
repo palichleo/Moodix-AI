@@ -121,8 +121,7 @@ export function lookNote(records) {
 }
 /**
  * (0.6.943) The result of a creation (`content`) once the model was shown its copy: what its note says of one it has
- * not seen (write nothing of it, end without a word) goes, how to change it later stays (generation-runtime.mjs,
- * takeContent).
+ * not seen (write nothing of it, end without a word) goes, how to change it later stays (take-content.mjs).
  */
 const UNSEEN = / Tu ne l’as pas vue : .*?(?= Pour la changer ensuite|$)/s;
 export function shownResult(content) {

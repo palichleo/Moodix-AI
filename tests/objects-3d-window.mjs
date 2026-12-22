@@ -16,7 +16,11 @@ import {
 } from '../public/montage-model.mjs';
 import { newMontage } from './fixtures/contrats.mjs';
 import { leavingQuestion, takesIn } from '../public/detached-takes.mjs';
-import { setupGenerationUI, takeLine } from '../public/generation-ui.mjs';
+import { cadreDeCreation } from '../public/chat/creations/cadre.mjs';
+import { objetATourner } from '../public/chat/creations/objet.mjs';
+import { formeDe, prisesDuFil } from '../public/chat/creations/prise.mjs';
+import { gestesDesPrises } from '../public/chat/creations/gestes.mjs';
+import { poserPage } from './fixtures/page.mjs';
 
 const C = '33333333-3333-4333-8333-333333333333',
   id = n => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`;
@@ -240,41 +244,67 @@ test('a reply that leaves with an object: « un objet 3D », masculine', () => {
   assert.match(leavingQuestion([result('a', 'object'), result('b', 'image')]), /^Cette réponse a 2 prises : elles /);
 });
 
-test('its card in the chat: its picture, never its GLB; « 3D » where a format is written; opened in its window', () => {
-  assert.deepEqual(takeLine(OBJECT, 0), {
-    number: 'PRISE 9',
-    format: '3D',
-    seconds: '',
-    loras: '',
-    lorasTitle: '',
-    time: takeLine(OBJECT, 0).time,
-  });
-  const container = new Element(),
-    opened = [],
-    routes = [];
-  const ui = setupGenerationUI({
-      api: async route => {
-        routes.push(route);
-        throw Error('nothing is fetched');
-      },
-      node,
-      openOutput: (...args) => opened.push(args),
+test('dans le fil : son image, jamais son GLB ; son nom et son modèle ; un clic l’ouvre en grand', t => {
+  poserPage(t);
+  const opened = [],
+    routes = [],
+    api = async route => {
+      routes.push(route);
+      throw Error('rien ne se lit');
+    },
+    poser = prisesDuFil({
+      api,
+      ouvrir: (...args) => opened.push(args),
+      poserLesGestes: gestesDesPrises({ api, agir: () => assert.fail('aucun geste'), versStudio() {} }),
     }),
-    card = ui.mount(container, { mediaType: 'object', workflowName: 'TRELLIS' });
-  card.image({ record: OBJECT, index: 0 });
-  const images = under(container).filter(item => item.tag === 'img');
+    cadre = cadreDeCreation(formeDe(OBJECT));
+  poser(cadre, OBJECT, 0);
+  const images = cadre.element.querySelectorAll('img');
   assert.deepEqual(
-    images.map(item => item.src),
+    images.map(image => image.src),
     ['/picture/9'],
   );
-  const button = under(container).find(item => item.className === 'generation-original');
-  assert.equal(button.attributes['aria-label'], 'Ouvrir l’objet 3D');
-  button.onclick();
+  assert.equal(cadre.element.getAttribute('aria-label'), 'Prise 9 · Objet 3D');
+  assert.equal(cadre.element.querySelector('.creation-nom').textContent, 'Prise 9TRELLIS');
+  const bouton = cadre.element.querySelector('.creation-image');
+  assert.equal(bouton.getAttribute('aria-label'), 'Voir en grand : Prise 9');
+  bouton.click();
   assert.deepEqual(opened, [[OBJECT, 0]]);
-  assert.ok(under(container).some(item => item.textContent === '3D'));
-  assert.ok(under(container).some(item => item.textContent === 'Objet 3D · TRELLIS'));
-  card.finish({ record: OBJECT });
-  assert.ok(under(container).some(item => item.textContent === 'Objet 3D · TRELLIS'));
+  // Aucun des gestes d'une image ou d'une vidéo : seulement « Ouvrir dans le Studio ».
+  assert.deepEqual(
+    cadre.element.querySelector('.creation-gestes').querySelectorAll('button').map(un => un.getAttribute('aria-label')),
+    ['Ouvrir dans le Studio'],
+  );
   assert.deepEqual(routes, []);
-  card.dispose?.();
+});
+
+test('dans son cadre il se tourne à la main : son fichier n’est lu qu’à ce moment, et le tour n’ouvre rien', async t => {
+  poserPage(t);
+  const lus = [],
+    tours = [],
+    opened = [],
+    cadre = cadreDeCreation(formeDe(OBJECT));
+  cadre.ouvrir.disabled = false;
+  cadre.ouvrir.onclick = () => opened.push('en grand');
+  objetATourner(cadre, OBJECT.outputs[0].originalUrl, {
+    monter: async (_, adresse) => {
+      lus.push(adresse);
+      return { canvas: document.createElement('canvas'), turn: (...pas) => tours.push(pas), close() {} };
+    },
+  });
+  // Un clic sans bouger : rien n'est lu, il s'ouvre en grand.
+  cadre.ouvrir.dire('pointerdown', { clientX: 10, clientY: 10 });
+  cadre.ouvrir.dire('pointermove', { clientX: 11, clientY: 11 });
+  cadre.ouvrir.dire('pointerup');
+  cadre.ouvrir.click();
+  assert.deepEqual([lus, opened], [[], ['en grand']]);
+  cadre.ouvrir.dire('pointerdown', { clientX: 10, clientY: 10 });
+  cadre.ouvrir.dire('pointermove', { clientX: 40, clientY: 10 });
+  await Promise.resolve();
+  cadre.ouvrir.dire('pointermove', { clientX: 50, clientY: 15 });
+  cadre.ouvrir.dire('pointerup');
+  cadre.ouvrir.click();
+  assert.deepEqual(lus, ['/media/9.glb']);
+  assert.deepEqual(tours, [[10, 5]]);
+  assert.deepEqual(opened, ['en grand'], 'le tour n’a rien ouvert');
 });

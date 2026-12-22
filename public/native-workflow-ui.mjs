@@ -1,4 +1,3 @@
-import { setupGenerationRuntime } from './generation-runtime.mjs';
 import { engineOnly, engineText, roomText } from './missing-file.mjs';
 import { licenseBlock, restrictedOf } from './model-licenses.mjs';
 import { licenseSentence, linesOf, sizeText, speedOf } from './models-page.mjs';
@@ -113,7 +112,6 @@ export function setupNativeWorkflows(options) {
       onGoToken = () => {},
     } = options,
     $ = id => document.getElementById(id);
-  const runtime = setupGenerationRuntime(options);
   let families = [];
   const familyOf = name => families.find(item => item.family === name);
   // Several families share a role or a component name with their own meaning (a source video
@@ -1858,8 +1856,8 @@ export function setupNativeWorkflows(options) {
     parentScroll = $('settings-body')?.scrollTop || 0;
     renderEditor();
     // (0.6.682) Opened from the page of its model (« Modifier »): back is to that page.
-    $('native-workflow-back').title = shownName || 'Modèles';
-    $('native-workflow-back').setAttribute('aria-label', 'Revenir à ' + (shownName || 'Modèles'));
+    $('native-workflow-back').title = shownName || 'Création';
+    $('native-workflow-back').setAttribute('aria-label', 'Revenir à ' + (shownName || 'Création'));
     baseline = JSON.stringify(readEditor());
     $('settings-form').hidden = true;
     $('workflow-editor').hidden = false;
@@ -2109,7 +2107,6 @@ export function setupNativeWorkflows(options) {
   };
 
   return {
-    ...runtime,
     refresh,
     updateRunner,
     values,

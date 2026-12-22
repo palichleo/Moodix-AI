@@ -5,7 +5,7 @@ import { runInNewContext } from 'node:vm';
 import { setupSettingsGuard } from '../public/settings-guard.mjs';
 import { setupSettingsAutosave, watchSettingsFields } from '../public/settings-autosave.mjs';
 import { DICTATING } from '../public/dictation.mjs';
-import { HELD_WORDS } from '../public/generation-ui.mjs';
+import { HELD_WORDS } from '../public/creation-mots.mjs';
 import * as sessionCopies from '../public/session-copies.mjs';
 import * as transcript from '../public/transcript.mjs';
 import * as llmLines from '../public/llm-lines.mjs';
@@ -131,7 +131,6 @@ async function settingsUI({
     setTimeout: () => 0,
     crypto: { randomUUID: () => '11111111-1111-4111-8111-111111111111' },
     setupProjectNavigation: () => ({ render() {}, sync() {}, refresh: async () => {}, takesChanged() {} }),
-    setupGenerationUI: () => ({ clear() {}, restore() {}, held() {} }),
     // (0.6.474) The words of the card held, in the Chat as in the Studio.
     HELD_WORDS,
     // The window of the queue of the Studio (work-miniature.mjs): nothing waits here, it shows nothing.
@@ -152,14 +151,6 @@ async function settingsUI({
     takeMark: () => '',
     DONE_MS: 1000,
     setupCompris: () => ({ element: $('compris'), update() {}, state: 'waiting' }),
-    // What the page finds of a creation made while no page followed it (0.6.82): nothing here.
-    setupTakeRecovery: () => ({
-      waiting: () => new Set(),
-      complete: async () => {},
-      rememberTab() {},
-      resumeTab: async () => false,
-      followElsewhere: async () => {},
-    }),
     outputActions: () => () => null,
     // (0.6.906) What the microphone of the bar holds, put by the tiles' own piece (take-tile.mjs).
     put: (parent, elements) => parent.replaceChildren(...elements),
@@ -201,6 +192,11 @@ async function settingsUI({
       lock() {},
     }),
     setupCitedTakes: () => ({ show() {}, forget() {} }),
+    // Les créations du Chat (chat/creations/) : rien de ces essais.
+    prisesDuFil: () => () => {},
+    gestesDesPrises: () => () => {},
+    creationsDuChat: () => ({ suit: () => false, recu: () => false, finir() {} }),
+    retourALOnglet: () => ({ garder() {}, reprendre: async () => false }),
     setupLibrary: () => ({
       show: async () => {},
       refresh: async () => {},
@@ -254,7 +250,7 @@ async function settingsUI({
       };
     },
     setupMaterialLighting() {},
-    dismissSettingsOnOutsideClick() {},
+    setupCoquille: ({ $ }) => ({ montrer: () => $('settings').showModal() }),
     setupTokenControls: () => ({ setValues() {}, values: () => ({ contextSize: 4096, maxOutputTokens: 2048 }) }),
     setupComputeControls: () => ({
       setValues(config) {
@@ -376,24 +372,27 @@ async function settingsUI({
   };
 }
 
-test('the button that stops says what it stops: a generation, the answer of Moodix, a message that waits (0.6.180)', async () => {
+test('the button that stops says what it stops: the queue of the Studio, the answer of Moodix, a message that waits (0.6.180)', async () => {
   // (Audit of 21/11, B4: « Interrompre la réponse » stopped a take of the Bobine too, where the Studio says « Arrêter la génération ».)
-  const ui = await settingsUI();
+  // (22/12) A creation of the card is stopped by the cross of its frame, in the thread: this button stops the answer.
+  const ui = await settingsUI(),
+    studio = { queueHolds: false, queued: 0 };
+  Object.assign(ui.state, { studio: { queueHolds: () => studio.queueHolds, queued: () => studio.queued, proposing: () => false } });
   const says = () => ui.$('cancel').title;
   ui.state.generating = true;
   ui.updateControls();
   assert.equal(says(), 'Interrompre la réponse');
-  // A generation runs on the card: that is what the button stops.
   ui.state.status = { ...ui.state.status, toolJob: { id: 'j', state: 'running' } };
   ui.updateControls();
-  assert.equal(says(), 'Arrêter la génération');
-  ui.state.generating = false;
+  assert.deepEqual([says(), ui.$('cancel').hidden], ['Interrompre la réponse', true]);
+  // The queue of the Studio, that this page conducts: that is what the button stops.
+  studio.queueHolds = true;
   ui.updateControls();
-  assert.equal(says(), 'Arrêter la génération');
-  // The card still held by the last generation, over: nothing of it to stop.
-  ui.state.status.toolJob.blocked = true;
+  assert.deepEqual([says(), ui.$('cancel').hidden], ['Arrêter la génération', false]);
+  studio.queued = 2;
   ui.updateControls();
-  assert.equal(says(), 'Interrompre la réponse');
+  assert.equal(says(), 'Arrêter la génération : la file du Studio se met en pause');
+  Object.assign(studio, { queueHolds: false, queued: 0 });
   // (21/12) The model awaited by the turn of the conversation shown (the registry of turns), not by another one's.
   ui.state.conversationId = 'c1';
   ui.state.turns.set('c2', { waitingForModel: true });
@@ -404,41 +403,25 @@ test('the button that stops says what it stops: a generation, the answer of Mood
   assert.equal(says(), 'Annuler le message en attente');
 });
 
-test('(0.6.474) a generation of another conversation that no work of this page follows is named as the Studio names it, and leads there', async () => {
-  // (Étude du 27/11, défaut 6.) Another tab, in the Chat of a conversation of another project: « 40 % » and a ■ that
-  // stopped that generation, without a word of where it was.
+test('(22/12) a creation of another conversation, or of this one, holds nothing in the box: nothing is said of it there', async () => {
+  // (Étude du 27/11, défaut 6, then: « 40 % » and a ■ that stopped a generation of elsewhere.) The server gives the card
+  // to each in turn: the box is free, the creation says where it is in its own frame.
   const SHOWN = 'a1111111-1111-4111-8111-111111111111',
-    OTHER = 'e5555555-5555-4555-8555-555555555555',
-    NAME = '« Le pêcheur à l’aube »';
+    OTHER = 'e5555555-5555-4555-8555-555555555555';
   const ui = await settingsUI(),
-    line = ui.$('compose-state'),
-    went = [];
-  ui.context.backToWork = work => went.push(work);
+    line = ui.$('compose-state');
   Object.assign(ui.state, { conversationId: SHOWN, historyItems: [{ id: OTHER, title: 'Le pêcheur à l’aube' }] });
+  ui.$('prompt').value = 'Et un chat roux ?';
   ui.state.status = {
     ...ui.state.status,
     toolJob: { id: 'j', state: 'running', fraction: 0.4, conversationId: OTHER, studio: true },
   };
-  ui.updateControls();
-  assert.equal(line.textContent, 'Génération en cours dans ' + NAME);
-  assert.equal(ui.$('cancel').hidden, true, 'nothing of it is stopped from here');
-  assert.deepEqual([ui.$('send').hidden, ui.$('send').disabled], [false, true]);
-  assert.equal(ui.$('send').dataset.tip, `Génération en cours dans ${NAME} : attendez sa fin.`);
-  // The line leads there, its Studio (the Studio makes it): by a click, or by Entrée.
-  assert.equal(line.dataset.tip, 'Aller à ' + NAME);
-  line.onclick({ preventDefault() {}, stopPropagation() {} });
-  line.onkeydown({ key: 'Enter', preventDefault() {}, stopPropagation() {} });
-  line.onkeydown({ key: 'a' });
-  assert.deepEqual(JSON.parse(JSON.stringify(went)), [
-    { conversationId: OTHER, studio: true },
-    { conversationId: OTHER, studio: true },
-  ]);
-  // In its own conversation: its progress and the button that stops it, as before; the line leads nowhere.
-  ui.state.conversationId = OTHER;
-  ui.updateControls();
-  assert.deepEqual([line.textContent, Boolean(ui.$('cancel').hidden), line.dataset.tip], ['40 %', false, undefined]);
-  line.onclick({ preventDefault() {}, stopPropagation() {} });
-  assert.equal(went.length, 2);
+  for (const conversationId of [SHOWN, OTHER]) {
+    ui.state.conversationId = conversationId;
+    ui.updateControls();
+    assert.deepEqual([line.textContent, ui.$('cancel').hidden], ['', true]);
+    assert.deepEqual([ui.$('send').hidden, ui.$('send').disabled, ui.$('send').dataset.tip], [false, false, undefined]);
+  }
 });
 
 test('la carte restée prise : le fil le dit, avec les mots du Studio ; Envoyer grisé dit pourquoi', async () => {
@@ -863,7 +846,6 @@ test('a history save failure leaves the app open and restores the settings contr
   ui.state.messages = [{ role: 'user', content: 'Keep me' }];
   await ui.shutdownApplication();
   assert.equal(ui.state.connected, true);
-  assert.equal(ui.$('settings-close').disabled, false);
   assert.equal(ui.$('settings-open').disabled, false);
   assert.equal(
     ui.calls.some(call => call.route === 'shutdown'),
@@ -872,9 +854,9 @@ test('a history save failure leaves the app open and restores the settings contr
 });
 
 test('(0.6.800) the settings closed with a field still in hand: closed at once, nothing asked, the field kept', async () => {
-  // The cross, a click beside them and Échap all close them the same way (settings-guard.mjs).
+  // The wheel, a tab of the bar and Échap all close them the same way (settings-guard.mjs).
   for (const close of [
-    ui => ui.$('settings-close').onclick(),
+    ui => ui.$('settings-open').onclick(),
     ui => ui.requestSettingsClose(),
     ui => ui.leaveSettings(),
   ]) {
@@ -1062,7 +1044,7 @@ test('(0.6.790) « Un fichier .gguf » asks for the file and adds it at once: no
   assert.equal(ui.$('model-paths').open, false);
   for (const route of ['models/add', 'models/select', 'settings']) assert.equal(asked(route).length, 0, route);
   // (0.6.824) Nothing waits to be kept: the settings close at once, nothing asked, nothing sent.
-  ui.$('settings-close').onclick();
+  ui.$('settings-open').onclick();
   assert.equal(ui.$('settings').open, false);
   await ui.settingsAutosave.flush();
   for (const route of ['models/add', 'models/select', 'settings']) assert.equal(asked(route).length, 0, route);
@@ -1307,7 +1289,7 @@ test('(0.6.824) the page of a LLM keeps its name and its files once its field is
   assert.equal(ui.$('global-instructions').value, 'Unrelated draft');
   assert.deepEqual(ui.kept(), []);
   ui.page.activeElement = ui.$('global-instructions');
-  ui.$('settings-close').onclick();
+  ui.$('settings-open').onclick();
   assert.equal(ui.$('settings').open, false);
   await ui.settingsAutosave.flush();
   assert.deepEqual(ui.kept(), [{ instructions: 'Unrelated draft' }]);
@@ -1444,7 +1426,7 @@ test('removing an active LLM refreshes selectors without losing conversations or
   assert.equal(ui.$('global-instructions').value, 'Keep this draft');
   // (0.6.800) Still in hand, it is kept as the settings close: nothing asked.
   ui.page.activeElement = ui.$('global-instructions');
-  ui.$('settings-close').onclick();
+  ui.$('settings-open').onclick();
   assert.equal(ui.$('settings').open, false);
   await ui.settingsAutosave.flush();
   assert.deepEqual(ui.kept(), [{ instructions: 'Keep this draft' }]);

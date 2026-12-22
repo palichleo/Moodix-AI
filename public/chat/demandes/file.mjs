@@ -37,6 +37,15 @@ export function fileDesDemandes({ racine, montree = () => true, quandChange = ()
       attentes.set(cle, { cle, talkId, demande, bloc });
       suivre();
     },
+    /** La même demande, redessinée à sa place (un de ses réglages a changé). */
+    changer(cle, bloc) {
+      const attente = attentes.get(cle);
+      if (!attente) return;
+      attente.bloc = bloc;
+      if (attente !== dessinee) return;
+      racine.replaceChildren(bloc.element);
+      suivre();
+    },
     /** Répondue, arrêtée, finie. Sans clé : toutes. */
     retirer(cle) {
       if (cle === undefined) attentes.clear();

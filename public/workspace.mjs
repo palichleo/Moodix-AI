@@ -110,31 +110,35 @@ export function setupWorkspace({
     onChange(vue);
   }
 
+  /** Vrai : le serveur l'a gardé. */
   async function faire(route, corps) {
-    if (travail) return;
+    if (travail) return false;
     travail = true;
     dessinerLeMenu();
     try {
       vue = await (await api(route, corps)).json();
       dessinerLaPuce();
       onChange(vue);
+      return true;
     } catch (error) {
       notice(error?.message ?? String(error));
+      return false;
     } finally {
       travail = false;
       if (ouvertIci(menu)) dessinerLeMenu();
     }
   }
 
+  /** Le sélecteur de Windows, puis ce dossier pour le projet montré. Vrai : c'est fait. */
   async function choisirUnDossier() {
     let chemin = '';
     try {
       chemin = (await (await api('files/choose', { kind: 'directory', initialPath: vue?.workspace?.path ?? '' })).json()).path || '';
     } catch (error) {
       notice(error?.message ?? String(error));
-      return;
+      return false;
     }
-    if (chemin) await faire('agent/workspace', { project: getProject(), path: chemin });
+    return Boolean(chemin) && faire('agent/workspace', { project: getProject(), path: chemin });
   }
 
   // ---------- son panneau, contre la puce
@@ -214,6 +218,7 @@ export function setupWorkspace({
     /** Le modèle choisi a changé : la marque du service suit. */
     peindre: () => dessinerLaPuce(),
     vue: () => vue,
+    choisir: choisirUnDossier,
     fermer,
   };
 }

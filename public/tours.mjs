@@ -50,6 +50,11 @@ const quelle = demande => demande?.verifier?.id ?? demande?.requestId ?? demande
 /** Le tour attend la réponse à une question (pas un accord, que chaque état redit) que la page n'a pas montrée. */
 const questionManquee = (tour, montree) =>
   tour?.etat === 'attente' && Boolean(tour.attente) && !attendVotreAccord(tour) && quelle(tour.attente) !== montree;
+/** Ce que le serveur dit d'une création, sous elle. */
+function sousLaCreation(view, note) {
+  view.note.textContent = note ?? '';
+  if (note) view.placer(view.note);
+}
 /** Une question sur vos prises, posée tant que le tour attend sa réponse ; après, elle se retire sans un mot. */
 function questionSurVosPrises({ api, ui }) {
   let fin = null,
@@ -93,17 +98,14 @@ function suivreLePlan(ui, { id, talkId, etat, tour }) {
   ui.plan?.({ tourId: id, talkId, taches: FINIS.includes(etat) ? null : tour?.taches });
 }
 
-/** Une étape de l'application elle-même pour un personnage (son image, puis le remplacement), pas une création du modèle. */
-const etapeDuPersonnage = request => Boolean(request?.requestId) && (request.purpose === 'character' || Boolean(request.scene));
-
 /**
- * L'image d'un personnage vérifiée dans le Studio, puis le verdict donné au tour. Ce qui l'arrête (le tour qui passe
+ * L'image d'un personnage vérifiée, puis le verdict donné au tour. Ce qui l'arrête (le tour qui passe
  * à autre chose, un autre onglet ayant répondu ; l'arrêt) la retire sans un mot. Rend de quoi l'arrêter.
  */
-function verifier({ api, ui, id, talkId, record, signal }) {
+function verifier({ api, ui, id, talkId, record, signal, fromStudio }) {
   const fin = new AbortController();
   void ui
-    .verifierPersonnage({ record, talkId, signal: AbortSignal.any([signal, fin.signal]) })
+    .verifierPersonnage({ record, talkId, fromStudio, signal: AbortSignal.any([signal, fin.signal]) })
     .then(dit => api(`tours/${id}/reponse`, { personnage: dit }))
     .catch(() => {});
   return fin;
@@ -137,9 +139,8 @@ export async function tourParLeServeur(t) {
     complete = false,
     reasked = false,
     id = null,
-    // The words Moodix wrote with its call (the Studio says them over its proposal), and the line a creation left.
+    // The words Moodix wrote with its call (the Studio says them over its proposal).
     motsDeLAppel = '',
-    noteDeCreation = null,
     // L'image d'un personnage en cours de vérification (de quoi la retirer), et la dernière prise faite ici.
     verification = null,
     dernierePrise = null,
@@ -168,9 +169,16 @@ export async function tourParLeServeur(t) {
     lastRender = performance.now();
     poser();
   }
+  // Le tour fini : une demande qui attendait encore s'en va ; une création laissée à la file se fait sans lui.
+  const quitter = new AbortController();
   // Ce qui arrive avant que le tour ne soit connu (sa réponse) est gardé, puis lu dans l'ordre.
   let fini;
-  const termine = new Promise(resolve => (fini = resolve));
+  const termine = new Promise(resolve => {
+    fini = lu => {
+      resolve(lu);
+      quitter.abort();
+    };
+  });
   let traiter = evenement => vus.push(evenement);
   // Les étapes du tour, telles que chaque état les dit, et ce qu'une commande écrit : montrés dès qu'ils arrivent, sans
   // attendre leur tour dans la file. Une question ou une création y retient les événements suivants jusqu'à sa réponse,
@@ -235,6 +243,7 @@ export async function tourParLeServeur(t) {
   const nouvelleVue = () => {
     modeleRevenu();
     penseeFinie();
+    ui.creationsFinies(view);
     view = ui.assistantMessage(view);
     output = reasoning = finishReason = '';
     leaked = false;
@@ -351,9 +360,8 @@ export async function tourParLeServeur(t) {
         ui.messageDuSousAgent?.({ view, talkId, evenement });
         return;
       case 'suite':
-        // After a creation, the line its card left (what its routing says, a model that does not see images).
-        view.note.textContent = noteDeCreation ?? evenement.note;
-        noteDeCreation = null;
+        // Sous la création : ce que Moodix y a adapté, ou ce qui a manqué après elle.
+        sousLaCreation(view, evenement.note);
         nouvelleVue();
         return;
       case 'plan':
@@ -363,30 +371,24 @@ export async function tourParLeServeur(t) {
         return;
       case 'proposition': {
         demandee = quelle(evenement.demande);
-        if (etapeDuPersonnage(evenement.demande)) {
-          const fait = await ui.etape({ view, request: evenement.demande, tourId: id, talkId, signal, words: motsDeLAppel });
-          if (fait?.record) dernierePrise = fait.record;
-          poser();
-          return;
-        }
-        const fait = await ui.creation({
+        const faite = ui.creation({
           view,
           request: evenement.demande,
           tourId: id,
           talkId,
           signal,
+          quitter: quitter.signal,
           fromStudio: t.fromStudio,
           words: motsDeLAppel,
         });
-        noteDeCreation = fait.note ?? null;
-        if (noteDeCreation !== null) view.note.textContent = noteDeCreation;
+        dernierePrise = (await Promise.race([faite, termine]))?.record ?? dernierePrise;
         poser();
         return;
       }
       case 'verifier-personnage': {
         const fiche = evenement.fiche;
         demandee = fiche?.id;
-        verification = verifier({ api, ui, id, talkId, signal, record: dernierePrise?.id === fiche?.id ? dernierePrise : fiche });
+        verification = verifier({ api, ui, id, talkId, signal, fromStudio: t.fromStudio, record: dernierePrise?.id === fiche?.id ? dernierePrise : fiche });
         return;
       }
       case 'refusee':
@@ -429,10 +431,9 @@ export async function tourParLeServeur(t) {
         copies,
         ...(t.screen ? { screen: t.screen } : {}),
         ...(t.lookedBefore ? { lookedBefore: t.lookedBefore } : {}),
-        ...(t.fromStudio ? { inStudio: true } : {}),
+        ...(t.fromStudio ? { inStudio: true, studio: t.studio ?? [] } : {}),
         thinking: thinkingLevel(t.thinking),
         instructions: t.instructions ?? '',
-        studio: t.studio ?? [],
         ...(Number.isInteger(t.revision) ? { revision: t.revision } : {}),
         ...(t.regenerer ? { regenerer: true } : {}),
       })
@@ -467,6 +468,8 @@ export async function tourParLeServeur(t) {
     throw error;
   } finally {
     clos = true;
+    quitter.abort();
+    ui.creationsFinies(view);
     signal.removeEventListener('abort', stop);
     modeleRevenu();
     verification?.abort();
@@ -552,8 +555,8 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
   suivreLePlan(ui, { id, talkId: conversationId, etat: tour.etat, tour });
   render();
   if (tour.etat === 'contexte' && ui.modeleSeCharge?.()) modeleAttendu();
+  const quitterLeTour = new AbortController();
   let verification = null,
-    dernierePrise = null,
     demandee,
     finie = tour;
   const question = questionSurVosPrises({ api, ui });
@@ -573,20 +576,23 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
         ui,
         id,
         talkId: conversationId,
-        signal: new AbortController().signal,
-        record: dernierePrise?.id === fiche.id ? dernierePrise : fiche,
+        signal: quitterLeTour.signal,
+        fromStudio: false,
+        record: fiche,
       });
       return;
     }
-    // A step of the application for a character (its image, the replacement): as the page that sent it shows it.
-    if (etapeDuPersonnage(request)) {
-      const fait = await ui.etape({ view, request, tourId: id, talkId: conversationId, signal: new AbortController().signal });
-      if (fait?.record) dernierePrise = fait.record;
-      return;
-    }
-    // A proposal that waits for « Générer » (the page reloaded, the server relaunched): shown and decided here.
+    // Une création proposée attend « Créer » (la page rechargée, le serveur relancé) : montrée et décidée ici.
     if (request?.requestId && !request.kind && !request.missing) {
-      await ui.creation({ view, request, tourId: id, talkId: conversationId, signal: new AbortController().signal, fromStudio: false });
+      await ui.creation({
+        view,
+        request,
+        tourId: id,
+        talkId: conversationId,
+        signal: signal ?? new AbortController().signal,
+        quitter: quitterLeTour.signal,
+        fromStudio: false,
+      });
       return;
     }
     if (request?.kind !== 'remarks' && request?.kind !== 'choice') return;
@@ -622,8 +628,9 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
       case 'suite':
         render();
         modeleRevenu();
-        view.note.textContent = evenement.note;
+        sousLaCreation(view, evenement.note);
         penseeFinie();
+        ui.creationsFinies(view);
         view = ui.assistantMessage(view);
         output = reasoning = '';
         return;
@@ -710,6 +717,8 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
     await termine;
   } finally {
     clos = true;
+    quitterLeTour.abort();
+    ui.creationsFinies(view);
     signal?.removeEventListener('abort', stop);
     quitter?.removeEventListener('abort', lacher);
     modeleRevenu();

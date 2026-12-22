@@ -8,7 +8,8 @@ import * as transcript from '../public/transcript.mjs';
 
 test('a failed description save keeps the composer intact and never sends a chat request', async () => {
   const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8'),
-    state = { config: { enginePath: 'engine', modelPath: 'model' } },
+    // Moodix n'y demande rien : aucune création proposée qu'un « vas-y » ferait partir.
+    state = { config: { enginePath: 'engine', modelPath: 'model' }, demandes: { enCours: () => null } },
     prompt = { value: 'Keep my message' },
     send = { disabled: false };
   let calls = 0,
@@ -18,7 +19,6 @@ test('a failed description save keeps the composer intact and never sends a chat
     ...chatVideos,
     ...transcript,
     turnActions() {},
-    generationUI: { mount: () => ({ progress() {}, image() {}, finish() {}, fail() {} }) },
     state,
     $: id => (id === 'send' ? send : prompt),
     assetsUI: { flush: async () => false },

@@ -208,12 +208,6 @@
 #cancel:not([hidden]) + #send {
   margin-left: 0;
 }
-.compose-state.is-link {
-  cursor: pointer;
-}
-.compose-state.is-link:is(:hover, :focus-visible) {
-  color: var(--ivoire);
-}
 
 /* Le contexte : un rond ; son nombre à partir de 90 %. */
 .context-meter {

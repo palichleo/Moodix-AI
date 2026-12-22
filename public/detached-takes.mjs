@@ -1,6 +1,96 @@
-import { askedOf, openCalls, recoveredContent, takesOf, withResult } from './take-recovery.mjs';
-import { closedCalls } from './transcript.mjs';
+import { INTERRUPTED, interrupted, seriesContent } from './image-series.mjs';
+import { takeContent } from './take-content.mjs';
+import { STUDIO_LINE, closedCalls, isCreation } from './transcript.mjs';
 import { layoutSaid } from './layout-boxes.mjs';
+
+const studioLine = message =>
+  message?.role === 'user' && message.internal === true && typeof message.content === 'string' && STUDIO_LINE.test(message.content);
+
+/** How many takes a call asks for: the images of its `series` and its first one; one otherwise. */
+export function askedOf(call) {
+  try {
+    const args = JSON.parse(call?.function?.arguments ?? '');
+    return call.function.name === 'create_image' && Array.isArray(args?.series) && args.series.length
+      ? args.series.length + 1
+      : 1;
+  } catch {
+    return 1;
+  }
+}
+
+/**
+ * The creations of a conversation whose result does not say what they made: a call left without one
+ * (closedCalls gives it « unanswered »), or a series kept between two of its images. Each:
+ * { index, result, call, asked, made, studio } — where the call is, where its result is (-1: none),
+ * how many takes it asks, the takes its result already names, whether the Studio made it.
+ */
+export function openCalls(messages = []) {
+  const open = [];
+  for (const [index, message] of messages.entries()) {
+    if (message?.role !== 'assistant' || !Array.isArray(message.tool_calls)) continue;
+    const call = message.tool_calls.find(isCreation);
+    if (typeof call?.id !== 'string' || !call.id) continue;
+    let result = -1;
+    for (let next = index + 1; messages[next]?.role === 'tool'; next++) if (messages[next].tool_call_id === call.id) result = next;
+    let data = null;
+    try {
+      if (result >= 0) data = JSON.parse(messages[result].content);
+    } catch {}
+    const asked = askedOf(call),
+      unanswered = result < 0 || (data?.status === 'cancelled' && data.unanswered === true),
+      between = asked > 1 && Array.isArray(data?.images) && INTERRUPTED.test(String(data.message ?? ''));
+    if (!unanswered && !between) continue;
+    open.push({
+      index,
+      result,
+      call,
+      asked,
+      made: between ? data.images.map(image => image?.run_id).filter(id => typeof id === 'string') : [],
+      studio: studioLine(messages[index - 1]),
+    });
+  }
+  return open;
+}
+
+/** The takes of a call among those of its conversation (`runs`, as /api/gallery lists them), the oldest first. */
+export const takesOf = (runs, callId) =>
+  (runs ?? [])
+    .filter(run => run?.callId === callId)
+    .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+
+/**
+ * The result of an open call once its takes are known (`records`, the oldest first), as its
+ * turn would have given it: nothing was shown to the model, which did not see them.
+ */
+export function recoveredContent(open, records) {
+  if (open.asked > 1)
+    return seriesContent(
+      records.map(record => takeContent(record, { request: { call: open.call } })),
+      open.asked,
+      records.length < open.asked ? { stopped: interrupted(records.length, open.asked) } : {},
+    );
+  return takeContent(records.at(-1), { request: { call: open.call }, studio: open.studio });
+}
+
+/** Where the call `callId` is in `messages`, and its result (-1: none). */
+function placeOf(messages, callId) {
+  const at = messages.findIndex(message => message?.role === 'assistant' && message.tool_calls?.some(call => call?.id === callId));
+  let result = -1;
+  if (at >= 0) for (let next = at + 1; messages[next]?.role === 'tool'; next++) if (messages[next].tool_call_id === callId) result = next;
+  return { at, result };
+}
+
+/** `messages` with `content` as the result of the call `callId` (null when the call is not there). */
+export function withResult(messages, callId, content) {
+  const list = [...messages],
+    { at, result } = placeOf(list, callId);
+  if (at < 0) return null;
+  const answer = { role: 'tool', tool_call_id: callId, content };
+  if (result >= 0) list[result] = answer;
+  else list.splice(at + 1, 0, answer);
+  return list;
+}
+
 
 /**
  * The takes a conversation no longer shows (0.6.99). An exchange taken back (« Régénérer »,
@@ -39,7 +129,7 @@ function namedTakes(messages) {
  * every take of that call the oldest first, `detached` how many of them nothing names. Left out:
  * takes without the identifier of their call (made before 0.6.82); those of tools/action (« action… »:
  * made by hand in the Studio, which writes its own line, or images of a character let go on purpose);
- * those of a call still open, which take-recovery.mjs completes.
+ * those of a call still open, which the Chat shows by itself (chat/creations/relire.mjs).
  */
 export function detachedTakes(messages = [], runs = []) {
   const named = namedTakes(messages),

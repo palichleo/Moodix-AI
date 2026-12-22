@@ -45,6 +45,8 @@ class Fake {
   }
 }
 const node = (tag, className, text) => new Fake(tag, className, text);
+// (L’icône d’un bouton est faite par composants/noeud.mjs, qui parle à la page.)
+globalThis.document ??= { createElementNS: (_, tag) => new Fake(tag) };
 const under = root => [root, ...root.children.flatMap(child => under(child))];
 const find = (root, name) => under(root).filter(item => String(item.className).split(' ').includes(name));
 const settle = () => new Promise(done => setImmediate(done));

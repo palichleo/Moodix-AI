@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { setupInterfaceSettings } from '../public/interface-settings.mjs';
+import { setupInterfaceSettings } from '../public/parametres/interface.mjs';
+import { fausseLaPage } from './faux/page.mjs';
 import { WATERMARKS, WATERMARK_DEFAULT, watermarkSetting } from '../public/watermark.mjs';
 
 // (0.6.187) The watermark of the videos that go out of Moodix (claude_design/maquettes/watermark-maquette.md),
-// set in Paramètres › Interface only, L'Éclipse by default (decision of 21/11).
+// set in Paramètres › Création only, L'Éclipse by default (decision of 21/11).
 
 test('the watermark: three choices, L’Éclipse when none is kept or what is kept cannot be read', () => {
   assert.deepEqual(WATERMARKS, ['aucun', 'eclipse', 'eclipse-nom']);
@@ -12,44 +13,15 @@ test('the watermark: three choices, L’Éclipse when none is kept or what is ke
   assert.deepEqual([undefined, null, '', 'logo', 'aucun', 'eclipse-nom'].map(watermarkSetting), ['eclipse', 'eclipse', 'eclipse', 'eclipse', 'aucun', 'eclipse-nom']);
 });
 
-class Element {
-  constructor(tag = 'div', className = '', text = '') {
-    Object.assign(this, { tag, className, textContent: text, children: [], attributes: {}, dataset: {}, style: {}, value: '' });
-    const marks = new Set();
-    this.classList = { toggle: (name, on) => (on ? marks.add(name) : marks.delete(name)) };
-  }
-  append(...items) {
-    this.children.push(...items);
-  }
-  replaceChildren(...items) {
-    this.children = items;
-  }
-  setAttribute(name, value) {
-    this.attributes[name] = String(value);
-  }
-  focus() {
-    globalThis.document.activeElement = this;
-  }
-}
-
 function settings(t) {
-  const previous = globalThis.document,
-    nodes = new Map(),
-    $ = id => {
-      if (!nodes.has(id)) nodes.set(id, new Element('div', id));
-      return nodes.get(id);
-    };
-  globalThis.document = { activeElement: null };
-  t.after(() => {
-    globalThis.document = previous;
-  });
+  const { $, node } = fausseLaPage(t);
   const sent = [],
     // (0.6.800) Each choice made is told at once: the settings keep it then (app.js, the part « room »).
     told = [],
     ui = setupInterfaceSettings({
       onChange: () => told.push(mark()),
       $,
-      node: (...args) => new Element(...args),
+      node,
       api: async (route, body) => (sent.push([route, body]), Response.json({ preferences: body ?? {} })),
       root: { dataset: {}, style: { setProperty() {} } },
     });

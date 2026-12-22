@@ -477,7 +477,7 @@ export function layoutCall(call) {
 }
 
 /**
- * (0.6.477, N11) A take as the chat model is told of it (generation-runtime.mjs, takeContent): its prompt and that of
+ * (0.6.477, N11) A take as the chat model is told of it (take-content.mjs): its prompt and that of
  * what the user changed on its proposal (`user_overrides`) by their caption. Any other take as it is.
  */
 export function layoutRecord(record) {

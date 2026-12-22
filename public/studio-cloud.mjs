@@ -10,7 +10,7 @@ import { FORMATS } from './formats.mjs';
  * - le garde-fou : une image qu'il ne prend pas, dans une case, grise « Créer » et propose un modèle qui la prend ;
  * - une création à la fois, un accord chacune : pas de « − 1 + » ;
  * - la demande qui part : son nom, son prompt, ses images, sa durée, son format, rien d'autre (la fenêtre
- *   d'accord, generation-runtime.mjs, dit ensuite son prix, et rien ne part sans son clic).
+ *   d'accord, prix.mjs, dit ensuite son prix, et rien ne part sans son clic).
  */
 
 /** Un montant comme le serveur l'écrit (lib/cloud/ledger.mjs, `dollars`) : « 0,38 $ ». */

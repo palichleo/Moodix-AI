@@ -1,6 +1,6 @@
 Put LoRA files here (.safetensors), optionally in subfolders.
-Add them with "Ajouter" in the LoRA part of a model's page (Paramètres > Modèles), then set their strength
+Add them with "Ajouter" in the LoRA part of a model's page (Paramètres > Création), then set their strength
 and when they are on. Only LoRAs made for that model can be used.
-This folder has the same name as in ComfyUI: Paramètres > Modèles > "Dossier des modèles"
+This folder has the same name as in ComfyUI: Paramètres > Création > "Dossier des modèles"
 can point to ComfyUI's own models folder instead, and both are read the same way.
 Weights are local only and ignored by Git.

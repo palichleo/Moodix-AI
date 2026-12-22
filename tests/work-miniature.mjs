@@ -122,7 +122,8 @@ function shownPage({ studio = {}, elements = {}, page = { body: { dataset: {} } 
       proposing: () => held.waiting,
       heldFor: () => (held.waiting ? WORK.conversationId : null),
       holds: () => held.waiting,
-      watch: () => watched.push(structuredClone(state.work?.take ?? null)),
+      // (Le Studio suit la prise de la réponse : la seule que les tours gardent ici.)
+      watch: () => watched.push(structuredClone([...(state.turns?.values() ?? [])].find(turn => turn.take)?.take ?? null)),
       ...studio,
     },
   };
@@ -168,37 +169,52 @@ test('(21/12, décision 14) a work of a conversation, without a queue, never sho
   );
 });
 
-test('the page keeps the take of the Chat being made for the Studio of its conversation, not one of the Studio (0.6.96)', () => {
+test('(21/12) the take of the Chat being made is kept in the turn of its conversation, for its Studio; never in another one (0.6.96)', () => {
   const { state, watched, chatTake } = shownPage();
+  const other = 'b2222222-2222-4222-8222-222222222222',
+    here = { waitingForModel: false },
+    there = { waitingForModel: false };
   const asked = { requestId: 'r1', workflowName: 'Krea 2', plan: { prompt: 'un phare' } };
-  // No work: nothing to keep.
-  chatTake({ type: 'start', request: asked });
+  // No answer anywhere: nothing to keep.
+  chatTake({ type: 'start', request: asked, conversationId: other });
   assert.deepEqual(watched, []);
-  // (21/12) A creation of the page (a take made again): its work keeps it. An answer is no work of the page any more.
-  state.work = { ...WORK, kind: 'again' };
-  chatTake({ type: 'start', request: asked });
-  assert.equal(state.work.take.request, asked);
-  assert.equal(state.work.take.running, false, 'not begun: a card may wait for the user');
-  chatTake({ type: 'progress', request: asked, text: 'Génération · 2/8', fraction: 0.25, preview: '/p/2', time: { ms: 3000, running: true } });
-  chatTake({ type: 'progress', request: asked, text: '', fraction: null, preview: null, time: null });
+  state.turns = new Map([
+    [WORK.conversationId, here],
+    [other, there],
+  ]);
+  // Its event says its conversation (chat/creations/creations.mjs): its turn keeps it, the other turn nothing.
+  const dire = event => chatTake({ request: asked, conversationId: other, ...event });
+  dire({ type: 'start' });
+  assert.equal(there.take.request, asked);
+  assert.equal(there.take.running, false, 'not begun: a card may wait for the user');
+  dire({ type: 'progress', text: 'Génération · 2/8', fraction: 0.25, preview: '/p/2', time: { ms: 3000, running: true } });
+  dire({ type: 'progress', text: '', fraction: null, preview: null, time: null });
   assert.deepEqual(
-    [state.work.take.running, state.work.take.label, state.work.take.fraction, state.work.take.preview, state.work.take.time?.ms],
-    [true, 'Génération · 2/8', 0.25, '/p/2', 3000],
+    [there.take.running, there.take.label, there.take.fraction, there.take.preview, there.take.time?.ms, here.take],
+    [true, 'Génération · 2/8', 0.25, '/p/2', 3000, undefined],
     'what is not said again stays as it was (its time from its go too, 0.6.93)',
   );
-  // Its picture, its card's count each second, and the progress of another card, change nothing.
-  chatTake({ type: 'image', request: asked, record: { id: 'x' }, index: 0 });
-  chatTake({ type: 'time', request: asked, text: '4 s' });
-  chatTake({ type: 'progress', request: { requestId: 'other' }, text: 'Génération · 7/8', fraction: 0.9 });
-  assert.equal(state.work.take.label, 'Génération · 2/8');
+  // Anything else it says, and the progress of another request, change nothing.
+  dire({ type: 'image', record: { id: 'x' }, index: 0 });
+  dire({ type: 'time', text: '4 s' });
+  dire({ type: 'progress', request: { requestId: 'other' }, text: 'Génération · 7/8', fraction: 0.9 });
+  assert.equal(there.take.label, 'Génération · 2/8');
   const record = { id: 'run', outputs: [{ take: 4 }] };
-  chatTake({ type: 'done', request: asked, record, failed: false, error: '' });
+  dire({ type: 'done', record });
   // (Made in the page's realm: read field by field.)
-  const ended = () => [state.work.take.running, state.work.take.ended?.type, state.work.take.ended?.record, state.work.take.ended?.message];
+  const ended = () => [there.take.running, there.take.ended?.type, there.take.ended?.record, there.take.ended?.message];
   assert.deepEqual(ended(), [false, 'done', record, '']);
-  chatTake({ type: 'start', request: { requestId: 'r2' } });
-  chatTake({ type: 'failed', request: state.work.take.request, message: 'La mémoire a manqué.' });
+  chatTake({ type: 'start', request: { requestId: 'r2' }, conversationId: other });
+  chatTake({ type: 'failed', request: there.take.request, conversationId: other, message: 'La mémoire a manqué.' });
   assert.deepEqual(ended(), [false, 'failed', null, 'La mémoire a manqué.']);
+  dire({ type: 'start' });
+  dire({ type: 'stopped' });
+  assert.deepEqual(ended(), [false, 'stopped', null, '']);
+  // An event that says no conversation, or one where nothing answers: nothing kept.
+  const count = watched.length;
+  chatTake({ type: 'start', request: { requestId: 'r3' } });
+  chatTake({ type: 'start', request: { requestId: 'r4' }, conversationId: 'c-sans-tour' });
+  assert.deepEqual([here.take, there.take.request, watched.length], [undefined, asked, count]);
   // The Studio heard each step (it follows the take from it).
   assert.deepEqual(
     watched.map(take => [take.running, take.label, take.ended?.type ?? null]),
@@ -209,35 +225,10 @@ test('the page keeps the take of the Chat being made for the Studio of its conve
       [false, 'Génération · 2/8', 'done'],
       [false, '', null],
       [false, '', 'failed'],
+      [false, '', null],
+      [false, '', 'stopped'],
     ],
   );
-  // A creation of the Studio (its card compact) is followed by the Studio itself: nothing kept.
-  const before = state.work.take;
-  chatTake({ type: 'start', compact: true, request: { requestId: 'studio' } });
-  chatTake({ type: 'progress', compact: true, request: { requestId: 'studio' }, text: 'Génération · 1/8', fraction: 0.1 });
-  assert.equal(state.work.take, before);
-  assert.equal(watched.length, 6);
-});
-
-test('(21/12) the take of an answer is kept in the turn of its conversation (the registry of turns), not in another one', () => {
-  const { state, watched, chatTake } = shownPage();
-  const other = 'b2222222-2222-4222-8222-222222222222',
-    here = { waitingForModel: false },
-    there = { waitingForModel: false };
-  state.turns = new Map([
-    [WORK.conversationId, here],
-    [other, there],
-  ]);
-  const asked = { requestId: 'r1', workflowName: 'Krea 2' };
-  // Its card says its conversation (generation-ui.mjs, mount): its turn keeps it, the other turn nothing.
-  chatTake({ type: 'start', request: asked, conversationId: other });
-  chatTake({ type: 'progress', request: asked, conversationId: other, text: 'Génération · 3/8', fraction: 0.375 });
-  assert.deepEqual([there.take?.running, there.take?.label, here.take], [true, 'Génération · 3/8', undefined]);
-  // A card that says no conversation, or one where nothing answers: nothing kept.
-  chatTake({ type: 'start', request: { requestId: 'r2' } });
-  chatTake({ type: 'start', request: { requestId: 'r3' }, conversationId: 'c-sans-tour' });
-  assert.deepEqual([here.take, there.take.request], [undefined, asked]);
-  assert.equal(watched.length, 2);
 });
 
 // (0.6.478) The queue of the Studio, as studio.mjs (queueView) gives it: a part per conversation.

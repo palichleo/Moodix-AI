@@ -77,7 +77,7 @@ export function createQueue({ storage = null, tab = '' } = {}) {
   }
   /**
    * What this very tab kept before it was reloaded: paused, all of it. The take being made then is followed again
-   * by the page (take-recovery.mjs): of its tries, those it had not begun wait (B1: they were lost without a word),
+   * by the page: of its tries, those it had not begun wait (B1: they were lost without a word),
    * `later` (its first try made: the next one draws a seed of its own, as in a series).
    */
   function restore() {

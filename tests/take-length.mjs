@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import { clipSeconds, takeSeconds } from '../public/take-length.mjs';
-import { clipSeconds as onCards } from '../public/generation-ui.mjs';
+import { formeDe } from '../public/chat/creations/prise.mjs';
 import { takeSeconds as inMontage } from '../public/montage-model.mjs';
 
 // (0.6.141) His report of 20/11: « j'ai une vidéo de 15 secondes environ, et montage ne voit que 10
@@ -29,15 +29,16 @@ test('a clip continued is as long as its file: the clip it continues, then what 
 });
 
 test('every screen reads the length of a take in the same place (0.6.141)', async () => {
-  // The cards and the Montage hand on what take-length.mjs says (the Montage to the thousandth).
-  assert.equal(onCards, clipSeconds);
+  // The frames of the thread and the Montage hand on what take-length.mjs says (the Montage to the thousandth).
+  assert.equal(formeDe({ mediaType: 'video', parameters: continued }).secondes, 353 / 24);
   assert.equal(inMontage({ parameters: continued }), 14.708);
   assert.equal(inMontage({ parameters: { frames: 81, fps: 16 } }), 5.063);
   assert.equal(inMontage({ mediaType: 'image', parameters: {} }), null);
   // None counts frames by a rate for itself any more: the next screen to say a length asks here.
   const folder = new URL('../public/', import.meta.url);
   const own = [];
-  for (const name of (await readdir(folder)).filter(name => /\.(mjs|js)$/.test(name) && name !== 'take-length.mjs')) {
+  // (Its folders too: the Chat draws its takes from chat/.)
+  for (const name of (await readdir(folder, { recursive: true })).map(name => name.replaceAll('\\', '/')).filter(name => /\.(mjs|js)$/.test(name) && name !== 'take-length.mjs')) {
     const text = await readFile(new URL(name, folder), 'utf8');
     text.split('\n').forEach((line, at) => {
       if (/frames\s*\/\s*[\w.]*fps\b/.test(line)) own.push(`${name}:${at + 1}`);

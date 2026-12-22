@@ -447,6 +447,7 @@ test('le fil du tour principal annonce ses sous-agents et leurs messages ; une v
       scrollToBottom() {},
       accord() {},
       plan() {},
+      creationsFinies() {},
       sousAgent: ({ talkId, evenement }) => vus.push(['ligne', talkId, evenement.nom]),
       messageDuSousAgent: ({ talkId, evenement }) => vus.push(['message', talkId, evenement.texte]),
     },

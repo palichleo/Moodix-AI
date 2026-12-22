@@ -82,3 +82,13 @@
   transition: opacity 0.45s;
   pointer-events: none;
 }
+.pourcentage.part {
+  opacity: 0;
+}
+/* Dans une vignette, un plan de film. */
+.pourcentage.petit {
+  bottom: 7px;
+  height: 21px;
+  padding: 0 7px;
+  font-size: 11px;
+}

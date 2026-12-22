@@ -17,13 +17,13 @@ const lignes = zone => [...zone.querySelector('.demande-objet').children].map(li
 const dit = (zone, classe) => zone.querySelector('.' + classe)?.textContent ?? '';
 
 /** Le bout du fil, sa file, et ce qui part au serveur. */
-function monter(t, { repondre, montree, notice } = {}) {
+function monter(t, { repondre, montree, notice, choisirUnDossier } = {}) {
   const page = poserPage(t),
     racine = document.createElement('div'),
     envoyes = [];
   page.corps.append(racine);
   const file = fileDesDemandes({ racine, montree }),
-    accords = demandesDAccord({ file, repondre: repondre ?? (async (...reponse) => envoyes.push(reponse)), notice });
+    accords = demandesDAccord({ file, repondre: repondre ?? (async (...reponse) => envoyes.push(reponse)), choisirUnDossier, notice });
   return { racine, file, accords, envoyes };
 }
 
@@ -43,6 +43,9 @@ test('chaque demande dit ce qu’il veut faire, sur quoi, et pourquoi il le dema
   assert.equal(titreDe(lire), 'Autoriser la lecture de ce fichier ?');
 
   // Sans Workspace : une seule demande, qui vaut pour tout le projet.
+  // Une commande que le serveur voit effacer des fichiers.
+  assert.equal(phraseDe({ ...COMMANDE, detail: 'rm -rf dist', supprime: true }), 'Peut effacer des fichiers.');
+  assert.equal(phraseDe({ ...COMMANDE, detail: 'npm ci\nrm -rf dist', supprime: true }), 'Peuvent effacer des fichiers.');
   const partout = { ...DEHORS, lieu: 'partout', raison: 'sans-workspace', toujours: null, unique: true };
   assert.equal(titreDe(partout), 'Autoriser l’écriture sur tout l’ordinateur ?');
   assert.equal(titreDe({ ...partout, genre: 'lecture' }), 'Autoriser la lecture sur tout l’ordinateur ?');
@@ -133,6 +136,22 @@ test('une réponse que le serveur refuse est dite, et la demande se laisse press
   accords.retirer('t1');
   accords.montrer({ tourId: 't3', talkId: 'c1', demande: { kind: 'remarks' } });
   assert.equal(racine.hidden, true);
+});
+
+test('sans Workspace : choisir un dossier au lieu d’autoriser, puis la demande se juge de nouveau', async t => {
+  let choisi = false;
+  const { racine, accords, envoyes } = monter(t, { choisirUnDossier: async () => choisi });
+  accords.montrer({ tourId: 't1', talkId: 'c1', demande: { ...DEHORS, lieu: 'partout', raison: 'sans-workspace', toujours: null, unique: true } });
+  assert.deepEqual(mots(racine), ['Autoriser', 'Refuser', 'Choisir un dossier à la place']);
+  // Le sélecteur refermé sans choix : rien ne part, tout se presse encore.
+  leBouton(racine, 'Choisir un dossier à la place').click();
+  await attendre(0);
+  assert.deepEqual(envoyes, []);
+  assert.ok(racine.querySelectorAll('.bouton').every(bouton => !bouton.disabled));
+  choisi = true;
+  leBouton(racine, 'Choisir un dossier à la place').click();
+  await attendre(0);
+  assert.deepEqual(envoyes, [['t1', 'q2', 'revoir']]);
 });
 
 test('« Continuer ? » : combien de fois il a répondu, Continuer, Arrêter', async t => {
@@ -277,12 +296,12 @@ test('ce qui est écrit dans une demande reste là quand on change de conversati
 
 test('un message resté sans réponse : ce qui s’est passé, qu’il est gardé, ce qui débloque', t => {
   poserPage(t);
-  const moteur = blocageDit({ code: 'moteur', erreur: 'Le moteur s’est arrêté.', modele: 'Qwen3.5-9B', ici: true });
+  const moteur = blocageDit({ code: 'moteur-arrete', erreur: 'Le moteur s’est arrêté.', modele: 'Qwen3.5-9B', ici: true });
   assert.equal(moteur.titre, 'Le moteur de Qwen3.5-9B s’est arrêté.');
   assert.equal(moteur.phrase, 'Votre message est gardé. Il repartira avec le moteur.');
   assert.deepEqual(moteur.gestes.map(geste => geste.mot), ['Relancer', 'Changer de modèle', 'Voir les journaux']);
 
-  const contexte = { code: 'contexte', ici: true, contexte: 32768, maximum: 262144 };
+  const contexte = { code: 'compaction-impossible', ici: true, contexte: 32768, maximum: 262144 };
   assert.equal(blocageDit(contexte).titre, 'La conversation ne tient plus dans le modèle.');
   assert.equal(blocageDit(contexte).phrase, 'Même allégée, elle dépasse 32 k. Votre message est gardé.');
   assert.deepEqual(blocageDit(contexte).gestes.map(geste => geste.mot), ['Passer à 64 k', 'Retirer le message', 'Nouvelle conversation']);

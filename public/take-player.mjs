@@ -13,7 +13,7 @@
  * Espace), which stays in the hand while the clip plays, as « pause »; on the line ← → a second,
  * Page ↑ ↓ a tenth, Début and Fin, and Espace plays or pauses; the sound; « Voir en grand ».
  */
-const figures = value => {
+export const figures = value => {
   const seconds = Math.max(0, Number(value) || 0);
   if (seconds >= 60) return Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0');
   return (Math.floor(seconds * 100) / 100).toFixed(2).padStart(5, '0');
@@ -49,6 +49,8 @@ export function stillClip(video) {
  * the name of the player for a screen reader (« Lecteur · PRISE 12 »); `what`: what its line is
  * the position in (« la prise », « la vidéo »). (0.6.611, the window of a take) `inline`: a ▶ at the start of the bar
  * too; `fullscreen()`: the element shown in full screen by a button at the end of the bar.
+ * `neuf` : dans le fil du Chat (chat/creations/) : les icônes de la maquette, « pause » dans le même rond, et un clic sur
+ * l'image ouvre la prise en grand au lieu de la lire.
  */
 export function setupTakePlayer({
   host,
@@ -58,6 +60,7 @@ export function setupTakePlayer({
   what = 'la prise',
   inline = false,
   fullscreen = null,
+  neuf = false,
 }) {
   if (!host) return { attach() {}, detach() {}, toggle: () => false, element: null };
   const symbol = name => {
@@ -67,7 +70,7 @@ export function setupTakePlayer({
       use = page.createElementNS('http://www.w3.org/2000/svg', 'use');
     svg.setAttribute('aria-hidden', 'true');
     // Dans la fenêtre d'une prise, les icônes de la maquette (« k- »).
-    use.setAttribute('href', (inline && WINDOW_ICONS[name]) || '#i-' + name);
+    use.setAttribute('href', ((inline || neuf) && WINDOW_ICONS[name]) || '#i-' + name);
     svg.append(use);
     return svg;
   };
@@ -105,16 +108,17 @@ export function setupTakePlayer({
     bar.append(whole);
   }
   // (0.6.913, « voir une prise ») In the window of a take, its time in two parts: « 04.02 », then « / 15.04 S » in grey
-  // (moodix.css); « S » for seconds, not past a minute (« 1:05 / 1:45 »).
-  const passed = inline ? node('span', 'take-player-passed') : null,
-    lasting = inline ? node('span', 'take-player-length') : null;
-  if (inline) time.replaceChildren(passed, lasting);
+  // (moodix.css); « S » for seconds, not past a minute (« 1:05 / 1:45 »). In the Chat, « 04.02 / » is there only while it
+  // plays or is pointed at (chat/creations/creations.css).
+  const passed = inline || neuf ? node('span', 'take-player-passed') : null,
+    lasting = passed && node('span', 'take-player-length');
+  if (passed) time.replaceChildren(passed, lasting);
   const sayTime = (current, total) => {
     const said = playerTime(current, total);
-    if (!inline) return void (time.textContent = said);
+    if (!passed) return void (time.textContent = said);
     const [now, all] = said.split(' / ');
-    passed.textContent = now;
-    lasting.textContent = ' / ' + all + (all.includes('.') ? ' S' : '');
+    passed.textContent = now + (neuf ? ' / ' : '');
+    lasting.textContent = (neuf ? '' : ' / ') + all + (all.includes('.') ? ' S' : '');
   };
   sayTime(0, 0);
   host.replaceChildren(play, bar);
@@ -150,6 +154,10 @@ export function setupTakePlayer({
     // there, as « pause ». (Hidden, it lost the focus, and nothing paused the clip any more.)
     host.classList.toggle('is-playing', playing);
     play.classList.toggle('is-playing', playing);
+    if (neuf && play.dataset.shows !== String(playing)) {
+      play.dataset.shows = String(playing);
+      play.replaceChildren(symbol(playing ? 'pause' : 'play'));
+    }
     play.setAttribute('aria-label', playing ? 'Mettre en pause' : 'Lire');
     play.title = playing ? 'Mettre en pause' : 'Lire';
     sound.classList.toggle('is-muted', Boolean(media.muted));
@@ -263,7 +271,7 @@ export function setupTakePlayer({
         on(element, type, paint);
       on(element, 'loadedmetadata', arrive);
       // A click on the picture plays it, or pauses it.
-      if (!audio) on(element, 'click', toggle);
+      if (!audio && !neuf) on(element, 'click', toggle);
       on(element, 'contextmenu', noMenu);
       paint();
     },
@@ -378,8 +386,8 @@ export function watchIdle(page = globalThis.document, timers = globalThis) {
  * video joined to a message): the same player over it, `player.element` set beside the video in the
  * box that holds them (positioned). `length`: its length as its record says it.
  */
-export function clipPlayer({ node, video, onExpand = null, label = '', what = 'la prise', length = 0 }) {
-  const player = setupTakePlayer({ host: node('div', 'take-player'), node, onExpand, label, what });
+export function clipPlayer({ node, video, onExpand = null, label = '', what = 'la prise', length = 0, neuf = false }) {
+  const player = setupTakePlayer({ host: node('div', 'take-player'), node, onExpand, label, what, neuf });
   player.attach(video, { length });
   return player;
 }

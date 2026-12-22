@@ -41,10 +41,12 @@ async function returned(name, seen = new Set()) {
 // Each module's interface as app.js uses it: a name it calls that the module no longer gives is a
 // button that stops half-way (« Nouvelle conversation » and workflowsUI.reset, gone in 0.5.87).
 const MODULES = {
-  workflowsUI: ['native-workflow-ui.mjs', 'generation-runtime.mjs'],
+  workflowsUI: ['native-workflow-ui.mjs'],
   assetsUI: ['assets-ui.mjs'],
   studioUI: ['studio.mjs'],
-  generationUI: ['generation-ui.mjs'],
+  // Les créations du Chat et ce que Moodix demande, gardés dans l'état de la page.
+  'state.creations': ['chat/creations/creations.mjs'],
+  'state.demandes': ['chat/demandes/demandes.mjs'],
   projectUI: ['project-navigation.mjs'],
   contextMeter: ['context-meter.mjs'],
 };
@@ -54,7 +56,7 @@ test('app.js calls only what its modules give', async () => {
   for (const [name, files] of Object.entries(MODULES)) {
     const given = new Set();
     for (const file of files) for (const key of await returned(file)) given.add(key);
-    const used = new Set([...app.matchAll(new RegExp(`\\b${name}\\.([A-Za-z_$][\\w$]*)`, 'g'))].map(match => match[1]));
+    const used = new Set([...app.matchAll(new RegExp(`\\b${name.replaceAll('.', '\\??\\.')}\\??\\.([A-Za-z_$][\\w$]*)`, 'g'))].map(match => match[1]));
     assert.ok(used.size, name + ' is used');
     assert.deepEqual([...used].filter(key => !given.has(key)), [], name);
   }

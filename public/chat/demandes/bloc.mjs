@@ -63,6 +63,8 @@ export function blocDeDemande({ nom, verbe = '', lignes = [], mono = false, titr
       compte.hidden = total < 2;
       compte.textContent = total < 2 ? '' : `${rang} sur ${total}`;
     },
+    /** Comme par son premier bouton. */
+    accepter: () => gestes[0]?.click(),
     /** Sa réponse est partie : elle ne se donne pas deux fois. */
     occuper(oui) {
       element.setAttribute('aria-busy', String(oui));

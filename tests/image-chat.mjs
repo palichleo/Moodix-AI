@@ -10,7 +10,10 @@ import { noeud } from '../public/composants/noeud.mjs';
 import { estUnSousAgent } from '../public/chat/sous-agents.mjs';
 import { tourGarde } from '../public/chat/trace/appels.mjs';
 import { traceDeReponse } from '../public/chat/trace/trace.mjs';
-import { attendre, poserPage } from './fixtures/page.mjs';
+import { placeVide } from '../public/chat/creations/cadres.mjs';
+import { creationGardee } from '../public/chat/creations/relecture.mjs';
+import { suitesDesCreations } from '../public/chat/creations/suites.mjs';
+import { attendre, leBouton, poserPage } from './fixtures/page.mjs';
 const call = {
   id: 'call_1',
   type: 'function',
@@ -20,7 +23,8 @@ const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf
 
 /**
  * A conversation read back as the page draws it (app.js, renderTranscript), its replies made by the page itself.
- * `runs` : each take put back, with where; `failures` : each card of a creation that failed.
+ * `runs` : each take put back, with the answer it is in; `failures` : each creation that failed, and why.
+ * (What each call kept is read by the real chat/creations/relecture.mjs; its drawing: tests/creations.mjs.)
  */
 function readBack(t, messages, options = {}, outils = {}) {
   const { $ } = poserPage(t),
@@ -37,23 +41,31 @@ function readBack(t, messages, options = {}, outils = {}) {
       estUnSousAgent,
       outilsDeTrace: () => ({ dire() {}, ...outils }),
       node: (tag, className, text) => Object.assign(document.createElement(tag), { className: className ?? '', textContent: text ?? '' }),
-      state: { conversationId: 'saved' },
+      placeVide,
+      state: {
+        conversationId: 'saved',
+        status: {},
+        creations: {
+          relire({ view, appel, resultat }) {
+            const { etat, prises, erreur, forme } = creationGardee(appel, resultat);
+            for (const run of prises) runs.push({ article: view.article, run });
+            if (etat === 'ratee') failures.push([{ callId: appel.id, mediaType: forme.media }, erreur]);
+            return Boolean(etat);
+          },
+        },
+      },
       savedUser: message => ({ text: message.content, images: [], videos: [] }),
       userMessage() {},
       renderText: (element, text) => (element.textContent = text),
       lostCloud() {},
-      mediaOfCall: made => made.function.name.replace('create_', ''),
       showFilm() {},
       citedTakes: { show() {} },
-      generationUI: {
-        restore: (container, _conversation, run) => runs.push({ container, run }),
-        failure: (container, request, message) => failures.push([request, message]),
-      },
     },
     piece = (from, to) => source.slice(source.indexOf(from), source.indexOf(to));
   runInNewContext(
     piece('function assistantMessage(', '/** The creations of the project of the conversation open') +
-      piece('function renderTranscript(', '/**\n * (0.6.746, relecture 2, D-2)'.replaceAll('\n', source.includes('\r\n') ? '\r\n' : '\n')) +
+      // (Les appels qui se font encore, le fil relu, et ce que chaque appel a donné sous les mots de sa réponse.)
+      piece('const quiSeFont = ', '/**\n * (0.6.746, relecture 2, D-2)'.replaceAll('\n', source.includes('\r\n') ? '\r\n' : '\n')) +
       ';this.draw=renderTranscript;',
     context,
   );
@@ -108,16 +120,17 @@ test('restored generations share a response until the next real user message', t
     },
   ]);
   assert.equal(replies.length, 3);
-  assert.equal(runs[0].container, runs[1].container);
-  assert.notEqual(runs[1].container, runs[2].container);
+  assert.equal(runs[0].article, runs[1].article);
+  assert.notEqual(runs[1].article, runs[2].article);
   assert.deepEqual(runs.map(made => made.run), ['run1', 'run2', 'run3', 'run4', 'run5']);
   assert.deepEqual(shown(replies[0]), ['Plan before generation', 'Done']);
 });
 
 // (0.6.551) Brought on screen only where it steals nothing.
-test('(0.6.551) in the Chat a proposal is set in the Studio', async () => {
+test('(0.6.551) what a turn makes comes on screen only where it steals nothing (mayLead)', async () => {
   const text = source.replace(/\r\n/g, '\n'),
-    helpers = text.slice(text.indexOf('const setInStudio = '), text.indexOf('async function proposeInStudio('));
+    from = text.indexOf('function mayLead('),
+    helpers = text.slice(from, text.indexOf('\n}', from) + 2);
   const settings = { open: false },
     document = { activeElement: null },
     state = { view: 'chat', conversationId: 'c', studio: { accepts: name => name !== 'make_film' } },
@@ -128,14 +141,7 @@ test('(0.6.551) in the Chat a proposal is set in the Studio', async () => {
       shownHere: id => state.conversationId === id,
       spokenText: words => words,
     };
-  const named = ['mayLead', 'setInStudio']
-    .map(name => `this.${name} = ${name};`)
-    .join(' ');
-  runInNewContext(helpers + '\n' + named, context);
-  // Every creation the Studio takes is set there, an image as a video (whatever the settings allow).
-  assert.equal(context.setInStudio({ tool: 'create_image' }), true);
-  assert.equal(context.setInStudio({ call: { function: { name: 'create_video' } } }), true);
-  assert.equal(context.setInStudio({ tool: 'make_film' }), false);
+  runInNewContext(helpers + '\nthis.mayLead = mayLead;', context);
   // From the Chat or the Studio of its conversation it comes on screen; never elsewhere.
   assert.equal(context.mayLead('c'), true);
   state.view = 'studio';
@@ -251,41 +257,35 @@ test('(21/12) read back while its turn goes on (the page reloaded), the turn goe
   assert.equal(replies.length, 1);
 });
 
-test('« Relancer » a failed creation: at once, or asked in the window of confirmation when Moodix started again since; only « Modifier la proposition » opens the Studio', async () => {
-  const from = source.indexOf('async function againTake('),
-    body = source.slice(from, source.indexOf('\n}', from) + 2);
-  for (const [edit, reproposed, expected] of [
-    [false, false, 'at once'],
-    [false, true, 'window'],
-    [true, false, 'studio'],
-    [true, true, 'studio'],
+test('« Refaire » a failed creation: at once, or asked under its frame since Moodix started again; « Modifier » asks first, in the Chat', async t => {
+  poserPage(t);
+  for (const [bouton, reproposed, expected] of [
+    ['Refaire', false, false],
+    ['Refaire', true, true],
+    ['Modifier', false, true],
+    ['Modifier', true, true],
   ]) {
     const sent = [],
-      asked = [],
-      nothing = () => {},
-      proposeInStudio = () => {};
-    const context = {
-      state: { status: {}, messages: [], conversationId: 'c1', studio: { follow: nothing, settled: nothing } },
-      api: async (route, content) => {
-        if (route === 'tools/again') sent.push({ ...content });
-        return { json: async () => ({ call: { id: 'n' }, autoAllow: false, ...(reproposed ? { reproposed } : {}) }) };
-      },
-      workflowsUI: { requestTool: async (...args) => (asked.push(args.at(-1)), { content: '{}' }) },
-      generationUI: { mount: () => ({ progress: nothing, image: nothing, finish: nothing, withdraw: nothing, failed: nothing }) },
-      proposeInStudio,
-      setInStudio: () => true,
-      mayBeginBeside: () => true,
-      beginWork: () => ({}),
-      holderOf: () => context.state,
-      archiveMessages: messages => messages,
-      persistConversation: async () => {},
-      generationOver: async () => {},
-      AbortController,
-    };
-    for (const name of ['notice', 'workHeld', 'turnActions', 'updateControls', 'scrollToBottom', 'syncGenerating', 'endWork']) context[name] = nothing;
-    await runInNewContext(`${body}; againTake`, context)({ callId: 'a' }, { edit, container: {} });
-    assert.deepEqual(sent, [{ conversationId: 'c1', callId: 'a', ...(edit ? { edit } : {}) }]);
-    const way = asked[0].approve === proposeInStudio ? 'studio' : asked[0].confirmed === true ? 'at once' : 'window';
-    assert.equal(way, expected, JSON.stringify({ edit, reproposed }));
+      menees = [],
+      { noter } = suitesDesCreations({
+        api: async (route, content) => {
+          sent.push([route, { ...content }]);
+          return { json: async () => ({ call: { id: 'n' }, ...(reproposed ? { reproposed } : {}) }) };
+        },
+        notice: text => assert.fail(text),
+        aLaMain: async made => (menees.push(made), {}),
+      }),
+      view = document.createElement('div'),
+      place = placeVide();
+    view.append(place);
+    noter(place, 'La mémoire a manqué.', { appel: 'a', talkId: 'c1' });
+    leBouton(view, bouton).click();
+    await attendre();
+    assert.deepEqual(sent, [['tools/again', { conversationId: 'c1', callId: 'a', remplace: true }]]);
+    assert.deepEqual(
+      menees.map(made => [made.talkId, made.montrer]),
+      [['c1', expected]],
+      JSON.stringify({ bouton, reproposed }),
+    );
   }
 });

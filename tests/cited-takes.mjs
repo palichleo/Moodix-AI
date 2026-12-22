@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { gestesDesPrises } from '../public/chat/creations/gestes.mjs';
+import { prisesDuFil } from '../public/chat/creations/prise.mjs';
 import { citedIn, forgetCitedTakes, MOST, setupCitedTakes } from '../public/cited-takes.mjs';
-import { poserPage } from './fixtures/page.mjs';
+import { leBouton, poserPage } from './fixtures/page.mjs';
 
 const takes = text => citedIn(text).map(item => (item.kind === 'take' ? item.number : '#ref' + item.number));
 
@@ -81,28 +83,6 @@ test('code is not read: a block between fences, a word between backticks', () =>
   assert.deepEqual(takes('prises 3, `x` 4'), [3]);
 });
 
-class Element {
-  constructor(tag = '', className = '', textContent = '') {
-    Object.assign(this, { tag, className, textContent, children: [], attributes: {}, style: { setProperty: (k, v) => (this.style[k] = v) } });
-    this.classList = { add: name => (this.className = `${this.className} ${name}`.trim()) };
-  }
-  append(...items) {
-    this.children.push(...items);
-  }
-  replaceChildren(...items) {
-    this.children = items;
-    this.drawn = (this.drawn ?? 0) + 1;
-  }
-  setAttribute(name, value) {
-    this.attributes[name] = String(value);
-  }
-  after(item) {
-    this.next = item;
-  }
-  remove() {
-    this.removed = true;
-  }
-}
 const run = (id, take, extra = {}) => ({
   id,
   mediaType: 'image',
@@ -110,100 +90,123 @@ const run = (id, take, extra = {}) => ({
   outputs: [{ take, width: 768, height: 1344, originalUrl: `/media/${id}`, thumbUrl: `/thumb/${id}` }],
   ...extra,
 });
+const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+
+/** The page, and the takes cited drawn by the frames of the thread (chat/creations/prise.mjs), as in app.js. */
+function page(t, options) {
+  const { corps } = poserPage(t),
+    // The frames keep their format in a property of their style.
+    create = document.createElement;
+  document.createElement = name => {
+    const element = create(name);
+    element.style.setProperty = (key, value) => (element.style[key] = value);
+    return element;
+  };
+  const api = async route => {
+      throw new Error('No request expected: ' + route);
+    },
+    cited = setupCitedTakes({
+      poserLaPrise: prisesDuFil({ api, ouvrir: () => assert.fail('opened as a take of the thread'), poserLesGestes: gestesDesPrises({ api, agir() {}, versStudio() {} }) }),
+      project: () => 'p1',
+      references: () => [],
+      viewOutput: () => {},
+      ...options,
+    });
+  /** A reply in the thread. */
+  const reply = () => {
+    const message = document.createElement('div'),
+      body = document.createElement('div');
+    message.append(body);
+    corps.append(message);
+    return { body, message };
+  };
+  return { cited, reply };
+}
+const strip = view => view.message.querySelector('.citees');
+/** The name written in each frame. */
+const labels = view => strip(view)?.children.map(item => item.querySelector('.creation-nom').textContent);
+const picture = item => item.querySelector('img').src;
 
 test('under a reply, the takes it names small, at their format; a click opens one; read once, not at each piece', async t => {
-  poserPage(t);
   let loads = 0,
     runs = [run('a', 12), run('b', 14, { mediaType: 'video', outputs: [{ take: 14, originalUrl: '/media/b' }] }), run('c', 3, { mediaType: 'audio' })];
   const opened = [],
-    cited = setupCitedTakes({
-      node: (...args) => new Element(...args),
+    { cited, reply } = page(t, {
       load: async () => (loads++, runs),
-      project: () => 'p1',
       references: () => [{ reference: 4, name: 'phare.png', previewUrl: '/ref/4', id: 'r4' }],
       viewOutput: (record, index, blob, around) => opened.push([record.id, index, around.list().map(item => item.id), around.at()]),
     });
-  const view = { body: new Element('div', 'message-body') };
+  const view = reply();
   cited.show(view, 'Je prépare la prise 12');
   // The project read first.
   assert.ok(!view.cited);
-  await new Promise(resolve => setTimeout(resolve, 0));
+  await tick();
   assert.equal(loads, 1);
-  const strip = view.body.next;
-  assert.equal(strip.className, 'message-cited');
-  assert.equal(strip.attributes['aria-label'], 'Prises citées dans cette réponse');
-  assert.deepEqual(strip.children.map(item => item.children.at(-1).textContent), ['Prise 12']);
-  const [first] = strip.children;
-  assert.equal(first.children[0].children[0].src, '/thumb/a');
+  const row = strip(view);
+  assert.equal(view.message.children[1], row, 'under the words');
+  assert.equal(row.getAttribute('aria-label'), 'Prises citées dans cette réponse');
+  assert.deepEqual(labels(view), ['Prise 12']);
+  const [first] = row.children;
+  assert.equal(picture(first), '/thumb/a');
   assert.equal(first.style['--ratio'], (768 / 1344).toFixed(4));
-  assert.equal(first.attributes['aria-label'], 'Ouvrir la prise 12 · Image · Un phare 12');
+  assert.deepEqual([first.getAttribute('aria-label'), first.querySelector('img').alt], ['Prise 12 · Image', 'Un phare 12']);
+  // Small: it leads to the Studio, none of its gestures under it.
+  assert.deepEqual(first.querySelector('.creation-gestes').querySelectorAll('button').map(button => button.getAttribute('aria-label')), ['Ouvrir dans le Studio']);
   // The reply goes on: the same pictures are not drawn again, the project not read again.
   cited.show(view, 'Je prépare la prise 12 pour vous');
-  assert.equal(strip.drawn, 1);
+  assert.equal(row.children[0], first);
   // It names more: a clip, a sound, a reference, a take the project does not have.
   cited.show(view, 'La prise 12, la prise 14, la prise 3, #ref4 et la prise 99.');
-  await new Promise(resolve => setTimeout(resolve, 0));
-  assert.deepEqual(strip.children.map(item => item.children.at(-1).textContent), ['Prise 12', 'Prise 14', 'Prise 3', '#ref4']);
+  await tick();
+  assert.deepEqual(labels(view), ['Prise 12', 'Prise 14', 'Prise 3', '#ref4']);
   assert.equal(loads, 2, 'read again once for the number it did not know');
-  const [, clip, sound, reference] = strip.children;
-  assert.equal(clip.children[0].children[0].tag, 'video');
-  assert.equal(clip.children[0].children[0].src, '/media/b#t=0.1');
+  const [, clip, sound, reference] = row.children;
+  assert.deepEqual([clip.querySelector('video').getAttribute('src'), clip.querySelector('video').getAttribute('preload')], ['/media/b', 'metadata']);
   assert.equal(clip.style['--ratio'], (16 / 9).toFixed(4));
-  assert.match(sound.className, /is-sound/);
-  assert.equal(sound.children[0].children[0].children[0].getAttribute('href'), '#k-son');
-  assert.equal(reference.tag, 'figure');
-  assert.equal(reference.children[0].children[0].src, '/ref/4');
+  assert.ok(sound.querySelector('.creation-son'));
+  assert.equal(sound.querySelector('.creation-nom use').getAttribute('href'), '#k-son');
+  assert.equal(reference.balise, 'figure');
+  assert.equal(picture(reference), '/ref/4');
+  assert.equal(reference.getAttribute('aria-label'), '#ref4 · phare.png');
   // A take opened, ‹ › through those of this reply.
-  clip.onclick();
+  leBouton(clip, 'Voir en grand : Prise 14').click();
   assert.deepEqual(opened, [['b', 0, ['a', 'b', 'c'], 1]]);
   // The missing number is not asked again at each piece of the reply.
   cited.show(view, 'La prise 12, la prise 14, la prise 3, #ref4 et la prise 99. Fin.');
-  await new Promise(resolve => setTimeout(resolve, 0));
+  await tick();
   assert.equal(loads, 2);
   // A reply that names nothing: no row.
   cited.show(view, 'Rien à montrer.');
-  assert.equal(strip.removed, true);
+  assert.equal(strip(view), null);
   assert.equal(view.cited, null);
 });
 
-test('a take made since the project was read is found by reading it again', async () => {
+test('a take made since the project was read is found by reading it again', async t => {
   let runs = [run('a', 12)];
-  const cited = setupCitedTakes({
-    node: (...args) => new Element(...args),
-    load: async () => runs,
-    project: () => 'p1',
-    references: () => [],
-    viewOutput: () => {},
-  });
-  const before = { body: new Element('div') };
-  cited.show(before, 'la prise 12');
-  await new Promise(resolve => setTimeout(resolve, 0));
+  const { cited, reply } = page(t, { load: async () => runs });
+  cited.show(reply(), 'la prise 12');
+  await tick();
   runs = [run('b', 13), run('a', 12)];
-  const after = { body: new Element('div') };
+  const after = reply();
   cited.show(after, 'Voici la prise 13.');
-  await new Promise(resolve => setTimeout(resolve, 0));
-  assert.deepEqual(after.body.next.children.map(item => item.children.at(-1).textContent), ['Prise 13']);
+  await tick();
+  assert.deepEqual(labels(after), ['Prise 13']);
 });
 
-test('a conversation of another project opened while the first project is being read: its takes are read for it', async () => {
+test('a conversation of another project opened while the first project is being read: its takes are read for it', async t => {
   let here = 'p1';
   const reads = [],
-    cited = setupCitedTakes({
-      node: (...args) => new Element(...args),
+    { cited, reply } = page(t, {
       // Each read answers when the test says so.
       load: () => new Promise(resolve => reads.push({ project: here, resolve })),
       project: () => here,
-      references: () => [],
-      viewOutput: () => {},
-    }),
-    tick = () => new Promise(resolve => setTimeout(resolve, 0)),
-    labels = view => view.body.next?.children.map(item => item.children.at(-1).textContent);
-  const first = { body: new Element('div') };
+    });
+  const first = reply();
   cited.show(first, 'la prise 12');
   assert.deepEqual(reads.map(read => read.project), ['p1']);
   // The other project, before the answer: a read of its own (its numbers waited 8 s for nothing).
   here = 'p2';
-  const second = { body: new Element('div') };
+  const second = reply();
   cited.show(second, 'la prise 12 et la prise 7');
   assert.deepEqual(reads.map(read => read.project), ['p1', 'p2']);
   // The same project asked again meanwhile: no third read.
@@ -217,42 +220,34 @@ test('a conversation of another project opened while the first project is being 
   reads[1].resolve([run('b', 12), run('c', 7)]);
   await tick();
   assert.deepEqual(labels(second), ['Prise 12', 'Prise 7']);
-  assert.equal(second.body.next.children[0].children[0].children[0].src, '/thumb/b');
+  assert.equal(picture(strip(second).children[0]), '/thumb/b');
   // Back to the first project at once: its numbers are asked again, not held back as asked in vain.
   here = 'p1';
   cited.show(first, 'la prise 12');
   assert.deepEqual(reads.map(read => read.project), ['p1', 'p2', 'p1']);
   reads[2].resolve([run('a', 12)]);
   await tick();
-  assert.equal(first.body.next.children[0].children[0].children[0].src, '/thumb/a');
+  assert.equal(picture(strip(first).children[0]), '/thumb/a');
 });
 
-test('forgotten (a conversation opened again), a take deleted since is no longer drawn', async () => {
+test('forgotten (a conversation opened again), a take deleted since is no longer drawn', async t => {
   let runs = [run('a', 12), run('b', 13)],
     loads = 0;
-  const cited = setupCitedTakes({
-      node: (...args) => new Element(...args),
-      load: async () => (loads++, runs),
-      project: () => 'p1',
-      references: () => [],
-      viewOutput: () => {},
-    }),
-    tick = () => new Promise(resolve => setTimeout(resolve, 0)),
-    labels = view => view.body.next?.children.map(item => item.children.at(-1).textContent);
-  const before = { body: new Element('div') };
+  const { cited, reply } = page(t, { load: async () => (loads++, runs) });
+  const before = reply();
   cited.show(before, 'Les prises 12 et 13.');
   await tick();
   assert.deepEqual(labels(before), ['Prise 12', 'Prise 13']);
   // Take 13 deleted in the Pellicule; without forgetting, it is still drawn from what was read.
   runs = [run('a', 12)];
-  const stale = { body: new Element('div') };
+  const stale = reply();
   cited.show(stale, 'Les prises 12 et 13.');
   await tick();
   assert.deepEqual(labels(stale), ['Prise 12', 'Prise 13']);
   assert.equal(loads, 1);
   // The conversation opened again: read again, the take gone is not shown.
   cited.forget();
-  const after = { body: new Element('div') };
+  const after = reply();
   cited.show(after, 'Les prises 12 et 13.');
   assert.equal(labels(after), undefined);
   await tick();
@@ -262,7 +257,7 @@ test('forgotten (a conversation opened again), a take deleted since is no longer
   // of the page): the next reply reads the project again.
   runs = [];
   forgetCitedTakes();
-  const later = { body: new Element('div') };
+  const later = reply();
   cited.show(later, 'La prise 12.');
   assert.equal(labels(later), undefined);
   await tick();
@@ -270,24 +265,19 @@ test('forgotten (a conversation opened again), a take deleted since is no longer
   assert.equal(labels(later), undefined);
 });
 
-test('(0.6.528) an object in 3D named by a reply: its picture, never its GLB; said « Objet 3D »', async () => {
+test('(0.6.528) an object in 3D named by a reply: its picture, never its GLB; said « Objet 3D »', async t => {
   forgetCitedTakes();
   const object = run('o', 21, {
       mediaType: 'object',
       outputs: [{ take: 21, originalUrl: '/media/o.glb', pictureUrl: '/picture/o', thumbUrl: '' }],
     }),
-    cited = setupCitedTakes({
-      node: (...args) => new Element(...args),
-      load: async () => [object],
-      project: () => 'p3',
-      references: () => [],
-      viewOutput: () => {},
-    }),
-    view = { body: new Element('div') };
+    { cited, reply } = page(t, { load: async () => [object], project: () => 'p3' }),
+    view = reply();
   cited.show(view, 'Voici la prise 21.');
-  await new Promise(resolve => setTimeout(resolve, 0));
-  const [tile] = view.body.next.children;
-  assert.deepEqual([tile.children[0].children[0].tag, tile.children[0].children[0].src], ['img', '/picture/o']);
-  assert.match(tile.attributes['aria-label'], /^Ouvrir la prise 21 · Objet 3D/);
+  await tick();
+  const [tile] = strip(view).children;
+  assert.equal(picture(tile), '/picture/o');
+  assert.ok(tile.tous().every(element => element.src !== '/media/o.glb'));
+  assert.equal(tile.getAttribute('aria-label'), 'Prise 21 · Objet 3D');
   forgetCitedTakes();
 });

@@ -28,7 +28,8 @@ export function reponseLue(request, reponse) {
 
 /**
  * `racine` : au bout du fil ; `zone` : ce qui défile ; `ou` : où poser le rappel ; `montree(talkId, demande)` : la
- * conversation est à l'écran ; `repondre(tourId, id, choix)` : la réponse à une autorisation ; `prisesDe(talkId)` :
+ * conversation est à l'écran ; `repondre(tourId, id, choix)` : la réponse à une autorisation ; `choisirUnDossier()` : pour
+ * ce projet, au lieu d'autoriser (accords.mjs) ; `prisesDe(talkId)` :
  * `Map(numéro → {thumb, media, mots})` ; `quandChange(bloc, tenait)` : ce qui attend à l'écran a changé (`bloc` : ce
  * qui s'y montre, ou null ; `tenait` : le clavier était dans celui d'avant) ; `quandBloque(talkId, oui)`.
  */
@@ -38,6 +39,7 @@ export function demandesDuChat({
   ou,
   montree = () => true,
   repondre,
+  choisirUnDossier = null,
   prisesDe = async () => new Map(),
   notice = () => {},
   quandChange = () => {},
@@ -52,7 +54,7 @@ export function demandesDuChat({
         quandChange(premiere?.bloc ?? null, tenait);
       },
     }),
-    accords = demandesDAccord({ file, repondre, notice }),
+    accords = demandesDAccord({ file, repondre, choisirUnDossier, notice }),
     cleBloquee = talkId => `bloquee-${talkId}`;
 
   return {
@@ -118,6 +120,11 @@ export function demandesDuChat({
       });
       file.poser('carte', { talkId: null, demande: { kind: 'carte' }, bloc });
     },
+
+    /** Une création proposée (chat/creations/), ou tout autre bloc conduit ailleurs : posé, redessiné, retiré. */
+    poser: (cle, { talkId, demande, bloc }) => file.poser(cle, { talkId, demande, bloc }),
+    changer: (cle, bloc) => file.changer(cle, bloc),
+    retirer: cle => file.retirer(cle),
 
     /** La conversation à l'écran a changé. */
     suivre() {

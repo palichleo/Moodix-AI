@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { placeVide } from '../public/chat/creations/cadres.mjs';
 import { noeud } from '../public/composants/noeud.mjs';
 import { traceDeReponse } from '../public/chat/trace/trace.mjs';
 import { poserPage } from './fixtures/page.mjs';
@@ -16,12 +17,13 @@ function page(t, state = { conversationId: 'c1' }) {
     lues = [];
   const assistantMessage = new Function(
     'noeud',
+    'placeVide',
     'traceDeReponse',
     'outilsDeTrace',
     '$',
     'state',
     source.slice(source.indexOf('function assistantMessage('), source.indexOf('/** The creations of the project of the conversation open')) + '\nreturn assistantMessage;',
-  )(noeud, traceDeReponse, conversation => ({ dire() {}, lire: async appel => (lues.push([conversation, appel]), { nom: 'shell', arguments: '{"command":"ls"}', resultat: 'a.png' }) }), $, state);
+  )(noeud, placeVide, traceDeReponse, conversation => ({ dire() {}, lire: async appel => (lues.push([conversation, appel]), { nom: 'shell', arguments: '{"command":"ls"}', resultat: 'a.png' }) }), $, state);
   return { assistantMessage, messages: $('messages'), ailleurs: $('mise-de-cote'), lues };
 }
 const noms = article => article.children.map(enfant => enfant.className);
@@ -29,7 +31,7 @@ const noms = article => article.children.map(enfant => enfant.className);
 test('une réponse d’un seul passage : sa ligne, sa trace, ses mots, ses créations sous eux, puis ce qu’il fait', t => {
   const { assistantMessage, messages, ailleurs } = page(t),
     vue = assistantMessage();
-  assert.deepEqual(noms(vue.article), ['tete', 'trace', 'message-body', 'message-note', 'generation-grid ancien', 'etape']);
+  assert.deepEqual(noms(vue.article), ['tete', 'trace', 'message-body', 'message-note', 'creations', 'etape']);
   assert.equal(vue.article.getAttribute('aria-label'), 'Réponse du modèle');
   assert.deepEqual([messages.children, vue.article.querySelector('.tete-nom').textContent], [[vue.article], 'Moodix']);
   // Dans la page d'une conversation mise de côté ; un sous-agent répond à son nom.
@@ -62,9 +64,9 @@ test('(17/11) un passage qui propose a sa création sous ses propres mots, jamai
     deuxieme = assistantMessage(premier);
   // Le premier n'a rien créé (il a lu une référence) : la place des créations passe sous les mots du deuxième.
   assert.deepEqual([deuxieme.article, deuxieme.trace, deuxieme.generations], [premier.article, premier.trace, premier.generations]);
-  assert.deepEqual(noms(premier.article), ['tete', 'trace', 'message-body', 'message-note', 'message-body', 'message-note', 'generation-grid ancien', 'etape']);
+  assert.deepEqual(noms(premier.article), ['tete', 'trace', 'message-body', 'message-note', 'message-body', 'message-note', 'creations', 'etape']);
   // Le deuxième fait une image ; le troisième en parle et propose une vidéo : sa place à lui, l'image reste où elle est.
-  deuxieme.generations.append(noeud('div', { classe: 'generation-card' }));
+  deuxieme.generations.append(noeud('figure', { classe: 'creation' }));
   const troisieme = assistantMessage(deuxieme),
     ordre = premier.article.children;
   assert.notEqual(troisieme.generations, deuxieme.generations);
