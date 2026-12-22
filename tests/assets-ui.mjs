@@ -1980,3 +1980,25 @@ test('(Léo, 22/12) Échap dans un champ de la fiche le quitte et garde la prise
   escape(dialog);
   assert.equal(dialog.open, false);
 });
+
+test('(clavier) la prise fermée rend la main à ce qui l’avait ; un autre foyer pris entre-temps le garde', async t => {
+  const { ui, $ } = await fixture(t),
+    dialog = $('original-dialog'),
+    record = { ...native('clavier'), outputs: [{ source: { filename: 'clavier.png' }, take: 1 }] },
+    page = {},
+    rendue = [],
+    tuile = { isConnected: true, focus: () => rendue.push('tuile') };
+  globalThis.document.body = page;
+  const ouvrir = async () => {
+    globalThis.document.activeElement = tuile;
+    await ui.viewOutput(record, 0, new Blob(['x'], { type: 'image/png' }));
+  };
+  await ouvrir();
+  globalThis.document.activeElement = page;
+  dialog.close();
+  assert.deepEqual(rendue.splice(0), ['tuile']);
+  await ouvrir();
+  globalThis.document.activeElement = { ailleurs: true };
+  dialog.close();
+  assert.deepEqual(rendue, []);
+});

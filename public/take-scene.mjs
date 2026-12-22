@@ -345,14 +345,10 @@ function panelGlyph(node) {
   const svgNS = 'http://www.w3.org/2000/svg';
   if (!globalThis.document?.createElementNS) return node('span', 'take-card-glyph');
   const svg = document.createElementNS(svgNS, 'svg'),
-    frame = document.createElementNS(svgNS, 'rect'),
-    lines = document.createElementNS(svgNS, 'path');
-  svg.setAttribute('viewBox', '0 0 24 24');
+    use = document.createElementNS(svgNS, 'use');
   svg.setAttribute('aria-hidden', 'true');
   svg.setAttribute('class', 'take-card-glyph');
-  for (const [name, value] of Object.entries({ x: 3.5, y: 4.5, width: 17, height: 15, rx: 2.5 }))
-    frame.setAttribute(name, String(value));
-  lines.setAttribute('d', 'M14.5 4.5v15M17 8.5h1M17 11.5h1');
-  svg.append(frame, lines);
+  use.setAttribute('href', '#k-pann');
+  svg.append(use);
   return svg;
 }

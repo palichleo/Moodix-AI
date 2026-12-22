@@ -41,6 +41,7 @@ import { remakeHeld } from './take-remake.mjs';
 import { keepMark, marked, put, sameTake, screenKind, watchMarks } from './take-tile.mjs';
 import { BOX, MINI, SHIFT, boxFit, setupScene, windowLayout } from './take-scene.mjs';
 import { prepareTakeLight, showTakeLight } from './room.mjs';
+import { DESSINS } from './prises/dessins.mjs';
 
 /** (0.6.912) An object in 3D in its box, as the maquette lays its picture: 560 × 560, a little left of the middle. */
 const OBJECT_BOX = Object.freeze({ x: 310, y: 70, width: 560, height: 560 });
@@ -266,6 +267,7 @@ export function setupMediaWindow({
   const $ = id => document.getElementById(id);
   const dialog = $('original-dialog');
   let viewVersion = 0,
+    opener = null,
     viewController = null,
     shown = null,
     around = null,
@@ -504,7 +506,10 @@ export function setupMediaWindow({
     parts.number.hidden = !Number.isInteger(take);
     if (parts.number.hidden) return void parts.number.replaceChildren();
     const drawing = screenKind(mediaOf(entry.record), kind);
-    parts.number.replaceChildren(...(drawing ? [icon(drawing)] : []), node('span', '', String(take)));
+    const sign = drawing ? icon(drawing) : null;
+    // Le même dessin que sur sa tuile des Archives (maquette), pas le pictogramme plein de la salle.
+    sign?.querySelector?.('use')?.setAttribute('href', `#k-${DESSINS[drawing]}`);
+    parts.number.replaceChildren(...(sign ? [sign] : []), node('span', '', String(take)));
   }
   /** (Sound, object) A little white behind it: the glow of the maquette, a picture made once (no gradient of CSS). */
   function glowOf(parts, media) {
@@ -868,6 +873,16 @@ export function setupMediaWindow({
   });
   dialog.addEventListener('close', clean);
   dialog.addEventListener('close', forget);
+  // (Au clavier) La prise fermée, la main revient à ce qui l'avait avant elle (sa tuile), sauf si autre chose l'a
+  // prise entre-temps : le navigateur ne le fait pas seul pour cette fenêtre, et Tab repartait du haut de la page.
+  dialog.addEventListener('close', () => {
+    const back = opener,
+      doc = globalThis.document,
+      held = doc?.activeElement;
+    opener = null;
+    if (back?.isConnected && (!held || held === doc.body || held === dialog || dialog.contains?.(held)))
+      back.focus?.({ preventScroll: true });
+  });
   // (0.6.897) The sheet of a character goes with the window (what was typed in it is kept first).
   dialog.addEventListener('close', () => {
     castKey = '';
@@ -1341,6 +1356,7 @@ export function setupMediaWindow({
     onShown(record, index);
     const opening = !dialog.open;
     if (opening) {
+      opener = globalThis.document?.activeElement ?? null;
       // (0.6.911) Not modal: under the bar of Moodix, whose Moodix AI stays in reach (app.js, takeOpened).
       dialog.show();
       layout();

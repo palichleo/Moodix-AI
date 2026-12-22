@@ -65,13 +65,13 @@ body:not([data-view='library']) .library-view.neuf { display: none; }
     transform: translateX(-100%);
     animation: passe-projet 1.4s ease-in-out 0.25s both;
   }
-  /* « Moins d'animations » : un fondu, sans rien qui bouge (les !important passent devant calme.css). */
+  /* « Moins d'animations » : un fondu, sans rien qui bouge (sa durée, que calme.css laisse à --duree-calme). */
   @media (prefers-reduced-motion: reduce) {
     .library-choice.is-signale::after {
       background: rgba(238, 232, 222, 0.18);
       transform: none;
-      animation: fondu-projet !important;
-      animation-duration: 1.4s !important;
+      --duree-calme: 1.4s;
+      animation: fondu-projet;
     }
   }
   .library-choice[aria-checked='true'] { color: var(--ivoire); background: var(--choisi); }
@@ -156,8 +156,8 @@ body:not([data-view='library']) .library-view.neuf { display: none; }
   .library-all[aria-checked='mixed'] .library-all-box {
     background: linear-gradient(var(--ivoire), var(--ivoire)) center / 8px 2px no-repeat;
   }
-  .library-all-box .icone { width: 12px; height: 12px; opacity: 0; }
-  .library-all[aria-checked='true'] .library-all-box .icone { opacity: 1; }
+  .library-all-box svg { width: 12px; height: 12px; stroke-width: 2.2; opacity: 0; }
+  .library-all[aria-checked='true'] .library-all-box svg { opacity: 1; }
   .library-total { color: var(--gris-2); }
   .library-taille { margin-left: auto; color: var(--gris-2); }
   .library-zoom { width: 130px; }
