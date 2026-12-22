@@ -102,6 +102,7 @@ fn lancement(carte: Option<f64>, contexte: u32, projecteur: f64, couches: i64) -
         essai: 0,
         plusieurs: false,
         dense: None,
+        savoir: Savoir::default(),
     }
 }
 
@@ -326,4 +327,22 @@ fn un_modele_dense_est_laisse_a_un_moteur_qui_sait_ajuster() {
         couches_mises("load_tensors: CUDA0 model buffer size = 6778.24 MiB"),
         None
     );
+}
+
+/// Un cran plus bas à chaque manque de mémoire : avec `--fit`, le projecteur sur le processeur au dernier essai (la
+/// marge est donnée au lancement) ; sans, la moitié des couches puis le processeur seul.
+#[test]
+fn apres_un_manque_de_memoire_un_modele_dense_descend_d_un_cran() {
+    let essai = |ajuste: bool, blocs: Option<u32>, essai: u32| {
+        let mut demande = lancement(Some(8.0 * GIO), 8192, 0.5 * GIO, 999);
+        demande.dense = Some(Dense { ajuste, blocs });
+        demande.essai = essai;
+        placer(None, None, &[], &demande)
+    };
+    assert!(essai(true, Some(32), 1).ajuste && essai(true, Some(32), 1).args.is_empty());
+    assert_eq!(essai(true, Some(32), 2).args, ["--no-mmproj-offload"]);
+    for (rang, couches) in [(0, None), (1, Some(16)), (2, Some(0))] {
+        assert_eq!(essai(false, Some(32), rang).couches_gpu, couches, "{rang}");
+    }
+    assert_eq!(essai(false, None, 1).couches_gpu, Some(0));
 }

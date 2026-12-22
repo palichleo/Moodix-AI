@@ -19,6 +19,25 @@ pub struct Memoire {
     pub libre: f64,
 }
 
+/// Ce que le llama.cpp d'un lancement sait faire des experts gardés en mémoire vive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Savoir {
+    /// Garder les plus demandés sur la carte (`--moe-cache-mib`).
+    pub cache: bool,
+    /// Les copier dans une mémoire vive réservée, où une carte CUDA les prend elle-même (`--load-mode none`).
+    pub reserve: bool,
+}
+
+impl Default for Savoir {
+    /// Un moteur qui ne dit rien de lui.
+    fn default() -> Self {
+        Savoir {
+            cache: true,
+            reserve: false,
+        }
+    }
+}
+
 /// Ce que le placement sait de la machine et de la demande.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Materiel {
@@ -33,6 +52,7 @@ pub struct Materiel {
     pub couches_gpu: i64,
     /// 0, puis 1 et 2 après un lancement qui a manqué de mémoire.
     pub essai: u32,
+    pub savoir: Savoir,
 }
 
 /// Le placement d'un modèle.

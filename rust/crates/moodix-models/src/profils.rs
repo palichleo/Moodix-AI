@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 
 use crate::gguf::{self, Disposition, Entete, LIMITE_DISPOSITION, LIMITE_ENTETE};
 use crate::moe;
-use crate::placement::{GIO, MIO, Materiel, Memoire, Placement};
+use crate::placement::{GIO, MIO, Materiel, Memoire, Placement, Savoir};
 
 /// Le tirage que le chat demande à tout modèle local (`chatPayload`).
 pub const TIRAGE_CHAT: (f64, f64, i64) = (0.7, 0.95, 20);
@@ -155,6 +155,8 @@ pub struct Lancement {
     pub plusieurs: bool,
     /// Rien : un modèle que Moodix compte, des couches choisies à la main, le processeur seul, la dictée, la voix.
     pub dense: Option<Dense>,
+    /// Ce que son llama.cpp sait faire des experts d'un modèle que Moodix compte.
+    pub savoir: Savoir,
 }
 
 /// Un modèle de chat que Moodix ne compte pas (un modèle dense, le plus souvent), laissé à « toutes les couches » :
@@ -191,6 +193,7 @@ pub fn placement(profil: Option<&Profil>, lancement: &Lancement) -> Placement {
 /// (`compte`, `disposition_comptee`) est placé d'après ses tenseurs, sur une carte ou sur `cartes` (la mémoire de
 /// chacune, dans l'ordre où llama.cpp les voit, quand le modèle en a plusieurs) ; un modèle dense du chat
 /// (`Dense`) est laissé à l'ajustement de llama.cpp quand son moteur l'a ; les autres sont lancés tels que demandés.
+/// Après un manque de mémoire (`essai`), chacun descend d'un cran.
 pub fn placer(
     profil: Option<&Profil>,
     compte: Option<&Disposition>,
@@ -199,7 +202,7 @@ pub fn placer(
 ) -> Placement {
     let plusieurs = lancement.plusieurs && lancement.couches_gpu > 0;
     if let Some(profil) = profil.filter(|profil| profil.architecture == Architecture::Inkling2) {
-        return if plusieurs {
+        let premier = if plusieurs {
             Placement {
                 ajuste: true,
                 dit: PLUSIEURS.into(),
@@ -208,13 +211,17 @@ pub fn placer(
         } else {
             inkling(&profil.entete, lancement)
         };
+        // Après un manque de mémoire : sa façon prudente (si ce n'était pas déjà elle), puis le processeur seul.
+        return match lancement.essai {
+            0 => premier,
+            1 if premier != prudent() => prudent(),
+            _ => processeur_seul(),
+        };
     }
     let Some(disposition) = compte else {
-        // llama.cpp met sur le processeur ce qui ne tient pas sur la carte.
-        return Placement {
-            ajuste: lancement.dense.is_some_and(|dense| dense.ajuste),
-            ..Placement::vide()
-        };
+        return lancement
+            .dense
+            .map_or_else(Placement::vide, |dense| placer_dense(dense, lancement));
     };
     let materiel = |carte: Option<f64>| Materiel {
         carte: carte.map(|totale| Memoire {
@@ -226,6 +233,7 @@ pub fn placer(
         projecteur: lancement.projecteur,
         couches_gpu: lancement.couches_gpu,
         essai: lancement.essai,
+        savoir: lancement.savoir,
     };
     if !plusieurs {
         return moe::placer(disposition, &materiel(lancement.carte));
@@ -247,6 +255,52 @@ pub fn placer(
 
 const PLUSIEURS: &str = "placement laissé à llama.cpp (plusieurs cartes graphiques)";
 
+fn processeur_seul() -> Placement {
+    Placement {
+        couches_gpu: Some(0),
+        ..Placement::vide()
+    }
+}
+
+/// Un modèle dense du chat. Avec `--fit`, llama.cpp met sur le processeur ce qui ne tient pas ; après un manque de
+/// mémoire il reçoit une marge plus grande (moodix-engines), et le projecteur va sur le processeur au dernier essai.
+/// Sans : la moitié des couches, puis le processeur seul.
+fn placer_dense(dense: Dense, lancement: &Lancement) -> Placement {
+    if dense.ajuste {
+        let mut args = Vec::new();
+        if lancement.essai >= 2 && lancement.projecteur > 0.0 {
+            args.push("--no-mmproj-offload".to_string());
+        }
+        return Placement {
+            args,
+            ajuste: true,
+            ..Placement::vide()
+        };
+    }
+    match (lancement.essai, dense.blocs) {
+        (0, _) => Placement::vide(),
+        (1, Some(blocs)) => Placement {
+            couches_gpu: Some(i64::from(blocs / 2)),
+            ..Placement::vide()
+        },
+        _ => processeur_seul(),
+    }
+}
+
+/// La façon d'Inkling 2 qui tient le moins sur la carte : les experts sur le processeur, et llama.cpp qui ne les
+/// ramène pas sur la carte pour lire un prompt (6,9 Go là-bas) : --no-op-offload. Mesuré sur la carte de 12 Go seule.
+fn prudent() -> Placement {
+    Placement {
+        args: vec![
+            "--override-tensor".into(),
+            "\\.ffn_.*_exps\\.=CPU".into(),
+            "--no-op-offload".into(),
+        ],
+        dit: "tous les experts sur le processeur (réglage prudent, non mesuré sur une petite carte)".into(),
+        ..Placement::default()
+    }
+}
+
 /// Inkling 2 : mesuré sur une RTX 4070 SUPER 12 Go avec Inkling 2 Mini UD-Q4_K_M, 16,6 Go
 /// (F:\Programmation\essai-inkling\RAPPORT.md) : les experts des couches passées une fois sur le processeur, ceux
 /// de la boucle sur la carte, 31 à 35 mots par seconde ; tous les experts sur le processeur, 11 à 15.
@@ -267,17 +321,6 @@ fn inkling(entete: &Entete, lancement: &Lancement) -> Placement {
         entier("inkling2_loop.loop.start"),
         entier("inkling2_loop.loop.end"),
     );
-    // La façon qui tient le moins sur la carte : les experts sur le processeur, et llama.cpp qui ne les ramène pas
-    // sur la carte pour lire un prompt (6,9 Go là-bas) : --no-op-offload. Mesuré sur la carte de 12 Go seule.
-    let prudent = || Placement {
-        args: vec![
-            "--override-tensor".into(),
-            "\\.ffn_.*_exps\\.=CPU".into(),
-            "--no-op-offload".into(),
-        ],
-        dit: "tous les experts sur le processeur (réglage prudent, non mesuré sur une petite carte)".into(),
-        ..Placement::default()
-    };
     let (Some(blocs), Some(debut), Some(fin)) = (blocs, debut, fin) else {
         return prudent();
     };

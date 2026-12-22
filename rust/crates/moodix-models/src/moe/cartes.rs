@@ -12,21 +12,16 @@
 //! L'ordre des cartes est celui qui est donné : le lancement met la plus libre en premier (CUDA_VISIBLE_DEVICES).
 
 use super::{
-    MOTEUR, PLUS_PETIT_CONTEXTE, Parties, TypeContexte, entier, garde, lecture_a_la_demande, lent, octets_calcul,
-    octets_contexte, octets_projecteur, parties, type_contexte,
+    MOTEUR, NOUVEL_ESSAI, Parties, TypeContexte, avis, cache, cache_conversations, choisir_type, contexte_qui_tient,
+    dire_le_contexte, entier, garde, lecture_a_la_demande, octets_calcul, octets_contexte, octets_projecteur, parties,
+    placer_les_experts, processeur_seul, reservable, vive,
 };
 use crate::gguf::Disposition;
-use crate::placement::{GIO, MIO, Materiel, Memoire, Placement, marge_de_carte, milliers};
-
-/// Ce que chaque couche prend sur sa carte, ses experts gardés à part.
-struct Poids {
-    fixes: Vec<f64>,
-    experts: Vec<f64>,
-}
+use crate::placement::{Materiel, Memoire, Placement, marge_de_carte};
 
 /// Les couches de chaque carte, quand tout tient ; rien sinon. `places` : ce que chaque carte peut tenir de couches
 /// (sa place libre, moins ce qu'elle porte d'autre) ; la dernière tient aussi `sortie`.
-fn repartir(poids: &[f64], places: &[f64], sortie: f64) -> Option<Vec<usize>> {
+pub(super) fn repartir(poids: &[f64], places: &[f64], sortie: f64) -> Option<Vec<usize>> {
     let total: f64 = poids.iter().sum::<f64>() + sortie;
     let place: f64 = places.iter().sum();
     if places.is_empty() || total > place {
@@ -68,70 +63,70 @@ pub fn placer(disposition: &Disposition, materiel: &Materiel, cartes: &[Memoire]
     }
     // Les couches que llama.cpp compte, celles qui devinent les jetons suivants comprises.
     let blocs = (entier(disposition, "block_count") as usize).max(parties.couches);
-    let totale: f64 = cartes.iter().map(|carte| carte.totale).sum();
-    let contexte = f64::from(materiel.contexte);
-    // Après un lancement qui a manqué de mémoire : une marge double, puis triple.
-    let marge = |carte: &Memoire| marge_de_carte(carte.totale) * (1.0 + f64::from(materiel.essai.min(2)));
-    let mut jetons = contexte;
-    let mut genre = type_contexte(&parties, jetons, totale, 0);
-    loop {
-        if let Some(placement) = essayer(&parties, materiel, cartes, jetons, genre, &marge) {
-            return finir(placement, &parties, materiel, jetons, genre, blocs);
-        }
-        // Rien ne tient, même tous les experts en mémoire vive : un contexte plus petit, jusqu'au plus petit.
-        if jetons <= PLUS_PETIT_CONTEXTE {
-            break;
-        }
-        jetons = PLUS_PETIT_CONTEXTE.max((jetons / 2.0 / 1024.0).floor() * 1024.0);
-        genre = TypeContexte::Q4_0;
-    }
-    // Trop petites pour le modèle lui-même : le processeur seul.
-    let seul = Materiel {
-        carte: None,
-        couches_gpu: 0,
-        essai: 0,
-        ..*materiel
-    };
-    Placement {
-        couches_gpu: Some(0),
-        ..super::placer(disposition, &seul)
+    let devine = blocs - parties.couches;
+    let trouve = contexte_qui_tient(f64::from(materiel.contexte), |jetons| {
+        choisir_type(
+            &parties,
+            materiel.essai,
+            |genre| essayer(&parties, materiel, cartes, devine, jetons, genre),
+            |trouve| trouve.hors,
+        )
+    });
+    match trouve {
+        Some(trouve) => finir(trouve, &parties, materiel, devine),
+        // Trop petites pour le modèle lui-même.
+        None => Placement {
+            couches_gpu: Some(0),
+            ..processeur_seul(&parties, materiel)
+        },
     }
 }
 
 /// Ce qu'un essai a trouvé : les couches de chaque carte, les experts gardés en mémoire vive, le projecteur.
 struct Trouve {
+    jetons: f64,
+    genre: TypeContexte,
     comptes: Vec<usize>,
     sur_processeur: usize,
+    /// La taille du cache d'experts, sur toutes les cartes (0 : aucun).
+    cache: f64,
     vu: bool,
     hote: f64,
+    /// Les octets d'experts que les cartes ne tiennent pas.
+    hors: f64,
 }
 
 fn essayer(
     parties: &Parties,
     materiel: &Materiel,
     cartes: &[Memoire],
+    devine: usize,
     jetons: f64,
     genre: TypeContexte,
-    marge: &dyn Fn(&Memoire) -> f64,
 ) -> Option<Trouve> {
     let attention = parties.attentions.iter().filter(|a| **a).count().max(1) as f64;
     let sans = (parties.couches as f64 - attention).max(1.0);
     let contexte_total = octets_contexte(parties, jetons, genre) - parties.etat;
-    let poids = Poids {
-        fixes: (0..parties.couches)
-            .map(|rang| {
-                parties.fixes[rang]
-                    + if parties.attentions[rang] {
-                        contexte_total / attention
-                    } else {
-                        parties.etat / sans
-                    }
-            })
-            .collect(),
-        experts: parties.experts.clone(),
+    let fixes: Vec<f64> = (0..parties.couches)
+        .map(|rang| {
+            parties.fixes[rang]
+                + if parties.attentions[rang] {
+                    contexte_total / attention
+                } else {
+                    parties.etat / sans
+                }
+        })
+        .collect();
+    let couches = cache::Couches {
+        fixes,
+        experts: &parties.experts,
+        sortie: parties.sortie,
+        en_plus: 1 + devine,
     };
     let calcul = octets_calcul(parties, jetons, genre);
     let projecteur = octets_projecteur(materiel.projecteur);
+    // Après un lancement qui a manqué de mémoire : une marge double, puis triple.
+    let marge = |carte: &Memoire| marge_de_carte(carte.totale) * (1.0 + f64::from(materiel.essai.min(2)));
     let places = |vu: bool| -> Vec<f64> {
         cartes
             .iter()
@@ -145,27 +140,39 @@ fn essayer(
     // Le projecteur sur la carte quand il tient ; sinon en mémoire vive (comme sur une seule carte).
     for vu in [projecteur > 0.0 && materiel.essai < 2, false] {
         let places = places(vu);
-        for sur_processeur in 0..=parties.couches {
-            let poids: Vec<f64> = (0..parties.couches)
-                .map(|rang| {
-                    poids.fixes[rang]
-                        + if rang < sur_processeur {
-                            0.0
-                        } else {
-                            poids.experts[rang]
-                        }
-                })
-                .collect();
-            if let Some(comptes) = repartir(&poids, &places, parties.sortie) {
-                let experts_hote: f64 = parties.experts.iter().take(sur_processeur).sum();
-                let hote = experts_hote + parties.jetons + if vu { 0.0 } else { materiel.projecteur };
-                return Some(Trouve {
+        let autre = parties.jetons + if vu { 0.0 } else { materiel.projecteur };
+        let entieres = (0..=parties.couches).find_map(|sur_processeur| {
+            repartir(&couches.poids(sur_processeur), &places, parties.sortie).map(|comptes| (sur_processeur, comptes))
+        });
+        if let Some((sur_processeur, comptes)) = entieres {
+            let experts: f64 = parties.experts[..sur_processeur].iter().sum();
+            // Plusieurs cartes n'ont de cache que dans une mémoire réservée : sans elle, il les ralentit.
+            let cache = (experts > 0.0)
+                .then(|| cache::permise(materiel, autre))
+                .flatten()
+                .and_then(|vive| cache::chercher(&couches, &places, vive));
+            return Some(match cache {
+                Some(cache) => Trouve {
+                    jetons,
+                    genre,
+                    comptes: cache.comptes,
+                    sur_processeur: cache.sur_processeur,
+                    cache: cache.taille,
+                    vu,
+                    hote: cache.hote + autre,
+                    hors: cache.hote - cache.tenus,
+                },
+                None => Trouve {
+                    jetons,
+                    genre,
                     comptes,
                     sur_processeur,
+                    cache: 0.0,
                     vu,
-                    hote,
-                });
-            }
+                    hote: experts + autre,
+                    hors: experts,
+                },
+            });
         }
         if projecteur == 0.0 {
             break;
@@ -174,21 +181,14 @@ fn essayer(
     None
 }
 
-fn finir(
-    trouve: Trouve,
-    parties: &Parties,
-    materiel: &Materiel,
-    jetons: f64,
-    genre: TypeContexte,
-    blocs: usize,
-) -> Placement {
+fn finir(trouve: Trouve, parties: &Parties, materiel: &Materiel, devine: usize) -> Placement {
     let mut args = lecture_a_la_demande(parties);
-    args.extend(garde(genre));
+    args.extend(garde(trouve.genre));
     // La sortie compte comme une couche de plus, sur la dernière carte, avec les couches qui devinent les jetons
     // suivants (laissées de côté par le moteur).
     let mut split = trouve.comptes.clone();
     if let Some(derniere) = split.last_mut() {
-        *derniere += 1 + blocs.saturating_sub(parties.couches);
+        *derniere += 1 + devine;
     }
     args.extend([
         "--tensor-split".to_string(),
@@ -199,30 +199,18 @@ fn finir(
         trouve.comptes.len(),
         liste(&trouve.comptes)
     );
-    if trouve.sur_processeur >= parties.couches {
-        args.push("--cpu-moe".into());
-        dit.push_str(", tous les experts sur le processeur");
-    } else if trouve.sur_processeur > 0 {
-        args.extend(["--n-cpu-moe".into(), trouve.sur_processeur.to_string()]);
-        dit.push_str(&format!(
-            ", experts de {} couches sur {} sur le processeur",
-            trouve.sur_processeur, parties.couches
-        ));
+    let reserve = trouve.sur_processeur > 0 && reservable(materiel, trouve.hote);
+    let (experts, dits) = placer_les_experts(parties, trouve.sur_processeur, trouve.cache, reserve);
+    args.extend(experts);
+    if !dits.is_empty() {
+        dit.push_str(&format!(", {dits}"));
     }
     if materiel.projecteur > 0.0 && !trouve.vu {
         args.push("--no-mmproj-offload".into());
     }
-    let reste = hote_libre_de(materiel) - trouve.hote;
-    if !reste.is_nan() && reste < 8.0 * GIO {
-        let mio = ((reste / MIO / 256.0).floor() * 256.0).max(1024.0);
-        args.extend(["--cache-ram".into(), format!("{mio:.0}")]);
-    }
-    let reduit = if jetons == f64::from(materiel.contexte) {
-        String::new()
-    } else {
-        format!("réduit à {} tokens ", milliers(jetons))
-    };
-    dit.push_str(&format!(", contexte {reduit}en {}", genre.bits()));
+    let reste = vive(materiel, reserve) - trouve.hote;
+    args.extend(cache_conversations(reste));
+    dit.push_str(&dire_le_contexte(materiel, trouve.jetons, trouve.genre));
     if materiel.projecteur > 0.0 {
         dit.push_str(if trouve.vu {
             ", projecteur sur la première carte"
@@ -231,22 +219,16 @@ fn finir(
         });
     }
     if materiel.essai > 0 {
-        dit.push_str(" (nouvel essai après un manque de mémoire)");
+        dit.push_str(NOUVEL_ESSAI);
     }
-    let manque = (trouve.hote - hote_libre_de(materiel)).max(0.0);
     Placement {
         args,
         dit,
-        avis: Some(if manque > 0.0 { lent(manque) } else { String::new() }),
-        contexte: (jetons != f64::from(materiel.contexte)).then_some(jetons as u32),
+        avis: Some(avis(materiel, trouve.jetons, -reste)),
+        contexte: (trouve.jetons != f64::from(materiel.contexte)).then_some(trouve.jetons as u32),
         entier: trouve.sur_processeur == 0,
         ..Placement::default()
     }
-}
-
-fn hote_libre_de(materiel: &Materiel) -> f64 {
-    let reserve = materiel.ram.map_or(0.0, |ram| (2.0 * GIO).max(ram.totale / 10.0));
-    materiel.ram.map_or(f64::INFINITY, |ram| ram.libre - reserve)
 }
 
 /// « 28 et 14 », « 20, 12 et 10 ».

@@ -12,16 +12,14 @@
 use crate::contexte;
 use crate::gguf::Disposition;
 use crate::placement::{GIO, MIO, Materiel, Placement, arrondi, marge_de_carte, milliers};
+use moodix_core::{Code, Probleme};
 
 /// Le type d'un contexte gardé.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TypeContexte {
     F16,
     Q8_0,
-    Q4_0,
 }
-
-const TYPES: [TypeContexte; 3] = [TypeContexte::F16, TypeContexte::Q8_0, TypeContexte::Q4_0];
 
 impl TypeContexte {
     /// Les octets d'une valeur gardée (llama.cpp : un bloc de 32 valeurs et son échelle).
@@ -29,7 +27,6 @@ impl TypeContexte {
         match self {
             TypeContexte::F16 => 2.0,
             TypeContexte::Q8_0 => 34.0 / 32.0,
-            TypeContexte::Q4_0 => 18.0 / 32.0,
         }
     }
 
@@ -37,7 +34,6 @@ impl TypeContexte {
         match self {
             TypeContexte::F16 => "f16",
             TypeContexte::Q8_0 => "q8_0",
-            TypeContexte::Q4_0 => "q4_0",
         }
     }
 
@@ -45,15 +41,6 @@ impl TypeContexte {
         match self {
             TypeContexte::F16 => "16 bits",
             TypeContexte::Q8_0 => "8 bits",
-            TypeContexte::Q4_0 => "4 bits",
-        }
-    }
-
-    fn rang(self) -> usize {
-        match self {
-            TypeContexte::F16 => 0,
-            TypeContexte::Q8_0 => 1,
-            TypeContexte::Q4_0 => 2,
         }
     }
 }
@@ -222,13 +209,50 @@ pub fn octets_projecteur(taille: f64) -> f64 {
     }
 }
 
-/// Le type du contexte : 16 bits tant qu'il prend moins d'un cinquième de `place`, puis 8, puis 4.
-fn type_contexte(parties: &Parties, jetons: f64, place: f64, depuis: usize) -> TypeContexte {
-    TYPES[depuis.min(2)..]
+/// Le contexte gardé en 16 bits, ou en 8 quand il ne tient pas en 16, ou quand cela garde au moins une couche
+/// d'experts de plus sur la carte (`hors` : les octets d'experts qui n'y sont pas). Après un manque de mémoire, en 8
+/// d'abord : un nouvel essai ne prend jamais plus que le précédent.
+fn choisir_type<T>(
+    parties: &Parties,
+    essai: u32,
+    essayer: impl Fn(TypeContexte) -> Option<T>,
+    hors: impl Fn(&T) -> f64,
+) -> Option<T> {
+    if essai > 0 {
+        return essayer(TypeContexte::Q8_0);
+    }
+    let couche = parties
+        .experts
         .iter()
         .copied()
-        .find(|genre| octets_contexte(parties, jetons, *genre) <= place / 5.0)
-        .unwrap_or(TypeContexte::Q4_0)
+        .filter(|octets| *octets > 0.0)
+        .fold(f64::INFINITY, f64::min);
+    match (essayer(TypeContexte::F16), essayer(TypeContexte::Q8_0)) {
+        (Some(large), Some(compact)) => {
+            let tout = hors(&compact) == 0.0 && hors(&large) > 0.0;
+            Some(if tout || hors(&large) - hors(&compact) >= couche {
+                compact
+            } else {
+                large
+            })
+        }
+        (large, compact) => large.or(compact),
+    }
+}
+
+/// Le contexte demandé, ou, quand il ne tient pas même avec tous les experts en mémoire vive, la moitié, jusqu'au plus
+/// petit.
+fn contexte_qui_tient<T>(demande: f64, essayer: impl Fn(f64) -> Option<T>) -> Option<T> {
+    let mut jetons = demande;
+    loop {
+        if let Some(trouve) = essayer(jetons) {
+            return Some(trouve);
+        }
+        if jetons <= PLUS_PETIT_CONTEXTE {
+            return None;
+        }
+        jetons = PLUS_PETIT_CONTEXTE.max((jetons / 2.0 / 1024.0).floor() * 1024.0);
+    }
 }
 
 fn gigaoctets(octets: f64) -> f64 {
@@ -242,10 +266,48 @@ fn lent(manque: f64) -> String {
     )
 }
 
+/// La mémoire vive que ce lancement a pour le modèle : libre, moins ce qui en reste aux autres. Celle qui est
+/// réservée ne peut plus être reprise : il en reste 4 Go au moins, comme llama.cpp en laisse (`--moe-cache-fit`).
+fn vive(materiel: &Materiel, reserve: bool) -> f64 {
+    let garde = if reserve { 4.0 * GIO } else { 2.0 * GIO };
+    materiel
+        .ram
+        .map_or(f64::INFINITY, |ram| ram.libre - garde.max(ram.totale / 10.0))
+}
+
+/// Ce lancement peut-il réserver `hote` octets de mémoire vive ? Pas quand son moteur ne sait pas le faire, qu'elle
+/// n'est pas connue, ou après deux manques de mémoire.
+fn reservable(materiel: &Materiel, hote: f64) -> bool {
+    materiel.savoir.reserve && materiel.ram.is_some() && materiel.essai < 2 && hote <= vive(materiel, true)
+}
+
+/// `--load-mode none` : les experts de la mémoire vive y sont copiés et réservés pour la carte, au lieu d'être lus dans
+/// le fichier à la demande. Mesuré le 22/12 avec NemoChonk 95B, 9 Gio d'experts en mémoire vive : elle garde 8 Go
+/// libres au lieu de 0,2, une demande de 1 500 jetons est lue trois fois plus vite, et la première réponse va aussi
+/// vite que les suivantes. Une table lue sur le disque (`--lazy-mode on`) le reste.
+fn reserver(reserve: bool) -> Vec<String> {
+    if reserve {
+        vec!["--load-mode".into(), "none".into()]
+    } else {
+        Vec::new()
+    }
+}
+
+/// `--cache-ram` : ce qui reste de mémoire vive (`reste`) pour les conversations gardées à côté de celle en cours
+/// (8 Gio d'ordinaire).
+fn cache_conversations(reste: f64) -> Vec<String> {
+    // Assez de place (ou une mémoire sans limite connue) : rien à dire.
+    if reste.is_nan() || reste >= 8.0 * GIO {
+        return Vec::new();
+    }
+    let mio = ((reste / MIO / 256.0).floor() * 256.0).max(1024.0);
+    vec!["--cache-ram".into(), format!("{mio:.0}")]
+}
+
 fn garde(genre: TypeContexte) -> Vec<String> {
     match genre {
         TypeContexte::F16 => Vec::new(),
-        TypeContexte::Q8_0 | TypeContexte::Q4_0 => vec![
+        TypeContexte::Q8_0 => vec![
             "--cache-type-k".into(),
             genre.nom().into(),
             "--cache-type-v".into(),
@@ -257,7 +319,11 @@ fn garde(genre: TypeContexte) -> Vec<String> {
 #[derive(Clone, Copy, PartialEq)]
 enum Voie {
     Carte,
-    Cache(f64),
+    /// Ceux des premières couches en mémoire vive, et la taille du cache qui garde les plus demandés sur la carte.
+    Cache {
+        sur_processeur: usize,
+        taille: f64,
+    },
     Couches(usize),
 }
 
@@ -268,7 +334,8 @@ struct Plan {
     sur_carte: f64,
     voie: Voie,
     hote: f64,
-    manque: f64,
+    /// Les octets d'experts que la carte ne tient pas.
+    hors: f64,
 }
 
 /// `--lazy-mode on` : la table d'un modèle qui en a une (`per_layer_token_embd`) est lue sur le disque, jamais
@@ -287,49 +354,8 @@ pub fn placer(disposition: &Disposition, materiel: &Materiel) -> Placement {
     let Some(parties) = parties(disposition) else {
         return Placement::vide();
     };
-    let toujours = || lecture_a_la_demande(&parties);
-    let experts: f64 = parties.experts.iter().sum();
-    let reserve = materiel.ram.map_or(0.0, |ram| (2.0 * GIO).max(ram.totale / 10.0));
-    let hote_libre = materiel.ram.map_or(f64::INFINITY, |ram| ram.libre - reserve);
-    // Ce qui reste de mémoire vive pour les conversations gardées à côté de celle en cours (8 Gio d'ordinaire).
-    let cache_conversations = |hote: f64| -> Vec<String> {
-        let reste = hote_libre - hote;
-        // Assez de place (ou une mémoire sans limite connue) : rien à dire.
-        if reste.is_nan() || reste >= 8.0 * GIO {
-            return Vec::new();
-        }
-        let mio = ((reste / MIO / 256.0).floor() * 256.0).max(1024.0);
-        vec!["--cache-ram".into(), format!("{mio:.0}")]
-    };
-    let contexte = f64::from(materiel.contexte);
-    let projecteur = materiel.projecteur;
-
-    // Le processeur seul : tout en mémoire vive, sauf la table.
     if materiel.couches_gpu <= 0 {
-        let genre = type_contexte(
-            &parties,
-            contexte,
-            materiel.ram.map_or(f64::INFINITY, |ram| ram.totale),
-            0,
-        );
-        let hote = experts + parties.base + parties.jetons + projecteur + octets_contexte(&parties, contexte, genre);
-        let seul = "Ce modèle sera lent sur cet ordinateur : il tourne sur le processeur seul";
-        let mut args = toujours();
-        args.extend(garde(genre));
-        args.extend(cache_conversations(hote));
-        return Placement {
-            args,
-            dit: format!("sur le processeur seul, contexte en {}", genre.bits()),
-            avis: Some(if hote > hote_libre {
-                format!(
-                    "{seul}, et il lui manque environ {} Go de mémoire vive.",
-                    gigaoctets(hote - hote_libre)
-                )
-            } else {
-                format!("{seul}.")
-            }),
-            ..Placement::default()
-        };
+        return processeur_seul(&parties, materiel);
     }
     // Une carte que personne n'a pu mesurer : llama.cpp place le modèle d'après ce qu'il voit de libre.
     let Some(carte) = materiel
@@ -337,123 +363,152 @@ pub fn placer(disposition: &Disposition, materiel: &Materiel) -> Placement {
         .filter(|carte| carte.totale > 0.0 && carte.libre.is_finite())
     else {
         return Placement {
-            args: toujours(),
+            args: lecture_a_la_demande(&parties),
             dit: "placement laissé à llama.cpp (mémoire de la carte inconnue)".into(),
             ajuste: true,
             ..Placement::default()
         };
     };
-    let marge = marge_de_carte(carte.totale);
-    let budget = carte.libre - marge - MOTEUR;
+    let budget = carte.libre - marge_de_carte(carte.totale) - MOTEUR;
+    let plan = contexte_qui_tient(f64::from(materiel.contexte), |jetons| {
+        choisir_type(
+            &parties,
+            materiel.essai,
+            |genre| poser(&parties, materiel, budget, jetons, genre),
+            |plan| plan.hors,
+        )
+    });
+    match plan {
+        Some(plan) => dire(&plan, &parties, materiel),
+        // Trop petite pour le modèle lui-même.
+        None => Placement {
+            couches_gpu: Some(0),
+            ..processeur_seul(&parties, materiel)
+        },
+    }
+}
+
+/// Le processeur seul : tout en mémoire vive, sauf la table.
+fn processeur_seul(parties: &Parties, materiel: &Materiel) -> Placement {
+    let contexte = f64::from(materiel.contexte);
+    let libre = vive(materiel, false);
+    let hote = |genre| {
+        parties.experts.iter().sum::<f64>()
+            + parties.base
+            + parties.jetons
+            + materiel.projecteur
+            + octets_contexte(parties, contexte, genre)
+    };
+    let genre = if hote(TypeContexte::F16) <= libre {
+        TypeContexte::F16
+    } else {
+        TypeContexte::Q8_0
+    };
+    let hote = hote(genre);
+    let seul = "Ce modèle sera lent sur cet ordinateur : il tourne sur le processeur seul";
+    let mut args = lecture_a_la_demande(parties);
+    args.extend(garde(genre));
+    args.extend(cache_conversations(libre - hote));
+    Placement {
+        args,
+        dit: format!("sur le processeur seul, contexte en {}", genre.bits()),
+        avis: Some(if hote > libre {
+            format!(
+                "{seul}, et il lui manque environ {} Go de mémoire vive.",
+                gigaoctets(hote - libre)
+            )
+        } else {
+            format!("{seul}.")
+        }),
+        ..Placement::default()
+    }
+}
+
+/// Le modèle sur une carte qui a `budget` octets pour lui ; rien quand elle ne le tient pas, même sans ses experts.
+fn poser(parties: &Parties, materiel: &Materiel, budget: f64, jetons: f64, genre: TypeContexte) -> Option<Plan> {
+    let fixe = parties.base + octets_contexte(parties, jetons, genre) + octets_calcul(parties, jetons, genre);
+    if fixe > budget {
+        return None;
+    }
+    let experts: f64 = parties.experts.iter().sum();
+    let projecteur = octets_projecteur(materiel.projecteur);
+    let vu = projecteur > 0.0 && materiel.essai < 2 && budget - fixe - projecteur >= projecteur;
+    let place_projecteur = if vu { projecteur } else { 0.0 };
     let part = match materiel.essai {
         0 => 1.0,
         1 => 0.5,
         _ => 0.0,
     };
-    let mut meilleur: Option<Plan> = None;
-    // Du type où le contexte tient vers de plus compacts, tant que la mémoire vive manque pour les experts.
-    for depuis in type_contexte(&parties, contexte, carte.totale, 0).rang()..TYPES.len() {
-        let mut jetons = contexte;
-        let mut genre = type_contexte(&parties, jetons, carte.totale, depuis);
-        let fixe = |jetons: f64, genre: TypeContexte| {
-            parties.base + octets_contexte(&parties, jetons, genre) + octets_calcul(&parties, jetons, genre)
-        };
-        // Une carte trop petite pour le contexte demandé : il est divisé par deux, jusqu'au plus petit.
-        while fixe(jetons, genre) > budget && jetons > PLUS_PETIT_CONTEXTE {
-            jetons = PLUS_PETIT_CONTEXTE.max((jetons / 2.0 / 1024.0).floor() * 1024.0);
-            genre = TypeContexte::Q4_0;
-        }
-        // Trop petite pour le modèle lui-même : le processeur seul.
-        if fixe(jetons, genre) > budget {
-            let seul = Materiel {
-                carte: None,
-                couches_gpu: 0,
-                essai: 0,
-                ..*materiel
-            };
-            return Placement {
-                couches_gpu: Some(0),
-                ..placer(disposition, &seul)
-            };
-        }
-        let fixe = fixe(jetons, genre);
-        let projecteur_carte = octets_projecteur(projecteur);
-        let vu = projecteur_carte > 0.0 && materiel.essai < 2 && budget - fixe - projecteur_carte >= projecteur_carte;
-        let place_projecteur = if vu { projecteur_carte } else { 0.0 };
-        let reste = ((budget - fixe - place_projecteur) * part).max(0.0);
-        let autre = parties.jetons + if vu { 0.0 } else { projecteur };
-        let sur_carte = fixe + place_projecteur + MOTEUR;
-        let (voie, hote, sur_carte) = if reste >= experts {
-            (Voie::Carte, autre, sur_carte + experts)
-        } else if experts + autre <= hote_libre && reste >= experts / 5.0 {
-            // La mémoire vive tient tous les experts : tous sur le processeur, les plus utilisés gardés sur la carte.
-            let cache = (reste / MIO).floor();
-            (Voie::Cache(cache), experts + autre, sur_carte + cache * MIO)
-        } else {
-            // Les dernières couches sur la carte, autant qu'il en tient d'entières ; les premières sur le processeur.
-            let mut sur_processeur = parties.couches;
-            let mut pris = 0.0;
-            while sur_processeur > 0 && pris + parties.experts[sur_processeur - 1] <= reste {
-                sur_processeur -= 1;
-                pris += parties.experts[sur_processeur];
-            }
-            (Voie::Couches(sur_processeur), experts - pris + autre, sur_carte + pris)
-        };
-        let manque = (hote - hote_libre).max(0.0);
-        let plan = Plan {
-            jetons,
-            genre,
-            vu,
-            sur_carte,
-            voie,
-            hote,
-            manque,
-        };
-        let fin = manque == 0.0 || jetons != contexte;
-        if meilleur.as_ref().is_none_or(|meilleur| plan.manque < meilleur.manque) {
-            meilleur = Some(plan);
-        }
-        if fin {
-            break;
-        }
+    let reste = ((budget - fixe - place_projecteur) * part).max(0.0);
+    let autre = parties.jetons + if vu { 0.0 } else { materiel.projecteur };
+    // `en_vive` : les experts en mémoire vive ; `tenus` : ceux d'entre eux que la carte garde aussi.
+    let plan = |voie: Voie, en_vive: f64, tenus: f64| Plan {
+        jetons,
+        genre,
+        vu,
+        sur_carte: fixe + place_projecteur + MOTEUR + experts - en_vive + tenus,
+        voie,
+        hote: en_vive + autre,
+        hors: en_vive - tenus,
+    };
+    if reste >= experts {
+        return Some(plan(Voie::Carte, 0.0, 0.0));
     }
-    let Some(plan) = meilleur else {
-        return Placement::vide();
-    };
-    let mut args = toujours();
+    if let Some(cache) = cache::permise(materiel, autre)
+        .and_then(|vive| cache::chercher(&cache::Couches::seules(&parties.experts), &[reste], vive))
+    {
+        let voie = Voie::Cache {
+            sur_processeur: cache.sur_processeur,
+            taille: cache.taille,
+        };
+        return Some(plan(voie, cache.hote, cache.tenus));
+    }
+    // Un moteur qui ne sait pas réserver la mémoire vive, mais elle tient tous les experts : tous sur le processeur, les
+    // plus utilisés gardés sur la carte (mesuré le 5/12).
+    if materiel.savoir.cache
+        && !materiel.savoir.reserve
+        && experts + autre <= vive(materiel, false)
+        && reste >= experts * cache::PART_UTILE
+    {
+        let taille = (reste / MIO).floor() * MIO;
+        let voie = Voie::Cache {
+            sur_processeur: parties.couches,
+            taille,
+        };
+        return Some(plan(voie, experts, taille));
+    }
+    // Les dernières couches sur la carte, autant qu'il en tient d'entières ; les premières sur le processeur.
+    let mut sur_processeur = parties.couches;
+    let mut pris = 0.0;
+    while sur_processeur > 0 && pris + parties.experts[sur_processeur - 1] <= reste {
+        sur_processeur -= 1;
+        pris += parties.experts[sur_processeur];
+    }
+    Some(plan(Voie::Couches(sur_processeur), experts - pris, 0.0))
+}
+
+/// Les arguments de ce plan, et ce qui en est dit.
+fn dire(plan: &Plan, parties: &Parties, materiel: &Materiel) -> Placement {
+    let mut args = lecture_a_la_demande(parties);
     args.extend(garde(plan.genre));
-    let mut dit = match plan.voie {
-        Voie::Carte => "tout le modèle sur la carte".to_string(),
-        Voie::Cache(cache) => {
-            args.extend(["--cpu-moe".into(), "--moe-cache-mib".into(), format!("{cache:.0}")]);
-            format!(
-                "experts sur le processeur, les plus utilisés gardés sur la carte ({} Mio)",
-                milliers(arrondi(cache * MIO / MIO))
-            )
-        }
-        Voie::Couches(sur_processeur) if sur_processeur >= parties.couches => {
-            args.push("--cpu-moe".into());
-            "tous les experts sur le processeur".to_string()
-        }
-        Voie::Couches(sur_processeur) => {
-            args.extend(["--n-cpu-moe".into(), sur_processeur.to_string()]);
-            format!(
-                "experts de {sur_processeur} couches sur {} sur le processeur",
-                parties.couches
-            )
-        }
+    let (sur_processeur, taille) = match plan.voie {
+        Voie::Carte => (0, 0.0),
+        Voie::Cache { sur_processeur, taille } => (sur_processeur, taille),
+        Voie::Couches(sur_processeur) => (sur_processeur, 0.0),
     };
-    if projecteur > 0.0 && !plan.vu {
+    let reserve = plan.voie != Voie::Carte && reservable(materiel, plan.hote);
+    let (experts, mut dit) = placer_les_experts(parties, sur_processeur, taille, reserve);
+    args.extend(experts);
+    if dit.is_empty() {
+        dit = "tout le modèle sur la carte".into();
+    }
+    if materiel.projecteur > 0.0 && !plan.vu {
         args.push("--no-mmproj-offload".into());
     }
-    args.extend(cache_conversations(plan.hote));
-    let reduit = if plan.jetons == contexte {
-        String::new()
-    } else {
-        format!("réduit à {} tokens ", milliers(plan.jetons))
-    };
-    dit.push_str(&format!(", contexte {reduit}en {}", plan.genre.bits()));
-    if projecteur > 0.0 {
+    let reste = vive(materiel, reserve) - plan.hote;
+    args.extend(cache_conversations(reste));
+    dit.push_str(&dire_le_contexte(materiel, plan.jetons, plan.genre));
+    if materiel.projecteur > 0.0 {
         dit.push_str(if plan.vu {
             ", projecteur sur la carte"
         } else {
@@ -461,24 +516,80 @@ pub fn placer(disposition: &Disposition, materiel: &Materiel) -> Placement {
         });
     }
     if materiel.essai > 0 {
-        dit.push_str(" (nouvel essai après un manque de mémoire)");
+        dit.push_str(NOUVEL_ESSAI);
     }
     Placement {
         args,
         dit,
-        avis: Some(if plan.manque > 0.0 {
-            lent(plan.manque)
-        } else {
-            String::new()
-        }),
+        avis: Some(avis(materiel, plan.jetons, -reste)),
         attendu: Some(plan.sur_carte),
-        contexte: (plan.jetons != contexte).then_some(plan.jetons as u32),
+        contexte: (plan.jetons != f64::from(materiel.contexte)).then_some(plan.jetons as u32),
         // Tout sur la carte : rien de ses poids dans la mémoire vive qu'une création demanderait.
         entier: plan.voie == Voie::Carte,
         ..Placement::default()
     }
 }
 
+const NOUVEL_ESSAI: &str = " (nouvel essai après un manque de mémoire)";
+
+/// Les arguments qui gardent les experts des `sur_processeur` premières couches en mémoire vive, les plus demandés dans
+/// un cache de `taille` octets sur la carte (0 : aucun), et ce qui en est dit.
+fn placer_les_experts(parties: &Parties, sur_processeur: usize, taille: f64, reserve: bool) -> (Vec<String>, String) {
+    if sur_processeur == 0 {
+        return (Vec::new(), String::new());
+    }
+    let (mut args, mut dit) = if sur_processeur >= parties.couches {
+        (vec!["--cpu-moe".to_string()], "tous les experts".to_string())
+    } else {
+        (
+            vec!["--n-cpu-moe".to_string(), sur_processeur.to_string()],
+            format!("experts de {sur_processeur} couches sur {}", parties.couches),
+        )
+    };
+    dit.push_str(if reserve {
+        " en mémoire vive réservée"
+    } else {
+        " sur le processeur"
+    });
+    if taille > 0.0 {
+        let mio = (taille / MIO).floor();
+        args.extend(["--moe-cache-mib".to_string(), format!("{mio:.0}")]);
+        dit.push_str(&format!(
+            ", les plus utilisés gardés sur la carte ({} Mio)",
+            milliers(mio)
+        ));
+    }
+    args.extend(reserver(reserve));
+    (args, dit)
+}
+
+fn dire_le_contexte(materiel: &Materiel, jetons: f64, genre: TypeContexte) -> String {
+    let reduit = if jetons == f64::from(materiel.contexte) {
+        String::new()
+    } else {
+        format!("réduit à {} tokens ", milliers(jetons))
+    };
+    format!(", contexte {reduit}en {}", genre.bits())
+}
+
+/// Ce que l'utilisateur apprend : la mémoire vive qui manque (`manque` positif), et un contexte plus petit que le sien.
+fn avis(materiel: &Materiel, jetons: f64, manque: f64) -> String {
+    let mut dits = Vec::new();
+    if manque > 0.0 {
+        dits.push(lent(manque));
+    }
+    if jetons != f64::from(materiel.contexte) {
+        dits.push(
+            Probleme::new(Code::MoteurContexteReduit)
+                .avec("demande", milliers(f64::from(materiel.contexte)))
+                .avec("reduit", milliers(jetons))
+                .texte(),
+        );
+    }
+    dits.join(" ")
+}
+
+mod cache;
 pub mod cartes;
 
 #[cfg(test)]

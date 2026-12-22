@@ -762,6 +762,8 @@ codes! {
     MoteurSansCarteBibliotheques => "moteur-sans-carte-bibliotheques", 400;
     MoteurAutreBuild => "moteur-autre-build", 400;
     MoteurEnPartieSurLeProcesseur => "moteur-en-partie-sur-le-processeur", 400;
+    MoteurTropGrosProcesseur => "moteur-trop-gros-processeur", 400;
+    MoteurContexteReduit => "moteur-contexte-reduit", 400;
     MoteurLeVotre => "moteur-le-votre", 400;
     MoteurPasSurLeProcesseur => "moteur-pas-sur-le-processeur", 400;
     MoteurBibliothequesEnTelechargement => "moteur-bibliotheques-en-telechargement", 200;
@@ -771,6 +773,7 @@ codes! {
     MoteurMemoireManque => "moteur-memoire-manque", 500;
     MoteurMemoireCarte => "moteur-memoire-carte", 500;
     MoteurMemoireCarteAutre => "moteur-memoire-carte-autre", 500;
+    MoteurMemoireCouches => "moteur-memoire-couches", 500;
     MoteurArrete => "moteur-arrete", 500;
     MoteurGenerationGpu => "moteur-generation-gpu", 409;
     MoteurChoixEnCours => "moteur-choix-en-cours", 409;

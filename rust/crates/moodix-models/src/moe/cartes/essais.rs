@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use serde_json::{Map, json};
 
 use super::*;
+use crate::placement::{GIO, MIO, Savoir};
 
 const MIO_U: u64 = 1024 * 1024;
 
@@ -66,6 +67,7 @@ fn materiel(contexte: u32, projecteur: f64) -> Materiel {
         projecteur,
         couches_gpu: 999,
         essai: 0,
+        savoir: Savoir::default(),
     }
 }
 
@@ -207,6 +209,244 @@ fn un_nouvel_essai_prend_plus_de_marge() {
     let n = |placement: &Placement| valeur(placement, "--n-cpu-moe").unwrap().parse::<usize>().unwrap();
     assert!(n(&second) > n(&premier));
     assert!(second.dit.ends_with("(nouvel essai après un manque de mémoire)"));
+}
+
+/// Les experts de la mémoire vive dans une mémoire réservée : les mêmes couches, quand elle les tient avec 4 Go de
+/// plus, avec un moteur qui sait le faire. Sinon, comme avant.
+#[test]
+fn les_experts_dans_une_memoire_vive_reservee() {
+    let cartes = [carte(24576.0, 22800.0), carte(12282.0, 11900.0)];
+    let place = |libre: f64, reserve: bool, essai: u32| {
+        let machine = Materiel {
+            ram: Some(Memoire {
+                totale: 32.0 * GIO,
+                libre: libre * GIO,
+            }),
+            savoir: Savoir { cache: false, reserve },
+            essai,
+            ..materiel(65536, 3.1 * GIO)
+        };
+        placer(&gros(), &machine, &cartes)
+    };
+    let (avant, reserve) = (place(24.0, false, 0), place(24.0, true, 0));
+    assert_eq!(valeur(&avant, "--load-mode"), None);
+    assert_eq!(valeur(&reserve, "--load-mode"), Some("none"), "{reserve:?}");
+    assert!(reserve.dit.contains(" en mémoire vive réservée"), "{}", reserve.dit);
+    for nom in ["--n-cpu-moe", "--tensor-split", "--cache-type-k"] {
+        assert_eq!(valeur(&avant, nom), valeur(&reserve, nom), "{nom}");
+    }
+    assert_eq!(
+        valeur(&place(12.0, true, 0), "--load-mode"),
+        None,
+        "trop peu de mémoire vive"
+    );
+    assert_eq!(
+        valeur(&place(24.0, true, 2), "--load-mode"),
+        None,
+        "deux manques de mémoire"
+    );
+    // Tout tient sur les cartes : rien à réserver.
+    let petit = Materiel {
+        savoir: COMPLET,
+        ..materiel(8192, 0.0)
+    };
+    assert_eq!(
+        valeur(&placer(&modele(40, 0, 400, &[]), &petit, &cartes), "--load-mode"),
+        None
+    );
+}
+
+/// Un moteur qui sait garder un cache d'experts et réserver la mémoire vive.
+const COMPLET: Savoir = Savoir {
+    cache: true,
+    reserve: true,
+};
+
+fn nombre(placement: &Placement, nom: &str) -> usize {
+    valeur(placement, nom).map_or(0, |n| n.parse().unwrap())
+}
+
+/// Des machines imitées : leurs cartes (totale, libre), la plus libre d'abord.
+fn machines() -> Vec<Vec<Memoire>> {
+    vec![
+        vec![carte(24576.0, 23264.0), carte(12282.0, 11997.0)],
+        vec![carte(12282.0, 11300.0), carte(8192.0, 7900.0)],
+        vec![carte(24576.0, 23264.0), carte(24576.0, 23000.0)],
+        vec![
+            carte(16384.0, 15900.0),
+            carte(16384.0, 15900.0),
+            carte(16384.0, 15300.0),
+        ],
+        vec![carte(12282.0, 11900.0), carte(12282.0, 11900.0), carte(8192.0, 7600.0)],
+    ]
+}
+
+/// Sur toute machine : chaque carte tient ses couches et sa part du cache, comme llama.cpp la compte ; la mémoire vive
+/// garde ses 4 Go, et 2 de plus pour le moteur quand un cache en prend ; jamais de cache sans mémoire réservée.
+#[test]
+fn le_cache_d_experts_tient_sur_toute_machine() {
+    let gros = gros();
+    let parts = parties(&gros).unwrap();
+    let mut caches = 0;
+    for cartes in machines() {
+        for (totale, libre) in [(16.0, 10.0), (32.0, 15.0), (32.0, 22.0), (64.0, 50.0), (128.0, 110.0)] {
+            for contexte in [32768, 65536, 262_144] {
+                for essai in 0..=2 {
+                    let machine = Materiel {
+                        ram: Some(Memoire {
+                            totale: totale * GIO,
+                            libre: libre * GIO,
+                        }),
+                        savoir: COMPLET,
+                        essai,
+                        ..materiel(contexte, 0.0)
+                    };
+                    let placement = placer(&gros, &machine, &cartes);
+                    let ou = format!("{cartes:?}, {libre} Go, {contexte}, essai {essai} : {placement:?}");
+                    if placement.couches_gpu == Some(0) {
+                        continue;
+                    }
+                    let a = |nom: &str| placement.args.iter().any(|arg| arg == nom);
+                    let sur_processeur = if a("--cpu-moe") {
+                        parts.couches
+                    } else {
+                        nombre(&placement, "--n-cpu-moe")
+                    };
+                    let en_vive: f64 = parts.experts[..sur_processeur].iter().sum();
+                    let reserve = valeur(&placement, "--load-mode") == Some("none");
+                    if reserve {
+                        assert!(en_vive > 0.0 && essai < 2, "{ou}");
+                        let garde = (4.0 * GIO).max(totale * GIO / 10.0);
+                        assert!(en_vive + parts.jetons <= libre * GIO - garde, "{ou}");
+                    }
+                    let cache = nombre(&placement, "--moe-cache-mib") as f64 * MIO;
+                    if cache == 0.0 {
+                        continue;
+                    }
+                    caches += 1;
+                    assert!(reserve, "jamais de cache sans mémoire réservée : {ou}");
+                    let garde = 2.0 * GIO + (4.0 * GIO).max(totale * GIO / 10.0);
+                    assert!(en_vive + parts.jetons <= libre * GIO - garde, "{ou}");
+                    // La part de chaque carte qui a des experts en mémoire vive, d'après `--tensor-split`.
+                    let split = split(&placement);
+                    let mut comptes = split.clone();
+                    *comptes.last_mut().unwrap() -= 2;
+                    let mut debut = 0;
+                    let hotes: Vec<f64> = comptes
+                        .iter()
+                        .map(|compte| {
+                            let couches = debut..debut + compte;
+                            debut += compte;
+                            couches.filter(|c| *c < sur_processeur).map(|c| parts.experts[c]).sum()
+                        })
+                        .collect();
+                    let en_jeu: usize = split
+                        .iter()
+                        .zip(&hotes)
+                        .filter(|(_, h)| **h > 0.0)
+                        .map(|(s, _)| s)
+                        .sum();
+                    let tenues = charges(&gros, &comptes, sur_processeur);
+                    for (rang, carte) in cartes.iter().enumerate() {
+                        let part = if hotes[rang] > 0.0 {
+                            (cache * split[rang] as f64 / en_jeu as f64).min(hotes[rang])
+                        } else {
+                            0.0
+                        };
+                        let marge = marge_de_carte(carte.totale) * f64::from(1 + essai);
+                        assert!(tenues[rang] + part < carte.libre - marge - MOTEUR, "carte {rang}, {ou}");
+                    }
+                }
+            }
+        }
+    }
+    assert!(caches > 20, "{caches}");
+}
+
+/// Un cache plus grand quand la mémoire vive en tient plus, aucun quand elle en manque, et jamais avec un moteur qui ne
+/// sait pas la réserver : les placements d'avant.
+#[test]
+fn le_cache_suit_la_memoire_vive_et_le_moteur() {
+    let cartes = [carte(24576.0, 23264.0), carte(12282.0, 11997.0)];
+    let place = |libre: f64, savoir: Savoir| {
+        let machine = Materiel {
+            ram: Some(Memoire {
+                totale: 32.0 * GIO,
+                libre: libre * GIO,
+            }),
+            savoir,
+            ..materiel(65536, 3.1 * GIO)
+        };
+        placer(&gros(), &machine, &cartes)
+    };
+    let (large, juste, courte) = (place(26.0, COMPLET), place(22.0, COMPLET), place(12.0, COMPLET));
+    let cache = |placement: &Placement| nombre(placement, "--moe-cache-mib");
+    let vive = |placement: &Placement| nombre(placement, "--n-cpu-moe");
+    assert!(
+        cache(&large) >= cache(&juste) && cache(&juste) > 0,
+        "{large:?} {juste:?}"
+    );
+    assert!(vive(&large) >= vive(&juste) && vive(&juste) > vive(&courte));
+    assert!(
+        large
+            .dit
+            .contains(" en mémoire vive réservée, les plus utilisés gardés sur la carte ("),
+        "{}",
+        large.dit
+    );
+    assert_eq!((cache(&courte), valeur(&courte, "--load-mode")), (0, None));
+    // Un moteur muet, ou sans cette façon de charger : comme avant, sans cache sur plusieurs cartes.
+    let avant = place(26.0, Savoir::default());
+    assert_eq!((cache(&avant), valeur(&avant, "--load-mode")), (0, None));
+    assert_eq!(vive(&avant), vive(&courte), "les mêmes couches");
+    // Un moteur qui sait réserver la mémoire vive, sans cache.
+    let sans_cache = Savoir {
+        cache: false,
+        ..COMPLET
+    };
+    let sans_cache = place(26.0, sans_cache);
+    assert_eq!(
+        (cache(&sans_cache), valeur(&sans_cache, "--load-mode")),
+        (0, Some("none"))
+    );
+}
+
+/// Le contexte en 8 bits garde des experts sur les cartes ; en 16 quand tout y tient déjà.
+#[test]
+fn le_contexte_en_8_bits_avant_des_experts_en_memoire_vive() {
+    let long = modele(40, 0, 740, &[]);
+    let deux = [carte(24576.0, 22800.0), carte(12282.0, 11900.0)];
+    let mut plus = long.clone();
+    plus.metadonnees
+        .insert("faux_moe.attention.head_count_kv".into(), json!(8));
+    let serre = placer(&plus, &materiel(131_072, 0.0), &deux);
+    assert_eq!(valeur(&serre, "--cache-type-k"), Some("q8_0"), "{serre:?}");
+    let large = placer(&modele(40, 0, 400, &[]), &materiel(131_072, 0.0), &deux);
+    assert_eq!(valeur(&large, "--cache-type-k"), None, "{large:?}");
+    assert!(large.entier);
+}
+
+/// Un contexte que les cartes ne tiennent pas, même sans experts : la moitié, et c'est dit, avant le processeur seul.
+#[test]
+fn le_contexte_reduit_en_dernier_est_dit() {
+    let mut long = gros();
+    long.metadonnees
+        .insert("faux_moe.attention.head_count_kv".into(), json!(8));
+    let cartes = [carte(8192.0, 7600.0), carte(8192.0, 7600.0)];
+    let reduit = placer(&long, &materiel(1_048_576, 0.0), &cartes);
+    let jetons = reduit.contexte.expect("un contexte plus petit");
+    assert!(
+        jetons < 1_048_576 && valeur(&reduit, "--cache-type-k") == Some("q8_0"),
+        "{reduit:?}"
+    );
+    let avis = reduit.avis.unwrap();
+    assert!(
+        avis.contains("Le contexte est réduit de 1\u{202F}048\u{202F}576 à "),
+        "{avis}"
+    );
+    let entier = placer(&long, &materiel(32768, 0.0), &cartes);
+    assert_eq!(entier.contexte, None);
+    assert!(!entier.avis.unwrap().contains("contexte"));
 }
 
 /// La répartition seule : à la même part de la place de chaque carte, sinon chacune au plus.

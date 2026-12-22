@@ -146,9 +146,15 @@ cargo deny check                                                                
   à la fin tient la base, et Windows garderait le dossier sans rien dire. Dans un banc sans tâches, le `TempDir` se range
   en dernier champ, après la base. Un dossier resté s'écrit à l'écran (« dossier d'essai resté »).
 - Un modèle de chat trop gros pour la carte s'ouvre (`moodix-engines/src/llama/`) : ceux que Moodix compte sont placés
-  d'après leurs tenseurs, les autres laissés à `--fit` avec la marge de Moodix. Ce qu'un moteur sait faire lui est
-  demandé (`sonde.rs` : `--help`, `llama-fit-params`), jamais déduit de sa version. La dictée et la voix
-  (`Lancement::chat` faux) comptent au contraire sur le refus de la carte.
+  d'après leurs tenseurs, les autres laissés à `--fit` avec la marge de Moodix ; à un manque de mémoire, un cran plus
+  bas, deux fois au plus (des couches choisies à la main sont suivies telles quelles). Ce qu'un moteur sait faire lui
+  est demandé (`sonde.rs` : `--help`, `llama-fit-params`), jamais déduit de sa version. La dictée et la voix
+  (`Lancement::chat` faux) comptent au contraire sur le refus de la carte. Les experts d'un modèle laissés au processeur
+  sont copiés dans une mémoire vive réservée (`--load-mode none`) quand elle les tient avec 4 Go de plus et que le moteur
+  sait le faire ; sinon ils sont lus dans le fichier, comme avant. Avec cette mémoire réservée, la carte garde aussi les
+  plus demandés (`--moe-cache-mib`, `moe/cache.rs`), à une ou plusieurs cartes ; jamais sans elle à plusieurs : la
+  vitesse serait divisée par deux. Le contexte est gardé en 16 bits, ou en 8 quand la carte tient ainsi au moins une
+  couche d'experts de plus ; jamais en 4. Il n'est réduit qu'en dernier, et c'est dit (`moteur-contexte-reduit`).
 
 ## Les pièges déjà payés
 

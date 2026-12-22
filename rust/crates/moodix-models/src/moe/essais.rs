@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use super::*;
 use crate::gguf::{LIMITE_DISPOSITION, disposition, morceaux};
-use crate::placement::Memoire;
+use crate::placement::{Memoire, Savoir};
 
 enum Meta {
     Texte(&'static str),
@@ -207,7 +207,7 @@ fn les_parts_du_modele_et_sa_memoire_comme_llama_cpp_les_estime() {
     pres(parties.base, 1564.0, 0.01);
     pres(parties.table, 13428.0, 0.01);
     pres(parties.jetons, 273.0, 0.01);
-    use TypeContexte::{F16, Q4_0, Q8_0};
+    use TypeContexte::{F16, Q8_0};
     pres(octets_contexte(&parties, 8192.0, F16), 263.0, 0.02);
     pres(octets_contexte(&parties, 65536.0, F16), 1663.0, 0.01);
     pres(octets_contexte(&parties, 131_072.0, F16), 3263.0, 0.01);
@@ -215,13 +215,11 @@ fn les_parts_du_modele_et_sa_memoire_comme_llama_cpp_les_estime() {
     pres(octets_contexte(&parties, 65536.0, Q8_0), 918.0, 0.01);
     pres(octets_contexte(&parties, 131_072.0, Q8_0), 1768.0, 0.01);
     pres(octets_contexte(&parties, 262_144.0, Q8_0), 3468.0, 0.01);
-    pres(octets_contexte(&parties, 65536.0, Q4_0), 518.0, 0.02);
-    pres(octets_contexte(&parties, 262_144.0, Q4_0), 1868.0, 0.01);
     pres(octets_calcul(&parties, 8192.0, F16), 509.0, 0.01);
     pres(octets_calcul(&parties, 65536.0, F16), 525.0, 0.01);
     pres(octets_calcul(&parties, 262_144.0, F16), 580.0, 0.01);
     pres(octets_calcul(&parties, 131_072.0, Q8_0), 571.0, 0.06);
-    pres(octets_calcul(&parties, 262_144.0, Q4_0), 1071.0, 0.03);
+    pres(octets_calcul(&parties, 262_144.0, Q8_0), 1071.0, 0.03);
     let vide = Disposition {
         architecture: "qwen4exp".into(),
         metadonnees: serde_json::Map::new(),
@@ -242,6 +240,7 @@ fn les_parts_du_modele_et_sa_memoire_comme_llama_cpp_les_estime() {
         projecteur: 0.0,
         couches_gpu: 999,
         essai: 0,
+        savoir: Savoir::default(),
     };
     assert_eq!(
         placer(&dense, &materiel).en_json(),
@@ -266,8 +265,103 @@ fn place(
             projecteur,
             couches_gpu: couches,
             essai: 0,
+            savoir: Savoir::default(),
         },
     )
+}
+
+/// Une carte : un cache dans une mémoire vive réservée, plus petit quand elle manque, et ce que la carte doit tenir reste
+/// sous sa marge. Un moteur sans `--moe-cache-mib` ne le reçoit jamais.
+#[test]
+fn une_carte_et_son_cache_dans_une_memoire_vive_reservee() {
+    let dossier = tempfile::tempdir().unwrap();
+    let lue = lire(&modele(dossier.path(), "qwen4.gguf", Vec::new())).unwrap();
+    let parts = parties(&lue).unwrap();
+    let mut caches = 0;
+    for totale in [8192.0, 12282.0, 16384.0, 24576.0, 32768.0] {
+        for libre in [8.0, 14.0, 20.0, 26.0, 50.0] {
+            let machine = |cache| Materiel {
+                carte: carte(totale, totale - 800.0),
+                ram: ram(64.0, libre),
+                contexte: 65536,
+                projecteur: PROJECTEUR,
+                couches_gpu: 999,
+                essai: 0,
+                savoir: Savoir { cache, reserve: true },
+            };
+            let plan = placer(&lue, &machine(true));
+            let ou = format!("{totale} Mio, {libre} Go : {plan:?}");
+            let suivant = |nom: &str| {
+                let rang = plan.args.iter().position(|arg| arg == nom)?;
+                plan.args.get(rang + 1).map(String::as_str)
+            };
+            assert!(
+                plan.attendu.unwrap() <= (totale - 800.0) * MIO - marge_de_carte(totale * MIO),
+                "{ou}"
+            );
+            assert!(
+                suivant("--moe-cache-mib").is_none() || suivant("--load-mode") == Some("none"),
+                "{ou}"
+            );
+            if let Some(cache) = suivant("--moe-cache-mib") {
+                caches += 1;
+                let n = suivant("--n-cpu-moe").map_or(parts.couches, |n| n.parse().unwrap());
+                let hote: f64 = parts.experts[..n].iter().sum();
+                assert!(hote <= (libre - 8.4) * GIO, "{ou}");
+                assert!(cache.parse::<f64>().unwrap() * MIO >= hote / 5.0, "{ou}");
+            }
+            let sans = placer(&lue, &machine(false));
+            assert!(!sans.args.contains(&"--moe-cache-mib".to_string()), "{ou}");
+        }
+    }
+    assert!(caches > 5, "{caches}");
+}
+
+/// Une carte : les mêmes couches, dans une mémoire vive réservée quand elle les tient avec 4 Go de plus. La table lue
+/// sur le disque le reste.
+#[test]
+fn la_memoire_vive_est_reservee_quand_elle_tient_les_experts() {
+    let dossier = tempfile::tempdir().unwrap();
+    let lue = lire(&modele(dossier.path(), "qwen4.gguf", Vec::new())).unwrap();
+    let mut vus = [0, 0];
+    for totale in [6144.0, 8192.0, 12282.0, 16384.0, 24576.0] {
+        for libre in [6.0, 12.0, 18.0, 24.0, 50.0] {
+            let machine = |reserve| Materiel {
+                carte: carte(totale, totale - 800.0),
+                ram: ram(64.0, libre),
+                contexte: 65536,
+                projecteur: PROJECTEUR,
+                couches_gpu: 999,
+                essai: 0,
+                savoir: Savoir { cache: false, reserve },
+            };
+            let (avant, plan) = (placer(&lue, &machine(false)), placer(&lue, &machine(true)));
+            let ou = format!("{totale} Mio, {libre} Go : {plan:?}");
+            let sans = |args: &[String]| -> Vec<String> {
+                let mut args = args.to_vec();
+                if let Some(rang) = args.iter().position(|arg| arg == "--load-mode") {
+                    args.drain(rang..rang + 2);
+                }
+                if let Some(rang) = args.iter().position(|arg| arg == "--cache-ram") {
+                    args.drain(rang..rang + 2);
+                }
+                args
+            };
+            assert_eq!(sans(&avant.args), sans(&plan.args), "{ou}");
+            assert!(!avant.args.contains(&"--load-mode".to_string()));
+            let reserve = plan.args.windows(2).any(|deux| deux == ["--load-mode", "none"]);
+            assert_eq!(reserve, plan.dit.contains("mémoire vive réservée"), "{ou}");
+            assert_eq!(plan.args[..2], ["--lazy-mode", "on"], "{ou}");
+            vus[usize::from(reserve)] += 1;
+            if libre <= 6.0 {
+                assert!(!reserve, "{ou}");
+            }
+            if libre >= 50.0 {
+                assert_eq!(reserve, plan.args.iter().any(|arg| arg.ends_with("cpu-moe")), "{ou}");
+            }
+        }
+    }
+    assert!(vus[0] > 4 && vus[1] > 4, "{vus:?}");
 }
 
 #[test]
@@ -281,32 +375,47 @@ fn le_placement_selon_la_carte_et_la_ram() {
         [
             "--lazy-mode",
             "on",
+            "--cache-type-k",
+            "q8_0",
+            "--cache-type-v",
+            "q8_0",
             "--cpu-moe",
             "--moe-cache-mib",
-            "5335",
+            "6085",
             "--cache-ram",
             "1024"
         ]
     );
     assert_eq!(large.avis.as_deref(), Some(""));
     assert!(
-        large
-            .dit
-            .starts_with("experts sur le processeur, les plus utilisés gardés sur la carte (5\u{202F}335 Mio)")
+        large.dit.starts_with(
+            "tous les experts sur le processeur, les plus utilisés gardés sur la carte (6\u{202F}085 Mio)"
+        )
     );
-    assert!(large.dit.ends_with("contexte en 16 bits, projecteur sur la carte"));
+    assert!(large.dit.ends_with("contexte en 8 bits, projecteur sur la carte"));
     let attendu = large.attendu.unwrap();
     assert!((10000.0 * MIO..=11069.0 * MIO - 512.0 * MIO).contains(&attendu));
     let occupe = p(carte(12282.0, 11069.0), ram(31.8, 20.0));
     assert_eq!(
         occupe.args,
-        ["--lazy-mode", "on", "--n-cpu-moe", "29", "--cache-ram", "3328"]
+        [
+            "--lazy-mode",
+            "on",
+            "--cache-type-k",
+            "q8_0",
+            "--cache-type-v",
+            "q8_0",
+            "--n-cpu-moe",
+            "28",
+            "--cache-ram",
+            "3840"
+        ]
     );
     assert_eq!(occupe.avis.as_deref(), Some(""));
     let long = place(&lue, carte(12282.0, 11069.0), ram(31.8, 22.0), 262_144, PROJECTEUR, 999);
     assert_eq!(
         long.args[..6],
-        ["--lazy-mode", "on", "--cache-type-k", "q4_0", "--cache-type-v", "q4_0"]
+        ["--lazy-mode", "on", "--cache-type-k", "q8_0", "--cache-type-v", "q8_0"]
     );
     assert_eq!(long.contexte, None);
     let serre = p(carte(12288.0, 11300.0), ram(15.9, 11.0));
@@ -316,11 +425,11 @@ fn le_placement_selon_la_carte_et_la_ram() {
             "--lazy-mode",
             "on",
             "--cache-type-k",
-            "q4_0",
+            "q8_0",
             "--cache-type-v",
-            "q4_0",
+            "q8_0",
             "--n-cpu-moe",
-            "26",
+            "27",
             "--cache-ram",
             "1024"
         ]
@@ -384,7 +493,7 @@ fn le_placement_tient_sur_toute_carte_et_prend_moins_apres_un_manque_de_memoire(
     let parts = parties(&lue).unwrap();
     for contexte in [8192, 65536, 262_144] {
         for memoire in [8.0, 16.0, 32.0, 64.0, 128.0] {
-            let mut avant = 0.0;
+            let mut avant = (0, 0.0);
             for totale in (3072..=49152).step_by(1024) {
                 let totale = f64::from(totale);
                 let libre = totale - 800.0;
@@ -395,6 +504,7 @@ fn le_placement_tient_sur_toute_carte_et_prend_moins_apres_un_manque_de_memoire(
                     projecteur: PROJECTEUR,
                     couches_gpu: 999,
                     essai,
+                    savoir: Savoir::default(),
                 };
                 let plan = placer(&lue, &materiel(0));
                 let ou = format!("{totale} Mio, {memoire} Go, {contexte}");
@@ -411,8 +521,27 @@ fn le_placement_tient_sur_toute_carte_et_prend_moins_apres_un_manque_de_memoire(
                     a("--cpu-moe") && plan.dit.contains("gardés"),
                     "{ou}"
                 );
-                assert!(attendu >= avant, "{ou}");
-                avant = attendu;
+                // Une carte plus grande ne tient jamais un contexte plus petit, ni, au même contexte, moins d'experts et
+                // de projecteur.
+                let suivant = |nom: &str| {
+                    let rang = plan.args.iter().position(|arg| arg == nom)?;
+                    plan.args[rang + 1].parse::<usize>().ok()
+                };
+                let en_vive = if a("--cpu-moe") {
+                    parts.couches
+                } else {
+                    suivant("--n-cpu-moe").unwrap_or(0)
+                };
+                let tenus = suivant("--moe-cache-mib").unwrap_or(0) as f64 * MIO;
+                let projecteur = if a("--no-mmproj-offload") {
+                    octets_projecteur(PROJECTEUR)
+                } else {
+                    0.0
+                };
+                let hors = parts.experts[..en_vive].iter().sum::<f64>() - tenus + projecteur;
+                let jetons = plan.contexte.unwrap_or(contexte);
+                assert!(jetons > avant.0 || (jetons == avant.0 && hors <= avant.1), "{ou}");
+                avant = (jetons, hors);
                 if totale >= 8192.0 {
                     assert_eq!(plan.contexte, None, "{ou}");
                 }
@@ -432,9 +561,69 @@ fn le_placement_tient_sur_toute_carte_et_prend_moins_apres_un_manque_de_memoire(
         }
     }
     let reduit = place(&lue, carte(4096.0, 3500.0), ram(32.0, 22.0), 262_144, 0.0, 999);
-    assert_eq!(reduit.contexte, Some(65536));
-    assert!(reduit.dit.contains("contexte réduit à 65\u{202F}536 tokens en 4 bits"));
-    assert!(parts.base + octets_contexte(&parts, 65536.0, TypeContexte::Q4_0) < 3500.0 * MIO);
+    assert_eq!(reduit.contexte, Some(32768));
+    assert!(reduit.dit.contains("contexte réduit à 32\u{202F}768 tokens en 8 bits"));
+    assert_eq!(
+        reduit.avis.as_deref(),
+        Some(
+            "Le contexte est réduit de 262\u{202F}144 à 32\u{202F}768 tokens : ce modèle ne tient pas autrement sur la carte \
+             graphique."
+        )
+    );
+    // Réduit en dernier : le double ne tenait pas, même en 8 bits et sans experts sur la carte.
+    let double = parts.base
+        + octets_contexte(&parts, 65536.0, TypeContexte::Q8_0)
+        + octets_calcul(&parts, 65536.0, TypeContexte::Q8_0);
+    assert!(double > 3500.0 * MIO - 512.0 * MIO - MOTEUR);
+}
+
+/// Le contexte passe en 8 bits quand il garde ainsi au moins une couche d'experts de plus sur la carte, jamais en 4 ; il
+/// reste en 16 quand tout y tient déjà, ou quand il n'y gagne rien.
+#[test]
+fn le_contexte_en_8_bits_avant_les_experts_en_memoire_vive() {
+    let dossier = tempfile::tempdir().unwrap();
+    let lue = lire(&modele(dossier.path(), "qwen4.gguf", Vec::new())).unwrap();
+    let parts = parties(&lue).unwrap();
+    let mut vus = [0, 0];
+    for contexte in [8192, 32768, 65536, 131_072, 262_144] {
+        for totale in [6144.0, 8192.0, 12282.0, 16384.0, 24576.0, 32768.0, 49152.0] {
+            for savoir in [
+                Savoir::default(),
+                Savoir {
+                    cache: true,
+                    reserve: true,
+                },
+            ] {
+                let materiel = Materiel {
+                    carte: carte(totale, totale - 800.0),
+                    ram: ram(64.0, 40.0),
+                    contexte,
+                    projecteur: 0.0,
+                    couches_gpu: 999,
+                    essai: 0,
+                    savoir,
+                };
+                let plan = placer(&lue, &materiel);
+                let ou = format!("{totale} Mio, {contexte} : {plan:?}");
+                let compact = plan.args.iter().any(|arg| arg == "q8_0");
+                assert!(!plan.args.iter().any(|arg| arg == "q4_0"), "{ou}");
+                let gain = octets_contexte(&parts, f64::from(contexte), TypeContexte::F16)
+                    - octets_contexte(&parts, f64::from(contexte), TypeContexte::Q8_0);
+                if plan.entier && !compact {
+                    vus[0] += 1;
+                }
+                if compact {
+                    vus[1] += 1;
+                    assert!(plan.contexte.is_some() || gain > 0.0, "{ou}");
+                }
+                // Moins d'une demi-couche à gagner : le contexte reste en 16 bits, sauf si tout tient ainsi.
+                if gain < 200.0 * MIO && !plan.entier && plan.contexte.is_none() {
+                    assert!(!compact, "{ou}");
+                }
+            }
+        }
+    }
+    assert!(vus[0] > 4 && vus[1] > 10, "{vus:?}");
 }
 
 /// Une architecture que la table des profils ne connaît pas : son placement est compté dès que ses tenseurs disent un
@@ -466,12 +655,13 @@ fn un_melange_d_experts_inconnu_de_la_table_est_compte() {
     let placement = placer(
         &compte,
         &Materiel {
-            carte: carte(24576.0, 23000.0),
+            carte: carte(16384.0, 15400.0),
             ram: ram(32.0, 24.0),
             contexte: 32768,
             projecteur: 0.0,
             couches_gpu: 999,
             essai: 0,
+            savoir: Savoir::default(),
         },
     );
     assert!(

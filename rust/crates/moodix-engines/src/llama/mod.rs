@@ -3,7 +3,9 @@
 //! attendre une réponse en cours, et se relance avec plus de modèle sur le processeur quand la mémoire manque.
 //!
 //! Un modèle de chat trop gros pour la carte s'ouvre : ceux que Moodix compte sont placés d'après leurs tenseurs,
-//! les autres laissés à l'ajustement de llama.cpp (`--fit`) avec la marge de Moodix, et c'est dit.
+//! les autres laissés à l'ajustement de llama.cpp (`--fit`) avec la marge de Moodix, et c'est dit. Après un manque
+//! de mémoire, tout modèle laissé à « toutes les couches » est relancé un cran plus bas, deux fois au plus ; un
+//! nombre de couches choisi à la main est suivi tel quel pour un modèle que Moodix ne compte pas.
 //!
 //! - `start` rend la main dès le programme lancé (l'état dit `loading`) ; le chargement est suivi à part.
 //! - `arreter` rend la main quand le programme est fini (et la carte rendue avec lui), un démarrage en cours compris.
@@ -29,7 +31,7 @@ use moodix_machine::affectation::{Peripheriques, build_cuda, est_un_uuid};
 use moodix_machine::processus::{self, Commande, Enfant, Lignes};
 use moodix_models::gguf::Disposition;
 use moodix_models::moe::octets_projecteur;
-use moodix_models::placement::{MIO, Memoire, marge_de_carte};
+use moodix_models::placement::{MIO, Memoire, Savoir, marge_de_carte};
 use moodix_models::profils::{self, Architecture, Dense, Lancement as LancementProfil, Profil};
 use serde_json::Value;
 use tokio::sync::watch;
@@ -53,6 +55,8 @@ const RELANCES_MEMOIRE: u32 = 2;
 const RELANCES_PORT: u32 = 2;
 /// Le réglage « toutes les couches sur la carte » ; un autre nombre a été choisi à la main.
 const TOUTES_LES_COUCHES: i64 = 999;
+/// La marge que llama.cpp garde de lui-même sur chaque carte (`--fit-target`).
+const MARGE_DE_LLAMA: f64 = 1024.0 * MIO;
 
 // Ce que le journal du moteur dit de lui (lu par l'utilisateur dans les journaux de la page).
 const DIT_CHARGEMENT: &str = "Chargement des fichiers locaux…";
@@ -233,6 +237,8 @@ struct Contexte {
     compte: Option<Disposition>,
     /// Un modèle de chat que Moodix ne compte pas, laissé à « toutes les couches ».
     dense: Option<Dense>,
+    /// Ce que son moteur sait faire des experts en mémoire vive.
+    savoir: Savoir,
     /// Ce qui est dit d'un moteur choisi à la place de celui réglé.
     avis_moteur: Option<String>,
     projecteur: f64,
@@ -591,10 +597,11 @@ impl Moteur {
         if !lancement.cache_des_prompts {
             environnement::par_defaut(&mut variables, "LLAMA_ARG_CACHE_RAM", "0", &lire_variable);
         }
+        let backend = environnement::valeur(&variables, "GGML_BACKEND_PATH", &lire_variable)
+            .map(|valeur| valeur.to_string_lossy().into_owned());
+        let cuda = build_cuda(&lancement.moteur, backend.as_deref()) != Some(false);
         if let Some(peripheriques) = peripheriques.as_ref().filter(|p| !p.env.is_empty()) {
-            let backend = environnement::valeur(&variables, "GGML_BACKEND_PATH", &lire_variable)
-                .map(|valeur| valeur.to_string_lossy().into_owned());
-            if build_cuda(&lancement.moteur, backend.as_deref()) != Some(false) {
+            if cuda {
                 for (nom, valeur) in &peripheriques.env {
                     environnement::poser(&mut variables, nom, valeur);
                 }
@@ -617,20 +624,29 @@ impl Moteur {
         let inkling = profil
             .as_ref()
             .is_some_and(|p| p.architecture == Architecture::Inkling2);
-        let dense = if lancement.chat && lancement.couches_gpu == TOUTES_LES_COUCHES && compte.is_none() && !inkling {
-            // Ce que ce moteur sait faire, demandé à lui-même. Un `LLAMA_ARG_FIT=off` de l'utilisateur reste.
-            let aide = tokio::select! {
+        let a_ajuster = lancement.chat && lancement.couches_gpu == TOUTES_LES_COUCHES && compte.is_none() && !inkling;
+        // Ce que ce moteur sait faire, demandé à lui-même.
+        let aide = if a_ajuster || (compte.is_some() && lancement.couches_gpu > 0) {
+            tokio::select! {
                 aide = self.options.sondes.aide(Path::new(&lancement.moteur), &variables) => aide,
                 () = arret.annulee() => return Err(Probleme::new(Code::MoteurDemarrageInterrompu)),
-            };
-            let coupe = lire_variable("LLAMA_ARG_FIT").is_some_and(|valeur| valeur == "off");
-            Some(Dense {
-                ajuste: !coupe && aide.is_some_and(|aide| aide.connait("--fit")),
-                blocs,
-            })
+            }
         } else {
             None
         };
+        // Un `LLAMA_ARG_FIT=off` de l'utilisateur reste.
+        let coupe = lire_variable("LLAMA_ARG_FIT").is_some_and(|valeur| valeur == "off");
+        let dense = a_ajuster.then(|| Dense {
+            ajuste: !coupe && aide.as_ref().is_some_and(|aide| aide.connait("--fit")),
+            blocs,
+        });
+        let savoir = aide.map_or_else(Savoir::default, |aide| Savoir {
+            cache: aide.connait("--moe-cache-mib"),
+            // La façon de charger que l'utilisateur a donnée reste.
+            reserve: cuda
+                && lire_variable("LLAMA_ARG_LOAD_MODE").is_none()
+                && aide.connait_valeur("--load-mode", "none"),
+        });
         let cle = hex::encode(rand::random::<[u8; 24]>());
         {
             let mut interieur = self.verrou();
@@ -644,6 +660,7 @@ impl Moteur {
             profil,
             compte,
             dense,
+            savoir,
             avis_moteur,
             projecteur,
             fichiers,
@@ -701,6 +718,7 @@ impl Moteur {
                 essai,
                 plusieurs,
                 dense: contexte.dense,
+                savoir: contexte.savoir,
             },
         );
         let port = port_libre().map_err(Probleme::interne)?;
@@ -762,6 +780,13 @@ impl Moteur {
                 carte.iter().map(|carte| carte.totale).collect()
             };
             marges = totales.into_iter().map(marge_de_carte).collect();
+            // Après un manque de mémoire : une marge double, puis triple.
+            if marges.is_empty() && essai > 0 {
+                marges.push(MARGE_DE_LLAMA);
+            }
+            for marge in &mut marges {
+                *marge *= f64::from(1 + essai);
+            }
             if !marges.is_empty() {
                 environnement::poser(&mut variables, "LLAMA_ARG_FIT_TARGET", &en_mio(&marges));
             }
@@ -771,7 +796,8 @@ impl Moteur {
             Some(blocs) => {
                 let mut prevues = variables.clone();
                 // Le projecteur, que seul llama-server compte, va sur la première carte.
-                if let Some(premiere) = marges.first_mut() {
+                let projecteur_sur_la_carte = !placement.args.iter().any(|a| a == "--no-mmproj-offload");
+                if let Some(premiere) = marges.first_mut().filter(|_| projecteur_sur_la_carte) {
                     *premiere += octets_projecteur(contexte.projecteur);
                     environnement::poser(&mut prevues, "LLAMA_ARG_FIT_TARGET", &en_mio(&marges));
                 }
@@ -792,7 +818,19 @@ impl Moteur {
             }
             None => None,
         };
-        let en_partie = prevues.and_then(|(mises, toutes)| dire_en_partie(mises, toutes));
+        // Relancé plus bas sans l'ajustement : ce que Moodix a mis sur le processeur est dit aussi.
+        let en_partie = match (prevues, placement.couches_gpu) {
+            (Some((mises, toutes)), _) => dire_en_partie(mises, toutes),
+            (None, Some(0)) if essai > 0 && contexte.compte.is_none() => {
+                Some(Probleme::new(Code::MoteurTropGrosProcesseur).texte())
+            }
+            (None, Some(mises)) if essai > 0 => contexte
+                .dense
+                .and_then(|dense| dense.blocs)
+                .zip(u64::try_from(mises).ok())
+                .and_then(|(blocs, mises)| dire_en_partie(mises, u64::from(blocs) + 1)),
+            (None, _) => None,
+        };
         let cartes = contexte.peripheriques.as_ref().map(|p| p.cards.clone());
         let avis = [contexte.avis_moteur.clone(), placement.avis.clone(), en_partie.clone()]
             .into_iter()
@@ -960,6 +998,18 @@ impl Moteur {
     /// Suit les programmes d'un démarrage jusqu'au dernier : relancé quand la mémoire manque ou que le port est pris.
     async fn suivre(self: Arc<Self>, contexte: Contexte, premier: Option<Lance>) {
         let compte = contexte.compte.is_some();
+        // Peut descendre d'un cran : ce que Moodix compte, et un modèle de chat laissé à « toutes les couches ».
+        let lancement = &contexte.lancement;
+        let inkling = contexte
+            .profil
+            .as_ref()
+            .is_some_and(|p| p.architecture == Architecture::Inkling2);
+        let baissable = compte
+            || contexte.dense.is_some()
+            || (inkling && lancement.chat && lancement.couches_gpu == TOUTES_LES_COUCHES);
+        // Des couches choisies à la main pour le chat : suivies telles quelles, et l'erreur les nomme.
+        let a_la_main = (lancement.chat && !compte && (1..TOUTES_LES_COUCHES).contains(&lancement.couches_gpu))
+            .then_some(lancement.couches_gpu);
         let (mut essai, mut ports) = (0, 0);
         let mut courant = premier;
         while let Some(mut lance) = courant.take() {
@@ -972,7 +1022,7 @@ impl Moteur {
             for lecteur in lance.lecteurs.drain(..) {
                 let _ = tokio::time::timeout(Duration::from_secs(1), lecteur).await;
             }
-            let (manque, port_pris, chargeait) = {
+            let (manque, port_pris, chargeait, sur_la_carte) = {
                 let mut interieur = self.verrou();
                 if interieur.enfant.as_ref().is_none_or(|(id, _)| *id != lance.id) {
                     break;
@@ -986,14 +1036,14 @@ impl Moteur {
                     .cloned()
                     .collect();
                 (
-                    // Dit pour tout modèle ; la relance avec plus de modèle sur le processeur, pour ceux que Moodix
-                    // compte seulement.
                     dites > 0 && profils::manque_de_memoire(&recentes),
                     dites > 0 && port_deja_pris(&recentes),
                     interieur.etat == EtatModele::Loading && !contexte.arret.est_annulee(),
+                    interieur.pose.as_ref().is_some_and(|pose| pose.couches_gpu > 0),
                 )
             };
-            let relance_memoire = compte && manque && essai < RELANCES_MEMOIRE;
+            // Rien à descendre quand rien n'était plus sur la carte.
+            let relance_memoire = baissable && manque && sur_la_carte && essai < RELANCES_MEMOIRE;
             if chargeait && (relance_memoire || (port_pris && ports < RELANCES_PORT)) {
                 if relance_memoire {
                     essai += 1;
@@ -1032,20 +1082,20 @@ impl Moteur {
                     let journal: Vec<String> = interieur.journal.iter().cloned().collect();
                     interieur.erreur = profils::modele_illisible(&journal);
                 }
-                let sur_la_carte = interieur.pose.as_ref().is_some_and(|pose| pose.couches_gpu > 0);
-                if manque && interieur.erreur.is_empty() && (compte || sur_la_carte) {
-                    // Un modèle que Moodix compte avait déjà ses experts sur le processeur ; un autre : la carte
-                    // manque de place (un autre programme la tient, ou le modèle est trop gros pour elle).
+                if manque && interieur.erreur.is_empty() && (compte || sur_la_carte || essai > 0) {
+                    // Un modèle que Moodix compte, ou relancé : une partie était déjà sur le processeur. Un autre : la
+                    // carte manque de place (un autre programme la tient, ou le modèle est trop gros pour elle).
                     let plusieurs_cartes = contexte
                         .peripheriques
                         .as_ref()
                         .is_some_and(|p| p.several || p.card.is_some());
-                    interieur.erreur = Probleme::new(match (compte, plusieurs_cartes) {
-                        (true, _) => Code::MoteurMemoireManque,
-                        (false, true) => Code::MoteurMemoireCarteAutre,
-                        (false, false) => Code::MoteurMemoireCarte,
-                    })
-                    .texte();
+                    let probleme = match a_la_main {
+                        _ if compte || essai > 0 => Probleme::new(Code::MoteurMemoireManque),
+                        Some(couches) => Probleme::new(Code::MoteurMemoireCouches).avec("couches", couches),
+                        None if plusieurs_cartes => Probleme::new(Code::MoteurMemoireCarteAutre),
+                        None => Probleme::new(Code::MoteurMemoireCarte),
+                    };
+                    interieur.erreur = probleme.texte();
                 }
                 if interieur.erreur.is_empty() {
                     interieur.erreur = Probleme::new(Code::MoteurArrete)

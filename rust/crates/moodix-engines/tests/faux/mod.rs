@@ -14,7 +14,8 @@
 //!   architecture ») ; `appareils` : les cartes que `--list-devices` liste (une fausse carte sinon ; `[]` : aucune) ;
 //! - `aide` : ce qu'il répond à `--help` (celle d'un moteur qui a `--fit` sinon ; `false` : rien, il est muet) ;
 //!   `ajustees` : les couches qu'il met sur la carte quand il ajuste (toutes sinon), dites aussi par son
-//!   `llama-fit-params` (le même programme sous ce nom), qui note ses appels dans `ajustements.jsonl` ;
+//!   `llama-fit-params` (le même programme sous ce nom), qui note ses appels dans `ajustements.jsonl` et, après le
+//!   premier, répond après `ajustementDelai` ms ;
 //! - `texte` : ce que la dictée écrit (« Un chat roux  sur un toit. » sinon), `delai` : après combien de ms.
 //!
 //! À une réponse demandée, il répond en flux ; « lent » ne finit jamais, « plante » s'arrête au milieu (code 3).
@@ -74,10 +75,11 @@ pub fn principal() {
     .map(|nom| ((*nom).to_string(), std::env::var(nom).map_or(Value::Null, Value::from)))
     .collect();
     if nom_du_programme() == "llama-fit-params" {
-        noter(
-            &dossier.join("ajustements.jsonl"),
-            &json!({ "args": args, "env": variables }),
-        );
+        let journal = dossier.join("ajustements.jsonl");
+        noter(&journal, &json!({ "args": args, "env": variables }));
+        if std::fs::read_to_string(&journal).unwrap().lines().count() > 1 {
+            std::thread::sleep(Duration::from_millis(reglage["ajustementDelai"].as_u64().unwrap_or(0)));
+        }
         eprintln!("0.00.100.000 I llama_fit_params: printing fitted CLI arguments to stdout...");
         let couches = reglage["ajustees"].as_i64().unwrap_or(-1);
         println!("-c {} -ngl {couches}", valeur("-c").unwrap_or_default());

@@ -71,6 +71,9 @@ fn main() {
         ("un_build_sans_carte_n_est_pas_lance", || {
             un_build_sans_carte_n_est_pas_lance().boxed()
         }),
+        ("experts_dans_une_memoire_vive_reservee", || {
+            experts_dans_une_memoire_vive_reservee().boxed()
+        }),
         ("deux_cartes_la_plus_libre_d_abord", || {
             deux_cartes_la_plus_libre_d_abord().boxed()
         }),
@@ -82,6 +85,19 @@ fn main() {
         }),
         ("dense_ce_qui_reste_lance_comme_demande", || {
             dense_ce_qui_reste_lance_comme_demande().boxed()
+        }),
+        ("dense_apres_un_manque_de_memoire_plus_de_marge", || {
+            dense_apres_un_manque_de_memoire_plus_de_marge().boxed()
+        }),
+        ("dense_sans_fit_la_moitie_puis_le_processeur", || {
+            dense_sans_fit_la_moitie_puis_le_processeur().boxed()
+        }),
+        ("inkling_sa_facon_prudente_puis_le_processeur", || {
+            inkling_sa_facon_prudente_puis_le_processeur().boxed()
+        }),
+        ("arret_entre_deux_relances", || arret_entre_deux_relances().boxed()),
+        ("des_couches_choisies_a_la_main_ne_sont_pas_relancees", || {
+            des_couches_choisies_a_la_main_ne_sont_pas_relancees().boxed()
         }),
     ];
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -644,11 +660,7 @@ async fn memoire_insuffisante_toujours() {
     let etat = attendre_etat(&moteur, |etat| etat != EtatModele::Loading, Duration::from_secs(20)).await;
     assert_eq!(etat, EtatModele::Error);
     assert_eq!(lieu.lancements().len(), 3);
-    assert_eq!(
-        moteur.erreur(),
-        "La mémoire manque pour charger ce modèle, même avec ses experts sur le processeur. Fermez d’autres programmes \
-         ou réduisez le contexte."
-    );
+    assert_eq!(moteur.erreur(), MANQUE);
     plus_rien(&lieu);
 }
 
@@ -768,8 +780,9 @@ async fn sans_profil_entier_sur_sa_carte_quand_llama_le_dit() {
     plus_rien(&lieu);
 }
 
-/// Un modèle sans profil que la carte ne tient pas (un autre programme la prend, ou il est trop gros) : dit en mots,
-/// sans relance ; « une autre carte » seulement sur un ordinateur qui en a plusieurs ; au processeur, comme avant.
+/// Un modèle sans profil que la carte ne tient pas (un autre programme la prend, ou il est trop gros) : relancé deux
+/// fois pour le chat, et dit en mots ; la dictée et la voix ne le sont pas, « une autre carte » seulement sur un
+/// ordinateur qui en a plusieurs ; au processeur, comme avant.
 async fn sans_profil_la_memoire_de_la_carte_manque() {
     let lieu = Lieu::new("memoire-carte", json!({ "memoire": 99 }));
     let mut lancement = lieu.lancement();
@@ -779,6 +792,12 @@ async fn sans_profil_la_memoire_de_la_carte_manque() {
         assert_eq!(etat, EtatModele::Error);
         moteur.erreur()
     };
+    let chat = lieu.moteur_sur(carte_de_12_go(), sur_la_4070(), Arc::default());
+    chat.demarrer(lancement.clone()).await.unwrap();
+    assert_eq!(attendre_l_erreur(chat).await, MANQUE);
+    assert_eq!(lieu.lancements().len(), 3);
+    // La dictée et la voix : un seul essai, leur repli sur le processeur est ailleurs.
+    lancement.chat = false;
     let deux = lieu.moteur_sur(carte_de_12_go(), sur_la_4070(), Arc::default());
     deux.demarrer(lancement.clone()).await.unwrap();
     assert_eq!(
@@ -786,7 +805,7 @@ async fn sans_profil_la_memoire_de_la_carte_manque() {
         "La mémoire de la carte graphique manque pour charger ce modèle. Fermez les programmes qui l’utilisent, \
          choisissez une autre carte dans Paramètres › Application, ou réduisez le contexte."
     );
-    assert_eq!(lieu.lancements().len(), 1, "sans profil, pas de relance");
+    assert_eq!(lieu.lancements().len(), 4, "la dictée n'est pas relancée");
     let une = lieu.moteur();
     une.demarrer(lancement.clone()).await.unwrap();
     assert_eq!(
@@ -795,6 +814,7 @@ async fn sans_profil_la_memoire_de_la_carte_manque() {
          réduisez le contexte."
     );
     let mut processeur = lancement;
+    processeur.chat = true;
     processeur.couches_gpu = 0;
     let cpu = lieu.moteur();
     cpu.demarrer(processeur).await.unwrap();
@@ -922,6 +942,48 @@ async fn un_build_sans_carte_n_est_pas_lance() {
     plus_rien(&lieux[0]);
 }
 
+/// L'aide d'un moteur qui sait copier les experts de la mémoire vive dans une mémoire réservée, et en garder les plus
+/// demandés sur la carte.
+const RESERVE: &str = "\
+--moe-cache-mib N                       GPU cache size in MiB for the MoE experts kept in the CPU
+-lm,   --load-mode MODE                 model loading mode (default: auto)
+                                        - auto: mmap, unless a device does not support it
+                                        - none: no special loading mode
+";
+
+/// Les experts de la mémoire vive y sont réservés pour la carte quand le moteur dit savoir le faire ; un build sans
+/// CUDA, un moteur qui n'a pas cette façon de charger ou qui ne dit pas son aide : comme avant.
+async fn experts_dans_une_memoire_vive_reservee() {
+    for (build, aide, attendu) in [
+        ("b200-cuda-13.5", json!(RESERVE), true),
+        ("b200-vulkan", json!(RESERVE), false),
+        (
+            "b100-cuda-13.5",
+            json!("-fit,  --fit [on|off]    whether to adjust"),
+            false,
+        ),
+        ("b50-cuda-13.5", json!(false), false),
+    ] {
+        let (racine, lieux) = builds("reserve", &[(build, json!({ "aide": aide }))]);
+        let moteur = moteur_du_chat(racine.path());
+        let mut lancement = lieux[0].lancement();
+        lancement.modele = qwen4(racine.path()).to_string_lossy().into_owned();
+        lancement.couches_gpu = 999;
+        lancement.contexte = 65536;
+        moteur.demarrer(lancement).await.unwrap();
+        pret(&moteur).await;
+        let args = lieux[0].lancements()[0]["args"].clone();
+        let args: Vec<&str> = args.as_array().unwrap().iter().map(|a| a.as_str().unwrap()).collect();
+        assert!(args.iter().any(|arg| arg.ends_with("cpu-moe")), "{build} : {args:?}");
+        let reserve = args.windows(2).any(|deux| deux == ["--load-mode", "none"]);
+        assert_eq!(reserve, attendu, "{build} : {args:?}");
+        let cache = args.contains(&"--moe-cache-mib");
+        assert_eq!(cache, !build.starts_with("b100"), "{build} : {args:?}");
+        moteur.arreter().await;
+        plus_rien(&lieux[0]);
+    }
+}
+
 const RTX3090: &str = "GPU-3090aaaa-0000-0000-0000-000000000000";
 
 /// Un mélange d'experts sur deux cartes inégales : chacune lue, la plus libre vue la première par llama.cpp
@@ -1034,6 +1096,12 @@ fn carte_de(mio: f64) -> Option<EtatCarte> {
         prise: 1000.0 * 1024.0 * 1024.0,
     })
 }
+
+const MANQUE: &str = "La mémoire manque pour charger ce modèle, même avec une partie sur le processeur. Fermez \
+                      d’autres programmes ou réduisez le contexte.";
+
+const PROCESSEUR_SEUL: &str = "Ce modèle est trop gros pour la carte graphique : il tourne sur le processeur seul, il \
+                               sera plus lent.";
 
 const EN_PARTIE: &str = "Ce modèle est trop gros pour la carte graphique, il sera plus lent. Couches sur le \
                          processeur : environ 13 sur 33. Un contexte plus petit lui laisserait plus de place.";
@@ -1243,5 +1311,198 @@ async fn dense_ce_qui_reste_lance_comme_demande() {
         assert!(lieu.ajustements().is_empty());
         plus_rien(&lieu);
     }
+    plus_rien(&lieu);
+}
+
+/// Démarré, jusqu'à prêt ou en erreur : chaque lancement de ce démarrage, et ce qui est dit sous le modèle.
+async fn jusqu_au_bout(lieu: &Lieu, moteur: &Arc<Moteur>, lancement: Lancement) -> (Vec<Value>, String) {
+    let avant = lieu.lancements().len();
+    moteur.demarrer(lancement).await.unwrap();
+    attendre_etat(moteur, |etat| etat != EtatModele::Loading, Duration::from_secs(20)).await;
+    let avis = moteur.etat().notice;
+    (lieu.lancements().split_off(avant), avis)
+}
+
+/// Avec `--fit` : la marge de Moodix, puis double, puis triple avec le projecteur sur le processeur ; une carte non
+/// mesurée garde celle de llama.cpp, puis le double et le triple.
+async fn dense_apres_un_manque_de_memoire_plus_de_marge() {
+    let cibles = |lances: &[Value]| -> Vec<Value> {
+        lances
+            .iter()
+            .map(|lance| lance["env"]["LLAMA_ARG_FIT_TARGET"].clone())
+            .collect()
+    };
+    for (manques, lances_attendus, pret) in [(1, 2, true), (2, 3, true), (3, 3, false)] {
+        let lieu = Lieu::new("dense-manque", json!({ "memoire": manques }));
+        let projecteur = lieu.dossier.join("projecteur.gguf");
+        std::fs::write(&projecteur, b"GGUF\x03\0\0\0").unwrap();
+        let mut lancement = lieu.lancement_dense();
+        lancement.projecteur = projecteur.to_string_lossy().into_owned();
+        let moteur = lieu.moteur_avec(carte_de(12282.0));
+        let (lances, _) = jusqu_au_bout(&lieu, &moteur, lancement).await;
+        assert_eq!(lances.len(), lances_attendus, "{manques}");
+        assert_eq!(cibles(&lances), ["614", "1228", "1842"][..lances_attendus]);
+        for (essai, lance) in lances.iter().enumerate() {
+            assert!(!arguments_de(lance).contains("--n-gpu-layers"));
+            assert!(arguments_de(lance).contains("--ctx-size 8192"));
+            assert_eq!(arguments_de(lance).contains("--no-mmproj-offload"), essai == 2);
+        }
+        if pret {
+            assert_eq!(moteur.etat_seul(), EtatModele::Ready, "{:?}", moteur.journal());
+        } else {
+            assert_eq!(moteur.etat_seul(), EtatModele::Error);
+            assert_eq!(moteur.erreur(), MANQUE);
+        }
+        moteur.arreter().await;
+        plus_rien(&lieu);
+    }
+    let lieu = Lieu::new("dense-non-mesuree", json!({ "memoire": 99 }));
+    let (lances, _) = jusqu_au_bout(&lieu, &lieu.moteur(), lieu.lancement_dense()).await;
+    assert_eq!(cibles(&lances), [Value::Null, json!("2048"), json!("3072")]);
+    plus_rien(&lieu);
+}
+
+/// Sans `--fit` : toutes les couches, la moitié, puis le processeur seul, et c'est dit ; un modèle qui ne dit pas ses
+/// couches passe tout de suite au processeur.
+async fn dense_sans_fit_la_moitie_puis_le_processeur() {
+    let aide = "-ngl,  --gpu-layers, --n-gpu-layers N   layers";
+    let couches = |lances: &[Value]| -> Vec<String> {
+        lances
+            .iter()
+            .map(|lance| {
+                let args = arguments_de(lance);
+                let apres = args.split("--n-gpu-layers ").nth(1).unwrap();
+                apres.split(' ').next().unwrap().to_string()
+            })
+            .collect()
+    };
+    for (manques, attendues, avis_attendu) in [
+        (
+            1,
+            &["999", "16"][..],
+            "Ce modèle est trop gros pour la carte graphique, il sera plus lent. Couches sur le processeur : environ \
+             17 sur 33. Un contexte plus petit lui laisserait plus de place.",
+        ),
+        (2, &["999", "16", "0"][..], PROCESSEUR_SEUL),
+    ] {
+        let lieu = Lieu::new("sans-fit", json!({ "memoire": manques, "aide": aide }));
+        let moteur = lieu.moteur_avec(carte_de(8192.0));
+        let (lances, avis) = jusqu_au_bout(&lieu, &moteur, lieu.lancement_dense()).await;
+        assert_eq!(couches(&lances), attendues);
+        assert_eq!(moteur.etat_seul(), EtatModele::Ready);
+        assert_eq!(avis, avis_attendu);
+        for lance in &lances {
+            assert_eq!(lance["env"]["LLAMA_ARG_FIT"], "off");
+        }
+        moteur.arreter().await;
+        plus_rien(&lieu);
+    }
+    let lieu = Lieu::new("sans-fit-toujours", json!({ "memoire": 99, "aide": aide }));
+    let moteur = lieu.moteur_avec(carte_de(8192.0));
+    let (lances, _) = jusqu_au_bout(&lieu, &moteur, lieu.lancement_dense()).await;
+    assert_eq!(couches(&lances), ["999", "16", "0"]);
+    assert_eq!(moteur.erreur(), MANQUE);
+    // L'en-tête ne dit pas les couches : rien à couper en deux.
+    let mut sans_entete = lieu.lancement();
+    sans_entete.couches_gpu = 999;
+    let (lances, _) = jusqu_au_bout(&lieu, &moteur, sans_entete).await;
+    assert_eq!(couches(&lances), ["999", "0"]);
+    assert_eq!(moteur.erreur(), MANQUE);
+    plus_rien(&lieu);
+}
+
+/// Un en-tête d'Inkling 2 sans poids : 40 couches, la boucle de la 8e à la 32e.
+fn inkling(dossier: &Path) -> PathBuf {
+    fn mots(valeur: &str) -> Vec<u8> {
+        let mut octets = (valeur.len() as u64).to_le_bytes().to_vec();
+        octets.extend_from_slice(valeur.as_bytes());
+        octets
+    }
+    let nombres = [
+        ("inkling2_loop.block_count", 40u32),
+        ("inkling2_loop.loop.start", 8),
+        ("inkling2_loop.loop.end", 32),
+    ];
+    let mut octets = b"GGUF".to_vec();
+    octets.extend(3u32.to_le_bytes());
+    octets.extend(0u64.to_le_bytes());
+    octets.extend((nombres.len() as u64 + 1).to_le_bytes());
+    octets.extend(mots("general.architecture"));
+    octets.extend(8u32.to_le_bytes());
+    octets.extend(mots("inkling2_loop"));
+    for (cle, valeur) in nombres {
+        octets.extend(mots(cle));
+        octets.extend(4u32.to_le_bytes());
+        octets.extend(valeur.to_le_bytes());
+    }
+    let chemin = dossier.join("inkling.gguf");
+    std::fs::write(&chemin, octets).unwrap();
+    chemin
+}
+
+async fn inkling_sa_facon_prudente_puis_le_processeur() {
+    let lieu = Lieu::new("inkling", json!({ "memoire": 99, "version": "version: 13010 (faux)" }));
+    let mut lancement = lieu.lancement();
+    lancement.modele = inkling(&lieu.dossier).to_string_lossy().into_owned();
+    lancement.couches_gpu = 999;
+    // Un contexte que 8 Go ne tiennent pas : sans poids, c'est lui qui l'empêche d'y tenir entier.
+    lancement.contexte = 262_144;
+    let prudent = "--no-op-offload";
+    // Sur 8 Go, son premier placement est déjà le prudent : le processeur seul ensuite.
+    let petite = lieu.moteur_avec(carte_de(8192.0));
+    let (lances, _) = jusqu_au_bout(&lieu, &petite, lancement.clone()).await;
+    assert_eq!(lances.len(), 2);
+    assert!(arguments_de(&lances[0]).contains(prudent));
+    assert!(arguments_de(&lances[1]).contains("--n-gpu-layers 0 "));
+    assert!(!arguments_de(&lances[1]).contains(prudent));
+    assert_eq!(petite.erreur(), MANQUE);
+    // Sur une carte non mesurée et plusieurs : llama.cpp, puis le prudent, puis le processeur.
+    let deux = Peripheriques {
+        cpu: false,
+        cards: vec![RTX4070.into(), RTX3090.into()],
+        env: Vec::new(),
+        card: None,
+        several: true,
+    };
+    let plusieurs = lieu.moteur_sur(None, Some(deux), Arc::default());
+    let (lances, _) = jusqu_au_bout(&lieu, &plusieurs, lancement).await;
+    assert_eq!(lances.len(), 3);
+    assert!(!arguments_de(&lances[0]).contains("--n-gpu-layers"));
+    assert!(arguments_de(&lances[1]).contains(prudent));
+    assert!(arguments_de(&lances[2]).contains("--n-gpu-layers 0 "));
+    plus_rien(&lieu);
+}
+
+/// Un arrêt demandé pendant que la relance se prépare : rien d'autre n'est lancé.
+async fn arret_entre_deux_relances() {
+    let lieu = Lieu::new("arret-relance", json!({ "memoire": 99, "ajustementDelai": 20000 })).avec_fit_params();
+    let moteur = lieu.moteur_avec(carte_de(8192.0));
+    moteur.demarrer(lieu.lancement_dense()).await.unwrap();
+    let fin = Instant::now() + Duration::from_secs(20);
+    while lieu.ajustements().len() < 2 && Instant::now() < fin {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(lieu.ajustements().len(), 2);
+    let debut = Instant::now();
+    moteur.arreter().await;
+    assert!(debut.elapsed() < Duration::from_secs(5));
+    assert_eq!(moteur.etat_seul(), EtatModele::Stopped);
+    assert_eq!(moteur.erreur(), "");
+    assert_eq!(lieu.lancements().len(), 1);
+    plus_rien(&lieu);
+}
+
+async fn des_couches_choisies_a_la_main_ne_sont_pas_relancees() {
+    let lieu = Lieu::new("a-la-main", json!({ "memoire": 99 }));
+    let mut lancement = lieu.lancement_dense();
+    lancement.couches_gpu = 20;
+    let moteur = lieu.moteur_avec(carte_de(8192.0));
+    let (lances, _) = jusqu_au_bout(&lieu, &moteur, lancement).await;
+    assert_eq!(lances.len(), 1);
+    assert_eq!(
+        moteur.erreur(),
+        "La mémoire de la carte graphique manque avec les 20 couches que vous avez choisi d’y mettre. Choisissez-en \
+         moins sur la page de ce modèle (Calcul), ou réduisez le contexte."
+    );
     plus_rien(&lieu);
 }
