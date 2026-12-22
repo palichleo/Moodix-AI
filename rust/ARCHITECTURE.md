@@ -316,7 +316,8 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   comme son message ; arrêté, en échec ou après un redémarrage, rien n'est relancé : ils attendent et partent, avant
   lui, avec le message suivant. `GET /api/arrivees?conversation=`, `POST /api/arrivees/{id}/modifier`
   `{conversationId, message}` et `/retirer` `{conversationId}` ; parti : `arrivee-deja-partie` (409). Au lancement,
-  un message pris mais jamais écrit redevient en attente. Pensée pour servir aussi aux sous-agents (`origine`).
+  un message pris mais jamais écrit redevient en attente ; une réponse qui ne commence pas, ou dont l'écriture échoue,
+  l'y remet aussi. Pensée pour servir aussi aux sous-agents (`origine`).
   La page (`public/arrivees.mjs`, maquette « Moodix 2 » écran 3) : écrit pendant que le serveur répond dans la
   conversation montrée (texte seul, rien n'y étant proposé), le message part aussitôt et sa pastille « EN ATTENTE »
   se pose au-dessus de la zone des accords (qui reste collée à la saisie) : son texte sur une ligne, Modifier (sur
@@ -336,13 +337,17 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   appels ne se suivent (ils travaillent ensemble, autant que les cases du modèle le permettent ; ce qui reste quand la
   réponse s'arrête en route s'arrête avec elle, `ArretALaFin`). Les demandes d'accord d'un sous-agent passent par le
   canal de la réponse principale (`DemandeDAccord`) : posées dans sa zone, une à la fois, avec son nom (`qui`),
-  répondues comme les autres ; `explore` refuse avant. Clé de cache : aucune n'est envoyée (Claude : `cache_control`
+  répondues comme les autres ; `explore` refuse avant. « Continuer ? » passe par le même canal
+  (`DemandeALaConduite`). Un sous-agent arrêté pendant sa question : elle s'efface, la suivante vient. Clé de cache :
+  aucune n'est envoyée (Claude : `cache_control`
   sans clé ; les autres, rien), chaque sous-agent a son propre début de conversation. Après un redémarrage, rien
   n'est relancé : sous-agents et réponse principale finissent interrompus, comme tout tour. Un sous-agent écrit en
   route à la conversation principale par `send_message` (texte de Moodix) : dit aussitôt sur le fil du tour principal
   (`message-du-sous-agent` : `qui`, `conversation`, `texte`) et rendu avec son rapport (`<task_messages>`). Vous
   écrivez à un sous-agent qui travaille : son message attend dans sa boîte et part avant sa réponse suivante ; à un
-  sous-agent fini : refusé (`sous-agent-fini`), la conversation principale le reprend par `task_id`. Chaque sous-agent
+  sous-agent fini : refusé (`sous-agent-fini`), la conversation principale le reprend par `task_id`. Écrit pendant ses
+  derniers mots, le message lui fait faire une réponse de plus (`Conduite::clore`) : ses rapports sont rendus
+  ensemble. Chaque sous-agent
   qui démarre est annoncé sur le fil du tour principal (`sous-agent` : `appel`, `conversation`, `nom`, `genre`) : la
   page dessine son bloc et suit son tour par sa conversation ; `GET /api/sous-agents?conversation=` rend
   `{sousAgents: [{conversationId, appel, tour}]}` pour une page rechargée. Arrêté avec la réponse principale, l'appel
@@ -469,8 +474,9 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
   `Modeles::passages_max`), le tour demande « Continuer ? » dans la zone des accords (`kind: continuer`, posée comme
   un accord : `Attente::Accord` sans appel, même réponse `{accord: {id, choix}}`) : Continuer ouvre un nouveau bloc,
   Arrêter finit le tour comme « Arrêter », sans erreur. Le compte (`conduite/reponses.rs`) est fait pour être partagé
-  par toute la famille d'un tour (les sous-agents) : un seul membre pose la question, les autres attendent sa
-  réponse. Après un redémarrage, la question finit le tour comme un accord en attente (interrompu).
+  par toute la famille d'un tour (les sous-agents) : un seul membre fait poser la question, toujours dans la
+  conversation principale, les autres attendent sa réponse. Après un redémarrage, la question finit le tour comme un
+  accord en attente (interrompu).
 - Restent retirés, exprès : le temps d'un passage qui ne doit qu'écrire (les mots au-dessus d'une vidéo, le regard
   sur une création), après une création ratée ou arrêtée (sa consigne dit au modèle qu'il n'a plus d'outil, et la
   relancer seule pourrait coûter), à la limite des créations du message, et les lectures d'images après une lecture

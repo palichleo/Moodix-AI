@@ -1,16 +1,17 @@
 //! Le garde-fou d'un message qui ne finirait pas : les réponses demandées au modèle, comptées pour toute la famille
-//! d'un tour (le tour et, demain, ses sous-agents, qui partagent ce même compte). Passé chaque bloc de
+//! d'un tour (le tour et ses sous-agents, qui partagent ce même compte). Passé chaque bloc de
 //! `PASSAGES_MAX` réponses, l'utilisateur dit s'il faut continuer (« Continuer ? », Continuer ou Arrêter), dans la zone
 //! des accords au-dessus de la saisie ; Continuer ouvre un nouveau bloc du même nombre.
 
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use serde_json::{Value, json};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, mpsc, oneshot};
 
+use super::agent::DemandeALaConduite;
 use super::{Arret, Conduite, Reponse};
 use crate::accords::Choix;
-use crate::tour::{Attente, EtatTour};
+use crate::tour::{Attente, Effet, EtatTour};
 use moodix_core::{Code, Probleme};
 use moodix_store::etapes::Genre;
 
@@ -85,50 +86,113 @@ pub fn question(id: &str, faites: u32) -> Value {
 }
 
 impl Conduite {
-    /// La réponse qui part dépasse le bloc : la question est posée, le tour en attente jusqu'à la réponse. Continuer :
-    /// un nouveau bloc. Arrêter (ou « Arrêter » de la réponse) : le tour s'arrête, sans erreur.
+    /// La réponse qui part dépasse le bloc : la question est posée dans la conversation principale, et la famille attend
+    /// la réponse. Continuer : un nouveau bloc. Arrêter (ou « Arrêter » de la réponse) : le tour s'arrête, sans erreur.
     pub(super) async fn continuer_ou_arreter(&mut self) -> Result<(), Arret> {
         let reponses = self.reponses_du_tour.clone();
-        let _seul = reponses.question.lock().await;
+        let annulation = self.vivant.annulation.clone();
+        let _seul = tokio::select! {
+            seul = reponses.question.lock() => seul,
+            () = annulation.annulee() => return Err(Arret::Arrete),
+        };
         // Un autre membre de la famille a posé la question pendant l'attente et l'utilisateur a dit de continuer.
         if !reponses.depasse() {
             return Ok(());
         }
+        let continuer = match self.famille.as_ref().and_then(|famille| famille.accords.clone()) {
+            Some(principale) => self.continuer_par_la_principale(&principale).await?,
+            None => self.demander_de_continuer(None, None).await?,
+        };
+        if continuer { Ok(()) } else { Err(Arret::Arrete) }
+    }
+
+    /// Un sous-agent : la conversation principale pose la question, où l'utilisateur la voit ; lui attend.
+    async fn continuer_par_la_principale(
+        &mut self,
+        principale: &mpsc::UnboundedSender<DemandeALaConduite>,
+    ) -> Result<bool, Arret> {
+        let (retour, recu) = oneshot::channel();
+        if principale.send(DemandeALaConduite::Continuer(retour)).is_err() {
+            return Ok(false);
+        }
+        self.vivant.etape_attend_l_accord("");
+        self.ecrire(EtatTour::Contexte, None, false).await?;
+        let annulation = self.vivant.annulation.clone();
+        let continuer = tokio::select! {
+            dit = recu => dit.unwrap_or(false),
+            () = annulation.annulee() => false,
+        };
+        self.vivant.etape_finie(None);
+        self.ecrire(EtatTour::Contexte, None, false).await?;
+        Ok(continuer)
+    }
+
+    /// « Continuer ? » posé dans cette conversation, le tour en attente jusqu'à la réponse. `effet` et `demandeur` : un
+    /// sous-agent la fait poser pendant cet appel ; arrêté entre-temps, sa question s'efface (faux).
+    pub(super) async fn demander_de_continuer(
+        &mut self,
+        effet: Option<&Effet>,
+        demandeur: Option<&mut oneshot::Sender<bool>>,
+    ) -> Result<bool, Arret> {
+        let reponses = self.reponses_du_tour.clone();
         let id = uuid::Uuid::new_v4().to_string();
         let faites = reponses.faites().saturating_sub(1);
+        let suspendue = self.vivant.etape_suspendue();
         self.vivant.etape_commence(Genre::Attend, "");
         self.changer(|d| {
             d.attente = Some(Attente::Accord {
-                appel: String::new(),
+                appel: effet.map(|effet| effet.appel().to_string()).unwrap_or_default(),
                 demande: question(&id, faites),
             });
         });
-        self.ecrire(EtatTour::Attente, None, false).await?;
+        self.ecrire(EtatTour::Attente, effet, false).await?;
+        let choix = self.reponse_a(&id, demandeur).await;
+        self.vivant.etape_finie(None);
+        self.vivant.etape_reprise(suspendue);
+        self.changer(|d| d.attente = None);
+        let continuer = match choix {
+            Some(Choix::Autoriser | Choix::ToujoursAutoriser) => {
+                reponses.continuer();
+                true
+            }
+            None if !self.vivant.annulation.est_annulee() => false,
+            Some(Choix::Refuser) | None => return Err(Arret::Arrete),
+        };
+        let etat = if effet.is_some() {
+            EtatTour::Effet
+        } else {
+            EtatTour::Contexte
+        };
+        self.ecrire(etat, effet, false).await?;
+        Ok(continuer)
+    }
+
+    /// Ce que l'utilisateur répond à la demande `id`. Rien : le tour s'arrête, ou le sous-agent qui la faisait poser
+    /// (`demandeur`) n'attend plus.
+    pub(super) async fn reponse_a(&mut self, id: &str, demandeur: Option<&mut oneshot::Sender<bool>>) -> Option<Choix> {
         let annulation = self.vivant.annulation.clone();
-        let choix = loop {
+        let parti = async {
+            match demandeur {
+                Some(demandeur) => demandeur.closed().await,
+                None => std::future::pending().await,
+            }
+        };
+        tokio::pin!(parti);
+        loop {
             let recue = tokio::select! {
                 reponse = self.reponses.recv() => reponse,
                 () = annulation.annulee() => None,
+                () = &mut parti => None,
             };
             match recue {
-                Some(Reponse::Accord { id: dit, choix }) if dit == id => break Some(choix),
-                // Une décision sur une proposition d'avant restée dans un autre onglet : refusée, la question attend.
+                Some(Reponse::Accord { id: dit, choix }) if dit == id => return Some(choix),
+                // Une décision sur une proposition d'avant restée dans un autre onglet : refusée, la demande attend.
                 Some(Reponse::Decision(decidee)) => {
                     let _ = decidee.retour.send(Err(Probleme::new(Code::BoucleTourSansAttente)));
                 }
                 Some(Reponse::Accord { .. } | Reponse::SurPrises(_) | Reponse::Personnage { .. }) => {}
-                None => break None,
+                None => return None,
             }
-        };
-        self.vivant.etape_finie(None);
-        self.changer(|d| d.attente = None);
-        match choix {
-            Some(Choix::Autoriser | Choix::ToujoursAutoriser) => {
-                reponses.continuer();
-                self.ecrire(EtatTour::Contexte, None, false).await?;
-                Ok(())
-            }
-            Some(Choix::Refuser) | None => Err(Arret::Arrete),
         }
     }
 }

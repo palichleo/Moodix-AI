@@ -13,7 +13,7 @@ use serde_json::{Map, json};
 use tokio::sync::Mutex as MutexAsync;
 use tokio::sync::mpsc;
 
-use super::agent::DemandeDAccord;
+use super::agent::DemandeALaConduite;
 use super::reponses::Reponses;
 use super::{Commence, Nouveau, Services, Suivis, Vivant, commencer_avec};
 use crate::tour::DemandeDuTour;
@@ -36,8 +36,9 @@ pub struct Famille {
     pub nom: String,
     /// Le compte des réponses du message, partagé avec la conversation principale.
     pub reponses: Arc<Reponses>,
-    /// Où passent ses demandes d'accord : la conversation principale les pose dans sa zone, avec son nom.
-    pub accords: Option<mpsc::UnboundedSender<DemandeDAccord>>,
+    /// Où passent ses demandes d'accord et « Continuer ? » : la conversation principale les pose dans sa zone, les
+    /// premières avec son nom.
+    pub accords: Option<mpsc::UnboundedSender<DemandeALaConduite>>,
     /// Les rapports qu'il avait finis quand un message de l'utilisateur est arrivé : son dernier les suit.
     pub rapports: Arc<std::sync::Mutex<Vec<String>>>,
     /// Les messages qu'il écrit en route (`send_message`), et le tour principal qui les montre aussitôt.
@@ -126,7 +127,7 @@ pub struct LanceurDuTour {
     pub annulation: Annulation,
     pub fin: Annulation,
     /// Les demandes d'accord de la réponse principale.
-    pub accords: mpsc::UnboundedSender<DemandeDAccord>,
+    pub accords: mpsc::UnboundedSender<DemandeALaConduite>,
     pub appel: String,
     /// Déjà lancé avec les autres sous-agents de la réponse : il n'y a qu'à l'attendre.
     pub prelance: std::sync::Mutex<Option<tokio::task::JoinHandle<Result<String, Echec>>>>,

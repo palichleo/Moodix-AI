@@ -3283,6 +3283,150 @@ async fn l_accord_d_un_sous_agent_se_demande_dans_la_conversation_principale_ave
     assert!(monde.workspace.path().join("fait.txt").exists());
 }
 
+/// Le tour de la conversation `enfant`, vivant.
+async fn tour_de(monde: &Monde, enfant: &str) -> String {
+    monde.boucle.de_la_conversation(enfant).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn la_question_d_un_sous_agent_arrete_s_efface_et_celle_du_suivant_vient() {
+    let ecrire = || vec![appels(&[("shell", json!({"command": COMMANDE}))]), fin("tool_calls")];
+    let monde = monde(vec![
+        plusieurs_task(&["un", "deux"]),
+        ecrire(),
+        ecrire(),
+        vec![texte("Écrit."), fin("stop")],
+        vec![texte("Un seul a écrit."), fin("stop")],
+    ]);
+    let tour = monde.boucle.commencer(nouveau("Délègue.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (vue, premiere) = attendre_l_accord(&monde, &tour).await;
+    // Les deux ont demandé : la seconde question attend derrière la première.
+    attendre_la_demande(&monde, 2).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let enfants = sous_agents(&monde).await;
+    let mut arrete = None;
+    for enfant in &enfants {
+        let consigne = monde.modele.recus.lock().unwrap().iter().any(|r| {
+            r.to_string()
+                .contains(&format!("Fais {}.", vue["attente"]["qui"].as_str().unwrap()))
+        });
+        assert!(consigne);
+        let enfant = enfant.clone();
+        let nom = {
+            let id = enfant.clone();
+            let dossier = monde.services.historique_dossier.clone();
+            monde
+                .services
+                .base
+                .faire(move |c| moodix_store::conversations::lire(c, &dossier, &id))
+                .await
+                .unwrap()["messages"][0]["content"]
+                .to_string()
+        };
+        if nom.contains(&format!("Fais {}.", vue["attente"]["qui"].as_str().unwrap())) {
+            arrete = Some(enfant);
+        }
+    }
+    monde
+        .boucle
+        .arreter(&tour_de(&monde, &arrete.unwrap()).await)
+        .await
+        .unwrap();
+    // Sa question part d'elle-même, celle de l'autre la remplace.
+    let debut = std::time::Instant::now();
+    let suivante = loop {
+        let vue = monde.boucle.lire(&tour).await.unwrap();
+        if let Some(id) = vue["attente"]["id"].as_str().filter(|id| *id != premiere) {
+            assert_ne!(vue["attente"]["qui"], Value::Null);
+            break id.to_string();
+        }
+        assert!(debut.elapsed() < Duration::from_secs(10), "elle reste posée : {vue}");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    };
+    repondre(&monde, &tour, &suivante, Choix::Autoriser).await.unwrap();
+    let fini = attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    assert_eq!(fini["texte"], "Un seul a écrit.");
+}
+
+/// Un sous-agent qui cherche sans fin, jusqu'à la limite des réponses ; ce que la conversation principale demande.
+async fn un_sous_agent_a_la_limite(suite: Vec<Vec<Value>>) -> (Monde, String, String) {
+    let mut reponses = vec![task("general", "Cherche sans fin.")];
+    reponses.extend((1..LIMITE).map(|i| {
+        vec![
+            appels(&[("glob", json!({"pattern": format!("*{i}")}))]),
+            fin("tool_calls"),
+        ]
+    }));
+    reponses.extend(suite);
+    let monde = monde(reponses);
+    let tour = monde.boucle.commencer(nouveau("Délègue.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let vue = attendre_l_etat(&monde.boucle, &tour, "attente").await;
+    assert_eq!(vue["attente"]["kind"], "continuer", "{vue}");
+    assert_eq!(vue["attente"]["reponses"], LIMITE);
+    let id = vue["attente"]["id"].as_str().unwrap().to_string();
+    // Lui attend votre accord : son bloc le montre, sa conversation ne pose rien.
+    let enfant = sous_agents(&monde).await.pop().unwrap();
+    let debut = std::time::Instant::now();
+    loop {
+        let sien = monde.boucle.de_la_conversation(&enfant).await.unwrap();
+        assert_eq!(sien["attente"], Value::Null);
+        if sien["etape"]["accord"] == true {
+            break;
+        }
+        assert!(debut.elapsed() < Duration::from_secs(10), "il ne le dit pas : {sien}");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    (monde, tour, id)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn la_limite_atteinte_par_un_sous_agent_se_demande_dans_la_conversation_principale() {
+    let (monde, tour, id) = un_sous_agent_a_la_limite(vec![
+        vec![texte("Trouvé."), fin("stop")],
+        vec![texte("Il a trouvé."), fin("stop")],
+    ])
+    .await;
+    repondre(&monde, &tour, &id, Choix::Autoriser).await.unwrap();
+    let fini = attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    assert_eq!(fini["texte"], "Il a trouvé.");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn arreter_a_la_limite_d_un_sous_agent_arrete_toute_la_reponse() {
+    let (monde, tour, id) = un_sous_agent_a_la_limite(Vec::new()).await;
+    repondre(&monde, &tour, &id, Choix::Refuser).await.unwrap();
+    let vue = attendre_l_etat(&monde.boucle, &tour, "interrompu").await;
+    assert_eq!(vue["fin"]["erreur"], Value::Null);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let enfant = sous_agents(&monde).await.pop().unwrap();
+    assert!(monde.boucle.de_la_conversation(&enfant).await.is_none());
+    assert_eq!(monde.modele.recus.lock().unwrap().len(), LIMITE as usize);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn un_sous_agent_arrete_a_la_limite_rend_la_main_a_la_conversation_principale() {
+    let (monde, tour, _) = un_sous_agent_a_la_limite(Vec::new()).await;
+    let enfant = sous_agents(&monde).await.pop().unwrap();
+    monde.boucle.arreter(&tour_de(&monde, &enfant).await).await.unwrap();
+    // La limite vaut pour toute la réponse : la conversation principale la demande pour elle, son appel rendu.
+    let debut = std::time::Instant::now();
+    while monde.boucle.de_la_conversation(&enfant).await.is_some() {
+        assert!(debut.elapsed() < Duration::from_secs(10), "il ne s'arrête pas");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let vue = attendre_l_etat(&monde.boucle, &tour, "attente").await;
+    assert_eq!(vue["attente"]["kind"], "continuer");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn un_sous_agent_ecrit_en_route_et_son_message_vient_avec_son_rapport() {
     let monde = monde(vec![
