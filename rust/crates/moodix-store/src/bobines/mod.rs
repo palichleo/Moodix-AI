@@ -295,6 +295,19 @@ pub async fn lire(base: &Base, projet_choisi: &str, id: &str) -> Result<Value, P
 /// « Enregistrer », la bobine telle qu'elle est mise dans les Archives, maintenant ; sinon ce qui y était reste tel
 /// quel (ce que la page envoie d'elle n'est jamais pris).
 pub async fn enregistrer(base: &Base, projet_choisi: &str, entree: &Value, archiver: bool) -> Result<Value, Probleme> {
+    enregistrer_depuis(base, projet_choisi, entree, archiver, None).await
+}
+
+/// Comme `enregistrer` ; `depuis` : la révision (`updatedAt`) que la page a lue. Une autre est gardée depuis (un plan
+/// écrit, une prise posée par le serveur) : rien n'est écrit par-dessus.
+pub async fn enregistrer_depuis(
+    base: &Base,
+    projet_choisi: &str,
+    entree: &Value,
+    archiver: bool,
+    depuis: Option<&str>,
+) -> Result<Value, Probleme> {
+    let depuis = depuis.map(str::to_string);
     let projet_choisi = projet(projet_choisi)?.to_string();
     let maintenant = instants::maintenant();
     let mut donnee = entree.as_object().cloned().unwrap_or_default();
@@ -313,6 +326,12 @@ pub async fn enregistrer(base: &Base, projet_choisi: &str, entree: &Value, archi
                 Lue::Illisible(_) => return Err(Probleme::new(Code::BobineIllisibleGardee)),
             },
         };
+        if let (Some(depuis), Some(avant)) = (&depuis, &avant)
+            && avant.get("updatedAt").and_then(Value::as_str) != Some(depuis)
+        {
+            return Err(Probleme::new(Code::BobineChangeeDepuis));
+        }
+        bobine.insert("updatedAt".into(), json!(apres(&maintenant, avant.as_ref())));
         if let Some(avant) = &avant {
             bobine.insert(
                 "createdAt".into(),
@@ -330,6 +349,54 @@ pub async fn enregistrer(base: &Base, projet_choisi: &str, entree: &Value, archi
         ecrire(&transaction, &projet_choisi, &bobine)?;
         transaction.commit().sql()?;
         Ok(Value::Object(bobine))
+    })
+    .await
+}
+
+/// L'instant d'une écriture, toujours après celui de la précédente : il est la révision de la bobine.
+fn apres(maintenant: &str, avant: Option<&Map<String, Value>>) -> String {
+    let avant = avant
+        .and_then(|bobine| bobine.get("updatedAt"))
+        .and_then(Value::as_str)
+        .and_then(instants::ms);
+    match (avant, instants::ms(maintenant)) {
+        (Some(avant), Some(ici)) if ici <= avant => instants::iso(avant + 1),
+        _ => maintenant.to_string(),
+    }
+}
+
+/// Change une bobine telle qu'elle est maintenant, d'un seul geste : ce que la page a enregistré entre-temps reste.
+/// `changer` rend la bobine changée, ou rien quand il n'y a rien à y faire. Rend la bobine écrite.
+pub async fn changer(
+    base: &Base,
+    projet_choisi: &str,
+    id: &str,
+    changer: impl FnOnce(&Value) -> Option<Value> + Send + 'static,
+) -> Result<Option<Value>, Probleme> {
+    let projet_choisi = projet(projet_choisi)?.to_string();
+    let id = identifiant(id)?.to_string();
+    let maintenant = instants::maintenant();
+    base.faire(move |connexion| {
+        let transaction = connexion.transaction().sql()?;
+        let ligne =
+            ouverte(&transaction, &projet_choisi, &id)?.ok_or_else(|| Probleme::new(Code::BobineNExistePlus))?;
+        let avant = match lire_texte(&ligne.texte) {
+            Lue::Bonne(avant) => avant,
+            Lue::Illisible(probleme) => return Err(probleme),
+        };
+        let maintenant = apres(&maintenant, Some(&avant));
+        let archivee = avant.get("archived").cloned();
+        let Some(mut changee) = changer(&Value::Object(avant)) else {
+            return Ok(None);
+        };
+        changee["updatedAt"] = json!(maintenant);
+        let mut bobine = modele::verifier(&changee, &maintenant)?;
+        if let Some(archivee) = archivee {
+            bobine.insert("archived".into(), archivee);
+        }
+        ecrire(&transaction, &projet_choisi, &bobine)?;
+        transaction.commit().sql()?;
+        Ok(Some(Value::Object(bobine)))
     })
     .await
 }

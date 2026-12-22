@@ -339,6 +339,12 @@ fn ajout_lu(element: &Value, rang: usize, problemes: &mut Vec<String>) -> Option
     Some(json!({ "text": texte, "seconds": duree, "link": lien(objet.get("link")), "start": debut, "end": fin }))
 }
 
+/// Un ajout écrit en entier (son texte JSON), lu comme dans la réponse entière : rien quand il ne se lit pas ; lu, il
+/// peut ne rien poser (ni texte, ni prise).
+pub(super) fn ajout_ecrit(ecrit: &str, rang: usize) -> Option<Option<Value>> {
+    lu(ecrit).map(|element| ajout_lu(&element, rang, &mut Vec::new()))
+}
+
 /// Le plan lu dans la réponse du modèle (`readArrangement`) : les nombres en entiers, les textes coupés à leurs
 /// limites, les champs inconnus laissés de côté. Un plan qui ne fait que dire quelque chose (« Je ne trouve pas la
 /// prise 42. ») est lu. Refusé quand la réponse ne tient aucun objet, ou un qui ne dit, ne pose ni n'écrit rien.

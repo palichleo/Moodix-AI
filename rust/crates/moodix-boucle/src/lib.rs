@@ -19,6 +19,7 @@ pub mod demande_de_creation;
 pub mod ecrit;
 pub mod etapes;
 pub mod evenement;
+pub mod film;
 pub mod lectures;
 pub mod local;
 pub mod notes;

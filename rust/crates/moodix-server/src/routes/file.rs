@@ -1,0 +1,334 @@
+//! La file des créations (`moodix_store::file_creations`), au serveur : commune au Chat et au Studio, elle continue la
+//! page fermée et Moodix relancé. Ici ses routes et ce que la page en lit ; `file/pompe.rs` fait partir les créations
+//! l'une après l'autre, `file/billets.rs` y donne sa place à une création du Chat.
+
+pub mod billets;
+pub mod pompe;
+
+use axum::Router;
+use axum::body::Body;
+use axum::extract::State;
+use axum::http::{HeaderMap, StatusCode};
+use axum::routing::{get as route_get, post as route_post};
+use moodix_core::evenements::Genre;
+use moodix_core::{Code, Probleme};
+use moodix_store::file_creations::{self, EtatDeLigne, Ligne};
+use moodix_store::traces::Lieu;
+use moodix_store::{bobines, instants, js, projets};
+use serde_json::{Map, Value, json};
+
+use crate::corps;
+use crate::etat::Etat;
+use crate::reponse::{Resultat, json as reponse};
+
+pub fn routes() -> Router<Etat> {
+    Router::new()
+        .route("/api/file", route_get(lire).post(ajouter))
+        .route("/api/file/film", route_post(film))
+        .route("/api/file/pause", route_post(pause))
+        .route("/api/file/retirer", route_post(retirer))
+        .route("/api/file/relancer", route_post(relancer))
+        .route("/api/file/vider", route_post(vider))
+}
+
+/// La file telle que la page la lit : celles du Studio et des bobines, et celles du Chat à leur place.
+pub async fn vue(etat: &Etat) -> Result<Value, Probleme> {
+    let (lignes, pause) = etat
+        .base
+        .faire(|connexion| Ok((file_creations::toutes(connexion)?, file_creations::en_pause(connexion)?)))
+        .await?;
+    let travail = etat
+        .createur
+        .active()
+        .then(|| etat.createur.etat_dit(false))
+        .flatten()
+        .and_then(|vue| vue.get("id").cloned());
+    // Un plan qui attend se montre tel que sa bobine le dit maintenant.
+    let mut films: Vec<(String, Value)> = Vec::new();
+    let mut elements: Vec<(String, Value)> = Vec::new();
+    for ligne in &lignes {
+        let mut prompt = json!(ligne.prompt);
+        if let Some((bobine, plan)) = &ligne.plan
+            && ligne.etat != EtatDeLigne::EnCours
+        {
+            if !films.iter().any(|(id, _)| id == bobine) {
+                let lue = bobines::lire(&etat.base, &ligne.projet, bobine)
+                    .await
+                    .unwrap_or(Value::Null);
+                films.push((bobine.clone(), lue));
+            }
+            if let Some(dit) = films
+                .iter()
+                .find(|(id, _)| id == bobine)
+                .and_then(|(_, film)| film.get("plans")?.as_array()?.iter().find(|p| p["id"] == plan.as_str()))
+                .and_then(|p| p.pointer("/todo/prompt"))
+            {
+                prompt = dit.clone();
+            }
+        }
+        let mut element = json!({
+            "id": ligne.id,
+            "etat": ligne.etat.nom(),
+            "conversationId": ligne.conversation,
+            "projet": ligne.projet,
+            "media": ligne.media,
+            "workflowName": ligne.modele,
+            "prompt": prompt,
+            "origine": ligne.lieu.nom(),
+            "creeLe": ligne.cree_le,
+        });
+        if ligne.etat == EtatDeLigne::EnCours
+            && let Some(travail) = &travail
+        {
+            element["jobId"] = travail.clone();
+        }
+        if let Some((bobine, plan)) = &ligne.plan {
+            element["bobine"] = json!({ "projet": ligne.projet, "id": bobine, "plan": plan });
+        }
+        if let Some(erreur) = &ligne.erreur {
+            element["erreur"] = json!(erreur);
+        }
+        elements.push((ligne.cree_le.clone(), element));
+    }
+    for (rang, billet) in etat.a_creer.billets().into_iter().enumerate() {
+        let element = billet.element(travail.as_ref());
+        // Celle qui se crée est devant ; une autre, après celles demandées avant elle.
+        let place = if billet.passe {
+            rang
+        } else {
+            elements
+                .iter()
+                .position(|(cree_le, e)| e["etat"] == "attend" && *cree_le > billet.cree_le)
+                .unwrap_or(elements.len())
+        };
+        elements.insert(place.min(elements.len()), (billet.cree_le, element));
+    }
+    let elements: Vec<Value> = elements.into_iter().map(|(_, element)| element).collect();
+    Ok(json!({ "pause": pause, "max": file_creations::PLACES, "elements": elements }))
+}
+
+/// Une bobine a changé : la file se redit quand elle a de ses plans, ou de ceux d'une autre.
+pub async fn redire(etat: &Etat) {
+    let des_plans = etat
+        .base
+        .faire(|connexion| Ok(file_creations::toutes(connexion)?.iter().any(|l| l.plan.is_some())))
+        .await
+        .unwrap_or(false);
+    if des_plans {
+        dire(etat).await;
+    }
+}
+
+/// Dit la file aux pages, et réveille ce qui la fait avancer.
+pub async fn dire(etat: &Etat) {
+    etat.a_creer.reveiller();
+    match vue(etat).await {
+        Ok(vue) => {
+            etat.fil.publier(Genre::Creations, vue);
+        }
+        Err(probleme) => tracing::warn!("file des créations non dite : {probleme}"),
+    }
+}
+
+async fn rendre(etat: &Etat) -> Resultat {
+    etat.a_creer.reveiller();
+    let vue = vue(etat).await?;
+    etat.fil.publier(Genre::Creations, vue.clone());
+    Ok(reponse(StatusCode::OK, &vue))
+}
+
+async fn lire(State(etat): State<Etat>) -> Resultat {
+    Ok(reponse(StatusCode::OK, &vue(&etat).await?))
+}
+
+fn texte(objet: &Map<String, Value>, cle: &str) -> String {
+    objet.get(cle).and_then(Value::as_str).unwrap_or_default().to_string()
+}
+
+/// La conversation et le projet d'une demande ; la conversation est nommée dans son projet, comme pour une création
+/// lancée tout de suite.
+fn ou(etat: &Etat, demande: &Map<String, Value>) -> Result<(String, String), Probleme> {
+    let conversation = texte(demande, "conversationId");
+    if !js::est_uuid(&conversation) {
+        return Err(Probleme::new(Code::ActionInvalide));
+    }
+    let projet = Some(texte(demande, "project"))
+        .filter(|projet| js::projet_valide(projet))
+        .unwrap_or_else(|| projets::INBOX.into());
+    etat.session.nommer_projet(&conversation, &projet);
+    Ok((conversation, projet))
+}
+
+/// `POST /api/file` : une création du Studio au bout de la file. Elle est d'abord proposée, sans partir : ce qui
+/// l'empêche se dit tout de suite, et son modèle est nommé. Un fichier lui manque : la proposition est rendue, pour son
+/// téléchargement, et rien n'est ajouté.
+async fn ajouter(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
+    let recue = corps::objet(&entetes, corps, corps::LIMITE).await?;
+    let (conversation, projet) = ou(&etat, &recue)?;
+    let lieu = match recue.get("trace") {
+        None => Lieu::Studio,
+        Some(lieu) => lieu
+            .as_str()
+            .and_then(Lieu::lire)
+            .ok_or_else(|| Probleme::new(Code::ActionInvalide))?,
+    };
+    if !recue.get("arguments").is_some_and(Value::is_object) {
+        return Err(Probleme::new(Code::ActionInvalide).into());
+    }
+    let mut demande = Map::new();
+    for cle in ["name", "arguments", "styles", "size", "edits", "bobine"] {
+        if let Some(valeur) = recue.get(cle) {
+            demande.insert(cle.into(), valeur.clone());
+        }
+    }
+    let demande = Value::Object(demande);
+    let proposee = pompe::proposer(&etat, &conversation, &demande, None).await?;
+    pompe::oublier_la_proposition(&etat, &proposee);
+    if proposee.get("missing").is_some_and(|m| !m.is_null()) {
+        return Ok(reponse(
+            StatusCode::OK,
+            &json!({ "element": null, "proposition": proposee }),
+        ));
+    }
+    let ligne = Ligne {
+        id: uuid::Uuid::new_v4().to_string(),
+        conversation,
+        projet,
+        lieu,
+        etat: EtatDeLigne::Attend,
+        media: media_de(&proposee),
+        modele: dit(&proposee, "workflowName"),
+        prompt: prompt_de(&proposee, &demande),
+        demande,
+        plan: None,
+        appel: None,
+        essais: 0,
+        erreur: None,
+        cree_le: instants::maintenant(),
+    };
+    let id = ligne.id.clone();
+    etat.base
+        .faire(move |connexion| file_creations::ajouter(connexion, vec![ligne]))
+        .await?;
+    dire(&etat).await;
+    let element = vue(&etat).await?["elements"]
+        .as_array()
+        .and_then(|elements| elements.iter().find(|e| e["id"] == id.as_str()).cloned());
+    Ok(reponse(StatusCode::ACCEPTED, &json!({ "element": element })))
+}
+
+/// `POST /api/file/film` : tous les plans à créer d'une bobine, dans l'ordre du film, en une seule demande.
+async fn film(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
+    let recue = corps::objet(&entetes, corps, corps::LIMITE).await?;
+    let (conversation, _) = ou(&etat, &recue)?;
+    let projet = texte(&recue, "projet");
+    ajouter_le_film(&etat, &conversation, &projet, &texte(&recue, "id")).await?;
+    rendre(&etat).await
+}
+
+/// Les plans à créer d'une bobine mis au bout de la file ; le nombre ajouté (ceux qui y étaient déjà n'y vont pas deux
+/// fois).
+pub async fn ajouter_le_film(etat: &Etat, conversation: &str, projet: &str, bobine: &str) -> Result<usize, Probleme> {
+    let film = bobines::lire(&etat.base, projet, bobine).await?;
+    let plans = moodix_agent::film::plans::a_faire(&film);
+    if plans.is_empty() {
+        return Err(Probleme::new(Code::FilmRienACreer));
+    }
+    // Ce qui empêche le premier plan de partir se dit tout de suite ; les autres dépendent de ceux d'avant.
+    let premier = dit(&plans[0], "id");
+    let demande = pompe::demande_du_plan(etat, conversation, projet, &film, &premier).await?;
+    let modele = pompe::modele_du_plan(etat, conversation, &demande).await?;
+    let cree_le = instants::maintenant();
+    let lignes = plans
+        .iter()
+        .map(|plan| Ligne {
+            id: uuid::Uuid::new_v4().to_string(),
+            conversation: conversation.into(),
+            projet: projet.into(),
+            lieu: Lieu::Bobine,
+            etat: EtatDeLigne::Attend,
+            media: "video".into(),
+            modele: modele.clone(),
+            prompt: plan
+                .pointer("/todo/prompt")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .into(),
+            demande: Value::Null,
+            plan: Some((bobine.into(), dit(plan, "id"))),
+            appel: None,
+            essais: 0,
+            erreur: None,
+            cree_le: cree_le.clone(),
+        })
+        .collect();
+    let ajoutees = etat
+        .base
+        .faire(move |connexion| file_creations::ajouter(connexion, lignes))
+        .await?;
+    Ok(ajoutees.len())
+}
+
+async fn pause(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
+    let recue = corps::objet(&entetes, corps, corps::LIMITE).await?;
+    let pause = recue
+        .get("pause")
+        .and_then(Value::as_bool)
+        .ok_or_else(|| Probleme::new(Code::ActionInvalide))?;
+    etat.base
+        .faire(move |connexion| file_creations::mettre_en_pause(connexion, pause))
+        .await?;
+    rendre(&etat).await
+}
+
+async fn retirer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
+    let id = texte(&corps::objet(&entetes, corps, corps::LIMITE).await?, "id");
+    if !etat
+        .base
+        .faire(move |connexion| file_creations::retirer(connexion, &id))
+        .await?
+    {
+        return Err(Probleme::new(Code::FileIntrouvable).into());
+    }
+    rendre(&etat).await
+}
+
+async fn relancer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
+    let id = texte(&corps::objet(&entetes, corps, corps::LIMITE).await?, "id");
+    if !etat
+        .base
+        .faire(move |connexion| file_creations::relancer(connexion, &id))
+        .await?
+    {
+        return Err(Probleme::new(Code::FileIntrouvable).into());
+    }
+    rendre(&etat).await
+}
+
+async fn vider(State(etat): State<Etat>) -> Resultat {
+    etat.base.faire(|connexion| file_creations::vider(connexion)).await?;
+    rendre(&etat).await
+}
+
+fn dit(objet: &Value, cle: &str) -> String {
+    objet.get(cle).and_then(Value::as_str).unwrap_or_default().to_string()
+}
+
+/// Ce qu'une proposition fait : `image` quand elle ne le dit pas.
+fn media_de(proposee: &Value) -> String {
+    match dit(proposee, "mediaType") {
+        media if media.is_empty() => "image".into(),
+        media => media,
+    }
+}
+
+/// Le prompt tel qu'il se dit (un prompt de boîtes : sa légende).
+fn prompt_de(proposee: &Value, demande: &Value) -> String {
+    let prompt = [proposee.pointer("/plan/prompt"), demande.pointer("/arguments/prompt")]
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .find(|prompt| !prompt.is_empty())
+        .unwrap_or_default();
+    moodix_agent::creation::prompt_dit(prompt)
+}

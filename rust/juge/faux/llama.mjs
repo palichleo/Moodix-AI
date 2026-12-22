@@ -67,6 +67,26 @@ const serveur = http.createServer(async (req, res) => {
     const appel = { index: 0, id: 'call_juge' + recues, type: 'function', function: { name: joue.appel.nom, arguments: joue.appel.arguments } };
     res.write(evenement({ choices: [{ index: 0, delta: { tool_calls: [appel] } }] }));
     res.write(evenement({ choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] }));
+  } else if (joue.film) {
+    const dire = content => res.write(evenement({ choices: [{ index: 0, delta: { content } }], ...vitesses(2) }));
+    const { plans, mot, fin } = joue.film;
+    if (fin === 'vide') dire('Je ne sais pas faire ce film.');
+    else {
+      dire('{"say":"Voilà le film.","fill":[],"add":[');
+      for (let plan = 1; plan <= plans && !res.destroyed; plan++) {
+        // Chaque plan en deux morceaux : à moitié écrit, il ne compte pas.
+        dire(`${plan > 1 ? ',' : ''}{"text":"${mot} Plan ${plan}, une rue `);
+        await new Promise(ok => setTimeout(ok, 400));
+        dire('sous la pluie","seconds":3}');
+      }
+      if (fin === 'coupe') {
+        dire(',{"text":"Un plan coupé au mil');
+        await new Promise(ok => setTimeout(ok, 400));
+        return res.destroy();
+      }
+      dire(fin === 'casse' ? ',{"text":"Un plan mal écrit","seconds":]}' : ']}');
+    }
+    res.write(evenement({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }));
   } else if (joue.lent) {
     // Une réponse lente, mot à mot : de quoi couper la page ou le serveur au milieu.
     for (let mot = 0; mot < joue.lent && !res.destroyed; mot++) {

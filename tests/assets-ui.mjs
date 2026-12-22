@@ -1483,6 +1483,9 @@ test('(0.6.612) the bar of the actions: (0.6.914) icon and name each, Refaire at
   );
   remake = await again(native('guided', { parameters: { ...native('x').parameters, maquette: true } }));
   assert.equal(remake.title.split('\n')[1], 'Refaites-la dans le Studio : la maquette qui l’a guidée se dessine là.');
+  // Its guide kept with it (22/12): made again with the same movement of the camera.
+  remake = await again(native('guided', { parameters: { ...native('x').parameters, maquette: true, guide: 'clip-1' } }));
+  assert.equal(remake.attributes['aria-disabled'], 'false');
   // The page busy (an answer of Moodix AI): Animer and Refaire say it; the others open their page as before
   // ((0.6.843) Personnage and Lieu among them: the sheet of the Distribution, in the Studio).
   held = 'Moodix AI répond : attendez la fin de sa réponse.';

@@ -555,9 +555,19 @@ impl Createur {
             styles: choisis,
             cite,
             refilm,
-            maquette: proposition.maquette.as_ref().map(|_| proposition::Maquette::Demandee),
             ..proposition.clone()
         };
+        // Son guide reste tant que le clip garde sa taille, sa longueur et ses images ; sinon la page en dessine un autre,
+        // ce qu'elle ne peut pas pour une prise refaite.
+        if matches!(proposition.maquette, Some(proposition::Maquette::Guidee(_)))
+            && !(proposition::meme_taille(Some(&Value::Object(proposition.parametres())), &nouvelle.parametres())
+                && nouvelle.entrees == proposition.entrees)
+        {
+            if proposition.refaite_de.is_some() {
+                return Err(Probleme::new(Code::RefaireMaquette));
+            }
+            nouvelle.maquette = Some(proposition::Maquette::Demandee);
+        }
         let auto = self.depart_de(&nouvelle).await;
         let mut vue = proposition::vue(&mut nouvelle, self.monde(), &familles, auto);
         {

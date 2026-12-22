@@ -10,7 +10,6 @@ use moodix_store::en_cours::{self, EnCours};
 use serde_json::Value;
 
 use crate::createur::Createur;
-use crate::execution::effacer_les_temporaires;
 
 /// Ce que la reprise a fait.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -80,9 +79,7 @@ impl Createur {
                     }
                 },
                 None => {
-                    let sorties = self.options().sorties.clone();
-                    let nom = creation.nom_de_sortie.clone();
-                    let _ = tokio::task::spawn_blocking(move || effacer_les_temporaires(&sorties, &nom)).await;
+                    self.effacer_les_restes(creation.nom_de_sortie.clone()).await;
                     let id = creation.id.clone();
                     self.options()
                         .base

@@ -197,6 +197,18 @@ Le format 10 (`migrations/0010.sql`, 22/12/2026) : `traces`, une création lanc�
 ligne dans la conversation (`trace` de `POST /api/tools/execute`, `routes/traces.rs`). Le serveur écrit lui-même la ligne,
 l'appel et son résultat, réussie ou ratée, page fermée ou Moodix relancé ; arrêtée par l'utilisateur, rien.
 
+Le format 11 (`migrations/0011.sql`, 22/12/2026) : `file_creations` et `file_pause`, la file des créations de la carte
+(`moodix-store/src/file_creations.rs`, `routes/file.rs`). Une ligne par création : `attend`, `encours`, `echec` ; un film
+prend une place. `routes/file/pompe.rs` les fait partir l'une après l'autre. Le départ est écrit AVANT de partir, avec
+l'appel sous lequel la prise sera rangée : au lancement, cet appel retrouve la prise faite, sinon la création repart ;
+coupée deux fois (`DEPARTS_COUPES`), elle est dite `echec`. Une création du Chat y tient un billet en mémoire
+(`routes/file/billets.rs`), son tour l'attend. Jamais de création cloud.
+
+Un film du Chat (`film: true` dans `POST /api/tours`) est écrit par le serveur (`routes/film.rs`) : la réponse du passage
+de l'arrangeur est lue au fil de l'eau (`arrangeur/au_fil.rs`), un plan écrit en entier est posé dans la bobine
+(`moodix-agent/src/film/plans.rs`) puis annoncé. Le serveur et la page écrivent dans la même bobine : `bobines::changer`
+relit et écrit en une transaction, la page enregistre avec la `revision` lue (409 `bobine-changee-depuis`).
+
 Ce que les transactions remplacent : les écritures en file (`pending`, `historySaves`), les fichiers réécrits en
 entier, les copies `.prev`, les fichiers abîmés réparés à la lecture. Une conversation se lit et s'écrit en une
 transaction ; la révision protège toujours contre l'onglet qui écrit sur une copie périmée (409 `stale`).
@@ -265,8 +277,8 @@ avant, à l'octet ; seule la carte d'un modèle de chat dense est lue, pour sa m
   `/api/chat`). `Modeles::creation_tient_le_chat` (`cartes::creation_tient_le_chat` : une création, un modèle local,
   pas à part) : vrai, la réponse attend sa fin au début et avant chaque passage, en le disant, puis attend le modèle
   rendu (`modele_rendu`, comme après sa propre création). La création, elle, prend `ModeleChat` avant de décharger
-  le modèle (`place_du_chat`, `moodix-create`) : la réponse qui s'écrit finit d'abord. Une seconde création reste
-  refusée (`OperationGpuEnCours`) : la file des créations n'est pas faite.
+  le modèle (`place_du_chat`, `moodix-create`) : la réponse qui s'écrit finit d'abord. Une seconde création
+  demandée par `/api/tools/execute` reste refusée (`OperationGpuEnCours`) ; par la file ou le Chat, elle attend son tour.
 - La mémoire qui manque est dite pour tout modèle (`moteur-memoire-carte`, « choisissez une autre carte » avec
   plusieurs) ; la relance avec plus de modèle sur le processeur reste pour les modèles que Moodix compte.
 - **Automatique suit les choix faits à la main** (`moodix_machine::cartes::placement` et son jumeau

@@ -23,6 +23,10 @@ pub enum Genre {
     Conversation,
     /// Une prise changée par le serveur (un avis posé par l'agent).
     Prise,
+    /// La file des créations : ce que `GET /api/file` répond, à chaque changement.
+    Creations,
+    /// Une bobine écrite, par la page ou par le serveur : son projet, son identifiant, sa révision.
+    Bobine,
 }
 
 impl Genre {
@@ -34,6 +38,8 @@ impl Genre {
             Genre::Tour => "tour",
             Genre::Conversation => "conversation",
             Genre::Prise => "prise",
+            Genre::Creations => "creations",
+            Genre::Bobine => "bobine",
         }
     }
 }

@@ -231,6 +231,9 @@ pub struct DemandeDuTour {
     /// Demandée depuis le Studio (`inStudio`).
     #[serde(default)]
     pub in_studio: bool,
+    /// La page suit un film que le serveur écrit plan par plan ; sinon elle le pose elle-même (`EvenementTour::Film`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub film: bool,
     /// Le niveau de réflexion du modèle local (`state.thinking`) ; absent : entière.
     #[serde(default)]
     pub thinking: Reflexion,

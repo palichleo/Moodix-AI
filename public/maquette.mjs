@@ -686,7 +686,7 @@ export function createMaquette({ api, node, icon, context, onChange = () => {}, 
     return (
       await api('studio/guide', framesBody(pngs), {
         raw: true,
-        headers: { 'X-Request-Id': proposed.requestId },
+        headers: { 'X-Request-Id': proposed.requestId, 'X-Camera': JSON.stringify(asked.ball ?? null) },
         ...(signal ? { signal } : {}),
       })
     ).json();

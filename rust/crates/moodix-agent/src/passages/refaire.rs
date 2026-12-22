@@ -9,7 +9,7 @@ use serde_json::{Map, Value, json};
 
 /// Pourquoi la fiche d'une prise ne la laisse pas refaire (`remakeHeld`), rien quand elle le laisse : une prise
 /// d'avant le moteur de Moodix (ou dont les arguments n'ont pas été gardés), ou un clip guidé par la maquette du
-/// Studio (son guide se dessine là).
+/// Studio dont le guide n'a pas été gardé avec lui (il se dessine là).
 pub fn retenue(fiche: &Value) -> Option<Probleme> {
     let parametres = fiche.get("parameters");
     let gardes = parametres.and_then(|p| p.get("replay_args"));
@@ -18,10 +18,15 @@ pub fn retenue(fiche: &Value) -> Option<Probleme> {
     {
         return Some(Probleme::new(Code::RefaireAncienne));
     }
-    if js::vrai(parametres.and_then(|p| p.get("maquette"))) {
+    if guidee(parametres) && !parametres.and_then(|p| p.get("guide")).is_some_and(Value::is_string) {
         return Some(Probleme::new(Code::RefaireMaquette));
     }
     None
+}
+
+/// Un clip guidé par la maquette du Studio.
+pub fn guidee(parametres: Option<&Value>) -> bool {
+    js::vrai(parametres.and_then(|p| p.get("maquette")))
 }
 
 /// Le verbe avec lequel une prise a été demandée (`remakeVerb`), relu de son modèle et des rôles de ses pièces : la
@@ -193,6 +198,10 @@ mod essais {
             retenue(&guidee).unwrap().texte(),
             "Refaites-la dans le Studio : la maquette qui l’a guidée se dessine là."
         );
+        // Son guide gardé avec elle, elle se refait.
+        let mut gardee = guidee;
+        gardee["parameters"]["guide"] = json!("clip-1");
+        assert!(retenue(&gardee).is_none());
         assert_eq!(
             Probleme::new(Code::RefaireModele).avec("nom", "LTX 2.5").texte(),
             "LTX 2.5 n’est plus là : cette prise ne peut pas être refaite."

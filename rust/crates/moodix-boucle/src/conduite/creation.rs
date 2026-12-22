@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
 use super::{Arret, Conduite, Reponse};
-use crate::creations::{Accord, Contexte};
+use crate::creations::{Accord, Contexte, PlaceEnFile};
 use crate::evenement::EvenementTour;
 use crate::tour::{Attente, Effet, EtatTour};
 use moodix_agent::creation as mots;
@@ -28,6 +28,17 @@ use moodix_store::etapes::Genre;
 const LA_PAGE_D_ABORD: Duration = Duration::from_secs(3);
 /// Le pas du suivi d'une création.
 const PAS: Duration = Duration::from_millis(250);
+
+/// Ce que donne l'attente de son tour dans la file.
+enum Tour {
+    /// Elle peut partir, sa place à tenir ; sans place, elle n'y va pas (cloud).
+    Venu(Option<Box<dyn PlaceEnFile>>),
+    /// La réponse arrêtée entre-temps.
+    Arrete,
+    Refusee {
+        carte: bool,
+    },
+}
 /// Les secondes qu'une proposition reprise après une relance attend que les workflows soient prêts.
 const REFAIRE_MAX: u32 = 60;
 /// Le temps qu'une création arrêtée a pour rendre la carte avant que le tour ne finisse sans elle.
@@ -577,7 +588,8 @@ impl Conduite {
             Duration::ZERO
         };
         let mut attendre_la_page = seule;
-        let travail = loop {
+        // Sa place dans la file, tenue jusqu'à la fin de la création.
+        let (travail, _place) = loop {
             let delai = tokio::time::sleep(if attendre_la_page {
                 la_page_d_abord
             } else {
@@ -664,6 +676,24 @@ impl Conduite {
             }
             attendre_la_page = false;
             self.accord_attendu(&mut attendue);
+            // Une autre création tient la carte, ou attend depuis plus longtemps : celle-ci prend son tour après elle.
+            let place = match self.a_son_tour(&demande).await? {
+                Tour::Venu(place) => place,
+                Tour::Arrete => {
+                    self.services.creations.refuser(&celle_ci);
+                    self.changer(|d| d.attente = None);
+                    return Err(Rate::Arretee);
+                }
+                Tour::Refusee { carte } => {
+                    self.services.creations.refuser(&celle_ci);
+                    self.changer(|d| d.attente = None);
+                    return Ok(Issue {
+                        contenu: mots::refusee(carte),
+                        refusee: true,
+                        ..Issue::default()
+                    });
+                }
+            };
             // De l'accord à sa fin : une étape du tour, dite à la page avec l'état qui suit.
             self.vivant.etape_commence(Genre::Genere, &nom);
             let effet = Effet::Creation {
@@ -697,7 +727,7 @@ impl Conduite {
                     if let Some(retour) = retour {
                         let _ = retour.send(Ok(vue.clone()));
                     }
-                    break vue;
+                    break (vue, place);
                 }
                 Err(probleme) => {
                     // Le créateur ne l'a pas lancée : rien n'a été généré.
@@ -757,6 +787,50 @@ impl Conduite {
             erreur,
             ..Issue::default()
         })
+    }
+
+    /// Le tour de cette création dans la file, attendu en le disant.
+    async fn a_son_tour(&mut self, demande: &Value) -> Result<Tour, Rate> {
+        let creations = self.services.creations.clone();
+        let Some(place) = creations
+            .prendre_place(demande, &self.vivant.conversation, &self.projet)
+            .await
+        else {
+            return Ok(Tour::Venu(None));
+        };
+        if !place.a_son_tour().await {
+            place.dire().await;
+            let annulation = self.vivant.annulation.clone();
+            self.vivant.etape_commence(
+                Genre::Attend,
+                &moodix_core::textes::texte(Code::BoucleAttendCreation, &[]),
+            );
+            self.ecrire(EtatTour::Attente, None, false).await.map_err(Rate::Echec)?;
+            while !place.a_son_tour().await {
+                tokio::select! {
+                    () = tokio::time::sleep(PAS) => {}
+                    () = annulation.annulee() => {
+                        self.vivant.etape_finie(None);
+                        return Ok(Tour::Arrete);
+                    }
+                    Some(reponse) = self.reponses.recv() => {
+                        // Refusée pendant qu'elle attend ; « Générer » une seconde fois ne change rien.
+                        let Reponse::Decision(decidee) = reponse else { continue };
+                        let celle_ci = decidee.proposition == texte(demande, "requestId");
+                        if let (true, Decision::Refuser { carte }) = (celle_ci, &decidee.decision) {
+                            let carte = *carte;
+                            let _ = decidee.retour.send(Ok(json!({"denied": true})));
+                            self.vivant.etape_finie(None);
+                            return Ok(Tour::Refusee { carte });
+                        }
+                        let _ = decidee.retour.send(Err(Probleme::new(Code::BoucleTourSansAttente)));
+                    }
+                }
+            }
+            self.vivant.etape_finie(None);
+        }
+        place.dire().await;
+        Ok(Tour::Venu(Some(place)))
     }
 
     /// L'accord qui était attendu est donné, refusé ou n'est plus attendu : cette attente est une étape finie.

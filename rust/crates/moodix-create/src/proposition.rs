@@ -54,7 +54,43 @@ pub enum Vie {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Maquette {
     Demandee,
-    Guidee(String),
+    Guidee(Guide),
+}
+
+/// La petite vidéo grise qui guide un clip, et le mouvement de caméra qu'elle joue (tel que la page l'a réglé).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Guide {
+    pub chemin: String,
+    pub camera: Option<Value>,
+}
+
+/// Un guide sert à un clip de sa taille et de sa longueur, à l'image près.
+pub fn meme_taille(avant: Option<&Value>, apres: &Map<String, Value>) -> bool {
+    ["width", "height", "frames"].iter().all(|cle| {
+        moodix_agent::valeur::entier(avant.and_then(|a| a.get(*cle))) == moodix_agent::valeur::entier(apres.get(*cle))
+    })
+}
+
+/// Où le guide d'une prise est gardé, à côté de la fiche du moteur : il part avec elle (`moodix_store::effacement`).
+pub fn guide_garde(donnees: &std::path::Path, nom_de_sortie: &str) -> std::path::PathBuf {
+    donnees
+        .join("output-manifests")
+        .join(format!("{nom_de_sortie}{}", moodix_store::effacement::FIN_DU_GUIDE))
+}
+
+/// Le guide avec lequel une prise a été faite, quand il est encore là : « Refaire » s'en sert de nouveau.
+pub fn guide_de_la_prise(donnees: &std::path::Path, fiche: &Map<String, Value>) -> Option<Guide> {
+    let parametres = fiche.get("parameters")?;
+    let nom = parametres.get("guide")?.as_str()?;
+    let sur = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
+    if nom.is_empty() || !nom.chars().all(sur) {
+        return None;
+    }
+    let chemin = guide_garde(donnees, nom);
+    chemin.is_file().then(|| Guide {
+        chemin: chemin.to_string_lossy().into_owned(),
+        camera: parametres.get("guide_camera").filter(|c| c.is_object()).cloned(),
+    })
 }
 
 /// Un clip filmé de nouveau sous un autre angle (« Changer d'angle ») : la caméra choisie, le prompt de son clip (ce
@@ -498,6 +534,9 @@ pub fn vue(proposition: &mut Proposition, monde: &dyn Monde, familles: &Familles
     }
     if proposition.maquette.is_some() {
         vue.insert("maquette".into(), json!(true));
+        if matches!(proposition.maquette, Some(Maquette::Guidee(_))) {
+            vue.insert("guide".into(), json!(true));
+        }
     }
     vue.insert("approvalToken".into(), json!(proposition.jeton));
     let duree = match proposition.vie {

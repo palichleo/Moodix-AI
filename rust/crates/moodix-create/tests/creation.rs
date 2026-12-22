@@ -923,6 +923,95 @@ async fn arreter_une_image_arrete_sa_serie() {
     );
 }
 
+/// Une vidéo guidée par la maquette garde son guide et sa caméra : « Refaire » repart du même mouvement, avec une autre
+/// graine. Son guide parti, elle dit où la refaire.
+#[tokio::test]
+async fn refaire_une_video_guidee_garde_sa_camera() {
+    let dossier = moodix_essais::dossier().unwrap();
+    let banc = banc_dans(dossier.path());
+    let piece = format!("original-{}.png", "ab".repeat(32));
+    let conversation = dossier.path().join("donnees/history").join(CONVERSATION);
+    std::fs::create_dir_all(&conversation).unwrap();
+    std::fs::write(conversation.join(&piece), commun::PNG).unwrap();
+    let copie = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==";
+    let proposee = banc
+        .createur
+        .proposer(
+            &[appel(
+                "create_video",
+                json!({ "prompt": "Une rue", "workflow": workflow_de("ltx25"), "start_image": { "image": 0 },
+                    "maquette": true, "seed": 7 }),
+            )],
+            Contexte {
+                messages: vec![json!({ "role": "user", "content": [
+                    { "type": "image_url", "image_url": { "url": copie }, "file": piece },
+                ] })],
+                ..a_la_main()
+            },
+        )
+        .await
+        .unwrap();
+    assert!(proposee.get("guide").is_none(), "la page doit encore le dessiner");
+    let id = proposee["requestId"].as_str().unwrap();
+    let parametres = &proposee["plan"]["parameters"];
+    let lu = |cle: &str| u32::try_from(parametres[cle].as_u64().unwrap()).unwrap();
+    let guide = dossier.path().join("dessine.mp4");
+    std::fs::write(&guide, b"le guide").unwrap();
+    let camera = json!({ "yaw": 45, "zoom": 1 });
+    banc.createur
+        .donner_le_guide(
+            id,
+            &guide,
+            lu("width"),
+            lu("height"),
+            lu("frames"),
+            Some(camera.clone()),
+        )
+        .unwrap();
+    banc.createur.accepter(accepter(&proposee, "")).await.unwrap();
+    let fini = attendre(&banc).await;
+    assert_eq!(fini["state"], "done", "{fini}");
+    let prise = fini["record"]["id"].as_str().unwrap().to_string();
+    let fiche = Value::Object(prises_de(&banc).await[0].clone());
+    assert_eq!(fiche["parameters"]["guide_camera"], camera);
+
+    // Le guide dessiné parti (il ne vit que quelques heures) : celui gardé avec la prise sert.
+    std::fs::remove_file(&guide).unwrap();
+    let refaite = banc.createur.refaire(CONVERSATION, &prise, 0).await.unwrap();
+    assert_eq!((&refaite["maquette"], &refaite["guide"]), (&json!(true), &json!(true)));
+    // Une autre longueur ne va plus avec ce guide : dit, jamais une vidéo qui oublie sa caméra.
+    let refus = banc
+        .createur
+        .reviser(
+            &json!({ "requestId": refaite["requestId"], "approvalToken": refaite["approvalToken"],
+            "edits": { "width": lu("width") + 64 } }),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(refus.code, moodix_core::Code::RefaireMaquette);
+    banc.createur.accepter(accepter(&refaite, "")).await.unwrap();
+    let fini = attendre(&banc).await;
+    assert_eq!(fini["state"], "done", "{fini}");
+    let recus = banc.moteur.recus();
+    assert_eq!(recus.len(), 2);
+    let guide_de = |travail: &Value| {
+        travail["references"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["role"] == "reference_video")
+            .map(|r| std::path::PathBuf::from(r["path"].as_str().unwrap()))
+            .expect("guidée")
+    };
+    assert_eq!(std::fs::read(guide_de(&recus[1])).unwrap(), b"le guide");
+    assert_ne!(recus[0]["parameters"]["seed"], recus[1]["parameters"]["seed"]);
+
+    // Plus de guide du tout : dit dès « Refaire ».
+    std::fs::remove_file(guide_de(&recus[1])).unwrap();
+    let refus = banc.createur.refaire(CONVERSATION, &prise, 0).await.unwrap_err();
+    assert_eq!(refus.code, moodix_core::Code::RefaireMaquette);
+}
+
 #[tokio::test]
 async fn refaire_une_prise_partie_d_une_image_jointe_reprend_son_original() {
     let dossier = moodix_essais::dossier().unwrap();

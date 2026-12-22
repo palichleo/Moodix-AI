@@ -489,6 +489,8 @@ pub async fn au_lancement(etat: &Etat, monde: &MondeServeur) {
         }
         Err(probleme) => tracing::warn!("reprise des créations : {probleme}"),
     }
+    // La file d'abord : une création coupée repart, sa trace d'avant n'a rien à dire.
+    super::file::pompe::au_lancement(etat).await;
     super::traces::au_lancement(etat).await;
 }
 

@@ -532,6 +532,39 @@ async fn les_sons_importes_que_nomment_les_bobines() {
     );
 }
 
+#[tokio::test]
+async fn le_serveur_change_une_bobine_sans_perdre_ce_que_la_page_y_ecrit() {
+    let (_dossier, base) = ouvrir();
+    let lue = enregistrer(&base, P, &film(), false).await.unwrap();
+    let revision = lue["updatedAt"].as_str().unwrap().to_string();
+    let bobine = lue["id"].as_str().unwrap().to_string();
+    // Le serveur y écrit (une prise faite), pendant que la page tient celle d'avant.
+    let ecrite = changer(&base, P, &bobine, |b| Some(change(b, "sounds", json!([]))))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        ecrite["updatedAt"].as_str().unwrap() > revision.as_str(),
+        "sa révision avance toujours"
+    );
+    // La page enregistre la sienne : refusée, elle relit d'abord ; relue, elle passe.
+    let refus = enregistrer_depuis(&base, P, &change(&lue, "name", json!("Aube")), false, Some(&revision))
+        .await
+        .unwrap_err();
+    assert_eq!((refus.code, refus.statut), (Code::BobineChangeeDepuis, 409));
+    let relue = ecrite["updatedAt"].as_str().unwrap().to_string();
+    let gardee = enregistrer_depuis(&base, P, &change(&ecrite, "name", json!("Aube")), false, Some(&relue))
+        .await
+        .unwrap();
+    assert_eq!(gardee["name"], "Aube");
+    // Rien à y faire : rien n'est écrit. Partie à la corbeille : dit.
+    assert_eq!(changer(&base, P, &bobine, |_| None).await.unwrap(), None);
+    assert_eq!(lire(&base, P, &bobine).await.unwrap()["updatedAt"], gardee["updatedAt"]);
+    retirer(&base, P, &bobine).await.unwrap();
+    let partie = changer(&base, P, &bobine, |b| Some(b.clone())).await.unwrap_err();
+    assert_eq!(partie.code, Code::BobineNExistePlus);
+}
+
 #[test]
 fn le_nom_d_une_bobine_illisible_aussi_loin_que_son_texte_le_dit() {
     assert_eq!(

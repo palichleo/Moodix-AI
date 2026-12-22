@@ -1,6 +1,8 @@
 //! Un film demandé dans le Chat passe à la Bobine (lib/film-tool.mjs) : l'outil `make_film`, ce qu'un clip peut
 //! durer ici, et la demande de prises de la bobine que l'application fait elle-même pour le modèle local.
 
+pub mod plans;
+
 use serde_json::{Value, json};
 
 use crate::catalogue::Clips;

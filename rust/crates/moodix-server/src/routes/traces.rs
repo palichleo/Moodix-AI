@@ -22,6 +22,13 @@ pub struct Depart {
     cloud: Option<Value>,
 }
 
+impl Depart {
+    /// Celle d'une création de la file, toujours de cet ordinateur.
+    pub(super) fn de_la_file(lieu: Lieu) -> Depart {
+        Depart { lieu, cloud: None }
+    }
+}
+
 /// La trace demandée avec une création (`studio`, `bobine`), rien sinon.
 pub fn preparer(etat: &Etat, demandee: Option<&Value>, requete: &str) -> Result<Option<Depart>, Probleme> {
     let Some(lieu) = demandee else {
@@ -148,7 +155,7 @@ async fn historique_garde(etat: &Etat) -> Result<bool, Probleme> {
 }
 
 /// L'état de cette création, sur cet ordinateur ou dans le cloud.
-fn travail_de(etat: &Etat, id: &str) -> Option<Value> {
+pub(super) fn travail_de(etat: &Etat, id: &str) -> Option<Value> {
     [etat.createur.etat_dit(false), etat.distant.travail()]
         .into_iter()
         .flatten()

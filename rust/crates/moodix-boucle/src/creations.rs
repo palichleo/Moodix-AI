@@ -5,6 +5,7 @@ use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
 use serde_json::Value;
 
+use crate::film::{AEcrire, Ecrit};
 use moodix_core::{Code, Probleme};
 
 /// Ce qu'une demande au créateur sait en plus de son appel (`runtime.request`).
@@ -41,6 +42,14 @@ pub struct Reglages {
     pub tout_autoriser: bool,
     /// Les outils permis dans un message (`maxIterations`).
     pub tours_max: i64,
+}
+
+/// La place d'une création dans la file, rendue quand elle est lâchée.
+pub trait PlaceEnFile: Send + Sync {
+    /// Rien d'autre ne se crée et rien de demandé avant elle n'attend : elle peut partir.
+    fn a_son_tour(&self) -> BoxFuture<'_, bool>;
+    /// Les pages relisent la file.
+    fn dire(&self) -> BoxFuture<'_, ()>;
 }
 
 /// Les créations du serveur.
@@ -103,6 +112,19 @@ pub trait Creations: Send + Sync {
         conversation: &'a str,
         projet: &'a str,
     ) -> BoxFuture<'a, Result<Value, Probleme>>;
+    /// Prend sa place dans la file pour cette proposition ; rien pour une création qui n'y va pas (cloud).
+    fn prendre_place<'a>(
+        &'a self,
+        _demande: &'a Value,
+        _conversation: &'a str,
+        _projet: &'a str,
+    ) -> BoxFuture<'a, Option<Box<dyn PlaceEnFile>>> {
+        async { None }.boxed()
+    }
+    /// Écrit un film dans une bobine neuve, plan par plan.
+    fn ecrire_le_film(&self, _film: AEcrire) -> BoxFuture<'_, Result<Ecrit, Probleme>> {
+        async { Err(Probleme::new(Code::GenerationLocaleDesactivee)) }.boxed()
+    }
 }
 
 /// Sans créations (les essais qui n'en font pas) : chaque demande est refusée comme la création désactivée.

@@ -1,0 +1,95 @@
+use serde_json::json;
+
+use super::*;
+use crate::Base;
+
+const BOBINE: &str = "aaaaaaaa-2222-4333-8444-555555555555";
+
+fn base() -> (Base, tempfile::TempDir) {
+    let dossier = tempfile::tempdir().unwrap();
+    (Base::ouvrir(&dossier.path().join("moodix.sqlite")).unwrap(), dossier)
+}
+
+fn une(id: &str, plan: Option<&str>) -> Ligne {
+    Ligne {
+        id: id.into(),
+        conversation: "c".into(),
+        projet: "inbox".into(),
+        lieu: if plan.is_some() { Lieu::Bobine } else { Lieu::Studio },
+        etat: EtatDeLigne::Attend,
+        media: "video".into(),
+        modele: "LTX 2.5".into(),
+        prompt: "Un phare".into(),
+        demande: json!({ "name": "create_video" }),
+        plan: plan.map(|p| (BOBINE.into(), p.into())),
+        appel: None,
+        essais: 0,
+        erreur: None,
+        cree_le: "2026-12-22T10:00:00.000Z".into(),
+    }
+}
+
+fn ids(connexion: &Connection) -> Vec<(String, &'static str)> {
+    toutes(connexion)
+        .unwrap()
+        .into_iter()
+        .map(|l| (l.id, l.etat.nom()))
+        .collect()
+}
+
+#[test]
+fn une_seule_part_a_la_fois_et_jamais_deux_fois() {
+    let (base, _dossier) = base();
+    let mut c = base.tenir();
+    ajouter(&mut c, vec![une("a", None), une("b", None)]).unwrap();
+    assert!(partir(&c, "a", "appel-a", None).unwrap());
+    assert!(!partir(&c, "a", "encore", None).unwrap());
+    assert!(!partir(&c, "b", "appel-b", None).unwrap());
+    let partie = &toutes(&c).unwrap()[0];
+    assert_eq!((partie.appel.as_deref(), partie.essais), (Some("appel-a"), 1));
+    // Celle qui se crée ne se retire pas, et reste quand la file se vide.
+    assert!(!retirer(&c, "a").unwrap());
+    vider(&c).unwrap();
+    assert_eq!(ids(&c), [("a".to_string(), "encours")]);
+    finir(&c, "a").unwrap();
+    assert!(ids(&c).is_empty());
+}
+
+#[test]
+fn en_pause_rien_ne_part() {
+    let (base, _dossier) = base();
+    let mut c = base.tenir();
+    ajouter(&mut c, vec![une("a", None)]).unwrap();
+    mettre_en_pause(&c, true).unwrap();
+    assert!(en_pause(&c).unwrap() && !partir(&c, "a", "x", None).unwrap());
+    mettre_en_pause(&c, false).unwrap();
+    assert!(!en_pause(&c).unwrap() && partir(&c, "a", "x", None).unwrap());
+}
+
+#[test]
+fn vingt_places_et_un_film_n_en_prend_qu_une() {
+    let (base, _dossier) = base();
+    let mut c = base.tenir();
+    let film: Vec<Ligne> = (0..30).map(|n| une(&format!("f{n}"), Some(&format!("p{n}")))).collect();
+    assert_eq!(ajouter(&mut c, film.clone()).unwrap().len(), 30);
+    // Le même film encore : ses plans y sont déjà.
+    assert!(ajouter(&mut c, film).unwrap().is_empty());
+    for n in 1..PLACES {
+        ajouter(&mut c, vec![une(&format!("s{n}"), None)]).unwrap();
+    }
+    let refus = ajouter(&mut c, vec![une("trop", None)]).unwrap_err();
+    assert_eq!(refus.code, Code::FilePleine);
+    assert_eq!(toutes(&c).unwrap().len(), 30 + PLACES - 1);
+}
+
+#[test]
+fn un_echec_reste_dit_puis_se_relance_au_bout() {
+    let (base, _dossier) = base();
+    let mut c = base.tenir();
+    ajouter(&mut c, vec![une("a", None), une("b", None)]).unwrap();
+    partir(&c, "a", "x", None).unwrap();
+    echouer(&c, "a", "La mémoire a manqué.").unwrap();
+    assert_eq!(toutes(&c).unwrap()[0].erreur.as_deref(), Some("La mémoire a manqué."));
+    assert!(relancer(&c, "a").unwrap() && !relancer(&c, "b").unwrap());
+    assert_eq!(ids(&c), [("b".to_string(), "attend"), ("a".to_string(), "attend")]);
+}

@@ -22,7 +22,7 @@ use moodix_agent::passages::demande::{Demander, EtatModele as EtatDuPassage, Rep
 use moodix_boucle::conduite::creation::Decision;
 use moodix_boucle::conduite::{Boucle, ModeleActuel, Modeles, Nouveau, Reponse, Services, Verdict};
 use moodix_boucle::contexte::{self, CatalogueDuChat, VueDuModele};
-use moodix_boucle::creations::{Accord, Contexte as ContexteDeCreation, Creations, Reglages};
+use moodix_boucle::creations::{Accord, Contexte as ContexteDeCreation, Creations, PlaceEnFile, Reglages};
 use moodix_boucle::local::ModeleLocal;
 use moodix_boucle::passage::{self, Relais};
 use moodix_boucle::tour::DemandeDuTour;
@@ -221,19 +221,37 @@ impl Creations for CreationsDuServeur {
 
     fn modeles_video(&self) -> BoxFuture<'_, Value> {
         async move {
-            let Ok(etat) = self.etat() else {
-                return Value::Array(Vec::new());
-            };
-            let workflows = crate::routes::catalogue::liste_actuelle(&etat)
-                .await
-                .unwrap_or_default();
-            let catalogue = moodix_agent::catalogue::Catalogue {
-                workflows: &workflows,
-                familles: &etat.catalogue.familles,
-            };
-            json!(catalogue.modeles_video(false))
+            match self.etat() {
+                Ok(etat) => Value::Array(crate::routes::catalogue::modeles_video(&etat).await),
+                Err(_) => Value::Array(Vec::new()),
+            }
         }
         .boxed()
+    }
+
+    fn prendre_place<'a>(
+        &'a self,
+        demande: &'a Value,
+        conversation: &'a str,
+        projet: &'a str,
+    ) -> BoxFuture<'a, Option<Box<dyn PlaceEnFile>>> {
+        async move {
+            let etat = self.etat().ok()?;
+            let proposition = demande.get("requestId").and_then(Value::as_str).unwrap_or_default();
+            if etat.distant.proposition(proposition).is_some() {
+                return None;
+            }
+            let place = crate::routes::file::billets::prendre(&etat, demande, conversation, projet).await;
+            Some(Box::new(place) as Box<dyn PlaceEnFile>)
+        }
+        .boxed()
+    }
+
+    fn ecrire_le_film(
+        &self,
+        film: moodix_boucle::film::AEcrire,
+    ) -> BoxFuture<'_, Result<moodix_boucle::film::Ecrit, Probleme>> {
+        async move { crate::routes::film::ecrire(&self.etat()?, film).await }.boxed()
     }
 
     fn prises_de_l_appel<'a>(&'a self, conversation: &'a str, appel: &'a str) -> BoxFuture<'a, Vec<Value>> {
@@ -630,6 +648,7 @@ async fn commencer(State(etat): State<Etat>, requete: Request) -> Resultat {
             screen: entree.get("screen").filter(|v| !v.is_null()).cloned(),
             looked_before: entree.get("lookedBefore").filter(|v| !v.is_null()).cloned(),
             in_studio: entree.get("inStudio") == Some(&Value::Bool(true)),
+            film: entree.get("film") == Some(&Value::Bool(true)),
             thinking: moodix_agent::reflexion::Reflexion::lue(entree.get("thinking")),
             studio: entree
                 .get("studio")
@@ -1058,7 +1077,11 @@ async fn nommer(State(etat): State<Etat>, requete: Request) -> Resultat {
 }
 
 /// Les créations du projet, la plus récente d'abord (`projectRuns`), celle de la conversation ouverte comprise.
-async fn creations_du_projet(etat: &Etat, projet: &str, ouverte: Option<String>) -> Result<Vec<Value>, Probleme> {
+pub(crate) async fn creations_du_projet(
+    etat: &Etat,
+    projet: &str,
+    ouverte: Option<String>,
+) -> Result<Vec<Value>, Probleme> {
     let historique = reglages::lire(&etat.base, Cle::Preferences)
         .await?
         .and_then(|p| p.get("saveHistory").cloned())
@@ -1097,6 +1120,15 @@ async fn creations_du_projet(etat: &Etat, projet: &str, ouverte: Option<String>)
         .await
 }
 
+/// Les personnages et les lieux de la Distribution d'un projet.
+pub(crate) async fn membres_du_projet(etat: &Etat, projet: &str) -> Vec<Value> {
+    moodix_store::distribution::lire(&etat.base, projet)
+        .await
+        .ok()
+        .and_then(|d| d.get("members").and_then(Value::as_array).cloned())
+        .unwrap_or_default()
+}
+
 /// `/api/montages/arrange` : le plan d'une demande écrite dans la Bobine (« invente la suite »), demandé au modèle de
 /// chat à part ; rien n'est créé ni posé ici (la page pose le plan).
 async fn arranger(State(etat): State<Etat>, requete: Request) -> Resultat {
@@ -1128,11 +1160,7 @@ async fn arranger(State(etat): State<Etat>, requete: Request) -> Resultat {
     )?);
     let ouverte = entree.get("conversationId").and_then(Value::as_str).map(str::to_string);
     let prises = creations_du_projet(&etat, &projet, ouverte).await?;
-    let distribution = moodix_store::distribution::lire(&etat.base, &projet)
-        .await
-        .ok()
-        .and_then(|d| d.get("members").and_then(Value::as_array).cloned())
-        .unwrap_or_default();
+    let distribution = membres_du_projet(&etat, &projet).await;
     let consignes = reglages::lire(&etat.base, Cle::Consignes)
         .await?
         .and_then(|c| c.as_str().map(str::to_string))

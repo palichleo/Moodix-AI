@@ -31,6 +31,7 @@ pub mod couverture;
 pub mod effacement;
 pub mod en_cours;
 pub mod etapes;
+pub mod file_creations;
 pub mod journal;
 pub mod medias;
 pub mod messages;

@@ -249,6 +249,14 @@ impl Monde for MondeFaux {
         Box::pin(async { self.offre.clone() })
     }
 
+    fn lora_de_la_maquette(&self) -> Futur<'_, Result<PathBuf, Probleme>> {
+        Box::pin(async { Ok(self.loras.join("layout")) })
+    }
+
+    fn etat_de_la_maquette(&self) -> Futur<'_, Option<Map<String, Value>>> {
+        Box::pin(async { Some(Map::new()) })
+    }
+
     fn dossiers_lora(&self) -> Vec<PathBuf> {
         vec![self.loras.clone()]
     }

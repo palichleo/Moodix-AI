@@ -425,6 +425,213 @@ else {
     verifier('… et se fait une fois la carte rendue', reprise.etat === 'fini', reprise.etat);
     await seules(false);
   }
+  // 32-37. La file au serveur : une création à la fois, page fermée ; en pause, retirée, ratée ; le serveur tué ne perd
+  // rien, ne refait rien, n'en lance pas deux ; une création du Chat y a sa place.
+  const file = async () => (await api.lire('/api/file')).corps ?? {};
+  const etats = async () => ((await file()).elements ?? []).map(e => e.etat).join();
+  const enFile = (conversation, prompt) =>
+    api.lire('/api/file', { name: 'create_image', arguments: { prompt: prompt + ', ' + DETAILS }, conversationId: conversation, project: 'inbox' });
+  const fileFinie = async (delai = 90000) => {
+    for (const fin = Date.now() + delai; Date.now() < fin; await pause(200)) if (!/attend|encours/.test(await etats())) return true;
+    return false;
+  };
+  const seCree = async () => {
+    for (let essai = 0; essai < 200 && (await api.lire('/api/tools/job')).corps?.state !== 'generating'; essai++) await pause(200);
+    await pause(1200);
+  };
+  const tuer = async () => {
+    await serveur.tuer();
+    serveur = await relancer(dossiers);
+    api = client(serveur);
+  };
+  const demandees = async mot => {
+    let nombre = 0;
+    for (const nom of await readdir(join(dossiers.journal, 'python')).catch(() => [])) {
+      const { method, params } = JSON.parse(await readFile(join(dossiers.journal, 'python', nom), 'utf8'));
+      if (method === 'generate' && String(params?.parameters?.prompt ?? '').includes(mot)) nombre++;
+    }
+    return nombre;
+  };
+  {
+    const [un, deux, trois] = [numero(20), numero(21), numero(22)];
+    const ajoutee = await enFile(un, 'LENT-JUGE A green lantern');
+    await enFile(deux, 'A yellow lantern');
+    const { corps: derniere } = await enFile(trois, 'A purple lantern');
+    await seCree();
+    const pendant = await etats();
+    await api.lire('/api/file/retirer', { id: derniere?.element?.id });
+    const apres = await etats();
+    verifier('la file : la première se crée, les autres attendent, une se retire', ajoutee.statut === 202 && pendant === 'encours,attend,attend' && apres === 'encours,attend', `${ajoutee.statut} ${pendant} → ${apres}`);
+    const vide = await fileFinie();
+    verifier('… page fermée, elles se font l’une après l’autre, une fois', vide && (await prises(un)) === 1 && (await prises(deux)) === 1 && (await demandees('lantern')) === 2, `${await etats()} ${await demandees('lantern')}`);
+    verifier('… chacune écrite dans sa conversation', (await resultat(un)).status === 'success' && (await resultat(deux)).status === 'success' && (await api.lire(`/api/history/${trois}`)).statut === 404);
+  }
+  {
+    const [un, deux] = [numero(23), numero(24)];
+    await api.lire('/api/file/pause', { pause: true });
+    await enFile(un, 'A copper kettle');
+    await enFile(deux, 'A silver kettle');
+    await pause(2500);
+    const avant = await etats();
+    await tuer();
+    await pause(2500);
+    const relancee = await file();
+    verifier('la file en pause ne part pas, et le reste après un arrêt brutal', avant === 'attend,attend' && relancee.pause === true && (await etats()) === 'attend,attend' && (await demandees('kettle')) === 0, `${avant} ${relancee.pause}`);
+    await api.lire('/api/file/pause', { pause: false });
+    const vide = await fileFinie();
+    verifier('… reprise, elle se fait, le moteur juste relancé', vide && (await prises(un)) === 1 && (await prises(deux)) === 1, await etats());
+  }
+  {
+    const [un, deux] = [numero(25), numero(26)];
+    await enFile(un, 'LENT-JUGE A stone bridge');
+    await enFile(deux, 'A wooden bridge');
+    await seCree();
+    await tuer();
+    const vide = await fileFinie();
+    verifier('serveur tué pendant une création de la file : elle repart seule, une prise chacune', vide && (await prises(un)) === 1 && (await prises(deux)) === 1 && (await etats()) === '', `${await prises(un)} ${await prises(deux)} « ${await etats()} »`);
+    verifier('… sans ligne « ratée » dans sa conversation', (await resultat(un)).status === 'success' && !(await api.lire(`/api/history/${un}`)).corps?.echec, (await resultat(un)).status);
+  }
+  {
+    const un = numero(27);
+    await enFile(un, 'APRES-FICHIER-JUGE A glass tower');
+    await seCree();
+    await pause(1500);
+    await tuer();
+    await pause(4000);
+    verifier('serveur tué juste après le fichier : la prise est là, rien n’est refait', (await prises(un)) === 1 && (await demandees('glass tower')) === 1 && (await etats()) === '', `${await prises(un)} ${await demandees('glass tower')} « ${await etats()} »`);
+  }
+  {
+    const un = numero(28);
+    await enFile(un, 'LENT-JUGE A paper boat');
+    await seCree();
+    await tuer();
+    await seCree();
+    await tuer();
+    await pause(4000);
+    const [ligne] = (await file()).elements ?? [];
+    verifier('coupée deux fois : elle n’est pas relancée sans fin, la file le dit', ligne?.etat === 'echec' && Boolean(ligne.erreur) && (await demandees('paper boat')) === 2, `${ligne?.etat} ${await demandees('paper boat')} ${ligne?.erreur}`);
+    await api.lire('/api/file/relancer', { id: ligne?.id });
+    const vide = await fileFinie();
+    verifier('… relancée à la main, elle se fait', vide && (await prises(un)) === 1 && (await etats()) === '', await etats());
+  }
+  {
+    const [ratee, bonne] = [numero(29), numero(30)];
+    await enFile(ratee, 'ÉCHEC-JUGE A clay pot');
+    await enFile(bonne, 'A tin pot');
+    await fileFinie();
+    const [ligne] = (await file()).elements ?? [];
+    verifier('une création ratée reste avec sa raison, la suivante se fait', ligne?.etat === 'echec' && Boolean(ligne.erreur) && (await prises(bonne)) === 1, `${ligne?.etat} ${ligne?.erreur}`);
+    await api.lire('/api/file/retirer', { id: ligne?.id });
+  }
+  {
+    const [duStudio, duChat] = [numero(31), numero(32)];
+    const { corps: tour } = await api.tour(duChat, 'Une image. ' + image('A leather chair'));
+    const { attente } = await api.attendre(tour.id, ['attente', 'fini', 'echec']);
+    await enFile(duStudio, 'LENT-JUGE A velvet chair');
+    await seCree();
+    // Acceptée pendant que l'autre se crée : elle attend son tour, sa réponse vient à son départ.
+    const acceptee = api.lire(`/api/tours/${tour.id}/reponse`, { decision: 'execute', requestId: attente.requestId, approvalToken: attente.approvalToken, permission: 'once' });
+    let vue = '';
+    for (let essai = 0; essai < 40 && !vue.includes('chat'); essai++, await pause(100)) vue = ((await file()).elements ?? []).map(e => `${e.origine}:${e.etat}`).join();
+    await acceptee;
+    const fin = await api.attendre(tour.id, ['fini', 'echec', 'interrompu'], 90000);
+    await fileFinie();
+    verifier('une création du Chat attend son tour dans la même file', vue === 'studio:encours,chat:attend', vue);
+    verifier('… puis se fait, une fois chacune', fin.etat === 'fini' && (await resultat(duChat)).status === 'success' && (await prises(duStudio)) === 1 && (await prises(duChat)) === 1 && (await etats()) === '', `${fin.etat} ${await prises(duStudio)} ${await prises(duChat)}`);
+  }
+  {
+    const [duStudio, duChat] = [numero(35), numero(36)];
+    const { corps: tour } = await api.tour(duChat, 'Une image. ' + image('A paper chair'));
+    const { attente } = await api.attendre(tour.id, ['attente', 'fini', 'echec']);
+    await enFile(duStudio, 'LENT-JUGE An iron chair');
+    await seCree();
+    const acceptee = api.lire(`/api/tours/${tour.id}/reponse`, { decision: 'execute', requestId: attente.requestId, approvalToken: attente.approvalToken, permission: 'once' });
+    let vue = '';
+    for (let essai = 0; essai < 40 && !vue.includes('chat'); essai++, await pause(100)) vue = ((await file()).elements ?? []).map(e => `${e.origine}:${e.etat}`).join();
+    const refus = await api.lire(`/api/tours/${tour.id}/reponse`, { decision: 'deny', requestId: attente.requestId });
+    await acceptee;
+    const fin = await api.attendre(tour.id, ['fini', 'echec', 'interrompu'], 90000);
+    await fileFinie();
+    verifier('une création du Chat refusée pendant qu’elle attend son tour : rien n’est créé, l’autre finit', vue.includes('chat:attend') && refus.corps?.denied === true && fin.etat === 'fini' && (await prises(duChat)) === 0 && (await prises(duStudio)) === 1 && (await etats()) === '', `${vue} ${JSON.stringify(refus.corps)} ${fin.etat} ${await prises(duChat)} ${await prises(duStudio)}`);
+  }
+  // 38-43. Un film écrit par le serveur (`film: true`) : ses plans se posent un à un dans une bobine ; coupé, mal écrit,
+  // le serveur tué : ceux déjà écrits restent, et c'est dit ; ses créations partent dans la file en une seule demande.
+  {
+    const filmer = (conversation, plans, mot, fin) =>
+      api.lire('/api/tours', { conversationId: conversation, project: 'inbox', film: true, message: { role: 'user', content: `Un film. {{appel:make_film:${JSON.stringify({ request: `Un film de trente secondes FILM-JUGE:${plans}:${mot}:${fin} dans une rue.` })}}}` } });
+    const FINS = ['fini', 'echec', 'interrompu'];
+    const bobine = async conversation => {
+      // Ses créations ajoutent leurs lignes après lui.
+      const { corps } = await api.lire(`/api/history/${conversation}`);
+      const garde = (corps?.messages ?? []).find(m => m.role === 'tool' && m.content.includes('film_sent'));
+      const { bobine: ou } = JSON.parse(garde?.content ?? '{}');
+      return ou ? (await api.lire(`/api/montages/${ou.project}/${ou.id}`)).corps : null;
+    };
+    const plans = lue => (lue?.plans ?? lue?.bobine?.plans ?? []);
+    const nombreDeBobines = async () => {
+      const { corps } = await api.lire('/api/montages/inbox');
+      return (Array.isArray(corps) ? corps : (corps?.montages ?? corps?.bobines ?? [])).length;
+    };
+    const entier = numero(40);
+    const { corps: tour } = await filmer(entier, 4, 'TOUT', 'entier');
+    let vus = 0;
+    for (let essai = 0; essai < 200 && !vus; essai++, await pause(50)) vus = plans(await bobine(entier)).length;
+    const encore = (await api.lire(`/api/tours/${tour.id}`)).corps?.etat;
+    const fin = await api.attendre(tour.id, FINS, 60000);
+    const dit = await resultat(entier);
+    verifier('un film : ses plans arrivent dans la bobine pendant qu’il s’écrit', vus > 0 && vus < 4 && !FINS.includes(encore), `${vus} plans, tour ${encore}`);
+    verifier('… écrit en entier, la conversation dit où il est', fin.etat === 'fini' && dit.status === 'film_sent' && !dit.erreur && plans(await bobine(entier)).length === 4, `${fin.etat} ${fin.fin?.erreur ?? ''} ${JSON.stringify(dit).slice(0, 160)}`);
+    await pause(1500);
+    verifier('… « Demander » : aucune création n’est partie', (await etats()) === '' && (await demandees('TOUT')) === 0, await etats());
+    const ou = dit.bobine ?? {};
+    const parti = await api.lire('/api/file/film', { projet: ou.project, id: ou.id, conversationId: entier });
+    const enTout = (parti.corps?.elements ?? []).length;
+    await seCree();
+    await tuer();
+    const deux = await api.lire('/api/file/film', { projet: ou.project, id: ou.id, conversationId: entier });
+    const doublons = (deux.corps?.elements ?? []).length;
+    const vide = await fileFinie(180000);
+    const faits = plans(await bobine(entier));
+    verifier('… un seul accord met tout le film en file', parti.statut === 200 && enTout === 4, `${parti.statut} ${enTout} ${JSON.stringify(parti.corps).slice(0, 120)}`);
+    verifier('… le serveur tué au milieu, redemandé : rien en double', doublons <= 4 && vide && (await prises(entier)) === 4, `${doublons} ${await prises(entier)} ${await etats()}`);
+    verifier('… chaque prise à sa place dans la bobine', faits.length === 4 && faits.every(plan => plan.source && !plan.todo), JSON.stringify(faits.map(plan => Boolean(plan.source))));
+
+    for (const [n, fin, quoi] of [[41, 'coupe', 'coupé au milieu d’un plan'], [42, 'casse', 'dont un plan est mal écrit']]) {
+      const conversation = numero(n);
+      const { corps: tour } = await filmer(conversation, 2, fin.toUpperCase(), fin);
+      const vue = await api.attendre(tour.id, FINS, 60000);
+      const dit = await resultat(conversation);
+      const poses = plans(await bobine(conversation));
+      verifier(`un film ${quoi} : les deux plans écrits restent, l’erreur est dite`, vue.etat === 'echec' && /arrêté en chemin/.test(JSON.stringify(vue.fin ?? '')) && poses.length === 2 && Boolean(dit.erreur), `${vue.etat} ${poses.length} ${JSON.stringify(vue.fin)?.slice(0, 160)}`);
+    }
+    {
+      const avant = await nombreDeBobines();
+      const { corps: tour } = await filmer(numero(43), 1, 'VIDE', 'vide');
+      const vue = await api.attendre(tour.id, FINS, 60000);
+      verifier('un film sans aucun plan : pas de bobine vide, l’erreur est dite', vue.etat === 'echec' && (await nombreDeBobines()) === avant && (await resultat(numero(43))).status === 'error', `${vue.etat} ${avant} → ${await nombreDeBobines()}`);
+    }
+    {
+      const conversation = numero(44);
+      const { corps: tour } = await filmer(conversation, 20, 'TUER', 'entier');
+      for (let essai = 0; essai < 200 && plans(await bobine(conversation)).length < 2; essai++) await pause(100);
+      await tuer();
+      await pause(2000);
+      const vue = (await api.lire(`/api/tours/${tour.id}`)).corps;
+      const poses = plans(await bobine(conversation)).length;
+      verifier('serveur tué pendant qu’un film s’écrit : ses plans restent, la conversation le dit', vue?.etat === 'interrompu' && poses >= 2 && poses < 20 && Boolean((await resultat(conversation)).erreur), `${vue?.etat} ${poses}`);
+    }
+    {
+      await api.lire('/api/start', {});
+      await pret();
+      await seules(true);
+      const conversation = numero(45);
+      const { corps: tour } = await filmer(conversation, 2, 'SEUL', 'entier');
+      const vue = await api.attendre(tour.id, FINS, 60000);
+      const vide = await fileFinie(120000);
+      verifier('« Tout autoriser » : le film complet se crée sans un clic', vue.etat === 'fini' && vide && (await prises(conversation)) === 2 && plans(await bobine(conversation)).filter(plan => plan.source).length === 2, `${vue.etat} ${await prises(conversation)} ${await etats()}`);
+      await seules(false);
+    }
+  }
   // 16-19. Une vidéo cloud demandée au chat (Runware, le faux service ; le modèle choisi pour les vidéos) : son prix et
   // l'accord à chaque fois, envoyée une seule fois, une ligne au registre ; refusée, sans accord, partie seule, arrêtée.
   {

@@ -331,6 +331,14 @@ impl Createur {
                 }
             }
         }
+        // Un clip guidé se refait avec son guide : la même scène, le même mouvement de caméra.
+        if let Some((fiche, _)) = &refaire
+            && moodix_agent::passages::refaire::guidee(fiche.get("parameters"))
+        {
+            let guide = proposition::guide_de_la_prise(&self.options().donnees, fiche)
+                .ok_or_else(|| Probleme::new(Code::RefaireMaquette))?;
+            maquette = Some(Maquette::Guidee(guide));
+        }
         let mut notes: Vec<String> = refaite.as_ref().map(|r| vec![r.note.clone()]).unwrap_or_default();
         let mut gardees: Vec<Value> = Vec::new();
         let mut graine_demandee: Option<Value> = None;
@@ -518,7 +526,12 @@ impl Createur {
             let Some(manque) = self.monde().etat_de_la_maquette().await else {
                 return Err(Probleme::new(Code::MaquetteIndisponible));
             };
-            for cle in ["lora", "depth"] {
+            // Le guide déjà fait n'a plus besoin du modèle de profondeur.
+            let demandes: &[&str] = match maquette {
+                Some(Maquette::Guidee(_)) => &["lora"],
+                Some(Maquette::Demandee) | None => &["lora", "depth"],
+            };
+            for &cle in demandes {
                 if let Some(raison) = manque.get(cle).and_then(Value::as_str).filter(|r| !r.is_empty()) {
                     return Err(Probleme::new(Code::MaquetteManque).avec("raison", raison));
                 }
@@ -830,6 +843,12 @@ impl Createur {
             avertissement: String::new(),
             note_tenues: String::new(),
         };
+        if matches!(proposition.maquette, Some(Maquette::Guidee(_)))
+            && let Some((fiche, _)) = &refaire
+            && !proposition::meme_taille(fiche.get("parameters"), &proposition.parametres())
+        {
+            return Err(Probleme::new(Code::RefaireMaquette));
+        }
         let auto = crate::execution::part_seule(&reglages);
         proposition.depart = if auto { Depart::Seule } else { Depart::ParClic };
         let mut vue = proposition::vue(&mut proposition, self.monde(), &familles, auto);

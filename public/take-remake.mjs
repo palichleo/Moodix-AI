@@ -13,11 +13,11 @@ export const REMAKE_SAID = {
 
 /**
  * Why the record of a take does not let it be made again, '' when it does: a take of before the engine of Moodix (or
- * whose arguments were not kept), or a clip guided by the maquette of the Studio (its guide is drawn there).
+ * whose arguments were not kept), or a clip guided by the maquette of the Studio whose guide was not kept with it.
  */
 export function remakeHeld(record) {
   const kept = record?.parameters?.replay_args;
   if (record?.provider !== 'native' || typeof kept?.workflow_id !== 'string') return REMAKE_SAID.old;
-  if (record.parameters.maquette) return REMAKE_SAID.maquette;
+  if (record.parameters.maquette && typeof record.parameters.guide !== 'string') return REMAKE_SAID.maquette;
   return '';
 }

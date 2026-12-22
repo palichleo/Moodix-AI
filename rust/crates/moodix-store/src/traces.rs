@@ -27,7 +27,7 @@ impl Lieu {
         }
     }
 
-    fn nom(self) -> &'static str {
+    pub fn nom(self) -> &'static str {
         match self {
             Lieu::Studio => "studio",
             Lieu::Bobine => "bobine",
@@ -148,6 +148,16 @@ pub fn restantes(connexion: &Connection) -> Result<Vec<Trace>, Probleme> {
         })
         .sql()?;
     lignes.collect::<rusqlite::Result<Vec<_>>>().sql()
+}
+
+/// Les traces d'un départ coupé par un arrêt de Moodix : la file refait cette création, sa ligne viendra alors.
+pub fn oublier_l_appel(connexion: &Connection, appel: &str) -> Result<(), Probleme> {
+    for trace in restantes(connexion)? {
+        if trace.id_d_appel() == appel {
+            oublier(connexion, trace.id)?;
+        }
+    }
+    Ok(())
 }
 
 /// Une trace qui n'a rien à dire (la création arrêtée) ou déjà écrite.

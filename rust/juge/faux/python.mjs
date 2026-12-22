@@ -22,7 +22,8 @@ const racine = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const configuration = args.includes('--config') ? JSON.parse(readFileSync(args[args.indexOf('--config') + 1], 'utf8')) : {};
 const journal = process.env.MOODIX_FAUX_JOURNAL ? join(process.env.MOODIX_FAUX_JOURNAL, 'python') : null;
 if (journal) mkdirSync(journal, { recursive: true });
-let recues = 0;
+// Relancé sur le même journal (un serveur tué puis relancé) : la suite des numéros, jamais un fichier écrasé.
+let recues = journal ? readdirSync(journal).length : 0;
 
 // Les familles que le vrai moteur dirait prêtes sur une machine qui a tout : celles de runner/families.
 const capacites = {};

@@ -178,7 +178,7 @@ impl Createur {
         &self.0.options
     }
 
-    pub(crate) fn ferme(&self) -> bool {
+    pub fn ferme(&self) -> bool {
         self.0.fermeture.load(Ordering::SeqCst)
     }
 

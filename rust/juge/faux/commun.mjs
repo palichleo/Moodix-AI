@@ -34,6 +34,10 @@ export function script(corps) {
   if (marque && offerts.includes(marque[2]) && resultats < Number(marque[1] ?? 1))
     return { appel: { nom: marque[2], arguments: marque[3] } };
   if (messages.at(-1)?.role === 'tool') return { texte: 'Résultat lu : ' + String(messages.at(-1).content).slice(0, 60) };
+  // Le passage qui écrit un film (rust/juge/coupures.mjs) : `FILM-JUGE:n:mot:fin`, n plans dont le texte commence par
+  // `mot`, un toutes les 400 ms ; `fin` : entier, coupe (la réponse s'arrête net), casse (un plan mal écrit), vide.
+  const film = /FILM-JUGE:(\d+):([^:\s]+):([a-z]+)/.exec(dit);
+  if (film) return { film: { plans: Number(film[1]), mot: film[2], fin: film[3] } };
   const lent = /\{\{lent:(\d+)\}\}/.exec(dit);
   if (lent) return { lent: Number(lent[1]) };
   return {};

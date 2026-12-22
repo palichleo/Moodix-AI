@@ -21,10 +21,11 @@ use moodix_boucle::conduite::creation::Decision;
 use moodix_boucle::conduite::{Boucle, ModeleActuel, Modeles, Nouveau, Reponse as ReponseUtilisateur, Services};
 use moodix_boucle::contexte::{CatalogueDuChat, VueDuModele};
 use moodix_boucle::creations::{Accord, Contexte, Creations, Reglages, SansCreations};
+use moodix_boucle::film::{AEcrire, Ecrit, PlanEcrit};
 use moodix_boucle::tour::DemandeDuTour;
 use moodix_core::evenements::Fil;
 use moodix_core::file::{Acces, File, Lieu};
-use moodix_core::{Annulation, Probleme};
+use moodix_core::{Annulation, Code, Probleme};
 use moodix_distants::flux::dit;
 use moodix_distants::{Compte, Demande, Echec, Flux, Fournisseur, ModeleOffert, Morceau, Reponse};
 use moodix_store::Base;
@@ -774,6 +775,9 @@ static SANS: SansCreations = SansCreations;
 struct FaussesCreations {
     acceptee: AtomicBool,
     finie: AtomicBool,
+    /// Le film qu'elles écrivent : combien de plans, et s'il s'arrête en chemin.
+    plans: usize,
+    coupe: bool,
 }
 
 impl Creations for FaussesCreations {
@@ -880,6 +884,91 @@ impl Creations for FaussesCreations {
     ) -> BoxFuture<'a, Result<Value, Probleme>> {
         SANS.proposer_a_la_main(nom, arguments, conversation, projet)
     }
+
+    fn ecrire_le_film(&self, film: AEcrire) -> BoxFuture<'_, Result<Ecrit, Probleme>> {
+        async move {
+            for rang in 1..=self.plans {
+                let _ = film.plans.send(PlanEcrit {
+                    bobine: json!({"projet": film.projet, "id": "bobine-1", "name": "Film"}),
+                    rang,
+                    plan: json!({"id": format!("p{rang}"), "prompt": "Une rue", "secondes": 5}),
+                });
+            }
+            Ok(Ecrit {
+                total: self.plans,
+                coupe: self.coupe.then(|| Probleme::new(Code::BoucleReponseEnCours)),
+                ..Ecrit::default()
+            })
+        }
+        .boxed()
+    }
+}
+
+/// Un film que la page laisse écrire au serveur : ce que la conversation en garde, l'état du tour et son erreur.
+async fn un_film(creations: FaussesCreations) -> (Value, Value) {
+    let monde = monde_avec(
+        moodix_essais::dossier().unwrap(),
+        vec![Ecrite::Morceaux(vec![
+            appel(
+                "make_film",
+                &json!({"request": "Un film de trente secondes dans une rue."}),
+            ),
+            fin("tool_calls"),
+        ])],
+        livres(),
+        Arc::new(creations),
+    );
+    let mut demande = nouveau("Fais un film de trente secondes dans une rue.");
+    demande.demande.film = true;
+    let vue = monde.boucle.commencer(demande).await.unwrap();
+    let id = vue["id"].as_str().unwrap().to_string();
+    let mut fini = Value::Null;
+    for _ in 0..3000 {
+        fini = monde.boucle.lire(&id).await.unwrap();
+        if ["fini", "echec", "interrompu"].iter().any(|etat| fini["etat"] == *etat) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let (gardes, _) = messages(&monde).await;
+    let garde = gardes
+        .iter()
+        .rev()
+        .find(|m| m["role"] == "tool")
+        .map(|m| serde_json::from_str(m["content"].as_str().unwrap()).unwrap())
+        .unwrap_or(Value::Null);
+    (fini, garde)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn un_film_ecrit_par_le_serveur_dit_ou_il_est_et_s_il_s_est_arrete_en_chemin() {
+    let (tour, garde) = un_film(FaussesCreations {
+        plans: 3,
+        ..FaussesCreations::default()
+    })
+    .await;
+    assert_eq!(tour["etat"], "fini", "{tour}");
+    assert_eq!(garde["status"], "film_sent");
+    assert_eq!(
+        garde["bobine"],
+        json!({"project": "inbox", "id": "bobine-1", "name": "Film"})
+    );
+    assert!(garde.get("erreur").is_none(), "{garde}");
+    // Coupé : les plans écrits restent où ils sont, et le tour le dit.
+    let (tour, garde) = un_film(FaussesCreations {
+        plans: 2,
+        coupe: true,
+        ..FaussesCreations::default()
+    })
+    .await;
+    assert_eq!(tour["etat"], "echec", "{tour}");
+    assert!(tour["fin"].to_string().contains("arrêté en chemin"), "{tour}");
+    assert_eq!(garde["bobine"]["id"], "bobine-1");
+    assert!(garde["erreur"].is_string(), "{garde}");
+    // Aucun plan : pas de bobine, la raison.
+    let (tour, garde) = un_film(FaussesCreations::default()).await;
+    assert_eq!(tour["etat"], "echec", "{tour}");
+    assert_eq!(garde["status"], "error");
 }
 
 /// Un dossier livré avec Moodix, depuis la racine du dépôt.

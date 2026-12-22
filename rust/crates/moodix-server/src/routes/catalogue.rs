@@ -298,6 +298,16 @@ fn livres_de(etat: &Etat) -> Option<Livres> {
     fichiers_livres(&moteur.join("workflows"), &moteur.join("downloads.json"))
 }
 
+/// Les modèles dont une prise de la Bobine peut être faite (`videoModels`), un par famille.
+pub async fn modeles_video(etat: &Etat) -> Vec<Value> {
+    let workflows = liste_actuelle(etat).await.unwrap_or_default();
+    moodix_agent::catalogue::Catalogue {
+        workflows: &workflows,
+        familles: &etat.catalogue.familles,
+    }
+    .modeles_video(false)
+}
+
 /// Au lancement : les dossiers d'avant réparés.
 pub fn au_lancement(etat: &Etat) {
     let suivi = etat.clone();

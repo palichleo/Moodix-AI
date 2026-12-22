@@ -539,7 +539,7 @@ impl Createur {
             .collect();
         let mut references = references;
         if let Some(Maquette::Guidee(guide)) = &proposition.maquette {
-            references.push(json!({ "input": "guide-1", "role": "reference_video", "path": guide }));
+            references.push(json!({ "input": "guide-1", "role": "reference_video", "path": guide.chemin }));
             travail.insert("references".into(), Value::Array(references));
             travail.insert("maquette".into(), json!(true));
         } else {
@@ -676,8 +676,7 @@ impl Createur {
                         .and_then(Value::as_str)
                         .unwrap_or_default()
                         .to_string();
-                    let sorties = self.options().sorties.clone();
-                    let _ = tokio::task::spawn_blocking(move || effacer_les_temporaires(&sorties, &nom)).await;
+                    self.effacer_les_restes(nom).await;
                     let _ = self
                         .options()
                         .base
@@ -795,8 +794,11 @@ impl Createur {
     /// La création gardée en base avant que le moteur ne la fasse : sa prise se rangera même si le serveur s'arrête.
     async fn garder_en_cours(&self, proposition: &Proposition, travail: &Value) -> Result<EnCours, Probleme> {
         let id = self.etat().travail.as_ref().map(|t| t.id.clone()).unwrap_or_default();
-        let fiche = self.fiche_sans_sorties(proposition, travail, &id);
+        let mut fiche = self.fiche_sans_sorties(proposition, travail, &id);
         let ecrite = self.historique_garde().await;
+        if ecrite && let Some(Maquette::Guidee(guide)) = &proposition.maquette {
+            self.garder_le_guide(guide, travail, &mut fiche).await;
+        }
         let en_cours = EnCours {
             id,
             conversation: proposition.conversation.clone(),
@@ -813,6 +815,46 @@ impl Createur {
             .faire(move |connexion| en_cours::garder(connexion, &garde))
             .await?;
         Ok(en_cours)
+    }
+
+    /// Le guide d'un clip gardé avec sa prise, pour « Refaire », et sa caméra dans sa fiche.
+    async fn garder_le_guide(&self, guide: &proposition::Guide, travail: &Value, fiche: &mut Map<String, Value>) {
+        let nom = moodix_agent::valeur::dit(travail.get("outputName"));
+        let (de, vers) = (
+            PathBuf::from(&guide.chemin),
+            proposition::guide_garde(&self.options().donnees, &nom),
+        );
+        let copie = tokio::task::spawn_blocking(move || {
+            std::fs::create_dir_all(vers.parent().unwrap_or(Path::new(".")))?;
+            std::fs::copy(de, &vers)
+        })
+        .await;
+        let Some(parametres) = fiche.get_mut("parameters").and_then(Value::as_object_mut) else {
+            return;
+        };
+        if let Some(camera) = &guide.camera {
+            parametres.insert("guide_camera".into(), camera.clone());
+        }
+        match copie {
+            Ok(Ok(_)) => {
+                parametres.insert("guide".into(), json!(nom));
+            }
+            Ok(Err(erreur)) => tracing::warn!("guide de la prise non gardé : {erreur}"),
+            Err(erreur) => tracing::warn!("guide de la prise non gardé : {erreur}"),
+        }
+    }
+
+    /// Efface ce qu'une création sans prise a laissé sous son nom : ses fichiers temporaires, son guide.
+    pub(crate) async fn effacer_les_restes(&self, nom: String) {
+        let sorties = self.options().sorties.clone();
+        let guide = proposition::guide_garde(&self.options().donnees, &nom);
+        let _ = tokio::task::spawn_blocking(move || {
+            effacer_les_temporaires(&sorties, &nom);
+            if !nom.is_empty() && !nom.contains(['/', '\\']) {
+                let _ = std::fs::remove_file(guide);
+            }
+        })
+        .await;
     }
 
     /// L'historique est gardé (les préférences de la page) : la prise s'écrit dans la base.
@@ -1633,6 +1675,7 @@ impl Createur {
         largeur: u32,
         hauteur: u32,
         images: u32,
+        camera: Option<Value>,
     ) -> Result<Value, Probleme> {
         let parametres = self.guide_voulu(id)?;
         let lu = |cle: &str| moodix_agent::valeur::entier(parametres.get(cle));
@@ -1643,7 +1686,10 @@ impl Createur {
             return Err(Probleme::new(Code::MaquetteNeCorrespondPas));
         }
         if let Some(p) = self.etat().proposition(id) {
-            p.maquette = Some(Maquette::Guidee(guide.to_string_lossy().into_owned()));
+            p.maquette = Some(Maquette::Guidee(proposition::Guide {
+                chemin: guide.to_string_lossy().into_owned(),
+                camera,
+            }));
         }
         Ok(json!({ "attached": true, "width": largeur, "height": hauteur, "frames": images }))
     }

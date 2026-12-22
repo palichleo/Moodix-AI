@@ -36,6 +36,25 @@ pub enum EvenementTour {
     Appel { demande: Value },
     /// Un film confié à la Bobine : la demande, le résultat gardé, les mots de Moodix.
     Film { demande: Value, garde: Value, mots: Value },
+    /// Un plan du film que cet appel a demandé, écrit en entier et gardé dans sa bobine : `rang`, sa place à partir de 1.
+    FilmPlan {
+        appel: String,
+        bobine: Value,
+        rang: usize,
+        plan: Value,
+    },
+    /// Le film est écrit (`complet`), ou coupé en chemin. `enFile` : ses plans partis dans la file (« Tout autoriser ») ;
+    /// `retenu` : pourquoi ils n'ont pas pu y aller.
+    FilmEcrit {
+        appel: String,
+        bobine: Value,
+        total: usize,
+        complet: bool,
+        #[serde(rename = "enFile")]
+        en_file: usize,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        retenu: Option<String>,
+    },
     /// Un nouveau bloc de la réponse ; la ligne du bloc d'avant.
     Suite { note: String },
     /// La ligne sous le bloc.
@@ -156,6 +175,26 @@ mod essais {
                 json!({"quoi": "film", "demande": {}, "garde": null, "mots": "m"}),
             ),
             (
+                EvenementTour::FilmPlan {
+                    appel: "a".into(),
+                    bobine: json!({"id": "b"}),
+                    rang: 1,
+                    plan: json!({"id": "p"}),
+                },
+                json!({"quoi": "film-plan", "appel": "a", "bobine": {"id": "b"}, "rang": 1, "plan": {"id": "p"}}),
+            ),
+            (
+                EvenementTour::FilmEcrit {
+                    appel: "a".into(),
+                    bobine: json!({"id": "b"}),
+                    total: 3,
+                    complet: true,
+                    en_file: 3,
+                    retenu: None,
+                },
+                json!({"quoi": "film-ecrit", "appel": "a", "bobine": {"id": "b"}, "total": 3, "complet": true, "enFile": 3}),
+            ),
+            (
                 EvenementTour::Suite { note: "n".into() },
                 json!({"quoi": "suite", "note": "n"}),
             ),
@@ -198,7 +237,7 @@ mod essais {
             ),
             (EvenementTour::Complet {}, json!({"quoi": "complet"})),
         ];
-        assert_eq!(vus.len(), 20);
+        assert_eq!(vus.len(), 22);
         for (evenement, attendu) in vus {
             let mut complet = json!({"id": "t1", "conversationId": "c1"});
             if let (Some(objet), Value::Object(champs)) = (complet.as_object_mut(), attendu) {

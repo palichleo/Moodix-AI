@@ -275,6 +275,46 @@ async fn une_creation_ratee_se_relance_par_son_appel_apres_un_redemarrage() {
 }
 
 /// Un dossier de données où le serveur a déjà tourné une fois : ses réglages relus au lancement suivant.
+/// La file des créations par HTTP, sans modèle : ce qui ne peut pas y aller est refusé avec sa raison, une création dont
+/// le modèle manque rend sa proposition et n'est pas ajoutée, la pause reste après un redémarrage.
+#[tokio::test]
+async fn la_file_refuse_en_mots_et_garde_sa_pause() {
+    let dossier = moodix_essais::dossier().unwrap();
+    let lance = lancer_sur(dossier.path()).await;
+    let (statut, vide) = demander(&lance, "GET /api/file", None).await;
+    assert_eq!(
+        (statut, vide),
+        (200, json!({ "pause": false, "max": 20, "elements": [] }))
+    );
+    let conversation = "11111111-1111-4111-8111-111111111111";
+    for corps in [
+        json!({ "name": "create_image", "arguments": {} }),
+        json!({ "name": "create_image", "conversationId": conversation }),
+        json!({ "name": "create_image", "arguments": {}, "conversationId": conversation, "trace": "ailleurs" }),
+    ] {
+        let (statut, _) = demander(&lance, "POST /api/file", Some(corps)).await;
+        assert_eq!(statut, 400);
+    }
+    let (statut, _) = demander(
+        &lance,
+        "POST /api/file",
+        Some(json!({ "name": "make_film", "arguments": {}, "conversationId": conversation })),
+    )
+    .await;
+    assert!((400..500).contains(&statut), "{statut}");
+    let (statut, absente) = demander(&lance, "POST /api/file/retirer", Some(json!({ "id": "absente" }))).await;
+    assert_eq!((statut, absente["code"].as_str()), (404, Some("file-introuvable")));
+    let film = json!({ "projet": "inbox", "id": conversation, "conversationId": conversation });
+    let (statut, _) = demander(&lance, "POST /api/file/film", Some(film)).await;
+    assert_eq!(statut, 404, "une bobine qui n'existe pas");
+    let (statut, vue) = demander(&lance, "POST /api/file/pause", Some(json!({ "pause": true }))).await;
+    assert_eq!((statut, &vue["pause"]), (200, &json!(true)));
+    let lance = relancer(lance, dossier.path()).await;
+    let (_, vue) = demander(&lance, "GET /api/file", None).await;
+    assert_eq!(vue["pause"], true);
+    arreter(lance).await;
+}
+
 async fn relancer(lance: Lance, dossier: &Path) -> Lance {
     arreter(lance).await;
     lancer_sur(dossier).await

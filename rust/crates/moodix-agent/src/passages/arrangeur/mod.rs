@@ -7,6 +7,7 @@
 //! consignes, un autre modèle leur entier. Une réponse qui ne se lit pas comme un plan est redemandée une fois, avec
 //! ce qu'elle disait et ce qui n'allait pas ; jamais plus : l'utilisateur l'attend.
 
+pub mod au_fil;
 pub mod bobine;
 pub mod demande;
 pub mod lecture;
@@ -42,15 +43,28 @@ enum Tour {
     Illisible { dit: String, faute: String },
 }
 
+/// Ce qui est envoyé au modèle pour ces messages. (Un plan de quelques prises, chacune dite en une ou deux phrases, avec
+/// de la place pour un film plus long.)
+pub fn corps(messages: Value) -> Value {
+    appel::corps(messages, 1500, 0.6)
+}
+
+/// Les messages d'une nouvelle demande quand la réponse `dit` ne se lit pas comme un plan : les mêmes, sa réponse, puis
+/// ce qui n'allait pas et la forme du plan.
+pub fn redemande(messages: &Value, dit: &str, faute: &str, simple: bool) -> Value {
+    let mut encore = messages.as_array().cloned().unwrap_or_default();
+    encore.push(json!({ "role": "assistant", "content": dit }));
+    encore.push(demande::message_de_reprise(faute, simple));
+    Value::Array(encore)
+}
+
 async fn demander<M: Demander>(
     modele: &M,
     messages: Value,
     delai: Duration,
     arret: Option<&Annulation>,
 ) -> Result<Tour, Echec> {
-    // (Un plan de quelques prises, chacune dite en une ou deux phrases, avec de la place pour un film plus long.)
-    let corps = appel::corps(messages, 1500, 0.6);
-    match appel::demander(modele, corps, false, delai, arret).await? {
+    match appel::demander(modele, corps(messages), false, delai, arret).await? {
         Reponse::Refusee { statut, .. } => Ok(Tour::Raison(
             Probleme::new(Code::ModeleChatRefuse).avec("statut", statut),
         )),
@@ -89,11 +103,8 @@ pub async fn arranger<M: Demander>(
         Tour::Raison(raison) => return Err(PasDePlan::Raison(raison)),
         Tour::Illisible { dit, faute } => (dit, faute),
     };
-    // Redemandé une fois : les mêmes messages, sa réponse, puis ce qui n'allait pas et la forme du plan.
-    let mut encore = messages.as_array().cloned().unwrap_or_default();
-    encore.push(json!({ "role": "assistant", "content": dit }));
-    encore.push(demande::message_de_reprise(&faute, simple));
-    match demander(modele, Value::Array(encore), delai, arret)
+    // Redemandé une fois.
+    match demander(modele, redemande(&messages, &dit, &faute, simple), delai, arret)
         .await
         .map_err(PasDePlan::Echec)?
     {

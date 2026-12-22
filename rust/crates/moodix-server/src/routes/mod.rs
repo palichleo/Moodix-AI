@@ -14,6 +14,8 @@ pub mod donnees;
 #[cfg(debug_assertions)]
 mod essai;
 pub mod exports;
+pub mod file;
+mod film;
 pub mod installation;
 pub mod llama;
 pub mod machine;
@@ -52,6 +54,7 @@ pub fn routeur(etat: Etat) -> Router {
         .merge(moteurs::routes())
         .merge(catalogue::routes())
         .merge(creation::routes())
+        .merge(file::routes())
         .merge(maquette::routes())
         .merge(cloud::routes())
         .merge(agent::routes())

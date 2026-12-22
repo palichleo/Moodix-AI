@@ -1,6 +1,6 @@
 //! Ce qu'une prise effacée pour de bon laisse sur le disque, parti avec elle (lib/erase-media.mjs) : son fichier
 //! dans le dossier des sorties, l'image à côté d'un objet en 3D, la fiche que le moteur a écrite d'elle
-//! (`output-manifests/<nom>.json`, son travail et son prompt), les lignes de ce travail dans le journal des
+//! (`output-manifests/<nom>.json`, son travail et son prompt), le guide d'un clip guidé (à côté d'elle), les lignes de ce travail dans le journal des
 //! générations, et les caches faits des prompts (vidés en entier : rien n'y dit à qui).
 //!
 //! Jamais autre chose, jamais dans le doute. Un fichier part seulement :
@@ -33,6 +33,8 @@ pub const CACHES_DES_PROMPTS: [[&str; 2]; 3] = [
     ["generation-cache", "scenes"],
     ["runner-input", "maquette"],
 ];
+/// La fin du nom du guide gardé avec un clip guidé (`output-manifests/<nom>.guide.mp4`, `moodix-create`).
+pub const FIN_DU_GUIDE: &str = ".guide.mp4";
 const ESSAIS: u32 = 12;
 
 #[derive(Debug, Default)]
@@ -216,10 +218,17 @@ fn effacer(source: &Source, lieux: &Lieux<'_>, travaux: &mut Vec<String>) -> Eff
         && nom.len() <= 160
         && nom.chars().next().is_some_and(|c| c.is_ascii_alphanumeric())
         && nom.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
-    let fiche = nom_sur.then(|| lieux.donnees.join("output-manifests").join(format!("{nom}.json")));
+    let a_cote = |fin: &str| nom_sur.then(|| lieux.donnees.join("output-manifests").join(format!("{nom}{fin}")));
+    let fiche = a_cote(".json");
     let fiche = match fiche.as_deref().map(effacable) {
         Some(None) => return Effet::Tenu,
         Some(Some(true)) => fiche,
+        Some(Some(false)) | None => None,
+    };
+    let guide = a_cote(FIN_DU_GUIDE);
+    let guide = match guide.as_deref().map(effacable) {
+        Some(None) => return Effet::Tenu,
+        Some(Some(true)) => guide,
         Some(Some(false)) | None => None,
     };
     let travail = fiche
@@ -228,7 +237,7 @@ fn effacer(source: &Source, lieux: &Lieux<'_>, travaux: &mut Vec<String>) -> Eff
         .and_then(|octets| moodix_core::json::lire(&octets).ok())
         .and_then(|lue| lue.get("jobId").and_then(Value::as_str).map(str::to_string))
         .filter(|travail| motifs::uuid().is_match(&travail.to_ascii_lowercase()));
-    for cible in [chemin, image, fiche].into_iter().flatten() {
+    for cible in [chemin, image, fiche, guide].into_iter().flatten() {
         if !retirer(&cible) {
             return Effet::Tenu;
         }
@@ -332,6 +341,33 @@ mod essais {
             Effet::Efface
         ));
         assert!(!sorties.join("image").join("b.png").exists());
+    }
+
+    #[test]
+    fn le_guide_d_un_clip_part_avec_sa_prise() {
+        let dossier = tempfile::tempdir().unwrap();
+        let (sorties, fiches) = (dossier.path().join("output"), dossier.path().join("output-manifests"));
+        fs::create_dir_all(sorties.join("video")).unwrap();
+        fs::create_dir_all(&fiches).unwrap();
+        fs::write(sorties.join("video").join("a.mp4"), b"a").unwrap();
+        for nom in ["a.json", "a.guide.mp4", "b.guide.mp4"] {
+            fs::write(fiches.join(nom), b"{}").unwrap();
+        }
+        let lieux = Lieux {
+            sorties: &sorties,
+            donnees: dossier.path(),
+        };
+        let source = Source {
+            dossier: "video".into(),
+            nom: "a.mp4".into(),
+        };
+        assert!(matches!(effacer(&source, &lieux, &mut Vec::new()), Effet::Efface));
+        let restent: Vec<_> = fs::read_dir(&fiches)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name())
+            .collect();
+        assert_eq!(restent, ["b.guide.mp4"], "celui d'une autre prise reste");
     }
 
     #[test]

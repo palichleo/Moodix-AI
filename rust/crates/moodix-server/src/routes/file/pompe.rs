@@ -1,0 +1,507 @@
+//! Ce qui fait avancer la file : une tâche du serveur, une création à la fois. Chaque départ est écrit avant de partir,
+//! avec l'appel sous lequel la prise sera rangée ; au lancement, cet appel dit ce que l'arrêt de Moodix a coupé.
+
+use std::sync::Weak;
+use std::time::{Duration, Instant};
+
+use moodix_agent::film::plans::{self, Demande, Depart};
+use moodix_core::{Code, Probleme};
+use moodix_create::execution::Acceptation;
+use moodix_store::file_creations::{self, DEPARTS_COUPES, EtatDeLigne, Ligne};
+use moodix_store::{bobines, instants};
+use serde_json::{Value, json};
+
+use crate::etat::{Etat, Interieur};
+use crate::routes::{tours, traces};
+
+/// Le pas du suivi d'une création, et d'une file qui attend la carte.
+const PAS: Duration = Duration::from_millis(250);
+/// Après un lancement, le moteur des créations dit ses modèles un moment après : une création reprise l'attend.
+const MOTEUR_REVENU: Duration = Duration::from_secs(90);
+
+/// Au lancement, les prises du dernier lancement rangées : celle qui se créait est faite, ou elle attend de nouveau.
+/// Puis la file repart où elle en était.
+pub async fn au_lancement(etat: &Etat) {
+    if let Err(probleme) = reprendre(etat).await {
+        tracing::warn!("file des créations non reprise : {probleme}");
+    }
+    etat.a_creer.suivre(tokio::spawn(avancer(etat.faible())));
+}
+
+async fn reprendre(etat: &Etat) -> Result<(), Probleme> {
+    for ligne in etat.base.faire(|connexion| file_creations::toutes(connexion)).await? {
+        let (EtatDeLigne::EnCours, Some(appel)) = (ligne.etat, ligne.appel.clone()) else {
+            continue;
+        };
+        if let Some(fiche) = prise_de(etat, &ligne, &appel).await {
+            finir(etat, &ligne, &fiche).await?;
+            continue;
+        }
+        let trop = ligne.essais >= DEPARTS_COUPES;
+        tracing::info!("création de la file coupée par l’arrêt de Moodix : {}", ligne.id);
+        etat.base
+            .faire(move |connexion| {
+                moodix_store::traces::oublier_l_appel(connexion, &appel)?;
+                if trop {
+                    file_creations::echouer(connexion, &ligne.id, &Probleme::new(Code::FileInterrompue).texte())
+                } else {
+                    file_creations::attendre(connexion, &ligne.id, ligne.essais)
+                }
+            })
+            .await?;
+    }
+    Ok(())
+}
+
+async fn avancer(faible: Weak<Interieur>) {
+    let lancement = Instant::now();
+    let au_lancement = instants::maintenant();
+    loop {
+        let Some(etat) = Etat::depuis(&faible) else { return };
+        if etat.arret.est_annulee() {
+            return;
+        }
+        let (attend, partie) = match suivante(&etat).await {
+            Ok(Some(ligne)) => {
+                // Celles d'avant ce lancement attendent que le moteur soit là.
+                let reessayer = ligne.cree_le < au_lancement && lancement.elapsed() < MOTEUR_REVENU;
+                (true, creer(&etat, ligne, reessayer).await)
+            }
+            Ok(None) => (a_faire(&etat).await, false),
+            Err(probleme) => {
+                tracing::warn!("file des créations : {probleme}");
+                (true, false)
+            }
+        };
+        if partie {
+            continue;
+        }
+        let reveil = etat.a_creer.reveil.clone();
+        drop(etat);
+        if attend {
+            let _ = tokio::time::timeout(PAS * 2, reveil.notified()).await;
+        } else {
+            reveil.notified().await;
+        }
+    }
+}
+
+/// Quelque chose attend dans la file, et elle n'est pas en pause.
+async fn a_faire(etat: &Etat) -> bool {
+    etat.base
+        .faire(|connexion| {
+            Ok(!file_creations::en_pause(connexion)?
+                && file_creations::toutes(connexion)?
+                    .iter()
+                    .any(|l| l.etat == EtatDeLigne::Attend))
+        })
+        .await
+        .unwrap_or(true)
+}
+
+/// La première qui attend, quand la carte ne fait rien d'autre et qu'aucune création du Chat n'est avant elle.
+async fn suivante(etat: &Etat) -> Result<Option<Ligne>, Probleme> {
+    let premiere = etat
+        .base
+        .faire(|connexion| {
+            if file_creations::en_pause(connexion)? {
+                return Ok(None);
+            }
+            Ok(file_creations::toutes(connexion)?
+                .into_iter()
+                .find(|l| l.etat == EtatDeLigne::Attend))
+        })
+        .await?;
+    Ok(premiere.filter(|ligne| libre(etat, ligne)))
+}
+
+fn libre(etat: &Etat, ligne: &Ligne) -> bool {
+    !etat.createur.active()
+        && !etat
+            .a_creer
+            .billets()
+            .iter()
+            .any(|billet| billet.passe || billet.cree_le < ligne.cree_le)
+}
+
+/// Propose une création telle que la file la garde, sans la lancer. `appel` : l'identifiant sous lequel elle se rangera.
+pub(super) async fn proposer(
+    etat: &Etat,
+    conversation: &str,
+    demande: &Value,
+    appel: Option<&str>,
+) -> Result<Value, Probleme> {
+    let nom = demande.get("name").and_then(Value::as_str).unwrap_or_default();
+    if !moodix_agent::passages::studio::STUDIO_VERBES.contains(&nom) {
+        return Err(Probleme::new(Code::ActionInconnue));
+    }
+    let mut arguments = demande.get("arguments").cloned().unwrap_or_else(|| json!({}));
+    // Une série se demande dans le Chat ; ici, chaque essai est une création de la file.
+    if let Some(arguments) = arguments.as_object_mut() {
+        arguments.shift_remove("series");
+    }
+    let mut dit = crate::routes::creation::appel_a_la_main(nom, &arguments);
+    if let Some(appel) = appel {
+        dit["id"] = json!(appel);
+    }
+    let proposee = etat
+        .createur
+        .proposer(
+            &[dit],
+            moodix_create::demande::Contexte {
+                conversation: conversation.to_string(),
+                tour: uuid::Uuid::new_v4().to_string(),
+                styles: demande.get("styles").cloned(),
+                a_la_main: true,
+                ..moodix_create::demande::Contexte::default()
+            },
+        )
+        .await?;
+    // Une création payante demande toujours son accord, à son prix : jamais dans la file.
+    if etat.distant.proposition(&id_de(&proposee)).is_some() {
+        oublier_la_proposition(etat, &proposee);
+        return Err(Probleme::new(Code::FileSansCloud));
+    }
+    if proposee.get("missing").is_some_and(|m| !m.is_null()) {
+        return Ok(proposee);
+    }
+    let mut proposee = match demande.get("size").filter(|t| t.is_object()) {
+        Some(taille) => etat.createur.a_la_taille(proposee, taille).await,
+        None => proposee,
+    };
+    if let Some(changements) = demande
+        .get("edits")
+        .filter(|e| e.as_object().is_some_and(|e| !e.is_empty()))
+    {
+        let revue = etat
+            .createur
+            .reviser(&json!({
+                "requestId": proposee["requestId"],
+                "approvalToken": proposee["approvalToken"],
+                "edits": changements,
+            }))
+            .await;
+        match revue {
+            Ok(revue) => proposee = revue,
+            Err(probleme) => {
+                oublier_la_proposition(etat, &proposee);
+                return Err(probleme);
+            }
+        }
+    }
+    Ok(proposee)
+}
+
+fn id_de(proposee: &Value) -> String {
+    super::dit(proposee, "requestId")
+}
+
+pub(super) fn oublier_la_proposition(etat: &Etat, proposee: &Value) {
+    let id = id_de(proposee);
+    if !id.is_empty() && !etat.distant.refuser(&id) {
+        let _ = etat.createur.arreter(Some(&id), None);
+    }
+}
+
+/// Ce qu'il faut demander pour un plan d'une bobine, d'après son projet tel qu'il est maintenant.
+pub(super) async fn demande_du_plan(
+    etat: &Etat,
+    conversation: &str,
+    projet: &str,
+    film: &Value,
+    plan: &str,
+) -> Result<Demande, Probleme> {
+    let prises = tours::creations_du_projet(etat, projet, Some(conversation.to_string())).await?;
+    let modeles = crate::routes::catalogue::modeles_video(etat).await;
+    let membres = tours::membres_du_projet(etat, projet).await;
+    plans::demande(
+        film,
+        plan,
+        plans::Projet {
+            prises: &prises,
+            modeles: &modeles,
+            membres: &membres,
+        },
+    )
+}
+
+/// La demande d'un plan, comme la file garde celle du Studio.
+fn en_json(demande: &Demande) -> Value {
+    let mut dite = json!({ "name": demande.verbe, "arguments": demande.arguments, "size": demande.taille });
+    if let Some(styles) = &demande.styles {
+        dite["styles"] = styles.clone();
+    }
+    if let Some(changements) = &demande.changements {
+        dite["edits"] = changements.clone();
+    }
+    dite
+}
+
+/// Le nom du modèle qui fera ce plan ; refusé quand il lui manque un fichier.
+pub(super) async fn modele_du_plan(etat: &Etat, conversation: &str, demande: &Demande) -> Result<String, Probleme> {
+    let proposee = proposer(etat, conversation, &en_json(demande), None).await?;
+    oublier_la_proposition(etat, &proposee);
+    let nom = super::dit(&proposee, "workflowName");
+    if proposee.get("missing").is_some_and(|m| !m.is_null()) {
+        return Err(sans_ses_fichiers(&nom));
+    }
+    Ok(nom)
+}
+
+fn sans_ses_fichiers(nom: &str) -> Probleme {
+    Probleme::new(Code::PlanModeleIndisponible)
+        .avec("nom", nom)
+        .avec("raison", "il n’est pas sur cet ordinateur.")
+}
+
+/// Ce que devient un départ.
+enum Issue {
+    /// Partie : son travail, à suivre.
+    Partie(Value),
+    /// La carte est prise, le moteur pas encore là, ou Moodix se ferme : elle attend de nouveau.
+    PasMaintenant,
+    Refusee(Probleme),
+}
+
+/// Fait une création de la file, de son départ à sa fin ; faux quand elle n'a pas pu partir et attend encore.
+async fn creer(etat: &Etat, ligne: Ligne, reessayer: bool) -> bool {
+    let appel = format!("action{}", &uuid::Uuid::new_v4().simple().to_string()[..24]);
+    let (demande, depart) = match demande_de(etat, &ligne).await {
+        Ok(Some(demande)) => demande,
+        Ok(None) => return ecrire(etat, &ligne.id, Suite::Finie).await,
+        Err(probleme) if reessayer => {
+            tracing::debug!("création de la file pas encore prête : {probleme}");
+            return false;
+        }
+        Err(probleme) => return echouer(etat, &ligne, &probleme).await,
+    };
+    let partie = {
+        let _depart = etat.a_creer.depart.lock().await;
+        if etat.arret.est_annulee() || !libre(etat, &ligne) {
+            return false;
+        }
+        let (id, appel) = (ligne.id.clone(), appel.clone());
+        etat.base
+            .faire(move |connexion| file_creations::partir(connexion, &id, &appel, depart.as_ref()))
+            .await
+            .unwrap_or(false)
+    };
+    if !partie {
+        return false;
+    }
+    super::dire(etat).await;
+    let issue = lancer(etat, &ligne, &demande, &appel).await;
+    let essais = ligne.essais;
+    match issue {
+        Issue::Partie(vue) => {
+            super::dire(etat).await;
+            suivre(etat, &ligne, &appel, &super::dit(&vue, "id")).await
+        }
+        Issue::Refusee(probleme) if reessayer => {
+            tracing::debug!("création reprise, pas encore : {probleme}");
+            ecrire(etat, &ligne.id, Suite::Attend { appel, essais }).await;
+            tokio::time::sleep(PAS * 4).await;
+            false
+        }
+        Issue::Refusee(probleme) => echouer(etat, &ligne, &probleme).await,
+        Issue::PasMaintenant => {
+            ecrire(etat, &ligne.id, Suite::Attend { appel, essais }).await;
+            tokio::time::sleep(PAS * 4).await;
+            false
+        }
+    }
+}
+
+/// Ce qui est demandé au créateur, et pour un plan ce qu'il disait à cet instant ; rien quand son plan est déjà fait, ou
+/// n'est plus là.
+async fn demande_de(etat: &Etat, ligne: &Ligne) -> Result<Option<(Value, Option<Value>)>, Probleme> {
+    let Some((bobine, plan)) = &ligne.plan else {
+        return Ok(Some((ligne.demande.clone(), None)));
+    };
+    let film = match bobines::lire(&etat.base, &ligne.projet, bobine).await {
+        Ok(film) => film,
+        Err(probleme) if probleme.code == Code::BobineNExistePlus => return Ok(None),
+        Err(probleme) => return Err(probleme),
+    };
+    match demande_du_plan(etat, &ligne.conversation, &ligne.projet, &film, plan).await {
+        Ok(demande) => {
+            let mut dite = en_json(&demande);
+            dite["bobine"] = json!({ "id": bobine, "plan": plan, "from": demande.depart.de });
+            let depart = serde_json::to_value(&demande.depart).map_err(Probleme::interne)?;
+            Ok(Some((dite, Some(depart))))
+        }
+        Err(probleme) if probleme.code == Code::PlanDejaFait => Ok(None),
+        Err(probleme) => Err(probleme),
+    }
+}
+
+async fn lancer(etat: &Etat, ligne: &Ligne, demande: &Value, appel: &str) -> Issue {
+    let proposee = match proposer(etat, &ligne.conversation, demande, Some(appel)).await {
+        Ok(proposee) => proposee,
+        Err(probleme) if probleme.code == Code::ApplicationFermeture => return Issue::PasMaintenant,
+        Err(probleme) => return Issue::Refusee(probleme),
+    };
+    if proposee.get("missing").is_some_and(|m| !m.is_null()) {
+        oublier_la_proposition(etat, &proposee);
+        return Issue::Refusee(sans_ses_fichiers(&super::dit(&proposee, "workflowName")));
+    }
+    let acceptee = etat
+        .createur
+        .accepter(Acceptation {
+            id: id_de(&proposee),
+            // Demandée d'un clic, ou par un film que l'utilisateur a accepté en entier.
+            permission: Some("once".into()),
+            jeton: Some(super::dit(&proposee, "approvalToken")),
+            studio: true,
+            onglet: String::new(),
+            bobine: demande.get("bobine").cloned(),
+        })
+        .await;
+    match acceptee {
+        Ok(vue) => {
+            traces::commencer(etat, Some(traces::Depart::de_la_file(ligne.lieu)), &vue).await;
+            Issue::Partie(vue)
+        }
+        Err(probleme) => {
+            oublier_la_proposition(etat, &proposee);
+            if matches!(probleme.code, Code::OperationGpuEnCours | Code::ApplicationFermeture) {
+                Issue::PasMaintenant
+            } else {
+                Issue::Refusee(probleme)
+            }
+        }
+    }
+}
+
+/// Suit la création jusqu'à sa fin, puis range sa ligne ; toujours vrai : la suivante peut partir.
+async fn suivre(etat: &Etat, ligne: &Ligne, appel: &str, travail: &str) -> bool {
+    let fin = loop {
+        // Remplacée par une autre avant d'être vue finie : sa prise dit si elle a réussi.
+        let Some(vue) = traces::travail_de(etat, travail) else {
+            break Value::Null;
+        };
+        if matches!(vue["state"].as_str(), Some("done" | "error" | "cancelled")) {
+            break vue;
+        }
+        tokio::time::sleep(PAS).await;
+    };
+    let faite = match prise_de(etat, ligne, appel).await {
+        Some(fiche) => Some(fiche),
+        None => fin.get("record").filter(|fiche| fiche.is_object()).cloned(),
+    };
+    if let Some(fiche) = faite {
+        if let Err(probleme) = finir(etat, ligne, &fiche).await {
+            tracing::warn!("prise de la file non posée : {probleme}");
+            return echouer(etat, ligne, &probleme).await;
+        }
+        super::dire(etat).await;
+        return true;
+    }
+    // Moodix se ferme : arrêtée avec lui, elle repartira à son prochain lancement.
+    if etat.arret.est_annulee() || etat.createur.ferme() {
+        let (appel, essais) = (appel.to_string(), ligne.essais);
+        return ecrire(etat, &ligne.id, Suite::Attend { appel, essais }).await;
+    }
+    if fin["state"] == "cancelled" {
+        return ecrire(etat, &ligne.id, Suite::Finie).await;
+    }
+    let raison = match super::dit(&fin, "error") {
+        vide if vide.is_empty() => Probleme::new(Code::CreationInterrompue).texte(),
+        raison => raison,
+    };
+    ecrire(etat, &ligne.id, Suite::Echouee(raison)).await
+}
+
+async fn prise_de(etat: &Etat, ligne: &Ligne, appel: &str) -> Option<Value> {
+    etat.createur
+        .prises_de_l_appel_rangees(&ligne.conversation, appel)
+        .await
+        .pop()
+        .map(Value::Object)
+}
+
+/// La création est faite : la prise d'un plan prend sa place dans sa bobine, et la ligne part. Un plan fait en plusieurs
+/// prises garde la sienne pour ce qui reste.
+async fn finir(etat: &Etat, ligne: &Ligne, fiche: &Value) -> Result<(), Probleme> {
+    let mut reste = false;
+    if let Some((bobine, plan)) = ligne.plan.clone() {
+        let depart = etat
+            .base
+            .faire({
+                let id = ligne.id.clone();
+                move |connexion| {
+                    Ok(file_creations::toutes(connexion)?
+                        .into_iter()
+                        .find(|l| l.id == id)
+                        .map(|l| l.demande))
+                }
+            })
+            .await?
+            .and_then(|depart| serde_json::from_value::<Depart>(depart).ok());
+        if let Some(depart) = depart {
+            reste = depart.parties > 1;
+            let (fiche, id) = (fiche.clone(), plan.clone());
+            let neuf = uuid::Uuid::new_v4().to_string();
+            let ecrite = bobines::changer(&etat.base, &ligne.projet, &bobine, move |film| {
+                plans::poser_la_prise(film, &id, &fiche, &depart, &neuf)
+            })
+            .await;
+            match ecrite {
+                Ok(Some(film)) => {
+                    reste = reste && plans::a_faire(&film).iter().any(|p| p["id"] == plan.as_str());
+                    crate::routes::bobines::dire(etat, &ligne.projet, &film);
+                    crate::routes::exports::apres_un_changement(etat, &ligne.projet, &film, &[]);
+                }
+                // Le plan ou la bobine partis entre-temps : la prise est faite, elle reste dans les prises.
+                Ok(None) => {}
+                Err(probleme) if probleme.code == Code::BobineNExistePlus => reste = false,
+                Err(probleme) => return Err(probleme),
+            }
+        }
+    }
+    let id = ligne.id.clone();
+    etat.base
+        .faire(move |connexion| {
+            if reste {
+                file_creations::attendre(connexion, &id, 0)
+            } else {
+                file_creations::finir(connexion, &id)
+            }
+        })
+        .await
+}
+
+/// Ce qu'une ligne devient.
+enum Suite {
+    /// Faite, arrêtée, ou plus rien à faire (son plan est fait, ou parti avec sa bobine).
+    Finie,
+    /// À refaire du début : son départ n'a rien laissé, sa trace non plus.
+    Attend {
+        appel: String,
+        essais: i64,
+    },
+    Echouee(String),
+}
+
+/// Écrit ce que devient une ligne, et le dit aux pages ; vrai : la file avance.
+async fn ecrire(etat: &Etat, id: &str, suite: Suite) -> bool {
+    let id = id.to_string();
+    let ecrite = etat.base.faire(move |connexion| match suite {
+        Suite::Finie => file_creations::finir(connexion, &id),
+        Suite::Echouee(raison) => file_creations::echouer(connexion, &id, &raison),
+        Suite::Attend { appel, essais } => {
+            moodix_store::traces::oublier_l_appel(connexion, &appel)?;
+            file_creations::attendre(connexion, &id, essais)
+        }
+    });
+    if let Err(probleme) = ecrite.await {
+        tracing::warn!("file des créations non écrite : {probleme}");
+        return false;
+    }
+    super::dire(etat).await;
+    true
+}
+
+async fn echouer(etat: &Etat, ligne: &Ligne, probleme: &Probleme) -> bool {
+    ecrire(etat, &ligne.id, Suite::Echouee(probleme.texte())).await
+}

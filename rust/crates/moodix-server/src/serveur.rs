@@ -260,6 +260,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         lectures: std::sync::Mutex::default(),
         essais_de_nom: std::sync::Mutex::default(),
         derniere_creation: std::sync::Mutex::default(),
+        a_creer: routes::file::billets::ACreer::default(),
         dossiers,
         base,
         page,
@@ -435,6 +436,7 @@ async fn arreter_le_travail(etat: &Etat, demandes: &TaskTracker) {
     // (`shutdown` s'il ne fait rien, sinon arrêté avec ce qu'il a lancé), le modèle de chat, la dictée et la voix.
     etat.bobines.fermer().await;
     etat.createur.fermer().await;
+    etat.a_creer.fermer().await;
     tokio::join!(etat.moteur_python.fermer(), etat.moteurs.fermer());
     // Les demandes reçues vont au bout, même lâchées par leur page : attendues (au plus `FIN_DU_TRAVAIL`), ce qu'elles
     // ont à écrire passe avant la fermeture de la base. Leur travail est arrêté ou fini, elles n'en ont plus pour long.

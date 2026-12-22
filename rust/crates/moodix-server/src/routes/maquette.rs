@@ -28,6 +28,9 @@ pub fn routes() -> Router<Etat> {
         .route("/api/studio/guide", route_post(guide))
 }
 
+/// La plus longue caméra lue avec un guide, en octets.
+const CAMERA_MAX: usize = 4096;
+
 /// Ce que la maquette demande au serveur.
 pub struct MoteurDeMaquette(Etat);
 
@@ -155,6 +158,12 @@ async fn guide(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Res
         .and_then(|v| v.to_str().ok())
         .unwrap_or_default()
         .to_string();
+    // Le mouvement que ce guide joue, gardé dans la fiche de la prise.
+    let camera = entetes
+        .get("x-camera")
+        .filter(|v| v.len() <= CAMERA_MAX)
+        .and_then(|v| serde_json::from_slice::<Value>(v.as_bytes()).ok())
+        .filter(Value::is_object);
     etat.createur.guide_voulu(&demande)?;
     let octets = axum::body::to_bytes(corps, GUIDE_OCTETS_MAX as usize)
         .await
@@ -173,6 +182,7 @@ async fn guide(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Res
         ecrit.largeur,
         ecrit.hauteur,
         u32::try_from(ecrit.images).unwrap_or(u32::MAX),
+        camera,
     )?;
     Ok(json(StatusCode::OK, &donne))
 }

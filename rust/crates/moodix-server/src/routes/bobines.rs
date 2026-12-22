@@ -90,7 +90,9 @@ async fn enregistrer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) 
     bobines::projet_requis(&etat.base, projet).await?;
     let bobine = corps.get("montage").cloned().unwrap_or(Value::Null);
     let archiver = corps.get("archive") == Some(&Value::Bool(true));
-    let gardee = bobines::enregistrer(&etat.base, projet, &bobine, archiver).await?;
+    // `revision` : celle que la page a lue. Le serveur écrit aussi dans une bobine (un plan, une prise faite).
+    let depuis = corps.get("revision").and_then(Value::as_str);
+    let gardee = bobines::enregistrer_depuis(&etat.base, projet, &bobine, archiver, depuis).await?;
     // Les sons apportés qu'elle nomme, et ceux que son « Annuler » peut ramener (`held`) ; ses fichiers suivent.
     let tenus: Vec<String> = corps
         .get("held")
@@ -101,6 +103,7 @@ async fn enregistrer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) 
         .filter_map(|son| son.as_str().map(str::to_string))
         .collect();
     super::exports::apres_un_changement(&etat, projet_de(projet), &gardee, &tenus);
+    dire(&etat, projet, &gardee);
     Ok(json(StatusCode::OK, &gardee))
 }
 
@@ -118,6 +121,7 @@ async fn renommer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> 
     let nom = corps.get("name").cloned().unwrap_or(Value::Null);
     let renommee = bobines::renommer(&etat.base, projet, texte(&corps, "id"), &nom).await?;
     super::exports::apres_un_changement(&etat, projet_de(projet), &renommee, &[]);
+    dire(&etat, projet, &renommee);
     Ok(json(
         StatusCode::OK,
         &json!({ "id": renommee["id"], "name": renommee["name"] }),
@@ -158,6 +162,17 @@ async fn retirer_membre(State(etat): State<Etat>, entetes: HeaderMap, corps: Bod
         StatusCode::OK,
         &distribution::retirer(&etat.base, texte(&corps, "project"), &id).await?,
     ))
+}
+
+/// Une bobine écrite, par la page ou par le serveur : les pages qui la montrent la relisent (sa révision : `updatedAt`),
+/// et la file montre ses plans tels qu'elle les dit maintenant.
+pub(crate) fn dire(etat: &Etat, projet: &str, bobine: &Value) {
+    etat.fil.publier(
+        moodix_core::evenements::Genre::Bobine,
+        json!({ "projet": projet_de(projet), "id": bobine["id"], "revision": bobine["updatedAt"] }),
+    );
+    let etat = etat.clone();
+    tokio::spawn(async move { super::file::redire(&etat).await });
 }
 
 /// Le projet d'une demande comme les fichiers des bobines le nomment : « Sans projet » quand rien n'est dit.

@@ -59,6 +59,8 @@ const TABLES: &[(&str, Option<Passage>)] = &[
     ("tours", None),
     ("creations_en_cours", None),
     ("traces", None),
+    ("file_creations", None),
+    ("file_pause", None),
     // Un accord est une permission donnée sur cet ordinateur : il ne vient jamais d'un autre dossier.
     ("accords", None),
     // Un message en attente appartient à une réponse en cours sur cet ordinateur : il ne vient pas d'un ancien dossier.

@@ -927,6 +927,27 @@ codes! {
     MoodixRepondAttendre => "moodix-repond-attendre", 409;
     CreationInterrompue => "creation-interrompue", 500;
     AttendreFinGenerationEnCours => "attendre-fin-generation-en-cours", 409;
+    // La file des créations et les films (routes/file.rs, routes/film.rs).
+    FilePleine => "file-pleine", 409;
+    FileIntrouvable => "file-introuvable", 404;
+    FileSansCloud => "file-sans-cloud", 409;
+    FileInterrompue => "file-interrompue", 500;
+    PlanDejaFait => "plan-deja-fait", 409;
+    PlanSansTexte => "plan-sans-texte", 400;
+    PlanAttendCeluiDAvant => "plan-attend-celui-d-avant", 409;
+    PlanSuiteDetachee => "plan-suite-detachee", 409;
+    PlanAvantCoupe => "plan-avant-coupe", 409;
+    PlanSansSaPrise => "plan-sans-sa-prise", 409;
+    PlanModeleIndisponible => "plan-modele-indisponible", 409;
+    PlanModeleNeProlongePas => "plan-modele-ne-prolonge-pas", 409;
+    PlanTropLong => "plan-trop-long", 409;
+    PlanSansImageDeDebut => "plan-sans-image-de-debut", 409;
+    PlanBobinePleine => "plan-bobine-pleine", 409;
+    FilmRienACreer => "film-rien-a-creer", 409;
+    FilmCoupe => "film-coupe", 502;
+    FilmRefuse => "film-refuse", 502;
+    FilmSansPlan => "film-sans-plan", 502;
+    BobineChangeeDepuis => "bobine-changee-depuis", 409;
     ReglageInvalide => "reglage-auto-invalide", 400;
     // Les modèles de chat distants (moodix-distants : lib/remote-models.mjs, lib/chat-model.mjs, lib/chatgpt.mjs,
     // lib/claude.mjs, lib/openrouter.mjs, les routes /api/remote/*). {detail} : « (ce que le service a dit) » ou rien.

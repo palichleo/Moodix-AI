@@ -8,6 +8,7 @@ pub use compaction::Suivis;
 mod arrivees;
 pub use arrivees::Commence;
 pub mod creation;
+mod film;
 mod pause;
 mod personnage;
 mod reponses;
@@ -1600,6 +1601,9 @@ impl Conduite {
                     if propre || texte_dit(&dit).is_empty() {
                         self.messages[rang]["content"] =
                             json!(if propre { notes::FILM_DIT } else { notes::BOBINE_DIT });
+                    }
+                    if self.donnees().demande.film {
+                        return self.ecrire_le_film(&id, &demande_du_film).await;
                     }
                     let garde = notes::film_propose(&demande_du_film);
                     self.resultat(&id, garde.clone());

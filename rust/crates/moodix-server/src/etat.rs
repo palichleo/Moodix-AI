@@ -77,6 +77,8 @@ pub struct Interieur {
     pub essais_de_nom: Mutex<HashMap<String, u32>>,
     /// Laquelle des deux créations, celle de cet ordinateur ou la cloud, est venue la dernière.
     pub derniere_creation: Mutex<crate::routes::creation::DerniereCreation>,
+    /// La file des créations : ce qu'elle tient en mémoire (`moodix_store::file_creations` a le reste).
+    pub a_creer: crate::routes::file::billets::ACreer,
 }
 
 impl Etat {
